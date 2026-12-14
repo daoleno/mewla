@@ -77,15 +77,14 @@ open_gui() { # devScript JSON
 # The button a person presses, through Accessibility (as VoiceOver and Full Keyboard Access press it).
 press() { "$work/ax" press "$id" "$1" >/dev/null 2>&1 || { at=$("$work/ax" find "$id" "$1" 2>/dev/null) && "$work/ax" click "$id" $at; }; }
 wait_text() { for _ in $(seq 1 "${2:-60}"); do "$work/ax" texts "$id" 2>/dev/null | grep -qF "$1" && return 0; sleep 1; done; return 1; }
-# The Fix of the Screen recording row (Chrome's row has a Fix too).
-press_fix() {
-  if "$work/ax" press-near "$id" Fix "Screen recording not allowed" 2>&1 | tee -a "$walk"; then return 0; fi
-  local fixes; fixes=$("$work/ax" texts "$id" 2>/dev/null | grep -c ': Fix$' || true)
-  if [[ "$fixes" == 1 ]]; then press Fix; return 0; fi
-  verdict NOT "could not tell the Screen recording row's Fix ($fixes buttons titled Fix)"; return 1
-}
 # The Allow of a Permissions row (its title, or its accessible name).
 press_allow() { "$work/ax" press-near "$id" Allow "$1" 2>&1 | tee -a "$walk" || "$work/ax" press "$id" "Allow $1" >/dev/null 2>&1; }
+# The Screen recording row's Allow in Settings › Permissions, where the computer page's Open goes (it was the computer
+# page's own Fix before Permissions).
+press_fix() {
+  if press_allow "Screen recording"; then return 0; fi
+  verdict NOT "could not press the Screen recording row's Allow in Permissions"; return 1
+}
 daemon_lines() { grep -rh "permission: " "$HOME/.mewla/logs/" 2>/dev/null | tail -"${1:-4}" | sed 's/^/   daemon: /' | tee -a "$walk"; }
 # The panel's place against System Settings' window (windows-<step>.txt): beside it, or over its sidebar only, never
 # over the list (Mewla's row, its switch and + start about 223 pt in), and on the screen.
@@ -198,15 +197,22 @@ movie=$!
 say "install: $(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString) ($id), SIP: $(csrutil status 2>/dev/null)"
 say "before anything: TCC rows for $id: $(rows)"
 
-# 1. The computer page, as the owner saw it: "Screen recording not allowed" and Fix.
+# 1. The computer page, as the owner sees it: Needs fixing names what is off ("Screen recording off", or with the others
+# off) and its Open, which opens Settings › Permissions in the Settings window, at Screen recording.
 open_gui '{"open":"computer"}'
 for _ in $(seq 1 90); do "$cli" agent-use status --json >/dev/null 2>&1 && break; sleep 1; done
 note
-if wait_text "Screen recording not allowed" 60; then verdict ok "the computer page shows Screen recording not allowed with Fix"; else verdict NOT "no Screen recording row on the computer page"; fi
+off=""
+for _ in $(seq 1 60); do off=$("$work/ax" texts "$id" 2>/dev/null | sed -n 's/^[^:]*: \(Screen recording.* off\)$/\1/p' | head -1); [[ -n "$off" ]] && break; sleep 1; done
+if [[ -n "$off" ]]; then verdict ok "the computer page's Needs fixing says '$off' with Open"; else verdict NOT "no Screen recording in Needs fixing on the computer page"; fi
 shot computer-page
 note_windows 1-before-fix
 "$work/ax" texts "$id" 2>/dev/null > "$out/ax-1-computer-page.txt"
-say "the page's buttons titled Fix: $(grep -c ': Fix$' "$out/ax-1-computer-page.txt" || true); its rows: $(grep -E 'not allowed|missing|install' "$out/ax-1-computer-page.txt" | tr '\n' ';')"
+say "the page's buttons titled Fix: $(grep -c ': Fix$' "$out/ax-1-computer-page.txt" || true) (none expected); its rows: $(grep -E ' off$|not allowed|missing|install' "$out/ax-1-computer-page.txt" | tr '\n' ';')"
+[[ -n "$off" ]] && "$work/ax" press-near "$id" Open "$off" 2>&1 | tee -a "$walk"
+if wait_text "Agents can use this Mac" 20; then verdict ok "Open opened Settings › Permissions of this Mac"; else verdict NOT "Open did not open Settings › Permissions"; fi
+shot permissions-page
+"$work/ax" texts "$id" 2>/dev/null > "$out/ax-1-permissions.txt"
 
 # 2. Fix, the first time: macOS's own request from Mewla.app; nothing else opens beside its dialog.
 before=$(listed_for kTCCServiceScreenCapture)

@@ -29,7 +29,7 @@ func (f *fakeGrantRequests) Act(_ context.Context, id, action string) (work.Code
 	if f.err != nil {
 		return work.CodexConversationEvent{}, f.err
 	}
-	return work.CodexConversationEvent{ID: id, Kind: "status", Role: "assistant", Source: "grant_request", Status: "opened", Body: "A Worker needs to see the screen.", GrantPermission: "screen_recording"}, nil
+	return work.CodexConversationEvent{ID: id, Kind: "status", Role: "assistant", Source: "grant_request", Status: "declined", Body: "A Worker needs to see the screen.", GrantPermission: "screen_recording"}, nil
 }
 
 func TestGrantRequestEndpointIsSignedOverItsBodyAndAnswersWithTheCard(t *testing.T) {
@@ -54,13 +54,13 @@ func TestGrantRequestEndpointIsSignedOverItsBodyAndAnswersWithTheCard(t *testing
 		sum := sha256.Sum256(body)
 		return "mewla-grant-request:POST:/brain/grant-request:sha256=" + hex.EncodeToString(sum[:])
 	}
-	body := []byte(`{"id":"grant:screen_recording:1","action":"open_settings"}`)
+	body := []byte(`{"id":"grant:screen_recording:1","action":"not_now"}`)
 
 	code, card := do(http.MethodPost, purpose(body), body)
-	if code != http.StatusOK || card["source"] != "grant_request" || card["status"] != "opened" || card["grant_permission"] != "screen_recording" || card["id"] != "grant:screen_recording:1" {
+	if code != http.StatusOK || card["source"] != "grant_request" || card["status"] != "declined" || card["grant_permission"] != "screen_recording" || card["id"] != "grant:screen_recording:1" {
 		t.Fatalf("%d %v", code, card)
 	}
-	if len(fake.calls) != 1 || fake.calls[0] != [2]string{"grant:screen_recording:1", "open_settings"} {
+	if len(fake.calls) != 1 || fake.calls[0] != [2]string{"grant:screen_recording:1", "not_now"} {
 		t.Fatalf("calls %v", fake.calls)
 	}
 	// A signature over another body, or another purpose, does nothing.

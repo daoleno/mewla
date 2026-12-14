@@ -18,15 +18,20 @@ On any other computer, Screen says it isn't supported.
 
 ## Turn it on
 
-1. Tap the cat, then **Screen**, and tap **Turn on Screen**.
+1. Tap the cat, then **Screen**. The first time it says "Mac mini hasn't
+   allowed this phone's Screen". Tap **Open**: it opens **Settings ›
+   Permissions** at **See the screen**. Tap **Ask on Mac mini**.
 2. At the computer, allow your device in the dialog that appears. Each device
    asks once, so someone has to be at the computer.
-3. If the computer needs permissions, Screen names them and has a button that
-   opens the right settings page there. If a permission only applies after
-   Mewla restarts, Screen offers to restart Mewla and reconnects.
+3. If the computer needs a permission, Screen says so ("Mac mini needs Screen
+   recording") with **Open**, which opens Settings › Permissions at it (see
+   [Mewla for Mac](mac-app.md#permissions)).
+
+If Screen was turned off at the computer, Screen says **Screen is off**: run
+`mewla screen enable` there.
 
 When an agent needs a missing permission, Brain's thread asks you once with a
-card: **Not now** or **Open System Settings**.
+card: **Not now** or **Open Permissions**.
 
 To have Screen back after the computer restarts, see
 [Keep it running](install-daemon.md#keep-it-running).
@@ -34,8 +39,8 @@ To have Screen back after the computer restarts, see
 ### macOS
 
 Grant **Screen Recording** (to see) and **Accessibility** (to click and type)
-under **System Settings → Privacy & Security**. In Mewla for Mac, **Settings →
-Privacy & access** shows both and walks you through them (see
+under **System Settings → Privacy & Security**. In Mewla, **Settings ›
+Permissions** shows both and walks you through them (see
 [Mewla for Mac](mac-app.md#permissions)). With the CLI installed by
 `mewla boot install`, both lists show **Mewla**, and the grant survives
 updates. If `mewla boot status` reports an ad hoc signature, macOS asks again
@@ -161,10 +166,10 @@ it through Tailscale.
 
 Agents Mewla starts on a Mac or a Windows PC can use its screen, keyboard and
 pointer, for apps that have no command or website. On a Mac this needs
-**Agents can use this computer** on (tap the cat, then the computer's name; on
-by default), Screen not turned off, and Mewla's **Screen Recording** and
-**Accessibility** permissions. The computer's details say which permission is
-missing, with a button that opens the right page.
+**Agents can use this Mac** on (**Settings › Permissions**; on by default),
+Screen not turned off, and Mewla's **Screen Recording** and **Accessibility**
+permissions. **Needs fixing** on the computer page names what is off, with
+**Open**, which opens it on Permissions.
 
 What agents can do:
 
@@ -350,8 +355,8 @@ when the agent is done, and on that screen's own page.
 ## Who can use it
 
 Only paired devices that someone allowed at the computer, and agents Mewla
-starts there while **Agents can use this computer** is on. A newer viewer
-replaces an older one, which is told why. The computer shows a notification
+starts there while the computer's **Agents can use** switch is on (**Settings
+› Permissions**). A newer viewer replaces an older one, which is told why. The computer shows a notification
 every time a device connects or leaves. Revoking a device ends its view within
 seconds. See [Security and privacy](security-and-privacy.md).
 

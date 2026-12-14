@@ -1,4 +1,5 @@
 import type { PairedDevice } from "../settings/computer";
+import type { PairedComputer } from "../computer/computers";
 import { normalizeServerURL, type StoredServer } from "../storedServerContract";
 
 /** A row of This Mac's Phones and browsers (DESIGN-MAC.md §2.4, `w-mac`). */
@@ -158,4 +159,21 @@ export function anywhereState(
   if (account?.signed_in && account.remote_access) return "connecting";
   if (account?.signed_in) return "turn_on";
   return "sign_in";
+}
+
+/**
+ * How another computer and This Mac work together, as This Mac's Computers group says it (DESIGN
+ * mewla-permissions-settings-1214 2.6): This Mac uses it, it runs Workers here (the person said yes), or it paired in
+ * and waits for that yes, whose switch is in Settings › Permissions. Read from This Mac's own entries, never a name.
+ */
+export function thisMacComputerWords(peer: Pick<PairedComputer, "uses" | "pairedIn" | "allowed"> | undefined): { words: string; waiting: boolean } {
+  if (!peer) return { words: "", waiting: false };
+  const waiting = Boolean(peer.pairedIn && peer.allowed === false);
+  const words = [peer.uses ? "This Mac uses it" : "", peer.pairedIn && peer.allowed ? "Runs Workers here" : "", waiting ? "Waiting for your yes" : ""].filter(Boolean).join(" · ");
+  return { words, waiting };
+}
+
+/** How many computers wait for the person's yes to run Workers on This Mac: its Permissions row says "1 waiting". */
+export function waitingComputers(peers: readonly Pick<PairedComputer, "pairedIn" | "allowed">[]): number {
+  return peers.filter((peer) => peer.pairedIn && peer.allowed === false).length;
 }

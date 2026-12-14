@@ -312,7 +312,7 @@ func (s *Service) Status(ctx context.Context, deviceID string) Status {
 	return status
 }
 
-// SetRestart lets an allowed device restart Mewla to apply a permission;
+// SetRestart lets Mewla restart itself to apply a permission;
 // only set it when a service manager starts Mewla again.
 func (s *Service) SetRestart(restart func()) {
 	s.restart = restart
@@ -324,19 +324,7 @@ func (s *Service) SetRestart(restart func()) {
 // ErrNoRestart means nothing would start Mewla again after it stops.
 var ErrNoRestart = errors.New("Mewla isn't running as a service on this computer; restart it there")
 
-// Restart stops Mewla shortly after returning, for an allowed device.
-func (s *Service) Restart(deviceID string) error {
-	if err := s.allowed(deviceID); err != nil {
-		return err
-	}
-	if s.restart == nil {
-		return ErrNoRestart
-	}
-	time.AfterFunc(300*time.Millisecond, s.restart)
-	return nil
-}
-
-// RestartNow is Restart for Mewla's own permission card (no device is asking):
+// RestartNow is for Mewla's own permission card (no device is asking):
 // Mewla stops at once so its service manager starts it again, which is what
 // makes a granted Accessibility count. Where nothing would start it again it
 // refuses (ErrNoRestart).
@@ -387,14 +375,6 @@ func (s *Service) Enable(ctx context.Context, deviceID, deviceName string) error
 	}
 	s.backend.RequestPermissions(ctx)
 	return nil
-}
-
-// OpenSettings shows the settings page for a permission on this computer.
-func (s *Service) OpenSettings(ctx context.Context, deviceID, permission string) error {
-	if err := s.allowed(deviceID); err != nil {
-		return err
-	}
-	return s.backend.OpenSettings(ctx, permission)
 }
 
 // SetKeepAwake changes keep-awake for an allowed device.

@@ -56,7 +56,10 @@ export function grantViews(status: AgentUseStatus | null | undefined): GrantView
       return row ? [{ id: grant.id, title: permissionTitle(grant.id), row, grant }] : [];
     });
   }
-  if (computer.state === "permission" && computer.permission) return [{ id: computer.permission, title: permissionTitle(computer.permission), row: "allow" }];
+  if (computer.state === "permission" && computer.permission) {
+    const id = computer.permission.toLowerCase();
+    return [{ id, title: permissionTitle(id), row: "allow" }];
+  }
   return [];
 }
 
@@ -135,6 +138,15 @@ export function offItems(status: AgentUseStatus | null | undefined): PermissionI
   for (const grant of grantViews(status)) if (grant.row !== "allowed" && (grant.id === "screen_recording" || grant.id === "accessibility")) items.push(grant.id);
   if (chromeView(status)?.kind === "action") items.push("chrome");
   return items;
+}
+
+/**
+ * What the computer page's Needs fixing names: what is off, but not the agents' switch (the person's own) and not a
+ * Chrome extension nobody began to add (no problem for someone who never started browser setup).
+ */
+export function needsFixingItems(status: AgentUseStatus | null | undefined): PermissionItem[] {
+  if (!status?.enabled) return [];
+  return offItems(status).filter((item) => item !== "chrome" || status.browser.state !== "no_extension" || Boolean(status.browser.error));
 }
 
 /** "Screen recording, Accessibility and Chrome": the names of `items`, as one line elsewhere says what is off. */

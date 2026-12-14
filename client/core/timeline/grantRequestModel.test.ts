@@ -22,11 +22,12 @@ describe("a grant request in Brain's thread", () => {
   });
 
   test("every state: what it offers and whether it is sealed", () => {
-    const both = [{ id: "not_now", label: "Not now" }, { id: "open_settings", label: "Open System Settings" }];
+    const both = [{ id: "not_now", label: "Not now" }, { id: "permissions", label: "Open Permissions" }];
     expect(grantRequestView({ state: "asked" })).toEqual({ sealed: false, buttons: both });
-    // Settings opened: still the person's to give, so still both.
+    // An older app's System Settings opened, and given but waiting for Mewla to start again: still both; Permissions
+    // (DESIGN mewla-permissions-settings-1214) says which step is left.
     expect(grantRequestView({ state: "opened" })).toEqual({ sealed: false, buttons: both });
-    expect(grantRequestView({ state: "restart" })).toEqual({ sealed: false, buttons: [{ id: "restart", label: "Restart Mewla" }] });
+    expect(grantRequestView({ state: "restart" })).toEqual({ sealed: false, buttons: both });
     expect(grantRequestView({ state: "granted" })).toEqual({ sealed: true, word: "Allowed", buttons: [] });
     expect(grantRequestView({ state: "declined" })).toEqual({ sealed: true, word: "Not now", buttons: [] });
   });

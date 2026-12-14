@@ -11,7 +11,7 @@ mewla agents mcp connect -for claude     # or -for codex; default -for print sho
 ```
 
 It prints the agent's name and a three-digit number, then waits. In the app,
-open the **Needs you** row in the tray (or **Settings › Outside agents**),
+open the **Needs you** row in the tray (or **Settings › Permissions › Outside agents**),
 check the name and number, and tap **Approve**. From a terminal:
 `mewla agents mcp approve <number>`. A request expires after five minutes.
 
@@ -43,5 +43,5 @@ mewla agents mcp revoke <agent id> # its token stops working at once
 mewla agents mcp requests          # what agents handed to Brain
 ```
 
-The app lists them under **Settings › Outside agents**, with **Revoke**. Trust
+The app lists them under **Settings › Permissions › Outside agents**, with **Revoke**. Trust
 details: [Security and privacy](security-and-privacy.md#agents-outside-mewla).

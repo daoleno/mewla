@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { answering, expoTokenService, item, paired, phoneHost, pressUntil, stepUntil } from "../testing/fixtures";
+import { answering, expoTokenService, item, paired, phoneHost, pressUntil } from "../testing/fixtures";
 import { testComputer } from "../testing/pairing";
 
 const HARNESS = "./testing/Harness.tsx";
@@ -107,13 +107,13 @@ describe("The computer page", () => {
     }));
     await app.waitFor("id:computer-page");
     await app.waitFor("text:Pair again");
-    for (const word of ["Desk", "Connected", "Studio", "Lab", "Offline", "Pair a computer", "Screen", "Extensions", "Stats", "Resources", "Settings"]) expect(app.texts()).toContain(word);
+    for (const word of ["Desk", "Connected", "Studio", "Lab", "Offline", "Pair", "Screen", "Extensions", "Stats", "Resources", "Permissions", "Settings"]) expect(app.texts()).toContain(word);
     // Studio forgot this phone: its row carries the red dot; Lab is only offline.
     expect(app.shows("id:computer-s2-dot")).toBe(true);
     expect(app.shows("id:computer-s3-dot")).toBe(false);
     // Nothing needs fixing on Desk.
     expect(app.shows("id:needs-fixing")).toBe(false);
-    // Computers lists this computer first, in use, then the others, then Pair a computer.
+    // Computers lists this computer first, in use, then the others; Pair is beside its title.
     expect(app.count("id:computers >> id:computer-s1")).toBe(1);
     expect(app.texts()).toContain("In use");
     expect(app.count("id:computers >> id:pair-another")).toBe(1);
@@ -351,59 +351,19 @@ describe("one computer uses another only after the person's yes, one direction a
   });
   const posts = (app: Awaited<ReturnType<typeof open>>) =>
     app.requests().filter((r) => r.method === "POST" && r.url.includes("/computers")).map((r) => r.url);
-  const allowBodies = (app: Awaited<ReturnType<typeof open>>) =>
-    app.requests().filter((r) => r.url.endsWith("/computers/allow")).map((r) => `${r.url} ${String(r.body)}`);
 
-  test("the phone asks once, naming one direction; Not now joins nothing, and the row says it waits", async () => {
-    const app = await open(HARNESS, setup({ server: { daemonPublicKey: deskKey.publicKey }, servers: [studioSigned] }, joined(false)));
-    const asked: string[] = [];
-    app.onDialog((dialog) => {
-      asked.push(`${dialog.title} | ${dialog.message}`);
-      return "Not now";
-    });
-    await stepUntil(app, () => asked.length === 1);
-    expect(asked[0]).toBe("Let Desk use Studio? | Desk can then start Workers, read files and run commands on Studio, as you. Not the other way round.");
-    await app.waitFor("text:Paired · waiting for your yes");
-    expect(posts(app)).toEqual([]);
-    // Back on the page: the answer is kept, no second question.
-    await app.press("id:computer-settings");
-    await app.waitFor("id:settings");
-    await app.back();
-    await app.wait(500);
-    expect(asked).toHaveLength(1);
-    expect(posts(app)).toEqual([]);
-  }, 20_000);
-
-  test("a yes that does not reach the used computer says so on the pair's row, never silence", async () => {
-    const options = joined(false);
-    options.network["POST http://studio.test:9877/computers/allow"] = { status: 503, body: "busy" } as never;
-    const app = await open(HARNESS, setup({ server: { daemonPublicKey: deskKey.publicKey }, servers: [studioSigned] }, options));
-    app.onDialog((dialog) => (dialog.title === "Let Desk use Studio?" ? "Yes" : null));
-    await stepUntil(app, () => posts(app).length === 1);
-    await settingsOf(app, "s2");
-    await app.waitFor("id:computer-waiting-s1", { timeout: 10_000 });
-    await app.waitUntil(() => app.texts().some((text) => text.startsWith("Your yes didn't reach Studio")));
-  }, 20_000);
-
-  test("a one-way yes tells only the used computer; the other way round is its own question, asked only from the page", async () => {
+  // Q4 (mewla-permissions-settings-1214): nothing asks "Let Desk use Studio?" by itself any more; the yes is the switch
+  // for Desk in Studio's Settings › Permissions (Permissions.test), and the pair's row says it waits.
+  test("two paired computers that do not work together yet: no question by itself, nothing posted, and the row says it waits", async () => {
     const app = await open(HARNESS, setup({ server: { daemonPublicKey: deskKey.publicKey }, servers: [studioSigned] }, joined(false)));
     const asked: string[] = [];
     app.onDialog((dialog) => {
       asked.push(dialog.title ?? "");
-      return "Yes";
+      return null;
     });
-    await stepUntil(app, () => posts(app).length === 1);
-    expect(allowBodies(app)).toEqual([`http://studio.test:9877/computers/allow {"expected_daemon_id":"${desk.daemonId}"}`]);
+    await app.waitFor("text:Paired · waiting for your yes", { timeout: 10_000 });
     await app.wait(500);
-    expect(asked).toEqual(["Let Desk use Studio?"]);
-    // Desk's page offers the other way round; nothing asks it by itself.
-    await settingsOf(app, "s1");
-    await app.waitFor("id:computer-not-using-s2", { timeout: 10_000 });
-    await app.waitFor("text:Studio can't use Desk");
-    expect(posts(app)).toHaveLength(1);
-    await app.press("text:Allow");
-    await stepUntil(app, () => posts(app).length === 2);
-    expect(asked).toEqual(["Let Desk use Studio?", "Let Studio use Desk?"]);
-    expect(allowBodies(app)[1]).toBe(`http://desk.test:9877/computers/allow {"expected_daemon_id":"${studio.daemonId}"}`);
-  }, 30_000);
+    expect(asked).toEqual([]);
+    expect(posts(app)).toEqual([]);
+  }, 20_000);
 });

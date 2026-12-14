@@ -25,10 +25,10 @@ import type { AgentKind, TerminalFlavor } from "../../core/sessions/workerPresen
 import { AgentIcon } from "../icons/AgentIcon";
 import { Icon as KitIcon } from "../kit/Icon";
 import { clock } from "../calendar/clock";
-import { grantPermissionName, grantRequestView, grantTitle, type GrantRequestTimelineItem } from "../../core/timeline/grantRequestModel";
+import { grantPermissionName, grantRequestView, grantTitle, type GrantRequestTimelineItem, type GrantRequestView } from "../../core/timeline/grantRequestModel";
 import type { PluginNoticeTimelineItem } from "../../core/timeline/pluginNoticeModel";
-import { grantRequestAction, type GrantRequestAction } from "../../core/screen/grantRequest";
-import { guidePermission, guidesHere, useGuideScope } from "../mac/permissionGuide";
+import { grantRequestAction } from "../../core/screen/grantRequest";
+import { openPermissions } from "../permissions/jump";
 import { StateLine } from "../kit/RowTile";
 import { signInFromChat } from "../more/extensions/plugins";
 import type { TaskNotificationTimelineItem } from "../../core/timeline/taskNotificationCardModel";
@@ -437,32 +437,24 @@ export function PluginNoticeCard(props: { item: () => PluginNoticeTimelineItem }
 }
 
 /**
- * What a Worker needs on this Mac that only the person can give in System Settings (DESIGN-MAC.md §2.4, `m-perm`): the
- * reason in one line, and Not now / Open System Settings; sealed once the grant counts or the person says Not now. A grant
- * that is given but not yet in effect ends in one button, Restart Mewla. The button's answer is the card's next state, which
- * the thread pushes; a failed one is said in a line under the buttons.
+ * What a Worker needs on this Mac that only the person can give (DESIGN-MAC.md §2.4, `m-perm`): the reason in one line,
+ * and Not now / Open Permissions; sealed once the grant counts or the person says Not now. Open Permissions is Settings ›
+ * Permissions at that grant, on the computer in use (the card is in its Brain's thread); it goes back here once the grant
+ * counts. Not now's answer is the card's next state, which the thread pushes; a failed one is said under the buttons.
  */
 export function GrantRequestCard(props: { item: () => GrantRequestTimelineItem }) {
   const it = props.item;
   const view = () => grantRequestView(it());
   const failed = signal("");
   const busy = signal(false);
-  const guides = useGuideScope();
-  const press = async (action: GrantRequestAction) => {
+  const press = async (button: GrantButton) => {
     const server = current();
     if (!server || untracked(busy)) return;
+    if (button === "permissions") return openPermissions({ item: it().permission });
     busy.set(true);
     failed.set("");
     try {
-      // On this Mac the card's Open System Settings is the host's guide (macOS's own request first, else System Settings
-      // with the panel beside it), and the daemon is told it is opened, not to open it again under macOS's dialog.
-      const permission = it().permission;
-      if (action === "open_settings" && guidesHere(server, permission)) {
-        const { current: still } = await guidePermission(server, permission, { scope: guides });
-        if (still) await grantRequestAction(server, it().id, "opened");
-      } else {
-        await grantRequestAction(server, it().id, action);
-      }
+      await grantRequestAction(server, it().id, "not_now");
     } catch (error) {
       failed.set(error instanceof Error ? error.message : String(error));
     } finally {
@@ -493,7 +485,9 @@ export function GrantRequestCard(props: { item: () => GrantRequestTimelineItem }
   );
 }
 
-function MacGrantCard(props: { item: () => GrantRequestTimelineItem; view: () => ReturnType<typeof grantRequestView>; busy: () => boolean; failed: () => string; press: (action: GrantRequestAction) => Promise<void> }) {
+type GrantButton = GrantRequestView["buttons"][number]["id"];
+
+function MacGrantCard(props: { item: () => GrantRequestTimelineItem; view: () => GrantRequestView; busy: () => boolean; failed: () => string; press: (button: GrantButton) => Promise<void> | void }) {
   const it = props.item;
   const S = requestCardSize();
   const type = threadType();

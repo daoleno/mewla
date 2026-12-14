@@ -1,9 +1,7 @@
-import { cleanup, effect, host, openUrl, platform, signal, Storage, setColorScheme, untracked, View, lifecycle } from "nsh";
+import { effect, host, openUrl, platform, signal, Storage, setColorScheme, untracked, View, lifecycle } from "nsh";
 import { openWhatsNew } from "../../whatsnew/state";
-import { getIPhoneStatus, iphoneOffered, iphoneStateWord, type IPhoneDaemonStatus } from "../../../core/settings/iphoneStatus";
 import { loadStrongAlerts, setStrongAlerts, strongAlerts } from "../../calendar/state";
 import manifest from "../../nsh.json";
-import { phoneAvailable, phoneStateWord } from "../../phone";
 import { daemon } from "../daemon";
 import { Page, Row, RowButton, Section, SwitchRow } from "../../kit/kit";
 import { tile } from "../../kit/RowTile";
@@ -59,22 +57,10 @@ function readAlertCapabilities(): void {
 
 /**
  * A browser is served by its computer and has no phone, alerts or iPhone of its own to
- * offer: Phone use, iPhone use and the Calendar section go there (as v0.3.1). Labs stays for Friends,
+ * offer: the Calendar section goes there (as v0.3.1). Labs stays for Friends,
  * whose account is the computer's.
  */
 const onWeb = () => platform.os === "web";
-
-/** iPhone use on the current computer; its row shows only where it is offered (a Mac). */
-const iphone = signal<IPhoneDaemonStatus | null>(null);
-let iphoneFor = "";
-
-function readIPhone(): void {
-  const server = daemon()?.server;
-  if (!server || onWeb()) return;
-  void getIPhoneStatus(server)
-    .then((next) => daemon()?.server.id === server.id && iphone.set(next))
-    .catch(() => daemon()?.server.id === server.id && iphone.set(null));
-}
 
 export const PRIVACY_URL = "https://mewla.ai/privacy/";
 export const SUPPORT_URL = "https://mewla.ai/support/";
@@ -99,24 +85,6 @@ export function Settings(props: { nav: PageNav }) {
   if (!onWeb()) void loadStrongAlerts();
   followVirtualScreen();
   followUsage();
-  // iPhone use, every 15 s while Settings is open: an agent may start or stop using it.
-  let iphoneTimer: ReturnType<typeof setInterval> | null = null;
-  effect(() => {
-    const id = daemon()?.server.id ?? "";
-    if (iphoneTimer) clearInterval(iphoneTimer);
-    iphoneTimer = null;
-    const active = lifecycle() === "active";
-    untracked(() => {
-      if (id !== iphoneFor) {
-        iphoneFor = id;
-        iphone.set(null);
-      }
-    });
-    if (!id || !active || onWeb()) return;
-    untracked(readIPhone);
-    iphoneTimer = setInterval(readIPhone, 15_000);
-  });
-  cleanup(() => iphoneTimer && clearInterval(iphoneTimer));
   // Back from Android's settings: ask again whether the lock-screen alert is allowed.
   effect(() => {
     if (lifecycle() === "active") untracked(readAlertCapabilities);
@@ -141,24 +109,12 @@ export function Settings(props: { nav: PageNav }) {
           chevron
           onPress={() => props.nav.push({ name: "settings-providers" })}
         />
-        <Row
-          testID="settings-outside-agents"
-          lead={tile("brain")}
-          title="Outside agents"
-          subtitle={current() ? undefined : "No current server"}
-          disabled={!current()}
-          accessibilityHint={current() ? "Approve Claude Code or Codex handing work to Brain" : undefined}
-          chevron
-          onPress={current() ? () => props.nav.push({ name: "settings-agents" }) : undefined}
-        />
         <If when={daemon() && !virtualScreenState().unsupported}><Row testID="settings-virtual-screen" lead={tile("desktop")} title="Virtual screen" value={virtualScreenState().enabled ? "On" : virtualScreenState().enabled === false ? "Off" : undefined} chevron onPress={() => props.nav.push({ name: "settings-virtual-screen" })} /></If>
-        <If when={!onWeb() && phoneAvailable()}><Row testID="settings-phone" lead={tile("phone")} title="Phone use" value={phoneStateWord()} chevron onPress={() => props.nav.push({ name: "settings-phone" })} /></If>
       </Section>
 
-      {/* Labs: Friends and iPhone use, still trials. A browser has Friends only: iPhone use is never asked there. */}
+      {/* Labs: Friends, still a trial. iPhone use, Phone use and Outside agents are in Permissions. */}
       <Section title="Labs">
         <Row testID="settings-friends" lead={tile("people")} title="Friends" value={friendsEnabled() ? "On" : "Off"} chevron onPress={() => props.nav.push({ name: "settings-friends" })} />
-        <If when={iphoneOffered(iphone())}><Row testID="settings-iphone" lead={tile("phone")} title="iPhone use" value={iphoneStateWord(iphone())} chevron onPress={() => props.nav.push({ name: "settings-iphone" })} /></If>
       </Section>
 
       <If when={!onWeb()}><Section title="Calendar">

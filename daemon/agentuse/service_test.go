@@ -405,14 +405,14 @@ func TestKeyShape(t *testing.T) {
 	}
 }
 
-// Mewla never goes looking for the key in Chrome's storage: with nothing pasted
-// the status says what to do, whatever Chrome's profile holds.
+// Mewla never goes looking for the key in Chrome's storage: with no key the
+// status points at the Mewla extension, whatever Chrome's profile holds.
 func TestWithoutAPastedKeyTheStatusSaysHowToGetOne(t *testing.T) {
 	c := newFakeComputer(t)
 	c.installExtension("Default")
 	c.withNode()
 	status := c.service(true).Refresh()
-	if status.Browser.State != BrowserNoKey || status.Browser.Fix != FixInstallExtension || !strings.Contains(status.Browser.Summary, "paste") {
+	if status.Browser.State != BrowserNoKey || status.Browser.Fix != FixInstallExtension || !strings.Contains(status.Browser.Summary, "Mewla extension") {
 		t.Fatalf("no key: %+v", status.Browser)
 	}
 }

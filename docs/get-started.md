@@ -96,7 +96,7 @@ in [Brain and Work](brain-and-work.md).
 ## Find your way
 
 - **The cat** (top left): this computer, **Needs fixing**, your other
-  **Computers**, **Screen**, **Extensions** and **Settings**.
+  **Computers**, **Screen**, **Extensions**, **Permissions** and **Settings**.
 - **The state control** (next to **Brain**): the tray of what **Needs you**,
   is **Running** or **Done**, with **+**, **Calendar** and **All Sessions**.
 - **⋯** (top right): Brain's menu, with **Model** and **New chat**.

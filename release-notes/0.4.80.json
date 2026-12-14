@@ -1,0 +1,23 @@
+{
+  "version": "0.4.80",
+  "date": "2026-12-14",
+  "highlights": [
+    {
+      "id": "0.4.80-permissions",
+      "title": "Every permission in one place",
+      "line": "Settings › Permissions: what agents may use on a computer, and who runs Workers there.",
+      "media": {
+        "scene": "computers-yes"
+      },
+      "try": {
+        "kind": "open",
+        "target": "settings"
+      }
+    }
+  ],
+  "fixes": [
+    "A permission card's row in the tray opens that permission, however far up the chat it is.",
+    "This Mac's page says which way each computer works with it, and which one waits for your yes.",
+    "A computer can stop running Workers on another: switch it off in Permissions."
+  ]
+}

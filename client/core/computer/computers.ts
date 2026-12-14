@@ -21,6 +21,12 @@ export interface PairedComputer {
   load?: PeerLoad;
   /** Whether it lets the current computer start Workers there, as it last said; absent while unknown. */
   lets?: boolean;
+  /** The current computer uses it (it dialed it: an outbound entry). */
+  uses?: boolean;
+  /** It paired into the current computer (an inbound entry): it may run Workers there once the person says yes. */
+  pairedIn?: boolean;
+  /** The person let it start Workers on the current computer (Settings › Permissions); absent from an older computer. */
+  allowed?: boolean;
 }
 
 /** Another computer's CPU, memory and disk (daemon computers/load.go). */
@@ -132,7 +138,8 @@ export function decodeComputers(frame: Record<string, unknown>): ComputersView |
     if (!raw || typeof raw !== "object") continue;
     const c = raw as Record<string, unknown>;
     const online = c.online === true;
-    computers.push({
+    const direction = str(c.direction);
+    const one: PairedComputer = {
       daemonId: str(c.daemon_id)?.toLowerCase(),
       name: str(c.name) ?? "",
       online,
@@ -142,7 +149,23 @@ export function decodeComputers(frame: Record<string, unknown>): ComputersView |
       version: str(c.version),
       load: online ? decodeLoad(c.load) : undefined,
       ...(typeof c.allowed_there === "boolean" ? { lets: c.allowed_there } : {}),
-    });
+      // An older computer names no direction: what it lists, it uses.
+      ...(direction === "inbound" ? { pairedIn: true } : { uses: true }),
+      ...(typeof c.allowed === "boolean" ? { allowed: c.allowed } : {}),
+    };
+    // A computer paired both ways is two entries with one daemon id: one row, both ways (by that id, never by name).
+    const twin = one.daemonId ? computers.find((other) => other.daemonId === one.daemonId) : undefined;
+    if (!twin) {
+      computers.push(one);
+      continue;
+    }
+    const merged: PairedComputer = { ...twin, ...(twin.uses ? twin : one), uses: twin.uses || one.uses, pairedIn: twin.pairedIn || one.pairedIn };
+    const allowed = twin.allowed || one.allowed;
+    if (twin.allowed !== undefined || one.allowed !== undefined) merged.allowed = allowed;
+    else delete merged.allowed;
+    if (!merged.uses) delete merged.uses;
+    if (!merged.pairedIn) delete merged.pairedIn;
+    computers[computers.indexOf(twin)] = merged;
   }
   return { computers, openRequests: count(frame.open_requests) ?? 0, connection: decodeConnection(frame.connection), ...(frame.remote_terminal === true ? { remoteTerminal: true } : {}) };
 }

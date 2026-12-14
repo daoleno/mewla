@@ -1,4 +1,4 @@
-import { announce, cleanup, effect, lifecycle, platform, signal, Text, untracked, View } from "nsh";
+import { announce, cleanup, computed, effect, lifecycle, platform, signal, Text, untracked, View } from "nsh";
 import { changeAgentUse, getAgentUse, type AgentUseStatus } from "../../core/settings/computer";
 import { chromeBusy } from "../../core/settings/computerModel";
 import { allowComputer, listComputers, type ComputerPeer } from "../../core/settings/computerTeam";
@@ -15,7 +15,7 @@ import { unpairedPeers } from "../../core/computer/computers";
 import { chromeView, grantViews, itemDone, screenState, workerSwitches, type GrantView, type PermissionItem, type WorkerSwitch } from "../../core/permissions/items";
 import { Row, RowButton, Section, SwitchRow } from "../kit/kit";
 import { StateLine, tile } from "../kit/RowTile";
-import { connection, current, servers } from "../session";
+import { connection, current, servers, switches } from "../session";
 import { computerAgentUse } from "../computer/state";
 import { computersView, switchName } from "../computer/computers";
 import { checkAgain, openSettingsAfterRestart, restartAndFollow, restarting, triedFor } from "../computer/restartTries";
@@ -78,7 +78,9 @@ export function ComputerPermissions(props: { server: StoredServer; item?: Permis
   // its extension to Chrome), and once each time the app comes back (from System Settings).
   // While Mewla adds its extension it drives Chrome in front of this window: read every second whatever is in front, so
   // the row shows the moment it is done, or why it did not finish (the owner's Mac, 11-26).
-  const following = () => chromeBusy(status());
+  // A boolean the effect follows, not the reading: each reading is a new object, and an effect reading `status` read
+  // again at once on every answer (a read loop with no pause).
+  const following = computed(() => chromeBusy(status()));
   effect(() => {
     if (isCurrent() && connection() !== "connected") return;
     if (lifecycle() !== "active" && !following()) return;
@@ -163,7 +165,11 @@ export function ComputerPermissions(props: { server: StoredServer; item?: Permis
     if (untracked(busy) || untracked(restarting).includes(server.id)) return;
     busy.set(id);
     note(id, "Restarting Mewla…");
-    void restartAndFollow(server, id, alive, () => note(id, `Mewla is back. Reading ${view.title}…`)).then((result) => {
+    // Followed while this computer is paired and nothing switched since, whether or not this page is still open: a
+    // Permissions page opened again for it then finds its button waiting and joins, never a second restart.
+    const at = untracked(switches);
+    const followed = () => untracked(switches) === at && untracked(servers).some((s) => s.id === server.id);
+    void restartAndFollow(server, id, followed, () => note(id, `Mewla is back. Reading ${view.title}…`)).then((result) => {
       if (!alive()) return;
       if (result.end === "stale") {
         note(id, "");

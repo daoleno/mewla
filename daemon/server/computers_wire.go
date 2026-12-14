@@ -131,6 +131,13 @@ type computerWire struct {
 	// AllowedThere: whether that computer lets this one start Workers there,
 	// as it last said; absent while unknown. Its page says so when it stops.
 	AllowedThere *bool `json:"allowed_there,omitempty"`
+	// Direction is who dialed whom: outbound (this computer uses it) or
+	// inbound (it paired into this one). Allowed: the person let it start
+	// Workers here (an inbound one without it waits for their yes, in
+	// Settings › Permissions). DeviceID is an inbound one's device here.
+	Direction string `json:"direction,omitempty"`
+	Allowed   bool   `json:"allowed"`
+	DeviceID  string `json:"device_id,omitempty"`
 }
 
 // connectionWire is this computer's remote access connection, from
@@ -152,7 +159,7 @@ func (s *Server) computersMessage(requestID string) map[string]any {
 				peers = append(peers, computerWire{
 					DaemonID: view.DaemonID, Name: view.Name, Online: view.Online,
 					LastSeen: view.LastSeen, OpenRequests: view.OpenRequests, Version: view.Version, Load: view.Load,
-					AllowedThere: view.AllowedThere,
+					AllowedThere: view.AllowedThere, Direction: view.Direction, Allowed: view.Allowed, DeviceID: view.DeviceID,
 				})
 			}
 		}

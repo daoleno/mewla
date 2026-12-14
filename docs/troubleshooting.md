@@ -26,8 +26,9 @@ tray, which says why and offers the fix.
 
 The computer page (tap the cat) lists what **Needs fixing**, each with its
 button: **Relay unreachable** › **Try again**, **Device not paired** ›
-**Pair**, **Claude is not installed** › **Switch**, **Chrome extension
-missing** › **Install**, **Update required** › **Update**.
+**Pair**, **Claude is not installed** › **Switch**, what agents may use and
+is off ("Screen recording, Accessibility and Chrome off") › **Open**, which
+opens **Settings › Permissions** at it, **Update required** › **Update**.
 
 ## The daemon will not start
 
@@ -51,8 +52,8 @@ missing** › **Install**, **Update required** › **Update**.
 3. Behind a tunnel or proxy: forward the whole origin with WebSocket upgrades,
    not only `/ws`. Path prefixes are not supported.
 4. Make a fresh code with `mewla pair` (or `mewla pair <address>`); codes
-   expire after 15 minutes and work once. Scan it from **Pair a computer** on
-   the computer page.
+   expire after 15 minutes and work once. Scan it from **Pair** beside
+   **Computers** on the computer page.
 5. With a custom `-state-dir`, pass the same one to `mewla` and `mewla pair`.
 
 **"… isn't online" on Mewla Relay** (often shown with an SSL or TLS

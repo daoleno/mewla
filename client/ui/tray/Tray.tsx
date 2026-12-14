@@ -1,4 +1,6 @@
 import { cleanup, computed, createMotion, effect, platform, reduceMotion, safeArea, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
+import { openPermissions } from "../permissions/jump";
+import type { PermissionItem } from "../../core/permissions/items";
 import { OneLine } from "../kit/OneLine";
 import { PRESS, PRESSED } from "../kit/press";
 import { motion } from "../../core/motion/tokens";
@@ -224,6 +226,11 @@ export function TrayBody(props: TrayBodyProps) {
     return props.open.item(target.itemId);
   };
   const openRequest = (request: TrayRequest) => {
+    // A permission card's row: Settings › Permissions at its grant, which goes back once the grant counts.
+    if (request.kind === "grant" && request.permission) {
+      props.onLeave?.();
+      return openPermissions({ item: request.permission as PermissionItem });
+    }
     if (request.where === "brain") {
       props.onLeave?.();
       return props.onShowCard(request.key);

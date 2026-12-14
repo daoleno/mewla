@@ -21,7 +21,7 @@ func TestIPhoneUseIsOffUntilTurnedOnAndStopsWhenTurnedOff(t *testing.T) {
 		Stop:        func() { stops++ },
 		HandoffDone: func() bool { dones++; return true },
 	})
-	if row := service.Status().IPhone; row == nil || row.Enabled || row.State != IPhoneOff || !strings.Contains(row.Summary, "Labs") {
+	if row := service.Status().IPhone; row == nil || row.Enabled || row.State != IPhoneOff || !strings.Contains(row.Summary, "Settings › Permissions") {
 		t.Fatalf("off row %+v", row)
 	}
 	if service.IPhoneReady() {

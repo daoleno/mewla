@@ -114,7 +114,7 @@ func (m *Manager) dropYesLocked(prefix string) {
 
 // notAllowed is what a computer the person has not let use this one hears.
 func (m *Manager) notAllowed(peer Peer) error {
-	return CodedError("not_allowed", "%s may not use %s: only the person lets it, in the Mewla app (%s's computer page)", peerNameOr(peer), m.name(), m.name())
+	return CodedError("not_allowed", "%s may not use %s: only the person lets it, in the Mewla app (Settings › Permissions for %s)", peerNameOr(peer), m.name(), m.name())
 }
 
 func peerNameOr(peer Peer) string {

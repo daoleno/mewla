@@ -1,10 +1,9 @@
 import type { CodexConversationEvent } from "../conversation/conversation";
 
 /**
- * A request in Brain's thread for a grant on this Mac that a Worker needs and only the person can give in System
- * Settings (DESIGN-MAC.md §2.4, `m-perm`): the reason in one line, and Not now / Open System Settings. It seals when the
- * grant counts (or when the person says Not now); an Accessibility grant that does not count in the running Mewla
- * yet ends in one button that restarts it.
+ * A request in Brain's thread for a grant on this Mac that a Worker needs and only the person can give (DESIGN-MAC.md
+ * §2.4, `m-perm`): the reason in one line, and Not now / Open Permissions, which is Settings › Permissions at that
+ * grant (it allows, restarts Mewla and follows there). It seals when the grant counts or the person says Not now.
  */
 export type GrantPermission = "screen_recording" | "accessibility" | "chrome";
 
@@ -45,8 +44,8 @@ export interface GrantRequestView {
   sealed: boolean;
   /** The sealed state's word: Allowed, Not now. */
   word?: string;
-  /** In order. "open" is Open System Settings. */
-  buttons: ReadonlyArray<{ id: "not_now" | "open_settings" | "restart"; label: string }>;
+  /** In order. "permissions" is Open Permissions. */
+  buttons: ReadonlyArray<{ id: "not_now" | "permissions"; label: string }>;
 }
 
 export function grantRequestView(item: Pick<GrantRequestTimelineItem, "state">): GrantRequestView {
@@ -55,11 +54,10 @@ export function grantRequestView(item: Pick<GrantRequestTimelineItem, "state">):
       return { sealed: true, word: "Allowed", buttons: [] };
     case "declined":
       return { sealed: true, word: "Not now", buttons: [] };
-    case "restart":
-      return { sealed: false, buttons: [{ id: "restart", label: "Restart Mewla" }] };
     default:
-      // Asked, and System Settings opened: the same two buttons (the grant is still the person's to give).
-      return { sealed: false, buttons: [{ id: "not_now", label: "Not now" }, { id: "open_settings", label: "Open System Settings" }] };
+      // Asked, System Settings opened (an older app's) or given and waiting for Mewla to start again: the same two
+      // buttons; Permissions says which step is left.
+      return { sealed: false, buttons: [{ id: "not_now", label: "Not now" }, { id: "permissions", label: "Open Permissions" }] };
   }
 }
 

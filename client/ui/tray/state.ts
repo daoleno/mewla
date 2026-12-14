@@ -133,11 +133,11 @@ const grantKey = computed(() => {
     if (item) latest.set(item.id, item);
   }
   const open = [...latest.values()].filter((item) => item && (item.state === "asked" || item.state === "opened" || item.state === "restart"))
-    .map((item) => ({ id: item!.id, title: grantTitle(item!.permission), reason: item!.reason }));
+    .map((item) => ({ id: item!.id, title: grantTitle(item!.permission), reason: item!.reason, permission: item!.permission }));
   // A string, equal while the open cards are: Brain's reply streaming in reruns this, never the tray (FrameBurst.test).
   return JSON.stringify(open);
 });
-const openGrants = computed((): { id: string; title: string; reason: string }[] => JSON.parse(grantKey()));
+const openGrants = computed((): { id: string; title: string; reason: string; permission: string }[] => JSON.parse(grantKey()));
 
 /** Home's tray and state control, from the current computer's state (one model: the pill and the tray agree). */
 export const tray = computed(() => {

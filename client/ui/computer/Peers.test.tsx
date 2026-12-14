@@ -89,8 +89,8 @@ describe("Computers the current one uses that this app is not paired with", () =
     await app.press(`id:peer-${MINI}`);
     await app.waitFor("id:computer-detail-refused");
     const texts = app.texts();
-    expect(texts.indexOf("Allow Desk again in Mewla on Lab-Mini, in its settings.")).toBeGreaterThan(-1);
-    expect(texts.indexOf("Allow Desk again in Mewla on Lab-Mini, in its settings.")).toBeLessThan(texts.indexOf("mewla computers allow Desk"));
+    expect(texts.indexOf("Allow Desk again in Mewla on Lab-Mini, in Settings › Permissions.")).toBeGreaterThan(-1);
+    expect(texts.indexOf("Allow Desk again in Mewla on Lab-Mini, in Settings › Permissions.")).toBeLessThan(texts.indexOf("mewla computers allow Desk"));
     expect(app.shows("id:computer-detail-refused-pair")).toBe(false);
     expect(texts.some((t) => t.startsWith("Pair Lab-Mini"))).toBe(false);
     // Nowhere on the page (REVIEW-3d5bd004a: its Connection still offered "Pair with this app"): Mewla on it is the way.
@@ -100,7 +100,7 @@ describe("Computers the current one uses that this app is not paired with", () =
     expect(texts).toContain("Its terminals and screen: in Mewla on Lab-Mini");
   }, 20_000);
 
-  test("refused by one this app is paired with too: its settings, where the Allow is, come before the command", async () => {
+  test("refused by one this app is paired with too: Open, its Permissions where the switch is, comes before the command", async () => {
     const refused = { ...message, computers: [{ ...message.computers[0]!, allowed_there: false }, message.computers[1]!] } as typeof message;
     const mini = { id: "s2", name: "Lab-Mini", url: "ws://mini.test:9877/ws", daemonId: MINI, daemonPublicKey: "c".repeat(64), transportKind: "manual" };
     const withMini = host(refused);
@@ -110,11 +110,13 @@ describe("Computers the current one uses that this app is not paired with", () =
     await app.waitFor("id:computer-s2", { timeout: 10_000 });
     await app.press("id:computer-s2");
     await app.waitFor("id:computer-detail-refused");
+    // Its Open comes before the command, and is Lab-Mini's Permissions, at Desk's switch.
     const texts = app.texts();
-    expect(texts.indexOf("Allow Desk again in Lab-Mini's settings.")).toBeGreaterThan(-1);
-    expect(texts.indexOf("Allow Desk again in Lab-Mini's settings.")).toBeLessThan(texts.indexOf("mewla computers allow Desk"));
+    expect(texts.indexOf("Open")).toBeGreaterThan(-1);
+    expect(texts.indexOf("Open")).toBeLessThan(texts.indexOf("mewla computers allow Desk"));
     expect(app.shows("id:computer-detail-refused-pair")).toBe(false);
     await app.press("id:computer-detail-refused-allow");
     await app.waitUntil(() => !app.shows("id:computer-detail-refused"));
+    await app.waitFor("id:permissions-page", { timeout: 10_000 });
   }, 20_000);
 });

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentUseStatus } from "./computer";
-import { chromeAccess, chromeBusy, computerProblems, computerProblemsMayChange, computerStatusWord, computerUpdateProblem } from "./computerModel";
+import { chromeAccess, chromeBusy, computerProblemsMayChange, computerStatusWord, computerUpdateProblem } from "./computerModel";
 
 const macMissingExtension: AgentUseStatus = {
   enabled: true,
@@ -36,73 +36,18 @@ describe("computerStatusWord", () => {
   });
 });
 
-describe("computerProblems", () => {
-  test("a Mac without the extension shows one neutral row that starts setup, not a problem", () => {
-    const problems = computerProblems(macMissingExtension);
-    expect(problems).toHaveLength(1);
-    expect(problems[0].text).toBe("Let agents use Chrome");
-    expect(problems[0].text).not.toMatch(/needs|Playwright/);
-    expect(problems[0].action?.label).toBe("Set up");
-    expect(problems[0].action?.does).toEqual({ kind: "fix", fix: "install_extension", target: "browser" });
+// What agents may use on a computer, and its fixes, are Settings › Permissions' (core/permissions/items.test.ts); here
+// only whether the computer page keeps reading while it can change.
+describe("computerProblemsMayChange", () => {
+  test("a Mac without the extension can change while open; a headless Linux server is not polled", () => {
     expect(computerProblemsMayChange(macMissingExtension)).toBe(true);
-  });
-
-  test("a headless Linux server shows nothing and is not polled", () => {
-    expect(computerProblems(headlessLinux)).toEqual([]);
     expect(computerProblemsMayChange(headlessLinux)).toBe(false);
   });
 
-  test("a computer agents can't use shows nothing to fix, and an agent on the screen is stopped from Screen, not here", () => {
+  test("agents off: nothing changes, unless an agent is on the screen", () => {
     const off: AgentUseStatus = { ...macMissingExtension, enabled: false };
-    expect(computerProblems(off)).toEqual([]);
-    const busy: AgentUseStatus = {
-      ...off,
-      computer: { state: "ready", summary: "", active: { worker: "w1", name: "Codex", since: "" } },
-    };
-    expect(computerProblems(busy)).toEqual([]);
-  });
-
-  test("a missing screen permission: its name, not allowed, and Allow (the computer page's words, on any computer)", () => {
-    const problems = computerProblems({
-      enabled: true,
-      browser: { state: "ready", summary: "" },
-      computer: { state: "permission", summary: "", fix: "open_settings", permission: "screen_recording" },
-    });
-    expect(problems.map((problem) => [problem.text, problem.action?.label])).toEqual([
-      ["Screen recording not allowed.", "Allow"],
-    ]);
-  });
-
-  // REVIEW-8b48a13f0 2: Settings › Computer read a grant waiting for Mewla to start again as missing ("Allow …", Open
-  // Settings). It says what it waits for, as the computer page does, and offers Restart Mewla; after an update, not given.
-  test("a permission waiting for Mewla to start again offers Restart Mewla, never Allow", () => {
-    const at = (state: "restart" | "off" | "missing", restart_for?: "grant" | "update") => computerProblems({
-      enabled: true,
-      browser: { state: "ready", summary: "" },
-      computer: { state: "permission", summary: "", fix: "open_settings", permission: "screen_recording",
-        permissions: [{ id: "screen_recording", name: "Screen Recording", state, ...(restart_for ? { restart_for } : {}) }] },
-    }).map((problem) => [problem.text, problem.action?.label, problem.action?.does.kind]);
-    expect(at("restart", "grant")).toEqual([["Screen recording allowed · restart Mewla to use it.", "Restart Mewla", "restart_mewla"]]);
-    expect(at("restart", "update")).toEqual([["Mewla was updated · restart it to use Screen recording.", "Restart Mewla", "restart_mewla"]]);
-    expect(at("restart")).toEqual([["Restart Mewla to use Screen recording.", "Restart Mewla", "restart_mewla"]]);
-    // Really missing, or off: as before.
-    expect(at("off")[0]?.[1]).toBe("Allow");
-    expect(at("missing")[0]?.[1]).toBe("Allow");
-  });
-
-  test("a missing extension key is opened in Chrome, then pasted", () => {
-    const problems = computerProblems({ enabled: true, browser: { state: "no_key", summary: "", fix: "open_extension" } });
-    expect(problems.map((problem) => problem.action?.does)).toEqual([
-      { kind: "fix", fix: "open_extension", target: "browser" },
-      { kind: "paste_key" },
-    ]);
-    const mewla = computerProblems({ enabled: true, browser: { state: "no_key", summary: "", fix: "install_extension" } });
-    expect(mewla.map((problem) => problem.action?.does)).toEqual([
-      { kind: "fix", fix: "install_extension", target: "browser" },
-      { kind: "paste_key" },
-    ]);
-    const headless = computerProblems({ enabled: true, browser: { state: "no_key", summary: "" } });
-    expect(headless.map((problem) => problem.action?.does)).toEqual([{ kind: "paste_key" }]);
+    expect(computerProblemsMayChange(off)).toBe(false);
+    expect(computerProblemsMayChange({ ...off, computer: { state: "ready", summary: "", active: { worker: "w1", name: "Codex", since: "" } } })).toBe(true);
   });
 });
 
@@ -170,7 +115,6 @@ describe("chromeAccess", () => {
   test("a failed Add extension shows its reason with the button to try again", () => {
     const failed: AgentUseStatus = { enabled: true, browser: { state: "no_extension", summary: "x", fix: "install_extension", error: "step 4 (a new window): Another agent is working in that app" } };
     expect(chromeAccess(failed)).toEqual({ kind: "action", label: "Try again", fix: "install_extension", reason: "step 4 (a new window): Another agent is working in that app" });
-    expect(computerProblems(failed)).toEqual([{ key: "browser", text: "Couldn't add the extension: step 4 (a new window): Another agent is working in that app", action: { label: "Try again", does: { kind: "fix", fix: "install_extension", target: "browser" } } }]);
     expect(chromeBusy(browser("preparing"))).toBe(true);
     expect(chromeBusy(failed)).toBe(false);
   });

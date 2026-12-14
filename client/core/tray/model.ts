@@ -51,6 +51,9 @@ export interface TrayRequest {
   deviceId?: string;
   /** A Trigger whose watching stopped or whose firing nobody handled (core/triggers). */
   triggerId?: string;
+  /** A permission card's grant: its row opens Settings › Permissions there, not the card (item 9: a card far up the
+   * thread was never brought into view). */
+  permission?: string;
   agent?: AgentKind;
   flavor?: TerminalFlavor;
   /** Approve on the row; absent sends the tap to the card ("Answer"). */
@@ -198,7 +201,7 @@ export interface TrayInput {
   /** New devices asking the current computer to let them in (ui/enrollment `deviceRequests`). */
   devices?: readonly { id: string; name: string }[];
   /** A Mac grant a Worker waits for (Brain's thread's permission card, `m-perm`), while it is open: it needs you. */
-  grants?: readonly { id: string; title: string; reason: string }[];
+  grants?: readonly { id: string; title: string; reason: string; permission?: string }[];
   /** Triggers that need the person (core/triggers `triggersNeedingYou`): failing, or paused themselves. */
   triggers?: readonly { id: string; title: string; ask: string }[];
   /** The Works the computer's Triggers fire into: their Trigger row is where they live, so the tray lists one only
@@ -308,7 +311,7 @@ export function requestsOf(input: Pick<TrayInput, "workers" | "brainHost" | "bra
   for (const alert of input.alerts) out.push({ key: `alert:${alert.id}`, kind: "alert", where: "alert", title: alert.title, source: "Calendar", itemId: alert.id });
   for (const trigger of input.triggers ?? []) out.push({ key: `trigger:${trigger.id}:${trigger.ask}`, kind: "trigger", where: "trigger", title: trigger.title, ask: trigger.ask, source: trigger.title, triggerId: trigger.id, opens: true });
   for (const device of input.devices ?? []) out.push({ key: `device:${device.id}`, kind: "device", where: "device", title: "Approve new device", source: device.name, deviceId: device.id });
-  for (const grant of input.grants ?? []) out.push({ key: `grant:${grant.id}`, kind: "grant", where: "brain", title: grant.title, ask: grant.title, source: "Brain" });
+  for (const grant of input.grants ?? []) out.push({ key: `grant:${grant.id}`, kind: "grant", where: "brain", title: grant.title, ask: grant.title, source: "Brain", ...(grant.permission ? { permission: grant.permission } : {}) });
   const answered = input.answered;
   return answered?.size ? out.filter((request) => !answered.has(request.key)) : out;
 }

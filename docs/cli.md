@@ -126,7 +126,7 @@ See [Extensions](extensions.md), [Services](sessions.md#services),
 | `mewla screen status / list` | Support, permissions, allowed devices; what Screen lists |
 | `mewla screen disable` | Screen off; every device must be allowed again |
 | `mewla screen enable [-allow-sleep]` | Turn Screen on |
-| `mewla agent-use status / on / off / fix` | Agents use your Chrome; the app's one switch |
+| `mewla agent-use status / on / off / fix` | Agents use your Chrome; the app's one switch, in Settings › Permissions |
 | `mewla computers list [-all]` | Other Mewla computers this Brain can use |
 | `mewla computers invite`, then `mewla computers add <invite>` on the other | Connect two computers without the app |
 | `mewla computers allow <computer> [-no]` | Let that computer use this one |

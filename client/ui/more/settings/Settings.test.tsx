@@ -54,7 +54,9 @@ describe("Settings", () => {
     const app = await open(HARNESS, c.options);
     await app.waitFor("text:Model Providers");
     const texts = app.texts();
-    for (const word of ["Model Providers", "Outside agents", "Friends", "Auto", "Light", "Dark", "Open-source Licenses"]) expect(texts).toContain(word);
+    for (const word of ["Permissions", "Model Providers", "Friends", "Auto", "Light", "Dark", "Open-source Licenses"]) expect(texts).toContain(word);
+    // Outside agents, Phone use and iPhone use are rows of Permissions (DESIGN mewla-permissions-settings-1214).
+    for (const moved of ["Outside agents", "Phone use", "iPhone use"]) expect(texts).not.toContain(moved);
     expect(texts).not.toContain("Channels");
     expect(texts).not.toContain("Telegram");
     expect(c.asked.filter((a) => a.type.startsWith("telegram_"))).toEqual([]);
@@ -425,21 +427,25 @@ describe("Outside agents", () => {
 describe("iPhone use", () => {
   const mac = { enabled: true, state: "ready", summary: "Agents on Studio can use your iPhone." };
 
-  test("Labs shows iPhone use only where the computer offers it, with its state", async () => {
+  test("Settings has no iPhone use row and asks the computer nothing about it: it is a row of Permissions", async () => {
     const c = computer({ name: "settings" }, () => null, {
       network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/iphone": json({ ...mac, active: { worker: "w1", name: "Codex", since: "" } }) },
     });
     const app = await open(HARNESS, c.options);
-    await app.waitFor("id:settings-iphone");
-    expect(app.texts()).toContain("In use");
+    await app.waitFor("text:Labs");
+    await app.wait(300);
+    expect(app.shows("id:settings-iphone")).toBe(false);
+    expect(app.requests().some((r) => r.url.startsWith("http://desk.test:9877/iphone"))).toBe(false);
+  });
 
-    const linux = computer({ name: "settings" }, () => null, {
-      network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/iphone": json({ enabled: false, state: "unsupported", summary: "" }) },
+  test("blocked by a grant the Mac lacks: the iPhone use page says what it needs, with Open", async () => {
+    const c = computer({ name: "settings-iphone" }, () => null, {
+      network: { "GET http://desk.test:9877/iphone?picture=1": json({ enabled: true, state: "blocked", summary: "Allow Accessibility on Studio.", fix: "open_settings", permission: "accessibility" }) },
     });
-    const other = await open(HARNESS, linux.options);
-    await other.waitFor("text:Labs");
-    await other.waitUntil(() => other.requests().some((r) => r.url.startsWith("http://desk.test:9877/iphone")));
-    expect(other.shows("id:settings-iphone")).toBe(false);
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:iphone-needs");
+    expect(app.texts()).toContain("Needs Accessibility");
+    expect(app.shows("id:iphone-needs-open")).toBe(true);
   });
 
   test("while an agent uses the iPhone, Done tells it the person finished and Stop stops it", async () => {
@@ -549,7 +555,7 @@ describe("Virtual screen and Phone use", () => {
     });
     app = await open(HARNESS, older.options);
     await app.waitUntil(() => app.requests().some((r) => r.url === "http://desk.test:9877/usage"));
-    await app.waitFor("text:Outside agents");
+    await app.waitFor("text:Model Providers");
     expect(app.shows("id:usage-counts")).toBe(false);
   });
 
@@ -559,33 +565,17 @@ describe("Virtual screen and Phone use", () => {
     });
     const app = await open(HARNESS, c.options);
     await app.waitUntil(() => app.requests().some((r) => r.url === "http://desk.test:9877/browser"));
-    await app.waitFor("text:Outside agents");
+    await app.waitFor("text:Model Providers");
     expect(app.shows("id:settings-virtual-screen")).toBe(false);
   });
 
-  test("on the Android GitHub build, Phone use is there with its state and opens its page; the Play build has no row", async () => {
-    const status = { supported: true, sdk: 35, enabled: false, link: false, link_state: "offline", developer_options: false, wireless_debugging: false, wifi: true, paired: false, helper: false, problem: null, accessibility: false, restricted: false, self_healing: true, guide: null, notifications: true, state: "off", w: 0, h: 0, display_info: null, agent: null, handoff: null, drawn: false, opening: null, launch_failed: null };
-    const c = computer({ name: "settings" }, () => null, { platform: "android", network: { "GET http://desk.test:9877/auth-check": { status: 503 } } });
-    const handlers = { ...c.options.host.handlers, "phone.status": () => status, "phone.follow": () => null };
-    const app = await open(HARNESS, { ...c.options, host: { ...c.options.host, handlers } });
-    await app.waitFor("id:settings-phone");
-    expect(app.texts()).toContain("Off");
-    // A row of Agents, above Labs.
-    expect(app.texts().indexOf("Phone use")).toBeLessThan(app.texts().indexOf("Labs"));
-    await app.press("id:settings-phone");
-    await app.waitFor("id:phone-page");
-
-    const play = computer({ name: "settings" }, () => null, { platform: "android", network: { "GET http://desk.test:9877/auth-check": { status: 503 } } });
-    const other = await open(HARNESS, play.options);
-    await other.waitFor("text:Outside agents");
-    expect(other.shows("id:settings-phone")).toBe(false);
-  });
-
-  test("on iOS there is no Phone use row", async () => {
-    const c = computer({ name: "settings" }, () => null, { platform: "ios", network: { "GET http://desk.test:9877/auth-check": { status: 503 } } });
-    const app = await open(HARNESS, c.options);
-    await app.waitFor("text:Outside agents");
-    expect(app.shows("id:settings-phone")).toBe(false);
+  test("Phone use is a row of Permissions, not of Settings, on Android and iOS alike", async () => {
+    for (const platform of ["android", "ios"] as const) {
+      const c = computer({ name: "settings" }, () => null, { platform, network: { "GET http://desk.test:9877/auth-check": { status: 503 } } });
+      const app = await open(HARNESS, c.options);
+      await app.waitFor("text:Model Providers");
+      expect(app.shows("id:settings-phone")).toBe(false);
+    }
   });
 });
 

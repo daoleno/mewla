@@ -1,20 +1,13 @@
-import { cleanup, computed, effect, keymap, lifecycle, Scroll, signal, Text, untracked, View, type Signal } from "nsh";
+import { cleanup, effect, keymap, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { Window } from "nsh/desktop";
-import { getAgentUse, changeAgentUse, getWatch, setWatch, type AgentUseStatus, type WatchSwitch } from "../../core/settings/computer";
-import { grantOf, grantRow, restartWords, type ComputerGrant, type GrantRow } from "../../core/settings/macGrants";
-import { guidePermission, useGuideScope, type GuideScope } from "./permissionGuide";
-import { GuideTurns, guideLine } from "../../core/mac/permissionGuide";
-import { failureText } from "../../core/more/daemon";
-import { restartTryWords, type RestartTry } from "../../core/computer/restartFollow";
-import { permissionName } from "../../core/computer/needsFixing";
-import { checkAgain, openSettingsAfterRestart, restartAndFollow, restarting, triedFor } from "../computer/restartTries";
+import { getAgentUse, getWatch, setWatch, type AgentUseStatus, type WatchSwitch } from "../../core/settings/computer";
+import { grantOf, grantRow } from "../../core/settings/macGrants";
 import { BrainHostPanel } from "../brain/BrainHostSheet";
 import { ComputerPermissions } from "../permissions/ComputerPermissions";
-import type { PermissionItem } from "../../core/permissions/items";
+import { itemNames, type PermissionItem } from "../../core/permissions/items";
 import { Icon, type IconName } from "../kit/Icon";
 import { Row, RowButton, Section, SwitchRow } from "../kit/kit";
-import { StateLine } from "../kit/RowTile";
 import { Segmented } from "../kit/Segmented";
 import manifest from "../nsh.json";
 import { appUpdateRow } from "../../core/update/appUpdate";
@@ -23,7 +16,7 @@ import { appearance, chooseAppearance, type Appearance } from "../more/settings/
 import type { MorePage } from "../more/routes";
 import { FriendsSections } from "../more/friends/FriendsSettings";
 import { pet } from "../pets/pets";
-import { connection, current, switches } from "../session";
+import { connection, current } from "../session";
 import { runDesktopCommand } from "../shell/desktop/Overlays";
 import { pageNav } from "../shell/nav";
 import { atLogin, readStartAtLogin, setStartAtLogin } from "./login";
@@ -198,139 +191,6 @@ function Agents() {
   );
 }
 
-/**
- * One of macOS's grants as the daemon reads it afresh (the same state the card in Brain's thread follows; no second
- * toggle): Allowed; Allow, which opens its list in System Settings with the panel to drag Mewla in (whether Mewla's row
- * is off or gone); or, given but not yet in effect, Restart Mewla, which Mewla also does by itself once quiet.
- */
-/** What a grant's Allow left to do (the guide's line), or why it failed, under its row until the grant counts. */
-type GrantNote = { text: string; failed: boolean } | null;
-
-function Grant(props: {
-  title: string; row: GrantRow | null; grant?: ComputerGrant; note?: GrantNote; testID: string;
-  /** What the person's Restart Mewla left (restartTries), while the grant still waits. */
-  tried?: RestartTry | null; restarting?: boolean;
-  onAllow: () => void; onRestart: () => void; onCheck: () => void; onSettings: () => void;
-}) {
-  // After a Restart Mewla that did not put it in effect: what it did, and the step left (REVIEW-919a184d9), never the
-  // same press again but after a failed request.
-  const after = () => (props.row === "restart" && props.tried ? restartTryWords(props.tried, { thisMac: true, name: "This Mac", permission: permissionName(props.grant?.id) }) : null);
-  // Waiting for Mewla to start again: why, in the computer page's words (given, or an update), unless the guide says more.
-  const note = (): GrantNote => {
-    if (props.row === "allowed") return null;
-    // A note with no words (the guide with nothing left to say) leaves the row's own.
-    if (props.note?.text) return props.note;
-    if (after()) return { text: after()!.line, failed: props.tried?.end === "failed" };
-    return props.row === "restart" ? { text: restartWords(props.grant), failed: false } : null;
-  };
-  const next = () => {
-    const step = after()?.next;
-    return step === "settings" ? props.onSettings() : step === "check" ? props.onCheck() : props.onRestart();
-  };
-  return (
-    <Row testID={props.testID} title={props.title} subtitle={note()?.text || undefined} subtitleTone={note()?.failed ? "error" : undefined}
-      trailing={<>
-        <If when={props.row === "allowed"}><StateLine testID={`${props.testID}-state`} tone="ok" label="Allowed" /></If>
-        <If when={props.row === "allow"}><RowButton testID={`${props.testID}-allow`} label="Allow" accessibilityLabel={`Allow ${props.title}`} onPress={props.onAllow} /></If>
-        <If when={props.row === "restart"}><RowButton testID={`${props.testID}-restart`} label={after()?.button ?? "Restart Mewla"}
-          accessibilityLabel={after() ? `${after()!.button}: ${props.title}` : `Restart Mewla to apply ${props.title}`} busy={props.restarting} onPress={next} /></If>
-      </>} />
-  );
-}
-
-/** Each Allow's turn: a press again before the last one answered wins; the earlier answer, late, is dropped, as is one
- * from before a switch to another computer or from a page that is gone. */
-const allows = new GuideTurns();
-
-/** A grant's Allow: the guide, its line under the row, and the row read again once the daemon counts the grant. */
-function allowWithGuide(
-  id: "screen_recording" | "accessibility",
-  agentUse: Signal<AgentUseStatus | null>,
-  notes: Signal<Record<string, GrantNote>>,
-  scope: GuideScope,
-): void {
-  const server = untracked(current);
-  if (!server) return;
-  const turn = allows.start(server.id);
-  // This page's press, on this computer, with no switch since (away and back included).
-  const switchedAt = untracked(switches);
-  const live = () => scope.alive && allows.current(turn, untracked(current)?.id) && untracked(switches) === switchedAt;
-  const set = (note: GrantNote) => live() && notes.set({ ...untracked(notes), [id]: note });
-  set(null);
-  void guidePermission(server, id, {
-    scope,
-    onLine: (text) => set({ text, failed: false }),
-    onGiven: (status) => {
-      if (!live()) return;
-      agentUse.set(status);
-      set(null);
-    },
-  }).then((guided) => {
-    if (!guided.current || !live()) return;
-    agentUse.set(guided.status);
-    set({ text: guideLine(guided.answer, id), failed: false });
-  }).catch((error) => set({ text: failureText(error, "System Settings didn't open. Try again."), failed: true }));
-}
-
-/** A grant's Restart Mewla, followed to what it did (restartTries): the button waits meanwhile; what it left, the row says. */
-function restartWithFollow(
-  id: "screen_recording" | "accessibility",
-  agentUse: Signal<AgentUseStatus | null>,
-  notes: Signal<Record<string, GrantNote>>,
-  scope: GuideScope,
-): void {
-  const server = untracked(current);
-  if (!server || untracked(restarting).includes(server.id)) return;
-  const switchedAt = untracked(switches);
-  const live = () => scope.alive && untracked(current)?.id === server.id && untracked(switches) === switchedAt;
-  const set = (note: GrantNote) => live() && notes.set({ ...untracked(notes), [id]: note });
-  const name = permissionName(id);
-  set({ text: "Restarting Mewla…", failed: false });
-  void restartAndFollow(server, id, live, () => set({ text: `Mewla is back. Reading ${name}…`, failed: false })).then((result) => {
-    if (!live()) return;
-    // Joined to another permission's restart (stale while here): the rows read again.
-    if (result.end === "stale" || !result.status) {
-      set(null);
-      return void getAgentUse(server).then((next) => live() && agentUse.set(next)).catch(() => {});
-    }
-    agentUse.set(result.status);
-    set(result.end === "changed" && result.back ? { text: `Mewla restarted, and macOS doesn't count ${name} for it.`, failed: false } : null);
-  });
-}
-
-/** A grant still waiting after a Restart Mewla: System Settings on its list, opened by this Mac's daemon (macOS lists
- * Mewla on there already: the host's guide has no step to show); the row then offers one restart more. */
-function settingsAfterRestart(
-  id: "screen_recording" | "accessibility",
-  agentUse: Signal<AgentUseStatus | null>,
-  notes: Signal<Record<string, GrantNote>>,
-  scope: GuideScope,
-): void {
-  const server = untracked(current);
-  if (!server) return;
-  const switchedAt = untracked(switches);
-  const live = () => scope.alive && untracked(current)?.id === server.id && untracked(switches) === switchedAt;
-  const set = (note: GrantNote) => live() && notes.set({ ...untracked(notes), [id]: note });
-  set(null);
-  void openSettingsAfterRestart(server, id, live).then((next) => live() && agentUse.set(next)).catch((error) => set({ text: failureText(error, "System Settings didn't open. Try again."), failed: true }));
-}
-
-/** A grant's Check again after a Restart Mewla: one reading; the row follows it. */
-function checkWithFollow(
-  id: "screen_recording" | "accessibility",
-  agentUse: Signal<AgentUseStatus | null>,
-  notes: Signal<Record<string, GrantNote>>,
-  scope: GuideScope,
-): void {
-  const server = untracked(current);
-  if (!server) return;
-  const switchedAt = untracked(switches);
-  const live = () => scope.alive && untracked(current)?.id === server.id && untracked(switches) === switchedAt;
-  const set = (note: GrantNote) => live() && notes.set({ ...untracked(notes), [id]: note });
-  set(null);
-  void checkAgain(server, id, live).then((next) => live() && agentUse.set(next)).catch((error) => set({ text: failureText(error, "This Mac didn't answer. Check again."), failed: true }));
-}
-
 /** Watch's switch (this Mac's daemon): null hides it (a daemon without /watch, or no Watch on this Mac). */
 function WatchSection() {
   const watch = signal<WatchSwitch | null>(null);
@@ -394,8 +254,8 @@ function Permissions() {
 
 /**
  * Labs: trials, each off until turned on. Friends (more/friends: the current computer's, as on the phone), then Screen in Quick Chat (mac/glance.ts): Quick Chat reads the window it opens
- * over, and Brain may act on the screen. Turned on, Mewla takes the person to the first permission it lacks
- * (System Settings at its list, with the panel), so only the switch there is left; the rows stay until both count.
+ * over, and Brain may act on the screen. Turned on, Mewla takes the person to Permissions at the first grant it lacks;
+ * a line says what it still needs, with Open, until both count.
  */
 function Labs() {
   const agentUse = signal<AgentUseStatus | null>(null);
@@ -414,20 +274,12 @@ function Labs() {
   });
   const grants = ["accessibility", "screen_recording"] as const;
   const row = (id: string) => grantRow(grantOf(agentUse()?.computer?.permissions, id)?.state);
-  const grant = (id: string) => grantOf(agentUse()?.computer?.permissions, id);
   const missing = () => grants.filter((id) => row(id) !== "allowed");
-  const notes = signal<Record<string, GrantNote>>({});
-  const guides = useGuideScope();
-  const allow = (id: "screen_recording" | "accessibility") => allowWithGuide(id, agentUse, notes, guides);
-  const restart = (id: "screen_recording" | "accessibility") => restartWithFollow(id, agentUse, notes, guides);
-  const check = (id: "screen_recording" | "accessibility") => checkWithFollow(id, agentUse, notes, guides);
-  const settings = (id: "screen_recording" | "accessibility") => settingsAfterRestart(id, agentUse, notes, guides);
-  const tried = (id: string) => triedFor(current(), id, agentUse());
-  const waits = () => restarting().includes(current()?.id ?? "");
   const turn = (on: boolean) => {
     void setQuickScreen(on).then(() => {
+      // Turned on with a grant it needs missing: Permissions, at that grant.
       const first = untracked(missing)[0];
-      if (on && first && untracked(() => row(first)) === "allow") allow(first);
+      if (on && first) openMacPermissions(first);
     }).catch((error) => {
       console.warn("quick screen:", error);
       read();
@@ -444,8 +296,8 @@ function Labs() {
           <SwitchRow testID="mac-labs-quick-screen" title="Screen in Quick Chat" checked={quickScreen()?.enabled === true} onChange={turn} />
         </Section>
         <If when={quickScreen()?.enabled && agentUse() && missing().length > 0}><Section>
-          <Grant testID="mac-labs-accessibility" title="Accessibility" row={row("accessibility")} grant={grant("accessibility")} note={notes()["accessibility"]} onAllow={() => allow("accessibility")} onRestart={() => restart("accessibility")} onCheck={() => check("accessibility")} onSettings={() => settings("accessibility")} tried={tried("accessibility")} restarting={waits()} />
-          <Grant testID="mac-labs-screen" title="Screen recording" row={row("screen_recording")} grant={grant("screen_recording")} note={notes()["screen_recording"]} onAllow={() => allow("screen_recording")} onRestart={() => restart("screen_recording")} onCheck={() => check("screen_recording")} onSettings={() => settings("screen_recording")} tried={tried("screen_recording")} restarting={waits()} />
+          <Row testID="mac-labs-needs" title={`Needs ${itemNames(missing())}`}
+            trailing={<RowButton testID="mac-labs-needs-open" label="Open" accessibilityLabel={`Open Permissions: ${itemNames(missing())}`} onPress={() => openMacPermissions(missing()[0])} />} />
         </Section></If>
       </></If>
     </View>

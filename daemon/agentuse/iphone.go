@@ -18,7 +18,7 @@ const (
 // IPhoneStatus is iPhone use as the app shows it: the switch, and the Mac's
 // iPhone Mirroring behind it.
 type IPhoneStatus struct {
-	// Enabled is the person's switch (Settings → Labs). It is off until they turn it on.
+	// Enabled is the person's switch (Settings › Permissions › iPhone). It is off until they turn it on.
 	Enabled bool   `json:"enabled"`
 	State   string `json:"state"`
 	Summary string `json:"summary"`
@@ -113,7 +113,7 @@ func (s *Service) IPhone() *IPhoneStatus {
 	row := hooks.Status()
 	row.Enabled = s.IPhoneEnabled()
 	if !row.Enabled && row.State != IPhoneUnsupported {
-		row = IPhoneStatus{State: IPhoneOff, Summary: "iPhone use is off. Turn it on in Settings → Labs to let agents use your iPhone through iPhone Mirroring on this Mac."}
+		row = IPhoneStatus{State: IPhoneOff, Summary: "iPhone use is off. Turn it on in Settings › Permissions to let agents use your iPhone through iPhone Mirroring on this Mac."}
 	}
 	return &row
 }

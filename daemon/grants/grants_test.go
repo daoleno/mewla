@@ -14,9 +14,7 @@ import (
 type fakeBackend struct {
 	mu          sync.Mutex
 	states      map[string]State
-	opened      []string
 	checks      int
-	openErr     error
 	unsupported map[string]bool
 }
 
@@ -35,12 +33,6 @@ func (f *fakeBackend) set(permission string, state State) {
 		f.states = map[string]State{}
 	}
 	f.states[permission] = state
-}
-func (f *fakeBackend) OpenSettings(_ context.Context, permission string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.opened = append(f.opened, permission)
-	return f.openErr
 }
 func (f *fakeBackend) checkCount() int {
 	f.mu.Lock()
@@ -220,85 +212,38 @@ func TestRuntimeAsksOncePerGrantAndNotAfterNotNow(t *testing.T) {
 	r.m.Runtime("nonsense", "x")
 }
 
-func TestActionsOpenSettingsAndNotNow(t *testing.T) {
+// The card's one action of its own is Not now; its other button opens the
+// app's Settings › Permissions, so nothing else is an action here.
+func TestActionNotNowOnly(t *testing.T) {
 	r := newRig()
 	ctx := context.Background()
 	res, _ := r.m.Need(ctx, Accessibility, "A Worker needs to click and type.")
 	id := res.Card.ID
-
-	event, err := r.m.Act(ctx, id, ActionOpenSettings)
-	if err != nil || event.Status != "opened" || event.GrantPermission != Accessibility || event.Source != "grant_request" || event.Body != "A Worker needs to click and type." {
-		t.Fatalf("%+v %v", event, err)
+	for _, action := range []string{"open_settings", "opened", "restart", "sing"} {
+		if _, err := r.m.Act(ctx, id, action); !errors.Is(err, ErrUnknownAction) {
+			t.Fatalf("%s: err %v", action, err)
+		}
 	}
-	if len(r.backend.opened) != 1 || r.backend.opened[0] != Accessibility {
-		t.Fatalf("opened %v", r.backend.opened)
-	}
-	// Opening again keeps it opened.
-	if event, _ = r.m.Act(ctx, id, ActionOpenSettings); event.Status != "opened" {
-		t.Fatalf("%+v", event)
-	}
-	// Restart is only for a card that needs it.
-	var conflict *ConflictError
-	if _, err := r.m.Act(ctx, id, ActionRestart); !errors.As(err, &conflict) {
-		t.Fatalf("restart on an opened card: %v", err)
-	}
-	if _, err := r.m.Act(ctx, id, "sing"); !errors.Is(err, ErrUnknownAction) {
-		t.Fatalf("err %v", err)
+	if r.cards.status(id) != "asked" {
+		t.Fatalf("status %s", r.cards.status(id))
 	}
 	if _, err := r.m.Act(ctx, "grant:nope", ActionNotNow); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err %v", err)
 	}
 	// Not now seals it, and Brain is told once.
-	event, err = r.m.Act(ctx, id, ActionNotNow)
-	if err != nil || event.Status != "declined" {
+	event, err := r.m.Act(ctx, id, ActionNotNow)
+	if err != nil || event.Status != "declined" || event.GrantPermission != Accessibility || event.Source != "grant_request" || event.Body != "A Worker needs to click and type." {
 		t.Fatalf("%+v %v", event, err)
 	}
 	if told := r.cards.tellings(); len(told) != 1 || told[0] != id+": The person chose Not now for Accessibility: stop asking for this task." {
 		t.Fatalf("told %q", told)
 	}
-	for _, action := range []string{ActionNotNow, ActionOpenSettings, ActionRestart} {
-		if _, err := r.m.Act(ctx, id, action); !errors.As(err, &conflict) {
-			t.Fatalf("%s on a sealed card: %v", action, err)
-		}
+	var conflict *ConflictError
+	if _, err := r.m.Act(ctx, id, ActionNotNow); !errors.As(err, &conflict) {
+		t.Fatalf("not now on a sealed card: %v", err)
 	}
 	if len(r.cards.tellings()) != 1 {
 		t.Fatalf("told again: %q", r.cards.tellings())
-	}
-	// A settings pane that cannot open leaves the card as it was.
-	res, _ = r.m.Need(ctx, ScreenRecording, "To see.")
-	r.backend.openErr = errors.New("no pane")
-	if _, err := r.m.Act(ctx, res.Card.ID, ActionOpenSettings); err == nil || r.cards.status(res.Card.ID) != "asked" {
-		t.Fatalf("err %v, status %s", err, r.cards.status(res.Card.ID))
-	}
-}
-
-// Mewla for Mac's own guide opened the way on this Mac: the card is opened, and
-// the daemon opens nothing under macOS's dialog.
-func TestActionOpenedMarksTheCardWithoutOpening(t *testing.T) {
-	r := newRig()
-	ctx := context.Background()
-	res, _ := r.m.Need(ctx, ScreenRecording, "A Worker needs to see the screen.")
-	event, err := r.m.Act(ctx, res.Card.ID, ActionOpened)
-	if err != nil || event.Status != "opened" || event.GrantPermission != ScreenRecording {
-		t.Fatalf("%+v %v", event, err)
-	}
-	if len(r.backend.opened) != 0 {
-		t.Fatalf("the daemon opened %v as well", r.backend.opened)
-	}
-	// Again, and then Open System Settings from a phone: that one opens.
-	if event, _ = r.m.Act(ctx, res.Card.ID, ActionOpened); event.Status != "opened" {
-		t.Fatalf("%+v", event)
-	}
-	if _, err := r.m.Act(ctx, res.Card.ID, ActionOpenSettings); err != nil || len(r.backend.opened) != 1 {
-		t.Fatalf("err %v, opened %v", err, r.backend.opened)
-	}
-	// A sealed card takes neither.
-	if _, err := r.m.Act(ctx, res.Card.ID, ActionNotNow); err != nil {
-		t.Fatal(err)
-	}
-	var conflict *ConflictError
-	if _, err := r.m.Act(ctx, res.Card.ID, ActionOpened); !errors.As(err, &conflict) {
-		t.Fatalf("opened on a sealed card: %v", err)
 	}
 }
 
@@ -372,18 +317,8 @@ func TestStaleAccessibilityTriesARestartInPlaceThenOffersTheRestart(t *testing.T
 	if in, _ := r.restart.counts(); in != 1 {
 		t.Fatalf("a second attempt: %d", in)
 	}
-	// Its one button restarts the process, after the answer is out.
-	event, err := r.m.Act(context.Background(), id, ActionRestart)
-	if err != nil || event.Status != "restart" {
-		t.Fatalf("%+v %v", event, err)
-	}
+	// Restart Mewla is the app's (Settings › Permissions): the card itself restarts nothing.
 	if _, proc := r.restart.counts(); proc != 0 {
-		t.Fatal("restarted before the answer went out")
-	}
-	for _, f := range r.later {
-		f()
-	}
-	if _, proc := r.restart.counts(); proc != 1 {
 		t.Fatalf("process restarts: %d", proc)
 	}
 	// And once it counts, the card seals with no more steps.

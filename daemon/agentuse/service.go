@@ -358,7 +358,7 @@ func (s *Service) browserLocked() (BrowserStatus, launch) {
 		// connect. Mewla does not read it out of Chrome's storage.
 		if key == "" {
 			status.State, status.Fix = BrowserNoKey, FixInstallExtension
-			status.Summary = "Add the Mewla extension to Chrome, or copy the Playwright extension's key from its page in Chrome and paste it here."
+			status.Summary = "Add the Mewla extension to Chrome so agents can use your logged-in sites."
 			return status, launch{}
 		}
 		status.KeyPasted = true

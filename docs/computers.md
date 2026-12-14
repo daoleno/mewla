@@ -6,16 +6,17 @@ that started it.
 
 ## Connect two computers
 
-1. Pair your phone with both computers: tap the cat, then **Pair a computer**
-   ([Connect and pair](connect-and-pair.md)).
-2. Open the computer page with both online. The app asks once, for one
-   direction: **Let Linux use Mac mini?** Tap **Yes**. The phone introduces
-   the two; nothing crosses before that.
+1. Pair your phone with both computers: tap the cat, then **Pair** beside
+   **Computers** ([Connect and pair](connect-and-pair.md)).
+2. With both online, open the Permissions of the computer to be used:
+   **Settings › Permissions** while Mac mini is in use, or **Other computers**
+   at the bottom of that page. Under **Who runs Workers here**, switch on
+   **Linux**, and tap **Yes** in **Let Linux use Mac mini?**. The phone
+   introduces the two; nothing crosses before that.
 
-The reverse direction is its own yes: in the details of the computer being
-used, **Allow** next to "Mac mini can't use Linux". After **Not now** the app
-does not ask again by itself; the row reads "Paired · waiting for your yes"
-and **Answer** in the computer's details asks again.
+The reverse direction is its own switch, on Linux's Permissions. A computer
+that paired in and isn't allowed yet is a switch that is off. Switching it off
+takes the yes back, with no question.
 
 The computer that uses the other dials it, so the used one must be reachable
 over Tailscale, an HTTPS address, or the address your phone uses (not Mewla
@@ -55,7 +56,7 @@ until it is up. One computer is current at a time.
 
 A computer's page starts with what only you can mend: that computer took its
 yes back from the computer in use (the page says what this app can do about
-it first, its settings' **Allow** when this app is paired with it, else
+it first, **Open** for its Permissions when this app is paired with it, else
 **Pair**, and the terminal command after), or it no longer knows this app.
 
 Then the Work Brain runs there, by what it asks of you: **Needs you** (Brain's
@@ -97,7 +98,7 @@ by a computer reaches only that computer and pairs no other, so **Use**,
 **Switch to** and **Pair** are the phone's and the Mac app's; there the page
 points to Mewla on that computer instead. Its load (CPU, memory and disk in use, with when
 it was measured) is folded under **Resources**; an offline computer shows
-none. **Name, address, rules and access** holds its settings.
+none. **Name, address and rules** holds its settings.
 
 ## Workers there
 

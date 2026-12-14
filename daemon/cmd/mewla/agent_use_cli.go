@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,20 +17,17 @@ import (
 	"github.com/daoleno/mewla/daemon/control"
 )
 
-const agentUseUsage = `Usage: mewla agent-use <status|on|off|fix|key|need> [flags]
+const agentUseUsage = `Usage: mewla agent-use <status|on|off|fix|need> [flags]
 
 Let agents on this computer use it the way you do: your Chrome, with the
 sites you are logged in to, in a tab group of their own. It is on by default
-and needs no setup beyond adding the Playwright extension to Chrome and
-giving Mewla its key once.
+and needs no setup beyond adding the Mewla extension to Chrome.
 
   status          What agents can use now, and the one thing to fix if not
   on | off        The same switch as the app's "Agents can use this computer"
   fix [name]      Do the fix status names, or the one named (install_extension,
                   open_extension, retry, open_settings), through the running
                   Mewla: on a Mac with Accessibility it adds the extension itself
-  key [-clear]    Paste the Playwright extension's key (shown on its page in
-                  Chrome) from stdin; -clear forgets it
   need <permission> --reason "..."
                   Ask the person, in Brain's thread, for a permission of this
                   computer an agent needs and status shows missing:
@@ -39,7 +35,7 @@ giving Mewla its key once.
                   permission; it says "asked", "already asked" or, when the
                   permission is there already, "already granted" (no card)
 
-The app shows the same status on this computer's page (tap the cat, then its name).
+The app shows the same status in Settings › Permissions.
 `
 
 func runAgentUseCommand(args []string, stderr io.Writer) error {
@@ -69,12 +65,9 @@ func runAgentUseCommand(args []string, stderr io.Writer) error {
 	fs := flag.NewFlagSet("mewla agent-use "+action, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var stateDir string
-	var outputJSON, clear bool
+	var outputJSON bool
 	fs.StringVar(&stateDir, "state-dir", "", "state directory (default: ~/.mewla)")
 	fs.BoolVar(&outputJSON, "json", false, "print JSON")
-	if action == "key" {
-		fs.BoolVar(&clear, "clear", false, "forget the pasted key")
-	}
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -118,19 +111,6 @@ func runAgentUseCommand(args []string, stderr io.Writer) error {
 			break
 		}
 		status, err = service.Fix(fix)
-	case "key":
-		key := ""
-		if !clear {
-			line, readErr := bufio.NewReader(os.Stdin).ReadString('\n')
-			if readErr != nil && !errors.Is(readErr, io.EOF) {
-				return readErr
-			}
-			key = strings.TrimSpace(line)
-			if key == "" {
-				return errors.New("paste the key on stdin, or use -clear")
-			}
-		}
-		status, err = service.SetKey(key)
 	case "chrome-mcp":
 		// What agents run: the user's Chrome as an MCP server on stdio. A
 		// detached helper runs Playwright and closes the agent's tabs when it
@@ -311,12 +291,8 @@ func printAgentUse(w io.Writer, status agentuse.Status) {
 		} else {
 			fmt.Fprintln(w, "  mewla agent-use fix   opens the extension's page in Chrome; click Add to Chrome.")
 		}
-		if browser.State == agentuse.BrowserNoKey {
-			fmt.Fprintln(w, "  mewla agent-use key   or, for the older Playwright extension, reads its key from stdin.")
-		}
 	case agentuse.FixOpenExtension:
-		fmt.Fprintln(w, "  mewla agent-use fix   opens the extension in Chrome, which shows its key;")
-		fmt.Fprintln(w, "  mewla agent-use key   then reads that key from stdin (paste it, press Enter).")
+		fmt.Fprintln(w, "  mewla agent-use fix   opens the extension in Chrome.")
 	case agentuse.FixRetry:
 		fmt.Fprintln(w, "  mewla agent-use fix   tries the download again.")
 	}

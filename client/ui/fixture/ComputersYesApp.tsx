@@ -1,7 +1,6 @@
 // Computers that wait for the person's yes, and one that uses another one way, for
-// client/scripts/shots/computers-yes.js (with --entry): the computer page's rows say so, and the computer's
-// details offer the other way round and ask the one question, naming one direction. Never bundled: App.tsx is the
-// app's entry and does not import this.
+// client/scripts/shots/computers-yes.js (with --entry): the computer page's rows say so, and the yes is a switch in
+// the used computer's Settings › Permissions. Never bundled: App.tsx is the app's entry and does not import this.
 import "./seed";
 import "../App";
 import type { StoredServer } from "../../core/servers";

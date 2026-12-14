@@ -46,7 +46,7 @@ const perchShortcut = macShortcut;
 
 const LOGIN_DEFAULT_KEY = "mewla:mac:start_at_login_default";
 
-type MacParams = { release?: boolean; quickChatShortcut?: string; startHidden?: boolean; startInactive?: boolean; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: MacSettingsPage; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; close?: number; perchAt?: number; update?: boolean; grant?: "asked" | "open_settings" | "not_now"; imageInput?: boolean; imageSession?: string; imageWork?: string; file?: string; fileSession?: string; relay?: string; allow?: "screen_recording" | "accessibility"; bridge?: boolean } };
+type MacParams = { release?: boolean; quickChatShortcut?: string; startHidden?: boolean; startInactive?: boolean; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: MacSettingsPage; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; close?: number; perchAt?: number; update?: boolean; grant?: "asked" | "not_now"; imageInput?: boolean; imageSession?: string; imageWork?: string; file?: string; fileSession?: string; relay?: string; allow?: "screen_recording" | "accessibility"; bridge?: boolean } };
 
 /** The menu bar cat's clip playing: the arc while Brain's turn runs, or a reaction once; its frame and its time. */
 type Playing = { clip: "arc" | MenuBarReaction; frame: number; ms: number };
@@ -471,10 +471,10 @@ async function allowProof(permission: "screen_recording" | "accessibility"): Pro
 
 /**
  * The permission card's proof (macos-app.yml, `grant`): the run asks for a grant with `mewla agent-use need`; once the card is in
- * Brain's thread it is logged, and `open_settings` or `not_now` press that button as the card does (the card's own request).
- * Every state it shows is logged.
+ * Brain's thread it is logged, and `not_now` presses that button as the card does (the card's own request). Every state it
+ * shows is logged.
  */
-async function grantProof(press: "asked" | "open_settings" | "not_now"): Promise<void> {
+async function grantProof(press: "asked" | "not_now"): Promise<void> {
   const card = () => (brainChat()?.current.conversation?.events ?? []).filter((event) => event.source === "grant_request").at(-1);
   const until = async (ok: () => boolean, ms = 90_000) => {
     for (let waited = 0; !ok(); waited += 250) {

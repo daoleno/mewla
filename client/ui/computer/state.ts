@@ -6,9 +6,7 @@ import manifest from "../nsh.json";
 import { checks, currentConnectionIssue } from "../more/settings/computers";
 import { brain, connection, current, problem, servers, switches } from "../session";
 import { sameComputerSince } from "../../core/computer/onComputer";
-import { isThisMac } from "../mac/local";
-import { currentRelayDiagnosis, otherState, switchName } from "./computers";
-import { triedFor } from "./restartTries";
+import { currentRelayDiagnosis, otherState } from "./computers";
 
 /**
  * What the computer page and home's cat know about the current computer beyond its connection:
@@ -91,7 +89,6 @@ export const fixRows = computed<FixRow[]>(() => {
     agentUse: computerAgentUse(),
     update: computerUpdate(),
     minVersion: minComputerVersion(),
-    restart: { tried: triedFor(server, computerAgentUse()?.computer?.permission, computerAgentUse()), thisMac: isThisMac(server), where: server.name ? switchName(server) : "this computer" },
   });
 });
 

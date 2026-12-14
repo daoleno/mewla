@@ -1,10 +1,9 @@
-import { effect, platform, signal, Storage, untracked } from "nsh";
+import { effect, platform, signal, untracked } from "nsh";
 import { getServers, removeServer as forgetServer, serverNamedByAddress, updateServer, type StoredServer } from "../../../core/servers";
 import { checkComputer, revokeThisDevice, type ComputerCheck } from "../../../core/settings/computer";
 import { computerStatusWord } from "../../../core/settings/computerModel";
 import { invalidateStoredServerTransport } from "../../../core/link/pinnedTransport";
-import { allowUse, computersApartFrom, computersNotUsing, computersWaitingFor, firstUse, forgetEverywhere, missedComputersMessage, onComputersJoined, pairKey, reviewComputers, waitingPairs } from "../../../core/settings/computerTeam";
-import { showAlert } from "../../shell/alert";
+import { allowUse, computersApartFrom, computersWaitingFor, forgetEverywhere, missedComputersMessage, onComputersJoined, pairKey, reviewComputers } from "../../../core/settings/computerTeam";
 import { failureText } from "../../../core/more/daemon";
 import { diagnoseConnectionIssue, type ConnectionIssue } from "../../../core/settings/connectionIssue";
 import { pathMark, pathOfConnection, type PathMark } from "../../../core/settings/connectionPath";
@@ -18,8 +17,8 @@ let probing: Promise<void> | null = null;
 
 /**
  * Asks every computer whether it is up and still trusts this phone. A computer still
- * named by its address takes the name it reports; then the phone looks at which of the
- * ones that answered may use one another, and asks the person once about each two that wait.
+ * named by its address takes the name it reports; then the phone introduces the ones that
+ * answered to one another. Whether one may use another is the person's switch in Permissions.
  */
 export function probeComputers(): Promise<void> {
   if (probing) return probing;
@@ -48,7 +47,7 @@ async function probeAll(): Promise<void> {
   checks.set(next);
   if (renamed) await reloadServers();
   const online = servers().filter((server) => next[server.id]?.state === "online");
-  void reviewComputers(online).then(askWaitingPairs).catch(() => {});
+  void reviewComputers(online).catch(() => {});
 }
 
 /** Asks one computer again (its Computer page), keeping what the others answered. */
@@ -89,75 +88,6 @@ export async function reloadServers(): Promise<void> {
 const teamRound = signal(0);
 onComputersJoined(() => teamRound.set(teamRound() + 1));
 
-/** The pairs the person answered "Not now" (or was asked about and left), by pair key: never asked again by itself. */
-const ASKED_KEY = "mewla:computer-pairs-asked:v1";
-const asked = signal<string[] | null>(null);
-
-async function askedPairs(): Promise<string[]> {
-  const known = untracked(asked);
-  if (known) return known;
-  let list: string[] = [];
-  try {
-    const raw = await Storage.getItem(ASKED_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    if (Array.isArray(parsed)) list = parsed.filter((key): key is string => typeof key === "string");
-  } catch {
-    // Unreadable: ask again.
-  }
-  asked.set(list);
-  return list;
-}
-
-function rememberAsked(key: string): void {
-  const list = [...(untracked(asked) ?? []).filter((known) => known !== key), key];
-  asked.set(list);
-  void Storage.setItem(ASKED_KEY, JSON.stringify(list)).catch(() => {});
-}
-
-let asking = false;
-
-/** One question per pair that waits and was never asked; one at a time. The other way round is never asked by itself. */
-async function askWaitingPairs(): Promise<void> {
-  if (asking) return;
-  asking = true;
-  try {
-    const done = await askedPairs();
-    for (const pair of waitingPairs()) {
-      if (done.includes(pair.key)) continue;
-      const use = firstUse(pair, current()?.daemonId);
-      const user = servers().find((server) => server.daemonId === use.user);
-      const used = servers().find((server) => server.daemonId === use.used);
-      if (!user || !used) continue;
-      rememberAsked(pair.key);
-      if (await askUse(user, used)) await sayYes(user, used).catch(() => {});
-    }
-  } finally {
-    asking = false;
-  }
-}
-
-/** The direction the question about `server` and `other` names while they wait, as the automatic question names it. */
-export function waitingUse(server: StoredServer, other: StoredServer): [StoredServer, StoredServer] {
-  const pair = waitingPairs().find((each) => each.key === pairKey(server.daemonId, other.daemonId));
-  const use = pair ? firstUse(pair, current()?.daemonId) : { user: server.daemonId, used: other.daemonId };
-  return use.user === server.daemonId ? [server, other] : [other, server];
-}
-
-/** The question itself, in plain words, naming one direction; true on a yes. "Not now" is remembered: never asked again by itself. */
-export async function askUse(user: StoredServer, used: StoredServer): Promise<boolean> {
-  const answer = await showAlert({
-    title: `Let ${user.name} use ${used.name}?`,
-    description: `${user.name} can then start Workers, read files and run commands on ${used.name}, as you. Not the other way round.`,
-    actions: [
-      { id: "cancel", label: "Not now", role: "cancel" },
-      { id: "yes", label: "Yes" },
-    ],
-  });
-  if (answer.action === "yes") return true;
-  rememberAsked(pairKey(user.daemonId, used.daemonId));
-  return false;
-}
-
 /** Why a yes did not reach the computer it was for, by pair key, until the next yes. */
 const yesFailures = signal<Record<string, string>>({});
 
@@ -184,15 +114,6 @@ export function waitingWith(server: StoredServer): StoredServer[] {
   teamRound();
   const others = servers().filter((other) => other.id !== server.id);
   return computersWaitingFor(server)
-    .map((daemonId) => others.find((other) => other.daemonId === daemonId))
-    .filter((other): other is StoredServer => Boolean(other));
-}
-
-/** The other computers `server` uses that may not use it (each its own yes, on this page). */
-export function notUsing(server: StoredServer): StoredServer[] {
-  teamRound();
-  const others = servers().filter((other) => other.id !== server.id);
-  return computersNotUsing(server)
     .map((daemonId) => others.find((other) => other.daemonId === daemonId))
     .filter((other): other is StoredServer => Boolean(other));
 }

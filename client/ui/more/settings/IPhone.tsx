@@ -2,7 +2,9 @@ import { cleanup, effect, Image, signal, Text, untracked, View, lifecycle } from
 import { changeIPhone, getIPhoneStatus, type IPhoneChange, type IPhoneDaemonStatus } from "../../../core/settings/iphoneStatus";
 import { failureText } from "../../../core/more/daemon";
 import { daemon } from "../daemon";
-import { Notice, Page, Row, Section, SwitchRow } from "../../kit/kit";
+import { Notice, Page, Row, RowButton, Section, SwitchRow } from "../../kit/kit";
+import { openPermissions } from "../../permissions/jump";
+import { permissionTitle, type PermissionItem } from "../../../core/permissions/items";
 
 /**
  * Settings → iPhone use: agents on the current Mac use your iPhone through iPhone
@@ -68,6 +70,11 @@ export function IPhone() {
       <Section footer={line()}>
         <SwitchRow testID="iphone-switch" title="iPhone use" checked={status()?.enabled === true} busy={busy()} disabled={!status() || status()!.state === "unsupported"} onChange={(on) => change({ enabled: on })} />
       </Section>
+      {/* A grant the Mac lacks for it: one line and Open, which is Settings › Permissions at that grant. */}
+      <If when={status()?.state === "blocked" ? status()?.permission : undefined}>{(permission) => <Section>
+          <Row testID="iphone-needs" title={`Needs ${permissionTitle(permission())}`}
+            trailing={<RowButton testID="iphone-needs-open" label="Open" accessibilityLabel={`Open Permissions: ${permissionTitle(permission())}`} onPress={() => openPermissions({ serverId: daemon()?.server.id, item: permission() as PermissionItem })} />} />
+        </Section>}</If>
       <If when={agent()}><View>
           <If when={status()?.picture}><View class="mt-4 items-center">
               <Image

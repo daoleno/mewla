@@ -100,7 +100,7 @@ A computer you reach only over SSH:
 
 - **First computer:** on the welcome screen, tap **Mewla already running? Scan
   its code**, or **Paste a pairing link**.
-- **Another computer:** tap the cat, then **Pair a computer**. Scan the code,
+- **Another computer:** tap the cat, then **Pair** beside **Computers**. Scan the code,
   paste the link and tap **Pair**, or **Pick QR image** for a screenshot.
   Opening a `mewla://` link also works.
 
@@ -112,7 +112,7 @@ The app connects to one computer at a time. To switch, tap the cat and tap
 or **Pair again**); the previous computer's Sessions, Brain, Work and Calendar
 are cleared from the app. Tapping a computer's row opens its page without
 switching. To rename a computer or change its address, open its page and then
-**Name, address, rules and access** (or tap the name at the top of the cat's
+**Name, address and rules** (or tap the name at the top of the cat's
 page).
 
 ### In a browser
@@ -142,7 +142,7 @@ A browser page reaches only the computer that served it; for another computer,
 open that computer's address.
 
 In Mewla for Mac, **This Mac** needs no pairing. It pairs other computers like
-the phone: paste the link under **Pair a computer**, or open a `mewla://` link.
+the phone: tap **Pair** beside **Computers** and paste the link, or open a `mewla://` link.
 
 ## Add another browser
 

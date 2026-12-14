@@ -70,19 +70,20 @@ describe("needs fixing", () => {
     expect(needsFixing({ ...base, hostProblem: { code: "not_signed_in", executor: "claude" } })).toEqual([]);
   });
 
-  test("a missing Chrome extension and a screen permission each have their fix", () => {
-    const rows = needsFixing({ ...base, agentUse: agentUse({ state: "no_key", fix: "install_extension" }, { state: "permission", summary: "", fix: "open_settings", permission: "Accessibility" }) });
-    // Each button says what it does there, and each row what it stops: never a bare "Fix".
-    expect(rows.map((r) => [r.title, r.detail, r.button, r.action])).toEqual([
-      ["Chrome extension missing", "Agents can't use Chrome on this computer", "Install", { kind: "agent_use", fix: "install_extension" }],
-      ["Accessibility not allowed", "Agents can't click or type on this computer", "Allow", { kind: "agent_use", fix: "open_settings" }],
-    ]);
-    // The daemon's id is named as Privacy & access names it, never shown raw.
-    const screen = needsFixing({ ...base, agentUse: agentUse({ state: "no_extension" }, { state: "permission", summary: "", fix: "open_settings", permission: "screen_recording" }) });
-    expect(screen.map((r) => [r.title, r.detail, r.button])).toEqual([["Screen recording not allowed", "Agents can't see this computer's screen", "Allow"]]);
+  test("what agents may use and is off is one row, named, whose Open is Permissions at the first (DESIGN mewla-permissions-settings-1214)", () => {
+    const rows = needsFixing({ ...base, agentUse: agentUse({ state: "no_key", fix: "install_extension" }, { state: "permission", summary: "", fix: "open_settings", permission: "accessibility" }) });
+    expect(rows).toEqual([{ key: "permissions", title: "Accessibility and Chrome off", button: "Open", action: { kind: "permissions", item: "accessibility" }, blocking: false }]);
+    // Every grant the computer reports off, in its order, Chrome last.
+    const mac = needsFixing({ ...base, agentUse: agentUse({ state: "failed", fix: "retry" }, { state: "permission", summary: "", fix: "open_settings", permission: "screen_recording", permissions: [
+      { id: "screen_recording", name: "Screen Recording", state: "missing" },
+      { id: "accessibility", name: "Accessibility", state: "restart", restart_for: "grant" },
+    ] }) });
+    expect(mac.map((r) => [r.title, r.action])).toEqual([["Screen recording, Accessibility and Chrome off", { kind: "permissions", item: "screen_recording" }]]);
     // Nobody started browser setup: not a problem.
     expect(needsFixing({ ...base, agentUse: agentUse({ state: "no_extension", fix: "install_extension" }) })).toEqual([]);
-    // Agents turned off: nothing about their tools.
+    // A try to add it that failed is.
+    expect(needsFixing({ ...base, agentUse: agentUse({ state: "no_extension", fix: "install_extension", error: "Chrome closed" }) }).map((r) => r.title)).toEqual(["Chrome off"]);
+    // Agents turned off: the person's own switch, nothing about their tools.
     expect(needsFixing({ ...base, agentUse: { ...agentUse({ state: "failed" }), enabled: false } })).toEqual([]);
   });
 

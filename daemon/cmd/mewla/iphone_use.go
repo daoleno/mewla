@@ -121,7 +121,7 @@ func (a *controlApp) handleIPhoneControl(req control.Request) control.Response {
 	}
 	if !a.agentUse.IPhoneEnabled() {
 		a.iphone.Release()
-		return control.ErrorResponse("iphone_off", "iPhone use is off: turn it on in Settings → Labs")
+		return control.ErrorResponse("iphone_off", "iPhone use is off: turn it on in Settings › Permissions")
 	}
 	if !a.liveWorker(req.WorkerID) {
 		return control.ErrorResponse("iphone_denied", "Only a running Mewla Worker can use the iPhone")

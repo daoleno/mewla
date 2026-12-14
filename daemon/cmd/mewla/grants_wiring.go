@@ -65,14 +65,6 @@ func (b grantBackend) State(ctx context.Context, permission string) grants.State
 	return grants.Missing
 }
 
-func (b grantBackend) OpenSettings(ctx context.Context, permission string) error {
-	if permission == grants.Chrome {
-		_, err := b.agentUse.Fix(agentuse.FixInstallExtension)
-		return err
-	}
-	return b.screen.OpenAgentSettings(ctx, permission)
-}
-
 // grantCards joins the timeline's cards and the lane to Brain.
 type grantCards struct {
 	*brain.Store

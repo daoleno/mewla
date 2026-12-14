@@ -1,4 +1,5 @@
 import { cleanup, effect, lifecycle, platform, setAccessibilityFocus, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { openPermissions } from "../permissions/jump";
 import type { Signal } from "nsh";
 import { computerWorkRows, type ComputerWorkRow, type WorkRowTone } from "../../core/computer/computerWork";
 import { canSwitch, computerEntry, LOAD_FRESH_MS, loadLine, loadTiles, type ComputerEntry } from "../../core/computer/reach";
@@ -267,17 +268,16 @@ export function ComputerDetail(props: { computerKey: string }) {
           <If when={(e().reach === "via" || e().reach === "both") && e().peer?.lets === false}><Row testID="computer-detail-refused" lead={tile("alert-circle")}
             title={`It no longer lets ${current()?.name || "the computer in use"} run Workers here`}
             below={<View class="mt-1 gap-2">
-              {/* What this app can do about it first: its settings hold the Allow when it is paired here; else pair it. A
-                  browser's page reaches only the computer that serves it: there, Mewla on that computer is the way. */}
+              {/* Paired here: its Permissions, at the computer in use's switch. A browser's page reaches only the computer
+                  that serves it, so there Mewla on that computer is the way; else pair it. */}
               <If when={e().server} else={<If when={platform.os !== "web"} else={
-                  <Text testID="computer-detail-refused-there" class="text-sub text-muted-foreground">{`Allow ${current()?.name || "the computer in use"} again in Mewla on ${e().name}, in its settings.`}</Text>
+                  <Text testID="computer-detail-refused-there" class="text-sub text-muted-foreground">{`Allow ${current()?.name || "the computer in use"} again in Mewla on ${e().name}, in Settings › Permissions.`}</Text>
                 }><View class="gap-2">
                   <Text class="text-sub text-muted-foreground">{`Pair ${e().name} with this app to allow it from here, or allow it in Mewla on ${e().name}.`}</Text>
                   <View class="flex-row"><RowButton testID="computer-detail-refused-pair" label="Pair" accessibilityLabel={`Pair ${e().name} with this app`} onPress={() => nav.push({ name: "pair" })} /></View>
-                </View></If>}>{(s) => <View class="gap-2">
-                  <Text class="text-sub text-muted-foreground">{`Allow ${current()?.name || "the computer in use"} again in ${e().name}'s settings.`}</Text>
-                  <View class="flex-row"><RowButton testID="computer-detail-refused-allow" label="Open settings" accessibilityLabel={`Open ${e().name}'s settings to allow ${current()?.name || "the computer in use"}`} onPress={() => nav.push({ name: "settings-computer", id: s().id })} /></View>
-                </View>}</If>
+                </View></If>}>{(s) => (
+                  <View class="flex-row"><RowButton testID="computer-detail-refused-allow" label="Open" accessibilityLabel={`Open ${e().name}'s Permissions`} onPress={() => openPermissions({ serverId: s().id, item: `computer:${current()?.daemonId ?? ""}` })} /></View>
+                )}</If>
               <View selectable class="gap-0.5">
                 <Text class="text-caption text-muted-foreground">{`Or on ${e().name}, in a terminal:`}</Text>
                 <Text testID="computer-detail-refused-command" class="font-mono text-code">{`mewla computers allow ${current()?.name || "<computer>"}`}</Text>
@@ -335,7 +335,7 @@ export function ComputerDetail(props: { computerKey: string }) {
         <If when={e().reach === "current"}><Section><Row testID="computer-detail-resources-page" lead={tile("resources")} title="Resources" chevron onPress={() => nav.push({ name: "resources" })} /></Section></If>
 
         <If when={e().server}>{(s) => <Section>
-          <Row testID="computer-detail-settings" lead={tile("settings")} title="Name, address, rules and access" chevron onPress={() => nav.push({ name: "settings-computer", id: s().id })} />
+          <Row testID="computer-detail-settings" lead={tile("settings")} title="Name, address and rules" chevron onPress={() => nav.push({ name: "settings-computer", id: s().id })} />
         </Section>}</If>
       </>}</If>
       <View class="h-6" />

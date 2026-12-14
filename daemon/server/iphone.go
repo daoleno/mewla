@@ -14,7 +14,7 @@ import (
 
 // iphoneAction is one change from the app. Exactly one field is set.
 type iphoneAction struct {
-	// Enabled is the iPhone use switch (Settings → Labs).
+	// Enabled is the iPhone use switch (Settings › Permissions › iPhone).
 	Enabled *bool `json:"enabled,omitempty"`
 	// StopAgent ends the agent using the iPhone.
 	StopAgent bool `json:"stop_agent,omitempty"`

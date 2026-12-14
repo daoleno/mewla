@@ -30,7 +30,6 @@ func (b *needBackend) State(_ context.Context, permission string) grants.State {
 	defer b.mu.Unlock()
 	return b.state[permission]
 }
-func (b *needBackend) OpenSettings(context.Context, string) error { return nil }
 
 type needRestarter struct{}
 
@@ -142,9 +141,6 @@ func TestGrantBackendReadsTheScreenAndChrome(t *testing.T) {
 	fake.Missing, fake.Stale = nil, nil
 	if backend.State(ctx, grants.ScreenRecording) != grants.Granted || backend.State(ctx, grants.Accessibility) != grants.Granted {
 		t.Fatal("granted is not granted")
-	}
-	if err := backend.OpenSettings(ctx, grants.Accessibility); err != nil || len(fake.Opened) != 1 || fake.Opened[0] != "accessibility" {
-		t.Fatalf("opened %v, %v", fake.Opened, err)
 	}
 	if backend.State(ctx, grants.Chrome) != grants.Missing {
 		t.Fatal("Chrome is not set up here, yet counts")

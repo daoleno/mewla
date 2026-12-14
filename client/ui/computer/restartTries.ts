@@ -62,8 +62,9 @@ export function triedFor(server: StoredServer | null | undefined, permission: st
 }
 
 /**
- * The person's Restart Mewla on `server` for `permission`, followed. `current` says the person is still there (same
- * computer, no switch since, the page there): once not, this press ends stale and keeps nothing. While one is
+ * The person's Restart Mewla on `server` for `permission`, followed. `current` says the press still holds (the
+ * computer still paired, no switch since; Permissions does not tie it to its page, so a page opened again joins):
+ * once not, this press ends stale and keeps nothing. While one is
  * followed for that computer, a press anywhere joins it: no second request; the same end once it has one (stale for
  * another permission's restart: that row reads again).
  */

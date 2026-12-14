@@ -49,12 +49,13 @@ func (s *Server) forgetUnpairedScreenDevices() {
 // handleScreen reports this computer's Screen support, permissions and the
 // asking device's approval (GET), or runs one action (POST):
 //
-//	{"action":"enable"}                              ask the person at the computer to allow this device
-//	{"action":"open_settings","permission":"<id>"}   show a permission's settings page on the computer
-//	{"keep_awake":true|false}                        change keep-awake
-//	{"action":"restart"}                             restart Mewla to apply a permission (202)
+//	{"action":"enable"}          ask the person at the computer to allow this device
+//	{"keep_awake":true|false}    change keep-awake
+//	{"action":"stop_agent"}      stop agents' control of the screen
 //
-// Enable waits for the answer on the computer, up to a few minutes.
+// Enable waits for the answer on the computer, up to a few minutes. Opening a
+// permission's settings and restarting Mewla are /agent-use's, from the app's
+// Settings › Permissions.
 func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -75,10 +76,9 @@ func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost {
 		var body struct {
-			Action     string `json:"action"`
-			Permission string `json:"permission"`
-			Worker     string `json:"worker"`
-			KeepAwake  *bool  `json:"keep_awake"`
+			Action    string `json:"action"`
+			Worker    string `json:"worker"`
+			KeepAwake *bool  `json:"keep_awake"`
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
 		dec.DisallowUnknownFields()
@@ -96,8 +96,6 @@ func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
 				name = "A paired device"
 			}
 			err = s.screen.Enable(ctx, device.ID, name)
-		case body.Action == "open_settings" && body.Permission != "":
-			err = s.screen.OpenSettings(ctx, device.ID, body.Permission)
 		case body.Action == "" && body.KeepAwake != nil:
 			err = s.screen.SetKeepAwake(device.ID, *body.KeepAwake)
 		case body.Action == "stop_agent":
@@ -107,12 +105,6 @@ func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
 				s.screen.StopAgentFor(body.Worker)
 			} else {
 				s.screen.StopAgentsByPerson()
-			}
-		case body.Action == "restart":
-			if err = s.screen.Restart(device.ID); err == nil {
-				w.WriteHeader(http.StatusAccepted)
-				_ = json.NewEncoder(w).Encode(map[string]bool{"restarting": true})
-				return
 			}
 		default:
 			http.Error(w, "Invalid screen request", http.StatusBadRequest)

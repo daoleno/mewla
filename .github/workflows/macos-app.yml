@@ -195,7 +195,7 @@ jobs:
             fi
             if [[ "$name" == grant* ]]; then
               # A Worker needs Chrome (the runner has Screen recording and Accessibility granted, and no Chrome extension): the card in Brain's thread, asked until pressed.
-              # Not now seals it; Open System Settings is not pressed here (for Chrome it would set up Chrome's native host on the runner).
+              # Not now seals it; Open Permissions (the app's Settings › Permissions at Chrome) is not pressed here.
               "$D/Mewla Dev.app/Contents/Helpers/mewla" agent-use need chrome --reason "A Worker needs your Chrome to check the release." --state-dir "$D/state" --json || true
               for i in $(seq 1 60); do [ "$(cat "$D"/data/logs/* 2>/dev/null | grep -cE 'dev script: grant (card|stopped)')" -gt "$gseen" ] && break; sleep 1; done
               [ "$name" = grant ] || for i in $(seq 1 40); do [ "$(cat "$D"/data/logs/* 2>/dev/null | grep -cE 'dev script: grant (pressed|press failed)')" -gt "$gpressed" ] && break; sleep 1; done

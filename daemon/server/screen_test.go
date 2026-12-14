@@ -92,8 +92,11 @@ func TestScreenNeedsApprovalThenBridgesTheBackend(t *testing.T) {
 	if status.Started == "" || status.Started != agentuse.ProcessStarted() {
 		t.Fatalf("started %q, want %q", status.Started, agentuse.ProcessStarted())
 	}
-	if _, code, _ := call(http.MethodPost, `{"action":"open_settings","permission":"accessibility"}`); code != 200 || fake.Opened[0] != "accessibility" {
-		t.Fatalf("open settings: %d %v", code, fake.Opened)
+	// Settings and restart are /agent-use's now (Settings › Permissions).
+	for _, gone := range []string{`{"action":"open_settings","permission":"accessibility"}`, `{"action":"restart"}`} {
+		if _, code, _ := call(http.MethodPost, gone); code != http.StatusBadRequest || len(fake.Opened) != 0 {
+			t.Fatalf("%s: %d %v", gone, code, fake.Opened)
+		}
 	}
 
 	open := func() *videoViewer {

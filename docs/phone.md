@@ -6,13 +6,13 @@ phone.
 
 Phone use needs Android 11 or later and the Mewla APK from GitHub Releases (see
 [Install and update](install-daemon.md)). The Google Play build leaves it out:
-if **Settings › Agents** has no **Phone use** row, you are on the Play build.
+if **Settings › Permissions** has no **Phone use** row, you are on the Play build.
 On an iPhone, agents on a Mac use it through iPhone Mirroring instead: see
 [iPhone use](#iphone-use).
 
 ## Turn it on
 
-1. Tap the cat, then **Settings › Agents › Phone use**, and switch it on. The
+1. Tap the cat, then **Settings › Permissions › Phone use**, and switch it on. The
    page lists what the phone needs and ticks each line live: **Developer
    options**, **Wi‑Fi**, **Wireless debugging**, **Pairing** and **Helper**.
 2. Tap **Allow notifications**: the pairing code box is a notification.
@@ -43,7 +43,7 @@ phone through that one.
 
 While an agent works, the Phone use page shows its screen live and a
 notification says who is using your phone. Open the page from **Settings ›
-Agents › Phone use**, Screen's **⋯ › Phone**, or the notification.
+Permissions › Phone use**, Screen's **⋯ › Phone**, or the notification.
 
 - **Take over** lets your finger drive the agent's screen. **Give back**
   returns it.
@@ -101,7 +101,7 @@ Agents Mewla starts get a `mewla_phone` tool set while Phone use is on:
 
 ## Turn it off
 
-Switch **Phone use** off in **Settings › Agents › Phone use**. The helper stops,
+Switch **Phone use** off in **Settings › Permissions › Phone use**. The helper stops,
 the notification goes, the Accessibility service is disabled, and new Workers
 don't get the phone tools. To forget the pairing, remove Mewla under
 **Wireless debugging → Paired devices** in Android's Settings.
@@ -120,7 +120,7 @@ Mac. It is a Labs feature, off until you turn it on.
   the Mac, with a passcode, Bluetooth and Wi‑Fi on.
 - An Apple Account outside the **EU**: Apple doesn't offer iPhone Mirroring
   there.
-- What agents on the Mac's screen need: **Agents can use this computer** on,
+- What agents on the Mac's screen need: **Agents can use this Mac** on,
   and Mewla's **Screen Recording** and **Accessibility** permissions (see
   [Screen](screen.md#agents-on-the-screen)).
 
@@ -132,9 +132,11 @@ Mac. It is a Labs feature, off until you turn it on.
    Otherwise the Mac asks for Touch ID or your password at each start, which
    an agent never types.
 3. In Mewla, with that Mac as the current computer, tap the cat, then
-   **Settings › Labs › iPhone use**, and switch it on. The page says where it
+   **Settings › Permissions › iPhone**, and switch **iPhone use** on. The page says where it
    stands; `mewla agent-use status` on the Mac says the same, with the one
-   thing to fix.
+   thing to fix. While the Mac lacks a permission it needs, the page says
+   "Needs Accessibility" (or the one it lacks) with **Open**, which opens
+   **Settings › Permissions** at it.
 
 Then keep the iPhone **locked and near the Mac**. iPhone Mirroring opens by
 itself, behind your apps, when an agent needs it.
@@ -159,7 +161,7 @@ put back after.
 - **Handoffs.** For a login, a captcha, a payment, Face ID or a code, the agent
   asks you, with a notification on your phone and the Mac. Do it on the iPhone
   (then lock it) or in iPhone Mirroring on the Mac, and tap **Done** in
-  **Settings › Labs › iPhone use**. Agents never read or type your passwords or
+  **Settings › Permissions › iPhone**. Agents never read or type your passwords or
   codes.
 - **Watch.** The iPhone use page shows the iPhone as the agent last read it.
 - **Stop.** **Stop** next to the agent on the iPhone use page ends what it is
@@ -184,6 +186,6 @@ put back after.
 
 ### Turn iPhone use off
 
-Switch **iPhone use** off in **Settings › Labs › iPhone use**. The agent using
+Switch **iPhone use** off in **Settings › Permissions › iPhone**. The agent using
 the iPhone stops at once, and new agents don't get the tools. iPhone Mirroring
 stays set up on your Mac.

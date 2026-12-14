@@ -44,9 +44,10 @@ allowed device.
 
 ## Your other computers
 
-One computer uses another only after your yes for that direction: in the app
-("Let Linux use Mac mini?") or `mewla computers allow` in a terminal of your
-own on the computer being used. The reverse is a separate yes; the yes gives
+One computer uses another only after your yes for that direction: its switch
+under **Who runs Workers here** in the app's **Settings › Permissions** for the
+computer being used (turning it on asks "Let Linux use Mac mini?"), or
+`mewla computers allow` in a terminal of your own on that computer. The reverse is a separate yes; the yes gives
 the used computer nothing on the user.
 
 - **Before a yes**, each learns only the other's name, version, system and
@@ -94,9 +95,10 @@ permission. See [Agents outside Mewla](outside-agents.md).
 
 ## Agents on the screen
 
-While **Agents can use this computer** is on, agents Mewla starts can see the
-screen and use keyboard and pointer: on a Mac with Screen permissions, on
-Windows with none to grant, on Linux on a virtual screen of their own.
+While the computer's **Agents can use** switch (**Settings › Permissions**) is
+on, agents Mewla starts can see the screen and use keyboard and pointer: on a
+Mac with Screen permissions, on Windows with none to grant, on Linux on a
+virtual screen of their own.
 
 - The daemon acts for them, so they never hold the permissions. Each request
   must name a running Mewla Worker and goes over the daemon's private socket,
@@ -118,7 +120,7 @@ off for Codex Workers started afterwards. See
 
 ## Phone use
 
-With **Phone use** on (**Settings › Agents**; Android APK from GitHub, not the
+With **Phone use** on (**Settings › Permissions**; Android APK from GitHub, not the
 Play build), agents can use your phone on a hidden screen. The phone takes
 requests only from its connected computer, each naming a running Mewla
 Worker. Setup pairs the app with the phone's Wireless debugging and starts a
@@ -129,7 +131,7 @@ on the computer without what was typed. See [Phone use](phone.md).
 
 ## Agents in your browser
 
-With **Agents can use this computer** on and the Mewla extension in Chrome,
+With the **Agents can use** switch on and the Mewla extension in Chrome,
 agents Mewla starts use your Chrome with your logins.
 
 - Each agent gets its own window, its tabs in a tab group named for the

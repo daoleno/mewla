@@ -63,9 +63,10 @@ func TestAgentUseSwitchIsSignedOverItsBody(t *testing.T) {
 	if code, status := do(http.MethodGet, "mewla-agent-use:GET:/agent-use", nil); code != http.StatusOK || status.Enabled {
 		t.Fatalf("stays off: %d %+v", code, status)
 	}
-	bad := []byte(`{"key":"not a key"}`)
-	if code, _ := do(http.MethodPost, postPurpose(bad), bad); code != http.StatusBadRequest {
-		t.Fatalf("malformed key accepted: %d", code)
+	// The older Playwright extension's pasted key is gone from the app (and the CLI).
+	gone := []byte(`{"key":"abc"}`)
+	if code, _ := do(http.MethodPost, postPurpose(gone), gone); code != http.StatusBadRequest {
+		t.Fatalf("a key accepted: %d", code)
 	}
 	two := []byte(`{"enabled":true,"fix":"retry"}`)
 	if code, _ := do(http.MethodPost, postPurpose(two), two); code != http.StatusBadRequest {

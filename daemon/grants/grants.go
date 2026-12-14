@@ -27,17 +27,10 @@ const (
 	Chrome          = "chrome"
 )
 
-// Actions on a card (the app's buttons).
-const (
-	ActionOpenSettings = "open_settings"
-	// ActionOpened is Open System Settings that Mewla for Mac did itself on this
-	// Mac (its permission guide: macOS's own request, or the list with its
-	// panel): the card is marked opened and nothing opens again here, which
-	// would land under macOS's dialog.
-	ActionOpened  = "opened"
-	ActionNotNow  = "not_now"
-	ActionRestart = "restart"
-)
+// ActionNotNow is the card's one action of its own. Its other button opens
+// the app's Settings › Permissions at that permission, where Allow and
+// Restart Mewla live (the card follows the grant from there).
+const ActionNotNow = "not_now"
 
 // State is where a grant stands on this computer.
 type State int
@@ -62,7 +55,7 @@ const (
 // Errors an action reports, for the endpoint's status codes.
 var (
 	ErrUnknownPermission = errors.New("the permission is screen_recording, accessibility or chrome")
-	ErrUnknownAction     = errors.New("the action is open_settings, opened, not_now or restart")
+	ErrUnknownAction     = errors.New("the action is not_now")
 	// ErrUnsupported: this computer has no such grant to ask for.
 	ErrUnsupported = errors.New("this computer has no such permission to give")
 	ErrNotFound    = brain.ErrGrantRequestNotFound
@@ -79,8 +72,6 @@ type Backend interface {
 	// Accessibility are a Mac's).
 	Supported(permission string) bool
 	State(ctx context.Context, permission string) State
-	// OpenSettings shows the exact pane (Chrome: opens Chrome to add the extension).
-	OpenSettings(ctx context.Context, permission string) error
 }
 
 // Cards are the timeline cards and the lane to Brain (brain.Store and brain.Service).
@@ -308,33 +299,8 @@ func (m *Manager) Act(ctx context.Context, id, action string) (work.CodexConvers
 		return work.CodexConversationEvent{}, err
 	}
 	switch action {
-	case ActionOpenSettings, ActionOpened:
-		if card.Status != brain.GrantAsked && card.Status != brain.GrantOpened {
-			return work.CodexConversationEvent{}, &ConflictError{"This request is " + card.Status + "."}
-		}
-		if action == ActionOpenSettings {
-			if err := m.backend.OpenSettings(ctx, card.GrantPermission); err != nil {
-				return work.CodexConversationEvent{}, err
-			}
-		}
-		card, err = m.cards.UpdateGrantRequest(id, func(item *brain.TimelineItem) error {
-			if item.Status == brain.GrantAsked {
-				item.Status = brain.GrantOpened
-			}
-			return nil
-		})
 	case ActionNotNow:
 		card, err = m.seal(id, brain.GrantDeclined)
-	case ActionRestart:
-		if card.Status != brain.GrantRestart {
-			return work.CodexConversationEvent{}, &ConflictError{"Mewla does not need to restart for this request (" + card.Status + ")."}
-		}
-		// After the answer is out: the process ends.
-		m.afterFunc(300*time.Millisecond, func() {
-			if err := m.restarter.Process(); err != nil {
-				logger.Error("could not restart Mewla", applog.Err(err))
-			}
-		})
 	default:
 		return work.CodexConversationEvent{}, ErrUnknownAction
 	}

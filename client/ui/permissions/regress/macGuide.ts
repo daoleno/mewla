@@ -1,4 +1,4 @@
-// Test only: two Macs (this Mac, Desk, and another, Lab) under the computer page's permission Fix, as the app meets
+// Test only: two Macs (this Mac, Desk, and another, Lab) under Settings › Permissions' Allow and Restart Mewla, as the app meets
 // them: this Mac's host guide (`app.permissionGuide`, client/macos main.rs and permissions.rs: `{permission}` answers
 // `{step, listed, guide}`, `{guide}` how that guide stands (`state`, `dialog`, `settings`, and from hosts that say them
 // the list as the panel sees it, `listed`, and whether the panel's Can't find Mewla? is open, `help`), `{given, guide}`

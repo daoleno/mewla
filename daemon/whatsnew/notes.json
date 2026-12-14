@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.4.80",
+      "date": "2026-12-14",
+      "highlights": [],
+      "fixes": [
+        "A permission card's row in the tray opens that permission, however far up the chat it is.",
+        "This Mac's page says which way each computer works with it, and which one waits for your yes.",
+        "A computer can stop running Workers on another: switch it off in Permissions."
+      ]
+    },
+    {
       "version": "0.4.79",
       "date": "2026-12-14",
       "highlights": [],

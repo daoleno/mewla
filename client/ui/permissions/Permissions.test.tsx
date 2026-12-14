@@ -44,7 +44,13 @@ function desk(grants: Record<string, string> = { screen_recording: "off", access
       return json(status());
     },
     "GET http://127.0.0.1:1/computers": () => json({ computers: d.peers }),
-    "POST http://127.0.0.1:1/computers/allow": (request: Req) => (d.allows.push(JSON.parse(request.body ?? "{}")), json({})),
+    "POST http://127.0.0.1:1/computers/allow": (request: Req) => {
+      const body = JSON.parse(request.body ?? "{}");
+      d.allows.push(body);
+      // As the daemon does: the yes (or its withdrawal) is what the next list says.
+      for (const peer of d.peers as { daemon_id?: string; allowed?: boolean }[]) if (peer.daemon_id === body.expected_daemon_id) peer.allowed = !body.deny;
+      return json({});
+    },
     "GET http://127.0.0.1:2/computers": () => json({ computers: [{ name: "Desk", daemon_id: "a".repeat(64), direction: "outbound", online: true }] }),
     "GET http://127.0.0.1:2/agent-use": () => json({ enabled: true, browser: { state: "ready", summary: "" } }),
   };
@@ -136,7 +142,6 @@ describe("Settings › Permissions", () => {
     await app.waitUntil(() => d.allows.length === 1, { timeout: 8_000 });
     expect(asked).toEqual(["Let Lab use Desk? | Lab can then start Workers, read files and run commands on Desk, as you. Not the other way round."]);
     expect(d.allows[0]).toEqual({ expected_daemon_id: "c".repeat(64) });
-    (d.peers[0] as { allowed: boolean }).allowed = true;
     await app.wait(300);
     await app.press(lab);
     await app.waitUntil(() => d.allows.length === 2, { timeout: 8_000 });

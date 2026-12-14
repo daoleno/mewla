@@ -12,9 +12,9 @@ sign-ins (see [Screen](screen.md#linux-agents-on-a-virtual-screen)).
 It is on unless you turn it off. The first time, Chrome needs the Mewla
 extension:
 
-1. Tap the cat. Under **Needs fixing**, **Chrome extension missing** has an
-   **Install** button; the computer's details (tap its name) show **Add
-   extension**.
+1. Tap the cat, then **Permissions** (or **Settings › Permissions**). Under
+   **What agents use**, **Chrome** shows **Add extension**. (**Needs fixing**
+   on the computer page doesn't list an extension nobody has started adding.)
 2. Tap it. On a Mac where Mewla has **Accessibility**, Mewla adds the extension
    itself in a Chrome window of its own, which closes once the extension
    connects.
@@ -35,9 +35,9 @@ You also need:
   the first time.
 - **A desktop session.** A headless server has no Chrome for agents.
 
-To turn it off, switch off **Agents can use this computer** in the computer's
-details. Agents already running lose Chrome the next time they start their
-browser tools.
+**Chrome** then says **Extension on**. To turn it off, switch off **Agents can
+use** in **Settings › Permissions**. Agents already running lose Chrome the
+next time they start their browser tools.
 
 ## What agents do there
 
@@ -66,8 +66,7 @@ Brain on another computer can hand a signed-in-site task to this one; see
 | Status says | What to do |
 | --- | --- |
 | Google Chrome isn't installed on this computer | Install Google Chrome (not from Flatpak or Snap). |
-| Add the Mewla extension to Chrome | Tap **Install**, or run `mewla agent-use fix`, then load the folder as in [Turn it on](#turn-it-on). |
-| …or copy the Playwright extension's key | Older Playwright extension only: paste its key into `mewla agent-use key`, or add the Mewla extension, which needs none. |
+| Add the Mewla extension to Chrome | Tap **Add extension**, or run `mewla agent-use fix`, then load the folder as in [Turn it on](#turn-it-on). |
 | Couldn't add the Mewla extension to Chrome: … | The Mac's automatic add failed for the reason shown. Tap **Try again**, or load the folder by hand. |
 | Sign in to this computer's desktop | Linux: sign in to the desktop session; Chrome opens there. |
 | Install Node.js 20 or later | Install Node.js; version managers work. |

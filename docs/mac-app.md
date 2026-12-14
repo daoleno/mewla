@@ -37,8 +37,10 @@ bar. If another app holds ⌥Space, Mewla uses **⇧⌘Space**. Record another k
 
 ### Screen in Quick Chat (Labs)
 
-Turn it on in **Settings → Labs → Screen in Quick Chat**. Mewla asks for
-Accessibility and Screen Recording.
+Turn it on in **Settings → Labs → Screen in Quick Chat**. It needs
+Accessibility and Screen Recording: while one is missing, Labs says
+"Needs Accessibility" (or what else is missing) with **Open**, and turning it
+on opens **Settings → Permissions** at that permission.
 
 - **What Brain sees:** each time quick chat opens, Mewla reads the window under
   it once (title, address, selected text and text), shown as a chip. It goes
@@ -57,11 +59,14 @@ Accessibility and Screen Recording.
 - The daemon is a login item (**Settings → General → Start at login**).
   Quitting the app leaves it, your Sessions and Workers running.
 - **This Mac** is always one of the app's computers, with no pairing step. If
-  its daemon is not running, This Mac says so and why. Its page starts with
-  **Pair a phone or browser**, then the phones and browsers paired with it
-  (two of one name each say what they are and when they were paired; ones not
-  seen for two weeks are under **Earlier**, never removed), then **Computers
-  this Mac can use**.
+  its daemon is not running, This Mac says so and why. Its page has two
+  groups, each with **Pair** beside its title: **Phones and apps** (the
+  phones, browsers and other Mewla apps paired with it; two of one name each
+  say what they are and when they were paired; ones not seen for two weeks
+  are under **Earlier**, never removed), then **Computers**. Each computer
+  says **This Mac uses it**, **Runs Workers here** or **Waiting for your
+  yes**, with **Open**, which opens **Permissions** at that computer's switch.
+  The **Permissions** row at the bottom says "1 waiting" while one waits.
 - The `mewla` [command](cli.md) is linked into `~/.local/bin/mewla`.
 - The daemon's keys are in your login Keychain under `ai.mewla` (`com.daoleno.mewla` before Mewla for Mac moved to
   Mewla's own Apple team).
@@ -104,9 +109,21 @@ Agents that see or drive the screen need **Screen & System Audio Recording**
 and **Accessibility** ([Screen](screen.md)). Both belong to Mewla itself, so
 there is one Mewla in each list.
 
-**Settings → Privacy & access** shows each one as allowed, **Allow** or
-**Restart Mewla**. **Allow** there and on the computer page, and **Open System
-Settings** on Brain's card all do the same thing:
+**Settings → Permissions** holds every permission of the computer in use:
+the **Agents can use this Mac** switch; **What agents use** (Screen
+recording, Accessibility, Chrome and, where offered, iPhone); **Who runs
+Workers here**; **This Mac**; and **Other computers**, which opens another
+paired computer's Permissions. Screen recording and Accessibility each show
+**Allowed**, **Allow** or **Restart Mewla**. On a phone the same page is in
+Settings, and in the **Permissions** row on the computer page.
+
+Elsewhere a line says what is off, with **Open**, which opens Permissions at
+that permission: **Needs fixing** on the computer page ("Screen recording,
+Accessibility and Chrome off"), Brain's card in the chat (**Not now** or
+**Open Permissions**), Screen, and Labs. Once it is done, the app goes back
+to where you were.
+
+**Allow** on this Mac's Permissions does this:
 
 - If Mewla is not in the list yet, macOS asks you itself. Choose **Open
   System Settings** in its prompt, then turn Mewla on.
@@ -135,11 +152,9 @@ it from the panel (drag, or Copy and **+**). **Cancel**, Return and Escape
 leave everything as it was. Mewla never resets an entry unless you click
 **Reset**.
 
-The computer page shows one missing permission at a time: once the first is
-allowed, the next appears with its own **Allow**. On another computer,
-**Allow** asks Mewla there to open the list of the permission you pressed it
-for, never the next one, and what the row then says is only about that
-permission.
+For another computer, **Allow** on its Permissions asks Mewla there to open
+the list of the permission you pressed it for, never the next one, and what
+the row then says is only about that permission.
 
 Under the row, Mewla says what is left to do until the permission really
 works, in the panel's words: the list to turn Mewla on in, or, when Mewla is
@@ -148,7 +163,7 @@ from the panel. **Allowed in macOS. It counts once Mewla restarts** means
 macOS has granted it, however you gave it, and Mewla must restart to use it.
 After an update replaced Mewla, the row says only that Mewla must restart to
 read it. Mewla does that itself when it is idle, or choose **Restart Mewla**
-there or on the computer page (Sessions keep running). The button waits until
+on the row (Sessions keep running). The button waits until
 Mewla has started again, then the row says what happened. A moment when the
 computer doesn't answer isn't taken for the restart: the button waits on for
 the new Mewla. If the permission still

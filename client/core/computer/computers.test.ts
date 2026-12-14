@@ -32,6 +32,23 @@ describe("the computers message", () => {
     expect(view.computers.map((c) => c.lets)).toEqual([false, true, undefined]);
   });
 
+  test("which way each is paired, and whether the person let it run Workers here; one paired both ways is one row (DESIGN mewla-permissions-settings-1214 2.6)", () => {
+    const mini = "d".repeat(64);
+    const view = decodeComputers({ computers: [
+      { daemon_id: B, name: "studio", online: true, direction: "outbound", allowed: false, allowed_there: true },
+      { daemon_id: mini, name: "mini", online: true, direction: "inbound", allowed: false, device_id: "dev-mini" },
+      { daemon_id: B, name: "studio", online: true, direction: "inbound", allowed: true, device_id: "dev-studio" },
+      { daemon_id: "e".repeat(64), name: "old", online: true },
+    ] })!;
+    expect(view.computers.map((c) => [c.name, c.uses ?? false, c.pairedIn ?? false, c.allowed])).toEqual([
+      ["studio", true, true, true],
+      ["mini", false, true, false],
+      // An older computer names no direction: what it lists, it uses.
+      ["old", true, false, undefined],
+    ]);
+    expect(view.computers[0]!.lets).toBe(true);
+  });
+
   test("a stored computer is matched by its daemon id, whatever its case", () => {
     const view = decodeComputers(frame);
     expect(peerOf(view, { daemonId: B.toUpperCase() })?.name).toBe("studio");
