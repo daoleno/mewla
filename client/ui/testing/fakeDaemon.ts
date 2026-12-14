@@ -38,6 +38,13 @@ export interface FakeDaemonState {
   history?: Record<string, Record<string, unknown>[]>;
   /** Canned answers by request type (before any built-in one): the reply's `type` and fields, e.g. `{ type: "error", message }`. */
   replies?: Record<string, { type: string } & Record<string, unknown>>;
+  /**
+   * What the next requests of a type meet, one entry each, in order (then the usual answer): `delayMs` answers late,
+   * computed when it goes; `fail` answers with that error. `app.host.send("app.daemonPlan", { type, steps })` adds more.
+   */
+  plans?: Record<string, { delayMs?: number; fail?: string }[]>;
+  /** Which computer this is, among several (FakeDaemonApp `daemons`): each frame it gets is posted with `fake_at`. */
+  tag?: string;
   /** Pictures by path, as `codex_asset` answers them (`data_url`); a path not here falls to `replies`. */
   assets?: Record<string, string>;
   /** The first this many `codex_asset` asks are lost with the link: it drops instead of answering (a relay that went away mid-picture). */
@@ -231,8 +238,25 @@ export class FakeDaemon {
     return next;
   }
 
+  /** More steps for a request type's plan (`plans`), after those still waiting. */
+  plan(type: string, steps: { delayMs?: number; fail?: string }[]): void {
+    const plans = (this.state.plans ??= {});
+    plans[type] = [...(plans[type] ?? []), ...steps];
+  }
+
   receive(socket: FakeSocket, frame: Frame): void {
-    host.post("app.testFrame", frame);
+    host.post("app.testFrame", this.state.tag ? { ...frame, fake_at: this.state.tag } : frame);
+    const step = this.state.plans?.[frame.type]?.shift();
+    if (step) {
+      const go = () => (step.fail ? this.to(socket, { type: "error", request_id: frame.request_id, message: step.fail }) : this.answer(socket, frame));
+      if (step.delayMs) setTimeout(go, step.delayMs);
+      else go();
+      return;
+    }
+    this.answer(socket, frame);
+  }
+
+  private answer(socket: FakeSocket, frame: Frame): void {
     const reply = (type: string, body: Record<string, unknown>) => this.to(socket, { type, request_id: frame.request_id, ...body });
     const fail = (message: string) => reply("error", { message });
     if (frame.type === "codex_asset" && (this.state.assetsLost ?? 0) > 0) {

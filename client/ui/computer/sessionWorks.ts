@@ -14,6 +14,8 @@ export const SESSION_WORKS_MAX = 200;
  * - `works`: the Sessions it named. A Session it was asked about and did not name has no Work of this Brain (`none`).
  * - `answered`: the generation each Session was last answered in. An answer from an older generation is still
  *   shown, but a tap asks again before it trusts it.
+ * - `failed`: the generation in which asking about a Session last failed (offline, timed out, an error), until it is
+ *   answered: its row says it could not be asked, never that it has no Work. A failed chunk marks only its own Sessions.
  * - `support`: "unsupported" once the computer answered that it has no such request (one before it): rows then
  *   fall back to Brain's current Work.
  */
@@ -21,10 +23,11 @@ export interface SessionWorksState {
   works: Record<string, SessionWork>;
   none: Record<string, true>;
   answered: Record<string, number>;
+  failed: Record<string, number>;
   support: "unknown" | "yes" | "unsupported";
 }
 
-const EMPTY: SessionWorksState = { works: {}, none: {}, answered: {}, support: "unknown" };
+const EMPTY: SessionWorksState = { works: {}, none: {}, answered: {}, failed: {}, support: "unknown" };
 export const sessionWorks = signal<SessionWorksState>(EMPTY);
 
 /**
@@ -80,6 +83,12 @@ export function sessionWorkOf(sessionId: string): SessionWork | null | undefined
   return currentWorkOf(current(), sessionId) ?? state.works[sessionId] ?? (state.none[sessionId] ? null : undefined);
 }
 
+/** Whether asking about this Session failed since the answers last went stale, and nothing answered it since. */
+export function askFailedNow(sessionId: string): boolean {
+  const generation = sessionWorksGeneration();
+  return sessionWorks().failed[sessionId] === generation && sessionWorks().answered[sessionId] !== generation;
+}
+
 /** Whether the computer answered for this Session since the answers last went stale. */
 export function answeredNow(sessionId: string): boolean {
   return sessionWorks().answered[sessionId] === sessionWorksGeneration();
@@ -101,10 +110,12 @@ function askChunk(bound: NonNullable<ReturnType<typeof daemon>>, ids: string[], 
       const works = { ...next.works };
       const none = { ...next.none };
       const answered = { ...next.answered };
+      const failed = { ...next.failed };
       for (const id of ids) {
         // A later answer for it came first (a reconnect asked again): this one is older, and says nothing new.
         if ((answered[id] ?? -1) > generation) continue;
         answered[id] = generation;
+        delete failed[id];
         const work = named.get(id);
         if (work) {
           works[id] = work;
@@ -114,11 +125,18 @@ function askChunk(bound: NonNullable<ReturnType<typeof daemon>>, ids: string[], 
           none[id] = true;
         }
       }
-      sessionWorks.set({ works, none, answered, support: "yes" });
+      sessionWorks.set({ works, none, answered, failed, support: "yes" });
     }, (error: unknown) => {
       if (untracked(daemon) !== bound) return;
       if ((error as { code?: string })?.code === "unknown_message_type") sessionWorks.set({ ...untracked(sessionWorks), support: "unsupported" });
-      else throw error;
+      else {
+        // These Sessions could not be asked: said on their rows. One answered in this generation or later keeps it.
+        const next = untracked(sessionWorks);
+        const failed = { ...next.failed };
+        for (const id of ids) if ((next.answered[id] ?? -1) < generation) failed[id] = generation;
+        sessionWorks.set({ ...next, failed });
+        throw error;
+      }
     })
     .finally(() => {
       for (const id of ids) if (asking.get(id)?.promise === promise) asking.delete(id);

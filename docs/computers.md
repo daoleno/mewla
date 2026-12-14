@@ -71,27 +71,30 @@ finished one too. A Worker of another computer that ended with no Work of
 this Brain has no arrow. Its own last summary, when it left one, is shown
 under **Last summary**: a line it wrote of itself, not its report. Then where
 more may be: its conversation on that computer, if that computer kept it, with
-**Open on** that computer when this app is paired with it. A Worker's terminal that ended
+**Switch to** that computer when this app is paired with it. A Worker's terminal that ended
 on another computer never opens blank; its page says where it ran and offers
-its Work. **Open on** says which computer it switches this app to, with the
-start of its id when another has its name. There, a Session that computer ran
+its Work. **Switch to** names the computer it switches this app to, with the
+start of its id when another has its name, and opens the Worker there. There, a Session that computer ran
 for another computer's Brain, ended and left nothing to read says so, with a
 way back to its Work on the computer it came from (else **All Sessions**),
-never an empty chat or terminal. A link by the id this computer's Brain gave a Worker it ran on
+never an empty chat or terminal. While it finds that Work the button says so; leave the page, switch, or lose
+the connection before it answers, and nothing opens. A link by the id this computer's Brain gave a Worker it ran on
 another computer opens, on that other computer, the Session it lists under
 its own id. Until the computer's list is in, the page says it is finding it
 (slow, no answer and offline each with **Try again**). An id the list lacks
 is asked about once: one a Work still names opens where it ran and that Work;
 any other says the computer doesn't list it, with **All Sessions**, and never
 guesses why. A computer in use that is too old to name a Session's Work says
-to update it.
+to update it. When it can't be asked (offline, no answer), each row it
+left unasked says so with **Try again**, and a folded group says how many;
+the rows it did answer keep what they were told.
 
 Under the Work, how this app reaches it (in use, paired, through the computer
 in use) and what it can do about it: **Use** switches to a paired one; Brain
 on the computer in use can run Workers on a computer it reaches and read its
 files; **Pair with this app** adds its terminals and screen. A browser served
 by a computer reaches only that computer and pairs no other, so **Use**,
-**Open on** and **Pair** are the phone's and the Mac app's; there the page
+**Switch to** and **Pair** are the phone's and the Mac app's; there the page
 points to Mewla on that computer instead. Its load (CPU, memory and disk in use, with when
 it was measured) is folded under **Resources**; an offline computer shows
 none. **Name, address, rules and access** holds its settings.
