@@ -131,6 +131,26 @@ describe("Screen: setup", () => {
     expect(posted(app, SCREEN).filter((body) => (body as { action?: string }).action === "restart").length).toBe(1);
   }, 40_000);
 
+  // The daemon takes the request and never restarts (its restart failure is only logged): Screen says it didn't
+  // restart; the person quits Mewla there and opens it again (a new process, still waiting): Check again says so, from
+  // the process /screen names, and offers the next step instead of "didn't restart" again.
+  test("Restart Mewla that never restarts: didn't restart, and Check again after the person quit and reopened says it restarted", async () => {
+    let process = 1;
+    const waiting = () => ({ ...base, ready: false, can_restart: true, started: `p${process}`, permissions: [{ id: "rec", name: "Screen Recording", granted: false, can_open: true, restart_required: true, state: "restart" }] });
+    const app = await open(HARNESS, options({
+      [`GET ${SCREEN}`]: () => json(waiting()),
+      [`POST ${SCREEN}`]: () => json(waiting()),
+    }));
+    await app.waitFor("id:screen-restart");
+    await app.press("id:screen-restart");
+    await app.waitUntil(() => app.texts().some((text) => text.includes("didn't restart")), { timeout: 90_000 });
+    expect(app.texts()).toContain("Check again");
+    process += 1;
+    await app.press("id:screen-restart");
+    await app.waitUntil(() => app.texts().some((text) => text.includes("restarted and macOS still doesn't let it use")), { timeout: 5_000 });
+    expect(posted(app, SCREEN).filter((body) => (body as { action?: string }).action === "restart").length).toBe(1);
+  }, 120_000);
+
   test("a Linux computer without a screen offers the virtual screen, which it keeps", async () => {
     const app = await open(HARNESS, options({
       [`GET ${SCREEN}`]: json({ ...base, supported: false, platform: "linux", ready: false }),

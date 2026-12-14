@@ -42,6 +42,8 @@ export interface ScreenPermission {
 export interface ScreenStatus {
   supported: boolean;
   platform: string;
+  /** When the daemon process answering started (a restart changes it); absent from an older daemon. */
+  started?: string;
   reason?: string;
   /** "webrtc": the computer pushes its screen as video. A computer from before the video sends none. */
   video?: string;
