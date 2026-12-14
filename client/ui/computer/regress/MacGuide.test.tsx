@@ -662,7 +662,10 @@ describe("Still waiting after Restart Mewla, each press settled (R4b)", () => {
       saysRestarted: false,
       saysNot: true,
       check: { control: "Check again", desk: [], read: true, after: "Check again" },
-      checkNew: { control: "Check again", desk: [], after: "Open System Settings" },
+      // Integration (auth 61ddd16ce, PROCESS §1): the row's own reading of the new process is judged as Check again
+      // would (restartedSince), so the row already offers Open System Settings when the press comes; the press asks
+      // exactly that list of Desk, once. Was: Check again, then Open System Settings (a1daaf220).
+      checkNew: { control: "Open System Settings", desk: [{ fix: "open_settings", permission: "screen_recording" }], after: "Restart Mewla" },
       restarts: 1,
     });
   }, 150_000);
