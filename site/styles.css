@@ -67,8 +67,7 @@ body{position:relative}
 .art .wing{transform-box:fill-box;transform-origin:5% 93%}
 .art .wing:first-child{transform-origin:95% 93%}
 .land{margin-top:-84px;position:relative;z-index:0;overflow:hidden;width:100%;height:404px;container-type:size}
-.land .art{position:absolute;top:28%;left:50%;transform:translate(-50%,-28%);width:max(100%,293.878cqh)}
-.land .art>img{height:100%}
+.land .art{--clear:130px;--h:max(34.03cqw,100cqh);--over:max(34.03cqw - 100cqh,0px);position:absolute;left:50%;transform:translateX(-50%);width:max(100cqw,293.878cqh);top:calc(-1*min(var(--over),max(.28*var(--over),min(.86*var(--h) - 100cqh + 15px,.43*var(--h) - var(--clear)))))}
 .hero h1,.label,figcaption,footer strong{font:400 25px/1.25 Kalam,cursive}
 .hero h1{display:block;position:relative;margin-top:26px;transform:rotate(-2deg);z-index:1;white-space:nowrap}
 
@@ -94,7 +93,7 @@ footer{background:#293f32;color:#fff9ea}
 .branch{width:100%;height:auto;display:block;margin:-16px auto -4px}
 .branch path,.wire path{fill:none;stroke:#654331;stroke-width:3;stroke-dasharray:7 9;stroke-linecap:round}
 .tracks{display:grid;grid-template-columns:repeat(3,1fr);gap:3%}
-.track{position:relative;background:url(landing/sheet.webp) center/100% 100% no-repeat;text-align:left;padding:32px 26px 24px 38px;transform:rotate(-2deg)}
+.track{position:relative;background:url(img/sheet-680.webp) center/100% 100% no-repeat;text-align:left;padding:32px 26px 24px 38px;transform:rotate(-2deg)}
 .track:nth-child(2){transform:rotate(1.5deg)}
 .track:nth-child(3){transform:rotate(-1deg)}
 .helper{width:107px;position:absolute;bottom:92%;left:calc(50% - 53px)}
@@ -234,9 +233,9 @@ h2{font-size:35px}
 .choices button{font-size:13px;padding:4px}
 }
 @media(min-width:751px) and (max-height:800px){.hero .wordmark{font-size:110px}.land{height:295px}.land{margin-top:-58px}.hero p{font-size:26px;margin:6px auto 17px}}
-@media(min-width:1190px){.land .art{inset:0;width:100%;height:100%;transform:none}.land{margin-top:-78px}}
+@media(min-width:1190px){.land{margin-top:-78px;-webkit-mask-image:linear-gradient(transparent,#000 36px);mask-image:linear-gradient(transparent,#000 36px)}}
 @media(max-height:690px){.hero{padding-top:0}.hero .wordmark{font-size:75px}.hero h1{margin-top:14px}.hero p{font-size:20px;margin:10px auto 14px}.land{height:260px}}
-@media(min-width:1700px){.land .art{top:66%;left:50%;height:auto;transform:translate(-50%,-66%)}.land{margin-top:-33px}}
+@media(min-width:1024px){.land{min-height:calc(14.63vw + 145px)}}
 @media(prefers-reduced-motion:no-preference){
 .enter .branch path{animation:draw 1.1s ease-out both}
 .enter .master,.enter .helper,.enter .home{animation:pop .6s ease-out both}

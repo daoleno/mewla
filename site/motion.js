@@ -137,7 +137,7 @@
         transformOrigin: pivot[0] / w * 100 + '% ' + pivot[1] / h * 100 + '%'
       })
       const pattern = svg('pattern', { id, width: w, height: h, patternUnits: 'userSpaceOnUse' }, node)
-      svg('image', { href: image.src, x: -x, y: -y, width, height }, pattern)
+      svg('image', { href: image.currentSrc || image.src, x: -x, y: -y, width, height }, pattern)
       svg('path', { d: path, 'fill-rule': 'evenodd', fill: 'url(#' + id + ')' }, node)
       scene.nodes.push(node)
     })

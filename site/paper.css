@@ -12,7 +12,7 @@
     --surface:#101d17;--canvas:#26392d;--soft:#d3d7bf;--hair:#ffdfae47;
   }
 }
-body:before{content:"";position:absolute;inset:0;background:url(landing/fiber.png);opacity:.16;pointer-events:none;z-index:3}
+body:before{content:"";position:absolute;inset:0;background:url(img/fiber.webp);opacity:.16;pointer-events:none;z-index:3}
 .copy-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .copy-row code{white-space:pre-wrap;overflow-wrap:anywhere}
 .copy{display:grid;place-items:center;flex:none;width:44px;height:44px;padding:0;border:0;cursor:pointer;background:var(--button);color:white;border-radius:50%}
