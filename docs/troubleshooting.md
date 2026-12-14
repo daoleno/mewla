@@ -27,7 +27,7 @@ tray, which says why and offers the fix.
 The computer page (tap the cat) lists what **Needs fixing**, each with its
 button: **Relay unreachable** › **Try again**, **Device not paired** ›
 **Pair**, **Claude is not installed** › **Switch**, **Chrome extension
-missing** › **Fix**, **Update required** › **Update**.
+missing** › **Install**, **Update required** › **Update**.
 
 ## The daemon will not start
 
