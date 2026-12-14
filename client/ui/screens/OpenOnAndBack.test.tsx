@@ -150,7 +150,8 @@ describe("Open on another computer, and back", () => {
     await app.waitUntil(() => current(app) === "s3", { timeout: 5_000 });
     await app.host.send("links.open", { url: "mewla://sessions/rw-3ba3?serverId=s1" });
     await app.waitUntil(() => current(app) === "s1", { timeout: 5_000 });
-    await app.wait(2_600);
+    // Past Switch to's own 4 s cap on waiting for the Work: whatever the old press does, it has done it by now.
+    await app.wait(5_000);
     expect(current(app)).toBe("s1");
     expect(app.shows("id:session-nothing-here")).toBe(false);
   }, 40_000);
