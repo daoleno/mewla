@@ -322,7 +322,7 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
       ? [computerUpdateProblem(update(), effectiveMinComputerVersion(MIN_COMPUTER_VERSION, manifest.version)),
         ...computerProblems(agentUse(), s ? { tried: triedFor(s, agentUse()?.computer?.permission, agentUse()), thisMac: isThisMac(s), where: s.name ? switchName(s) : "this computer" } : undefined)]
       : [];
-    const apart = s ? apartNames(s).map((other) => ({ key: `apart:${other}`, text: `Can't reach ${other}. Give one of them a Tailscale or HTTPS address.` })) : [];
+    const apart = s ? apartNames(s).map((other, at) => ({ key: `apart:${at}:${other}`, text: `Can't reach ${other}. Give one of them a Tailscale or HTTPS address.` })) : [];
     return [...own.filter((p): p is ComputerProblem => Boolean(p)), ...apart];
   };
 
@@ -359,15 +359,17 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
               busy={busy() === "agent-use"}
               onChange={(enabled) => void act("agent-use", async () => agentUse.set(await changeAgentUse(server()!, { enabled })))}
             />
-            {problems().map((problem) => (
+            {/* Kept by key across the 5 s readings: a press as one arrives acts on the row as it is then, never on a
+                button that reading replaced (REVIEW-3fe96a989 2, as the computer page). */}
+            <Each of={problems()} key={(problem: ComputerProblem) => problem.key}>{(problem: () => ComputerProblem) => (
               <View>
                 <Row
-                  title={problem.text}
-                  trailing={<If when={problem.action && reachable()}><PillButton title={problem.action!.label} busy={busy() === problem.key} disabled={Boolean(busy())} onPress={() => perform(problem, problem.action!.does)} /></If>}
+                  title={problem().text}
+                  trailing={<If when={problem().action && reachable()}><PillButton title={problem().action!.label} busy={busy() === problem().key} disabled={Boolean(busy())} onPress={() => perform(problem(), problem().action!.does)} /></If>}
                 />
-                <If when={said(problem.key) || problem.note}><View class="px-4 pb-3"><Text class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{said(problem.key) || problem.note}</Text></View></If>
+                <If when={said(problem().key) || problem().note}><View class="px-4 pb-3"><Text class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{said(problem().key) || problem().note}</Text></View></If>
               </View>
-            ))}
+            )}</Each>
             {(server() ? waitingWith(server()!) : []).map((other) => (
               <View>
                 <Row

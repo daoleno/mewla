@@ -47,6 +47,40 @@ async function openDesk(d: ReturnType<typeof desk>, labPosts: unknown[], guides:
   });
 }
 
+describe("A press as the page's own reading arrives", () => {
+  // REVIEW-3fe96a989 2: the page reads the computer every 5 s while a permission is missing. A press that landed as a
+  // reading came back went to the button that reading replaced, and nothing was asked. Pressed right as each of three
+  // readings goes out: each press asks once, for the permission pressed for.
+  test("Allow pressed as a reading goes out: one request each time, never dropped", async () => {
+    const d = desk();
+    let gets = 0;
+    const lab: unknown[] = [];
+    const guides: unknown[] = [];
+    const base = phoneHost({ brain: { chat_thread_id: "t-now" }, conversations: { "brain-host": [] } }, { "app.permissionGuide": (data: unknown) => void guides.push(data) });
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: pairedTwo,
+      host: { ...base, params: { ...base.params, devScript: { open: "computer" } } },
+      network: {
+        "GET http://127.0.0.1:1/agent-use": () => (gets += 1, json(d.status())),
+        "POST http://127.0.0.1:1/agent-use": d.post,
+        "GET http://127.0.0.1:2/agent-use": () => json({ enabled: false, browser: { state: "ready", summary: "" } }),
+        "POST http://127.0.0.1:2/agent-use": (request: { body?: string | null }) => (lab.push(request.body), json({})),
+      } as never,
+    });
+    await app.waitFor("text:Screen recording not allowed", { timeout: 15_000 });
+    for (let press = 1; press <= 3; press += 1) {
+      const g0 = gets;
+      await app.waitUntil(() => gets > g0, { timeout: 7_000 });
+      await app.press("id:fix-screen-button");
+      await app.waitUntil(() => d.posts.length >= press, { timeout: 2_000 });
+      expect(d.posts).toHaveLength(press);
+    }
+    expect(d.posts).toEqual([1, 2, 3].map(() => ({ fix: "open_settings", permission: "screen_recording" })));
+    expect(lab).toEqual([]);
+    expect(guides).toEqual([]);
+  }, 40_000);
+});
+
 describe("Two permissions missing on another computer", () => {
   test("Screen recording given meanwhile: Allow opens its list, named; the answer's Accessibility row has no line about Screen recording, now or after the next reading", async () => {
     const d = desk();

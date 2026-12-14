@@ -195,11 +195,14 @@ export function ComputerPage(props: {
   // A row's button: on the Mac the row's own control (44 rows, as Privacy & access's Allow); the phone's pill elsewhere.
   // On a phone-width page a long word ("Open System Settings", "Restart Mewla") goes under the row's words, so the
   // permission's name and what it stops keep the row's width (integration: 390 px with a long computer name).
+  // The row as it stands now (`row()`): a reading every 5 s gives the same row anew, kept in place by its key, so a
+  // press that lands as one arrives acts on the row as it is then, never on a button already replaced (REVIEW-3fe96a989:
+  // the press went to a button the reading had just rebuilt, and nothing was asked).
   const under = (row: FixRow) => !macGroups && !wide() && (row.button?.length ?? 0) > 6;
-  const button = (row: FixRow) => (
-    <If when={macGroups} else={<PillButton testID={`fix-${row.key}-button`} title={row.button!} small kind={row.key === "update-optional" ? "ghost" : fixButtonKind(fixRows())}
-      busy={busy() === row.key} disabled={Boolean(busy())} onPress={() => fix(row)} />}>
-      <RowButton testID={`fix-${row.key}-button`} label={row.button!} busy={busy() === row.key} disabled={Boolean(busy())} onPress={() => fix(row)} />
+  const button = (row: () => FixRow) => (
+    <If when={macGroups} else={<PillButton testID={`fix-${row().key}-button`} title={row().button!} small kind={row().key === "update-optional" ? "ghost" : fixButtonKind(fixRows())}
+      busy={busy() === row().key} disabled={Boolean(busy())} onPress={() => fix(row())} />}>
+      <RowButton testID={`fix-${row().key}-button`} label={row().button!} busy={busy() === row().key} disabled={Boolean(busy())} onPress={() => fix(row())} />
     </If>
   );
 
@@ -355,20 +358,20 @@ export function ComputerPage(props: {
       <If when={removedNotice()}><Notice testID="removed-notice" tone="failed" title={removedNotice()!.title} detail={removedNotice()!.detail} action="OK" onAction={() => removedNotice.set(null)} /></If>
 
       <If when={fixRows().length || updateRow()}><Section title="Needs fixing" testID="needs-fixing">
-          {[...fixRows(), ...(updateRow() ? [updateRow()!] : [])].map((row) => (
+          <Each of={[...fixRows(), ...(updateRow() ? [updateRow()!] : [])]} key={(row: FixRow) => row.key}>{(row: () => FixRow) => (
             <View>
               <Row
-                testID={`fix-${row.key}`}
-                lead={fixRowLead(row)}
-                title={row.title}
-                subtitle={row.detail}
-                titleTone={macGroups ? undefined : fixRowTone(row)}
-                trailing={<If when={row.button && row.action && !under(row)}>{button(row)}</If>}
-                below={<If when={row.button && row.action && under(row)}><View class="mt-2 flex-row">{button(row)}</View></If>}
+                testID={`fix-${row().key}`}
+                lead={fixRowLead(row())}
+                title={row().title}
+                subtitle={row().detail}
+                titleTone={macGroups ? undefined : fixRowTone(row())}
+                trailing={<If when={row().button && row().action && !under(row())}>{button(row)}</If>}
+                below={<If when={row().button && row().action && under(row())}><View class="mt-2 flex-row">{button(row)}</View></If>}
               />
-              <If when={said(row) || row.note}><View class="px-4 pb-3"><Text testID={`fix-${row.key}-note`} class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{said(row) || row.note}</Text></View></If>
+              <If when={said(row()) || row().note}><View class="px-4 pb-3"><Text testID={`fix-${row().key}-note`} class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{said(row()) || row().note}</Text></View></If>
             </View>
-          ))}
+          )}</Each>
         </Section></If>
 
       {/* This Mac (DESIGN-MAC.md §2.4): what connects to it (phones and browsers), with Pair a phone first; the
