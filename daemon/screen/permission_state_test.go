@@ -37,3 +37,27 @@ func TestUnderAReplacedHostOnlyAGivenGrantStands(t *testing.T) {
 		t.Errorf("granted under a replaced host = %s", got)
 	}
 }
+
+// REVIEW-8b48a13f0 2: a restart because an update replaced the app must not read as given.
+func TestRestartSaysWhyItWaits(t *testing.T) {
+	cases := []struct {
+		base, state, want string
+	}{
+		{PermissionRestart, PermissionRestart, "grant"},
+		{PermissionOff, PermissionRestart, "update"},
+		{PermissionMissing, PermissionRestart, "update"},
+		{PermissionGranted, PermissionGranted, ""},
+		{PermissionOff, PermissionOff, ""},
+	}
+	for _, c := range cases {
+		if got := restartReason(c.base, c.state); got != c.want {
+			t.Errorf("restartReason(%s, %s) = %q, want %q", c.base, c.state, got, c.want)
+		}
+	}
+	// Through a replaced host: given before reads grant, anything else update.
+	for base, want := range map[string]string{PermissionRestart: "grant", PermissionOff: "update", PermissionMissing: "update"} {
+		if got := restartReason(base, underReplacedHost(base, true)); got != want {
+			t.Errorf("replaced host, %s: %q, want %q", base, got, want)
+		}
+	}
+}

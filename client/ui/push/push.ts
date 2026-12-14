@@ -205,7 +205,8 @@ export function openNotificationLink(url: string): void {
       return goHome();
     case "sessions":
       // mewla://sessions/<id> opens that Session of the current computer; the inbox push opens the tray.
-      if (link.path[0]) return openPage({ name: "session", workerId: link.path[0] });
+      // `from` and `work`: an "Open on …" that switched here, so a Session with nothing to read leads back.
+      if (link.path[0]) return openPage({ name: "session", workerId: link.path[0], ...(link.params.from ? { from: { serverId: link.params.from, ...(link.params.work ? { workId: link.params.work } : {}) } } : {}) });
       return goHome({ tray: true });
     case "friends": {
       // Friends' own pushes: its drafts, its notifications, or a post it made by itself.

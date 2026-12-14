@@ -41,10 +41,63 @@ What a connected computer may do, and how it is checked:
 
 ## Switch between them
 
-Tap the cat. **Computers** lists each one as Online, "Online · 1 needs you"
+Tap the cat. **Computers** lists each computer once, by its own identity
+(two computers with one name stay two rows, each with the start of its id,
+"ID 877bcc", the words `mewla computers` takes for it): Online, "Online · 1 needs you"
 (with a red dot), "Offline · last seen 13:40", or **Pair again** (it no
-longer knows this phone). Tap one to switch; the header reads "Connecting…"
-until it is up. ⓘ opens its details. One computer is current at a time.
+longer knows this phone), with the Work Brain runs there ("1 needs you · 2
+working"). A computer this phone is not paired with, but the one in use
+reaches, says so: "Through Desk · Online".
+
+Every row opens the computer's own page and never switches. **Use** beside a
+paired computer switches to it in one tap; the header reads "Connecting…"
+until it is up. One computer is current at a time.
+
+A computer's page starts with what only you can mend: that computer took its
+yes back from the computer in use (the page says what this app can do about
+it first, its settings' **Allow** when this app is paired with it, else
+**Pair**, and the terminal command after), or it no longer knows this app.
+
+Then the Work Brain runs there, by what it asks of you: **Needs you** (Brain's
+question opens the Work at it; an agent's prompt or approval opens its
+terminal), **Working**, **Results to review** (a Worker reported and the Work
+waits on a decision: Ready, Reviewing; reported is not passed until it is
+accepted), **Failed**, then **Finished** (Done, Cancelled, or no Work),
+folded. One row per Work: a Work tried again by several Workers there is one
+row, its most pressing Worker's, with how many tried ("Ready · agent finished
+· 2 attempts"); each attempt and why one failed are on the Work's page. Each
+row says the Work's state first and its agent's after, and opens its Work, a
+finished one too. A Worker of another computer that ended with no Work of
+this Brain has no arrow. Its own last summary, when it left one, is shown
+under **Last summary**: a line it wrote of itself, not its report. Then where
+more may be: its conversation on that computer, if that computer kept it, with
+**Switch to** that computer when this app is paired with it. A Worker's terminal that ended
+on another computer never opens blank; its page says where it ran and offers
+its Work. **Switch to** names the computer it switches this app to, with the
+start of its id when another has its name, and opens the Worker there. There, a Session that computer ran
+for another computer's Brain, ended and left nothing to read says so, with a
+way back to its Work on the computer it came from (else **All Sessions**),
+never an empty chat or terminal. While it finds that Work the button says so; leave the page, switch, or lose
+the connection before it answers, and nothing opens. A link by the id this computer's Brain gave a Worker it ran on
+another computer opens, on that other computer, the Session it lists under
+its own id. Until the computer's list is in, the page says it is finding it
+(slow, no answer and offline each with **Try again**). An id the list lacks
+is asked about once: one a Work still names opens where it ran and that Work;
+any other says the computer doesn't list it, with **All Sessions**, and never
+guesses why. A computer in use that is too old to name a Session's Work says
+to update it. When it can't be asked (offline, no answer), each row it
+left unasked says so with **Try again**, and a folded group says how many;
+the rows it did answer keep what they were told.
+
+Under the Work, how this app reaches it (in use, paired, through the computer
+in use) and what it can do about it: **Use** switches to a paired one; Brain
+on the computer in use can run Workers on a computer it reaches and read its
+files; **Pair with this app** adds its terminals and screen. A browser served
+by a computer reaches only that computer and pairs no other, so **Use**,
+**Switch to** and **Pair** are the phone's and the Mac app's; there the page
+points to Mewla on that computer instead. Its load (CPU, memory and disk in use, with when
+it was measured) is folded under **Resources**; an offline computer shows
+none. **Name, address, rules and access** holds its settings.
 
 ## Workers there
 
@@ -57,8 +110,8 @@ You:    Use Feishu to send this week's report to A.
 Brain:  Feishu is on the Mac. A Worker there is sending it.
 ```
 
-The Work card says where its Worker runs ("on Mac"). Tapping the Worker
-switches to that computer and opens its Session. Its questions and permission
+The Work card says where its Worker runs ("on Mac"); tapping that opens the
+computer's page. The computer's page lists its Workers by their Work. Its questions and permission
 prompts come to the Brain that started it.
 
 From a terminal:
@@ -71,7 +124,9 @@ mewla worker spawn -computer mac -executor claude -cwd ~/Projects/site -context 
   Worker's `rw-…` id as usual.
 - The other computer refuses an executor, model or folder it does not have.
 - A `-context` folder is copied there; read the report from here with
-  `mewla computers read mac:<path>`.
+  `mewla computers read mac:<path>`. On its Work's page, the latest report
+  comes first and the files it names open from that computer, never a file at
+  the same path here; offline, or with its yes taken back, the file says so.
 - Retries and continuations of a Work go to the same computer.
 - On the other computer, `worker list` shows the Worker with `lent_to`. Its
   own Brain cannot send to, answer or close it; you can still use its

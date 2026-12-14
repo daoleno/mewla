@@ -74,7 +74,7 @@ func TestAgentUseSwitchIsSignedOverItsBody(t *testing.T) {
 
 	// The Mac app's permission rows: each grant's state in the status, "the person is giving this now" and
 	// Restart Mewla, none of them behind a Screen approval of the app.
-	var followed []string
+	var followed, opened []string
 	restarts := 0
 	accessibility := "missing"
 	service.SetComputer(agentuse.ComputerHooks{
@@ -84,9 +84,10 @@ func TestAgentUseSwitchIsSignedOverItsBody(t *testing.T) {
 				{ID: "accessibility", Name: "Accessibility", State: accessibility},
 			}}
 		},
-		Stop:    func() {},
-		Follow:  func(permission string) error { followed = append(followed, permission); return nil },
-		Restart: func() error { restarts++; return nil },
+		Stop:         func() {},
+		Follow:       func(permission string) error { followed = append(followed, permission); return nil },
+		Restart:      func() error { restarts++; return nil },
+		OpenSettings: func(permission string) error { opened = append(opened, permission); return nil },
 	})
 	if code, status := do(http.MethodGet, "mewla-agent-use:GET:/agent-use", nil); code != http.StatusOK || status.Computer == nil ||
 		len(status.Computer.Permissions) != 2 || status.Computer.Permissions[1].State != "missing" {
@@ -104,6 +105,18 @@ func TestAgentUseSwitchIsSignedOverItsBody(t *testing.T) {
 	accessibility = "restart"
 	if code, _ := do(http.MethodPost, postPurpose(restart), restart); code != http.StatusOK || restarts != 1 {
 		t.Fatalf("restart: %d %d", code, restarts)
+	}
+	// A restart that left a grant waiting: the next step opens System Settings on that grant's list, the one named
+	// (not the status's first), and only with open_settings.
+	open := []byte(`{"fix":"open_settings","permission":"accessibility"}`)
+	if code, _ := do(http.MethodPost, postPurpose(open), open); code != http.StatusOK || len(opened) != 1 || opened[0] != "accessibility" {
+		t.Fatalf("open settings for a permission: %d %v", code, opened)
+	}
+	for _, refused := range []string{`{"fix":"retry","permission":"accessibility"}`, `{"permission":"accessibility"}`} {
+		body := []byte(refused)
+		if code, _ := do(http.MethodPost, postPurpose(body), body); code != http.StatusBadRequest || len(opened) != 1 {
+			t.Fatalf("%s accepted: %d %v", refused, code, opened)
+		}
 	}
 	both := []byte(`{"follow":"accessibility","restart":true}`)
 	if code, _ := do(http.MethodPost, postPurpose(both), both); code != http.StatusBadRequest || restarts != 1 {

@@ -32,12 +32,16 @@ export interface AgentUseStatus {
     agents?: { worker: string; name?: string; since: string }[];
     /** Each operating-system grant the screen needs (a Mac's), read afresh. */
     permissions?: ComputerGrant[];
+    /** When the daemon process that answered started: a new value after Restart Mewla is the restart (older: absent). */
+    started?: string;
   };
 }
 
 export type AgentUseChange =
   | { enabled: boolean }
   | { fix: AgentUseFix }
+  /** System Settings on this permission's list: Allow on another computer, and the step a restart that left it waiting offers. */
+  | { fix: "open_settings"; permission: string }
   | { key: string }
   | { stop_agent: true }
   /** The person is giving this grant at the Mac now (the panel beside System Settings): Mewla applies it once given. */

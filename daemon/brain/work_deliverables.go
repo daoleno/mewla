@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -72,6 +73,17 @@ type WorkDeliverable struct {
 	ModifiedAt *time.Time `json:"modified_at,omitempty"`
 	// From is the thread item that last named it.
 	From string `json:"from,omitempty"`
+	// Computer is the pinned id of the other computer a file is on (its
+	// Worker ran there), ComputerName that computer's name, RemotePath the
+	// file's path there: never looked up or read on this one. Such a file
+	// has no Path, so an app from before (it opens a Path here and reads an
+	// image's Path as a picture of this computer) leaves it out, and its
+	// Key still names it for an outcome's proof. The app opens it by the id
+	// (a "<computer>:<path>" read, which that computer allows or refuses);
+	// with no id known it says it cannot.
+	Computer     string `json:"computer,omitempty"`
+	ComputerName string `json:"computer_name,omitempty"`
+	RemotePath   string `json:"remote_path,omitempty"`
 }
 
 // deliverableMention is one text of the thread that may name deliverables.
@@ -81,7 +93,13 @@ type deliverableMention struct {
 	texts     []string
 	cwd       string
 	fromBrain bool
+	// computer and computerName name the other computer the Worker ran on
+	// (WorkWorkerRecord's ComputerID and Computer); cwd is then its cwd there.
+	computer     string
+	computerName string
 }
+
+func (m deliverableMention) remote() bool { return m.computer != "" || m.computerName != "" }
 
 var (
 	anyURL      = regexp.MustCompile(`https?://[^\s<>()\[\]{}"'` + "`" + `，。、；：！？（）「」]+`)
@@ -130,7 +148,10 @@ func (r deliverableResolver) resolve(mentions []deliverableMention, repos []stri
 	}
 	for _, m := range mentions {
 		repo := soleRepo
-		if m.cwd != "" && r.repoOf != nil {
+		if m.remote() {
+			// Another computer's repository is not this one's: no bare #12.
+			repo = ""
+		} else if m.cwd != "" && r.repoOf != nil {
 			if own := r.repoOf(m.cwd); own != "" {
 				repo = own
 			}
@@ -168,6 +189,12 @@ func (r deliverableResolver) resolve(mentions []deliverableMention, repos []stri
 					put(WorkDeliverable{Key: canonical, Kind: DeliverablePullRequest, URL: canonical, Name: "#" + match[2],
 						Repo: repo, Number: number, At: m.at, From: m.itemID})
 				}
+			}
+			if m.remote() {
+				for _, d := range remoteFileDeliverables(text, m) {
+					put(d)
+				}
+				continue
 			}
 			for _, candidate := range r.pathCandidates(text, m) {
 				if d, ok := r.fileDeliverable(candidate); ok {
@@ -255,6 +282,56 @@ func (r deliverableResolver) pathCandidates(text string, m deliverableMention) [
 				addPath(path)
 				break
 			}
+		}
+	}
+	return out
+}
+
+// remoteFileDeliverables are the files a Worker on another computer names:
+// absolute paths there ("~/" kept, its home is not this one's) and relative
+// ones joined to its cwd there, each a kind a person opens by its extension.
+// Nothing is looked up, here or there: the list is drawn without reading
+// another computer, and opening one reads it from that computer by its id.
+func remoteFileDeliverables(text string, m deliverableMention) []WorkDeliverable {
+	var out []WorkDeliverable
+	seen := map[string]bool{}
+	add := func(remote string) {
+		remote = strings.TrimRight(remote, ".,;:!?*_")
+		if remote == "" || seen[remote] || strings.HasSuffix(remote, "/") {
+			return
+		}
+		kind, ok := deliverableExtensions[strings.ToLower(path.Ext(remote))]
+		if !ok {
+			return
+		}
+		seen[remote] = true
+		owner := m.computer
+		if owner == "" {
+			owner = "name:" + m.computerName
+		}
+		out = append(out, WorkDeliverable{Key: "computer:" + owner + ":" + remote, Kind: kind, RemotePath: remote, Name: path.Base(remote),
+			At: m.at, From: m.itemID, Computer: m.computer, ComputerName: m.computerName})
+	}
+	stripped := anyURL.ReplaceAllString(text, " ")
+	for _, at := range pathLike.FindAllStringIndex(stripped, -1) {
+		raw := stripped[at[0]:at[1]]
+		if at[0] > 0 && stripped[at[0]-1] < 0x80 && !strings.ContainsRune(" \t\n\r:=(\"'`", rune(stripped[at[0]-1])) {
+			// The tail of a relative path ("docs/RESULT.md" holds
+			// "/RESULT.md"): taken whole as a relative one below.
+			continue
+		}
+		if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") {
+			add(path.Clean(raw))
+		} else if strings.HasPrefix(raw, "~/") {
+			add("~/" + strings.TrimPrefix(path.Clean(raw[2:]), "/"))
+		}
+	}
+	if strings.HasPrefix(m.cwd, "/") {
+		for _, word := range resultPathCandidates([]string{stripped}) {
+			if strings.HasPrefix(word, "/") || strings.HasPrefix(word, "~") || strings.Contains(word, "..") {
+				continue
+			}
+			add(path.Join(m.cwd, word))
 		}
 	}
 	return out

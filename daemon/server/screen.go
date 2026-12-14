@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/agentuse"
 	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/clientaddr"
 	"github.com/daoleno/mewla/daemon/screen"
@@ -124,6 +125,7 @@ func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	status := s.screen.Status(r.Context(), device.ID)
+	status.Started = agentuse.ProcessStarted()
 	status.Local = clientaddr.Local(r)
 	status.Video = "webrtc"
 	if !playsVideo(r) && status.Supported {

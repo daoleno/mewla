@@ -4,8 +4,11 @@ import { getAgentUse, getDaemonUpdate, MIN_COMPUTER_VERSION, type AgentUseStatus
 import { effectiveMinComputerVersion } from "../../core/update/version";
 import manifest from "../nsh.json";
 import { checks, currentConnectionIssue } from "../more/settings/computers";
-import { brain, connection, current, problem, servers } from "../session";
-import { currentRelayDiagnosis, otherState } from "./computers";
+import { brain, connection, current, problem, servers, switches } from "../session";
+import { sameComputerSince } from "../../core/computer/onComputer";
+import { isThisMac } from "../mac/local";
+import { currentRelayDiagnosis, otherState, switchName } from "./computers";
+import { triedFor } from "./restartTries";
 
 /**
  * What the computer page and home's cat know about the current computer beyond its connection:
@@ -22,8 +25,12 @@ export const minComputerVersion = () => effectiveMinComputerVersion(MIN_COMPUTER
 export function readComputer(): void {
   const server = untracked(current);
   if (!server) return;
-  void getDaemonUpdate(server).then((next) => current()?.id === server.id && computerUpdate.set(next)).catch(() => {});
-  void getAgentUse(server).then((next) => current()?.id === server.id && computerAgentUse.set(next)).catch(() => {});
+  // Applied only on that computer with no switch since: a read out while the person went away and back (A→B→A) is
+  // older than what the page reads now (REVIEW-919a184d9).
+  const at = { id: server.id, switches: untracked(switches) };
+  const still = () => sameComputerSince(at, untracked(current) ? { id: untracked(current)!.id, switches: untracked(switches) } : null);
+  void getDaemonUpdate(server).then((next) => still() && computerUpdate.set(next)).catch(() => {});
+  void getAgentUse(server).then((next) => still() && computerAgentUse.set(next)).catch(() => {});
 }
 
 let readId = "";
@@ -84,6 +91,7 @@ export const fixRows = computed<FixRow[]>(() => {
     agentUse: computerAgentUse(),
     update: computerUpdate(),
     minVersion: minComputerVersion(),
+    restart: { tried: triedFor(server, computerAgentUse()?.computer?.permission, computerAgentUse()), thisMac: isThisMac(server), where: server.name ? switchName(server) : "this computer" },
   });
 });
 

@@ -631,11 +631,25 @@ func (s *Service) Fix(fix string) (Status, error) {
 		if permission == "" {
 			return s.Refresh(), nil
 		}
-		if err := hooks.OpenSettings(permission); err != nil {
-			return Status{}, err
-		}
+		return s.OpenSettingsFor(permission)
 	default:
 		return Status{}, fmt.Errorf("unknown fix %q", fix)
+	}
+	return s.Refresh(), nil
+}
+
+// OpenSettingsFor opens this computer's settings on one permission's list:
+// the next step a restart that left that grant waiting offers, whichever
+// grant the status names first.
+func (s *Service) OpenSettingsFor(permission string) (Status, error) {
+	s.mu.Lock()
+	hooks := s.computer
+	s.mu.Unlock()
+	if hooks == nil || hooks.OpenSettings == nil {
+		return Status{}, errors.New("no agent can use this computer's screen")
+	}
+	if err := hooks.OpenSettings(permission); err != nil {
+		return Status{}, err
 	}
 	return s.Refresh(), nil
 }

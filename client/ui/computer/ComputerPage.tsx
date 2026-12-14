@@ -1,7 +1,8 @@
 import { density } from "../kit/density";
 import { announce, cleanup, effect, Image, lifecycle, platform, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
-import { fixButtonKind, type FixRow } from "../../core/computer/needsFixing";
+import { fixButtonKind, permissionName, type FixRow } from "../../core/computer/needsFixing";
+import { guideLine, remoteGuideLine } from "../../core/mac/permissionGuide";
 import { failureText } from "../../core/more/daemon";
 import { setServerAutoConnect, type StoredServer } from "../../core/servers";
 import { getOrCreateLocalDeviceIdentity } from "../../core/auth";
@@ -18,17 +19,23 @@ import { flowState } from "../more/extensions/plugins";
 import type { MorePage, PageNav } from "../more/routes";
 import type { Route } from "../shell/routes";
 import { checks, currentPathMark, forgetConnectionIssue, probeComputers, removedNotice, statusWord, waitingWith } from "../more/settings/computers";
-import { computersView, otherState, when } from "./computers";
-import { peerLoadWords, unpairedPeers } from "../../core/computer/computers";
-import { workersOn } from "./PeerPage";
+import { computersView, computerTwins, otherState, switchName, when } from "./computers";
+import { unpairedPeers } from "../../core/computer/computers";
+import { computerEntry, serverKey } from "../../core/computer/reach";
+import { computerWorkRows } from "../../core/computer/computerWork";
+import { openComputer, useComputer as useEntry, workersOn } from "./ComputerDetail";
+import { sessionWorkOf } from "./sessionWorks";
 import { pet } from "../pets/pets";
 import { tray } from "../tray/state";
-import { connection, current, resumeConnection, servers, shownConnection, switchTo, transportPath, workers } from "../session";
+import { connection, current, resumeConnection, servers, shownConnection, switches, switchTo, transportPath, workers } from "../session";
+import { sameComputerSince, settleOnComputer, type OnComputer } from "../../core/computer/onComputer";
+import { checkAgain, openSettingsAfterRestart, restartAndFollow } from "./restartTries";
 import { goHome, nav } from "../shell/nav";
 import { wide } from "../shell/layout";
 import { isMacApp, isThisMac, joinLocalDaemon, localProblem, thisMacChosen, thisMacName } from "../mac/local";
 import { thisMacSays } from "../../core/mac/thisMac";
 import { openMacSettings } from "../mac/MacSettings";
+import { guidePermission, guidesHere, useGuideScope } from "../mac/permissionGuide";
 import { openPairPhone } from "../mac/PairPhone";
 import { appUpdateWaiting } from "../update/update";
 import { computerAgentUse, computerOptionalUpdate, computerUpdate, fixRows, readComputer } from "./state";
@@ -65,11 +72,16 @@ function showPathDetail(detail: string): void {
   pathTimer = setTimeout(() => pathDetail.set(""), 4_000);
 }
 
-/** Another computer: one tap switches to it; the stack returns to home, which says Connecting… until it is up. */
+/** Another computer paired with this app: its row's Use switches to it (home says Connecting… until it is up). */
 function useComputer(server: StoredServer): void {
-  void setServerAutoConnect(server.id, true);
-  switchTo(server);
-  goHome();
+  const entry = computerEntry(serverKey(server), { servers: servers(), currentId: current()?.id, view: computersView() });
+  if (entry) useEntry(entry);
+}
+
+/** "2 working · 1 needs you": the Work Brain runs on a computer, as its row says it; empty when none runs. */
+function workWords(key: string, reach: "current" | "other"): string {
+  const rows = computerWorkRows(workersOn(workers(), { key, reach: reach === "current" ? "current" : "via" }), sessionWorkOf);
+  return [rows.needs.length ? `${rows.needs.length} need${rows.needs.length === 1 ? "s" : ""} you` : "", rows.working.length ? `${rows.working.length} working` : ""].filter(Boolean).join(" · ");
 }
 
 /** "Connected · 18 ms" while the phone has measured the way there, else "Connected · LAN" (how it reaches it), else the word. */
@@ -99,6 +111,17 @@ function useThisMacDevices(): () => DeviceRow[] {
   });
   return rows;
 }
+
+/** One phone or browser paired with this Mac: its name, what it is, when it last reached this Mac. */
+function DeviceLine(props: { row: DeviceRow }) {
+  return (
+    <Row testID={`device-${props.row.id}`} lead={tile(props.row.icon)} title={props.row.name} subtitle={props.row.detail || undefined} subtitleOneLine
+      value={props.row.seen} accessibilityLabel={[props.row.name, props.row.detail, props.row.seen ? `last seen ${props.row.seen}` : ""].filter(Boolean).join(", ")} />
+  );
+}
+
+/** Whether This Mac's Earlier devices are open, kept while the app runs. */
+const earlier = signal(false);
 
 /** The header block (SPEC §11 Computer page): the 72 pt cat beside the name at display 32/700, the connection line under it. */
 function CatHeader(props: { nav: PageNav }) {
@@ -146,7 +169,45 @@ export function ComputerPage(props: {
   // Mewla for Mac's window: Needs fixing reads like the page's other groups (w-mac), its title in ink and its button
   // the quiet one; the phone keeps its coloured state words (SPEC §10.4).
   const macGroups = density() === "window";
-  const note = (key: string, text: string) => notes.set({ ...notes(), [key]: text });
+  // What a note is about, when it is about one permission (Allow's guide or its line): the row is one key ("screen") for
+  // whichever permission the computer names, so the note shows only while the computer still names that one. An answer
+  // that already names the next (the first given meanwhile) writes it after the row changed (REVIEW-3fe96a989).
+  const about = signal<Record<string, string>>({});
+  const note = (key: string, text: string, permission = "") => {
+    notes.set({ ...notes(), [key]: text });
+    about.set({ ...about(), [key]: permission });
+  };
+  const said = (row: FixRow) => {
+    const text = notes()[row.key];
+    const of = about()[row.key];
+    return text && (!of || of === computerAgentUse()?.computer?.permission) ? text : "";
+  };
+  // Once the computer names another permission (the first given, the next missing), what was said under it was about
+  // the first, and goes.
+  let named: string | undefined;
+  effect(() => {
+    const permission = computerAgentUse()?.computer?.permission;
+    untracked(() => {
+      if (named !== undefined && permission !== named && notes().screen) note("screen", "");
+      named = permission;
+    });
+  });
+  // A row's button: on the Mac the row's own control (44 rows, as Privacy & access's Allow); the phone's pill elsewhere.
+  // On a phone-width page a long word ("Open System Settings", "Restart Mewla") goes under the row's words, so the
+  // permission's name and what it stops keep the row's width (integration: 390 px with a long computer name).
+  // The row as it stands now (`row()`): a reading every 5 s gives the same row anew, kept in place by its key, so a
+  // press that lands as one arrives acts on the row as it is then, never on a button already replaced (REVIEW-3fe96a989:
+  // the press went to a button the reading had just rebuilt, and nothing was asked).
+  // Its identity: the computer, the row, and for the permission row the permission it names. The same while only a
+  // reading or a Brain snapshot came (the row and its button stay); another computer or permission is a row anew.
+  const rowKey = (row: FixRow) => `${untracked(current)?.id ?? ""}|${row.key}${row.key === "screen" ? `|${untracked(computerAgentUse)?.computer?.permission ?? ""}` : ""}`;
+  const under = (row: FixRow) => !macGroups && !wide() && (row.button?.length ?? 0) > 6;
+  const button = (row: () => FixRow) => (
+    <If when={macGroups} else={<PillButton testID={`fix-${row().key}-button`} title={row().button!} small kind={row().key === "update-optional" ? "ghost" : fixButtonKind(fixRows())}
+      busy={busy() === row().key} disabled={Boolean(busy())} onPress={() => fix(row())} />}>
+      <RowButton testID={`fix-${row().key}-button`} label={row().button!} busy={busy() === row().key} disabled={Boolean(busy())} onPress={() => fix(row())} />
+    </If>
+  );
 
   if (!followingFriends) {
     followingFriends = true;
@@ -182,15 +243,23 @@ export function ComputerPage(props: {
     if (changing) timer = setInterval(readComputer, computerUpdate()?.updating ? 3_000 : 5_000);
   });
   cleanup(() => timer && clearInterval(timer));
+  // Guides started here: once the page is gone, what they answer late changes nothing.
+  const guides = useGuideScope();
 
-  async function act(key: string, work: () => Promise<void>): Promise<void> {
-    if (busy()) return;
+  // The computer a press was for, as it stands now (a switch away and back counts: core/computer/onComputer).
+  const here = (): OnComputer | null => {
+    const server = untracked(current);
+    return server ? { id: server.id, switches: untracked(switches) } : null;
+  };
+  /** A row's fix: `work` asks the computer; its answer is applied, or its failure said under the row, only if this is
+   * still that computer with no switch since: never written to what another computer shows. */
+  async function act<T>(key: string, work: () => Promise<T>, apply: (value: T) => void): Promise<void> {
+    const at = here();
+    if (busy() || !at) return;
     busy.set(key);
     note(key, "");
     try {
-      await work();
-    } catch (error) {
-      note(key, failureText(error, "That didn't finish"));
+      await settleOnComputer(at, here, work, apply, (error) => note(key, failureText(error, "That didn't finish")));
     } finally {
       busy.set("");
     }
@@ -210,19 +279,74 @@ export function ComputerPage(props: {
       case "switch_executor":
         return props.onSwitchExecutor();
       case "update":
-        return void act(row.key, async () => {
-          const next = await installDaemonUpdate(server);
-          computerUpdate.set({ ...next, updating: true });
+        return void act(row.key, () => installDaemonUpdate(server), (next) => computerUpdate.set({ ...next, updating: true }));
+      case "restart_mewla": {
+        // The person's press, as Privacy & access's Restart Mewla: the computer restarts in place, Sessions keep running.
+        // Followed to what it did (the button waits meanwhile): the daemon's answer is from before it restarts, so only
+        // readings after it, of this computer and permission, say whether it counts now (REVIEW-919a184d9).
+        const permission = untracked(computerAgentUse)?.computer?.permission ?? "screen_recording";
+        const name = permissionName(permission);
+        const at = here();
+        const still = () => !!at && sameComputerSince(at, here()) && guides.alive !== false;
+        return void act(row.key, () => {
+          note(row.key, "Restarting Mewla…");
+          return restartAndFollow(server, permission, still, () => still() && note(row.key, `Mewla is back. Reading ${name}…`));
+        }, (result) => {
+          // Joined to another permission's restart (stale while still here): the row reads again.
+          if (result.end === "stale") return void (note(row.key, ""), readComputer());
+          if (result.status) computerAgentUse.set(result.status);
+          else readComputer();
+          // Waiting still, unconfirmed, away or failed: the row itself says it and offers the next step (restartTry).
+          note(row.key, result.end === "changed" && result.back ? `Mewla restarted, and macOS doesn't count ${name} for it.` : "");
+          if (result.end === "in_effect") announce(`${name} in effect`);
         });
-      case "agent_use":
-        return void act(row.key, async () => {
-          const next = await changeAgentUse(server, { fix: action.fix });
+      }
+      case "restart_settings": {
+        // Still waiting after a restart: System Settings on that permission's list, opened by the computer's daemon,
+        // this Mac's too (macOS lists Mewla on there already: the host's guide has no step to show).
+        const at = here();
+        return void act(row.key, () => openSettingsAfterRestart(server, action.permission, () => !!at && sameComputerSince(at, here())), (next) => computerAgentUse.set(next));
+      }
+      case "recheck_restart": {
+        // One reading of this computer: what the restart left follows it (core afterCheck).
+        const permission = untracked(computerAgentUse)?.computer?.permission ?? "screen_recording";
+        const at = here();
+        return void act(row.key, () => checkAgain(server, permission, () => !!at && sameComputerSince(at, here())), (next) => computerAgentUse.set(next));
+      }
+      case "agent_use": {
+        // A permission on this Mac: the host's guide (macOS's own request first, else System Settings with the panel),
+        // never a bare System Settings. The row says what is left until the daemon reads the grant given.
+        const permission = untracked(computerAgentUse)?.computer?.permission;
+        if (action.fix === "open_settings" && guidesHere(server, permission)) {
+          return void act(row.key, () => guidePermission(server, permission, {
+            scope: guides,
+            onLine: (line) => note(row.key, line, permission),
+            // In effect (the daemon's reading, never a restart pending): only then "allowed".
+            onGiven: () => {
+              note(row.key, "");
+              announce(`${permissionName(permission)} allowed`);
+              readComputer();
+            },
+          }), (guided) => {
+            if (!guided.current) return;
+            computerAgentUse.set(guided.status);
+            // macOS already counts it for Mewla (no step in System Settings) while this Mewla still waits: the whole app,
+            // quit and opened again, is what is left.
+            const waits = guided.status.computer?.permissions?.some((grant) => grant.id === permission && grant.state === "restart");
+            note(row.key, guideLine(guided.answer, permission) || (waits ? "macOS counts it already. Quit Mewla and open it again." : ""), permission);
+          });
+        }
+        // Allow on another computer: its daemon opens the list of the permission pressed for, named (never the status's
+        // own at the time it reads, which may be the next one once the first was given meanwhile).
+        const change = action.fix === "open_settings" && permission ? { fix: "open_settings" as const, permission } : { fix: action.fix };
+        return void act(row.key, () => changeAgentUse(server, change), (next) => {
           computerAgentUse.set(next);
           const where = server.name || "the computer";
           // A Mac with Accessibility adds it itself: the row says so.
           if (action.fix === "install_extension" && next.browser.state === "no_extension") note(row.key, `Load the Mewla folder in Chrome on ${where}: Developer mode, then Load unpacked.`);
-          if (action.fix === "open_settings") note(row.key, `Turn on Mewla in the settings that opened on ${where}.`);
+          if (action.fix === "open_settings") note(row.key, remoteGuideLine(server.name ? switchName(server) : where), permission);
         });
+      }
     }
   }
 
@@ -237,49 +361,47 @@ export function ComputerPage(props: {
       <If when={removedNotice()}><Notice testID="removed-notice" tone="failed" title={removedNotice()!.title} detail={removedNotice()!.detail} action="OK" onAction={() => removedNotice.set(null)} /></If>
 
       <If when={fixRows().length || updateRow()}><Section title="Needs fixing" testID="needs-fixing">
-          {[...fixRows(), ...(updateRow() ? [updateRow()!] : [])].map((row) => (
+          <Each of={[...fixRows(), ...(updateRow() ? [updateRow()!] : [])]} key={rowKey}>{(row: () => FixRow) => (
             <View>
               <Row
-                testID={`fix-${row.key}`}
-                lead={fixRowLead(row)}
-                title={row.title}
-                titleTone={macGroups ? undefined : fixRowTone(row)}
-                trailing={<If when={row.button && row.action}>
-                  {/* On the Mac the row's own control (44 rows, as Privacy & access's Allow); the phone's pill elsewhere. */}
-                  <If when={macGroups} else={<PillButton testID={`fix-${row.key}-button`} title={row.button!} small kind={row.key === "update-optional" ? "ghost" : fixButtonKind(fixRows())}
-                    busy={busy() === row.key} disabled={Boolean(busy())} onPress={() => fix(row)} />}>
-                    <RowButton testID={`fix-${row.key}-button`} label={row.button!} busy={busy() === row.key} disabled={Boolean(busy())} onPress={() => fix(row)} />
-                  </If>
-                </If>}
+                testID={`fix-${row().key}`}
+                lead={fixRowLead(row())}
+                title={row().title}
+                subtitle={row().detail}
+                titleTone={macGroups ? undefined : fixRowTone(row())}
+                trailing={<If when={row().button && row().action && !under(row())}>{button(row)}</If>}
+                below={<If when={row().button && row().action && under(row())}><View class="mt-2 flex-row">{button(row)}</View></If>}
               />
-              <If when={notes()[row.key]}><View class="px-4 pb-3"><Text class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[row.key]}</Text></View></If>
+              <If when={said(row()) || row().note}><View class="px-4 pb-3"><Text testID={`fix-${row().key}-note`} class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{said(row()) || row().note}</Text></View></If>
             </View>
-          ))}
-        </Section></If>
-
-      {/* This Mac (DESIGN-MAC.md §2.4): the phones and browsers paired with it first, with Pair a phone. */}
-      <If when={isThisMac(current())}><Section title="Phones and browsers" testID="this-mac-devices">
-          <Each of={devices()} key={(row) => row.id}>{(row) => (
-            <Row testID={`device-${row().id}`} lead={tile(row().icon)} title={row().name} value={row().seen} />
           )}</Each>
-          <Row testID="pair-phone-row" lead={tile("qr-code")} title="Pair a phone" chevron onPress={openPairPhone} />
         </Section></If>
 
-      <Section title="Computers" testID="computers">
-        {/* This computer first: its row and its ⓘ open its details (it is already the one in use). This Mac is the
-            page itself, so only the others. */}
+      {/* This Mac (DESIGN-MAC.md §2.4): what connects to it (phones and browsers), with Pair a phone first; the
+          computers it can use are their own group below. Old ones fold under Earlier, never hidden or removed. */}
+      <If when={isThisMac(current())}><Section title="Phones and browsers on this Mac" testID="this-mac-devices">
+          <Row testID="pair-phone-row" lead={tile("qr-code")} title="Pair a phone or browser" chevron onPress={openPairPhone} />
+          <Each of={devices().filter((row) => row.recent)} key={(row) => row.id}>{(row) => <DeviceLine row={row()} />}</Each>
+          <If when={devices().some((row) => !row.recent)}>
+            <Row testID="devices-earlier" title={`Earlier · ${devices().filter((row) => !row.recent).length}`} expanded={earlier()}
+              trailing={<Text class="text-sub text-muted-foreground">{earlier() ? "Hide" : "Show"}</Text>} onPress={() => earlier.set(!earlier())} />
+            <If when={earlier()}><Each of={devices().filter((row) => !row.recent)} key={(row) => row.id}>{(row) => <DeviceLine row={row()} />}</Each></If>
+          </If>
+        </Section></If>
+
+      {/* Every computer is one row that opens its own page (ComputerDetail), however this app reaches it; one paired
+          with this app has Use beside it, the one-tap switch. Opening a page never switches. */}
+      <Section title={isThisMac(current()) ? "Computers this Mac can use" : "Computers"} testID="computers">
         <If when={current() && !isThisMac(current())}><Row
             testID={`computer-${current()!.id}`}
             lead={tile("desktop")}
             title={current()!.name || current()!.url}
-            subtitle={statusWord(current()!) || undefined}
-            onPress={() => props.nav.push({ name: "settings-computer", id: current()!.id })}
-            trailing={
-              <Button testID={`computer-${current()!.id}-info`} accessibilityLabel={`${current()!.name || "This computer"} details`} onPress={() => props.nav.push({ name: "settings-computer", id: current()!.id })}
-                class="-mr-3 size-11 items-center justify-center active:opacity-70">
-                <Icon name="info" size={22} tone="soft" />
-              </Button>
-            }
+            subtitle={[computerTwins()[serverKey(current()!)], statusWord(current()!), workWords(serverKey(current()!), "current")].filter(Boolean).join(" · ")}
+            subtitleOneLine
+            accessibilityLabel={[current()!.name || current()!.url, "in use", statusWord(current()!)].filter(Boolean).join(", ")}
+            accessibilityHint="Opens its page"
+            chevron
+            onPress={() => openComputer(serverKey(current()!))}
           /></If>
         {/* Mewla for Mac: This Mac is always a row, also before its entry exists, in its own words (owner 11-23). */}
         <If when={isMacApp() && !isThisMac(current()) && !servers().some(isThisMac)}><Row
@@ -300,37 +422,39 @@ export function ComputerPage(props: {
             return now && waitingWith(now).some((other) => other.id === server.id) ? { ...base, word: "Paired · waiting for your yes" } : base;
           };
           const state = () => (isThisMac(server) ? { ...own(), word: thisMacSays({ problem: localProblem(), state: { entry: "other", check: checks()[server.id]?.state }, words: own().word }) } : own());
+          const unpaired = () => checks()[server.id]?.state === "unpaired";
+          const words = () => [computerTwins()[serverKey(server)], state().word, workWords(serverKey(server), "other")].filter(Boolean).join(" · ");
+          // Offline or not answering, it still opens its page: its words say so, the row is not dimmed like a disabled one.
           return (
-            <View class={state().dim ? "opacity-[0.55]" : ""}>
+            <View>
               <Row
                 testID={`computer-${server.id}`}
                 lead={tile("desktop")}
                 title={server.name || server.url}
-                subtitle={state().word || undefined}
-                accessibilityLabel={[server.name || server.url, state().word].filter(Boolean).join(", ")}
-                accessibilityHint="Switch to this computer"
-                onPress={() => useComputer(server)}
+                subtitle={words() || undefined}
+                accessibilityLabel={[server.name || server.url, words()].filter(Boolean).join(", ")}
+                accessibilityHint="Opens its page"
+                onPress={() => openComputer(serverKey(server))}
+                chevron
                 trailing={
-                  <View class="flex-row items-center gap-1">
+                  <View class="flex-row items-center gap-2">
                     <If when={state().needsYou}><View testID={`computer-${server.id}-dot`} class="size-2.5 rounded-full bg-seal" /></If>
-                    <Button testID={`computer-${server.id}-info`} accessibilityLabel={`${server.name || "Computer"} details`} onPress={() => props.nav.push({ name: "settings-computer", id: server.id })}
-                      class="-mr-3 size-11 items-center justify-center active:opacity-70">
-                      <Icon name="info" size={22} tone="soft" />
-                    </Button>
+                    <If when={!unpaired()}><RowButton testID={`computer-${server.id}-use`} label="Use" accessibilityLabel={`Use ${server.name || "this computer"}`} onPress={() => useComputer(server)} /></If>
                   </View>
                 }
               />
             </View>
           );
         })}
-        {/* The computers the current one uses that this phone is not paired with: seen from here, no switch. */}
+        {/* The computers the current one uses that this app is not paired with: the same row, its page seen from here. */}
         <Each of={unpairedPeers(computersView(), servers())} key={(peer) => peer.daemonId!}>{(peer) => {
-          const busy = () => peerLoadWords(peer().load, workersOn(workers(), peer().daemonId!).length);
-          const word = () => (peer().online ? busy() || "Online" : peer().lastSeen ? `Offline · last seen ${when(peer().lastSeen!)}` : "Offline");
+          const via = () => `Through ${current()?.name || "this computer"}`;
+          const word = () => [peer().online ? "Online" : peer().lastSeen ? `Offline · last seen ${when(peer().lastSeen!)}` : "Offline", workWords(peer().daemonId!, "other")].filter(Boolean).join(" · ");
+          const line = () => [computerTwins()[peer().daemonId!], via(), word()].filter(Boolean).join(" · ");
           return (
-            <View class={peer().online ? "" : "opacity-[0.55]"}>
-              <Row testID={`peer-${peer().daemonId}`} lead={tile("desktop")} title={peer().name} subtitle={word()} chevron
-                accessibilityLabel={[peer().name, word()].join(", ")} onPress={() => nav.push({ name: "peer", daemonId: peer().daemonId! })} />
+            <View>
+              <Row testID={`peer-${peer().daemonId}`} lead={tile("desktop")} title={peer().name} subtitle={line()} chevron
+                accessibilityLabel={[peer().name, line()].join(", ")} accessibilityHint="Opens its page" onPress={() => openComputer(peer().daemonId!)} />
             </View>
           );
         }}</Each>

@@ -301,3 +301,155 @@ func TestProgressKeepsTheFullReportAndEachArtifact(t *testing.T) {
 		t.Fatalf("an artifact moved the Work: %s → %s", before.Status, after.Status)
 	}
 }
+
+// A report kept only as its cut line says so; one kept whole, or a short line,
+// does not.
+func TestAWorkerReportKeptOnlyAsItsLineIsMarkedCut(t *testing.T) {
+	base := time.Date(2026, 12, 14, 1, 0, 0, 0, time.UTC)
+	long, err := classifier.ValidateProgress(classifier.WorkerProgress{TurnID: "turn:x", Status: "done", Phase: "reporting", Attention: "done",
+		Summary: strings.Repeat("Suites ran and most were green. ", 6) + "Marker CUT-END."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := workThreadSources{
+		work:    Work{ID: "w1", Title: "Gate", Objective: "Run the gate.", CreatedAt: base},
+		ids:     map[string]bool{"w1": true},
+		workers: []WorkWorkerRecord{{WorkID: "w1", SessionID: "rw-a", Name: "gate-a"}, {WorkID: "w1", SessionID: "rw-b", Name: "gate-b"}, {WorkID: "w1", SessionID: "rw-c", Name: "gate-c"}},
+		events: []WorkEvent{
+			{ID: "lost", WorkID: "w1", Kind: "session.done", PayloadRef: "session:rw-a", Summary: long.Summary, CreatedAt: base.Add(time.Minute)},
+			{ID: "kept", WorkID: "w1", Kind: "session.done", PayloadRef: "session:rw-b", Summary: long.Summary, Result: long.Result, CreatedAt: base.Add(2 * time.Minute)},
+			{ID: "short", WorkID: "w1", Kind: "session.done", PayloadRef: "session:rw-c", Summary: "All green.", CreatedAt: base.Add(3 * time.Minute)},
+		},
+	}
+	thread, _ := buildWorkThread(src, noMentions)
+	cut := map[string]bool{}
+	for _, item := range thread {
+		if item.Kind == WorkThreadWorker {
+			cut[item.ID] = item.Cut
+		}
+	}
+	if !cut["lost"] || cut["kept"] || cut["short"] || len(cut) != 3 {
+		t.Fatalf("cut = %v", cut)
+	}
+}
+
+// A Worker on another computer names files there: they are that computer's,
+// keyed by its pinned id, never looked up here, even where this computer has
+// a file at the same path (computers round 3: a same path opened the local
+// file). Relative names join its cwd there; a tail of a relative path is not
+// taken for an absolute one.
+func TestARemoteWorkersFilesAreThatComputersNeverThisOnes(t *testing.T) {
+	root := t.TempDir()
+	local := filepath.Join(root, "lab", "RESULT.md")
+	writeFile(t, local, "# This computer's own file")
+	base := time.Date(2026, 12, 14, 1, 0, 0, 0, time.UTC)
+	const mini = "7f3a000000000000000000000000000000000000000000000000000000000001"
+	resolver := deliverableResolver{home: root, workspace: filepath.Join(root, "workspace"), repoOf: func(string) string { return "acme/local" }}
+	got := resolver.resolve([]deliverableMention{
+		{itemID: "r1", at: base, cwd: "/srv/rig", computer: mini, computerName: "Lab-Mini", texts: []string{
+			"Report in " + local + " and docs/NOTES.md; shots at ~/shots/a.png; PR #12; https://example.com/x; GATE.md; build.log, main.go, " + filepath.Join(root, "lab") + ".",
+		}},
+	}, []string{"acme/local"})
+	byKey := map[string]WorkDeliverable{}
+	for _, d := range got {
+		byKey[d.Key] = d
+	}
+	want := map[string]string{
+		"computer:" + mini + ":" + local:               DeliverableDocument,
+		"computer:" + mini + ":/srv/rig/docs/NOTES.md": DeliverableDocument,
+		"computer:" + mini + ":~/shots/a.png":          DeliverableImage,
+		"computer:" + mini + ":/srv/rig/GATE.md":       DeliverableDocument,
+		"computer:" + mini + ":/srv/rig/build.log":     DeliverableDocument,
+		"https://example.com/x":                        DeliverablePage,
+	}
+	if len(byKey) != len(want) {
+		t.Fatalf("deliverables %v, want %v", keys(byKey), want)
+	}
+	for key, kind := range want {
+		d, ok := byKey[key]
+		if !ok || d.Kind != kind {
+			t.Fatalf("%s: %+v (all %v)", key, d, keys(byKey))
+		}
+		if d.Kind == DeliverablePage {
+			continue
+		}
+		// Nothing read here: no title from the local file, no local time, no
+		// workspace path; the computer by id and by name.
+		if d.Computer != mini || d.ComputerName != "Lab-Mini" || d.Title != "" || d.ModifiedAt != nil || d.WorkspacePath != "" || d.From != "r1" {
+			t.Fatalf("remote file carries what was read here or lacks its computer: %+v", d)
+		}
+	}
+	if d := byKey["computer:"+mini+":"+local]; d.RemotePath != local || d.Path != "" {
+		t.Fatalf("path is that computer's own, never this one's: %+v", d)
+	}
+	for _, d := range got {
+		if d.Key == local || d.Key == "/NOTES.md" || d.Kind == DeliverablePullRequest || d.Kind == DeliverableFolder {
+			t.Fatalf("read on this computer, a cut path, or this computer's repository: %+v", d)
+		}
+	}
+}
+
+// On the wire a file on another computer has no "path": an app from before
+// (0.4.75) opens a "path" on this computer and reads an image's "path" as a
+// picture here, so it leaves out what it cannot tell is elsewhere, and its
+// proof key, which names nothing it kept, is skipped. A file here keeps its
+// "path" (REVIEW-2577cbc20: an old app opened the other computer's report and
+// picture here).
+func TestAFileOnAnotherComputerHasNoPathOnTheWire(t *testing.T) {
+	root := t.TempDir()
+	doc, picture := filepath.Join(root, "lab", "GATE.md"), filepath.Join(root, "lab", "photo.png")
+	writeFile(t, doc, "# here")
+	writeFile(t, picture, "png")
+	base := time.Date(2026, 12, 14, 1, 0, 0, 0, time.UTC)
+	const mini = "7f3a000000000000000000000000000000000000000000000000000000000001"
+	resolver := deliverableResolver{home: root, workspace: filepath.Join(root, "workspace")}
+	got := resolver.resolve([]deliverableMention{
+		{itemID: "here", at: base, cwd: root, texts: []string{"Wrote " + doc + " and " + picture}},
+		{itemID: "mini", at: base.Add(time.Minute), cwd: "/srv/rig", computer: mini, computerName: "Lab-Mini", texts: []string{"Wrote " + doc + " and " + picture}},
+		{itemID: "old", at: base.Add(2 * time.Minute), cwd: "/srv/rig", computerName: "Lab-Mini", texts: []string{"Wrote " + doc + " and " + picture}},
+	}, nil)
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire []map[string]any
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		t.Fatal(err)
+	}
+	keys := map[string]map[string]any{}
+	for _, d := range wire {
+		keys[d["key"].(string)] = d
+		_, hasPath := d["path"]
+		_, elsewhere := d["computer"]
+		_, named := d["computer_name"]
+		if elsewhere || named {
+			if hasPath || d["remote_path"] == nil {
+				t.Fatalf("a file on another computer carries a path an app from before opens here: %s", raw)
+			}
+		} else if !hasPath {
+			t.Fatalf("a file here lost its path: %s", raw)
+		}
+	}
+	for _, key := range []string{doc, picture, "computer:" + mini + ":" + doc, "computer:" + mini + ":" + picture,
+		"computer:name:Lab-Mini:" + doc, "computer:name:Lab-Mini:" + picture} {
+		if keys[key] == nil {
+			t.Fatalf("missing %s in %s", key, raw)
+		}
+	}
+	if keys[doc]["path"] != doc || keys[picture]["kind"] != DeliverableImage || keys["computer:"+mini+":"+picture]["remote_path"] != picture {
+		t.Fatalf("wire = %s", raw)
+	}
+}
+
+// A remote Worker's result offers no action read on this computer: no git
+// probe of its cwd here, no file that only shares its path.
+func TestARemoteWorkersResultOffersNothingReadHere(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "RESULT.md"), "# here")
+	s := &Service{}
+	actions := s.workResultActions(workResultSource{sessionID: "rw-1", summary: "Wrote " + filepath.Join(root, "RESULT.md") + " and https://github.com/acme/x/pull/3",
+		current: true, cwd: root, remote: true})
+	if len(actions) != 1 || actions[0].Kind != ResultActionPullRequest {
+		t.Fatalf("actions = %+v", actions)
+	}
+}

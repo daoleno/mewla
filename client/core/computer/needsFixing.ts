@@ -2,6 +2,9 @@ import type { ConnectionState } from "../transport";
 import type { AgentUseFix, AgentUseStatus, ComputerCheck, DaemonUpdateStatus } from "../settings/computer";
 import type { ConnectionIssue } from "../settings/connectionIssue";
 import { compareVersions } from "../update/version";
+import { staleUpdateFailure } from "../settings/computerModel";
+import { agentUseFixWord, permissionFixRow } from "./permissionRow";
+import type { RestartTry } from "./restartFollow";
 
 /**
  * The computer page's "Needs fixing" (soft-final SPEC §1.3, §3.6): one row per thing on this
@@ -15,17 +18,27 @@ export type FixAction =
   | { kind: "pair" }
   | { kind: "switch_executor" }
   | { kind: "agent_use"; fix: AgentUseFix }
+  /** A permission given, in effect once Mewla starts again: the computer's restart in place (Sessions keep running). */
+  | { kind: "restart_mewla" }
+  /** After a Restart Mewla that did not say what it did: one reading of the computer again. */
+  | { kind: "recheck_restart" }
+  /** After a Restart Mewla that left it waiting: System Settings on that permission's list, opened by its daemon. */
+  | { kind: "restart_settings"; permission: string }
   | { kind: "update" };
 
 export interface FixRow {
   key: string;
   /** The diagnosis, as the row says it. */
   title: string;
-  /** The button's word; none while it is under way (Updating…). */
+  /** The button's word, the action it takes ("Open Settings"), never a bare "Fix"; none while it is under way (Updating…). */
   button?: string;
+  /** What it stops until it is fixed, in one line ("Agents can't see this Mac's screen"); absent when the title says it. */
+  detail?: string;
   action?: FixAction;
   /** Red on the cat: the computer cannot work for this phone until it is fixed (pair again, a required update). */
   blocking: boolean;
+  /** A line under the row that stays with it (what a Restart Mewla left), unless the page has its own to say. */
+  note?: string;
 }
 
 export interface NeedsFixingInput {
@@ -46,6 +59,8 @@ export interface NeedsFixingInput {
   update: DaemonUpdateStatus | null;
   /** The oldest computer version this app works with. */
   minVersion: string;
+  /** What the person's Restart Mewla left on this computer's permission row (restartTryFor), and where that is. */
+  restart?: { tried: RestartTry | null; thisMac: boolean; where: string };
 }
 
 const EXECUTOR_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", grok: "Grok", gemini: "Gemini", agy: "Antigravity" };
@@ -94,20 +109,22 @@ export function permissionName(permission: string | undefined): string {
   return words ? words[0]!.toUpperCase() + words.slice(1).toLowerCase() : "Screen recording";
 }
 
+export { agentUseFixWord };
+
 /** What agents need on this computer: the Chrome extension, the screen permission. */
-function agentUseRows(status: AgentUseStatus | null): FixRow[] {
+function agentUseRows(status: AgentUseStatus | null, restart?: NeedsFixingInput["restart"]): FixRow[] {
   if (!status?.enabled) return [];
   const rows: FixRow[] = [];
   const browser = status.browser;
   // No extension at all is not a problem for someone who never started browser setup (the details page offers it).
   if (browser.state === "no_key" && browser.fix) {
-    rows.push({ key: "browser", title: "Chrome extension missing", button: "Fix", action: { kind: "agent_use", fix: browser.fix }, blocking: false });
+    rows.push({ key: "browser", title: "Chrome extension missing", detail: "Agents can't use Chrome on this computer", button: agentUseFixWord(browser.fix), action: { kind: "agent_use", fix: browser.fix }, blocking: false });
   } else if (browser.state === "failed") {
     rows.push({ key: "browser", title: "Browser tools didn't install", button: "Try again", action: { kind: "agent_use", fix: browser.fix ?? "retry" }, blocking: false });
   }
   const computer = status.computer;
   if (computer?.state === "permission" && computer.fix) {
-    rows.push({ key: "screen", title: `${permissionName(computer.permission)} not allowed`, button: "Fix", action: { kind: "agent_use", fix: computer.fix }, blocking: false });
+    rows.push(permissionFixRow(computer, permissionName(computer.permission), restart));
   }
   return rows;
 }
@@ -119,7 +136,7 @@ function updateRow(update: DaemonUpdateStatus | null, minVersion: string): FixRo
   if (compareVersions(update.version, minVersion) === -1) {
     return { key: "update", title: "Update required", ...(update.supported ? { button: "Update", action: { kind: "update" } as FixAction } : {}), blocking: true };
   }
-  if (update.error) return { key: "update", title: update.error, ...(update.supported && update.latest ? { button: "Try again", action: { kind: "update" } as FixAction } : {}), blocking: false };
+  if (update.error && !staleUpdateFailure(update)) return { key: "update", title: update.error, ...(update.supported && update.latest ? { button: "Try again", action: { kind: "update" } as FixAction } : {}), blocking: false };
   return null;
 }
 
@@ -129,7 +146,7 @@ export function needsFixing(input: NeedsFixingInput): FixRow[] {
   if (connection) return [connection];
   // Connecting: wait for the computer before naming what it reported last time.
   if (input.connection !== "connected") return [];
-  return [hostRow(input), ...agentUseRows(input.agentUse), updateRow(input.update, input.minVersion)].filter((row): row is FixRow => Boolean(row));
+  return [hostRow(input), ...agentUseRows(input.agentUse, input.restart), updateRow(input.update, input.minVersion)].filter((row): row is FixRow => Boolean(row));
 }
 
 /** A newer Mewla the computer can install, when nothing requires it: a quiet row, no red dot (the cat's ink update dot: core/update/hint). */

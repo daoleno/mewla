@@ -13,7 +13,10 @@ export type WorkThreadItem = {
   kind: WorkThreadKind;
   at: string;
   text?: string;
+  /** The page has the first 3,000 characters of it (the daemon's thread limit). */
   clipped?: boolean;
+  /** A Worker's report kept only as its first line (160 bytes): the rest was not kept anywhere the page can read. */
+  cut?: boolean;
   session_id?: string;
   name?: string;
   executor_id?: string;
@@ -46,6 +49,15 @@ export type WorkDeliverable = {
   at: string;
   modified_at?: string;
   from?: string;
+  /**
+   * A file on another computer (its Worker ran there): that computer's pinned daemon id, its name, and the file's
+   * path there (`remote_path`; such a file has no `path`, which an app from before would open here). It opens by
+   * the id, read from that computer, never from this one. With only a name the page cannot tell which computer of
+   * that name holds it.
+   */
+  computer?: string;
+  computer_name?: string;
+  remote_path?: string;
 };
 
 const KINDS: readonly WorkThreadKind[] = ["person", "dispatch", "worker", "question", "brain", "system", "updates"];
@@ -67,7 +79,7 @@ export function parseWorkThread(raw: unknown): WorkThreadItem[] {
       : undefined;
     if (kind === "updates" && !lines?.length) continue;
     out.push({
-      id: e.id as string, kind, at: e.at as string, text: str(e.text), clipped: e.clipped === true,
+      id: e.id as string, kind, at: e.at as string, text: str(e.text), clipped: e.clipped === true, cut: e.cut === true,
       session_id: str(e.session_id), name: str(e.name), executor_id: str(e.executor_id), state: str(e.state),
       choices: strs(e.choices), answer: str(e.answer), lines, files: strs(e.files),
     });
@@ -85,12 +97,18 @@ export function parseWorkDeliverables(raw: unknown): WorkDeliverable[] {
     if (!str(e.key) || !DELIVERABLE_KINDS.includes(kind)) continue;
     const url = str(e.url);
     if ((kind === "pull_request" || kind === "page") && !(url && /^https?:\/\//.test(url))) continue;
-    if (kind !== "pull_request" && kind !== "page" && !str(e.path)) continue;
+    // Another computer's file has only its path there: whatever else it carries is never read as one here.
+    const computer = str(e.computer), computerName = str(e.computer_name);
+    const elsewhere = Boolean(computer || computerName);
+    const path = elsewhere ? undefined : str(e.path);
+    const remotePath = elsewhere ? str(e.remote_path) : undefined;
+    if (kind !== "pull_request" && kind !== "page" && !path && !remotePath) continue;
     out.push({
-      key: e.key as string, kind, path: str(e.path), workspace_path: str(e.workspace_path), url, name: str(e.name) ?? (e.key as string),
+      key: e.key as string, kind, path, workspace_path: elsewhere ? undefined : str(e.workspace_path), url, name: str(e.name) ?? (e.key as string),
       title: str(e.title), repo: str(e.repo), number: typeof e.number === "number" ? e.number : undefined, state: str(e.state),
-      images: strs(e.images), count: typeof e.count === "number" ? e.count : undefined, index: e.index === true,
+      images: elsewhere ? undefined : strs(e.images), count: typeof e.count === "number" ? e.count : undefined, index: e.index === true,
       at: str(e.at) ?? "", modified_at: str(e.modified_at), from: str(e.from),
+      computer, computer_name: computerName, remote_path: remotePath,
     });
   }
   return out;
@@ -150,6 +168,8 @@ export function deliverablePictures(deliverables: readonly WorkDeliverable[]): {
     out.push({ key: `deliverable:${path}`, src: path, alt: path.split("/").pop() ?? path });
   };
   for (const d of deliverables) {
+    // Another computer's pictures open in its file preview, read from there; the viewer reads this computer.
+    if (deliverableElsewhere(d)) continue;
     if (d.kind === "image" && d.path) add(d.path);
     if (d.kind === "folder" && !d.index) d.images?.forEach(add);
   }
@@ -264,4 +284,9 @@ export function deliverableName(d: WorkDeliverable): string {
   if (d.kind === "page") return (d.url ?? d.name).replace(/^https?:\/\//, "").replace(/\/$/, "");
   if (d.kind === "folder" && !d.index) return d.name;
   return d.title?.trim() || d.name;
+}
+
+/** A deliverable on another computer: read from there when opened, never looked for here. */
+export function deliverableElsewhere(d: WorkDeliverable): boolean {
+  return Boolean(d.computer || d.computer_name);
 }

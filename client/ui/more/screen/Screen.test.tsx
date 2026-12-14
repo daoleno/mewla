@@ -107,6 +107,107 @@ describe("Screen: setup", () => {
     await app.waitUntil(() => opened(app).length > 0, { timeout: 8_000 });
   });
 
+  // REVIEW-919a184d9: the restart happens (away, then answering again) and the grant still waits: Screen says so and
+  // its step is System Settings on that computer's list (its daemon), not Restart Mewla again until that is done.
+  test("Restart Mewla that leaves the grant waiting says so, and its step opens settings there, then one restart more", async () => {
+    let process = 1;
+    const waiting = () => ({ ...base, ready: false, can_restart: true, started: `p${process}`, permissions: [{ id: "rec", name: "Screen Recording", granted: false, can_open: true, restart_required: true, state: "restart" }] });
+    let away = 0;
+    const app = await open(HARNESS, options({
+      [`GET ${SCREEN}`]: () => (away > 0 ? (away--, away === 0 && (process += 1), { status: 503, body: "restarting" }) : json(waiting())),
+      [`POST ${SCREEN}`]: (request) => {
+        if (JSON.parse(String(request.body)).action === "restart") away = 2;
+        return json(waiting());
+      },
+    }));
+    await app.waitFor("id:screen-restart");
+    await app.press("id:screen-restart");
+    await app.waitUntil(() => app.texts().some((text) => text.includes("restarted and macOS still doesn't let it use") && text.includes("turn Mewla off and on again")), { timeout: 20_000 });
+    expect(app.texts()).not.toContain("Restart Mewla");
+    expect(posted(app, SCREEN)).toEqual([{ action: "restart" }]);
+    // The step opens System Settings on that permission's list there; then one restart more is what is left.
+    await app.press("id:screen-restart");
+    await app.waitUntil(() => posted(app, SCREEN).some((body) => JSON.stringify(body) === JSON.stringify({ action: "open_settings", permission: "rec" })), { timeout: 5_000 });
+    await app.waitUntil(() => app.texts().includes("Restart Mewla"), { timeout: 5_000 });
+    expect(posted(app, SCREEN).filter((body) => (body as { action?: string }).action === "restart").length).toBe(1);
+  }, 40_000);
+
+  // The daemon takes the request and never restarts (its restart failure is only logged): Screen says it didn't
+  // restart; the person quits Mewla there and opens it again (a new process, still waiting): Check again says so, from
+  // the process /screen names, and offers the next step instead of "didn't restart" again.
+  // An older daemon (/screen names no process): away and back still waiting is the same step, without "restarted".
+  test("an older daemon: Restart Mewla that leaves the grant waiting gets System Settings there, never said to have restarted", async () => {
+    const waiting = { ...base, ready: false, can_restart: true, permissions: [{ id: "rec", name: "Screen Recording", granted: false, can_open: true, restart_required: true, state: "restart" }] };
+    let away = 0;
+    const app = await open(HARNESS, options({
+      [`GET ${SCREEN}`]: () => (away > 0 ? (away--, { status: 503, body: "restarting" }) : json(waiting)),
+      [`POST ${SCREEN}`]: (request) => {
+        if (JSON.parse(String(request.body)).action === "restart") away = 2;
+        return json(waiting);
+      },
+    }));
+    await app.waitFor("id:screen-restart");
+    await app.press("id:screen-restart");
+    await app.waitUntil(() => app.texts().some((text) => text.startsWith("macOS still doesn't let Mewla") && text.includes("turn Mewla off and on again")), { timeout: 20_000 });
+    expect(app.texts().some((text) => text.includes("restarted"))).toBe(false);
+    await app.press("id:screen-restart");
+    await app.waitUntil(() => posted(app, SCREEN).some((body) => JSON.stringify(body) === JSON.stringify({ action: "open_settings", permission: "rec" })), { timeout: 5_000 });
+    await app.waitUntil(() => app.texts().includes("Restart Mewla"), { timeout: 5_000 });
+    expect(posted(app, SCREEN).filter((body) => (body as { action?: string }).action === "restart").length).toBe(1);
+  }, 40_000);
+
+  // REVIEW-5b2c3b67d: a read fails once and the same process answers still waiting; the restart comes after and counts.
+  test("Restart Mewla: a failed read, then the same Mewla still waiting, then the new one in effect: waits for it and opens the screen, one restart, no System Settings", async () => {
+    let process = 1;
+    let granted = false;
+    // After the request: one failed read (the network), the same process twice, away, then the new process.
+    const script: Array<"fail" | "same" | "away" | "new"> = [];
+    const now = () => (granted ? { ...base, started: `p${process}` } : { ...base, ready: false, can_restart: true, started: `p${process}`, permissions: [{ id: "rec", name: "Screen Recording", granted: false, can_open: true, restart_required: true, state: "restart" }] });
+    const app = await open(HARNESS, options({
+      [`GET ${SCREEN}`]: () => {
+        const step = script.shift();
+        if (step === "fail") return { status: 503, body: "network" };
+        if (step === "away") {
+          process = 2;
+          granted = true;
+          return { status: 503, body: "restarting" };
+        }
+        return json(now());
+      },
+      [`POST ${SCREEN}`]: (request) => {
+        if (JSON.parse(String(request.body)).action === "restart") script.push("fail", "same", "same", "away");
+        return json(now());
+      },
+    }));
+    await app.waitFor("id:screen-restart");
+    await app.press("id:screen-restart");
+    let said: string[] = [];
+    await app.waitUntil(() => {
+      said = [...said, ...app.texts().filter((text) => /restarted|still doesn't let|didn't restart|hasn't answered|hasn't read|Mewla is back/.test(text))];
+      return opened(app).length > 0;
+    }, { timeout: 30_000 });
+    expect(process).toBe(2);
+    expect(said).toEqual([]);
+    expect(posted(app, SCREEN)).toEqual([{ action: "restart" }]);
+  }, 40_000);
+
+  test("Restart Mewla that never restarts: didn't restart, and Check again after the person quit and reopened says it restarted", async () => {
+    let process = 1;
+    const waiting = () => ({ ...base, ready: false, can_restart: true, started: `p${process}`, permissions: [{ id: "rec", name: "Screen Recording", granted: false, can_open: true, restart_required: true, state: "restart" }] });
+    const app = await open(HARNESS, options({
+      [`GET ${SCREEN}`]: () => json(waiting()),
+      [`POST ${SCREEN}`]: () => json(waiting()),
+    }));
+    await app.waitFor("id:screen-restart");
+    await app.press("id:screen-restart");
+    await app.waitUntil(() => app.texts().some((text) => text.includes("didn't restart")), { timeout: 90_000 });
+    expect(app.texts()).toContain("Check again");
+    process += 1;
+    await app.press("id:screen-restart");
+    await app.waitUntil(() => app.texts().some((text) => text.includes("restarted and macOS still doesn't let it use")), { timeout: 5_000 });
+    expect(posted(app, SCREEN).filter((body) => (body as { action?: string }).action === "restart").length).toBe(1);
+  }, 120_000);
+
   test("a Linux computer without a screen offers the virtual screen, which it keeps", async () => {
     const app = await open(HARNESS, options({
       [`GET ${SCREEN}`]: json({ ...base, supported: false, platform: "linux", ready: false }),

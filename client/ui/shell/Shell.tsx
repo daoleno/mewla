@@ -3,7 +3,7 @@ import { DevWaitChip } from "./DevWait";
 import type { JSX } from "nsh";
 import { createNavStack, NavStack, type NavStackState } from "nsh/base";
 import { isAvailable as mobile } from "nsh/mobile";
-import { PageStack } from "./NavPage";
+import { NavPage, PageStack } from "./NavPage";
 import { reuseRoutes, type PoppedPage } from "../../core/web/history";
 import type { WebPlace } from "../../core/web/places";
 import { placeOfRoutes, routesOfPlace } from "./routePlaces";
@@ -21,13 +21,13 @@ import { Onboarding, PairPage } from "../screens/Onboarding";
 import { MorePageView } from "../more/Pages";
 import { Home, openBrainHost } from "../home/Home";
 import { ComputerPage } from "../computer/ComputerPage";
-import { PeerPage } from "../computer/PeerPage";
+import { ComputerDetail } from "../computer/ComputerDetail";
 import { proxiesRemote } from "../computer/computers";
 import { calendarRoute } from "../calendar/routes";
 import { WorkDetail } from "../work/WorkPage";
 import { workLinks } from "../work/links";
 import { Session } from "../screens/Session";
-import { ElsewhereSession } from "../screens/ElsewhereSession";
+import { ElsewhereSession, elsewhereOf, SessionLooking, SessionNotListed } from "../screens/ElsewhereSession";
 import { workerForRoute } from "../../core/sessions/workers";
 import { AllSessions } from "../sessions/AllSessions";
 import { NewSession } from "../screens/NewSession";
@@ -38,7 +38,9 @@ import { CalendarAlertCard } from "../calendar/AlertCard";
 import { BrowserJoin } from "../enrollment/BrowserJoin";
 import { isMacApp } from "../mac/local";
 import { MacStarting } from "../mac/Starting";
-import { brain, current, onTransport, workers } from "../session";
+import { brain, connection, current, onTransport, workers, workersHydrated } from "../session";
+import { askSessionWorks, sessionWorkOf } from "../computer/sessionWorks";
+import { endedSessionHint } from "../../core/session/endedSessions";
 import { adoptNameWhenConnected } from "../more/settings/computers";
 import { routeOwner, screenRoute } from "../../core/screen/float";
 import { ScreenFloatHost } from "../screenfloat/ScreenFloatHost";
@@ -154,20 +156,48 @@ function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.El
     case "home": return <Home />;
     case "session": {
       // A Worker that runs on another computer opens here, its pane as that computer shows it (the current computer
-      // proxies it); one this computer runs for another's Brain opens by the id that Brain knows it by. A current
-      // computer too old to proxy (no load from it either) still offers to open it there.
+      // proxies it); one this computer runs for another's Brain opens by the id that Brain knows it by. When that
+      // pane would be empty (its agent ended there, that computer is not heard from, the current computer is too
+      // old to proxy), a page says where it is and what to read instead: never an empty terminal.
       const found = () => workerForRoute(workers(), route.workerId);
-      const elsewhere = () => (found()?.computer && !proxiesRemote() ? found() : undefined);
-      const workerId = untracked(found)?.id ?? route.workerId;
+      // Its Work names it (the computer said, or the Work page that opened it noted it): this computer's Brain's Worker.
+      const ours = () => Boolean(sessionWorkOf(route.workerId)) || Boolean(endedSessionHint(route.workerId));
+      const elsewhere = () => elsewhereOf(found(), route.workerId, proxiesRemote(), { hydrated: workersHydrated(), ours: ours() });
+      // A "rw-…" id is resolved once the list is in, so its page is the one it names (a Session this computer runs for
+      // another's Brain is listed by its own id); after that a reconnect never redraws the page.
+      const resolved = signal(!route.workerId.startsWith("rw-") || Boolean(untracked(found)) || untracked(workersHydrated));
+      effect(() => { if (!untracked(resolved) && (workersHydrated() || found())) resolved.set(true); });
+      // A "rw-…" id the list does not have and no Work here names: the computer's Brain is asked once whether one of
+      // its Works did (a Worker that left the list); a Work makes it `ours` (its page above), none says it is not here.
+      const unlisted = () => route.workerId.startsWith("rw-") && !found() && !ours();
+      const asked = signal<"" | "asking" | "none" | "failed">("");
+      const ask = () => {
+        asked.set("asking");
+        askSessionWorks([route.workerId], { again: true }).then(() => asked.set(sessionWorkOf(route.workerId) ? "" : "none"), () => asked.set("failed"));
+      };
+      effect(() => { if (resolved() && unlisted() && connection() === "connected" && untracked(asked) === "") untracked(ask); });
+      const session = () => <Session nav={nav} workerId={untracked(found)?.id ?? route.workerId} hint={route.hint} brain={route.brain} from={route.from} active={() => on.top(index())} />;
       return (
-        <If when={Boolean(elsewhere())} else={<Session nav={nav} workerId={workerId} hint={route.hint} brain={route.brain} active={() => on.top(index())} />}>
-          <ElsewhereSession worker={() => elsewhere()!} />
+        <If when={resolved()} else={<SessionLooking />}>
+          {() => (
+            <If when={elsewhere()} else={
+              <If when={unlisted()} else={session()}>
+                {() => (
+                  <If when={asked() === "none" || asked() === "failed"} else={<SessionLooking />}>
+                    <SessionNotListed failed={() => asked() === "failed"} retry={ask} allSessions={() => nav.push({ name: "allSessions" })} />
+                  </If>
+                )}
+              </If>
+            }>
+              <ElsewhereSession id={route.workerId} worker={found} />
+            </If>
+          )}
         </If>
       );
     }
     case "allSessions": return <AllSessions nav={nav} />;
     case "computer": return <ComputerPage nav={pageNav} onSwitchExecutor={openBrainHost} />;
-    case "peer": return <PeerPage daemonId={route.daemonId} />;
+    case "peer": return <ComputerDetail computerKey={route.key} />;
     case "pair": return <PairPage onScreen={() => isTop(index())} onPaired={() => goHome()} />;
     case "workDetail": return <WorkDetail workId={route.workId} process={route.process} nav={nav} links={workLinks} />;
     case "calendar":

@@ -72,13 +72,14 @@ describe("needs fixing", () => {
 
   test("a missing Chrome extension and a screen permission each have their fix", () => {
     const rows = needsFixing({ ...base, agentUse: agentUse({ state: "no_key", fix: "install_extension" }, { state: "permission", summary: "", fix: "open_settings", permission: "Accessibility" }) });
-    expect(rows.map((r) => [r.title, r.button, r.action])).toEqual([
-      ["Chrome extension missing", "Fix", { kind: "agent_use", fix: "install_extension" }],
-      ["Accessibility not allowed", "Fix", { kind: "agent_use", fix: "open_settings" }],
+    // Each button says what it does there, and each row what it stops: never a bare "Fix".
+    expect(rows.map((r) => [r.title, r.detail, r.button, r.action])).toEqual([
+      ["Chrome extension missing", "Agents can't use Chrome on this computer", "Install", { kind: "agent_use", fix: "install_extension" }],
+      ["Accessibility not allowed", "Agents can't click or type on this computer", "Allow", { kind: "agent_use", fix: "open_settings" }],
     ]);
     // The daemon's id is named as Privacy & access names it, never shown raw.
     const screen = needsFixing({ ...base, agentUse: agentUse({ state: "no_extension" }, { state: "permission", summary: "", fix: "open_settings", permission: "screen_recording" }) });
-    expect(screen.map((r) => r.title)).toEqual(["Screen recording not allowed"]);
+    expect(screen.map((r) => [r.title, r.detail, r.button])).toEqual([["Screen recording not allowed", "Agents can't see this computer's screen", "Allow"]]);
     // Nobody started browser setup: not a problem.
     expect(needsFixing({ ...base, agentUse: agentUse({ state: "no_extension", fix: "install_extension" }) })).toEqual([]);
     // Agents turned off: nothing about their tools.

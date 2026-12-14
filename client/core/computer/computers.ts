@@ -19,6 +19,8 @@ export interface PairedComputer {
   version?: string;
   /** How busy it is, as it last said; only while online, from a computer the current one may use. */
   load?: PeerLoad;
+  /** Whether it lets the current computer start Workers there, as it last said; absent while unknown. */
+  lets?: boolean;
 }
 
 /** Another computer's CPU, memory and disk (daemon computers/load.go). */
@@ -139,6 +141,7 @@ export function decodeComputers(frame: Record<string, unknown>): ComputersView |
       openRequests: online ? count(c.open_requests) : undefined,
       version: str(c.version),
       load: online ? decodeLoad(c.load) : undefined,
+      ...(typeof c.allowed_there === "boolean" ? { lets: c.allowed_there } : {}),
     });
   }
   return { computers, openRequests: count(frame.open_requests) ?? 0, connection: decodeConnection(frame.connection), ...(frame.remote_terminal === true ? { remoteTerminal: true } : {}) };

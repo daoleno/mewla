@@ -24,10 +24,13 @@ let opened = 0;
 // is refused (nothing listens there); `app.host.send("app.refuseSockets", [...])` changes the list (a daemon that came up).
 let refuse = (host.params as { refuseSockets?: string[] }).refuseSockets ?? [];
 host.on<string[]>("app.refuseSockets", (list) => void (refuse = list ?? []));
+// `host: { params: { daemons: { "127.0.0.1:2/": {...} } } }`: another computer of its own, answering a socket to an
+// address containing that key (two paired computers with different Sessions); every other address is `daemon`'s.
+const others = Object.entries((host.params as { daemons?: Record<string, FakeDaemonState> }).daemons ?? {}).map(([part, state]) => [part, new FakeDaemon({ ...state, tag: part })] as const);
 installPlatform({ ...platform(), openSocket: (url: string) => {
   void Storage.setItem("fake:sockets", String(++opened));
   if (refuse.some((part) => url.includes(part))) return daemon.refused();
-  return daemon.open();
+  return (others.find(([part]) => url.includes(part))?.[1] ?? daemon).open();
 } });
 // `host: { params: { appUpdate: {...} } }`: this app's update stands so (the event `app.appUpdate` moves it); presses post `app.appUpdatePressed`.
 const appUpdateParam = (host.params as { appUpdate?: AppUpdateState }).appUpdate;
@@ -45,6 +48,9 @@ host.on<Record<string, unknown>>("app.daemonPush", (frame) => daemon.push(frame 
 host.on<{ worker: string; upserts?: Record<string, unknown>[]; deletes?: string[]; activity?: Record<string, unknown> | null; snapshot?: boolean }>("app.conversation", (update) => daemon.conversation(update));
 // `app.host.send("app.daemonDrop")`: every connection drops; the app connects again.
 host.on("app.daemonDrop", () => daemon.drop());
+// `app.host.send("app.daemonPlan", { type, steps, at? })`: the next requests of that type answer late or fail (FakeDaemon
+// `plans`); `at` names a computer of `daemons` by its address part, else the main one.
+host.on<{ type: string; steps: { delayMs?: number; fail?: string }[]; at?: string }>("app.daemonPlan", ({ type, steps, at }) => (others.find(([part]) => part === at)?.[1] ?? daemon).plan(type, steps));
 // `app.host.send("app.daemonNewsThenDrop", { worker, upserts?, ..., busyMs? })`: a conversation's news (and a `test_busy`
 // frame of `busyMs`) and the drop, in one call into the app.
 host.on<Parameters<FakeDaemon["newsThenDrop"]>[0]>("app.daemonNewsThenDrop", (update) => daemon.newsThenDrop(update));

@@ -98,14 +98,28 @@ export class WebHistory<S = unknown> {
 }
 
 /**
+ * What identifies a page's snapshot: its JSON with every object's fields in name order. An entry's state comes back
+ * from the browser (through the page host) with its fields in another order (`{"key","name"}` for the computer page's
+ * `{"name","key"}`); read in the order it was written, the same page was a new one, pushed, and Back then stepped
+ * between the two copies (computers round 4: Back from a Work opened from a computer's page stayed on that page).
+ */
+export function entryKey(value: unknown): string {
+  return JSON.stringify(value, (_, field: unknown) =>
+    field && typeof field === "object" && !Array.isArray(field)
+      ? Object.fromEntries(Object.keys(field).sort().map((name) => [name, (field as Record<string, unknown>)[name]]))
+      : field);
+}
+
+/**
  * The routes an entry restores, with each one that is already shown at its
  * place kept as the same value: a stack keeps the page of a route that stays,
  * so going back to a list does not make it again (its scroll, its state).
+ * Compared by `entryKey`: a restored route's fields may come in another order.
  */
 export function reuseRoutes<R>(current: readonly R[], next: readonly R[]): R[] {
   return next.map((route, index) => {
     const shown = current[index];
-    return shown !== undefined && JSON.stringify(shown) === JSON.stringify(route) ? shown : route;
+    return shown !== undefined && entryKey(shown) === entryKey(route) ? shown : route;
   });
 }
 

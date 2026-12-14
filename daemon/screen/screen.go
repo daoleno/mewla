@@ -95,6 +95,9 @@ type Status struct {
 	Supported bool   `json:"supported"`
 	Platform  string `json:"platform"`
 	Reason    string `json:"reason,omitempty"`
+	// Started names the daemon process answering (set by the server): a
+	// restart changes it.
+	Started string `json:"started,omitempty"`
 	// Name is this computer's name.
 	Name     string `json:"name,omitempty"`
 	Disabled bool   `json:"disabled"`

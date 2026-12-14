@@ -123,7 +123,7 @@ row kTCCServiceAccessibility 2 "$new_req"; tcc_reload
 say "rows: $(rows | tr '\n' ' ')"
 if wait_grant accessibility granted 90; then say "accessibility: granted"; else say "accessibility: NOT granted"; fi
 sleep 3; screencapture -x "$out/2-both-allowed.png" || true
-cat "$work"/data/logs/* 2>/dev/null | grep -E "dev script: (grants|allow|connection)|permission panel" | tee -a "$log" || true
+cat "$work"/data/logs/* 2>/dev/null | grep -E "dev script: (grants|allow|connection)|permission guide" | tee -a "$log" || true
 say "daemon: $(grants)"
 shape new-app-host-both "$app/Contents/MacOS/Mewla" --daemon screen preflight
 grep -h -E "grants:|restart" "$HOME/.mewla/logs/"*.log 2>/dev/null | tail -20 | tee -a "$log" || true

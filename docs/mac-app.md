@@ -57,7 +57,11 @@ Accessibility and Screen Recording.
 - The daemon is a login item (**Settings → General → Start at login**).
   Quitting the app leaves it, your Sessions and Workers running.
 - **This Mac** is always one of the app's computers, with no pairing step. If
-  its daemon is not running, This Mac says so and why.
+  its daemon is not running, This Mac says so and why. Its page starts with
+  **Pair a phone or browser**, then the phones and browsers paired with it
+  (two of one name each say what they are and when they were paired; ones not
+  seen for two weeks are under **Earlier**, never removed), then **Computers
+  this Mac can use**.
 - The `mewla` [command](cli.md) is linked into `~/.local/bin/mewla`.
 - The daemon's keys are in your login Keychain under `ai.mewla` (`com.daoleno.mewla` before Mewla for Mac moved to
   Mewla's own Apple team).
@@ -101,11 +105,68 @@ and **Accessibility** ([Screen](screen.md)). Both belong to Mewla itself, so
 there is one Mewla in each list.
 
 **Settings → Privacy & access** shows each one as allowed, **Allow** or
-**Restart Mewla**. **Allow** opens the list in System Settings with a panel
-holding Mewla's icon: drag it into the list, or turn Mewla on. Mewla applies
-the grant itself, restarting its daemon if needed (Sessions keep running).
-When a Worker needs a permission you have not given, Brain's thread shows a
-card with **Open System Settings**. Updates keep the grants.
+**Restart Mewla**. **Allow** there and on the computer page, and **Open System
+Settings** on Brain's card all do the same thing:
+
+- If Mewla is not in the list yet, macOS asks you itself. Choose **Open
+  System Settings** in its prompt, then turn Mewla on.
+- If Mewla is in the list but switched off, System Settings opens on the
+  list. Turn Mewla on there.
+- A small panel sits beside System Settings, clear of the list. You can move
+  it, and it stays where you put it. **Open the list in System Settings** on
+  the panel brings back the right list if System Settings shows another page.
+
+Screen & System Audio Recording has two lists. Mewla belongs in the top one,
+not in System Audio Recording Only.
+
+If you can't see Mewla in the list, choose **Can't find Mewla?** on the panel.
+It opens by itself when macOS did not add Mewla. Drag Mewla's icon from the
+panel into the list. Without dragging, choose **Copy Mewla's location**, just
+below. **Open the list in System Settings** and **Hide help** come last. The
+panel then shows the next step: click **+** under the list, press ⇧⌘G, paste,
+press Return, then Open. If the copy didn't work, it says so: copy again or
+drag.
+
+If Mewla is switched on in the list but still not allowed (an entry left by
+an earlier Mewla), **Can't find Mewla?** also offers **Reset Mewla's entry…**.
+It first asks whether to go ahead and says what it removes: Mewla's own entry
+in that one list. If macOS lists Mewla again, turn it on; if it doesn't, add
+it from the panel (drag, or Copy and **+**). **Cancel**, Return and Escape
+leave everything as it was. Mewla never resets an entry unless you click
+**Reset**.
+
+The computer page shows one missing permission at a time: once the first is
+allowed, the next appears with its own **Allow**. On another computer,
+**Allow** asks Mewla there to open the list of the permission you pressed it
+for, never the next one, and what the row then says is only about that
+permission.
+
+Under the row, Mewla says what is left to do until the permission really
+works, in the panel's words: the list to turn Mewla on in, or, when Mewla is
+not in the list or the panel's **Can't find Mewla?** is open, to add Mewla
+from the panel. **Allowed in macOS. It counts once Mewla restarts** means
+macOS has granted it, however you gave it, and Mewla must restart to use it.
+After an update replaced Mewla, the row says only that Mewla must restart to
+read it. Mewla does that itself when it is idle, or choose **Restart Mewla**
+there or on the computer page (Sessions keep running). The button waits until
+Mewla has started again, then the row says what happened. A moment when the
+computer doesn't answer isn't taken for the restart: the button waits on for
+the new Mewla. If the permission still
+doesn't count, it says so and offers the next step instead of another
+restart: **Open System Settings** opens that permission's list (on another
+computer, on that computer; the app stays where it is), where you turn Mewla off and on again
+(or quit Mewla and open it again); the row then offers **Restart Mewla** once
+more. If it still doesn't count, the row asks you to quit Mewla and open it
+again, or to remove Mewla from the list and add it again, and offers **Check
+again**, never another restart. It also offers **Check again** if Mewla
+didn't restart, the computer hasn't answered, or Mewla hasn't read the
+permission yet, and **Try again** if the restart failed. A computer with an
+older Mewla doesn't say whether it restarted, so its row offers the same steps
+without saying that it did. If you leave the page or switch computers while it waits,
+nothing from it shows up on the page you're on. Screen connects, and the row
+says allowed, only once the permission works. Close the panel to
+stop the guide: nothing from it carries on after that. Updates keep the
+grants.
 
 ## Remove it
 

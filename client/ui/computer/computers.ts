@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, signal, Storage, untracked } from "nsh";
+import { cleanup, computed, effect, platform, signal, Storage, untracked } from "nsh";
 import {
   decodeComputers, otherComputerState, peerOf, relayDiagnosis, whenWords,
   type ComputerConnection, type ComputersView, type OtherComputerState,
@@ -7,7 +7,8 @@ import type { StoredServer } from "../../core/servers";
 import { clock } from "../calendar/clock";
 import { daemon } from "../more/daemon";
 import { checks, currentConnectionIssue } from "../more/settings/computers";
-import { current, lastHeardAt, problem } from "../session";
+import { current, lastHeardAt, problem, servers } from "../session";
+import { serverKey, twinTags } from "../../core/computer/reach";
 
 /**
  * The other computers as the current computer sees them, and its relay connection (daemon WIRE §5):
@@ -101,3 +102,25 @@ export function currentDiagnosis(): string | undefined {
   if (issue && issue.code !== "network_unreachable") return issue.title;
   return currentRelayDiagnosis() || issue?.title || problem() || undefined;
 }
+
+/**
+ * Whether this app can pair another computer here: a browser's page reaches only the computer that serves it
+ * (core/pairFlow.ts), so there the way to another computer is Mewla on that computer.
+ */
+export const pairsHere = (): boolean => platform.os !== "web";
+
+/** A paired computer as a switch to it names it: its name, with the start of its id when another has that name. */
+export function switchName(server: StoredServer): string {
+  const name = server.name || "it";
+  const tag = computerTwins()[serverKey(server)];
+  return tag ? `${name} · ${tag}` : name;
+}
+
+/**
+ * The computers this app knows of by name (paired with it, or reached by the one in use) that share a name with
+ * another: the start of each one's id, by page key, said beside the name on its row and its page.
+ */
+export const computerTwins = computed(() => twinTags([
+  ...servers().map((server) => ({ key: serverKey(server), name: server.name || server.url, daemonId: server.daemonId })),
+  ...(computersView()?.computers ?? []).filter((peer) => peer.daemonId).map((peer) => ({ key: peer.daemonId!, name: peer.name, daemonId: peer.daemonId })),
+]));

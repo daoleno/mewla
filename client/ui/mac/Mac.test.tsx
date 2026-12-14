@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { confirmPairing, framesOf, item, paired, phoneHost, pressWhenEnabled } from "../testing/fixtures";
+import { confirmPairing, framesOf, item, paired, pairedTwo, phoneHost, pressWhenEnabled } from "../testing/fixtures";
 import { testComputer } from "../testing/pairing";
 
 // Mewla for Mac (platform macos): the app's computer is this Mac's daemon (`app.pairing`), the menu bar cat's
@@ -184,8 +184,10 @@ describe("Mewla for Mac", () => {
     const posts: string[] = [];
     const status = { enabled: true, browser: { state: "ready", summary: "x" }, computer: { state: "permission", summary: "x", permissions: [
       { id: "screen_recording", state: "granted" }, { id: "accessibility", state: "off" }] } };
+    const guides: unknown[] = [];
     const app = await open(APP, {
-      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "labs" }),
+      platform: "macos", width: 1280, height: 800, storage: paired,
+      host: macHost({ settings: "labs" }, {}, { "app.permissionGuide": (data: unknown) => (guides.push(data), { step: "turn_on", listed: "off" }) }),
       network: {
         "GET http://127.0.0.1:1/quick-screen": () => json({ enabled }),
         "POST http://127.0.0.1:1/quick-screen": (request: { body?: string | null }) => { enabled = (request.body ?? "").includes('"enabled":true'); return json({ enabled }); },
@@ -200,6 +202,9 @@ describe("Mewla for Mac", () => {
     await app.waitUntil(() => enabled, { timeout: 5_000 });
     await app.waitFor("id:mac-settings >> id:mac-labs-accessibility-allow", { timeout: 8_000 });
     await app.waitUntil(() => posts.some((body) => body.includes("accessibility")), { timeout: 5_000 });
+    expect(guides[0]).toEqual({ permission: "accessibility" });
+    // What is left, under the row, until the daemon reads the grant given.
+    await app.waitFor("id:mac-labs-accessibility >> text:Turn on Mewla in the Accessibility list.", { timeout: 5_000 });
   }, 30_000);
 
   test("Settings › Labs: Friends has its switch and settings on the Mac, the computer's own state", async () => {
@@ -557,15 +562,15 @@ describe("Mewla for Mac", () => {
     await app.waitFor("id:mac-access-accessibility >> id:mac-access-accessibility-allow", { timeout: 10_000 });
     await app.press("id:mac-access-accessibility >> id:mac-access-accessibility-allow");
     await app.waitUntil(() => guides.length === 1 && posts.some((body) => body.includes('"follow":"accessibility"')), { timeout: 5_000 });
-    // With the daemon's reading, so the host clears Mewla's own rows that do not count first.
-    expect(guides[0]).toEqual({ permission: "accessibility", state: "missing" });
+    // The permission alone: the host reads where Mewla stands itself, and resets nothing on its own.
+    expect(guides[0]).toEqual({ permission: "accessibility" });
     // Switched off in the list: the same Allow.
     accessibility = "off";
     await app.wait(3_500);
     expect(app.shows("id:mac-access-accessibility >> id:mac-access-accessibility-allow")).toBe(true);
     await app.press("id:mac-access-accessibility >> id:mac-access-accessibility-allow");
     await app.waitUntil(() => guides.length === 2, { timeout: 5_000 });
-    expect(guides[1]).toEqual({ permission: "accessibility", state: "off" });
+    expect(guides[1]).toEqual({ permission: "accessibility" });
     // Given, in effect once Mewla starts again: one button, which restarts it.
     accessibility = "restart";
     await app.waitFor("id:mac-access-accessibility >> id:mac-access-accessibility-restart", { timeout: 6_000 });
@@ -575,6 +580,348 @@ describe("Mewla for Mac", () => {
     accessibility = "granted";
     await app.waitFor("id:mac-access-accessibility >> id:mac-access-accessibility-state", { timeout: 6_000 });
   }, 40_000);
+
+  // The owner's 0.4.75 (12-14): the computer page's Fix for "Screen recording not allowed" only had the daemon open
+  // System Settings, so a Mewla that had never asked was not in the list. On this Mac, Fix goes to the host's guide (the
+  // system's own request first, then the list with the panel) and the daemon follows the grant; it never opens it too.
+  test("This Mac: Fix on \"Screen recording not allowed\" goes to the host's guide, not a bare System Settings", async () => {
+    const guides: unknown[] = [];
+    const posts: string[] = [];
+    let screen = "missing";
+    const status = () => ({
+      enabled: true, browser: { state: "ready", summary: "x" },
+      computer: { state: screen === "granted" ? "ready" : "permission", summary: "x", ...(screen === "granted" ? {} : { fix: "open_settings", permission: "screen_recording" }),
+        permissions: [{ id: "screen_recording", name: "Screen Recording", state: screen }, { id: "accessibility", name: "Accessibility", state: "granted" }] },
+    });
+    const base = macHost({ open: "computer" });
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired,
+      host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": (data: unknown) => (guides.push(data), { step: "asked", listed: "off" }) } },
+      network: {
+        "GET http://127.0.0.1:1/agent-use": () => json(status()),
+        "POST http://127.0.0.1:1/agent-use": (request: { body?: string | null }) => { posts.push(request.body ?? ""); return json(status()); },
+      },
+    });
+    await app.waitFor("id:fix-screen-button", { timeout: 15_000 });
+    await app.press("id:fix-screen-button");
+    await app.waitUntil(() => guides.length === 1 && posts.some((body) => body.includes('"follow":"screen_recording"')), { timeout: 5_000 });
+    expect(guides[0]).toEqual({ permission: "screen_recording" });
+    expect(posts.some((body) => body.includes("open_settings"))).toBe(false);
+    // Opening System Settings is not the grant: the row says what is next, and stays until the daemon reads it given.
+    await app.waitFor("text:Choose Open System Settings in macOS's prompt, then turn on Mewla.", { timeout: 5_000 });
+    expect(app.shows("id:fix-screen")).toBe(true);
+    screen = "granted";
+    await app.waitUntil(() => !app.shows("id:fix-screen"), { timeout: 10_000 });
+    await app.waitUntil(() => guides.some((data) => JSON.stringify(data) === JSON.stringify({ given: "screen_recording" })), { timeout: 5_000 });
+  }, 40_000);
+
+  // REVIEW-5a550b32f: macOS counting the grant while the daemon restarts to use it is not "allowed" yet, and a guide the
+  // person closed (or another replaced) says and resumes nothing, whatever comes back after.
+  const fixPage = async (screen: () => string, guide: () => unknown, onRead?: () => void, onGuide?: () => void) => {
+    const guides: unknown[] = [];
+    const status = () => ({
+      enabled: true, browser: { state: "ready", summary: "x" },
+      computer: { state: screen() === "granted" ? "ready" : "permission", summary: "x", ...(screen() === "granted" ? {} : { fix: "open_settings", permission: "screen_recording" }),
+        permissions: [{ id: "screen_recording", name: "Screen Recording", state: screen(), ...(screen() === "restart" ? { restart_for: "grant" } : {}) }, { id: "accessibility", name: "Accessibility", state: "granted" }] },
+    });
+    const base = macHost({ open: "computer" });
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired,
+      host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": (data: unknown) => {
+        guides.push(data);
+        if (data && typeof data === "object" && "guide" in data && !("given" in data)) {
+          const answer = guide();
+          onGuide?.();
+          return answer;
+        }
+        return { step: "asked", listed: "off", guide: 1 };
+      } } },
+      network: { "GET http://127.0.0.1:1/agent-use": () => (onRead?.(), json(status())), "POST http://127.0.0.1:1/agent-use": () => json(status()) },
+    });
+    await app.waitFor("id:fix-screen-button", { timeout: 15_000 });
+    await app.press("id:fix-screen-button");
+    await app.waitFor("text:Choose Open System Settings in macOS's prompt, then turn on Mewla.", { timeout: 5_000 });
+    // Given for this guide only (its id): a later guide's panel, for the same permission, stays.
+    const given = () => guides.some((data) => JSON.stringify(data) === JSON.stringify({ given: "screen_recording", guide: 1 }));
+    const asks = () => guides.filter((data) => data && typeof data === "object" && "guide" in data && !("given" in data)).length;
+    return { app, given, asks, guides };
+  };
+
+  test("This Mac: a grant macOS counts while the daemon restarts is pending, not allowed; allowed once in effect", async () => {
+    let screen = "off";
+    const { app, given, asks } = await fixPage(() => screen, () => ({ state: "shown", dialog: false, settings: true }));
+    screen = "restart";
+    await app.waitFor("text:Allowed in macOS. It counts once Mewla restarts.", { timeout: 8_000 });
+    expect(given()).toBe(false);
+    expect(asks()).toBeGreaterThan(0);
+    screen = "granted";
+    await app.waitUntil(() => given(), { timeout: 8_000 });
+    await app.waitUntil(() => !app.shows("text:Allowed in macOS. It counts once Mewla restarts."), { timeout: 5_000 });
+  }, 40_000);
+
+  // REVIEW-8b48a13f0 2: given and waiting for Mewla to start again is not "not allowed", wherever it was given (here in
+  // System Settings by the person, no guide followed). Its button is Privacy & access's Restart Mewla, pressed by the
+  // person; after an update the row does not say given.
+  for (const [reason, title] of [
+    ["grant", "Screen recording allowed · restart Mewla to use it"],
+    ["update", "Mewla was updated · restart it to use Screen recording"],
+    [undefined, "Restart Mewla to use Screen recording"],
+  ] as const) {
+    test(`This Mac: a grant waiting for Mewla to start again (${reason ?? "older computer"}) offers Restart Mewla, not Fix`, async () => {
+      const guides: unknown[] = [];
+      const posts: string[] = [];
+      const status = { enabled: true, browser: { state: "ready", summary: "x" },
+        computer: { state: "permission", summary: "x", fix: "open_settings", permission: "screen_recording",
+          permissions: [{ id: "screen_recording", name: "Screen Recording", state: "restart", ...(reason ? { restart_for: reason } : {}) }, { id: "accessibility", name: "Accessibility", state: "granted" }] } };
+      const base = macHost({ open: "computer" });
+      const app = await open(APP, {
+        platform: "macos", width: 1280, height: 800, storage: paired,
+        host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": (data: unknown) => void guides.push(data) } },
+        network: {
+          "GET http://127.0.0.1:1/agent-use": () => json(status),
+          "POST http://127.0.0.1:1/agent-use": (request: { body?: string | null }) => { posts.push(request.body ?? ""); return json(status); },
+        },
+      });
+      await app.waitFor(`text:${title}`, { timeout: 15_000 });
+      expect(app.shows("text:Screen recording not allowed")).toBe(false);
+      if (reason === "update") expect(app.shows("text:Screen recording allowed · restart Mewla to use it")).toBe(false);
+      // Nothing restarts by itself: only the press asks the computer.
+      await app.waitUntil(() => posts.length > 0, { timeout: 1_500 }).catch(() => {});
+      expect(posts).toEqual([]);
+      await app.press("id:fix-screen-button");
+      await app.waitUntil(() => posts.length === 1, { timeout: 5_000 });
+      expect(JSON.parse(posts[0]!)).toEqual({ restart: true });
+      expect(guides).toEqual([]);
+    }, 30_000);
+  }
+
+  test("Settings › Privacy & access: after an update, a grant waiting for Mewla to start again does not say allowed", async () => {
+    const status = { enabled: true, browser: { state: "ready", summary: "x" },
+      computer: { state: "permission", summary: "x", permissions: [{ id: "screen_recording", name: "Screen Recording", state: "restart", restart_for: "update" }, { id: "accessibility", name: "Accessibility", state: "restart", restart_for: "grant" }] } };
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "access" }),
+      network: { "GET http://127.0.0.1:1/agent-use": () => json(status) },
+    });
+    await app.waitFor("id:mac-access-screen >> text:Mewla was updated. It reads this once Mewla restarts.", { timeout: 15_000 });
+    await app.waitFor("id:mac-access-accessibility >> text:Allowed in macOS. It counts once Mewla restarts.", { timeout: 5_000 });
+    expect(app.shows("id:mac-access-screen >> text:Allowed in macOS. It counts once Mewla restarts.")).toBe(false);
+    expect(app.shows("id:mac-access-screen >> id:mac-access-screen-restart")).toBe(true);
+  }, 30_000);
+
+  // REVIEW-b4bff5dee 2: the host says shown, the person closes the panel while the daemon's answer is on its way, and that
+  // answer says granted. Before the fix it resumed the closed guide (given, "allowed", the row read again).
+  test("This Mac: the panel closed while the daemon's answer is out; its granted resumes nothing", async () => {
+    let screen = "off";
+    let state = "shown";
+    let armed = false;
+    let asked = false;
+    const { app, given, asks, guides } = await fixPage(() => screen, () => ({ state, dialog: false, settings: true }), () => {
+      // The first read after the host said shown, answering granted: the person closed the panel while it was out.
+      if (armed && asked && screen === "granted") state = "closed";
+    }, () => {
+      asked = armed;
+    });
+    await app.waitUntil(() => asks() > 0, { timeout: 8_000 });
+    armed = true;
+    screen = "granted";
+    // The app's time runs only while the test waits on it: wait for the page's own read to show the grant (the row goes)
+    // and for the watch to have read granted with the panel closed under it.
+    await app.waitUntil(() => given() || (state === "closed" && !app.shows("id:fix-screen")), { timeout: 10_000 });
+    await app.waitUntil(() => given(), { timeout: 4_000 }).catch(() => {});
+    expect(state).toBe("closed");
+    expect(given()).toBe(false);
+    expect(guides.some((data) => JSON.stringify(data) === JSON.stringify({ close: 1 }))).toBe(false);
+  }, 40_000);
+
+  test("This Mac: the person closes the guide's panel; a grant read after resumes nothing from that guide", async () => {
+    let screen = "off";
+    const { app, given, asks } = await fixPage(() => screen, () => ({ state: "closed", dialog: false, settings: false }));
+    await app.waitUntil(() => asks() > 0, { timeout: 8_000 });
+    screen = "granted";
+    // The app's time runs only while the test waits on it: the page's own read shows the grant (the row goes), while the
+    // watch, ended by the host's closed, never asks again nor gives.
+    await app.waitUntil(() => !app.shows("id:fix-screen"), { timeout: 10_000 });
+    await app.waitUntil(() => given() || asks() > 1, { timeout: 4_000 }).catch(() => {});
+    expect(given()).toBe(false);
+    expect(asks()).toBe(1);
+  }, 40_000);
+
+  // REVIEW-8b48a13f0 3: Fix on this Mac, then a switch to another computer before the host answered. The guide asked
+  // here is this Mac's: its panel closes by its own id (never another's), the daemon is not told to follow it, and
+  // nothing watches it after.
+  test("This Mac: a switch to another computer while the host decides closes that guide's own panel and watches nothing", async () => {
+    const guides: unknown[] = [];
+    const posts: string[] = [];
+    let switched = false;
+    const status = { enabled: true, browser: { state: "ready", summary: "x" },
+      computer: { state: "permission", summary: "x", fix: "open_settings", permission: "screen_recording",
+        permissions: [{ id: "screen_recording", name: "Screen Recording", state: "off" }, { id: "accessibility", name: "Accessibility", state: "granted" }] } };
+    const base = macHost({ open: "computer" });
+    // The host's handler switches while it holds the answer: the harness waits for a press's host calls to settle.
+    let app!: Awaited<ReturnType<typeof open>>;
+    app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: pairedTwo,
+      host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": (data: unknown) => {
+        guides.push(data);
+        if (!(data && typeof data === "object" && "permission" in data)) return null;
+        // The person switches to Lab while this Mac's host decides; then the host answers.
+        return (async () => {
+          await app.host.send("links.open", { url: "mewla://brain/work/w-q?serverId=s2" });
+          switched = true;
+          return { step: "turn_on", listed: "off", guide: 5 };
+        })();
+      } } },
+      network: {
+        "GET http://127.0.0.1:1/agent-use": () => json(status),
+        "POST http://127.0.0.1:1/agent-use": (request: { body?: string | null }) => { posts.push(request.body ?? ""); return json(status); },
+      },
+    });
+    await app.waitFor("id:fix-screen-button", { timeout: 15_000 });
+    await app.press("id:fix-screen-button");
+    await app.waitUntil(() => switched, { timeout: 5_000 });
+    await app.waitUntil(() => guides.some((data) => JSON.stringify(data) === JSON.stringify({ close: 5 })), { timeout: 5_000 });
+    await app.wait(4_000);
+    expect(guides).toEqual([{ permission: "screen_recording" }, { close: 5 }]);
+    expect(posts.some((body) => body.includes('"follow"'))).toBe(false);
+  }, 40_000);
+
+  // The guide's other ways through, on the same fake computer: a host that fails, and Brain's card on this Mac. (Two
+  // presses whose answers cross: core/mac/permissionGuide.test.ts `GuideTurns`; this harness answers calls in order.)
+  const grantStatus = (screen: string) => ({
+    enabled: true, browser: { state: "ready", summary: "x" },
+    computer: { state: "permission", summary: "x", permissions: [{ id: "screen_recording", name: "Screen Recording", state: screen }, { id: "accessibility", name: "Accessibility", state: "granted" }] },
+  });
+
+  // REVIEW-8b48a13f0 2: the row under Allow says what the panel beside System Settings says: Screen Recording's top
+  // list, and once the person opens the panel's Can't find Mewla?, its way in, not a switch.
+  test("Settings › Privacy & access: the row's line follows the panel, and never asserts a switch while its help is open", async () => {
+    let help = false;
+    const base = macHost({ settings: "access" });
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired,
+      host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": (data: unknown) =>
+        data && typeof data === "object" && "guide" in data && !("given" in data)
+          ? { state: "shown", dialog: false, settings: true, listed: "off", help }
+          : { step: "turn_on", listed: "off", guide: 1 } } },
+      network: { "GET http://127.0.0.1:1/agent-use": () => json(grantStatus("off")), "POST http://127.0.0.1:1/agent-use": () => json(grantStatus("off")) },
+    });
+    await app.waitFor("id:mac-access-screen >> id:mac-access-screen-allow", { timeout: 15_000 });
+    await app.press("id:mac-access-screen >> id:mac-access-screen-allow");
+    await app.waitFor("id:mac-access-screen >> text:Turn on Mewla in the top list, Screen & System Audio Recording.", { timeout: 5_000 });
+    help = true;
+    await app.waitFor("id:mac-access-screen >> text:From the panel beside System Settings, add Mewla to the top list, Screen & System Audio Recording.", { timeout: 6_000 });
+    expect(app.shows("id:mac-access-screen >> text:Turn on Mewla in the top list, Screen & System Audio Recording.")).toBe(false);
+    help = false;
+    await app.waitFor("id:mac-access-screen >> text:Turn on Mewla in the top list, Screen & System Audio Recording.", { timeout: 6_000 });
+  }, 30_000);
+
+  // REVIEW-919a184d9: Restart Mewla here waits while Mewla restarts, then says what it did. A restart (the daemon away,
+  // a new process) that leaves the grant waiting offers System Settings on its list (this Mac's daemon opens it: macOS
+  // lists Mewla on, so the host's guide has no step), not the same press; then one restart more. One restart asked.
+  test("Settings › Privacy & access: a restart that leaves the grant waiting says so, and its next step opens System Settings", async () => {
+    const guides: unknown[] = [];
+    const posts: Record<string, unknown>[] = [];
+    let away = 0;
+    let process = 1;
+    const status = () => ({ enabled: true, browser: { state: "ready", summary: "x" }, computer: { state: "permission", summary: "x", started: `p${process}`,
+      permissions: [{ id: "screen_recording", name: "Screen Recording", state: "restart", restart_for: "grant" }, { id: "accessibility", name: "Accessibility", state: "granted" }] } });
+    const base = macHost({ settings: "access" });
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired,
+      // As the real host answers while macOS lists Mewla on (permission_flow: Listed::Granted is Step::Granted).
+      host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": (data: unknown) => (guides.push(data), { step: "granted", listed: "granted" }) } },
+      network: {
+        "GET http://127.0.0.1:1/agent-use": () => {
+          if (away === 0) return json(status());
+          if (--away === 0) process += 1;
+          return { status: 503, body: "restarting" };
+        },
+        "POST http://127.0.0.1:1/agent-use": (request: { body?: string | null }) => {
+          const body = JSON.parse(request.body ?? "{}") as Record<string, unknown>;
+          posts.push(body);
+          const before = json(status());
+          if (body.restart === true) away = 2;
+          return before;
+        },
+      },
+    });
+    await app.waitFor("id:mac-access-screen >> id:mac-access-screen-restart", { timeout: 15_000 });
+    await app.press("id:mac-access-screen >> id:mac-access-screen-restart");
+    await app.waitFor("id:mac-access-screen >> text:Mewla restarted and macOS still doesn't let it use Screen recording. In System Settings, turn Mewla off and on again, or quit Mewla and open it again.", { timeout: 20_000 });
+    await app.waitFor("id:mac-access-screen >> text:Open System Settings", { timeout: 5_000 });
+    expect(posts.filter((body) => body.restart === true).length).toBe(1);
+    await app.press("id:mac-access-screen >> id:mac-access-screen-restart");
+    await app.waitUntil(() => posts.some((body) => body.fix === "open_settings" && body.permission === "screen_recording"), { timeout: 5_000 });
+    expect(guides).toEqual([]);
+    await app.waitFor("id:mac-access-screen >> text:Once Mewla is off and on again in System Settings, restart Mewla.", { timeout: 5_000 });
+    await app.waitFor("id:mac-access-screen >> text:Restart Mewla", { timeout: 5_000 });
+    expect(posts.filter((body) => body.restart === true).length).toBe(1);
+  }, 40_000);
+
+  test("Settings › Privacy & access: an Allow that fails says why under the row, and Allow again goes through", async () => {
+    let calls = 0;
+    const base = macHost({ settings: "access" });
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired,
+      host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": () => {
+        if (++calls === 1) throw new Error("System Settings could not be opened.");
+        return { step: "add", listed: "missing" };
+      } } },
+      network: { "GET http://127.0.0.1:1/agent-use": () => json(grantStatus("missing")), "POST http://127.0.0.1:1/agent-use": () => json(grantStatus("missing")) },
+    });
+    await app.waitFor("id:mac-access-screen >> id:mac-access-screen-allow", { timeout: 15_000 });
+    await app.press("id:mac-access-screen >> id:mac-access-screen-allow");
+    await app.waitFor("id:mac-access-screen >> text:System Settings could not be opened.", { timeout: 5_000 });
+    // Still Allow: the press again is the retry.
+    await app.press("id:mac-access-screen >> id:mac-access-screen-allow");
+    await app.waitFor("id:mac-access-screen >> text:From the panel beside System Settings, add Mewla to the top list, Screen & System Audio Recording.", { timeout: 5_000 });
+    expect(app.shows("id:mac-access-screen >> text:System Settings could not be opened.")).toBe(false);
+    expect(calls).toBe(2);
+  }, 30_000);
+
+  test("Another computer's \"Screen recording not allowed\": Fix asks that computer's daemon, and the row says what is left there", async () => {
+    const guides: unknown[] = [];
+    const posts: string[] = [];
+    const status = { enabled: true, browser: { state: "ready", summary: "x" },
+      computer: { state: "permission", summary: "x", fix: "open_settings", permission: "screen_recording", permissions: [{ id: "screen_recording", name: "Screen Recording", state: "missing" }] } };
+    // No `app.pairing`: the computer in use is not this Mac's own daemon.
+    const base = phoneHost({ brain, conversations: { "brain-host": [] } }, { "app.permissionGuide": (data: unknown) => void guides.push(data) });
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired,
+      host: { ...base, params: { ...base.params, devScript: { open: "computer" } } },
+      network: {
+        "GET http://127.0.0.1:1/agent-use": () => json(status),
+        "POST http://127.0.0.1:1/agent-use": (request: { body?: string | null }) => { posts.push(request.body ?? ""); return json(status); },
+      },
+    });
+    await app.waitFor("id:fix-screen-button", { timeout: 15_000 });
+    await app.press("id:fix-screen-button");
+    await app.waitUntil(() => posts.some((body) => body.includes('"fix":"open_settings"')), { timeout: 5_000 });
+    expect(guides).toEqual([]);
+    await app.waitFor("text:On Desk, allow Mewla in macOS's prompt or turn it on in System Settings.", { timeout: 5_000 });
+  }, 30_000);
+
+  test("Brain's card on this Mac: Open System Settings is the host's guide, and the daemon is told it is opened, not to open it again", async () => {
+    const guides: unknown[] = [];
+    const actions: string[] = [];
+    const card = { id: "grant:screen_recording:1", seq: 2, kind: "status", role: "assistant", timestamp: "2026-11-21T02:00:02.000Z",
+      body: "A Worker needs to see this Mac's screen.", status: "asked", source: "grant_request", grant_permission: "screen_recording" };
+    const base = macHost({}, { conversations: { "brain-host": [card] } });
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired,
+      host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": (data: unknown) => (guides.push(data), { step: "asked", listed: "off" }) } },
+      network: {
+        "GET http://127.0.0.1:1/agent-use": () => json(grantStatus("missing")),
+        "POST http://127.0.0.1:1/agent-use": () => json(grantStatus("missing")),
+        "POST http://127.0.0.1:1/brain/grant-request": (request: { body?: string | null }) => { actions.push(JSON.parse(request.body ?? "{}").action); return json({ ...card, status: "opened" }); },
+      },
+    });
+    await app.waitFor("id:grant-request >> id:grant-request-open_settings", { timeout: 15_000 });
+    await app.press("id:grant-request >> id:grant-request-open_settings");
+    await app.waitUntil(() => actions.length === 1, { timeout: 5_000 });
+    expect(guides).toEqual([{ permission: "screen_recording" }]);
+    expect(actions).toEqual(["opened"]);
+  }, 30_000);
 
   test("Settings › Privacy & access: Watch's switch reads the computer's and sets it (m-access)", async () => {
     let posted = "";
@@ -954,8 +1301,9 @@ describe("Mewla for Mac", () => {
     // The launch's join makes this Mac current; the person goes back to manjaro, as on the gate's Mac.
     await app.waitUntil(() => app.storage()["mewla:v1:current_server_id"] === "s1", { timeout: 15_000 });
     await app.press("id:home-cat");
-    await app.waitFor("id:computer-s2", { timeout: 10_000 });
-    await app.press("id:computer-s2");
+    // A computer's row opens its page; Use beside it switches.
+    await app.waitFor("id:computer-s2-use", { timeout: 10_000 });
+    await app.press("id:computer-s2-use");
     await app.waitUntil(() => app.storage()["mewla:v1:current_server_id"] === "s2", { timeout: 10_000 });
     await app.waitFor("text:manjaro", { timeout: 10_000 });
     await app.press("id:home-cat");

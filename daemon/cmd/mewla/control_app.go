@@ -171,7 +171,7 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 				fix = a.agentUse.Refresh().Browser.Fix
 			}
 			if fix != "" {
-				status, err := a.agentUse.Fix(fix)
+				status, err := agentUseFix(a.agentUse, fix)
 				if err != nil {
 					return control.ErrorResponse("agent_use_fix", err.Error())
 				}
@@ -2709,4 +2709,14 @@ func (a *controlApp) handleGCWhy(req control.Request) control.Response {
 		return control.ErrorResponse("gc_why_failed", err.Error())
 	}
 	return control.Response{OK: true, Why: &why}
+}
+
+// agentUseFix is a fix asked through the control socket: "open_settings:<permission>"
+// opens that permission's list (what the app's step after a restart that left
+// it waiting does over /agent-use); any other, the status's own fix.
+func agentUseFix(service *agentuse.Service, fix string) (agentuse.Status, error) {
+	if permission, ok := strings.CutPrefix(fix, agentuse.FixOpenSettings+":"); ok && permission != "" {
+		return service.OpenSettingsFor(permission)
+	}
+	return service.Fix(fix)
 }

@@ -54,6 +54,9 @@ type workResultSource struct {
 	contextRef string
 	current    bool
 	cwd        string
+	// remote: the Worker runs on another computer. Its cwd and paths are
+	// that computer's, never probed or read on this one.
+	remote bool
 }
 
 type resultGitProbe struct {
@@ -135,32 +138,39 @@ func (s *Service) annotateWorkResultActions(events []work.CodexConversationEvent
 			item = found
 			works[event.WorkID] = item
 		}
+		cwd, remote := s.workWorkerCwd(event.WorkID, event.WorkSession)
 		event.WorkActions = s.workResultActions(workResultSource{
 			sessionID: strings.TrimSpace(event.WorkSession), summary: event.Body, details: event.WorkDetailsJSON,
-			contextRef: item.ContextRef, current: currentByWork[event.WorkID] == event.ID,
-			cwd: s.workWorkerCwd(event.WorkID, event.WorkSession),
+			contextRef: item.ContextRef, current: currentByWork[event.WorkID] == event.ID, cwd: cwd, remote: remote,
 		})
 	}
 }
 
 // workWorkerCwd is where a Work's Worker Session worked: the cwd it joined
 // with, else its live cwd.
-func (s *Service) workWorkerCwd(workID, sessionID string) string {
+//
+// remote says the Worker runs on another computer: the cwd is that computer's.
+func (s *Service) workWorkerCwd(workID, sessionID string) (cwd string, remote bool) {
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" || sessionID == "work" {
-		return ""
+		return "", false
 	}
 	if records, err := s.store.workWorkerRecords(); err == nil {
-		if record, ok := records[workWorkerKey(strings.TrimSpace(workID), sessionID)]; ok && record.Cwd != "" {
-			return record.Cwd
+		if record, ok := records[workWorkerKey(strings.TrimSpace(workID), sessionID)]; ok {
+			if record.Computer != "" || record.ComputerID != "" {
+				return record.Cwd, true
+			}
+			if record.Cwd != "" {
+				return record.Cwd, false
+			}
 		}
 	}
 	if s.watcher != nil {
 		if worker := s.watcher.GetWorker(sessionID); worker != nil {
-			return strings.TrimSpace(worker.Cwd)
+			return strings.TrimSpace(worker.Cwd), strings.TrimSpace(worker.Computer) != ""
 		}
 	}
-	return ""
+	return "", false
 }
 
 func (s *Service) workResultActions(source workResultSource) []work.ResultAction {
@@ -184,6 +194,12 @@ func (s *Service) workResultActions(source workResultSource) []work.ResultAction
 	// The project is probed only for a Work's current result: an older
 	// result offers neither its changes (they are now, not then) nor its
 	// project's files, and a long thread runs no git for its history.
+	if source.remote {
+		// Another computer's paths: a same path here is a different file
+		// (computers round 3). Its files are the Work page's deliverables,
+		// read from that computer when opened.
+		return out
+	}
 	var git resultGitProbe
 	if source.current && source.cwd != "" && filepath.IsAbs(source.cwd) {
 		git = s.resultGit.probe(source.cwd)

@@ -1,6 +1,9 @@
 import type { ConnectionState } from "../transport";
 import { compareVersions } from "../update/version";
 import { type AgentUseFix, type AgentUseStatus, type ComputerCheck, type DaemonUpdateStatus } from "./computer";
+import { agentUseFixWord, restartTitle, waitingForRestart } from "../computer/permissionRow";
+import { restartTryWords, type RestartTry } from "../computer/restartFollow";
+import { permissionName } from "../computer/needsFixing";
 
 /** One word for a computer's row: what the user would want to know first. */
 export function computerStatusWord(input: {
@@ -33,11 +36,19 @@ export function computerStatusWord(input: {
 export type ComputerAction =
   | { kind: "fix"; fix: AgentUseFix; target: "browser" | "computer" }
   | { kind: "paste_key" }
+  /** A permission given, in effect once Mewla starts again: the computer's restart in place, on the person's press. */
+  | { kind: "restart_mewla" }
+  /** After a Restart Mewla that did not say what it did: one reading of the computer again. */
+  | { kind: "recheck_restart" }
+  /** After a Restart Mewla that left it waiting: System Settings on that permission's list, opened by its daemon. */
+  | { kind: "restart_settings"; permission: string }
   | { kind: "update" };
 
 export interface ComputerProblem {
   key: string;
   text: string;
+  /** A line under it that stays with it (what a Restart Mewla left). */
+  note?: string;
   action?: { label: string; does: ComputerAction; destructive?: boolean };
 }
 
@@ -48,7 +59,7 @@ export interface ComputerProblem {
  * a missing Chrome or Node.js: they are not a problem for someone who never
  * started browser setup. Browser use stays reachable through one quiet row.
  */
-export function computerProblems(status: AgentUseStatus | null): ComputerProblem[] {
+export function computerProblems(status: AgentUseStatus | null, after?: { tried: RestartTry | null; thisMac: boolean; where: string }): ComputerProblem[] {
   if (!status) return [];
   const problems: ComputerProblem[] = [];
   if (!status.enabled) return problems;
@@ -108,11 +119,24 @@ export function computerProblems(status: AgentUseStatus | null): ComputerProblem
   }
 
   const computer = status.computer;
-  if (computer?.state === "permission" && computer.fix) {
+  const restart = computer?.state === "permission" ? waitingForRestart(computer) : null;
+  const tried = restart ? after?.tried ?? null : null;
+  if (restart && tried && after) {
+    // After the person's Restart Mewla: what it did, and the step that is left (REVIEW-919a184d9), as the computer page.
+    const name = permissionName(computer!.permission);
+    const words = restartTryWords(tried, { thisMac: after.thisMac, name: after.where, permission: name });
+    const does: ComputerAction = words.next === "settings" ? { kind: "restart_settings", permission: tried.permission } : words.next === "check" ? { kind: "recheck_restart" } : { kind: "restart_mewla" };
+    problems.push({ key: "computer", text: tried.end === "still_waiting" ? `${name} still waits after Restart Mewla.` : `${restartTitle(restart, name)}.`, note: words.line, action: { label: words.button, does } });
+  } else if (restart) {
+    // Given (or an update replaced the app): not "allow", Restart Mewla, as the computer page and Privacy & access.
+    problems.push({ key: "computer", text: `${restartTitle(restart, permissionName(computer!.permission))}.`, action: { label: "Restart Mewla", does: { kind: "restart_mewla" } } });
+  } else if (computer?.state === "permission" && computer.fix) {
+    // The computer page's words (permissionFixRow): the permission's name, never its id, and never "on this Mac" for a
+    // computer that may be another; Allow, as there and in Privacy & access (integration REVIEW-3fe96a989).
     problems.push({
       key: "computer",
-      text: `Allow Mewla ${computer.permission ? `${computer.permission} access` : "to use the screen"} on this Mac.`,
-      action: { label: "Open Settings", does: { kind: "fix", fix: computer.fix, target: "computer" } },
+      text: `${permissionName(computer.permission)} not allowed.`,
+      action: { label: agentUseFixWord(computer.fix), does: { kind: "fix", fix: computer.fix, target: "computer" } },
     });
   }
   return problems;
@@ -190,8 +214,19 @@ export function computerUpdateProblem(update: DaemonUpdateStatus | null, minVers
   if (update.latest && update.supported) {
     return { key: "update", text: `Update available · ${update.latest}`, action: button };
   }
-  if (update.error) return { key: "update", text: update.error };
+  if (update.error && !staleUpdateFailure(update)) return { key: "update", text: update.error };
   return null;
+}
+
+/**
+ * A failed update the computer is already past: it runs that version or a newer one. A computer before daemon
+ * a623e2890 still reports such a failure ("Mewla 0.4.74 did not start; still on 0.4.75"); it says nothing now.
+ * Read from its `failed_version`, never from the words.
+ */
+export function staleUpdateFailure(update: Pick<DaemonUpdateStatus, "version" | "failed_version">): boolean {
+  if (!update.failed_version || !update.version) return false;
+  const order = compareVersions(update.failed_version, update.version);
+  return order !== null && order <= 0;
 }
 
 

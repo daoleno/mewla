@@ -1068,7 +1068,10 @@ func deliverablesContext(thread []WorkThreadItem, deliverables []WorkDeliverable
 		case DeliverablePage:
 			what = "web page " + d.URL
 		default:
-			what += " " + firstNonEmpty(d.WorkspacePath, d.Path, d.Name)
+			what += " " + firstNonEmpty(d.WorkspacePath, d.Path, d.RemotePath, d.Name)
+			if d.RemotePath != "" {
+				what += " on " + firstNonEmpty(d.ComputerName, "another computer")
+			}
 		}
 		if d.Title != "" {
 			what += ": " + strconv.Quote(judgeClip(d.Title, 120))
@@ -1108,7 +1111,7 @@ func mentionAround(text string, d WorkDeliverable) string {
 	runes := []rune(strings.Join(strings.Fields(text), " "))
 	flat := string(runes)
 	at := -1
-	for _, needle := range []string{d.URL, d.Path, d.WorkspacePath, d.Name} {
+	for _, needle := range []string{d.URL, d.Path, d.RemotePath, d.WorkspacePath, d.Name} {
 		if needle == "" {
 			continue
 		}

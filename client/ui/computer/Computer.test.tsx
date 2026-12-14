@@ -5,6 +5,15 @@ import { testComputer } from "../testing/pairing";
 const HARNESS = "./testing/Harness.tsx";
 const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
+/** A computer's settings: its row opens its page, whose last row opens them. */
+async function settingsOf(app: Awaited<ReturnType<typeof open>>, id: string): Promise<void> {
+  await app.waitFor(`id:computer-${id}`);
+  await app.press(`id:computer-${id}`);
+  await app.waitFor("id:computer-detail-settings", { timeout: 10_000 });
+  await app.press("id:computer-detail-settings");
+  await app.waitFor("id:computer-remove", { timeout: 10_000 });
+}
+
 function secureStore() {
   const secure = new Map<string, string>();
   return {
@@ -110,38 +119,51 @@ describe("The computer page", () => {
     expect(app.count("id:computers >> id:pair-another")).toBe(1);
   });
 
-  test("this computer's row and its ⓘ open its details; they never switch", async () => {
+  test("this computer's row opens its page, its settings one row in; nothing switches", async () => {
     const app = await open(HARNESS, setup({ servers: [studio] }, { storage: { "mewla:v3:servers": JSON.stringify([desk, studio]) } }));
-    await app.waitFor("id:computer-s1-info");
-    await app.press("id:computer-s1-info");
-    await app.waitFor("id:computer-remove");
-    expect(app.value("id:computer-name")).toBe("Desk");
-    await app.back();
-    await app.waitFor("id:computer-page");
+    await app.waitFor("id:computer-s1");
     await app.press("id:computer-s1");
+    await app.waitFor("id:computer-detail-in-use");
+    expect(app.shows("id:computer-detail-switch")).toBe(false);
+    await app.press("id:computer-detail-settings");
     await app.waitFor("id:computer-remove");
     expect(app.value("id:computer-name")).toBe("Desk");
   });
 
-  test("a tap on another computer switches to it in one tap, and the stack returns to home", async () => {
+  test("Use on another computer's row switches to it in one tap, and the stack returns to home", async () => {
+    const app = await open(HARNESS, setup({ servers: [studio] }, {
+      storage: { "mewla:v3:servers": JSON.stringify([desk, studio]) },
+      network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://studio.test:9877/auth-check": { status: 503 } },
+    }));
+    await app.waitFor("id:computer-s2-use");
+    await app.press("id:computer-s2-use");
+    await app.waitFor("id:home-stub");
+    expect(app.shows("id:computer-page")).toBe(false);
+  });
+
+  test("a tap on another computer's row opens its page and never switches; Use there switches", async () => {
     const app = await open(HARNESS, setup({ servers: [studio] }, {
       storage: { "mewla:v3:servers": JSON.stringify([desk, studio]) },
       network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://studio.test:9877/auth-check": { status: 503 } },
     }));
     await app.waitFor("id:computer-s2");
     await app.press("id:computer-s2");
+    await app.waitFor("id:computer-detail-paired");
+    expect(app.texts()).toContain("Studio");
+    expect(app.shows("id:home-stub")).toBe(false);
+    await app.press("id:computer-detail-switch");
     await app.waitFor("id:home-stub");
-    expect(app.shows("id:computer-page")).toBe(false);
   });
 
-  test("ⓘ opens another computer's details; this computer's name opens its own", async () => {
+  test("another computer's settings are one row inside its page; this computer's name opens its own", async () => {
     const app = await open(HARNESS, setup({ servers: [studio] }, {
       storage: { "mewla:v3:servers": JSON.stringify([desk, studio]) },
       network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://studio.test:9877/auth-check": { status: 503 } },
     }));
-    await app.press("id:computer-s2-info");
-    await app.waitFor("id:computer-remove");
+    await settingsOf(app, "s2");
     expect(app.value("id:computer-name")).toBe("Studio");
+    await app.back();
+    await app.waitFor("id:computer-detail");
     await app.back();
     await app.waitFor("id:computer-page");
     await app.press("id:computer-details");
@@ -216,8 +238,7 @@ describe("The computer page", () => {
       },
     }));
     app.onDialog((dialog) => (dialog.title === "Remove Studio?" ? "Remove" : null));
-    await app.press("id:computer-s2-info");
-    await app.waitFor("id:computer-remove");
+    await settingsOf(app, "s2");
     await answering(app, () => app.press("id:computer-remove"));
     await app.waitFor("id:removed-notice");
     expect(app.texts()).toContain("Desk didn't answer");
@@ -260,8 +281,7 @@ describe("The computer page", () => {
       },
     }));
     app.onDialog(() => "Remove");
-    await app.press("id:computer-s2-info");
-    await app.waitFor("id:computer-remove");
+    await settingsOf(app, "s2");
     await answering(app, () => app.press("id:computer-remove"));
     await app.waitUntil(() => !app.shows("id:computer-s2") && app.shows("id:pair-another"));
     // Studio forgets Desk too, both ways.
@@ -360,7 +380,7 @@ describe("one computer uses another only after the person's yes, one direction a
     const app = await open(HARNESS, setup({ server: { daemonPublicKey: deskKey.publicKey }, servers: [studioSigned] }, options));
     app.onDialog((dialog) => (dialog.title === "Let Desk use Studio?" ? "Yes" : null));
     await stepUntil(app, () => posts(app).length === 1);
-    await app.press("id:computer-s2-info");
+    await settingsOf(app, "s2");
     await app.waitFor("id:computer-waiting-s1", { timeout: 10_000 });
     await app.waitUntil(() => app.texts().some((text) => text.startsWith("Your yes didn't reach Studio")));
   }, 20_000);
@@ -377,7 +397,7 @@ describe("one computer uses another only after the person's yes, one direction a
     await app.wait(500);
     expect(asked).toEqual(["Let Desk use Studio?"]);
     // Desk's page offers the other way round; nothing asks it by itself.
-    await app.press("id:computer-s1-info");
+    await settingsOf(app, "s1");
     await app.waitFor("id:computer-not-using-s2", { timeout: 10_000 });
     await app.waitFor("text:Studio can't use Desk");
     expect(posts(app)).toHaveLength(1);

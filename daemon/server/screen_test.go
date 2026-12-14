@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"github.com/daoleno/mewla/daemon/agentuse"
 	"io"
 	"net/http"
 	"strings"
@@ -86,6 +87,10 @@ func TestScreenNeedsApprovalThenBridgesTheBackend(t *testing.T) {
 	status, code, body := call(http.MethodPost, `{"action":"enable"}`)
 	if code != 200 || !status.Approved || !status.Ready || len(fake.Confirmed) != 1 {
 		t.Fatalf("enable: %d %s %v", code, body, fake.Confirmed)
+	}
+	// It names the daemon process answering, as /agent-use does: the app's Restart Mewla tells a restart by it.
+	if status.Started == "" || status.Started != agentuse.ProcessStarted() {
+		t.Fatalf("started %q, want %q", status.Started, agentuse.ProcessStarted())
 	}
 	if _, code, _ := call(http.MethodPost, `{"action":"open_settings","permission":"accessibility"}`); code != 200 || fake.Opened[0] != "accessibility" {
 		t.Fatalf("open settings: %d %v", code, fake.Opened)

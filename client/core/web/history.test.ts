@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { poppedPage, reuseRoutes, WebHistory } from "./history";
+import { entryKey, poppedPage, reuseRoutes, WebHistory } from "./history";
 
 const at = (history: WebHistory<string>, key: string, serverId: string | null = "s1") =>
   history.visit({ key, path: `/${key}`, title: `${key} · Mewla`, serverId, snapshot: key });
@@ -46,6 +46,39 @@ describe("web history", () => {
     expect(first.mode).toBe("replace");
     expect(first.state.index).toBe(4);
     expect(at(history, "stats").state.index).toBe(5);
+  });
+});
+
+describe("an entry the browser hands back with its fields in another order", () => {
+  // computers round 4, on three isolated daemons: Home › Computer › Lab-Mini › Work, then the browser's Back twice.
+  // The page host gave the Lab-Mini entry back as {"key","name"}; keyed by its JSON as written it was a new page.
+  type Routes = { routes: Record<string, string>[] };
+  const visit = (history: WebHistory<Routes>, snapshot: Routes) =>
+    history.visit({ key: entryKey(snapshot), path: "/", title: "Mewla", serverId: "s1", snapshot });
+  const page = (...routes: Record<string, string>[]): Routes => ({ routes: [{ name: "home" }, { name: "computer" }, ...routes] });
+  const peer = { name: "peer", key: "0e5d67" };
+  const work = { name: "workDetail", workId: "df5198" };
+
+  test("is the same page: Back from the Work lands on the computer's page and Back again goes on", () => {
+    const history = new WebHistory<Routes>();
+    visit(history, page());
+    const atPeer = visit(history, page(peer));
+    visit(history, page(work));
+    expect(history.position()).toBe(2);
+    // The browser's Back: the computer's page, its route's fields in name order.
+    const handedBack = JSON.parse(JSON.stringify({ ...atPeer.state, snapshot: page({ key: peer.key, name: peer.name }) }));
+    history.popped(handedBack);
+    const shown = visit(history, handedBack.snapshot);
+    expect({ mode: shown.mode, at: history.position() }).toEqual({ mode: "replace", at: 1 });
+    // Forward still leads to the Work: nothing ahead was dropped.
+    expect(visit(history, page(work)).mode).toBe("forward");
+  });
+
+  test("its routes keep the pages already shown", () => {
+    const shown = [{ name: "home" }, { name: "peer", key: "k" }];
+    const next = reuseRoutes(shown, [{ name: "home" }, { key: "k", name: "peer" }]);
+    expect(next[1]).toBe(shown[1]);
+    expect(entryKey({ b: 1, a: [{ d: 1, c: 2 }] })).toBe(entryKey({ a: [{ c: 2, d: 1 }], b: 1 }));
   });
 });
 

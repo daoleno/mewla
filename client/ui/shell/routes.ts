@@ -10,16 +10,26 @@ import type { MorePage } from "../more/routes";
 export type Route =
   | { name: "home" }
   /** A Session (with what the list knew, before the Session is on it); `brain`: Brain's own Session, on its terminal. */
-  | { name: "session"; workerId: string; hint?: TerminalRouteSessionHint; brain?: boolean }
+  | { name: "session"; workerId: string; hint?: TerminalRouteSessionHint; brain?: boolean; from?: SessionCameFrom }
   /** Every Session of the computer, by folder (the tray's "All Sessions"). */
   | { name: "allSessions" }
   /** The cat: this computer, the other computers and everything rare. */
   | { name: "computer" }
   /** Another computer the current one uses, seen from here: its state, load and Workers there. */
-  | { name: "peer"; daemonId: string }
+  /** One computer's page, by its key (core/computer/reach.ts `serverKey`: its daemon id, else `server:<id>`). */
+  | { name: "peer"; key: string }
   /** Pair a computer (the computer page's "Pair a computer"). */
   | { name: "pair" }
   /** A Work's page; `process` its Process, the whole thread (one tap from the page). */
   | { name: "workDetail"; workId: string; process?: boolean }
   | CalendarRoute
   | MorePage;
+
+/**
+ * Where an "Open on …" came from: the computer this app used before it switched (by its stored id, never a name) and
+ * the Work that named the Worker there, so a Session with nothing to read here leads back to them.
+ */
+export interface SessionCameFrom {
+  serverId: string;
+  workId?: string;
+}
