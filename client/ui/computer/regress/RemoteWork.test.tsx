@@ -70,9 +70,10 @@ function daemon(o: { extra?: Spec[]; works?: Record<string, unknown>[]; drop?: s
   };
 }
 
-async function launch(o: Parameters<typeof daemon>[0] = {}, storage: Record<string, string> = paired, receiver?: { at: string; daemon: Record<string, unknown> }) {
+async function launch(o: Parameters<typeof daemon>[0] = {}, storage: Record<string, string> = paired, receiver?: { at: string; daemon: Record<string, unknown> }, layout: "phone" | "mac" = "phone") {
   const host = phoneHost(daemon(o)) as { params?: Record<string, unknown> };
-  const app = await open(APP, { storage, host: receiver ? { ...host, params: { ...host.params, receiver } } : host });
+  const window = layout === "mac" ? { platform: "macos" as const, width: 1280, height: 800 } : {};
+  const app = await open(APP, { ...window, storage, host: receiver ? { ...host, params: { ...host.params, receiver } } : host });
   await app.waitFor("id:home-cat", { timeout: 15_000 });
   await app.press("id:home-cat");
   await app.waitFor("id:computer-page", { timeout: 10_000 });
@@ -405,7 +406,7 @@ const fileAsks = (app: App, from = 0) => framesSent(app, from).filter((f) => FIL
 const askedThere = (asks: FileFrame[], path: string) => asks.length > 0 && asks.every((f) => f.computer === KILN && f.path === path && f.worker_id === undefined && f.process_id === undefined && f.type !== "codex_asset");
 
 describe("A Work's files from a computer's row", () => {
-  async function toFileWork() {
+  async function toFileWork(sign = false) {
     const works = [...(daemon().closed_work as Record<string, unknown>[]), fileWork()];
     const host = phoneHost(daemon({ extra: [fileSpec], works })) as { params?: Record<string, unknown> };
     capabilities.length = 0;
@@ -417,8 +418,11 @@ describe("A Work's files from a computer's row", () => {
         } catch {
           capabilities.push({ unreadable: request.body ?? "" });
         }
-        return { status: 503, headers: { "content-type": "text/plain" }, body: "no stream in this rig" };
+        if (!sign) return { status: 503, headers: { "content-type": "text/plain" }, body: "no stream in this rig" };
+        return { status: 200, body: { version: 1, device_id: "dev-test", expires_at_ms: Date.now() + 600_000, get_signature: "a".repeat(128), head_signature: "b".repeat(128) } };
       },
+      // The stream the capability signs: a 1 x 1 PNG (what the computer in use relays of Kiln's file).
+      "GET http://127.0.0.1:1/session-file*": () => ({ status: 200, headers: { "content-type": "image/png" }, body: PNG_1PX }),
     };
     const app = await open(APP, { storage: paired, host: { ...host, params: { ...host.params, computerFiles } }, network: network as never });
     await app.waitFor("id:home-cat", { timeout: 15_000 });
@@ -431,6 +435,7 @@ describe("A Work's files from a computer's row", () => {
     return app;
   }
   const capabilities: Record<string, unknown>[] = [];
+  const PNG_1PX = "\x89PNG\r\n\x1a\n";
   const docChips = (app: App) => ["id:work-report-section >> id:work-deliverable-document", "id:work-proof-document"].filter((sel) => app.shows(sel));
 
   test("the only file, proof of a done outcome folded behind Done, shows with the report, opens its own words from that computer, and once Done opens it is beside its outcome only", async () => {
@@ -474,6 +479,34 @@ describe("A Work's files from a computer's row", () => {
       .toEqual({ chip: true, thumbnailReads: 0, askedThere: true, otherFileText: false, streamSignedElsewhere: false });
   }, 60_000);
 
+  // The picture itself (REVIEW-WIRE 3): the stream signed for Kiln's path is what the page's image view loads. Headless
+  // runs list no image loads among requests and draw no pixels, so the view's source is told by failing loads: the
+  // exact signed URL (Kiln's id, that path, the capability) failing turns the view into the page's problem with Refresh;
+  // the same URL for another path failing leaves it as it was. Shown: the view loads that computer's file. Not shown:
+  // its pixels.
+  const streamOf = (path: string) => {
+    const u = new URL("http://127.0.0.1:1/session-file");
+    u.searchParams.set("computer", KILN);
+    u.searchParams.set("path", path);
+    return `${u.toString()}&generation=*&file_cap_device=dev-test&file_cap_expires=*&file_cap_get=${"a".repeat(128)}&file_cap_head=${"b".repeat(128)}`;
+  };
+  for (const failing of ["none", "this path", "another path"] as const) {
+    test(`a remote picture's stream signed for Kiln's path, failing loads: ${failing}`, async () => {
+      const app = await toFileWork(true);
+      await app.wait(1_000);
+      const shot = ["id:work-deliverable-image", "id:work-proof-image"].find((sel) => app.shows(sel));
+      if (failing !== "none") await app.failImages(streamOf(failing === "this path" ? SHOT_PATH : "/Users/tester/samples/kiln/other.png"));
+      if (shot) await app.press(shot);
+      await app.wait(2_000);
+      const problem = app.shows("id:file-problem");
+      const preview = app.shows("id:file-preview");
+      const said = app.texts().filter((t) => /couldn't|could not|unavailable|failed|stream/i.test(t)).slice(0, 2);
+      console.log(`remote picture stream, failing ${failing}: chip=${shot} signed=${JSON.stringify(capabilities.map((c) => ({ computer: c.computer === KILN, path: c.path === SHOT_PATH })))} preview=${preview} problem=${problem} said=${JSON.stringify(said)} refresh=${app.shows("id:file-problem-action")}`);
+      expect({ chip: Boolean(shot), signedFor: capabilities.some((c) => c.computer === KILN && c.path === SHOT_PATH), preview, problem, refresh: app.shows("id:file-problem-action") })
+        .toEqual({ chip: true, signedFor: true, preview: true, problem: failing === "this path", refresh: failing === "this path" });
+    }, 60_000);
+  }
+
   for (const why of ["offline", "missing"] as const) {
     test(`the remote file's read fails (${why === "offline" ? "that computer is offline" : "the file is gone there"}): the page says so, Refresh asks that computer again, and Back is the same Work; this computer's same path is never read`, async () => {
       const app = await toFileWork();
@@ -500,4 +533,35 @@ describe("A Work's files from a computer's row", () => {
         .toEqual({ chip: true, problem: true, said: true, refresh: true, askedAgain: true, askedThere: true, recovered: why === "offline", backOnWork: true });
     }, 60_000);
   }
+});
+
+
+// The owner's second screenshot, by its path, with invented data at Mewla for Mac's 1280 window: a Mini's page
+// (one of two of that name) listing its Workers, one still running and finished ones with long summaries; a finished
+// one pressed opens the Work it served, its report read to its last line, and Back is that Mini's page again, the
+// computer in use unchanged, never a terminal.
+describe("The owner's second screenshot's path (a Mini's Workers, 1280)", () => {
+  test("Twin A's finished Worker, pressed at 1280: its Work, its report to the end, Back to Twin A's page", async () => {
+    const running: Spec = { id: "rw-a-live", name: "release-guard (rw-a-live)", on: TWIN_A, onName: "Twin-Mini", status: "running", summary: "Running · Writing incident-replay test (two scripted controllers) to prove the defect on baseline" };
+    const app = await launch({ extra: [running] }, paired, undefined, "mac");
+    const width = Math.round(app.layout("id:computer-page")?.width ?? 0);
+    await toComputer(app, TWIN_A);
+    await app.wait(800);
+    if (app.shows("id:computer-detail-finished-toggle") && !app.shows(row("rw-a-try1")) && !app.shows(row("rw-a-try2"))) await app.press("id:computer-detail-finished-toggle");
+    await app.waitUntil(() => app.shows(row("rw-a-try1")) || app.shows(row("rw-a-try2")), { timeout: 5_000 }).catch(() => {});
+    const lead = app.shows(row("rw-a-try2")) ? "rw-a-try2" : "rw-a-try1";
+    const runningShown = app.shows(row("rw-a-live"));
+    const inUse = app.storage()["mewla:v1:current_server_id"] ?? "";
+    await app.press(row(lead));
+    await app.waitFor("id:work-title", { timeout: 10_000 }).catch(() => {});
+    const title = app.texts().includes("Twin A nightly");
+    const report = await readLatestReport(app, MARK.a);
+    const terminal = app.shows("id:session-status") || app.shows("id:session-elsewhere");
+    await backTo(app, "id:computer-detail");
+    const backOnTwinA = app.shows("id:computer-detail") && (app.shows(row(lead)) || app.shows("id:computer-detail-finished-toggle"));
+    const inUseAfter = app.storage()["mewla:v1:current_server_id"] ?? "";
+    console.log(`screenshot 2: width=${width} running=${runningShown} lead=${lead} title=${title} report=${JSON.stringify(report)} terminal=${terminal} back=${backOnTwinA} inUse=${inUse}->${inUseAfter}`);
+    expect({ wide: width > 900, runningShown, title, report: report.full && report.marked, terminal, backOnTwinA, inUse: inUseAfter === inUse })
+      .toEqual({ wide: true, runningShown: true, title: true, report: true, terminal: false, backOnTwinA: true, inUse: true });
+  }, 60_000);
 });
