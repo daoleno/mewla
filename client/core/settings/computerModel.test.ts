@@ -62,14 +62,14 @@ describe("computerProblems", () => {
     expect(computerProblems(busy)).toEqual([]);
   });
 
-  test("a missing screen permission opens Settings on the Mac", () => {
+  test("a missing screen permission: its name, not allowed, and Allow (the computer page's words, on any computer)", () => {
     const problems = computerProblems({
       enabled: true,
       browser: { state: "ready", summary: "" },
-      computer: { state: "permission", summary: "", fix: "open_settings", permission: "Screen Recording" },
+      computer: { state: "permission", summary: "", fix: "open_settings", permission: "screen_recording" },
     });
     expect(problems.map((problem) => [problem.text, problem.action?.label])).toEqual([
-      ["Allow Mewla Screen Recording access on this Mac.", "Open Settings"],
+      ["Screen recording not allowed.", "Allow"],
     ]);
   });
 
@@ -86,8 +86,8 @@ describe("computerProblems", () => {
     expect(at("restart", "update")).toEqual([["Mewla was updated · restart it to use Screen recording.", "Restart Mewla", "restart_mewla"]]);
     expect(at("restart")).toEqual([["Restart Mewla to use Screen recording.", "Restart Mewla", "restart_mewla"]]);
     // Really missing, or off: as before.
-    expect(at("off")[0]?.[1]).toBe("Open Settings");
-    expect(at("missing")[0]?.[1]).toBe("Open Settings");
+    expect(at("off")[0]?.[1]).toBe("Allow");
+    expect(at("missing")[0]?.[1]).toBe("Allow");
   });
 
   test("a missing extension key is opened in Chrome, then pasted", () => {

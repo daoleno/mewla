@@ -1,7 +1,7 @@
 import type { ConnectionState } from "../transport";
 import { compareVersions } from "../update/version";
 import { type AgentUseFix, type AgentUseStatus, type ComputerCheck, type DaemonUpdateStatus } from "./computer";
-import { restartTitle, waitingForRestart } from "../computer/permissionRow";
+import { agentUseFixWord, restartTitle, waitingForRestart } from "../computer/permissionRow";
 import { restartTryWords, type RestartTry } from "../computer/restartFollow";
 import { permissionName } from "../computer/needsFixing";
 
@@ -131,10 +131,12 @@ export function computerProblems(status: AgentUseStatus | null, after?: { tried:
     // Given (or an update replaced the app): not "allow", Restart Mewla, as the computer page and Privacy & access.
     problems.push({ key: "computer", text: `${restartTitle(restart, permissionName(computer!.permission))}.`, action: { label: "Restart Mewla", does: { kind: "restart_mewla" } } });
   } else if (computer?.state === "permission" && computer.fix) {
+    // The computer page's words (permissionFixRow): the permission's name, never its id, and never "on this Mac" for a
+    // computer that may be another; Allow, as there and in Privacy & access (integration REVIEW-3fe96a989).
     problems.push({
       key: "computer",
-      text: `Allow Mewla ${computer.permission ? `${computer.permission} access` : "to use the screen"} on this Mac.`,
-      action: { label: "Open Settings", does: { kind: "fix", fix: computer.fix, target: "computer" } },
+      text: `${permissionName(computer.permission)} not allowed.`,
+      action: { label: agentUseFixWord(computer.fix), does: { kind: "fix", fix: computer.fix, target: "computer" } },
     });
   }
   return problems;
