@@ -347,31 +347,6 @@ func TestDelegatedCodexDoesNotTrustAFolderThePersonRefused(t *testing.T) {
 			t.Setenv("CODEX_HOME", rig.codexHome)
 			return map[string]string{rig.cwd: "untrusted"}, launch{"codex", rig.cwd, nil}
 		}},
-		{"the repository root, for a folder inside it with no decision", func(t *testing.T, rig codexRefusalRig) (map[string]string, launch) {
-			repo := filepath.Dir(rig.cwd)
-			if err := os.Mkdir(filepath.Join(repo, ".git"), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			return map[string]string{repo: "untrusted"}, launch{"codex", rig.cwd, rig.env()}
-		}},
-		{"the main repository, for a linked worktree", func(t *testing.T, rig codexRefusalRig) (map[string]string, launch) {
-			repo := filepath.Dir(rig.cwd)
-			gitDir := filepath.Join(repo, ".git", "worktrees", "wt")
-			if err := os.MkdirAll(gitDir, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(gitDir, "commondir"), []byte("../..\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			worktree := filepath.Join(rig.root, "wt")
-			if err := os.Mkdir(worktree, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(worktree, ".git"), []byte("gitdir: "+gitDir+"\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			return map[string]string{repo: "untrusted"}, launch{"codex", worktree, rig.env()}
-		}},
 		{"a resume that already carries Mewla's trusted", func(t *testing.T, rig codexRefusalRig) (map[string]string, launch) {
 			rig.record(t, nil)
 			first, err := PrepareDelegatedWorkspace(delegatedCodexCommand(t, "codex resume 019a1234-aaaa-bbbb-cccc-0123456789ab"), rig.cwd, rig.env())
@@ -453,8 +428,8 @@ func TestDelegatedCodexRefusesWhenTheDecisionCannotBeRead(t *testing.T) {
 }
 
 // What did not change: a folder with no decision, one recorded trusted,
-// another folder refused, a repository root refused under a folder that has its
-// own trusted, no config at all, and a folder in a repository nobody refused
+// another folder, a child or a parent refused, a repository root refused
+// (whether or not the folder in it has its own decision), and no config at all
 // all get the per-launch trust, and the config is not written.
 func TestDelegatedCodexKeepsTrustWhereNothingWasRefused(t *testing.T) {
 	cases := map[string]func(t *testing.T, rig codexRefusalRig) (map[string]string, bool){
@@ -475,6 +450,30 @@ func TestDelegatedCodexKeepsTrustWhereNothingWasRefused(t *testing.T) {
 				t.Fatal(err)
 			}
 			return map[string]string{repo: "untrusted", rig.cwd: "trusted"}, true
+		},
+		// Codex 0.177 applies these through the repository root (probes D and
+		// W in the 0.4.76 delegated RESULT.md), but the folder's own trust is
+		// unspecified: left to Brain, unchanged here.
+		"repository root refused, a folder inside with no decision": func(t *testing.T, rig codexRefusalRig) (map[string]string, bool) {
+			repo := filepath.Dir(rig.cwd)
+			if err := os.Mkdir(filepath.Join(repo, ".git"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			return map[string]string{repo: "untrusted"}, true
+		},
+		"main repository refused, a linked worktree with no decision": func(t *testing.T, rig codexRefusalRig) (map[string]string, bool) {
+			main := filepath.Join(rig.root, "main")
+			gitDir := filepath.Join(main, ".git", "worktrees", "work")
+			if err := os.MkdirAll(gitDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(gitDir, "commondir"), []byte("../..\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(rig.cwd, ".git"), []byte("gitdir: "+gitDir+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return map[string]string{main: "untrusted"}, true
 		},
 		"a parent refused that is not the repository": func(t *testing.T, rig codexRefusalRig) (map[string]string, bool) {
 			return map[string]string{filepath.Dir(rig.cwd): "untrusted"}, true

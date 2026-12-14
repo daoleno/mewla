@@ -177,17 +177,16 @@ you pick for a Session, never your home folder or a drive root.
 Mewla writes nothing to Codex's config. A Codex Worker is told on its own
 command line that its folder is trusted, unless your Codex config
 (`~/.codex/config.toml`, or the one in `CODEX_HOME`) marks that folder
-`untrusted`. Then the Worker is not started, and Brain is told the folder and
-the file. This also applies to a folder with no decision of its own inside a
-git repository whose root you marked `untrusted`, as Codex applies it. A
-config Mewla cannot read also stops the start. Mewla never changes or answers
-that decision for you; you change it in Codex. Brain's Codex host is told, on
-its own launch only, that the Brain workspace is *not* trusted, so it starts
-without stopping on Codex's "Trust this folder?" (which nobody would see) and
-the workspace's own Codex config, hooks and exec policies stay off. If your
-`~/.codex/config.toml` (or `CODEX_HOME`) already records a `trust_level` for
-the Brain workspace, Mewla adds nothing and Codex applies your choice. A Codex
-Session you start yourself asks as usual.
+`untrusted`. Then the Worker is not started: the start fails with an error
+naming the folder and the file. A config Mewla cannot read also stops the
+start. Mewla never changes or answers that decision for you; you change it in
+Codex. Brain's Codex host is told, on its own launch only, that the Brain
+workspace is *not* trusted, so it starts without stopping on Codex's "Trust
+this folder?" (which nobody would see) and the workspace's own Codex config,
+hooks and exec policies stay off. If your `~/.codex/config.toml` (or
+`CODEX_HOME`) already records a `trust_level` for the Brain workspace, Mewla
+adds nothing and Codex applies your choice. A Codex Session you start yourself
+asks as usual.
 
 Model providers see what agents send them. Mewla reads agent transcripts from
 each agent's home directory for Chat and Stats.

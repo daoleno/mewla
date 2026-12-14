@@ -26,7 +26,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -118,50 +117,6 @@ func Levels(configPath string) (map[string]string, error) {
 // Refused says whether level is the "untrusted" Codex saves when a person
 // declines to trust a folder.
 func Refused(level string) bool { return strings.EqualFold(strings.TrimSpace(level), "untrusted") }
-
-// ProjectRoot is the folder whose decision Codex applies to dir when dir has
-// none of its own: the working tree of the git repository dir is in, the main
-// one for a linked worktree (the parent of `git rev-parse --git-common-dir`,
-// its real path). It is "" outside a repository or when the repository's own
-// files cannot be read. It reads only .git files; it never runs git.
-func ProjectRoot(dir string) string {
-	for current := filepath.Clean(dir); ; {
-		dotGit := filepath.Join(current, ".git")
-		if info, err := os.Stat(dotGit); err == nil {
-			common := dotGit
-			if !info.IsDir() {
-				raw, err := os.ReadFile(dotGit)
-				if err != nil {
-					return ""
-				}
-				gitDir, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir:")
-				if !ok {
-					return ""
-				}
-				gitDir = strings.TrimSpace(gitDir)
-				if !filepath.IsAbs(gitDir) {
-					gitDir = filepath.Join(current, gitDir)
-				}
-				common = gitDir
-				if raw, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil {
-					common = strings.TrimSpace(string(raw))
-					if !filepath.IsAbs(common) {
-						common = filepath.Join(gitDir, common)
-					}
-				}
-			}
-			if real, err := filepath.EvalSymlinks(common); err == nil {
-				common = real
-			}
-			return filepath.Dir(common)
-		}
-		parent := filepath.Dir(current)
-		if parent == current {
-			return ""
-		}
-		current = parent
-	}
-}
 
 // Forwarded returns, as launch options to append to an app-server command, the
 // trust overrides that a Codex TUI command line already carries. It returns

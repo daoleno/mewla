@@ -189,10 +189,11 @@ var ErrCodexFolderRefused = errors.New("delegated Codex not started")
 
 // codexFolderRefusal is why a delegated Codex launch must not carry Mewla's
 // per-launch "trusted" for its folder: the person's Codex config records that
-// folder as untrusted, the way Codex itself applies it. Checked are the
-// folder's own spelling and its real path (Codex resolves symlinks), and, when
-// the real path has no decision of its own, the git project root Codex falls
-// back to (the main working tree for a linked worktree). A decision only the
+// folder as untrusted. Checked are the folders the override would name: the
+// folder's own spelling and its real path (Codex resolves symlinks). A
+// refusal Codex applies to a folder only through its git repository's root
+// (a subfolder or linked worktree with no decision of its own) is not
+// checked here: that folder's own trust is unspecified. A decision only the
 // launch command carries (Mewla's own override from an earlier prepare, kept
 // on a resume or relaunch) never outweighs the file. The config is the one
 // Codex reads: CODEX_HOME's config.toml (launch env, an env wrapper on the
@@ -216,11 +217,6 @@ func codexFolderRefusal(abs, real string, value func(string) string) error {
 	for _, dir := range []string{abs, real} {
 		if codextrust.Refused(levels[dir]) {
 			return refused(dir)
-		}
-	}
-	if levels[real] == "" {
-		if root := codextrust.ProjectRoot(real); root != "" && codextrust.Refused(levels[root]) {
-			return refused(root)
 		}
 	}
 	return nil

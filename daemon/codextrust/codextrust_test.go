@@ -2,7 +2,6 @@ package codextrust
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -121,42 +120,5 @@ func TestLevelsReadsEveryDecision(t *testing.T) {
 	}
 	if _, err := Levels(path); err == nil {
 		t.Fatal("a broken config read as no decisions")
-	}
-}
-
-// ProjectRoot is the folder `git rev-parse --git-common-dir` names the parent
-// of: the repository for a folder in it, the main one for a linked worktree
-// (absolute or relative gitdir), and nothing outside a repository.
-func TestProjectRootIsTheMainWorkingTree(t *testing.T) {
-	root := t.TempDir()
-	if real, err := filepath.EvalSymlinks(root); err == nil {
-		root = real
-	}
-	repo := filepath.Join(root, "repo")
-	deep := filepath.Join(repo, "a", "b")
-	gitDir := filepath.Join(repo, ".git", "worktrees", "wt")
-	for _, dir := range []string{deep, gitDir, filepath.Join(root, "wt", "sub"), filepath.Join(root, "wt2"), filepath.Join(root, "plain")} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write := func(path, text string) {
-		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(filepath.Join(gitDir, "commondir"), "../..\n")
-	write(filepath.Join(root, "wt", ".git"), "gitdir: "+gitDir+"\n")
-	write(filepath.Join(root, "wt2", ".git"), "gitdir: ../repo/.git/worktrees/wt\n")
-	for dir, want := range map[string]string{
-		repo:                             repo,
-		deep:                             repo,
-		filepath.Join(root, "wt", "sub"): repo,
-		filepath.Join(root, "wt2"):       repo,
-		filepath.Join(root, "plain"):     "",
-	} {
-		if got := ProjectRoot(dir); got != want {
-			t.Errorf("ProjectRoot(%s) = %q, want %q", dir, got, want)
-		}
 	}
 }
