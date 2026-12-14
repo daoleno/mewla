@@ -338,12 +338,9 @@ func permissionSummary(p screen.Permission) string {
 	return "Mewla needs " + p.Name + " on this computer for agents to use the screen."
 }
 
-// processStarted is when this daemon process started.
-var processStarted = time.Now()
-
 // withProcess names this process in a computer status (Started): the app's
 // Restart Mewla reads it before and after, a new value being the restart.
 func withProcess(status agentuse.ComputerStatus) agentuse.ComputerStatus {
-	status.Started = processStarted.UTC().Format(time.RFC3339Nano)
+	status.Started = agentuse.ProcessStarted()
 	return status
 }

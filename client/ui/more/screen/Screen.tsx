@@ -237,7 +237,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
   // Restarting drops this connection: followed to what it did (core/computer/restartFollow), as the computer page's
   // Restart Mewla: in effect opens the screen; still waiting, unconfirmed, away or failed leave a step (REVIEW-919a184d9).
   const waitingPermission = () => (untracked(status)?.permissions ?? []).find((p) => p.restart_required)?.id ?? "screen_recording";
-  const screenReading = (next: ScreenStatus, permission: string) => ({ state: screenGrant(next, permission), status: next });
+  const screenReading = (next: ScreenStatus, permission: string) => ({ state: screenGrant(next, permission), started: next.started, status: next });
   const restartMewla = async () => {
     const target = untracked(server);
     if (!target || untracked(busy)) return;
@@ -250,7 +250,12 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
     // followed joins it.
     const way: RestartWay<ScreenStatus> = {
       kind: "screen",
-      request: async () => screenReading(await screenRequest(target, { action: "restart" }), permission),
+      // The restart's answer is no reading: the process from just before it is (to tell a restart by `started`).
+      request: async () => {
+        const before = await screenRequest(target);
+        await screenRequest(target, { action: "restart" });
+        return screenReading(before, permission);
+      },
       read: async () => screenReading(await screenRequest(target), permission),
       every: 2_000,
       limit: 60_000,
@@ -272,7 +277,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
     const still = () => isCurrent(target.id) && !gone && untracked(switches) === at;
     try {
       await screenRequest(target, { action: "open_settings", permission });
-      if (still()) openedFor(target.id, permission);
+      if (still()) openedFor(target.id, permission, untracked(status)?.started);
     } catch (failure) {
       if (still()) reason.set(failureText(failure, "Screen request failed"));
     }
@@ -286,7 +291,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
       const next = await screenRequest(target);
       if (!isCurrent(target.id)) return;
       status.set(next);
-      if (tried && tried.serverId === target.id) restartTry.set(afterCheck(tried, { state: screenGrant(next, tried.permission) }));
+      if (tried && tried.serverId === target.id) restartTry.set(afterCheck(tried, { state: screenGrant(next, tried.permission), started: next.started }));
       if (!next.permissions?.some((p) => p.restart_required)) void connect();
     } catch (failure) {
       if (isCurrent(target.id)) reason.set(failureText(failure, "Screen request failed"));
@@ -296,7 +301,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
   const restartAfter = () => {
     const target = server();
     const waiting = (status()?.permissions ?? []).find((p) => p.restart_required);
-    const tried = target && waiting ? restartTryFor(restartTry(), { serverId: target.id, switches: switches(), permission: waiting.id, state: "restart" }) : null;
+    const tried = target && waiting ? restartTryFor(restartTry(), { serverId: target.id, switches: switches(), permission: waiting.id, state: "restart", started: status()?.started }) : null;
     return tried && target ? { ...restartTryWords(tried, { thisMac: isThisMac(target), name: target.name ? switchName(target) : "the computer", permission: permissionName(waiting!.id) }), permission: waiting!.id } : null;
   };
   // Stop tells the agent and locks nothing; the page looks again.
