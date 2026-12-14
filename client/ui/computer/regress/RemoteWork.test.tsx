@@ -80,7 +80,7 @@ async function launch(o: Parameters<typeof daemon>[0] = {}, storage: Record<stri
   return app;
 }
 async function hand(app: App, command: Record<string, unknown>) {
-  app.host.send("app.heldComputer", command);
+  await app.host.send("app.heldComputer", command);
   await app.wait(50);
 }
 const marks = (app: App, what: string) => (app.host.posts() as Post[]).filter((p) => p.name === "app.testFrame" && (p.data as { type?: string })?.type === `held:${what}`).length;
