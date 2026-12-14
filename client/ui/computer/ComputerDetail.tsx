@@ -235,12 +235,12 @@ export function ComputerDetail(props: { computerKey: string }) {
           <Text class="text-caption font-semibold text-muted-foreground">Last summary</Text>
           <Text class="text-sub">{said()}</Text>
         </View></If>
-        <If when={ended()}><View class="flex-row items-center gap-3 px-4 pb-3">
-          <Text testID={`computer-work-${p.row.sessionId}-where`} class="min-w-0 flex-1 text-sub text-muted-foreground">{sessionWorks().support === "unsupported"
+        <If when={ended()}><View class="gap-2 px-4 pb-3">
+          <Text testID={`computer-work-${p.row.sessionId}-where`} class="text-sub text-muted-foreground">{sessionWorks().support === "unsupported"
             ? `Update ${cur()} to open the Work of Workers on ${where()}.`
             : [said() ? "" : `${cur()} has nothing it wrote.`, there() ? `Its conversation is on ${where()} if it was kept there.` : pairsHere() ? `Pair ${where()} with this app to read its conversation there, if it was kept.` : `Mewla on ${where()} has its conversation, if it was kept.`].filter(Boolean).join(" ")}</Text>
-          <If when={there()}>{(s) => <RowButton testID={`computer-work-${p.row.sessionId}-there`} label={`Open on ${switchName(s())}`} accessibilityLabel={`Switch this app to ${switchName(s())} and open this Worker there`}
-            onPress={() => openNotificationLink(`mewla://sessions/${encodeURIComponent(p.row.sessionId)}?serverId=${encodeURIComponent(s().id)}${current() ? `&from=${encodeURIComponent(current()!.id)}` : ""}`)} />}</If>
+          <If when={there()}>{(s) => <View class="flex-row"><RowButton testID={`computer-work-${p.row.sessionId}-there`} label={`Switch to ${switchName(s())}`} accessibilityLabel={`Switch this app to ${switchName(s())} and open this Worker there`}
+            onPress={() => openNotificationLink(`mewla://sessions/${encodeURIComponent(p.row.sessionId)}?serverId=${encodeURIComponent(s().id)}${current() ? `&from=${encodeURIComponent(current()!.id)}` : ""}`)} /></View>}</If>
         </View></If>
       </View>
     );

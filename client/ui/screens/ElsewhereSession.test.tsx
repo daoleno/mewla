@@ -142,7 +142,7 @@ describe("A Session run here for another computer's Brain, after its agent ended
     expect(app.shows("id:session-nothing-here")).toBe(false);
   }, 30_000);
 
-  test("its Open on names the computer it switches to, by id beside a same-name decoy, and switches to that one", async () => {
+  test("its Switch to names the computer it switches to, by id beside a same-name decoy, and switches to that one", async () => {
     const proxy = { id: "rw-9", name: "gate-9 (rw-9)", cwd: "/srv/rig", command: "claude", status: "done", delegated: true, computer: "Lab", computer_id: "c".repeat(64), started_at: at, updated_at: at };
     const twins = { ...paired, "mewla:v3:servers": JSON.stringify([
       { id: "s1", name: "Desk", url: "ws://127.0.0.1:1/ws", daemonId: "a".repeat(64), daemonPublicKey: "b".repeat(64) },
@@ -153,7 +153,7 @@ describe("A Session run here for another computer's Brain, after its agent ended
     await app.waitFor("id:home-cat", { timeout: 15_000 });
     await app.host.send("links.open", { url: "mewla://sessions/rw-9" });
     await app.waitFor("id:session-elsewhere-open", { timeout: 10_000 });
-    expect(app.texts()).toContain("Switches this app to Lab · ID cccccc");
+    expect(app.texts()).toContain("Switch to Lab · ID cccccc");
     await app.press("id:session-elsewhere-open");
     await app.waitUntil(() => app.storage()["mewla:v1:current_server_id"] !== "s1", { timeout: 8_000 });
     expect(app.storage()["mewla:v1:current_server_id"]).toBe("s2");

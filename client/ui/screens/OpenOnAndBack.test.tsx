@@ -54,7 +54,7 @@ describe("Open on another computer, and back", () => {
     const app = await start();
     await app.host.send("links.open", { url: "mewla://sessions/rw-3ba3" });
     await app.waitFor("id:session-elsewhere-open", { timeout: 10_000 });
-    expect(app.texts()).toContain("Switches this app to Lab · ID cccccc");
+    expect(app.texts()).toContain("Switch to Lab · ID cccccc");
     // Its Work, asked of Desk when the page opened: offered here too.
     await app.waitFor("id:session-elsewhere-work", { timeout: 5_000 });
     await app.press("id:session-elsewhere-open");
@@ -76,7 +76,7 @@ describe("Open on another computer, and back", () => {
     await app.waitFor("text:Finished · 2", { timeout: 10_000 });
     await app.press("text:Show");
     await app.waitFor("id:computer-work-rw-77-there", { timeout: 10_000 });
-    expect(app.texts()).toContain("Open on Lab · ID cccccc");
+    expect(app.texts()).toContain("Switch to Lab · ID cccccc");
     await app.press("id:computer-work-rw-77-there");
     await app.waitFor("id:session-nothing-here", { timeout: 10_000 });
     expect(current(app)).toBe("s2");

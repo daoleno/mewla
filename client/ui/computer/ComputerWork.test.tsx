@@ -175,7 +175,7 @@ describe("A computer's Workers open their Work", () => {
     await openFinished(app);
     await app.waitFor("id:computer-work-rw-nowork-there");
     expect(app.texts()).toContain("Desk has nothing it wrote. Its conversation is on Lab-Mini if it was kept there.");
-    expect(app.texts()).toContain("Open on Lab-Mini");
+    expect(app.texts()).toContain("Switch to Lab-Mini");
     await notPressable(app, "id:computer-work-rw-nowork");
     expect(app.shows("id:stub-session")).toBe(false);
   }, 30_000);

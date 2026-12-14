@@ -14,7 +14,7 @@ import { answeredNow, askSessionWorks, connectCount, sessionWorkOf } from "../co
 import { daemon } from "../more/daemon";
 import { pairsHere, switchName } from "../computer/computers";
 
-/** How long Open on waits for the Worker's Work before it switches without it. */
+/** How long Switch to waits for the Worker's Work before it switches without it. */
 const OPEN_WAIT_MS = 4_000;
 
 const live = (worker: Worker) => worker.status === "running" || worker.status === "blocked" || worker.status === "unknown";
@@ -75,7 +75,7 @@ export function ElsewhereSession(props: { id: string; worker: () => Worker | und
   // The switch names where it goes (the computer's id when another has its name), and carries where it came from and
   // the Work there, so a Session with nothing to read on that computer leads back (Session's `nothingHere`).
   // Its Work, asked of the computer in use once it is connected (a Worker opened by a link or from the Sessions list):
-  // for Open its Work, and for the way back from the computer Open on switches to.
+  // for Open its Work, and for the way back from the computer Switch to goes to.
   effect(() => {
     if (connection() !== "connected") return;
     untracked(() => { if (!answeredNow(props.id)) void askSessionWorks([props.id]).catch(() => {}); });
@@ -143,10 +143,9 @@ export function ElsewhereSession(props: { id: string; worker: () => Worker | und
           <View class="items-center gap-1">
             <Button testID="session-elsewhere-open" accessibilityLabel={`Switch this app to ${switchName(server())} and open this Worker there`} accessibilityState={{ busy: opening() }}
               onPress={() => void openThere()} class={`rounded-full px-5 py-2.5 active:opacity-80 ${opening() ? "opacity-70 " : ""}${work() ? "bg-card" : "bg-primary"}`}>
-              <Text class={`text-sub font-semibold ${work() ? "" : "text-primary-foreground"}`}>{opening() ? "Finding its Work…" : `Open on ${computer()}`}</Text>
+              <Text class={`text-sub font-semibold ${work() ? "" : "text-primary-foreground"}`}>{opening() ? "Finding its Work…" : `Switch to ${switchName(server())}`}</Text>
             </Button>
             <If when={lost()}><Text testID="session-elsewhere-lost" class="text-sub text-muted-foreground text-center" android={{ accessibilityLiveRegion: "polite" }}>{`The connection changed before it opened. Try again.`}</Text></If>
-            <Text testID="session-elsewhere-switch" class="text-caption text-muted-foreground text-center">{`Switches this app to ${switchName(server())}`}</Text>
           </View>
         )}</If>
       </View>
