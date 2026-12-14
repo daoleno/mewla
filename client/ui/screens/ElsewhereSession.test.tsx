@@ -176,4 +176,3 @@ describe("A Worker of a computer this browser cannot pair", () => {
     expect(app.shows("id:session-elsewhere-open")).toBe(false);
   }, 30_000);
 });
-

@@ -186,4 +186,3 @@ describe("Open on another computer, and back", () => {
     expect(current(app)).toBe("s1");
   }, 40_000);
 });
-
