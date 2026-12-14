@@ -126,7 +126,7 @@ class BuildUploadTests(unittest.TestCase):
                     return Response(b'{"data":[]}')
                 raise urllib.error.HTTPError(
                     request.full_url, status, "error",
-                    {"Date": "Tue, 14 Nov 2023 22:13:20 GMT"}, io.BytesIO(b'{"errors":[{"status":"%d"}]}' % status),
+                    {"Date": "Tue, 14 Nov 2023 22:13:20 GMT", "X-Rate-Limit": "user-hour-lim:3600;user-hour-rem:3500;"}, io.BytesIO(b'{"errors":[{"status":"%d"}]}' % status),
                 )
 
             client = asc_upload.AppStoreConnectClient("SYNTHETIC", self.key, opener=open_request, sleep=waits.append)
@@ -144,6 +144,7 @@ class BuildUploadTests(unittest.TestCase):
         self.assertIn("token iat minus Apple's Date +0 s", stderr.getvalue())
         self.assertNotIn("filter[app]", stderr.getvalue())
         self.assertNotIn("Bearer", stderr.getvalue())
+        self.assertIn("last X-Rate-Limit user-hour-lim:3600;user-hour-rem:3500;", client.summary())
 
         client, seen, waits = client_answering([401, 401, 401, 401, 200])
         with mock.patch("sys.stderr", new_callable=io.StringIO):
