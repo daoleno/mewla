@@ -4,7 +4,11 @@
       "version": "0.4.79",
       "date": "2026-12-14",
       "highlights": [],
-      "fixes": []
+      "fixes": [
+        "Mac permissions show one at a time, and Allow opens the one you pressed, on that computer.",
+        "Restart Mewla that changed nothing now offers System Settings, not the same restart again.",
+        "A tap on Needs fixing no longer goes missing while the computer page refreshes."
+      ]
     },
     {
       "version": "0.4.78",

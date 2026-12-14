@@ -6,9 +6,42 @@
       "id": "0.4.79-codex-live-reply",
       "title": "Watch Codex write its reply",
       "line": "Codex as Brain, or a Codex Session started from Mewla, shows its reply as it is written.",
-      "media": {"scene": "live-reply"},
-      "try": {"kind": "open", "target": "new-session"}
+      "media": {
+        "scene": "live-reply"
+      },
+      "try": {
+        "kind": "open",
+        "target": "new-session"
+      }
+    },
+    {
+      "id": "0.4.79-one-computer-page",
+      "title": "One page for every computer",
+      "line": "Tap any computer for its Workers and the Work each one serves, wherever it runs.",
+      "media": {
+        "scene": "computers-yes"
+      },
+      "try": {
+        "kind": "open",
+        "target": "computer"
+      }
+    },
+    {
+      "id": "0.4.79-results-from-other-computers",
+      "title": "Read results from other computers",
+      "line": "A Worker that ran on another computer opens its Work and report, read to the end.",
+      "media": {
+        "scene": "work-parts"
+      },
+      "try": {
+        "kind": "open",
+        "target": "computer"
+      }
     }
   ],
-  "fixes": []
+  "fixes": [
+    "Mac permissions show one at a time, and Allow opens the one you pressed, on that computer.",
+    "Restart Mewla that changed nothing now offers System Settings, not the same restart again.",
+    "A tap on Needs fixing no longer goes missing while the computer page refreshes."
+  ]
 }
