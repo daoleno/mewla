@@ -198,6 +198,9 @@ export function ComputerPage(props: {
   // The row as it stands now (`row()`): a reading every 5 s gives the same row anew, kept in place by its key, so a
   // press that lands as one arrives acts on the row as it is then, never on a button already replaced (REVIEW-3fe96a989:
   // the press went to a button the reading had just rebuilt, and nothing was asked).
+  // Its identity: the computer, the row, and for the permission row the permission it names. The same while only a
+  // reading or a Brain snapshot came (the row and its button stay); another computer or permission is a row anew.
+  const rowKey = (row: FixRow) => `${untracked(current)?.id ?? ""}|${row.key}${row.key === "screen" ? `|${untracked(computerAgentUse)?.computer?.permission ?? ""}` : ""}`;
   const under = (row: FixRow) => !macGroups && !wide() && (row.button?.length ?? 0) > 6;
   const button = (row: () => FixRow) => (
     <If when={macGroups} else={<PillButton testID={`fix-${row().key}-button`} title={row().button!} small kind={row().key === "update-optional" ? "ghost" : fixButtonKind(fixRows())}
@@ -358,7 +361,7 @@ export function ComputerPage(props: {
       <If when={removedNotice()}><Notice testID="removed-notice" tone="failed" title={removedNotice()!.title} detail={removedNotice()!.detail} action="OK" onAction={() => removedNotice.set(null)} /></If>
 
       <If when={fixRows().length || updateRow()}><Section title="Needs fixing" testID="needs-fixing">
-          <Each of={[...fixRows(), ...(updateRow() ? [updateRow()!] : [])]} key={(row: FixRow) => row.key}>{(row: () => FixRow) => (
+          <Each of={[...fixRows(), ...(updateRow() ? [updateRow()!] : [])]} key={rowKey}>{(row: () => FixRow) => (
             <View>
               <Row
                 testID={`fix-${row().key}`}
