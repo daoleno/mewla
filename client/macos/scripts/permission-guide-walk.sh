@@ -475,6 +475,20 @@ daemon_lines 6
 shot daemon-fix
 quit_settings
 
+# 6b. A Restart Mewla that left a grant waiting: the row's step asks the daemon for System Settings on that grant's list
+# (macOS lists Mewla there already, so the host's guide has nothing to open), the grant named, not the status's first.
+for want in "accessibility|Accessibility" "screen_recording|Screen & System Audio Recording"; do
+  perm=${want%%|*}; title=${want#*|}
+  settings_elsewhere
+  "$cli" agent-use fix "open_settings:$perm" >/dev/null 2>&1 || say "agent-use fix open_settings:$perm failed"
+  for _ in $(seq 1 20); do settings_up && break; sleep 0.5; done
+  sleep 3
+  shot "restart-step-$perm"
+  pane=$(settings_pane)
+  [[ "$pane" == "$title" ]] && verdict ok "after a restart, the step for $perm opens System Settings on $title"     || verdict NOT "after a restart, the step for $perm shows '$pane', not $title"
+  quit_settings
+done
+
 say "TCC rows for $id at the end: $(rows)"
 note
 log show --last 30m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS[c] "mewla"' 2>/dev/null | tail -400 > "$out/tccd.log" || true
