@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "version": "0.4.79",
+      "date": "2026-12-14",
+      "highlights": [
+        {
+          "id": "0.4.79-codex-live-reply",
+          "title": "Watch Codex write its reply",
+          "line": "Codex as Brain, or a Codex Session started from Mewla, shows its reply as it is written.",
+          "media": {
+            "scene": "live-reply"
+          },
+          "try": {
+            "kind": "open",
+            "target": "new-session"
+          }
+        }
+      ],
+      "fixes": []
+    },
+    {
       "version": "0.4.78",
       "date": "2026-12-14",
       "highlights": [],
