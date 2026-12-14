@@ -115,6 +115,49 @@ class BuildUploadTests(unittest.TestCase):
         )
         self.assertEqual(verified.returncode, 0, verified.stderr)
 
+    def test_a_401_is_sent_again_with_a_new_token_a_bounded_number_of_times(self):
+        def client_answering(statuses):
+            seen, waits = [], []
+
+            def open_request(request, timeout):
+                seen.append(request.get_header("Authorization"))
+                status = statuses[len(seen) - 1]
+                if status == 200:
+                    return Response(b'{"data":[]}')
+                raise urllib.error.HTTPError(
+                    request.full_url, status, "error",
+                    {"Date": "Tue, 14 Nov 2023 22:13:20 GMT"}, io.BytesIO(b'{"errors":[{"status":"%d"}]}' % status),
+                )
+
+            client = asc_upload.AppStoreConnectClient("SYNTHETIC", self.key, opener=open_request, sleep=waits.append)
+            return client, seen, waits
+
+        client, seen, waits = client_answering([401, 401, 200])
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as stderr, \
+                mock.patch.object(asc_upload.time, "time", side_effect=[1_700_000_000, 1_700_000_003, 1_700_000_009]):
+            self.assertEqual(client.api_request("GET", "/builds?filter[app]=1"), {"data": []})
+        self.assertEqual(len(seen), 3)
+        self.assertEqual(len(set(seen)), 3, "every attempt is signed anew")
+        self.assertEqual(waits, [2.0, 5.0])
+        self.assertEqual((client.requests, client.unauthorized), (3, 2))
+        self.assertIn("GET /builds, HTTP 401", stderr.getvalue())
+        self.assertIn("token iat minus Apple's Date +0 s", stderr.getvalue())
+        self.assertNotIn("filter[app]", stderr.getvalue())
+        self.assertNotIn("Bearer", stderr.getvalue())
+
+        client, seen, waits = client_answering([401, 401, 401, 401, 200])
+        with mock.patch("sys.stderr", new_callable=io.StringIO):
+            with self.assertRaises(asc_upload.AppStoreConnectHTTPError) as raised:
+                client.api_request("POST", "/betaAppReviewSubmissions", {"data": {}})
+        self.assertEqual(raised.exception.status, 401)
+        self.assertEqual((len(seen), waits), (4, [2.0, 5.0, 10.0]))
+
+        client, seen, waits = client_answering([403, 200])
+        with mock.patch("sys.stderr", new_callable=io.StringIO):
+            with self.assertRaises(asc_upload.AppStoreConnectHTTPError) as raised:
+                client.api_request("GET", "/apps/1")
+        self.assertEqual((raised.exception.status, len(seen), waits), (403, 1, []))
+
     def test_team_jwt_names_its_issuer_and_no_user(self):
         token = asc_upload.make_individual_jwt("SYNTHETIC", self.key, now=1_700_000_000, issuer_id="ISSUER")
         payload = decode_segment(token.split(".")[1])

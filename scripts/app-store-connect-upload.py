@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import base64
+import email.utils
 import hashlib
 import json
 import pathlib
@@ -107,39 +109,102 @@ def make_individual_jwt(key_id: str, key_path: pathlib.Path, now: int | None = N
 
 
 class AppStoreConnectClient:
+    # App Store Connect now and then answers a correctly signed, unexpired token with 401 NOT_AUTHORIZED,
+    # often after holding the request for up to a minute; the same key works on the next request
+    # (fastlane's spaceship retries every 401 with a fresh token for the same reason). A 401 means the
+    # request was not carried out, so it is sent again, with a newly signed token, a bounded number of times.
+    UNAUTHORIZED_RETRY_DELAYS = (2.0, 5.0, 10.0)
+    SLOW_REQUEST_SECONDS = 10.0
+
     def __init__(
         self,
         key_id: str,
         key_path: pathlib.Path,
         opener: Callable[..., Any] = urllib.request.urlopen,
         issuer_id: str | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.key_id = key_id
         self.key_path = key_path
         self.opener = opener
         self.issuer_id = issuer_id or None
+        self.sleep = sleep
+        self.requests = 0
+        self.unauthorized = 0
+        self.slowest = (0.0, "")
+        self._summary_registered = False
+
+    def log(self, message: str) -> None:
+        print(f"App Store Connect: {message}", file=sys.stderr, flush=True)
+
+    def summary(self) -> str:
+        seconds, where = self.slowest
+        return (
+            f"{self.requests} requests, {self.unauthorized} answered 401 and were sent again, "
+            f"slowest {seconds:.1f} s ({where or 'none'})"
+        )
+
+    def _note(self, method: str, path: str, status: int | str, seconds: float, issued_at: int, headers: Any) -> None:
+        where = f"{method} {path.split('?', 1)[0]}"
+        if seconds > self.slowest[0]:
+            self.slowest = (seconds, where)
+        if status != 401 and seconds < self.SLOW_REQUEST_SECONDS:
+            return
+        details = [where, f"HTTP {status}", f"{seconds:.1f} s"]
+        get = getattr(headers, "get", None)
+        if get is not None:
+            server_date = get("Date")
+            if server_date:
+                try:
+                    skew = issued_at - int(email.utils.parsedate_to_datetime(server_date).timestamp())
+                    details.append(f"token iat minus Apple's Date {skew:+d} s")
+                except (TypeError, ValueError):
+                    pass
+            for name in ("X-Rate-Limit", "X-Request-ID", "X-Apple-Request-UUID"):
+                if get(name):
+                    details.append(f"{name}: {get(name)}")
+        self.log(", ".join(details))
 
     def api_request(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        if not self._summary_registered and self.opener is urllib.request.urlopen:
+            self._summary_registered = True
+            atexit.register(lambda: self.log(self.summary()))
         data = None if body is None else json.dumps(body, separators=(",", ":")).encode()
-        request = urllib.request.Request(
-            f"{API_ROOT}{path}",
-            data=data,
-            method=method,
-            headers={
-                "Accept": "application/json",
-                "Authorization": f"Bearer {make_individual_jwt(self.key_id, self.key_path, issuer_id=self.issuer_id)}",
-                **({"Content-Type": "application/json"} if data is not None else {}),
-            },
-        )
-        try:
-            with self.opener(request, timeout=120) as response:
-                response_data = response.read()
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode(errors="replace")
-            exc.close()
-            raise AppStoreConnectHTTPError(exc.code, detail) from exc
-        except urllib.error.URLError as exc:
-            raise RuntimeError(f"App Store Connect request failed: {exc.reason}") from exc
+        delays = iter(self.UNAUTHORIZED_RETRY_DELAYS)
+        while True:
+            issued_at = int(time.time())
+            request = urllib.request.Request(
+                f"{API_ROOT}{path}",
+                data=data,
+                method=method,
+                headers={
+                    "Accept": "application/json",
+                    "Authorization": f"Bearer {make_individual_jwt(self.key_id, self.key_path, now=issued_at, issuer_id=self.issuer_id)}",
+                    **({"Content-Type": "application/json"} if data is not None else {}),
+                },
+            )
+            self.requests += 1
+            started = time.monotonic()
+            try:
+                with self.opener(request, timeout=120) as response:
+                    response_data = response.read()
+                    self._note(method, path, getattr(response, "status", 200), time.monotonic() - started,
+                               issued_at, getattr(response, "headers", None))
+                break
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode(errors="replace")
+                exc.close()
+                self._note(method, path, exc.code, time.monotonic() - started, issued_at, exc.headers)
+                if exc.code == 401:
+                    self.unauthorized += 1
+                    delay = next(delays, None)
+                    if delay is not None:
+                        self.log(f"401 on {method} {path.split('?', 1)[0]}; sending it again with a new token in {delay:g} s")
+                        self.sleep(delay)
+                        continue
+                raise AppStoreConnectHTTPError(exc.code, detail) from exc
+            except urllib.error.URLError as exc:
+                raise RuntimeError(f"App Store Connect request failed: {exc.reason}") from exc
         if not response_data:
             return {}
         try:
