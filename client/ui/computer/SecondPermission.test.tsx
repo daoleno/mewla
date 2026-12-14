@@ -74,4 +74,55 @@ describe("Two permissions missing on This Mac", () => {
     await app.waitUntil(() => !app.shows("id:fix-screen"), { timeout: 20_000 });
     console.log("GUIDES " + JSON.stringify(guides) + " POSTS " + JSON.stringify(posts));
   }, 90_000);
+
+  // REVIEW-3fe96a989 1, this Mac: Screen recording given in System Settings before the press reaches the daemon. The
+  // guide's answer already names Accessibility: what the guide said was about Screen recording, never shown under the
+  // Accessibility row, at once or after the next reading; Accessibility is asked for only once pressed.
+  test("Screen recording given meanwhile: the guide's line about it never shows under Accessibility; Accessibility only once pressed", async () => {
+    const grants: Record<string, string> = { screen_recording: "off", accessibility: "off" };
+    const posts: Record<string, unknown>[] = [];
+    const guides: unknown[] = [];
+    const status = () => {
+      const missing = ["screen_recording", "accessibility"].find((id) => grants[id] !== "granted");
+      return {
+        enabled: true, browser: { state: "ready", summary: "" },
+        computer: { state: missing ? "permission" : "ready", summary: "", ...(missing ? { fix: "open_settings", permission: missing } : {}),
+          permissions: [{ id: "screen_recording", name: "Screen Recording", state: grants.screen_recording }, { id: "accessibility", name: "Accessibility", state: grants.accessibility }],
+          started: "p1" },
+      };
+    };
+    const host = phoneHost({ brain: { chat_thread_id: "t-now" }, conversations: { "brain-host": [] } }, {
+      "app.pairing": () => pairing,
+      // macOS's own request, answered at once: the panel says Mewla is off in the list.
+      "app.permissionGuide": (data: unknown) => (guides.push(data), data && typeof data === "object" && "permission" in data ? { step: "asked", listed: "off" } : null),
+    });
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: pairedTwo, host,
+      network: {
+        "GET http://127.0.0.1:1/agent-use": () => json(status()),
+        "POST http://127.0.0.1:1/agent-use": (request: { body?: string | null }) => (posts.push(JSON.parse(request.body ?? "{}")), json(status())),
+        "GET http://127.0.0.1:2/agent-use": () => json({ enabled: false, browser: { state: "ready", summary: "" } }),
+      } as never,
+    });
+    await app.waitFor("id:home-cat", { timeout: 15_000 });
+    await app.press("id:home-cat");
+    await app.waitFor("text:Screen recording not allowed", { timeout: 10_000 });
+    grants.screen_recording = "granted";
+    await app.press("id:fix-screen-button");
+    await app.waitFor("text:Accessibility not allowed", { timeout: 5_000 });
+    await app.wait(300);
+    expect(guides[0]).toEqual({ permission: "screen_recording" });
+    expect(posts[0]).toEqual({ follow: "screen_recording" });
+    expect(app.shows("id:fix-screen-note")).toBe(false);
+    await app.wait(5_500);
+    expect(app.texts()).toContain("Accessibility not allowed");
+    expect(app.shows("id:fix-screen-note")).toBe(false);
+    expect(guides.filter((g) => JSON.stringify(g).includes("accessibility"))).toEqual([]);
+    expect(posts.filter((p) => JSON.stringify(p).includes("accessibility"))).toEqual([]);
+    await app.press("id:fix-screen-button");
+    await app.waitUntil(() => guides.some((g) => JSON.stringify(g) === JSON.stringify({ permission: "accessibility" })), { timeout: 5_000 });
+    await app.wait(500);
+    expect(guides.filter((g) => JSON.stringify(g) === JSON.stringify({ permission: "accessibility" })).length).toBe(1);
+    console.log("GUIDES " + JSON.stringify(guides) + " POSTS " + JSON.stringify(posts));
+  }, 60_000);
 });
