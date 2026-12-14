@@ -141,10 +141,13 @@ read it. Mewla does that itself when it is idle, or choose **Restart Mewla**
 there or on the computer page (Sessions keep running). The button waits while
 Mewla restarts, then the row says what happened. If the permission still
 doesn't count, it says so and offers the next step instead of another
-restart: **Open System Settings** to check Mewla's entry (on another computer,
-**Open on** that computer), **Check again** if Mewla didn't restart or the
-computer hasn't answered, or **Try again** if the restart failed. Quitting
-Mewla and opening it again also applies it. Screen connects,
+restart: **Open System Settings** opens that permission's list (on another
+computer, **Open on** opens it there), where you turn Mewla off and on again;
+the row then offers **Restart Mewla** once more. It offers **Check again** if
+Mewla didn't restart or the computer hasn't answered, or **Try again** if the
+restart failed. Quitting Mewla and opening it again also applies it. Leave
+the page or switch computers while it waits and nothing from it shows up on
+the page you're on. Screen connects,
 and the row says allowed, only once the permission works. Close the panel to
 stop the guide: nothing from it carries on after that. Updates keep the
 grants.
