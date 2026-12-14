@@ -77,7 +77,8 @@ its Work. **Open on** says which computer it switches this app to, with the
 start of its id when another has its name. There, a Session that computer ran
 for another computer's Brain, ended and left nothing to read says so, with a
 way back to its Work on the computer it came from (else **All Sessions**),
-never an empty chat or terminal. A link by the id this computer's Brain gave a Worker it ran on
+never an empty chat or terminal. While it finds that Work the button says so; leave the page, switch, or lose
+the connection before it answers, and nothing opens. A link by the id this computer's Brain gave a Worker it ran on
 another computer opens, on that other computer, the Session it lists under
 its own id. Until the computer's list is in, the page says it is finding it
 (slow, no answer and offline each with **Try again**). An id the list lacks
