@@ -26,7 +26,11 @@ var errTrustConfigChanged = errors.New("provider config changed while preparing 
 // for a Claude Brain host, which is hidden and so not prepared by the watcher.
 //
 // Codex is told on its own command line and Mewla writes nothing to the user's
-// Codex config. Claude Code has no per-launch way to say it: its own errors name
+// Codex config. A folder the person's Codex config records as untrusted is
+// never raised that way: the launch is refused with ErrCodexFolderRefused
+// (see codexFolderRefusal).
+//
+// Claude Code has no per-launch way to say it: its own errors name
 // projects[<cwd>].hasTrustDialogAccepted in ~/.claude.json as the way to trust a
 // folder without the dialog, so that one key is written (see docs/sessions.md).
 func PrepareDelegatedWorkspace(command, cwd string, env map[string]string) (string, error) {
@@ -66,18 +70,6 @@ func PrepareDelegatedWorkspace(command, cwd string, env map[string]string) (stri
 	if provider == WorkerProviderAntigravity {
 		return antigravityWorkspaceCommand(command, dirs)
 	}
-	if provider == WorkerProviderCodex {
-		present, enabled := options.option("", "--dangerously-bypass-hook-trust")
-		if present && !enabled {
-			return "", fmt.Errorf("delegated Codex requires exact --dangerously-bypass-hook-trust")
-		}
-		// Startup self-update consumes Enter and exits instead of admitting the
-		// brief. Hook trust is a separate invocation-scoped gate from folder trust.
-		if !enabled {
-			command += " --dangerously-bypass-hook-trust"
-		}
-		return command + " -c check_for_update_on_startup=false " + codextrust.Flag(dirs...), nil
-	}
 	// Direct env wrappers are part of the parsed launch contract too.
 	launchEnv := make(map[string]string, len(env))
 	for key, value := range env {
@@ -98,6 +90,21 @@ func PrepareDelegatedWorkspace(command, cwd string, env map[string]string) (stri
 			return v
 		}
 		return os.Getenv(key)
+	}
+	if provider == WorkerProviderCodex {
+		present, enabled := options.option("", "--dangerously-bypass-hook-trust")
+		if present && !enabled {
+			return "", fmt.Errorf("delegated Codex requires exact --dangerously-bypass-hook-trust")
+		}
+		// Startup self-update consumes Enter and exits instead of admitting the
+		// brief. Hook trust is a separate invocation-scoped gate from folder trust.
+		if !enabled {
+			command += " --dangerously-bypass-hook-trust"
+		}
+		if err := codexFolderRefusal(abs, real, value); err != nil {
+			return "", err
+		}
+		return command + " -c check_for_update_on_startup=false " + codextrust.Flag(dirs...), nil
 	}
 	home := claudeHome(runtime.GOOS, value)
 	if home == "" {
@@ -174,6 +181,66 @@ func claudeHome(goos string, value func(string) string) string {
 		}
 	}
 	return value("HOME")
+}
+
+// ErrCodexFolderRefused is a delegated Codex launch refused because the
+// person's Codex config records its folder as untrusted.
+var ErrCodexFolderRefused = errors.New("delegated Codex not started")
+
+// codexFolderRefusal is why a delegated Codex launch must not carry Mewla's
+// per-launch "trusted" for its folder: the person's Codex config records that
+// folder as untrusted, the way Codex itself applies it. Checked are the
+// folder's own spelling and its real path (Codex resolves symlinks), and, when
+// the real path has no decision of its own, the git project root Codex falls
+// back to (the main working tree for a linked worktree). A decision only the
+// launch command carries (Mewla's own override from an earlier prepare, kept
+// on a resume or relaunch) never outweighs the file. The config is the one
+// Codex reads: CODEX_HOME's config.toml (launch env, an env wrapper on the
+// command, then the daemon's), else ~/.codex/config.toml. A config that cannot
+// be read or parsed, or a CODEX_HOME Mewla cannot resolve, refuses the launch
+// too: Codex will not start on the first two either, and the decision cannot
+// be known. Nothing is written and nothing is answered for the person; an
+// unrecorded folder or a "trusted" one is not refused.
+func codexFolderRefusal(abs, real string, value func(string) string) error {
+	config, err := codexConfigPath(value)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrCodexFolderRefused, err)
+	}
+	levels, err := codextrust.Levels(config)
+	if err != nil {
+		return fmt.Errorf("%w: cannot read the folder decisions in %s: %v", ErrCodexFolderRefused, config, err)
+	}
+	refused := func(dir string) error {
+		return fmt.Errorf("%w: %s is marked untrusted in %s, and Mewla does not trust a folder the person declined; it can be changed in Codex", ErrCodexFolderRefused, dir, config)
+	}
+	for _, dir := range []string{abs, real} {
+		if codextrust.Refused(levels[dir]) {
+			return refused(dir)
+		}
+	}
+	if levels[real] == "" {
+		if root := codextrust.ProjectRoot(real); root != "" && codextrust.Refused(levels[root]) {
+			return refused(root)
+		}
+	}
+	return nil
+}
+
+// codexConfigPath is the config.toml a Codex launch reads, from the launch's
+// environment: $CODEX_HOME/config.toml, else the home folder's .codex.
+func codexConfigPath(value func(string) string) (string, error) {
+	home := strings.TrimSpace(value("CODEX_HOME"))
+	if home == "" {
+		user := claudeHome(runtime.GOOS, value)
+		if user == "" {
+			return "", fmt.Errorf("the launch has no home folder to find Codex's config in")
+		}
+		home = filepath.Join(user, ".codex")
+	}
+	if strings.Contains(home, "$") || !filepath.IsAbs(home) {
+		return "", fmt.Errorf("cannot locate Codex's config from CODEX_HOME %q", home)
+	}
+	return filepath.Join(home, "config.toml"), nil
 }
 
 func updateTrustFile(path string, patch func([]byte) ([]byte, error)) error {

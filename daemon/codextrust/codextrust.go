@@ -26,6 +26,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -73,12 +74,29 @@ func UntrustedFlag(dirs ...string) string { return flag(value("untrusted", dirs.
 // none. It only reads the file. An unreadable or unparsable file is an error:
 // the caller then cannot know and adds nothing.
 func Recorded(configPath string, dirs ...string) (bool, error) {
-	raw, err := os.ReadFile(configPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
+	levels, err := Levels(configPath)
 	if err != nil {
 		return false, err
+	}
+	for _, dir := range dirs {
+		if levels[dir] != "" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// Levels is every folder decision the Codex config at configPath records:
+// trust_level by folder, spelled as the file spells it. A missing file records
+// none. It only reads the file; an unreadable or unparsable one is an error
+// (Codex itself refuses to start on either).
+func Levels(configPath string) (map[string]string, error) {
+	raw, err := os.ReadFile(configPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return map[string]string{}, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	var config struct {
 		Projects map[string]struct {
@@ -86,14 +104,63 @@ func Recorded(configPath string, dirs ...string) (bool, error) {
 		} `toml:"projects"`
 	}
 	if _, err := toml.Decode(string(raw), &config); err != nil {
-		return false, err
+		return nil, err
 	}
-	for _, dir := range dirs {
-		if strings.TrimSpace(config.Projects[dir].TrustLevel) != "" {
-			return true, nil
+	levels := make(map[string]string, len(config.Projects))
+	for dir, project := range config.Projects {
+		if level := strings.TrimSpace(project.TrustLevel); level != "" {
+			levels[dir] = level
 		}
 	}
-	return false, nil
+	return levels, nil
+}
+
+// Refused says whether level is the "untrusted" Codex saves when a person
+// declines to trust a folder.
+func Refused(level string) bool { return strings.EqualFold(strings.TrimSpace(level), "untrusted") }
+
+// ProjectRoot is the folder whose decision Codex applies to dir when dir has
+// none of its own: the working tree of the git repository dir is in, the main
+// one for a linked worktree (the parent of `git rev-parse --git-common-dir`,
+// its real path). It is "" outside a repository or when the repository's own
+// files cannot be read. It reads only .git files; it never runs git.
+func ProjectRoot(dir string) string {
+	for current := filepath.Clean(dir); ; {
+		dotGit := filepath.Join(current, ".git")
+		if info, err := os.Stat(dotGit); err == nil {
+			common := dotGit
+			if !info.IsDir() {
+				raw, err := os.ReadFile(dotGit)
+				if err != nil {
+					return ""
+				}
+				gitDir, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir:")
+				if !ok {
+					return ""
+				}
+				gitDir = strings.TrimSpace(gitDir)
+				if !filepath.IsAbs(gitDir) {
+					gitDir = filepath.Join(current, gitDir)
+				}
+				common = gitDir
+				if raw, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil {
+					common = strings.TrimSpace(string(raw))
+					if !filepath.IsAbs(common) {
+						common = filepath.Join(gitDir, common)
+					}
+				}
+			}
+			if real, err := filepath.EvalSymlinks(common); err == nil {
+				common = real
+			}
+			return filepath.Dir(common)
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return ""
+		}
+		current = parent
+	}
 }
 
 // Forwarded returns, as launch options to append to an app-server command, the
