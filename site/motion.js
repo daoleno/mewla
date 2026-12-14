@@ -58,8 +58,61 @@
     }
   }
 
-  function birds(layer, data, animations) {
+  // The drawing is scaled and cropped by CSS (.land .art), so where the headline and the button sit in the
+  // drawing's own 2880 x 980 pixels depends on the screen. Birds fly the same lazy line everywhere, but where that
+  // line would cross the headline or the button they dip below it, or vanish if the cat is in the way.
+  const BIRD = { half: 40, up: 56, down: 12 }  // the sprite's reach around its centre, in drawing pixels
+  const CAT_TOP = 421                            // top of the cat's ears in the 980 px drawing
+  const SNORE = { l: 1040, r: 1195, t: 250, b: 470 }  // the drawn Z's beside the cat's head
+  const smooth = x => x * x * (3 - 2 * x)
+
+  function obstacles(root, data) {
+    const frame = root.firstElementChild.getBoundingClientRect()
+    const k = frame.width / data.size[0]
+    const hero = root.closest('.hero') || document
+    const pad = 10 / k
+    // The headline is a full-width block: its words are what a bird must not cross.
+    const words = el => { const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect() }
+    const blocks = !k ? [] : [[hero.querySelector('h1'), words], [hero.querySelector('.cta'), el => el.getBoundingClientRect()]].filter(([el]) => el).map(([el, rect]) => {
+      const r = rect(el)
+      return { l: (r.left - frame.left) / k - pad, r: (r.right - frame.left) / k + pad, t: -Infinity, b: (r.bottom - frame.top) / k + pad }
+    })
+    if (k && data.size[0] === 2880) blocks.push(SNORE)
+    // The first drawing row the visitor sees (the box crops the sky on wide screens; its top edge fades out).
+    const land = (root.closest('.land') || root).getBoundingClientRect()
+    return { blocks, top: k ? (land.top - frame.top + 40) / k : 0 }
+  }
+
+  // Keyframes of one bird across the drawing: [offset, transform, opacity].
+  function flight(bird, data, { blocks, top }) {
+    const [width] = data.size
+    const { cx, cy, i, phase, travel } = bird
+    const steps = 96
+    const frames = []
+    for (let step = 0; step <= steps; step++) {
+      const t = step / steps
+      const x = 2 * cx + (t - phase) * (width + 160)
+      const natural = 2 * cy + (i < 3 ? -43 : -71) * Math.sin((t - phase) * Math.PI * 5) * .8
+      const kept = Math.max(natural, top + BIRD.up + 4)  // inside the visible sky
+      let y = kept
+      let seen = 1
+      for (const o of blocks) {
+        const away = Math.max(o.l - BIRD.half - x, x - BIRD.half - o.r, 0)
+        const near = 1 - smooth(Math.min(away / 240, 1))
+        if (!near) continue
+        if (y + BIRD.down < o.t) continue  // flying above it
+        const clear = o.b + BIRD.up + 8
+        if (clear > kept) y = Math.max(y, kept + (clear - kept) * near)
+        if (y + BIRD.down > CAT_TOP && near > 0) seen = Math.min(seen, 1 - smooth(Math.min(Math.max((y + BIRD.down - CAT_TOP) / 30, 0), 1)))
+      }
+      frames.push({ offset: t, transform: 'translate(' + ((x - 2 * cx) / .8) + '%, ' + ((y - 2 * cy) / .8) + '%)', opacity: seen, easing: 'linear' })
+    }
+    return frames
+  }
+
+  function birds(root, layer, data, animations) {
     const [width, height] = data.size
+    const flights = []
     for (const [i, [cx, cy, scale]] of data.birds.entries()) {
       const bird = svg('svg', { viewBox: '-20 -20 40 40', fill: '#382d23' }, layer)
       Object.assign(bird.style, {
@@ -79,17 +132,31 @@
       })
       svg('path', { d: 'M-2 -1Q0 -4 2 -1L.7 2L-1 2Z' }, group)
       const travel = width / 80 + 2
-      const phase = (cx / 40 + 1) / travel
-      animations.push(loop(bird, 32, 32 * (phase + .106), Array.from({ length: 17 }, (_, step) => {
-        const t = step / 16
-        let lift = (i < 3 ? -43 : -71) * Math.sin((t - phase) * Math.PI * 5)
-        // The middle of the sky shares space with the handwritten headline.
-        if (width === 2880 && t >= .25 && t <= .75) {
-          lift = (110 + (i % 3) * 9 - cy) * 2.5 + lift * .18
-        }
-        return [t, 'translate(' + ((t - phase) * travel * 100) + '%, ' + lift + '%)']
-      }), 'linear'))
+      flights.push({ node: bird, cx, cy, i, phase: (cx / 40 + 1) / travel, travel, animation: null })
     }
+    // Flight paths follow the headline, so they are made again whenever the layout moves it.
+    let queued = 0
+    function steer() {
+      queued = 0
+      if (reduced.matches || !layer.isConnected) return
+      const view = obstacles(root, data)
+      for (const f of flights) {
+        const old = f.animation
+        const next = f.node.animate(flight(f, data, view), { duration: 32000, delay: -32000 * (f.phase + .106), iterations: Infinity })
+        if (old) {
+          next.currentTime = old.currentTime
+          if (old.playState === 'paused') next.pause()
+          old.cancel()
+          animations.splice(animations.indexOf(old), 1)
+        }
+        f.animation = next
+        animations.push(next)
+      }
+    }
+    const request = () => { if (!queued) queued = requestAnimationFrame(steer) }
+    steer()
+    new ResizeObserver(request).observe(root)
+    document.fonts?.ready.then(request)
   }
 
   function calendar(root, animations) {
@@ -168,7 +235,7 @@
         data.parts.forEach(({ motion, rect }, i) => {
           animations.push(animatePart(scene.nodes[i], motion, rect[0] / data.size[0], i, scene.index * .63))
         })
-        if (data.birds) birds(layer, data, animations)
+        if (data.birds) birds(root, layer, data, animations)
         if (root.dataset.art === 'watch') calendar(root, animations)
       }
     }
