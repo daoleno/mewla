@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.4.77",
+      "date": "2026-12-14",
+      "highlights": [],
+      "fixes": [
+        "With Codex as Brain, a new Brain takes your first message, not stopping at \"Trust this folder?\".",
+        "A message Mewla sends to Codex no longer presses Enter on its \"Trust this folder?\" question."
+      ]
+    },
+    {
       "version": "0.4.76",
       "date": "2026-12-13",
       "highlights": [

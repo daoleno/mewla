@@ -1,6 +1,7 @@
 package codextrust
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -53,5 +54,47 @@ func TestForwardedCarriesOnlyTheTrustOverride(t *testing.T) {
 	}
 	if !strings.HasPrefix(Forwarded("-c "+shellquote.Word(Value("/a"))), " --config ") {
 		t.Fatal("the short -c spelling is not forwarded")
+	}
+}
+
+func TestUntrustedFlagRoundTripsAndRecordedReadsOnlyDecisions(t *testing.T) {
+	for _, dir := range awkwardDirs {
+		fields, ok := shellquote.Fields("codex " + UntrustedFlag(dir))
+		if !ok || len(fields) != 3 {
+			t.Fatalf("%q: fields=%q", dir, fields)
+		}
+		var cfg struct {
+			Projects map[string]struct {
+				TrustLevel string `toml:"trust_level"`
+			} `toml:"projects"`
+		}
+		if _, err := toml.Decode(fields[2], &cfg); err != nil || cfg.Projects[dir].TrustLevel != "untrusted" {
+			t.Fatalf("%q: %+v %v", dir, cfg.Projects, err)
+		}
+	}
+	dir := t.TempDir()
+	path := dir + "/config.toml"
+	if recorded, err := Recorded(path, "/ws"); recorded || err != nil {
+		t.Fatalf("missing file: %v %v", recorded, err)
+	}
+	for body, want := range map[string]bool{
+		"model = \"m\"\n": false,
+		"[projects.\"/other\"]\ntrust_level = \"trusted\"\n": false,
+		"[projects.\"/ws\"]\nnote = \"x\"\n":                 false,
+		"[projects.\"/ws\"]\ntrust_level = \"untrusted\"\n":  true,
+		"[projects.\"/real\"]\ntrust_level = \"trusted\"\n":  true,
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if recorded, err := Recorded(path, "/ws", "/real"); recorded != want || err != nil {
+			t.Errorf("%q: recorded=%v err=%v, want %v", body, recorded, err, want)
+		}
+	}
+	if err := os.WriteFile(path, []byte("[projects\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Recorded(path, "/ws"); err == nil {
+		t.Fatal("an unparsable config is not an error")
 	}
 }

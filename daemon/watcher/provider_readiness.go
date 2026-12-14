@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/daoleno/mewla/daemon/agysession"
+	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
@@ -248,6 +249,16 @@ func isCodexStartupReady(content string) bool {
 		}
 	}
 	lower = strings.ToLower(normalized)
+	// A row of Codex's folder gates (the "Folder access" heading, the "enter
+	// continue · esc back" footer) after the banner is a gate, drawn below a
+	// stale banner and composer or only partly drawn. The gate's options are
+	// no sign of it: a draft "1. …" over "2. …" is drawn the same way.
+	if gate := codexGateRowRe.FindAllStringIndex(normalized, -1); len(gate) > 0 && gate[len(gate)-1][0] >= epoch {
+		return false
+	}
+	if classifier.CodexFolderGatePending(normalized) {
+		return false
+	}
 	for _, blocked := range []string{
 		"update available",
 		"update now",
@@ -279,6 +290,18 @@ const codexFooterRowsMax = 4
 // "? for shortcuts" hint. A picker's options ("2. Skip"), a draft's further
 // lines or tool output are not.
 var codexFooterRowRe = lazyre.New(`(?i)\s·\s|\?\s+for\s+shortcuts|\bcontext\s+left\b`)
+
+// codexGateRowRe is a whole row of Codex 0.172's folder gates ("Trust this
+// folder?", "Open restricted"): the heading, or the footer of its pickers.
+var codexGateRowRe = lazyre.New(`(?im)^[\t \x{00A0}]*(?:folder access|enter continue\s*·\s*esc back)[\t \x{00A0}]*$`)
+
+// codexPickerShown reports that a screen shows one of Codex's folder gates
+// ("Trust this folder?", "Open restricted") still waiting for its answer, in
+// place of the composer, whole or partly drawn (classifier.CodexFolderGatePending).
+// A numbered draft is not one: the gate's options are drawn the same way.
+func codexPickerShown(screen string) bool {
+	return classifier.CodexFolderGatePending(strings.ReplaceAll(screen, "\r\n", "\n"))
+}
 
 // codexPickerOptionRe is a numbered option of one of Codex's pickers (trust,
 // update, model): the selected one carries the composer's "›".

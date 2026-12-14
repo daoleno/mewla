@@ -196,14 +196,25 @@ type sessionInputProvider struct {
 	settle          time.Duration
 	shown           pasteShownFunc
 	delegatedIntent bool
+	// picker says a screen shows one of the agent's pickers (Codex's folder
+	// gates). The screen is read for one before the first byte and again just
+	// before the submit key, whatever the draft shows: a picker outranks any
+	// match of the paste, so one that came up (or was already up) gets neither
+	// bytes nor Enter. Only a picker the screen shows stops the input; any
+	// other screen is sent to as before.
+	picker func(screen string) bool
 }
 
 func sessionInputProviderForCommand(command string) sessionInputProvider {
-	return sessionInputProvider{
+	provider := sessionInputProvider{
 		submitKey: "Enter",
 		settle:    submitDelay(command),
 		shown:     pasteShown(command),
 	}
+	if provider.shown != nil {
+		provider.picker = codexPickerShown
+	}
+	return provider
 }
 
 type sessionInputPane struct {
@@ -219,7 +230,9 @@ type sessionInputIO interface {
 	// immediately before the first byte can reach the target; its error
 	// means nothing was sent. started reports whether bytes may have
 	// reached the target, so an error with started is ambiguous and one
-	// without it left the target untouched.
+	// without it submitted nothing: the target is untouched or, when an
+	// adapter's ready check withheld the Enter (errPasteNotSubmitted), holds
+	// at most an unsubmitted draft that the next attempt's clear keys remove.
 	submitPaste(paneID, payload string, adapter sessionInputProvider, beforeStart func() error) (started bool, err error)
 	receiptLedger(target string) (sessionInputReceiptLedger, error)
 	writeReceiptLedger(target string, ledger sessionInputReceiptLedger) error
@@ -1512,3 +1525,15 @@ func ambiguousSubmission(receipt string, cause error) error {
 func (e delegatedAdmissionEvidence) matchesPayload(digest string) bool {
 	return digest != "" && (e.InputSHA256 == digest || e.InputUnwrappedSHA256 == digest)
 }
+
+// errPasteNotSubmitted: the agent's screen shows a picker (a startup one such
+// as Codex's "Trust this folder?"), before the paste or before the submit key,
+// so nothing more was sent and no Enter chose an option. Without an Enter the
+// agent submitted nothing; Mewla waits for its input again.
+var errPasteNotSubmitted = fmt.Errorf("%w: the agent shows a picker; no Enter sent, nothing submitted", ErrWorkerInputNotReady)
+
+// errPasteScreenUnread: an agent that can show a picker had its screen
+// unreadable just before the first byte or at the last look before the submit
+// key, so whether a picker is up is unknown: nothing more was sent and no
+// Enter pressed. Mewla waits for its input again.
+var errPasteScreenUnread = fmt.Errorf("%w: the agent's screen could not be read; no Enter sent, nothing submitted", ErrWorkerInputNotReady)

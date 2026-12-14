@@ -139,25 +139,33 @@ func TestHostRealCodexPasteSubmitsOnce(t *testing.T) {
 		"CJK": func(m string) string {
 			return strings.Repeat("请简短回答这个问题：延迟降下来了吗？", 30) + m
 		},
+		// #131's texts: each is drawn like a folder gate's options or matches
+		// a gate or Codex's own placeholder ("Ask Codex to do anything"), and
+		// each is sent unchanged every time.
+		"numbered":  func(string) string { return "1. write tests\n2. run tests" },
+		"gate text": func(string) string { return "1. Trust and continue\n2. Back to Agent Command Center" },
+		"anything":  func(string) string { return "anything" },
+		"Center":    func(string) string { return "Center" },
 	}
 	io := h.w.sessions().inputIO()
 	adapter := sessionInputProviderForCommand(command)
-	for _, class := range []string{"one line", "1 KB", "3 KB", "100 KB", "multiline", "CJK"} {
+	for _, class := range []string{"one line", "1 KB", "3 KB", "100 KB", "multiline", "CJK", "numbered", "gate text", "anything", "Center"} {
 		var slowest time.Duration
 		for i := 0; i < n; i++ {
 			marker := fmt.Sprintf("MKR-%d-%d-END", len(class)*1000+i, time.Now().UnixNano())
 			payload := payloads[class](marker)
+			before := seen(payload)
 			started := time.Now()
 			if _, err := io.submitPaste(target, payload, adapter, nil); err != nil {
 				t.Fatalf("%s #%d: %v", class, i, err)
 			}
 			slowest = max(slowest, time.Since(started))
-			waitUntil(t, 5*time.Second, class+" reaching the provider", func() bool { return seen(payload) > 0 })
+			waitUntil(t, 5*time.Second, class+" reaching the provider", func() bool { return seen(payload) > before })
 			waitUntil(t, 10*time.Second, "Codex's composer after the reply", func() bool {
 				return isWorkerInputReady(command, hostScreen(h.w, target))
 			})
 			time.Sleep(200 * time.Millisecond)
-			if got := seen(payload); got != 1 {
+			if got := seen(payload) - before; got != 1 {
 				t.Fatalf("%s #%d reached the provider %d times", class, i, got)
 			}
 		}

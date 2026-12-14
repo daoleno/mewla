@@ -500,3 +500,51 @@ func codexTrustPrompt(pane string) (Prompt, bool) {
 		Options:  options,
 	}, true
 }
+
+// codexFolderGateFooter is the last row of Codex 0.172's folder gates.
+var codexFolderGateFooterRe = lazyre.New(`^enter continue\s*·\s*esc back$`)
+
+// codexComposerStatusRe is a row Codex draws under its live composer: the
+// status row ("stand-in default · ~/work", "gpt-5.6-sol xhigh · 87% left ·
+// ~/repo") or the hint row ("← for agents · ? for shortcuts"). The folder
+// gates draw none of them; their own footer is told apart by the caller.
+var codexComposerStatusRe = lazyre.New(`\s·\s|\bcontext\s+left\b`)
+
+// CodexFolderGatePending reports that the screen shows one of Codex's folder
+// gates ("Trust this folder?" with "Trust and continue", or "Open restricted")
+// still waiting for its answer, drawn whole or only in part: the gate's
+// "Folder access" heading (Codex draws the gate top down from it, after
+// clearing the screen) or its "enter continue · esc back" footer, with no live
+// composer drawn after it. Codex clears the gate once it is answered; a gate's
+// rows left above a live composer (its banner, a "›" row that is not one of
+// the gate's numbered options, or the composer's status row under it) are old
+// output, and so are such rows inside a draft the person is writing. The
+// gate's options alone are no sign of it: a numbered draft is drawn the same
+// way.
+func CodexFolderGatePending(screen string) bool {
+	lines := setupLines(screen)
+	anchor := -1
+	for index := len(lines) - 1; index >= 0; index-- {
+		text := strings.TrimSpace(lines[index])
+		if text == "Folder access" || codexFolderGateFooterRe.MatchString(text) {
+			anchor = index
+			break
+		}
+	}
+	if anchor < 0 {
+		return false
+	}
+	for _, line := range lines[anchor+1:] {
+		text := strings.TrimSpace(line)
+		switch {
+		case text == "" || codexFolderGateFooterRe.MatchString(text):
+		case strings.Contains(text, ">_ OpenAI Codex"):
+			return false
+		case strings.HasPrefix(text, "›") && !codexTrustRowRe.MatchString(text):
+			return false
+		case codexComposerStatusRe.MatchString(text):
+			return false
+		}
+	}
+	return true
+}

@@ -8,15 +8,28 @@
 // but not honoured by Codex 0.163 for a path.
 //
 // When Codex runs as a TUI attached to an app-server of its own (--remote),
-// the app-server is the process that loads folder config, and the TUI never
-// shows a trust screen. The override therefore has to reach the app-server's
-// command line as well, which Forwarded is for.
+// the app-server is the process that loads folder config and decides about the
+// folder; the TUI only shows its question. The override therefore has to reach
+// the app-server's command line as well, which Forwarded is for.
+//
+// Codex 0.172 asks that app-server about a folder whenever its thread would run
+// with full access (--dangerously-bypass-approvals-and-sandbox), and its TUI
+// stops on "Trust this folder?" until someone answers, even for a folder with
+// no config of its own. A hidden launch nobody watches (Brain's host) answers
+// it per launch with UntrustedFlag, the answer that grants nothing, and only
+// while the person's Codex config holds no decision for that folder
+// (Recorded): a decision they made is left to Codex.
 package codextrust
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
 	"sort"
 	"strings"
+
+	"github.com/BurntSushi/toml"
 
 	"github.com/daoleno/mewla/daemon/shellquote"
 )
@@ -25,7 +38,9 @@ const key = "projects"
 
 // Value is the TOML inline table that marks each directory trusted. Keys are
 // JSON strings, which are valid TOML basic strings.
-func Value(dirs ...string) string {
+func Value(dirs ...string) string { return value("trusted", dirs...) }
+
+func value(level string, dirs ...string) string {
 	sorted := append([]string(nil), dirs...)
 	sort.Strings(sorted)
 	var out strings.Builder
@@ -36,7 +51,7 @@ func Value(dirs ...string) string {
 		}
 		name, _ := json.Marshal(dir)
 		out.Write(name)
-		out.WriteString(`={trust_level="trusted"}`)
+		out.WriteString(`={trust_level="` + level + `"}`)
 	}
 	out.WriteString("}")
 	return out.String()
@@ -46,6 +61,40 @@ func Value(dirs ...string) string {
 func Flag(dirs ...string) string { return flag(Value(dirs...)) }
 
 func flag(value string) string { return "--config " + shellquote.Word(value) }
+
+// UntrustedFlag is the launch option that answers Codex's folder question for
+// this launch only with "not trusted": the folders' own config, hooks and exec
+// policies stay off, as for a folder Codex never asked about, and nothing is
+// saved. It trusts nothing.
+func UntrustedFlag(dirs ...string) string { return flag(value("untrusted", dirs...)) }
+
+// Recorded says whether the Codex config at configPath holds a trust decision
+// (any trust_level) for one of dirs, spelled exactly. A missing file holds
+// none. It only reads the file. An unreadable or unparsable file is an error:
+// the caller then cannot know and adds nothing.
+func Recorded(configPath string, dirs ...string) (bool, error) {
+	raw, err := os.ReadFile(configPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var config struct {
+		Projects map[string]struct {
+			TrustLevel string `toml:"trust_level"`
+		} `toml:"projects"`
+	}
+	if _, err := toml.Decode(string(raw), &config); err != nil {
+		return false, err
+	}
+	for _, dir := range dirs {
+		if strings.TrimSpace(config.Projects[dir].TrustLevel) != "" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
 
 // Forwarded returns, as launch options to append to an app-server command, the
 // trust overrides that a Codex TUI command line already carries. It returns
