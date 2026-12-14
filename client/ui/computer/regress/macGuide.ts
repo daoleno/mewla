@@ -54,7 +54,16 @@ export interface Mac {
   hostSaysList: boolean;
   /** What `{restart: true}` does: restarts (the new process reads the grants afresh), fails (500), or restarts with
    * nothing changed (the grant still waits). */
-  restart: "works" | "fails" | "no_effect";
+  restart: "works" | "fails" | "no_effect" | "same_process";
+  /** The daemon names its process on each reading (`computer.started`, 30e75393b); an older one does not. */
+  namesProcess: boolean;
+  /** Its process: a restart that happened, or the person quitting and opening Mewla again, starts a new one. */
+  process: number;
+  /** macOS's request lists Mewla (switched off) with its dialog; false: it lists nothing and shows nothing (a row of
+   * another signature, a restriction), so permissions.rs `decide` waits its 2 s and answers add. */
+  promptLists: boolean;
+  /** `/daemon-update`'s answer (none: not served). */
+  update?: Record<string, unknown>;
   /** Reads the daemon is away for (refused) after a restart it accepted. */
   away: number;
 }
@@ -64,7 +73,7 @@ export function mac(name: string, url: string, rows: Partial<Record<Perm, Row>> 
   return {
     name, url, rows: r, srLive: r.screen_recording === "on", unseen: {}, asked: {}, dialog: {}, settings: null, guides: new Map(), newest: 0, live: null,
     followed: {}, hold: {}, held: [], holdWatchRead: false, watchReadNext: false, postFails: null, updated: {}, oldDaemon: false, help: {}, hostSaysList: true,
-    restart: "works", away: 2,
+    restart: "works", away: 2, namesProcess: false, process: 1, promptLists: true,
   };
 }
 
@@ -87,9 +96,10 @@ function reading(m: Mac): Record<string, unknown> {
     return { id, name: id === SR ? "Screen Recording" : "Accessibility", state: grant(m, id), ...(why ? { restart_for: why } : {}) };
   });
   const first = permissions.find((p) => p.state !== "granted");
+  const started = m.namesProcess ? { started: `2026-12-14T00:00:0${m.process}Z#${m.process}` } : {};
   const computer = first
-    ? { state: "permission", summary: `Mewla needs ${first.name} on this computer for agents to use the screen.`, fix: "open_settings", permission: first.id, permissions }
-    : { state: "ready", summary: "Agents can use this computer's screen.", permissions };
+    ? { state: "permission", summary: `Mewla needs ${first.name} on this computer for agents to use the screen.`, fix: "open_settings", permission: first.id, permissions, ...started }
+    : { state: "ready", summary: "Agents can use this computer's screen.", permissions, ...started };
   return { enabled: true, browser: { state: "ready", summary: "Extension on" }, computer };
 }
 
@@ -138,6 +148,11 @@ export function givenElsewhere(m: Mac, p: Perm): void {
 export function switchOff(m: Mac, p: Perm): void {
   if (m.rows[p] === "on") m.rows[p] = "off";
   if (p === SR) m.srLive = false;
+}
+/** The person quits Mewla and opens it again: a new process, the grant read afresh only if macOS counts it now (`counts`). */
+export function quitAndOpen(m: Mac, counts = false): void {
+  m.process += 1;
+  if (counts) m.srLive = m.rows.screen_recording === "on";
 }
 /** The panel's Can't find Mewla? (open, or closed again): what the host then says on the guide's status. */
 export function panelHelp(m: Mac, p: Perm, open: boolean): void {
@@ -199,11 +214,20 @@ export function guideHost(m: Mac, log: Seen[]) {
       else if (at !== undefined && (Date.now() - at < 3_000 || m.dialog[p])) step = "asked";
       else if (m.rows[p] === "off") step = "turn_on";
       else if (at !== undefined) step = "add";
-      else {
+      else if (m.promptLists) {
         m.asked[p] = Date.now();
         m.rows[p] = "off";
         m.dialog[p] = true;
         step = "asked";
+      } else {
+        // Asked, and macOS lists nothing new: after decide's 2 s, System Settings with the panel to add Mewla.
+        m.asked[p] = Date.now();
+        m.settings = p;
+        m.guides.set(id, { perm: p, state: "shown" });
+        m.live = id;
+        seen.answer = { step: "add", listed: "missing", guide: id };
+        const late = seen.answer;
+        return new Promise((resolve) => setTimeout(() => resolve(answer(m, "host", late)), 2_000));
       }
       const opens = step === "turn_on" || step === "add";
       if (opens) m.settings = p;
@@ -228,6 +252,7 @@ export function daemons(macs: Mac[], log: Seen[]) {
         // Restarting: this daemon does not answer (the app reads again).
         away -= 1;
         log.push({ at: Date.now(), kind: "get", url, data: {}, answer: "away" });
+        if (away === 0) m.process += 1;
         if (away === 0 && m.restart === "works") {
           // The new process: grants read afresh, an update's wait over (given or not, as macOS holds it).
           m.srLive = m.rows.screen_recording === "on";
@@ -249,6 +274,7 @@ export function daemons(macs: Mac[], log: Seen[]) {
       }
       return answer(m, "get", now);
     };
+    if (m.update) out[`GET ${url.replace(/\/agent-use$/, "/daemon-update")}`] = () => json(200, m.update);
     out[`POST ${url}`] = (request) => {
       let body: Record<string, unknown> = {};
       try {
@@ -263,7 +289,8 @@ export function daemons(macs: Mac[], log: Seen[]) {
         if (!PERMS.some((p) => grant(m, p) === "restart")) return answer(m, "post", json(409, { error: "no permission waits for Mewla to restart" }));
         if (m.restart === "fails") return answer(m, "post", json(500, { error: "restart Mewla: exit status 1" }));
         const before = json(200, reading(m));
-        away = m.away;
+        // Accepted, and the same process answers on (no restart happened): no sign of one.
+        away = m.restart === "same_process" ? 0 : m.away;
         return answer(m, "post", before);
       }
       if (body.fix === "open_settings") {

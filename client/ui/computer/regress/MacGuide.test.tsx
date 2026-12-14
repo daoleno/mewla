@@ -1,6 +1,6 @@
 import { describe, expect, test } from "nsh/test";
 import {
-  AX, closePanel, deskAgentUse, heldSays, DESK_URL, grant, holdNext, holdWatchRead, labAgentUse, LAB_URL, mac, openMacs, panelHelp, pressDuring, SR, switchOff, switchOn,
+  AX, closePanel, deskAgentUse, heldSays, DESK_URL, grant, holdNext, holdWatchRead, labAgentUse, LAB_URL, mac, openMacs, panelHelp, pressDuring, quitAndOpen, SR, switchOff, switchOn,
   sleep, whileHeld, type Mac, type Macs,
 } from "./macGuide";
 
@@ -507,4 +507,235 @@ describe("A grant waiting for Mewla to start again", () => {
     expect({ held, restarts, underWay: Array.isArray(busy) && (busy as { busy?: boolean; disabled?: boolean }[]).some((n) => n.busy || n.disabled) })
       .toEqual({ held: true, restarts: 1, underWay: true });
   }, 60_000);
+});
+
+// R4b: still waiting after Restart Mewla, each press made once the page has settled (its poll's answer drawn: the
+// 350 ms wait is a control for the timing only, not what is judged). Each press is judged by what it asks, of which
+// computer: exactly the one request its step means, to the computer the row is on, nothing to the other, nothing of this
+// Mac's guide, no switch; a restart only from a press of Restart Mewla. The same press made in the very turn the poll's
+// answer redraws the row is R4 above ("the restart changes nothing"), kept as it fails.
+const controlOf = (o: Macs): string => {
+  const flat = (n: { name?: string; children?: unknown[] } | null): string[] => (n ? [n.name ?? "", ...((n.children ?? []) as never[]).flatMap(flat)] : []);
+  try {
+    return flat(o.app.accessibility(FIX) as never).find((x) => /Restart Mewla|Open System Settings|Check again|Try again/.test(x)) ?? "";
+  } catch {
+    return "";
+  }
+};
+const STILL_WAITS = /still waits after Restart Mewla|still can't use|didn't restart/i;
+type Step = { control: string; desk: Record<string, unknown>[]; lab: Record<string, unknown>[]; host: number; deskReads: number; inUse: string; after: string; line: string };
+async function settledPress(o: Macs, url: string): Promise<Step> {
+  const g0 = o.log.filter((x) => x.kind === "get" && x.url === url).length;
+  await o.app.waitUntil(() => o.log.filter((x) => x.kind === "get" && x.url === url).length > g0, { timeout: 7_000 }).catch(() => {});
+  await o.app.wait(350);
+  const control = controlOf(o);
+  const inUse = o.current();
+  const from = o.log.length;
+  await o.app.press(FIX);
+  await o.app.wait(1_500);
+  return {
+    control,
+    desk: posts(o, deskAgentUse, from),
+    lab: posts(o, labAgentUse, from),
+    host: hostCalls(o, from).length,
+    deskReads: reads(o, deskAgentUse, from),
+    inUse: o.current() === inUse ? "same" : `${inUse}->${o.current()}`,
+    after: controlOf(o),
+    line: o.app.texts().find((t) => STILL_WAITS.test(t) || /Quit Mewla|turn Mewla off and on|restart Mewla\.$/i.test(t)) ?? "",
+  };
+}
+const stillAgain = (o: Macs, timeout = 25_000) => o.app.waitUntil(() => o.app.texts().some((t) => STILL_WAITS.test(t)) && controlOf(o) !== "", { timeout }).catch(() => {});
+
+describe("Still waiting after Restart Mewla, each press settled (R4b)", () => {
+  // R4c: the press R4 makes, alone. Pressed in the very turn the page's 5 s poll answer comes back: the poll's answer
+  // (and every Brain snapshot) builds the Needs fixing rows anew, their buttons new views, so a press there reaches no
+  // fix (WIRE probe: no request, the press resolves at once). The control (computer-details, not rebuilt) works in the
+  // same turn; with the rows kept while unchanged it reaches fix (RESULT.md). One press: one System Settings request.
+  test("Desk: still waiting, its control pressed in the turn the poll's answer redraws the row: the press is not lost", async () => {
+    const desk = mac("Desk", DESK_URL);
+    desk.rows.screen_recording = "on";
+    desk.srLive = false;
+    desk.restart = "no_effect";
+    const o = await openMacs(desk, mac("Lab", LAB_URL));
+    await computerPage(o);
+    await o.app.waitFor(FIX, { timeout: 10_000 });
+    await o.app.press(FIX);
+    await stillAgain(o);
+    await o.app.wait(1_000);
+    const g0 = reads(o, deskAgentUse);
+    await o.app.waitUntil(() => reads(o, deskAgentUse) > g0, { timeout: 7_000 });
+    const control = controlOf(o);
+    const from = o.log.length;
+    await o.app.press(FIX);
+    await o.app.wait(2_000);
+    console.log(`R4c same turn: control=${control} desk=${JSON.stringify(posts(o, deskAgentUse, from))} lab=${JSON.stringify(posts(o, labAgentUse, from))} host=${hostCalls(o, from).length} after=${controlOf(o)}`);
+    expect({ control, desk: posts(o, deskAgentUse, from), lab: posts(o, labAgentUse, from), host: hostCalls(o, from).length })
+      .toEqual({ control: "Open System Settings", desk: [{ fix: "open_settings", permission: SR }], lab: [], host: 0 });
+  }, 90_000);
+
+  for (const names of [true, false]) {
+    test(`Desk, ${names ? "a daemon that names its process (started)" : "an older daemon (no started)"}: restart, System Settings, restart, Check again, quit and open, away and back`, async () => {
+      const desk = mac("Desk", DESK_URL);
+      desk.rows.screen_recording = "on";
+      desk.srLive = false;
+      desk.restart = "no_effect";
+      desk.namesProcess = names;
+      const o = await openMacs(desk, mac("Lab", LAB_URL));
+      await computerPage(o);
+      await o.app.waitFor(FIX, { timeout: 10_000 });
+      await o.app.wait(6_000);
+      const idle = posts(o, deskAgentUse).length + posts(o, labAgentUse).length;
+      const steps: Record<string, Step> = {};
+      steps.restart = await settledPress(o, deskAgentUse);
+      await stillAgain(o);
+      steps.settings = await settledPress(o, deskAgentUse);
+      steps.restart2 = await settledPress(o, deskAgentUse);
+      await stillAgain(o);
+      await o.app.wait(1_500);
+      steps.check = await settledPress(o, deskAgentUse);
+      quitAndOpen(desk);
+      steps.checkNewProcess = await settledPress(o, deskAgentUse);
+      const beforeAway = controlOf(o);
+      await switchTo(o, "s2");
+      const onLab = { deskRow: o.app.texts().some((t) => RESTARTING.test(t) || STILL_WAITS.test(t)), control: controlOf(o) };
+      await switchTo(o, "s1");
+      await o.app.waitFor(FIX, { timeout: 10_000 }).catch(() => {});
+      await o.app.wait(1_500);
+      const back = controlOf(o);
+      const restartsAll = posts(o, deskAgentUse).filter((b) => b.restart === true).length;
+      await o.app.wait(8_000);
+      const restartsLater = posts(o, deskAgentUse).filter((b) => b.restart === true).length;
+      console.log(`R4b ${names ? "started" : "old"}: idle=${idle} ${Object.entries(steps).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(" ")} beforeAway=${beforeAway} onLab=${JSON.stringify(onLab)} back=${back} restarts=${restartsAll}/${restartsLater}`);
+      const only = (v: Step) => ({ control: v.control, desk: v.desk, lab: v.lab, host: v.host, inUse: v.inUse, after: v.after });
+      expect({
+        idle,
+        restart: only(steps.restart!),
+        settings: only(steps.settings!),
+        restart2: only(steps.restart2!),
+        check: { ...only(steps.check!), read: steps.check!.deskReads > 0 },
+        checkNewProcess: { ...only(steps.checkNewProcess!), read: steps.checkNewProcess!.deskReads > 0 },
+        onLab,
+        back,
+        restarts: [restartsAll, restartsLater],
+      }).toEqual({
+        idle: 0,
+        restart: { control: "Restart Mewla", desk: [{ restart: true }], lab: [], host: 0, inUse: "same", after: "Restart Mewla" },
+        settings: { control: "Open System Settings", desk: [{ fix: "open_settings", permission: SR }], lab: [], host: 0, inUse: "same", after: "Restart Mewla" },
+        restart2: { control: "Restart Mewla", desk: [{ restart: true }], lab: [], host: 0, inUse: "same", after: "Restart Mewla" },
+        check: { control: "Check again", desk: [], lab: [], host: 0, inUse: "same", after: "Check again", read: true },
+        // A new process since (quit and opened again) and it still waits after the last round: Check again stays, never
+        // another round (2d6057b1a); its line has the step after (remove Mewla from the list and add it again).
+        checkNewProcess: { control: "Check again", desk: [], lab: [], host: 0, inUse: "same", after: "Check again", read: true },
+        onLab: { deskRow: false, control: "" },
+        // Away and back: the same process keeps what the tries left; an older daemon starts over (no switch since is gone).
+        back: names ? "Check again" : "Restart Mewla",
+        restarts: [2, 2],
+      });
+    }, 150_000);
+  }
+
+  test("Desk: a restart accepted that the same process goes on answering (started unchanged): not said restarted, Check again, never another restart by itself", async () => {
+    const desk = mac("Desk", DESK_URL);
+    desk.rows.screen_recording = "on";
+    desk.srLive = false;
+    desk.restart = "same_process";
+    desk.namesProcess = true;
+    const o = await openMacs(desk, mac("Lab", LAB_URL));
+    await computerPage(o);
+    await o.app.waitFor(FIX, { timeout: 10_000 });
+    const restart = await settledPress(o, deskAgentUse);
+    await o.app.waitUntil(() => controlOf(o) === "Check again", { timeout: 60_000 }).catch(() => {});
+    const line = o.app.texts().find((t) => /didn't restart|restarted/i.test(t)) ?? "";
+    const check = await settledPress(o, deskAgentUse);
+    quitAndOpen(desk);
+    const checkNew = await settledPress(o, deskAgentUse);
+    console.log(`R4b same process: restart=${JSON.stringify(restart)} line=${JSON.stringify(line)} check=${JSON.stringify(check)} checkNew=${JSON.stringify(checkNew)} restarts=${posts(o, deskAgentUse).filter((b) => b.restart === true).length}`);
+    expect({
+      restart: { desk: restart.desk, lab: restart.lab, host: restart.host },
+      saysRestarted: /(?<!didn't )restarted/i.test(line),
+      saysNot: /didn't restart/i.test(line),
+      check: { control: check.control, desk: check.desk, read: check.deskReads > 0, after: check.after },
+      checkNew: { control: checkNew.control, desk: checkNew.desk, after: checkNew.after },
+      restarts: posts(o, deskAgentUse).filter((b) => b.restart === true).length,
+    }).toEqual({
+      restart: { desk: [{ restart: true }], lab: [], host: 0 },
+      saysRestarted: false,
+      saysNot: true,
+      check: { control: "Check again", desk: [], read: true, after: "Check again" },
+      checkNew: { control: "Check again", desk: [], after: "Open System Settings" },
+      restarts: 1,
+    });
+  }, 150_000);
+
+  test("Lab: still waiting there, its Open System Settings asks Lab's daemon, nothing of Desk or this Mac's guide, no switch", async () => {
+    const lab = mac("Lab", LAB_URL);
+    lab.rows.screen_recording = "on";
+    lab.srLive = false;
+    lab.restart = "no_effect";
+    lab.namesProcess = true;
+    const o = await openMacs(mac("Desk", DESK_URL), lab);
+    await switchTo(o, "s2");
+    await o.app.waitFor(FIX, { timeout: 10_000 });
+    const restart = await settledPress(o, labAgentUse);
+    await stillAgain(o);
+    const settings = await settledPress(o, labAgentUse);
+    console.log(`R4b Lab: restart=${JSON.stringify(restart)} settings=${JSON.stringify(settings)}`);
+    const only = (v: Step) => ({ control: v.control, desk: v.desk, lab: v.lab, host: v.host, inUse: v.inUse, after: v.after });
+    expect({ restart: only(restart), settings: only(settings) }).toEqual({
+      restart: { control: "Restart Mewla", desk: [], lab: [{ restart: true }], host: 0, inUse: "same", after: "Restart Mewla" },
+      settings: { control: "Open System Settings", desk: [], lab: [{ fix: "open_settings", permission: SR }], host: 0, inUse: "same", after: "Restart Mewla" },
+    });
+  }, 150_000);
+});
+
+// The owner's first screenshot, by its path, with invented data at Mewla for Mac's 1280 window: this Mac on 0.4.75
+// with a failed update it is already past ("Mewla 0.4.74 did not start; still on 0.4.75") and Screen recording not
+// allowed, Mewla not in the list. Its control (Fix then, Allow now) asks this Mac's guide once; what it says follows
+// what macOS did: its prompt (it listed Mewla), or System Settings with the panel to add Mewla (it listed nothing).
+describe("The owner's first screenshot's path (this Mac, 1280)", () => {
+  for (const lists of [true, false]) {
+    test(`Screen recording not allowed, an old failed update; the row's control: ${lists ? "macOS lists Mewla and prompts" : "macOS lists nothing (System Settings without Mewla)"}`, async () => {
+      const desk = mac("Desk", DESK_URL, { screen_recording: "none" });
+      desk.promptLists = lists;
+      desk.update = { version: "0.4.75", supported: true, error: "Mewla 0.4.74 did not start; still on 0.4.75", failed_version: "0.4.74", failed_to_start: true };
+      const o = await openMacs(desk, mac("Lab", LAB_URL));
+      await computerPage(o);
+      await o.app.waitFor(FIX, { timeout: 10_000 });
+      await o.app.wait(1_500);
+      const width = Math.round(o.app.layout(PAGE)?.width ?? 0);
+      const rows = o.app.texts().filter((t) => NOT_ALLOWED.test(t) || /did not start|still on 0\.4/i.test(t));
+      const control = controlOf(o) || o.app.texts().find((t) => /^(Fix|Allow)$/.test(t)) || "";
+      const from = o.log.length;
+      await o.app.press(FIX);
+      await o.app.wait(3_000);
+      const calls = hostCalls(o, from).filter((d) => typeof d.permission === "string");
+      const answer = o.log.slice(from).find((x) => x.kind === "host" && typeof x.data.permission === "string")?.answer as { step?: string } | undefined;
+      const line = o.app.texts().find((t) => GUIDE_LINE.test(t) && !NOT_ALLOWED.test(t)) ?? "";
+      // A follow of the grant ({follow}) is the app's registration that a grant given now counts; no fix, no restart.
+      const daemonPosts = [...posts(o, deskAgentUse, from), ...posts(o, labAgentUse, from)].filter((b) => b.fix !== undefined || b.restart !== undefined);
+      const staleUpdateShown = o.app.texts().some((t) => /did not start/i.test(t));
+      console.log(`screenshot 1 lists=${lists}: width=${width} rows=${JSON.stringify(rows)} control=${control} calls=${JSON.stringify(calls)} answer=${JSON.stringify(answer)} line=${JSON.stringify(line)} posts=${JSON.stringify(daemonPosts)} settings=${desk.settings} dialog=${JSON.stringify(desk.dialog)} inUse=${o.current()}`);
+      expect({
+        width: width > 900,
+        rows,
+        calls,
+        daemonPosts,
+        step: answer?.step,
+        lineWay: lists ? /prompt/i.test(line) : ADD_WAY.test(line),
+        switchLine: !lists && SWITCH_WAY.test(line),
+        staleUpdateShown,
+        inUse: o.current(),
+      }).toEqual({
+        width: true,
+        rows: ["Screen recording not allowed"],
+        calls: [{ permission: SR }],
+        daemonPosts: [],
+        step: lists ? "asked" : "add",
+        lineWay: true,
+        switchLine: false,
+        staleUpdateShown: false,
+        inUse: "s1",
+      });
+    }, 60_000);
+  }
 });
