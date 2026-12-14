@@ -115,8 +115,12 @@ export function restartAndFollow<S = AgentUseStatus>(
 export function keepTry(serverId: string, at: number, permission: string, result: RestartResult<unknown>): void {
   const end = result.end;
   if (end === "stale") return;
+  // Still waiting after the restart that followed System Settings (or after the last step already): never round again.
+  const prior = untracked(restartTry);
+  const again = end === "still_waiting" && !!prior && prior.serverId === serverId && prior.permission === permission
+    && prior.end === "still_waiting" && !!(prior.opened || prior.again);
   restartTry.set(end === "still_waiting" || end === "unconfirmed" || end === "no_answer" || end === "failed"
-    ? { serverId, switches: at, permission, end, ...(result.started ? { started: result.started } : {}),
+    ? { serverId, switches: at, permission, end, ...(again ? { again: true } : {}), ...(result.started ? { started: result.started } : {}),
       ...(end === "failed" ? { reason: result.error instanceof Error ? result.error.message : String(result.error ?? "") } : {}) }
     : null);
 }

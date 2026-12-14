@@ -108,7 +108,7 @@ describe("Computer page", () => {
     await app.waitFor("text:Screen recording allowed · restart Mewla to use it.");
     await app.press("text:Restart Mewla");
     await app.waitFor("text:Screen recording still waits after Restart Mewla.", { timeout: 20_000 });
-    expect(app.texts().some((text) => text.includes("restarted and macOS still doesn't let it use Screen recording") && text.includes("turn Mewla off and on again"))).toBe(true);
+    expect(app.texts().some((text) => text.includes("restarted and macOS still doesn't let it use Screen recording") && text.includes("turn Mewla off and on again, or quit Mewla"))).toBe(true);
     expect(app.texts()).not.toContain("Restart Mewla");
     const label = app.texts().find((text) => text.startsWith("Open"));
     expect(label).toBeDefined();

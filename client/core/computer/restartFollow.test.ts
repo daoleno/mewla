@@ -153,12 +153,16 @@ describe("what a try leaves on the row", () => {
     const lab = { thisMac: false, name: "Lab", permission: "Screen recording" };
     // Still waiting: System Settings on the list (the daemon opens it, this Mac's too), then one restart more.
     expect(restartTryWords(tried("still_waiting"), here)).toMatchObject({ button: "Open System Settings", next: "settings",
-      line: "Mewla restarted and macOS still doesn't let it use Screen recording. In System Settings, turn Mewla off and on again." });
+      line: "Mewla restarted and macOS still doesn't let it use Screen recording. In System Settings, turn Mewla off and on again, or quit Mewla and open it again." });
     expect(restartTryWords(tried("still_waiting"), lab)).toMatchObject({ button: "Open on Lab", next: "settings" });
     expect(restartTryWords(tried("still_waiting"), lab).line).toContain("on Lab");
     expect(restartTryWords({ ...tried("still_waiting"), opened: true }, here)).toMatchObject({ button: "Restart Mewla", next: "restart",
       line: "Once Mewla is off and on again in System Settings, restart Mewla." });
     expect(restartTryWords({ ...tried("still_waiting"), opened: true }, lab).line).toBe("Once Mewla is off and on again in System Settings on Lab, restart Mewla.");
+    // Still waiting after that restart too: no restart and no System Settings again; the whole app, then Check again.
+    expect(restartTryWords({ ...tried("still_waiting"), opened: true, again: true }, here)).toEqual({ button: "Check again", next: "check",
+      line: "Mewla still can't use Screen recording. Quit Mewla and open it again, then check again. If it still waits, remove Mewla from the list in System Settings and add it again." });
+    expect(afterCheck({ ...tried("still_waiting"), again: true }, { state: "restart", started: "p2" })).toMatchObject({ end: "still_waiting", again: true });
     expect(restartTryWords(tried("unconfirmed"), here)).toMatchObject({ button: "Check again", next: "check" });
     expect(restartTryWords(tried("no_answer"), lab).line).toBe("Lab hasn't answered since Mewla restarted. Check again once it's back.");
     expect(restartTryWords({ ...tried("failed"), reason: "exit status 1" }, here)).toMatchObject({ button: "Try again", next: "restart" });

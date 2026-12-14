@@ -110,6 +110,9 @@ export interface RestartTry {
   reason?: string;
   /** Still waiting, and the person opened System Settings on its list since: one restart more is the step left. */
   opened?: boolean;
+  /** Still waiting after that restart too: no more restarts or System Settings offered; the whole app quit and opened
+   * again, or Mewla's entry removed and added again, is what is left (with Check again). */
+  again?: boolean;
 }
 
 /**
@@ -143,9 +146,16 @@ export function restartTryWords(tried: RestartTry, where: { thisMac: boolean; na
   const on = where.thisMac ? "" : ` on ${where.name}`;
   switch (tried.end) {
     case "still_waiting":
+      if (tried.again) {
+        return {
+          line: `Mewla${on} still can't use ${where.permission}. Quit Mewla${where.thisMac ? "" : " there"} and open it again, then check again. If it still waits, remove Mewla from the list in System Settings and add it again.`,
+          button: "Check again",
+          next: "check",
+        };
+      }
       if (tried.opened) return { line: `Once Mewla is off and on again in System Settings${on}, restart Mewla.`, button: "Restart Mewla", next: "restart" };
       return {
-        line: `Mewla${on} restarted and macOS still doesn't let it use ${where.permission}. In System Settings${where.thisMac ? "" : " there"}, turn Mewla off and on again.`,
+        line: `Mewla${on} restarted and macOS still doesn't let it use ${where.permission}. In System Settings${where.thisMac ? "" : " there"}, turn Mewla off and on again, or quit Mewla${where.thisMac ? "" : " there"} and open it again.`,
         button: where.thisMac ? "Open System Settings" : `Open on ${where.name}`,
         next: "settings",
       };

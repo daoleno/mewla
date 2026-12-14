@@ -128,7 +128,7 @@ describe("Restart Mewla, followed to what it did", () => {
     await app.waitFor(FIX, { timeout: 10_000 });
     await app.press(FIX);
     await app.waitFor("text:Screen recording still waits after Restart Mewla", { timeout: 20_000 });
-    await app.waitFor("text:Mewla restarted and macOS still doesn't let it use Screen recording. In System Settings, turn Mewla off and on again.", { timeout: 5_000 });
+    await app.waitFor("text:Mewla restarted and macOS still doesn't let it use Screen recording. In System Settings, turn Mewla off and on again, or quit Mewla and open it again.", { timeout: 5_000 });
     expect(app.texts()).toContain("Open System Settings");
     expect(app.shows("text:Restart Mewla")).toBe(false);
     expect(restartPosts(desk)).toBe(1);
@@ -140,7 +140,16 @@ describe("Restart Mewla, followed to what it did", () => {
     await app.waitFor("text:Once Mewla is off and on again in System Settings, restart Mewla.", { timeout: 5_000 });
     expect(app.texts()).toContain("Restart Mewla");
     expect(restartPosts(desk)).toBe(1);
-  }, 40_000);
+    // That restart still waits too: no round again (neither System Settings nor Restart): the whole app, then Check again.
+    await app.press(FIX);
+    await app.waitFor("text:Mewla still can't use Screen recording. Quit Mewla and open it again, then check again. If it still waits, remove Mewla from the list in System Settings and add it again.", { timeout: 20_000 });
+    expect(restartPosts(desk)).toBe(2);
+    expect(app.texts()).toContain("Check again");
+    await app.press(FIX);
+    await app.wait(3_000);
+    expect(restartPosts(desk)).toBe(2);
+    expect(desk.posts.filter((body) => body.fix === "open_settings").length).toBe(1);
+  }, 60_000);
 
   test("Lab: it restarts and still waits: the next step opens System Settings on Lab (its daemon), never this Mac's", async () => {
     const lab = daemon("no_effect");

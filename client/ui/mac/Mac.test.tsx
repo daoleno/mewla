@@ -847,7 +847,7 @@ describe("Mewla for Mac", () => {
     });
     await app.waitFor("id:mac-access-screen >> id:mac-access-screen-restart", { timeout: 15_000 });
     await app.press("id:mac-access-screen >> id:mac-access-screen-restart");
-    await app.waitFor("id:mac-access-screen >> text:Mewla restarted and macOS still doesn't let it use Screen recording. In System Settings, turn Mewla off and on again.", { timeout: 20_000 });
+    await app.waitFor("id:mac-access-screen >> text:Mewla restarted and macOS still doesn't let it use Screen recording. In System Settings, turn Mewla off and on again, or quit Mewla and open it again.", { timeout: 20_000 });
     await app.waitFor("id:mac-access-screen >> text:Open System Settings", { timeout: 5_000 });
     expect(posts.filter((body) => body.restart === true).length).toBe(1);
     await app.press("id:mac-access-screen >> id:mac-access-screen-restart");
