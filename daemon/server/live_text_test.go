@@ -896,6 +896,15 @@ func TestCodexEndedReplyBehindTheReadDoesNotComeBack(t *testing.T) {
 	if rows := srv.sessionLiveRows(worker, moved); len(rows) != 0 {
 		t.Fatalf("a reply behind the read came back: %+v", rows)
 	}
+	// An answered request and a Stop line keep their own times, from before
+	// the read: they do not stand for the read's start.
+	overlaid := append([]work.CodexConversationEvent{
+		{ID: "prompt:old", Timestamp: at(-time.Hour), Kind: answeredConversationKind, Source: answeredConversationKind},
+		{ID: "stopped:old", Timestamp: at(-time.Hour), Kind: "status", Source: stoppedCommandsSource},
+	}, moved...)
+	if rows := srv.sessionLiveRows(worker, overlaid); len(rows) != 0 {
+		t.Fatalf("a reply behind the read came back beside older overlay rows: %+v", rows)
+	}
 	pending := hub.OpenStream(worker, codexadapter.StreamSource, codexadapter.MessageKey("turn-4", "msg_b"))
 	pending.Text(0, "next answer")
 	pending.Close(true)

@@ -448,3 +448,26 @@ func TestParseCodexConversation_ReplyWithNoNamedTurnHasNoKey(t *testing.T) {
 		t.Fatalf("replies = %+v", got)
 	}
 }
+
+// More agent messages in one turn than the reader keeps item_completed turns
+// for, the turn's start outside the read: every reply still takes its turn
+// from the record beside it.
+func TestParseCodexConversation_ManyRepliesInATurnBeyondTheReadKeepTheirKeys(t *testing.T) {
+	w := newCodexRolloutWriter()
+	w.turn("t1", "long job")
+	w.pad(5 << 20)
+	const replies = codexItemTurnsLimit + 6
+	for i := 0; i < replies; i++ {
+		w.reply("t1", fmt.Sprintf("msg_%03d", i), fmt.Sprintf("progress %03d", i))
+	}
+	w.end("t1")
+	rows := codexReplies(w.parse(t, t.TempDir(), len(w.lines)))
+	if len(rows) != replies {
+		t.Fatalf("%d replies, want %d", len(rows), replies)
+	}
+	for i, row := range rows {
+		if want := CodexStreamKey("t1", fmt.Sprintf("msg_%03d", i)); row.StreamKey != want {
+			t.Fatalf("reply %d key %q, want %q", i, row.StreamKey, want)
+		}
+	}
+}

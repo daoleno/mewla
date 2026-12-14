@@ -64,7 +64,9 @@ func (s *Server) sessionLiveRows(sessionID string, provider []work.CodexConversa
 			if at.After(newest) {
 				newest = at
 			}
-			if oldest.IsZero() || at.Before(oldest) {
+			// The read's own first row: the answered requests and Stop lines
+			// laid over a Session's thread keep their own (older) times.
+			if fromRead := event.Source != answeredConversationKind && event.Source != stoppedCommandsSource; fromRead && (oldest.IsZero() || at.Before(oldest)) {
 				oldest = at
 			}
 		}

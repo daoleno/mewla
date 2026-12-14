@@ -260,8 +260,16 @@ func (s *codexSession) run(ctx context.Context) {
 	attached := map[string]bool{}
 	attachResult := make(chan attachOutcome, 1)
 	attaching := false
+	// deferred is a thread whose attach was asked while another's was out: its
+	// chance to attach (going active before its turn was seen) must not be
+	// lost to the attach it waited behind.
+	deferred := ""
 	attach := func(thread string, tries int) {
-		if attaching || attached[thread] {
+		if attached[thread] {
+			return
+		}
+		if attaching {
+			deferred = thread
 			return
 		}
 		attaching = true
@@ -316,14 +324,18 @@ func (s *codexSession) run(ctx context.Context) {
 			}
 		case outcome := <-attachResult:
 			attaching = false
+			waited := deferred
+			deferred = ""
 			if current := s.mapper.Thread(); outcome.thread != current {
 				// The Worker moved to another thread while this attach was
 				// out: its answer is of a thread the Worker left. It binds
 				// nothing again, names no turn and sets no status (the new
 				// thread's own events and attach do), and that thread is not
 				// counted attached, so going back to it attaches it afresh.
-				// The current thread's attach, held behind this one, goes now.
-				if current != "" && s.mapper.Active() {
+				// The current thread's attach, held behind this one, goes now
+				// (also when its turn was seen meanwhile: it went active while
+				// this attach was out, so it may have started unseen).
+				if current != "" && (s.mapper.Active() || waited == current) {
 					attach(current, codexAttachTries)
 				}
 				continue

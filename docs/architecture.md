@@ -258,8 +258,9 @@ a turn the attach reports completed, interrupted, failed or without a status
 stays over. An attach that answers after a newer `turn/started` leaves that
 turn the running one. An attach of a thread the Worker has since left (it
 answers after the next `thread/started`) binds, names and sets nothing: the
-current thread is attached then, and going back to the left thread attaches
-it afresh. Codex passes the provider's message id through to its rollout
+current thread is attached then (also when its turn was seen meanwhile: it
+went active while that attach was out), and going back to the left thread
+attaches it afresh. Codex passes the provider's message id through to its rollout
 unchanged (two turns can carry one id if the provider repeats it), so a reply
 is named by its turn and item together: the key is `codex:<turn id>/<item
 id>:1` live (`codexadapter.MessageKey`) and in the rollout's row
