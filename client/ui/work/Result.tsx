@@ -34,7 +34,7 @@ function Reports(props: {
       <If when={view().latest} else={props.none?.()}>
         <Label testID="work-result-label" text={props.label()} />
         <WorkerItem item={view().latest!} opened={props.opened} handlers={props.handlers} words={REPORT_WORD} testID="work-report" />
-        <If when={reportNote(view().latest)}><Text testID="work-report-note" class="-mt-1 px-1 text-caption text-muted-foreground">{reportNote(view().latest)!}</Text></If>
+        <If when={reportNote(view().latest)}><View class="-mt-1 px-1"><Text testID="work-report-note" class="text-caption text-muted-foreground">{reportNote(view().latest)!}</Text></View></If>
         <If when={view().earlier.length}>
           <Button testID="work-earlier-reports" accessibilityLabel={`Earlier reports, ${view().earlier.length}`} accessibilityState={{ expanded: earlierOpen() }}
             onPress={() => props.opened.toggle("work-earlier-reports")} hitSlop={{ top: 4, bottom: 4 }} class="mt-1 min-h-[36px] flex-row items-center gap-1 self-start px-1 active:opacity-60">
@@ -45,14 +45,14 @@ function Reports(props: {
               {view().earlier.map((item) => (
                 <View>
                   <WorkerItem item={item} opened={props.opened} handlers={props.handlers} words={REPORT_WORD} testID="work-earlier-report" />
-                  <If when={reportNote(item)}><Text class="-mt-1 px-1 text-caption text-muted-foreground">{reportNote(item)!}</Text></If>
+                  <If when={reportNote(item)}><View class="-mt-1 px-1"><Text class="text-caption text-muted-foreground">{reportNote(item)!}</Text></View></If>
                 </View>
               ))}
             </View></If>
         </If>
       </If>
       <If when={view().silent.length}>
-        <Text testID="work-silent" class="mt-1 px-1 text-sub text-muted-foreground">{`${view().silent.join(", ")} ended without a report.`}</Text>
+        <View class="mt-1 px-1"><Text testID="work-silent" class="text-sub text-muted-foreground">{`${view().silent.join(", ")} ended without a report.`}</Text></View>
       </If>
     </View>
   );
@@ -89,7 +89,7 @@ export function WorkResult(props: {
         none={() => (
           <View>
             <Label testID="work-result-label" text={props.running().length ? "Latest" : "Report"} />
-            <If when={props.running().length} else={<Text testID="work-no-report" class="px-1 text-sub text-muted-foreground">Nothing reported.</Text>}>
+            <If when={props.running().length} else={<View class="px-1"><Text testID="work-no-report" class="text-sub text-muted-foreground">Nothing reported.</Text></View>}>
               <View testID="work-latest" selectable class="gap-1 px-1">
                 {props.running().map((w) => <Text class="text-sub">{w.summary ? `${w.name}: ${w.summary}` : `${w.name} is working. Nothing reported yet.`}</Text>)}
               </View>
