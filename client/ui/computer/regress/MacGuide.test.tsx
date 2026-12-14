@@ -739,3 +739,28 @@ describe("The owner's first screenshot's path (this Mac, 1280)", () => {
     }, 60_000);
   }
 });
+
+// REVIEW-WIRE 2, the lean form: a Screen Recording row of another signature (macOS's request lists nothing: decide's
+// 2 s, then add). Fix, then Fix again 600 ms after its answer, inside the 3 s REPEAT of permission_flow.rs: the host
+// answers asked (listed missing, no dialog). Nothing on screen says to turn on a switch that is not there, at any
+// moment (sampled every 250 ms for 4 s). Fails on b36ad30d4 for about 1.5 s (core/mac/permissionGuide.ts guideLine).
+test("a stale Screen Recording row: Fix, then Fix again inside 3 s of macOS's request: never a switch to turn on", async () => {
+  const desk = mac("Desk", DESK_URL, { screen_recording: "none" });
+  desk.promptLists = false;
+  const o = await openMacs(desk, mac("Lab", LAB_URL));
+  await computerPage(o);
+  await o.app.waitFor(FIX, { timeout: 10_000 });
+  await o.app.press(FIX);
+  await o.app.wait(600);
+  const from = o.log.length;
+  const sinceAsk = Date.now() - (desk.asked.screen_recording ?? 0);
+  await o.app.press(FIX);
+  const said: string[] = [];
+  for (let t = 0; t < 4_000; t += 250) {
+    o.app.texts().filter((x) => /turn on Mewla|switch on Mewla|macOS's prompt/i.test(x)).forEach((x) => said.includes(x) || said.push(x));
+    await o.app.wait(250);
+  }
+  const answers = o.log.slice(from).filter((x) => x.kind === "host" && typeof x.data.permission === "string").map((x) => x.answer);
+  console.log(`stale again: sinceAsk=${sinceAsk} answers=${JSON.stringify(answers)} said=${JSON.stringify(said)} now=${JSON.stringify(o.app.texts().find((x) => GUIDE_LINE.test(x) && !NOT_ALLOWED.test(x)) ?? "")}`);
+  expect({ again: answers.length, said }).toEqual({ again: 1, said: [] });
+}, 60_000);
