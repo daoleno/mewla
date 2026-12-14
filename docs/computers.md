@@ -85,7 +85,9 @@ its own id. Until the computer's list is in, the page says it is finding it
 is asked about once: one a Work still names opens where it ran and that Work;
 any other says the computer doesn't list it, with **All Sessions**, and never
 guesses why. A computer in use that is too old to name a Session's Work says
-to update it.
+to update it. When it can't be asked (offline, no answer), each row it
+left unasked says so with **Try again**, and a folded group says how many;
+the rows it did answer keep what they were told.
 
 Under the Work, how this app reaches it (in use, paired, through the computer
 in use) and what it can do about it: **Use** switches to a paired one; Brain

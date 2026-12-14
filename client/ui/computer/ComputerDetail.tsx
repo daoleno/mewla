@@ -17,7 +17,7 @@ import { clock } from "../calendar/clock";
 import { openNotificationLink } from "../push/push";
 import { computersView, computerTwins, otherState, pairsHere, switchName, when } from "./computers";
 import { daemon } from "../more/daemon";
-import { answeredNow, askSessionWorks, connectCount, destinationOf, sessionWorkOf, sessionWorks, sessionWorksGeneration } from "./sessionWorks";
+import { answeredNow, askFailedNow, askSessionWorks, connectCount, destinationOf, sessionWorkOf, sessionWorks, sessionWorksGeneration } from "./sessionWorks";
 
 /**
  * The Workers a computer's page lists: this computer's Brain's Workers that run there (by its daemon id), or for the
@@ -106,7 +106,8 @@ export function ComputerDetail(props: { computerKey: string }) {
   const opening = signal("");
 
   // The Workers' Work is asked for when the page shows, again each time it is shown (a Worker moves on), and again
-  // when the answers went stale (a reconnect, a Work that changed). A failure here is quiet: a tap asks again and says so.
+  // when the answers went stale (a reconnect, a Work that changed). A failure is said on each row it left unasked
+  // (askFailedNow), with Try again; it is not asked again by itself until the answers go stale.
   let askedFor = "";
   effect(() => {
     const ids = list().map((w) => w.id);
@@ -197,6 +198,17 @@ export function ComputerDetail(props: { computerKey: string }) {
     }
   }
 
+  /** A row whose Work could not be asked of the computer in use: not known, not "none". */
+  const unasked = (row: ComputerWorkRow) => !row.workId && sessionWorkOf(row.sessionId) === undefined && askFailedNow(row.sessionId);
+  const couldNot = () => `Couldn't ask ${current()?.name || "the computer in use"} for its Work.`;
+  /** Try again on a row: every row of this page left unasked is asked again, in one go; the pressed one then opens. */
+  function retry(row: ComputerWorkRow): void {
+    const others = untracked(list).map((w) => w.id).filter((id) => id !== row.sessionId && untracked(() => askFailedNow(id)));
+    // One request for all of them; the pressed row's open waits on it rather than asking on its own.
+    if (others.length) void askSessionWorks([row.sessionId, ...others], { again: true }).catch(() => {});
+    void open(row);
+  }
+
   const WorkRow = (p: { row: ComputerWorkRow }) => {
     const ended = () => deadEnd(p.row);
     const there = () => (ended() ? pairedWith(p.row) : null);
@@ -213,10 +225,10 @@ export function ComputerDetail(props: { computerKey: string }) {
           accessibilityLabel={[p.row.title, p.row.state].join(", ")}
           accessibilityHint={ended() ? undefined : p.row.asks === "agent" ? "Opens its terminal" : "Opens its Work, or its Session when it has none"}
           onPress={ended() ? undefined : () => void open(p.row)} />
-        <If when={notes()[p.row.sessionId]}><View class="flex-row items-center gap-3 px-4 pb-3">
-          <Text testID={`computer-work-${p.row.sessionId}-note`} class="min-w-0 flex-1 text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[p.row.sessionId]}</Text>
-          <RowButton testID={`computer-work-${p.row.sessionId}-retry`} label="Try again" onPress={() => void open(p.row)} />
-        </View></If>
+        <If when={notes()[p.row.sessionId] || (opening() !== p.row.sessionId && unasked(p.row) ? couldNot() : "")}>{(text) => <View class="flex-row items-center gap-3 px-4 pb-3">
+          <Text testID={`computer-work-${p.row.sessionId}-note`} class="min-w-0 flex-1 text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{text()}</Text>
+          <RowButton testID={`computer-work-${p.row.sessionId}-retry`} label="Try again" onPress={() => retry(p.row)} />
+        </View>}</If>
         {/* Its terminal ended on the other computer, and the computer in use has no Work for it: what it said of
             itself, when it said anything, then where more may be. Nothing promises that computer kept it. */}
         <If when={said()}><View testID={`computer-work-${p.row.sessionId}-summary`} class="gap-0.5 px-4 pb-1">
@@ -286,7 +298,9 @@ export function ComputerDetail(props: { computerKey: string }) {
           <Each of={rows().failed} key={(row) => row.sessionId}>{(row) => <WorkRow row={row()} />}</Each>
         </Section></If>
         <If when={rows().finished.length}><Section testID="computer-detail-finished">
+          {/* Folded, it still says when some of its rows could not be asked (their rows say which). */}
           <Row testID="computer-detail-finished-toggle" title={`Finished · ${rows().finished.length}`} expanded={finished()}
+            subtitle={!finished() && rows().finished.some(unasked) ? `Couldn't ask ${current()?.name || "the computer in use"} about ${rows().finished.filter(unasked).length}` : undefined}
             trailing={<Text class="text-sub text-muted-foreground">{finished() ? "Hide" : "Show"}</Text>}
             onPress={() => finished.set(!finished())} />
           <If when={finished()}><Each of={rows().finished} key={(row) => row.sessionId}>{(row) => <WorkRow row={row()} />}</Each></If>
