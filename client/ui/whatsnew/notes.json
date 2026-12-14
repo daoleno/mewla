@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.4.82",
+      "date": "2026-12-15",
+      "highlights": [],
+      "fixes": [
+        "AWS: an access portal AWS refuses shows why and asks again, instead of failing on every tap.",
+        "AWS installs on ARM and small cloud VMs, and connects orgs with many accounts after you approve."
+      ]
+    },
+    {
       "version": "0.4.81",
       "date": "2026-12-14",
       "highlights": [],
