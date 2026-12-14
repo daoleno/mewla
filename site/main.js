@@ -160,3 +160,73 @@ enlarged.onclick = event => {
   if (event.target.tagName === 'IMG') enlarged.classList.toggle('full')
   else enlarged.close()
 }
+
+function setupDeck() {
+  const deck = one('.deck')
+  const slides = all('.slides article')
+  const pause = one('.pause')
+  let current = 0
+  let playing = !reduceMotion.matches
+  let timer
+  let visible = true
+
+  function show(index) {
+    current = (index + slides.length) % slides.length
+    slides.forEach((slide, i) => slide.inert = current !== i)
+    one('.count').textContent = [current + 1, slides.length].map(n => String(n).padStart(2, '0')).join(' / ')
+  }
+  function sync() {
+    clearInterval(timer)
+    if (playing && visible && !document.hidden) timer = setInterval(() => show(current + 1), 7000)
+    pause.setAttribute('aria-label', playing ? 'Pause slideshow' : 'Play slideshow')
+    pause.classList.toggle('paused', !playing)
+    one('.slides').setAttribute('aria-live', playing ? 'off' : 'polite')
+  }
+  function stop() {
+    playing = false
+    sync()
+  }
+  function step(delta) {
+    stop()
+    if (one('.slides').contains(document.activeElement)) one(delta > 0 ? '.next' : '.prev').focus({preventScroll:true})
+    show(current + delta)
+  }
+
+  one('.controls').hidden = false
+  pause.onclick = () => {
+    playing = !playing
+    sync()
+  }
+  one('.prev').onclick = () => step(-1)
+  one('.next').onclick = () => step(1)
+  one('.slides').onfocusin = stop
+  deck.onkeydown = event => {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      event.preventDefault()
+      step(event.key === 'ArrowRight' ? 1 : -1)
+    }
+  }
+  let start
+  deck.ontouchstart = event => start = event.touches.length === 1 ? event.touches[0] : null
+  deck.ontouchend = event => {
+    if (!start) return
+    const end = event.changedTouches[0]
+    const dx = end.clientX - start.clientX
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(end.clientY - start.clientY)) step(dx < 0 ? 1 : -1)
+  }
+  const options = all('.options button')
+  options.forEach(button => button.onclick = () => {
+    stop()
+    options.forEach(item => item.setAttribute('aria-pressed', item === button))
+  })
+  document.addEventListener('visibilitychange', sync)
+  reduceMotion.addEventListener?.('change', stop)
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting
+      sync()
+    }).observe(deck)
+  }
+  sync()
+}
+setupDeck()

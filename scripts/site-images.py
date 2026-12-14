@@ -24,8 +24,10 @@ SRC = ROOT / "site" / "landing"
 OUT = ROOT / "site" / "img"
 
 # name -> widths in CSS-pixel terms: the largest one is the master's own 2x file (or the display width x 2).
-# The hero meadow is chosen by width descriptors (srcset + sizes); everything else is a 1x/2x pair.
+# The paper plane and meadow are chosen by width descriptors (srcset + sizes); everything else is a 1x/2x pair.
 PLAN: dict[str, list[int]] = {
+    "flight": [320, 530, 700, 1060],
+    "laptop": [220, 440],
     "meadow": [960, 1440, 2160, 2880],
     "lead": [190, 380],
     "helper0": [110, 220],
