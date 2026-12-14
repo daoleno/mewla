@@ -132,6 +132,7 @@ class AppStoreConnectClient:
         self.requests = 0
         self.unauthorized = 0
         self.slowest = (0.0, "")
+        self.rate_limit = ""
         self._summary_registered = False
 
     def log(self, message: str) -> None:
@@ -141,13 +142,15 @@ class AppStoreConnectClient:
         seconds, where = self.slowest
         return (
             f"{self.requests} requests, {self.unauthorized} answered 401 and were sent again, "
-            f"slowest {seconds:.1f} s ({where or 'none'})"
+            f"slowest {seconds:.1f} s ({where or 'none'}), last X-Rate-Limit {self.rate_limit or 'not seen'}"
         )
 
     def _note(self, method: str, path: str, status: int | str, seconds: float, issued_at: int, headers: Any) -> None:
         where = f"{method} {path.split('?', 1)[0]}"
         if seconds > self.slowest[0]:
             self.slowest = (seconds, where)
+        if getattr(headers, "get", None) is not None and headers.get("X-Rate-Limit"):
+            self.rate_limit = headers.get("X-Rate-Limit")
         if status != 401 and seconds < self.SLOW_REQUEST_SECONDS:
             return
         details = [where, f"HTTP {status}", f"{seconds:.1f} s"]
