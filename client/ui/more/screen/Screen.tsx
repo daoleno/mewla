@@ -37,8 +37,9 @@ import { createStage, StageBarEnd, StageBody, StageChip, StageTabs } from "./Sta
 import { withoutSessionId } from "../../../core/sessions/listRow";
 import { sameComputerSince } from "../../../core/computer/onComputer";
 import { switches } from "../../session";
-import { followRestart, restartTryFor, restartTryWords, afterCheck } from "../../../core/computer/restartFollow";
-import { keepTry, restartTry } from "../../computer/restartTries";
+import { restartTryFor, restartTryWords, afterCheck, type RestartNext } from "../../../core/computer/restartFollow";
+import { permissionName } from "../../../core/computer/needsFixing";
+import { openedFor, restartAndFollow, restartTry, type RestartWay } from "../../computer/restartTries";
 import { isThisMac } from "../../mac/local";
 import type { GrantState } from "../../../core/settings/macGrants";
 import { VirtualScreenSwitch, virtualScreenOn } from "./VirtualScreen";
@@ -244,19 +245,36 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
     const still = () => isCurrent(target.id) && !gone && untracked(switches) === at;
     busy.set(true);
     reason.set("");
-    const result = await followRestart({
+    // One restart per computer at a time, whichever page asked (restartTries): a press here while another page's is
+    // followed joins it.
+    const way: RestartWay<ScreenStatus> = {
+      kind: "screen",
       request: async () => screenReading(await screenRequest(target, { action: "restart" }), permission),
       read: async () => screenReading(await screenRequest(target), permission),
-      current: still,
-      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      now: () => Date.now(),
-    }, { every: 2_000, limit: 60_000 });
+      every: 2_000,
+      limit: 60_000,
+    };
+    const result = await restartAndFollow(target, permission, still, undefined, way);
     busy.set(false);
-    if (result.end === "stale" || !still()) return;
-    if (result.status) status.set(result.status);
-    keepTry(target.id, at, permission, result);
+    if (!still()) return;
     if (result.end === "in_effect") return void connect();
-    reason.set(result.end === "changed" ? "Mewla restarted, and macOS doesn't count it for Screen." : "");
+    if (result.status) status.set(result.status);
+    else return void connect();
+    reason.set(result.end === "changed" && result.back ? "Mewla restarted, and macOS doesn't count it for Screen." : "");
+  };
+  // Still waiting after a restart: System Settings on that permission's list, opened by the computer's daemon (this
+  // Mac's too: macOS lists Mewla on there already, so the host's guide has no step to show).
+  const openSettingsAfterRestart = async (permission: string) => {
+    const target = untracked(server);
+    if (!target || untracked(busy)) return;
+    const at = untracked(switches);
+    const still = () => isCurrent(target.id) && !gone && untracked(switches) === at;
+    try {
+      await screenRequest(target, { action: "open_settings", permission });
+      if (still()) openedFor(target.id, permission);
+    } catch (failure) {
+      if (still()) reason.set(failureText(failure, "Screen request failed"));
+    }
   };
   // After a restart that left the grant waiting: one reading again (the person may have quit and opened Mewla).
   const checkRestart = async () => {
@@ -278,7 +296,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
     const target = server();
     const waiting = (status()?.permissions ?? []).find((p) => p.restart_required);
     const tried = target && waiting ? restartTryFor(restartTry(), { serverId: target.id, switches: switches(), permission: waiting.id, state: "restart" }) : null;
-    return tried && target ? { ...restartTryWords(tried, { thisMac: isThisMac(target), name: target.name || "the computer" }), permission: waiting!.id } : null;
+    return tried && target ? { ...restartTryWords(tried, { thisMac: isThisMac(target), name: target.name || "the computer", permission: permissionName(waiting!.id) }), permission: waiting!.id } : null;
   };
   // Stop tells the agent and locks nothing; the page looks again.
   const stopAgent = async (worker?: string) => {
@@ -629,7 +647,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
     if (p === "setup")
       return (
         <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="grow items-center justify-center px-4 py-6">
-          <Setup status={status()!} kind={setupKind(status()!)} name={title()} busy={busy()} reason={reason()} after={restartAfter()} onEnable={() => void enable()} onOpenSettings={(id) => void openSettings(id)} onRestart={() => void restartMewla()} onCheckRestart={() => void checkRestart()} onCheck={() => void connect()} onChooseComputer={() => props.nav.push({ name: "settings" })} />
+          <Setup status={status()!} kind={setupKind(status()!)} name={title()} busy={busy()} reason={reason()} after={restartAfter()} onEnable={() => void enable()} onOpenSettings={(id) => void openSettings(id)} onRestart={() => void restartMewla()} onSettingsAfterRestart={(id) => void openSettingsAfterRestart(id)} onCheckRestart={() => void checkRestart()} onCheck={() => void connect()} onChooseComputer={() => props.nav.push({ name: "settings" })} />
         </Scroll>
       );
     if (p === "agent") {
@@ -894,7 +912,8 @@ function Setup(props: {
   onCheck: () => void;
   /** After a restart that left the grant waiting: its line and the step left (never Restart Mewla again but after a
    * failed request). */
-  after: { line: string; button: string; next: "guide" | "check" | "restart"; permission: string } | null;
+  after: { line: string; button: string; next: RestartNext; permission: string } | null;
+  onSettingsAfterRestart: (permission: string) => void;
   onCheckRestart: () => void;
   onChooseComputer: () => void;
 }) {
@@ -941,7 +960,7 @@ function Setup(props: {
       <View class="mt-4 items-center">
         {keyed(restart, (on) =>
           <If when={on} else={<PillButton testID="screen-check" kind="white" title="Check again" onPress={props.onCheck} />}><PillButton testID="screen-restart" kind="white" title={props.busy ? "Restarting Mewla…" : props.after?.button ?? "Restart Mewla"} busy={props.busy}
-            onPress={() => (props.after?.next === "guide" ? props.onOpenSettings(props.after.permission) : props.after?.next === "check" ? props.onCheckRestart() : props.onRestart())} /></If>,
+            onPress={() => (props.after?.next === "settings" ? props.onSettingsAfterRestart(props.after.permission) : props.after?.next === "check" ? props.onCheckRestart() : props.onRestart())} /></If>,
         )}
         <If when={props.reason || props.after?.line}>{(reason) => <Text testID="screen-reason" class="mt-2 text-center text-sub text-white/70">{reason()}</Text>}</If>
       </View>

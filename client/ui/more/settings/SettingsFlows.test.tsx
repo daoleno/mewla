@@ -77,8 +77,9 @@ describe("Computer page", () => {
   });
 
   // REVIEW-919a184d9: the restart happens (the daemon is away, then a new process) and the permission still waits: the
-  // row says so, and its step (System Settings on that computer) can be taken; Restart Mewla is not offered again.
-  test("a restart that changes nothing says so, and its next step opens System Settings on that computer", async () => {
+  // row says so, and its step (System Settings on that permission's list, opened by the computer's daemon) can be taken;
+  // Restart Mewla is offered again only once that is done.
+  test("a restart that changes nothing says so, and its next step opens System Settings on that computer, then one restart more", async () => {
     const posts: Record<string, unknown>[] = [];
     let away = 0;
     let process = 1;
@@ -107,12 +108,14 @@ describe("Computer page", () => {
     await app.waitFor("text:Screen recording allowed · restart Mewla to use it.");
     await app.press("text:Restart Mewla");
     await app.waitFor("text:Screen recording still waits after Restart Mewla.", { timeout: 20_000 });
-    expect(app.texts().some((text) => text.includes("restarted and still can't use it"))).toBe(true);
+    expect(app.texts().some((text) => text.includes("restarted and macOS still doesn't let it use Screen recording") && text.includes("turn Mewla off and on again"))).toBe(true);
     expect(app.texts()).not.toContain("Restart Mewla");
     const label = app.texts().find((text) => text.startsWith("Open"));
     expect(label).toBeDefined();
     await app.press(`text:${label}`);
-    await app.waitUntil(() => posts.some((body) => body.fix === "open_settings"), { timeout: 5_000 });
+    await app.waitUntil(() => posts.some((body) => body.fix === "open_settings" && body.permission === "screen_recording"), { timeout: 5_000 });
+    await app.waitUntil(() => app.texts().some((text) => text.startsWith("Once Mewla is off and on again in System Settings")), { timeout: 5_000 });
+    expect(app.texts()).toContain("Restart Mewla");
     expect(posts.filter((body) => body.restart === true).length).toBe(1);
   }, 40_000);
 

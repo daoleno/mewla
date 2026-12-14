@@ -26,7 +26,7 @@ import { pet } from "../pets/pets";
 import { tray } from "../tray/state";
 import { connection, current, resumeConnection, servers, shownConnection, switches, switchTo, transportPath, workers } from "../session";
 import { sameComputerSince, settleOnComputer, type OnComputer } from "../../core/computer/onComputer";
-import { checkAgain, restartAndFollow } from "./restartTries";
+import { checkAgain, openSettingsAfterRestart, restartAndFollow } from "./restartTries";
 import { goHome, nav } from "../shell/nav";
 import { wide } from "../shell/layout";
 import { isMacApp, isThisMac, joinLocalDaemon, localProblem, thisMacChosen, thisMacName } from "../mac/local";
@@ -235,12 +235,20 @@ export function ComputerPage(props: {
           note(row.key, "Restarting Mewla…");
           return restartAndFollow(server, permission, still, () => still() && note(row.key, `Mewla is back. Reading ${name}…`));
         }, (result) => {
-          if (result.end === "stale") return;
+          // Joined to another permission's restart (stale while still here): the row reads again.
+          if (result.end === "stale") return void (note(row.key, ""), readComputer());
           if (result.status) computerAgentUse.set(result.status);
+          else readComputer();
           // Waiting still, unconfirmed, away or failed: the row itself says it and offers the next step (restartTry).
-          note(row.key, result.end === "changed" ? `Mewla restarted, and macOS doesn't count ${name} for it.` : "");
+          note(row.key, result.end === "changed" && result.back ? `Mewla restarted, and macOS doesn't count ${name} for it.` : "");
           if (result.end === "in_effect") announce(`${name} in effect`);
         });
+      }
+      case "restart_settings": {
+        // Still waiting after a restart: System Settings on that permission's list, opened by the computer's daemon,
+        // this Mac's too (macOS lists Mewla on there already: the host's guide has no step to show).
+        const at = here();
+        return void act(row.key, () => openSettingsAfterRestart(server, action.permission, () => !!at && sameComputerSince(at, here())), (next) => computerAgentUse.set(next));
       }
       case "recheck_restart": {
         // One reading of this computer: what the restart left follows it (core afterCheck).
