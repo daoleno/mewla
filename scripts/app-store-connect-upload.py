@@ -108,12 +108,32 @@ def make_individual_jwt(key_id: str, key_path: pathlib.Path, now: int | None = N
     return f"{signing_input}.{base64url(der_to_raw_es256(result.stdout))}"
 
 
+def retry_after_seconds(headers: Any, fallback: float) -> float:
+    """Retry-After as seconds (a number or an HTTP date); the fallback when absent or unreadable."""
+    value = (headers.get("Retry-After") if getattr(headers, "get", None) is not None else None) or ""
+    value = value.strip()
+    if not value:
+        return fallback
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        return max(0.0, email.utils.parsedate_to_datetime(value).timestamp() - time.time())
+    except (TypeError, ValueError):
+        return fallback
+
+
 class AppStoreConnectClient:
     # App Store Connect now and then answers a correctly signed, unexpired token with 401 NOT_AUTHORIZED,
     # often after holding the request for up to a minute; the same key works on the next request
     # (fastlane's spaceship retries every 401 with a fresh token for the same reason). A 401 means the
     # request was not carried out, so it is sent again, with a newly signed token, a bounded number of times.
     UNAUTHORIZED_RETRY_DELAYS = (2.0, 5.0, 10.0)
+    # 429 RATE_LIMIT_EXCEEDED: wait as long as Retry-After says (or these when it says nothing), a
+    # bounded number of times; a wait longer than the most a job can spare fails at once instead.
+    RATE_LIMIT_RETRY_DELAYS = (5.0, 15.0, 30.0)
+    RATE_LIMIT_MAX_WAIT_SECONDS = 120.0
     SLOW_REQUEST_SECONDS = 10.0
 
     def __init__(
@@ -131,6 +151,7 @@ class AppStoreConnectClient:
         self.sleep = sleep
         self.requests = 0
         self.unauthorized = 0
+        self.rate_limited = 0
         self.slowest = (0.0, "")
         self.rate_limit = ""
         self._summary_registered = False
@@ -142,6 +163,7 @@ class AppStoreConnectClient:
         seconds, where = self.slowest
         return (
             f"{self.requests} requests, {self.unauthorized} answered 401 and were sent again, "
+            f"{self.rate_limited} answered 429, "
             f"slowest {seconds:.1f} s ({where or 'none'}), last X-Rate-Limit {self.rate_limit or 'not seen'}"
         )
 
@@ -151,7 +173,7 @@ class AppStoreConnectClient:
             self.slowest = (seconds, where)
         if getattr(headers, "get", None) is not None and headers.get("X-Rate-Limit"):
             self.rate_limit = headers.get("X-Rate-Limit")
-        if status != 401 and seconds < self.SLOW_REQUEST_SECONDS:
+        if status not in (401, 429) and seconds < self.SLOW_REQUEST_SECONDS:
             return
         details = [where, f"HTTP {status}", f"{seconds:.1f} s"]
         get = getattr(headers, "get", None)
@@ -163,7 +185,7 @@ class AppStoreConnectClient:
                     details.append(f"token iat minus Apple's Date {skew:+d} s")
                 except (TypeError, ValueError):
                     pass
-            for name in ("X-Rate-Limit", "X-Request-ID", "X-Apple-Request-UUID"):
+            for name in ("X-Rate-Limit", "Retry-After", "X-Request-ID", "X-Apple-Request-UUID"):
                 if get(name):
                     details.append(f"{name}: {get(name)}")
         self.log(", ".join(details))
@@ -174,6 +196,7 @@ class AppStoreConnectClient:
             atexit.register(lambda: self.log(self.summary()))
         data = None if body is None else json.dumps(body, separators=(",", ":")).encode()
         delays = iter(self.UNAUTHORIZED_RETRY_DELAYS)
+        rate_delays = iter(self.RATE_LIMIT_RETRY_DELAYS)
         while True:
             issued_at = int(time.time())
             request = urllib.request.Request(
@@ -205,6 +228,16 @@ class AppStoreConnectClient:
                         self.log(f"401 on {method} {path.split('?', 1)[0]}; sending it again with a new token in {delay:g} s")
                         self.sleep(delay)
                         continue
+                if exc.code == 429:
+                    self.rate_limited += 1
+                    fallback = next(rate_delays, None)
+                    if fallback is not None:
+                        delay = retry_after_seconds(exc.headers, fallback)
+                        if delay <= self.RATE_LIMIT_MAX_WAIT_SECONDS:
+                            self.log(f"429 on {method} {path.split('?', 1)[0]}; sending it again in {delay:g} s")
+                            self.sleep(delay)
+                            continue
+                        self.log(f"429 on {method} {path.split('?', 1)[0]}; Retry-After {delay:g} s is longer than a job waits")
                 raise AppStoreConnectHTTPError(exc.code, detail) from exc
             except urllib.error.URLError as exc:
                 raise RuntimeError(f"App Store Connect request failed: {exc.reason}") from exc

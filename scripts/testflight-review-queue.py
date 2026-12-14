@@ -49,6 +49,8 @@ READY = "READY_FOR_BETA_SUBMISSION"
 UNSUBMITTED_EXTERNAL = frozenset({READY, "MISSING_EXPORT_COMPLIANCE"})
 # Build.processingState: PROCESSING is "not yet" (a later run submits it); these two never recover.
 BROKEN_PROCESSING = frozenset({"FAILED", "INVALID"})
+# Build ids per filter[build] request: keeps the URL short (a build id is a 36-character UUID).
+BATCH = 50
 
 
 def number(row: dict[str, Any]) -> int | None:
@@ -155,15 +157,77 @@ def app_builds(client: Any, app_id: str, group_id: str) -> list[dict[str, Any]]:
             "review": None,
             "in_group": build["id"] in in_group,
         }
-        if row["expired"] is False:
-            if row["external"] is None:
-                detail = client.api_request("GET", f"/builds/{row['id']}/buildBetaDetail").get("data") or {}
-                row["external"] = detail.get("attributes", {}).get("externalBuildState")
-            row["review"] = review_state(client, row["id"])
         if number(row) is not None:
             row["release"] = release_identity.version_of_code(number(row))
         rows.append(row)
+    # Only the live builds need their external state and review; both are asked for in batches of
+    # build ids instead of once per build (a Preview with ~130 live builds made ~270 requests a run).
+    live = [row for row in rows if row["expired"] is False]
+    missing = [row["id"] for row in live if row["external"] is None]
+    if missing:
+        external = external_states(client, missing)
+        for row in live:
+            if row["external"] is None:
+                row["external"] = external.get(row["id"])
+    reviews = review_states(client, [row["id"] for row in live])
+    for row in live:
+        row["review"] = reviews.get(row["id"])
     return rows
+
+
+def batches(ids: list[str]) -> list[list[str]]:
+    return [ids[i:i + BATCH] for i in range(0, len(ids), BATCH)]
+
+
+def pages(client: Any, path: str) -> list[dict[str, Any]]:
+    """Every page of a list request, following links.next."""
+    documents = []
+    while path:
+        document = client.api_request("GET", path)
+        documents.append(document)
+        following = (document.get("links") or {}).get("next")
+        if following and not following.startswith(f"{asc_upload.API_ROOT}/"):
+            raise RuntimeError(f"App Store Connect gave an unexpected next page: {following}")
+        path = following.removeprefix(asc_upload.API_ROOT) if following else ""
+    return documents
+
+
+def build_of(item: dict[str, Any]) -> str | None:
+    return (((item.get("relationships") or {}).get("build") or {}).get("data") or {}).get("id")
+
+
+def external_states(client: Any, build_ids: list[str]) -> dict[str, str | None]:
+    """buildBetaDetail.externalBuildState per build id, for builds whose /builds include lacked it."""
+    states: dict[str, str | None] = {}
+    for batch in batches(build_ids):
+        query = urllib.parse.urlencode({
+            "filter[build]": ",".join(batch),
+            "include": "build",
+            "fields[buildBetaDetails]": "externalBuildState,build",
+            "fields[builds]": "version",
+            "limit": "200",
+        })
+        for document in pages(client, f"/buildBetaDetails?{query}"):
+            for detail in document.get("data", []):
+                states.setdefault(build_of(detail), detail.get("attributes", {}).get("externalBuildState"))
+    return states
+
+
+def review_states(client: Any, build_ids: list[str]) -> dict[str, str | None]:
+    """Each build's Beta App Review submission state (the first submission Apple lists for it)."""
+    states: dict[str, str | None] = {}
+    for batch in batches(build_ids):
+        query = urllib.parse.urlencode({
+            "filter[build]": ",".join(batch),
+            "include": "build",
+            "fields[betaAppReviewSubmissions]": "betaReviewState,build",
+            "fields[builds]": "version",
+            "limit": "200",
+        })
+        for document in pages(client, f"/betaAppReviewSubmissions?{query}"):
+            for review in document.get("data", []):
+                states.setdefault(build_of(review), review.get("attributes", {}).get("betaReviewState"))
+    return states
 
 
 def beta_group_id(client: Any, app_id: str, name: str) -> str:

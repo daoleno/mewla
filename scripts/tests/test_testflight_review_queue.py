@@ -1,6 +1,7 @@
 import importlib.util
 import pathlib
 import unittest
+import urllib.parse
 
 SCRIPT = pathlib.Path(__file__).parents[1] / "testflight-review-queue.py"
 SPEC = importlib.util.spec_from_file_location("tf_queue", SCRIPT)
@@ -73,12 +74,19 @@ class FakeClient:
             return {"data": [{"type": "betaGroups", "id": "g1", "attributes": {"name": GROUP, "isInternalGroup": False}},
                              {"type": "betaGroups", "id": "g0", "attributes": {"name": "Team", "isInternalGroup": True}}]}
         if path.startswith("/betaAppReviewSubmissions?"):
-            build_id = path.split("filter%5Bbuild%5D=")[1].split("&")[0]
-            state = self.reviews.get(build_id)
-            return {"data": [{"type": "betaAppReviewSubmissions", "id": f"r{build_id}",
-                              "attributes": {"betaReviewState": state}}] if state else []}
-        if path.endswith("/buildBetaDetail"):
-            return {"data": {"type": "buildBetaDetails", "attributes": {"externalBuildState": self.lookups.get(path.split("/")[2])}}}
+            ids = query(path)["filter[build]"].split(",")
+            assert len(ids) <= tf.BATCH
+            return {"data": [{"type": "betaAppReviewSubmissions", "id": f"r{i}",
+                              "attributes": {"betaReviewState": self.reviews[i]},
+                              "relationships": {"build": {"data": {"type": "builds", "id": i}}}}
+                             for i in ids if self.reviews.get(i)]}
+        if path.startswith("/buildBetaDetails?"):
+            ids = query(path)["filter[build]"].split(",")
+            assert len(ids) <= tf.BATCH
+            return {"data": [{"type": "buildBetaDetails", "id": f"d{i}",
+                              "attributes": {"externalBuildState": self.lookups.get(i)},
+                              "relationships": {"build": {"data": {"type": "builds", "id": i}}}}
+                             for i in ids]}
         assert path.startswith("/builds?") and "filter%5Bapp%5D=6821246662" in path
         if "filter%5BbetaGroups%5D=g1" in path:
             return {"data": [{"type": "builds", "id": i} for i in self.in_group]}
@@ -86,6 +94,14 @@ class FakeClient:
 
     def writes(self):
         return [(m, p) for m, p, _ in self.calls if m != "GET"]
+
+
+def query(path):
+    return dict(urllib.parse.parse_qsl(path.split("?", 1)[1]))
+
+
+def gets(client, prefix):
+    return [p for m, p, _ in client.calls if m == "GET" and p.startswith(prefix)]
 
 
 def numbers(rows):
@@ -227,7 +243,47 @@ class ReviewQueueTests(unittest.TestCase):
         builds = [build("b40999", "40999", "0.4.9", None)] + NOW
         client = FakeClient(builds, NOW_REVIEWS, lookups={"b40999": "READY_FOR_BETA_SUBMISSION"})
         self.assertEqual(tf.run(client, APP, GROUP)["waiting"]["external"], "READY_FOR_BETA_SUBMISSION")
-        self.assertIn(("GET", "/builds/b40999/buildBetaDetail", None), client.calls)
+        self.assertEqual([query(p)["filter[build]"] for p in gets(client, "/buildBetaDetails?")], ["b40999"])
+
+    def test_a_preview_with_many_live_builds_is_read_in_a_few_batched_requests(self):
+        # ~130 live builds, as the Preview had on 2026-12-14: once per build was ~270 requests a run.
+        approved = [build(f"b{n}", str(n), "0.4", None) for n in range(48000, 47870, -1)]
+        lookups = {b["id"]: "IN_BETA_TESTING" for b, _ in approved}
+        reviews = {b["id"]: "APPROVED" for b, _ in approved}
+        builds = [build("b48099", "48099", "0.4", "READY_FOR_BETA_SUBMISSION")] + approved
+        client = FakeClient(builds, reviews, lookups=lookups)
+        result = tf.run(client, APP, GROUP)
+        self.assertEqual(result["submit"]["build_number"], "48099")
+        self.assertEqual(result["approved"]["build_number"], "48000")
+        reads = [p for m, p, _ in client.calls if m == "GET"]
+        self.assertEqual(len(gets(client, "/buildBetaDetails?")), 3)
+        self.assertEqual(len(gets(client, "/betaAppReviewSubmissions?")), 3)
+        self.assertLess(len(reads), 10)
+        asked = [i for p in gets(client, "/betaAppReviewSubmissions?") for i in query(p)["filter[build]"].split(",")]
+        self.assertEqual(sorted(asked), sorted(b["id"] for b, _ in builds))
+
+    def test_a_list_is_read_to_its_last_page(self):
+        pages = {
+            "/betaAppReviewSubmissions?filter%5Bbuild%5D=a": {
+                "data": [{"attributes": {"betaReviewState": "APPROVED"},
+                          "relationships": {"build": {"data": {"type": "builds", "id": "a"}}}}],
+                "links": {"next": f"{tf.asc_upload.API_ROOT}/betaAppReviewSubmissions?cursor=Mg"}},
+            "/betaAppReviewSubmissions?cursor=Mg": {
+                "data": [{"attributes": {"betaReviewState": "IN_REVIEW"},
+                          "relationships": {"build": {"data": {"type": "builds", "id": "b"}}}},
+                         {"attributes": {"betaReviewState": "REJECTED"},
+                          "relationships": {"build": {"data": {"type": "builds", "id": "a"}}}}]},
+        }
+
+        class Pages:
+            def api_request(self, method, path, body=None):
+                return pages[path]
+
+        documents = tf.pages(Pages(), "/betaAppReviewSubmissions?filter%5Bbuild%5D=a")
+        self.assertEqual(len(documents), 2)
+        with self.assertRaisesRegex(RuntimeError, "unexpected next page"):
+            pages["/x"] = {"data": [], "links": {"next": "https://example.com/v1/x"}}
+            tf.pages(Pages(), "/x")
 
     def test_a_dry_run_only_reads(self):
         builds = [

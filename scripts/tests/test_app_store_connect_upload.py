@@ -159,6 +159,42 @@ class BuildUploadTests(unittest.TestCase):
                 client.api_request("GET", "/apps/1")
         self.assertEqual((raised.exception.status, len(seen), waits), (403, 1, []))
 
+    def test_a_429_waits_as_retry_after_says_a_bounded_number_of_times(self):
+        def client_answering(statuses, retry_after=None):
+            seen, waits = [], []
+
+            def open_request(request, timeout):
+                seen.append(request.full_url)
+                status = statuses[len(seen) - 1]
+                if status == 200:
+                    return Response(b'{"data":[]}')
+                headers = {"Retry-After": retry_after} if retry_after is not None else {}
+                raise urllib.error.HTTPError(request.full_url, status, "error", headers, io.BytesIO(b"{}"))
+
+            return asc_upload.AppStoreConnectClient("SYNTHETIC", self.key, opener=open_request, sleep=waits.append), seen, waits
+
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            client, seen, waits = client_answering([429, 429, 200], retry_after="7")
+            self.assertEqual(client.api_request("GET", "/builds"), {"data": []})
+            self.assertEqual((len(seen), waits, client.rate_limited), (3, [7.0, 7.0], 2))
+            self.assertIn("Retry-After: 7", stderr.getvalue())
+            self.assertIn("2 answered 429", client.summary())
+
+            client, seen, waits = client_answering([429, 429, 429, 429, 200])
+            with self.assertRaises(asc_upload.AppStoreConnectHTTPError) as raised:
+                client.api_request("GET", "/builds")
+            self.assertEqual((raised.exception.status, len(seen), waits), (429, 4, [5.0, 15.0, 30.0]))
+
+            client, seen, waits = client_answering([429, 200], retry_after="3600")
+            with self.assertRaises(asc_upload.AppStoreConnectHTTPError):
+                client.api_request("GET", "/builds")
+            self.assertEqual((len(seen), waits), (1, []))
+
+        with mock.patch.object(asc_upload.time, "time", return_value=1_700_000_000):
+            self.assertEqual(asc_upload.retry_after_seconds({"Retry-After": "Tue, 14 Nov 2023 22:13:30 GMT"}, 5.0), 10.0)
+        self.assertEqual(asc_upload.retry_after_seconds({"Retry-After": "soon"}, 5.0), 5.0)
+        self.assertEqual(asc_upload.retry_after_seconds({}, 15.0), 15.0)
+
     def test_team_jwt_names_its_issuer_and_no_user(self):
         token = asc_upload.make_individual_jwt("SYNTHETIC", self.key, now=1_700_000_000, issuer_id="ISSUER")
         payload = decode_segment(token.split(".")[1])
