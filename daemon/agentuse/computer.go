@@ -62,6 +62,14 @@ type ActiveAgent struct {
 	Since  time.Time `json:"since"`
 }
 
+// processStarted is when this daemon process started.
+var processStarted = time.Now()
+
+// ProcessStarted names this process as /agent-use and /screen report it
+// (`started`): the app's Restart Mewla reads it before and after, a new value
+// being the restart.
+func ProcessStarted() string { return processStarted.UTC().Format(time.RFC3339Nano) }
+
 // ComputerHooks connect the screen, which the daemon owns.
 type ComputerHooks struct {
 	Status       func() ComputerStatus
