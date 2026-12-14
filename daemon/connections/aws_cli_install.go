@@ -166,6 +166,28 @@ func unpackAWSArchive(archive, destination string) error {
 	}
 	return nil
 }
+
+// cloudLaunchLimit bounds one launch of a cloud CLI that only checks it (its
+// version, a skeleton). Each launch has its own: on a small or busy computer
+// (a shared-core VM, an ARM VM under load) one start of the CLI takes seconds,
+// and a budget shared by several launches failed a good install every time.
+var cloudLaunchLimit = 15 * time.Second
+
+// check runs one checking launch of a freshly installed CLI. One that did not
+// answer in time says so, instead of calling the install broken.
+func (a *awsInstaller) check(ctx context.Context, binary string, args ...string) (cloudOutput, error) {
+	launch, cancel := context.WithTimeout(ctx, cloudLaunchLimit)
+	defer cancel()
+	out, err := a.run(launch, binary, args, awsCLI{}.environment())
+	if launch.Err() != nil && ctx.Err() == nil {
+		return out, fmt.Errorf("AWS CLI was installed but did not answer within %s. This computer may be busy; retry.", cloudLaunchLimit)
+	}
+	if err != nil {
+		return out, errAWSInstall
+	}
+	return out, nil
+}
+
 func (a *awsInstaller) install(ctx context.Context, dir string) error {
 	if !awsInstallMu.TryLock() {
 		return errors.New("AWS CLI is already installing. Retry shortly.")
@@ -198,9 +220,10 @@ func (a *awsInstaller) install(ctx context.Context, dir string) error {
 	data, _ := os.ReadFile(filepath.Join(dir, "package.json"))
 	_ = json.Unmarshal(data, &previous)
 	if etag != "" && previous.ETag == etag {
-		check, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		if version, err := cloudExecutableVersion(check, "aws", filepath.Join(dir, "bin", "aws"), a.run, awsCLI{}.environment()); err == nil && version == previous.Version {
+		check, cancel := context.WithTimeout(ctx, cloudLaunchLimit)
+		version, err := cloudExecutableVersion(check, "aws", filepath.Join(dir, "bin", "aws"), a.run, awsCLI{}.environment())
+		cancel()
+		if err == nil && version == previous.Version {
 			return nil
 		}
 	}
@@ -270,18 +293,25 @@ func (a *awsInstaller) install(ctx context.Context, dir string) error {
 	if a.goos == "darwin" {
 		installed = filepath.Join(generation, "aws-cli", "aws")
 	}
-	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	out, e := a.run(checkCtx, installed, []string{"--version"}, env)
-	if e != nil || out.ExitCode != 0 || !validAWSVersion(out.Stdout) {
+	out, e := a.check(ctx, installed, "--version")
+	if e != nil {
+		return e
+	}
+	if out.ExitCode != 0 || !validAWSVersion(out.Stdout) {
 		return errAWSInstall
 	}
 	version := strings.TrimPrefix(awsVersion.FindString(strings.TrimSpace(out.Stdout)), "aws-cli/")
-	if current, err := cloudExecutableVersion(checkCtx, "aws", filepath.Join(dir, "bin", "aws"), a.run, env); err == nil && cloudVersionLess(version, current) {
+	check, cancel := context.WithTimeout(ctx, cloudLaunchLimit)
+	current, err := cloudExecutableVersion(check, "aws", filepath.Join(dir, "bin", "aws"), a.run, env)
+	cancel()
+	if err == nil && cloudVersionLess(version, current) {
 		return errors.New("The AWS download is older than the installed CLI")
 	}
-	out, e = a.run(checkCtx, installed, []string{"sts", "get-caller-identity", "--generate-cli-skeleton", "input"}, env)
-	if e != nil || out.ExitCode != 0 || !strings.HasPrefix(strings.TrimSpace(out.Stdout), "{") {
+	out, e = a.check(ctx, installed, "sts", "get-caller-identity", "--generate-cli-skeleton", "input")
+	if e != nil {
+		return e
+	}
+	if out.ExitCode != 0 || !strings.HasPrefix(strings.TrimSpace(out.Stdout), "{") {
 		return errAWSInstall
 	}
 	if err = ctx.Err(); err != nil {

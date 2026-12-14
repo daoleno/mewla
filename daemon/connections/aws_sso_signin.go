@@ -86,16 +86,20 @@ func awsPortal(address, region string) (string, string, error) {
 	return "", "", errors.New("That is not an AWS access portal URL. It looks like https://d-1234567890.awsapps.com/start")
 }
 
+// awsConfigUndo is the config before and after Mewla added a section to it.
+type awsConfigUndo struct{ before, after []byte }
+
 // ensureAWSSSOSession returns the sso-session for a portal, adding one to the
-// config when none names it. The scope makes its token renew by itself.
-func (m *Manager) ensureAWSSSOSession(startURL, region string) (string, error) {
+// config when none names it (then also how to take it back). The scope makes
+// its token renew by itself.
+func (m *Manager) ensureAWSSSOSession(startURL, region string) (string, *awsConfigUndo, error) {
 	config, _, err := m.cloud.profileFiles()
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	raw, err := readOptional(config)
 	if err != nil {
-		return "", errors.New("AWS config could not be read")
+		return "", nil, errors.New("AWS config could not be read")
 	}
 	sessions := awsSSOSessions(raw)
 	names := make([]string, 0, len(sessions))
@@ -104,8 +108,8 @@ func (m *Manager) ensureAWSSSOSession(startURL, region string) (string, error) {
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		if strings.TrimRight(sessions[name]["sso_start_url"], "/") == strings.TrimRight(startURL, "/") {
-			return name, nil
+		if strings.TrimRight(sessions[name]["sso_start_url"], "/") == strings.TrimRight(startURL, "/") && sessions[name]["sso_region"] == region {
+			return name, nil, nil
 		}
 	}
 	u, _ := url.Parse(startURL)
@@ -116,9 +120,57 @@ func (m *Manager) ensureAWSSSOSession(startURL, region string) (string, error) {
 	}
 	block := fmt.Sprintf("[sso-session %s]\nsso_start_url = %s\nsso_region = %s\nsso_registration_scopes = sso:account:access\n", name, startURL, region)
 	if err := m.appendAWSConfig(config, raw, block); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return name, nil
+	after, _ := readOptional(config)
+	return name, &awsConfigUndo{before: raw, after: after}, nil
+}
+
+// undoAWSConfig puts the config back as it was before Mewla's addition, unless
+// it changed since.
+func (m *Manager) undoAWSConfig(undo *awsConfigUndo) {
+	config, _, err := m.cloud.profileFiles()
+	if err != nil || undo == nil {
+		return
+	}
+	if current, err := readOptional(config); err != nil || !bytes.Equal(current, undo.after) {
+		return
+	}
+	if len(undo.before) == 0 {
+		_ = os.Remove(config)
+		return
+	}
+	_ = atomicfile.Write(config, undo.before, 0600)
+}
+
+// awsPortalAgain is an Identity Center sign-in whose CLI could not start: the
+// card asks for the access portal again (or No access portal), saying why. A
+// portal the person just named and that never signed in is not kept, so the
+// next Add account does not go back to it.
+func (m *Manager) awsPortalAgain(f *connectFlow, cause error) {
+	m.undoAWSConfig(f.ssoUndo)
+	f.ssoUndo = nil
+	if f.cli != nil {
+		f.cli.cancel()
+	}
+	f.cli = nil
+	f.ssoSession = ""
+	f.PortalRequired = true
+	f.InstallRequired, f.InstallManual, f.InstallFailed, f.Installing = false, false, false, false
+	f.AuthorizationURL, f.UserCode, f.CodeRequired, f.AddressRequired = "", "", false, false
+	f.Message = strings.TrimRight(cause.Error(), ". ") + ". Check the portal URL and its Region, or choose No access portal."
+}
+
+// launchAWSSSO starts an Identity Center sign-in. One that cannot start asks
+// for the portal again instead of ending the card.
+func (m *Manager) launchAWSSSO(ctx context.Context, f *connectFlow) {
+	if err := m.launchCloudLogin(ctx, f); err != nil {
+		m.awsPortalAgain(f, err)
+		return
+	}
+	if f.UserCode != "" {
+		f.ssoUndo = nil
+	}
 }
 
 // appendAWSConfig adds sections to the config after a backup, refusing when the

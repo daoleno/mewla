@@ -197,10 +197,12 @@ turn one on or start a sign-in, Mewla only reads profile names from `~/.aws`.
 **Add an account.** With IAM Identity Center, Mewla uses the access portal in
 your AWS config, or asks for its URL (and Region for a `d-….awsapps.com`
 portal). Tap **Copy and open AWS**, approve the code on any device, and Mewla
-writes a profile for each account and role you may use. Without Identity
-Center, choose **No access portal**: Mewla runs `aws login`; sign in on any
-device and paste the code AWS shows. **Sign in again** on a card uses that
-profile's own kind of sign-in.
+writes a profile for each account and role you may use. A portal AWS refuses
+(a typo, or the wrong Region) is not kept: the card asks again and shows AWS's
+reason. Without Identity Center, choose **No access portal**: Mewla runs
+`aws login`; sign in on any device and paste the code AWS shows. **Sign in
+again** on a card uses that profile's own kind of sign-in. All of this works on
+a computer without a desktop or browser, such as a cloud VM.
 
 **When a sign-in fails.** AWS and Google Cloud sign in through their CLIs on the
 computer, which never needs a browser of its own. A CLI that fails, gives no
@@ -235,8 +237,9 @@ shared, and removes that profile from the CLI too. Turning a profile off only
 stops agents using it.
 
 **The CLI.** Mewla installs and updates its own official AWS CLI in its state
-directory, without sudo, the first time you use AWS. On Windows, or if that
-fails, it uses an AWS CLI 2.32 or later you install. `mewla aws --version`
+directory, without sudo, the first time you use AWS, on x86-64 and ARM Linux and
+on macOS. On Windows, or if that fails, it uses an AWS CLI 2.32 or later you
+install. `mewla aws --version`
 shows which one runs.
 
 ## Google Cloud

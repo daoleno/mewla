@@ -203,7 +203,7 @@ func (c *cloudRuntime) info(id string) *CLIInfo {
 	if err != nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), cloudLaunchLimit)
 	defer cancel()
 	version, err := cloudExecutableVersion(ctx, id, binary, runCloudProcess, c.providers[id].environment())
 	if err != nil {

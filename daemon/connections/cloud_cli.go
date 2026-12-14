@@ -95,7 +95,7 @@ func (c *cloudRuntime) resolveExecutableLease(id string) (string, *os.File, erro
 		if provider, ok := p.(interface {
 			validateExecutable(context.Context, string) error
 		}); ok {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), cloudLaunchLimit)
 			defer cancel()
 			return provider.validateExecutable(ctx, path) == nil
 		}

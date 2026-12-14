@@ -184,7 +184,9 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 			// Re-resolve PATH and vendor install locations on every attempt. Manual
 			// installation and a recovered installation need no daemon restart.
 			if _, err := m.cloud.executable(f.Integration); err == nil {
-				if err = m.launchCloudLogin(ctx, f); err != nil {
+				if f.ssoAdd {
+					m.launchAWSSSO(ctx, f)
+				} else if err = m.launchCloudLogin(ctx, f); err != nil {
 					return Response{}, err
 				}
 				return flowResult(f), nil
@@ -241,7 +243,9 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 				return flowResult(f), nil
 			}
 			f.Message = ""
-			if err := m.launchCloudLogin(ctx, f); err != nil {
+			if f.ssoAdd {
+				m.launchAWSSSO(ctx, f)
+			} else if err := m.launchCloudLogin(ctx, f); err != nil {
 				return Response{}, err
 			}
 		default:
@@ -289,6 +293,12 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 	}
 	select {
 	case <-f.cli.done:
+		if f.cli.err != nil && f.ssoAdd && f.UserCode == "" {
+			// It ended before giving a code: the portal is asked for again.
+			said := cloudSaid(f.cli.output.String())
+			m.awsPortalAgain(f, errors.New("The AWS CLI could not start sign-in. It said: "+firstNonEmpty(said, "nothing")))
+			return flowResult(f), nil
+		}
 		if f.cli.err != nil {
 			f.Status = "failed"
 			f.AuthorizationURL = ""
@@ -309,9 +319,21 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 			}
 			f.profile = profile
 		}
+		// Only the profile this sign-in connects is checked now. Every
+		// profile of an organization's accounts, a few CLI launches each,
+		// outlasted the request (20 s) and failed a sign-in the person had
+		// approved; the background checks the rest.
 		delete(m.cloud.checked, f.profile)
-		if err := p.syncProfiles(m, ctx, true); err != nil {
+		m.cloudOnly = f.profile
+		err := p.syncProfiles(m, ctx, true)
+		m.cloudOnly = ""
+		if err != nil {
 			return Response{}, err
+		}
+		if m.snapshots != nil {
+			m.snapshots.mu.Lock()
+			delete(m.snapshots.checked, f.Integration)
+			m.snapshots.mu.Unlock()
 		}
 		r := p.profileRecord(m, f.profile)
 		if r == nil || r.Account.Status != "connected" {
@@ -586,7 +608,7 @@ func (m *Manager) startAWSSSO(ctx context.Context, in *Input) (Response, error) 
 		if err != nil {
 			return Response{}, err
 		}
-		if f.ssoSession, err = m.ensureAWSSSOSession(startURL, region); err != nil {
+		if f.ssoSession, f.ssoUndo, err = m.ensureAWSSSOSession(startURL, region); err != nil {
 			return Response{}, err
 		}
 	} else {
@@ -598,13 +620,24 @@ func (m *Manager) startAWSSSO(ctx context.Context, in *Input) (Response, error) 
 		if err != nil {
 			return Response{}, errors.New("AWS config could not be read")
 		}
+		// A session some profile signs in with has signed in before; one no
+		// profile uses may be a portal that never worked.
+		used := map[string]bool{}
+		for _, fields := range awsSections(raw, true) {
+			used[fields["sso_session"]] = true
+		}
 		names := []string{}
 		for name, fields := range awsSSOSessions(raw) {
 			if fields["sso_start_url"] != "" {
 				names = append(names, name)
 			}
 		}
-		sort.Strings(names)
+		sort.SliceStable(names, func(i, j int) bool {
+			if used[names[i]] != used[names[j]] {
+				return used[names[i]]
+			}
+			return names[i] < names[j]
+		})
 		if len(names) == 0 {
 			f.PortalRequired = true
 			m.connectFlows[f.ID] = f
@@ -620,9 +653,6 @@ func (m *Manager) startAWSSSO(ctx context.Context, in *Input) (Response, error) 
 		}
 		return flowResult(f), nil
 	}
-	if err := m.launchCloudLogin(ctx, f); err != nil {
-		delete(m.connectFlows, f.ID)
-		return Response{}, err
-	}
+	m.launchAWSSSO(ctx, f)
 	return flowResult(f), nil
 }

@@ -618,6 +618,30 @@ describe("AWS accounts last as long as the organization allows (owner 11-17: AWS
     expect(c.asked.filter((r) => r.action === "connect_start").at(-1)?.input).toEqual({ integration: "aws", aws_login: true });
   });
 
+  test("a portal AWS refuses comes back to the portal card with AWS's reason, and No access portal is still there (12-14)", async () => {
+    const reason = "The AWS CLI could not start sign-in. It said: error_description: Invalid request. Check the portal URL and its Region, or choose No access portal.";
+    const c = computer({ name: "extensions-service", id: "aws" }, (request) => {
+      if (request.action === "list") return { catalog: awsCatalog, accounts: [] };
+      const input = request.input as Record<string, unknown> | undefined;
+      if (request.action === "connect_start" && input?.sso_start_url) return { flow: { id: "p2", integration: "aws", status: "waiting", portal_required: true, message: reason, expires: expires() } };
+      if (request.action === "connect_start" && input?.aws_login) return { flow: { id: "p3", integration: "aws", status: "waiting", code_required: true, authorization_url: "https://us-east-1.signin.aws.amazon.com/v1/authorize?state=s", expires: expires() } };
+      if (request.action === "connect_start") return { flow: { id: "p1", integration: "aws", status: "waiting", portal_required: true, expires: expires() } };
+      if (request.action === "connect_status" && request.flow_id === "p3") return { flow: { id: "p3", integration: "aws", status: "waiting", code_required: true, authorization_url: "https://us-east-1.signin.aws.amazon.com/v1/authorize?state=s", expires: expires() } };
+      return { flow: { id: request.flow_id, integration: "aws", status: "cancelled", expires: expires() } };
+    });
+    const app = await open(HARNESS, c.options);
+    await pressWhenEnabled(app, "id:service-connect");
+    await app.waitFor("id:aws-portal-card");
+    expect(app.texts()).not.toContain(reason);
+    await app.type("id:aws-portal-url", "https://d-0000000000.awsapps.com/start");
+    await pressWhenEnabled(app, "id:aws-portal-continue");
+    await app.waitUntil(() => app.texts().includes(reason));
+    expect(app.shows("id:aws-portal-url")).toBe(true);
+    await pressWhenEnabled(app, "id:aws-login-instead");
+    await app.waitFor("id:sign-in-code");
+    expect(c.asked.filter((r) => r.action === "connect_start").at(-1)?.input).toEqual({ integration: "aws", aws_login: true });
+  });
+
   test("an Identity Center profile shows when its sign-in really ends, and its length is set once from Identity Center's choices", async () => {
     const at = new Date(Date.now() - 3_600_000).toISOString();
     const profile = { id: "aws:prod", integration: "aws", name: "prod", profile: "prod", profile_kind: "SSO", profile_status: "valid", profile_signed_in_at: at, identity: "", enabled: true, status: "connected", history: [] };

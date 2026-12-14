@@ -76,6 +76,9 @@ type connectFlow struct {
 	// ssoAdd: it adds profiles for the accounts it may use.
 	ssoSession string
 	ssoAdd     bool
+	// ssoUndo takes back the sso-session this sign-in added to the config,
+	// while its sign-in has not started.
+	ssoUndo *awsConfigUndo
 	// jobCancel stops a background job the flow runs (Tailscale's browser).
 	jobCancel context.CancelFunc
 	dryRun    bool

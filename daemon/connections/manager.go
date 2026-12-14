@@ -77,6 +77,9 @@ type Manager struct {
 	// cloudLocal: a cloud nobody has used yet. Its profile sync reads the
 	// local config files and nothing else.
 	cloudLocal bool
+	// cloudOnly: the one AWS profile a sync checks (a sign-in that just
+	// finished); the others are checked in the background.
+	cloudOnly string
 
 	mu             sync.Mutex // mutations and invocation are linearized; revoke waits for an in-flight call
 	path           string
