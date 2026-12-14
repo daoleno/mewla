@@ -1531,3 +1531,9 @@ func (e delegatedAdmissionEvidence) matchesPayload(digest string) bool {
 // so nothing more was sent and no Enter chose an option. Without an Enter the
 // agent submitted nothing; Mewla waits for its input again.
 var errPasteNotSubmitted = fmt.Errorf("%w: the agent shows a picker; no Enter sent, nothing submitted", ErrWorkerInputNotReady)
+
+// errPasteScreenUnread: an agent that can show a picker had its screen
+// unreadable just before the first byte or at the last look before the submit
+// key, so whether a picker is up is unknown: nothing more was sent and no
+// Enter pressed. Mewla waits for its input again.
+var errPasteScreenUnread = fmt.Errorf("%w: the agent's screen could not be read; no Enter sent, nothing submitted", ErrWorkerInputNotReady)

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/sessionhost"
 )
 
 // fakeComposerSource is an agent with a composer: it asks for bracketed
@@ -28,6 +30,28 @@ import (
 	"os"
 	"strings"
 )
+
+// gateScreen is the gate FAKE_GATE names, drawn as Codex 0.172 draws it:
+// "trust" (default), "restricted", "second" (the selection on its second
+// option), "narrow" (wrapped at 44 columns); "-partial" leaves out its last
+// row, as a frame read before Codex drew it.
+func gateScreen() string {
+	kind, partial := strings.CutSuffix(os.Getenv("FAKE_GATE"), "-partial")
+	body := "  Trust this folder? Your trust decision will be saved.\r\n\r\n› 1. Trust and continue\r\n  2. Back to Agent Command Center\r\n"
+	switch kind {
+	case "restricted":
+		body = "  Config, hooks, and exec policies from untrusted folders stay disabled.\r\n  Opening will not change saved trust.\r\n\r\n› 1. Open restricted\r\n  2. Back to Agent Command Center\r\n"
+	case "second":
+		body = "  Trust this folder? Your trust decision will be saved.\r\n\r\n  1. Trust and continue\r\n› 2. Back to Agent Command Center\r\n"
+	case "narrow":
+		body = "  Trust this folder? Codex can read, edit,\r\n  and run files here. Your trust decision\r\n  will be saved.\r\n\r\n› 1. Trust and continue\r\n  2. Back to Agent Command Center\r\n"
+	}
+	screen := "  Folder access\r\n  /work\r\n\r\n" + body
+	if !partial {
+		screen += "\r\n  enter continue · esc back\r\n"
+	}
+	return screen
+}
 
 func main() {
 	record, _ := os.OpenFile(os.Args[1], os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
@@ -59,7 +83,7 @@ func main() {
 					inPaste = false
 					if !gate {
 						gate = true
-						fmt.Print("\x1b[2J\x1b[H  Folder access\r\n  /work\r\n\r\n  Trust this folder? Your trust decision will be saved.\r\n\r\n› 1. Trust and continue\r\n  2. Back to Agent Command Center\r\n\r\n  enter continue · esc back\r\n")
+						fmt.Print("\x1b[2J\x1b[H" + gateScreen())
 					}
 					continue
 				}
@@ -210,17 +234,24 @@ func startFakeComposer(t *testing.T, bin string, extraEnv ...string) (*hostHarne
 func TestHostPasteNeverPressesEnterOnAPickerThatTookTheScreen(t *testing.T) {
 	bin := buildFakeComposer(t)
 	for _, test := range []struct {
-		name, payload string
-		pickerFirst   bool
+		name, payload, gate string
+		pickerFirst         bool
 	}{
 		{name: "the paste brings the picker up", payload: "You are Brain inside Mewla. 1 2 3"},
 		{name: "the composer already ends with the payload", payload: "anything"},
 		{name: "the picker ends with the payload", payload: "Center"},
 		{name: "the picker is already up and ends with the payload", payload: "Center", pickerFirst: true},
 		{name: "the picker is already up", payload: "again", pickerFirst: true},
+		// REVIEW-addfc2f95: the gate read before its footer row was drawn.
+		{name: "a gate without its footer yet", payload: "check draft", gate: "trust-partial"},
+		{name: "a gate without its footer yet, already up", payload: "Center", gate: "trust-partial", pickerFirst: true},
+		{name: "the restricted gate", payload: "check draft", gate: "restricted"},
+		{name: "the restricted gate without its footer yet", payload: "check draft", gate: "restricted-partial"},
+		{name: "the selection on the second option", payload: "check draft", gate: "second-partial"},
+		{name: "a narrow gate", payload: "check draft", gate: "narrow-partial"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			h, id, record := startFakeComposer(t, bin, "FAKE_PICKER=1")
+			h, id, record := startFakeComposer(t, bin, "FAKE_PICKER=1", "FAKE_GATE="+test.gate)
 			adapter := sessionInputProviderForCommand("codex")
 			adapter.settle = 1500 * time.Millisecond
 			io := h.w.sessions().inputIO()
@@ -238,7 +269,7 @@ func TestHostPasteNeverPressesEnterOnAPickerThatTookTheScreen(t *testing.T) {
 				t.Fatal("with the picker already up the attempt reached its first byte")
 			}
 			time.Sleep(300 * time.Millisecond)
-			if !strings.Contains(hostScreen(h.w, id), "Trust and continue") {
+			if !strings.Contains(hostScreen(h.w, id), "Back to Agent Command Center") {
 				t.Fatalf("the picker is gone:\n%s", hostScreen(h.w, id))
 			}
 			if got := records(t, record); len(got) != 0 {
@@ -306,6 +337,55 @@ func TestHostPasteSubmitsEveryDraftOnce(t *testing.T) {
 				if strings.ReplaceAll(got[i], "\r", "\n") != payload {
 					t.Fatalf("submit #%d = %q, want %q", i, got[i], payload)
 				}
+			}
+		})
+	}
+}
+
+// A screen that cannot be read may hide a picker: an attempt whose screen
+// stays unreadable before its first byte sends nothing, and one whose screen
+// stays unreadable at the last look gets no Enter (its paste stays a draft).
+// A read that fails now and then does not stop a message.
+func TestHostPasteNeverPressesEnterOnAScreenItCannotRead(t *testing.T) {
+	bin := buildFakeComposer(t)
+	for _, test := range []struct {
+		name      string
+		readsOK   int  // reads that succeed before every read fails
+		alternate bool // every other read fails
+		submitted bool
+	}{
+		{name: "unreadable before the first byte"},
+		{name: "unreadable after the paste", readsOK: 2},
+		{name: "every other read fails", alternate: true, submitted: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h, id, record := startFakeComposer(t, bin, "FAKE_SILENT=1")
+			adapter := sessionInputProviderForCommand("codex")
+			adapter.settle = 500 * time.Millisecond
+			io := h.w.sessions().inputIO().(hostInputIO)
+			reads := 0
+			io.capture = func(params sessionhost.CaptureParams) (sessionhost.Capture, error) {
+				reads++
+				if (test.alternate && reads%2 == 0) || (!test.alternate && reads > test.readsOK) {
+					return sessionhost.Capture{}, errors.New("capture failed")
+				}
+				return io.b.capture(params)
+			}
+			before := false
+			started, err := io.submitPaste(id, "Please reply briefly MKR-unread-END", adapter, func() error { before = true; return nil })
+			time.Sleep(300 * time.Millisecond)
+			got := records(t, record)
+			if test.submitted {
+				if !started || err != nil || len(got) != 1 {
+					t.Fatalf("submitPaste = %v, %v, recorded %q; want one submit", started, err, got)
+				}
+				return
+			}
+			if started || !errors.Is(err, errPasteScreenUnread) || len(got) != 0 {
+				t.Fatalf("submitPaste = %v, %v, recorded %q; want no Enter, screen unread", started, err, got)
+			}
+			if test.readsOK == 0 && before {
+				t.Fatal("an unreadable screen reached the first byte")
 			}
 		})
 	}

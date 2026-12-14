@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/daoleno/mewla/daemon/agysession"
+	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
@@ -255,6 +256,9 @@ func isCodexStartupReady(content string) bool {
 	if gate := codexGateRowRe.FindAllStringIndex(normalized, -1); len(gate) > 0 && gate[len(gate)-1][0] >= epoch {
 		return false
 	}
+	if classifier.CodexFolderGatePending(normalized) {
+		return false
+	}
 	for _, blocked := range []string{
 		"update available",
 		"update now",
@@ -292,20 +296,11 @@ var codexFooterRowRe = lazyre.New(`(?i)\s·\s|\?\s+for\s+shortcuts|\bcontext\s+l
 var codexGateRowRe = lazyre.New(`(?im)^[\t \x{00A0}]*(?:folder access|enter continue\s*·\s*esc back)[\t \x{00A0}]*$`)
 
 // codexPickerShown reports that a screen shows one of Codex's folder gates
-// ("Trust this folder?", "Open restricted") in place of its composer: a gate
-// row is drawn below the last "›" row (the gate's selected option, or a stale
-// composer the gate came up under), or there is no "›" row and a gate row is
-// on the screen. Only the gate's own rows tell it: its numbered options are
-// drawn exactly as a draft "1. …" over "2. …" in the composer, which must
-// still be sent.
+// ("Trust this folder?", "Open restricted") still waiting for its answer, in
+// place of the composer, whole or partly drawn (classifier.CodexFolderGatePending).
+// A numbered draft is not one: the gate's options are drawn the same way.
 func codexPickerShown(screen string) bool {
-	normalized := strings.ReplaceAll(screen, "\r\n", "\n")
-	last := -1
-	if rows := codexComposerReadyRe.FindAllStringIndex(normalized, -1); len(rows) > 0 {
-		last = rows[len(rows)-1][0]
-	}
-	gate := codexGateRowRe.FindAllStringIndex(normalized, -1)
-	return len(gate) > 0 && gate[len(gate)-1][0] > last
+	return classifier.CodexFolderGatePending(strings.ReplaceAll(screen, "\r\n", "\n"))
 }
 
 // codexPickerOptionRe is a numbered option of one of Codex's pickers (trust,

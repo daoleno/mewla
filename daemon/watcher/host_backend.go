@@ -670,7 +670,11 @@ func (b *hostBackend) inputIO() sessionInputIO { return hostInputIO{b: b} }
 
 // hostInputIO is the Session input surface on the host: one input script per
 // submission, and the receipt ledger kept as the Session's data.
-type hostInputIO struct{ b *hostBackend }
+type hostInputIO struct {
+	b *hostBackend
+	// capture reads a Session's screen; nil is b.capture. Tests make it fail.
+	capture func(sessionhost.CaptureParams) (sessionhost.Capture, error)
+}
 
 func (io hostInputIO) pane(sessionID string) sessionInputPane {
 	if !io.b.validID(sessionID) {
@@ -732,7 +736,8 @@ const pasteAfterClear = 50 * time.Millisecond
 // An agent that can tell its pickers (adapter.picker) has the screen read for
 // one before the first byte and again just before the submit key, whatever the
 // draft shows: a picker outranks any draft match, and while one shows nothing
-// more is sent (errPasteNotSubmitted). 0.4.76 pressed Enter on Codex's "Trust
+// more is sent (errPasteNotSubmitted); nor while its screen cannot be read
+// (errPasteScreenUnread). 0.4.76 pressed Enter on Codex's "Trust
 // this folder?", which had come up after the composer was read as ready, and
 // so saved the person's trust (#131).
 func (io hostInputIO) submitPaste(paneID, payload string, adapter sessionInputProvider, beforeStart func() error) (bool, error) {
@@ -746,9 +751,16 @@ func (io hostInputIO) submitPaste(paneID, payload string, adapter sessionInputPr
 		steps = pasteSteps(payload, adapter)
 		drawnBefore = adapter.shown != nil && io.pasteShown(paneID, payload, adapter)
 		// Before beforeStart, which records the transport as started: a
-		// picker already up leaves no trace of this attempt.
-		if io.pickerShown(paneID, adapter) {
-			return false, errPasteNotSubmitted
+		// picker already up, or a screen that cannot be read for one, leaves
+		// no trace of this attempt.
+		if adapter.picker != nil {
+			screen, ok := io.readScreen(paneID)
+			if !ok {
+				return false, errPasteScreenUnread
+			}
+			if adapter.picker(screen.Text) {
+				return false, errPasteNotSubmitted
+			}
 		}
 	}
 	if beforeStart != nil {
@@ -770,13 +782,23 @@ func (io hostInputIO) submitPaste(paneID, payload string, adapter sessionInputPr
 	// paste is looked for, so a picker whose text ends like the payload
 	// ("Back to Agent Command Center" for "Center") is never taken for it.
 	// A paste never drawn still gets its key at the cap (Codex can hold one
-	// until the next key).
+	// until the next key), but only after a screen that was read and shows no
+	// picker: a screen that cannot be read at the cap gets no Enter, and the
+	// paste stays an unsubmitted draft.
 	for deadline := time.Now().Add(adapter.settle); ; time.Sleep(pasteShownPoll) {
 		screen, ok := io.screen(paneID)
 		if ok && adapter.picker != nil && adapter.picker(screen.Text) {
 			return false, errPasteNotSubmitted
 		}
 		if !time.Now().Before(deadline) {
+			if !ok && adapter.picker != nil {
+				if screen, ok = io.readScreen(paneID); !ok {
+					return false, errPasteScreenUnread
+				}
+				if adapter.picker(screen.Text) {
+					return false, errPasteNotSubmitted
+				}
+			}
 			break
 		}
 		if !drawnBefore && ok && adapter.shown != nil && io.shownOn(screen, payload, adapter) {
@@ -792,18 +814,27 @@ func (io hostInputIO) submitPaste(paneID, payload string, adapter sessionInputPr
 // screen reads the Session's visible screen; ok is false when it cannot be
 // read.
 func (io hostInputIO) screen(paneID string) (sessionhost.Capture, bool) {
-	capture, err := io.b.capture(sessionhost.CaptureParams{ID: paneID, Scope: sessionhost.ScopeScreen, Trim: true})
+	read := io.capture
+	if read == nil {
+		read = io.b.capture
+	}
+	capture, err := read(sessionhost.CaptureParams{ID: paneID, Scope: sessionhost.ScopeScreen, Trim: true})
 	return capture, err == nil
 }
 
-// pickerShown: the adapter can tell a picker and the Session's screen shows
-// one. A screen that cannot be read shows none: the input goes as it did.
-func (io hostInputIO) pickerShown(paneID string, adapter sessionInputProvider) bool {
-	if adapter.picker == nil {
-		return false
+// screenReads bounds readScreen: a screen that cannot be read this many
+// times in a row is taken as unreadable.
+const screenReads = 3
+
+// readScreen is screen, read again (a poll apart) when a read fails.
+func (io hostInputIO) readScreen(paneID string) (sessionhost.Capture, bool) {
+	for attempt := 1; ; attempt++ {
+		screen, ok := io.screen(paneID)
+		if ok || attempt == screenReads {
+			return screen, ok
+		}
+		time.Sleep(pasteShownPoll)
 	}
-	screen, ok := io.screen(paneID)
-	return ok && adapter.picker(screen.Text)
 }
 
 // pasteShown: the Session's screen shows payload taken as a paste.
