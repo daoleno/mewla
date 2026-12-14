@@ -97,7 +97,11 @@ func TestAWSAddAccountUsesIdentityCenterWhenTheConfigHasIt(t *testing.T) {
 	if result.Account.Profile != "identity-admin-accountfullaccessrole" || !result.Account.Enabled {
 		t.Fatalf("connected %+v", result.Account)
 	}
-	// The sign-in is the session's: both profiles know when it started.
+	// The sign-in is the session's: both profiles know when it started. (The
+	// session's other profiles are being checked in the background: read
+	// under the lock.)
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	for _, name := range []string{"prod-prodadmin", "identity-admin-accountfullaccessrole"} {
 		r := m.awsProfileRecord(name)
 		if r == nil || r.CLI.SignInAt == nil || r.CLI.SignInAt.Before(start.Add(-5*time.Second)) || r.Account.ProfileSignedInAt == nil {

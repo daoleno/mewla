@@ -258,6 +258,12 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 		}
 	}
 	if endStuckCloudLogin(f) {
+		if f.ssoAdd {
+			// A portal that gave no code in time (AWS unreachable from here,
+			// a portal that does not answer) asks for the portal again too.
+			f.Status = "waiting"
+			m.awsPortalAgain(f, errors.New(f.Message))
+		}
 		return flowResult(f), nil
 	}
 	// A device code is approved on the service's page; nothing is pasted back.
@@ -330,10 +336,18 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 		if err != nil {
 			return Response{}, err
 		}
-		if m.snapshots != nil {
+		if m.snapshots != nil && f.ssoSession != "" {
+			// The rest of the sso-session is checked now, in the background:
+			// its other profiles show they are signed in again.
+			for _, other := range m.records {
+				if other.Account.Integration == "aws" && other.CLI != nil && other.CLI.SSOSession == f.ssoSession {
+					delete(m.cloud.checked, other.CLI.Profile)
+				}
+			}
 			m.snapshots.mu.Lock()
 			delete(m.snapshots.checked, f.Integration)
 			m.snapshots.mu.Unlock()
+			m.refreshCloudProfiles()
 		}
 		r := p.profileRecord(m, f.profile)
 		if r == nil || r.Account.Status != "connected" {

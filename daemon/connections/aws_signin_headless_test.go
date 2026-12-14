@@ -108,6 +108,8 @@ func TestAWSSignInChecksOnlyTheProfileItConnects(t *testing.T) {
 	script, approved, _ := fakeSSOLogin(t, config, "first")
 	m.cloud.providers["aws"] = testAWSCLI{path: script}
 	fakePortal(t, m)
+	// What this request checks, not the background pass it starts afterwards.
+	m.snapshots.cancel()
 	var mu sync.Mutex
 	checked := map[string]int{}
 	m.cloud.run = func(_ context.Context, _ string, args, _ []string) (cloudOutput, error) {
@@ -180,5 +182,77 @@ func TestAWSInstallOnASlowComputerIsKept(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "bin", "aws")); err != nil {
 		t.Fatal("the install was not activated")
+	}
+}
+
+// A portal that gives no code (AWS's sign-in endpoint unreachable from this
+// computer, a portal that never answers) also asks for the portal again and is
+// not kept, instead of a card that fails the same way on every Try again.
+func TestAWSPortalThatGivesNoCodeAsksAgain(t *testing.T) {
+	shortCloudLimits(t, 300*time.Millisecond, time.Minute)
+	m, config, _, _ := testCloudManager(t)
+	os.WriteFile(config, nil, 0600)
+	m.cloud.providers["aws"] = testAWSCLI{path: writeScript(t, "aws", "#!/bin/sh\necho 'Connecting to oidc.us-east-1.amazonaws.com' >&2\nsleep 30\n")}
+	f := mustHandle(t, m, Request{Action: "connect_start", Input: &Input{Integration: "aws", SSOStartURL: "https://d-1234567890.awsapps.com/start", SSORegion: "ap-southeast-1"}}).Flow
+	deadline := time.Now().Add(5 * time.Second)
+	for !f.PortalRequired && f.Status == "waiting" && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+		f = mustHandle(t, m, Request{Action: "connect_status", FlowID: f.ID}).Flow
+	}
+	if f.Status != "waiting" || !f.PortalRequired || !strings.Contains(f.Message, "oidc.us-east-1") {
+		t.Fatalf("a portal that gave no code = %+v", f)
+	}
+	if raw, _ := os.ReadFile(config); len(raw) != 0 {
+		t.Fatalf("the portal was kept: %q", raw)
+	}
+}
+
+// Signing in again renews the whole sso-session: the other turned-on profiles
+// of that session show they are signed in again soon after, with no list in
+// between (they are checked in the background, not in the sign-in's request).
+func TestAWSSignInAgainRenewsTheSessionsOtherProfiles(t *testing.T) {
+	m, config, _, _ := testCloudManager(t)
+	os.WriteFile(config, []byte("[sso-session work]\nsso_start_url = https://d-1234567890.awsapps.com/start\nsso_region = us-east-1\n[profile a]\nsso_session = work\nsso_account_id = 111111111111\nsso_role_name = Dev\n[profile b]\nsso_session = work\nsso_account_id = 222222222222\nsso_role_name = Dev\n"), 0600)
+	valid := filepath.Join(t.TempDir(), "valid")
+	m.cloud.run = func(_ context.Context, _ string, args, _ []string) (cloudOutput, error) {
+		if args[0] != "sts" {
+			return cloudOutput{ExitCode: 1}, nil
+		}
+		if _, err := os.Stat(valid); err != nil {
+			return cloudOutput{ExitCode: 255, Stderr: "Error when retrieving token from sso: Token has expired and refresh failed"}, nil
+		}
+		return cloudOutput{Stdout: `{"Account":"111111111111","Arn":"arn:aws:sts::111111111111:assumed-role/Dev/p","UserId":"x"}`}, nil
+	}
+	m.mu.Lock()
+	if err := m.syncAWSProfiles(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a", "b"} {
+		r := m.awsProfileRecord(name)
+		r.Account.Enabled = true
+		if r.Account.ProfileStatus != "expired" {
+			t.Fatalf("%s = %s", name, r.Account.ProfileStatus)
+		}
+	}
+	id := m.awsProfileRecord("a").Account.ID
+	m.mu.Unlock()
+	m.cloud.providers["aws"] = testAWSCLI{path: writeScript(t, "aws", "#!/bin/sh\nprintf '%s\\n' 'Then enter the code:' '' 'ABCD-EFGH' '' 'https://us-east-1.signin.aws/platform/authorize?request_uri=x'\nsleep 0.3\ntouch '"+valid+"'\n")}
+	f := mustHandle(t, m, Request{Action: "connect_start", Input: &Input{Integration: "aws", AccountID: id}}).Flow
+	<-m.connectFlows[f.ID].cli.done
+	if got := mustHandle(t, m, Request{Action: "connect_status", FlowID: f.ID}).Flow; got.Status != "connected" {
+		t.Fatalf("sign in again = %+v", got)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		m.mu.Lock()
+		status := m.awsProfileRecord("b").Account.ProfileStatus
+		m.mu.Unlock()
+		if status == "valid" {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the session's other profile still says %s", status)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
