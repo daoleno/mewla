@@ -30,6 +30,18 @@ type ActionInspector interface {
 	InspectScheduledAction(context.Context, Item, Run) (status Status, result, failure string, known bool)
 }
 
+// ActionWorkWatcher is implemented by a runner that can tell when the Work
+// Brain keeps for a run was closed while the run still goes.
+type ActionWorkWatcher interface {
+	ScheduledActionWorkClosed(Item, Run) (why string, closed bool)
+}
+
+// ActionStopper is implemented by a runner that can end a run's agent, working
+// or not, when the run is over or cancelled.
+type ActionStopper interface {
+	StopScheduledAction(Item, Run) error
+}
+
 // ActionOutcomeReader is implemented by a runner whose agent may state how a
 // completed run went (Run.Outcome): read when the run completes.
 type ActionOutcomeReader interface {
@@ -569,6 +581,8 @@ func (s *Scheduler) reconcile(ctx context.Context, item Item) {
 		return
 	}
 	switch status {
+	case StatusRunning:
+		s.endOverdueRun(item, *active)
 	case StatusCompleted:
 		outcome := ""
 		if reader, ok := s.runner.(ActionOutcomeReader); ok {
@@ -582,6 +596,63 @@ func (s *Scheduler) reconcile(ctx context.Context, item Item) {
 		}
 		s.finish(item, *active, "", failure)
 	}
+}
+
+// endOverdueRun ends a run that nothing is waiting on any more though its agent
+// lives: its Work was closed under it, or it has run past the latest it could
+// still be useful (heldDeadline). Its Session is stopped, which the run's
+// agent cannot be left to do, and the run fails saying why, which Chat shows.
+func (s *Scheduler) endOverdueRun(item Item, run Run) {
+	failure := ""
+	if watcher, ok := s.runner.(ActionWorkWatcher); ok {
+		if why, closed := watcher.ScheduledActionWorkClosed(item, run); closed {
+			failure = why
+		}
+	}
+	if failure == "" {
+		deadline := heldDeadline(item, run)
+		if s.now().Before(deadline) {
+			return
+		}
+		failure = fmt.Sprintf("Still running at %s, the latest this run could still be useful, so it was stopped.",
+			deadline.In(mustLocation(item.Timezone)).Format("Jan 2 15:04"))
+	}
+	s.stopRun(item, run)
+	s.finish(item, run, "", failure)
+}
+
+// stopRun ends the run's agent Session, reporting one that would not stop.
+func (s *Scheduler) stopRun(item Item, run Run) {
+	stopper, ok := s.runner.(ActionStopper)
+	if !ok {
+		return
+	}
+	err := stopper.StopScheduledAction(item, run)
+	s.note("calendar stop-run "+item.ID, err)
+}
+
+// Cancel cancels an item. A scheduled action that is running is stopped first:
+// its agent's Session ends and its run fails as cancelled, so a run stuck
+// running can always be cancelled.
+func (s *Scheduler) Cancel(id string, expectedRevision int64) (Item, error) {
+	if s == nil || s.store == nil {
+		return Item{}, fmt.Errorf("calendar scheduler is not configured")
+	}
+	id = strings.TrimSpace(id)
+	if !s.beginLaunch(id) {
+		return Item{}, fmt.Errorf("the scheduled action is starting; try again in a moment")
+	}
+	defer s.endLaunch(id)
+	if item, err := s.store.Get(id); err == nil && item.Kind == KindScheduledAction && item.Status == StatusRunning &&
+		(expectedRevision <= 0 || item.Revision == expectedRevision) {
+		for idx := len(item.Runs) - 1; idx >= 0; idx-- {
+			if item.Runs[idx].Status == StatusRunning {
+				s.stopRun(item, item.Runs[idx])
+				break
+			}
+		}
+	}
+	return s.store.Cancel(id, expectedRevision)
 }
 
 func (s *Scheduler) beginLaunch(id string) bool {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/logonce"
+	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
 )
 
@@ -33,6 +34,8 @@ type WorkRunner struct {
 	// action" row is the choice of an item that names none. Empty reads none.
 	RoutingPath  string
 	routingNotes logonce.Log
+	// Now reads the clock; empty reads time.Now.
+	Now func() time.Time
 }
 
 const (
@@ -118,9 +121,14 @@ func (r *WorkRunner) InspectScheduledAction(_ context.Context, item Item, run Ru
 	if workerSession == "" {
 		return StatusRunning, "", "", false
 	}
+	// Right after a restart the Watcher lists no Session yet: that says nothing
+	// about this one, and a live run must not be failed as lost.
+	if ready, ok := r.Watcher.(snapshotReadiness); ok && !ready.SnapshotReady() {
+		return StatusRunning, "", "", true
+	}
 	worker := r.Watcher.GetWorker(workerSession)
 	if worker == nil {
-		if r.Watcher.HasSession(workerSession) {
+		if r.sessionMayExist(workerSession) {
 			return StatusRunning, "", "", true
 		}
 		return StatusRunning, "", "", false
@@ -138,8 +146,135 @@ func (r *WorkRunner) InspectScheduledAction(_ context.Context, item Item, run Ru
 		}
 		return StatusFailed, "", failure, true
 	default:
+		if failure := r.restedWithoutResult(workerSession); failure != "" {
+			return StatusFailed, "", failure, true
+		}
 		return StatusRunning, "", "", true
 	}
+}
+
+// sessionMayExist is false only when the host says the Session is absent. A
+// probe that could not answer is not absence.
+func (r *WorkRunner) sessionMayExist(sessionID string) bool {
+	if prober, ok := r.Watcher.(sessionProber); ok {
+		presence, err := prober.ProbeSession(sessionID)
+		return err != nil || presence != watcher.SessionPresenceAbsent
+	}
+	return r.Watcher.HasSession(sessionID)
+}
+
+type snapshotReadiness interface{ SnapshotReady() bool }
+
+type sessionProber interface {
+	ProbeSession(string) (watcher.SessionPresence, error)
+}
+
+type sessionRester interface {
+	SessionRestingSince(sessionID string, now time.Time) (time.Time, bool)
+}
+
+type sessionKiller interface{ KillSession(string) error }
+
+const (
+	// endedTurnGrace is how long a run's agent may sit at its prompt, its turn
+	// ended and no result written, before the run is over. An agent may end its
+	// turn while it waits on a Worker it started, so this is generous; a Session
+	// with background work of its own is never at rest (watcher.restOf).
+	endedTurnGrace = 15 * time.Minute
+	// erroredTurnGrace is the same after a turn the model provider ended with an
+	// error the agent cannot get past: nothing is coming, and the error is the
+	// cause worth showing.
+	erroredTurnGrace = 2 * time.Minute
+)
+
+// restedWithoutResult is the failure of a run whose agent's turn ended without
+// the agent writing its result, when the Session has sat at rest long enough
+// that it will not: the Session is alive, so nothing else would ever end the
+// run. A turn the provider refused for a transient reason is the run's hold
+// (held.go), not a failure.
+func (r *WorkRunner) restedWithoutResult(sessionID string) string {
+	rester, ok := r.Watcher.(sessionRester)
+	if !ok {
+		return ""
+	}
+	now := r.now()
+	since, resting := rester.SessionRestingSince(sessionID, now)
+	if !resting {
+		return ""
+	}
+	if probe, ok := r.Watcher.(providerEvidence); ok {
+		observation, _, err := probe.ProbeProviderEvidence(sessionID)
+		if err == nil && observation.ProbeState == watcher.ProbeStateOK && observation.Error != nil && !observation.SettledAt.IsZero() &&
+			watcher.ClassifyProviderError(*observation.Error) != watcher.ProviderErrorTransient {
+			if now.Sub(since) < erroredTurnGrace {
+				return ""
+			}
+			return compactFailure("Its agent stopped on a model provider error and wrote no result: " + providerErrorText(*observation.Error))
+		}
+	}
+	if now.Sub(since) < endedTurnGrace {
+		return ""
+	}
+	return "Its agent ended its turn without writing its result, and nothing was running in its Session."
+}
+
+func providerErrorText(failure watcher.ProviderActivityError) string {
+	text := strings.TrimSpace(failure.Message)
+	if text == "" {
+		text = strings.TrimSpace(failure.Code)
+	}
+	if text == "" {
+		text = "error"
+	}
+	if failure.HTTPStatus != 0 {
+		text = fmt.Sprintf("%s (HTTP %d)", text, failure.HTTPStatus)
+	}
+	return text
+}
+
+func (r *WorkRunner) now() time.Time {
+	if r != nil && r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
+}
+
+// ScheduledActionWorkClosed implements ActionWorkWatcher: Brain closed the
+// Work it opened for this occurrence (done or cancelled) while the run was
+// still going, so no one is waiting for what it would write.
+func (r *WorkRunner) ScheduledActionWorkClosed(item Item, run Run) (string, bool) {
+	if r == nil || r.Brain == nil {
+		return "", false
+	}
+	closer, ok := r.Brain.(interface {
+		CalendarRunWorkClosed(itemID, runID string) (bool, error)
+	})
+	if !ok {
+		return "", false
+	}
+	closed, err := closer.CalendarRunWorkClosed(item.ID, run.ID)
+	r.routingNotes.Note("calendar work closed", err)
+	if err != nil || !closed {
+		return "", false
+	}
+	return "Brain closed this occurrence's Work while its agent was still running, so the run was stopped.", true
+}
+
+// StopScheduledAction implements ActionStopper: it ends the run's agent
+// Session, working or not. A Session already gone is stopped.
+func (r *WorkRunner) StopScheduledAction(_ Item, run Run) error {
+	session := strings.TrimSpace(run.WorkerSession)
+	if r == nil || r.Watcher == nil || session == "" {
+		return nil
+	}
+	killer, ok := r.Watcher.(sessionKiller)
+	if !ok {
+		return nil
+	}
+	if worker := r.Watcher.GetWorker(session); worker != nil && (worker.Hidden || !worker.Delegated) {
+		return fmt.Errorf("Session %s is not a Worker Mewla started for this run", session)
+	}
+	return killer.KillSession(session)
 }
 
 // ScheduledActionOutcome is the outcome the run's agent wrote in its Work's

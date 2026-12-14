@@ -3639,6 +3639,24 @@ func calendarResultSummary(text string) string {
 	return text
 }
 
+// CalendarRunWorkClosed reports whether the Work Brain keeps for a Calendar run
+// was closed (done or cancelled). A run's own finish closes it only after the
+// run is over, so a closed Work under a running run was closed by Brain: no one
+// is waiting on the run any more. A run with no Work yet is not closed.
+func (s *Service) CalendarRunWorkClosed(itemID, runID string) (bool, error) {
+	if s == nil || s.store == nil {
+		return false, nil
+	}
+	item, err := s.store.Work(calendarWorkID(itemID, runID))
+	if err != nil {
+		if errors.Is(err, ErrWorkNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	return item.Status == WorkDone || item.Status == WorkCancelled, nil
+}
+
 func latestCalendarRun(item calendar.Item) (calendar.Run, bool) {
 	if len(item.Runs) == 0 {
 		return calendar.Run{}, false

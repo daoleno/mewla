@@ -649,7 +649,11 @@ func (a *controlApp) handleCalendarCancel(req control.Request) control.Response 
 	if a == nil || a.calendarStore == nil {
 		return control.ErrorResponse("calendar_unavailable", "Calendar is not configured.")
 	}
-	item, err := a.calendarStore.Cancel(strings.TrimSpace(req.ID), req.Revision)
+	cancel := a.calendarStore.Cancel
+	if a.calendarScheduler != nil {
+		cancel = a.calendarScheduler.Cancel // stops a running action's agent too
+	}
+	item, err := cancel(strings.TrimSpace(req.ID), req.Revision)
 	if err != nil {
 		return calendarControlError(err)
 	}

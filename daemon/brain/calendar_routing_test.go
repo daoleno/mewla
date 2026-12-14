@@ -390,3 +390,23 @@ func TestBrainsCloseReasonIsTheWorksLastResultForTheJudge(t *testing.T) {
 		t.Fatalf("a runtime close is not a result: %q", got)
 	}
 }
+
+// A Calendar run's Work closed by Brain while the run goes is how the Calendar
+// learns nobody waits on it any more (calendar.WorkRunner.ScheduledActionWorkClosed).
+func TestCalendarRunWorkClosedSeesBrainClosingTheOccurrencesWork(t *testing.T) {
+	_, service := newCalendarRouteService(t)
+	if closed, err := service.CalendarRunWorkClosed("item-1", "run-1"); err != nil || closed {
+		t.Fatalf("a run with no Work yet = (%v, %v), want open", closed, err)
+	}
+	calendarRouteRoute(t, service, calendarRouteItem("item-1", calendarRouteRun("run-1", calendar.StatusRunning, "%77")), nil)
+	if closed, err := service.CalendarRunWorkClosed("item-1", "run-1"); err != nil || closed {
+		t.Fatalf("a waiting Work = (%v, %v), want open", closed, err)
+	}
+	done := WorkDone
+	if _, err := service.UpdateWork(calendarWorkID("item-1", "run-1"), WorkUpdate{Status: &done}); err != nil {
+		t.Fatal(err)
+	}
+	if closed, err := service.CalendarRunWorkClosed("item-1", "run-1"); err != nil || !closed {
+		t.Fatalf("a Work Brain closed = (%v, %v), want closed", closed, err)
+	}
+}

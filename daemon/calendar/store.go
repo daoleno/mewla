@@ -352,21 +352,44 @@ func (s *Store) Cancel(id string, expectedRevision int64) (Item, error) {
 	if expectedRevision > 0 && item.Revision != expectedRevision {
 		return Item{}, ErrConflict
 	}
-	if item.Status == StatusRunning {
-		return Item{}, fmt.Errorf("running scheduled action cannot be cancelled")
-	}
 	original := cloneItem(item)
+	item = cloneItem(item)
 	now := s.now().UTC()
-	item.Status, item.CancelledAt, item.UpdatedAt = StatusCancelled, &now, now
+	// A running scheduled action ends with its cancellation: its active run
+	// fails saying so, which Chat shows like any failed run.
+	finished := -1
+	if item.Status == StatusRunning {
+		for idx := len(item.Runs) - 1; idx >= 0; idx-- {
+			if item.Runs[idx].Status == StatusRunning {
+				item.Runs[idx].Status, item.Runs[idx].FinishedAt = StatusFailed, &now
+				item.Runs[idx].FailureReason = cancelledRunFailure
+				finished = idx
+				break
+			}
+		}
+	}
+	item.Status, item.CancelledAt, item.UpdatedAt, item.FailureReason = StatusCancelled, &now, now, ""
 	item.Revision++
 	s.items[id] = item
 	if err := s.persistLocked(); err != nil {
 		s.items[id] = original
 		return Item{}, err
 	}
+	if finished >= 0 {
+		event := Event{Item: item}
+		if result, ok := scheduledResultFromRun(id, item.Runs[finished]); ok {
+			event.ScheduledResult = &result
+		}
+		s.broadcastEvent(event)
+		return cloneItem(item), nil
+	}
 	s.broadcast(item)
 	return cloneItem(item), nil
 }
+
+// cancelledRunFailure is the failure of a run that was running when its item
+// was cancelled.
+const cancelledRunFailure = "Cancelled while it was running; its agent was stopped."
 
 func (s *Store) SetStatus(id string, status Status, reason string) (Item, error) {
 	s.mu.Lock()

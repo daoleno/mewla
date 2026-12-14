@@ -52,6 +52,22 @@ func (w *Watcher) SessionIdleAtPrompt(sessionID string) bool {
 	return w.lookAtRest(sessionID).idle
 }
 
+// SessionRestingSince reports since when a local Session has had nothing of
+// its own running: when its agent's record says its last turn ended, else when
+// its screen last changed at the empty prompt. It is false while the Session is
+// at work, has a prompt on its way in or cannot be read. A Calendar run that
+// has rested without its result for long enough is over (calendar.WorkRunner).
+func (w *Watcher) SessionRestingSince(sessionID string, now time.Time) (time.Time, bool) {
+	sessionID = strings.TrimSpace(sessionID)
+	if _, remote := w.remoteFor(sessionID); remote {
+		return time.Time{}, false
+	}
+	if pending, err := w.pendingInputAdmissions(sessionID); err != nil || len(pending) != 0 {
+		return time.Time{}, false
+	}
+	return w.idle.restingSince(sessionID, w.lookAtRest(sessionID), now)
+}
+
 // ScreenAtEmptyPrompt reports whether a Session's screen, read here (from
 // its computer for a Worker on another one), sits at its agent's empty input
 // prompt with nothing working. Unlike SessionIdleAtPrompt it does not count a
@@ -190,6 +206,32 @@ func (t *idleTracker) observe(sessionID string, rest sessionRest, now time.Time)
 		return false
 	}
 	return now.Sub(mark.since) >= reclaimIdleStable
+}
+
+// restingSince is the instant a Session began to rest: the agent's own record
+// of its turn's end, else the first look at its screen unchanged at the prompt
+// (a busy look restarts it).
+func (t *idleTracker) restingSince(sessionID string, rest sessionRest, now time.Time) (time.Time, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !rest.idle {
+		delete(t.seen, sessionID)
+		return time.Time{}, false
+	}
+	if !rest.settledAt.IsZero() {
+		delete(t.seen, sessionID)
+		return rest.settledAt, true
+	}
+	if t.seen == nil {
+		t.seen = map[string]idleMark{}
+	}
+	sum := paneChecksum(rest.content)
+	mark, ok := t.seen[sessionID]
+	if !ok || mark.sum != sum {
+		mark = idleMark{since: now, sum: sum}
+		t.seen[sessionID] = mark
+	}
+	return mark.since, true
 }
 
 // ReclaimIdleSession removes a delegated Worker Session another owner has

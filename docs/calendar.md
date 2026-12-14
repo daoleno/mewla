@@ -52,6 +52,19 @@ answers. A held run is made up at most 12 hours after its time, never after the
 next occurrence; past that it fails and says why. **Run now** replaces a held
 run with a fresh one.
 
+A run never stays running for good. It ends, and says why in the Brain thread, when:
+
+- its agent's Session is gone;
+- its agent stopped on a model provider error it cannot get past (2 minutes
+  after, with the provider's own words), or ended its turn without writing the
+  result and nothing runs in its Session (15 minutes after);
+- Brain closed the Work it keeps for the occurrence;
+- it is still going 12 hours after its time, or at the next occurrence.
+
+Its Session is stopped when it ends for the last two reasons, and a recurring
+action is scheduled again at the next occurrence still to come. **Cancel** on a
+running action stops its agent, fails the run as cancelled and cancels the item.
+
 Mewla actions run unattended; see
 [Permission bypass risks](executors.md#permission-bypass-risks).
 

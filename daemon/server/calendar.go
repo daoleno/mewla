@@ -87,7 +87,11 @@ func (s *Server) handleCancelCalendarItem(conn *websocket.Conn, raw clientMessag
 		s.sendErrorWithRequestID(conn, raw.RequestID, "calendar_unavailable", "calendar store not configured")
 		return
 	}
-	item, err := s.calendar.Cancel(strings.TrimSpace(raw.ID), raw.Revision)
+	cancel := s.calendar.Cancel
+	if s.calendarScheduler != nil {
+		cancel = s.calendarScheduler.Cancel // stops a running action's agent too
+	}
+	item, err := cancel(strings.TrimSpace(raw.ID), raw.Revision)
 	if err != nil {
 		s.sendCalendarError(conn, raw.RequestID, err)
 		return

@@ -3,6 +3,7 @@
   "date": "2026-12-14",
   "highlights": [],
   "fixes": [
-    "Brain's chat no longer shows three example messages above the input."
+    "Brain's chat no longer shows three example messages above the input.",
+    "A scheduled action that got stuck as running now ends, says why, and can be cancelled."
   ]
 }
