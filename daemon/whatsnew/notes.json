@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.4.81",
+      "date": "2026-12-14",
+      "highlights": [],
+      "fixes": [
+        "Google Cloud signs in on a cloud VM: open the link, paste the code Google shows.",
+        "A cloud sign-in that fails or stalls says why, instead of waiting."
+      ]
+    },
+    {
       "version": "0.4.80",
       "date": "2026-12-14",
       "highlights": [],

@@ -202,6 +202,11 @@ Center, choose **No access portal**: Mewla runs `aws login`; sign in on any
 device and paste the code AWS shows. **Sign in again** on a card uses that
 profile's own kind of sign-in.
 
+**When a sign-in fails.** AWS and Google Cloud sign in through their CLIs on the
+computer, which never needs a browser of its own. A CLI that fails, gives no
+sign-in link within 45 seconds, or does not finish within two minutes of the code
+ends the sign-in, and the card shows what the CLI last said.
+
 **How long a sign-in lasts.** `aws login` sessions end after at most 12 hours.
 An Identity Center sign-in lasts your organization's session length (8 hours by
 default, up to 90 days, set under Identity Center **Settings ›
@@ -238,9 +243,12 @@ shows which one runs.
 
 Extensions lists the accounts in `gcloud auth list`, each with its default
 project; empty configurations are hidden. Existing accounts start with agent
-use off. **Connect** runs `gcloud auth login --no-launch-browser --force`: open
-Google's page on any device, sign in, and paste the code into Mewla. Credentials
-stay in gcloud's own configuration directory (`CLOUDSDK_CONFIG` if set).
+use off. **Connect** runs `gcloud auth login --no-launch-browser --force
+--quiet`: open Google's page on any device, sign in, and paste the code into
+Mewla. It works the same on a computer with no screen or browser, such as a
+cloud VM (`--quiet` answers gcloud's own questions, like whether to sign a person
+in on a Compute Engine VM, with their defaults). Credentials stay in gcloud's
+own configuration directory (`CLOUDSDK_CONFIG` if set).
 
 Agents run:
 

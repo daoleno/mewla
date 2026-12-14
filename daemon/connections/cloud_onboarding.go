@@ -8,7 +8,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/google/uuid"
 )
 
@@ -137,7 +139,7 @@ func (m *Manager) launchCloudLogin(ctx context.Context, f *connectFlow) error {
 	f.Message = ""
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
-	timer := time.NewTimer(8 * time.Second)
+	timer := time.NewTimer(cloudLoginStartWait)
 	defer timer.Stop()
 	for {
 		if markDeviceCode(f, p, login.output.String()) {
@@ -154,6 +156,9 @@ func (m *Manager) launchCloudLogin(ctx context.Context, f *connectFlow) error {
 		case <-ctx.Done():
 			return nil
 		case <-login.done:
+			if said := cloudSaid(login.output.String()); said != "" {
+				return errors.New(cloudCLIName(f.Integration) + " could not start sign-in. It said: " + said)
+			}
 			return errors.New("Cloud CLI could not start remote sign-in. Install or update the CLI and try again.")
 		}
 	}
@@ -248,6 +253,9 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 			markLoginURL(f, p, address)
 		}
 	}
+	if endStuckCloudLogin(f) {
+		return flowResult(f), nil
+	}
 	// A device code is approved on the service's page; nothing is pasted back.
 	if q.Action == "connect_finish" && !f.cli.sent && f.UserCode == "" {
 		code := strings.TrimSpace(q.Callback)
@@ -268,8 +276,14 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 			}
 		} else if _, err := io.WriteString(f.cli.stdin, code+"\n"); err != nil {
 			return Response{}, errors.New("This sign-in ended. Start again.")
+		} else {
+			// Nothing more reaches it: a question it asks after the code (aws
+			// login's "overwrite this profile?") ends it with that question
+			// instead of waiting on an answer nobody can give.
+			_ = f.cli.stdin.Close()
 		}
 		f.cli.sent = true
+		f.cli.sentAt = time.Now()
 		f.CodeRequired, f.AddressRequired = false, false
 		f.Message = "Checking your account…"
 	}
@@ -277,7 +291,11 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 	case <-f.cli.done:
 		if f.cli.err != nil {
 			f.Status = "failed"
+			f.AuthorizationURL = ""
 			f.Message = "Cloud CLI did not finish sign-in. Start again."
+			if said := cloudSaid(f.cli.output.String()); said != "" {
+				f.Message = "Sign-in didn't finish. " + cloudCLIName(f.Integration) + " said: " + said
+			}
 			return flowResult(f), nil
 		}
 		if f.ssoAdd {
@@ -374,6 +392,103 @@ func awsOutputArgs(args []string) []string {
 		}
 	}
 	return append(out, "--output", "json")
+}
+
+// How long a sign-in CLI has to give its link, and to finish once it has the
+// code. One past either waits on something nobody can answer (a question on a
+// terminal it does not have): the sign-in ends with what it last said, never a
+// card that waits until the sign-in expires.
+var (
+	cloudLoginStartWait   = 8 * time.Second
+	cloudLoginLinkLimit   = 45 * time.Second
+	cloudLoginFinishLimit = 2 * time.Minute
+)
+
+// endStuckCloudLogin ends a sign-in whose CLI is past its limit and still
+// running. A CLI that has exited is left to say why itself.
+func endStuckCloudLogin(f *connectFlow) bool {
+	noLink := f.AuthorizationURL == "" && f.UserCode == "" && !f.cli.sent && time.Since(f.cli.started) > cloudLoginLinkLimit
+	noFinish := f.cli.sent && time.Since(f.cli.sentAt) > cloudLoginFinishLimit
+	if !noLink && !noFinish {
+		return false
+	}
+	select {
+	case <-f.cli.done:
+		return false
+	default:
+	}
+	f.cli.cancel()
+	said := cloudSaid(f.cli.output.String())
+	name := cloudCLIName(f.Integration)
+	switch {
+	case noLink && said != "":
+		f.Message = name + " stopped before giving a sign-in link. It said: " + said
+	case noLink:
+		f.Message = name + " gave no sign-in link in " + cloudLoginLinkLimit.String() + "."
+	case said != "":
+		f.Message = name + " did not finish after the code. It said: " + said
+	default:
+		f.Message = name + " did not finish after the code."
+	}
+	f.Status = "failed"
+	f.AuthorizationURL, f.UserCode = "", ""
+	f.CodeRequired, f.AddressRequired = false, false
+	return true
+}
+
+func cloudCLIName(integration string) string {
+	switch integration {
+	case "aws":
+		return "The AWS CLI"
+	case "gcp":
+		return "gcloud"
+	case "gws":
+		return "The Google Workspace CLI"
+	}
+	return "The CLI"
+}
+
+// cloudNoise is what a CLI prints around a failure that says nothing about it.
+var cloudNoise = []string{"If you would like to report this issue", "gcloud feedback", "To check gcloud for common problems", "gcloud info --run-diagnostics", "Traceback (most recent call last)", "File \""}
+
+// cloudTokenLike is a word long enough to be a code, token or key.
+var cloudTokenLike = lazyre.New(`[A-Za-z0-9_\-+/=.%]{40,}`)
+
+// cloudSaid is the end of what a sign-in CLI printed, for the person to read:
+// its last error line when it has one, else its last words. Links and
+// token-like words are removed, since the output carries the sign-in's state
+// and PKCE challenge.
+func cloudSaid(output string) string {
+	lines := []string{}
+	for _, line := range strings.Split(output, "\n") {
+		line = cloudURL.ReplaceAllString(line, "")
+		line = cloudTokenLike.ReplaceAllString(line, "…")
+		line = strings.Join(strings.Fields(line), " ")
+		noise := line == ""
+		for _, n := range cloudNoise {
+			noise = noise || strings.Contains(line, n)
+		}
+		if !noise {
+			lines = append(lines, line)
+		}
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		lower := strings.ToLower(lines[i])
+		if (strings.HasPrefix(lower, "error") || strings.Contains(lower, " error") || strings.Contains(lower, "error:")) && !strings.Contains(lower, "eof") {
+			lines = lines[i:]
+			break
+		}
+	}
+	const limit = 280
+	text := strings.Join(lines, " ")
+	if len(text) > limit {
+		cut := len(text) - limit
+		for cut < len(text) && !utf8.RuneStart(text[cut]) {
+			cut++
+		}
+		text = "…" + strings.TrimLeft(text[cut:], " ")
+	}
+	return text
 }
 
 // markLoginURL shows the sign-in address. A CLI that listens on a loopback port

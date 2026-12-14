@@ -83,7 +83,10 @@ func (p gcloudCLI) accountArgs(m *Manager, profile string, args []string) []stri
 }
 
 func (gcloudCLI) loginArgs(profile string) []string {
-	args := []string{"auth", "login", "--no-launch-browser", "--force"}
+	// --quiet answers gcloud's own questions with their defaults. On a Compute
+	// Engine VM it asks, before the link, whether to sign a person in there, and
+	// nobody can answer it. The code prompt still reads stdin.
+	args := []string{"auth", "login", "--no-launch-browser", "--force", "--quiet"}
 	if strings.HasPrefix(profile, "account:") {
 		return append(args, strings.TrimPrefix(profile, "account:"), "--no-activate")
 	}

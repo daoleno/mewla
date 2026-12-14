@@ -222,6 +222,8 @@ type cloudLogin struct {
 	done   chan struct{}
 	err    error // read only after done closes
 	sent   bool  // guarded by Manager.mu
+	// started is when the CLI started; sentAt when it was given the code.
+	started, sentAt time.Time
 }
 
 func startCloudLogin(binary string, args, env []string) (*cloudLogin, error) {
@@ -247,7 +249,7 @@ func startCloudLogin(binary string, args, env []string) (*cloudLogin, error) {
 		cancel()
 		return nil, err
 	}
-	login := &cloudLogin{cancel: cancel, stdin: input, output: &boundedBuffer{limit: 32768}, done: make(chan struct{})}
+	login := &cloudLogin{cancel: cancel, stdin: input, output: &boundedBuffer{limit: 32768}, done: make(chan struct{}), started: time.Now()}
 	cmd.Stdout = login.output
 	cmd.Stderr = login.output
 	if err = cmd.Start(); err != nil {
