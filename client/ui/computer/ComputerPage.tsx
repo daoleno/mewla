@@ -169,9 +169,21 @@ export function ComputerPage(props: {
   // Mewla for Mac's window: Needs fixing reads like the page's other groups (w-mac), its title in ink and its button
   // the quiet one; the phone keeps its coloured state words (SPEC §10.4).
   const macGroups = density() === "window";
-  const note = (key: string, text: string) => notes.set({ ...notes(), [key]: text });
-  // The permission row is one key ("screen") for whichever permission the computer names: once it names another (the
-  // first given, the next missing), what was said under it was about the first, and goes.
+  // What a note is about, when it is about one permission (Allow's guide or its line): the row is one key ("screen") for
+  // whichever permission the computer names, so the note shows only while the computer still names that one. An answer
+  // that already names the next (the first given meanwhile) writes it after the row changed (REVIEW-3fe96a989).
+  const about = signal<Record<string, string>>({});
+  const note = (key: string, text: string, permission = "") => {
+    notes.set({ ...notes(), [key]: text });
+    about.set({ ...about(), [key]: permission });
+  };
+  const said = (row: FixRow) => {
+    const text = notes()[row.key];
+    const of = about()[row.key];
+    return text && (!of || of === computerAgentUse()?.computer?.permission) ? text : "";
+  };
+  // Once the computer names another permission (the first given, the next missing), what was said under it was about
+  // the first, and goes.
   let named: string | undefined;
   effect(() => {
     const permission = computerAgentUse()?.computer?.permission;
@@ -302,7 +314,7 @@ export function ComputerPage(props: {
         if (action.fix === "open_settings" && guidesHere(server, permission)) {
           return void act(row.key, () => guidePermission(server, permission, {
             scope: guides,
-            onLine: (line) => note(row.key, line),
+            onLine: (line) => note(row.key, line, permission),
             // In effect (the daemon's reading, never a restart pending): only then "allowed".
             onGiven: () => {
               note(row.key, "");
@@ -315,15 +327,18 @@ export function ComputerPage(props: {
             // macOS already counts it for Mewla (no step in System Settings) while this Mewla still waits: the whole app,
             // quit and opened again, is what is left.
             const waits = guided.status.computer?.permissions?.some((grant) => grant.id === permission && grant.state === "restart");
-            note(row.key, guideLine(guided.answer, permission) || (waits ? "macOS counts it already. Quit Mewla and open it again." : ""));
+            note(row.key, guideLine(guided.answer, permission) || (waits ? "macOS counts it already. Quit Mewla and open it again." : ""), permission);
           });
         }
-        return void act(row.key, () => changeAgentUse(server, { fix: action.fix }), (next) => {
+        // Allow on another computer: its daemon opens the list of the permission pressed for, named (never the status's
+        // own at the time it reads, which may be the next one once the first was given meanwhile).
+        const change = action.fix === "open_settings" && permission ? { fix: "open_settings" as const, permission } : { fix: action.fix };
+        return void act(row.key, () => changeAgentUse(server, change), (next) => {
           computerAgentUse.set(next);
           const where = server.name || "the computer";
           // A Mac with Accessibility adds it itself: the row says so.
           if (action.fix === "install_extension" && next.browser.state === "no_extension") note(row.key, `Load the Mewla folder in Chrome on ${where}: Developer mode, then Load unpacked.`);
-          if (action.fix === "open_settings") note(row.key, remoteGuideLine(server.name ? switchName(server) : where));
+          if (action.fix === "open_settings") note(row.key, remoteGuideLine(server.name ? switchName(server) : where), permission);
         });
       }
     }
@@ -351,7 +366,7 @@ export function ComputerPage(props: {
                 trailing={<If when={row.button && row.action && !under(row)}>{button(row)}</If>}
                 below={<If when={row.button && row.action && under(row)}><View class="mt-2 flex-row">{button(row)}</View></If>}
               />
-              <If when={notes()[row.key] || row.note}><View class="px-4 pb-3"><Text testID={`fix-${row.key}-note`} class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[row.key] || row.note}</Text></View></If>
+              <If when={said(row) || row.note}><View class="px-4 pb-3"><Text testID={`fix-${row.key}-note`} class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{said(row) || row.note}</Text></View></If>
             </View>
           ))}
         </Section></If>

@@ -63,7 +63,18 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
 
   const isCurrent = () => current()?.id === props.id;
   const reachable = () => (isCurrent() && connection() === "connected") || checks()[props.id]?.state === "online";
-  const note = (key: string, text: string) => notes.set({ ...notes(), [key]: text });
+  // What a note is about, when it is about one permission (Allow's guide or its line): shown only while the computer
+  // still names that one (an answer naming the next, the first given meanwhile: REVIEW-3fe96a989).
+  const about = signal<Record<string, string>>({});
+  const note = (key: string, text: string, permission = "") => {
+    notes.set({ ...notes(), [key]: text });
+    about.set({ ...about(), [key]: permission });
+  };
+  const said = (key: string) => {
+    const text = notes()[key];
+    const of = about()[key];
+    return text && (!of || of === agentUse()?.computer?.permission) ? text : "";
+  };
 
   // A computer that is gone (removed here or elsewhere, or a stale link) leaves for Settings.
   let left = false;
@@ -206,7 +217,7 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
       return void act(problem.key, async () => {
         const guided = await guidePermission(s, permission, {
           scope: guides,
-          onLine: (line) => note(problem.key, line),
+          onLine: (line) => note(problem.key, line, permission),
           onGiven: (given) => {
             agentUse.set(given);
             note(problem.key, "");
@@ -214,16 +225,17 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
         });
         if (!guided.current) return;
         agentUse.set(guided.status);
-        note(problem.key, guideLine(guided.answer, permission));
+        note(problem.key, guideLine(guided.answer, permission), permission);
       });
     }
     void act(problem.key, async () => {
-      const next = await changeAgentUse(s, { fix: does.fix });
+      // Allow on another computer: its daemon opens the list of the permission pressed for, named.
+      const next = await changeAgentUse(s, does.fix === "open_settings" && permission ? { fix: "open_settings", permission } : { fix: does.fix });
       agentUse.set(next);
       const where = s.name || "the computer";
       // A Mac with Accessibility adds it itself: the row says so.
       if (does.fix === "install_extension" && next.browser.state === "no_extension") note(problem.key, `Load the Mewla folder in Chrome on ${where}: Developer mode, then Load unpacked.`);
-      if (does.fix === "open_settings") note(problem.key, remoteGuideLine(where));
+      if (does.fix === "open_settings") note(problem.key, remoteGuideLine(where), permission);
     });
   }
 
@@ -353,7 +365,7 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
                   title={problem.text}
                   trailing={<If when={problem.action && reachable()}><PillButton title={problem.action!.label} busy={busy() === problem.key} disabled={Boolean(busy())} onPress={() => perform(problem, problem.action!.does)} /></If>}
                 />
-                <If when={notes()[problem.key] || problem.note}><View class="px-4 pb-3"><Text class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[problem.key] || problem.note}</Text></View></If>
+                <If when={said(problem.key) || problem.note}><View class="px-4 pb-3"><Text class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{said(problem.key) || problem.note}</Text></View></If>
               </View>
             ))}
             {(server() ? waitingWith(server()!) : []).map((other) => (

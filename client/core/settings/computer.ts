@@ -40,7 +40,7 @@ export interface AgentUseStatus {
 export type AgentUseChange =
   | { enabled: boolean }
   | { fix: AgentUseFix }
-  /** System Settings on this permission's list (the step a restart that left it waiting offers). */
+  /** System Settings on this permission's list: Allow on another computer, and the step a restart that left it waiting offers. */
   | { fix: "open_settings"; permission: string }
   | { key: string }
   | { stop_agent: true }
