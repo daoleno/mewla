@@ -170,6 +170,26 @@ export function ComputerPage(props: {
   // the quiet one; the phone keeps its coloured state words (SPEC §10.4).
   const macGroups = density() === "window";
   const note = (key: string, text: string) => notes.set({ ...notes(), [key]: text });
+  // The permission row is one key ("screen") for whichever permission the computer names: once it names another (the
+  // first given, the next missing), what was said under it was about the first, and goes.
+  let named: string | undefined;
+  effect(() => {
+    const permission = computerAgentUse()?.computer?.permission;
+    untracked(() => {
+      if (named !== undefined && permission !== named && notes().screen) note("screen", "");
+      named = permission;
+    });
+  });
+  // A row's button: on the Mac the row's own control (44 rows, as Privacy & access's Allow); the phone's pill elsewhere.
+  // On a phone-width page a long word ("Open System Settings", "Restart Mewla") goes under the row's words, so the
+  // permission's name and what it stops keep the row's width (integration: 390 px with a long computer name).
+  const under = (row: FixRow) => !macGroups && !wide() && (row.button?.length ?? 0) > 6;
+  const button = (row: FixRow) => (
+    <If when={macGroups} else={<PillButton testID={`fix-${row.key}-button`} title={row.button!} small kind={row.key === "update-optional" ? "ghost" : fixButtonKind(fixRows())}
+      busy={busy() === row.key} disabled={Boolean(busy())} onPress={() => fix(row)} />}>
+      <RowButton testID={`fix-${row.key}-button`} label={row.button!} busy={busy() === row.key} disabled={Boolean(busy())} onPress={() => fix(row)} />
+    </If>
+  );
 
   if (!followingFriends) {
     followingFriends = true;
@@ -328,13 +348,8 @@ export function ComputerPage(props: {
                 title={row.title}
                 subtitle={row.detail}
                 titleTone={macGroups ? undefined : fixRowTone(row)}
-                trailing={<If when={row.button && row.action}>
-                  {/* On the Mac the row's own control (44 rows, as Privacy & access's Allow); the phone's pill elsewhere. */}
-                  <If when={macGroups} else={<PillButton testID={`fix-${row.key}-button`} title={row.button!} small kind={row.key === "update-optional" ? "ghost" : fixButtonKind(fixRows())}
-                    busy={busy() === row.key} disabled={Boolean(busy())} onPress={() => fix(row)} />}>
-                    <RowButton testID={`fix-${row.key}-button`} label={row.button!} busy={busy() === row.key} disabled={Boolean(busy())} onPress={() => fix(row)} />
-                  </If>
-                </If>}
+                trailing={<If when={row.button && row.action && !under(row)}>{button(row)}</If>}
+                below={<If when={row.button && row.action && under(row)}><View class="mt-2 flex-row">{button(row)}</View></If>}
               />
               <If when={notes()[row.key] || row.note}><View class="px-4 pb-3"><Text testID={`fix-${row.key}-note`} class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{notes()[row.key] || row.note}</Text></View></If>
             </View>

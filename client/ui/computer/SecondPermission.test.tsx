@@ -59,6 +59,8 @@ describe("Two permissions missing on This Mac", () => {
     expect(app.texts()).toContain("Agents can't click or type on this computer");
     expect(gap).toBe(false);
     expect(app.texts()).not.toContain("Screen recording not allowed");
+    // What was said under the row was about Screen recording: gone with it.
+    expect(app.shows("id:fix-screen-note")).toBe(false);
     // No request for Accessibility the person did not press for: only Screen recording's guide (and its own end).
     await app.wait(1_000);
     expect(guides.filter((g) => JSON.stringify(g).includes("accessibility"))).toEqual([]);
