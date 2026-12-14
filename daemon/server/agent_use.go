@@ -17,9 +17,12 @@ func (s *Server) SetAgentUse(service *agentuse.Service) { s.agentUse = service }
 
 // agentUseAction is one change from the app. Exactly one field is set.
 type agentUseAction struct {
-	Enabled *bool   `json:"enabled,omitempty"`
-	Fix     string  `json:"fix,omitempty"`
-	Key     *string `json:"key,omitempty"`
+	Enabled *bool  `json:"enabled,omitempty"`
+	Fix     string `json:"fix,omitempty"`
+	// Permission names the grant whose list open_settings shows (a restart
+	// that left it waiting); without it, the status's own.
+	Permission string  `json:"permission,omitempty"`
+	Key        *string `json:"key,omitempty"`
 	// StopAgent ends the agent using the screen.
 	StopAgent bool `json:"stop_agent,omitempty"`
 	// Follow is a grant the person is giving at this computer now (the Mac
@@ -74,6 +77,11 @@ func (s *Server) handleAgentUse(w http.ResponseWriter, r *http.Request) {
 		case action.fields() != 1:
 			http.Error(w, "send one of enabled, fix, key, stop_agent, follow or restart", http.StatusBadRequest)
 			return
+		case action.Permission != "" && action.Fix != agentuse.FixOpenSettings:
+			http.Error(w, "permission goes only with fix open_settings", http.StatusBadRequest)
+			return
+		case action.Permission != "":
+			status, err = s.agentUse.OpenSettingsFor(action.Permission)
 		case action.StopAgent:
 			status, err = s.agentUse.StopAgent()
 		case action.Enabled != nil:

@@ -22,6 +22,8 @@ export type FixAction =
   | { kind: "restart_mewla" }
   /** After a Restart Mewla that did not say what it did: one reading of the computer again. */
   | { kind: "recheck_restart" }
+  /** After a Restart Mewla that left it waiting: System Settings on that permission's list, opened by its daemon. */
+  | { kind: "restart_settings"; permission: string }
   | { kind: "update" };
 
 export interface FixRow {

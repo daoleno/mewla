@@ -40,6 +40,8 @@ export type ComputerAction =
   | { kind: "restart_mewla" }
   /** After a Restart Mewla that did not say what it did: one reading of the computer again. */
   | { kind: "recheck_restart" }
+  /** After a Restart Mewla that left it waiting: System Settings on that permission's list, opened by its daemon. */
+  | { kind: "restart_settings"; permission: string }
   | { kind: "update" };
 
 export interface ComputerProblem {
@@ -122,8 +124,8 @@ export function computerProblems(status: AgentUseStatus | null, after?: { tried:
   if (restart && tried && after) {
     // After the person's Restart Mewla: what it did, and the step that is left (REVIEW-919a184d9), as the computer page.
     const name = permissionName(computer!.permission);
-    const words = restartTryWords(tried, { thisMac: after.thisMac, name: after.where });
-    const does: ComputerAction = words.next === "guide" ? { kind: "fix", fix: computer!.fix ?? "open_settings", target: "computer" } : words.next === "check" ? { kind: "recheck_restart" } : { kind: "restart_mewla" };
+    const words = restartTryWords(tried, { thisMac: after.thisMac, name: after.where, permission: name });
+    const does: ComputerAction = words.next === "settings" ? { kind: "restart_settings", permission: tried.permission } : words.next === "check" ? { kind: "recheck_restart" } : { kind: "restart_mewla" };
     problems.push({ key: "computer", text: tried.end === "still_waiting" ? `${name} still waits after Restart Mewla.` : `${restartTitle(restart, name)}.`, note: words.line, action: { label: words.button, does } });
   } else if (restart) {
     // Given (or an update replaced the app): not "allow", Restart Mewla, as the computer page and Privacy & access.

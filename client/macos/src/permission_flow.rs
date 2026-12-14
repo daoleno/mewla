@@ -312,8 +312,53 @@ pub fn help_open(listed: Listed) -> bool {
     listed == Listed::Missing
 }
 
+/// The panel's controls under its icon and name, as the person meets them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Control {
+    /// The one next step (`panel_text`).
+    Line,
+    /// Copy Mewla's location: the way in without a drag (the drag is the icon above).
+    Copy,
+    /// Under Copy: the other way, or how Copy went.
+    Note,
+    /// "Switched on but still not allowed?" and its Reset.
+    Trouble,
+    Reset,
+    /// Can't find Mewla? / Hide help.
+    Help,
+    /// Open the list in System Settings: puts the list back where System Settings shows another page.
+    Open,
+}
+
+/// The panel's controls top to bottom, the order its layout, Accessibility and the keyboard follow (REVIEW-919a184d9).
+/// Help closed: the step, then Can't find Mewla?, then Open the list. Help open: the ways in together (the drag above,
+/// Copy and its note), Reset where it is offered, then the quiet ones: Open the list and Hide help.
+pub fn panel_order(help: bool, reset: bool, note: bool) -> Vec<Control> {
+    let mut order = vec![Control::Line];
+    if help {
+        order.push(Control::Copy);
+        if note {
+            order.push(Control::Note);
+        }
+        if reset {
+            order.extend([Control::Trouble, Control::Reset]);
+        }
+        order.extend([Control::Open, Control::Help]);
+    } else {
+        order.extend([Control::Help, Control::Open]);
+    }
+    order
+}
+
+/// Whether a control is quiet (no bezel, still a button for the keyboard and VoiceOver): putting the list back, and
+/// Hide help once the help is open. Can't find Mewla? is a way in while the help is closed, so it keeps its bezel.
+pub fn quiet(control: Control, help: bool) -> bool {
+    control == Control::Open || (control == Control::Help && help)
+}
+
 /// The confirmation before Reset Mewla's entry: what it removes (this app's own entry, for this permission only) and
-/// what follows (macOS lists it again, switched off, to turn on again).
+/// what may follow: macOS may list it again, switched off, or not (the entry the person could not find before); either
+/// way the next step is on the panel.
 pub fn reset_confirm(name: &str, permission: Permission, id: &str) -> (String, String) {
     let what = match permission {
         Permission::ScreenRecording => "Screen & System Audio Recording",
@@ -322,7 +367,7 @@ pub fn reset_confirm(name: &str, permission: Permission, id: &str) -> (String, S
     (
         format!("Reset {name}'s {what} entry?"),
         format!(
-            "This removes {name} ({id}) from the {what} list on this Mac, and nothing else. macOS then lists {name} again, switched off: turn it on to allow {name} again."
+            "This removes {name} ({id}) from the {what} list on this Mac, and nothing else. If macOS lists {name} again, turn it on. If it doesn't, add {name} from this panel: drag its icon into the list, or copy its location and use + under the list."
         ),
     )
 }
@@ -706,10 +751,36 @@ mod tests {
         let (title, body) = reset_confirm("Mewla", Permission::Accessibility, "ai.mewla");
         assert_eq!(title, "Reset Mewla's Accessibility entry?");
         assert!(body.contains("(ai.mewla)") && body.contains("Accessibility list") && body.contains("nothing else"));
-        assert!(body.contains("turn it on to allow Mewla again"));
+        // macOS may not list it again (the entry the person could not find before): never promised, the way in said.
+        assert!(!body.contains("macOS then lists"));
+        assert!(body.contains("If macOS lists Mewla again, turn it on."));
+        assert!(body.contains("If it doesn't, add Mewla from this panel"));
         let (title, _) = reset_confirm("Mewla Dev", Permission::ScreenRecording, "ai.mewla.dev");
         assert_eq!(title, "Reset Mewla Dev's Screen & System Audio Recording entry?");
         assert_eq!(GuideState::Replaced.id(), "replaced");
+    }
+
+    #[test]
+    fn with_the_help_open_the_ways_in_come_first_and_the_quiet_ones_last() {
+        use Control::*;
+        assert_eq!(panel_order(false, false, false), vec![Line, Help, Open]);
+        assert_eq!(panel_order(true, false, true), vec![Line, Copy, Note, Open, Help]);
+        assert_eq!(panel_order(true, true, true), vec![Line, Copy, Note, Trouble, Reset, Open, Help]);
+        assert_eq!(panel_order(true, true, false), vec![Line, Copy, Trouble, Reset, Open, Help]);
+        // Copy before both quiet ones; every control once.
+        for (help, reset, note) in [(true, true, true), (true, false, false), (false, false, false)] {
+            let order = panel_order(help, reset, note);
+            let at = |c| order.iter().position(|x| *x == c);
+            if help {
+                assert!(at(Copy) < at(Open) && at(Copy) < at(Help));
+            }
+            let mut seen = order.clone();
+            seen.dedup();
+            assert_eq!(seen.len(), order.len());
+        }
+        assert!(quiet(Open, false) && quiet(Open, true));
+        assert!(quiet(Help, true) && !quiet(Help, false));
+        assert!(!quiet(Copy, true) && !quiet(Reset, true));
     }
 
     #[test]

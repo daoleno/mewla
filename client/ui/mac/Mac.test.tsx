@@ -816,8 +816,9 @@ describe("Mewla for Mac", () => {
   }, 30_000);
 
   // REVIEW-919a184d9: Restart Mewla here waits while Mewla restarts, then says what it did. A restart (the daemon away,
-  // a new process) that leaves the grant waiting offers this Mac's guide, not the same press; one restart asked.
-  test("Settings › Privacy & access: a restart that leaves the grant waiting says so, and its next step is the guide", async () => {
+  // a new process) that leaves the grant waiting offers System Settings on its list (this Mac's daemon opens it: macOS
+  // lists Mewla on, so the host's guide has no step), not the same press; then one restart more. One restart asked.
+  test("Settings › Privacy & access: a restart that leaves the grant waiting says so, and its next step opens System Settings", async () => {
     const guides: unknown[] = [];
     const posts: Record<string, unknown>[] = [];
     let away = 0;
@@ -827,7 +828,8 @@ describe("Mewla for Mac", () => {
     const base = macHost({ settings: "access" });
     const app = await open(APP, {
       platform: "macos", width: 1280, height: 800, storage: paired,
-      host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": (data: unknown) => (guides.push(data), { step: "turn_on", listed: "off", guide: 1 }) } },
+      // As the real host answers while macOS lists Mewla on (permission_flow: Listed::Granted is Step::Granted).
+      host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": (data: unknown) => (guides.push(data), { step: "granted", listed: "granted" }) } },
       network: {
         "GET http://127.0.0.1:1/agent-use": () => {
           if (away === 0) return json(status());
@@ -845,11 +847,14 @@ describe("Mewla for Mac", () => {
     });
     await app.waitFor("id:mac-access-screen >> id:mac-access-screen-restart", { timeout: 15_000 });
     await app.press("id:mac-access-screen >> id:mac-access-screen-restart");
-    await app.waitFor("id:mac-access-screen >> text:Mewla restarted and still can't use it. Check Mewla's entry in System Settings, or quit Mewla and open it again.", { timeout: 20_000 });
+    await app.waitFor("id:mac-access-screen >> text:Mewla restarted and macOS still doesn't let it use Screen recording. In System Settings, turn Mewla off and on again, or quit Mewla and open it again.", { timeout: 20_000 });
     await app.waitFor("id:mac-access-screen >> text:Open System Settings", { timeout: 5_000 });
     expect(posts.filter((body) => body.restart === true).length).toBe(1);
     await app.press("id:mac-access-screen >> id:mac-access-screen-restart");
-    await app.waitUntil(() => guides.some((data) => JSON.stringify(data) === JSON.stringify({ permission: "screen_recording" })), { timeout: 5_000 });
+    await app.waitUntil(() => posts.some((body) => body.fix === "open_settings" && body.permission === "screen_recording"), { timeout: 5_000 });
+    expect(guides).toEqual([]);
+    await app.waitFor("id:mac-access-screen >> text:Once Mewla is off and on again in System Settings, restart Mewla.", { timeout: 5_000 });
+    await app.waitFor("id:mac-access-screen >> text:Restart Mewla", { timeout: 5_000 });
     expect(posts.filter((body) => body.restart === true).length).toBe(1);
   }, 40_000);
 

@@ -49,22 +49,23 @@ export function restartTitle(grant: Pick<ComputerGrant, "restart_for">, name: st
  * "not allowed": it offers Restart Mewla (the same as Privacy & access), never by itself. After an update replaced the
  * app it does not say given. An older computer, reporting no grants: as before, not allowed with its Fix.
  *
- * Not allowed, and waiting for a restart, the row says under it what the permission stops (`detail`); not allowed, its
- * button says what the tap does (`agentUseFixWord`: "Allow"), never a bare "Fix". After a Restart Mewla its `note`
- * says what that did instead.
+ * Not allowed, waiting for a restart, and after a Restart Mewla (still waiting, unconfirmed, no answer, failed), the row
+ * says under it what the permission stops (`detail`). Not allowed, its button says what the tap does (`agentUseFixWord`:
+ * "Allow"), never a bare "Fix"; after a try, the try's own words and `note` (restartTryWords), with `restart_settings`
+ * for System Settings on that permission's list.
  */
 export function permissionFixRow(computer: PermissionComputer, name: string, after?: { tried: RestartTry | null; thisMac: boolean; where: string }): FixRow {
   const grant = waitingForRestart(computer);
   const tried = grant ? after?.tried ?? null : null;
-  if (grant && tried && after) {
-    // After the person's Restart Mewla (REVIEW-919a184d9): what it did, and a step that is not the same press again.
-    const words = restartTryWords(tried, { thisMac: after.thisMac, name: after.where });
-    const title = tried.end === "still_waiting" ? `${name} still waits after Restart Mewla` : restartTitle(grant, name);
-    const action: FixRow["action"] = words.next === "guide" ? { kind: "agent_use", fix: computer.fix ?? "open_settings" } : words.next === "check" ? { kind: "recheck_restart" } : { kind: "restart_mewla" };
-    return { key: "screen", title, button: words.button, action, note: words.line, blocking: false };
-  }
   const effect = permissionEffect(computer.permission);
   const detail = effect ? { detail: effect } : {};
+  if (grant && tried && after) {
+    // After the person's Restart Mewla (REVIEW-919a184d9): what it did, and a step that is not the same press again.
+    const words = restartTryWords(tried, { thisMac: after.thisMac, name: after.where, permission: name });
+    const title = tried.end === "still_waiting" ? `${name} still waits after Restart Mewla` : restartTitle(grant, name);
+    const action: FixRow["action"] = words.next === "settings" ? { kind: "restart_settings", permission: tried.permission } : words.next === "check" ? { kind: "recheck_restart" } : { kind: "restart_mewla" };
+    return { key: "screen", title, ...detail, button: words.button, action, note: words.line, blocking: false };
+  }
   if (grant) return { key: "screen", title: restartTitle(grant, name), ...detail, button: "Restart Mewla", action: { kind: "restart_mewla" }, blocking: false };
   return { key: "screen", title: `${name} not allowed`, ...detail, button: agentUseFixWord(computer.fix!), action: { kind: "agent_use", fix: computer.fix! }, blocking: false };
 }

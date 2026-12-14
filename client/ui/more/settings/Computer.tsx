@@ -23,7 +23,7 @@ import { confirmDestructive, EmptyState, Field, Notice, Page, PillButton, Row, S
 import { tile } from "../../kit/RowTile";
 import type { PageNav } from "../routes";
 import { connection, current, resumeConnection, servers, switches, switchTo, transportPath } from "../../session";
-import { checkAgain, restartAndFollow, triedFor } from "../../computer/restartTries";
+import { checkAgain, openSettingsAfterRestart, restartAndFollow, triedFor } from "../../computer/restartTries";
 import { permissionName } from "../../../core/computer/needsFixing";
 import { linkPathText } from "../../../core/link/directAddresses";
 import {
@@ -162,13 +162,18 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
         update.set({ ...next, updating: true });
       });
     }
-    if (does.kind === "restart_mewla" || does.kind === "recheck_restart") {
+    if (does.kind === "restart_mewla" || does.kind === "recheck_restart" || does.kind === "restart_settings") {
       const permission = untracked(agentUse)?.computer?.permission ?? "screen_recording";
       const at = untracked(switches);
       // This page, for this computer, with no switch since (REVIEW-919a184d9: nothing late written after one).
       const still = () => guides.alive !== false && untracked(switches) === at && server()?.id === s.id;
       if (does.kind === "recheck_restart") return void act(problem.key, async () => {
         const next = await checkAgain(s, permission, still);
+        if (still()) agentUse.set(next);
+      });
+      // Still waiting after a restart: System Settings on that list, opened by the computer's daemon (this Mac's too).
+      if (does.kind === "restart_settings") return void act(problem.key, async () => {
+        const next = await openSettingsAfterRestart(s, does.permission, still);
         if (still()) agentUse.set(next);
       });
       // The person's press, as Privacy & access's Restart Mewla: the computer restarts in place, Sessions keep running.
@@ -178,9 +183,12 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
       busy.set(problem.key);
       note(problem.key, "Restarting Mewla…");
       void restartAndFollow(s, permission, still, () => still() && note(problem.key, `Mewla is back. Reading ${name}…`)).then((result) => {
-        if (result.end === "stale") return;
+        if (!still()) return;
+        // Joined to another permission's restart (stale while here): the row reads again.
+        if (result.end === "stale") return void (note(problem.key, ""), readAgentUse(s));
         if (result.status) agentUse.set(result.status);
-        note(problem.key, result.end === "changed" ? `Mewla restarted, and macOS doesn't count ${name} for it.` : "");
+        else void readAgentUse(s);
+        note(problem.key, result.end === "changed" && result.back ? `Mewla restarted, and macOS doesn't count ${name} for it.` : "");
       }).finally(() => busy.set(""));
       return;
     }

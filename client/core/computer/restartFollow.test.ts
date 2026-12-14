@@ -42,7 +42,7 @@ describe("Restart Mewla, followed to what it did", () => {
   test("away, then a new process that reads granted: in effect, from that reading only", async () => {
     const r = rig({ reads: [reading("restart"), away(), away(), reading("granted", "p2")] });
     const end = await followRestart(r.io, { onBack: r.onBack });
-    expect(end).toEqual({ end: "in_effect", status: "granted@p2", started: "p2" });
+    expect(end).toEqual({ end: "in_effect", status: "granted@p2", started: "p2", back: true });
     expect(r.log.requests).toBe(1);
     expect(r.log.back).toBe(1);
   });
@@ -74,13 +74,30 @@ describe("Restart Mewla, followed to what it did", () => {
 
   test("after an update, not given: it reads off, the row's guide takes over", async () => {
     const r = rig({ reads: [away(), reading("off", "p2")] });
-    expect(await followRestart(r.io)).toEqual({ end: "changed", status: "off@p2", started: "p2" });
+    expect(await followRestart(r.io)).toEqual({ end: "changed", status: "off@p2", started: "p2", back: true });
+  });
+
+  test("off before any sign of the restart (the same process, never away): changed, but not after a restart", async () => {
+    const r = rig({ reads: [reading("off", "p1")] });
+    expect(await followRestart(r.io)).toMatchObject({ end: "changed", back: false });
+  });
+
+  test("readings without the permission are no word on it: never changed; to the bound, no_answer once it was away or new, else unconfirmed", async () => {
+    const none = (started: string): R => ({ state: undefined, started, status: `none@${started}` });
+    const back = rig({ reads: [away(), none("p2")] });
+    expect(await followRestart(back.io, { limit: 10_000 })).toMatchObject({ end: "no_answer", back: true });
+    const same = rig({ reads: [none("p1")] });
+    expect((await followRestart(same.io, { limit: 10_000 })).end).toBe("unconfirmed");
+    // And once the permission is read again, it ends on that reading.
+    const late = rig({ reads: [away(), none("p2"), reading("granted", "p2")] });
+    expect((await followRestart(late.io)).end).toBe("in_effect");
   });
 
   test("away to the bound: no_answer, never a reading of not allowed", async () => {
     const r = rig({ reads: [away()] });
     const end = await followRestart(r.io, { limit: 10_000 });
-    expect(end).toEqual({ end: "no_answer" });
+    // The process it last heard from (the request's), for Check again to tell a new one.
+    expect(end).toEqual({ end: "no_answer", started: "p1", back: false });
   });
 
   test("the request fails: failed, with its reason, and nothing read", async () => {
@@ -110,7 +127,11 @@ describe("what a try leaves on the row", () => {
     const at = { serverId: "s1", switches: 3, permission: "screen_recording", state: "restart" as const };
     expect(restartTryFor(tried("unconfirmed"), at)?.end).toBe("unconfirmed");
     expect(restartTryFor(tried("unconfirmed"), { ...at, serverId: "s2" })).toBeNull();
-    expect(restartTryFor(tried("unconfirmed"), { ...at, switches: 4 })).toBeNull();
+    // A switch away and back: kept while the reading is from the same Mewla process; dropped for another process, or
+    // where neither names one.
+    expect(restartTryFor(tried("still_waiting"), { ...at, switches: 5, started: "p1" })?.end).toBe("still_waiting");
+    expect(restartTryFor(tried("still_waiting"), { ...at, switches: 5, started: "p2" })).toBeNull();
+    expect(restartTryFor({ ...tried("unconfirmed"), started: undefined }, { ...at, switches: 4 })).toBeNull();
     expect(restartTryFor(tried("unconfirmed"), { ...at, permission: "accessibility" })).toBeNull();
     expect(restartTryFor(tried("unconfirmed"), { ...at, state: "granted" })).toBeNull();
     expect(restartTryFor(null, at)).toBeNull();
@@ -120,22 +141,35 @@ describe("what a try leaves on the row", () => {
     expect(afterCheck(tried("unconfirmed"), { state: "restart", started: "p2" })?.end).toBe("still_waiting");
     expect(afterCheck(tried("unconfirmed"), { state: "restart", started: "p1" })?.end).toBe("unconfirmed");
     expect(afterCheck(tried("no_answer"), { state: "restart", started: "p1" })?.end).toBe("unconfirmed");
+    expect(afterCheck(tried("no_answer"), { state: "restart", started: "p2" })?.end).toBe("still_waiting");
+    // A new process after System Settings was opened: the step starts over (open it again), not Restart.
+    expect(afterCheck({ ...tried("still_waiting"), opened: true }, { state: "restart", started: "p2" })).toMatchObject({ end: "still_waiting", opened: false });
     expect(afterCheck(tried("still_waiting"), { state: "granted", started: "p2" })).toBeNull();
     expect(afterCheck(tried("failed"), { state: "off", started: "p1" })).toBeNull();
   });
 
   test("each end has a short line and a step that is not Restart Mewla again (but after a failed request)", () => {
-    const here = { thisMac: true, name: "Desk" };
-    const lab = { thisMac: false, name: "Lab" };
-    expect(restartTryWords(tried("still_waiting"), here)).toMatchObject({ button: "Open System Settings", next: "guide" });
-    expect(restartTryWords(tried("still_waiting"), lab)).toMatchObject({ button: "Open on Lab", next: "guide" });
+    const here = { thisMac: true, name: "Desk", permission: "Screen recording" };
+    const lab = { thisMac: false, name: "Lab", permission: "Screen recording" };
+    // Still waiting: System Settings on the list (the daemon opens it, this Mac's too), then one restart more.
+    expect(restartTryWords(tried("still_waiting"), here)).toMatchObject({ button: "Open System Settings", next: "settings",
+      line: "Mewla restarted and macOS still doesn't let it use Screen recording. In System Settings, turn Mewla off and on again, or quit Mewla and open it again." });
+    expect(restartTryWords(tried("still_waiting"), lab)).toMatchObject({ button: "Open on Lab", next: "settings" });
     expect(restartTryWords(tried("still_waiting"), lab).line).toContain("on Lab");
+    expect(restartTryWords({ ...tried("still_waiting"), opened: true }, here)).toMatchObject({ button: "Restart Mewla", next: "restart",
+      line: "Once Mewla is off and on again in System Settings, restart Mewla." });
+    expect(restartTryWords({ ...tried("still_waiting"), opened: true }, lab).line).toBe("Once Mewla is off and on again in System Settings on Lab, restart Mewla.");
+    // Still waiting after that restart too: no restart and no System Settings again; the whole app, then Check again.
+    expect(restartTryWords({ ...tried("still_waiting"), opened: true, again: true }, here)).toEqual({ button: "Check again", next: "check",
+      line: "Mewla still can't use Screen recording. Quit Mewla and open it again, then check again. If it still waits, remove Mewla from the list in System Settings and add it again." });
+    expect(afterCheck({ ...tried("still_waiting"), again: true }, { state: "restart", started: "p2" })).toMatchObject({ end: "still_waiting", again: true });
     expect(restartTryWords(tried("unconfirmed"), here)).toMatchObject({ button: "Check again", next: "check" });
     expect(restartTryWords(tried("no_answer"), lab).line).toBe("Lab hasn't answered since Mewla restarted. Check again once it's back.");
     expect(restartTryWords({ ...tried("failed"), reason: "exit status 1" }, here)).toMatchObject({ button: "Try again", next: "restart" });
+    expect(restartTryWords({ ...tried("failed"), reason: "restart Mewla: exit status 1" }, here).line).toBe("Mewla couldn't restart (exit status 1). Try again, or quit Mewla and open it again.");
     for (const end of ["still_waiting", "unconfirmed", "no_answer", "failed"] as const) {
       for (const where of [here, lab]) {
-        const { line } = restartTryWords(tried(end), where);
+        const { line } = restartTryWords({ ...tried(end), opened: end === "still_waiting" && where === lab }, where);
         // Never "allowed" while the grant waits; never not allowed for a computer away.
         expect(line).not.toMatch(/(?<!not )\ballowed\b|not allowed/i);
       }

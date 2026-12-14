@@ -121,7 +121,8 @@ not in System Audio Recording Only.
 
 If you can't see Mewla in the list, choose **Can't find Mewla?** on the panel.
 It opens by itself when macOS did not add Mewla. Drag Mewla's icon from the
-panel into the list. Without dragging, choose **Copy Mewla's location**. The
+panel into the list. Without dragging, choose **Copy Mewla's location**, just
+below. **Open the list in System Settings** and **Hide help** come last. The
 panel then shows the next step: click **+** under the list, press ⇧⌘G, paste,
 press Return, then Open. If the copy didn't work, it says so: copy again or
 drag.
@@ -129,7 +130,8 @@ drag.
 If Mewla is switched on in the list but still not allowed (an entry left by
 an earlier Mewla), **Can't find Mewla?** also offers **Reset Mewla's entry…**.
 It first asks whether to go ahead and says what it removes: Mewla's own entry
-in that one list. You then turn Mewla on again. **Cancel**, Return and Escape
+in that one list. If macOS lists Mewla again, turn it on; if it doesn't, add
+it from the panel (drag, or Copy and **+**). **Cancel**, Return and Escape
 leave everything as it was. Mewla never resets an entry unless you click
 **Reset**.
 
@@ -140,8 +142,19 @@ from the panel. **Allowed in macOS. It counts once Mewla restarts** means
 macOS has granted it, however you gave it, and Mewla must restart to use it.
 After an update replaced Mewla, the row says only that Mewla must restart to
 read it. Mewla does that itself when it is idle, or choose **Restart Mewla**
-there or on the computer page (Sessions keep running). Screen connects,
-and the row says allowed, only once the permission works. Close the panel to
+there or on the computer page (Sessions keep running). The button waits while
+Mewla restarts, then the row says what happened. If the permission still
+doesn't count, it says so and offers the next step instead of another
+restart: **Open System Settings** opens that permission's list (on another
+computer, **Open on** opens it there), where you turn Mewla off and on again
+(or quit Mewla and open it again); the row then offers **Restart Mewla** once
+more. If it still doesn't count, the row asks you to quit Mewla and open it
+again, or to remove Mewla from the list and add it again, and offers **Check
+again**, never another restart. It also offers **Check again** if Mewla
+didn't restart or the computer hasn't answered, and **Try again** if the
+restart failed. If you leave the page or switch computers while it waits,
+nothing from it shows up on the page you're on. Screen connects, and the row
+says allowed, only once the permission works. Close the panel to
 stop the guide: nothing from it carries on after that. Updates keep the
 grants.
 

@@ -23,10 +23,15 @@ interface Daemon {
   /** What the new process reads (works). */
   then: "granted" | "off";
   away: number;
+  /** How many reads a restart is away for. */
+  awayFor: number;
+  /** How many reads the old process still answers before it goes (a restart that takes a moment to start). */
+  lateBy: number;
+  late: number;
   restarts: number;
   posts: Record<string, unknown>[];
 }
-const daemon = (mode: Mode, over: Partial<Daemon> = {}): Daemon => ({ grant: "restart", restartFor: "grant", process: 1, mode, then: "granted", away: 0, restarts: 0, posts: [], ...over });
+const daemon = (mode: Mode, over: Partial<Daemon> = {}): Daemon => ({ grant: "restart", restartFor: "grant", process: 1, mode, then: "granted", away: 0, awayFor: 2, lateBy: 0, late: 0, restarts: 0, posts: [], ...over });
 
 function status(d: Daemon) {
   const waiting = d.grant !== "granted";
@@ -43,6 +48,11 @@ function status(d: Daemon) {
 function routes(url: string, d: Daemon) {
   return {
     [`GET ${url}/agent-use`]: () => {
+      if (d.late > 0) {
+        d.late -= 1;
+        if (d.late === 0) d.away = d.awayFor;
+        return json(200, status(d));
+      }
       if (d.away > 0) {
         d.away -= 1;
         if (d.away === 0) {
@@ -62,7 +72,8 @@ function routes(url: string, d: Daemon) {
         const before = status(d);
         d.restarts += 1;
         // The daemon answers first, then is away while it starts again (none: it never restarts).
-        if (d.mode !== "stays") d.away = 2;
+        if (d.mode !== "stays" && d.lateBy > 0) d.late = d.lateBy;
+        else if (d.mode !== "stays") d.away = d.awayFor;
         return json(200, before);
       }
       return json(200, status(d));
@@ -73,7 +84,9 @@ function routes(url: string, d: Daemon) {
 async function openMacs(desk: Daemon, lab: Daemon, guides: unknown[] = []) {
   const host = phoneHost({ brain: { chat_thread_id: "t-now" }, conversations: { "brain-host": [] } }, {
     "app.pairing": () => pairing,
-    "app.permissionGuide": (data: unknown) => (guides.push(data), data && typeof data === "object" && "permission" in data ? { step: "turn_on", listed: "off", guide: guides.length } : null),
+    // As the real host answers for a grant waiting for a restart: macOS lists Mewla on, so its guide has no step to
+    // show (permission_flow first_step: Listed::Granted is Step::Granted, no list opened, no panel).
+    "app.permissionGuide": (data: unknown) => (guides.push(data), data && typeof data === "object" && "permission" in data ? { step: "granted", listed: "granted", guide: guides.length } : null),
   });
   const app = await open(APP, {
     platform: "macos", width: 1280, height: 800,
@@ -109,21 +122,35 @@ describe("Restart Mewla, followed to what it did", () => {
     expect(restartPosts(desk)).toBe(1);
   }, 40_000);
 
-  test("Desk: it restarts and still waits: the row says so and its next step is this Mac's guide, never Restart again", async () => {
+  test("Desk: it restarts and still waits: the row says so; its next step opens System Settings on the list (the daemon), then Restart Mewla once more", async () => {
     const desk = daemon("no_effect");
     const guides: unknown[] = [];
     const app = await openMacs(desk, daemon("works"), guides);
     await app.waitFor(FIX, { timeout: 10_000 });
     await app.press(FIX);
     await app.waitFor("text:Screen recording still waits after Restart Mewla", { timeout: 20_000 });
-    await app.waitFor("text:Mewla restarted and still can't use it. Check Mewla's entry in System Settings, or quit Mewla and open it again.", { timeout: 5_000 });
+    await app.waitFor("text:Mewla restarted and macOS still doesn't let it use Screen recording. In System Settings, turn Mewla off and on again, or quit Mewla and open it again.", { timeout: 5_000 });
+    expect(app.texts()).toContain("Open System Settings");
     expect(app.shows("text:Restart Mewla")).toBe(false);
     expect(restartPosts(desk)).toBe(1);
-    // The step can be taken: this Mac's guide for that permission.
+    // The step does something: the daemon opens System Settings on that permission's list (the host's guide, with
+    // macOS listing Mewla on, opens nothing).
     await app.press(FIX);
-    await app.waitUntil(() => guides.some((data) => JSON.stringify(data) === JSON.stringify({ permission: "screen_recording" })), { timeout: 5_000 });
+    await app.waitUntil(() => desk.posts.some((body) => body.fix === "open_settings" && body.permission === "screen_recording"), { timeout: 5_000 });
+    // What is left once Mewla is off and on again there: one more Restart Mewla.
+    await app.waitFor("text:Once Mewla is off and on again in System Settings, restart Mewla.", { timeout: 5_000 });
+    expect(app.texts()).toContain("Restart Mewla");
     expect(restartPosts(desk)).toBe(1);
-  }, 40_000);
+    // That restart still waits too: no round again (neither System Settings nor Restart): the whole app, then Check again.
+    await app.press(FIX);
+    await app.waitFor("text:Mewla still can't use Screen recording. Quit Mewla and open it again, then check again. If it still waits, remove Mewla from the list in System Settings and add it again.", { timeout: 20_000 });
+    expect(restartPosts(desk)).toBe(2);
+    expect(app.texts()).toContain("Check again");
+    await app.press(FIX);
+    await app.wait(3_000);
+    expect(restartPosts(desk)).toBe(2);
+    expect(desk.posts.filter((body) => body.fix === "open_settings").length).toBe(1);
+  }, 60_000);
 
   test("Lab: it restarts and still waits: the next step opens System Settings on Lab (its daemon), never this Mac's", async () => {
     const lab = daemon("no_effect");
@@ -135,8 +162,9 @@ describe("Restart Mewla, followed to what it did", () => {
     await app.waitFor("text:Screen recording still waits after Restart Mewla", { timeout: 20_000 });
     expect(app.texts()).toContain("Open on Lab");
     await app.press(FIX);
-    await app.waitUntil(() => lab.posts.some((body) => body.fix === "open_settings"), { timeout: 5_000 });
+    await app.waitUntil(() => lab.posts.some((body) => body.fix === "open_settings" && body.permission === "screen_recording"), { timeout: 5_000 });
     expect(guides).toEqual([]);
+    await app.waitFor("text:Once Mewla is off and on again in System Settings on Lab, restart Mewla.", { timeout: 5_000 });
   }, 40_000);
 
   test("Desk: the daemon takes the request and never restarts: Mewla didn't restart, Check again; after the person quits and opens it, Check again says it restarted", async () => {
@@ -160,7 +188,7 @@ describe("Restart Mewla, followed to what it did", () => {
     await app.waitFor(FIX, { timeout: 10_000 });
     await app.press(FIX);
     await app.waitFor(NOTE, { timeout: 10_000 });
-    await app.waitUntil(() => app.texts().some((text) => text.startsWith("Mewla couldn't restart: ") && text.includes("exit status 1")), { timeout: 5_000 });
+    await app.waitUntil(() => app.texts().some((text) => text === "Mewla couldn't restart (exit status 1). Try again, or quit Mewla and open it again."), { timeout: 5_000 });
     expect(app.texts()).toContain("Try again");
     await app.press(FIX);
     await app.waitUntil(() => restartPosts(desk) === 2, { timeout: 5_000 });
@@ -190,6 +218,42 @@ describe("Restart Mewla, followed to what it did", () => {
     // The restart Desk did (no effect) is Desk's own reading now, not a try from before the switch.
     expect(app.shows("text:Screen recording still waits after Restart Mewla")).toBe(false);
     expect(app.texts()).toContain("Restart Mewla");
+    expect(restartPosts(desk)).toBe(1);
+  }, 60_000);
+
+  test("A→B→A, then Restart Mewla again while the first is still followed: it joins that one (no second restart) and says how it ended", async () => {
+    // The old process answers for a few more reads before it goes: time for away and back, and a press again.
+    const desk = daemon("no_effect", { lateBy: 8 });
+    const app = await openMacs(desk, daemon("works", { grant: "granted" }));
+    await app.waitFor(FIX, { timeout: 10_000 });
+    await app.press(FIX);
+    await toComputer(app, "s2");
+    await toComputer(app, "s1");
+    // The page here is new, and Desk's restart is still under way: the press joins it.
+    await app.waitFor(FIX, { timeout: 10_000 });
+    await app.press(FIX);
+    await app.waitFor("text:Screen recording still waits after Restart Mewla", { timeout: 30_000 });
+    expect(restartPosts(desk)).toBe(1);
+    // Nothing of the press is left saying it restarts.
+    expect(app.shows("text:Restarting Mewla…")).toBe(false);
+  }, 60_000);
+
+  test("what a restart left stays with Desk's row across A→B→A while Desk is the same Mewla process", async () => {
+    const desk = daemon("no_effect");
+    const app = await openMacs(desk, daemon("works", { grant: "granted" }));
+    await app.waitFor(FIX, { timeout: 10_000 });
+    await app.press(FIX);
+    await app.waitFor("text:Screen recording still waits after Restart Mewla", { timeout: 20_000 });
+    await toComputer(app, "s2");
+    expect(app.shows("text:Screen recording still waits after Restart Mewla")).toBe(false);
+    await toComputer(app, "s1");
+    await app.waitFor("text:Screen recording still waits after Restart Mewla", { timeout: 10_000 });
+    expect(app.texts()).toContain("Open System Settings");
+    // Quit and opened again (another process, still waiting): the try no longer applies; Restart Mewla is offered.
+    desk.process += 1;
+    await toComputer(app, "s2");
+    await toComputer(app, "s1");
+    await app.waitFor("text:Screen recording allowed · restart Mewla to use it", { timeout: 10_000 });
     expect(restartPosts(desk)).toBe(1);
   }, 60_000);
 });

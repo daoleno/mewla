@@ -271,3 +271,29 @@ func TestComputerStatusNamesItsProcess(t *testing.T) {
 		t.Fatalf("one process names itself the same: %q then %q", status.Started, again.Started)
 	}
 }
+
+func TestControlFixOpensTheNamedPermissionsList(t *testing.T) {
+	agents, err := agentuse.New(t.TempDir(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opened []string
+	agents.SetComputer(agentuse.ComputerHooks{
+		Status: func() agentuse.ComputerStatus {
+			return agentuse.ComputerStatus{State: agentuse.ComputerPermission, Fix: agentuse.FixOpenSettings, Permission: "screen_recording"}
+		},
+		OpenSettings: func(p string) error { opened = append(opened, p); return nil },
+		Stop:         func() {},
+	})
+	// The step after a restart that left Accessibility waiting: its list, not the status's first.
+	if _, err := agentUseFix(agents, "open_settings:accessibility"); err != nil {
+		t.Fatal(err)
+	}
+	// The plain fix: the status's own.
+	if _, err := agentUseFix(agents, "open_settings"); err != nil {
+		t.Fatal(err)
+	}
+	if len(opened) != 2 || opened[0] != "accessibility" || opened[1] != "screen_recording" {
+		t.Fatalf("opened %v", opened)
+	}
+}
