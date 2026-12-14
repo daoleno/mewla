@@ -46,7 +46,7 @@ const perchShortcut = macShortcut;
 
 const LOGIN_DEFAULT_KEY = "mewla:mac:start_at_login_default";
 
-type MacParams = { release?: boolean; quickChatShortcut?: string; startHidden?: boolean; startInactive?: boolean; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: MacSettingsPage; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; close?: number; perchAt?: number; update?: boolean; grant?: "asked" | "not_now"; imageInput?: boolean; imageSession?: string; imageWork?: string; file?: string; fileSession?: string; relay?: string; allow?: "screen_recording" | "accessibility"; bridge?: boolean } };
+type MacParams = { release?: boolean; quickChatShortcut?: string; startHidden?: boolean; startInactive?: boolean; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: MacSettingsPage; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; close?: number; perchAt?: number; update?: boolean; grant?: "asked" | "not_now"; imageInput?: boolean; imageSession?: string; imageWork?: string; file?: string; fileSession?: string; relay?: string; allow?: "screen_recording" | "accessibility"; allowAfter?: number; bridge?: boolean } };
 
 /** The menu bar cat's clip playing: the arc while Brain's turn runs, or a reaction once; its frame and its time. */
 type Playing = { clip: "arc" | MenuBarReaction; frame: number; ms: number };
@@ -346,7 +346,13 @@ export function startMac(): void {
           // A computer on Mewla Relay: relay, LAN and back as the run cuts the network (relayProof.ts).
           // Never in a release app: it pairs a code with no confirmation (security review 11-23, finding 6).
           if (script.relay && !params.release) void relayProof(script.relay);
-          if (script.allow) void allowProof(script.allow);
+          // `allowAfter` seconds later instead of at once (the permission guide walk's main-window entry: the screen is
+          // read before the request).
+          if (script.allow) {
+            const permission = script.allow;
+            if (script.allowAfter) setTimeout(() => void allowProof(permission), script.allowAfter * 1000);
+            else void allowProof(permission);
+          }
           if (script.bridge) void bridgeProof();
           if (script.minimize) setTimeout(() => { Window.get("main")?.minimize(); console.log("dev script: minimized"); }, script.minimize * 1000);
           // `close` seconds later the window closes as its close button closes it (macos-app.yml: a hand-over keeps it closed).

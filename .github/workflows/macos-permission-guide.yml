@@ -67,10 +67,15 @@ jobs:
           path: ${{ runner.temp }}/Mewla.zip
 
   guide:
-    name: The guide, press by press
+    # macOS shows its dialog once per app on a Mac: each entry of the first request on a fresh one (WALK_ENTRY).
+    name: The guide, press by press (${{ matrix.entry }})
     needs: build
     runs-on: macos-26
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: [settings, main]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -82,10 +87,10 @@ jobs:
       - name: Walk the guide
         run: |
           ditto -x -k "$RUNNER_TEMP/new/Mewla.zip" "$RUNNER_TEMP/new"
-          client/macos/scripts/permission-guide-walk.sh "$RUNNER_TEMP/new/Mewla.app" "$RUNNER_TEMP/guide"
+          WALK_ENTRY=${{ matrix.entry }} client/macos/scripts/permission-guide-walk.sh "$RUNNER_TEMP/new/Mewla.app" "$RUNNER_TEMP/guide"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: permission-guide-${{ github.sha }}
+          name: permission-guide-${{ matrix.entry }}-${{ github.sha }}
           path: ${{ runner.temp }}/guide
           retention-days: 5

@@ -6,6 +6,10 @@
 # gives stays theirs. It changes nothing in TCC: the panel's Reset is shown and cancelled (its Cancel, Return, Escape),
 # never confirmed. Mewla's location is compared, never printed (the run's logs are public).
 #   client/macos/scripts/permission-guide-walk.sh <Mewla.app> <out dir>
+# WALK_ENTRY=settings (default): the request from Settings › Permissions' Allow in the Settings window, then the whole
+# walk. WALK_ENTRY=main: the same request from the main window alone (devScript allow; the Settings window never
+# opened), then the dialog's Open System Settings and the panel, and it ends there. macOS shows its dialog once per app
+# on a Mac, so each entry needs a fresh Mac (the workflow's matrix). Both time the dialog from the request.
 # Writes <out>/walk.txt (each step and its verdict), <out>/summary.txt (the verdicts), <out>/NN-*.png, <out>/walk.mov
 # (a recording while it runs, where the runner allows one), the windows on screen at each step, the app's log lines.
 # GitHub's Macs run with SIP off: whether a dialog shows there says nothing sure about a person's Mac.
@@ -55,6 +59,24 @@ app_log() { cat "$data"/logs/* 2>/dev/null || true; }
 # The app's log lines since `mark` (the log spans every start of the app in this walk: a check reads only its own step's).
 mark() { mark_at=$(app_log | wc -l); }
 since() { app_log | tail -n +$((${mark_at:-0} + 1)); }
+# Seconds since the epoch, to the millisecond; the app log's ISO time of its last "asking macOS for <service>".
+now() { python3 -c 'import time; print(f"{time.time():.3f}")'; }
+asked_at() {
+  local t; t=$(app_log | grep "asking macOS for $1" | tail -1 | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z' | head -1)
+  [[ -n "$t" ]] && python3 -c "import sys, datetime; print('%.3f' % datetime.datetime.strptime(sys.argv[1], '%Y-%m-%dT%H:%M:%S.%fZ').replace(tzinfo=datetime.timezone.utc).timestamp())" "$t"
+}
+front_app() { lsappinfo info -only name "$(lsappinfo front 2>/dev/null)" 2>/dev/null | sed -n 's/.*"LSDisplayName"="\(.*\)".*/\1/p'; }
+# The walk's end: what TCC and the daemon say, the logs kept, the app quit, the verdicts.
+finish() {
+  say "TCC rows for $id at the end: $(rows)"
+  note
+  log show --last 30m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS[c] "mewla"' 2>/dev/null | tail -400 > "$out/tccd.log" || true
+  app_log | grep -E "permission guide|dev script" > "$out/app-guide.log" || true
+  cp "$HOME/.mewla/logs/"*.log "$out/" 2>/dev/null || true
+  osascript -e "tell application id \"$id\" to quit" >/dev/null 2>&1 || true
+  say "summary:"; cat "$summary"
+  exit 0
+}
 guide_lines() { app_log | grep -E "permission guide|dev script: (allow|given|grants|fix)" | tail -"${1:-8}" | sed 's/^/   /' | tee -a "$walk"; }
 grants() { "$cli" agent-use status --json 2>/dev/null | python3 -I -c 'import json,sys
 try: s=json.load(sys.stdin)
@@ -197,6 +219,16 @@ movie=$!
 say "install: $(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString) ($id), SIP: $(csrutil status 2>/dev/null)"
 say "before anything: TCC rows for $id: $(rows)"
 
+entry="${WALK_ENTRY:-settings}"
+say "entry: $entry (where the first request comes from)"
+if [[ "$entry" == main ]]; then
+# 1m. The main window alone (the computer page; the Settings window never opened): the same request as Allow
+# (guidePermission, devScript allow), made 12 s after the app connects, once the screen has been read.
+open_gui '{"open":"computer","allow":"screen_recording","allowAfter":12}'
+note
+shot computer-page
+note_windows 1-before-fix
+else
 # 1. The computer page, as the owner sees it: Needs fixing names what is off ("Screen recording off", or with the others
 # off) and its Open, which opens Settings › Permissions in the Settings window, at Screen recording.
 open_gui '{"open":"computer"}'
@@ -214,25 +246,38 @@ if wait_text "Agents can use this Mac" 20; then verdict ok "Open opened Settings
 shot permissions-page
 "$work/ax" texts "$id" 2>/dev/null > "$out/ax-1-permissions.txt"
 
+fi
+
 # 2. Fix, the first time: macOS's own request from Mewla.app; nothing else opens beside its dialog.
 before=$(listed_for kTCCServiceScreenCapture)
 others > "$work/others-before.txt"
-press_fix
-sleep 1; shot fix-1s
-sleep 2; shot fix-3s
+if [[ "$entry" == main ]]; then
+  for _ in $(seq 1 120); do app_log | grep -q "asking macOS for ScreenRecording" && break; sleep 0.25; done
+else
+  press_fix
+fi
+front=$(front_app)
+note_windows 2-at-request
+# macOS's dialog, timed from the app's request (its log line), looked for every 0.25 s for up to 60 s.
+dialog=""; seen=""
+for _ in $(seq 1 240); do
+  others > "$work/others-after.txt"
+  dialog=$(comm -13 <(sort "$work/others-before.txt") <(sort "$work/others-after.txt") | tr '\n' ';')
+  [[ -n "$dialog" ]] && { seen=$(now); break; }
+  sleep 0.25
+done
+asked=$(asked_at ScreenRecording)
+if [[ -n "$seen" && -n "$asked" ]]; then
+  verdict info "dialog timing ($entry): macOS's dialog on screen $(python3 -c "print(f'{$seen - $asked:.2f}')") s after the request (frontmost app at the request: ${front:-?})"
+else
+  verdict info "dialog timing ($entry): no dialog within 60 s of the request (asked: ${asked:-never}; frontmost app at the request: ${front:-?})"
+fi
+shot fix-dialog
 note_windows 2-after-fix
 guide_lines 6
 after=$(listed_for kTCCServiceScreenCapture)
 say "Screen Recording rows for $id: $before before Fix, $after after"
 if app_log | grep -q "asking macOS for ScreenRecording"; then verdict ok "Fix made macOS's own Screen Recording request from Mewla.app"; else verdict NOT "Fix did not ask macOS"; fi
-# macOS's dialog can come up well after the request (6f3f5b0b5's run: after 3 s, before 20 s): looked for up to 15 s.
-dialog=""
-for _ in $(seq 1 15); do
-  others > "$work/others-after.txt"
-  dialog=$(comm -13 <(sort "$work/others-before.txt") <(sort "$work/others-after.txt") | tr '\n' ';')
-  [[ -n "$dialog" ]] && break
-  sleep 1
-done
 if app_log | grep -qE "ScreenRecording .*: Asked"; then
   say "macOS listed Mewla after the request (row $after)"
   settings_up && verdict NOT "System Settings opened beside macOS's dialog" || verdict ok "Mewla opened no System Settings under macOS's dialog"
@@ -245,13 +290,15 @@ if app_log | grep -qE "ScreenRecording .*: Asked"; then
   sleep 9
   panel_up && verdict NOT "the panel came up over macOS's dialog" || verdict ok "the panel stays away while macOS's dialog is on screen"
   shot dialog-alone
-  # A press again while the dialog is still up (the row says "No prompt? Press again."): nothing opens under it.
-  press_fix
-  sleep 4
-  shot fix-under-dialog
-  guide_lines 2
-  if settings_up || panel_up; then verdict NOT "a press while macOS's dialog was up opened something under it"
-  else verdict ok "a press while macOS's dialog is up opens nothing under it"; fi
+  if [[ "$entry" != main ]]; then
+    # A press again while the dialog is still up (the row says "No prompt? Press again."): nothing opens under it.
+    press_fix
+    sleep 4
+    shot fix-under-dialog
+    guide_lines 2
+    if settings_up || panel_up; then verdict NOT "a press while macOS's dialog was up opened something under it"
+    else verdict ok "a press while macOS's dialog is up opens nothing under it"; fi
+  fi
   # Another computer's Fix (the daemon's own way, a phone's) while the dialog is still up: nothing opens or is asked.
   "$cli" agent-use fix open_settings >/dev/null 2>&1 || true
   sleep 4
@@ -282,6 +329,8 @@ if app_log | grep -qE "ScreenRecording .*: Asked"; then
 elif app_log | grep -qE "ScreenRecording .*: Add"; then
   verdict info "macOS did not list Mewla after the request (this runner): System Settings opened with the panel to add it"
 fi
+# The main window's entry ends here: what follows walks the Settings window's rows.
+[[ "$entry" == main ]] && finish
 sleep 1; shot fix-wait
 # System Settings was just closed without the grant: the row says so (the guide read the host's guide ended).
 if wait_text "System Settings closed before Mewla was allowed. Press again to open it." 8; then
@@ -501,11 +550,4 @@ for want in "accessibility|Accessibility" "screen_recording|Screen & System Audi
   quit_settings
 done
 
-say "TCC rows for $id at the end: $(rows)"
-note
-log show --last 30m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS[c] "mewla"' 2>/dev/null | tail -400 > "$out/tccd.log" || true
-app_log | grep -E "permission guide|dev script" > "$out/app-guide.log" || true
-cp "$HOME/.mewla/logs/"*.log "$out/" 2>/dev/null || true
-osascript -e "tell application id \"$id\" to quit" >/dev/null 2>&1 || true
-say "summary:"; cat "$summary"
-exit 0
+finish
