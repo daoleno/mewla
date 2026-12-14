@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	codexadapter "github.com/daoleno/mewla/daemon/agentevents/codex"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/livetext"
 	"github.com/daoleno/mewla/daemon/work"
@@ -604,6 +605,22 @@ func TestSessionLiveRowsShowAPiReplyUntilItsFinalRowLands(t *testing.T) {
 	}
 }
 
+// A Pi Worker's reply streams before its session file is found (no
+// conversation yet): only a Codex reply needs one.
+func TestSessionLiveRowsPiReplyNeedsNoTranscript(t *testing.T) {
+	srv := &Server{}
+	hub := livetext.NewHub(t.TempDir())
+	srv.SetLiveText(hub)
+	hub.OpenStream("mh-pi", "pi", "pi:1").Text(0, "first words")
+	if rows := srv.sessionLiveRows("mh-pi", nil); len(rows) != 1 || rows[0].Body != "first words" {
+		t.Fatalf("rows = %+v", rows)
+	}
+	hub.OpenStream("mh-codex", codexadapter.StreamSource, codexadapter.MessageKey("turn-1", "m")).Text(0, "codex words")
+	if rows := srv.sessionLiveRows("mh-codex", nil); len(rows) != 0 {
+		t.Fatalf("codex rows without a conversation = %+v", rows)
+	}
+}
+
 // Reply ids are shared by every Session: reading one Session's replies keeps
 // what another Session's older replies were admitted and shown as.
 func TestReadingOneSessionKeepsAnotherSessionsAdmittedReplies(t *testing.T) {
@@ -613,12 +630,286 @@ func TestReadingOneSessionKeepsAnotherSessionsAdmittedReplies(t *testing.T) {
 	hub.OpenStream("host", "pi", "pi:1").Text(0, "old reply")   // id 1: the host's
 	hub.OpenStream("worker", "pi", "pi:2").Text(0, "new reply") // id 2: a Worker's
 	srv.liveAdmitted.Store(uint64(1), true)
-	srv.liveShown.Store("pi:1:1", liveShownBody{reply: 1, body: "old reply"})
+	srv.liveShown.Store(liveShownKey{reply: 1, stream: "pi:1:1"}, liveShownBody{reply: 1, body: "old reply"})
 	srv.forgetAdmitted(hub.Replies("worker")) // a Worker chat's tick: only reply 2 in hand
 	if _, ok := srv.liveAdmitted.Load(uint64(1)); !ok {
 		t.Fatal("another Session's admitted reply was forgotten")
 	}
-	if _, ok := srv.liveShown.Load("pi:1:1"); !ok {
+	if _, ok := srv.liveShown.Load(liveShownKey{reply: 1, stream: "pi:1:1"}); !ok {
 		t.Fatal("another Session's shown row was forgotten")
+	}
+}
+
+// A Codex Session's reply, streamed by its app-server, shows as one partial
+// row until the rollout's row with the same item id lands; the final row takes
+// its place as its growth.
+func TestSessionLiveRowsShowACodexReplyUntilItsFinalRowLands(t *testing.T) {
+	srv := &Server{}
+	hub := livetext.NewHub(t.TempDir())
+	srv.SetLiveText(hub)
+	const worker = "mh-codex-worker"
+	user := []work.CodexConversationEvent{{ID: "u1", Kind: "user_message", Body: "你好"}}
+	stream := hub.OpenStream(worker, codexadapter.StreamSource, codexadapter.MessageKey("turn-1", "msg_9"))
+	stream.Text(0, "第一段，")
+	first := srv.sessionLiveRows(worker, user)
+	stream.Text(0, "第二段。")
+	rows := srv.sessionLiveRows(worker, user)
+	if len(first) != 1 || first[0].Body != "第一段，" || len(rows) != 1 {
+		t.Fatalf("rows = %+v then %+v", first, rows)
+	}
+	row := rows[0]
+	if row.Body != "第一段，第二段。" || !row.Partial || row.Source != "codex" || row.StreamKey != work.CodexStreamKey("turn-1", "msg_9") || row.ID != "live:"+work.CodexStreamKey("turn-1", "msg_9") {
+		t.Fatalf("live row = %+v", row)
+	}
+	if rows := srv.sessionLiveRows("mh-other", user); len(rows) != 0 {
+		t.Fatalf("another Session's rows: %+v", rows)
+	}
+	stream.Close(true)
+	final := append(append([]work.CodexConversationEvent(nil), user...), work.CodexConversationEvent{
+		ID: "codex-rollout-7", Kind: "assistant_message", Body: "第一段，第二段。", StreamKey: work.CodexStreamKey("turn-1", "msg_9"),
+	})
+	if rows := srv.sessionLiveRows(worker, final); len(rows) != 0 {
+		t.Fatalf("live row outlived its final row: %+v", rows)
+	}
+	held := map[string]work.CodexConversationEvent{row.ID: row}
+	out := shortBodies(held, []work.CodexConversationEvent{final[1]}, []string{row.ID})
+	if out[0].BodyFrom != row.ID || out[0].BodyAppend != "" {
+		t.Fatalf("final row not sent as the live row's growth: %+v", out[0])
+	}
+}
+
+// A finished Codex reply whose rollout row has no item id (a provider that
+// sent none) yields to the row with its text; one still streaming does not.
+func TestSessionLiveRowsCodexReplyYieldsToAKeylessFinalRow(t *testing.T) {
+	srv := &Server{}
+	hub := livetext.NewHub(t.TempDir())
+	srv.SetLiveText(hub)
+	const worker = "mh-codex-worker"
+	final := []work.CodexConversationEvent{
+		{ID: "u1", Kind: "user_message", Body: "go"},
+		{ID: "codex-rollout-3", Kind: "assistant_message", Body: "Done."},
+	}
+	stream := hub.OpenStream(worker, codexadapter.StreamSource, codexadapter.MessageKey("turn-1", "generated-id"))
+	stream.Text(0, "Done.")
+	if rows := srv.sessionLiveRows(worker, final); len(rows) != 1 {
+		t.Fatalf("a streaming reply hid early: %+v", rows)
+	}
+	stream.Close(true)
+	if rows := srv.sessionLiveRows(worker, final); len(rows) != 0 {
+		t.Fatalf("finished reply beside its keyless final row: %+v", rows)
+	}
+}
+
+// Brain Chat on a Codex host: the host's streamed reply shows on the Brain
+// thread as it grows, with no transcript match needed (the app-server names
+// the Session), and is gone once the host's transcript row lands.
+func TestBrainLiveRowsShowACodexHostReply(t *testing.T) {
+	rig := newLiveRig(t, true)
+	if err := rig.store.SetHostSession(liveTestHost, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	stream := rig.hub.OpenStream(liveTestHost, codexadapter.StreamSource, codexadapter.MessageKey("turn-1", "msg_h"))
+	stream.Text(0, "Brain is ")
+	// A thread that is not the current one reads no host transcript: none.
+	if rows := rig.srv.brainLiveRows(nil); len(rows) != 0 {
+		t.Fatalf("rows without the host's conversation = %+v", rows)
+	}
+	asked := []work.CodexConversationEvent{{ID: "u1", Kind: "user_message", Body: "hi Brain"}}
+	rows := rig.srv.brainLiveRows(asked)
+	if len(rows) != 1 || rows[0].Body != "Brain is" || rows[0].Source != "codex" {
+		t.Fatalf("rows = %+v", rows)
+	}
+	// A Worker's Codex reply is not Brain's.
+	rig.hub.OpenStream("mh-worker", codexadapter.StreamSource, codexadapter.MessageKey("turn-1", "msg_w")).Text(0, "worker words")
+	stream.Text(0, "answering.")
+	stream.Close(true)
+	rows = rig.srv.brainLiveRows(asked)
+	if len(rows) != 1 || rows[0].Body != "Brain is answering." {
+		t.Fatalf("rows = %+v", rows)
+	}
+	host := append(asked, work.CodexConversationEvent{ID: "a1", Kind: "assistant_message", Body: "Brain is answering.", StreamKey: work.CodexStreamKey("turn-1", "msg_h")})
+	if rows := rig.srv.brainLiveRows(host); len(rows) != 0 {
+		t.Fatalf("rows after the final = %+v", rows)
+	}
+}
+
+// A Codex live row sits after the transcript's newest row, a millisecond
+// later, where its final row (stamped when the message completes) lands: a
+// reasoning record Codex writes just after the first words never ends up below
+// the reply while it streams and above it once final. A row that moves is sent
+// whole, with its new time.
+func TestCodexLiveRowSitsAfterTheNewestRow(t *testing.T) {
+	srv := &Server{}
+	hub := livetext.NewHub(t.TempDir())
+	start := time.Date(2026, 12, 13, 17, 52, 45, 627218129, time.UTC)
+	hub.SetClock(func() time.Time { return start })
+	srv.SetLiveText(hub)
+	const worker = "mh-codex-worker"
+	stream := hub.OpenStream(worker, codexadapter.StreamSource, codexadapter.MessageKey("turn-1", "msg_1"))
+	stream.Text(0, "Checking the")
+	user := []work.CodexConversationEvent{{ID: "u1", Seq: 1, Kind: "user_message", Body: "go", Timestamp: "2026-12-13T17:52:45.611Z"}}
+	first := srv.sessionLiveRows(worker, user)
+	if len(first) != 1 || first[0].Timestamp != start.Format(time.RFC3339Nano) {
+		t.Fatalf("rows = %+v", first)
+	}
+	// The reasoning record lands, stamped in the same millisecond as the first words.
+	withReasoning := append(append([]work.CodexConversationEvent(nil), user...),
+		work.CodexConversationEvent{ID: "r1", Seq: 2, Kind: "commentary", Body: "thinking", Timestamp: "2026-12-13T17:52:45.627Z"})
+	moved := srv.sessionLiveRows(worker, withReasoning)
+	if len(moved) != 1 || moved[0].Timestamp != "2026-12-13T17:52:45.628Z" {
+		t.Fatalf("live row not after the reasoning row: %+v", moved)
+	}
+	ordered := withLiveRows(withReasoning, moved)
+	if ordered[len(ordered)-1].ID != moved[0].ID {
+		t.Fatalf("order = %+v", ordered)
+	}
+	out := shortBodies(map[string]work.CodexConversationEvent{first[0].ID: first[0]}, moved, nil)
+	if out[0].BodyFrom != "" || out[0].Timestamp != moved[0].Timestamp {
+		t.Fatalf("a moved row went in the short form: %+v", out[0])
+	}
+	// A Pi reply keeps its first words' time.
+	pi := hub.OpenStream(worker, "pi", "pi:1")
+	pi.Text(0, "pi words")
+	for _, row := range srv.sessionLiveRows(worker, withReasoning) {
+		if row.Source == "pi" && row.Timestamp != start.Format(time.RFC3339Nano) {
+			t.Fatalf("pi row moved: %+v", row)
+		}
+	}
+}
+
+// Two Sessions whose providers give a message the same item id: the second
+// never shows the first one's words, whether it has none yet, only
+// whitespace, a tail still held back, or ended (finished, stopped, or read
+// again by a new subscriber).
+func TestLiveRowNeverBorrowsAnotherSessionsText(t *testing.T) {
+	srv := &Server{}
+	hub := livetext.NewHub(t.TempDir())
+	srv.SetLiveText(hub)
+	provider := []work.CodexConversationEvent{{ID: "u1", Kind: "user_message", Body: "go", Timestamp: "2026-12-13T17:00:00Z"}}
+	a := hub.OpenStream("mh-a", codexadapter.StreamSource, codexadapter.MessageKey("turn-1", "msg_same"))
+	a.Text(0, "SESSION A SECRET WORDS")
+	if rows := srv.sessionLiveRows("mh-a", provider); len(rows) != 1 || rows[0].Body != "SESSION A SECRET WORDS" {
+		t.Fatalf("A rows = %+v", rows)
+	}
+	b := hub.OpenStream("mh-b", codexadapter.StreamSource, codexadapter.MessageKey("turn-1", "msg_same"))
+	check := func(stage string) {
+		t.Helper()
+		for _, row := range srv.sessionLiveRows("mh-b", provider) {
+			if strings.Contains(row.Body, "SESSION A") {
+				t.Fatalf("%s: B shows A's words: %+v", stage, row)
+			}
+		}
+	}
+	b.Text(0, "")
+	check("before B's first word")
+	b.Text(0, "   ")
+	check("B has only whitespace")
+	b.Text(0, "**")
+	check("B's tail held back")
+	b.Close(false)
+	check("B cut off")
+	b.Discard()
+	check("B discarded")
+	c := hub.OpenStream("mh-b", codexadapter.StreamSource, codexadapter.MessageKey("turn-1", "msg_same"))
+	c.Text(0, "  ")
+	c.Close(true)
+	check("B finished with whitespace")
+	// A reply keeps what it showed itself while its text is unsure.
+	a.Text(0, " **")
+	if rows := srv.sessionLiveRows("mh-a", provider); len(rows) != 1 || rows[0].Body != "SESSION A SECRET WORDS" {
+		t.Fatalf("A lost what it showed: %+v", rows)
+	}
+}
+
+// A later turn's reply whose provider reused an earlier reply's id is its own
+// reply: keyed by its turn, it streams in a row of its own and never over the
+// earlier one, and goes when its own final row lands (REVIEW-c8bbeef0e #3,
+// REVIEW-9553f5496 #2).
+func TestCodexReplyReusingAFinishedReplysIDStreamsInItsOwnRow(t *testing.T) {
+	srv := &Server{}
+	hub := livetext.NewHub(t.TempDir())
+	srv.SetLiveText(hub)
+	const worker = "mh-codex-worker"
+	first := []work.CodexConversationEvent{
+		{ID: "u1", Kind: "user_message", Body: "one"},
+		{ID: "codex-rollout-3", Kind: "assistant_message", Body: "first answer", StreamKey: work.CodexStreamKey("turn-1", "msg_same")},
+		{ID: "u2", Kind: "user_message", Body: "two"},
+	}
+	done := hub.OpenStream(worker, codexadapter.StreamSource, codexadapter.MessageKey("turn-1", "msg_same"))
+	done.Text(0, "first answer")
+	done.Close(true)
+	stream := hub.OpenStream(worker, codexadapter.StreamSource, codexadapter.MessageKey("turn-2", "msg_same"))
+	stream.Text(0, "second ")
+	rows := srv.sessionLiveRows(worker, first)
+	if len(rows) != 1 || rows[0].Body != "second" || rows[0].StreamKey != work.CodexStreamKey("turn-2", "msg_same") || rows[0].StreamKey == first[1].StreamKey {
+		t.Fatalf("live rows = %+v", rows)
+	}
+	stream.Text(0, "answer")
+	stream.Close(true)
+	final := append(append([]work.CodexConversationEvent(nil), first...), work.CodexConversationEvent{ID: "codex-rollout-9", Kind: "assistant_message", Body: "second answer", StreamKey: work.CodexStreamKey("turn-2", "msg_same")})
+	if rows := srv.sessionLiveRows(worker, final); len(rows) != 0 {
+		t.Fatalf("rows beside both final rows: %+v", rows)
+	}
+}
+
+// A reply whose turn the read could not name (its final row has no key, only
+// its item id) holds back the live text of that item: it may be that row.
+// Another item streams as usual.
+func TestCodexLiveTextOfAnUnplacedReplyIsHeldBack(t *testing.T) {
+	srv := &Server{}
+	hub := livetext.NewHub(t.TempDir())
+	srv.SetLiveText(hub)
+	const worker = "mh-codex-worker"
+	read := []work.CodexConversationEvent{
+		{ID: "u1", Kind: "user_message", Body: "go"},
+		{ID: "codex-rollout-3", Kind: "assistant_message", Body: "Done.", CodexItemID: "msg_x"},
+	}
+	hub.OpenStream(worker, codexadapter.StreamSource, codexadapter.MessageKey("turn-9", "msg_x")).Text(0, "Done.")
+	hub.OpenStream(worker, codexadapter.StreamSource, codexadapter.MessageKey("turn-9", "msg_y")).Text(0, "Other.")
+	rows := srv.sessionLiveRows(worker, read)
+	if len(rows) != 1 || rows[0].Body != "Other." {
+		t.Fatalf("live rows = %+v", rows)
+	}
+}
+
+// A long rollout is read from its last 4 MiB: once a big turn moves the read
+// past a finished reply, its final row is no longer in the read, and the hub,
+// which keeps an ended reply a minute, must not bring it back as a live row.
+// An ended reply whose final row is still to come (it began after the read's
+// first row) shows until it lands.
+func TestCodexEndedReplyBehindTheReadDoesNotComeBack(t *testing.T) {
+	srv := &Server{}
+	hub := livetext.NewHub(t.TempDir())
+	srv.SetLiveText(hub)
+	now := time.Date(2026, 12, 14, 7, 0, 0, 0, time.UTC)
+	hub.SetClock(func() time.Time { return now })
+	const worker = "mh-codex-worker"
+	at := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339Nano) }
+	old := hub.OpenStream(worker, codexadapter.StreamSource, codexadapter.MessageKey("turn-1", "msg_a"))
+	old.Text(0, "first answer")
+	old.Close(true)
+	moved := []work.CodexConversationEvent{
+		{ID: "codex-rollout-900", Timestamp: at(10 * time.Second), Kind: "user_message", Body: "pad"},
+		{ID: "codex-rollout-950", Timestamp: at(12 * time.Second), Kind: "assistant_message", Body: "padded", StreamKey: work.CodexStreamKey("turn-3", "msg_p")},
+	}
+	now = now.Add(20 * time.Second)
+	if rows := srv.sessionLiveRows(worker, moved); len(rows) != 0 {
+		t.Fatalf("a reply behind the read came back: %+v", rows)
+	}
+	// An answered request and a Stop line keep their own times, from before
+	// the read: they do not stand for the read's start.
+	overlaid := append([]work.CodexConversationEvent{
+		{ID: "prompt:old", Timestamp: at(-time.Hour), Kind: answeredConversationKind, Source: answeredConversationKind},
+		{ID: "stopped:old", Timestamp: at(-time.Hour), Kind: "status", Source: stoppedCommandsSource},
+	}, moved...)
+	if rows := srv.sessionLiveRows(worker, overlaid); len(rows) != 0 {
+		t.Fatalf("a reply behind the read came back beside older overlay rows: %+v", rows)
+	}
+	pending := hub.OpenStream(worker, codexadapter.StreamSource, codexadapter.MessageKey("turn-4", "msg_b"))
+	pending.Text(0, "next answer")
+	pending.Close(true)
+	rows := srv.sessionLiveRows(worker, moved)
+	if len(rows) != 1 || rows[0].Body != "next answer" {
+		t.Fatalf("an ended reply whose final is still to come: %+v", rows)
 	}
 }

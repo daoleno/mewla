@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	codexadapter "github.com/daoleno/mewla/daemon/agentevents/codex"
 	"github.com/daoleno/mewla/daemon/livetext"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -54,9 +55,33 @@ func (s *Server) sessionLiveRows(sessionID string, provider []work.CodexConversa
 		return nil
 	}
 	finals := map[string]bool{}
+	// unplaced are the item ids of Codex replies whose turn the read could not
+	// name: a live reply of one of them is held back (it may be that row).
+	var keyless, unplaced map[string]bool
+	var newest, oldest time.Time
 	for _, event := range provider {
+		if at, ok := parseConversationEventTime(event.Timestamp); ok {
+			if at.After(newest) {
+				newest = at
+			}
+			// The read's own first row: the answered requests and Stop lines
+			// laid over a Session's thread keep their own (older) times.
+			if fromRead := event.Source != answeredConversationKind && event.Source != stoppedCommandsSource; fromRead && (oldest.IsZero() || at.Before(oldest)) {
+				oldest = at
+			}
+		}
 		if event.StreamKey != "" {
 			finals[event.StreamKey] = true
+		} else if event.CodexItemID != "" {
+			if unplaced == nil {
+				unplaced = map[string]bool{}
+			}
+			unplaced[event.CodexItemID] = true
+		} else if event.Kind == "assistant_message" && !event.Partial {
+			if keyless == nil {
+				keyless = map[string]bool{}
+			}
+			keyless[work.CleanCodexDisplayText(event.Body)] = true
 		}
 	}
 	var rows []work.CodexConversationEvent
@@ -70,6 +95,23 @@ func (s *Server) sessionLiveRows(sessionID string, provider []work.CodexConversa
 		if reply.MessageID == "" || !(reply.Trusted || s.liveReplyAdmitted(reply, provider)) {
 			continue
 		}
+		if reply.Source == codexadapter.StreamSource && len(provider) == 0 {
+			// No conversation to show it in: a Brain thread that is not the
+			// current one reads no host transcript, and its rows are history.
+			// (A Codex reply streams only once its rollout exists; a Pi
+			// Worker's first reply may stream before its file is found.)
+			continue
+		}
+		if reply.Source == codexadapter.StreamSource && unplaced[codexadapter.MessageItem(reply.MessageID)] {
+			continue
+		}
+		if reply.Source == codexadapter.StreamSource && reply.Ended && !oldest.IsZero() && reply.Started.Before(oldest) {
+			// An ended reply that began before anything this read shows: its
+			// final row, written as it ended, is behind the read's start (a
+			// long rollout is read from its last 4 MiB), not still to come.
+			// The hub keeps it a minute; it must not come back as a live row.
+			continue
+		}
 		source := reply.Source
 		if source == "" {
 			source = "claude"
@@ -80,19 +122,24 @@ func (s *Server) sessionLiveRows(sessionID string, provider []work.CodexConversa
 				continue
 			}
 			body := work.CleanCodexDisplayText(block.Text)
+			if reply.Complete && source == codexadapter.StreamSource && keyless[body] {
+				// A finished Codex reply whose row has no item id to key it by
+				// (its provider sent none): the row with its text is its final.
+				continue
+			}
 			if body == "" || !strings.HasPrefix(work.CleanCodexDisplayText(block.Streamed), body) {
 				// Unsure of this text: the row keeps what it showed, or does not show yet.
-				held, ok := s.liveShown.Load(key)
+				held, ok := s.liveShown.Load(liveShownKey{reply: reply.ID, stream: key})
 				if !ok {
 					continue
 				}
 				body = held.(liveShownBody).body
 			} else {
-				s.liveShown.Store(key, liveShownBody{reply: reply.ID, body: body})
+				s.liveShown.Store(liveShownKey{reply: reply.ID, stream: key}, liveShownBody{reply: reply.ID, body: body})
 			}
 			rows = append(rows, work.CodexConversationEvent{
 				ID:        liveRowPrefix + key,
-				Timestamp: block.At.UTC().Format(time.RFC3339Nano),
+				Timestamp: liveRowTime(source, block.At, newest).UTC().Format(time.RFC3339Nano),
 				Kind:      "assistant_message",
 				Role:      "assistant",
 				Body:      body,
@@ -103,6 +150,23 @@ func (s *Server) sessionLiveRows(sessionID string, provider []work.CodexConversa
 		}
 	}
 	return rows
+}
+
+// liveRowTime places a reply's live row. A Codex reply's final row is stamped
+// when the message completes, after every record Codex wrote while it streamed
+// (its reasoning record lands a few milliseconds after the first words): the
+// live row sits after the transcript's newest row too, a millisecond later
+// (the apps order by milliseconds, then seq, where a live row has none), so
+// the final takes its place without the row moving. Claude's and Pi's rows keep
+// their first words' time.
+func liveRowTime(source string, at, newest time.Time) time.Time {
+	if source != codexadapter.StreamSource || newest.IsZero() {
+		return at
+	}
+	if after := newest.Truncate(time.Millisecond).Add(time.Millisecond); at.Before(after) {
+		return after
+	}
+	return at
 }
 
 // compactingRow is the one row a running compaction shows: the summary it
@@ -148,6 +212,15 @@ func (s *Server) forgetAdmitted(held []livetext.Reply) {
 		}
 		return true
 	})
+}
+
+// liveShownKey names what one reply's text block last showed: the hub's own
+// id of the reply, unique across every Session, and the block's stream key.
+// Two replies with the same stream key (two Sessions whose providers gave a
+// message the same id, or a message read again) never share it.
+type liveShownKey struct {
+	reply  uint64
+	stream string
 }
 
 // liveShownBody is what a live row last showed, and the reply it is of.
@@ -247,6 +320,11 @@ func shortBodies(previous map[string]work.CodexConversationEvent, upserts []work
 	for index, event := range upserts {
 		var held work.CodexConversationEvent
 		var ok bool
+		if held, ok = previous[event.ID]; ok && isLiveRow(held) && held.Timestamp != event.Timestamp {
+			// The row moved (a Codex row after a record that landed later):
+			// sent whole, its new time with it.
+			continue
+		}
 		if held, ok = previous[event.ID]; !ok || !isLiveRow(held) {
 			if event.StreamKey == "" {
 				continue

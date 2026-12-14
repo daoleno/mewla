@@ -57,7 +57,9 @@ blocked on a prompt the chat cannot answer opens on the Terminal by itself.
 - **Chat** is the conversation: messages, tool calls, plans and pictures. A
   run of finished calls folds into one line ("Ran 4 commands, read 1 file");
   tap it for the steps. On Claude, tap a subagent to see its calls. Chat is
-  available for Claude, Codex, Grok, Pi and OpenCode.
+  available for Claude, Codex, Grok, Pi and OpenCode. A Codex or Pi reply
+  appears while it is written; a Codex you started yourself in a shell shows
+  each reply once it is finished (start it from Mewla for the live text).
 - **Terminal** is the live terminal, for any command. Tap a link to open it in
   the browser, or a file path to preview the file.
 

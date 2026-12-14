@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
@@ -14,8 +15,10 @@ import (
 	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/codexctl"
+	"github.com/daoleno/mewla/daemon/livetext"
 	"github.com/daoleno/mewla/daemon/modelprofiles"
 	"github.com/daoleno/mewla/daemon/watcher"
+	"github.com/daoleno/mewla/daemon/work"
 	"github.com/google/uuid"
 )
 
@@ -53,7 +56,13 @@ type codexEvents struct {
 	// announces its thread, or disconnects), so clients receive fresh
 	// capabilities without polling.
 	onAvailabilityChanged func(workerID string)
+	// live takes the text of Codex's replies as its app-server streams them;
+	// unset, or off by the flag, nothing is read.
+	live atomic.Pointer[livetext.Hub]
 }
+
+// SetLiveText gives the replies Codex streams to the live text hub.
+func (c *codexEvents) SetLiveText(hub *livetext.Hub) { c.live.Store(hub) }
 
 func newCodexEvents(ctx context.Context, hub *agentevents.Hub) *codexEvents {
 	return &codexEvents{ctx: ctx, hub: hub, now: time.Now, sessions: map[string]*codexSession{}, later: newTurnPending(hub)}
@@ -244,13 +253,23 @@ func (s *codexSession) run(ctx context.Context) {
 	}()
 	decided, cancelSub := s.owner.hub.Subscribe(s.workerID)
 	defer cancelSub()
+	replies := codex.NewReplies(s.owner.live.Load, s.workerID, work.IsPrivateHostPrompt)
+	defer replies.Close()
 
 	pending := map[string]json.RawMessage{}
 	attached := map[string]bool{}
 	attachResult := make(chan attachOutcome, 1)
 	attaching := false
+	// deferred is a thread whose attach was asked while another's was out: its
+	// chance to attach (going active before its turn was seen) must not be
+	// lost to the attach it waited behind.
+	deferred := ""
 	attach := func(thread string, tries int) {
-		if attaching || attached[thread] {
+		if attached[thread] {
+			return
+		}
+		if attaching {
+			deferred = thread
 			return
 		}
 		attaching = true
@@ -288,6 +307,7 @@ func (s *codexSession) run(ctx context.Context) {
 				s.noteCommand(notification.Method, notification.Params)
 			}
 			s.publish(s.mapper.Notification(notification.Method, notification.Params, s.owner.now().UTC())...)
+			replies.Notification(notification.Method, notification.Params, s.mapper.Thread())
 			if thread := s.mapper.Thread(); thread != "" {
 				s.setThread(thread)
 				if s.mapper.Active() {
@@ -304,6 +324,22 @@ func (s *codexSession) run(ctx context.Context) {
 			}
 		case outcome := <-attachResult:
 			attaching = false
+			waited := deferred
+			deferred = ""
+			if current := s.mapper.Thread(); outcome.thread != current {
+				// The Worker moved to another thread while this attach was
+				// out: its answer is of a thread the Worker left. It binds
+				// nothing again, names no turn and sets no status (the new
+				// thread's own events and attach do), and that thread is not
+				// counted attached, so going back to it attaches it afresh.
+				// The current thread's attach, held behind this one, goes now
+				// (also when its turn was seen meanwhile: it went active while
+				// this attach was out, so it may have started unseen).
+				if current != "" && (s.mapper.Active() || waited == current) {
+					attach(current, codexAttachTries)
+				}
+				continue
+			}
 			if outcome.err != nil {
 				if outcome.tries > 1 {
 					eventsLogger.Warn("Codex Session could not attach to its thread", applog.Err(outcome.err), applog.Session(s.workerID))
@@ -316,6 +352,7 @@ func (s *codexSession) run(ctx context.Context) {
 			}
 			attached[outcome.thread] = true
 			s.publish(s.mapper.Notification("thread/started", outcome.threadJSON, s.owner.now().UTC())...)
+			replies.Resumed(outcome.threadJSON, s.mapper.Thread())
 			if outcome.active {
 				s.publish(s.mapper.Notification("thread/status/changed", outcome.statusJSON, s.owner.now().UTC())...)
 			}
@@ -442,11 +479,19 @@ type attachOutcome struct {
 	err        error
 }
 
+// errAttachThreadLeft ends the attach of a thread the Worker no longer runs.
+var errAttachThreadLeft = errors.New("the Worker left this thread")
+
 // attach subscribes to the thread once it can be: thread/resume is refused
 // until the thread's first turn has written its rollout.
 func (s *codexSession) attach(ctx context.Context, client *codexctl.Client, thread string, tries int) attachOutcome {
 	var lastErr error
 	for try := 0; try < tries; try++ {
+		if _, current := s.connection(); try > 0 && current != "" && current != thread {
+			// The Worker left this thread: trying again would only keep the
+			// attach of its current thread waiting.
+			return attachOutcome{thread: thread, tries: tries, err: errAttachThreadLeft}
+		}
 		callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		raw, err := client.Attach(callCtx, thread)
 		cancel()

@@ -271,6 +271,10 @@ type CodexConversationEvent struct {
 	// while it streams (Brain Chat's live text) and once final, so a client
 	// keeps one row across the swap. Claude: "<message id>:<text block>".
 	StreamKey string `json:"stream_key,omitempty"`
+	// CodexItemID is the item id of a Codex reply whose turn the read could
+	// not place (no stream key): its live text is held back, never shown
+	// beside or over a row. Daemon-internal; it is not on the wire.
+	CodexItemID string `json:"-"`
 	// BodyFrom and BodyAppend are a delta's short form of Body, sent only to a
 	// subscriber that asked for it: Body is the body of the event BodyFrom
 	// names, as the subscriber holds it, followed by BodyAppend.
@@ -549,8 +553,14 @@ type codexConversationBuilder struct {
 	// sit between a reply and its mirror: everything but token telemetry.
 	previousRecordLine int
 	currentRecordLine  int
-	// assistantItemIDs are the response_item ids already shown.
-	assistantItemIDs    map[string]struct{}
+	// assistantItemIDs are the response_item ids already shown, per turn
+	// (turn + "\x00" + id).
+	assistantItemIDs map[string]struct{}
+	// turnID is the turn the records being read belong to (task_started's or
+	// turn_context's); itemTurns, the turn of each agent message Codex named
+	// in an item_completed record (written just before its response item).
+	turnID              string
+	itemTurns           map[string]string
 	seenStatusKeys      map[string]struct{}
 	pendingReasoningID  string
 	patchEventSeen      bool
@@ -595,6 +605,7 @@ func newCodexConversationBuilder(sourceID string) *codexConversationBuilder {
 		eventByCall:          map[string]int{},
 		sessionByCall:        map[string]string{},
 		assistantItemIDs:     map[string]struct{}{},
+		itemTurns:            map[string]string{},
 		seenStatusKeys:       map[string]struct{}{},
 	}
 }
@@ -748,6 +759,13 @@ func (b *codexConversationBuilder) consumeLine(lineNumber int, line []byte) {
 		b.consumeEvent(lineNumber, timestamp, envelope.Payload)
 	case "response_item":
 		b.consumeResponseItem(lineNumber, timestamp, envelope.Payload)
+	case "turn_context":
+		var context struct {
+			TurnID string `json:"turn_id"`
+		}
+		if json.Unmarshal(envelope.Payload, &context) == nil && strings.TrimSpace(context.TurnID) != "" {
+			b.turnID = strings.TrimSpace(context.TurnID)
+		}
 	}
 }
 
@@ -811,9 +829,13 @@ func (b *codexConversationBuilder) consumeEvent(lineNumber int, timestamp string
 		AdditionalDetails string          `json:"additional_details"`
 		Reason            string          `json:"reason"`
 		TurnID            string          `json:"turn_id"`
-		CodexErrorInfo    json.RawMessage `json:"codex_error_info"`
-		NumTurns          *int            `json:"num_turns"`
-		RateLimits        json.RawMessage `json:"rate_limits"`
+		Item              struct {
+			Type string `json:"type"`
+			ID   string `json:"id"`
+		} `json:"item"`
+		CodexErrorInfo json.RawMessage `json:"codex_error_info"`
+		NumTurns       *int            `json:"num_turns"`
+		RateLimits     json.RawMessage `json:"rate_limits"`
 		// Error is a turn's failure as its end records it (task_complete):
 		// what the provider refused, e.g. a model the route does not offer.
 		Error json.RawMessage `json:"error"`
@@ -833,7 +855,18 @@ func (b *codexConversationBuilder) consumeEvent(lineNumber int, timestamp string
 		// rows carry the same turn_id and therefore recover the exact running
 		// Activity identity; only a later turn terminal settles it.
 		b.startActivity(payload.TurnID, timestamp, lineNumber)
+		if payload.Type == "item_completed" && payload.Item.Type == "AgentMessage" {
+			if item, turn := strings.TrimSpace(payload.Item.ID), strings.TrimSpace(payload.TurnID); item != "" && turn != "" {
+				if len(b.itemTurns) >= codexItemTurnsLimit {
+					clear(b.itemTurns)
+				}
+				b.itemTurns[item] = turn
+			}
+		}
 		if payload.Type == "task_started" || payload.Type == "turn_started" {
+			if turn := strings.TrimSpace(payload.TurnID); turn != "" {
+				b.turnID = turn
+			}
 			b.turnError = ""
 			b.turnFailed = false
 			b.addStatus(lineNumber, timestamp, "Task started", "")
@@ -1103,20 +1136,64 @@ func (b *codexConversationBuilder) addAssistantForm(lineNumber int, timestamp, t
 	if text == "" || isTranscriptBoilerplate(text) {
 		return
 	}
+	// A reply is its turn and its item: the turn Codex names it under (its
+	// item_completed record), else the turn being read. Read again in its
+	// turn it shows once; the same id in another turn (a provider that gave
+	// two replies one id) is another reply with its own key. The key comes
+	// from the reply's own records, never from how much of the file the read
+	// holds, so a row keeps its key as the read window moves.
+	turn := ""
 	if itemID = strings.TrimSpace(itemID); response && itemID != "" {
-		if _, shown := b.assistantItemIDs[itemID]; shown {
+		turn = b.itemTurns[itemID]
+		if turn == "" {
+			turn = b.turnID
+		}
+		place := turn + "\x00" + itemID
+		if _, shown := b.assistantItemIDs[place]; shown {
 			return
 		}
-		b.assistantItemIDs[itemID] = struct{}{}
+		b.assistantItemIDs[place] = struct{}{}
 	}
 	if mirror := b.assistantMirror; mirror != nil && mirror.lineNumber == b.previousRecordLine &&
 		mirror.response != response && mirror.text == text {
 		b.assistantMirror = nil
 		return
 	}
+	before := len(b.events)
 	b.addMessageWithTitle(lineNumber, timestamp, "assistant", text, title)
+	// A response item's row is keyed by its item id, the id the app-server
+	// streamed it under (live text). An event form has no id: its row, and
+	// the response mirror after it, stay keyless as they always were, so a
+	// row once read never changes what it is named by.
+	if response && itemID != "" && len(b.events) > before {
+		// A reply whose turn the read cannot name (its turn began before the
+		// window and Codex wrote no item_completed for it) has no key: its
+		// live text is held back (CodexItemID), never matched by guess.
+		if key := CodexStreamKey(turn, itemID); key != "" {
+			b.events[len(b.events)-1].StreamKey = key
+		} else {
+			b.events[len(b.events)-1].CodexItemID = itemID
+		}
+	}
 	b.assistantMirror = &codexAssistantForm{lineNumber: lineNumber, response: response, text: text}
 }
+
+// CodexStreamKey is the stream key of a Codex reply: its turn and its item
+// id, which the app-server streams it under (live text: codex.MessageKey) and
+// the rollout keeps (the turn's records and the response item), as its one
+// text block. A provider may give two turns' replies one item id; the turn
+// tells them apart. No key without both.
+func CodexStreamKey(turnID, itemID string) string {
+	turnID, itemID = strings.TrimSpace(turnID), strings.TrimSpace(itemID)
+	if turnID == "" || itemID == "" {
+		return ""
+	}
+	return ClaudeStreamKey("codex:"+turnID+"/"+itemID, 1)
+}
+
+// codexItemTurnsLimit bounds the item_completed turns kept: each is read by
+// the response item written right after it.
+const codexItemTurnsLimit = 64
 
 func (b *codexConversationBuilder) addMessageWithTitle(lineNumber int, timestamp, role, text, title string) {
 	text = CleanCodexDisplayText(text)

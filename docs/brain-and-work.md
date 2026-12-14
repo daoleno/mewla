@@ -267,8 +267,9 @@ is masked in its index.
 Rows that do not apply right now are dimmed. Earlier chats are reached through
 **Find** or a notification, read-only, with **Current chat** to return.
 
-A Claude Brain on a Mewla Provider ([Model providers](executors.md#model-providers))
-shows its reply while writing it; `mewla brain live-text off` turns that off.
+A Claude Brain on a Mewla Provider ([Model providers](executors.md#model-providers)),
+a Codex Brain and a Pi Brain show their reply while writing it;
+`mewla brain live-text off` turns that off.
 
 The cat at the left of the header is Brain on this computer: it naps when all
 is quiet, works while Brain does, raises a paw when something needs you and

@@ -193,14 +193,17 @@ a block marker so far, like `-`, `1.` or `|---`, or a code fence's line not yet
 whole; a trailing `*`, `_`, `` ` ``, `[` with no text after it; a mermaid
 block and all after it), frozen when the reply is cut off, so a partial is
 always a prefix of the final text and never shrinks (a row whose text cannot
-be read as a prefix keeps what it showed). The
+be read as a prefix keeps what it showed). What a row showed is kept per
+reply of the hub (its reply id and stream key, `liveShownKey`), so a Session
+never shows another Session's text whose stream key is the same (two Codex
+providers can give their messages the same id). The
 key is `stream_key`, `<message.id>:<text-block ordinal>`, which the final
 transcript event carries too: the client keys the row by it, so the final
 takes the partial's place without a remount, and the partial is dropped once
 the final exists. Partials live only in the subscription: never in Brain's
 store, Find, Brain context, Work events or notifications. Live rows move the
 poll at most every 150 ms (so every 220 ms tick). The app types a growing row
-(only a `reply:<stream_key>` row, a Claude or Pi reply's; Codex and Grok partials
+(only a `reply:<stream_key>` row, a Claude, Pi or Codex reply's; Grok partials
 show as they come) out at the reply's own pace (`client/core/timeline/reveal.ts`): it keeps about
 0.45 s of arrived text in hand and lets a few characters out each frame, never
 stopping inside a block marker, and counts the row as streaming until every
@@ -229,6 +232,70 @@ same hub (`sessionLiveRows`). Brain's host is a hidden Session and gets the
 extension in its live-only form (`pi-extension-live.js`): reply text only, no
 lifecycle, no control, no binding. Pi's thinking is not sent. A Pi started
 before the daemon update has no such extension until Pi is started again.
+
+Codex's replies come from the app-server Mewla starts beside each plain
+`codex [flags]` it launches and each Codex it starts again in its thread
+(Brain's host resuming, an agent relaunch; `codex --remote` against
+`codex app-server --listen unix://…`). The daemon's follower of that server
+(`cmd/mewla/codex_events.go`, a second client attached with `thread/resume`)
+hands each notification to `codex.Replies`. A message is its thread, turn
+and item ids together, and every event is placed by all three: `item/started`
+of an `agentMessage` of the Session's own thread opens a `livetext.Stream`
+under the Session, each `item/agentMessage/delta` of the same thread, turn and
+item adds its text, and that message's `item/completed` completes it. An event
+missing any of the three ids, or of a turn that already ended or another
+thread, is not read (the message then shows only as its final row); an
+`error` or `turn/completed` ends only its own turn's messages, so a late event
+of an earlier turn never drops the current answer, and the same item id in
+another turn is another message. What is known of turns is the Session's
+current thread's: when it changes (the mapper's thread, which a subagent's or
+a title's thread does not change), the old thread's messages go, finished ones
+included, and a turn of the new thread is named by its own prompt and ended by
+its own end, whatever ids the old one used. Only a turn that can still be
+running shows: once the running turn is known (`turn/started`, or the attach
+naming the turn `inProgress`), a late start of any other turn is not read, and
+a turn the attach reports completed, interrupted, failed or without a status
+stays over. An attach that answers after a newer `turn/started` leaves that
+turn the running one. An attach of a thread the Worker has since left (it
+answers after the next `thread/started`) binds, names and sets nothing: the
+current thread is attached then (also when its turn was seen meanwhile: it
+went active while that attach was out), and going back to the left thread
+attaches it afresh. Codex passes the provider's message id through to its rollout
+unchanged (two turns can carry one id if the provider repeats it), so a reply
+is named by its turn and item together: the key is `codex:<turn id>/<item
+id>:1` live (`codexadapter.MessageKey`) and in the rollout's row
+(`work.CodexStreamKey`). The reader takes a row's turn from the
+`item_completed` record Codex writes beside each agent message, or else from
+the turn's `task_started`/`turn_context` record; it shows a response item read
+again within its turn once. Both records name the turn whatever part of the
+rollout is read (a long one is read from its last 4 MiB), so a row keeps its
+key when the read moves on, and two finished replies with one id keep a row
+each. A row whose turn the read cannot name (no `item_completed`, its turn's
+start before the read) has no key, and the live text of its item is held back.
+A reply that ended before the first row the read shows is not shown live
+again: its final row is behind the read. Only agent messages are read: reasoning, command output, plans,
+tool arguments and another thread's (a subagent's) messages are not, and a
+message whose `item/started` came before the follower attached is not read at
+all (no text missing its beginning; its final row lands as before). A message
+shows only in a turn whose prompt (the turn's `userMessage` item, or, for a
+turn that began before the attach, the turn in the thread `thread/resume`
+returned) is known and is not a private Host prompt (`work.IsPrivateHostPrompt`,
+the turns `SuppressPrivateHostTurns` keeps out of Chat: Brain's activation,
+bootstrap, handoff); until the prompt is known its text waits in the follower,
+shown to no one. A Brain thread that is not the current one shows no live row. The
+agentMessage item id is the id of the `response_item` Codex writes to its
+rollout, and the app-server's turn id is the rollout's, so the final row takes
+the partial's place. A message
+Codex abandons is never in its rollout, so its row goes at once
+(`Stream.Discard`): a Stop (`turn/completed` interrupted), an `error` (Codex
+retries the request as a new message, or fails the turn), a next message
+starting, the follower's connection ending. A finished reply whose rollout row
+has no item id (a provider that sends none) yields to the keyless row with its
+text. A Codex not started by Mewla (typed into a shell) has no app-server to
+follow: its chat shows each reply when Codex writes it to its rollout; a Codex
+started from Mewla (New session, or Brain) has the app-server. A Session
+created with a subcommand as its command (`codex resume <id>`) has none either:
+it shows each reply as its final row.
 
 What goes first on a slow link: a connection starts with `brain_snapshot`
 (an app opens on Brain), then the Session list. Work, Calendar and pictures

@@ -278,3 +278,196 @@ func TestPropCodexRepliesAppearExactlyOnce(t *testing.T) {
 		}
 	})
 }
+
+// A response item's row carries its item id as its stream key, the key the
+// app-server streamed it under (live text), so the live row and the final row
+// are one. An event form has no id: its row, and the response mirror after it,
+// stay keyless.
+func TestParseCodexConversation_ResponseRowKeyedByItemID(t *testing.T) {
+	w := newCodexRolloutWriter()
+	w.turn("t1", "go")
+	w.responseWithID("msg_abc", "Checking first.")
+	w.command("call-1")
+	w.responseWithID("msg_def", "最终答复。")
+	w.event("Legacy.")
+	w.responseWithID("msg_legacy", "Legacy.")
+	w.end("t1")
+	replies := codexReplies(w.parse(t, t.TempDir(), len(w.lines)))
+	if len(replies) != 3 {
+		t.Fatalf("replies = %#v", replies)
+	}
+	want := []string{CodexStreamKey("t1", "msg_abc"), CodexStreamKey("t1", "msg_def"), ""}
+	for i, reply := range replies {
+		if reply.StreamKey != want[i] {
+			t.Fatalf("reply %d %q key = %q, want %q", i, reply.Body, reply.StreamKey, want[i])
+		}
+	}
+	if CodexStreamKey("t1", "msg_abc") != "codex:t1/msg_abc:1" || CodexStreamKey("", "msg_abc") != "" {
+		t.Fatalf("key = %q", CodexStreamKey("t1", "msg_abc"))
+	}
+}
+
+// Two finished turns whose replies a provider gave the same id are two
+// replies, each keyed by its own turn, and a reread in a turn still shows
+// once; no read of a prefix renames a row (REVIEW-c8bbeef0e #3).
+func TestParseCodexConversation_SameItemIDInTwoFinishedTurnsShowsBoth(t *testing.T) {
+	w := newCodexRolloutWriter()
+	w.turn("t1", "first question")
+	w.responseWithID("msg_same", "first answer")
+	w.end("t1")
+	w.turn("t2", "second question")
+	w.responseWithID("msg_same", "second answer")
+	w.command("call-1")
+	w.responseWithID("msg_same", "second answer")
+	w.end("t2")
+	var previous []CodexConversationEvent
+	for lines := 1; lines <= len(w.lines); lines++ {
+		got := codexReplies(w.parse(t, t.TempDir(), lines))
+		for index, row := range previous {
+			if index >= len(got) || got[index].ID != row.ID || got[index].StreamKey != row.StreamKey {
+				t.Fatalf("read of %d lines renamed row %d: %+v -> %+v", lines, index, row, got)
+			}
+		}
+		previous = got
+	}
+	if len(previous) != 2 || previous[0].Body != "first answer" || previous[1].Body != "second answer" {
+		t.Fatalf("replies = %+v", previous)
+	}
+	if previous[0].StreamKey != CodexStreamKey("t1", "msg_same") || previous[1].StreamKey != CodexStreamKey("t2", "msg_same") || previous[0].ID == previous[1].ID {
+		t.Fatalf("keys = %q %q ids %q %q", previous[0].StreamKey, previous[1].StreamKey, previous[0].ID, previous[1].ID)
+	}
+}
+
+// reply writes an agent message as Codex 0.177 does: its item_completed record
+// (with its turn), then its response item.
+func (w *codexRolloutWriter) reply(turn, id, text string) {
+	w.record("event_msg", map[string]any{"type": "item_completed", "turn_id": turn, "thread_id": "th",
+		"item": map[string]any{"type": "AgentMessage", "id": id, "content": []map[string]any{{"type": "Text", "text": text}}}})
+	w.responseWithID(id, text)
+}
+
+// pad writes metadata only (token counts), about bytes long in all.
+func (w *codexRolloutWriter) pad(bytes int) {
+	for written := 0; written < bytes; written += 1 << 16 {
+		w.record("event_msg", map[string]any{"type": "token_count", "padding": strings.Repeat("x", (1<<16)-512)})
+	}
+}
+
+func rowName(event CodexConversationEvent) string {
+	if event.StreamKey != "" {
+		return "reply:" + event.StreamKey
+	}
+	return event.ID
+}
+
+// A finished reply keeps its own row when the read window moves past the
+// earlier reply a provider gave the same id: its key is its turn and item,
+// not whatever the window still holds (REVIEW-9553f5496 #2).
+func TestParseCodexConversation_ReplyKeepsItsRowWhenTheWindowMoves(t *testing.T) {
+	w := newCodexRolloutWriter()
+	w.turn("a", "first")
+	w.responseWithID("msg_reused", "answer 1")
+	w.end("a")
+	w.pad(1 << 16)
+	w.turn("b", "second")
+	w.responseWithID("msg_reused", "answer 2")
+	w.end("b")
+	dir := t.TempDir()
+	before := codexReplies(w.parse(t, dir, len(w.lines)))
+	if len(before) != 2 {
+		t.Fatalf("replies = %+v", before)
+	}
+	w.pad(64 << 16)
+	after := codexReplies(w.parse(t, dir, len(w.lines)))
+	if len(after) != 1 || after[0].Body != "answer 2" || after[0].ID != before[1].ID {
+		t.Fatalf("window did not move as set up: %+v", after)
+	}
+	if rowName(after[0]) != rowName(before[1]) || rowName(after[0]) == rowName(before[0]) {
+		t.Fatalf("second reply's row %q, was %q; first reply's %q", rowName(after[0]), rowName(before[1]), rowName(before[0]))
+	}
+}
+
+// A turn larger than the read window: its start falls out, and each reply is
+// still keyed by its own turn, named by the item_completed record Codex
+// writes before it. Every reply in two reads with different windows keeps
+// its id and key.
+func TestParseCodexConversation_RepliesOfALargeTurnKeepTheirKeys(t *testing.T) {
+	w := newCodexRolloutWriter()
+	w.turn("t1", "go")
+	w.reply("t1", "msg_reused", "early words")
+	w.end("t1")
+	w.turn("t2", "big job")
+	w.reply("t2", "msg_a", "progress one")
+	w.pad(3 << 20)
+	w.reply("t2", "msg_reused", "progress two, same id as turn one's")
+	w.pad(2 << 20)
+	w.reply("t2", "msg_b", "final answer")
+	w.end("t2")
+	dir := t.TempDir()
+	first := codexReplies(w.parse(t, dir, len(w.lines)-len(w.lines)/3))
+	last := codexReplies(w.parse(t, dir, len(w.lines)))
+	seen := map[string]CodexConversationEvent{}
+	for _, row := range first {
+		seen[row.ID] = row
+	}
+	overlap := 0
+	for _, row := range last {
+		if row.StreamKey == "" {
+			t.Fatalf("reply %q lost its key: %+v", row.Body, row)
+		}
+		if earlier, ok := seen[row.ID]; ok {
+			overlap++
+			if earlier.StreamKey != row.StreamKey {
+				t.Fatalf("reply %q renamed %q -> %q", row.Body, earlier.StreamKey, row.StreamKey)
+			}
+		}
+	}
+	if overlap == 0 {
+		t.Fatalf("no reply in both reads: %+v / %+v", first, last)
+	}
+	want := map[string]string{"progress two, same id as turn one's": CodexStreamKey("t2", "msg_reused"), "final answer": CodexStreamKey("t2", "msg_b")}
+	for _, row := range last {
+		if key, ok := want[row.Body]; ok && row.StreamKey != key {
+			t.Fatalf("reply %q key %q, want %q", row.Body, row.StreamKey, key)
+		}
+	}
+}
+
+// A rollout that names no turn for a reply in the window (an older Codex
+// without item_completed records, the turn's start out of the window): the
+// reply has no key and carries its item id, so its live text is held back
+// rather than matched by guess.
+func TestParseCodexConversation_ReplyWithNoNamedTurnHasNoKey(t *testing.T) {
+	w := newCodexRolloutWriter()
+	w.turn("t1", "big job")
+	w.pad(5 << 20)
+	w.responseWithID("msg_late", "answer")
+	w.end("t1")
+	got := codexReplies(w.parse(t, t.TempDir(), len(w.lines)))
+	if len(got) != 1 || got[0].StreamKey != "" || got[0].CodexItemID != "msg_late" {
+		t.Fatalf("replies = %+v", got)
+	}
+}
+
+// More agent messages in one turn than the reader keeps item_completed turns
+// for, the turn's start outside the read: every reply still takes its turn
+// from the record beside it.
+func TestParseCodexConversation_ManyRepliesInATurnBeyondTheReadKeepTheirKeys(t *testing.T) {
+	w := newCodexRolloutWriter()
+	w.turn("t1", "long job")
+	w.pad(5 << 20)
+	const replies = codexItemTurnsLimit + 6
+	for i := 0; i < replies; i++ {
+		w.reply("t1", fmt.Sprintf("msg_%03d", i), fmt.Sprintf("progress %03d", i))
+	}
+	w.end("t1")
+	rows := codexReplies(w.parse(t, t.TempDir(), len(w.lines)))
+	if len(rows) != replies {
+		t.Fatalf("%d replies, want %d", len(rows), replies)
+	}
+	for i, row := range rows {
+		if want := CodexStreamKey("t1", fmt.Sprintf("msg_%03d", i)); row.StreamKey != want {
+			t.Fatalf("reply %d key %q, want %q", i, row.StreamKey, want)
+		}
+	}
+}

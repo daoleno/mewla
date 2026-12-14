@@ -17,7 +17,13 @@ describe("a reply's row", () => {
     expect(timelineRowId(event({ id: "a1-text", stream_key: "pi:1776612296307:1" }))).toBe("reply:pi:1776612296307:1");
   });
 
-  test("only a Claude or Pi reply types out; a Codex or Grok partial (no stream key) shows as it comes", () => {
+  test("a Codex reply is one row by its item id's stream key: the app-server's live row and the rollout's final row", () => {
+    expect(timelineRowId(event({ id: "live:codex:msg_9:1", stream_key: "codex:msg_9:1", partial: true }))).toBe("reply:codex:msg_9:1");
+    expect(timelineRowId(event({ id: "codex-rollout-12", stream_key: "codex:msg_9:1" }))).toBe("reply:codex:msg_9:1");
+    expect(typesOut(timelineRowId(event({ id: "live:codex:msg_9:1", stream_key: "codex:msg_9:1", partial: true })))).toBe(true);
+  });
+
+  test("only a keyed reply types out; a keyless Codex or Grok partial shows as it comes", () => {
     expect(typesOut(timelineRowId(event({ id: "live:msg_1:1", stream_key: "msg_1:1", partial: true })))).toBe(true);
     expect(typesOut(timelineRowId(event({ id: "codex-item-7", partial: true })))).toBe(false);
     expect(typesOut(timelineRowId(event({ id: "grok:turn-2:text", partial: true })))).toBe(false);
