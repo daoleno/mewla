@@ -112,11 +112,11 @@ if wait_grant screen_recording granted 60; then say "screen_recording: kept acro
 say "daemon: $(grants)"
 shape new-app-host "$app/Contents/MacOS/Mewla" --daemon screen preflight
 
-say "3. Accessibility: Allow in Settings › Privacy & access, then given to Mewla.app"
+say "3. Accessibility: Allow in Settings › Permissions, then given to Mewla.app"
 osascript -e "tell application id \"$(app_id)\" to quit" >/dev/null 2>&1 || true
 for _ in $(seq 1 30); do pgrep -f "^$app/Contents/MacOS/Mewla$" >/dev/null || break; sleep 1; done
 mkdir -p "$work/data"
-open --env "MEWLA_APP_DATA_DIR=$work/data" --env 'MEWLA_APP_DEV_SCRIPT={"settings":"access","allow":"accessibility"}' "$app"
+open --env "MEWLA_APP_DATA_DIR=$work/data" --env 'MEWLA_APP_DEV_SCRIPT={"settings":"permissions","allow":"accessibility"}' "$app"
 for _ in $(seq 1 120); do cat "$work"/data/logs/* 2>/dev/null | grep -q "dev script: allow accessibility" && break; sleep 1; done
 sleep 4; screencapture -x "$out/1-allow-panel.png" || true
 row kTCCServiceAccessibility 2 "$new_req"; tcc_reload

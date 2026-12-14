@@ -84,7 +84,7 @@ press_fix() {
   if [[ "$fixes" == 1 ]]; then press Fix; return 0; fi
   verdict NOT "could not tell the Screen recording row's Fix ($fixes buttons titled Fix)"; return 1
 }
-# The Allow of a Privacy & access row (its title, or its accessible name).
+# The Allow of a Permissions row (its title, or its accessible name).
 press_allow() { "$work/ax" press-near "$id" Allow "$1" 2>&1 | tee -a "$walk" || "$work/ax" press "$id" "Allow $1" >/dev/null 2>&1; }
 daemon_lines() { grep -rh "permission: " "$HOME/.mewla/logs/" 2>/dev/null | tail -"${1:-4}" | sed 's/^/   daemon: /' | tee -a "$walk"; }
 # The panel's place against System Settings' window (windows-<step>.txt): beside it, or over its sidebar only, never
@@ -307,9 +307,9 @@ sleep 3
 panel_up && verdict NOT "the panel stayed after System Settings closed" || verdict ok "the panel closed with System Settings"
 note_windows 4-settings-closed
 
-# 5. Accessibility, from Settings › Privacy & access's Allow (the same guide): the first press asks macOS; the second, in
+# 5. Accessibility, from Settings › Permissions's Allow (the same guide): the first press asks macOS; the second, in
 # the same run, opens the list. A row macOS's request made just now offers no Reset.
-open_gui '{"settings":"access","allow":"accessibility"}'
+open_gui '{"settings":"permissions","allow":"accessibility"}'
 for _ in $(seq 1 30); do since | grep -q "dev script: allow accessibility" && break; sleep 1; done
 sleep 2; shot accessibility-allow
 note_windows 5-accessibility-allow
@@ -321,7 +321,7 @@ else
 fi
 say "Accessibility rows for $id: $(listed_for kTCCServiceAccessibility)"
 sleep 4
-press_allow "Accessibility (click and type)"
+press_allow "Accessibility"
 for _ in $(seq 1 20); do settings_up && break; sleep 0.5; done
 sleep 3; shot accessibility-allow-again
 note_windows 6-accessibility-again
@@ -343,7 +343,7 @@ quit_settings
 # Mewla started again with that row there (as after a Mewla of another signature), System Settings open on another page:
 # Allow opens the Accessibility list and the panel offers Reset in its help. Shown and cancelled only: never confirmed.
 settings_elsewhere
-open_gui '{"settings":"access","allow":"accessibility"}'
+open_gui '{"settings":"permissions","allow":"accessibility"}'
 for _ in $(seq 1 20); do settings_up && break; sleep 0.5; done
 sleep 3; shot accessibility-row-before
 pane=$(settings_pane)
@@ -402,13 +402,13 @@ else
 fi
 quit_settings
 
-# 7b. A, then B, then A again, from Privacy & access: each press replaces the guide before; only the last one's panel
+# 7b. A, then B, then A again, from Permissions: each press replaces the guide before; only the last one's panel
 # stays, for its own permission. Then the person closes that panel: what the app reads after resumes nothing of it.
-open_gui '{"settings":"access"}'
+open_gui '{"settings":"permissions"}'
 sleep 3
 mark
 press_allow "Screen recording"; sleep 1
-press_allow "Accessibility (click and type)"; sleep 1
+press_allow "Accessibility"; sleep 1
 press_allow "Screen recording"
 for _ in $(seq 1 20); do settings_up && break; sleep 0.5; done
 sleep 4

@@ -39,6 +39,8 @@ import { guidePermission, guidesHere, useGuideScope } from "../mac/permissionGui
 import { openPairPhone } from "../mac/PairPhone";
 import { appUpdateWaiting } from "../update/update";
 import { computerAgentUse, computerOptionalUpdate, computerUpdate, fixRows, readComputer } from "./state";
+import { offCount } from "../../core/permissions/items";
+import { openPermissions } from "../permissions/jump";
 
 export { catNeedsYou } from "./state";
 
@@ -469,6 +471,8 @@ export function ComputerPage(props: {
       </Section>
 
       <Section>
+        {/* Every permission of this computer, in one place (Settings › Permissions): how many are off. */}
+        <Row testID="computer-permissions" lead={tile("shield-check")} title="Permissions" value={offCount(computerAgentUse())} chevron onPress={() => openPermissions()} />
         {/* This app's update waits there: the same ink dot as the cat's, until it is installed. */}
         <Row testID="computer-settings" lead={tile("settings")} title="Settings" accessibilityLabel={appUpdateWaiting() ? "Settings, Update available" : "Settings"} chevron onPress={() => (isMacApp() ? openMacSettings() : props.nav.push({ name: "settings" }))}
           trailing={<If when={appUpdateWaiting()}><View testID="computer-settings-update" class="size-2.5 rounded-full bg-primary" /></If>} />

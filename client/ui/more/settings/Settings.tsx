@@ -17,6 +17,8 @@ import { markAppUpdateSeen, markMovedSeen, movedCard } from "../../update/hint";
 import { MovedCard, MovedRow } from "../../update/MovedRows";
 import { appUpdateWaiting } from "../../update/update";
 import { chooseUsage, followUsage, usageLockedText, usageState } from "./usage";
+import { computerAgentUse } from "../../computer/state";
+import { offCount } from "../../../core/permissions/items";
 
 /** The appearance this phone chose: the system's, or always light or dark. */
 export type Appearance = "system" | "light" | "dark";
@@ -124,6 +126,11 @@ export function Settings(props: { nav: PageNav }) {
       {/* While this app's update waits, its row comes first (About is at the page's end); then it is About's again. */}
       <If when={appUpdateWaiting()}><Section testID="settings-update"><AboutUpdateRow /></Section></If>
       <If when={movedCard()}><Section testID="settings-moved"><MovedCard /></Section></If>
+      {/* Every permission of the computer in use, in one place (DESIGN mewla-permissions-settings-1214). */}
+      <Section>
+        <Row testID="settings-permissions" lead={tile("shield-check")} title="Permissions" value={current() ? offCount(computerAgentUse()) : "No current server"}
+          disabled={!current()} chevron onPress={current() ? () => props.nav.push({ name: "settings-permissions" }) : undefined} />
+      </Section>
       <Section title="Agents">
         <Row
           testID="settings-providers"

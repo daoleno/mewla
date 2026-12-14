@@ -134,12 +134,12 @@ describe("A guide's late answers change nothing once the person moved on", () =>
     const held = await whileHeld(o, o.desk, "get", async () => {
       console.log(`held read says ${heldSays(o.desk)}`);
       switchOff(o.desk, SR);
-      // Accessibility, from Settings › Privacy & access.
+      // Accessibility, from Settings › Permissions.
       await o.app.keyboard.press("mod+,");
       await o.app.waitUntil(() => o.app.window("mewla-settings").state()?.visible === true, { timeout: 10_000 }).catch(() => {});
-      if (o.app.shows("id:mac-settings >> id:mac-settings-access")) await o.app.press("id:mac-settings >> id:mac-settings-access");
-      await o.app.waitFor("id:mac-access-accessibility >> id:mac-access-accessibility-allow", { timeout: 8_000 }).catch(() => {});
-      if (o.app.shows("id:mac-access-accessibility >> id:mac-access-accessibility-allow")) await o.app.press("id:mac-access-accessibility >> id:mac-access-accessibility-allow");
+      if (o.app.shows("id:mac-settings >> id:mac-settings-permissions")) await o.app.press("id:mac-settings >> id:mac-settings-permissions");
+      await o.app.waitFor("id:permissions-accessibility >> id:permissions-accessibility-allow", { timeout: 8_000 }).catch(() => {});
+      if (o.app.shows("id:permissions-accessibility >> id:permissions-accessibility-allow")) await o.app.press("id:permissions-accessibility >> id:permissions-accessibility-allow");
     });
     await o.app.wait(2_000);
     const live = o.desk.live === null ? null : o.desk.guides.get(o.desk.live);
@@ -179,16 +179,16 @@ describe("A guide's late answers change nothing once the person moved on", () =>
   }, 60_000);
 });
 
-describe("A guide from Settings › Privacy & access, whose window stays open across a switch", () => {
+describe("A guide from Settings › Permissions, whose window stays open across a switch", () => {
   test("A→B→A while its read is out: the read (it says given) gives nothing, though the window that started it is still open", async () => {
     const o = await openMacs(mac("Desk", DESK_URL, { accessibility: "off" }), mac("Lab", LAB_URL));
     await computerPage(o);
     const from = o.log.length;
     await o.app.keyboard.press("mod+,");
     await o.app.waitUntil(() => o.app.window("mewla-settings").state()?.visible === true, { timeout: 10_000 }).catch(() => {});
-    if (o.app.shows("id:mac-settings >> id:mac-settings-access")) await o.app.press("id:mac-settings >> id:mac-settings-access");
-    await o.app.waitFor("id:mac-access-accessibility >> id:mac-access-accessibility-allow", { timeout: 8_000 });
-    await o.app.press("id:mac-access-accessibility >> id:mac-access-accessibility-allow");
+    if (o.app.shows("id:mac-settings >> id:mac-settings-permissions")) await o.app.press("id:mac-settings >> id:mac-settings-permissions");
+    await o.app.waitFor("id:permissions-accessibility >> id:permissions-accessibility-allow", { timeout: 8_000 });
+    await o.app.press("id:permissions-accessibility >> id:permissions-accessibility-allow");
     await o.app.wait(1_000);
     const g1 = o.desk.live ?? -1;
     const seen = await watched(o, from, g1);

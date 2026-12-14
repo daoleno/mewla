@@ -2,7 +2,6 @@ import { cleanup, computed, effect, keymap, lifecycle, Scroll, signal, Text, unt
 import { Button } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { getAgentUse, changeAgentUse, getWatch, setWatch, type AgentUseStatus, type WatchSwitch } from "../../core/settings/computer";
-import { chromeAccess, chromeBusy, type ChromeAccess } from "../../core/settings/computerModel";
 import { grantOf, grantRow, restartWords, type ComputerGrant, type GrantRow } from "../../core/settings/macGrants";
 import { guidePermission, useGuideScope, type GuideScope } from "./permissionGuide";
 import { GuideTurns, guideLine } from "../../core/mac/permissionGuide";
@@ -11,6 +10,8 @@ import { restartTryWords, type RestartTry } from "../../core/computer/restartFol
 import { permissionName } from "../../core/computer/needsFixing";
 import { checkAgain, openSettingsAfterRestart, restartAndFollow, restarting, triedFor } from "../computer/restartTries";
 import { BrainHostPanel } from "../brain/BrainHostSheet";
+import { ComputerPermissions } from "../permissions/ComputerPermissions";
+import type { PermissionItem } from "../../core/permissions/items";
 import { Icon, type IconName } from "../kit/Icon";
 import { Row, RowButton, Section, SwitchRow } from "../kit/kit";
 import { StateLine } from "../kit/RowTile";
@@ -39,12 +40,12 @@ export const MAC_SETTINGS = "mewla-settings";
 const SIZE = { width: 720, height: 560 };
 const SIDEBAR = 190;
 
-export type MacSettingsPage = "general" | "connections" | "agents" | "access" | "labs" | "pet";
+export type MacSettingsPage = "general" | "connections" | "agents" | "permissions" | "labs" | "pet";
 const PAGES: ReadonlyArray<{ key: MacSettingsPage; label: string; icon: IconName }> = [
   { key: "general", label: "General", icon: "settings" },
   { key: "connections", label: "Connections", icon: "link" },
   { key: "agents", label: "Agents", icon: "brain" },
-  { key: "access", label: "Privacy & access", icon: "shield-check" },
+  { key: "permissions", label: "Permissions", icon: "shield-check" },
   { key: "labs", label: "Labs", icon: "flask" },
   { key: "pet", label: "Pet", icon: "paw" },
 ];
@@ -192,6 +193,7 @@ function Agents() {
       <Section>
         <Row testID="mac-settings-providers" title="Model providers" chevron onPress={() => openInWindow({ name: "settings-providers" })} />
       </Section>
+      <WatchSection />
     </View>
   );
 }
@@ -233,23 +235,6 @@ function Grant(props: {
         <If when={props.row === "restart"}><RowButton testID={`${props.testID}-restart`} label={after()?.button ?? "Restart Mewla"}
           accessibilityLabel={after() ? `${after()!.button}: ${props.title}` : `Restart Mewla to apply ${props.title}`} busy={props.restarting} onPress={next} /></If>
       </>} />
-  );
-}
-
-/** Chrome: the extension on, the one button that fixes it, or the plain state (see chromeAccess); a failed try's
- * reason under it. */
-function ChromeRow(props: { access: ChromeAccess | null; fix: () => void }) {
-  const reason = () => {
-    const access = props.access;
-    return access?.kind === "action" ? access.reason : undefined;
-  };
-  return (
-    <Row testID="mac-access-chrome" title="Chrome" subtitle={reason()} subtitleTone="error"
-      trailing={<If when={props.access}>{(access) =>
-        <If when={access().kind === "action"} else={<StateLine testID="mac-access-chrome-state" tone={access().kind === "on" ? "ok" : "off"} label={access().label} />}>
-          <RowButton testID="mac-access-chrome-fix" label={access().label} accessibilityLabel={`${access().label} for Chrome`} onPress={props.fix} />
-        </If>}
-      </If>} />
   );
 }
 
@@ -346,9 +331,8 @@ function checkWithFollow(
   void checkAgain(server, id, live).then((next) => live() && agentUse.set(next)).catch((error) => set({ text: failureText(error, "This Mac didn't answer. Check again."), failed: true }));
 }
 
-function Access() {
-  const agentUse = signal<AgentUseStatus | null>(null);
-  // Watch's switch; null hides the group (a daemon without /watch, or no Watch on this Mac).
+/** Watch's switch (this Mac's daemon): null hides it (a daemon without /watch, or no Watch on this Mac). */
+function WatchSection() {
   const watch = signal<WatchSwitch | null>(null);
   const readWatch = () => {
     const server = untracked(current);
@@ -366,63 +350,44 @@ function Access() {
       readWatch();
     });
   };
-  const read = () => {
-    const server = untracked(current);
-    if (!server || !isThisMac(server)) return;
-    void getAgentUse(server).then((status) => agentUse.set(status)).catch(() => agentUse.set(null));
-  };
-  // macOS gives no event for a grant: read again every 3 s while the page is open, and as Mewla comes back to the front
-  // (from System Settings), so a row follows what macOS holds now, never a kept answer. While Mewla adds its extension
-  // it drives Chrome in front of this window: read every second whatever is in front, so the row shows the moment it
-  // is done, or why it did not finish (the owner's Mac, 11-26: "Getting ready…" for a minute after either).
-  const busy = computed(() => chromeBusy(agentUse()));
-  // Opened while another app is in front (the owner's Mac, 11-27: blank rows until Mewla came forward): one read now.
-  effect(() => {
-    if (connection() === "connected" && isThisMac(current())) untracked(read);
-  });
-  effect(() => {
-    if (connection() !== "connected" || !isThisMac(current())) return;
-    const following = busy();
-    if (lifecycle() !== "active" && !following) return;
-    untracked(read);
-    const timer = setInterval(read, following ? 1_000 : 3_000);
-    cleanup(() => clearInterval(timer));
-  });
-  const row = (id: string) => grantRow(grantOf(agentUse()?.computer?.permissions, id)?.state);
-  const grant = (id: string) => grantOf(agentUse()?.computer?.permissions, id);
-  const notes = signal<Record<string, GrantNote>>({});
-  // The host's guide (macOS's own request first, else System Settings with the panel); the daemon follows the grant
-  // and applies it itself. The row says what is left, or why it failed (Allow stays, to try again).
-  const guides = useGuideScope();
-  const allow = (id: "screen_recording" | "accessibility") => allowWithGuide(id, agentUse, notes, guides);
-  // Given in System Settings, in effect only after Mewla starts again: the daemon restarts, Sessions and Workers keep running.
-  const restart = (id: "screen_recording" | "accessibility") => restartWithFollow(id, agentUse, notes, guides);
-  const check = (id: "screen_recording" | "accessibility") => checkWithFollow(id, agentUse, notes, guides);
-  const settings = (id: "screen_recording" | "accessibility") => settingsAfterRestart(id, agentUse, notes, guides);
-  const tried = (id: string) => triedFor(current(), id, agentUse());
-  const waits = () => restarting().includes(current()?.id ?? "");
-  const fixBrowser = () => {
-    const server = untracked(current);
-    const fix = untracked(agentUse)?.browser.fix;
-    if (server && fix) void changeAgentUse(server, { fix }).then((next) => agentUse.set(next)).catch((error) => console.warn("chrome:", error));
+  return (
+    <If when={isThisMac(current()) ? watch() : null}>{(on) => <Section title="Watch">
+      <SwitchRow testID="mac-access-watch" title="Notice what changes in your projects" checked={on().enabled} onChange={turnWatch} />
+    </Section>}</If>
+  );
+}
+
+/** The row a jump opened Permissions at, and whether the jump opened the window (it closes again once that row is done). */
+const permissionsItem = signal<PermissionItem | undefined>(undefined);
+let openedForItem = false;
+
+/** Open in a card, a line or Labs, for the computer in use: Settings › Permissions at that row. */
+export function openMacPermissions(item?: PermissionItem): void {
+  openedForItem = Boolean(item) && !Window.get(MAC_SETTINGS);
+  permissionsItem.set(item);
+  openMacSettings("permissions");
+}
+
+/**
+ * Permissions (DESIGN mewla-permissions-settings-1214): the computer in use's, as on the phone, never a choice of
+ * computer here; another one's opens in the window's stack. A jump's row done: the window it opened closes and the
+ * main window comes back.
+ */
+function Permissions() {
+  const done = () => {
+    permissionsItem.set(undefined);
+    if (!openedForItem) return;
+    openedForItem = false;
+    Window.get(MAC_SETTINGS)?.close();
+    showMainWindow();
   };
   return (
     <View>
-      <Heading title="Privacy & access" />
-      <ThisMacOnly />
-      <If when={isThisMac(current())}><>
-      <Section title="What agents may use on this Mac">
-        <Grant testID="mac-access-screen" title="Screen recording" row={row("screen_recording")} grant={grant("screen_recording")} note={notes()["screen_recording"]} onAllow={() => allow("screen_recording")} onRestart={() => restart("screen_recording")} onCheck={() => check("screen_recording")} onSettings={() => settings("screen_recording")} tried={tried("screen_recording")} restarting={waits()} />
-        <Grant testID="mac-access-accessibility" title="Accessibility (click and type)" row={row("accessibility")} grant={grant("accessibility")} note={notes()["accessibility"]} onAllow={() => allow("accessibility")} onRestart={() => restart("accessibility")} onCheck={() => check("accessibility")} onSettings={() => settings("accessibility")} tried={tried("accessibility")} restarting={waits()} />
-        <ChromeRow access={chromeAccess(agentUse())} fix={fixBrowser} />
-      </Section>
-      <Section title="New devices">
-        <Row testID="mac-access-devices" title="A new phone or browser" value="Asks you first" />
-      </Section>
-      <If when={watch()}>{(on) => <Section title="Watch">
-        <SwitchRow testID="mac-access-watch" title="Notice what changes in your projects" checked={on().enabled} onChange={turnWatch} />
-      </Section>}</If>
-      </></If>
+      <Text class="text-caption font-semibold text-muted-foreground">{current() ? `${isThisMac(current()) ? "This Mac" : current()!.name} · in use` : ""}</Text>
+      <Heading title="Permissions" />
+      <Each of={current() ? [current()!] : []} key={(s) => s.id}>{(s) => (
+        <ComputerPermissions server={s()} item={permissionsItem()} nav={{ push: openInWindow, pop: () => {} }} onDone={done} />
+      )}</Each>
     </View>
   );
 }
@@ -514,7 +479,7 @@ export function MacSettings() {
         <If when={macSettingsPage() === "general"}><General shortcut={macShortcut} /></If>
         <If when={macSettingsPage() === "connections"}><Connections /></If>
         <If when={macSettingsPage() === "agents"}><Agents /></If>
-        <If when={macSettingsPage() === "access"}><Access /></If>
+        <If when={macSettingsPage() === "permissions"}><Permissions /></If>
         <If when={macSettingsPage() === "labs"}><Labs /></If>
         <If when={macSettingsPage() === "pet"}><Pet /></If>
       </Scroll>

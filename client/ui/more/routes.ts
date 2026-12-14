@@ -3,11 +3,14 @@ import type { ExtensionsPage } from "./extensions/routes";
 import type { FilesPage } from "./files/routes";
 import type { FriendsPage } from "./friends/routes";
 import type { GitPage } from "./git/routes";
+import type { PermissionItem } from "../../core/permissions/items";
 
 /** The pages behind More, and the pages they push. */
 export type MorePage =
   | { name: "settings" }
   | { name: "settings-computer"; id: string }
+  /** One computer's Permissions: the one in use unless `id` names another; `item`, the row a jump opened at. */
+  | { name: "settings-permissions"; id?: string; item?: PermissionItem }
   | { name: "settings-providers" }
   | { name: "settings-provider-editor"; client: "codex" | "claude"; connectionId?: string; retry?: boolean; choose?: boolean }
   | { name: "settings-provider"; connectionId: string }

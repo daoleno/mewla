@@ -245,7 +245,7 @@ for item in '10:00 Review release notes' '15:00 Check desktop layout' '23:55 Pub
 done
 
 # 7. Capture the signed app at desktop size, including the populated Home and Calendar.
-for surface in 'busy-home {}' 'settings-general {"settings":"general"}' 'settings-access {"settings":"access"}' 'calendar {"open":"calendar"}'; do
+for surface in 'busy-home {}' 'settings-general {"settings":"general"}' 'settings-permissions {"settings":"permissions"}' 'calendar {"open":"calendar"}'; do
   name="${surface%% *}"; script="${surface#* }"
   quit_app || true
   launch -n --env MEWLA_APP_WINDOW_SIZE=1280x800 --env MEWLA_APP_DEV_SCRIPT="$script" /Applications/Mewla.app

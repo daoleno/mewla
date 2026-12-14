@@ -159,14 +159,14 @@ jobs:
             return 1
           }
           # Three runs per appearance, one surface group each (a window that takes the focus closes the perch):
-          # the perch and Pair a phone; Settings › General and the shortcut offer; Settings › Privacy & access; Brain's
+          # the perch and Pair a phone; Settings › General and the shortcut offer; Settings › Permissions; Brain's
           # host's terminal (the native terminal view; a real right click on it opens Copy, Paste, Select All, no AutoFill).
           # No agent on this Mac (m-noagent): the stub claude moved aside for that run, so Brain has no agent.
           # Terminal attach (w-attach): on Brain's terminal the header's Attach path with three files: one that goes up
           # (its path typed at the prompt), one whose name is too long to upload (a failed chip), one still uploading at the capture.
           # Then the pages and sizes the designer had no capture of: home, Calendar, Screen, This Mac, the window at
           # 760 and in full screen. Last, the window minimized.
-          scripts=('main={"perch":true,"pairPhone":true}' 'general={"settings":"general","shortcutOffer":true}' 'access={"settings":"access"}' 'terminal={"terminal":true}' 'attach={"terminal":true,"attach":true}' 'noagent={}' \
+          scripts=('main={"perch":true,"pairPhone":true}' 'general={"settings":"general","shortcutOffer":true}' 'permissions={"settings":"permissions"}' 'terminal={"terminal":true}' 'attach={"terminal":true,"attach":true}' 'noagent={}' \
             'home={}' 'calendar={"open":"calendar"}' 'screen={"open":"screen"}' 'mac={"open":"computer"}' 'small={"size":[760,720]}' 'full={"fullScreen":true}' 'minimize={"minimize":6}' 'grant={"grant":"asked"}' 'grantno={"grant":"not_now"}')
           for theme in light dark; do for entry in "${scripts[@]}"; do
             name="${entry%%=*}"; script="${entry#*=}"

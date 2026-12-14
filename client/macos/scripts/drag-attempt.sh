@@ -99,7 +99,7 @@ for permission in accessibility screen_recording; do
   osascript -e 'tell application id "com.apple.systempreferences" to quit' >/dev/null 2>&1 || true
   sleep 2
   before=$(app_log | grep -c "dev script: allow $permission" || true)
-  open --env "MEWLA_APP_DATA_DIR=$data" --env "MEWLA_APP_DEV_SCRIPT={\"settings\":\"access\",\"allow\":\"$permission\"}" "$app"
+  open --env "MEWLA_APP_DATA_DIR=$data" --env "MEWLA_APP_DEV_SCRIPT={\"settings\":\"permissions\",\"allow\":\"$permission\"}" "$app"
   for _ in $(seq 1 120); do [[ $(app_log | grep -c "dev script: allow $permission" || true) -gt $before ]] && break; sleep 1; done
   sleep 6
   shot "$permission-0-panel"

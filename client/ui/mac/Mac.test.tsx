@@ -426,17 +426,18 @@ describe("Mewla for Mac", () => {
     await app.waitFor("id:mac-settings >> id:mac-settings-login");
     expect(app.shows("id:mac-settings >> id:mac-settings-version")).toBe(true);
     expect(app.shows("id:mac-settings >> text:Appearance")).toBe(true);
-    await app.press("id:mac-settings >> id:mac-settings-access");
-    await app.waitFor("id:mac-settings >> id:mac-access-screen");
-    expect(app.shows("id:mac-settings >> text:Accessibility (click and type)")).toBe(true);
-    expect(app.shows("id:mac-settings >> text:Asks you first")).toBe(true);
+    await app.press("id:mac-settings >> id:mac-settings-permissions");
+    await app.waitFor("id:mac-settings >> id:permissions-agents");
+    expect(app.shows("id:mac-settings >> text:Agents can use this Mac")).toBe(true);
+    // A static "Asks you first" row only explained: gone.
+    expect(app.shows("id:mac-settings >> text:Asks you first")).toBe(false);
     // Paired devices live on This Mac, not here.
     expect(app.shows("id:mac-settings >> id:this-mac-devices")).toBe(false);
   }, 30_000);
 
-  // What Privacy & access says of Chrome (core/settings/computerModel chromeAccess): never a blank row.
+  // What Permissions says of Chrome (core/settings/computerModel chromeAccess): never a blank row.
   const chromeSettings = async (browser: Record<string, unknown>, post?: (request: { body?: string | null }) => { status: number; headers: Record<string, string>; body: string }) => {
-    const base = macHost({ settings: "access" });
+    const base = macHost({ settings: "permissions" });
     let status = { enabled: true, browser: { summary: "x", ...browser } };
     const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     // Like a computer, it goes on answering with what its last change said.
@@ -450,27 +451,27 @@ describe("Mewla for Mac", () => {
       network: { "GET http://127.0.0.1:1/agent-use": () => json(status), ...(change ? { "POST http://127.0.0.1:1/agent-use": change } : {}) },
     });
     await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 15_000 });
-    await app.waitFor("id:mac-settings >> id:mac-access-chrome");
+    await app.waitFor("id:mac-settings >> id:permissions-chrome");
     return app;
   };
 
-  test("Settings › Privacy & access: Chrome says it is not installed instead of staying blank", async () => {
+  test("Settings › Permissions: Chrome says it is not installed instead of staying blank", async () => {
     const app = await chromeSettings({ state: "no_chrome" });
-    await app.waitFor("id:mac-access-chrome >> text:Chrome isn't installed", { timeout: 10_000 });
-    expect(app.shows("id:mac-access-chrome >> id:mac-access-chrome-fix")).toBe(false);
+    await app.waitFor("id:permissions-chrome >> text:Chrome isn't installed", { timeout: 10_000 });
+    expect(app.shows("id:permissions-chrome >> id:permissions-chrome-fix")).toBe(false);
   }, 30_000);
 
-  test("Settings › Privacy & access: Chrome without the extension carries the one button that adds it, and it asks the computer", async () => {
+  test("Settings › Permissions: Chrome without the extension carries the one button that adds it, and it asks the computer", async () => {
     let asked = "";
     const app = await chromeSettings({ state: "no_extension", fix: "install_extension" }, (request) => {
       asked = request.body ?? "";
       return { status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: true, browser: { state: "preparing", summary: "x" } }) };
     });
-    await app.waitFor("id:mac-access-chrome >> id:mac-access-chrome-fix", { timeout: 10_000 });
-    expect(app.shows("id:mac-access-chrome >> text:Add extension")).toBe(true);
-    await app.press("id:mac-access-chrome >> id:mac-access-chrome-fix");
+    await app.waitFor("id:permissions-chrome >> id:permissions-chrome-fix", { timeout: 10_000 });
+    expect(app.shows("id:permissions-chrome >> text:Add extension")).toBe(true);
+    await app.press("id:permissions-chrome >> id:permissions-chrome-fix");
     await app.waitUntil(() => asked.includes("install_extension"), { timeout: 5_000 });
-    await app.waitFor("id:mac-access-chrome >> text:Getting ready…", { timeout: 10_000 });
+    await app.waitFor("id:permissions-chrome >> text:Getting ready…", { timeout: 10_000 });
   }, 30_000);
 
   // Owner-found 11-26: after Add extension the row said "Getting ready…" for about a minute, whether it worked or not.
@@ -481,7 +482,7 @@ describe("Mewla for Mac", () => {
     const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const status = () => ({ enabled: true, browser: { summary: "x", ...browser } });
     const app = await open(APP, {
-      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "access" }),
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "permissions" }),
       network: {
         "GET http://127.0.0.1:1/agent-use": () => json(status()),
         "POST http://127.0.0.1:1/agent-use": () => {
@@ -491,27 +492,27 @@ describe("Mewla for Mac", () => {
       },
     });
     await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 15_000 });
-    await app.waitFor("id:mac-settings >> id:mac-access-chrome-fix", { timeout: 10_000 });
-    await app.press("id:mac-access-chrome >> id:mac-access-chrome-fix");
-    await app.waitFor("id:mac-access-chrome >> text:Getting ready…", { timeout: 5_000 });
+    await app.waitFor("id:mac-settings >> id:permissions-chrome-fix", { timeout: 10_000 });
+    await app.press("id:permissions-chrome >> id:permissions-chrome-fix");
+    await app.waitFor("id:permissions-chrome >> text:Getting ready…", { timeout: 5_000 });
     await app.setLifecycle("inactive");
     browser = ending;
     return app;
   };
 
-  test("Settings › Privacy & access: Add extension done while Chrome is in front shows at once", async () => {
+  test("Settings › Permissions: Add extension done while Chrome is in front shows at once", async () => {
     const app = await addingWithChromeInFront({ state: "ready" });
-    await app.waitFor("id:mac-access-chrome >> text:Extension on", { timeout: 3_000 });
+    await app.waitFor("id:permissions-chrome >> text:Extension on", { timeout: 3_000 });
   }, 30_000);
 
-  test("Settings › Privacy & access: Add extension that failed says why at once, with Try again", async () => {
+  test("Settings › Permissions: Add extension that failed says why at once, with Try again", async () => {
     const reason = "step 4 (a new window): Another agent is working in that app";
     const app = await addingWithChromeInFront({ state: "no_extension", fix: "install_extension", error: reason });
-    await app.waitFor(`id:mac-access-chrome >> text:${reason}`, { timeout: 3_000 });
-    expect(app.shows("id:mac-access-chrome >> text:Try again")).toBe(true);
+    await app.waitFor(`id:permissions-chrome >> text:${reason}`, { timeout: 3_000 });
+    expect(app.shows("id:permissions-chrome >> text:Try again")).toBe(true);
   }, 30_000);
 
-  test("Settings › Privacy & access: opened while another app is in front, the rows still read", async () => {
+  test("Settings › Permissions: opened while another app is in front, the rows still read", async () => {
     const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const app = await open(APP, {
       platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({}),
@@ -522,19 +523,19 @@ describe("Mewla for Mac", () => {
     await app.setLifecycle("inactive");
     await app.keyboard.press("mod+,");
     await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 5_000 });
-    await app.press("id:mac-settings >> id:mac-settings-access");
-    await app.waitFor("id:mac-access-chrome >> text:Extension on", { timeout: 10_000 });
+    await app.press("id:mac-settings >> id:mac-settings-permissions");
+    await app.waitFor("id:permissions-chrome >> text:Extension on", { timeout: 10_000 });
   }, 30_000);
 
-  test("Settings › Privacy & access: Chrome with the extension on says so", async () => {
+  test("Settings › Permissions: Chrome with the extension on says so", async () => {
     const app = await chromeSettings({ state: "ready" });
-    await app.waitFor("id:mac-access-chrome >> text:Extension on", { timeout: 10_000 });
+    await app.waitFor("id:permissions-chrome >> text:Extension on", { timeout: 10_000 });
   }, 30_000);
 
   // Owner-found 11-23: Mewla removed from Accessibility with −, then nothing in Mewla brought it back, and the guide's
   // "Allow" did nothing. Each row reads what the daemon reads afresh on /agent-use (no Screen approval of the app
   // involved); Allow opens the list with the panel to drag Mewla in and asks the daemon to follow the grant.
-  test("Settings › Privacy & access: each grant's real state, and Allow brings a removed Mewla back through the panel", async () => {
+  test("Settings › Permissions: each grant's real state, and Allow brings a removed Mewla back through the panel", async () => {
     const guides: unknown[] = [];
     const posts: string[] = [];
     let accessibility = "missing";
@@ -546,7 +547,7 @@ describe("Mewla for Mac", () => {
         { id: "accessibility", name: "Accessibility", state: accessibility },
       ] },
     });
-    const base = macHost({ settings: "access" });
+    const base = macHost({ settings: "permissions" });
     const app = await open(APP, {
       platform: "macos", width: 1280, height: 800, storage: paired,
       host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": (data: unknown) => void guides.push(data) } },
@@ -556,29 +557,29 @@ describe("Mewla for Mac", () => {
       },
     });
     await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 15_000 });
-    await app.waitFor("id:mac-access-screen >> id:mac-access-screen-state", { timeout: 10_000 });
-    expect(app.shows("id:mac-access-screen >> text:Allowed")).toBe(true);
+    await app.waitFor("id:permissions-screen_recording >> id:permissions-screen_recording-state", { timeout: 10_000 });
+    expect(app.shows("id:permissions-screen_recording >> text:Allowed")).toBe(true);
     // Removed from the list: Allow, which opens the panel for Accessibility and has the daemon follow it.
-    await app.waitFor("id:mac-access-accessibility >> id:mac-access-accessibility-allow", { timeout: 10_000 });
-    await app.press("id:mac-access-accessibility >> id:mac-access-accessibility-allow");
+    await app.waitFor("id:permissions-accessibility >> id:permissions-accessibility-allow", { timeout: 10_000 });
+    await app.press("id:permissions-accessibility >> id:permissions-accessibility-allow");
     await app.waitUntil(() => guides.length === 1 && posts.some((body) => body.includes('"follow":"accessibility"')), { timeout: 5_000 });
     // The permission alone: the host reads where Mewla stands itself, and resets nothing on its own.
     expect(guides[0]).toEqual({ permission: "accessibility" });
     // Switched off in the list: the same Allow.
     accessibility = "off";
     await app.wait(3_500);
-    expect(app.shows("id:mac-access-accessibility >> id:mac-access-accessibility-allow")).toBe(true);
-    await app.press("id:mac-access-accessibility >> id:mac-access-accessibility-allow");
+    expect(app.shows("id:permissions-accessibility >> id:permissions-accessibility-allow")).toBe(true);
+    await app.press("id:permissions-accessibility >> id:permissions-accessibility-allow");
     await app.waitUntil(() => guides.length === 2, { timeout: 5_000 });
     expect(guides[1]).toEqual({ permission: "accessibility" });
     // Given, in effect once Mewla starts again: one button, which restarts it.
     accessibility = "restart";
-    await app.waitFor("id:mac-access-accessibility >> id:mac-access-accessibility-restart", { timeout: 6_000 });
-    await app.press("id:mac-access-accessibility >> id:mac-access-accessibility-restart");
+    await app.waitFor("id:permissions-accessibility >> id:permissions-accessibility-restart", { timeout: 6_000 });
+    await app.press("id:permissions-accessibility >> id:permissions-accessibility-restart");
     await app.waitUntil(() => posts.some((body) => body.includes('"restart":true')), { timeout: 5_000 });
     // And once it counts, the row says so by itself.
     accessibility = "granted";
-    await app.waitFor("id:mac-access-accessibility >> id:mac-access-accessibility-state", { timeout: 6_000 });
+    await app.waitFor("id:permissions-accessibility >> id:permissions-accessibility-state", { timeout: 6_000 });
   }, 40_000);
 
   // The owner's 0.4.75 (12-14): the computer page's Fix for "Screen recording not allowed" only had the daemon open
@@ -695,17 +696,17 @@ describe("Mewla for Mac", () => {
     }, 30_000);
   }
 
-  test("Settings › Privacy & access: after an update, a grant waiting for Mewla to start again does not say allowed", async () => {
+  test("Settings › Permissions: after an update, a grant waiting for Mewla to start again does not say allowed", async () => {
     const status = { enabled: true, browser: { state: "ready", summary: "x" },
       computer: { state: "permission", summary: "x", permissions: [{ id: "screen_recording", name: "Screen Recording", state: "restart", restart_for: "update" }, { id: "accessibility", name: "Accessibility", state: "restart", restart_for: "grant" }] } };
     const app = await open(APP, {
-      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "access" }),
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "permissions" }),
       network: { "GET http://127.0.0.1:1/agent-use": () => json(status) },
     });
-    await app.waitFor("id:mac-access-screen >> text:Mewla was updated. It reads this once Mewla restarts.", { timeout: 15_000 });
-    await app.waitFor("id:mac-access-accessibility >> text:Allowed in macOS. It counts once Mewla restarts.", { timeout: 5_000 });
-    expect(app.shows("id:mac-access-screen >> text:Allowed in macOS. It counts once Mewla restarts.")).toBe(false);
-    expect(app.shows("id:mac-access-screen >> id:mac-access-screen-restart")).toBe(true);
+    await app.waitFor("id:permissions-screen_recording >> text:Mewla was updated. It reads this once Mewla restarts.", { timeout: 15_000 });
+    await app.waitFor("id:permissions-accessibility >> text:Allowed in macOS. It counts once Mewla restarts.", { timeout: 5_000 });
+    expect(app.shows("id:permissions-screen_recording >> text:Allowed in macOS. It counts once Mewla restarts.")).toBe(false);
+    expect(app.shows("id:permissions-screen_recording >> id:permissions-screen_recording-restart")).toBe(true);
   }, 30_000);
 
   // REVIEW-b4bff5dee 2: the host says shown, the person closes the panel while the daemon's answer is on its way, and that
@@ -794,9 +795,9 @@ describe("Mewla for Mac", () => {
 
   // REVIEW-8b48a13f0 2: the row under Allow says what the panel beside System Settings says: Screen Recording's top
   // list, and once the person opens the panel's Can't find Mewla?, its way in, not a switch.
-  test("Settings › Privacy & access: the row's line follows the panel, and never asserts a switch while its help is open", async () => {
+  test("Settings › Permissions: the row's line follows the panel, and never asserts a switch while its help is open", async () => {
     let help = false;
-    const base = macHost({ settings: "access" });
+    const base = macHost({ settings: "permissions" });
     const app = await open(APP, {
       platform: "macos", width: 1280, height: 800, storage: paired,
       host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": (data: unknown) =>
@@ -805,27 +806,27 @@ describe("Mewla for Mac", () => {
           : { step: "turn_on", listed: "off", guide: 1 } } },
       network: { "GET http://127.0.0.1:1/agent-use": () => json(grantStatus("off")), "POST http://127.0.0.1:1/agent-use": () => json(grantStatus("off")) },
     });
-    await app.waitFor("id:mac-access-screen >> id:mac-access-screen-allow", { timeout: 15_000 });
-    await app.press("id:mac-access-screen >> id:mac-access-screen-allow");
-    await app.waitFor("id:mac-access-screen >> text:Turn on Mewla in the top list, Screen & System Audio Recording.", { timeout: 5_000 });
+    await app.waitFor("id:permissions-screen_recording >> id:permissions-screen_recording-allow", { timeout: 15_000 });
+    await app.press("id:permissions-screen_recording >> id:permissions-screen_recording-allow");
+    await app.waitFor("id:permissions-screen_recording >> text:Turn on Mewla in the top list, Screen & System Audio Recording.", { timeout: 5_000 });
     help = true;
-    await app.waitFor("id:mac-access-screen >> text:From the panel beside System Settings, add Mewla to the top list, Screen & System Audio Recording.", { timeout: 6_000 });
-    expect(app.shows("id:mac-access-screen >> text:Turn on Mewla in the top list, Screen & System Audio Recording.")).toBe(false);
+    await app.waitFor("id:permissions-screen_recording >> text:From the panel beside System Settings, add Mewla to the top list, Screen & System Audio Recording.", { timeout: 6_000 });
+    expect(app.shows("id:permissions-screen_recording >> text:Turn on Mewla in the top list, Screen & System Audio Recording.")).toBe(false);
     help = false;
-    await app.waitFor("id:mac-access-screen >> text:Turn on Mewla in the top list, Screen & System Audio Recording.", { timeout: 6_000 });
+    await app.waitFor("id:permissions-screen_recording >> text:Turn on Mewla in the top list, Screen & System Audio Recording.", { timeout: 6_000 });
   }, 30_000);
 
   // REVIEW-919a184d9: Restart Mewla here waits while Mewla restarts, then says what it did. A restart (the daemon away,
   // a new process) that leaves the grant waiting offers System Settings on its list (this Mac's daemon opens it: macOS
   // lists Mewla on, so the host's guide has no step), not the same press; then one restart more. One restart asked.
-  test("Settings › Privacy & access: a restart that leaves the grant waiting says so, and its next step opens System Settings", async () => {
+  test("Settings › Permissions: a restart that leaves the grant waiting says so, and its next step opens System Settings", async () => {
     const guides: unknown[] = [];
     const posts: Record<string, unknown>[] = [];
     let away = 0;
     let process = 1;
     const status = () => ({ enabled: true, browser: { state: "ready", summary: "x" }, computer: { state: "permission", summary: "x", started: `p${process}`,
       permissions: [{ id: "screen_recording", name: "Screen Recording", state: "restart", restart_for: "grant" }, { id: "accessibility", name: "Accessibility", state: "granted" }] } });
-    const base = macHost({ settings: "access" });
+    const base = macHost({ settings: "permissions" });
     const app = await open(APP, {
       platform: "macos", width: 1280, height: 800, storage: paired,
       // As the real host answers while macOS lists Mewla on (permission_flow: Listed::Granted is Step::Granted).
@@ -845,22 +846,22 @@ describe("Mewla for Mac", () => {
         },
       },
     });
-    await app.waitFor("id:mac-access-screen >> id:mac-access-screen-restart", { timeout: 15_000 });
-    await app.press("id:mac-access-screen >> id:mac-access-screen-restart");
-    await app.waitFor("id:mac-access-screen >> text:Mewla restarted and macOS still doesn't let it use Screen recording. In System Settings, turn Mewla off and on again, or quit Mewla and open it again.", { timeout: 20_000 });
-    await app.waitFor("id:mac-access-screen >> text:Open System Settings", { timeout: 5_000 });
+    await app.waitFor("id:permissions-screen_recording >> id:permissions-screen_recording-restart", { timeout: 15_000 });
+    await app.press("id:permissions-screen_recording >> id:permissions-screen_recording-restart");
+    await app.waitFor("id:permissions-screen_recording >> text:Mewla restarted and macOS still doesn't let it use Screen recording. In System Settings, turn Mewla off and on again, or quit Mewla and open it again.", { timeout: 20_000 });
+    await app.waitFor("id:permissions-screen_recording >> text:Open System Settings", { timeout: 5_000 });
     expect(posts.filter((body) => body.restart === true).length).toBe(1);
-    await app.press("id:mac-access-screen >> id:mac-access-screen-restart");
+    await app.press("id:permissions-screen_recording >> id:permissions-screen_recording-restart");
     await app.waitUntil(() => posts.some((body) => body.fix === "open_settings" && body.permission === "screen_recording"), { timeout: 5_000 });
     expect(guides).toEqual([]);
-    await app.waitFor("id:mac-access-screen >> text:Once Mewla is off and on again in System Settings, restart Mewla.", { timeout: 5_000 });
-    await app.waitFor("id:mac-access-screen >> text:Restart Mewla", { timeout: 5_000 });
+    await app.waitFor("id:permissions-screen_recording >> text:Once Mewla is off and on again in System Settings, restart Mewla.", { timeout: 5_000 });
+    await app.waitFor("id:permissions-screen_recording >> text:Restart Mewla", { timeout: 5_000 });
     expect(posts.filter((body) => body.restart === true).length).toBe(1);
   }, 40_000);
 
-  test("Settings › Privacy & access: an Allow that fails says why under the row, and Allow again goes through", async () => {
+  test("Settings › Permissions: an Allow that fails says why under the row, and Allow again goes through", async () => {
     let calls = 0;
-    const base = macHost({ settings: "access" });
+    const base = macHost({ settings: "permissions" });
     const app = await open(APP, {
       platform: "macos", width: 1280, height: 800, storage: paired,
       host: { ...base, handlers: { ...base.handlers, "app.permissionGuide": () => {
@@ -869,13 +870,13 @@ describe("Mewla for Mac", () => {
       } } },
       network: { "GET http://127.0.0.1:1/agent-use": () => json(grantStatus("missing")), "POST http://127.0.0.1:1/agent-use": () => json(grantStatus("missing")) },
     });
-    await app.waitFor("id:mac-access-screen >> id:mac-access-screen-allow", { timeout: 15_000 });
-    await app.press("id:mac-access-screen >> id:mac-access-screen-allow");
-    await app.waitFor("id:mac-access-screen >> text:System Settings could not be opened.", { timeout: 5_000 });
+    await app.waitFor("id:permissions-screen_recording >> id:permissions-screen_recording-allow", { timeout: 15_000 });
+    await app.press("id:permissions-screen_recording >> id:permissions-screen_recording-allow");
+    await app.waitFor("id:permissions-screen_recording >> text:System Settings could not be opened.", { timeout: 5_000 });
     // Still Allow: the press again is the retry.
-    await app.press("id:mac-access-screen >> id:mac-access-screen-allow");
-    await app.waitFor("id:mac-access-screen >> text:From the panel beside System Settings, add Mewla to the top list, Screen & System Audio Recording.", { timeout: 5_000 });
-    expect(app.shows("id:mac-access-screen >> text:System Settings could not be opened.")).toBe(false);
+    await app.press("id:permissions-screen_recording >> id:permissions-screen_recording-allow");
+    await app.waitFor("id:permissions-screen_recording >> text:From the panel beside System Settings, add Mewla to the top list, Screen & System Audio Recording.", { timeout: 5_000 });
+    expect(app.shows("id:permissions-screen_recording >> text:System Settings could not be opened.")).toBe(false);
     expect(calls).toBe(2);
   }, 30_000);
 
@@ -923,11 +924,11 @@ describe("Mewla for Mac", () => {
     expect(actions).toEqual(["opened"]);
   }, 30_000);
 
-  test("Settings › Privacy & access: Watch's switch reads the computer's and sets it (m-access)", async () => {
+  test("Settings › Agents: Watch's switch reads the computer's and sets it", async () => {
     let posted = "";
     const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const app = await open(APP, {
-      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "access" }),
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "agents" }),
       network: {
         "GET http://127.0.0.1:1/watch": json({ enabled: false }),
         "POST http://127.0.0.1:1/watch": (request: { body?: string | null }) => { posted = request.body ?? ""; return json({ enabled: true }); },
@@ -940,13 +941,13 @@ describe("Mewla for Mac", () => {
     await app.waitUntil(() => posted.includes('"enabled":true'), { timeout: 5_000 });
   }, 30_000);
 
-  test("Settings › Privacy & access: a daemon without Watch's switch shows no Watch group, not a dead row", async () => {
+  test("Settings › Agents: a daemon without Watch's switch shows no Watch group, not a dead row", async () => {
     const app = await open(APP, {
-      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "access" }),
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "agents" }),
       network: { "GET http://127.0.0.1:1/watch": { status: 404, headers: {}, body: "404 page not found" } },
     });
     await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 15_000 });
-    await app.waitFor("id:mac-settings >> id:mac-access-devices", { timeout: 10_000 });
+    await app.waitFor("id:mac-settings >> id:mac-settings-providers", { timeout: 10_000 });
     await app.wait(1_000);
     expect(app.shows("id:mac-settings >> id:mac-access-watch")).toBe(false);
   }, 30_000);

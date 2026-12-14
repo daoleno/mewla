@@ -147,21 +147,21 @@ for permission in accessibility screen_recording; do
   say "$permission: never asked (no row)"
   drop_row "$service"; tcc_reload; quit_settings
   wait_grant "$permission" missing 20 || true; note_grants
-  open_and_wait '{"settings":"access"}' "dev script: connected"; sleep 4; shot "$n-$permission-0-never-asked-settings"
-  open_and_wait "{\"settings\":\"access\",\"allow\":\"$permission\"}" "dev script: allow $permission"; sleep 5
+  open_and_wait '{"settings":"permissions"}' "dev script: connected"; sleep 4; shot "$n-$permission-0-never-asked-settings"
+  open_and_wait "{\"settings\":\"permissions\",\"allow\":\"$permission\"}" "dev script: allow $permission"; sleep 5
   shot "$n-$permission-1-never-asked-panel"
 
   say "$permission: denied (row off)"
   quit_settings; row "$service" 0; tcc_reload
   wait_grant "$permission" off 20 || true; note_grants
-  open_and_wait "{\"settings\":\"access\",\"allow\":\"$permission\"}" "dev script: allow $permission"; sleep 5
+  open_and_wait "{\"settings\":\"permissions\",\"allow\":\"$permission\"}" "dev script: allow $permission"; sleep 5
   shot "$n-$permission-2-denied-panel"
   say "$permission: after Allow on a row switched off, the row stays: $(rows | grep "$service" | grep -v "$cli" | tr '\n' ' ')"
 
   say "$permission: row removed (−)"
   quit_settings; drop_row "$service"; tcc_reload
   wait_grant "$permission" missing 20 || true; note_grants
-  open_and_wait "{\"settings\":\"access\",\"allow\":\"$permission\"}" "dev script: allow $permission"; sleep 5
+  open_and_wait "{\"settings\":\"permissions\",\"allow\":\"$permission\"}" "dev script: allow $permission"; sleep 5
   shot "$n-$permission-3-removed-panel"
 
   say "$permission: given (the drag, stood in for by its row), with the panel open and the daemon following"
@@ -198,7 +198,7 @@ for permission in accessibility screen_recording; do
   open "x-apple.systempreferences:com.apple.preference.security?Privacy_$([[ $permission == accessibility ]] && echo Accessibility || echo ScreenCapture)"
   sleep 5; shot "$n-$permission-0-stale-listed-on"
   quit_settings
-  open_and_wait "{\"settings\":\"access\",\"allow\":\"$permission\"}" "dev script: allow $permission"; sleep 5
+  open_and_wait "{\"settings\":\"permissions\",\"allow\":\"$permission\"}" "dev script: allow $permission"; sleep 5
   shot "$n-$permission-1-stale-allow"
   say "$permission: after Allow alone, Mewla's rows (nothing reset): $(rows | tr '\n' ' ')"
   swift "$(dirname "$0")/ax.swift" press "$(app_id)" "Reset Mewla's entry" || say "$permission: no Reset on the panel"

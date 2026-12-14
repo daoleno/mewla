@@ -1,7 +1,7 @@
 name: Mewla for Mac permission guide
 
 # The permission guide walked from the person's own buttons (client/macos/scripts/permission-guide-walk.sh): the
-# computer page's Fix and Privacy & access's Allow on a Mewla macOS has never listed, what each press does (macOS's own
+# computer page's Fix and Permissions' Allow on a Mewla macOS has never listed, what each press does (macOS's own
 # request first, then System Settings with the panel beside it), what macOS lists after, and the panel's Copy and Reset.
 # It never writes TCC.db and never presses a button of macOS's own dialogs. GitHub's Macs run with SIP off: a dialog
 # there, or none, proves nothing sure about a person's Mac. A push to a mac-perm-guide/ branch, or a dispatch.
