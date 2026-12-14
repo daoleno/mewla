@@ -183,7 +183,7 @@ describe("Screen: setup", () => {
     await app.press("id:screen-restart");
     let said: string[] = [];
     await app.waitUntil(() => {
-      said = [...said, ...app.texts().filter((text) => /restarted|still doesn't let|didn't restart|hasn't answered/.test(text))];
+      said = [...said, ...app.texts().filter((text) => /restarted|still doesn't let|didn't restart|hasn't answered|hasn't read|Mewla is back/.test(text))];
       return opened(app).length > 0;
     }, { timeout: 30_000 });
     expect(process).toBe(2);

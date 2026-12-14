@@ -183,7 +183,9 @@ describe("Restart Mewla, followed to what it did", () => {
     await app.press(FIX);
     let said: string[] = [];
     await app.waitUntil(() => {
-      said = [...said, ...app.texts().filter((text) => /restarted|still waits|didn't restart|hasn't answered|System Settings/.test(text))];
+      said = [...said, ...app.texts().filter((text) => /restarted|still waits|didn't restart|hasn't answered|hasn't read|System Settings/.test(text)
+        // "Mewla is back" only for the new process, never for the same one answering after the failed read.
+        || (desk.process === 1 && /Mewla is back/.test(text)))];
       return desk.process === 2 && !app.shows(FIX);
     }, { timeout: 30_000 });
     expect(desk.grant).toBe("granted");
