@@ -135,6 +135,12 @@ it from the panel (drag, or Copy and **+**). **Cancel**, Return and Escape
 leave everything as it was. Mewla never resets an entry unless you click
 **Reset**.
 
+The computer page shows one missing permission at a time: once the first is
+allowed, the next appears with its own **Allow**. On another computer,
+**Allow** asks Mewla there to open the list of the permission you pressed it
+for, never the next one, and what the row then says is only about that
+permission.
+
 Under the row, Mewla says what is left to do until the permission really
 works, in the panel's words: the list to turn Mewla on in, or, when Mewla is
 not in the list or the panel's **Can't find Mewla?** is open, to add Mewla
