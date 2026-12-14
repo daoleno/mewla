@@ -156,7 +156,8 @@ export function restartTryWords(tried: RestartTry, where: { thisMac: boolean; na
       if (tried.opened) return { line: `Once Mewla is off and on again in System Settings${on}, restart Mewla.`, button: "Restart Mewla", next: "restart" };
       return {
         line: `Mewla${on} restarted and macOS still doesn't let it use ${where.permission}. In System Settings${where.thisMac ? "" : " there"}, turn Mewla off and on again, or quit Mewla${where.thisMac ? "" : " there"} and open it again.`,
-        button: where.thisMac ? "Open System Settings" : `Open on ${where.name}`,
+        // What it opens, on whichever computer: never "Open on", which is the switch to a computer (integration).
+        button: "Open System Settings",
         next: "settings",
       };
     case "unconfirmed":

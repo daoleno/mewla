@@ -19,7 +19,7 @@ import { flowState } from "../more/extensions/plugins";
 import type { MorePage, PageNav } from "../more/routes";
 import type { Route } from "../shell/routes";
 import { checks, currentPathMark, forgetConnectionIssue, probeComputers, removedNotice, statusWord, waitingWith } from "../more/settings/computers";
-import { computersView, computerTwins, otherState, when } from "./computers";
+import { computersView, computerTwins, otherState, switchName, when } from "./computers";
 import { unpairedPeers } from "../../core/computer/computers";
 import { computerEntry, serverKey } from "../../core/computer/reach";
 import { computerWorkRows } from "../../core/computer/computerWork";
@@ -303,7 +303,7 @@ export function ComputerPage(props: {
           const where = server.name || "the computer";
           // A Mac with Accessibility adds it itself: the row says so.
           if (action.fix === "install_extension" && next.browser.state === "no_extension") note(row.key, `Load the Mewla folder in Chrome on ${where}: Developer mode, then Load unpacked.`);
-          if (action.fix === "open_settings") note(row.key, remoteGuideLine(where));
+          if (action.fix === "open_settings") note(row.key, remoteGuideLine(server.name ? switchName(server) : where));
         });
       }
     }

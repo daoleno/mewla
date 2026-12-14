@@ -7,7 +7,7 @@ import { checks, currentConnectionIssue } from "../more/settings/computers";
 import { brain, connection, current, problem, servers, switches } from "../session";
 import { sameComputerSince } from "../../core/computer/onComputer";
 import { isThisMac } from "../mac/local";
-import { currentRelayDiagnosis, otherState } from "./computers";
+import { currentRelayDiagnosis, otherState, switchName } from "./computers";
 import { triedFor } from "./restartTries";
 
 /**
@@ -91,7 +91,7 @@ export const fixRows = computed<FixRow[]>(() => {
     agentUse: computerAgentUse(),
     update: computerUpdate(),
     minVersion: minComputerVersion(),
-    restart: { tried: triedFor(server, computerAgentUse()?.computer?.permission, computerAgentUse()), thisMac: isThisMac(server), where: server.name || "this computer" },
+    restart: { tried: triedFor(server, computerAgentUse()?.computer?.permission, computerAgentUse()), thisMac: isThisMac(server), where: server.name ? switchName(server) : "this computer" },
   });
 });
 

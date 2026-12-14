@@ -26,6 +26,7 @@ import { connection, current, resumeConnection, servers, switches, switchTo, tra
 import { checkAgain, openSettingsAfterRestart, restartAndFollow, triedFor } from "../../computer/restartTries";
 import { permissionName } from "../../../core/computer/needsFixing";
 import { linkPathText } from "../../../core/link/directAddresses";
+import { switchName } from "../../computer/computers";
 import {
   apartNames,
   askUse,
@@ -307,7 +308,7 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
     const s = server();
     const own = reachable()
       ? [computerUpdateProblem(update(), effectiveMinComputerVersion(MIN_COMPUTER_VERSION, manifest.version)),
-        ...computerProblems(agentUse(), s ? { tried: triedFor(s, agentUse()?.computer?.permission, agentUse()), thisMac: isThisMac(s), where: s.name || "this computer" } : undefined)]
+        ...computerProblems(agentUse(), s ? { tried: triedFor(s, agentUse()?.computer?.permission, agentUse()), thisMac: isThisMac(s), where: s.name ? switchName(s) : "this computer" } : undefined)]
       : [];
     const apart = s ? apartNames(s).map((other) => ({ key: `apart:${other}`, text: `Can't reach ${other}. Give one of them a Tailscale or HTTPS address.` })) : [];
     return [...own.filter((p): p is ComputerProblem => Boolean(p)), ...apart];

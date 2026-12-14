@@ -146,7 +146,7 @@ there or on the computer page (Sessions keep running). The button waits while
 Mewla restarts, then the row says what happened. If the permission still
 doesn't count, it says so and offers the next step instead of another
 restart: **Open System Settings** opens that permission's list (on another
-computer, **Open on** opens it there), where you turn Mewla off and on again
+computer, on that computer; the app stays where it is), where you turn Mewla off and on again
 (or quit Mewla and open it again); the row then offers **Restart Mewla** once
 more. If it still doesn't count, the row asks you to quit Mewla and open it
 again, or to remove Mewla from the list and add it again, and offers **Check

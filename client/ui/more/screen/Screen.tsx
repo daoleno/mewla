@@ -43,6 +43,7 @@ import { openedFor, restartAndFollow, restartTry, type RestartWay } from "../../
 import { isThisMac } from "../../mac/local";
 import type { GrantState } from "../../../core/settings/macGrants";
 import { VirtualScreenSwitch, virtualScreenOn } from "./VirtualScreen";
+import { switchName } from "../../computer/computers";
 
 /** How often Screen on a computer with a screen of its own looks for agents' browser windows (a Mac's agent display). */
 const WINDOWS_POLL_MS = 3_000;
@@ -296,7 +297,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
     const target = server();
     const waiting = (status()?.permissions ?? []).find((p) => p.restart_required);
     const tried = target && waiting ? restartTryFor(restartTry(), { serverId: target.id, switches: switches(), permission: waiting.id, state: "restart" }) : null;
-    return tried && target ? { ...restartTryWords(tried, { thisMac: isThisMac(target), name: target.name || "the computer", permission: permissionName(waiting!.id) }), permission: waiting!.id } : null;
+    return tried && target ? { ...restartTryWords(tried, { thisMac: isThisMac(target), name: target.name ? switchName(target) : "the computer", permission: permissionName(waiting!.id) }), permission: waiting!.id } : null;
   };
   // Stop tells the agent and locks nothing; the page looks again.
   const stopAgent = async (worker?: string) => {

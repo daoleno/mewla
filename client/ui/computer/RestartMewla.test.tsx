@@ -81,7 +81,7 @@ function routes(url: string, d: Daemon) {
   };
 }
 
-async function openMacs(desk: Daemon, lab: Daemon, guides: unknown[] = []) {
+async function openMacs(desk: Daemon, lab: Daemon, guides: unknown[] = [], twin?: Daemon) {
   const host = phoneHost({ brain: { chat_thread_id: "t-now" }, conversations: { "brain-host": [] } }, {
     "app.pairing": () => pairing,
     // As the real host answers for a grant waiting for a restart: macOS lists Mewla on, so its guide has no step to
@@ -90,8 +90,9 @@ async function openMacs(desk: Daemon, lab: Daemon, guides: unknown[] = []) {
   });
   const app = await open(APP, {
     platform: "macos", width: 1280, height: 800,
-    storage: pairedTwo,
-    host, network: { ...routes("http://127.0.0.1:1", desk), ...routes("http://127.0.0.1:2", lab) } as never,
+    // With `twin`, a third computer also called Lab (s3), its own daemon.
+    storage: twin ? { ...pairedTwo, "mewla:v3:servers": JSON.stringify([...JSON.parse(pairedTwo["mewla:v3:servers"]), { id: "s3", name: "Lab", url: "ws://127.0.0.1:3/ws", daemonId: "e".repeat(64), daemonPublicKey: "f".repeat(64) }]) } : pairedTwo,
+    host, network: { ...routes("http://127.0.0.1:1", desk), ...routes("http://127.0.0.1:2", lab), ...(twin ? routes("http://127.0.0.1:3", twin) : {}) } as never,
   });
   await app.waitFor("id:home-cat", { timeout: 15_000 });
   await app.press("id:home-cat");
@@ -160,11 +161,38 @@ describe("Restart Mewla, followed to what it did", () => {
     await app.waitFor(FIX, { timeout: 10_000 });
     await app.press(FIX);
     await app.waitFor("text:Screen recording still waits after Restart Mewla", { timeout: 20_000 });
-    expect(app.texts()).toContain("Open on Lab");
+    // What it opens, not "Open on Lab" (that is the switch to a computer; integration).
+    expect(app.texts()).toContain("Open System Settings");
+    expect(app.texts().some((t) => t.startsWith("Open on"))).toBe(false);
     await app.press(FIX);
     await app.waitUntil(() => lab.posts.some((body) => body.fix === "open_settings" && body.permission === "screen_recording"), { timeout: 5_000 });
     expect(guides).toEqual([]);
+    // Lab's daemon only, once; the app stays on Lab.
+    expect(lab.posts.filter((body) => body.fix === "open_settings").length).toBe(1);
+    expect(app.storage()["mewla:v1:current_server_id"]).toBe("s2");
     await app.waitFor("text:Once Mewla is off and on again in System Settings on Lab, restart Mewla.", { timeout: 5_000 });
+  }, 40_000);
+
+  test("two computers called Lab: the one in use is named by its id; Open System Settings asks only its daemon, for that permission; no switch", async () => {
+    const lab = daemon("no_effect");
+    const twin = daemon("no_effect");
+    const desk = daemon("works", { grant: "granted" });
+    const guides: unknown[] = [];
+    const app = await openMacs(desk, lab, guides, twin);
+    await toComputer(app, "s2");
+    await app.waitFor(FIX, { timeout: 10_000 });
+    await app.press(FIX);
+    await app.waitFor("text:Screen recording still waits after Restart Mewla", { timeout: 20_000 });
+    await app.waitUntil(() => app.texts().some((t) => t.includes("Mewla on Lab · ID cccccc restarted")), { timeout: 5_000 });
+    await app.press(FIX);
+    await app.waitUntil(() => lab.posts.some((body) => body.fix === "open_settings"), { timeout: 5_000 });
+    await app.wait(500);
+    expect(lab.posts.filter((body) => body.fix === "open_settings")).toEqual([{ fix: "open_settings", permission: "screen_recording" }]);
+    expect(twin.posts).toEqual([]);
+    expect(desk.posts.filter((body) => body.fix === "open_settings")).toEqual([]);
+    expect(restartPosts(lab)).toBe(1);
+    expect(guides).toEqual([]);
+    expect(app.storage()["mewla:v1:current_server_id"]).toBe("s2");
   }, 40_000);
 
   test("Desk: the daemon takes the request and never restarts: Mewla didn't restart, Check again; after the person quits and opens it, Check again says it restarted", async () => {

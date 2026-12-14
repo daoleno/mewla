@@ -154,7 +154,7 @@ describe("what a try leaves on the row", () => {
     // Still waiting: System Settings on the list (the daemon opens it, this Mac's too), then one restart more.
     expect(restartTryWords(tried("still_waiting"), here)).toMatchObject({ button: "Open System Settings", next: "settings",
       line: "Mewla restarted and macOS still doesn't let it use Screen recording. In System Settings, turn Mewla off and on again, or quit Mewla and open it again." });
-    expect(restartTryWords(tried("still_waiting"), lab)).toMatchObject({ button: "Open on Lab", next: "settings" });
+    expect(restartTryWords(tried("still_waiting"), lab)).toMatchObject({ button: "Open System Settings", next: "settings" });
     expect(restartTryWords(tried("still_waiting"), lab).line).toContain("on Lab");
     expect(restartTryWords({ ...tried("still_waiting"), opened: true }, here)).toMatchObject({ button: "Restart Mewla", next: "restart",
       line: "Once Mewla is off and on again in System Settings, restart Mewla." });
