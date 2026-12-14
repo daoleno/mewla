@@ -61,7 +61,7 @@ takes the current viewport only, `app.setViewport(390, 520)` makes a short windo
 a gallery. It is not a phone: no status bar, navigation bar or keyboard, the browser's fonts, `platform.os` is "web", and no
 phone layout: `nsh test --target web` opens the page in the desktop idiom at any width, so no capsule header at 390. A phone's
 browser does get the phone's layout (NSH measures the phone idiom from a touch screen, `core/shell/capsule.ts`
-`phoneLayout`). Pictures for the site or the README come from `scripts/shots/product-shots.sh` (the lane phone, the iOS
+`phoneLayout`; `scripts/shots/permissions-phone.sh` shoots Settings › Permissions that way, on its own fixture). Pictures for the site or the README come from `scripts/shots/product-shots.sh` (the lane phone, the iOS
 simulator, or Chromium as a touch phone), never from this lane; `ui/fixture/ShotScenes.test.tsx` fails when a change
 alters what one of them shows (`scripts/shots/manifest.py scenes` writes the new fingerprints; then retake the pictures).
 
