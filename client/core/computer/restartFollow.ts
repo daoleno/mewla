@@ -2,27 +2,32 @@ import type { GrantState } from "../settings/macGrants";
 
 /**
  * The person's Restart Mewla, for a permission given and waiting for Mewla to start again, followed to an end the page
- * can say (REVIEW-919a184d9): the daemon answers the request first and restarts a moment later (grants RestartNow), so
- * neither its answer nor time passing says the restart happened or the grant counts. Only readings after it do, of the
- * same computer and permission: a new process (`started`) or the daemon away and answering again is the restart; a
- * reading that says granted is in effect. Reads one at a time; asks once; stops without a word once the person moved
- * on (another computer, away and back, the page gone).
+ * can say (REVIEW-919a184d9, REVIEW-5b2c3b67d): the daemon answers the request first and restarts a moment later
+ * (grants RestartNow), so neither its answer nor time passing says the restart happened or the grant counts. Only
+ * readings after it do, of the same computer and permission. The restart is a new process: where the daemon names its
+ * process (`started`), a reading from another process than the one that answered the request, and nothing else (a
+ * read that failed and the same process answering again is the network, not a restart: it reads on). Where it names
+ * none (an older daemon), away and answering again is taken for the restart, but never said to be one (`unsure`). A
+ * reading that says granted is in effect, whatever answered it. Reads one at a time; asks once; stops without a word
+ * once the person moved on (another computer, away and back, the page gone).
  *
  * - `in_effect`: a reading says granted.
  * - `changed`: it reads off or missing now (after an update, not given): the not-allowed row and its guide take over;
- *   `back` says whether that reading came after the restart (only then "Mewla restarted").
- * - `still_waiting`: Mewla restarted and the grant still waits: restarting again alone will not do it (next: System
- *   Settings on its list, where Mewla is turned off and on again, then one restart more).
- * - `unconfirmed`: the daemon answered all along as the same process: no sign it restarted.
- * - `no_answer`: it went away and has not answered again within the bound, or answered since without the permission in
- *   its reading (never "not allowed").
+ *   `back` says whether that reading came from a new process (only then "Mewla restarted").
+ * - `still_waiting`: a new process and the grant still waits: restarting again alone will not do it (next: System
+ *   Settings on its list, where Mewla is turned off and on again, then one restart more). `unsure`: an older daemon
+ *   away and back, still waiting: the same step, without saying it restarted.
+ * - `unconfirmed`: the same process waiting to the bound: it did not restart (`unsure`: an older daemon, answering
+ *   all along: no telling).
+ * - `no_answer`: not answering at the bound (no word on the permission, nor on a restart).
+ * - `unread`: answering at the bound, but without the permission in its reading (a daemon still starting).
  * - `failed`: the request failed (its reason).
  * - `stale`: the person moved on: nothing to say.
  */
 /** What a restart row's button does after a try: System Settings on the list, one reading again, or Restart Mewla. */
 export type RestartNext = "settings" | "check" | "restart";
 
-export type RestartEnd = "in_effect" | "changed" | "still_waiting" | "unconfirmed" | "no_answer" | "failed" | "stale";
+export type RestartEnd = "in_effect" | "changed" | "still_waiting" | "unconfirmed" | "no_answer" | "unread" | "failed" | "stale";
 
 export interface RestartReading<S> {
   /** The permission's state in this reading. */
@@ -45,12 +50,15 @@ export interface RestartIO<S> {
 
 export interface RestartResult<S> {
   end: RestartEnd;
-  /** The reading it ended on (to show), where there is one. */
+  /** The reading it ended on (to show), where there is one with the permission. */
   status?: S;
-  /** `started` of the process it ended on. */
+  /** The process a later reading is told against: the new one (still_waiting, in_effect, changed), else the one that
+   * answered the request (unconfirmed, no_answer, unread: Check again tells a restart since by it). */
   started?: string;
-  /** A reading came after the restart (the daemon away and back, or a new process). */
+  /** It ended on a reading from a new process (named): Mewla restarted. */
   back?: boolean;
+  /** The daemon names no process: whether it restarted is not known. */
+  unsure?: boolean;
   error?: unknown;
 }
 
@@ -64,9 +72,13 @@ export async function followRestart<S>(io: RestartIO<S>, options: { every?: numb
   }
   if (!io.current()) return { end: "stale" };
   const until = io.now() + (options.limit ?? 45_000);
+  // A read failed since the request; the last one failed; the last reading heard (any); the last with the permission.
   let away = false;
+  let gone = false;
+  let heard: RestartReading<S> | null = null;
+  let seen: RestartReading<S> | null = null;
   let backSaid = false;
-  let last: RestartReading<S> | null = null;
+  const from = before ? { started: before } : {};
   while (io.now() <= until) {
     await io.sleep(every);
     if (!io.current()) return { end: "stale" };
@@ -74,28 +86,36 @@ export async function followRestart<S>(io: RestartIO<S>, options: { every?: numb
     try {
       read = await io.read();
     } catch {
-      away = true;
+      away = gone = true;
       continue;
     }
     if (!io.current()) return { end: "stale" };
-    const back = away || (before !== undefined && read.started !== undefined && read.started !== before);
-    if (back && !backSaid) {
+    gone = false;
+    heard = read;
+    const named = before !== undefined && read.started !== undefined;
+    // Named: another process is the restart, and nothing else. Unnamed: away and back is taken for it, unsaid.
+    const restarted = named && read.started !== before;
+    const assumed = !named && away;
+    if ((restarted || assumed) && !backSaid) {
       backSaid = true;
       options.onBack?.();
     }
     // A reading without the permission (a daemon still starting, its screen not read yet) says nothing of it.
     if (read.state === undefined) continue;
-    last = read;
-    if (read.state === "granted") return { end: "in_effect", status: read.status, started: read.started, back };
-    if (read.state !== "restart") return { end: "changed", status: read.status, started: read.started, back };
-    if (back) return { end: "still_waiting", status: read.status, started: read.started, back };
+    seen = read;
+    const at = { status: read.status, ...(read.started ? { started: read.started } : {}), back: restarted };
+    if (read.state === "granted") return { end: "in_effect", ...at };
+    if (read.state !== "restart") return { end: "changed", ...at, ...(named ? {} : { unsure: true }) };
+    if (restarted) return { end: "still_waiting", ...at };
+    if (assumed) return { end: "still_waiting", ...at, unsure: true };
+    // The same process still waiting (the restart not yet, or a failed read was the network): read on.
   }
-  // Away, or back without a reading of the permission: no word on it. Otherwise the same process all along: no sign
-  // it restarted.
-  // `started`: the last process it heard from, for Check again to tell a new one.
-  const heard = last?.started ?? before;
-  if (away || backSaid) return { end: "no_answer", ...(last ? { status: last.status } : {}), ...(heard ? { started: heard } : {}), back: backSaid };
-  return { end: "unconfirmed", ...(last ? { status: last.status } : {}), ...(heard ? { started: heard } : {}) };
+  if (gone || !heard) return { end: "no_answer", ...from, back: false };
+  if (heard.state === undefined) {
+    return { end: "unread", ...from, back: before !== undefined && heard.started !== undefined && heard.started !== before };
+  }
+  const named = before !== undefined && seen?.started !== undefined;
+  return { end: "unconfirmed", ...(seen ? { status: seen.status } : {}), ...from, ...(named ? {} : { unsure: true }) };
 }
 
 /** What a Restart Mewla left to say on its row, while the grant still waits: kept per computer, permission and switch. */
@@ -103,9 +123,11 @@ export interface RestartTry {
   serverId: string;
   switches: number;
   permission: string;
-  end: "still_waiting" | "unconfirmed" | "no_answer" | "failed";
-  /** The process it ended on, to tell a restart the person made since (quit and opened again). */
+  end: "still_waiting" | "unconfirmed" | "no_answer" | "unread" | "failed";
+  /** The process a later reading is told against (RestartResult.started): a reading from another is a restart since. */
   started?: string;
+  /** The daemon names no process: never say it restarted, or that it did not. */
+  unsure?: boolean;
   /** Why the request failed (`failed`). */
   reason?: string;
   /** Still waiting, and the person opened System Settings on its list since: one restart more is the step left. */
@@ -115,25 +137,47 @@ export interface RestartTry {
   again?: boolean;
 }
 
+/** A reading from another process than the try's, still waiting: Mewla restarted since (the person quit and opened
+ * it, or it restarted itself) and the grant still waits. One rule for the row's own readings and its Check again. */
+function restartedSince(tried: RestartTry, started: string): RestartTry {
+  const { unsure: _unsure, reason: _reason, ...rest } = tried;
+  return { ...rest, end: "still_waiting", started, opened: false };
+}
+
 /**
- * The try that still applies to this row: the same computer and permission, still waiting, read from the same Mewla
- * process the try ended on (`started`: a switch away and back keeps it), or, from a daemon that does not name its
- * process, with no switch since.
+ * The try that applies to this row now: the same computer and permission, still waiting. Where both name a process:
+ * the try as it is for the same process (a switch away and back keeps it), and for another one what Check again would
+ * make of that reading (restartedSince), so the row never says the old process's end on a new one. Where either names
+ * none: the try with no switch since.
  */
 export function restartTryFor(tried: RestartTry | null, at: { serverId: string; switches: number; permission: string | undefined; state: GrantState | undefined; started?: string }): RestartTry | null {
   if (!tried || at.state !== "restart") return null;
   if (tried.serverId !== at.serverId || tried.permission !== (at.permission ?? "screen_recording")) return null;
-  const sameProcess = !!tried.started && tried.started === at.started;
-  return sameProcess || tried.switches === at.switches ? tried : null;
+  if (tried.started && at.started) return tried.started === at.started ? tried : restartedSince(tried, at.started);
+  return tried.switches === at.switches ? tried : null;
 }
 
-/** After the row's Check again (one reading): still waiting from a new process is the restart done (the person quit
- * and opened Mewla again, or it restarted itself); anything else but waiting drops the try (the row says it). */
+/** After the row's Check again (one reading): another process still waiting is the restart done; the same process
+ * after no answer, or none read, did not restart; an older daemon (no process named) still waiting after it was told
+ * to quit Mewla, or was away, gets System Settings without a word on a restart; anything else but waiting drops the
+ * try (the row says it). */
 export function afterCheck(tried: RestartTry, reading: { state: GrantState | undefined; started?: string }): RestartTry | null {
   if (reading.state !== "restart") return null;
-  if (reading.started && tried.started && reading.started !== tried.started) return { ...tried, end: "still_waiting", started: reading.started, opened: false };
-  if (tried.end === "no_answer") return { ...tried, end: "unconfirmed", started: reading.started ?? tried.started };
+  if (reading.started && tried.started) {
+    if (reading.started !== tried.started) return restartedSince(tried, reading.started);
+    return tried.end === "no_answer" || tried.end === "unread" ? { ...tried, end: "unconfirmed" } : tried;
+  }
+  if (!reading.started && (tried.end === "unconfirmed" || tried.end === "no_answer" || tried.end === "unread")) {
+    return { ...tried, end: "still_waiting", unsure: true, opened: false };
+  }
   return { ...tried, started: tried.started ?? reading.started };
+}
+
+/** System Settings was opened for the try on this reading's row (restartTryFor): one restart more is the step left. */
+export function openedOn(tried: RestartTry | null, started: string | undefined): RestartTry | null {
+  if (!tried) return null;
+  const now = tried.started && started && tried.started !== started ? restartedSince(tried, started) : tried;
+  return now.end === "still_waiting" ? { ...now, opened: true } : tried;
 }
 
 /**
@@ -155,14 +199,16 @@ export function restartTryWords(tried: RestartTry, where: { thisMac: boolean; na
       }
       if (tried.opened) return { line: `Once Mewla is off and on again in System Settings${on}, restart Mewla.`, button: "Restart Mewla", next: "restart" };
       return {
-        line: `Mewla${on} restarted and macOS still doesn't let it use ${where.permission}. In System Settings${where.thisMac ? "" : " there"}, turn Mewla off and on again, or quit Mewla${where.thisMac ? "" : " there"} and open it again.`,
+        line: `${tried.unsure ? `macOS still doesn't let Mewla${on} use ${where.permission}.` : `Mewla${on} restarted and macOS still doesn't let it use ${where.permission}.`} In System Settings${where.thisMac ? "" : " there"}, turn Mewla off and on again, or quit Mewla${where.thisMac ? "" : " there"} and open it again.`,
         button: where.thisMac ? "Open System Settings" : `Open on ${where.name}`,
         next: "settings",
       };
     case "unconfirmed":
-      return { line: `Mewla${on} didn't restart. Quit Mewla${where.thisMac ? "" : " there"} and open it again, then check again.`, button: "Check again", next: "check" };
+      return { line: `Mewla${on} ${tried.unsure ? "doesn't say whether it restarted" : "didn't restart"}. Quit Mewla${where.thisMac ? "" : " there"} and open it again, then check again.`, button: "Check again", next: "check" };
     case "no_answer":
-      return { line: `${where.thisMac ? "This Mac" : where.name} hasn't answered since Mewla restarted. Check again once it's back.`, button: "Check again", next: "check" };
+      return { line: `${where.thisMac ? "This Mac" : where.name} hasn't answered since Mewla was asked to restart. Check again once it's back.`, button: "Check again", next: "check" };
+    case "unread":
+      return { line: `Mewla${on} hasn't read ${where.permission} yet. Check again in a moment.`, button: "Check again", next: "check" };
     case "failed": {
       // The daemon's own words name the restart already ("restart Mewla: exit status 1").
       const reason = tried.reason?.replace(/^restart Mewla:\s*/i, "").trim();

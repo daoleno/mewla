@@ -276,7 +276,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
     const still = () => isCurrent(target.id) && !gone && untracked(switches) === at;
     try {
       await screenRequest(target, { action: "open_settings", permission });
-      if (still()) openedFor(target.id, permission);
+      if (still()) openedFor(target.id, permission, untracked(status)?.started);
     } catch (failure) {
       if (still()) reason.set(failureText(failure, "Screen request failed"));
     }

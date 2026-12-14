@@ -28,10 +28,13 @@ interface Daemon {
   /** How many reads the old process still answers before it goes (a restart that takes a moment to start). */
   lateBy: number;
   late: number;
+  /** How many reads fail right after the request, the same process still there (the network, not the restart). */
+  blipFor: number;
+  blip: number;
   restarts: number;
   posts: Record<string, unknown>[];
 }
-const daemon = (mode: Mode, over: Partial<Daemon> = {}): Daemon => ({ grant: "restart", restartFor: "grant", process: 1, mode, then: "granted", away: 0, awayFor: 2, lateBy: 0, late: 0, restarts: 0, posts: [], ...over });
+const daemon = (mode: Mode, over: Partial<Daemon> = {}): Daemon => ({ grant: "restart", restartFor: "grant", process: 1, mode, then: "granted", away: 0, awayFor: 2, lateBy: 0, late: 0, blipFor: 0, blip: 0, restarts: 0, posts: [], ...over });
 
 function status(d: Daemon) {
   const waiting = d.grant !== "granted";
@@ -48,6 +51,10 @@ function status(d: Daemon) {
 function routes(url: string, d: Daemon) {
   return {
     [`GET ${url}/agent-use`]: () => {
+      if (d.blip > 0) {
+        d.blip -= 1;
+        return json(503, { error: "network" });
+      }
       if (d.late > 0) {
         d.late -= 1;
         if (d.late === 0) d.away = d.awayFor;
@@ -71,6 +78,7 @@ function routes(url: string, d: Daemon) {
         if (d.mode === "fails") return json(500, { error: "restart Mewla: exit status 1" });
         const before = status(d);
         d.restarts += 1;
+        d.blip = d.blipFor;
         // The daemon answers first, then is away while it starts again (none: it never restarts).
         if (d.mode !== "stays" && d.lateBy > 0) d.late = d.lateBy;
         else if (d.mode !== "stays") d.away = d.awayFor;
@@ -166,6 +174,25 @@ describe("Restart Mewla, followed to what it did", () => {
     await app.waitFor("text:Once Mewla is off and on again in System Settings on Lab, restart Mewla.", { timeout: 5_000 });
   }, 40_000);
 
+  // REVIEW-5b2c3b67d: a read fails once, the same process answers still waiting, then the restart comes and counts.
+  test("Desk: a failed read, then the same Mewla still waiting, then the new one in effect: it waits for that, one restart, no System Settings", async () => {
+    const desk = daemon("works", { blipFor: 1, lateBy: 3 });
+    const guides: unknown[] = [];
+    const app = await openMacs(desk, daemon("works"), guides);
+    await app.waitFor("text:Screen recording allowed · restart Mewla to use it", { timeout: 10_000 });
+    await app.press(FIX);
+    let said: string[] = [];
+    await app.waitUntil(() => {
+      said = [...said, ...app.texts().filter((text) => /restarted|still waits|didn't restart|hasn't answered|System Settings/.test(text))];
+      return desk.process === 2 && !app.shows(FIX);
+    }, { timeout: 30_000 });
+    expect(desk.grant).toBe("granted");
+    expect(said).toEqual([]);
+    expect(restartPosts(desk)).toBe(1);
+    expect(desk.posts.some((body) => body.fix === "open_settings")).toBe(false);
+    expect(guides).toEqual([]);
+  }, 40_000);
+
   test("Desk: the daemon takes the request and never restarts: Mewla didn't restart, Check again; after the person quits and opens it, Check again says it restarted", async () => {
     const desk = daemon("stays");
     const app = await openMacs(desk, daemon("works"));
@@ -236,7 +263,7 @@ describe("Restart Mewla, followed to what it did", () => {
     expect(app.shows("text:Restarting Mewla…")).toBe(false);
   }, 60_000);
 
-  test("what a restart left stays with Desk's row across A→B→A while Desk is the same Mewla process", async () => {
+  test("what a restart left stays with Desk's row across A→B→A; a new Desk process still waiting reads as Check again would", async () => {
     const desk = daemon("no_effect");
     const app = await openMacs(desk, daemon("works", { grant: "granted" }));
     await app.waitFor(FIX, { timeout: 10_000 });
@@ -247,11 +274,16 @@ describe("Restart Mewla, followed to what it did", () => {
     await toComputer(app, "s1");
     await app.waitFor("text:Screen recording still waits after Restart Mewla", { timeout: 10_000 });
     expect(app.texts()).toContain("Open System Settings");
-    // Quit and opened again (another process, still waiting): the try no longer applies; Restart Mewla is offered.
+    // System Settings opened: one restart more is the step.
+    await app.press(FIX);
+    await app.waitFor("text:Once Mewla is off and on again in System Settings, restart Mewla.", { timeout: 5_000 });
+    // Quit and opened again instead (another process, still waiting), seen across A→B→A: what Check again makes of
+    // that reading (REVIEW-5b2c3b67d): it restarted and still waits, System Settings again; never the old process's end.
     desk.process += 1;
     await toComputer(app, "s2");
     await toComputer(app, "s1");
-    await app.waitFor("text:Screen recording allowed · restart Mewla to use it", { timeout: 10_000 });
+    await app.waitFor("text:Mewla restarted and macOS still doesn't let it use Screen recording. In System Settings, turn Mewla off and on again, or quit Mewla and open it again.", { timeout: 10_000 });
+    expect(app.texts()).toContain("Open System Settings");
     expect(restartPosts(desk)).toBe(1);
   }, 60_000);
 });

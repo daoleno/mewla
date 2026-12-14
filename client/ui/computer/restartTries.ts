@@ -1,7 +1,7 @@
 import { signal, untracked } from "nsh";
 import { changeAgentUse, getAgentUse, type AgentUseStatus } from "../../core/settings/computer";
 import { grantOf } from "../../core/settings/macGrants";
-import { afterCheck, followRestart, restartTryFor, type RestartReading, type RestartResult, type RestartTry } from "../../core/computer/restartFollow";
+import { afterCheck, followRestart, openedOn, restartTryFor, type RestartReading, type RestartResult, type RestartTry } from "../../core/computer/restartFollow";
 import type { StoredServer } from "../../core/servers";
 import { switches } from "../session";
 
@@ -119,23 +119,25 @@ export function keepTry(serverId: string, at: number, permission: string, result
   const prior = untracked(restartTry);
   const again = end === "still_waiting" && !!prior && prior.serverId === serverId && prior.permission === permission
     && prior.end === "still_waiting" && !!(prior.opened || prior.again);
-  restartTry.set(end === "still_waiting" || end === "unconfirmed" || end === "no_answer" || end === "failed"
+  restartTry.set(end === "still_waiting" || end === "unconfirmed" || end === "no_answer" || end === "unread" || end === "failed"
     ? { serverId, switches: at, permission, end, ...(again ? { again: true } : {}), ...(result.started ? { started: result.started } : {}),
+      ...(result.unsure ? { unsure: true } : {}),
       ...(end === "failed" ? { reason: result.error instanceof Error ? result.error.message : String(result.error ?? "") } : {}) }
     : null);
 }
 
-/** System Settings was opened for a try that still waits: one restart more is the step left (restartTryWords). */
-export function openedFor(serverId: string, permission: string): void {
+/** System Settings was opened for the try that still waits on this row (`started`: the process the row read, so a try
+ * the row shows for a new process is the one marked): one restart more is the step left (restartTryWords). */
+export function openedFor(serverId: string, permission: string, started?: string): void {
   const tried = untracked(restartTry);
-  if (tried && tried.serverId === serverId && tried.permission === permission && tried.end === "still_waiting") restartTry.set({ ...tried, opened: true });
+  if (tried && tried.serverId === serverId && tried.permission === permission) restartTry.set(openedOn(tried, started));
 }
 
 /** A still-waiting try's step: System Settings on the permission's list, opened by that computer's daemon (this Mac's
  * too: macOS lists Mewla on there, so the host's guide has no step to show). */
 export async function openSettingsAfterRestart(server: StoredServer, permission: string, current: () => boolean): Promise<AgentUseStatus> {
   const status = await changeAgentUse(server, { fix: "open_settings", permission });
-  if (current()) openedFor(server.id, permission);
+  if (current()) openedFor(server.id, permission, status.computer?.started);
   return status;
 }
 
