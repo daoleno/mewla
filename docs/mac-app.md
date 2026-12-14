@@ -138,8 +138,10 @@ from the panel. **Allowed in macOS. It counts once Mewla restarts** means
 macOS has granted it, however you gave it, and Mewla must restart to use it.
 After an update replaced Mewla, the row says only that Mewla must restart to
 read it. Mewla does that itself when it is idle, or choose **Restart Mewla**
-there or on the computer page (Sessions keep running). The button waits while
-Mewla restarts, then the row says what happened. If the permission still
+there or on the computer page (Sessions keep running). The button waits until
+Mewla has started again, then the row says what happened. A moment when the
+computer doesn't answer isn't taken for the restart: the button waits on for
+the new Mewla. If the permission still
 doesn't count, it says so and offers the next step instead of another
 restart: **Open System Settings** opens that permission's list (on another
 computer, **Open on** opens it there), where you turn Mewla off and on again
@@ -147,8 +149,10 @@ computer, **Open on** opens it there), where you turn Mewla off and on again
 more. If it still doesn't count, the row asks you to quit Mewla and open it
 again, or to remove Mewla from the list and add it again, and offers **Check
 again**, never another restart. It also offers **Check again** if Mewla
-didn't restart or the computer hasn't answered, and **Try again** if the
-restart failed. If you leave the page or switch computers while it waits,
+didn't restart, the computer hasn't answered, or Mewla hasn't read the
+permission yet, and **Try again** if the restart failed. A computer with an
+older Mewla doesn't say whether it restarted, so its row offers the same steps
+without saying that it did. If you leave the page or switch computers while it waits,
 nothing from it shows up on the page you're on. Screen connects, and the row
 says allowed, only once the permission works. Close the panel to
 stop the guide: nothing from it carries on after that. Updates keep the
