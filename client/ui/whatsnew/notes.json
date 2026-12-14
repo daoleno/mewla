@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.4.78",
+      "date": "2026-12-14",
+      "highlights": [],
+      "fixes": [
+        "Brain's chat no longer shows three example messages above the input."
+      ]
+    },
+    {
       "version": "0.4.77",
       "date": "2026-12-14",
       "highlights": [],
