@@ -31,6 +31,9 @@ describe("the Mac permission guide's answer", () => {
 
   test("the line under the row is the one thing left, never that it worked", () => {
     expect(guideLine({ step: "asked" }, "screen_recording")).toBe("Choose Open System Settings in macOS's prompt, then turn on Mewla.");
+    expect(guideLine({ step: "asked", listed: "off" }, "screen_recording")).toBe("Choose Open System Settings in macOS's prompt, then turn on Mewla.");
+    // Asked again, Mewla still not in the list (fuzz RESULT §2): the panel's way in at once.
+    expect(guideLine({ step: "asked", listed: "missing" }, "screen_recording")).toBe("From the panel beside System Settings, add Mewla to the top list, Screen & System Audio Recording.");
     expect(guideLine({ step: "turn_on" }, "screen_recording")).toBe("Turn on Mewla in the top list, Screen & System Audio Recording.");
     expect(guideLine({ step: "turn_on" }, "accessibility")).toBe("Turn on Mewla in the Accessibility list.");
     expect(guideLine({ step: "add" }, "screen_recording")).toBe("From the panel beside System Settings, add Mewla to the top list, Screen & System Audio Recording.");
@@ -59,7 +62,8 @@ describe("the Mac permission guide's answer", () => {
       // An older host, saying none: where Mewla stood when the guide began (after macOS's request: listed now).
       expect(settingsLine(turned, { listed: null, help: false }, permission)).toBe(turnOn(permission));
       expect(settingsLine({ step: "add", listed: "missing" }, { listed: null, help: false }, permission)).toBe(addIn(permission));
-      expect(settingsLine({ step: "asked", listed: "missing" }, { listed: null, help: false }, permission)).toBe(turnOn(permission));
+      // Asked and still not listed (a repeat within 3 s, a row of another signature): the way in, never a switch.
+      expect(settingsLine({ step: "asked", listed: "missing" }, { listed: null, help: false }, permission)).toBe(addIn(permission));
       for (const help of [true, false]) {
         for (const listed of ["off", "missing"] as const) {
           const line = settingsLine(turned, { listed, help }, permission);

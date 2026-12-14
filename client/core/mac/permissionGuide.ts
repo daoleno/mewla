@@ -54,9 +54,13 @@ export function listName(permission: GuidedPermission): string {
  * Copy and +), never a switch that is not there. Empty once macOS counts it (the daemon applies it by itself). A host
  * that answered nothing: the list's switch, as before.
  */
-export function guideLine(answer: Pick<GuideAnswer, "step"> | null, permission: GuidedPermission): string {
+export function guideLine(answer: (Pick<GuideAnswer, "step"> & Partial<Pick<GuideAnswer, "listed">>) | null, permission: GuidedPermission): string {
   switch (answer?.step) {
     case "asked":
+      // Asked again within its 3 s, or with a prompt already up, Mewla still not in the list (permissions.rs decide:
+      // after a request of its own it says where Mewla stands then, off): no switch to turn on, so the panel's way in
+      // at once, never "turn on" first (fuzz RESULT §2: a row of another signature, pressed again within 3 s).
+      if (answer.listed === "missing") return `From the panel beside System Settings, add Mewla to ${listName(permission)}.`;
       return "Choose Open System Settings in macOS's prompt, then turn on Mewla.";
     case "add":
       return `From the panel beside System Settings, add Mewla to ${listName(permission)}.`;
@@ -74,7 +78,7 @@ export function guideLine(answer: Pick<GuideAnswer, "step"> | null, permission: 
  * a switch is there. A host that does not say: where Mewla stood when the guide began.
  */
 export function settingsLine(answer: Pick<GuideAnswer, "step" | "listed"> | null, host: Pick<HostGuide, "listed" | "help">, permission: GuidedPermission): string {
-  const listed = host.listed ?? (answer?.listed === "missing" && answer.step !== "asked" ? "missing" : "off");
+  const listed = host.listed ?? (answer?.listed === "missing" ? "missing" : "off");
   if (listed === "granted") return "";
   return guideLine({ step: host.help || listed === "missing" ? "add" : "turn_on" }, permission);
 }
