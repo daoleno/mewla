@@ -567,6 +567,8 @@ type codexConversationBuilder struct {
 	pendingUserEcho     *codexPendingUserEcho
 	unpairedAdmissions  int
 	nextAdmissionPaired bool
+	// code is what code-mode cells ran (codex_code_mode.go).
+	code *codexCodeMode
 }
 
 // response_item/message/user is a rendering echo in current Codex rollouts;
@@ -855,6 +857,19 @@ func (b *codexConversationBuilder) consumeEvent(lineNumber int, timestamp string
 		// rows carry the same turn_id and therefore recover the exact running
 		// Activity identity; only a later turn terminal settles it.
 		b.startActivity(payload.TurnID, timestamp, lineNumber)
+		if payload.Type == "task_started" || payload.Type == "turn_started" {
+			b.codeTurn(true)
+		}
+		if payload.Type == "item_completed" && (payload.Item.Type == "CommandExecution" || payload.Item.Type == "FileChange" || payload.Item.Type == "ImageView") {
+			var record struct {
+				Item          codexItemRecord `json:"item"`
+				StartedAtMS   int64           `json:"started_at_ms"`
+				CompletedAtMS int64           `json:"completed_at_ms"`
+			}
+			if json.Unmarshal(raw, &record) == nil {
+				b.addCodeItem(lineNumber, timestamp, record.Item, record.StartedAtMS, record.CompletedAtMS)
+			}
+		}
 		if payload.Type == "item_completed" && payload.Item.Type == "AgentMessage" {
 			if item, turn := strings.TrimSpace(payload.Item.ID), strings.TrimSpace(payload.TurnID); item != "" && turn != "" {
 				if len(b.itemTurns) >= codexItemTurnsLimit {
@@ -872,6 +887,7 @@ func (b *codexConversationBuilder) consumeEvent(lineNumber int, timestamp string
 			b.addStatus(lineNumber, timestamp, "Task started", "")
 		}
 	case "task_complete", "turn_complete":
+		b.codeTurn(false)
 		// A turn the provider refused ends here with its error and no reply
 		// (Codex 0.4.28 gate: a model the route does not offer answered 404):
 		// the chat says so, never nothing.
@@ -889,6 +905,7 @@ func (b *codexConversationBuilder) consumeEvent(lineNumber int, timestamp string
 		}
 		b.settleActivity(payload.TurnID, ProviderActivityCompleted, timestamp, lineNumber)
 	case "turn_aborted":
+		b.codeTurn(false)
 		b.settleActivity(payload.TurnID, codexAbortedActivityStatus(payload.Reason), timestamp, lineNumber)
 		if reason := cleanConversationText(payload.Reason); reason != "" {
 			b.addStatusWithState(lineNumber, timestamp, "Turn aborted", reason, "failed")
@@ -935,6 +952,7 @@ func (b *codexConversationBuilder) consumeEvent(lineNumber int, timestamp string
 		}
 	case "user_message":
 		b.startActivity("", timestamp, lineNumber)
+		b.codeTurn(true)
 		b.slashCommandActivity = isCodexSlashCommandInvocation(payload.Message)
 		b.addMessage(lineNumber, timestamp, "user", payload.Message)
 		b.markAdmissionDigest(lineNumber, payload.Message)
@@ -1034,7 +1052,9 @@ func (b *codexConversationBuilder) consumeResponseItem(lineNumber int, timestamp
 			explanation, plan := codexPlanToolArguments(payload.Arguments)
 			b.addPlanUpdate(lineNumber, timestamp, payload.CallID, explanation, plan)
 		} else if isCodexExecWrapperTool(payload.Name) {
-			b.addExecWrapperCall(lineNumber, timestamp, payload.CallID, payload.Arguments, "running")
+			b.addCodeCell(lineNumber, timestamp, payload.CallID, payload.Arguments)
+		} else if isCodexCodeWaitTool(payload.Name) && b.codeWait(timestamp, payload.CallID, payload.Arguments) {
+			// A wait on a known cell carries that cell's end: no row of its own.
 		} else if isCodexCommandTool(payload.Name) {
 			command := codexExecCommand(payload.Arguments)
 			if command != "" {
@@ -1054,6 +1074,9 @@ func (b *codexConversationBuilder) consumeResponseItem(lineNumber int, timestamp
 		}
 	case "function_call_output":
 		output := codexFunctionOutputText(payload.Output, payload.Content)
+		if b.codeOutput(lineNumber, timestamp, payload.CallID, output) {
+			return
+		}
 		if sessionID := b.sessionByCall[strings.TrimSpace(payload.CallID)]; sessionID != "" {
 			b.updateSessionCommandOutput(lineNumber, timestamp, sessionID, output)
 		}
@@ -1062,12 +1085,16 @@ func (b *codexConversationBuilder) consumeResponseItem(lineNumber int, timestamp
 		if payload.Name == "apply_patch" {
 			b.addPatchEvent(lineNumber, timestamp, payload.CallID, payload.Input)
 		} else if isCodexExecWrapperTool(payload.Name) {
-			b.addExecWrapperCall(lineNumber, timestamp, payload.CallID, payload.Input, "done")
+			// The call is complete; the cell it starts runs until its output.
+			b.addCodeCell(lineNumber, timestamp, payload.CallID, payload.Input)
 		} else {
 			b.addToolStart(lineNumber, timestamp, payload.CallID, payload.Name, payload.Input, "done", "")
 		}
 	case "custom_tool_call_output":
 		output := codexFunctionOutputText(payload.Output, payload.Content)
+		if b.codeOutput(lineNumber, timestamp, payload.CallID, output) {
+			return
+		}
 		if sessionID := b.sessionByCall[strings.TrimSpace(payload.CallID)]; sessionID != "" {
 			b.updateSessionCommandOutput(lineNumber, timestamp, sessionID, output)
 		}
@@ -2403,6 +2430,9 @@ func codexToolOutputStatus(output string) string {
 		return "done"
 	case strings.Contains(normalized, "failed to parse function arguments"):
 		return "failed"
+	case strings.HasPrefix(normalized, "script failed"):
+		// Codex code mode: the cell (or a wait on one) ended in an error.
+		return "failed"
 	case strings.HasPrefix(normalized, "error:"):
 		return "failed"
 	case strings.Contains(normalized, "\nerror:"):
@@ -2423,6 +2453,11 @@ func isCodexCommandTool(name string) bool {
 	default:
 		return false
 	}
+}
+
+// isCodexCodeWaitTool reports code mode's wait on a yielded cell.
+func isCodexCodeWaitTool(name string) bool {
+	return strings.TrimPrefix(strings.TrimSpace(name), "functions.") == "wait"
 }
 
 func isCodexPlanTool(name string) bool {

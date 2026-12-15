@@ -162,6 +162,11 @@ func namedTool(rawName string, event CodexConversationEvent) ConversationTool {
 		return commandTool(command)
 	}
 	key := toolKey(name)
+	if key == "exec" && event.Source == "codex_rollout" {
+		// A Codex code-mode cell whose calls no record names (codex_code_mode.go):
+		// it ran code, and its source is no title.
+		return ConversationTool{Kind: ToolKindOther, Name: "Run code"}
+	}
 	switch key {
 	case "bash", "shell", "execcommand", "shellcommand", "runterminalcommand", "runshellcommand",
 		"terminal", "localshell", "execute", "runcommand", "commandexecution", "unifiedexec":

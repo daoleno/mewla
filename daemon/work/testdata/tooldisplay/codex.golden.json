@@ -4,9 +4,25 @@
     "tool": {
       "kind": "read",
       "target": "policies/watch.md",
-      "more": 2,
       "status": "done",
-      "duration_ms": 1022
+      "duration_ms": 46
+    }
+  },
+  {
+    "call": "exec_command",
+    "tool": {
+      "kind": "command",
+      "target": "/home/me/workspace/mewla/daemon/tmp/mewla-dev watch --help",
+      "status": "done"
+    }
+  },
+  {
+    "call": "exec_command",
+    "tool": {
+      "kind": "command",
+      "target": "GH_TOKEN=\"$(gh auth token -u daoleno)\" gh run list --repo daoleno/mewla --workflow 'Release reviewed version' --limit 6 --json databaseId,conclusion,headBranch,displayTitle,updatedAt,url",
+      "status": "done",
+      "duration_ms": 856
     }
   },
   {
@@ -15,7 +31,7 @@
       "kind": "command",
       "target": "/home/me/workspace/mewla/daemon/tmp/mewla-dev watch problem label w_80f80f8f24f3 not --by brain --note '中文 03:02 中文GitHub Actions 45058394401 中文 02:52 中文' | jq '{ok, error}'",
       "status": "done",
-      "duration_ms": 69
+      "duration_ms": 67
     }
   },
   {
@@ -48,7 +64,7 @@
       "kind": "command",
       "target": "/home/me/workspace/mewla/daemon/tmp/mewla-dev brain work get -id 718c7e02-8140-491f-a8c4-91e132426503 --json | jq '{work:(.brain_work|{status}),last:[.brain_work_events[]|{kind,summary,created_at}]|.[-2:]}'",
       "status": "done",
-      "duration_ms": 149
+      "duration_ms": 67
     }
   },
   {
@@ -94,11 +110,18 @@
   {
     "call": "exec_command",
     "tool": {
+      "kind": "command",
+      "target": "git status --short \u0026\u0026 git log -1 --format=%h",
+      "status": "done",
+      "duration_ms": 39
+    }
+  },
+  {
+    "call": "exec_command",
+    "tool": {
       "kind": "list",
       "target": "worklog/skytrip-riverton-art",
-      "more": 1,
-      "status": "done",
-      "duration_ms": 135
+      "status": "done"
     }
   },
   {
@@ -107,7 +130,15 @@
       "kind": "command",
       "target": "python - \u003c\u003c'PY'",
       "status": "done",
-      "duration_ms": 246
+      "duration_ms": 225
+    }
+  },
+  {
+    "call": "view_image",
+    "tool": {
+      "kind": "image",
+      "target": "/tmp/skytrip-brain-review.MXLBd2n2/first.jpg",
+      "status": "done"
     }
   },
   {
@@ -145,11 +176,35 @@
   {
     "call": "exec_command",
     "tool": {
+      "kind": "command",
+      "target": "git diff --stat \u0026\u0026 rg -n 'fog|skyline|shadow|source|sun|water|facade' src/flight-sky.js src/riverton-skyline.js | head -50",
+      "status": "done",
+      "duration_ms": 42
+    }
+  },
+  {
+    "call": "exec_command",
+    "tool": {
       "kind": "list",
       "target": "worklog/skytrip-riverton-art",
-      "more": 1,
+      "status": "done"
+    }
+  },
+  {
+    "call": "exec_command",
+    "tool": {
+      "kind": "list",
+      "target": "/home/me/.mewla/brain/workspace/worklog/skytrip-riverton-art",
       "status": "done",
-      "duration_ms": 89
+      "duration_ms": 40
+    }
+  },
+  {
+    "call": "exec_command",
+    "tool": {
+      "kind": "read",
+      "target": "src/flight-sky.js, src/riverton-skyline.js",
+      "status": "done"
     }
   },
   {
@@ -157,9 +212,7 @@
     "tool": {
       "kind": "command",
       "target": "git diff -- docs/RIVERTON.md credits.html | tail -65",
-      "more": 2,
-      "status": "done",
-      "duration_ms": 335
+      "status": "done"
     }
   },
   {
@@ -171,13 +224,20 @@
     }
   },
   {
-    "call": "multi:exec_command,view_image",
+    "call": "exec_command",
     "tool": {
       "kind": "command",
       "target": "python - \u003c\u003c'PY'",
-      "more": 1,
       "status": "done",
-      "duration_ms": 211
+      "duration_ms": 195
+    }
+  },
+  {
+    "call": "view_image",
+    "tool": {
+      "kind": "image",
+      "target": "/tmp/skytrip-brain-review.MXLBd2n2/second.jpg",
+      "status": "done"
     }
   },
   {
