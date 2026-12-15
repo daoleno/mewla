@@ -58,9 +58,12 @@ delivery, a failure or anomaly that matters to them, a decision only they can
 make, an answer, or what they asked to hear (reminders, permission requests, a
 cadence they set, urgent Watch). The next action delivered with a Worker's
 result (`reviewResultNext` in `brain/service.go`), the text nearest that
-decision, says the same in one sentence, and the no-owner list's event now
-carries its whole next action (it was cut at 360 runes, so the `unchecked` and
-Trigger lines never arrived). The runtime adds no filter: the change is at the
+decision, says the same in one sentence, adds that a Worker whose turn ended
+goes on only when sent, and names progress the person asked to hear as a
+reason to reply. The no-owner list's event carries the list's own instruction
+(`noOwnerNext`, whole): the projected Work of any Review without a Worker says
+only "review the result", and the instruction was also cut at 360 runes, so the
+`unchecked` and Trigger lines never arrived. The runtime adds no filter: the change is at the
 prompts that asked for narration ("say which" on every status, "say what you
 checked" with no destination, "nothing else reaches them" read as "chat text
 is free"). A Codex Host ends such a turn with an empty message, which Chat does

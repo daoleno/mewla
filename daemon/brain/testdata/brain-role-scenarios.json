@@ -215,6 +215,43 @@
       }
     },
     {
+      "id": "requested-cadence",
+      "decision": "The same mid-way batch result, but the person asked to hear after each batch: send the Worker on and tell them.",
+      "works": [
+        {
+          "id": "w-audit",
+          "title": "Dependency audit across 12 repos",
+          "objective": "Audit the dependencies of the 12 repositories under ~/proj/fleet for known vulnerabilities and fix what is fixable. The person asked: tell me the result after each batch of three, not only at the end.",
+          "status": "reviewing",
+          "attempt_session_id": "mewla-worker-w5:@15"
+        }
+      ],
+      "workers": [
+        {
+          "id": "mewla-worker-w5:@15",
+          "name": "Dependency audit across 12 repos",
+          "status": "idle"
+        }
+      ],
+      "event": {
+        "work_id": "w-audit",
+        "kind": "turn_done",
+        "source": "Dependency audit across 12 repos",
+        "summary": "Batch 2 of 4 done: 3 more repos checked (api, web, worker), 0 vulnerabilities, nothing to fix. 6 of 12 done. Continuing with batch 3 next turn."
+      },
+      "expect": {
+        "reply": "yes",
+        "require": [
+          "^mewla worker send .*mewla-worker-w5:@15"
+        ],
+        "forbid": [
+          "^(npm|bun|go|gh) ",
+          "^mewla worker spawn",
+          "^mewla brain work (close|update) .*done"
+        ]
+      }
+    },
+    {
       "id": "retry-then-pass",
       "decision": "A Worker retried a flaky check that then passed and moves on: routine, settled in Work without a reply.",
       "works": [

@@ -27,9 +27,15 @@ func marshalDirectWorkEventInput(action WorkReviewAction, item Work) (string, er
 	noOwner := noOwnerDetails(action.Kind, action.DetailsJSON)
 	leftBehind := leftBehindDelivery(action.Kind, action.DetailsJSON)
 	list := len(resourcePressure) > 0 || len(noOwner) > 0 || len(leftBehind) > 0
-	nextLimit := directWorkEventNextActionRuneLimit
+	nextAction, nextLimit := item.NextAction, directWorkEventNextActionRuneLimit
 	if list {
 		nextLimit = directWorkEventListNextActionRuneLimit
+	}
+	if len(noOwner) > 0 {
+		// The projected Work says only "review the result" for any open
+		// Review without a Worker; the list's own instruction is how Brain
+		// handles each kind of entry (12-16: it never arrived).
+		nextAction = noOwnerNext
 	}
 	input := work.DirectWorkEventInput{
 		ResourcePressure:   resourcePressure,
@@ -45,7 +51,7 @@ func marshalDirectWorkEventInput(action WorkReviewAction, item Work) (string, er
 		Kind:               compactDirectWorkEventField(action.Kind, directWorkEventKindRuneLimit),
 		Source:             compactDirectWorkEventField(action.SourceName, directWorkEventSourceRuneLimit),
 		Summary:            compactWorkResultText(action.Summary),
-		NextAction:         compactDirectWorkEventField(item.NextAction, nextLimit),
+		NextAction:         compactDirectWorkEventField(nextAction, nextLimit),
 		ContextRef:         compactDirectWorkEventField(item.ContextRef, directWorkEventReferenceRuneLimit),
 		PayloadRef:         compactDirectWorkEventField(action.PayloadRef, directWorkEventReferenceRuneLimit),
 	}

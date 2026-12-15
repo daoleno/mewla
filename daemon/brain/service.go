@@ -1412,7 +1412,7 @@ func (s *Service) RouteSessionEvent(event watcher.SessionEvent) (bool, error) {
 
 // reviewResultNext is the next action Brain reads with a Worker's result:
 // the text nearest its decision, so it carries the reply rule too (12-16).
-const reviewResultNext = "Review the delegated Session result. A finished result the person asked for, a failure that matters to them or a decision of theirs gets a reply; when it only moves the Work along (a check-in, a passing check, a retry, sending its Worker back or on), settle it in Work and end the turn with no message."
+const reviewResultNext = "Review the delegated Session result; a Worker whose turn ended goes on only when sent. A finished result the person asked for, progress they asked to hear, a failure that matters or their decision gets a reply; what only moves the Work along (check-in, passing check, retry, sending the Worker back or on) is settled in Work, ending the turn with no message."
 
 func terminalSessionWorkUpdate(kind string) WorkUpdate {
 	status := WorkWaiting

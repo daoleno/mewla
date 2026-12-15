@@ -141,3 +141,25 @@ func TestNoOwnerListDeliversItsWholeNextAction(t *testing.T) {
 		t.Fatalf("ordinary next action runes=%d", n)
 	}
 }
+
+// A no-owner list is a Review with no Worker, so its projected next action is
+// the generic one; the event carries the list's own instruction instead, and
+// any other event keeps the Work's (12-16).
+func TestNoOwnerListDeliversItsOwnInstructionOverTheProjectedOne(t *testing.T) {
+	event := WorkReviewAction{EventID: "e", WorkID: "no-owner:x", HandlingID: "h", ProviderTurnID: "p", DeliveryWorkRevision: 1,
+		Kind: noOwnerEventKind, DetailsJSON: `{"works":[]}`}
+	payload, err := marshalDirectWorkEventInput(event, Work{ID: event.WorkID, NextAction: reviewResultNext})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := decodeDirectWorkEventInput(t, payload).NextAction; got != noOwnerNext {
+		t.Fatalf("no-owner next action = %q", got)
+	}
+	plain, err := marshalDirectWorkEventInput(WorkReviewAction{EventID: "e", WorkID: "w", HandlingID: "h", ProviderTurnID: "p", DeliveryWorkRevision: 1, Kind: "turn_done"}, Work{ID: "w", NextAction: reviewResultNext})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := decodeDirectWorkEventInput(t, plain).NextAction; got != reviewResultNext {
+		t.Fatalf("result next action cut or replaced: %q", got)
+	}
+}
