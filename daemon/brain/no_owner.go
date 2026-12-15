@@ -379,7 +379,7 @@ func (s *Service) raiseNoOwner() error {
 const noOwnerNext = "For each Work listed, give it one owner or close it: close it if it is finished (work update -status done, or cancelled); send its Worker on, or spawn one; ask the person with -question when only they can decide; set -status waiting -wait-for \"<what>\" -until <time> when something will come; or give a leftover its own Work, calendar item or question. " + uncheckedNext + " " + triggerNext
 
 // uncheckedNext is what Brain does with an acceptance gap (why unchecked).
-const uncheckedNext = "For one listed as unchecked (you closed it or relayed its result on less than the Review policy, the person's own bar or the Work's acceptance asks for): reopen it and check what is missing, or, when what you checked is enough, keep it and say why: mewla brain work event -id <id> -kind acceptance.kept -summary \"<why it is enough>\"."
+const uncheckedNext = "For one listed as unchecked (you closed it or relayed its result on less than the Review policy, the person's own bar or the Work's acceptance asks for): reopen it and send its Worker to check what is missing (an independent Worker only for a specific risk), or, when what you checked is enough, keep it and say why: mewla brain work event -id <id> -kind acceptance.kept -summary \"<why it is enough>\"."
 
 // markListed records that Brain was handed the Work at its state.
 func (s *Store) markListed(entry OwnerlessWork, at time.Time) error {
@@ -513,9 +513,9 @@ func noOwnerSummary(listed []OwnerlessWork, more int) string {
 		if count == 1 {
 			noun = "Work was"
 		}
-		return fmt.Sprintf("%d %s accepted on less than a bar asks for. Check what is missing, or say why it is enough.", count, noun)
+		return fmt.Sprintf("%d %s accepted on less than a bar asks for. Have what is missing checked, or say why it is enough.", count, noun)
 	}
-	return fmt.Sprintf("%d Works need you: %d with no owner (give each one or close it), %d accepted on less than a bar asks for (check, or say why it is enough).", count, count-unchecked, unchecked)
+	return fmt.Sprintf("%d Works need you: %d with no owner (give each one or close it), %d accepted on less than a bar asks for (have it checked, or say why it is enough).", count, count-unchecked, unchecked)
 }
 
 // lastNoOwnerList is the newest no-owner list Work.

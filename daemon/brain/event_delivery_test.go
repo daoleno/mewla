@@ -109,3 +109,35 @@ func TestDirectWorkEventInputCompactsDescriptiveFieldsWithoutChangingIdentity(t 
 		t.Fatal("full objective leaked into compact input")
 	}
 }
+
+// The no-owner list's next action says how to handle each kind of entry; cut
+// at the ordinary 360 runes, Brain never read what to do with an unchecked
+// result or a Trigger (12-16).
+func TestNoOwnerListDeliversItsWholeNextAction(t *testing.T) {
+	event := WorkReviewAction{
+		EventID: "event-list", WorkID: "no-owner:20261216T000000Z", HandlingID: "handling-list",
+		ProviderTurnID: "provider-turn-list", DeliveryWorkRevision: 1, Kind: noOwnerEventKind,
+		SourceName: "Work owners", Summary: "1 Work was accepted on less than a bar asks for.",
+		DetailsJSON: `{"works":[{"work_id":"w1","why":"unchecked"}]}`,
+	}
+	item := Work{ID: event.WorkID, Title: "Works with no owner", NextAction: noOwnerNext}
+	payload, err := marshalDirectWorkEventInput(event, item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := decodeDirectWorkEventInput(t, payload)
+	if got.NextAction != noOwnerNext {
+		t.Fatalf("no-owner next action cut: %q", got.NextAction)
+	}
+	if !strings.Contains(got.NextAction, "send its Worker to check what is missing") || !strings.Contains(got.NextAction, "trigger_closed") {
+		t.Fatalf("unchecked or Trigger handling missing: %q", got.NextAction)
+	}
+	// An ordinary event keeps its short next action.
+	plain, err := marshalDirectWorkEventInput(WorkReviewAction{EventID: "e", WorkID: "w", HandlingID: "h", ProviderTurnID: "p", DeliveryWorkRevision: 1, Kind: "turn_done"}, Work{ID: "w", NextAction: noOwnerNext})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := utf8.RuneCountInString(decodeDirectWorkEventInput(t, plain).NextAction); n != directWorkEventNextActionRuneLimit {
+		t.Fatalf("ordinary next action runes=%d", n)
+	}
+}

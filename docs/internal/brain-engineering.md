@@ -28,6 +28,38 @@ than embedding them, and captures must not echo secrets. If redaction hides the
 signal, narrow the reproduction safely. This is a briefing requirement, not a
 runtime sanitizer or a guarantee of model compliance.
 
+## Brain's role and quiet Work events
+
+The role contract (`brainWorkerRoleContract` in
+`daemon/brain/delegation_contract.go`, projected into the managed `AGENTS.md`)
+keeps Brain on the conversation, decomposition, priorities, dispatch, review,
+acceptance and follow-up, so it can answer the user at any time. Substantive
+execution goes to a visible Worker: implementation, heavy verification,
+reproductions, CI waits and polling, bulk checks, test gates, long browser
+flows, deploys and release monitoring. Questions, routine configuration and
+short read-only checks a decision needs stay direct, and an explicit user
+request for Brain to do it itself wins. `delegate-brief` has the Worker own the
+waits its proof needs.
+
+Acceptance keeps its bar. The `## Review` section of `policies/delegation.md`
+(also Bar 1 of the acceptance read) checks evidence in proportion to risk:
+sufficient evidence is accepted without rerunning a Worker's checks, a concrete
+gap goes back to the same Worker, and an independent Worker is for a specific
+risk. The close's `-reason` carries what was checked, so a close needs no chat
+message; the no-owner list's `unchecked` line asks Brain to have the gap
+checked, not to check it itself.
+
+Any text the Host writes in a Work event's turn becomes a Chat row
+(`brain/timeline.go`); a turn that writes none adds nothing. AGENTS.md's
+Lifecycle therefore settles routine events (check-ins, passing checks, retries,
+mid-way handoffs, batches of background results) in Work, with the conclusion
+and next owner recorded there, and writes to the person for a complete
+delivery, a failure or anomaly that matters to them, a decision only they can
+make, an answer, or what they asked to hear (reminders, permission requests, a
+cadence they set, urgent Watch). The runtime adds no filter: the change is at
+the prompts that asked for narration ("say which" on every status, "say what
+you checked" with no destination).
+
 ## Instruction ownership
 
 The release template `daemon/brain/templates/AGENTS.md` owns the short principle

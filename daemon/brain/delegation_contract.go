@@ -8,7 +8,7 @@ import (
 
 const (
 	brainWorkerRoleContractPlaceholder = "{{MEWLA_BRAIN_WORKER_ROLE_CONTRACT}}"
-	brainWorkerRoleContract            = "Brain owns conversation, planning, lifecycle, review and acceptance. Delegate substantive execution to a visible Mewla Worker unless the user explicitly asks Brain to execute it directly. Inspect context as needed to form or review a brief. Brain answers questions and handles routine configuration directly, then checks the effective result. A delegation failure does not authorize direct execution."
+	brainWorkerRoleContract            = "Brain owns the conversation, decomposition, priorities, dispatch, review, acceptance and follow-up, and stays free to answer the user at any time. Delegate substantive execution to a visible Mewla Worker unless the user explicitly asks Brain to execute it directly: implementation, heavy verification, reproductions, CI waits and polling, bulk checks, test gates, long browser flows, deploys and release monitoring. Don't wait on or redo what a Worker, Trigger or person already owns. Brain answers questions, handles routine configuration and runs short read-only checks a decision or brief needs directly, then checks the effective result. A small task gets no extra process. A delegation failure does not authorize direct execution."
 )
 
 func brainHostContractDigest() string {

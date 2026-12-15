@@ -14,14 +14,27 @@ const (
 	directWorkEventKindRuneLimit       = 100
 	directWorkEventSourceRuneLimit     = 200
 	directWorkEventNextActionRuneLimit = 360
-	directWorkEventReferenceRuneLimit  = 512
+	// An event with details (the no-owner list, resource pressure, what a
+	// lost turn left behind) says how to handle each kind of entry in its
+	// next action: cut at 360 runes, the unchecked and Trigger lines of
+	// noOwnerNext never reached Brain (12-16).
+	directWorkEventListNextActionRuneLimit = 2000
+	directWorkEventReferenceRuneLimit      = 512
 )
 
 func marshalDirectWorkEventInput(action WorkReviewAction, item Work) (string, error) {
+	resourcePressure := resourcePressureDetails(action.Kind, action.DetailsJSON)
+	noOwner := noOwnerDetails(action.Kind, action.DetailsJSON)
+	leftBehind := leftBehindDelivery(action.Kind, action.DetailsJSON)
+	list := len(resourcePressure) > 0 || len(noOwner) > 0 || len(leftBehind) > 0
+	nextLimit := directWorkEventNextActionRuneLimit
+	if list {
+		nextLimit = directWorkEventListNextActionRuneLimit
+	}
 	input := work.DirectWorkEventInput{
-		ResourcePressure:   resourcePressureDetails(action.Kind, action.DetailsJSON),
-		NoOwner:            noOwnerDetails(action.Kind, action.DetailsJSON),
-		LeftBehind:         leftBehindDelivery(action.Kind, action.DetailsJSON),
+		ResourcePressure:   resourcePressure,
+		NoOwner:            noOwner,
+		LeftBehind:         leftBehind,
 		EventID:            strings.TrimSpace(action.EventID),
 		WorkID:             strings.TrimSpace(action.WorkID),
 		WorkRevision:       action.DeliveryWorkRevision,
@@ -32,13 +45,13 @@ func marshalDirectWorkEventInput(action WorkReviewAction, item Work) (string, er
 		Kind:               compactDirectWorkEventField(action.Kind, directWorkEventKindRuneLimit),
 		Source:             compactDirectWorkEventField(action.SourceName, directWorkEventSourceRuneLimit),
 		Summary:            compactWorkResultText(action.Summary),
-		NextAction:         compactDirectWorkEventField(item.NextAction, directWorkEventNextActionRuneLimit),
+		NextAction:         compactDirectWorkEventField(item.NextAction, nextLimit),
 		ContextRef:         compactDirectWorkEventField(item.ContextRef, directWorkEventReferenceRuneLimit),
 		PayloadRef:         compactDirectWorkEventField(action.PayloadRef, directWorkEventReferenceRuneLimit),
 	}
 	payload := work.FormatDirectWorkEventInput(input)
 	limit := directWorkEventInputMaxBytes
-	if len(input.ResourcePressure) > 0 || len(input.NoOwner) > 0 || len(input.LeftBehind) > 0 {
+	if list {
 		limit = 16 * 1024
 	}
 	if len(payload) > limit {

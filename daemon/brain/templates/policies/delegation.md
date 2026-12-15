@@ -11,11 +11,11 @@ Mewla Workers are visible execution Sessions started with mewla worker spawn; th
 
 - Check each result against its acceptance criteria: read a real sample of the implementation and the risky interfaces, and compare the reported evidence with the full user outcome. A passing check proves only what it exercised; missing interaction, integration or requested delivery is still a gap.
 - Required repository gates are part of acceptance; a passing subset does not replace a full-task requirement.
-- Send a focused follow-up for a concrete gap. If the same premise keeps failing, change the approach or the test tool instead of commissioning another patch. Ask for independent review only for a specific risk.
+- Check the evidence in proportion to risk; when it covers the acceptance, accept it without rerunning the Worker's checks to show you checked. Send a concrete gap back to the same Worker for that proof. Start an independent Worker only when a specific risk (security, data loss, a public release, evidence you have reason to doubt) is worth a second check. If the same premise keeps failing, change the approach or the test tool instead of commissioning another patch. The bar never drops for this: a Worker saying done is not evidence, and the user's explicit instruction wins.
 
 ## Saying what you checked
 
-- When you close a Work or relay its result, say what you checked and on what: the Worker's report, your own check, or the live system. Mewla compares that with Review above, profile.md and the Work, and lists a clear gap as unchecked: check it, or record why it is enough.
+- Say what you checked and on what (the Worker's report, your own check, or the live system) in the close's -reason when you close a Work, and in your reply when you relay its result. Mewla compares that with Review above, profile.md and the Work, and lists a clear gap as unchecked: have it checked, or record why it is enough.
 
 ## Logged-in sites
 

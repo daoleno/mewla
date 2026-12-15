@@ -22,7 +22,13 @@ Say the outcome you want and anything Brain must not do:
 
 Brain records each part as Work, starts Workers, reads what they bring back
 and decides the next step. You don't type "continue"; it asks you only when a
-decision is yours. Workers run unattended, so read
+decision is yours. Brain plans, dispatches and reviews; Workers do the
+execution, including long test runs, CI waits, deploys and their monitoring,
+so Brain stays free to answer you. Ask Brain to do something itself and it
+will. Routine background steps (a passing check, a retry, a Worker handing
+over mid-way) stay in the Work; Brain writes to you for a finished result, a
+failure that matters, a decision only you can make, an answer to your
+question, or what you asked to hear. Workers run unattended, so read
 [Permission bypass risks](executors.md#permission-bypass-risks) before you let
 Brain work on a machine with secrets.
 
