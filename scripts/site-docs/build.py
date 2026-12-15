@@ -321,8 +321,8 @@ TEMPLATE = """<!doctype html>
 <meta name="description" content="{description}">
 <link rel="canonical" href="{canonical}">
 {social}<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#fff9ea" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#192820" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11213e" media="(prefers-color-scheme: dark)">
 {icon}<link rel="stylesheet" href="{site_root}paper.css">
 <link rel="stylesheet" href="{docs_root}docs.css">
 <script>document.documentElement.classList.add("js")</script>
@@ -358,7 +358,7 @@ TEMPLATE = """<!doctype html>
   </main>
 {toc}
 </div>
-<footer class="d-foot"><div class="wrap"><strong>Naps all day. Ships all night.</strong><a href="{site_root}">Home</a><a href="{docs_root}">Docs</a><a href="https://github.com/daoleno/mewla">GitHub</a><a href="{site_root}support/">Support</a><a href="{site_root}privacy/">Privacy</a></div></footer>
+<footer class="d-foot"><img class="d-cat" src="{site_root}img/brain-380.webp" width="380" height="385" alt="" loading="lazy"><div class="wrap"><strong>Naps all day. Ships all night.</strong><a href="{site_root}">Home</a><a href="{docs_root}">Docs</a><a href="https://github.com/daoleno/mewla">GitHub</a><a href="{site_root}support/">Support</a><a href="{site_root}privacy/">Privacy</a></div></footer>
 </body>
 </html>
 """

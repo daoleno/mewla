@@ -27,47 +27,51 @@ OUT = ROOT / "site" / "img"
 # The paper plane and meadow are chosen by width descriptors (srcset + sizes); everything else is a 1x/2x pair.
 PLAN: dict[str, list[int]] = {
     "flight": [320, 530, 700, 1060],
-    "laptop": [220, 440],
-    "meadow": [960, 1440, 2160, 2880],
-    "lead": [190, 380],
-    "helper0": [110, 220],
-    "helper1": [110, 220],
-    "helper2": [110, 220],
-    "research": [644, 1120],
-    "ops": [644, 1120],
-    "dates": [644, 1120],
-    "studio": [644, 1120],
-    "letters": [644, 1120],
-    "computing": [644, 1288],
-    "watch": [644, 1280],
-    "flip": [260, 520],
-    "nap": [245, 490],
-    "call": [590, 1056],
-    "console": [590, 1056],
-    "hand": [172, 344],
     "home": [740, 1480],
     "session-light": [360, 720],
     "screen-light": [360, 720],
-    "sheet": [680],
+}
+# The felt cats: Onlora stickers (project "Mewla · Five paper cats / Landing 1215") with the flat gray ground keyed
+# out and the die-cut edge kept, saved as masters in site/landing/felt/. Each is a 1x/2x pair; one file serves light
+# and dark because the white die-cut edge reads on both grounds.
+FELT: dict[str, list[int]] = {
+    "brain": [380, 760],
+    "helper-check": [220, 440],
+    "helper-read": [220, 440],
+    "helper-build": [220, 440],
+    "ex-research": [560, 1120],
+    "ex-ops": [560, 1120],
+    "ex-dates": [560, 1120],
+    "ex-studio": [560, 1120],
+    "ex-letters": [560, 1120],
+    "takeover": [560, 1120],
+    "moon": [460, 920],
+    "call": [440, 880],
+    "switch": [460, 920],
+    "laptop": [300, 600],
 }
 QUALITY = 65  # the 2x sizes: below q65 the pen strokes of the grainy drawings start to fray
 SMALL_QUALITY = 72  # downscaled sizes carry less grain per pixel and lose strokes sooner
 ALPHA_QUALITY = 70  # lossy alpha is only used where the cut-out edge is soft; the measured score did not move
 
 
+FELT_QUALITY = 84  # soft felt grain and stitching: the grainy-drawing floor above would fray the fuzz
+
+
 def encode(name: str, width: int, quality: int) -> Path:
-    image = Image.open(SRC / f"{name}.webp")
+    felt = name in FELT
+    image = Image.open((SRC / "felt" if felt else SRC) / f"{name}.webp")
     image.load()
     if image.width != width:
         height = round(image.height * width / image.width)
         image = image.resize((width, height), Image.LANCZOS)
     path = OUT / f"{name}-{width}.webp"
-    image.save(path, "WEBP", quality=quality, alpha_quality=ALPHA_QUALITY, method=6)
+    image.save(path, "WEBP", quality=FELT_QUALITY if felt else quality, alpha_quality=92 if felt else ALPHA_QUALITY, method=6)
     return path
 
 
 def fiber() -> Path:
-    """The paper grain laid over every page at 16% opacity (body:before)."""
+    """The paper grain laid over every page (body:before in paper.css)."""
     image = Image.open(SRC / "fiber.png")
     path = OUT / "fiber.webp"
     image.save(path, "WEBP", quality=60, alpha_quality=90, method=6)
@@ -78,7 +82,7 @@ def main() -> int:
     OUT.mkdir(exist_ok=True)
     listing = "--list" in sys.argv
     rows: list[tuple[str, int, int]] = []
-    for name, widths in PLAN.items():
+    for name, widths in {**PLAN, **FELT}.items():
         for width in widths:
             path = OUT / f"{name}-{width}.webp"
             if not listing:

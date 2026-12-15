@@ -1,18 +1,27 @@
 @font-face{font-family:DM;src:url(landing/dm-sans.woff2);font-display:swap}
 @font-face{font-family:Fraunces;src:url(landing/fraunces.woff2);font-weight:700;font-display:swap}
 @font-face{font-family:Kalam;src:url(landing/kalam.woff2);font-display:swap}
+@font-face{font-family:InterDisplay;src:url(fonts/inter-display-800.woff2);font-weight:800;font-display:swap}
+/* The airmail palette: every page of the site, light and dark. The felt cats keep a white die-cut edge, so one
+   file reads on both grounds. */
 :root{
   color-scheme:light dark;
-  --paper:#fff9ea;--ink:#30382b;--forest:#2c4437;--accent:#b23c23;--button:#b23c23;
-  --surface:#fffef7;--canvas:#f5ecd5;--soft:#585c49;--hair:#755c3938;
+  --paper:#eef5f7;--ink:#143068;--forest:var(--ink);--accent:#af431e;--button:#204997;
+  --surface:#fffdf8;--canvas:#f8fafc;--soft:#2751a2;--hair:#24478040;
+  --tint:#e1ebf3;--muted:#4a5f86;--stitch:#2c4f9a66;--red:#da5024;--navy:#143068;
+  --stripe:repeating-linear-gradient(-55deg,#da5024 0 22px,#fffbf4 22px 40px,#284e97 40px 62px,#fffbf4 62px 80px);
+  --shadow:0 3px 1px #2c477516,0 15px 40px #2c477518;
 }
 @media(prefers-color-scheme:dark){
   :root:not([data-theme="light"]){
-    --paper:#192820;--ink:#fff4db;--forest:#ffe6b4;--accent:#ffab85;--button:#b23c23;
-    --surface:#101d17;--canvas:#26392d;--soft:#d3d7bf;--hair:#ffdfae47;
+    --paper:#11213e;--ink:#eff5ff;--forest:var(--ink);--surface:#1a3155;--canvas:#142844;
+    --hair:#a0bcf255;--soft:#afceff;--accent:#ffac84;--button:#2f5eb9;
+    --tint:#223d69;--muted:#b4c4e2;--stitch:#afceff5c;--navy:#0b1831;
+    --shadow:0 3px 1px #0002,0 15px 40px #0002;
   }
 }
-body:before{content:"";position:absolute;inset:0;background:url(img/fiber.webp);opacity:.16;pointer-events:none;z-index:3}
+body:before{content:"";position:absolute;inset:0;background:url(img/fiber.webp);opacity:.19;mix-blend-mode:multiply;pointer-events:none;z-index:3}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]) body:before{mix-blend-mode:screen;opacity:.05}}
 .copy-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .copy-row code{white-space:pre-wrap;overflow-wrap:anywhere}
 .copy{display:grid;place-items:center;flex:none;width:44px;height:44px;padding:0;border:0;cursor:pointer;background:var(--button);color:white;border-radius:50%}
