@@ -229,6 +229,8 @@ function repeatedStep(same: ActivityTimelineItem[]): ActivityTimelineItem {
   const first = same[0];
   return {
     ...first,
+    // Its own id, so opening it never opens its first call (whose id the list below keeps).
+    id: `${first.id}:repeats`,
     // Not the first call's own output: each call keeps its own, opened from the list.
     commandText: undefined,
     body: undefined,
