@@ -171,6 +171,17 @@ button:hover:not([aria-pressed=true]){text-decoration:underline;text-underline-o
 .small{font-size:15px}
 .small a{text-decoration:underline;text-underline-offset:4px}
 
+/* Hero ticket: an airmail flap, a postmark for the label, stitched pill choices */
+.deck{background:var(--stripe) top left/auto 8px repeat-x border-box,var(--paper);border-top-color:transparent}
+.deck .slides{padding-top:30px}
+.deck .bar{align-items:center}
+.deck .bar span{padding:3px 13px;border:1.5px dashed var(--stitch);border-radius:999px;transform:rotate(-2.5deg);color:var(--soft);font-weight:500}
+.deck .options{gap:10px;margin-top:14px}
+.deck .options button{min-height:48px;border:2px dashed var(--stitch);border-radius:999px;background:var(--surface);font-weight:700;font-size:15px;transition:transform .2s,background .2s}
+.deck .options button:hover{transform:translateY(-2px);text-decoration:none}
+.deck .options button[aria-pressed=true]{border-style:solid;border-color:transparent;background:var(--button);color:#fff}
+.deck .row>.ic{filter:drop-shadow(0 1px 0 #0002)}
+
 /* 01 Work */
 .me{font:20px/1.3 DM;width:fit-content;padding:10px 20px;margin:12px auto 20px;border-radius:24px 24px 24px 5px;background:var(--button);color:white}
 .jobs{position:relative;max-width:990px;margin:22px auto 0}
@@ -204,7 +215,7 @@ progress{width:calc(100% - 55px);height:10px;accent-color:var(--button)}
 }
 #tools .network:after{right:auto;left:-5%}
 .card{--pc:#dbe8cf;--pd:#6f9a5f;--pm:100%}
-.card.sky{--pc:#d3e4f4;--pd:#4f82c2}
+.card.blue{--pc:#d3e4f4;--pd:#4f82c2}
 .card.butter{--pc:#f7ebbb;--pd:#cf9f2a}
 .card.peach{--pc:#fbdcc8;--pd:#dd7f4d}
 .card.rose{--pc:#f6d6da;--pd:#cf6a79}
@@ -259,7 +270,7 @@ progress{width:calc(100% - 55px);height:10px;accent-color:var(--button)}
 .console .phone{width:268px;border-color:#1f3f86;background:#2b57a8;box-shadow:inset 0 0 0 2px #6f9be0,0 18px 30px #14306a30}
 .console .phone:before{background:#1f3f86}
 .console .phone:after{border-color:#cfe0ffaa}
-#take .panes{position:relative;height:390px;overflow:hidden;border-radius:30px;text-align:left;background:#10254b;color:#fff9ea}
+#take .panes{position:relative;height:390px;overflow:hidden;border-radius:30px;text-align:left;background:#10254b;color:#fffdf8}
 #take figure{height:100%;overflow:auto;scrollbar-width:thin}
 #take figure img{width:100%;margin:0}
 .terminal{position:relative;min-height:100%;padding:26px 14px;font:15px/1.5 monospace}
@@ -378,7 +389,7 @@ h2{font-size:35px}
 :root:not([data-theme="light"]) .card{--pm:64%}
 :root:not([data-theme="light"]) #examples .panes:after,:root:not([data-theme="light"]) #tools .network:after{filter:brightness(2)}
 :root:not([data-theme="light"]) .checked .verdict{color:#b0eacd}
-:root:not([data-theme="light"]) .plugins img{background:#fff9ea;border-radius:4px}
+:root:not([data-theme="light"]) .plugins img{background:#fffdf8;border-radius:4px}
 }
 
 /* Gallery */
@@ -422,7 +433,7 @@ h2{font-size:35px}
 .web button:before{content:"";position:absolute;top:2%;left:2.6%;width:1.5%;aspect-ratio:1;border-radius:50%;background:currentColor;box-shadow:1em 0,2em 0}
 .web img{border-radius:1%}
 #gallery dialog{padding:0;border:none;background:transparent;max-width:96vw;max-height:96dvh;overflow:auto;overscroll-behavior:contain}
-#gallery dialog::backdrop{background:#0f1d18dc}
+#gallery dialog::backdrop{background:#0b1831dc}
 #gallery dialog button{position:fixed;right:12px;top:12px;width:44px;border-radius:50%;background:var(--button);color:white;font:30px/1 DM}
 #gallery dialog div{display:grid;justify-items:center;gap:12px;width:max-content}
 #gallery dialog img{width:auto;max-height:92dvh;max-width:94vw;cursor:zoom-in}

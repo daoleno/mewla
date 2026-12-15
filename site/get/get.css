@@ -1,7 +1,7 @@
 body { display: flex; flex-direction: column; min-height: 100vh; }
 .skip { position: absolute; top: -60px; padding: 10px; background: var(--paper); z-index: 4; }
 .skip:focus { top: 8px; }
-.guide { max-width: 620px; margin: 12px auto 64px; flex: 1; }
+.guide { max-width: 620px; margin: 12px auto 104px; flex: 1; }
 .guide h1 { color: var(--ink); font: 800 clamp(40px, 8vw, 62px)/1.02 InterDisplay, Arial, sans-serif; letter-spacing: -.05em; text-align: center; text-wrap: balance; }
 .guide-cat { width: 190px; margin: 6px auto 8px; filter: drop-shadow(0 3px 1px #59381c20) drop-shadow(0 14px 15px #4a2c1a18); }
 .solo { text-align: center; margin: auto; padding: 60px 0; flex: none; }
