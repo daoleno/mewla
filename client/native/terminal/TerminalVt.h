@@ -24,7 +24,8 @@ typedef struct MewlaVt MewlaVt;
 /// - cursorStyle: 0 bar, 1 block, 2 underline, 3 hollow block. `wrapped`: the row goes on in the next one.
 /// - fg/bg are final 0xAARRGGBB: inverse and faint are applied (bg 0 = the theme's background). On a light theme
 ///   background a fg under 4.5:1 against the cell's background is moved darker (lighter on a dark cell), hue kept,
-///   until it reads at 4.5:1; a dark theme's colors are as the program gave them.
+///   until it reads at 4.5:1 (3:1 for box drawing and braille; fills, i.e. blocks, Powerline caps and legacy-computing
+///   pixels, keep their color); a dark theme's colors are as the program gave them.
 ///   underlineColor 0 = the run's fg.
 /// - flags: MEWLA_VT_BOLD ... ; bits 8-10 the underline style (MEWLA_VT_UNDERLINE_SHIFT): 0 none,
 ///   1 single, 2 double, 3 curly, 4 dotted, 5 dashed.

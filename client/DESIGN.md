@@ -728,7 +728,9 @@ Light is a page to read for hours, and many programs pick their colours for a da
 theme: a pick at 1.9:1 on white, notes at 2.9:1). So on a light background the cell packer
 (`client/native/terminal/TerminalVt.cpp`) draws any text under 4.5:1 against its cell darker in OKLab, its hue and
 colourfulness kept, only as far as 4.5:1: a pale pick becomes a clear blue, grey notes and faint text a readable grey
-(still lighter than ink), ink on a dark band light. Backgrounds stay the program's, text a program hid in its own
+(still lighter than ink), ink on a dark band light. Box drawing and braille are held to 3:1 (graphics, not text);
+fills keep their colour, since it is their shape (blocks and shades, Powerline caps, legacy-computing pixels: a prompt's
+segments and half-block pictures stay as drawn). Backgrounds stay the program's, text a program hid in its own
 background stays hidden, and a dark theme draws every colour as given (`scripts/tests/terminal_vt_contrast.cpp`).
 
 Every renderer (libghostty-vt on Android, iOS and the Mac, and as WebAssembly on the web) packs cells with the same

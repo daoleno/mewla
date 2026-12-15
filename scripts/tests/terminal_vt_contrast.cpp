@@ -65,7 +65,10 @@ static const char *SCREEN =
     "\x1b[31mRED\x1b[0m \x1b[38;2;255;255;255mWHITE\x1b[0m\r\n"
     "\x1b[48;2;55;55;55mBANDINK\x1b[38;2;255;255;255mBANDWHITE\x1b[0m "
     "\x1b[38;2;10;20;30;48;2;10;20;30mHIDDEN\x1b[0m \x1b[7mINVERSE\x1b[0m \x1b[2;38;2;177;185;249mFAINTPICK\x1b[0m\r\n"
-    "\x1b[90mGRAY\x1b[0m \x1b[48;5;8mPANEL\x1b[0m";
+    "\x1b[90mGRAY\x1b[0m \x1b[48;5;8mPANEL\x1b[0m\r\n"
+    // Fills keep their color (a block, a Powerline cap); a line keeps one that reads at 3:1 and gets 3:1 if not.
+    "\x1b[38;2;255;230;100m\xe2\x96\x88\x1b[0m \x1b[38;2;166;227;161m\xee\x82\xb0\x1b[0m "
+    "\x1b[38;2;136;136;136m\xe2\x94\x80\x1b[0m \x1b[38;2;220;220;220m\xe2\x94\x82\x1b[0m";
 
 int main() {
   int failures = 0;
@@ -102,6 +105,15 @@ int main() {
   check(l["HIDDEN"].fg == l["HIDDEN"].bg, "light hidden text stays hidden", l["HIDDEN"].fg);
   check(l["PANEL"].bg == 0xa6a9b0 && l["PANEL"].fg == INK, "light bright-black panel is light, ink on it untouched", l["PANEL"].fg);
   check(lum(l["GRAY"].fg) > lum(INK) + 0.05, "light bright-black text is a grey, not ink", l["GRAY"].fg);
+  // The glyph rows: keyed by their UTF-16 unit as a char (the label map keeps the low byte).
+  std::map<std::string, Cell> glyph;
+  for (auto &kv : l) if (kv.first.size() == 1) glyph[kv.first] = kv.second;
+  auto unit = [](uint16_t u) { return std::string(1, char(u)); };
+  check(glyph.count(unit(0x2588)) && glyph[unit(0x2588)].fg == 0xffe664, "light full block keeps its color", glyph[unit(0x2588)].fg);
+  check(glyph.count(unit(0xE0B0)) && glyph[unit(0xE0B0)].fg == 0xa6e3a1, "light Powerline cap keeps its color", glyph[unit(0xE0B0)].fg);
+  check(glyph.count(unit(0x2500)) && glyph[unit(0x2500)].fg == 0x888888, "light rule at 3.5:1 kept (lines need 3:1)", glyph[unit(0x2500)].fg);
+  check(glyph.count(unit(0x2502)) && ratio(glyph[unit(0x2502)].fg, CARD) >= 3 && ratio(glyph[unit(0x2502)].fg, CARD) < 4,
+        "light pale line drawn at 3:1", glyph[unit(0x2502)].fg);
   const uint32_t faintPick = l["FAINTPICK"].fg;
   check(b_(faintPick) > r_(faintPick) + 30, "light faint pick stays blue", faintPick);
 

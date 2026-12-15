@@ -535,7 +535,19 @@ static uint32_t faded(uint32_t fg, uint32_t bg)
 // Text on a light background reads at 4.5:1 at least (WCAG AA for body text). A program that picks its colors for a
 // dark terminal (Claude Code's dark theme: its pick at 1.9:1 on white, its notes at 2.9:1) and faint text (half way to
 // the background, 3.5:1 for ink on white) would otherwise fade into a light theme. Dark themes are drawn as they are.
-static constexpr double kMinimumContrast = 4.5;
+static constexpr double kTextContrast = 4.5;
+// Lines and dots that are not text (box drawing, braille graphs and logos): 3:1, WCAG's for graphics.
+static constexpr double kGraphicContrast = 3.0;
+
+// How far a glyph's color is held to the background: 0 for a fill whose color is its shape (blocks and shades, a
+// Powerline cap, legacy-computing pixel art: a prompt's segment or a half-block picture keeps its exact colors),
+// kGraphicContrast for lines and dots, kTextContrast for the rest.
+static double contrastFor(uint32_t cp)
+{
+    if ((cp >= 0x2580 && cp <= 0x259F) || (cp >= 0xE0B0 && cp <= 0xE0D7) || (cp >= 0x1FB00 && cp <= 0x1FBFF)) return 0;
+    if ((cp >= 0x2500 && cp <= 0x257F) || (cp >= 0x2800 && cp <= 0x28FF)) return kGraphicContrast;
+    return kTextContrast;
+}
 
 static double linear(uint32_t channel)
 {
@@ -623,21 +635,22 @@ static uint32_t atLightness(const Oklab& fg, double l)
     return 0xff000000u | (channelOf(rgb[0]) << 16) | (channelOf(rgb[1]) << 8) | channelOf(rgb[2]);
 }
 
-// fg made legible on bg: unchanged at kMinimumContrast or more, else moved in Oklab lightness (darker on a light
+// fg made legible on bg: unchanged at `target` or more, else moved in Oklab lightness (darker on a light
 // background, lighter on a dark one) only as far as it takes, its hue and colorfulness kept, so a pick stays blue
 // and an error red.
 // Text a program gave its own background's color (both set, the same) is hidden on purpose and stays so.
-static uint32_t legible(MewlaVt* vt, uint32_t fg, uint32_t bg, bool ownBg)
+static uint32_t legible(MewlaVt* vt, uint32_t fg, uint32_t bg, bool ownBg, double target)
 {
     fg |= 0xff000000u;
     bg |= 0xff000000u;
     if (fg == bg && ownBg) return fg;
-    const uint64_t key = (uint64_t(fg) << 32) | bg;
+    // The target in the key's alpha byte (fg is opaque, so the answer for text and for lines never mix).
+    const uint64_t key = (uint64_t((fg & 0xffffffu) | (target < kTextContrast ? 0xfe000000u : 0xff000000u)) << 32) | bg;
     MewlaVt::Legible& slot = vt->legible[(key * 0x9E3779B97F4A7C15ull) >> 56];
     if (slot.key == key) return slot.fg;
     const double bgLum = luminance(bg);
     uint32_t result = fg;
-    if (contrast(luminance(fg), bgLum) < kMinimumContrast) {
+    if (contrast(luminance(fg), bgLum) < target) {
         const Oklab c = oklabOf(fg);
         const bool darker = contrast(bgLum, 0) >= contrast(bgLum, 1);
         double near = c.l, far = darker ? 0 : 1;
@@ -645,7 +658,7 @@ static uint32_t legible(MewlaVt* vt, uint32_t fg, uint32_t bg, bool ownBg)
         for (int i = 0; i < 20; i++) {
             const double mid = (near + far) / 2;
             const uint32_t candidate = atLightness(c, mid);
-            if (contrast(luminance(candidate), bgLum) >= kMinimumContrast) {
+            if (contrast(luminance(candidate), bgLum) >= target) {
                 far = mid;
                 result = candidate;
             } else {
@@ -773,7 +786,6 @@ extern "C" bool mewla_vt_frame(MewlaVt* vt, bool forceFull, MewlaVtFrame* out)
                 // Concealed text (SGR 8, e.g. the daemon's origin marker) is packed as blanks: its
                 // background stays, its glyphs and lines do not.
                 const bool concealed = (style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE) != 0;
-                if (lightTheme && !concealed) fg = legible(vt, fg, bg ? bg : themeBg, bg != 0);
                 int32_t underline = concealed ? 0 : int32_t(GHOSTTY_STYLE_UNDERLINE(style));
                 if (underline < 0 || underline > 5) underline = 1;
                 uint32_t ul = 0;
@@ -803,6 +815,10 @@ extern "C" bool mewla_vt_frame(MewlaVt* vt, bool forceFull, MewlaVtFrame* out)
                     b.cap = grapheme.size();
                     if (ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &b) != GHOSTTY_SUCCESS) glen = 0;
                     else glen = uint32_t(b.len);
+                }
+                if (lightTheme && !concealed) {
+                    const double target = contrastFor(cp);
+                    if (target > 0) fg = legible(vt, fg, bg ? bg : themeBg, bg != 0, target);
                 }
                 // A cell that is not one UTF-16 unit wide and one cell wide stands alone, so a plain run
                 // maps text unit i to cell col + i.
