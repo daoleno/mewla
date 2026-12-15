@@ -438,6 +438,10 @@ func (s *Service) stopAgents(cause error, tell bool) {
 			s.tellStoppedLocked(agent.worker)
 		}
 	}
+	// Every action in flight ends with the sessions, one that has none yet too.
+	for worker := range s.calls {
+		s.endCallsLocked(worker, cause)
+	}
 	hook := s.stopHook
 	s.agentMu.Unlock()
 	for _, agent := range stop {
@@ -459,6 +463,9 @@ func (s *Service) StopAgentFor(worker string) {
 	if agent != nil && agent.ctx.Err() == nil {
 		s.tellStoppedLocked(worker)
 	}
+	// Under the lock that hands out sessions: an action of this Worker begun before this point ends
+	// (and one in a batch, at its next step, is refused), so none opens a session around the Stop.
+	s.endCallsLocked(worker, ErrStoppedByPerson)
 	s.agentMu.Unlock()
 	if agent != nil {
 		agent.control.cancel(ErrStoppedByPerson)
@@ -498,6 +505,7 @@ func (s *Service) HoldStop(worker string) {
 		s.stopHeld = map[string]bool{}
 	}
 	s.stopHeld[worker] = true
+	s.endCallsLocked(worker, ErrStoppedByPerson)
 }
 
 // ReleaseStop lets a held Worker act again: the person asked it to.
@@ -559,6 +567,10 @@ func (s *Service) act(ctx context.Context, worker string, action AgentAction) (r
 	if strings.TrimSpace(worker) == "" {
 		return AgentResult{}, errors.New("computer use needs the Worker it acts for")
 	}
+	if ctx.Err() != nil {
+		// Stopped (or out of time) before this one began: it sends nothing and begins nothing.
+		return AgentResult{}, context.Cause(ctx)
+	}
 	if action.Action == "steps" {
 		return s.runSteps(ctx, worker, action.Steps)
 	}
@@ -577,7 +589,7 @@ func (s *Service) act(ctx context.Context, worker string, action AgentAction) (r
 			}
 		}()
 	}
-	agent, err := s.agentFor(worker)
+	agent, err := s.agentFor(ctx, worker)
 	if err != nil {
 		return AgentResult{}, err
 	}
@@ -620,19 +632,70 @@ func (s *Service) act(ctx context.Context, worker string, action AgentAction) (r
 	return result, err
 }
 
+// stopCall is one action of a Worker in flight, which a Stop can end.
+type stopCall struct{ cancel context.CancelCauseFunc }
+
+// stopCause says whether why an action ended is the person's Stop (or agents being turned off), as
+// against a timeout or its caller giving up.
+func stopCause(cause error) bool {
+	return errors.Is(cause, ErrStoppedByPerson) || errors.Is(cause, errAgentsOff)
+}
+
+// beginCall starts one call of a Worker: refused when the person stopped it and it has not heard so
+// (a hold: every call), else its context, which a Stop of the Worker ends whatever the call is doing,
+// every step of a batch included. The caller ends it with done. Checked and registered under agentMu,
+// as a Stop is taken, so a Stop is either before this call (told here) or ends it.
+func (s *Service) beginCall(ctx context.Context, worker string) (context.Context, func(), error) {
+	s.agentMu.Lock()
+	defer s.agentMu.Unlock()
+	if s.stopTold[worker] || s.stopHeld[worker] {
+		delete(s.stopTold, worker)
+		return ctx, nil, ErrStoppedByPerson
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	call := &stopCall{cancel: cancel}
+	if s.calls == nil {
+		s.calls = map[string]map[*stopCall]struct{}{}
+	}
+	if s.calls[worker] == nil {
+		s.calls[worker] = map[*stopCall]struct{}{}
+	}
+	s.calls[worker][call] = struct{}{}
+	return ctx, func() {
+		s.agentMu.Lock()
+		delete(s.calls[worker], call)
+		if len(s.calls[worker]) == 0 {
+			delete(s.calls, worker)
+		}
+		s.agentMu.Unlock()
+		cancel(nil)
+	}, nil
+}
+
+// endCallsLocked ends every action the Worker has in flight with cause (agentMu held).
+func (s *Service) endCallsLocked(worker string, cause error) {
+	for call := range s.calls[worker] {
+		call.cancel(cause)
+	}
+}
+
 // Act performs one action for a Worker. Every call passes the same gates as
 // a person's viewer and leaves an audit line without typed text. What the
 // person did at the computer since the agent last heard is added to the text.
 func (s *Service) Act(ctx context.Context, worker string, action AgentAction) (AgentResult, error) {
 	// Stopped with no action under way: this one says so, and the next runs (held: none runs).
-	s.agentMu.Lock()
-	told := s.stopTold[worker] || s.stopHeld[worker]
-	delete(s.stopTold, worker)
-	s.agentMu.Unlock()
-	if told {
-		return AgentResult{}, ErrStoppedByPerson
+	ctx, done, err := s.beginCall(ctx, worker)
+	if err != nil {
+		return AgentResult{}, err
 	}
+	defer done()
 	result, err := s.act(ctx, worker, action)
+	if err != nil {
+		if cause := context.Cause(ctx); stopCause(cause) && errors.Is(err, context.Canceled) && !errors.Is(err, cause) {
+			// What a wait or a read hands back when the Stop cancels it is "canceled": the agent hears the Stop.
+			err = cause
+		}
+	}
 	if errors.Is(err, ErrStoppedByPerson) {
 		// An action under way heard it.
 		s.agentMu.Lock()
@@ -651,9 +714,14 @@ func (s *Service) Act(ctx context.Context, worker string, action AgentAction) (A
 // with the session being alive (and the idle watch ends a session only while
 // none is counted, under the same lock), so a session handed out is never
 // ended as idle before its action has begun.
-func (s *Service) agentFor(worker string) (*agentSession, error) {
+func (s *Service) agentFor(ctx context.Context, worker string) (*agentSession, error) {
 	s.agentMu.Lock()
 	defer s.agentMu.Unlock()
+	// An action that ended (a Stop ends every one in flight, under this lock) never begins a session:
+	// the session a Stop cancelled is not replaced by one for the step after it.
+	if ctx.Err() != nil {
+		return nil, context.Cause(ctx)
+	}
 	if existing := s.agents[worker]; existing != nil && existing.beginUse() {
 		return existing, nil
 	}
@@ -1823,6 +1891,9 @@ func (a *agentSession) act(ctx context.Context, action AgentAction, background b
 	}
 	if err := context.Cause(a.ctx); err != nil {
 		return AgentResult{}, err
+	}
+	if ctx.Err() != nil {
+		return AgentResult{}, context.Cause(ctx)
 	}
 	a.markMu.Lock()
 	a.used = time.Now()

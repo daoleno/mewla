@@ -191,7 +191,10 @@ What keeps you in charge:
   typed), and it looks again before going on. A button or key the agent is
   holding is let go the moment you use the Mac.
 - **The hard switches.** **Stop**, turning off **Agents can use this
-  computer**, and a locked screen stop all of it. Agents can't use a locked
+  computer**, and a locked screen stop all of it. Once Mewla has taken a Stop,
+  a batch of steps sends nothing more and starts no new session, and waits end
+  at once; what was already sent stays sent, and the agent's reply to that
+  batch says which steps ran and that you pressed Stop. Agents can't use a locked
   Mac; if they should work while nobody is there, the Mac's automatic screen
   lock (**System Settings → Lock Screen**) decides how long they can.
 - **The display stays on while an agent works**, also on battery: from its

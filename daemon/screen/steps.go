@@ -241,13 +241,18 @@ func (s *Service) runSteps(ctx context.Context, worker string, steps []AgentActi
 	var last AgentResult
 	var notes []string
 	for i, step := range steps {
+		// A Stop ends the batch before this step sends anything: act refuses an ended call, and
+		// agentFor, under the lock a Stop is taken in, builds no session for it.
 		result, err := s.act(ctx, worker, step)
 		if err != nil {
+			if cause := context.Cause(ctx); stopCause(cause) && errors.Is(err, context.Canceled) {
+				err = cause
+			}
 			if ctx.Err() != nil && errors.Is(err, context.DeadlineExceeded) {
 				err = fmt.Errorf("the steps ran out of their %s", stepsBudget)
 			}
 			fmt.Fprintf(&b, "%d. %s: failed: %v\nStopped there; the steps after it did not run.", i+1, step.Action, err)
-			return AgentResult{}, errors.New(b.String())
+			return AgentResult{}, &stepsError{text: b.String(), err: err}
 		}
 		fmt.Fprintf(&b, "%d. %s: done\n", i+1, step.Action)
 		if result.notes != "" {
@@ -255,8 +260,24 @@ func (s *Service) runSteps(ctx context.Context, worker string, steps []AgentActi
 		}
 		last = result
 	}
+	if cause := context.Cause(ctx); stopCause(cause) {
+		// The Stop came while the last step was under way, which then finished: its input was out
+		// already. The agent hears it here, not from its next call.
+		fmt.Fprintf(&b, "\nEvery step ran, but the screen was stopped while the last one was under way. %v", cause)
+		return AgentResult{}, &stepsError{text: b.String(), err: cause}
+	}
 	if last.Text != "" {
 		b.WriteString("\n" + last.Text)
 	}
 	return AgentResult{Text: b.String(), Image: last.Image, Width: last.Width, Height: last.Height, notes: strings.Join(notes, " ")}, nil
 }
+
+// stepsError is a batch that failed: which steps ran and where it stopped, as text, and the error that
+// stopped it, which errors.Is sees (a Stop must be told as one).
+type stepsError struct {
+	text string
+	err  error
+}
+
+func (e *stepsError) Error() string { return e.text }
+func (e *stepsError) Unwrap() error { return e.err }

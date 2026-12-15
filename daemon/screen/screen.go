@@ -196,6 +196,9 @@ type Service struct {
 	// stopHeld holds the Workers whose Stop lasts until ReleaseStop: every action is refused, saying the
 	// person pressed Stop (agentMu). Quick Chat's Stop of Brain holds until the person asks Brain again.
 	stopHeld map[string]bool
+	// calls are the actions each Worker has in flight (agentMu): a Stop ends them all, whichever step
+	// of whichever batch each is in, and whether or not it has a session yet (see beginCall).
+	calls map[string]map[*stopCall]struct{}
 	// agentPosted is when an ended agent session last posted input.
 	agentPosted time.Time
 	// elementIDs is the last element id given out: every app read numbers

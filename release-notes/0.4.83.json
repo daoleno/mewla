@@ -1,0 +1,8 @@
+{
+  "version": "0.4.83",
+  "date": "2026-12-15",
+  "highlights": [],
+  "fixes": [
+    "Stop ends an agent's batch of Screen steps at once: nothing clicks after it, and the agent is told."
+  ]
+}

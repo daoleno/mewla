@@ -205,7 +205,7 @@ func (s *Service) withMirror(ctx context.Context, worker string, fn func(t mirro
 	if _, err := s.AgentReady(ctx); err != nil {
 		return err
 	}
-	agent, err := s.agentFor(worker)
+	agent, err := s.agentFor(ctx, worker)
 	if err != nil {
 		return err
 	}

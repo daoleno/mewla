@@ -1113,7 +1113,7 @@ func TestAQuietAgentKeepsItsAppOnTheAgentDisplay(t *testing.T) {
 func TestASessionHandedOutForAnActionIsNotEndedAsIdle(t *testing.T) {
 	s, _, _ := newAgentService(t)
 	s.agentIdle = 40 * time.Millisecond
-	agent, err := s.agentFor("%7")
+	agent, err := s.agentFor(context.Background(), "%7")
 	if err != nil {
 		t.Fatal(err)
 	}

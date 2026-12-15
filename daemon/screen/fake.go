@@ -37,6 +37,8 @@ type FakeBackend struct {
 	Keys      []FakeKey
 	Opened    []string
 	Confirmed []string
+	// Starts counts the captures begun: one per agent session.
+	Starts    int
 	Requested int
 	// AfterPointer, when set, runs after each pointer event with how many have
 	// been seen, outside the lock: a test's way to have the person act mid-action.
@@ -287,6 +289,7 @@ func (f *FakeBackend) Confirm(_ context.Context, device string) (bool, error) {
 func (f *FakeBackend) Start(context.Context) (Session, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.Starts++
 	if f.sleeps != f.woken {
 		f.woken = f.sleeps
 		displayWoke.Store(time.Now().UnixNano())
