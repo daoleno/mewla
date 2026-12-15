@@ -56,9 +56,15 @@ mid-way handoffs, batches of background results) in Work, with the conclusion
 and next owner recorded there, and writes to the person for a complete
 delivery, a failure or anomaly that matters to them, a decision only they can
 make, an answer, or what they asked to hear (reminders, permission requests, a
-cadence they set, urgent Watch). The runtime adds no filter: the change is at
-the prompts that asked for narration ("say which" on every status, "say what
-you checked" with no destination).
+cadence they set, urgent Watch). The next action delivered with a Worker's
+result (`reviewResultNext` in `brain/service.go`), the text nearest that
+decision, says the same in one sentence, and the no-owner list's event now
+carries its whole next action (it was cut at 360 runes, so the `unchecked` and
+Trigger lines never arrived). The runtime adds no filter: the change is at the
+prompts that asked for narration ("say which" on every status, "say what you
+checked" with no destination, "nothing else reaches them" read as "chat text
+is free"). A Codex Host ends such a turn with an empty message, which Chat does
+not show; its short notes before acting still show.
 
 ## Instruction ownership
 
