@@ -1,21 +1,13 @@
 {
   "releases": [
     {
-      "version": "0.4.83",
-      "date": "2026-12-15",
-      "highlights": [],
-      "fixes": [
-        "Big Brain workspace folders open at once and load as you scroll, with a filter by name."
-      ]
-    },
-    {
       "version": "0.4.82",
       "date": "2026-12-15",
       "highlights": [],
       "fixes": [
-        "AWS: an access portal AWS refuses shows why and asks again, instead of failing on every tap.",
-        "AWS installs on slow or busy computers, and connects orgs with many accounts after you approve.",
-        "Claude's questions answer from Chat again, Other included; a message sent meanwhile says why."
+        "AWS: a refused portal says why, asks again; slow computers install; big orgs connect once approved.",
+        "Claude's questions answer from Chat again, Other included; a message sent meanwhile says why.",
+        "Big Brain workspace folders open at once and load as you scroll, with a filter by name."
       ]
     },
     {
