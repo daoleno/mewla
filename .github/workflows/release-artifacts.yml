@@ -64,6 +64,11 @@ on:
         required: false
         type: string
         default: ""
+      mac_hosted_latest:
+        description: "Recovery of an existing tag only: the Mac app builds on GitHub's macos-latest label (checked to be the macOS 26 arm64 image macos-26 names) when the macos-26 pool has no runner"
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: release-artifacts-${{ github.event_name == 'push' && github.ref_name || inputs.ref }}
@@ -632,6 +637,8 @@ jobs:
       checkout: ${{ needs.validate.outputs.mode == 'candidate' && needs.validate.outputs.checkout || '' }}
       # The app's own daemon is this release's darwin archive (mewla-daemon-binaries-darwin-<tag>).
       release_track: true
+      # Only a reviewed dispatch at an existing tag may move the Mac jobs off macos-26, and only to macos-latest.
+      hosted_latest: ${{ github.event_name == 'workflow_dispatch' && inputs.mac_hosted_latest == true && needs.validate.outputs.mode == 'release' }}
 
   stage:
     name: Stage, sign, and verify the release

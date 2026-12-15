@@ -233,6 +233,13 @@ gh workflow run release-artifacts.yml \
   -f publish=true
 ```
 
+When the `macos-26` pool gives the Mac app's jobs no runner ("The job was not acquired by Runner of type hosted", the
+macOS arm64 capacity notice), the same recovery from `main` adds `-f mac_hosted_latest=true`: `sign` and `verify` take
+GitHub's `macos-latest` label instead, and a first step refuses any runner that is not GitHub-hosted macOS 26 on arm64,
+the image `macos-26` names (v0.4.84: five attempts on `macos-26` had no runner while `macos-latest` ran that image). The
+tag, its checkout, signing, notarization and every gate stay as they are; a tag push and a dispatch without it stay on
+`macos-26`.
+
 Preview TestFlight recovery derives the build number from that tag's version when `build_number` is left out; pass a larger one to upload again:
 
 ```bash

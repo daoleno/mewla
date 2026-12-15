@@ -744,5 +744,34 @@ class CIWorkflowTests(unittest.TestCase):
         self.assertNotRegex(CI, r"python3 <<'PY'[\s\S]*?zig")
 
 
+class MacRecoveryPoolTests(unittest.TestCase):
+    """A tag's Mac build may leave macos-26 only for GitHub's macos-latest, only in a reviewed recovery, and only onto
+    the same macOS 26 arm64 image (v0.4.84: the macos-26 pool gave no runner five times)."""
+
+    MAC = read(".github/workflows/macos-release.yml")
+    ARTIFACTS = read(".github/workflows/release-artifacts.yml")
+
+    def test_runs_on_is_macos_26_or_the_fixed_latest_label(self):
+        labels = re.findall(r"runs-on: (.+)", self.MAC)
+        for label in labels:
+            self.assertIn(label.strip(), {
+                "ubuntu-latest", "macos-26", "${{ inputs.hosted_latest && 'macos-latest' || 'macos-26' }}",
+            })
+        self.assertEqual(labels.count("${{ inputs.hosted_latest && 'macos-latest' || 'macos-26' }}"), 2)
+
+    def test_only_a_release_dispatch_turns_it_on(self):
+        self.assertIn(
+            "hosted_latest: ${{ github.event_name == 'workflow_dispatch' && inputs.mac_hosted_latest == true "
+            "&& needs.validate.outputs.mode == 'release' }}", self.ARTIFACTS)
+        self.assertRegex(self.ARTIFACTS, r"mac_hosted_latest:\n(?:.*\n)*?\s+type: boolean\n\s+default: false")
+        self.assertRegex(self.MAC, r"hosted_latest:\n(?:.*\n)*?\s+type: boolean\n\s+default: false")
+
+    def test_the_latest_label_is_checked_to_be_macos_26_arm64(self):
+        guards = self.MAC.count("if: inputs.hosted_latest")
+        self.assertEqual(guards, 2)
+        self.assertEqual(self.MAC.count('"${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(uname -m)" == arm64 && '
+                                        '"$(sw_vers -productVersion)" == 26.*'), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -86,6 +86,11 @@ on:
         required: false
         type: boolean
         default: false
+      hosted_latest:
+        description: "Recovery only (release-artifacts.yml's reviewed dispatch at an existing tag): the Mac jobs run on GitHub's own macos-latest label instead of macos-26 and refuse any image but GitHub's macOS 26 on Apple silicon, the one macos-26 names. For a macos-26 pool that has no runner"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -160,7 +165,7 @@ jobs:
     name: Build ${{ matrix.build.leg }}, sign with Developer ID, notarize
     needs: gate
     if: ${{ inputs.reuse_run == '' }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.hosted_latest && 'macos-latest' || 'macos-26' }}
     environment: ${{ inputs.team == 'friend' && 'app-store-connect-preview' || 'apple-release' }}
     timeout-minutes: 90
     permissions:
@@ -172,6 +177,14 @@ jobs:
       matrix:
         build: ${{ fromJSON(needs.gate.outputs.builds) }}
     steps:
+      # The recovery's label is GitHub's macos-latest: it must be the image macos-26 names, GitHub-hosted, or nothing is built.
+      - name: GitHub's macOS 26 image on Apple silicon
+        if: inputs.hosted_latest
+        run: |
+          set -euo pipefail
+          echo "image ${ImageOS:-?} ${ImageVersion:-?}, macOS $(sw_vers -productVersion) $(uname -m), runner ${RUNNER_NAME:-?} (${RUNNER_ENVIRONMENT:-?})"
+          [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(uname -m)" == arm64 && "$(sw_vers -productVersion)" == 26.* && -n "${ImageVersion:-}" ]] ||
+            { echo "::error::the recovery builds only on GitHub's macOS 26 arm64 image; this runner is not it"; exit 1; }
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.gate.outputs.ref }}
@@ -370,12 +383,20 @@ jobs:
     name: The signed app on a clean Mac
     needs: [gate, sign]
     if: ${{ !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.proof == 'true' && (needs.sign.result == 'success' || needs.sign.result == 'skipped') }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.hosted_latest && 'macos-latest' || 'macos-26' }}
     timeout-minutes: 40
     env:
       # The run whose builds are checked: this one, or the one `reuse_run` names.
       PROOF_RUN: ${{ inputs.reuse_run != '' && inputs.reuse_run || github.run_id }}
     steps:
+      # The recovery's label is GitHub's macos-latest: it must be the image macos-26 names, GitHub-hosted, or nothing is built.
+      - name: GitHub's macOS 26 image on Apple silicon
+        if: inputs.hosted_latest
+        run: |
+          set -euo pipefail
+          echo "image ${ImageOS:-?} ${ImageVersion:-?}, macOS $(sw_vers -productVersion) $(uname -m), runner ${RUNNER_NAME:-?} (${RUNNER_ENVIRONMENT:-?})"
+          [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(uname -m)" == arm64 && "$(sw_vers -productVersion)" == 26.* && -n "${ImageVersion:-}" ]] ||
+            { echo "::error::the recovery builds only on GitHub's macOS 26 arm64 image; this runner is not it"; exit 1; }
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.gate.outputs.ref }}
