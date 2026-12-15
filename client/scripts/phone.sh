@@ -403,6 +403,29 @@ flows() {
   return $failed
 }
 
+# Types into Brain's composer. adb's text goes in key by key: sent while the field is still taking focus and the
+# keyboard comes up, its first keys can land out of order (v0.4.84 release first-run: "ping-…" arrived as "ipng-…").
+# So the keyboard is waited for, and the field must hold exactly the text; once it does not, it is cleared and typed
+# again, and the log says so (twice wrong is the app's problem, and the caller's next check fails on it).
+type_text() {
+  local text="$1" attempt
+  tap '^Tell Brain$' > /dev/null || die "no composer on the screen"
+  for _ in $(seq 1 20); do
+    adb -s "$serial" shell dumpsys input_method 2> /dev/null | grep -q 'mInputShown=true' && break
+    sleep 0.25
+  done
+  for attempt in 1 2; do
+    adb -s "$serial" shell input text "${text// /%s}"
+    [[ "$text" =~ [\&\<\>\"] ]] && return 0
+    local deadline=$((SECONDS + 3))
+    while ((SECONDS < deadline)); do screen | grep -qF "text=\"$text\"" && return 0; done
+    ((attempt == 1)) || return 0
+    echo "phone type: the composer did not hold \"$text\" after typing; typing it again" >&2
+    adb -s "$serial" shell input keyevent KEYCODE_MOVE_END
+    adb -s "$serial" shell input keyevent $(for _ in $(seq 1 $((${#text} + 8))); do printf 'KEYCODE_DEL '; done)
+  done
+}
+
 verb() {
   local v="$1"; shift
   if [[ -n "$external" ]]; then
@@ -434,7 +457,7 @@ verb() {
     scroll) read -r w h <<< "$(adb -s "$serial" shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | tr x ' ')"
       adb -s "$serial" shell input swipe $((w / 2)) $((h * 7 / 10)) $((w / 2)) $((h * 3 / 10)) 300 ;;
     dump) dump ;;
-    type) tap '^Tell Brain$' > /dev/null || die "no composer on the screen"; adb -s "$serial" shell input text "${1// /%s}" ;;
+    type) type_text "$1" ;;
     flow) flows "$@" ;;
     corpus) corpus "$@" ;;
     share-file) share_file "$@" ;;
