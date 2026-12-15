@@ -234,7 +234,8 @@ never cleaned up this way.
 ## Brain's workspace
 
 Brain keeps plain-file notes under `~/.mewla/brain` (`mewla brain workspace`
-prints the path). **⋯ › Browse workspace** opens them in the app.
+prints the path). **⋯ › Browse workspace** opens them in the app. A folder of any size
+opens at once and reads more as you scroll; one with more than 30 entries offers **Filter by name**.
 
 | File | Holds |
 | --- | --- |

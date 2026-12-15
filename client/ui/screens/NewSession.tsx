@@ -1,4 +1,4 @@
-import { computed, effect, keyboardFrame, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
+import { computed, effect, keyboardFrame, List, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
 import type { JSX } from "nsh";
 import { Delayed, Rows } from "../kit/wait";
 import { Button } from "nsh/base";
@@ -82,15 +82,17 @@ function DirectoryPicker(props: { start: string; onPick: (path: string) => void;
         {/* SPEC §16.4: placeholder rows from 150 ms, no words; "No folders here" only after a read. */}
         <If when={loading() && entries().length === 0}><Delayed><View class="px-4"><Rows count={4} lead={false} /></View></Delayed></If>
         <If when={!loading() && entries().length === 0 && !problem()}><View class="px-4 py-4"><Text class="text-sub text-muted-foreground">No folders here</Text></View></If>
-        <Scroll keyboardShouldPersistTaps="handled" class="flex-1">
-          {entries().map((entry) => (
-            <Button testID="dir-entry" onPress={() => void load(entry.path)} class="min-h-[52px] flex-row items-center gap-3 px-4 active:bg-accent">
+        {/* Only the rows near the screen are made: a folder of thousands opens as fast as a small one. Cells are
+            recycled, so the row reads its entry in the JSX. */}
+        <List keyboardShouldPersistTaps="handled" testID="dir-entries" class="flex-1" each={entries()} keyExtractor={(entry) => entry.path}>
+          {(entry) => (
+            <Button testID="dir-entry" onPress={() => void load(entry().path)} class="min-h-[52px] flex-row items-center gap-3 px-4 active:bg-accent">
               <Icon name="folder" size={20} tone="soft" />
-              <Text class="min-w-0 flex-1 text-body line-clamp-1">{entry.name}</Text>
+              <Text class="min-w-0 flex-1 text-body line-clamp-1">{entry().name}</Text>
               <Icon name="chevron-right" size={18} tone="faint" />
             </Button>
-          ))}
-        </Scroll>
+          )}
+        </List>
       </View>
       <View class="flex-row gap-2">
         <View class="flex-1"><PillButton title="Cancel" small onPress={props.onCancel} /></View>

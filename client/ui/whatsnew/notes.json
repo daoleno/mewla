@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.4.83",
+      "date": "2026-12-15",
+      "highlights": [],
+      "fixes": [
+        "Big Brain workspace folders open at once and load as you scroll, with a filter by name."
+      ]
+    },
+    {
       "version": "0.4.82",
       "date": "2026-12-15",
       "highlights": [],

@@ -2,10 +2,12 @@ import { describe, expect, test } from "bun:test";
 import {
   brainWorkspaceEntryAccessibilityLabel,
   brainWorkspaceEntryIconName,
+  appendWorkspacePage,
   normalizeBrainWorkspaceTree,
-  workspaceFolderEntries,
   workspaceFolderKey,
   workspaceLinkPath,
+  workspaceListing,
+  workspaceRows,
 } from "./workspace";
 
 describe("Brain workspace", () => {
@@ -19,8 +21,8 @@ describe("Brain workspace", () => {
     expect(brainWorkspaceEntryIconName("file", "data.csv")).toBe("document");
   });
 
-  test("folders come first and nameless entries are dropped; a folder is its own answer, without children", () => {
-    // What the daemon sends for `brain_workspace_tree {path: ""}`: one level, `children` never filled.
+  test("a daemon from before paging: its whole folder, folders first, nameless entries dropped, no children", () => {
+    // What an older daemon sends for `brain_workspace_tree {path: ""}`: one level, no counts, `children` never filled.
     const root = normalizeBrainWorkspaceTree({
       workspace: "/home/me/brain",
       entries: [
@@ -30,13 +32,34 @@ describe("Brain workspace", () => {
         { name: "a.md", path: "a.md", kind: "file" },
       ],
     });
-    expect(workspaceFolderEntries(root).map((entry) => entry.name)).toEqual(["notes", "a.md", "b.md"]);
+    const listing = workspaceListing(root);
+    expect(listing.entries.map((entry) => entry.name)).toEqual(["notes", "a.md", "b.md"]);
+    expect(listing).toMatchObject({ total: 3, folders: 1, next: "" });
     expect(root.entries.find((entry) => entry.name === "notes")?.children).toEqual([]);
-    // `brain_workspace_tree {path: "notes"}`.
-    const notes = normalizeBrainWorkspaceTree({ path: "notes", entries: [{ name: "z.md", path: "notes/z.md" }, { name: "a.md", path: "notes/a.md" }] });
-    expect(workspaceFolderEntries(notes).map((entry) => entry.path)).toEqual(["notes/a.md", "notes/z.md"]);
     expect(workspaceFolderKey("s1", "notes")).not.toBe(workspaceFolderKey("s2", "notes"));
     expect(workspaceFolderKey("s1", "")).not.toBe(workspaceFolderKey("s1", "notes"));
+  });
+
+  test("a big folder comes a page at a time in the daemon's order; pages append, never twice, and the groups round where they end", () => {
+    const entry = (name: string, kind = "file") => ({ name, path: `worklog/${name}`, kind });
+    const first = normalizeBrainWorkspaceTree({ path: "worklog", total: 4037, folders: 2112, next: "d:b", entries: [entry("a", "directory"), entry("B", "directory"), entry("b", "directory")] });
+    let listing = workspaceListing(first);
+    // The daemon's order stands (a page is never re-sorted: that would break the order across pages).
+    expect(listing.entries.map((e) => e.name)).toEqual(["a", "B", "b"]);
+    let rows = workspaceRows(listing);
+    expect(rows[0]).toEqual({ kind: "heading", key: "#folders", title: "Folders", count: 2112 });
+    expect(rows.filter((row) => row.kind === "entry").map((row) => row.kind === "entry" && [row.first, row.last])).toEqual([[true, false], [false, false], [false, false]]);
+
+    // The folder changed between pages: an entry already shown comes again, and is not shown twice.
+    listing = appendWorkspacePage(listing, normalizeBrainWorkspaceTree({ total: 4038, folders: 2112, next: "", entries: [entry("b", "directory"), entry("c", "directory"), entry("x.md")] }));
+    expect(listing.entries.map((e) => e.name)).toEqual(["a", "B", "b", "c", "x.md"]);
+    expect(listing).toMatchObject({ total: 4038, next: "" });
+    rows = workspaceRows(listing);
+    expect(rows.map((row) => row.key)).toEqual(["#folders", "worklog/a", "worklog/B", "worklog/b", "worklog/c", "#files", "worklog/x.md"]);
+    expect(rows.find((row) => row.key === "#files")).toMatchObject({ title: "Files", count: 1926 });
+    expect(rows.find((row) => row.key === "worklog/c")).toMatchObject({ last: true });
+    expect(rows.find((row) => row.key === "worklog/x.md")).toMatchObject({ first: true, last: true });
+    expect(workspaceRows(workspaceListing(normalizeBrainWorkspaceTree({ total: 0, folders: 0, entries: [] })))).toEqual([]);
   });
 
   test("a link in a note opens another workspace file, never one outside it", () => {

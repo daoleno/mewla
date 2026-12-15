@@ -1320,11 +1320,11 @@ func changedWorkspacePaths(before, after map[string]workspaceFileIdentity) []str
 	return changed
 }
 
-func (s *Service) WorkspaceTree(paths ...string) (WorkspaceTree, error) {
+func (s *Service) WorkspaceFolder(request WorkspaceFolderRequest) (WorkspaceTree, error) {
 	if s == nil || s.store == nil {
 		return WorkspaceTree{}, fmt.Errorf("brain store is not configured")
 	}
-	return s.store.WorkspaceTree(paths...)
+	return s.store.WorkspaceFolder(request)
 }
 
 func (s *Service) PlaybookCatalog() (PlaybookCatalog, error) {

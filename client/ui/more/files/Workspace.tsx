@@ -1,4 +1,4 @@
-import { cleanup, effect, Scroll, signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, List, Scroll, signal, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh";
 import { Button, TextView } from "nsh/base";
 import { listDetail } from "../../shell/layout";
@@ -14,18 +14,23 @@ import {
 } from "../../../core/files/sessionFilePreview";
 import { sessionFileMediaKindForPath } from "../../../core/files/sessionFileMedia";
 import {
+  appendWorkspacePage,
   brainWorkspaceEntryAccessibilityLabel,
   brainWorkspaceMarkdownPath,
-  workspaceFolderEntries,
+  WORKSPACE_PAGE,
   workspaceFolderKey,
   workspaceLinkPath,
+  workspaceListing,
+  workspaceRows,
   type BrainWorkspaceFile,
-  type BrainWorkspaceTree,
+  type WorkspaceListing,
+  type WorkspaceRow,
 } from "../../../core/files/workspace";
 import { failureText } from "../../../core/more/daemon";
 import { daemon } from "../daemon";
 import { Icon } from "../../kit/Icon";
-import { DisplayTitle, EmptyState, Row, Section } from "../../kit/kit";
+import { Caption, DisplayTitle, EmptyState, Row, SearchField, Spinner } from "../../kit/kit";
+import { dense } from "../../kit/density";
 import { fileLead } from "../../../core/files/fileLead";
 import { formatBytes } from "../../../core/resources/resourceTelemetry";
 import type { PageNav } from "../routes";
@@ -34,8 +39,10 @@ import { MediaPlayer } from "./Media";
 import { renderFileCode } from "../../mermaid/fileCode";
 import { writeClipboard } from "../../kit/clipboard";
 
-// Each folder the workspace showed, per (computer, folder), while the app runs: going back into one reads nothing.
-const trees = new Map<string, BrainWorkspaceTree>();
+// Each folder the workspace showed, per (computer, folder), as far as it was read, while the app runs: going back into one reads nothing.
+const folders = new Map<string, WorkspaceListing>();
+// A folder holding more than this offers a filter by name.
+const FILTER_FROM = 30;
 // Each computer's workspace folder, for the media its Brain Session plays.
 const roots = new Map<string, string>();
 
@@ -98,71 +105,135 @@ function location(path: string): string {
 function WorkspaceFolder(props: { trail: string[]; name: string; hostSession?: SessionFileIdentity; nav: PageNav; onOpenFile: (path: string) => void; selected: () => string | null; onTitleAway: (away: boolean) => void }) {
   const id = daemon()?.server.id ?? "";
   const path = props.trail.at(-1) ?? "";
-  const tree = signal<BrainWorkspaceTree | null>(trees.get(workspaceFolderKey(id, path)) ?? null);
+  const key = workspaceFolderKey(id, path);
+  // What the folder shows: the whole folder's pages read so far, or those of the names matching the filter.
+  const listing = signal<WorkspaceListing | null>(folders.get(key) ?? null);
+  // How many the whole folder holds: a big one offers the filter.
+  const held = signal(folders.get(key)?.total ?? 0);
+  const query = signal("");
   const error = signal("");
   const busy = signal(false);
-  // Each folder is its own `brain_workspace_tree {path}`: the daemon lists one level at a time.
+  // The list was pulled down: its spinner shows for that read, not for a filter's.
+  const pulled = signal(false);
+  const more = signal<"" | "reading" | "failed">("");
+  const moreError = signal("");
+  // A newer read (a refresh, another filter) makes an older reply moot.
+  let epoch = 0;
+  let typing: ReturnType<typeof setTimeout> | null = null;
+  cleanup(() => typing && clearTimeout(typing));
+  // Each folder is its own `brain_workspace_tree {path}`, a page at a time: the daemon lists one level, and only the page's sizes.
   const read = async () => {
     const d = daemon();
     if (!d) return error.set("Connect to this computer to browse Brain's workspace.");
+    const mine = ++epoch;
+    const filter = query().trim();
     busy.set(true);
     try {
-      const next = await getBrainWorkspaceTree(d, path);
-      trees.set(workspaceFolderKey(d.server.id, path), next);
-      if (next.workspace) roots.set(d.server.id, next.workspace);
-      tree.set(next);
+      const first = await getBrainWorkspaceTree(d, path, { limit: WORKSPACE_PAGE, query: filter });
+      if (mine !== epoch) return;
+      const next = workspaceListing(first);
+      if (first.workspace) roots.set(d.server.id, first.workspace);
+      if (!filter) {
+        folders.set(workspaceFolderKey(d.server.id, path), next);
+        held.set(next.total);
+      }
+      listing.set(next);
       error.set("");
+      more.set("");
     } catch (failure) {
-      error.set(failureText(failure, props.trail.length ? "Failed to load Brain workspace folder." : "Failed to load Brain workspace."));
+      if (mine === epoch) error.set(failureText(failure, props.trail.length ? "Failed to load Brain workspace folder." : "Failed to load Brain workspace."));
     } finally {
-      busy.set(false);
+      if (mine === epoch) busy.set(false);
     }
   };
-  if (!tree()) void read();
+  // The next page, when the list nears its end; a failed one keeps what is shown and offers Try again at the end.
+  const readMore = async () => {
+    const d = daemon();
+    const shown = listing();
+    if (!d || !shown?.next || more() === "reading") return;
+    const mine = epoch;
+    more.set("reading");
+    try {
+      const page = await getBrainWorkspaceTree(d, path, { limit: WORKSPACE_PAGE, after: shown.next, query: query().trim() });
+      if (mine !== epoch || listing() !== shown) return;
+      const next = appendWorkspacePage(shown, page);
+      if (!query().trim()) folders.set(workspaceFolderKey(d.server.id, path), next);
+      listing.set(next);
+      more.set("");
+    } catch (failure) {
+      if (mine !== epoch) return;
+      moreError.set(failureText(failure, "Failed to load more of this folder."));
+      more.set("failed");
+    }
+  };
+  const filter = (value: string) => {
+    query.set(value);
+    if (typing) clearTimeout(typing);
+    typing = setTimeout(() => void read(), 250);
+  };
+  if (!listing()) void read();
+
+  // Section's card (kit.tsx): the group's radius on a phone, the control's in a window.
+  const size = dense({ phone: { top: "rounded-t-(--radius-group)", bottom: "rounded-b-(--radius-group)" }, window: { top: "rounded-t-(--radius-control)", bottom: "rounded-b-(--radius-control)" } });
+  const row = (item: WorkspaceRow): JSX.Element => {
+    if (item.kind === "heading") {
+      return (
+        <View class="mb-2 mt-6 min-h-[18px] flex-row items-center justify-between px-4">
+          <Caption role="header" inRow text={item.title} />
+          <Text testID={`workspace-count-${item.title.toLowerCase()}`} class="text-caption text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{item.count.toLocaleString("en-US")}</Text>
+        </View>
+      );
+    }
+    const entry = item.entry;
+    // A group of rows on one card: the first rounds its top, the last its bottom and hides its hairline.
+    return (
+      <View class={`overflow-hidden bg-card ${item.first ? size.top : ""} ${item.last ? size.bottom : ""}`}>
+        <View class={item.last ? "-mb-px" : ""}>
+          <Row
+            testID={`workspace-${entry.path}`}
+            title={entry.name}
+            lead={fileLead(entry.kind, entry.path)}
+            value={entry.kind === "directory" || entry.size === undefined ? undefined : formatBytes(entry.size)}
+            chevron={entry.kind === "directory"}
+            accessibilityLabel={brainWorkspaceEntryAccessibilityLabel(entry.kind, entry.name)}
+            selected={entry.kind !== "directory" && props.selected() === entry.path}
+            onPress={() =>
+              entry.kind === "directory"
+                ? props.nav.push({ name: "files-workspace", trail: [...props.trail, entry.path], hostSession: props.hostSession })
+                : props.onOpenFile(entry.path)
+            }
+          />
+        </View>
+      </View>
+    );
+  };
 
   return (
-    <Scroll keyboardShouldPersistTaps="handled" class="flex-1 bg-background" contentClass="px-4 pt-2" contentStyle={{ paddingTop: capsuleScrollTop() ? capsuleScrollTop() + 8 : undefined, paddingBottom: 40 + bottomBarInset() }} refreshing={busy() && !!tree()} onRefresh={() => void read()}
-      onScroll={(e) => props.onTitleAway(e.offset.y > 56)} scrollEventThrottle={64}>
-      <View class="w-full max-w-[680px] self-center">
-        {/* Read with the tree: the workspace's own folder comes with its first answer. */}
-        <DisplayTitle testID="workspace-location" eyebrow={(tree() ? location(path) : "") || undefined} title={props.name} />
-        <>{content()}</>
-      </View>
-    </Scroll>
+    <List keyboardShouldPersistTaps="handled" testID="workspace-rows" class="flex-1 bg-background" each={listing() ? workspaceRows(listing()!) : []} keyExtractor={(item) => item.key}
+      contentStyle={{ paddingHorizontal: 16, paddingTop: capsuleScrollTop() ? capsuleScrollTop() + 8 : 8, paddingBottom: 40 + bottomBarInset() }}
+      refreshing={pulled() && busy()} onRefresh={() => { pulled.set(true); void read().finally(() => pulled.set(false)); }} onLoadMore={() => void readMore()}
+      onScroll={(e) => props.onTitleAway(e.offset.y > 56)} scrollEventThrottle={64}
+      header={<View class="w-full max-w-[680px] self-center">
+          {/* Read with the folder: the workspace's own folder comes with its first answer. */}
+          <DisplayTitle testID="workspace-location" eyebrow={(listing() ? location(path) : "") || undefined} title={props.name} />
+          <If when={held() > FILTER_FROM || query()}><View class="pt-2"><SearchField testID="workspace-filter" placeholder="Filter by name" value={query()} onChange={filter} /></View></If>
+        </View>}
+      empty={<View class="w-full max-w-[680px] self-center">{state()}</View>}
+      footer={<View class="w-full max-w-[680px] self-center">
+          <If when={more() === "reading"}><View testID="workspace-more" class="items-center py-4"><Spinner size={16} tone="soft" label="Loading more" /></View></If>
+          <If when={more() === "failed"}><EmptyState testID="workspace-more-error" icon="alert-circle" title="Couldn't load more of this folder" detail={moreError()} action="Try again" onAction={() => void readMore()} /></If>
+        </View>}>
+      {/* Cells are recycled: the row is read in the JSX, so a cell rebuilds for the row it holds now. */}
+      {(item) => <View class="w-full max-w-[680px] self-center">{row(item())}</View>}
+    </List>
   );
 
-  function content(): JSX.Element {
-    const t = tree();
-    if (!t) {
-      return <If when={error()} else={<EmptyState testID="workspace-loading" busy title="Loading workspace" />}><EmptyState testID="workspace-error" icon="alert-circle" title={error()} action="Try again" onAction={() => void read()} /></If>;
-    }
-    const entries = workspaceFolderEntries(t);
-    // Folders first, a group of rows that push; then the files with their sizes (SPEC §15 File browser).
-    const row = (entry: (typeof entries)[number]) => (
-      <Row
-        testID={`workspace-${entry.path}`}
-        title={entry.name}
-        lead={fileLead(entry.kind, entry.path)}
-        value={entry.kind === "directory" || entry.size === undefined ? undefined : formatBytes(entry.size)}
-        chevron={entry.kind === "directory"}
-        accessibilityLabel={brainWorkspaceEntryAccessibilityLabel(entry.kind, entry.name)}
-        selected={entry.kind !== "directory" && props.selected() === entry.path}
-        onPress={() =>
-          entry.kind === "directory"
-            ? props.nav.push({ name: "files-workspace", trail: [...props.trail, entry.path], hostSession: props.hostSession })
-            : props.onOpenFile(entry.path)
-        }
-      />
-    );
-    const folders = entries.filter((entry) => entry.kind === "directory");
-    const files = entries.filter((entry) => entry.kind !== "directory");
-    return (
-      <View>
-        <If when={folders.length}><Section title="Folders">{folders.map(row)}</Section></If>
-        <If when={files.length}><Section title="Files">{files.map(row)}</Section></If>
-        <If when={!entries.length}><EmptyState testID="workspace-empty" icon="folder-open" title="This folder is empty." /></If>
-      </View>
-    );
+  // Before the first page, after a failed one, or with nothing in it.
+  function state(): JSX.Element {
+    if (error()) return <EmptyState testID="workspace-error" icon="alert-circle" title={props.trail.length ? "Couldn't open this folder" : "Couldn't open Brain's workspace"} detail={error()} action="Try again" onAction={() => void read()} />;
+    if (!listing()) return <EmptyState testID="workspace-loading" busy title="Loading workspace" />;
+    if (query().trim()) return <EmptyState testID="workspace-no-match" icon="search" title="No names match" />;
+    return <EmptyState testID="workspace-empty" icon="folder-open" title="This folder is empty." />;
   }
 }
 

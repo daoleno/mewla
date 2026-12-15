@@ -2,8 +2,10 @@ package brain
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"github.com/daoleno/mewla/daemon/attachment"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,26 +16,46 @@ import (
 )
 
 const (
-	maxWorkspaceEntries   = 2000
-	maxWorkspaceFileBytes = 2 << 20
+	// A folder read without a limit (an app from before paging) comes whole up to this many entries.
+	maxWorkspaceUnpagedEntries = 5000
+	// The most one page of a folder holds, whatever a request asks for.
+	maxWorkspacePageEntries = 1000
+	maxWorkspaceFileBytes   = 2 << 20
 )
 
-func (s *Store) WorkspaceTree(paths ...string) (WorkspaceTree, error) {
-	if s == nil {
-		return WorkspaceTree{}, fmt.Errorf("brain store is not configured")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// WorkspaceFolderRequest names one page of a workspace folder: its entries after
+// After (the Next of the page before; "" from the start) that match Query, at
+// most Limit of them (0: the whole folder, as apps from before paging read it).
+type WorkspaceFolderRequest struct {
+	Path  string
+	Limit int
+	After string
+	Query string
+}
 
-	root := s.WorkspacePath()
-	if err := os.MkdirAll(root, 0o700); err != nil {
-		return WorkspaceTree{}, err
-	}
+// WorkspaceTree lists a whole workspace folder (the root without a path).
+func (s *Store) WorkspaceTree(paths ...string) (WorkspaceTree, error) {
 	path := ""
 	if len(paths) > 0 {
 		path = paths[0]
 	}
-	relativePath, absolutePath, err := s.resolveWorkspacePathLocked(path)
+	return s.WorkspaceFolder(WorkspaceFolderRequest{Path: path})
+}
+
+// WorkspaceFolder lists one level of a workspace folder, a page at a time:
+// folders first, then files, each by name, the order every page shares. Only
+// the names are read for the whole folder; sizes and times only for the page,
+// so a folder of tens of thousands opens as fast as a small one. It reads the
+// disk only, so it never waits on (or holds) the Brain store's lock.
+func (s *Store) WorkspaceFolder(request WorkspaceFolderRequest) (WorkspaceTree, error) {
+	if s == nil {
+		return WorkspaceTree{}, fmt.Errorf("brain store is not configured")
+	}
+	root := s.WorkspacePath()
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return WorkspaceTree{}, err
+	}
+	relativePath, absolutePath, err := s.resolveWorkspacePath(request.Path)
 	if err != nil {
 		return WorkspaceTree{}, err
 	}
@@ -44,16 +66,14 @@ func (s *Store) WorkspaceTree(paths ...string) (WorkspaceTree, error) {
 	if !info.IsDir() {
 		return WorkspaceTree{}, fmt.Errorf("brain workspace path is not a directory: %s", relativePath)
 	}
-	entries, err := s.workspaceEntriesLocked(absolutePath, relativePath)
+	tree, err := workspaceFolderPage(absolutePath, relativePath, request)
 	if err != nil {
 		return WorkspaceTree{}, err
 	}
-	return WorkspaceTree{
-		Workspace:   root,
-		Path:        relativePath,
-		Entries:     entries,
-		GeneratedAt: time.Now().UTC(),
-	}, nil
+	tree.Workspace = root
+	tree.Path = relativePath
+	tree.GeneratedAt = time.Now().UTC()
+	return tree, nil
 }
 
 func (s *Store) ReadWorkspaceFile(path string) (WorkspaceFile, error) {
@@ -63,7 +83,7 @@ func (s *Store) ReadWorkspaceFile(path string) (WorkspaceFile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	relativePath, absolutePath, err := s.resolveWorkspacePathLocked(path)
+	relativePath, absolutePath, err := s.resolveWorkspacePath(path)
 	if err != nil {
 		return WorkspaceFile{}, err
 	}
@@ -117,58 +137,122 @@ func (s *Store) ReadWorkspaceFile(path string) (WorkspaceFile, error) {
 	}, nil
 }
 
-func (s *Store) workspaceEntriesLocked(absolutePath, relativePath string) ([]WorkspaceEntry, error) {
+// workspaceName is one entry of a folder as its listing orders it.
+type workspaceName struct {
+	name  string
+	lower string
+	dir   bool
+	entry os.DirEntry
+}
+
+func (n workspaceName) before(other workspaceName) bool {
+	if n.dir != other.dir {
+		return n.dir
+	}
+	if n.lower != other.lower {
+		return n.lower < other.lower
+	}
+	return n.name < other.name
+}
+
+// workspaceCursor is where a page ended: "d:" or "f:" and the last entry's name.
+// It is a position, not an entry: entries deleted or added since keep the next
+// page exact (nothing skipped, nothing twice).
+func workspaceCursor(name workspaceName) string {
+	if name.dir {
+		return "d:" + name.name
+	}
+	return "f:" + name.name
+}
+
+func parseWorkspaceCursor(cursor string) (workspaceName, bool) {
+	kind, rest, ok := strings.Cut(cursor, ":")
+	if !ok || (kind != "d" && kind != "f") {
+		return workspaceName{}, false
+	}
+	return workspaceName{name: rest, lower: strings.ToLower(rest), dir: kind == "d"}, true
+}
+
+func workspaceFolderPage(absolutePath, relativePath string, request WorkspaceFolderRequest) (WorkspaceTree, error) {
 	rawEntries, err := os.ReadDir(absolutePath)
 	if err != nil {
-		return nil, fmt.Errorf("list brain workspace path: %w", err)
+		return WorkspaceTree{}, fmt.Errorf("list brain workspace path: %w", err)
 	}
-
-	entries := make([]WorkspaceEntry, 0, len(rawEntries))
+	query := strings.ToLower(strings.TrimSpace(request.Query))
+	names := make([]workspaceName, 0, len(rawEntries))
+	folders := 0
 	for _, entry := range rawEntries {
-		if len(entries) >= maxWorkspaceEntries {
-			return nil, fmt.Errorf("brain workspace contains too many entries to display")
-		}
 		if entry.Type()&os.ModeSymlink != 0 {
 			continue
 		}
+		lower := strings.ToLower(entry.Name())
+		if query != "" && !strings.Contains(lower, query) {
+			continue
+		}
+		name := workspaceName{name: entry.Name(), lower: lower, dir: entry.IsDir(), entry: entry}
+		if name.dir {
+			folders++
+		}
+		names = append(names, name)
+	}
+	sort.Slice(names, func(left, right int) bool { return names[left].before(names[right]) })
 
-		name := entry.Name()
-		entryPath := name
+	tree := WorkspaceTree{Total: len(names), Folders: folders}
+	limit := request.Limit
+	if limit <= 0 {
+		if len(names) > maxWorkspaceUnpagedEntries {
+			return WorkspaceTree{}, fmt.Errorf("This folder holds %d items, more than this version of Mewla can show. Update the app to browse it.", len(names))
+		}
+		limit = len(names)
+	} else if limit > maxWorkspacePageEntries {
+		limit = maxWorkspacePageEntries
+	}
+	start := 0
+	if request.After != "" {
+		after, ok := parseWorkspaceCursor(request.After)
+		if !ok {
+			return WorkspaceTree{}, fmt.Errorf("brain workspace page cursor is not valid: %q", request.After)
+		}
+		start = sort.Search(len(names), func(index int) bool { return after.before(names[index]) })
+	}
+
+	tree.Entries = make([]WorkspaceEntry, 0, min(limit, len(names)-start))
+	index := start
+	for ; index < len(names) && len(tree.Entries) < limit; index++ {
+		name := names[index]
+		entryPath := name.name
 		if relativePath != "" {
-			entryPath = relativePath + "/" + name
+			entryPath = relativePath + "/" + entryPath
 		}
 		entryPath = filepath.ToSlash(entryPath)
-
-		info, err := entry.Info()
+		info, err := name.entry.Info()
 		if err != nil {
-			return nil, fmt.Errorf("inspect brain workspace path %s: %w", entryPath, err)
+			if errors.Is(err, fs.ErrNotExist) {
+				// Gone since the folder was read: there is nothing to open.
+				continue
+			}
+			return WorkspaceTree{}, fmt.Errorf("inspect brain workspace path %s: %w", entryPath, err)
 		}
-
 		item := WorkspaceEntry{
-			Name:       name,
+			Name:       name.name,
 			Path:       entryPath,
 			Kind:       "file",
 			Size:       info.Size(),
 			ModifiedAt: info.ModTime().UTC(),
 		}
-		if entry.IsDir() {
+		if name.dir {
 			item.Kind = "directory"
 			item.Size = 0
 		}
-		entries = append(entries, item)
+		tree.Entries = append(tree.Entries, item)
 	}
-
-	sort.Slice(entries, func(left, right int) bool {
-		if entries[left].Kind != entries[right].Kind {
-			return entries[left].Kind == "directory"
-		}
-		return strings.ToLower(entries[left].Name) < strings.ToLower(entries[right].Name)
-	})
-
-	return entries, nil
+	if index < len(names) {
+		tree.Next = workspaceCursor(names[index-1])
+	}
+	return tree, nil
 }
 
-func (s *Store) resolveWorkspacePathLocked(rawPath string) (relativePath string, absolutePath string, err error) {
+func (s *Store) resolveWorkspacePath(rawPath string) (relativePath string, absolutePath string, err error) {
 	root := filepath.Clean(s.WorkspacePath())
 	trimmed := strings.TrimSpace(rawPath)
 	if trimmed == "" || trimmed == "." || trimmed == "/" {

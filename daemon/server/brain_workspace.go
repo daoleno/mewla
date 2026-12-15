@@ -1,13 +1,16 @@
 package server
 
-import "github.com/gorilla/websocket"
+import (
+	"github.com/daoleno/mewla/daemon/brain"
+	"github.com/gorilla/websocket"
+)
 
 func (s *Server) handleBrainWorkspaceTree(conn *websocket.Conn, raw clientMessage) {
 	if s.brain == nil {
 		s.sendErrorWithRequestID(conn, raw.RequestID, "brain_unavailable", "Brain is not configured")
 		return
 	}
-	tree, err := s.brain.WorkspaceTree(raw.Path)
+	tree, err := s.brain.WorkspaceFolder(brain.WorkspaceFolderRequest{Path: raw.Path, Limit: raw.Limit, After: raw.WorkspaceAfter, Query: raw.WorkspaceFilter})
 	if err != nil {
 		s.sendErrorWithRequestID(conn, raw.RequestID, "brain_workspace_tree_failed", err.Error())
 		return

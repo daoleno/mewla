@@ -50,6 +50,23 @@ describe("New session fits the window (iPhone Duo, 11-14)", () => {
   }, 30_000);
 });
 
+describe("Other folder…", () => {
+  test("a folder of 3,000 folders opens at once with only the rows near the screen made, and a tap lists the one tapped", async () => {
+    const entries = Array.from({ length: 3000 }, (_, i) => ({ name: `run-${String(i).padStart(4, "0")}`, path: `/home/me/worklog/run-${String(i).padStart(4, "0")}` }));
+    const app = await open(APP, { host: phoneHost({ brain: {}, replies: { list_dir: { type: "dir_list", path: "/home/me/worklog", entries } } }), storage: paired, platform: "ios", width: 390, height: 844 });
+    await app.host.send("links.open", { url: "mewla://sessions" });
+    await app.waitFor("id:tray-new", { timeout: 10_000 });
+    await app.press("id:tray-new");
+    await app.waitFor("id:new-pick-dir", { timeout: 10_000 });
+    await app.press("id:new-pick-dir");
+    await app.waitFor("text:run-0000");
+    expect(app.count("id:dir-entry")).toBeLessThan(100);
+    expect(app.shows("text:run-2999")).toBe(false);
+    await app.press("text:run-0001");
+    await app.waitUntil(() => framesOf(app.host.posts(), "list_dir").some((frame) => frame.cwd === "/home/me/worklog/run-0001"));
+  }, 30_000);
+});
+
 describe("Up a folder", () => {
   test("on a Windows computer it goes up to the drive and stops there", () => {
     // Up did nothing on Windows: it only knew '/' (VM 11-16, the picker held at C:\Users\mtwo\cxproj).

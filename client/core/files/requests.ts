@@ -40,8 +40,13 @@ export async function getSessionFileText(daemon: Daemon, request: SessionFileReq
   return normalizeSessionFileText(frame.text);
 }
 
-export async function getBrainWorkspaceTree(daemon: Daemon, path = ""): Promise<BrainWorkspaceTree> {
-  const frame = await codedRequest<{ workspace_tree?: unknown }>(daemon, "brain_workspace_tree", { path }, {
+/** One page of a workspace folder: `limit` entries after the cursor `after` (the page before's `next`) whose names hold `query`. */
+export async function getBrainWorkspaceTree(daemon: Daemon, path = "", page: { limit?: number; after?: string; query?: string } = {}): Promise<BrainWorkspaceTree> {
+  const body: Record<string, unknown> = { path };
+  if (page.limit) body.limit = page.limit;
+  if (page.after) body.page_after = page.after;
+  if (page.query) body.name_filter = page.query;
+  const frame = await codedRequest<{ workspace_tree?: unknown }>(daemon, "brain_workspace_tree", body, {
     reply: "brain_workspace_tree",
     timeoutMs: 15_000,
     timeout: "Timed out while loading Brain workspace.",

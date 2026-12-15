@@ -83,7 +83,7 @@ func TestWorkspaceTreeDoesNotRecursivelyLoadLargeFolders(t *testing.T) {
 	if err := os.MkdirAll(crowded, 0o700); err != nil {
 		t.Fatalf("create crowded directory: %v", err)
 	}
-	for index := 0; index <= maxWorkspaceEntries; index++ {
+	for index := 0; index <= maxWorkspaceUnpagedEntries; index++ {
 		name := filepath.Join(crowded, fmt.Sprintf("file-%04d.md", index))
 		if err := os.WriteFile(name, nil, 0o600); err != nil {
 			t.Fatalf("write crowded file %d: %v", index, err)
@@ -96,6 +96,161 @@ func TestWorkspaceTreeDoesNotRecursivelyLoadLargeFolders(t *testing.T) {
 	}
 	if !workspaceTreeHasDirectory(tree.Entries, "crowded") {
 		t.Fatal("WorkspaceTree() missing crowded directory")
+	}
+}
+
+// A folder of 20,000 (the owner's worklog held 4,037 and would not open: the
+// listing refused anything over 2,000) comes a page at a time, folders first,
+// every entry exactly once, and an entry added or removed between pages never
+// makes one skipped or shown twice.
+func TestWorkspaceFolderPagesAHugeFolder(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore() error = %v", err)
+	}
+	huge := filepath.Join(store.WorkspacePath(), "huge")
+	want := map[string]bool{}
+	for index := 0; index < 20000; index++ {
+		if index%10 == 0 {
+			name := fmt.Sprintf("Run-%05d", index)
+			if err := os.MkdirAll(filepath.Join(huge, name), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			want["huge/"+name] = true
+			continue
+		}
+		name := fmt.Sprintf("note-%05d.md", index)
+		if err := os.WriteFile(filepath.Join(huge, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		want["huge/"+name] = true
+	}
+
+	seen := map[string]bool{}
+	var order []WorkspaceEntry
+	after := ""
+	for page := 0; ; page++ {
+		tree, err := store.WorkspaceFolder(WorkspaceFolderRequest{Path: "huge", Limit: 200, After: after})
+		if err != nil {
+			t.Fatalf("page %d: %v", page, err)
+		}
+		if page == 0 {
+			if tree.Total != 20000 || tree.Folders != 2000 {
+				t.Fatalf("first page total=%d folders=%d, want 20000 and 2000", tree.Total, tree.Folders)
+			}
+			if len(tree.Entries) != 200 {
+				t.Fatalf("first page holds %d entries, want 200", len(tree.Entries))
+			}
+		}
+		if page == 3 {
+			// Between pages: one folder ahead appears, one ahead goes, one already shown goes.
+			if err := os.MkdirAll(filepath.Join(huge, "Run-99999-late"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			want["huge/Run-99999-late"] = true
+			if err := os.Remove(filepath.Join(huge, "Run-19990")); err != nil {
+				t.Fatal(err)
+			}
+			delete(want, "huge/Run-19990")
+			if err := os.Remove(filepath.Join(huge, "Run-00000")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, entry := range tree.Entries {
+			if seen[entry.Path] {
+				t.Fatalf("page %d shows %s again", page, entry.Path)
+			}
+			seen[entry.Path] = true
+			order = append(order, entry)
+		}
+		if tree.Next == "" {
+			break
+		}
+		after = tree.Next
+		if page > 200 {
+			t.Fatal("pages never end")
+		}
+	}
+	for path := range want {
+		if !seen[path] && path != "huge/Run-00000" {
+			t.Fatalf("never shown: %s", path)
+		}
+	}
+	for index := 1; index < len(order); index++ {
+		previous, current := order[index-1], order[index]
+		if previous.Kind != "directory" && current.Kind == "directory" {
+			t.Fatalf("folder %s comes after file %s", current.Path, previous.Path)
+		}
+		if previous.Kind == current.Kind && strings.ToLower(previous.Name) > strings.ToLower(current.Name) {
+			t.Fatalf("%s comes after %s", current.Name, previous.Name)
+		}
+	}
+	if order[0].Kind != "directory" || order[len(order)-1].Kind != "file" || order[0].ModifiedAt.IsZero() {
+		t.Fatalf("first %+v, last %+v", order[0], order[len(order)-1])
+	}
+}
+
+func TestWorkspaceFolderQueryMatchesNamesAcrossPages(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore() error = %v", err)
+	}
+	folder := filepath.Join(store.WorkspacePath(), "logs")
+	for index := 0; index < 3000; index++ {
+		name := fmt.Sprintf("mewla-run-%04d", index)
+		if index%3 == 0 {
+			name = fmt.Sprintf("other-%04d", index)
+		}
+		if err := os.MkdirAll(filepath.Join(folder, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tree, err := store.WorkspaceFolder(WorkspaceFolderRequest{Path: "logs", Limit: 50, Query: " RUN-01 "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// mewla-run-0100..0199 less every third index.
+	if tree.Total != 67 || tree.Folders != 67 || len(tree.Entries) != 50 || tree.Next == "" {
+		t.Fatalf("total=%d folders=%d entries=%d next=%q", tree.Total, tree.Folders, len(tree.Entries), tree.Next)
+	}
+	rest, err := store.WorkspaceFolder(WorkspaceFolderRequest{Path: "logs", Limit: 50, Query: "run-01", After: tree.Next})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rest.Entries) != 17 || rest.Next != "" || !strings.Contains(rest.Entries[0].Name, "run-01") {
+		t.Fatalf("second page: %d entries, next %q", len(rest.Entries), rest.Next)
+	}
+	if _, err := store.WorkspaceFolder(WorkspaceFolderRequest{Path: "logs", Limit: 50, After: "nonsense"}); err == nil {
+		t.Fatal("a cursor that is not one was taken")
+	}
+}
+
+// An app from before paging asks without a limit: the whole folder, up to what it can show; above that a reason it can act on.
+func TestWorkspaceFolderUnpagedRequestFromAnOlderApp(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore() error = %v", err)
+	}
+	folder := filepath.Join(store.WorkspacePath(), "worklog")
+	for index := 0; index < 4037; index++ {
+		if err := os.MkdirAll(filepath.Join(folder, fmt.Sprintf("work-%04d", index)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tree, err := store.WorkspaceTree("worklog")
+	if err != nil {
+		t.Fatalf("a 4,037-entry worklog: %v", err)
+	}
+	if len(tree.Entries) < 4037 || tree.Next != "" {
+		t.Fatalf("%d entries, next %q", len(tree.Entries), tree.Next)
+	}
+	for index := 4037; index <= maxWorkspaceUnpagedEntries; index++ {
+		if err := os.MkdirAll(filepath.Join(folder, fmt.Sprintf("work-%04d", index)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.WorkspaceTree("worklog"); err == nil || !strings.Contains(err.Error(), "Update the app") {
+		t.Fatalf("over the unpaged cap: %v", err)
 	}
 }
 

@@ -153,10 +153,16 @@ type HousekeepingReport struct {
 }
 
 type WorkspaceTree struct {
-	Workspace   string           `json:"workspace,omitempty"`
-	Path        string           `json:"path,omitempty"`
-	Entries     []WorkspaceEntry `json:"entries"`
-	GeneratedAt time.Time        `json:"generated_at"`
+	Workspace string           `json:"workspace,omitempty"`
+	Path      string           `json:"path,omitempty"`
+	Entries   []WorkspaceEntry `json:"entries"`
+	// Total is how many entries the folder holds (matching the request's
+	// query), Folders how many of them are folders: entries come folders first.
+	Total   int `json:"total"`
+	Folders int `json:"folders"`
+	// Next asks for the page after this one; empty when this page ends the folder.
+	Next        string    `json:"next,omitempty"`
+	GeneratedAt time.Time `json:"generated_at"`
 }
 
 type WorkspaceEntry struct {

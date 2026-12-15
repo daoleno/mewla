@@ -584,6 +584,8 @@ type clientMessage struct {
 	Attachments        []attachment.File                      `json:"attachments"`
 	Generation         int64                                  `json:"generation"`
 	Limit              int                                    `json:"limit"`
+	WorkspaceAfter     string                                 `json:"page_after,omitempty"`  // brain_workspace_tree's cursor; not "after": brain_history_page's is a number
+	WorkspaceFilter    string                                 `json:"name_filter,omitempty"` // brain_workspace_tree: only the names holding it
 	Operation          string                                 `json:"operation"`
 	Scope              string                                 `json:"scope"`
 	SkillAgents        []string                               `json:"agents"`

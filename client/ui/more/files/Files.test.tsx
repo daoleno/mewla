@@ -550,17 +550,103 @@ describe("Brain workspace", () => {
     expect(app.texts()).toContain("Brain isn't running, so this file can't be played yet.");
   });
 
+  // As daemon/brain/workspace.go pages a folder: folders first, then files, a cursor after each page. Pages of 20 here
+  // (a page is what the computer sends; the app follows `next`), so a few short drags reach the next one.
+  const worklog = (asked: Asked[], fail: () => boolean) => {
+    const all = [
+      ...Array.from({ length: 2112 }, (_, i) => ({ name: `run-${String(i).padStart(4, "0")}`, path: `worklog/run-${String(i).padStart(4, "0")}`, kind: "directory" })),
+      ...Array.from({ length: 1925 }, (_, i) => ({ name: `note-${String(i).padStart(4, "0")}.md`, path: `worklog/note-${String(i).padStart(4, "0")}.md`, kind: "file", size: 120 })),
+    ];
+    const cursor = (entry: { kind: string; name: string }) => `${entry.kind === "directory" ? "d" : "f"}:${entry.name}`;
+    return {
+      ...secureStore(),
+      "app.daemon": ({ type, body }: Asked) => {
+        if (type !== "brain_workspace_tree") return { error: `unexpected ${type}` };
+        asked.push({ type, body });
+        if (fail()) return { error: "list brain workspace path: open /home/me/brain/worklog: too many open files" };
+        const query = String(body.name_filter ?? "").toLowerCase();
+        const matching = all.filter((entry) => entry.name.includes(query));
+        const start = body.page_after ? matching.findIndex((entry) => cursor(entry) === body.page_after) + 1 : 0;
+        const entries = matching.slice(start, start + Math.min(20, Number(body.limit)));
+        const more = start + entries.length < matching.length;
+        return { reply: "brain_workspace_tree", workspace_tree: { workspace: "/home/me/brain", path: "worklog", entries, total: matching.length, folders: matching.filter((entry) => entry.kind === "directory").length, next: more ? cursor(entries.at(-1)!) : undefined } };
+      },
+    };
+  };
+
+  test("a folder of 4,037 (the owner's worklog, which would not open) shows its first page and reads the rest as it scrolls; a failed page keeps what is shown", async () => {
+    const asked: Asked[] = [];
+    let failing = false;
+    const app = await open(HARNESS, { host: { params: { page: { name: "files-workspace", trail: ["worklog"] } }, handlers: worklog(asked, () => failing) } });
+    await app.waitFor("id:workspace-worklog/run-0000");
+    expect(asked[0]!.body).toEqual({ path: "worklog", limit: 200 });
+    expect(app.texts()).toContain("2,112");
+    // Only rows near the screen are made: the folder's end is not.
+    expect(app.shows("id:workspace-worklog/note-1924.md")).toBe(false);
+    // Scrolling down reads the next page, after the last one shown.
+    for (let i = 0; i < 6 && asked.length < 3; i++) await app.scroll("id:workspace-rows", 1200);
+    expect(asked[1]!.body).toEqual({ path: "worklog", limit: 200, page_after: "d:run-0019" });
+    expect(asked[2]!.body).toEqual({ path: "worklog", limit: 200, page_after: "d:run-0039" });
+    // A page that fails keeps what is shown and offers Try again at the end.
+    failing = true;
+    for (let i = 0; i < 6 && !app.shows("id:workspace-more-error"); i++) await app.scroll("id:workspace-rows", 1200);
+    await app.waitFor("id:workspace-more-error");
+    expect(app.texts()).toContain("list brain workspace path: open /home/me/brain/worklog: too many open files");
+    expect(app.count("id:workspace-worklog/run-0000") + app.count("id:workspace-worklog/run-0050")).toBeGreaterThan(0);
+    failing = false;
+    const failed = asked.at(-1)!.body;
+    await app.press("id:workspace-more-error-action");
+    await app.waitUntil(() => !app.shows("id:workspace-more-error") && asked.length > 0 && asked.at(-1)!.body !== failed);
+    expect(asked.at(-1)!.body).toEqual(failed);
+  });
+
+  test("a big folder filters by name on the computer, from its first page", async () => {
+    const asked: Asked[] = [];
+    const app = await open(HARNESS, { host: { params: { page: { name: "files-workspace", trail: ["worklog"] } }, handlers: worklog(asked, () => false) } });
+    await app.waitFor("id:workspace-worklog/run-0000");
+    await app.type("id:workspace-filter", "note-19");
+    await app.waitFor("id:workspace-worklog/note-1900.md");
+    expect(asked.find((a) => a.body.name_filter)!.body).toEqual({ path: "worklog", limit: 200, name_filter: "note-19" });
+    expect(app.shows("id:workspace-worklog/run-0000")).toBe(false);
+    expect(app.texts()).not.toContain("Folders");
+    await app.type("id:workspace-filter", "nothing like it");
+    await app.waitFor("id:workspace-no-match");
+  });
+
+  test("a folder that cannot be read says why and reads it again on Try again", async () => {
+    let fail = true;
+    const app = await open(HARNESS, {
+      host: {
+        params: { page: { name: "files-workspace", trail: ["worklog"] } },
+        handlers: {
+          ...secureStore(),
+          "app.daemon": ({ type }: Asked) => {
+            if (type !== "brain_workspace_tree") return { error: `unexpected ${type}` };
+            if (fail) return { error: "list brain workspace path: open /home/me/brain/worklog: permission denied" };
+            return { reply: "brain_workspace_tree", workspace_tree: { workspace: "/home/me/brain", path: "worklog", total: 1, folders: 0, entries: [{ name: "a.md", path: "worklog/a.md", kind: "file" }] } };
+          },
+        },
+      },
+    });
+    await app.waitFor("id:workspace-error");
+    expect(app.texts()).toContain("Couldn't open this folder");
+    expect(app.texts()).toContain("list brain workspace path: open /home/me/brain/worklog: permission denied");
+    fail = false;
+    await app.press("id:workspace-error-action");
+    await app.waitFor("id:workspace-worklog/a.md");
+  });
+
   test("folders come first, each folder is read by its own path (the daemon lists one level), and a folder read once is not read again", async () => {
     const asked: Asked[] = [];
     // As daemon/brain/workspace.go answers: one level per path, `children` never filled.
     const folders: Record<string, unknown[]> = {
       "": [
-        { name: "plan.md", path: "plan.md", kind: "file" },
         { name: "notes", path: "notes", kind: "directory" },
+        { name: "plan.md", path: "plan.md", kind: "file" },
       ],
       notes: [
-        { name: "today.txt", path: "notes/today.txt", kind: "file" },
         { name: "old", path: "notes/old", kind: "directory" },
+        { name: "today.txt", path: "notes/today.txt", kind: "file" },
       ],
       "notes/old": [],
     };
@@ -587,7 +673,7 @@ describe("Brain workspace", () => {
     await app.press("id:workspace-notes");
     await app.waitFor("id:workspace-notes/today.txt");
     expect(app.shows("id:workspace-empty")).toBe(false);
-    expect(asked.filter((a) => a.type === "brain_workspace_tree").map((a) => a.body)).toEqual([{ path: "" }, { path: "notes" }]);
+    expect(asked.filter((a) => a.type === "brain_workspace_tree").map((a) => a.body)).toEqual([{ path: "", limit: 200 }, { path: "notes", limit: 200 }]);
     // A folder with nothing in it says so.
     await app.press("id:workspace-notes/old");
     await app.waitFor("id:workspace-empty");
