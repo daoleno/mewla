@@ -243,6 +243,9 @@ function ChoiceBody(props: { card: Card; choice: ConversationChoice; connected: 
     </View>
   );
   const many = choice.questions.length > 1 || choice.questions.some((q) => q.multi_select);
+  // A listed row is the answer and goes on by itself; typing in Other has no such moment, so the step it is on shows its
+  // way on (Review, or Next) the same as a many-question card does, never only Later (owner 12-15, one single-select).
+  const typing = () => step() < review && Boolean(draft()[step()]?.otherActive);
   return (
     <View class="gap-3">
       <If when={step() === review} else={<>{choice.questions.map((_, i) => (<If when={step() === i}><Question index={i} /></If>))}</>}><Review /></If>
@@ -253,8 +256,8 @@ function ChoiceBody(props: { card: Card; choice: ConversationChoice; connected: 
           <Text class={`${S.label} font-semibold`}>{props.openLabel}</Text>
         </Button>
       </If>
-      <If when={many || step() === review}><View class="flex-row items-center justify-between">
-          <Button style={PRESS} activeStyle={PRESSED} onPress={() => step.set(Math.max(0, step() - 1))} disabled={step() === 0} class="min-h-[44px] justify-center px-1 disabled:opacity-40 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
+      <If when={many || typing() || step() === review}><View class="flex-row items-center justify-between">
+          <Button style={PRESS} activeStyle={PRESSED} testID="choice-back" onPress={() => step.set(Math.max(0, step() - 1))} disabled={step() === 0} class="min-h-[44px] justify-center px-1 disabled:opacity-40 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
             <Text class="text-body text-muted-foreground">Back</Text>
           </Button>
           <If when={step() === review} else={<Button style={PRESS} activeStyle={PRESSED} testID="choice-next" onPress={() => step.set(nextChoiceStep(choice, step()))} disabled={!choiceQuestionAnswered(choice.questions[step()]!, draft()[step()]!)}

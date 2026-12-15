@@ -6,7 +6,7 @@
       "highlights": [],
       "fixes": [
         "AWS: a refused portal says why, asks again; slow computers install; big orgs connect once approved.",
-        "Claude's questions answer from Chat again, Other included; a message sent meanwhile says why.",
+        "Claude's questions answer from Chat, a lone question's Other too; a message sent meanwhile says why.",
         "Big Brain workspace folders open at once and load as you scroll, with a filter by name."
       ]
     },

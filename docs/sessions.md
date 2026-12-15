@@ -108,7 +108,7 @@ cannot turn into a card leaves the Session on its Terminal, to answer there.
 
 - **Claude's questions** come one at a time. Tap an option to move on; with
   **Choose any**, tick several and tap **Next**. **Other…** takes your own
-  words. **Review** lists every answer; tap one to change it, then **Submit**.
+  words, then **Next** (or **Review**, on the last question). **Review** lists every answer; tap one to change it, then **Submit**.
   Mewla answers by pressing keys in the terminal, so it must see the whole
   question: if sending says the window is too short, close the keyboard or
   make the window taller and send again.
