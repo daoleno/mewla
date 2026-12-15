@@ -514,35 +514,3 @@ func TestConsecutiveNewChatsEachBindTheirOwnThread(t *testing.T) {
 		t.Fatal("the earlier chat's reply reached the new chat")
 	}
 }
-
-// A Host that ended after announcing its thread but before the thread's first
-// turn left nothing to resume: it starts fresh. Once Codex wrote the thread,
-// the same identity resumes.
-func TestCodexHostThreadNeverWrittenIsNotResumed(t *testing.T) {
-	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", home)
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	service := newTestService(t, store, nil, nil)
-	native := "01a279f5-0000-7000-8000-00000000beef"
-	path := filepath.Join(home, ".codex", "sessions", "2026", "12", "15", "rollout-2026-12-15T21-47-24-"+native+".jsonl")
-	host := HostSession{ID: "mh-gone", ExecutorID: "codex", ProviderSessionID: native, TranscriptPath: path, ProviderDataRoot: home}
-	executor := work.WorkerExecutor{ID: "codex", Command: "codex", Provider: work.WorkerProviderCodex}
-	if token, known, resumable := service.hostProviderResumeToken(host, executor); !known || resumable || token != native {
-		t.Fatalf("never-written thread: token=%q known=%v resumable=%v", token, known, resumable)
-	}
-	writeRigRollout(t, path, native, store.WorkspacePath(), time.Now().UTC(), nil)
-	if token, known, resumable := service.hostProviderResumeToken(host, executor); !known || !resumable || token != native {
-		t.Fatalf("written thread: token=%q known=%v resumable=%v", token, known, resumable)
-	}
-	// An id alone (no recorded rollout) keeps resuming by id, as before.
-	host.TranscriptPath = ""
-	if _, _, resumable := service.hostProviderResumeToken(host, executor); !resumable {
-		t.Fatal("an id without a recorded rollout must still resume")
-	}
-}

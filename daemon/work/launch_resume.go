@@ -156,22 +156,6 @@ func CodexSessionIDFromRolloutPath(path string) string {
 	return sessionIDFromCodexRolloutPath(path)
 }
 
-// CodexThreadNeverWritten reports a Codex thread that was announced but has
-// nothing for `codex resume` to load: its recorded rollout is not on disk and
-// Codex's thread database has no row for it (Codex writes both at the
-// thread's first turn). A thread with either one is not judged here.
-func CodexThreadNeverWritten(sessionID, path, dataRoot string) bool {
-	sessionID, path = strings.TrimSpace(sessionID), strings.TrimSpace(path)
-	if sessionID == "" || path == "" {
-		return false
-	}
-	if _, err := os.Stat(path); err == nil || !os.IsNotExist(err) {
-		return false
-	}
-	_, found, err := lookupCodexThreadByIDInRoot(sessionID, firstNonEmpty(strings.TrimSpace(dataRoot), dataRootForPath(path, nil)))
-	return err == nil && !found
-}
-
 func normalizeResumeProvider(provider, command string) string {
 	provider = strings.TrimSpace(provider)
 	if provider == "" || provider == WorkerProviderCustom {
