@@ -296,7 +296,7 @@ progress{width:calc(100% - 55px);height:10px;accent-color:var(--button)}
 .mpage .trial{display:inline-block;margin:0;padding:3px 11px;border-radius:99px;background:#e4edff;color:#204997;font-weight:700;font-size:12.5px}
 .mpage .mtxt{margin:10px 0 0;font-size:13px;color:#555}
 .mbtn{display:inline-block;margin-top:14px;padding:9px 20px;border-radius:99px;background:#204997;color:#fff;font-weight:600;font-size:14px}
-.cursor{position:absolute;left:94px;top:179px;width:17px;filter:drop-shadow(0 1px 1px #0005)}
+.cursor{position:absolute;left:110px;top:188px;width:17px;filter:drop-shadow(0 1px 1px #0005)}
 .dock{position:absolute;left:50%;bottom:9px;display:flex;gap:7px;padding:6px 8px;transform:translateX(-50%);border-radius:18px;background:#ffffff59;border:1px solid #ffffff80;backdrop-filter:blur(10px)}
 .dock i{display:grid;place-items:center;width:38px;height:38px;border-radius:10px;font-style:normal;overflow:hidden}
 .dock .d1{background:linear-gradient(90deg,#5bb8ff 50%,#f4f7fb 50%)}
