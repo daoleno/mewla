@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.4.85",
+      "date": "2026-12-16",
+      "highlights": [],
+      "fixes": [
+        "Codex steps in Chat say what they did, such as Read README.md or Edit src/cart.ts.",
+        "Identical steps in a row show once with a count, such as Run code ×2.",
+        "A run's failure count stays in view on a narrow phone screen."
+      ]
+    },
+    {
       "version": "0.4.84",
       "date": "2026-12-15",
       "highlights": [],

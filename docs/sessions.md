@@ -55,8 +55,13 @@ per Session. What you type in either goes to the same terminal. A Session
 blocked on a prompt the chat cannot answer opens on the Terminal by itself.
 
 - **Chat** is the conversation: messages, tool calls, plans and pictures. A
-  run of finished calls folds into one line ("Ran 4 commands, read 1 file");
-  tap it for the steps. On Claude, tap a subagent to see its calls. Chat is
+  run of finished calls folds into one line ("Ran 4 commands, read 1 file"),
+  with how many failed; tap it for the steps. Each step says what it did to
+  what ("Read README.md", "Edit src/cart.ts +2 −1"); the same step repeated
+  shows once with a count ("Run code ×2"). Codex's steps are what Codex
+  recorded it ran, including the commands a stored helper ran; code it ran
+  without a recorded command is "Run code", and its source is never shown.
+  On Claude, tap a subagent to see its calls. Chat is
   available for Claude, Codex, Grok, Pi and OpenCode. A Codex or Pi reply
   appears while it is written; a Codex you started yourself in a shell shows
   each reply once it is finished (start it from Mewla for the live text).
