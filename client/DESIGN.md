@@ -719,20 +719,20 @@ changes that the service must approve all call it.
 
 ## Terminal
 
-The grid sits on the app canvas: paper `#FBFAF7` with ink text in light, the
-landing's `#141210` with `#E9E4DB` in dark. The cursor is ink (the accent)
-and selection is the Running blue (`constants/terminalThemes.ts`). The 16
-ANSI colours are warm-tuned for TUIs and tested in `terminalThemes.test.ts`:
+The grid sits in the terminal group on the card (`card`: `#FFFFFF` light, `#1C1D20` dark; Mewla for Mac on
+`background`), ink text, an ink cursor and an ink wash at 20 % for selection (`ui/terminal/TerminalPane.tsx`).
+The 16 ANSI colours are warm-tuned for TUIs; light "white" is a stone grey and light bright black (8) is the
+`faint` grey `#A6A9B0`, a light panel where a program asks for a band in it (Codex's message).
 
-- every normal colour reads at 4.5:1 on its canvas and every bright one at
-  3:1 (dark "black" is a background by convention);
-- light "white" is a stone grey, as in most light terminal themes, so text a
-  program prints in white stays legible on paper;
-- red is a crimson at OKLab ΔE > 0.075 from the seal and its text, so a
-  deleted line never reads as "Needs you".
+Light is a page to read for hours, and many programs pick their colours for a dark terminal (Claude Code's dark
+theme: a pick at 1.9:1 on white, notes at 2.9:1). So on a light background the cell packer
+(`client/native/terminal/TerminalVt.cpp`) draws any text under 4.5:1 against its cell darker in OKLab, its hue and
+colourfulness kept, only as far as 4.5:1: a pale pick becomes a clear blue, grey notes and faint text a readable grey
+(still lighter than ink), ink on a dark band light. Backgrounds stay the program's, text a program hid in its own
+background stays hidden, and a dark theme draws every colour as given (`scripts/tests/terminal_vt_contrast.cpp`).
 
-Every renderer (libghostty-vt on the phones and, as WebAssembly, on the web) reads the same palette, and
-chat code, inline code and git diffs inherit it.
+Every renderer (libghostty-vt on Android, iOS and the Mac, and as WebAssembly on the web) packs cells with the same
+code and reads the same palette.
 
 ## The pet
 

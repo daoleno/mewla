@@ -61,7 +61,9 @@ blocked on a prompt the chat cannot answer opens on the Terminal by itself.
   appears while it is written; a Codex you started yourself in a shell shows
   each reply once it is finished (start it from Mewla for the live text).
 - **Terminal** is the live terminal, for any command. Tap a link to open it in
-  the browser, or a file path to preview the file.
+  the browser, or a file path to preview the file. In light mode, text a
+  program coloured for a dark terminal (pale picks, grey notes, faint hints) is
+  drawn just dark enough to read; in dark mode colours are as the program gave them.
 
 A Session that ends while you are in it keeps its chat and your unsent draft;
 the header reads **Ended**.

@@ -3,7 +3,20 @@
     {
       "version": "0.4.82",
       "date": "2026-12-15",
-      "highlights": [],
+      "highlights": [
+        {
+          "id": "0.4.82-terminal-light",
+          "title": "Fixed: a Terminal you can read",
+          "line": "Light mode: pale and faint Terminal text now reads clearly; a picked option stands out.",
+          "media": {
+            "scene": "terminal-light"
+          },
+          "try": {
+            "kind": "open",
+            "target": "sessions"
+          }
+        }
+      ],
       "fixes": [
         "AWS: a refused portal says why, asks again; slow computers install; big orgs connect once approved.",
         "Claude's questions answer from Chat, a lone question's Other too; a message sent meanwhile says why.",

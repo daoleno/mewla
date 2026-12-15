@@ -1525,6 +1525,35 @@ function ComputersYes() {
   );
 }
 
+/**
+ * A light Terminal under a question a program drew for a dark one (Claude Code's dark theme): its picked option and
+ * notes pale on white, then as the packer draws them now (client/native/terminal/TerminalVt.cpp), at 4.5:1 with their
+ * hue: the pick a clear blue, the notes a readable grey. Drawn light in either theme: it is the light Terminal.
+ */
+function TerminalLight() {
+  const before = loop([{ offset: 0, opacity: 1 }, { offset: 0.36, opacity: 1 }, { offset: 0.46, opacity: 0 }, { offset: 0.94, opacity: 0 }, { offset: 1, opacity: 1 }]);
+  const after = loop([{ offset: 0, opacity: 0 }, { offset: 0.36, opacity: 0 }, { offset: 0.46, opacity: 1 }, { offset: 0.94, opacity: 1 }, { offset: 1, opacity: 0 }]);
+  const rows = (pick: string, note: string) => (
+    <View class="gap-[3px]">
+      <Text class="font-mono text-[11px]" style={{ color: pick }}>❯ 1. Check /status</Text>
+      <Text class="font-mono text-[11px]" style={{ color: note }}>     Send me what it says.</Text>
+      <Text class="font-mono text-[11px]" style={{ color: "#131416" }}>  2. Try again tonight</Text>
+      <Text class="font-mono text-[11px]" style={{ color: note }}>     At 21:00, once more.</Text>
+      <Text class="font-mono text-[10px]" style={{ color: note }}> ↑/↓ to navigate · enter to select</Text>
+    </View>
+  );
+  return (
+    <View class="w-[256px] gap-2 rounded-[14px] border border-border px-3 py-3" style={{ backgroundColor: "#FFFFFF" }}>
+      <Text class="font-mono text-[11px] font-semibold" style={{ color: "#131416" }}>Ask · Build</Text>
+      <Text class="font-mono text-[11px]" style={{ color: "#131416" }}>The build still fails. Next?</Text>
+      <View class="relative">
+        <View style={before}>{rows("#b1b9f9", "#999999")}</View>
+        <View class="absolute inset-0" style={after}>{rows("#6663f3", "#767676")}</View>
+      </View>
+    </View>
+  );
+}
+
 const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "chat-card": ChatCard,
   "update-restart": UpdateRestart,
@@ -1564,6 +1593,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "model-effort": ModelEffort,
   "work-parts": WorkParts,
   "stats-where": StatsWhere,
+  "terminal-light": TerminalLight,
 };
 
 /** Whether this app draws the scene (release notes name one; a test holds every bundled name to this). */
