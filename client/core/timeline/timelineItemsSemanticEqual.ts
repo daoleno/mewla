@@ -253,7 +253,8 @@ function activityItemsEqual(
     activityChildrenEqual(left.children, right.children) &&
     left.semanticKind === right.semanticKind &&
     ledgerFactsEqual(left.ledger, right.ledger) &&
-    activityStepsEqual(left.steps, right.steps)
+    activityStepsEqual(left.steps, right.steps) &&
+    activityStepsEqual(left.repeats, right.repeats)
   );
 }
 

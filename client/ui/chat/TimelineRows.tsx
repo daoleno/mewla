@@ -222,7 +222,8 @@ function LedgerStep(props: { item: () => ActivityTimelineItem; expansion: Expans
   const failed = () => item().tone === "failed";
   const running = () => item().tone === "running";
   const files = () => activityFileRows(item());
-  const expandable = () => Boolean(item().commandText || item().body || files().length);
+  const repeats = () => item().repeats ?? [];
+  const expandable = () => Boolean(item().commandText || item().body || files().length || repeats().length);
   const target = () => item().ledger?.target;
   const more = () => item().ledger?.more;
   return (
@@ -234,6 +235,7 @@ function LedgerStep(props: { item: () => ActivityTimelineItem; expansion: Expans
           {item().title}
           <If when={target()}><Text class={`font-mono ${type.mono} text-muted-foreground`}>{`  ${target()}`}</Text></If>
           <If when={more()}><Text class="text-muted-foreground">{`  +${more()}`}</Text></If>
+          <If when={repeats().length}><Text class="text-muted-foreground" style={TABULAR}>{`  ×${repeats().length}`}</Text></If>
         </Text>
         <If when={running()} else={<LedgerEnd item={item} />}><Spinner size={16} /></If>
       </Button>
@@ -246,6 +248,11 @@ function LedgerStep(props: { item: () => ActivityTimelineItem; expansion: Expans
             </View>
           </If>
           {files().map((file) => <FileRow file={file} onFile={props.onFile} />)}
+          <If when={repeats().length}>
+            <View testID="ledger-step-repeat-list">
+              <Each of={repeats()} key={(step) => step.id}>{(step) => <LedgerStep item={step} expansion={props.expansion} onFile={props.onFile} inRun />}</Each>
+            </View>
+          </If>
         </View>
       </If>
     </View>
@@ -282,10 +289,9 @@ function LedgerRun(props: { item: () => ActivityTimelineItem; expansion: Expansi
       <Button testID="activity" accessibilityLabel={`${item().title}${failed() ? `, ${failed()} failed` : ""}`} onPress={() => props.expansion.toggle(item().id)}
         style={PRESS} activeStyle={PRESSED} class="min-h-[44px] flex-row items-center gap-2 active:opacity-60">
         <Icon name={iconOf(item().icon, "construct")} color="muted-foreground" size={16} />
-        <Text class={`min-w-0 flex-1 ${type.line} line-clamp-1 text-foreground`}>
-          {item().title}
-          <If when={failed()}><Text testID="ledger-run-failed" class="text-del">{` · ${failed()} failed`}</Text></If>
-        </Text>
+        <Text class={`min-w-0 flex-1 ${type.line} line-clamp-1 text-foreground`}>{item().title}</Text>
+        {/* Outside the line that truncates: a narrow screen cuts the summary, never the failures. */}
+        <If when={failed()}><Text testID="ledger-run-failed" class={`shrink-0 ${type.line} text-del`} style={TABULAR}>{`${failed()} failed`}</Text></If>
         <Text class={`shrink-0 ${type.line} text-muted-foreground`} style={TABULAR}>{formatStepDuration(item().ledger?.durationMs)}</Text>
         <Fold open={open} size={16} />
       </Button>

@@ -33,7 +33,7 @@ describe("the tool Ledger", () => {
   test("a run is one line with its time and its failure count; the failed step stays closed until a tap, and a tap closes it again", async () => {
     const app = await brainWith(turn);
     await app.waitFor("text:/^Ran 2 commands, edited 1 file, read 1 file|^Edited 1 file, ran 2 commands, read 1 file/", { timeout: 10_000 });
-    expect(app.shows("text:/· 1 failed$/")).toBe(true);
+    expect(app.shows("text:1 failed")).toBe(true);
     // Closed, the run shows none of its steps, the failed one included: no row, no command, no output.
     expect(app.shows("text:/Test screencapture over SSH/")).toBe(false);
     expect(app.shows("text:/could not create image from display/")).toBe(false);

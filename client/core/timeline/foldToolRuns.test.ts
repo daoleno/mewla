@@ -275,3 +275,42 @@ describe("the activity demo fixture", () => {
     expect(running).toBeDefined();
   });
 });
+
+describe("steps that read the same", () => {
+  const step = (id: string, title: string, extra: Partial<ActivityTimelineItem> = {}) =>
+    row(id, "use_tool", { title, providerToolId: "exec", ledger: { durationMs: 10 }, ...extra });
+
+  test("next to each other they are one step with a count and their total time; the summary counts every call", () => {
+    const fold = createToolRunFolder();
+    const out = fold([say("a"), step("c1", "Run code"), step("c2", "Run code"), step("c3", "Run code"), say("b")]);
+    const group = out[1] as ActivityTimelineItem;
+    expect(group.title).toBe("Ran code 3 times");
+    expect(group.icon).toBe("code");
+    expect(group.steps?.length).toBe(1);
+    const merged = group.steps![0];
+    expect(merged.repeats?.map((s) => s.id)).toEqual(["c1", "c2", "c3"]);
+    expect(merged.ledger?.durationMs).toBe(30);
+    expect(merged.body).toBeUndefined();
+  });
+
+  test("a failure, a different target or a row with files stays apart", () => {
+    const fold = createToolRunFolder();
+    const out = fold([
+      say("a"),
+      row("r1", "run_command", { title: "Check run 4576", ledger: { target: "gh run view 4576" } }),
+      row("r2", "run_command", { title: "Check run 4576", ledger: { target: "gh run view 4576" }, tone: "failed", statusKey: "failed" }),
+      row("r3", "run_command", { title: "Check run 4576", ledger: { target: "gh run view 4577" } }),
+      row("r4", "read_files", { title: "Read a.ts", ledger: {}, files: ["a.ts"] }),
+      row("r5", "read_files", { title: "Read a.ts", ledger: {}, files: ["a.ts"] }),
+      say("b"),
+    ]);
+    const group = out[1] as ActivityTimelineItem;
+    expect(group.steps?.map((s) => s.id)).toEqual(["r1", "r2", "r3", "r4", "r5"]);
+    expect(group.steps?.some((s) => s.repeats)).toBe(false);
+  });
+
+  test("two code cells read twice; one, once", () => {
+    expect(summarizeToolRun([step("c1", "Run code"), step("c2", "Run code")])).toBe("Ran code twice");
+    expect(summarizeToolRun([step("c1", "Run code"), row("r", "read_files", { files: ["a.ts"] })])).toBe("Read 1 file, ran code");
+  });
+});

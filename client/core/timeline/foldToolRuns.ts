@@ -16,6 +16,7 @@ type RunBucket =
   | "command"
   | "read"
   | "search"
+  | "code"
   | "image"
   | "other";
 
@@ -26,12 +27,15 @@ const SUMMARY_PRIORITY: readonly RunBucket[] = [
   "command",
   "read",
   "search",
+  "code",
   "image",
   "other",
 ];
 const MAX_NAMED_BUCKETS = 3;
 
-function bucketOf(kind: SemanticActionKind): RunBucket {
+function bucketOf(kind: SemanticActionKind, providerToolId?: string): RunBucket {
+  // A Codex code-mode cell Codex recorded no call for (toolStep.ts isCodeCell).
+  if (kind === "use_tool" && providerToolId === "exec") return "code";
   switch (kind) {
     case "update_files":
       return "edit";
@@ -76,7 +80,7 @@ function runCounts(steps: readonly ActivityTimelineItem[]): Map<RunBucket, Set<s
   for (const step of steps) {
     // The agent's reasoning between calls rides in the run; it is no call.
     if (step.activityKind === "reasoning") continue;
-    const bucket = bucketOf(step.semanticKind ?? "use_tool");
+    const bucket = bucketOf(step.semanticKind ?? "use_tool", step.providerToolId);
     const keys = counts.get(bucket) ?? new Set<string>();
     counts.set(bucket, keys);
     if (bucket === "edit" || bucket === "read") {
@@ -117,6 +121,7 @@ const RUN_ICONS: Record<RunBucket, string> = {
   command: "terminal",
   read: "reader",
   search: "search",
+  code: "code",
   image: "image",
   other: "construct",
 };
@@ -149,6 +154,8 @@ function phraseFor(bucket: RunBucket, count: number): string {
       return `Read ${count} ${many ? "files" : "file"}`;
     case "search":
       return many ? `Searched ${count} times` : "Searched once";
+    case "code":
+      return count === 1 ? "Ran code" : count === 2 ? "Ran code twice" : `Ran code ${count} times`;
     case "image":
       return `Viewed ${count} ${many ? "images" : "image"}`;
     default:
@@ -181,7 +188,54 @@ export function foldedToolRun(
     icon: RUN_ICONS[SUMMARY_PRIORITY.find((bucket) => runCounts(steps).has(bucket)) ?? "other"],
     defaultExpanded: false,
     accessibilityLabel: title,
-    steps,
+    steps: withRepeatsFolded(steps),
+  };
+}
+
+/**
+ * Steps next to each other that read the same (a CI run checked again and again, code run twice) are one step with
+ * a count; opened, it lists each. A failure, a row with files or a picture, and a thought always stand alone.
+ */
+function withRepeatsFolded(steps: ActivityTimelineItem[]): ActivityTimelineItem[] {
+  const out: ActivityTimelineItem[] = [];
+  let same: ActivityTimelineItem[] = [];
+  const flush = () => {
+    if (same.length > 1) out.push(repeatedStep(same));
+    else out.push(...same);
+    same = [];
+  };
+  for (const step of steps) {
+    if (same.length && !(repeatable(step) && readsTheSame(same[0], step))) flush();
+    if (repeatable(step)) same.push(step);
+    else out.push(step);
+  }
+  flush();
+  return out.length === steps.length ? steps : out;
+}
+
+function repeatable(step: ActivityTimelineItem): boolean {
+  return Boolean(step.ledger) && step.activityKind !== "reasoning" && step.tone !== "failed" && step.tone !== "running" &&
+    !step.files?.length && !step.fileSummaries?.length && !step.previewPath;
+}
+
+function readsTheSame(left: ActivityTimelineItem, right: ActivityTimelineItem): boolean {
+  return left.title === right.title && left.icon === right.icon && left.tone === right.tone &&
+    left.ledger?.target === right.ledger?.target && left.ledger?.result === right.ledger?.result && left.ledger?.more === right.ledger?.more;
+}
+
+function repeatedStep(same: ActivityTimelineItem[]): ActivityTimelineItem {
+  const timed = same.filter((step) => step.ledger?.durationMs !== undefined);
+  const durationMs = timed.length ? timed.reduce((sum, step) => sum + (step.ledger?.durationMs ?? 0), 0) : undefined;
+  const first = same[0];
+  return {
+    ...first,
+    // Not the first call's own output: each call keeps its own, opened from the list.
+    commandText: undefined,
+    body: undefined,
+    bodyKind: undefined,
+    ledger: { ...first.ledger, durationMs },
+    accessibilityLabel: `${first.accessibilityLabel ?? first.title}, ${same.length} times`,
+    repeats: same,
   };
 }
 

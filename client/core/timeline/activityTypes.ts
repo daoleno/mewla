@@ -52,6 +52,11 @@ export interface ActivityTimelineItem {
   /** A folded run: the finished rows it stands for, in order. */
   steps?: ActivityTimelineItem[];
   /**
+   * A step inside a run that stands for several calls next to it that read the same (the same words, target and
+   * result): each of them, in order. The step shows "×N" and its total time; opened, it lists them.
+   */
+  repeats?: ActivityTimelineItem[];
+  /**
    * A Ledger row's facts (toolStep.ts): a step's mono target, result, line counts and time; a folded run's total time
    * and how many of its steps failed. Absent on rows an older daemon's events made.
    */

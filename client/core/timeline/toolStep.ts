@@ -51,7 +51,7 @@ export function toolStepActivity(event: CodexConversationEvent): ActivityTimelin
     statusKey: running ? "running" : failed ? "failed" : "done",
     title,
     tone: running ? "running" : failed ? "failed" : "success",
-    icon: running ? "time" : failed ? "alert-circle" : TOOL_ICONS[tool.kind],
+    icon: running ? "time" : failed ? "alert-circle" : isCodeCell(event) ? "code" : TOOL_ICONS[tool.kind],
     commandText: command || undefined,
     body: output ? (failed ? tail(output, FAILED_OUTPUT_TAIL_LINES) : head(output, OUTPUT_PREVIEW_LINES)) : undefined,
     bodyKind: output ? "terminal" : undefined,
@@ -63,6 +63,14 @@ export function toolStepActivity(event: CodexConversationEvent): ActivityTimelin
     providerToolId: event.tool_name || undefined,
     ledger,
   };
+}
+
+/**
+ * A Codex code-mode cell whose calls Codex recorded none of (daemon/work/codex_code_mode.go): it ran code, and says
+ * only that. Its source is never shown.
+ */
+export function isCodeCell(event: Pick<CodexConversationEvent, "tool" | "tool_name">): boolean {
+  return event.tool?.kind === "other" && event.tool_name === "exec";
 }
 
 const SEMANTIC_KIND: Record<ConversationTool["kind"], SemanticActionKind> = {
