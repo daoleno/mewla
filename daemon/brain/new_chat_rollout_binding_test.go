@@ -61,11 +61,11 @@ func newNewChatRolloutRig(t *testing.T) *newChatRolloutRig {
 		t: t, store: store, start: start,
 		thread: fmt.Sprintf("brain_%d", start.UnixNano()),
 		hostID: "mh-newchat-host",
-		oldID:  "01a2038d-0000-7000-8000-00000000c0de",
-		newID:  "01a279f5-0000-7000-8000-00000000beef",
+		oldID:  "0c4e7a10-0000-7000-8000-00000000c0de",
+		newID:  "0d5f8b21-0000-7000-8000-00000000beef",
 	}
-	old := time.Date(2026, 11, 22, 13, 58, 34, 0, time.UTC)
-	r.oldPath = filepath.Join(home, ".codex", "sessions", "2026", "11", "22", "rollout-2026-11-22T21-58-34-"+r.oldID+".jsonl")
+	old := time.Date(2026, 10, 3, 1, 17, 9, 0, time.UTC)
+	r.oldPath = filepath.Join(home, ".codex", "sessions", "2026", "10", "03", "rollout-2026-10-03T09-17-09-"+r.oldID+".jsonl")
 	r.newPath = filepath.Join(home, ".codex", "sessions", start.Format("2006/01/02"), "rollout-"+start.Format("2006-01-02T15-04-05")+"-"+r.newID+".jsonl")
 	var oldEvents []map[string]any
 	for i := 0; i < 6; i++ {
@@ -379,9 +379,9 @@ func TestConsecutiveNewChatsEachBindTheirOwnThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldID := "01a2038d-0000-7000-8000-00000000c0de"
-	oldPath := filepath.Join(home, ".codex", "sessions", "2026", "11", "22", "rollout-2026-11-22T21-58-34-"+oldID+".jsonl")
-	oldAt := time.Date(2026, 11, 22, 13, 58, 34, 0, time.UTC)
+	oldID := "0c4e7a10-0000-7000-8000-00000000c0de"
+	oldPath := filepath.Join(home, ".codex", "sessions", "2026", "10", "03", "rollout-2026-10-03T09-17-09-"+oldID+".jsonl")
+	oldAt := time.Date(2026, 10, 3, 1, 17, 9, 0, time.UTC)
 	writeRigRollout(t, oldPath, oldID, rigOldCwd, oldAt, []map[string]any{
 		rolloutEvent(oldAt.Add(time.Minute), "user_message", "synthetic old question"),
 		rolloutEvent(oldAt.Add(time.Minute+time.Second), "agent_message", rigAssistantOld),
@@ -462,7 +462,7 @@ func TestConsecutiveNewChatsEachBindTheirOwnThread(t *testing.T) {
 			t.Fatal(err)
 		}
 		host := fw.created[len(fw.created)-1].id
-		native := fmt.Sprintf("01a279f5-0000-7000-8000-%012d", round+1)
+		native := fmt.Sprintf("0d5f8b21-0000-7000-8000-%012d", round+1)
 		now := time.Now().UTC()
 		c := chat{thread: thread, host: host, native: native,
 			path: filepath.Join(home, ".codex", "sessions", now.Format("2006/01/02"), "rollout-"+now.Format("2006-01-02T15-04-05")+"-"+native+".jsonl")}

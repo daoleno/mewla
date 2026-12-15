@@ -413,7 +413,9 @@ func (s *Store) AppendTimelineItem(item TimelineItem) (TimelineItem, error) {
 	return s.appendTimelineItemLocked(item)
 }
 
-func (s *Store) appendTimelineItemLocked(item TimelineItem) (TimelineItem, error) {
+// normalizeTimelineItem is a row as the timeline stores it, or why it
+// cannot be stored.
+func normalizeTimelineItem(item TimelineItem) (TimelineItem, error) {
 	item.ID = strings.TrimSpace(item.ID)
 	if item.ID == "" {
 		item.ID = fmt.Sprintf("timeline_%d", time.Now().UTC().UnixNano())
@@ -459,6 +461,14 @@ func (s *Store) appendTimelineItemLocked(item TimelineItem) (TimelineItem, error
 		}
 	} else if item.Body == "" && item.Kind != timelineKindCalendarResult {
 		return TimelineItem{}, fmt.Errorf("timeline body required")
+	}
+	return item, nil
+}
+
+func (s *Store) appendTimelineItemLocked(item TimelineItem) (TimelineItem, error) {
+	item, err := normalizeTimelineItem(item)
+	if err != nil {
+		return TimelineItem{}, err
 	}
 	if existing, ok, err := s.timelineItemByIDLocked(item.ID); err != nil {
 		return TimelineItem{}, err
@@ -645,9 +655,42 @@ func (s *Store) tellHostReplies(replies []HostReply) {
 // materializeProviderConversationLocked is the timeline-locked form. Callers
 // must hold s.mu, and tell the Host replies it returns once they let it go.
 func (s *Store) materializeProviderConversationLocked(threadID string, conversation work.CodexConversation) ([]HostReply, error) {
+	out, err := s.materializeProviderEventsLocked(threadID, conversation, providerMaterialize{})
+	return out.replies, err
+}
+
+// providerMaterialize says how a read's events enter the chat.
+type providerMaterialize struct {
+	// head: the records are a transcript's start, read after the chat already
+	// holds what followed (see transcript_head.go). Only replies (and the
+	// echoes that credit a person's message) enter, only with the exact time
+	// the record names, in a chat that names its start; no row is told as a
+	// new reply, and no row a repair archived comes back. A head is only
+	// planned here: transcript_head.go commits a plan in one transaction.
+	head bool
+	// plan: count what would enter, change nothing.
+	plan bool
+}
+
+// providerMaterialized is what one read changed (or, planned, would change).
+type providerMaterialized struct {
+	replies []HostReply
+	added   []TimelineItem
+	// claims are the echoes credited: admission row id -> echo event id.
+	claims map[string]string
+}
+
+func (s *Store) materializeProviderEventsLocked(threadID string, conversation work.CodexConversation, mode providerMaterialize) (providerMaterialized, error) {
+	var out providerMaterialized
 	threadID = strings.TrimSpace(threadID)
 	if threadID == "" {
-		return nil, nil
+		return out, nil
+	}
+	start, started := chatThreadStart(threadID)
+	if mode.head && !started {
+		// A chat that does not name its start cannot tell another
+		// conversation's records from its own.
+		return out, nil
 	}
 	conversation.Events = hostChatEvents(conversation.Events)
 	sessionID := strings.TrimSpace(conversation.SessionID)
@@ -656,7 +699,7 @@ func (s *Store) materializeProviderConversationLocked(threadID string, conversat
 	}
 	view, err := s.timelineThreadViewLocked(threadID)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	// Credit echoes before appending so restart/replay stays idempotent. With no
 	// admission row waiting for its echo there is nothing to credit, and the
@@ -672,26 +715,34 @@ func (s *Store) materializeProviderConversationLocked(threadID string, conversat
 			sessionID,
 			conversation.Events,
 		)
-		if len(claims) > 0 {
+		if len(claims) > 0 && mode.plan {
+			out.claims = claims
+		} else if len(claims) > 0 {
 			// Crediting rewrites the thread's rows, which is the one thing here
 			// that changes rows already stored: it works on its own copy.
 			allItems, err := s.readAllTimelineItemsLocked()
 			if err != nil {
-				return nil, err
+				return out, err
 			}
 			admissions := s.readPresentationLocked().BrainInputAdmissions
 			claimed, claims, allItems = reconcileThreadAdmissionEchoes(allItems, admissions, threadID, sessionID, conversation.Events)
 			if len(claims) > 0 {
 				if err := s.rewriteTimelineLocked(allItems); err != nil {
-					return nil, err
+					return out, err
 				}
+				out.claims = claims
 				if view, err = s.timelineThreadViewLocked(threadID); err != nil {
-					return nil, err
+					return out, err
 				}
 			}
 		}
 	}
-	start, started := chatThreadStart(threadID)
+	var archived map[string]bool
+	if mode.head {
+		if archived, err = s.timelineArchivedIDsLocked(); err != nil {
+			return out, err
+		}
+	}
 	var added map[string]bool
 	var replies []HostReply
 	// person: the turn the next reply ends was opened by a person's message.
@@ -716,25 +767,62 @@ func (s *Store) materializeProviderConversationLocked(threadID string, conversat
 		if !ok {
 			continue
 		}
-		if _, exact := exactProviderEventTimestamp(event); exact && started && predatesChat(item.Origin, item.Kind, item.CreatedAt, start) {
+		_, exact := exactProviderEventTimestamp(event)
+		if exact && started && predatesChat(item.Origin, item.Kind, item.CreatedAt, start) {
 			// The transcript is not this chat's conversation (or this event is
 			// from before the chat): nothing of it enters the chat.
 			continue
 		}
-		if _, err := s.appendTimelineItemLocked(item); err != nil {
-			return s.hostRepliesLocked(replies), err
+		if mode.head {
+			// A person's message reached Chat as its admission (credited
+			// above); a user record no admission claims is someone else's
+			// input, and one written now would read as the newest. A record
+			// without its own time cannot be placed.
+			if item.Kind == timelineKindUserMessage || !exact || archived[id] {
+				continue
+			}
 		}
 		if added == nil {
 			added = map[string]bool{}
 		}
 		added[id] = true
-		if item.Kind == timelineKindAssistantMessage {
+		if mode.plan {
+			out.added = append(out.added, item)
+			continue
+		}
+		if _, err := s.appendTimelineItemLocked(item); err != nil {
+			out.replies = s.hostRepliesLocked(replies)
+			return out, err
+		}
+		out.added = append(out.added, item)
+		if item.Kind == timelineKindAssistantMessage && !mode.head {
 			// Every reader's failure row carries its ProviderError (a
 			// failure row is materialized only with it).
 			replies = append(replies, HostReply{Failure: event.ProviderError, Person: person})
 		}
 	}
-	return s.hostRepliesLocked(replies), nil
+	out.replies = s.hostRepliesLocked(replies)
+	return out, nil
+}
+
+// timelineArchivedIDsLocked is every row id a repair moved out of the live
+// timeline: they stay out. Only earlier repairs wrote the archive, so it is
+// small and read once per head read.
+func (s *Store) timelineArchivedIDsLocked() (map[string]bool, error) {
+	rows, err := s.db.Query(`SELECT id FROM timeline_archive`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids[strings.TrimSpace(id)] = true
+	}
+	return ids, rows.Err()
 }
 
 // hostRepliesLocked names the Host's executor on each reply.
@@ -764,24 +852,30 @@ func (s *Store) materializeProviderConversationBound(binding hostTranscriptBindi
 	defer func() { s.tellHostReplies(replies) }()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if current, err := s.hostTranscriptBindingCurrentLocked(binding); err != nil || !current {
+		return false, err
+	}
+	replies, err := s.materializeProviderConversationLocked(threadID, conversation)
+	return true, err
+}
+
+// hostTranscriptBindingCurrentLocked reports that binding is still the chat's
+// thread and its Host's transcript.
+func (s *Store) hostTranscriptBindingCurrentLocked(binding hostTranscriptBinding) (bool, error) {
 	state, err := s.readChatStateLocked("")
 	if err != nil {
 		return false, err
 	}
-	if strings.TrimSpace(state.ThreadID) != threadID {
+	if strings.TrimSpace(state.ThreadID) != strings.TrimSpace(binding.ThreadID) {
 		return false, nil
 	}
 	host, err := s.readHostSessionLocked()
 	if err != nil {
 		return false, err
 	}
-	if strings.TrimSpace(host.ProviderSessionID) != strings.TrimSpace(binding.ProviderSessionID) ||
-		strings.TrimSpace(host.TranscriptPath) != strings.TrimSpace(binding.TranscriptPath) ||
-		strings.TrimSpace(host.ProviderDataRoot) != strings.TrimSpace(binding.ProviderDataRoot) {
-		return false, nil
-	}
-	replies, err = s.materializeProviderConversationLocked(threadID, conversation)
-	return true, err
+	return strings.TrimSpace(host.ProviderSessionID) == strings.TrimSpace(binding.ProviderSessionID) &&
+		strings.TrimSpace(host.TranscriptPath) == strings.TrimSpace(binding.TranscriptPath) &&
+		strings.TrimSpace(host.ProviderDataRoot) == strings.TrimSpace(binding.ProviderDataRoot), nil
 }
 
 func providerEventMaterializable(event work.CodexConversationEvent) bool {

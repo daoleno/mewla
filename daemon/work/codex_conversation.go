@@ -542,6 +542,10 @@ type codexConversationBuilder struct {
 	activityProviderID   string
 	providerActivities   []ProviderActivity
 	events               []CodexConversationEvent
+	// maxEvents bounds events (maxCodexConversationEvents when zero); dropped
+	// counts the oldest events a full parse let go to stay inside it.
+	maxEvents            int
+	dropped              int
 	commandByCall        map[string]string
 	commandCallBySession map[string]string
 	eventByCall          map[string]int
@@ -1942,9 +1946,14 @@ func (b *codexConversationBuilder) addEvent(event CodexConversationEvent) bool {
 		event.ID = b.eventID(len(b.events) + 1)
 	}
 	b.events = append(b.events, event)
-	if len(b.events) > maxCodexConversationEvents {
-		copy(b.events, b.events[len(b.events)-maxCodexConversationEvents:])
-		b.events = b.events[:maxCodexConversationEvents]
+	limit := b.maxEvents
+	if limit <= 0 {
+		limit = maxCodexConversationEvents
+	}
+	if len(b.events) > limit {
+		b.dropped += len(b.events) - limit
+		copy(b.events, b.events[len(b.events)-limit:])
+		b.events = b.events[:limit]
 	}
 	b.reindexEvents()
 	return true

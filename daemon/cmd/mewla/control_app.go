@@ -354,6 +354,8 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 		return a.handleBrainGC()
 	case "brain_claim_echo":
 		return a.handleBrainClaimEcho(req)
+	case "brain_backfill_head":
+		return a.handleBrainBackfillHead(req)
 	case "memory_search", "memory_show":
 		return a.handleMemory(req)
 	case "brain_work_list":
@@ -1970,6 +1972,28 @@ func (a *controlApp) handleBrainGC() control.Response {
 		Housekeeping: report,
 	}
 }
+
+// handleBrainBackfillHead plans, or applies by its plan id, the head repair
+// of the current chat (mewla brain backfill-head). An apply that writes
+// nothing is an error, with the reason.
+func (a *controlApp) handleBrainBackfillHead(req control.Request) control.Response {
+	if a == nil || a.brainService == nil {
+		return control.ErrorResponse("brain_unavailable", "Brain workspace is not configured.")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), brainBackfillHeadTimeout)
+	defer cancel()
+	repair, err := a.brainService.RepairTranscriptHead(ctx, req.ID, req.Plan, req.Apply)
+	if err != nil {
+		return control.ErrorResponse("brain_backfill_head_failed", err.Error())
+	}
+	if req.Apply && !repair.Applied {
+		return control.ErrorResponse("brain_backfill_head_refused", repair.Outcome)
+	}
+	return control.Response{OK: true, HeadRepair: &repair}
+}
+
+// brainBackfillHeadTimeout bounds one head read (32 MiB at most).
+const brainBackfillHeadTimeout = 60 * time.Second
 
 // handleBrainClaimEcho has a Brain admission claim one named stored echo row
 // (mewla brain claim-echo): a dry run unless Apply.

@@ -2168,6 +2168,8 @@ func runBrainCommand(args []string, stderr io.Writer) error {
 		return runBrainGC(args[1:], stderr)
 	case "claim-echo":
 		return runBrainClaimEcho(args[1:], stderr)
+	case "backfill-head":
+		return runBrainBackfillHead(args[1:], os.Stdout, stderr)
 	case "work":
 		return runBrainWork(args[1:], stderr)
 	case "executors":
@@ -2409,6 +2411,7 @@ func printBrainUsage(w io.Writer) {
 	fmt.Fprintln(w, "  playbooks      Print the Brain playbook catalog")
 	fmt.Fprintln(w, "  gc             Reconcile product-owned Brain workspace blocks while preserving user content")
 	fmt.Fprintln(w, "  claim-echo     Repair: an admission claims a named stored echo row (dry run unless -apply)")
+	fmt.Fprintln(w, "  backfill-head  Repair: the current chat's replies a late-bound transcript read missed (plan unless -apply -plan)")
 	fmt.Fprintln(w, "  work           List, create, update, or append an event to durable Active work")
 	fmt.Fprintln(w, "  objective      Show, set, or clear the current chat's objective (the App's goal line)")
 	fmt.Fprintln(w, "  executors      List configured executors and the Brain host")
@@ -2803,6 +2806,37 @@ func runBrainClaimEcho(args []string, stderr io.Writer) error {
 		return err
 	}
 	return writeControlResponse(os.Stdout, resp, cfg.json)
+}
+
+// runBrainBackfillHead is an operator repair for the current chat: the
+// replies at the start of its Codex Host transcript that a late binding left
+// unread. Without -apply it prints the plan (counts, times, plan id); -apply
+// writes that plan, named by -plan, only if the daemon reads it again
+// unchanged.
+func runBrainBackfillHead(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("mewla brain backfill-head", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	cfg := cliConfig{json: true}
+	req := control.Request{Type: "brain_backfill_head"}
+	fs.StringVar(&cfg.stateDir, "state-dir", "", "state directory for daemon control socket")
+	fs.BoolVar(&cfg.json, "json", true, "print JSON output")
+	fs.StringVar(&req.ID, "thread", "", "the current chat thread id")
+	fs.StringVar(&req.Plan, "plan", "", "the plan id a dry run printed (with -apply)")
+	fs.BoolVar(&req.Apply, "apply", false, "write the named plan (without it, a dry run)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 || strings.TrimSpace(req.ID) == "" {
+		return fmt.Errorf("mewla brain backfill-head needs -thread")
+	}
+	if req.Apply && strings.TrimSpace(req.Plan) == "" {
+		return fmt.Errorf("mewla brain backfill-head -apply needs the -plan a dry run printed")
+	}
+	resp, err := callControl(cfg, req)
+	if err != nil {
+		return err
+	}
+	return writeControlResponse(stdout, resp, cfg.json)
 }
 
 func runBrainWork(args []string, stderr io.Writer) error {

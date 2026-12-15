@@ -265,3 +265,26 @@ test("snapshot and delta both upsert repeated event ids without merging equal bo
   const replay = reconcileConversationDeltaEvents(snapshot.events, [updated, updated, second]);
   expect(replay).toEqual(snapshot.events);
 });
+
+test("places replies recovered from a transcript's start before the rows a chat already shows", () => {
+  const at = (second: number) => new Date(Date.UTC(2026, 11, 1, 8, 0, second)).toISOString();
+  const timed = (id: string, seq: number, second: number): CodexConversationEvent => ({
+    ...event(id, seq),
+    timestamp: at(second),
+  });
+  // The chat as the tail read left it.
+  const shown = [timed("s:900", 0, 40), timed("s:950", 1, 50), timed("s:990", 2, 55)];
+  const snapshot = reconcileConversationSnapshot(null, conversation("brain-thread", shown), false);
+  // The head read adds two older replies: the daemon renumbers every row,
+  // so the delta carries them and the rows they moved.
+  const recovered = [timed("s:100", 0, 10), timed("s:300", 1, 20)];
+  const moved = shown.map((row, index) => ({ ...row, seq: index + 2 }));
+  const merged = reconcileConversationDeltaEvents(snapshot.events, [...recovered, ...moved]);
+  expect(merged.map((row) => row.id)).toEqual(["s:100", "s:300", "s:900", "s:950", "s:990"]);
+  // A delta that carries only the recovered rows lands the same way.
+  const only = reconcileConversationDeltaEvents(snapshot.events, recovered);
+  expect(only.map((row) => row.id)).toEqual(["s:100", "s:300", "s:900", "s:950", "s:990"]);
+  // Read again, nothing doubles.
+  const again = reconcileConversationDeltaEvents(merged, [...recovered, ...moved]);
+  expect(again.map((row) => row.id)).toEqual(["s:100", "s:300", "s:900", "s:950", "s:990"]);
+});

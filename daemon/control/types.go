@@ -95,6 +95,9 @@ type Request struct {
 	// admission (ID) claims, and whether to write it (otherwise a dry run).
 	EchoID string `json:"echo_id,omitempty"`
 	Apply  bool   `json:"apply,omitempty"`
+	// Plan is mewla brain backfill-head's: the plan id a dry run returned,
+	// which -apply writes only while it is still the plan.
+	Plan string `json:"plan,omitempty"`
 	// ProviderCommand is one of the agent's own slash commands (worker_send:
 	// /compact), typed outside any Turn.
 	ProviderCommand      string                              `json:"provider_command,omitempty"`
@@ -239,6 +242,7 @@ type Response struct {
 	ScreenCapability     *screen.Capability                       `json:"screen_capability,omitempty"`
 	Housekeeping         any                                      `json:"housekeeping,omitempty"`
 	EchoRepair           *brain.StoredEchoRepair                  `json:"echo_repair,omitempty"`
+	HeadRepair           *brain.HeadRepair                        `json:"head_repair,omitempty"`
 	BrainHost            *brain.HostState                         `json:"brain_host,omitempty"`
 	Playbooks            any                                      `json:"playbooks,omitempty"`
 	Text                 string                                   `json:"text,omitempty"`
