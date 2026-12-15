@@ -2004,9 +2004,9 @@ func (b *codexConversationBuilder) conversation() CodexConversation {
 		b.finishPendingReasoning()
 	}
 	b.reindexEvents()
-	events := b.events
-	if running := b.codeRunningRows(); len(running) > 0 {
-		events = append(append(make([]CodexConversationEvent, 0, len(events)+len(running)), events...), running...)
+	events := append(append(make([]CodexConversationEvent, 0, len(b.events)), b.events...), b.codeRunningRows()...)
+	for index := range events {
+		maskCodexStepSecrets(&events[index])
 	}
 	return conversationWithActivity(CodexConversation{
 		Available:          true,
@@ -2016,6 +2016,22 @@ func (b *codexConversationBuilder) conversation() CodexConversation {
 		Events:             events,
 		ProviderActivities: b.providerActivitySnapshots(),
 	}, &b.activityLifecycle)
+}
+
+// maskCodexStepSecrets hides credentials in what a step shows, its title,
+// command, arguments and output, wherever the reader wrote them; what the
+// person and the agent said is left as they said it.
+func maskCodexStepSecrets(event *CodexConversationEvent) {
+	switch event.Kind {
+	case "user_message", "assistant_message", "commentary", "reasoning":
+		return
+	}
+	event.Title = maskSecrets(event.Title)
+	event.Body = maskSecrets(event.Body)
+	event.Command = maskSecrets(event.Command)
+	event.Input = maskSecrets(event.Input)
+	event.Output = maskSecrets(event.Output)
+	event.Explanation = maskSecrets(event.Explanation)
 }
 
 func codexConversationContentText(raw json.RawMessage) string {

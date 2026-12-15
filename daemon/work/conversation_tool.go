@@ -146,8 +146,8 @@ func conversationToolOf(event CodexConversationEvent) (ConversationTool, bool) {
 	if ms, ok := toolDuration(event); ok {
 		tool.DurationMS = ms
 	}
-	tool.Target = maskSecrets(truncateRunes(tool.Target, 240))
-	tool.Scope = maskSecrets(truncateRunes(tool.Scope, 120))
+	tool.Target = truncateRunes(maskSecrets(tool.Target), 240)
+	tool.Scope = truncateRunes(maskSecrets(tool.Scope), 120)
 	return tool, true
 }
 
@@ -1132,20 +1132,48 @@ func toolDuration(event CodexConversationEvent) (int64, bool) {
 
 // --- Secrets ---------------------------------------------------------------
 
-var secretPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_\-]{16,}|xox[abprs]-[A-Za-z0-9\-]{10,}|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_\-]{30,})`),
-	regexp.MustCompile(`(?i)\b(Bearer\s+)[A-Za-z0-9._\-~+/=]{12,}`),
-	regexp.MustCompile(`(?i)\b((?:api[_-]?key|token|secret|password|passwd|pwd|access[_-]?key)\s*[=:]\s*)(?:"[^"$]{6,}"|'[^'$]{6,}'|[^\s"'$][^\s"']{5,})`),
-}
+var (
+	// Token shapes that are secrets wherever they stand.
+	secretTokenPattern = regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_\-]{20,}|sk-[A-Za-z0-9_\-]{16,}|[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|xox[abprs]-[A-Za-z0-9\-]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_\-]{30,}|npm_[A-Za-z0-9]{36}|eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,})`)
+	secretAuthPattern  = regexp.MustCompile(`(?i)\b(Bearer\s+|Authorization:\s*Basic\s+)[A-Za-z0-9._\-~+/=]{12,}`)
+	// A name that ends in a secret's word, then = or :, then its value:
+	// OPENAI_API_KEY=…, DB_PASSWORD: '…', "access_token": "…", X-Api-Key: ….
+	secretAssignmentPattern = regexp.MustCompile(`(?i)\b([A-Za-z0-9_\-]*(?:api[_-]?key|token|secret|password|passwd|pwd|access[_-]?key|private[_-]?key)["']?\s*[=:]\s*)("[^"$]{6,}"|'[^'$]{6,}'|[^\s"'$,}/][^\s"',}]{5,})`)
+	// A flag and its value: --password …, --token=….
+	secretFlagPattern = regexp.MustCompile(`(?i)(--?(?:password|passwd|token|api[_-]?key|secret|access[_-]?token|client[_-]?secret)(?:=|\s+))("[^"$]{6,}"|'[^'$]{6,}'|[^\s"'$\-][^\s"']{5,})`)
+	secretURLPattern  = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.\-]*://[^\s/:@]+:)[^\s/@]{3,}@`)
+	secretPEMPattern  = regexp.MustCompile(`(?s)(-----BEGIN [A-Z ]*PRIVATE KEY-----).*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)`)
+)
 
 // maskSecrets hides literal credentials in a row's words and keeps the
 // rest: `GH_TOKEN=$(gh auth token -u x)` names no secret and stays as it is.
+// A quoted value keeps its quotes, so JSON stays JSON.
 func maskSecrets(value string) string {
 	if value == "" {
 		return value
 	}
-	value = secretPatterns[0].ReplaceAllString(value, "•••")
-	value = secretPatterns[1].ReplaceAllString(value, "${1}•••")
-	value = secretPatterns[2].ReplaceAllString(value, "${1}•••")
+	value = secretPEMPattern.ReplaceAllString(value, "${1} •••")
+	value = secretTokenPattern.ReplaceAllString(value, "•••")
+	value = secretAuthPattern.ReplaceAllString(value, "${1}•••")
+	value = secretURLPattern.ReplaceAllString(value, "${1}•••@")
+	value = maskSecretValues(secretAssignmentPattern, value)
+	value = maskSecretValues(secretFlagPattern, value)
 	return value
+}
+
+func maskSecretValues(pattern *regexp.Regexp, value string) string {
+	return pattern.ReplaceAllStringFunc(value, func(match string) string {
+		parts := pattern.FindStringSubmatch(match)
+		if len(parts) != 3 {
+			return match
+		}
+		name, secret := parts[1], parts[2]
+		if secret == "•••" || strings.HasPrefix(secret, "•••") {
+			return match
+		}
+		if quote := secret[:1]; quote == `"` || quote == "'" {
+			return name + quote + "•••" + quote
+		}
+		return name + "•••"
+	})
 }

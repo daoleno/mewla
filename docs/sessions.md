@@ -61,6 +61,8 @@ blocked on a prompt the chat cannot answer opens on the Terminal by itself.
   shows once with a count ("Run code ×2"). Codex's steps are what Codex
   recorded it ran, including the commands a stored helper ran; code it ran
   without a recorded command is "Run code", and its source is never shown.
+  Keys and passwords in a Codex step's command, arguments or output show
+  as •••.
   On Claude, tap a subagent to see its calls. Chat is
   available for Claude, Codex, Grok, Pi and OpenCode. A Codex or Pi reply
   appears while it is written; a Codex you started yourself in a shell shows
