@@ -4383,6 +4383,12 @@ func (s *Service) hostProviderResumeToken(host HostSession, executor work.Worker
 	switch provider {
 	case work.WorkerProviderCodex:
 		if id != "" {
+			// A Host that ended between announcing its thread and the thread's
+			// first turn left nothing to resume: start fresh, as with any
+			// conversation Mewla cannot resume.
+			if work.CodexThreadNeverWritten(id, path, host.ProviderDataRoot) {
+				return id, true, false
+			}
 			return id, true, true
 		}
 		if path == "" {

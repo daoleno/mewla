@@ -41,17 +41,18 @@ func boundCodexIdentity(worker classifier.Worker) (CodexTranscriptIdentity, bool
 // CodexAnnouncementContradicts reports that a Codex Worker Mewla started has
 // announced a thread other than the one identity names: a binding proven
 // before the announcement, or from a file the process merely had open, is
-// then stale however recently it was proven.
+// then stale however recently it was proven. It runs on every capture tick, so
+// it compares names only: no file is opened and no process is listed.
 func CodexAnnouncementContradicts(worker classifier.Worker, identity CodexTranscriptIdentity) bool {
-	announced, ok := boundCodexIdentity(worker)
-	if !ok {
+	announced := strings.TrimSpace(CodexBoundRollout(worker.ID))
+	if announced == "" {
 		return false
 	}
-	if path := strings.TrimSpace(identity.Path); path != "" && filepath.Clean(path) != filepath.Clean(announced.Path) {
-		return true
+	if path := strings.TrimSpace(identity.Path); path != "" {
+		return filepath.Clean(path) != filepath.Clean(announced)
 	}
-	session := strings.TrimSpace(identity.SessionID)
-	return session != "" && announced.SessionID != "" && session != announced.SessionID
+	session, named := strings.TrimSpace(identity.SessionID), codexRolloutNameSessionID(announced)
+	return session != "" && named != "" && session != named
 }
 
 // ResolveCodexTranscriptIdentity binds a live Codex process tree to its
@@ -360,11 +361,16 @@ func sessionIDFromCodexRolloutPath(path string) string {
 			return id
 		}
 	}
-	base := strings.TrimSuffix(filepath.Base(path), ".jsonl")
+	return codexRolloutNameSessionID(path)
+}
+
+// codexRolloutNameSessionID is the thread id a rollout's file name carries
+// (rollout-<timestamp>-<uuid>.jsonl), read from the name alone.
+func codexRolloutNameSessionID(path string) string {
+	base := strings.TrimSuffix(filepath.Base(strings.TrimSpace(path)), ".jsonl")
 	if !strings.HasPrefix(base, "rollout-") {
 		return ""
 	}
-	// rollout-<timestamp>-<uuid>
 	parts := strings.Split(base, "-")
 	if len(parts) < 6 {
 		return ""
