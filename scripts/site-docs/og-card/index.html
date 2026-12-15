@@ -1,25 +1,42 @@
 <!doctype html>
-<!-- The link-preview card (site/og-mewla.jpg, 1200x630): the landing's meadow and
-     the real Brain screen on a phone (docs/assets/mewla-phone-light.png, from scripts/shots/product-shots.sh android,
-     which renders this card too). The wordmark and cat stay in the
-     centre 630 px, so a square crop (WeChat, iMessage) still reads Mewla. Render it with scripts/site-docs/og-card/render.sh.
-     Social apps cache a card by URL, so a changed card gets a new file name. -->
+<!-- The link-preview card (site/mewla-card.jpg, 1200x630): the homepage's airmail dispatch with its felt cats. Drawn art
+     only (site/img, site/landing): no app screenshot, so the screenshot manifest does not cover it. The wordmark, slogan
+     and the paper plane stay in the centre 630 px, so a square crop (WeChat, iMessage) still reads Mewla. Render it with
+     scripts/site-docs/og-card/render.sh. Social apps cache a card by URL, so a changed card gets a new file name. -->
 <meta charset="utf-8">
 <style>
-@font-face{font-family:Fraunces;src:url(../../../site/landing/fraunces.woff2);font-weight:100 900}
+@font-face{font-family:InterDisplay;src:url(../../../site/fonts/inter-display-800.woff2);font-weight:800}
+@font-face{font-family:Fraunces;src:url(../../../site/landing/fraunces.woff2);font-weight:700}
 @font-face{font-family:"DM Sans";src:url(../../../site/landing/dm-sans.woff2);font-weight:100 900}
-@font-face{font-family:Kalam;src:url(../../../site/landing/kalam.woff2)}
-html,body{margin:0;width:1200px;height:630px;overflow:hidden;background:#fff9ea}
-body{position:relative}
-.meadow{position:absolute;left:-20px;bottom:-72px;width:1240px}
-.word{position:absolute;left:285px;width:630px;text-align:center;top:36px;font:700 132px/1 Fraunces;color:#3c5a4b;letter-spacing:-1px}
-.tag{position:absolute;left:285px;width:630px;text-align:center;top:190px;font:500 38px/1.25 "DM Sans";color:#2a3b33}
-.hand{position:absolute;left:285px;width:630px;text-align:center;top:290px;font:400 31px/1 Kalam;color:#3c4a42;transform:rotate(-2deg)}
-.phone{position:absolute;right:-8px;top:52px;width:268px;height:620px;border-radius:40px;border:9px solid #1d2a24;background:#f4f4f4;overflow:hidden;box-shadow:0 18px 40px rgba(40,50,30,.35)}
-.phone img{display:block;width:100%}
+:root{--ink:#143068;--soft:#2751a2;--stitch:#2c4f9a80;--stripe:repeating-linear-gradient(-55deg,#da5024 0 22px,#fffbf4 22px 40px,#284e97 40px 62px,#fffbf4 62px 80px)}
+html,body{margin:0;width:1200px;height:630px;overflow:hidden;background:#eef5f7}
+body{position:relative;color:var(--ink)}
+.fiber{position:absolute;inset:0;background:url(../../../site/img/fiber.webp);mix-blend-mode:multiply;opacity:.19}
+.bar{position:absolute;left:0;right:0;height:16px;background:var(--stripe)}
+.bar.top{top:0}.bar.bottom{bottom:0}
+.lift{filter:drop-shadow(0 3px 1px #59381c22) drop-shadow(0 14px 14px #4a2c1a1c)}
+.brand{position:absolute;left:285px;width:630px;top:34px;display:flex;align-items:center;justify-content:center;gap:16px;font:800 94px/1 InterDisplay;letter-spacing:-.05em}
+.brand img{width:84px;height:84px}
+.slogan{position:absolute;left:285px;width:630px;top:140px;text-align:center;font:800 56px/1.05 InterDisplay;letter-spacing:-.05em;word-spacing:.04em}
+.slogan em{display:block;font:italic 700 53px/1.1 Fraunces;color:var(--soft);letter-spacing:-.055em}
+.tag{position:absolute;left:285px;width:630px;top:272px;text-align:center;font:500 24px/1.3 "DM Sans";letter-spacing:-.02em}
+.plane{position:absolute;left:400px;top:322px;width:400px}
+.path{position:absolute;left:0;top:0;width:1200px;height:630px}
+.moon{position:absolute;left:30px;top:300px;width:236px;transform:rotate(-7deg)}
+.ticket{position:absolute;right:28px;top:96px;width:262px;padding:30px 22px 22px;background:var(--stripe) top left/auto 9px repeat-x border-box,#eef5f7;border:2px dashed var(--stitch);border-top-color:transparent;border-radius:20px;box-shadow:0 3px 1px #2c477516,0 16px 36px #2c477526;transform:rotate(4deg);font:500 17px/1.3 "DM Sans"}
+.ticket .head{display:flex;justify-content:space-between;align-items:center;font:800 22px/1 InterDisplay;letter-spacing:-.03em}
+.ticket .head span{font:500 14px/1 "DM Sans";padding:4px 11px;border:1.5px dashed var(--stitch);border-radius:99px;color:var(--soft);transform:rotate(-3deg)}
+.ticket p{margin:14px 0 14px;font-size:18px}
+.ticket .opts{display:flex;gap:10px}
+.ticket .opts b{flex:1;text-align:center;padding:11px 0;border:2px dashed var(--stitch);border-radius:99px;background:#fffdf8;font:700 16px/1 "DM Sans"}
+.ticket .opts b:first-child{border-style:solid;border-color:transparent;background:#204997;color:#fff}
 </style>
-<img class="meadow" src="../../../site/landing/meadow.webp" alt="">
-<div class="word">Mewla</div>
-<div class="tag">An AI orchestrator<br>for everything you need done.</div>
-<div class="hand">Naps all day. Ships all night.</div>
-<div class="phone"><img src="../../../docs/assets/mewla-phone-light.png" alt=""></div>
+<div class="fiber"></div>
+<div class="bar top"></div><div class="bar bottom"></div>
+<svg class="path" viewBox="0 0 1200 630" aria-hidden="true"><path d="M-20 570C150 640 260 480 350 500S480 610 600 560S1010 360 1230 430" fill="none" stroke="#4974b0" stroke-width="3" stroke-linecap="round" stroke-dasharray="6 11"/></svg>
+<div class="brand"><img src="../../../site/mark.png" alt="">Mewla</div>
+<div class="slogan">Naps all day.<em>Ships all night.</em></div>
+<div class="tag">An AI orchestrator for everything you need done.</div>
+<img class="plane lift" src="../../../site/img/flight-700.webp" alt="">
+<img class="moon lift" src="../../../site/img/moon-460.webp" alt="">
+<div class="ticket"><div class="head">Needs you<span>Pricing page</span></div><p>14-day or 7-day trial?</p><div class="opts"><b>14 days</b><b>7 days</b></div></div>

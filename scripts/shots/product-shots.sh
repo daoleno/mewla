@@ -12,7 +12,7 @@
 #                                           from an `nsh dev` server of this checkout. Android phone (Brain, Work), the foldable
 #                                           (the same phone at 2208x1840, wide two-pane), docs/assets/mewla-phone-*, the Get
 #                                           Android page's first run (FirstRunApp.tsx, FirstRunAskApp.tsx), and the link-preview
-#                                           card (site/og-mewla.jpg, scripts/site-docs/og-card). Light and dark.
+#                                           card (site/mewla-card.jpg, scripts/site-docs/og-card). Light and dark.
 #                                           Also keeps, in $PROOF, the real app (App.tsx on the lane's test daemon) beside the
 #                                           fixture for the header comparison. About 4 minutes. Run it under the heavy lock:
 #                                           mewla heavy run -lock /tmp/0g-android.heavy.lock -wait 120m -- scripts/shots/product-shots.sh android
@@ -143,10 +143,6 @@ android_lane() {
     record --lane android --device "Android foldable, open (lane AVD at 2208x1840 420 dpi)" --idiom "phone, wide" --host "$host" \
       --scene brain --scheme "$s" --render "android-fold-brain-$s" "$repo/site/shots/gallery/fold-$s.webp"
   done
-  # The link-preview card shows the phone's Brain (docs/assets/mewla-phone-light.png) beside the landing's meadow.
-  "$repo/scripts/site-docs/og-card/render.sh"
-  record --lane android --device "link-preview card: docs/assets/mewla-phone-light.png in a drawn phone" --idiom phone \
-    --host "scripts/site-docs/og-card/render.sh (headless Chrome)" --scene og-card --scheme light --render android-phone-brain-light "$repo/site/og-mewla.jpg"
   # The header comparison: the real app | the fixture's Brain, per scheme.
   python3 -I - "$proof" <<'PY'
 import sys, pathlib

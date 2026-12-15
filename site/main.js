@@ -44,7 +44,6 @@ function runWork() {
   workTimer = setInterval(tick, 75)
   tick()
 }
-one('#run').onclick = runWork
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
 if ('IntersectionObserver' in window && !reduceMotion.matches) {
   const observer = new IntersectionObserver(entries => {
@@ -72,6 +71,7 @@ all('.viewer').forEach(viewer => {
     }
   })
 })
+let resetAsk
 const answers = one('.answers')
 const answered = one('.answered')
 const notice = one('.notice')
@@ -87,15 +87,15 @@ all('.answers button').forEach((button,i) => {
     notice.hidden = answers.hidden = true
     answered.hidden = false
     one('.answered b').textContent = ['✓ Updating billing to 14 days.', '✓ Updating the page to 7 days.', '✓ Page on hold.'][i]
-    one('.answered button').focus({preventScroll:true})
+    // No replay button: the question comes back by itself after a pause.
+    clearTimeout(resetAsk)
+    resetAsk = setTimeout(() => {
+      notice.hidden = answers.hidden = false
+      answered.hidden = true
+      one('.question').classList.remove('flash')
+    }, 7000)
   }
 })
-one('.answered button').onclick = () => {
-  notice.hidden = answers.hidden = false
-  answered.hidden = true
-  one('.question').classList.remove('flash')
-  notice.focus({preventScroll:true})
-}
 
 
 const result = one('.termresult')
@@ -114,7 +114,6 @@ function typeDemo() {
     if (length >= script.length) clearInterval(typing)
   }, 30)
 }
-one('#term').onclick = typeDemo
 reduceMotion.addEventListener?.('change', () => {
   if (reduceMotion.matches) {
     typeDemo()

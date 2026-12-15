@@ -29,7 +29,6 @@ PLAN: dict[str, list[int]] = {
     "flight": [320, 530, 700, 1060],
     "home": [740, 1480],
     "session-light": [360, 720],
-    "screen-light": [360, 720],
 }
 # The felt cats: Onlora stickers (project "Mewla · Five paper cats / Landing 1215") with the flat gray ground keyed
 # out and the die-cut edge kept, saved as masters in site/landing/felt/. Each is a 1x/2x pair; one file serves light

@@ -101,19 +101,6 @@
       "render": "android-first-run-light",
       "render_print": "1087559fe3117722"
     },
-    "site/og-mewla.jpg": {
-      "lane": "android",
-      "device": "link-preview card: docs/assets/mewla-phone-light.png in a drawn phone",
-      "idiom": "phone",
-      "host": "scripts/site-docs/og-card/render.sh (headless Chrome)",
-      "scene": "og-card",
-      "scheme": "light",
-      "commit": "0302d47005a1",
-      "taken": "2026-12-12",
-      "sha256": "ec5e33815056dce20fc43fc8c8250798a6c565bf4e129a59d6fd03257f3c4bfe",
-      "render": "android-phone-brain-light",
-      "render_print": "32b328d5c14bd2cc"
-    },
     "site/shots/gallery/android-dark.webp": {
       "lane": "android",
       "device": "Android phone (lane AVD mewla-lane, API 35, 1080x2400 420 dpi)",

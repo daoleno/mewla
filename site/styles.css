@@ -201,7 +201,6 @@ progress{width:calc(100% - 55px);height:10px;accent-color:var(--button)}
 .verdict:before,.verdict:after{background:var(--bg)}
 .checked .verdict{color:#246345}
 .runline{justify-content:center;margin-top:16px;font:18px Kalam}
-.runline button,.answered button{min-width:44px;background:var(--button);color:white;border-radius:50%}
 .marks{gap:14px 32px;font-weight:bold;margin:24px auto 8px}
 .modelstrip{text-align:center;font-size:16px}
 .modelstrip p{max-width:670px;margin:auto;text-wrap:balance}
@@ -236,9 +235,12 @@ progress{width:calc(100% - 55px);height:10px;accent-color:var(--button)}
 .node b{font-weight:700}
 .node i{font-style:normal;font-size:13px;color:var(--muted)}
 .node i:before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:#3ba676;vertical-align:1px}
-.plugins,.plugins span{display:flex;align-items:center;gap:8px;justify-content:center;font-weight:bold}
-.plugins{gap:12px;margin-top:30px;flex-wrap:wrap}
-.plugins span{padding:9px 16px 9px 12px;background:var(--paper);border:1.5px dashed var(--stitch);border-radius:999px}
+/* The wall of real extensions: one-colour marks in the text colour, on stitched badges; no white tiles */
+.wall{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:30px}
+.badge{display:inline-flex;align-items:center;gap:8px;padding:8px 15px 8px 11px;font-weight:700;font-size:15px;line-height:1.2;color:var(--ink);background:var(--surface);border:1.5px dashed var(--stitch);border-radius:999px}
+.badge .ic{width:20px;height:20px}
+.badge.more{background:var(--button);color:#fff;border-style:solid;border-color:transparent;transition:transform .2s}
+.badge.more:hover{transform:translateY(-2px);text-decoration:none}
 
 /* 04 On time: two tickets under a sleeping moon cat */
 .watch{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:600px;margin:auto;padding-top:214px}
@@ -277,7 +279,32 @@ progress{width:calc(100% - 55px);height:10px;accent-color:var(--button)}
 .terminal b{color:#ffc270;font:19px Kalam}
 .termresult{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13.5px;margin-top:18px}
 .termresult:after{content:'▍';color:#ffce6a}
-#term{position:absolute;bottom:12px;left:12px;color:#f8daa2;font:16px DM}
+/* Screen: a Mac desktop, cropped to the phone like the app's own view; drawn in CSS so it stays sharp */
+.desk{position:relative;height:100%;min-height:390px;overflow:hidden;color:#111;font:13px/1.35 DM,-apple-system,sans-serif;background:radial-gradient(120% 60% at 15% 100%,#ff9a8b 0,transparent 60%),radial-gradient(90% 55% at 95% 8%,#8ec5ff 0,transparent 62%),linear-gradient(160deg,#4f46e5,#7c3aed 58%,#db2777)}
+.mbar{display:flex;align-items:center;gap:11px;height:25px;padding:0 10px;font-size:11.5px;background:#ffffff8c;backdrop-filter:blur(10px)}
+.mbar .ic{width:13px;height:13px}
+.mbar b{font-weight:700}
+.mbar i{margin-left:auto;font-style:normal;white-space:nowrap}
+.mwin{position:absolute;left:9px;right:9px;top:38px;bottom:72px;overflow:hidden;border-radius:10px;background:#fff;box-shadow:0 12px 28px #0000004d,0 0 0 1px #0000001f}
+.mtitle{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;background:#ececef;border-bottom:1px solid #d8d8dc}
+.tl{width:10px;height:10px;border-radius:50%}
+.tl.r{background:#ff5f57}.tl.y{background:#febc2e}.tl.g{background:#28c840}
+.mtitle span{margin:0 auto;padding:3px 12px;border-radius:8px;background:#fff;font-size:11px;color:#555}
+.mpage{position:relative;padding:16px 16px 0}
+.mpage small{font:600 11px/1 DM;letter-spacing:.1em;text-transform:uppercase;color:#af431e}
+.mpage h4{margin:8px 0 10px;font:800 24px/1.05 InterDisplay,Arial,sans-serif;letter-spacing:-.04em}
+.mpage .trial{display:inline-block;margin:0;padding:3px 11px;border-radius:99px;background:#e4edff;color:#204997;font-weight:700;font-size:12.5px}
+.mpage .mtxt{margin:10px 0 0;font-size:13px;color:#555}
+.mbtn{display:inline-block;margin-top:14px;padding:9px 20px;border-radius:99px;background:#204997;color:#fff;font-weight:600;font-size:14px}
+.cursor{position:absolute;left:94px;top:179px;width:17px;filter:drop-shadow(0 1px 1px #0005)}
+.dock{position:absolute;left:50%;bottom:9px;display:flex;gap:7px;padding:6px 8px;transform:translateX(-50%);border-radius:18px;background:#ffffff59;border:1px solid #ffffff80;backdrop-filter:blur(10px)}
+.dock i{display:grid;place-items:center;width:38px;height:38px;border-radius:10px;font-style:normal;overflow:hidden}
+.dock .d1{background:linear-gradient(90deg,#5bb8ff 50%,#f4f7fb 50%)}
+.dock .d2{border-radius:50%;background:radial-gradient(circle,#4285f4 0 26%,#fff 27% 36%,transparent 37%),conic-gradient(#ea4335 0 33.3%,#fbbc05 0 66.6%,#34a853 0)}
+.dock .d3{background:none}
+.dock .d3 img{width:38px;height:38px;border-radius:50%}
+.dock .d4{background:#1c1c1e;color:#9ef0b0;font:700 13px/1 ui-monospace,monospace}
+.dock .d5{background:radial-gradient(circle,#fff 0 20%,transparent 22%),linear-gradient(#b9bec6,#7b818b)}
 .takecat{width:336px;margin-left:-44px;position:relative;z-index:2}
 
 /* Get */
@@ -325,8 +352,9 @@ h3{font-size:24px}
 .status,output{margin-top:1px}
 .marks{display:grid;grid-template-columns:repeat(2,auto);gap:14px 22px;margin:15px auto;font-size:15px;text-align:left}
 .modelstrip p{font-size:15px}
-.plugins{margin-top:23px;gap:8px}
-.plugins span{padding:7px 11px 7px 8px;font-size:14px;gap:6px}
+.wall{margin-top:23px;gap:8px}
+.badge{padding:6px 12px 6px 9px;font-size:14px;gap:6px}
+.badge .ic{width:18px;height:18px}
 .tabs{gap:0}
 .tabs button{padding:4px 9px;font-size:15px}
 #examples .tabs{max-width:315px;margin:23px auto 0}
@@ -357,7 +385,7 @@ h3{font-size:24px}
 }
 @media(max-width:380px){
 h2{font-size:35px}
-.plugins{gap:6px}
+.wall{gap:6px}
 .status,output{font-size:13px}
 .jobname{font-size:18px}
 .me{font-size:17px}
@@ -389,7 +417,6 @@ h2{font-size:35px}
 :root:not([data-theme="light"]) .card{--pm:64%}
 :root:not([data-theme="light"]) #examples .panes:after,:root:not([data-theme="light"]) #tools .network:after{filter:brightness(2)}
 :root:not([data-theme="light"]) .checked .verdict{color:#b0eacd}
-:root:not([data-theme="light"]) .plugins img{background:#fffdf8;border-radius:4px}
 }
 
 /* Gallery */
