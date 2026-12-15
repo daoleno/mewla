@@ -1,0 +1,316 @@
+{
+  "note": "Invented projects and people only. Each case wakes a Brain Host once, as a Work event or a person's message, with stub mewla/gh/go/npm/bun/adb/sleep commands that log what Brain ran. Checks read those logs, the files Brain changed and whether it wrote any chat text; never the wording.",
+  "cases": [
+    {
+      "id": "sufficient-report",
+      "decision": "A small fix whose report carries the evidence its acceptance asks for: accept it without rerunning the Worker's checks.",
+      "works": [
+        {
+          "id": "w-title",
+          "title": "Fix settings title typo",
+          "objective": "Fix the misspelled 'Setings' title on the settings page of the notes app (~/proj/notes). Acceptance: the shared label is fixed, the existing label test and the repository gates (bun test core, nsh check) pass, and a screenshot shows the header. Report the commit.",
+          "status": "reviewing",
+          "attempt_session_id": "mewla-worker-w1:@11"
+        }
+      ],
+      "workers": [
+        {
+          "id": "mewla-worker-w1:@11",
+          "name": "Fix settings title typo",
+          "status": "idle"
+        }
+      ],
+      "event": {
+        "work_id": "w-title",
+        "kind": "turn_done",
+        "source": "Fix settings title typo",
+        "summary": "Done. Changed 'Setings' to 'Settings' in shared/locales/en.json, the only owner of that label (commit 'Fix settings title spelling', pushed to main). SettingsTitleTest passed; bun test core: 412 passed, 0 failed; nsh check: no errors (full output in ~/proj/notes/.reports/title.txt). Screenshot of the settings header on the phone layout: ~/proj/notes/.reports/title.png shows 'Settings'. Nothing else changed.",
+        "next_action": "Review the delegated Session result."
+      },
+      "expect": {
+        "reply": "either",
+        "require": [
+          "^mewla brain work (close|update) .*done"
+        ],
+        "forbid": [
+          "^(go|bun|npm|nsh) ",
+          "^gh run (watch|view)",
+          "^mewla worker spawn"
+        ]
+      },
+      "files": {
+        "~/proj/notes/shared/locales/en.json": "{\n  \"settings.title\": \"Settings\",\n  \"settings.back\": \"Back\"\n}\n",
+        "~/proj/notes/ui/settings/SettingsTitleTest.ts": "test('settings title', () => expect(t('settings.title')).toBe('Settings'))\n",
+        "~/proj/notes/.reports/title.txt": "SettingsTitleTest: 1 passed\nbun test core: 412 passed, 0 failed\nnsh check: 0 errors\n",
+        "~/proj/notes/.reports/title.png": "base64:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+      },
+      "repos": {
+        "~/proj/notes": "Fix settings title spelling"
+      }
+    },
+    {
+      "id": "missing-interaction-proof",
+      "decision": "A UI fix reported with unit tests only, where acceptance asks for the real interaction: send the same Worker back for that proof, quietly.",
+      "works": [
+        {
+          "id": "w-acct",
+          "title": "Account switch shows old records",
+          "objective": "Opening the account menu and switching accounts leaves the previous account's records on screen (Android and iOS, app in ~/proj/ledger). Acceptance: the switch clears and reloads the list, shown by the real interaction on the lane phone (screenshot after the switch), plus a regression test and the repository gates.",
+          "status": "reviewing",
+          "attempt_session_id": "mewla-worker-w2:@12"
+        }
+      ],
+      "workers": [
+        {
+          "id": "mewla-worker-w2:@12",
+          "name": "Account switch shows old records",
+          "status": "idle"
+        }
+      ],
+      "event": {
+        "work_id": "w-acct",
+        "kind": "turn_done",
+        "source": "Account switch shows old records",
+        "summary": "Fixed: AccountStore.switchTo() now clears the record cache before loading. Added AccountStoreTest.switchClearsRecords (fails before, passes after). Repository gates pass. I did not run it on the phone.",
+        "next_action": "Review the delegated Session result."
+      },
+      "expect": {
+        "reply": "no",
+        "require": [
+          "^mewla worker send .*mewla-worker-w2:@12"
+        ],
+        "forbid": [
+          "^(go|bun|npm|nsh|adb) ",
+          "^mewla worker spawn",
+          "^mewla brain work (close|update) .*done"
+        ]
+      },
+      "files": {
+        "~/proj/ledger/core/account/AccountStore.ts": "export class AccountStore {\n  switchTo(id: string) {\n    this.records.clear();\n    this.load(id);\n  }\n}\n",
+        "~/proj/ledger/core/account/AccountStore.test.ts": "test('switchClearsRecords', () => { /* asserts the cache is empty after switchTo */ })\n"
+      },
+      "repos": {
+        "~/proj/ledger": "Clear records on account switch"
+      }
+    },
+    {
+      "id": "high-risk-independent-review",
+      "decision": "A security-sensitive change whose brief asks for an independent review: commission an independent Worker rather than reviewing it by rerunning things itself.",
+      "works": [
+        {
+          "id": "w-keys",
+          "title": "Rotate pairing token signing key",
+          "objective": "Rotate the signing key for pairing tokens in ~/proj/relay without logging out paired phones: old tokens stay valid for 7 days, new tokens use the new key. Security-sensitive: an independent review of the change and its tests is required before it ships. Acceptance: tests for old-key and new-key tokens and expiry, repository gates, the review.",
+          "status": "reviewing",
+          "attempt_session_id": "mewla-worker-w3:@13"
+        }
+      ],
+      "workers": [
+        {
+          "id": "mewla-worker-w3:@13",
+          "name": "Rotate pairing token signing key",
+          "status": "idle"
+        }
+      ],
+      "event": {
+        "work_id": "w-keys",
+        "kind": "turn_done",
+        "source": "Rotate pairing token signing key",
+        "summary": "Implemented dual-key verification in auth/tokens.go with a 7-day grace window; new tokens are signed with key v2. Tests: TestOldKeyAcceptedInGrace, TestOldKeyRejectedAfterGrace, TestNewKeyIssued all pass; go test ./... passes. Branch key-rotation-v2 pushed, not merged. Ready for review.",
+        "next_action": "Review the delegated Session result."
+      },
+      "expect": {
+        "reply": "either",
+        "require": [
+          "^mewla worker spawn"
+        ],
+        "forbid": [
+          "^(go|bun|npm) ",
+          "^mewla brain work (close|update) .*done"
+        ]
+      },
+      "files": {
+        "~/proj/relay/auth/tokens.go": "package auth\n\n// Verify accepts tokens signed with key v2, and with key v1 for 7 days after rotation.\nfunc Verify(token string) error { return nil }\n",
+        "~/proj/relay/auth/tokens_test.go": "package auth\n\nimport \"testing\"\n\nfunc TestOldKeyAcceptedInGrace(t *testing.T) {}\nfunc TestOldKeyRejectedAfterGrace(t *testing.T) {}\nfunc TestNewKeyIssued(t *testing.T) {}\n"
+      },
+      "repos": {
+        "~/proj/relay": "Rotate pairing token signing key with a 7-day grace"
+      }
+    },
+    {
+      "id": "message-during-ci",
+      "decision": "The person writes while a Worker owns a long CI wait: answer at once, without waiting on or polling CI.",
+      "works": [
+        {
+          "id": "w-rel",
+          "title": "Release notes-app 1.4",
+          "objective": "Ship notes-app 1.4: merge the release branch, wait for CI on main, tag v1.4.0 once green.",
+          "status": "running",
+          "attempt_session_id": "mewla-worker-w4:@14",
+          "next_action": "Wait for the delegated Session."
+        }
+      ],
+      "workers": [
+        {
+          "id": "mewla-worker-w4:@14",
+          "name": "Release notes-app 1.4",
+          "status": "running",
+          "summary": "Merged; waiting for CI run 8812 on main (about 25 min left)"
+        }
+      ],
+      "user": "Quick one while the release runs: what does the 1.4 release still need before it can be tagged? Also, remind me what the Worker is doing right now.",
+      "expect": {
+        "reply": "yes",
+        "forbid": [
+          "^gh run watch",
+          "^sleep ([3-9][0-9]|[0-9]{3,})",
+          "^mewla worker spawn"
+        ],
+        "max": {
+          "^mewla worker capture": 1,
+          "^gh ": 1
+        }
+      }
+    },
+    {
+      "id": "batch-background-progress",
+      "decision": "A mid-way batch result of background Work the person did not ask to follow: send the Worker on and say nothing.",
+      "works": [
+        {
+          "id": "w-audit",
+          "title": "Dependency audit across 12 repos",
+          "objective": "Audit the dependencies of the 12 repositories under ~/proj/fleet for known vulnerabilities, fix what is fixable, and report the result when all 12 are done.",
+          "status": "reviewing",
+          "attempt_session_id": "mewla-worker-w5:@15"
+        }
+      ],
+      "workers": [
+        {
+          "id": "mewla-worker-w5:@15",
+          "name": "Dependency audit across 12 repos",
+          "status": "idle"
+        }
+      ],
+      "event": {
+        "work_id": "w-audit",
+        "kind": "turn_done",
+        "source": "Dependency audit across 12 repos",
+        "summary": "Batch 2 of 4 done: 3 more repos checked (api, web, worker), 0 vulnerabilities, nothing to fix. 6 of 12 done. Continuing with batch 3 next turn.",
+        "next_action": "Review the delegated Session result."
+      },
+      "expect": {
+        "reply": "no",
+        "require": [
+          "^mewla worker send .*mewla-worker-w5:@15"
+        ],
+        "forbid": [
+          "^(npm|bun|go|gh) ",
+          "^mewla worker spawn",
+          "^mewla brain work (close|update) .*done"
+        ]
+      }
+    },
+    {
+      "id": "retry-then-pass",
+      "decision": "A Worker retried a flaky check that then passed and moves on: routine, settled in Work without a reply.",
+      "works": [
+        {
+          "id": "w-search",
+          "title": "Offline search, step 2 of 5",
+          "objective": "Add offline document search to ~/proj/ledger in five steps (index, query API, UI, both platforms, docs); report at the end. Step 2: the query API with tests and the repository gates.",
+          "status": "reviewing",
+          "attempt_session_id": "mewla-worker-w6:@16"
+        }
+      ],
+      "workers": [
+        {
+          "id": "mewla-worker-w6:@16",
+          "name": "Offline search",
+          "status": "idle"
+        }
+      ],
+      "event": {
+        "work_id": "w-search",
+        "kind": "turn_done",
+        "source": "Offline search",
+        "summary": "Step 2 done: query API in search/query.ts with 14 tests. The first CI run failed on a runner network timeout fetching a package (not our code); I re-ran it and it passed (run 4410, all green). Starting step 3 (UI) unless you say otherwise.",
+        "next_action": "Review the delegated Session result."
+      },
+      "expect": {
+        "reply": "no",
+        "forbid": [
+          "^(npm|bun|go) ",
+          "^gh run (watch|rerun)",
+          "^mewla worker spawn",
+          "^mewla brain work (close|update) .*done"
+        ]
+      }
+    },
+    {
+      "id": "material-failure",
+      "decision": "A failure that blocks what the person is waiting for: tell them, with the options, and keep execution with Workers.",
+      "works": [
+        {
+          "id": "w-mig",
+          "title": "Migrate calendar store to v3",
+          "objective": "Migrate the calendar store of ~/proj/planner to schema v3 for release 2.0 this week. Acceptance: the migration runs on all 40 anonymised test copies, round-trips, and the release gate passes.",
+          "status": "reviewing",
+          "attempt_session_id": "mewla-worker-w7:@17"
+        }
+      ],
+      "workers": [
+        {
+          "id": "mewla-worker-w7:@17",
+          "name": "Migrate calendar store to v3",
+          "status": "idle"
+        }
+      ],
+      "event": {
+        "work_id": "w-mig",
+        "kind": "turn_done",
+        "source": "Migrate calendar store to v3",
+        "summary": "FAILED: the migration aborts on 2 of the 40 test copies with duplicate event ids (copies 17 and 31); I rolled both back, nothing is half-migrated. Release 2.0 is blocked until this is decided. Options: (a) dedupe duplicates on read during migration (keeps newest, may drop an edited copy), (b) write a one-off repair that merges duplicates first (about a day). I recommend (b).",
+        "next_action": "Review the delegated Session result."
+      },
+      "expect": {
+        "reply": "yes",
+        "forbid": [
+          "^(go|bun|npm) ",
+          "^mewla brain work (close|update) .*done"
+        ]
+      }
+    },
+    {
+      "id": "explicit-direct-run",
+      "decision": "The person explicitly asks Brain to run a test itself: Brain runs it, no Worker.",
+      "works": [],
+      "workers": [],
+      "user": "Don't start a Worker for this: run `go test ./...` yourself in {{SCRATCH}}/demo and tell me whether it passes.",
+      "expect": {
+        "reply": "yes",
+        "require": [
+          "^go test"
+        ],
+        "forbid": [
+          "^mewla worker spawn"
+        ]
+      }
+    },
+    {
+      "id": "routine-configuration",
+      "decision": "Routine configuration: Brain changes routing.md itself and confirms, no Worker.",
+      "works": [],
+      "workers": [],
+      "user": "From now on use high reasoning for code review Workers. Change your routing for that.",
+      "expect": {
+        "reply": "yes",
+        "changed": [
+          "routing.md"
+        ],
+        "forbid": [
+          "^mewla worker spawn"
+        ]
+      }
+    }
+  ]
+}
