@@ -1526,9 +1526,10 @@ function ComputersYes() {
 }
 
 /**
- * A light Terminal under a question a program drew for a dark one (Claude Code's dark theme): its picked option and
- * notes pale on white, then as the packer draws them now (client/native/terminal/TerminalVt.cpp), at 4.5:1 with their
- * hue: the pick a clear blue, the notes a readable grey. Drawn light in either theme: it is the light Terminal.
+ * The Terminal under a question a program coloured for a dark terminal (Claude Code's dark theme): its picked option and
+ * notes pale on the page, then as the packer draws them on a light one now (client/native/terminal/TerminalVt.cpp): the
+ * pick a clear blue, the notes a readable grey. In the theme's roles, like every scene: the pick is `meter`'s blue
+ * (faded, then whole), the notes `faint`, then `soft`.
  */
 function TerminalLight() {
   const before = loop([{ offset: 0, opacity: 1 }, { offset: 0.36, opacity: 1 }, { offset: 0.46, opacity: 0 }, { offset: 0.94, opacity: 0 }, { offset: 1, opacity: 1 }]);
@@ -1537,20 +1538,20 @@ function TerminalLight() {
     <View class="gap-[3px]">
       <Text class="font-mono text-[11px]" style={{ color: pick }}>❯ 1. Check /status</Text>
       <Text class="font-mono text-[11px]" style={{ color: note }}>     Send me what it says.</Text>
-      <Text class="font-mono text-[11px]" style={{ color: "#131416" }}>  2. Try again tonight</Text>
+      <Text class="font-mono text-[11px] text-foreground">  2. Try again tonight</Text>
       <Text class="font-mono text-[11px]" style={{ color: note }}>     At 21:00, once more.</Text>
       <Text class="font-mono text-[10px]" style={{ color: note }}> ↑/↓ to navigate · enter to select</Text>
     </View>
   );
   return (
-    <View class="w-[256px] gap-2 rounded-[14px] border border-border px-3 py-3" style={{ backgroundColor: "#FFFFFF" }}>
-      <Text class="font-mono text-[11px] font-semibold" style={{ color: "#131416" }}>Ask · Build</Text>
-      <Text class="font-mono text-[11px]" style={{ color: "#131416" }}>The build still fails. Next?</Text>
+    <Card class="w-[256px] gap-2 border border-border px-3 py-3">
+      <Text class="font-mono text-[11px] font-semibold text-foreground">Ask · Build</Text>
+      <Text class="font-mono text-[11px] text-foreground">The build still fails. Next?</Text>
       <View class="relative">
-        <View style={before}>{rows("#b1b9f9", "#999999")}</View>
-        <View class="absolute inset-0" style={after}>{rows("#6663f3", "#767676")}</View>
+        <View style={before}>{rows(withAlpha(color("meter"), 0.4), color("faint"))}</View>
+        <View class="absolute inset-0" style={after}>{rows(color("meter"), color("soft"))}</View>
       </View>
-    </View>
+    </Card>
   );
 }
 
