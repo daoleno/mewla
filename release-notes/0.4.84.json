@@ -1,0 +1,8 @@
+{
+  "version": "0.4.84",
+  "date": "2026-12-15",
+  "highlights": [],
+  "fixes": [
+    "A new Brain chat keeps its replies and no longer shows an older chat's messages."
+  ]
+}
