@@ -397,6 +397,50 @@ describe("tray model", () => {
     expect(again.state.words).toBe("1 needs you");
   });
 
+  // 12-15, real Claude: Brain's chat question is one request. The transcript names the tool call and the pane's prompt
+  // names the same call, so the two are one row; a second, independent question is another row, however it reads.
+  describe("Brain's question is counted once, by the call it names, never by its words", () => {
+    const host = (callId: string | undefined, askedAt: string) => ({ id: "host", prompt: { id: "c33833e7d1fd", kind: "choice" as const, provider: "claude", title: "Retry", call_id: callId, asked_at: askedAt, questions: [{ question: "When should it run again?", options: [{ number: 1, label: "Now" }] }] } as never });
+    const asked = (callId: string) => ({ callId, question: "When should it run again?" });
+    const keys = (rows: { key: string }[]) => rows.map((r) => r.key);
+
+    test("the pane's prompt and the transcript's question of one call: one request, one count", () => {
+      const m = trayModel(input({ brainHost: host("toolu_B", "2026-12-15T04:11:59.404Z"), brainChoice: asked("toolu_B") }));
+      expect(keys(m.needs)).toEqual(["brain-choice:toolu_B"]);
+      expect(m.state.words).toBe("1 needs you");
+    });
+
+    test("asked again word for word after it was answered: needs you once, the answered call does not revive", () => {
+      const record = parseAnsweredRequest({
+        id: "choice:host:toolu_A", kind: "choice", session_id: "host", asked: "When should it run again?", answer: "first", outcome: "answered", by: { kind: "device", device_name: "Web" },
+        asked_at: "2026-12-15T04:09:44.045Z", answered_at: "2026-12-15T04:10:20.000Z", anchor: { call_id: "toolu_A" },
+      })!;
+      const answered = new Set(answeredKeys(record));
+      expect(answered.has("brain-choice:toolu_A")).toBe(true);
+      // The first call is gone from the screen and the transcript says it is answered: nothing needs you.
+      expect(trayModel(input({ answered })).needs).toEqual([]);
+      const again = trayModel(input({ brainHost: host("toolu_B", "2026-12-15T04:11:59.404Z"), brainChoice: asked("toolu_B"), answered }));
+      expect(keys(again.needs)).toEqual(["brain-choice:toolu_B"]);
+      expect(again.state.words).toBe("1 needs you");
+    });
+
+    test("two different calls with the same words are two requests: neither is taken for the other", () => {
+      const m = trayModel(input({ brainHost: host("toolu_A", "2026-12-15T04:11:59.404Z"), brainChoice: asked("toolu_B") }));
+      expect(m.needs).toHaveLength(2);
+      expect(m.state.words).toBe("2 need you");
+    });
+
+    test("Sessions asking the same words are one request each; answering one leaves the other", () => {
+      const asking = (id: string) => worker(id, { status: "blocked", prompt: { id: "p1", kind: "permission", provider: "claude", title: "Allow?", request: "git push", options: [{ number: 1, label: "Yes" }, { number: 2, label: "No" }], asked_at: "2026-12-15T04:11:59.404Z" } });
+      const both = trayModel(input({ workers: [asking("a"), asking("b")] }));
+      expect(keys(both.needs).sort()).toEqual([`prompt:a:p1@${Date.parse("2026-12-15T04:11:59.404Z")}`, `prompt:b:p1@${Date.parse("2026-12-15T04:11:59.404Z")}`]);
+      const answered = new Set([`prompt:a:p1@${Date.parse("2026-12-15T04:11:59.404Z")}`]);
+      const left = trayModel(input({ workers: [asking("a"), asking("b")], answered }));
+      expect(keys(left.needs)).toEqual([`prompt:b:p1@${Date.parse("2026-12-15T04:11:59.404Z")}`]);
+      expect(left.state.words).toBe("1 needs you");
+    });
+  });
+
   test("no computer: no state control", () => {
     expect(trayModel(input({ hasServer: false })).state.kind).toBe("none");
   });

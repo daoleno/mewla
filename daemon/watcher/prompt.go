@@ -164,10 +164,16 @@ func (w *Watcher) SetPromptEnricher(enrich PromptEnricher) {
 // on which tabs are answered, and on the prompt's identity.
 func (w *Watcher) enrichPrompt(sessionID string, signal classifier.ActivitySignal) classifier.ActivitySignal {
 	prompt := signal.Prompt
+	state := &w.promptEnrich
 	if prompt == nil || (prompt.Kind != classifier.PromptChoice && prompt.Kind != classifier.PromptPermission) {
+		// The pane shows no such prompt: what was read for the last one is its showing's, not the next's. A question
+		// asked again word for word has the same ID (drawn from what it shows), so a kept entry would name the call
+		// already answered on the new question.
+		state.mu.Lock()
+		delete(state.entries, sessionID)
+		state.mu.Unlock()
 		return signal
 	}
-	state := &w.promptEnrich
 	state.mu.Lock()
 	enrich := state.enrich
 	entry, cached := state.entries[sessionID]

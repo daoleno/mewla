@@ -118,3 +118,40 @@ func TestEnrichPromptNamesThePermissionsToolCall(t *testing.T) {
 		t.Fatalf("one read serves every poll of the prompt, reads=%d", reads)
 	}
 }
+
+// A question asked again word for word has the same prompt ID, so the pane cannot tell it from the one answered a
+// moment ago: it must still be read as its own tool call. A phone showed the old call's id on the new question (a
+// second "needs you", Brain's chat question twice) until it was answered (owner 12-15, real Claude 2.1.347).
+func TestEnrichChoicePromptReadsTheNewCallWhenTheSameQuestionIsAskedAgain(t *testing.T) {
+	w := New(0)
+	call, reads := "toolu_1", 0
+	w.SetPromptEnricher(func(sessionID string, prompt classifier.Prompt) classifier.Prompt {
+		reads++
+		prompt.CallID = call
+		return prompt
+	})
+	if got := w.enrichPrompt("%1", choiceSignal("p1", false)); got.Prompt.CallID != "toolu_1" {
+		t.Fatalf("first showing: %+v", got.Prompt)
+	}
+	// Answered: the pane shows no question for a while, then the same words again, as another call.
+	w.enrichPrompt("%1", classifier.ActivitySignal{State: classifier.StateRunning})
+	call = "toolu_2"
+	again := w.enrichPrompt("%1", choiceSignal("p1", false))
+	if again.Prompt.CallID != "toolu_2" || reads != 2 {
+		t.Fatalf("the second showing kept the first's call: call=%q reads=%d", again.Prompt.CallID, reads)
+	}
+	if got := w.PromptCallID("%1", "p1"); got != "toolu_2" {
+		t.Fatalf("PromptCallID = %q, answers would name the answered call", got)
+	}
+	// The same showing polled on still costs one read.
+	w.enrichPrompt("%1", choiceSignal("p1", false))
+	if reads != 2 {
+		t.Fatalf("a showing read again every poll, reads=%d", reads)
+	}
+	// Another Session's entry is its own.
+	w.enrichPrompt("%2", choiceSignal("p1", false))
+	w.enrichPrompt("%1", classifier.ActivitySignal{State: classifier.StateRunning})
+	if got := w.PromptCallID("%2", "p1"); got != "toolu_2" {
+		t.Fatalf("another Session's prompt lost its call: %q", got)
+	}
+}
