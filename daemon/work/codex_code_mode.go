@@ -47,6 +47,10 @@ type codexCell struct {
 	quiet bool
 	// running: the cell yielded and no wait has ended it yet.
 	running bool
+	// lastLine and lastTimestamp: the cell's latest record, after which a
+	// cell still at work shows a running row (codeRunningRows).
+	lastLine      int
+	lastTimestamp string
 }
 
 // codexCellWindow is a span in which a cell's records are written: from the
@@ -63,7 +67,11 @@ type codexCodeMode struct {
 	byCellID  map[string]string // Codex's cell id ("9") → the cell's call id
 	bySession map[string]string // a background command's session id → the cell that started it
 	waits     map[string]string // a wait's call id → the cell it waits on
-	turnOpen  bool
+	// ended are the turns this read saw end; a record of one of them that no
+	// cell claims is written after the reply and has no row. The read can
+	// start in the middle of a turn (the bounded tail), so a turn is open
+	// unless its end was seen.
+	ended map[string]bool
 }
 
 func (b *codexConversationBuilder) codeMode() *codexCodeMode {
@@ -73,6 +81,7 @@ func (b *codexConversationBuilder) codeMode() *codexCodeMode {
 			byCellID:  map[string]string{},
 			bySession: map[string]string{},
 			waits:     map[string]string{},
+			ended:     map[string]bool{},
 		}
 	}
 	return b.code
@@ -89,8 +98,6 @@ func (b *codexConversationBuilder) addCodeCell(lineNumber int, timestamp, callID
 	calls := parseCodexExecWrapper(input)
 	cell := &codexCell{callID: callID, lineNumber: lineNumber, timestamp: timestamp, startMS: timestampMS(timestamp)}
 	code := b.codeMode()
-	// A cell is called inside a turn, even when the read began after the turn's start.
-	code.turnOpen = true
 	if callID != "" {
 		code.cells[callID] = cell
 		code.windows = append(code.windows, codexCellWindow{callID: callID, cell: callID, startMS: cell.startMS})
@@ -133,17 +140,17 @@ func (b *codexConversationBuilder) codeWait(timestamp, callID, arguments string)
 // codeOutput reads the output of a cell, or of a wait on one; false for any
 // other call's output.
 func (b *codexConversationBuilder) codeOutput(lineNumber int, timestamp, callID, output string) bool {
-	if b.code == nil {
-		return false
-	}
 	callID = strings.TrimSpace(callID)
+	if b.code == nil {
+		return b.orphanCodeOutput(lineNumber, timestamp, callID, output)
+	}
 	cellCall, isWait := b.code.waits[callID]
 	if !isWait {
 		cellCall = callID
 	}
 	cell := b.code.cells[cellCall]
 	if cell == nil {
-		return false
+		return b.orphanCodeOutput(lineNumber, timestamp, callID, output)
 	}
 	b.closeCodeWindow(callID)
 	if isWait {
@@ -211,6 +218,27 @@ func (b *codexConversationBuilder) codeOutput(lineNumber int, timestamp, callID,
 	return true
 }
 
+// orphanCodeOutput reads a cell's output whose call this read never saw (the
+// bounded tail began after it): what the cell ran has its rows already, so a
+// cell that ended well has none, and one that failed is a failed "Run code".
+func (b *codexConversationBuilder) orphanCodeOutput(lineNumber int, timestamp, callID, output string) bool {
+	if _, seen := b.eventByCall[callID]; seen || callID == "" {
+		return false
+	}
+	header, body := codexCellOutputParts(output)
+	switch {
+	case header == "Script failed":
+		b.addEvent(CodexConversationEvent{
+			ID: b.eventID(lineNumber), Timestamp: timestamp, Kind: "tool", Title: "Tool", ToolName: codexCodeCellName,
+			Output: truncateConversationBody(body), CallID: callID, Status: "failed", Source: "codex_rollout",
+		})
+		return true
+	case strings.HasPrefix(header, "Script "):
+		return true
+	}
+	return false
+}
+
 func (b *codexConversationBuilder) closeCodeWindow(callID string) {
 	windows := b.code.windows[:0]
 	for _, window := range b.code.windows {
@@ -221,17 +249,13 @@ func (b *codexConversationBuilder) closeCodeWindow(callID string) {
 	b.code.windows = windows
 }
 
-// codeTurn is told a turn started (open) or ended. An ended turn leaves every
-// cell still running stopped: nothing will say it finished.
-func (b *codexConversationBuilder) codeTurn(open bool) {
-	if b.code == nil {
-		if open {
-			b.codeMode().turnOpen = true
-		}
-		return
+// codeTurnEnded is told a turn ended. It leaves every cell still running
+// stopped: nothing will say it finished.
+func (b *codexConversationBuilder) codeTurnEnded(turnID string) {
+	if turnID = strings.TrimSpace(turnID); turnID != "" {
+		b.codeMode().ended[turnID] = true
 	}
-	b.code.turnOpen = open
-	if open {
+	if b.code == nil {
 		return
 	}
 	for callID, cell := range b.code.cells {
@@ -251,12 +275,44 @@ func (b *codexConversationBuilder) codeTurn(open bool) {
 	b.code.waits = map[string]string{}
 }
 
+// codeRunningRows are the rows of cells still at work after what Codex has
+// recorded of them: a cell whose row already shows its first command may be
+// running its next. Each goes when the cell's output comes.
+func (b *codexConversationBuilder) codeRunningRows() []CodexConversationEvent {
+	if b.code == nil {
+		return nil
+	}
+	var rows []CodexConversationEvent
+	seen := map[string]bool{}
+	for _, window := range b.code.windows {
+		cell := b.code.cells[window.cell]
+		if cell == nil || !cell.bound || seen[window.cell] {
+			continue
+		}
+		seen[window.cell] = true
+		timestamp := cell.lastTimestamp
+		if parsed, err := time.Parse(time.RFC3339Nano, timestamp); err == nil {
+			timestamp = parsed.Add(time.Millisecond).UTC().Format(time.RFC3339Nano)
+		}
+		rows = append(rows, CodexConversationEvent{
+			ID: fmt.Sprintf("%s:%d", b.eventID(cell.lineNumber), cell.lastLine), Seq: cell.lastLine, Timestamp: timestamp,
+			Kind: "tool", Title: "Tool", ToolName: codexCodeCellName, CallID: window.cell + ":running", Status: "running", Source: "codex_rollout",
+		})
+	}
+	return rows
+}
+
 // codexItemRecord is the part of an item_completed record the reader uses.
 type codexItemRecord struct {
 	Type             string                     `json:"type"`
 	ID               string                     `json:"id"`
 	ProcessID        string                     `json:"process_id"`
 	Path             string                     `json:"path"`
+	Server           string                     `json:"server"`
+	Tool             string                     `json:"tool"`
+	Arguments        json.RawMessage            `json:"arguments"`
+	Result           json.RawMessage            `json:"result"`
+	Error            json.RawMessage            `json:"error"`
 	Command          []string                   `json:"command"`
 	Status           string                     `json:"status"`
 	AggregatedOutput string                     `json:"aggregated_output"`
@@ -277,7 +333,7 @@ type codexItemChange struct {
 
 // addCodeItem reads one of Codex's item_completed records of a command or a
 // patch.
-func (b *codexConversationBuilder) addCodeItem(lineNumber int, timestamp string, item codexItemRecord, startedMS, completedMS int64) {
+func (b *codexConversationBuilder) addCodeItem(lineNumber int, timestamp, turnID string, item codexItemRecord, startedMS, completedMS int64) {
 	id := strings.TrimSpace(item.ID)
 	if id == "" {
 		return
@@ -297,7 +353,7 @@ func (b *codexConversationBuilder) addCodeItem(lineNumber int, timestamp string,
 			cellCall = window.cell
 		}
 	}
-	if cellCall == "" && !code.turnOpen {
+	if cellCall == "" && code.ended[strings.TrimSpace(turnID)] {
 		// Written after the turn ended (a background command Codex stopped):
 		// no row after the reply.
 		return
@@ -308,6 +364,9 @@ func (b *codexConversationBuilder) addCodeItem(lineNumber int, timestamp string,
 	}
 	event.Source = "codex_rollout"
 	cell := code.cells[cellCall]
+	if cell != nil {
+		cell.lastLine, cell.lastTimestamp = lineNumber, timestamp
+	}
 	if cell != nil && !cell.bound {
 		cell.bound = true
 		cell.quiet = false
@@ -372,8 +431,31 @@ func codexItemEvent(item codexItemRecord) (CodexConversationEvent, bool) {
 			status, title = "failed", "Command failed"
 		}
 		return CodexConversationEvent{
-			Kind: "command", Title: title, ToolName: "exec_command", Command: command, ExitCode: &exitCode,
+			// The command line as Codex ran it, its secrets masked: it shows when the step is opened.
+			Kind: "command", Title: title, ToolName: "exec_command", Command: maskSecrets(command), ExitCode: &exitCode,
 			Status: status, Body: truncateConversationBody(cleanConversationText(item.AggregatedOutput)),
+		}, true
+	case "McpToolCall":
+		server, tool := strings.TrimSpace(item.Server), strings.TrimSpace(item.Tool)
+		if tool == "" {
+			return CodexConversationEvent{}, false
+		}
+		name := tool
+		if server != "" {
+			name = "mcp__" + server + "__" + tool
+		}
+		status := "done"
+		if !strings.EqualFold(strings.TrimSpace(item.Status), "completed") || codexMcpResultFailed(item.Result) ||
+			(len(item.Error) > 0 && string(item.Error) != "null") {
+			status = "failed"
+		}
+		output := codexMcpResultText(item.Result)
+		if status == "failed" && output == "" {
+			output = codexJSONPayloadText(item.Error)
+		}
+		return CodexConversationEvent{
+			Kind: "tool", Title: "Tool", ToolName: name, Input: string(item.Arguments),
+			Output: truncateConversationBody(output), Status: status,
 		}, true
 	case "ImageView":
 		path := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(item.Path), "file://"))
@@ -399,6 +481,33 @@ func codexItemEvent(item codexItemRecord) (CodexConversationEvent, bool) {
 		return CodexConversationEvent{Kind: "patch", Title: title, Files: files, FileChanges: changes, Status: status}, true
 	}
 	return CodexConversationEvent{}, false
+}
+
+// codexMcpResultText is an MCP result's text content.
+func codexMcpResultText(raw json.RawMessage) string {
+	var result struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	if json.Unmarshal(raw, &result) != nil {
+		return ""
+	}
+	var parts []string
+	for _, part := range result.Content {
+		if part.Type == "text" && strings.TrimSpace(part.Text) != "" {
+			parts = append(parts, part.Text)
+		}
+	}
+	return cleanConversationText(strings.Join(parts, "\n"))
+}
+
+func codexMcpResultFailed(raw json.RawMessage) bool {
+	var result struct {
+		IsError bool `json:"isError"`
+	}
+	return json.Unmarshal(raw, &result) == nil && result.IsError
 }
 
 // codexItemFileChanges reads a FileChange record's paths and line counts; its

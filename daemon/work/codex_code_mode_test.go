@@ -15,7 +15,8 @@ import (
 // 12-15): cells that call a stored helper, a cd prefix, a cell of two CI
 // checks, a search, an edit recorded as a FileChange, a failing test, a cell
 // that yields and a wait on it, a background command polled with
-// write_stdin, a string that looks like a call, a script error after a
+// write_stdin, a browser (MCP) call through a helper, a string that looks
+// like a call, a script error after a
 // command, two cells Codex records nothing for, a wait on a missing cell, a
 // direct exec_command and a secret in a command line.
 const codexHelperRollout = "testdata/codexhelper/helper.jsonl"
@@ -65,6 +66,7 @@ func TestCodexCodeModeCellsReadWhatCodexRan(t *testing.T) {
 		{"command", "npm run build", "done", ""},
 		{"command", "npm run preview", "done", ""},
 		{"wait", "", "done", ""},
+		{"browser", "http://localhost:4173/cart", "done", ""},
 		{"command", "git diff --stat", "done", ""},
 		{"other", "Run code", "failed", ""},
 		{"other", "Run code", "done", ""},
@@ -128,10 +130,20 @@ func TestCodexCodeModeCellsStreamInPlace(t *testing.T) {
 				t.Fatalf("prefix %d has an unread call %s", count, row)
 			}
 		}
+		running := false
 		for _, event := range conversation.Events {
-			if !final[event.ID] {
+			if event.Tool != nil && event.Tool.Status == ToolStatusRunning {
+				running = true
+			}
+			// Only a cell's running row goes, when its output comes.
+			if !final[event.ID] && (event.Tool == nil || event.Tool.Status != ToolStatusRunning || event.ToolName != codexCodeCellName) {
 				t.Errorf("prefix %d row %s (%s %s) is gone from the full read", count, event.ID, event.Kind, event.ToolName)
 			}
+		}
+		// A cell between its call and its output (or a wait on it) always has a running row, whatever it has
+		// recorded so far.
+		if open := openCodeCalls(lines[:count]); open > 0 && !running {
+			t.Errorf("prefix %d: %d cell(s) at work but no running row", count, open)
 		}
 		last := lines[count-1]
 		if strings.Contains(last, `"type": "custom_tool_call"`) {
@@ -141,6 +153,53 @@ func TestCodexCodeModeCellsStreamInPlace(t *testing.T) {
 			}
 			if event.Tool == nil || event.Tool.Status != ToolStatusRunning {
 				t.Errorf("prefix %d: a cell just called reads %+v, want running", count, event.Tool)
+			}
+		}
+	}
+}
+
+// The reader reads a rollout's last 4 MiB, so a long turn is often read from its middle: from any line on, no
+// call is unread (a cell's output whose call is out of the read has no row, or a failed one), and every command
+// Codex recorded in the turn has its row.
+func TestCodexCodeModeCellsReadFromTheMiddle(t *testing.T) {
+	data, err := os.ReadFile(codexHelperRollout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.SplitAfter(strings.TrimSpace(string(data)), "\n")
+	dir := t.TempDir()
+	for start := 2; start < len(lines); start++ {
+		suffix := append([]string{lines[0]}, lines[start:]...)
+		path := filepath.Join(dir, fmt.Sprintf("suffix-%02d.jsonl", start))
+		if err := os.WriteFile(path, []byte(strings.Join(suffix, "")), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rows, conversation := readCodeRows(t, path)
+		for _, row := range rows {
+			if row.kind == "unread" {
+				t.Errorf("read from line %d: unread call %s", start+1, row)
+			}
+		}
+		shown := map[string]bool{}
+		for _, event := range conversation.Events {
+			shown[event.Command] = true
+		}
+		for _, line := range suffix {
+			if strings.Contains(line, `"task_complete"`) {
+				break
+			}
+			var record struct {
+				Payload struct {
+					Type string          `json:"type"`
+					Item codexItemRecord `json:"item"`
+				} `json:"payload"`
+			}
+			if json.Unmarshal([]byte(line), &record) != nil || record.Payload.Item.Type != "CommandExecution" {
+				continue
+			}
+			command := maskSecrets(shellCommandLabel(record.Payload.Item.Command))
+			if !shown[command] {
+				t.Errorf("read from line %d: the recorded command %q has no row", start+1, command)
 			}
 		}
 	}
@@ -174,9 +233,9 @@ func TestCodexCodeModeCellsWithoutRecords(t *testing.T) {
 			codeRows++
 		}
 	}
-	// Twelve cells run a helper (the store-only cell and the print-only cell have no row); the write_stdin cell names its call.
-	if codeRows != 12 {
-		t.Errorf("%d Run code rows, want 12:\n%s", codeRows, joinRows(rows))
+	// Thirteen cells run a helper (the store-only cell and the print-only cell have no row); the write_stdin cell names its call.
+	if codeRows != 13 {
+		t.Errorf("%d Run code rows, want 13:\n%s", codeRows, joinRows(rows))
 	}
 
 	// Cut right after the yielded cell's output: it is still running, not done.
@@ -223,6 +282,34 @@ func TestCodexQuietCell(t *testing.T) {
 			t.Errorf("codexQuietCell(%q) = %v, want %v", source, got, want)
 		}
 	}
+}
+
+// openCodeCalls counts the exec cells (but quiet ones) and waits whose output has not come, in lines of a rollout.
+func openCodeCalls(lines []string) int {
+	open := map[string]bool{}
+	for _, line := range lines {
+		var record struct {
+			Payload struct {
+				Type   string `json:"type"`
+				Name   string `json:"name"`
+				CallID string `json:"call_id"`
+				Input  string `json:"input"`
+			} `json:"payload"`
+		}
+		if json.Unmarshal([]byte(line), &record) != nil {
+			continue
+		}
+		switch payload := record.Payload; payload.Type {
+		case "custom_tool_call", "function_call":
+			// A cell that only keeps or prints values has no row at all (codexQuietCell).
+			if (payload.Name == "exec" && !codexQuietCell(payload.Input)) || payload.Name == "wait" {
+				open[payload.CallID] = true
+			}
+		case "custom_tool_call_output", "function_call_output":
+			delete(open, payload.CallID)
+		}
+	}
+	return len(open)
 }
 
 func joinRows(rows []codeRow) string {

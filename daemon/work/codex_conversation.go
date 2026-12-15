@@ -857,17 +857,14 @@ func (b *codexConversationBuilder) consumeEvent(lineNumber int, timestamp string
 		// rows carry the same turn_id and therefore recover the exact running
 		// Activity identity; only a later turn terminal settles it.
 		b.startActivity(payload.TurnID, timestamp, lineNumber)
-		if payload.Type == "task_started" || payload.Type == "turn_started" {
-			b.codeTurn(true)
-		}
-		if payload.Type == "item_completed" && (payload.Item.Type == "CommandExecution" || payload.Item.Type == "FileChange" || payload.Item.Type == "ImageView") {
+		if payload.Type == "item_completed" && (payload.Item.Type == "CommandExecution" || payload.Item.Type == "FileChange" || payload.Item.Type == "ImageView" || payload.Item.Type == "McpToolCall") {
 			var record struct {
 				Item          codexItemRecord `json:"item"`
 				StartedAtMS   int64           `json:"started_at_ms"`
 				CompletedAtMS int64           `json:"completed_at_ms"`
 			}
 			if json.Unmarshal(raw, &record) == nil {
-				b.addCodeItem(lineNumber, timestamp, record.Item, record.StartedAtMS, record.CompletedAtMS)
+				b.addCodeItem(lineNumber, timestamp, payload.TurnID, record.Item, record.StartedAtMS, record.CompletedAtMS)
 			}
 		}
 		if payload.Type == "item_completed" && payload.Item.Type == "AgentMessage" {
@@ -887,7 +884,7 @@ func (b *codexConversationBuilder) consumeEvent(lineNumber int, timestamp string
 			b.addStatus(lineNumber, timestamp, "Task started", "")
 		}
 	case "task_complete", "turn_complete":
-		b.codeTurn(false)
+		b.codeTurnEnded(payload.TurnID)
 		// A turn the provider refused ends here with its error and no reply
 		// (Codex 0.4.28 gate: a model the route does not offer answered 404):
 		// the chat says so, never nothing.
@@ -905,7 +902,7 @@ func (b *codexConversationBuilder) consumeEvent(lineNumber int, timestamp string
 		}
 		b.settleActivity(payload.TurnID, ProviderActivityCompleted, timestamp, lineNumber)
 	case "turn_aborted":
-		b.codeTurn(false)
+		b.codeTurnEnded(payload.TurnID)
 		b.settleActivity(payload.TurnID, codexAbortedActivityStatus(payload.Reason), timestamp, lineNumber)
 		if reason := cleanConversationText(payload.Reason); reason != "" {
 			b.addStatusWithState(lineNumber, timestamp, "Turn aborted", reason, "failed")
@@ -952,7 +949,6 @@ func (b *codexConversationBuilder) consumeEvent(lineNumber int, timestamp string
 		}
 	case "user_message":
 		b.startActivity("", timestamp, lineNumber)
-		b.codeTurn(true)
 		b.slashCommandActivity = isCodexSlashCommandInvocation(payload.Message)
 		b.addMessage(lineNumber, timestamp, "user", payload.Message)
 		b.markAdmissionDigest(lineNumber, payload.Message)
@@ -1671,6 +1667,13 @@ func (b *codexConversationBuilder) updateCallOutput(lineNumber int, timestamp, c
 	if output == "" {
 		return
 	}
+	exitCode := codexFunctionOutputExitCode(output)
+	if codexToolOutputStatus(output) != "failed" && (exitCode == nil || *exitCode == 0) {
+		// The result of a call this read never saw (the bounded tail began
+		// after it): a row could not say what it did, so one that went well has
+		// none. A failure keeps its row.
+		return
+	}
 	b.addEvent(CodexConversationEvent{
 		ID:        b.eventID(lineNumber),
 		Timestamp: timestamp,
@@ -2001,12 +2004,16 @@ func (b *codexConversationBuilder) conversation() CodexConversation {
 		b.finishPendingReasoning()
 	}
 	b.reindexEvents()
+	events := b.events
+	if running := b.codeRunningRows(); len(running) > 0 {
+		events = append(append(make([]CodexConversationEvent, 0, len(events)+len(running)), events...), running...)
+	}
 	return conversationWithActivity(CodexConversation{
 		Available:          true,
 		Source:             "codex_rollout",
 		SessionID:          b.sessionID,
 		CWD:                b.cwd,
-		Events:             b.events,
+		Events:             events,
 		ProviderActivities: b.providerActivitySnapshots(),
 	}, &b.activityLifecycle)
 }
