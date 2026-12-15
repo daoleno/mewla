@@ -419,7 +419,7 @@ func fsmProjectLifecycle(st *lifecycle.State, database *presentationDatabase, it
 			return WorkNeedsInput, "Confirm whether the delegated Session received the prompt; delivery will not be replayed.", waitFor
 		default:
 			if st.Attempt == nil {
-				return WorkWaiting, "Review the delegated Session result.", ""
+				return WorkWaiting, reviewResultNext, ""
 			}
 		}
 	}

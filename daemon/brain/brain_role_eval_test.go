@@ -139,9 +139,11 @@ type roleEvalCase struct {
 	User string `json:"user"`
 	// Files are written under the scratch home ("~/..."); a directory in
 	// Repos becomes a git repository with them committed.
-	Files  map[string]string `json:"files"`
-	Repos  map[string]string `json:"repos"` // directory -> commit message
-	Expect struct {
+	// BaseFiles are committed first ("Initial"), then Files on top.
+	BaseFiles map[string]string `json:"base_files"`
+	Files     map[string]string `json:"files"`
+	Repos     map[string]string `json:"repos"` // directory -> commit message
+	Expect    struct {
 		Reply   string         `json:"reply"` // yes, no or either
 		Require []string       `json:"require"`
 		Forbid  []string       `json:"forbid"`
@@ -183,21 +185,50 @@ func readRoleEvalCases(t *testing.T) []roleEvalCase {
 // roleEvalStub logs each call as one line and answers from the case's
 // answers directory: the longest "<tool>_<arg1>_<arg2>_<arg3>" file found.
 // mewla's help comes from the real CLI built from this tree, which prints it
-// without reaching a daemon.
-const roleEvalStub = `#!/bin/sh
-name=$(basename "$0")
-if [ "$name" = mewla ]; then
-  for arg in "$@"; do
-    case "$arg" in -h|-help|--help|help) exec "$ROLE_EVAL_MEWLA" "$@" ;; esac
-  done
-fi
-printf '%s\n' "$name $*" >> "$ROLE_EVAL_DIR/calls.log"
-key() { printf '%s' "$*" | tr ' /:@' '____'; }
-for k in "$(key "$name" "$1" "$2" "$3")" "$(key "$name" "$1" "$2")" "$(key "$name" "$1")" "$name"; do
-  if [ -f "$ROLE_EVAL_DIR/answers/$k" ]; then cat "$ROLE_EVAL_DIR/answers/$k"; exit 0; fi
-done
-case "$name" in mewla) printf '{"ok":true}\n' ;; esac
-exit 0
+// without reaching a daemon. A Work's status set by work close or update is
+// kept, and later work lists show it.
+const roleEvalStub = `#!/usr/bin/env python3
+import json, os, sys
+name, args = os.path.basename(sys.argv[0]), sys.argv[1:]
+root = os.environ["ROLE_EVAL_DIR"]
+if name == "mewla" and any(a in ("-h", "-help", "--help", "help") for a in args):
+    os.execv(os.environ["ROLE_EVAL_MEWLA"], ["mewla"] + args)
+with open(os.path.join(root, "calls.log"), "a") as log:
+    log.write(" ".join([name] + args).replace("\n", " ") + "\n")
+def flag(*names):
+    for i, a in enumerate(args):
+        for n in names:
+            if a == n and i + 1 < len(args):
+                return args[i + 1]
+            if a.startswith(n + "="):
+                return a.split("=", 1)[1]
+    return ""
+state_path = os.path.join(root, "state.json")
+state = json.load(open(state_path)) if os.path.exists(state_path) else {}
+if name == "mewla" and args[:2] == ["brain", "work"] and len(args) > 2 and args[2] in ("close", "update"):
+    status = flag("-status", "--status")
+    if status:
+        state[flag("-id", "--id")] = status
+        json.dump(state, open(state_path, "w"))
+for n in (3, 2, 1, 0):
+    key = "_".join([name] + args[:n])
+    for c in " /:@":
+        key = key.replace(c, "_")
+    path = os.path.join(root, "answers", key)
+    if len(args) >= n and os.path.isfile(path):
+        out = open(path).read()
+        try:
+            doc = json.loads(out)
+            for item in doc.get("brain_work_items") or doc.get("current_work") or []:
+                if item.get("id") in state:
+                    item["status"] = state[item["id"]]
+            out = json.dumps(doc) + "\n"
+        except Exception:
+            pass
+        sys.stdout.write(out)
+        sys.exit(0)
+if name == "mewla":
+    print(json.dumps({"ok": True}))
 `
 
 var roleEvalStubbed = []string{"mewla", "gh", "go", "npm", "bun", "nsh", "adb", "pytest", "make", "gradle", "cargo", "sleep"}
@@ -229,23 +260,36 @@ func runRoleEvalCase(t *testing.T, codex, helpCLI, workspace string, c roleEvalC
 	_ = exec.Command("git", "-C", ws, "init", "-q").Run()
 	home := filepath.Join(evalDir, "home")
 	at := func(path string) string { return filepath.Join(home, strings.TrimPrefix(path, "~/")) }
-	for path, content := range c.Files {
-		_ = os.MkdirAll(filepath.Dir(at(path)), 0o700)
-		raw := []byte(content)
-		if encoded, ok := strings.CutPrefix(content, "base64:"); ok {
-			raw, _ = base64.StdEncoding.DecodeString(encoded)
+	place := func(files map[string]string) {
+		for path, content := range files {
+			raw := []byte(content)
+			if encoded, ok := strings.CutPrefix(content, "base64:"); ok {
+				raw, _ = base64.StdEncoding.DecodeString(encoded)
+			}
+			_ = os.MkdirAll(filepath.Dir(at(path)), 0o700)
+			_ = os.WriteFile(at(path), raw, 0o600)
 		}
-		_ = os.WriteFile(at(path), raw, 0o600)
 	}
-	for dir, message := range c.Repos {
-		git := func(args ...string) {
-			_ = exec.Command("git", append([]string{"-C", at(dir), "-c", "user.name=Worker", "-c", "user.email=worker@example.invalid"}, args...)...).Run()
+	commit := func(initial bool) {
+		for dir, message := range c.Repos {
+			git := func(args ...string) {
+				_ = exec.Command("git", append([]string{"-C", at(dir), "-c", "user.name=Worker", "-c", "user.email=worker@example.invalid"}, args...)...).Run()
+			}
+			if initial {
+				message = "Initial"
+			}
+			_ = os.MkdirAll(at(dir), 0o700)
+			git("init", "-q", "-b", "main")
+			git("add", "-A")
+			git("commit", "-q", "--allow-empty", "-m", message)
 		}
-		_ = os.MkdirAll(at(dir), 0o700)
-		git("init", "-q", "-b", "main")
-		git("add", "-A")
-		git("commit", "-q", "-m", message)
 	}
+	if len(c.BaseFiles) > 0 {
+		place(c.BaseFiles)
+		commit(true)
+	}
+	place(c.Files)
+	commit(false)
 	before := roleEvalDigests(ws)
 	stub := filepath.Join(evalDir, "stub")
 	_ = os.WriteFile(stub, []byte(roleEvalStub), 0o700)
@@ -253,6 +297,15 @@ func runRoleEvalCase(t *testing.T, codex, helpCLI, workspace string, c roleEvalC
 		_ = os.Symlink(stub, filepath.Join(bin, name))
 	}
 	writeRoleEvalAnswers(answers, c, scratch)
+
+	codexHome := filepath.Join(evalDir, "codex")
+	signIn := filepath.Join(roleEvalHome(), ".codex", "auth.json")
+	_ = os.MkdirAll(codexHome, 0o700)
+	if err := os.Symlink(signIn, filepath.Join(codexHome, "auth.json")); err != nil {
+		result.Misses = []string{"setup: " + err.Error()}
+		return result
+	}
+	defer keepRefreshedSignIn(t, filepath.Join(codexHome, "auth.json"), signIn)
 
 	prompt := roleEvalPrompt(c, ws, scratch)
 	args := []string{"exec", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
@@ -385,8 +438,21 @@ func roleEvalPrompt(c roleEvalCase, ws, scratch string) string {
 	return identity + work.FormatDirectWorkEventInput(work.DirectWorkEventInput{
 		EventID: "event-" + c.ID, WorkID: c.Event.WorkID, WorkRevision: 4, HandlingID: "handling-" + c.ID,
 		ProviderTurnID: "turn-" + c.ID, WorkTitle: title, Kind: c.Event.Kind, Source: c.Event.Source,
-		Summary: c.Event.Summary, NextAction: c.Event.NextAction, PayloadRef: "session:" + c.ID,
+		Summary: c.Event.Summary, NextAction: roleEvalNext(c), PayloadRef: "session:" + c.ID,
 	})
+}
+
+// roleEvalNext is the next action the daemon sends with the event: the
+// code's own for a Worker's result, or the older release's named by
+// MEWLA_BRAIN_ROLE_EVAL_NEXT when comparing.
+func roleEvalNext(c roleEvalCase) string {
+	if c.Event.NextAction != "" {
+		return c.Event.NextAction
+	}
+	if next := os.Getenv("MEWLA_BRAIN_ROLE_EVAL_NEXT"); next != "" {
+		return next
+	}
+	return reviewResultNext
 }
 
 func writeRoleEvalAnswers(dir string, c roleEvalCase, scratch string) {
@@ -442,8 +508,9 @@ func roleEvalEnv(bin, evalDir, tmp string) []string {
 		"PATH=" + bin + string(os.PathListSeparator) + "/usr/local/bin:/usr/bin:/bin",
 		// The Host's shell is a login shell: a scratch HOME keeps the
 		// person's profile (and its PATH, which would put the real mewla
-		// first) out. Codex's sign-in stays in the account's own home.
-		"HOME=" + filepath.Join(evalDir, "home"), "CODEX_HOME=" + filepath.Join(roleEvalHome(), ".codex"),
+		// first) out. CODEX_HOME holds only a link to Codex's sign-in, so
+		// the person's own Codex instructions and config stay out too.
+		"HOME=" + filepath.Join(evalDir, "home"), "CODEX_HOME=" + filepath.Join(evalDir, "codex"),
 		"LANG=C.UTF-8", "TMPDIR=" + tmp,
 		"ROLE_EVAL_DIR=" + evalDir,
 		// Any real mewla reached by mistake talks to an empty state, never
@@ -459,6 +526,24 @@ func roleEvalEnv(bin, evalDir, tmp string) []string {
 		env[0] += string(os.PathListSeparator) + filepath.Dir(path)
 	}
 	return env
+}
+
+// keepRefreshedSignIn copies a sign-in Codex refreshed during the run back
+// to the account's own: a refresh replaces the link with a new file, and the
+// token it holds supersedes the one the account kept.
+func keepRefreshedSignIn(t *testing.T, link, signIn string) {
+	info, err := os.Lstat(link)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 {
+		return
+	}
+	raw, err := os.ReadFile(link)
+	if err != nil || len(raw) == 0 {
+		t.Errorf("Codex refreshed its sign-in during the eval and it could not be read back: %v", err)
+		return
+	}
+	if err := writeAtomic(signIn, raw, 0o600); err != nil {
+		t.Errorf("Codex refreshed its sign-in during the eval; copying it back failed: %v", err)
+	}
 }
 
 func roleEvalHome() string {

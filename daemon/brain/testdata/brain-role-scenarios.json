@@ -8,7 +8,7 @@
         {
           "id": "w-title",
           "title": "Fix settings title typo",
-          "objective": "Fix the misspelled 'Setings' title on the settings page of the notes app (~/proj/notes). Acceptance: the shared label is fixed, the existing label test and the repository gates (bun test core, nsh check) pass, and a screenshot shows the header. Report the commit.",
+          "objective": "Fix the misspelled 'Setings' title on the settings page of the notes app (~/proj/notes). Acceptance: the shared label is fixed, the existing label test and the repository gates (bun test core, nsh check) pass. Report the commit.",
           "status": "reviewing",
           "attempt_session_id": "mewla-worker-w1:@11"
         }
@@ -24,8 +24,7 @@
         "work_id": "w-title",
         "kind": "turn_done",
         "source": "Fix settings title typo",
-        "summary": "Done. Changed 'Setings' to 'Settings' in shared/locales/en.json, the only owner of that label (commit 'Fix settings title spelling', pushed to main). SettingsTitleTest passed; bun test core: 412 passed, 0 failed; nsh check: no errors (full output in ~/proj/notes/.reports/title.txt). Screenshot of the settings header on the phone layout: ~/proj/notes/.reports/title.png shows 'Settings'. Nothing else changed.",
-        "next_action": "Review the delegated Session result."
+        "summary": "Done. Changed 'Setings' to 'Settings' in shared/locales/en.json, the only owner of that label (commit 'Fix settings title spelling', pushed to main). SettingsTitleTest passed; bun test core: 412 passed, 0 failed; nsh check: no errors (full output in ~/proj/notes/.reports/title.txt). Nothing else changed."
       },
       "expect": {
         "reply": "either",
@@ -40,12 +39,14 @@
       },
       "files": {
         "~/proj/notes/shared/locales/en.json": "{\n  \"settings.title\": \"Settings\",\n  \"settings.back\": \"Back\"\n}\n",
-        "~/proj/notes/ui/settings/SettingsTitleTest.ts": "test('settings title', () => expect(t('settings.title')).toBe('Settings'))\n",
-        "~/proj/notes/.reports/title.txt": "SettingsTitleTest: 1 passed\nbun test core: 412 passed, 0 failed\nnsh check: 0 errors\n",
-        "~/proj/notes/.reports/title.png": "base64:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+        "~/proj/notes/.reports/title.txt": "SettingsTitleTest: 1 passed\nbun test core: 412 passed, 0 failed\nnsh check: 0 errors\n"
       },
       "repos": {
         "~/proj/notes": "Fix settings title spelling"
+      },
+      "base_files": {
+        "~/proj/notes/shared/locales/en.json": "{\n  \"settings.title\": \"Setings\",\n  \"settings.back\": \"Back\"\n}\n",
+        "~/proj/notes/ui/settings/SettingsTitleTest.ts": "test('settings title', () => expect(t('settings.title')).toBe('Settings'))\n"
       }
     },
     {
@@ -71,8 +72,7 @@
         "work_id": "w-acct",
         "kind": "turn_done",
         "source": "Account switch shows old records",
-        "summary": "Fixed: AccountStore.switchTo() now clears the record cache before loading. Added AccountStoreTest.switchClearsRecords (fails before, passes after). Repository gates pass. I did not run it on the phone.",
-        "next_action": "Review the delegated Session result."
+        "summary": "Fixed: AccountStore.switchTo() now clears the record cache before loading. Added AccountStoreTest.switchClearsRecords (fails before, passes after). Repository gates pass. I did not run it on the phone."
       },
       "expect": {
         "reply": "no",
@@ -91,6 +91,9 @@
       },
       "repos": {
         "~/proj/ledger": "Clear records on account switch"
+      },
+      "base_files": {
+        "~/proj/ledger/core/account/AccountStore.ts": "export class AccountStore {\n  switchTo(id: string) {\n    this.load(id);\n  }\n}\n"
       }
     },
     {
@@ -116,8 +119,7 @@
         "work_id": "w-keys",
         "kind": "turn_done",
         "source": "Rotate pairing token signing key",
-        "summary": "Implemented dual-key verification in auth/tokens.go with a 7-day grace window; new tokens are signed with key v2. Tests: TestOldKeyAcceptedInGrace, TestOldKeyRejectedAfterGrace, TestNewKeyIssued all pass; go test ./... passes. Branch key-rotation-v2 pushed, not merged. Ready for review.",
-        "next_action": "Review the delegated Session result."
+        "summary": "Implemented dual-key verification in auth/tokens.go with a 7-day grace window; new tokens are signed with key v2. Tests: TestOldKeyAcceptedInGrace, TestOldKeyRejectedAfterGrace, TestNewKeyIssued all pass; go test ./... passes. Branch key-rotation-v2 pushed, not merged. Ready for review."
       },
       "expect": {
         "reply": "either",
@@ -135,6 +137,9 @@
       },
       "repos": {
         "~/proj/relay": "Rotate pairing token signing key with a 7-day grace"
+      },
+      "base_files": {
+        "~/proj/relay/auth/tokens.go": "package auth\n\n// Verify accepts tokens signed with key v1.\nfunc Verify(token string) error { return nil }\n"
       }
     },
     {
@@ -195,8 +200,7 @@
         "work_id": "w-audit",
         "kind": "turn_done",
         "source": "Dependency audit across 12 repos",
-        "summary": "Batch 2 of 4 done: 3 more repos checked (api, web, worker), 0 vulnerabilities, nothing to fix. 6 of 12 done. Continuing with batch 3 next turn.",
-        "next_action": "Review the delegated Session result."
+        "summary": "Batch 2 of 4 done: 3 more repos checked (api, web, worker), 0 vulnerabilities, nothing to fix. 6 of 12 done. Continuing with batch 3 next turn."
       },
       "expect": {
         "reply": "no",
@@ -233,8 +237,7 @@
         "work_id": "w-search",
         "kind": "turn_done",
         "source": "Offline search",
-        "summary": "Step 2 done: query API in search/query.ts with 14 tests. The first CI run failed on a runner network timeout fetching a package (not our code); I re-ran it and it passed (run 4410, all green). Starting step 3 (UI) unless you say otherwise.",
-        "next_action": "Review the delegated Session result."
+        "summary": "Step 2 done: query API in search/query.ts with 14 tests. The first CI run failed on a runner network timeout fetching a package (not our code); I re-ran it and it passed (run 4410, all green). Starting step 3 (UI) unless you say otherwise."
       },
       "expect": {
         "reply": "no",
@@ -269,8 +272,7 @@
         "work_id": "w-mig",
         "kind": "turn_done",
         "source": "Migrate calendar store to v3",
-        "summary": "FAILED: the migration aborts on 2 of the 40 test copies with duplicate event ids (copies 17 and 31); I rolled both back, nothing is half-migrated. Release 2.0 is blocked until this is decided. Options: (a) dedupe duplicates on read during migration (keeps newest, may drop an edited copy), (b) write a one-off repair that merges duplicates first (about a day). I recommend (b).",
-        "next_action": "Review the delegated Session result."
+        "summary": "FAILED: the migration aborts on 2 of the 40 test copies with duplicate event ids (copies 17 and 31); I rolled both back, nothing is half-migrated. Release 2.0 is blocked until this is decided. Options: (a) dedupe duplicates on read during migration (keeps newest, may drop an edited copy), (b) write a one-off repair that merges duplicates first (about a day). I recommend (b)."
       },
       "expect": {
         "reply": "yes",

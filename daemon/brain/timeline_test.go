@@ -375,7 +375,7 @@ func TestMatchingControlDoneProjectsOneExistingWorkResultCard(t *testing.T) {
 		items[0].EventKind != "session.done" || items[0].Summary != fact.Summary ||
 		items[0].Phase != fact.Phase || items[0].Attention != fact.Attention ||
 		items[0].WorkerEventKind != fact.EventKind || items[0].DetailsJSON != fact.DetailsJSON ||
-		items[0].NextAction != "Review the delegated Session result." || items[0].WaitFor != "" {
+		items[0].NextAction != reviewResultNext || items[0].WaitFor != "" {
 		t.Fatalf("control result card = %+v event=%+v", items, providerDone)
 	}
 	wire := TimelineItemsToConversationEvents(items)
@@ -385,7 +385,7 @@ func TestMatchingControlDoneProjectsOneExistingWorkResultCard(t *testing.T) {
 		t.Fatalf("semantic Work card wire projection = %+v", wire)
 	}
 	// Brain's own next action never reaches a person.
-	if raw, _ := json.Marshal(wire[0]); strings.Contains(string(raw), "Review the delegated Session result.") || strings.Contains(string(raw), "next_action") {
+	if raw, _ := json.Marshal(wire[0]); strings.Contains(string(raw), reviewResultNext) || strings.Contains(string(raw), "next_action") {
 		t.Fatalf("Work card wire carries Brain's next action: %s", raw)
 	}
 	restarted, err := NewStore(store.Root)

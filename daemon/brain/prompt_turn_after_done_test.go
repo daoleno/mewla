@@ -97,7 +97,7 @@ func TestAQuestionAfterTheTurnSettledOpensItsOwnBlockedTurn(t *testing.T) {
 		t.Fatalf("settling the question's turn: %+v %v", result, err)
 	}
 	reviewed, err := store.Work(item.ID)
-	if err != nil || reviewed.Status != WorkWaiting || reviewed.NextAction != "Review the delegated Session result." {
+	if err != nil || reviewed.Status != WorkWaiting || reviewed.NextAction != reviewResultNext {
 		t.Fatalf("Brain is not handed the result again: %+v %v", reviewed, err)
 	}
 	state, err := store.FSM().State(lifecycle.WorkID(item.ID))

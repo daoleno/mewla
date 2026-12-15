@@ -97,7 +97,7 @@ func createSignalTestWork(t *testing.T, store *Store, title, owner string) Work 
 		Title: title, Objective: "Exercise the durable Brain signal protocol.",
 		Status: WorkWaiting, AttemptSessionID: owner,
 		CompletionPolicy: CompletionBounded,
-		NextAction:       "Review the delegated Session result.",
+		NextAction:       reviewResultNext,
 	})
 	if err != nil {
 		t.Fatal(err)
