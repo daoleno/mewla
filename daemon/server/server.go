@@ -1835,11 +1835,16 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 					break
 				}
 				s.brain.CancelUserSteering(raw.WorkerID)
+				code, message := "input_not_submitted", "This request was not submitted. Retry with a new request id."
+				if errors.Is(err, watcher.ErrPromptOpen) {
+					// Brain's own question (or permission) is open: the app says to answer it, not to retry.
+					code, message = "prompt_open", err.Error()
+				}
 				s.sendJSON(conn, map[string]any{
 					"type":       "input_failed",
 					"request_id": raw.RequestID,
-					"code":       "input_not_submitted",
-					"message":    "This request was not submitted. Retry with a new request id.",
+					"code":       code,
+					"message":    message,
 				})
 				break
 			}

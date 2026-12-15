@@ -851,10 +851,38 @@ func selectedOption(prompt classifier.Prompt) int {
 // keeps its own guards then).
 func (w *Watcher) refuseInputUnderPrompt(pane claudeChoicePane, sessionID, receipt string) error {
 	prompt, err := w.currentPrompt(pane, sessionID)
-	if err != nil || prompt == nil {
-		return nil
+	if err == nil && prompt != nil {
+		return definitelyNotSubmitted(receipt, fmt.Errorf("%w (%s)", ErrPromptOpen, prompt.Title))
 	}
-	return definitelyNotSubmitted(receipt, fmt.Errorf("%w (%s)", ErrPromptOpen, prompt.Title))
+	if title, open := w.unreadPromptOpen(pane, sessionID); open {
+		return definitelyNotSubmitted(receipt, fmt.Errorf("%w (%s)", ErrPromptOpen, title))
+	}
+	return nil
+}
+
+// unreadPromptOpen reports a Claude prompt open in the pane that Mewla cannot
+// read as one: a question taller than the pane, a permission it cannot
+// identify, or a menu drawn in a layout it does not know yet (Claude Code
+// 2.1.347 redrew the question). Text typed there fills the question's free-text
+// row and Enter answers it (12-15: a person's chat messages became a question's
+// "Other" answer), so a chat send is refused instead.
+func (w *Watcher) unreadPromptOpen(pane claudeChoicePane, sessionID string) (string, bool) {
+	worker := w.GetWorker(sessionID)
+	if worker == nil {
+		return "", false
+	}
+	content, err := pane.capture()
+	if err != nil {
+		return "", false
+	}
+	signal := w.activitySignal(*worker, content)
+	if signal.State == classifier.StateBlocked && (signal.Source == "claude_pane_choice" || signal.Source == "claude_pane_blocked") {
+		return signal.Summary, true
+	}
+	if signal.Provider == "claude" && classifier.ClaudeMenuOpen(content) {
+		return "Waiting for your choice", true
+	}
+	return "", false
 }
 
 func refusePrompt(format string, args ...any) error {

@@ -379,7 +379,7 @@ func wordsBegin(words, prefix []string) bool {
 // proves where its box begins; reason then says why no id came of a dialog
 // that is open.
 func ParseClaudePermissionPrompt(pane string) (prompt Prompt, reason string, ok bool) {
-	body, options, menuStart, found := locateMenu(pane, []string{"Esc to cancel"})
+	body, options, menuStart, found := locateMenu(pane, []string{"Esc to cancel", "tab to amend"})
 	if !found {
 		return Prompt{}, "", false
 	}

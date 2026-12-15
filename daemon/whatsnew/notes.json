@@ -6,7 +6,8 @@
       "highlights": [],
       "fixes": [
         "AWS: an access portal AWS refuses shows why and asks again, instead of failing on every tap.",
-        "AWS installs on slow or busy computers, and connects orgs with many accounts after you approve."
+        "AWS installs on slow or busy computers, and connects orgs with many accounts after you approve.",
+        "Claude's questions answer from Chat again, Other included; a message sent meanwhile says why."
       ]
     },
     {

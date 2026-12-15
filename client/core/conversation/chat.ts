@@ -1,7 +1,7 @@
 import type { Transport } from "../transport";
 import { chatCacheKey } from "./draft";
 import type { MessageOutbox, OutboxEntry, OutboxEvent } from "./outbox";
-import { UNCERTAIN_SEND_ERROR, UNDELIVERED_SEND_ERROR } from "./pendingUserMessages";
+import { UNCERTAIN_SEND_ERROR, undeliveredSendError } from "./pendingUserMessages";
 import { readingPlaceOf } from "../timeline/readingPlace";
 import type { AboutWork } from "../timeline/types";
 import { subscribeConversation, type ConversationResume, type ConversationTarget, FIRST_EVENTS } from "./subscription";
@@ -267,7 +267,7 @@ export class Chat {
         dispatchRequestId: entry.id,
         ...(unproven ? { sentAt: entry.createdAt } : {}),
         ...(entry.work ? { work: entry.work } : {}),
-        ...(failed ? { failureCode: entry.failureCode, failureMessage: UNDELIVERED_SEND_ERROR } : {}),
+        ...(failed ? { failureCode: entry.failureCode, failureMessage: undeliveredSendError(entry.failureCode) } : {}),
       });
       this.rowByRequest.set(entry.id, rowId);
     }
@@ -307,7 +307,7 @@ export class Chat {
       this.dispatch({
         type: "settle_pending_user_message",
         id: rowId,
-        settlement: { kind: "reject", requestId: entry.id, code: entry.failureCode ?? "undeliverable", message: UNDELIVERED_SEND_ERROR },
+        settlement: { kind: "reject", requestId: entry.id, code: entry.failureCode ?? "undeliverable", message: undeliveredSendError(entry.failureCode) },
       });
     }
   }

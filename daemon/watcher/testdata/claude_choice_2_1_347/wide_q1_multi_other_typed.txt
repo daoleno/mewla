@@ -1,0 +1,45 @@
+
+ ▐▛███▛█   Claude Code v2.1.347
+▝▜██████▀  Sonnet 5.5 · API Usage Billing
+ ▝▝   ▝▝   ~/.mewla/t/-fOn9_/rig/proj
+
+
+❯ Use the AskUserQuestion tool right now, no other tools, with exactly two questions. Question 1:
+  header "核心功能", question "这个指标你最想要的核心功能是哪几个？（可多选）", multiSelect true,
+  options: "两周期两点划线", "订单块 Order Blocks", "结构 BOS/CHoCH", "多周期 Bias 面板". Question
+  2: header "怎么做", question "你想怎么推进？", multiSelect false, options: "先做一个完整版",
+  "先调研现有开源实现". After I answer, reply with exactly the answers you received and stop.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  核心功能 ✔   怎么做   Submit
+
+  这个指标你最想要的核心功能是哪几个？（可多选）
+    1. [✔] 两周期两点划线
+           两周期两点划线
+    2. [✔] 订单块 Order Blocks
+           订单块 Order Blocks
+    3. [ ] 结构 BOS/CHoCH
+           结构 BOS/CHoCH
+    4. [ ] 多周期 Bias 面板
+           多周期 Bias 面板
+  ❯ 5. [✔] 你先写一个最小可用版尝试
+       Next
+
+  ↑/↓ to navigate · enter to confirm · ctrl+g to edit in VS Code · esc to cancel

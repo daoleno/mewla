@@ -285,6 +285,7 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
       </View>
       {/* Beside the message, so it takes no room in the thread when it comes. */}
       <If when={slow()}><View testID="message-slow" class="absolute -left-5 bottom-1"><Icon name="time" size={12} /></View></If>
+      <If when={failed() && it().pendingFailureReason}><Text testID="not-sent-reason" class="text-right text-sub text-muted-foreground">{it().pendingFailureReason}</Text></If>
       <If when={failed()}><View class="flex-row items-center gap-3">
           <Text class="text-sub font-semibold">Not sent ·</Text>
           <Button testID="retry" onPress={() => it().onRetryPending?.()} class="min-h-[44px] justify-center"><Text class="text-sub font-semibold">Try again</Text></Button>

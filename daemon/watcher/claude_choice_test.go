@@ -32,6 +32,10 @@ type fakeClaudeChoiceTUI struct {
 	frozen bool
 	// review2296 draws the review step as Claude Code 2.1.296 did.
 	review2296 bool
+	// layout2347 draws the prompt as Claude Code 2.1.347 does
+	// (claude_choice_2_1_347_test.go): a lone multi-select question submits
+	// without a review, and typing moves the cursor to the free-text row.
+	layout2347 bool
 }
 
 func newFakeClaudeChoiceTUI(questions ...ClaudeChoiceQuestion) *fakeClaudeChoiceTUI {
@@ -50,10 +54,13 @@ func (t *fakeClaudeChoiceTUI) rows(q ClaudeChoiceQuestion) int {
 }
 
 func (t *fakeClaudeChoiceTUI) needsReview() bool {
-	return len(t.questions) > 1 || t.questions[0].MultiSelect
+	return len(t.questions) > 1 || (t.questions[0].MultiSelect && !t.layout2347)
 }
 
 func (t *fakeClaudeChoiceTUI) capture() (string, error) {
+	if t.layout2347 {
+		return t.capture2347(), nil
+	}
 	var b strings.Builder
 	b.WriteString("● earlier output\n")
 	if t.done {
@@ -204,6 +211,9 @@ func (t *fakeClaudeChoiceTUI) advance() {
 func (t *fakeClaudeChoiceTUI) sendText(text string) error {
 	t.keys = append(t.keys, "text:"+text)
 	q := t.questions[t.tab]
+	if t.layout2347 && t.tab < len(t.questions) && q.AllowsOther {
+		t.cursor = len(q.Options) + 1
+	}
 	if t.tab == len(t.questions) || !q.AllowsOther || t.cursor != len(q.Options)+1 {
 		t.stray = append(t.stray, text)
 		return nil

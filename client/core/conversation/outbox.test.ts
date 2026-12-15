@@ -253,6 +253,25 @@ describe("MessageOutbox", () => {
     expect(transport.sent.at(-1)?.text).toBe("two");
   });
 
+  // 12-15: with a question open, a chat send is refused (prompt_open). Resending a second later is refused the
+  // same way until the person answers it, so the message stops at once and the one behind it goes out.
+  test("a message refused because a prompt is open stops at once, and the queue moves on", async () => {
+    const { transport, send, connect, clock, outbox } = setup();
+    await connect();
+    const first = await send("hi");
+    await send("two");
+    transport.sent[0].settle({
+      kind: "failed",
+      failure: { requestId: first.id, code: "prompt_open", message: "a prompt is open in this Session; answer it first (Waiting for your choice)" },
+    });
+    await tick();
+    expect(outbox.get(first.id)?.state).toBe("undeliverable");
+    expect(outbox.get(first.id)?.failureCode).toBe("prompt_open");
+    expect(transport.sent.map((sent) => sent.text)).toEqual(["hi", "two"]);
+    await clock.advance(OUTBOX_RETRY_BACKOFF_MS.at(-1)!);
+    expect(transport.sent.map((sent) => sent.text)).toEqual(["hi", "two"]);
+  });
+
   test("a stale receipt continues the same message under a fresh id", async () => {
     const { transport, send, connect, events } = setup();
     await connect();

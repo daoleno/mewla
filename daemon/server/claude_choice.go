@@ -112,6 +112,7 @@ func driveChoiceAnswer(workerID string, request answerChoiceRequest, load func()
 		}
 		questions[index] = watcher.ClaudeChoiceQuestion{
 			Question:    question.Question,
+			Header:      question.Header,
 			MultiSelect: question.MultiSelect,
 			Options:     options,
 			AllowsOther: question.AllowsOther(),

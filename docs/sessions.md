@@ -120,6 +120,11 @@ cannot turn into a card leaves the Session on its Terminal, to answer there.
 
 If Mewla cannot send your answer, it says so and the card stays.
 
+While a prompt is open, a message you type in the chat is not sent: in the
+terminal it would land in the prompt and answer it. It shows **Not sent**,
+says to answer the open question first, and **Try again** sends it once you
+have.
+
 ### Copy and edit a message
 
 Hold a word in a message to select it, drag the handles and pick **Copy**,

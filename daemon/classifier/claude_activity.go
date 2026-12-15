@@ -37,7 +37,7 @@ func (a *ClaudeActivityAdapter) Infer(in ActivityInput) ActivitySignal {
 	tail := claudePromptTail(pane, 8)
 	choiceTail := claudePromptTail(StripSidePanel(pane), 8)
 	switch {
-	case claudeTailHasPrefix(choiceTail, "Enter to select") || claudeTailHasPrefix(choiceTail, "Ready to submit your answers?") || claudeChoiceReviewTail(choiceTail):
+	case claudeTailHasPrefix(choiceTail, "Enter to select") || claudeTailHasPrefix(choiceTail, "Ready to submit your answers?") || claudeChoiceReviewTail(choiceTail) || ClaudeAskPromptOpen(StripSidePanel(pane)):
 		return ActivitySignal{
 			State:    StateBlocked,
 			Summary:  "Waiting for your choice",
@@ -57,8 +57,7 @@ func (a *ClaudeActivityAdapter) Infer(in ActivityInput) ActivitySignal {
 		}
 		return signal
 	}
-	if permission := claudePromptTail(pane, 12); claudeTailHasPrefix(permission, "Do you want to") &&
-		len(permission) > 0 && strings.HasPrefix(permission[0], "Esc to cancel") {
+	if permission := claudePromptTail(pane, 12); claudeTailHasPrefix(permission, "Do you want to") && claudePermissionFooter(permission) {
 		signal := ActivitySignal{
 			State:    StateBlocked,
 			Summary:  "Waiting for Claude permission",
@@ -220,6 +219,22 @@ func claudeChoiceReviewTail(tail []string) bool {
 		return strings.TrimSpace(strings.TrimPrefix(line, "❯")) == want
 	}
 	return len(tail) >= 2 && row(tail[0], "2. Cancel") && row(tail[1], "1. Submit answers")
+}
+
+// claudePermissionFooter is the footer under a permission dialog: "Esc to
+// cancel · Tab to amend" before Claude Code 2.1.347, then "tab to amend · … ·
+// esc to cancel", which wraps in a narrow pane.
+func claudePermissionFooter(tail []string) bool {
+	if len(tail) == 0 {
+		return false
+	}
+	if strings.HasPrefix(tail[0], "Esc to cancel") {
+		return true
+	}
+	if !strings.HasSuffix(strings.ToLower(tail[0]), "esc to cancel") {
+		return false
+	}
+	return strings.HasPrefix(tail[0], "tab to amend") || (len(tail) > 1 && strings.HasPrefix(tail[1], "tab to amend"))
 }
 
 func claudeTailHasPrefix(tail []string, prefix string) bool {

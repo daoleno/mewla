@@ -139,6 +139,18 @@ export type PendingDeliverySettlement =
 
 export const UNDELIVERED_SEND_ERROR =
   "Your computer could not take this message.";
+/**
+ * The daemon refused a send because a prompt (a question, a permission) is
+ * open in the Session: the text and its Enter would have answered it.
+ */
+export const PROMPT_OPEN_CODE = "prompt_open";
+export const PROMPT_OPEN_SEND_ERROR =
+  "Answer the open question first, then send this again.";
+
+/** What a message that could not be delivered tells the person, by the daemon's refusal code. */
+export function undeliveredSendError(code: string | undefined): string {
+  return code === PROMPT_OPEN_CODE ? PROMPT_OPEN_SEND_ERROR : UNDELIVERED_SEND_ERROR;
+}
 export const UNCERTAIN_SEND_ERROR =
   "Your computer couldn't confirm the agent received this.";
 

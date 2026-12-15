@@ -33,6 +33,8 @@ import {
 import type { PendingUserMessage } from "../conversation/thread";
 import {
   presentPendingUserMessageLifecycle,
+  PROMPT_OPEN_CODE,
+  PROMPT_OPEN_SEND_ERROR,
   type PendingUserMessageAction,
 } from "../conversation/pendingUserMessages";
 import {
@@ -499,6 +501,7 @@ export function mergePendingUserMessagesIntoTimeline(
       pendingLifecycle: message.lifecycle,
       pendingAccessibilityLabel:
         presentPendingUserMessageLifecycle(message).accessibilityLabel,
+      ...(undelivered && message.failureCode === PROMPT_OPEN_CODE ? { pendingFailureReason: PROMPT_OPEN_SEND_ERROR } : {}),
       onRetryPending:
         undelivered && onPendingUserMessageAction
           ? () => onPendingUserMessageAction(message.id, "retry")

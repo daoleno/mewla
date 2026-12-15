@@ -1,0 +1,45 @@
+
+❯ Use AskUserQuestion now with exactly three questions. Q1: header "核心功能", question
+  "TradingView 上这个 ICT/SMC
+  指标，你最想要的核心功能是哪几个？我会先做最小可用版，再逐步补齐其余部分（可多选）", multiSelect
+  true, options "两周期两点划线" (description "高低点连线，跨两个周期"), "订单块 Order Blocks"
+  (description "按 ATR 过滤的订单块"), "结构 BOS/CHoCH" (description "结构突破与转变"), "多周期
+  Bias 面板" (description "右上角显示多周期方向"). Q2: header "怎么做", question "你想怎么推进？",
+  multiSelect false, options "先做一个完整版" (description "一次到位"), "先调研现有开源实现"
+  (description "先看社区脚本"). Q3: header "Ship", question "Ship it?", multiSelect false, options
+  "Yes" (description "now"), "No" (description "later"). Then reply with the answers verbatim and
+  stop.
+
+● Answered Claude's questions:
+  ⎿  · TradingView 上这个 ICT/SMC
+     指标，你最想要的核心功能是哪几个？我会先做最小可用版，再逐步补齐其余部分（可多选） →
+     两周期两点划线, 你先写一个最小可用版尝试，然后我们再一起看看要不要补齐 Bias 面板和其他的部分
+     · 你想怎么推进？ → 先调研现有开源实现
+     · Ship it? → Ship it on Friday, after the review
+
+● Q1 核心功能: 两周期两点划线, 你先写一个最小可用版尝试,然后我们再一起看看要不要补齐 Bias
+  面板和其他的部分
+
+  Q2 怎么做: 先调研现有开源实现
+
+  Q3 Ship: Ship it on Friday, after the review
+
+✻ Crunched for 8s · done 10:08
+
+❯ Use AskUserQuestion now with exactly two questions. Q1: header "Size", question "Pick a size?",
+  multiSelect false, options "Small" (description "s"), "Large" (description "l"). Q2: header
+  "Colors", question "Which colors?", multiSelect true, options "Red" (description "warm"), "Green"
+  (description "calm"). Then reply with the answers verbatim and stop.
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Size ✔   Colors   Submit
+
+  Which colors?
+  ❯ 1. [ ] Red
+           warm
+    2. [ ] Green
+           calm
+    3. [ ] Type something else
+       Next
+
+  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel

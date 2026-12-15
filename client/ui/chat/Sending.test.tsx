@@ -21,6 +21,23 @@ describe("sending a message", () => {
     expect(app.texts().some((text) => /Not sent/.test(text))).toBe(false);
   }, 25_000);
 
+  // 12-15: a question was open in the Session and the person's chat messages went into its free-text row. Now the
+  // computer refuses the send (prompt_open): the message says so at once, with what to do, and is not retried.
+  test("a message refused because a question is open says so at once", async () => {
+    const app = await open(APP, {
+      platform: "android", storage: paired,
+      host: phoneHost({ brain, conversations: { "brain-host": [] }, replies: { send_input: { type: "input_failed", code: "prompt_open", message: "a prompt is open in this Session; answer it first (Waiting for your choice)" } } }),
+    });
+    await app.waitFor("id:composer", { timeout: 10_000 });
+    await typeUntil(app, "id:composer", "hi", "id:send");
+    await pressWhenEnabled(app, "id:send");
+    await app.waitFor("id:not-sent-reason", { timeout: 5_000 });
+    expect(app.texts()).toContain("Answer the open question first, then send this again.");
+    expect(app.shows("id:retry")).toBe(true);
+    await app.wait(2_000);
+    expect(framesOf(app.host.posts(), "send_input").length).toBe(1);
+  }, 20_000);
+
   test("a message with a picture whose answer was lost with the link is sent again under its id and shows once", async () => {
     // The computer takes it and echoes it, but the link drops before its answer; the resend is answered, not stored again.
     const app = await open(APP, {

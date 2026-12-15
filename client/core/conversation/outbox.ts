@@ -1,3 +1,4 @@
+import { PROMPT_OPEN_CODE } from "./pendingUserMessages";
 import type {
   SendAttachment,
   StructuredCommandOutcome,
@@ -547,7 +548,9 @@ export class MessageOutbox {
     }
     entry.attempts += 1;
     entry.failureCode = code;
-    if (entry.attempts >= OUTBOX_MAX_ATTEMPTS) {
+    // A prompt open in the Session refuses every resend until the person answers it: the message stops at once
+    // with that reason instead of holding the ones behind it.
+    if (code === PROMPT_OPEN_CODE || entry.attempts >= OUTBOX_MAX_ATTEMPTS) {
       this.settleUndeliverable(entry, code);
       return;
     }

@@ -15,7 +15,9 @@ import (
 // question. The server derives it from the provider transcript, never from
 // the client.
 type ClaudeChoiceQuestion struct {
-	Question    string
+	Question string
+	// Header is the tab's short name; Claude Code 2.1.347 lists the review by it.
+	Header      string
 	MultiSelect bool
 	Options     []string
 	AllowsOther bool
@@ -296,13 +298,21 @@ func screenShowsChoice(screen claudeChoiceScreen, questions []ClaudeChoiceQuesti
 			return false
 		}
 		for index, item := range screen.Review {
-			if claudeChoiceCompact(item.Question) != claudeChoiceCompact(questions[index].Question) {
+			if !claudeChoiceReviewNames(item, questions[index]) {
 				return false
 			}
 		}
 		return true
 	}
 	return false
+}
+
+// claudeChoiceReviewNames is whether a review item names this question: by its
+// text (older Claude Code) or by its header (2.1.347).
+func claudeChoiceReviewNames(item claudeChoiceReviewItem, question ClaudeChoiceQuestion) bool {
+	named := claudeChoiceCompact(item.Question)
+	return named != "" && (named == claudeChoiceCompact(question.Question) ||
+		(question.Header != "" && named == claudeChoiceCompact(question.Header)))
 }
 
 // isClaudeChoiceQuestion proves the screen shows this question with these options.
@@ -485,15 +495,23 @@ func (d *claudeChoiceDriver) moveToSubmit(screen claudeChoiceScreen, question Cl
 }
 
 func (d *claudeChoiceDriver) submitReview(questions []ClaudeChoiceQuestion, expected [][]string) error {
-	screen, err := d.waitFor(func(s claudeChoiceScreen) bool { return s.Kind == claudeChoiceScreenReview })
+	// Claude Code 2.1.347 submits a lone multi-select question from its own
+	// Submit row, with no review; the transcript then proves the answer.
+	lone := len(questions) == 1
+	screen, err := d.waitFor(func(s claudeChoiceScreen) bool {
+		return s.Kind == claudeChoiceScreenReview || (lone && s.Kind == claudeChoiceScreenNone)
+	})
 	if err != nil {
 		return d.stopped("the review screen did not appear")
+	}
+	if screen.Kind == claudeChoiceScreenNone {
+		return nil
 	}
 	if len(screen.Review) != len(questions) {
 		return d.stopped("the review lists %d answers, expected %d", len(screen.Review), len(questions))
 	}
 	for index, item := range screen.Review {
-		if claudeChoiceCompact(item.Question) != claudeChoiceCompact(questions[index].Question) ||
+		if !claudeChoiceReviewNames(item, questions[index]) ||
 			!claudeChoiceAnswerMatches(item.Answer, expected[index], claudeChoiceCompact) {
 			return d.stopped("the review shows %q for question %d; not submitted", item.Answer, index+1)
 		}

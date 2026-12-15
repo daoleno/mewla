@@ -51,6 +51,8 @@ export interface MessageTimelineItem {
   pending?: boolean;
   pendingLifecycle?: PendingUserMessageLifecycle;
   pendingAccessibilityLabel?: string;
+  /** Why a message was not sent, when the person can act on it (a question open in the Session); else none. */
+  pendingFailureReason?: string;
   onRetryPending?: () => void;
   onDiscardPending?: () => void;
   streaming?: boolean;

@@ -1098,3 +1098,39 @@ func TestBrainWorkReplyRefusesAttachmentsOutsideTheUploadStore(t *testing.T) {
 		}
 	}
 }
+
+// 12-15: a message to Brain while Brain's own question is open is refused
+// before any key (the text would fill the question's free-text row). The app
+// is told why (prompt_open), not "retry", and the intent is settled.
+func TestBrainInputUnderAnOpenQuestionSaysPromptOpen(t *testing.T) {
+	store, err := brain.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostID, threadID, requestID := "brain-host:@question", "thread-question", "request-question"
+	if err := store.SetChatState(brain.ChatState{ThreadID: threadID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetHostSession(hostID, "claude"); err != nil {
+		t.Fatal(err)
+	}
+	srv := &Server{
+		brain: brain.NewService(store, nil, nil),
+		sendInputWithReceiptOverride: func(_, _, receipt string) error {
+			return &watcher.InputSubmissionError{
+				Result: watcher.InputResult{Outcome: watcher.InputNotSubmitted, Receipt: receipt},
+				Cause:  fmt.Errorf("%w (Waiting for your choice)", watcher.ErrPromptOpen),
+			}
+		},
+	}
+	response := sendThinProxyRequest(t, openThinProxyTestSocket(t, srv), clientMessage{
+		Type: "send_input", RequestID: requestID, WorkerID: hostID, Text: "hi",
+		ConversationScopeKey: "brain-thread:" + threadID,
+	})
+	if response.Type != "input_failed" || response.Code != "prompt_open" {
+		t.Fatalf("response under an open question = %#v", response)
+	}
+	if admission, found, err := store.BrainInputAdmission(requestID, threadID); err != nil || !found || admission.State != brain.BrainInputAdmissionNotSubmitted {
+		t.Fatalf("admission found=%v %+v err=%v", found, admission, err)
+	}
+}
