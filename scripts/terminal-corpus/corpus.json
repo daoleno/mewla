@@ -23,6 +23,12 @@
     "what": "Claude Code 2.1.325: the welcome screen, a CJK answer with a tool call, the input box",
     "source": "record.py"
   },
+  "claude-ask": {
+    "cols": 52,
+    "rows": 30,
+    "what": "Claude Code's dark theme on any terminal: a single-choice question, its notes, a dark band, an error, a link",
+    "source": "gen.py"
+  },
   "codex": {
     "cols": 52,
     "rows": 30,

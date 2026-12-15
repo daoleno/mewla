@@ -33,18 +33,20 @@ go test -tags ghosttyvt -count=1 -run 'TestHost' "$@" ./cmd/mewla/
 # are flagged and pastes framed per bracketed-paste mode (terminal_vt_select.cpp), and the render
 # corpus (scripts/terminal-corpus) comes through cell by cell with every attribute and the cursor
 # (scripts/tests/terminal_corpus_cells.cpp), and keys, the mouse and focus encode for the program's
-# modes (terminal_vt_input.cpp). The terminal's own glyphs join their neighbours
+# modes (terminal_vt_input.cpp), and text on a light theme reads at 4.5:1 while a dark theme draws the program's colors
+# as given (terminal_vt_contrast.cpp). The terminal's own glyphs join their neighbours
 # (scripts/tests/terminal_glyphs.cpp, no library).
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 NATIVE="$ROOT/client/native/terminal"
-for t in terminal_vt_conceal terminal_vt_select terminal_vt_input terminal_corpus_cells; do
+for t in terminal_vt_conceal terminal_vt_select terminal_vt_input terminal_vt_contrast terminal_corpus_cells; do
   "${CXX:-c++}" -std=c++17 -w -D_Nullable= -D_Nonnull= -I"$NATIVE" -I"$CACHE/include" \
     "$NATIVE/TerminalVt.cpp" "$ROOT/scripts/tests/$t.cpp" "$CACHE/$TARGET/libghostty-vt.a" -lpthread -lm -o "$OUT/$t"
 done
 "$OUT/terminal_vt_conceal"
 "$OUT/terminal_vt_select"
 "$OUT/terminal_vt_input"
+"$OUT/terminal_vt_contrast"
 "$OUT/terminal_corpus_cells" "$ROOT/scripts/terminal-corpus"
 # The web page names libghostty-vt's keys by W3C code in the header's order (terminal.js KEY_NAMES).
 python3 - "$CACHE/include/ghostty/vt/key/event.h" "$ROOT/client/ui/web/terminal/terminal.js" <<'PY'

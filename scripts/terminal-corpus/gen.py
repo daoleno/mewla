@@ -240,11 +240,75 @@ def reflow():
     return screen(["reflow: " + " ".join(f"w{i:02d}" for i in range(40)), "next " + "中文" * 20, "$ "])
 
 
+def claude_ask(cols=COLS):
+    """Claude Code's single-choice question as its dark theme draws it (the colors are the theme's own: a light
+    terminal gets them too when the person keeps the dark theme): the person's message on its dark band, an answer
+    with inline code and an error, then the question with the picked option, its notes and the hint under it.
+    The words are invented; laid out for `cols`."""
+    white, text = sgr(38, 2, 255, 255, 255), sgr(39)
+    band = sgr(48, 2, 55, 55, 55)
+    pick, note, rule = sgr(38, 2, 177, 185, 249), sgr(38, 2, 153, 153, 153), sgr(38, 2, 136, 136, 136)
+    error = sgr(38, 2, 255, 107, 128)
+
+    def wrap(words, width):
+        lines, line = [], ""
+        for ch in words:
+            w = 2 if ord(ch) >= 0x1100 else 1
+            if sum(2 if ord(c) >= 0x1100 else 1 for c in line) + w > width:
+                lines.append(line)
+                line = ""
+            line += ch
+        return lines + [line] if line else lines
+
+    def banded(words):
+        rows = wrap(words, cols - 2)
+        out = []
+        for i, r in enumerate(rows):
+            lead = "❯ " if i == 0 else "  "
+            pad = cols - 2 - sum(2 if ord(c) >= 0x1100 else 1 for c in r)
+            out.append(band + white + lead + r + " " * pad + RESET)
+        return out
+
+    out = banded("<work_event>{\"title\":\"构建缓存复测\",\"status\":\"done\",\"line\":\"已测完：缓存仍未命中(exit 1)，"
+                 "默认目标 web-4，共四个可用。\",\"next\":\"Review the result.\"}</work_event>")
+    out.append("")
+    body = wrap("构建缓存复测跑了（按日程自动执行），结果还是 exit 1——过了 11 点也没恢复。能看到 4 个目标（默认 web-4），"
+                "所以配置没问题，就是缓存没命中。", cols - 2)
+    out.append(white + "● " + RESET + body[0])
+    out += ["  " + b for b in body[1:]]
+    out.append("")
+    out.append("  " + error + "✗ Error: cache miss (exit 1)" + RESET)
+    out.append("")
+    out.append("  最靠谱的办法：在终端运行 " + pick + "build" + RESET + "，进去后输入 " + pick + "/status" + RESET + "，")
+    out.append("  把看到的发我。详见 " + E + "]8;;https://example.com/build\x1b\\" + sgr(4) + "build 文档" + RESET + E + "]8;;\x1b\\" + "。")
+    out.append("")
+    out.append(rule + "─" * cols + RESET)
+    out.append(" " + sgr(1) + "Ask" + RESET + note + " · " + RESET + "Build")
+    out.append("")
+    out.append(" 复测仍然 exit 1（缓存未命中）。接下来怎么办？")
+    options = [
+        ("看 /status 再定", "在终端运行 build，输入 /status，把结果发我，再决定。"),
+        ("今晚再自动复测一次", "我把复测排到今晚(比如 21:00)，也许缓存晚些才恢复。"),
+        ("先搁置构建缓存", "暂时不接缓存。需要时再弄。"),
+    ]
+    for i, (title, detail) in enumerate(options):
+        if i == 0:
+            out.append(pick + "❯ " + str(i + 1) + ". " + title + RESET)
+        else:
+            out.append(text + "  " + str(i + 1) + ". " + title + RESET)
+        out.append(note + "     " + wrap(detail, cols - 6)[0] + RESET)
+    out.append(note + "  4. Type something else" + RESET)
+    out.append("")
+    out.append(sgr(2) + note + " ↑/↓ to navigate · enter to select · esc to cancel" + RESET)
+    return CSI + "?25l" + screen(out)
+
+
 SCREENS = {
     "sgr": (sgr_screen, "Colors (16/256/rgb) and every attribute"),
     "box": (box_screen, "Box drawing, blocks, braille, Powerline, Nerd and TUI symbols"),
     "cjk": (cjk_screen, "Wide CJK, emoji (VS16, ZWJ, flags), combining marks, wrap at the edge"),
     "emoji": (emoji_screen, "Narrow emoji (VS16, keycap) spilling into a blank cell or fitted, flags from regional-indicator pairs"),
+    "claude-ask": (claude_ask, "Claude Code's dark theme on any terminal: a single-choice question, its notes, a dark band, an error, a link"),
     "prompt": (prompt_screen, "A Powerline prompt, git log --graph, git diff"),
     "meters": (htop_like, "htop-style meters, inverse header, selected row, footer"),
     "vim": (alt_vim, "Editor on the alternate screen, inverse status line, bar cursor"),

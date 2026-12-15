@@ -39,7 +39,10 @@ const Surface: typeof TerminalSurface = webSurface ? WebTerminalSurface : Termin
 loadTerminalTextSize();
 
 const PALETTE_DARK = ["#1d1b19", "#e0685a", "#8fbf7f", "#e3b55f", "#7aa2f7", "#c49bd8", "#6fc1c1", "#d8d2c8", "#57514a", "#ff8a7a", "#a8d898", "#f2cb7c", "#9ab6ff", "#d9b2ea", "#8ed8d8", "#f4f0ea"];
-const PALETTE_LIGHT = ["#161412", "#b3372b", "#3f7a33", "#946112", "#2c55c0", "#80428f", "#21787a", "#d8d2c8", "#57514a", "#d24a3c", "#4f9441", "#b37a1a", "#3d6be0", "#9b56ab", "#2a9396", "#fbfaf7"];
+// Light: the packer (client/native/terminal/TerminalVt.cpp) draws any text under 4.5:1 darker, hue kept, so a slot is
+// chosen for both its uses: bright black (8) is the app's faint grey, a light panel under ink where a program asks for
+// a band in it (Codex's message), grey text at 4.5:1 where it writes in it.
+const PALETTE_LIGHT = ["#161412", "#b3372b", "#3f7a33", "#946112", "#2c55c0", "#80428f", "#21787a", "#d8d2c8", "#a6a9b0", "#d24a3c", "#4f9441", "#b37a1a", "#3d6be0", "#9b56ab", "#2a9396", "#fbfaf7"];
 
 /** The terminal's colors from the app's theme, light or dark like the rest of the app: it sits in a surface group. */
 function theme(): TerminalTheme {

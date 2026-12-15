@@ -41,6 +41,9 @@ struct MewlaVt {
     double cell_width = 1;
     double cell_height = 1;
     std::string encoded;
+    // legible()'s answers by (fg, bg), direct-mapped: a screen holds few pairs. Key 0 is empty (fg is opaque, so never 0).
+    struct Legible { uint64_t key; uint32_t fg; };
+    std::array<Legible, 256> legible{};
 };
 
 // A program's clipboard write, during ghostty_terminal_vt_write: keep its first text
@@ -510,6 +513,7 @@ extern "C" bool mewla_vt_set_theme(
         }
     }
     vt->force_full = true;
+    vt->legible.fill({});
     return true;
 }
 
@@ -526,6 +530,131 @@ static uint32_t faded(uint32_t fg, uint32_t bg)
 {
     auto mix = [](uint32_t a, uint32_t b, int shift) { return ((((a >> shift) & 0xff) + ((b >> shift) & 0xff)) / 2) << shift; };
     return 0xff000000u | mix(fg, bg, 16) | mix(fg, bg, 8) | mix(fg, bg, 0);
+}
+
+// Text on a light background reads at 4.5:1 at least (WCAG AA for body text). A program that picks its colors for a
+// dark terminal (Claude Code's dark theme: its pick at 1.9:1 on white, its notes at 2.9:1) and faint text (half way to
+// the background, 3.5:1 for ink on white) would otherwise fade into a light theme. Dark themes are drawn as they are.
+static constexpr double kMinimumContrast = 4.5;
+
+static double linear(uint32_t channel)
+{
+    const double c = channel / 255.0;
+    return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+}
+
+static double luminance(uint32_t rgb)
+{
+    return 0.2126 * linear((rgb >> 16) & 0xff) + 0.7152 * linear((rgb >> 8) & 0xff) + 0.0722 * linear(rgb & 0xff);
+}
+
+static double contrast(double a, double b)
+{
+    return (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05);
+}
+
+// A background is light when black text on it reads better than white (its luminance above 0.179).
+static bool isLight(uint32_t bg)
+{
+    return contrast(luminance(bg), 0) > contrast(luminance(bg), 1);
+}
+
+struct Oklab { double l, a, b; };
+
+static Oklab oklabOf(uint32_t rgb)
+{
+    const double r = linear((rgb >> 16) & 0xff), g = linear((rgb >> 8) & 0xff), b = linear(rgb & 0xff);
+    const double l = std::cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const double m = std::cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const double s = std::cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return { 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+             1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+             0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s };
+}
+
+// Linear sRGB of an Oklab color; false when it is outside sRGB.
+static bool linearOf(const Oklab& c, double out[3])
+{
+    const double l = std::pow(c.l + 0.3963377774 * c.a + 0.2158037573 * c.b, 3);
+    const double m = std::pow(c.l - 0.1055613458 * c.a - 0.0638541728 * c.b, 3);
+    const double s = std::pow(c.l - 0.0894841775 * c.a - 1.2914855480 * c.b, 3);
+    out[0] = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    out[1] = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    out[2] = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+    const double e = 1e-6;
+    return out[0] >= -e && out[0] <= 1 + e && out[1] >= -e && out[1] <= 1 + e && out[2] >= -e && out[2] <= 1 + e;
+}
+
+static uint32_t channelOf(double linearValue)
+{
+    const double c = std::clamp(linearValue, 0.0, 1.0);
+    const double v = c <= 0.0031308 ? c * 12.92 : 1.055 * std::pow(c, 1 / 2.4) - 0.055;
+    return uint32_t(std::lround(std::clamp(v, 0.0, 1.0) * 255));
+}
+
+// The most chroma sRGB holds at Oklab lightness `l` in the direction (a, b) (unit length).
+static double chromaLimit(double l, double a, double b)
+{
+    double rgb[3], lo = 0, hi = 0.5;
+    for (int i = 0; i < 20; i++) {
+        const double mid = (lo + hi) / 2;
+        if (linearOf({ l, a * mid, b * mid }, rgb)) lo = mid; else hi = mid;
+    }
+    return lo;
+}
+
+// fg's hue at Oklab lightness `l`, as colorful there as fg is at its own: the same share of the chroma sRGB holds
+// at each lightness (a pale blue darkened is a blue, not a grey-blue). A near-grey keeps its own small chroma (an
+// off-white is not turned brown), with a blend between the two up to chroma 0.06.
+static uint32_t atLightness(const Oklab& fg, double l)
+{
+    const double chroma = std::hypot(fg.a, fg.b);
+    double rgb[3] = { 0, 0, 0 };
+    if (chroma < 1e-4) {
+        linearOf({ l, 0, 0 }, rgb);
+    } else {
+        const double a = fg.a / chroma, b = fg.b / chroma;
+        const double own = chromaLimit(fg.l, a, b), there = chromaLimit(l, a, b);
+        const double share = own > 0 ? std::min(1.0, chroma / own) : 0;
+        const double w = std::clamp((chroma - 0.02) / 0.04, 0.0, 1.0);
+        const double c = std::min(there, (1 - w) * chroma + w * share * there);
+        linearOf({ l, a * c, b * c }, rgb);
+    }
+    return 0xff000000u | (channelOf(rgb[0]) << 16) | (channelOf(rgb[1]) << 8) | channelOf(rgb[2]);
+}
+
+// fg made legible on bg: unchanged at kMinimumContrast or more, else moved in Oklab lightness (darker on a light
+// background, lighter on a dark one) only as far as it takes, its hue and colorfulness kept, so a pick stays blue
+// and an error red.
+// Text a program gave its own background's color (both set, the same) is hidden on purpose and stays so.
+static uint32_t legible(MewlaVt* vt, uint32_t fg, uint32_t bg, bool ownBg)
+{
+    fg |= 0xff000000u;
+    bg |= 0xff000000u;
+    if (fg == bg && ownBg) return fg;
+    const uint64_t key = (uint64_t(fg) << 32) | bg;
+    MewlaVt::Legible& slot = vt->legible[(key * 0x9E3779B97F4A7C15ull) >> 56];
+    if (slot.key == key) return slot.fg;
+    const double bgLum = luminance(bg);
+    uint32_t result = fg;
+    if (contrast(luminance(fg), bgLum) < kMinimumContrast) {
+        const Oklab c = oklabOf(fg);
+        const bool darker = contrast(bgLum, 0) >= contrast(bgLum, 1);
+        double near = c.l, far = darker ? 0 : 1;
+        result = darker ? 0xff000000u : 0xffffffffu;
+        for (int i = 0; i < 20; i++) {
+            const double mid = (near + far) / 2;
+            const uint32_t candidate = atLightness(c, mid);
+            if (contrast(luminance(candidate), bgLum) >= kMinimumContrast) {
+                far = mid;
+                result = candidate;
+            } else {
+                near = mid;
+            }
+        }
+    }
+    slot = { key, result };
+    return result;
 }
 
 extern "C" bool mewla_vt_frame(MewlaVt* vt, bool forceFull, MewlaVtFrame* out)
@@ -562,6 +691,7 @@ extern "C" bool mewla_vt_frame(MewlaVt* vt, bool forceFull, MewlaVtFrame* out)
         GhosttyRenderStateColors colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
         ghostty_render_state_get(vt->render_state, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors);
         const uint32_t themeBg = argbOf(colors.background);
+        const bool lightTheme = isLight(themeBg);
         GhosttyRenderStateRowIterator it = nullptr;
         GhosttyRenderStateRowCells cells = nullptr;
         if (ghostty_render_state_row_iterator_new(nullptr, &it) != GHOSTTY_SUCCESS || !it ||
@@ -643,6 +773,7 @@ extern "C" bool mewla_vt_frame(MewlaVt* vt, bool forceFull, MewlaVtFrame* out)
                 // Concealed text (SGR 8, e.g. the daemon's origin marker) is packed as blanks: its
                 // background stays, its glyphs and lines do not.
                 const bool concealed = (style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE) != 0;
+                if (lightTheme && !concealed) fg = legible(vt, fg, bg ? bg : themeBg, bg != 0);
                 int32_t underline = concealed ? 0 : int32_t(GHOSTTY_STYLE_UNDERLINE(style));
                 if (underline < 0 || underline > 5) underline = 1;
                 uint32_t ul = 0;

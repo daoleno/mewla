@@ -7,7 +7,9 @@
 //
 // Needs playwright-core importable (PLAYWRIGHT_CORE: a path to it) and a browser: ENGINE chromium
 // (default), firefox or webkit; BROWSER (or CHROME): its binary, else Playwright's own. DPR (default 2.625, a 1080 px wide phone) and 13px text. The VT is
-// scripts/build-libghostty-web.sh's (built once, then cached), or WASM: a mewla-vt.wasm.
+// scripts/build-libghostty-web.sh's (built once, then cached), or WASM: a mewla-vt.wasm. THEME: light or dark draws in the
+// app's own terminal colors (ui/terminal/TerminalPane.tsx on the phones' card); unset, the corpus's dark theme. CORPUS: a
+// directory with its own corpus.json and .vt screens (any grid) instead of this one.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -17,7 +19,8 @@ const here = import.meta.dir;
 const root = resolve(here, "../..");
 const out = resolve(process.argv[2] ?? "web-shots");
 mkdirSync(out, { recursive: true });
-const corpus = JSON.parse(readFileSync(join(here, "corpus.json"), "utf8")) as Record<string, { cols: number; rows: number }>;
+const screens = resolve(process.env.CORPUS ?? here);
+const corpus = JSON.parse(readFileSync(join(screens, "corpus.json"), "utf8")) as Record<string, { cols: number; rows: number }>;
 const names = process.argv.length > 3 ? process.argv.slice(3) : Object.keys(corpus);
 const dpr = Number(process.env.DPR ?? 2.625);
 const wasm = process.env.WASM ?? execFileSync(join(root, "scripts/build-libghostty-web.sh"), { encoding: "utf8" }).trim().split("\n").pop()!;
@@ -25,7 +28,13 @@ const engine = process.env.ENGINE ?? "chromium";
 const playwright = await import(process.env.PLAYWRIGHT_CORE ?? "playwright-core");
 
 const PALETTE = ["#1d1b19", "#e0685a", "#8fbf7f", "#e3b55f", "#7aa2f7", "#c49bd8", "#6fc1c1", "#d8d2c8", "#57514a", "#ff8a7a", "#a8d898", "#f2cb7c", "#9ab6ff", "#d9b2ea", "#8ed8d8", "#f4f0ea"];
-const theme = webTheme({ background: "#141210", foreground: "#F4F0EA", cursor: "#F4F0EA", selection: "#3D7EFF55", palette: PALETTE });
+// The app's (TerminalPane.tsx theme(), theme.json card and foreground): what a phone shows.
+const APP_THEMES: Record<string, Parameters<typeof webTheme>[0]> = {
+  light: { background: "#FFFFFF", foreground: "#131416", cursor: "#131416", selection: "#13141633",
+    palette: ["#161412", "#b3372b", "#3f7a33", "#946112", "#2c55c0", "#80428f", "#21787a", "#d8d2c8", "#a6a9b0", "#d24a3c", "#4f9441", "#b37a1a", "#3d6be0", "#9b56ab", "#2a9396", "#fbfaf7"] },
+  dark: { background: "#1C1D20", foreground: "#F2F3F5", cursor: "#F2F3F5", selection: "#F2F3F533", palette: PALETTE },
+};
+const theme = webTheme(APP_THEMES[process.env.THEME ?? ""] ?? { background: "#141210", foreground: "#F4F0EA", cursor: "#F4F0EA", selection: "#3D7EFF55", palette: PALETTE });
 // NSH puts its bridge (an inline script, which the policy allows in its frames) first in the frame's head.
 const bridge = `<script>window.nsh={postMessage:function(d){parent.postMessage({fromTerminal:d},"*")}}</script>`;
 const frameHtml = terminalPageHtml("/terminal/").replace("<head>", "<head>" + bridge);
@@ -119,7 +128,7 @@ for (const name of names) {
     return size && size.cols === c && size.rows === r;
   }, [cols, rows], { timeout: 5000 }).catch(() => {});
   const size = (await events()).filter((e) => e.type === "size").pop();
-  await page.evaluate((batch: unknown[]) => (window as any).post(batch), [{ type: "write", data: readFileSync(join(here, name + ".vt"), "utf8") }]);
+  await page.evaluate((batch: unknown[]) => (window as any).post(batch), [{ type: "write", data: readFileSync(join(screens, name + ".vt"), "utf8") }]);
   await page.waitForTimeout(300);
   // The screen's own pixels (the canvas, cropped to the grid): what the seam check reads.
   const png = await frame.evaluate(([x, y, w, h]: number[]) => {
