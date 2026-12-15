@@ -3308,7 +3308,12 @@ func (s *Service) BindHostProviderTranscript() (work.HostTranscriptIdentity, err
 				// Read before proving: a rebind that lands while the process is
 				// being asked invalidates this proof too.
 				epoch, covered := s.rebinds.state(host.ID)
-				if s.hostIdentityProof.fresh(host.ID, existing, time.Now(), epoch, covered) {
+				// A proof stands only while it agrees with what the agent
+				// announced: one made from a file the process merely had open,
+				// or before the announced thread's rollout was written, is
+				// re-proved now, not at the next announcement (there may be none).
+				stale := provider == work.WorkerProviderCodex && work.CodexAnnouncementContradicts(*worker, existing.Codex())
+				if !stale && s.hostIdentityProof.fresh(host.ID, existing, time.Now(), epoch, covered) {
 					resolved = existing
 				} else {
 					resolved = work.ResolveHostTranscriptIdentityForWorker(*worker, existing, provider)

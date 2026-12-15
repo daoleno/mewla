@@ -378,14 +378,20 @@ func (s *Store) timelineThreadViewLocked(threadID string) (*timelineThreadView, 
 		return view, nil
 	}
 	view := &timelineThreadView{ids: map[string]bool{}, claimed: map[string]bool{}}
+	start, started := chatThreadStart(threadID)
 	for _, item := range s.timelineCache.items {
 		if strings.TrimSpace(item.ThreadID) != threadID {
 			continue
 		}
 		item.ID = strings.TrimSpace(item.ID)
 		item.ThreadID = threadID
-		view.rows = append(view.rows, item)
 		view.ids[item.ID] = true
+		if started && predatesChat(item.Origin, item.Kind, item.CreatedAt, start) && !IsBrainInputAdmission(item) {
+			// Another conversation's row a wrong binding wrote: kept in the
+			// store (and its id, so it is never written again), not shown.
+			continue
+		}
+		view.rows = append(view.rows, item)
 		if IsBrainInputAdmission(item) {
 			if echoID := strings.TrimSpace(item.AdmissionEchoEventID); echoID != "" {
 				view.claimed[echoID] = true
@@ -685,6 +691,7 @@ func (s *Store) materializeProviderConversationLocked(threadID string, conversat
 			}
 		}
 	}
+	start, started := chatThreadStart(threadID)
 	var added map[string]bool
 	var replies []HostReply
 	// person: the turn the next reply ends was opened by a person's message.
@@ -707,6 +714,11 @@ func (s *Store) materializeProviderConversationLocked(threadID string, conversat
 		}
 		item, ok := timelineItemFromProviderEvent(threadID, sessionID, event)
 		if !ok {
+			continue
+		}
+		if _, exact := exactProviderEventTimestamp(event); exact && started && predatesChat(item.Origin, item.Kind, item.CreatedAt, start) {
+			// The transcript is not this chat's conversation (or this event is
+			// from before the chat): nothing of it enters the chat.
 			continue
 		}
 		if _, err := s.appendTimelineItemLocked(item); err != nil {

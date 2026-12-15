@@ -220,9 +220,23 @@ func TestBoundCodexIdentityNamesTheRolloutWithoutSearching(t *testing.T) {
 	if readCodexLookupCost().since(before).lookups() != 0 {
 		t.Fatal("a bound Worker's identity must not read Codex's database or start a subprocess")
 	}
-	// A rollout that is not on disk yet names nothing: the search decides.
-	CodexBoundRollout = func(string) string { return filepath.Join(t.TempDir(), "missing.jsonl") }
-	if _, ok := boundCodexIdentity(classifier.Worker{ID: "%3"}); ok {
-		t.Fatal("a missing rollout must not bind")
+	// A rollout that is not on disk yet (Codex writes it at the first turn) is
+	// still the Worker's: the search, which would take whatever other rollout
+	// the process holds open, never decides for an announced thread.
+	pending := filepath.Join(t.TempDir(), ".codex", "sessions", "2026", "12", "15", "rollout-2026-12-15T21-47-24-01a279f5-3b2c-79e2-97f0-88af32163310.jsonl")
+	CodexBoundRollout = func(string) string { return pending }
+	before = readCodexLookupCost()
+	identity, found, err = ResolveLiveHostTranscriptIdentity(classifier.Worker{ID: "%3"}, WorkerProviderCodex)
+	if err != nil || !found || identity.Path != pending || identity.SessionID != "01a279f5-3b2c-79e2-97f0-88af32163310" {
+		t.Fatalf("pending identity = %+v found=%v err=%v", identity, found, err)
+	}
+	if readCodexLookupCost().since(before).lookups() != 0 {
+		t.Fatal("an announced thread whose rollout is not written yet must not be searched for")
+	}
+	if !CodexAnnouncementContradicts(classifier.Worker{ID: "%3"}, CodexTranscriptIdentity{SessionID: "0199aaaa-bbbb-cccc-dddd-eeeeeeeeeeee", Path: rollout}) {
+		t.Fatal("an identity other than the announced thread must read as stale")
+	}
+	if CodexAnnouncementContradicts(classifier.Worker{ID: "%3"}, identity.Codex()) {
+		t.Fatal("the announced identity contradicts itself")
 	}
 }

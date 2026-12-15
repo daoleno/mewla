@@ -22,13 +22,13 @@ type CodexTranscriptIdentity struct {
 
 // boundCodexIdentity is the transcript of a Codex that Mewla started, named by
 // the thread it announced rather than found by the files its process holds
-// open.
+// open. The announcement is the binding from the moment it is made: Codex
+// names a new thread's rollout before it writes the file (at the first turn),
+// and in that gap the process may hold some other conversation's rollout open
+// (a startup read of its history), which must never stand in for it.
 func boundCodexIdentity(worker classifier.Worker) (CodexTranscriptIdentity, bool) {
-	path := CodexBoundRollout(worker.ID)
+	path := strings.TrimSpace(CodexBoundRollout(worker.ID))
 	if path == "" {
-		return CodexTranscriptIdentity{}, false
-	}
-	if info, err := os.Stat(path); err != nil || info.IsDir() {
 		return CodexTranscriptIdentity{}, false
 	}
 	return CodexTranscriptIdentity{
@@ -36,6 +36,22 @@ func boundCodexIdentity(worker classifier.Worker) (CodexTranscriptIdentity, bool
 		Path:      path,
 		DataRoot:  dataRootForPath(path, providerDataRootsForProcessTree(worker.ProcessID)),
 	}, true
+}
+
+// CodexAnnouncementContradicts reports that a Codex Worker Mewla started has
+// announced a thread other than the one identity names: a binding proven
+// before the announcement, or from a file the process merely had open, is
+// then stale however recently it was proven.
+func CodexAnnouncementContradicts(worker classifier.Worker, identity CodexTranscriptIdentity) bool {
+	announced, ok := boundCodexIdentity(worker)
+	if !ok {
+		return false
+	}
+	if path := strings.TrimSpace(identity.Path); path != "" && filepath.Clean(path) != filepath.Clean(announced.Path) {
+		return true
+	}
+	session := strings.TrimSpace(identity.SessionID)
+	return session != "" && announced.SessionID != "" && session != announced.SessionID
 }
 
 // ResolveCodexTranscriptIdentity binds a live Codex process tree to its
