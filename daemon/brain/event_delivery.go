@@ -52,7 +52,9 @@ func marshalDirectWorkEventInput(action WorkReviewAction, item Work) (string, er
 	payload := work.FormatDirectWorkEventInput(input)
 	limit := directWorkEventInputMaxBytes
 	if list {
-		limit = 16 * 1024
+		// The worst no-owner list (eight unchecked gaps at their longest)
+		// plus its whole next action (12-16).
+		limit = 18 * 1024
 	}
 	if len(payload) > limit {
 		return "", fmt.Errorf("direct Work Event input exceeds %d bytes", limit)

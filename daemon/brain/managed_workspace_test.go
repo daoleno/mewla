@@ -77,7 +77,7 @@ func TestCleanHomeShipsAutonomousPolicyAndRepairPreservesPrivateOverlays(t *test
 	}
 
 	for _, contract := range []string{
-		"Brain owns conversation",
+		"Brain owns the conversation",
 		"visible Mewla Worker",
 		"Check each result against its acceptance criteria",
 		"with no separate resolve",
