@@ -1,4 +1,4 @@
-"""scripts/check-identity.py: every commit is daoleno's, with no Co-authored-by trailer."""
+"""scripts/check-identity.py: no commit has a Co-authored-by trailer; any author or committer is fine."""
 
 import os
 import subprocess
@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/check-identity.py"
+ZILIN = {"name": "zilin", "email": "nazhenhuiyi@gmail.com"}
 
 
 class CheckIdentityTests(unittest.TestCase):
@@ -32,30 +33,23 @@ class CheckIdentityTests(unittest.TestCase):
     def check(self):
         return subprocess.run([sys.executable, str(SCRIPT)], cwd=self.repo, capture_output=True, text=True)
 
-    def test_daoleno_and_a_github_web_merge_pass(self):
+    def test_any_author_or_committer_passes(self):
         self.commit("First")
+        self.commit("Fix the stall", **ZILIN)
         self.commit("Merge pull request #1", committer=("GitHub", "noreply@github.com"))
+        self.commit("Prepare v1.0.0", committer=("github-actions[bot]", "41898282+github-actions[bot]@users.noreply.github.com"))
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("2 commits", result.stdout)
+        self.assertIn("4 commits", result.stdout)
 
-    def test_another_identity_anywhere_in_history_fails(self):
-        self.commit("Old", name="paul-freeride", email="paul@freeride-ai.io")
-        self.commit("New")
-        result = self.check()
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("author paul-freeride <paul@freeride-ai.io>", result.stdout)
-        self.assertIn("committer paul-freeride", result.stdout)
-
-    def test_a_bot_committer_fails(self):
-        self.commit("Prepare v1.0.0", committer=("github-actions[bot]", "41898282+github-actions[bot]@users.noreply.github.com"))
-        self.assertEqual(self.check().returncode, 1)
-
-    def test_a_co_authored_by_trailer_fails_in_any_case(self):
-        self.commit("Change\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
-        result = self.check()
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("Co-authored-by trailer", result.stdout)
+    def test_a_co_authored_by_trailer_fails_in_any_case_anywhere_in_history(self):
+        for trailer in ("Co-Authored-By", "co-authored-by"):
+            with self.subTest(trailer=trailer):
+                self.commit(f"Change\n\n{trailer}: Claude <noreply@anthropic.com>", **ZILIN)
+                self.commit("Later")
+                result = self.check()
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("Co-authored-by trailer", result.stdout)
 
 
 if __name__ == "__main__":

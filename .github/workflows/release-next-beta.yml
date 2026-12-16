@@ -119,7 +119,7 @@ jobs:
           NEXT_TAG: ${{ steps.release.outputs.next_tag }}
         run: |
           set -euo pipefail
-          # Every commit and tag in Mewla is daoleno's (identity.yml fails any other).
+          # Release commits and tags are daoleno's.
           git config user.name "daoleno"
           git config user.email "daodaoonline@gmail.com"
           git add --pathspec-from-file="$RUNNER_TEMP/mewla-release-paths"
