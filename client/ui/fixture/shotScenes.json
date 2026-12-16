@@ -1,6 +1,6 @@
 {
   "about": "Written by scripts/shots/manifest.py scenes from client/ui/fixture/ShotScenes.test.tsx; read by its check.",
-  "nsh": "nsh 0.9.0 (24aaed6)",
+  "nsh": "nsh 0.10.0 (138a434)",
   "scenes": {
     "android-first-run-dark": "35264b41460970ce",
     "android-first-run-light": "1087559fe3117722",
