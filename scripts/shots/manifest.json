@@ -184,22 +184,22 @@
       "device": "MacBook Pro (Mewla for Mac, menu bar and window)",
       "idiom": "desktop",
       "host": "Mewla for Mac on its demo data, captured by hand and composed",
-      "scene": "menu bar + Brain window",
+      "scene": "menu bar + Brain window with a Session in the inspector",
       "scheme": "dark",
-      "commit": "84aaac1b6",
-      "taken": "2026-12-12",
-      "sha256": "adc5cd2ae05ee827ec71cfb626c69c0aaecd2c480bd812542ef11b0c50fde11d"
+      "commit": "1153a33f5",
+      "taken": "2026-12-17",
+      "sha256": "32f187b13fee0665fd49dccc1cc75a53393f1ab1f9c00517bdad2f9f068789db"
     },
     "site/shots/gallery/mac-light.webp": {
       "lane": "mac-manual",
       "device": "MacBook Pro (Mewla for Mac, menu bar and window)",
       "idiom": "desktop",
       "host": "Mewla for Mac on its demo data, captured by hand and composed",
-      "scene": "menu bar + Brain window",
+      "scene": "menu bar + Brain window with a Session in the inspector",
       "scheme": "light",
-      "commit": "84aaac1b6",
-      "taken": "2026-12-12",
-      "sha256": "c634d94b9214e20a2731ce85cb418f5edd4cbc39576f1840ed12c297d3c49e85"
+      "commit": "1153a33f5",
+      "taken": "2026-12-17",
+      "sha256": "d0ea80584cfb3eabfa3575baedabf10cb8f3f7a731d5395564d87f59a11eaaf6"
     },
     "site/shots/gallery/web-dark.webp": {
       "lane": "web",
