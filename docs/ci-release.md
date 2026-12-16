@@ -42,7 +42,7 @@ Every distribution channel follows each release by itself; none needs a manual d
 | Mewla for Mac (signed, notarized, update zip, `.dmg`) | `mac-app` in `release-artifacts.yml` (stable tags), published in the same release | check 3: its five files |
 | iPhone: TestFlight, group "Mewla Preview", submitted for beta review | `ios-testflight` dispatches `ios-release.yml` at the tag (every tag, beta too) | check 5; the upload step waits for the build to be processed (`VALID`) and the review submission |
 | Android: Google Play testing track `alpha` | `play-testing` dispatches `android-play.yml` at the tag (stable tags only) | check 5; the upload reads the track back and fails unless it shows the `versionCode` |
-| Website (`mewla.ai`, its download links read `releases/latest`) | `pages.yml` on `main` | not release-bound |
+| Website (`mewla.ai`, its download links read `releases/latest`) | `pages.yml` on `main`; after publication `site` dispatches it, because the "Prepare vX.Y.Z" push (GITHUB_TOKEN) starts no workflow and the docs name the new version | not release-bound |
 
 A failed release is reported as failed. It is never silently covered by the next tag.
 

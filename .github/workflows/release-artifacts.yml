@@ -938,6 +938,27 @@ jobs:
             echo "ios-release.yml dispatched for $TAG, $identity, build $IOS_BUILD_NUMBER"
           done
 
+  # The site follows each published release: the "Prepare vX.Y.Z" commit (its docs name the new version) reached main
+  # with GITHUB_TOKEN, which starts no workflow, so pages.yml would otherwise wait for the next site change. After
+  # publish, so the docs never name a version whose files are not public yet. It deploys main as it is now.
+  site:
+    name: Deploy the site for the release
+    needs: [validate, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the Pages workflow on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh workflow run pages.yml --ref main
+          echo "pages.yml dispatched on main after $TAG"
+
   # The Play testing track follows each published stable release, by itself (docs/ci-release.md#google-play):
   # android-play.yml builds the Play bundle of this exact tag, signs it with the upload key in its own job, and
   # its upload job (the only one that holds the Play credential) puts it on the track the testers use. Never for

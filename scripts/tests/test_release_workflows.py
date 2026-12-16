@@ -279,8 +279,19 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
             self.assertIn(needle, ios)
         # Only the publish job can write the repository, and only this one can dispatch.
         self.assertEqual(RELEASE.count("contents: write"), 1)
-        self.assertEqual(RELEASE.count("actions: write"), 2)  # the iPhone and the Play dispatch
+        self.assertEqual(RELEASE.count("actions: write"), 3)  # the iPhone, the site and the Play dispatch
         self.assertNotIn("ios-release.yml", PREPARATION)
+
+    def test_the_site_follows_publication(self):
+        # The Prepare push runs no workflow (GITHUB_TOKEN), so the published release starts pages.yml on main itself.
+        site = between(RELEASE, "  site:\n", "  # The Play testing track")
+        self.assertIn("needs: [validate, publish]\n", site)
+        self.assertIn("actions: write", site)
+        self.assertNotIn("contents: write", site)
+        self.assertIn("gh workflow run pages.yml --ref main", site)
+        self.assertNotIn("always()", site)
+        self.assertIn("workflow_dispatch:", read(".github/workflows/pages.yml"))
+        self.assertIn("GITHUB_TOKEN", PREPARATION)
 
     def test_the_play_testing_track_follows_every_stable_release(self):
         play = between(RELEASE, "  play-testing:\n", "  # A release that did not reach Latest")
