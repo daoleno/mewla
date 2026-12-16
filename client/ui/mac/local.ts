@@ -1,5 +1,5 @@
 import { host, signal, untracked } from "nsh";
-import { titleBar, Window, type TitleBarOptions } from "nsh/desktop";
+import { titleBar, Window, windowState, type TitleBarOptions } from "nsh/desktop";
 import { NOT_RUNNING, ownEntryPlan } from "../../core/mac/thisMac";
 import { PairingUnreachableError } from "../../core/pairing";
 import { pairWith, readPairingLink } from "../../core/pairFlow";
@@ -25,8 +25,14 @@ export function showMainWindow(): void {
   main?.focus();
 }
 
-/** The traffic lights' row at the top of the left pane: the hidden title bar's height (0 in full screen, off the Mac). */
-export const macLightsRow = (): number => (isMacApp() ? titleBar().height : 0);
+/**
+ * The traffic lights' row at the top of the left pane: the hidden title bar's height; 0 in full screen and off the Mac.
+ * Full screen is the window's mode, not the bar's height: on a display whose menu bar stays above the window (a
+ * MacBook's notch) NSH keeps reporting the app's 46 pt bar in full screen (nsh-platform-macos `title_bar_area`), its
+ * buttons' width only while AppKit reveals them. There the window has no row of its own for them: the reveal is
+ * passing, as AppKit's bar sliding over the app elsewhere, and nothing reflows with it.
+ */
+export const macLightsRow = (): number => (isMacApp() && windowState()?.mode !== "fullScreen" ? titleBar().height : 0);
 
 /** `mewla pair -json` of the app's own daemon, as the host's `app.pairing` gives it. */
 export type DaemonPairing = {

@@ -463,7 +463,10 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
       their pane comes and goes. The left one stands after the Mac's traffic lights
       (78, in the 46 title bar row, Finder's and Notes' place); on a browser and in
       the Mac's full screen at the window's left edge (12), where the pane's header
-      starts after it. Up and down neither moves either: both are centred on the
+      starts after it. Full screen is the window's mode (`macLightsRow`): on a
+      MacBook's notch display NSH still reports the app's 46 pt bar there, and the
+      lights only pass through it while AppKit reveals them, so nothing moves with
+      them. Up and down neither moves either: both are centred on the
       top bar's line (52 on a browser, 46 on the Mac), where the pages' titles and
       ‹ Back sit; shown, the pane's header lines up with it (on a browser the
       computer's name, on the Mac the row's middle). The right one is at the

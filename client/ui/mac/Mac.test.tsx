@@ -1177,6 +1177,29 @@ describe("Mewla for Mac", () => {
     await app.waitUntil(() => app.count("id:page-back") === 0);
   }, 30_000);
 
+  test("full screen on a MacBook's notch display: the left toggle at the window's edge (12), not after lights it has not got; the pane's header at the top beside it", async () => {
+    // What NSH reports there (nsh-platform-macos `title_bar_area`): the menu bar stays above the window, so the app's
+    // 46 pt bar is still given, the buttons' width only while AppKit reveals them. Owner's MacBook, 12-16: the toggle
+    // stayed at 78 and the pane kept an empty 46 pt row.
+    for (const left of [0, 68]) {
+      const app = await open(APP, { platform: "macos", width: 1512, height: 945, storage: paired, host: macHost({ open: "calendar", fullScreen: true }),
+        modules: { "nsh/desktop": { titleBar: { height: 46, left, right: 0 } } } });
+      await app.waitFor("id:left-pane", { timeout: 15_000 });
+      await app.waitUntil(() => app.window("main").state()?.mode === "fullScreen", { timeout: 10_000 });
+      await app.waitUntil(() => Math.round(app.layout("id:pane-toggle-left")?.x ?? -1) === 12, { timeout: 5_000 });
+      const toggle = app.layout("id:pane-toggle-left")!;
+      expect([toggle.x, toggle.y]).toEqual([12, 9]);
+      const cat = app.layout("id:pane-header >> id:home-cat")!;
+      expect(cat.y + cat.height / 2).toBe(toggle.y + toggle.height / 2);
+      expect(app.layout("id:pane-header")!.y).toBeLessThan(10);
+      await app.keyboard.press("ctrl+cmd+s");
+      await app.waitUntil(() => !app.shows("id:left-pane"));
+      expect([app.layout("id:pane-toggle-left")!.x, app.layout("id:pane-toggle-left")!.y]).toEqual([12, 9]);
+      await app.waitFor("id:page-back");
+      expect(app.layout("id:page-back")!.x).toBeGreaterThanOrEqual(12 + 28 + 8);
+    }
+  }, 40_000);
+
   test("a Mac window: the left toggle after the traffic lights (78, in the 46 row) whether the pane shows or not; hidden, the page's ‹ Back starts after it; ⌃⌘S does the same", async () => {
     // The window's hidden title bar, as mac.ts asks for it (MAC_TITLE_BAR): headless draws none, so its area is given.
     const app = await open(APP, { platform: "macos", width: 1440, height: 900, storage: paired, host: macHost({ open: "calendar" }),
