@@ -560,28 +560,33 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
       scrim behind it); opening anything from it, a press outside or Esc
       closes it. The window too narrow for the pane never writes the person's
       choice, and draws no left toggle.
-    - **The bar** (owner 12-16, `worklog/mewla-mac-redesign-1216/header-sheet.html`
-      H1; `ui/shell/HeaderAction.tsx`). Every page's header on the Mac, in the
-      inspector and on the whole window: Back when the stack holds more, the
-      title with the room (one "…" at most), then at most three actions, each a
-      44 frame with a 28 well on hover and a 16 glyph in soft, none coloured,
-      the frames touching so the glyphs sit 44 apart, the last 44 before the
-      pane toggle (itself a 44 target, soft whether its pane shows or not). The
-      shell's expand (or contract) comes first, then the page's own, ⋯ last;
-      everything else is in ⋯.
+    - **The bar** (owner 12-16, then 12-17: `worklog/mewla-mac-redesign-1216/header-sheet.html`
+      H1b; `ui/shell/HeaderAction.tsx`). Every page's header on the Mac, in the
+      inspector and on the whole window: Back when the stack holds more, then the
+      title with the room (one "…" at most). The page's menu is its title: a
+      `TitleMenu`, the title and an 11 chevron that opens what ⋯ held (macOS's
+      title menus), and a right-click anywhere on the bar (`headerMenu`) opens the
+      same; there is no ⋯ on the bar. On the right only content actions, the
+      page's own then the shell's expand (or contract), each a 44 frame with a 28
+      well on hover and a 16 glyph in soft, none coloured, the frames touching so
+      the glyphs sit 44 apart. Then a clear gap and the pane toggle alone in the
+      window's corner, 64 from the last action's centre, its glyph 16 from the
+      window's right edge as the close button is from its left (a 44 target, soft
+      whether its pane shows or not).
       - A Session: its state as a 15 mark before the title instead of the
         agent's glyph (`sessionMark`: `running` turning, Needs you and Failed in
         seal, `waiting` breathing once, `check-circle`, `cloud-offline`, a faint
         `circle` when idle or `stop-circle` when ended); the word is its label.
-        No project or state words in the row. Its actions are the view (chat or
-        terminal) and ⋯, whose first rows are Attach File… on the terminal and
-        Git ("Git · changes" when the tree changed). The row is the pane's whole
+        No project or state words in the row (they are the mark's label and the
+        menu's title). Its action is the view (chat or terminal); its menu's
+        first rows are Attach File… on the terminal and Git ("Git · changes"
+        when the tree changed). The row is the pane's whole
         width in chat and terminal alike, so the view button never moves.
-      - A Work: ⋯ (its menu, when it has one); its title joins the bar once the
-        page's own has scrolled away, as on the phone.
-      - A file: Download and ⋯ (Refresh Changed File, Copy, Open in Browser,
-        Full Screen); its own expand is gone (the shell's puts it on the whole
-        window), and Close only off the inspector.
+      - A Work: its title always in the bar, the Work menu while it has one
+        (waiting on the person, or closed).
+      - A file: Download; its title's menu has Refresh Changed File, Copy, Open
+        in Browser and Full Screen; its own expand is gone (the shell's puts it on
+        the whole window), and Close only off the inspector.
 
 ## Brain and its Work
 

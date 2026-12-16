@@ -5,15 +5,16 @@ import { FIXTURE_NOW, storage } from "./scenario";
 // The busy desk the Mac's fidelity captures are taken on (MacFixtureApp.tsx, macos-fidelity.yml): the app joins the
 // scripted workbench as this Mac's own daemon and shows the mock's Sessions in the left pane.
 /**
- * Mewla for Mac's bar in the inspector (client/DESIGN.md "Mewla for Mac: chat and inspector", the bar): its actions are
- * 44 frames that touch, so the glyphs sit 44 apart, and the last is 44 before the window's pane toggle.
+ * Mewla for Mac's bar in the inspector (client/DESIGN.md "Mewla for Mac: chat and inspector", the bar; owner 12-17,
+ * header-sheet H1b): its content actions are 44 frames that touch, so the glyphs sit 44 apart; then a clear gap, the
+ * last 64 before the pane toggle alone in the window's corner.
  */
 function barPitch(app: Awaited<ReturnType<typeof open>>, ids: string[]) {
   const frames = ids.map((id) => app.layout(`id:beside-pane >> id:${id}`)!);
   for (const frame of frames) expect([frame.width, frame.height]).toEqual([44, 44]);
   for (let i = 1; i < frames.length; i++) expect(frames[i]!.x).toBe(frames[i - 1]!.x + 44);
   const toggle = app.layout("id:pane-toggle-right")!;
-  expect(toggle.x + toggle.width / 2 - (frames.at(-1)!.x + 22)).toBe(44);
+  expect(toggle.x + toggle.width / 2 - (frames.at(-1)!.x + 22)).toBe(64);
 }
 
 describe("the Mac fixture", () => {
@@ -74,7 +75,18 @@ describe("the Mac fixture", () => {
     for (const gone of ["page-close", "session-project", "session-git", "session-attach"]) expect(app.shows(`id:beside-pane >> id:${gone}`)).toBe(false);
     // Who runs it and where are the mark's label (no second line on the Mac's bar).
     expect(app.shows("id:beside-pane >> id:page-header >> label:Running · Claude Code · atlas-api")).toBe(true);
-    barPitch(app, ["page-enlarge", "session-mode", "session-menu"]);
+    barPitch(app, ["session-mode", "page-enlarge"]);
+    // No ⋯ on the bar: the title opens the Session's menu, and so does a right-click on the bar.
+    const menuTitle = app.layout("id:beside-pane >> id:session-menu")!;
+    expect(menuTitle.x + menuTitle.width).toBeLessThan(app.layout("id:beside-pane >> id:session-mode")!.x);
+    await app.press("id:beside-pane >> id:session-menu");
+    await app.waitFor("id:session-menu-popover", { timeout: 5_000 });
+    await app.keyboard.press("escape");
+    await app.waitFor("id:session-menu-popover", { state: "gone", timeout: 5_000 });
+    await app.rightClick("id:beside-pane >> id:page-header");
+    await app.waitFor("id:session-menu-popover", { timeout: 5_000 });
+    await app.keyboard.press("escape");
+    await app.waitFor("id:session-menu-popover", { state: "gone", timeout: 5_000 });
     // ⤢ puts it on the whole window; contract brings it back beside the thread.
     await app.press("id:beside-pane >> id:page-enlarge");
     await app.waitUntil(() => !app.shows("id:beside-pane"), { timeout: 5_000 });
@@ -84,12 +96,13 @@ describe("the Mac fixture", () => {
     // A window too narrow for three columns: the inspector floats over the thread's right side.
     await app.setViewport(1100, 800);
     await app.waitUntil(() => app.layout("id:beside-pane")?.width === 440, { timeout: 5_000 });
-    // Floating, the bar keeps its pitch up to the toggle; a Work in it has its expand and ⋯ (it is waiting on a slip), no ×.
-    barPitch(app, ["page-enlarge", "session-mode", "session-menu"]);
+    // Floating, the bar keeps its pitch up to the toggle; a Work in it has its expand, its title as its menu (it waits on a slip), no ×.
+    barPitch(app, ["session-mode", "page-enlarge"]);
     await app.press("id:left-pane >> text:Docs refresh");
     await app.waitFor("id:beside-pane >> id:work-detail", { timeout: 5_000 });
     expect(app.shows("id:beside-pane >> id:page-close")).toBe(false);
-    barPitch(app, ["page-enlarge", "work-menu"]);
+    barPitch(app, ["page-enlarge"]);
+    expect(app.shows("id:beside-pane >> id:page-header >> id:work-menu")).toBe(true);
     await app.setViewport(2560, 1415);
     await app.waitFor("id:beside-pane >> id:work-detail");
   }, 40_000);

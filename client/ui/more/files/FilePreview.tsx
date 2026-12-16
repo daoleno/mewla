@@ -47,7 +47,7 @@ import { daemon } from "../daemon";
 import { color } from "../../kit/colors";
 import { Icon, type IconName } from "../../kit/Icon";
 import { createMenuAnchor, showMenu, type MenuItem } from "../../kit/Menu";
-import { HeaderAction } from "../../shell/HeaderAction";
+import { HeaderAction, TitleMenu } from "../../shell/HeaderAction";
 import { isMacApp } from "../../mac/app";
 import { EmptyState, Spinner } from "../../kit/kit";
 import type { PageNav } from "../routes";
@@ -246,6 +246,14 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
     <NavPage
       title={title()}
       testID="file-preview"
+      {...(isMacApp() ? {
+        headerTitle: (
+          <TitleMenu ref={macMenu.ref} testID="file-menu" label="File menu" open={macItems().length > 0 ? () => void openMacMenu() : null} held={macMenuHeld()}>
+            <Text role="header" class="min-w-0 shrink text-[13.5px] font-semibold leading-[18px] text-foreground line-clamp-1">{title()}</Text>
+          </TitleMenu>
+        ),
+        headerMenu: () => void (untracked(macItems).length > 0 && openMacMenu()),
+      } : {})}
       // A page is as wide as the pane on a desktop and in a browser, as a browser shows it; the rest reads in the column.
       column={shownPage() ? "full" : "page"}
       // The side rail's: Back closes it there, so Close stays in the header only.
@@ -257,12 +265,12 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
         { id: "file-full-screen", icon: "expand", label: "Full screen", onPress: () => full.set(true), shown: () => !!shownPage() },
       ]}
       headerRight={isMacApp() ? (
-        // Mewla for Mac's bar (client/DESIGN.md "Mewla for Mac: chat and inspector"): Download, then the rest in ⋯; the
-        // shell's expand puts the page on the whole window, so no second expand. Close only off the inspector.
+        // Mewla for Mac's bar (client/DESIGN.md "Mewla for Mac: chat and inspector"; header-sheet H1b): Download; the rest is
+        // the title's menu (and the bar's right-click); the shell's expand puts the page on the whole window, so no second
+        // expand. Close only off the inspector.
         <View class="flex-row items-center">
           <HeaderAction testID="file-download" label={sessionFileDownloadLabel({ busy: download() === "busy", can: canDownload() })} icon="download"
             disabled={!canDownload() || download() === "busy"} onPress={onDownload} />
-          <If when={macItems().length > 0}><HeaderAction ref={macMenu.ref} testID="file-menu" label="More" icon="more-horizontal" held={macMenuHeld()} onPress={() => void openMacMenu()} /></If>
           <If when={!paneCloses()}><HeaderAction testID="file-close" label="Close file preview" icon="close" onPress={() => props.nav.pop()} /></If>
         </View>
       ) :

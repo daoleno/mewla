@@ -52,7 +52,7 @@ import { openChatLink, openChatPath, type ChatFiles } from "../chat/links";
 import { Icon } from "../icons/Icon";
 import { Icon as KitIcon, type IconMotion, type IconName as KitIconName } from "../kit/Icon";
 import type { ColorName } from "../kit/colors";
-import { HeaderAction } from "../shell/HeaderAction";
+import { HeaderAction, TitleMenu } from "../shell/HeaderAction";
 import { ThreadWait } from "../chat/ThreadWait";
 import { StateView } from "../kit/wait";
 import { derived, preparedRows } from "../kit/derived";
@@ -731,11 +731,11 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const markOf = () => sessionMark({ connected: connection() === "connected", ended: ended(), worker: shownWorker() });
   const viewLabel = () => (mode() === "chat" ? "Show terminal" : "Show chat");
   const switchView = () => (props.brain ? goHome() : chooseMode(untracked(mode) === "chat" ? "terminal" : "chat"));
-  // Mewla for Mac's bar (client/DESIGN.md "Mewla for Mac: chat and inspector"): the view and ⋯, after the shell's expand.
+  // Mewla for Mac's bar (client/DESIGN.md "Mewla for Mac: chat and inspector"; owner 12-17, header-sheet H1b): the view
+  // alone, before the shell's expand; the menu is the title's (and the bar's right-click), no ⋯.
   const macActions = () => (
     <View testID="session-actions" class="flex-row items-center">
       <If when={props.brain || canChat()}><HeaderAction testID="session-mode" label={viewLabel()} icon={mode() === "chat" ? "terminal" : "chat"} onPress={switchView} /></If>
-      <If when={hasMenu()}><HeaderAction ref={menuAnchor.ref} testID="session-menu" label="Session menu" tip="More" icon="more-horizontal" held={menuHeld()} onPress={() => void menu()} /></If>
     </View>
   );
   const actions = (bar: boolean) => {
@@ -813,12 +813,16 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
       // the room, the two lines end in "…" before the view button and ⋯; in the second the project
       // truncates and the state word never does. A Calendar run's title is already its run: the second line
       // is never the title again.
-      {...(isMacApp() ? { headerRight: macActions() } : {})}
+      {...(isMacApp() ? { headerRight: macActions(), headerMenu: () => void menu() } : {})}
       headerTitle={isMacApp() ? (
         // Mewla for Mac's bar: the state's mark, then the title with the room; the word is the mark's label and tooltip.
         <View class="min-w-0 flex-1 flex-row items-center">
           <StateMark mark={markOf()} word={whoLine() ? `${stateWord()} · ${whoLine()}` : stateWord()} />
-          <Text role="header" class={`ml-2 min-w-0 shrink ${head.name} text-foreground line-clamp-1`}>{title()}</Text>
+          <View class="ml-2 min-w-0 shrink">
+            <TitleMenu ref={menuAnchor.ref} testID="session-menu" label="Session menu" open={hasMenu() ? () => void menu() : null} held={menuHeld()}>
+              <Text role="header" class={`min-w-0 shrink ${head.name} text-foreground line-clamp-1`}>{title()}</Text>
+            </TitleMenu>
+          </View>
         </View>
       ) :
         <View class="min-w-0 flex-1 flex-row items-center">

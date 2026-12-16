@@ -46,6 +46,8 @@ export type AppNavPageProps = NavPageProps & {
   column?: PageColumn;
   /** The header row's column when it differs from the content's (a Session on the Mac: its controls stay put across views). */
   headerColumn?: PageColumn;
+  /** Mewla for Mac: the page's menu (the one its title opens), opened by a right-click anywhere on its bar. */
+  headerMenu?: () => void;
   /** The content is held in the column (default); false for a page that centers its own inside a full-width scroll. */
   frame?: boolean;
   /**
@@ -144,7 +146,7 @@ export function NavPage(props: AppNavPageProps) {
   // A header on black (Screen, SPEC §15 Full-screen remote: `tint-white`) draws its own Back in white, not ink (craft V14).
   const backTone = (): BackTone => ((props.headerClass ?? "").includes("tint-white") ? "onBlack" : "ink");
   if (phone && "capsule" in props) {
-    const [own, rest] = split(props, ["rail", "headerColumn", "capsule", "capsuleUnder", "capsuleControls", "headerLeft", "headerTitle", "headerRight", "column", "frame", "class", "headerClass", "statusBar", "children"]);
+    const [own, rest] = split(props, ["rail", "headerColumn", "headerMenu", "capsule", "capsuleUnder", "capsuleControls", "headerLeft", "headerTitle", "headerRight", "column", "frame", "class", "headerClass", "statusBar", "children"]);
     return (
       <BaseNavPage {...rest} headerVisible={false} class={`${INK} ${own.class ?? ""}`} statusBar={pageStatusBar(own.statusBar)}>
         <CapsulePage>
@@ -158,7 +160,7 @@ export function NavPage(props: AppNavPageProps) {
   // holds Back, and the title and the page's controls whenever the page's own title is not on screen. A page that
   // shows and hides its header itself (Screen's full bleed, black in both themes) keeps the system's.
   if (phone && !("headerVisible" in props) && untracked(stack.canGoBack)) {
-    const [own, rest] = split(props, ["rail", "headerColumn", "capsuleUnder", "capsuleControls", "headerLeft", "headerTitle", "headerRight", "column", "frame", "class", "headerClass", "statusBar", "children"]);
+    const [own, rest] = split(props, ["rail", "headerColumn", "headerMenu", "capsuleUnder", "capsuleControls", "headerLeft", "headerTitle", "headerRight", "column", "frame", "class", "headerClass", "statusBar", "children"]);
     const under = untracked(() => Boolean(own.capsuleUnder));
     const controls = "capsuleControls" in props ? untracked(() => Boolean(own.capsuleControls)) : "headerRight" in props;
     // With the side rail up, a page that gives the rail its controls keeps none in its capsule, and Back is the rail's:
@@ -206,10 +208,10 @@ export function NavPage(props: AppNavPageProps) {
     // A phone's page that keeps the system header stays the system's own, with nothing around its content, also in the
     // right pane of an open iPhone Duo (its pushed pages wear the capsule above).
     if (platform.idiom === "phone") {
-      const [own, rest] = split(page, ["rail", "headerColumn", "capsuleUnder", "capsuleControls", "column", "frame", "class", "headerClass", "statusBar"]);
+      const [own, rest] = split(page, ["rail", "headerColumn", "headerMenu", "capsuleUnder", "capsuleControls", "column", "frame", "class", "headerClass", "statusBar"]);
       return <BaseNavPage {...rest} headerBackVisible={!ownBack() && !mark() && !rail()} headerLeft={left()} headerTitle={title()} class={`${INK} ${own.class ?? ""}`} headerClass={own.headerClass ?? HEADER} statusBar={pageStatusBar(own.statusBar)} />;
     }
-    const [own, rest] = split(page, ["rail", "headerColumn", "capsuleUnder", "capsuleControls", "column", "frame", "class", "headerClass", "statusBar", "children"]);
+    const [own, rest] = split(page, ["rail", "headerColumn", "headerMenu", "capsuleUnder", "capsuleControls", "column", "frame", "class", "headerClass", "statusBar", "children"]);
     return (
       <BaseNavPage {...rest} headerBackVisible={!ownBack() && !mark() && !rail()} headerLeft={left()} headerTitle={title()} class={`${INK} ${own.class ?? ""}`} headerClass={own.headerClass ?? HEADER} statusBar={pageStatusBar(own.statusBar)}>
         {/* The column is narrower than the pane (760 for a thread): the pane's own paper fills the rest, as on the desktops
@@ -219,12 +221,12 @@ export function NavPage(props: AppNavPageProps) {
     );
   }
   // Read once each, into the one header: forwarded too, they would be made twice.
-  const [own, rest] = split(props, ["rail", "header", "capsuleUnder", "capsuleControls", "headerLeft", "headerRight", "headerTitle", "column", "headerColumn", "frame", "children", "class"]);
+  const [own, rest] = split(props, ["rail", "header", "capsuleUnder", "capsuleControls", "headerLeft", "headerRight", "headerTitle", "column", "headerColumn", "headerMenu", "frame", "children", "class"]);
   const macColumn = density() !== "phone";
   const headerWidth = () => pageColumnWidth(own.headerColumn ?? own.column ?? "page", macColumn);
   return (
     <BaseNavPage {...rest} class={`${INK} ${own.class ?? ""}`}
-      header={own.header ?? <PageHeader title={props.title} titleView={own.headerTitle} left={own.headerLeft} right={own.headerRight} width={headerWidth} canGoBack={stack.canGoBack} back={stack.back} close={() => stack.close?.() ?? null} enlarge={() => stack.enlarge?.() ?? null} restore={() => stack.restore?.() ?? null} mark={mark} edge={stack.edge} />}>
+      header={own.header ?? <PageHeader title={props.title} menu={own.headerMenu} titleView={own.headerTitle} left={own.headerLeft} right={own.headerRight} width={headerWidth} canGoBack={stack.canGoBack} back={stack.back} close={() => stack.close?.() ?? null} enlarge={() => stack.enlarge?.() ?? null} restore={() => stack.restore?.() ?? null} mark={mark} edge={stack.edge} />}>
       <View testID="page-paper" class={`flex-1 ${paperOf(own.class)}`}><Column width={width}>{own.children}</Column></View>
     </BaseNavPage>
   );
@@ -232,6 +234,7 @@ export function NavPage(props: AppNavPageProps) {
 
 function PageHeader(props: {
   title?: string;
+  menu?: () => void;
   titleView?: JSX.Element;
   left?: JSX.Element;
   right?: JSX.Element;
@@ -261,7 +264,8 @@ function PageHeader(props: {
   return (
     // No hairline under the bar on a phone, a tablet or the web (the mock; in dark the border showed where light's did
     // not, craft V11); the Mac's window keeps its toolbar separator.
-    <View testID="page-header" class={`justify-center bg-background ${macBar ? "border-b border-border " : ""}${size.bar}`}>
+    <View testID="page-header" class={`justify-center bg-background ${macBar ? "border-b border-border " : ""}${size.bar}`}
+      onContextMenu={mac && props.menu ? () => props.menu?.() : undefined}>
       <View class="w-full flex-row items-center gap-2 self-center" style={{ maxWidth: props.width() ?? undefined, ...pad() }}>
         <If when={lights()}><View testID="page-header-lights" style={{ width: 58 }} /></If>
         <If when={props.canGoBack()}><Button testID="page-back" accessibilityLabel={props.mark()?.label ?? "Back"} onPress={props.back} class={`group ${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
@@ -287,13 +291,14 @@ function PageHeader(props: {
               <Icon name="close" size={size.backIcon - 2} tone="ink" />
             </Button></If>
         </>}>
-          {/* Mewla for Mac's bar (client/DESIGN.md "Mewla for Mac: chat and inspector"): the shell's one action (onto the whole
-              window, or back to the inspector) and then the page's own, each a 44 frame with no gap, so the glyphs sit 44 apart
-              up to the pane toggle at the window's corner, the inspector's one close (⌥⌘0): no × beside it. */}
+          {/* Mewla for Mac's bar (client/DESIGN.md "Mewla for Mac: chat and inspector"; owner 12-17, header-sheet H1b): the page's
+              content actions, then the shell's one (onto the whole window, or back to the inspector), each a 44 frame with no gap,
+              so the glyphs sit 44 apart; its menu is on its title and a right-click, never a ⋯ here. A clear gap, then the pane
+              toggle alone in the window's corner, the inspector's one close (⌥⌘0): no × beside it. */}
           <View testID="page-actions" class="flex-row items-center">
+            {props.right ?? null}
             <If when={props.restore()}><HeaderAction testID="page-restore" label="Back to the inspector" icon="contract" tip={`Back to the inspector  ${shortcutHint("Esc")}`} onPress={() => props.restore()?.()} /></If>
             <If when={props.enlarge()}><HeaderAction testID="page-enlarge" label="Show on the whole window" icon="expand" tip={`Show on the whole window  ${shortcutHint(keymap.label(ENLARGE_KEY))}`} onPress={() => props.enlarge()?.()} /></If>
-            {props.right ?? null}
             <If when={props.close() && !inspector()}><HeaderAction testID="page-close" label="Close" icon="close" onPress={() => props.close()?.()} /></If>
           </View>
         </If>

@@ -22,7 +22,7 @@ import { brain, brainThread, connection, current, currentTransport, onTransport,
 import type { AboutWork } from "../../core/timeline/types";
 import { workFileOfWork, workSurface } from "./state";
 import { Icon } from "../kit/Icon";
-import { HeaderAction } from "../shell/HeaderAction";
+import { TitleMenu } from "../shell/HeaderAction";
 import { isMacApp } from "../mac/app";
 import { delayed } from "../kit/wait";
 import { haptic } from "../shell/haptics";
@@ -669,9 +669,20 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
 
   return (
     <NavPage title={props.process ? "Full log" : titleAway() ? title() : ""} testID={props.process ? "work-log-page" : "work-detail"} capsuleUnder
-      headerRight={<If when={slip() || closed()}><If when={isMacApp()} else={<Button ref={menuAnchor.ref} testID="work-menu" accessibilityLabel="Work menu" onPress={() => void menu()} class="size-[44px] items-center justify-center rounded-full active:bg-accent">
+      // Mewla for Mac's bar (client/DESIGN.md "Mewla for Mac: chat and inspector"; header-sheet H1b): the title is always
+      // there and is the Work menu while it has one (and the bar's right-click opens it); no ⋯.
+      {...(isMacApp() ? {
+        headerTitle: (
+          <TitleMenu ref={menuAnchor.ref} testID="work-menu" label="Work menu" open={slip() || closed() ? () => void menu() : null}>
+            <Text role="header" class="min-w-0 shrink text-[13.5px] font-semibold leading-[18px] text-foreground line-clamp-1">{props.process ? "Full log" : title()}</Text>
+          </TitleMenu>
+        ),
+        headerMenu: () => void (untracked(() => slip() || closed()) && menu()),
+      } : {
+        headerRight: <If when={slip() || closed()}><Button ref={menuAnchor.ref} testID="work-menu" accessibilityLabel="Work menu" onPress={() => void menu()} class="size-[44px] items-center justify-center rounded-full active:bg-accent">
           <Icon name="more-horizontal" size={22} tone="ink" />
-        </Button>}><HeaderAction ref={menuAnchor.ref} testID="work-menu" label="Work menu" tip="More" icon="more-horizontal" onPress={() => void menu()} /></If></If>}>
+        </Button></If>,
+      })}>
       <PictureViewer pictures={pictures} open={viewing} load={loadPicture} />
       <View class="flex-1 bg-background">
         <Scroll ref={(node) => { scroll = node; }} keyboardShouldPersistTaps="handled" class="flex-1" contentClass="px-4 pt-2" contentStyle={{ paddingTop: capsuleScrollTop() ? capsuleScrollTop() + 8 : undefined, paddingBottom: 32 }}

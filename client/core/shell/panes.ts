@@ -114,6 +114,11 @@ export interface HeaderEdgeInput {
   /** The toggle's size and its margin from the window's edge. */
   size: number;
   margin: number;
+  /**
+   * The room before the right toggle (default 8). Mewla for Mac's bar leaves it alone in its corner, a clear gap from
+   * the page's actions (client/DESIGN.md "Mewla for Mac: chat and inspector", the bar).
+   */
+  rightGap?: number;
 }
 
 /** Where the left toggle stands from the header's left edge: after the traffic lights on a Mac window. */
@@ -139,6 +144,6 @@ export const PANE_TOGGLE_AFTER_LIGHTS = 78;
 export function headerEdge(input: HeaderEdgeInput): number {
   const gap = 8;
   const left = input.left ? leftToggleX(input.lights, input.margin) + input.size + gap : 0;
-  const right = input.right ? input.margin + input.size + gap : 0;
+  const right = input.right ? input.margin + input.size + (input.rightGap ?? gap) : 0;
   return Math.max(left, right);
 }
