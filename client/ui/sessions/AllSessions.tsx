@@ -242,9 +242,9 @@ export function AllSessions(props: { nav: NavStackState<Route> }) {
             // rows, so the cell is rebuilt only when it turns from a heading into a Session or back: a tap during
             // an update lands on the row, not on one being replaced. Each side keeps its last value while it goes.
             const header = computed(() => row().kind === "header");
-            const section = computed<SessionListSection>((last) => (row().kind === "header" ? (row() as Extract<Row, { kind: "header" }>).section : last!));
-            const foldable = computed<boolean>((last) => (row().kind === "header" ? (row() as Extract<Row, { kind: "header" }>).foldable : last ?? false));
-            const item = computed<Extract<Row, { kind: "row" }>>((last) => (row().kind === "header" ? last! : (row() as Extract<Row, { kind: "row" }>)));
+            const section = computed<SessionListSection>((last?: SessionListSection) => (row().kind === "header" ? (row() as Extract<Row, { kind: "header" }>).section : last!));
+            const foldable = computed<boolean>((last?: boolean) => (row().kind === "header" ? (row() as Extract<Row, { kind: "header" }>).foldable : last ?? false));
+            const item = computed<Extract<Row, { kind: "row" }>>((last?: Extract<Row, { kind: "row" }>) => (row().kind === "header" ? last! : (row() as Extract<Row, { kind: "row" }>)));
             return (
               <View>
                 <If when={header()} else={<SessionRow worker={() => item().worker} first={() => item().first} last={() => item().last} open={open} />}><SectionHeader section={section} foldable={foldable} /></If>

@@ -108,7 +108,8 @@ fn main() -> std::process::ExitCode {
         }
     };
     let support_dir = nsh_engine::support_dir();
-    let mut launch = nsh_engine::updates::launch(bundle, &dir, support_dir.as_deref());
+    // What this host offers a signed package (NSH 0.10, longbridge/nsh#6226): one needing an nshm or runtime part it lacks is refused.
+    let mut launch = nsh_engine::updates::launch(bundle, &dir, support_dir.as_deref(), &nsh_platform_macos::host_profile());
     options.asset_base = Some(AssetBase::Directory(launch.assets.clone()));
 
     let config = daemon::Config::from_env(&contents);
@@ -553,7 +554,7 @@ fn run_cli(args: Vec<std::ffi::OsString>) -> std::process::ExitCode {
 }
 
 /// The app's `nsh` resources and its window's options, read as NSH's release runner reads them
-/// (nsh-macos-app `setup`, NSH 0.9.0, Apache-2.0), with the app's data directory from `MEWLA_APP_DATA_DIR`.
+/// (nsh-macos-app `setup`, NSH 0.10.0, Apache-2.0), with the app's data directory from `MEWLA_APP_DATA_DIR`.
 #[cfg(target_os = "macos")]
 fn setup() -> (std::path::PathBuf, nsh_platform_macos::AppOptions) {
     use nsh_platform_macos::{AppOptions, Appearance, AssetBase, Limits};

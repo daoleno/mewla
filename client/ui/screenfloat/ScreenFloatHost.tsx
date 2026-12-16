@@ -161,7 +161,7 @@ export function ScreenFloatHost(props: ScreenFloatHostProps) {
   // The agent on the phone asks the person to take over: each request has its own id, so one hidden in an earlier
   // request comes back for the next.
   let requests = 0;
-  const phoneRequest = computed<{ text: string; id: string } | null>((previous) => requestId(previous ?? null, phoneStatus()?.handoff ?? null, () => `${++requests}`));
+  const phoneRequest = computed<{ text: string; id: string } | null>((previous?: { text: string; id: string } | null) => requestId(previous ?? null, phoneStatus()?.handoff ?? null, () => `${++requests}`));
   const all = computed<ScreenSource[]>(() => {
     const list = workers();
     const out: ScreenSource[] = [];
