@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/daoleno/mewla/daemon/actor"
 	"os"
 	"sort"
 	"strings"
@@ -30,6 +31,8 @@ import (
 type allowRecord struct {
 	At time.Time `json:"at"`
 	By string    `json:"by"`
+	// Session is the Session that said it; zero when the person did.
+	Session actor.Actor `json:"session,omitzero"`
 	// Pairing is the pairing the yes was said for (pairingOfLocked). A pair
 	// removed on either side and paired again is a new pairing: it waits for
 	// a new yes (re-review N1).
@@ -153,7 +156,7 @@ func (m *Manager) allow(req Request) (Result, error) {
 		if pairing == "" {
 			return Result{}, fmt.Errorf("%s is not paired with %s", view.Name, m.name())
 		}
-		m.state.Allowed[view.DaemonID] = allowRecord{At: time.Now().UTC(), By: askerOf(req), Pairing: pairing}
+		m.state.Allowed[view.DaemonID] = allowRecord{At: time.Now().UTC(), By: askerOf(req), Session: req.By, Pairing: pairing}
 		logger.Info("the person allowed a computer to work with this one", applog.Computer(view.Name), "daemon", shortID(view.DaemonID), "asked_by", askerOf(req))
 	}
 	m.saveLocked()

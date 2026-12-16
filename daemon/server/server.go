@@ -1232,6 +1232,7 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 		}
 		s.writeJSONWithAssertion(w, http.StatusOK, auth.DeviceListPurpose, map[string]any{
 			"devices": s.auth.ListDevices(),
+			"removed": s.auth.RemovedDevices(),
 		})
 	case http.MethodDelete:
 		var raw struct {

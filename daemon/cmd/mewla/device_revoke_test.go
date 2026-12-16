@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/actor"
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/control"
 	daemonserver "github.com/daoleno/mewla/daemon/server"
@@ -214,7 +215,7 @@ func TestPairCLILocksOfflineOwnerBeforeManagerConstruction(t *testing.T) {
 		deadline,
 		"pairing token outcome is unknown",
 		func(manager *auth.Manager) (control.Response, error) {
-			return issuePairingControlResponse(manager), nil
+			return issuePairingControlResponse(manager, actor.Actor{}), nil
 		},
 	)
 	if err == nil {

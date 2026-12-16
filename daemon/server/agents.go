@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/daoleno/mewla/daemon/actor"
 	"io"
 	"net/http"
 	"time"
@@ -34,6 +35,16 @@ type agentView struct {
 	Name       string     `json:"name"`
 	ApprovedAt time.Time  `json:"approved_at"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	// By is the Session that approved it; absent when the person did.
+	By actor.Actor `json:"by,omitzero"`
+}
+
+// revokedAgentView is an agent a Session removed.
+type revokedAgentView struct {
+	ID        string      `json:"id"`
+	Name      string      `json:"name"`
+	RevokedAt time.Time   `json:"revoked_at"`
+	By        actor.Actor `json:"by"`
 }
 
 type pendingAgentView struct {
@@ -81,9 +92,9 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 		var err2 error
 		switch decision.Action {
 		case "approve", "deny":
-			_, err2 = s.outsideAgents.Decide(decision.ID, "", decision.Action == "approve", device.Name)
+			_, err2 = s.outsideAgents.Decide(decision.ID, "", decision.Action == "approve", device.Name, actor.Actor{})
 		case "revoke":
-			err2 = s.outsideAgents.Revoke(decision.ID)
+			err2 = s.outsideAgents.Revoke(decision.ID, actor.Actor{})
 		default:
 			http.Error(w, "unknown action", http.StatusBadRequest)
 			return
@@ -106,7 +117,11 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 	}
 	agents := []agentView{}
 	for _, a := range s.outsideAgents.Agents() {
-		agents = append(agents, agentView{ID: a.ID, Name: a.Name, ApprovedAt: a.ApprovedAt, LastUsedAt: a.LastUsedAt})
+		agents = append(agents, agentView{ID: a.ID, Name: a.Name, ApprovedAt: a.ApprovedAt, LastUsedAt: a.LastUsedAt, By: a.By})
 	}
-	s.writeJSONWithAssertion(w, http.StatusOK, "mewla-agents", map[string]any{"pending": pending, "agents": agents})
+	revoked := []revokedAgentView{}
+	for _, r := range s.outsideAgents.RevokedAgents() {
+		revoked = append(revoked, revokedAgentView{ID: r.ID, Name: r.Name, RevokedAt: r.RevokedAt, By: r.By})
+	}
+	s.writeJSONWithAssertion(w, http.StatusOK, "mewla-agents", map[string]any{"pending": pending, "agents": agents, "revoked": revoked})
 }

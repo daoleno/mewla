@@ -12,12 +12,14 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/actor"
 	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 	"github.com/daoleno/mewla/daemon/platform"
@@ -71,8 +73,24 @@ type TrustedDevice struct {
 	DaemonPublicKeyHex string    `json:"daemon_public_key,omitempty"`
 	AddedAt            time.Time `json:"added_at"`
 	LastSeenAt         time.Time `json:"last_seen_at"`
+	// PairedBy is the Session that paired this device (it minted the pairing
+	// link, or approved the device); zero when the person did.
+	PairedBy actor.Actor `json:"paired_by,omitzero"`
 	ClientApp
 }
+
+// RemovedDevice is a device a Session removed, kept (the last removedKeep) so
+// the app can still say who removed it and when. The person's own removals
+// are not kept.
+type RemovedDevice struct {
+	ID        string      `json:"id"`
+	Name      string      `json:"name"`
+	Kind      string      `json:"kind,omitempty"`
+	RemovedAt time.Time   `json:"removed_at"`
+	RemovedBy actor.Actor `json:"removed_by"`
+}
+
+const removedKeep = 20
 
 // ClientApp is what a device's app said about itself the last time it opened
 // the app connection (mewla-connect). Empty for a device that has not
@@ -94,9 +112,10 @@ type DeviceInfo struct {
 	Name string `json:"name"`
 	Kind string `json:"kind,omitempty"`
 	// DaemonID is the pinned identity of a computer-kind device.
-	DaemonID   string    `json:"daemon_id,omitempty"`
-	AddedAt    time.Time `json:"added_at"`
-	LastSeenAt time.Time `json:"last_seen_at"`
+	DaemonID   string      `json:"daemon_id,omitempty"`
+	AddedAt    time.Time   `json:"added_at"`
+	LastSeenAt time.Time   `json:"last_seen_at"`
+	PairedBy   actor.Actor `json:"paired_by,omitzero"`
 	ClientApp
 }
 
@@ -104,6 +123,8 @@ type PairingToken struct {
 	Value     string
 	ExpiresAt time.Time
 	Kind      string `json:",omitempty"`
+	// By is the Session that asked for it (zero: the person).
+	By actor.Actor `json:",omitzero"`
 }
 
 // PersistenceResult reports whether an atomic replacement crossed its rename
@@ -132,6 +153,7 @@ type Manager struct {
 	publicKey    ed25519.PublicKey
 	privateKey   ed25519.PrivateKey
 	devices      map[string]*TrustedDevice
+	removed      []RemovedDevice
 	pairings     map[string]PairingToken
 	spent        map[string]spentPairing
 	usedNonces   map[string]usedNonce
@@ -182,6 +204,8 @@ type persistedIdentity struct {
 
 type persistedDevices struct {
 	Devices []*TrustedDevice `json:"devices"`
+	// Removed is what Sessions removed, newest last.
+	Removed []RemovedDevice `json:"removed,omitempty"`
 	// UsedNonces ride the same atomic write that records a request's
 	// LastSeenAt, so the durable replay record costs no extra sync.
 	UsedNonces []persistedNonce `json:"used_nonces,omitempty"`
@@ -271,6 +295,7 @@ func (m *Manager) ListDevices() []DeviceInfo {
 				DaemonID:   device.DaemonID,
 				AddedAt:    device.AddedAt,
 				LastSeenAt: device.LastSeenAt,
+				PairedBy:   device.PairedBy,
 				ClientApp:  device.ClientApp,
 			})
 		}
@@ -279,6 +304,17 @@ func (m *Manager) ListDevices() []DeviceInfo {
 		return devices[left].ID < devices[right].ID
 	})
 	return devices
+}
+
+// RemovedDevices is what Sessions removed, newest first.
+func (m *Manager) RemovedDevices() []RemovedDevice {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]RemovedDevice, len(m.removed))
+	for i, removed := range m.removed {
+		out[len(m.removed)-1-i] = removed
+	}
+	return out
 }
 
 // RecordClientApp keeps what a paired device's app said about itself as it
@@ -334,8 +370,15 @@ func (m *Manager) IsDeviceTrusted(deviceID string) bool {
 	return exists
 }
 
-func (m *Manager) RevokeDevice(
+// RevokeDevice removes a device the person removed (the app, their shell).
+func (m *Manager) RevokeDevice(deviceID string) (PersistenceResult, error) {
+	return m.RevokeDeviceBy(deviceID, actor.Actor{})
+}
+
+// RevokeDeviceBy removes a device; a Session's removal is kept with who and when.
+func (m *Manager) RevokeDeviceBy(
 	deviceID string,
+	by actor.Actor,
 ) (PersistenceResult, error) {
 	normalizedID := strings.TrimSpace(deviceID)
 	if normalizedID == "" {
@@ -354,8 +397,16 @@ func (m *Manager) RevokeDevice(
 		copyDevice := *device
 		nextDevices[id] = &copyDevice
 	}
+	previousRemoved := m.removed
+	if gone := m.devices[normalizedID]; !by.IsZero() && gone != nil {
+		m.removed = append(append([]RemovedDevice(nil), m.removed...), RemovedDevice{ID: gone.ID, Name: gone.Name, Kind: gone.Kind, RemovedAt: time.Now().UTC(), RemovedBy: by})
+		if len(m.removed) > removedKeep {
+			m.removed = m.removed[len(m.removed)-removedKeep:]
+		}
+	}
 	persistence, err := m.saveDevicesSnapshotLocked(nextDevices)
 	if !persistence.Applied {
+		m.removed = previousRemoved
 		m.mu.Unlock()
 		if err == nil {
 			err = errors.New("trusted-device persistence did not apply")
@@ -381,12 +432,23 @@ func (m *Manager) publishRevocation(deviceID string) {
 }
 
 func (m *Manager) IssuePairingToken(ttl time.Duration) (PairingToken, error) {
-	return m.IssuePairingTokenForKind(ttl, "")
+	return m.issuePairingToken(ttl, "", actor.Actor{})
+}
+
+// IssuePairingTokenBy issues a token a Session asked for: the device that
+// enrolls with it is kept as paired by that Session.
+func (m *Manager) IssuePairingTokenBy(ttl time.Duration, by actor.Actor) (PairingToken, error) {
+	return m.issuePairingToken(ttl, "", by)
 }
 
 // IssuePairingTokenForKind issues a one-time token whose enrolled device gets
-// kind. An empty kind is a phone or browser.
-func (m *Manager) IssuePairingTokenForKind(ttl time.Duration, kind string) (PairingToken, error) {
+// kind, and is kept as paired by the Session (by) that asked for it. An empty
+// kind is a phone or browser.
+func (m *Manager) IssuePairingTokenForKind(ttl time.Duration, kind string, by actor.Actor) (PairingToken, error) {
+	return m.issuePairingToken(ttl, kind, by)
+}
+
+func (m *Manager) issuePairingToken(ttl time.Duration, kind string, by actor.Actor) (PairingToken, error) {
 	if ttl <= 0 {
 		ttl = DefaultPairingTTL
 	}
@@ -399,6 +461,7 @@ func (m *Manager) IssuePairingTokenForKind(ttl time.Duration, kind string) (Pair
 		Value:     token,
 		ExpiresAt: time.Now().Add(ttl).UTC(),
 		Kind:      strings.TrimSpace(kind),
+		By:        by,
 	}
 
 	m.mu.Lock()
@@ -523,10 +586,13 @@ func (m *Manager) enroll(token, expectedDaemonID, expectedPublicKeyHex, deviceID
 		LastSeenAt:         now,
 		DaemonID:           provenDaemonID,
 		DaemonPublicKeyHex: provenDaemonKey,
+		PairedBy:           pairing.By,
 	}
 	if existing != nil {
 		device.AddedAt = existing.AddedAt
 	}
+	// Paired again, it is no longer a removed device.
+	m.removed = slices.DeleteFunc(m.removed, func(removed RemovedDevice) bool { return removed.ID == deviceID })
 	nextDevices := make(map[string]*TrustedDevice, len(m.devices)+1)
 	for id, existingDevice := range m.devices {
 		nextDevices[id] = existingDevice
@@ -1108,6 +1174,7 @@ func (m *Manager) loadDevicesLocked() error {
 			m.devices[copyDevice.ID] = &copyDevice
 		}
 		m.mergeUsedNoncesLocked(persisted.UsedNonces)
+		m.removed = persisted.Removed
 		return nil
 	}
 	if errors.Is(err, os.ErrNotExist) {
@@ -1139,6 +1206,7 @@ func (m *Manager) saveDevicesSnapshotLocked(
 		var onDisk persistedDevices
 		if json.Unmarshal(value, &onDisk) == nil {
 			m.mergeUsedNoncesLocked(onDisk.UsedNonces)
+			m.mergeRemovedLocked(onDisk.Removed, snapshot)
 		}
 	}
 	now := time.Now().UTC()
@@ -1151,11 +1219,32 @@ func (m *Manager) saveDevicesSnapshotLocked(
 		nonces = append(nonces, persistedNonce{Key: key, FirstUsed: used.firstUsed, ExpiresAt: used.expiresAt})
 	}
 	sort.Slice(nonces, func(left, right int) bool { return nonces[left].Key < nonces[right].Key })
-	payload, err := json.MarshalIndent(persistedDevices{Devices: devices, UsedNonces: nonces}, "", "  ")
+	payload, err := json.MarshalIndent(persistedDevices{Devices: devices, Removed: m.removed, UsedNonces: nonces}, "", "  ")
 	if err != nil {
 		return PersistenceResult{}, fmt.Errorf("encode trusted devices: %w", err)
 	}
 	return m.writeFile(m.devicesPath, payload, 0o600)
+}
+
+// mergeRemovedLocked adds what another process (a CLI revoke) recorded, unless
+// that device is trusted again or the record is already here, and keeps the
+// newest removedKeep.
+func (m *Manager) mergeRemovedLocked(persisted []RemovedDevice, trustedNow map[string]*TrustedDevice) {
+	for _, removed := range persisted {
+		if _, trusted := trustedNow[removed.ID]; trusted {
+			continue
+		}
+		known := slices.ContainsFunc(m.removed, func(have RemovedDevice) bool {
+			return have.ID == removed.ID && have.RemovedAt.Equal(removed.RemovedAt)
+		})
+		if !known {
+			m.removed = append(m.removed, removed)
+		}
+	}
+	sort.SliceStable(m.removed, func(i, j int) bool { return m.removed[i].RemovedAt.Before(m.removed[j].RemovedAt) })
+	if len(m.removed) > removedKeep {
+		m.removed = append([]RemovedDevice(nil), m.removed[len(m.removed)-removedKeep:]...)
+	}
 }
 
 // mergeUsedNoncesLocked adds persisted, unexpired nonces to the in-memory

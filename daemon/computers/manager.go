@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/daoleno/mewla/daemon/actor"
 	"log/slog"
 	"net/http"
 	"reflect"
@@ -784,7 +785,7 @@ func (m *Manager) peersLocked() []PeerView {
 	var views []PeerView
 	for _, peer := range m.state.Peers {
 		key := outboundKey(peer.DaemonID)
-		view := PeerView{Name: peer.Name, DaemonID: peer.DaemonID, Direction: DirectionOutbound, added: peer.AddedAt}
+		view := PeerView{Name: peer.Name, DaemonID: peer.DaemonID, Direction: DirectionOutbound, added: peer.AddedAt, AddedBy: peer.AddedBy}
 		m.fillLiveLocked(key, &view)
 		views = append(views, view)
 	}
@@ -793,7 +794,7 @@ func (m *Manager) peersLocked() []PeerView {
 			continue
 		}
 		key := inboundKey(device.ID)
-		view := PeerView{Name: device.Name, DeviceID: device.ID, DaemonID: device.DaemonID, Direction: DirectionInbound, added: device.AddedAt}
+		view := PeerView{Name: device.Name, DeviceID: device.ID, DaemonID: device.DaemonID, Direction: DirectionInbound, added: device.AddedAt, AddedBy: device.PairedBy}
 		if !device.LastSeenAt.IsZero() {
 			seen := device.LastSeenAt
 			view.LastSeen = &seen
@@ -875,6 +876,9 @@ func (m *Manager) fillLiveLocked(key string, view *PeerView) {
 	}
 	view.LastError = m.lastErr[key]
 	view.Allowed = m.allowedLocked(view.DaemonID)
+	if view.Allowed {
+		view.AllowedBy = m.state.Allowed[view.DaemonID].Session
+	}
 	if hello, ok := m.hellos[key]; ok && view.Online {
 		there := hello.AllowsYou
 		view.AllowedThere = &there
@@ -959,7 +963,7 @@ func (m *Manager) Handle(ctx context.Context, req Request) (Result, error) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		rules := m.Rules()
-		return Result{Computers: listed(m.peersLocked(), req.All), Rules: &rules}, nil
+		return Result{Computers: listed(m.peersLocked(), req.All), Rules: &rules, Removed: m.removedPeersLocked()}, nil
 	case "send", "status":
 		// The Brain-to-Brain messages are gone: another computer is reached
 		// through its Workers, files and commands.
@@ -971,7 +975,7 @@ func (m *Manager) Handle(ctx context.Context, req Request) (Result, error) {
 	}
 	switch strings.TrimSpace(req.Action) {
 	case "invite":
-		return m.invite()
+		return m.invite(req.By)
 	case "add":
 		return m.add(ctx, req)
 	case "remove":
@@ -1002,8 +1006,8 @@ func (m *Manager) Handle(ctx context.Context, req Request) (Result, error) {
 
 // invite issues a one-time invite another computer uses to pair with this
 // one as a computer-kind device.
-func (m *Manager) invite() (Result, error) {
-	token, err := m.opts.Auth.IssuePairingTokenForKind(auth.DefaultPairingTTL, auth.DeviceKindComputer)
+func (m *Manager) invite(by actor.Actor) (Result, error) {
+	token, err := m.opts.Auth.IssuePairingTokenForKind(auth.DefaultPairingTTL, auth.DeviceKindComputer, by)
 	if err != nil {
 		return Result{}, err
 	}
@@ -1079,7 +1083,7 @@ func (m *Manager) add(ctx context.Context, req Request) (Result, error) {
 	}
 	peer := outboundPeer{
 		Name: name, DaemonID: invite.DaemonID, DaemonPublicKey: invite.DaemonPublicKey, URLs: urls,
-		DeviceID: deviceID, ClientSeedHex: seed, AddedAt: time.Now().UTC(),
+		DeviceID: deviceID, ClientSeedHex: seed, AddedAt: time.Now().UTC(), AddedBy: req.By,
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1114,7 +1118,7 @@ func (m *Manager) add(ctx context.Context, req Request) (Result, error) {
 // pair from each side, and either side may already be done.
 func (m *Manager) remove(req Request) (Result, error) {
 	if daemonID := strings.ToLower(strings.TrimSpace(req.ExpectedDaemonID)); daemonID != "" {
-		result, err := m.forget(daemonID)
+		result, err := m.forget(daemonID, req.By)
 		if err != nil {
 			logger.Warn("computer could not be forgotten", "daemon", shortID(daemonID), "asked_by", askerOf(req), applog.Err(err))
 		} else {
@@ -1133,19 +1137,19 @@ func (m *Manager) remove(req Request) (Result, error) {
 	}
 	if view.Direction == DirectionInbound {
 		m.mu.Unlock()
-		if _, err := m.opts.Auth.RevokeDevice(view.DeviceID); err != nil {
+		if _, err := m.opts.Auth.RevokeDeviceBy(view.DeviceID, req.By); err != nil {
 			return Result{}, err
 		}
 		return Result{Computer: &view}, nil
 	}
 	defer m.mu.Unlock()
-	m.removeOutboundLocked(key)
+	m.removeOutboundLocked(key, req.By)
 	return Result{Computer: &view}, nil
 }
 
 // forget removes every entry for one computer: the one this computer dials
 // and the key that computer uses to reach this one.
-func (m *Manager) forget(daemonID string) (Result, error) {
+func (m *Manager) forget(daemonID string, by actor.Actor) (Result, error) {
 	device := ""
 	if len(daemonID) >= 16 {
 		device = "computer-" + daemonID[:16]
@@ -1155,7 +1159,7 @@ func (m *Manager) forget(daemonID string) (Result, error) {
 	for _, view := range m.peersLocked() {
 		switch {
 		case view.Direction == DirectionOutbound && view.DaemonID == daemonID:
-			m.removeOutboundLocked(outboundKey(view.DaemonID))
+			m.removeOutboundLocked(outboundKey(view.DaemonID), by)
 			removed = append(removed, view)
 		case view.Direction == DirectionInbound && (view.DaemonID == daemonID || (device != "" && view.DeviceID == device)):
 			inbound = append(inbound, view)
@@ -1163,7 +1167,7 @@ func (m *Manager) forget(daemonID string) (Result, error) {
 	}
 	m.mu.Unlock()
 	for _, view := range inbound {
-		if _, err := m.opts.Auth.RevokeDevice(view.DeviceID); err != nil {
+		if _, err := m.opts.Auth.RevokeDeviceBy(view.DeviceID, by); err != nil {
 			return Result{}, err
 		}
 		removed = append(removed, view)
@@ -1171,7 +1175,17 @@ func (m *Manager) forget(daemonID string) (Result, error) {
 	return Result{Computers: removed}, nil
 }
 
-func (m *Manager) removeOutboundLocked(key string) {
+func (m *Manager) removeOutboundLocked(key string, by actor.Actor) {
+	if !by.IsZero() {
+		for _, peer := range m.state.Peers {
+			if outboundKey(peer.DaemonID) == key {
+				m.state.Removed = append(m.state.Removed, RemovedPeer{Name: peer.Name, DaemonID: peer.DaemonID, RemovedAt: time.Now().UTC(), RemovedBy: by})
+				if len(m.state.Removed) > removedKeep {
+					m.state.Removed = m.state.Removed[len(m.state.Removed)-removedKeep:]
+				}
+			}
+		}
+	}
 	if cancel := m.loops[key]; cancel != nil {
 		cancel()
 		delete(m.loops, key)
@@ -1191,6 +1205,20 @@ func (m *Manager) removeOutboundLocked(key string) {
 	m.releaseLentLocked(key)
 	m.dropYesLocked(strings.TrimPrefix(key, "out:"))
 	m.saveLocked()
+}
+
+// removedPeersLocked is the computers Sessions removed, newest first, less any
+// paired again since.
+func (m *Manager) removedPeersLocked() []RemovedPeer {
+	var out []RemovedPeer
+	for i := len(m.state.Removed) - 1; i >= 0; i-- {
+		removed := m.state.Removed[i]
+		if removed.DaemonID != "" && slices.ContainsFunc(m.state.Peers, func(peer outboundPeer) bool { return peer.DaemonID == removed.DaemonID }) {
+			continue
+		}
+		out = append(out, removed)
+	}
+	return out
 }
 
 // UnreachableError reports a computer none of whose addresses answered, so the

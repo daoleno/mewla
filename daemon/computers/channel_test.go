@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/daoleno/mewla/daemon/actor"
 	"net"
 	"net/http"
 	"net/url"
@@ -264,7 +265,7 @@ func TestComputerKeyOnlyOpensComputerRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	public, private, _ := ed25519.GenerateKey(rand.Reader)
-	token, _ := manager.IssuePairingTokenForKind(time.Minute, auth.DeviceKindComputer)
+	token, _ := manager.IssuePairingTokenForKind(time.Minute, auth.DeviceKindComputer, actor.Actor{})
 	other, err := auth.NewManager(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -273,7 +274,7 @@ func TestComputerKeyOnlyOpensComputerRoute(t *testing.T) {
 	if _, err := manager.EnrollDevice(token.Value, "", "", deviceID, "other", hex.EncodeToString(public)); err == nil {
 		t.Fatal("a computer paired without proving its identity")
 	}
-	token, _ = manager.IssuePairingTokenForKind(time.Minute, auth.DeviceKindComputer)
+	token, _ = manager.IssuePairingTokenForKind(time.Minute, auth.DeviceKindComputer, actor.Actor{})
 	if _, err := manager.EnrollComputer(token.Value, "", "", deviceID, "other", hex.EncodeToString(public), auth.ComputerIdentity{
 		DaemonPublicKeyHex: other.PublicKeyHex(), BindingHex: other.CreateComputerBinding(manager.DaemonID(), deviceID, hex.EncodeToString(public))}); err != nil {
 		t.Fatal(err)

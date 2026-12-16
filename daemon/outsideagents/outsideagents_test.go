@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/actor"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -45,7 +46,7 @@ func approvedAgent(t *testing.T, m *Manager, name string) (string, Agent) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Decide("", pending.Number, true, "test"); err != nil {
+	if _, err := m.Decide("", pending.Number, true, "test", actor.Actor{}); err != nil {
 		t.Fatal(err)
 	}
 	agent, ok := m.Authenticate(token)
@@ -71,7 +72,7 @@ func TestApprovalIsRequiredAndRevocable(t *testing.T) {
 	if _, ok := m.Authenticate(token); ok {
 		t.Fatal("a pending agent authenticated before approval")
 	}
-	if _, err := m.Decide("", pending.Number, true, "phone"); err != nil {
+	if _, err := m.Decide("", pending.Number, true, "phone", actor.Actor{}); err != nil {
 		t.Fatal(err)
 	}
 	agent, ok := m.Authenticate(token)
@@ -81,7 +82,7 @@ func TestApprovalIsRequiredAndRevocable(t *testing.T) {
 	if _, ok := m.Authenticate("mwa_" + strings.Repeat("0", 64)); ok {
 		t.Fatal("unknown token accepted")
 	}
-	if err := m.Revoke(agent.ID); err != nil {
+	if err := m.Revoke(agent.ID, actor.Actor{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := m.Authenticate(token); ok {
@@ -95,13 +96,13 @@ func TestDeniedAndExpiredNeverAuthenticate(t *testing.T) {
 	m.now = func() time.Time { return clock }
 	deny, _ := NewToken()
 	p1, _ := m.Connect("A", HashToken(deny))
-	if _, err := m.Decide(p1.ID, "", false, "x"); err != nil {
+	if _, err := m.Decide(p1.ID, "", false, "x", actor.Actor{}); err != nil {
 		t.Fatal(err)
 	}
 	late, _ := NewToken()
 	p2, _ := m.Connect("B", HashToken(late))
 	clock = clock.Add(ApprovalTTL + time.Second)
-	if _, err := m.Decide(p2.ID, "", true, "x"); !errors.Is(err, ErrNotFound) {
+	if _, err := m.Decide(p2.ID, "", true, "x", actor.Actor{}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("expired request could be approved: %v", err)
 	}
 	for _, token := range []string{deny, late} {
@@ -286,5 +287,42 @@ func TestDoorServesTLSWithPublicHostFromLoopback(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("initialize over TLS with a public Host = %d, want 200", resp.StatusCode)
+	}
+}
+
+// A Session approves and removes an agent with no person; the approval says
+// which Session, the removal stays listed with who and when, through a restart.
+func TestASessionsApprovalAndRemovalAreKept(t *testing.T) {
+	dir := t.TempDir()
+	m, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := actor.Actor{Session: "mh-7", Name: "claude"}
+	token, err := NewToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := m.Connect("tool", HashToken(token))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Decide("", pending.Number, true, "this computer's terminal", by); err != nil {
+		t.Fatal(err)
+	}
+	agents := m.Agents()
+	if len(agents) != 1 || agents[0].By != by {
+		t.Fatalf("agents = %+v", agents)
+	}
+	if err := m.Revoke(agents[0].ID, by); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revoked := reloaded.RevokedAgents()
+	if len(reloaded.Agents()) != 0 || len(revoked) != 1 || revoked[0].By != by || revoked[0].Name != "tool" || revoked[0].RevokedAt.IsZero() {
+		t.Fatalf("revoked = %+v agents=%+v", revoked, reloaded.Agents())
 	}
 }

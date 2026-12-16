@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/actor"
 )
 
 // ControlRequest is what `mewla agents mcp` sends the running daemon.
@@ -17,6 +19,9 @@ type ControlRequest struct {
 	Number    string `json:"number,omitempty"`
 	Text      string `json:"text,omitempty"`
 	WorkID    string `json:"work_id,omitempty"`
+	// By is the Session the daemon saw the request come from; the daemon sets
+	// it, whatever a client sent.
+	By actor.Actor `json:"by,omitzero"`
 }
 
 // ControlResult answers a ControlRequest.
@@ -53,13 +58,13 @@ func (m *Manager) Handle(req ControlRequest) (ControlResult, error) {
 		if strings.TrimSpace(req.ID) == "" && strings.TrimSpace(req.Number) == "" {
 			return ControlResult{}, errors.New("give the number the agent shows, or its request id")
 		}
-		pending, err := m.Decide(strings.TrimSpace(req.ID), strings.TrimSpace(req.Number), req.Action == "approve", "this computer's terminal")
+		pending, err := m.Decide(strings.TrimSpace(req.ID), strings.TrimSpace(req.Number), req.Action == "approve", "this computer's terminal", req.By)
 		if err != nil {
 			return ControlResult{}, err
 		}
 		return ControlResult{Pending: &pending}, nil
 	case "revoke":
-		if err := m.Revoke(strings.TrimSpace(req.ID)); err != nil {
+		if err := m.Revoke(strings.TrimSpace(req.ID), req.By); err != nil {
 			return ControlResult{}, err
 		}
 		return ControlResult{}, nil

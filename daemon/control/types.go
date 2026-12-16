@@ -129,9 +129,9 @@ type Request struct {
 	// managed identity, Brain or one of its Workers, not a person's shell.
 	CallerSession string `json:"caller_session,omitempty"`
 	// Caller marks a command another computer runs here, or a Worker another
-	// computer started here (MEWLA_CALLER, "computer:<name>"). Like a managed
-	// Session it gets no -force and no pairing, device, consent or rules
-	// writes, and it reaches no further computer. Cooperative: a process that
+	// computer started here (MEWLA_CALLER, "computer:<name>"). It gets no
+	// -force, pairing, device, consent or rules writes, and reaches no further
+	// computer; a Session on this computer does all of those. Cooperative: a process that
 	// clears its environment is not stopped by it.
 	Caller     string   `json:"caller,omitempty"`
 	WorkFields []string `json:"work_fields,omitempty"`
@@ -252,6 +252,7 @@ type Response struct {
 	Trigger              *trigger.View                            `json:"trigger,omitempty"`
 	Triggers             []trigger.View                           `json:"triggers,omitempty"`
 	Devices              []auth.DeviceInfo                        `json:"devices,omitempty"`
+	RemovedDevices       []auth.RemovedDevice                     `json:"removed_devices,omitempty"`
 	Enrollments          []enrollment.Request                     `json:"enrollments,omitempty"`
 	Pairing              *PairingInfo                             `json:"pairing,omitempty"`
 	PersistenceOutcome   PersistenceOutcome                       `json:"persistence_outcome,omitempty"`

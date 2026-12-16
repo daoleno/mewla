@@ -7,6 +7,7 @@ package computers
 import (
 	"time"
 
+	"github.com/daoleno/mewla/daemon/actor"
 	"github.com/daoleno/mewla/daemon/auth"
 )
 
@@ -112,6 +113,9 @@ type Request struct {
 	// Asker says who asked, for the log of joins and removals; set by this
 	// daemon, never taken from the request.
 	Asker string `json:"-"`
+	// By is the Session on this computer that asked (zero: the person's shell
+	// or the app); set by this computer, never read from the wire.
+	By actor.Actor `json:"-"`
 	// Argv, Dir and TimeoutSeconds are what run runs on Computer.
 	Argv           []string `json:"argv,omitempty"`
 	Dir            string   `json:"dir,omitempty"`
@@ -144,7 +148,22 @@ type Result struct {
 	// Rules answers rules, and list for this computer; RulesBy who wrote them.
 	Rules   *string `json:"rules,omitempty"`
 	RulesBy string  `json:"rules_by,omitempty"`
+	// RulesSession is the Session that wrote them, when one did.
+	RulesSession actor.Actor `json:"rules_session,omitzero"`
+	// Removed are the computers a Session removed here, newest first (list).
+	Removed []RemovedPeer `json:"removed,omitempty"`
 }
+
+// RemovedPeer is a computer a Session removed, kept (the last removedKeep) so
+// the app can say who removed it and when. The person's removals are not kept.
+type RemovedPeer struct {
+	Name      string      `json:"name"`
+	DaemonID  string      `json:"daemon_id,omitempty"`
+	RemovedAt time.Time   `json:"removed_at"`
+	RemovedBy actor.Actor `json:"removed_by"`
+}
+
+const removedKeep = 20
 
 type PeerView struct {
 	Name      string     `json:"name"`
@@ -173,6 +192,10 @@ type PeerView struct {
 	// the same on the other computer, as it last said (absent: unknown).
 	Allowed      bool  `json:"allowed"`
 	AllowedThere *bool `json:"allowed_there,omitempty"`
+	// AddedBy and AllowedBy are the Session that paired this computer here and
+	// the one that said yes to it; absent when the person did.
+	AddedBy   actor.Actor `json:"added_by,omitzero"`
+	AllowedBy actor.Actor `json:"allowed_by,omitzero"`
 	// Load is how busy it is, as it last said; only while Online, and only
 	// from a computer this one may use that knows the call (load.go).
 	Load *Load `json:"load,omitempty"`

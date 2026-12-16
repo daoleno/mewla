@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/actor"
 	"github.com/daoleno/mewla/daemon/agentuse"
 	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/auth"
@@ -188,6 +189,7 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 			return control.ErrorResponse("computers_unavailable", "Computers are not running")
 		}
 		asked := *req.ComputersRequest
+		asked.By = a.callerActor(req)
 		asked.Asker = "this computer's shell"
 		if caller := strings.TrimSpace(req.CallerSession); caller != "" {
 			asked.Asker = "Session " + caller
@@ -204,7 +206,9 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 		if a.outsideAgents == nil {
 			return control.ErrorResponse("agents_unavailable", "Outside agents are not running")
 		}
-		result, err := a.outsideAgents.Handle(*req.AgentsRequest)
+		asked := *req.AgentsRequest
+		asked.By = a.callerActor(req)
+		result, err := a.outsideAgents.Handle(asked)
 		if err != nil {
 			return control.ErrorResponse("agents_failed", err.Error())
 		}
@@ -425,7 +429,7 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 	case "device_revoke":
 		return a.handleDeviceRevoke(req)
 	case "pair":
-		return a.handlePair()
+		return a.handlePair(req)
 	case "enrollment_list":
 		if a.enrollments == nil {
 			return control.ErrorResponse("enrollment_unavailable", "Enrollment is unavailable.")
@@ -439,13 +443,17 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 		if a.enrollments == nil || req.Approve == nil {
 			return control.ErrorResponse("enrollment_unavailable", "Enrollment is unavailable.")
 		}
+		by := a.callerActor(req)
 		approver := "host-cli"
+		if !by.IsZero() {
+			approver = "Session " + by.Label()
+		}
 		item, err := a.enrollments.Decide(req.EnrollmentID, req.VerificationNumber, approver, *req.Approve)
 		if err != nil {
 			return control.ErrorResponse("enrollment_failed", err.Error())
 		}
 		if *req.Approve {
-			token, tokenErr := a.auth.IssuePairingToken(auth.DefaultPairingTTL)
+			token, tokenErr := a.auth.IssuePairingTokenBy(auth.DefaultPairingTTL, by)
 			if tokenErr != nil {
 				return control.ErrorResponse("enrollment_failed", tokenErr.Error())
 			}
@@ -519,13 +527,38 @@ func (a *controlApp) handleBrainWorkResolve(req control.Request) control.Respons
 	return control.Response{OK: true, BrainWork: &item, BrainWorkEvent: &event}
 }
 
+// callerSession is the Session a request comes from (MEWLA_WORKER_ID), or "".
+func callerSession(req control.Request) string {
+	if session := strings.TrimSpace(req.CallerSession); session != "" {
+		return session
+	}
+	return strings.TrimPrefix(strings.TrimSpace(req.Caller), control.SessionCallerPrefix)
+}
+
+// callerActor names the Session a request comes from, as the Session is called
+// now; the zero Actor when the person's shell or the app asked.
+func (a *controlApp) callerActor(req control.Request) actor.Actor {
+	session := callerSession(req)
+	if session == "" || strings.HasPrefix(session, control.PeerCallerPrefix) {
+		return actor.Actor{}
+	}
+	by := actor.Actor{Session: session}
+	if a != nil && a.watcher != nil {
+		if worker := a.watcher.GetWorker(session); worker != nil {
+			by.Name = strings.TrimSpace(worker.Window)
+		}
+	}
+	return by
+}
+
 func (a *controlApp) handleDeviceList() control.Response {
 	if a == nil || a.auth == nil {
 		return control.ErrorResponse("auth_unavailable", "Device authentication is not configured.")
 	}
 	return control.Response{
-		OK:      true,
-		Devices: a.auth.ListDevices(),
+		OK:             true,
+		Devices:        a.auth.ListDevices(),
+		RemovedDevices: a.auth.RemovedDevices(),
 	}
 }
 
@@ -537,14 +570,15 @@ func (a *controlApp) handleDeviceRevoke(req control.Request) control.Response {
 	if deviceID == "" {
 		return control.ErrorResponse("invalid_device", "A device ID is required.")
 	}
-	return revokeDeviceControlResponse(a.auth, deviceID)
+	return revokeDeviceControlResponse(a.auth, deviceID, a.callerActor(req))
 }
 
 func revokeDeviceControlResponse(
 	manager *auth.Manager,
 	deviceID string,
+	by actor.Actor,
 ) control.Response {
-	persistence, err := manager.RevokeDevice(deviceID)
+	persistence, err := manager.RevokeDeviceBy(deviceID, by)
 	return deviceRevokeControlResponseFromResult(
 		deviceID,
 		persistence,
@@ -589,19 +623,19 @@ func deviceRevokeControlResponseFromResult(
 	}
 }
 
-func (a *controlApp) handlePair() control.Response {
+func (a *controlApp) handlePair(req control.Request) control.Response {
 	if a == nil || a.auth == nil {
 		return control.ErrorResponse("auth_unavailable", "Device authentication is not configured.")
 	}
-	response := issuePairingControlResponse(a.auth)
+	response := issuePairingControlResponse(a.auth, a.callerActor(req))
 	if response.Pairing != nil && a.macLAN != nil {
 		response.Pairing.MacLAN = &a.macLAN.enabled
 	}
 	return response
 }
 
-func issuePairingControlResponse(manager *auth.Manager) control.Response {
-	pairing, err := manager.IssuePairingToken(auth.DefaultPairingTTL)
+func issuePairingControlResponse(manager *auth.Manager, by actor.Actor) control.Response {
+	pairing, err := manager.IssuePairingTokenBy(auth.DefaultPairingTTL, by)
 	if err != nil {
 		return control.ErrorResponse("pair_failed", err.Error())
 	}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/daoleno/mewla/daemon/actor"
 	"os"
 	"path/filepath"
 	"time"
@@ -23,10 +24,14 @@ type outboundPeer struct {
 	// Prefer is the address the person asked to dial first (mewla computers
 	// prefer); the others are tried when it fails.
 	Prefer string `json:"prefer,omitempty"`
+	// AddedBy is the Session that added it; zero when the person did.
+	AddedBy actor.Actor `json:"added_by,omitzero"`
 }
 
 type persisted struct {
 	Peers []outboundPeer `json:"peers"`
+	// Removed are the computers Sessions removed, oldest first.
+	Removed []RemovedPeer `json:"removed,omitempty"`
 	// Seen is when each computer's channel last opened or closed, by peer
 	// key, and the daemon id it said hello with, so "last seen" (and which
 	// computer an inbound peer is) outlive a restart of this daemon.

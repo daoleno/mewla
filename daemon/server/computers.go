@@ -178,7 +178,15 @@ func (s *Server) handleComputerRules(w http.ResponseWriter, r *http.Request) {
 		rules = *result.Rules
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"rules": rules})
+	answer := map[string]any{"rules": rules}
+	if !result.RulesSession.IsZero() {
+		// Only a Session's writing is told; the person's is what the page is.
+		answer["rules_session"] = result.RulesSession
+		if record, ok := s.computers.RulesWrittenAt(); ok {
+			answer["rules_at"] = record
+		}
+	}
+	_ = json.NewEncoder(w).Encode(answer)
 }
 
 // handleComputerAllow is the person's yes (POST {"expected_daemon_id": …}) to

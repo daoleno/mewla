@@ -3,6 +3,7 @@ package auth
 import (
 	"crypto/ed25519"
 	"encoding/hex"
+	"github.com/daoleno/mewla/daemon/actor"
 	"os"
 	"testing"
 	"time"
@@ -42,7 +43,7 @@ func TestPropFreshInviteNeverTakesAPairedComputersPlace(t *testing.T) {
 		}
 
 		for range rapid.IntRange(1, 2).Draw(t, "attempts") {
-			invite, err := manager.IssuePairingTokenForKind(time.Minute, DeviceKindComputer)
+			invite, err := manager.IssuePairingTokenForKind(time.Minute, DeviceKindComputer, actor.Actor{})
 			if err != nil {
 				t.Fatal(err)
 			}

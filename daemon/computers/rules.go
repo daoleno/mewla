@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/daoleno/mewla/daemon/actor"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 )
 
@@ -34,6 +35,8 @@ type RulesRecord struct {
 	Text string    `json:"text"`
 	By   string    `json:"by,omitempty"`
 	At   time.Time `json:"at,omitempty"`
+	// Session is the Session that wrote them; zero when the person did.
+	Session actor.Actor `json:"session,omitzero"`
 }
 
 func (m *Manager) rulesRecord() RulesRecord {
@@ -47,6 +50,12 @@ func (m *Manager) rulesRecord() RulesRecord {
 	}
 	record.Text = strings.TrimSpace(record.Text)
 	return record
+}
+
+// RulesWrittenAt is when the rules were last written.
+func (m *Manager) RulesWrittenAt() (time.Time, bool) {
+	record := m.rulesRecord()
+	return record.At, !record.At.IsZero()
 }
 
 // Rules is this computer's rules, as last written; empty when none.
@@ -71,7 +80,7 @@ func rulesSource(by string, at time.Time) string {
 // SetRules replaces this computer's rules (empty clears them), as written by
 // by ("the person, in the app (Pixel)", "the person, in a terminal here"), and
 // tells the connected computers at once.
-func (m *Manager) SetRules(text, by string) error {
+func (m *Manager) SetRules(text, by string, session actor.Actor) error {
 	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
 	if !utf8.ValidString(text) {
 		return errors.New("rules must be text")
@@ -88,7 +97,7 @@ func (m *Manager) SetRules(text, by string) error {
 			return err
 		}
 	} else {
-		raw, _ := json.Marshal(RulesRecord{Text: text, By: by, At: time.Now().UTC()})
+		raw, _ := json.Marshal(RulesRecord{Text: text, By: by, At: time.Now().UTC(), Session: session})
 		if err := atomicfile.Write(path, raw, 0o600); err != nil {
 			return err
 		}
@@ -124,18 +133,20 @@ func (m *Manager) handleRules(_ context.Context, req Request) (Result, error) {
 	if computer == "" || strings.EqualFold(computer, m.name()) {
 		if req.Rules != nil {
 			by := "the person, " + strings.TrimSpace(req.Asker)
-			switch strings.TrimSpace(req.Asker) {
-			case "":
+			switch {
+			case !req.By.IsZero():
+				by = "Session " + req.By.Label()
+			case strings.TrimSpace(req.Asker) == "":
 				by = "the person"
-			case "this computer's shell":
+			case strings.TrimSpace(req.Asker) == "this computer's shell":
 				by = "the person, in a terminal on this computer"
 			}
-			if err := m.SetRules(*req.Rules, by); err != nil {
+			if err := m.SetRules(*req.Rules, by, req.By); err != nil {
 				return Result{}, err
 			}
 		}
 		rules := m.Rules()
-		return Result{Rules: &rules, RulesBy: m.RulesBy()}, nil
+		return Result{Rules: &rules, RulesBy: m.RulesBy(), RulesSession: m.rulesRecord().Session}, nil
 	}
 	if req.Rules != nil {
 		return Result{}, fmt.Errorf("%s's rules are written on %s: in the app with %s as the current computer, or in a terminal there", computer, computer, computer)

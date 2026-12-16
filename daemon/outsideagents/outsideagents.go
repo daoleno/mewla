@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/daoleno/mewla/daemon/actor"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 )
 
@@ -74,12 +75,14 @@ type Pending struct {
 
 // Agent is an approved outside agent.
 type Agent struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	TokenHash  string     `json:"token_hash"`
-	ApprovedAt time.Time  `json:"approved_at"`
-	ApprovedBy string     `json:"approved_by,omitempty"`
-	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	TokenHash  string    `json:"token_hash"`
+	ApprovedAt time.Time `json:"approved_at"`
+	ApprovedBy string    `json:"approved_by,omitempty"`
+	// By is the Session that approved it; zero when the person did.
+	By         actor.Actor `json:"by,omitzero"`
+	LastUsedAt *time.Time  `json:"last_used_at,omitempty"`
 }
 
 // Reply is something Brain told an outside agent about a request.
@@ -102,9 +105,21 @@ type Request struct {
 	Replies     []Reply   `json:"replies,omitempty"`
 }
 
+// Revoked is an agent a Session removed, kept (the last revokedKeep) so the
+// app can still say who removed it and when. The person's removals are not kept.
+type Revoked struct {
+	ID        string      `json:"id"`
+	Name      string      `json:"name"`
+	RevokedAt time.Time   `json:"revoked_at"`
+	By        actor.Actor `json:"by"`
+}
+
+const revokedKeep = 20
+
 type stored struct {
 	Pending  []Pending `json:"pending"`
 	Agents   []Agent   `json:"agents"`
+	Revoked  []Revoked `json:"revoked,omitempty"`
 	Requests []Request `json:"requests"`
 }
 
@@ -270,8 +285,8 @@ func (m *Manager) PendingList() []Pending {
 
 // Decide approves or denies a waiting request by id, or by the number it
 // shows when id is empty. approvedBy names who decided (a device or the
-// terminal).
-func (m *Manager) Decide(id, number string, approve bool, approvedBy string) (Pending, error) {
+// terminal); by is the Session that did, when one did.
+func (m *Manager) Decide(id, number string, approve bool, approvedBy string, by actor.Actor) (Pending, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.expireLocked()
@@ -295,7 +310,7 @@ func (m *Manager) Decide(id, number string, approve bool, approvedBy string) (Pe
 	if approve {
 		pending.Status = StatusApproved
 		now := m.now().UTC()
-		m.state.Agents = append(m.state.Agents, Agent{ID: pending.ID, Name: pending.Name, TokenHash: pending.TokenHash, ApprovedAt: now, ApprovedBy: CleanName(approvedBy)})
+		m.state.Agents = append(m.state.Agents, Agent{ID: pending.ID, Name: pending.Name, TokenHash: pending.TokenHash, ApprovedAt: now, ApprovedBy: CleanName(approvedBy), By: by})
 	} else {
 		pending.Status = StatusDenied
 	}
@@ -316,16 +331,36 @@ func (m *Manager) Agents() []Agent {
 	return append([]Agent(nil), m.state.Agents...)
 }
 
-// Revoke removes an approved agent. Its token stops working at once.
-func (m *Manager) Revoke(id string) error {
+// RevokedAgents is what Sessions removed, newest first.
+func (m *Manager) RevokedAgents() []Revoked {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Revoked, len(m.state.Revoked))
+	for i, revoked := range m.state.Revoked {
+		out[len(m.state.Revoked)-1-i] = revoked
+	}
+	return out
+}
+
+// Revoke removes an approved agent. Its token stops working at once. A
+// Session's removal (by) is kept with when.
+func (m *Manager) Revoke(id string, by actor.Actor) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i, a := range m.state.Agents {
 		if a.ID == id {
 			previous := append([]Agent(nil), m.state.Agents...)
+			previousRevoked := m.state.Revoked
 			m.state.Agents = append(m.state.Agents[:i], m.state.Agents[i+1:]...)
+			if !by.IsZero() {
+				m.state.Revoked = append(append([]Revoked(nil), m.state.Revoked...), Revoked{ID: a.ID, Name: a.Name, RevokedAt: m.now().UTC(), By: by})
+				if len(m.state.Revoked) > revokedKeep {
+					m.state.Revoked = m.state.Revoked[len(m.state.Revoked)-revokedKeep:]
+				}
+			}
 			if err := m.saveLocked(); err != nil {
 				m.state.Agents = previous
+				m.state.Revoked = previousRevoked
 				return err
 			}
 			return nil

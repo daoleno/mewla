@@ -26,6 +26,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/answered"
 
+	"github.com/daoleno/mewla/daemon/actor"
 	"github.com/daoleno/mewla/daemon/addressbook"
 	"github.com/daoleno/mewla/daemon/agentevents"
 	antigravityadapter "github.com/daoleno/mewla/daemon/agentevents/antigravity"
@@ -3506,6 +3507,15 @@ func controlResponseError(resp control.Response) error {
 	return fmt.Errorf("control request failed")
 }
 
+// offlineActor names the Session a command runs in when no daemon is running
+// to name it from the marks of its own environment.
+func offlineActor(request control.Request) actor.Actor {
+	if session := callerSession(control.WithCallerMarks(request)); session != "" {
+		return actor.Actor{Session: session}
+	}
+	return actor.Actor{}
+}
+
 // requestPairingToken asks the daemon's runtime owner for a one-time
 // enrollment token, the same authority `mewla pair` uses.
 func requestPairingToken(stateDir string) (*control.PairingInfo, error) {
@@ -3520,7 +3530,7 @@ func requestPairingToken(stateDir string) (*control.PairingInfo, error) {
 		deadline.C,
 		"pairing token outcome is unknown",
 		func(manager *auth.Manager) (control.Response, error) {
-			return issuePairingControlResponse(manager), nil
+			return issuePairingControlResponse(manager, offlineActor(control.Request{})), nil
 		},
 	)
 	if err != nil {
@@ -3948,13 +3958,18 @@ func runDevicesCommand(args []string, stderr io.Writer) error {
 			if device.Kind == auth.DeviceKindComputer {
 				name += " (computer)"
 			}
+			pairedBy := ""
+			if !device.PairedBy.IsZero() {
+				pairedBy = "\tpaired by Session " + device.PairedBy.Label()
+			}
 			fmt.Fprintf(
 				os.Stdout,
-				"%s\t%s\t%s\t%s\n",
+				"%s\t%s\t%s\t%s%s\n",
 				device.ID,
 				name,
 				device.LastSeenAt.Format(time.RFC3339),
 				deviceAppLabel(device),
+				pairedBy,
 			)
 		}
 		return nil
@@ -4216,7 +4231,7 @@ func revokeDeviceWithRuntimeOwnerWait(
 		deadline,
 		"revocation outcome is unknown",
 		func(manager *auth.Manager) (control.Response, error) {
-			return revokeDeviceControlResponse(manager, normalizedID), nil
+			return revokeDeviceControlResponse(manager, normalizedID, offlineActor(control.Request{})), nil
 		},
 	)
 	if err != nil {
