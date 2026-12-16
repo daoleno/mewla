@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { StoredServer } from "../storedServerContract";
-import { anywhereState, ownEntryPlan, phonesAndBrowsers, removedDevices, seenWords, NOT_RUNNING, thisMacSays } from "./thisMac";
+import { thisMacComputerWords, anywhereState, ownEntryPlan, phonesAndBrowsers, removedDevices, seenWords, NOT_RUNNING, thisMacSays } from "./thisMac";
 
 const now = new Date(2026, 10, 20, 14, 5);
 const at = (d: number, h: number, m = 0) => new Date(2026, 10, d, h, m).toISOString();
@@ -50,6 +50,12 @@ describe("This Mac's phones and browsers", () => {
       ["Pixel", "Android"],
       ["Old test", "Android · paired by mh-2 Yesterday"],
     ]);
+  });
+  test("a computer a Session paired says which Session and when; a removed computer is not a removed phone", () => {
+    const addedAt = new Date(2026, 10, 20, 14, 2).getTime();
+    expect(thisMacComputerWords({ pairedIn: true, allowed: true, addedBy: { session: "mh-1", name: "codex" }, addedAt }, now).words).toBe("Runs Workers here · Paired by codex Just now");
+    expect(thisMacComputerWords({ uses: true }, now).words).toBe("This Mac uses it");
+    expect(removedDevices([{ id: "c", name: "mini", kind: "computer", removed_at: at(20, 14, 1), removed_by: { session: "mh-1" } }], now)).toEqual([]);
   });
   test("a device a Session removed says which Session and when, latest first", () => {
     expect(removedDevices([

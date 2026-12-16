@@ -28,7 +28,8 @@ export interface RemovedRow {
 
 /** The devices Sessions removed, latest first, as the list shows them (the daemon keeps the last twenty). */
 export function removedDevices(removed: readonly RemovedDevice[], now: Date): RemovedRow[] {
-  return [...removed]
+  return removed
+    .filter((device) => device.kind !== "computer")
     .sort((a, b) => Date.parse(b.removed_at) - Date.parse(a.removed_at))
     .map((device) => ({ id: device.id, name: (device.name || "Device").trim(), detail: `removed by ${sessionLabel(device.removed_by) || "a Session"}`, seen: seenWords(device.removed_at, now) }));
 }
@@ -186,10 +187,13 @@ export function anywhereState(
  * mewla-permissions-settings-1214 2.6): This Mac uses it, it runs Workers here (the person said yes), or it paired in
  * and waits for that yes, whose switch is in Settings › Permissions. Read from This Mac's own entries, never a name.
  */
-export function thisMacComputerWords(peer: Pick<PairedComputer, "uses" | "pairedIn" | "allowed"> | undefined): { words: string; waiting: boolean } {
+export function thisMacComputerWords(peer: Pick<PairedComputer, "uses" | "pairedIn" | "allowed" | "addedBy" | "addedAt"> | undefined, now = new Date()): { words: string; waiting: boolean } {
   if (!peer) return { words: "", waiting: false };
   const waiting = Boolean(peer.pairedIn && peer.allowed === false);
-  const words = [peer.uses ? "This Mac uses it" : "", peer.pairedIn && peer.allowed ? "Runs Workers here" : "", waiting ? "Waiting for your yes" : ""].filter(Boolean).join(" · ");
+  // A computer a Session paired here says which Session and when.
+  const by = sessionLabel(peer.addedBy);
+  const added = by ? `Paired by ${by}${peer.addedAt ? ` ${seenWords(new Date(peer.addedAt).toISOString(), now)}` : ""}` : "";
+  const words = [peer.uses ? "This Mac uses it" : "", peer.pairedIn && peer.allowed ? "Runs Workers here" : "", waiting ? "Waiting for your yes" : "", added].filter(Boolean).join(" · ");
   return { words, waiting };
 }
 

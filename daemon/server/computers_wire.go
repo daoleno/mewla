@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"github.com/daoleno/mewla/daemon/actor"
 	"strings"
 	"sync"
 	"time"
@@ -138,6 +139,9 @@ type computerWire struct {
 	Direction string `json:"direction,omitempty"`
 	Allowed   bool   `json:"allowed"`
 	DeviceID  string `json:"device_id,omitempty"`
+	// AddedBy is the Session that paired it here, and when; absent when the person did.
+	AddedBy actor.Actor `json:"added_by,omitzero"`
+	AddedAt *time.Time  `json:"added_at,omitempty"`
 }
 
 // connectionWire is this computer's remote access connection, from
@@ -160,6 +164,7 @@ func (s *Server) computersMessage(requestID string) map[string]any {
 					DaemonID: view.DaemonID, Name: view.Name, Online: view.Online,
 					LastSeen: view.LastSeen, OpenRequests: view.OpenRequests, Version: view.Version, Load: view.Load,
 					AllowedThere: view.AllowedThere, Direction: view.Direction, Allowed: view.Allowed, DeviceID: view.DeviceID,
+					AddedBy: view.AddedBy, AddedAt: view.AddedAt,
 				})
 			}
 		}

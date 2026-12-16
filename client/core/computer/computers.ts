@@ -5,6 +5,7 @@
  * each computer for its state. Pure: ui/computer/computers.ts feeds it the frames.
  */
 import type { ComputerCheck } from "../settings/computer";
+import type { SessionActor } from "../settings/sessionActor";
 import type { StoredServer } from "../storedServerContract";
 
 export interface PairedComputer {
@@ -27,6 +28,9 @@ export interface PairedComputer {
   pairedIn?: boolean;
   /** The person let it start Workers on the current computer (Settings › Permissions); absent from an older computer. */
   allowed?: boolean;
+  /** The Session that paired it here, and when (ms); absent when the person did. */
+  addedBy?: SessionActor;
+  addedAt?: number;
 }
 
 /** Another computer's CPU, memory and disk (daemon computers/load.go). */
@@ -152,6 +156,7 @@ export function decodeComputers(frame: Record<string, unknown>): ComputersView |
       // An older computer names no direction: what it lists, it uses.
       ...(direction === "inbound" ? { pairedIn: true } : { uses: true }),
       ...(typeof c.allowed === "boolean" ? { allowed: c.allowed } : {}),
+      ...(c.added_by && typeof c.added_by === "object" ? { addedBy: c.added_by as SessionActor, addedAt: time(c.added_at) } : {}),
     };
     // A computer paired both ways is two entries with one daemon id: one row, both ways (by that id, never by name).
     const twin = one.daemonId ? computers.find((other) => other.daemonId === one.daemonId) : undefined;

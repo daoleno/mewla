@@ -875,6 +875,10 @@ func (m *Manager) fillLiveLocked(key string, view *PeerView) {
 		view.LastSeen = &seenCopy
 	}
 	view.LastError = m.lastErr[key]
+	if !view.AddedBy.IsZero() && !view.added.IsZero() {
+		added := view.added
+		view.AddedAt = &added
+	}
 	view.Allowed = m.allowedLocked(view.DaemonID)
 	if view.Allowed {
 		if record := m.state.Allowed[view.DaemonID]; !record.Session.IsZero() {

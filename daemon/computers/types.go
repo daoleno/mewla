@@ -198,6 +198,8 @@ type PeerView struct {
 	AllowedBy actor.Actor `json:"allowed_by,omitzero"`
 	// AllowedAt is when that yes was said, set with AllowedBy.
 	AllowedAt *time.Time `json:"allowed_at,omitempty"`
+	// AddedAt is when it was paired here, set with AddedBy.
+	AddedAt *time.Time `json:"added_at,omitempty"`
 	// Load is how busy it is, as it last said; only while Online, and only
 	// from a computer this one may use that knows the call (load.go).
 	Load *Load `json:"load,omitempty"`
