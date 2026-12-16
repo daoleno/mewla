@@ -12,7 +12,7 @@
 #   4. Sizes: one file of 63 MB, five of 20 MB at once, one of 600 MB (past what a drop reads): time and the app's
 #      memory. Send; then the 63 MB file dropped and sent twice more, memory after each.
 #   5. A Session's chat (a Session made on this daemon with the stub agent): ⌘V of an image and a drag of a file. Send.
-#   6. A Work's reply box (a Work made on this daemon): the same. Send.
+#   (A Work's page has no reply box since 12-09, 28055118e: Ask Brain writes in Brain's composer, phases 1-3.)
 #
 #   image-input-run.sh <Mewla Dev zip> <mewla CLI>
 set +e -u -o pipefail
@@ -55,7 +55,7 @@ web=$!
 open -n -a "$APP" --stdout "$D/app.out" --stderr "$D/app.out" \
   --env MEWLA_APP_STATE_ROOT="$D/state" --env MEWLA_APP_DATA_DIR="$D/data" --env MEWLA_APP_ADDR=127.0.0.1:19877 \
   --env MEWLA_APP_PHONE_ADDRESS=http://127.0.0.1:19877 --env MEWLA_APP_WINDOW_SIZE=1280x800 \
-  --env MEWLA_APP_DEV_SCRIPT='{"imageInput":true,"imageSession":"Drop check","imageWork":"drop-check"}'
+  --env MEWLA_APP_DEV_SCRIPT='{"imageInput":true,"imageSession":"Drop check"}'
 wait_log "dev script: image ready" 180 || { log; cat "$D/app.out"; exit 1; }
 pid=$(pgrep -f "$EXE" | head -1)
 report "Mewla Dev pid $pid, opened with open(1); bundle $ID"
@@ -301,22 +301,6 @@ if wait_log "dev script: session ready" 90; then
   shot session-sent
 else
   failed "the Session did not open"; cat "$D/spawn.out"
-fi
-
-report "== 6. A Work's reply box"
-MEWLA_STATE_ROOT="$D/state" "$CLI" brain work create -id drop-check -title "Drop check" -objective "Files into a Work's reply box" > "$D/work.out" 2>&1 \
-  || { failed "could not make a Work"; cat "$D/work.out"; }
-if wait_log "dev script: work ready" 90; then
-  front
-  "$B/pasteboard" image "$D/picture.png"; cmd_v; sleep 2
-  drop_file 1 "$D/m5" "$D/dragged picture.png"
-  wait_chips '^chips 2 .*\[ready Pasted image [^]]*\].*\[ready dragged picture\.png\]|^chips 2 .*\[ready dragged picture\.png\].*\[ready Pasted image' 60 \
-    && report "Work: $(chips)" || failed "Work: not the pasted image and the dropped file as chips ($(chips))"
-  shot work
-  send; wait_chips '^chips 0$' 20 && report "Work: Send took the chips" || failed "Work: Send did not take the chips"
-  shot work-sent
-else
-  failed "the Work did not open"; cat "$D/work.out"
 fi
 
 log | grep -E "dev script|composer:" > "$C/app-log.txt"
