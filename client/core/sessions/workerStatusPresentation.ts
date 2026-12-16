@@ -57,3 +57,29 @@ export function buildWorkerSessionAccessibilityLabel({
     .filter((part): part is string => Boolean(part))
     .join(', ');
 }
+
+/** The small mark before a Session's title on Mewla for Mac's bar (client/DESIGN.md "Mewla for Mac: chat and inspector"). */
+export type SessionMark = 'running' | 'needs' | 'waiting' | 'failed' | 'done' | 'idle' | 'offline' | 'ended';
+
+/** Which mark a Session's state takes: the connection first, then its end, its agent's restart, then its status. */
+export function sessionMark(input: { connected: boolean; ended: boolean; worker?: Pick<Worker, 'status' | 'relaunch'> | null }): SessionMark {
+  if (!input.connected) return 'offline';
+  if (input.ended) return 'ended';
+  const worker = input.worker;
+  if (!worker) return 'idle';
+  if (worker.relaunch?.state === 'restarting') return 'running';
+  if (worker.relaunch?.state === 'waiting') return 'waiting';
+  if (worker.relaunch) return 'idle';
+  switch (worker.status) {
+    case 'running':
+      return 'running';
+    case 'blocked':
+      return 'needs';
+    case 'failed':
+      return 'failed';
+    case 'done':
+      return 'done';
+    default:
+      return 'idle';
+  }
+}

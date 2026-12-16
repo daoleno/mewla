@@ -46,6 +46,9 @@ import { failureText } from "../../../core/more/daemon";
 import { daemon } from "../daemon";
 import { color } from "../../kit/colors";
 import { Icon, type IconName } from "../../kit/Icon";
+import { createMenuAnchor, showMenu, type MenuItem } from "../../kit/Menu";
+import { HeaderAction } from "../../shell/HeaderAction";
+import { isMacApp } from "../../mac/app";
 import { EmptyState, Spinner } from "../../kit/kit";
 import type { PageNav } from "../routes";
 import { cancelDownload, downloadHost, MewlaPdf } from "./host";
@@ -222,6 +225,22 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
   const shownPage = () => (loading() || problem() ? null : page());
   const stack = PageStack();
   const paneCloses = () => Boolean(stack.close?.());
+  const macMenu = createMenuAnchor();
+  const macMenuHeld = signal(false);
+  const macItems = (): MenuItem[] => [
+    ...(stale() ? [{ id: "refresh", label: "Refresh Changed File" }] : []),
+    ...(canCopy() ? [{ id: "copy", label: "Copy" }] : []),
+    ...(shownPage() && OPEN_IN_BROWSER ? [{ id: "browser", label: "Open in Browser" }] : []),
+    ...(shownPage() ? [{ id: "full", label: "Full Screen" }] : []),
+  ];
+  const openMacMenu = async () => {
+    macMenuHeld.set(true);
+    const action = await showMenu({ title: untracked(title), items: untracked(macItems), anchor: macMenu.node(), testID: "file-menu-popover" }).finally(() => macMenuHeld.set(false));
+    if (action === "refresh") void load();
+    else if (action === "copy") onCopy();
+    else if (action === "browser") onOpenInBrowser();
+    else if (action === "full") full.set(true);
+  };
 
   return (
     <NavPage
@@ -237,7 +256,16 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
         { id: "file-open-browser", icon: "open-external", label: "Open in browser", onPress: onOpenInBrowser, shown: () => !!shownPage() && OPEN_IN_BROWSER },
         { id: "file-full-screen", icon: "expand", label: "Full screen", onPress: () => full.set(true), shown: () => !!shownPage() },
       ]}
-      headerRight={
+      headerRight={isMacApp() ? (
+        // Mewla for Mac's bar (client/DESIGN.md "Mewla for Mac: chat and inspector"): Download, then the rest in ⋯; the
+        // shell's expand puts the page on the whole window, so no second expand. Close only off the inspector.
+        <View class="flex-row items-center">
+          <HeaderAction testID="file-download" label={sessionFileDownloadLabel({ busy: download() === "busy", can: canDownload() })} icon="download"
+            disabled={!canDownload() || download() === "busy"} onPress={onDownload} />
+          <If when={macItems().length > 0}><HeaderAction ref={macMenu.ref} testID="file-menu" label="More" icon="more-horizontal" held={macMenuHeld()} onPress={() => void openMacMenu()} /></If>
+          <If when={!paneCloses()}><HeaderAction testID="file-close" label="Close file preview" icon="close" onPress={() => props.nav.pop()} /></If>
+        </View>
+      ) :
         <View class="flex-row items-center gap-1">
           <If when={stale()}><Action testID="file-refresh" label="Refresh changed file" icon="refresh" onPress={() => void load()} /></If>
           <Action

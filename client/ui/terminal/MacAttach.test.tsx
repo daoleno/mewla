@@ -1,7 +1,7 @@
 import { describe, expect, open, test } from "nsh/test";
 import { paired, phoneHost, pressUntil } from "../testing/fixtures";
 
-// Mewla for Mac's terminal Attach (DESIGN-MAC.md §2.3.1): the header's first action picks with NSH's own picker (the
+// Mewla for Mac's terminal Attach (DESIGN-MAC.md §2.3.1): the Session's ⋯ has it first on the terminal, and picks with NSH's own picker (the
 // Mac's host answers no files.*), the file uploads as the app's own, chips float over the grid, and the quoted path
 // is typed at the prompt.
 const APP = "../FakeDaemonApp.tsx";
@@ -15,20 +15,27 @@ async function terminal(upload: () => unknown) {
   const host = phoneHost({ brain: {}, worker_sessions: [shell], conversations: { w6: [] } }, { "app.pairing": () => pairing });
   const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host, network: { [UPLOAD]: upload as never } });
   await app.host.send("links.open", { url: "mewla://sessions/w6" });
-  await app.waitFor("id:session-attach", { timeout: 10_000 });
-  // No key bar on the Mac: Attach is the header's alone.
+  await app.waitFor("id:session-menu", { timeout: 10_000 });
+  // No key bar on the Mac: Attach is the header's ⋯ alone.
   expect(app.count("id:terminal-attach")).toBe(0);
   app.onPick(() => [file]);
   return app;
+}
+
+/** Attach from the Session's ⋯ (client/DESIGN.md "Mewla for Mac: chat and inspector": the bar shows the view and ⋯). */
+async function attach(app: Awaited<ReturnType<typeof open>>) {
+  await app.press("id:session-menu");
+  await app.waitFor("text:Attach File…", { timeout: 5_000 });
+  await app.press("text:Attach File…");
 }
 
 const uploads = (app: Awaited<ReturnType<typeof open>>) => app.requests().filter((request) => `${request.method} ${request.url}` === UPLOAD);
 
 // Headless, the Mac's terminal (a web view) never attaches, so the typed path is proven on a Mac (macos-app.yml).
 describe("Mewla for Mac's terminal Attach", () => {
-  test("the header action picks with NSH's picker, uploads the file as the app's own, and the chip leaves once it is up", async () => {
+  test("⋯ Attach File picks with NSH's picker, uploads the file as the app's own, and the chip leaves once it is up", async () => {
     const app = await terminal(() => done);
-    await app.press("id:session-attach");
+    await attach(app);
     await app.waitUntil(() => uploads(app).length === 1, { timeout: 10_000 });
     expect(app.picks().at(-1)).toMatchObject({ kind: "files", multiple: true });
     expect(Object.entries(uploads(app)[0]!.headers).find(([key]) => key.toLowerCase() === "x-mewla-upload-name")?.[1]).toContain("plan");
@@ -38,7 +45,7 @@ describe("Mewla for Mac's terminal Attach", () => {
   test("a failed upload stays as a chip over the grid with its error and Retry, and Retry sends it again", async () => {
     let calls = 0;
     const app = await terminal(() => (++calls === 1 ? { status: 500, body: "disk full" } : done));
-    await app.press("id:session-attach");
+    await attach(app);
     await app.waitFor("id:terminal-attach-chips >> text:Retry", { timeout: 10_000 });
     await app.press("text:Retry");
     await app.waitUntil(() => calls === 2, { timeout: 10_000 });
@@ -47,7 +54,7 @@ describe("Mewla for Mac's terminal Attach", () => {
 
   test("Cancel while it uploads drops the chip", async () => {
     const app = await terminal(() => ({ ...done, delay: 8000 }));
-    await app.press("id:session-attach");
+    await attach(app);
     await app.waitFor("id:terminal-attach-chips >> text:Cancel", { timeout: 10_000 });
     await app.press("text:Cancel");
     await app.waitFor("text:plan notes", { state: "gone" });
@@ -58,9 +65,10 @@ describe("Mewla for Mac's terminal Attach", () => {
     const host = phoneHost({ brain: {}, worker_sessions: [agent], conversations: { w7: [] } }, { "app.pairing": () => pairing });
     const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host, network: { [UPLOAD]: () => done } });
     await app.host.send("links.open", { url: "mewla://sessions/w7" });
-    await app.waitFor("id:composer-plus", { timeout: 10_000 });
+    // The Session opens in the inspector, beside Brain's thread and its own composer.
+    await app.waitFor("id:beside-pane >> id:composer-plus", { timeout: 10_000 });
     app.onPick(() => [file]);
-    await pressUntil(app, "id:composer-plus", "text:Ready");
+    await pressUntil(app, "id:beside-pane >> id:composer-plus", "text:Ready");
     expect(app.count("id:attach-sheet")).toBe(0);
     expect(uploads(app).length).toBe(1);
   }, 30_000);

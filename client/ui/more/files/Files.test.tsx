@@ -142,7 +142,11 @@ describe("File preview", () => {
     (c.options.host.params as Record<string, unknown>).server = { url: "ws://127.0.0.1:9877/ws" };
     const app = await open(HARNESS, { ...c.options, platform: "macos", width: 1280, height: 800 });
     await app.waitFor("id:file-html");
-    await app.press("id:file-open-browser");
+    // Mewla for Mac's bar keeps Download and ⋯ (client/DESIGN.md "Mewla for Mac: chat and inspector"): it is in ⋯.
+    expect(app.shows("id:file-open-browser")).toBe(false);
+    await app.press("id:file-menu");
+    await app.waitFor("text:Open in Browser");
+    await app.press("text:Open in Browser");
     await app.waitUntil(() => app.openedUrls().length > 0);
     expect(app.openedUrls()).toEqual(["http://127.0.0.1:9877/session-page/abc.def/report.html"]);
     expect(app.requests().filter((r) => r.url === `${LOOP}/session-page-grant`)).toHaveLength(2);

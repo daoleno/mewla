@@ -22,6 +22,8 @@ import { brain, brainThread, connection, current, currentTransport, onTransport,
 import type { AboutWork } from "../../core/timeline/types";
 import { workFileOfWork, workSurface } from "./state";
 import { Icon } from "../kit/Icon";
+import { HeaderAction } from "../shell/HeaderAction";
+import { isMacApp } from "../mac/app";
 import { delayed } from "../kit/wait";
 import { haptic } from "../shell/haptics";
 import { Caption, DISPLAY_TITLE_AWAY, EmptyState } from "../kit/kit";
@@ -667,9 +669,9 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
 
   return (
     <NavPage title={props.process ? "Full log" : titleAway() ? title() : ""} testID={props.process ? "work-log-page" : "work-detail"} capsuleUnder
-      headerRight={<If when={slip() || closed()}><Button ref={menuAnchor.ref} testID="work-menu" accessibilityLabel="Work menu" onPress={() => void menu()} class="size-[44px] items-center justify-center rounded-full active:bg-accent">
+      headerRight={<If when={slip() || closed()}><If when={isMacApp()} else={<Button ref={menuAnchor.ref} testID="work-menu" accessibilityLabel="Work menu" onPress={() => void menu()} class="size-[44px] items-center justify-center rounded-full active:bg-accent">
           <Icon name="more-horizontal" size={22} tone="ink" />
-        </Button></If>}>
+        </Button>}><HeaderAction ref={menuAnchor.ref} testID="work-menu" label="Work menu" tip="More" icon="more-horizontal" onPress={() => void menu()} /></If></If>}>
       <PictureViewer pictures={pictures} open={viewing} load={loadPicture} />
       <View class="flex-1 bg-background">
         <Scroll ref={(node) => { scroll = node; }} keyboardShouldPersistTaps="handled" class="flex-1" contentClass="px-4 pt-2" contentStyle={{ paddingTop: capsuleScrollTop() ? capsuleScrollTop() + 8 : undefined, paddingBottom: 32 }}

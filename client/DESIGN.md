@@ -536,7 +536,8 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
       thread's right side, 440 wide with the float shadow, and the thread keeps
       the whole pane. Opened from a Work, a Worker's Session pushes in the
       inspector and its Back returns to the Work. The right toggle, ⇧⌘\ and
-      ⌥⌘0 (Xcode's) hide and show it ("Hide inspector"); × closes it.
+      ⌥⌘0 (Xcode's) hide and show it ("Hide inspector"): it is the inspector's
+      one close, with no × in its pages' headers (hidden, its pages are kept).
     - **Whole window.** ⤢ (`expand`) in the inspector's header, or View › Show
       on Whole Window (⌥⌘↩), puts its pages over Brain; `contract` in that page's
       header, Esc outside a field or View › Back to Inspector puts them back.
@@ -559,9 +560,28 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
       scrim behind it); opening anything from it, a press outside or Esc
       closes it. The window too narrow for the pane never writes the person's
       choice, and draws no left toggle.
-    - **Session header.** On the Mac a Session's header row is the pane's whole
-      width in chat and terminal alike, so its view button never moves between
-      them.
+    - **The bar** (owner 12-16, `worklog/mewla-mac-redesign-1216/header-sheet.html`
+      H1; `ui/shell/HeaderAction.tsx`). Every page's header on the Mac, in the
+      inspector and on the whole window: Back when the stack holds more, the
+      title with the room (one "…" at most), then at most three actions, each a
+      44 frame with a 28 well on hover and a 16 glyph in soft, none coloured,
+      the frames touching so the glyphs sit 44 apart, the last 44 before the
+      pane toggle (itself a 44 target, soft whether its pane shows or not). The
+      shell's expand (or contract) comes first, then the page's own, ⋯ last;
+      everything else is in ⋯.
+      - A Session: its state as a 15 mark before the title instead of the
+        agent's glyph (`sessionMark`: `running` turning, Needs you and Failed in
+        seal, `waiting` breathing once, `check-circle`, `cloud-offline`, a faint
+        `circle` when idle or `stop-circle` when ended); the word is its label.
+        No project or state words in the row. Its actions are the view (chat or
+        terminal) and ⋯, whose first rows are Attach File… on the terminal and
+        Git ("Git · changes" when the tree changed). The row is the pane's whole
+        width in chat and terminal alike, so the view button never moves.
+      - A Work: ⋯ (its menu, when it has one); its title joins the bar once the
+        page's own has scrolled away, as on the phone.
+      - A file: Download and ⋯ (Refresh Changed File, Copy, Open in Browser,
+        Full Screen); its own expand is gone (the shell's puts it on the whole
+        window), and Close only off the inspector.
 
 ## Brain and its Work
 

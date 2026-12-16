@@ -9,7 +9,9 @@ import { nativeHeaderTitleWidth, pageColumnWidth, type PageColumn } from "../../
 import { tray } from "../tray/state";
 import { Icon } from "../kit/Icon";
 import { animateSwitch, Capsule, CapsulePage } from "./Capsule";
-import { leftShown, onPhoneLayout, rail, stackWidth, wide } from "./layout";
+import { inspector, leftShown, onPhoneLayout, rail, stackWidth, wide } from "./layout";
+import { isMacApp } from "../mac/app";
+import { HeaderAction } from "./HeaderAction";
 import { paneRowInsets } from "./PaneToggles";
 import { shortcutHint } from "./ShortcutKey";
 import { ENLARGE_KEY } from "../../core/shell/panes";
@@ -244,6 +246,7 @@ function PageHeader(props: {
 }) {
   const size = headerSize();
   const macBar = density() === "window";
+  const mac = isMacApp();
   // The pane toggles drawn over this header (a desktop window): its row gives way where it reaches them.
   const pad = () => {
     if (!props.edge) return undefined;
@@ -270,18 +273,30 @@ function PageHeader(props: {
           {props.titleView ?? <Text role="header" class={`${size.title} line-clamp-1`}>{props.title ?? ""}</Text>}
         </View>
         <If when={update()}><UpdateButton /></If>
-        <If when={"right" in props}><View class="flex-row items-center gap-3">{props.right}</View></If>
-        <If when={props.restore()}><Button testID="page-restore" accessibilityLabel="Back to the inspector" tooltip={<Tooltip class="rounded-md border border-border bg-popover px-2 py-1 shadow-float"><Text class="text-caption text-foreground">{`Back to the inspector  ${shortcutHint("Esc")}`}</Text></Tooltip>}
-            onPress={() => props.restore()?.()} class={`group ${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
-            <Icon name="contract" size={size.backIcon - 2} tone="ink" />
-          </Button></If>
-        <If when={props.enlarge()}><Button testID="page-enlarge" accessibilityLabel="Show on the whole window" tooltip={<Tooltip class="rounded-md border border-border bg-popover px-2 py-1 shadow-float"><Text class="text-caption text-foreground">{`Show on the whole window  ${shortcutHint(keymap.label(ENLARGE_KEY))}`}</Text></Tooltip>}
-            onPress={() => props.enlarge()?.()} class={`group ${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
-            <Icon name="expand" size={size.backIcon - 2} tone="ink" />
-          </Button></If>
-        <If when={props.close()}><Button testID="page-close" accessibilityLabel="Close" onPress={() => props.close()?.()} class={`group ${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
-            <Icon name="close" size={size.backIcon - 2} tone="ink" />
-          </Button></If>
+        <If when={mac} else={<>
+          <If when={"right" in props}><View class="flex-row items-center gap-3">{props.right}</View></If>
+          <If when={props.restore()}><Button testID="page-restore" accessibilityLabel="Back to the inspector" tooltip={<Tooltip class="rounded-md border border-border bg-popover px-2 py-1 shadow-float"><Text class="text-caption text-foreground">{`Back to the inspector  ${shortcutHint("Esc")}`}</Text></Tooltip>}
+              onPress={() => props.restore()?.()} class={`group ${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
+              <Icon name="contract" size={size.backIcon - 2} tone="ink" />
+            </Button></If>
+          <If when={props.enlarge()}><Button testID="page-enlarge" accessibilityLabel="Show on the whole window" tooltip={<Tooltip class="rounded-md border border-border bg-popover px-2 py-1 shadow-float"><Text class="text-caption text-foreground">{`Show on the whole window  ${shortcutHint(keymap.label(ENLARGE_KEY))}`}</Text></Tooltip>}
+              onPress={() => props.enlarge()?.()} class={`group ${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
+              <Icon name="expand" size={size.backIcon - 2} tone="ink" />
+            </Button></If>
+          <If when={props.close()}><Button testID="page-close" accessibilityLabel="Close" onPress={() => props.close()?.()} class={`group ${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
+              <Icon name="close" size={size.backIcon - 2} tone="ink" />
+            </Button></If>
+        </>}>
+          {/* Mewla for Mac's bar (client/DESIGN.md "Mewla for Mac: chat and inspector"): the shell's one action (onto the whole
+              window, or back to the inspector) and then the page's own, each a 44 frame with no gap, so the glyphs sit 44 apart
+              up to the pane toggle at the window's corner, the inspector's one close (⌥⌘0): no × beside it. */}
+          <View testID="page-actions" class="flex-row items-center">
+            <If when={props.restore()}><HeaderAction testID="page-restore" label="Back to the inspector" icon="contract" tip={`Back to the inspector  ${shortcutHint("Esc")}`} onPress={() => props.restore()?.()} /></If>
+            <If when={props.enlarge()}><HeaderAction testID="page-enlarge" label="Show on the whole window" icon="expand" tip={`Show on the whole window  ${shortcutHint(keymap.label(ENLARGE_KEY))}`} onPress={() => props.enlarge()?.()} /></If>
+            {props.right ?? null}
+            <If when={props.close() && !inspector()}><HeaderAction testID="page-close" label="Close" icon="close" onPress={() => props.close()?.()} /></If>
+          </View>
+        </If>
       </View>
     </View>
   );

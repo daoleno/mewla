@@ -206,7 +206,7 @@ are uploaded. A message carries at most eight files.
 
 In the Terminal, **Attach** uploads a file and types its quoted path at the
 prompt. On the phone it is the first key of the key bar; on Mewla for Mac it is
-the paperclip in the header. A failed upload stays as a chip with the reason
+**Attach File…** at the top of the Session's **⋯**. A failed upload stays as a chip with the reason
 and **Retry**.
 
 ## The Session's menu
@@ -215,6 +215,8 @@ and **Retry**.
 
 | Item | Does |
 | --- | --- |
+| **Attach File…** | Mewla for Mac, in the Terminal: uploads a file and types its path |
+| **Git** | Mewla for Mac: the Session's Git review ("Git · changes" when there are changes) |
 | **Model & Effort** | The model and effort for this Session only ([A Session's models](executors.md#a-sessions-models)) |
 | **Open Web** | A DSH Session's web page |
 | **New Terminal** | A Shell in the same folder on the same computer |
@@ -227,7 +229,7 @@ and **Retry**.
 ## Git review
 
 When the Session's folder is a Git repository, a **Git** button sits in the
-header (tinted when there are changes); the changed-files card in the chat
+header (tinted when there are changes; on Mewla for Mac it is **Git** in **⋯**); the changed-files card in the chat
 opens the same page. It reads the worktree the Session last worked in, else the
 folder it started in.
 

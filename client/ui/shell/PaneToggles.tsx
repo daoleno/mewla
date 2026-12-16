@@ -3,6 +3,7 @@ import { Button, Tooltip } from "nsh/base";
 import { headerEdge, leftToggleX, paneKey, paneToggleY, paneToggleLabel, type PaneSide } from "../../core/shell/panes";
 import { isMacApp } from "../mac/app";
 import { Icon } from "../kit/Icon";
+import { HEADER_ACTION } from "./HeaderAction";
 import { macLightsRow } from "../mac/local";
 import { tray } from "../tray/state";
 import { floatWidth, inspectorFloats, leftShown, MAC_RAIL_WIDTH, macRail, previewWidths, stackWidth, usableWidth } from "./layout";
@@ -14,7 +15,11 @@ import { screenAsking, screenTucked } from "./screenSlot";
 /** Where a row starts after the Mac's traffic lights, from the window's left edge (the one-column header's 84). */
 const AFTER_LIGHTS = 84;
 
-/** The toggle's size and its margin from the window's edge: the Mac window's 28 toolbar button, else a 36. */
+/**
+ * The toggle's size and its margin from the window's edge: the Mac window's 28 toolbar button, else a 36. On the Mac it
+ * is one of the bar's actions (`HeaderAction`): a 44 target, its glyph in soft whether its pane shows or not, 44 from
+ * the action before it (core/shell/panes.ts `headerEdge` leaves 8 past its 28).
+ */
 const MAC = platform.os === "macos";
 const SIZE = MAC ? 28 : 36;
 const ICON = MAC ? 16 : 20;
@@ -103,9 +108,9 @@ function PaneToggle(props: { side: PaneSide; frame: () => { x: number; y: number
       <Button ref={(ref) => void (node = ref)} testID={`pane-toggle-${props.side}`} accessibilityLabel={dot() ? `${label()}, something needs you` : label()}
         accessibilityState={{ expanded: !hidden() }}
         tooltip={<Tooltip class="rounded-md border border-border bg-popover px-2 py-1 shadow-float"><Text class="text-caption text-foreground">{`${label()}  ${keys}`}</Text></Tooltip>}
-        onPress={() => togglePane(props.side)}
+        onPress={() => togglePane(props.side)} hitSlop={MAC ? (HEADER_ACTION.frame - SIZE) / 2 : undefined}
         class={`group size-full items-center justify-center ${MAC ? "rounded-md" : "rounded-full"} ${black() ? "hover:bg-white/15 active:bg-white/25" : "hover:bg-accent active:bg-accent"} focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
-        <Icon name={props.side === "left" ? "sidebar-left" : "sidebar-right"} size={ICON} tone={black() ? "onBlack" : hidden() ? "ink" : "soft"} />
+        <Icon name={props.side === "left" ? "sidebar-left" : "sidebar-right"} size={ICON} tone={black() ? "onBlack" : hidden() && !MAC ? "ink" : "soft"} />
         <If when={dot()}><View testID={`pane-toggle-${props.side}-dot`} class={`absolute rounded-full bg-seal ${MAC ? "right-0.5 top-0.5 size-1.5" : "right-1 top-1 size-2"}`} /></If>
       </Button>
     </View>

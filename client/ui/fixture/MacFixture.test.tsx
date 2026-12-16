@@ -56,6 +56,16 @@ describe("the Mac fixture", () => {
     expect(pane.x).toBeGreaterThanOrEqual(280 + 8 + 480);
     expect(pane.x + pane.width).toBe(1280);
     expect(app.shows("id:work-board")).toBe(false);
+    // Its bar (owner 12-16, header-sheet H1): the state's mark and the title with the room, then expand, the view and ⋯,
+    // each a 44 frame with no gap, 44 before the window's pane toggle, which is the inspector's one close: no ×, no
+    // project word ending in its own "…", no coloured Git (it is in ⋯).
+    for (const gone of ["page-close", "session-project", "session-git", "session-attach"]) expect(app.shows(`id:beside-pane >> id:${gone}`)).toBe(false);
+    expect(app.shows("id:beside-pane >> id:page-header >> label:Running")).toBe(true);
+    const frames = ["page-enlarge", "session-mode", "session-menu"].map((id) => app.layout(`id:beside-pane >> id:${id}`)!);
+    for (const frame of frames) expect([frame.width, frame.height]).toEqual([44, 44]);
+    for (let i = 1; i < frames.length; i++) expect(frames[i]!.x).toBe(frames[i - 1]!.x + 44);
+    const toggle = app.layout("id:pane-toggle-right")!;
+    expect(toggle.x + toggle.width / 2 - (frames[2]!.x + 22)).toBe(44);
     // ⤢ puts it on the whole window; contract brings it back beside the thread.
     await app.press("id:beside-pane >> id:page-enlarge");
     await app.waitUntil(() => !app.shows("id:beside-pane"), { timeout: 5_000 });
