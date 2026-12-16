@@ -9,7 +9,7 @@ import { dshWebServiceURL } from "../../core/sessions/servicesPresentation";
 import { Button, Input, type NavStackState } from "nsh/base";
 import { createMenuAnchor, showMenu, type MenuItem } from "../kit/Menu";
 import { AppSheet } from "../shell/AppSheet";
-import { NavPage } from "../shell/NavPage";
+import { NavPage, PageStack } from "../shell/NavPage";
 import { Chat } from "../../core/conversation/chat";
 import { chatCacheKey, Draft } from "../../core/conversation/draft";
 import { createChatTimeline, isWorkingRow } from "../../core/conversation/timeline";
@@ -52,7 +52,7 @@ import { openChatLink, openChatPath, type ChatFiles } from "../chat/links";
 import { Icon } from "../icons/Icon";
 import { Icon as KitIcon, type IconMotion, type IconName as KitIconName } from "../kit/Icon";
 import type { ColorName } from "../kit/colors";
-import { HeaderAction, TitleMenu } from "../shell/HeaderAction";
+import { HeaderAction, runShellMenuItem, shellMenuItems, TitleMenu } from "../shell/HeaderAction";
 import { ThreadWait } from "../chat/ThreadWait";
 import { StateView } from "../kit/wait";
 import { derived, preparedRows } from "../kit/derived";
@@ -575,6 +575,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const terminalAttach = platform.os === "macos" ? createTerminalAttach() : undefined;
   const menuAnchor = createMenuAnchor();
   const menuHeld = signal(false);
+  const pageStack = PageStack();
   /** Its agent's Skills and Plugins in its folder: the project is the Session's, not a guess. */
   const skillsPage = () => sessionSkillsPage(kind(), shownWorker()?.cwd);
   // Brain's Session takes what Brain's menu does there, on the same terms (only rows that can act now): it keeps
@@ -586,12 +587,14 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   ];
   const menuItems = (): MenuItem[] => props.brain
     ? [
+      ...(isMacApp() ? shellMenuItems(pageStack) : []),
       ...macItems(),
       ...(switchable() ? [{ id: "model", label: "Model & Effort" }] : []),
       ...(connected() ? [{ id: "workspace", label: "Browse workspace" }] : []),
       ...(connected() && canSwitchBrainExecutor(brain()) ? [{ id: "executor", label: "Switch executor" }] : []),
     ]
     : [
+      ...(isMacApp() ? shellMenuItems(pageStack) : []),
       ...macItems(),
       ...(switchable() ? [{ id: "model", label: "Model & Effort" }] : []),
       ...(dshWeb() ? [{ id: "web", label: "Open Web" }] : []),
@@ -606,6 +609,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const menu = async () => {
     menuHeld.set(true);
     const action = await showMenu({ title: isMacApp() ? untracked(whoLine) || untracked(title) : untracked(title), items: untracked(menuItems), anchor: menuAnchor.node(), testID: "session-menu-popover" }).finally(() => menuHeld.set(false));
+    if (runShellMenuItem(pageStack, action)) return;
     if (action === "attach") terminalAttach?.attach();
     else if (action === "git") openGit();
     else if (action === "workspace") browseWorkspace();
@@ -735,7 +739,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   // alone, before the shell's expand; the menu is the title's (and the bar's right-click), no ⋯.
   const macActions = () => (
     <View testID="session-actions" class="flex-row items-center">
-      <If when={props.brain || canChat()}><HeaderAction testID="session-mode" label={viewLabel()} icon={mode() === "chat" ? "terminal" : "chat"} onPress={switchView} /></If>
+      <If when={props.brain || canChat()}><HeaderAction testID="session-mode" label={viewLabel()} icon={mode() === "chat" ? "pane-terminal" : "pane-chat"} onPress={switchView} /></If>
     </View>
   );
   const actions = (bar: boolean) => {

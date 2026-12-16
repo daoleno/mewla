@@ -1,4 +1,6 @@
-import { Text, View, type JSX, type ViewRef } from "nsh";
+import { keymap, Text, View, type JSX, type ViewRef } from "nsh";
+import { ENLARGE_KEY } from "../../core/shell/panes";
+import type { MenuItem } from "../kit/Menu";
 import { Button, Tooltip } from "nsh/base";
 import { Icon, type IconName } from "../kit/Icon";
 
@@ -58,4 +60,24 @@ export function TitleMenu(props: {
       </Button>
     </If>
   );
+}
+
+/** What a page's stack offers its title menu (`PageStack`'s enlarge and restore). */
+type ShellStack = { enlarge?: () => (() => void) | null; restore?: () => (() => void) | null };
+
+/**
+ * Mewla for Mac's inspector page onto the whole window and back (owner 12-17, header-sheet C1): the first rows of the
+ * page's title menu, not a button on its bar; ⌥⌘↩, Esc and the View menu do the same.
+ */
+export function shellMenuItems(stack: ShellStack): MenuItem[] {
+  if (stack.restore?.()) return [{ id: "shell:restore", label: "Back to Inspector", value: "Esc" }];
+  if (stack.enlarge?.()) return [{ id: "shell:enlarge", label: "Show on Whole Window", value: keymap.label(ENLARGE_KEY) }];
+  return [];
+}
+
+/** Does what a `shellMenuItems` row asks; false for any other row. */
+export function runShellMenuItem(stack: ShellStack, id: string | null): boolean {
+  if (id === "shell:restore") return void stack.restore?.()?.(), true;
+  if (id === "shell:enlarge") return void stack.enlarge?.()?.(), true;
+  return false;
 }

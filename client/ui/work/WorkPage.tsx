@@ -2,7 +2,7 @@ import { elapsedNow } from "../kit/elapsedClock";
 import { computed, effect, Scroll, signal, Text, untracked, View, type ScrollRef, type ViewRef } from "nsh";
 import type { Signal } from "nsh";
 import { Button, Input } from "nsh/base";
-import { capsuleScrollTop, NavPage } from "../shell/NavPage";
+import { capsuleScrollTop, NavPage, PageStack } from "../shell/NavPage";
 import type { NavStackState } from "nsh/base";
 import { markWorkRead, setWorkShown, WORK_KINDS, WORK_MISSING, workAction, workDetail, type WorkShownField } from "../../core/work/brainWork";
 import { kindLabel } from "../../core/stats/insight";
@@ -22,7 +22,7 @@ import { brain, brainThread, connection, current, currentTransport, onTransport,
 import type { AboutWork } from "../../core/timeline/types";
 import { workFileOfWork, workSurface } from "./state";
 import { Icon } from "../kit/Icon";
-import { TitleMenu } from "../shell/HeaderAction";
+import { runShellMenuItem, shellMenuItems, TitleMenu } from "../shell/HeaderAction";
 import { isMacApp } from "../mac/app";
 import { delayed } from "../kit/wait";
 import { haptic } from "../shell/haptics";
@@ -417,7 +417,12 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const editing = signal<"title" | "project" | null>(null);
   const editValue = signal("");
   const mergeTargets = () => workSurface().slips.filter((other) => other.workId !== props.workId && !other.closed && !other.mergedInto);
-  const menuItems = (): MenuItem[] => !slip() ? [{ id: "log", label: "Full log" }] : [
+  const pageStack = PageStack();
+  /** Mewla for Mac: the inspector's whole-window rows first (header-sheet C1), so its title is a menu wherever it is. */
+  const shellRows = (): MenuItem[] => (isMacApp() ? shellMenuItems(pageStack) : []);
+  const hasMenu = () => Boolean(slip() || closed()) || shellRows().length > 0;
+  const menuItems = (): MenuItem[] => [...shellRows(), ...ownItems()];
+  const ownItems = (): MenuItem[] => !(slip() || closed()) ? [] : !slip() ? [{ id: "log", label: "Full log" }] : [
     { id: "rename", label: "Rename" },
     { id: "move", label: "Move to project" },
     // The kind Stats counts it under (the model names it; the person's choice stays theirs).
@@ -453,6 +458,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   };
   const menu = async () => {
     const choice = await showMenu({ title: untracked(title), items: untracked(menuItems), anchor: menuAnchor.node(), testID: "work-menu-popover" });
+    if (runShellMenuItem(pageStack, choice)) return;
     if (choice === "rename" || choice === "move") {
       const field = choice === "rename" ? "title" : "project";
       editValue.set(field === "title" ? untracked(title) : untracked(project) ?? "");
@@ -673,11 +679,11 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       // there and is the Work menu while it has one (and the bar's right-click opens it); no ⋯.
       {...(isMacApp() ? {
         headerTitle: (
-          <TitleMenu ref={menuAnchor.ref} testID="work-menu" label="Work menu" open={slip() || closed() ? () => void menu() : null}>
+          <TitleMenu ref={menuAnchor.ref} testID="work-menu" label="Work menu" open={hasMenu() ? () => void menu() : null}>
             <Text role="header" class="min-w-0 shrink text-[13.5px] font-semibold leading-[18px] text-foreground line-clamp-1">{props.process ? "Full log" : title()}</Text>
           </TitleMenu>
         ),
-        headerMenu: () => void (untracked(() => slip() || closed()) && menu()),
+        headerMenu: () => void (untracked(hasMenu) && menu()),
       } : {
         headerRight: <If when={slip() || closed()}><Button ref={menuAnchor.ref} testID="work-menu" accessibilityLabel="Work menu" onPress={() => void menu()} class="size-[44px] items-center justify-center rounded-full active:bg-accent">
           <Icon name="more-horizontal" size={22} tone="ink" />

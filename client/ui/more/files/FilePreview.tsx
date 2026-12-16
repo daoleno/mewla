@@ -47,7 +47,7 @@ import { daemon } from "../daemon";
 import { color } from "../../kit/colors";
 import { Icon, type IconName } from "../../kit/Icon";
 import { createMenuAnchor, showMenu, type MenuItem } from "../../kit/Menu";
-import { HeaderAction, TitleMenu } from "../../shell/HeaderAction";
+import { HeaderAction, runShellMenuItem, shellMenuItems, TitleMenu } from "../../shell/HeaderAction";
 import { isMacApp } from "../../mac/app";
 import { EmptyState, Spinner } from "../../kit/kit";
 import type { PageNav } from "../routes";
@@ -228,6 +228,7 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
   const macMenu = createMenuAnchor();
   const macMenuHeld = signal(false);
   const macItems = (): MenuItem[] => [
+    ...shellMenuItems(stack),
     ...(stale() ? [{ id: "refresh", label: "Refresh Changed File" }] : []),
     ...(canCopy() ? [{ id: "copy", label: "Copy" }] : []),
     ...(shownPage() && OPEN_IN_BROWSER ? [{ id: "browser", label: "Open in Browser" }] : []),
@@ -236,6 +237,7 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
   const openMacMenu = async () => {
     macMenuHeld.set(true);
     const action = await showMenu({ title: untracked(title), items: untracked(macItems), anchor: macMenu.node(), testID: "file-menu-popover" }).finally(() => macMenuHeld.set(false));
+    if (runShellMenuItem(stack, action)) return;
     if (action === "refresh") void load();
     else if (action === "copy") onCopy();
     else if (action === "browser") onOpenInBrowser();
@@ -269,7 +271,7 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
         // the title's menu (and the bar's right-click); the shell's expand puts the page on the whole window, so no second
         // expand. Close only off the inspector.
         <View class="flex-row items-center">
-          <HeaderAction testID="file-download" label={sessionFileDownloadLabel({ busy: download() === "busy", can: canDownload() })} icon="download"
+          <HeaderAction testID="file-download" label={sessionFileDownloadLabel({ busy: download() === "busy", can: canDownload() })} icon="pane-download"
             disabled={!canDownload() || download() === "busy"} onPress={onDownload} />
           <If when={!paneCloses()}><HeaderAction testID="file-close" label="Close file preview" icon="close" onPress={() => props.nav.pop()} /></If>
         </View>

@@ -15,6 +15,8 @@ import { Segmented } from "../../kit/Segmented";
 import type { PageNav } from "../routes";
 import { Counts, Current, FlashLine, IconButton, TextButton } from "./parts";
 import { copyDiff, copyText, say, type GitReview } from "./state";
+import { TitleMenu } from "../../shell/HeaderAction";
+import { isMacApp } from "../../mac/app";
 import { showAlert } from "../../shell/alert";
 
 /** Split (old beside new) from this width; one over the other below it. */
@@ -231,10 +233,15 @@ function ReaderHeader(props: {
 }) {
   const parts = () => splitGitReviewPath(props.path);
   return (
-    <View class="min-h-[60px] flex-row items-center gap-1 bg-background px-2 py-1">
+    <View class="min-h-[60px] flex-row items-center gap-1 bg-background px-2 py-1" onContextMenu={isMacApp() ? props.onMenu : undefined}>
       <View class="min-w-0 flex-1 px-2">
         <View class="flex-row items-center gap-2">
-          <Text testID="git-diff-name" class="min-w-0 shrink font-mono text-body font-semibold line-clamp-1">{parts().name}</Text>
+          {/* Mewla for Mac (header-sheet H1b): the file's name is the diff's menu; no ⋯. */}
+          <If when={isMacApp()} else={<Text testID="git-diff-name" class="min-w-0 shrink font-mono text-body font-semibold line-clamp-1">{parts().name}</Text>}>
+            <TitleMenu testID="git-diff-more" label="Diff options" open={props.onMenu}>
+              <Text testID="git-diff-name" class="min-w-0 shrink font-mono text-body font-semibold line-clamp-1">{parts().name}</Text>
+            </TitleMenu>
+          </If>
           <If when={props.counts}>{(counts) => <Counts additions={counts().additions} deletions={counts().deletions} binary={counts().binary} />}</If>
         </View>
         <If when={parts().directory}><Text class="font-mono text-caption text-muted-foreground line-clamp-1">{parts().directory}</Text></If>
@@ -243,7 +250,7 @@ function ReaderHeader(props: {
           <IconButton testID="git-diff-previous" icon="arrow-up" label="Previous file" disabled={props.position!.index <= 0} onPress={() => props.onNavigate!("previous")} />
           <IconButton testID="git-diff-next" icon="arrow-down" label="Next file" disabled={props.position!.index >= props.position!.total - 1} onPress={() => props.onNavigate!("next")} />
         </></If>
-      <IconButton testID="git-diff-more" icon="more-horizontal" label="Diff options" onPress={props.onMenu} />
+      <If when={!isMacApp()}><IconButton testID="git-diff-more" icon="more-horizontal" label="Diff options" onPress={props.onMenu} /></If>
     </View>
   );
 }

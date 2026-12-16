@@ -561,18 +561,22 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
       closes it. The window too narrow for the pane never writes the person's
       choice, and draws no left toggle.
     - **The bar** (owner 12-16, then 12-17: `worklog/mewla-mac-redesign-1216/header-sheet.html`
-      H1b; `ui/shell/HeaderAction.tsx`). Every page's header on the Mac, in the
-      inspector and on the whole window: Back when the stack holds more, then the
-      title with the room (one "…" at most). The page's menu is its title: a
-      `TitleMenu`, the title and an 11 chevron that opens what ⋯ held (macOS's
-      title menus), and a right-click anywhere on the bar (`headerMenu`) opens the
-      same; there is no ⋯ on the bar. On the right only content actions, the
-      page's own then the shell's expand (or contract), each a 44 frame with a 28
-      well on hover and a 16 glyph in soft, none coloured, the frames touching so
-      the glyphs sit 44 apart. Then a clear gap and the pane toggle alone in the
-      window's corner, 64 from the last action's centre, its glyph 16 from the
-      window's right edge as the close button is from its left (a 44 target, soft
-      whether its pane shows or not).
+      H1b and C1; `ui/shell/HeaderAction.tsx`). Every pane's header in the Mac
+      shell (a page in the inspector or on the whole window, Brain's, Git's, a
+      diff's, Screen's): Back when the stack holds more, then the title with the
+      room (one "…" at most). The pane's menu is its title: a `TitleMenu`, the
+      title and an 11 chevron (macOS's title menus), and a right-click anywhere on
+      the bar (`headerMenu`) opens the same. There is no ⋯ anywhere in the Mac
+      shell. An inspector page's menu starts with Show on Whole Window (⌥⌘↩), or
+      on the whole window Back to Inspector (Esc): no expand button
+      (`shellMenuItems`). On the right at most one content action (a Session's
+      chat or terminal, a file's Download; a Work has none), a 44 frame with a 28
+      well on hover; then a clear gap and the pane toggle alone in the window's
+      corner, 64 from the action's centre, its glyph 16 from the window's right
+      edge as the close button is from its left. The action and the toggle are
+      one family (`pane-terminal`, `pane-chat`, `pane-download`, `sidebar-right`;
+      `pane-expand`/`pane-contract` for a page without a menu): the toggle's box
+      (18.5 × 15.5, radius 3.5, stroke 1.5) with the mark inside, 16, in soft.
       - A Session: its state as a 15 mark before the title instead of the
         agent's glyph (`sessionMark`: `running` turning, Needs you and Failed in
         seal, `waiting` breathing once, `check-circle`, `cloud-offline`, a faint

@@ -32,7 +32,7 @@ import { inFront } from "../../kit/inFront";
 import type { PageNav } from "../routes";
 import { agentDisplays, displayOfWorker } from "../../screenfloat/agentDisplays";
 import { canShowFullSize, modifiersFor, needsSoftKeyboard, RemoteSession, RemoteView } from "./RemoteView";
-import { createStage, StageBarEnd, StageBody, StageChip, StageTabs } from "./Stage";
+import { createStage, ScreenMenuChevron, StageBarEnd, StageBody, StageChip, StageMenu, StageTabs } from "./Stage";
 import { withoutSessionId } from "../../../core/sessions/listRow";
 import { isMacApp } from "../../mac/local";
 import { openPermissions } from "../../permissions/jump";
@@ -450,8 +450,13 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
           <Text class="text-body">{n === 1 ? "Agent's browser window" : `Agents' browser windows (${n})`}</Text>
         </MenuItem></If>,
     );
-  const optionsMenu = (testID: string) => (
-    <Menu trigger={<View testID={testID} accessibilityLabel="Screen options" role="button" class="size-11 items-center justify-center rounded-full active:bg-white/15"><Icon name="more-horizontal" size={20} tone="onBlack" /></View>} popupClass={menuPopup()} backdropClass={MENU_BACKDROP}>
+  // Mewla for Mac (owner 12-17, header-sheet H1b): the menu's trigger is the chevron after the bar's title, and the bar's
+  // right-click opens it too (`macMenuOpen`); no ⋯.
+  const macBar = isMacApp();
+  const macMenuOpen = signal(false);
+  const optionsMenu = (testID: string, chevron = false) => (
+    <Menu trigger={chevron ? <ScreenMenuChevron testID={testID} /> : <View testID={testID} accessibilityLabel="Screen options" role="button" class="size-11 items-center justify-center rounded-full active:bg-white/15"><Icon name="more-horizontal" size={20} tone="onBlack" /></View>}
+      {...(chevron ? { open: macMenuOpen(), onOpenChange: ({ open }: { open: boolean }) => macMenuOpen.set(open) } : {})} popupClass={menuPopup()} backdropClass={MENU_BACKDROP}>
       <View class="px-4 pb-1 pt-2"><Text class="text-caption font-semibold text-muted-foreground line-clamp-1">{title()}</Text></View>
       {agentWindowsItem()}
       {keyed(menuKind, (kind) =>
@@ -587,6 +592,12 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
       {keyed(headerKind, (kind) =>
         <If when={kind === "linux"} else={<Text role="header" class="min-w-0 shrink text-title font-bold text-white line-clamp-1">{title()}</Text>}><If when={wide() || platform.desktop} else={<StageChip stage={stage} />}><StageTabs stage={stage} /></If></If>,
       )}
+      <If when={macBar}>{keyed(headerKind, (kind) =>
+        <If when={kind === "own"} else={<If when={kind === "linux"}><StageMenu stage={stage} serverName={title()} menuItems={phoneItem()} hasMenuItems={phoneOn} ownScreen={ownScreenEntry()}
+              trigger={<ScreenMenuChevron testID="screen-options" />} open={macMenuOpen} onOpenChange={(open) => macMenuOpen.set(open)} /></If>}>
+          {optionsMenu("screen-options", true)}
+        </If>,
+      )}</If>
     </View>
   );
   const titleRow = () => <View class="min-w-0 flex-1 flex-row items-center gap-1">{pageTitle()}{headerRight()}</View>;
@@ -594,12 +605,12 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
   const headerRight = () => (
     <View class="min-w-0 shrink flex-row items-center gap-1">
       {keyed(headerKind, (kind) =>
-      <If when={kind === "own"} else={<If when={kind === "linux"}><StageBarEnd stage={stage} platform={status()?.platform} serverName={title()} menuItems={phoneItem()} hasMenuItems={phoneOn} ownScreen={ownScreenEntry()} /></If>}><>
+      <If when={kind === "own"} else={<If when={kind === "linux"}><StageBarEnd stage={stage} platform={status()?.platform} serverName={title()} menuItems={phoneItem()} hasMenuItems={phoneOn} ownScreen={ownScreenEntry()} menu={!macBar} /></If>}><>
           {keyed(noteTitle, (note) => (<If when={note}>{(note) => <Text testID="screen-slow-note" class="text-caption text-white/70">{note()}</Text>}</If>))}
           {indicator()}
           {keyboardButton()}
           {watchStop()}
-          {optionsMenu("screen-options")}
+          <If when={!macBar}>{optionsMenu("screen-options")}</If>
         </></If>,
           )}
     </View>
@@ -613,7 +624,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
       headerVisible={!fullBleed()}
       // Black in both themes, like the picture viewer (SPEC §15 Full-screen remote).
       headerClass="bg-black text-white tint-white"
-      header={<If when={!mobile}><BlackHeader title={displaysPage() ? "Screen" : title()} titleView={pageTitle()} right={headerRight()} /></If>}
+      header={<If when={!mobile}><BlackHeader title={displaysPage() ? "Screen" : title()} titleView={pageTitle()} right={headerRight()} onMenu={macBar ? () => macMenuOpen.set(true) : undefined} /></If>}
       // On a phone one row holds the title and the controls, as wide as the bar (as a Session's header does).
       {...(mobile ? { headerTitle: titleRow() } : {})}
       statusBar={{ hidden: fullBleed(), foreground: "light" }}
@@ -732,7 +743,7 @@ function RailButton(props: { icon: IconName; label: string; tone?: "seal"; disab
 }
 
 /** The desktops' and the web's top bar on black: Back, the computer, the controls (a phone's system header is made black instead). */
-function BlackHeader(props: { title: string; titleView?: JSX.Element; right: JSX.Element }) {
+function BlackHeader(props: { title: string; titleView?: JSX.Element; right: JSX.Element; onMenu?: () => void }) {
   const stack = PageStack();
   // The left pane's toggle over its start while the pane is hidden (ui/shell/PaneToggles.tsx).
   const pad = () => {
@@ -740,7 +751,7 @@ function BlackHeader(props: { title: string; titleView?: JSX.Element; right: JSX
     return room && (room.left || room.right) ? { paddingLeft: 16 + room.left, paddingRight: 16 + room.right } : undefined;
   };
   return (
-    <View testID="page-header" class="h-[52px] flex-row items-center gap-2 bg-black px-4" style={pad()}>
+    <View testID="page-header" class="h-[52px] flex-row items-center gap-2 bg-black px-4" style={pad()} onContextMenu={props.onMenu}>
       <If when={stack.canGoBack()}><Button hitSlop={2} testID="page-back" accessibilityLabel="Back" onPress={stack.back} class="size-10 items-center justify-center rounded-full hover:bg-white/15">
           <Icon name="chevron-left" size={20} tone="onBlack" />
         </Button></If>

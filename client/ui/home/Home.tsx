@@ -47,6 +47,7 @@ import { Icon } from "../kit/Icon";
 import { linkHooks } from "../kit/wait";
 import { openCatPage } from "../update/hint";
 import { HomeCat } from "./Cat";
+import { TitleMenu } from "../shell/HeaderAction";
 import { isMacApp } from "../mac/app";
 import { MacNoAgent } from "../mac/NoAgent";
 import { MacReady } from "../mac/Ready";
@@ -343,31 +344,34 @@ function HomeHeader() {
 
 /**
  * Mewla for Mac's header in one column (m-ready, m-perm, m-noagent, w-small; win.css `.rh`): 46 high, after the
- * traffic lights (84), the 32 pet and "Brain" over this Mac's name, then the state in words (13/600, its 7 pt dot,
- * no pill) and a 28 ⋯. The cat opens the computer page, the words the tray, ⋯ Brain's menu.
+ * traffic lights (84), the 32 pet and "Brain" over this Mac's name with the title menu's chevron, then the state in
+ * words (13/600, its 7 pt dot, no pill). The cat opens the computer page, the words the tray, the title Brain's menu.
  */
 function MacColumnHeader() {
   const head = headerSize();
   return (
-    <View testID="home-header" class="bg-background pr-3" style={{ paddingLeft: macLightsRow() > 0 ? 84 : 18, paddingTop: homeHeaderInset() }}>
+    <View testID="home-header" class="bg-background pr-3" style={{ paddingLeft: macLightsRow() > 0 ? 84 : 18, paddingTop: homeHeaderInset() }}
+      onContextMenu={() => menuOpen.set(true)}>
       <View class="h-[46px] flex-row items-center gap-2.5">
         {/* While Brain wakes (m-waking) the row says only "Brain": the cat and the words are the page's. */}
         <If when={surface() !== "waking"} else={<Text role="header" class="text-mac-row font-semibold">Brain</Text>}><>
+        {/* The cat opens the computer page; "Brain" and the computer's name are Brain's menu (header-sheet H1b), as is the row's
+            right-click; no ⋯. */}
         <Button testID="home-cat" accessibilityLabel={`Computer, ${current()?.name ?? ""}`} onPress={() => openPage({ name: "computer" })}
-          class="min-w-0 shrink flex-row items-center gap-2 active:opacity-70">
+          class="shrink-0 active:opacity-70">
           <HomeCat size={32} box={32} dot={false} />
-          <View class="min-w-0 shrink justify-center">
-            <Text role="header" class="text-mac-row font-semibold line-clamp-1">Brain</Text>
-            <If when={current()?.name}><Text testID="home-computer" class="text-mac-sub text-muted-foreground line-clamp-1">{current()!.name}</Text></If>
-          </View>
         </Button>
+        <View class="min-w-0 shrink">
+          <TitleMenu ref={menuAnchor.ref} testID="brain-menu" label="Brain's menu" open={() => menuOpen.set(true)} held={menuOpen()}>
+            <View class="min-w-0 shrink justify-center">
+              <Text role="header" class="text-mac-row font-semibold line-clamp-1">Brain</Text>
+              <If when={current()?.name}><Text testID="home-computer" class="text-mac-sub text-muted-foreground line-clamp-1">{current()!.name}</Text></If>
+            </View>
+          </TitleMenu>
+        </View>
         <View class="flex-1" />
         <UpdateButton />
         <View class="shrink-0"><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} capsule={{ short: () => false }} /></View>
-        <Button hitSlop={8} ref={menuAnchor.ref} testID="brain-menu" accessibilityLabel="Brain's menu" onPress={() => menuOpen.set(true)}
-          class="size-7 items-center justify-center rounded-lg hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
-          <Icon name="more-horizontal" size={head.actionIcon} tone="soft" />
-        </Button>
         </></If>
       </View>
     </View>
@@ -376,6 +380,7 @@ function MacColumnHeader() {
 
 function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize> }) {
   const mac = props.mac;
+  const macApp = isMacApp();
   const head = props.head;
   // The pane toggles over the window's top bar (a desktop window, ui/shell/PaneToggles.tsx): the row gives way where it
   // reaches them (the Mac's header runs the stack's whole width; the browser's sits in the thread's column).
@@ -388,7 +393,8 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
     return room.left || room.right ? { paddingLeft: base.left + room.left, paddingRight: base.right + room.right } : {};
   };
   return (
-    <View testID="home-header" class={`bg-background ${mac ? "pl-[18px] pr-3" : wide() ? "px-4" : "px-2"}`} style={{ paddingTop: homeHeaderInset(), ...pad() }}>
+    <View testID="home-header" class={`bg-background ${mac ? "pl-[18px] pr-3" : wide() ? "px-4" : "px-2"}`} style={{ paddingTop: homeHeaderInset(), ...pad() }}
+      onContextMenu={macApp ? () => menuOpen.set(true) : undefined}>
       {/* The tray hangs from this row's bottom (HOME_HEADER_HEIGHT). */}
       <View class="flex-row items-center gap-1" style={{ height: mac ? 46 : HOME_HEADER_HEIGHT }}>
         <If when={wide()} else={<Button testID="home-cat" accessibilityLabel={`Computer, ${current()?.name ?? ""}`}
@@ -401,17 +407,22 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
                   <Icon name="chevron-down" size={14} tone="faint" />
                 </View></If>
             </View>
-          </Button>}><View class="min-w-0 shrink-0 justify-center pr-1">
+          </Button>}><If when={macApp} else={<View class="min-w-0 shrink-0 justify-center pr-1">
             <Text role="header" class={mac ? head.title : "text-title font-bold tracking-title"}>Brain</Text>
-          </View></If>
+          </View>}>
+            {/* Mewla for Mac (owner 12-17, header-sheet H1b): Brain's menu is its title's, and the row's right-click; no ⋯. */}
+            <TitleMenu ref={menuAnchor.ref} testID="brain-menu" label="Brain's menu" open={() => menuOpen.set(true)} held={menuOpen()}>
+              <Text role="header" class={head.title}>Brain</Text>
+            </TitleMenu>
+          </If></If>
         <If when={!wide()}><View class="min-w-0 shrink"><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} /></View></If>
         <View class="flex-1" />
         {/* The left pane hidden: the Update button (and a test copy's badge) it holds wait here. */}
         <If when={wide() && !leftShown()}><DevBadge /><UpdateButton /></If>
-        <Button ref={menuAnchor.ref} testID="brain-menu" accessibilityLabel="Brain's menu" onPress={() => menuOpen.set(true)}
+        <If when={!(macApp && wide())}><Button ref={menuAnchor.ref} testID="brain-menu" accessibilityLabel="Brain's menu" onPress={() => menuOpen.set(true)}
           class={`${mac ? "size-7" : "size-11"} items-center justify-center rounded-full hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
           <Icon name="more-horizontal" size={mac ? 16 : 22} tone="ink" />
-        </Button>
+        </Button></If>
       </View>
     </View>
   );

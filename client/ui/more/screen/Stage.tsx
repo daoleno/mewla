@@ -339,7 +339,7 @@ function StageSwitch(props: { stage: Stage }) {
 }
 
 /** The stage bar's end: the page's host (in ⋯ on a phone, where the bar has no room for it), the keyboard, Stop, and ⋯. */
-export function StageBarEnd(props: { stage: Stage; platform?: string; serverName?: string; menuItems?: JSX.Element; hasMenuItems?: () => boolean; ownScreen?: { title: string; open: () => void } }) {
+export function StageBarEnd(props: { stage: Stage; platform?: string; serverName?: string; menuItems?: JSX.Element; hasMenuItems?: () => boolean; ownScreen?: { title: string; open: () => void }; menu?: boolean }) {
   const stage = props.stage;
   return (
     <View class="min-w-0 shrink flex-row items-center gap-1">
@@ -349,9 +349,22 @@ export function StageBarEnd(props: { stage: Stage; platform?: string; serverName
           <Icon name="keyboard" size={20} tone={stage.typing() ? "onBlack" : "onBlackSoft"} />
         </Button></If>
       <StageSwitch stage={stage} />
-      {/* ⋯ only while it has something in it: an agent shown, the computer's own screen, the Phone row. */}
+      <If when={props.menu !== false}><StageMenu stage={stage} serverName={props.serverName} menuItems={props.menuItems} hasMenuItems={props.hasMenuItems} ownScreen={props.ownScreen}
+        trigger={<View testID="screen-options" accessibilityLabel="Screen options" role="button" class="size-11 items-center justify-center rounded-full active:bg-white/15"><Icon name="more-horizontal" size={20} tone="onBlack" /></View>} /></If>
+    </View>
+  );
+}
+
+/**
+ * The stage's menu (Fit, Show on, Full size, Reconnect, the computer's own screen, the page's rows), only while it has
+ * something in it: an agent shown, the computer's own screen, the Phone row. Its trigger is ⋯ in the bar's end, or on
+ * Mewla for Mac the chevron after the bar's title (header-sheet H1b), opened by the bar's right-click too (`open`).
+ */
+export function StageMenu(props: { stage: Stage; serverName?: string; menuItems?: JSX.Element; hasMenuItems?: () => boolean; ownScreen?: { title: string; open: () => void }; trigger: JSX.Element; open?: () => boolean; onOpenChange?: (open: boolean) => void }) {
+  const stage = props.stage;
+  return (
       <View style={{ display: stage.current() || props.ownScreen || props.hasMenuItems?.() ? "flex" : "none", flexDirection: "row" }}>
-      <Menu trigger={<View testID="screen-options" accessibilityLabel="Screen options" role="button" class="size-11 items-center justify-center rounded-full active:bg-white/15"><Icon name="more-horizontal" size={20} tone="onBlack" /></View>}
+      <Menu trigger={props.trigger} open={props.open ? props.open() : undefined} onOpenChange={props.onOpenChange ? ({ open }) => props.onOpenChange!(open) : undefined}
         popupClass={`rounded-(--radius-menu) bg-popover p-1.5 shadow-float ${wide() ? "w-[288px]" : ""}`} backdropClass="bg-scrim">
         <If when={stage.current()}>{(agent) => <View class="px-4 pb-1 pt-2"><Text class="text-caption font-semibold text-muted-foreground line-clamp-1">{agent().name}{!(wide() || platform.desktop) && stage.host() ? ` · ${stage.host()}` : ""}</Text></View>}</If>
         <If when={stage.live()}><MenuItem testID="stage-fit" onSelect={() => stage.session()?.fitView()} class={ITEM}><Text class="text-body">Fit</Text></MenuItem></If>
@@ -363,6 +376,14 @@ export function StageBarEnd(props: { stage: Stage; platform?: string; serverName
         {props.menuItems ?? null}
       </Menu>
       </View>
+  );
+}
+
+/** Mewla for Mac's Screen bar: the chevron after its title that opens its menu (no ⋯; header-sheet H1b). */
+export function ScreenMenuChevron(props: { testID: string }) {
+  return (
+    <View testID={props.testID} accessibilityLabel="Screen options" role="button" class="ml-1 size-7 items-center justify-center rounded-md hover:bg-white/15 active:bg-white/15">
+      <Icon name="chevron-down" size={12} tone="onBlack" />
     </View>
   );
 }

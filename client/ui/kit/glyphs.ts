@@ -151,6 +151,11 @@ function rays(cx: number, cy: number, from: number, to: number): string[] {
 
 const HOLE = 0.8;
 const RING = circle(12, 12, 9.25);
+/**
+ * The pane toggles' box: Mewla for Mac's bar draws every action in it (owner 12-17, header-sheet C1), one family with
+ * the toggle — the same box, radius 3.5, stroke 1.5 — and its mark inside at radius-1 joins.
+ */
+const PANE = box(2.75, 4.25, 18.5, 15.5, 3.5);
 /** A speaker: a short box opening into a cone, every corner eased. */
 const SPEAKER = soft(
   [
@@ -549,6 +554,8 @@ export const MEWLA_GLYPHS = {
     strokes: [circle(6.25, 6.5, 2.75), circle(6.25, 17.5, 2.75), "M8.6,8.05L20.25,17", "M8.6,15.95L20.25,7"],
   },
   desktop: { strokes: [box(2.75, 3.5, 18.5, 13, 3.25), "M12,16.5V20.5", "M8,20.75H16"] },
+  /** A page of changes, ± inside: a Session's Git button. The terminal's box family (radius 4), upright. */
+  diff: { strokes: [box(4.25, 2.75, 15.5, 18.5, 4), "M12,6.75V11.75", "M9.5,9.25H14.5", "M9.5,16H14.5"] },
   document: {
     strokes: [
       "M13.75,2.75H8.25a4,4 0 0 0 -4,4v10.5a4,4 0 0 0 4,4h7.5a4,4 0 0 0 4,-4V8.75Z",
@@ -1114,8 +1121,18 @@ export const MEWLA_GLYPHS = {
     ],
   },
   // A window with its left or right pane marked off: the pane toggles (the desktop's toolbar sidebar button).
-  "sidebar-left": { strokes: [box(2.75, 4.25, 18.5, 15.5, 3.5), "M9.25,4.5V19.5"] },
-  "sidebar-right": { strokes: [box(2.75, 4.25, 18.5, 15.5, 3.5), "M14.75,4.5V19.5"] },
+  "sidebar-left": { strokes: [PANE, "M9.25,4.5V19.5"] },
+  "sidebar-right": { strokes: [PANE, "M14.75,4.5V19.5"] },
+  /** Mewla for Mac's bar, in the toggle's box: a Session's terminal (a prompt and its cursor). */
+  "pane-terminal": { strokes: [PANE, soft([[7.5, 9.5], [10, 12], [7.5, 14.5]], 1), "M12.25,14.5H16.5"] },
+  /** Mewla for Mac's bar, in the toggle's box: a Session's chat (its lines of text). */
+  "pane-chat": { strokes: [PANE, "M7.25,9.75H16.75", "M7.25,13.5H13.25"] },
+  /** Mewla for Mac's bar, in the toggle's box: onto the whole window (two corners drawn out). */
+  "pane-expand": { strokes: [PANE, soft([[13, 8.25], [16.25, 8.25], [16.25, 11.5]], 1), "M15.9,8.6L12.75,11.75", soft([[11, 15.75], [7.75, 15.75], [7.75, 12.5]], 1), "M8.1,15.4L11.25,12.25"] },
+  /** Mewla for Mac's bar, in the toggle's box: back beside the thread (two corners drawn in). */
+  "pane-contract": { strokes: [PANE, soft([[12.75, 7.75], [12.75, 11.25], [16.25, 11.25]], 1), "M13.1,10.9L16.25,7.75", soft([[11.25, 16.25], [11.25, 12.75], [7.75, 12.75]], 1), "M10.9,13.1L7.75,16.25"] },
+  /** Mewla for Mac's bar, in the toggle's box: a file's Download. */
+  "pane-download": { strokes: [PANE, "M12,7.75V14", soft([[9.25, 11.5], [12, 14.25], [14.75, 11.5]], 1)] },
   // A Skill is a written procedure an agent follows: a recipe card, its
   // first step ticked off and two to go.
   skills: {

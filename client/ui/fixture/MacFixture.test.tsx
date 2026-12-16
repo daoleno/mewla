@@ -75,7 +75,7 @@ describe("the Mac fixture", () => {
     for (const gone of ["page-close", "session-project", "session-git", "session-attach"]) expect(app.shows(`id:beside-pane >> id:${gone}`)).toBe(false);
     // Who runs it and where are the mark's label (no second line on the Mac's bar).
     expect(app.shows("id:beside-pane >> id:page-header >> label:Running · Claude Code · atlas-api")).toBe(true);
-    barPitch(app, ["session-mode", "page-enlarge"]);
+    barPitch(app, ["session-mode"]);
     // No ⋯ on the bar: the title opens the Session's menu, and so does a right-click on the bar.
     const menuTitle = app.layout("id:beside-pane >> id:session-menu")!;
     expect(menuTitle.x + menuTitle.width).toBeLessThan(app.layout("id:beside-pane >> id:session-mode")!.x);
@@ -87,21 +87,29 @@ describe("the Mac fixture", () => {
     await app.waitFor("id:session-menu-popover", { timeout: 5_000 });
     await app.keyboard.press("escape");
     await app.waitFor("id:session-menu-popover", { state: "gone", timeout: 5_000 });
-    // ⤢ puts it on the whole window; contract brings it back beside the thread.
-    await app.press("id:beside-pane >> id:page-enlarge");
+    // The title menu's first row puts it on the whole window (header-sheet C1: no expand on the bar); there its first
+    // row brings it back beside the thread.
+    expect(app.shows("id:beside-pane >> id:page-enlarge")).toBe(false);
+    await app.press("id:beside-pane >> id:session-menu");
+    await app.waitFor("text:Show on Whole Window", { timeout: 5_000 });
+    await app.press("text:Show on Whole Window");
     await app.waitUntil(() => !app.shows("id:beside-pane"), { timeout: 5_000 });
     expect(app.shows("id:session-state")).toBe(true);
-    await app.press("id:page-restore");
+    expect(app.shows("id:page-restore")).toBe(false);
+    await app.press("id:session-menu");
+    await app.waitFor("text:Back to Inspector", { timeout: 5_000 });
+    await app.press("text:Back to Inspector");
     await app.waitFor("id:beside-pane >> id:session-state", { timeout: 5_000 });
     // A window too narrow for three columns: the inspector floats over the thread's right side.
     await app.setViewport(1100, 800);
     await app.waitUntil(() => app.layout("id:beside-pane")?.width === 440, { timeout: 5_000 });
-    // Floating, the bar keeps its pitch up to the toggle; a Work in it has its expand, its title as its menu (it waits on a slip), no ×.
-    barPitch(app, ["session-mode", "page-enlarge"]);
+    // Floating, the bar keeps its pitch up to the toggle; a Work in it has its title as its menu, no ×.
+    barPitch(app, ["session-mode"]);
     await app.press("id:left-pane >> text:Docs refresh");
     await app.waitFor("id:beside-pane >> id:work-detail", { timeout: 5_000 });
     expect(app.shows("id:beside-pane >> id:page-close")).toBe(false);
-    barPitch(app, ["page-enlarge"]);
+    // A Work has no content action: the toggle alone on its right; its title is its menu.
+    expect(app.shows("id:beside-pane >> id:page-enlarge")).toBe(false);
     expect(app.shows("id:beside-pane >> id:page-header >> id:work-menu")).toBe(true);
     await app.setViewport(2560, 1415);
     await app.waitFor("id:beside-pane >> id:work-detail");

@@ -102,6 +102,11 @@ import i_navigate from "./svg/navigate.svg";
 import i_notifications_off from "./svg/notifications-off.svg";
 import i_open_external from "./svg/open-external.svg";
 import i_options from "./svg/options.svg";
+import i_pane_chat from "./svg/pane-chat.svg";
+import i_pane_contract from "./svg/pane-contract.svg";
+import i_pane_download from "./svg/pane-download.svg";
+import i_pane_expand from "./svg/pane-expand.svg";
+import i_pane_terminal from "./svg/pane-terminal.svg";
 import i_paper_plane from "./svg/paper-plane.svg";
 import i_pause from "./svg/pause.svg";
 import i_pause_circle from "./svg/pause-circle.svg";
@@ -261,6 +266,11 @@ export const ICON_ASSETS = {
   "notifications-off": i_notifications_off,
   "open-external": i_open_external,
   "options": i_options,
+  "pane-chat": i_pane_chat,
+  "pane-contract": i_pane_contract,
+  "pane-download": i_pane_download,
+  "pane-expand": i_pane_expand,
+  "pane-terminal": i_pane_terminal,
   "paper-plane": i_paper_plane,
   "pause": i_pause,
   "pause-circle": i_pause_circle,

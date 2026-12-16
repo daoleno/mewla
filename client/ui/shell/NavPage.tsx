@@ -297,8 +297,9 @@ function PageHeader(props: {
               toggle alone in the window's corner, the inspector's one close (⌥⌘0): no × beside it. */}
           <View testID="page-actions" class="flex-row items-center">
             {props.right ?? null}
-            <If when={props.restore()}><HeaderAction testID="page-restore" label="Back to the inspector" icon="contract" tip={`Back to the inspector  ${shortcutHint("Esc")}`} onPress={() => props.restore()?.()} /></If>
-            <If when={props.enlarge()}><HeaderAction testID="page-enlarge" label="Show on the whole window" icon="expand" tip={`Show on the whole window  ${shortcutHint(keymap.label(ENLARGE_KEY))}`} onPress={() => props.enlarge()?.()} /></If>
+            {/* A page with a menu has these as its first rows (header-sheet C1: shellMenuItems); one without keeps them here. */}
+            <If when={!props.menu && props.restore()}><HeaderAction testID="page-restore" label="Back to the inspector" icon="pane-contract" tip={`Back to the inspector  ${shortcutHint("Esc")}`} onPress={() => props.restore()?.()} /></If>
+            <If when={!props.menu && props.enlarge()}><HeaderAction testID="page-enlarge" label="Show on the whole window" icon="pane-expand" tip={`Show on the whole window  ${shortcutHint(keymap.label(ENLARGE_KEY))}`} onPress={() => props.enlarge()?.()} /></If>
             <If when={props.close() && !inspector()}><HeaderAction testID="page-close" label="Close" icon="close" onPress={() => props.close()?.()} /></If>
           </View>
         </If>

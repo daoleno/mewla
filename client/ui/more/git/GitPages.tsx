@@ -30,6 +30,8 @@ import { Counts, Current, FileName, FlashLine, IconButton, RefChips, StatusTile 
 import type { GitPage } from "./routes";
 import { BranchSheet, CommitSheet } from "./sheets";
 import { copyText, gitReview, say, type GitReview } from "./state";
+import { TitleMenu } from "../../shell/HeaderAction";
+import { isMacApp } from "../../mac/app";
 import { showAlert } from "../../shell/alert";
 import { bottomBarInset } from "../../shell/below";
 
@@ -240,7 +242,15 @@ function ReviewPage(props: { review: GitReview; title?: string; nav: PageNav }) 
       testID="git-page"
       capsuleUnder
       column={wide() ? "full" : "page"}
-      headerRight={headerRight}
+      // Mewla for Mac (owner 12-17, header-sheet H1b): the Git options are its title's menu and the bar's right-click; no ⋯.
+      {...(isMacApp() ? {
+        headerTitle: (
+          <TitleMenu ref={moreAnchor.ref} testID="git-more" label="Git options" open={() => void overflowMenu(review, props.nav, moreAnchor.node(), untracked(tab))}>
+            <Text role="header" class="min-w-0 shrink text-[13.5px] font-semibold leading-[18px] text-foreground line-clamp-1">{title()}</Text>
+          </TitleMenu>
+        ),
+        headerMenu: () => void overflowMenu(review, props.nav, moreAnchor.node(), untracked(tab)),
+      } : { headerRight })}
       rail={[{ id: "git-more", icon: "more-horizontal", label: "Git options", onPress: () => void overflowMenu(review, props.nav, moreAnchor.node(), untracked(tab)), ref: moreAnchor.ref }]}
       popOnBack={!review.searchOpen()}
       onBackPress={() => {
