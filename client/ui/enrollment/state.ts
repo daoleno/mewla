@@ -6,16 +6,23 @@ import { forgetOwnEnrollment, ownEnrollmentRequest } from "./ownRequest";
 /** The current computer's requests from new devices, newest last; cleared on a switch or a disconnect. */
 const requests = signal<PendingEnrollment[]>([]);
 
-let refreshingFor: string | null = null;
+let inFlight: { serverId: string; again: boolean } | null = null;
 function refresh(): void {
   const server = untracked(current);
-  if (!server || refreshingFor === server.id) return;
-  refreshingFor = server.id;
+  if (!server) return;
+  if (inFlight?.serverId === server.id) {
+    inFlight.again = true;
+    return;
+  }
+  const entry = { serverId: server.id, again: false };
+  inFlight = entry;
   void pendingEnrollments(server)
-    .then((pending) => untracked(current)?.id === server.id && requests.set(pending))
+    .then((pending) => inFlight === entry && untracked(current)?.id === server.id && requests.set(pending))
     .catch(() => {})
     .finally(() => {
-      if (refreshingFor === server.id) refreshingFor = null;
+      if (inFlight !== entry) return;
+      inFlight = null;
+      if (entry.again && untracked(current)?.id === server.id) refresh();
     });
 }
 
@@ -39,6 +46,7 @@ onTransport((transport) => {
   return () => {
     stops.forEach((stop) => stop());
     clearInterval(timer);
+    inFlight = null;
     requests.set([]);
   };
 });

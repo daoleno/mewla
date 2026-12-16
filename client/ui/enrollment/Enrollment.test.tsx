@@ -90,7 +90,7 @@ describe("a new device asks to be let in", () => {
     await app.waitFor("id:browser-join", { state: "gone", timeout: 10_000 });
   }, 20_000);
 
-  test("deduplicates concurrent pending enrollment refreshes on reconnect and foreground", async () => {
+  test("collapses overlapping pending enrollment refreshes into a single follow-up request", async () => {
     let pendingCalls = 0;
     const app = await open(APP, {
       host: phoneHost({ brain: {} }),
@@ -105,12 +105,51 @@ describe("a new device asks to be let in", () => {
         },
       },
     });
+    // Wait for initial connect/active refresh cycle to settle.
+    await app.wait(700);
+    pendingCalls = 0;
+
+    // A burst of overlapping triggers sends one request immediately and queues at most one follow-up.
+    await app.setLifecycle("background");
+    await app.setLifecycle("active");
+    await app.setLifecycle("background");
+    await app.setLifecycle("active");
     await app.setLifecycle("background");
     await app.setLifecycle("active");
     expect(pendingCalls).toBe(1);
+
     await app.wait(400);
+    expect(pendingCalls).toBe(2);
+
+    // Once the follow-up settles, no extra refresh fires until the next trigger.
+    await app.wait(400);
+    expect(pendingCalls).toBe(2);
+
     await app.setLifecycle("background");
     await app.setLifecycle("active");
-    expect(pendingCalls).toBe(2);
+    expect(pendingCalls).toBe(3);
+  }, 20_000);
+
+  test("a reconnect after an in-flight refresh still reads a request that came in while the socket was down", async () => {
+    let asked = false;
+    let delay = 0;
+    const app = await open(APP, {
+      host: phoneHost({ brain: {} }),
+      storage: paired,
+      platform: "android",
+      network: {
+        ...expoTokenService,
+        "GET http://127.0.0.1:1/enrollment/pending": () => ({ status: 200, delay, body: { requests: asked ? [request] : [] } }),
+      },
+    });
+    await app.wait(500);
+    delay = 3000; // the resume refresh is slow and answers "none"
+    await app.setLifecycle("background");
+    await app.setLifecycle("active");
+    asked = true; // a device asks while the socket is down
+    delay = 2500;
+    await app.host.send("app.daemonDrop"); // the socket reconnects about 1 s later
+    await app.wait(7000);
+    expect(app.shows("id:enrollment-approval")).toBe(true);
   }, 20_000);
 });
