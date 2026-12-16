@@ -21,6 +21,13 @@ import { density, headerSize } from "../kit/density";
 import { macLightsRow } from "../mac/local";
 import { UpdateButton } from "../update/UpdateButton";
 import { lightsLead } from "../../core/mac/frame";
+import { afterLights, STRIP, stripCorner } from "../../core/mac/strip";
+
+/**
+ * Where a Mac pane's header row starts: the pane's content inset (a Session's chat, a Work, a list page's column: 16),
+ * so the title stands over the content's edge (client/DESIGN.md "The strip").
+ */
+export const PANE_INSET = 16;
 
 /** The stack a page is on, for its header's Back (the shell provides it per page). */
 /**
@@ -253,7 +260,7 @@ function PageHeader(props: {
   // The pane toggles drawn over this header (a desktop window): its row gives way where it reaches them.
   const pad = () => {
     if (!props.edge) return undefined;
-    const room = paneRowInsets(props.edge, props.width(), macBar ? { left: 18, right: 12, inside: false } : { left: 16, right: 16, inside: false });
+    const room = paneRowInsets(props.edge, props.width(), macBar ? { left: PANE_INSET, right: stripCorner(), inside: false } : { left: 16, right: 16, inside: false });
     return room.left || room.right ? { paddingLeft: room.left, paddingRight: room.right } : undefined;
   };
   // The Update button waits in the left pane; while the pane is hidden (or not there) it is the main stack's header's.
@@ -263,11 +270,13 @@ function PageHeader(props: {
   const lights = () => lightsLead(wide(), macLightsRow()) > 0;
   return (
     // No hairline under the bar on a phone, a tablet or the web (the mock; in dark the border showed where light's did
-    // not, craft V11); the Mac's window keeps its toolbar separator.
-    <View testID="page-header" class={`justify-center bg-background ${macBar ? "border-b border-border " : ""}${size.bar}`}
+    // not, craft V11); on the Mac the strip's one hairline, at the same height under every pane (client/DESIGN.md "The
+    // strip"). The row starts at the pane's content inset and ends a corner from the window's edge.
+    <View testID="page-header" class={`justify-center bg-background ${macBar ? "border-b-[0.5px] border-border " : ""}${size.bar}`}
+      style={macBar ? { height: STRIP.height, paddingLeft: PANE_INSET, paddingRight: stripCorner() } : undefined}
       onContextMenu={mac && props.menu ? () => props.menu?.() : undefined}>
       <View class="w-full flex-row items-center gap-2 self-center" style={{ maxWidth: props.width() ?? undefined, ...pad() }}>
-        <If when={lights()}><View testID="page-header-lights" style={{ width: 58 }} /></If>
+        <If when={lights()}><View testID="page-header-lights" style={{ width: afterLights() - PANE_INSET }} /></If>
         <If when={props.canGoBack()}><Button testID="page-back" accessibilityLabel={props.mark()?.label ?? "Back"} onPress={props.back} class={`group ${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
             <Icon name="chevron-left" size={size.backIcon} tone="ink" />
             <If when={props.mark()}><MarkDot tone={props.mark()!.tone} /></If>
@@ -295,7 +304,7 @@ function PageHeader(props: {
               content actions, then the shell's one (onto the whole window, or back to the inspector), each a 44 frame with no gap,
               so the glyphs sit 44 apart; its menu is on its title and a right-click, never a ⋯ here. A clear gap, then the pane
               toggle alone in the window's corner, the inspector's one close (⌥⌘0): no × beside it. */}
-          <View testID="page-actions" class="flex-row items-center">
+          <View testID="page-actions" class="flex-row items-center" style={{ gap: STRIP.gap }}>
             {props.right ?? null}
             {/* A page with a menu has these as its first rows (header-sheet C1: shellMenuItems); one without keeps them here. */}
             <If when={!props.menu && props.restore()}><HeaderAction testID="page-restore" label="Back to the inspector" icon="pane-contract" tip={`Back to the inspector  ${shortcutHint("Esc")}`} onPress={() => props.restore()?.()} /></If>

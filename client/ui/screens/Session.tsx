@@ -26,7 +26,7 @@ import { sessionRowModel } from "../../core/sessions/listRow";
 import { sessionSkillsPage } from "../../core/extensions/agentExtensionsModel";
 import { makeSessionKey } from "../../core/sessions/sessionKeys";
 import { presentWorker } from "../../core/sessions/workerPresentation";
-import { sessionMark, sessionStateWord, type SessionMark } from "../../core/sessions/workerStatusPresentation";
+import { sessionStateWord } from "../../core/sessions/workerStatusPresentation";
 import { resolveComposerModelControl, runtimeSwitchNote } from "../../core/session/sessionModelHelpers";
 import { canSwitchModel, getThreadRuntime } from "../../core/session/sessionRequests";
 import { chatImage } from "../chat/assets";
@@ -50,8 +50,6 @@ import { Composer, createComposerText } from "../chat/Composer";
 import { ChatTimeline } from "../chat/Timeline";
 import { openChatLink, openChatPath, type ChatFiles } from "../chat/links";
 import { Icon } from "../icons/Icon";
-import { Icon as KitIcon, type IconMotion, type IconName as KitIconName } from "../kit/Icon";
-import type { ColorName } from "../kit/colors";
 import { HeaderAction, runShellMenuItem, shellMenuItems, TitleMenu } from "../shell/HeaderAction";
 import { ThreadWait } from "../chat/ThreadWait";
 import { StateView } from "../kit/wait";
@@ -608,7 +606,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const hasMenu = computed(() => menuItems().length > 0);
   const menu = async () => {
     menuHeld.set(true);
-    const action = await showMenu({ title: isMacApp() ? untracked(whoLine) || untracked(title) : untracked(title), items: untracked(menuItems), anchor: menuAnchor.node(), testID: "session-menu-popover" }).finally(() => menuHeld.set(false));
+    const action = await showMenu({ title: isMacApp() ? [untracked(stateWord), untracked(whoLine)].filter(Boolean).join(" · ") || untracked(title) : untracked(title), items: untracked(menuItems), anchor: menuAnchor.node(), testID: "session-menu-popover" }).finally(() => menuHeld.set(false));
     if (runShellMenuItem(pageStack, action)) return;
     if (action === "attach") terminalAttach?.attach();
     else if (action === "git") openGit();
@@ -732,7 +730,6 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const whoLine = () => props.brain
     ? `${worker() ? presentWorker(worker()!).typeLabel : "Brain"} · workspace`
     : [shownWorker() ? presentWorker(shownWorker()!).typeLabel : "", projectWord() || (worker()?.cwd ? pathBasename(worker()!.cwd!) : "")].filter(Boolean).join(" · ");
-  const markOf = () => sessionMark({ connected: connection() === "connected", ended: ended(), worker: shownWorker() });
   const viewLabel = () => (mode() === "chat" ? "Show terminal" : "Show chat");
   const switchView = () => (props.brain ? goHome() : chooseMode(untracked(mode) === "chat" ? "terminal" : "chat"));
   // Mewla for Mac's bar (client/DESIGN.md "Mewla for Mac: chat and inspector"; owner 12-17, header-sheet H1b): the view
@@ -819,14 +816,13 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
       // is never the title again.
       {...(isMacApp() ? { headerRight: macActions(), headerMenu: () => void menu() } : {})}
       headerTitle={isMacApp() ? (
-        // Mewla for Mac's bar: the state's mark, then the title with the room; the word is the mark's label and tooltip.
-        <View class="min-w-0 flex-1 flex-row items-center">
-          <StateMark mark={markOf()} word={whoLine() ? `${stateWord()} · ${whoLine()}` : stateWord()} />
-          <View class="ml-2 min-w-0 shrink">
-            <TitleMenu ref={menuAnchor.ref} testID="session-menu" label="Session menu" open={hasMenu() ? () => void menu() : null} held={menuHeld()}>
-              <Text role="header" class={`min-w-0 shrink ${head.name} text-foreground line-clamp-1`}>{title()}</Text>
-            </TitleMenu>
-          </View>
+        // Mewla for Mac's strip (client/DESIGN.md "The strip"; CHROME-SPEC 12-17): the title and its menu's chevron, one
+        // decoration; the state, who runs it and where are the title's label and the menu's first line (the left pane's
+        // row shows the state's mark).
+        <View testID="session-title" accessible accessibilityLabel={whoLine() ? `${stateWord()} · ${whoLine()}` : stateWord()} class="min-w-0 flex-1 flex-row items-center">
+          <TitleMenu ref={menuAnchor.ref} testID="session-menu" label="Session menu" open={hasMenu() ? () => void menu() : null} held={menuHeld()}>
+            <Text role="header" class={`min-w-0 shrink ${head.name} text-foreground line-clamp-1`}>{title()}</Text>
+          </TitleMenu>
         </View>
       ) :
         <View class="min-w-0 flex-1 flex-row items-center">
@@ -914,27 +910,5 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
         </View>
       </AppSheet>
     </NavPage>
-  );
-}
-
-const MARKS: Record<SessionMark, { icon: KitIconName; tone: ColorName; motion?: IconMotion }> = {
-  running: { icon: "running", tone: "soft", motion: "spin" },
-  needs: { icon: "alert-circle", tone: "seal" },
-  waiting: { icon: "waiting", tone: "soft", motion: "breathe" },
-  failed: { icon: "close-circle", tone: "seal" },
-  done: { icon: "check-circle", tone: "soft" },
-  idle: { icon: "circle", tone: "faint" },
-  offline: { icon: "cloud-offline", tone: "soft" },
-  ended: { icon: "stop-circle", tone: "faint" },
-};
-
-/** Mewla for Mac's bar: a Session's state as a 16 mark before its title (red only when it waits for the person). */
-function StateMark(props: { mark: SessionMark; word: string }) {
-  return (
-    <View testID="session-state" accessible accessibilityLabel={props.word} class="items-center justify-center" style={{ width: 16, height: 16 }}>
-      {(Object.keys(MARKS) as SessionMark[]).map((key) => (
-        <If when={props.mark === key}><KitIcon name={MARKS[key].icon} size={15} tone={MARKS[key].tone} motion={MARKS[key].motion} /></If>
-      ))}
-    </View>
   );
 }

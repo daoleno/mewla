@@ -9,14 +9,16 @@ import type { StoredServer } from "../../core/storedServerContract";
 import { checkComputer } from "../../core/settings/computer";
 import { addPairedServer, current, servers, switchTo } from "../session";
 import { isMacApp } from "./app";
+import { lightsInset, STRIP } from "../../core/mac/strip";
 
 export { isMacApp };
 
 /**
- * The window's frame (DESIGN-MAC.md §2.3): full-size content without a title bar, the traffic lights at 16, 17 in
- * the left pane, on a row of their own above its header; the right pane's header runs at the window's top.
+ * The window's frame (DESIGN-MAC.md §2.3, client/DESIGN.md "The strip"): full-size content without a title bar, the
+ * traffic lights in the strip's top left, as far from the window's top as from its side (core/mac/strip.ts); the panes'
+ * headers share the strip's height.
  */
-export const MAC_TITLE_BAR: TitleBarOptions = { style: "hidden", height: 46, controlsOffset: { x: 16, y: 17 } };
+export const MAC_TITLE_BAR: TitleBarOptions = { style: "hidden", height: STRIP.height, controlsOffset: { x: lightsInset(), y: lightsInset() } };
 
 /** The window, shown again after ⌘W hid it, in front. */
 export function showMainWindow(): void {

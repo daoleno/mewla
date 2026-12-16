@@ -118,10 +118,11 @@ fn main() -> std::process::ExitCode {
     // (Mewla Dev's proof runs) opens it at that size whatever was kept.
     let forced = std::env::var("MEWLA_APP_WINDOW_SIZE").ok().as_deref().and_then(parse_size);
     launch.bundle.main_window.get_or_insert_with(Default::default).restore_bounds = forced.is_none();
-    // Its hidden 46 pt title bar and transparency from the first frame (ui/mac/mac.ts sets the same): set only later
-    // by the app, the kept size came back 32 pt shorter on every launch (the fidelity captures of 11-22).
+    // Its hidden title bar, the strip's 52 with the lights 19 in from the top and the side (core/mac/strip.ts; ui/mac/mac.ts
+    // sets the same), and transparency from the first frame: set only later by the app, the kept size came back 32 pt
+    // shorter on every launch (the fidelity captures of 11-22).
     let ours = serde_json::json!({
-        "titleBar": { "style": "hidden", "height": 46, "controlsOffset": { "x": 16, "y": 17 } },
+        "titleBar": { "style": "hidden", "height": 52, "controlsOffset": { "x": 19, "y": 19 } },
         "transparent": true,
     });
     match nsh_core::desktop::MainWindowOptions::from_json(&ours) {

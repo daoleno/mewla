@@ -1,6 +1,12 @@
 import { keymap, PanResponder, untracked, View, type ViewRef } from "nsh";
 import { PREVIEW_SPLIT, shareOf } from "../../core/web/beside";
 import { previewShare, previewWidths, setPreviewShare, splitRoom } from "./layout";
+import { STRIP } from "../../core/mac/strip";
+import { isMacApp } from "../mac/app";
+import { macLightsRow } from "../mac/local";
+
+/** The handle's top is the strip's (a Mac window, not in full screen). */
+const underStrip = () => isMacApp() && macLightsRow() > 0;
 
 /**
  * The handle between Brain's thread and a laptop's preview (client/DESIGN.md "The wide layout", Beside): drag it, or
@@ -52,7 +58,10 @@ export function SplitHandle() {
         unbind = null;
       }}
       class="group h-full items-center bg-background focus-visible:bg-accent" style={{ width: PREVIEW_SPLIT.handle, cursor: "col-resize" }}>
-      <View class="h-full w-px bg-border group-hover:bg-ring" />
+      {/* Mewla for Mac's strip (client/DESIGN.md "The strip"): it runs on over the handle, its hairline too, and the line
+          between the thread and the inspector starts under it. */}
+      <If when={underStrip()}><View testID="split-handle-strip" class="w-full border-b-[0.5px] border-border" style={{ height: STRIP.height }} /></If>
+      <View class="w-px flex-1 bg-border group-hover:bg-ring" />
     </View>
   );
 }

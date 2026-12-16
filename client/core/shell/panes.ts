@@ -1,3 +1,5 @@
+import { afterLights } from "../mac/strip";
+
 /**
  * The desktop window's two side panes, each hidden and shown by the person (client/DESIGN.md "The wide layout",
  * Hiding the panes): the left pane (the tray) and the right column (the previews beside Brain's thread, and an agent's
@@ -114,11 +116,8 @@ export interface HeaderEdgeInput {
   /** The toggle's size and its margin from the window's edge. */
   size: number;
   margin: number;
-  /**
-   * The room before the right toggle (default 8). Mewla for Mac's bar leaves it alone in its corner, a clear gap from
-   * the page's actions (client/DESIGN.md "Mewla for Mac: chat and inspector", the bar).
-   */
-  rightGap?: number;
+  /** The room between a toggle and the header's row (default 8; Mewla for Mac's strip: its gap between groups). */
+  gap?: number;
 }
 
 /** Where the left toggle stands from the header's left edge: after the traffic lights on a Mac window. */
@@ -137,13 +136,13 @@ export function paneToggleY(input: { lightsRow: number; toolbar: number; size: n
   return (row - input.size) / 2;
 }
 
-/** The left toggle's x after the Mac's traffic lights (they end at 68): Finder's and Notes' place. */
-export const PANE_TOGGLE_AFTER_LIGHTS = 78;
+/** The left toggle's x after the Mac's traffic lights: the strip's first place after them (core/mac/strip.ts). */
+export const PANE_TOGGLE_AFTER_LIGHTS = afterLights();
 
 /** The padding each end of the header takes: the same at both, so a column centred on a wide pane stays over its content. */
 export function headerEdge(input: HeaderEdgeInput): number {
-  const gap = 8;
+  const gap = input.gap ?? 8;
   const left = input.left ? leftToggleX(input.lights, input.margin) + input.size + gap : 0;
-  const right = input.right ? input.margin + input.size + (input.rightGap ?? gap) : 0;
+  const right = input.right ? input.margin + input.size + gap : 0;
   return Math.max(left, right);
 }

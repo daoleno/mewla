@@ -1125,7 +1125,7 @@ describe("Mewla for Mac", () => {
     const created = framesOf(app.host.posts(), "create_session")[0];
     expect([created.command, created.name]).toEqual([installs[1].command, "Install Codex"]);
     // Its terminal Session opens, where the installer and the sign-in ask.
-    await app.waitFor("id:session-state", { timeout: 10_000 });
+    await app.waitFor("id:session-title", { timeout: 10_000 });
   }, 40_000);
 
   test("under 1024 the window is one column (w-small), at 1024 two panes: a Mac window is never a foldable held on its side", async () => {
@@ -1165,13 +1165,13 @@ describe("Mewla for Mac", () => {
     await app.waitFor("id:page-back");
     const hidden = app.layout("id:pane-toggle-left")!;
     expect(Math.round(hidden.x)).toBe(12);
-    // Not up or down either: on the 46 top bar's centre line, the cat's beside it before, the ‹ Back's after.
-    expect([hidden.y, toggle.y]).toEqual([9, 9]);
+    // Not up or down either: on the 52 strip's middle line, the cat's beside it before, the ‹ Back's after.
+    expect([hidden.y, toggle.y]).toEqual([12, 12]);
     const cat = app.layout("id:pane-header >> id:home-cat");
     expect(cat).toBeNull();
     const back = app.layout("id:page-back")!;
-    expect(back.y + back.height / 2).toBe(23);
-    expect(back.x).toBeGreaterThanOrEqual(hidden.x + hidden.width + 8);
+    expect(back.y + back.height / 2).toBe(26);
+    expect(back.x).toBeGreaterThanOrEqual(hidden.x + hidden.width + 16);
     await app.keyboard.press("mod+\\");
     await app.waitFor("id:left-pane");
     await app.waitUntil(() => app.count("id:page-back") === 0);
@@ -1179,41 +1179,41 @@ describe("Mewla for Mac", () => {
 
   test("full screen on a MacBook's notch display: the left toggle at the window's edge (12), not after lights it has not got; the pane's header at the top beside it", async () => {
     // What NSH reports there (nsh-platform-macos `title_bar_area`): the menu bar stays above the window, so the app's
-    // 46 pt bar is still given, the buttons' width only while AppKit reveals them. Owner's MacBook, 12-16: the toggle
-    // stayed at 78 and the pane kept an empty 46 pt row.
-    for (const left of [0, 68]) {
+    // 52 pt bar is still given, the buttons' width only while AppKit reveals them. Owner's MacBook, 12-16: the toggle
+    // stayed after the lights and the pane kept an empty row.
+    for (const left of [0, 79]) {
       const app = await open(APP, { platform: "macos", width: 1512, height: 945, storage: paired, host: macHost({ open: "calendar", fullScreen: true }),
-        modules: { "nsh/desktop": { titleBar: { height: 46, left, right: 0 } } } });
+        modules: { "nsh/desktop": { titleBar: { height: 52, left, right: 0 } } } });
       await app.waitFor("id:left-pane", { timeout: 15_000 });
       await app.waitUntil(() => app.window("main").state()?.mode === "fullScreen", { timeout: 10_000 });
       await app.waitUntil(() => Math.round(app.layout("id:pane-toggle-left")?.x ?? -1) === 12, { timeout: 5_000 });
       const toggle = app.layout("id:pane-toggle-left")!;
-      expect([toggle.x, toggle.y]).toEqual([12, 9]);
+      expect([toggle.x, toggle.y]).toEqual([12, 12]);
       const cat = app.layout("id:pane-header >> id:home-cat")!;
       expect(cat.y + cat.height / 2).toBe(toggle.y + toggle.height / 2);
       expect(app.layout("id:pane-header")!.y).toBeLessThan(10);
       await app.keyboard.press("ctrl+cmd+s");
       await app.waitUntil(() => !app.shows("id:left-pane"));
-      expect([app.layout("id:pane-toggle-left")!.x, app.layout("id:pane-toggle-left")!.y]).toEqual([12, 9]);
+      expect([app.layout("id:pane-toggle-left")!.x, app.layout("id:pane-toggle-left")!.y]).toEqual([12, 12]);
       await app.waitFor("id:page-back");
-      expect(app.layout("id:page-back")!.x).toBeGreaterThanOrEqual(12 + 28 + 8);
+      expect(app.layout("id:page-back")!.x).toBeGreaterThanOrEqual(12 + 28 + 16);
     }
   }, 40_000);
 
-  test("a Mac window: the left toggle after the traffic lights (78, in the 46 row) whether the pane shows or not; hidden, the page's ‹ Back starts after it; ⌃⌘S does the same", async () => {
+  test("a Mac window: the left toggle after the traffic lights (92, in the 52 strip) whether the pane shows or not; hidden, the page's ‹ Back starts after it; ⌃⌘S does the same", async () => {
     // The window's hidden title bar, as mac.ts asks for it (MAC_TITLE_BAR): headless draws none, so its area is given.
     const app = await open(APP, { platform: "macos", width: 1440, height: 900, storage: paired, host: macHost({ open: "calendar" }),
-      modules: { "nsh/desktop": { titleBar: { height: 46, left: 68, right: 0 } } } });
+      modules: { "nsh/desktop": { titleBar: { height: 52, left: 79, right: 0 } } } });
     await app.waitFor("id:left-pane", { timeout: 15_000 });
     await app.waitFor("id:calendar-page", { timeout: 10_000 });
     const toggle = app.layout("id:pane-toggle-left")!;
-    expect([Math.round(toggle.x), Math.round(toggle.width)]).toEqual([78, 28]);
-    expect(toggle.y + toggle.height / 2).toBe(23);
+    expect([Math.round(toggle.x), Math.round(toggle.width)]).toEqual([92, 28]);
+    expect(toggle.y + toggle.height / 2).toBe(26);
     await app.keyboard.press("ctrl+cmd+s");
     await app.waitUntil(() => !app.shows("id:left-pane"));
     expect([app.layout("id:pane-toggle-left")!.x, app.layout("id:pane-toggle-left")!.y]).toEqual([toggle.x, toggle.y]);
     await app.waitFor("id:page-back");
-    expect(app.layout("id:page-back")!.x).toBeGreaterThanOrEqual(78 + 28 + 8);
+    expect(app.layout("id:page-back")!.x).toBeGreaterThanOrEqual(92 + 28 + 16);
     await app.keyboard.press("ctrl+cmd+s");
     await app.waitFor("id:left-pane");
   }, 30_000);

@@ -1,9 +1,10 @@
-import { computed, effect, keymap, platform, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, effect, keymap, platform, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { DevBadge } from "../mac/DevBadge";
 import { Button, Tooltip } from "nsh/base";
 import { headerEdge, leftToggleX, paneKey, paneToggleY, paneToggleLabel, type PaneSide } from "../../core/shell/panes";
 import { isMacApp } from "../mac/app";
 import { Icon } from "../kit/Icon";
-import { HEADER_ACTION } from "./HeaderAction";
+import { afterLights, STRIP, stripCorner } from "../../core/mac/strip";
 import { macLightsRow } from "../mac/local";
 import { tray } from "../tray/state";
 import { floatWidth, inspectorFloats, leftShown, MAC_RAIL_WIDTH, macRail, previewWidths, stackWidth, usableWidth } from "./layout";
@@ -12,25 +13,26 @@ import { focusToggle, paneState, rightHolds, toggleFocused, togglePane, toolbarH
 import { shortcutHint } from "./ShortcutKey";
 import { screenAsking, screenTucked } from "./screenSlot";
 
-/** Where a row starts after the Mac's traffic lights, from the window's left edge (the one-column header's 84). */
-const AFTER_LIGHTS = 84;
+/** Where a row starts after the Mac's traffic lights, from the window's left edge (core/mac/strip.ts `afterLights`). */
+const AFTER_LIGHTS = afterLights();
 
 /**
- * The toggle's size and its margin from the window's edge: the Mac window's 28 toolbar button, else a 36. On the Mac it
- * is one of the bar's actions (`HeaderAction`): a 44 target, its glyph in soft whether its pane shows or not, 44 from
- * the action before it (core/shell/panes.ts `headerEdge` leaves 8 past its 28).
+ * The toggle's size and its margin from the window's edge: on the Mac a control of the strip (core/mac/strip.ts, client/
+ * DESIGN.md "The strip"), its well in the corner as far from the window's side as from its top, a group of its own (the
+ * strip's gap between groups before it); else a 36, 12 from the edge.
  */
 const MAC = platform.os === "macos";
-const SIZE = MAC ? 28 : 36;
+const SIZE = MAC ? STRIP.well : 36;
 const ICON = MAC ? 16 : 20;
-const MARGIN = 12;
+const MARGIN = MAC ? stripCorner() : 12;
+const GAP = MAC ? STRIP.group : undefined;
+
 /**
- * Mewla for Mac's right toggle stands alone in the window's corner (owner 12-17, header-sheet H1b): its glyph as far
- * from the right edge as the close button is from the left (16), and a clear gap from the page's actions before it:
- * 64 from the last one's centre where they sit 44 apart.
+ * A test copy's mark (mac/DevBadge.tsx) stands in the strip after the left toggle (after the lights while there is no
+ * toggle, a window under 1024), whatever the panes show; its width as laid out, which a header it reaches gives way to.
  */
-const RIGHT_MARGIN = MAC ? 10 : MARGIN;
-const RIGHT_GAP = MAC ? 28 : undefined;
+const devMarkWidth = signal(0);
+const devMarkX = computed(() => AFTER_LIGHTS + (paneState().leftToggle ? SIZE + (GAP ?? 8) : 0));
 
 /** The left pane is hidden and its toggle stands in the main stack's header (with the traffic lights, on a Mac window). */
 const leftInHeader = computed(() => paneState().leftToggle && !leftShown());
@@ -46,11 +48,13 @@ export function paneHeaderEdges(stack: "main" | "beside"): { left: number; right
   const left = stack === "main" && leftInHeader();
   const right = stack === "main" ? rightInMain() : paneState().rightToggle && paneState().right && rightHolds() === "preview";
   const lights = macLightsRow() > 0;
-  const edge = (l: boolean, r: boolean) => Math.max(headerEdge({ left: l, right: false, lights, size: SIZE, margin: MARGIN }), headerEdge({ left: false, right: r, lights, size: SIZE, margin: RIGHT_MARGIN, rightGap: RIGHT_GAP }));
+  const edge = (l: boolean, r: boolean) => Math.max(headerEdge({ left: l, right: false, lights, size: SIZE, margin: MARGIN, gap: GAP }), headerEdge({ left: false, right: r, lights, size: SIZE, margin: MARGIN, gap: GAP }));
   // The Mac's rail with no left toggle (a window under 1024): the traffic lights still reach past the rail into the
   // main stack's top bar, so its row starts after them, where the one-column header starts.
   const pastLights = stack === "main" && lights && !left && macRail() ? AFTER_LIGHTS : 0;
-  return { left: Math.max(edge(left, false), pastLights), right: edge(false, right) };
+  // The test copy's mark after them, while the left pane does not hold it.
+  const pastMark = stack === "main" && lights && devMarkWidth() > 0 && !leftShown() ? devMarkX() + devMarkWidth() + (GAP ?? 8) : 0;
+  return { left: Math.max(edge(left, false), pastLights, pastMark), right: edge(false, right) };
 }
 
 /**
@@ -83,7 +87,7 @@ export function paneHeaderToggleRoom(): number {
  */
 const toggleY = () => paneToggleY({ lightsRow: macLightsRow(), toolbar: toolbarHeight(), size: SIZE });
 const leftFrame = computed(() => ({ x: leftToggleX(macLightsRow() > 0, MARGIN), y: toggleY() }));
-const rightFrame = computed(() => ({ x: usableWidth() - RIGHT_MARGIN - SIZE, y: toggleY() }));
+const rightFrame = computed(() => ({ x: usableWidth() - MARGIN - SIZE, y: toggleY() }));
 
 /** Something waits for the person while the left pane is hidden: its toggle carries the seal dot, as the tray's count would. */
 const leftNeeds = computed(() => leftInHeader() && tray().needs.length > 0);
@@ -115,7 +119,7 @@ function PaneToggle(props: { side: PaneSide; frame: () => { x: number; y: number
       <Button ref={(ref) => void (node = ref)} testID={`pane-toggle-${props.side}`} accessibilityLabel={dot() ? `${label()}, something needs you` : label()}
         accessibilityState={{ expanded: !hidden() }}
         tooltip={<Tooltip class="rounded-md border border-border bg-popover px-2 py-1 shadow-float"><Text class="text-caption text-foreground">{`${label()}  ${keys}`}</Text></Tooltip>}
-        onPress={() => togglePane(props.side)} hitSlop={MAC ? (HEADER_ACTION.frame - SIZE) / 2 : undefined}
+        onPress={() => togglePane(props.side)}
         class={`group size-full items-center justify-center ${MAC ? "rounded-md" : "rounded-full"} ${black() ? "hover:bg-white/15 active:bg-white/25" : "hover:bg-accent active:bg-accent"} focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
         <Icon name={props.side === "left" ? "sidebar-left" : "sidebar-right"} size={ICON} tone={black() ? "onBlack" : hidden() && !MAC ? "ink" : "soft"} />
         <If when={dot()}><View testID={`pane-toggle-${props.side}-dot`} class={`absolute rounded-full bg-seal ${MAC ? "right-0.5 top-0.5 size-1.5" : "right-1 top-1 size-2"}`} /></If>
@@ -133,6 +137,12 @@ function PaneToggle(props: { side: PaneSide; frame: () => { x: number; y: number
 export function PaneToggles() {
   return (
     <>
+      {/* Mewla Dev's mark, on the strip's middle line after the left toggle (the window's, not a pane's: it never moves with them). */}
+      <If when={isMacApp() && macLightsRow() > 0}>
+        <View testID="dev-mark" class="absolute justify-center" style={{ left: devMarkX(), top: 0, height: macLightsRow(), zIndex: 20 }}>
+          <DevBadge onWidth={(width) => devMarkWidth.set(width)} />
+        </View>
+      </If>
       <If when={paneState().leftToggle}><PaneToggle side="left" frame={leftFrame} /></If>
       <If when={paneState().rightToggle}><PaneToggle side="right" frame={rightFrame} /></If>
     </>

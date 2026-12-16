@@ -7,9 +7,9 @@ import { brainThreadReadingScope } from "../../core/timeline/readingPlace";
 import { Capsule, CapsulePage, createCapsule, type CapsuleReading } from "../shell/Capsule";
 import { Button } from "nsh/base";
 import { NavPage, PageStack } from "../shell/NavPage";
-import { paneRowInsets } from "../shell/PaneToggles";
+import { paneHeaderEdges, paneRowInsets } from "../shell/PaneToggles";
+import { afterLights, STRIP, stripCorner } from "../../core/mac/strip";
 import { pageColumnWidth } from "../../core/web/places";
-import { DevBadge } from "../mac/DevBadge";
 import { Composer as ChatComposer, createComposerText } from "../chat/Composer";
 import { createMessageEdit, EditChip, editOnTap } from "../chat/messageEdit";
 import { bringRequestBack, durableAnswered, RequestStack, requestsInView, threadNewest, threadRequests, threadSealed } from "../chat/RequestCard";
@@ -25,7 +25,7 @@ import type { BrainWorkResultEvent } from "../../core/timeline/brainWorkEvent";
 import type { BrainCurrentWork } from "../../core/timeline/types";
 import { workForCards } from "../../core/timeline/model";
 import { markWorkRead, workDetail } from "../../core/work/brainWork";
-import { goHome, homeShown, openBrainTerminal, openPage, openSession, openWorkDetail, trayOpen } from "../shell/nav";
+import { besideShown, goHome, homeShown, openBrainTerminal, openPage, openSession, openWorkDetail, trayOpen } from "../shell/nav";
 import { pageVisible } from "../web/pageVisible";
 import { lastEditablePrompt } from "../../core/web/composer";
 import { workspaceRoute } from "../more/files/routes";
@@ -61,7 +61,7 @@ import { BrainCantStart, BrainCantStartNotice, BrainChatFailed, BrainChatUnavail
 import { newSessionOpen } from "../screens/NewSession";
 import { AttachmentTray } from "../more/files/Pages";
 import { tray } from "../tray/state";
-import { leftShown, onPhoneLayout, rail, wide } from "../shell/layout";
+import { inspectorFloats, leftShown, MAC_RAIL_WIDTH, macRail, onPhoneLayout, previewWidths, rail, stackWidth, wide } from "../shell/layout";
 import { createMenuAnchor } from "../kit/Menu";
 import type { UpdateLineItem } from "../../core/timeline/updateLines";
 import { brainComposing, brainNeedsPerson, lines as updateLines } from "../whatsnew/state";
@@ -350,9 +350,9 @@ function HomeHeader() {
 function MacColumnHeader() {
   const head = headerSize();
   return (
-    <View testID="home-header" class="bg-background pr-3" style={{ paddingLeft: macLightsRow() > 0 ? 84 : 18, paddingTop: homeHeaderInset() }}
+    <View testID="home-header" class="bg-background" style={{ paddingLeft: macLightsRow() > 0 ? afterLights() : 16, paddingRight: stripCorner(), paddingTop: homeHeaderInset() }}
       onContextMenu={() => menuOpen.set(true)}>
-      <View class="h-[46px] flex-row items-center gap-2.5">
+      <View class="flex-row items-center gap-2" style={{ height: STRIP.height }}>
         {/* While Brain wakes (m-waking) the row says only "Brain": the cat and the words are the page's. */}
         <If when={surface() !== "waking"} else={<Text role="header" class="text-mac-row font-semibold">Brain</Text>}><>
         {/* The cat opens the computer page; "Brain" and the computer's name are Brain's menu (header-sheet H1b), as is the row's
@@ -387,16 +387,19 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
   const stack = PageStack();
   const column = mac ? null : pageColumnWidth("reading", false);
   const pad = () => {
+    // Mewla for Mac's strip (client/DESIGN.md "The strip"): "Brain" stands over the thread's content edge, never under
+    // the lights or a toggle; the row ends a corner from the pane's edge, or the right toggle's room before it.
+    if (macApp) return stack.edge === "main" ? macBrainRow() : { paddingLeft: 16, paddingRight: stripCorner() };
     if (stack.edge !== "main") return {};
     const base = mac ? { left: 18, right: 12 } : wide() ? { left: 16, right: 16 } : { left: 8, right: 8 };
     const room = paneRowInsets("main", column, { ...base, inside: true });
     return room.left || room.right ? { paddingLeft: base.left + room.left, paddingRight: base.right + room.right } : {};
   };
   return (
-    <View testID="home-header" class={`bg-background ${mac ? "pl-[18px] pr-3" : wide() ? "px-4" : "px-2"}`} style={{ paddingTop: homeHeaderInset(), ...pad() }}
+    <View testID="home-header" class={`bg-background ${macApp ? "border-b-[0.5px] border-border" : mac ? "pl-[18px] pr-3" : wide() ? "px-4" : "px-2"}`} style={{ paddingTop: homeHeaderInset(), ...pad() }}
       onContextMenu={macApp ? () => menuOpen.set(true) : undefined}>
       {/* The tray hangs from this row's bottom (HOME_HEADER_HEIGHT). */}
-      <View class="flex-row items-center gap-1" style={{ height: mac ? 46 : HOME_HEADER_HEIGHT }}>
+      <View class="flex-row items-center gap-1" style={{ height: macApp ? STRIP.height - 0.5 : mac ? 46 : HOME_HEADER_HEIGHT }}>
         <If when={wide()} else={<Button testID="home-cat" accessibilityLabel={`Computer, ${current()?.name ?? ""}`}
             onPress={openCatPage} class="min-h-[48px] min-w-0 shrink flex-row items-center pr-2 active:opacity-70">
             <HomeCat />
@@ -417,8 +420,8 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
           </If></If>
         <If when={!wide()}><View class="min-w-0 shrink"><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} /></View></If>
         <View class="flex-1" />
-        {/* The left pane hidden: the Update button (and a test copy's badge) it holds wait here. */}
-        <If when={wide() && !leftShown()}><DevBadge /><UpdateButton /></If>
+        {/* The left pane hidden: the Update button it holds waits here (a test copy's mark stays after the left toggle, DevMark). */}
+        <If when={wide() && !leftShown()}><UpdateButton /></If>
         <If when={!(macApp && wide())}><Button ref={menuAnchor.ref} testID="brain-menu" accessibilityLabel="Brain's menu" onPress={() => menuOpen.set(true)}
           class={`${mac ? "size-7" : "size-11"} items-center justify-center rounded-full hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
           <Icon name="more-horizontal" size={mac ? 16 : 22} tone="ink" />
@@ -426,6 +429,22 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
       </View>
     </View>
   );
+}
+
+/** The Mac's thread column (`ThreadColumn`): its width and where its content starts inside it (its 8 and the chat's 16). */
+const THREAD_COLUMN = { width: 700, inset: 24 } as const;
+
+/**
+ * Brain's row on Mewla for Mac's strip: "Brain" at the thread's content edge, as the inspector's title is at its
+ * content's; past the lights, the left toggle and the test copy's mark when they reach into it; the right toggle's
+ * room at its end while the inspector is hidden.
+ */
+function macBrainRow(): { paddingLeft: number; paddingRight: number } {
+  const width = besideShown() && !inspectorFloats() ? previewWidths().thread : stackWidth();
+  const lead = (width - Math.min(THREAD_COLUMN.width, width)) / 2 + THREAD_COLUMN.inset;
+  const room = paneHeaderEdges("main");
+  const rail = macRail() ? MAC_RAIL_WIDTH : 0;
+  return { paddingLeft: Math.max(lead, room.left - rail), paddingRight: Math.max(stripCorner(), room.right) };
 }
 
 /**

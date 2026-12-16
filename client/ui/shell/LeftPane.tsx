@@ -25,6 +25,7 @@ import { openCatPage } from "../update/hint";
 import { ShortcutKey } from "./ShortcutKey";
 import { paneHeaderToggleRoom } from "./PaneToggles";
 import { MacDock } from "./MacRail";
+import { STRIP, stripCorner } from "../../core/mac/strip";
 
 /** A left-pane row replaces the right pane's page above Brain (SPEC §14.1): Brain › that page › what it pushed. */
 const REPLACE: TrayOpeners = {
@@ -46,17 +47,17 @@ const selected = computed(() => paneSelection(shown() as readonly { name: string
 /** The pane header (68): the cat (the computer page), the computer's name and its state line. */
 /**
  * Beside the left pane's toggle (a browser, a Mac's full screen) the header lines up with it on the top bar's centre
- * line: on a browser the computer's name (the text below it lowered, twice the 2 pt it was off), on the Mac the row's
- * middle (the cat and the two lines, raised by half of this: the 48 header over the 46 top bar).
+ * line: on a browser the computer's name (the text below it lowered, twice the 2 pt it was off); on the Mac the row is
+ * the strip's height, its middle the strip's (core/mac/strip.ts), a group's gap after the toggle.
  */
 const NAME_ON_TOGGLE_LINE = MAC ? 0 : 4;
-const ROW_ON_TOGGLE_LINE = MAC ? 2 : 0;
+const besideToggle = () => (MAC ? { paddingLeft: paneHeaderToggleRoom() + STRIP.group, height: STRIP.height } : { paddingLeft: paneHeaderToggleRoom() + 8 });
 
 function PaneHeader() {
   const line = () => paneStateLine({ kind: tray().state.kind, diagnosis: currentDiagnosis() || undefined, since: offlineSince() });
   return (
     <View testID="pane-header" class={MAC ? "mb-2 h-[48px] flex-row items-center gap-2 px-2.5" : "h-[68px] flex-row items-center gap-2 px-2"}
-      style={paneHeaderToggleRoom() ? { paddingLeft: paneHeaderToggleRoom() + 8, paddingBottom: ROW_ON_TOGGLE_LINE } : undefined}>
+      style={paneHeaderToggleRoom() ? besideToggle() : undefined}>
       <View class="overflow-hidden rounded-full">
         <If when={selected() === "computer"}><SelectedWell /></If>
         <HomeCat onPress={openCatPage} size={MAC ? 40 : undefined} box={MAC ? 44 : undefined} />
@@ -188,8 +189,9 @@ export function LeftPane() {
       macos={isMacApp() ? { backdrop: { material: "sidebar", blending: "behindWindow" } } : undefined}
       style={{ width: paneWidth(), paddingTop: homeHeaderInset() + macLightsRow() }}>
       <If when={isMacApp()}><MaterialTint material="sidebar" /></If>
-      {/* The Mac's title bar, right of the traffic lights: the one place the Update button waits (full screen has no such row: the pane header's). */}
-      <If when={macLightsRow() > 0}><View testID="title-bar-update" class="absolute right-2.5 flex-row items-center" style={{ top: homeHeaderInset(), height: macLightsRow() }}><DevBadge /><UpdateButton /></View></If>
+      {/* The Mac's strip, a corner from the pane's right edge: the one place the Update button waits (full screen has no such row: the
+          pane header's). A test copy's mark is the window's (PaneToggles `DevMark`), after the left toggle. */}
+      <If when={macLightsRow() > 0}><View testID="title-bar-update" class="absolute flex-row items-center" style={{ top: homeHeaderInset(), height: macLightsRow(), right: stripCorner() }}><UpdateButton /></View></If>
       <PaneHeader />
       <SearchOrRun />
       {/* On the Mac the thread is always in the middle: Brain is the dock's first button, not a row. */}

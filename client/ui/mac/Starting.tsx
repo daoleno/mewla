@@ -5,6 +5,7 @@ import { Composer as ChatComposer, createComposerText } from "../chat/Composer";
 import { Icon } from "../kit/Icon";
 import { current } from "../session";
 import { joinLocalDaemon, localProblem, macLightsRow, thisMacChosen } from "./local";
+import { afterLights, STRIP, stripCorner } from "../../core/mac/strip";
 
 /**
  * First run while Brain wakes (DESIGN-MAC.md §2.4, `m-waking`): the waking cat in the middle and "Waking up". Home's
@@ -30,7 +31,7 @@ export function MacStarting() {
   const text = createComposerText(() => null);
   return (
     <View testID="mac-starting" class="flex-1 bg-background text-foreground">
-      <View class="h-[46px] flex-row items-center pr-3" style={{ paddingLeft: macLightsRow() > 0 ? 84 : 18 }}>
+      <View class="flex-row items-center" style={{ height: STRIP.height, paddingLeft: macLightsRow() > 0 ? afterLights() : 16, paddingRight: stripCorner() }}>
         {/* Chosen in the computers list while another computer is current: back to that one. */}
         <If when={thisMacChosen() && current()}><Button testID="mac-starting-back" accessibilityLabel={`Back to ${current()?.name || "the computer"}`} onPress={() => thisMacChosen.set(false)}
             class="mr-1 size-7 items-center justify-center active:opacity-70"><Icon name="chevron-left" size={18} tone="soft" /></Button></If>

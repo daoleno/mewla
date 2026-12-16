@@ -3,13 +3,14 @@ import { ENLARGE_KEY } from "../../core/shell/panes";
 import type { MenuItem } from "../kit/Menu";
 import { Button, Tooltip } from "nsh/base";
 import { Icon, type IconName } from "../kit/Icon";
+import { STRIP } from "../../core/mac/strip";
 
 /**
- * One action in Mewla for Mac's page bar (client/DESIGN.md "Mewla for Mac: chat and inspector", the bar): a 44 frame,
- * so every glyph is a 44 pt target and the glyphs sit 44 apart, with a 28 well that shows on hover and press and a
- * 16 glyph in soft, the same for every action and the pane toggle in the corner.
+ * One action in Mewla for Mac's strip (client/DESIGN.md "The strip", core/mac/strip.ts): its 28 well is its hit box and
+ * its hover and press fill, the glyph 16 in soft, the same for every action and the pane toggles; actions of one group
+ * sit `STRIP.gap` apart.
  */
-export const HEADER_ACTION = { frame: 44, well: 28, icon: 16 } as const;
+export const HEADER_ACTION = { well: STRIP.well, icon: 16 } as const;
 
 export function HeaderAction(props: {
   testID: string;
@@ -26,15 +27,15 @@ export function HeaderAction(props: {
   return (
     <Button ref={props.ref} testID={props.testID} accessibilityLabel={props.label} onPress={props.onPress} disabled={props.disabled}
       tooltip={<Tooltip class="rounded-md border border-border bg-popover px-2 py-1 shadow-float"><Text class="text-caption text-foreground">{props.tip ?? props.label}</Text></Tooltip>}
-      class="group items-center justify-center rounded-lg disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ring"
-      style={{ width: HEADER_ACTION.frame, height: HEADER_ACTION.frame }}>
-      <View class={`items-center justify-center rounded-md ${props.held ? "bg-accent" : "group-hover:bg-accent group-active:bg-accent"}`}
-        style={{ width: HEADER_ACTION.well, height: HEADER_ACTION.well }}>
-        <Icon name={props.icon} size={HEADER_ACTION.icon} tone="soft" />
-      </View>
+      class={`group items-center justify-center rounded-md disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-ring ${props.held ? "bg-accent" : "hover:bg-accent active:bg-accent"}`}
+      style={{ width: HEADER_ACTION.well, height: HEADER_ACTION.well }}>
+      <Icon name={props.icon} size={HEADER_ACTION.icon} tone="soft" />
     </Button>
   );
 }
+
+/** The title's hover well: as tall as a control's, 8 past the text at each end. */
+export const TITLE_WELL = STRIP.well;
 
 /**
  * A page's title on Mewla for Mac's bar as its menu (owner 12-17, header-sheet H1b; macOS's title menus): the title
@@ -54,9 +55,10 @@ export function TitleMenu(props: {
     <If when={props.open} else={<View class="min-w-0 shrink flex-row items-center">{props.children}</View>}>
       <Button ref={props.ref} testID={props.testID} accessibilityLabel={props.label} onPress={() => props.open?.()}
         tooltip={<Tooltip class="rounded-md border border-border bg-popover px-2 py-1 shadow-float"><Text class="text-caption text-foreground">More</Text></Tooltip>}
-        class={`group -ml-1.5 min-w-0 shrink flex-row items-center gap-1 rounded-md px-1.5 py-1 focus-visible:ring-2 focus-visible:ring-ring ${props.held ? "bg-accent" : "hover:bg-accent active:bg-accent"}`}>
+        class={`group -ml-2 min-w-0 shrink flex-row items-center gap-1 rounded-md px-2 focus-visible:ring-2 focus-visible:ring-ring ${props.held ? "bg-accent" : "hover:bg-accent active:bg-accent"}`}
+        style={{ height: TITLE_WELL }}>
         {props.children}
-        <View class="shrink-0"><Icon name="chevron-down" size={11} tone="soft" /></View>
+        <View class="shrink-0"><Icon name="chevron-down" size={12} tone="soft" /></View>
       </Button>
     </If>
   );

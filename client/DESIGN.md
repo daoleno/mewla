@@ -99,7 +99,7 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   computer's own update has no dot on the cat: it is its page's row and Brain's
   chat row. Mewla for Mac downloads its update on its own and shows one
   **Update** button (`ui/update/UpdateButton.tsx`, About's action style, no
-  words around it) once it is ready: in the title bar at the left pane's right,
+  words around it) once it is ready: in the strip at the left pane's right (12 in),
   in Home's and every page's header when the window is one column, at the pane
   header in full screen. One click restarts into the new app; unclicked, the
   update is put in place when the app quits.
@@ -471,13 +471,13 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
     - **The toggles** are the toolbar's sidebar button, one per side, drawn once
       over the window so they never move across and keep the keyboard focus while
       their pane comes and goes. The left one stands after the Mac's traffic lights
-      (78, in the 46 title bar row, Finder's and Notes' place); on a browser and in
-      the Mac's full screen at the window's left edge (12), where the pane's header
-      starts after it. Full screen is the window's mode (`macLightsRow`): on a
-      MacBook's notch display NSH still reports the app's 46 pt bar there, and the
-      lights only pass through it while AppKit reveals them, so nothing moves with
-      them. Up and down neither moves either: both are centred on the
-      top bar's line (52 on a browser, 46 on the Mac), where the pages' titles and
+      (92 in the 52 strip, Finder's and Notes' place: "The strip" below); on a
+      browser and in the Mac's full screen at the window's left edge (12), where the
+      pane's header starts after it. Full screen is the window's mode
+      (`macLightsRow`): on a MacBook's notch display NSH still reports the app's 52 pt
+      bar there, and the lights only pass through it while AppKit reveals them, so
+      nothing moves with them. Up and down neither moves either: both are centred on
+      the top bar's line (52 on a browser and on the Mac), where the pages' titles and
       ‹ Back sit; shown, the pane's header lines up with it (on a browser the
       computer's name, on the Mac the row's middle). The right one is at the
       window's top right, after the preview's ×, and is there only while the right
@@ -560,31 +560,48 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
       scrim behind it); opening anything from it, a press outside or Esc
       closes it. The window too narrow for the pane never writes the person's
       choice, and draws no left toggle.
+    - **The strip** (owner 12-17, "就不能设计个好的吗": `worklog/mewla-mac-redesign-1216/
+      CHROME-SPEC.md` and `chrome-sheet.html`, variant A "One bar"; `core/mac/strip.ts`).
+      The window's top is one 52 bar across every pane, as in Finder, Notes and
+      Xcode, and every place in it comes from four numbers on the 4 pt grid: the
+      height 52, the well 28 (a control's hover and press fill and its hit box,
+      its glyph 16), 4 between the controls of a group and 16 between groups.
+      The rest is derived, never tuned: everything is centred on the middle line
+      (26); a control in a corner is as far from the side as from the top (12),
+      as the traffic lights are at their size (19 and 19, `controlsOffset`, the
+      host's first frame too); the first thing after the lights starts at 92.
+      Each pane's title stands over its own content's edge: a page's at 16,
+      "Brain" on the thread column's cards, wherever the column is centred; only
+      the lights, the left toggle and the Dev mark push it right. One 0.5 hairline
+      runs under the strip from the left pane's edge to the window's, unbroken
+      over the split's handle; the line between the thread and the inspector
+      starts under it; the left pane is its own material, its edge line full
+      height. A test copy's mark ("Mewla Dev", caption semibold in the warning tint, no
+      fill) is the window's, a group after the left toggle (136), whatever the
+      panes show.
     - **The bar** (owner 12-16, then 12-17: `worklog/mewla-mac-redesign-1216/header-sheet.html`
-      H1b and C1; `ui/shell/HeaderAction.tsx`). Every pane's header in the Mac
-      shell (a page in the inspector or on the whole window, Brain's, Git's, a
-      diff's, Screen's): Back when the stack holds more, then the title with the
-      room (one "…" at most). The pane's menu is its title: a `TitleMenu`, the
-      title and an 11 chevron (macOS's title menus), and a right-click anywhere on
-      the bar (`headerMenu`) opens the same. There is no ⋯ anywhere in the Mac
-      shell. An inspector page's menu starts with Show on Whole Window (⌥⌘↩), or
-      on the whole window Back to Inspector (Esc): no expand button
-      (`shellMenuItems`). On the right at most one content action (a Session's
-      chat or terminal, a file's Download; a Work has none), a 44 frame with a 28
-      well on hover; then a clear gap and the pane toggle alone in the window's
-      corner, 64 from the action's centre, its glyph 16 from the window's right
-      edge as the close button is from its left. The action and the toggle are
-      one family (`pane-terminal`, `pane-chat`, `pane-download`, `sidebar-right`;
-      `pane-expand`/`pane-contract` for a page without a menu): the toggle's box
-      (18.5 × 15.5, radius 3.5, stroke 1.5) with the mark inside, 16, in soft.
-      - A Session: its state as a 15 mark before the title instead of the
-        agent's glyph (`sessionMark`: `running` turning, Needs you and Failed in
-        seal, `waiting` breathing once, `check-circle`, `cloud-offline`, a faint
-        `circle` when idle or `stop-circle` when ended); the word is its label.
-        No project or state words in the row (they are the mark's label and the
-        menu's title). Its action is the view (chat or terminal); its menu's
-        first rows are Attach File… on the terminal and Git ("Git · changes"
-        when the tree changed). The row is the pane's whole
+      H1b and C1; `ui/shell/HeaderAction.tsx`; its places are the strip's). Every
+      pane's header in the Mac shell (a page in the inspector or on the whole
+      window, Brain's, Git's, a diff's, Screen's): Back when the stack holds more,
+      then the title with the room (one "…" at most). The pane's menu is its
+      title: a `TitleMenu`, the title and a 12 chevron (macOS's title menus) in a
+      28 well, and a right-click anywhere on the bar (`headerMenu`) opens the
+      same. There is no ⋯ anywhere in the Mac shell. An inspector page's menu
+      starts with Show on Whole Window (⌥⌘↩), or on the whole window Back to
+      Inspector (Esc): no expand button (`shellMenuItems`). On the right at most
+      one content action (a Session's chat or terminal, a file's Download; a Work
+      has none), a 28 well; then the group gap (16) and the pane toggle in the
+      window's corner, 12 from its right edge as from its top. The action and the
+      toggle are one family (`pane-terminal`, `pane-chat`, `pane-download`,
+      `sidebar-right`; `pane-expand`/`pane-contract` for a page without a menu):
+      the toggle's box (18.5 × 15.5, radius 3.5, stroke 1.5) with the mark inside,
+      16, in soft.
+      - A Session: the title is its one decoration with the chevron (12-17: the
+        state mark before it is gone; the left pane's row shows the state). Its
+        state, who runs it and where ("Running · Claude Code · atlas-api") are
+        the title's label and the menu's first line. Its action is the view (chat
+        or terminal); its menu's first rows are Attach File… on the terminal and
+        Git ("Git · changes" when the tree changed). The row is the pane's whole
         width in chat and terminal alike, so the view button never moves.
       - A Work: its title always in the bar, the Work menu while it has one
         (waiting on the person, or closed).

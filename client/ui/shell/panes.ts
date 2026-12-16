@@ -1,5 +1,6 @@
 import { computed, platform, signal, untracked, type Signal } from "nsh";
 import { panes, rightColumn, type PaneSide } from "../../core/shell/panes";
+import { STRIP } from "../../core/mac/strip";
 import { desktopFrame, leftHidden, macNarrow, rightHidden, setPaneHidden, wide } from "./layout";
 import { besideOpen } from "./nav";
 import { screenDockable, screensUp } from "./screenSlot";
@@ -18,8 +19,8 @@ export const paneState = computed(() =>
   panes({ desktop: desktopFrame(), wide: wide(), leftHidden: leftHidden(), rightHidden: rightHidden(), right: rightHolds(), leftRoom: !macNarrow() }),
 );
 
-/** The top bar's height the toggles share with the pages' headers: the Mac window's 46, else 52. */
-export const toolbarHeight = (): number => (platform.os === "macos" ? 46 : 52);
+/** The top bar's height the toggles share with the pages' headers: the Mac window's strip (core/mac/strip.ts), else 52. */
+export const toolbarHeight = (): number => (platform.os === "macos" ? STRIP.height : 52);
 
 /** Whether the keyboard focus is in each pane (their onFocusIn / onFocusOut). */
 export const focusIn: Record<PaneSide, Signal<boolean>> = { left: signal(false), right: signal(false) };
