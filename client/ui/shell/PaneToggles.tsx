@@ -11,6 +11,9 @@ import { focusToggle, paneState, rightHolds, toggleFocused, togglePane, toolbarH
 import { shortcutHint } from "./ShortcutKey";
 import { screenAsking, screenTucked } from "./screenSlot";
 
+/** Where a row starts after the Mac's traffic lights, from the window's left edge (the one-column header's 84). */
+const AFTER_LIGHTS = 84;
+
 /** The toggle's size and its margin from the window's edge: the Mac window's 28 toolbar button, else a 36. */
 const MAC = platform.os === "macos";
 const SIZE = MAC ? 28 : 36;
@@ -32,7 +35,10 @@ export function paneHeaderEdges(stack: "main" | "beside"): { left: number; right
   const right = stack === "main" ? rightInMain() : paneState().rightToggle && paneState().right && rightHolds() === "preview";
   const lights = macLightsRow() > 0;
   const edge = (l: boolean, r: boolean) => headerEdge({ left: l, right: r, lights, size: SIZE, margin: MARGIN });
-  return { left: edge(left, false), right: edge(false, right) };
+  // The Mac's rail with no left toggle (a window under 1024): the traffic lights still reach past the rail into the
+  // main stack's top bar, so its row starts after them, where the one-column header starts.
+  const pastLights = stack === "main" && lights && !left && macRail() ? AFTER_LIGHTS : 0;
+  return { left: Math.max(edge(left, false), pastLights), right: edge(false, right) };
 }
 
 /**
