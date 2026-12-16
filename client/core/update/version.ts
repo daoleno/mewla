@@ -9,6 +9,7 @@ interface SemVersion {
 }
 
 export function parseVersion(raw: string): SemVersion | null {
+  if (typeof raw !== "string") return null;
   const value = raw.trim().replace(/^v/, "").split("+", 1)[0];
   const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(.+))?$/.exec(value);
   if (!match) return null;

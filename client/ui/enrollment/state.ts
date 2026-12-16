@@ -6,12 +6,17 @@ import { forgetOwnEnrollment, ownEnrollmentRequest } from "./ownRequest";
 /** The current computer's requests from new devices, newest last; cleared on a switch or a disconnect. */
 const requests = signal<PendingEnrollment[]>([]);
 
+let refreshingFor: string | null = null;
 function refresh(): void {
   const server = untracked(current);
-  if (!server) return;
+  if (!server || refreshingFor === server.id) return;
+  refreshingFor = server.id;
   void pendingEnrollments(server)
     .then((pending) => untracked(current)?.id === server.id && requests.set(pending))
-    .catch(() => {});
+    .catch(() => {})
+    .finally(() => {
+      if (refreshingFor === server.id) refreshingFor = null;
+    });
 }
 
 onTransport((transport) => {

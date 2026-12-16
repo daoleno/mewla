@@ -89,4 +89,28 @@ describe("a new device asks to be let in", () => {
     expect(app.texts().join(" ")).toContain("mewla devices approve 317");
     await app.waitFor("id:browser-join", { state: "gone", timeout: 10_000 });
   }, 20_000);
+
+  test("deduplicates concurrent pending enrollment refreshes on reconnect and foreground", async () => {
+    let pendingCalls = 0;
+    const app = await open(APP, {
+      host: phoneHost({ brain: {} }),
+      storage: paired,
+      platform: "android",
+      clock: {},
+      network: {
+        ...expoTokenService,
+        "GET http://127.0.0.1:1/enrollment/pending": () => {
+          pendingCalls += 1;
+          return { status: 200, delay: 300, body: { requests: [] } };
+        },
+      },
+    });
+    await app.setLifecycle("background");
+    await app.setLifecycle("active");
+    expect(pendingCalls).toBe(1);
+    await app.wait(400);
+    await app.setLifecycle("background");
+    await app.setLifecycle("active");
+    expect(pendingCalls).toBe(2);
+  }, 20_000);
 });

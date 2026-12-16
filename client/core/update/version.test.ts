@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { effectiveMinComputerVersion, versionOfCode } from "./version";
+import { compareVersions, effectiveMinComputerVersion, parseVersion, versionOfCode } from "./version";
+
+describe("parseVersion", () => {
+  test("returns null for non-string or missing inputs instead of throwing", () => {
+    expect(parseVersion(undefined as unknown as string)).toBeNull();
+    expect(parseVersion(null as unknown as string)).toBeNull();
+    expect(compareVersions(undefined as unknown as string, "0.2.88")).toBeNull();
+  });
+});
 
 describe("effectiveMinComputerVersion", () => {
   test("an app never asks for a computer newer than itself", () => {
