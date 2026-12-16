@@ -4,7 +4,7 @@ import { paired, phoneHost, settle } from "../testing/fixtures";
 const APP = "../FakeDaemonApp.tsx";
 
 /** The page host of a browser the computer serves (client/ui/web/host.js), as a test plays it. */
-function webHost(daemon: Record<string, unknown> = { brain: {} }) {
+function webHost(daemon: Record<string, unknown> = { brain: {} }, initial: { path: string; state: unknown } = { path: "/", state: null }) {
   const secure = new Map<string, string>();
   return {
     params: { daemon },
@@ -15,7 +15,7 @@ function webHost(daemon: Record<string, unknown> = { brain: {} }) {
       "app.origin": "http://127.0.0.1:1",
       "links.initial": null,
       "app.testFrame": null,
-      "web.initialPath": { path: "/", state: null },
+      "web.initialPath": initial,
       "web.setLocation": null,
     },
   };
@@ -98,6 +98,35 @@ describe("hiding the panes on a desktop window (client/DESIGN.md, Hiding the pan
     await app.press("text:the notes");
     await app.waitFor("id:beside-pane >> id:file-preview", { timeout: 10_000 });
     expect(app.storage()["mewla.wide.rightHidden"]).toBeUndefined();
+    await app.keyboard.press("mod+\\");
+    await app.waitFor("id:left-pane");
+  }, 30_000);
+
+  test("reopened at a preview's URL with the right column hidden: it stays hidden, the choice kept (a restore is not the person opening it)", async () => {
+    const first = await open(APP, { ...laptop, host: webHost(brainWithFiles) });
+    await first.waitFor("text:the plan", { timeout: 10_000 });
+    await first.press("text:the plan");
+    await first.waitFor("id:beside-pane >> id:file-preview", { timeout: 10_000 });
+    // A preview has no path of its own: the reload finds it in the history entry's state, as a browser keeps it.
+    const located = () => first.host.calls().filter((call) => call.name === "web.setLocation").map((call) => call.data as { path: string; state: unknown });
+    await first.waitUntil(() => JSON.stringify(located().at(-1)?.state ?? null).includes("files-preview"));
+    const entry = located().at(-1)!;
+    const app = await open(APP, { ...laptop, storage: { ...paired, "mewla.wide.rightHidden": "1" }, host: webHost(brainWithFiles, { path: entry.path, state: entry.state }) });
+    await app.waitFor("id:pane-toggle-right", { timeout: 10_000 });
+    await settle(app);
+    expect(app.shows("id:beside-pane")).toBe(false);
+    expect(app.storage()["mewla.wide.rightHidden"]).toBe("1");
+    await app.press("id:pane-toggle-right");
+    await app.waitFor("id:beside-pane >> id:file-preview", { timeout: 10_000 });
+  }, 30_000);
+
+  test("the keys work from the message box too, and what is typed stays", async () => {
+    const app = await open(APP, { ...laptop, host: webHost(brainWithFiles) });
+    await app.waitFor("id:composer", { timeout: 10_000 });
+    await app.type("id:composer", "half a thought");
+    await app.keyboard.press("mod+\\");
+    await app.waitUntil(() => !app.shows("id:left-pane"));
+    expect(app.value("id:composer")).toBe("half a thought");
     await app.keyboard.press("mod+\\");
     await app.waitFor("id:left-pane");
   }, 30_000);

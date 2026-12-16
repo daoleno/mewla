@@ -459,23 +459,25 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
     column, which is what stands right of the thread (the previews beside Brain,
     and an agent's screen in its slot, below a preview or in its strip).
     - **The toggles** are the toolbar's sidebar button, one per side, drawn once
-      over the window so they never jump and keep the keyboard focus while their
-      pane comes and goes. The left one stands after the Mac's traffic lights
-      (78, in the 46 title bar row, Finder's and Notes' place) in both states; on
-      a browser and in the Mac's full screen it ends the pane's header while the
-      pane shows and leads the top bar once it is hidden. The right one is at the
+      over the window so they never move across and keep the keyboard focus while
+      their pane comes and goes. The left one stands after the Mac's traffic lights
+      (78, in the 46 title bar row, Finder's and Notes' place); on a browser and in
+      the Mac's full screen at the window's left edge (12), where the pane's header
+      starts after it. Up and down it sits in the row it is in (a browser's pane
+      header is 68, its top bar 52: 8 pt). The right one is at the
       window's top right, after the preview's ×, and is there only while the right
       column has something (shown or hidden): a dead control is never drawn. A
       strip leaves the top bar to it (the screen starts below the bar). Each says
       what pressing does ("Hide left pane", "Show right pane"), with its key in the
       tooltip and `expanded` for a screen reader; the hidden pane's glyph is ink,
       the shown one's soft. Hidden with something waiting, the left toggle carries
-      the seal dot the tray's count would have.
-    - **Keys**: ⌘\ / Ctrl+\ the left pane, ⇧⌘\ / Ctrl+Shift+\ the right column,
-      from a field too (never Ctrl+Alt: AltGr on Windows). The palette offers
-      "Hide/Show left pane" and "… right pane"; the shortcuts sheet lists both; on
-      the Mac they are View › Hide/Show Left Pane and Right Pane, which also work
-      from a focused terminal.
+      the seal dot the tray's count would have; the right one does while a screen
+      it holds hidden asks for the person (Phone use's hand-off).
+    - **Keys**: Ctrl+\ the left pane, Ctrl+Shift+\ the right column, from a field
+      too (never Ctrl+Alt: AltGr on Windows). On the Mac, View › Hide/Show Left
+      Pane is ⌃⌘S (the Mac's own, DESIGN-MAC §2.3; ⌘\ works too) and Right Pane
+      ⇧⌘\, from a focused terminal too. The palette offers "Hide/Show left pane"
+      and "… right pane"; the shortcuts sheet and the tooltips name the keys.
     - **Hiding is not closing.** The pane stays made (`display: none`): the tray's
       scroll and sections, the previews and their stack (a second file over the
       first keeps its Back), a draft, the thread's scroll are as they were when it
@@ -491,7 +493,7 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
       reload and the app opened again. A window too narrow for a pane leaves it out
       by itself and never writes the choice; widened, the pane is as the person
       left it. A preview the person opens (a link, the palette) shows a hidden
-      right column; nothing that happens by itself (a screen coming up, a reply)
+      right column; Back, Forward and a reload never do (`asRestore`); nothing that happens by itself (a screen coming up, a reply)
       shows a pane or takes the focus. A pane hidden with the focus in it gives the
       focus to its toggle.
     - **No motion.** A pane comes and goes at once, every time: it is pressed and

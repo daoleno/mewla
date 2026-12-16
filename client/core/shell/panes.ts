@@ -78,6 +78,14 @@ export function paneToggleLabel(side: PaneSide, hidden: boolean): string {
 /** The keys (nsh/keymap): ⌘\ and ⇧⌘\ on a Mac, Ctrl+\ and Ctrl+Shift+\ elsewhere. Never Ctrl+Alt (AltGr on Windows). */
 export const PANE_KEYS: Readonly<Record<PaneSide, string>> = { left: "mod+\\", right: "mod+shift+\\" };
 
+/** Mewla for Mac's View menu gives the left pane the Mac's own key: ⌃⌘S (Hide/Show Sidebar, DESIGN-MAC.md §2.3); ⌘\ works there too. */
+export const MAC_LEFT_PANE_KEY = "ctrl+cmd+s";
+
+/** The key the person is shown for a side (tooltip, palette, shortcuts sheet, menu): on Mewla for Mac the left pane's is ⌃⌘S. */
+export function paneKey(side: PaneSide, macApp: boolean): string {
+  return macApp && side === "left" ? MAC_LEFT_PANE_KEY : PANE_KEYS[side];
+}
+
 /**
  * The room a header leaves at its ends for a pane toggle drawn in it: on a Mac window whose left pane is hidden the
  * traffic lights come into the header too, and the toggle stands after them.

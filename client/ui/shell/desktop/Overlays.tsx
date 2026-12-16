@@ -22,7 +22,7 @@ import { PairPhoneDialog } from "../../mac/PairPhone";
 import { goHome, openBrainTerminal, openPage } from "../nav";
 import { ShortcutKey, shortcutHint } from "../ShortcutKey";
 import { focusComposer, terminalOwnsKeys } from "./keys";
-import { PANE_KEYS } from "../../../core/shell/panes";
+import { PANE_KEYS, paneKey } from "../../../core/shell/panes";
 import { paneState, togglePane } from "../panes";
 import { leftShown } from "../layout";
 
@@ -81,8 +81,10 @@ function bindKeys() {
   // The pane toggles, from a field too (a modified key types nothing). Mewla for Mac's View menu carries them there,
   // a focused terminal included.
   effect(() => {
-    if (isMacApp() || terminalOwnsKeys()) return;
-    keymap.bind({ [PANE_KEYS.left]: () => togglePane("left"), [PANE_KEYS.right]: () => togglePane("right") });
+    if (terminalOwnsKeys()) return;
+    // On the Mac the menu has ⌃⌘S and ⇧⌘\ (a focused terminal included); ⌘\ is the left pane's there too, as everywhere.
+    if (isMacApp()) keymap.bind(PANE_KEYS.left, () => togglePane("left"));
+    else keymap.bind({ [PANE_KEYS.left]: () => togglePane("left"), [PANE_KEYS.right]: () => togglePane("right") });
   });
   effect(() => {
     if (terminalOwnsKeys() || paletteOpen() || shortcutsOpen()) return;
@@ -121,7 +123,7 @@ function Palette() {
       .map((worker) => ({ id: worker.id, name: worker.name || worker.id, detail: worker.project || worker.cwd || undefined }));
     const work = workSurface().slips.map((slip) => ({ workId: slip.workId, title: slip.title, statusLabel: slip.statusLabel, sessionId: slip.sessionId }));
     const state = paneState();
-    const pane = (side: "left" | "right", hidden: boolean) => ({ hidden, shortcut: shortcutHint(keymap.label(PANE_KEYS[side])) });
+    const pane = (side: "left" | "right", hidden: boolean) => ({ hidden, shortcut: shortcutHint(keymap.label(paneKey(side, isMacApp()))) });
     return buildPaletteItems({ sessions, work, panes: {
       left: state.leftToggle ? pane("left", !leftShown()) : undefined,
       right: state.rightToggle ? pane("right", !state.right) : undefined,
@@ -186,7 +188,7 @@ function Shortcuts() {
         </Button>
       </View>
       <Scroll keyboardShouldPersistTaps="handled" class="max-h-[460px]" contentClass="p-1.5">
-        {desktopShortcutRows(mod(), { left: keymap.label(PANE_KEYS.left), right: keymap.label(PANE_KEYS.right) }).map((row) => (
+        {desktopShortcutRows(mod(), { left: keymap.label(paneKey("left", isMacApp())), right: keymap.label(paneKey("right", isMacApp())) }).map((row) => (
           <View class="min-h-[34px] flex-row items-center gap-3 px-3">
             <Text class="flex-1 text-sub">{row.label}</Text>
             <Key text={row.keys} />

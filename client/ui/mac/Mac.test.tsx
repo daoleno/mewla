@@ -1147,25 +1147,44 @@ describe("Mewla for Mac", () => {
   }, 30_000);
 
   test("⌘\\ (View › Hide Left Pane) hides the left pane and shows it again; hidden, a page the pane opened keeps its ‹ Back, after the toggle", async () => {
-    // Headless, the window has no title bar row (as in full screen): the toggle ends the pane's header, then leads the
-    // page's. After the traffic lights at 78 in a window's 46 row is core/shell/panes.test.ts's `headerEdge`.
+    // Headless without a title bar row (as in full screen): the toggle at the window's left edge, before the pane's
+    // cat and name, and it stays there when the pane goes. The window with its lights is the next test.
     const app = await open(APP, { platform: "macos", width: 1440, height: 900, storage: paired, host: macHost({ open: "calendar" }) });
     await app.waitFor("id:left-pane", { timeout: 15_000 });
     await app.waitFor("id:calendar-page", { timeout: 10_000 });
     const pane = app.layout("id:left-pane")!;
     const toggle = app.layout("id:pane-toggle-left")!;
-    expect(Math.round(toggle.width)).toBe(28);
+    expect([Math.round(toggle.x), Math.round(toggle.width)]).toEqual([12, 28]);
     expect(toggle.x + toggle.width).toBeLessThanOrEqual(pane.x + pane.width);
-    expect(app.layout("id:pane-computer")!.x + app.layout("id:pane-computer")!.width).toBeLessThanOrEqual(toggle.x);
+    expect(app.layout("id:pane-header >> id:home-cat")!.x).toBeGreaterThanOrEqual(toggle.x + toggle.width);
     expect(app.count("id:page-back")).toBe(0);
     await app.keyboard.press("mod+\\");
     await app.waitUntil(() => !app.shows("id:left-pane"));
     await app.waitFor("id:page-back");
     const hidden = app.layout("id:pane-toggle-left")!;
+    expect(Math.round(hidden.x)).toBe(12);
     expect(app.layout("id:page-back")!.x).toBeGreaterThanOrEqual(hidden.x + hidden.width + 8);
     await app.keyboard.press("mod+\\");
     await app.waitFor("id:left-pane");
     await app.waitUntil(() => app.count("id:page-back") === 0);
+  }, 30_000);
+
+  test("a Mac window: the left toggle after the traffic lights (78, in the 46 row) whether the pane shows or not; hidden, the page's ‹ Back starts after it; ⌃⌘S does the same", async () => {
+    // The window's hidden title bar, as mac.ts asks for it (MAC_TITLE_BAR): headless draws none, so its area is given.
+    const app = await open(APP, { platform: "macos", width: 1440, height: 900, storage: paired, host: macHost({ open: "calendar" }),
+      modules: { "nsh/desktop": { titleBar: { height: 46, left: 68, right: 0 } } } });
+    await app.waitFor("id:left-pane", { timeout: 15_000 });
+    await app.waitFor("id:calendar-page", { timeout: 10_000 });
+    const toggle = app.layout("id:pane-toggle-left")!;
+    expect([Math.round(toggle.x), Math.round(toggle.width)]).toEqual([78, 28]);
+    expect(toggle.y + toggle.height).toBeLessThanOrEqual(46);
+    await app.keyboard.press("ctrl+cmd+s");
+    await app.waitUntil(() => !app.shows("id:left-pane"));
+    expect(Math.round(app.layout("id:pane-toggle-left")!.x)).toBe(78);
+    await app.waitFor("id:page-back");
+    expect(app.layout("id:page-back")!.x).toBeGreaterThanOrEqual(78 + 28 + 8);
+    await app.keyboard.press("ctrl+cmd+s");
+    await app.waitFor("id:left-pane");
   }, 30_000);
 
   test("Calendar is w-cal, the same as every client's: \"N today\" and the date, the day's card with the now line, one quiet line a row, local times", async () => {

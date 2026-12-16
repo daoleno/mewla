@@ -47,7 +47,7 @@ function PaneHeader() {
   const line = () => paneStateLine({ kind: tray().state.kind, diagnosis: currentDiagnosis() || undefined, since: offlineSince() });
   return (
     <View testID="pane-header" class={MAC ? "mb-2 h-[48px] flex-row items-center gap-2 px-2.5" : "h-[68px] flex-row items-center gap-2 px-2"}
-      style={paneHeaderToggleRoom() ? { paddingRight: paneHeaderToggleRoom() + 8 } : undefined}>
+      style={paneHeaderToggleRoom() ? { paddingLeft: paneHeaderToggleRoom() + 8 } : undefined}>
       <View class="overflow-hidden rounded-full">
         <If when={selected() === "computer"}><SelectedWell /></If>
         <HomeCat onPress={openCatPage} size={MAC ? 40 : undefined} box={MAC ? 44 : undefined} />

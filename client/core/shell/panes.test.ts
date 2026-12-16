@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { headerEdge, leftToggleX, PANE_KEYS, PANE_TOGGLE_AFTER_LIGHTS, paneToggleLabel, panes, rightColumn, storedHidden } from "./panes";
+import { headerEdge, leftToggleX, MAC_LEFT_PANE_KEY, paneKey, PANE_KEYS, PANE_TOGGLE_AFTER_LIGHTS, paneToggleLabel, panes, rightColumn, storedHidden } from "./panes";
 import { buildPaletteItems } from "../web/palette";
 import { desktopShortcutRows } from "../web/shortcuts";
 
@@ -67,6 +67,12 @@ describe("the toggles' words and keys", () => {
   test("one modified key each, never Ctrl+Alt (AltGr on Windows)", () => {
     expect(PANE_KEYS).toEqual({ left: "mod+\\", right: "mod+shift+\\" });
     for (const key of Object.values(PANE_KEYS)) expect(key).not.toMatch(/alt/);
+  });
+
+  test("Mewla for Mac shows the Mac's own key for the left pane (⌃⌘S); elsewhere, and for the right pane, the shared ones", () => {
+    expect(paneKey("left", true)).toBe(MAC_LEFT_PANE_KEY);
+    expect(paneKey("right", true)).toBe(PANE_KEYS.right);
+    expect(paneKey("left", false)).toBe(PANE_KEYS.left);
   });
 
   test("the palette offers the toggles the window draws, named for what they do", () => {

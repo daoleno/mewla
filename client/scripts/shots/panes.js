@@ -60,3 +60,12 @@ await snap("11-narrow");
 await app.setViewport(W, H);
 await app.wait(700);
 await snap("12-widened-again");
+// Big windows (the web's page scale above 1440): the toggles stay at the window's edges.
+await app.setViewport(1920, 1080);
+await app.wait(700);
+await snap("13-1920");
+await app.keyboard.press("mod+\\");
+await app.keyboard.press("mod+shift+\\");
+await app.setViewport(2560, 1440);
+await app.wait(700);
+await snap("14-2560-both-hidden");

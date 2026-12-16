@@ -29,8 +29,19 @@ export function besideShown(): boolean {
 }
 
 /** A preview the person opened shows: a right column they hid comes back with it (never for what happens by itself). */
+let restoring = false;
 function revealBeside(): void {
-  setPaneHidden("right", false);
+  if (!restoring) setPaneHidden("right", false);
+}
+
+/** Runs `fn` as a restore (Back, Forward, a reload's URL): what it reopens beside Brain stays as the person left the column. */
+export function asRestore(fn: () => void): void {
+  restoring = true;
+  try {
+    fn();
+  } finally {
+    restoring = false;
+  }
 }
 
 /** Whether `route`, opened now from Brain or a page beside it, goes in the beside pane (a preview opens the pane). */

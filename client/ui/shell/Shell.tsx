@@ -14,7 +14,7 @@ import { Rail } from "./Rail";
 import { beside, leftShown, loadPaneChoices, loadPaneWidth, loadPreviewShare, paneWidth, previewWidths, rightPaneHeight, rightPaneWidth, wide } from "./layout";
 import { focusIn } from "./panes";
 import { PaneToggles } from "./PaneToggles";
-import { loadScreenSlot, screensUp, screenSlot, screenTucked } from "./screenSlot";
+import { loadScreenSlot, screenAsking, screensUp, screenSlot, screenTucked } from "./screenSlot";
 import { ScreenHandle } from "./ScreenHandle";
 import { allBeside, crossBeside } from "../../core/web/beside";
 import { MenuHost } from "../kit/Menu";
@@ -51,7 +51,7 @@ import { settingsLinkRoutes } from "../../core/settings/settingsLink";
 import { setOpenExtensions } from "../more/extensions/plugins";
 import { sessionRowModel } from "../../core/sessions/listRow";
 import { workLinkOf } from "../sessions/workLinks";
-import { besideNav, besidePages, besideShown, closeBeside, goHome, isBesideTop, isTop, nav, openPage, openSession, pageNav, push, replaceSession, setBesidePages, shown, trayOpen, type BesideRoute } from "./nav";
+import { asRestore, besideNav, besidePages, besideShown, closeBeside, goHome, isBesideTop, isTop, nav, openPage, openSession, pageNav, push, replaceSession, setBesidePages, shown, trayOpen, type BesideRoute } from "./nav";
 import type { PageNav } from "../more/routes";
 import type { Route } from "./routes";
 import { belowSections, paneBottom } from "./below";
@@ -115,8 +115,12 @@ function snapshot(): PageSnapshot {
   return { routes: shown() };
 }
 
-/** Reopens what a history entry showed, or a place a URL names. */
+/** Reopens what a history entry showed, or a place a URL names: never a right column the person hid. */
 function restore(page: PoppedPage<PageSnapshot>) {
+  asRestore(() => restoreEntry(page));
+}
+
+function restoreEntry(page: PoppedPage<PageSnapshot>) {
   if (page.kind === "place") return openPlace(page.place);
   const routes = page.snapshot.routes as Route[];
   if (!routes.length || routes[0]?.name !== "home") return goHome();
@@ -282,7 +286,10 @@ function Overlays(props: { bottomInset?: () => number }) {
   return (
     <>
       <ScreenFloatHost page={floatPage} onOpenPhone={openPhonePage} onOpenScreen={openScreenPage} bottomInset={props.bottomInset} leftInset={() => (leftShown() ? paneWidth() : 0)}
-        tucked={screenTucked} onCount={(count) => screensUp.set(count)} />
+        tucked={screenTucked} onCount={(count, asking) => {
+          screensUp.set(count);
+          screenAsking.set(asking);
+        }} />
       <WhatsNewSheet />
       <NewSession onCreated={(workerId, fromSession, hint) => (fromSession ? replaceSession({ name: "session", workerId, hint }) : openSession(workerId, hint))} />
       <ServicesSheet onOpenSession={(workerId) => openSession(workerId)} />

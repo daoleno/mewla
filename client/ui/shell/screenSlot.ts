@@ -49,6 +49,8 @@ export const screenDockable = computed(
 
 /** How many screens are up for the page shown, docked or tucked away (ScreenFloatHost counts them). */
 export const screensUp = signal(0);
+/** One of them asks for the person (Phone use's hand-off): hidden in the right column, its toggle says so. */
+export const screenAsking = signal(false);
 
 /**
  * The person hid the right column on a desktop window and a screen would stand in it: it is not drawn (its window

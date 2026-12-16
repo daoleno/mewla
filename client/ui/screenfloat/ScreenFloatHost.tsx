@@ -55,8 +55,8 @@ export interface ScreenFloatHostProps {
   leftInset?: () => number;
   /** The person hid the right column its slot is in: no window is drawn until it shows again (what is up is kept). */
   tucked?: () => boolean;
-  /** Hears how many screens are up for the page shown, drawn or tucked away. */
-  onCount?: (count: number) => void;
+  /** Hears how many screens are up for the page shown, drawn or tucked away, and whether one asks for the person. */
+  onCount?: (count: number, asking: boolean) => void;
 }
 
 /**
@@ -244,8 +244,9 @@ export function ScreenFloatHost(props: ScreenFloatHostProps) {
   const sources = computed(() => floatSources(all(), props.page(), hiddenSet(), closed(), hiddenDuring()));
   const source = () => pickSource(sources(), picked());
   effect(() => {
-    const count = sources().length;
-    untracked(() => props.onCount?.(count));
+    const list = sources();
+    const asking = list.some((source) => Boolean(source.asking));
+    untracked(() => props.onCount?.(list.length, asking));
   });
 
   const cycle = () => {
