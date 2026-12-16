@@ -84,9 +84,8 @@ function bindKeys() {
   // a focused terminal included.
   effect(() => {
     if (terminalOwnsKeys()) return;
-    // On the Mac the menu has ⌃⌘S and ⇧⌘\ (a focused terminal included); ⌘\ is the left pane's there too, as everywhere.
-    if (isMacApp()) keymap.bind({ [PANE_KEYS.left]: () => togglePane("left"), [PANE_KEYS.right]: () => togglePane("right") });
-    else keymap.bind({ [PANE_KEYS.left]: () => togglePane("left"), [PANE_KEYS.right]: () => togglePane("right") });
+    // ⌘\ and ⇧⌘\ everywhere; the Mac menu adds ⌃⌘S and the inspector's ⌥⌘0 (a focused terminal included).
+    keymap.bind({ [PANE_KEYS.left]: () => togglePane("left"), [PANE_KEYS.right]: () => togglePane("right") });
   });
   // Mewla for Mac's inspector page on the whole window: Esc puts it back beside the thread (outside a field).
   effect(() => {
