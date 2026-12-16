@@ -3946,12 +3946,12 @@ func runDevicesCommand(args []string, stderr io.Writer) error {
 		if fs.NArg() != 0 {
 			return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 		}
-		devices, err := listDevices(stateDir)
+		devices, removed, err := listDevicesAndRemoved(stateDir)
 		if err != nil {
 			return err
 		}
 		if outputJSON {
-			return json.NewEncoder(os.Stdout).Encode(map[string]any{"devices": devices})
+			return json.NewEncoder(os.Stdout).Encode(map[string]any{"devices": devices, "removed": removed})
 		}
 		for _, device := range devices {
 			name := device.Name
@@ -3971,6 +3971,9 @@ func runDevicesCommand(args []string, stderr io.Writer) error {
 				deviceAppLabel(device),
 				pairedBy,
 			)
+		}
+		for _, gone := range removed {
+			fmt.Fprintf(os.Stdout, "%s\t%s\tremoved by Session %s\t%s\n", gone.ID, gone.Name, gone.RemovedBy.Label(), gone.RemovedAt.Format(time.RFC3339))
 		}
 		return nil
 	case "revoke":
@@ -4165,6 +4168,12 @@ func deviceAppLabel(device auth.DeviceInfo) string {
 }
 
 func listDevices(stateDir string) ([]auth.DeviceInfo, error) {
+	devices, _, err := listDevicesAndRemoved(stateDir)
+	return devices, err
+}
+
+// listDevicesAndRemoved also gives the devices Sessions removed, with who and when.
+func listDevicesAndRemoved(stateDir string) ([]auth.DeviceInfo, []auth.RemovedDevice, error) {
 	retry := time.NewTicker(25 * time.Millisecond)
 	defer retry.Stop()
 	deadline := time.NewTimer(authOwnerWait())
@@ -4177,19 +4186,20 @@ func listDevices(stateDir string) ([]auth.DeviceInfo, error) {
 		"device list was not read",
 		func(manager *auth.Manager) (control.Response, error) {
 			return control.Response{
-				OK:      true,
-				Devices: manager.ListDevices(),
+				OK:             true,
+				Devices:        manager.ListDevices(),
+				RemovedDevices: manager.RemovedDevices(),
 			}, nil
 		},
 	)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	response := ownerResult.Response
 	if err := controlResponseError(response); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return response.Devices, nil
+	return response.Devices, response.RemovedDevices, nil
 }
 
 type deviceRevokeResult struct {
