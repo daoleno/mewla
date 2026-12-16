@@ -5,7 +5,7 @@ import { fixButtonKind, type FixRow } from "../../core/computer/needsFixing";
 import { failureText } from "../../core/more/daemon";
 import { setServerAutoConnect, type StoredServer } from "../../core/servers";
 import { getOrCreateLocalDeviceIdentity } from "../../core/auth";
-import { phonesAndBrowsers, type DeviceRow } from "../../core/mac/thisMac";
+import { phonesAndBrowsers, removedDevices, type DeviceRow, type RemovedRow } from "../../core/mac/thisMac";
 import { installDaemonUpdate, listPairedDevices } from "../../core/settings/computer";
 import { computerProblemsMayChange } from "../../core/settings/computerModel";
 import { connectionTone, fixRowLead, fixRowTone } from "../../core/computer/colour";
@@ -99,16 +99,30 @@ function thisMacWords(): string {
 }
 
 /** This Mac's Phones and browsers, read when the page shows this Mac (empty elsewhere). */
-function useThisMacDevices(): () => DeviceRow[] {
+function useThisMacDevices(): { rows: () => DeviceRow[]; removed: () => RemovedRow[] } {
   const rows = signal<DeviceRow[]>([]);
+  const removed = signal<RemovedRow[]>([]);
   effect(() => {
     const server = current();
-    if (!server || !isThisMac(server) || connection() !== "connected") return rows.set([]);
+    if (!server || !isThisMac(server) || connection() !== "connected") return (rows.set([]), removed.set([]));
     void Promise.all([listPairedDevices(server), getOrCreateLocalDeviceIdentity()])
-      .then(([devices, identity]) => untracked(current)?.id === server.id && rows.set(phonesAndBrowsers(devices, identity.deviceId, new Date())))
+      .then(([listed, identity]) => {
+        if (untracked(current)?.id !== server.id) return;
+        const now = new Date();
+        rows.set(phonesAndBrowsers(listed.devices, identity.deviceId, now));
+        removed.set(removedDevices(listed.removed, now));
+      })
       .catch(() => {});
   });
-  return rows;
+  return { rows, removed };
+}
+
+/** A phone or browser a Session removed: its name, who removed it, when. */
+function RemovedLine(props: { row: RemovedRow }) {
+  return (
+    <Row testID={`removed-${props.row.id}`} lead={tile("link")} title={props.row.name} subtitle={props.row.detail} subtitleOneLine value={props.row.seen}
+      accessibilityLabel={[props.row.name, props.row.detail, props.row.seen].filter(Boolean).join(", ")} />
+  );
 }
 
 /** One phone or browser paired with this Mac: its name, what it is, when it last reached this Mac. */
@@ -296,11 +310,12 @@ export function ComputerPage(props: {
           other Mewla apps), Pair beside its title; the computers are their own group below. Old ones fold under
           Earlier, never hidden or removed. */}
       <If when={isThisMac(current())}><Section title="Phones and apps" detail={<PairButton testID="pair-phone-row" label="Pair a phone or browser" onPress={openPairPhone} />} testID="this-mac-devices">
-          <Each of={devices().filter((row) => row.recent)} key={(row) => row.id}>{(row) => <DeviceLine row={row()} />}</Each>
-          <If when={devices().some((row) => !row.recent)}>
-            <Row testID="devices-earlier" title={`Earlier · ${devices().filter((row) => !row.recent).length}`} expanded={earlier()}
+          <Each of={devices.rows().filter((row) => row.recent)} key={(row) => row.id}>{(row) => <DeviceLine row={row()} />}</Each>
+          <Each of={devices.removed()} key={(row) => `${row.id}:${row.seen}`}>{(row) => <RemovedLine row={row()} />}</Each>
+          <If when={devices.rows().some((row) => !row.recent)}>
+            <Row testID="devices-earlier" title={`Earlier · ${devices.rows().filter((row) => !row.recent).length}`} expanded={earlier()}
               trailing={<Text class="text-sub text-muted-foreground">{earlier() ? "Hide" : "Show"}</Text>} onPress={() => earlier.set(!earlier())} />
-            <If when={earlier()}><Each of={devices().filter((row) => !row.recent)} key={(row) => row.id}>{(row) => <DeviceLine row={row()} />}</Each></If>
+            <If when={earlier()}><Each of={devices.rows().filter((row) => !row.recent)} key={(row) => row.id}>{(row) => <DeviceLine row={row()} />}</Each></If>
           </If>
         </Section></If>
 

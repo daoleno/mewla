@@ -122,6 +122,26 @@ describe("Computer page", () => {
     expect(app.value("id:computer-rules")).toBe("Ask before using the screen.");
   });
 
+  test("rules a Session wrote say which Session; saving them again as the person takes the mark off", async () => {
+    let body: Record<string, unknown> = { rules: "Never touch the VPN.", rules_session: { session: "mh-1", name: "codex" }, rules_at: new Date().toISOString() };
+    const s = setup({ page: { name: "settings-computer", id: "s1" } }, none, {
+      network: {
+        "GET http://desk.test:9877/computers/rules": () => json(body),
+        "PUT http://desk.test:9877/computers/rules": () => {
+          body = { rules: "Ask before the screen." };
+          return json(body);
+        },
+      },
+    });
+    const app = await open(HARNESS, s.options);
+    await app.waitFor("id:computer-rules");
+    expect(app.texts().some((t) => t.startsWith("Written by codex"))).toBe(true);
+    await app.clear("id:computer-rules");
+    await app.type("id:computer-rules", "Ask before the screen.");
+    await app.type("id:computer-name", "");
+    await app.waitUntil(() => !app.texts().some((t) => t.startsWith("Written by")));
+  });
+
   test("an address that is not one says so and keeps what was typed", async () => {
     const s = setup({ page: { name: "settings-computer", id: "s1" } }, none, { network: { "GET http://desk.test:9877/auth-check": { status: 503 } } });
     const app = await open(HARNESS, s.options);

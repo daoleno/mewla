@@ -877,7 +877,10 @@ func (m *Manager) fillLiveLocked(key string, view *PeerView) {
 	view.LastError = m.lastErr[key]
 	view.Allowed = m.allowedLocked(view.DaemonID)
 	if view.Allowed {
-		view.AllowedBy = m.state.Allowed[view.DaemonID].Session
+		if record := m.state.Allowed[view.DaemonID]; !record.Session.IsZero() {
+			at := record.At
+			view.AllowedBy, view.AllowedAt = record.Session, &at
+		}
 	}
 	if hello, ok := m.hellos[key]; ok && view.Online {
 		there := hello.AllowsYou

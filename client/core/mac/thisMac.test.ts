@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { StoredServer } from "../storedServerContract";
-import { anywhereState, ownEntryPlan, phonesAndBrowsers, seenWords, NOT_RUNNING, thisMacSays } from "./thisMac";
+import { anywhereState, ownEntryPlan, phonesAndBrowsers, removedDevices, seenWords, NOT_RUNNING, thisMacSays } from "./thisMac";
 
 const now = new Date(2026, 10, 20, 14, 5);
 const at = (d: number, h: number, m = 0) => new Date(2026, 10, d, h, m).toISOString();
@@ -38,6 +38,27 @@ describe("This Mac's phones and browsers", () => {
     ]);
     // Its platform is unknown: not a phone's icon.
     expect(rows.at(-1)!.icon).toBe("link");
+  });
+  test("a device a Session paired says which Session and when; one the person paired says nothing", () => {
+    const rows = phonesAndBrowsers([
+      { id: "a", name: "Test phone", added_at: at(20, 14, 2), last_seen_at: at(20, 14, 3), app_platform: "android", paired_by: { session: "mh-1", name: "codex" } },
+      { id: "b", name: "Pixel", added_at: at(1, 9), last_seen_at: at(20, 13), app_platform: "android" },
+      { id: "c", name: "Old test", added_at: at(19, 9), last_seen_at: at(19, 10), app_platform: "android", paired_by: { session: "mh-2" } },
+    ], "mac-app", now);
+    expect(rows.map((row) => [row.name, row.detail])).toEqual([
+      ["Test phone", "Android · paired by codex Just now"],
+      ["Pixel", "Android"],
+      ["Old test", "Android · paired by mh-2 Yesterday"],
+    ]);
+  });
+  test("a device a Session removed says which Session and when, latest first", () => {
+    expect(removedDevices([
+      { id: "x", name: "Old", removed_at: at(19, 9), removed_by: { session: "mh-1", name: "codex" } },
+      { id: "y", name: "", removed_at: at(20, 14, 1), removed_by: { session: "mh-2", name: "claude" } },
+    ], now)).toEqual([
+      { id: "y", name: "Device", detail: "removed by claude", seen: "Just now" },
+      { id: "x", name: "Old", detail: "removed by codex", seen: "Yesterday" },
+    ]);
   });
   test("two of one name paired the same day are told apart by the start of their ids; a unique name gets none", () => {
     const rows = phonesAndBrowsers([

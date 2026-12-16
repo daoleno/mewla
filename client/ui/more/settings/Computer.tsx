@@ -4,7 +4,9 @@ import { bounded, NoAnswer } from "../../../core/motion/wait";
 import { failureText } from "../../../core/more/daemon";
 import { serverAddressForDisplay, serverAddressProblem, setServerAutoConnect, updateServer, type StoredServer } from "../../../core/servers";
 import { getDaemonUpdate, installDaemonUpdate, MIN_COMPUTER_VERSION, type DaemonUpdateStatus } from "../../../core/settings/computer";
-import { getComputerRules, setComputerRules } from "../../../core/settings/computerTeam";
+import { getComputerRules, setComputerRules, type ComputerRules } from "../../../core/settings/computerTeam";
+import { sessionLabel } from "../../../core/settings/sessionActor";
+import { formatFullDateTime } from "../../../core/more/dates";
 import { computerUpdateProblem, type ComputerAction, type ComputerProblem } from "../../../core/settings/computerModel";
 import { issueCardDetail } from "../../../core/settings/connectionIssue";
 import { effectiveMinComputerVersion } from "../../../core/update/version";
@@ -39,6 +41,8 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
   const address = signal(server() ? serverAddressForDisplay(server()!.url) : "");
   /** The computer's own rules as it holds them (null until read), and what is typed. */
   const rules = signal<string | null>(null);
+  /** Who wrote them, when a Session did. */
+  const rulesBy = signal<ComputerRules | null>(null);
   const rulesTyped = signal("");
 
   const isCurrent = () => current()?.id === props.id;
@@ -88,7 +92,7 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
     if (!s || !reachable()) return;
     untracked(() => {
       void readUpdate(s);
-      if (rules() === null) void getComputerRules(s).then((v) => { rules.set(v); rulesTyped.set(v); }).catch(() => {});
+      if (rules() === null) void getComputerRules(s).then((v) => { rules.set(v.text); rulesTyped.set(v.text); rulesBy.set(v); }).catch(() => {});
     });
   });
   effect(() => {
@@ -146,8 +150,9 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
     if (!s || rules() === null || next === rules()) return;
     try {
       const saved = await setComputerRules(s, next);
-      rules.set(saved);
-      rulesTyped.set(saved);
+      rules.set(saved.text);
+      rulesTyped.set(saved.text);
+      rulesBy.set(saved);
       note("rules", "");
     } catch (error) {
       note("rules", failureText(error, "The rules were not saved."));
@@ -249,7 +254,7 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
               <Row title="Mewla" value={`Version ${update()!.version}`} accessibilityLabel={`Mewla on this computer, Version ${update()!.version}`} />
             </Section></If>
 
-          <If when={rules() !== null}><Section title="Rules" footer={notes().rules || undefined}>
+          <If when={rules() !== null}><Section title="Rules" footer={notes().rules || (sessionLabel(rulesBy()?.by) ? `Written by ${sessionLabel(rulesBy()?.by)} ${rulesBy()?.at ? formatFullDateTime(rulesBy()!.at!) : ""}`.trim() : undefined)}>
               <Field testID="computer-rules" accessibilityLabel="Rules for agents on this computer" multiline value={rulesTyped()} placeholder="Ask before using the screen while I'm in a call."
                 onChange={(v) => rulesTyped.set(v)} onCommit={() => void saveRules()} />
             </Section></If>

@@ -1,6 +1,7 @@
 import { verifyDaemonAssertion } from "../deviceAuthContract";
 import { answerError, bodyPurpose, signedFetch } from "../more/daemon";
 import type { StoredServer } from "../storedServerContract";
+import type { SessionActor } from "./sessionActor";
 
 /**
  * The computers paired with this phone, used by one another once the person says yes.
@@ -26,6 +27,11 @@ export interface ComputerPeer {
   allowed?: boolean;
   /** Whether that computer lets this one use it, as it last said. */
   allowed_there?: boolean;
+  /** The Session that said yes to it; absent when the person did. */
+  allowed_by?: SessionActor;
+  allowed_at?: string;
+  /** The Session that paired it here; absent when the person did. */
+  added_by?: SessionActor;
 }
 
 /** A computer's entries in a peer list, either way: an inbound one may know only the start of the daemon id, from its device id. */
@@ -76,22 +82,31 @@ export async function listComputers(server: StoredServer): Promise<ComputerPeer[
   return body.computers ?? [];
 }
 
+/** The computer's rules and, when a Session wrote them, which and when (absent when the person did). */
+export interface ComputerRules {
+  text: string;
+  by?: SessionActor;
+  at?: string;
+}
+
+function rulesOf(body: { rules?: string; rules_session?: SessionActor; rules_at?: string }): ComputerRules {
+  return { text: body.rules ?? "", ...(body.rules_session ? { by: body.rules_session, at: body.rules_at } : {}) };
+}
+
 /** The computer's own rules: every Worker started there gets them, whichever Brain started it. */
-export async function getComputerRules(server: StoredServer): Promise<string> {
+export async function getComputerRules(server: StoredServer): Promise<ComputerRules> {
   const response = await signedFetch(server, "GET", "/computers/rules", "mewla-computer-admin:rules:GET:/computers/rules");
   if (!response.ok) throw await answerError(server, response);
-  const body = (await response.json()) as { rules?: string };
-  return body.rules ?? "";
+  return rulesOf((await response.json()) as { rules?: string; rules_session?: SessionActor; rules_at?: string });
 }
 
 /** Replaces the computer's own rules ("" clears them); answers what it now holds. */
-export async function setComputerRules(server: StoredServer, rules: string): Promise<string> {
+export async function setComputerRules(server: StoredServer, rules: string): Promise<ComputerRules> {
   const response = await signedFetch(server, "PUT", "/computers/rules", bodyPurpose("mewla-computer-admin:rules:PUT:/computers/rules"), {
     body: { rules },
   });
   if (!response.ok) throw await answerError(server, response);
-  const body = (await response.json()) as { rules?: string };
-  return body.rules ?? "";
+  return rulesOf((await response.json()) as { rules?: string; rules_session?: SessionActor; rules_at?: string });
 }
 
 /**

@@ -2,6 +2,7 @@ import type { AgentUseStatus } from "../settings/computer";
 import { chromeAccess, type ChromeAccess } from "../settings/computerModel";
 import { grantRow, type ComputerGrant, type GrantRow } from "../settings/macGrants";
 import type { ComputerPeer } from "../settings/computerTeam";
+import type { SessionActor } from "../settings/sessionActor";
 
 /**
  * Settings › Permissions (DESIGN mewla-permissions-settings-1214): every permission of one computer in one place, and
@@ -86,6 +87,9 @@ export interface WorkerSwitch {
   allowed: boolean;
   /** This app's own entry for it, when it is paired here too. */
   serverId?: string;
+  /** The Session that said yes, and when; absent when the person did. */
+  allowedBy?: SessionActor;
+  allowedAt?: string;
 }
 
 interface PairedHere {
@@ -119,6 +123,7 @@ export function workerSwitches(peers: readonly ComputerPeer[], servers: readonly
       daemonId: id,
       name: server?.name || known?.name || peer.name,
       allowed: Boolean(known?.allowed || peer.allowed),
+      ...(peer.allowed && peer.allowed_by ? { allowedBy: peer.allowed_by, allowedAt: peer.allowed_at } : known?.allowedBy ? { allowedBy: known.allowedBy, allowedAt: known.allowedAt } : {}),
       ...(server ? { serverId: server.id } : {}),
     });
   }

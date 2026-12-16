@@ -424,6 +424,27 @@ describe("Outside agents", () => {
   });
 });
 
+describe("Outside agents kept by a Session", () => {
+  test("an agent a Session approved and one a Session removed say which Session, and nothing else says it", async () => {
+    const at = new Date().toISOString();
+    const state = {
+      pending: [],
+      agents: [
+        { id: "a1", name: "Claude Code", approved_at: at, by: { session: "mh-1", name: "codex" } },
+        { id: "a2", name: "Codex CLI", approved_at: at },
+      ],
+      revoked: [{ id: "a3", name: "Old tool", revoked_at: at, by: { session: "mh-2", name: "claude" } }],
+    };
+    const c = computer({ name: "settings-agents" }, () => null, { network: { "GET http://desk.test:9877/agents": () => ({ status: 200, body: JSON.stringify(state) }) } });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:revoked-a3");
+    const text = app.texts().join("\n");
+    expect(text).toContain("Approved by codex");
+    expect(text).toContain("Removed by claude");
+    expect(text.match(/Approved by/g)?.length).toBe(1);
+  });
+});
+
 describe("iPhone use", () => {
   const mac = { enabled: true, state: "ready", summary: "Agents on Studio can use your iPhone." };
 

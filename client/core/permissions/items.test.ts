@@ -68,6 +68,24 @@ describe("permissions items", () => {
     ]);
   });
 
+  test("a yes a Session said is kept with which Session and when; the person's says nothing", () => {
+    const desk = "d".repeat(64), lab = "f".repeat(64), me = "a".repeat(64);
+    const by = { session: "mh-1", name: "codex" };
+    const rows = workerSwitches(
+      [
+        { name: "Desk", daemon_id: desk, direction: "outbound", online: true, allowed: true, allowed_by: by, allowed_at: "2026-12-17T10:00:00Z" },
+        { name: "Desk", daemon_id: desk, direction: "inbound", online: true, allowed: true, allowed_by: by, allowed_at: "2026-12-17T10:00:00Z" },
+        { name: "Lab", daemon_id: lab, direction: "outbound", online: true, allowed: true },
+      ],
+      [],
+      me,
+    );
+    expect(rows).toEqual([
+      { daemonId: desk, name: "Desk", allowed: true, allowedBy: by, allowedAt: "2026-12-17T10:00:00Z" },
+      { daemonId: lab, name: "Lab", allowed: true },
+    ]);
+  });
+
   test("names and states", () => {
     expect(permissionTitle("screen_recording")).toBe("Screen recording");
     expect(permissionTitle("input_monitoring")).toBe("Input monitoring");

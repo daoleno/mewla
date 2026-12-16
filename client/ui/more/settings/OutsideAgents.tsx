@@ -1,6 +1,7 @@
 import { cleanup, effect, signal, Text, untracked, View, lifecycle } from "nsh";
 import { formatFullDateTime } from "../../../core/more/dates";
 import { failureText } from "../../../core/more/daemon";
+import { sessionLabel } from "../../../core/settings/sessionActor";
 import { decideOutsideAgent, listOutsideAgents, outsideAgentKind, type OutsideAgents as Agents } from "../../../core/settings/outsideAgents";
 import { daemon } from "../daemon";
 import { confirmDestructive, EmptyState, Page, PillButton, Row, Section } from "../../kit/kit";
@@ -77,7 +78,7 @@ export function OutsideAgents() {
                   testID={`agent-${a.id}`}
                   lead={outsideAgentKind(a.name) ? { kind: "logo", node: <AgentIcon kind={outsideAgentKind(a.name)!} size={28} slot={LEAD_SLOT} /> } : tile("brain")}
                   title={a.name}
-                  subtitle={a.last_used_at ? `Used ${formatFullDateTime(a.last_used_at)}` : "Not used yet"}
+                  subtitle={[sessionLabel(a.by) ? `Approved by ${sessionLabel(a.by)} ${formatFullDateTime(a.approved_at)}` : "", a.last_used_at ? `Used ${formatFullDateTime(a.last_used_at)}` : "Not used yet"].filter(Boolean).join(" · ")}
                   trailing={
                     <PillButton
                       destructive
@@ -90,7 +91,12 @@ export function OutsideAgents() {
                 />
               ))}
             </Section></If>
-          <If when={agents() && !agents()!.pending.length && !agents()!.agents.length}><EmptyState testID="agents-empty" icon="brain" title="No outside agents" detail="On the computer where Claude Code or Codex runs: mewla agents mcp connect" /></If>
+          <If when={agents()?.revoked.length}><Section title="Removed">
+              {agents()!.revoked.map((a) => (
+                <Row testID={`revoked-${a.id}`} lead={tile("brain")} title={a.name} subtitle={`Removed by ${sessionLabel(a.by)} ${formatFullDateTime(a.revoked_at)}`} />
+              ))}
+            </Section></If>
+          <If when={agents() && !agents()!.pending.length && !agents()!.agents.length && !agents()!.revoked.length}><EmptyState testID="agents-empty" icon="brain" title="No outside agents" detail="On the computer where Claude Code or Codex runs: mewla agents mcp connect" /></If>
           <If when={!agents() && !error()}><EmptyState busy /></If>
         </View>}><EmptyState title="No current server" /></If>
     </Page>

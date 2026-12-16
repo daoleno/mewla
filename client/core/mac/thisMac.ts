@@ -1,4 +1,5 @@
-import type { PairedDevice } from "../settings/computer";
+import type { PairedDevice, RemovedDevice } from "../settings/computer";
+import { sessionLabel } from "../settings/sessionActor";
 import type { PairedComputer } from "../computer/computers";
 import { normalizeServerURL, type StoredServer } from "../storedServerContract";
 
@@ -13,6 +14,23 @@ export interface DeviceRow {
   detail: string;
   /** Seen in the last RECENT_DAYS days; the rest are listed under Earlier, never hidden or removed. */
   recent: boolean;
+}
+
+/** A device a Session removed: what it was, who removed it, when. */
+export interface RemovedRow {
+  id: string;
+  name: string;
+  /** "removed by codex". */
+  detail: string;
+  /** When: "Just now", "09:30", "Yesterday", "Nov 12". */
+  seen: string;
+}
+
+/** The devices Sessions removed, latest first, as the list shows them (the daemon keeps the last twenty). */
+export function removedDevices(removed: readonly RemovedDevice[], now: Date): RemovedRow[] {
+  return [...removed]
+    .sort((a, b) => Date.parse(b.removed_at) - Date.parse(a.removed_at))
+    .map((device) => ({ id: device.id, name: (device.name || "Device").trim(), detail: `removed by ${sessionLabel(device.removed_by) || "a Session"}`, seen: seenWords(device.removed_at, now) }));
 }
 
 /** A device seen within this many days is listed first; the others under Earlier. */
@@ -49,7 +67,9 @@ export function phonesAndBrowsers(devices: readonly PairedDevice[], ownId: strin
       const name = (device.name || "Device").trim();
       const platform = PLATFORM[device.app_platform ?? ""];
       const twin = names.get(name)! > 1;
-      const paired = twin ? pairedOf(device) : "";
+      // A Session's pairing says who and when, whether or not another has the name.
+      const by = sessionLabel(device.paired_by);
+      const paired = by ? `paired by ${by} ${seenWords(device.added_at, now)}`.trim() : twin ? pairedOf(device) : "";
       const id = twin && days.get(`${name}\n${pairedOf(device)}`)! > 1 ? `ID ${shortId(device.id)}` : "";
       const seenAt = Date.parse(device.last_seen_at);
       return {

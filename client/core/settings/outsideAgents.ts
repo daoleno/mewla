@@ -1,5 +1,6 @@
 import { bodyPurpose, signedJSON } from "../more/daemon";
 import type { StoredServer } from "../storedServerContract";
+import type { SessionActor } from "./sessionActor";
 
 /** Agents outside Mewla (Claude Code, Codex in your own terminal) that may hand work to Brain. */
 
@@ -16,15 +17,26 @@ export interface ApprovedAgent {
   name: string;
   approved_at: string;
   last_used_at?: string;
+  /** The Session that approved it; absent when the person did. */
+  by?: SessionActor;
+}
+
+/** An agent a Session removed, kept so the page can still say who and when. */
+export interface RevokedAgent {
+  id: string;
+  name: string;
+  revoked_at: string;
+  by: SessionActor;
 }
 
 export interface OutsideAgents {
   pending: PendingAgent[];
   agents: ApprovedAgent[];
+  revoked: RevokedAgent[];
 }
 
 function parse(raw: Partial<OutsideAgents> | null): OutsideAgents {
-  return { pending: raw?.pending ?? [], agents: raw?.agents ?? [] };
+  return { pending: raw?.pending ?? [], agents: raw?.agents ?? [], revoked: raw?.revoked ?? [] };
 }
 
 export async function listOutsideAgents(server: StoredServer): Promise<OutsideAgents> {

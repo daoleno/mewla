@@ -3,6 +3,7 @@ import { answerIsTheComputers, newChallenge, PROBE_CHALLENGE_PURPOSE } from "../
 import { bodyPurpose, sha256Hex, signedFetch, signedJSON } from "../more/daemon";
 import type { StoredServer } from "../storedServerContract";
 import type { ComputerGrant } from "./macGrants";
+import type { SessionActor } from "./sessionActor";
 
 /** One computer as Settings shows it: whether it answers, what agents may use there, its Mewla. */
 
@@ -244,10 +245,21 @@ export interface PairedDevice {
   app_version?: string;
   /** "android", "ios", "web" or "desktop". */
   app_platform?: string;
+  /** The Session that paired it; absent when the person did. */
+  paired_by?: SessionActor;
 }
 
-/** The devices paired with `server`. */
-export async function listPairedDevices(server: StoredServer): Promise<PairedDevice[]> {
-  const body = await signedJSON<{ devices?: PairedDevice[] }>(server, "GET", "/devices", "mewla-device-admin:list:GET:/devices");
-  return Array.isArray(body.devices) ? body.devices : [];
+/** A device a Session removed, kept so the list can still say who and when. */
+export interface RemovedDevice {
+  id: string;
+  name: string;
+  kind?: string;
+  removed_at: string;
+  removed_by: SessionActor;
+}
+
+/** The devices paired with `server`, and the ones Sessions removed from it. */
+export async function listPairedDevices(server: StoredServer): Promise<{ devices: PairedDevice[]; removed: RemovedDevice[] }> {
+  const body = await signedJSON<{ devices?: PairedDevice[]; removed?: RemovedDevice[] }>(server, "GET", "/devices", "mewla-device-admin:list:GET:/devices");
+  return { devices: Array.isArray(body.devices) ? body.devices : [], removed: Array.isArray(body.removed) ? body.removed : [] };
 }
