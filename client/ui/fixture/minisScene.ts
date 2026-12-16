@@ -85,7 +85,10 @@ export function minisDaemon(now = Date.now()): Partial<FakeDaemonState> {
   };
 }
 
-/** This Mac's phones and browsers (GET /devices): two of one name, an old browser with no platform, an old copy of this app. */
+/**
+ * This Mac's phones and browsers (GET /devices): two of one name, an old browser with no platform, an old copy of this
+ * app, a test phone a Session paired and one a Session removed.
+ */
 export function minisDevices(now = Date.now()) {
   const ago = (days: number, hours = 0) => new Date(now - days * 86_400_000 - hours * 3_600_000).toISOString();
   return {
@@ -97,7 +100,9 @@ export function minisDevices(now = Date.now()) {
       { id: "preview", name: "Preview-Phone-1114", added_at: ago(30), last_seen_at: ago(28), app_platform: "android", app_version: "0.4.40" },
       { id: "web-old", name: "Mewla Web (Test)", added_at: ago(59), last_seen_at: ago(59) },
       { id: "worker-phone", name: "Lane-Phone-Worker78", added_at: ago(42), last_seen_at: ago(42), app_platform: "android", app_version: "0.3.1" },
+      { id: "proof-phone", name: "Emulator proof", added_at: ago(0, 0.2), last_seen_at: ago(0, 0.1), app_platform: "android", app_version: "0.4.86", paired_by: { session: "mh-3f9a", name: "Mac screenshots" } },
     ],
+    removed: [{ id: "gone-phone", name: "Lane-Phone-Worker77", removed_at: ago(0, 0.1), removed_by: { session: "mh-3f9a", name: "Mac screenshots" } }],
   };
 }
 

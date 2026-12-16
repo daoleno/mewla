@@ -31,6 +31,10 @@ describe("This Mac", () => {
     expect(app.texts().some((t) => t.startsWith("Android · Mewla 0.4.76 · paired"))).toBe(true);
     expect(app.texts().some((t) => t.startsWith("Android · Mewla 0.4.60 · paired"))).toBe(true);
     expect(app.texts()).toContain("Just now");
+    // A phone a Session paired, and one a Session removed, say which Session; the others say nothing of it.
+    expect(app.texts().some((t) => t.startsWith("Android · Mewla 0.4.86 · paired by Mac screenshots"))).toBe(true);
+    expect(app.texts()).toContain("removed by Mac screenshots");
+    expect(app.texts().filter((t) => t.includes(" by ")).length).toBe(2);
     // Not seen in two weeks: under Earlier, one tap away.
     expect(app.texts()).toContain("Earlier · 3");
     expect(app.shows("id:device-web-old")).toBe(false);

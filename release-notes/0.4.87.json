@@ -47,6 +47,7 @@
   ],
   "fixes": [
     "A Mac started with mewla boot install comes back right after an update (thanks, zilin).",
-    "On the Mac, a reply's tool steps are one row at its end, after the text."
+    "On the Mac, a reply's tool steps are one row at its end, after the text.",
+    "Agents on this computer pair, approve and remove devices, outside agents and computers themselves, with no person needed; the app says which Session did it and when."
   ]
 }
