@@ -18,9 +18,9 @@ import (
 // A computer's own rules ("ask before anything on the screen while I'm in a
 // call", "no builds on battery") live in one place on that computer, travel
 // with it (every other computer sees them in its caps), and reach every
-// Worker started there, whoever started it. Only the person writes them: in
-// the app, or in a terminal of their own on that computer. Never another
-// computer, a Worker or Brain (review fix 8). They carry who wrote them and
+// Worker started there, whoever started it. They are written in the
+// app, in a terminal or by a Session on that computer, never by another
+// computer (review fix 8). They carry who wrote them (a Session is named) and
 // when, and a Worker reads them as that, not as permission.
 
 const (

@@ -26,7 +26,7 @@ there. Their Work stays here.
   invite                       A one-time invite for another computer (15 minutes)
   add <invite> [-name NAME]    Pair with the computer that made the invite
   remove <computer>            Stop working with a computer
-  allow <computer> [-no]       The person's yes on this computer: that computer
+  allow <computer> [-no]       The yes on this computer: that computer
                                may use this one (start Workers, read files, run
                                commands here, as you); -no takes it back. It
                                gives this computer nothing there: that is its
@@ -53,9 +53,9 @@ there. Their Work stays here.
   rules [<computer>]           Show a computer's own rules (this one when none
                                is named); every Worker started there gets them
   rules -set TEXT | -file F | -clear
-                               Write this computer's rules: the person's, from
-                               a terminal of their own (or the app), never from
-                               a Worker, Brain or another computer
+                               Write this computer's rules, from a terminal, a
+                               Session or the app (never another computer); the
+                               app shows which Session wrote them
 
 With your phone paired to both, the app asks you once whether one may use
 the other ("Let Desk use Studio?"); nothing crosses before that yes, and the
