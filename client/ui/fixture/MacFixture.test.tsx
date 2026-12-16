@@ -4,6 +4,18 @@ import { FIXTURE_NOW, storage } from "./scenario";
 
 // The busy desk the Mac's fidelity captures are taken on (MacFixtureApp.tsx, macos-fidelity.yml): the app joins the
 // scripted workbench as this Mac's own daemon and shows the mock's Sessions in the left pane.
+/**
+ * Mewla for Mac's bar in the inspector (client/DESIGN.md "Mewla for Mac: chat and inspector", the bar): its actions are
+ * 44 frames that touch, so the glyphs sit 44 apart, and the last is 44 before the window's pane toggle.
+ */
+function barPitch(app: Awaited<ReturnType<typeof open>>, ids: string[]) {
+  const frames = ids.map((id) => app.layout(`id:beside-pane >> id:${id}`)!);
+  for (const frame of frames) expect([frame.width, frame.height]).toEqual([44, 44]);
+  for (let i = 1; i < frames.length; i++) expect(frames[i]!.x).toBe(frames[i - 1]!.x + 44);
+  const toggle = app.layout("id:pane-toggle-right")!;
+  expect(toggle.x + toggle.width / 2 - (frames.at(-1)!.x + 22)).toBe(44);
+}
+
 describe("the Mac fixture", () => {
   test("joins workbench as this Mac and shows the busy desk in two panes", async () => {
     const app = await open("./MacFixtureApp.tsx", { platform: "macos", width: 1280, height: 800, storage, host: phoneHost({}), clock: { time: FIXTURE_NOW } });
@@ -60,12 +72,9 @@ describe("the Mac fixture", () => {
     // each a 44 frame with no gap, 44 before the window's pane toggle, which is the inspector's one close: no ×, no
     // project word ending in its own "…", no coloured Git (it is in ⋯).
     for (const gone of ["page-close", "session-project", "session-git", "session-attach"]) expect(app.shows(`id:beside-pane >> id:${gone}`)).toBe(false);
-    expect(app.shows("id:beside-pane >> id:page-header >> label:Running")).toBe(true);
-    const frames = ["page-enlarge", "session-mode", "session-menu"].map((id) => app.layout(`id:beside-pane >> id:${id}`)!);
-    for (const frame of frames) expect([frame.width, frame.height]).toEqual([44, 44]);
-    for (let i = 1; i < frames.length; i++) expect(frames[i]!.x).toBe(frames[i - 1]!.x + 44);
-    const toggle = app.layout("id:pane-toggle-right")!;
-    expect(toggle.x + toggle.width / 2 - (frames[2]!.x + 22)).toBe(44);
+    // Who runs it and where are the mark's label (no second line on the Mac's bar).
+    expect(app.shows("id:beside-pane >> id:page-header >> label:Running · Claude Code · atlas-api")).toBe(true);
+    barPitch(app, ["page-enlarge", "session-mode", "session-menu"]);
     // ⤢ puts it on the whole window; contract brings it back beside the thread.
     await app.press("id:beside-pane >> id:page-enlarge");
     await app.waitUntil(() => !app.shows("id:beside-pane"), { timeout: 5_000 });
@@ -75,8 +84,14 @@ describe("the Mac fixture", () => {
     // A window too narrow for three columns: the inspector floats over the thread's right side.
     await app.setViewport(1100, 800);
     await app.waitUntil(() => app.layout("id:beside-pane")?.width === 440, { timeout: 5_000 });
+    // Floating, the bar keeps its pitch up to the toggle; a Work in it has its expand and ⋯ (it is waiting on a slip), no ×.
+    barPitch(app, ["page-enlarge", "session-mode", "session-menu"]);
+    await app.press("id:left-pane >> text:Docs refresh");
+    await app.waitFor("id:beside-pane >> id:work-detail", { timeout: 5_000 });
+    expect(app.shows("id:beside-pane >> id:page-close")).toBe(false);
+    barPitch(app, ["page-enlarge", "work-menu"]);
     await app.setViewport(2560, 1415);
-    await app.waitFor("id:beside-pane >> id:session-state");
+    await app.waitFor("id:beside-pane >> id:work-detail");
   }, 40_000);
 
   test("under 1024 the pane folds into the rail: its counts stay, they open the pane over the page, and the dock's places are at its foot", async () => {

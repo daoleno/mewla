@@ -605,7 +605,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const hasMenu = computed(() => menuItems().length > 0);
   const menu = async () => {
     menuHeld.set(true);
-    const action = await showMenu({ title: untracked(title), items: untracked(menuItems), anchor: menuAnchor.node(), testID: "session-menu-popover" }).finally(() => menuHeld.set(false));
+    const action = await showMenu({ title: isMacApp() ? untracked(whoLine) || untracked(title) : untracked(title), items: untracked(menuItems), anchor: menuAnchor.node(), testID: "session-menu-popover" }).finally(() => menuHeld.set(false));
     if (action === "attach") terminalAttach?.attach();
     else if (action === "git") openGit();
     else if (action === "workspace") browseWorkspace();
@@ -724,6 +724,10 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const barStyle = head.action ? { width: head.action, height: head.action } : actionStyle;
   const attachHover = signal(false);
   const stateWord = () => (connection() !== "connected" ? "Offline" : ended() ? "Ended" : shownWorker() ? sessionStateWord(shownWorker()!) : "Idle");
+  // Mewla for Mac's bar has no second line: who runs it and where are the mark's label and the ⋯ menu's title.
+  const whoLine = () => props.brain
+    ? `${worker() ? presentWorker(worker()!).typeLabel : "Brain"} · workspace`
+    : [shownWorker() ? presentWorker(shownWorker()!).typeLabel : "", projectWord() || (worker()?.cwd ? pathBasename(worker()!.cwd!) : "")].filter(Boolean).join(" · ");
   const markOf = () => sessionMark({ connected: connection() === "connected", ended: ended(), worker: shownWorker() });
   const viewLabel = () => (mode() === "chat" ? "Show terminal" : "Show chat");
   const switchView = () => (props.brain ? goHome() : chooseMode(untracked(mode) === "chat" ? "terminal" : "chat"));
@@ -813,7 +817,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
       headerTitle={isMacApp() ? (
         // Mewla for Mac's bar: the state's mark, then the title with the room; the word is the mark's label and tooltip.
         <View class="min-w-0 flex-1 flex-row items-center">
-          <StateMark mark={markOf()} word={stateWord()} />
+          <StateMark mark={markOf()} word={whoLine() ? `${stateWord()} · ${whoLine()}` : stateWord()} />
           <Text role="header" class={`ml-2 min-w-0 shrink ${head.name} text-foreground line-clamp-1`}>{title()}</Text>
         </View>
       ) :
