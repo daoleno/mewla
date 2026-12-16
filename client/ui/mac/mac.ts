@@ -6,10 +6,9 @@ import type { PetState } from "../../core/settings/petPreview";
 import { catNow } from "../home/Cat";
 import { brain, brainChat, connection, current, ready, workers } from "../session";
 import { linkHooks } from "../kit/wait";
-import { nav, openBrainTerminal, openPage, openSession, openWorkDetail } from "../shell/nav";
+import { nav, openBrainTerminal, openPage, openSession } from "../shell/nav";
 import { focusComposer } from "../shell/desktop/keys";
 import { newestUploads } from "../more/files/newestUploads";
-import { workSurface } from "../work/state";
 import { dayKey } from "../../core/calendar/agenda";
 import { showCalendarDay } from "../calendar/CalendarPage";
 import { clock } from "../calendar/clock";
@@ -46,7 +45,7 @@ const perchShortcut = macShortcut;
 
 const LOGIN_DEFAULT_KEY = "mewla:mac:start_at_login_default";
 
-type MacParams = { release?: boolean; quickChatShortcut?: string; startHidden?: boolean; startInactive?: boolean; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: MacSettingsPage; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; close?: number; perchAt?: number; update?: boolean; grant?: "asked" | "not_now"; imageInput?: boolean; imageSession?: string; imageWork?: string; file?: string; fileSession?: string; relay?: string; allow?: "screen_recording" | "accessibility"; allowAfter?: number; bridge?: boolean } };
+type MacParams = { release?: boolean; quickChatShortcut?: string; startHidden?: boolean; startInactive?: boolean; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: MacSettingsPage; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; close?: number; perchAt?: number; update?: boolean; grant?: "asked" | "not_now"; imageInput?: boolean; imageSession?: string; file?: string; fileSession?: string; relay?: string; allow?: "screen_recording" | "accessibility"; allowAfter?: number; bridge?: boolean } };
 
 /** The menu bar cat's clip playing: the arc while Brain's turn runs, or a reaction once; its frame and its time. */
 type Playing = { clip: "arc" | MenuBarReaction; frame: number; ms: number };
@@ -309,7 +308,6 @@ export function startMac(): void {
         openChatPath(script.file!, { identity: () => (startedAt ? { workerId: worker.id, processId: worker.process_id!, startedAt } : null), notice: (text) => console.log(`dev script: file: ${text}`) });
       });
     }
-    if (script.imageWork) openOnceThere("work", () => untracked(workSurface).slips.find((slip) => slip.workId === script.imageWork)?.workId, () => workSurface(), openWorkDetail);
     // The app's lifecycle as NSH tells it (on a Mac `background` is hidden or covered): whether the window could draw.
     effect(() => console.log(`dev script: lifecycle ${lifecycle()}`));
     // The connection to the daemon, each time it changes: a daemon restart shows as waiting, then connected again.

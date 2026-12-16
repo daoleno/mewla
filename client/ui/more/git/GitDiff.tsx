@@ -638,7 +638,7 @@ export function CommitFilePage(props: { review: GitReview; sha: string; path: st
   });
   const parsed = computed(() => (section() ? parseGitPatch(section()!.patch) : null));
   const find = createFind(parsed, () => view);
-  const state = computed<Reader>(() => {
+  const state = computed((): Reader => {
     const loaded = review.commits()[props.sha];
     if (loaded?.error && !loaded.value) return { kind: "error", message: loaded.error };
     const p = patch();

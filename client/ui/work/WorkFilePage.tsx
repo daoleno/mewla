@@ -26,7 +26,7 @@ export function WorkFilePage(props: { id: string; onClose: () => void; openCalen
   // Components run once: what is shown follows these two. `shown` keeps the last version, so the
   // page's parts never read a file that is gone while the page turns into "Work item not found".
   const gone = computed(() => !item() && !removing());
-  const shown = computed<WorkItem | undefined>((last) => item() ?? last);
+  const shown = computed<WorkItem | undefined>((last?: WorkItem) => item() ?? last);
   const editingBody = signal(false);
   const text = signal("");
   /** The version the text was loaded from. */

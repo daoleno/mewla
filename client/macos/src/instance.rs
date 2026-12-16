@@ -107,7 +107,7 @@ impl Installed {
 }
 
 /// What NSH's updater in process `pid` staged beside `app` to install as that process quits (`installOnQuit`):
-/// nsh-updater 0.9 names each stage `.nsh-updater-staged-<pid>.<seq>-<app's name>` (`Installation::staged_dir`).
+/// nsh-updater (0.9, 0.10) names each stage `.nsh-updater-staged-<pid>.<seq>-<app's name>` (`Installation::staged_dir`).
 pub fn staged_updates(app: &Path, pid: u32) -> Vec<PathBuf> {
     let (Some(parent), Some(name)) = (app.parent(), app.file_name()) else { return Vec::new() };
     let prefix = format!(".nsh-updater-staged-{pid}.");
@@ -133,9 +133,10 @@ pub fn moved_aside(app: &Path, pid: u32) -> Option<PathBuf> {
 }
 
 /// Keeps what this process's updater staged for its quit from going over the app installed meanwhile: as the app
-/// quits (its Quit, or the hand-over), nsh-updater's `Staged::finish` renames whatever is at the path aside and its
-/// staged app in. A window whose app was replaced drops what it staged and holds the aside name with a folder that is
-/// not empty, so that very first rename fails and nothing moves. Returns the folder when it held one now.
+/// quits (its Quit, or the hand-over), nsh-updater's `Staged::finish` swaps its staged app in for whatever is at the
+/// path. A window whose app was replaced drops what it staged, so the swap finds nothing to put in and undoes itself
+/// (NSH 0.10 on macOS swaps the `.app`'s `Contents` and renames it back; Linux's whole-directory swap, as 0.9's, fails
+/// at once on the aside name this holds with a folder that is not empty). Returns the folder when it held one now.
 pub fn hold_staged_update(app: &Path, pid: u32) -> Option<PathBuf> {
     let staged = staged_updates(app, pid);
     if staged.is_empty() {
