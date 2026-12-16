@@ -7,10 +7,10 @@ import (
 	"github.com/daoleno/mewla/daemon/control"
 )
 
-// Review M2: what another computer runs here, and every managed Session, is
-// refused what only the person does; a peer's mark also reaches no further
-// computer. The person's own shell (no marks) is not refused here.
-func TestManagedCallersAreRefusedWhatIsThePersons(t *testing.T) {
+// Review M2: what another computer runs here is refused a pair, an approval, a
+// rule and the like, and reaches no further computer. A Session on this
+// computer, and the person's own shell (no marks), are not refused any of it.
+func TestPeersAreRefusedWhatIsThisComputers(t *testing.T) {
 	rules := "Anything goes."
 	computersReq := func(action string) *computers.Request { return &computers.Request{Action: action, Computer: "mac"} }
 	cases := []struct {
@@ -26,16 +26,18 @@ func TestManagedCallersAreRefusedWhatIsThePersons(t *testing.T) {
 		{"allow", control.Request{Type: "computers", ComputersRequest: computersReq("allow")}},
 		{"rules set", control.Request{Type: "computers", ComputersRequest: &computers.Request{Action: "rules", Rules: &rules}}},
 	}
-	for _, mark := range []struct{ session, caller string }{{"mh-brain", ""}, {"", "computer:linux"}, {"mh-lent", "computer:linux"}} {
+	for _, mark := range []struct{ session, caller string }{{"", "computer:linux"}, {"mh-lent", "computer:linux"}} {
 		for _, c := range cases {
 			req := c.req
 			req.CallerSession, req.Caller = mark.session, mark.caller
-			if refused := refuseManagedCaller(req); refused == nil || refused.Error == nil || refused.Error.Code != "person_only" {
+			if refused := refuseManagedCaller(req); refused == nil || refused.Error == nil || refused.Error.Code != "peer_only" {
 				t.Fatalf("%s from %+v was not refused", c.name, mark)
 			}
-			req.CallerSession, req.Caller = "", ""
-			if refused := refuseManagedCaller(req); refused != nil {
-				t.Fatalf("%s from the person's shell was refused", c.name)
+			for _, own := range []struct{ session, caller string }{{"", ""}, {"mh-brain", ""}, {"mh-brain", "session:mh-brain"}} {
+				req.CallerSession, req.Caller = own.session, own.caller
+				if refused := refuseManagedCaller(req); refused != nil {
+					t.Fatalf("%s from %+v was refused", c.name, own)
+				}
 			}
 		}
 	}

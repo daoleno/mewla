@@ -36,21 +36,18 @@ func (r *recordingControlApp) HandleControlRequest(req control.Request) (resp co
 	return (&controlApp{}).HandleControlRequest(req)
 }
 
-// Re-check N2b: every person-only rule holds through the command a person
-// would type, run as another computer's command (MEWLA_CALLER) and as a
-// managed Session (MEWLA_WORKER_ID). The list is the refusal list itself, so a
+// Re-check N2b: every peer rule holds through the command a person
+// would type, run as another computer's command (MEWLA_CALLER), alone and with a
+// Worker's own mark (MEWLA_WORKER_ID). The list is the refusal list itself, so a
 // rule added there is held to its command here; a command that sends its
 // request any other way than through the control client is caught.
-func TestEveryPersonOnlyRuleHoldsThroughTheCLI(t *testing.T) {
+func TestEveryPeerRuleHoldsThroughTheCLI(t *testing.T) {
 	marks := []struct{ name, caller, session string }{
 		{"another computer's command", "computer:x", ""},
-		{"a managed Session", "", "mh-brain"},
+		{"a Worker another computer started", "computer:x", "mh-lent"},
 	}
 	for _, mark := range marks {
-		for _, rule := range personOnly {
-			if rule.peerOnly && mark.caller == "" {
-				continue
-			}
+		for _, rule := range peerRules {
 			t.Run(mark.name+"/"+rule.what, func(t *testing.T) {
 				t.Setenv("MEWLA_CALLER", mark.caller)
 				t.Setenv("MEWLA_WORKER_ID", mark.session)
@@ -86,7 +83,7 @@ func TestEveryPersonOnlyRuleHoldsThroughTheCLI(t *testing.T) {
 						continue
 					}
 					asked++
-					if seen.resp.Error == nil || seen.resp.Error.Code != "person_only" {
+					if seen.resp.Error == nil || seen.resp.Error.Code != "peer_only" {
 						t.Fatalf("mewla %s: the daemon was asked and did not refuse it (%+v)", strings.Join(rule.cli, " "), seen.resp.Error)
 					}
 				}

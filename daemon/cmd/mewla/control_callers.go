@@ -6,22 +6,22 @@ import (
 	"github.com/daoleno/mewla/daemon/control"
 )
 
-// personOnlyRule is one thing only the person does, from a terminal of their
-// own or the app. Anything Mewla runs is refused it: a managed Session (its
-// Workers and Brain, MEWLA_WORKER_ID) and what another computer runs here
-// (MEWLA_CALLER: its commands and the Workers it started). A peerOnly rule is
-// refused only to what another computer runs: reaching a further computer, so
-// a pair is never a path onward (review M2).
+// peerRule is one thing another computer's command, or a Worker it started
+// here, is refused (MEWLA_CALLER): a Session on this computer (a managed
+// Session, its Workers and Brain, MEWLA_WORKER_ID) does all of it itself, and
+// the person's own shell too. What a Session does that changes who may reach
+// this computer is kept with who did it and when (auth, outsideagents,
+// computers). A remote box is not this computer's own agent: a pair, an
+// approval or a rule written through it would be a path onward (review M2).
 //
 // It is cooperative: a process that clears its environment looks like the
 // person's shell. Every control request the CLI sends carries the marks
 // (control.WithCallerMarks), so no command can forget them (re-check N2b).
-type personOnlyRule struct {
-	what     string
-	peerOnly bool
-	matches  func(req control.Request) bool
+type peerRule struct {
+	what    string
+	matches func(req control.Request) bool
 	// cli is a command line that asks for it ("{state}" is the state dir):
-	// TestEveryPersonOnlyRuleHoldsThroughTheCLI runs each one with the mark.
+	// TestEveryPeerRuleHoldsThroughTheCLI runs each one with the mark.
 	cli []string
 }
 
@@ -51,7 +51,7 @@ func agentsAction(req control.Request, actions ...string) bool {
 	return false
 }
 
-var personOnly = []personOnlyRule{
+var peerRules = []peerRule{
 	{what: "-force", matches: func(req control.Request) bool { return req.Force },
 		cli: []string{"worker", "send", "-state-dir", "{state}", "-id", "mh-1", "-text", "x", "-force"}},
 	{what: "Pairing a device", matches: func(req control.Request) bool { return req.Type == "pair" },
@@ -80,41 +80,30 @@ var personOnly = []personOnlyRule{
 	{what: "Writing a computer's rules", matches: func(req control.Request) bool {
 		return computersAction(req, "rules") && req.ComputersRequest.Rules != nil
 	}, cli: []string{"computers", "rules", "-state-dir", "{state}", "-set", "x"}},
-	{what: "Reaching a further computer", peerOnly: true, matches: func(req control.Request) bool {
+	{what: "Reaching a further computer", matches: func(req control.Request) bool {
 		return computersAction(req, "run", "read", "ls", "login") ||
 			strings.TrimSpace(req.Computer) != "" ||
 			strings.HasPrefix(strings.TrimSpace(req.WorkerID), "rw-")
 	}, cli: []string{"computers", "run", "mac", "-state-dir", "{state}", "--", "true"}},
-	{what: "Starting a Worker on a further computer", peerOnly: true, matches: func(req control.Request) bool {
+	{what: "Starting a Worker on a further computer", matches: func(req control.Request) bool {
 		return req.Type == "worker_spawn" && strings.TrimSpace(req.Computer) != ""
 	}, cli: []string{"worker", "spawn", "-state-dir", "{state}", "-computer", "studio", "-cwd", "/tmp", "-prompt", "x"}},
-	{what: "Steering a Worker on a further computer", peerOnly: true, matches: func(req control.Request) bool {
+	{what: "Steering a Worker on a further computer", matches: func(req control.Request) bool {
 		return strings.HasPrefix(strings.TrimSpace(req.WorkerID), "rw-")
 	}, cli: []string{"worker", "send", "-state-dir", "{state}", "-id", "rw-0123456789abcdef01", "-text", "x"}},
 }
 
-// refuseManagedCaller answers person_only when anything Mewla runs asks for
-// what only the person does.
+// refuseManagedCaller answers peer_only when what another computer runs here
+// asks for what only this computer's own Sessions and the person do.
 func refuseManagedCaller(req control.Request) *control.Response {
-	session := strings.TrimSpace(req.CallerSession)
 	caller := strings.TrimSpace(req.Caller)
-	peer := strings.HasPrefix(caller, control.PeerCallerPrefix)
-	if strings.HasPrefix(caller, control.SessionCallerPrefix) && session == "" {
-		session = strings.TrimPrefix(caller, control.SessionCallerPrefix)
-	}
-	if session == "" && caller == "" {
+	if !strings.HasPrefix(caller, control.PeerCallerPrefix) {
 		return nil
 	}
-	who := "Session " + session
-	if peer {
-		who = "a command or Worker another computer (" + strings.TrimPrefix(caller, control.PeerCallerPrefix) + ") runs here"
-	}
-	for _, rule := range personOnly {
-		if rule.peerOnly && !peer {
-			continue
-		}
+	who := "a command or Worker another computer (" + strings.TrimPrefix(caller, control.PeerCallerPrefix) + ") runs here"
+	for _, rule := range peerRules {
 		if rule.matches(req) {
-			resp := control.ErrorResponse("person_only", rule.what+" is the person's to do, in a terminal of their own or the app; "+who+" cannot.")
+			resp := control.ErrorResponse("peer_only", rule.what+" is not for "+who+"; a Session on this computer, or the person, does it.")
 			return &resp
 		}
 	}

@@ -7,22 +7,22 @@ import (
 	"github.com/daoleno/mewla/daemon/control"
 )
 
-// Review M2, through the control socket as it was before the fix: a managed
-// Session (Brain or a Worker, MEWLA_WORKER_ID set) asks to revoke the
-// person's phone. Only the person does that; the phone stays paired.
-func TestAManagedSessionCannotRevokeThePersonsPhone(t *testing.T) {
+// A Session on this computer (Brain or a Worker, MEWLA_WORKER_ID set) removes a
+// paired device itself, so its own checks need no person; what another
+// computer runs here is still refused (review M2), and the phone stays paired.
+func TestASessionRevokesADeviceButAPeerCannot(t *testing.T) {
 	manager, err := auth.NewManager(t.TempDir())
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
 	enrollControlDevice(t, manager, "phone-one", "Phone")
 	app := &controlApp{auth: manager}
-	response := app.HandleControlRequest(control.Request{Type: "device_revoke", ID: "phone-one", CallerSession: "mh-brain"})
-	if response.OK || response.Error == nil || response.Error.Code != "person_only" || len(manager.ListDevices()) != 1 {
-		t.Fatalf("a managed Session revoked the phone: %#v devices=%d", response, len(manager.ListDevices()))
+	response := app.HandleControlRequest(control.Request{Type: "device_revoke", ID: "phone-one", Caller: "computer:linux"})
+	if response.OK || response.Error == nil || response.Error.Code != "peer_only" || len(manager.ListDevices()) != 1 {
+		t.Fatalf("another computer's command revoked the phone: %#v devices=%d", response, len(manager.ListDevices()))
 	}
-	// The person's own shell still can.
-	if response := app.HandleControlRequest(control.Request{Type: "device_revoke", ID: "phone-one"}); !response.OK {
-		t.Fatalf("the person's revoke = %#v", response)
+	response = app.HandleControlRequest(control.Request{Type: "device_revoke", ID: "phone-one", CallerSession: "mh-brain"})
+	if !response.OK || len(manager.ListDevices()) != 0 {
+		t.Fatalf("a Session's revoke = %#v devices=%d", response, len(manager.ListDevices()))
 	}
 }
