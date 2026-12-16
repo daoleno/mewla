@@ -33,7 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CI = ROOT / ".github/workflows/ci.yml"
-RELEASE_AUTHOR = "daoleno"  # release-next-beta.yml commits as daoleno, like every commit here
+RELEASE_AUTHOR = "daoleno"  # release-next-beta.yml commits as daoleno
 PREPARE = re.compile(r"^Prepare v\d+\.\d+\.\d+(-beta\.\d+)?$")
 RELEASE_MERGE = re.compile(r"^Merge v\d+\.\d+\.\d+(-beta\.\d+)? into main$")
 # What scripts/release-notes.py reads and writes; nothing else ships from a What's New commit.
