@@ -310,7 +310,17 @@ progress{width:calc(100% - 55px);height:10px;accent-color:var(--button)}
 /* Get */
 .laptop{width:min(62%,300px);margin:0 auto 24px}
 .steps{background:var(--paper);position:relative}
+/* Two stubs of one airmail ticket: an inset on every side, a perforation between them with a punched notch at
+   each end (the section's ground shows through), and the first row of buttons level across both. */
+.steps>div{padding:34px 38px 36px;position:relative}
 .steps>div+div{border-left:2px dashed var(--stitch)}
+.steps>div+div:before,.steps>div+div:after{content:"";position:absolute;left:-10px;width:18px;height:18px;border-radius:50%;background:var(--bg)}
+.steps>div+div:before{top:-11px}
+.steps>div+div:after{bottom:-11px}
+.steps .choices,.steps .apps{min-height:52px;margin-bottom:22px}
+.steps .apps{gap:10px 12px}
+/* The last line of either stub sits on the inset, whichever platform is picked. */
+.steps .mac-get>p:last-child,.steps [data-for="sh ps"]>p:last-child{margin-bottom:0}
 .cmd{border:1.5px dashed var(--stitch)}
 #get{padding-top:34px;padding-bottom:96px}
 :focus-visible{outline:3px solid var(--soft);outline-offset:4px}
@@ -323,6 +333,11 @@ h2{font-size:47px}
 .track{--inset:18px}
 }
 @media(max-width:950px){
+.steps>div{padding:30px 32px 32px}
+.steps>div+div{border-left:0;border-top:2px dashed var(--stitch)}
+.steps>div+div:before,.steps>div+div:after{top:-10px;left:auto}
+.steps>div+div:before{left:-11px}
+.steps>div+div:after{right:-11px;bottom:auto}
 .scene .wrap,#ask .wrap,#tools .wrap{display:flex;flex-direction:column;gap:25px;text-align:center}
 .demo,.intro{width:100%}
 .demo{max-width:620px;margin:auto}
@@ -376,7 +391,7 @@ h3{font-size:24px}
 .airmail footer strong{text-align:center}
 .steps .choices{display:grid;grid-template-columns:auto 1fr auto;gap:2px;font-size:13px}
 .steps .choices button{padding:4px 6px;line-height:1.2}
-.steps>div{padding:22px 16px}
+.steps>div{padding:24px 18px 26px}
 .steps h3{margin-bottom:16px}
 .steps b{vertical-align:1px}
 .cmd code{font-size:12px}
@@ -390,6 +405,11 @@ h2{font-size:35px}
 .jobname{font-size:18px}
 .me{font-size:17px}
 .steps .choices button{padding:4px}
+.steps .apps .download{padding:12px 14px;gap:8px;font-size:15px}
+}
+@media(max-width:340px){
+.steps .choices{display:flex;gap:2px 4px}
+.steps .choices button{padding:4px 10px}
 }
 @media(prefers-reduced-motion:no-preference){
 .moon{animation:bob 6s ease-in-out infinite}
