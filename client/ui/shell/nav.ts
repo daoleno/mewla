@@ -3,8 +3,8 @@ import { createNavStack } from "nsh/base";
 import type { TerminalRouteSessionHint } from "../../core/session/sessionRoute";
 import type { PageNav } from "../more/routes";
 import type { Route } from "./routes";
-import { beside, rightTucked, setPaneHidden } from "./layout";
-import { allBeside, besideShows, openedBeside, opensBeside, samePage, shownRoutes } from "../../core/web/beside";
+import { beside, inspector, rightTucked, setPaneHidden } from "./layout";
+import { allBeside, besideShows, enlargedBeside, intoBeside, isInspectorPage, openedBeside, opensBeside, samePage, shownRoutes } from "../../core/web/beside";
 
 /**
  * The app's one stack (SPEC §3): home at the bottom, every other page pushed on it. Pages take
@@ -46,7 +46,7 @@ export function asRestore(fn: () => void): void {
 
 /** Whether `route`, opened now from Brain or a page beside it, goes in the beside pane (a preview opens the pane). */
 function goesBeside(route: Route): boolean {
-  return untracked(nav.routes).length === 1 && opensBeside(route, untracked(beside));
+  return untracked(nav.routes).length === 1 && opensBeside(route, untracked(beside), untracked(inspector));
 }
 
 /** Whether the beside page at `index` is the one shown. */
@@ -90,7 +90,7 @@ export function openPage(...routes: Route[]): void {
   // With the split up, a preview stands beside Brain in place of what stood there; a preview over a preview goes on
   // top of it, so Back returns to the first.
   const opened = routes.filter((route) => route.name !== "home");
-  if (allBeside(opened, untracked(beside))) {
+  if (allBeside(opened, untracked(beside), untracked(inspector))) {
     if (untracked(nav.routes).length > 1) nav.popToRoot();
     besideNav.setRoutes([EMPTY, ...openedBeside(untracked(besidePages), opened)]);
     revealBeside();
@@ -98,6 +98,30 @@ export function openPage(...routes: Route[]): void {
   }
   // Home stays the page it is (its draft, thread scroll and tray, SPEC §3.8): only what is above it changes.
   nav.setRoutes([untracked(nav.routes)[0] ?? { name: "home" }, ...routes.filter((route) => route.name !== "home")]);
+}
+
+/**
+ * Mewla for Mac's inspector on the whole window (its expand button, ⌥⌘↩): Brain › what the inspector held, the
+ * inspector empty. `inspectorEnlarged` then puts it back (contract, Esc).
+ */
+export function enlargeInspector(): void {
+  const stack = enlargedBeside(untracked(nav.routes), untracked(besidePages));
+  if (!stack) return;
+  besideNav.popToRoot();
+  nav.setRoutes(stack);
+}
+
+/** The page on the whole window came from the inspector and can go back there: a Work or a Session over Brain, on a Mac window. */
+export const inspectorEnlarged = computed(() => inspector() && nav.routes().length > 1 && nav.routes().slice(1).every((route) => isInspectorPage(route as { name: string })));
+
+/** The whole-window page back into the inspector beside the thread (contract, Esc). */
+export function restoreInspector(): void {
+  if (!untracked(inspectorEnlarged)) return;
+  const moved = intoBeside(untracked(nav.routes), true);
+  if (!moved) return;
+  nav.setRoutes(moved.main);
+  besideNav.setRoutes([EMPTY, ...moved.beside]);
+  revealBeside();
 }
 
 /** Back to home, the tray closed (a computer switch, "Ask Brain about this", a link to Brain). */

@@ -77,6 +77,7 @@ export function paneSelection(routes: readonly { name: string; [key: string]: un
     case "calendar": return "calendar";
     case "allSessions": return "all";
     case "computer": return "computer";
+    case "screen": return "screen";
     default: return null;
   }
 }

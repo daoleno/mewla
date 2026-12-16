@@ -126,18 +126,18 @@ function cross(a: Point, b: Point): number {
   return a[0] * b[1] - a[1] * b[0];
 }
 
-/** Six soft teeth around a hub. */
-function gear(): string {
-  const points: Point[] = [];
-  const at = (r: number, deg: number): Point => {
-    const a = ((deg - 90) * Math.PI) / 180;
-    return [12 + r * Math.cos(a), 12 + r * Math.sin(a)];
-  };
-  for (let k = 0; k < 6; k += 1) {
-    const mid = k * 60;
-    points.push(at(6.9, mid - 21), at(9.35, mid - 12), at(9.35, mid + 12), at(6.9, mid + 21));
+/**
+ * Settings' soft gear (owner 12-16, S2 of the Mac icon sheet): a circle whose rim swells into six round lobes, never a
+ * toothed cog, sampled every 3.75°.
+ */
+function softGear(): string {
+  const points: string[] = [];
+  for (let i = 0; i < 96; i += 1) {
+    const t = (i / 96) * 2 * Math.PI;
+    const r = 7.4 + 1.15 * Math.cos(6 * t);
+    points.push(pt([12 + r * Math.cos(t), 12 + r * Math.sin(t)]));
   }
-  return soft(points, 1.3, true);
+  return `M${points.join("L")}Z`;
 }
 
 /** Eight short rays around a centre. */
@@ -634,6 +634,15 @@ export const MEWLA_GLYPHS = {
       "M3.75,20.25L10,14",
     ],
   },
+  /** Expand's mirror: the corners drawn in. A page shown on the whole window goes back to the inspector beside the thread. */
+  contract: {
+    strokes: [
+      "M14.25,3.75V8.25A1.5,1.5 0 0 0 15.75,9.75H20.25",
+      "M14.75,9.25L20.5,3.5",
+      "M9.75,20.25V15.75A1.5,1.5 0 0 0 8.25,14.25H3.75",
+      "M9.25,14.75L3.5,20.5",
+    ],
+  },
   eye: {
     strokes: [
       "M2.75,12C4.9,7.75 8.1,5.5 12,5.5S19.1,7.75 21.25,12C19.1,16.25 15.9,18.5 12,18.5S4.9,16.25 2.75,12Z",
@@ -753,14 +762,7 @@ export const MEWLA_GLYPHS = {
       soft([[10, 20.25], [10, 15], [14, 15], [14, 20.25]], 1.25),
     ],
   },
-  hourglass: {
-    strokes: [
-      "M5.75,2.75H18.25",
-      "M5.75,21.25H18.25",
-      "M7,3V5.4a3.5,3.5 0 0 0 1.1,2.55L12,12L15.9,7.95A3.5,3.5 0 0 0 17,5.4V3",
-      "M7,21V18.6a3.5,3.5 0 0 1 1.1,-2.55L12,12L15.9,16.05A3.5,3.5 0 0 1 17,18.6V21",
-    ],
-  },
+
   image: {
     strokes: [
       box(3, 3, 18, 18, 4.5),
@@ -977,6 +979,15 @@ export const MEWLA_GLYPHS = {
       "M12,15.5V21.25",
     ],
   },
+  /** Work in flight: the tray row's progress ring, three quarters round, its head a dot. The Mac's rail counts Running with it. */
+  running: { strokes: ["M12,3.75A8.25,8.25 0 1 1 3.75,12"], fills: [dot(3.75, 12, 1.4)] },
+  /**
+   * An outcome under way (owner 12-16, P2 of the icon sheet): a short arc inside the ring, drawn over a faint `circle`
+   * and turning slowly (`motion="spin-slow"`), as if reading its progress.
+   */
+  "inner-arc": { strokes: ["M12,7.25A4.75,4.75 0 0 1 16.75,12"] },
+  /** Waiting, nothing for the person to do (owner 12-16, W1): eight dots round, the running ring before it turns. */
+  waiting: { strokes: [], fills: [[0, 45, 90, 135, 180, 225, 270, 315].map((a) => dot(12 + 8 * Math.cos((a * Math.PI) / 180), 12 + 8 * Math.sin((a * Math.PI) / 180), 1.15)).join("")] },
   power: { strokes: ["M12,3V11", "M7.25,5.9A8.25,8.25 0 1 0 16.75,5.9"] },
   pulse: {
     strokes: [
@@ -1074,7 +1085,7 @@ export const MEWLA_GLYPHS = {
     fills: [dot(7.25, 7.25), dot(7.25, 16.75)],
   },
   sessions: { strokes: TERMINAL },
-  settings: { strokes: [gear(), circle(12, 12, 3)] },
+  settings: { strokes: [softGear(), circle(12, 12, 2.75)] },
   share: {
     strokes: [
       "M12,3.5V14.25",

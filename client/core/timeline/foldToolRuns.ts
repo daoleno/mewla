@@ -332,6 +332,40 @@ export function createToolRunFolder(): ToolRunFolder {
   };
 }
 
+/**
+ * Mewla for Mac's Brain (owner 12-16, the Mac redesign: "Ran 2 commands" sat between almost every paragraph): a turn's
+ * finished tool rows, and the thoughts between them, move to the end of the turn (before the person's next message),
+ * after its words and cards, so the folder makes them one row there. A row that is not foldable (running, a subagent,
+ * a card) stays where it was, and so does everything else; a turn with no foldable call is left as it is.
+ */
+export function gatherTurnTools(items: TimelineItem[]): TimelineItem[] {
+  const out: TimelineItem[] = [];
+  let turn: TimelineItem[] = [];
+  let changed = false;
+  const flush = () => {
+    const tools = turn.filter((item) => isFoldableToolRow(item) || isRunReasoning(item));
+    if (!tools.some((item) => isFoldableToolRow(item))) {
+      out.push(...turn);
+    } else {
+      const rest = turn.filter((item) => !(isFoldableToolRow(item) || isRunReasoning(item)));
+      const next = [...rest, ...tools];
+      if (next.some((item, index) => item !== turn[index])) changed = true;
+      out.push(...next);
+    }
+    turn = [];
+  };
+  for (const item of items) {
+    if (item.type === "message" && item.role === "user") {
+      flush();
+      out.push(item);
+      continue;
+    }
+    turn.push(item);
+  }
+  flush();
+  return changed ? out : items;
+}
+
 /** Thoughts in a row with no call to ride in are one quiet line (Grok writes a dozen between two replies). */
 function mergedThoughts(held: ActivityTimelineItem[]): ActivityTimelineItem[] {
   if (held.length < 2) return held;

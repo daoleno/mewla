@@ -17,8 +17,10 @@ import type { MorePage } from "../more/routes";
 import { FriendsSections } from "../more/friends/FriendsSettings";
 import { pet } from "../pets/pets";
 import { connection, current } from "../session";
-import { runDesktopCommand } from "../shell/desktop/Overlays";
-import { pageNav } from "../shell/nav";
+import { openPage } from "../shell/nav";
+import { openWhatsNew } from "../whatsnew/state";
+import { followVirtualScreen, virtualScreenState } from "../more/screen/VirtualScreen";
+import { chooseUsage, followUsage, usageLockedText, usageState } from "../more/settings/usage";
 import { atLogin, readStartAtLogin, setStartAtLogin } from "./login";
 import { ShortcutRecorder } from "./QuickChatShortcut";
 import { daemonPairing, isThisMac, MAC_TITLE_BAR, setMacLAN, showMainWindow, type DaemonPairing } from "./local";
@@ -66,11 +68,13 @@ export function openMacSettings(page?: MacSettingsPage): void {
   }).focus();
 }
 
-/** A page that lives in the window's own stack (the model providers, the pet): the window shows it there. */
+/**
+ * A page that lives in the window's own stack (the model providers, the pet, the virtual screen): the window shows it
+ * over Brain. The window's own Settings page is not under it: on the Mac this window is the one Settings (owner 12-16).
+ */
 function openInWindow(route: MorePage): void {
   showMainWindow();
-  runDesktopCommand({ kind: "go", key: "settings" });
-  pageNav.push(route);
+  openPage(route);
 }
 
 function SidebarRow(props: { page: (typeof PAGES)[number] }) {
@@ -90,6 +94,8 @@ function Heading(props: { title: string }) {
 
 function General(props: { shortcut: () => string | null }) {
   readStartAtLogin();
+  followVirtualScreen();
+  followUsage();
   // A click on the key cap records a new one (§2.5).
   const recording = signal(false);
   return (
@@ -104,8 +110,21 @@ function General(props: { shortcut: () => string | null }) {
         <Row title="Appearance" trailing={<View style={{ width: 230 }}><Segmented<Appearance> testID="mac-settings-appearance" accessibilityLabel="Appearance"
           options={[{ key: "system", label: "System" }, { key: "light", label: "Light" }, { key: "dark", label: "Dark" }]} value={appearance()} onChange={chooseAppearance} /></View>} />
       </Section>
+      {/* What the window's own Settings held and this one did not (owner 12-16: one Settings on the Mac). */}
+      <If when={isThisMac(current()) && !virtualScreenState().unsupported}><Section>
+        <Row testID="mac-settings-virtual-screen" title="Virtual screen" value={virtualScreenState().enabled ? "On" : virtualScreenState().enabled === false ? "Off" : undefined} chevron onPress={() => openInWindow({ name: "settings-virtual-screen" })} />
+      </Section></If>
+      <If when={usageState().enabled !== null}><Section>
+        <SwitchRow testID="mac-settings-usage" title="Share anonymous usage counts" subtitle={usageLockedText(usageState().locked) || usageState().error || undefined}
+          checked={usageState().enabled === true} busy={usageState().busy} disabled={usageState().locked !== ""} onChange={chooseUsage} />
+      </Section></If>
       <Section>
         <MacVersionRow />
+        <Row testID="mac-settings-whats-new" title="What's new" chevron onPress={() => {
+          showMainWindow();
+          openWhatsNew();
+        }} />
+        <Row testID="mac-settings-licenses" title="Open-source licenses" chevron onPress={() => openInWindow({ name: "settings-licenses" })} />
       </Section>
     </View>
   );

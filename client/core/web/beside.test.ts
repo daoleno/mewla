@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { besideShows, besideSplit, crossBeside, intoBeside, isPreview, openedBeside, opensBeside, outOfBeside, PREVIEW_BESIDE_MIN_WIDTH, previewSplit, shareOf, shownRoutes, storedShare } from "./beside";
+import { allBeside, besideShows, besideSplit, crossBeside, intoBeside, isPreview, openedBeside, opensBeside, outOfBeside, PREVIEW_BESIDE_MIN_WIDTH, previewSplit, shareOf, shownRoutes, storedShare, enlargedBeside, INSPECTOR_SPLIT, INSPECTOR_SPLIT_MIN, isBesidePage, isInspectorPage } from "./beside";
 
 const home = { name: "home" };
 const session = { name: "session", workerId: "w1" };
@@ -91,5 +91,44 @@ describe("beside", () => {
     expect(shownRoutes([home], [session], true)).toEqual([home, session]);
     expect(shownRoutes([home, settings], [session], true)).toEqual([home, settings]);
     expect(shownRoutes([home], [session], false)).toEqual([home]);
+  });
+});
+
+describe("Mewla for Mac's inspector", () => {
+  const work = { name: "workDetail", workId: "w1" };
+  const session = { name: "session", workerId: "mh-1" };
+  const brainTerminal = { name: "session", workerId: "mh-b", brain: true };
+  const file = { name: "files-preview", file: "/a.html" };
+
+  test("a Work and a Session open beside the thread on the Mac only; Brain's own terminal never does", () => {
+    expect(isInspectorPage(work)).toBe(true);
+    expect(isInspectorPage(session)).toBe(true);
+    expect(isInspectorPage(brainTerminal)).toBe(false);
+    expect(opensBeside(work, true, true)).toBe(true);
+    expect(opensBeside(work, true, false)).toBe(false);
+    expect(isBesidePage(file, false)).toBe(true);
+    expect(allBeside([work, session], true, true)).toBe(true);
+    expect(allBeside([work, { name: "settings" }], true, true)).toBe(false);
+  });
+
+  test("the owner's 1280 window (992 right of the 280 pane) has the three columns: the thread 480, the inspector the rest", () => {
+    expect(INSPECTOR_SPLIT_MIN).toBe(928);
+    expect(previewSplit(992, 0.55, { thread: INSPECTOR_SPLIT.thread, preview: INSPECTOR_SPLIT.inspector })).toEqual({ thread: 480, preview: 504 });
+    // The browser's preview keeps its own minimums.
+    expect(previewSplit(992, 0.55)).toEqual({ thread: 480, preview: 504 });
+    expect(previewSplit(1200, 0.55).preview).toBeGreaterThanOrEqual(540);
+  });
+
+  test("crossing the split moves a Work over Brain beside it only with the inspector", () => {
+    const home = { name: "home" };
+    expect(crossBeside(true, [home, work], [], true)).toEqual({ main: [home], beside: [work] });
+    expect(crossBeside(true, [home, work], [], false)).toEqual({ main: [home, work], beside: [] });
+  });
+
+  test("enlarged, the inspector's pages go over Brain on the whole window; nothing to enlarge is null", () => {
+    const home = { name: "home" };
+    expect(enlargedBeside([home], [work, session])).toEqual([home, work, session]);
+    expect(enlargedBeside([home], [])).toBeNull();
+    expect(enlargedBeside([home, { name: "settings" }], [work])).toBeNull();
   });
 });

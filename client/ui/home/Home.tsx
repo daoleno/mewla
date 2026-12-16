@@ -162,6 +162,8 @@ const prepared = preparedRows(() => brainThread().conversation?.events ?? [], ()
       onWorkEvent: routedBrainThread() ? undefined : openWorkEvent,
       openSessionIds: new Set(workers().map((w) => w.id)),
       currentWork: workForCards(brain()?.current_work as readonly BrainCurrentWork[] | undefined, brain()?.open_work as readonly BrainOpenWork[] | undefined),
+      // Mewla for Mac: a turn's tool rows are one row at the end of its reply (owner 12-16); the phone keeps them in place.
+      turnEnd: isMacApp(),
     }),
   };
 }, { cacheKey: "", rows: [] });

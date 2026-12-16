@@ -1103,8 +1103,8 @@ describe("Mewla for Mac", () => {
     await app.wait(4_000);
     expect(active().at(-1)).toBe("brain-host-2");
     expect(app.shows("id:session-mode")).toBe(true);
-    // The pane selects Brain's row while its terminal is in front (w-session selects the Session's row).
-    expect(app.shows("id:pane-brain >> id:selected-well")).toBe(true);
+    // The dock selects Brain while its terminal is in front (the Mac's pane has no Brain row, owner 12-16).
+    expect(app.shows("id:mac-place-brain >> id:selected-well")).toBe(true);
   }, 40_000);
 
   test("no agent on this Mac: Brain can't start, the thread offers the installs, and one runs this Mac's own command in a terminal Session", async () => {

@@ -11,7 +11,8 @@ import { DesktopOverlays } from "./desktop/Overlays";
 import { LeftPane, PaneHandle } from "./LeftPane";
 import { SplitHandle } from "./SplitHandle";
 import { Rail } from "./Rail";
-import { beside, leftShown, loadPaneChoices, loadPaneWidth, loadPreviewShare, paneWidth, previewWidths, rightPaneHeight, rightPaneWidth, wide } from "./layout";
+import { beside, floatWidth, inspector, inspectorFloats, leftShown, loadPaneChoices, loadPaneWidth, loadPreviewShare, MAC_RAIL_WIDTH, macRail, paneWidth, previewWidths, rightPaneHeight, rightPaneWidth, wide } from "./layout";
+import { MacRail, railPeek } from "./MacRail";
 import { focusIn, screenFocused } from "./panes";
 import { PaneToggles } from "./PaneToggles";
 import { loadScreenSlot, screenAsking, screensUp, screenSlot, screenTucked } from "./screenSlot";
@@ -51,7 +52,7 @@ import { settingsLinkRoutes } from "../../core/settings/settingsLink";
 import { setOpenExtensions } from "../more/extensions/plugins";
 import { sessionRowModel } from "../../core/sessions/listRow";
 import { workLinkOf } from "../sessions/workLinks";
-import { asRestore, besideNav, besidePages, besideShown, closeBeside, goHome, isBesideTop, isTop, nav, openPage, openSession, pageNav, push, replaceSession, setBesidePages, shown, trayOpen, type BesideRoute } from "./nav";
+import { asRestore, besideNav, besidePages, besideShown, closeBeside, enlargeInspector, goHome, inspectorEnlarged, isBesideTop, isTop, nav, openPage, openSession, pageNav, push, replaceSession, restoreInspector, setBesidePages, shown, trayOpen, type BesideRoute } from "./nav";
 import type { PageNav } from "../more/routes";
 import type { Route } from "./routes";
 import { belowSections, paneBottom } from "./below";
@@ -101,7 +102,7 @@ function followBrainHost(host: string) {
 /** Goes to a place a URL, the palette or `G` then a letter names. */
 export function openPlace(place: WebPlace) {
   const routes = routesOfPlace(place);
-  if (allBeside(routes, untracked(beside))) return openPage(...routes);
+  if (allBeside(routes, untracked(beside), untracked(inspector))) return openPage(...routes);
   // Brain itself (G then B, the palette): Brain alone, the beside pane closed.
   if (routes.length === 0) closeBeside();
   nav.setRoutes([{ name: "home" }, ...routes]);
@@ -124,7 +125,7 @@ function restoreEntry(page: PoppedPage<PageSnapshot>) {
   if (page.kind === "place") return openPlace(page.place);
   const routes = page.snapshot.routes as Route[];
   if (!routes.length || routes[0]?.name !== "home") return goHome();
-  if (allBeside(routes.slice(1), untracked(beside))) {
+  if (allBeside(routes.slice(1), untracked(beside), untracked(inspector))) {
     if (untracked(nav.routes).length > 1) nav.popToRoot();
     return setBesidePages(reuseRoutes(untracked(besidePages) as unknown[], routes.slice(1)) as Route[]);
   }
@@ -233,8 +234,13 @@ function Paged<R>(props: { nav: NavStackState<R>; edge?: "main"; children: JSX.E
     // With the pane hidden (core/shell/panes.ts) the page keeps its Back.
     return !(isMacApp() && leftShown() && routes.length === 2 && PANE_PAGES.has((routes[1] as { name: string }).name));
   };
-  return <PageStack.Provider value={{ canGoBack, back: () => props.nav.pop(), edge: props.edge }}>{props.children}</PageStack.Provider>;
+  // A page the Mac's inspector put on the whole window goes back beside the thread (contract, Esc).
+  const restore = () => (props.edge === "main" && inspectorEnlarged() ? restoreInspector : null);
+  return <PageStack.Provider value={{ canGoBack, back: () => props.nav.pop(), edge: props.edge, restore }}>{props.children}</PageStack.Provider>;
 }
+
+/** The Mac's folded pane shows over the page (the rail's counts pressed). */
+const peeking = computed(() => macRail() && railPeek());
 
 /** The pages the Mac's left pane opens with its rows (a Session, a Work, Calendar and its items, All Sessions). */
 const PANE_PAGES: ReadonlySet<string> = new Set(["session", "workDetail", "calendar", "item", "triggers", "trigger", "run", "workFile", "allSessions"]);
@@ -260,7 +266,7 @@ function besidePage(route: BesideRoute, index: () => number): JSX.Element {
 function BesideStack() {
   const canGoBack = () => besideNav.routes().length > 2;
   return (
-    <PageStack.Provider value={{ canGoBack, back: () => besideNav.pop(), close: () => closeBeside, edge: "beside" }}>
+    <PageStack.Provider value={{ canGoBack, back: () => besideNav.pop(), close: () => closeBeside, enlarge: () => (inspector() ? enlargeInspector : null), edge: "beside" }}>
       <NavStack testID="beside-stack" state={besideNav} style={{ flex: 1 }}>
         {besidePage}
       </NavStack>
@@ -324,7 +330,7 @@ export function Shell() {
     untracked(() => {
       const main = nav.routes();
       const aside = besidePages();
-      const next = crossBeside(split, main, aside);
+      const next = crossBeside(split, main, aside, untracked(inspector));
       const changed = (a: readonly Route[], b: readonly Route[]) => a.length !== b.length || a.some((route, i) => route !== b[i]);
       if (changed(next.beside, aside)) {
         if (next.beside.length) setBesidePages(next.beside);
@@ -356,8 +362,13 @@ export function Shell() {
           84 pt status rail (right of its cover screen, right of its inner screen on its side). Every page, its
           composer, the tray and their controls lay out between them; the canvas runs on under the system's. */}
       <View class="flex-1 flex-row" style={{ paddingLeft: safeArea().left, paddingRight: safeArea().right }}>
+        {/* Mewla for Mac's icon rail where the left pane would be (hidden, or a window under 1024): the counts stay. */}
+        <If when={macRail()}><MacRail /></If>
         {/* Hidden by the person (core/shell/panes.ts), the pane is kept as it is (its scroll, its sections) and takes no room. */}
-        <If when={wide()}><View testID="left-column" class="h-full flex-row" style={{ display: leftShown() ? "flex" : "none" }}
+        {/* Folded into the Mac's rail, the pane peeks over the page from the rail's counts (`railPeek`), with the same state. */}
+        <If when={peeking()}><View testID="rail-peek-scrim" class="absolute inset-0" style={{ zIndex: 9 }} onPress={() => railPeek.set(false)} accessibilityLabel="Close the pane" role="button" /></If>
+        <If when={wide()}><View testID="left-column" class={peeking() ? "absolute bottom-0 top-0 flex-row shadow-float" : "h-full flex-row"}
+            style={{ display: leftShown() || peeking() ? "flex" : "none", ...(peeking() ? { left: MAC_RAIL_WIDTH + safeArea().left, zIndex: 10 } : {}) }}
             onFocusIn={() => focusIn.left.set(true)} onFocusOut={() => focusIn.left.set(false)}>
             <LeftPane />
             <PaneHandle />
@@ -370,15 +381,17 @@ export function Shell() {
           paneBottom.set(bounds.origin.y + bounds.size.height);
         }}>
           <View class="flex-1 flex-row">
-            <View class="h-full flex-col" style={!besideShown() ? { flex: 1 } : { width: previewWidths().thread }}>
+            <View class="h-full flex-col" style={!besideShown() || inspectorFloats() ? { flex: 1 } : { width: previewWidths().thread }}>
               <Stack />
               {/* A preview on the stack (no room beside the thread): the screen below it. */}
               <If when={!besideShown() && below()}><ScreenHandle axis="y" /><View testID="screen-slot" style={{ height: below() }} /></If>
             </View>
             {/* The handle between the thread and the preview. */}
-            <If when={besideShown()}><SplitHandle /></If>
-            {/* Kept while the split is up, so what it shows keeps its state under a page that covers both (Settings). */}
-            <If when={beside()}><View testID="beside-pane" class="h-full flex-1 flex-col overflow-hidden" style={{ display: besideShown() ? "flex" : "none" }}
+            <If when={besideShown() && !inspectorFloats()}><SplitHandle /></If>
+            {/* Kept while the split is up, so what it shows keeps its state under a page that covers both (Settings). On a
+                Mac window too narrow for the three columns the inspector floats over the thread's right side. */}
+            <If when={beside()}><View testID="beside-pane" class={inspectorFloats() ? "absolute bottom-0 right-0 top-0 flex-col overflow-hidden border-l-[0.5px] border-border bg-background shadow-float" : "h-full flex-1 flex-col overflow-hidden"}
+                style={{ display: besideShown() ? "flex" : "none", ...(inspectorFloats() ? { width: floatWidth(), zIndex: 5 } : {}) }}
                 onFocusIn={() => focusIn.right.set(true)} onFocusOut={() => focusIn.right.set(false)}>
                 <BesideStack />
                 <If when={besideShown() && below()}><ScreenHandle axis="y" /><View testID="screen-slot" style={{ height: below() }} /></If>

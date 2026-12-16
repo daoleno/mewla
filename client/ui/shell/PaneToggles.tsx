@@ -5,7 +5,7 @@ import { isMacApp } from "../mac/app";
 import { Icon } from "../kit/Icon";
 import { macLightsRow } from "../mac/local";
 import { tray } from "../tray/state";
-import { leftShown, previewWidths, stackWidth, usableWidth } from "./layout";
+import { floatWidth, inspectorFloats, leftShown, MAC_RAIL_WIDTH, macRail, previewWidths, stackWidth, usableWidth } from "./layout";
 import { besideShown, shown } from "./nav";
 import { focusToggle, paneState, rightHolds, toggleFocused, togglePane, toolbarHeight } from "./panes";
 import { shortcutHint } from "./ShortcutKey";
@@ -44,10 +44,12 @@ export function paneHeaderEdges(stack: "main" | "beside"): { left: number; right
 export function paneRowInsets(stack: "main" | "beside", column: number | null, pad: { left: number; right: number; inside: boolean }): { left: number; right: number } {
   const room = paneHeaderEdges(stack);
   if (room.left === 0 && room.right === 0) return room;
-  const width = stack === "main" ? (besideShown() ? previewWidths().thread : stackWidth()) : previewWidths().preview;
+  // The floating inspector leaves the thread the whole pane; the Mac's rail stands between the window's edge and the stack.
+  const width = stack === "main" ? (besideShown() && !inspectorFloats() ? previewWidths().thread : stackWidth()) : inspectorFloats() ? floatWidth() : previewWidths().preview;
   const outer = pad.inside ? 0 : pad.left + pad.right;
   const margin = column === null ? 0 : Math.max(0, (width - outer - column) / 2);
-  const at = { left: margin + pad.left, right: margin + pad.right };
+  const rail = stack === "main" && macRail() ? MAC_RAIL_WIDTH : 0;
+  const at = { left: margin + pad.left + rail, right: margin + pad.right };
   return { left: Math.max(0, room.left - at.left), right: Math.max(0, room.right - at.right) };
 }
 
@@ -76,7 +78,7 @@ const onBlack = computed(() => leftInHeader() && (shown().at(-1) as { name?: str
 function PaneToggle(props: { side: PaneSide; frame: () => { x: number; y: number } }) {
   let node: ViewRef | null = null;
   const hidden = () => (props.side === "left" ? !leftShown() : !paneState().right);
-  const label = () => paneToggleLabel(props.side, hidden());
+  const label = () => paneToggleLabel(props.side, hidden(), isMacApp());
   const keys = shortcutHint(keymap.label(paneKey(props.side, isMacApp())));
   const dot = () => (props.side === "left" ? leftNeeds() : rightNeeds());
   // Its pane went with the focus in it, or the toggle moved (between the pane and a header): the focus comes here.
@@ -96,7 +98,7 @@ function PaneToggle(props: { side: PaneSide; frame: () => { x: number; y: number
         accessibilityState={{ expanded: !hidden() }}
         tooltip={<Tooltip class="rounded-md border border-border bg-popover px-2 py-1 shadow-float"><Text class="text-caption text-foreground">{`${label()}  ${keys}`}</Text></Tooltip>}
         onPress={() => togglePane(props.side)}
-        class={`size-full items-center justify-center ${MAC ? "rounded-md" : "rounded-full"} ${black() ? "hover:bg-white/15 active:bg-white/25" : "hover:bg-accent active:bg-accent"} focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
+        class={`group size-full items-center justify-center ${MAC ? "rounded-md" : "rounded-full"} ${black() ? "hover:bg-white/15 active:bg-white/25" : "hover:bg-accent active:bg-accent"} focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
         <Icon name={props.side === "left" ? "sidebar-left" : "sidebar-right"} size={ICON} tone={black() ? "onBlack" : hidden() ? "ink" : "soft"} />
         <If when={dot()}><View testID={`pane-toggle-${props.side}-dot`} class={`absolute rounded-full bg-seal ${MAC ? "right-0.5 top-0.5 size-1.5" : "right-1 top-1 size-2"}`} /></If>
       </Button>

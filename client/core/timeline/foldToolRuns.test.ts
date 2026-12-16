@@ -3,6 +3,7 @@ import type { CodexConversationEvent } from "../conversation/conversation";
 import { SCREENSHOT_CHAT_ACTIVITY_EVENTS } from "./chatActivityFixtures";
 import {
   createToolRunFolder,
+  gatherTurnTools,
   isFoldableToolRow,
   summarizeToolRun,
 } from "./foldToolRuns";
@@ -312,5 +313,31 @@ describe("steps that read the same", () => {
   test("two code cells read twice; one, once", () => {
     expect(summarizeToolRun([step("c1", "Run code"), step("c2", "Run code")])).toBe("Ran code twice");
     expect(summarizeToolRun([step("c1", "Run code"), row("r", "read_files", { files: ["a.ts"] })])).toBe("Read 1 file, ran code");
+  });
+});
+
+describe("Mewla for Mac's Brain: a turn's tool rows at its end (gatherTurnTools)", () => {
+  const ask = (id: string): TimelineItem => ({ type: "message", id, role: "user", body: id, attachments: [] });
+
+  test("the calls between a turn's paragraphs move after its last words, so they fold into one row there", () => {
+    const items = [ask("q1"), row("r1", "run_command"), say("a"), row("r2", "run_command"), say("b"), row("r3", "read_files"), ask("q2"), say("c")];
+    const gathered = gatherTurnTools(items);
+    expect(gathered.map((item) => item.id)).toEqual(["q1", "a", "b", "r1", "r2", "r3", "q2", "c"]);
+    const folded = createToolRunFolder()(gathered);
+    expect(folded.map((item) => item.id)).toEqual(["q1", "a", "b", "r1", "q2", "c"]);
+    expect((folded[3] as ActivityTimelineItem).steps?.length).toBe(3);
+  });
+
+  test("a running call stays where it is, and a turn without calls is left as it was", () => {
+    const running = row("live", "run_command", { tone: "running", statusKey: "running" });
+    const items = [ask("q"), row("r1", "run_command"), say("a"), running];
+    expect(gatherTurnTools(items).map((item) => item.id)).toEqual(["q", "a", "live", "r1"]);
+    const plain = [ask("q"), say("a"), say("b")];
+    expect(gatherTurnTools(plain)).toBe(plain);
+  });
+
+  test("already at the end, nothing changes (the same array back)", () => {
+    const items = [ask("q"), say("a"), row("r1", "run_command"), row("r2", "edit_files" as ActivityTimelineItem["semanticKind"])];
+    expect(gatherTurnTools(items)).toBe(items);
   });
 });

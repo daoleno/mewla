@@ -207,7 +207,7 @@ export function ModelPanel(props: {
                       <Text class="text-body line-clamp-1">{row.label}</Text>
                       <If when={row.unavailableCurrent}><Text testID="model-unavailable-current" class="text-caption text-muted-foreground">Current runtime is no longer selectable.</Text></If>
                     </View>
-                    <If when={row.pending}><View testID={`model-pending-${row.modelId}`}><Icon name="hourglass" size={16} color="muted-foreground" /></View></If>
+                    <If when={row.pending}><View testID={`model-pending-${row.modelId}`}><Icon name="waiting" size={16} color="muted-foreground" /></View></If>
                     <If when={row.current && !row.pending}><View testID={`model-current-${row.modelId}`}><Icon name="check" size={18} color="primary" /></View></If>
                     <If when={row.effects.length > 0}><Icon name="chevron-right" size={18} /></If>
                   </Button>
@@ -224,7 +224,7 @@ export function ModelPanel(props: {
                       }}
                       class="flex-row items-center gap-2 border-b border-border px-3 py-3 active:bg-accent">
                       <Text class="flex-1 text-body">{reasoningEffortLabel(entry.effect)}</Text>
-                      <If when={entry.pending}><Icon name="hourglass" size={16} color="muted-foreground" /></If>
+                      <If when={entry.pending}><Icon name="waiting" size={16} color="muted-foreground" /></If>
                       <If when={entry.selected && !entry.pending}><Icon name="check" size={18} color="primary" /></If>
                     </Button>
                   ))}

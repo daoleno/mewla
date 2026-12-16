@@ -13,14 +13,22 @@ describe("the Mac fixture", () => {
     expect(app.texts()).toContain("workbench");
     expect(app.texts().join("\n")).toContain("Cache layer for the catalogue API");
     expect(app.shows("id:composer")).toBe(true);
-    // w-home's pane: five Running rows and "N more", which opens the rest; Today under them.
-    await app.waitFor("id:tray-running-more", { timeout: 10_000 });
-    expect(app.count("id:tray-running >> id:tray-row")).toBe(5);
-    expect(app.texts().some((text) => /^\d+ more$/.test(text))).toBe(true);
-    expect(app.shows("id:tray-today")).toBe(true);
-    await app.press("id:tray-running-more");
-    await app.waitUntil(() => app.count("id:tray-running >> id:tray-row") > 5, { timeout: 5_000 });
+    // The pane (owner 12-16, option 1): Running lists every row that runs, never "N more"; queued and waiting Work is
+    // one Waiting row that opens in place; no Idle, no Done, no All Sessions row (the dock has it); Today under them.
+    await app.waitFor("id:tray-running >> id:tray-row", { timeout: 10_000 });
     expect(app.shows("id:tray-running-more")).toBe(false);
+    expect(app.shows("id:tray-idle")).toBe(false);
+    expect(app.shows("id:tray-done")).toBe(false);
+    expect(app.shows("id:tray-all-sessions")).toBe(false);
+    expect(app.shows("id:pane-brain")).toBe(false);
+    expect(app.shows("id:tray-today")).toBe(true);
+    for (const place of ["brain", "all", "calendar", "screen", "settings"]) expect(app.shows(`id:mac-dock >> id:mac-place-${place}`)).toBe(true);
+    expect(app.shows("id:mac-place-brain >> id:selected-well")).toBe(true);
+    if (app.shows("id:tray-waiting-toggle")) {
+      const before = app.count("id:tray-row");
+      await app.press("id:tray-waiting-toggle");
+      await app.waitUntil(() => app.count("id:tray-row") > before, { timeout: 5_000 });
+    }
   }, 30_000);
 
   test("the Calendar scene's pane: Today is one time-first list, its running item too, ending with the ring", async () => {
@@ -33,20 +41,46 @@ describe("the Mac fixture", () => {
     expect(app.texts()).toContain("Photo archive sorting (09:50)");
   }, 30_000);
 
-  test("a Mac window keeps the same layout at every size: the pane and one page; a Session covers Brain, maximised on a big display too", async () => {
+  test("the inspector: a row opens beside the thread (any size), expands onto the whole window and comes back; under the split it floats", async () => {
     const app = await open("./MacFixtureApp.tsx", { platform: "macos", width: 1280, height: 800, storage, host: phoneHost({}), clock: { time: FIXTURE_NOW } });
     await app.waitFor("id:left-pane", { timeout: 15_000 });
     await app.waitFor("id:composer", { timeout: 10_000 });
     expect(app.shows("id:beside-pane")).toBe(false);
-    await app.setViewport(2560, 1415);
-    await app.waitFor("id:tray-needs >> text:Needs you", { timeout: 10_000 });
-    expect(app.shows("id:tray-needs >> text:3")).toBe(true);
-    expect(app.shows("id:beside-pane")).toBe(false);
-    expect(app.shows("id:work-board")).toBe(false);
+    await app.waitFor("id:left-pane >> text:Cache layer for the catalogue API", { timeout: 10_000 });
     await app.press("id:left-pane >> text:Cache layer for the catalogue API");
-    await app.waitFor("id:session-status", { timeout: 5_000 });
-    expect(app.shows("id:home-header")).toBe(false);
+    // Beside the thread: the composer stays, the Session's page stands at the right.
+    await app.waitFor("id:beside-pane >> id:session-state", { timeout: 5_000 });
+    // Two composers now: Brain's, still in the middle, and the Session's in the inspector (the thread keeps its 480).
+    expect(app.count("id:composer")).toBe(2);
+    const pane = app.layout("id:beside-pane")!;
+    expect(pane.x).toBeGreaterThanOrEqual(280 + 8 + 480);
+    expect(pane.x + pane.width).toBe(1280);
+    expect(app.shows("id:work-board")).toBe(false);
+    // ⤢ puts it on the whole window; contract brings it back beside the thread.
+    await app.press("id:beside-pane >> id:page-enlarge");
+    await app.waitUntil(() => !app.shows("id:beside-pane"), { timeout: 5_000 });
+    expect(app.shows("id:session-state")).toBe(true);
+    await app.press("id:page-restore");
+    await app.waitFor("id:beside-pane >> id:session-state", { timeout: 5_000 });
+    // A window too narrow for three columns: the inspector floats over the thread's right side.
+    await app.setViewport(1100, 800);
+    await app.waitUntil(() => app.layout("id:beside-pane")?.width === 440, { timeout: 5_000 });
+    await app.setViewport(2560, 1415);
+    await app.waitFor("id:beside-pane >> id:session-state");
+  }, 40_000);
+
+  test("under 1024 the pane folds into the rail: its counts stay, they open the pane over the page, and the dock's places are at its foot", async () => {
+    const app = await open("./MacFixtureApp.tsx", { platform: "macos", width: 900, height: 700, storage, host: phoneHost({}), clock: { time: FIXTURE_NOW } });
+    await app.waitFor("id:mac-rail", { timeout: 15_000 });
+    expect(app.shows("id:left-pane")).toBe(false);
+    expect(app.shows("id:mac-rail-running")).toBe(true);
+    expect(app.shows("id:mac-rail >> id:mac-place-settings")).toBe(true);
+    await app.press("id:mac-rail-running");
+    await app.waitFor("id:left-pane", { timeout: 5_000 });
+    await app.press("id:rail-peek-scrim");
+    await app.waitUntil(() => !app.shows("id:left-pane"), { timeout: 5_000 });
     await app.setViewport(1280, 800);
-    await app.waitFor("id:session-status");
-  }, 30_000);
+    await app.waitFor("id:left-pane", { timeout: 5_000 });
+    expect(app.shows("id:mac-rail")).toBe(false);
+  }, 40_000);
 });

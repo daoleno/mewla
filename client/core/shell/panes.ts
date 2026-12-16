@@ -46,6 +46,8 @@ export interface PanesInput {
   rightHidden: boolean;
   /** What the right column would hold. */
   right: RightColumn;
+  /** The window has room for the left pane (false: a Mac window under 1024, whose pane is the icon rail). Default true. */
+  leftRoom?: boolean;
 }
 
 export interface Panes {
@@ -62,28 +64,40 @@ export interface Panes {
 /** Which panes are laid out, and which toggles are drawn. */
 export function panes(input: PanesInput): Panes {
   const own = input.desktop && input.wide;
+  const room = input.leftRoom ?? true;
   return {
-    left: input.wide && !(own && input.leftHidden),
+    left: input.wide && room && !(own && input.leftHidden),
     right: input.right !== null && !(own && input.rightHidden),
-    leftToggle: own,
+    leftToggle: own && room,
     rightToggle: own && input.right !== null,
   };
 }
 
 /** The toggle's words: its tooltip, its accessible name and its menu item. */
-export function paneToggleLabel(side: PaneSide, hidden: boolean): string {
+export function paneToggleLabel(side: PaneSide, hidden: boolean, macApp = false): string {
+  // On Mewla for Mac the right column is the inspector (a Work, a Session, a preview beside the thread).
+  if (macApp && side === "right") return `${hidden ? "Show" : "Hide"} inspector`;
   return `${hidden ? "Show" : "Hide"} ${side} pane`;
 }
 
 /** The keys (nsh/keymap): ⌘\ and ⇧⌘\ on a Mac, Ctrl+\ and Ctrl+Shift+\ elsewhere. Never Ctrl+Alt (AltGr on Windows). */
 export const PANE_KEYS: Readonly<Record<PaneSide, string>> = { left: "mod+\\", right: "mod+shift+\\" };
 
+/**
+ * Mewla for Mac's inspector (client/DESIGN.md "The wide layout", the Mac's inspector): ⌥⌘0 shows or hides it (Xcode's
+ * key for its inspector; the right column's toggle, as ⇧⌘\ is), ⌥⌘↩ puts its page on the whole window, and Esc on
+ * that page puts it back.
+ */
+export const INSPECTOR_KEY = "mod+alt+0";
+export const ENLARGE_KEY = "mod+alt+enter";
+
 /** Mewla for Mac's View menu gives the left pane the Mac's own key: ⌃⌘S (Hide/Show Sidebar, DESIGN-MAC.md §2.3); ⌘\ works there too. */
 export const MAC_LEFT_PANE_KEY = "ctrl+cmd+s";
 
 /** The key the person is shown for a side (tooltip, palette, shortcuts sheet, menu): on Mewla for Mac the left pane's is ⌃⌘S. */
 export function paneKey(side: PaneSide, macApp: boolean): string {
-  return macApp && side === "left" ? MAC_LEFT_PANE_KEY : PANE_KEYS[side];
+  if (!macApp) return PANE_KEYS[side];
+  return side === "left" ? MAC_LEFT_PANE_KEY : INSPECTOR_KEY;
 }
 
 /**

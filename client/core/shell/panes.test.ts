@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { headerEdge, leftToggleX, paneToggleY, MAC_LEFT_PANE_KEY, paneKey, PANE_KEYS, PANE_TOGGLE_AFTER_LIGHTS, paneToggleLabel, panes, rightColumn, storedHidden } from "./panes";
+import { headerEdge, leftToggleX, paneToggleY, MAC_LEFT_PANE_KEY, paneKey, PANE_KEYS, PANE_TOGGLE_AFTER_LIGHTS, paneToggleLabel, panes, rightColumn, storedHidden, INSPECTOR_KEY } from "./panes";
 import { buildPaletteItems } from "../web/palette";
 import { desktopShortcutRows } from "../web/shortcuts";
 
@@ -69,10 +69,24 @@ describe("the toggles' words and keys", () => {
     for (const key of Object.values(PANE_KEYS)) expect(key).not.toMatch(/alt/);
   });
 
-  test("Mewla for Mac shows the Mac's own key for the left pane (⌃⌘S); elsewhere, and for the right pane, the shared ones", () => {
+  test("Mewla for Mac shows the Mac's own keys: ⌃⌘S for the left pane, ⌥⌘0 for the inspector (⌘⌥, never AltGr); elsewhere the shared ones", () => {
     expect(paneKey("left", true)).toBe(MAC_LEFT_PANE_KEY);
-    expect(paneKey("right", true)).toBe(PANE_KEYS.right);
+    expect(paneKey("right", true)).toBe(INSPECTOR_KEY);
     expect(paneKey("left", false)).toBe(PANE_KEYS.left);
+    expect(paneKey("right", false)).toBe(PANE_KEYS.right);
+    expect(INSPECTOR_KEY).toMatch(/^mod\+alt\+/);
+  });
+
+  test("on the Mac the right pane is the inspector", () => {
+    expect(paneToggleLabel("right", true, true)).toBe("Show inspector");
+    expect(paneToggleLabel("right", false, true)).toBe("Hide inspector");
+    expect(paneToggleLabel("left", false, true)).toBe("Hide left pane");
+  });
+
+  test("a Mac window with no room for the left pane (under 1024) lays none out and draws no left toggle; the person's choice is untouched", () => {
+    const narrow = panes({ desktop: true, wide: true, leftHidden: false, rightHidden: false, right: "preview", leftRoom: false });
+    expect(narrow).toEqual({ left: false, right: true, leftToggle: false, rightToggle: true });
+    expect(panes({ desktop: true, wide: true, leftHidden: false, rightHidden: false, right: null }).left).toBe(true);
   });
 
   test("the palette offers the toggles the window draws, named for what they do", () => {

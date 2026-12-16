@@ -18,8 +18,9 @@ import { brain, workers } from "../../session";
 import { workSurface } from "../../work/state";
 import { openPlace } from "../Shell";
 import { isMacApp } from "../../mac/local";
+import { openMacSettings } from "../../mac/MacSettings";
 import { PairPhoneDialog } from "../../mac/PairPhone";
-import { goHome, openBrainTerminal, openPage } from "../nav";
+import { goHome, inspectorEnlarged, openBrainTerminal, openPage, restoreInspector } from "../nav";
 import { ShortcutKey, shortcutHint } from "../ShortcutKey";
 import { focusComposer, terminalOwnsKeys } from "./keys";
 import { PANE_KEYS, paneKey } from "../../../core/shell/panes";
@@ -37,7 +38,8 @@ const mod = () => modKeyLabel(keymap.label("mod+k").includes("⌘"));
 export function runDesktopCommand(action: PaletteAction | DesktopCommand) {
   paletteOpen.set(false);
   switch (action.kind) {
-    case "go": return openPlace({ key: action.key } as Parameters<typeof openPlace>[0]);
+    // Mewla for Mac has one Settings, the ⌘, window (owner 12-16): G then , and the palette open it too.
+    case "go": return isMacApp() && action.key === "settings" ? openMacSettings() : openPlace({ key: action.key } as Parameters<typeof openPlace>[0]);
     case "palette": return paletteOpen.set(true);
     case "shortcuts": return shortcutsOpen.set(true);
     case "new-session": return newSessionOpen.set(true);
@@ -83,8 +85,13 @@ function bindKeys() {
   effect(() => {
     if (terminalOwnsKeys()) return;
     // On the Mac the menu has ⌃⌘S and ⇧⌘\ (a focused terminal included); ⌘\ is the left pane's there too, as everywhere.
-    if (isMacApp()) keymap.bind(PANE_KEYS.left, () => togglePane("left"));
+    if (isMacApp()) keymap.bind({ [PANE_KEYS.left]: () => togglePane("left"), [PANE_KEYS.right]: () => togglePane("right") });
     else keymap.bind({ [PANE_KEYS.left]: () => togglePane("left"), [PANE_KEYS.right]: () => togglePane("right") });
+  });
+  // Mewla for Mac's inspector page on the whole window: Esc puts it back beside the thread (outside a field).
+  effect(() => {
+    if (!inspectorEnlarged() || terminalOwnsKeys() || paletteOpen() || shortcutsOpen()) return;
+    keymap.bind("escape", () => restoreInspector(), { when: "notEditing" });
   });
   effect(() => {
     if (terminalOwnsKeys() || paletteOpen() || shortcutsOpen()) return;

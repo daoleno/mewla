@@ -1,5 +1,5 @@
 import { awaitingChoiceAnswer } from "../timeline/claudeChoiceModel";
-import { createToolRunFolder } from "../timeline/foldToolRuns";
+import { createToolRunFolder, gatherTurnTools } from "../timeline/foldToolRuns";
 import type { BrainWorkResultEvent } from "../timeline/brainWorkEvent";
 import {
   attachBrainWorkEventActions,
@@ -15,6 +15,8 @@ import type { PendingUserMessageAction } from "./pendingUserMessages";
 import type { InterfaceChatThreadState } from "./thread";
 
 export type ChatTimelineOptions = {
+  /** A turn's finished tool rows as one row at its end (Mewla for Mac's Brain; `gatherTurnTools`). */
+  turnEnd?: boolean;
   onPendingAction?: (id: string, action: PendingUserMessageAction) => void;
   onWorkEvent?: (event: BrainWorkResultEvent, canOpenSession: boolean) => void;
   openSessionIds?: ReadonlySet<string>;
@@ -51,6 +53,7 @@ export function createChatTimeline(_kind: "brain" | "session") {
       projected = { events, items: result.items, cache: result.cache };
     }
     let items = attachBrainWorkEventActions(projected.items, options.onWorkEvent, options.openSessionIds, options.currentWork);
+    if (options.turnEnd) items = gatherTurnTools(items);
     items = fold(items);
     if (!awaitingChoiceAnswer(events)) items = mergeRunningActivityIntoTimeline(items, state.conversation?.activity);
     items = mergePendingUserMessagesIntoTimeline(items, state.pendingUserMessages, options.onPendingAction);

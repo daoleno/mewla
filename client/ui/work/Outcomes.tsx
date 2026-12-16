@@ -1,4 +1,4 @@
-import { Text, View, type Signal } from "nsh";
+import { Text, untracked, View, type Signal } from "nsh";
 import { Button } from "nsh/base";
 import type { JudgedOutcome } from "../../core/work/judgedProgress";
 import { outcomeProofs, outcomeSections } from "../../core/work/outcomes";
@@ -8,15 +8,18 @@ import { SELECTION } from "../chat/TimelineRows";
 import { Icon } from "../kit/Icon";
 import { deliverablePicture, FILE_ICON, openDeliverable, Thumb, type DeliverableOpen } from "./Deliverables";
 
-/** An outcome's mark: an empty ring not started, half filled under way, a check done. */
+/**
+ * An outcome's mark (owner 12-16, one family with the Mac's icons): a faint ring not started, a short arc turning slowly
+ * inside the ring under way (P2 of the icon sheet; the half-filled disc read as a theme switch), a ring with its tick done. A tick that
+ * comes true while the page is open draws itself in; one that was already there does not.
+ */
 function Mark(props: { state: JudgedOutcome["state"] }) {
+  const was = untracked(() => props.state);
   return (
-    <View class="h-6 w-5 items-center justify-center">
+    <View testID={`outcome-mark-${props.state}`} class="h-6 w-5 items-center justify-center">
       <If when={props.state === "done"} else={
-        <View class={`size-4 overflow-hidden rounded-full border-2 ${props.state === "doing" ? "border-foreground" : "border-faint"}`}>
-          <If when={props.state === "doing"}><View class="h-full w-1/2 bg-foreground" /></If>
-        </View>}>
-        <Icon name="check" size={16} tone="soft" />
+        <If when={props.state === "doing"} else={<Icon name="circle" size={16} tone="faint" />}><View class="size-4"><Icon name="circle" size={16} tone="faint" /><View class="absolute inset-0"><Icon name="inner-arc" size={16} tone="ink" motion="spin-slow" /></View></View></If>}>
+        <Icon name="check-circle" size={16} tone="soft" motion={was === "done" ? undefined : "draw"} />
       </If>
     </View>
   );

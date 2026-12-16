@@ -152,6 +152,16 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   Other actions (New chat, a Work action) fail with a toast.
 - Settings holds Servers, Agents (Model Providers),
   Appearance and About. Browser stays hidden from the menu.
+- **Mewla for Mac's places** (owner 12-16, the Mac redesign's option 1): Brain,
+  All Sessions, Calendar, Screen and Settings are the dock under the left pane
+  (`ui/shell/MacRail.tsx` `MacDock`) and the foot of the rail when the pane is
+  folded, each with the pressed well while its page shows (Brain also while
+  its terminal is in front). That is their one home on the Mac, not the
+  computer page behind the cat. Settings is the ⌘, window: G then , the
+  palette and the computer page's row open it, and the window took what only
+  the in-window Settings had (the virtual screen, usage counts, What's new,
+  licenses); its rows open their pages over Brain, never over a second
+  Settings.
 - **One home per destination.** Every screen you can go to (Calendar,
   Plugins, Skills, Stats, Resources, Settings) has exactly one entry point:
   its menu row. A ⋮ menu, a header title tap or a page button never repeats
@@ -388,8 +398,8 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
    the pane and gives the thread its width back (a page's own close stands down
    there). A link inside a preview opens a file in the pane; anything else (a
    Session, a Work, Settings, Calendar) covers both, and Back finds the pane as
-   it was (kept, `display: none`). A Mac at 1280 (1000) covers, as a phone
-   does. Its own stack (`besideNav` in `ui/shell/nav.ts`) has an empty root
+   it was (kept, `display: none`). On a Mac window the split is the
+   inspector's, with its own minimums and float (15). Its own stack (`besideNav` in `ui/shell/nav.ts`) has an empty root
    that is never drawn. Narrowing below 1028 puts a preview on the stack over
    Brain, still open; widening moves previews over Brain beside it again
    (`crossBeside`). URLs, the tab title and the left pane's selection read
@@ -512,6 +522,46 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
     - With the left pane hidden, its title-bar Update button waits in the page's
       header, and a page the pane opened (a Session, Calendar on the Mac) keeps its
       ‹ Back.
+15. **Mewla for Mac: chat and inspector** (owner 12-16, option 1 of
+    `worklog/mewla-mac-redesign-1216/options/index.html`; `core/web/beside.ts`
+    `INSPECTOR_SPLIT`, `ui/shell/layout.ts` `inspector`, `ui/shell/nav.ts`). The
+    thread stays in the middle and is never replaced by what the person opens.
+    - **The inspector.** On a Mac window in the wide layout a Work or a Session
+      (never Brain's own terminal: its chat is the thread) opens beside the
+      thread as a preview does, from a left-pane row, a Work card, the palette or
+      a link. Its minimums are the thread's 480 and the inspector's 440, so a
+      1280 window with the 280 pane has three columns (thread 480, inspector
+      504); the handle between them and the kept share are the preview's. Under
+      928 of right pane (a 1024–1200 window) the inspector floats over the
+      thread's right side, 440 wide with the float shadow, and the thread keeps
+      the whole pane. Opened from a Work, a Worker's Session pushes in the
+      inspector and its Back returns to the Work. The right toggle, ⇧⌘\ and
+      ⌥⌘0 (Xcode's) hide and show it ("Hide inspector"); × closes it.
+    - **Whole window.** ⤢ (`expand`) in the inspector's header, or View › Show
+      on Whole Window (⌥⌘↩), puts its pages over Brain; `contract` in that page's
+      header, Esc outside a field or View › Back to Inspector puts them back.
+      The Session chat and terminal side by side stays rejected (12-04): the
+      inspector holds a Worker beside Brain's thread, not two views of one Session.
+    - **The left pane** has the cat and the state line, Search or run, then the
+      tray at the Mac's rules: no Brain row (Brain is the dock's), Needs you and
+      New as on the phone, Running with every row that runs (never "N more"),
+      then one Waiting row (`waiting`, its count) for the queued and waiting Work
+      that opens in place and is not kept open, then Today. Idle, Done and All
+      Sessions leave the pane: All Sessions is the dock's and lists them. A row
+      has one target: it opens its Work or Session in the inspector; a Work's
+      Sessions are its Workers there. The dock (44 tall) is at its foot.
+    - **The rail** (`MacRail`, 52 wide, the sidebar material) stands where the
+      pane would when the person hides it or the window is under 1024 (720 to
+      1024 keeps the frame; under 720 is the one column). It keeps Needs you
+      (seal, only while something does), Running (`running`, turning while
+      something runs) and Waiting with their counts at its top, and the places
+      at its foot. A count opens the pane over the page (the float shadow, a
+      scrim behind it); opening anything from it, a press outside or Esc
+      closes it. The window too narrow for the pane never writes the person's
+      choice, and draws no left toggle.
+    - **Session header.** On the Mac a Session's header row is the pane's whole
+      width in chat and terminal alike, so its view button never moves between
+      them.
 
 ## Brain and its Work
 
@@ -637,14 +687,22 @@ executor · project · time, the state, the title and one line. A Work's slip
 moves to when its newest result came back. A turn's finished tool rows fold
 into one row that says what they did ("Ran 1 command, edited 1 file") with
 its kind's icon and the files in soft, and opens onto the real rows; Brain and
-a Session fold alike (`core/timeline/foldToolRuns.ts`). The composer says "Tell Brain", with no ellipsis.
+a Session fold alike (`core/timeline/foldToolRuns.ts`). On Mewla for Mac
+Brain's turn keeps its tool rows at its end (owner 12-16: "Ran 2 commands"
+sat between almost every paragraph): `gatherTurnTools` moves a turn's
+finished calls and the thoughts between them after its words and cards, so
+they fold into one row under the reply; a running call stays where it is.
+The phone keeps them in place (`ChatTimelineOptions.turnEnd`). The composer says "Tell Brain", with no ellipsis.
 
 ## Iconography
 
-One vocabulary, one component: `components/icons/Icon.tsx` with named
-glyphs (`IconName`). Every glyph is an original Mewla drawing in
-`components/icons/mewlaGlyphs.ts`, in the spirit of Hugeicons' Stroke
-Rounded set but never copied or traced from it. The grammar:
+One vocabulary, one component: `ui/kit/Icon.tsx` (drawn on a Canvas) with
+named glyphs (`IconName`), and `ui/icons/Icon.tsx` for the same glyphs as
+template images. Every glyph is an original Mewla drawing in
+`ui/icons/glyphs.ts` (copied as is to `ui/kit/glyphs.ts`; `bun
+client/scripts/gen-icons.ts` writes the SVGs and `ui/icons/assets.ts`), in
+the spirit of Hugeicons' Stroke Rounded set but never copied or traced from
+it. The grammar:
 
 - **Grid.** A 24 px artboard. Live shapes sit inside 2–22 (circles r 9.25,
   boxes about 18), and nothing, stroke included, crosses 0.75 from the edge.
@@ -660,10 +718,40 @@ Rounded set but never copied or traced from it. The grammar:
   steps, the first one ticked. A Skill is a written procedure an agent
   follows, so the glyph shows one, not sparkles, stars or a wand.
 
-Add a glyph by drawing it in `mewlaGlyphs.ts` with the same helpers
-(`box`, `circle`, `soft`, `dot`), never by importing an icon font or
-pasting another set's paths. `iconVocabulary.test.ts` checks the number
-format, that every glyph stays inside the grid, and the cat ears.
+Add a glyph by drawing it in `ui/icons/glyphs.ts` with the same helpers
+(`box`, `circle`, `soft`, `dot`), copying it to `ui/kit/glyphs.ts` and
+running `gen-icons.ts`, never by importing an icon font or pasting another
+set's paths. `ui/kit/glyphs.test.ts` checks the number format, that every
+glyph stays inside the grid (its line 1.5 from the edge, a fill 0.75), and
+that the two copies draw the same.
+
+**The owner's picks (12-16, the Mac icon sheet,
+`worklog/mewla-mac-redesign-1216/icons-sheet.html`).** Settings is a soft
+gear: a circle whose rim swells into six round lobes, never a toothed cog
+(`softGear`). Waiting, nothing for the person to do, is `waiting`: eight dots
+round, the running ring before it turns (the hourglass is gone). Work in
+flight is `running`: the tray row's progress ring, three quarters round, its
+head a dot. `expand`'s mirror `contract` puts a whole-window page back in
+the Mac's inspector. A Work's outcomes are one family (`ui/work/Outcomes.tsx`):
+a faint `circle` not started, a short `inner-arc` turning slowly inside the
+faint ring under way (the half-filled disc read as a theme switch), and
+`check-circle` done.
+
+**Motion** (`IconMotion`, both Icon components). Small and quick, eased,
+150–400 ms; reduced motion holds every one still (NSH's `createMotion`
+follows it, and a drawn tick is whole at once).
+- Inside a pressable marked `group` every glyph lifts 0.5 on hover and gives
+  to 92 % pressed over 150 ms (`ICON_LIFT`): the dock and rail, the page
+  header's buttons, the pane toggles, the Waiting row.
+- `spin`: one turn every 2.4 s, linear, the one loop there is, and only for
+  work in flight (the rail's Running while something runs); `spin-slow`
+  (3.2 s) turns an outcome's inner arc.
+- `breathe`: once, as it appears (Waiting): 1 → 1.07 → 1, 0.65 → 1, 400 ms.
+- `draw`: a `check-circle` or `check` that has just come true draws its ring
+  from the top and then its tick, 360 ms (an outcome done while the page is
+  open; one already done when the page opens is drawn still).
+- A chevron that opens a group turns 90° over 200 ms rather than swapping
+  glyphs (the Mac pane's Waiting row).
 
 - Glyphs are ink (`textSecondary` at rest, `textPrimary` when selected),
   never vermilion; Send and the seal keep their own colours. The Brain

@@ -1,4 +1,5 @@
 import { cleanup, computed, effect, keyboardFrame, openUrl, platform, safeArea, signal, Storage, Text, untracked, View, windowSize } from "nsh";
+import { isMacApp } from "../mac/app";
 import { CAPSULE, capsuleCompactNameWidth, capsuleInset, capsuleNameIsLong, capsuleNameRoom, capsuleRailInset, capsuleTerminalInset, crampedOverKeyboard } from "../../core/shell/capsule";
 import { onPhoneLayout, rail, stackWidth } from "../shell/layout";
 import { Capsule, createCapsule } from "../shell/Capsule";
@@ -771,7 +772,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const header = capsuled ? capsuleHeader() : undefined;
 
   return (
-    <NavPage title={title()} column={mode() === "terminal" ? "full" : "reading"} capsule={header}
+    <NavPage title={title()} column={mode() === "terminal" ? "full" : "reading"} headerColumn={isMacApp() ? "full" : undefined} capsule={header}
       // The side rail's: Stop while a turn runs, Git in a repository, the view, ⋯ (the capsule's actions, in its order).
       rail={[
         { id: "stop", transient: true, icon: "stop", label: stoppingFor() === activity()?.id ? "Stopping" : "Stop", onPress: () => void stop(), shown: () => activity()?.status === "running" && connection() === "connected" },
@@ -841,7 +842,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
                   // The Session's model beside Send while the composer is open: one line, cut short, never pushing Send.
                   render: () => <If when={modelChip()}><Button hitSlop={{ top: 4, bottom: 4 }} testID="model-chip" accessibilityLabel={modelChip()!.accessibilityLabel} onPress={() => modelOpen.set(true)}
                       class="h-9 max-w-full min-w-0 flex-row items-center gap-0.5 rounded-full px-2.5 active:bg-accent">
-                      <If when={modelChip()!.pending}><Icon name="hourglass" size={13} color="muted-foreground" /></If>
+                      <If when={modelChip()!.pending}><Icon name="waiting" size={13} color="muted-foreground" /></If>
                       <Text testID="model-chip-label" class="min-w-0 shrink text-sub text-muted-foreground line-clamp-1">{modelChip()!.label}</Text>
                       <Icon name="chevron-down" size={14} color="muted-foreground" />
                     </Button></If>,

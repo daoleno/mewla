@@ -5,7 +5,7 @@ import { railEdge } from "../../core/shell/rail";
 import { phoneLayout, touchLayout, type LayoutDevice } from "../../core/shell/capsule";
 import { chosenPaneWidth, clampPaneWidth, defaultPaneWidth, MAC_PANE_WIDTH, nextWide, WIDE_MIN_WIDTH, PANE_WIDTH, PANE_WIDTH_KEY, showsListDetail } from "../../core/web/places";
 import { isMacApp } from "../mac/app";
-import { besideSplit, PREVIEW_BESIDE_MIN_WIDTH, PREVIEW_SHARE_KEY, previewSplit, storedShare } from "../../core/web/beside";
+import { besideSplit, INSPECTOR_SPLIT, INSPECTOR_SPLIT_MIN, PREVIEW_BESIDE_MIN_WIDTH, PREVIEW_SHARE_KEY, previewSplit, storedShare } from "../../core/web/beside";
 
 /**
  * The window's width less what the system draws at its sides (the iPhone Duo's 84 pt side bar, a phone's cutout
@@ -20,11 +20,16 @@ export const usableWidth = computed(() => windowSize().width - safeArea().left -
  * (a resize, a turn, a fold) only adds or removes the pane.
  */
 let lastWide: { wide: boolean; width: number } | null = null;
+/** The narrowest Mac window that keeps the two-pane frame (the rail and the page); the first-run window is 720. */
+export const MAC_WIDE_MIN_WIDTH = 720;
+/** The Mac's icon rail in place of the left pane (`MacRail`): what stays when the pane is hidden or the window is under 1024. */
+export const MAC_RAIL_WIDTH = 52;
 export const wide = computed(() => {
   const width = usableWidth();
-  // A Mac window is wide from 1024 only (DESIGN-MAC.md §2.3): under it the one column with the capsule header
-  // (w-small). The foldable's "760 on its side" is a turned device; a Mac window wider than tall is not one.
-  if (isMacApp()) return width >= WIDE_MIN_WIDTH;
+  // A Mac window keeps its frame down to 720 (owner 12-16, the Mac redesign's option 1): under 1024 the left pane
+  // folds into the icon rail by itself (`macRail`), and only a window under 720 is the one column with the capsule
+  // header (w-small). The foldable's "760 on its side" is a turned device; a Mac window wider than tall is not one.
+  if (isMacApp()) return width >= MAC_WIDE_MIN_WIDTH;
   // A height-only shrink at the same width (Android 14 resizing over the keyboard) keeps the pane (core/web/places.ts nextWide).
   const now = nextWide(lastWide, { width, height: windowSize().height });
   lastWide = { wide: now, width };
@@ -96,8 +101,12 @@ export function setPaneHidden(side: PaneSide, hidden: boolean): void {
   const key = side === "left" ? LEFT_HIDDEN_KEY : RIGHT_HIDDEN_KEY;
   void (hidden ? Storage.setItem(key, "1") : Storage.removeItem(key)).catch(() => {});
 }
-/** The left pane is laid out: the wide layout, unless the person hid it on a desktop window. */
-export const leftShown = computed(() => wide() && !(desktopFrame() && leftHidden()));
+/** A Mac window too narrow for the left pane (720 to 1024): the pane folds into the rail, the person's choice untouched. */
+export const macNarrow = computed(() => isMacApp() && wide() && usableWidth() < WIDE_MIN_WIDTH);
+/** The left pane is laid out: the wide layout, unless the person hid it on a desktop window (or a Mac window is under 1024). */
+export const leftShown = computed(() => wide() && !(desktopFrame() && leftHidden()) && !macNarrow());
+/** Mewla for Mac's icon rail stands where the left pane would (hidden, or a window under 1024): its counts stay in view. */
+export const macRail = computed(() => isMacApp() && wide() && !leftShown());
 /** The right column is hidden by the person (a desktop window): the previews stay beside Brain, not drawn. */
 export const rightTucked = computed(() => desktopFrame() && rightHidden());
 
@@ -107,7 +116,7 @@ export const rightPaneWidth = signal(0);
 export const rightPaneHeight = signal(0);
 
 /** The one stack's width: the right pane as laid out, else the window less the tray's pane. */
-export const stackWidth = computed(() => rightPaneWidth() || usableWidth() - (leftShown() ? paneWidth() : 0));
+export const stackWidth = computed(() => rightPaneWidth() || usableWidth() - (leftShown() ? paneWidth() : macRail() ? MAC_RAIL_WIDTH : 0));
 
 /** How many floating screens are up (0 or 1): while one is, its slot is kept free of the page (ui/shell/screenSlot.ts). */
 export const floatsShown = signal(0);
@@ -116,10 +125,22 @@ export const floatsShown = signal(0);
 export const listDetail = computed(() => showsListDetail({ wide: wide(), paneWidth: stackWidth() }));
 
 /**
+ * Mewla for Mac's inspector (core/web/beside.ts INSPECTOR_SPLIT): on a Mac window in the wide layout a Work or a Session
+ * opens beside the thread as a preview does, at any width: beside it from a right pane of 928, floating over the
+ * thread's right side under that.
+ */
+export const inspector = computed(() => isMacApp() && wide());
+/** The inspector floats over the thread (a right pane under 928): the thread keeps the whole pane. */
+export const inspectorFloats = computed(() => inspector() && stackWidth() < INSPECTOR_SPLIT_MIN);
+/** The floating inspector's width. */
+export const floatWidth = computed(() => Math.min(INSPECTOR_SPLIT.float, Math.max(320, stackWidth() - 96)));
+
+/**
  * Beside (core/web/beside.ts): a desktop or browser window with a right pane of 1028 or more splits it while a preview
  * is open, Brain's thread at its left and the preview at its right. Never on iOS or Android: their stack is the system's.
  */
-export const beside = computed(() => besideSplit({ desktop: !onTouchLayout(), wide: wide(), rightPane: stackWidth() }));
+export const beside = computed(() => (inspector() ? true : besideSplit({ desktop: !onTouchLayout(), wide: wide(), rightPane: stackWidth() })));
+
 
 /** The preview's share of the split (its handle dragged), kept on this device. */
 export const previewShare = signal<number>(storedShare(null));
@@ -138,5 +159,7 @@ export function setPreviewShare(value: number): void {
 /** The room the split shares: the whole right pane (a screen up while a preview shows stands below the preview, ui/shell/screenSlot.ts). */
 export const splitRoom = computed(() => stackWidth());
 
+/** The split's two minimums: the Mac's inspector (480 | 440), else the browser's preview (480 | 540). */
+export const splitMins = (): { thread: number; preview: number } => (inspector() ? { thread: INSPECTOR_SPLIT.thread, preview: INSPECTOR_SPLIT.inspector } : { thread: 480, preview: 540 });
 /** The preview split's widths: the thread's and the preview's (core/web/beside.ts previewSplit). */
-export const previewWidths = computed(() => previewSplit(splitRoom(), previewShare()));
+export const previewWidths = computed(() => previewSplit(splitRoom(), previewShare(), splitMins()));

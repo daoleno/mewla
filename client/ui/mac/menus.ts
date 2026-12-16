@@ -3,9 +3,10 @@ import { focusedWindow, Menu } from "nsh/desktop";
 import type { PlaceKey } from "../../core/web/places";
 import { runDesktopCommand } from "../shell/desktop/Overlays";
 import { stepTerminalTextSize } from "../terminal/fontSize";
-import { paneKey, paneToggleLabel } from "../../core/shell/panes";
+import { ENLARGE_KEY, paneKey, paneToggleLabel } from "../../core/shell/panes";
 import { leftShown } from "../shell/layout";
 import { paneState, togglePane } from "../shell/panes";
+import { besideShown, enlargeInspector, inspectorEnlarged, restoreInspector } from "../shell/nav";
 import { openMacSettings } from "./MacSettings";
 import { openPairPhone } from "./PairPhone";
 import { offerShortcutOnce } from "./QuickChatShortcut";
@@ -53,7 +54,11 @@ export function startMacMenus(perchShortcut: () => string | null): void {
         submenu: [
           // The window's panes (DESIGN-MAC.md §2.3 View; core/shell/panes.ts): dimmed while the window has no room for one.
           { label: menuWords(paneToggleLabel("left", !leftShown())), shortcut: paneKey("left", true), disabled: !paneState().leftToggle, onSelect: () => togglePane("left") },
-          { label: menuWords(paneToggleLabel("right", !paneState().right)), shortcut: paneKey("right", true), disabled: !paneState().rightToggle, onSelect: () => togglePane("right") },
+          { label: menuWords(paneToggleLabel("right", !paneState().right, true)), shortcut: paneKey("right", true), disabled: !paneState().rightToggle, onSelect: () => togglePane("right") },
+          // The inspector's page on the whole window, and back beside the thread (Esc on the page too).
+          inspectorEnlarged()
+            ? { label: "Back to Inspector", onSelect: restoreInspector }
+            : { label: "Show on Whole Window", shortcut: ENLARGE_KEY, disabled: !besideShown(), onSelect: enlargeInspector },
           { type: "separator" },
           { label: "Brain's Terminal", shortcut: "mod+shift+t", onSelect: () => runDesktopCommand({ kind: "brain-terminal" }) },
           { type: "separator" },

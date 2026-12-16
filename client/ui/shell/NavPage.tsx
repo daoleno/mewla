@@ -1,6 +1,6 @@
-import { colorScheme, context, effect, platform, safeArea, split, Text, untracked, View } from "nsh";
+import { colorScheme, context, effect, keymap, platform, safeArea, split, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh";
-import { Button, NavPage as BaseNavPage, type NavPageProps, type StatusBar } from "nsh/base";
+import { Button, NavPage as BaseNavPage, Tooltip, type NavPageProps, type StatusBar } from "nsh/base";
 import { isAvailable as mobile } from "nsh/mobile";
 import { CAPSULE, capsulePageInset, capsuleRailPageInset } from "../../core/shell/capsule";
 import { statusBarForeground } from "../../core/settings/statusBar";
@@ -11,6 +11,8 @@ import { Icon } from "../kit/Icon";
 import { animateSwitch, Capsule, CapsulePage } from "./Capsule";
 import { leftShown, onPhoneLayout, rail, stackWidth, wide } from "./layout";
 import { paneRowInsets } from "./PaneToggles";
+import { shortcutHint } from "./ShortcutKey";
+import { ENLARGE_KEY } from "../../core/shell/panes";
 import { bottomBarInset } from "./below";
 import { joinRail, type RailAction } from "./railPages";
 import { density, headerSize } from "../kit/density";
@@ -27,6 +29,12 @@ export const PageStack = context<{
   canGoBack: () => boolean;
   back: () => void;
   close?: () => (() => void) | null;
+  /**
+   * Mewla for Mac's inspector: its page onto the whole window (`enlarge`, expand) and a whole-window page that came
+   * from it back beside the thread (`restore`, contract); null when the stack has none.
+   */
+  enlarge?: () => (() => void) | null;
+  restore?: () => (() => void) | null;
   /** Which of the shell's stacks the page is on, for the pane toggles drawn over its header (ui/shell/PaneToggles.tsx); none outside the shell. */
   edge?: "main" | "beside";
 }>({ canGoBack: () => false, back: () => {} });
@@ -34,6 +42,8 @@ export const PageStack = context<{
 export type AppNavPageProps = NavPageProps & {
   /** The page's column (client/DESIGN.md): its header row and, framed, its content share it. Default `"page"`. */
   column?: PageColumn;
+  /** The header row's column when it differs from the content's (a Session on the Mac: its controls stay put across views). */
+  headerColumn?: PageColumn;
   /** The content is held in the column (default); false for a page that centers its own inside a full-width scroll. */
   frame?: boolean;
   /**
@@ -132,7 +142,7 @@ export function NavPage(props: AppNavPageProps) {
   // A header on black (Screen, SPEC §15 Full-screen remote: `tint-white`) draws its own Back in white, not ink (craft V14).
   const backTone = (): BackTone => ((props.headerClass ?? "").includes("tint-white") ? "onBlack" : "ink");
   if (phone && "capsule" in props) {
-    const [own, rest] = split(props, ["rail", "capsule", "capsuleUnder", "capsuleControls", "headerLeft", "headerTitle", "headerRight", "column", "frame", "class", "headerClass", "statusBar", "children"]);
+    const [own, rest] = split(props, ["rail", "headerColumn", "capsule", "capsuleUnder", "capsuleControls", "headerLeft", "headerTitle", "headerRight", "column", "frame", "class", "headerClass", "statusBar", "children"]);
     return (
       <BaseNavPage {...rest} headerVisible={false} class={`${INK} ${own.class ?? ""}`} statusBar={pageStatusBar(own.statusBar)}>
         <CapsulePage>
@@ -146,7 +156,7 @@ export function NavPage(props: AppNavPageProps) {
   // holds Back, and the title and the page's controls whenever the page's own title is not on screen. A page that
   // shows and hides its header itself (Screen's full bleed, black in both themes) keeps the system's.
   if (phone && !("headerVisible" in props) && untracked(stack.canGoBack)) {
-    const [own, rest] = split(props, ["rail", "capsuleUnder", "capsuleControls", "headerLeft", "headerTitle", "headerRight", "column", "frame", "class", "headerClass", "statusBar", "children"]);
+    const [own, rest] = split(props, ["rail", "headerColumn", "capsuleUnder", "capsuleControls", "headerLeft", "headerTitle", "headerRight", "column", "frame", "class", "headerClass", "statusBar", "children"]);
     const under = untracked(() => Boolean(own.capsuleUnder));
     const controls = "capsuleControls" in props ? untracked(() => Boolean(own.capsuleControls)) : "headerRight" in props;
     // With the side rail up, a page that gives the rail its controls keeps none in its capsule, and Back is the rail's:
@@ -194,10 +204,10 @@ export function NavPage(props: AppNavPageProps) {
     // A phone's page that keeps the system header stays the system's own, with nothing around its content, also in the
     // right pane of an open iPhone Duo (its pushed pages wear the capsule above).
     if (platform.idiom === "phone") {
-      const [own, rest] = split(page, ["rail", "capsuleUnder", "capsuleControls", "column", "frame", "class", "headerClass", "statusBar"]);
+      const [own, rest] = split(page, ["rail", "headerColumn", "capsuleUnder", "capsuleControls", "column", "frame", "class", "headerClass", "statusBar"]);
       return <BaseNavPage {...rest} headerBackVisible={!ownBack() && !mark() && !rail()} headerLeft={left()} headerTitle={title()} class={`${INK} ${own.class ?? ""}`} headerClass={own.headerClass ?? HEADER} statusBar={pageStatusBar(own.statusBar)} />;
     }
-    const [own, rest] = split(page, ["rail", "capsuleUnder", "capsuleControls", "column", "frame", "class", "headerClass", "statusBar", "children"]);
+    const [own, rest] = split(page, ["rail", "headerColumn", "capsuleUnder", "capsuleControls", "column", "frame", "class", "headerClass", "statusBar", "children"]);
     return (
       <BaseNavPage {...rest} headerBackVisible={!ownBack() && !mark() && !rail()} headerLeft={left()} headerTitle={title()} class={`${INK} ${own.class ?? ""}`} headerClass={own.headerClass ?? HEADER} statusBar={pageStatusBar(own.statusBar)}>
         {/* The column is narrower than the pane (760 for a thread): the pane's own paper fills the rest, as on the desktops
@@ -207,12 +217,12 @@ export function NavPage(props: AppNavPageProps) {
     );
   }
   // Read once each, into the one header: forwarded too, they would be made twice.
-  const [own, rest] = split(props, ["rail", "header", "capsuleUnder", "capsuleControls", "headerLeft", "headerRight", "headerTitle", "column", "frame", "children", "class"]);
+  const [own, rest] = split(props, ["rail", "header", "capsuleUnder", "capsuleControls", "headerLeft", "headerRight", "headerTitle", "column", "headerColumn", "frame", "children", "class"]);
   const macColumn = density() !== "phone";
-  const headerWidth = () => pageColumnWidth(own.column ?? "page", macColumn);
+  const headerWidth = () => pageColumnWidth(own.headerColumn ?? own.column ?? "page", macColumn);
   return (
     <BaseNavPage {...rest} class={`${INK} ${own.class ?? ""}`}
-      header={own.header ?? <PageHeader title={props.title} titleView={own.headerTitle} left={own.headerLeft} right={own.headerRight} width={headerWidth} canGoBack={stack.canGoBack} back={stack.back} close={() => stack.close?.() ?? null} mark={mark} edge={stack.edge} />}>
+      header={own.header ?? <PageHeader title={props.title} titleView={own.headerTitle} left={own.headerLeft} right={own.headerRight} width={headerWidth} canGoBack={stack.canGoBack} back={stack.back} close={() => stack.close?.() ?? null} enlarge={() => stack.enlarge?.() ?? null} restore={() => stack.restore?.() ?? null} mark={mark} edge={stack.edge} />}>
       <View testID="page-paper" class={`flex-1 ${paperOf(own.class)}`}><Column width={width}>{own.children}</Column></View>
     </BaseNavPage>
   );
@@ -227,6 +237,8 @@ function PageHeader(props: {
   canGoBack: () => boolean;
   back: () => void;
   close: () => (() => void) | null;
+  enlarge: () => (() => void) | null;
+  restore: () => (() => void) | null;
   mark: () => ReturnType<typeof backMark>;
   edge?: "main" | "beside";
 }) {
@@ -249,7 +261,7 @@ function PageHeader(props: {
     <View testID="page-header" class={`justify-center bg-background ${macBar ? "border-b border-border " : ""}${size.bar}`}>
       <View class="w-full flex-row items-center gap-2 self-center" style={{ maxWidth: props.width() ?? undefined, ...pad() }}>
         <If when={lights()}><View testID="page-header-lights" style={{ width: 58 }} /></If>
-        <If when={props.canGoBack()}><Button testID="page-back" accessibilityLabel={props.mark()?.label ?? "Back"} onPress={props.back} class={`${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
+        <If when={props.canGoBack()}><Button testID="page-back" accessibilityLabel={props.mark()?.label ?? "Back"} onPress={props.back} class={`group ${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
             <Icon name="chevron-left" size={size.backIcon} tone="ink" />
             <If when={props.mark()}><MarkDot tone={props.mark()!.tone} /></If>
           </Button></If>
@@ -259,7 +271,15 @@ function PageHeader(props: {
         </View>
         <If when={update()}><UpdateButton /></If>
         <If when={"right" in props}><View class="flex-row items-center gap-3">{props.right}</View></If>
-        <If when={props.close()}><Button testID="page-close" accessibilityLabel="Close" onPress={() => props.close()?.()} class={`${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
+        <If when={props.restore()}><Button testID="page-restore" accessibilityLabel="Back to the inspector" tooltip={<Tooltip class="rounded-md border border-border bg-popover px-2 py-1 shadow-float"><Text class="text-caption text-foreground">{`Back to the inspector  ${shortcutHint("Esc")}`}</Text></Tooltip>}
+            onPress={() => props.restore()?.()} class={`group ${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
+            <Icon name="contract" size={size.backIcon - 2} tone="ink" />
+          </Button></If>
+        <If when={props.enlarge()}><Button testID="page-enlarge" accessibilityLabel="Show on the whole window" tooltip={<Tooltip class="rounded-md border border-border bg-popover px-2 py-1 shadow-float"><Text class="text-caption text-foreground">{`Show on the whole window  ${shortcutHint(keymap.label(ENLARGE_KEY))}`}</Text></Tooltip>}
+            onPress={() => props.enlarge()?.()} class={`group ${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
+            <Icon name="expand" size={size.backIcon - 2} tone="ink" />
+          </Button></If>
+        <If when={props.close()}><Button testID="page-close" accessibilityLabel="Close" onPress={() => props.close()?.()} class={`group ${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
             <Icon name="close" size={size.backIcon - 2} tone="ink" />
           </Button></If>
       </View>

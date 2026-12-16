@@ -47,6 +47,7 @@ import i_cloud_offline from "./svg/cloud-offline.svg";
 import i_cloud_upload from "./svg/cloud-upload.svg";
 import i_code from "./svg/code.svg";
 import i_construct from "./svg/construct.svg";
+import i_contract from "./svg/contract.svg";
 import i_contrast from "./svg/contrast.svg";
 import i_copy from "./svg/copy.svg";
 import i_cube from "./svg/cube.svg";
@@ -76,10 +77,10 @@ import i_heart from "./svg/heart.svg";
 import i_heart_fill from "./svg/heart-fill.svg";
 import i_help from "./svg/help.svg";
 import i_home from "./svg/home.svg";
-import i_hourglass from "./svg/hourglass.svg";
 import i_image from "./svg/image.svg";
 import i_info from "./svg/info.svg";
 import i_info_fill from "./svg/info-fill.svg";
+import i_inner_arc from "./svg/inner-arc.svg";
 import i_key from "./svg/key.svg";
 import i_keyboard from "./svg/keyboard.svg";
 import i_keypad from "./svg/keypad.svg";
@@ -126,6 +127,7 @@ import i_remove_circle from "./svg/remove-circle.svg";
 import i_reorder from "./svg/reorder.svg";
 import i_resources from "./svg/resources.svg";
 import i_return_forward from "./svg/return-forward.svg";
+import i_running from "./svg/running.svg";
 import i_scan from "./svg/scan.svg";
 import i_search from "./svg/search.svg";
 import i_server from "./svg/server.svg";
@@ -151,6 +153,7 @@ import i_trash from "./svg/trash.svg";
 import i_undo from "./svg/undo.svg";
 import i_volume from "./svg/volume.svg";
 import i_volume_off from "./svg/volume-off.svg";
+import i_waiting from "./svg/waiting.svg";
 import i_warning from "./svg/warning.svg";
 import i_warning_fill from "./svg/warning-fill.svg";
 
@@ -203,6 +206,7 @@ export const ICON_ASSETS = {
   "cloud-upload": i_cloud_upload,
   "code": i_code,
   "construct": i_construct,
+  "contract": i_contract,
   "contrast": i_contrast,
   "copy": i_copy,
   "cube": i_cube,
@@ -232,10 +236,10 @@ export const ICON_ASSETS = {
   "heart-fill": i_heart_fill,
   "help": i_help,
   "home": i_home,
-  "hourglass": i_hourglass,
   "image": i_image,
   "info": i_info,
   "info-fill": i_info_fill,
+  "inner-arc": i_inner_arc,
   "key": i_key,
   "keyboard": i_keyboard,
   "keypad": i_keypad,
@@ -282,6 +286,7 @@ export const ICON_ASSETS = {
   "reorder": i_reorder,
   "resources": i_resources,
   "return-forward": i_return_forward,
+  "running": i_running,
   "scan": i_scan,
   "search": i_search,
   "server": i_server,
@@ -307,6 +312,7 @@ export const ICON_ASSETS = {
   "undo": i_undo,
   "volume": i_volume,
   "volume-off": i_volume_off,
+  "waiting": i_waiting,
   "warning": i_warning,
   "warning-fill": i_warning_fill,
 } as const;

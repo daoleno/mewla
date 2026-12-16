@@ -24,6 +24,7 @@ import { UpdateButton } from "../update/UpdateButton";
 import { openCatPage } from "../update/hint";
 import { ShortcutKey } from "./ShortcutKey";
 import { paneHeaderToggleRoom } from "./PaneToggles";
+import { MacDock } from "./MacRail";
 
 /** A left-pane row replaces the right pane's page above Brain (SPEC §14.1): Brain › that page › what it pushed. */
 const REPLACE: TrayOpeners = {
@@ -191,7 +192,8 @@ export function LeftPane() {
       <If when={macLightsRow() > 0}><View testID="title-bar-update" class="absolute right-2.5 flex-row items-center" style={{ top: homeHeaderInset(), height: macLightsRow() }}><DevBadge /><UpdateButton /></View></If>
       <PaneHeader />
       <SearchOrRun />
-      <BrainRow />
+      {/* On the Mac the thread is always in the middle: Brain is the dock's first button, not a row. */}
+      <If when={!isMacApp()}><BrainRow /></If>
       <View class="flex-1">
         <TrayBody pane open={REPLACE} selected={selected}
           onShowCard={showRequestCard}
@@ -203,6 +205,7 @@ export function LeftPane() {
           }}
           onSwitchExecutor={openBrainHost} />
       </View>
+      <If when={isMacApp()}><MacDock selected={selected} /></If>
     </View>
   );
 }

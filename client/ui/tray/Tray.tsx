@@ -78,9 +78,6 @@ function onAndroidBack(listener: () => boolean): void {
 }
 
 /** A row in Mewla for Mac's pane (RESULT-DESIGN-PAIRS #6): 40 tall, radius 9, on the material; hover and selected the well. */
-/** Running rows Mewla for Mac's pane shows before "N more" (w-home). */
-const MAC_RUNNING_SHOWN = 5;
-
 const MAC_ROW = "min-h-[40px] gap-[9px] overflow-hidden rounded-lg px-2 py-1";
 /** The longest a resting finger holds the tray's order, should its lifting never be reported. */
 const FINGER_MAX = 30_000;
@@ -124,7 +121,8 @@ function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: 
       <If when={props.selected}><SelectedWell /></If>
       {/* Mewla for Mac's Today (w-home, mac.js `todayRow`): the time where the tile goes, then the title; a running one ends with the ring. */}
       <If when={mac && row().tile.kind === "calendar"} else={<>
-        <If when={row().tileTarget} else={<RowTile tile={() => row().tile} mark={() => row().mark} />}>
+        {/* The Mac's pane: one target per row (the row opens the Work in the inspector, its Workers' Sessions from there). */}
+        <If when={mac ? undefined : row().tileTarget} else={<RowTile tile={() => row().tile} mark={() => row().mark} />}>
           {(target) => <Button style={PRESS} activeStyle={PRESSED} testID="tray-row-session" accessibilityLabel="Open its Session" onPress={() => props.onTile(target())} class="-m-2 rounded-full p-2 active:opacity-60 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
             <RowTile tile={() => row().tile} mark={() => row().mark} />
           </Button>}
@@ -212,9 +210,10 @@ export function TrayBody(props: TrayBodyProps) {
   // The left pane on Mewla for Mac draws at the Mac's sizes; the phone's tray, a foldable's pane and the perch keep theirs.
   const mac = Boolean(props.pane) && isMacApp();
   const doneOpen = signal(false);
-  // Mewla for Mac's pane (w-home): Running shows its first five and "N more", which opens the rest in place, so Today
-  // stays in view under it. The phone's tray lists them all.
-  const runningOpen = signal(false);
+  // Mewla for Mac's pane (owner 12-16, the Mac redesign's option 1): Running lists every row that runs, never "N more";
+  // the queued and waiting Work under it is one Waiting row that opens in place (not kept), and Idle, Done and All
+  // Sessions leave the pane for the dock's All Sessions. The phone's tray keeps its sections.
+  const waitingOpen = signal(false);
   const filter = signal<TrayFilter>({});
   const busy = signal("");
   const said = signal("");
@@ -341,6 +340,9 @@ export function TrayBody(props: TrayBodyProps) {
     return out;
   });
   const pick = (next: TrayFilter) => filter.set(next);
+  // The Mac's Running and Waiting (core/tray/model.ts `quiet`: queued or waiting Work under Running).
+  const live = () => f().running.filter((row) => !row.quiet);
+  const quiet = () => f().running.filter((row) => row.quiet);
   const listed = () => m().needs.length + m().fresh.length + m().running.length + m().today.length + m().idle.length + m().done.length > 0;
   const firstRead = delayed(() => !workersHydrated() && !m().notice && !listed());
   const selected = (key: string) => props.selected?.() === key;
@@ -381,25 +383,34 @@ export function TrayBody(props: TrayBodyProps) {
               <Label title="New" count={f().fresh.length} />
               <Group>{rows(() => f().fresh)}</Group>
             </View></If>
-          <If when={f().running.length}><View testID="tray-running">
+          <If when={!mac && f().running.length}><View testID="tray-running">
               <Label title="Running" count={f().running.length} />
-              <Group>{rows(() => (mac && !runningOpen() ? f().running.slice(0, MAC_RUNNING_SHOWN) : f().running), () => mac && f().running.length > MAC_RUNNING_SHOWN && !runningOpen())}</Group>
-              <If when={mac && f().running.length > MAC_RUNNING_SHOWN && !runningOpen()}>
-                <Button style={PRESS} activeStyle={PRESSED} testID="tray-running-more" accessibilityLabel={`${f().running.length - MAC_RUNNING_SHOWN} more running`} onPress={() => runningOpen.set(true)}
-                  class="min-h-[24px] justify-center rounded-lg pb-1.5 pl-[33px] pt-1 hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
-                  <Text class="text-mac-sub text-muted-foreground">{`${f().running.length - MAC_RUNNING_SHOWN} more`}</Text>
-                </Button>
-              </If>
+              <Group>{rows(() => f().running)}</Group>
+            </View></If>
+          <If when={mac && live().length}><View testID="tray-running">
+              <Label title="Running" count={live().length} />
+              <Group>{rows(live)}</Group>
+            </View></If>
+          <If when={mac && quiet().length}><View testID="tray-waiting" class="mt-1">
+              <Button style={PRESS} activeStyle={PRESSED} testID="tray-waiting-toggle" accessibilityLabel={`Waiting, ${quiet().length}`} accessibilityState={{ expanded: waitingOpen() }} onPress={() => waitingOpen.set(!waitingOpen())}
+                class={`group ${MAC_ROW} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
+                <View class="size-[24px] items-center justify-center"><Icon name="waiting" size={16} tone="soft" motion="breathe" /></View>
+                <Text class="flex-1 text-mac-row text-muted-foreground">Waiting</Text>
+                <Text class="text-mac-small font-semibold text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{String(quiet().length)}</Text>
+                {/* The chevron turns to open (200 ms), rather than swapping glyphs. */}
+                <View style={{ transform: [{ rotate: waitingOpen() ? "90deg" : "0deg" }], transitionProperty: "transform", transitionDuration: 200 }}><Icon name="chevron-right" size={14} tone="faint" /></View>
+              </Button>
+              <If when={waitingOpen()}><Group>{rows(quiet)}</Group></If>
             </View></If>
           <If when={f().today.length}><View testID="tray-today">
               <Label title="Today" link="Calendar" testID="tray-calendar" onLink={props.open.calendar} />
               <Group>{rows(() => f().today.slice(0, TODAY_SHOWN))}</Group>
             </View></If>
-          <If when={f().idle.length}><View testID="tray-idle">
+          <If when={!mac && f().idle.length}><View testID="tray-idle">
               <Label title="Idle" />
               <Group>{rows(() => f().idle)}</Group>
             </View></If>
-          <If when={f().done.length}><View testID="tray-done" class="mt-6">
+          <If when={!mac && f().done.length}><View testID="tray-done" class="mt-6">
               <Group>
                 {/* One quiet row that opens in place: what is done stays findable without filling the list. */}
                 <Button style={PRESS} activeStyle={PRESSED} testID="tray-done-toggle" accessibilityLabel={`Done, ${f().done.length}`} onPress={() => doneOpen.set(!doneOpen())}
@@ -412,12 +423,12 @@ export function TrayBody(props: TrayBodyProps) {
                 <If when={doneOpen()}>{rows(() => f().done)}</If>
               </Group>
             </View></If>
-          <Button style={PRESS} activeStyle={PRESSED} testID="tray-all-sessions" selected={selected("all")} onPress={props.open.allSessions}
-            class={`${mac ? `mt-3 ${MAC_ROW}` : "mt-6 min-h-[52px] overflow-hidden rounded-(--radius-group) bg-sheet-surface px-4"} flex-row items-center justify-between hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
+          <If when={!mac}><Button style={PRESS} activeStyle={PRESSED} testID="tray-all-sessions" selected={selected("all")} onPress={props.open.allSessions}
+            class="mt-6 min-h-[52px] flex-row items-center justify-between overflow-hidden rounded-(--radius-group) bg-sheet-surface px-4 hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
             <If when={selected("all")}><SelectedWell /></If>
-            <Text class={mac ? "text-mac-row" : "text-body"}>All Sessions</Text>
-            <Icon name="chevron-right" size={mac ? 14 : 18} tone="faint" />
-          </Button>
+            <Text class="text-body">All Sessions</Text>
+            <Icon name="chevron-right" size={18} tone="faint" />
+          </Button></If>
         </View>
       </Scroll>
     </MacPane.Provider>

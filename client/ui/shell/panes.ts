@@ -1,6 +1,6 @@
 import { computed, platform, signal, untracked, type Signal } from "nsh";
 import { panes, rightColumn, type PaneSide } from "../../core/shell/panes";
-import { desktopFrame, leftHidden, rightHidden, setPaneHidden, wide } from "./layout";
+import { desktopFrame, leftHidden, macNarrow, rightHidden, setPaneHidden, wide } from "./layout";
 import { besideOpen } from "./nav";
 import { screenDockable, screensUp } from "./screenSlot";
 
@@ -15,7 +15,7 @@ import { screenDockable, screensUp } from "./screenSlot";
 export const rightHolds = computed(() => rightColumn({ previews: besideOpen(), screen: screensUp() > 0 && screenDockable() }));
 
 export const paneState = computed(() =>
-  panes({ desktop: desktopFrame(), wide: wide(), leftHidden: leftHidden(), rightHidden: rightHidden(), right: rightHolds() }),
+  panes({ desktop: desktopFrame(), wide: wide(), leftHidden: leftHidden(), rightHidden: rightHidden(), right: rightHolds(), leftRoom: !macNarrow() }),
 );
 
 /** The top bar's height the toggles share with the pages' headers: the Mac window's 46, else 52. */
