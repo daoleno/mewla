@@ -426,7 +426,8 @@ h2{font-size:35px}
 .call.engaged .answers button{animation:none}
 .enter .termresult:after{animation:caret .8s steps(1) 7}
 @keyframes draw{from{stroke-dashoffset:180;opacity:0}to{stroke-dashoffset:0;opacity:1}}
-@keyframes pop{from{opacity:.2;transform:translateY(14px) rotate(-4deg)}70%{transform:translateY(-3px) rotate(1deg)}}
+/* Motion only: the cats are usually loaded before their section enters, and a fade from .2 hid them for up to .7 s. */
+@keyframes pop{from{transform:translateY(14px) rotate(-4deg)}70%{transform:translateY(-3px) rotate(1deg)}}
 @keyframes stamp{from{opacity:0;transform:scale(1.2) rotate(-4deg)}}
 @keyframes bob{50%{transform:translateY(7px) rotate(1.5deg)}}
 @keyframes select{50%,66%{background:#bed8ab}}
