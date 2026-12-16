@@ -1180,6 +1180,99 @@ function PaneToggles() {
   );
 }
 
+/**
+ * Mewla for Mac's layout (0.4.87): a left pane that lists Work, Brain's chat in the middle, and a pressed Work opening
+ * in the inspector beside the chat (the chat stays); then the pane folds into the rail of counts.
+ */
+function MacInspector() {
+  const inspector = loop(appear(0.22, 0));
+  const pane = loop([
+    { offset: 0, opacity: 1 }, { offset: 0.6, opacity: 1 }, { offset: 0.64, opacity: 0 }, { offset: 0.9, opacity: 0 }, { offset: 0.94, opacity: 1 }, { offset: 1, opacity: 1 },
+  ]);
+  const rail = loop(between(0.62, 0.9));
+  const Row = (props: { strong?: boolean; tone?: "ok" | "seal" | "soft" }) => (
+    <View class={`flex-row items-center gap-1 rounded-[5px] px-1 py-[3px] ${props.strong ? "bg-muted" : ""}`}>
+      <Dot tone={props.tone} /><Line width={30} strong={props.strong} />
+    </View>
+  );
+  return (
+    <Card class="relative h-[150px] w-[264px] flex-row overflow-hidden border border-border">
+      <View class="w-[62px] gap-1 border-r border-border bg-background px-1.5 pb-2 pt-6">
+        <View style={pane}>
+          <Row tone="seal" /><Row strong tone="ok" /><Row tone="ok" /><Row />
+        </View>
+        {/* Folded: the rail's counts where the pane was. */}
+        <View class="absolute left-0 top-6 w-[20px] items-center gap-2" style={rail}>
+          <Icon name="running" size={10} tone="soft" /><Icon name="waiting" size={10} tone="soft" />
+        </View>
+        <Press at={0.16} style={{ left: 16, top: 34 }} />
+      </View>
+      <View class="flex-1 justify-end gap-1.5 p-2 pt-6">
+        <Line width={70} /><Line width={56} strong /><Line width={64} />
+        <View class="h-[14px] rounded-full border border-border" />
+      </View>
+      <View class="w-[86px] gap-1.5 border-l border-border p-2 pt-6" style={inspector}>
+        <View class="flex-row items-center gap-1"><Icon name="inner-arc" size={10} tone="soft" /><Line width={46} strong /></View>
+        <Line width={66} /><Line width={54} />
+        <View class="h-[30px] rounded-[6px] bg-track" />
+      </View>
+      <View class="absolute left-[6px] top-[6px] flex-row gap-1"><Dot tone="seal" /><Dot /><Dot /></View>
+    </Card>
+  );
+}
+
+/** Mewla for Mac's one Settings window (0.4.87): ⌘, opens it, its sections in the sidebar, the soft gear in the key. */
+function MacSettings() {
+  const window = loop(appear(0.3, 4));
+  const key = loop([{ offset: 0, scale: 1 }, { offset: 0.18, scale: 1 }, { offset: 0.22, scale: 0.9 }, { offset: 0.26, scale: 1 }, { offset: 1, scale: 1 }]);
+  const Section = (props: { icon: IconName; on?: boolean; width: number }) => (
+    <View class={`flex-row items-center gap-1 rounded-[5px] px-1 py-[3px] ${props.on ? "bg-muted" : ""}`}>
+      <Icon name={props.icon} size={9} tone="soft" /><Line width={props.width} strong={props.on} />
+    </View>
+  );
+  return (
+    <View class="relative h-[150px] w-[264px] items-center">
+      <View class="flex-row items-center gap-1 rounded-[8px] bg-card px-2 py-1" style={key}>
+        <Text class="text-[12px] font-semibold text-foreground">⌘ ,</Text>
+      </View>
+      <Card class="mt-2 h-[112px] w-[232px] flex-row overflow-hidden border border-border" style={window}>
+        <View class="w-[78px] gap-1 border-r border-border bg-background px-1.5 pt-5">
+          <View class="absolute left-[6px] top-[6px] flex-row gap-1"><Dot tone="seal" /><Dot /><Dot /></View>
+          <Section icon="settings" on width={34} /><Section icon="link" width={40} /><Section icon="sessions" width={30} /><Section icon="shield-check" width={44} />
+        </View>
+        <View class="flex-1 gap-2 p-2 pt-5">
+          <View class="h-[18px] flex-row items-center justify-between rounded-[6px] bg-background px-1.5"><Line width={44} /><View class="h-[9px] w-[16px] rounded-full bg-track" /></View>
+          <View class="h-[18px] flex-row items-center justify-between rounded-[6px] bg-background px-1.5"><Line width={36} /><Line width={28} /></View>
+          <View class="h-[18px] flex-row items-center justify-between rounded-[6px] bg-background px-1.5"><Line width={52} /><Icon name="chevron-right" size={8} tone="soft" /></View>
+        </View>
+      </Card>
+    </View>
+  );
+}
+
+/** The icons of 0.4.87 and their motion: running turns, waiting breathes, a done step draws its check, the soft gear. */
+function IconMotion() {
+  const breathe = loop([{ offset: 0, scale: 1, opacity: 0.65 }, { offset: 0.5, scale: 1.08, opacity: 1 }, { offset: 1, scale: 1, opacity: 0.65 }], 2400);
+  const turn = loop([{ offset: 0, rotate: 0 }, { offset: 1, rotate: 360 }], 2400);
+  const check = loop(appear(0.3, 0));
+  const Tile = (props: { children: JSX.Element; label: string }) => (
+    <View class="items-center gap-1.5">
+      <View class="size-[48px] items-center justify-center rounded-[12px] bg-card">{props.children}</View>
+      <Text class="text-[10px] text-muted-foreground">{props.label}</Text>
+    </View>
+  );
+  return (
+    <View class="w-[264px] flex-row justify-between px-2">
+      <Tile label="Running"><View style={turn}><Icon name="running" size={24} tone="ink" /></View></Tile>
+      <Tile label="Waiting"><View style={breathe}><Icon name="waiting" size={24} tone="ink" /></View></Tile>
+      <Tile label="Done">
+        <View class="relative"><Icon name="circle" size={24} tone="faint" /><View class="absolute inset-0" style={check}><Icon name="check-circle" size={24} tone="ink" /></View></View>
+      </Tile>
+      <Tile label="Settings"><Icon name="settings" size={24} tone="ink" /></Tile>
+    </View>
+  );
+}
+
 /** The tool Ledger: a run of calls is one line with its time; pressed, its steps, each with its result, one failed. */
 function ToolLedger() {
   const steps = loop(appear(0.3, 4));
@@ -1626,6 +1719,9 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "stats-where": StatsWhere,
   "terminal-light": TerminalLight,
   "pane-toggles": PaneToggles,
+  "mac-inspector": MacInspector,
+  "icon-motion": IconMotion,
+  "mac-settings": MacSettings,
 };
 
 /** Whether this app draws the scene (release notes name one; a test holds every bundled name to this). */

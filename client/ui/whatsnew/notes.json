@@ -1,6 +1,58 @@
 {
   "releases": [
     {
+      "version": "0.4.87",
+      "date": "2026-12-17",
+      "highlights": [
+        {
+          "id": "0.4.87-mac-inspector",
+          "title": "Chat in the middle, Work beside",
+          "line": "Open a Work or Session beside Brain's chat; the left pane lists only your Work.",
+          "media": {
+            "scene": "mac-inspector"
+          },
+          "try": {
+            "kind": "open",
+            "target": "brain"
+          },
+          "platforms": [
+            "macos"
+          ]
+        },
+        {
+          "id": "0.4.87-mac-rail-settings",
+          "title": "One Settings window, a slim rail",
+          "line": "⌘, opens every setting in one window; hide the left pane and its counts stay in a rail.",
+          "media": {
+            "scene": "mac-settings"
+          },
+          "try": {
+            "kind": "open",
+            "target": "settings"
+          },
+          "platforms": [
+            "macos"
+          ]
+        },
+        {
+          "id": "0.4.87-icon-motion",
+          "title": "New icons that move gently",
+          "line": "Running work turns, waiting breathes, and a finished step draws its check.",
+          "media": {
+            "scene": "icon-motion"
+          },
+          "try": {
+            "kind": "open",
+            "target": "brain"
+          }
+        }
+      ],
+      "fixes": [
+        "A Mac started with mewla boot install comes back right after an update (thanks, zilin).",
+        "On the Mac, a reply's tool steps are one row at its end, after the text."
+      ]
+    },
+    {
       "version": "0.4.86",
       "date": "2026-12-16",
       "highlights": [

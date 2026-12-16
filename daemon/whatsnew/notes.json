@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.4.87",
+      "date": "2026-12-17",
+      "highlights": [],
+      "fixes": [
+        "A Mac started with mewla boot install comes back right after an update (thanks, zilin).",
+        "On the Mac, a reply's tool steps are one row at its end, after the text."
+      ]
+    },
+    {
       "version": "0.4.86",
       "date": "2026-12-16",
       "highlights": [],
