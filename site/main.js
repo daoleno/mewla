@@ -58,19 +58,39 @@ if ('IntersectionObserver' in window && !reduceMotion.matches) {
   all('.scene,#get,.tracks').forEach(scene => observer.observe(scene))
 } else runWork()
 
+// A lazy picture inside a hidden pane only starts downloading when the pane is shown, so every tap on a case
+// waited a full round trip to GitHub Pages. Fetch just ahead instead: the next pane once someone has stayed on a
+// viewer for a moment (not while flicking past, when the bandwidth belongs to the pictures coming into view) or
+// a pane is shown, and whatever a pointer or keyboard focus lands on.
+const warm = node => node?.querySelectorAll('img[loading="lazy"]').forEach(img => img.loading = 'eager')
+const dwell = 'IntersectionObserver' in window && new IntersectionObserver(entries => entries.forEach(entry => {
+  const viewer = entry.target
+  clearTimeout(viewer.dwelling)
+  if (entry.isIntersecting) viewer.dwelling = setTimeout(() => {
+    dwell.unobserve(viewer)
+    viewer.onstay()
+  }, 600)
+}), {threshold: 0.5})
 all('.viewer').forEach(viewer => {
   const buttons = viewer.querySelectorAll('.tabs button')
+  const panes = viewer.querySelectorAll('figure')
   buttons.forEach((button,index) => {
+    button.onpointerenter = button.onpointerdown = button.onfocus = () => warm(panes[index])
     button.onclick = () => {
       if (viewer.closest('#take') && index === 0) typeDemo()
       buttons.forEach(item => item.setAttribute('aria-pressed', item === button))
-      viewer.querySelectorAll('figure').forEach((panel,i) => {
+      panes.forEach((panel,i) => {
         panel.hidden = i !== index
         panel.scrollTop = 0
       })
+      warm(panes[index + 1])
     }
   })
+  viewer.onstay = () => warm(panes[1])
+  dwell ? dwell.observe(viewer) : warm(viewer)
 })
+// "Get Mewla" scrolls past the whole page; start its picture with the press, not when the smooth scroll lands.
+all('a[href="#get"]').forEach(link => link.onpointerenter = link.onpointerdown = link.onfocus = () => warm(one('#get')))
 let resetAsk
 const answers = one('.answers')
 const answered = one('.answered')
