@@ -591,39 +591,3 @@ func TestUsageStateSaysWhereUpdatesAre(t *testing.T) {
 		}
 	}
 }
-
-// A Mac mini's `mewla boot install` daemon, 12-16: the update took, then the
-// process ran the new binary in its own place and stayed in Go's exec for five
-// hours, answering nothing and catching SIGTERM. Run by its launchd job on
-// macOS it ends instead and launchd starts the installed binary; anywhere
-// else the installed binary still runs in this process's place.
-func TestAnUpdateUnderLaunchdOnMacEndsInsteadOfRunningTheBinaryInPlace(t *testing.T) {
-	stateDir := t.TempDir()
-	h := &updateHandover{Installed: filepath.Join(stateDir, "Mewla.app", "Contents", "MacOS", "mewla"), StateDir: stateDir, Version: "0.4.86"}
-	for _, tc := range []struct {
-		goos       string
-		launchdJob bool
-		ends       bool
-	}{
-		{goos: "darwin", launchdJob: true, ends: true},
-		{goos: "darwin"},                  // started in a terminal: nothing would start it again
-		{goos: "linux", launchdJob: true}, // Go's exec waits for no signal there
-		{goos: "linux"},
-	} {
-		ran := ""
-		exec := func(path string, _, _ []string) error {
-			ran = path
-			return nil
-		}
-		err := runInstalledAfterUpdate(h, []string{"-state-dir", stateDir}, tc.goos, tc.launchdJob, exec)
-		if tc.ends {
-			if !errors.Is(err, errLaunchdRestart) || ran != "" {
-				t.Fatalf("%s under launchd: err %v, ran %q; want it to end without running a binary", tc.goos, err, ran)
-			}
-			continue
-		}
-		if err != nil || ran != h.Installed {
-			t.Fatalf("%s, launchd job %v: err %v, ran %q; want %s run in place", tc.goos, tc.launchdJob, err, ran, h.Installed)
-		}
-	}
-}

@@ -713,8 +713,7 @@ func runDaemonUpdating(args []string, stderr io.Writer) error {
 
 // runUpdateHandover runs after the daemon has shut down. It never returns
 // into a daemon in this process: it execs the installed binary, which is the
-// new version when the handover succeeded and the old one when it did not, or,
-// on macOS under the launchd job, ends so launchd starts it.
+// new version when the handover succeeded and the old one when it did not.
 func runUpdateHandover(h *updateHandover, args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -747,28 +746,8 @@ func runUpdateHandover(h *updateHandover, args []string) error {
 			updateLogger.Warn("could not remember the failed update", applog.Err(err))
 		}
 	}
-	return runInstalledAfterUpdate(h, args, bootGOOS, mewlaLaunchdJob(), platform.ExecReplace)
-}
-
-// errLaunchdRestart ends a daemon run by its launchd job once an update has
-// decided, so launchd's KeepAlive starts the installed binary.
-var errLaunchdRestart = errors.New("restarting Mewla: launchd starts the installed binary again")
-
-// runInstalledAfterUpdate runs the installed binary, the new version or the
-// one put back, in this process's place. On macOS a daemon its launchd job
-// runs ends instead: Go's exec there first waits for every preemption signal
-// the runtime sent to be received, and one that never is leaves the process
-// spinning before its new image runs, its state let go, catching SIGTERM (a
-// Mac mini under `mewla boot install`: 19 minutes on 12-14, 5 hours on 12-16,
-// both ended only by `launchctl kickstart -k`). launchd starts the job again
-// from the installed binary, as restartsThroughAppHost does for Mewla for Mac.
-func runInstalledAfterUpdate(h *updateHandover, args []string, goos string, launchdJob bool, exec func(path string, argv, env []string) error) error {
-	if goos == "darwin" && launchdJob {
-		updateLogger.Info("ending so launchd starts the installed binary", slog.String("path", h.Installed))
-		return errLaunchdRestart
-	}
 	markRestarting(h.StateDir)
-	return exec(h.Installed, append([]string{os.Args[0]}, args...), listenhandoff.ForExec(os.Environ()))
+	return platform.ExecReplace(h.Installed, append([]string{os.Args[0]}, args...), listenhandoff.ForExec(os.Environ()))
 }
 
 // markRestarting tells commands that this process is about to answer again
