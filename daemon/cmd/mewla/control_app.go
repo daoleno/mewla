@@ -124,6 +124,10 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 	if refused := refuseManagedCaller(req); refused != nil {
 		return *refused
 	}
+	if by := a.callerActor(req); req.Force && !by.IsZero() {
+		// A Session took over a Session that is not its own: kept in the daemon log with who.
+		logger.Info("a Session used -force", slog.String("session", by.Session), slog.String("name", by.Name), slog.String("request", strings.TrimSpace(req.Type)), slog.String("worker", strings.TrimSpace(req.WorkerID)))
+	}
 	switch strings.TrimSpace(req.Type) {
 	case "mac_lan":
 		return a.macLAN.set(req.Operation)
