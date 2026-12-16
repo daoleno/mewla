@@ -1150,6 +1150,36 @@ function PreviewBeside() {
   );
 }
 
+/** A desktop window: the toolbar's sidebar buttons hide the left pane, then the right; each comes back as it was. */
+function PaneToggles() {
+  const gone = (from: number, to: number): MotionFrame[] => [
+    { offset: 0, opacity: 1 }, { offset: from, opacity: 1 }, { offset: from + 0.04, opacity: 0 },
+    { offset: to, opacity: 0 }, { offset: to + 0.04, opacity: 1 }, { offset: 1, opacity: 1 },
+  ];
+  const left = loop(gone(0.16, 0.78));
+  const right = loop(gone(0.42, 0.86));
+  return (
+    <Card class="relative h-[150px] w-[264px] flex-row overflow-hidden border border-border">
+      <View class="w-[66px] gap-1.5 border-r border-border bg-background px-2 pb-2 pt-7" style={left}>
+        <Line width={44} strong /><Line width={38} /><Line width={46} /><Line width={34} />
+      </View>
+      <View class="flex-1 justify-end gap-1.5 p-2 pt-7">
+        <Line width={90} /><Line width={70} strong /><Line width={84} />
+        <View class="h-[14px] rounded-full border border-border" />
+      </View>
+      <View class="w-[78px] gap-1.5 border-l border-border p-2 pt-7" style={right}>
+        <View class="h-[40px] rounded-[6px] bg-track" />
+        <Line width={60} /><Line width={48} />
+      </View>
+      {/* The two toggles stay where they are while their panes come and go. */}
+      <View class="absolute left-[6px] top-[5px]"><Icon name="sidebar-left" size={14} tone="soft" /></View>
+      <View class="absolute right-[6px] top-[5px]"><Icon name="sidebar-right" size={14} tone="soft" /></View>
+      <Press at={0.12} style={{ left: 0, top: -1 }} />
+      <Press at={0.38} style={{ right: 0, top: -1 }} />
+    </Card>
+  );
+}
+
 /** The tool Ledger: a run of calls is one line with its time; pressed, its steps, each with its result, one failed. */
 function ToolLedger() {
   const steps = loop(appear(0.3, 4));
@@ -1595,6 +1625,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "work-parts": WorkParts,
   "stats-where": StatsWhere,
   "terminal-light": TerminalLight,
+  "pane-toggles": PaneToggles,
 };
 
 /** Whether this app draws the scene (release notes name one; a test holds every bundled name to this). */

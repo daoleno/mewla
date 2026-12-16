@@ -1104,6 +1104,9 @@ export const MEWLA_GLYPHS = {
       ),
     ],
   },
+  // A window with its left or right pane marked off: the pane toggles (the desktop's toolbar sidebar button).
+  "sidebar-left": { strokes: [box(2.75, 4.25, 18.5, 15.5, 3.5), "M9.25,4.5V19.5"] },
+  "sidebar-right": { strokes: [box(2.75, 4.25, 18.5, 15.5, 3.5), "M14.75,4.5V19.5"] },
   // A Skill is a written procedure an agent follows: a recipe card, its
   // first step ticked off and two to go.
   skills: {

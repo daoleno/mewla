@@ -1,6 +1,29 @@
 {
   "releases": [
     {
+      "version": "0.4.86",
+      "date": "2026-12-16",
+      "highlights": [
+        {
+          "id": "0.4.86-pane-toggles",
+          "title": "Hide either side of the window",
+          "line": "Mac and browser: hide the left or right pane with one button; it comes back as it was.",
+          "media": {
+            "scene": "pane-toggles"
+          },
+          "try": {
+            "kind": "open",
+            "target": "brain"
+          },
+          "platforms": [
+            "macos",
+            "web"
+          ]
+        }
+      ],
+      "fixes": []
+    },
+    {
       "version": "0.4.85",
       "date": "2026-12-16",
       "highlights": [],

@@ -11,8 +11,10 @@ import { DesktopOverlays } from "./desktop/Overlays";
 import { LeftPane, PaneHandle } from "./LeftPane";
 import { SplitHandle } from "./SplitHandle";
 import { Rail } from "./Rail";
-import { beside, loadPaneWidth, loadPreviewShare, paneWidth, previewWidths, rightPaneHeight, rightPaneWidth, wide } from "./layout";
-import { loadScreenSlot, screenSlot } from "./screenSlot";
+import { beside, leftShown, loadPaneChoices, loadPaneWidth, loadPreviewShare, paneWidth, previewWidths, rightPaneHeight, rightPaneWidth, wide } from "./layout";
+import { focusIn } from "./panes";
+import { PaneToggles } from "./PaneToggles";
+import { loadScreenSlot, screensUp, screenSlot, screenTucked } from "./screenSlot";
 import { ScreenHandle } from "./ScreenHandle";
 import { allBeside, crossBeside } from "../../core/web/beside";
 import { MenuHost } from "../kit/Menu";
@@ -218,15 +220,16 @@ function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.El
  * desktops and the web draw their own header, and on iOS and Android Back carries the connection
  * mark itself (SPEC §1.3). Around the stack, not each page: a NavStack's page must be its NavPage.
  */
-function Paged<R>(props: { nav: NavStackState<R>; children: JSX.Element }) {
+function Paged<R>(props: { nav: NavStackState<R>; edge?: "main"; children: JSX.Element }) {
   const canGoBack = () => {
     const routes = props.nav.routes();
     if (routes.length < 2) return false;
     // On the Mac's wide window the left pane is the way back from the pages its rows open over Brain (w-session,
     // w-cal draw no Back); This Mac keeps its ‹ (w-mac), and a page opened from a page keeps it too.
-    return !(isMacApp() && wide() && routes.length === 2 && PANE_PAGES.has((routes[1] as { name: string }).name));
+    // With the pane hidden (core/shell/panes.ts) the page keeps its Back.
+    return !(isMacApp() && leftShown() && routes.length === 2 && PANE_PAGES.has((routes[1] as { name: string }).name));
   };
-  return <PageStack.Provider value={{ canGoBack, back: () => props.nav.pop() }}>{props.children}</PageStack.Provider>;
+  return <PageStack.Provider value={{ canGoBack, back: () => props.nav.pop(), edge: props.edge }}>{props.children}</PageStack.Provider>;
 }
 
 /** The pages the Mac's left pane opens with its rows (a Session, a Work, Calendar and its items, All Sessions). */
@@ -234,7 +237,7 @@ const PANE_PAGES: ReadonlySet<string> = new Set(["session", "workDetail", "calen
 
 function Stack() {
   return (
-    <Paged nav={nav}>
+    <Paged nav={nav} edge="main">
       <NavStack state={nav} style={{ flex: 1 }}>{(route, index) => page(route, index)}</NavStack>
     </Paged>
   );
@@ -253,7 +256,7 @@ function besidePage(route: BesideRoute, index: () => number): JSX.Element {
 function BesideStack() {
   const canGoBack = () => besideNav.routes().length > 2;
   return (
-    <PageStack.Provider value={{ canGoBack, back: () => besideNav.pop(), close: () => closeBeside }}>
+    <PageStack.Provider value={{ canGoBack, back: () => besideNav.pop(), close: () => closeBeside, edge: "beside" }}>
       <NavStack testID="beside-stack" state={besideNav} style={{ flex: 1 }}>
         {besidePage}
       </NavStack>
@@ -278,7 +281,8 @@ const pageTitle = computed((): string | null => {
 function Overlays(props: { bottomInset?: () => number }) {
   return (
     <>
-      <ScreenFloatHost page={floatPage} onOpenPhone={openPhonePage} onOpenScreen={openScreenPage} bottomInset={props.bottomInset} leftInset={() => (wide() ? paneWidth() : 0)} />
+      <ScreenFloatHost page={floatPage} onOpenPhone={openPhonePage} onOpenScreen={openScreenPage} bottomInset={props.bottomInset} leftInset={() => (leftShown() ? paneWidth() : 0)}
+        tucked={screenTucked} onCount={(count) => screensUp.set(count)} />
       <WhatsNewSheet />
       <NewSession onCreated={(workerId, fromSession, hint) => (fromSession ? replaceSession({ name: "session", workerId, hint }) : openSession(workerId, hint))} />
       <ServicesSheet onOpenSession={(workerId) => openSession(workerId)} />
@@ -297,6 +301,7 @@ function Overlays(props: { bottomInset?: () => number }) {
  */
 export function Shell() {
   loadPaneWidth();
+  loadPaneChoices();
   loadPreviewShare();
   loadScreenSlot();
   // On the desktops and the web every place has a URL and the tab a title (SPEC §14.5).
@@ -338,12 +343,18 @@ export function Shell() {
   return (
     // On the Mac the window is transparent: the left pane is the sidebar material, the right pane paper (DESIGN-MAC.md §3).
     <View class={isMacApp() ? "flex-1" : "flex-1 bg-background"}>
+      {/* The pane toggles over the window's top bar (a desktop window in the wide layout): first in the Tab order, drawn above the panes. */}
+      <PaneToggles />
       {/* Clear of what the system draws at the sides: a phone's notch or island on its side, the iPhone Duo's
           84 pt status rail (right of its cover screen, right of its inner screen on its side). Every page, its
           composer, the tray and their controls lay out between them; the canvas runs on under the system's. */}
       <View class="flex-1 flex-row" style={{ paddingLeft: safeArea().left, paddingRight: safeArea().right }}>
-        <If when={wide()}><LeftPane /></If>
-        <If when={wide()}><PaneHandle /></If>
+        {/* Hidden by the person (core/shell/panes.ts), the pane is kept as it is (its scroll, its sections) and takes no room. */}
+        <If when={wide()}><View testID="left-column" class="h-full flex-row" style={{ display: leftShown() ? "flex" : "none" }}
+            onFocusIn={() => focusIn.left.set(true)} onFocusOut={() => focusIn.left.set(false)}>
+            <LeftPane />
+            <PaneHandle />
+          </View></If>
         {/* An agent's screen on wide has its slot here (ui/shell/screenSlot.ts): a strip at the pane's right, or below the
             preview; the page lays out beside it, a handle between them, and the floating window stands over the slot. */}
         <View testID="right-pane" class={isMacApp() ? "flex-1 bg-background" : "flex-1"} onLayout={({ bounds }) => {
@@ -360,7 +371,8 @@ export function Shell() {
             {/* The handle between the thread and the preview. */}
             <If when={besideShown()}><SplitHandle /></If>
             {/* Kept while the split is up, so what it shows keeps its state under a page that covers both (Settings). */}
-            <If when={beside()}><View testID="beside-pane" class="h-full flex-1 flex-col overflow-hidden" style={{ display: besideShown() ? "flex" : "none" }}>
+            <If when={beside()}><View testID="beside-pane" class="h-full flex-1 flex-col overflow-hidden" style={{ display: besideShown() ? "flex" : "none" }}
+                onFocusIn={() => focusIn.right.set(true)} onFocusOut={() => focusIn.right.set(false)}>
                 <BesideStack />
                 <If when={besideShown() && below()}><ScreenHandle axis="y" /><View testID="screen-slot" style={{ height: below() }} /></If>
               </View></If>

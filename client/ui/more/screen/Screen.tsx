@@ -5,6 +5,7 @@ import { isAvailable as mobile } from "nsh/mobile";
 import { GuardedSheet as Sheet } from "../../shell/AppSheet";
 import { wide } from "../../shell/layout";
 import { NavPage, PageStack } from "../../shell/NavPage";
+import { paneRowInsets } from "../../shell/PaneToggles";
 import { failureText } from "../../../core/more/daemon";
 import { directHint, SLOW_NOTE_MS, SlowWatch } from "../../../core/screen/connectionWatch";
 import { shapeIssue } from "../../../core/screen/displayIssue";
@@ -733,8 +734,13 @@ function RailButton(props: { icon: IconName; label: string; tone?: "seal"; disab
 /** The desktops' and the web's top bar on black: Back, the computer, the controls (a phone's system header is made black instead). */
 function BlackHeader(props: { title: string; titleView?: JSX.Element; right: JSX.Element }) {
   const stack = PageStack();
+  // The left pane's toggle over its start while the pane is hidden (ui/shell/PaneToggles.tsx).
+  const pad = () => {
+    const room = stack.edge ? paneRowInsets(stack.edge, null, { left: 16, right: 16, inside: false }) : null;
+    return room && (room.left || room.right) ? { paddingLeft: 16 + room.left, paddingRight: 16 + room.right } : undefined;
+  };
   return (
-    <View testID="page-header" class="h-[52px] flex-row items-center gap-2 bg-black px-4">
+    <View testID="page-header" class="h-[52px] flex-row items-center gap-2 bg-black px-4" style={pad()}>
       <If when={stack.canGoBack()}><Button hitSlop={2} testID="page-back" accessibilityLabel="Back" onPress={stack.back} class="size-10 items-center justify-center rounded-full hover:bg-white/15">
           <Icon name="chevron-left" size={20} tone="onBlack" />
         </Button></If>

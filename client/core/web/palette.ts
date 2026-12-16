@@ -11,7 +11,8 @@ export type PaletteAction =
   | { kind: "brain-terminal" }
   | { kind: "browse-workspace" }
   | { kind: "switch-executor" }
-  | { kind: "shortcuts" };
+  | { kind: "shortcuts" }
+  | { kind: "toggle-pane"; side: "left" | "right" };
 
 export type PaletteSection = "Actions" | "Go to" | "Work" | "Sessions";
 
@@ -42,7 +43,18 @@ export interface PaletteWork {
 }
 
 /** Actions first (SPEC §14.3), then places, Work and Sessions of the current computer. */
-export function buildPaletteItems(input: { sessions: readonly PaletteSession[]; work: readonly PaletteWork[] }): PaletteItem[] {
+/** A pane toggle the window has now (core/shell/panes.ts): whether the pane is hidden, and its key as people read it. */
+export interface PalettePane {
+  hidden: boolean;
+  shortcut: string;
+}
+
+export function buildPaletteItems(input: {
+  sessions: readonly PaletteSession[];
+  work: readonly PaletteWork[];
+  /** The desktop window's pane toggles, those it draws now. */
+  panes?: { left?: PalettePane; right?: PalettePane };
+}): PaletteItem[] {
   const items: PaletteItem[] = [
     { id: "action:new-session", section: "Actions", label: "New session", shortcut: "N", action: { kind: "new-session" } },
     { id: "action:new-chat", section: "Actions", label: "New chat", action: { kind: "new-chat" } },
@@ -51,6 +63,10 @@ export function buildPaletteItems(input: { sessions: readonly PaletteSession[]; 
     { id: "action:switch-executor", section: "Actions", label: "Switch executor", action: { kind: "switch-executor" } },
     { id: "action:shortcuts", section: "Actions", label: "Keyboard shortcuts", shortcut: "?", action: { kind: "shortcuts" } },
   ];
+  for (const side of ["left", "right"] as const) {
+    const pane = input.panes?.[side];
+    if (pane) items.push({ id: `action:pane-${side}`, section: "Actions", label: `${pane.hidden ? "Show" : "Hide"} ${side} pane`, shortcut: pane.shortcut, action: { kind: "toggle-pane", side } });
+  }
   for (const key of PLACES) {
     items.push({ id: `go:${key}`, section: "Go to", label: placeLabel(key), shortcut: goShortcutLabel(key), action: { kind: "go", key } });
   }

@@ -3,7 +3,7 @@ import { createNavStack } from "nsh/base";
 import type { TerminalRouteSessionHint } from "../../core/session/sessionRoute";
 import type { PageNav } from "../more/routes";
 import type { Route } from "./routes";
-import { beside } from "./layout";
+import { beside, rightTucked, setPaneHidden } from "./layout";
 import { allBeside, besideShows, openedBeside, opensBeside, samePage, shownRoutes } from "../../core/web/beside";
 
 /**
@@ -18,9 +18,19 @@ export type BesideRoute = Route | { name: "empty" };
 const EMPTY: BesideRoute = { name: "empty" };
 export const besideNav = createNavStack<BesideRoute>([EMPTY]);
 
-/** The beside pane shows: the split is up, Brain is the page on the stack and a preview is open. */
-export function besideShown(): boolean {
+/** Previews stand beside Brain: the split is up, Brain is the page on the stack and a preview is open (shown, or hidden by the person). */
+export function besideOpen(): boolean {
   return besideShows(beside(), nav.routes().length, besideNav.routes().length - 1);
+}
+
+/** The beside pane shows: previews stand beside Brain and the person has not hidden the right column (core/shell/panes.ts). */
+export function besideShown(): boolean {
+  return besideOpen() && !rightTucked();
+}
+
+/** A preview the person opened shows: a right column they hid comes back with it (never for what happens by itself). */
+function revealBeside(): void {
+  setPaneHidden("right", false);
 }
 
 /** Whether `route`, opened now from Brain or a page beside it, goes in the beside pane (a preview opens the pane). */
@@ -72,6 +82,7 @@ export function openPage(...routes: Route[]): void {
   if (allBeside(opened, untracked(beside))) {
     if (untracked(nav.routes).length > 1) nav.popToRoot();
     besideNav.setRoutes([EMPTY, ...openedBeside(untracked(besidePages), opened)]);
+    revealBeside();
     return;
   }
   // Home stays the page it is (its draft, thread scroll and tray, SPEC §3.8): only what is above it changes.
@@ -96,6 +107,7 @@ export function openSession(workerId: string, hint?: TerminalRouteSessionHint): 
 export function push(route: Route): void {
   if (!goesBeside(route)) return nav.push(route);
   if (!samePage(untracked(besideNav.routes).at(-1), route)) besideNav.push(route);
+  revealBeside();
 }
 
 /** A Session in place of the Session shown (New session from a Session). */

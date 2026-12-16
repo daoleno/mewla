@@ -29,6 +29,15 @@ offers **Allow trusted LAN**. Choose it only on a network you trust: it serves
 plain HTTP on the Mac's network until **Settings → Connections → Turn off LAN**,
 across restarts. Other ways: [Connect and pair](connect-and-pair.md).
 
+## The window's sides
+
+The button after the traffic lights hides the left pane, and the button at the
+top right hides what stands right of the chat (a file you opened beside it, an
+agent's screen). Press it again, or **⌘\\** and **⇧⌘\\** (**View → Hide Left
+Pane**, **Hide Right Pane**), to bring them back as they were: the same file,
+the same width. Mewla remembers your choice. In a browser on a computer the
+same buttons and **Ctrl+\\**, **Ctrl+Shift+\\** do the same.
+
 ## Quick chat
 
 **⌥Space**, or a click on the cat, opens Brain in a small panel under the menu

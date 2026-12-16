@@ -133,6 +133,8 @@ import i_sessions from "./svg/sessions.svg";
 import i_settings from "./svg/settings.svg";
 import i_share from "./svg/share.svg";
 import i_shield_check from "./svg/shield-check.svg";
+import i_sidebar_left from "./svg/sidebar-left.svg";
+import i_sidebar_right from "./svg/sidebar-right.svg";
 import i_skills from "./svg/skills.svg";
 import i_square from "./svg/square.svg";
 import i_stats from "./svg/stats.svg";
@@ -287,6 +289,8 @@ export const ICON_ASSETS = {
   "settings": i_settings,
   "share": i_share,
   "shield-check": i_shield_check,
+  "sidebar-left": i_sidebar_left,
+  "sidebar-right": i_sidebar_right,
   "skills": i_skills,
   "square": i_square,
   "stats": i_stats,

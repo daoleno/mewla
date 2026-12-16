@@ -604,10 +604,11 @@ describe("beside: a preview opens next to Brain's thread (core/web/beside.ts)", 
     const app = await open(APP, { ...big, width: 1512, height: 860, storage: { ...paired, "mewla.wide.paneWidth": "280" }, network,
       host: webHost({ brain: { chat_thread_id: "t-now", host_worker }, conversations: { "brain-host": [reply] }, worker_sessions: [running("w1", "api")] }) });
     await app.waitFor("id:screen-float", { timeout: 10_000 });
-    // Alone: a strip at the right, the window's full height, the handle at its left.
+    // Alone: a strip at the right, the window's full height below the top bar (the right pane's toggle stands in it), the handle at its left.
     await app.waitFor("id:screen-handle-x");
     const strip = app.layout("id:screen-float")!;
-    expect(strip.height).toBeGreaterThan(800);
+    expect(strip.y).toBeGreaterThanOrEqual(52);
+    expect(strip.height).toBeGreaterThan(780);
     await app.drag("id:screen-handle-x", { x: -100, y: 0 });
     await app.waitUntil(() => app.layout("id:screen-float")!.width > strip.width + 90);
     // A preview opens: it keeps its split of the whole pane (it was 272 beside the strip), the screen below it, as wide.

@@ -1146,6 +1146,28 @@ describe("Mewla for Mac", () => {
     expect(app.count("id:page-back")).toBe(0);
   }, 30_000);
 
+  test("⌘\\ (View › Hide Left Pane) hides the left pane and shows it again; hidden, a page the pane opened keeps its ‹ Back, after the toggle", async () => {
+    // Headless, the window has no title bar row (as in full screen): the toggle ends the pane's header, then leads the
+    // page's. After the traffic lights at 78 in a window's 46 row is core/shell/panes.test.ts's `headerEdge`.
+    const app = await open(APP, { platform: "macos", width: 1440, height: 900, storage: paired, host: macHost({ open: "calendar" }) });
+    await app.waitFor("id:left-pane", { timeout: 15_000 });
+    await app.waitFor("id:calendar-page", { timeout: 10_000 });
+    const pane = app.layout("id:left-pane")!;
+    const toggle = app.layout("id:pane-toggle-left")!;
+    expect(Math.round(toggle.width)).toBe(28);
+    expect(toggle.x + toggle.width).toBeLessThanOrEqual(pane.x + pane.width);
+    expect(app.layout("id:pane-computer")!.x + app.layout("id:pane-computer")!.width).toBeLessThanOrEqual(toggle.x);
+    expect(app.count("id:page-back")).toBe(0);
+    await app.keyboard.press("mod+\\");
+    await app.waitUntil(() => !app.shows("id:left-pane"));
+    await app.waitFor("id:page-back");
+    const hidden = app.layout("id:pane-toggle-left")!;
+    expect(app.layout("id:page-back")!.x).toBeGreaterThanOrEqual(hidden.x + hidden.width + 8);
+    await app.keyboard.press("mod+\\");
+    await app.waitFor("id:left-pane");
+    await app.waitUntil(() => app.count("id:page-back") === 0);
+  }, 30_000);
+
   test("Calendar is w-cal, the same as every client's: \"N today\" and the date, the day's card with the now line, one quiet line a row, local times", async () => {
     const done = item("Crawler check", -0.01, { kind: "scheduled_action", status: "completed", runs: [{ id: "r1", scheduled_for: new Date().toISOString(), started_at: new Date().toISOString(), status: "completed", result_preview: "2 stale feeds" }] });
     const later = item("Write the digest", 48, { kind: "scheduled_action", recurrence: "daily" });

@@ -319,7 +319,8 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
    narrow, the pane goes and Brain's header gets back its cat and state
    control. Anything that differs by width changes a leaf or a style, never
    wraps a page in a conditional.
-2. **The left pane is the tray, always open** (`ui/shell/LeftPane.tsx`). The
+2. **The left pane is the tray, open until the person hides it** (`ui/shell/LeftPane.tsx`; on a desktop window,
+   see 14). The
    pane header (68): the cat (the computer page), the computer's name and its
    state line ("Online", "Connecting…", "Offline · Relay unreachable", "Pair
    again", "Brain is starting", "Brain can't start"); "Search or run" with the
@@ -451,6 +452,54 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
 13. **URLs and titles (web).** Every place has a URL (parity #47); Back,
     Forward and reload return to it, and the tab reads "{page} · Mewla"
     (`core/web/places.ts`, `ui/shell/webLocation.ts`).
+14. **Hiding the panes** (owner 12-16; `core/shell/panes.ts`, `ui/shell/panes.ts`,
+    `ui/shell/PaneToggles.tsx`). On a desktop window or a desktop browser in the
+    wide layout (never a phone or a tablet, whose navigation stays as it is) the
+    person hides and shows each side on its own: the left pane, and the right
+    column, which is what stands right of the thread (the previews beside Brain,
+    and an agent's screen in its slot, below a preview or in its strip).
+    - **The toggles** are the toolbar's sidebar button, one per side, drawn once
+      over the window so they never jump and keep the keyboard focus while their
+      pane comes and goes. The left one stands after the Mac's traffic lights
+      (78, in the 46 title bar row, Finder's and Notes' place) in both states; on
+      a browser and in the Mac's full screen it ends the pane's header while the
+      pane shows and leads the top bar once it is hidden. The right one is at the
+      window's top right, after the preview's ×, and is there only while the right
+      column has something (shown or hidden): a dead control is never drawn. A
+      strip leaves the top bar to it (the screen starts below the bar). Each says
+      what pressing does ("Hide left pane", "Show right pane"), with its key in the
+      tooltip and `expanded` for a screen reader; the hidden pane's glyph is ink,
+      the shown one's soft. Hidden with something waiting, the left toggle carries
+      the seal dot the tray's count would have.
+    - **Keys**: ⌘\ / Ctrl+\ the left pane, ⇧⌘\ / Ctrl+Shift+\ the right column,
+      from a field too (never Ctrl+Alt: AltGr on Windows). The palette offers
+      "Hide/Show left pane" and "… right pane"; the shortcuts sheet lists both; on
+      the Mac they are View › Hide/Show Left Pane and Right Pane, which also work
+      from a focused terminal.
+    - **Hiding is not closing.** The pane stays made (`display: none`): the tray's
+      scroll and sections, the previews and their stack (a second file over the
+      first keeps its Back), a draft, the thread's scroll are as they were when it
+      shows again. × still closes the previews (and their toggle goes). A screen in
+      a hidden column is not drawn and not floated over the thread; it comes back
+      in its slot. The widths the person dragged (pane, split, strip) are untouched,
+      so a pane comes back as wide as it was.
+    - **Nothing takes the room.** A hidden pane leaves no strip: the right pane, the
+      thread or the split takes the width at once. Hiding the left pane can make
+      room for the split (a 1280 Mac window then shows a preview beside the thread).
+    - **The person's choice, apart from the window's.** Each choice is kept on the
+      device (`mewla.wide.leftHidden`, `mewla.wide.rightHidden`) and survives a
+      reload and the app opened again. A window too narrow for a pane leaves it out
+      by itself and never writes the choice; widened, the pane is as the person
+      left it. A preview the person opens (a link, the palette) shows a hidden
+      right column; nothing that happens by itself (a screen coming up, a reply)
+      shows a pane or takes the focus. A pane hidden with the focus in it gives the
+      focus to its toggle.
+    - **No motion.** A pane comes and goes at once, every time: it is pressed and
+      keyed many times a day (no width animation reflowing every line of text, no
+      flash), which also leaves nothing for reduced motion to change.
+    - With the left pane hidden, its title-bar Update button waits in the page's
+      header, and a page the pane opened (a Session, Calendar on the Mac) keeps its
+      ‹ Back.
 
 ## Brain and its Work
 

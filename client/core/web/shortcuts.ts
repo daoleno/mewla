@@ -190,11 +190,13 @@ export interface ShortcutRow {
 }
 
 /** The shortcuts sheet (SPEC §14.3): the keys in the table's order, each in a key cap. */
-export function desktopShortcutRows(mod: string): ShortcutRow[] {
+export function desktopShortcutRows(mod: string, panes?: { left: string; right: string }): ShortcutRow[] {
   const go = (key: PlaceKey, label: string): ShortcutRow => ({ keys: goShortcutLabel(key) ?? "", label });
   return [
     { keys: `${mod}+K`, label: "Command palette" },
     { keys: "?", label: "Keyboard shortcuts" },
+    // The desktop window's pane toggles (core/shell/panes.ts), as `keymap.label` names their keys.
+    ...(panes ? [{ keys: panes.left, label: "Hide or show the left pane" }, { keys: panes.right, label: "Hide or show the right pane" }] : []),
     { keys: "N", label: "New session" },
     { keys: "/", label: "Message box" },
     go("brain", "Brain"),

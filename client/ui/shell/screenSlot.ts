@@ -1,8 +1,8 @@
 import { computed, signal, Storage } from "nsh";
 import { SCREEN_SHARE_KEY, SCREEN_SLOT, SCREEN_WIDTH_KEY, screenSlot as slotOf, storedScreenShare, storedWidth, type ScreenSlot } from "../../core/screen/dock";
 import { isPreview } from "../../core/web/beside";
-import { floatsShown, rightPaneHeight, stackWidth, wide } from "./layout";
-import { besideShown, nav } from "./nav";
+import { desktopFrame, floatsShown, rightPaneHeight, rightTucked, stackWidth, wide } from "./layout";
+import { besideOpen, besideShown, nav } from "./nav";
 
 /** The strip's width the person chose with its handle (kept on this device), or null: the default. */
 export const screenWidth = signal<number | null>(null);
@@ -34,6 +34,27 @@ export const previewShows = computed(() => {
   const routes = nav.routes();
   return routes.length > 1 && isPreview(routes.at(-1));
 });
+
+/** A preview stands beside Brain (shown, or in the right column the person hid), or is the page on the stack. */
+const previewOpen = computed(() => {
+  if (besideOpen()) return true;
+  const routes = nav.routes();
+  return routes.length > 1 && isPreview(routes.at(-1));
+});
+
+/** A screen that comes up on this window has a slot of its own (it would not float in a corner): the right column's. */
+export const screenDockable = computed(
+  () => slotOf({ wide: wide(), shown: true, preview: previewOpen(), pane: stackWidth(), height: rightPaneHeight(), width: screenWidth(), share: screenShare() }) !== null,
+);
+
+/** How many screens are up for the page shown, docked or tucked away (ScreenFloatHost counts them). */
+export const screensUp = signal(0);
+
+/**
+ * The person hid the right column on a desktop window and a screen would stand in it: it is not drawn (its window
+ * waits, not over the thread) until the column shows again. A screen that floats in a corner is not the column's.
+ */
+export const screenTucked = computed(() => desktopFrame() && rightTucked() && screenDockable());
 
 /** Where an agent's screen stands on this window (core/screen/dock.ts), or null: it floats in a corner. */
 export const screenSlot = computed<ScreenSlot | null>(

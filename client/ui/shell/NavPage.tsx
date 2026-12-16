@@ -9,7 +9,8 @@ import { nativeHeaderTitleWidth, pageColumnWidth, type PageColumn } from "../../
 import { tray } from "../tray/state";
 import { Icon } from "../kit/Icon";
 import { animateSwitch, Capsule, CapsulePage } from "./Capsule";
-import { onPhoneLayout, rail, stackWidth, wide } from "./layout";
+import { leftShown, onPhoneLayout, rail, stackWidth, wide } from "./layout";
+import { paneRowInsets } from "./PaneToggles";
 import { bottomBarInset } from "./below";
 import { joinRail, type RailAction } from "./railPages";
 import { density, headerSize } from "../kit/density";
@@ -22,7 +23,13 @@ import { lightsLead } from "../../core/mac/frame";
  * What a page's header offers: Back (the stack holds more than its first page), and on a laptop's preview pane ×
  * (`close`: what closes the pane, or null when the stack has none; client/DESIGN.md "The wide layout", Beside).
  */
-export const PageStack = context<{ canGoBack: () => boolean; back: () => void; close?: () => (() => void) | null }>({ canGoBack: () => false, back: () => {} });
+export const PageStack = context<{
+  canGoBack: () => boolean;
+  back: () => void;
+  close?: () => (() => void) | null;
+  /** Which of the shell's stacks the page is on, for the pane toggles drawn over its header (ui/shell/PaneToggles.tsx); none outside the shell. */
+  edge?: "main" | "beside";
+}>({ canGoBack: () => false, back: () => {} });
 
 export type AppNavPageProps = NavPageProps & {
   /** The page's column (client/DESIGN.md): its header row and, framed, its content share it. Default `"page"`. */
@@ -205,7 +212,7 @@ export function NavPage(props: AppNavPageProps) {
   const headerWidth = () => pageColumnWidth(own.column ?? "page", macColumn);
   return (
     <BaseNavPage {...rest} class={`${INK} ${own.class ?? ""}`}
-      header={own.header ?? <PageHeader title={props.title} titleView={own.headerTitle} left={own.headerLeft} right={own.headerRight} width={headerWidth} canGoBack={stack.canGoBack} back={stack.back} close={() => stack.close?.() ?? null} mark={mark} />}>
+      header={own.header ?? <PageHeader title={props.title} titleView={own.headerTitle} left={own.headerLeft} right={own.headerRight} width={headerWidth} canGoBack={stack.canGoBack} back={stack.back} close={() => stack.close?.() ?? null} mark={mark} edge={stack.edge} />}>
       <View testID="page-paper" class={`flex-1 ${paperOf(own.class)}`}><Column width={width}>{own.children}</Column></View>
     </BaseNavPage>
   );
@@ -221,16 +228,26 @@ function PageHeader(props: {
   back: () => void;
   close: () => (() => void) | null;
   mark: () => ReturnType<typeof backMark>;
+  edge?: "main" | "beside";
 }) {
   const size = headerSize();
+  const macBar = density() === "window";
+  // The pane toggles drawn over this header (a desktop window): its row gives way where it reaches them.
+  const pad = () => {
+    if (!props.edge) return undefined;
+    const room = paneRowInsets(props.edge, props.width(), macBar ? { left: 18, right: 12, inside: false } : { left: 16, right: 16, inside: false });
+    return room.left || room.right ? { paddingLeft: room.left, paddingRight: room.right } : undefined;
+  };
+  // The Update button waits in the left pane; while the pane is hidden (or not there) it is the main stack's header's.
+  const update = () => !wide() || (props.edge === "main" && !leftShown());
   // Mewla for Mac in one column (under 1024, the first-run window): the traffic lights sit in this row, so it starts
   // after them at 84, as Home's column header does (w-small). Two panes keep them in the left pane.
   const lights = () => lightsLead(wide(), macLightsRow()) > 0;
   return (
     // No hairline under the bar on a phone, a tablet or the web (the mock; in dark the border showed where light's did
     // not, craft V11); the Mac's window keeps its toolbar separator.
-    <View testID="page-header" class={`justify-center bg-background ${density() === "window" ? "border-b border-border " : ""}${size.bar}`}>
-      <View class="w-full flex-row items-center gap-2 self-center" style={{ maxWidth: props.width() ?? undefined }}>
+    <View testID="page-header" class={`justify-center bg-background ${macBar ? "border-b border-border " : ""}${size.bar}`}>
+      <View class="w-full flex-row items-center gap-2 self-center" style={{ maxWidth: props.width() ?? undefined, ...pad() }}>
         <If when={lights()}><View testID="page-header-lights" style={{ width: 58 }} /></If>
         <If when={props.canGoBack()}><Button testID="page-back" accessibilityLabel={props.mark()?.label ?? "Back"} onPress={props.back} class={`${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
             <Icon name="chevron-left" size={size.backIcon} tone="ink" />
@@ -240,7 +257,7 @@ function PageHeader(props: {
         <View class="min-w-0 flex-1">
           {props.titleView ?? <Text role="header" class={`${size.title} line-clamp-1`}>{props.title ?? ""}</Text>}
         </View>
-        <If when={!wide()}><UpdateButton /></If>
+        <If when={update()}><UpdateButton /></If>
         <If when={"right" in props}><View class="flex-row items-center gap-3">{props.right}</View></If>
         <If when={props.close()}><Button testID="page-close" accessibilityLabel="Close" onPress={() => props.close()?.()} class={`${size.back} items-center justify-center rounded-full hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
             <Icon name="close" size={size.backIcon - 2} tone="ink" />

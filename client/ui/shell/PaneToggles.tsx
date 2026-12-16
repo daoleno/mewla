@@ -1,0 +1,121 @@
+import { computed, effect, keymap, platform, Text, untracked, View, type ViewRef } from "nsh";
+import { Button } from "nsh/base";
+import { headerEdge, leftToggleX, paneToggleLabel, PANE_KEYS, type PaneSide } from "../../core/shell/panes";
+import { Icon } from "../kit/Icon";
+import { macLightsRow } from "../mac/local";
+import { tray } from "../tray/state";
+import { leftShown, paneWidth, previewWidths, stackWidth, usableWidth } from "./layout";
+import { besideShown, shown } from "./nav";
+import { focusToggle, paneState, rightHolds, toggleFocused, togglePane, toolbarHeight } from "./panes";
+import { shortcutHint } from "./ShortcutKey";
+
+/** The toggle's size and its margin from the window's edge: the Mac window's 28 toolbar button, else a 36. */
+const MAC = platform.os === "macos";
+const SIZE = MAC ? 28 : 36;
+const ICON = MAC ? 16 : 20;
+const MARGIN = 12;
+/** The left pane's header on a desktop browser and in a Mac's full screen (LeftPane.tsx `PaneHeader`): the toggle at its end. */
+const PANE_HEADER = MAC ? 48 : 68;
+
+/** The left pane is hidden and its toggle stands in the main stack's header (with the traffic lights, on a Mac window). */
+const leftInHeader = computed(() => paneState().leftToggle && !leftShown());
+/** The right toggle stands in the header of the main stack: the right column is hidden. */
+const rightInMain = computed(() => paneState().rightToggle && !paneState().right);
+
+/**
+ * The room the toggles drawn over the top of a stack take from its edges (core/shell/panes.ts `headerEdge`): the main
+ * stack has the left toggle while the left pane is hidden, and the right toggle while the right column is hidden; the
+ * beside pane has the right toggle while it shows.
+ */
+export function paneHeaderEdges(stack: "main" | "beside"): { left: number; right: number } {
+  const left = stack === "main" && leftInHeader();
+  const right = stack === "main" ? rightInMain() : paneState().rightToggle && paneState().right && rightHolds() === "preview";
+  const lights = macLightsRow() > 0;
+  const edge = (l: boolean, r: boolean) => headerEdge({ left: l, right: r, lights, size: SIZE, margin: MARGIN });
+  return { left: edge(left, false), right: edge(false, right) };
+}
+
+/**
+ * What a header's row adds at each end so the toggles stay clear of it. The row is a column of `column` (null: the
+ * stack's whole width) centred in the stack, with `pad` around it: outside the column (a page's header, whose bar
+ * pads the column) or inside it (Brain's, which sits in the thread's column). Nothing while the column's margins
+ * already clear them, so a centred row stays over its content; only where it reaches a toggle does it give way.
+ */
+export function paneRowInsets(stack: "main" | "beside", column: number | null, pad: { left: number; right: number; inside: boolean }): { left: number; right: number } {
+  const room = paneHeaderEdges(stack);
+  if (room.left === 0 && room.right === 0) return room;
+  const width = stack === "main" ? (besideShown() ? previewWidths().thread : stackWidth()) : previewWidths().preview;
+  const outer = pad.inside ? 0 : pad.left + pad.right;
+  const margin = column === null ? 0 : Math.max(0, (width - outer - column) / 2);
+  const at = { left: margin + pad.left, right: margin + pad.right };
+  return { left: Math.max(0, room.left - at.left), right: Math.max(0, room.right - at.right) };
+}
+
+/** The room the left pane's header leaves at its end for the toggle (a desktop browser, a Mac's full screen). */
+export function paneHeaderToggleRoom(): number {
+  return paneState().leftToggle && leftShown() && macLightsRow() === 0 ? SIZE + MARGIN : 0;
+}
+
+/** Where each toggle stands in the window. */
+const leftFrame = computed(() => {
+  const lights = macLightsRow() > 0;
+  // In the left pane: after the traffic lights in its title bar row, else at the end of its header.
+  if (leftShown()) {
+    if (lights) return { x: leftToggleX(true, MARGIN), y: (macLightsRow() - SIZE) / 2 };
+    return { x: paneWidth() - MARGIN - SIZE, y: (PANE_HEADER - SIZE) / 2 };
+  }
+  return { x: leftToggleX(lights, MARGIN), y: ((lights ? macLightsRow() : toolbarHeight()) - SIZE) / 2 };
+});
+const rightFrame = computed(() => ({ x: usableWidth() - MARGIN - SIZE, y: (toolbarHeight() - SIZE) / 2 }));
+
+/** Something waits for the person while the left pane is hidden: its toggle carries the seal dot, as the tray's count would. */
+const leftNeeds = computed(() => leftInHeader() && tray().needs.length > 0);
+
+/** Over Screen's black header, the toggle is drawn in white. */
+const onBlack = computed(() => leftInHeader() && (shown().at(-1) as { name?: string } | undefined)?.name === "screen");
+
+function PaneToggle(props: { side: PaneSide; frame: () => { x: number; y: number } }) {
+  let node: ViewRef | null = null;
+  const hidden = () => (props.side === "left" ? !leftShown() : !paneState().right);
+  const label = () => paneToggleLabel(props.side, hidden());
+  const keys = shortcutHint(keymap.label(PANE_KEYS[props.side]));
+  const dot = () => props.side === "left" && leftNeeds();
+  // Its pane went with the focus in it, or the toggle moved (between the pane and a header): the focus comes here.
+  effect(() => {
+    if (focusToggle() !== props.side) return;
+    untracked(() => {
+      focusToggle.set(null);
+      setTimeout(() => node?.focus(), 0);
+    });
+  });
+  const black = () => onBlack() && props.side === "left";
+  return (
+    // Placed over the window; the frame around the button hears the focus come and go (a Button has no onFocus).
+    <View class="absolute" style={{ left: props.frame().x, top: props.frame().y, width: SIZE, height: SIZE, zIndex: 20 }}
+      onFocusIn={() => toggleFocused[props.side].set(true)} onFocusOut={() => toggleFocused[props.side].set(false)}>
+      <Button ref={(ref) => void (node = ref)} testID={`pane-toggle-${props.side}`} accessibilityLabel={dot() ? `${label()}, something needs you` : label()}
+        accessibilityState={{ expanded: !hidden() }}
+        tooltip={<Text class="text-caption">{`${label()}  ${keys}`}</Text>}
+        onPress={() => togglePane(props.side)}
+        class={`size-full items-center justify-center ${MAC ? "rounded-md" : "rounded-full"} ${black() ? "hover:bg-white/15 active:bg-white/25" : "hover:bg-accent active:bg-accent"} focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
+        <Icon name={props.side === "left" ? "sidebar-left" : "sidebar-right"} size={ICON} tone={black() ? "onBlack" : hidden() ? "ink" : "soft"} />
+        <If when={dot()}><View testID="pane-toggle-left-dot" class={`absolute rounded-full bg-seal ${MAC ? "right-0.5 top-0.5 size-1.5" : "right-1 top-1 size-2"}`} /></If>
+      </Button>
+    </View>
+  );
+}
+
+/**
+ * The two pane toggles (client/DESIGN.md "The wide layout", Hiding the panes), drawn once over the window so each
+ * stays where it is while its pane comes and goes and keeps the keyboard focus: the left one after the Mac's traffic
+ * lights (at the left pane's header end on a browser), the right one at the window's top right. Only on a desktop
+ * window or a desktop browser in the wide layout, and the right one only while the right column has something.
+ */
+export function PaneToggles() {
+  return (
+    <>
+      <If when={paneState().leftToggle}><PaneToggle side="left" frame={leftFrame} /></If>
+      <If when={paneState().rightToggle}><PaneToggle side="right" frame={rightFrame} /></If>
+    </>
+  );
+}

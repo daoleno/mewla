@@ -23,6 +23,7 @@ import { MaterialTint } from "../mac/materials";
 import { UpdateButton } from "../update/UpdateButton";
 import { openCatPage } from "../update/hint";
 import { ShortcutKey } from "./ShortcutKey";
+import { paneHeaderToggleRoom } from "./PaneToggles";
 
 /** A left-pane row replaces the right pane's page above Brain (SPEC §14.1): Brain › that page › what it pushed. */
 const REPLACE: TrayOpeners = {
@@ -45,7 +46,8 @@ const selected = computed(() => paneSelection(shown() as readonly { name: string
 function PaneHeader() {
   const line = () => paneStateLine({ kind: tray().state.kind, diagnosis: currentDiagnosis() || undefined, since: offlineSince() });
   return (
-    <View testID="pane-header" class={MAC ? "mb-2 h-[48px] flex-row items-center gap-2 px-2.5" : "h-[68px] flex-row items-center gap-2 px-2"}>
+    <View testID="pane-header" class={MAC ? "mb-2 h-[48px] flex-row items-center gap-2 px-2.5" : "h-[68px] flex-row items-center gap-2 px-2"}
+      style={paneHeaderToggleRoom() ? { paddingRight: paneHeaderToggleRoom() + 8 } : undefined}>
       <View class="overflow-hidden rounded-full">
         <If when={selected() === "computer"}><SelectedWell /></If>
         <HomeCat onPress={openCatPage} size={MAC ? 40 : undefined} box={MAC ? 44 : undefined} />

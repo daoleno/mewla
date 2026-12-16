@@ -6,7 +6,10 @@ import { CAPSULE, CAPSULE_TEXT_MAX, capsuleInset, capsuleLargeText, capsuleRailI
 import { brainThreadReadingScope } from "../../core/timeline/readingPlace";
 import { Capsule, CapsulePage, createCapsule, type CapsuleReading } from "../shell/Capsule";
 import { Button } from "nsh/base";
-import { NavPage } from "../shell/NavPage";
+import { NavPage, PageStack } from "../shell/NavPage";
+import { paneRowInsets } from "../shell/PaneToggles";
+import { pageColumnWidth } from "../../core/web/places";
+import { DevBadge } from "../mac/DevBadge";
 import { Composer as ChatComposer, createComposerText } from "../chat/Composer";
 import { createMessageEdit, EditChip, editOnTap } from "../chat/messageEdit";
 import { bringRequestBack, durableAnswered, RequestStack, requestsInView, threadNewest, threadRequests, threadSealed } from "../chat/RequestCard";
@@ -57,7 +60,7 @@ import { BrainCantStart, BrainCantStartNotice, BrainChatFailed, BrainChatUnavail
 import { newSessionOpen } from "../screens/NewSession";
 import { AttachmentTray } from "../more/files/Pages";
 import { tray } from "../tray/state";
-import { onPhoneLayout, rail, wide } from "../shell/layout";
+import { leftShown, onPhoneLayout, rail, wide } from "../shell/layout";
 import { createMenuAnchor } from "../kit/Menu";
 import type { UpdateLineItem } from "../../core/timeline/updateLines";
 import { brainComposing, brainNeedsPerson, lines as updateLines } from "../whatsnew/state";
@@ -372,8 +375,18 @@ function MacColumnHeader() {
 function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize> }) {
   const mac = props.mac;
   const head = props.head;
+  // The pane toggles over the window's top bar (a desktop window, ui/shell/PaneToggles.tsx): the row gives way where it
+  // reaches them (the Mac's header runs the stack's whole width; the browser's sits in the thread's column).
+  const stack = PageStack();
+  const column = mac ? null : pageColumnWidth("reading", false);
+  const pad = () => {
+    if (stack.edge !== "main") return {};
+    const base = mac ? { left: 18, right: 12 } : wide() ? { left: 16, right: 16 } : { left: 8, right: 8 };
+    const room = paneRowInsets("main", column, { ...base, inside: true });
+    return room.left || room.right ? { paddingLeft: base.left + room.left, paddingRight: base.right + room.right } : {};
+  };
   return (
-    <View testID="home-header" class={`bg-background ${mac ? "pl-[18px] pr-3" : wide() ? "px-4" : "px-2"}`} style={{ paddingTop: homeHeaderInset() }}>
+    <View testID="home-header" class={`bg-background ${mac ? "pl-[18px] pr-3" : wide() ? "px-4" : "px-2"}`} style={{ paddingTop: homeHeaderInset(), ...pad() }}>
       {/* The tray hangs from this row's bottom (HOME_HEADER_HEIGHT). */}
       <View class="flex-row items-center gap-1" style={{ height: mac ? 46 : HOME_HEADER_HEIGHT }}>
         <If when={wide()} else={<Button testID="home-cat" accessibilityLabel={`Computer, ${current()?.name ?? ""}`}
@@ -391,6 +404,8 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
           </View></If>
         <If when={!wide()}><View class="min-w-0 shrink"><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} /></View></If>
         <View class="flex-1" />
+        {/* The left pane hidden: the Update button (and a test copy's badge) it holds wait here. */}
+        <If when={wide() && !leftShown()}><DevBadge /><UpdateButton /></If>
         <Button ref={menuAnchor.ref} testID="brain-menu" accessibilityLabel="Brain's menu" onPress={() => menuOpen.set(true)}
           class={`${mac ? "size-7" : "size-11"} items-center justify-center rounded-full hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
           <Icon name="more-horizontal" size={mac ? 16 : 22} tone="ink" />

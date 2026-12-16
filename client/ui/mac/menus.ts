@@ -3,6 +3,9 @@ import { focusedWindow, Menu } from "nsh/desktop";
 import type { PlaceKey } from "../../core/web/places";
 import { runDesktopCommand } from "../shell/desktop/Overlays";
 import { stepTerminalTextSize } from "../terminal/fontSize";
+import { PANE_KEYS, paneToggleLabel } from "../../core/shell/panes";
+import { leftShown } from "../shell/layout";
+import { paneState, togglePane } from "../shell/panes";
 import { openMacSettings } from "./MacSettings";
 import { openPairPhone } from "./PairPhone";
 import { offerShortcutOnce } from "./QuickChatShortcut";
@@ -48,6 +51,10 @@ export function startMacMenus(perchShortcut: () => string | null): void {
       {
         label: "View",
         submenu: [
+          // The window's panes (DESIGN-MAC.md §2.3 View; core/shell/panes.ts): dimmed while the window has no room for one.
+          { label: menuWords(paneToggleLabel("left", !leftShown())), shortcut: PANE_KEYS.left, disabled: !paneState().leftToggle, onSelect: () => togglePane("left") },
+          { label: menuWords(paneToggleLabel("right", !paneState().right)), shortcut: PANE_KEYS.right, disabled: !paneState().rightToggle, onSelect: () => togglePane("right") },
+          { type: "separator" },
           { label: "Brain's Terminal", shortcut: "mod+shift+t", onSelect: () => runDesktopCommand({ kind: "brain-terminal" }) },
           { type: "separator" },
           { label: "Bigger Terminal Text", shortcut: "mod+plus", onSelect: () => stepTerminalTextSize(1) },
@@ -85,6 +92,11 @@ export function startMacMenus(perchShortcut: () => string | null): void {
       },
     ]);
   });
+}
+
+/** A menu item's words in the Mac's title case: "Hide left pane" → "Hide Left Pane". */
+function menuWords(label: string): string {
+  return label.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
 }
 
 /** ⌘W: closes the window in front; the main window hides, as its close button hides it (mac.ts), and the first time

@@ -53,6 +53,10 @@ export interface ScreenFloatHostProps {
   bottomInset?: () => number;
   /** What lies left of it (the wide layout's left pane). */
   leftInset?: () => number;
+  /** The person hid the right column its slot is in: no window is drawn until it shows again (what is up is kept). */
+  tucked?: () => boolean;
+  /** Hears how many screens are up for the page shown, drawn or tucked away. */
+  onCount?: (count: number) => void;
 }
 
 /**
@@ -239,6 +243,10 @@ export function ScreenFloatHost(props: ScreenFloatHostProps) {
 
   const sources = computed(() => floatSources(all(), props.page(), hiddenSet(), closed(), hiddenDuring()));
   const source = () => pickSource(sources(), picked());
+  effect(() => {
+    const count = sources().length;
+    untracked(() => props.onCount?.(count));
+  });
 
   const cycle = () => {
     const list = sources();
@@ -275,6 +283,7 @@ export function ScreenFloatHost(props: ScreenFloatHostProps) {
   };
   // A computed, so a poll that changes nothing about which screen it is never rebuilds the window under a finger.
   const windowKey = computed(() => {
+    if (props.tucked?.()) return "";
     const s = source();
     return s ? `${current()?.id ?? ""}|${s.key}` : "";
   });

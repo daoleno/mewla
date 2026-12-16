@@ -25,7 +25,8 @@ import { Icon } from "../kit/Icon";
 import { showAlert } from "../shell/alert";
 import { slotFrame } from "../../core/screen/dock";
 import { paneBottom } from "../shell/below";
-import { floatsShown, previewWidths, rightPaneHeight, rightPaneWidth } from "../shell/layout";
+import { desktopFrame, floatsShown, previewWidths, rightPaneHeight, rightPaneWidth } from "../shell/layout";
+import { toolbarHeight } from "../shell/panes";
 import { besideShown } from "../shell/nav";
 import { screenSlot } from "../shell/screenSlot";
 
@@ -137,8 +138,10 @@ export function ScreenFloat(props: ScreenFloatProps) {
     const keyboard = keyboardFrame().height;
     const bottom = Math.max(top, Math.min(paneEnd, keyboard > 0 ? window.height - keyboard : Infinity));
     const column = besideShown() ? previewWidths().preview : rightPaneWidth();
+    // On a desktop window the strip leaves the top bar to the right column's toggle (ui/shell/PaneToggles.tsx).
+    const band = slot.kind === "strip" && desktopFrame() ? toolbarHeight() - DOCK.gap : 0;
     const rect = slot.kind === "strip"
-      ? { left: right - slot.width, top, width: slot.width, height: bottom - top }
+      ? { left: right - slot.width, top: top + band, width: slot.width, height: bottom - top - band }
       : { left: right - column, top: paneEnd - slot.height, width: column, height: slot.height };
     const frame = slotFrame({ width: rect.width, height: rect.height - extra() }, DOCK.gap, props.fills?.() ?? false, ratio());
     return { x: rect.left + frame.x, y: rect.top + frame.y, width: frame.width, height: frame.height };

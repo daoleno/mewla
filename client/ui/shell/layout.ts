@@ -1,4 +1,5 @@
-import { computed, platform, safeArea, signal, Storage, windowSize } from "nsh";
+import { computed, platform, safeArea, signal, Storage, untracked, windowSize } from "nsh";
+import { LEFT_HIDDEN_KEY, RIGHT_HIDDEN_KEY, storedHidden, type PaneSide } from "../../core/shell/panes";
 import { isAvailable as mobile } from "nsh/mobile";
 import { railEdge } from "../../core/shell/rail";
 import { phoneLayout, touchLayout, type LayoutDevice } from "../../core/shell/capsule";
@@ -71,13 +72,42 @@ export function resetPaneWidth(): void {
   void Storage.removeItem(PANE_WIDTH_KEY).catch(() => {});
 }
 
+/**
+ * A desktop window or a desktop browser in the wide layout: where the person may hide the left pane and the right
+ * column (core/shell/panes.ts). A phone and a tablet keep their navigation as it is.
+ */
+export const desktopFrame = computed(() => wide() && !onTouchLayout());
+/** The person hid the left pane, or the right column (kept on this device; a narrow window never writes them). */
+export const leftHidden = signal(false);
+export const rightHidden = signal(false);
+let paneChoicesRead = false;
+/** Reads the kept choices once (the shell's first render). */
+export function loadPaneChoices(): void {
+  if (paneChoicesRead) return;
+  paneChoicesRead = true;
+  void Storage.getItem(LEFT_HIDDEN_KEY).then((raw) => leftHidden.set(storedHidden(raw))).catch(() => {});
+  void Storage.getItem(RIGHT_HIDDEN_KEY).then((raw) => rightHidden.set(storedHidden(raw))).catch(() => {});
+}
+/** Hides or shows a pane, and keeps the choice. */
+export function setPaneHidden(side: PaneSide, hidden: boolean): void {
+  const choice = side === "left" ? leftHidden : rightHidden;
+  if (untracked(choice) === hidden) return;
+  choice.set(hidden);
+  const key = side === "left" ? LEFT_HIDDEN_KEY : RIGHT_HIDDEN_KEY;
+  void (hidden ? Storage.setItem(key, "1") : Storage.removeItem(key)).catch(() => {});
+}
+/** The left pane is laid out: the wide layout, unless the person hid it on a desktop window. */
+export const leftShown = computed(() => wide() && !(desktopFrame() && leftHidden()));
+/** The right column is hidden by the person (a desktop window): the previews stay beside Brain, not drawn. */
+export const rightTucked = computed(() => desktopFrame() && rightHidden());
+
 /** The right pane's width (the whole window on a phone), as laid out: what list + detail follows. */
 export const rightPaneWidth = signal(0);
 /** The right pane's height, as laid out: what a screen below a preview shares (core/screen/dock.ts). */
 export const rightPaneHeight = signal(0);
 
 /** The one stack's width: the right pane as laid out, else the window less the tray's pane. */
-export const stackWidth = computed(() => rightPaneWidth() || usableWidth() - (wide() ? paneWidth() : 0));
+export const stackWidth = computed(() => rightPaneWidth() || usableWidth() - (leftShown() ? paneWidth() : 0));
 
 /** How many floating screens are up (0 or 1): while one is, its slot is kept free of the page (ui/shell/screenSlot.ts). */
 export const floatsShown = signal(0);

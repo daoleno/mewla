@@ -20,8 +20,11 @@ import { openPlace } from "../Shell";
 import { isMacApp } from "../../mac/local";
 import { PairPhoneDialog } from "../../mac/PairPhone";
 import { goHome, openBrainTerminal, openPage } from "../nav";
-import { ShortcutKey } from "../ShortcutKey";
+import { ShortcutKey, shortcutHint } from "../ShortcutKey";
 import { focusComposer, terminalOwnsKeys } from "./keys";
+import { PANE_KEYS } from "../../../core/shell/panes";
+import { paneState, togglePane } from "../panes";
+import { leftShown } from "../layout";
 
 /** The ⌘K palette and the `?` cheat sheet are open. */
 export const paletteOpen = signal(false);
@@ -50,6 +53,7 @@ export function runDesktopCommand(action: PaletteAction | DesktopCommand) {
     case "browse-workspace": return browseWorkspace();
     case "switch-executor": return openBrainHost();
     case "focus-composer": return focusComposer();
+    case "toggle-pane": return togglePane(action.side);
     // What the palette opens replaces the page above Brain, as a left-pane row does (SPEC §14.3).
     case "session": return openPage({ name: "session", workerId: action.workerId });
     case "work":
@@ -73,6 +77,12 @@ function bindKeys() {
   effect(() => {
     if (terminalOwnsKeys()) return;
     keymap.bind("mod+k", () => paletteOpen.set(!untracked(paletteOpen)));
+  });
+  // The pane toggles, from a field too (a modified key types nothing). Mewla for Mac's View menu carries them there,
+  // a focused terminal included.
+  effect(() => {
+    if (isMacApp() || terminalOwnsKeys()) return;
+    keymap.bind({ [PANE_KEYS.left]: () => togglePane("left"), [PANE_KEYS.right]: () => togglePane("right") });
   });
   effect(() => {
     if (terminalOwnsKeys() || paletteOpen() || shortcutsOpen()) return;
@@ -110,7 +120,12 @@ function Palette() {
       .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0))
       .map((worker) => ({ id: worker.id, name: worker.name || worker.id, detail: worker.project || worker.cwd || undefined }));
     const work = workSurface().slips.map((slip) => ({ workId: slip.workId, title: slip.title, statusLabel: slip.statusLabel, sessionId: slip.sessionId }));
-    return buildPaletteItems({ sessions, work });
+    const state = paneState();
+    const pane = (side: "left" | "right", hidden: boolean) => ({ hidden, shortcut: shortcutHint(keymap.label(PANE_KEYS[side])) });
+    return buildPaletteItems({ sessions, work, panes: {
+      left: state.leftToggle ? pane("left", !leftShown()) : undefined,
+      right: state.rightToggle ? pane("right", !state.right) : undefined,
+    } });
   });
   const shown = computed(() => filterPaletteItems(all(), query()));
   const byId = computed(() => new Map(shown().map((item) => [item.id, item])));
@@ -171,7 +186,7 @@ function Shortcuts() {
         </Button>
       </View>
       <Scroll keyboardShouldPersistTaps="handled" class="max-h-[460px]" contentClass="p-1.5">
-        {desktopShortcutRows(mod()).map((row) => (
+        {desktopShortcutRows(mod(), { left: keymap.label(PANE_KEYS.left), right: keymap.label(PANE_KEYS.right) }).map((row) => (
           <View class="min-h-[34px] flex-row items-center gap-3 px-3">
             <Text class="flex-1 text-sub">{row.label}</Text>
             <Key text={row.keys} />
