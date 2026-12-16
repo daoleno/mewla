@@ -12,7 +12,7 @@ import { LeftPane, PaneHandle } from "./LeftPane";
 import { SplitHandle } from "./SplitHandle";
 import { Rail } from "./Rail";
 import { beside, leftShown, loadPaneChoices, loadPaneWidth, loadPreviewShare, paneWidth, previewWidths, rightPaneHeight, rightPaneWidth, wide } from "./layout";
-import { focusIn } from "./panes";
+import { focusIn, screenFocused } from "./panes";
 import { PaneToggles } from "./PaneToggles";
 import { loadScreenSlot, screenAsking, screensUp, screenSlot, screenTucked } from "./screenSlot";
 import { ScreenHandle } from "./ScreenHandle";
@@ -289,7 +289,7 @@ function Overlays(props: { bottomInset?: () => number }) {
         tucked={screenTucked} onCount={(count, asking) => {
           screensUp.set(count);
           screenAsking.set(asking);
-        }} />
+        }} onFocus={(inside) => screenFocused.set(inside)} />
       <WhatsNewSheet />
       <NewSession onCreated={(workerId, fromSession, hint) => (fromSession ? replaceSession({ name: "session", workerId, hint }) : openSession(workerId, hint))} />
       <ServicesSheet onOpenSession={(workerId) => openSession(workerId)} />

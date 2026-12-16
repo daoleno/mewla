@@ -23,6 +23,12 @@ export const toolbarHeight = (): number => (platform.os === "macos" ? 46 : 52);
 
 /** Whether the keyboard focus is in each pane (their onFocusIn / onFocusOut). */
 export const focusIn: Record<PaneSide, Signal<boolean>> = { left: signal(false), right: signal(false) };
+/**
+ * Whether the keyboard focus is in the agent's screen window (its title, Hide, Open, ⋯). It is the right column's
+ * only while the screen stands in the column's slot (`screenDockable`): hidden with it, the focus goes to the toggle.
+ * A window floating in a corner stays, and the focus stays in it.
+ */
+export const screenFocused = signal(false);
 /** A toggle had the focus when it acted: the toggle drawn next (it moves between headers) takes it. */
 export const toggleFocused: Record<PaneSide, Signal<boolean>> = { left: signal(false), right: signal(false) };
 /** The side whose toggle takes the focus once it is drawn: its pane went with the focus in it, or its toggle moved. */
@@ -33,7 +39,8 @@ export function togglePane(side: PaneSide): void {
   const state = untracked(paneState);
   if (side === "left" ? !state.leftToggle : !state.rightToggle) return;
   const hiding = side === "left" ? state.left : state.right;
-  const hadFocus = untracked(toggleFocused[side]) || (hiding && untracked(focusIn[side]));
+  const inScreen = side === "right" && untracked(screenFocused) && untracked(screenDockable);
+  const hadFocus = untracked(toggleFocused[side]) || (hiding && (untracked(focusIn[side]) || inScreen));
   setPaneHidden(side, hiding);
   if (hadFocus) focusToggle.set(side);
 }

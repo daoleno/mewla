@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { paired, phoneHost, settle } from "../testing/fixtures";
+import { paired, pairedTwo, phoneHost, settle } from "../testing/fixtures";
 
 const APP = "../FakeDaemonApp.tsx";
 
@@ -25,6 +25,14 @@ const host_worker = { id: "brain-host", name: "Brain", cwd: "/home/me", command:
 const reply = { id: "a1", seq: 1, timestamp: new Date().toISOString(), kind: "assistant_message", role: "assistant", body: "I wrote [the plan](/home/me/worklog/plan.md) and [the notes](/home/me/worklog/notes.md)." };
 const brainWithFiles = { brain: { chat_thread_id: "t-now", host_worker }, conversations: { "brain-host": [reply] } };
 const laptop = { platform: "web" as const, width: 1512, height: 860, storage: paired };
+
+/** The first computer's agent display (w1, its Session running), up while `up` says. */
+const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const screenNetwork = (up: () => boolean = () => true) => ({
+  "GET http://127.0.0.1:1/display": () => json({ displays: up() ? [{ id: "w1", width: 1600, height: 1000, apps: 0, browser: 1, idle_s: 0 }] : [], available: true, video: "webrtc" }),
+  "GET http://127.0.0.1:1/screen?video=webrtc": json({ supported: false, platform: "linux", name: "Desk", ready: false, video: "webrtc" }),
+});
+const running = { id: "w1", name: "api", status: "running", cwd: "/home/me/api", command: "claude", provider: "claude", started_at: 1, updated_at: Date.now() };
 
 type App = Awaited<ReturnType<typeof open>>;
 const right = (app: App) => app.layout("id:right-pane")!;
@@ -54,6 +62,41 @@ describe("hiding the panes on a desktop window (client/DESIGN.md, Hiding the pan
     await app.waitUntil(() => Math.round(app.layout("id:left-pane")!.width) === 300);
     expect(app.storage()["mewla.wide.paneWidth"]).toBe("300");
   }, 30_000);
+
+  test("the left toggle never moves up or down: one centre line with the titles beside it, at 1512 and 1280, one column or two, pressed fast", async () => {
+    for (const [width, height] of [[1512, 860], [1280, 800]]) {
+      const app = await open(APP, { ...laptop, width, height, host: webHost(brainWithFiles) });
+      await app.waitFor("text:the plan", { timeout: 10_000 });
+      await settle(app);
+      const middle = (selector: string) => {
+        const at = app.layout(selector)!;
+        return at.y + at.height / 2;
+      };
+      const line = middle("id:pane-toggle-left");
+      // The top bar's centre line (52): the computer's name beside the toggle, then Brain's title once the pane goes.
+      expect(line).toBe(26);
+      expect(middle("id:pane-computer")).toBe(line);
+      const seen: number[] = [];
+      for (let press = 0; press < 6; press += 1) {
+        await app.press("id:pane-toggle-left");
+        seen.push(app.layout("id:pane-toggle-left")!.y, app.layout("id:pane-toggle-left")!.x);
+      }
+      expect(new Set(seen)).toEqual(new Set([8, 12]));
+      await app.press("id:pane-toggle-left");
+      await app.waitUntil(() => !app.shows("id:left-pane"));
+      expect(middle("id:home-header >> text:Brain")).toBe(line);
+      // Two columns: Brain's thread and a preview beside it; the right toggle on the same line as the preview's title.
+      await app.press("text:the plan");
+      await app.waitFor("id:beside-pane >> id:file-preview", { timeout: 10_000 });
+      expect(middle("id:pane-toggle-left")).toBe(line);
+      expect(middle("id:pane-toggle-right")).toBe(line);
+      expect(middle("id:beside-pane >> text:plan.md")).toBe(line);
+      await app.press("id:pane-toggle-left");
+      await app.waitFor("id:left-pane");
+      expect(middle("id:pane-toggle-left")).toBe(line);
+      expect(middle("id:pane-computer")).toBe(line);
+    }
+  }, 40_000);
 
   test("the four combinations, each independent; the preview, its stack and the draft are kept while hidden; × still closes", async () => {
     const app = await open(APP, { ...laptop, host: webHost(brainWithFiles) });
@@ -170,13 +213,7 @@ describe("hiding the panes on a desktop window (client/DESIGN.md, Hiding the pan
   }, 30_000);
 
   test("an agent's screen in its strip is the right column's: hidden it is not drawn (not over the thread), shown again in its strip", async () => {
-    const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const network = {
-      "GET http://127.0.0.1:1/display": json({ displays: [{ id: "w1", width: 1600, height: 1000, apps: 0, browser: 1, idle_s: 0 }], available: true, video: "webrtc" }),
-      "GET http://127.0.0.1:1/screen?video=webrtc": json({ supported: false, platform: "linux", name: "Desk", ready: false, video: "webrtc" }),
-    };
-    const running = { id: "w1", name: "api", status: "running", cwd: "/home/me/api", command: "claude", provider: "claude", started_at: 1, updated_at: Date.now() };
-    const app = await open(APP, { ...laptop, storage: { ...paired, "mewla.wide.paneWidth": "280" }, network, host: webHost({ ...brainWithFiles, worker_sessions: [running] }) });
+    const app = await open(APP, { ...laptop, storage: { ...paired, "mewla.wide.paneWidth": "280" }, network: screenNetwork(), host: webHost({ ...brainWithFiles, worker_sessions: [running] }) });
     await app.waitFor("id:screen-float", { timeout: 10_000 });
     await app.waitFor("id:pane-toggle-right");
     // The strip leaves the top bar to the toggle.
@@ -189,6 +226,91 @@ describe("hiding the panes on a desktop window (client/DESIGN.md, Hiding the pan
     await app.press("id:pane-toggle-right");
     await app.waitFor("id:screen-float");
     await app.waitFor("id:screen-handle-x");
+  }, 30_000);
+
+  test("the focus in the screen in the right column goes to the right toggle when the column hides; the message box keeps its own", async () => {
+    const app = await open(APP, { ...laptop, network: screenNetwork(), host: webHost({ ...brainWithFiles, worker_sessions: [running] }) });
+    await app.waitFor("id:screen-float", { timeout: 10_000 });
+    // Backwards from the top: the right toggle, the left toggle, the window's Open, then a control of the window
+    // that a Space leaves as it is (its title).
+    await app.waitFor("id:screen-float-title");
+    for (let step = 0; step < 4; step += 1) await app.keyboard.press("shift+tab");
+    await app.keyboard.press("space");
+    expect(app.shows("id:screen-float") && !app.shows("id:screen") && app.storage()["mewla.wide.rightHidden"] === undefined && app.shows("id:left-pane")).toBe(true);
+    await app.keyboard.press("mod+shift+\\");
+    await app.waitUntil(() => !app.shows("id:screen-float"));
+    // Not lost with the window: on the toggle, whose Space brings the column back as it was.
+    await app.keyboard.press("space");
+    await app.waitFor("id:screen-float");
+    expect(app.storage()["mewla.wide.rightHidden"]).toBeUndefined();
+    // Typing in the message box: hiding and showing the column leaves the focus there, and nothing typed is lost.
+    await app.type("id:composer", "one");
+    await app.keyboard.press("mod+shift+\\");
+    await app.waitUntil(() => !app.shows("id:screen-float"));
+    await app.keyboard.press("x");
+    await app.keyboard.press("mod+shift+\\");
+    await app.waitFor("id:screen-float");
+    await app.keyboard.press("y");
+    expect(app.value("id:composer")).toBe("onexy");
+  }, 30_000);
+
+  test("a screen that comes up while the right column is hidden stays in it: no column, no focus taken, the choice kept", async () => {
+    let up = false;
+    const app = await open(APP, { ...laptop, storage: { ...paired, "mewla.wide.rightHidden": "1" }, network: screenNetwork(() => up), host: webHost({ ...brainWithFiles, worker_sessions: [running] }) });
+    await app.waitFor("id:composer", { timeout: 10_000 });
+    await settle(app);
+    expect(app.shows("id:pane-toggle-right")).toBe(false);
+    await app.type("id:composer", "half");
+    // The agent opens its display (the next read finds it): its toggle comes, the column does not.
+    up = true;
+    await app.waitFor("id:pane-toggle-right", { timeout: 8_000 });
+    await app.wait(500);
+    expect(app.shows("id:screen-float")).toBe(false);
+    expect(app.storage()["mewla.wide.rightHidden"]).toBe("1");
+    await app.keyboard.press("z");
+    expect(app.value("id:composer")).toBe("halfz");
+    // It goes again (the agent closed it): so does its toggle; the column stays hidden for the next one.
+    up = false;
+    await app.waitUntil(() => !app.shows("id:pane-toggle-right"), { timeout: 8_000 });
+    expect(app.storage()["mewla.wide.rightHidden"]).toBe("1");
+  }, 30_000);
+
+  test("another computer: the hidden column's screen is the first computer's, never the second's; back, it is there again", async () => {
+    const app = await open(APP, { ...laptop, storage: { ...pairedTwo, "mewla.wide.rightHidden": "1" }, network: screenNetwork(), host: webHost({ ...brainWithFiles, worker_sessions: [running] }) });
+    await app.waitFor("id:pane-toggle-right", { timeout: 10_000 });
+    expect(app.shows("id:screen-float")).toBe(false);
+    await app.press("id:pane-header >> id:home-cat");
+    await app.waitFor("id:computer-s2-use", { timeout: 10_000 });
+    await app.press("id:computer-s2-use");
+    // Lab's agent runs too (the same scripted daemon) but Lab has no display up: nothing of Desk's is in its column.
+    await app.waitFor("id:pane-header >> text:Lab");
+    await app.waitUntil(() => !app.shows("id:pane-toggle-right"), { timeout: 8_000 });
+    await app.wait(3_500);
+    expect(app.shows("id:pane-toggle-right")).toBe(false);
+    expect(app.shows("id:screen-float")).toBe(false);
+    await app.press("id:pane-header >> id:home-cat");
+    await app.waitFor("id:computer-s1-use", { timeout: 10_000 });
+    await app.press("id:computer-s1-use");
+    await app.waitFor("id:pane-toggle-right", { timeout: 8_000 });
+    expect(app.shows("id:screen-float")).toBe(false);
+    expect(app.storage()["mewla.wide.rightHidden"]).toBe("1");
+  }, 40_000);
+
+  test("a terminal on screen keeps Ctrl+\\ (its quit key) on a desktop app: the pane stays, its toggle still works", async () => {
+    const shell = { id: "w2", name: "shell", cwd: "/home/me", status: "running", command: "bash", provider: "", started_at: 2, updated_at: 20 };
+    const app = await open(APP, { platform: "linux", width: 1512, height: 860, storage: paired, host: webHost({ brain: {}, worker_sessions: [shell] }) });
+    await app.waitFor("id:left-pane", { timeout: 10_000 });
+    await app.press("id:tray-all-sessions");
+    await app.waitFor("id:session-row");
+    await app.press("id:session-row");
+    await app.waitFor("id:terminal-group", { timeout: 10_000 });
+    await settle(app);
+    await app.keyboard.press("mod+\\");
+    await app.wait(300);
+    expect(app.shows("id:left-pane")).toBe(true);
+    await app.press("id:pane-toggle-left");
+    await app.waitUntil(() => !app.shows("id:left-pane"));
+    expect(app.shows("id:terminal-group")).toBe(true);
   }, 30_000);
 
   test("a tablet and a phone keep their navigation: no toggles, and a kept choice hides nothing", async () => {

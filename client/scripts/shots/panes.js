@@ -1,71 +1,85 @@
 // The desktop window's pane toggles (client/DESIGN.md "The wide layout" 14), with --entry ui/fixture/PreviewScreenApp.tsx:
-// a 1512 x 860 window, a file open beside Brain's thread and an agent's screen below it. The four combinations, the
-// keys, a 1280 window whose hidden pane makes room for the split, dark, the keyboard focus, and a narrow window where
-// the pane goes by itself. Each frame is the viewport only; scripts/shots/panes-sheet.py composes them.
+// a 1512 x 860 window and a file open beside Brain's thread. The agent's screen window is closed first (its ×), so
+// every frame is what the person reads, not a screen waiting for its picture. Each frame is the viewport only.
+//   l*: light, the four combinations, then both shown again: the file and the draft as they were.
+//   d*: dark, the same four.
+//   k*: the keyboard: the left toggle's ring, and Space showing and hiding the pane with the ring where it was.
+//   w*: a 1280 window, one column (the preview over the thread) and, the pane hidden, two.
+//   n*: a narrow window: the pane goes by itself; widened, the panes are as the person left them.
+//   z*: 2560 (the web's page scale): the toggles on the same line, shown and hidden.
 const W = 1512, H = 860;
+const both = async (left, right) => {
+  // Presses until the panes are as asked (the toggles say which they are by their accessible names).
+  for (const [side, want] of [["left", left], ["right", right]]) {
+    const name = app.accessibility(`id:pane-toggle-${side}`)?.name ?? "";
+    if (name.startsWith(want ? "Show" : "Hide")) await app.press(`id:pane-toggle-${side}`);
+  }
+  await app.wait(400);
+};
 await app.setViewport(W, H);
 await app.waitFor("text:CUTS.md", { timeout: 20000 });
 await app.press("text:CUTS.md");
 await app.waitFor("id:beside-pane >> id:file-markdown", { timeout: 10000 });
-await app.wait(900);
-await snap("1-both-shown");
-await app.press("id:pane-toggle-left");
-await app.wait(500);
-await snap("2-left-hidden");
-await app.press("id:pane-toggle-right");
-await app.wait(500);
-await snap("3-both-hidden");
-await app.press("id:pane-toggle-left");
-await app.wait(500);
-await snap("4-right-hidden");
-// The keys: Ctrl+Shift+\ brings the right column back as it was (the file, the screen below it).
-await app.keyboard.press("mod+shift+\\");
-await app.wait(500);
-await snap("5-keys-right-back");
-// A 1280 window: with the left pane, the preview covers the thread; the pane hidden (Ctrl+\), the split has room.
-await app.setViewport(1280, 800);
-await app.wait(700);
-await snap("6-1280-pane");
-await app.keyboard.press("mod+\\");
-await app.wait(700);
-await snap("7-1280-hidden-split");
-// Dark, both hidden.
-await app.setViewport(W, H);
-await app.keyboard.press("mod+shift+\\");
+await app.waitFor("id:screen-float-hide", { timeout: 10000 });
+await app.press("id:screen-float-hide");
+await app.waitUntil(() => !app.shows("id:screen-float"));
+await app.type("id:composer", "Keep the security part in the short one");
+await app.wait(600);
+await snap("l1-both-shown");
+await both(false, true);
+await snap("l2-left-hidden");
+await both(false, false);
+await snap("l3-both-hidden");
+await both(true, false);
+await snap("l4-right-hidden");
+await both(true, true);
+await snap("l5-both-again");
 await app.setColorScheme("dark");
-await app.wait(700);
-await snap("8-dark-both-hidden");
-await app.keyboard.press("mod+\\");
-await app.keyboard.press("mod+shift+\\");
-await app.wait(700);
-await snap("9-dark-both-shown");
+await app.wait(500);
+await snap("d1-both-shown");
+await both(false, true);
+await snap("d2-left-hidden");
+await both(false, false);
+await snap("d3-both-hidden");
+await both(true, false);
+await snap("d4-right-hidden");
+await both(true, true);
 await app.setColorScheme("light");
-// The keyboard: a press hides the pane; Shift+Tab gives the toggle the focus (its ring); Enter brings the pane back and
-// the focus moves with the toggle to the pane's header; Space hides it again, the focus still on the toggle.
+await app.wait(300);
+// Keyboard: a press hides the pane; Tab then Shift+Tab bring the focus back to its toggle (its ring); Space shows the
+// pane and the ring stays where it was; Space hides it again.
 await app.press("id:pane-toggle-left");
 await app.keyboard.press("tab");
 await app.keyboard.press("shift+tab");
-await app.wait(400);
-await app.keyboard.press("enter");
-await app.wait(500);
-await snap("10-focus-ring");
+await app.wait(300);
+await snap("k1-ring-hidden");
 await app.keyboard.press("space");
-await app.wait(500);
-await snap("10b-focus-kept");
-// A narrow window: the pane goes by itself, no toggles; widened, the panes are as the person left them.
-await app.press("id:pane-toggle-left");
-await app.setViewport(700, 900);
-await app.wait(700);
-await snap("11-narrow");
+await app.wait(400);
+await snap("k2-space-shown-ring-kept");
+await app.keyboard.press("space");
+await app.wait(400);
+await snap("k3-space-hidden-ring-kept");
+// 1280: with the pane, one column (the preview over the thread); hidden, the thread and the preview side by side.
+await app.setViewport(1280, 800);
+await both(true, true);
+await app.wait(400);
+await snap("w1-1280-one-column");
+await both(false, true);
+await snap("w2-1280-two-columns");
+await both(true, true);
+// Narrow: the pane leaves by itself, no toggles; widened, as the person left it.
 await app.setViewport(W, H);
-await app.wait(700);
-await snap("12-widened-again");
-// Big windows (the web's page scale above 1440): the toggles stay at the window's edges.
-await app.setViewport(1920, 1080);
-await app.wait(700);
-await snap("13-1920");
-await app.keyboard.press("mod+\\");
-await app.keyboard.press("mod+shift+\\");
+await both(false, true);
+await app.setViewport(700, 900);
+await app.wait(600);
+await snap("n1-narrow-700");
+await app.setViewport(W, H);
+await app.wait(600);
+await snap("n2-widened");
+await both(true, true);
+// 2560: the page's scale; the left toggle on one line shown and hidden.
 await app.setViewport(2560, 1440);
-await app.wait(700);
-await snap("14-2560-both-hidden");
+await app.wait(600);
+await snap("z1-2560-shown");
+await both(false, true);
+await snap("z2-2560-left-hidden");

@@ -107,6 +107,17 @@ export function leftToggleX(lights: boolean, margin: number): number {
   return lights ? PANE_TOGGLE_AFTER_LIGHTS : margin;
 }
 
+/**
+ * Where both toggles stand from the window's top, whatever their panes show: centred in the traffic lights' row on a
+ * Mac window, else in the top bar the pages' headers share (their titles sit on its centre line, and so does the left
+ * pane's computer name beside the toggle). Never from whether a pane shows: a toggle that moved under the pointer when
+ * pressed could not be pressed back.
+ */
+export function paneToggleY(input: { lightsRow: number; toolbar: number; size: number }): number {
+  const row = input.lightsRow > 0 ? input.lightsRow : input.toolbar;
+  return (row - input.size) / 2;
+}
+
 /** The left toggle's x after the Mac's traffic lights (they end at 68): Finder's and Notes' place. */
 export const PANE_TOGGLE_AFTER_LIGHTS = 78;
 

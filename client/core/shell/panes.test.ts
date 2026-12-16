@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { headerEdge, leftToggleX, MAC_LEFT_PANE_KEY, paneKey, PANE_KEYS, PANE_TOGGLE_AFTER_LIGHTS, paneToggleLabel, panes, rightColumn, storedHidden } from "./panes";
+import { headerEdge, leftToggleX, paneToggleY, MAC_LEFT_PANE_KEY, paneKey, PANE_KEYS, PANE_TOGGLE_AFTER_LIGHTS, paneToggleLabel, panes, rightColumn, storedHidden } from "./panes";
 import { buildPaletteItems } from "../web/palette";
 import { desktopShortcutRows } from "../web/shortcuts";
 
@@ -100,5 +100,13 @@ describe("headerEdge", () => {
     expect(headerEdge({ left: false, right: true, lights: false, size: 36, margin: 12 })).toBe(56);
     expect(headerEdge({ left: true, right: true, lights: true, size: 28, margin: 12 })).toBe(PANE_TOGGLE_AFTER_LIGHTS + 36);
     expect(headerEdge({ left: false, right: false, lights: true, size: 28, margin: 12 })).toBe(0);
+  });
+});
+
+describe("paneToggleY", () => {
+  test("one row in both states: the lights' row on a Mac window, else the top bar (a browser, a Mac's full screen)", () => {
+    expect(paneToggleY({ lightsRow: 46, toolbar: 46, size: 28 })).toBe(9);
+    expect(paneToggleY({ lightsRow: 0, toolbar: 52, size: 36 })).toBe(8);
+    expect(paneToggleY({ lightsRow: 0, toolbar: 46, size: 28 })).toBe(9);
   });
 });

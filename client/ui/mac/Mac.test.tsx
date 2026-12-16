@@ -1156,14 +1156,22 @@ describe("Mewla for Mac", () => {
     const toggle = app.layout("id:pane-toggle-left")!;
     expect([Math.round(toggle.x), Math.round(toggle.width)]).toEqual([12, 28]);
     expect(toggle.x + toggle.width).toBeLessThanOrEqual(pane.x + pane.width);
-    expect(app.layout("id:pane-header >> id:home-cat")!.x).toBeGreaterThanOrEqual(toggle.x + toggle.width);
+    const shownCat = app.layout("id:pane-header >> id:home-cat")!;
+    expect(shownCat.x).toBeGreaterThanOrEqual(toggle.x + toggle.width);
+    expect(shownCat.y + shownCat.height / 2).toBe(toggle.y + toggle.height / 2);
     expect(app.count("id:page-back")).toBe(0);
     await app.keyboard.press("mod+\\");
     await app.waitUntil(() => !app.shows("id:left-pane"));
     await app.waitFor("id:page-back");
     const hidden = app.layout("id:pane-toggle-left")!;
     expect(Math.round(hidden.x)).toBe(12);
-    expect(app.layout("id:page-back")!.x).toBeGreaterThanOrEqual(hidden.x + hidden.width + 8);
+    // Not up or down either: on the 46 top bar's centre line, the cat's beside it before, the ‹ Back's after.
+    expect([hidden.y, toggle.y]).toEqual([9, 9]);
+    const cat = app.layout("id:pane-header >> id:home-cat");
+    expect(cat).toBeNull();
+    const back = app.layout("id:page-back")!;
+    expect(back.y + back.height / 2).toBe(23);
+    expect(back.x).toBeGreaterThanOrEqual(hidden.x + hidden.width + 8);
     await app.keyboard.press("mod+\\");
     await app.waitFor("id:left-pane");
     await app.waitUntil(() => app.count("id:page-back") === 0);
@@ -1177,10 +1185,10 @@ describe("Mewla for Mac", () => {
     await app.waitFor("id:calendar-page", { timeout: 10_000 });
     const toggle = app.layout("id:pane-toggle-left")!;
     expect([Math.round(toggle.x), Math.round(toggle.width)]).toEqual([78, 28]);
-    expect(toggle.y + toggle.height).toBeLessThanOrEqual(46);
+    expect(toggle.y + toggle.height / 2).toBe(23);
     await app.keyboard.press("ctrl+cmd+s");
     await app.waitUntil(() => !app.shows("id:left-pane"));
-    expect(Math.round(app.layout("id:pane-toggle-left")!.x)).toBe(78);
+    expect([app.layout("id:pane-toggle-left")!.x, app.layout("id:pane-toggle-left")!.y]).toEqual([toggle.x, toggle.y]);
     await app.waitFor("id:page-back");
     expect(app.layout("id:page-back")!.x).toBeGreaterThanOrEqual(78 + 28 + 8);
     await app.keyboard.press("ctrl+cmd+s");

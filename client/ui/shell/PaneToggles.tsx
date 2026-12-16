@@ -1,6 +1,6 @@
 import { computed, effect, keymap, platform, Text, untracked, View, type ViewRef } from "nsh";
-import { Button } from "nsh/base";
-import { headerEdge, leftToggleX, paneKey, paneToggleLabel, type PaneSide } from "../../core/shell/panes";
+import { Button, Tooltip } from "nsh/base";
+import { headerEdge, leftToggleX, paneKey, paneToggleY, paneToggleLabel, type PaneSide } from "../../core/shell/panes";
 import { isMacApp } from "../mac/app";
 import { Icon } from "../kit/Icon";
 import { macLightsRow } from "../mac/local";
@@ -16,8 +16,6 @@ const MAC = platform.os === "macos";
 const SIZE = MAC ? 28 : 36;
 const ICON = MAC ? 16 : 20;
 const MARGIN = 12;
-/** The left pane's header on a desktop browser and in a Mac's full screen (LeftPane.tsx `PaneHeader`): the toggle at its start. */
-const PANE_HEADER = MAC ? 48 : 68;
 
 /** The left pane is hidden and its toggle stands in the main stack's header (with the traffic lights, on a Mac window). */
 const leftInHeader = computed(() => paneState().leftToggle && !leftShown());
@@ -59,16 +57,13 @@ export function paneHeaderToggleRoom(): number {
 }
 
 /**
- * Where each toggle stands in the window. The left one never moves across: after the traffic lights on a Mac window
- * (in their row), else at the window's left edge, where the left pane's header starts after it. Up and down it sits
- * in the row it is in: the lights' row, the pane's header while the pane shows, the top bar once it is hidden.
+ * Where each toggle stands in the window, the same whether its pane shows or not (core/shell/panes.ts `paneToggleY`):
+ * the left one after the traffic lights on a Mac window, else at the window's left edge, where the left pane's header
+ * starts after it; the right one at the window's right edge. Both on the top bar's centre line.
  */
-const leftFrame = computed(() => {
-  const lights = macLightsRow() > 0;
-  const row = lights ? macLightsRow() : leftShown() ? PANE_HEADER : toolbarHeight();
-  return { x: leftToggleX(lights, MARGIN), y: (row - SIZE) / 2 };
-});
-const rightFrame = computed(() => ({ x: usableWidth() - MARGIN - SIZE, y: (toolbarHeight() - SIZE) / 2 }));
+const toggleY = () => paneToggleY({ lightsRow: macLightsRow(), toolbar: toolbarHeight(), size: SIZE });
+const leftFrame = computed(() => ({ x: leftToggleX(macLightsRow() > 0, MARGIN), y: toggleY() }));
+const rightFrame = computed(() => ({ x: usableWidth() - MARGIN - SIZE, y: toggleY() }));
 
 /** Something waits for the person while the left pane is hidden: its toggle carries the seal dot, as the tray's count would. */
 const leftNeeds = computed(() => leftInHeader() && tray().needs.length > 0);
@@ -99,7 +94,7 @@ function PaneToggle(props: { side: PaneSide; frame: () => { x: number; y: number
       onFocusIn={() => toggleFocused[props.side].set(true)} onFocusOut={() => toggleFocused[props.side].set(false)}>
       <Button ref={(ref) => void (node = ref)} testID={`pane-toggle-${props.side}`} accessibilityLabel={dot() ? `${label()}, something needs you` : label()}
         accessibilityState={{ expanded: !hidden() }}
-        tooltip={<Text class="text-caption">{`${label()}  ${keys}`}</Text>}
+        tooltip={<Tooltip class="rounded-md border border-border bg-popover px-2 py-1 shadow-float"><Text class="text-caption text-foreground">{`${label()}  ${keys}`}</Text></Tooltip>}
         onPress={() => togglePane(props.side)}
         class={`size-full items-center justify-center ${MAC ? "rounded-md" : "rounded-full"} ${black() ? "hover:bg-white/15 active:bg-white/25" : "hover:bg-accent active:bg-accent"} focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
         <Icon name={props.side === "left" ? "sidebar-left" : "sidebar-right"} size={ICON} tone={black() ? "onBlack" : hidden() ? "ink" : "soft"} />

@@ -5,7 +5,7 @@
     {
       "id": "0.4.86-pane-toggles",
       "title": "Hide either side of the window",
-      "line": "Mac and browser: hide the left or right pane with one button; it comes back as it was.",
+      "line": "In the Mac app or a desktop browser, hide either side pane and bring it back as it was.",
       "media": {
         "scene": "pane-toggles"
       },

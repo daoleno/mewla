@@ -463,8 +463,10 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
       their pane comes and goes. The left one stands after the Mac's traffic lights
       (78, in the 46 title bar row, Finder's and Notes' place); on a browser and in
       the Mac's full screen at the window's left edge (12), where the pane's header
-      starts after it. Up and down it sits in the row it is in (a browser's pane
-      header is 68, its top bar 52: 8 pt). The right one is at the
+      starts after it. Up and down neither moves either: both are centred on the
+      top bar's line (52 on a browser, 46 on the Mac), where the pages' titles and
+      ‹ Back sit; shown, the pane's header lines up with it (on a browser the
+      computer's name, on the Mac the row's middle). The right one is at the
       window's top right, after the preview's ×, and is there only while the right
       column has something (shown or hidden): a dead control is never drawn. A
       strip leaves the top bar to it (the screen starts below the bar). Each says
@@ -495,7 +497,12 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
       left it. A preview the person opens (a link, the palette) shows a hidden
       right column; Back, Forward and a reload never do (`asRestore`); nothing that happens by itself (a screen coming up, a reply)
       shows a pane or takes the focus. A pane hidden with the focus in it gives the
-      focus to its toggle.
+      focus to its toggle, the screen in the right column's slot included (its
+      title, Hide, Open); a screen floating in a corner stays, and so does the
+      focus in it. Anywhere else (the message box, the thread) the focus stays.
+      A focused terminal keeps Ctrl+\ (its quit key): the desktop app binds the
+      keys only while no terminal is on screen, and a browser's terminal frame
+      never passes them to the page.
     - **No motion.** A pane comes and goes at once, every time: it is pressed and
       keyed many times a day (no width animation reflowing every line of text, no
       flash), which also leaves nothing for reduced motion to change.

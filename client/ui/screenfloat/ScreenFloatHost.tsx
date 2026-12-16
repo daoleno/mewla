@@ -57,6 +57,8 @@ export interface ScreenFloatHostProps {
   tucked?: () => boolean;
   /** Hears how many screens are up for the page shown, drawn or tucked away, and whether one asks for the person. */
   onCount?: (count: number, asking: boolean) => void;
+  /** Hears the keyboard focus come into the window and leave it (gone with the window too: another screen, another computer, tucked). */
+  onFocus?: (inside: boolean) => void;
 }
 
 /**
@@ -288,7 +290,18 @@ export function ScreenFloatHost(props: ScreenFloatHostProps) {
     const s = source();
     return s ? `${current()?.id ?? ""}|${s.key}` : "";
   });
-  return <>{((key) => untracked(() => (key ? content(key) : null)))(windowKey())}</>;
+  // A window that goes takes the focus with it, whether or not it said so on its way out.
+  effect(() => {
+    windowKey();
+    untracked(() => props.onFocus?.(false));
+  });
+  cleanup(() => props.onFocus?.(false));
+  // At the window's origin, as the window's own frame is: it only hears the focus come and go.
+  return (
+    <View class="absolute" style={{ left: 0, top: 0 }} onFocusIn={() => props.onFocus?.(true)} onFocusOut={() => props.onFocus?.(false)}>
+      {((key) => untracked(() => (key ? content(key) : null)))(windowKey())}
+    </View>
+  );
 }
 
 interface FloatProps {

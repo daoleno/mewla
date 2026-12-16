@@ -43,16 +43,24 @@ const MAC = isMacApp();
 const selected = computed(() => paneSelection(shown() as readonly { name: string }[]));
 
 /** The pane header (68): the cat (the computer page), the computer's name and its state line. */
+/**
+ * Beside the left pane's toggle (a browser, a Mac's full screen) the header lines up with it on the top bar's centre
+ * line: on a browser the computer's name (the text below it lowered, twice the 2 pt it was off), on the Mac the row's
+ * middle (the cat and the two lines, raised by half of this: the 48 header over the 46 top bar).
+ */
+const NAME_ON_TOGGLE_LINE = MAC ? 0 : 4;
+const ROW_ON_TOGGLE_LINE = MAC ? 2 : 0;
+
 function PaneHeader() {
   const line = () => paneStateLine({ kind: tray().state.kind, diagnosis: currentDiagnosis() || undefined, since: offlineSince() });
   return (
     <View testID="pane-header" class={MAC ? "mb-2 h-[48px] flex-row items-center gap-2 px-2.5" : "h-[68px] flex-row items-center gap-2 px-2"}
-      style={paneHeaderToggleRoom() ? { paddingLeft: paneHeaderToggleRoom() + 8 } : undefined}>
+      style={paneHeaderToggleRoom() ? { paddingLeft: paneHeaderToggleRoom() + 8, paddingBottom: ROW_ON_TOGGLE_LINE } : undefined}>
       <View class="overflow-hidden rounded-full">
         <If when={selected() === "computer"}><SelectedWell /></If>
         <HomeCat onPress={openCatPage} size={MAC ? 40 : undefined} box={MAC ? 44 : undefined} />
       </View>
-      <View class="min-w-0 flex-1">
+      <View class="min-w-0 flex-1" style={paneHeaderToggleRoom() ? { paddingTop: NAME_ON_TOGGLE_LINE } : undefined}>
         <Text testID="pane-computer" role="header" class={MAC ? "text-sub font-bold line-clamp-1" : "text-title font-bold tracking-title line-clamp-1"}>{current()?.name || "Mewla"}</Text>
         <If when={line().words}><View class="flex-row items-center gap-1.5">
             {/* On the Mac, online is the 6 pt `ok` dot (win.css `.lp .who span i`); the other states keep theirs. */}
