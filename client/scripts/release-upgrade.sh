@@ -117,6 +117,8 @@ storage_of() {
     echo "storage_of $1: root read failed: $(tr '\n' ' ' < "$OUT/storage-cat.err")"
     adb shell id
     adb shell "ls -laR /data/data/$1/files 2>&1 | head -60"
+    adb shell "head -c 64 /data/data/$1/files/nsh/*/storage.log | od -An -tx1 -c" 2>&1
+    adb shell "head -c 700 /data/data/$1/files/nsh/*/storage.log" 2>&1 | tr -c '[:print:]\n' '.' | sed -E 's/[A-Za-z0-9+\/=_-]{24,}/<x>/g'
   } >&2
   adb shell run-as "$1" sh -c 'cat files/nsh/*/storage.json'
 }
