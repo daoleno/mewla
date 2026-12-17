@@ -17,7 +17,13 @@ try {
     await page.locator(id("home-cat")).first().waitFor({ timeout: 60_000 });
     if (!(await page.evaluate(() => matchMedia("(pointer: coarse)").matches))) throw new Error("the page is not a touch screen");
     if ((await page.locator(id("home-title")).count()) === 0) throw new Error("no capsule header: the page did not take the phone's layout");
-    // A phone's browser draws no cat panel, so the entry opens Stats itself (client/ui/fixture/StatsPhoneApp.tsx).
+    // The way a person goes: the cat brings the computer page, Back takes it away, the cat again, then its Stats row.
+    await page.locator(id("home-cat")).first().tap();
+    await page.locator(id("cat-panel")).first().waitFor({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Back" }).first().tap();
+    await page.locator(id("cat-panel")).first().waitFor({ state: "detached", timeout: 20_000 });
+    await page.locator(id("home-cat")).first().tap();
+    await page.locator(id("computer-stats")).first().tap();
     await page.locator(id("stats-where")).first().waitFor({ timeout: 20_000 });
     await page.waitForTimeout(1000);
     await page.screenshot({ path: `${out}/1-top-${scheme}.png` });

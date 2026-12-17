@@ -186,6 +186,9 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   that takes the title's room. No line explains why a switch is off: the disabled switch says it. A headless test holds it:
   `ui/more/settings/SettingsWrap.test.tsx` measures every text of Settings and its pages at the owner's 363 points and at
   large text, against the width each word needs alone (`ui/testing/WordProbeApp.tsx`).
+  The same holds for every `Row` with a control, a state or a `value` after its title: `ui/testing/RowWrap.test.tsx`
+  measures the title's frame beside a button, a switch-sized state, a meter and a short and a long value, at 363 points and
+  text 1.3, and at 320 and 1.15 (a long `value` used to leave a model id 60 points).
 - **One home per destination.** Every screen you can go to (Calendar,
   Plugins, Skills, Stats, Resources, Settings) has exactly one entry point:
   its menu row. A ⋮ menu, a header title tap or a page button never repeats
@@ -308,6 +311,9 @@ palette prop to a component.
   it: no hint text. A release past 72 pt, or a flick (600 pt/s the same way)
   past 32, opens; anything less goes back. Numbers in `core/shell/sideSwipe.ts`,
   drawn by `ui/home/SidePull.tsx`.
+  A phone's browser (NSH's phone idiom) has the taps and the panel's own ‹, not the swipe (a browser has edge
+  gestures of its own): the cat's tap brings the computer page there too (12-18; the panel was drawn on the native
+  apps alone, and the cat did nothing in a browser). `scripts/shots/permissions-phone.sh` and `stats-phone.sh` go through it.
 - **Work's chips swipe with the list.** On the open tray's list a finger moving
   left shows the next project chip and one moving right the previous, the list
   following the finger and the next one coming in from the other side; the chip
@@ -1085,9 +1091,8 @@ Under 460 it gives the text the whole width: the name on one line, cut with an
 ellipsis, the detail on one line, and under them the meter as wide as the text
 with the amount at its end, the chevron at the row's right. From 460 (the
 wide layout's 680 column) the meter and the amount sit beside the text as
-before. It is a layout, not a wrap the platform decides: NSH's native layout
-did not wrap the old row's trailing under the title where Chrome did
-(`Stats.test.tsx`, "ranked rows on a phone", measures the name's frame at 363
+before. It is a layout the row chooses from its own width, not a wrap left to the
+engine (`Stats.test.tsx`, "ranked rows on a phone", measures the name's frame at 363
 points and at text 1.3). A model the price list lacks reads "No price", never a
 bare dash: its tokens and sessions still count, its cost is not known.
 

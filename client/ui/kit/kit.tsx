@@ -368,9 +368,9 @@ export function Row(props: RowProps) {
     phone: { row: "min-h-[56px] px-4 py-3", text: "text-body", sub: "text-sub", inset: 16 },
     window: { row: "min-h-[44px] px-[14px] py-1.5", text: "text-mac-body", sub: "text-mac-sub", inset: 14 },
   });
-  // A control after the title (a button, a switch, a state) goes under it, at the right, when the title could not keep its
+  // A control or a value after the title (a button, a switch, a state, "Online") goes under it, at the right, when the title could not keep its
   // longest word whole beside it: a label never breaks inside a word (owner 12-17, "Appeara / nce").
-  const stacks = () => Boolean(props.trailing) && !props.mono && props.title !== "";
+  const stacks = () => Boolean(props.trailing || props.value) && !props.mono && props.title !== "";
   const body = (
     <View class={`${size.row} flex-row items-center ${stacks() ? "flex-wrap gap-y-2" : ""} ${props.lead ? "gap-3.5" : "gap-3"}`}>
       {props.leading ?? (<If when={props.lead} else={<If when={props.icon}>{(icon) => <Icon name={icon()} size={24} tone={props.destructive ? "ink" : "soft"} />}</If>}>{(leadValue) => <RowTile lead={leadValue()} />}</If>)}
@@ -379,7 +379,7 @@ export function Row(props: RowProps) {
         <If when={props.subtitle}>{(subtitle) => <Text class={`mt-0.5 ${size.sub} text-muted-foreground ${props.subtitleOneLine ? "line-clamp-1" : "line-clamp-3"}`} style={props.subtitleTone ? { color: color(stateTextColor(props.subtitleTone)) } : undefined}>{subtitle()}</Text>}</If>
         {props.below ?? null}
       </View>
-      <If when={props.reading} else={<If when={props.value}>{(value) => <Text class={`max-w-[50%] text-right ${size.text} text-muted-foreground line-clamp-1`} style={{ fontVariant: ["tabular-nums"] }}>{value()}</Text>}</If>}>
+      <If when={props.reading} else={<If when={props.value}>{(value) => <Text class={`ml-auto max-w-[50%] text-right ${size.text} text-muted-foreground line-clamp-1`} style={{ fontVariant: ["tabular-nums"] }}>{value()}</Text>}</If>}>
         <Delayed><Spinner size={16} tone="soft" label={`Reading ${props.title}`} /></Delayed>
       </If>
       <If when={props.trailing}>{(trailing) => <View class="ml-auto flex-row items-center gap-3">{trailing()}</View>}</If>

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stats in the phone's layout, no device: an `nsh dev` server of client/ui/fixture/StatsPhoneApp.tsx
+# Stats in the phone's layout, no device: an `nsh dev` server of client/ui/fixture/StatsApp.tsx
 # (never port 8790, the owner's phone's) and Playwright Chromium as a touch phone, 393x852 by default (WIDTH, HEIGHT, TALL; the owner's is 363) (stats-phone.mjs).
 # Writes the page as opened, scrolled and whole (light | dark), and prints the sheets.
 #   scripts/shots/stats-phone.sh [OUTDIR]        PORT=8798 by default
@@ -22,7 +22,7 @@ fi
 core="$cache/node_modules/playwright-core"
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$cache/browsers}"
 compgen -G "$PLAYWRIGHT_BROWSERS_PATH/chromium-*/INSTALLATION_COMPLETE" > /dev/null || timeout 600 bun "$core/cli.js" install chromium >&2
-(cd "$repo/client/ui" && exec "$nsh" dev --release --server-only --host 127.0.0.1 --port "$port" fixture/StatsPhoneApp.tsx) > "$out/dev.log" 2>&1 &
+(cd "$repo/client/ui" && exec "$nsh" dev --release --server-only --host 127.0.0.1 --port "$port" fixture/StatsApp.tsx) > "$out/dev.log" 2>&1 &
 dev=$!
 trap 'kill "$dev" 2>/dev/null || true' EXIT
 for _ in $(seq 1 120); do grep -q "dev server" "$out/dev.log" && break; sleep 1; done

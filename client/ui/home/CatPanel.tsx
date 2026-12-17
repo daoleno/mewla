@@ -8,7 +8,7 @@ import { catOpen, homeShown, pageNav } from "../shell/nav";
 import { PageStack } from "../shell/NavPage";
 import { createSideDismiss } from "./SideDismiss";
 
-/** Android's Back while the panel lives; a browser has its own back (NSH's web runtime has no `BackHandler.on`). */
+/** Android's Back while the panel lives; a browser has its own back (NSH's web runtime has no `BackHandler.on`), and the panel's own Back closes it there. */
 function onAndroidBack(listener: () => boolean): void {
   if (platform.os === "web") return;
   cleanup(BackHandler.on("press", listener));
@@ -16,14 +16,14 @@ function onAndroidBack(listener: () => boolean): void {
 
 /**
  * The cat's page on a phone (owner 12-17, round 2): the computer page comes in from the left, where the cat is, as a
- * finger moving right on Brain's thread or a tap on the cat brings it, and goes back there (a finger moving left,
+ * finger moving right on Brain's thread (the native apps) or a tap on the cat (a phone's browser too) brings it, and goes back there (a finger moving left,
  * Android's Back, its own Back). It is Home's own overlay, like the tray: a page of its own stack, so the pages it
  * opens (Settings, Screen, Pair…) push on the shell's stack over Brain, and Back from them lands on it again.
  */
 export function CatPanel(props: { onSwitchExecutor: () => void }) {
   const opened = catOpen;
   // Back closes it only while home is the page shown: a pushed page's Back is its stack's. A browser has its own back (NSH's
-  // web runtime has no `BackHandler.on`); the panel is never drawn there.
+  // web runtime has no `BackHandler.on`): the panel's Back closes it there.
   onAndroidBack(() => {
     if (!untracked(opened) || !untracked(homeShown)) return false;
     opened.set(false);

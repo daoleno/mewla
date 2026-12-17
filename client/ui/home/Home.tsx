@@ -721,7 +721,8 @@ export function Home(props: { perch?: PerchHome } = {}) {
             if (executor) void currentBrain.hostSwitch.switchTo(executor);
           }}
           onSwitchExecutor={() => hostSheetOpen.set(true)} />}</If>
-        <If when={capsuled() && !props.perch && platform.os !== "web"}><CatPanel onSwitchExecutor={openBrainHost} /></If>
+        {/* A phone's browser too: the cat's tap brings the page there (the swipe is the native apps' alone, above). */}
+        <If when={capsuled() && !props.perch}><CatPanel onSwitchExecutor={openBrainHost} /></If>
         <If when={!wide() && !props.perch}><Tray top={capsuled() ? inset : undefined} onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} onNewSession={() => newSessionOpen.set(true)} onShowCard={showRequestCard}
           onUseExecutor={(id) => {
             const executor = (brain()?.executors ?? []).find((ref) => ref.id === id);
