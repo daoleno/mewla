@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Frame, RequestOptions } from "../transport";
 import type { ArmedAlert, NativeAlertAction } from "./alerts";
+import { runState } from "./agenda";
 import { CalendarModel, type AlertHost, type CalendarTransport } from "./calendar";
 import type { CalendarItem } from "./model";
 
@@ -63,6 +64,20 @@ describe("the current computer's Calendar", () => {
     expect(transport.sent).toHaveLength(1);
     transport.emit({ type: "calendar_items_snapshot", calendar_items: [item("c")] });
     expect(calendar.items.map((i) => i.id)).toEqual(["c"]);
+  });
+
+  test("a run that needs you turns Done when its item comes again without the outcome (its Work was closed)", () => {
+    const transport = new FakeTransport();
+    const calendar = new CalendarModel("s1", transport, null, () => NOW);
+    const crawl = (outcome?: "needs_you") => item("crawl", {
+      kind: "scheduled_action", recurrence: "daily",
+      runs: [{ id: "r", scheduled_for: "2026-07-14T02:00:00Z", started_at: "2026-07-14T02:00:00Z", status: "completed", ...(outcome ? { outcome } : {}) }],
+    });
+    transport.emit({ type: "calendar_items_snapshot", calendar_items: [crawl("needs_you")] });
+    expect(runState(calendar.items[0]!.runs![0]!)).toBe("needs_you");
+    transport.emit({ type: "calendar_item_changed", calendar_item: crawl() });
+    expect(calendar.items).toHaveLength(1);
+    expect(runState(calendar.items[0]!.runs![0]!)).toBe("done");
   });
 
   test("arms the phone's alerts from each change, once per burst, and stops when closed", async () => {

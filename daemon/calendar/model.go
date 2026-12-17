@@ -290,6 +290,43 @@ func WithoutStaleFailure(item Item) Item {
 	return item
 }
 
+// WithRunsFollowingWork is the item as a client reads it: a completed run whose
+// agent said it needs the person (RunOutcomeNeedsYou) reads that only while the
+// Work Brain keeps for it is open. Brain keeps that Work open until it, or the
+// person, closes it, so a closed (or missing) Work means the ask was dealt with
+// and the run reads as one that stated nothing. open says whether a run's Work
+// is open; the stored outcome is the agent's word and is never rewritten.
+func WithRunsFollowingWork(item Item, open func(itemID, runID string) bool) Item {
+	if open == nil {
+		return item
+	}
+	var runs []Run
+	for index, run := range item.Runs {
+		if run.Status != StatusCompleted || run.Outcome != RunOutcomeNeedsYou || open(item.ID, run.ID) {
+			continue
+		}
+		if runs == nil {
+			runs = append([]Run(nil), item.Runs...)
+		}
+		runs[index].Outcome = ""
+	}
+	if runs != nil {
+		item.Runs = runs
+	}
+	return item
+}
+
+// HasNeedsYouRun says whether a run of the item still says it needs the person
+// as stored.
+func HasNeedsYouRun(item Item) bool {
+	for _, run := range item.Runs {
+		if run.Status == StatusCompleted && run.Outcome == RunOutcomeNeedsYou {
+			return true
+		}
+	}
+	return false
+}
+
 const maxResultPreviewRunes = 160
 
 // ResultPreview is the first line of a run's result worth reading: markdown

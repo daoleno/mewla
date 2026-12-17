@@ -353,3 +353,23 @@ func (m *calModel) check(step string) {
 	}
 	m.prev = items
 }
+
+func TestWithRunsFollowingWorkDropsNeedsYouOfAClosedWork(t *testing.T) {
+	needs := Run{ID: "needs", Status: StatusCompleted, Outcome: RunOutcomeNeedsYou}
+	open := Run{ID: "open", Status: StatusCompleted, Outcome: RunOutcomeNeedsYou}
+	failed := Run{ID: "failed", Status: StatusCompleted, Outcome: RunOutcomeFailed}
+	item := Item{ID: "item", Runs: []Run{needs, open, failed}}
+	got := WithRunsFollowingWork(item, func(_, runID string) bool { return runID == "open" })
+	if got.Runs[0].Outcome != "" || got.Runs[1].Outcome != RunOutcomeNeedsYou || got.Runs[2].Outcome != RunOutcomeFailed {
+		t.Fatalf("only a closed Work's needs_you is dropped: %+v", got.Runs)
+	}
+	if item.Runs[0].Outcome != RunOutcomeNeedsYou {
+		t.Fatal("the item's own runs must not be rewritten")
+	}
+	if same := WithRunsFollowingWork(item, nil); same.Runs[0].Outcome != RunOutcomeNeedsYou {
+		t.Fatal("with no way to ask, the item reads as stored")
+	}
+	if !HasNeedsYouRun(item) || HasNeedsYouRun(Item{Runs: []Run{failed}}) {
+		t.Fatal("HasNeedsYouRun")
+	}
+}

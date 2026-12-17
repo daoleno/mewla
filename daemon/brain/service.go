@@ -3539,6 +3539,17 @@ func (s *Service) RouteCalendarEvent(event calendar.Event) (bool, error) {
 		empty := ""
 		var noWake *WorkWake
 		update = WorkUpdate{Status: &status, NextAction: &empty, WaitFor: &empty, Wake: &noWake}
+		if run.Outcome == calendar.RunOutcomeNeedsYou {
+			// The run's agent said the person has to act before it can go on.
+			// Its Work stays open, asking them, until Brain or they close it:
+			// the Calendar row reads Needs you only while it is (the wire's
+			// calendarRunsFollowWork), and neither the closure judge nor the
+			// no-owner list touches a Work with a standing question.
+			status = WorkWaiting
+			question := calendarNeedsYouQuestion(run, event.Item)
+			wake := &WorkWake{Kind: WorkWakeUserInput, Ref: "brain-thread:" + sourceThreadID}
+			update = WorkUpdate{Status: &status, NextAction: &empty, WaitFor: &empty, Wake: &wake, Question: &question}
+		}
 		kind = "calendar.result"
 		actionable = true
 		terminal = true
@@ -3641,6 +3652,23 @@ func (s *Service) supersedeCalendarWork(itemID, currentID string) error {
 	return nil
 }
 
+// calendarNeedsYouQuestion is what a run that needs the person asks: its title
+// and the first line of what it wrote.
+func calendarNeedsYouQuestion(run calendar.Run, item calendar.Item) string {
+	title := firstNonEmpty(run.Title, item.Title)
+	line := ""
+	for _, candidate := range strings.Split(run.Result, "\n") {
+		if line = strings.TrimSpace(strings.Trim(strings.TrimSpace(candidate), "#*>- ")); line != "" {
+			break
+		}
+	}
+	question := title + " needs you"
+	if line != "" {
+		question += ": " + judgeClip(strings.ReplaceAll(line, "**", ""), 200)
+	}
+	return question
+}
+
 // calendarResultSummaryRunes is as much of a run's result as the Work keeps:
 // what the progress judge reads of a Worker's last result (progress_judge.go).
 const calendarResultSummaryRunes = 2500
@@ -3672,6 +3700,37 @@ func (s *Service) CalendarRunWorkClosed(itemID, runID string) (bool, error) {
 		return false, err
 	}
 	return item.Status == WorkDone || item.Status == WorkCancelled, nil
+}
+
+// CalendarRunWorkOpen says whether the Work Brain keeps for a Calendar run is
+// open: a run that needs the person reads that only while it is. A Work that
+// cannot be read counts as open, so a failed read never turns the row Done.
+func (s *Service) CalendarRunWorkOpen(itemID, runID string) bool {
+	if s == nil || s.store == nil {
+		return true
+	}
+	item, err := s.store.Work(calendarWorkID(itemID, runID))
+	if err != nil {
+		return !errors.Is(err, ErrWorkNotFound)
+	}
+	return item.Status != WorkDone && item.Status != WorkCancelled
+}
+
+// CalendarItemOfWork is the Calendar item a Calendar occurrence's Work belongs
+// to, when the Work is one (a Work change then changes how its row reads).
+func (s *Service) CalendarItemOfWork(workID string) (string, bool) {
+	if s == nil || s.store == nil || !strings.HasPrefix(workID, calendarWorkPrefix) {
+		return "", false
+	}
+	item, err := s.store.Work(workID)
+	if err != nil {
+		return "", false
+	}
+	ref := workCalendarRef(item)
+	if ref == nil {
+		return "", false
+	}
+	return ref.ItemID, true
 }
 
 func latestCalendarRun(item calendar.Item) (calendar.Run, bool) {

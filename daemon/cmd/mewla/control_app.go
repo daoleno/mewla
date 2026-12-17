@@ -411,7 +411,7 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 		}
 		items := a.calendarStore.List()
 		for index := range items {
-			items[index] = calendar.WithoutStaleFailure(items[index])
+			items[index] = calendar.WithoutStaleFailure(a.calendarRunsFollowWork(items[index]))
 		}
 		return control.Response{OK: true, CalendarItems: items}
 	case "calendar_get":
@@ -663,7 +663,7 @@ func (a *controlApp) handleCalendarGet(req control.Request) control.Response {
 	if err != nil {
 		return calendarControlError(err)
 	}
-	return calendarControlResponse(calendar.WithoutStaleFailure(item), "Found")
+	return calendarControlResponse(calendar.WithoutStaleFailure(a.calendarRunsFollowWork(item)), "Found")
 }
 func (a *controlApp) handleCalendarCreate(req control.Request) control.Response {
 	if a == nil || a.calendarStore == nil || req.CalendarItem == nil {
@@ -732,6 +732,16 @@ func (a *controlApp) handleCalendarRun(req control.Request) control.Response {
 	}
 	return calendarRunControlResponse(item)
 }
+
+// calendarRunsFollowWork is an item as a person reads it: a run that needs them
+// reads that only while its Work is open (calendar.WithRunsFollowingWork).
+func (a *controlApp) calendarRunsFollowWork(item calendar.Item) calendar.Item {
+	if a == nil || a.brainService == nil {
+		return item
+	}
+	return calendar.WithRunsFollowingWork(item, a.brainService.CalendarRunWorkOpen)
+}
+
 func calendarControlResponse(item calendar.Item, verb string) control.Response {
 	loc, _ := time.LoadLocation(item.Timezone)
 	local := item.TriggerAt().In(loc).Format("2006-01-02 15:04:05 MST")

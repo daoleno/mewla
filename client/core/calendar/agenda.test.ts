@@ -82,6 +82,18 @@ describe("how a run went", () => {
     expect(runState(run("a", NOW, "completed"))).toBe("done");
     expect(runState(run("a", NOW, "failed"))).toBe("failed");
   });
+  test("a run that needs you reads Needs you in Today and Month, and Done once its Work is closed (the daemon then sends it without the outcome)", () => {
+    const ran = local("2026-11-22", "09:45");
+    const withRun = (extra: Partial<CalendarRun>) => make("crawl", local("2026-11-23", "09:45"), { recurrence: "daily", runs: [run("r", ran, "completed", { result_preview: "A source lost its login.", ...extra })] });
+    const asking = dayRows([withRun({ outcome: "needs_you" })], dayKey(clock), clock);
+    expect(asking.map((row) => [row.state, rowLine(row, clock)])).toEqual([["needs_you", "Needs you · A source lost its login."]]);
+    const closed = dayRows([withRun({})], dayKey(clock), clock);
+    expect(closed.map((row) => [row.state, rowLine(row, clock)])).toEqual([["done", "Done · A source lost its login."]]);
+    expect(rowDim(closed[0]!)).toBe(true);
+    // An earlier day's one-off that asked and was closed is a finished item, not one still open on the person.
+    const old = make("old", local("2026-11-16", "15:00"), { status: "completed", runs: [run("o", local("2026-11-16", "15:00"), "completed")] });
+    expect(agenda([old], clock).today).toEqual([]);
+  });
   test("a failed run says why", () => {
     const item = make("x", local("2026-11-22", "09:45"), { status: "failed", runs: [run("r", local("2026-11-22", "09:45"), "failed", { failure_reason: "The key was refused. More." })] });
     expect(rowLine(dayRows([item], dayKey(clock), clock)[0]!, clock)).toBe("Failed · The key was refused.");

@@ -10,6 +10,20 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// calendarForClients is calendarItemWire for an item as the person sees it: a
+// run that needs them reads that only while its Work is open (calendar.
+// WithRunsFollowingWork), so Today, Month, the Mac and every count follow it.
+func (s *Server) calendarForClients(item calendar.Item) calendar.Item {
+	return calendarItemWire(s.calendarRunsFollowWork(item))
+}
+
+func (s *Server) calendarRunsFollowWork(item calendar.Item) calendar.Item {
+	if s.brain == nil {
+		return item
+	}
+	return calendar.WithRunsFollowingWork(item, s.brain.CalendarRunWorkOpen)
+}
+
 // calendarItemWire is a calendar item as lists, broadcasts and mutation
 // replies carry it: its newest runs, each with a one-line preview in place of
 // its result. Every run keeps its full result, so a daily item grows by one
@@ -42,7 +56,7 @@ func (s *Server) sendCalendarSnapshot(conn *websocket.Conn, requestID string) {
 	}
 	items := s.calendar.List()
 	for i := range items {
-		items[i] = calendarItemWire(items[i])
+		items[i] = s.calendarForClients(items[i])
 	}
 	s.sendJSON(conn, map[string]any{"type": "calendar_items_snapshot", "request_id": requestID, "calendar_items": items})
 }
@@ -56,7 +70,7 @@ func (s *Server) handleGetCalendarItem(conn *websocket.Conn, raw clientMessage) 
 		s.sendCalendarError(conn, raw.RequestID, err)
 		return
 	}
-	s.sendJSON(conn, map[string]any{"type": "calendar_item", "request_id": raw.RequestID, "calendar_item": calendar.WithoutStaleFailure(item)})
+	s.sendJSON(conn, map[string]any{"type": "calendar_item", "request_id": raw.RequestID, "calendar_item": calendar.WithoutStaleFailure(s.calendarRunsFollowWork(item))})
 }
 func (s *Server) handleCreateCalendarItem(conn *websocket.Conn, raw clientMessage) {
 	if s.calendar == nil || raw.CalendarItem == nil {
@@ -68,7 +82,7 @@ func (s *Server) handleCreateCalendarItem(conn *websocket.Conn, raw clientMessag
 		s.sendCalendarError(conn, raw.RequestID, err)
 		return
 	}
-	s.sendJSON(conn, map[string]any{"type": "calendar_item_created", "request_id": raw.RequestID, "calendar_item": calendarItemWire(item)})
+	s.sendJSON(conn, map[string]any{"type": "calendar_item_created", "request_id": raw.RequestID, "calendar_item": s.calendarForClients(item)})
 }
 func (s *Server) handleUpdateCalendarItem(conn *websocket.Conn, raw clientMessage) {
 	if s.calendar == nil || raw.CalendarItem == nil {
@@ -80,7 +94,7 @@ func (s *Server) handleUpdateCalendarItem(conn *websocket.Conn, raw clientMessag
 		s.sendCalendarError(conn, raw.RequestID, err)
 		return
 	}
-	s.sendJSON(conn, map[string]any{"type": "calendar_item_updated", "request_id": raw.RequestID, "calendar_item": calendarItemWire(item)})
+	s.sendJSON(conn, map[string]any{"type": "calendar_item_updated", "request_id": raw.RequestID, "calendar_item": s.calendarForClients(item)})
 }
 func (s *Server) handleCancelCalendarItem(conn *websocket.Conn, raw clientMessage) {
 	if s.calendar == nil {
@@ -96,7 +110,7 @@ func (s *Server) handleCancelCalendarItem(conn *websocket.Conn, raw clientMessag
 		s.sendCalendarError(conn, raw.RequestID, err)
 		return
 	}
-	s.sendJSON(conn, map[string]any{"type": "calendar_item_cancelled", "request_id": raw.RequestID, "calendar_item": calendarItemWire(item)})
+	s.sendJSON(conn, map[string]any{"type": "calendar_item_cancelled", "request_id": raw.RequestID, "calendar_item": s.calendarForClients(item)})
 }
 func (s *Server) handleRunCalendarItem(conn *websocket.Conn, raw clientMessage) {
 	if s.calendarScheduler == nil {
@@ -108,7 +122,7 @@ func (s *Server) handleRunCalendarItem(conn *websocket.Conn, raw clientMessage) 
 		s.sendCalendarError(conn, raw.RequestID, err)
 		return
 	}
-	s.sendJSON(conn, map[string]any{"type": "calendar_item_running", "request_id": raw.RequestID, "calendar_item": calendarItemWire(item)})
+	s.sendJSON(conn, map[string]any{"type": "calendar_item_running", "request_id": raw.RequestID, "calendar_item": s.calendarForClients(item)})
 }
 
 // maxSnoozeMinutes bounds a snooze: a day.
@@ -128,7 +142,7 @@ func (s *Server) handleSnoozeCalendarItem(conn *websocket.Conn, raw clientMessag
 		s.sendCalendarError(conn, raw.RequestID, err)
 		return
 	}
-	s.sendJSON(conn, map[string]any{"type": "calendar_item_updated", "request_id": raw.RequestID, "calendar_item": calendarItemWire(item)})
+	s.sendJSON(conn, map[string]any{"type": "calendar_item_updated", "request_id": raw.RequestID, "calendar_item": s.calendarForClients(item)})
 }
 func (s *Server) handleDoneCalendarItem(conn *websocket.Conn, raw clientMessage) {
 	if s.calendar == nil {
@@ -140,7 +154,7 @@ func (s *Server) handleDoneCalendarItem(conn *websocket.Conn, raw clientMessage)
 		s.sendCalendarError(conn, raw.RequestID, err)
 		return
 	}
-	s.sendJSON(conn, map[string]any{"type": "calendar_item_updated", "request_id": raw.RequestID, "calendar_item": calendarItemWire(item)})
+	s.sendJSON(conn, map[string]any{"type": "calendar_item_updated", "request_id": raw.RequestID, "calendar_item": s.calendarForClients(item)})
 }
 func (s *Server) sendCalendarError(conn *websocket.Conn, requestID string, err error) {
 	code := "calendar_request_failed"

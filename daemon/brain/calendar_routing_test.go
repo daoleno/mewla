@@ -410,3 +410,74 @@ func TestCalendarRunWorkClosedSeesBrainClosingTheOccurrencesWork(t *testing.T) {
 		t.Fatalf("a Work Brain closed = (%v, %v), want closed", closed, err)
 	}
 }
+
+// A run whose agent said it needs the person keeps its Work open, asking them:
+// the Calendar row reads Needs you only while it is, so a closed Work (Brain
+// moved the question to its own Work) turns the row Done. Neither the closure
+// judge nor the no-owner list takes it.
+func TestRouteCalendarEventNeedsYouKeepsItsWorkOpenUntilClosed(t *testing.T) {
+	store, service := newCalendarRouteService(t)
+	workID := calendarWorkID("item-1", "run-1")
+	calendarRouteRoute(t, service, calendarRouteItem("item-1", calendarRouteRun("run-1", calendar.StatusRunning, "%77")), nil)
+	run := calendarRouteRun("run-1", calendar.StatusCompleted, "%77")
+	run.Result = "**Crawler tick 88.** No code changed.\n\nA source lost its login."
+	run.Outcome = calendar.RunOutcomeNeedsYou
+	done := calendarRouteItem("item-1", run)
+	calendarRouteRoute(t, service, done, calendarRouteResult(done, run))
+
+	item, err := store.Work(workID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item.Status != WorkWaiting || item.Question != "Midnight release needs you: Crawler tick 88. No code changed." {
+		t.Fatalf("a run that needs the person keeps its Work waiting on them: status %q question %q", item.Status, item.Question)
+	}
+	if closed, err := service.CalendarRunWorkClosed("item-1", "run-1"); err != nil || closed {
+		t.Fatalf("open Work = (%v, %v)", closed, err)
+	}
+	if kinds := calendarRouteEventKinds(t, store, workID); kinds["calendar.result"] != 1 {
+		t.Fatalf("the result still reaches Brain as an event: %v", kinds)
+	}
+	st, err := store.fsmState(workID)
+	if err != nil || st == nil {
+		t.Fatalf("lifecycle state: %v", err)
+	}
+	later := service.nowUTC().Add(48 * time.Hour)
+	if settleCandidate(item, st, later) {
+		t.Fatal("the closure judge must not take a Work that asks the person")
+	}
+	if entry, owned := service.ownerless(item, later); owned {
+		t.Fatalf("the no-owner list must not take a Work that asks the person: %+v", entry)
+	}
+	candidates, err := service.settleCandidates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, candidate := range candidates {
+		if candidate.work.ID == workID {
+			t.Fatal("the closure judge listed the Work that asks the person")
+		}
+	}
+
+	// Brain moves the question to its own Work and closes this one.
+	closedStatus := WorkDone
+	if _, err := service.UpdateWork(workID, WorkUpdate{Status: &closedStatus}); err != nil {
+		t.Fatal(err)
+	}
+	if closed, err := service.CalendarRunWorkClosed("item-1", "run-1"); err != nil || !closed {
+		t.Fatalf("closed Work = (%v, %v)", closed, err)
+	}
+}
+
+// A run that stated nothing, or succeeded, still closes its Work at once.
+func TestRouteCalendarEventWithoutNeedsYouClosesItsWork(t *testing.T) {
+	store, service := newCalendarRouteService(t)
+	run := calendarRouteRun("run-1", calendar.StatusCompleted, "%77")
+	run.Outcome = calendar.RunOutcomeSucceeded
+	done := calendarRouteItem("item-1", run)
+	calendarRouteRoute(t, service, done, calendarRouteResult(done, run))
+	item, err := store.Work(calendarWorkID("item-1", "run-1"))
+	if err != nil || item.Status != WorkDone || item.Question != "" {
+		t.Fatalf("a succeeded run's Work = %q %q, %v", item.Status, item.Question, err)
+	}
+}

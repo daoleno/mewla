@@ -4223,11 +4223,12 @@ func (s *Server) broadcastEvents(ctx context.Context) {
 				continue
 			}
 			s.handleTriggerEvent(item)
-		case _, ok := <-brainWorkSub:
+		case change, ok := <-brainWorkSub:
 			if !ok {
 				brainWorkSub = nil
 				continue
 			}
+			s.calendarWorkChanged(change.WorkID)
 			if err := s.brain.ReconcileWorkChange(); err != nil {
 				s.logChanges.Err(logger, slog.LevelWarn, "work change reconcile", "Brain durable Work change reconciliation failed", err)
 			} else if s.logChanges.Cleared("work change reconcile") {
@@ -4320,8 +4321,35 @@ func (s *Server) emitBrainSnapshotBroadcast(snapshot brain.Snapshot) {
 	}
 }
 
+// calendarWorkChanged re-sends the item of a Calendar occurrence's Work that
+// changed when one of its runs says it needs the person: that row reads it only
+// while the Work is open, so closing the Work turns it Done on every client.
+func (s *Server) calendarWorkChanged(workID string) {
+	if item, ok := s.calendarItemForWorkChange(workID); ok {
+		s.broadcastJSON(map[string]any{"type": "calendar_item_changed", "calendar_item": item})
+	}
+}
+
+// calendarItemForWorkChange is the item (as clients read it) a Work change
+// re-sends, when the Work is a Calendar occurrence's and one run of its item
+// says it needs the person.
+func (s *Server) calendarItemForWorkChange(workID string) (calendar.Item, bool) {
+	if s.calendar == nil || s.brain == nil {
+		return calendar.Item{}, false
+	}
+	itemID, ok := s.brain.CalendarItemOfWork(workID)
+	if !ok {
+		return calendar.Item{}, false
+	}
+	item, err := s.calendar.Get(itemID)
+	if err != nil || !calendar.HasNeedsYouRun(item) {
+		return calendar.Item{}, false
+	}
+	return s.calendarForClients(item), true
+}
+
 func (s *Server) handleCalendarEvent(event calendar.Event) {
-	s.broadcastJSON(map[string]any{"type": "calendar_item_changed", "calendar_item": calendarItemWire(event.Item)})
+	s.broadcastJSON(map[string]any{"type": "calendar_item_changed", "calendar_item": s.calendarForClients(event.Item)})
 	if s.brain != nil {
 		if _, err := s.brain.RouteCalendarEvent(event); err != nil {
 			diag.Report("calendar.work_routing", diag.SeverityWarn, "", fmt.Sprintf("item %s: %v", event.Item.ID, err))
