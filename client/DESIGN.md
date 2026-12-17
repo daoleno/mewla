@@ -262,34 +262,36 @@ palette prop to a component.
   already belongs to that content: Friends' All · Following (it narrows one
   feed and looks like tabs), the diff scope, the provider agent selector,
   Appearance, and a Claude question's option stepper.
-- **Menu.** On phone the menu opens from a rightward swipe anywhere on
-  Brain, not only from the edge: with Android gesture navigation the left
-  30 dp is system Back, so an edge-only drawer is unreachable there and the
-  swipe leaves the app. On Sessions a rightward swipe pages back to Brain
-  instead. An open menu closes on a swipe left anywhere or a scrim tap. The
-  drag follows the finger on the UI thread; on release a fling (over
-  500 pt/s) wins, otherwise the menu settles the way it was moving once the
-  drag passes 60 pt, so a long drag is not undone by a slow drift. It claims
-  a drag after 12 pt, within 45° of horizontal (`PrimaryDrawer.tsx`).
-- **Nested horizontal scrollers win.** Tables and code blocks in a reply
-  claim a horizontal drag at 6 pt, before the menu (12 pt) and the pager
-  (Android's 16 dp paging slop), through
-  `useNestedHorizontalScrollGesture`. A rightward drag on a table already
-  scrolled to its start therefore does nothing rather than open the menu.
-  The terminal owns all its touches.
-- **Platforms.** The gestures are shared code. One piece is Android only:
-  when the menu takes a drag, `modules/touch-cancel` sends the page below
-  the cancel that gesture-handler's root does not, so selectable text does
-  not long-press into a word selection. iOS recognizers cancel the touches
-  they claim, so on iOS and web it is a no-op (not yet checked on an iOS
-  device). The other differences are the system's: Android's Back gesture
-  keeps the screen edge, and on iOS a pager that is not on its first page
-  (Skills, a later Stats range) takes a rightward swipe as paging, so the
-  stack's back swipe works from the first page. Claude Code and Codex with
-  no Plugins open straight on Skills, so there a rightward swipe shows
-  Plugins before it can go back. Web is outside this rule: the web
-  turns Brain · Sessions swiping off, and Plugins · Skills stays a
-  tap-only switch on web.
+- **Brain's sideways swipes.** On a phone, anywhere on Brain's thread (not
+  only from an edge), a finger moving left brings the cat's page in from the
+  right, as every pushed page comes, so the system's Back (the iOS edge
+  swipe, Android's Back) takes it out the way it came; a finger moving right
+  brings Work (the tray) in from the left, the drawer's side, where the old
+  menu was. The cat and the state control stay the explicit ways there. The
+  page follows the finger on a rubber band and uncovers, on the side it
+  leaves, the mark of what a release opens (the cat, Work's glyph), at full
+  size where a release opens it: no hint text. A release past 72 pt, or a
+  flick (600 pt/s the same way) past 32, opens; anything less goes back.
+  Numbers in `core/shell/sideSwipe.ts`, drawn by `ui/home/SidePull.tsx`.
+- **Reading never swipes.** The pan is decided natively, once per touch: it
+  activates after 16 pt sideways only if the finger has not gone 10 pt up or
+  down first (within about 32° of level), and a touch that moved vertically
+  first stays the thread's scroll however it drifts. A touch that starts
+  within 24 pt of a screen edge is the system's (Android's Back on both
+  edges, iOS's edge swipe); one that rested 400 ms first is a long press
+  (text selection). The composer and the header have no pan. Off on the
+  web, wide and the Mac (their panes are the way there), and while the tray,
+  Find or a pushed page is up.
+- **Nested horizontal scrollers win.** A code block or a table in a reply
+  keeps a sideways drag it can still scroll (NSH's `Box.scrollTakes` on
+  Android, `pan_scroll_handoff` on iOS); only what it cannot scroll reaches
+  Brain's pan. The terminal owns all its touches.
+- **Platforms.** The gestures are shared code. The differences are the
+  system's: Android's Back gesture keeps both screen edges, and on iOS a
+  pager that is not on its first page (Skills, a later Stats range) takes a
+  rightward swipe as paging, so the stack's back swipe works from the first
+  page. Web is outside this rule: Brain does not swipe there, and
+  Plugins · Skills stays a tap-only switch on web.
 
 ## The wide layout
 

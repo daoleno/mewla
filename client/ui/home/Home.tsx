@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, fontScale, keymap, openUrl, safeArea, untracked, signal, Text, View, type JSX, type Signal } from "nsh";
+import { cleanup, computed, effect, fontScale, keymap, openUrl, platform, safeArea, untracked, signal, Text, View, type JSX, type Signal } from "nsh";
 import { AboutWorkChip, brainAboutWork } from "../work/AboutWork";
 import { motion } from "../../core/motion/tokens";
 import { Toast } from "../kit/Toast";
@@ -47,6 +47,7 @@ import { Icon } from "../kit/Icon";
 import { linkHooks } from "../kit/wait";
 import { openCatPage } from "../update/hint";
 import { HomeCat } from "./Cat";
+import { createSidePull } from "./SidePull";
 import { TitleMenu } from "../shell/HeaderAction";
 import { isMacApp } from "../mac/app";
 import { MacNoAgent } from "../mac/NoAgent";
@@ -56,7 +57,7 @@ import { macLightsRow } from "../mac/local";
 import { StateControl } from "../tray/StateControl";
 import { ChatUpdateRow, chatUpdate } from "../update/ChatUpdateRow";
 import { ProviderOutageRow, providerOutage } from "./ProviderOutageRow";
-import { HOME_HEADER_HEIGHT, homeHeaderInset, Tray } from "../tray/Tray";
+import { HOME_HEADER_HEIGHT, homeHeaderInset, openTraySideways, Tray } from "../tray/Tray";
 import { BrainCantStart, BrainCantStartNotice, BrainChatFailed, BrainChatUnavailable, BrainHostSheet, BrainMenu, brainChatState, brainChatUnavailable, brainComposerBlock, createBrainComposer, currentBrain, MentionPanel } from "../brain";
 import { newSessionOpen } from "../screens/NewSession";
 import { AttachmentTray } from "../more/files/Pages";
@@ -655,6 +656,12 @@ export function Home(props: { perch?: PerchHome } = {}) {
   const capsuled = () => phone && !wide();
   const capsule = createCapsule();
   const inset = () => (rail() ? capsuleRailInset(safeArea().top) : capsuleInset(safeArea().top));
+  // A phone's sideways swipes on the thread (core/shell/sideSwipe.ts): left the cat's page, right Work. Only while Brain
+  // is the page shown and nothing is over it; never on the web, wide or the Mac (their panes and rail are the way there).
+  const pull = createSidePull({
+    enabled: () => capsuled() && !props.perch && platform.os !== "web" && homeShown() && !trayOpen() && !findOpen(),
+    onOpen: (to) => (to === "computer" ? openCatPage() : openTraySideways()),
+  });
   // One more thing that needs the person, or the computer going out of reach: it expands.
   let lastState = untracked(() => tray().state);
   effect(() => {
@@ -692,22 +699,24 @@ export function Home(props: { perch?: PerchHome } = {}) {
       { id: "brain-menu", icon: "more-horizontal", label: "Brain's menu", onPress: () => menuOpen.set(true), ref: menuAnchor.ref },
     ]}>
       <CapsulePage>
+        <pull.Page>
         {/* With the side rail up (an open iPhone Duo on its side, beside the pane) nothing is left for the header. */}
         <If when={findOpen() && !wide()}><FindHeader top={() => (capsuled() || rail() ? safeArea().top : homeHeaderInset())} /></If>
         <If when={!capsuled() && !rail() && !(findOpen() && !wide())}><If when={props.perch} else={<HomeHeader />}>{(perch) => perch().header()}</If></If>
         <FileDrop testID="file-drop-brain" onFiles={() => dropInto()?.attach ?? null}>
           <ThreadColumn on={macColumn}>
             <If when={routedBrainThread()}><View style={{ paddingTop: capsuled() ? inset() : 0 }}><PastThread /></View></If>
-            <View class="flex-1">
+            <pull.Thread>
               <Body handlers={handlers} capsule={phone ? { top: () => (capsuled() && !routedBrainThread() ? inset() : 0), reading: capsule.reading } : undefined} />
               {/* Find (history/Find.tsx): a hit's thread or every hit, over the live chat, which stays where it was. */}
               <If when={findCovers()}><FindCover /></If>
               <If when={findOpen() && wide()}><FindFloat /></If>
-            </View>
+            </pull.Thread>
             <If when={findOpen() && !wide()} else={<If when={!routedBrainThread()}><Composer text={text} editor={editor} dropInto={dropInto} perch={Boolean(props.perch)} /></If>}><FindBar /></If>
           </ThreadColumn>
         </FileDrop>
         <If when={capsuled() && !findOpen()}><BrainCapsule capsule={capsule} /></If>
+        </pull.Page>
         <If when={props.perch}>{(perch) => <Tray opened={perch().tray} top={() => perch().trayTop} onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} onNewSession={perch().onNewSession} onShowCard={showRequestCard}
           onUseExecutor={(id) => {
             const executor = (brain()?.executors ?? []).find((ref) => ref.id === id);

@@ -3,7 +3,24 @@
     {
       "version": "0.4.88",
       "date": "2026-12-17",
-      "highlights": [],
+      "highlights": [
+        {
+          "id": "0.4.88-side-swipe",
+          "title": "Swipe to your computer or Work",
+          "line": "On Brain's chat, swipe left for your computer, right for Work.",
+          "media": {
+            "scene": "side-swipe"
+          },
+          "try": {
+            "kind": "open",
+            "target": "brain"
+          },
+          "platforms": [
+            "android",
+            "ios"
+          ]
+        }
+      ],
       "fixes": [
         "A Work's Process reads as one list: the times line up, nothing shows twice, one Session button.",
         "A Session you end (exit, Ctrl-D) leaves the list; one that crashed stays until you close it."

@@ -26,7 +26,7 @@ import { showDeviceRequest } from "../enrollment/state";
 import { MacPane, RowEnd, RowHair, RowText, RowTile } from "./rowParts";
 import { isMacApp } from "../mac/local";
 import { progressMarkLabel } from "../../core/work/judgedProgress";
-import { setTraySort, tray, traySort } from "./state";
+import { refreshOpened, setTraySort, tray, traySort } from "./state";
 
 /** Where the tray's rows open their pages: pushed over home (the phone's overlay) or in place of the page above Brain (the left pane). */
 export type TrayOpeners = {
@@ -62,6 +62,20 @@ export type TrayProps = {
   /** Where its top hangs under a capsule header (SPEC §11); home's header's bottom otherwise. */
   top?: () => number;
 };
+
+/**
+ * How the phone's tray came: risen from the bottom (its control in the header), or in from the left (a finger moving
+ * right on Brain's thread, ui/home/SidePull.tsx). It leaves the way it came.
+ */
+const trayEntry = signal<"rise" | "side">("rise");
+
+/** Opens the tray from the left, as a swipe to the right on Brain brings it. */
+export function openTraySideways(): void {
+  if (untracked(trayOpen)) return;
+  trayEntry.set("side");
+  refreshOpened();
+  trayOpen.set(true);
+}
 
 /** Home's header row (SPEC §11 Home header): 52 pt under the top safe area. */
 export const HOME_HEADER_HEIGHT = 52;
@@ -495,6 +509,7 @@ export function Tray(props: TrayProps & { /** Its own open state (the Mac's perc
     if (untracked(opened)) return;
     leaving.set(false);
     shown.set(false);
+    trayEntry.set("rise");
   };
   // Read in the JSX: a component runs once.
   return <><If when={shown()}><View testID="tray-overlay" class="absolute inset-0" style={{ pointerEvents: leaving() ? "none" : "auto" }}>
@@ -520,20 +535,24 @@ function TrayScrim(props: { leaving: () => boolean; onPress: () => void }) {
 function TrayPanel(props: TrayProps & { onClose: () => void; leaving: () => boolean; onGone: () => void }) {
   const top = () => props.top?.() ?? homeHeaderInset() + HOME_HEADER_HEIGHT;
   const travel = untracked(() => windowSize().height - top());
-  // It rises from the bottom (`dur.move`, `ease.enter`: it travels most of the screen) and goes down the same way.
-  const rise = createMotion({ enter: { keyframes: { translateY: [travel, 0] }, duration: motion.dur.move, easing: curve("enter") } });
+  // It rises from the bottom (`dur.move`, `ease.enter`: it travels most of the screen) and goes down the same way;
+  // brought by a swipe on Brain it comes in from the left, on the swipe's spring, and goes back there.
+  const side = untracked(trayEntry) === "side";
+  const across = () => windowSize().width;
+  const rise = createMotion({ enter: side ? { keyframes: { translateX: [-untracked(across), 0] }, spring: motion.spring } : { keyframes: { translateY: [travel, 0] }, duration: motion.dur.move, easing: curve("enter") } });
   // Opened again while it goes: it comes back from where it is (a touch interrupts, never restarts, SPEC §16.3).
   let went = false;
   effect(() => {
     const going = props.leaving();
     untracked(() => {
-      const end = windowSize().height - top();
+      const channel = side ? "translateX" : "translateY";
+      const end = side ? -across() : windowSize().height - top();
       if (going) {
         went = true;
-        void rise.play({ keyframes: { translateY: [0, end] }, duration: motion.dur.base, easing: curve("exit") }).then(({ finished }) => finished && props.onGone());
+        void rise.play({ keyframes: { [channel]: [0, end] }, duration: motion.dur.base, easing: curve("exit") }).then(({ finished }) => finished && props.onGone());
       } else if (went) {
         went = false;
-        void rise.play({ keyframes: { translateY: [end, 0] }, spring: motion.spring });
+        void rise.play({ keyframes: { [channel]: [end, 0] }, spring: motion.spring });
       }
     });
   });

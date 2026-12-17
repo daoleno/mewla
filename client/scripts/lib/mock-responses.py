@@ -15,6 +15,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT = int(sys.argv[1])
 LOG = sys.argv[2]
 PING = re.compile(r"ping-([a-z0-9]{4,32})")
+# "wide-<word>": a reply with what scrolls sideways inside it (a long code line, a wide table) and enough lines to
+# scroll the thread, for the gesture proof (side-swipe-proof.sh).
+WIDE = re.compile(r"wide-([a-z0-9]{4,32})")
+
+
+def wide_reply(word):
+    code = "\n".join("step_%02d = run_the_long_command(--with-a-flag, --and-another-flag, --and-a-third-one, --until-it-runs-off-the-screen)  # %d" % (i, i) for i in range(6))
+    head = "| " + " | ".join("Column %d" % i for i in range(10)) + " |"
+    rule = "|" + "---|" * 10
+    rows = "\n".join("| " + " | ".join("cell %d.%d" % (r, c) for c in range(10)) + " |" for r in range(4))
+    lines = "\n\n".join("Line %d of a long reply about %s, so the thread has a history to read back through." % (i, word) for i in range(14))
+    return "wider-%s\n\n```python\n%s\n```\n\n%s\n%s\n%s\n\n%s" % (word, code, head, rule, rows, lines)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -49,8 +61,11 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         pings = PING.findall(raw.decode("utf-8", "replace"))
+        wides = WIDE.findall(raw.decode("utf-8", "replace"))
         mid = "msg_" + uuid.uuid4().hex
-        if pings:
+        if wides and (not pings or raw.decode("utf-8", "replace").rfind("wide-") > raw.decode("utf-8", "replace").rfind("ping-")):
+            text = wide_reply(wides[-1])
+        elif pings:
             text = "pong-%s from the release's Brain." % pings[-1]
         else:
             text = "Brain is here (%s)." % mid[-6:]

@@ -104,3 +104,5 @@ phone shows "ping-$word" 30 || fail "the sent message is not on the screen"
 phone shows "pong-$word" 180 || fail "no reply from Brain within 3 min (model.log, daemon.log)"
 sleep 1; shot 4-first-reply
 log "PASS: fresh install, paired, Brain answered"
+# A journey that needs a Brain that answers carries on from here, on this rig (side-swipe-proof.sh).
+if [[ -n "${THEN:-}" ]]; then source "$THEN"; fi

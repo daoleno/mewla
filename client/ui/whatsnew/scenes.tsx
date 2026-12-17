@@ -1181,6 +1181,44 @@ function PaneToggles() {
 }
 
 /**
+ * Brain's sideways swipes on a phone (0.4.88): a finger moving left pulls the chat aside and the cat shows at the right
+ * (its page comes in from there); moving right, Work's mark shows at the left. Rests pulled right, Work's mark full.
+ */
+function SideSwipe() {
+  const PULL = 40;
+  const page = loop([
+    { offset: 0, translateX: 0 }, { offset: 0.1, translateX: 0 }, { offset: 0.3, translateX: -PULL }, { offset: 0.38, translateX: -PULL },
+    { offset: 0.46, translateX: 0 }, { offset: 0.56, translateX: 0 }, { offset: 0.76, translateX: PULL }, { offset: 0.92, translateX: PULL },
+    { offset: 1, translateX: 0 },
+  ]);
+  const finger = loop([
+    { offset: 0, opacity: 0, translateX: 0 }, { offset: 0.1, opacity: 0.9, translateX: 0 }, { offset: 0.3, opacity: 0.9, translateX: -PULL },
+    { offset: 0.36, opacity: 0, translateX: -PULL }, { offset: 0.5, opacity: 0, translateX: 0 }, { offset: 0.56, opacity: 0.9, translateX: 0 },
+    { offset: 0.76, opacity: 0.9, translateX: PULL }, { offset: 0.82, opacity: 0, translateX: PULL }, { offset: 1, opacity: 0, translateX: PULL },
+  ]);
+  const cat = loop(between(0.2, 0.4));
+  const work = loop(between(0.66, 0.92));
+  const Mark = (props: { icon: IconName }) => (
+    <View class="size-[26px] items-center justify-center rounded-full bg-card"><Icon name={props.icon} size={14} tone="ink" /></View>
+  );
+  return (
+    <View class="relative h-[176px] w-[112px] overflow-hidden rounded-[18px] border border-border bg-muted">
+      <View class="absolute bottom-0 left-[7px] top-0 justify-center" style={work}><Mark icon="layers" /></View>
+      <View class="absolute bottom-0 right-[7px] top-0 justify-center" style={cat}><Mark icon="paw" /></View>
+      <View class="absolute inset-0 justify-end gap-1.5 bg-background p-2 pt-7" style={page}>
+        <View class="absolute left-2 right-2 top-2 h-[14px] flex-row items-center gap-1 rounded-full bg-card px-1.5"><Icon name="paw" size={8} tone="soft" /><Line width={20} strong /></View>
+        <View class="items-end"><Line width={52} strong /></View>
+        <Line width={78} /><Line width={64} /><Line width={72} />
+        <View class="items-end"><Line width={40} strong /></View>
+        <Line width={70} /><Line width={56} />
+        <View class="h-[14px] rounded-full border border-border bg-card" />
+      </View>
+      <View class="absolute left-[43px] top-[78px] size-[22px] rounded-full border-2 border-foreground" style={{ ...finger, pointerEvents: "none" }} />
+    </View>
+  );
+}
+
+/**
  * Mewla for Mac's layout (0.4.87): a left pane that lists Work, Brain's chat in the middle, and a pressed Work opening
  * in the inspector beside the chat (the chat stays); then the pane folds into the rail of counts.
  */
@@ -1722,6 +1760,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "mac-inspector": MacInspector,
   "icon-motion": IconMotion,
   "mac-settings": MacSettings,
+  "side-swipe": SideSwipe,
 };
 
 /** Whether this app draws the scene (release notes name one; a test holds every bundled name to this). */
