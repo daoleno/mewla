@@ -146,6 +146,11 @@ describe("File preview", () => {
     expect(app.shows("id:file-open-browser")).toBe(false);
     await app.press("id:file-menu");
     await app.waitFor("text:Open in Browser");
+    // ⋯'s menu opens under it, right-aligned (owner 12-17: it opened at the window's top left, over the traffic lights).
+    const more = app.layout("id:file-menu")!;
+    const menu = app.layout("role:menu")!;
+    expect(menu.y).toBeGreaterThanOrEqual(more.y + more.height);
+    expect(Math.round(menu.x + menu.width)).toBe(Math.round(more.x + more.width));
     await app.press("text:Open in Browser");
     await app.waitUntil(() => app.openedUrls().length > 0);
     expect(app.openedUrls()).toEqual(["http://127.0.0.1:9877/session-page/abc.def/report.html"]);

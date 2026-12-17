@@ -305,9 +305,9 @@ palette prop to a component.
   scroller's start or end where it has nothing left to scroll: NSH hands
   such a drag to the pan around it (`Box.scrollTakes`), and every code
   block and table rests at its start. They register their views
-  (`ui/kit/sideways.ts`) and the swipe measures them where its pan began;
-  a table has no view of its own inside the text, so its whole reply
-  counts. The terminal owns all its touches.
+  (`ui/kit/sideways.tsx`; a table's is a mark laid over it through the
+  TextView's `renderTableActions`) and the swipe measures them where its
+  pan began. The terminal owns all its touches.
 - **Platforms.** The gestures are shared code. The differences are the
   system's: Android's Back gesture keeps both screen edges, and on iOS a
   pager that is not on its first page (Skills, a later Stats range) takes a
@@ -607,29 +607,33 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
       H1b and C1; `ui/shell/HeaderAction.tsx`; its places are the strip's). Every
       pane's header in the Mac shell (a page in the inspector or on the whole
       window, Brain's, Git's, a diff's, Screen's): Back when the stack holds more,
-      then the title with the room (one "…" at most). The pane's menu is its
-      title: a `TitleMenu`, the title and a 12 chevron (macOS's title menus) in a
-      28 well, and a right-click anywhere on the bar (`headerMenu`) opens the
-      same. There is no ⋯ anywhere in the Mac shell. An inspector page's menu
+      then the title with the room (one "…" at most). The title is a plain
+      title, never a menu (owner 12-17, after living with title menus for a
+      morning: "a menu on the title is not what people expect; it belongs at the
+      far right"). The pane's menu is ⋯ (`MoreAction`, a 28 well), the last of
+      the page's actions at the bar's right, its menu under it and right-aligned
+      (`MenuPopover`); a right-click anywhere on the bar (`headerMenu`) opens the
+      same, anchored to ⋯. The phone and the web keep the same ⋯ at the end of
+      their header or capsule: one pattern everywhere. An inspector page's menu
       starts with Show on Whole Window (⌥⌘↩), or on the whole window Back to
       Inspector (Esc): no expand button (`shellMenuItems`). On the right at most
       one content action (a Session's chat or terminal, a file's Download; a Work
-      has none), a 28 well; then the group gap (16) and the pane toggle in the
-      window's corner, 12 from its right edge as from its top. The action and the
+      has none), then ⋯, each a 28 well; then the group gap (16) and the pane
+      toggle in the window's corner, 12 from its right edge as from its top. The action and the
       toggle are one family (`pane-terminal`, `pane-chat`, `pane-download`,
       `sidebar-right`; `pane-expand`/`pane-contract` for a page without a menu):
       the toggle's box (18.5 × 15.5, radius 3.5, stroke 1.5) with the mark inside,
       16, in soft.
-      - A Session: the title is its one decoration with the chevron (12-17: the
-        state mark before it is gone; the left pane's row shows the state). Its
-        state, who runs it and where ("Running · Claude Code · atlas-api") are
-        the title's label and the menu's first line. Its action is the view (chat
+      - A Session: the title alone (12-17: the state mark before it is gone;
+        the left pane's row shows the state). Its state, who runs it and where
+        ("Running · Claude Code · atlas-api") are the title's label and the ⋯
+        menu's first line. Its action is the view (chat
         or terminal); its menu's first rows are Attach File… on the terminal and
         Git ("Git · changes" when the tree changed). The row is the pane's whole
         width in chat and terminal alike, so the view button never moves.
-      - A Work: its title always in the bar, the Work menu while it has one
-        (waiting on the person, or closed).
-      - A file: Download; its title's menu has Refresh Changed File, Copy, Open
+      - A Work: its title always in the bar, ⋯ with the Work menu while it has
+        one (waiting on the person, or closed).
+      - A file: Download, then ⋯ with Refresh Changed File, Copy, Open
         in Browser and Full Screen; its own expand is gone (the shell's puts it on
         the whole window), and Close only off the inspector.
 

@@ -222,13 +222,13 @@ are uploaded. A message carries at most eight files.
 
 In the Terminal, **Attach** uploads a file and types its quoted path at the
 prompt. On the phone it is the first key of the key bar; on Mewla for Mac it is
-**Attach File…** at the top of the Session's menu (its title, or a right-click on its header). A failed upload stays as a chip with the reason
+**Attach File…** at the top of the Session's menu (**⋯**, or a right-click on its header). A failed upload stays as a chip with the reason
 and **Retry**.
 
 ## The Session's menu
 
-**⋯** in a Session's header holds the rows that apply to it (on Mewla for Mac, the Session's title opens it, and so
-does a right-click on the header):
+**⋯** at the right end of a Session's header holds the rows that apply to it (on Mewla for Mac a right-click on
+the header opens it too):
 
 | Item | Does |
 | --- | --- |

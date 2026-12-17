@@ -22,6 +22,31 @@ function barPitch(app: App, ids: string[]) {
   expect(toggle.x - (frames.at(-1)!.x + STRIP.well)).toBe(STRIP.group);
 }
 
+/**
+ * A ⋯'s menu opens under it, right-aligned to it (kit/Menu `MenuPopover`), clear of the traffic lights (owner 12-17: it
+ * opened at the window's top left, over the lights).
+ */
+function underItsButton(app: App, button: string, popover: string) {
+  const at = app.layout(button)!;
+  const menu = app.layout(popover)!;
+  expect(menu.y).toBeGreaterThanOrEqual(at.y + at.height);
+  expect(Math.round(menu.x + menu.width)).toBe(Math.round(at.x + at.width));
+  expect(menu.x).toBeGreaterThan(afterLights());
+}
+
+/** The left pane's material (core/mac/materials.ts `sidebar`) over the window's canvas, as the eye sees it. */
+const PANE = { light: "#F2F3F5", dark: "#060708" } as const;
+
+/** WCAG's contrast ratio of two `#rrggbb` colours. */
+function contrast(a: string, b: string): number {
+  const lum = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
 /** Centred on the strip's middle line. */
 const middle = (frame: { y: number; height: number }) => frame.y + frame.height / 2;
 
@@ -38,8 +63,12 @@ function stripAudit(app: App, width: number) {
   expect([mark.x, middle(mark)]).toEqual([afterLights() + STRIP.well + STRIP.group, mid]);
   const right = app.layout("id:pane-toggle-right");
   if (right) expect([right.x + right.width, right.y]).toEqual([width - stripCorner(), stripCorner()]);
-  const brain = app.layout("id:home-header >> id:brain-menu >> text:Brain")!;
+  const brain = app.layout("id:home-header >> text:Brain")!;
   expect(middle(brain)).toBe(mid);
+  // Brain's menu is ⋯ at the row's far right (owner 12-17), a well on the middle line; "Brain" is a plain title.
+  const more = app.layout("id:home-header >> id:brain-menu")!;
+  expect([more.width, more.height, middle(more)]).toEqual([STRIP.well, STRIP.well, mid]);
+  expect(more.x).toBeGreaterThan(brain.x + brain.width);
   expect(app.layout("id:home-header")!.height).toBe(STRIP.height);
   return { brain, mark };
 }
@@ -64,6 +93,15 @@ describe("the Mac fixture", () => {
     expect(app.shows("id:tray-today")).toBe(true);
     for (const place of ["brain", "all", "calendar", "screen", "settings"]) expect(app.shows(`id:mac-dock >> id:mac-place-${place}`)).toBe(true);
     expect(app.shows("id:mac-place-brain >> id:selected-well")).toBe(true);
+    // The page shown is plain to see in the dock (owner 12-17: in light its well could not be seen): its well is at least
+    // 3:1 against the pane's material (WCAG non-text contrast), in light and in dark; the other places have none.
+    for (const scheme of ["light", "dark"] as const) {
+      await app.setColorScheme(scheme);
+      await app.wait(100);
+      const well = app.viewStyle("id:mac-place-brain >> id:selected-well")!.backgroundColor!;
+      expect(contrast(well, PANE[scheme])).toBeGreaterThanOrEqual(3);
+    }
+    expect(app.count("id:mac-dock >> id:selected-well")).toBe(1);
     if (app.shows("id:tray-waiting-toggle")) {
       const before = app.count("id:tray-row");
       await app.press("id:tray-waiting-toggle");
@@ -96,24 +134,26 @@ describe("the Mac fixture", () => {
     expect(pane.x).toBeGreaterThanOrEqual(280 + 8 + 480);
     expect(pane.x + pane.width).toBe(1280);
     expect(app.shows("id:work-board")).toBe(false);
-    // Its bar (client/DESIGN.md "The strip"): the title and its menu's chevron, the view's well, the group gap and the window's
-    // pane toggle, which is the inspector's one close: no ×, no state mark, no project word, no coloured Git (it is in the menu).
+    // Its bar (client/DESIGN.md "The strip"): the plain title, the view's well and ⋯, the group gap and the window's pane
+    // toggle, which is the inspector's one close: no ×, no state mark, no project word, no coloured Git (it is in the menu).
     for (const gone of ["page-close", "session-state", "session-project", "session-git", "session-attach"]) expect(app.shows(`id:beside-pane >> id:${gone}`)).toBe(false);
     // Its state, who runs it and where are the title's label (no mark, no second line on the Mac's bar).
     expect(app.shows("id:beside-pane >> id:page-header >> label:Running · Claude Code · atlas-api")).toBe(true);
-    barPitch(app, ["session-mode"]);
-    // No ⋯ on the bar: the title opens the Session's menu, and so does a right-click on the bar.
-    const menuTitle = app.layout("id:beside-pane >> id:session-menu")!;
-    expect(menuTitle.x + menuTitle.width).toBeLessThan(app.layout("id:beside-pane >> id:session-mode")!.x);
+    barPitch(app, ["session-mode", "session-menu"]);
+    // ⋯ is the bar's last action and opens the Session's menu under it; a right-click on the bar opens the same. The title
+    // is no menu (owner 12-17).
+    expect(app.shows("id:beside-pane >> id:session-title >> id:session-menu")).toBe(false);
     await app.press("id:beside-pane >> id:session-menu");
     await app.waitFor("id:session-menu-popover", { timeout: 5_000 });
+    underItsButton(app, "id:beside-pane >> id:session-menu", "id:session-menu-popover");
     await app.keyboard.press("escape");
     await app.waitFor("id:session-menu-popover", { state: "gone", timeout: 5_000 });
     await app.rightClick("id:beside-pane >> id:page-header");
     await app.waitFor("id:session-menu-popover", { timeout: 5_000 });
+    underItsButton(app, "id:beside-pane >> id:session-menu", "id:session-menu-popover");
     await app.keyboard.press("escape");
     await app.waitFor("id:session-menu-popover", { state: "gone", timeout: 5_000 });
-    // The title menu's first row puts it on the whole window (header-sheet C1: no expand on the bar); there its first
+    // The ⋯ menu's first row puts it on the whole window (header-sheet C1: no expand on the bar); there its first
     // row brings it back beside the thread.
     expect(app.shows("id:beside-pane >> id:page-enlarge")).toBe(false);
     await app.press("id:beside-pane >> id:session-menu");
@@ -129,14 +169,19 @@ describe("the Mac fixture", () => {
     // A window too narrow for three columns: the inspector floats over the thread's right side.
     await app.setViewport(1100, 800);
     await app.waitUntil(() => app.layout("id:beside-pane")?.width === 440, { timeout: 5_000 });
-    // Floating, the bar keeps its places up to the toggle; a Work in it has its title as its menu, no ×.
-    barPitch(app, ["session-mode"]);
+    // Floating, the bar keeps its places up to the toggle; a Work in it has its menu as ⋯, no ×.
+    barPitch(app, ["session-mode", "session-menu"]);
     await app.press("id:left-pane >> text:Docs refresh");
     await app.waitFor("id:beside-pane >> id:work-detail", { timeout: 5_000 });
     expect(app.shows("id:beside-pane >> id:page-close")).toBe(false);
-    // A Work has no content action: the toggle alone on its right; its title is its menu.
+    // A Work has no content action: ⋯ alone before the toggle; its title is plain.
     expect(app.shows("id:beside-pane >> id:page-enlarge")).toBe(false);
     expect(app.shows("id:beside-pane >> id:page-header >> id:work-menu")).toBe(true);
+    barPitch(app, ["work-menu"]);
+    await app.press("id:beside-pane >> id:work-menu");
+    await app.waitFor("role:menu", { timeout: 5_000 });
+    underItsButton(app, "id:beside-pane >> id:work-menu", "role:menu");
+    await app.keyboard.press("escape");
     await app.setViewport(2560, 1415);
     await app.waitFor("id:beside-pane >> id:work-detail");
   }, 40_000);
@@ -167,9 +212,15 @@ describe("the Mac fixture", () => {
     expect(brain.x).toBe(content());
     const header = app.layout("id:beside-pane >> id:page-header")!;
     expect(header.height).toBe(STRIP.height);
-    const title = app.layout("id:beside-pane >> id:session-menu >> text:Cache layer for the catalogue API")!;
+    const title = app.layout("id:beside-pane >> id:session-title >> text:Cache layer for the catalogue API")!;
     expect([title.x, middle(title)]).toEqual([header.x + 16, STRIP.height / 2]);
-    barPitch(app, ["session-mode"]);
+    barPitch(app, ["session-mode", "session-menu"]);
+    // Brain's ⋯ opens its menu under it, never at the window's top left over the lights.
+    await app.press("id:home-header >> id:brain-menu");
+    await app.waitFor("id:brain-menu-popover", { timeout: 5_000 });
+    underItsButton(app, "id:home-header >> id:brain-menu", "id:brain-menu-popover");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:brain-menu-popover", { state: "gone", timeout: 5_000 });
     // The strip runs on over the split's handle, its hairline too; the line between the columns starts under it.
     expect(app.layout("id:split-handle-strip")!.height).toBe(STRIP.height);
     // The sidebar hidden (⌃⌘S): the lights, the toggle and the mark stay; "Brain" starts a group after the mark.
@@ -192,7 +243,7 @@ describe("the Mac fixture", () => {
     ({ brain } = stripAudit(app, 1024));
     expect(brain.x).toBe(content());
     const floating = app.layout("id:beside-pane >> id:page-header")!;
-    expect(app.layout("id:beside-pane >> id:session-menu >> text:Cache layer for the catalogue API")!.x).toBe(floating.x + 16);
-    barPitch(app, ["session-mode"]);
+    expect(app.layout("id:beside-pane >> id:session-title >> text:Cache layer for the catalogue API")!.x).toBe(floating.x + 16);
+    barPitch(app, ["session-mode", "session-menu"]);
   }, 40_000);
 });

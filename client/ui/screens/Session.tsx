@@ -50,7 +50,8 @@ import { Composer, createComposerText } from "../chat/Composer";
 import { ChatTimeline } from "../chat/Timeline";
 import { openChatLink, openChatPath, type ChatFiles } from "../chat/links";
 import { Icon } from "../icons/Icon";
-import { HeaderAction, runShellMenuItem, shellMenuItems, TitleMenu } from "../shell/HeaderAction";
+import { HeaderAction, MoreAction, runShellMenuItem, shellMenuItems } from "../shell/HeaderAction";
+import { STRIP } from "../../core/mac/strip";
 import { ThreadWait } from "../chat/ThreadWait";
 import { StateView } from "../kit/wait";
 import { derived, preparedRows } from "../kit/derived";
@@ -745,11 +746,12 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     : [shownWorker() ? presentWorker(shownWorker()!).typeLabel : "", projectWord() || (worker()?.cwd ? pathBasename(worker()!.cwd!) : "")].filter(Boolean).join(" · ");
   const viewLabel = () => (mode() === "chat" ? "Show terminal" : "Show chat");
   const switchView = () => (props.brain ? goHome() : chooseMode(untracked(mode) === "chat" ? "terminal" : "chat"));
-  // Mewla for Mac's bar (client/DESIGN.md "Mewla for Mac: chat and inspector"; owner 12-17, header-sheet H1b): the view
-  // alone, before the shell's expand; the menu is the title's (and the bar's right-click), no ⋯.
+  // Mewla for Mac's bar (client/DESIGN.md "The strip"; owner 12-17): the view, then ⋯ at the far right with the menu (the
+  // bar's right-click opens it too); the title is plain.
   const macActions = () => (
-    <View testID="session-actions" class="flex-row items-center">
+    <View testID="session-actions" class="flex-row items-center" style={{ gap: STRIP.gap }}>
       <If when={props.brain || canChat()}><HeaderAction testID="session-mode" label={viewLabel()} icon={mode() === "chat" ? "pane-terminal" : "pane-chat"} onPress={switchView} /></If>
+      <If when={hasMenu()}><MoreAction ref={menuAnchor.ref} testID="session-menu" label="Session menu" held={menuHeld()} onPress={() => void menu()} /></If>
     </View>
   );
   const actions = (bar: boolean) => {
@@ -813,6 +815,9 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   );
   // Made once, here: a call in the page's props would be one of the getters NSH re-reads.
   const header = capsuled ? capsuleHeader() : undefined;
+  // The Mac's bar actions, made once too: made again on each read, ⋯'s anchor was a copy never mounted, and its menu
+  // opened at the window's top left, over the traffic lights (owner 12-17).
+  const macBar = isMacApp() ? macActions() : undefined;
 
   return (
     <NavPage title={title()} column={mode() === "terminal" ? "full" : "reading"} headerColumn={isMacApp() ? "full" : undefined} capsule={header}
@@ -827,7 +832,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
       // the room, the two lines end in "…" before the view button and ⋯; in the second the project
       // truncates and the state word never does. A Calendar run's title is already its run: the second line
       // is never the title again.
-      {...(isMacApp() ? { headerRight: macActions(), headerMenu: () => void menu() } : {})}
+      {...(isMacApp() ? { headerRight: macBar, headerMenu: () => void menu() } : {})}
       headerTitle={<If when={isMacApp()} else={
         <View class="min-w-0 flex-1 flex-row items-center">
           <AgentIcon kind={kind()} size={head.mark} />
@@ -843,11 +848,9 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
           {actions(true)}
         </View>
       }>
-        {/* Mewla for Mac's strip (client/DESIGN.md "The strip"; CHROME-SPEC 12-17): the title and its menu's chevron, one decoration; the state, who runs it and where are the title's label and the menu's first line (the left pane's row shows the state's mark). */}
+        {/* Mewla for Mac's strip (client/DESIGN.md "The strip"; CHROME-SPEC 12-17): the title alone, plain; the state, who runs it and where are the title's label and the ⋯ menu's first line (the left pane's row shows the state's mark). */}
         <View testID="session-title" accessible accessibilityLabel={whoLine() ? `${stateWord()} · ${whoLine()}` : stateWord()} class="min-w-0 flex-1 flex-row items-center">
-          <TitleMenu ref={menuAnchor.ref} testID="session-menu" label="Session menu" open={hasMenu() ? () => void menu() : null} held={menuHeld()}>
-            <Text role="header" class={`min-w-0 shrink ${head.name} text-foreground line-clamp-1`}>{title()}</Text>
-          </TitleMenu>
+          <Text role="header" class={`min-w-0 shrink ${head.name} text-foreground line-clamp-1`}>{title()}</Text>
         </View>
       </If>}>
       <View class="flex-1 bg-background">

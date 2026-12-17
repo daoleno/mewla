@@ -1,4 +1,4 @@
-import { keymap, Text, View, type JSX, type ViewRef } from "nsh";
+import { keymap, Text, type ViewRef } from "nsh";
 import { ENLARGE_KEY } from "../../core/shell/panes";
 import type { MenuItem } from "../kit/Menu";
 import { Button, Tooltip } from "nsh/base";
@@ -34,42 +34,21 @@ export function HeaderAction(props: {
   );
 }
 
-/** The title's hover well: as tall as a control's, 8 past the text at each end. */
-export const TITLE_WELL = STRIP.well;
-
 /**
- * A page's title on Mewla for Mac's bar as its menu (owner 12-17, header-sheet H1b; macOS's title menus): the title
- * and a small chevron, one button that opens what ⋯ held; the bar's right-click opens the same. Without a menu, the
- * title alone.
+ * A page's menu on Mewla for Mac's bar (owner 12-17: a menu on the title is not what people expect): ⋯, the last action
+ * at the bar's far right, its menu under it and right-aligned (kit/Menu `MenuPopover`); the bar's right-click opens the
+ * same. The title stays a plain title.
  */
-export function TitleMenu(props: {
-  testID: string;
-  label: string;
-  /** Opens the menu; null when the page has none (the title is plain text). */
-  open: (() => void) | null;
-  held?: boolean;
-  ref?: (node: ViewRef) => void;
-  children: JSX.Element;
-}) {
-  return (
-    <If when={props.open} else={<View class="min-w-0 shrink flex-row items-center">{props.children}</View>}>
-      <Button ref={props.ref} testID={props.testID} accessibilityLabel={props.label} onPress={() => props.open?.()}
-        tooltip={<Tooltip class="rounded-md border border-border bg-popover px-2 py-1 shadow-float"><Text class="text-caption text-foreground">More</Text></Tooltip>}
-        class={`group -ml-2 min-w-0 shrink flex-row items-center gap-1 rounded-md px-2 focus-visible:ring-2 focus-visible:ring-ring ${props.held ? "bg-accent" : "hover:bg-accent active:bg-accent"}`}
-        style={{ height: TITLE_WELL }}>
-        {props.children}
-        <View class="shrink-0"><Icon name="chevron-down" size={12} tone="soft" /></View>
-      </Button>
-    </If>
-  );
+export function MoreAction(props: { testID: string; label: string; onPress: () => void; held?: boolean; ref?: (node: ViewRef) => void }) {
+  return <HeaderAction ref={props.ref} testID={props.testID} label={props.label} tip="More" icon="more-horizontal" held={props.held} onPress={props.onPress} />;
 }
 
-/** What a page's stack offers its title menu (`PageStack`'s enlarge and restore). */
+/** What a page's stack offers its ⋯ menu (`PageStack`'s enlarge and restore). */
 type ShellStack = { enlarge?: () => (() => void) | null; restore?: () => (() => void) | null };
 
 /**
  * Mewla for Mac's inspector page onto the whole window and back (owner 12-17, header-sheet C1): the first rows of the
- * page's title menu, not a button on its bar; ⌥⌘↩, Esc and the View menu do the same.
+ * page's ⋯ menu, not a button on its bar; ⌥⌘↩, Esc and the View menu do the same.
  */
 export function shellMenuItems(stack: ShellStack): MenuItem[] {
   if (stack.restore?.()) return [{ id: "shell:restore", label: "Back to Inspector", value: "Esc" }];

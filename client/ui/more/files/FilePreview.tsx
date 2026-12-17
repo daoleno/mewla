@@ -46,9 +46,9 @@ import { failureText } from "../../../core/more/daemon";
 import { daemon } from "../daemon";
 import { color } from "../../kit/colors";
 import { Icon, type IconName } from "../../kit/Icon";
-import { headerSize } from "../../kit/density";
 import { createMenuAnchor, showMenu, type MenuItem } from "../../kit/Menu";
-import { HeaderAction, runShellMenuItem, shellMenuItems, TitleMenu } from "../../shell/HeaderAction";
+import { HeaderAction, MoreAction, runShellMenuItem, shellMenuItems } from "../../shell/HeaderAction";
+import { STRIP } from "../../../core/mac/strip";
 import { isMacApp } from "../../mac/app";
 import { EmptyState, Spinner } from "../../kit/kit";
 import type { PageNav } from "../routes";
@@ -245,18 +245,43 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
     else if (action === "full") full.set(true);
   };
 
+  // The bar's actions, made once, here: made in the page's props, each read made another, and ⋯'s menu was anchored to
+  // a copy never mounted, so it opened at the window's top left (owner 12-17).
+  const headerRight = (
+    <If when={isMacApp()} else={
+      <View class="flex-row items-center gap-1">
+        <If when={stale()}><Action testID="file-refresh" label="Refresh changed file" icon="refresh" onPress={() => void load()} /></If>
+        <Action
+          testID="file-download"
+          label={sessionFileDownloadLabel({ busy: download() === "busy", can: canDownload() })}
+          icon="download"
+          busy={download() === "busy"}
+          disabled={!canDownload() || download() === "busy"}
+          onPress={onDownload}
+        />
+        <If when={canCopy()}><Action testID="file-copy" label={copied() ? "Copied" : "Copy"} icon={copied() ? "check" : "copy"} onPress={onCopy} /></If>
+        <If when={shownPage() && OPEN_IN_BROWSER}><Action testID="file-open-browser" label="Open in browser" icon="open-external" onPress={onOpenInBrowser} /></If>
+        <If when={shownPage()}><Action testID="file-full-screen" label="Full screen" icon="expand" onPress={() => full.set(true)} /></If>
+        {/* Beside a laptop's thread the pane's own × closes it (client/DESIGN.md "The wide layout", Beside). */}
+        <If when={!paneCloses()}><Action testID="file-close" label="Close file preview" icon="close" onPress={() => props.nav.pop()} /></If>
+      </View>
+    }>
+      {/* Mewla for Mac's bar (client/DESIGN.md "The strip"; owner 12-17): Download, then ⋯ at the far right with the rest
+          (also the bar's right-click); the title is plain. Close only off the inspector. */}
+      <View class="flex-row items-center" style={{ gap: STRIP.gap }}>
+        <HeaderAction testID="file-download" label={sessionFileDownloadLabel({ busy: download() === "busy", can: canDownload() })} icon="pane-download"
+          disabled={!canDownload() || download() === "busy"} onPress={onDownload} />
+        <If when={macItems().length > 0}><MoreAction ref={macMenu.ref} testID="file-menu" label="File menu" held={macMenuHeld()} onPress={() => void openMacMenu()} /></If>
+        <If when={!paneCloses()}><HeaderAction testID="file-close" label="Close file preview" icon="close" onPress={() => props.nav.pop()} /></If>
+      </View>
+    </If>
+  );
+
   return (
     <NavPage
       title={title()}
       testID="file-preview"
-      {...(isMacApp() ? {
-        headerTitle: (
-          <TitleMenu ref={macMenu.ref} testID="file-menu" label="File menu" open={macItems().length > 0 ? () => void openMacMenu() : null} held={macMenuHeld()}>
-            <Text role="header" class={`min-w-0 shrink ${headerSize().name} text-foreground line-clamp-1`}>{title()}</Text>
-          </TitleMenu>
-        ),
-        headerMenu: () => void (untracked(macItems).length > 0 && openMacMenu()),
-      } : {})}
+      {...(isMacApp() ? { headerMenu: () => void (untracked(macItems).length > 0 && openMacMenu()) } : {})}
       // A page is as wide as the pane on a desktop and in a browser, as a browser shows it; the rest reads in the column.
       column={shownPage() ? "full" : "page"}
       // The side rail's: Back closes it there, so Close stays in the header only.
@@ -267,31 +292,7 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
         { id: "file-open-browser", icon: "open-external", label: "Open in browser", onPress: onOpenInBrowser, shown: () => !!shownPage() && OPEN_IN_BROWSER },
         { id: "file-full-screen", icon: "expand", label: "Full screen", onPress: () => full.set(true), shown: () => !!shownPage() },
       ]}
-      headerRight={<If when={isMacApp()} else={
-        <View class="flex-row items-center gap-1">
-          <If when={stale()}><Action testID="file-refresh" label="Refresh changed file" icon="refresh" onPress={() => void load()} /></If>
-          <Action
-            testID="file-download"
-            label={sessionFileDownloadLabel({ busy: download() === "busy", can: canDownload() })}
-            icon="download"
-            busy={download() === "busy"}
-            disabled={!canDownload() || download() === "busy"}
-            onPress={onDownload}
-          />
-          <If when={canCopy()}><Action testID="file-copy" label={copied() ? "Copied" : "Copy"} icon={copied() ? "check" : "copy"} onPress={onCopy} /></If>
-          <If when={shownPage() && OPEN_IN_BROWSER}><Action testID="file-open-browser" label="Open in browser" icon="open-external" onPress={onOpenInBrowser} /></If>
-          <If when={shownPage()}><Action testID="file-full-screen" label="Full screen" icon="expand" onPress={() => full.set(true)} /></If>
-          {/* Beside a laptop's thread the pane's own × closes it (client/DESIGN.md "The wide layout", Beside). */}
-          <If when={!paneCloses()}><Action testID="file-close" label="Close file preview" icon="close" onPress={() => props.nav.pop()} /></If>
-        </View>
-      }>
-        {/* Mewla for Mac's bar (client/DESIGN.md "Mewla for Mac: chat and inspector"; header-sheet H1b): Download; the rest is the title's menu (and the bar's right-click); the shell's expand puts the page on the whole window, so no second expand. Close only off the inspector. */}
-        <View class="flex-row items-center">
-          <HeaderAction testID="file-download" label={sessionFileDownloadLabel({ busy: download() === "busy", can: canDownload() })} icon="pane-download"
-            disabled={!canDownload() || download() === "busy"} onPress={onDownload} />
-          <If when={!paneCloses()}><HeaderAction testID="file-close" label="Close file preview" icon="close" onPress={() => props.nav.pop()} /></If>
-        </View>
-      </If>}
+      headerRight={headerRight}
     >
       {/* An HTML page gets the whole width and height, as a browser shows it; the rest sits on a surface card. */}
       <If when={shownPage()} else={<View class="flex-1 bg-background">

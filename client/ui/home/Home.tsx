@@ -48,7 +48,7 @@ import { linkHooks } from "../kit/wait";
 import { openCatPage } from "../update/hint";
 import { HomeCat } from "./Cat";
 import { createSidePull } from "./SidePull";
-import { TitleMenu } from "../shell/HeaderAction";
+import { MoreAction } from "../shell/HeaderAction";
 import { isMacApp } from "../mac/app";
 import { MacNoAgent } from "../mac/NoAgent";
 import { MacReady } from "../mac/Ready";
@@ -345,8 +345,9 @@ function HomeHeader() {
 
 /**
  * Mewla for Mac's header in one column (m-ready, m-perm, m-noagent, w-small; win.css `.rh`): 46 high, after the
- * traffic lights (84), the 32 pet and "Brain" over this Mac's name with the title menu's chevron, then the state in
- * words (13/600, its 7 pt dot, no pill). The cat opens the computer page, the words the tray, the title Brain's menu.
+ * traffic lights (84), the 32 pet and "Brain" over this Mac's name, then the state in words (13/600, its 7 pt dot, no
+ * pill) and ⋯ at the far right. The cat opens the computer page, the words the tray, ⋯ Brain's menu (owner 12-17: not
+ * the title).
  */
 function MacColumnHeader() {
   const head = headerSize();
@@ -356,23 +357,20 @@ function MacColumnHeader() {
       <View class="flex-row items-center gap-2" style={{ height: STRIP.height }}>
         {/* While Brain wakes (m-waking) the row says only "Brain": the cat and the words are the page's. */}
         <If when={surface() !== "waking"} else={<Text role="header" class="text-mac-row font-semibold">Brain</Text>}><>
-        {/* The cat opens the computer page; "Brain" and the computer's name are Brain's menu (header-sheet H1b), as is the row's
-            right-click; no ⋯. */}
+        {/* The cat opens the computer page; "Brain" and the computer's name are a plain title; Brain's menu is ⋯ at the far
+            right, and the row's right-click. */}
         <Button testID="home-cat" accessibilityLabel={`Computer, ${current()?.name ?? ""}`} onPress={() => openPage({ name: "computer" })}
           class="shrink-0 active:opacity-70">
           <HomeCat size={32} box={32} dot={false} />
         </Button>
-        <View class="min-w-0 shrink">
-          <TitleMenu ref={menuAnchor.ref} testID="brain-menu" label="Brain's menu" open={() => menuOpen.set(true)} held={menuOpen()}>
-            <View class="min-w-0 shrink justify-center">
-              <Text role="header" class="text-mac-row font-semibold line-clamp-1">Brain</Text>
-              <If when={current()?.name}><Text testID="home-computer" class="text-mac-sub text-muted-foreground line-clamp-1">{current()!.name}</Text></If>
-            </View>
-          </TitleMenu>
+        <View class="min-w-0 shrink justify-center">
+          <Text role="header" class="text-mac-row font-semibold line-clamp-1">Brain</Text>
+          <If when={current()?.name}><Text testID="home-computer" class="text-mac-sub text-muted-foreground line-clamp-1">{current()!.name}</Text></If>
         </View>
         <View class="flex-1" />
         <UpdateButton />
         <View class="shrink-0"><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} capsule={{ short: () => false }} /></View>
+        <MoreAction ref={menuAnchor.ref} testID="brain-menu" label="Brain's menu" held={menuOpen()} onPress={() => menuOpen.set(true)} />
         </></If>
       </View>
     </View>
@@ -414,19 +412,17 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
           </Button>}><If when={macApp} else={<View class="min-w-0 shrink-0 justify-center pr-1">
             <Text role="header" class={mac ? head.title : "text-title font-bold tracking-title"}>Brain</Text>
           </View>}>
-            {/* Mewla for Mac (owner 12-17, header-sheet H1b): Brain's menu is its title's, and the row's right-click; no ⋯. */}
-            <TitleMenu ref={menuAnchor.ref} testID="brain-menu" label="Brain's menu" open={() => menuOpen.set(true)} held={menuOpen()}>
-              <Text role="header" class={head.title}>Brain</Text>
-            </TitleMenu>
+            {/* Mewla for Mac (owner 12-17): "Brain" is a plain title; Brain's menu is ⋯ at the far right, and the row's right-click. */}
+            <View class="min-w-0 shrink-0 justify-center"><Text role="header" class={head.title}>Brain</Text></View>
           </If></If>
         <If when={!wide()}><View class="min-w-0 shrink"><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} /></View></If>
         <View class="flex-1" />
         {/* The left pane hidden: the Update button it holds waits here (a test copy's mark stays after the left toggle, DevMark). */}
         <If when={wide() && !leftShown()}><UpdateButton /></If>
-        <If when={!(macApp && wide())}><Button ref={menuAnchor.ref} testID="brain-menu" accessibilityLabel="Brain's menu" onPress={() => menuOpen.set(true)}
+        <If when={macApp} else={<Button ref={menuAnchor.ref} testID="brain-menu" accessibilityLabel="Brain's menu" onPress={() => menuOpen.set(true)}
           class={`${mac ? "size-7" : "size-11"} items-center justify-center rounded-full hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
           <Icon name="more-horizontal" size={mac ? 16 : 22} tone="ink" />
-        </Button></If>
+        </Button>}><MoreAction ref={menuAnchor.ref} testID="brain-menu" label="Brain's menu" held={menuOpen()} onPress={() => menuOpen.set(true)} /></If>
       </View>
     </View>
   );

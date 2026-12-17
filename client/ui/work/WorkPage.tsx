@@ -23,7 +23,7 @@ import type { AboutWork } from "../../core/timeline/types";
 import { workFileOfWork, workSurface } from "./state";
 import { Icon } from "../kit/Icon";
 import { headerSize } from "../kit/density";
-import { runShellMenuItem, shellMenuItems, TitleMenu } from "../shell/HeaderAction";
+import { MoreAction, runShellMenuItem, shellMenuItems } from "../shell/HeaderAction";
 import { isMacApp } from "../mac/app";
 import { delayed } from "../kit/wait";
 import { haptic } from "../shell/haptics";
@@ -673,23 +673,23 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     </View>
   );
   const body = () => (props.process ? processPage() : page());
+  // ⋯ made once, here: made in the page's props, each read of them made another, and the menu's anchor was a copy never
+  // mounted, so the popover opened at the window's top left (owner 12-17).
+  const more = (
+    <If when={isMacApp()} else={<If when={slip() || closed()}><Button ref={menuAnchor.ref} testID="work-menu" accessibilityLabel="Work menu" onPress={() => void menu()} class="size-[44px] items-center justify-center rounded-full active:bg-accent">
+        <Icon name="more-horizontal" size={22} tone="ink" />
+      </Button></If>}><If when={hasMenu()}><MoreAction ref={menuAnchor.ref} testID="work-menu" label="Work menu" onPress={() => void menu()} /></If></If>
+  );
 
   return (
     <NavPage title={props.process ? "Full log" : titleAway() ? title() : ""} testID={props.process ? "work-log-page" : "work-detail"} capsuleUnder
-      // Mewla for Mac's bar (client/DESIGN.md "Mewla for Mac: chat and inspector"; header-sheet H1b): the title is always
-      // there and is the Work menu while it has one (and the bar's right-click opens it); no ⋯.
+      // Mewla for Mac's bar (client/DESIGN.md "The strip"; owner 12-17): the title is always there, plain; the Work menu is
+      // ⋯ at the far right while it has one (the bar's right-click opens it too).
       {...(isMacApp() ? {
-        headerTitle: (
-          <TitleMenu ref={menuAnchor.ref} testID="work-menu" label="Work menu" open={hasMenu() ? () => void menu() : null}>
-            <Text role="header" class={`min-w-0 shrink ${headerSize().name} text-foreground line-clamp-1`}>{props.process ? "Full log" : title()}</Text>
-          </TitleMenu>
-        ),
+        headerTitle: <Text role="header" class={`min-w-0 shrink ${headerSize().name} text-foreground line-clamp-1`}>{props.process ? "Full log" : title()}</Text>,
+        headerRight: more,
         headerMenu: () => void (untracked(hasMenu) && menu()),
-      } : {
-        headerRight: <If when={slip() || closed()}><Button ref={menuAnchor.ref} testID="work-menu" accessibilityLabel="Work menu" onPress={() => void menu()} class="size-[44px] items-center justify-center rounded-full active:bg-accent">
-          <Icon name="more-horizontal" size={22} tone="ink" />
-        </Button></If>,
-      })}>
+      } : { headerRight: more })}>
       <PictureViewer pictures={pictures} open={viewing} load={loadPicture} />
       <View class="flex-1 bg-background">
         <Scroll ref={(node) => { scroll = node; }} keyboardShouldPersistTaps="handled" class="flex-1" contentClass="px-4 pt-2" contentStyle={{ paddingTop: capsuleScrollTop() ? capsuleScrollTop() + 8 : undefined, paddingBottom: 32 }}
