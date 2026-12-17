@@ -68,8 +68,8 @@
       ],
       "fixes": [
         "A long link in your message wraps inside its bubble; Copy message keeps a list's numbers.",
-        "A Session you end (exit, Ctrl-D) leaves the list; one that crashed stays until you close it.",
-        "A restart or update never closes a running agent; each Session close now says who asked."
+        "Ended Sessions leave the list (crashed ones stay); restarts and updates never close a running agent.",
+        "A long draft uses the full width; on the Mac, menus are ⋯ at the right and the rail shows the page."
       ]
     },
     {
