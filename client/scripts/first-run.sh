@@ -90,7 +90,7 @@ phone tap 'Pair and grant access' > /dev/null
 log "3. Brain is home, and no system question over it"
 phone shows 'Open Brain' 60 || fail "pairing did not reach Open Brain"
 sleep 2; shot 3-brain-is-home
-if phone shows 'Allow|Don.t allow' 2; then fail "a system question came over Brain is home"; fi
+if PHONE_KEEP_DIALOGS=1 phone shows 'Allow|Don.t allow' 2; then fail "a system question came over Brain is home"; fi
 for _ in 1 2 3 4 5; do
   phone shows '^Tell Brain$' 5 && break
   phone tap 'Open Brain' > /dev/null 2>&1 || true

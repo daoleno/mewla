@@ -191,6 +191,25 @@ screen() {
     adb -s "$serial" shell rm -f /sdcard/lane.xml
     adb -s "$serial" shell uiautomator dump /sdcard/lane.xml > /dev/null 2>&1
     xml=$(adb -s "$serial" shell cat /sdcard/lane.xml)
+    # The system's "Allow Mewla … to send you notifications?" (first-run revokes the permission on purpose, so the app asks, and
+    # on a slow emulator the ask lands anywhere, over the composer): answered Don't allow as a person would, and read again.
+    # A check that is about that dialog (first-run's step 3) sets PHONE_KEEP_DIALOGS and sees it.
+    if [[ -z "${PHONE_KEEP_DIALOGS:-}" && "$xml" == *"to send you notifications"* ]]; then
+      at=$(printf '%s' "$xml" | python3 -I -c '
+import re, sys
+for n in re.finditer(r"<node [^>]*>", sys.stdin.read()):
+    n = n.group(0)
+    b = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", n)
+    if b and re.search(r"\btext=\"Don.t allow\"", n):
+        x1, y1, x2, y2 = map(int, b.groups()); print((x1 + x2) // 2, (y1 + y2) // 2); break
+')
+      if [[ -n "$at" ]]; then
+        log "phone.sh: the notification permission question came up: answered Don't allow"
+        adb -s "$serial" shell input tap $at
+        sleep 1
+        continue
+      fi
+    fi
     [[ "$xml" == *"isn't responding"* ]] || break
     at=$(printf '%s' "$xml" | python3 -I -c '
 import re, sys
