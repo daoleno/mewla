@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -68,4 +69,30 @@ func TestComputersMessageCarriesTheConnection(t *testing.T) {
 		t.Fatalf("message = %s", raw)
 	}
 	t.Logf("computers = %s", raw)
+}
+
+// The computers message says what this computer runs, so the app draws its mark
+// (owner 12-17: a Mac's, Manjaro's, Windows').
+func TestComputersMessageSaysWhatThisComputerRuns(t *testing.T) {
+	authManager, err := auth.NewManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := New(authManager, watcher.New(time.Second), nil, nil, nil, nil, nil)
+	raw, _ := json.Marshal(srv.computersMessage(""))
+	var message struct {
+		System struct {
+			OS     string `json:"os"`
+			Distro string `json:"distro"`
+		} `json:"system"`
+	}
+	if err := json.Unmarshal(raw, &message); err != nil {
+		t.Fatal(err)
+	}
+	if message.System.OS != runtime.GOOS {
+		t.Fatalf("system = %s", raw)
+	}
+	if runtime.GOOS != "linux" && message.System.Distro != "" {
+		t.Fatalf("a distro off Linux: %s", raw)
+	}
 }

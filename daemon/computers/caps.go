@@ -27,7 +27,7 @@ func DetectCaps() Caps {
 		return capsCached
 	}
 	hostname, _ := os.Hostname()
-	caps := Caps{OS: runtime.GOOS, Arch: runtime.GOARCH, Hostname: ShortHostname(hostname)}
+	caps := Caps{OS: runtime.GOOS, Arch: runtime.GOARCH, Distro: linuxDistro(), Hostname: ShortHostname(hostname)}
 	home, _ := os.UserHomeDir()
 	for _, id := range hostdeps.AgentOrder() {
 		if _, err := hostdeps.LookPath(hostdeps.AgentCommand(id)); err == nil {
@@ -43,6 +43,42 @@ func DetectCaps() Caps {
 	}
 	capsCached, capsAt = caps, time.Now()
 	return caps
+}
+
+// ThisSystem is what this computer runs: its OS (runtime.GOOS) and, on
+// Linux, its distribution (os-release ID).
+func ThisSystem() (string, string) {
+	return runtime.GOOS, linuxDistro()
+}
+
+// osReleasePaths are where a Linux system names itself (os-release(5)).
+var osReleasePaths = []string{"/etc/os-release", "/usr/lib/os-release"}
+
+// linuxDistro is this Linux computer's distribution as os-release names it
+// (its ID, lower case: "manjaro", "ubuntu"); empty off Linux or unknown.
+func linuxDistro() string {
+	if runtime.GOOS != "linux" {
+		return ""
+	}
+	for _, path := range osReleasePaths {
+		data, err := os.ReadFile(path)
+		if err == nil {
+			return osReleaseID(string(data))
+		}
+	}
+	return ""
+}
+
+// osReleaseID is the ID= value of an os-release file, unquoted and lower case.
+func osReleaseID(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		value, ok := strings.CutPrefix(strings.TrimSpace(line), "ID=")
+		if !ok {
+			continue
+		}
+		return strings.ToLower(strings.Trim(strings.TrimSpace(value), `"'`))
+	}
+	return ""
 }
 
 func listApps(dirs []string) []string {

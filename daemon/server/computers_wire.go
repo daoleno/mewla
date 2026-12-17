@@ -142,6 +142,16 @@ type computerWire struct {
 	// AddedBy is the Session that paired it here, and when; absent when the person did.
 	AddedBy actor.Actor `json:"added_by,omitzero"`
 	AddedAt *time.Time  `json:"added_at,omitempty"`
+	// OS and Distro are what it said it runs ("darwin", "linux" and
+	// "manjaro"): the app draws its mark. Absent until it has said.
+	OS     string `json:"os,omitempty"`
+	Distro string `json:"distro,omitempty"`
+}
+
+// systemWire is what this computer runs, for the app's mark of it.
+type systemWire struct {
+	OS     string `json:"os"`
+	Distro string `json:"distro,omitempty"`
 }
 
 // connectionWire is this computer's remote access connection, from
@@ -160,7 +170,12 @@ func (s *Server) computersMessage(requestID string) map[string]any {
 	if s.computers != nil {
 		if result, err := s.computers.Handle(context.Background(), computers.Request{Action: "list"}); err == nil {
 			for _, view := range result.Computers {
+				system, distro := "", ""
+				if view.Caps != nil {
+					system, distro = view.Caps.OS, view.Caps.Distro
+				}
 				peers = append(peers, computerWire{
+					OS: system, Distro: distro,
 					DaemonID: view.DaemonID, Name: view.Name, Online: view.Online,
 					LastSeen: view.LastSeen, OpenRequests: view.OpenRequests, Version: view.Version, Load: view.Load,
 					AllowedThere: view.AllowedThere, Direction: view.Direction, Allowed: view.Allowed, DeviceID: view.DeviceID,
@@ -176,6 +191,8 @@ func (s *Server) computersMessage(requestID string) map[string]any {
 		// This computer shows its Workers on other computers in their Terminal
 		// view (remote_terminal.go); an app opens them here, not there.
 		"remote_terminal": true,
+		// What this computer runs: the app draws its mark beside its name.
+		"system": s.systemOf(),
 	}
 	if requestID != "" {
 		message["request_id"] = requestID
@@ -189,6 +206,12 @@ func (s *Server) computersMessage(requestID string) map[string]any {
 		}
 	}
 	return message
+}
+
+// systemOf is what this computer runs, as its computers frame says it.
+func (s *Server) systemOf() systemWire {
+	system, distro := computers.ThisSystem()
+	return systemWire{OS: system, Distro: distro}
 }
 
 func (s *Server) handleComputersList(conn *websocket.Conn, raw clientMessage) {

@@ -26,8 +26,11 @@ const (
 // Caps is what a computer reports about itself so the other Brain can decide
 // where a task belongs.
 type Caps struct {
-	OS          string   `json:"os"`
-	Arch        string   `json:"arch"`
+	OS   string `json:"os"`
+	Arch string `json:"arch"`
+	// Distro is a Linux computer's distribution, /etc/os-release's ID
+	// ("manjaro", "ubuntu"); the app draws its mark. Empty elsewhere.
+	Distro      string   `json:"distro,omitempty"`
 	Hostname    string   `json:"hostname,omitempty"`
 	Agents      []string `json:"agents,omitempty"`
 	Apps        []string `json:"apps,omitempty"`

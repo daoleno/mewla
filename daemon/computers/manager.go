@@ -465,7 +465,7 @@ func (m *Manager) helloFor(key string) Hello {
 	hello.AllowsYou = m.allowedLocked(m.peerDaemonIDLocked(key))
 	m.mu.Unlock()
 	if !hello.AllowsYou {
-		hello.Caps = Caps{OS: hello.Caps.OS, Arch: hello.Caps.Arch}
+		hello.Caps = Caps{OS: hello.Caps.OS, Arch: hello.Caps.Arch, Distro: hello.Caps.Distro}
 		hello.OpenRequests = nil
 	}
 	return hello
