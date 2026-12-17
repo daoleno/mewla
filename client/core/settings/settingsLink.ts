@@ -12,7 +12,6 @@ export type SettingsLinkRoute =
   | { name: "settings-friends" }
   | { name: "settings-phone" }
   | { name: "settings-iphone" }
-  | { name: "settings-virtual-screen" }
   | { name: "settings-pet" }
   | { name: "settings-licenses" }
   | { name: "settings-license"; id: string }
@@ -24,7 +23,6 @@ const PAGES: Record<string, SettingsLinkRoute> = {
   friends: { name: "settings-friends" },
   phone: { name: "settings-phone" },
   iphone: { name: "settings-iphone" },
-  "virtual-screen": { name: "settings-virtual-screen" },
   pet: { name: "settings-pet" },
   licenses: { name: "settings-licenses" },
 };

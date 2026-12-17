@@ -153,18 +153,28 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   message waits in the queue and goes out by itself; one that could not be
   delivered shows a "!" you tap to send it again.
   Other actions (New chat, a Work action) fail with a toast.
-- Settings holds Servers, Agents (Model Providers),
-  Appearance and About. Browser stays hidden from the menu.
+- Settings (owner 12-17) is four groups a person can name, the most used
+  first, none of one row where it can be helped: **Agents** (Permissions,
+  Model Providers: the computer's), **General** (Appearance as one segmented
+  row, Pet, Strong calendar alerts off the web, Friends), **Privacy** (usage
+  counts, Privacy Policy) and **About** (this app's version with its update
+  right under it, What's new, Support, licenses). There is no Virtual screen
+  switch: agents always get a screen of their own where the computer can give
+  one. Browser stays hidden from the menu.
 - **Mewla for Mac's places** (owner 12-16, the Mac redesign's option 1): Brain,
   All Sessions, Calendar, Screen and Settings are the dock under the left pane
   (`ui/shell/MacRail.tsx` `MacDock`) and the foot of the rail when the pane is
   folded, each with the pressed well while its page shows (Brain also while
   its terminal is in front). That is their one home on the Mac, not the
-  computer page behind the cat. Settings is the ⌘, window: G then , the
-  palette and the computer page's row open it, and the window took what only
-  the in-window Settings had (the virtual screen, usage counts, What's new,
-  licenses); its rows open their pages over Brain, never over a second
-  Settings.
+  computer page behind the cat. Settings is the computer page, the cat's
+  (owner 12-17: the button a desktop person sees goes where the cat does,
+  the page with Computers, whichever computer is in use; nothing lives only
+  behind the cat): the dock's and rail's Settings, G then , and the palette
+  open it, and its well is lit there. The ⌘, window is the app's own settings:
+  ⌘,, the Mewla menu and the computer page's Settings row open it, and it
+  took what only the in-window Settings had (usage counts, What's new,
+  licenses); its rows open their pages over Brain, never
+  over a second Settings.
 - **One home per destination.** Every screen you can go to (Calendar,
   Plugins, Skills, Stats, Resources, Settings) has exactly one entry point:
   its menu row. A ⋮ menu, a header title tap or a page button never repeats

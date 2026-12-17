@@ -280,8 +280,10 @@ describe("hiding the panes on a desktop window (client/DESIGN.md, Hiding the pan
     await app.waitFor("id:pane-toggle-right", { timeout: 10_000 });
     expect(app.shows("id:screen-float")).toBe(false);
     await app.press("id:pane-header >> id:home-cat");
-    await app.waitFor("id:computer-s2-use", { timeout: 10_000 });
-    await app.press("id:computer-s2-use");
+    await app.waitFor("id:computer-s2", { timeout: 10_000 });
+    await app.press("id:computer-s2");
+    await app.waitFor("id:computer-detail-switch", { timeout: 10_000 });
+    await app.press("id:computer-detail-switch");
     // Lab's agent runs too (the same scripted daemon) but Lab has no display up: nothing of Desk's is in its column.
     await app.waitFor("id:pane-header >> text:Lab");
     await app.waitUntil(() => !app.shows("id:pane-toggle-right"), { timeout: 8_000 });
@@ -289,8 +291,10 @@ describe("hiding the panes on a desktop window (client/DESIGN.md, Hiding the pan
     expect(app.shows("id:pane-toggle-right")).toBe(false);
     expect(app.shows("id:screen-float")).toBe(false);
     await app.press("id:pane-header >> id:home-cat");
-    await app.waitFor("id:computer-s1-use", { timeout: 10_000 });
-    await app.press("id:computer-s1-use");
+    await app.waitFor("id:computer-s1", { timeout: 10_000 });
+    await app.press("id:computer-s1");
+    await app.waitFor("id:computer-detail-switch", { timeout: 10_000 });
+    await app.press("id:computer-detail-switch");
     await app.waitFor("id:pane-toggle-right", { timeout: 8_000 });
     expect(app.shows("id:screen-float")).toBe(false);
     expect(app.storage()["mewla.wide.rightHidden"]).toBe("1");

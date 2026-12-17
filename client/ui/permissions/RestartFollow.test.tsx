@@ -122,11 +122,13 @@ async function openPermissions(app: App) {
 }
 const restartPosts = (d: Daemon) => d.posts.filter((body) => body.restart === true).length;
 async function toComputer(app: App, id: string) {
-  // Off Permissions to the computer page; Use beside the computer's row switches (computers-page-redesign), then its
+  // Off Permissions to the computer page; the computer's row opens its page, whose Use switches (owner 12-17), then its
   // Permissions anew.
   await app.back();
-  await app.waitFor(`id:computer-${id}-use`, { timeout: 10_000 });
-  await app.press(`id:computer-${id}-use`);
+  await app.waitFor(`id:computer-${id}`, { timeout: 10_000 });
+  await app.press(`id:computer-${id}`);
+  await app.waitFor("id:computer-detail-switch", { timeout: 10_000 });
+  await app.press("id:computer-detail-switch");
   await app.waitFor("id:home-cat", { timeout: 10_000 });
   await openPermissions(app);
 }

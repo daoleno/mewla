@@ -2,12 +2,11 @@ import { effect, host, openUrl, platform, signal, Storage, setColorScheme, untra
 import { openWhatsNew } from "../../whatsnew/state";
 import { loadStrongAlerts, setStrongAlerts, strongAlerts } from "../../calendar/state";
 import manifest from "../../nsh.json";
-import { daemon } from "../daemon";
-import { Page, Row, RowButton, Section, SwitchRow } from "../../kit/kit";
+import { Page, Row, Section, SwitchRow } from "../../kit/kit";
+import { Segmented } from "../../kit/Segmented";
 import { tile } from "../../kit/RowTile";
 import { followFriends, friendsEnabled } from "../friends/state";
 import { pet } from "../../pets/pets";
-import { followVirtualScreen, virtualScreenState } from "../screen/VirtualScreen";
 import type { PageNav } from "../routes";
 import { current } from "../../session";
 import { AboutUpdateRow } from "../../update/AboutUpdateRow";
@@ -57,8 +56,7 @@ function readAlertCapabilities(): void {
 
 /**
  * A browser is served by its computer and has no phone, alerts or iPhone of its own to
- * offer: the Calendar section goes there (as v0.3.1). Labs stays for Friends,
- * whose account is the computer's.
+ * offer: the calendar alerts go there (as v0.3.1). Friends stays, its account is the computer's.
  */
 const onWeb = () => platform.os === "web";
 
@@ -83,23 +81,21 @@ export function Settings(props: { nav: PageNav }) {
   });
   followFriends();
   if (!onWeb()) void loadStrongAlerts();
-  followVirtualScreen();
   followUsage();
   // Back from Android's settings: ask again whether the lock-screen alert is allowed.
   effect(() => {
     if (lifecycle() === "active") untracked(readAlertCapabilities);
   });
+  // Owner 12-17: a few groups a person can name, the most used first, none of one row only where it can be helped:
+  // what agents may use and with which models (the computer's), this app's own choices, privacy, then About with this
+  // app's version and its update.
   return (
     <Page display title="Settings" testID="settings">
-      {/* While this app's update waits, its row comes first (About is at the page's end); then it is About's again. */}
-      <If when={appUpdateWaiting()}><Section testID="settings-update"><AboutUpdateRow /></Section></If>
       <If when={movedCard()}><Section testID="settings-moved"><MovedCard /></Section></If>
-      {/* Every permission of the computer in use, in one place (DESIGN mewla-permissions-settings-1214). */}
-      <Section>
+      <Section title="Agents" testID="settings-agents">
+        {/* Every permission of the computer in use, in one place (DESIGN mewla-permissions-settings-1214). */}
         <Row testID="settings-permissions" lead={tile("shield-check")} title="Permissions" value={current() ? offCount(computerAgentUse()) : "No current server"}
           disabled={!current()} chevron onPress={current() ? () => props.nav.push({ name: "settings-permissions" }) : undefined} />
-      </Section>
-      <Section title="Agents">
         <Row
           testID="settings-providers"
           lead={tile("key")}
@@ -109,15 +105,14 @@ export function Settings(props: { nav: PageNav }) {
           chevron
           onPress={() => props.nav.push({ name: "settings-providers" })}
         />
-        <If when={daemon() && !virtualScreenState().unsupported}><Row testID="settings-virtual-screen" lead={tile("desktop")} title="Virtual screen" value={virtualScreenState().enabled ? "On" : virtualScreenState().enabled === false ? "Off" : undefined} chevron onPress={() => props.nav.push({ name: "settings-virtual-screen" })} /></If>
       </Section>
 
-      {/* Labs: Friends, still a trial. iPhone use, Phone use and Outside agents are in Permissions. */}
-      <Section title="Labs">
-        <Row testID="settings-friends" lead={tile("people")} title="Friends" value={friendsEnabled() ? "On" : "Off"} chevron onPress={() => props.nav.push({ name: "settings-friends" })} />
-      </Section>
-
-      <If when={!onWeb()}><Section title="Calendar">
+      <Section title="General" testID="settings-general">
+        <Row lead={tile("contrast")} title="Appearance" trailing={<Segmented<Appearance> testID="appearance" accessibilityLabel="Appearance" fit
+          options={[{ key: "system", label: "Auto" }, { key: "light", label: "Light" }, { key: "dark", label: "Dark" }]} value={appearance()} onChange={chooseAppearance} />} />
+        <Row testID="settings-pet" lead={{ kind: "art", src: pet().art.portrait }} title="Pet" value={pet().name} chevron onPress={() => props.nav.push({ name: "settings-pet" })} />
+        {/* A browser is served by its computer: no alerts of its own (as v0.3.1). */}
+        <If when={!onWeb()}>
           <SwitchRow testID="strong-alerts" lead={tile("bell")} title="Strong calendar alerts" checked={strongAlerts()} onChange={(on) => void setStrongAlerts(on)} />
           <If when={platform.os === "android" && strongAlerts() && fullScreenAllowed() === false}><Row
               testID="full-screen-alerts"
@@ -126,29 +121,14 @@ export function Settings(props: { nav: PageNav }) {
               chevron
               onPress={() => void host.call("calendar.alertsOpenSettings").catch(() => {})}
             /></If>
-        </Section></If>
-
-      <Section title="Appearance">
-        {(["system", "light", "dark"] as const).map((choice) => (
-          <Row
-            testID={`appearance-${choice}`}
-            lead={tile(choice === "system" ? "contrast" : choice === "light" ? "sun" : "moon")}
-            title={choice === "system" ? "Auto" : choice === "light" ? "Light" : "Dark"}
-            check={appearance() === choice}
-            role="radio"
-            selected={appearance() === choice}
-            onPress={() => chooseAppearance(choice)}
-          />
-        ))}
-      </Section>
-
-      <Section title="Pet">
-        <Row testID="settings-pet" lead={{ kind: "art", src: pet().art.portrait }} title="Pet" value={pet().name} chevron onPress={() => props.nav.push({ name: "settings-pet" })} />
+        </If>
+        {/* Friends, still a trial. iPhone use, Phone use and Outside agents are in Permissions. */}
+        <Row testID="settings-friends" lead={tile("people")} title="Friends" value={friendsEnabled() ? "On" : "Off"} chevron onPress={() => props.nav.push({ name: "settings-friends" })} />
       </Section>
 
       {/* Usage counts: the current computer holds the switch, for itself and its phones; an older Mewla has none. */}
-      <If when={usageState().enabled !== null}><Section title="Privacy">
-        <SwitchRow
+      <Section title="Privacy" testID="settings-privacy">
+        <If when={usageState().enabled !== null}><SwitchRow
           testID="usage-counts"
           lead={tile("stats")}
           title="Share anonymous usage counts"
@@ -157,15 +137,16 @@ export function Settings(props: { nav: PageNav }) {
           busy={usageState().busy}
           disabled={usageState().locked !== ""}
           onChange={chooseUsage}
-        />
-      </Section></If>
-
-      <Section title="About">
-        <Row lead={tile("info")} title="Mewla" value={`Version ${manifest.version}`} accessibilityLabel={`Mewla, Version ${manifest.version}`} />
-        <Row testID="settings-whats-new" lead={tile("bulb")} title="What's new" chevron onPress={() => openWhatsNew()} />
-        <If when={!appUpdateWaiting()}><AboutUpdateRow /></If>
-        <MovedRow />
+        /></If>
         <Row lead={tile("shield-check")} title="Privacy Policy" chevron onPress={() => void openUrl(PRIVACY_URL)} />
+      </Section>
+
+      {/* This app's version, its update right under it (owner 12-17: the update is About's, never a card of its own). */}
+      <Section title="About" testID="settings-about">
+        <Row lead={tile("info")} title="Mewla" value={`Version ${manifest.version}`} accessibilityLabel={`Mewla, Version ${manifest.version}`} />
+        <AboutUpdateRow />
+        <MovedRow />
+        <Row testID="settings-whats-new" lead={tile("bulb")} title="What's new" chevron onPress={() => openWhatsNew()} />
         <Row lead={tile("help")} title="Support" chevron onPress={() => void openUrl(SUPPORT_URL)} />
         <Row testID="settings-licenses" lead={tile("book")} title="Open-source Licenses" chevron onPress={() => props.nav.push({ name: "settings-licenses" })} />
       </Section>

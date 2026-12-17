@@ -82,7 +82,6 @@ export type PlacePage =
   | { name: "settings-friends" }
   | { name: "settings-iphone" }
   | { name: "settings-phone" }
-  | { name: "settings-virtual-screen" }
   | { name: "settings-pet" }
   | { name: "settings-licenses" }
   | { name: "settings-license"; id: string }
@@ -113,7 +112,6 @@ const SETTINGS_PAGES: Record<string, PlacePage> = {
   friends: { name: "settings-friends" },
   iphone: { name: "settings-iphone" },
   phone: { name: "settings-phone" },
-  "virtual-screen": { name: "settings-virtual-screen" },
   pet: { name: "settings-pet" },
   licenses: { name: "settings-licenses" },
 };

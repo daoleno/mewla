@@ -1,12 +1,14 @@
-import { density } from "../kit/density";
+import { dense, density } from "../kit/density";
 import { announce, cleanup, effect, Image, lifecycle, platform, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { fixButtonKind, type FixRow } from "../../core/computer/needsFixing";
 import { failureText } from "../../core/more/daemon";
 import { setServerAutoConnect, type StoredServer } from "../../core/servers";
 import { getOrCreateLocalDeviceIdentity } from "../../core/auth";
-import { phonesAndBrowsers, removedDevices, type DeviceRow, type RemovedRow } from "../../core/mac/thisMac";
-import { installDaemonUpdate, listPairedDevices } from "../../core/settings/computer";
+import { phonesAndBrowsers, removedDevices, type DeviceRow, type EarlierPairing, type RemovedRow } from "../../core/mac/thisMac";
+import { installDaemonUpdate, listPairedDevices, revokeDevice, type PairedDevice } from "../../core/settings/computer";
+import { platform as appPlatform } from "../../core/platform";
+import { showAlert } from "../shell/alert";
 import { computerProblemsMayChange } from "../../core/settings/computerModel";
 import { connectionTone, fixRowLead, fixRowTone } from "../../core/computer/colour";
 import { color } from "../kit/colors";
@@ -20,10 +22,11 @@ import type { Route } from "../shell/routes";
 import { checks, currentPathMark, forgetConnectionIssue, probeComputers, removedNotice, statusWord, waitingWith } from "../more/settings/computers";
 import { computersView, computerTwins, otherState, when } from "./computers";
 import { peerOf, unpairedPeers } from "../../core/computer/computers";
-import { computerEntry, serverKey } from "../../core/computer/reach";
+import { serverKey } from "../../core/computer/reach";
 import { computerWorkRows } from "../../core/computer/computerWork";
-import { openComputer, useComputer as useEntry, workersOn } from "./ComputerDetail";
+import { openComputer, workersOn } from "./ComputerDetail";
 import { sessionWorkOf } from "./sessionWorks";
+import { systemLead } from "./SystemMark";
 import { pet } from "../pets/pets";
 import { tray } from "../tray/state";
 import { connection, current, resumeConnection, servers, shownConnection, switches, switchTo, transportPath, workers } from "../session";
@@ -71,12 +74,6 @@ function showPathDetail(detail: string): void {
   pathTimer = setTimeout(() => pathDetail.set(""), 4_000);
 }
 
-/** Another computer paired with this app: its row's Use switches to it (home says Connecting… until it is up). */
-function useComputer(server: StoredServer): void {
-  const entry = computerEntry(serverKey(server), { servers: servers(), currentId: current()?.id, view: computersView() });
-  if (entry) useEntry(entry);
-}
-
 /** "2 working · 1 needs you": the Work Brain runs on a computer, as its row says it; empty when none runs. */
 function workWords(key: string, reach: "current" | "other"): string {
   const rows = computerWorkRows(workersOn(workers(), { key, reach: reach === "current" ? "current" : "via" }), sessionWorkOf);
@@ -98,23 +95,63 @@ function thisMacWords(): string {
   return version ? `This Mac · Mewla ${version}` : "This Mac";
 }
 
-/** This Mac's Phones and browsers, read when the page shows this Mac (empty elsewhere). */
-function useThisMacDevices(): { rows: () => DeviceRow[]; removed: () => RemovedRow[] } {
-  const rows = signal<DeviceRow[]>([]);
+/** Where the pairings the person said are not one device are kept, per computer (`apart`, core/mac/thisMac). */
+const APART_KEY = (server: StoredServer) => `mewla:v1:devices-apart:${server.daemonPublicKey || server.id}`;
+
+/**
+ * This Mac's phones and apps, read when the page shows this Mac (empty elsewhere): one row a device, its old pairings
+ * folded in (owner 12-17). `apart` and `together` are the fold's undo, kept on this app; `remove` forgets an old pairing.
+ */
+function useThisMacDevices() {
+  const listed = signal<PairedDevice[]>([]);
+  const ownId = signal("");
+  const apart = signal<ReadonlySet<string>>(new Set());
   const removed = signal<RemovedRow[]>([]);
-  effect(() => {
-    const server = current();
-    if (!server || !isThisMac(server) || connection() !== "connected") return (rows.set([]), removed.set([]));
-    void Promise.all([listPairedDevices(server), getOrCreateLocalDeviceIdentity()])
-      .then(([listed, identity]) => {
+  const read = (server: StoredServer) =>
+    Promise.all([listPairedDevices(server), getOrCreateLocalDeviceIdentity(), appPlatform().storage.getItem(APART_KEY(server)).catch(() => null)])
+      .then(([list, identity, kept]) => {
         if (untracked(current)?.id !== server.id) return;
-        const now = new Date();
-        rows.set(phonesAndBrowsers(listed.devices, identity.deviceId, now));
-        removed.set(removedDevices(listed.removed, now));
+        listed.set(list.devices);
+        ownId.set(identity.deviceId);
+        try {
+          apart.set(new Set(kept ? (JSON.parse(kept) as string[]) : []));
+        } catch {
+          apart.set(new Set());
+        }
+        removed.set(removedDevices(list.removed, new Date()));
       })
       .catch(() => {});
+  effect(() => {
+    const server = current();
+    if (!server || !isThisMac(server) || connection() !== "connected") return (listed.set([]), removed.set([]));
+    void read(server);
   });
-  return { rows, removed };
+  const keep = (next: Set<string>) => {
+    apart.set(next);
+    const server = untracked(current);
+    if (server) void appPlatform().storage.setItem(APART_KEY(server), JSON.stringify([...next])).catch(() => {});
+  };
+  return {
+    rows: () => phonesAndBrowsers(listed(), ownId(), new Date(), apart()),
+    removed,
+    /** "Show apart": its older pairings are rows of their own. */
+    showApart: (row: DeviceRow) => keep(new Set([...untracked(apart), ...row.earlier.map((old) => old.id)])),
+    /** "Show as one": the fold again, for this row and what it had been folded into. */
+    showAsOne: (row: DeviceRow) => keep(new Set([...untracked(apart)].filter((id) => id !== row.id && !row.earlier.some((old) => old.id === id)))),
+    /** Forgets an old pairing on this Mac, after the person's yes; the list is read again. */
+    remove: async (row: DeviceRow, old: EarlierPairing): Promise<void> => {
+      const server = untracked(current);
+      if (!server) return;
+      const { action } = await showAlert({
+        title: `Remove the earlier pairing of ${row.name}?`,
+        description: `${old.words}. ${row.name} itself stays paired.`,
+        actions: [{ id: "cancel", label: "Cancel", role: "cancel" }, { id: "remove", label: "Remove", role: "destructive" }],
+      });
+      if (action !== "remove") return;
+      await revokeDevice(server, old.id).catch(() => false);
+      await read(server);
+    },
+  };
 }
 
 /** A phone or browser a Session removed: its name, who removed it, when. */
@@ -125,22 +162,65 @@ function RemovedLine(props: { row: RemovedRow }) {
   );
 }
 
-/** One phone or browser paired with this Mac: its name, what it is, when it last reached this Mac. */
-function DeviceLine(props: { row: DeviceRow }) {
-  return (
-    <Row testID={`device-${props.row.id}`} lead={tile(props.row.icon)} title={props.row.name} subtitle={props.row.detail || undefined} subtitleOneLine
-      value={props.row.seen} accessibilityLabel={[props.row.name, props.row.detail, props.row.seen ? `last seen ${props.row.seen}` : ""].filter(Boolean).join(", ")} />
-  );
-}
-
 /** Whether This Mac's Earlier devices are open, kept while the app runs. */
 const earlier = signal(false);
 
-/** The header block (SPEC §11 Computer page): the 72 pt cat beside the name at display 32/700, the connection line under it. */
+/** Which device rows are open, by id, kept while the app runs. */
+const openDevices = signal<ReadonlySet<string>>(new Set());
+
+/**
+ * One device paired with this Mac (owner 12-17): its glyph, its name and when it was last active, quiet at the right;
+ * a line under the name only to tell two of one name apart, or that a Session paired it. Pressed, it opens what it is,
+ * its version and pairing, the older pairings folded into it (each one's Remove), and the fold's undo.
+ */
+function DeviceLine(props: { row: DeviceRow; devices: ReturnType<typeof useThisMacDevices> }) {
+  const row = () => props.row;
+  const open = () => openDevices().has(row().id);
+  const toggle = () => {
+    const next = new Set(openDevices());
+    if (next.has(row().id)) next.delete(row().id);
+    else next.add(row().id);
+    openDevices.set(next);
+  };
+  const line = dense({ phone: "text-sub", window: "text-mac-sub" });
+  return (
+    <Row testID={`device-${row().id}`} lead={row().icon === "desktop" ? systemLead("darwin", undefined, "desktop") : tile(row().icon)} title={row().name} subtitle={[row().twin, row().by].filter(Boolean).join(" · ") || undefined} subtitleOneLine
+      value={row().seen} expanded={open()} onPress={toggle}
+      accessibilityLabel={[row().name, row().twin, row().by, row().seen ? `last active ${row().seen}` : ""].filter(Boolean).join(", ")}
+      below={<If when={open()}>
+        <View testID={`device-${row().id}-detail`} class="mt-1.5 gap-1.5">
+          <Text class={`${line} text-muted-foreground`}>{[row().kind, row().paired].filter(Boolean).join(" · ") || "Paired"}</Text>
+          <Each of={row().earlier} key={(old) => old.id}>{(old) => (
+            <View class="flex-row items-center gap-3">
+              <Text class={`min-w-0 flex-1 ${line} text-muted-foreground line-clamp-1`}>{`Earlier pairing · ${old().words}`}</Text>
+              <RowButton testID={`device-${old().id}-remove`} label="Remove" accessibilityLabel={`Remove the earlier pairing of ${row().name}`} onPress={() => void props.devices.remove(row(), old())} />
+            </View>
+          )}</Each>
+          <If when={row().earlier.length || row().apart}>
+            <View class="flex-row">
+              <If when={row().apart} else={<RowButton testID={`device-${row().id}-apart`} label="Show apart" accessibilityLabel={`Show ${row().name}'s earlier pairings apart`} onPress={() => props.devices.showApart(row())} />}>
+                <RowButton testID={`device-${row().id}-together`} label="Show as one" accessibilityLabel={`Show ${row().name} as one device again`} onPress={() => props.devices.showAsOne(row())} />
+              </If>
+            </View>
+          </If>
+        </View>
+      </If>} />
+  );
+}
+
+/**
+ * The header block (SPEC §11 Computer page): the 72 pt cat beside the name at display 32/700, the connection line under
+ * it. In Mewla for Mac's window (owner 12-17) the name is a title, 20/700 beside 14 rows, not a display headline, and the
+ * block starts where the rows' glyphs and the group labels do: one left edge for the page.
+ */
 function CatHeader(props: { nav: PageNav }) {
   const mark = () => currentPathMark();
+  const type = dense({
+    phone: { box: "gap-1 pt-2", name: "text-display font-bold tracking-display", line: "text-sub" },
+    window: { box: "gap-1 px-[14px] pt-3 pb-1", name: "text-[20px] leading-[26px] font-bold", line: "text-mac-row" },
+  });
   return (
-    <View class="gap-1 pt-2">
+    <View class={type.box}>
       <View class="flex-row items-center gap-3">
         {/* The cat does not move here: its portrait, sitting (SPEC §5), not the nap the idle header shows. This Mac on
             the wide layout has none: the left pane's cat is the screen's (DESIGN-MAC.md §2.3). */}
@@ -148,7 +228,7 @@ function CatHeader(props: { nav: PageNav }) {
         <View class="min-w-0 flex-1 gap-0.5">
           <Button testID="computer-details" accessibilityLabel={`${current()?.name ?? "This computer"}, details`} onPress={() => current() && props.nav.push({ name: "settings-computer", id: current()!.id })}
             class="self-stretch active:opacity-70">
-            <Text role="header" class="text-display font-bold tracking-display line-clamp-1">{current()?.name || current()?.url || "Computer"}</Text>
+            <Text role="header" class={`${type.name} line-clamp-1`}>{current()?.name || current()?.url || "Computer"}</Text>
           </Button>
           <View testID="computer-connection" class="flex-row items-center gap-2" onLongPress={mark() ? () => showPathDetail(mark()!.detail) : undefined}
             accessible accessibilityLabel={[WORDS[shownConnection()], connectionTail()].filter(Boolean).join(", ")}>
@@ -156,8 +236,8 @@ function CatHeader(props: { nav: PageNav }) {
             <If when={connectionTone(shownConnection()) === "off"} else={<View testID="computer-connection-dot" class="size-2 rounded-full" style={{ backgroundColor: color(connectionTone(shownConnection()) === "ok" ? "ok" : "seal") }} />}><View testID="computer-connection-dot" class="size-2 rounded-full border-2 border-muted-foreground" /></If>
             {/* One space each side of the dot: "Connected · LAN", the row's gap is only the status dot's. */}
             <View class="min-w-0 shrink flex-row">
-              <Text class="text-sub" style={{ color: color(stateTextColor(connectionTone(shownConnection()))) }}>{thisMacWords() || WORDS[shownConnection()]}</Text>
-              <If when={connectionTail() && !thisMacWords()}><Text testID="computer-path" class="min-w-0 shrink text-sub text-muted-foreground line-clamp-1">{` · ${connectionTail()}`}</Text></If>
+              <Text class={type.line} style={{ color: color(stateTextColor(connectionTone(shownConnection()))) }}>{thisMacWords() || WORDS[shownConnection()]}</Text>
+              <If when={connectionTail() && !thisMacWords()}><Text testID="computer-path" class={`min-w-0 shrink ${type.line} text-muted-foreground line-clamp-1`}>{` · ${connectionTail()}`}</Text></If>
             </View>
           </View>
         </View>
@@ -281,6 +361,7 @@ export function ComputerPage(props: {
     return waiting ? `${waiting} waiting` : offCount(computerAgentUse());
   };
   const devices = useThisMacDevices();
+  const earlierCount = () => devices.rows().filter((row) => !row.recent).length + devices.removed().filter((row) => !row.recent).length;
   const optional = computerOptionalUpdate;
   const updateRow = (): FixRow | null => (optional() ? { key: "update-optional", title: `Update available · ${optional()}`, button: "Update", action: { kind: "update" }, blocking: false } : null);
 
@@ -306,25 +387,29 @@ export function ComputerPage(props: {
           )}</Each>
         </Section></If>
 
-      {/* This Mac (DESIGN-MAC.md §2.4, mewla-permissions-settings-1214 2.6): what connects to it (phones, browsers,
-          other Mewla apps), Pair beside its title; the computers are their own group below. Old ones fold under
-          Earlier, never hidden or removed. */}
+      {/* This Mac (DESIGN-MAC.md §2.4, owner 12-17): the devices that connect to it (phones, browsers, other Mewla
+          apps), one row each, Pair beside the title; the computers are their own group below. Devices not active this
+          week fold under Earlier, never hidden or removed. */}
       <If when={isThisMac(current())}><Section title="Phones and apps" detail={<PairButton testID="pair-phone-row" label="Pair a phone or browser" onPress={openPairPhone} />} testID="this-mac-devices">
-          <Each of={devices.rows().filter((row) => row.recent)} key={(row) => row.id}>{(row) => <DeviceLine row={row()} />}</Each>
-          <Each of={devices.removed()} key={(row) => `${row.id}:${row.seen}`}>{(row) => <RemovedLine row={row()} />}</Each>
-          <If when={devices.rows().some((row) => !row.recent)}>
-            <Row testID="devices-earlier" title={`Earlier · ${devices.rows().filter((row) => !row.recent).length}`} expanded={earlier()}
-              trailing={<Text class="text-sub text-muted-foreground">{earlier() ? "Hide" : "Show"}</Text>} onPress={() => earlier.set(!earlier())} />
-            <If when={earlier()}><Each of={devices.rows().filter((row) => !row.recent)} key={(row) => row.id}>{(row) => <DeviceLine row={row()} />}</Each></If>
+          <Each of={devices.rows().filter((row) => row.recent)} key={(row) => row.id}>{(row) => <DeviceLine row={row()} devices={devices} />}</Each>
+          <Each of={devices.removed().filter((row) => row.recent)} key={(row) => `${row.id}:${row.seen}`}>{(row) => <RemovedLine row={row()} />}</Each>
+          <If when={earlierCount()}>
+            <Row testID="devices-earlier" title="Earlier" value={String(earlierCount())} expanded={earlier()} accessibilityLabel={`Earlier, ${earlierCount()}`}
+              trailing={<Icon name={earlier() ? "chevron-up" : "chevron-down"} size={18} tone="faint" />} onPress={() => earlier.set(!earlier())} />
+            <If when={earlier()}>
+              <Each of={devices.rows().filter((row) => !row.recent)} key={(row) => row.id}>{(row) => <DeviceLine row={row()} devices={devices} />}</Each>
+              <Each of={devices.removed().filter((row) => !row.recent)} key={(row) => `${row.id}:${row.seen}`}>{(row) => <RemovedLine row={row()} />}</Each>
+            </If>
           </If>
         </Section></If>
 
-      {/* Every computer is one row that opens its own page (ComputerDetail), however this app reaches it; one paired
-          with this app has Use beside it, the one-tap switch. Opening a page never switches. */}
+      {/* Every computer is one row that opens its own page (ComputerDetail), however this app reaches it: one
+          affordance (owner 12-17: Use beside a chevron was two for one thing); Use is on its page. Opening a page never
+          switches. */}
       <Section title="Computers" detail={<PairButton testID="pair-another" label="Pair a computer" onPress={() => nav.push({ name: "pair" })} />} testID="computers">
         <If when={current() && !isThisMac(current())}><Row
             testID={`computer-${current()!.id}`}
-            lead={tile("desktop")}
+            lead={systemLead(computersView()?.system?.os, computersView()?.system?.distro, "desktop")}
             title={current()!.name || current()!.url}
             subtitle={[computerTwins()[serverKey(current()!)], statusWord(current()!), workWords(serverKey(current()!), "current")].filter(Boolean).join(" · ")}
             subtitleOneLine
@@ -336,7 +421,7 @@ export function ComputerPage(props: {
         {/* Mewla for Mac: This Mac is always a row, also before its entry exists, in its own words (owner 11-23). */}
         <If when={isMacApp() && !isThisMac(current()) && !servers().some(isThisMac)}><Row
             testID="computer-this-mac"
-            lead={tile("desktop")}
+            lead={systemLead("darwin", undefined, "desktop")}
             title={thisMacName()}
             subtitle={thisMacSays({ problem: localProblem(), state: { entry: "none" }, words: "" })}
             onPress={() => {
@@ -354,14 +439,13 @@ export function ComputerPage(props: {
           // On This Mac: which way it works with this Mac, from this Mac's own entry for it.
           const together = () => (isThisMac(current()) ? thisMacComputerWords(peerOf(computersView(), server)) : { words: "", waiting: false });
           const state = () => (isThisMac(server) ? { ...own(), word: thisMacSays({ problem: localProblem(), state: { entry: "other", check: checks()[server.id]?.state }, words: own().word }) } : own());
-          const unpaired = () => checks()[server.id]?.state === "unpaired";
-          const words = () => [computerTwins()[serverKey(server)], together().words || state().word, workWords(serverKey(server), "other")].filter(Boolean).join(" · ");
+          const words = () => [computerTwins()[serverKey(server)], together().waiting ? "" : state().word, together().words, workWords(serverKey(server), "other")].filter(Boolean).join(" · ");
           // Offline or not answering, it still opens its page: its words say so, the row is not dimmed like a disabled one.
           return (
             <View>
               <Row
                 testID={`computer-${server.id}`}
-                lead={tile("desktop")}
+                lead={isThisMac(server) ? systemLead("darwin", undefined, "desktop") : systemLead(peerOf(computersView(), server)?.os, peerOf(computersView(), server)?.distro, "desktop")}
                 title={server.name || server.url}
                 subtitle={words() || undefined}
                 accessibilityLabel={[server.name || server.url, words()].filter(Boolean).join(", ")}
@@ -372,7 +456,6 @@ export function ComputerPage(props: {
                   <View class="flex-row items-center gap-2">
                     <If when={state().needsYou}><View testID={`computer-${server.id}-dot`} class="size-2.5 rounded-full bg-seal" /></If>
                     <If when={together().waiting && server.daemonId}><RowButton testID={`computer-${server.id}-open`} label="Open" accessibilityLabel={`Open Permissions: let ${server.name || "it"} run Workers here`} onPress={() => openPermissions({ item: `computer:${server.daemonId!.toLowerCase()}` })} /></If>
-                    <If when={!unpaired()}><RowButton testID={`computer-${server.id}-use`} label="Use" accessibilityLabel={`Use ${server.name || "this computer"}`} onPress={() => useComputer(server)} /></If>
                   </View>
                 }
               />
@@ -383,12 +466,12 @@ export function ComputerPage(props: {
         <Each of={unpairedPeers(computersView(), servers())} key={(peer) => peer.daemonId!}>{(peer) => {
           // On This Mac its own entry says which way they work together; elsewhere it is reached through the current one.
           const together = () => (isThisMac(current()) ? thisMacComputerWords(peer()) : { words: "", waiting: false });
-          const via = () => together().words || `Through ${current()?.name || "this computer"}`;
+          const via = () => (isThisMac(current()) ? together().words : `Through ${current()?.name || "this computer"}`);
           const word = () => [peer().online ? "Online" : peer().lastSeen ? `Offline · last seen ${when(peer().lastSeen!)}` : "Offline", workWords(peer().daemonId!, "other")].filter(Boolean).join(" · ");
           const line = () => [computerTwins()[peer().daemonId!], via(), word()].filter(Boolean).join(" · ");
           return (
             <View>
-              <Row testID={`peer-${peer().daemonId}`} lead={tile("desktop")} title={peer().name} subtitle={line()} chevron
+              <Row testID={`peer-${peer().daemonId}`} lead={systemLead(peer().os, peer().distro, "desktop")} title={peer().name} subtitle={line()} chevron
                 accessibilityLabel={[peer().name, line()].join(", ")} accessibilityHint="Opens its page" onPress={() => openComputer(peer().daemonId!)}
                 trailing={<If when={together().waiting}><RowButton testID={`peer-${peer().daemonId}-open`} label="Open" accessibilityLabel={`Open Permissions: let ${peer().name} run Workers here`} onPress={() => openPermissions({ item: `computer:${peer().daemonId}` })} /></If>} />
             </View>
@@ -415,11 +498,17 @@ export function ComputerPage(props: {
   );
 }
 
-/** A group's Pair, beside its title (DESIGN mewla-permissions-settings-1214 2.6). */
+/**
+ * A group's Pair, beside its title (owner 12-17: bold text did not read as a button): a small filled capsule, + and
+ * "Pair", on the card colour so it stands off the canvas the title sits on, the row buttons' size and weight.
+ */
 function PairButton(props: { testID: string; label: string; onPress: () => void }) {
+  const size = dense({ phone: { box: "h-8 px-3", text: "text-sub", icon: 16 }, window: { box: "h-[26px] px-2.5", text: "text-mac-row", icon: 14 } });
   return (
-    <Button testID={props.testID} accessibilityLabel={props.label} onPress={props.onPress} hitSlop={10} class="active:opacity-60 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
-      <Text class="text-sub font-semibold text-primary">Pair</Text>
+    <Button testID={props.testID} accessibilityLabel={props.label} onPress={props.onPress} hitSlop={8}
+      class={`${size.box} flex-row items-center gap-1 rounded-full bg-card active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
+      <Icon name="add" size={size.icon} tone="ink" />
+      <Text class={`${size.text} font-semibold`}>Pair</Text>
     </Button>
   );
 }

@@ -32,6 +32,21 @@
       "platforms": [
         "macos"
       ]
+    },
+    {
+      "id": "0.4.88-devices-one-row",
+      "title": "Your devices, one row each",
+      "line": "Each phone or app once, with when it was last active; old pairings fold under it.",
+      "media": {
+        "scene": "devices-one-row"
+      },
+      "try": {
+        "kind": "open",
+        "target": "computer"
+      },
+      "platforms": [
+        "macos"
+      ]
     }
   ],
   "fixes": [

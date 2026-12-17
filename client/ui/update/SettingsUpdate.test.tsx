@@ -24,11 +24,12 @@ describe("where a phone finds an update", () => {
     const app = await open(APP, setup({ appUpdate: { kind: "available", update: apk } }));
     await app.waitFor("id:home-cat-update", { timeout: 10_000 });
     await app.press("id:home-cat");
-    await app.waitFor("id:settings-update");
+    // The update is About's, under this app's version (owner 12-17), never a card of its own.
+    await app.waitFor("id:settings-about >> id:app-update");
     expect(app.shows("text:Update available")).toBe(true);
     expect(app.shows("text:v0.4.4")).toBe(true);
     expect(app.count("id:app-update")).toBe(1);
-    expect(app.texts().indexOf("Update available")).toBeLessThan(app.texts().indexOf("Agents"));
+    expect(app.texts().indexOf("About")).toBeLessThan(app.texts().indexOf("Update available"));
     await app.press("id:app-update-action");
     await app.waitUntil(() => app.host.posts().some((post) => post.name === "app.appUpdatePressed"));
     // Back is the computer page (the cat's own page), its Settings row still dotted; home's cat lets it go, seen.

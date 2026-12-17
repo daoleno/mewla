@@ -453,7 +453,7 @@ describe("iPhone use", () => {
       network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/iphone": json({ ...mac, active: { worker: "w1", name: "Codex", since: "" } }) },
     });
     const app = await open(HARNESS, c.options);
-    await app.waitFor("text:Labs");
+    await app.waitFor("id:settings-friends");
     await app.wait(300);
     expect(app.shows("id:settings-iphone")).toBe(false);
     expect(app.requests().some((r) => r.url.startsWith("http://desk.test:9877/iphone"))).toBe(false);
@@ -500,42 +500,19 @@ describe("iPhone use", () => {
   });
 });
 
-describe("Virtual screen and Phone use", () => {
-  test("Virtual screen is a row of Agents, not of Labs, and Labs keeps Friends", async () => {
-    const c = computer({ name: "settings" }, () => null, {
-      network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "POST http://desk.test:9877/browser": json({ virtual_screen: false }) },
-    });
+describe("Groups and Phone use", () => {
+  test("a few named groups, the most used first (owner 12-17): Agents, General, Privacy, About; no Virtual screen switch, no card of one row", async () => {
+    const c = computer({ name: "settings" }, () => null, { network: { "GET http://desk.test:9877/auth-check": { status: 503 } } });
     const app = await open(HARNESS, c.options);
-    await app.waitFor("id:settings-virtual-screen");
+    await app.waitFor("id:settings-friends");
     const texts = app.texts();
     const at = (word: string) => texts.indexOf(word);
-    expect(at("Agents")).toBeLessThan(at("Virtual screen"));
-    expect(at("Virtual screen")).toBeLessThan(at("Labs"));
-    expect(at("Labs")).toBeLessThan(at("Friends"));
-  });
-
-  test("Virtual screen shows the computer's switch and opens its page, which turns it on", async () => {
-    let on = false;
-    const c = computer({ name: "settings" }, () => null, {
-      network: {
-        "GET http://desk.test:9877/auth-check": { status: 503 },
-        "POST http://desk.test:9877/browser": (request: { body?: string }) => {
-          const body = JSON.parse(String(request.body)) as { enabled?: boolean };
-          if (typeof body.enabled === "boolean") on = body.enabled;
-          return json({ virtual_screen: on });
-        },
-      },
-    });
-    const app = await open(HARNESS, c.options);
-    await app.waitFor("id:settings-virtual-screen");
-    await app.press("id:settings-virtual-screen");
-    await app.waitFor("id:virtual-screen-page");
-    // `enabled` throws while no view matches: the switch first, then that it takes a press.
-    await app.waitFor("id:virtual-screen");
-    await pressWhenEnabled(app, "id:virtual-screen");
-    await app.waitUntil(() => on);
-    await app.back();
-    await app.waitUntil(() => app.texts().includes("On"));
+    for (const [a, b] of [["Agents", "Permissions"], ["Permissions", "Model Providers"], ["Model Providers", "General"], ["General", "Appearance"], ["Appearance", "Pet"], ["Pet", "Friends"], ["Friends", "Privacy"], ["Privacy", "Privacy Policy"], ["Privacy Policy", "About"]]) expect(at(a)).toBeLessThan(at(b));
+    for (const gone of ["Virtual screen", "Labs", "Calendar"]) expect(texts).not.toContain(gone);
+    expect(app.count("id:settings-agents >> id:settings-permissions")).toBe(1);
+    expect(app.count("id:settings-general >> id:strong-alerts")).toBe(1);
+    expect(app.count("id:settings-general >> id:appearance")).toBe(1);
+    expect(app.requests().some((r) => r.url === "http://desk.test:9877/browser")).toBe(false);
   });
 
   test("Share anonymous usage counts is the computer's switch: off tells it, on again tells it", async () => {
@@ -580,16 +557,6 @@ describe("Virtual screen and Phone use", () => {
     expect(app.shows("id:usage-counts")).toBe(false);
   });
 
-  test("a computer without a virtual screen has no Virtual screen row", async () => {
-    const c = computer({ name: "settings" }, () => null, {
-      network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "POST http://desk.test:9877/browser": json({ virtual_screen: false, virtual_screen_unsupported: true }) },
-    });
-    const app = await open(HARNESS, c.options);
-    await app.waitUntil(() => app.requests().some((r) => r.url === "http://desk.test:9877/browser"));
-    await app.waitFor("text:Model Providers");
-    expect(app.shows("id:settings-virtual-screen")).toBe(false);
-  });
-
   test("Phone use is a row of Permissions, not of Settings, on Android and iOS alike", async () => {
     for (const platform of ["android", "ios"] as const) {
       const c = computer({ name: "settings" }, () => null, { platform, network: { "GET http://desk.test:9877/auth-check": { status: 503 } } });
@@ -604,24 +571,21 @@ describe("In a browser", () => {
   const mac = { enabled: true, state: "ready", summary: "Agents on Studio can use your iPhone." };
   const alertCalls = ["calendar.alertsSetStrong", "calendar.alertsCapabilities", "calendar.alertsOpenSettings", "phone.status", "phone.follow"];
 
-  test("Virtual screen and Labs (Friends, no iPhone use) are offered; no Phone use or Calendar section, and nothing asks the device for them", async () => {
+  test("Friends is offered (no iPhone use); no Phone use or calendar alerts, and nothing asks the device for them", async () => {
     const c = computer({ name: "settings" }, () => null, {
       platform: "web",
       network: {
         "GET http://desk.test:9877/auth-check": { status: 503 },
         "GET http://desk.test:9877/iphone": json({ ...mac, active: { worker: "w1", name: "Codex", since: "" } }),
-        "POST http://desk.test:9877/browser": json({ virtual_screen: true }),
       },
     });
     const handlers: Record<string, unknown> = { ...c.options.host.handlers };
     for (const name of alertCalls) handlers[name] = () => null;
     const app = await open(HARNESS, { ...c.options, host: { ...c.options.host, handlers } });
-    await app.waitFor("id:settings-virtual-screen");
     // Friends lives on the computer, so a browser on it has the switch; iPhone use is the phone's alone.
-    expect(app.shows("id:settings-friends")).toBe(true);
-    expect(app.texts()).toContain("Labs");
+    await app.waitFor("id:settings-friends");
     for (const id of ["settings-phone", "settings-iphone", "strong-alerts", "full-screen-alerts"]) expect(app.shows(`id:${id}`)).toBe(false);
-    expect(app.texts()).not.toContain("Calendar");
+    expect(app.texts()).not.toContain("Strong calendar alerts");
     for (const word of ["Appearance", "Pet", "About", "Privacy Policy", "Support", "Open-source Licenses"]) expect(app.texts()).toContain(word);
     await app.wait(200);
     expect(app.requests().some((r) => r.url.startsWith("http://desk.test:9877/iphone"))).toBe(false);

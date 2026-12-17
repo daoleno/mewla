@@ -229,15 +229,20 @@ export async function checkComputer(server: StoredServer): Promise<ComputerCheck
 export async function revokeThisDevice(server: StoredServer): Promise<boolean> {
   try {
     const identity = await getOrCreateLocalDeviceIdentity();
-    const target = await sha256Hex(identity.deviceId);
-    const response = await signedFetch(server, "DELETE", "/devices", `mewla-device-admin:revoke:DELETE:/devices:sha256=${target}`, {
-      body: { device_id: identity.deviceId },
-      timeoutMs: 3_000,
-    });
-    return response.ok;
+    return await revokeDevice(server, identity.deviceId);
   } catch {
     return false;
   }
+}
+
+/** Asks the computer to forget one of its paired devices (an old pairing of a phone): whether it did. */
+export async function revokeDevice(server: StoredServer, deviceId: string): Promise<boolean> {
+  const target = await sha256Hex(deviceId);
+  const response = await signedFetch(server, "DELETE", "/devices", `mewla-device-admin:revoke:DELETE:/devices:sha256=${target}`, {
+    body: { device_id: deviceId },
+    timeoutMs: 3_000,
+  });
+  return response.ok;
 }
 
 /** A device paired with a computer, as it lists them (GET /devices): a phone, a browser, this Mac's app, a computer. */

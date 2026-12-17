@@ -59,9 +59,9 @@ export function minisDaemon(now = Date.now()): Partial<FakeDaemonState> {
   ];
   return {
     computers: {
-      open_requests: 0, remote_terminal: true,
+      open_requests: 0, remote_terminal: true, system: { os: "darwin" },
       computers: [
-        { daemon_id: MINI_A, name: "Lab-Mini", online: true, open_requests: 1, version: "0.4.76",
+        { daemon_id: MINI_A, name: "Lab-Mini", online: true, open_requests: 1, version: "0.4.76", os: "darwin",
           load: { sampled_at: ago(0), state: "ok", cpu_percent: 3, load1: 1.2, cores: 18, memory_total: 64 * GB, memory_used: 18.5 * GB, disk_total: 926 * GB, disk_free: 236 * GB } },
         { daemon_id: MINI_B, name: "Lab-Mini", online: false, last_seen: ago(180), version: "0.4.70" },
       ],

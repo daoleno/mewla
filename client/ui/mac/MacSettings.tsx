@@ -19,7 +19,6 @@ import { pet } from "../pets/pets";
 import { connection, current } from "../session";
 import { openPage } from "../shell/nav";
 import { openWhatsNew } from "../whatsnew/state";
-import { followVirtualScreen, virtualScreenState } from "../more/screen/VirtualScreen";
 import { chooseUsage, followUsage, usageLockedText, usageState } from "../more/settings/usage";
 import { atLogin, readStartAtLogin, setStartAtLogin } from "./login";
 import { ShortcutRecorder } from "./QuickChatShortcut";
@@ -94,7 +93,6 @@ function Heading(props: { title: string }) {
 
 function General(props: { shortcut: () => string | null }) {
   readStartAtLogin();
-  followVirtualScreen();
   followUsage();
   // A click on the key cap records a new one (§2.5).
   const recording = signal(false);
@@ -110,10 +108,6 @@ function General(props: { shortcut: () => string | null }) {
         <Row title="Appearance" trailing={<View style={{ width: 230 }}><Segmented<Appearance> testID="mac-settings-appearance" accessibilityLabel="Appearance"
           options={[{ key: "system", label: "System" }, { key: "light", label: "Light" }, { key: "dark", label: "Dark" }]} value={appearance()} onChange={chooseAppearance} /></View>} />
       </Section>
-      {/* What the window's own Settings held and this one did not (owner 12-16: one Settings on the Mac). */}
-      <If when={isThisMac(current()) && !virtualScreenState().unsupported}><Section>
-        <Row testID="mac-settings-virtual-screen" title="Virtual screen" value={virtualScreenState().enabled ? "On" : virtualScreenState().enabled === false ? "Off" : undefined} chevron onPress={() => openInWindow({ name: "settings-virtual-screen" })} />
-      </Section></If>
       <If when={usageState().enabled !== null}><Section>
         <SwitchRow testID="mac-settings-usage" title="Share anonymous usage counts" subtitle={usageLockedText(usageState().locked) || usageState().error || undefined}
           checked={usageState().enabled === true} busy={usageState().busy} disabled={usageState().locked !== ""} onChange={chooseUsage} />

@@ -1388,9 +1388,11 @@ describe("Mewla for Mac", () => {
     // The launch's join makes this Mac current; the person goes back to manjaro, as on the gate's Mac.
     await app.waitUntil(() => app.storage()["mewla:v1:current_server_id"] === "s1", { timeout: 15_000 });
     await app.press("id:home-cat");
-    // A computer's row opens its page; Use beside it switches.
-    await app.waitFor("id:computer-s2-use", { timeout: 10_000 });
-    await app.press("id:computer-s2-use");
+    // A computer's row opens its page; Use there switches (owner 12-17: one affordance on the row).
+    await app.waitFor("id:computer-s2", { timeout: 10_000 });
+    await app.press("id:computer-s2");
+    await app.waitFor("id:computer-detail-switch", { timeout: 10_000 });
+    await app.press("id:computer-detail-switch");
     await app.waitUntil(() => app.storage()["mewla:v1:current_server_id"] === "s2", { timeout: 10_000 });
     await app.waitFor("text:manjaro", { timeout: 10_000 });
     await app.press("id:home-cat");

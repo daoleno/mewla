@@ -31,6 +31,9 @@ export interface PairedComputer {
   /** The Session that paired it here, and when (ms); absent when the person did. */
   addedBy?: SessionActor;
   addedAt?: number;
+  /** What it runs, as it said: Go's GOOS ("darwin", "linux", "windows") and a Linux one's os-release ID; absent until said. */
+  os?: string;
+  distro?: string;
 }
 
 /** Another computer's CPU, memory and disk (daemon computers/load.go). */
@@ -65,6 +68,8 @@ export interface ComputersView {
   connection?: ComputerConnection;
   /** The current computer shows its Workers on other computers in their Terminal view (it proxies their pane). */
   remoteTerminal?: boolean;
+  /** What the current computer runs (its mark); absent from an older computer. */
+  system?: { os: string; distro?: string };
 }
 
 const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value.trim() : undefined);
@@ -157,6 +162,8 @@ export function decodeComputers(frame: Record<string, unknown>): ComputersView |
       ...(direction === "inbound" ? { pairedIn: true } : { uses: true }),
       ...(typeof c.allowed === "boolean" ? { allowed: c.allowed } : {}),
       ...(c.added_by && typeof c.added_by === "object" ? { addedBy: c.added_by as SessionActor, addedAt: time(c.added_at) } : {}),
+      ...(str(c.os) ? { os: str(c.os)!.toLowerCase() } : {}),
+      ...(str(c.distro) ? { distro: str(c.distro)!.toLowerCase() } : {}),
     };
     // A computer paired both ways is two entries with one daemon id: one row, both ways (by that id, never by name).
     const twin = one.daemonId ? computers.find((other) => other.daemonId === one.daemonId) : undefined;
@@ -172,7 +179,14 @@ export function decodeComputers(frame: Record<string, unknown>): ComputersView |
     if (!merged.pairedIn) delete merged.pairedIn;
     computers[computers.indexOf(twin)] = merged;
   }
-  return { computers, openRequests: count(frame.open_requests) ?? 0, connection: decodeConnection(frame.connection), ...(frame.remote_terminal === true ? { remoteTerminal: true } : {}) };
+  const system = frame.system && typeof frame.system === "object" ? (frame.system as Record<string, unknown>) : null;
+  return {
+    computers,
+    openRequests: count(frame.open_requests) ?? 0,
+    connection: decodeConnection(frame.connection),
+    ...(frame.remote_terminal === true ? { remoteTerminal: true } : {}),
+    ...(system && str(system.os) ? { system: { os: str(system.os)!.toLowerCase(), ...(str(system.distro) ? { distro: str(system.distro)!.toLowerCase() } : {}) } } : {}),
+  };
 }
 
 /** The paired computer that is this stored one, by its daemon id. */

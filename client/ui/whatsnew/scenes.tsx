@@ -1716,6 +1716,43 @@ function TerminalLight() {
   );
 }
 
+/**
+ * This Mac's devices, one row each (owner 12-17): the same phone paired twice folds into its newer pairing, the old Mac
+ * app's pairing goes with this one, and each row says when it was last active, quietly at its end.
+ */
+function DevicesOneRow() {
+  const twin = loop([{ offset: 0, opacity: 1 }, { offset: 0.34, opacity: 1 }, { offset: 0.44, opacity: 0 }, { offset: 0.94, opacity: 0 }, { offset: 1, opacity: 1 }]);
+  const older = loop([{ offset: 0, opacity: 1 }, { offset: 0.4, opacity: 1 }, { offset: 0.5, opacity: 0 }, { offset: 0.94, opacity: 0 }, { offset: 1, opacity: 1 }]);
+  const earlier = loop(between(0.5, 0.94));
+  const row = (icon: "phone" | "desktop" | "browser", name: string, when: string, style?: Record<string, unknown>) => (
+    <View class="flex-row items-center gap-2.5 px-3 py-2" style={style}>
+      <View class="size-[22px] items-center justify-center rounded-[7px] bg-muted"><Icon name={icon} size={13} tone="ink" /></View>
+      <Text class="flex-1 text-[12px] font-semibold text-foreground">{name}</Text>
+      <Text class="text-[11px] text-muted-foreground">{when}</Text>
+    </View>
+  );
+  return (
+    <View class="w-[256px] gap-1.5">
+      <View class="flex-row items-center justify-between px-2">
+        <Text class="text-[10px] font-semibold text-muted-foreground">Phones and apps</Text>
+        <View class="flex-row items-center gap-0.5 rounded-full bg-card px-2 py-0.5"><Icon name="add" size={10} tone="ink" /><Text class="text-[10px] font-semibold text-foreground">Pair</Text></View>
+      </View>
+      <Card class="border border-border py-1">
+        {row("phone", "Pixel", "4 min ago")}
+        {row("phone", "Pixel", "Dec 8", twin)}
+        {row("desktop", "Mewla for Mac", "Dec 13", older)}
+        <View class="relative">
+          {row("browser", "Chrome", "2 days ago")}
+          <View class="absolute inset-0 flex-row items-center justify-between bg-card px-3" style={earlier}>
+            <Text class="text-[12px] text-foreground">Earlier</Text>
+            <Text class="text-[11px] text-muted-foreground">2</Text>
+          </View>
+        </View>
+      </Card>
+    </View>
+  );
+}
+
 const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "chat-card": ChatCard,
   "update-restart": UpdateRestart,
@@ -1761,6 +1798,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "icon-motion": IconMotion,
   "mac-settings": MacSettings,
   "side-swipe": SideSwipe,
+  "devices-one-row": DevicesOneRow,
 };
 
 /** Whether this app draws the scene (release notes name one; a test holds every bundled name to this). */

@@ -3,7 +3,6 @@ import { Button, Tooltip } from "nsh/base";
 import { screenRoute } from "../../core/screen/float";
 import { Icon, type IconName } from "../kit/Icon";
 import { macLightsRow } from "../mac/local";
-import { openMacSettings } from "../mac/MacSettings";
 import { MaterialTint } from "../mac/materials";
 import { brainTurn, tray } from "../tray/state";
 import { brain } from "../session";
@@ -13,7 +12,9 @@ import { goHome, openPage, shown } from "./nav";
 /**
  * Mewla for Mac's places (owner 12-16, the Mac redesign's option 1): Brain, All Sessions, Calendar, Screen and Settings
  * have one home each, the dock under the left pane and the foot of the rail when the pane is folded, never behind the
- * cat. Settings is the ⌘, window. A place's button has the pressed well while its page is the one shown.
+ * cat. Settings is the computer page, the cat's (owner 12-17: the button a desktop person sees goes where the cat
+ * does, the page with Computers, whichever computer is in use); its own Settings row opens the ⌘, window. A place's
+ * button has the pressed well while its page is the one shown.
  */
 type Place = { key: string; icon: IconName; label: string; open: () => void };
 
@@ -22,22 +23,26 @@ const PLACES: readonly Place[] = [
   { key: "all", icon: "sessions", label: "All Sessions", open: () => openPage({ name: "allSessions" }) },
   { key: "calendar", icon: "calendar", label: "Calendar", open: () => openPage({ name: "calendar" }) },
   { key: "screen", icon: "desktop", label: "Screen", open: () => openPage(screenRoute(null)) },
-  { key: "settings", icon: "settings", label: "Settings", open: () => openMacSettings() },
+  { key: "settings", icon: "settings", label: "Settings", open: () => openPage({ name: "computer" }) },
 ];
 
 function TipText(props: { text: string }) {
   return <Tooltip class="rounded-md border border-border bg-popover px-2 py-1 shadow-float"><Text class="text-caption text-foreground">{props.text}</Text></Tooltip>;
 }
 
-/** A 28 toolbar button with its glyph, its well while its page shows, and its name in the tooltip. */
+/**
+ * A 28 toolbar button with its glyph, its well while its page shows, and its name in the tooltip. The well is filled
+ * in ink with the glyph in the canvas colour, the app's chosen chip (owner 12-17: the light `accent` well, #EDEDEE on
+ * the pane's #F2F3F5 material, could not be seen); about 16:1 against the pane in light and dark, past WCAG's 3:1.
+ */
 function PlaceButton(props: { place: Place; on: () => boolean; dot?: () => boolean }) {
   return (
     <Button testID={`mac-place-${props.place.key}`} accessibilityLabel={props.place.label} selected={props.on()} onPress={props.place.open}
       tooltip={<TipText text={props.place.label} />}
       class={`group size-[30px] items-center justify-center overflow-hidden rounded-md ${props.on() ? "" : "hover:bg-accent active:bg-accent"} focus-visible:ring-2 focus-visible:ring-ring`}>
-      <If when={props.on()}><View testID="selected-well" class="absolute inset-0 bg-accent" /></If>
-      <Icon name={props.place.icon} size={17} tone={props.on() ? "ink" : "soft"} />
-      <If when={props.dot?.()}><View testID={`mac-place-${props.place.key}-dot`} class="absolute right-[5px] top-[5px] size-1.5 rounded-full bg-foreground" /></If>
+      <If when={props.on()}><View testID="selected-well" class="absolute inset-0 bg-primary" /></If>
+      <Icon name={props.place.icon} size={17} tone={props.on() ? "canvas" : "soft"} />
+      <If when={props.dot?.()}><View testID={`mac-place-${props.place.key}-dot`} class={`absolute right-[5px] top-[5px] size-1.5 rounded-full ${props.on() ? "bg-primary-foreground" : "bg-foreground"}`} /></If>
     </Button>
   );
 }
@@ -45,6 +50,7 @@ function PlaceButton(props: { place: Place; on: () => boolean; dot?: () => boole
 /** A place is the page shown; Brain is too while its own terminal is in front (its Session's row is no row of the pane). */
 function onPlace(key: string, selected: string | null): boolean {
   if (key === "brain") return selected === "brain" || (Boolean(brain()?.host_worker?.id) && selected === `session:${brain()?.host_worker?.id}`);
+  if (key === "settings") return selected === "computer";
   return selected === key;
 }
 
@@ -104,7 +110,7 @@ export function MacRail() {
   const selected = () => {
     const page = shown()[1] as { name?: string } | undefined;
     if (!page) return "brain";
-    return page.name === "allSessions" ? "all" : page.name === "calendar" ? "calendar" : page.name === "screen" ? "screen" : null;
+    return page.name === "allSessions" ? "all" : page.name === "calendar" ? "calendar" : page.name === "screen" ? "screen" : page.name === "computer" ? "settings" : null;
   };
   return (
     <View testID="mac-rail" role="navigation" accessibilityLabel="Places" class="h-full items-center border-r-[0.5px] border-border"

@@ -100,28 +100,15 @@ describe("Screen: setup", () => {
     await app.waitUntil(() => opened(app).length > 0, { timeout: 8_000 });
   });
 
-  test("a Linux computer without a screen offers the virtual screen, which it keeps", async () => {
+  test("a Linux computer without a screen of its own has no switch to offer (owner 12-17: agents always get their screen); its agents' displays show once it lists them", async () => {
     const app = await open(HARNESS, options({
       [`GET ${SCREEN}`]: json({ ...base, supported: false, platform: "linux", ready: false }),
-      "POST http://desk.test:9877/browser": json({ virtual_screen: false }),
-    }));
-    await app.waitFor("id:virtual-screen");
-    await pressWhenEnabled(app, "id:virtual-screen");
-    await app.waitUntil(() => app.requests().filter((r) => r.url === "http://desk.test:9877/browser").length === 2);
-    const last = app.requests().filter((r) => r.url === "http://desk.test:9877/browser").at(-1)!;
-    expect(JSON.parse(String(last.body))).toEqual({ action: "settings", enabled: true });
-  });
-
-  test("turning the virtual screen on shows the agents' displays at once", async () => {
-    const app = await open(HARNESS, options({
-      [`GET ${SCREEN}`]: json({ ...base, supported: false, platform: "linux", ready: false }),
-      "POST http://desk.test:9877/browser": (request) => json({ virtual_screen: JSON.parse(String(request.body)).enabled === true }),
       [`GET ${DISPLAY}`]: json({ displays: [], available: true, video: "webrtc" }),
     }));
-    // `enabled` throws while no view matches: the switch first, then that it takes a press.
-    await app.waitFor("id:virtual-screen");
-    await pressWhenEnabled(app, "id:virtual-screen");
-    await app.waitFor("text:Nothing on screen");
+    await app.waitFor("id:screen-page");
+    await app.wait(300);
+    expect(app.shows("id:virtual-screen")).toBe(false);
+    expect(app.requests().some((r) => r.url === "http://desk.test:9877/browser")).toBe(false);
   });
 });
 

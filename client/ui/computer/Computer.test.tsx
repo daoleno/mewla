@@ -130,13 +130,16 @@ describe("The computer page", () => {
     expect(app.value("id:computer-name")).toBe("Desk");
   });
 
-  test("Use on another computer's row switches to it in one tap, and the stack returns to home", async () => {
+  test("another computer's row has one affordance, its page (owner 12-17: no Use beside the chevron); Use there switches and the stack returns to home", async () => {
     const app = await open(HARNESS, setup({ servers: [studio] }, {
       storage: { "mewla:v3:servers": JSON.stringify([desk, studio]) },
       network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://studio.test:9877/auth-check": { status: 503 } },
     }));
-    await app.waitFor("id:computer-s2-use");
-    await app.press("id:computer-s2-use");
+    await app.waitFor("id:computer-s2");
+    expect(app.shows("id:computer-s2-use")).toBe(false);
+    await app.press("id:computer-s2");
+    await app.waitFor("id:computer-detail-switch");
+    await app.press("id:computer-detail-switch");
     await app.waitFor("id:home-stub");
     expect(app.shows("id:computer-page")).toBe(false);
   });

@@ -18,7 +18,6 @@ import { brain, workers } from "../../session";
 import { workSurface } from "../../work/state";
 import { openPlace } from "../Shell";
 import { isMacApp } from "../../mac/local";
-import { openMacSettings } from "../../mac/MacSettings";
 import { PairPhoneDialog } from "../../mac/PairPhone";
 import { goHome, inspectorEnlarged, openBrainTerminal, openPage, restoreInspector } from "../nav";
 import { ShortcutKey, shortcutHint } from "../ShortcutKey";
@@ -38,8 +37,8 @@ const mod = () => modKeyLabel(keymap.label("mod+k").includes("⌘"));
 export function runDesktopCommand(action: PaletteAction | DesktopCommand) {
   paletteOpen.set(false);
   switch (action.kind) {
-    // Mewla for Mac has one Settings, the ⌘, window (owner 12-16): G then , and the palette open it too.
-    case "go": return isMacApp() && action.key === "settings" ? openMacSettings() : openPlace({ key: action.key } as Parameters<typeof openPlace>[0]);
+    // Mewla for Mac's Settings place is the computer page, as its dock's Settings button (owner 12-17); ⌘, is the window.
+    case "go": return isMacApp() && action.key === "settings" ? openPage({ name: "computer" }) : openPlace({ key: action.key } as Parameters<typeof openPlace>[0]);
     case "palette": return paletteOpen.set(true);
     case "shortcuts": return shortcutsOpen.set(true);
     case "new-session": return newSessionOpen.set(true);

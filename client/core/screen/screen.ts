@@ -470,11 +470,3 @@ export class ScreenConnection {
   }
 }
 
-/** Whether this computer's Workers get a browser on its virtual screen (Linux). */
-export async function virtualScreen(server: StoredServer, enabled?: boolean): Promise<{ enabled: boolean; unsupported: boolean }> {
-  const response = await signedFetch(server, "POST", "/browser", "mewla-browser", { body: enabled === undefined ? { action: "settings" } : { action: "settings", enabled }, timeoutMs: 20_000 });
-  const { result, body } = await readAnswer(response);
-  if (!response.ok || !result) throw new ScreenRequestError((typeof result?.error === "string" && result.error) || body.trim().slice(0, 300) || "Browser request failed", response.status);
-  if (typeof result.virtual_screen !== "boolean") throw new Error("Browser request failed");
-  return { enabled: result.virtual_screen, unsupported: result.virtual_screen_unsupported === true };
-}

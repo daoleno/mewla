@@ -37,7 +37,6 @@ import { withoutSessionId } from "../../../core/sessions/listRow";
 import { isMacApp } from "../../mac/local";
 import { openPermissions } from "../../permissions/jump";
 import { itemNames, type PermissionItem } from "../../../core/permissions/items";
-import { VirtualScreenSwitch, virtualScreenOn } from "./VirtualScreen";
 
 /** How often Screen on a computer with a screen of its own looks for agents' browser windows (a Mac's agent display). */
 const WINDOWS_POLL_MS = 3_000;
@@ -266,7 +265,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
   const linuxDisplays = () => {
     const s = status();
     const target = server();
-    return !!s && !!target && s.platform === "linux" && (!!s.agent_displays || virtualScreenOn(target.id));
+    return !!s && !!target && s.platform === "linux" && !!s.agent_displays;
   };
   /**
    * The agents' browser windows on a Mac's agent display, listed one by one as Linux's displays are: while there are
@@ -523,9 +522,9 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
     );
   };
 
-  type SetupKind = "virtual" | "unsupported" | "disabled" | "approve" | "permissions";
+  type SetupKind = "unsupported" | "disabled" | "approve" | "permissions";
   const setupKind = (s: ScreenStatus): SetupKind =>
-    !s.supported && s.platform === "linux" ? "virtual" : !s.supported ? "unsupported" : s.disabled ? "disabled" : !s.approved ? "approve" : "permissions";
+    !s.supported ? "unsupported" : s.disabled ? "disabled" : !s.approved ? "approve" : "permissions";
   const view = computed(
     () => {
       const target = server();
@@ -820,14 +819,12 @@ function LocalCard(props: { agents: ScreenAgent[]; busy: boolean; iphone: JSX.El
  */
 function Setup(props: {
   status: ScreenStatus;
-  kind: "virtual" | "unsupported" | "disabled" | "approve" | "permissions";
+  kind: "unsupported" | "disabled" | "approve" | "permissions";
   name: string;
   reason: string;
   onCheck: () => void;
   onChooseComputer: () => void;
 }) {
-  // No screen to share, but its agents' browsers can have one: the switch is the way in.
-  if (props.kind === "virtual") return <View class="w-full max-w-[440px]"><VirtualScreenSwitch /></View>;
   if (props.kind === "unsupported") {
     // A browser cannot choose another computer: it is served by this one.
     const unsupported = () => unsupportedScreen(props.status, platform.os !== "web");

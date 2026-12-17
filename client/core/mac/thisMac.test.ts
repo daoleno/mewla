@@ -6,38 +6,62 @@ const now = new Date(2026, 10, 20, 14, 5);
 const at = (d: number, h: number, m = 0) => new Date(2026, 10, d, h, m).toISOString();
 
 describe("This Mac's phones and browsers", () => {
-  test("last seen first; not the other computers, not this app", () => {
+  test("last active first, in quiet relative words; not the other computers, not this app", () => {
     const rows = phonesAndBrowsers([
       { id: "mac-app", name: "Mewla for Mac", added_at: at(20, 9), last_seen_at: at(20, 14, 4), app_platform: "desktop" },
       { id: "pixel", name: "Pixel 9", added_at: at(1, 9), last_seen_at: at(20, 14, 3), app_platform: "android" },
       { id: "home", name: "home-server", kind: "computer", added_at: at(1, 9), last_seen_at: at(20, 14, 4) },
+      { id: "tab", name: "Tablet", added_at: at(1, 9), last_seen_at: at(20, 11, 50), app_platform: "android" },
       { id: "chrome", name: "Chrome", added_at: at(1, 9), last_seen_at: at(12, 9), app_platform: "web" },
       { id: "iphone", name: "iPhone", added_at: at(1, 9), last_seen_at: at(19, 21), app_platform: "ios" },
+      { id: "ipad", name: "iPad", added_at: at(1, 9), last_seen_at: at(16, 21), app_platform: "ios" },
     ], "mac-app", now);
-    expect(rows.map((row) => [row.name, row.icon, row.seen])).toEqual([
-      ["Pixel 9", "phone", "Just now"],
-      ["iPhone", "phone", "Yesterday"],
-      ["Chrome", "browser", "Nov 12"],
+    expect(rows.map((row) => [row.name, row.icon, row.seen, row.recent])).toEqual([
+      ["Pixel 9", "phone", "Just now", true],
+      ["Tablet", "phone", "2 h ago", true],
+      ["iPhone", "phone", "17 h ago", true],
+      ["iPad", "phone", "4 days ago", true],
+      ["Chrome", "browser", "Nov 12", false],
     ]);
+    // A row says nothing under its name unless it must: what it is and its pairing are its detail.
+    expect(rows.map((row) => row.twin + row.by)).toEqual(["", "", "", "", ""]);
+    expect(rows[0].kind).toBe("Android");
+    expect(rows[0].paired).toBe("Paired Nov 1");
   });
-  // Two "测试手机" and two "Mewla Web (Test)", one of them with a phone's icon (no platform).
-  test("two of one name are told apart by what they are and when each was paired; old ones are marked, never dropped", () => {
+  // The owner's This Mac, 12-17 (shape only): the phone reinstalled (a new key; the old one answered 2.5 h more), this
+  // app moved to a new id (its old pairing stopped a minute before), two browsers used side by side.
+  test("one device, one row: an older pairing it replaced folds in; this app's own old pairing goes with it", () => {
     const rows = phonesAndBrowsers([
-      { id: "p1", name: "测试手机", added_at: at(8, 9), last_seen_at: at(20, 14, 3), app_platform: "android", app_version: "0.4.75" },
-      { id: "p2", name: "测试手机", added_at: new Date(2026, 9, 2).toISOString(), last_seen_at: at(8, 9), app_platform: "android", app_version: "0.4.60" },
-      { id: "w1", name: "Mewla Web (Test)", added_at: at(5, 9), last_seen_at: at(5, 9), app_platform: "web" },
-      { id: "w2", name: "Mewla Web (Test)", added_at: new Date(2026, 9, 16).toISOString(), last_seen_at: new Date(2026, 9, 16).toISOString() },
-      { id: "solo", name: "Pixel", added_at: at(1, 9), last_seen_at: at(20, 13), app_platform: "android" },
+      { id: "phone-old", name: "测试手机", added_at: new Date(2026, 9, 15).toISOString(), last_seen_at: at(8, 7, 43), app_platform: "android", app_version: "0.4.58" },
+      { id: "phone-new", name: "测试手机", added_at: at(8, 5, 4), last_seen_at: at(20, 14), app_platform: "android", app_version: "0.4.81" },
+      { id: "mac-old", name: "Mewla for Mac", added_at: at(1, 3), last_seen_at: at(13, 14, 21), app_platform: "desktop", app_version: "0.4.72" },
+      { id: "mac-app", name: "Mewla for Mac", added_at: at(13, 14, 22), last_seen_at: at(20, 14, 4), app_platform: "desktop", app_version: "0.4.87" },
+      { id: "web-a", name: "Mewla Web (Test)", added_at: at(5, 6, 18), last_seen_at: at(18, 9), app_platform: "web", app_version: "0.4.51" },
+      { id: "web-b", name: "Mewla Web (Test)", added_at: at(5, 6, 26), last_seen_at: at(6, 1) },
     ], "mac-app", now);
-    expect(rows.map((row) => [row.name, row.detail, row.recent])).toEqual([
-      ["测试手机", "Android · Mewla 0.4.75 · paired Nov 8", true],
-      ["Pixel", "Android", true],
-      ["测试手机", "Android · Mewla 0.4.60 · paired Oct 2", true],
-      ["Mewla Web (Test)", "Browser · paired Nov 5", false],
-      ["Mewla Web (Test)", "paired Oct 16", false],
+    expect(rows.map((row) => [row.id, row.name, row.recent])).toEqual([
+      ["phone-new", "测试手机", true],
+      ["web-a", "Mewla Web (Test)", true],
+      ["web-b", "Mewla Web (Test)", false],
     ]);
-    // Its platform is unknown: not a phone's icon.
-    expect(rows.at(-1)!.icon).toBe("link");
+    expect(rows[0].earlier).toEqual([{ id: "phone-old", words: "Mewla 0.4.58 · Oct 15 – Nov 8" }]);
+    expect(rows[0].twin).toBe("");
+    // Two used side by side stay two, told apart (paired the same day: by the start of their ids).
+    expect(rows.slice(1).map((row) => [row.twin, row.earlier.length])).toEqual([["ID weba", 0], ["ID webb", 0]]);
+  });
+  test("the fold is undone by the person (kept apart) and by the device itself (seen again later)", () => {
+    const devices = [
+      { id: "old", name: "Pixel", added_at: at(1, 9), last_seen_at: at(10, 9), app_platform: "android" },
+      { id: "new", name: "Pixel", added_at: at(10, 8), last_seen_at: at(20, 14), app_platform: "android" },
+    ];
+    expect(phonesAndBrowsers(devices, "me", now).map((row) => [row.id, row.earlier.length, row.apart])).toEqual([["new", 1, false]]);
+    const apart = phonesAndBrowsers(devices, "me", now, new Set(["old"]));
+    expect(apart.map((row) => [row.id, row.twin, row.apart])).toEqual([["new", "Paired Nov 10", false], ["old", "Paired Nov 1", true]]);
+    // The old one answered after the new one was paired, beyond a handover: two devices.
+    const both = phonesAndBrowsers([{ ...devices[0], last_seen_at: at(20, 13) }, devices[1]], "me", now);
+    expect(both.map((row) => row.id)).toEqual(["new", "old"]);
+    // Another platform of the same name is another device.
+    expect(phonesAndBrowsers([{ ...devices[0], app_platform: "ios" }, devices[1]], "me", now)).toHaveLength(2);
   });
   test("a device a Session paired says which Session and when; one the person paired says nothing", () => {
     const rows = phonesAndBrowsers([
@@ -45,25 +69,28 @@ describe("This Mac's phones and browsers", () => {
       { id: "b", name: "Pixel", added_at: at(1, 9), last_seen_at: at(20, 13), app_platform: "android" },
       { id: "c", name: "Old test", added_at: at(19, 9), last_seen_at: at(19, 10), app_platform: "android", paired_by: { session: "mh-2" } },
     ], "mac-app", now);
-    expect(rows.map((row) => [row.name, row.detail])).toEqual([
-      ["Test phone", "Android · paired by codex Just now"],
-      ["Pixel", "Android"],
-      ["Old test", "Android · paired by mh-2 Yesterday"],
+    expect(rows.map((row) => [row.name, row.by])).toEqual([
+      ["Test phone", "Paired by codex Just now"],
+      ["Pixel", ""],
+      ["Old test", "Paired by mh-2 Yesterday"],
     ]);
   });
-  test("a computer a Session paired says which Session and when; a removed computer is not a removed phone", () => {
+  test("a computer's words ask only what needs the person, and say a Session's pairing; a removed computer is not a removed phone", () => {
     const addedAt = new Date(2026, 10, 20, 14, 2).getTime();
-    expect(thisMacComputerWords({ pairedIn: true, allowed: true, addedBy: { session: "mh-1", name: "codex" }, addedAt }, now).words).toBe("Runs Workers here · Paired by codex Just now");
-    expect(thisMacComputerWords({ uses: true }, now).words).toBe("This Mac uses it");
+    expect(thisMacComputerWords({ pairedIn: true, allowed: true, addedBy: { session: "mh-1", name: "codex" }, addedAt }, now).words).toBe("Paired by codex Just now");
+    expect(thisMacComputerWords({ pairedIn: true, allowed: true }, now)).toEqual({ words: "", waiting: false });
+    expect(thisMacComputerWords({ pairedIn: true, allowed: false }, now)).toEqual({ words: "Waiting for your yes", waiting: true });
     expect(removedDevices([{ id: "c", name: "mini", kind: "computer", removed_at: at(20, 14, 1), removed_by: { session: "mh-1" } }], now)).toEqual([]);
   });
   test("a device a Session removed says which Session and when, latest first", () => {
     expect(removedDevices([
       { id: "x", name: "Old", removed_at: at(19, 9), removed_by: { session: "mh-1", name: "codex" } },
       { id: "y", name: "", removed_at: at(20, 14, 1), removed_by: { session: "mh-2", name: "claude" } },
+      { id: "z", name: "Gone", removed_at: at(2, 9), removed_by: { session: "mh-2", name: "claude" } },
     ], now)).toEqual([
-      { id: "y", name: "Device", detail: "removed by claude", seen: "Just now" },
-      { id: "x", name: "Old", detail: "removed by codex", seen: "Yesterday" },
+      { id: "y", name: "Device", detail: "removed by claude", seen: "Just now", recent: true },
+      { id: "x", name: "Old", detail: "removed by codex", seen: "Yesterday", recent: true },
+      { id: "z", name: "Gone", detail: "removed by claude", seen: "Nov 2", recent: false },
     ]);
   });
   test("two of one name paired the same day are told apart by the start of their ids; a unique name gets none", () => {
@@ -72,10 +99,10 @@ describe("This Mac's phones and browsers", () => {
       { id: "f9e8d7c6-0000-4000-8000-000000000002", name: "Pixel", added_at: at(8, 15), last_seen_at: at(20, 13), app_platform: "android", app_version: "0.4.76" },
       { id: "0011aabb-0000-4000-8000-000000000003", name: "iPad", added_at: at(8, 9), last_seen_at: at(20, 12), app_platform: "ios" },
     ], "mac-app", now);
-    expect(rows.map((row) => row.detail)).toEqual([
-      "Android · Mewla 0.4.76 · paired Nov 8 · ID a1b2c3",
-      "Android · Mewla 0.4.76 · paired Nov 8 · ID f9e8d7",
-      "iPhone",
+    expect(rows.map((row) => [row.twin, row.kind])).toEqual([
+      ["ID a1b2c3", "Android · Mewla 0.4.76"],
+      ["ID f9e8d7", "Android · Mewla 0.4.76"],
+      ["", "iPhone"],
     ]);
   });
   test("earlier today is the time", () => {

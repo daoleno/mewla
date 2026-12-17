@@ -68,13 +68,24 @@ on opens **Settings → Permissions** at that permission.
 - The daemon is a login item (**Settings → General → Start at login**).
   Quitting the app leaves it, your Sessions and Workers running.
 - **This Mac** is always one of the app's computers, with no pairing step. If
-  its daemon is not running, This Mac says so and why. Its page has two
-  groups, each with **Pair** beside its title: **Phones and apps** (the
-  phones, browsers and other Mewla apps paired with it; two of one name each
-  say what they are and when they were paired; ones not seen for two weeks
-  are under **Earlier**, never removed), then **Computers**. Each computer
-  says **This Mac uses it**, **Runs Workers here** or **Waiting for your
-  yes**, with **Open**, which opens **Permissions** at that computer's switch.
+  its daemon is not running, This Mac says so and why. **Settings** at the
+  foot of the left pane opens this page, as the cat does, whichever computer
+  is in use; its own **Settings** row (and ⌘,) opens the app's settings
+  window. The page has two groups, each with a **+ Pair** button beside its
+  title:
+  - **Phones and apps**: one row per phone, browser or other Mewla app, with
+    when it was last active ("12 min ago"). A device paired again (the app
+    reinstalled, this Mac's app moved to a new id) is one row: its older
+    pairing folds into it when it stopped about when the new one was paired.
+    Click a row for what it is, its version, when it was paired and its
+    earlier pairings, each with **Remove**; **Show apart** undoes the fold and
+    **Show as one** brings it back. Devices not active this week are under
+    **Earlier**, never removed.
+  - **Computers**: each row opens that computer's page (**Use** is there),
+    with the mark of what it runs: Apple for a Mac, its distribution's for
+    Linux (Tux when Mewla doesn't know it), Windows' for Windows. One that
+    paired in and waits says **Waiting for your yes**, with **Open**, which
+    opens **Permissions** at that computer's switch.
   The **Permissions** row at the bottom says "1 waiting" while one waits.
 - The `mewla` [command](cli.md) is linked into `~/.local/bin/mewla`.
 - The daemon's keys are in your login Keychain under `ai.mewla` (`com.daoleno.mewla` before Mewla for Mac moved to

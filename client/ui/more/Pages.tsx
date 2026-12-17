@@ -10,7 +10,6 @@ import { restorePet } from "../pets/pets";
 import { Resources } from "./resources/Resources";
 import { PhonePage } from "../phone/PhonePage";
 import { ScreenPage } from "./screen/Screen";
-import { VirtualScreenPage } from "./screen/VirtualScreen";
 import type { MorePage, PageNav } from "./routes";
 import { Computer } from "./settings/Computer";
 import { PermissionsPage } from "../permissions/PermissionsPage";
@@ -53,7 +52,6 @@ export function MorePageView(props: { route: MorePage; nav: PageNav; onPair: () 
       return <FriendsPageView route={route} nav={props.nav} />;
     case "settings-iphone": return <IPhone />;
     case "settings-phone": return <PhonePage />;
-    case "settings-virtual-screen": return <VirtualScreenPage />;
     case "settings-pet": return <PetPage />;
     case "settings-licenses": return <Licenses nav={props.nav} />;
     case "settings-license": return <License id={route.id} nav={props.nav} />;

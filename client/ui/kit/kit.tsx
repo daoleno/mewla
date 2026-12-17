@@ -263,20 +263,21 @@ export function RankedRow(props: { title: string; subtitle?: string; subtitleOne
  * `label` puts a SectionLabel (icon, name, count) in place of the plain one; `sheet` draws the group on a sheet's surface.
  */
 export function Section(props: { title?: string; detail?: JSX.Element; footer?: string; testID?: string; label?: JSX.Element; sheet?: boolean; flush?: boolean; children?: JSX.Element }) {
-  // Mewla for Mac: groups 12 apart, radius 14 (RESULT-DESIGN-PAIRS #8).
-  const size = dense({ phone: { gap: "mt-6", radius: "rounded-(--radius-group)" }, window: { gap: "mt-3", radius: "rounded-(--radius-control)" } });
+  // Mewla for Mac: groups 12 apart, radius 14 (RESULT-DESIGN-PAIRS #8); the label and footnote start where the rows'
+  // content does, 14 in (owner 12-17: one left edge, not the phone's 16 over 14 rows).
+  const size = dense({ phone: { gap: "mt-6", radius: "rounded-(--radius-group)", inset: "px-4" }, window: { gap: "mt-3", radius: "rounded-(--radius-control)", inset: "px-[14px]" } });
   return (
     // Flush: right under what is above it, with no gap of its own (Calendar's Today card under its headline).
     <View class={props.label || props.flush ? "" : size.gap} testID={props.testID}>
       {props.label ?? null}
-      <If when={!props.label && (props.title || props.detail)}><View class="mb-2 min-h-[18px] flex-row items-center justify-between px-4">
+      <If when={!props.label && (props.title || props.detail)}><View class={`mb-2 min-h-[18px] flex-row items-center justify-between ${size.inset}`}>
           <Caption role="header" inRow text={props.title ?? ""} />
           {props.detail ?? null}
         </View></If>
       <View class={`overflow-hidden ${size.radius} ${props.sheet ? "bg-sheet-surface" : "bg-card"}`}>
         <View class="-mb-px">{props.children}</View>
       </View>
-      <If when={props.footer}>{(footer) => <View class="mt-2 px-4"><Text class="text-caption text-muted-foreground">{footer()}</Text></View>}</If>
+      <If when={props.footer}>{(footer) => <View class={`mt-2 ${size.inset}`}><Text class="text-caption text-muted-foreground">{footer()}</Text></View>}</If>
     </View>
   );
 }

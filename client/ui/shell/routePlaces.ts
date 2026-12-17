@@ -26,7 +26,7 @@ function placePageOf(route: Route): PlacePage | null {
     case "extensions-agent": return { name: route.name, scope: route.scope, ...(route.project ? { project: route.project } : {}) };
     case "workFile": return { name: route.name, id: route.id };
     case "settings-providers": case "settings-agents": case "settings-friends": case "settings-iphone": case "settings-phone":
-    case "settings-virtual-screen": case "settings-pet": case "settings-licenses":
+    case "settings-pet": case "settings-licenses":
     case "friends-drafts": case "friends-notifications": case "friends-bookmarks": case "friends-blocked":
       return { name: route.name };
     default: return null;

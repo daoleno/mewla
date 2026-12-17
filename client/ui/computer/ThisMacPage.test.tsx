@@ -10,7 +10,7 @@ const pairing = { expires_at: "2099-01-01T00:00:00Z", daemon_id: "a".repeat(64),
 const json = (body: unknown) => ({ status: 200, body: JSON.stringify(body), headers: { "content-type": "application/json" } });
 
 describe("This Mac", () => {
-  test("Phones and apps with Pair beside the title, told apart, older ones folded not dropped, then Computers, each saying how it works with this Mac", async () => {
+  test("Phones and apps: one row a device (a reinstall folded in, its undo kept), last active in quiet words, Pair a button beside the title, last week's ones under Earlier; then Computers, each with its system's mark", async () => {
     const host = phoneHost(minisDaemon(), { "app.pairing": () => pairing });
     const app = await open(APP, {
       platform: "macos", width: 1280, height: 800, storage: paired, host,
@@ -18,6 +18,7 @@ describe("This Mac", () => {
         "GET http://127.0.0.1:1/devices": () => json(minisDevices()),
         "GET http://127.0.0.1:1/daemon-update": () => json(minisUpdate),
         "GET http://127.0.0.1:1/agent-use": () => json(minisAgentUse),
+        "DELETE http://127.0.0.1:1/devices": () => json({}),
       },
     });
     await app.waitFor("id:composer", { timeout: 15_000 });
@@ -26,26 +27,41 @@ describe("This Mac", () => {
     await app.waitFor("id:device-phone-new", { timeout: 10_000 });
     expect(app.texts()).toContain("Phones and apps");
     expect(app.count("id:this-mac-devices >> id:pair-phone-row")).toBe(1);
-    // Two of one name: each says what it is and when it was paired.
-    expect(app.texts().filter((t) => t === "测试手机")).toHaveLength(2);
-    expect(app.texts().some((t) => t.startsWith("Android · Mewla 0.4.76 · paired"))).toBe(true);
-    expect(app.texts().some((t) => t.startsWith("Android · Mewla 0.4.60 · paired"))).toBe(true);
+    // The reinstalled phone is one row, nothing under its name; its time says last active, quietly.
+    expect(app.texts().filter((t) => t === "测试手机")).toHaveLength(1);
+    expect(app.shows("id:device-phone-old")).toBe(false);
     expect(app.texts()).toContain("Just now");
-    // A phone a Session paired, and one a Session removed, say which Session; the others say nothing of it.
-    expect(app.texts().some((t) => t.startsWith("Android · Mewla 0.4.86 · paired by Mac screenshots"))).toBe(true);
+    expect(app.texts().some((t) => t.startsWith("Android"))).toBe(false);
+    // A Mac app is drawn as a Mac; a Session's pairing and removal say which Session.
+    expect(app.count("id:device-mac-old >> id:system-mark-apple")).toBe(1);
+    expect(app.texts().some((t) => t.startsWith("Paired by Mac screenshots"))).toBe(true);
     expect(app.texts()).toContain("removed by Mac screenshots");
-    expect(app.texts().filter((t) => t.includes(" by ")).length).toBe(2);
-    // Not seen in two weeks: under Earlier, one tap away.
-    expect(app.texts()).toContain("Earlier · 3");
-    expect(app.shows("id:device-web-old")).toBe(false);
+    // Opened, the row says what it is, its earlier pairing (Remove) and the fold's undo.
+    await app.press("id:device-phone-new");
+    await app.waitFor("id:device-phone-new-detail");
+    expect(app.texts().some((t) => t.startsWith("Android · Mewla 0.4.76 · Paired"))).toBe(true);
+    expect(app.texts().some((t) => t.startsWith("Earlier pairing · Mewla 0.4.60"))).toBe(true);
+    await app.press("id:device-phone-new-apart");
+    await app.waitFor("id:device-phone-old");
+    await app.press("id:device-phone-old");
+    await app.press("id:device-phone-old-together");
+    await app.waitUntil(() => !app.shows("id:device-phone-old"));
+    // Remove an earlier pairing: asked first, then forgotten on this Mac.
+    app.onDialog((dialog) => (dialog.title?.startsWith("Remove the earlier pairing") ? "Remove" : null));
+    await app.press("id:device-phone-old-remove");
+    await app.waitUntil(() => app.requests().some((r) => r.method === "DELETE" && r.url === "http://127.0.0.1:1/devices"));
+    // Not active this week: under Earlier (the old browser folded into its newer pairing), one tap away.
+    expect(app.texts()).toContain("Earlier");
+    expect(app.shows("id:device-web-new")).toBe(false);
     await app.press("id:devices-earlier");
-    await app.waitFor("id:device-web-old");
-    // The computers are their own group, Pair beside its title, each one row to its page, saying which way it works
-    // with this Mac (an older Mewla names no direction: what it lists, this Mac uses).
+    await app.waitFor("id:device-web-new");
+    expect(app.shows("id:device-web-old")).toBe(false);
+    // Computers: Pair beside the title; each row one way in (its page), no Use; a mini that said it runs macOS has the
+    // Mac's mark, the older one its glyph; no explanatory line.
     expect(app.texts()).toContain("Computers");
     expect(app.count("id:computers >> id:pair-another")).toBe(1);
-    expect(app.shows(`id:peer-${MINI_A}`)).toBe(true);
-    expect(app.texts().some((t) => t.includes("This Mac uses it · Online"))).toBe(true);
+    expect(app.count(`id:peer-${MINI_A} >> id:system-mark-apple`)).toBe(1);
+    expect(app.texts().some((t) => t.includes("This Mac uses it") || t.includes("Runs Workers here"))).toBe(false);
     // Its failed 0.4.74 is behind it: no row. What is off is one row with Open (Permissions), never a bare "Fix".
     await app.waitFor("id:fix-permissions", { timeout: 10_000 });
     expect(app.texts().some((t) => t.includes("0.4.74"))).toBe(false);
@@ -53,4 +69,17 @@ describe("This Mac", () => {
     expect(app.texts()).toContain("Open");
     expect(app.texts()).not.toContain("Fix");
   }, 40_000);
+
+  test("the dock's Settings opens the cat's page, the one with Computers, and is lit there (owner 12-17)", async () => {
+    const host = phoneHost(minisDaemon(), { "app.pairing": () => pairing });
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired, host,
+      network: { "GET http://127.0.0.1:1/devices": () => json(minisDevices()), "GET http://127.0.0.1:1/daemon-update": () => json(minisUpdate), "GET http://127.0.0.1:1/agent-use": () => json(minisAgentUse) },
+    });
+    await app.waitFor("id:composer", { timeout: 15_000 });
+    await app.press("id:mac-dock >> id:mac-place-settings");
+    await app.waitFor("id:computers", { timeout: 10_000 });
+    expect(app.shows("id:computer-page")).toBe(true);
+    expect(app.count("id:mac-place-settings >> id:selected-well")).toBe(1);
+  }, 30_000);
 });
