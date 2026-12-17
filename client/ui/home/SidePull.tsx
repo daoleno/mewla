@@ -8,7 +8,7 @@ import { onSidewaysScroller } from "../kit/sideways";
 
 /** What a pull uncovers: the cat's still, as large as a touch target, and Work's pill. */
 const MARK = 44;
-const WORK_MARK = 76;
+const WORK_MARK = 52;
 
 /**
  * Brain's sideways swipes on a phone (core/shell/sideSwipe.ts): a finger moving right opens the cat's page (in from the
@@ -126,8 +126,9 @@ export function createSidePull(options: { enabled: () => boolean; onOpen: (to: S
         <If when={pulling()}><View testID="side-pull-marks" class="absolute inset-0" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ pointerEvents: "none" }}>
           {/* The cat, still: the header's cat is the one pet that plays its clips. */}
           {mark("left", MARK, -16, <PetSprite state={() => "idle"} size={MARK} mode="still" />)}
-          {mark("right", WORK_MARK, 16, <View class="h-9 flex-row items-center gap-1.5 rounded-full border border-border bg-card px-3">
-            <StateDotMark dot={tray().state.dot} />
+          {mark("right", WORK_MARK, 16, <View class="h-9 min-w-[40px] flex-row items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3">
+            {/* A quiet state has no dot of its own: the mark is then the calm one (the "all quiet" ring), never blank. */}
+            <StateDotMark dot={tray().state.dot ?? "ring"} />
             <If when={count()}><Text class="text-sub font-semibold">{count()}</Text></If>
           </View>)}
         </View></If>
