@@ -279,6 +279,10 @@ describe("AWS", () => {
     expect(signInAddressFromText(`  ${address}\n`)).toBe(address);
     expect(signInAddressFromText("127.0.0.1:9877/plugins/oauth/callback?code=abc&state=def")).toBe("127.0.0.1:9877/plugins/oauth/callback?code=abc&state=def");
     expect(signInAddressFromText("http://localhost:9877/plugins/oauth/callback?error=access_denied&state=def")).not.toBe("");
+    // gws's loopback listener: the root, a code and no state.
+    const gws = "http://localhost:33719/?iss=https://accounts.google.com&code=4/0AUn6Hd-abc&scope=email%20openid&authuser=0&prompt=consent";
+    expect(signInAddressFromText(gws)).toBe(gws);
+    expect(signInAddressFromText("http://localhost:33719/?scope=email&authuser=0")).toBe("");
     const relay = "https://connect.mewla.ai/plugins/return?code=abc&state=web.def";
     expect(signInAddressFromText(relay)).toBe(relay);
     expect(signInAddressFromText("https://connect.mewla.ai.evil.example/plugins/return?code=abc&state=web.def")).toBe("");

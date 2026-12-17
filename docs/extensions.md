@@ -290,16 +290,19 @@ sign in for you, and opening a message marks it read, as it does for you.
 First connect:
 
 1. **Install and sign in** installs `gws` if it is missing.
-2. Mewla opens Google's **Personal mode** page. It makes a Google Cloud project
-   with the Workspace APIs and a **Desktop app** client that only your Google
-   account can use, with no review and no unverified-app screen. Open it as
-   the Google account you will sign in with (another account is refused), tick
-   the agreement, press **Continue**, and paste the client ID and secret (or
-   the downloaded JSON) into Mewla.
+2. Mewla opens Google's **Personal mode** page, easiest on a computer. It
+   makes a Google Cloud project with the Workspace APIs and a **Desktop app**
+   client that only your Google account can use, with no review and no
+   unverified-app screen. Open it as the Google account you will sign in with
+   (another account is refused), tick the agreement, press **Continue**, and
+   paste the client ID and secret (or the downloaded JSON) into Mewla.
 3. Sign in with Google. If the browser is on another device it ends on a
    `http://localhost:…` page that does not load: paste that address into Mewla.
 
 Later sign-ins skip step 2. **Sign out** runs `gws auth logout`.
+
+Mewla asks Google only to read Gmail, Calendar and Drive. Turning on **Make
+changes** signs in again with change access.
 
 Agents run, for example:
 
