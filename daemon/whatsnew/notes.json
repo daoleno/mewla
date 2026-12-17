@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.4.88",
+      "date": "2026-12-17",
+      "highlights": [],
+      "fixes": [
+        "A Work's Process reads as one list: the times line up, nothing shows twice, one Session button."
+      ]
+    },
+    {
       "version": "0.4.87",
       "date": "2026-12-17",
       "highlights": [],

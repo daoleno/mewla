@@ -1,9 +1,8 @@
-import { Text, View, type Signal, type ViewRef } from "nsh";
+import { Text, View, type JSX, type Signal, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { deliverableName, type WorkDeliverable } from "../../core/work/thread";
 import { foldProcess, type ProcessRow } from "../../core/work/process";
 import type { WorkWorkerLine } from "../../core/work/workers";
-import { clock } from "../calendar/clock";
 import { AgentIcon } from "../icons/AgentIcon";
 import { Icon, type IconName } from "../kit/Icon";
 import { SELECTION } from "../chat/TimelineRows";
@@ -11,17 +10,24 @@ import { FILE_ICON, openDeliverable, type DeliverableOpen } from "./Deliverables
 import { dayKey, dayLabel, itemTime } from "./WorkThread";
 
 /**
- * Process, in place (owner 12-09): under the outcomes, one plain row per round of a Worker with hairlines between
- * them, no cards. A round says who ran it (the Worker's mark), when (its time range), what it came back with, one
- * indented line when Brain sent it back or it asked, and the pull requests and files it made as chips. The Worker
- * running now ends the list with a solid Session button; an ended round keeps a grey Session icon. A Work judged
- * before steps shows lines counted from its thread (core/work/process.ts).
+ * Process, in place (owner 12-09, laid out again 12-17): under the outcomes, one plain list. Every row is the same three
+ * parts: a 20 pt mark (the Worker's for a round, a glyph for a line, a dot for the Worker running now), one text column
+ * with what happened (a note and the chips under it, in that column), and the right edge with its time. The rows are
+ * one type size and ink; only a note is soft. Hairlines between rows start at the text column. The Worker running now
+ * is the last row: its Session button stands where a time would, the one Session button in the list; any other row
+ * of a Worker (a round, Started, Delivered, Stopped) opens its sheet, with that Worker's Session one tap away. A Work judged before steps shows lines counted from its
+ * thread (core/work/process.ts).
  */
 
 /** The ink of the line under a round, by how it ended. */
 const NOTE_ICON: Record<string, IconName> = { sent_back: "undo", asked: "help", accepted: "checks", waiting: "waiting" };
 const LINE_ICON: Record<string, IconName> = { you: "person", answer: "person", started: "paper-plane", delivered: "check", status: "pulse", stopped: "stop", closed: "check" };
 const LINE_WORD: Record<string, string> = { started: "Started", delivered: "Delivered", stopped: "Stopped", closed: "Closed" };
+
+/** What a row says: its own text, or the word for what happened. */
+export function rowTitle(row: ProcessRow): string {
+  return row.type === "line" ? row.text || LINE_WORD[row.what] || "" : row.text;
+}
 
 export interface ProcessHandlers {
   /** A row pressed: its full text and the Worker's report open in a sheet. */
@@ -34,30 +40,35 @@ export interface ProcessHandlers {
   hasSession(sessionId: string | undefined): boolean;
 }
 
-function range(from: number | undefined, at: number): string {
-  const c = clock();
-  const end = c.format.time(at, c.zones.device);
-  return from === undefined || Math.abs(at - from) < 60_000 ? end : `${c.format.time(from, c.zones.device)} – ${end}`;
+function time(at: number): string {
+  return itemTime(new Date(at).toISOString());
+}
+
+/**
+ * One row: the mark, the text column and the right edge, each on the first line of text (20 pt). `first` draws no
+ * hairline above it.
+ */
+function Row(props: { testID: string; first: boolean; mark: JSX.Element; end: JSX.Element; children: JSX.Element }) {
+  return (
+    <View testID={props.testID} class="flex-row px-1">
+      <View class="w-5 items-center py-2.5"><View class="h-5 items-center justify-center">{props.mark}</View></View>
+      <View class={`ml-2.5 min-w-0 flex-1 flex-row items-start gap-3 py-2.5 ${props.first ? "" : "border-t border-border"}`}>
+        <View class="min-w-0 flex-1">{props.children}</View>
+        {props.end}
+      </View>
+    </View>
+  );
+}
+
+/** The right edge's time, on the row's first line. */
+function When(props: { at: number }) {
+  return <Text class="mt-px shrink-0 text-caption text-faint">{time(props.at)}</Text>;
 }
 
 function Mark(props: { session: string | undefined; handlers: ProcessHandlers }) {
   const line = () => props.handlers.agentOf(props.session);
   return (
     <View class="size-5 items-center justify-center overflow-hidden rounded-full border border-border bg-card"><AgentIcon kind={line()?.agent ?? "claude"} flavor={line()?.flavor} size={12} slot={18} bare /></View>
-  );
-}
-
-/** A Worker's Session one tap away: solid while it runs, a grey glyph once it ended. */
-function SessionButton(props: { session: string | undefined; live?: boolean; handlers: ProcessHandlers }) {
-  return (
-    <If when={props.session && props.handlers.hasSession(props.session)}>
-      <If when={props.live} else={
-        <Button testID="work-round-session" accessibilityLabel={`Open ${props.handlers.agentOf(props.session)?.name ?? "the Worker"}'s Session`} onPress={() => props.handlers.openSession(props.session!)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          class="size-[28px] items-center justify-center rounded-lg active:opacity-60"><Icon name="terminal" size={16} tone="soft" /></Button>}>
-        <Button testID="work-round-session-live" accessibilityLabel={`Open ${props.handlers.agentOf(props.session)?.name ?? "the Worker"}'s Session`} onPress={() => props.handlers.openSession(props.session!)} hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
-          class="h-[28px] flex-row items-center gap-1 rounded-full bg-primary px-2.5 active:opacity-80"><Icon name="terminal" size={14} tone="canvas" /><Text class="text-caption font-semibold text-primary-foreground">Session</Text></Button>
-      </If>
-    </If>
   );
 }
 
@@ -76,66 +87,58 @@ function Chips(props: { chips: readonly WorkDeliverable[]; handlers: ProcessHand
   );
 }
 
-function Round(props: { row: Extract<ProcessRow, { type: "round" }>; handlers: ProcessHandlers }) {
+function Round(props: { row: Extract<ProcessRow, { type: "round" }>; first: boolean; handlers: ProcessHandlers }) {
   const row = props.row;
   return (
-    <View testID="work-round" class="border-t border-border py-3">
-      <View class="min-h-[28px] flex-row items-center gap-2">
-        <Mark session={row.session} handlers={props.handlers} />
-        <Text class="min-w-0 flex-1 text-caption text-muted-foreground">{range(row.from, row.at)}</Text>
-        <SessionButton session={row.session} handlers={props.handlers} />
-      </View>
-      <Button testID="work-round-open" accessibilityLabel={[row.text, row.note].filter(Boolean).join(", ")} onPress={() => props.handlers.openRow(row)} class="mt-0.5 active:opacity-70">
+    <Row testID="work-round" first={props.first} mark={<Mark session={row.session} handlers={props.handlers} />} end={<When at={row.at} />}>
+      <Button testID="work-round-open" accessibilityLabel={[row.text, row.note].filter(Boolean).join(", ")} onPress={() => props.handlers.openRow(row)} class="active:opacity-70">
         <View selectable><Text class={`text-sub ${SELECTION}`}>{row.text}</Text></View>
-        <If when={row.note}><View testID="work-round-note" class="mt-1.5 flex-row gap-2">
-            <View class="mt-0.5"><Icon name={NOTE_ICON[row.kind] ?? "undo"} size={15} tone="soft" /></View>
+        <If when={row.note}><View testID="work-round-note" class="mt-1 flex-row gap-1.5">
+            <View class="h-5 justify-center"><Icon name={NOTE_ICON[row.kind] ?? "undo"} size={14} tone="soft" /></View>
             <View selectable class="min-w-0 flex-1"><Text class={`text-sub text-muted-foreground ${SELECTION}`}>{row.note!}</Text></View>
           </View></If>
       </Button>
       <Chips chips={row.chips} handlers={props.handlers} />
-    </View>
+    </Row>
   );
 }
 
-function Live(props: { row: Extract<ProcessRow, { type: "live" }>; handlers: ProcessHandlers }) {
+/** The Worker running now: what it is doing, and its Session, the list's one Session button. */
+function Live(props: { row: Extract<ProcessRow, { type: "live" }>; first: boolean; handlers: ProcessHandlers }) {
   const row = props.row;
+  const name = () => props.handlers.agentOf(row.session)?.name ?? "the Worker";
   return (
-    <View testID="work-round-live" class="border-t border-border py-3">
-      <View class="min-h-[28px] flex-row items-center gap-2">
-        <View class="size-5 items-center justify-center"><View class="size-2 rounded-full bg-foreground" /></View>
-        <Text class="min-w-0 flex-1 text-caption text-muted-foreground">{row.from === undefined ? "Now" : `Since ${itemTime(new Date(row.from).toISOString())}`}</Text>
-        <SessionButton session={row.session} live handlers={props.handlers} />
-      </View>
-      <View selectable class="mt-0.5"><Text class={`text-sub ${SELECTION}`}>{row.text}</Text></View>
-    </View>
+    <Row testID="work-round-live" first={props.first} mark={<View class="size-2 rounded-full bg-foreground" />} end={
+      <If when={props.handlers.hasSession(row.session)}>
+        <Button testID="work-round-session-live" accessibilityLabel={`Open ${name()}'s Session`} onPress={() => props.handlers.openSession(row.session)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          class="-my-1 h-7 shrink-0 flex-row items-center gap-1 rounded-full border border-border bg-card px-2.5 active:opacity-70">
+          <Icon name="terminal" size={14} tone="soft" /><Text class="text-caption font-medium">Session</Text>
+        </Button>
+      </If>}>
+      <View selectable><Text class={`text-sub ${SELECTION}`}>{row.text}</Text></View>
+    </Row>
   );
 }
 
-function Line(props: { row: Extract<ProcessRow, { type: "line" }>; handlers: ProcessHandlers }) {
+function Line(props: { row: Extract<ProcessRow, { type: "line" }>; first: boolean; handlers: ProcessHandlers }) {
   const row = props.row;
   const word = LINE_WORD[row.what];
-  const pressable = row.what === "delivered";
-  const text = () => (
-    <View selectable class="min-w-0 flex-1"><Text class={`text-sub ${word && !row.text ? "text-muted-foreground" : ""} ${SELECTION}`}>{row.text || word || ""}</Text></View>
-  );
+  const text = () => <View selectable><Text class={`text-sub ${SELECTION}`}>{row.text || word || ""}</Text></View>;
   return (
-    <View testID="work-line" class="py-1.5">
-      <View class="flex-row items-start gap-2.5">
-        <View class="mt-0.5 w-5 items-center"><Icon name={LINE_ICON[row.what] ?? "pulse"} size={15} tone="soft" /></View>
-        <If when={pressable} else={text()}><Button testID="work-round-open" accessibilityLabel={word ?? ""} onPress={() => props.handlers.openRow(row)} class="min-w-0 flex-1 active:opacity-70">{text()}</Button></If>
-        <Text class="text-caption text-faint">{row.at ? itemTime(new Date(row.at).toISOString()) : ""}</Text>
-        <SessionButton session={row.what === "started" || row.what === "delivered" ? row.session : undefined} handlers={props.handlers} />
-      </View>
-      <View class="pl-[30px]"><Chips chips={row.chips} handlers={props.handlers} /></View>
-    </View>
+    <Row testID="work-line" first={props.first} mark={<Icon name={LINE_ICON[row.what] ?? "pulse"} size={15} tone="soft" />} end={<If when={row.at}><When at={row.at} /></If>}>
+      <If when={row.what === "delivered" || props.handlers.hasSession(row.session)} else={text()}>
+        <Button testID="work-round-open" accessibilityLabel={row.text || word || ""} onPress={() => props.handlers.openRow(row)} class="active:opacity-70">{text()}</Button>
+      </If>
+      <Chips chips={row.chips} handlers={props.handlers} />
+    </Row>
   );
 }
 
-function RowView(props: { row: ProcessRow; handlers: ProcessHandlers }) {
+function RowView(props: { row: ProcessRow; first: boolean; handlers: ProcessHandlers }) {
   const row = props.row;
-  if (row.type === "round") return <Round row={row} handlers={props.handlers} />;
-  if (row.type === "live") return <Live row={row} handlers={props.handlers} />;
-  return <Line row={row} handlers={props.handlers} />;
+  if (row.type === "round") return <Round row={row} first={props.first} handlers={props.handlers} />;
+  if (row.type === "live") return <Live row={row} first={props.first} handlers={props.handlers} />;
+  return <Line row={row} first={props.first} handlers={props.handlers} />;
 }
 
 function Rows(props: { rows: readonly ProcessRow[]; handlers: ProcessHandlers }) {
@@ -143,14 +146,14 @@ function Rows(props: { rows: readonly ProcessRow[]; handlers: ProcessHandlers })
   let last = "";
   return (
     <>
-      {props.rows.map((row) => {
+      {props.rows.map((row, index) => {
         const key = row.type === "live" ? "" : dayKey(new Date(row.at).toISOString());
-        const day = days().size > 1 && key && key !== last;
+        const day = Boolean(days().size > 1 && key && key !== last);
         if (key) last = key;
         return (
           <>
-            <If when={day}><Text testID="work-process-day" class="mb-1 mt-4 text-caption font-semibold text-muted-foreground">{dayLabel(new Date(row.type === "live" ? 0 : row.at).toISOString())}</Text></If>
-            <RowView row={row} handlers={props.handlers} />
+            <If when={day}><Text testID="work-process-day" class="mb-1 mt-4 px-1 text-caption font-semibold text-muted-foreground">{dayLabel(new Date(row.type === "live" ? 0 : row.at).toISOString())}</Text></If>
+            <RowView row={row} first={index === 0 || day} handlers={props.handlers} />
           </>
         );
       })}

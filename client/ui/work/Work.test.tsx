@@ -681,7 +681,7 @@ describe("Process in place (owner 12-09)", () => {
     return workApp({ brain: daemon, worker_sessions: sessions, replies: { brain_work_detail: { type: "brain_work_detail", work: detail } } });
   }
 
-  test("Process opens under the outcomes, never a deeper page: the newest rounds with Earlier folded above them, the running Worker last with a solid Session button; it folds again", async () => {
+  test("Process opens under the outcomes, never a deeper page: the newest rounds with Earlier folded above them, the running Worker last with the one Session button; it folds again", async () => {
     const app = await processApp();
     await openWork(app, "w-run");
     await app.waitFor("id:work-process");
@@ -703,10 +703,18 @@ describe("Process in place (owner 12-09)", () => {
     expect(app.layout("id:work-process-body")!.y).toBeGreaterThan(head.y);
     await app.press("id:work-process-earlier");
     await app.waitUntil(() => app.count("id:work-round") === 5);
-    // The sent-back round keeps its one indented line; every ended round has its grey Session icon.
+    // The sent-back round keeps its one line; the running Worker's is the list's one Session button (owner 12-17).
     expect(app.texts()).toContain("需重新证明");
     expect(app.count("id:work-round-note")).toBe(2);
-    expect(app.count("id:work-round-session")).toBe(5);
+    expect(app.count("id:work-round-session")).toBe(0);
+    expect(app.count("id:work-round-session-live")).toBe(1);
+    // One list: every round's text starts at the running row's text column, every time ends at the Session button's edge.
+    const column = app.layout("text:运维层与 SDK 验证进行中")!.x;
+    const edge = (() => { const b = app.layout("id:work-round-session-live")!; return b.x + b.width; })();
+    for (const text of ["补好失败路径", "路由 4 付款准备失败", "补仓实测通过"]) expect(Math.abs(app.layout(`text:${text}`)!.x - column)).toBeLessThan(1);
+    const times = app.texts().filter((t) => /^\d{1,2}:\d{2}/.test(t));
+    expect(times.length).toBeGreaterThanOrEqual(5);
+    for (const t of times) { const box = app.layout(`text:${t}`)!; expect(Math.abs(box.x + box.width - edge)).toBeLessThan(1); }
     await app.press("id:work-process-earlier");
     await app.waitUntil(() => app.count("id:work-round") === 1);
     await app.press("id:work-process");
@@ -781,6 +789,63 @@ describe("Process in place (owner 12-09)", () => {
     expect(app.texts().filter((t) => t.startsWith("结账偶发失败已修好"))).toHaveLength(1);
     expect(app.texts()).not.toContain("Brain's private shorthand.");
     expect(app.count("id:work-round-chip-pull_request")).toBe(1);
+  }, 20_000);
+
+  test("a Work judged before steps with its Worker running (owner 12-17): Started, then the running row with the judge's line once, both in one text column, the time and the Session button on one right edge", async () => {
+    const now = "网页端已完成；手机端标题代码已写，正在跑检查和测试。";
+    const app = await processApp(work({
+      shown: { title: "发布测试版", line: now, status: "active" },
+      thread: [
+        { id: "j1", kind: "dispatch", at: ago(12), session_id: "%7", name: "release", text: "# Ship" },
+        { id: "u1", kind: "updates", at: ago(1), lines: [{ at: ago(1), text: now }] },
+      ],
+      deliverables: [],
+    }));
+    await openWork(app, "w-run");
+    await app.waitFor("id:work-process");
+    await app.press("id:work-process");
+    await app.waitFor("id:work-round-live");
+    expect(app.count("id:work-line")).toBe(1);
+    expect(app.texts().filter((t) => t === now)).toHaveLength(1);
+    expect(app.texts().some((t) => t.startsWith("Since"))).toBe(false);
+    expect(app.count("id:work-round-session")).toBe(0);
+    expect(app.count("id:work-round-session-live")).toBe(1);
+    const started = app.layout("text:Started")!;
+    const line = app.layout(`text:${now}`)!;
+    expect(Math.abs(started.x - line.x)).toBeLessThan(1);
+    const time = app.texts().find((t) => /^\d{1,2}:\d{2}/.test(t))!;
+    const at = app.layout(`text:${time}`)!;
+    const button = app.layout("id:work-round-session-live")!;
+    expect(Math.abs(at.x + at.width - (button.x + button.width))).toBeLessThan(1);
+    // The button sits on the row's first line, not under it.
+    expect(button.y).toBeLessThan(line.y + 10);
+    await app.press("id:work-round-session-live");
+    await app.waitFor("id:session-status");
+  }, 20_000);
+
+  test("a Worker that started and stopped with nothing delivered still has its Session one tap away: Started opens the sheet (owner 12-17)", async () => {
+    const stopped = [{ ...live(), state: "stopped", live: false }];
+    const daemon = brain();
+    (daemon.current_work[1] as Record<string, unknown>).worker_sessions = stopped;
+    const app = await workApp({ brain: daemon, worker_sessions: [{ ...sessions[0]!, status: "stopped" }], replies: { brain_work_detail: { type: "brain_work_detail", work: work({
+      shown: { title: "发布测试版", line: "", status: "active" }, worker_sessions: stopped,
+      thread: [
+        { id: "j1", kind: "dispatch", at: ago(30), session_id: "%7", name: "release", text: "# Ship" },
+        { id: "s1", kind: "system", at: ago(20), session_id: "%7", state: "stopped" },
+      ],
+      deliverables: [],
+    }) } } });
+    await openWork(app, "w-run");
+    await app.waitFor("id:work-process");
+    await app.press("id:work-process");
+    await app.waitFor("id:work-line");
+    expect(app.count("id:work-round-live")).toBe(0);
+    expect(app.count("id:work-round-open")).toBe(2);
+    await app.press("text:Started");
+    await app.waitFor("id:work-step-sheet");
+    expect(app.texts().filter((t) => t === "Started")).toHaveLength(2);
+    await app.press("id:work-step-session");
+    await app.waitFor("id:session-status");
   }, 20_000);
 
   test("a closed Work has Process and its Full log too", async () => {

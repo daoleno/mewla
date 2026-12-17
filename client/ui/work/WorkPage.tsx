@@ -42,7 +42,7 @@ import { push } from "../shell/nav";
 import { DeliverableRow, openDeliverableUrl, returnFocus, type DeliverableOpen, type WorkFileCard } from "./Deliverables";
 import { createOpened, WorkThread, type WorkThreadHandlers } from "./WorkThread";
 import { OutcomeList } from "./Outcomes";
-import { ProcessSection, type ProcessHandlers } from "./Process";
+import { ProcessSection, rowTitle, type ProcessHandlers } from "./Process";
 import { computersView, proxiesRemote } from "../computer/computers";
 import { serverForComputer } from "../../core/settings/computerTeam";
 import { WorkReport, WorkResult } from "./Result";
@@ -712,7 +712,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       </View>
       <AppSheet open={stepOpen() !== null} onOpenChange={({ open: isOpen }) => { if (!isOpen) stepOpen.set(null); }} popupClass="rounded-t-(--radius-sheet) bg-background py-4 gap-3" sidePadding={16} backdropClass="bg-black/40">
         <If when={stepOpen()}>{(row) => <View testID="work-step-sheet" class="gap-3 pb-6">
-            <View selectable><Text class={`text-body font-semibold ${SELECTION}`}>{row().type === "round" ? (row() as Extract<ProcessRow, { type: "round" }>).text : (row() as Extract<ProcessRow, { type: "line" }>).text || "Delivered"}</Text></View>
+            <View selectable><Text class={`text-body font-semibold ${SELECTION}`}>{rowTitle(row())}</Text></View>
             <If when={row().type === "round" && (row() as Extract<ProcessRow, { type: "round" }>).note}><View selectable><Text class={`text-sub text-muted-foreground ${SELECTION}`}>{(row() as Extract<ProcessRow, { type: "round" }>).note!}</Text></View></If>
             <If when={stepReport()}><View testID="work-step-report" selectable class="gap-1 rounded-(--radius-control) bg-card px-3 py-2.5">
                 <Text class="text-caption text-muted-foreground">Worker's report</Text>

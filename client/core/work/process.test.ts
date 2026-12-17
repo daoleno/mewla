@@ -61,6 +61,20 @@ describe("processRows", () => {
     expect(rows.find((r) => r.type === "line" && r.what === "status")).toMatchObject({ text: "S1 套件未翻绿" });
     expect(rows.find((r) => r.type === "line" && r.what === "delivered")).toMatchObject({ chips: [{ key: "pr90" }] });
   });
+
+  test("with its Worker running, the judge's newest line is the running row's text and not also a line above it (owner 12-17)", () => {
+    const now = "网页端已完成；手机端标题代码已写，正在跑检查和测试。";
+    const thread: WorkThreadItem[] = [
+      { id: "j1", kind: "dispatch", at: "2026-12-17T04:35:00Z", session_id: "mh-1", name: "W" },
+      { id: "u1", kind: "updates", at: "2026-12-17T04:47:00Z", lines: [{ at: "2026-12-17T04:47:00Z", text: now }] },
+    ];
+    const { rows } = processRows({ ...base, thread, shown: { line: now }, live: [{ session: "mh-1", name: "W" }] });
+    expect(rows.map((r) => (r.type === "line" ? r.what : r.type))).toEqual(["started", "live"]);
+    expect(rows.filter((r) => r.type !== "round" && r.text === now)).toHaveLength(1);
+    // A line the running row does not repeat stays.
+    const other = processRows({ ...base, thread, shown: { line: "已转去跑测试" }, live: [{ session: "mh-1", name: "W" }] });
+    expect(other.rows.map((r) => (r.type === "line" ? r.what : r.type))).toEqual(["started", "status", "live"]);
+  });
 });
 
 describe("foldProcess", () => {

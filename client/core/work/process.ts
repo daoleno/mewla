@@ -122,7 +122,13 @@ export function processRows(input: ProcessInput): { mode: "steps" | "lines"; row
   const last = steps.length ? (steps[steps.length - 1] as Extract<ProcessRow, { type: "round" }>).at : undefined;
   const alone = input.live.length === 1;
   for (const worker of input.live) {
-    rows.push({ type: "live", id: `live:${worker.session}`, from: worker.since ?? last, text: alone ? input.shown?.line?.trim() || worker.name : worker.name, session: worker.session });
+    const text = alone ? input.shown?.line?.trim() || worker.name : worker.name;
+    // The judge's newest line is what the running row says (owner 12-17): it is never also a line above it.
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i]!;
+      if (row.type === "line" && row.what === "status" && row.text === text) { rows.splice(i, 1); break; }
+    }
+    rows.push({ type: "live", id: `live:${worker.session}`, from: worker.since ?? last, text, session: worker.session });
   }
   return { mode, rows };
 }
