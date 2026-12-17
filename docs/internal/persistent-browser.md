@@ -6,25 +6,28 @@ difference between computers is where the agent's Chrome window lives:
 
 - **A Mac, or a desktop without the virtual screen:** the person's own Chrome, as
   [your-browser.md](../your-browser.md) says.
-- **Windows with Settings → Agents → Virtual screen on:** still the person's own
+- **Windows:** still the person's own
   Chrome, but its agents' windows are on a display of their own, a monitor of the
   Virtual Display Driver that Mewla installs once with the person's administrator
   consent (`daemon/winvdd`; `daemon/screen/agentdisplay_windows.go`). It is the
   Mac's agent display on Windows: the bridge places each Worker's window in a
   quarter of it, a guard sends the person's windows back, and it takes the shape
-  of the person's view while they look at a window on it. The switch is the
-  screen's (`agent_display` in the screen config), shown as the same row; it never
-  moves Workers to the agent browser below, which is Linux's.
-- **Linux with Settings → Agents → Virtual screen on:** the **agent browser**: one
+  of the person's view while they look at a window on it. The daemon installs the
+  driver as it starts (`screen.Service.addAgentDisplay`), with no switch and
+  nothing kept; a refused install leaves agents' windows on the person's screen
+  until the next start asks again. It never moves Workers to the agent browser
+  below, which is Linux's.
+- **Linux with Xvnc installed:** the **agent browser**: one
   Chrome on one private profile (`~/.mewla/browsers/agent`), running on the
   **agent screen**, carrying the same Mewla extension and joined through the same
   native host and bridge. A Worker gets a **window of its own** in that Chrome,
   on **its monitor** of the agent screen, and the person watches or takes over
   that monitor from **Screen** on the phone.
 
-The switch is kept on the computer (`~/.mewla/browsers/settings.json`), so every
-device sees the same answer. With it on, a Worker launched by Mewla gets
-`mewla_chrome` and nothing else for the web; there is no second browser tool.
+There is no switch: the virtual screen is always on where the system can give
+one (`browser.VirtualScreen`, Xvnc and xauth on the PATH), and every device sees
+the same answer. A Worker launched by Mewla gets `mewla_chrome` and nothing else
+for the web; there is no second browser tool.
 
 ## The agent screen
 
@@ -91,8 +94,8 @@ first, on the first one's display), so agents share one Chrome and one set of
 sign-ins, each in its own window on its own monitor.
 
 - The first tool call of a Worker makes the shim Playwright runs in place of
-  Chrome (`mewla agent-use open`) ask the daemon's bridge to connect. With the
-  virtual screen on, the bridge starts the screen and Chrome on the profile and
+  Chrome (`mewla agent-use open`) ask the daemon's bridge to connect. On a
+  computer with the virtual screen, the bridge starts the screen and Chrome on the profile and
   **waits for it**; agents that ask while it is starting wait for the same start.
   It asks `vdisplay` for the Worker's monitor and tells the extension the
   rectangle. A window ignores the position it is created at on a screen with no

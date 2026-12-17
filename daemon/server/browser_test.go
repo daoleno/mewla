@@ -21,9 +21,11 @@ func (quietBackend) Start(context.Context, string) (browser.Host, error) {
 }
 func (quietBackend) Adopt(context.Context, string) (browser.Host, error) { return nil, nil }
 
-// The only thing the app asks of /browser is the Virtual screen switch; the
-// browser itself is a window on the agent screen, listed and shown by /display.
-func TestBrowserRouteIsOnlyTheVirtualScreenSwitch(t *testing.T) {
+// The only thing the app asks of /browser is whether this computer can run the
+// agent browser; the browser itself is a window on the agent screen, listed and
+// shown by /display. There is no switch to set: the virtual screen is always on
+// where the system has one.
+func TestBrowserRouteOnlyAnswersTheCapability(t *testing.T) {
 	a, priv, device := sessionFileAuthFixture(t)
 	m, err := browser.New(t.TempDir(), quietBackend{}, nil)
 	if err != nil {
@@ -58,11 +60,10 @@ func TestBrowserRouteIsOnlyTheVirtualScreenSwitch(t *testing.T) {
 		}
 	}
 	got, status := request(`{"action":"settings"}`, true)
-	if status != 200 || got.VirtualScreen == nil || *got.VirtualScreen {
+	if status != 200 || got.Capability == nil || !got.Capability.Available {
 		t.Fatalf("settings: %d %+v", status, got)
 	}
-	got, status = request(`{"action":"settings","enabled":true}`, true)
-	if status != 200 || got.VirtualScreen == nil || !*got.VirtualScreen || !m.VirtualScreen() {
-		t.Fatalf("switch on: %d %+v", status, got)
+	if _, status := request(`{"action":"settings","enabled":true}`, true); status == 200 {
+		t.Fatal("a Virtual screen switch was answered")
 	}
 }

@@ -25,8 +25,6 @@ type Request struct {
 	Action string `json:"action"`
 	// What, for "leave", is what the page is in a few words.
 	What string `json:"what,omitempty"`
-	// Enabled is the new value for the "settings" action.
-	Enabled *bool `json:"enabled,omitempty"`
 }
 
 type Response struct {
@@ -34,11 +32,6 @@ type Response struct {
 	// Notes tell an agent what the person did in the browser since its last
 	// action, so it can judge for itself whether to go on, wait or ask.
 	Notes []string `json:"notes,omitempty"`
-	// VirtualScreen is whether Workers get a browser on the virtual screen.
-	VirtualScreen *bool `json:"virtual_screen,omitempty"`
-	// VirtualScreenUnsupported is true on a computer whose system has no
-	// virtual screen (only Linux has one), so the app does not offer it.
-	VirtualScreenUnsupported bool `json:"virtual_screen_unsupported,omitempty"`
 	// Kept answers "kept": the window stays open when the Worker's tools go.
 	Kept bool `json:"kept,omitempty"`
 }

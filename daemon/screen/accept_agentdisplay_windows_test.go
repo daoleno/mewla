@@ -17,7 +17,7 @@ import (
 )
 
 // The Windows agents' display, on a computer where the driver is installed
-// (Settings › Agents › Virtual screen on): held, it comes onto the desktop at
+// (Mewla installs it as it starts): held, it comes onto the desktop at
 // its own shape, off the person's screen; an app moved there is on it and in
 // the picture; a view's shape (a phone's, portrait) is a mode of the same
 // monitor and the window stays on it; the own shape puts the window back where
@@ -33,10 +33,9 @@ func TestAcceptWindowsAgentDisplay(t *testing.T) {
 		t.Skip("set MEWLA_ACCEPT=agentdisplay to run the Windows agents' display acceptance")
 	}
 	if !winvdd.Installed() {
-		t.Fatal("the agents' display driver isn't running: turn on Settings › Agents › Virtual screen first")
+		t.Fatal("the agents' display driver isn't running: start Mewla in the signed-in session and give its administrator consent first")
 	}
 	b := newBackend().(*windowsBackend)
-	b.SetAgentDisplayOn(true, t.TempDir(), nil)
 	person, _ := b.PersonScreen()
 	bounds, err := b.HoldAgentDisplay("accept")
 	if err != nil {

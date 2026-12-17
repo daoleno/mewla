@@ -93,7 +93,7 @@ func runAgentUseCommand(args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	service.SetVirtualScreen(virtualScreenOf(resolveCLIStateDir(stateDir)))
+	service.SetVirtualScreen(virtualScreenOf)
 	var status agentuse.Status
 	switch action {
 	case "status":
@@ -342,17 +342,15 @@ func runExtensionBridge(action string, args []string, stderr io.Writer) error {
 }
 
 // virtualScreenOf is the daemon's own answer about the virtual screen, read the
-// way the daemon reads it: the switch kept under the state directory, and what
-// this computer can run. The commands agents' tools start use it to build the
+// way the daemon reads it: whether this computer has one, and whether the agent
+// browser can run on it. The commands agents' tools start use it to build the
 // same tool the daemon says is ready.
-func virtualScreenOf(stateDir string) func() (bool, string) {
-	return func() (bool, string) {
-		if !browser.LoadSettings(filepath.Join(stateDir, "browsers")).VirtualScreen {
-			return false, ""
-		}
-		if c := browser.NewBackend(nil, nil).Capability(context.Background()); !c.Available {
-			return true, c.Reason
-		}
-		return true, ""
+func virtualScreenOf() (bool, string) {
+	if !browser.VirtualScreen() {
+		return false, ""
 	}
+	if c := browser.NewBackend(nil, nil).Capability(context.Background()); !c.Available {
+		return true, c.Reason
+	}
+	return true, ""
 }

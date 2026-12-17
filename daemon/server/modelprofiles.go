@@ -745,7 +745,7 @@ func (s *Server) sendModelProfileError(conn *websocket.Conn, requestID string, e
 }
 
 // workerIdentityForScreen says whether a Session the app starts carries its
-// Worker identity (MEWLA_WORKER_ID): with the virtual screen on, an agent's
+// Worker identity (MEWLA_WORKER_ID): on a computer with the virtual screen, an agent's
 // browser tools act for it by that identity, so its window is named for it and
 // the person can take the window over from Screen. A Shell the person opens
 // (no command) runs no agent: it stays the person's terminal, unmarked, so

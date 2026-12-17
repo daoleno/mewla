@@ -2,13 +2,11 @@ package browser
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -272,13 +270,9 @@ func TestADeadBrowserTakesItsWindowsOffAndStartsAgain(t *testing.T) {
 
 func TestOnlyTheSettingsAreAsked(t *testing.T) {
 	m := newManager(t, &fakeBackend{}, &fakeScreens{})
-	on := true
-	r, err := m.Handle(context.Background(), Request{Action: "settings", Enabled: &on})
-	if err != nil || r.VirtualScreen == nil || !*r.VirtualScreen || !m.VirtualScreen() {
+	r, err := m.Handle(context.Background(), Request{Action: "settings"})
+	if err != nil || r.Capability == nil {
 		t.Fatalf("settings: %v %+v", err, r)
-	}
-	if raw, _ := os.ReadFile(filepath.Join(m.root, "settings.json")); !json.Valid(raw) {
-		t.Fatal("the switch was not kept")
 	}
 	for _, a := range []string{"list", "control", "halt", "begin"} {
 		if _, err := m.Handle(context.Background(), Request{Action: a}); err == nil {
@@ -341,23 +335,38 @@ func TestRejectSymlinkParent(t *testing.T) {
 // A lease ends when its time runs out, on its own timer, and a renewal moves
 // that time.
 
-// Only Linux has a virtual screen; elsewhere the answer says so, and a Linux
-// answer stays as it was.
-func TestSettingsSayWhenThisSystemHasNoVirtualScreen(t *testing.T) {
+// The virtual screen is the system's to give, not a setting: agents get it
+// wherever this computer can run it, and nowhere else.
+func TestTheVirtualScreenIsWhereTheSystemHasOne(t *testing.T) {
 	m := newManager(t, &fakeBackend{}, &fakeScreens{})
 	for _, system := range []bool{true, false} {
-		previous := virtualScreenSystem
-		virtualScreenSystem = system
-		r, err := m.Handle(context.Background(), Request{Action: "settings"})
-		virtualScreenSystem = previous
-		if err != nil || r.VirtualScreenUnsupported == system {
-			t.Fatalf("system has a virtual screen=%v: %v %+v", system, err, r)
-		}
-		raw, _ := json.Marshal(r)
-		if system && strings.Contains(string(raw), "virtual_screen_unsupported") {
-			t.Fatalf("a Linux answer gained a field: %s", raw)
+		withVirtualScreen(t, system)
+		if m.VirtualScreen() != system || VirtualScreen() != system {
+			t.Fatalf("system has a virtual screen=%v: manager says %v", system, m.VirtualScreen())
 		}
 	}
+	var none *Manager
+	if none.VirtualScreen() {
+		t.Fatal("no manager gave a virtual screen")
+	}
+}
+
+// A computer without the virtual screen takes back no browser.
+func TestNoBrowserIsTakenBackWithoutTheVirtualScreen(t *testing.T) {
+	withVirtualScreen(t, false)
+	host := &fakeHost{}
+	host.alive.Store(true)
+	m := newManager(t, &fakeBackend{left: host}, &fakeScreens{})
+	if m.AdoptHost(context.Background()) {
+		t.Fatal("a browser was taken back on a computer with no virtual screen")
+	}
+}
+
+func withVirtualScreen(t *testing.T, on bool) {
+	t.Helper()
+	previous := hasVirtualScreen
+	hasVirtualScreen = func() bool { return on }
+	t.Cleanup(func() { hasVirtualScreen = previous })
 }
 
 // A daemon that stops lets go of the browser without closing it or its
@@ -365,8 +374,8 @@ func TestSettingsSayWhenThisSystemHasNoVirtualScreen(t *testing.T) {
 // windows report again.
 func TestARestartLetsGoOfTheBrowserAndTheNextTakesItBack(t *testing.T) {
 	b, s := &fakeBackend{}, &fakeScreens{}
+	withVirtualScreen(t, true)
 	m := newManager(t, b, s)
-	m.virtual.Store(true)
 	var asked []string
 	m.SetWindowCloser(func(key string) { asked = append(asked, key) })
 	if err := m.EnsureHost(context.Background()); err != nil {
@@ -384,7 +393,6 @@ func TestARestartLetsGoOfTheBrowserAndTheNextTakesItBack(t *testing.T) {
 	}
 
 	next := newManager(t, &fakeBackend{left: host}, s)
-	next.virtual.Store(true)
 	host.detached.Store(false)
 	if !next.AdoptHost(context.Background()) {
 		t.Fatal("the next daemon did not take the browser back")
@@ -395,37 +403,5 @@ func TestARestartLetsGoOfTheBrowserAndTheNextTakesItBack(t *testing.T) {
 	}
 	if err := next.EnsureHost(context.Background()); err != nil || len(next.backend.(*fakeBackend).hosts) != 0 {
 		t.Fatalf("a window after the restart started another browser: %v", err)
-	}
-}
-
-// On Windows the Virtual screen switch is the agents' display's own: it is
-// offered, turning it on asks the screen's switch, and it never moves Workers
-// to the agent browser (Linux's), whose setting stays off.
-func TestTheScreenSwitchAnswersForAComputerWithoutTheVirtualScreen(t *testing.T) {
-	m := newManager(t, &fakeBackend{}, &fakeScreens{})
-	previous := virtualScreenSystem
-	virtualScreenSystem = false
-	defer func() { virtualScreenSystem = previous }()
-	on := false
-	var asked []bool
-	m.SetScreenSwitch(func() bool { return on }, func(v bool) error { asked = append(asked, v); on = v; return nil })
-	yes := true
-	r, err := m.Handle(context.Background(), Request{Action: "settings", Enabled: &yes})
-	if err != nil || r.VirtualScreen == nil || !*r.VirtualScreen || r.VirtualScreenUnsupported {
-		t.Fatalf("turned on: %v %+v", err, r)
-	}
-	if len(asked) != 1 || !asked[0] {
-		t.Fatalf("the screen's switch heard %v", asked)
-	}
-	if m.VirtualScreen() {
-		t.Fatal("the agent browser's setting went on")
-	}
-	if _, err := os.Stat(filepath.Join(m.root, "settings.json")); err == nil {
-		t.Fatal("the agent browser's settings were written")
-	}
-	// A refusal is the answer.
-	m.SetScreenSwitch(func() bool { return false }, func(bool) error { return errors.New("no") })
-	if _, err := m.Handle(context.Background(), Request{Action: "settings", Enabled: &yes}); err == nil {
-		t.Fatal("a refused switch answered")
 	}
 }

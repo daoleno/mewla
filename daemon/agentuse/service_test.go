@@ -550,7 +550,7 @@ func TestTheExtensionManifestKeepsItsIDAndAsksForWhatItUses(t *testing.T) {
 	}
 }
 
-// With the virtual screen on, nothing of the person's Chrome is needed: no
+// On the virtual screen, nothing of the person's Chrome is needed: no
 // Chrome, no desktop, no extension added by hand. The tool is the same one,
 // and the agent browser's own native host and extension are what Mewla writes.
 func TestVirtualScreenNeedsNothingOfThePersonsChrome(t *testing.T) {
@@ -574,7 +574,7 @@ func TestVirtualScreenNeedsNothingOfThePersonsChrome(t *testing.T) {
 	if joined := strings.Join(argv, " "); !strings.Contains(joined, "--extension") || !strings.Contains(joined, "chrome-for-tools.sh") || !strings.Contains(joined, "--timeout-navigation") {
 		t.Fatalf("argv %q", joined)
 	}
-	// It is on but cannot run: the status says why, and no tool is offered.
+	// The browser cannot run on it: the status says why, and no tool is offered.
 	unusable = "kwin_wayland is not installed on this server"
 	status = s.Refresh().Browser
 	if status.State != BrowserFailed || !strings.Contains(status.Summary, "kwin_wayland") {
@@ -583,7 +583,7 @@ func TestVirtualScreenNeedsNothingOfThePersonsChrome(t *testing.T) {
 	if _, _, err := s.MCPServer(); err == nil {
 		t.Fatal("a tool was offered with no browser to run it")
 	}
-	// Off, the person's Chrome is what is missing again.
+	// A computer without the virtual screen uses the person's Chrome, which is missing here.
 	on = false
 	if status = s.Refresh().Browser; status.State != BrowserNoChrome {
 		t.Fatalf("status %+v", status)

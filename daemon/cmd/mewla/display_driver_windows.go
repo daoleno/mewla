@@ -11,7 +11,7 @@ import (
 )
 
 // installDisplayDriver is the agents' display driver's installer, which the daemon runs elevated (winvdd.Elevate)
-// when the person turns on Settings › Agents › Virtual screen.
+// as it starts on a computer without the driver.
 func installDisplayDriver(args []string, stderr io.Writer) error {
 	fs := flag.NewFlagSet("display-driver install", flag.ContinueOnError)
 	fs.SetOutput(stderr)

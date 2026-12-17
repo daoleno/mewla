@@ -12,8 +12,8 @@ import (
 const (
 	ChromeMCPName   = "mewla_chrome"
 	ComputerMCPName = "mewla_computer"
-	// DisplayMCPName is a private display for desktop apps on Linux, when the
-	// virtual screen is on.
+	// DisplayMCPName is a private display for desktop apps on Linux, where the
+	// computer has the virtual screen.
 	DisplayMCPName = "mewla_display"
 	// PhoneMCPName is the person's Android phone, when Phone use is on.
 	PhoneMCPName = "mewla_phone"
@@ -33,7 +33,7 @@ const PhoneToolTimeoutSec = 800
 // AgentTools is what an agent launched now can use on this computer.
 type AgentTools struct {
 	// Chrome is the one browser tool: the person's Chrome, or on Linux with
-	// the virtual screen on the agent browser there, both through the Mewla
+	// a virtual screen the agent browser there, both through the Mewla
 	// extension.
 	Chrome bool
 	// Computer is this computer's screen, keyboard and pointer.

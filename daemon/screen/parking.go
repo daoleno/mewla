@@ -40,8 +40,8 @@ type appParker interface {
 	ParkedImage(ctx context.Context, rect image.Rectangle) (*image.RGBA, error)
 }
 
-// agentDisplayReady is an agent display the person turns on (Windows's): while
-// it is off or not installed, apps stay where they are, with nothing said.
+// agentDisplayReady is an agent display that needs a driver (Windows's): while
+// it is not installed, apps stay where they are, with nothing said.
 type agentDisplayReady interface{ AgentDisplayReady() bool }
 
 // maybePark moves the app an action works on to the agent display, once. It

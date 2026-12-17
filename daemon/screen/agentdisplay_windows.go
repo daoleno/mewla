@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -47,9 +46,9 @@ var (
 // shape of their view, a mode change of the same monitor, so the windows on it
 // stay on it.
 //
-// The driver is the person's choice (Settings › Agents › Virtual screen):
-// turning it on installs it once, with Windows's administrator consent at the
-// computer; from then on Mewla drives it as the signed-in user.
+// Agents always have it: Mewla installs the driver as it starts, once, with
+// Windows's administrator consent at the computer; from then on Mewla drives it
+// as the signed-in user.
 
 var (
 	procSetWindowPos     = user32.NewProc("SetWindowPos")
@@ -81,10 +80,8 @@ type winAgentDisplay struct {
 	shapeGen   uint64
 	reshaped   chan struct{}
 
-	// The switch: on, whether an install runs, and its last failure.
-	on         bool
+	// installing: the driver's install runs.
 	installing bool
-	dir        string
 }
 
 type winPlace struct {
@@ -93,7 +90,6 @@ type winPlace struct {
 }
 
 var (
-	errAgentDisplayOff        = errors.New("the agents' display is off (Settings › Agents › Virtual screen)")
 	errAgentDisplayInstalling = errors.New("the agents' display is being added: Windows is asking for administrator consent at the computer")
 	errAgentDisplayMissing    = errors.New("the agents' display driver isn't running")
 )
@@ -103,23 +99,15 @@ var (
 const agentDisplayTaskbar = 48
 
 // AgentDisplayAvailable: any Windows in the person's session can have one;
-// whether it is on and installed is said when it is asked for.
+// whether it is installed is said when it is asked for.
 func (b *windowsBackend) AgentDisplayAvailable() bool { return inInteractiveSession() }
 
-// SetAgentDisplayOn turns the agents' display on or off. On, with the driver
-// not installed, it fetches the pinned driver and has Mewla install it
-// elevated, which asks at the computer; done hears the end.
-func (b *windowsBackend) SetAgentDisplayOn(on bool, dir string, done func(error)) {
+// AddAgentDisplay gives agents their display. With the driver not installed,
+// it fetches the pinned driver and has Mewla install it elevated, which asks at
+// the computer; done hears the end.
+func (b *windowsBackend) AddAgentDisplay(dir string, done func(error)) {
 	d := &b.agentDisp
 	d.mu.Lock()
-	d.on, d.dir = on, dir
-	if !on {
-		// New agents' windows open on the person's screen from now on; those on the display stay there, listed
-		// and viewed, until they close, and the display goes with the last.
-		d.releaseIfIdleLocked()
-		d.mu.Unlock()
-		return
-	}
 	if winvdd.Installed() || d.installing || !inInteractiveSession() {
 		// A monitor left attached by a Mewla before this one, with nothing of an agent's on it.
 		if !d.attached && len(d.holds) == 0 && len(d.saved) == 0 {
@@ -136,9 +124,6 @@ func (b *windowsBackend) SetAgentDisplayOn(on bool, dir string, done func(error)
 		err := installAgentDisplay(dir)
 		d.mu.Lock()
 		d.installing = false
-		if err != nil {
-			d.on = false
-		}
 		d.mu.Unlock()
 		if err == nil {
 			logger.Info("added the agents' display driver", slog.String("version", winvdd.DriverVersion))
@@ -149,21 +134,13 @@ func (b *windowsBackend) SetAgentDisplayOn(on bool, dir string, done func(error)
 	}()
 }
 
-// AgentDisplayReady: the switch is on and the driver runs.
+// AgentDisplayReady: the driver runs, with no install under way.
 func (b *windowsBackend) AgentDisplayReady() bool {
 	d := &b.agentDisp
 	d.mu.Lock()
-	on, installing := d.on, d.installing
+	installing := d.installing
 	d.mu.Unlock()
-	return on && !installing && winvdd.Installed()
-}
-
-// AgentDisplayOn says whether the switch is on and an install runs.
-func (b *windowsBackend) AgentDisplayOn() (on, installing bool) {
-	d := &b.agentDisp
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.on, d.installing
+	return !installing && winvdd.Installed()
 }
 
 // installAgentDisplay fetches the pinned driver and runs Mewla's installer
@@ -201,9 +178,6 @@ func installAgentDisplay(dir string) error {
 
 // ensureLocked attaches the display at its own shape, or finds it again.
 func (d *winAgentDisplay) ensureLocked() error {
-	if !d.on {
-		return errAgentDisplayOff
-	}
 	if d.installing {
 		return errAgentDisplayInstalling
 	}
@@ -277,11 +251,8 @@ func (b *windowsBackend) HoldAgentDisplay(key string) (image.Rectangle, error) {
 	d := &b.agentDisp
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	// A view of a window still on the display after the switch went off holds it as it is.
-	if !(d.attached && !d.on && strings.HasPrefix(key, "view:")) {
-		if err := d.ensureLocked(); err != nil {
-			return image.Rectangle{}, err
-		}
+	if err := d.ensureLocked(); err != nil {
+		return image.Rectangle{}, err
 	}
 	if d.holds == nil {
 		d.holds = map[string]bool{}

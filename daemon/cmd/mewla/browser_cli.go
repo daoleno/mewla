@@ -45,7 +45,7 @@ func (a *controlApp) handleBrowserControl(req control.Request) control.Response 
 		// The agents' own Chrome on Linux's virtual screen, and a Mac's agent windows in the person's Chrome, keep a
 		// window past its Worker; the person's own Chrome elsewhere does not.
 		mac := a.agentWindows != nil
-		if gate == nil || !ok || (!mac && (a.browsers == nil || !a.browsers.VirtualScreen())) {
+		if gate == nil || !ok || (!mac && !a.browsers.VirtualScreen()) {
 			return control.ErrorResponse("browser_unavailable", "Mewla cannot keep a window for the person on this computer yet: keep your Session open until they are done, and tell them where the page is.")
 		}
 		if err := h.Leave(req.WorkerID, req.BrowserRequest.What); err != nil {

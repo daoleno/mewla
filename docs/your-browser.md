@@ -3,9 +3,9 @@
 Let agents Mewla starts on a computer use that computer's Google Chrome, with
 the sites you are already signed in to, in windows of their own.
 
-On Linux with **Settings › Agents › Virtual screen** on, agents use their own
-Chrome on a virtual screen instead, with nothing to add and none of your
-sign-ins (see [Screen](screen.md#linux-agents-on-a-virtual-screen)).
+On Linux with TigerVNC's Xvnc installed, agents always use their own Chrome
+on a virtual screen instead, with nothing to add and none of your sign-ins
+(see [Screen](screen.md#linux-agents-on-a-virtual-screen)).
 
 ## Turn it on
 
@@ -70,7 +70,7 @@ Brain on another computer can hand a signed-in-site task to this one; see
 | Couldn't add the Mewla extension to Chrome: … | The Mac's automatic add failed for the reason shown. Tap **Try again**, or load the folder by hand. |
 | Sign in to this computer's desktop | Linux: sign in to the desktop session; Chrome opens there. |
 | Install Node.js 20 or later | Install Node.js; version managers work. |
-| The virtual screen's browser can't start: … | Linux with **Virtual screen** on: fix what it names (see [Screen](screen.md#linux-agents-on-a-virtual-screen)). |
+| The virtual screen's browser can't start: … | Linux with a virtual screen: fix what it names (see [Screen](screen.md#linux-agents-on-a-virtual-screen)). |
 | Couldn't download the browser tools | Check the network, then run `mewla agent-use fix` or tap **Try again**. |
 
 ```sh

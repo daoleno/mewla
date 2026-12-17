@@ -1195,7 +1195,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 		}
 	}()
 	// The agent screen: one display for the computer with a monitor for each
-	// agent (Linux, with Virtual screen on). Desktop apps open on an agent's monitor, and so
+	// agent (Linux, wherever Xvnc is installed). Desktop apps open on an agent's monitor, and so
 	// does its browser window.
 	// The screen and the agent browser run in keepers that outlive this daemon:
 	// it lets go of them when it stops and the next one takes them back, so a
@@ -1218,8 +1218,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 	}
 	defer browserManager.Detach()
 	go browserManager.AdoptHost(ctx)
-	// With the virtual screen on, agents' windows are in the agent browser on
-	// it, with the same extension and the same tools as the person's Chrome.
+	// Where the computer has the virtual screen, agents' windows are always in
+	// the agent browser on it, with the same extension and the same tools as
+	// the person's Chrome.
 	agentUse.SetVirtualScreen(func() (bool, string) {
 		if !browserManager.VirtualScreen() {
 			return false, ""
@@ -1262,7 +1263,6 @@ func runDaemon(args []string, stderr io.Writer) error {
 			(*also)(key, host)
 		}
 	}
-	browserManager.SetSwitchHook(func() { go agentUse.Refresh() })
 	srv.SetBrowser(browserManager)
 	// What the screen, the displays, Chrome and the phone call a Worker
 	// when another one is refused: a Worker another computer's Brain started
@@ -1305,14 +1305,6 @@ func runDaemon(args []string, stderr io.Writer) error {
 	displayService.SetEvictable(func(id string) bool { return controlHandler.workerOpen(id) && !controlHandler.liveWorker(id) })
 	screenService := screen.NewPlatformService(authManager.StorageDir(), displayService)
 	quietScreen.Store(screenService)
-	if _, ok := screenService.AgentDisplaySwitch(); ok {
-		// Windows: Settings › Agents › Virtual screen gives agents' windows a display of their own (a display
-		// driver Mewla installs once, with the person's consent at the computer).
-		browserManager.SetScreenSwitch(func() bool {
-			on, _ := screenService.AgentDisplaySwitch()
-			return on
-		}, screenService.SetAgentDisplaySwitch)
-	}
 	// On a Mac, agents' browser windows open on the agent display, in the
 	// person's Chrome; they are Screen's agent displays there: listed under
 	// their Workers as soon as they open, viewed, held and stopped as Linux's

@@ -11,7 +11,7 @@ another computer's screen, tap the cat and switch to it under **Computers**.
 | Computer | What Screen does |
 | --- | --- |
 | macOS 13 or later (Apple Silicon) | Your screen, and agents' windows on a display of their own |
-| Windows 10 or 11 | Your screen; with **Virtual screen** on, agents get a display of their own |
+| Windows 10 or 11 | Your screen, and agents' windows on a display of their own |
 | Linux | Agents' displays only, off your desktop ([Linux: agents on a virtual screen](#linux-agents-on-a-virtual-screen)) |
 
 On any other computer, Screen says it isn't supported.
@@ -276,11 +276,11 @@ The lock screen, the sign-in screen and a UAC prompt count as locked.
 
 ### Windows: agents on a display of their own
 
-Turn on **Settings › Agents › Virtual screen** (tap the cat, then
-**Settings**), and agents on Windows work on a virtual display of their own
-instead of yours. The first time, Mewla installs the open-source Virtual
+Agents on Windows work on a virtual display of their own instead of yours.
+As Mewla starts on a computer without it, it installs the open-source Virtual
 Display Driver, and Windows asks for administrator consent once, at the
-computer. Refused or unanswered, the switch goes off again.
+computer. Refused or unanswered, agents' windows open on your screen, and
+Mewla asks again the next time it starts.
 
 - The display appears only while an agent has a window on it, off the bottom
   right corner of your screens. Windows may show its taskbar there too.
@@ -292,9 +292,8 @@ computer. Refused or unanswered, the switch goes off again.
 - A phone viewing your own screen sees it as it is: Windows has no
   phone-shaped layout like the Mac's.
 
-Turning the switch off sends new agents' windows to your screen; windows
-already on the display stay until they close. To remove the driver, use
-**Device Manager › Display adapters › Virtual Display Driver**. This mode is
+To remove the driver, use **Device Manager › Display adapters › Virtual
+Display Driver**; Mewla installs it again the next time it starts. This mode is
 untested on Windows 10.
 
 ## Linux: agents on a virtual screen
@@ -304,7 +303,7 @@ with a monitor for each agent. An agent's browser window and the desktop apps
 it opens are on its monitor, and nothing else is. Screen shows one agent's
 monitor at a time, as in [Agents' windows and displays](#agents-windows-and-displays).
 
-- **Browser.** With **Settings › Agents › Virtual screen** on, Claude and Codex
+- **Browser.** Wherever TigerVNC's Xvnc is installed, Claude and Codex
   Workers use the agents' own Chrome on this screen instead of your Chrome. It
   starts when an agent first asks for it. It is one Chrome with one profile and
   a window per agent, not your everyday Chrome: to give agents a sign-in, open
@@ -313,7 +312,7 @@ monitor at a time, as in [Agents' windows and displays](#agents-windows-and-disp
   or another Secret Service) when one is unlocked, otherwise in a folder only
   your user can read. For agents in your own Chrome instead, see
   [Agents in your browser](your-browser.md).
-- **Desktop apps.** No switch needed. Agents open an installed app by its menu
+- **Desktop apps.** Agents open an installed app by its menu
   name (such as KWrite) on their own monitor, read its buttons, fields and text
   (with `at-spi2-core`; otherwise from screenshots) and click and type there.
   Apps run as X11 clients with no window manager, and a window keeps the size

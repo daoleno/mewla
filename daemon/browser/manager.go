@@ -47,15 +47,8 @@ type Manager struct {
 	keys        map[string]string // the extension's id for a window -> the Worker it is for
 	closeWindow func(key string)
 	keepWindow  func(key string, on bool)
-	switchHook  func()
-	// screenSwitch: where the agents' display is the computer's own
-	// (Windows), the Virtual screen switch is that display's (SetScreenSwitch).
-	screenSwitch *screenSwitch
-	closed       atomic.Bool
-	done         chan struct{}
-
-	virtual    atomic.Bool // Settings.VirtualScreen
-	settingsMu sync.Mutex  // serializes writes of settings.json
+	closed      atomic.Bool
+	done        chan struct{}
 
 	// The computer's one browser. Starting and stopping it go through
 	// hostGate one at a time, so an agent that asks while another's start is
@@ -118,7 +111,6 @@ func New(root string, backend Backend, screens Screens) (*Manager, error) {
 	}
 	m := &Manager{root: root, backend: backend, screens: screens, keys: map[string]string{}, done: make(chan struct{}), hostGate: make(chan struct{}, 1)}
 	m.hostGate <- struct{}{}
-	m.virtual.Store(loadSettings(root).VirtualScreen)
 	go m.sweep(sweepEvery)
 	return m, nil
 }
@@ -175,31 +167,13 @@ func adoptOldProfile(root string) error {
 	return nil
 }
 
-// Handle answers the app's settings requests.
+// Handle answers the app's settings requests: whether this computer can run
+// the agent browser.
 func (m *Manager) Handle(ctx context.Context, q Request) (Response, error) {
 	switch q.Action {
 	case "settings":
-		m.mu.Lock()
-		sw := m.screenSwitch
-		m.mu.Unlock()
-		if sw != nil && !virtualScreenSystem {
-			if q.Enabled != nil {
-				if err := sw.set(*q.Enabled); err != nil {
-					return Response{}, err
-				}
-			}
-			on := sw.get()
-			c := Capability{Available: true}
-			return Response{VirtualScreen: &on, Capability: &c}, nil
-		}
-		if q.Enabled != nil {
-			if err := m.setVirtualScreen(*q.Enabled); err != nil {
-				return Response{}, err
-			}
-		}
-		on := m.VirtualScreen()
 		c := m.backend.Capability(ctx)
-		return Response{VirtualScreen: &on, Capability: &c, VirtualScreenUnsupported: !virtualScreenSystem}, nil
+		return Response{Capability: &c}, nil
 	}
 	return Response{}, errors.New("Unknown browser operation")
 }

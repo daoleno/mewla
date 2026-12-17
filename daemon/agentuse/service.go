@@ -146,7 +146,8 @@ type Service struct {
 	iphone       *IPhoneHooks
 	bridge       *Bridge
 	// virtual says whether agents work in the agent browser on the virtual
-	// screen, and why they cannot when it is on but unusable; nil off Linux.
+	// screen (always, where the computer has one), and why the browser cannot
+	// run on it; nil off Linux.
 	virtual func() (on bool, unusable string)
 	// executable is the mewla binary the extension's host and the tools'
 	// stand-in for Chrome run; replaced in tests.
@@ -222,7 +223,7 @@ func (s *Service) Status() Status {
 }
 
 // SetVirtualScreen says whether agents work in the agent browser on the
-// virtual screen, and why that cannot start when it is on (see browserLocked).
+// virtual screen, and why that cannot start where it is (see browserLocked).
 func (s *Service) SetVirtualScreen(f func() (on bool, unusable string)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

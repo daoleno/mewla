@@ -11,9 +11,9 @@ import (
 
 func (s *Server) SetBrowser(manager *browser.Manager) { s.browsers = manager }
 
-// handleBrowser is the app's say over the agent browser: the Virtual screen
-// switch. The browser itself is a window on the agent screen, which the
-// display routes list and show.
+// handleBrowser answers the app's question about the agent browser: whether
+// this computer can run it. The browser itself is a window on the agent
+// screen, which the display routes list and show.
 func (s *Server) handleBrowser(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		w.WriteHeader(http.StatusMethodNotAllowed)

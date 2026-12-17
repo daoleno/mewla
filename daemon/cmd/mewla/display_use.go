@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/browser"
 	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/vdisplay"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -37,15 +38,15 @@ type displayInput struct {
 	DY      int      `json:"dy,omitempty" jsonschema:"for scroll: vertical notches, positive down"`
 }
 
-// displayOn is whether agents on this computer have displays: the Virtual screen switch
-// is on and Xvnc is installed.
+// displayOn is whether agents on this computer have displays: they always do
+// where the system can give them the virtual screen (Xvnc is installed).
 func (a *controlApp) displayOn() bool {
-	return a.displays != nil && a.browsers != nil && a.browsers.VirtualScreen() && vdisplay.Capability() == nil
+	return a.displays != nil && browser.VirtualScreen()
 }
 
 func (a *controlApp) handleDisplayControl(req control.Request) control.Response {
 	if !a.displayOn() {
-		return control.ErrorResponse("display_unavailable", "Virtual displays are not turned on for this computer")
+		return control.ErrorResponse("display_unavailable", "This computer has no virtual displays for agents")
 	}
 	if req.DisplayAction == nil || req.WorkerID == "" {
 		return control.ErrorResponse("invalid_request", "A Worker and an action are required")
