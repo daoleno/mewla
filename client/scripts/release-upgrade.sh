@@ -110,7 +110,16 @@ version_code() {
   echo "$code"
 }
 # Package $1's storage file: the NSH app id names its directory, and it is not always the package.
-storage_of() { adb shell "cat /data/data/$1/files/nsh/*/storage.json" 2>/dev/null || adb shell run-as "$1" sh -c 'cat files/nsh/*/storage.json'; }
+storage_of() {
+  adb shell "cat /data/data/$1/files/nsh/*/storage.json" 2>"$OUT/storage-cat.err" && return 0
+  # Say why the root read failed before the debuggable-only fallback hides it.
+  {
+    echo "storage_of $1: root read failed: $(tr '\n' ' ' < "$OUT/storage-cat.err")"
+    adb shell id
+    adb shell "ls -laR /data/data/$1/files 2>&1 | head -60"
+  } >&2
+  adb shell run-as "$1" sh -c 'cat files/nsh/*/storage.json'
+}
 # A fresh pairing link of the daemon; the link is a credential, so it only goes into a variable.
 pair_link() { env -i HOME="$state/home" PATH="$PATH" "$MEWLA" pair -details -state-dir "$state/mewla" "http://10.0.2.2:$PORT" 2>&1 | grep -o 'mewla://settings?p=[^ ]*' | head -1 || true; }
 device_count() { devices | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["devices"] or []))'; }
