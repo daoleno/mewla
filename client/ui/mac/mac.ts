@@ -510,7 +510,15 @@ async function grantProof(press: "asked" | "not_now"): Promise<void> {
  */
 async function updateProof(hold = 12): Promise<void> {
   const owner = appUpdateOwner();
-  effect(() => console.log(`dev script: update ${owner.state().kind}`));
+  // Every state the update goes through, read every 100 ms (an effect here logged only the first): a press's
+  // `installing` lasts a second or two before the window starts again as the new app.
+  let shown = "";
+  const note = () => {
+    const kind = owner.state().kind;
+    if (kind !== shown) console.log(`dev script: update ${(shown = kind)}`);
+  };
+  note();
+  setInterval(note, 100);
   const until = async (ok: () => boolean, ms = 90_000) => {
     for (let waited = 0; !ok(); waited += 250) {
       if (waited > ms) return false;
