@@ -109,18 +109,33 @@ version_code() {
   [[ -n "$code" ]] || fail "package $1 has no versionCode: it is not installed" >&2
   echo "$code"
 }
-# Package $1's storage file: the NSH app id names its directory, and it is not always the package.
+# Package $1's NSH storage as one JSON object {key: value}. NSH 0.10 keeps it as an append-only
+# storage.log, one JSON array per line (["set", key, value], ["remove", key], ["clear"]), and replays it
+# on start; before that it was a storage.json object. Needs adb root (the app is not debuggable).
 storage_of() {
-  adb shell "cat /data/data/$1/files/nsh/*/storage.json" 2>"$OUT/storage-cat.err" && return 0
-  # Say why the root read failed before the debuggable-only fallback hides it.
-  {
-    echo "storage_of $1: root read failed: $(tr '\n' ' ' < "$OUT/storage-cat.err")"
-    adb shell id
-    adb shell "ls -laR /data/data/$1/files 2>&1 | head -60"
-    adb shell "head -c 64 /data/data/$1/files/nsh/*/storage.log | od -An -tx1 -c" 2>&1
-    adb shell "head -c 700 /data/data/$1/files/nsh/*/storage.log" 2>&1 | tr -c '[:print:]\n' '.' | sed -E 's/[A-Za-z0-9+\/=_-]{24,}/<x>/g'
-  } >&2
-  adb shell run-as "$1" sh -c 'cat files/nsh/*/storage.json'
+  local dir="/data/data/$1/files/nsh/*" log json
+  log=$(adb shell "cat $dir/storage.log" 2>/dev/null | tr -d '\r' || true)
+  json=$(adb shell "cat $dir/storage.json" 2>/dev/null | tr -d '\r' || true)
+  python3 -I -c '
+import json, sys
+log, legacy = sys.argv[1], sys.argv[2]
+data = json.loads(legacy) if legacy.strip() else {}
+for line in log.splitlines():
+    if not line.strip():
+        continue
+    op = json.loads(line)
+    if op[0] == "set":
+        data[op[1]] = op[2]
+    elif op[0] == "remove":
+        data.pop(op[1], None)
+    elif op[0] == "clear":
+        data.clear()
+    else:
+        sys.exit(f"storage.log: unknown op {op[0]!r}")
+if not data and not log.strip() and not legacy.strip():
+    sys.exit("no storage.log or storage.json under files/nsh: is adb root on?")
+print(json.dumps(data))
+' "$log" "$json"
 }
 # A fresh pairing link of the daemon; the link is a credential, so it only goes into a variable.
 pair_link() { env -i HOME="$state/home" PATH="$PATH" "$MEWLA" pair -details -state-dir "$state/mewla" "http://10.0.2.2:$PORT" 2>&1 | grep -o 'mewla://settings?p=[^ ]*' | head -1 || true; }
