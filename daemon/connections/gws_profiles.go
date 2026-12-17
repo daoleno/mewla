@@ -19,6 +19,8 @@ type gwsStatus struct {
 	ProjectID          string `json:"project_id"`
 	TokenValid         *bool  `json:"token_valid"`
 	User               string `json:"user"`
+	// Scopes are what the sign-in was granted.
+	Scopes []string `json:"scopes"`
 }
 
 func (m *Manager) gwsAuthStatus(ctx context.Context) (gwsStatus, error) {
@@ -91,6 +93,9 @@ func (m *Manager) syncGWSProfiles(ctx context.Context, force bool) error {
 	}
 	r.Account.Name, r.Account.Identity = name, name
 	r.Account.Project = st.ProjectID
+	if st.Scopes != nil {
+		r.Account.Scopes = append([]string{}, st.Scopes...)
+	}
 	r.Account.Active = true
 	if st.TokenValid != nil && !*st.TokenValid {
 		r.Account.Status, r.Account.ProfileStatus = "authorization_required", "expired"

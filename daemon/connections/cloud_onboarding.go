@@ -42,7 +42,7 @@ func (m *Manager) startCloud(ctx context.Context, in *Input) (Response, error) {
 	if !m.cloud.providers[in.Integration].validProfile(profile) {
 		return Response{}, errors.New("Use a profile name with letters, numbers, dots, underscores or hyphens")
 	}
-	f := &connectFlow{ConnectFlow: ConnectFlow{ID: uuid.NewString(), Integration: in.Integration, Status: "waiting", Expires: time.Now().Add(10 * time.Minute)}, profile: profile, renewID: in.AccountID}
+	f := &connectFlow{ConnectFlow: ConnectFlow{ID: uuid.NewString(), Integration: in.Integration, Status: "waiting", Expires: time.Now().Add(10 * time.Minute)}, profile: profile, renewID: in.AccountID, allowWrites: in.AllowWrites}
 	m.connectFlows[f.ID] = f
 	if _, err := m.cloud.executable(in.Integration); err != nil {
 		m.cloudInstallPrompt(f)
@@ -360,6 +360,10 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 		}
 		r.Account.Enabled = true
 		m.setGroup(r, "read", true)
+		if f.Integration == "gws" && f.allowWrites && !writeConsent(r) {
+			// Connecting again to allow changes: the grant now has them.
+			m.setGroup(r, "write", true)
+		}
 		if err := m.save(); err != nil {
 			return Response{}, err
 		}

@@ -346,14 +346,19 @@ func TestGWSHelperProcess(t *testing.T) {
 			out["client_config_exists"] = true
 			out["project_id"] = "mewla-ws-0a1b2c3d"
 		}
-		if user, err := os.ReadFile(creds); err == nil {
-			out["auth_method"], out["user"], out["token_valid"] = "oauth2", strings.TrimSpace(string(user)), true
+		if saved, err := os.ReadFile(creds); err == nil {
+			user, grant, _ := strings.Cut(strings.TrimSpace(string(saved)), "\n")
+			out["auth_method"], out["user"], out["token_valid"] = "oauth2", user, true
+			out["scopes"] = []string{"openid", "https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/drive"}
+			if grant == "readonly" {
+				out["scopes"] = []string{"openid", "https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/calendar.readonly", "https://www.googleapis.com/auth/drive.readonly"}
+			}
 		}
 		json.NewEncoder(os.Stdout).Encode(out)
 	case "auth logout":
 		os.Remove(creds)
 		fmt.Println(`{"status":"success"}`)
-	case "auth login -s " + gwsServices:
+	case "auth login -s " + gwsServices, "auth login --readonly -s " + gwsServices:
 		if _, err := os.Stat(client); err != nil {
 			fmt.Fprintln(os.Stderr, "No OAuth client configured.")
 			os.Exit(2)
@@ -375,7 +380,11 @@ func TestGWSHelperProcess(t *testing.T) {
 			fmt.Fprintln(os.Stderr, "invalid_grant")
 			os.Exit(1)
 		}
-		os.WriteFile(creds, []byte("person@example.com\n"), 0600)
+		grant := "full"
+		if args[2] == "--readonly" {
+			grant = "readonly"
+		}
+		os.WriteFile(creds, []byte("person@example.com\n"+grant+"\n"), 0600)
 		fmt.Println(`{"status":"success","account":"person@example.com"}`)
 	default:
 		json.NewEncoder(os.Stdout).Encode(map[string]any{"stub": true, "args": args})
@@ -570,5 +579,57 @@ func TestGWSWithoutAnAccountPointsToTheBrowser(t *testing.T) {
 	_, err := m.Handle(context.Background(), Request{Action: "cloud_run", Integration: "gws", CLIArgs: []string{"gmail", "users", "messages", "list", "--params", `{"userId":"me"}`}})
 	if err == nil || !strings.Contains(err.Error(), "mewla_chrome") || !strings.Contains(err.Error(), "never sign in") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// gwsSignIn runs one Connect through the stub: the saved client, then the
+// address the browser ended on.
+func gwsSignIn(t *testing.T, m *Manager, input *Input) Response {
+	t.Helper()
+	f := mustHandle(t, m, Request{Action: "connect_start", Input: input}).Flow
+	if f.SetupRequired {
+		f = mustHandle(t, m, Request{Action: "connect_finish", FlowID: f.ID, Callback: "123456789012-abcdef0123456789.apps.googleusercontent.com GOCSPX-abcDEF_123-xyz"}).Flow
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for f.AuthorizationURL == "" && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+		f = mustHandle(t, m, Request{Action: "connect_status", FlowID: f.ID}).Flow
+	}
+	u, _ := url.Parse(f.AuthorizationURL)
+	port := strings.TrimPrefix(u.Query().Get("redirect_uri"), "http://localhost:")
+	login := m.connectFlows[f.ID].cli
+	mustHandle(t, m, Request{Action: "connect_finish", FlowID: f.ID, Callback: "http://localhost:" + port + "/?code=4/0AUn6Hd-good_code&scope=email"})
+	select {
+	case <-login.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("sign-in did not finish")
+	}
+	return mustHandle(t, m, Request{Action: "connect_status", FlowID: f.ID})
+}
+
+// Google is asked only for reading until the person allows changes; allowing
+// them connects again with change scopes and turns the change tools on.
+func TestGWSSignsInReadOnlyUntilChangesAreAllowed(t *testing.T) {
+	m, config := testGWSManager(t)
+	result := gwsSignIn(t, m, &Input{Integration: "gws"})
+	if result.Account == nil || result.Account.Access == nil || !result.Account.Access.WriteConsent || result.Account.Access.Write != "off" {
+		t.Fatalf("read-only sign-in: %+v", result.Account)
+	}
+	if saved, _ := os.ReadFile(filepath.Join(config, "credentials.enc")); !strings.Contains(string(saved), "readonly") {
+		t.Fatal("gws was not asked for read-only scopes")
+	}
+
+	result = gwsSignIn(t, m, &Input{Integration: "gws", AllowWrites: true})
+	if result.Account == nil || result.Account.Access.WriteConsent || result.Account.Access.Write != "allowed" {
+		t.Fatalf("sign-in with changes: %+v", result.Account.Access)
+	}
+	if saved, _ := os.ReadFile(filepath.Join(config, "credentials.enc")); strings.Contains(string(saved), "readonly") {
+		t.Fatal("gws was asked for read-only scopes with changes allowed")
+	}
+
+	// Signing in again later keeps the changes the person allowed.
+	result = gwsSignIn(t, m, &Input{Integration: "gws"})
+	if result.Account.Access.WriteConsent || result.Account.Access.Write != "allowed" {
+		t.Fatalf("sign-in again dropped changes: %+v", result.Account.Access)
 	}
 }

@@ -88,6 +88,16 @@ func setPolicy(r *record, q Request) error {
 	return nil
 }
 
+// writesAllowed reports whether any of the account's change tools is allowed.
+func writesAllowed(r *record) bool {
+	for _, t := range r.Account.Tools {
+		if toolGroup(r, t) == "write" && r.Grants[t.Name] == fingerprint(t) {
+			return true
+		}
+	}
+	return false
+}
+
 func groupState(tools []Tool, group string) string {
 	total, allowed := 0, 0
 	for _, t := range tools {
@@ -145,6 +155,19 @@ func writeUpgrade(r *record) bool {
 // so allowing changes means connecting again with writes. Tokens and imported
 // logins carry whatever the person granted them.
 func writeConsent(r *record) bool {
+	if r.Account.Integration == "gws" && r.CLI != nil {
+		// gws signs in read-only until changes are allowed. A grant whose
+		// scopes gws did not report is left as it is.
+		if len(r.Account.Scopes) == 0 {
+			return false
+		}
+		for _, scope := range gwsChangeScopes {
+			if contains(r.Account.Scopes, scope) {
+				return false
+			}
+		}
+		return true
+	}
 	if r.OAuth == nil {
 		return false
 	}

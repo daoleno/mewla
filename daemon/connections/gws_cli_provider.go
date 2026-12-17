@@ -83,7 +83,28 @@ func (gwsCLI) defaultProfile() string     { return gwsProfile }
 func (gwsCLI) commandArgs(_ string, args []string) []string { return append([]string{}, args...) }
 
 func (gwsCLI) loginArgs(string) []string {
-	return []string{"auth", "login", "-s", gwsServices}
+	return []string{"auth", "login", "--readonly", "-s", gwsServices}
+}
+
+// loginArgsFor asks Google only for reading until changes are allowed: when
+// the person connects to allow them, or signs in again with them on.
+func (p gwsCLI) loginArgsFor(m *Manager, f *connectFlow) []string {
+	if r := m.gwsProfileRecord(""); f.allowWrites || r != nil && writesAllowed(r) {
+		return []string{"auth", "login", "-s", gwsServices}
+	}
+	return p.loginArgs("")
+}
+
+// gwsChangeScopes are the grants that let gws change mail, events or files.
+var gwsChangeScopes = []string{
+	"https://mail.google.com/",
+	"https://www.googleapis.com/auth/gmail.modify",
+	"https://www.googleapis.com/auth/gmail.compose",
+	"https://www.googleapis.com/auth/gmail.send",
+	"https://www.googleapis.com/auth/calendar",
+	"https://www.googleapis.com/auth/calendar.events",
+	"https://www.googleapis.com/auth/drive",
+	"https://www.googleapis.com/auth/drive.file",
 }
 
 var gwsRedirect = lazyre.New(`^http://(localhost|127\.0\.0\.1):([0-9]{2,5})/?$`)
