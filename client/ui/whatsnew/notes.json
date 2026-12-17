@@ -5,10 +5,9 @@
       "date": "2026-12-17",
       "highlights": [],
       "fixes": [
-        "Brain's swipes come from their own side: right for your computer, left for Work; chips swipe too.",
-        "A browser's sidebar now matches the Mac's: same rows and dock, collapse button beside the name.",
-        "Agents on the screen take fewer, faster turns: a click answers with the screen once it has drawn, and a click on a spot that changed since the agent looked is not sent.",
-        "Your taps on Screen go through at once after a slow moment on the network; only a second tap on the same spot keeps your rhythm."
+        "Brain's swipes come from their own side, and a browser's sidebar now matches the Mac's.",
+        "Agents act on the screen faster and never click a spot that changed; your taps no longer lag.",
+        "A long draft no longer leaves a blank line under it; Working now has a light running through it."
       ]
     },
     {
