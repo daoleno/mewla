@@ -282,6 +282,11 @@ Gmail, Calendar and Drive through Google's own
 client in your own Google Cloud project, so mail and tokens never pass through
 Mewla's servers. Mewla's own [Calendar](calendar.md) is separate.
 
+Without connecting anything, agents can still read your mail where you already
+read it: when Gmail is signed in in the browser they use (your Chrome, or the
+agent browser), they read the inbox list and search results there. They never
+sign in for you, and opening a message marks it read, as it does for you.
+
 First connect:
 
 1. **Install and sign in** installs `gws` if it is missing.

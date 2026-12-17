@@ -256,13 +256,14 @@ func TestACloudCommandWithNoAccountOnDoesNotCheckEveryProfile(t *testing.T) {
 
 func TestACommandThatWillBeRefusedDownloadsNothing(t *testing.T) {
 	for _, tc := range []struct {
-		id   string
-		args []string
-	}{{"aws", []string{"s3", "ls"}}, {"gcp", []string{"projects", "list"}}, {"gws", []string{"drive", "files", "list"}}} {
+		id     string
+		args   []string
+		prompt string
+	}{{"aws", []string{"s3", "ls"}, "Enable a profile"}, {"gcp", []string{"projects", "list"}, "Enable a profile"}, {"gws", []string{"drive", "files", "list"}, "No Google account is connected"}} {
 		t.Run(tc.id, func(t *testing.T) {
 			f := lazyManager(t)
 			_, err := f.m.Handle(context.Background(), Request{Action: "cloud_run", Integration: tc.id, CLIArgs: tc.args})
-			if err == nil || !strings.Contains(err.Error(), "Enable a profile") {
+			if err == nil || !strings.Contains(err.Error(), tc.prompt) {
 				t.Fatal("expected the enable prompt", err)
 			}
 			if n := f.aws.installs.Load() + f.gcp.installs.Load() + f.gws.installs.Load(); n != 0 {

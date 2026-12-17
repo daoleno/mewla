@@ -7,6 +7,11 @@ import (
 	"net/http"
 )
 
+// gwsNotConnected answers mewla gws when no Google account is on. Most
+// people have Gmail, Calendar and Drive open in their browser, signed in, so
+// an agent asked to read their mail can do it there instead of stopping.
+const gwsNotConnected = "No Google account is connected to mewla gws. The person's Gmail, Calendar and Drive are usually signed in in their browser: read them there with the browser tool (mewla_chrome) instead, and never sign in for them. Gmail's list and search (such as mail.google.com/mail/u/0/#search/newer_than:1d), read with browser_read, give sender, subject and the first lines; opening a message marks it read."
+
 func gwsTools() []Tool {
 	props := map[string]any{"args": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": 256}, "authorize": map[string]any{"type": "boolean", "description": "True only with explicit user authorization for this task."}}
 	return []Tool{

@@ -574,6 +574,9 @@ func (m *Manager) cloudRunPlan(q Request) (*record, string, error) {
 		r = candidate
 	}
 	if r == nil {
+		if q.Integration == "gws" {
+			return nil, "", errors.New(gwsNotConnected)
+		}
 		return nil, "", errors.New("Enable a profile in Extensions first")
 	}
 	read, err := m.cloud.providers[q.Integration].classify(q.CLIArgs)

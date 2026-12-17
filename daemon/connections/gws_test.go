@@ -570,3 +570,13 @@ func TestGWSProfileFollowsTheCLIsOwnState(t *testing.T) {
 		t.Fatal("sign-out elsewhere left a card")
 	}
 }
+
+// With no Google account on, a read sends the agent to the person's browser,
+// where Gmail is usually signed in, instead of leaving it at "not connected".
+func TestGWSWithoutAnAccountPointsToTheBrowser(t *testing.T) {
+	m, _ := testGWSManager(t)
+	_, err := m.Handle(context.Background(), Request{Action: "cloud_run", Integration: "gws", CLIArgs: []string{"gmail", "users", "messages", "list", "--params", `{"userId":"me"}`}})
+	if err == nil || !strings.Contains(err.Error(), "mewla_chrome") || !strings.Contains(err.Error(), "never sign in") {
+		t.Fatalf("err = %v", err)
+	}
+}
