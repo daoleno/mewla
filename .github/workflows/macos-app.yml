@@ -648,15 +648,18 @@ jobs:
           new=$(python3 -I -c 'import sys; a,b,c=sys.argv[1].split("."); print(f"{a}.{b}.{int(c)+1}")' "$(python3 scripts/lib/release_identity.py version)")
           next=$(python3 -I -c 'import sys; a,b,c=sys.argv[1].split("."); print(f"{a}.{b}.{int(c)+1}")' "$new")
           broken=$(python3 -I -c 'import sys; a,b,c=sys.argv[1].split("."); print(f"{a}.{b}.{int(c)+1}")' "$next")
-          printf 'old=%s\nnew=%s\nnext=%s\nbroken=%s\n' "$old" "$new" "$next" "$broken" | tee -a "$GITHUB_ENV"
+          # pressed: this branch once more, taken by a press of this branch's Update button (the owner's 12-17 click).
+          pressed=$(python3 -I -c 'import sys; a,b,c=sys.argv[1].split("."); print(f"{a}.{b}.{int(c)+1}")' "$broken")
+          printf 'old=%s\nnew=%s\nnext=%s\nbroken=%s\npressed=%s\n' "$old" "$new" "$next" "$broken" "$pressed" | tee -a "$GITHUB_ENV"
           git fetch --no-tags --depth=1 origin "+refs/tags/$base:refs/tags/$base"
           git worktree add --detach "$RUNNER_TEMP/base" "$base"
           MEWLA_VERSION=$new ./scripts/build-daemon-linux.sh --out-dir "$RUNNER_TEMP/daemon-new" --targets darwin-arm64 --web-ui build
           MEWLA_VERSION=$next ./scripts/build-daemon-linux.sh --out-dir "$RUNNER_TEMP/daemon-next" --targets darwin-arm64 --web-ui prebuilt
+          MEWLA_VERSION=$pressed ./scripts/build-daemon-linux.sh --out-dir "$RUNNER_TEMP/daemon-pressed" --targets darwin-arm64 --web-ui prebuilt
           # The old daemon from its own source, with this checkout's web page (the page is not what is proven).
           mkdir -p "$RUNNER_TEMP/base/daemon/webui/dist"; cp -R daemon/webui/dist/. "$RUNNER_TEMP/base/daemon/webui/dist/"
           (cd "$RUNNER_TEMP/base" && MEWLA_VERSION=$old ./scripts/build-daemon-linux.sh --out-dir "$RUNNER_TEMP/daemon-old" --targets darwin-arm64 --web-ui prebuilt)
-          for v in old new next; do "$RUNNER_TEMP/daemon-$v/mewla-darwin-arm64" --version; done
+          for v in old new next pressed; do "$RUNNER_TEMP/daemon-$v/mewla-darwin-arm64" --version; done
           # A throwaway key; the manifests are signed with it, and the apps that check trust only its public half.
           mkdir -p "$RUNNER_TEMP/proof-key"; chmod 700 "$RUNNER_TEMP/proof-key"
           "$HOME/.nsh/bin/nsh" keygen "$RUNNER_TEMP/proof-key/update" >/dev/null
@@ -682,9 +685,21 @@ jobs:
           codesign --force --sign - "$app"
           codesign --verify --deep --strict "$app"
           (cd "$RUNNER_TEMP/broken" && ditto -c -k --keepParent Mewla.app "Mewla-$broken-macos-aarch64.zip")
+          # pressed: next's app with a daemon that is pressed, signed as package.sh signs (no second Rust build).
+          mkdir -p "$RUNNER_TEMP/pressed"
+          ditto "$RUNNER_TEMP/next/Mewla.app" "$RUNNER_TEMP/pressed/Mewla.app"
+          app="$RUNNER_TEMP/pressed/Mewla.app"
+          cp "$RUNNER_TEMP/daemon-pressed/mewla-darwin-arm64" "$app/Contents/Helpers/mewla"
+          chmod 755 "$app/Contents/Helpers/mewla"
+          python3 -I -c 'import json,sys; p=sys.argv[1]; c=json.load(open(p)); c["version"]=sys.argv[2]; json.dump(c, open(p,"w"))' "$app/Contents/Resources/nsh/assets/nsh-updater.json" "$pressed"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $pressed" "$app/Contents/Info.plist"
+          codesign --force --sign - --identifier ai.mewla.daemon "$app/Contents/Helpers/mewla"
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          (cd "$RUNNER_TEMP/pressed" && ditto -c -k --keepParent Mewla.app "Mewla-$pressed-macos-aarch64.zip")
           # One served folder per release, each with its signed manifest; the server serves "serve", which each step fills.
           echo 'export default function App() { return null; }' > "$RUNNER_TEMP/App.tsx"
-          for v in new next broken; do
+          for v in new next broken pressed; do
             ver=${!v}
             mkdir -p "$RUNNER_TEMP/entry-$v" "$RUNNER_TEMP/serve-$v"
             # This branch's apps are ai.mewla (the move to Mewla's own team); 0.4.38 (com.daoleno.mewla) takes the
@@ -941,6 +956,46 @@ jobs:
           kill -TERM "$(cat "$RUNNER_TEMP/app.pid")"
           for i in $(seq 1 30); do kill -0 "$(cat "$RUNNER_TEMP/app.pid")" 2>/dev/null || break; sleep 1; done
           tail -n +1 "$RUNNER_TEMP"/data/logs/* | grep -q "dev script: update none"
+      # Owner 12-17 (0.4.86 → 0.4.87): the click installed and nothing on screen said so; seven more clicks failed only in
+      # the daemon's log. This branch's window, with This Mac's daemon owning the update, presses Update: the button turns
+      # busy (installing), the daemon installs at once, and the window starts again as the new app, on its own.
+      - name: Update pressed installs at once, shows it, and the window starts again as the new app
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/apps.sh"
+          # The daemon looks two minutes after it starts, then hourly: published after that look, only the press takes it.
+          pid=$(launchctl print "gui/$(id -u)/ai.mewla.daemon" | awk '/^\tpid = / {print $3}')
+          for i in $(seq 1 180); do [ "$(ps -o etime= -p "$pid" | awk -F'[:-]' '{t=0; for (i=1;i<=NF;i++) t=t*60+$i; print t}')" -ge 150 ] && break; sleep 1; done
+          rm -f "$RUNNER_TEMP"/serve/*; cp "$RUNNER_TEMP"/serve-pressed/* "$RUNNER_TEMP/serve/"
+          echo "$(date -u +%T) $pressed published, the daemon past its first look" | tee -a "$RUNNER_TEMP/timeline.txt"
+          script='{"settings":"general","update":true}'
+          MEWLA_APP_DATA_DIR="$RUNNER_TEMP/data" MEWLA_APP_DEV_SCRIPT="$script" /Applications/Mewla.app/Contents/MacOS/Mewla > "$RUNNER_TEMP/app-pressed.out" 2>&1 &
+          for i in $(seq 1 120); do cat "$RUNNER_TEMP"/data/logs/* 2>/dev/null | grep -q "dev script: update found $pressed" && break; sleep 1; done
+          cat "$RUNNER_TEMP"/data/logs/* | grep -q "dev script: update found $pressed"
+          sleep 3
+          client/macos/scripts/capture-windows.sh "Mewla" "$RUNNER_TEMP/captures/update-pressed-ready" "pressed-ready-" || true
+          # The dev script presses after its hold: the button turns busy at once.
+          for i in $(seq 1 60); do cat "$RUNNER_TEMP"/data/logs/* 2>/dev/null | grep -q "dev script: update installing" && break; sleep 1; done
+          client/macos/scripts/capture-windows.sh "Mewla" "$RUNNER_TEMP/captures/update-pressed-installing" "pressed-installing-" || true
+          cat "$RUNNER_TEMP"/data/logs/* | grep -q "dev script: update installing"
+          echo "$(date -u +%T) Update pressed: installing" | tee -a "$RUNNER_TEMP/timeline.txt"
+          for i in $(seq 1 240); do
+            v=$(curl -fsS http://127.0.0.1:9876/health 2>/dev/null | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' || true)
+            [ "$v" = "$pressed" ] && break
+            sleep 1
+          done
+          test "$(curl -fsS http://127.0.0.1:9876/health | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["version"])')" = "$pressed"
+          one_app "$pressed" 120
+          shown 60
+          # The window started itself again as the new app, asked (not waiting for the person to leave it).
+          for i in $(seq 1 30); do app_log | grep -q "the installed Mewla is $pressed: starting the window again" && break; sleep 1; done
+          app_log | grep "the installed Mewla is $pressed: starting the window again"
+          grep -qE "updated Mewla answers.*$pressed" "$HOME/.mewla/logs/app-update-guard.log"
+          sleep 4
+          client/macos/scripts/capture-windows.sh "Mewla" "$RUNNER_TEMP/captures/update-pressed-done" "pressed-done-" || true
+          echo "$(date -u +%T) one app ($pressed), shown, after Update was pressed" | tee -a "$RUNNER_TEMP/timeline.txt"
+          pkill -TERM -f "/Applications/Mewla.app/Contents/MacOS/Mewla$" || true
+          for i in $(seq 1 30); do [ -z "$(apps)" ] && break; sleep 1; done
       - name: What the app and its daemon said
         if: always()
         run: |
