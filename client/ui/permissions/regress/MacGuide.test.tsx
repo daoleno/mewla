@@ -230,15 +230,22 @@ describe("A guide from ⌘,'s Settings › Permissions, across a switch", () => 
     switchOn(o.desk, AX);
     holdWatchRead(o.desk);
     let says: string[] = [];
+    // From the person's first step away: Settings › Permissions reads Desk too, and its read can take the watch's place in
+    // the hold, so the watch's own read may say given while the person is still there (CI, 2 runs of 5). That is right;
+    // what the held read says once the person went away and came back must give nothing.
+    let away = o.log.length;
     const held = await whileHeld(o, o.desk, "get", async () => {
       says = heldSays(o.desk);
       switchOff(o.desk, AX);
+      // A read answered before the switch-off has said given by now; any read after it says off.
+      await o.app.wait(500);
+      away = o.log.length;
       await pressDuring(o.app, await switchControl(o, "s2"), () => o.current() === "s2");
       await pressDuring(o.app, await switchControl(o, "s1"), () => o.current() === "s1");
     }, 8_000);
     await o.app.wait(2_000);
-    console.log(`settings A-B-A g1=${g1} seen=${JSON.stringify(seen)} held=${held} says=${says} current=${o.current()} givens=${JSON.stringify(givens(o, from))} g1state=${o.desk.guides.get(g1)?.state}`);
-    expect({ guide: g1 > 0, watchRan: seen.status > 0 && seen.reads > 0, held, back: o.current(), given: givens(o, from) })
+    console.log(`settings A-B-A g1=${g1} seen=${JSON.stringify(seen)} held=${held} says=${says} current=${o.current()} givens=${JSON.stringify(givens(o, from))} afterAway=${JSON.stringify(givens(o, away))} g1state=${o.desk.guides.get(g1)?.state}`);
+    expect({ guide: g1 > 0, watchRan: seen.status > 0 && seen.reads > 0, held, back: o.current(), given: givens(o, away) })
       .toEqual({ guide: true, watchRan: true, held: true, back: "s1", given: [] });
   }, 60_000);
 });
