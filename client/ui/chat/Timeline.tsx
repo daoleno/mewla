@@ -1,4 +1,6 @@
 import { cleanup, colorScheme, computed, createMotion, effect, ErrorBoundary, lifecycle, List, platform, reduceMotion, signal, Text, untracked, View, type JSX, type ListRef, type ViewRef } from "nsh";
+import { holdsTable } from "../../core/shell/sideSwipe";
+import { sidewaysScroller } from "../kit/sideways";
 import { SentAboutWork } from "../work/AboutWork";
 import { PRESS, PRESSED } from "../kit/press";
 import { animateLayout, curve } from "../kit/moves";
@@ -391,6 +393,7 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   const typed = createRevealedReply(reply);
   // Its code blocks; a diagram in it is drawn once it stops streaming.
   const replyCode = renderCodeWhile(typed.streaming);
+  const tableScroller = sidewaysScroller(() => holdsTable(reply().body ?? ""));
   const type = threadType();
   const lit = () => Boolean(props.handlers.focusRow) && props.handlers.focusRow!() === it().id;
   // Find's words in this reply: its Markdown read into a document with every match marked, in a list, bold, a table or code.
@@ -425,7 +428,8 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
           {/* A reply is its text alone (soft-final SPEC §11 Message): a long press selects it, code and table cells too,
               with the system's handles and menu (Copy, Select all, Share, then Copy message: all of it, as plain text).
               One selection runs across the whole reply. */}
-          <View testID="reply" selectable selectionMenu={copyMessage(() => reply().body ?? "", true)} onLayout={({ bounds }) => textWidth.set(bounds.size.width)}>
+          {/* A reply with a table: a drag begun on it is the table's to scroll sideways, never Brain's swipe (kit/sideways.ts). */}
+          <View testID="reply" ref={tableScroller} selectable selectionMenu={copyMessage(() => reply().body ?? "", true)} onLayout={({ bounds }) => textWidth.set(bounds.size.width)}>
             <TextView markdown={marked() ? null : linked(typed.body(), typed.streaming())} document={marked()}
               options={{ streaming: typed.streaming() }} selectable class={`${type.message} ${SELECTION}`}
               renderCodeBlock={replyCode}

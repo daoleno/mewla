@@ -1,4 +1,5 @@
 import { computed, reduceMotion, signal, Text, untracked, View } from "nsh";
+import { sidewaysScroller } from "../kit/sideways";
 import { bezier, motion } from "../../core/motion/tokens";
 import { animateLayout } from "../kit/moves";
 import { oneLine } from "../../core/timeline/oneLine";
@@ -111,8 +112,10 @@ export function CodeBlock(props: { code: string; language?: string; content?: Te
       timer = setTimeout(() => copied.set(false), 1500);
     }).catch(() => {});
   };
+  // Its code scrolls sideways: Brain's swipe leaves a drag begun on it (kit/sideways.ts).
+  const scroller = sidewaysScroller();
   return (
-    <View testID="code-block" class="my-1 overflow-hidden rounded-(--radius-group) bg-card">
+    <View testID="code-block" ref={scroller} class="my-1 overflow-hidden rounded-(--radius-group) bg-card">
       <View class="h-12 flex-row items-center gap-2 pl-4 pr-1">
         <Text class="min-w-0 flex-1 select-none font-mono text-code text-muted-foreground line-clamp-1">{props.language || "code"}</Text>
         <Button testID="code-copy" accessibilityLabel={copied() ? "Copied" : "Copy"} onPress={copy} class="size-11 items-center justify-center rounded-full active:bg-accent">

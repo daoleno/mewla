@@ -7,8 +7,8 @@
  * What keeps it out of the way of reading: the pan is decided natively, once per touch — it activates only after
  * `activeOffsetX` sideways before `failOffsetY` up or down (a drag within about 32° of level), and a touch that
  * moved up or down first is the thread's scroll for the rest of its life, whatever it drifts after. A touch that
- * starts by a screen edge is the system's (Android's Back on both edges, iOS's edge swipe), one that rested first
- * is a long press (text selection), and the composer and the header have no pan. While it moves, Brain's page
+ * starts by a screen edge is the system's (Android's Back on both edges, iOS's edge swipe), one on a code block or a
+ * table is theirs (ui/kit/sideways.ts), and the composer and the header have no pan. While it moves, Brain's page
  * follows the finger on a rubber band; a release short of `commit` (and not a flick) puts it back.
  *
  * The numbers and the arithmetic are here; `ui/home/SidePull.tsx` draws it. Distances in points, velocities in
@@ -21,8 +21,6 @@ export const SIDE_SWIPE = {
   failOffsetY: 10,
   /** A touch that goes down this close to either side of the screen is the system's back gesture. */
   edge: 24,
-  /** A finger that rested this long before the pan began is selecting text (a long press), not swiping. */
-  holdMs: 400,
   /** Let go past this, the page opens… */
   commit: 72,
   /** …or past this with a flick (faster than `fling` the same way). */
@@ -42,12 +40,11 @@ export function sideTarget(dx: number): SideTarget {
   return dx < 0 ? "computer" : "work";
 }
 
-/** Whether a pan that activated is Brain's swipe: not begun by a screen edge (the system's), nor after a rest (a long press). */
-export function sideSwipeCounts(options: { originX: number; width: number; heldMs: number }): boolean {
-  const { originX, width, heldMs } = options;
+/** Whether a pan that activated may be Brain's swipe: not begun by a screen edge, where the system's back gesture is. */
+export function sideSwipeCounts(options: { originX: number; width: number }): boolean {
+  const { originX, width } = options;
   if (!(width > 0)) return false;
-  if (originX < SIDE_SWIPE.edge || originX > width - SIDE_SWIPE.edge) return false;
-  return heldMs < SIDE_SWIPE.holdMs;
+  return originX >= SIDE_SWIPE.edge && originX <= width - SIDE_SWIPE.edge;
 }
 
 /** What a release opens: past `commit` unless flung back, or a flick the same way past `flick`; else nothing (it goes back). */
@@ -71,4 +68,14 @@ export function rubberBandStops(): { inputRange: number[]; outputRange: number[]
   const right = [0, 8, 16, 32, 48, 72, 96, 128, 176, 240, 320, 440, 600, 900];
   const inputRange = [...right.slice(1).reverse().map((x) => -x), ...right];
   return { inputRange, outputRange: inputRange.map(rubberBand) };
+}
+
+/**
+ * Whether Markdown holds a table (a row of cells over a `---` delimiter row): a reply with one scrolls sideways inside
+ * itself, and no view of the app's is around the table alone (it is drawn inside the text), so a swipe begun anywhere
+ * on that reply is left to it.
+ */
+export function holdsTable(markdown: string): boolean {
+  const lines = markdown.split("\n");
+  return lines.some((line, i) => i > 0 && lines[i - 1]!.includes("|") && /^[ \t|:-]+$/.test(line) && line.includes("|") && line.includes("-"));
 }

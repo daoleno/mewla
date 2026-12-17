@@ -14,9 +14,8 @@ async function brainOnPhone(platform: "android" | "ios" | "web" = "android") {
   return app;
 }
 
-// What headless cannot show: a code block or a table that can still scroll keeps a sideways drag from the page's pan
-// (NSH's Box.scrollTakes on Android, pan_scroll_handoff on iOS); headless runs no such scroll inside a TextView, so
-// that, the system's back gesture and the screen edges are proved on the lane phone (scripts/side-swipe-proof.sh).
+// What headless cannot show: a code block or a table scrolling under the finger, the system's back gesture and the
+// screen edges are proved on the lane phone (scripts/side-swipe-proof.sh).
 describe("Brain's sideways swipes on a phone", () => {
   test("a finger moving left brings the cat's page", async () => {
     const app = await brainOnPhone();
@@ -41,14 +40,29 @@ describe("Brain's sideways swipes on a phone", () => {
     }
   }, 30_000);
 
-  test("a short swipe goes back; a long press then a drag is selecting, not swiping", async () => {
+  test("a short, slow swipe goes back", async () => {
     const app = await brainOnPhone();
     await app.drag("id:brain-chat", { x: -40 }, { hold: 400 });
     await app.drag("id:brain-chat", { x: 30 });
-    await app.drag("id:brain-chat", { x: 180 }, { hold: 700 });
     await app.wait(400);
     expect(app.shows("id:tray-overlay")).toBe(false);
     expect(app.shows("id:computer-page")).toBe(false);
+  }, 30_000);
+
+  test("a sideways drag either way on a code block or a reply with a table opens nothing, even at their start", async () => {
+    const table = ["| Problem | Cause | Fix | PR |", "|---|---|---|---|", `| Browsing takes 13–17 s | ${"every document's first paragraph is worked out again ".repeat(2)}| mark one first row | #136 |`].join("\n");
+    const code = "```sh\nGH_TOKEN=$(gh auth token -u someone) gh api \"repos/example/project/commits?path=crates/platform-android/java/ScrollBox.java&per_page=10\"\n```";
+    const replies = [
+      { id: "code", seq: 40, kind: "assistant_message", timestamp: at(40), body: `The command:\n\n${code}\n\nEnd of the code reply.` },
+      { id: "table", seq: 41, kind: "assistant_message", timestamp: at(41), body: `The fixes:\n\n${table}\n\nEnd of the table reply.` },
+    ];
+    const app = await open(APP, { platform: "android", width: 390, height: 844, storage: paired, host: phoneHost({ brain, conversations: { "brain-host": [...thread, ...replies] } }) });
+    await app.waitFor("text:End of the table reply.", { timeout: 10_000 });
+    for (const [on, x] of [["text:Browsing takes 13–17 s", 220], ["text:Browsing takes 13–17 s", -220], ["text:End of the table reply.", 220], ["id:code-block", 220], ["id:code-block", -220]] as const) {
+      await app.drag(on, { x });
+      await app.wait(250);
+      expect([on, x, app.shows("id:tray-overlay") || app.shows("id:computer-page")]).toEqual([on, x, false]);
+    }
   }, 30_000);
 
   test("on the web the thread does not swipe", async () => {

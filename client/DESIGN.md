@@ -281,14 +281,19 @@ palette prop to a component.
   down first (within about 32° of level), and a touch that moved vertically
   first stays the thread's scroll however it drifts. A touch that starts
   within 24 pt of a screen edge is the system's (Android's Back on both
-  edges, iOS's edge swipe); one that rested 400 ms first is a long press
-  (text selection). The composer and the header have no pan. Off on the
-  web, wide and the Mac (their panes are the way there), and while the tray,
-  Find or a pushed page is up.
-- **Nested horizontal scrollers win.** A code block or a table in a reply
-  keeps a sideways drag it can still scroll (NSH's `Box.scrollTakes` on
-  Android, `pan_scroll_handoff` on iOS); only what it cannot scroll reaches
-  Brain's pan. The terminal owns all its touches.
+  edges, iOS's edge swipe). The composer and the header have no pan. Off on
+  the web, wide and the Mac (their panes are the way there), and while the
+  tray, Find or a pushed page is up. No view on the thread listens to
+  touches for it: a view that hears touches takes a long press, and the
+  text's own selection keeps it.
+- **Nested horizontal scrollers win.** A drag that begins on a code block,
+  or on a reply that holds a table, is never Brain's swipe, even at the
+  scroller's start or end where it has nothing left to scroll: NSH hands
+  such a drag to the pan around it (`Box.scrollTakes`), and every code
+  block and table rests at its start. They register their views
+  (`ui/kit/sideways.ts`) and the swipe measures them where its pan began;
+  a table has no view of its own inside the text, so its whole reply
+  counts. The terminal owns all its touches.
 - **Platforms.** The gestures are shared code. The differences are the
   system's: Android's Back gesture keeps both screen edges, and on iOS a
   pager that is not on its first page (Skills, a later Stats range) takes a

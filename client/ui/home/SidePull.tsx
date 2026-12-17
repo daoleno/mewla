@@ -2,6 +2,7 @@ import { createAnimatedValue, reduceMotion, untracked, View, windowSize, type JS
 import { rubberBand, rubberBandStops, SIDE_SWIPE, sideSwipeCounts, sideSwipeOutcome, type SideTarget } from "../../core/shell/sideSwipe";
 import { Icon } from "../kit/Icon";
 import { haptic } from "../shell/haptics";
+import { onSidewaysScroller } from "../kit/sideways";
 import { HomeCat } from "./Cat";
 
 /** The round mark a pull uncovers, as wide as a touch target. */
@@ -20,8 +21,8 @@ export function createSidePull(options: { enabled: () => boolean; onOpen: (to: S
   const counts = createAnimatedValue(0);
   const offset = x.mul(counts).interpolate({ ...rubberBandStops(), extrapolate: "clamp" });
   const full = rubberBand(SIDE_SWIPE.commit);
-  let downAt = 0;
-  let mine = false;
+  // The pan under way: whether it is Brain's swipe, decided once its start is measured (kit/sideways.ts).
+  let mine: Promise<boolean> = Promise.resolve(false);
   let run = 0;
 
   const settle = (velocity: number) => {
@@ -37,22 +38,32 @@ export function createSidePull(options: { enabled: () => boolean; onOpen: (to: S
   };
 
   const start = (e: PanEvent) => {
-    run++;
-    const held = downAt ? Date.now() - downAt : 0;
-    // A drag is heard as a pan with or without `pan` bound (a mouse drag on the web): only an enabled one counts.
-    mine = untracked(options.enabled) && sideSwipeCounts({ originX: e.origin.x, width: untracked(windowSize).width, heldMs: held });
-    counts.set(mine ? 1 : 0);
+    const at = ++run;
+    counts.set(0);
+    // A drag is heard as a pan with or without `pan` bound (a mouse drag on the web): only an enabled one counts, and
+    // never one begun by a screen edge (the system's) or on a code block or a table (theirs, even at their ends).
+    if (!untracked(options.enabled) || !sideSwipeCounts({ originX: e.origin.x, width: untracked(windowSize).width })) {
+      mine = Promise.resolve(false);
+      return;
+    }
+    mine = onSidewaysScroller(e.origin.x, e.origin.y).then((on) => {
+      if (on) return false;
+      if (at === run) counts.set(1);
+      return true;
+    }, () => false);
   };
 
   const end = (e: PanEvent) => {
-    downAt = 0;
-    const to = mine && !e.cancelled ? sideSwipeOutcome(e.translation.x, e.velocity.x) : null;
-    mine = false;
-    if (to) {
-      haptic.impact("light");
-      options.onOpen(to);
-    }
-    settle(to ? 0 : e.velocity.x);
+    const at = run;
+    void mine.then((counted) => {
+      if (at !== run) return;
+      const to = counted && !e.cancelled ? sideSwipeOutcome(e.translation.x, e.velocity.x) : null;
+      if (to) {
+        haptic.impact("light");
+        options.onOpen(to);
+      }
+      settle(to ? 0 : e.velocity.x);
+    });
   };
 
   /** Around the thread (never the composer or the header): the pan, while swipes are on. */
@@ -61,7 +72,7 @@ export function createSidePull(options: { enabled: () => boolean; onOpen: (to: S
     return (
       <View testID="side-pull-thread" class="flex-1" pan={on() ? { x } : undefined}
         panActivation={on() ? { activeOffsetX: SIDE_SWIPE.activeOffsetX, failOffsetY: SIDE_SWIPE.failOffsetY } : undefined}
-        onTouchStartCapture={() => { downAt = Date.now(); }} onPanStart={start} onPanEnd={end}>
+        onPanStart={start} onPanEnd={end}>
         {props.children}
       </View>
     );

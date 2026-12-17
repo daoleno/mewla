@@ -45,6 +45,15 @@ nothing_opened() {
   if grep -q 'resource-id="computer-page"' <<< "$dump"; then fail "$1: the cat's page opened"; fi
   grep -q 'resource-id="brain-chat"' <<< "$dump" || fail "$1: Brain is not on the screen"
 }
+# Bounds "l t r b" of the first node whose text is exactly TEXT.
+text_bounds() {
+  xml | python3 -I -c '
+import re, sys
+xml, text = sys.stdin.read(), sys.argv[1]
+for m in re.finditer(r"<node [^>]*>", xml):
+    if f"text=\"{text}\"" in m.group(0):
+        print(*re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", m.group(0)).groups()); break' "$1"
+}
 crop_sum() { # a checksum of the screen's rows t..b (what moved there)
   adb -s "$S" exec-out screencap | python3 -I -c '
 import hashlib, struct, sys
@@ -118,6 +127,16 @@ for _ in $(seq 1 12); do
 done
 [[ -n "${cb:-}" ]] || fail "no code block on the screen"
 cy=$(((ct + cb) / 2 + 30))
+# At rest a code block shows its start: a drag to the right has nothing to scroll there, and is still not Brain's.
+finger $((cl + 120)) "$cy" $((cr - 120)) "$cy" 10 13a-code-drag-right-at-start
+nothing_opened "a drag right on a code block at its start"
+if read -r tl tt tr tb < <(text_bounds "cell 1.1"); then
+  ty=$(((tt + tb) / 2))
+  finger $((tl + 20)) "$ty" $((W - 120)) "$ty" 10 13b-table-drag-right-at-start
+  nothing_opened "a drag right on a table at its start"
+else
+  log "no table cell on the screen for the table drag"
+fi
 code_before="$(crop_sum "$ct" "$cb")"
 finger $((cr - 120)) "$cy" $((cl + 120)) "$cy" 10 13-code-drag
 code_after="$(crop_sum "$ct" "$cb")"
