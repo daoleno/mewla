@@ -46,6 +46,7 @@ import { failureText } from "../../../core/more/daemon";
 import { daemon } from "../daemon";
 import { color } from "../../kit/colors";
 import { Icon, type IconName } from "../../kit/Icon";
+import { headerSize } from "../../kit/density";
 import { createMenuAnchor, showMenu, type MenuItem } from "../../kit/Menu";
 import { HeaderAction, runShellMenuItem, shellMenuItems, TitleMenu } from "../../shell/HeaderAction";
 import { isMacApp } from "../../mac/app";
@@ -251,7 +252,7 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
       {...(isMacApp() ? {
         headerTitle: (
           <TitleMenu ref={macMenu.ref} testID="file-menu" label="File menu" open={macItems().length > 0 ? () => void openMacMenu() : null} held={macMenuHeld()}>
-            <Text role="header" class="min-w-0 shrink text-[13.5px] font-semibold leading-[18px] text-foreground line-clamp-1">{title()}</Text>
+            <Text role="header" class={`min-w-0 shrink ${headerSize().name} text-foreground line-clamp-1`}>{title()}</Text>
           </TitleMenu>
         ),
         headerMenu: () => void (untracked(macItems).length > 0 && openMacMenu()),
@@ -266,16 +267,7 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
         { id: "file-open-browser", icon: "open-external", label: "Open in browser", onPress: onOpenInBrowser, shown: () => !!shownPage() && OPEN_IN_BROWSER },
         { id: "file-full-screen", icon: "expand", label: "Full screen", onPress: () => full.set(true), shown: () => !!shownPage() },
       ]}
-      headerRight={isMacApp() ? (
-        // Mewla for Mac's bar (client/DESIGN.md "Mewla for Mac: chat and inspector"; header-sheet H1b): Download; the rest is
-        // the title's menu (and the bar's right-click); the shell's expand puts the page on the whole window, so no second
-        // expand. Close only off the inspector.
-        <View class="flex-row items-center">
-          <HeaderAction testID="file-download" label={sessionFileDownloadLabel({ busy: download() === "busy", can: canDownload() })} icon="pane-download"
-            disabled={!canDownload() || download() === "busy"} onPress={onDownload} />
-          <If when={!paneCloses()}><HeaderAction testID="file-close" label="Close file preview" icon="close" onPress={() => props.nav.pop()} /></If>
-        </View>
-      ) :
+      headerRight={<If when={isMacApp()} else={
         <View class="flex-row items-center gap-1">
           <If when={stale()}><Action testID="file-refresh" label="Refresh changed file" icon="refresh" onPress={() => void load()} /></If>
           <Action
@@ -292,7 +284,14 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
           {/* Beside a laptop's thread the pane's own × closes it (client/DESIGN.md "The wide layout", Beside). */}
           <If when={!paneCloses()}><Action testID="file-close" label="Close file preview" icon="close" onPress={() => props.nav.pop()} /></If>
         </View>
-      }
+      }>
+        {/* Mewla for Mac's bar (client/DESIGN.md "Mewla for Mac: chat and inspector"; header-sheet H1b): Download; the rest is the title's menu (and the bar's right-click); the shell's expand puts the page on the whole window, so no second expand. Close only off the inspector. */}
+        <View class="flex-row items-center">
+          <HeaderAction testID="file-download" label={sessionFileDownloadLabel({ busy: download() === "busy", can: canDownload() })} icon="pane-download"
+            disabled={!canDownload() || download() === "busy"} onPress={onDownload} />
+          <If when={!paneCloses()}><HeaderAction testID="file-close" label="Close file preview" icon="close" onPress={() => props.nav.pop()} /></If>
+        </View>
+      </If>}
     >
       {/* An HTML page gets the whole width and height, as a browser shows it; the rest sits on a surface card. */}
       <If when={shownPage()} else={<View class="flex-1 bg-background">

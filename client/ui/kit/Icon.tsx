@@ -1,4 +1,5 @@
 import { Canvas, cleanup, createMotion, Path2D, reduceMotion, signal, untracked, View } from "nsh";
+import { motion as motionTokens } from "../../core/motion/tokens";
 import { color, type ColorName } from "./colors";
 import { MEWLA_GLYPHS, type MewlaGlyph } from "./glyphs";
 
@@ -13,6 +14,13 @@ export type IconMotion = "spin" | "spin-slow" | "breathe" | "draw";
 
 /** The glyph's hover and press inside a pressable marked `group`: up 0.5 on hover, 92 % pressed, over 150 ms. */
 export const ICON_LIFT = "transition-transform duration-150 group-hover:-translate-y-[0.5px] group-active:scale-[0.92]";
+
+/** What an icon's `motion` plays: both Icon components (kit's strokes, icons' images) turn and breathe alike. */
+export function iconMotionSpec(name: Exclude<IconMotion, "draw">): Parameters<typeof createMotion>[0] {
+  if (name === "breathe") return { enter: { keyframes: { scale: [1, 1.07, 1], opacity: [0.65, 1, 1] }, duration: motionTokens.icon.breathe, easing: "easeOut" } };
+  return { enter: { keyframes: { rotate: [0, 360] }, duration: name === "spin" ? motionTokens.icon.spin : motionTokens.icon.spinSlow, easing: "linear", iterations: "infinite" } };
+}
+
 
 const paths = new Map<string, { strokes: Path2D[]; fills: Path2D[] }>();
 
@@ -79,11 +87,7 @@ export function Icon(props: { name: IconName; size?: number; tone?: ColorName; m
     />
   );
   if (motion !== "spin" && motion !== "spin-slow" && motion !== "breathe") return canvas;
-  const move = createMotion(
-    motion !== "breathe"
-      ? { enter: { keyframes: { rotate: [0, 360] }, duration: motion === "spin" ? 2400 : 3200, easing: "linear", iterations: "infinite" } }
-      : { enter: { keyframes: { scale: [1, 1.07, 1], opacity: [0.65, 1, 1] }, duration: 400, easing: "easeOut" } },
-  );
+  const move = createMotion(iconMotionSpec(motion));
   return <View style={{ width: size(), height: size(), ...move.style }}>{canvas}</View>;
 }
 

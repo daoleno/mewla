@@ -1,6 +1,6 @@
 import { createMotion, Image, token, untracked, View, type Tokens } from "nsh";
 import { ICON_ASSETS } from "./assets";
-import { ICON_LIFT, type IconMotion } from "../kit/Icon";
+import { ICON_LIFT, iconMotionSpec, type IconMotion } from "../kit/Icon";
 
 export type IconName = keyof typeof ICON_ASSETS;
 export type ColorToken = { [K in keyof Tokens]: Tokens[K] extends string ? K : never }[keyof Tokens];
@@ -15,10 +15,6 @@ export function Icon(props: { name: IconName; color?: ColorToken; size?: number;
   const image = <Image src={ICON_ASSETS[props.name]} class={`${ICON_LIFT} ${props.class ?? ""}`} style={{ width: size, height: size, tintColor: token(props.color ?? "muted-foreground") }} />;
   const motion = untracked(() => props.motion);
   if (!motion) return image;
-  const move = createMotion(
-    motion !== "breathe"
-      ? { enter: { keyframes: { rotate: [0, 360] }, duration: motion === "spin" ? 2400 : 3200, easing: "linear", iterations: "infinite" } }
-      : { enter: { keyframes: { scale: [1, 1.07, 1], opacity: [0.65, 1, 1] }, duration: 400, easing: "easeOut" } },
-  );
+  const move = createMotion(iconMotionSpec(motion));
   return <View style={{ width: size, height: size, ...move.style }}>{image}</View>;
 }

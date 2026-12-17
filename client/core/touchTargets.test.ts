@@ -14,6 +14,7 @@ const UI = join(import.meta.dir, "../ui");
 /** Small on purpose, each for a reason. */
 const ALLOWED: { where: RegExp; why: string }[] = [
   { where: /^mac\//, why: "Mewla for Mac's window: a pointer's density (RESULT-DESIGN-PAIRS), never a finger" },
+  { where: /^shell\/MacRail\.tsx:/, why: "the Mac window's toolbar and rail (28 and 30 wells, 40 count buttons), drawn only there: a pointer's density, never a finger" },
   { where: /^terminal\/MacAttachChips\.tsx:/, why: "the Mac window's attach chips, pointer only" },
   { where: /^tray\/Tray\.tsx:.*tray-running-more/, why: "the Mac tray's 'N more running', drawn only in the Mac window" },
   { where: /^shell\/LeftPane\.tsx:.*pane-handle/, why: "the wide layout's splitter: a pointer's, and a finger drags the whole pane edge" },

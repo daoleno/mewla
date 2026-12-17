@@ -63,6 +63,15 @@ export const motion = {
     /** One pass of the slow line. */
     slide: 1_400,
   },
+  /** A glyph's own motion (kit/Icon `motion`, owner 12-16): small and calm. */
+  icon: {
+    /** Running: one turn. */
+    spin: 2_400,
+    /** An outcome under way: one turn. */
+    spinSlow: 3_200,
+    /** Waiting: its swell, once through as it appears. */
+    breathe: 400,
+  },
 } as const satisfies {
   ease: Record<string, readonly [number, number, number, number]>;
   [group: string]: unknown;

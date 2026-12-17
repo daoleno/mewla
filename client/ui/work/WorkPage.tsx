@@ -22,6 +22,7 @@ import { brain, brainThread, connection, current, currentTransport, onTransport,
 import type { AboutWork } from "../../core/timeline/types";
 import { workFileOfWork, workSurface } from "./state";
 import { Icon } from "../kit/Icon";
+import { headerSize } from "../kit/density";
 import { runShellMenuItem, shellMenuItems, TitleMenu } from "../shell/HeaderAction";
 import { isMacApp } from "../mac/app";
 import { delayed } from "../kit/wait";
@@ -680,7 +681,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       {...(isMacApp() ? {
         headerTitle: (
           <TitleMenu ref={menuAnchor.ref} testID="work-menu" label="Work menu" open={hasMenu() ? () => void menu() : null}>
-            <Text role="header" class="min-w-0 shrink text-[13.5px] font-semibold leading-[18px] text-foreground line-clamp-1">{props.process ? "Full log" : title()}</Text>
+            <Text role="header" class={`min-w-0 shrink ${headerSize().name} text-foreground line-clamp-1`}>{props.process ? "Full log" : title()}</Text>
           </TitleMenu>
         ),
         headerMenu: () => void (untracked(hasMenu) && menu()),

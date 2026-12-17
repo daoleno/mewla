@@ -454,8 +454,13 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
   // right-click opens it too (`macMenuOpen`); no ⋯.
   const macBar = isMacApp();
   const macMenuOpen = signal(false);
+  // The trigger is chosen once per call (`chevron` is a plain argument, not a signal), so it is a statement, not a ternary around JSX.
+  const optionsTrigger = (testID: string, chevron: boolean) => {
+    if (chevron) return <ScreenMenuChevron testID={testID} />;
+    return <View testID={testID} accessibilityLabel="Screen options" role="button" class="size-11 items-center justify-center rounded-full active:bg-white/15"><Icon name="more-horizontal" size={20} tone="onBlack" /></View>;
+  };
   const optionsMenu = (testID: string, chevron = false) => (
-    <Menu trigger={chevron ? <ScreenMenuChevron testID={testID} /> : <View testID={testID} accessibilityLabel="Screen options" role="button" class="size-11 items-center justify-center rounded-full active:bg-white/15"><Icon name="more-horizontal" size={20} tone="onBlack" /></View>}
+    <Menu trigger={optionsTrigger(testID, chevron)}
       {...(chevron ? { open: macMenuOpen(), onOpenChange: ({ open }: { open: boolean }) => macMenuOpen.set(open) } : {})} popupClass={menuPopup()} backdropClass={MENU_BACKDROP}>
       <View class="px-4 pb-1 pt-2"><Text class="text-caption font-semibold text-muted-foreground line-clamp-1">{title()}</Text></View>
       {agentWindowsItem()}

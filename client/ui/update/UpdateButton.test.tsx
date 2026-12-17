@@ -39,8 +39,8 @@ describe("the Update button", () => {
     await app.waitUntil(() => !app.shows("id:update-button"));
   }, 30_000);
 
-  test("one column (the window under 1024): Home's header has it, and so has a page pushed over Home", async () => {
-    const app = await open(APP, setup({ kind: "ready", update, fileName: "" }, { width: 800 }));
+  test("one column (a window under 720; from 720 the rail frame keeps the two panes): Home's header has it, and so has a page pushed over Home", async () => {
+    const app = await open(APP, setup({ kind: "ready", update, fileName: "" }, { width: 600 }));
     await app.waitFor("id:home-header >> id:update-button", { timeout: 15_000 });
     await app.press("id:home-cat");
     await app.waitFor("id:page-header >> id:update-button", { timeout: 10_000 });

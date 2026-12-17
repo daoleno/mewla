@@ -19,6 +19,7 @@ import {
 import { formatGitAge, gitCommitDays, spokenGitAge } from "../../../core/git/gitReviewTime";
 import { DisplayTitle, EmptyState, Notice, Page, PillButton, Row, SearchField, Section, SectionLabel, Spinner } from "../../kit/kit";
 import { Icon, type IconName } from "../../kit/Icon";
+import { headerSize } from "../../kit/density";
 import { Segmented } from "../../kit/Segmented";
 import { createTabPager, TabPages } from "../../kit/TabPager";
 import type { PageNav } from "../routes";
@@ -246,7 +247,7 @@ function ReviewPage(props: { review: GitReview; title?: string; nav: PageNav }) 
       {...(isMacApp() ? {
         headerTitle: (
           <TitleMenu ref={moreAnchor.ref} testID="git-more" label="Git options" open={() => void overflowMenu(review, props.nav, moreAnchor.node(), untracked(tab))}>
-            <Text role="header" class="min-w-0 shrink text-[13.5px] font-semibold leading-[18px] text-foreground line-clamp-1">{title()}</Text>
+            <Text role="header" class={`min-w-0 shrink ${headerSize().name} text-foreground line-clamp-1`}>{title()}</Text>
           </TitleMenu>
         ),
         headerMenu: () => void overflowMenu(review, props.nav, moreAnchor.node(), untracked(tab)),

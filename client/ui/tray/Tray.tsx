@@ -397,8 +397,8 @@ export function TrayBody(props: TrayBodyProps) {
                 <View class="size-[24px] items-center justify-center"><Icon name="waiting" size={16} tone="soft" motion="breathe" /></View>
                 <Text class="flex-1 text-mac-row text-muted-foreground">Waiting</Text>
                 <Text class="text-mac-small font-semibold text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{String(quiet().length)}</Text>
-                {/* The chevron turns to open (200 ms), rather than swapping glyphs. */}
-                <View style={{ transform: [{ rotate: waitingOpen() ? "90deg" : "0deg" }], transitionProperty: "transform", transitionDuration: 200 }}><Icon name="chevron-right" size={14} tone="faint" /></View>
+                {/* The chevron turns to open (motion.dur.base), rather than swapping glyphs. */}
+                <View style={{ transform: [{ rotate: waitingOpen() ? "90deg" : "0deg" }], transitionProperty: "transform", transitionDuration: motion.dur.base }}><Icon name="chevron-right" size={14} tone="faint" /></View>
               </Button>
               <If when={waitingOpen()}><Group>{rows(quiet)}</Group></If>
             </View></If>

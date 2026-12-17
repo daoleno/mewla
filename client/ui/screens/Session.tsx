@@ -815,16 +815,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
       // truncates and the state word never does. A Calendar run's title is already its run: the second line
       // is never the title again.
       {...(isMacApp() ? { headerRight: macActions(), headerMenu: () => void menu() } : {})}
-      headerTitle={isMacApp() ? (
-        // Mewla for Mac's strip (client/DESIGN.md "The strip"; CHROME-SPEC 12-17): the title and its menu's chevron, one
-        // decoration; the state, who runs it and where are the title's label and the menu's first line (the left pane's
-        // row shows the state's mark).
-        <View testID="session-title" accessible accessibilityLabel={whoLine() ? `${stateWord()} · ${whoLine()}` : stateWord()} class="min-w-0 flex-1 flex-row items-center">
-          <TitleMenu ref={menuAnchor.ref} testID="session-menu" label="Session menu" open={hasMenu() ? () => void menu() : null} held={menuHeld()}>
-            <Text role="header" class={`min-w-0 shrink ${head.name} text-foreground line-clamp-1`}>{title()}</Text>
-          </TitleMenu>
-        </View>
-      ) :
+      headerTitle={<If when={isMacApp()} else={
         <View class="min-w-0 flex-1 flex-row items-center">
           <AgentIcon kind={kind()} size={head.mark} />
           {/* The phone's two lines; the Mac's one: the title, then its subtitle 6 after (RESULT-DESIGN-PAIRS #4). */}
@@ -839,6 +830,13 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
           {actions(true)}
         </View>
       }>
+        {/* Mewla for Mac's strip (client/DESIGN.md "The strip"; CHROME-SPEC 12-17): the title and its menu's chevron, one decoration; the state, who runs it and where are the title's label and the menu's first line (the left pane's row shows the state's mark). */}
+        <View testID="session-title" accessible accessibilityLabel={whoLine() ? `${stateWord()} · ${whoLine()}` : stateWord()} class="min-w-0 flex-1 flex-row items-center">
+          <TitleMenu ref={menuAnchor.ref} testID="session-menu" label="Session menu" open={hasMenu() ? () => void menu() : null} held={menuHeld()}>
+            <Text role="header" class={`min-w-0 shrink ${head.name} text-foreground line-clamp-1`}>{title()}</Text>
+          </TitleMenu>
+        </View>
+      </If>}>
       <View class="flex-1 bg-background">
         <If when={!capsuled && brainWork()}><View class="mx-3 mt-2"><WorkBar /></View></If>
         <If when={!capsuled && durability()}><View class="mx-3 mt-2"><DurabilityWarning /></View></If>

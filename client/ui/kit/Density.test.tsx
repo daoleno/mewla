@@ -29,10 +29,10 @@ describe("density", () => {
 
   test("Mewla for Mac's window reads 14.5", async () => {
     const app = await thread("macos");
-    // The left pane's Brain row shows the same line first; the thread's is the second.
-    expect(app.spanStyle("text:The build is green on main. >> nth=1").fontSize).toBe(14.5);
+    // The left pane lists only Work now: the thread's line is the only one on screen.
+    expect(app.spanStyle("text:The build is green on main.").fontSize).toBe(14.5);
     expect(app.spanStyle("text:Is the build green?").fontSize).toBe(14.5);
-    // The left pane's rows: 13, not the phone's tray rows.
-    expect(app.spanStyle("text:All Sessions").fontSize).toBe(13);
+    // The left pane's own text (its search row): 13, not the phone's tray rows.
+    expect(app.spanStyle("text:Search or run").fontSize).toBe(13);
   }, 20_000);
 });
