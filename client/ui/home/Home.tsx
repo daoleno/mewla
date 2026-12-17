@@ -8,6 +8,7 @@ import { Capsule, CapsulePage, createCapsule, type CapsuleReading } from "../she
 import { Button } from "nsh/base";
 import { NavPage, PageStack } from "../shell/NavPage";
 import { paneHeaderEdges, paneRowInsets } from "../shell/PaneToggles";
+import { pageColumnWidth } from "../../core/web/places";
 import { afterLights, STRIP, stripCorner } from "../../core/mac/strip";
 import { Composer as ChatComposer, createComposerText } from "../chat/Composer";
 import { createMessageEdit, EditChip, editOnTap } from "../chat/messageEdit";
@@ -384,10 +385,7 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
   // The pane toggles over the window's top bar (a desktop window, ui/shell/PaneToggles.tsx): the row gives way where it
   // reaches them (the Mac's header runs the stack's whole width; the browser's sits in the thread's column).
   const stack = PageStack();
-  // Not a centred column on a browser either: the row starts at its pane's left edge (the thread's, beside a preview or a
-  // screen in its strip), so the toggle's room is the same at every width (the 760 "reading" column's margin was guessed
-  // from the stack, which a screen's strip narrows: the collapsed toggle covered "Brain").
-  const column = null;
+  const column = mac ? null : pageColumnWidth("reading", false);
   const pad = () => {
     // Mewla for Mac's strip (client/DESIGN.md "The strip"): "Brain" stands over the thread's content edge, never under
     // the lights or a toggle; the row ends a corner from the pane's edge, or the right toggle's room before it.

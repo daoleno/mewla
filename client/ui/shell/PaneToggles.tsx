@@ -11,7 +11,8 @@ import { floatWidth, inspectorFloats, leftShown, MAC_RAIL_WIDTH, macRail, previe
 import { besideShown, shown } from "./nav";
 import { focusToggle, paneState, rightHolds, toggleFocused, togglePane, toolbarHeight } from "./panes";
 import { shortcutHint } from "./ShortcutKey";
-import { screenAsking, screenTucked } from "./screenSlot";
+import { screenAsking, screenSlot, screenTucked } from "./screenSlot";
+import { SCREEN_SLOT } from "../../core/screen/dock";
 
 /** Where a row starts after the Mac's traffic lights, from the window's left edge (core/mac/strip.ts `afterLights`). */
 const AFTER_LIGHTS = afterLights();
@@ -57,6 +58,12 @@ export function paneHeaderEdges(stack: "main" | "beside"): { left: number; right
   return { left: Math.max(edge(left, false), pastLights, pastMark), right: edge(false, right) };
 }
 
+/** What an agent's screen in its strip (beside the thread, no preview) takes from the main stack: its handle and its width. */
+function screenStripRoom(): number {
+  const slot = screenSlot();
+  return slot?.kind === "strip" ? SCREEN_SLOT.handle + slot.width : 0;
+}
+
 /**
  * What a header's row adds at each end so the toggles stay clear of it. The row is a column of `column` (null: the
  * stack's whole width) centred in the stack, with `pad` around it: outside the column (a page's header, whose bar
@@ -67,7 +74,7 @@ export function paneRowInsets(stack: "main" | "beside", column: number | null, p
   const room = paneHeaderEdges(stack);
   if (room.left === 0 && room.right === 0) return room;
   // The floating inspector leaves the thread the whole pane; the Mac's rail stands between the window's edge and the stack.
-  const width = stack === "main" ? (besideShown() && !inspectorFloats() ? previewWidths().thread : stackWidth()) : inspectorFloats() ? floatWidth() : previewWidths().preview;
+  const width = stack === "main" ? (besideShown() && !inspectorFloats() ? previewWidths().thread : stackWidth() - screenStripRoom()) : inspectorFloats() ? floatWidth() : previewWidths().preview;
   const outer = pad.inside ? 0 : pad.left + pad.right;
   const margin = column === null ? 0 : Math.max(0, (width - outer - column) / 2);
   const rail = stack === "main" && macRail() ? MAC_RAIL_WIDTH : 0;

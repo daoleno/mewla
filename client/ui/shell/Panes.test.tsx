@@ -249,6 +249,20 @@ describe("hiding the panes on a desktop window (client/DESIGN.md, Hiding the pan
     await app.waitFor("id:screen-handle-x");
   }, 30_000);
 
+  test("the pane hidden, nothing beside: Brain's title stays over its content (the toggle's room is only added where it reaches it), at 1512 and 2560", async () => {
+    for (const [width, height] of [[1512, 860], [2560, 1440]]) {
+      const app = await open(APP, { ...laptop, width, height, host: webHost(brainWithFiles) });
+      await app.waitFor("text:the plan", { timeout: 10_000 });
+      await settle(app);
+      await app.press("id:pane-toggle-left");
+      await app.waitUntil(() => !app.shows("id:left-pane"));
+      await settle(app);
+      const header = app.layout("id:home-header")!;
+      expect(app.layout("id:home-header >> text:Brain")!.x).toBe(header.x + 16);
+      expect(overlaps(app.layout("id:pane-toggle-left")!, app.layout("id:home-header >> text:Brain")!)).toBe(false);
+    }
+  }, 40_000);
+
   test("the pane hidden with an agent's screen in its strip: the toggle stays clear of Brain's title (the strip narrows the thread)", async () => {
     const app = await open(APP, { ...laptop, width: 1280, height: 800, network: screenNetwork(), host: webHost({ ...brainWithFiles, worker_sessions: [running] }) });
     await app.waitFor("id:screen-float", { timeout: 10_000 });
