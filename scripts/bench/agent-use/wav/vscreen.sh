@@ -43,7 +43,6 @@ exec sleep 100000
 STUB
   chmod +x "$V/bin/claude"
   printf 'delegated_executor = "claude"\n\n[[executors]]\nname = "claude"\ncommand = "claude --model claude-sonnet-5-5"\n' >"$V/home/.mewla/executors.toml"
-  echo '{"virtual_screen":true}' >"$V/state/browsers/settings.json"
   ENVI="env -i HOME=$V/home PATH=$V/bin:$NODEBIN:/usr/local/bin:/usr/bin:/bin"
   setsid $ENVI TERM=xterm-256color MEWLA_BRAIN_HOST_EXECUTOR=grok MEWLA_NO_COMPUTERS=1 "$V/mewla" serve -addr "127.0.0.1:$PORT" -state-dir "$V/state" \
     > "$V/daemon.log" 2>&1 < /dev/null &
