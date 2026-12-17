@@ -255,12 +255,14 @@ export function RankedRow(props: { title: string; subtitle?: string; subtitleOne
         accessibilityHint={props.accessibilityHint}
         onPress={props.onPress}
         chevron={Boolean(props.onPress)}
-        below={stacked() ? (
-          <View testID="ranked-meter" class="mt-2 flex-row items-center gap-3">
-            <View class="min-w-0 flex-1"><Meter share={props.share} tone={props.tone} /></View>
-            <Text class="min-w-[56px] text-right text-sub text-muted-foreground" style={{ fontVariant: ["tabular-nums"], numberOfLines: 1 }}>{props.value}</Text>
-          </View>
-        ) : undefined}
+        below={(
+          <If when={stacked()}>
+            <View testID="ranked-meter" class="mt-2 flex-row items-center gap-3">
+              <View class="min-w-0 flex-1"><Meter share={props.share} tone={props.tone} /></View>
+              <Text class="min-w-[56px] text-right text-sub text-muted-foreground" style={{ fontVariant: ["tabular-nums"], numberOfLines: 1 }}>{props.value}</Text>
+            </View>
+          </If>
+        )}
         trailing={stacked() ? undefined : (
           <View class="flex-row items-center gap-3">
             <View class="w-[72px]"><Meter share={props.share} tone={props.tone} /></View>

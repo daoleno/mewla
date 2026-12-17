@@ -13,11 +13,15 @@ here="$(cd "$(dirname "$0")" && pwd)"
 out="${1:?usage: craft-gate.sh OUT [BASELINE_DIR]}"
 base="${2:-}"
 mkdir -p "$out/shots"; out="$(cd "$out" && pwd)"
-# A few scenes a run: `nsh test` ends a run at 30 s. Each run starts the fixture afresh, so a scene never inherits another's page.
-for group in "brain tray" "work sessions" "session computer" "calendar"; do
-  scenes="$(printf '"%s",' $group)"
-  "$here/shots.sh" -o "$out/shots" -e "const SCENES = [${scenes%,}];
-$(cat "$here/shots/craft.js")" > "$out/shots-${group// /-}.log" 2>&1 || { tail -20 "$out/shots-${group// /-}.log" >&2; exit 1; }
+# One scene a run: `nsh test` ends a run at 30 s, and a hosted runner takes two to three times a laptop's time (12-17: brain and
+# tray together were 14 s here and 31 s there). Each run starts the fixture afresh, so a scene never inherits another's page; a run
+# that fails is tried once more (a stalled runner is not a broken fixture; one that fails twice is).
+for scene in brain tray work sessions session computer calendar; do
+  for attempt in 1 2; do
+    if "$here/shots.sh" -o "$out/shots" -e "const SCENES = [\"$scene\"];
+$(cat "$here/shots/craft.js")" > "$out/shots-$scene.log" 2>&1; then break; fi
+    if ((attempt == 2)); then tail -20 "$out/shots-$scene.log" >&2; exit 1; fi
+  done
 done
 count=$(find "$out/shots" -name '*.png' -not -name '*.sheet.png' | wc -l)
 if ((count < 30)); then echo "craft-gate: only $count scene images drew (33 expected)" >&2; exit 1; fi

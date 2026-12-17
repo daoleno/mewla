@@ -23,6 +23,7 @@ const UI = join(import.meta.dir, "../ui");
  */
 const ALLOWED: { file: string; condition: string; why: string }[] = [
   { file: "brain/BrainMenu.tsx", condition: 'page() === "host"', why: "Sheet shows its header row only with a title or a leading; the Model page has neither" },
+  { file: "kit/kit.tsx", condition: "stacked()", why: "Row stacks its value under a long title only when it has a trailing: a trailing that is always an <If> element would stack the row and wrap an empty one" },
   { file: "more/friends/FriendsSettings.tsx", condition: "friendsEnabled() && me()", why: "Row's divider inset follows whether it has a leading (an avatar, nothing pressable)" },
 ];
 
