@@ -208,14 +208,22 @@ func (p heavyPool) admit(self *heavyJob, now time.Time) (string, error) {
 		return "", err
 	}
 	defer gate.Close()
-	if ok, err := gate.try(); err != nil {
-		return "", err
-	} else if !ok {
+	// The decision takes microseconds: wait for whoever is making theirs.
+	taken := false
+	for deadline := time.Now().Add(5 * time.Second); !taken && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if taken, err = gate.try(); err != nil {
+			return "", err
+		}
+	}
+	if !taken {
 		return "another job is being admitted", nil
 	}
 	defer gate.unlock()
+	m := heavyProbe()
 	for _, job := range p.list() {
-		if job.entry.State == "waiting" && job.name < self.name {
+		// An earlier waiter goes first, but only one that would start now: a
+		// big job that does not fit never holds back a small one that does.
+		if job.entry.State == "waiting" && job.name < self.name && heavyWaitReason(m, job.entry.NeedGiB) == "" {
 			reason := fmt.Sprintf("behind pid %d (%s) in line", job.entry.PID, job.entry.Command)
 			if job.entry.Reason != "" {
 				reason += ", which waits: " + job.entry.Reason
@@ -223,7 +231,7 @@ func (p heavyPool) admit(self *heavyJob, now time.Time) (string, error) {
 			return reason, nil
 		}
 	}
-	if why := heavyWaitReason(heavyProbe(), self.entry.NeedGiB); why != "" {
+	if why := heavyWaitReason(m, self.entry.NeedGiB); why != "" {
 		return why, nil
 	}
 	stamp := filepath.Join(p.dir, "last-start")

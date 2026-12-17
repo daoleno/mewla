@@ -174,17 +174,17 @@ func TestHeavyAdmissionSettlesAndKeepsOrder(t *testing.T) {
 	}
 	first, second := enqueue("first"), enqueue("second")
 	room.set(3)
-	if why, _ := pool.admit(first, time.Now()); !strings.Contains(why, "memory 3.0 GiB free, needs 8") {
-		t.Fatalf("first: %q", why)
+	for _, job := range []*heavyJob{first, second} {
+		if why, _ := pool.admit(job, time.Now()); !strings.Contains(why, "memory 3.0 GiB free, needs 8") {
+			t.Fatalf("%s: %q", job.entry.Command, why)
+		}
 	}
 	first.entry.Reason = "memory 3.0 GiB free, needs 8"
 	_ = first.save()
-	if why, _ := pool.admit(second, time.Now()); !strings.Contains(why, "behind pid") || !strings.Contains(why, "first") || !strings.Contains(why, "which waits: memory 3.0") {
-		t.Fatalf("second should wait its turn: %q", why)
-	}
+	// Room for first: it would start now, so second waits its turn.
 	room.set(20)
-	if why, err := pool.admit(second, time.Now()); err != nil || why == "" {
-		t.Fatalf("second jumped the line: %q %v", why, err)
+	if why, _ := pool.admit(second, time.Now()); !strings.Contains(why, "behind pid") || !strings.Contains(why, "first") {
+		t.Fatalf("second should wait its turn: %q", why)
 	}
 	if why, err := pool.admit(first, time.Now()); err != nil || why != "" {
 		t.Fatalf("first with room: %q %v", why, err)
@@ -195,6 +195,29 @@ func TestHeavyAdmissionSettlesAndKeepsOrder(t *testing.T) {
 	time.Sleep(heavySettle + 20*time.Millisecond)
 	if why, err := pool.admit(second, time.Now()); err != nil || why != "" {
 		t.Fatalf("second after the settle: %q %v", why, err)
+	}
+}
+
+// A big job that does not fit never holds back a small one that does.
+func TestHeavySmallJobPassesBigWaiter(t *testing.T) {
+	pool, room := heavyTestRoom(t)
+	room.set(5)
+	big, err := pool.enqueue(heavyEntry{PID: os.Getpid(), State: "waiting", Command: "big", NeedGiB: 8, EnqueuedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer big.leave()
+	time.Sleep(2 * time.Millisecond)
+	small, err := pool.enqueue(heavyEntry{PID: os.Getpid(), State: "waiting", Command: "small", NeedGiB: 3, EnqueuedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer small.leave()
+	if why, _ := pool.admit(big, time.Now()); !strings.Contains(why, "memory 5.0 GiB free, needs 8") {
+		t.Fatalf("big: %q", why)
+	}
+	if why, err := pool.admit(small, time.Now()); err != nil || why != "" {
+		t.Fatalf("small was held back: %q %v", why, err)
 	}
 }
 
