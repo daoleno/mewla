@@ -270,7 +270,24 @@ export function Composer(props: {
     }
   });
   cleanup(() => closing && clearTimeout(closing));
-  const expanded = () => Boolean(props.beside?.shown()) && (opened() || Boolean(value()) || Boolean(props.attached?.()));
+  // A draft past one line opens it too, beside or not (owner 12-17: Brain's composer has no control beside Send, and
+  // its long drafts sat in a column after "+", a wide empty gutter under it): the field takes the whole width, "+"
+  // and Send the row under it, as chat apps do. It stays open until the draft is empty, so a draft that fits one
+  // line of the wider field never flips back and forth.
+  const tall = signal(false);
+  let oneLine = 0;
+  effect(() => {
+    const draft = value();
+    if (!draft) tall.set(false);
+    else if (draft.includes("\n")) tall.set(true);
+  });
+  const measured = (height: number) => {
+    // The field reports one empty line's height while it is empty, whatever its placeholder; a draft it opened with
+    // (kept from before) comes first, measured against a line of the body's type.
+    if (!untracked(value)) oneLine = height;
+    else if (height > (oneLine || 22) * 1.5) tall.set(true);
+  };
+  const expanded = () => tall() || (Boolean(props.beside?.shown()) && (opened() || Boolean(value()) || Boolean(props.attached?.())));
   // "+" is made anew where it shows (the field's row, or the tools row while open); the sheet is not, below.
   const leading = () => <If when={props.attach}><AttachButton enabled={() => Boolean(props.attach?.enabled())} onPress={pressPlus} /></If>;
   const stopRing = delayed(() => props.stopping());
@@ -293,9 +310,10 @@ export function Composer(props: {
         paddingBottom: 10 + (keyboardFrame().height > 0 ? 0 : bottomBarInset()),
       }}>
       {props.children as never}
-      {/* One surface pill, 52 high and growing to 128: attach inside at the left, Send inside at the right. Open with a
-          control beside Send: the field across the top, a tools row below ([+] … control, Send). The field stays
-          where it is in the tree, so it keeps the focus as the composer opens. */}
+      {/* One surface pill, 52 high and growing to 128: attach inside at the left, Send inside at the right. Open (a
+          control beside Send, or a draft past one line): the field across the top, a tools row below ([+] … control,
+          Send). The field stays where it is in the tree, so it keeps the focus (and an input method's composition) as
+          the composer opens. */}
       <View testID="composer-field" class={`bg-card ${size.field} ${disabled() ? "opacity-40" : ""}`}>
         <View class="flex-row items-end">
           <If when={!expanded()}>{leading() as never}</If>
@@ -306,6 +324,7 @@ export function Composer(props: {
           style={expanded() ? { paddingLeft: 12, minHeight: size.openInput } : undefined}
           submitBehavior={desktop ? "submit" : undefined} onSubmit={returned}
           onFocus={() => focused.set(true)} onBlur={() => focused.set(false)}
+          onContentSizeChange={({ size: content }) => measured(content.height)}
           onPaste={props.onFiles ? ({ text, html, files, uris }) => {
             // Counts only (never what was pasted): the Mac's image input run reads them (macos-image-input.yml).
             console.log(`composer: pasted text ${text.length} html ${html.length} files ${files.length} uris ${uris.length}`);

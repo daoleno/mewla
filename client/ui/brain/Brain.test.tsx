@@ -316,6 +316,37 @@ describe("Brain's composer (§1.4)", () => {
     expect(c.of("codex_status")).toHaveLength(0);
   }, 20_000);
 
+  // Owner 12-17 (composer.png): a long draft sat in a column after "+", every line ~100 px in from the pill's edge.
+  for (const platform of ["android", "macos"] as const) {
+    test(`${platform}: a draft past one line takes the whole width, "+" and Send on the row under it; empty, one row again`, async () => {
+      const app = await open(HARNESS, { platform, width: platform === "macos" ? 1280 : 390, height: 800, host: computer({ view: "composer" }).host });
+      await app.waitFor("id:composer");
+      await app.type("id:composer", "One line");
+      await app.wait(200);
+      // One line: "+", the field and Send in one row.
+      expect(app.count("id:composer-tools")).toBe(0);
+      const row = app.layout("id:composer")!;
+      expect(app.layout("id:composer-plus")!.x + app.layout("id:composer-plus")!.width).toBeLessThanOrEqual(row.x);
+      await app.type("id:composer", "\nand a second");
+      await app.waitFor("id:composer-tools");
+      const pill = app.layout("id:composer-field")!;
+      const field = app.layout("id:composer")!;
+      const plus = app.layout("id:composer-plus")!;
+      const send = app.layout("id:send")!;
+      // The text starts at the pill's own inset, not after "+"; "+" and Send sit under the text, at its two ends.
+      expect(field.x - pill.x).toBeLessThanOrEqual(16);
+      expect(field.width).toBeGreaterThan(pill.width - 24);
+      expect(plus.y).toBeGreaterThanOrEqual(field.y + field.height - 1);
+      expect(send.y).toBeGreaterThanOrEqual(field.y + field.height - 1);
+      expect(plus.x).toBeLessThan(send.x);
+      await app.clear("id:composer");
+      await app.waitUntil(() => app.count("id:composer-tools") === 0);
+      // A long paragraph that wraps opens it as well, with no newline in it.
+      await app.type("id:composer", "word ".repeat(platform === "macos" ? 120 : 30).trim());
+      await app.waitFor("id:composer-tools");
+    }, 20_000);
+  }
+
   test("a composer that cannot send says why and sends nothing", async () => {
     const app = await open(HARNESS, { platform: "android", host: computer({ view: "composer", blocked: "Chat isn't available" }).host });
     await app.waitFor("text:Chat isn't available");
