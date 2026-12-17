@@ -3,7 +3,7 @@ import { Application, Window } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
 import { appUpdatePending, type AppUpdateState, type PlayStatus, type UpdateHostInfo } from "../../core/update/appUpdate";
 import { DesktopUpdateController, desktopUpdateButton, type DesktopUpdater } from "../../core/update/desktopUpdate";
-import { checkDaemonUpdate, getDaemonUpdate, installDaemonUpdate } from "../../core/settings/computer";
+import { getDaemonUpdate, installDaemonUpdate } from "../../core/settings/computer";
 import { isMacApp } from "../mac/app";
 import { isThisMac } from "../mac/local";
 import { servers } from "../session";
@@ -172,10 +172,6 @@ const nshUpdater: DesktopUpdater = {
     const server = thisMacServer();
     if (!server) throw new Error("This Mac's Mewla is not running");
     await installDaemonUpdate(server);
-  },
-  checkByDaemon: async () => {
-    const server = thisMacServer();
-    if (server) await checkDaemonUpdate(server);
   },
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   active: () => lifecycle() === "active",

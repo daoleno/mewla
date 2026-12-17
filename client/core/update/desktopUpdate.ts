@@ -97,8 +97,6 @@ export interface DesktopUpdater {
   thisMac?(): Promise<ThisMacUpdates | null>;
   /** Asks This Mac's daemon to install its waiting update now. */
   installByDaemon?(): Promise<void>;
-  /** Asks This Mac's daemon to look for a release now (the window found one first), so its download starts at once. */
-  checkByDaemon?(): Promise<void>;
   /** Waits `ms` (the install's watch); without it the minute's `follow` alone follows the install. */
   sleep?(ms: number): Promise<void>;
   /** The person is using the app now (it is the active app). */
@@ -210,10 +208,6 @@ export class DesktopUpdateController {
   private waitingFor: string | null = null;
   /** The version of the app that replaced this window's on disk; null while it is this window's own. */
   private replacement: string | null = null;
-  /** This Mac's daemon as it last answered. */
-  private lastMac: ThisMacUpdates | null = null;
-  /** Releases the window asked This Mac's daemon to look for (once each). */
-  private readonly nudged = new Set<string>();
   /** The install the person pressed: when This Mac's daemon last answered, and when its download last moved. */
   private install = { seenAt: 0, movedAt: 0 };
   private readonly listeners = new Set<(state: AppUpdateState) => void>();
@@ -371,7 +365,6 @@ export class DesktopUpdateController {
   private async readThisMac(): Promise<ThisMacUpdates | null> {
     if (!this.deps.thisMac) return null;
     const mac = await this.deps.thisMac().catch(() => null);
-    this.lastMac = mac;
     if (mac) this.unknownSince = 0;
     else if (!this.unknownSince) this.unknownSince = this.deps.now();
     return mac;
@@ -412,7 +405,6 @@ export class DesktopUpdateController {
       case "daemon":
         this.daemonOwns = true;
         if (this.current.kind !== "ready" && this.current.kind !== "failed") this.set({ kind: "ready", update, fileName: "" });
-        this.nudge(update.version);
         return;
       case "app":
         this.daemonOwns = false;
@@ -522,18 +514,6 @@ export class DesktopUpdateController {
     }
     if (now - this.install.movedAt >= INSTALL_STALL_MS) throw new Error(`The update to ${update.version} stopped`);
     return "going";
-  }
-
-  /**
-   * The window found `version` before This Mac's daemon did (each looks hourly, at its own time): the daemon looks now,
-   * so its download starts at once and the Update installs without waiting for it. Once per version; a daemon too old
-   * to take the ask is left to its hour.
-   */
-  private nudge(version: string): void {
-    const mac = this.lastMac;
-    if (!this.deps.checkByDaemon || !mac || mac.latest === version || mac.staged === version || this.nudged.has(version)) return;
-    this.nudged.add(version);
-    void this.deps.checkByDaemon().catch((error) => this.warn("This Mac's Mewla could not look for the update", error));
   }
 
   async check(manual = false, gap = DESKTOP_CHECK_INTERVAL_MS): Promise<void> {

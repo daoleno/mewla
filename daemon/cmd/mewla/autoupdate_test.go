@@ -628,38 +628,6 @@ func TestAnUpdateUnderLaunchdOnMacEndsInsteadOfRunningTheBinaryInPlace(t *testin
 	}
 }
 
-// The window finds a release before this daemon's hour comes round (owner's MacBook, 12-17: 0.4.87 was out for nine
-// minutes and neither had looked): its CheckNow makes Run check at once and stage what it finds.
-func TestCheckNowChecksAtOnceInsteadOfAtTheHour(t *testing.T) {
-	f := newUpdaterFixture(t, "0.2.87", "0.2.88", versionScript("0.2.88"))
-	f.busy.Store(quietReason{What: "a Screen view", Always: true})
-	f.updater.first, f.updater.interval = time.Hour, time.Hour
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go f.updater.Run(ctx)
-	time.Sleep(50 * time.Millisecond)
-	if status := f.updater.Status(); status.Latest != "" {
-		t.Fatalf("checked before its hour: %+v", status)
-	}
-	if err := f.updater.CheckNow(); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for f.updater.Status().Staged != "0.2.88" {
-		if time.Now().After(deadline) {
-			t.Fatalf("CheckNow did not check and stage: %+v", f.updater.Status())
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if status := f.updater.Status(); status.Latest != "0.2.88" || status.WaitingFor != "a Screen view" {
-		t.Fatalf("after CheckNow: %+v", status)
-	}
-	off := &daemonUpdater{}
-	if err := off.CheckNow(); !errors.Is(err, server.ErrUpdateUnavailable) {
-		t.Fatalf("CheckNow on a daemon that does not update itself = %v", err)
-	}
-}
-
 // The 12-17 clicks: seven presses of Update reached a daemon already on the new version, each answered 200 and failed
 // only in daemon.log. Install's failure is in the status, for the app to show; the next Install clears it.
 func TestAFailedInstallIsInTheStatus(t *testing.T) {

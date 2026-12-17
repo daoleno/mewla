@@ -156,14 +156,7 @@ type daemonUpdater struct {
 	progress *server.UpdateProgress
 	// installErr is why the person's last Install did not take.
 	installErr string
-	// wake makes Run check now (CheckNow); nil in tests that build the
-	// updater by hand.
-	wake chan struct{}
 }
-
-// checkNowGap: a check asked for (CheckNow) within this long of the last
-// one is not made again, so a window focused over and over asks once.
-const checkNowGap = 30 * time.Second
 
 // stagedUpdate is a downloaded, verified release beside the installed binary.
 type stagedUpdate struct {
@@ -214,13 +207,11 @@ func newDaemonUpdater(version, stateDir, addr, daemonID string, quiet func() qui
 		marker, _ := macupdate.ReadMarker(stateDir)
 		macupdate.RemoveLeftovers(mac.bundle, marker.Rollback)
 	}
-	u := &daemonUpdater{
+	return &daemonUpdater{
 		version: version, supported: supported, off: off, stateDir: stateDir, addr: addr, daemonID: daemonID,
 		installed: installed, newClient: selfupdate.NewClient, mac: mac, quiet: quiet, handover: handover, now: time.Now,
 		interval: autoUpdateInterval, first: autoUpdateFirst, quietPoll: autoUpdateQuietPoll, cap: autoUpdateCap,
-		wake: make(chan struct{}, 1),
 	}
-	return u
 }
 
 // noteProgress hears the download of the release being staged.
@@ -288,16 +279,13 @@ func (u *daemonUpdater) Run(ctx context.Context) {
 	wait := u.first
 	failures := 0
 	for {
-		asked := false
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
-		case <-u.wake:
-			asked = true
 		}
 		u.mu.Lock()
-		due := u.now().Sub(u.checked) >= u.interval || (asked && u.now().Sub(u.checked) >= checkNowGap)
+		due := u.now().Sub(u.checked) >= u.interval
 		u.mu.Unlock()
 		if due {
 			if err := u.check(ctx); err != nil {
@@ -520,19 +508,6 @@ func (u *daemonUpdater) Install() error {
 			updateLogger.Error("update failed", applog.Err(err))
 		}
 	}()
-	return nil
-}
-
-// CheckNow is the app finding a release this daemon may not have seen yet:
-// Run checks now instead of at its hour, and stages what it finds.
-func (u *daemonUpdater) CheckNow() error {
-	if !u.supported {
-		return server.ErrUpdateUnavailable
-	}
-	select {
-	case u.wake <- struct{}{}:
-	default:
-	}
 	return nil
 }
 

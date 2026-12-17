@@ -256,10 +256,6 @@ class DaemonOwnedUpdater extends FakeUpdater {
     // A daemon installing says so until it hands over (server.DaemonUpdateStatus.updating).
     if (this.mac) this.mac = { ...this.mac, updating: true };
   }
-  daemonChecks = 0;
-  async checkByDaemon() {
-    this.daemonChecks += 1;
-  }
   active() {
     return this.usingIt;
   }
@@ -595,24 +591,6 @@ describe("Mewla for Mac sees a release soon", () => {
     failed.mac = { version: "0.4.17", updatesApp: true, latest: "0.4.18", failedVersion: "0.4.18", failedToStart: true };
     await other.follow();
     expect(other.state.kind).toBe("current");
-  });
-
-  test("the window that finds a release first asks the daemon to look now, once; a daemon that has it is not asked", async () => {
-    const updater = new DaemonOwnedUpdater();
-    updater.found = newer;
-    const controller = new DesktopUpdateController(updater);
-    await controller.start();
-    expect(controller.state.kind).toBe("ready");
-    expect(updater.daemonChecks).toBe(1);
-    await controller.follow();
-    await controller.follow();
-    expect(updater.daemonChecks).toBe(1);
-
-    const knows = new DaemonOwnedUpdater();
-    knows.found = newer;
-    knows.mac = { version: "0.4.17", updatesApp: true, latest: "0.4.18", staged: "0.4.18" };
-    await new DesktopUpdateController(knows).start();
-    expect(knows.daemonChecks).toBe(0);
   });
 });
 

@@ -18,7 +18,6 @@ type fakeDaemonUpdater struct {
 	status    DaemonUpdateStatus
 	installed int
 	restarts  int
-	checks    int
 	err       error
 }
 
@@ -29,10 +28,6 @@ func (f *fakeDaemonUpdater) RestartTerminals() error {
 }
 
 func (f *fakeDaemonUpdater) Status() DaemonUpdateStatus { return f.status }
-func (f *fakeDaemonUpdater) CheckNow() error {
-	f.checks++
-	return f.err
-}
 func (f *fakeDaemonUpdater) Install() error {
 	f.installed++
 	if f.err == nil {
@@ -97,25 +92,6 @@ func TestDaemonUpdateReportsVersionAndInstallsOnlyForASignedPhone(t *testing.T) 
 	}
 	if code, status := doAt(http.MethodPost, "/daemon-update/terminals", "mewla-daemon-update:POST:/daemon-update/terminals"); code != http.StatusOK || updater.restarts != 1 || status.TerminalsRestart {
 		t.Fatalf("restart terminals: %d %+v (restarts %d)", code, status, updater.restarts)
-	}
-	// Mewla for Mac's window, having found a release, asks the computer to look now: its own signature, POST only.
-	updater.err = nil
-	if code, _ := doAt(http.MethodPost, "/daemon-update/check", "mewla-daemon-update:POST:/daemon-update"); code != http.StatusUnauthorized || updater.checks != 0 {
-		t.Fatalf("an install signature asked for a check: %d (checks %d)", code, updater.checks)
-	}
-	if code, _ := doAt(http.MethodGet, "/daemon-update/check", "mewla-daemon-update:POST:/daemon-update/check"); code != http.StatusMethodNotAllowed || updater.checks != 0 {
-		t.Fatalf("GET check: %d (checks %d)", code, updater.checks)
-	}
-	if code, status := doAt(http.MethodPost, "/daemon-update/check", "mewla-daemon-update:POST:/daemon-update/check"); code != http.StatusOK || updater.checks != 1 || status.Version != "0.2.88" {
-		t.Fatalf("check: %d %+v (checks %d)", code, status, updater.checks)
-	}
-	updater.err = ErrUpdateUnavailable
-	if code, _ := doAt(http.MethodPost, "/daemon-update/check", "mewla-daemon-update:POST:/daemon-update/check"); code != http.StatusConflict {
-		t.Fatalf("check on a computer that does not update itself: %d", code)
-	}
-	srv.SetDaemonUpdater(nil)
-	if code, _ := doAt(http.MethodPost, "/daemon-update/check", "mewla-daemon-update:POST:/daemon-update/check"); code != http.StatusServiceUnavailable {
-		t.Fatalf("check with no updater: %d", code)
 	}
 }
 

@@ -667,7 +667,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/brain/grant-request", s.handleGrantRequest)
 	mux.HandleFunc("/daemon-update", s.handleDaemonUpdate)
 	mux.HandleFunc("/daemon-update/terminals", s.handleRestartTerminals)
-	mux.HandleFunc("/daemon-update/check", s.handleDaemonUpdateCheck)
 	mux.HandleFunc("/phone", s.handlePhone)
 	mux.HandleFunc("/iphone", s.handleIPhone)
 	mux.HandleFunc("/phone/device", s.handlePhoneDevice)

@@ -58,10 +58,6 @@ type UpdateProgress struct {
 // DaemonUpdater is the computer's self-update.
 type DaemonUpdater interface {
 	Status() DaemonUpdateStatus
-	// CheckNow asks the release server again now instead of at the next
-	// hour, and stages what it finds as the hourly check does. It returns at
-	// once.
-	CheckNow() error
 	// Install starts updating now and returns once it has begun; the daemon
 	// restarts shortly after.
 	Install() error
@@ -112,30 +108,6 @@ func (s *Server) handleDaemonUpdate(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(status)
-}
-
-// handleDaemonUpdateCheck is the app finding a release the computer has not
-// seen yet (Mewla for Mac's window checks on focus and on wake): the computer
-// checks now, so its download starts without waiting for its hour.
-func (s *Server) handleDaemonUpdateCheck(w http.ResponseWriter, r *http.Request) {
-	if s.daemonUpdater == nil {
-		http.Error(w, "update unavailable", http.StatusServiceUnavailable)
-		return
-	}
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if _, ok := s.authenticateRequest(w, r, "mewla-daemon-update:POST:/daemon-update/check"); !ok {
-		return
-	}
-	if err := s.daemonUpdater.CheckNow(); err != nil {
-		http.Error(w, err.Error(), http.StatusConflict)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(s.daemonUpdater.Status())
 }
 
 // handleRestartTerminals is the app's "Restart terminals" tap.
