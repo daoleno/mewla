@@ -105,6 +105,9 @@ func (s *linuxSession) Frame(ctx context.Context, after uint64) (Frame, error) {
 	return Frame{Seq: seq, Image: img, At: time.Now()}, nil
 }
 
+// FrameInterval: the agent screen's server sends each change as it is drawn.
+func (s *linuxSession) FrameInterval() time.Duration { return 0 }
+
 func (s *linuxSession) Pointer(x, y int, buttons uint8) error {
 	return s.surface.Pointer(x, y, buttons)
 }

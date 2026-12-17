@@ -272,6 +272,9 @@ func (s *windowsSession) Frame(ctx context.Context, after uint64) (Frame, error)
 	}
 }
 
+// FrameInterval: the screen is looked at every 100 ms.
+func (s *windowsSession) FrameInterval() time.Duration { return 100 * time.Millisecond }
+
 // captureScreen copies the primary display with GDI, as RGBA.
 func captureScreen() (*image.RGBA, error) {
 	w, h := screenSize()

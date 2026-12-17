@@ -551,6 +551,9 @@ func (s *agentDisplaySession) Frame(ctx context.Context, after uint64) (Frame, e
 	}
 }
 
+// FrameInterval: the agent display is looked at every 66 ms.
+func (s *agentDisplaySession) FrameInterval() time.Duration { return 66 * time.Millisecond }
+
 // pixSum is a fast fingerprint of a picture (FNV-1a over words).
 func pixSum(pix []byte) uint64 {
 	h := uint64(14695981039346656037)

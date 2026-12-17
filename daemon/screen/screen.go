@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/atomicfile"
+	"github.com/daoleno/mewla/daemon/modelfacts"
 	"github.com/daoleno/mewla/daemon/vdisplay"
 )
 
@@ -200,6 +201,10 @@ type Service struct {
 	// elementIDs is the last element id given out: every app read numbers
 	// its elements after it, so an id never comes back meaning another.
 	elementIDs atomic.Int64
+	// frames are the pictures agents were handed, which their clicks are checked against.
+	frames frameBook
+	// liveInput says what each Worker's model takes in live (SetWorkerLiveInput; agentMu).
+	liveInput func(worker string) modelfacts.LiveInput
 	// auditMu serializes the agent audit log.
 	auditMu     sync.Mutex
 	auditPruned bool

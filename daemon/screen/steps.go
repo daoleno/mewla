@@ -240,7 +240,14 @@ func (s *Service) runSteps(ctx context.Context, worker string, steps []AgentActi
 	var b strings.Builder
 	var last AgentResult
 	var notes []string
+	changed := false
 	for i, step := range steps {
+		// Only the last step's picture is handed back. A click after a step that changed the screen was
+		// planned for a screen the agent hadn't seen (a menu's item after the menu): it isn't checked
+		// against the picture the batch was decided on.
+		step.noShot = i < len(steps)-1
+		step.noCheck = changed
+		changed = changed || changesSomething(step)
 		// A Stop ends the batch before this step sends anything: act refuses an ended call, and
 		// agentFor, under the lock a Stop is taken in, builds no session for it.
 		result, err := s.act(ctx, worker, step)
@@ -253,6 +260,12 @@ func (s *Service) runSteps(ctx context.Context, worker string, steps []AgentActi
 			}
 			fmt.Fprintf(&b, "%d. %s: failed: %v\nStopped there; the steps after it did not run.", i+1, step.Action, err)
 			return AgentResult{}, &stepsError{text: b.String(), err: err}
+		}
+		if result.dropped {
+			// Decided on a screen that changed: this step and the rest are not sent.
+			fmt.Fprintf(&b, "%d. %s: %s\nStopped there; the steps after it did not run.", i+1, step.Action, result.Text)
+			return AgentResult{Text: b.String(), Image: result.Image, Width: result.Width, Height: result.Height, frame: result.frame, dropped: true,
+				notes: strings.TrimSpace(strings.Join(append(notes, result.notes), " "))}, nil
 		}
 		fmt.Fprintf(&b, "%d. %s: done\n", i+1, step.Action)
 		if result.notes != "" {
@@ -269,7 +282,7 @@ func (s *Service) runSteps(ctx context.Context, worker string, steps []AgentActi
 	if last.Text != "" {
 		b.WriteString("\n" + last.Text)
 	}
-	return AgentResult{Text: b.String(), Image: last.Image, Width: last.Width, Height: last.Height, notes: strings.Join(notes, " ")}, nil
+	return AgentResult{Text: b.String(), Image: last.Image, Width: last.Width, Height: last.Height, frame: last.frame, notes: strings.Join(notes, " ")}, nil
 }
 
 // stepsError is a batch that failed: which steps ran and where it stopped, as text, and the error that

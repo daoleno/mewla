@@ -117,7 +117,7 @@ func (a *agentSession) menuAction(ctx context.Context, action AgentAction) (Agen
 		return AgentResult{}, a.gone(ctx, app, err)
 	}
 	a.mu.Lock()
-	a.lastAct = time.Now()
+	a.actedLocked(time.Time{})
 	a.mu.Unlock()
 	return AgentResult{Text: fmt.Sprintf("Chose %s in %s's menus, without keys or clicks.", where, oneLine(app.Name)) + a.giveFrontBack(ctx, app, before) + " Read it with app_state to see the result."}, nil
 }

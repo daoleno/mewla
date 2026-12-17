@@ -122,6 +122,8 @@ type FakeBackend struct {
 	Scroll   int
 	offset   int
 	document *image.RGBA
+	// painted is what the scene's own app drew, over the rest (Paint).
+	painted []fakePaint
 }
 
 // FakeAppClick is a click sent to one app's window behind others.
@@ -365,7 +367,30 @@ func (s *fakeSession) draw() {
 	for i := 0; i < f.wheels && i < 60; i++ {
 		square(image.Pt(f.Width-12, 12+i*12), 5, color.RGBA{R: 255, G: 255, B: 255, A: 255})
 	}
+	for _, p := range f.painted {
+		r := p.rect.Intersect(img.Rect)
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				img.SetRGBA(x, y, p.color)
+			}
+		}
+	}
 	square(f.pointer, 4, color.RGBA{A: 255})
+}
+
+type fakePaint struct {
+	rect  image.Rectangle
+	color color.RGBA
+}
+
+// Paint draws a rectangle (framebuffer pixels) the way an app on the screen
+// would: no input, just a change. A paint of the same rectangle replaces it.
+func (f *FakeBackend) Paint(r image.Rectangle, c color.RGBA) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.painted = slices.DeleteFunc(f.painted, func(p fakePaint) bool { return p.rect == r })
+	f.painted = append(f.painted, fakePaint{rect: r, color: c})
+	f.bump()
 }
 
 func (s *fakeSession) Pointer(x, y int, buttons uint8) error {

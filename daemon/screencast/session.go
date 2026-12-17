@@ -223,6 +223,8 @@ type Session struct {
 	press     uint32
 	pressAt   time.Time
 	pressSeen bool
+	// pressX and pressY are where the last press was.
+	pressX, pressY int
 }
 
 // Start makes the peer, its video track and data channels, and sends the
@@ -767,7 +769,7 @@ func (s *Session) reliable(data []byte) {
 		}
 		if msg[0] == 5 {
 			if msg[1]&^s.mask&0b111 != 0 {
-				s.keepApart()
+				s.keepApart(int(binary.BigEndian.Uint16(msg[2:])), int(binary.BigEndian.Uint16(msg[4:])))
 			}
 			s.mask = msg[1]
 		}
@@ -823,15 +825,25 @@ const stampMessage = 249
 // on a Mac reached the page in bursts 4–12 ms apart).
 const apartUpTo = 600 * time.Millisecond
 
+// apartWithin is how near (framebuffer pixels) a press must be to the last
+// one to count as a second click of it: further than any system's
+// double-click slop, at twice the scale.
+const apartWithin = 16
+
 // keepApart waits, before a press is passed on, until it is as far from the
 // last press as the viewer made them, up to apartUpTo: what is on the other
 // end (an app counting a double click, the X server, macOS) sees the
-// person's timing, not the link's. A press without a stamp goes at once.
-func (s *Session) keepApart() {
+// person's timing, not the link's. Only a press at the last one's place can
+// become its double click, so only that one waits: a press elsewhere goes at
+// once, or one stall would hold back every tap after it while the person
+// keeps tapping (12-18: +270 ms on each tap after one loss on a 4G-like
+// link). A press without a stamp goes at once.
+func (s *Session) keepApart(x, y int) {
 	stamp, stamped := s.stamp, s.stamped
 	s.stamped = false
 	now := time.Now()
-	if stamped && s.pressSeen {
+	samePlace := s.pressSeen && abs(x-s.pressX) <= apartWithin && abs(y-s.pressY) <= apartWithin
+	if stamped && s.pressSeen && samePlace {
 		apart := min(time.Duration(stamp-s.press)*time.Millisecond, apartUpTo)
 		if wait := apart - now.Sub(s.pressAt); wait > 0 {
 			var ended <-chan struct{}
@@ -848,6 +860,14 @@ func (s *Session) keepApart() {
 		}
 	}
 	s.press, s.pressAt, s.pressSeen = stamp, now, stamped
+	s.pressX, s.pressY = x, y
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 // scrollMessage is Mewla's client message for a scroll by picture pixels:

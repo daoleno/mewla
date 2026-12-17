@@ -84,7 +84,10 @@ to the picture changing, frames per second and the computer's power state. It
 shows a lock when the computer is locked.
 
 You can tap and type on a screen an agent is using at any time; the agent is
-not paused and is told what you did, never what you typed. **Stop**, the
+not paused and is told what you did, never what you typed. Your taps are
+passed on as they arrive; only a tap on the same spot as your last one is held
+back to your own rhythm when the link delivers them bunched, so two taps never
+land as one double click. **Stop**, the
 square button, ends what the agent is doing on the screen.
 
 ### Gestures
@@ -180,7 +183,14 @@ What agents can do:
   your pointer or taking your keyboard. Where an app ignores that (Chromium
   apps, for example), it comes to the front for the click.
 - **Use screenshots** where an app shows little to read, and click, type and
-  scroll on what they see.
+  scroll on what they see. A click, key or scroll on the screen answers with
+  the screen once its change has drawn (as soon as the screen is still for a
+  moment, never later than 0.4 s), so the agent sees the result without
+  asking for another screenshot.
+- **No stale clicks.** Each picture an agent gets is numbered, and a click is
+  checked against the picture it was decided on. If what is at that spot
+  changed since (or another window came to the front), the click is not sent
+  and the agent gets the screen as it is now to decide again.
 
 What keeps you in charge:
 

@@ -146,6 +146,15 @@ type AgentAction struct {
 	Interactive bool `json:"interactive,omitempty"`
 	// Steps are a batch's actions, run in order.
 	Steps []AgentAction `json:"steps,omitempty"`
+	// Frame is the picture a click was decided on (its number); 0 means the
+	// one the agent's last answer held.
+	Frame uint64 `json:"frame,omitempty"`
+
+	// noShot: a step of a batch before its last answers without a picture,
+	// which the agent would not see. noCheck: a step after one that changed
+	// the screen was planned on a screen the agent had not seen.
+	noShot  bool
+	noCheck bool
 }
 
 // AgentResult is what the agent sees: a JPEG screenshot and/or a short line
@@ -165,6 +174,11 @@ type AgentResult struct {
 	// notes is what the person did at the computer since the agent last heard;
 	// Act adds it to the text.
 	notes string
+	// frame is the picture this answer holds, numbered, which the agent's
+	// next action is decided on; dropped says the action was not sent because
+	// the screen changed where it aimed.
+	frame   *shownFrame
+	dropped bool
 }
 
 // AgentState is what the app shows while an agent uses the screen.
@@ -277,9 +291,16 @@ type agentSession struct {
 	ready    chan struct{}
 	lastUse  time.Time
 	inflight int
+	// lastAct is when the agent's last input ended and inputAt when it began;
+	// latestAt is when latest was captured. A screenshot settles on them.
 	lastAct  time.Time
-	pointer  image.Point
-	buttons  uint8
+	inputAt  time.Time
+	latestAt time.Time
+	before   *beforeInput
+	// frames numbers and keeps the pictures agents were handed.
+	frames  *frameBook
+	pointer image.Point
+	buttons uint8
 	// presence reports the person at the computer; lastPost is when this
 	// agent's own last event went out, and lastAppKey and lastAppClick
 	// when it last sent one to an app, which a Mac may count as that kind
@@ -683,6 +704,12 @@ func (s *Service) endCallsLocked(worker string, cause error) {
 // a person's viewer and leaves an audit line without typed text. What the
 // person did at the computer since the agent last heard is added to the text.
 func (s *Service) Act(ctx context.Context, worker string, action AgentAction) (AgentResult, error) {
+	return s.call(ctx, worker, action, true)
+}
+
+// call is Act; answered says the answer is what the agent sees next (a live feed's actions answer in
+// text, and the feed hands it the pictures).
+func (s *Service) call(ctx context.Context, worker string, action AgentAction, answered bool) (AgentResult, error) {
 	// Stopped with no action under way: this one says so, and the next runs (held: none runs).
 	ctx, done, err := s.beginCall(ctx, worker)
 	if err != nil {
@@ -695,12 +722,20 @@ func (s *Service) Act(ctx context.Context, worker string, action AgentAction) (A
 			// What a wait or a read hands back when the Stop cancels it is "canceled": the agent hears the Stop.
 			err = cause
 		}
+	} else if cause := context.Cause(ctx); stopCause(cause) {
+		// The Stop came while this action was under way (its answer waits for the screen to draw): its input
+		// was out already. The agent hears it now, not from its next call.
+		err = &stepsError{text: "It was done, but the screen was stopped while it was under way. " + cause.Error(), err: cause}
 	}
 	if errors.Is(err, ErrStoppedByPerson) {
 		// An action under way heard it.
 		s.agentMu.Lock()
 		delete(s.stopTold, worker)
 		s.agentMu.Unlock()
+	}
+	if err == nil && answered {
+		// What the agent is handed now is what its next action is decided on.
+		s.frames.answered(worker, result.frame)
 	}
 	if err == nil && result.notes != "" {
 		result.Text = strings.TrimSpace(result.Text + "\n" + result.notes)
@@ -773,7 +808,7 @@ func (s *Service) agentFor(ctx context.Context, worker string) (*agentSession, e
 		}
 	}
 	agent := &agentSession{
-		worker: worker, label: label, since: time.Now(), toldAt: time.Now().Add(-personLookback), session: session, control: control, presence: s.presence, lastPost: lastPost, ids: &s.elementIDs,
+		worker: worker, label: label, since: time.Now(), toldAt: time.Now().Add(-personLookback), session: session, control: control, presence: s.presence, lastPost: lastPost, ids: &s.elementIDs, frames: &s.frames,
 		cancel: cancel, ctx: ctx, ready: make(chan struct{}), changed: make(chan struct{}), lastUse: time.Now(),
 		inflight: 1, // the caller's use, see agentFor
 		stopped:  stopped,
@@ -1047,7 +1082,7 @@ func (a *agentSession) clickInApp(ctx context.Context, action AgentAction) (Agen
 			}
 			if pressed {
 				a.mu.Lock()
-				a.lastAct = time.Now()
+				a.actedLocked(time.Time{})
 				a.mu.Unlock()
 				return AgentResult{Text: fmt.Sprintf("Pressed %s at that point in %s, behind other windows (path: accessibility press); it and the pointer stayed where they were.%s Read it with app_state to see the result.", what, oneLine(app.Name), endGuard())}, nil
 			}
@@ -1063,7 +1098,7 @@ func (a *agentSession) clickInApp(ctx context.Context, action AgentAction) (Agen
 			return AgentResult{}, fmt.Errorf("The click was not sent: %w. Nothing was changed; use an element id, or bring_forward when nobody is using the computer", err)
 		}
 		a.mu.Lock()
-		a.lastAct = time.Now()
+		a.actedLocked(time.Time{})
 		a.mu.Unlock()
 		return AgentResult{Text: fmt.Sprintf("Sent a click to %s behind other windows (path: SkyLight); it and the pointer stayed where they were.%s %s", oneLine(app.Name), guarded, a.effect(ctx, app, "click", before, haveBefore))}, nil
 	}
@@ -1120,7 +1155,7 @@ func (a *agentSession) onScreenInApp(ctx context.Context, action AgentAction, ap
 		return AgentResult{}, err
 	}
 	a.mu.Lock()
-	a.lastAct = time.Now()
+	a.actedLocked(time.Time{})
 	a.mu.Unlock()
 	return AgentResult{Text: text + "; not behind other windows: " + why + "). Take a screenshot to see the result."}, nil
 }
@@ -1176,7 +1211,7 @@ func (a *agentSession) dragInApp(ctx context.Context, action AgentAction) (Agent
 		return AgentResult{}, fmt.Errorf("The drag was not sent: %w. Nothing was changed; use an element id, or bring_forward when nobody is using the computer", err)
 	}
 	a.mu.Lock()
-	a.lastAct = time.Now()
+	a.actedLocked(time.Time{})
 	a.mu.Unlock()
 	return AgentResult{Text: fmt.Sprintf("Sent a drag to %s behind other windows (path: SkyLight, the app stays inactive); it and the pointer stayed where they were.%s %s", oneLine(app.Name), guarded, a.effect(ctx, app, "drag", before, haveBefore))}, nil
 }
@@ -1556,7 +1591,7 @@ func (a *agentSession) bringForward(ctx context.Context, name string) (AgentResu
 		return AgentResult{}, a.gone(ctx, app, err)
 	}
 	a.mu.Lock()
-	a.lastAct = time.Now()
+	a.actedLocked(time.Time{})
 	a.mu.Unlock()
 	return AgentResult{Text: fmt.Sprintf("Brought %s to the front: keys sent to it now reach it as a person's would.", oneLine(app.Name))}, nil
 }
@@ -1847,6 +1882,7 @@ func (a *agentSession) capture() {
 	first := true
 	for {
 		frame, err := a.session.Frame(a.ctx, seq)
+		got := time.Now()
 		a.mu.Lock()
 		if err != nil {
 			// A dead capture ends the agent's control at once, so its next
@@ -1867,6 +1903,10 @@ func (a *agentSession) capture() {
 			a.latest = image.NewRGBA(frame.Image.Rect)
 		}
 		copy(a.latest.Pix, frame.Image.Pix)
+		a.latestAt = got
+		if !frame.At.IsZero() && frame.At.Before(got) {
+			a.latestAt = frame.At
+		}
 		a.seq++
 		close(a.changed)
 		a.changed = make(chan struct{})
@@ -2026,7 +2066,7 @@ func (a *agentSession) act(ctx context.Context, action AgentAction, background b
 					if closer, ok := a.apps.(windowCloser); ok && isCloseWindow(shortcut) {
 						if result, closeErr := closer.CloseKeyWindow(ctx, pid); closeErr == nil {
 							a.mu.Lock()
-							a.lastAct = time.Now()
+							a.actedLocked(time.Time{})
 							a.mu.Unlock()
 							return AgentResult{Text: closeWindowText(app, result)}, nil
 						} else {
@@ -2040,7 +2080,7 @@ func (a *agentSession) act(ctx context.Context, action AgentAction, background b
 				}
 				if found {
 					a.mu.Lock()
-					a.lastAct = time.Now()
+					a.actedLocked(time.Time{})
 					a.mu.Unlock()
 					text := fmt.Sprintf("Chose %s (%s) in %s's menus, without sending keys.", path, shortcut, oneLine(app.Name))
 					return AgentResult{Text: text + a.giveFrontBack(ctx, app, before) + " Read it with app_state to see the result."}, nil
@@ -2050,11 +2090,33 @@ func (a *agentSession) act(ctx context.Context, action AgentAction, background b
 		keyApp = app
 		keyBefore, haveKeyBefore = a.witnessBefore(ctx, pid)
 	}
+	if why, at := a.stale(ctx, action); why != "" {
+		// Decided on a screen that is no longer there: nothing is sent, and
+		// the agent decides again on the screen as it is now.
+		shot, err := a.screenshot(ctx)
+		if err != nil {
+			return AgentResult{}, err
+		}
+		if shot.frame != nil {
+			a.frames.noteDropped(a.worker, at, shot.frame.id)
+		}
+		shot.Text = "Not done, nothing was sent: " + why + ". " + shot.Text + " Decide again on this one."
+		shot.dropped = true
+		return shot, nil
+	}
+	a.mu.Lock()
+	if pid == 0 {
+		a.noteBeforeInputLocked(a.pointsLocked(action)...)
+	} else {
+		a.before = nil
+	}
+	a.mu.Unlock()
+	began := time.Now()
 	if err := a.input(action, pid, background); err != nil {
 		return AgentResult{}, err
 	}
 	a.mu.Lock()
-	a.lastAct = time.Now()
+	a.actedLocked(began)
 	a.mu.Unlock()
 	if pid != 0 {
 		sent := "keys"
@@ -2064,7 +2126,21 @@ func (a *agentSession) act(ctx context.Context, action AgentAction, background b
 		}
 		return AgentResult{Text: prefix + " " + a.effect(ctx, keyApp, sent, keyBefore, haveKeyBefore)}, nil
 	}
-	return AgentResult{Text: "done; take a screenshot to see the result"}, nil
+	if action.noShot {
+		return AgentResult{Text: "Done."}, nil
+	}
+	// The answer is the screen once the action's change has drawn, so the
+	// agent sees the result without another turn.
+	shot, err := a.screenshot(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			// Ended (a Stop) while the screen drew: the input was sent, which the caller tells.
+			return AgentResult{Text: "Done."}, nil
+		}
+		return AgentResult{}, err
+	}
+	shot.Text = "Done. " + shot.Text
+	return shot, nil
 }
 
 // closeWindowText says what pressing a window's close button did.
@@ -2338,29 +2414,27 @@ func (a *agentSession) input(action AgentAction, pid int, background bool) error
 // screenshot waits for the screen to settle after the last action, then
 // returns the newest frame scaled to the agent's coordinates.
 func (a *agentSession) screenshot(ctx context.Context) (AgentResult, error) {
-	a.mu.Lock()
-	settle := agentSettle - time.Since(a.lastAct)
-	a.mu.Unlock()
-	if settle > 0 {
-		select {
-		case <-time.After(settle):
-		case <-ctx.Done():
-			return AgentResult{}, ctx.Err()
-		}
+	if err := a.settle(ctx); err != nil {
+		return AgentResult{}, err
 	}
+	front := a.frontPID(ctx)
 	a.mu.Lock()
 	src := a.latest
 	w, h := a.agentSize()
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
 	xdraw.ApproxBiLinear.Scale(dst, dst.Rect, src, src.Rect, xdraw.Src, nil)
+	frame := &shownFrame{img: dst, scale: a.scale, bounds: src.Rect, front: front}
 	a.mu.Unlock()
+	if a.frames != nil {
+		frame.id = a.frames.id()
+	}
 	var out bytes.Buffer
 	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: 70}); err != nil {
 		return AgentResult{}, err
 	}
 	return AgentResult{
-		Image: out.Bytes(), Width: w, Height: h,
-		Text: fmt.Sprintf("Screenshot %dx%d. Give coordinates on this image.", w, h),
+		Image: out.Bytes(), Width: w, Height: h, frame: frame,
+		Text: fmt.Sprintf("Screenshot %dx%d, frame %d. Give coordinates on this image.", w, h, frame.id),
 	}, nil
 }
 
@@ -2379,15 +2453,8 @@ func (a *agentSession) windowShot(ctx context.Context, name string) (AgentResult
 	if err != nil {
 		return AgentResult{}, err
 	}
-	a.mu.Lock()
-	settle := agentSettle - time.Since(a.lastAct)
-	a.mu.Unlock()
-	if settle > 0 {
-		select {
-		case <-time.After(settle):
-		case <-ctx.Done():
-			return AgentResult{}, ctx.Err()
-		}
+	if err := a.settle(ctx); err != nil {
+		return AgentResult{}, err
 	}
 	if parker, ok := a.apps.(appParker); ok && a.isParked(app.PID) && !app.Window.Empty() {
 		return a.parkedShot(ctx, parker, app)
@@ -2510,6 +2577,9 @@ type auditLine struct {
 	Bytes     int   `json:"bytes"`
 	// Diff marks an element action answered with only what changed.
 	Diff bool `json:"diff,omitempty"`
+	// Dropped marks an action not sent because the screen changed where it
+	// aimed since the picture it was decided on.
+	Dropped bool `json:"dropped,omitempty"`
 }
 
 // audit records what an agent did, never what it typed or saw. started is
@@ -2517,7 +2587,7 @@ type auditLine struct {
 func (s *Service) audit(worker string, action AgentAction, result AgentResult, started time.Time, actErr error) {
 	line := auditLine{Time: time.Now().UTC(), Worker: worker, Action: action.Action, Coordinate: action.Coordinate, Start: action.StartCoordinate, App: action.App,
 		Element: action.Element, Does: action.ElementAction, Ms: time.Since(started).Milliseconds(),
-		Rows: result.rows, Truncated: result.truncated, Bytes: len(result.Text) + len(result.Image), Diff: result.diff}
+		Rows: result.rows, Truncated: result.truncated, Bytes: len(result.Text) + len(result.Image), Diff: result.diff, Dropped: result.dropped}
 	switch {
 	case action.Action == "type", action.Action == "element" && action.Text != "":
 		sum := sha256.Sum256([]byte(action.Text))

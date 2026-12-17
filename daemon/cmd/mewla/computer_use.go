@@ -121,7 +121,10 @@ const computerToolDescription = `Use this computer's screen, keyboard and pointe
 	`which may ignore them behind other windows; bring_forward (app) brings it to the front. ` +
 	`A click, or a left_click_drag with start_coordinate and coordinate in one window, goes to that window behind others when this Mac allows, ` +
 	`and otherwise brings the app forward first (the answer says which); screenshot shows its window. ` +
-	`Take a screenshot after acting to see the result. The person and you share the screen: they can use it at any time, here or from Mewla's Screen. ` +
+	`An action on the screen itself (no app) answers with the screen once its change has drawn: decide your next action on that picture, without another screenshot. ` +
+	`Each picture has a frame number. A click, press, scroll or drag is checked against the picture it was decided on (your last one, or the frame you give): ` +
+	`if what is at that point changed since, or another window came to the front, it is not sent and you get the screen as it is now to decide again. ` +
+	`The person and you share the screen: they can use it at any time, here or from Mewla's Screen. ` +
 	`Someone using this computer's own keyboard or pointer, or tapping in Screen, does not pause you: nothing waits or is refused, ` +
 	`and your next answer says what they did (key presses, clicks, scrolls, how long ago, never what they typed) and whether it landed during your action. ` +
 	`They may have tapped by mistake or be typing something private: take a screenshot and judge whether it matters before you go on, and ask them if it is unclear. ` +
@@ -166,11 +169,12 @@ type computerInput struct {
 	ScrollAmount    int     `json:"scroll_amount,omitempty"`
 	Duration        float64 `json:"duration,omitempty"`
 	App             string  `json:"app,omitempty" jsonschema:"an app's name or pid: clicks, type, key and hold_key go to it alone, behind other windows where possible; screenshot shows its window; bring_forward brings it to the front"`
+	Frame           uint64  `json:"frame,omitempty" jsonschema:"the frame number of the picture this click was decided on; leave it out for your last picture"`
 }
 
 func (in computerInput) action() screen.AgentAction {
 	return screen.AgentAction{Action: in.Action, Coordinate: in.Coordinate, StartCoordinate: in.StartCoordinate, Text: in.Text,
-		ScrollDirection: in.ScrollDirection, ScrollAmount: in.ScrollAmount, Duration: in.Duration, App: in.App}
+		ScrollDirection: in.ScrollDirection, ScrollAmount: in.ScrollAmount, Duration: in.Duration, App: in.App, Frame: in.Frame}
 }
 
 const stepsToolDescription = `Run up to 20 actions in one call, in order, stopping at the first that fails (about 40 seconds in all). ` +

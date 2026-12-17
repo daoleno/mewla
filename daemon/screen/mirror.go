@@ -248,7 +248,7 @@ func (s *Service) withMirror(ctx context.Context, worker string, fn func(t mirro
 	}
 	err = fn(mirrorTarget{agent: agent, app: app, window: app.Windows[0], parked: agent.isParked(app.PID)})
 	agent.mu.Lock()
-	agent.lastAct = time.Now()
+	agent.actedLocked(time.Time{})
 	agent.mu.Unlock()
 	return err
 }
