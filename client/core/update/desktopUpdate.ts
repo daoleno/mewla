@@ -25,8 +25,20 @@ import {
  * artifact's other fields are the ones this installer does not use.
  */
 
-/** How often the Mac app looks for a release: hourly, as its daemon does. */
+/** How often the Mac app looks for a release by itself: hourly, as its daemon does. */
 export const DESKTOP_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+/**
+ * The person comes to the window (it becomes the active app, or the Mac wakes) and the last look is older than this:
+ * it looks again, so a release is seen within minutes of the person being there, not at the next hour (owner 12-17:
+ * 0.4.87 had been out nine minutes and only a relaunch showed it). Sidecar does the same when its menu opens.
+ */
+export const DESKTOP_FOCUS_CHECK_MS = 15 * 60 * 1000;
+/** While This Mac's Mewla installs the update the person pressed, the window reads it this often. */
+export const INSTALL_POLL_MS = 1500;
+/** This Mac's Mewla, restarting into the new app, has not answered for this long: the update is taken as failed. */
+export const INSTALL_GONE_MS = 3 * 60 * 1000;
+/** An install that has neither finished nor moved its download for this long is taken as failed. */
+export const INSTALL_STALL_MS = 5 * 60 * 1000;
 
 /** This Mac's daemon, as its update status says: the Mewla it runs, and whether it updates the whole app. */
 export interface ThisMacUpdates {
@@ -35,12 +47,26 @@ export interface ThisMacUpdates {
   /** The version its last update failed on, and whether it failed to start (never tried again) or to install. */
   failedVersion?: string;
   failedToStart?: boolean;
+  /** Why that update failed, in a few words. */
+  error?: string;
+  /** The newest release it has seen, and the one it has downloaded and waits to install (daemons from 0.4.88 say it). */
+  latest?: string;
+  staged?: string;
+  /** It is installing now (the person's Update, or a quiet moment). */
+  updating?: boolean;
+  /** Its download under way: bytes so far of the total. */
+  progress?: { received: number; total: number };
+  /** Why the person's last Update did not take (daemons from 0.4.88). */
+  installError?: string;
 }
 
 /** This Mac's daemon has not answered for this long: it is taken as stopped, and the app updates itself. */
 export const THIS_MAC_UNKNOWN_MS = 10 * 60 * 1000;
 /** A release the daemon has not installed this long after the window saw it: the app installs it itself. */
 export const DAEMON_INSTALL_GRACE_MS = 3 * 60 * 60 * 1000;
+
+/** Where the install the person pressed stands: under way, the window starting again, or left to the app's own updater. */
+type InstallStep = "going" | "done" | "app";
 
 /** Who installs an offered release: This Mac's daemon, the app's own updater, nobody (it failed to start), or not yet known. */
 type Installer = "daemon" | "app" | "none" | "unknown";
@@ -71,6 +97,10 @@ export interface DesktopUpdater {
   thisMac?(): Promise<ThisMacUpdates | null>;
   /** Asks This Mac's daemon to install its waiting update now. */
   installByDaemon?(): Promise<void>;
+  /** Asks This Mac's daemon to look for a release now (the window found one first), so its download starts at once. */
+  checkByDaemon?(): Promise<void>;
+  /** Waits `ms` (the install's watch); without it the minute's `follow` alone follows the install. */
+  sleep?(ms: number): Promise<void>;
   /** The person is using the app now (it is the active app). */
   active?(): boolean;
   /**
@@ -90,9 +120,53 @@ export function desktopArtifact(version: string, url = ""): AndroidUpdateArtifac
   return { version, versionCode: 0, fileName: "", url, sha256: "", size: 0 };
 }
 
-/** The header's Update button: the update waits downloaded (a click restarts into it), or its install failed (a click tries again). */
+/**
+ * The header's Update button: the update waits (a click installs it and restarts), it is being installed (the button
+ * stays, busy, so the click is seen to have done something), or its install failed (a click tries again).
+ */
 export function desktopUpdateButton(state: AppUpdateState): boolean {
-  return state.kind === "ready" || state.kind === "failed";
+  return state.kind === "ready" || state.kind === "installing" || state.kind === "failed";
+}
+
+/**
+ * Settings' version row (MacSettings `MacVersionRow`): one control for every state of the update. `label` is the
+ * button, `null` when the state has none (it is under way); `value` is the short state beside it; `detail` why it
+ * failed; `progress` a download's share.
+ */
+export interface DesktopUpdateControl {
+  label: string | null;
+  busy?: boolean;
+  value?: string;
+  detail?: string;
+  progress?: number;
+}
+
+export function desktopUpdateControl(state: AppUpdateState): DesktopUpdateControl | null {
+  switch (state.kind) {
+    case "hidden":
+      return null;
+    case "idle":
+    case "checking":
+      return { label: "Check for updates", busy: true };
+    case "current":
+      return { label: "Check for updates", value: "Up to date" };
+    case "checkFailed":
+      return { label: "Try again", detail: "Couldn't check for updates" };
+    case "available":
+      return { label: `Update to ${state.update.version}` };
+    case "downloading":
+      return { label: null, value: `Downloading ${Math.floor(state.progress * 100)}%`, progress: state.progress };
+    case "installing":
+      return state.progress !== undefined
+        ? { label: null, value: `Downloading ${Math.floor(state.progress * 100)}%`, progress: state.progress }
+        : { label: "Restart to update", busy: true, value: `Installing ${state.update.version}` };
+    case "ready":
+      return { label: "Restart to update", value: `${state.update.version} ready` };
+    case "failed":
+      return { label: "Try again", detail: state.message || `Mewla ${state.update.version} could not be installed` };
+    default:
+      return null;
+  }
 }
 
 /**
@@ -106,9 +180,11 @@ export function isNoMacFiles(error: unknown): boolean {
 }
 
 /**
- * The same owner the app has on Android (`AppUpdateController`): checks at launch and on return to the foreground, at
- * most every six hours, and on a tap of the row. A newer release downloads at once and waits for the app's quit
- * (`ready`); the Update button restarts into it now. A failed download is tried again at the next check's time.
+ * The same owner the app has on Android (`AppUpdateController`): checks at launch, when the person comes to the
+ * window or the Mac wakes (once the last look is a quarter hour old), every hour by itself, and on a tap of Settings'
+ * row; This Mac's daemon's own look offers what it found within the minute (`follow`). A newer release downloads at
+ * once and waits for the app's quit (`ready`); the Update button restarts into it now. A failed download is tried
+ * again at the next check's time.
  */
 export class DesktopUpdateController {
   private current: AppUpdateState = { kind: "hidden" };
@@ -134,6 +210,12 @@ export class DesktopUpdateController {
   private waitingFor: string | null = null;
   /** The version of the app that replaced this window's on disk; null while it is this window's own. */
   private replacement: string | null = null;
+  /** This Mac's daemon as it last answered. */
+  private lastMac: ThisMacUpdates | null = null;
+  /** Releases the window asked This Mac's daemon to look for (once each). */
+  private readonly nudged = new Set<string>();
+  /** The install the person pressed: when This Mac's daemon last answered, and when its download last moved. */
+  private install = { seenAt: 0, movedAt: 0 };
   private readonly listeners = new Set<(state: AppUpdateState) => void>();
 
   constructor(private readonly deps: DesktopUpdater) {}
@@ -160,7 +242,11 @@ export class DesktopUpdateController {
     return this.started;
   }
 
-  async foreground(): Promise<void> {
+  /**
+   * The person is at the window (it became the active app, or the Mac woke): it looks again once the last look is
+   * `gap` old. The minute's timer (`tick`) passes the hour.
+   */
+  async foreground(gap = DESKTOP_FOCUS_CHECK_MS): Promise<void> {
     await this.started;
     if (!this.installed || this.replacement !== null) return;
     const state = this.current;
@@ -169,7 +255,13 @@ export class DesktopUpdateController {
       if (!this.staged && this.deps.now() - this.failedAt >= AUTO_CHECK_INTERVAL_MS) await this.stage(state.update);
       return;
     }
-    await this.check();
+    await this.check(false, gap);
+  }
+
+  /** The minute's timer, while the app runs (its window open or not): the hourly look, then This Mac's daemon (`follow`). */
+  async tick(): Promise<void> {
+    await this.foreground(DESKTOP_CHECK_INTERVAL_MS);
+    await this.follow();
   }
 
   /** The row's tap or button: Update (restart into the downloaded app), Retry, or check again. */
@@ -177,10 +269,14 @@ export class DesktopUpdateController {
     // A stale window's Update: it starts again as the app now installed, at once (never NSH's install).
     if (this.replacement !== null) {
       this.relaunchWanted = true;
-      return this.relaunchAs(this.replacement, true, true);
+      const update = desktopArtifact(this.replacement);
+      return this.relaunchAs(this.replacement, true, true).catch((error) => this.fail(update, "restart failed", error));
     }
     const state = this.current;
     switch (state.kind) {
+      case "installing":
+        // Under way: the button shows it, a second press adds nothing.
+        return;
       case "current":
       case "checkFailed":
         return this.check(true);
@@ -205,6 +301,11 @@ export class DesktopUpdateController {
   async follow(): Promise<void> {
     await this.started;
     if (!this.installed) return;
+    // The person's Update under way: one look at it, unless its own watch is looking (`watchInstall`).
+    if (this.current.kind === "installing") {
+      if (!this.restarting) await this.followInstall(this.current.update);
+      return;
+    }
     // The app on disk replaced this window's: by the file, whether or not This Mac's daemon answers.
     const replaced = this.deps.replaced ? await this.deps.replaced().catch(() => null) : null;
     if (replaced) return this.handOver(replaced.version ?? this.installed);
@@ -216,7 +317,16 @@ export class DesktopUpdateController {
     }
     await this.decide();
     const mac = await this.readThisMac();
-    if (!mac || !isNewerVersion(mac.version, this.installed)) return;
+    if (!mac) return;
+    // This Mac's daemon has seen a release the window has not (each looks hourly, at its own time): the window offers it
+    // now, not at its own next look.
+    const seen = mac.staged ?? mac.latest;
+    if (mac.updatesApp && seen && isNewerVersion(seen, this.installed) && mac.failedVersion !== seen && !this.offered
+      && (this.current.kind === "current" || this.current.kind === "checkFailed")) {
+      this.offered = desktopArtifact(seen);
+      await this.decide();
+    }
+    if (!isNewerVersion(mac.version, this.installed)) return;
     await this.relaunchAs(mac.version, false, false);
   }
 
@@ -253,12 +363,15 @@ export class DesktopUpdateController {
     } catch (error) {
       this.relaunchedFor = null;
       this.warn("relaunch failed", error);
+      // The person asked for it: the button says it failed (no silent failure); otherwise the next minute tries again.
+      if (asked) throw error;
     }
   }
 
   private async readThisMac(): Promise<ThisMacUpdates | null> {
     if (!this.deps.thisMac) return null;
     const mac = await this.deps.thisMac().catch(() => null);
+    this.lastMac = mac;
     if (mac) this.unknownSince = 0;
     else if (!this.unknownSince) this.unknownSince = this.deps.now();
     return mac;
@@ -299,6 +412,7 @@ export class DesktopUpdateController {
       case "daemon":
         this.daemonOwns = true;
         if (this.current.kind !== "ready" && this.current.kind !== "failed") this.set({ kind: "ready", update, fileName: "" });
+        this.nudge(update.version);
         return;
       case "app":
         this.daemonOwns = false;
@@ -309,25 +423,122 @@ export class DesktopUpdateController {
     }
   }
 
-  /** The Update button while the daemon owns the update: it installs now, and the window follows it. */
+  /**
+   * The Update button while the daemon owns the update: it installs now, the button stays busy while it does, and the
+   * window starts again as the new app the moment it runs (`watchInstall`); a failure shows on the button, with why.
+   * A daemon already running a newer Mewla than this window (the click went in, the window had not followed yet: the
+   * owner's seven clicks of 12-17) is not asked again: the window starts again as it.
+   */
   private async installByDaemon(update: AndroidUpdateArtifact): Promise<void> {
     if (this.restarting) return;
     this.restarting = true;
     this.relaunchWanted = true;
+    let handOff = false;
     try {
+      this.set({ kind: "installing", update });
+      const mac = await this.readThisMac();
+      if (mac && isNewerVersion(mac.version, this.installed ?? mac.version)) {
+        await this.relaunchAs(mac.version, true, false);
+        return;
+      }
+      const now = this.deps.now();
+      this.install = { seenAt: now, movedAt: now };
       await this.deps.installByDaemon?.();
-      if (this.current.kind === "failed") this.set({ kind: "ready", update, fileName: "" });
+      handOff = (await this.watchInstall(update)) === "app";
     } catch (error) {
       this.relaunchWanted = false;
       this.fail(update, "update failed", error);
     } finally {
       this.restarting = false;
     }
+    if (handOff) await this.byTheApp(update);
   }
 
-  async check(manual = false): Promise<void> {
+  /** Follows the install every `INSTALL_POLL_MS` until the window starts again or it fails (it throws why). */
+  private async watchInstall(update: AndroidUpdateArtifact): Promise<InstallStep> {
+    if (!this.deps.sleep) return "going";
+    while (this.current.kind === "installing") {
+      await this.deps.sleep(INSTALL_POLL_MS);
+      if (this.current.kind !== "installing") return "going";
+      const step = await this.installStep(update);
+      if (step !== "going") return step;
+    }
+    return "going";
+  }
+
+  /** This Mac's daemon could not install the update the person pressed: the app's own updater installs it now (`decide`). */
+  private async byTheApp(update: AndroidUpdateArtifact): Promise<void> {
+    this.daemonOwns = false;
+    this.offered = update;
+    this.set({ kind: "ready", update, fileName: "" });
+    await this.decide();
+  }
+
+  /** The minute's look at an install no watch follows. */
+  private async followInstall(update: AndroidUpdateArtifact): Promise<void> {
+    try {
+      if ((await this.installStep(update)) === "app") await this.byTheApp(update);
+    } catch (error) {
+      this.relaunchWanted = false;
+      this.fail(update, "update failed", error);
+    }
+  }
+
+  /**
+   * One look at the install the person pressed: "done" once the new app runs and the window starts again as it; "app"
+   * when the daemon could not install it and the app's own updater can (as `installer` decides). A daemon that stopped
+   * installing otherwise is a failure, said with its reason; so is one gone too long (the new app did not come up) or a
+   * download that stopped moving.
+   */
+  private async installStep(update: AndroidUpdateArtifact): Promise<InstallStep> {
+    const now = this.deps.now();
+    const replaced = this.deps.replaced ? await this.deps.replaced().catch(() => null) : null;
+    if (replaced) {
+      await this.relaunchAs(replaced.version ?? update.version, true, true);
+      return "done";
+    }
+    const mac = await this.readThisMac();
+    if (!mac) {
+      // Restarting into the new app: it is gone a few seconds.
+      if (now - this.install.seenAt >= INSTALL_GONE_MS) throw new Error("This Mac's Mewla did not come back after the update");
+      return "going";
+    }
+    this.install.seenAt = now;
+    if (this.installed && isNewerVersion(mac.version, this.installed)) {
+      await this.relaunchAs(mac.version, true, false);
+      return "done";
+    }
+    if (!mac.updating && mac.failedVersion === update.version) {
+      if (mac.failedToStart) throw new Error(mac.error || `Mewla ${update.version} did not start`);
+      return "app";
+    }
+    if (mac.installError) throw new Error(mac.installError);
+    if (!mac.updating) throw new Error(mac.error || `Mewla ${update.version} was not installed`);
+    const progress = mac.progress && mac.progress.total > 0 ? Math.min(mac.progress.received / mac.progress.total, 1) : undefined;
+    const shown = this.current.kind === "installing" ? this.current.progress : undefined;
+    if (progress !== undefined && progress !== shown) {
+      this.install.movedAt = now;
+      this.set({ kind: "installing", update, progress });
+    }
+    if (now - this.install.movedAt >= INSTALL_STALL_MS) throw new Error(`The update to ${update.version} stopped`);
+    return "going";
+  }
+
+  /**
+   * The window found `version` before This Mac's daemon did (each looks hourly, at its own time): the daemon looks now,
+   * so its download starts at once and the Update installs without waiting for it. Once per version; a daemon too old
+   * to take the ask is left to its hour.
+   */
+  private nudge(version: string): void {
+    const mac = this.lastMac;
+    if (!this.deps.checkByDaemon || !mac || mac.latest === version || mac.staged === version || this.nudged.has(version)) return;
+    this.nudged.add(version);
+    void this.deps.checkByDaemon().catch((error) => this.warn("This Mac's Mewla could not look for the update", error));
+  }
+
+  async check(manual = false, gap = DESKTOP_CHECK_INTERVAL_MS): Promise<void> {
     if (!this.installed || this.replacement !== null) return;
-    if (!shouldCheckForUpdate(this.current, this.lastCheckAt, this.deps.now(), manual, DESKTOP_CHECK_INTERVAL_MS)) return;
+    if (!shouldCheckForUpdate(this.current, this.lastCheckAt, this.deps.now(), manual, gap)) return;
     this.lastCheckAt = this.deps.now();
     this.set({ kind: "checking" });
     try {

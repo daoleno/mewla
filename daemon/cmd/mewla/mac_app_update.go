@@ -112,6 +112,8 @@ func (u *daemonUpdater) stageMacApp(ctx context.Context) (*stagedUpdate, error) 
 	selfupdate.SweepPartials(dir, "Mewla-", selfupdate.FetchSpec{SHA256: release.SHA256, Path: archive}.PartialPath())
 	downloadCtx, cancel := context.WithTimeout(ctx, downloadCeiling)
 	defer cancel()
+	// The app shows the download as it goes (its Settings, its Update button: Status.Progress).
+	u.mac.client.Progress = u.noteProgress
 	if err := u.mac.client.Download(downloadCtx, *release, archive); err != nil {
 		return nil, fmt.Errorf("download update: %w", err)
 	}

@@ -289,6 +289,8 @@ export type AppUpdateState =
   | { kind: "downloading"; update: AndroidUpdateArtifact; progress: number }
   | { kind: "needsPermission"; update: AndroidUpdateArtifact; fileName: string }
   | { kind: "ready"; update: AndroidUpdateArtifact; fileName: string }
+  /** Mewla for Mac: the person pressed Update and This Mac's Mewla installs it now (its download's share, when it has one). */
+  | { kind: "installing"; update: AndroidUpdateArtifact; progress?: number }
   | { kind: "failed"; update: AndroidUpdateArtifact; message: string }
   | { kind: "playAvailable"; update: PlayUpdate }
   | { kind: "playDownloading"; update: PlayUpdate; progress: number }
@@ -430,6 +432,10 @@ export function appUpdateRow(state: AppUpdateState): AppUpdateRowModel | null {
       return { title: "Allow app installs", action: "Continue", actionable: true };
     case "ready":
       return { title: "Ready to install", subtitle: `v${state.update.version}`, action: "Install", actionable: true };
+    case "installing":
+      return state.progress !== undefined
+        ? { title: "Installing", value: `${Math.floor(state.progress * 100)}%`, progress: state.progress, actionable: false }
+        : { title: "Installing", subtitle: `v${state.update.version}`, busy: true, actionable: false };
     case "failed":
     case "playFailed":
       return { title: "Update failed", action: "Retry", actionable: true };

@@ -152,7 +152,18 @@ type daemonUpdater struct {
 	// updating: the person asked to update, or the handover has begun.
 	updating   bool
 	handedOver bool
+	// progress is the download under way (Status), nil when none is.
+	progress *server.UpdateProgress
+	// installErr is why the person's last Install did not take.
+	installErr string
+	// wake makes Run check now (CheckNow); nil in tests that build the
+	// updater by hand.
+	wake chan struct{}
 }
+
+// checkNowGap: a check asked for (CheckNow) within this long of the last
+// one is not made again, so a window focused over and over asks once.
+const checkNowGap = 30 * time.Second
 
 // stagedUpdate is a downloaded, verified release beside the installed binary.
 type stagedUpdate struct {
@@ -203,11 +214,20 @@ func newDaemonUpdater(version, stateDir, addr, daemonID string, quiet func() qui
 		marker, _ := macupdate.ReadMarker(stateDir)
 		macupdate.RemoveLeftovers(mac.bundle, marker.Rollback)
 	}
-	return &daemonUpdater{
+	u := &daemonUpdater{
 		version: version, supported: supported, off: off, stateDir: stateDir, addr: addr, daemonID: daemonID,
 		installed: installed, newClient: selfupdate.NewClient, mac: mac, quiet: quiet, handover: handover, now: time.Now,
 		interval: autoUpdateInterval, first: autoUpdateFirst, quietPoll: autoUpdateQuietPoll, cap: autoUpdateCap,
+		wake: make(chan struct{}, 1),
 	}
+	return u
+}
+
+// noteProgress hears the download of the release being staged.
+func (u *daemonUpdater) noteProgress(received, total int64) {
+	u.mu.Lock()
+	u.progress = &server.UpdateProgress{Received: received, Total: total}
+	u.mu.Unlock()
 }
 
 // installDirWritable: staging and swapping happen beside the installed binary,
@@ -220,6 +240,16 @@ func (u *daemonUpdater) Status() server.DaemonUpdateStatus {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	status := server.DaemonUpdateStatus{Version: u.version, Supported: u.supported, Latest: u.latest, Updating: u.updating}
+	if u.staged != nil {
+		status.Staged = u.staged.Version
+	}
+	if u.progress != nil && u.staging {
+		progress := *u.progress
+		status.Progress = &progress
+	}
+	if !u.updating {
+		status.InstallError = u.installErr
+	}
 	if u.staged != nil && u.waitingFor != "" && !u.updating {
 		status.WaitingFor = u.waitingFor
 		if !u.waitsAlways {
@@ -258,13 +288,16 @@ func (u *daemonUpdater) Run(ctx context.Context) {
 	wait := u.first
 	failures := 0
 	for {
+		asked := false
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
+		case <-u.wake:
+			asked = true
 		}
 		u.mu.Lock()
-		due := u.now().Sub(u.checked) >= u.interval
+		due := u.now().Sub(u.checked) >= u.interval || (asked && u.now().Sub(u.checked) >= checkNowGap)
 		u.mu.Unlock()
 		if due {
 			if err := u.check(ctx); err != nil {
@@ -473,7 +506,7 @@ func (u *daemonUpdater) Install() error {
 		u.mu.Unlock()
 		return nil
 	}
-	u.updating = true
+	u.updating, u.installErr = true, ""
 	u.mu.Unlock()
 	go func() {
 		if err := u.installNow(context.Background()); err != nil {
@@ -481,10 +514,25 @@ func (u *daemonUpdater) Install() error {
 			if !u.handedOver {
 				u.updating = false
 			}
+			// The app that asked reads it (Status.InstallError) and shows it.
+			u.installErr = err.Error()
 			u.mu.Unlock()
 			updateLogger.Error("update failed", applog.Err(err))
 		}
 	}()
+	return nil
+}
+
+// CheckNow is the app finding a release this daemon may not have seen yet:
+// Run checks now instead of at its hour, and stages what it finds.
+func (u *daemonUpdater) CheckNow() error {
+	if !u.supported {
+		return server.ErrUpdateUnavailable
+	}
+	select {
+	case u.wake <- struct{}{}:
+	default:
+	}
 	return nil
 }
 
@@ -535,11 +583,11 @@ func (u *daemonUpdater) stage(ctx context.Context) (*stagedUpdate, error) {
 		u.mu.Unlock()
 		return st, nil
 	}
-	u.staging = true
+	u.staging, u.progress = true, nil
 	u.mu.Unlock()
 	defer func() {
 		u.mu.Lock()
-		u.staging = false
+		u.staging, u.progress = false, nil
 		u.mu.Unlock()
 	}()
 	if u.mac != nil {
@@ -564,6 +612,8 @@ func (u *daemonUpdater) stage(ctx context.Context) (*stagedUpdate, error) {
 		return nil, err
 	}
 	client.PartialDir = filepath.Join(u.stateDir, "updates")
+	// The app shows the download as it goes (Status.Progress), as it does the Mac app's.
+	client.Progress = u.noteProgress
 	downloadCtx, cancel := context.WithTimeout(ctx, downloadCeiling)
 	defer cancel()
 	binary, err := client.DownloadBinary(downloadCtx, *candidate)

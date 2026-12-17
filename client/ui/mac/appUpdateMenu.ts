@@ -15,6 +15,8 @@ export function appUpdateMenuItem(state: AppUpdateState, press: () => void) {
       return [{ type: "separator" as const }, { label: `Updating… ${Math.floor(state.progress * 100)}%`, disabled: true, onSelect: () => {} }];
     case "ready":
       return [{ type: "separator" as const }, { label: `Restart to update to ${state.update.version}`, onSelect: press }];
+    case "installing":
+      return [{ type: "separator" as const }, { label: state.progress !== undefined ? `Updating… ${Math.floor(state.progress * 100)}%` : "Updating…", disabled: true, onSelect: () => {} }];
     case "failed":
       return [{ type: "separator" as const }, { label: `Update to ${state.update.version} failed: try again`, onSelect: press }];
     default:

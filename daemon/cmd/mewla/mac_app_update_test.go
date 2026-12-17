@@ -142,6 +142,10 @@ func TestTheMacDaemonUpdatesItsWholeApp(t *testing.T) {
 	if status := updater.Status(); !status.Supported || status.Latest != "0.4.40" || status.WaitingFor != "a Screen view" || status.InstallBy != nil {
 		t.Fatalf("while a Screen view is open: %+v", status)
 	}
+	// The app's Update button shows once the new app waits downloaded (the window reads Staged), with no download left.
+	if status := updater.Status(); status.Staged != "0.4.40" || status.Progress != nil {
+		t.Fatalf("staged and waiting: %+v, want staged 0.4.40 and no download under way", status)
+	}
 	if body, _ := os.ReadFile(filepath.Join(bundle, "Contents/Helpers/mewla")); !strings.Contains(string(body), "0.4.39") {
 		t.Fatal("staging touched the installed app")
 	}

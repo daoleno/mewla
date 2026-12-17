@@ -7,10 +7,10 @@ import { BrainHostPanel } from "../brain/BrainHostSheet";
 import { ComputerPermissions } from "../permissions/ComputerPermissions";
 import { itemNames, type PermissionItem } from "../../core/permissions/items";
 import { Icon, type IconName } from "../kit/Icon";
-import { Row, RowButton, Section, SwitchRow } from "../kit/kit";
+import { Meter, Row, RowButton, Section, SwitchRow } from "../kit/kit";
 import { Segmented } from "../kit/Segmented";
 import manifest from "../nsh.json";
-import { appUpdateRow } from "../../core/update/appUpdate";
+import { desktopUpdateControl } from "../../core/update/desktopUpdate";
 import { appUpdateOwner } from "../update/update";
 import { appearance, chooseAppearance, type Appearance } from "../more/settings/Settings";
 import type { MorePage } from "../more/routes";
@@ -130,17 +130,18 @@ function General(props: { shortcut: () => string | null }) {
   );
 }
 
-/** "Mewla X", with this app's update beside it while one waits (§2.5): Update to Y, its progress, or Try again. */
+/**
+ * "Mewla X" and this app's update in one control (owner 12-17: no way to check from Settings): Check for updates (Up
+ * to date once it found none), busy while it looks, the download's share, Restart to update once a newer Mewla is
+ * ready, Try again with why it failed. Nothing for a build with no update source (Mewla Dev).
+ */
 function MacVersionRow() {
-  const model = () => appUpdateRow(appUpdateOwner().state());
-  const action = () => {
-    const row = model();
-    return row?.action === "Update" ? `Update to ${row.subtitle?.replace(/^v/, "")}` : row?.action === "Retry" && row.title === "Update failed" ? "Try again" : null;
-  };
+  const control = () => desktopUpdateControl(appUpdateOwner().state());
   return (
-    <Row testID="mac-settings-version" title={`Mewla ${manifest.version}`}
-      value={model()?.progress !== undefined ? model()!.value : undefined}
-      trailing={<If when={action()}>{(label) => <RowButton testID="mac-settings-update" label={label()} onPress={() => appUpdateOwner().press()} />}</If>} />
+    <Row testID="mac-settings-version" title={`Mewla ${manifest.version}`} subtitle={control()?.detail}
+      value={control()?.value}
+      trailing={<If when={control()?.label} else={<If when={control()?.progress !== undefined}><View style={{ width: 64 }}><Meter share={control()!.progress!} tone="meter" height={4} /></View></If>}>{(label) =>
+        <RowButton testID="mac-settings-update" label={label()} busy={control()?.busy} onPress={() => appUpdateOwner().press()} />}</If>} />
   );
 }
 

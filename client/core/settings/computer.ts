@@ -57,6 +57,12 @@ export interface DaemonUpdateStatus {
   supported: boolean;
   latest?: string;
   updating?: boolean;
+  /** The newer version downloaded and verified, waiting to install (0.4.88 on). */
+  staged?: string;
+  /** The download under way (0.4.88 on). */
+  progress?: { received: number; total: number };
+  /** Why the person's last Update did not take; empty while one is under way (0.4.88 on). */
+  install_error?: string;
   /** Why the last update did not take; the previous version kept running. */
   error?: string;
   /** The version `error` is about, and whether it failed to start (never tried again) rather than to install. */
@@ -182,6 +188,16 @@ export async function getDaemonUpdate(server: StoredServer): Promise<DaemonUpdat
 /** Updates the computer now: it downloads, verifies, restarts, and keeps the old version if the new one will not start. */
 export function installDaemonUpdate(server: StoredServer): Promise<DaemonUpdateStatus> {
   return signedJSON<DaemonUpdateStatus>(server, "POST", "/daemon-update", "mewla-daemon-update:POST:/daemon-update");
+}
+
+/**
+ * Asks the computer to look for a release now instead of at its hour (Mewla for Mac's window found one first), so its
+ * download starts at once. A computer too old to take the ask (404) is left to its hour.
+ */
+export async function checkDaemonUpdate(server: StoredServer): Promise<void> {
+  const response = await signedFetch(server, "POST", "/daemon-update/check", "mewla-daemon-update:POST:/daemon-update/check");
+  if (response.status === 404) return;
+  if (!response.ok) throw new Error((await response.text().catch(() => "")).trim() || `${server.name} answered ${response.status}`);
 }
 
 /** Restarts the computer's terminals now (its session host): every terminal ends, Brain comes back in its conversation. */

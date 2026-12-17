@@ -3,7 +3,7 @@ import { Application, Window } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
 import { appUpdatePending, type AppUpdateState, type PlayStatus, type UpdateHostInfo } from "../../core/update/appUpdate";
 import { DesktopUpdateController, desktopUpdateButton, type DesktopUpdater } from "../../core/update/desktopUpdate";
-import { getDaemonUpdate, installDaemonUpdate } from "../../core/settings/computer";
+import { checkDaemonUpdate, getDaemonUpdate, installDaemonUpdate } from "../../core/settings/computer";
 import { isMacApp } from "../mac/app";
 import { isThisMac } from "../mac/local";
 import { servers } from "../session";
@@ -162,7 +162,10 @@ const nshUpdater: DesktopUpdater = {
     const server = thisMacServer();
     const status = server ? await getDaemonUpdate(server) : null;
     return status
-      ? { version: status.version, updatesApp: status.supported, failedVersion: status.failed_version, failedToStart: status.failed_to_start }
+      ? {
+          version: status.version, updatesApp: status.supported, failedVersion: status.failed_version, failedToStart: status.failed_to_start,
+          error: status.error, latest: status.latest, staged: status.staged, updating: status.updating, progress: status.progress, installError: status.install_error,
+        }
       : null;
   },
   installByDaemon: async () => {
@@ -170,6 +173,11 @@ const nshUpdater: DesktopUpdater = {
     if (!server) throw new Error("This Mac's Mewla is not running");
     await installDaemonUpdate(server);
   },
+  checkByDaemon: async () => {
+    const server = thisMacServer();
+    if (server) await checkDaemonUpdate(server);
+  },
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   active: () => lifecycle() === "active",
   note: (message) => console.log(`[app-update] ${message}`),
   relaunch: (version, force) => relaunchInstalled(version, force),
@@ -187,9 +195,12 @@ interface AppUpdateOwner {
   start(): Promise<void>;
   foreground(): Promise<void>;
   press(): Promise<void>;
-  /** The Mac: follows This Mac's daemon, which updates the app (DesktopUpdateController.follow). */
-  follow?(): Promise<void>;
+  /** The Mac's minute: the hourly look, then This Mac's daemon, which updates the app (DesktopUpdateController.tick). */
+  tick?(): Promise<void>;
 }
+
+/** The minute's timer fired this much later than a minute: the Mac slept, and the window looks again as it does on focus. */
+const WOKE_AFTER_MS = 3 * 60_000;
 
 /** An update owner; the app has one (`appUpdate`), tests make their own with a key and fetch of theirs. */
 export function createAppUpdate(overrides: Partial<AppUpdateDeps> = {}, desktop: DesktopUpdater | null = platform.os === "macos" ? nshUpdater : null): AppUpdate {
@@ -211,12 +222,19 @@ export function createAppUpdate(overrides: Partial<AppUpdateDeps> = {}, desktop:
       });
       // The Mac's app runs for weeks with its window closed: it looks again by itself (the controller keeps an hour
       // between checks), and each minute follows This Mac's daemon, which updates the app and whose new version the
-      // window then starts again as.
-      if (desktop)
+      // window then starts again as. A minute that came much later is a wake: the window looks as it does on focus.
+      if (desktop) {
+        let last = Date.now();
         setInterval(() => {
-          void controller.foreground();
-          void controller.follow?.();
+          const now = Date.now();
+          const woke = now - last > WOKE_AFTER_MS;
+          last = now;
+          void (async () => {
+            if (woke) await controller.foreground();
+            await controller.tick?.();
+          })();
         }, 60_000);
+      }
     },
     press() {
       void controller.press();
@@ -239,7 +257,7 @@ export const appUpdateWaiting = computed(() => appUpdateOwner().pending());
 /** The header's Update button shows (Mewla for Mac): the update waits downloaded, and a press restarts into it. */
 export const appUpdateButton = computed(() => isMacApp() && desktopUpdateButton(appUpdateOwner().state()));
 
-/** Once, at start (App.tsx): checks at launch and when the app comes back, at most every six hours. */
+/** Once, at start (App.tsx): checks at launch and when the app comes back (the phone: at most every six hours; the Mac: DesktopUpdateController). */
 export function startAppUpdate(): void {
   appUpdate.start();
   void checkMoved();
