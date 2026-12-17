@@ -19,6 +19,21 @@
             "android",
             "ios"
           ]
+        },
+        {
+          "id": "0.4.88-mac-update-click",
+          "title": "Update shows its progress",
+          "line": "Click Update to watch it download and restart; Settings checks for updates.",
+          "media": {
+            "scene": "update-restart"
+          },
+          "try": {
+            "kind": "open",
+            "target": "settings"
+          },
+          "platforms": [
+            "macos"
+          ]
         }
       ],
       "fixes": [

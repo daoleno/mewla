@@ -101,8 +101,11 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   **Update** button (`ui/update/UpdateButton.tsx`, About's action style, no
   words around it) once it is ready: in the strip at the left pane's right (12 in),
   in Home's and every page's header when the window is one column, at the pane
-  header in full screen. One click restarts into the new app; unclicked, the
-  update is put in place when the app quits.
+  header in full screen, whichever computer is current. One click installs and
+  restarts into the new app; while it does, the button stays, busy ("Updating",
+  the download's share, a 12 pt ring), so the click is seen; a failure turns it
+  back to Update and Settings' version row says why. Unclicked, the update is
+  put in place when the app quits (or by This Mac's daemon at a quiet moment).
 - **The capsule header** (SPEC §11; `ui/shell/Capsule.tsx`, every value and the
   collapse rule in `core/shell/capsule.ts`). On a phone (the app, or a phone's
   browser: `phoneLayout`, NSH's phone idiom) no page has a bar: one

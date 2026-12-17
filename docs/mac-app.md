@@ -103,9 +103,19 @@ Workers and paired devices carry on, and Brain's Chat shows **Updated to X ·
 What's new**. The window restarts into the new version when you are not using
 it.
 
+The window looks for a release when it opens, when you come back to it or the
+Mac wakes (at most every quarter hour), and every hour on its own; the
+**Update** button shows as soon as the window or the daemon has seen one,
+whichever computer is selected.
+
 To install at once: **Update now** in Brain's Chat, **Update** at the top
-right of the window, or **Restart to update to X** in the cat's menu.
-**Settings → General** shows the version and checks again. With the daemon
+right of the window, or **Restart to update to X** in the cat's menu. The
+button then reads **Updating** with the download's progress, and the window
+restarts as the new version the moment it runs; if the update fails, the
+button is **Update** again and **Settings → General** says why.
+**Settings → General** has the one update control beside the version:
+**Check for updates** (**Up to date** once it found nothing), the download,
+**Restart to update**, or **Try again** with the reason. With the daemon
 stopped, the update goes in when you quit Mewla. Run from the disk image,
 **Update to X** opens the release page instead.
 
