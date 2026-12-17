@@ -1,5 +1,5 @@
 // The left pane's toggle on the wide web layout (client/DESIGN.md "The wide layout" 14), with --entry ui/fixture/PreviewScreenApp.tsx:
-// a 1280 x 800 window, the pane shown and hidden, light and dark; the toggle stands on its own bar, apart from the computer's identity.
+// a 1280 x 800 window, the pane shown and hidden, light and dark; the toggle at the cat row's end when shown, at the window's left edge when hidden.
 const both = async (left) => {
   const name = app.accessibility("id:pane-toggle-left")?.name ?? "";
   if (name.startsWith(left ? "Show" : "Hide")) await app.press("id:pane-toggle-left");
