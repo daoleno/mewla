@@ -52,13 +52,15 @@ export function composerSize() {
     phone: {
       dock: "px-3 pt-2",
       field: "min-h-[52px] rounded-[26px] pl-1 pr-1",
-      input: "max-h-[128px] min-h-[52px] px-1 py-3.5 text-body",
+      input: "max-h-[128px] min-h-[52px] px-1 py-3.5 text-body leading-[22px]",
       hit: "mb-0.5 size-12",
       circle: "size-9",
       arrow: 20,
       plus: { box: "h-[52px] w-11", icon: 22 },
       /** The field's height while the composer is open (a control beside Send). */
       openInput: 64,
+      /** Under the text while it is open: the tools row's own 9 pt above its circle is the rest of the gap. */
+      openGap: 6,
     },
     window: {
       dock: "px-3 pt-2",
@@ -69,6 +71,7 @@ export function composerSize() {
       arrow: 16,
       plus: { box: "h-[42px] w-[30px]", icon: 18 },
       openInput: 52,
+      openGap: 11,
     },
     perch: {
       dock: "px-2.5 pt-2",
@@ -79,6 +82,7 @@ export function composerSize() {
       arrow: 16,
       plus: { box: "h-[38px] w-7", icon: 17 },
       openInput: 48,
+      openGap: 9,
     },
   });
 }

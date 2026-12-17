@@ -20,6 +20,7 @@ import { findTerms, markDocument, markRuns, type MarkDocument } from "../../core
 import { createStreamParser } from "../../core/timeline/streamParse";
 import type { MenuItem } from "nsh/desktop";
 import { messageCopyText } from "../../core/timeline/messageCopy";
+import { Shimmer } from "../kit/Shimmer";
 import { isWorkingRow } from "../../core/conversation/timeline";
 import type { ActivityTimelineItem } from "../../core/timeline/activityTypes";
 import type { GrantRequestTimelineItem } from "../../core/timeline/grantRequestModel";
@@ -156,10 +157,10 @@ function FindWell() {
   return <View class="absolute bottom-0 left-2 right-2 top-0 rounded-(--radius-menu) bg-foreground/[0.06]" style={{ pointerEvents: "none" }} />;
 }
 
-/** "Working" with the turn's elapsed time, on the clock the tray and Work rows read. */
+/** "Working" with the turn's elapsed time, on the clock the tray and Work rows read, a light running through the words (kit/Shimmer). */
 function WorkingRow(props: { since: () => string | undefined }) {
   const label = () => elapsedShort(Date.parse(props.since() ?? ""), elapsedNow());
-  return <View class="px-4"><Text testID="working" class="text-sub text-muted-foreground">{label() ? `Working · ${label()}` : "Working…"}</Text></View>;
+  return <View class="px-4"><Shimmer testID="working" class="text-sub" style={{ fontVariant: ["tabular-nums"] }} text={() => (label() ? `Working · ${label()}` : "Working…")} /></View>;
 }
 
 /** The fade at a folded bubble's foot: its text going out into the bubble (the bubble's surface, stepping up). */

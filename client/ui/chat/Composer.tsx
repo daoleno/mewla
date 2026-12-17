@@ -321,7 +321,7 @@ export function Composer(props: {
           placeholder={placeholder()}
           disabled={disabled()}
           class={`min-w-0 flex-1 bg-transparent ${size.input} text-foreground placeholder:text-faint`}
-          style={expanded() ? { paddingLeft: 12, minHeight: size.openInput } : undefined}
+          style={expanded() ? { paddingLeft: 12, paddingBottom: size.openGap, minHeight: size.openInput } : undefined}
           submitBehavior={desktop ? "submit" : undefined} onSubmit={returned}
           onFocus={() => focused.set(true)} onBlur={() => focused.set(false)}
           onContentSizeChange={({ size: content }) => measured(content.height)}

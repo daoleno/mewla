@@ -347,6 +347,22 @@ describe("Brain's composer (§1.4)", () => {
     }, 20_000);
   }
 
+  // Owner 12-17 23:59 (Android, a 3-line Chinese draft): a blank line under the text. The phone's input draws its lines at the
+  // font's own pitch (NSH's Android InputBox sets a size only, never a line height), while the frame is sized at the style's
+  // leading: at `text-body`'s 24 every line left 4 pt blank, 16 pt under four lines. The frame now counts 22 a line (the pitch
+  // of the phone fonts on the lane phone and the owner's), and the open field keeps 6 pt under its last line, not 14.
+  test("android: an open draft's box is its lines at 22 plus 14 above and 6 below", async () => {
+    const app = await open(HARNESS, { platform: "android", width: 390, height: 800, host: computer({ view: "composer" }).host });
+    await app.waitFor("id:composer");
+    await app.type("id:composer", "one\ntwo\nthree");
+    await app.waitFor("id:composer-tools");
+    await app.wait(200);
+    expect(app.layout("id:composer")!.height).toBe(3 * 22 + 14 + 6);
+    await app.type("id:composer", "\nfour");
+    await app.wait(200);
+    expect(app.layout("id:composer")!.height).toBe(4 * 22 + 14 + 6);
+  }, 20_000);
+
   test("a composer that cannot send says why and sends nothing", async () => {
     const app = await open(HARNESS, { platform: "android", host: computer({ view: "composer", blocked: "Chat isn't available" }).host });
     await app.waitFor("text:Chat isn't available");

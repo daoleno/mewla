@@ -263,7 +263,7 @@ needs the computer's answer is `PendingSwitch` (a spinner from the tap until
 the answer, then the confirmed state), errors beside a form are
 `InlineNotice`, bottom sheets are `BottomSheetFrame` and centred cards
 `RisingSheet`, and an irreversible confirmation is `confirmDestructive`.
-A multi-line field is `MultilineField`, a list row is `ListRow` in a
+A chat's running turn ("Working · 1:05") is `Shimmer` (kit/Shimmer): a soft light through the words, the platform's own animation, still with reduced motion. A phone's multi-line input sets its own line height (22 in the composer): NSH's Android input draws its lines at the font's pitch, so a leading above it leaves a blank strip under the text. A multi-line field is `MultilineField`, a list row is `ListRow` in a
 `ListSection`, and a failure with nothing to decide is a persistent error
 `Toast` (stays until tapped or swiped; anything tied to a visible form or
 sheet is an `InlineNotice` there, because a Toast sits under a Modal). Only a
