@@ -33,6 +33,8 @@ var (
 	_ pageFinder         = (*windowsBackend)(nil)
 	_ windowArounder     = (*windowsBackend)(nil)
 	_ personScreener     = (*windowsBackend)(nil)
+	// The only way the driver is installed: the daemon's start (Service.addAgentDisplay).
+	_ agentDisplayInstaller = (*windowsBackend)(nil)
 )
 
 // On Windows the agents' display is a monitor of the Virtual Display Driver
