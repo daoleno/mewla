@@ -91,9 +91,9 @@ describe("Dark", () => {
     await app.waitFor("id:computer-settings");
     expect(blackTexts(app)).toEqual([]);
     await app.press("id:computer-settings");
-    await app.waitFor("text:Dark");
+    await app.waitFor("text:Model Providers");
     expect(blackTexts(app)).toEqual([]);
-    // The theme's dark ink, from ui/theme.json.
-    expect(app.spanStyle("text:Dark").color).toBe(`${theme.cssVars.dark.foreground.toLowerCase()}ff`);
+    // The theme's dark ink, from ui/theme.json (a row's title; Appearance's value is the soft ink).
+    expect(app.spanStyle("text:Model Providers").color).toBe(`${theme.cssVars.dark.foreground.toLowerCase()}ff`);
   }, 25_000);
 });

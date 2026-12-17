@@ -1,6 +1,6 @@
 import type { AccessibilityRole, JSX, ScrollRef, ViewRef } from "nsh";
 import { PRESS, PRESSED } from "./press";
-import { announce, effect, platform, safeArea, Scroll, signal, Text, untracked, View } from "nsh";
+import { announce, effect, fontScale, platform, safeArea, Scroll, signal, Text, untracked, View } from "nsh";
 import { CAPSULE, capsulePageInset, capsuleRailPageInset } from "../../core/shell/capsule";
 import { Button, Input, Switch } from "nsh/base";
 import { pageColumnWidth } from "../../core/web/places";
@@ -333,6 +333,15 @@ export interface RowProps {
   expanded?: boolean;
 }
 
+/**
+ * What a title needs on a line of its own: its longest word, at 0.6 of the type's size per letter (a little over what the
+ * words measure) and the text scale. A row with a control after its title never gives the title less (RowProps.trailing).
+ */
+export function longestWordWidth(title: string, size: number, scale: number): number {
+  const longest = title.split(/\s+/).reduce((most, word) => Math.max(most, [...word].length), 0);
+  return Math.ceil(longest * 0.6 * size * scale);
+}
+
 /** One row: a glyph, a title over a subtitle, a value or a control, a chevron when it opens something. */
 export function Row(props: RowProps) {
   // Mewla for Mac: rows 44, 0 14 at the sides, labels 14, the hairline 14 in (RESULT-DESIGN-PAIRS #8).
@@ -340,10 +349,13 @@ export function Row(props: RowProps) {
     phone: { row: "min-h-[56px] px-4 py-3", text: "text-body", sub: "text-sub", inset: 16 },
     window: { row: "min-h-[44px] px-[14px] py-1.5", text: "text-mac-body", sub: "text-mac-sub", inset: 14 },
   });
+  // A control after the title (a button, a switch, a state) goes under it, at the right, when the title could not keep its
+  // longest word whole beside it: a label never breaks inside a word (owner 12-17, "Appeara / nce").
+  const stacks = () => Boolean(props.trailing) && !props.mono && props.title !== "";
   const body = (
-    <View class={`${size.row} flex-row items-center ${props.lead ? "gap-3.5" : "gap-3"}`}>
+    <View class={`${size.row} flex-row items-center ${stacks() ? "flex-wrap gap-y-2" : ""} ${props.lead ? "gap-3.5" : "gap-3"}`}>
       {props.leading ?? (<If when={props.lead} else={<If when={props.icon}>{(icon) => <Icon name={icon()} size={24} tone={props.destructive ? "ink" : "soft"} />}</If>}>{(leadValue) => <RowTile lead={leadValue()} />}</If>)}
-      <View testID={props.textTestID} class="min-w-0 flex-1">
+      <View testID={props.textTestID} class="min-w-0 flex-1" style={stacks() ? { minWidth: longestWordWidth(props.title, size.inset === 16 ? 17 : 14, fontScale()) } : undefined}>
         <Text class={props.destructive ? `${size.text} text-destructive` : props.mono ? "font-mono text-code" : size.text} style={props.titleTone === "warn" || props.titleTone === "error" ? { numberOfLines: 2, color: color(stateTextColor(props.titleTone)) } : { numberOfLines: 2 }}>{props.title}</Text>
         <If when={props.subtitle}>{(subtitle) => <Text class={`mt-0.5 ${size.sub} text-muted-foreground ${props.subtitleOneLine ? "line-clamp-1" : "line-clamp-3"}`} style={props.subtitleTone ? { color: color(stateTextColor(props.subtitleTone)) } : undefined}>{subtitle()}</Text>}</If>
         {props.below ?? null}
@@ -351,7 +363,7 @@ export function Row(props: RowProps) {
       <If when={props.reading} else={<If when={props.value}>{(value) => <Text class={`max-w-[50%] text-right ${size.text} text-muted-foreground line-clamp-1`} style={{ fontVariant: ["tabular-nums"] }}>{value()}</Text>}</If>}>
         <Delayed><Spinner size={16} tone="soft" label={`Reading ${props.title}`} /></Delayed>
       </If>
-      {props.trailing ?? null}
+      <If when={props.trailing}>{(trailing) => <View class="ml-auto flex-row items-center gap-3">{trailing()}</View>}</If>
       <If when={props.check}><Icon name="check" tone="ink" size={20} /></If>
       <If when={props.chevron}><Icon name="chevron-right" size={18} tone="faint" /></If>
       <Hairline inset={props.lead ? 60 : props.icon || props.leading ? 52 : size.inset} />

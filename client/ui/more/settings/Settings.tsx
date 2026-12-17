@@ -3,7 +3,7 @@ import { openWhatsNew } from "../../whatsnew/state";
 import { loadStrongAlerts, setStrongAlerts, strongAlerts } from "../../calendar/state";
 import manifest from "../../nsh.json";
 import { Page, Row, Section, SwitchRow } from "../../kit/kit";
-import { Segmented } from "../../kit/Segmented";
+import { Sheet } from "../../kit/Sheet";
 import { tile } from "../../kit/RowTile";
 import { followFriends, friendsEnabled } from "../friends/state";
 import { pet } from "../../pets/pets";
@@ -13,7 +13,7 @@ import { AboutUpdateRow } from "../../update/AboutUpdateRow";
 import { markAppUpdateSeen, markMovedSeen, movedCard } from "../../update/hint";
 import { MovedCard, MovedRow } from "../../update/MovedRows";
 import { appUpdateWaiting } from "../../update/update";
-import { chooseUsage, followUsage, usageLockedText, usageState } from "./usage";
+import { chooseUsage, followUsage, usageState } from "./usage";
 import { computerAgentUse } from "../../computer/state";
 import { offCount } from "../../../core/permissions/items";
 import { isMacApp } from "../../mac/local";
@@ -37,6 +37,15 @@ export function restoreAppearance(): void {
     setColorScheme(appearanceOf(stored));
   }).catch(() => {});
 }
+
+const APPEARANCE_CHOICES: ReadonlyArray<{ key: Appearance; label: string }> = [
+  { key: "system", label: "Auto" },
+  { key: "light", label: "Light" },
+  { key: "dark", label: "Dark" },
+];
+
+/** The word Settings shows for the appearance chosen. */
+export const appearanceLabel = (value: Appearance) => APPEARANCE_CHOICES.find((choice) => choice.key === value)?.label ?? "Auto";
 
 export function chooseAppearance(next: Appearance): void {
   if (platform.os === "macos") console.log(`appearance: chose ${next}`);
@@ -82,6 +91,7 @@ export function Settings(props: { nav: PageNav }) {
     if (top && lifecycle() === "active" && appUpdateWaiting()) untracked(markAppUpdateSeen);
     if (top && lifecycle() === "active" && movedCard()) untracked(markMovedSeen);
   });
+  const choosingAppearance = signal(false);
   followFriends();
   if (!onWeb()) void loadStrongAlerts();
   followUsage();
@@ -113,8 +123,9 @@ export function Settings(props: { nav: PageNav }) {
 
       <Section title="General" testID="settings-general">
         <If when={isMacApp()}><MacGeneralRows /></If>
-        <Row lead={tile("contrast")} title="Appearance" trailing={<Segmented<Appearance> testID="appearance" accessibilityLabel="Appearance" fit
-          options={[{ key: "system", label: "Auto" }, { key: "light", label: "Light" }, { key: "dark", label: "Dark" }]} value={appearance()} onChange={chooseAppearance} />} />
+        {/* A value row like Pet and Friends: a segmented control beside the label took the row's width and broke the word (owner 12-17). */}
+        <Row testID="settings-appearance" lead={tile("contrast")} title="Appearance" value={appearanceLabel(appearance())} chevron
+          accessibilityLabel={`Appearance, ${appearanceLabel(appearance())}`} onPress={() => choosingAppearance.set(true)} />
         <Row testID="settings-pet" lead={{ kind: "art", src: pet().art.portrait }} title="Pet" value={pet().name} chevron onPress={() => props.nav.push({ name: "settings-pet" })} />
         {/* A browser is served by its computer: no alerts of its own (as v0.3.1). */}
         <If when={!onWeb()}>
@@ -139,7 +150,7 @@ export function Settings(props: { nav: PageNav }) {
           testID="usage-counts"
           lead={tile("stats")}
           title="Share anonymous usage counts"
-          subtitle={usageLockedText(usageState().locked) || usageState().error || undefined}
+          subtitle={usageState().error || undefined}
           checked={usageState().enabled === true}
           busy={usageState().busy}
           disabled={usageState().locked !== ""}
@@ -161,6 +172,18 @@ export function Settings(props: { nav: PageNav }) {
         <Row testID="settings-licenses" lead={tile("book")} title="Open-source Licenses" chevron onPress={() => props.nav.push({ name: "settings-licenses" })} />
       </Section>
       <View class="h-6" />
+      <Sheet testID="appearance-sheet" open={choosingAppearance} onClose={() => choosingAppearance.set(false)} title="Appearance">
+        <View testID="appearance" role="radiogroup" accessibilityLabel="Appearance" class="px-4">
+          <View class="overflow-hidden rounded-(--radius-group) bg-sheet-surface">
+            <View class="-mb-px">
+              {APPEARANCE_CHOICES.map((choice) => (
+                <Row testID={`appearance-${choice.key}`} role="radio" title={choice.label} check={appearance() === choice.key} selected={appearance() === choice.key}
+                  onPress={() => { chooseAppearance(choice.key); choosingAppearance.set(false); }} />
+              ))}
+            </View>
+          </View>
+        </View>
+      </Sheet>
     </Page>
   );
 }

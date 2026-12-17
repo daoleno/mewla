@@ -54,7 +54,9 @@ describe("Settings", () => {
     const app = await open(HARNESS, c.options);
     await app.waitFor("text:Model Providers");
     const texts = app.texts();
-    for (const word of ["Permissions", "Model Providers", "Friends", "Auto", "Light", "Dark", "Open-source Licenses"]) expect(texts).toContain(word);
+    for (const word of ["Permissions", "Model Providers", "Friends", "Auto", "Open-source Licenses"]) expect(texts).toContain(word);
+    // Appearance is a value row (its choice opens from it), never a control beside the label.
+    expect(texts).not.toContain("Light");
     // Outside agents, Phone use and iPhone use are rows of Permissions (DESIGN mewla-permissions-settings-1214).
     for (const moved of ["Outside agents", "Phone use", "iPhone use"]) expect(texts).not.toContain(moved);
     expect(texts).not.toContain("Channels");
@@ -65,8 +67,13 @@ describe("Settings", () => {
   test("the appearance chosen is kept in the Expo app's key", async () => {
     const c = computer({ name: "settings" }, () => null, { network: { "GET http://desk.test:9877/auth-check": { status: 503 } } });
     const app = await open(HARNESS, c.options);
+    await app.press("id:settings-appearance");
     await app.press("id:appearance-dark");
     await app.waitUntil(() => app.storage()["mewla:theme_preference"] === "classic-dark");
+    // The row says the choice, the sheet is closed by it, and reopened it marks it.
+    await app.waitFor("id:settings-appearance >> text:Dark");
+    await app.press("id:settings-appearance");
+    expect(app.accessibility("id:appearance-dark")?.selected).toBe(true);
     await app.press("id:appearance-system");
     await app.waitUntil(() => app.storage()["mewla:theme_preference"] === "system");
   });
@@ -104,7 +111,7 @@ describe("Model Providers", () => {
     const app = await open(HARNESS, c.options);
     await app.waitFor("text:Work gateway");
     expect(app.texts().join(" ")).toContain("gw.example.com · 1 model");
-    expect(app.texts()).toContain("Key required");
+    expect(app.texts()).toContain("Key required · spare.example.com");
     expect(app.texts()).toContain("Official login");
     await app.press("id:provider-pick-codex");
     await app.waitFor("id:provider-pick-codex-c1");
@@ -511,7 +518,7 @@ describe("Groups and Phone use", () => {
     for (const gone of ["Virtual screen", "Labs", "Calendar"]) expect(texts).not.toContain(gone);
     expect(app.count("id:settings-agents >> id:settings-permissions")).toBe(1);
     expect(app.count("id:settings-general >> id:strong-alerts")).toBe(1);
-    expect(app.count("id:settings-general >> id:appearance")).toBe(1);
+    expect(app.count("id:settings-general >> id:settings-appearance")).toBe(1);
     expect(app.requests().some((r) => r.url === "http://desk.test:9877/browser")).toBe(false);
   });
 
@@ -540,13 +547,14 @@ describe("Groups and Phone use", () => {
     await app.waitUntil(() => enabled);
   });
 
-  test("usage counts locked off on the computer show why and take no press; an older computer has no row", async () => {
+  test("usage counts locked off on the computer take no press and explain nothing; an older computer has no row", async () => {
     const locked = computer({ name: "settings" }, () => null, {
       network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/usage": json({ enabled: false, locked: "environment" }) },
     });
     let app = await open(HARNESS, locked.options);
-    await app.waitFor("text:Off on this computer by MEWLA_TELEMETRY or DO_NOT_TRACK");
-    expect(app.enabled("id:usage-counts")).toBe(false);
+    await app.waitFor("id:usage-counts");
+    await app.waitUntil(() => !app.enabled("id:usage-counts"));
+    expect(app.texts().some((text) => /^Off\b./.test(text))).toBe(false);
 
     const older = computer({ name: "settings" }, () => null, {
       network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/usage": { status: 404, body: "404 page not found" } },

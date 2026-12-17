@@ -179,6 +179,13 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   Quick Chat in General, Watch in Agents, Connections (where phones reach
   this Mac, Turn off LAN) while This Mac is in use, and the version with its
   one update control in About.
+- **A row's label never breaks inside a word** (owner 12-17, "Appeara / nce" on a 363-point phone). A choice among a few
+  words is a value row ("Appearance  Auto ›") whose sheet lists the choices, never a segmented control beside the label;
+  a control after a title (`Row` `trailing`: a button, a switch, a state) goes under the title, at the right, when the title
+  could not keep its longest word beside it (`longestWordWidth`, `kit/kit.tsx`); a state is a subtitle in its tone, not a word
+  that takes the title's room. No line explains why a switch is off: the disabled switch says it. A headless test holds it:
+  `ui/more/settings/SettingsWrap.test.tsx` measures every text of Settings and its pages at the owner's 363 points and at
+  large text, against the width each word needs alone (`ui/testing/WordProbeApp.tsx`).
 - **One home per destination.** Every screen you can go to (Calendar,
   Plugins, Skills, Stats, Resources, Settings) has exactly one entry point:
   its menu row. A ⋮ menu, a header title tap or a page button never repeats

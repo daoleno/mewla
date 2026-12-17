@@ -241,14 +241,11 @@ function AgentRow(props: { client: ProviderClient; nav: PageNav }) {
 
   return (
     <View>
-      {/* The agent's name keeps its width; the chip has the rest of the row, and its Provider's name is cut only there. */}
+      {/* The agent's name keeps its words whole; the chip has the rest of the row, under the name when that is short (Row). */}
       <Row
         testID={`provider-agent-${client}`}
-        leading={<View class="shrink-0 flex-row items-center gap-3.5">
-          <RowTile lead={{ kind: "logo", node: <AgentIcon kind={client} size={28} slot={LEAD_SLOT} /> }} />
-          <Text class={dense({ phone: "text-body", window: "text-mac-body" })}>{label}</Text>
-        </View>}
-        title=""
+        lead={{ kind: "logo", node: <AgentIcon kind={client} size={28} slot={LEAD_SLOT} /> }}
+        title={label}
         trailing={
           <Menu trigger={chip} align="end" popupClass={wide() ? `${MENU_POPUP} w-[288px]` : MENU_POPUP} backdropClass="bg-scrim">
             <MenuItem testID={`provider-pick-${client}-official`} disabled={Boolean(changing())} onSelect={() => void select(null)} class={MENU_ITEM}>
@@ -300,17 +297,17 @@ function ProviderList(props: { nav: PageNav }) {
               testID={`provider-${c.id}`}
               lead={lead(providerLead(c))}
               title={c.name}
-              subtitle={`${whereOf(snapshot(), c)} · ${modelCount(c)}`}
+              // Without a key the Provider has no models to count: the state leads the line, in its own tone, never a word
+              // beside the title that could take the title's room.
+              subtitle={c.credential_ready ? `${whereOf(snapshot(), c)} · ${modelCount(c)}` : `Key required · ${whereOf(snapshot(), c)}`}
+              subtitleTone={c.credential_ready ? undefined : "warn"}
               subtitleOneLine
               selected={listDetail() && shownId() === c.id}
               accessibilityLabel={`${c.name}, ${whereOf(snapshot(), c)}, for ${CLIENTS.find((k) => k.key === clientOf(c))!.label}${c.credential_ready ? "" : ", API key required"}`}
               chevron
               onPress={() => open(c)}
               trailing={
-                <View class="flex-row items-center gap-2">
-                  <If when={!c.credential_ready}><StateLine testID={`provider-${c.id}-key`} tone="warn" label="Key required" /></If>
-                  <AgentIcon kind={clientOf(c)} size={16} slot={24} />
-                </View>
+                <AgentIcon kind={clientOf(c)} size={16} slot={24} />
               }
             />
           </View>

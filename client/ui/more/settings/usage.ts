@@ -54,20 +54,6 @@ export function followUsage(): void {
   });
 }
 
-/** Why counts are off whatever the switch says, in the person's words; "" when the switch decides. */
-export function usageLockedText(locked: string): string {
-  switch (locked) {
-    case "":
-      return "";
-    case "environment":
-      return "Off on this computer by MEWLA_TELEMETRY or DO_NOT_TRACK";
-    case "development":
-      return "Off: this computer runs a development build";
-    default:
-      return "Off on this computer";
-  }
-}
-
 const APP_ID_KEY = "mewla:usage_app_id";
 const dayKey = (serverId: string) => `mewla:usage_day:${serverId}`;
 
