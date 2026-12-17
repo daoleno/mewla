@@ -1762,7 +1762,7 @@ function SettingsOnePlace() {
   const page = loop(appear(0.24, 4));
   const group = (label: string, rows: JSX.Element) => (
     <View class="gap-1">
-      <Text class="px-1 text-[9px] font-semibold text-muted-foreground">{label}</Text>
+      <View class="px-1"><Text class="text-[9px] font-semibold text-muted-foreground">{label}</Text></View>
       <View class="rounded-[8px] bg-card">{rows}</View>
     </View>
   );
