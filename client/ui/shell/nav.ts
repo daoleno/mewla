@@ -75,6 +75,9 @@ export const shown = computed(() => shownRoutes(nav.routes(), besidePages(), bes
 /** Home's tray (SPEC §3.2): home's own overlay. It stays open while a page pushed from it is on the stack. */
 export const trayOpen = signal(false);
 
+/** The cat's page on a phone (the computer page, ui/home/CatPanel.tsx): home's own overlay, in from the left where the cat is. */
+export const catOpen = signal(false);
+
 /** Whether the page at `index` is the one shown (the top of the stack). */
 export function isTop(index: number): boolean {
   return index === nav.routes().length - 1;
@@ -127,6 +130,7 @@ export function restoreInspector(): void {
 /** Back to home, the tray closed (a computer switch, "Ask Brain about this", a link to Brain). */
 export function goHome(options: { tray?: boolean } = {}): void {
   trayOpen.set(Boolean(options.tray));
+  catOpen.set(false);
   nav.popToRoot();
 }
 

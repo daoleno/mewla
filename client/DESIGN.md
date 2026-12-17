@@ -285,18 +285,36 @@ palette prop to a component.
   steps through one list stays tap-only, because a swipe on its content
   already belongs to that content: Friends' All · Following (it narrows one
   feed and looks like tabs), the diff scope, the provider agent selector,
-  Appearance, and a Claude question's option stepper.
-- **Brain's sideways swipes.** On a phone, anywhere on Brain's thread (not
-  only from an edge), a finger moving left brings the cat's page in from the
-  right, as every pushed page comes, so the system's Back (the iOS edge
-  swipe, Android's Back) takes it out the way it came; a finger moving right
-  brings Work (the tray) in from the left, the drawer's side, where the old
-  menu was. The cat and the state control stay the explicit ways there. The
-  page follows the finger on a rubber band and uncovers, on the side it
-  leaves, the mark of what a release opens (the cat's paw, Work's glyph), at full
-  size where a release opens it: no hint text. A release past 72 pt, or a
-  flick (600 pt/s the same way) past 32, opens; anything less goes back.
-  Numbers in `core/shell/sideSwipe.ts`, drawn by `ui/home/SidePull.tsx`.
+  Appearance, and a Claude question's option stepper. One exception, by the
+  owner (12-17): Work's project chips (All · each project) are tabs on a phone,
+  and a swipe on the tray's list moves between them (see Brain's sideways
+  swipes).
+- **Brain's sideways swipes.** Each page comes from its own side, where its
+  control is, and goes back the way it came (owner 12-17). On a phone,
+  anywhere on Brain's thread (not only from an edge), a finger moving right
+  brings the cat's page (the computer page) in from the left, where the cat
+  is; a finger moving left brings Work (the tray) in from the right, where its
+  state control is. The taps on the cat and on the state control bring them
+  the same way. Both are Home's own overlays (`ui/home/CatPanel.tsx`, the
+  tray), not stack pushes: the pages they open (Settings, a Session…) push
+  over Brain, and Back from them lands on the open overlay again. Back closes
+  an overlay: Android's Back, its own ‹, the scrim, and the reverse swipe (a
+  finger moving left closes the cat's page, one moving right closes Work;
+  `ui/home/SideDismiss.tsx`). iOS has no system Back for them (Brain is the root
+  there): the reverse swipe and the scrim are its ways. The thread follows the
+  finger on a rubber band and uncovers, on the side it leaves, the page's own
+  face, still: the cat's face tilting upright, Work's state dot and count (owner
+  12-17: no layered-sheet glyph for Work), at full size where a release opens
+  it: no hint text. A release past 72 pt, or a flick (600 pt/s the same way)
+  past 32, opens; anything less goes back. Numbers in `core/shell/sideSwipe.ts`,
+  drawn by `ui/home/SidePull.tsx`.
+- **Work's chips swipe with the list.** On the open tray's list a finger moving
+  left shows the next project chip and one moving right the previous, the list
+  following the finger and the next one coming in from the other side; the chip
+  row scrolls to keep the picked chip in view. At the first chip (All) a finger
+  moving right is the way back and closes Work instead; at the last chip a
+  finger moving on gives a little and goes back. The chip row itself scrolls on
+  its own and the header has no pan.
 - **Reading never swipes.** The pan is decided natively, once per touch: it
   activates after 16 pt sideways only if the finger has not gone 10 pt up or
   down first (within about 32° of level), and a touch that moved vertically

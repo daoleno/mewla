@@ -1,7 +1,7 @@
 import { computed, platform, signal, Storage, untracked } from "nsh";
 import { appUpdateMark, catUpdateHintOf, parseSeenUpdates, type SeenUpdates } from "../../core/update/hint";
 import { catNeedsYou } from "../computer/state";
-import { openPage } from "../shell/nav";
+import { catOpen, openPage } from "../shell/nav";
 import { appUpdateOwner as owner } from "./update";
 import { newAppLink, openNewApp } from "./moved";
 
@@ -52,6 +52,15 @@ export function getNewApp(): void {
 
 /** The ink dot on home's cat: this app's update (or the move card) waits, unseen, and nothing red is in front of it. */
 export const catUpdateHint = computed(() => PHONE && !catNeedsYou() && catUpdateHintOf({ app: appUpdateMark(owner().state()), moved: movedCard(), seen: seen() }));
+
+/**
+ * The cat's tap on a phone: its computer page in from the left, where the cat is (ui/home/CatPanel.tsx); while its dot
+ * is this app's update, Settings (the update first) over the page, as `openCatPage`.
+ */
+export function openCatSideways(): void {
+  if (untracked(catUpdateHint)) openCatPage();
+  else catOpen.set(true);
+}
 
 /** The cat's tap: its computer page, or, while its dot is this app's update, Settings (the update first) over it. */
 export function openCatPage(): void {

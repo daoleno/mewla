@@ -52,7 +52,7 @@ import { settingsLinkRoutes } from "../../core/settings/settingsLink";
 import { setOpenExtensions } from "../more/extensions/plugins";
 import { sessionRowModel } from "../../core/sessions/listRow";
 import { workLinkOf } from "../sessions/workLinks";
-import { asRestore, besideNav, besidePages, besideShown, closeBeside, enlargeInspector, goHome, inspectorEnlarged, isBesideTop, isTop, nav, openPage, openSession, pageNav, push, replaceSession, restoreInspector, setBesidePages, shown, trayOpen, type BesideRoute } from "./nav";
+import { asRestore, besideNav, besidePages, besideShown, closeBeside, enlargeInspector, goHome, inspectorEnlarged, isBesideTop, isTop, nav, openPage, openSession, pageNav, push, replaceSession, restoreInspector, setBesidePages, catOpen, shown, trayOpen, type BesideRoute } from "./nav";
 import type { PageNav } from "../more/routes";
 import type { Route } from "./routes";
 import { belowSections, paneBottom } from "./below";
@@ -322,7 +322,10 @@ export function Shell() {
   adoptNameWhenConnected();
   // Narrow to wide: an open tray becomes the left pane (§14.6), and the phone's overlay does not come back when narrowed again.
   effect(() => {
-    if (wide()) untracked(() => trayOpen() && trayOpen.set(false));
+    if (wide()) untracked(() => {
+      if (trayOpen()) trayOpen.set(false);
+      if (catOpen()) catOpen.set(false);
+    });
   });
   // Crossing the split's gate: the previews above Brain move beside it, and back on the stack when it closes.
   effect(() => {

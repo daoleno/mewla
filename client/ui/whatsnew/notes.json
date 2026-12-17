@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.4.90",
+      "date": "2026-12-17",
+      "highlights": [],
+      "fixes": [
+        "Brain's swipes come from their own side: right for your computer, left for Work; chips swipe too."
+      ]
+    },
+    {
       "version": "0.4.89",
       "date": "2026-12-17",
       "highlights": [],
@@ -15,7 +23,7 @@
         {
           "id": "0.4.88-side-swipe",
           "title": "Swipe to your computer or Work",
-          "line": "On Brain's chat, swipe left for your computer, right for Work.",
+          "line": "On Brain's chat, swipe right for your computer, left for Work.",
           "media": {
             "scene": "side-swipe"
           },

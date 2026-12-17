@@ -5,6 +5,9 @@ import { dense } from "../kit/density";
 import { Icon } from "../kit/Icon";
 import { PRESS, PRESSED } from "../kit/press";
 import { trayOpen } from "../shell/nav";
+import { onPhoneLayout, wide } from "../shell/layout";
+import { platform } from "nsh";
+import { openTraySideways } from "./Tray";
 import { refreshOpened, tray } from "./state";
 
 /**
@@ -36,6 +39,8 @@ export function StateControl(props: {
   const opened = props.opened ?? trayOpen;
   const press = () => {
     if (state().kind === "pair") return props.onPairAgain();
+    // On a phone its page comes in from the right, where this control is (and a finger moving right sends it back).
+    if (!opened() && !props.opened && props.capsule && onPhoneLayout() && !wide() && platform.os !== "web") return openTraySideways();
     if (!opened()) refreshOpened();
     opened.set(!opened());
   };

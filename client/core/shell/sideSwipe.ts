@@ -1,8 +1,8 @@
 /**
- * Brain's sideways swipes on a phone (owner 12-17: 「左滑…把点击猫猫头像之后的那个界面唤出来，右滑的时候把 work 唤出来，但是不能
- * 干扰…浏览 brain 历史的时候稍微滑了一下就被唤出来」). On Brain's thread a finger moving left brings the cat's page in from
- * the right, as every pushed page comes, so the system's Back (iOS's edge swipe to the right, Android's Back) takes
- * it out the way it came; a finger moving right brings Work (the tray) in from the left, the drawer's side.
+ * Brain's sideways swipes on a phone (owner 12-17, round 2: each page comes from its own side, where its control is):
+ * on Brain's thread a finger moving right pulls the cat's page (the computer page) in from the left, where the cat
+ * is, and a finger moving left pulls Work (the tray) in from the right, where its control is. Each goes back the way
+ * it came: a finger moving the other way, the system's Back, a tap on the scrim.
  *
  * What keeps it out of the way of reading: the pan is decided natively, once per touch — it activates only after
  * `activeOffsetX` sideways before `failOffsetY` up or down (a drag within about 32° of level), and a touch that
@@ -35,9 +35,26 @@ export const SIDE_SWIPE = {
 /** What a sideways swipe on Brain opens: the cat's page (the computer page) or Work (the tray). */
 export type SideTarget = "computer" | "work";
 
-/** The page a swipe moving `dx` brings in: left the cat's page (from the right), right Work (from the left). */
+/** The page a swipe moving `dx` brings in: right the cat's page (from the left), left Work (from the right). */
 export function sideTarget(dx: number): SideTarget {
-  return dx < 0 ? "computer" : "work";
+  return dx > 0 ? "computer" : "work";
+}
+
+/** The side a page comes from, and goes back to: the cat's from the left, Work's from the right. */
+export function sideOf(target: SideTarget): "left" | "right" {
+  return target === "computer" ? "left" : "right";
+}
+
+/**
+ * Whether a release of the open page's own drag closes it: `dx` and `vx` along the screen (positive to the right),
+ * `from` the side it came from. Only the way back counts, past `commit` unless flung back, or a flick past `flick`.
+ */
+export function sideDismissed(from: "left" | "right", dx: number, vx: number): boolean {
+  const back = from === "left" ? -1 : 1;
+  const distance = dx * back;
+  const along = vx * back;
+  if (distance >= SIDE_SWIPE.commit && along > -SIDE_SWIPE.fling) return true;
+  return distance >= SIDE_SWIPE.flick && along >= SIDE_SWIPE.fling;
 }
 
 /** Whether a pan that activated may be Brain's swipe: not begun by a screen edge, where the system's back gesture is. */

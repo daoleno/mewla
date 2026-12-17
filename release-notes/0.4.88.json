@@ -5,7 +5,7 @@
     {
       "id": "0.4.88-side-swipe",
       "title": "Swipe to your computer or Work",
-      "line": "On Brain's chat, swipe left for your computer, right for Work.",
+      "line": "On Brain's chat, swipe right for your computer, left for Work.",
       "media": {
         "scene": "side-swipe"
       },

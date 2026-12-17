@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Brain's sideways swipes on the lane phone (owner 12-17: left swipe for the cat's page, right swipe for Work, and
-# never while reading back through Brain's history). Runs on first-run.sh's rig (a fresh pair to an isolated daemon
+# Brain's sideways swipes on the lane phone (owner 12-17, round 2: a finger moving right pulls the cat's page in from the
+# left, where the cat is; one moving left pulls Work in from the right, where its control is; each goes back the way it
+# came; never while reading back through Brain's history). Runs on first-run.sh's rig (a fresh pair to an isolated daemon
 # whose Codex Brain answers from lib/mock-responses.py), so Brain's replies hold what scrolls sideways (a long code
 # line, a wide table). With gesture navigation on, it shows, one frame each in OUT:
-#   a finger moving left mid-thread pulls the page (the cat's mark) and opens the cat's page; the system's back
-#   gesture from the left edge closes it; a finger moving right opens Work from the left; Back closes it;
+#   a finger moving right mid-thread pulls the page (the cat's face) and opens the cat's page; a finger moving left
+#   and the system's back gesture each close it; a finger moving left opens Work from the right (its state's dot);
+#   a finger moving right and the back gesture each close it;
 #   long vertical drags with sideways drift scroll the thread and open nothing; a sideways drag on a code block
 #   scrolls the code and opens nothing; a drag from either screen edge is the system's, never Brain's.
 #   client/scripts/side-swipe-proof.sh OUT
@@ -42,7 +44,7 @@ finger() {
 nothing_opened() {
   local dump; dump="$(xml)"
   if grep -q 'resource-id="tray-overlay"' <<< "$dump"; then fail "$1: Work opened"; fi
-  if grep -q 'resource-id="computer-page"' <<< "$dump"; then fail "$1: the cat's page opened"; fi
+  if grep -q 'resource-id="cat-panel"' <<< "$dump"; then fail "$1: the cat's page opened"; fi
   grep -q 'resource-id="brain-chat"' <<< "$dump" || fail "$1: Brain is not on the screen"
 }
 # Bounds "l t r b" of the first node whose text is exactly TEXT.
@@ -81,25 +83,37 @@ done
 sleep 2; shot 5-history
 mid=$((H * 45 / 100))
 
-log "6. a finger moving left mid-thread: the page follows, the cat's mark shows, the cat's page opens"
-finger $((W * 3 / 4)) "$mid" $((W / 4)) "$mid" 10 6-pull-left
+log "6. a finger moving right mid-thread: the page follows, the cat's face shows at the left, the cat's page opens"
+finger $((W / 4)) "$mid" $((W * 3 / 4)) "$mid" 10 6-pull-right
 phone shows 'Computers' 10 || fail "the cat's page did not open"
 has computer-page || fail "no computer-page"
+has cat-panel || fail "the cat's page is not the left panel"
 shot 7-cat-page
-log "7. the system's back gesture from the left edge returns to Brain"
+log "7. the way back: a finger moving left closes the cat's page; so does the system's back gesture from the left edge"
+finger $((W * 3 / 4)) "$mid" $((W / 4)) "$mid" 10 8-close-left
+has cat-panel && fail "a finger moving left did not close the cat's page"
+has brain-chat || fail "not back on Brain"
+shot 8a-back-to-brain
+finger $((W / 4)) "$mid" $((W * 3 / 4)) "$mid" 10
+has cat-panel || fail "the cat's page did not open again"
 adb -s "$S" shell input swipe 2 "$mid" $((W / 2)) "$mid" 250
 sleep 2
-has computer-page && fail "the back gesture did not close the cat's page"
+has cat-panel && fail "the back gesture did not close the cat's page"
 has brain-chat || fail "not back on Brain"
-shot 8-back-to-brain
+shot 8b-back-gesture
 
-log "8. a finger moving right mid-thread: Work comes in from the left; Back closes it"
-finger $((W / 4)) "$mid" $((W * 3 / 4)) "$mid" 10 9-pull-right
+log "8. a finger moving left mid-thread: Work comes in from the right (its dot); right closes it, so does Back"
+finger $((W * 3 / 4)) "$mid" $((W / 4)) "$mid" 10 9-pull-left
 sleep 1; has tray-overlay || fail "Work did not open"
 shot 10-work
+finger $((W / 4)) "$mid" $((W * 3 / 4)) "$mid" 10 10b-close-right
+has tray-overlay && fail "a finger moving right did not close Work"
+shot 11-work-closed
+finger $((W * 3 / 4)) "$mid" $((W / 4)) "$mid" 10
+sleep 1; has tray-overlay || fail "Work did not open again"
 adb -s "$S" shell input swipe $((W - 2)) "$mid" $((W / 2)) "$mid" 250
 sleep 2; has tray-overlay && fail "the back gesture from the right edge did not close Work"
-shot 11-work-closed
+shot 11b-work-back-gesture
 
 log "9. reading back: long drags up and down with sideways drift scroll the thread and open nothing"
 before="$(crop_sum $((H / 5)) $((H * 3 / 5)))"
@@ -152,4 +166,4 @@ sleep 2
 has tray-overlay && fail "an edge drag opened Work"
 shot 15-edge-is-system
 adb -s "$S" shell am start -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null 2>&1 || true
-log "PASS: side swipes open the cat's page and Work; reading, code blocks and the system's edges keep theirs"
+log "PASS: side swipes open the cat's page (from the left) and Work (from the right) and go back the way they came; reading, code blocks and the system's edges keep theirs"

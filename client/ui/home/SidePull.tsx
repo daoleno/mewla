@@ -1,15 +1,18 @@
-import { createAnimatedValue, reduceMotion, untracked, View, windowSize, type JSX, type PanEvent } from "nsh";
+import { createAnimatedValue, reduceMotion, signal, Text, untracked, View, windowSize, type JSX, type PanEvent } from "nsh";
 import { rubberBand, rubberBandStops, SIDE_SWIPE, sideSwipeCounts, sideSwipeOutcome, type SideTarget } from "../../core/shell/sideSwipe";
-import { Icon } from "../kit/Icon";
+import { PetSprite } from "../pets/PetSprite";
+import { StateDotMark } from "../tray/StateControl";
+import { tray } from "../tray/state";
 import { haptic } from "../shell/haptics";
 import { onSidewaysScroller } from "../kit/sideways";
 
-/** The round mark a pull uncovers, as wide as a touch target. */
+/** What a pull uncovers: the cat's still, as large as a touch target, and Work's pill. */
 const MARK = 44;
+const WORK_MARK = 76;
 
 /**
- * Brain's sideways swipes on a phone (core/shell/sideSwipe.ts): a finger moving left opens the cat's page, one
- * moving right opens Work. `Thread` goes around the thread (never the composer or the header): its pan is decided
+ * Brain's sideways swipes on a phone (core/shell/sideSwipe.ts): a finger moving right opens the cat's page (in from the
+ * left), one moving left opens Work (in from the right). `Thread` goes around the thread (never the composer or the header): its pan is decided
  * natively, so the thread's scroll keeps every touch that moved up or down first. `Page` wraps the whole page,
  * which follows the finger on a rubber band and uncovers, on the side it leaves, the mark of what a release
  * there opens; the mark grows to its full size where a release opens it. No words: the motion is the hint.
@@ -23,16 +26,23 @@ export function createSidePull(options: { enabled: () => boolean; onOpen: (to: S
   // The pan under way: whether it is Brain's swipe, decided once its start is measured (kit/sideways.tsx).
   let mine: Promise<boolean> = Promise.resolve(false);
   let run = 0;
+  // The marks exist while a pull does (made when a counted pan begins, gone once the page is back): at rest the page is
+  // what it was, to the eye and to a screen reader alike.
+  const pulling = signal(false);
 
   const settle = (velocity: number) => {
     const at = ++run;
     if (untracked(reduceMotion)) {
       x.set(0);
       counts.set(0);
+      pulling.set(false);
       return;
     }
     void x.spring(0, { velocity, ...SIDE_SWIPE.spring }).then(({ finished }) => {
-      if (finished && at === run) counts.set(0);
+      if (finished && at === run) {
+        counts.set(0);
+        pulling.set(false);
+      }
     });
   };
 
@@ -47,7 +57,10 @@ export function createSidePull(options: { enabled: () => boolean; onOpen: (to: S
     }
     mine = onSidewaysScroller(e.origin.x, e.origin.y).then((on) => {
       if (on) return false;
-      if (at === run) counts.set(1);
+      if (at === run) {
+        pulling.set(true);
+        counts.set(1);
+      }
       return true;
     }, () => false);
   };
@@ -77,17 +90,22 @@ export function createSidePull(options: { enabled: () => boolean; onOpen: (to: S
     );
   }
 
-  /** A mark in the gap the page leaves, in its middle, at its full size once a release there opens. */
-  const mark = (side: "left" | "right", children: JSX.Element) => {
+  /**
+   * A mark in the gap the page leaves, in its middle, at its full size once a release there opens: the page's own face
+   * (owner 12-17, "2 Sticker": the cat's still, tilting upright as it is pulled; Work's "N need you" pill, its dot and count),
+   * at the side its control is on.
+   */
+  const mark = (side: "left" | "right", width: number, tilt: number, children: JSX.Element) => {
     const sign = side === "left" ? 1 : -1;
     const shown = offset.mul(sign);
     return (
       <View class="absolute bottom-0 top-0 justify-center" style={{ [side]: 0, opacity: shown.interpolate({ inputRange: [8, full * 0.6], outputRange: [0, 1] }) }}>
-        <View class="items-center justify-center rounded-full bg-card" style={{
-          width: MARK,
+        <View class="items-center justify-center" style={{
+          width,
           height: MARK,
           transform: [
-            { translateX: shown.mul(0.5 * sign).sub((MARK / 2) * sign) },
+            { translateX: shown.mul(0.5 * sign).sub((width / 2) * sign) },
+            { rotate: shown.interpolate({ inputRange: [0, full], outputRange: [`${tilt}deg`, "0deg"], extrapolate: "clamp" }) },
             { scale: shown.interpolate({ inputRange: [0, full - 1, full, full + 24], outputRange: [0.6, 0.86, 1.08, 1.08] }) },
           ],
         }}>{children}</View>
@@ -95,15 +113,24 @@ export function createSidePull(options: { enabled: () => boolean; onOpen: (to: S
     );
   };
 
+  // Work's own mark: its state's dot and, while something needs you or runs, the count; with nothing to count the dot alone.
+  const count = () => {
+    const state = tray().state;
+    return (state.kind === "needs" || state.kind === "running") && state.count ? String(state.count) : "";
+  };
+
   function Page(props: { children: JSX.Element }) {
     return (
       <View class="flex-1 bg-accent">
         {/* Uncovered by the page as it moves: Work at the left (a finger moving right), the cat's page at the right. */}
-        <View testID="side-pull-marks" class="absolute inset-0" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ pointerEvents: "none" }}>
-          {mark("left", <Icon name="layers" size={22} tone="ink" />)}
-          {/* The cat's paw, still: the header's cat is the one pet that plays its clips. */}
-          {mark("right", <Icon name="paw" size={22} tone="ink" />)}
-        </View>
+        <If when={pulling()}><View testID="side-pull-marks" class="absolute inset-0" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ pointerEvents: "none" }}>
+          {/* The cat, still: the header's cat is the one pet that plays its clips. */}
+          {mark("left", MARK, -16, <PetSprite state={() => "idle"} size={MARK} mode="still" />)}
+          {mark("right", WORK_MARK, 16, <View class="h-9 flex-row items-center gap-1.5 rounded-full bg-card px-3" style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.18)" }}>
+            <StateDotMark dot={tray().state.dot} />
+            <If when={count()}><Text class="text-sub font-semibold">{count()}</Text></If>
+          </View>)}
+        </View></If>
         <View testID="side-pull-page" class="flex-1 bg-background" style={{ transform: [{ translateX: offset }] }}>{props.children}</View>
       </View>
     );

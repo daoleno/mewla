@@ -1181,30 +1181,33 @@ function PaneToggles() {
 }
 
 /**
- * Brain's sideways swipes on a phone (0.4.88): a finger moving left pulls the chat aside and the cat shows at the right
- * (its page comes in from there); moving right, Work's mark shows at the left. Rests pulled right, Work's mark full.
+ * Brain's sideways swipes on a phone (0.4.88, sides swapped 0.4.90): a finger moving right pulls the chat aside and the
+ * cat shows at the left (its page comes in from there, where the cat is); moving left, Work's mark (its state's dot)
+ * shows at the right, where its control is. Rests pulled left, Work's mark full.
  */
 function SideSwipe() {
   const PULL = 40;
   const page = loop([
-    { offset: 0, translateX: 0 }, { offset: 0.1, translateX: 0 }, { offset: 0.3, translateX: -PULL }, { offset: 0.38, translateX: -PULL },
-    { offset: 0.46, translateX: 0 }, { offset: 0.56, translateX: 0 }, { offset: 0.76, translateX: PULL }, { offset: 0.92, translateX: PULL },
+    { offset: 0, translateX: 0 }, { offset: 0.1, translateX: 0 }, { offset: 0.3, translateX: PULL }, { offset: 0.38, translateX: PULL },
+    { offset: 0.46, translateX: 0 }, { offset: 0.56, translateX: 0 }, { offset: 0.76, translateX: -PULL }, { offset: 0.92, translateX: -PULL },
     { offset: 1, translateX: 0 },
   ]);
   const finger = loop([
-    { offset: 0, opacity: 0, translateX: 0 }, { offset: 0.1, opacity: 0.9, translateX: 0 }, { offset: 0.3, opacity: 0.9, translateX: -PULL },
-    { offset: 0.36, opacity: 0, translateX: -PULL }, { offset: 0.5, opacity: 0, translateX: 0 }, { offset: 0.56, opacity: 0.9, translateX: 0 },
-    { offset: 0.76, opacity: 0.9, translateX: PULL }, { offset: 0.82, opacity: 0, translateX: PULL }, { offset: 1, opacity: 0, translateX: PULL },
+    { offset: 0, opacity: 0, translateX: 0 }, { offset: 0.1, opacity: 0.9, translateX: 0 }, { offset: 0.3, opacity: 0.9, translateX: PULL },
+    { offset: 0.36, opacity: 0, translateX: PULL }, { offset: 0.5, opacity: 0, translateX: 0 }, { offset: 0.56, opacity: 0.9, translateX: 0 },
+    { offset: 0.76, opacity: 0.9, translateX: -PULL }, { offset: 0.82, opacity: 0, translateX: -PULL }, { offset: 1, opacity: 0, translateX: -PULL },
   ]);
   const cat = loop(between(0.2, 0.4));
   const work = loop(between(0.66, 0.92));
-  const Mark = (props: { icon: IconName }) => (
-    <View class="size-[26px] items-center justify-center rounded-full bg-card"><Icon name={props.icon} size={14} tone="ink" /></View>
+  const Mark = (props: { icon?: IconName }) => (
+    <View class="h-[20px] min-w-[26px] items-center justify-center rounded-full bg-card px-1.5">
+      <If when={props.icon} else={<View class="size-[6px] rounded-full bg-seal" />}>{(icon) => <Icon name={icon()} size={14} tone="ink" />}</If>
+    </View>
   );
   return (
     <View class="relative h-[176px] w-[112px] overflow-hidden rounded-[18px] border border-border bg-muted">
-      <View class="absolute bottom-0 left-[7px] top-0 justify-center" style={work}><Mark icon="layers" /></View>
-      <View class="absolute bottom-0 right-[7px] top-0 justify-center" style={cat}><Mark icon="paw" /></View>
+      <View class="absolute bottom-0 left-[7px] top-0 justify-center" style={cat}><Mark icon="paw" /></View>
+      <View class="absolute bottom-0 right-[7px] top-0 justify-center" style={work}><Mark /></View>
       <View class="absolute inset-0 justify-end gap-1.5 bg-background p-2 pt-7" style={page}>
         <View class="absolute left-2 right-2 top-2 h-[14px] flex-row items-center gap-1 rounded-full bg-card px-1.5"><Icon name="paw" size={8} tone="soft" /><Line width={20} strong /></View>
         <View class="items-end"><Line width={52} strong /></View>

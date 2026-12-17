@@ -1,4 +1,4 @@
-import { cleanup, computed, createMotion, effect, platform, reduceMotion, safeArea, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
+import { cleanup, computed, createMotion, effect, platform, reduceMotion, safeArea, Scroll, signal, Text, untracked, View, windowSize, type ScrollRef } from "nsh";
 import { openPermissions } from "../permissions/jump";
 import type { PermissionItem } from "../../core/permissions/items";
 import { OneLine } from "../kit/OneLine";
@@ -23,6 +23,7 @@ import { createMenuAnchor, showMenu } from "../kit/Menu";
 import { requestPaneKey, rowKey } from "../../core/tray/pane";
 import { servicesOpen } from "../sessions/ServicesSheet";
 import { showDeviceRequest } from "../enrollment/state";
+import { createSideDismiss, type SideDismiss } from "../home/SideDismiss";
 import { MacPane, RowEnd, RowHair, RowText, RowTile } from "./rowParts";
 import { isMacApp } from "../mac/local";
 import { progressMarkLabel } from "../../core/work/judgedProgress";
@@ -64,12 +65,13 @@ export type TrayProps = {
 };
 
 /**
- * How the phone's tray came: risen from the bottom (its control in the header), or in from the left (a finger moving
- * right on Brain's thread, ui/home/SidePull.tsx). It leaves the way it came.
+ * How the phone's tray came: risen from the bottom (the Mac's perch and a window narrower than a phone's layout), or in
+ * from the right, where its control is (a tap on it, or a finger moving left on Brain's thread, ui/home/SidePull.tsx).
+ * It leaves the way it came: a finger moving right, Back, the scrim.
  */
 const trayEntry = signal<"rise" | "side">("rise");
 
-/** Opens the tray from the left, as a swipe to the right on Brain brings it. */
+/** Opens the tray from the right, as its control's tap and a swipe to the left on Brain bring it. */
 export function openTraySideways(): void {
   if (untracked(trayOpen)) return;
   trayEntry.set("side");
@@ -214,6 +216,8 @@ export type TrayBodyProps = TrayProps & {
   selected?: () => string | null;
   /** The pane's smaller title (17/600) and its own scroll padding. */
   pane?: boolean;
+  /** The phone's tray brought sideways: the swipe that closes it and, with project chips, moves between them. */
+  swipe?: SideDismiss;
 };
 
 /**
@@ -354,6 +358,18 @@ export function TrayBody(props: TrayBodyProps) {
     return out;
   });
   const pick = (next: TrayFilter) => filter.set(next);
+  // A swipe on the list moves between the project chips, All first (ui/home/SideDismiss.tsx): the chips are the tabs.
+  const tabs = () => [undefined, ...m().projects.map((project) => project.name)];
+  props.swipe?.bind({
+    index: () => Math.max(0, tabs().indexOf(shown().project)),
+    count: () => (m().projects.length ? tabs().length : 1),
+    go: (by) => pick({ ...untracked(shown), project: tabs()[Math.max(0, tabs().indexOf(untracked(shown).project)) + by] }),
+  });
+  cleanup(() => props.swipe?.bind(null));
+  const swiped = (list: JSX.Element): JSX.Element => {
+    const swipe = props.swipe;
+    return swipe ? <swipe.Pan testID="tray-pan"><View class="flex-1" style={{ transform: [{ translateX: swipe.pageOffset }] }}>{list}</View></swipe.Pan> : list;
+  };
   // The Mac's Running and Waiting (core/tray/model.ts `quiet`: queued or waiting Work under Running).
   const live = () => f().running.filter((row) => !row.quiet);
   const quiet = () => f().running.filter((row) => row.quiet);
@@ -379,7 +395,7 @@ export function TrayBody(props: TrayBodyProps) {
         <Button style={PRESS} activeStyle={PRESSED} testID="tray-new" accessibilityLabel="New session" onPress={props.onNewSession} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}><Icon name="add" size={mac ? 16 : 24} tone="ink" /></Button>
       </View>
       <If when={m().projects.length}><ProjectChips filter={shown} onPick={pick} /></If>
-      <Scroll testID="tray-scroll" onScroll={touch} onScrollEnd={fingerUp} onTouchStartCapture={fingerDown} onTouchEndCapture={fingerUp} class="flex-1" contentClass={mac ? "px-2.5" : "px-4"} style={{ paddingBottom: safeArea().bottom + 16 }} keyboardShouldPersistTaps="handled">
+      {swiped(<Scroll testID="tray-scroll" onScroll={touch} onScrollEnd={fingerUp} onTouchStartCapture={fingerDown} onTouchEndCapture={fingerUp} class="flex-1" contentClass={mac ? "px-2.5" : "px-4"} style={{ paddingBottom: safeArea().bottom + 16 }} keyboardShouldPersistTaps="handled">
         <If when={m().notice}><Notice onAction={noticeAction} /></If>
         {/* The first read (SPEC §16.4 Tray): three placeholder rows from `wait.quiet` until the Workers are in. */}
         <If when={firstRead()}>
@@ -444,7 +460,7 @@ export function TrayBody(props: TrayBodyProps) {
             <Icon name="chevron-right" size={18} tone="faint" />
           </Button></If>
         </View>
-      </Scroll>
+      </Scroll>)}
     </MacPane.Provider>
   );
 }
@@ -464,10 +480,27 @@ function ProjectChips(props: { filter: () => TrayFilter; onPick: (next: TrayFilt
     );
   };
   const all = () => m().projects.reduce((sum, project) => sum + project.count, 0);
+  // The chip row keeps the picked chip in view, as a swipe on the list moves it along (Telegram's folders).
+  let row: ScrollRef | undefined;
+  let scrolled = 0;
+  let viewport = untracked(windowSize).width;
+  const places = new Map<string, { x: number; width: number }>();
+  effect(() => {
+    const key = props.filter().project ?? "";
+    untracked(() => {
+      const place = places.get(key);
+      if (!row || !place || !viewport) return;
+      const margin = 16;
+      if (place.x < scrolled + margin) row.scrollTo({ x: Math.max(0, place.x - margin), animated: true });
+      else if (place.x + place.width > scrolled + viewport - margin) row.scrollTo({ x: place.x + place.width - viewport + margin, animated: true });
+    });
+  });
+  const placed = (key: string) => ({ bounds }: { bounds: { origin: { x: number }; size: { width: number } } }) => places.set(key, { x: bounds.origin.x, width: bounds.size.width });
   return (
-    <Scroll testID="tray-projects" horizontal scrollbar={false} keyboardShouldPersistTaps="handled" class="max-h-[44px] grow-0" contentClass="flex-row items-center gap-1.5 px-4 pb-1.5">
-      {chip(undefined, "All", all())}
-      <Each of={m().projects} key={(project) => project.name}>{(project) => chip(project().name, project().name, project().count)}</Each>
+    <Scroll testID="tray-projects" ref={(node) => (row = node)} horizontal scrollbar={false} keyboardShouldPersistTaps="handled" class="max-h-[44px] grow-0" contentClass="flex-row items-center gap-1.5 px-4 pb-1.5"
+      onScroll={({ offset, size }) => { scrolled = offset.x; viewport = size.width; }} scrollEventThrottle={32}>
+      <View class="shrink-0" onLayout={placed("")}>{chip(undefined, "All", all())}</View>
+      <Each of={m().projects} key={(project) => project.name}>{(project) => <View class="shrink-0" onLayout={placed(project().name)}>{chip(project().name, project().name, project().count)}</View>}</Each>
     </Scroll>
   );
 }
@@ -536,17 +569,19 @@ function TrayPanel(props: TrayProps & { onClose: () => void; leaving: () => bool
   const top = () => props.top?.() ?? homeHeaderInset() + HOME_HEADER_HEIGHT;
   const travel = untracked(() => windowSize().height - top());
   // It rises from the bottom (`dur.move`, `ease.enter`: it travels most of the screen) and goes down the same way;
-  // brought by a swipe on Brain it comes in from the left, on the swipe's spring, and goes back there.
+  // brought from its control's side it comes in from the right, on the swipe's spring, and goes back there: a finger
+  // moving right takes it along.
   const side = untracked(trayEntry) === "side";
   const across = () => windowSize().width;
-  const rise = createMotion({ enter: side ? { keyframes: { translateX: [-untracked(across), 0] }, spring: motion.spring } : { keyframes: { translateY: [travel, 0] }, duration: motion.dur.move, easing: curve("enter") } });
+  const dismiss = createSideDismiss({ from: "right", onClose: props.onClose });
+  const rise = createMotion({ enter: side ? { keyframes: { translateX: [untracked(across), 0] }, spring: motion.spring } : { keyframes: { translateY: [travel, 0] }, duration: motion.dur.move, easing: curve("enter") } });
   // Opened again while it goes: it comes back from where it is (a touch interrupts, never restarts, SPEC §16.3).
   let went = false;
   effect(() => {
     const going = props.leaving();
     untracked(() => {
       const channel = side ? "translateX" : "translateY";
-      const end = side ? -across() : windowSize().height - top();
+      const end = side ? across() : windowSize().height - top();
       if (going) {
         went = true;
         void rise.play({ keyframes: { [channel]: [0, end] }, duration: motion.dur.base, easing: curve("exit") }).then(({ finished }) => finished && props.onGone());
@@ -556,9 +591,14 @@ function TrayPanel(props: TrayProps & { onClose: () => void; leaving: () => bool
       }
     });
   });
+  // It left: at rest for the next opening (a finger's offset is gone with it).
+  effect(() => {
+    if (props.leaving()) return;
+    untracked(dismiss.rest);
+  });
   return (
-    <View testID="tray" class="absolute bottom-0 left-0 right-0 rounded-t-(--radius-sheet) bg-sheet" style={{ top: top(), transform: rise.transform }}>
-      <TrayBody {...props} open={PUSH} onLeave={props.onClose} />
+    <View testID="tray" class="absolute bottom-0 left-0 right-0 rounded-t-(--radius-sheet) bg-sheet" style={{ top: top(), transform: [...rise.transform, { translateX: dismiss.offset }] }}>
+      <TrayBody {...props} open={PUSH} onLeave={props.onClose} swipe={side ? dismiss : undefined} />
     </View>
   );
 }

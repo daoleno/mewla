@@ -53,7 +53,9 @@ refusing shows **Not sent**, with **Send again** and **Delete**.
 "All quiet", "3 running", "2 need you", or the connection ("Connecting…",
 "Offline", "Pair again"). A Work with three Workers counts once. Tap it to open
 the tray; while offline the tray gives the reason with **Try again**. On a
-phone, a swipe to the right on Brain's chat opens the tray from the left.
+phone, a swipe to the left on Brain's chat opens the tray from the right (where
+the control is), and a swipe to the right on the tray, from the first project
+tab, closes it; project tabs themselves swipe left and right.
 
 **The tray** lists everything you asked for, by what it asks of you:
 
@@ -284,7 +286,8 @@ a Codex Brain and a Pi Brain show their reply while writing it;
 The cat at the left of the header is Brain on this computer: it naps when all
 is quiet, works while Brain does, raises a paw when something needs you and
 greys out when Brain is offline or cannot start. Tap it for the computer page,
-or, on a phone, swipe left on Brain's chat. A swipe counts only when it is
+or, on a phone, swipe right on Brain's chat: the computer page comes in from the
+left, where the cat is, and a swipe left sends it back. A swipe counts only when it is
 clearly sideways: scrolling back through the chat, a code block or a table, and
 the system's edge gestures are left alone. **Settings › Pet** picks another pet on that device.
 

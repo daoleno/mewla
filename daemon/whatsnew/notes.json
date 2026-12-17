@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.4.90",
+      "date": "2026-12-17",
+      "highlights": [],
+      "fixes": [
+        "Brain's swipes come from their own side: right for your computer, left for Work; chips swipe too."
+      ]
+    },
+    {
       "version": "0.4.89",
       "date": "2026-12-17",
       "highlights": [],

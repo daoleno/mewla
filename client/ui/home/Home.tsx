@@ -25,7 +25,7 @@ import type { BrainWorkResultEvent } from "../../core/timeline/brainWorkEvent";
 import type { BrainCurrentWork } from "../../core/timeline/types";
 import { workForCards } from "../../core/timeline/model";
 import { markWorkRead, workDetail } from "../../core/work/brainWork";
-import { besideShown, goHome, homeShown, openBrainTerminal, openPage, openSession, openWorkDetail, trayOpen } from "../shell/nav";
+import { besideShown, goHome, homeShown, openBrainTerminal, openPage, openSession, openWorkDetail, catOpen, trayOpen } from "../shell/nav";
 import { pageVisible } from "../web/pageVisible";
 import { lastEditablePrompt } from "../../core/web/composer";
 import { workspaceRoute } from "../more/files/routes";
@@ -45,7 +45,8 @@ import { UpdateButton } from "../update/UpdateButton";
 import { clock } from "../calendar/clock";
 import { Icon } from "../kit/Icon";
 import { linkHooks } from "../kit/wait";
-import { openCatPage } from "../update/hint";
+import { openCatPage, openCatSideways } from "../update/hint";
+import { CatPanel } from "./CatPanel";
 import { HomeCat } from "./Cat";
 import { createSidePull } from "./SidePull";
 import { MoreAction } from "../shell/HeaderAction";
@@ -138,7 +139,7 @@ function readSeenWork(workId: string): void {
 const workHandlers: WorkCardHandlers = {
   // Brain's thread in front of the person, nothing over it: a new result's card on screen there is read (owner 12-06).
   onSeen: readSeenWork,
-  seeing: () => homeShown() && !trayOpen() && pageVisible(),
+  seeing: () => homeShown() && !trayOpen() && !catOpen() && pageVisible(),
   agentOf: (sessionId) => {
     const worker = sessionId ? workers().find((w) => w.id === sessionId) : undefined;
     if (!worker) return null;
@@ -459,7 +460,7 @@ function BrainCapsule(props: { capsule: ReturnType<typeof createCapsule> }) {
   const computerName = () => (servers().length > 1 && !large() ? current()?.name ?? "" : "");
   return (
     <Capsule testID="home-header" collapsed={collapsed} alone={() => Boolean(rail())} twoLines={() => Boolean(computerName())}>
-      <HomeCat size={CAPSULE.cat.size} box={CAPSULE.cat.box} onPress={openCatPage} />
+      <HomeCat size={CAPSULE.cat.size} box={CAPSULE.cat.box} onPress={openCatSideways} />
       <If when={!collapsed()}><>
           <View testID="home-title" class="min-w-0 shrink justify-center" style={{ marginLeft: 2 }}>
             <Text role="header" maxFontSizeMultiplier={CAPSULE_TEXT_MAX} class="font-semibold text-foreground line-clamp-1" style={{ fontSize: CAPSULE.brain.size, lineHeight: CAPSULE.brain.line }}>Brain</Text>
@@ -598,7 +599,7 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
         disabled={() => Boolean(block()) || pairAgain()} disabledReason={() => (pairAgain() ? `Pair ${current()?.name || "your computer"} again` : block() ?? "")}
         onSend={(value) => (untracked(editor.edit) ? (void editor.send(value), false) : sendWithGlance(value))}
         running={() => activity()?.status === "running"} stopping={() => stoppingFor() === activity()?.id} canStop={() => connection() === "connected"} onStop={() => void stop()}
-        active={() => homeShown() && !trayOpen()} pickerOpen={tools.pickerOpen}
+        active={() => homeShown() && !trayOpen() && !catOpen()} pickerOpen={tools.pickerOpen}
         onFiles={attach}
         attach={tools.attach}
         onRecall={() => {
@@ -652,11 +653,12 @@ export function Home(props: { perch?: PerchHome } = {}) {
   const capsuled = () => phone && !wide();
   const capsule = createCapsule();
   const inset = () => (rail() ? capsuleRailInset(safeArea().top) : capsuleInset(safeArea().top));
-  // A phone's sideways swipes on the thread (core/shell/sideSwipe.ts): left the cat's page, right Work. Only while Brain
-  // is the page shown and nothing is over it; never on the web, wide or the Mac (their panes and rail are the way there).
+  // A phone's sideways swipes on the thread (core/shell/sideSwipe.ts): right the cat's page (in from the left, where the
+  // cat is), left Work (in from the right, where its control is). Only while Brain is the page shown and nothing is
+  // over it; never on the web, wide or the Mac (their panes and rail are the way there).
   const pull = createSidePull({
-    enabled: () => capsuled() && !props.perch && platform.os !== "web" && homeShown() && !trayOpen() && !findOpen(),
-    onOpen: (to) => (to === "computer" ? openCatPage() : openTraySideways()),
+    enabled: () => capsuled() && !props.perch && platform.os !== "web" && homeShown() && !trayOpen() && !catOpen() && !findOpen(),
+    onOpen: (to) => (to === "computer" ? openCatSideways() : openTraySideways()),
   });
   // One more thing that needs the person, or the computer going out of reach: it expands.
   let lastState = untracked(() => tray().state);
@@ -719,6 +721,7 @@ export function Home(props: { perch?: PerchHome } = {}) {
             if (executor) void currentBrain.hostSwitch.switchTo(executor);
           }}
           onSwitchExecutor={() => hostSheetOpen.set(true)} />}</If>
+        <If when={capsuled() && !props.perch && platform.os !== "web"}><CatPanel onSwitchExecutor={openBrainHost} /></If>
         <If when={!wide() && !props.perch}><Tray top={capsuled() ? inset : undefined} onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} onNewSession={() => newSessionOpen.set(true)} onShowCard={showRequestCard}
           onUseExecutor={(id) => {
             const executor = (brain()?.executors ?? []).find((ref) => ref.id === id);
