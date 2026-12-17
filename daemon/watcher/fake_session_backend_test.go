@@ -120,6 +120,12 @@ func (b *fakeSessionBackend) processRoot(id string) (int, error) {
 	if b.state(id) != fakeOwned {
 		return 0, fmt.Errorf("no Session %s", id)
 	}
+	b.mu.Lock()
+	_, exited := b.exited[id]
+	b.mu.Unlock()
+	if exited {
+		return 0, fmt.Errorf("Session %s has exited", id)
+	}
 	return 1, nil
 }
 

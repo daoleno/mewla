@@ -60,3 +60,35 @@ func TestTheSameStopDeliveredTwiceDoesNotCutTheDrain(t *testing.T) {
 		t.Fatalf("runtime ended with %v", cause)
 	}
 }
+
+// 12-17: a running Session must be safe from the moment a stop or restart is
+// asked for, before the relay drains (the drain can take minutes, and the
+// rest of the daemon keeps running meanwhile).
+func TestAStopMarksTheDaemonStoppingBeforeTheDrain(t *testing.T) {
+	var r relayStop
+	marked := make(chan struct{})
+	r.onStop(func() { close(marked) })
+	sawMark := make(chan bool, 1)
+	r.set(func(context.Context) modelprofiles.DrainResult {
+		select {
+		case <-marked:
+			sawMark <- true
+		default:
+			sawMark <- false
+		}
+		return modelprofiles.DrainResult{}
+	}, "")
+	requested, stop := context.WithCancelCause(context.Background())
+	ended := make(chan error, 1)
+	go r.run(requested, func(cause error) { ended <- cause })
+	stop(errors.New("restart"))
+	select {
+	case ok := <-sawMark:
+		if !ok {
+			t.Fatal("the relay drained before the daemon was marked stopping")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the drain never ran")
+	}
+	<-ended
+}

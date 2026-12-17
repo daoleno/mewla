@@ -480,6 +480,8 @@ func runDaemon(args []string, stderr io.Writer) error {
 	}
 
 	w := watcher.New(500 * time.Millisecond)
+	// A stop or restart never ends a running Session (watcher/stopping.go).
+	relay.onStop(func() { w.SetStopping(true) })
 	w.ConfigureDelegatedResources(authManager.DaemonID())
 	w.SetManagedServicesPath(watcher.ManagedServicesPathForStateDir(authManager.StorageDir()))
 	home, err := os.UserHomeDir()

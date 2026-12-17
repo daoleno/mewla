@@ -404,8 +404,10 @@ type Watcher struct {
 	hidden            map[string]bool
 	startPins         map[string]startPin
 	delegated         map[string]bool
-	activityProbe     classifier.ActivityProbe
-	executorResolver  func(command string) string
+	// stopping: the daemon is stopping or restarting (stopping.go).
+	stopping         atomic.Bool
+	activityProbe    classifier.ActivityProbe
+	executorResolver func(command string) string
 	// turnCommandScope names the turn a keystroke Stop interrupts, for
 	// ending the commands it started (turn_commands.go).
 	turnCommandScope      func(sessionID string) (TurnCommandScope, bool)
@@ -5212,6 +5214,15 @@ func (w *Watcher) KillSession(sessionID string) error {
 	if present && !owned {
 		return fmt.Errorf("%w: %s", ErrUnownedSession, sessionID)
 	}
+	caller := sessionCloseCaller()
+	running := false
+	if present {
+		if err := w.keepRunningSessionWhileStopping(sessionID, caller); err != nil {
+			return err
+		}
+		_, rootErr := w.sessions().processRoot(sessionID)
+		running = rootErr == nil
+	}
 	if present && !delegated {
 		delegated, unit = w.sessions().delegatedResource(sessionID)
 	}
@@ -5229,6 +5240,8 @@ func (w *Watcher) KillSession(sessionID string) error {
 			// resources; surface the kill error for retry.
 			return err
 		}
+		// Every close says who asked for it (stopping.go).
+		logger.Info("closed a Session", "session", sessionID, "running", running, "delegated", delegated, "asked_by", caller)
 	}
 	if delegated {
 		if releaseErr := manager.Release(sessionID, unit); releaseErr != nil {

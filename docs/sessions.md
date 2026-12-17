@@ -8,6 +8,12 @@ A **Session** is one agent or shell on your computer. It keeps running while
 Mewla restarts or updates, and [`mewla attach`](#at-the-desk-mewla-attach)
 opens it at the desk.
 
+From the moment Mewla is asked to stop or restart until it is back, it closes
+no Session whose program still runs: a close asked for meanwhile (by Brain, a
+cleanup or a tap) is refused with "Mewla is restarting" and can be asked again
+once Mewla is back. Every Session Mewla closes is in its log as
+`closed a Session` with `asked_by`, the code that asked for it.
+
 ## Start a Session
 
 Tap **+** in the tray (on the web, press N), pick a folder and tap what to run:

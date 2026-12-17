@@ -48,6 +48,17 @@ type relayStop struct {
 	mu         sync.Mutex
 	drain      func(context.Context) modelprofiles.DrainResult
 	socketPath string
+	// stopping is told the moment a stop or restart is asked for, before
+	// the drain: from then on no running Session is closed
+	// (watcher.SetStopping).
+	stopping func()
+}
+
+// onStop names what is told when a stop or restart is asked for.
+func (r *relayStop) onStop(stopping func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.stopping = stopping
 }
 
 // set names the relay to drain and the control socket a restart marks.
@@ -63,8 +74,11 @@ func (r *relayStop) run(requested context.Context, endRuntime context.CancelCaus
 	<-requested.Done()
 	cause := context.Cause(requested)
 	r.mu.Lock()
-	drain, socketPath := r.drain, r.socketPath
+	drain, socketPath, stopping := r.drain, r.socketPath, r.stopping
 	r.mu.Unlock()
+	if stopping != nil {
+		stopping()
+	}
 	if drain == nil {
 		endRuntime(cause)
 		return
