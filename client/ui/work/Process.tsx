@@ -152,7 +152,7 @@ function Rows(props: { rows: readonly ProcessRow[]; handlers: ProcessHandlers })
         if (key) last = key;
         return (
           <>
-            <If when={day}><Text testID="work-process-day" class="mb-1 mt-4 px-1 text-caption font-semibold text-muted-foreground">{dayLabel(new Date(row.type === "live" ? 0 : row.at).toISOString())}</Text></If>
+            <If when={day}><View class="mb-1 mt-4 px-1"><Text testID="work-process-day" class="text-caption font-semibold text-muted-foreground">{dayLabel(new Date(row.type === "live" ? 0 : row.at).toISOString())}</Text></View></If>
             <RowView row={row} first={index === 0 || day} handlers={props.handlers} />
           </>
         );
