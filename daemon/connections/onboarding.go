@@ -62,7 +62,6 @@ type connectFlow struct {
 	ConnectFlow
 	cli         *cloudLogin
 	profile     string
-	projectID   string
 	state       string
 	secret      string
 	deviceCode  string

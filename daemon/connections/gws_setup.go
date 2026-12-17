@@ -2,8 +2,6 @@ package connections
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -16,22 +14,14 @@ import (
 )
 
 // gws signs in with an OAuth client in the person's own Google Cloud project.
-// Google offers no API for creating one, so Connect does what it can (a project
-// with the APIs on, through the gcloud account already signed in) and leaves a
-// single action: create a Desktop app client and paste its ID and secret.
-const gwsConsoleAuth = "https://console.cloud.google.com/auth/overview"
-const gwsConsoleNew = "https://console.cloud.google.com/projectcreate"
-const gwsSetupMessage = "Set up the consent screen (External), choose Publish app, then create a Desktop app client. Paste its client ID and secret."
-const gwsSetupMessageManual = "Create a Google Cloud project with the Gmail, Calendar and Drive APIs on, then set up the consent screen (External), choose Publish app and create a Desktop app client. Paste its client ID and secret."
-
-var gwsAPIs = []string{"gmail.googleapis.com", "calendar-json.googleapis.com", "drive.googleapis.com"}
-
-func gwsConsoleLink(project string) string {
-	if project == "" {
-		return gwsConsoleNew
-	}
-	return gwsConsoleAuth + "?project=" + project
-}
+// Google's Personal mode page makes that project and a Desktop app client in
+// one step: the client works only for the Google account that made it, needs
+// no review, shows no unverified-app screen and its sign-in doesn't expire
+// after seven days. Google offers no API for it, so the person presses
+// Continue there and pastes the client here.
+// https://support.google.com/cloud/answer/15544987#personal-mode
+const gwsPersonalMode = "https://console.cloud.google.com/auth/overview/personal?apis=ws&clientType=desktop&isAgent=true"
+const gwsSetupMessage = "On Google's page, tick the agreement and press Continue, then paste the client ID and secret here."
 
 // setupFlow reports whether Connect first needs the person's OAuth client.
 func (gwsCLI) setupFlow(m *Manager, ctx context.Context, f *connectFlow) (bool, error) {
@@ -44,80 +34,8 @@ func (gwsCLI) setupFlow(m *Manager, ctx context.Context, f *connectFlow) (bool, 
 	}
 	f.SetupRequired = true
 	f.Expires = time.Now().Add(30 * time.Minute)
-	f.projectID = st.ProjectID
-	f.CodeRequired, f.AuthorizationURL = true, gwsConsoleLink(f.projectID)
-	f.Message = gwsSetupMessageManual
-	if argv, account, ok := m.gwsProjectCommands(f); ok {
-		f.CodeRequired, f.AuthorizationURL = false, ""
-		f.Message = "Creating a Google project in " + account + "…"
-		go m.runGWSProject(f, argv)
-	}
+	f.CodeRequired, f.AuthorizationURL, f.Message = true, gwsPersonalMode, gwsSetupMessage
 	return true, nil
-}
-
-// gwsProjectCommands builds the gcloud calls for the one Google Cloud account
-// that is signed in and turned on. With none, or with several, the person
-// creates the project instead: Mewla never picks an account to change.
-func (m *Manager) gwsProjectCommands(f *connectFlow) ([][]string, string, bool) {
-	account := ""
-	for _, r := range m.records {
-		// Only an account the person turned on in Extensions: Mewla never changes
-		// one that merely exists on this computer.
-		if r.Account.Integration != "gcp" || r.CLI == nil || r.CLI.Account == "" || r.Account.Status != "connected" || !r.Account.Enabled {
-			continue
-		}
-		if account != "" && account != r.CLI.Account {
-			return nil, "", false
-		}
-		account = r.CLI.Account
-	}
-	if account == "" || m.cloud == nil || m.cloud.providers["gcp"] == nil {
-		return nil, "", false
-	}
-	if _, err := m.cloud.executable("gcp"); err != nil {
-		return nil, "", false
-	}
-	b := make([]byte, 4)
-	_, _ = rand.Read(b)
-	id := "mewla-ws-" + hex.EncodeToString(b)
-	p := gcloudCLI{}
-	profile := "account:" + account
-	f.projectID = id
-	return [][]string{
-		p.accountArgs(m, profile, []string{"projects", "create", id, "--name=Mewla Workspace"}),
-		p.accountArgs(m, profile, append(append([]string{"services", "enable"}, gwsAPIs...), "--project="+id)),
-	}, account, true
-}
-
-// runGWSProject runs outside the manager lock; it reports through the flow.
-func (m *Manager) runGWSProject(f *connectFlow, argv [][]string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
-	defer cancel()
-	ok := false
-	if binary, lease, err := m.cloud.acquireExecutable("gcp"); err == nil {
-		ok = true
-		for _, args := range argv {
-			out, err := m.cloud.run(ctx, binary, args, gcloudCLI{}.environment())
-			if err != nil || out.ExitCode != 0 {
-				ok = false
-				break
-			}
-		}
-		closeCloudLease(lease)
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	defer m.cacheListLocked()
-	if m.connectFlows[f.ID] != f || f.Status != "waiting" || !f.SetupRequired {
-		return
-	}
-	f.CodeRequired = true
-	if ok {
-		f.AuthorizationURL, f.Message = gwsConsoleLink(f.projectID), gwsSetupMessage
-		return
-	}
-	f.projectID = ""
-	f.AuthorizationURL, f.Message = gwsConsoleLink(""), "Couldn't create the project automatically. "+gwsSetupMessageManual
 }
 
 var gwsClientID = lazyre.New(`^[0-9]{6,}-[a-z0-9]+\.apps\.googleusercontent\.com$`)
@@ -178,9 +96,6 @@ func (gwsCLI) finishSetup(m *Manager, ctx context.Context, f *connectFlow, paste
 	}
 	if st.ClientConfig == "" || !filepath.IsAbs(st.ClientConfig) {
 		return errors.New("Could not find the Google Workspace CLI configuration.")
-	}
-	if project == "" {
-		project = f.projectID
 	}
 	data, _ := json.MarshalIndent(map[string]any{"installed": map[string]any{
 		"client_id": id, "client_secret": secret, "project_id": project,

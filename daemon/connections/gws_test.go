@@ -518,7 +518,10 @@ func cliStub(t *testing.T, name string) string {
 // gcloudStub is a private executable named gcloud (see cliStub).
 func gcloudStub(t *testing.T) string { return cliStub(t, "gcloud") }
 
-func TestGWSSetupCreatesTheProjectInTheOnlyGoogleCloudAccount(t *testing.T) {
+// Connect sends the person to Google's Personal mode page, which makes the
+// project and a Desktop client in one step. Mewla changes no Google Cloud
+// account of the person's, even one that is signed in and turned on.
+func TestGWSSetupOpensGooglesPersonalMode(t *testing.T) {
 	m, _ := testGWSManager(t)
 	var calls []string
 	m.cloud.providers["gcp"] = testGcloudCLI{path: gcloudStub(t)}
@@ -527,44 +530,17 @@ func TestGWSSetupCreatesTheProjectInTheOnlyGoogleCloudAccount(t *testing.T) {
 	m.cloud.run = func(ctx context.Context, binary string, args, env []string) (cloudOutput, error) {
 		if filepath.Base(binary) == "gcloud" {
 			calls = append(calls, strings.Join(args, " "))
-			return cloudOutput{Stdout: "{}"}, nil
 		}
 		return run(ctx, binary, args, env)
 	}
 	f := mustHandle(t, m, Request{Action: "connect_start", Input: &Input{Integration: "gws"}}).Flow
-	if !f.SetupRequired || f.CodeRequired || !strings.Contains(f.Message, "me@example.com") {
-		t.Fatalf("project not announced: %+v", f)
+	u, err := url.Parse(f.AuthorizationURL)
+	if !f.SetupRequired || !f.CodeRequired || err != nil || u.Host != "console.cloud.google.com" || u.Path != "/auth/overview/personal" ||
+		u.Query().Get("clientType") != "desktop" || u.Query().Get("apis") == "" {
+		t.Fatalf("setup step: %+v", f)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for f.CodeRequired == false && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-		f = mustHandle(t, m, Request{Action: "connect_status", FlowID: f.ID}).Flow
-	}
-	if !f.CodeRequired || !strings.Contains(f.AuthorizationURL, "?project=mewla-ws-") {
-		t.Fatalf("console link lacks the project: %+v", f)
-	}
-	joined := strings.Join(calls, "\n")
-	if len(calls) != 2 || !strings.Contains(calls[0], "projects create mewla-ws-") || !strings.Contains(calls[0], "--account me@example.com") ||
-		!strings.Contains(calls[1], "services enable gmail.googleapis.com calendar-json.googleapis.com drive.googleapis.com") || !strings.Contains(joined, "--project=mewla-ws-") {
-		t.Fatalf("gcloud calls:\n%s", joined)
-	}
-
-	// An account that is signed in but not turned on is never changed.
-	m3, _ := testGWSManager(t)
-	m3.records["off"] = &record{CLI: &cloudAccount{Profile: "account:off@example.com", Account: "off@example.com"}, Account: Account{ID: "off", Integration: "gcp", Status: "connected"}}
-	m3.cloud.providers["gcp"] = testGcloudCLI{path: gcloudStub(t)}
-	if f := mustHandle(t, m3, Request{Action: "connect_start", Input: &Input{Integration: "gws"}}).Flow; !f.CodeRequired || f.AuthorizationURL != gwsConsoleNew {
-		t.Fatalf("changed an account that is off: %+v", f)
-	}
-
-	// Two Google Cloud accounts: Mewla never picks one to change.
-	m2, _ := testGWSManager(t)
-	m2.records["a"] = &record{CLI: &cloudAccount{Profile: "account:a@example.com", Account: "a@example.com"}, Account: Account{ID: "a", Integration: "gcp", Status: "connected", Enabled: true}}
-	m2.records["b"] = &record{CLI: &cloudAccount{Profile: "account:b@example.com", Account: "b@example.com"}, Account: Account{ID: "b", Integration: "gcp", Status: "connected", Enabled: true}}
-	m2.cloud.providers["gcp"] = testGcloudCLI{path: gcloudStub(t)}
-	f = mustHandle(t, m2, Request{Action: "connect_start", Input: &Input{Integration: "gws"}}).Flow
-	if !f.CodeRequired || f.AuthorizationURL != gwsConsoleNew || !strings.Contains(f.Message, "Create a Google Cloud project") {
-		t.Fatalf("ambiguous accounts: %+v", f)
+	if len(calls) != 0 {
+		t.Fatalf("changed a Google Cloud account: %v", calls)
 	}
 }
 

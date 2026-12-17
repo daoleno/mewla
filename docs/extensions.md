@@ -290,18 +290,15 @@ sign in for you, and opening a message marks it read, as it does for you.
 First connect:
 
 1. **Install and sign in** installs `gws` if it is missing.
-2. Mewla creates a Google Cloud project with the Gmail, Calendar and Drive APIs,
-   in your one connected Google Cloud account. With none or several, you create
-   it yourself.
-3. In the Google console, set the consent screen to **External**, choose
-   **Publish app** (otherwise sign-in expires after seven days), and create a
-   **Desktop app** client. Paste its client ID and secret into Mewla.
-4. Sign in with Google. If the browser is on another device it ends on a
+2. Mewla opens Google's **Personal mode** page. It makes a Google Cloud project
+   with the Workspace APIs and a **Desktop app** client that only your Google
+   account can use, with no review and no unverified-app screen. Tick the
+   agreement, press **Continue**, and paste the client ID and secret (or the
+   downloaded JSON) into Mewla.
+3. Sign in with Google. If the browser is on another device it ends on a
    `http://localhost:…` page that does not load: paste that address into Mewla.
-   If Google says the app is unverified, choose **Advanced**, then **Go to …
-   (unsafe)**; it is your own app.
 
-Later sign-ins skip steps 2 and 3. **Sign out** runs `gws auth logout`.
+Later sign-ins skip step 2. **Sign out** runs `gws auth logout`.
 
 Agents run, for example:
 
