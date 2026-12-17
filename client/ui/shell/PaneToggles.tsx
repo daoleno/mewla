@@ -75,15 +75,14 @@ export function paneRowInsets(stack: "main" | "beside", column: number | null, p
   return { left: Math.max(0, room.left - at.left), right: Math.max(0, room.right - at.right) };
 }
 
-/** The room the left pane's header leaves at its start for the toggle (a desktop browser, a Mac's full screen: no traffic lights). */
+/** The left pane starts with a bar of its own for the toggle (a desktop browser, a Mac's full screen: no traffic lights); 0 where the strip holds it. */
 export function paneHeaderToggleRoom(): number {
   return paneState().leftToggle && leftShown() && macLightsRow() === 0 ? MARGIN + SIZE : 0;
 }
 
 /**
  * Where each toggle stands in the window, the same whether its pane shows or not (core/shell/panes.ts `paneToggleY`):
- * the left one after the traffic lights on a Mac window, else at the window's left edge, where the left pane's header
- * starts after it; the right one at the window's right edge. Both on the top bar's centre line.
+ * the left one after the traffic lights on a Mac window, else at the window's left edge, on the left pane's own bar; the right one at the window's right edge. Both on the top bar's centre line.
  */
 const toggleY = () => paneToggleY({ lightsRow: macLightsRow(), toolbar: toolbarHeight(), size: SIZE });
 const leftFrame = computed(() => ({ x: leftToggleX(macLightsRow() > 0, MARGIN), y: toggleY() }));
@@ -131,7 +130,7 @@ function PaneToggle(props: { side: PaneSide; frame: () => { x: number; y: number
 /**
  * The two pane toggles (client/DESIGN.md "The wide layout", Hiding the panes), drawn once over the window so each
  * stays where it is while its pane comes and goes and keeps the keyboard focus: the left one after the Mac's traffic
- * lights (at the left pane's header end on a browser), the right one at the window's top right. Only on a desktop
+ * lights (at the left pane's own bar's start on a browser), the right one at the window's top right. Only on a desktop
  * window or a desktop browser in the wide layout, and the right one only while the right column has something.
  */
 export function PaneToggles() {

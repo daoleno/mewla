@@ -63,6 +63,21 @@ describe("hiding the panes on a desktop window (client/DESIGN.md, Hiding the pan
     expect(app.storage()["mewla.wide.paneWidth"]).toBe("300");
   }, 30_000);
 
+  test("the pane hidden with a preview beside Brain: the toggle stays clear of Brain's title in two columns (1280) and with room to spare (1512)", async () => {
+    for (const [width, height] of [[1512, 860], [1280, 800]]) {
+      const app = await open(APP, { ...laptop, width, height, host: webHost(brainWithFiles) });
+      await app.waitFor("text:the plan", { timeout: 10_000 });
+      await settle(app);
+      await app.press("id:pane-toggle-left");
+      await app.waitUntil(() => !app.shows("id:left-pane"));
+      await app.press("text:the plan");
+      await app.waitFor("id:beside-pane >> id:file-preview", { timeout: 10_000 });
+      await settle(app);
+      expect(app.shows("id:home-header >> text:Brain")).toBe(true);
+      expect(overlaps(app.layout("id:pane-toggle-left")!, app.layout("id:home-header >> text:Brain")!)).toBe(false);
+    }
+  }, 40_000);
+
   test("the left toggle never moves up or down: one centre line with the titles beside it, at 1512 and 1280, one column or two, pressed fast", async () => {
     for (const [width, height] of [[1512, 860], [1280, 800]]) {
       const app = await open(APP, { ...laptop, width, height, host: webHost(brainWithFiles) });
@@ -73,9 +88,15 @@ describe("hiding the panes on a desktop window (client/DESIGN.md, Hiding the pan
         return at.y + at.height / 2;
       };
       const line = middle("id:pane-toggle-left");
-      // The top bar's centre line (52): the computer's name beside the toggle, then Brain's title once the pane goes.
+      // The top bar's centre line (52): the toggle on the pane's own bar, then Brain's title once the pane goes. The
+      // computer's avatar and name are a row of their own below the bar, never beside the toggle (owner 12-17).
       expect(line).toBe(26);
-      expect(middle("id:pane-computer")).toBe(line);
+      expect(middle("id:pane-bar")).toBe(line);
+      const toggleBox = app.layout("id:pane-toggle-left")!;
+      for (const id of ["id:pane-header", "id:pane-header >> id:home-cat", "id:pane-computer"]) {
+        expect(app.layout(id)!.y).toBeGreaterThanOrEqual(toggleBox.y + toggleBox.height);
+      }
+      expect(app.layout("id:pane-header")!.x).toBe(0);
       const seen: number[] = [];
       for (let press = 0; press < 6; press += 1) {
         await app.press("id:pane-toggle-left");
@@ -94,7 +115,7 @@ describe("hiding the panes on a desktop window (client/DESIGN.md, Hiding the pan
       await app.press("id:pane-toggle-left");
       await app.waitFor("id:left-pane");
       expect(middle("id:pane-toggle-left")).toBe(line);
-      expect(middle("id:pane-computer")).toBe(line);
+      expect(middle("id:pane-bar")).toBe(line);
     }
   }, 40_000);
 
@@ -226,6 +247,16 @@ describe("hiding the panes on a desktop window (client/DESIGN.md, Hiding the pan
     await app.press("id:pane-toggle-right");
     await app.waitFor("id:screen-float");
     await app.waitFor("id:screen-handle-x");
+  }, 30_000);
+
+  test("the pane hidden with an agent's screen in its strip: the toggle stays clear of Brain's title (the strip narrows the thread)", async () => {
+    const app = await open(APP, { ...laptop, width: 1280, height: 800, network: screenNetwork(), host: webHost({ ...brainWithFiles, worker_sessions: [running] }) });
+    await app.waitFor("id:screen-float", { timeout: 10_000 });
+    await settle(app);
+    await app.press("id:pane-toggle-left");
+    await app.waitUntil(() => !app.shows("id:left-pane"));
+    await settle(app);
+    expect(overlaps(app.layout("id:pane-toggle-left")!, app.layout("id:home-header >> text:Brain")!)).toBe(false);
   }, 30_000);
 
   test("the focus in the screen in the right column goes to the right toggle when the column hides; the message box keeps its own", async () => {

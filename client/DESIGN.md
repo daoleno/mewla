@@ -522,14 +522,17 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
       over the window so they never move across and keep the keyboard focus while
       their pane comes and goes. The left one stands after the Mac's traffic lights
       (92 in the 52 strip, Finder's and Notes' place: "The strip" below); on a
-      browser and in the Mac's full screen at the window's left edge (12), where the
-      pane's header starts after it. Full screen is the window's mode
-      (`macLightsRow`): on a MacBook's notch display NSH still reports the app's 52 pt
-      bar there, and the lights only pass through it while AppKit reveals them, so
-      nothing moves with them. Up and down neither moves either: both are centred on
-      the top bar's line (52 on a browser and on the Mac), where the pages' titles and
-      ‹ Back sit; shown, the pane's header lines up with it (on a browser the
-      computer's name, on the Mac the row's middle). The right one is at the
+      browser and in the Mac's full screen at the window's left edge (12). It is never
+      in the identity row (owner 12-17: "the collapse button is jammed in front of the
+      computer's avatar"): the pane starts with a bar of its own, the top bar's 52, that
+      holds the toggle (and, at its end, the Update button and a test copy's mark), and
+      the computer's cat, name and state are the row below it, as on the Mac window,
+      whose strip holds the toggle after the lights above the same row. Hidden, the
+      toggle does not move: the pane's bar is the main stack's header, and "Brain" or
+      the page's ‹ Back starts after it. Up and down neither moves either: both are
+      centred on the top bar's line (52 on a browser and on the Mac), where the pages'
+      titles and ‹ Back sit; shown, the pane's bar lines up with it (the row below it
+      is the pane's header, on the Mac the same). The right one is at the
       window's top right, after the preview's ×, and is there only while the right
       column has something (shown or hidden): a dead control is never drawn. A
       strip leaves the top bar to it (the screen starts below the bar). Each says
