@@ -49,7 +49,8 @@ A Session you end yourself (`exit`, Ctrl-D, Ctrl-C, or its program
 finishing) leaves the list on every phone and computer at once. One whose
 program ended unexpectedly (an agent that exited with an error, a program
 killed or crashed) stays as **Failed**, saying how it ended, until you close
-it: **Close** in its terminal's notice or its **⋯** menu, or after 7 days.
+it: **Close** in its terminal's notice, **Terminate** in its **⋯** menu, or
+after 7 days.
 Brain's Workers follow their Work instead: closing the Work closes them.
 
 Brain's Workers are ordinary Sessions; a Work with several Workers is one row,
@@ -233,7 +234,6 @@ does a right-click on the header):
 | **Open its Work** | Work detail for the Work this Worker does |
 | **Open in Calendar** | The Calendar item that started this run |
 | **Terminate** | Stops the Session, after you confirm |
-| **Close** | In place of Terminate when the program ended unexpectedly: removes it from the list |
 
 ## Git review
 

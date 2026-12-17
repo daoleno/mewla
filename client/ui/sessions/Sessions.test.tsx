@@ -342,23 +342,22 @@ describe("a Session", () => {
     await app.waitFor("text:Scratchpad");
   }, 20_000);
 
-  test("a Session that ended unexpectedly is closed from its menu at once: Close, not Terminate, and nothing is asked", async () => {
+  test("a failed Session's menu still terminates after asking: failed is no proof its program ended (Close is the ended notice's)", async () => {
     const app = await sessionsApp({ worker_sessions: [session("w1", { name: "crashed", status: "failed", summary: "Ended unexpectedly (exit code 1)" })], conversations: { w1: transcript } }, { drawnHeader: true });
     await app.waitFor("text:crashed", { timeout: 10_000 });
     await app.press("text:crashed");
     await app.waitFor("id:session-chat");
     let items: string[] = [];
     app.onDialog((dialog) => {
-      items = dialog.buttons;
-      return dialog.buttons.includes("Close") ? "Close" : null;
+      if (dialog.buttons.includes("Rename")) items = dialog.buttons;
+      return dialog.buttons.includes("Terminate") ? "Terminate" : null;
     });
     await answering(app, () => app.press("id:session-menu"));
     await app.waitUntil(() => framesOf(app.host.posts(), "kill_worker").length > 0);
-    expect(items).toContain("Close");
-    expect(items).not.toContain("Terminate");
+    expect(items).toContain("Terminate");
+    expect(items).not.toContain("Close");
+    expect(app.dialogs().some((d) => d.title === "Terminate this session?")).toBe(true);
     expect(framesOf(app.host.posts(), "kill_worker").map((f) => f.worker_id)).toEqual(["w1"]);
-    await app.waitFor("text:No sessions yet");
-    expect(app.dialogs().filter((d) => d.title?.startsWith("Terminate"))).toEqual([]);
   }, 20_000);
 
   test("a DSH Session's permission request is reviewed and allowed once", async () => {

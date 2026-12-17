@@ -311,9 +311,10 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     }
     props.nav.pop();
   };
-  // A Session the person started whose program ended unexpectedly stays listed until they close it: nothing runs,
-  // so nothing is asked.
-  const closable = () => !props.brain && !worker()?.delegated && worker()?.status === "failed";
+  // A Session the person started whose program ended unexpectedly stays listed until they close it: the terminal's
+  // ended notice (shown only once its program has exited, so nothing runs and nothing is asked) closes it. The menu
+  // keeps Terminate, with its question: a Session reads "failed" while its program may still run.
+  const closable = () => !props.brain && !worker()?.delegated;
   const closeEnded = () => {
     try {
       transport.send({ type: "kill_worker", worker_id: props.workerId });
@@ -613,7 +614,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
       ...(skillsPage() ? [{ id: "skills", label: "Skills" }] : []),
       ...(link() ? [{ id: "work", label: "Open its Work" }] : []),
       ...(link()?.calendarItemId ? [{ id: "calendar", label: "Open in Calendar" }] : []),
-      closable() ? { id: "close", label: "Close" } : { id: "terminate", label: "Terminate", destructive: true },
+      { id: "terminate", label: "Terminate", destructive: true },
     ];
   const hasMenu = computed(() => menuItems().length > 0);
   const menu = async () => {
@@ -644,7 +645,6 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
       renameValue.set(aliasOf(props.workerId) ?? "");
       renaming.set(true);
     } else if (action === "terminate") void terminate();
-    else if (action === "close") closeEnded();
   };
 
   // The folder, unless the title already is it (a Session without a name of its own): "proj", not "proj / proj · Idle".
