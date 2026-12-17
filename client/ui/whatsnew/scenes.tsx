@@ -1754,7 +1754,7 @@ function DevicesOneRow() {
 }
 
 /**
- * Mewla for Mac's one Settings (0.4.88): ⌘, and the gear open the same page in the window, the Mac's own rows (Start
+ * Mewla for Mac's one Settings (0.4.88): ⌘, opens it in the window (no window of its own), the Mac's own rows (Start
  * at login, Quick chat) in its General group, the version with its update under About.
  */
 function SettingsOnePlace() {
@@ -1779,7 +1779,6 @@ function SettingsOnePlace() {
         <View class="flex-row items-center rounded-[8px] bg-card px-2 py-1" style={key}>
           <Text class="text-[12px] font-semibold text-foreground">⌘ ,</Text>
         </View>
-        <View class="size-[24px] items-center justify-center rounded-[6px] bg-primary"><Icon name="settings" size={13} tone="canvas" /></View>
       </View>
       <View class="flex-1 gap-1.5 rounded-[10px] border border-border bg-background p-2" style={page}>
         <Text class="text-[12px] font-bold text-foreground">Settings</Text>

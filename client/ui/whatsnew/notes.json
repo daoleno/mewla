@@ -38,7 +38,7 @@
         {
           "id": "0.4.88-settings-one-place",
           "title": "One Settings on your Mac",
-          "line": "⌘, and the gear open the same Settings, with the Mac's own choices in its groups.",
+          "line": "⌘, opens Settings in the window, with the Mac's own choices in its groups.",
           "media": {
             "scene": "settings-one-place"
           },

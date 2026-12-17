@@ -216,7 +216,7 @@ function CatHeader(props: { nav: PageNav }) {
   const mark = () => currentPathMark();
   const type = dense({
     phone: { box: "gap-1 pt-2", name: "text-display font-bold tracking-display", line: "text-sub" },
-    window: { box: "gap-1 px-[14px] pt-3 pb-1", name: "text-[20px] leading-[26px] font-bold", line: "text-mac-row" },
+    window: { box: "gap-1 px-[14px] pt-3 pb-1", name: "text-title font-bold", line: "text-mac-row" },
   });
   return (
     <View class={type.box}>
