@@ -144,13 +144,26 @@ See [Screen](screen.md), [Agents in your browser](your-browser.md),
 | Command | What it does |
 | --- | --- |
 | `mewla resources` | One resource sample as JSON |
-| `mewla heavy run [-wait 60m] -- <command>` | One heavy job (VM, emulator, release build) at a time |
-| `mewla heavy status` | Who holds the heavy lock, since when |
+| `mewla heavy run [-wait 60m] [-mem 6] -- <command>` | Run a heavy job (VM, emulator, Gradle/Xcode/release build, full multi-service gate) once the machine has room; several run at once |
+| `mewla heavy run -lock PATH -- <command>` | The same as a mutex on PATH: one job at a time for one device (a shared emulator lane), no admission by resources |
+| `mewla heavy status` | Running jobs (who, since when, CPU and memory now), waiting jobs with why, and the room left |
 | `mewla gc status [--all]` | What this Session holds and what Mewla collected |
 | `mewla gc why <pid / path>` | What holds it, or "not Mewla's" |
 | `mewla gc keep <path> --until 7d --why "<reason>"` | Keep scratch past the Session (30 days at most) |
 | `mewla gc release <path / id>`, `mewla gc restore <id>` | Trash it now or end a keep; put a trashed item back |
 | `mewla repo-map scan <folder / URL>`, `mewla repo-map render <map folder>` | Map a repository; draw its page |
+
+`mewla heavy` is for VMs, emulators, Gradle/Xcode/release builds and full
+multi-service gates. Unit tests, typecheck and lint never take it. A heavy job
+starts when the machine has room: memory available is at least the job's
+`-mem` (6 GiB by default) plus a 2 GiB reserve, and CPU and IO pressure are
+under the lines Mewla already calls strained (PSI on Linux; memory pressure and
+load per core on macOS). Several jobs run at once; after one starts, the next
+waits 20 seconds so its footprint shows first. A job that waits says once why
+("memory 3.1 GiB free, needs 8") and who uses the room, and `mewla heavy status`
+lists the running and waiting jobs. Give `-lock PATH` only for one device a job
+needs alone, such as a shared emulator lane: jobs naming the same path run one
+at a time. `-wait 0` refuses at once with exit code 75 when there is no room.
 
 See [Usage and resources](usage-and-resources.md#resources),
 [Repo map](repo-map.md).

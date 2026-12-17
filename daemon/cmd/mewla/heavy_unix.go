@@ -35,3 +35,12 @@ func (l *heavyLock) try() (bool, error) {
 func (l *heavyLock) unlock() { _ = unix.Flock(int(l.file.Fd()), unix.LOCK_UN) }
 
 func (l *heavyLock) Close() error { return l.file.Close() }
+
+// write replaces the lock file's content with raw.
+func (l *heavyLock) write(raw []byte) error {
+	if err := l.file.Truncate(0); err != nil {
+		return err
+	}
+	_, err := l.file.WriteAt(raw, 0)
+	return err
+}

@@ -7,7 +7,7 @@
 # the snapshot `ready`. UI changes reach it by hot reload (an `nsh dev --release` server on this host), a Kotlin
 # change by `phone.sh install` (incremental Gradle, no clean build). Its own lock ($MEWLA_LANE_HOME/emulator.lock)
 # allows one lane emulator at a time while it runs (a `timeout` caps that), and `up` refuses to start when less than
-# 8 GiB of memory is available. The heavy lock is not taken by the emulator; only the Gradle build of `install` takes it.
+# 8 GiB of memory is available. The emulator is not a `mewla heavy` job; only the Gradle build of `install` goes through it.
 #
 #   phone.sh up          boot from the snapshot (refuses below 8 GiB of free memory or when one is running), start the test daemon and the dev server
 #   phone.sh reset       the app stopped and started again: Brain open, connected (about 4 s). Not restored: what the app and the
@@ -290,9 +290,13 @@ open_with() {
 }
 
 install_app() {
+  # The build is a heavy job: `mewla heavy run` starts it when the machine has room (several run at once); without a
+  # mewla on PATH, the shared lock file serializes it as before.
+  local heavy=(flock -w 3600 "$heavy_lock") mewla_bin
+  if mewla_bin="$(type -P mewla)"; then heavy=("$mewla_bin" heavy run -wait 60m --); fi
   # Incremental: Gradle's own up-to-date checks; never `clean`. --no-daemon and a memory cap: the host is shared.
   (cd "$client/android" && JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/java-17-openjdk}" NSH_HOME="$nsh_home" PATH="$nsh_home/bin:$PATH" \
-    flock -w 3600 "$heavy_lock" systemd-run --user --scope -q -p MemoryMax=6G -p CPUQuota=800% \
+    "${heavy[@]}" systemd-run --user --scope -q -p MemoryMax=6G -p CPUQuota=800% \
     ./gradlew --no-daemon -q assemblePreviewDebug -Pmewla.abis=x86_64) >&2
   [[ -f "$apk" ]] || die "no APK at $apk"
 }

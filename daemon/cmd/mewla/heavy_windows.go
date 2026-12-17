@@ -13,3 +13,4 @@ func openHeavyLock(string) (*heavyLock, error) {
 func (l *heavyLock) try() (bool, error) { return false, nil }
 func (l *heavyLock) unlock()            {}
 func (l *heavyLock) Close() error       { return nil }
+func (l *heavyLock) write([]byte) error { return nil }

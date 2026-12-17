@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/daoleno/mewla/daemon/watcher"
 )
 
 // heavyLockHolder finds the process whose flock holds path, in /proc/locks,
@@ -88,4 +90,80 @@ func processStart(pid int) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+// readHeavyMachine reads memory and pressure straight from /proc: a heavy job
+// must start while the daemon reloads, so it never asks the daemon.
+func readHeavyMachine() heavyMachine {
+	m := heavyMachine{}
+	raw, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return m
+	}
+	var haveAvail bool
+	for _, line := range strings.Split(string(raw), "\n") {
+		name, rest, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		kb, err := strconv.ParseUint(strings.TrimSuffix(strings.TrimSpace(rest), " kB"), 10, 64)
+		if err != nil {
+			continue
+		}
+		switch name {
+		case "MemTotal":
+			m.TotalBytes = kb << 10
+		case "MemAvailable":
+			m.AvailBytes, haveAvail = kb<<10, true
+		}
+	}
+	m.Known = haveAvail && m.TotalBytes > 0
+	var psi watcher.PressureSnapshot
+	var have int
+	for name, into := range map[string]*watcher.PressureResource{"cpu": &psi.CPU, "memory": &psi.Memory, "io": &psi.IO} {
+		if raw, err := os.ReadFile("/proc/pressure/" + name); err == nil {
+			*into = watcher.ParsePSI(string(raw))
+			have++
+		}
+	}
+	if have > 0 {
+		m.Busy, m.Load = heavyPressureReadings(psi)
+	}
+	return m
+}
+
+// heavyProcTable lists every process with its parent, resident memory and the
+// CPU time it has used so far.
+func heavyProcTable() []heavyProc {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil
+	}
+	page := uint64(os.Getpagesize())
+	var rows []heavyProc
+	for _, entry := range entries {
+		pid, err := strconv.Atoi(entry.Name())
+		if err != nil {
+			continue
+		}
+		raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+		if err != nil {
+			continue
+		}
+		text := string(raw)
+		end := strings.LastIndexByte(text, ')')
+		if end < 0 {
+			continue
+		}
+		f := strings.Fields(text[end+1:])
+		if len(f) < 22 {
+			continue
+		}
+		ppid, _ := strconv.Atoi(f[1])
+		utime, _ := strconv.ParseFloat(f[11], 64)
+		stime, _ := strconv.ParseFloat(f[12], 64)
+		pages, _ := strconv.ParseUint(f[21], 10, 64)
+		rows = append(rows, heavyProc{PID: pid, PPID: ppid, RSS: pages * page, CPUSeconds: (utime + stime) / 100})
+	}
+	return rows
 }
