@@ -233,30 +233,47 @@ export function StatGrid(props: { testID?: string; children?: JSX.Element }) {
   return <View testID={props.testID} class="mt-3 flex-row flex-wrap gap-3">{props.children}</View>;
 }
 
-/** A ranked row (SPEC §15 Metrics): a glyph, the name over its second line, a 72 pt bar of its share, the value. */
+/** A ranked row (SPEC §15 Metrics): a glyph, the name over its second line, a bar of its share, the value; the bar and the value under the text on a phone. */
 export function RankedRow(props: { title: string; subtitle?: string; subtitleOneLine?: boolean; share: number; value: string; icon?: IconName; lead?: Lead; tone?: ColorName; leading?: JSX.Element; testID?: string; accessibilityLabel?: string; accessibilityHint?: string; onPress?: () => void }) {
+  // A row narrower than RANKED_INLINE (a phone, a narrow pane) gives the text the whole width: the name on one line, the
+  // detail on one line, and under them the meter, as wide as the text, with the figure at its end. Wider, the meter and the
+  // figure sit beside the text. It reads its own width, not the platform: a phone held wide and a narrow Mac pane both fit.
+  const width = signal(0);
+  const stacked = () => width() < RANKED_INLINE;
   return (
-    <Row
-      testID={props.testID}
-      icon={props.icon}
-      lead={props.lead}
-      leading={props.leading}
-      title={props.title}
-      subtitle={props.subtitle}
-      subtitleOneLine={props.subtitleOneLine}
-      accessibilityLabel={props.accessibilityLabel}
-      accessibilityHint={props.accessibilityHint}
-      onPress={props.onPress}
-      chevron={Boolean(props.onPress)}
-      trailing={
-        <View class="flex-row items-center gap-3">
-          <View class="w-[72px]"><Meter share={props.share} tone={props.tone} /></View>
-          <Text class="min-w-[56px] text-right text-sub text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{props.value}</Text>
-        </View>
-      }
-    />
+    <View onLayout={({ bounds }) => width.set(bounds.size.width)}>
+      <Row
+        testID={props.testID}
+        icon={props.icon}
+        lead={props.lead}
+        leading={props.leading}
+        title={props.title}
+        titleOneLine={stacked()}
+        subtitle={props.subtitle}
+        subtitleOneLine={props.subtitleOneLine || stacked()}
+        accessibilityLabel={props.accessibilityLabel}
+        accessibilityHint={props.accessibilityHint}
+        onPress={props.onPress}
+        chevron={Boolean(props.onPress)}
+        below={stacked() ? (
+          <View testID="ranked-meter" class="mt-2 flex-row items-center gap-3">
+            <View class="min-w-0 flex-1"><Meter share={props.share} tone={props.tone} /></View>
+            <Text class="min-w-[56px] text-right text-sub text-muted-foreground" style={{ fontVariant: ["tabular-nums"], numberOfLines: 1 }}>{props.value}</Text>
+          </View>
+        ) : undefined}
+        trailing={stacked() ? undefined : (
+          <View class="flex-row items-center gap-3">
+            <View class="w-[72px]"><Meter share={props.share} tone={props.tone} /></View>
+            <Text class="min-w-[56px] text-right text-sub text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{props.value}</Text>
+          </View>
+        )}
+      />
+    </View>
   );
 }
+
+/** A ranked row's width from which the meter and the figure sit beside its text (a phone's row is about 360). */
+const RANKED_INLINE = 460;
 
 /**
  * A section label (caption, soft), one surface group of rows with inset hair dividers, an optional footnote.
@@ -292,6 +309,8 @@ export interface RowProps {
   subtitle?: string;
   /** The subtitle stays on one line (a commit's hash · author · age) instead of up to three. */
   subtitleOneLine?: boolean;
+  /** The title stays on one line, cut with an ellipsis (a model id, a tool name), instead of up to two. */
+  titleOneLine?: boolean;
   /** Under the text, inside its column (chips that must never push the text: a commit's refs). */
   below?: JSX.Element;
   /** The text column's own id (title, subtitle and `below`: it is as wide as the row less its chevron). */
@@ -356,7 +375,7 @@ export function Row(props: RowProps) {
     <View class={`${size.row} flex-row items-center ${stacks() ? "flex-wrap gap-y-2" : ""} ${props.lead ? "gap-3.5" : "gap-3"}`}>
       {props.leading ?? (<If when={props.lead} else={<If when={props.icon}>{(icon) => <Icon name={icon()} size={24} tone={props.destructive ? "ink" : "soft"} />}</If>}>{(leadValue) => <RowTile lead={leadValue()} />}</If>)}
       <View testID={props.textTestID} class="min-w-0 flex-1" style={stacks() ? { minWidth: longestWordWidth(props.title, size.inset === 16 ? 17 : 14, fontScale()) } : undefined}>
-        <Text class={props.destructive ? `${size.text} text-destructive` : props.mono ? "font-mono text-code" : size.text} style={props.titleTone === "warn" || props.titleTone === "error" ? { numberOfLines: 2, color: color(stateTextColor(props.titleTone)) } : { numberOfLines: 2 }}>{props.title}</Text>
+        <Text class={props.destructive ? `${size.text} text-destructive` : props.mono ? "font-mono text-code" : size.text} style={props.titleTone === "warn" || props.titleTone === "error" ? { numberOfLines: props.titleOneLine ? 1 : 2, color: color(stateTextColor(props.titleTone)) } : { numberOfLines: props.titleOneLine ? 1 : 2 }}>{props.title}</Text>
         <If when={props.subtitle}>{(subtitle) => <Text class={`mt-0.5 ${size.sub} text-muted-foreground ${props.subtitleOneLine ? "line-clamp-1" : "line-clamp-3"}`} style={props.subtitleTone ? { color: color(stateTextColor(props.subtitleTone)) } : undefined}>{subtitle()}</Text>}</If>
         {props.below ?? null}
       </View>

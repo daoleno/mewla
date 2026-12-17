@@ -33,6 +33,10 @@ export function formatAvailable(value: number, known: boolean | undefined, forma
 }
 
 export const formatAvailableCost = (cost: number, known?: boolean) => formatAvailable(cost, known, formatCost);
+/** A list row's cost: "No price" for what has none to read (a model the price list lacks), never a bare dash. */
+export function formatRowCost(cost: number, known?: boolean): string {
+  return known === false && cost === 0 ? "No price" : formatAvailableCost(cost, known);
+}
 export const formatAvailableTokens = (tokens: number, known?: boolean) => formatAvailable(tokens, known, formatTokens);
 
 /** The price's provenance in a word; older computers reported estimates only. */

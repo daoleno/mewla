@@ -1078,6 +1078,19 @@ Time in its header, the busiest hour named in an ink pill over it. One column
 at every width: the page column is 680. A daemon without the insight keeps the
 old page (Sessions tile, per-folder projects).
 
+A ranked row (Models, Projects, Where it went, Skills, Tools: `RankedRow`) reads
+its own width (owner 12-18, 363 points: a model id broke letter by letter into
+two lines and its details into three between a fixed bar and the amount).
+Under 460 it gives the text the whole width: the name on one line, cut with an
+ellipsis, the detail on one line, and under them the meter as wide as the text
+with the amount at its end, the chevron at the row's right. From 460 (the
+wide layout's 680 column) the meter and the amount sit beside the text as
+before. It is a layout, not a wrap the platform decides: NSH's native layout
+did not wrap the old row's trailing under the title where Chrome did
+(`Stats.test.tsx`, "ranked rows on a phone", measures the name's frame at 363
+points and at text 1.3). A model the price list lacks reads "No price", never a
+bare dash: its tokens and sessions still count, its cost is not known.
+
 **Resources** answers "what is using my machine, and is anything wrong". It
 leads with the pressure state (mark and word) and its freshness, never the
 server's name; threshold signals follow, then four compact tiles (label and

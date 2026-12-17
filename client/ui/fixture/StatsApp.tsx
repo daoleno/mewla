@@ -52,6 +52,8 @@ function insight(scale: number) {
   };
 }
 
+const model = (name: string, id: string, provider: string, cost: number, tokens: number, sessions: number) => ({ name, id, provider, cost, costKnown: true, costProvenance: "estimated", totalTokens: Math.round(tokens), inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheRead: 0, cacheCreate: 0, sessions: Math.round(sessions) });
+
 function range(days: number) {
   const scale = days / 14;
   const cells = Array.from({ length: days }, (_, i) => {
@@ -63,11 +65,19 @@ function range(days: number) {
     cost, costKnown: true, costProvenance: "estimated", totalTokens: Math.round(cost * 3_100_000), totalTokensKnown: true, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheRead: 0, cacheCreate: 0,
     sessions: Math.round(260 * scale),
     models: [
-      { name: "Claude Opus 5.5", id: "claude-opus-5-5", provider: "anthropic", cost: cost * 0.84, costKnown: true, costProvenance: "estimated", totalTokens: Math.round(cost * 2_500_000), inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheRead: 0, cacheCreate: 0, sessions: Math.round(150 * scale) },
-      { name: "Claude Sonnet 5.5", id: "claude-sonnet-5-5", provider: "anthropic", cost: cost * 0.11, costKnown: true, costProvenance: "estimated", totalTokens: Math.round(cost * 500_000), inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheRead: 0, cacheCreate: 0, sessions: Math.round(80 * scale) },
-      { name: "gpt-6-sol", id: "gpt-6-sol", provider: "openai", cost: cost * 0.05, costKnown: true, costProvenance: "estimated", totalTokens: Math.round(cost * 100_000), inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheRead: 0, cacheCreate: 0, sessions: Math.round(30 * scale) },
+      model("Claude Opus 5.5", "claude-opus-5-5", "anthropic", cost * 0.84, cost * 2_500_000, 150 * scale),
+      model("Claude Sonnet 5.5", "claude-sonnet-5-5-20261001", "anthropic", cost * 0.11, cost * 500_000, 80 * scale),
+      model("gpt-6.3-astra", "gpt-6.3-astra", "openai", cost * 0.05, cost * 120_000, 30 * scale),
+      // A model with no price list entry: tokens and sessions are known, its cost is not.
+      { name: "gemini-4-neon-flash-preview", id: "gemini-4-neon-flash-preview", provider: "google", cost: 0, costKnown: false, totalTokens: Math.round(cost * 90_000), inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheRead: 0, cacheCreate: 0, sessions: Math.round(20 * scale) },
     ],
-    projects: [], skills: [], tools: [{ name: "Bash", calls: Math.round(4_000 * scale) }, { name: "Read", calls: Math.round(3_100 * scale) }],
+    projects: [],
+    skills: [
+      { name: "frontend-design", calls: Math.round(41 * scale), projects: ["Kite", "Lark"] },
+      { name: "plugin-dev:plugin-structure", calls: Math.round(23 * scale), projects: ["Atlas data", "Kite", "Lark", "Ops"] },
+      { name: "review", calls: Math.round(9 * scale), projects: [] },
+    ],
+    tools: [{ name: "Bash", calls: Math.round(4_000 * scale) }, { name: "Read", calls: Math.round(3_100 * scale) }, { name: "mcp__plugin_context7_context7__query-docs", calls: Math.round(210 * scale) }],
     days: cells,
     insight: insight(scale),
   };
@@ -82,3 +92,4 @@ const daemon = new FakeDaemon({
   },
 });
 installPlatform({ ...platform(), openSocket: () => daemon.open() });
+

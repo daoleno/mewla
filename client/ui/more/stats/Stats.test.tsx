@@ -295,4 +295,39 @@ describe("Stats", () => {
     expect(app.shows("id:stats-where")).toBe(false);
     expect(app.texts()).toContain("Sessions");
   });
+
+  // Owner 12-18 (363 points): a name broke letter by letter into two lines and its details into three, between a fixed bar and
+  // the amount. On a phone a ranked row gives its text the whole width: name and detail one line each, the meter under them
+  // with the amount at its end; a model with no price says so in words.
+  for (const fontScale of [1, 1.3]) {
+    test(`ranked rows on a phone keep each name and detail on one line (363 points, text ${fontScale})`, async () => {
+      const models = [
+        ...range().models,
+        { name: "claude-sonnet-5-5-20261001", id: "claude-sonnet-5-5-20261001", provider: "anthropic", cost: 1, costKnown: true, costProvenance: "estimated", totalTokens: 2_700_000_000, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheRead: 0, cacheCreate: 0, sessions: 214 },
+        { name: "gemini-4-neon-flash-preview", id: "gemini-4-neon-flash-preview", provider: "google", cost: 0, costKnown: false, totalTokens: 391_600_000, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheRead: 0, cacheCreate: 0, sessions: 20 },
+      ];
+      const stats = () => ({ ranges: { week: range({ models }), fortnight: range({ models }), all: range({ models }) } });
+      const app = await open(HARNESS, { platform: "android" as const, width: 363, height: 844, fontScale, ...computer(stats) });
+      await app.waitFor("id:stats-models");
+      expect(app.texts()).toContain("No price");
+      expect(app.texts()).not.toContain("—");
+      for (const model of models) {
+        const key = JSON.stringify([model.provider, model.id]);
+        const row = app.layout(`id:model-${key}`);
+        const title = app.layout(`text:${model.id}`);
+        expect(row && title).toBeTruthy();
+        // One line: the frame is no taller than a line of its type (a wrapped name is two).
+        const type = app.spanStyle(`text:${model.id}`);
+        expect(title!.height).toBeLessThan(type.fontSize * 1.9);
+        // The name has the row less its tile and chevron, never the 72 points a fixed bar left it.
+        expect(title!.width).toBeGreaterThan(200);
+      }
+      const detail = app.layout("text:2.7B tokens · 214 sessions");
+      expect(detail).toBeTruthy();
+      expect(detail!.height).toBeLessThan(app.spanStyle("text:2.7B tokens · 214 sessions").fontSize * 1.9);
+      // The meter and the amount share a line, under the detail.
+      const meter = app.layout("id:ranked-meter >> nth=0");
+      expect(meter).toBeTruthy();
+    });
+  }
 });

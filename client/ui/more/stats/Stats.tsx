@@ -15,6 +15,7 @@ import {
   emptyRangeTitle,
   formatAvailableCost,
   formatAvailableTokens,
+  formatRowCost,
   modelFacts,
   modelNotes,
   pricingLine,
@@ -280,7 +281,7 @@ function Models(props: { data: RangeData; pricing?: PricingStatus; nav: PageNav 
               title={statsModelHeading(m, models())}
               subtitle={rowActivitySummary(m)}
               share={activityValue(m, usesTokens()) / max()}
-              value={`${costEstimateMark(m.cost, m.costKnown, m.costProvenance)}${formatAvailableCost(m.cost, m.costKnown)}`}
+              value={`${costEstimateMark(m.cost, m.costKnown, m.costProvenance)}${formatRowCost(m.cost, m.costKnown)}`}
               accessibilityLabel={modelAccessibilityLabel(m)}
               accessibilityHint={MODEL_ROW_HINT}
               onPress={() => props.nav.push({ name: "stats-model", model: m, pricing: props.pricing })}
@@ -300,7 +301,7 @@ function Projects(props: { data: RangeData }) {
     <>
       <If when={!(projects().length === 0)}><Section title="Projects" testID="stats-projects">
           {shown("projects", projects()).map((p) => (
-            <RankedRow lead={tile("folder")} tone="meter" title={p.name} subtitle={`${rowActivitySummary(p)} · ${costSourceLabel(p.costProvenance)}`} share={activityValue(p, usesTokens()) / max()} value={formatAvailableCost(p.cost, p.costKnown)} />
+            <RankedRow lead={tile("folder")} tone="meter" title={p.name} subtitle={`${rowActivitySummary(p)} · ${costSourceLabel(p.costProvenance)}`} share={activityValue(p, usesTokens()) / max()} value={formatRowCost(p.cost, p.costKnown)} />
           ))}
           <If when={projects().length > MAX_LIST_ITEMS}><ShowMore hidden={projects().length - MAX_LIST_ITEMS} expanded={expanded().has("projects")} onToggle={() => toggle("projects")} /></If>
         </Section></If>

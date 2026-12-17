@@ -10,6 +10,7 @@ import {
   chartValue,
   emptyRangeTitle,
   formatAvailableCost,
+  formatRowCost,
   formatAvailableTokens,
   formatCost,
   formatTokens,
@@ -44,6 +45,10 @@ describe("Stats numbers", () => {
     expect(formatAvailableCost(3, false)).toBe("$3.00+");
     expect(formatAvailableCost(0, false)).toBe("—");
     expect(formatAvailableCost(0, undefined)).toBe("$0.00");
+    // A list row says what the dash means: the model has no price, tokens and sessions still count.
+    expect(formatRowCost(0, false)).toBe("No price");
+    expect(formatRowCost(3, false)).toBe("$3.00+");
+    expect(formatRowCost(3, true)).toBe("$3.00");
     expect(formatAvailableTokens(12_000, false)).toBe("12K+");
     expect(rowActivitySummary({ totalTokens: 0, totalTokensKnown: false, sessions: 1 })).toBe("1 session");
     expect(rowActivitySummary({ totalTokens: 1_200_000, sessions: 3 })).toBe("1.2M tokens · 3 sessions");
