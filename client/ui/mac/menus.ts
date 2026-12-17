@@ -7,7 +7,7 @@ import { ENLARGE_KEY, paneKey, paneToggleLabel } from "../../core/shell/panes";
 import { leftShown } from "../shell/layout";
 import { paneState, togglePane } from "../shell/panes";
 import { besideShown, enlargeInspector, inspectorEnlarged, restoreInspector } from "../shell/nav";
-import { openMacSettings } from "./MacSettings";
+import { openSettings } from "./settingsPlace";
 import { openPairPhone } from "./PairPhone";
 import { offerShortcutOnce } from "./QuickChatShortcut";
 import { detachPerch, openPerch } from "./Perch";
@@ -26,7 +26,7 @@ export function startMacMenus(perchShortcut: () => string | null): void {
         submenu: [
           { role: "about" },
           { type: "separator" },
-          { label: "Settings…", shortcut: "mod+,", onSelect: openMacSettings },
+          { label: "Settings…", shortcut: "mod+,", onSelect: openSettings },
           { type: "separator" },
           { role: "hide" },
           { role: "hideOthers" },

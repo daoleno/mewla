@@ -210,7 +210,7 @@ network. The computer only connects outward: no port, VPN or domain. The first
 - `mewla address list` and `mewla doctor` show the address, the relay
   connection and the certificate.
 
-Friends (**Settings › Labs**) signs the computer in to the same account
+Friends (**Settings › General › Friends**) signs the computer in to the same account
 without turning remote access on. While Friends is on, `mewla login` turns
 remote access on without a second sign-in, and `mewla logout` turns it off but
 keeps the account signed in.

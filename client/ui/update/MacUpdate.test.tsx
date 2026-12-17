@@ -51,12 +51,11 @@ describe("Mewla for Mac's own update", () => {
 
   test("Settings › version: Check for updates, busy while it looks, Up to date, the download, Restart to update, Try again with why", async () => {
     const app = await open(APP, setup({ kind: "current" }, { settings: true }));
-    await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 15_000 });
-    const row = "id:mac-settings >> id:mac-settings-version";
+    const row = "id:mac-settings-version";
     await app.waitFor(`${row} >> id:mac-settings-update`, { timeout: 10_000 });
     expect(app.shows(`${row} >> text:Check for updates`)).toBe(true);
     expect(app.shows(`${row} >> text:Up to date`)).toBe(true);
-    await app.press("id:mac-settings >> id:mac-settings-update");
+    await app.press("id:mac-settings-update");
     await app.waitUntil(() => pressed(app) === 1, { timeout: 5_000 });
 
     await app.host.send("app.appUpdate", { kind: "checking" });
@@ -70,7 +69,7 @@ describe("Mewla for Mac's own update", () => {
     await app.host.send("app.appUpdate", { kind: "ready", update, fileName: "" });
     await app.waitFor(`${row} >> text:Restart to update`, { timeout: 5_000 });
     expect(app.shows(`${row} >> text:0.4.18 ready`)).toBe(true);
-    await app.press("id:mac-settings >> id:mac-settings-update");
+    await app.press("id:mac-settings-update");
     await app.waitUntil(() => pressed(app) === 2, { timeout: 5_000 });
 
     await app.host.send("app.appUpdate", { kind: "failed", update, message: "Mewla 0.4.18 did not start; still on 0.4.17" });

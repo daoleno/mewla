@@ -13,7 +13,7 @@ import { goHome, openPage, shown } from "./nav";
  * Mewla for Mac's places (owner 12-16, the Mac redesign's option 1): Brain, All Sessions, Calendar, Screen and Settings
  * have one home each, the dock under the left pane and the foot of the rail when the pane is folded, never behind the
  * cat. Settings is the computer page, the cat's (owner 12-17: the button a desktop person sees goes where the cat
- * does, the page with Computers, whichever computer is in use); its own Settings row opens the ⌘, window. A place's
+ * does, the page with Computers, whichever computer is in use); its Settings row opens the one Settings, where ⌘, goes too. A place's
  * button has the pressed well while its page is the one shown.
  */
 type Place = { key: string; icon: IconName; label: string; open: () => void };

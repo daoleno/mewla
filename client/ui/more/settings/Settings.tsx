@@ -16,6 +16,8 @@ import { appUpdateWaiting } from "../../update/update";
 import { chooseUsage, followUsage, usageLockedText, usageState } from "./usage";
 import { computerAgentUse } from "../../computer/state";
 import { offCount } from "../../../core/permissions/items";
+import { isMacApp } from "../../mac/local";
+import { MacConnectionsSection, MacGeneralRows, MacVersionRow, MacWatchRow } from "../../mac/MacSettingsRows";
 
 /** The appearance this phone chose: the system's, or always light or dark. */
 export type Appearance = "system" | "light" | "dark";
@@ -65,7 +67,8 @@ export const SUPPORT_URL = "https://mewla.ai/support/";
 
 /**
  * Settings: what this phone decides and what this app connects to, then About. The computers
- * (which one is in use, pairing, each one's details) are on the cat's computer page.
+ * (which one is in use, pairing, each one's details) are on the cat's computer page. The one Settings on every
+ * device: Mewla for Mac adds its own rows to these groups (mac/MacSettingsRows.tsx) and has no window of its own.
  */
 export function Settings(props: { nav: PageNav }) {
   const depth = untracked(() => {
@@ -105,9 +108,11 @@ export function Settings(props: { nav: PageNav }) {
           chevron
           onPress={() => props.nav.push({ name: "settings-providers" })}
         />
+        <If when={isMacApp()}><MacWatchRow /></If>
       </Section>
 
       <Section title="General" testID="settings-general">
+        <If when={isMacApp()}><MacGeneralRows /></If>
         <Row lead={tile("contrast")} title="Appearance" trailing={<Segmented<Appearance> testID="appearance" accessibilityLabel="Appearance" fit
           options={[{ key: "system", label: "Auto" }, { key: "light", label: "Light" }, { key: "dark", label: "Dark" }]} value={appearance()} onChange={chooseAppearance} />} />
         <Row testID="settings-pet" lead={{ kind: "art", src: pet().art.portrait }} title="Pet" value={pet().name} chevron onPress={() => props.nav.push({ name: "settings-pet" })} />
@@ -126,6 +131,8 @@ export function Settings(props: { nav: PageNav }) {
         <Row testID="settings-friends" lead={tile("people")} title="Friends" value={friendsEnabled() ? "On" : "Off"} chevron onPress={() => props.nav.push({ name: "settings-friends" })} />
       </Section>
 
+      <If when={isMacApp()}><MacConnectionsSection /></If>
+
       {/* Usage counts: the current computer holds the switch, for itself and its phones; an older Mewla has none. */}
       <Section title="Privacy" testID="settings-privacy">
         <If when={usageState().enabled !== null}><SwitchRow
@@ -143,8 +150,11 @@ export function Settings(props: { nav: PageNav }) {
 
       {/* This app's version, its update right under it (owner 12-17: the update is About's, never a card of its own). */}
       <Section title="About" testID="settings-about">
-        <Row lead={tile("info")} title="Mewla" value={`Version ${manifest.version}`} accessibilityLabel={`Mewla, Version ${manifest.version}`} />
-        <AboutUpdateRow />
+        {/* Mewla for Mac: its version and its update in one row (update/desktopUpdate). */}
+        <If when={isMacApp()} else={<>
+          <Row lead={tile("info")} title="Mewla" value={`Version ${manifest.version}`} accessibilityLabel={`Mewla, Version ${manifest.version}`} />
+          <AboutUpdateRow />
+        </>}><MacVersionRow /></If>
         <MovedRow />
         <Row testID="settings-whats-new" lead={tile("bulb")} title="What's new" chevron onPress={() => openWhatsNew()} />
         <Row lead={tile("help")} title="Support" chevron onPress={() => void openUrl(SUPPORT_URL)} />

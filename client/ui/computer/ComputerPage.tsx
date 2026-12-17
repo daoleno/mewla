@@ -35,7 +35,6 @@ import { goHome, nav } from "../shell/nav";
 import { wide } from "../shell/layout";
 import { isMacApp, isThisMac, joinLocalDaemon, localProblem, thisMacChosen, thisMacName } from "../mac/local";
 import { thisMacComputerWords, thisMacSays, waitingComputers } from "../../core/mac/thisMac";
-import { openMacSettings } from "../mac/MacSettings";
 import { openPairPhone } from "../mac/PairPhone";
 import { appUpdateWaiting } from "../update/update";
 import { computerAgentUse, computerOptionalUpdate, computerUpdate, fixRows, readComputer } from "./state";
@@ -490,7 +489,7 @@ export function ComputerPage(props: {
         {/* Every permission of this computer, in one place (Settings › Permissions): how many are off. */}
         <Row testID="computer-permissions" lead={tile("shield-check")} title="Permissions" value={permissionsValue()} chevron onPress={() => openPermissions()} />
         {/* This app's update waits there: the same ink dot as the cat's, until it is installed. */}
-        <Row testID="computer-settings" lead={tile("settings")} title="Settings" accessibilityLabel={appUpdateWaiting() ? "Settings, Update available" : "Settings"} chevron onPress={() => (isMacApp() ? openMacSettings() : props.nav.push({ name: "settings" }))}
+        <Row testID="computer-settings" lead={tile("settings")} title="Settings" accessibilityLabel={appUpdateWaiting() ? "Settings, Update available" : "Settings"} chevron onPress={() => props.nav.push({ name: "settings" })}
           trailing={<If when={appUpdateWaiting()}><View testID="computer-settings-update" class="size-2.5 rounded-full bg-primary" /></If>} />
       </Section>
       <View class="h-6" />

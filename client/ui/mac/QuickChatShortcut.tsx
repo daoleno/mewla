@@ -2,7 +2,6 @@ import { keymap, signal, Storage, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { GlobalShortcut, Window } from "nsh/desktop";
 import { heldBy, knownHolder, normalise, shortcutOf, takeShortcut, type HeardKey } from "../../core/mac/shortcut";
-import { macShortcut } from "./MacSettings";
 import { underItem } from "./Perch";
 
 /**
@@ -13,6 +12,9 @@ import { underItem } from "./Perch";
 const SHORTCUT_KEY = "mewla:mac:quick_chat_shortcut";
 const OFFERED_KEY = "mewla:mac:shortcut_offered";
 export const SHORTCUT_OFFER = "shortcut-offer";
+
+/** The perch's shortcut as the system gave it (mac.ts registers it), or null while another app holds it. */
+export const macShortcut = signal<string | null>(null);
 const OFFER = { width: 280, height: 134 };
 
 /** What the perch's shortcut does (mac.ts: toggles the perch). */

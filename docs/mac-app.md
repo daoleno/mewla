@@ -44,10 +44,11 @@ same buttons and **Ctrl+\\**, **Ctrl+Shift+\\** do the same.
 bar. If another app holds ⌥Space, Mewla uses **⇧⌘Space**. Record another key in
 **Settings → General → Quick chat**.
 
-### Screen in Quick Chat (Labs)
+### Screen in Quick Chat
 
-Turn it on in **Settings → Labs → Screen in Quick Chat**. It needs
-Accessibility and Screen Recording: while one is missing, Labs says
+Turn it on in **Settings → General → Screen in Quick Chat**; it is off until
+you do. It needs
+Accessibility and Screen Recording: while one is missing, General says
 "Needs Accessibility" (or what else is missing) with **Open**, and turning it
 on opens **Settings → Permissions** at that permission.
 
@@ -70,8 +71,13 @@ on opens **Settings → Permissions** at that permission.
 - **This Mac** is always one of the app's computers, with no pairing step. If
   its daemon is not running, This Mac says so and why. **Settings** at the
   foot of the left pane opens this page, as the cat does, whichever computer
-  is in use; its own **Settings** row (and ⌘,) opens the app's settings
-  window. The page has two groups, each with a **+ Pair** button beside its
+  is in use; its own **Settings** row opens Settings. There is one Settings
+  on the Mac, in the main window: ⌘, and **Settings…** in the Mewla menu and
+  the cat's menu open it too, over this page. Next to the groups every Mewla
+  has, it carries the Mac's own rows: **Start at login**, **Quick chat** and
+  **Screen in Quick Chat** in General, **Watch** in Agents, **Connections**
+  (where phones reach this Mac, and **Turn off LAN**) and the version with
+  **Check for updates** in About. The page has two groups, each with a **+ Pair** button beside its
   title:
   - **Phones and apps**: one row per phone, browser or other Mewla app, with
     when it was last active ("12 min ago"). A device paired again (the app
@@ -150,7 +156,7 @@ Settings, and in the **Permissions** row on the computer page.
 Elsewhere a line says what is off, with **Open**, which opens Permissions at
 that permission: **Needs fixing** on the computer page ("Screen recording,
 Accessibility and Chrome off"), Brain's card in the chat (**Not now** or
-**Open Permissions**), Screen, and Labs. Once it is done, the app goes back
+**Open Permissions**), Screen, and Screen in Quick Chat. Once it is done, the app goes back
 to where you were.
 
 **Allow** on this Mac's Permissions does this:

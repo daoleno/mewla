@@ -127,7 +127,7 @@ export function desktopUpdateButton(state: AppUpdateState): boolean {
 }
 
 /**
- * Settings' version row (MacSettings `MacVersionRow`): one control for every state of the update. `label` is the
+ * Settings' version row (mac/MacSettingsRows `MacVersionRow`): one control for every state of the update. `label` is the
  * button, `null` when the state has none (it is under way); `value` is the short state beside it; `detail` why it
  * failed; `progress` a download's share.
  */

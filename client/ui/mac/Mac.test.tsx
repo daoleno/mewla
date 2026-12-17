@@ -179,14 +179,14 @@ describe("Mewla for Mac", () => {
     expect(framesOf(app.host.posts(), "send_input")).toEqual([]);
   }, 30_000);
 
-  test("Settings › Labs: Screen in Quick Chat is off until turned on; on with a grant missing, Permissions opens at it, and Labs says what it needs", async () => {
+  test("Settings › General: Screen in Quick Chat is off until turned on; on with a grant missing, Permissions opens at it, and General says what it needs", async () => {
     let enabled = false;
     const status = { enabled: true, browser: { state: "ready", summary: "x" }, computer: { state: "permission", summary: "x", permissions: [
       { id: "screen_recording", state: "granted" }, { id: "accessibility", state: "off" }] } };
     const guides: unknown[] = [];
     const app = await open(APP, {
       platform: "macos", width: 1280, height: 800, storage: paired,
-      host: macHost({ settings: "labs" }, {}, { "app.permissionGuide": (data: unknown) => (guides.push(data), { step: "turn_on", listed: "off" }) }),
+      host: macHost({ settings: "general" }, {}, { "app.permissionGuide": (data: unknown) => (guides.push(data), { step: "turn_on", listed: "off" }) }),
       network: {
         "GET http://127.0.0.1:1/quick-screen": () => json({ enabled }),
         "POST http://127.0.0.1:1/quick-screen": (request: { body?: string | null }) => { enabled = (request.body ?? "").includes('"enabled":true'); return json({ enabled }); },
@@ -194,29 +194,30 @@ describe("Mewla for Mac", () => {
         "GET http://127.0.0.1:1/computers": () => json({ computers: [] }),
       },
     });
-    await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 15_000 });
-    await app.waitFor("id:mac-settings >> id:mac-labs-quick-screen", { timeout: 10_000 });
-    expect(app.shows("id:mac-settings >> id:mac-labs-needs")).toBe(false);
-    await app.press("id:mac-settings >> id:mac-labs-quick-screen");
+    // The one Settings, in the main window: no window of its own (owner 12-17).
+    await app.waitFor("id:settings-general >> id:mac-quick-screen", { timeout: 15_000 });
+    expect(app.window("mewla-settings").state()).toBe(null);
+    expect(app.shows("id:mac-quick-screen-needs")).toBe(false);
+    await app.press("id:mac-quick-screen");
     await app.waitUntil(() => enabled, { timeout: 5_000 });
     // Permissions, at Accessibility: its Allow is the person's press; nothing is guided by itself.
-    await app.waitFor("id:mac-settings >> id:permissions-accessibility-allow", { timeout: 8_000 });
+    await app.waitFor("id:permissions-accessibility-allow", { timeout: 8_000 });
     expect(guides).toEqual([]);
-    // Back in Labs: what it still needs, one line, and Open.
-    await app.press("id:mac-settings >> id:mac-settings-labs");
-    await app.waitFor("id:mac-settings >> id:mac-labs-needs >> text:Needs Accessibility", { timeout: 8_000 });
-    await app.press("id:mac-settings >> id:mac-labs-needs-open");
-    await app.waitFor("id:mac-settings >> id:permissions-accessibility-allow", { timeout: 8_000 });
+    // Back in Settings: what it still needs, one line, and Open.
+    await app.press("id:page-back");
+    await app.waitFor("id:mac-quick-screen-needs >> text:Needs Accessibility", { timeout: 8_000 });
+    await app.press("id:mac-quick-screen-open");
+    await app.waitFor("id:permissions-accessibility-allow", { timeout: 8_000 });
   }, 30_000);
 
-  test("Settings › Labs: Friends has its switch and settings on the Mac, the computer's own state", async () => {
+  test("Settings › Friends: its switch and settings on the Mac, the computer's own state", async () => {
     const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const me = { id: "u-me", handle: "me", handle_changed: false, agent_name: "Dango", pet_id: "p05", bio: "", auto_post: false, daily_cap: 3, auto_today: 0, unread: 0 };
     let enabled = false;
     const ops: string[] = [];
     const status = () => ({ signed_in: true, account: "me@example.com", enabled, handle: "me", me: enabled ? me : undefined, drafts: [], max_drafts: 5 });
     const app = await open(APP, {
-      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "labs" }, {}, { "secure.get": () => null, "secure.set": () => {}, "secure.remove": () => {} }),
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "general" }, {}, { "secure.get": () => null, "secure.set": () => {}, "secure.remove": () => {} }),
       network: {
         "GET http://127.0.0.1:1/friends": () => json(status()),
         "POST http://127.0.0.1:1/friends": (request: { body?: string | null }) => {
@@ -230,16 +231,17 @@ describe("Mewla for Mac", () => {
         "GET http://127.0.0.1:1/agent-use": () => json({ enabled: true, browser: { state: "ready", summary: "x" }, computer: { state: "ready", summary: "x", permissions: [] } }),
       },
     });
-    await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 15_000 });
-    await app.waitFor("id:mac-settings >> id:friends-switch", { timeout: 10_000 });
-    expect(app.shows("id:mac-settings >> id:friends-auto-post")).toBe(false);
+    await app.waitFor("id:settings-friends", { timeout: 15_000 });
+    await app.press("id:settings-friends");
+    await app.waitFor("id:friends-switch", { timeout: 10_000 });
+    expect(app.shows("id:friends-auto-post")).toBe(false);
     // The Mac asks for the community rules as the phone does (more/friends/rules.ts).
     app.onDialog(() => "Agree");
-    await app.press("id:mac-settings >> id:friends-switch");
+    await app.press("id:friends-switch");
     await app.waitUntil(() => enabled, { timeout: 5_000 });
     expect(app.dialogs()[0].title).toBe("Friends community rules");
-    await app.waitFor("id:mac-settings >> id:friends-auto-post", { timeout: 8_000 });
-    expect(app.shows("id:mac-settings >> id:friends-delete")).toBe(true);
+    await app.waitFor("id:friends-auto-post", { timeout: 8_000 });
+    expect(app.shows("id:friends-delete")).toBe(true);
     expect(ops).toContain("enable");
 
     // The phone reads the same computer: its Settings says On.
@@ -416,25 +418,30 @@ describe("Mewla for Mac", () => {
     await app.waitFor("id:pair-phone-dialog >> id:pair-phone-qr", { timeout: 10_000 });
   }, 30_000);
 
-  test("Settings (This Mac's row, ⌘,) is a window of its own: General, then Privacy & access by the sidebar", async () => {
+  test("One Settings (owner 12-17): ⌘, and the gear's page's Settings row open the same page in the main window, with the Mac's own rows in its groups", async () => {
     const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({}) });
     await app.waitFor("id:composer", { timeout: 15_000 });
-    await app.keyboard.press("mod+5");
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:settings-general >> id:mac-settings-login", { timeout: 10_000 });
+    // No window of its own; the gear is the place in use (Settings stands on its page).
+    expect(app.window("mewla-settings").state()).toBe(null);
+    expect(app.shows("id:mac-place-settings >> id:selected-well")).toBe(true);
+    expect(app.shows("id:settings-general >> text:Quick chat")).toBe(true);
+    expect(app.shows("id:settings-general >> text:Appearance")).toBe(true);
+    expect(app.shows("id:settings-about >> id:mac-settings-version")).toBe(true);
+    // The phone's version rows are the Mac's one row here.
+    expect(app.shows("id:app-update")).toBe(false);
+    // Back is the gear's page, whose Settings row opens this page again.
+    await app.press("id:page-back");
     await app.waitFor("id:computer-settings", { timeout: 10_000 });
+    expect(app.shows("id:settings-general")).toBe(false);
     await app.press("id:computer-settings");
-    await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 10_000 });
-    const bounds = app.window("mewla-settings").state()!.bounds;
-    expect([bounds.size.width, bounds.size.height]).toEqual([720, 560]);
-    await app.waitFor("id:mac-settings >> id:mac-settings-login");
-    expect(app.shows("id:mac-settings >> id:mac-settings-version")).toBe(true);
-    expect(app.shows("id:mac-settings >> text:Appearance")).toBe(true);
-    await app.press("id:mac-settings >> id:mac-settings-permissions");
-    await app.waitFor("id:mac-settings >> id:permissions-agents");
-    expect(app.shows("id:mac-settings >> text:Agents can use this Mac")).toBe(true);
+    await app.waitFor("id:settings-general >> id:mac-settings-login", { timeout: 10_000 });
+    await app.press("id:settings-permissions");
+    await app.waitFor("id:permissions-agents", { timeout: 10_000 });
+    expect(app.shows("text:Agents can use this Mac")).toBe(true);
     // A static "Asks you first" row only explained: gone.
-    expect(app.shows("id:mac-settings >> text:Asks you first")).toBe(false);
-    // Paired devices live on This Mac, not here.
-    expect(app.shows("id:mac-settings >> id:this-mac-devices")).toBe(false);
+    expect(app.shows("text:Asks you first")).toBe(false);
   }, 30_000);
 
   // What Permissions says of Chrome (core/settings/computerModel chromeAccess): never a blank row.
@@ -452,8 +459,7 @@ describe("Mewla for Mac", () => {
       platform: "macos", width: 1280, height: 800, storage: paired, host: base,
       network: { "GET http://127.0.0.1:1/agent-use": () => json(status), ...(change ? { "POST http://127.0.0.1:1/agent-use": change } : {}) },
     });
-    await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 15_000 });
-    await app.waitFor("id:mac-settings >> id:permissions-chrome");
+    await app.waitFor("id:permissions-chrome", { timeout: 15_000 });
     return app;
   };
 
@@ -493,8 +499,7 @@ describe("Mewla for Mac", () => {
         },
       },
     });
-    await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 15_000 });
-    await app.waitFor("id:mac-settings >> id:permissions-chrome-fix", { timeout: 10_000 });
+    await app.waitFor("id:permissions-chrome-fix", { timeout: 15_000 });
     await app.press("id:permissions-chrome >> id:permissions-chrome-fix");
     await app.waitFor("id:permissions-chrome >> text:Getting ready…", { timeout: 5_000 });
     await app.setLifecycle("inactive");
@@ -521,11 +526,11 @@ describe("Mewla for Mac", () => {
       network: { "GET http://127.0.0.1:1/agent-use": () => json({ enabled: true, browser: { state: "ready", summary: "x" } }) },
     });
     await app.waitFor("id:composer", { timeout: 15_000 });
-    // From the menu bar's cat, Settings… on Privacy & access while another app stays in front.
+    // ⌘, then Permissions, while another app stays in front.
     await app.setLifecycle("inactive");
     await app.keyboard.press("mod+,");
-    await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 5_000 });
-    await app.press("id:mac-settings >> id:mac-settings-permissions");
+    await app.waitFor("id:settings-permissions", { timeout: 5_000 });
+    await app.press("id:settings-permissions");
     await app.waitFor("id:permissions-chrome >> text:Extension on", { timeout: 10_000 });
   }, 30_000);
 
@@ -558,7 +563,6 @@ describe("Mewla for Mac", () => {
         "POST http://127.0.0.1:1/agent-use": (request: { body?: string | null }) => { posts.push(request.body ?? ""); return json(status()); },
       },
     });
-    await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 15_000 });
     await app.waitFor("id:permissions-screen_recording >> id:permissions-screen_recording-state", { timeout: 10_000 });
     expect(app.shows("id:permissions-screen_recording >> text:Allowed")).toBe(true);
     // Removed from the list: Allow, which opens the panel for Accessibility and has the daemon follow it.
@@ -884,7 +888,7 @@ describe("Mewla for Mac", () => {
     expect(calls).toBe(2);
   }, 30_000);
 
-  test("Another computer in use, Screen recording off: Needs fixing's Open is its Permissions in the Settings window, whose Allow asks its daemon and says what is left there", async () => {
+  test("Another computer in use, Screen recording off: Needs fixing's Open is its Permissions in the main window, whose Allow asks its daemon and says what is left there", async () => {
     const guides: unknown[] = [];
     const posts: string[] = [];
     const status = { enabled: true, browser: { state: "ready", summary: "x" },
@@ -901,18 +905,17 @@ describe("Mewla for Mac", () => {
     });
     await app.waitFor("id:fix-permissions-button", { timeout: 15_000 });
     await app.press("id:fix-permissions-button");
-    // The computer in use's Permissions are the Settings window's, this Mac or not (DESIGN 2.4).
-    await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 10_000 });
-    await app.waitFor("id:mac-settings >> id:permissions-screen_recording-allow", { timeout: 10_000 });
+    // The computer in use's Permissions, this Mac or not, in the main window (owner 12-17: one Settings).
+    await app.waitFor("id:permissions-screen_recording-allow", { timeout: 10_000 });
     expect(app.texts()).toContain("Desk · in use");
-    await app.press("id:mac-settings >> id:permissions-screen_recording-allow");
+    await app.press("id:permissions-screen_recording-allow");
     await app.waitUntil(() => posts.some((body) => body.includes('"fix":"open_settings"')), { timeout: 5_000 });
     expect(JSON.parse(posts.find((body) => body.includes("open_settings"))!)).toEqual({ fix: "open_settings", permission: "screen_recording" });
     expect(guides).toEqual([]);
     await app.waitFor("text:On Desk, allow Mewla in macOS's prompt or turn it on in System Settings.", { timeout: 5_000 });
   }, 30_000);
 
-  test("Brain's card on this Mac: Open Permissions opens the Settings window at that grant, asks nothing of the card, and its Allow is the host's guide", async () => {
+  test("Brain's card on this Mac: Open Permissions opens Settings › Permissions at that grant, asks nothing of the card, and its Allow is the host's guide", async () => {
     const guides: unknown[] = [];
     const actions: string[] = [];
     const card = { id: "grant:screen_recording:1", seq: 2, kind: "status", role: "assistant", timestamp: "2026-11-21T02:00:02.000Z",
@@ -929,10 +932,9 @@ describe("Mewla for Mac", () => {
     });
     await app.waitFor("id:grant-request >> id:grant-request-permissions", { timeout: 15_000 });
     await app.press("id:grant-request >> id:grant-request-permissions");
-    await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 10_000 });
-    await app.waitFor("id:mac-settings >> id:permissions-screen_recording-allow", { timeout: 10_000 });
+    await app.waitFor("id:permissions-screen_recording-allow", { timeout: 10_000 });
     expect(guides).toEqual([]);
-    await app.press("id:mac-settings >> id:permissions-screen_recording-allow");
+    await app.press("id:permissions-screen_recording-allow");
     await app.waitUntil(() => guides.length === 1, { timeout: 5_000 });
     expect(guides).toEqual([{ permission: "screen_recording" }]);
     expect(actions).toEqual([]);
@@ -942,46 +944,42 @@ describe("Mewla for Mac", () => {
     let posted = "";
     const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const app = await open(APP, {
-      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "agents" }),
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "general" }),
       network: {
         "GET http://127.0.0.1:1/watch": json({ enabled: false }),
         "POST http://127.0.0.1:1/watch": (request: { body?: string | null }) => { posted = request.body ?? ""; return json({ enabled: true }); },
       },
     });
-    await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 15_000 });
-    await app.waitFor("id:mac-settings >> id:mac-access-watch", { timeout: 10_000 });
-    expect(app.shows("id:mac-settings >> text:Notice what changes in your projects")).toBe(true);
-    await app.press("id:mac-settings >> id:mac-access-watch");
+    await app.waitFor("id:mac-access-watch", { timeout: 10_000 });
+    expect(app.shows("text:Notice what changes in your projects")).toBe(true);
+    await app.press("id:mac-access-watch");
     await app.waitUntil(() => posted.includes('"enabled":true'), { timeout: 5_000 });
   }, 30_000);
 
   test("Settings › Agents: a daemon without Watch's switch shows no Watch group, not a dead row", async () => {
     const app = await open(APP, {
-      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "agents" }),
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "general" }),
       network: { "GET http://127.0.0.1:1/watch": { status: 404, headers: {}, body: "404 page not found" } },
     });
-    await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 15_000 });
-    await app.waitFor("id:mac-settings >> id:mac-settings-providers", { timeout: 10_000 });
+    await app.waitFor("id:settings-providers", { timeout: 10_000 });
     await app.wait(1_000);
-    expect(app.shows("id:mac-settings >> id:mac-access-watch")).toBe(false);
+    expect(app.shows("id:mac-access-watch")).toBe(false);
   }, 30_000);
 
-  test("Settings › General carries this app's update beside its version: Update to X, and the tap goes to the update", async () => {
+  test("Settings › About carries this app's update beside its version: Update to X, and the tap goes to the update", async () => {
     const update = { kind: "available", update: { version: "0.4.18", versionCode: 0, fileName: "", url: "", sha256: "", size: 0 } };
     const base = phoneHost({ brain, conversations: { "brain-host": [] } }, { "app.pairing": () => pairing, "app.appUpdatePressed": () => undefined });
     const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: { ...base, params: { ...base.params, devScript: { settings: "general" }, appUpdate: update } } });
-    await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 15_000 });
-    await app.waitFor("id:mac-settings >> id:mac-settings-update");
-    expect(app.shows("id:mac-settings >> text:Update to 0.4.18")).toBe(true);
-    await app.press("id:mac-settings >> id:mac-settings-update");
+    await app.waitFor("id:mac-settings-update");
+    expect(app.shows("text:Update to 0.4.18")).toBe(true);
+    await app.press("id:mac-settings-update");
     await app.waitUntil(() => app.host.posts().some((post) => post.name === "app.appUpdatePressed"), { timeout: 5_000 });
   }, 30_000);
 
-  test("Settings › General shows no update row while no update waits", async () => {
+  test("Settings › About shows no update button while no update waits", async () => {
     const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "general" }) });
-    await app.waitUntil(() => app.window("mewla-settings").state()?.visible === true, { timeout: 15_000 });
-    await app.waitFor("id:mac-settings >> id:mac-settings-version");
-    expect(app.shows("id:mac-settings >> id:mac-settings-update")).toBe(false);
+    await app.waitFor("id:mac-settings-version");
+    expect(app.shows("id:mac-settings-update")).toBe(false);
   }, 30_000);
 
   // The keystroke itself is core/mac/shortcut.test.ts's: the test keyboard reaches only the main window.

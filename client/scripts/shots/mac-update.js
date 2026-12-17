@@ -1,4 +1,4 @@
-// Mewla for Mac's Settings › General, the version row's one update control in each state (owner 12-17).
+// Mewla for Mac's Settings › About, the version row's one update control in each state (owner 12-17).
 // client/scripts/shots.sh --entry ui/fixture/MacUpdateShots.tsx scripts/shots/mac-update.js
 const update = { version: "0.4.88", versionCode: 0, fileName: "", url: "", sha256: "", size: 0 };
 const states = [

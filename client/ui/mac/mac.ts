@@ -23,8 +23,8 @@ import { isMacApp, isThisMac, joinLocalDaemon, localProblem, MAC_TITLE_BAR, show
 import { MENU_BAR_CLIPS, MENU_BAR_IMAGES } from "./menubarImages";
 import { startMacMenus } from "./menus";
 import { atLogin, readStartAtLogin, setStartAtLogin, toggleStartAtLogin } from "./login";
-import { macShortcut, openMacSettings, type MacSettingsPage } from "./MacSettings";
-import { offerShortcutOnce, openShortcutOffer, startQuickChatShortcut } from "./QuickChatShortcut";
+import { openSettings, openSettingsPage } from "./settingsPlace";
+import { macShortcut, offerShortcutOnce, openShortcutOffer, startQuickChatShortcut } from "./QuickChatShortcut";
 import { openPairPhone } from "./PairPhone";
 import { openPerch, PERCH, sendToBrain, togglePerch } from "./Perch";
 import { relayProof } from "./relayProof";
@@ -45,7 +45,7 @@ const perchShortcut = macShortcut;
 
 const LOGIN_DEFAULT_KEY = "mewla:mac:start_at_login_default";
 
-type MacParams = { release?: boolean; quickChatShortcut?: string; startHidden?: boolean; startInactive?: boolean; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: MacSettingsPage; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; close?: number; perchAt?: number; update?: boolean; grant?: "asked" | "not_now"; imageInput?: boolean; imageSession?: string; file?: string; fileSession?: string; relay?: string; allow?: "screen_recording" | "accessibility"; allowAfter?: number; bridge?: boolean } };
+type MacParams = { release?: boolean; quickChatShortcut?: string; startHidden?: boolean; startInactive?: boolean; devScript?: { perch?: boolean; quickSend?: string; pairPhone?: boolean; settings?: "general" | "permissions"; shortcutOffer?: boolean; terminal?: boolean; attach?: boolean; raise?: number; open?: "calendar" | "triggers" | "screen" | "computer"; trigger?: string; calendarDay?: number; calendarScene?: string; traySqueeze?: string; session?: string; size?: [number, number]; fullScreen?: boolean; minimize?: number; close?: number; perchAt?: number; update?: boolean; grant?: "asked" | "not_now"; imageInput?: boolean; imageSession?: string; file?: string; fileSession?: string; relay?: string; allow?: "screen_recording" | "accessibility"; allowAfter?: number; bridge?: boolean } };
 
 /** The menu bar cat's clip playing: the arc while Brain's turn runs, or a reaction once; its frame and its time. */
 type Playing = { clip: "arc" | MenuBarReaction; frame: number; ms: number };
@@ -243,7 +243,7 @@ export function startMac(): void {
         { label: "Quick chat", shortcut: perchShortcut() ?? undefined, onSelect: () => openPerch() },
         { type: "separator" as const },
         { label: "Pair a phone…", onSelect: () => void openPairPhone() },
-        { label: "Settings…", shortcut: "mod+,", onSelect: openMacSettings },
+        { label: "Settings…", shortcut: "mod+,", onSelect: openSettings },
         { type: "separator" as const },
         {
           label: "Start at login",
@@ -323,7 +323,7 @@ export function startMac(): void {
           // The dialog first: it brings the window forward, which would close an open perch (it closes on blur).
           if (script.pairPhone) openPairPhone();
           // Settings and the shortcut offer for the side-by-side captures (m-settings, m-access, m-shortcut).
-          if (script.settings) openMacSettings(script.settings);
+          if (script.settings) openSettingsPage(script.settings);
           if (script.shortcutOffer) openShortcutOffer();
           if (script.perch && !script.quickSend) togglePerch();
           // A page and the window's size for the captures beside w-cal, w-screen, w-mac, w-small and w-full.

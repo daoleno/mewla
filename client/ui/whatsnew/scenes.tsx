@@ -1753,6 +1753,46 @@ function DevicesOneRow() {
   );
 }
 
+/**
+ * Mewla for Mac's one Settings (0.4.88): ⌘, and the gear open the same page in the window, the Mac's own rows (Start
+ * at login, Quick chat) in its General group, the version with its update under About.
+ */
+function SettingsOnePlace() {
+  const key = loop([{ offset: 0, scale: 1 }, { offset: 0.14, scale: 1 }, { offset: 0.18, scale: 0.9 }, { offset: 0.22, scale: 1 }, { offset: 1, scale: 1 }]);
+  const page = loop(appear(0.24, 4));
+  const group = (label: string, rows: JSX.Element) => (
+    <View class="gap-1">
+      <Text class="px-1 text-[9px] font-semibold text-muted-foreground">{label}</Text>
+      <View class="rounded-[8px] bg-card">{rows}</View>
+    </View>
+  );
+  const row = (icon: IconName, width: number, trailing: JSX.Element) => (
+    <View class="h-[20px] flex-row items-center gap-1.5 px-1.5">
+      <View class="size-[13px] items-center justify-center rounded-[4px] bg-muted"><Icon name={icon} size={8} tone="ink" /></View>
+      <View class="flex-1"><Line width={width} /></View>
+      {trailing}
+    </View>
+  );
+  return (
+    <View class="relative h-[150px] w-[264px] flex-row items-start gap-2">
+      <View class="mt-1 items-center gap-2">
+        <View class="flex-row items-center rounded-[8px] bg-card px-2 py-1" style={key}>
+          <Text class="text-[12px] font-semibold text-foreground">⌘ ,</Text>
+        </View>
+        <View class="size-[24px] items-center justify-center rounded-[6px] bg-primary"><Icon name="settings" size={13} tone="canvas" /></View>
+      </View>
+      <View class="flex-1 gap-1.5 rounded-[10px] border border-border bg-background p-2" style={page}>
+        <Text class="text-[12px] font-bold text-foreground">Settings</Text>
+        {group("General", <>
+          {row("power", 46, <View class="h-[9px] w-[16px] rounded-full bg-primary" />)}
+          {row("keyboard", 38, <Text class="text-[9px] text-muted-foreground">⌥ Space</Text>)}
+        </>)}
+        {group("About", row("info", 52, <View class="rounded-full bg-muted px-1.5 py-[1px]"><Text class="text-[8px] font-semibold text-foreground">Check</Text></View>))}
+      </View>
+    </View>
+  );
+}
+
 const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "chat-card": ChatCard,
   "update-restart": UpdateRestart,
@@ -1799,6 +1839,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "mac-settings": MacSettings,
   "side-swipe": SideSwipe,
   "devices-one-row": DevicesOneRow,
+  "settings-one-place": SettingsOnePlace,
 };
 
 /** Whether this app draws the scene (release notes name one; a test holds every bundled name to this). */

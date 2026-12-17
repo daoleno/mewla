@@ -4,18 +4,17 @@ import {
   sleep, whileHeld, type Mac, type Macs, type Perm,
 } from "./macGuide";
 
-// Settings › Permissions' Allow and Restart Mewla on Mewla for Mac (its Settings window, for the computer in use),
+// Settings › Permissions' Allow and Restart Mewla on Mewla for Mac (the one Settings, for the computer in use),
 // against the host's guide with ids (a guide is read by its id, closed, given) and each Mac's daemon. Every case
 // presses the app; what the person does in macOS is played in macGuide.ts. A late answer is the one its request got,
 // delivered after the person moved on: it must not close or end the guide in progress, must not do what the earlier
 // press would have done, and must not land on another computer.
 
 const PAGE = "id:computer-page";
-const WIN = "id:mac-settings";
-const PERMS = `${WIN} >> id:permissions`;
-const allowOf = (p: Perm) => `${WIN} >> id:permissions-${p}-allow`;
-const restartOf = (p: Perm) => `${WIN} >> id:permissions-${p}-restart`;
-const allowedOf = (p: Perm) => `${WIN} >> id:permissions-${p}-state`;
+const PERMS = "id:permissions";
+const allowOf = (p: Perm) => `id:permissions-${p}-allow`;
+const restartOf = (p: Perm) => `id:permissions-${p}-restart`;
+const allowedOf = (p: Perm) => `id:permissions-${p}-state`;
 const RESTART_SR = restartOf(SR);
 /** The computer page's Needs fixing line naming a grant off (a grant waiting for a restart included). */
 const OFF_LINE = /\b(Screen recording|Accessibility)\b.*\boff$/i;
@@ -62,7 +61,7 @@ async function computerPage(o: Macs): Promise<void> {
 }
 
 /** Settings › Permissions of the computer in use, from the computer page's Permissions row (Mewla for Mac opens it in
- * its Settings window, which then follows the computer in use). */
+ * the main window, as every Settings page). */
 async function permissionsPage(o: Macs): Promise<void> {
   if (o.app.shows(PERMS)) return;
   if (!o.app.shows(PAGE)) await computerPage(o);
@@ -71,12 +70,13 @@ async function permissionsPage(o: Macs): Promise<void> {
   await o.app.waitFor(PERMS, { timeout: 10_000 });
 }
 
-/** Another paired computer becomes the one in use, from the computer page: its row's Use where there is one, else its row. */
+/** Another paired computer becomes the one in use: its row on the computer page opens its page, whose Use switches (owner 12-17: one affordance on the row). */
 async function switchControl(o: Macs, serverId: string): Promise<string> {
   if (!o.app.shows(PAGE)) await computerPage(o);
-  const use = `id:computer-${serverId}-use`;
   await o.app.waitFor(`id:computer-${serverId}`, { timeout: 10_000 });
-  return o.app.shows(use) ? use : `id:computer-${serverId}`;
+  await o.app.press(`id:computer-${serverId}`);
+  await o.app.waitFor("id:computer-detail-switch", { timeout: 10_000 });
+  return "id:computer-detail-switch";
 }
 async function switchTo(o: Macs, serverId: string): Promise<void> {
   await o.app.press(await switchControl(o, serverId));
@@ -213,15 +213,15 @@ describe("A guide's late answers change nothing once the person moved on", () =>
   }, 60_000);
 });
 
-describe("A guide from Settings › Permissions, whose window stays open across a switch", () => {
-  test("A→B→A while its read is out: the read (it says given) gives nothing, though the window that started it is still open", async () => {
+describe("A guide from ⌘,'s Settings › Permissions, across a switch", () => {
+  test("A→B→A while its read is out: the read (it says given) gives nothing", async () => {
     const o = await openMacs(mac("Desk", DESK_URL, { accessibility: "off" }), mac("Lab", LAB_URL));
     await computerPage(o);
     const from = o.log.length;
-    // The other way in: the Settings window's own shortcut, then its Permissions.
+    // The other way in: ⌘,, then Settings' Permissions.
     await o.app.keyboard.press("mod+,");
-    await o.app.waitUntil(() => o.app.window("mewla-settings").state()?.visible === true, { timeout: 10_000 }).catch(() => {});
-    if (o.app.shows("id:mac-settings >> id:mac-settings-permissions")) await o.app.press("id:mac-settings >> id:mac-settings-permissions");
+    await o.app.waitFor("id:settings-permissions", { timeout: 10_000 });
+    await o.app.press("id:settings-permissions");
     await o.app.waitFor(allowOf(AX), { timeout: 8_000 });
     await o.app.press(allowOf(AX));
     await o.app.wait(1_000);
@@ -237,10 +237,9 @@ describe("A guide from Settings › Permissions, whose window stays open across 
       await pressDuring(o.app, await switchControl(o, "s1"), () => o.current() === "s1");
     }, 8_000);
     await o.app.wait(2_000);
-    const settingsOpen = o.app.window("mewla-settings").state()?.visible === true;
-    console.log(`settings A-B-A g1=${g1} seen=${JSON.stringify(seen)} held=${held} says=${says} settingsOpen=${settingsOpen} current=${o.current()} givens=${JSON.stringify(givens(o, from))} g1state=${o.desk.guides.get(g1)?.state}`);
-    expect({ guide: g1 > 0, watchRan: seen.status > 0 && seen.reads > 0, held, settingsOpen, back: o.current(), given: givens(o, from) })
-      .toEqual({ guide: true, watchRan: true, held: true, settingsOpen: true, back: "s1", given: [] });
+    console.log(`settings A-B-A g1=${g1} seen=${JSON.stringify(seen)} held=${held} says=${says} current=${o.current()} givens=${JSON.stringify(givens(o, from))} g1state=${o.desk.guides.get(g1)?.state}`);
+    expect({ guide: g1 > 0, watchRan: seen.status > 0 && seen.reads > 0, held, back: o.current(), given: givens(o, from) })
+      .toEqual({ guide: true, watchRan: true, held: true, back: "s1", given: [] });
   }, 60_000);
 });
 
@@ -268,7 +267,11 @@ describe("Switching computers while an Allow is out", () => {
       await fixing;
       await computerPage(o);
       await o.app.wait(1_500);
-      const leaked = [...leaks, ...desk()];
+      // The computer page, then Lab's Permissions opened again (one Settings in the main window: a switch leaves it).
+      const onPage = desk();
+      await permissionsPage(o);
+      await o.app.wait(1_000);
+      const leaked = [...leaks, ...onPage, ...desk()];
       const follows = posts(o, deskAgentUse, from).filter((b) => typeof b.follow === "string");
       const labPage = o.app.shows(allowedOf(SR)) && o.app.shows("text:Agents can use Lab");
       console.log(`late ${kind} held=${held} current=${o.current()} labPage=${labPage} follows=${JSON.stringify(follows)} words=${words(o)}`);
@@ -317,7 +320,11 @@ describe("Another Mac's Allow, from this Mac's window", () => {
       await fixing;
       await computerPage(o);
       await o.app.wait(1_500);
-      const leaked = [...leaks, ...lab()];
+      // The computer page, then Desk's Permissions opened again (one Settings in the main window: a switch leaves it).
+      const onPage = lab();
+      await permissionsPage(o);
+      await o.app.wait(1_000);
+      const leaked = [...leaks, ...onPage, ...lab()];
       const deskRow = o.app.shows(allowOf(AX));
       console.log(`remote late ${outcome} held=${held} current=${o.current()} deskRow=${deskRow} words=${words(o)}`);
       expect({ held, current: o.current(), deskRow, leaked }).toEqual({ held: true, current: "s1", deskRow: true, leaked: [] });

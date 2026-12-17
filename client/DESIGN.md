@@ -170,11 +170,15 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   (owner 12-17: the button a desktop person sees goes where the cat does,
   the page with Computers, whichever computer is in use; nothing lives only
   behind the cat): the dock's and rail's Settings, G then , and the palette
-  open it, and its well is lit there. The ⌘, window is the app's own settings:
-  ⌘,, the Mewla menu and the computer page's Settings row open it, and it
-  took what only the in-window Settings had (usage counts, What's new,
-  licenses); its rows open their pages over Brain, never
-  over a second Settings.
+  open it, and its well is lit there. Settings itself is the one Settings of
+  every Mewla, in the main window (owner 12-17: no Settings window): ⌘,, the
+  Mewla menu's and the cat menu's Settings… open it over the computer page,
+  as the page's own Settings row does, so the gear stays lit and Back lands
+  there. The Mac adds its own rows to the groups
+  (`ui/mac/MacSettingsRows.tsx`): Start at login, Quick chat and Screen in
+  Quick Chat in General, Watch in Agents, Connections (where phones reach
+  this Mac, Turn off LAN) while This Mac is in use, and the version with its
+  one update control in About.
 - **One home per destination.** Every screen you can go to (Calendar,
   Plugins, Skills, Stats, Resources, Settings) has exactly one entry point:
   its menu row. A ⋮ menu, a header title tap or a page button never repeats
