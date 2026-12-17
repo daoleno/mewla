@@ -152,7 +152,9 @@ have.
 
 Hold a word in a message to select it, drag the handles and pick **Copy**,
 **Select all** or **Share**. **Copy message** in the same menu copies the
-whole message as plain text. Code blocks have their own **Copy**.
+whole message as the Markdown it was written in, with a list's numbers and
+bullets (**Copy** of a selection leaves those out). Code blocks have their own
+**Copy**.
 
 A `mermaid` code block shows as its diagram once the reply is complete; tap it
 for full screen with zoom.

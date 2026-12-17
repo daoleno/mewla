@@ -175,10 +175,11 @@ function BubbleFade() {
 
 /**
  * The app's item of a message's selection menu, after the system's Copy, Select all and Share: the whole message
- * on the clipboard as plain text (core/timeline/messageCopy), however little of it is selected or shown.
+ * on the clipboard as the Markdown it was written in (core/timeline/messageCopy), however little of it is selected or
+ * shown. The system's Copy of a selection leaves a list's numbers out: they are drawn beside the text, not in it.
  */
-function copyMessage(body: () => string, markdown: boolean): MenuItem[] {
-  return [{ label: "Copy message", onSelect: () => void writeClipboard(messageCopyText(untracked(body), markdown)).catch(() => {}) }];
+function copyMessage(body: () => string): MenuItem[] {
+  return [{ label: "Copy message", onSelect: () => void writeClipboard(messageCopyText(untracked(body))).catch(() => {}) }];
 }
 
 /** A long press is the text's (its selection), never a tap: on the bubble's edge it does nothing. */
@@ -260,8 +261,12 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
     if (untracked(waiting)) void rise.play({ keyframes: { opacity: [0, 1], translateY: [8, 0] }, duration: motion.dur.base, easing: curve("enter") });
   });
   return (
-    <View class="max-w-[84%] items-end gap-1 self-end" style={rise.style}>
-      <View class={`items-end gap-1.5 ${failed() ? "opacity-55" : ""}`}>
+    // A row holding one column that shrinks to the room (`min-w-0 shrink`), so a long unbroken word in the bubble wraps in
+    // it: laid out as a column inside a column, the word's own width set the bubble's height and the row under it was drawn over
+    // (owner 12-17: a long URL ran off the screen's left edge).
+    <View class="max-w-[84%] flex-row justify-end self-end" style={rise.style}>
+     <View class="min-w-0 shrink items-end gap-1.5">
+      <If when={it().work || pictures().length || files().length}><View class={`max-w-full items-end gap-1.5 ${failed() ? "opacity-55" : ""}`}>
         {/* The Work the person attached (Brain chat's Work chip): its title, one tap to its page. */}
         <If when={it().work}><SentAboutWork work={() => it().work!} onOpen={props.handlers.work ? (id) => props.handlers.work?.onTitle(id) : undefined} /></If>
         <If when={pictures().length}><View testID="sent-pictures" class="items-end gap-1.5">
@@ -272,8 +277,9 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
         <If when={files().length}><View testID="sent-files" class="items-end gap-1.5">
             {files().map((file) => <SentFile file={file} onOpen={() => openFile(file)} />)}
           </View></If>
-        <If when={it().body}><View testID="user-message" selectable selectionMenu={copyMessage(() => it().body ?? "", false)} onPress={tap} onLongPress={holdIsNoTap}
-            class={`max-w-full bg-card ${type.bubble}`}>
+      </View></If>
+        <If when={it().body}><View class={`max-w-full flex-row ${failed() ? "opacity-55" : ""}`}><View testID="user-message" selectable selectionMenu={copyMessage(() => it().body ?? "")} onPress={tap} onLongPress={holdIsNoTap}
+            class={`min-w-0 shrink bg-card ${type.bubble}`}>
             <View testID={folded() ? "user-message-folded" : "user-message-body"} class="overflow-hidden" style={{ maxHeight: folded() ? FOLDED_TEXT_HEIGHT : undefined }}>
               <Text testID="user-message-text" onPress={tap} onLongPress={holdIsNoTap} onLayout={({ bounds }) => textHeight.set(bounds.size.height)}
                 class={`shrink-0 ${type.bubbleText} ${SELECTION}`}><If when={found().length} else={it().body}>{markRuns(it().body ?? "", found()).map((run) => <FoundRun text={run.text} hit={run.hit} lit={props.lit} />)}</If></Text>
@@ -283,8 +289,7 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
                 class="-mb-2 -mr-2 size-11 items-center justify-center self-end active:opacity-60">
                 <Icon name={open() ? "chevron-up" : "chevron-down"} size={18} color="faint" />
               </Button></If>
-          </View></If>
-      </View>
+          </View></View></If>
       {/* Beside the message, so it takes no room in the thread when it comes. */}
       <If when={slow()}><View testID="message-slow" class="absolute -left-5 bottom-1"><Icon name="time" size={12} /></View></If>
       <If when={failed() && it().pendingFailureReason}><Text testID="not-sent-reason" class="text-right text-sub text-muted-foreground">{it().pendingFailureReason}</Text></If>
@@ -293,6 +298,7 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
           <Button testID="retry" onPress={() => it().onRetryPending?.()} class="min-h-[44px] justify-center"><Text class="text-sub font-semibold">Try again</Text></Button>
           <Button testID="discard" onPress={() => it().onDiscardPending?.()} class="min-h-[44px] justify-center"><Text class="text-sub text-muted-foreground">Delete</Text></Button>
         </View></If>
+     </View>
     </View>
   );
 }
@@ -426,10 +432,10 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
       <If when={kind() === "update-line"} else={<><If when={kind() === "divider"} else={<If when={kind() === "brief"} else={<If when={kind() === "user"} else={<If when={kind() === "reply"} else={<If when={kind() === "working"} else={<If when={kind() === "activity"} else={<If when={kind() === "plan"} else={<If when={kind() === "task-notification"} else={<If when={kind() === "plugin-notice"} else={<If when={kind() === "grant-request"} else={<If when={kind() === "answered"} else={<If when={kind() === "brain-work-event"}><WorkCard item={work} handlers={props.handlers.work} /></If>}><AnsweredRow item={answered} /></If>}><GrantRequestCard item={grantRequest} /></If>}><PluginNoticeCard item={pluginNotice} /></If>}><TaskNotificationCard item={task} expansion={props.expansion} /></If>}><PlanRow item={plan} /></If>}><ActivityRow item={activity} expansion={props.expansion} onFile={props.handlers.onFile}
           pictures={{ load: props.handlers.loadImage, open: (src) => props.handlers.openPicture?.(pictureKey(it().id, src)) }} /></If>}><WorkingRow since={() => props.handlers.workingSince?.()} /></If>}><View class="px-4">
           {/* A reply is its text alone (soft-final SPEC §11 Message): a long press selects it, code and table cells too,
-              with the system's handles and menu (Copy, Select all, Share, then Copy message: all of it, as plain text).
+              with the system's handles and menu (Copy, Select all, Share, then Copy message: all of it, as its Markdown).
               One selection runs across the whole reply. */}
           {/* A reply with a table: a drag begun on it is the table's to scroll sideways, never Brain's swipe (kit/sideways.ts). */}
-          <View testID="reply" ref={tableScroller} selectable selectionMenu={copyMessage(() => reply().body ?? "", true)} onLayout={({ bounds }) => textWidth.set(bounds.size.width)}>
+          <View testID="reply" ref={tableScroller} selectable selectionMenu={copyMessage(() => reply().body ?? "")} onLayout={({ bounds }) => textWidth.set(bounds.size.width)}>
             <TextView markdown={marked() ? null : linked(typed.body(), typed.streaming())} document={marked()}
               options={{ streaming: typed.streaming() }} selectable class={`${type.message} ${SELECTION}`}
               renderCodeBlock={replyCode}
