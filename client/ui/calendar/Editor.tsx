@@ -10,7 +10,8 @@ import { Choices } from "./parts";
 import { calendar } from "./state";
 
 /**
- * New and edited Calendar items, in a sheet: Cancel · New item · Save. Dates and times
+ * An agent's Calendar item, edited in a sheet: Cancel · Edit item · Save. Nothing here makes one: agents do
+ * (owner 12-17). Dates and times
  * come from the system's pickers and mean the wall clock in the item's zone; what Save
  * will store is spelled out under them, and a time the clock skips or shows twice is
  * resolved here, not by the computer.
@@ -38,25 +39,24 @@ export function closeEditor(): void {
   open.set(false);
 }
 
-export function openEditor(item: CalendarItem | null): void {
-  const c = clock();
-  const device = c.zones.device;
+export function openEditor(item: CalendarItem): void {
+  const device = clock().zones.device;
   editing.set(item);
   failure.set("");
   occurrence.set(0);
-  title.set(item?.title ?? "");
-  kind.set(item?.kind ?? "reminder");
-  zone.set(item?.timezone || device);
-  recurrence.set(item?.recurrence || "none");
-  notes.set(item?.notes ?? "");
-  summary.set(item?.summary ?? "");
-  instruction.set(item?.action_instruction ?? "");
-  const start = item ? Date.parse(item.start_at || item.notify_at || item.due_at || item.next_at) : Math.ceil((c.now + 3_600_000) / 900_000) * 900_000;
-  const end = item?.end_at ? Date.parse(item.end_at) : start + 3_600_000;
-  void ensureZones(item?.timezone ? [item.timezone] : []).then(() => {
-    // A new item takes the phone's zone, which may only now be known (until then the table says UTC).
-    const z = item?.timezone || clock().zones.device;
-    if (!item?.timezone && zone() === device) zone.set(z);
+  title.set(item.title);
+  kind.set(item.kind);
+  zone.set(item.timezone || device);
+  recurrence.set(item.recurrence || "none");
+  notes.set(item.notes ?? "");
+  summary.set(item.summary ?? "");
+  instruction.set(item.action_instruction ?? "");
+  const start = Date.parse(item.start_at || item.notify_at || item.due_at || item.next_at);
+  const end = item.end_at ? Date.parse(item.end_at) : start + 3_600_000;
+  void ensureZones(item.timezone ? [item.timezone] : []).then(() => {
+    // An item without a zone takes the phone's, which may only now be known (until then the table says UTC).
+    const z = item.timezone || clock().zones.device;
+    if (!item.timezone && zone() === device) zone.set(z);
     const s = clock().zones.localFields(start, z);
     const e = clock().zones.localFields(end, z);
     startDate.set(s.date);
@@ -82,7 +82,8 @@ const ISO = (at: number) => clock().zones.iso(at, zone().trim());
 
 async function save(): Promise<void> {
   const model = calendar();
-  if (!model || saving()) return;
+  const item = editing();
+  if (!model || !item || saving()) return;
   failure.set("");
   if (!title().trim()) return failure.set("Title is required.");
   await ensureZones([zone().trim()]);
@@ -97,7 +98,7 @@ async function save(): Promise<void> {
     draft.end_at = ISO(end);
   }
   if (kind() === "scheduled_action") {
-    const thread = editing()?.source_thread_id || brain()?.chat_thread_id;
+    const thread = item.source_thread_id || brain()?.chat_thread_id;
     if (!thread) return failure.set("Scheduled Work requires an active Brain conversation on this server.");
     if (!instruction().trim()) return failure.set("Tell Mewla what to do.");
     draft.source_thread_id = thread;
@@ -106,8 +107,7 @@ async function save(): Promise<void> {
   }
   saving.set(true);
   try {
-    const item = editing();
-    await (item ? model.update(item, draft) : model.create(draft));
+    await model.update(item, draft);
     open.set(false);
   } catch (error) {
     failure.set(error instanceof Error ? error.message : "Failed to save calendar item.");
@@ -199,7 +199,7 @@ export function CalendarEditor() {
     <Dialog testID="calendar-editor" open={open()} presentation="pageSheet" onOpenChange={({ open: next }) => open.set(next)} class="flex-1 bg-background">
       <View class="flex-row items-center justify-between border-b border-border px-4 py-3">
         <Button testID="editor-cancel" onPress={() => open.set(false)}><Text class="text-body text-primary">Cancel</Text></Button>
-        <Text class="text-body font-semibold">{editing() ? "Edit item" : "New item"}</Text>
+        <Text class="text-body font-semibold">Edit item</Text>
         <Button testID="editor-save" disabled={saving()} onPress={() => void save()}><Text class="text-body font-semibold text-primary">{saving() ? "Saving…" : "Save"}</Text></Button>
       </View>
       <Scroll keyboardShouldPersistTaps="handled" class="flex-1">

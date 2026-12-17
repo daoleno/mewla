@@ -10,8 +10,9 @@ three items. Tap **Calendar** for the whole page (on a keyboard, `G` then `C`).
 - **Today** lists the day in time order, each run marked done, failed or
   running; then **Tomorrow**, **Later** and **Earlier**.
 - **Month** shows the grid; pick a day to list it.
-- **+** adds an item. Or ask Brain: "remind me tomorrow at 9". Brain creates
-  items only when you ask for one.
+- Agents add the items: ask Brain ("remind me tomorrow at 9"), or an agent
+  schedules one with `mewla calendar create`. Brain creates items only when you
+  ask for one. The app has no **+**.
 
 Open an item for its schedule and its runs; tap a run for its result or why it
 failed. **Edit** changes the item; **Run now** (or **Retry now**) runs a Mewla

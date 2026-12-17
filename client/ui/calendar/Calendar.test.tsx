@@ -48,6 +48,14 @@ async function calendarApp(daemon: Record<string, unknown>, extra: Record<string
   return app;
 }
 
+/** An agent's item opened in the editor from its page: the only way into it (no +, owner 12-17). */
+async function editItem(app: Awaited<ReturnType<typeof open>>, id: string) {
+  await app.press(`id:calendar-item-${id}`);
+  await app.waitFor("id:edit-item", SLOW);
+  await app.press("id:edit-item");
+  await app.waitFor("id:calendar-editor");
+}
+
 describe("the Calendar tab", () => {
   test("lists what is planned by day, hides cancelled items and opens one", async () => {
     const app = await calendarApp({ calendar_items: [item("Call the bank", 1), item("Dentist", 26, { kind: "event", start_at: new Date(Date.now() + 26 * 3_600_000).toISOString(), end_at: new Date(Date.now() + 27 * 3_600_000).toISOString() }), item("Old plan", 2, { status: "cancelled" })] });
@@ -100,20 +108,13 @@ describe("the Calendar tab", () => {
     await app.waitUntil(() => framesOf(app.host.posts(), "register_push").length === 1, SLOW);
   }, 20_000);
 
-  test("a new item starts at the next quarter hour an hour from now, in the phone's zone", async () => {
-    // The wall clock in Shanghai (GMT+8, no daylight saving) as the editor's time field shows it.
-    const expected = (now = Date.now()) => {
-      const at = new Date(Math.ceil((now + 3_600_000) / 900_000) * 900_000 + 8 * 3_600_000);
-      const hour = at.getUTCHours();
-      return `${hour % 12 || 12}:${String(at.getUTCMinutes()).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
-    };
-    const app = await calendarApp({ calendar_items: [] });
-    // The editor reads the Calendar's clock, which ticks every 30 s: it may be that much behind.
-    const before = expected(Date.now() - 31_000);
-    await app.press("id:add-item");
-    await app.waitFor("id:calendar-editor");
-    // Either side of a quarter hour passing while the editor opens.
-    await app.waitUntil(() => app.texts().includes(before) || app.texts().includes(expected()), SLOW);
+  test("nothing makes an item by hand: no + on the Calendar, and an agent's item opens as Edit item", async () => {
+    const app = await calendarApp({ calendar_items: [item("Call the bank", 1)] });
+    await app.waitFor("id:calendar-item-Call the bank", SLOW);
+    expect(app.shows("id:add-item")).toBe(false);
+    expect(app.texts()).not.toContain("New item");
+    await editItem(app, "Call the bank");
+    expect(app.texts()).toContain("Edit item");
     expect(app.texts()).toContain("Reminder");
     expect(app.texts()).toContain("None");
   }, 20_000);
@@ -198,9 +199,9 @@ describe("the Calendar tab", () => {
   }, 20_000);
 
   test("a chosen chip keeps its label's weight, so choosing Weekly never widens it into two lines", async () => {
-    const app = await calendarApp({ calendar_items: [] });
-    await app.waitFor("text:Nothing today");
-    await app.press("id:add-item");
+    const app = await calendarApp({ calendar_items: [item("Call the bank", 1)] });
+    await app.waitFor("id:calendar-item-Call the bank", SLOW);
+    await editItem(app, "Call the bank");
     await app.waitFor("id:editor-repeat-weekly");
     await app.press("id:editor-repeat-weekly");
     await app.wait(100);
@@ -210,43 +211,41 @@ describe("the Calendar tab", () => {
     expect(chosen.color).not.toBe(other.color);
   });
 
-  test("a new reminder takes its date and time from the system's pickers, in the phone's zone", async () => {
-    const app = await calendarApp({ calendar_items: [] }, {
+  test("an edited reminder takes its date and time from the system's pickers, in its zone", async () => {
+    const app = await calendarApp({ calendar_items: [item("Call the bank", 1)] }, {
       "calendar.pickDate": () => ({ year: 2031, month: 7, day: 14 }),
       "calendar.pickTime": () => ({ hour: 18, minute: 20 }),
     });
-    await app.waitFor("text:Nothing today");
-    await app.press("id:add-item");
-    await app.waitFor("id:calendar-editor");
+    await app.waitFor("id:calendar-item-Call the bank", SLOW);
+    await editItem(app, "Call the bank");
+    await app.clear("id:editor-title");
     await app.type("id:editor-title", "Pick up the parcel");
     await app.waitFor("id:editor-start-date", SLOW);
     await app.press("id:editor-start-date");
     await app.press("id:editor-start-time");
     await app.waitFor("text:Monday, July 14, 2031, 6:20 PM GMT+8", SLOW);
     await app.press("id:editor-save");
-    await app.waitUntil(() => framesOf(app.host.posts(), "create_calendar_item").length === 1);
-    expect(framesOf(app.host.posts(), "create_calendar_item")[0].calendar_item).toMatchObject({
-      title: "Pick up the parcel", kind: "reminder", timezone: "Asia/Shanghai", recurrence: "none", notify_at: "2031-07-14T18:20:00+08:00",
+    await app.waitUntil(() => framesOf(app.host.posts(), "update_calendar_item").length === 1);
+    expect(framesOf(app.host.posts(), "update_calendar_item")[0].calendar_item).toMatchObject({
+      id: "Call the bank", title: "Pick up the parcel", kind: "reminder", timezone: "Asia/Shanghai", recurrence: "none", notify_at: "2031-07-14T18:20:00+08:00",
     });
     await app.waitFor("text:Pick up the parcel");
   }, 20_000);
 
-  test("a new item opened before the phone's zone is known takes that zone once it comes, not UTC", async () => {
+  test("an item without a zone, edited before the phone's zone is known, takes that zone once it comes, not UTC", async () => {
     const slowZones = { "calendar.zones": ({ zones }: { zones: string[] }) => new Promise((resolve) => setTimeout(() => resolve(zoneTable(zones)), 1_500)) };
-    const app = await open(APP, { host: phoneHost({ calendar_items: [] }, slowZones), storage: paired, platform: "android", network: expoTokenService });
+    const app = await open(APP, { host: phoneHost({ calendar_items: [item("Water the plants", 1, { timezone: "" })] }, slowZones), storage: paired, platform: "android", network: expoTokenService });
     await app.host.send("links.open", { url: "mewla://calendar" });
-    await app.waitFor("id:add-item", SLOW);
+    await app.waitFor("id:calendar-item-Water the plants", SLOW);
     // No check that the zone is still unknown here: it comes on a real 1.5 s timer, which a slow start
     // outruns (CI 11-17), and a pending call would hold the app. What matters is the zone it saves in.
-    await app.press("id:add-item");
-    await app.waitFor("id:calendar-editor");
-    await app.type("id:editor-title", "Water the plants");
+    await editItem(app, "Water the plants");
     await app.waitUntil(() => app.texts().some((text) => text.includes("PM GMT+8") || text.includes("AM GMT+8")), SLOW);
     await app.press("id:editor-save");
-    await app.waitUntil(() => framesOf(app.host.posts(), "create_calendar_item").length === 1, SLOW);
-    const created = framesOf(app.host.posts(), "create_calendar_item")[0].calendar_item as { timezone: string; notify_at: string };
-    expect(created).toMatchObject({ timezone: "Asia/Shanghai" });
-    expect(String(created.notify_at)).toMatch(/\+08:00$/);
+    await app.waitUntil(() => framesOf(app.host.posts(), "update_calendar_item").length === 1, SLOW);
+    const saved = framesOf(app.host.posts(), "update_calendar_item")[0].calendar_item as { timezone: string; notify_at: string };
+    expect(saved).toMatchObject({ timezone: "Asia/Shanghai" });
+    expect(String(saved.notify_at)).toMatch(/\+08:00$/);
   }, 20_000);
 
   // (`texts()` lists a List's cells in their pool's order, not the screen's, so the order is not checked here.)
@@ -371,12 +370,13 @@ describe("the Calendar tab", () => {
   }, 30_000);
 
   test("a title is required, and the editor says so instead of saving", async () => {
-    const app = await calendarApp({ calendar_items: [] });
-    await app.press("id:add-item");
-    await app.waitFor("id:editor-save");
+    const app = await calendarApp({ calendar_items: [item("Call the bank", 1)] });
+    await app.waitFor("id:calendar-item-Call the bank", SLOW);
+    await editItem(app, "Call the bank");
+    await app.clear("id:editor-title");
     await app.press("id:editor-save");
     await app.waitFor("text:Title is required.");
-    expect(framesOf(app.host.posts(), "create_calendar_item")).toHaveLength(0);
+    expect(framesOf(app.host.posts(), "update_calendar_item")).toHaveLength(0);
   }, 20_000);
 
   test("arms the phone's alerts from the items, under the keys the computer's pushes use", async () => {
@@ -464,9 +464,8 @@ describe("notifications", () => {
     const brain = { current_work: [{ work_id: "w-q", revision: 1, title: "pick-a-name", status: "needs_input", progress_mode: "waiting", unread_result: false, question: "Which name?", attention_since: new Date().toISOString() }] };
     const app = await open(APP, { host: phoneHost({ calendar_items: [item("Call the bank", 1)], brain }), storage: pairedTwo, platform: "android", network: expoTokenService });
     await app.host.send("links.open", { url: "mewla://calendar" });
-    await app.waitFor("id:add-item");
-    await app.press("id:add-item");
-    await app.waitFor("id:calendar-editor");
+    await app.waitFor("id:calendar-item-Call the bank", SLOW);
+    await editItem(app, "Call the bank");
     await app.host.send("push.opened", { data: { screen: "calendar", calendar_id: "Call the bank", server_id: "s2" } });
     await app.waitFor("id:calendar-item-page");
     await app.wait(500);

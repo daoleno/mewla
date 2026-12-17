@@ -127,10 +127,6 @@ export class CalendarModel {
     void this.replayNativeActions();
   }
 
-  create(draft: CalendarDraft): Promise<CalendarItem> {
-    return this.ask("create_calendar_item", { calendar_item: draft }, "calendar_item_created", "Failed to create calendar item.");
-  }
-
   update(item: CalendarItem, draft: CalendarDraft): Promise<CalendarItem> {
     const { runs: _runs, start_at: _s, end_at: _e, notify_at: _n, due_at: _d, ...rest } = item;
     return this.ask("update_calendar_item", { calendar_item: { ...rest, ...draft }, revision: item.revision }, "calendar_item_updated", "Failed to update calendar item.");

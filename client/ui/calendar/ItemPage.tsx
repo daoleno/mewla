@@ -15,7 +15,7 @@ import { derived } from "../kit/derived";
 import { markdownPictures, pictureKey, samePictures } from "../../core/timeline/threadPictures";
 import { brain, currentTransport, workers } from "../session";
 import { clock } from "./clock";
-import { openEditor } from "./Editor";
+import { CalendarEditor, openEditor } from "./Editor";
 import { Row, SectionTitle, StatusDot } from "./parts";
 import { Icon } from "../kit/Icon";
 import { LeadHero } from "../kit/RowTile";
@@ -147,12 +147,14 @@ export function ItemPage(props: { id: string; nav: NavStackState<Route>; openSes
 
             <View class="mt-6 border-t border-border">
               <If when={item()!.kind === "scheduled_action" && item()!.status !== "running" && item()!.status !== "cancelled"}><Row testID="run-now" title={item()!.status === "failed" ? "Retry now" : "Run now"} tone="primary" disabled={busy()} onPress={() => void act(() => calendar()!.runNow(props.id))} /></If>
-              <Row testID="edit-item" title="Edit" disabled={busy() || item()!.status === "running"} onPress={() => openEditor(item())} />
+              <Row testID="edit-item" title="Edit" disabled={busy() || item()!.status === "running"} onPress={() => openEditor(item()!)} />
               <Row testID="cancel-item" title="Cancel" tone="destructive" disabled={busy() || item()!.status === "running" || item()!.status === "cancelled"} onPress={() => void cancel(item()!)} />
             </View>
             <If when={failure()}><View class="px-4 pt-3"><Text testID="item-failure" class="text-body text-destructive">{`That did not go through. ${failure()}`}</Text></View></If>
           </View>}><View class="items-center px-6 py-16"><Text class="text-body text-muted-foreground">This item is no longer in Calendar.</Text></View></If>
       </Scroll>
+      {/* Edit's sheet, on the page that opens it (an item opened from a push has no agenda under it). */}
+      <CalendarEditor />
     </NavPage>
   );
 }

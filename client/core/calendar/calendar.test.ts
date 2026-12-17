@@ -91,8 +91,8 @@ describe("the current computer's Calendar", () => {
     expect(sent.calendar_item).toMatchObject({ id: "a", kind: "deadline", due_at: "2026-07-20T10:00:00Z" });
     expect("notify_at" in sent.calendar_item || "runs" in sent.calendar_item).toBe(false);
     transport.answer = () => new Error("event end_at must be after start_at");
-    await expect(calendar.create({ title: "x", kind: "event", timezone: "UTC", recurrence: "none" })).rejects.toThrow("event end_at must be after start_at");
-    transport.answer = () => new Error("create_calendar_item timed out");
+    await expect(calendar.update(item("a"), { title: "x", kind: "event", timezone: "UTC", recurrence: "none" })).rejects.toThrow("event end_at must be after start_at");
+    transport.answer = () => new Error("update_calendar_item timed out");
     await expect(calendar.runNow("a")).rejects.toThrow("Calendar request timed out.");
   });
 

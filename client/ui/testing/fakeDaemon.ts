@@ -312,13 +312,6 @@ export class FakeDaemon {
         const item = this.item(frame.id);
         return item ? reply("calendar_item", { calendar_item: item }) : fail("calendar item not found");
       }
-      case "create_calendar_item": {
-        const draft = frame.calendar_item as Record<string, unknown>;
-        if (!draft?.title) return fail("calendar item title is required");
-        const at = draft.start_at ?? draft.notify_at ?? draft.due_at;
-        const created = this.upsert({ ...draft, id: `new-${this.revision}`, status: "scheduled", next_at: at, created_at: new Date().toISOString() });
-        return reply("calendar_item_created", { calendar_item: created });
-      }
       case "update_calendar_item": {
         const draft = frame.calendar_item as Record<string, unknown>;
         const existing = this.item(draft?.id);

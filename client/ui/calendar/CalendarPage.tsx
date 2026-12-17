@@ -15,10 +15,9 @@ import { NavPage } from "../shell/NavPage";
 import type { Route } from "../shell/routes";
 import { connection, workers } from "../session";
 import { clock } from "./clock";
-import { CalendarEditor, openEditor } from "./Editor";
 import { ReminderBanner } from "./ReminderBanner";
 import { AgendaRowView, NowLine, TileRow } from "./rows";
-import { calendar, calendarItems, calendarLoaded } from "./state";
+import { calendarItems, calendarLoaded } from "./state";
 import { TriggersRow } from "./TriggerPage";
 
 const showMonth = signal(false);
@@ -227,15 +226,12 @@ export function CalendarPage(props: { nav: NavStackState<Route>; openSession: (s
     else props.nav.push({ name: "item", id: row.item.id });
   };
   return (
-    // The mock's header: Back · "Calendar" · the Today | Month control · +.
+    // The mock's header: Back · "Calendar" · the Today | Month control. No +: agents make the items (owner 12-17).
     <NavPage title="Calendar" testID="calendar-page"
       headerRight={
         <View class="flex-row items-center gap-1">
           <Segmented testID="calendar-view" accessibilityLabel="Calendar view" fit value={showMonth() ? "month" : "today"} onChange={show} pager={pager}
             options={[{ key: "today", label: "Today" }, { key: "month", label: "Month" }]} />
-          <Button testID="add-item" accessibilityLabel="Add calendar item" disabled={!calendar()} onPress={() => openEditor(null)} class="size-11 items-center justify-center active:opacity-70 disabled:opacity-40">
-            <Icon name="add" size={24} tone="ink" />
-          </Button>
         </View>
       }>
       <View class="flex-1 bg-background">
@@ -245,7 +241,6 @@ export function CalendarPage(props: { nav: NavStackState<Route>; openSession: (s
           today: () => <Today onOpen={open} onTriggers={() => props.nav.push({ name: "triggers" })} />,
           month: () => <MonthPage onOpen={open} />,
         }} />
-        <CalendarEditor />
       </View>
     </NavPage>
   );
