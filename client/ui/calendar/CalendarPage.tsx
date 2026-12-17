@@ -229,8 +229,8 @@ export function CalendarPage(props: { nav: NavStackState<Route>; openSession: (s
     // The mock's header: Back · "Calendar" · the Today | Month control. No +: agents make the items (owner 12-17).
     <NavPage title="Calendar" testID="calendar-page"
       headerRight={
-        <View class="flex-row items-center gap-1">
-          <Segmented testID="calendar-view" accessibilityLabel="Calendar view" fit value={showMonth() ? "month" : "today"} onChange={show} pager={pager}
+        <View class="flex-row items-center gap-1 pl-1 pr-0.5">
+          <Segmented testID="calendar-view" accessibilityLabel="Calendar view" fit inCapsule value={showMonth() ? "month" : "today"} onChange={show} pager={pager}
             options={[{ key: "today", label: "Today" }, { key: "month", label: "Month" }]} />
         </View>
       }>

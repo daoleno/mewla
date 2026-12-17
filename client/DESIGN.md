@@ -235,7 +235,7 @@ upright never have it.
   whose menu keeps that order (Apple's rule for the bar).
 - **The header keeps the rest.** On a page that keeps the system's header (Screen), the header's Back
   stands down for the rail's (swipe back stays: NSH's own pop delegate allows it). A page gives the rail its controls (`NavPage`'s `rail`); a page whose
-  controls are not icons (a switch, Calendar's Today | Month) keeps them in its capsule. Brain's capsule keeps
+  controls are not icons (a switch, Calendar's Today | Month) keeps them in its capsule, as a `Segmented inCapsule`: no track of its own (no box inside the capsule), the chosen word on a soft pill of the capsule's own material (`accent`, 36 high, 15/600) that slides with the pages. Brain's capsule keeps
   the cat alone (a 44 circle), and on the inner screen beside the pane Brain has no header at all. A Session's
   keeps its mark and name on one line (44, never two lines). A pushed page's capsule has the title once it has
   scrolled away, and nothing (not drawn) at rest, so its content starts 6 under the top.
