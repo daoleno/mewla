@@ -21,7 +21,7 @@ import (
 // Continue there and pastes the client here.
 // https://support.google.com/cloud/answer/15544987#personal-mode
 const gwsPersonalMode = "https://console.cloud.google.com/auth/overview/personal?apis=ws&clientType=desktop&isAgent=true"
-const gwsSetupMessage = "On Google's page, tick the agreement and press Continue, then paste the client ID and secret here."
+const gwsSetupMessage = "On Google's page, as the Google account whose mail and calendar you want read, tick the agreement and press Continue. Then paste the client ID and secret here."
 
 // setupFlow reports whether Connect first needs the person's OAuth client.
 func (gwsCLI) setupFlow(m *Manager, ctx context.Context, f *connectFlow) (bool, error) {

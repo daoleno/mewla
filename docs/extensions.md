@@ -292,9 +292,10 @@ First connect:
 1. **Install and sign in** installs `gws` if it is missing.
 2. Mewla opens Google's **Personal mode** page. It makes a Google Cloud project
    with the Workspace APIs and a **Desktop app** client that only your Google
-   account can use, with no review and no unverified-app screen. Tick the
-   agreement, press **Continue**, and paste the client ID and secret (or the
-   downloaded JSON) into Mewla.
+   account can use, with no review and no unverified-app screen. Open it as
+   the Google account you will sign in with (another account is refused), tick
+   the agreement, press **Continue**, and paste the client ID and secret (or
+   the downloaded JSON) into Mewla.
 3. Sign in with Google. If the browser is on another device it ends on a
    `http://localhost:…` page that does not load: paste that address into Mewla.
 
