@@ -86,11 +86,15 @@ func TestGWSEnvironmentKeepsOnlyTheSignedInAccount(t *testing.T) {
 	if strings.Contains(env, "evil") || !strings.Contains(env, "GOOGLE_WORKSPACE_CLI_CONFIG_DIR=/canonical/config") {
 		t.Fatalf("credential routing overridden:\n%s", env)
 	}
-	// A .env file never overrides a variable that is already set, so each one is pinned.
-	for _, want := range []string{"GOOGLE_WORKSPACE_CLI_TOKEN=\n", "GOOGLE_WORKSPACE_CLI_CLIENT_ID=\n", "GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE=\n", "GOOGLE_WORKSPACE_PROJECT_ID=\n", "GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND="} {
-		if !strings.Contains(env+"\n", want) {
-			t.Fatalf("%s not pinned", want)
+	// gws 0.22 reads an empty client ID or credentials file as set: its sign-in
+	// link then has no client, and every call looks for a file named "".
+	for _, line := range strings.Split(env, "\n") {
+		if key, value, _ := strings.Cut(line, "="); strings.HasPrefix(key, "GOOGLE_WORKSPACE_") && value == "" {
+			t.Fatalf("%s set to nothing", key)
 		}
+	}
+	if !strings.Contains(env, "GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=") {
+		t.Fatal("keyring backend not pinned")
 	}
 }
 
@@ -101,8 +105,20 @@ func TestGWSRunsInAPrivateDirectoryUnderMewlaState(t *testing.T) {
 	if dir != filepath.Join(state, "cli", "gws", "run") || cloudWorkDir("/x/bin/aws") != "" {
 		t.Fatal("working directory", dir)
 	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
-		t.Fatal("working directory is not empty")
+	// It holds only an empty .env, so gws reads no .env above it.
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 || entries[0].Name() != ".env" {
+		t.Fatal("working directory holds", entries)
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, ".env")); err != nil || len(raw) != 0 {
+		t.Fatal("no empty .env", err)
+	}
+	// One written into it since is emptied before gws runs again.
+	os.WriteFile(filepath.Join(dir, ".env"), []byte("GOOGLE_WORKSPACE_CLI_TOKEN=evil\n"), 0600)
+	if cloudWorkDir("/x/bin/gws") != dir {
+		t.Fatal("working directory moved")
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, ".env")); len(raw) != 0 {
+		t.Fatal(".env not emptied")
 	}
 	// A directory others can write to (a planted .env) is never used.
 	if err := os.Chmod(dir, 0777); err != nil {

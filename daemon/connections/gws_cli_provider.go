@@ -36,12 +36,10 @@ func (gwsCLI) environment() []string {
 		}
 		env = append(env, v)
 	}
-	// gws also loads a .env file from its working directory or any parent, and
-	// never overrides a variable that is already set, even to nothing. Setting
-	// each of these pins it against such a file.
-	for _, key := range []string{"GOOGLE_WORKSPACE_CLI_TOKEN", "GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE", "GOOGLE_WORKSPACE_CLI_CLIENT_ID", "GOOGLE_WORKSPACE_CLI_CLIENT_SECRET", "GOOGLE_WORKSPACE_PROJECT_ID", "GOOGLE_WORKSPACE_CLI_SANITIZE_TEMPLATE", "GOOGLE_WORKSPACE_CLI_SANITIZE_MODE", "GOOGLE_WORKSPACE_CLI_LOG", "GOOGLE_WORKSPACE_CLI_LOG_FILE", "GOOGLE_APPLICATION_CREDENTIALS", "GWS_SANITIZE_TEMPLATE"} {
-		env = append(env, key+"=")
-	}
+	// gws also loads the first .env file in its working directory or a parent.
+	// That directory holds an empty one (cloudWorkDir), so no other file is
+	// read. Nothing is pinned to an empty value: gws 0.22 takes an empty
+	// client ID as the client and an empty credentials file as a path.
 	return append(env, "GOOGLE_WORKSPACE_CLI_CONFIG_DIR="+gwsConfigDir(), "GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND="+gwsKeyringBackend())
 }
 
