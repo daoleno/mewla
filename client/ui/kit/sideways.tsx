@@ -38,12 +38,12 @@ export async function onSidewaysScroller(x: number, y: number): Promise<boolean>
 const TABLE_ROW_MAX = 64;
 
 /**
- * A table's mark, drawn where the TextView puts the app's actions for a table (`renderTableActions`): at the table's
+ * A table's mark, an empty line where the TextView puts the app's actions for a table (`renderTableActions`): at the table's
  * top, as wide as it. The TextView tells no table's height, so the mark counts its rows at their tallest: what it
  * covers past the table's end is a little of the reply under it, where a swipe then does nothing.
  */
 export function TableMark(props: { table: TextViewTable }): JSX.Element {
   const rows = (props.table.rows?.length ?? 0) + (props.table.head.length ? 1 : 0);
   const scroller = sidewaysScroller(() => true, rows * TABLE_ROW_MAX);
-  return <View testID="table-mark" ref={scroller} class="absolute inset-0" style={{ pointerEvents: "none" }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />;
+  return <View ref={scroller} style={{ height: 0, pointerEvents: "none" }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />;
 }

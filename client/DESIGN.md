@@ -305,9 +305,10 @@ palette prop to a component.
   scroller's start or end where it has nothing left to scroll: NSH hands
   such a drag to the pan around it (`Box.scrollTakes`), and every code
   block and table rests at its start. They register their views
-  (`ui/kit/sideways.tsx`; a table's is a mark laid over it through the
-  TextView's `renderTableActions`) and the swipe measures them where its
-  pan began. The terminal owns all its touches.
+  (`ui/kit/sideways.tsx`; a table's is an empty mark at its top through
+  the TextView's `renderTableActions`, its height its rows at their
+  tallest, as the TextView tells no table's height) and the swipe measures
+  them where its pan began. The terminal owns all its touches.
 - **Platforms.** The gestures are shared code. The differences are the
   system's: Android's Back gesture keeps both screen edges, and on iOS a
   pager that is not on its first page (Skills, a later Stats range) takes a
