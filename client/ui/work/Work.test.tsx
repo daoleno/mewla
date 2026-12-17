@@ -909,6 +909,26 @@ describe("Ask Brain (owner 12-09: the Work page has no composer)", () => {
     await app.waitFor("id:work-detail");
   }, 20_000);
 
+  test("the chip and the message's pill wear the Work's own state dot, never the layers picture: red when it asks of you, ink while it runs, the quiet ring otherwise", async () => {
+    const app = await workApp(daemon());
+    for (const [id, dot] of [["w-q", "seal"], ["w-run", "ink"], ["w-back", "ring"]] as const) {
+      await openWork(app, id);
+      await app.press("id:work-ask-brain");
+      await app.waitFor("id:about-work-chip");
+      expect(app.count(`id:about-work-chip >> id:state-dot-${dot}`)).toBe(1);
+      expect(app.count("id:about-work-chip >> id:state-dot-ok")).toBe(0);
+      await app.press("id:about-work-remove");
+    }
+    await openWork(app, "w-q");
+    await app.press("id:work-ask-brain");
+    await app.waitFor("id:about-work-chip");
+    await app.type("id:composer", "which one?");
+    await app.waitUntil(() => app.value("id:composer") === "which one?");
+    await app.press("id:send");
+    await app.waitFor("id:user-message-work");
+    expect(app.count("id:user-message-work >> id:state-dot-seal")).toBe(1);
+  }, 30_000);
+
   test("× takes the Work off: the message goes plain", async () => {
     const app = await workApp(daemon());
     await openWork(app, "w-back");
