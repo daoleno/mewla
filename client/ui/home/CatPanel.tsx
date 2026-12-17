@@ -8,6 +8,12 @@ import { catOpen, homeShown, pageNav } from "../shell/nav";
 import { PageStack } from "../shell/NavPage";
 import { createSideDismiss } from "./SideDismiss";
 
+/** Android's Back while the panel lives; a browser has its own back (NSH's web runtime has no `BackHandler.on`). */
+function onAndroidBack(listener: () => boolean): void {
+  if (platform.os === "web") return;
+  cleanup(BackHandler.on("press", listener));
+}
+
 /**
  * The cat's page on a phone (owner 12-17, round 2): the computer page comes in from the left, where the cat is, as a
  * finger moving right on Brain's thread or a tap on the cat brings it, and goes back there (a finger moving left,
@@ -16,14 +22,13 @@ import { createSideDismiss } from "./SideDismiss";
  */
 export function CatPanel(props: { onSwitchExecutor: () => void }) {
   const opened = catOpen;
-  // Back closes it only while home is the page shown: a pushed page's Back is its stack's.
-  if (platform.os !== "web") {
-    cleanup(BackHandler.on("press", () => {
-      if (!untracked(opened) || !untracked(homeShown)) return false;
-      opened.set(false);
-      return true;
-    }));
-  }
+  // Back closes it only while home is the page shown: a pushed page's Back is its stack's. A browser has its own back (NSH's
+  // web runtime has no `BackHandler.on`); the panel is never drawn there.
+  onAndroidBack(() => {
+    if (!untracked(opened) || !untracked(homeShown)) return false;
+    opened.set(false);
+    return true;
+  });
   const shown = signal(untracked(opened));
   const leaving = signal(false);
   effect(() => {

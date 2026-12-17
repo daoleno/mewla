@@ -126,7 +126,7 @@ export function createSidePull(options: { enabled: () => boolean; onOpen: (to: S
         <If when={pulling()}><View testID="side-pull-marks" class="absolute inset-0" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ pointerEvents: "none" }}>
           {/* The cat, still: the header's cat is the one pet that plays its clips. */}
           {mark("left", MARK, -16, <PetSprite state={() => "idle"} size={MARK} mode="still" />)}
-          {mark("right", WORK_MARK, 16, <View class="h-9 flex-row items-center gap-1.5 rounded-full bg-card px-3" style={{ boxShadow: "0 2px 8px rgba(0,0,0,0.18)" }}>
+          {mark("right", WORK_MARK, 16, <View class="h-9 flex-row items-center gap-1.5 rounded-full border border-border bg-card px-3">
             <StateDotMark dot={tray().state.dot} />
             <If when={count()}><Text class="text-sub font-semibold">{count()}</Text></If>
           </View>)}

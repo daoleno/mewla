@@ -368,7 +368,8 @@ export function TrayBody(props: TrayBodyProps) {
   cleanup(() => props.swipe?.bind(null));
   const swiped = (list: JSX.Element): JSX.Element => {
     const swipe = props.swipe;
-    return swipe ? <swipe.Pan testID="tray-pan"><View class="flex-1" style={{ transform: [{ translateX: swipe.pageOffset }] }}>{list}</View></swipe.Pan> : list;
+    if (!swipe) return list;
+    return <swipe.Pan testID="tray-pan"><View class="flex-1" style={{ transform: [{ translateX: swipe.pageOffset }] }}>{list}</View></swipe.Pan>;
   };
   // The Mac's Running and Waiting (core/tray/model.ts `quiet`: queued or waiting Work under Running).
   const live = () => f().running.filter((row) => !row.quiet);
