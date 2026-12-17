@@ -70,3 +70,27 @@ func TestSessionCloseCallerNamesWhoAsked(t *testing.T) {
 
 // askToCloseForTest stands where KillSession calls sessionCloseCaller.
 func askToCloseForTest() string { return sessionCloseCaller() }
+
+// A close that goes through the watcher's input lock (KillCompletedSession,
+// KillRestingSession, ReclaimIdleSession) still names who asked outside it.
+func TestDescribeCloseCallerLooksPastTheWatchersOwnLock(t *testing.T) {
+	const m = "github.com/daoleno/mewla/daemon/"
+	got := describeCloseCaller([]string{
+		"runtime.Callers",
+		m + "watcher.(*Watcher).killOwnedSession.func1",
+		m + "watcher.(*sessionInputOwner).serialized",
+		m + "watcher.(*Watcher).killOwnedSession",
+		m + "watcher.(*Watcher).KillCompletedSession",
+		m + "brain.(*Service).reconcileCompletedSessionsWith.func1",
+		m + "brain.(*Service).teardownSessionWith",
+		m + "modelprofiles.TeardownSession",
+		m + "brain.(*Service).reconcileCompletedSessionsWith",
+		m + "brain.(*Service).reconcileCompletedSessionsPeriodic",
+		m + "brain.(*Service).supervise",
+	})
+	want := "watcher.(*Watcher).killOwnedSession.func1 < brain.(*Service).reconcileCompletedSessionsWith.func1 < " +
+		"brain.(*Service).reconcileCompletedSessionsWith < brain.(*Service).reconcileCompletedSessionsPeriodic"
+	if got != want {
+		t.Fatalf("caller\n got %s\nwant %s", got, want)
+	}
+}

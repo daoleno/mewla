@@ -49,27 +49,48 @@ func (w *Watcher) keepRunningSessionWhileStopping(sessionID, caller string) erro
 }
 
 // sessionCloseCaller names the code that asked for a Session to close: the
-// first few functions outside this package and the teardown helpers that only
-// pass the request on. A close then always says who asked (12-17: three
-// Workers were closed and nothing said by whom).
+// first function in this package (the watcher's own route to the close, which
+// may run inside a lock's closure), then the first few outside it, past the
+// teardown helpers that only pass the request on. A close then always says who
+// asked (12-17: three Workers were closed and nothing said by whom).
 func sessionCloseCaller() string {
-	pcs := make([]uintptr, 24)
+	pcs := make([]uintptr, 48)
 	n := runtime.Callers(3, pcs)
 	frames := runtime.CallersFrames(pcs[:n])
-	var names []string
+	var functions []string
 	for {
 		frame, more := frames.Next()
-		name := frame.Function
-		if name != "" && !passThroughCloser(name) {
-			if i := strings.LastIndex(name, "/"); i >= 0 {
-				name = name[i+1:]
-			}
-			names = append(names, name)
-			if len(names) == 3 {
-				break
-			}
-		}
+		functions = append(functions, frame.Function)
 		if !more {
+			break
+		}
+	}
+	return describeCloseCaller(functions)
+}
+
+// closeCallerOutside is how many functions outside this package a close names.
+const closeCallerOutside = 3
+
+// describeCloseCaller is sessionCloseCaller's reading of a call stack
+// (innermost first, full function names).
+func describeCloseCaller(functions []string) string {
+	var names []string
+	sawInside, outside := false, 0
+	for _, name := range functions {
+		if name == "" || passThroughCloser(name) {
+			continue
+		}
+		inside := strings.Contains(name, "daemon/watcher.")
+		if inside && sawInside {
+			continue
+		}
+		if i := strings.LastIndex(name, "/"); i >= 0 {
+			name = name[i+1:]
+		}
+		names = append(names, name)
+		if inside {
+			sawInside = true
+		} else if outside++; outside == closeCallerOutside {
 			break
 		}
 	}
