@@ -49,7 +49,7 @@ describe("Brain's sideways swipes on a phone", () => {
     expect(app.shows("id:computer-page")).toBe(false);
   }, 30_000);
 
-  test("a sideways drag either way on a code block or a reply with a table opens nothing, even at their start", async () => {
+  test("a sideways drag either way on a code block or a table opens nothing, even at their start; the words around them swipe", async () => {
     const table = ["| Problem | Cause | Fix | PR |", "|---|---|---|---|", `| Browsing takes 13–17 s | ${"every document's first paragraph is worked out again ".repeat(2)}| mark one first row | #136 |`].join("\n");
     const code = "```sh\nGH_TOKEN=$(gh auth token -u someone) gh api \"repos/example/project/commits?path=crates/platform-android/java/ScrollBox.java&per_page=10\"\n```";
     const replies = [
@@ -58,11 +58,14 @@ describe("Brain's sideways swipes on a phone", () => {
     ];
     const app = await open(APP, { platform: "android", width: 390, height: 844, storage: paired, host: phoneHost({ brain, conversations: { "brain-host": [...thread, ...replies] } }) });
     await app.waitFor("text:End of the table reply.", { timeout: 10_000 });
-    for (const [on, x] of [["text:Browsing takes 13–17 s", 220], ["text:Browsing takes 13–17 s", -220], ["text:End of the table reply.", 220], ["id:code-block", 220], ["id:code-block", -220]] as const) {
+    for (const [on, x] of [["text:Browsing takes 13–17 s", 220], ["text:Browsing takes 13–17 s", -220], ["id:code-block", 220], ["id:code-block", -220]] as const) {
       await app.drag(on, { x });
       await app.wait(250);
       expect([on, x, app.shows("id:tray-overlay") || app.shows("id:computer-page")]).toEqual([on, x, false]);
     }
+    // Only the table is the table's: the words of the same reply around it still swipe.
+    await app.drag("text:End of the table reply.", { x: -220 });
+    await app.waitFor("id:computer-page");
   }, 30_000);
 
   test("on the web the thread does not swipe", async () => {

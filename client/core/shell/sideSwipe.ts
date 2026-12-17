@@ -8,7 +8,7 @@
  * `activeOffsetX` sideways before `failOffsetY` up or down (a drag within about 32° of level), and a touch that
  * moved up or down first is the thread's scroll for the rest of its life, whatever it drifts after. A touch that
  * starts by a screen edge is the system's (Android's Back on both edges, iOS's edge swipe), one on a code block or a
- * table is theirs (ui/kit/sideways.ts), and the composer and the header have no pan. While it moves, Brain's page
+ * table is theirs (ui/kit/sideways.tsx), and the composer and the header have no pan. While it moves, Brain's page
  * follows the finger on a rubber band; a release short of `commit` (and not a flick) puts it back.
  *
  * The numbers and the arithmetic are here; `ui/home/SidePull.tsx` draws it. Distances in points, velocities in
@@ -70,12 +70,3 @@ export function rubberBandStops(): { inputRange: number[]; outputRange: number[]
   return { inputRange, outputRange: inputRange.map(rubberBand) };
 }
 
-/**
- * Whether Markdown holds a table (a row of cells over a `---` delimiter row): a reply with one scrolls sideways inside
- * itself, and no view of the app's is around the table alone (it is drawn inside the text), so a swipe begun anywhere
- * on that reply is left to it.
- */
-export function holdsTable(markdown: string): boolean {
-  const lines = markdown.split("\n");
-  return lines.some((line, i) => i > 0 && lines[i - 1]!.includes("|") && /^[ \t|:-]+$/.test(line) && line.includes("|") && line.includes("-"));
-}

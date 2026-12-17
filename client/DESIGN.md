@@ -282,7 +282,7 @@ palette prop to a component.
   brings Work (the tray) in from the left, the drawer's side, where the old
   menu was. The cat and the state control stay the explicit ways there. The
   page follows the finger on a rubber band and uncovers, on the side it
-  leaves, the mark of what a release opens (the cat, Work's glyph), at full
+  leaves, the mark of what a release opens (the cat's paw, Work's glyph), at full
   size where a release opens it: no hint text. A release past 72 pt, or a
   flick (600 pt/s the same way) past 32, opens; anything less goes back.
   Numbers in `core/shell/sideSwipe.ts`, drawn by `ui/home/SidePull.tsx`.

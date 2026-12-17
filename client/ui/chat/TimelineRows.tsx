@@ -112,7 +112,7 @@ export function CodeBlock(props: { code: string; language?: string; content?: Te
       timer = setTimeout(() => copied.set(false), 1500);
     }).catch(() => {});
   };
-  // Its code scrolls sideways: Brain's swipe leaves a drag begun on it (kit/sideways.ts).
+  // Its code scrolls sideways: Brain's swipe leaves a drag begun on it (kit/sideways.tsx).
   const scroller = sidewaysScroller();
   return (
     <View testID="code-block" ref={scroller} class="my-1 overflow-hidden rounded-(--radius-group) bg-card">

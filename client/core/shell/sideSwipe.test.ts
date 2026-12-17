@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { holdsTable, rubberBand, rubberBandStops, SIDE_SWIPE, sideSwipeCounts, sideSwipeOutcome, sideTarget } from "./sideSwipe";
+import { rubberBand, rubberBandStops, SIDE_SWIPE, sideSwipeCounts, sideSwipeOutcome, sideTarget } from "./sideSwipe";
 
 describe("Brain's sideways swipes", () => {
   test("left brings the cat's page, right brings Work", () => {
@@ -45,13 +45,5 @@ describe("Brain's sideways swipes", () => {
     const { inputRange, outputRange } = rubberBandStops();
     expect(inputRange).toEqual([...inputRange].sort((a, b) => a - b));
     expect(outputRange.every((y, i) => i === 0 || y > outputRange[i - 1]!)).toBe(true);
-  });
-
-  test("a reply that holds a table is told apart from one with pipes in its words", () => {
-    expect(holdsTable("The fixes:\n\n| A | B |\n|---|---|\n| 1 | 2 |\n")).toBe(true);
-    expect(holdsTable("| A | B |\n| :-- | --: |")).toBe(true);
-    expect(holdsTable("A | B\n--- | ---\n1 | 2")).toBe(true);
-    expect(holdsTable("Run `a | b` and then\n\n---\n\nmore")).toBe(false);
-    expect(holdsTable("No table here at all.")).toBe(false);
   });
 });

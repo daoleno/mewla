@@ -3,7 +3,6 @@ import { rubberBand, rubberBandStops, SIDE_SWIPE, sideSwipeCounts, sideSwipeOutc
 import { Icon } from "../kit/Icon";
 import { haptic } from "../shell/haptics";
 import { onSidewaysScroller } from "../kit/sideways";
-import { HomeCat } from "./Cat";
 
 /** The round mark a pull uncovers, as wide as a touch target. */
 const MARK = 44;
@@ -21,7 +20,7 @@ export function createSidePull(options: { enabled: () => boolean; onOpen: (to: S
   const counts = createAnimatedValue(0);
   const offset = x.mul(counts).interpolate({ ...rubberBandStops(), extrapolate: "clamp" });
   const full = rubberBand(SIDE_SWIPE.commit);
-  // The pan under way: whether it is Brain's swipe, decided once its start is measured (kit/sideways.ts).
+  // The pan under way: whether it is Brain's swipe, decided once its start is measured (kit/sideways.tsx).
   let mine: Promise<boolean> = Promise.resolve(false);
   let run = 0;
 
@@ -102,7 +101,8 @@ export function createSidePull(options: { enabled: () => boolean; onOpen: (to: S
         {/* Uncovered by the page as it moves: Work at the left (a finger moving right), the cat's page at the right. */}
         <View testID="side-pull-marks" class="absolute inset-0" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ pointerEvents: "none" }}>
           {mark("left", <Icon name="layers" size={22} tone="ink" />)}
-          {mark("right", <HomeCat size={32} box={MARK} dot={false} />)}
+          {/* The cat's paw, still: the header's cat is the one pet that plays its clips. */}
+          {mark("right", <Icon name="paw" size={22} tone="ink" />)}
         </View>
         <View testID="side-pull-page" class="flex-1 bg-background" style={{ transform: [{ translateX: offset }] }}>{props.children}</View>
       </View>
