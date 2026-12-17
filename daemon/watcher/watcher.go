@@ -480,7 +480,11 @@ type Watcher struct {
 	remoteWorkers map[string]*classifier.Worker
 	// lentTo names the computer whose Brain owns a Session this computer
 	// runs for it ("" for this computer's own); see SetLentOwner.
-	lentTo                func(sessionID string) (owner, sharedID string)
+	lentTo func(sessionID string) (owner, sharedID string)
+	// endedCloser closes a person's Session whose program ended (ended_sessions.go);
+	// endedClosing holds the ones being closed.
+	endedCloser           func(sessionID string) error
+	endedClosing          map[string]bool
 	sessionInput          *sessionInputOwner
 	screens               *paneScreens
 	targetProcessResolver func(string) (targetProcessIdentity, bool)
@@ -566,6 +570,8 @@ type preparedPollWorker struct {
 	lines             []string
 	alive             bool
 	deadStatus        int
+	exitSignal        string    // the signal that ended the program itself, if any
+	exitedAt          time.Time // when the program ended
 	panePID           int
 	classified        classifier.WorkerState
 	classifiedSummary string
@@ -2049,6 +2055,7 @@ func (w *Watcher) poll() {
 	w.publish(events...)
 	if supervise {
 		w.superviseDelegatedTurns(results)
+		w.closeEndedSessions(results)
 	}
 }
 
@@ -2167,6 +2174,8 @@ func (w *Watcher) preparePollObservations(observations []paneObservation, proces
 			lines:             obs.lines,
 			alive:             obs.alive,
 			deadStatus:        obs.deadStatus,
+			exitSignal:        win.exitSignal,
+			exitedAt:          win.exitedAt,
 			panePID:           win.panePID,
 			classified:        classified,
 			classifiedSummary: classifiedSummary,
@@ -2229,6 +2238,9 @@ func (w *Watcher) projectPollResultsLocked(results []probedPollWorker) []Session
 		if state, relaunch, ok := w.agentRelaunch().line(r.id, r.alive, newState, r.now); ok {
 			newState, summary = state, relaunch.Line
 			worker.Relaunch = &relaunch
+		} else if line, unexpected := w.unexpectedEndLine(r, newState == classifier.StateFailed, summary); unexpected {
+			// A person's Session that ended unexpectedly stays listed and says so.
+			newState, summary = classifier.StateFailed, line
 		}
 		wasBlocked := worker.State == classifier.StateBlocked
 		worker.State = newState
@@ -3303,10 +3315,12 @@ type sessionPane struct {
 	hidden           bool
 	delegated        bool
 	resourceUnit     string
-	executorID       string // executors.toml entry the Session was launched from
-	agentControl     string // the agent's control socket
-	activity         int64  // the second the Session last printed
-	dead             bool   // the Session's process has exited
+	executorID       string    // executors.toml entry the Session was launched from
+	agentControl     string    // the agent's control socket
+	activity         int64     // the second the Session last printed
+	dead             bool      // the Session's process has exited
+	exitSignal       string    // the signal that ended it, if any
+	exitedAt         time.Time // when it exited
 }
 
 // capturePaneContent captures the content of an owned Session. The second

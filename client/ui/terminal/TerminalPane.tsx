@@ -109,7 +109,9 @@ export type TerminalPathPosition = { line?: number; column?: number };
  */
 export function TerminalPane(props: { transport: Transport; targetId: string; active: () => boolean; onOpenPath?: (path: string, position: TerminalPathPosition) => void; program?: () => string | undefined;
   /** Its Attach when the page owns it (Mewla for Mac's header action); otherwise the pane makes its own. */
-  attach?: TerminalAttach }) {
+  attach?: TerminalAttach;
+  /** Closes a Session whose program ended (the ended notice's Close); absent where it is not the person's to close. */
+  onClose?: () => void }) {
   let surface: NativeComponentRef | undefined;
   const ctrl = signal(false);
   const keyboard = signal(false);
@@ -353,8 +355,12 @@ export function TerminalPane(props: { transport: Transport; targetId: string; ac
         <If when={wait.dim()} else={<If when={problem() || exited() !== undefined} else={<If when={scrolledBack() && historyNotice() && !searching()}><Button testID="terminal-history-notice" disabled={historyNotice() !== HISTORY_FAILED} onPress={() => session.retryHistory()}
             class="absolute left-3 right-3 top-3 rounded-xl border border-border bg-card px-3 py-2">
             <Text class="text-sub text-muted-foreground">{historyNotice()}</Text>
-          </Button></If>}><View class="absolute left-3 right-3 top-3 rounded-xl border border-border bg-card px-3 py-2">
-            <Text testID="terminal-notice" class="text-sub">{exited() !== undefined ? `The program ended${exited() === null ? "" : ` (exit ${exited()})`}.` : problem()}</Text>
+          </Button></If>}><View class="absolute left-3 right-3 top-3 flex-row items-center gap-3 rounded-xl border border-border bg-card px-3 py-2">
+            <Text testID="terminal-notice" class="flex-1 text-sub">{exited() !== undefined ? `The program ended${exited() === null ? "" : ` (exit ${exited()})`}.` : problem()}</Text>
+            <If when={exited() !== undefined && props.onClose}><Button testID="terminal-close" onPress={() => props.onClose?.()} accessibilityLabel="Close this session"
+                class="min-h-[44px] justify-center px-2 active:opacity-60">
+                <Text class="text-sub font-semibold">Close</Text>
+              </Button></If>
           </View></If>}><View class="absolute left-3 right-3 top-3 rounded-xl border border-border bg-card px-3 py-2">
             <Text testID="terminal-reconnecting" class="text-sub text-muted-foreground">Reconnecting…</Text>
           </View></If>

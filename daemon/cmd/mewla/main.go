@@ -886,6 +886,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	startup.mark("model_relay")
 	srv := server.New(authManager, w, pusher, sc, workStore, execs, brainService)
 	controlHandler.settleModels = srv.SettleSessionModels
+	w.SetEndedSessionCloser(srv.CloseEndedSession)
 	// A provider outage holds Brain's lane and shows one line in Chat; its end
 	// delivers what was held and clears the line.
 	w.SetProviderAvailabilityListener(srv.ProviderAvailabilityChanged)

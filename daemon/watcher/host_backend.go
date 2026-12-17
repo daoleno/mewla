@@ -250,6 +250,8 @@ func hostPane(info sessionhost.Info) sessionPane {
 		executorID:       labels[hostLabelExecutor],
 		agentControl:     labels[hostLabelAgentControl],
 		dead:             !info.Alive,
+		exitSignal:       info.ExitSignal,
+		exitedAt:         info.ExitedAt,
 	}
 	if pane.name == "" {
 		pane.name = info.ID

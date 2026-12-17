@@ -311,6 +311,18 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     }
     props.nav.pop();
   };
+  // A Session the person started whose program ended unexpectedly stays listed until they close it: nothing runs,
+  // so nothing is asked.
+  const closable = () => !props.brain && !worker()?.delegated && worker()?.status === "failed";
+  const closeEnded = () => {
+    try {
+      transport.send({ type: "kill_worker", worker_id: props.workerId });
+    } catch {
+      notice.set("Your computer is offline.");
+      return;
+    }
+    props.nav.pop();
+  };
 
   // The Session's model, beside Send.
   const connected = () => connection() === "connected";
@@ -601,7 +613,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
       ...(skillsPage() ? [{ id: "skills", label: "Skills" }] : []),
       ...(link() ? [{ id: "work", label: "Open its Work" }] : []),
       ...(link()?.calendarItemId ? [{ id: "calendar", label: "Open in Calendar" }] : []),
-      { id: "terminate", label: "Terminate", destructive: true },
+      closable() ? { id: "close", label: "Close" } : { id: "terminate", label: "Terminate", destructive: true },
     ];
   const hasMenu = computed(() => menuItems().length > 0);
   const menu = async () => {
@@ -632,6 +644,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
       renameValue.set(aliasOf(props.workerId) ?? "");
       renaming.set(true);
     } else if (action === "terminate") void terminate();
+    else if (action === "close") closeEnded();
   };
 
   // The folder, unless the title already is it (a Session without a name of its own): "proj", not "proj / proj · Idle".
@@ -846,6 +859,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
           <View class="absolute inset-0 flex-col" style={{ display: mode() === "terminal" ? "flex" : "none", top: capsuled ? (cramped() ? safeArea().top : capsuleTerminalInset(safeArea().top)) : 0 }}
             onTouchStartCapture={capsuled ? () => capsule.collapse() : undefined}>
             <TerminalPane transport={transport} targetId={props.workerId} active={() => props.active() && mode() === "terminal"} onOpenPath={(path) => openPath(path)} attach={terminalAttach}
+              onClose={closable() ? closeEnded : undefined}
               program={() => (props.brain ? brain()?.host_worker?.provider || brain()?.host_executor?.provider : undefined) || (kind() === "terminal" ? undefined : kind())} />
             <View class="absolute left-3 right-3 top-3 gap-2" style={{ pointerEvents: "box-none" }}>
             <If when={fallback()}><View testID="terminal-offline" class="gap-1.5 rounded-xl border border-border bg-card px-3 py-3">

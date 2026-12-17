@@ -342,6 +342,25 @@ describe("a Session", () => {
     await app.waitFor("text:Scratchpad");
   }, 20_000);
 
+  test("a Session that ended unexpectedly is closed from its menu at once: Close, not Terminate, and nothing is asked", async () => {
+    const app = await sessionsApp({ worker_sessions: [session("w1", { name: "crashed", status: "failed", summary: "Ended unexpectedly (exit code 1)" })], conversations: { w1: transcript } }, { drawnHeader: true });
+    await app.waitFor("text:crashed", { timeout: 10_000 });
+    await app.press("text:crashed");
+    await app.waitFor("id:session-chat");
+    let items: string[] = [];
+    app.onDialog((dialog) => {
+      items = dialog.buttons;
+      return dialog.buttons.includes("Close") ? "Close" : null;
+    });
+    await answering(app, () => app.press("id:session-menu"));
+    await app.waitUntil(() => framesOf(app.host.posts(), "kill_worker").length > 0);
+    expect(items).toContain("Close");
+    expect(items).not.toContain("Terminate");
+    expect(framesOf(app.host.posts(), "kill_worker").map((f) => f.worker_id)).toEqual(["w1"]);
+    await app.waitFor("text:No sessions yet");
+    expect(app.dialogs().filter((d) => d.title?.startsWith("Terminate"))).toEqual([]);
+  }, 20_000);
+
   test("a DSH Session's permission request is reviewed and allowed once", async () => {
     const dshSession = session("w5", { name: "dsh run", status: "running", provider: "dsh", command: "dsh", process_id: 77, started_at: 1_700_000_000_000, capabilities: { structured_events: true } });
     const app = await sessionsApp({

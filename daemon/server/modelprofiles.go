@@ -886,3 +886,9 @@ func (s *Server) teardownWorkerSession(workerID string) modelprofiles.SessionTea
 	}
 	return result
 }
+
+// CloseEndedSession closes a Session whose program ended, as Terminate does:
+// the watcher closes a person's Session that ended this way (ended_sessions.go).
+func (s *Server) CloseEndedSession(workerID string) error {
+	return s.teardownWorkerSession(workerID).Err
+}
