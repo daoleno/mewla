@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.4.89",
+      "date": "2026-12-17",
+      "highlights": [],
+      "fixes": [
+        "Google Workspace connects again: one Google page, no review, read-only until you allow changes."
+      ]
+    },
+    {
       "version": "0.4.88",
       "date": "2026-12-17",
       "highlights": [],
