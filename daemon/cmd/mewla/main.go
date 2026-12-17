@@ -57,6 +57,7 @@ import (
 	"github.com/daoleno/mewla/daemon/listenhandoff"
 	"github.com/daoleno/mewla/daemon/livetext"
 	"github.com/daoleno/mewla/daemon/logfile"
+	"github.com/daoleno/mewla/daemon/modelfacts"
 	"github.com/daoleno/mewla/daemon/modelprofiles"
 	"github.com/daoleno/mewla/daemon/outsideagents"
 	"github.com/daoleno/mewla/daemon/phone"
@@ -1471,6 +1472,15 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// the apps it left on the agent display.
 	screenService.SetWorkerAlive(controlHandler.liveWorker)
 	screenService.SetWorkerTurnActive(w.WorkerTurnActive)
+	// What a Worker's model takes in live picks its computer use: the screenshot loop, or the screen's live
+	// feed for a model that takes the screen as a stream. Read off the model it was launched with; no setting.
+	screenService.SetWorkerLiveInput(func(worker string) modelfacts.LiveInput {
+		info := w.GetWorker(worker)
+		if info == nil {
+			return modelfacts.LiveInput{Screen: modelfacts.ScreenFrames}
+		}
+		return modelfacts.LiveInputOf(work.InferWorkerProvider(info.Command), work.LaunchModelFlag(info.Command))
+	})
 	// Screen in Quick Chat (a Mac, Settings → Labs): Quick Chat reads the window the person opened it over, and
 	// Brain's Host gets the person's screen, where it acts in the apps they see (never moved to the agent display).
 	if runtime.GOOS == "darwin" {
