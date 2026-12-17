@@ -266,3 +266,31 @@ func TestAClickAnswersWithThePageNotJustThePointer(t *testing.T) {
 		t.Fatalf("the answer shows the page before it drew: %d,%d,%d", r>>8, g>>8, b>>8)
 	}
 }
+
+// A click let through after a drop uses that up: the next change at the place is checked again.
+func TestARetryAtAPlaceIsLetThroughOnce(t *testing.T) {
+	s, backend, _ := newAgentService(t)
+	p := image.Pt(400, 400)
+	act(t, s, "%1", AgentAction{Action: "screenshot"})
+	repaint := func(c color.RGBA) {
+		backend.Paint(targetAt(p), c)
+		waitFor(t, func() bool {
+			agent := s.agents["%1"]
+			agent.mu.Lock()
+			defer agent.mu.Unlock()
+			return agent.latest.RGBAAt(p.X*2+20, p.Y*2+20) == c
+		})
+	}
+	repaint(paintBlue)
+	if r := act(t, s, "%1", AgentAction{Action: "left_click", Coordinate: []int{p.X, p.Y}}); !r.dropped {
+		t.Fatalf("first: %q", r.Text)
+	}
+	repaint(paintRed)
+	if r := act(t, s, "%1", AgentAction{Action: "left_click", Coordinate: []int{p.X, p.Y}}); r.dropped {
+		t.Fatalf("the retry: %q", r.Text)
+	}
+	repaint(color.RGBA{R: 250, G: 250, B: 250, A: 255})
+	if r := act(t, s, "%1", AgentAction{Action: "left_click", Coordinate: []int{p.X, p.Y}}); !r.dropped {
+		t.Fatalf("a later change at the place went unchecked: %q", r.Text)
+	}
+}

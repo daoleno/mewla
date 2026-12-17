@@ -35,7 +35,7 @@ const linuxComputerToolDescription = `Use a display of your own on this computer
 	`they act on the app's own controls by id; use this tool for what they can't reach. ` + computerActions +
 	`With app (a name or pid), type, key and hold_key go to that app's window, and bring_forward raises it. ` +
 	`There is no window manager: a window is where it opens, with no title bar. An action on the screen itself (no app) answers with the screen once its change has drawn: decide your next action on that picture, without another screenshot. ` +
-	`Each picture has a frame number. A click, press, scroll or drag is checked against the picture it was decided on (your last one, or the frame you give): ` +
+	`Each picture has a frame number. A click, press, scroll or drag is checked against the picture it was decided on (your last one): ` +
 	`if what is at that point changed since, or another window came to the front, it is not sent and you get the screen as it is now to decide again. ` +
 	`The person can watch your display live in Screen, use it at any time, or stop you. Their input does not pause you: your next answer says what they did ` +
 	`(clicks, scrolls, key presses, never what they typed); they may have tapped by mistake or typed a password, so look again and judge before you go on. ` +
@@ -47,7 +47,7 @@ const windowsComputerToolDescription = `Use this computer's screen, keyboard and
 	`in the background where the app allows; use this tool for what they can't reach. ` + computerActions +
 	`With app (a name or pid), type, key and hold_key bring that app to the front first and go to it; bring_forward brings it to the front. ` +
 	`Windows refuses input to apps that run as administrator: if one ignores you, tell the person. An action on the screen itself (no app) answers with the screen once its change has drawn: decide your next action on that picture, without another screenshot. ` +
-	`Each picture has a frame number. A click, press, scroll or drag is checked against the picture it was decided on (your last one, or the frame you give): ` +
+	`Each picture has a frame number. A click, press, scroll or drag is checked against the picture it was decided on (your last one): ` +
 	`if what is at that point changed since, or another window came to the front, it is not sent and you get the screen as it is now to decide again. ` +
 	`The person and you share the screen: if they press Stop in Screen, stop and report. Someone using this computer's own keyboard or pointer, or tapping in Screen, does not pause you: ` +
 	`your next answer says what they did (key presses, clicks, scrolls, how long ago, never what they typed) and whether it landed during your action. ` +

@@ -109,6 +109,41 @@ func TestBunchedTapsArriveAsFarApartAsTheyWereMade(t *testing.T) {
 	}
 }
 
+// A finger's second tap on the same button lands a few pixels from the first: it is still kept apart.
+func TestABunchedTapAFewPixelsOffIsKeptApart(t *testing.T) {
+	var at []time.Time
+	s := &Session{cfg: Config{Input: func(msg []byte) error {
+		if msg[0] == 5 && msg[1] == 1 {
+			at = append(at, time.Now())
+		}
+		return nil
+	}}}
+	tap := func(seq, ms uint32, x, y uint16) []byte {
+		data := binary.BigEndian.AppendUint32(nil, seq)
+		data = append(data, 249, 0, 0, 0)
+		data = binary.BigEndian.AppendUint32(data, ms)
+		data = append(data, 5, 1)
+		data = binary.BigEndian.AppendUint16(data, x)
+		data = binary.BigEndian.AppendUint16(data, y)
+		data = append(data, 5, 0)
+		data = binary.BigEndian.AppendUint16(data, x)
+		data = binary.BigEndian.AppendUint16(data, y)
+		return data
+	}
+	s.reliable(tap(1, 1_000, 500, 300))
+	s.reliable(tap(2, 1_300, 509, 306)) // the same button, 300 ms later on the phone, arriving at once
+	s.reliable(tap(3, 1_600, 900, 600)) // another button: at once
+	if len(at) != 3 {
+		t.Fatalf("presses %d", len(at))
+	}
+	if gap := at[1].Sub(at[0]); gap < 280*time.Millisecond {
+		t.Fatalf("a second tap on the same button came %v after the first", gap)
+	}
+	if gap := at[2].Sub(at[1]); gap > 60*time.Millisecond {
+		t.Fatalf("a tap elsewhere waited %v", gap)
+	}
+}
+
 func TestOfferSaysStamps(t *testing.T) {
 	b, _ := json.Marshal(Signal{Type: "rtc", SDPType: "offer", Stamps: true})
 	if !strings.Contains(string(b), `"stamps":true`) {

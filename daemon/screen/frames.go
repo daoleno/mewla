@@ -50,8 +50,9 @@ const (
 )
 
 // shownFrames is how many of the frames an agent was handed are kept to
-// compare with; an action naming an older one gets the screen as it is now.
-const shownFrames = 4
+// compare with: its clicks are decided on its last one (a live feed keeps
+// more, feedFrames). An action naming an older one gets the screen as it is now.
+const shownFrames = 1
 
 // frameIdle is how long a Worker's frames are kept after its last answer.
 const frameIdle = 10 * time.Minute
@@ -177,16 +178,24 @@ func (b *frameBook) noteDropped(worker string, p image.Point, got uint64) {
 }
 
 // retried says whether an action decided on frame id aims where the last
-// action not sent did, on the frame it got back or a later one.
+// action not sent did, on the frame it got back (a live feed: or a later
+// one), and uses that up: the next one at the place is checked again.
 func (b *frameBook) retried(worker string, id uint64, p image.Point) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	wf := b.workers[worker]
-	if wf == nil || wf.dropped == 0 || id < wf.dropped {
+	if wf == nil || wf.dropped == 0 {
+		return false
+	}
+	if id != wf.dropped && (wf.keep <= shownFrames || id < wf.dropped) {
 		return false
 	}
 	d := p.Sub(wf.droppedAt)
-	return d.X >= -frameBox && d.X <= frameBox && d.Y >= -frameBox && d.Y <= frameBox
+	if d.X < -frameBox || d.X > frameBox || d.Y < -frameBox || d.Y > frameBox {
+		return false
+	}
+	wf.dropped = 0
+	return true
 }
 
 // quiet is how long the screen must stay unchanged to count as drawn.
