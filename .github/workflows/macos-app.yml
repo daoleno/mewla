@@ -286,6 +286,18 @@ jobs:
       # shows it again; a click in the composer gives it the keys; ⌥Space opens the perch; Quit ends the app.
       - name: The window hides on close, the Dock brings it back, and Quit ends the app
         run: client/macos/scripts/window-lifecycle-check.sh "$RUNNER_TEMP/dev-run" "$RUNNER_TEMP/dev-run/captures/window"
+      # The check's own app log and output when it fails (12-17: typing did not land and Quit timed out once, and three
+      # report-only runs of the same commits could not make it again; the next time is read, not guessed).
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: mewla-macos-lifecycle-logs-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/dev-run/window-lifecycle/data/logs
+            ${{ runner.temp }}/dev-run/window-lifecycle/app.out
+            ${{ runner.temp }}/dev-run/window-lifecycle/state/logs
+          if-no-files-found: ignore
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
