@@ -33,18 +33,19 @@ function TipText(props: { text: string }) {
 }
 
 /**
- * A 28 toolbar button with its glyph, its well while its page shows, and its name in the tooltip. The well is filled
- * in ink with the glyph in the canvas colour, the app's chosen chip (owner 12-17: the light `accent` well, #EDEDEE on
- * the pane's #F2F3F5 material, could not be seen); about 16:1 against the pane in light and dark, past WCAG's 3:1.
+ * A 30 toolbar button with its glyph, its well while its page shows, and its name in the tooltip. The well is a soft
+ * wash of ink (12 %) with the glyph in ink, the sidebar rows' own selected language and no solid block (owner 12-18:
+ * the solid ink chip was too heavy; owner 12-17: the plain `accent` well, #EDEDEE on the pane's #F2F3F5, could not be
+ * seen). The glyph in ink keeps its 16:1 against the pane in light and dark; the wash only marks the place.
  */
 function PlaceButton(props: { place: Place; on: () => boolean; dot?: () => boolean }) {
   return (
     <Button testID={`mac-place-${props.place.key}`} accessibilityLabel={props.place.label} selected={props.on()} onPress={props.place.open}
       tooltip={<TipText text={props.place.label} />}
       class={`group size-[30px] items-center justify-center overflow-hidden rounded-md ${props.on() ? "" : "hover:bg-accent active:bg-accent"} focus-visible:ring-2 focus-visible:ring-ring`}>
-      <If when={props.on()}><View testID="selected-well" class="absolute inset-0 bg-primary" /></If>
-      <Icon name={props.place.icon} size={17} tone={props.on() ? "canvas" : "soft"} />
-      <If when={props.dot?.()}><View testID={`mac-place-${props.place.key}-dot`} class={`absolute right-[5px] top-[5px] size-1.5 rounded-full ${props.on() ? "bg-primary-foreground" : "bg-foreground"}`} /></If>
+      <If when={props.on()}><View testID="selected-well" class="absolute inset-0 bg-foreground/12" /></If>
+      <Icon name={props.place.icon} size={17} tone={props.on() ? "ink" : "soft"} />
+      <If when={props.dot?.()}><View testID={`mac-place-${props.place.key}-dot`} class="absolute right-[5px] top-[5px] size-1.5 rounded-full bg-foreground" /></If>
     </Button>
   );
 }

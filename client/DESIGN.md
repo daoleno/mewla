@@ -164,7 +164,7 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
 - **Mewla for Mac's places** (owner 12-16, the Mac redesign's option 1): Brain,
   All Sessions, Calendar, Screen and Settings are the dock under the left pane
   (`ui/shell/MacRail.tsx` `MacDock`) and the foot of the rail when the pane is
-  folded, each with the pressed well while its page shows (Brain also while
+  folded, each with the soft well (a 12 % wash of ink, the glyph in ink, no solid block; owner 12-18) while its page shows (Brain also while
   its terminal is in front). That is their one home on the Mac, not the
   computer page behind the cat. Settings is the computer page, the cat's
   (owner 12-17: the button a desktop person sees goes where the cat does,
