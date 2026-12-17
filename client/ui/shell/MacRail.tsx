@@ -7,7 +7,8 @@ import { MaterialTint } from "../mac/materials";
 import { brainTurn, tray } from "../tray/state";
 import { brain } from "../session";
 import { MAC_RAIL_WIDTH } from "./layout";
-import { goHome, openPage, shown } from "./nav";
+import { isMacApp } from "../mac/app";
+import { closeBeside, goHome, openPage, shown } from "./nav";
 
 /**
  * Mewla for Mac's places (owner 12-16, the Mac redesign's option 1): Brain, All Sessions, Calendar, Screen and Settings
@@ -19,7 +20,8 @@ import { goHome, openPage, shown } from "./nav";
 type Place = { key: string; icon: IconName; label: string; open: () => void };
 
 const PLACES: readonly Place[] = [
-  { key: "brain", icon: "brain", label: "Brain", open: () => goHome() },
+  // On the Mac the inspector stays beside the thread; a browser's preview beside Brain closes, as the Brain row did (it returns the right pane to Brain).
+  { key: "brain", icon: "brain", label: "Brain", open: () => { if (!isMacApp()) closeBeside(); goHome(); } },
   { key: "all", icon: "sessions", label: "All Sessions", open: () => openPage({ name: "allSessions" }) },
   { key: "calendar", icon: "calendar", label: "Calendar", open: () => openPage({ name: "calendar" }) },
   { key: "screen", icon: "desktop", label: "Screen", open: () => openPage(screenRoute(null)) },

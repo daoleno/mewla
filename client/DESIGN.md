@@ -521,18 +521,17 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
     - **The toggles** are the toolbar's sidebar button, one per side, drawn once
       over the window so they never move across and keep the keyboard focus while
       their pane comes and goes. The left one stands after the Mac's traffic lights
-      (92 in the 52 strip, Finder's and Notes' place: "The strip" below); on a
-      browser and in the Mac's full screen at the window's left edge (12). It is never
-      in the identity row (owner 12-17: "the collapse button is jammed in front of the
-      computer's avatar"): the pane starts with a bar of its own, the top bar's 52, that
-      holds the toggle (and, at its end, the Update button and a test copy's mark), and
-      the computer's cat, name and state are the row below it, as on the Mac window,
-      whose strip holds the toggle after the lights above the same row. Hidden, the
-      toggle does not move: the pane's bar is the main stack's header, and "Brain" or
-      the page's ‹ Back starts after it. Up and down neither moves either: both are
-      centred on the top bar's line (52 on a browser and on the Mac), where the pages'
-      titles and ‹ Back sit; shown, the pane's bar lines up with it (the row below it
-      is the pane's header, on the Mac the same). The right one is at the
+      (92 in the 52 strip, Finder's and Notes' place: "The strip" below). Where there
+      are no lights (a desktop browser, the Mac's full screen) it stands at the far end
+      of the pane header's row, 12 from the pane's edge, on the top bar's centre line
+      (owner 12-17: in front of the cat it read as part of the computer's identity, and
+      a bar of its own above pushed the cat down): the cat and the name stay at the
+      very top, as in a Notion or Linear sidebar. The pane hidden, it is at the window's
+      left edge (12) in the main stack's header, where "Brain" or the page's ‹ Back
+      starts after it. Up and down it never moves (both toggles are centred on the top
+      bar's line, 52, where the pages' titles and ‹ Back sit). The header leaves its
+      end clear of it; the Update button and a test copy's mark wait before it. The
+      right one is at the
       window's top right, after the preview's ×, and is there only while the right
       column has something (shown or hidden): a dead control is never drawn. A
       strip leaves the top bar to it (the screen starts below the bar). Each says
@@ -596,7 +595,10 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
       header, Esc outside a field or View › Back to Inspector puts them back.
       The Session chat and terminal side by side stays rejected (12-04): the
       inspector holds a Worker beside Brain's thread, not two views of one Session.
-    - **The left pane** has the cat and the state line, Search or run, then the
+    - **The left pane** (one pane everywhere, owner 12-17: a desktop browser's wide layout draws
+      the Mac's, `denseSidebar`; only a touch screen's pane keeps the phone's tray and its Brain row;
+      the lights' strip above it is the Mac window's alone: a browser's cat row is the pane's top,
+      the toggle at its end) has the cat and the state line, Search or run, then the
       tray at the Mac's rules: no Brain row (Brain is the dock's), Needs you and
       New as on the phone, Running with every row that runs (never "N more"),
       then one Waiting row (`waiting`, its count) for the queued and waiting Work

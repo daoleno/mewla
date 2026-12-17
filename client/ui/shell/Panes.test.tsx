@@ -88,21 +88,22 @@ describe("hiding the panes on a desktop window (client/DESIGN.md, Hiding the pan
         return at.y + at.height / 2;
       };
       const line = middle("id:pane-toggle-left");
-      // The top bar's centre line (52): the toggle on the pane's own bar, then Brain's title once the pane goes. The
-      // computer's avatar and name are a row of their own below the bar, never beside the toggle (owner 12-17).
+      // The top bar's centre line (52): the cat row beside the toggle, then Brain's title once the pane goes. Shown,
+      // the toggle is at the pane header's far end, clear of the cat and the name (owner 12-17); hidden, at the window's edge.
       expect(line).toBe(26);
-      expect(middle("id:pane-bar")).toBe(line);
-      const toggleBox = app.layout("id:pane-toggle-left")!;
-      for (const id of ["id:pane-header", "id:pane-header >> id:home-cat", "id:pane-computer"]) {
-        expect(app.layout(id)!.y).toBeGreaterThanOrEqual(toggleBox.y + toggleBox.height);
-      }
-      expect(app.layout("id:pane-header")!.x).toBe(0);
+      expect(middle("id:pane-header")).toBe(line);
+      expect(middle("id:pane-header >> id:home-cat")).toBe(line);
+      const pane = app.layout("id:left-pane")!;
+      const shownAt = app.layout("id:pane-toggle-left")!;
+      expect(shownAt.x).toBe(pane.x + pane.width - 12 - shownAt.width);
+      expect(overlaps(shownAt, app.layout("id:pane-header >> id:home-cat")!)).toBe(false);
+      expect(shownAt.x).toBeGreaterThanOrEqual(app.layout("id:pane-computer")!.x + app.layout("id:pane-computer")!.width);
       const seen: number[] = [];
       for (let press = 0; press < 6; press += 1) {
         await app.press("id:pane-toggle-left");
-        seen.push(app.layout("id:pane-toggle-left")!.y, app.layout("id:pane-toggle-left")!.x);
+        seen.push(app.layout("id:pane-toggle-left")!.y);
       }
-      expect(new Set(seen)).toEqual(new Set([8, 12]));
+      expect(new Set(seen)).toEqual(new Set([8]));
       await app.press("id:pane-toggle-left");
       await app.waitUntil(() => !app.shows("id:left-pane"));
       expect(middle("id:home-header >> text:Brain")).toBe(line);
@@ -115,7 +116,8 @@ describe("hiding the panes on a desktop window (client/DESIGN.md, Hiding the pan
       await app.press("id:pane-toggle-left");
       await app.waitFor("id:left-pane");
       expect(middle("id:pane-toggle-left")).toBe(line);
-      expect(middle("id:pane-bar")).toBe(line);
+      expect(middle("id:pane-header")).toBe(line);
+      expect(middle("id:pane-header >> id:home-cat")).toBe(line);
     }
   }, 40_000);
 
@@ -349,7 +351,7 @@ describe("hiding the panes on a desktop window (client/DESIGN.md, Hiding the pan
     const shell = { id: "w2", name: "shell", cwd: "/home/me", status: "running", command: "bash", provider: "", started_at: 2, updated_at: 20 };
     const app = await open(APP, { platform: "linux", width: 1512, height: 860, storage: paired, host: webHost({ brain: {}, worker_sessions: [shell] }) });
     await app.waitFor("id:left-pane", { timeout: 10_000 });
-    await app.press("id:tray-all-sessions");
+    await app.press("id:mac-place-all");
     await app.waitFor("id:session-row");
     await app.press("id:session-row");
     await app.waitFor("id:terminal-group", { timeout: 10_000 });

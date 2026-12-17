@@ -59,16 +59,16 @@ describe("the wide layout (SPEC §14)", () => {
     expect(app.texts()).toContain("Desk");
     expect(app.texts()).toContain("Search or run");
     expect(app.texts()).toContain("Ctrl K");
-    expect(app.shows("id:pane-brain")).toBe(true);
+    expect(app.shows("id:mac-place-brain")).toBe(true);
     expect(app.shows("id:tray-needs")).toBe(true);
     expect(app.count("id:tray-running >> id:tray-row")).toBe(2);
-    expect(app.shows("id:tray-all-sessions")).toBe(true);
+    expect(app.shows("id:mac-place-all")).toBe(true);
     // The pane holds the cat and the tray: Brain's header draws neither (no second cat, no state control).
     expect(app.count("id:home-cat")).toBe(1);
     expect(app.shows("id:state-control")).toBe(false);
     expect(app.shows("id:tray-overlay")).toBe(false);
     // Brain is the page shown: its row has the pressed well.
-    expect(app.shows(`id:pane-brain >> id:selected-well`)).toBe(true);
+    expect(app.shows(`id:mac-place-brain >> id:selected-well`)).toBe(true);
   }, 20_000);
 
   test("a left-pane row replaces the page above Brain, so Back always leads to Brain", async () => {
@@ -81,14 +81,14 @@ describe("the wide layout (SPEC §14)", () => {
     expect(app.count("id:tray-running >> id:selected-well")).toBe(1);
     await app.press("id:tray-running >> text:docs");
     await app.waitUntil(() => routes(app).join(" ") === "home session:w2");
-    await app.press("id:tray-all-sessions");
+    await app.press("id:mac-place-all");
     await app.waitUntil(() => routes(app).join(" ") === "home allSessions");
-    expect(app.shows(`id:tray-all-sessions >> id:selected-well`)).toBe(true);
+    expect(app.shows(`id:mac-place-all >> id:selected-well`)).toBe(true);
     await app.press("id:home-cat");
     await app.waitUntil(() => routes(app).join(" ") === "home computer");
     await app.press("id:page-back");
     await app.waitUntil(() => routes(app).join(" ") === "home");
-    expect(app.shows(`id:pane-brain >> id:selected-well`)).toBe(true);
+    expect(app.shows(`id:mac-place-brain >> id:selected-well`)).toBe(true);
   }, 20_000);
 
   test("a request row whose card is in Brain's thread returns the right pane to Brain; the pane stays", async () => {
@@ -102,14 +102,14 @@ describe("the wide layout (SPEC §14)", () => {
     await app.press("id:tray-needs >> text:Brain");
     await app.waitUntil(() => routes(app).join(" ") === "home");
     expect(app.shows("id:left-pane")).toBe(true);
-    expect(app.shows("id:pane-brain >> id:selected-well")).toBe(true);
+    expect(app.shows("id:mac-place-brain >> id:selected-well")).toBe(true);
   }, 20_000);
 
   test("a right-click on a Session row starts selecting, as a long press does on touch (parity #28)", async () => {
     const sessions = [{ id: "w1", name: "release", status: "done", cwd: "/home/me/mewla", command: "claude", provider: "claude", updated_at: Date.now() }];
     const app = await open(APP, { ...desk, host: webHost({ brain: {}, worker_sessions: sessions }) });
-    await app.waitFor("id:tray-all-sessions", { timeout: 10_000 });
-    await app.press("id:tray-all-sessions");
+    await app.waitFor("id:mac-place-all", { timeout: 10_000 });
+    await app.press("id:mac-place-all");
     await app.waitFor("id:session-row");
     await app.rightClick("id:session-row");
     await app.waitFor("text:1 selected");
@@ -134,7 +134,7 @@ describe("the wide layout (SPEC §14)", () => {
     await app.keyboard.press("c");
     await app.waitUntil(() => last(app)?.path === "/calendar");
     expect(first("/calendar")).toMatchObject({ title: "Calendar · Mewla", mode: "push", state: { index: 1 } });
-    await app.press("id:tray-all-sessions");
+    await app.press("id:mac-place-all");
     await app.waitUntil(() => last(app)?.path === "/sessions");
     expect(first("/sessions")).toMatchObject({ title: "All Sessions · Mewla", mode: "push", state: { index: 2 } });
     await app.keyboard.press("g");
@@ -239,7 +239,7 @@ describe("the wide layout (SPEC §14)", () => {
     const app = await open(APP, { ...desk, host: webHost({ brain: {}, worker_sessions: sessions }, { "web.initialPath": { path: "/sessions/w1", state: null } }) });
     await app.waitUntil(() => last(app)?.path === "/sessions/w1" && last(app)?.title === "api server · Mewla");
     const entry = last(app)!;
-    await app.press("id:tray-all-sessions");
+    await app.press("id:mac-place-all");
     await app.waitUntil(() => last(app)?.path === "/sessions");
     await app.host.send("web.popstate", { path: entry.path, state: { ...entry.state, serverId: "another" } });
     await app.waitUntil(() => last(app)?.path === "/sessions");
@@ -322,7 +322,7 @@ describe("crossing 1024 (SPEC §14.6)", () => {
       expect(app.value("id:composer")).toBe("half a thought");
       expect(app.shows("id:state-control")).toBe(false);
       // A page and what only that mounted page holds (All Sessions' selection) stay too.
-      await app.press("id:tray-all-sessions");
+      await app.press(platform === "web" ? "id:mac-place-all" : "id:tray-all-sessions");
       await app.waitFor("id:session-row");
       await app.longPress("id:session-row");
       await app.waitFor("text:1 selected");
@@ -379,7 +379,7 @@ describe("dialogs and popovers on wide (SPEC §14.2)", () => {
     // A press outside it closes it too.
     await app.press("id:brain-menu");
     await app.waitFor("id:brain-menu-popover");
-    await app.press("id:pane-brain");
+    await app.press("id:mac-place-brain");
     await app.waitFor("id:brain-menu-popover", { state: "gone" });
     await app.setViewport(800, 1280);
     await app.press("id:brain-menu");
@@ -407,7 +407,7 @@ describe("page headers on the web", () => {
     const app = await open(APP, { ...desk, host: webHost({ brain: {}, worker_sessions: sessions, conversations: { w1: [] } }) });
     await app.waitUntil(() => locations(app).length > 0);
     expect(app.count("id:page-back")).toBe(0);
-    await app.press("id:tray-all-sessions");
+    await app.press("id:mac-place-all");
     await app.waitUntil(() => last(app)?.path === "/sessions");
     await app.waitUntil(() => app.count("id:page-back") === 1);
     await app.waitFor("id:session-row", { timeout: 10_000 });
@@ -508,9 +508,9 @@ describe("beside: a preview opens next to Brain's thread (core/web/beside.ts)", 
     // The Brain row.
     await app.press("text:the plan");
     await app.waitFor("id:beside-pane >> id:file-preview");
-    await app.press("id:pane-brain");
+    await app.press("id:mac-place-brain");
     await app.waitUntil(() => !app.shows("id:beside-pane"));
-    expect(app.shows("id:pane-brain >> id:selected-well")).toBe(true);
+    expect(app.shows("id:mac-place-brain >> id:selected-well")).toBe(true);
     // G then B.
     await app.press("text:the plan");
     await app.waitFor("id:beside-pane >> id:file-preview");

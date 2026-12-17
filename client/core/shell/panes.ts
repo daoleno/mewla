@@ -128,7 +128,7 @@ export function leftToggleX(lights: boolean, margin: number): number {
 /**
  * Where both toggles stand from the window's top, whatever their panes show: centred in the traffic lights' row on a
  * Mac window, else in the top bar the pages' headers share (their titles sit on its centre line, and so does the left
- * pane's own bar that holds the toggle). Never from whether a pane shows: a toggle that moved under the pointer when
+ * toggle, at the pane header's far end or at the window's left edge). Never from whether a pane shows: a toggle that moved under the pointer when
  * pressed could not be pressed back.
  */
 export function paneToggleY(input: { lightsRow: number; toolbar: number; size: number }): number {

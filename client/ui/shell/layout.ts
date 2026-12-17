@@ -101,6 +101,12 @@ export function setPaneHidden(side: PaneSide, hidden: boolean): void {
   const key = side === "left" ? LEFT_HIDDEN_KEY : RIGHT_HIDDEN_KEY;
   void (hidden ? Storage.setItem(key, "1") : Storage.removeItem(key)).catch(() => {});
 }
+/**
+ * The left pane draws as Mewla for Mac's sidebar (owner 12-17: one left pane everywhere): the Mac's, and any desktop window
+ * or desktop browser in the wide layout. The Mac's rows in the Mac's order (the cat, Search, Needs you, New, Running, Waiting,
+ * Today, then the dock), at its density. A foldable's or tablet's pane (a touch screen) keeps the phone's tray and Brain row.
+ */
+export const denseSidebar = computed(() => isMacApp() || desktopFrame());
 /** A Mac window too narrow for the left pane (720 to 1024): the pane folds into the rail, the person's choice untouched. */
 export const macNarrow = computed(() => isMacApp() && wide() && usableWidth() < WIDE_MIN_WIDTH);
 /** The left pane is laid out: the wide layout, unless the person hid it on a desktop window (or a Mac window is under 1024). */

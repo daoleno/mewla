@@ -25,7 +25,7 @@ import { servicesOpen } from "../sessions/ServicesSheet";
 import { showDeviceRequest } from "../enrollment/state";
 import { createSideDismiss, type SideDismiss } from "../home/SideDismiss";
 import { MacPane, RowEnd, RowHair, RowText, RowTile } from "./rowParts";
-import { isMacApp } from "../mac/local";
+import { denseSidebar } from "../shell/layout";
 import { progressMarkLabel } from "../../core/work/judgedProgress";
 import { refreshOpened, setTraySort, tray, traySort } from "./state";
 
@@ -225,8 +225,9 @@ export type TrayBodyProps = TrayProps & {
  * Idle, Done and All Sessions. The phone's overlay and the wide layout's left pane both show it.
  */
 export function TrayBody(props: TrayBodyProps) {
-  // The left pane on Mewla for Mac draws at the Mac's sizes; the phone's tray, a foldable's pane and the perch keep theirs.
-  const mac = Boolean(props.pane) && isMacApp();
+  // The left pane on Mewla for Mac and on a desktop browser draws at the Mac's sizes (owner 12-17: one left pane); the phone's
+  // tray, a foldable's pane and the perch keep theirs.
+  const mac = Boolean(props.pane) && denseSidebar();
   const doneOpen = signal(false);
   // Mewla for Mac's pane (owner 12-16, the Mac redesign's option 1): Running lists every row that runs, never "N more";
   // the queued and waiting Work under it is one Waiting row that opens in place (not kept), and Idle, Done and All

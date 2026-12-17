@@ -185,7 +185,7 @@ describe("a terminal on screen (parity #27)", () => {
   test("with the focus outside the terminal, ⌘K and G then a letter still work", async () => {
     const app = await open(APP, desk({ brain: {}, worker_sessions: [{ ...sessions[0], command: "bash", provider: "" }] }));
     await app.waitFor("id:left-pane");
-    await app.press("id:tray-all-sessions");
+    await app.press("id:mac-place-all");
     await app.waitFor("id:session-row");
     await app.press("id:session-row");
     await app.waitFor("id:terminal-web", { timeout: 10_000 });

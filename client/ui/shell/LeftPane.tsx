@@ -17,14 +17,13 @@ import { currentBrain } from "../brain";
 import { isMacApp, isThisMac, localProblem, macLightsRow } from "../mac/local";
 import { DevBadge } from "../mac/DevBadge";
 import { paletteOpen } from "./desktop/Overlays";
-import { dragPaneWidth, paneRange, paneWidth, resetPaneWidth, setPaneWidth } from "./layout";
+import { denseSidebar, dragPaneWidth, paneRange, paneWidth, resetPaneWidth, setPaneWidth } from "./layout";
 import { closeBeside, goHome, nav, openPage, shown } from "./nav";
 import { MaterialTint } from "../mac/materials";
 import { UpdateButton } from "../update/UpdateButton";
 import { openCatPage } from "../update/hint";
 import { ShortcutKey } from "./ShortcutKey";
 import { paneHeaderToggleRoom } from "./PaneToggles";
-import { toolbarHeight } from "./panes";
 import { MacDock } from "./MacRail";
 import { STRIP, stripCorner } from "../../core/mac/strip";
 
@@ -39,32 +38,30 @@ const REPLACE: TrayOpeners = {
   computer: () => openPage({ name: "computer" }),
 };
 
-/** Mewla for Mac's density (DESIGN-MAC.md §2.3): the pane's parts at the Mac's sizes, 10 pt from its sides. */
-const MAC = isMacApp();
+/**
+ * Mewla for Mac's density (DESIGN-MAC.md §2.3): the pane's parts at the Mac's sizes, 10 pt from its sides; on a desktop
+ * browser too (`denseSidebar`). Read when a part is made: the pane stands where the window is a desktop window or not.
+ */
 
 /** Which row's page is in the right pane. */
 const selected = computed(() => paneSelection(shown() as readonly { name: string }[]));
 
+/** The pane header (68): the cat (the computer page), the computer's name and its state line. */
 /**
- * The toggle's own bar (a browser, a Mac's full screen: no traffic lights; owner 12-17, "the collapse button is jammed in
- * front of the computer's avatar"): the window's top bar, the top bar's 52 (the pages' titles stand on its middle line, and
- * so does the toggle, which `PaneToggles` draws at the window's left edge), above the computer's identity, which stays a
- * row of its own. It is the Mac window's strip with the toggle after the lights, as Finder's and Notes' sidebars have it,
- * and the toggle stays at the same place when the pane is hidden. The Update button and a test copy's mark wait at its end.
+ * The left pane's toggle (a browser, a Mac's full screen: no traffic lights) stands at the pane header's far end, on the
+ * top bar's centre line, apart from the computer's cat and name (owner 12-17: in front of the avatar it read as part of
+ * the identity, and a bar of its own above pushed the cat down). Hidden, it moves to the window's left edge, in the
+ * main stack's header (Notion's and Linear's way). The header leaves its end clear of it; the computer's name sits on
+ * that line (the text below it lowered, twice the 2 pt it was off); on the Mac the row is the strip's height.
  */
-function PaneBar() {
-  return (
-    <View testID="pane-bar" class="flex-row items-center justify-end gap-2" style={{ height: toolbarHeight(), paddingRight: MAC ? stripCorner() : 12 }}>
-      <DevBadge /><UpdateButton />
-    </View>
-  );
-}
+const besideToggle = () => ({ paddingRight: paneHeaderToggleRoom() + STRIP.group, height: STRIP.height });
 
-/** The pane header (68): the cat (the computer page), the computer's name and its state line, under the toggle's bar when there is one. */
 function PaneHeader() {
+  const MAC = denseSidebar();
   const line = () => paneStateLine({ kind: tray().state.kind, diagnosis: currentDiagnosis() || undefined, since: offlineSince() });
   return (
-    <View testID="pane-header" class={MAC ? "mb-2 h-[48px] flex-row items-center gap-2 px-2.5" : "h-[68px] flex-row items-center gap-2 px-2"}>
+    <View testID="pane-header" class={MAC ? "mb-2 h-[48px] flex-row items-center gap-2 px-2.5" : "h-[68px] flex-row items-center gap-2 px-2"}
+      style={paneHeaderToggleRoom() ? besideToggle() : undefined}>
       <View class="overflow-hidden rounded-full">
         <If when={selected() === "computer"}><SelectedWell /></If>
         <HomeCat onPress={openCatPage} size={MAC ? 40 : undefined} box={MAC ? 44 : undefined} />
@@ -78,13 +75,14 @@ function PaneHeader() {
             <Text testID="pane-state" class={`${MAC ? "text-mac-sub" : "text-sub"} line-clamp-1 ${line().ink ? "font-semibold text-foreground" : "text-muted-foreground"}`}>{MAC && isThisMac(current()) ? `This Mac · ${thisMacSays({ problem: localProblem(), state: { entry: "current", kind: tray().state.kind, diagnosis: currentDiagnosis() || undefined }, words: line().words })}` : line().words}</Text>
           </View></If>
       </View>
-      <If when={macLightsRow() === 0 && !paneHeaderToggleRoom()}><DevBadge /><UpdateButton /></If>
+      <If when={macLightsRow() === 0}><DevBadge /><UpdateButton /></If>
     </View>
   );
 }
 
 /** "Search or run" (44, surface, radius 14) with the palette's key cap. */
 function SearchOrRun() {
+  const MAC = denseSidebar();
   return (
     <Button testID="pane-search" accessibilityLabel="Search or run" onPress={() => paletteOpen.set(true)}
       class={`${MAC ? "mx-2.5 mb-2 h-[30px] rounded-lg bg-card/70 px-2.5" : "mx-4 mb-2 h-[44px] rounded-(--radius-control) bg-card px-3"} flex-row items-center gap-2 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
@@ -97,6 +95,7 @@ function SearchOrRun() {
 
 /** The Brain row: Brain's mark, "Brain", the last thing Brain said; a live dot while its turn runs. It returns the right pane to Brain. */
 function BrainRow() {
+  const MAC = false;
   // Brain's thread, or its host's own Session (Brain's terminal): w-session selects the row of the Session in front.
   const on = () => selected() === "brain" || (Boolean(brain()?.host_worker?.id) && selected() === `session:${brain()?.host_worker?.id}`);
   const running = () => brainThread().conversation?.activity?.status === "running";
@@ -199,11 +198,10 @@ export function LeftPane() {
       {/* The Mac's strip, a corner from the pane's right edge: the one place the Update button waits (full screen has no such row: the
           pane header's). A test copy's mark is the window's (PaneToggles `DevMark`), after the left toggle. */}
       <If when={macLightsRow() > 0}><View testID="title-bar-update" class="absolute flex-row items-center" style={{ top: homeHeaderInset(), height: macLightsRow(), right: stripCorner() }}><UpdateButton /></View></If>
-      <If when={paneHeaderToggleRoom() > 0}><PaneBar /></If>
       <PaneHeader />
       <SearchOrRun />
       {/* On the Mac the thread is always in the middle: Brain is the dock's first button, not a row. */}
-      <If when={!isMacApp()}><BrainRow /></If>
+      <If when={!denseSidebar()}><BrainRow /></If>
       <View class="flex-1">
         <TrayBody pane open={REPLACE} selected={selected}
           onShowCard={showRequestCard}
@@ -215,7 +213,7 @@ export function LeftPane() {
           }}
           onSwitchExecutor={openBrainHost} />
       </View>
-      <If when={isMacApp()}><MacDock selected={selected} /></If>
+      <If when={denseSidebar()}><MacDock selected={selected} /></If>
     </View>
   );
 }
