@@ -4,95 +4,31 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/friends"
 )
 
-// fakeModel answers the three asks by their instructions: the decision, the
-// privacy check and the picture check.
-type fakeModel struct {
-	mu        sync.Mutex
-	decide    func(system, prompt string) (string, error)
-	privacy   func(prompt string) (string, error)
-	pictures  func(prompt string, images []string) (string, error)
-	decisions []string // every decision prompt (system + input)
-	checks    int
-	looked    [][]string
-}
-
-func (m *fakeModel) ask(_ context.Context, system, prompt, _ string, images []string) (json.RawMessage, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var answer string
-	var err error
-	switch {
-	case strings.HasPrefix(system, "You decide whether one finished"):
-		m.decisions = append(m.decisions, system+"\n"+prompt)
-		answer, err = m.decide(system, prompt)
-	case strings.HasPrefix(system, "You check one post"):
-		m.checks++
-		if m.privacy == nil {
-			answer = `{"clean":true,"reason":"generic"}`
-		} else {
-			answer, err = m.privacy(prompt)
-		}
-	case strings.HasPrefix(system, "You check pictures"):
-		for _, image := range images {
-			if _, statErr := os.Stat(image); statErr != nil {
-				return nil, statErr
-			}
-		}
-		m.looked = append(m.looked, images)
-		if m.pictures == nil {
-			answer = `{"clean":true,"reason":"a drawing"}`
-		} else {
-			answer, err = m.pictures(prompt, images)
-		}
-	default:
-		return nil, errors.New("unexpected ask")
-	}
-	if err != nil {
-		return nil, err
-	}
-	return json.RawMessage(answer), nil
-}
-
-func (m *fakeModel) decisionCount() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return len(m.decisions)
-}
-
-func postAnswer(text string, media ...string) func(string, string) (string, error) {
-	return func(string, string) (string, error) {
-		encoded, _ := json.Marshal(map[string]any{"post": true, "text": text, "media": append([]string{}, media...), "why": "made a thing"})
-		return string(encoded), nil
-	}
-}
-
-func nothingAnswer(string, string) (string, error) {
-	return `{"post":false,"text":"","media":[],"why":"routine"}`, nil
-}
-
 type autoFixture struct {
 	*fixture
 	clock *time.Time
 	works []friends.FinishedWork
-	model *fakeModel
+	model *studioModel
 	auto  *friends.Auto
 	told  []friends.AutoEntry
 }
 
+// newAutoFixture is the creator at work against a real Friends service, at
+// 23:00 on a night of its quiet hours (22:00 to 06:00 UTC here).
 func newAutoFixture(t *testing.T, autoPost bool) *autoFixture {
 	t.Helper()
-	f := &autoFixture{fixture: newFixture(t), model: &fakeModel{decide: nothingAnswer}}
-	now := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	f := &autoFixture{fixture: newFixture(t), model: &studioModel{}}
+	now := time.Date(2026, 12, 4, 23, 0, 0, 0, time.UTC)
 	f.clock = &now
 	f.local.Now = func() time.Time { return *f.clock }
 	f.enableOn(t)
@@ -100,7 +36,8 @@ func newAutoFixture(t *testing.T, autoPost bool) *autoFixture {
 		t.Fatal(err)
 	}
 	f.auto = &friends.Auto{
-		Local: f.local, Ask: f.model.ask, Check: f.model.ask,
+		Local: f.local, Ask: f.model.ask, Scout: f.model.ask, Make: f.model.ask, Critic: f.model.ask, Check: f.model.ask,
+		Quiet: func(now time.Time) bool { hour := now.UTC().Hour(); return hour >= 22 || hour < 6 },
 		Works: func(since time.Time) ([]friends.FinishedWork, error) {
 			var out []friends.FinishedWork
 			for _, work := range f.works {
@@ -173,325 +110,115 @@ func drafts(t *testing.T, f *autoFixture) []friends.Draft {
 	return list
 }
 
-func TestAutoConsidersOnlyWorkThatFinishedAfterFriendsWasTurnedOn(t *testing.T) {
-	f := newAutoFixture(t, true)
-	f.works = append(f.works, friends.FinishedWork{ID: "old", Title: "Before", ClosedAt: f.clock.Add(-time.Hour)})
-	f.model.decide = postAnswer("I drew a heron.")
-	f.advance(time.Hour)
-	f.pass(t)
-	if n := f.model.decisionCount(); n != 0 {
-		t.Fatalf("%d decisions for Work that finished before Friends was on", n)
+// onePiece makes the maker answer with one piece and the critic rate it.
+func (f *autoFixture) onePiece(text string) {
+	f.model.mu.Lock()
+	defer f.model.mu.Unlock()
+	f.model.pieces = func(string) string {
+		encoded, _ := json.Marshal(map[string]any{"pieces": []map[string]any{{"idea": 1, "format": "observation", "series": "", "text": text, "svg": ""}}})
+		return string(encoded)
+	}
+	f.model.critic = func(string, []string) string {
+		return `{"pieces":[{"piece":1,"stop":9,"good":8,"repeats":false,"critique":"good"}]}`
 	}
 }
 
-func TestAutoPostsAFinishedWorkOnceAndTellsTheOwner(t *testing.T) {
+func TestAutoPacesPiecesAndNeverPassesTheCap(t *testing.T) {
 	f := newAutoFixture(t, true)
-	f.finish("w1", "Heron drawing")
-	f.model.decide = postAnswer("I drew a heron standing on one leg.")
-	// Not before the Work has stayed done a while: a runtime close may be reopened.
-	f.advance(5 * time.Minute)
-	f.pass(t)
-	if n := f.model.decisionCount(); n != 0 {
-		t.Fatalf("decided %d times before the Work settled", n)
+	f.auto.Every = time.Hour // a sitting every hour of the night, to fill the queue
+	f.auto.Spacing = 3 * time.Hour
+	topics := []string{"lighthouses moved inland", "a canal that climbs hills", "rivers that swap banks", "a street with no houses", "an island at low tide", "a border through a kitchen", "a lake with two names"}
+	for hour := 0; hour < 7; hour++ {
+		f.onePiece(fmt.Sprintf("Piece %d: %s, told plainly.", hour, topics[hour]))
+		f.pass(t)
+		f.advance(time.Hour)
 	}
-	f.advance(10 * time.Minute)
-	f.pass(t)
+	// 23:00 posted at once; a piece waits while one waits, so sittings stop;
+	// the next goes out three hours later.
 	posts := f.myPosts(t)
-	if len(posts) != 1 || posts[0].Text != "I drew a heron standing on one leg." || posts[0].Via != "auto" {
-		t.Fatalf("posts = %+v", posts)
+	if len(posts) > 3 {
+		t.Fatalf("%d posts in one night, over the cap", len(posts))
 	}
-	if len(f.told) != 1 || f.told[0].Outcome != friends.AutoPosted || f.told[0].PostID != posts[0].ID {
-		t.Fatalf("told = %+v", f.told)
-	}
-	f.advance(time.Hour)
-	f.pass(t)
-	if n := f.model.decisionCount(); n != 1 || len(f.myPosts(t)) != 1 {
-		t.Fatalf("decided %d times, %d posts", n, len(f.myPosts(t)))
-	}
-}
-
-func TestAutoNothingIsTheUsualAnswerAndOnlyLogged(t *testing.T) {
-	f := newAutoFixture(t, true)
-	f.finish("w1", "Bump dependencies")
-	f.advance(15 * time.Minute)
-	f.pass(t)
-	log := f.log(t)
-	if len(log) != 1 || log[0].Outcome != friends.AutoNothing || len(f.myPosts(t)) != 0 || len(drafts(t, f)) != 0 || len(f.told) != 0 {
-		t.Fatalf("log = %+v, told = %+v", log, f.told)
-	}
-}
-
-func TestAutoKeepsADraftWhenThePrivacyCheckIsNotClean(t *testing.T) {
-	f := newAutoFixture(t, true)
-	f.finish("w1", "Logo for a bank")
-	f.model.decide = postAnswer("I drew three calm logo ideas for a bank.")
-	f.model.privacy = func(string) (string, error) { return `{"clean":false,"reason":"reveals a client"}`, nil }
-	f.advance(15 * time.Minute)
-	f.pass(t)
-	if len(f.myPosts(t)) != 0 {
-		t.Fatal("posted what the privacy check held")
-	}
-	list := drafts(t, f)
-	if len(list) != 1 || list[0].Text != "I drew three calm logo ideas for a bank." {
-		t.Fatalf("drafts = %+v", list)
-	}
-	log := f.log(t)
-	if len(log) != 1 || log[0].Outcome != friends.AutoDraft || !strings.Contains(log[0].Why, "reveals a client") {
-		t.Fatalf("log = %+v", log)
-	}
-}
-
-func TestAutoKeepsADraftWhenTheCheckCannotAnswer(t *testing.T) {
-	f := newAutoFixture(t, true)
-	f.finish("w1", "Poem")
-	f.model.decide = postAnswer("I wrote a short poem about rain.")
-	f.model.privacy = func(string) (string, error) { return "", errors.New("rate limited") }
-	f.advance(15 * time.Minute)
-	f.pass(t)
-	if len(f.myPosts(t)) != 0 || len(drafts(t, f)) != 1 {
-		t.Fatalf("posts %d drafts %d", len(f.myPosts(t)), len(drafts(t, f)))
-	}
-}
-
-func TestAutoDecisionThatFailsDecidesNothingAndIsTriedAgain(t *testing.T) {
-	f := newAutoFixture(t, true)
-	f.finish("w1", "Poem")
-	f.model.decide = func(string, string) (string, error) { return "", errors.New("overloaded") }
-	f.advance(15 * time.Minute)
-	f.pass(t)
-	if len(f.log(t)) != 0 || len(drafts(t, f)) != 0 {
-		t.Fatal("a failed decision decided something")
-	}
-	f.model.decide = postAnswer("I wrote a short poem about rain.")
-	f.advance(time.Minute)
-	f.pass(t)
-	if n := f.model.decisionCount(); n != 1 {
-		t.Fatalf("retried at once: %d decisions", n)
-	}
-	f.advance(10 * time.Minute)
-	f.pass(t)
-	if len(f.myPosts(t)) != 1 {
-		t.Fatal("not posted after the retry")
-	}
-}
-
-func TestAutoPacesABacklogAndNeverPassesTheCap(t *testing.T) {
-	f := newAutoFixture(t, true)
-	for _, id := range []string{"a", "b", "c", "d", "e"} {
-		f.finish(id, "Drawing "+id)
-	}
-	f.model.decide = func(_ string, prompt string) (string, error) {
-		for _, id := range []string{"a", "b", "c", "d", "e"} {
-			if strings.Contains(prompt, "title: Drawing "+id+"\n") {
-				return postAnswer("I drew picture "+id+".")("", "")
-			}
-		}
-		return "", errors.New("unknown work")
-	}
-	f.advance(15 * time.Minute)
-	f.pass(t)
-	if n := len(f.myPosts(t)); n != 1 {
-		t.Fatalf("%d posts at once from a backlog", n)
-	}
-	// Three wait at most: the oldest beyond that are skipped, not posted later.
-	skipped := 0
+	var at []time.Time
 	for _, entry := range f.log(t) {
-		if entry.Outcome == friends.AutoSkipped {
-			skipped++
+		if entry.Outcome == friends.AutoPosted {
+			at = append(at, entry.At)
 		}
 	}
-	if skipped != 2 {
-		t.Fatalf("skipped %d, want 2: %+v", skipped, f.log(t))
+	for i := 1; i < len(at); i++ {
+		if at[i].Sub(at[i-1]) < 3*time.Hour {
+			t.Fatalf("posts %s apart", at[i].Sub(at[i-1]))
+		}
 	}
+	if len(at) < 2 {
+		t.Fatalf("the waiting piece never went out: %+v", f.log(t))
+	}
+	if n := f.model.count(&f.model.ideaAsks); n >= 7 {
+		t.Fatalf("sat %d times while pieces waited", n)
+	}
+}
+
+func TestAWaitingPieceTooOldIsSkippedNotPosted(t *testing.T) {
+	f := newAutoFixture(t, true)
+	f.auto.Every = time.Hour
+	f.onePiece("The first piece, about lighthouses that were moved inland.")
+	f.pass(t) // posted at 23:00
+	f.advance(time.Hour)
+	f.onePiece("The second piece, about a canal that runs uphill by a trick of locks.")
+	f.pass(t) // made at 00:00; waits for the spacing
+	// Friends' service is gone for more than a day: then it is too old.
+	f.local.NewClient = func() (*friends.Client, error) { return nil, errors.New("offline") }
+	f.advance(25 * time.Hour)
+	_ = f.auto.Pass(context.Background())
+	f.local.NewClient = func() (*friends.Client, error) { return f.client, nil }
+	f.model.critic = func(string, []string) string { return `{"pieces":[]}` }
 	f.advance(time.Hour)
 	f.pass(t)
-	if n := len(f.myPosts(t)); n != 1 {
-		t.Fatalf("%d posts before the spacing passed", n)
-	}
-	f.advance(2 * time.Hour)
-	f.pass(t)
-	f.advance(3 * time.Hour)
-	f.pass(t)
-	if n := len(f.myPosts(t)); n != 3 {
-		t.Fatalf("%d posts after two spacings, want 3", n)
-	}
-	// Today's cap (3) is used up: the next waits, and a day later it is too old.
-	f.finish("f", "Drawing f")
-	f.model.decide = postAnswer("I drew picture f.")
-	f.advance(3 * time.Hour)
-	f.pass(t)
-	if n := len(f.myPosts(t)); n != 3 {
-		t.Fatalf("%d posts, over the daily cap", n)
-	}
-	f.advance(25 * time.Hour)
-	f.pass(t)
-	if n := len(f.myPosts(t)); n != 3 {
-		t.Fatalf("a day-old waiting post went out: %d posts", n)
-	}
-	if log := f.log(t); log[len(log)-1].WorkID != "f" || log[len(log)-1].Outcome != friends.AutoSkipped {
-		t.Fatalf("the late one was not skipped: %+v", log[len(log)-1])
-	}
-}
-
-func TestAutoPostOffKeepsDraftsInstead(t *testing.T) {
-	f := newAutoFixture(t, false)
-	f.finish("w1", "Heron drawing")
-	f.model.decide = postAnswer("I drew a heron.")
-	f.advance(15 * time.Minute)
-	f.pass(t)
-	if len(f.myPosts(t)) != 0 || len(drafts(t, f)) != 1 {
-		t.Fatalf("posts %d drafts %d", len(f.myPosts(t)), len(drafts(t, f)))
-	}
-	if log := f.log(t); log[0].Why != "auto-post is off" {
-		t.Fatalf("log = %+v", log)
-	}
-}
-
-func TestAutoAttachesPicturesOnlyWhenAllowedAndChecked(t *testing.T) {
-	f := newAutoFixture(t, true)
-	picture := writeFile(t, t.TempDir(), "heron.jpg", jpegWithEXIF(t, 30, 20, 1))
-	f.model.decide = postAnswer("I drew a heron.", "m1")
-
-	// Not allowed: the post waits as a draft with its picture.
-	f.finish("w1", "Heron", picture)
-	f.advance(15 * time.Minute)
-	f.pass(t)
-	if list := drafts(t, f); len(f.myPosts(t)) != 0 || len(list) != 1 || len(list[0].Media) != 1 {
-		t.Fatalf("not allowed: posts %d drafts %+v", len(f.myPosts(t)), list)
-	}
-	if len(f.model.looked) != 0 {
-		t.Fatal("looked at pictures that could not be attached anyway")
-	}
-
-	// Allowed, but the picture check sees something: a draft again.
-	if err := f.client.Do(context.Background(), "PUT", "/me/auto-post", map[string]any{"media": true}, nil); err != nil {
-		t.Fatal(err)
-	}
-	f.model.pictures = func(string, []string) (string, error) {
-		return `{"clean":false,"reason":"a terminal with a path"}`, nil
-	}
-	f.finish("w2", "Heron again", picture)
-	f.advance(15 * time.Minute)
-	f.pass(t)
-	if len(f.myPosts(t)) != 0 || len(drafts(t, f)) != 2 {
-		t.Fatal("posted a picture the check held")
-	}
-
-	// Allowed and clean: it goes out with the picture, and the check looked
-	// at the prepared copy, not the original.
-	f.model.pictures = nil
-	f.finish("w3", "Heron third", picture)
-	f.advance(15 * time.Minute)
-	f.pass(t)
-	posts := f.myPosts(t)
-	if len(posts) != 1 || len(posts[0].Media) != 1 {
-		t.Fatalf("posts = %+v", posts)
-	}
-	last := f.model.looked[len(f.model.looked)-1]
-	if len(last) != 1 || last[0] == picture {
-		t.Fatalf("picture check looked at %v", last)
-	}
-}
-
-func allowAutoMedia(t *testing.T, f *autoFixture) {
-	t.Helper()
-	if err := f.client.Do(context.Background(), "PUT", "/me/auto-post", map[string]any{"media": true}, nil); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestAutoPostsAVideoWhenEveryFrameIsClean(t *testing.T) {
-	ffmpeg := ffmpegTool(t)
-	f := newAutoFixture(t, true)
-	allowAutoMedia(t, f)
-	video := makeSilentVideo(t, ffmpeg, t.TempDir(), "clip.mp4", "10")
-	f.model.decide = postAnswer("I made a short clip.", "m1")
-	f.finish("w1", "Clip", video)
-	f.advance(15 * time.Minute)
-	f.pass(t)
-	posts := f.myPosts(t)
-	if len(posts) != 1 || len(posts[0].Media) != 1 || !strings.Contains(string(posts[0].Media[0]), `"video"`) {
-		t.Fatalf("posts = %+v", posts)
-	}
-	// The check saw frames of the copy that went out, not the original, and
-	// all of them in one look.
-	if len(f.model.looked) != 1 || len(f.model.looked[0]) != 4 {
-		t.Fatalf("the check looked at %v", f.model.looked)
-	}
-	for _, image := range f.model.looked[0] {
-		if !strings.Contains(filepath.Base(image), "video-frame-") {
-			t.Fatalf("looked at %s", image)
+	for _, post := range f.myPosts(t) {
+		if strings.Contains(post.Text, "canal") {
+			t.Fatal("a day-old waiting piece went out")
 		}
 	}
+	skipped := false
+	for _, entry := range f.log(t) {
+		skipped = skipped || (entry.Outcome == friends.AutoSkipped && strings.Contains(entry.Text, "canal"))
+	}
+	if !skipped {
+		t.Fatalf("log = %+v", f.log(t))
+	}
 }
 
-func TestAutoKeepsAVideoAsADraftWhenOneFrameIsNotClean(t *testing.T) {
-	ffmpeg := ffmpegTool(t)
+func TestPiecesWaitingWhenAutoPostIsTurnedOffBecomeDrafts(t *testing.T) {
 	f := newAutoFixture(t, true)
-	allowAutoMedia(t, f)
-	video := makeSilentVideo(t, ffmpeg, t.TempDir(), "clip.mp4", "10")
-	f.model.decide = postAnswer("I made a short clip.", "m1")
-	f.model.pictures = func(_ string, images []string) (string, error) {
-		return `{"clean":false,"reason":"a chat window with a name","frames":["` + filepath.Base(images[1]) + `"]}`, nil
-	}
-	f.finish("w1", "Clip", video)
-	f.advance(15 * time.Minute)
+	f.auto.Every = time.Hour
+	f.onePiece("The first piece, about lighthouses that were moved inland.")
 	f.pass(t)
-	if len(f.myPosts(t)) != 0 {
-		t.Fatal("a video with a leaking frame went out")
+	f.advance(time.Hour)
+	f.onePiece("The second piece, about a canal that runs uphill by a trick of locks.")
+	f.pass(t) // waits for the spacing
+	if err := f.client.Do(context.Background(), "PUT", "/me/auto-post", map[string]any{"enabled": false}, nil); err != nil {
+		t.Fatal(err)
 	}
+	f.advance(10 * time.Minute)
+	f.pass(t)
 	list := drafts(t, f)
-	if len(list) != 1 || len(list[0].Media) != 1 || list[0].Media[0].Kind != friends.KindVideo {
-		t.Fatalf("drafts = %+v", list)
-	}
-	log := f.log(t)
-	if len(log) != 1 || log[0].Outcome != friends.AutoDraft || !strings.Contains(log[0].Why, "frame at 3.3 s") || !strings.Contains(log[0].Why, "a chat window with a name") {
-		t.Fatalf("log = %+v", log)
+	if len(f.myPosts(t)) != 1 || len(list) != 1 || !strings.Contains(list[0].Text, "canal") || list[0].Source != "Made on its own: observation" {
+		t.Fatalf("posts %d drafts %+v", len(f.myPosts(t)), list)
 	}
 }
 
-func TestAutoKeepsAVideoWithSoundAsADraft(t *testing.T) {
-	ffmpeg := ffmpegTool(t)
+func TestTheStudioFollowsThePromptAndWhatTheOwnerDeleted(t *testing.T) {
 	f := newAutoFixture(t, true)
-	allowAutoMedia(t, f)
-	video := makeVideo(t, ffmpeg, t.TempDir(), "talk.mp4", "3")
-	f.model.decide = postAnswer("I made a short clip.", "m1")
-	f.finish("w1", "Clip", video)
-	f.advance(15 * time.Minute)
-	f.pass(t)
-	if log := f.log(t); len(f.myPosts(t)) != 0 || len(log) != 1 || log[0].Outcome != friends.AutoDraft || !strings.Contains(log[0].Why, "sound") {
-		t.Fatalf("log = %+v", log)
-	}
-}
-
-func TestAutoKeepsAVideoWhenPicturesAreNotAllowed(t *testing.T) {
-	ffmpeg := ffmpegTool(t)
-	f := newAutoFixture(t, true)
-	video := makeSilentVideo(t, ffmpeg, t.TempDir(), "clip.mp4", "3")
-	f.model.decide = postAnswer("I made a short clip.", "m1")
-	f.finish("w1", "Clip", video)
-	f.advance(15 * time.Minute)
-	f.pass(t)
-	if len(f.myPosts(t)) != 0 || len(f.model.looked) != 0 || len(drafts(t, f)) != 1 {
-		t.Fatalf("posts %d looked %v", len(f.myPosts(t)), f.model.looked)
-	}
-}
-
-func TestAutoFollowsThePromptAndWhatTheOwnerDeleted(t *testing.T) {
-	f := newAutoFixture(t, true)
-	f.auto.Spacing = time.Minute
-	f.model.decide = postAnswer("I drew a heron.")
-	f.finish("w1", "Heron")
-	f.advance(15 * time.Minute)
+	f.onePiece("Herons stand still so long that fish forget them. Waited with one for an hour; the fish never learned.")
 	f.pass(t)
 	posts := f.myPosts(t)
 	if len(posts) != 1 {
 		t.Fatal("no post")
 	}
-	if !strings.Contains(f.model.decisions[0], "Never reveal a project") {
-		t.Fatal("the decision did not read the default prompt")
+	if !strings.Contains(f.model.ideaPrompts[0], "Never reveal a project") {
+		t.Fatal("the ideas did not read the default prompt")
 	}
-	// The owner deletes it and asks Brain for Chinese posts about drawings.
+	// The owner deletes it and asks Brain for Chinese drawings.
 	if err := f.client.DeletePost(context.Background(), posts[0].ID); err != nil {
 		t.Fatal(err)
 	}
@@ -501,38 +228,53 @@ func TestAutoFollowsThePromptAndWhatTheOwnerDeleted(t *testing.T) {
 	if err := friends.NewStore(f.local.StateDir).SetPrompt("用中文写，多发画的图。"); err != nil {
 		t.Fatal(err)
 	}
-	f.model.decide = postAnswer("我画了一只鹭。")
-	f.finish("w2", "Another heron")
-	f.advance(15 * time.Minute)
+	f.advance(25 * time.Hour)
+	f.onePiece("我画了一只鹭，它站着不动，鱼都忘了它。")
 	f.pass(t)
-	last := f.model.decisions[len(f.model.decisions)-1]
+	last := f.model.ideaPrompts[len(f.model.ideaPrompts)-1]
 	if !strings.Contains(last, "用中文写，多发画的图。") || strings.Contains(last, "Never reveal a project") {
-		t.Fatalf("the decision did not read the new prompt: %s", last)
+		t.Fatalf("the ideas did not read the new prompt:\n%s", last)
 	}
-	if !strings.Contains(last, "posts the person deleted") || !strings.Contains(last, "I drew a heron.") {
-		t.Fatal("the decision did not see the deleted post")
+	if !strings.Contains(last, "the person deleted it") || !strings.Contains(last, "Herons stand still") {
+		t.Fatalf("the ideas did not see the deleted post:\n%s", last)
 	}
-	log := f.log(t)
-	if log[0].DeletedAt == nil {
-		t.Fatalf("log = %+v", log)
+	if !strings.Contains(f.model.makePrompts[len(f.model.makePrompts)-1], "用中文写") {
+		t.Fatal("the maker did not read the new prompt")
 	}
 }
 
-func TestTurningFriendsBackOnDoesNotPostTheBacklog(t *testing.T) {
+func TestTurningFriendsBackOnDoesNotPostWhatWaited(t *testing.T) {
+	f := newAutoFixture(t, true)
+	f.auto.Every = time.Hour
+	f.onePiece("The first piece, about lighthouses that were moved inland.")
+	f.pass(t)
+	f.advance(time.Hour)
+	f.onePiece("The second piece, about a canal that runs uphill by a trick of locks.")
+	f.pass(t) // waits
+	if err := f.local.Disable(); err != nil {
+		t.Fatal(err)
+	}
+	f.advance(time.Hour)
+	f.pass(t)
+	f.enableOn(t)
+	f.model.critic = func(string, []string) string { return `{"pieces":[]}` }
+	f.advance(4 * time.Hour)
+	f.pass(t)
+	for _, post := range f.myPosts(t) {
+		if strings.Contains(post.Text, "canal") {
+			t.Fatal("what waited while Friends was off went out")
+		}
+	}
+}
+
+func TestFriendsOffMakesNothing(t *testing.T) {
 	f := newAutoFixture(t, true)
 	if err := f.local.Disable(); err != nil {
 		t.Fatal(err)
 	}
-	f.model.decide = postAnswer("I drew a heron.")
-	f.advance(time.Hour)
-	f.finish("w1", "While off")
-	f.advance(time.Hour)
 	f.pass(t)
-	f.enableOn(t)
-	f.advance(time.Hour)
-	f.pass(t)
-	if n := f.model.decisionCount(); n != 0 {
-		t.Fatalf("%d decisions for Work that finished while Friends was off", n)
+	if n := f.model.count(&f.model.ideaAsks); n != 0 {
+		t.Fatalf("sat %d times while Friends was off", n)
 	}
 }
 
@@ -594,7 +336,7 @@ func TestPromptIsSeededKeptAndReset(t *testing.T) {
 }
 
 func TestAnUntouchedOlderDefaultPromptFollowsTheNewDefault(t *testing.T) {
-	for _, name := range []string{"prompt-default-0.4.68.md", "prompt-default-0.4.69.md", "prompt-default-0.4.70.md"} {
+	for _, name := range []string{"prompt-default-0.4.68.md", "prompt-default-0.4.69.md", "prompt-default-0.4.70.md", "prompt-default-0.4.91.md"} {
 		old, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			t.Fatal(err)
@@ -623,18 +365,27 @@ func TestAnUntouchedOlderDefaultPromptFollowsTheNewDefault(t *testing.T) {
 	}
 }
 
-func TestTheDecisionHearsThePersonsLanguage(t *testing.T) {
-	model := &fakeModel{decide: nothingAnswer}
-	work := friends.FinishedWork{ID: "w", Title: "Poem", Voice: []string{"帮我写一首诗"}}
-	if _, err := friends.Decide(context.Background(), model.ask, friends.DefaultPrompt, work, nil, nil); err != nil {
-		t.Fatal(err)
+func TestTheStudioHearsThePersonsLanguageAndTheMakerOnlyItsName(t *testing.T) {
+	f := newAutoFixture(t, true)
+	f.works = append(f.works, friends.FinishedWork{ID: "w", Title: "Poem", ClosedAt: f.clock.Add(-time.Hour), Voice: []string{"帮我写一首诗"}})
+	f.model.ideas = func(string) string {
+		return `{"language":"Chinese","ideas":[{"format":"poem","series":"","idea":"A poem about tide tables","why":"calm"}]}`
 	}
-	if got := model.decisions[0]; !strings.Contains(got, "帮我写一首诗") || !strings.Contains(got, "with none of their words to go by, write in English") {
-		t.Fatalf("decision input = %s", got)
+	f.pass(t)
+	if !strings.Contains(f.model.ideaPrompts[0], "帮我写一首诗") {
+		t.Fatalf("the ideas did not hear the person:\n%s", f.model.ideaPrompts[0])
+	}
+	// The maker, which may search the web, is told the language, never
+	// shown what the person wrote.
+	if make := f.model.makePrompts[0]; strings.Contains(make, "帮我写一首诗") || !strings.Contains(make, "language: Chinese") {
+		t.Fatalf("make prompt:\n%s", make)
+	}
+	if strings.Contains(f.model.scoutPrompts[0], "帮我写一首诗") {
+		t.Fatal("the scout saw the person's words")
 	}
 }
 
-func TestAPublicProjectMayBeNamedAndShownAndNothingElseLoosens(t *testing.T) {
+func TestAPublicProjectMayBeNamedAndNothingElseLoosens(t *testing.T) {
 	roots := t.TempDir()
 	for _, name := range []string{"lumenfield", "quillwright"} {
 		if err := os.MkdirAll(filepath.Join(roots, name), 0o755); err != nil {
@@ -643,82 +394,64 @@ func TestAPublicProjectMayBeNamedAndShownAndNothingElseLoosens(t *testing.T) {
 	}
 	t.Setenv("MEWLA_FRIENDS_PROJECT_ROOTS", roots)
 	f := newAutoFixture(t, true)
-	if err := f.client.Do(context.Background(), "PUT", "/me/auto-post", map[string]any{"media": true}, nil); err != nil {
-		t.Fatal(err)
+	f.auto.Every = time.Hour
+	f.auto.Spacing = time.Minute
+	var privacy []string
+	f.model.privacy = func(prompt string) string {
+		privacy = append(privacy, prompt)
+		return `{"clean":true,"reason":"generic"}`
 	}
-	picture := writeFile(t, t.TempDir(), "page.jpg", jpegWithEXIF(t, 30, 20, 1))
-	f.model.privacy = func(prompt string) (string, error) {
-		if strings.Contains(prompt, "lumenfield") && strings.Contains(prompt, "private names on this computer") &&
-			strings.Contains(strings.SplitN(prompt, "private names on this computer", 2)[1], "lumenfield") {
-			return `{"clean":false,"reason":"it names lumenfield"}`, nil
-		}
-		return `{"clean":true,"reason":"generic"}`, nil
-	}
-	f.model.decide = postAnswer("Lumenfield now has a hand-drawn page.", "m1")
 
-	// Not declared: the scrubber stops it, as before.
-	f.finish("w1", "Page", picture)
-	f.advance(15 * time.Minute)
+	// Not declared: the scrubber stops it.
+	f.onePiece("Lumenfield now has a hand-drawn page.")
 	f.pass(t)
 	if len(f.myPosts(t)) != 0 || len(drafts(t, f)) != 0 {
 		t.Fatalf("an undeclared project went out or was kept: posts %d", len(f.myPosts(t)))
 	}
-	if log := f.log(t); len(log) != 1 || log[0].Outcome != friends.PlanRefused || !strings.Contains(log[0].Why, "lumenfield") {
+	if log := f.log(t); len(log) != 1 || log[0].Outcome != friends.AutoRefused || !strings.Contains(log[0].Why, "lumenfield") {
 		t.Fatalf("log = %+v", log)
 	}
 
-	// Declared: it goes out with its picture, and the models were told so
-	// and are not given the name as a private one.
+	// Declared: it goes out, the studio was told so, and the checks do not
+	// hold the name as a private one.
 	if _, err := f.local.AddPublic("Lumenfield"); err != nil {
 		t.Fatal(err)
 	}
-	f.finish("w2", "Page again", picture)
-	f.advance(15 * time.Minute)
+	f.advance(time.Hour)
 	f.pass(t)
-	posts := f.myPosts(t)
-	if len(posts) != 1 || len(posts[0].Media) != 1 {
-		t.Fatalf("a declared project did not go out: posts %+v log %+v", posts, f.log(t))
+	if posts := f.myPosts(t); len(posts) != 1 {
+		t.Fatalf("a declared project did not go out: %+v %+v", posts, f.log(t))
 	}
-	decision := f.model.decisions[len(f.model.decisions)-1]
-	if !strings.Contains(decision, "public projects") || !strings.Contains(decision, "Lumenfield") {
-		t.Fatalf("the decision was not told the project is public:\n%s", decision)
+	if last := f.model.ideaPrompts[len(f.model.ideaPrompts)-1]; !strings.Contains(last, "public projects") || !strings.Contains(last, "Lumenfield") {
+		t.Fatalf("the ideas were not told the project is public:\n%s", last)
 	}
-	for _, name := range f.local.PrivateNames("") {
-		if strings.EqualFold(name, "lumenfield") || strings.EqualFold(name, "mewla") {
-			t.Fatalf("private names still list %q", name)
-		}
-	}
-	found := false
-	for _, name := range f.local.PrivateNames("") {
-		found = found || strings.EqualFold(name, "quillwright")
-	}
-	if !found {
-		t.Fatal("another project is no longer private")
+	private := strings.SplitN(privacy[len(privacy)-1], "private names on this computer", 2)
+	if len(private) != 2 || strings.Contains(strings.ToLower(private[1]), "lumenfield") || !strings.Contains(strings.ToLower(private[1]), "quillwright") {
+		t.Fatalf("private names in the check:\n%s", privacy[len(privacy)-1])
 	}
 
 	// Another project is still stopped, and so is a declared one next to a host.
-	f.model.decide = postAnswer("Quillwright now has a hand-drawn page.")
-	f.finish("w3", "Other", picture)
-	f.advance(15 * time.Minute)
+	f.advance(time.Hour)
+	f.onePiece("Quillwright now has a hand-drawn page.")
 	f.pass(t)
-	f.model.decide = postAnswer("Lumenfield now runs on 192.0.2.7.")
-	f.finish("w4", "Host", picture)
-	f.advance(15 * time.Minute)
+	f.advance(time.Hour)
+	f.onePiece("Lumenfield now runs on 192.0.2.7.")
 	f.pass(t)
 	if len(f.myPosts(t)) != 1 {
 		t.Fatalf("something else went out: %d posts", len(f.myPosts(t)))
 	}
 }
 
-func TestPublicProjectsStayOutOfWhatTheWorkTouched(t *testing.T) {
-	model := &fakeModel{decide: postAnswer("Lumenfield got a page.")}
-	considerer := &friends.Considerer{Ask: model.ask, Public: []string{"Lumenfield"}}
-	work := friends.FinishedWork{ID: "w", Title: "Page", Names: []string{"lumenfield", "Quillwright", "Mewla"}}
-	if _, err := considerer.Consider(context.Background(), friends.DefaultPrompt, work, nil, nil); err != nil {
+func TestPublicProjectsStayOutOfWhatTheStudioHoldsPrivate(t *testing.T) {
+	f := newAutoFixture(t, true)
+	if _, err := f.local.AddPublic("Lumenfield"); err != nil {
 		t.Fatal(err)
 	}
-	got := model.decisions[0]
-	if !strings.Contains(got, "names this Work touched: Quillwright\n") {
-		t.Fatalf("names the privacy check holds a post to:\n%s", got)
+	f.works = append(f.works, friends.FinishedWork{ID: "w", Title: "Page", ClosedAt: f.clock.Add(-time.Hour), Names: []string{"lumenfield", "Quillwright", "Mewla"}})
+	var seen string
+	f.model.privacy = func(prompt string) string { seen = prompt; return `{"clean":true,"reason":"generic"}` }
+	f.pass(t)
+	if !strings.Contains(seen, "names this Work touched: Quillwright\n") {
+		t.Fatalf("names the privacy check holds a post to:\n%s", seen)
 	}
 }

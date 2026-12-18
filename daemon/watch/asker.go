@@ -31,6 +31,9 @@ type AskerOptions struct {
 	BudgetUSD string
 	// Effort is Claude's reasoning when the row names none ("low").
 	Effort string
+	// Model is Claude's model when the row names none ("opus"); empty keeps
+	// Watch's. Other executors use their own default.
+	Model string
 	// Web gives a Claude run WebSearch and WebFetch and nothing else that
 	// reaches outside (no Bash, no files but the pictures it is shown). Codex
 	// and Pi runs answer without the web.
@@ -49,6 +52,7 @@ func NewAsker(options AskerOptions) *Asker {
 		budgetUSD:   options.BudgetUSD,
 		effort:      options.Effort,
 		web:         options.Web,
+		model:       options.Model,
 	}}
 }
 

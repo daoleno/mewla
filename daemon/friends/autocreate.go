@@ -128,12 +128,14 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 		Revise: identity != "" && len(past) >= creatorReviseAfter && now.Sub(ledger.IdentityAt) >= creatorRevise,
 	}
 	studio := &Studio{
-		Think: a.Ask, Make: a.Make, Critic: a.Critic, Check: a.Check,
+		Think: a.Ask, Scout: a.Scout, Make: a.Make, Critic: a.Critic, Check: a.Check,
 		Scrub: a.Local.Scrubber(state.Handle).Check, Private: a.Local.PrivateNames(state.Handle), Public: a.Local.Public(),
 		MediaAllowed: me.AutoMedia, Prepare: a.Local.prepare(), Now: a.Now,
 	}
 	id := pieceID()
 	dir := filepath.Join(store.piecesDir(), id)
+	// Marked before it starts: a sitting that fails waits for the next day
+	// like one that made nothing, so a failing model never costs more.
 	ledger.LastSittingAt = now
 	sitCtx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	session, err := studio.Create(sitCtx, in, dir)
@@ -153,7 +155,6 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 		entry.Title, entry.Text, entry.Media = clipText(piece.Idea, 120), piece.Text, len(piece.Media)
 		entry.Format, entry.Series = piece.Format, piece.Series
 	}
-	work := FinishedWork{ID: entry.WorkID, Title: entry.Title}
 	plan := Plan{Outcome: session.Outcome, Text: piece.Text, Media: piece.Media, Why: session.Why}
 	switch session.Outcome {
 	case PlanPost:
@@ -162,9 +163,9 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 			return nil
 		}
 		plan.Why = "auto-post is off"
-		entry = a.keepPiece(ctx, store, work, plan, piece, now)
+		entry = a.keepDraft(ctx, store, entry, plan)
 	case PlanDraft:
-		entry = a.keepPiece(ctx, store, work, plan, piece, now)
+		entry = a.keepDraft(ctx, store, entry, plan)
 	default:
 		_ = os.RemoveAll(dir)
 		if entry.Outcome == PlanRefused {
@@ -178,12 +179,6 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 		a.Told(entry)
 	}
 	return nil
-}
-
-func (a *Auto) keepPiece(ctx context.Context, store *Store, work FinishedWork, plan Plan, piece Piece, now time.Time) AutoEntry {
-	entry := a.keepDraft(ctx, store, work, plan, now)
-	entry.Format, entry.Series = piece.Format, piece.Series
-	return entry
 }
 
 // recentWorks keeps the newest finished Works, at most limit.

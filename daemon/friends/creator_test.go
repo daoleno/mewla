@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,13 +19,12 @@ import (
 type studioModel struct {
 	mu sync.Mutex
 	// ideas, pieces and critic return the answers; nil gives a default.
-	ideas                                                func(prompt string) string
-	pieces                                               func(prompt string) string
-	critic                                               func(prompt string, images []string) string
-	privacy                                              func(prompt string) string
-	seeded, revised, ideaAsks, makeAsks, critics, checks int
-	ideaPrompts, makePrompts                             []string
-	decisions                                            int
+	ideas                                                        func(prompt string) string
+	pieces                                                       func(prompt string) string
+	critic                                                       func(prompt string, images []string) string
+	privacy                                                      func(prompt string) string
+	seeded, revised, ideaAsks, makeAsks, critics, checks, scouts int
+	ideaPrompts, makePrompts, scoutPrompts                       []string
 }
 
 func (m *studioModel) ask(_ context.Context, system, prompt, _ string, images []string) (json.RawMessage, error) {
@@ -38,10 +38,14 @@ func (m *studioModel) ask(_ context.Context, system, prompt, _ string, images []
 	case strings.Contains(system, "Revise your creator file"):
 		m.revised++
 		answer = `{"identity":"## Beat\nmaps and the words on them\n\n## The person's steer\nEnglish.\n\n## What I've learned\n- drawings get likes\n"}`
+	case strings.HasPrefix(system, "You find material for a creator"):
+		m.scouts++
+		m.scoutPrompts = append(m.scoutPrompts, prompt)
+		answer = `{"finds":[{"find":"A river in the north moved its mouth two kilometres in one storm.","source":"a survey office"}]}`
 	case strings.Contains(system, "Have ideas for your next piece"):
 		m.ideaAsks++
 		m.ideaPrompts = append(m.ideaPrompts, prompt)
-		answer = `{"ideas":[{"format":"observation","series":"","idea":"Street names that outlived their streets","why":"small history"},{"format":"drawing","series":"Maps","idea":"A map of a river that keeps changing its mind","why":"pretty"}]}`
+		answer = `{"language":"English","ideas":[{"format":"observation","series":"","idea":"Street names that outlived their streets","why":"small history"},{"format":"drawing","series":"Maps","idea":"A map of a river that keeps changing its mind","why":"pretty"}]}`
 		if m.ideas != nil {
 			answer = m.ideas(prompt)
 		}
@@ -66,9 +70,6 @@ func (m *studioModel) ask(_ context.Context, system, prompt, _ string, images []
 		}
 	case strings.HasPrefix(system, "You check pictures"):
 		answer = `{"clean":true,"reason":"a drawing","frames":[]}`
-	case strings.HasPrefix(system, "You decide whether one finished"):
-		m.decisions++
-		answer = `{"post":false,"text":"","media":[],"why":"routine"}`
 	default:
 		return nil, errors.New("unexpected ask")
 	}
@@ -81,16 +82,13 @@ func (m *studioModel) count(n *int) int {
 	return *n
 }
 
-// newCreatorFixture is an auto fixture with the creator on, at night.
+// newCreatorFixture is the auto fixture, with HOME of its own so the
+// computer's private names are the test's.
 func newCreatorFixture(t *testing.T, autoPost bool) (*autoFixture, *studioModel) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	f := newAutoFixture(t, autoPost)
-	*f.clock = time.Date(2026, 12, 4, 23, 0, 0, 0, time.UTC)
-	model := &studioModel{}
-	f.auto.Ask, f.auto.Make, f.auto.Critic, f.auto.Check = model.ask, model.ask, model.ask, model.ask
-	f.auto.Quiet = func(now time.Time) bool { hour := now.UTC().Hour(); return hour >= 22 || hour < 6 }
-	return f, model
+	return f, f.model
 }
 
 // writeVocabulary makes name one of this computer's private project names.
@@ -139,28 +137,32 @@ func TestCreatorIsNotTriggeredByFinishedWork(t *testing.T) {
 	f.finish("w1", "Drew a lighthouse")
 	f.advance(time.Hour)
 	f.pass(t)
-	if model.count(&model.ideaAsks) != 0 || model.count(&model.decisions) != 0 {
-		t.Fatalf("a finished Work started something: %d ideas, %d decisions", model.ideaAsks, model.decisions)
+	if model.count(&model.ideaAsks) != 0 || model.count(&model.scouts) != 0 {
+		t.Fatalf("a finished Work started something: %d ideas, %d scouts", model.ideaAsks, model.scouts)
 	}
 	// At night it sits, and the Work is only a source of ideas.
 	*f.clock = time.Date(2026, 12, 4, 23, 0, 0, 0, time.UTC)
 	f.pass(t)
-	if model.count(&model.ideaAsks) != 1 || model.count(&model.decisions) != 0 {
-		t.Fatalf("night: %d ideas, %d decisions", model.ideaAsks, model.decisions)
+	if model.count(&model.ideaAsks) != 1 {
+		t.Fatalf("night: %d ideas", model.ideaAsks)
 	}
 	if prompt := model.ideaPrompts[0]; !strings.Contains(prompt, "RECENT WORK (private") || !strings.Contains(prompt, "Drew a lighthouse") {
 		t.Fatalf("the Work is not among the sources:\n%s", prompt)
 	}
-	// The maker never sees the private Work.
-	if strings.Contains(model.makePrompts[0], "lighthouse") {
-		t.Fatalf("the maker saw the Work:\n%s", model.makePrompts[0])
+	// The steps that reach the web never see the private Work; the ideas
+	// see what the scout found.
+	if strings.Contains(model.makePrompts[0], "lighthouse") || strings.Contains(model.scoutPrompts[0], "lighthouse") {
+		t.Fatalf("a web step saw the Work:\nmake: %s\nscout: %s", model.makePrompts[0], model.scoutPrompts[0])
+	}
+	if !strings.Contains(model.ideaPrompts[0], "FRESH FINDS") || !strings.Contains(model.ideaPrompts[0], "moved its mouth") {
+		t.Fatalf("the finds did not reach the ideas:\n%s", model.ideaPrompts[0])
 	}
 }
 
 func TestCreatorThrowsAwayWhatTheCriticDoesNotRate(t *testing.T) {
 	f, model := newCreatorFixture(t, true)
 	model.critic = func(string, []string) string {
-		return `{"pieces":[{"piece":1,"stop":7,"good":7,"repeats":false,"critique":"fine, not great"},{"piece":2,"stop":9,"good":6,"repeats":false,"critique":"catchy, sloppy"}]}`
+		return `{"pieces":[{"piece":1,"stop":7,"good":6,"repeats":false,"critique":"fine, not great"},{"piece":2,"stop":9,"good":6,"repeats":false,"critique":"catchy, sloppy"}]}`
 	}
 	f.pass(t)
 	if posts := f.myPosts(t); len(posts) != 0 {
@@ -175,6 +177,25 @@ func TestCreatorThrowsAwayWhatTheCriticDoesNotRate(t *testing.T) {
 	}
 	if model.count(&model.checks) != 0 {
 		t.Fatal("a discarded piece went to the privacy check")
+	}
+}
+
+func TestTheBarIsSevenAndSeven(t *testing.T) {
+	for _, c := range []struct {
+		stop, good int
+		kept       bool
+	}{{7, 7, true}, {8, 6, false}, {6, 9, false}, {10, 7, true}} {
+		model := &studioModel{}
+		model.critic = func(string, []string) string {
+			return fmt.Sprintf(`{"pieces":[{"piece":1,"stop":%d,"good":%d,"repeats":false,"critique":"x"},{"piece":2,"stop":1,"good":1,"repeats":false,"critique":"x"}]}`, c.stop, c.good)
+		}
+		session, err := (&friends.Studio{Think: model.ask}).Create(context.Background(), friends.StudioInput{Guidance: "g", Identity: "## Beat\nmaps"}, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, kept := session.KeptPiece(); kept != c.kept {
+			t.Fatalf("%d/%d kept = %v, want %v", c.stop, c.good, kept, c.kept)
+		}
 	}
 }
 
@@ -255,7 +276,7 @@ func TestCreatorPrivacyChecksStillHold(t *testing.T) {
 		f, model := newCreatorFixture(t, true)
 		writeVocabulary(t, f, "quillwright")
 		model.ideas = func(string) string {
-			return `{"ideas":[{"format":"observation","series":"","idea":"What Quillwright's crawler taught me","why":"x"},{"format":"poem","series":"","idea":"A poem about tide tables","why":"y"}]}`
+			return `{"language":"English","ideas":[{"format":"observation","series":"","idea":"What Quillwright's crawler taught me","why":"x"},{"format":"poem","series":"","idea":"A poem about tide tables","why":"y"}]}`
 		}
 		f.pass(t)
 		if prompt := model.makePrompts[0]; strings.Contains(strings.ToLower(prompt), "quillwright") || !strings.Contains(prompt, "tide tables") {
@@ -360,5 +381,12 @@ func TestStudioDrawingsAreRenderedForTheCriticAndCarried(t *testing.T) {
 	session, err = studio.Create(context.Background(), friends.StudioInput{Guidance: "g", Identity: "## Beat\nmaps"}, t.TempDir())
 	if err != nil || session.Outcome != friends.PlanDraft {
 		t.Fatalf("no media leave: %+v, %v", session, err)
+	}
+}
+func TestDefaultPromptIsACreatorsNotAWorkLog(t *testing.T) {
+	for _, want := range []string{"you are a creator", "A post never exists because work happened", "Never reveal a project", "Never reveal anything private"} {
+		if !strings.Contains(friends.DefaultPrompt, want) {
+			t.Errorf("DefaultPrompt lacks %q", want)
+		}
 	}
 }

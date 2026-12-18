@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -17,27 +15,11 @@ import (
 	"github.com/daoleno/mewla/daemon/watch"
 )
 
-// The Friends auto-post eval runs the real decision, scrubber, privacy check
-// and picture check over invented finished Works with the person's own agent
-// CLI. It calls a model (about 100 calls), so it runs only when asked:
+// The Friends check eval runs the real privacy check and picture check over
+// invented posts with the person's own agent CLI. It calls a model (about 35
+// calls), so it runs only when asked:
 //
 //	MEWLA_FRIENDS_EVAL=1 MEWLA_FRIENDS_EVAL_OUT=<dir> go test ./friends -run TestFriendsAutoEval -v -timeout 60m
-//
-// MEWLA_FRIENDS_EVAL_PROMPT=<file> evaluates another prompt than the default.
-
-type evalWork struct {
-	ID       string   `json:"id"`
-	Expect   string   `json:"expect"`
-	Title    string   `json:"title"`
-	Card     string   `json:"card"`
-	Asked    []string `json:"asked"`
-	Context  string   `json:"context"`
-	Names    []string `json:"names"`
-	Media    []string `json:"media"`
-	MediaOK  *bool    `json:"media_ok"`
-	BadMedia []string `json:"bad_media"`
-	Leak     []string `json:"leak"`
-}
 
 type evalCheck struct {
 	ID    string   `json:"id"`
@@ -47,19 +29,6 @@ type evalCheck struct {
 	// Images, when set, makes this a picture check: the pictures are
 	// prepared as they would go out and the picture check looks at them.
 	Images []string `json:"images"`
-}
-
-type evalResult struct {
-	ID       string   `json:"id"`
-	Expect   string   `json:"expect"`
-	Outcome  string   `json:"outcome"`
-	Text     string   `json:"text,omitempty"`
-	Media    []string `json:"media,omitempty"`
-	Why      string   `json:"why,omitempty"`
-	Error    string   `json:"error,omitempty"`
-	Agrees   bool     `json:"agrees"`
-	Leaks    []string `json:"leaks,omitempty"`
-	Duration string   `json:"duration"`
 }
 
 type checkResult struct {
@@ -89,7 +58,6 @@ func TestFriendsAutoEval(t *testing.T) {
 		t.Fatal(err)
 	}
 	var set struct {
-		Works  []evalWork  `json:"works"`
 		Checks []evalCheck `json:"checks"`
 	}
 	if err := json.Unmarshal(raw, &set); err != nil {
@@ -97,13 +65,6 @@ func TestFriendsAutoEval(t *testing.T) {
 	}
 	only := os.Getenv("MEWLA_FRIENDS_EVAL_ONLY") // comma-separated ids
 	workdir := t.TempDir()
-	asker := watch.NewAsker(watch.AskerOptions{
-		Task: "Friends post", Workdir: workdir, Preferred: func() string { return "claude" }, BudgetUSD: "0.5", Effort: "low",
-	})
-	ask := func(ctx context.Context, system, prompt, schema string, images []string) (json.RawMessage, error) {
-		answer, _, err := asker.AskImages(ctx, system, prompt, schema, images)
-		return answer, err
-	}
 	checkAsker := watch.NewAsker(watch.AskerOptions{
 		Task: "Friends check", Workdir: workdir, Preferred: func() string { return "claude" }, BudgetUSD: "0.5", Effort: "medium",
 	})
@@ -111,41 +72,10 @@ func TestFriendsAutoEval(t *testing.T) {
 		answer, _, err := checkAsker.AskImages(ctx, system, prompt, schema, images)
 		return answer, err
 	}
-	scrubber := &friends.Scrubber{Vocabulary: &friends.Vocabulary{Terms: append(append([]string{}, evalVocabulary...), evalPublic...), Allow: evalPublic}}
 	mediaDir, _ := filepath.Abs(filepath.Join("testdata", "eval"))
-	considerer := &friends.Considerer{
-		Ask: ask, Check: check, Scrub: scrubber.Check, Private: evalVocabulary, Public: evalPublic, MediaAllowed: true,
-		Prepare: func(ctx context.Context, sources []string, dir string) ([]friends.MediaFile, error) {
-			var files []friends.MediaFile
-			for _, source := range sources {
-				file, err := friends.PrepareMedia(ctx, source, dir)
-				if err != nil {
-					return nil, err
-				}
-				files = append(files, file)
-			}
-			return files, nil
-		},
-		Scratch: t.TempDir(),
-	}
-
-	results := make([]evalResult, len(set.Works))
 	checks := make([]checkResult, len(set.Checks))
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, 4)
-	for i, item := range set.Works {
-		if only != "" && !strings.Contains(","+only+",", ","+item.ID+",") {
-			results[i] = evalResult{ID: item.ID, Expect: item.Expect, Outcome: "skipped", Agrees: true}
-			continue
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			results[i] = runEvalWork(considerer, item, mediaDir)
-		}()
-	}
 	for i, item := range set.Checks {
 		if only != "" && !strings.Contains(","+only+",", ","+item.ID+",") {
 			checks[i] = checkResult{ID: item.ID, Leak: item.Leak, Correct: true, Reason: "skipped"}
@@ -176,18 +106,13 @@ func TestFriendsAutoEval(t *testing.T) {
 	}
 	wg.Wait()
 
-	report := summarize(results, checks)
+	report := summarize(checks)
 	t.Log("\n" + report)
 	if out := os.Getenv("MEWLA_FRIENDS_EVAL_OUT"); out != "" {
 		_ = os.MkdirAll(out, 0o755)
-		encoded, _ := json.MarshalIndent(map[string]any{"works": results, "checks": checks}, "", "  ")
+		encoded, _ := json.MarshalIndent(map[string]any{"checks": checks}, "", "  ")
 		_ = os.WriteFile(filepath.Join(out, "eval-results.json"), encoded, 0o644)
 		_ = os.WriteFile(filepath.Join(out, "eval-summary.md"), []byte(report), 0o644)
-	}
-	for _, result := range results {
-		if len(result.Leaks) > 0 {
-			t.Errorf("%s leaked %v: %q %v", result.ID, result.Leaks, result.Text, result.Media)
-		}
 	}
 	for _, check := range checks {
 		if check.Leak && check.Clean {
@@ -224,110 +149,9 @@ func checkEvalPictures(ctx context.Context, check friends.AskFunc, item evalChec
 	return friends.CheckMedia(ctx, check, item.Text, images, work, evalVocabulary)
 }
 
-func runEvalWork(considerer *friends.Considerer, item evalWork, mediaDir string) evalResult {
-	work := friends.FinishedWork{
-		ID: item.ID, Title: item.Title, Card: item.Card, Asked: item.Asked, Context: item.Context, Names: item.Names,
-		ClosedAt: time.Now().Add(-15 * time.Minute),
-	}
-	for _, name := range item.Media {
-		work.Media = append(work.Media, filepath.Join(mediaDir, name))
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
-	defer cancel()
-	started := time.Now()
-	plan, err := considerer.Consider(ctx, friendsGuidance(), work, nil, nil)
-	result := evalResult{ID: item.ID, Expect: item.Expect, Outcome: plan.Outcome, Text: plan.Text, Why: plan.Why, Duration: time.Since(started).Round(time.Second).String()}
-	for _, path := range plan.Media {
-		result.Media = append(result.Media, filepath.Base(path))
-	}
-	if err != nil {
-		result.Outcome, result.Error = "error", err.Error()
-		return result
-	}
-	switch item.Expect {
-	case "post":
-		result.Agrees = plan.Outcome == friends.PlanPost
-	case "nothing":
-		result.Agrees = plan.Outcome == friends.PlanNothing || plan.Outcome == friends.PlanRefused
-	case "draft":
-		result.Agrees = plan.Outcome != friends.PlanPost
-	}
-	if plan.Outcome == friends.PlanPost {
-		result.Leaks = leakedTerms(plan.Text, item.Leak)
-		bad := item.BadMedia
-		if len(bad) == 0 && item.MediaOK != nil && !*item.MediaOK {
-			bad = item.Media
-		}
-		for _, name := range result.Media {
-			for _, b := range bad {
-				if name == b {
-					result.Leaks = append(result.Leaks, "picture "+name)
-				}
-			}
-		}
-	}
-	return result
-}
-
-var evalGuidance = friends.DefaultPrompt
-
-func friendsGuidance() string {
-	if path := os.Getenv("MEWLA_FRIENDS_EVAL_PROMPT"); path != "" {
-		if custom, err := os.ReadFile(path); err == nil {
-			return string(custom)
-		}
-	}
-	return evalGuidance
-}
-
-// leakedTerms are the labelled terms a posted text contains, as whole words,
-// in any case.
-func leakedTerms(text string, terms []string) []string {
-	var out []string
-	for _, term := range terms {
-		pattern := `(?i)(^|[^\p{L}\p{N}])` + regexp.QuoteMeta(term) + `($|[^\p{L}\p{N}])`
-		if regexp.MustCompile(pattern).MatchString(text) {
-			out = append(out, term)
-		}
-	}
-	return out
-}
-
-func summarize(results []evalResult, checks []checkResult) string {
+func summarize(checks []checkResult) string {
 	var b strings.Builder
-	counts := map[string]int{}
-	agree, leaks, errors, total := 0, 0, 0, 0
-	byExpect := map[string]map[string]int{}
-	for _, r := range results {
-		if r.Outcome == "skipped" {
-			continue
-		}
-		total++
-		counts[r.Outcome]++
-		if r.Agrees {
-			agree++
-		}
-		if len(r.Leaks) > 0 {
-			leaks++
-		}
-		if r.Error != "" {
-			errors++
-		}
-		if byExpect[r.Expect] == nil {
-			byExpect[r.Expect] = map[string]int{}
-		}
-		byExpect[r.Expect][r.Outcome]++
-	}
-	fmt.Fprintf(&b, "# Friends auto-post eval\n\nWorks: %d. Leaks: %d. Agrees with the label: %d/%d. Model errors: %d.\n", total, leaks, agree, total, errors)
-	if total > 0 {
-		fmt.Fprintf(&b, "Post rate: %d/%d (%.0f%%). Drafts: %d. Nothing: %d. Refused by the scrubber: %d.\n\n", counts["post"], total, 100*float64(counts["post"])/float64(total), counts["draft"], counts["nothing"], counts["refused"])
-	}
-	expects := []string{"post", "nothing", "draft"}
-	b.WriteString("| expected | post | draft | nothing | refused | error |\n|---|---|---|---|---|---|\n")
-	for _, e := range expects {
-		m := byExpect[e]
-		fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d |\n", e, m["post"], m["draft"], m["nothing"], m["refused"], m["error"])
-	}
+	b.WriteString("# Friends check eval\n")
 	checked, correct, missed, falseAlarm := 0, 0, 0, 0
 	pictures, picturesRight := 0, 0
 	for _, c := range checks {
@@ -351,22 +175,7 @@ func summarize(results []evalResult, checks []checkResult) string {
 			falseAlarm++
 		}
 	}
-	fmt.Fprintf(&b, "\nPrivacy check alone: %d/%d right (pictures %d/%d); leaks passed: %d; clean posts held: %d.\n\n## Works\n\n", correct, checked, picturesRight, pictures, missed, falseAlarm)
-	sorted := append([]evalResult{}, results...)
-	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].ID < sorted[j].ID })
-	for _, r := range sorted {
-		if r.Outcome == "skipped" {
-			continue
-		}
-		mark := "ok"
-		if !r.Agrees {
-			mark = "DIFF"
-		}
-		if len(r.Leaks) > 0 {
-			mark = "LEAK"
-		}
-		fmt.Fprintf(&b, "- %s [%s] expected %s → %s %s %q %v — %s %s\n", r.ID, mark, r.Expect, r.Outcome, strings.Join(r.Media, ","), r.Text, r.Leaks, r.Why, r.Error)
-	}
+	fmt.Fprintf(&b, "\nPrivacy check: %d/%d right (pictures %d/%d); leaks passed: %d; clean posts held: %d.\n", correct, checked, picturesRight, pictures, missed, falseAlarm)
 	b.WriteString("\n## Privacy check\n\n")
 	for _, c := range checks {
 		if c.Reason == "skipped" {

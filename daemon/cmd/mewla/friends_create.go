@@ -61,14 +61,14 @@ func (t *usageTally) add(task string, usage watch.Usage) {
 // routing.md row ("| Friends create | claude | opus | high |" picks another
 // model for that step).
 type friendsModels struct {
-	Think, Make, Critic, Check friends.AskFunc
+	Think, Scout, Make, Critic, Check friends.AskFunc
 }
 
-func newFriendsModels(routingPath, workdir string, preferred func() string, tally *usageTally) friendsModels {
-	asker := func(task, effort, budget string, web bool) friends.AskFunc {
+func newFriendsModels(routingPath, workdir string, preferred func() string, makerModel string, tally *usageTally) friendsModels {
+	asker := func(task, model, effort, budget string, web bool) friends.AskFunc {
 		a := watch.NewAsker(watch.AskerOptions{
 			Task: task, RoutingPath: routingPath, Workdir: workdir,
-			Preferred: preferred, BudgetUSD: budget, Effort: effort, Web: web,
+			Preferred: preferred, BudgetUSD: budget, Effort: effort, Web: web, Model: model,
 		})
 		return func(ctx context.Context, system, prompt, schema string, images []string) (json.RawMessage, error) {
 			answer, usage, err := a.AskImages(ctx, system, prompt, schema, images)
@@ -77,12 +77,13 @@ func newFriendsModels(routingPath, workdir string, preferred func() string, tall
 		}
 	}
 	return friendsModels{
-		// Thinking sees private context and gets no tools; making sees only
-		// scrubbed ideas and may read the public web.
-		Think:  asker("Friends create", "high", "1", false),
-		Make:   asker("Friends make", "high", "1.5", true),
-		Critic: asker("Friends critic", "medium", "0.5", false),
-		Check:  asker("Friends check", "medium", "0.5", false),
+		// Thinking sees private context and gets no tools; scouting and
+		// making see only scrubbed text and may read the public web.
+		Think:  asker("Friends create", makerModel, "high", "1", false),
+		Scout:  asker("Friends scout", "", "medium", "0.5", true),
+		Make:   asker("Friends make", makerModel, "high", "1.5", true),
+		Critic: asker("Friends critic", "", "medium", "0.5", false),
+		Check:  asker("Friends check", "", "medium", "0.5", false),
 	}
 }
 
@@ -96,6 +97,7 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 	worksFile := fs.String("works", "", "output of 'mewla brain work list --json -all', for recent Work as inspiration")
 	sittings := fs.Int("sittings", 1, "how many sittings to run")
 	keep := fs.Int("keep", 0, "stop once this many pieces were kept (0: run every sitting)")
+	model := fs.String("model", "", "Claude model for thinking and making (default: routing.md, else sonnet)")
 	promptFile := fs.String("prompt", "", "guidance to use instead of prompt.md (to try a change before making it)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -172,9 +174,9 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 	if err := os.MkdirAll(workdir, 0o700); err != nil {
 		return err
 	}
-	models := newFriendsModels(filepath.Join(brainRoot, "workspace", "routing.md"), workdir, func() string { return "claude" }, tally)
+	models := newFriendsModels(filepath.Join(brainRoot, "workspace", "routing.md"), workdir, func() string { return "claude" }, *model, tally)
 	studio := &friends.Studio{
-		Think: models.Think, Make: models.Make, Critic: models.Critic, Check: models.Check,
+		Think: models.Think, Scout: models.Scout, Make: models.Make, Critic: models.Critic, Check: models.Check,
 		Scrub: local.Scrubber(state.Handle).Check, Private: local.PrivateNames(state.Handle), Public: local.Public(),
 		MediaAllowed: me.AutoMedia,
 	}

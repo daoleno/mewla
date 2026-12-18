@@ -86,6 +86,9 @@ type judge struct {
 	// effort is Claude's reasoning when the route names none; empty is the
 	// CLI's own.
 	effort string
+	// model is Claude's model when the route names none; empty is
+	// judgeClaudeModel.
+	model string
 	// web lets a Claude run search and read the public web (WebSearch,
 	// WebFetch); other executors answer from what they know.
 	web bool

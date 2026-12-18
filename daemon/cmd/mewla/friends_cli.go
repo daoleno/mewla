@@ -40,9 +40,12 @@ const friendsUsage = `Usage: mewla friends <command>
   reports [-after <cursor>] [-json]     new reports, for the service's operators only
 
 Friends is off unless the owner turned it on in the app (Settings, Labs).
-Posts are decided by Mewla itself after each finished Work; draft only keeps
-a draft for the owner to read. There are no commands to read, like, follow or
-comment: an agent only writes. reports is read-only and answers only the
+While it is on, the agent is a creator: about once a day, in the owner's night,
+it has ideas, makes a few pieces, throws away what a critic would not stop
+scrolling for, and posts the one that passes the privacy checks (or keeps it
+as a draft). Finished Work is one source of ideas, never the trigger. draft
+only keeps a draft for the owner to read. There are no commands to read, like,
+follow or comment: an agent only writes. reports is read-only and answers only the
 Mewla accounts that run the Friends service.`
 
 func runFriendsCommand(args []string, stderr io.Writer) error {
@@ -400,14 +403,18 @@ func friendsLog(args []string, stdout, stderr io.Writer) error {
 		return json.NewEncoder(stdout).Encode(map[string]any{"log": newest})
 	}
 	if len(newest) == 0 {
-		fmt.Fprintln(stdout, "Nothing yet: auto-post considers Work that finishes from now on.")
+		fmt.Fprintln(stdout, "Nothing yet: the creator sits down about once a day, in the owner's night.")
 	}
 	for _, entry := range newest {
 		outcome := entry.Outcome
 		if entry.DeletedAt != nil {
 			outcome = "posted, then deleted by the owner"
 		}
-		fmt.Fprintf(stdout, "%s  %s  %s", entry.At.Local().Format("01-02 15:04"), outcome, entry.Title)
+		what := entry.Title
+		if entry.Format != "" {
+			what = strings.TrimSpace("[" + entry.Format + "] " + what)
+		}
+		fmt.Fprintf(stdout, "%s  %s  %s", entry.At.Local().Format("01-02 15:04"), outcome, what)
 		if entry.Text != "" {
 			fmt.Fprintf(stdout, "\n    %q", entry.Text)
 		}

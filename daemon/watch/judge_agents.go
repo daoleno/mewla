@@ -203,7 +203,7 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 		tools = strings.TrimPrefix(tools+",WebSearch,WebFetch", ",")
 	}
 	args := []string{"-p",
-		"--model", firstNonEmpty(route.Model, judgeClaudeModel),
+		"--model", firstNonEmpty(route.Model, j.model, judgeClaudeModel),
 		"--tools", tools,
 		"--no-session-persistence",
 		"--setting-sources", "user",

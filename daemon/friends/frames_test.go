@@ -2,6 +2,8 @@ package friends_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -65,13 +67,34 @@ func TestExtractFramesSaysWhenTheVideoHasSound(t *testing.T) {
 	}
 }
 
-// videoConsiderer is a Considerer whose preparation makes one "video" and whose
+// pictureModel answers the picture check and keeps what it was shown.
+type pictureModel struct {
+	answer func(images []string) string
+	looked [][]string
+}
+
+func (m *pictureModel) ask(_ context.Context, system, _, _ string, images []string) (json.RawMessage, error) {
+	if !strings.HasPrefix(system, "You check pictures") {
+		return nil, errors.New("unexpected ask")
+	}
+	for _, image := range images {
+		if _, err := os.Stat(image); err != nil {
+			return nil, err
+		}
+	}
+	m.looked = append(m.looked, images)
+	if m.answer == nil {
+		return json.RawMessage(`{"clean":true,"reason":"a drawing","frames":[]}`), nil
+	}
+	return json.RawMessage(m.answer(images)), nil
+}
+
+// videoChecks are Checks whose preparation makes one "video" and whose
 // frames are n pictures named by their second, so no ffmpeg is needed.
-func videoConsiderer(t *testing.T, model *fakeModel, seconds []float64, audio bool) *friends.Considerer {
+func videoChecks(t *testing.T, model *pictureModel, seconds []float64, audio bool) *friends.Checks {
 	t.Helper()
-	scratch := t.TempDir()
-	return &friends.Considerer{
-		Ask: model.ask, MediaAllowed: true, Scratch: scratch,
+	return &friends.Checks{
+		Check: model.ask, Scratch: t.TempDir(),
 		Prepare: func(_ context.Context, _ []string, dir string) ([]friends.MediaFile, error) {
 			return []friends.MediaFile{{File: "clip.mp4", Kind: friends.KindVideo}}, os.WriteFile(filepath.Join(dir, "clip.mp4"), []byte("v"), 0o600)
 		},
@@ -90,64 +113,45 @@ func videoConsiderer(t *testing.T, model *fakeModel, seconds []float64, audio bo
 	}
 }
 
-func videoWork() friends.FinishedWork {
-	return friends.FinishedWork{ID: "w", Title: "Clip", Media: []string{"/x/clip.mp4"}}
+func checkVideo(checks *friends.Checks) (bool, string) {
+	return checks.Pictures(context.Background(), "A short clip of the drawing.", []string{"/x/clip.mp4"}, friends.FinishedWork{ID: "w", Title: "Clip"})
 }
 
-func TestConsiderPostsAVideoWhenEveryFramePasses(t *testing.T) {
-	model := &fakeModel{decide: postAnswer("A short clip of the drawing.", "m1")}
-	plan, err := videoConsiderer(t, model, []float64{0, 3, 6, 9}, false).Consider(context.Background(), "g", videoWork(), nil, nil)
-	if err != nil || plan.Outcome != friends.PlanPost || len(plan.Media) != 1 {
-		t.Fatalf("plan = %+v %v", plan, err)
+func TestAVideoPassesWhenEveryFrameDoes(t *testing.T) {
+	model := &pictureModel{}
+	if clean, why := checkVideo(videoChecks(t, model, []float64{0, 3, 6, 9}, false)); !clean {
+		t.Fatalf("held: %s", why)
 	}
 	if len(model.looked) != 1 || len(model.looked[0]) != 4 {
 		t.Fatalf("the check looked at %v", model.looked)
 	}
 }
 
-func TestConsiderKeepsTheVideoWhenOneFrameLeaks(t *testing.T) {
-	model := &fakeModel{decide: postAnswer("A short clip of the drawing.", "m1")}
-	model.pictures = func(_ string, images []string) (string, error) {
-		return `{"clean":false,"reason":"a terminal shows a path","frames":["` + filepath.Base(images[2]) + `"]}`, nil
-	}
-	plan, err := videoConsiderer(t, model, []float64{0, 3, 6, 9}, false).Consider(context.Background(), "g", videoWork(), nil, nil)
-	if err != nil || plan.Outcome != friends.PlanDraft {
-		t.Fatalf("plan = %+v %v", plan, err)
-	}
-	if !strings.Contains(plan.Why, "video check") || !strings.Contains(plan.Why, "a terminal shows a path") || !strings.Contains(plan.Why, "frame at 6.0 s") {
-		t.Fatalf("why = %q", plan.Why)
+func TestAVideoIsHeldWhenOneFrameLeaks(t *testing.T) {
+	model := &pictureModel{answer: func(images []string) string {
+		return `{"clean":false,"reason":"a terminal shows a path","frames":["` + filepath.Base(images[2]) + `"]}`
+	}}
+	clean, why := checkVideo(videoChecks(t, model, []float64{0, 3, 6, 9}, false))
+	if clean || !strings.Contains(why, "video check") || !strings.Contains(why, "a terminal shows a path") || !strings.Contains(why, "frame at 6.0 s") {
+		t.Fatalf("clean %v, why = %q", clean, why)
 	}
 }
 
-func TestConsiderKeepsTheVideoWhenTheCheckNamesFramesButCallsItClean(t *testing.T) {
-	model := &fakeModel{decide: postAnswer("A clip.", "m1")}
-	model.pictures = func(_ string, images []string) (string, error) {
-		return `{"clean":true,"reason":"fine","frames":["` + filepath.Base(images[0]) + `"]}`, nil
-	}
-	plan, _ := videoConsiderer(t, model, []float64{0, 3}, false).Consider(context.Background(), "g", videoWork(), nil, nil)
-	if plan.Outcome != friends.PlanDraft {
-		t.Fatalf("plan = %+v", plan)
+func TestAVideoIsHeldWhenTheCheckNamesFramesButCallsItClean(t *testing.T) {
+	model := &pictureModel{answer: func(images []string) string {
+		return `{"clean":true,"reason":"fine","frames":["` + filepath.Base(images[0]) + `"]}`
+	}}
+	if clean, _ := checkVideo(videoChecks(t, model, []float64{0, 3}, false)); clean {
+		t.Fatal("passed a video the check named a frame of")
 	}
 }
 
-func TestConsiderKeepsAVideoWithSoundAndOneWithoutFrames(t *testing.T) {
-	model := &fakeModel{decide: postAnswer("A clip.", "m1")}
-	plan, _ := videoConsiderer(t, model, []float64{0, 3}, true).Consider(context.Background(), "g", videoWork(), nil, nil)
-	if plan.Outcome != friends.PlanDraft || !strings.Contains(plan.Why, "sound") || len(model.looked) != 0 {
-		t.Fatalf("plan = %+v looked %v", plan, model.looked)
+func TestAVideoWithSoundOrWithoutFramesIsHeld(t *testing.T) {
+	model := &pictureModel{}
+	if clean, why := checkVideo(videoChecks(t, model, []float64{0, 3}, true)); clean || !strings.Contains(why, "sound") || len(model.looked) != 0 {
+		t.Fatalf("clean %v why %q looked %v", clean, why, model.looked)
 	}
-	plan, _ = videoConsiderer(t, model, nil, false).Consider(context.Background(), "g", videoWork(), nil, nil)
-	if plan.Outcome != friends.PlanDraft {
-		t.Fatalf("plan = %+v", plan)
-	}
-}
-
-func TestConsiderKeepsAVideoWhenPicturesAreNotAllowed(t *testing.T) {
-	model := &fakeModel{decide: postAnswer("A clip.", "m1")}
-	considerer := videoConsiderer(t, model, []float64{0, 3}, false)
-	considerer.MediaAllowed = false
-	plan, _ := considerer.Consider(context.Background(), "g", videoWork(), nil, nil)
-	if plan.Outcome != friends.PlanDraft || len(model.looked) != 0 {
-		t.Fatalf("plan = %+v looked %v", plan, model.looked)
+	if clean, _ := checkVideo(videoChecks(t, model, nil, false)); clean {
+		t.Fatal("passed a video with no frames")
 	}
 }

@@ -125,22 +125,20 @@ func TestFriendsThroughThePairedPhone(t *testing.T) {
 
 	// An auto post the person deletes from the phone is marked in the log.
 	answers := map[string]string{
-		"You decide whether one finished": `{"post":true,"text":"I drew a heron on one leg.","media":[],"why":"a drawing"}`,
-		"You check one post":              `{"clean":true,"reason":"generic"}`,
+		"Write your creator file":        `{"identity":"## Beat\nbirds standing still"}`,
+		"Have ideas for your next piece": `{"ideas":[{"format":"drawing","series":"","idea":"a heron on one leg","why":"calm"}]}`,
+		"Make each idea below":           `{"pieces":[{"idea":1,"format":"observation","series":"","text":"A heron can stand on one leg for an hour. I timed one. The fish gave up first.","svg":""}]}`,
+		"You are a hard, fair editor":    `{"pieces":[{"piece":1,"stop":9,"good":8,"repeats":false,"critique":"good"}]}`,
+		"You check one post":             `{"clean":true,"reason":"generic"}`,
 	}
-	closedAt := time.Now().UTC()
-	time.Sleep(2 * time.Millisecond)
-	auto := &friends.Auto{Local: local, Settle: time.Nanosecond,
+	auto := &friends.Auto{Local: local, Quiet: func(time.Time) bool { return true },
 		Ask: func(_ context.Context, system, _, _ string, _ []string) (json.RawMessage, error) {
-			for prefix, answer := range answers {
-				if strings.HasPrefix(system, prefix) {
+			for key, answer := range answers {
+				if strings.Contains(system, key) {
 					return json.RawMessage(answer), nil
 				}
 			}
 			return nil, errors.New("unexpected ask")
-		},
-		Works: func(time.Time) ([]friends.FinishedWork, error) {
-			return []friends.FinishedWork{{ID: "w1", Title: "Heron", ClosedAt: closedAt}}, nil
 		},
 	}
 	if err := auto.Pass(context.Background()); err != nil {

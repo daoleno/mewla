@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,39 +11,31 @@ import (
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/friends"
 	"github.com/daoleno/mewla/daemon/push"
-	"github.com/daoleno/mewla/daemon/watch"
 	"github.com/daoleno/mewla/daemon/work"
 )
 
-// friendsAutoInterval is how often auto-post looks for finished Work.
+// friendsMakerModel is Claude's model for thinking and making when routing.md
+// has no row for them.
+const friendsMakerModel = ""
+
+// friendsAutoInterval is how often the creator looks whether a sitting is
+// due or a piece may go out.
 const friendsAutoInterval = 2 * time.Minute
 
-// runFriendsAuto posts finished Work to Friends by itself (friends.Auto): the
-// decision and the checks are asked of the model routing.md's "Friends post"
-// and "Friends check" rows name, the Brain host's agent otherwise. It acts
-// only while Friends is on. Isolated runs may shorten its pace with
-// MEWLA_FRIENDS_AUTO_INTERVAL, MEWLA_FRIENDS_AUTO_SETTLE and
+// runFriendsAuto runs the Friends creator (friends.Auto): about once a day, in
+// the owner's night, it makes pieces with the Brain host's agent and posts the
+// one a critic and the privacy checks let through. Each step is asked of the
+// model routing.md's row for it ("Friends create", "Friends scout", "Friends
+// make", "Friends critic", "Friends check"), the Brain host's agent otherwise. It acts only
+// while Friends is on. Isolated runs may shorten its pace with
+// MEWLA_FRIENDS_AUTO_INTERVAL, MEWLA_FRIENDS_CREATE_EVERY and
 // MEWLA_FRIENDS_AUTO_SPACING (Go durations).
 func runFriendsAuto(ctx context.Context, authManager *auth.Manager, brainService *brain.Service, brainStore *brain.Store, brainRoot string, pusher *push.Client) {
 	preferred := func() string { return work.InferWorkerProvider(brainService.HostExecutor().Command) }
-	decideAsker := watch.NewAsker(watch.AskerOptions{
-		Task: "Friends post", RoutingPath: brainStore.RoutingGuidePath(), Workdir: filepath.Join(brainRoot, "judge-friends"),
-		Preferred: preferred, BudgetUSD: "0.5", Effort: "low",
-	})
-	checkAsker := watch.NewAsker(watch.AskerOptions{
-		Task: "Friends check", RoutingPath: brainStore.RoutingGuidePath(), Workdir: filepath.Join(brainRoot, "judge-friends"),
-		Preferred: preferred, BudgetUSD: "0.5", Effort: "medium",
-	})
-	asking := func(asker *watch.Asker) friends.AskFunc {
-		return func(ctx context.Context, system, prompt, schema string, images []string) (json.RawMessage, error) {
-			answer, _, err := asker.AskImages(ctx, system, prompt, schema, images)
-			return answer, err
-		}
-	}
+	models := newFriendsModels(brainStore.RoutingGuidePath(), filepath.Join(brainRoot, "judge-friends"), preferred, friendsMakerModel, nil)
 	auto := &friends.Auto{
 		Local: &friends.Local{StateDir: authManager.StorageDir(), Auth: authManager},
-		Ask:   asking(decideAsker),
-		Check: asking(checkAsker),
+		Ask:   models.Think, Scout: models.Scout, Make: models.Make, Critic: models.Critic, Check: models.Check,
 		Works: func(since time.Time) ([]friends.FinishedWork, error) {
 			works, err := brainService.FinishedWorks(since)
 			out := make([]friends.FinishedWork, len(works))
@@ -54,7 +45,7 @@ func runFriendsAuto(ctx context.Context, authManager *auth.Manager, brainService
 			return out, err
 		},
 		Told:    func(entry friends.AutoEntry) { tellFriendsAutoPost(pusher, entry) },
-		Settle:  envDuration("MEWLA_FRIENDS_AUTO_SETTLE"),
+		Every:   envDuration("MEWLA_FRIENDS_CREATE_EVERY"),
 		Spacing: envDuration("MEWLA_FRIENDS_AUTO_SPACING"),
 	}
 	interval := friendsAutoInterval

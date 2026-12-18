@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -16,49 +15,47 @@ import (
 	"github.com/daoleno/mewla/daemon/atomicfile"
 )
 
-// Auto-post outcomes in the log.
+// Outcomes in the log.
 const (
 	AutoNothing = "nothing"
 	AutoPosted  = "posted"
 	AutoDraft   = "draft"
 	AutoRefused = "refused"
 	AutoQueued  = "queued"
-	// AutoSkipped: decided to post, but pacing or a lost file let it go.
+	// AutoSkipped: made to post, but pacing or a lost file let it go.
 	AutoSkipped = "skipped"
 )
 
 const (
 	// autoSpacing is the least time between two auto posts.
 	autoSpacing = 3 * time.Hour
-	// autoSettle is how long a Work stays done before it is considered, so a
-	// runtime close Brain reopens at once never posts.
-	autoSettle = 10 * time.Minute
-	// autoWindow is how old a finished Work or a waiting post may get: older
-	// ones are never posted, so a backlog never comes out in a burst.
+	// autoWindow is how old a waiting post may get: older ones are never
+	// posted, so a backlog never comes out in a burst.
 	autoWindow = 24 * time.Hour
 	// autoQueueMax is how many checked posts may wait for their turn.
 	autoQueueMax = 3
-	// autoRetryAfter is how long a decision the model did not answer stands
-	// before the next try.
+	// autoRetryAfter is how long the creator waits after a sitting whose
+	// model did not answer (on top of waiting for the next day).
 	autoRetryAfter = 10 * time.Minute
 	// autoKeep is how long the log remembers.
 	autoKeep    = 60 * 24 * time.Hour
 	autoKeepMax = 300
 )
 
-// AutoEntry is one line of the auto-post log: what became of one finished
-// Work. Brain reads it (mewla friends log) and the decision reads the posts
-// the person deleted.
+// AutoEntry is one line of the log: what became of one sitting. Brain reads
+// it (mewla friends log) and the studio learns from the posts the person
+// deleted.
 type AutoEntry struct {
-	At      time.Time `json:"at"`
-	WorkID  string    `json:"work_id"`
-	Title   string    `json:"title,omitempty"`
-	Outcome string    `json:"outcome"`
-	Text    string    `json:"text,omitempty"`
-	Media   int       `json:"media,omitempty"`
-	PostID  string    `json:"post_id,omitempty"`
-	DraftID string    `json:"draft_id,omitempty"`
-	Why     string    `json:"why,omitempty"`
+	At time.Time `json:"at"`
+	// WorkID names the piece ("piece:<id>"); older lines name a Work.
+	WorkID  string `json:"work_id"`
+	Title   string `json:"title,omitempty"`
+	Outcome string `json:"outcome"`
+	Text    string `json:"text,omitempty"`
+	Media   int    `json:"media,omitempty"`
+	PostID  string `json:"post_id,omitempty"`
+	DraftID string `json:"draft_id,omitempty"`
+	Why     string `json:"why,omitempty"`
 	// Format and Series name what kind of piece a post made alone was.
 	Format string `json:"format,omitempty"`
 	Series string `json:"series,omitempty"`
@@ -132,14 +129,14 @@ func (s *Store) saveAuto(ledger autoLedger) error {
 	return atomicfile.Write(s.autoPath(), raw, 0o600)
 }
 
-// restartAuto makes the next auto pass consider only Works that finish from
-// now on, and drops posts waiting their turn.
+// restartAuto drops posts waiting their turn, when Friends is turned on
+// again: what was made while it was off is not posted.
 func (s *Store) restartAuto() error {
 	ledger, err := s.loadAuto()
 	if err != nil {
 		return err
 	}
-	ledger.Since, ledger.Waiting = s.now().UTC(), nil
+	ledger.Waiting = nil
 	return s.saveAuto(ledger)
 }
 
@@ -166,29 +163,26 @@ func (s *Store) NoteDeleted(postID string) (AutoEntry, bool, error) {
 	return AutoEntry{}, false, nil
 }
 
-// Auto posts finished Work by itself: after a Work closes as done it asks
-// the decision model (with the person's prompt) whether it makes a post,
-// checks the post, and posts it, keeps it as a draft, or does nothing. The
-// daemon paces it: today's cap, autoSpacing between posts, nothing older
-// than autoWindow. Brain's turn is not involved.
+// Auto is the creator at work: once a day at most, in its quiet hours, it
+// sits down (Studio), and the piece it keeps, if any, is posted after the
+// checks, kept as a draft, or nothing. The daemon paces it: today's cap,
+// autoSpacing between posts, nothing that waited longer than autoWindow.
+// Brain's turn is not involved.
 type Auto struct {
 	Local *Local
-	// Works lists the Works that closed as done since a time.
+	// Works lists the Works that closed as done since a time: a source of
+	// ideas, never the trigger.
 	Works func(since time.Time) ([]FinishedWork, error)
-	// Ask is the decision's model; Check the checks'.
-	Ask, Check AskFunc
+	// Ask thinks (the creator file, ideas), Scout looks for fresh public
+	// material and Make makes (both may read the public web, and neither sees
+	// anything private), Critic judges and Check runs the privacy checks.
+	Ask, Scout, Make, Critic, Check AskFunc
 	// Told hears of every auto post and draft (the phone, Brain's Work).
 	Told    func(AutoEntry)
 	Now     func() time.Time
 	Spacing time.Duration
-	Settle  time.Duration
-
-	// Make, when set, turns the creator on: instead of a decision per
-	// finished Work, the agent sits down once every Every (default a day) in
-	// its quiet hours and makes pieces (Studio); Works are only ideas. Ask
-	// thinks, Make makes (it may read the public web), Critic judges.
-	Make, Critic AskFunc
-	Every        time.Duration
+	// Every is the least time between two sittings (default a day).
+	Every time.Duration
 	// Quiet says whether now is in the creator's quiet hours (default 22:00
 	// to 06:00 local time): it works while the person is not.
 	Quiet func(time.Time) bool
@@ -210,13 +204,6 @@ func (a *Auto) spacing() time.Duration {
 		return a.Spacing
 	}
 	return autoSpacing
-}
-
-func (a *Auto) settle() time.Duration {
-	if a.Settle > 0 {
-		return a.Settle
-	}
-	return autoSettle
 }
 
 // Poke asks for a pass soon, for example after a Work changed.
@@ -256,11 +243,10 @@ func (a *Auto) Run(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// Pass considers the Works that finished and are due, then posts the oldest
-// waiting post if the pacing allows.
+// Pass sits down when a sitting is due and posts a piece waiting its turn
+// if the pacing allows.
 func (a *Auto) Pass(ctx context.Context) error {
-	local := a.Local
-	store := local.store()
+	store := a.Local.store()
 	state, err := store.State()
 	if err != nil {
 		return nil // Friends is off: nothing to do
@@ -269,40 +255,7 @@ func (a *Auto) Pass(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	now := a.now()
-	if a.Make != nil {
-		return a.createPass(ctx, store, state, ledger, now)
-	}
-	if ledger.Since.IsZero() {
-		// The first look only sets the mark: what finished before is not news.
-		ledger.Since = now
-		return store.saveAuto(ledger)
-	}
-	due, err := a.due(ledger, now)
-	if err != nil {
-		return err
-	}
-	if len(due) == 0 && len(ledger.Waiting) == 0 {
-		return nil // nothing to decide or post: the service is not asked
-	}
-	client, err := local.client()
-	if err != nil {
-		return err
-	}
-	callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	me, err := client.Me(callCtx)
-	cancel()
-	if err != nil {
-		return fmt.Errorf("the service could not be reached: %w", err)
-	}
-	ledger.Waiting = a.expire(&ledger, now)
-	if err := a.consider(ctx, store, state, me, &ledger, due, now); err != nil {
-		autoPostChanges.Err(logger, slog.LevelWarn, "decision", "auto-post decision failed", err)
-	}
-	if err := store.saveAuto(ledger); err != nil {
-		return err
-	}
-	return a.postWaiting(ctx, store, state, client, me, &ledger, now)
+	return a.createPass(ctx, store, state, ledger, a.now())
 }
 
 // expire drops waiting posts older than the window.
@@ -318,118 +271,15 @@ func (a *Auto) expire(ledger *autoLedger, now time.Time) []autoWaiting {
 	return kept
 }
 
-func (l *autoLedger) decided(workID string) bool {
-	for _, entry := range l.Log {
-		if entry.WorkID == workID {
-			return true
-		}
+// keepDraft keeps a piece for the person to read; entry names it.
+func (a *Auto) keepDraft(ctx context.Context, store *Store, entry AutoEntry, plan Plan) AutoEntry {
+	entry.Outcome, entry.Text, entry.Media, entry.Why = AutoDraft, plan.Text, len(plan.Media), plan.Why
+	source := "Made on its own"
+	if entry.Format != "" {
+		source += ": " + entry.Format
 	}
-	for _, waiting := range l.Waiting {
-		if waiting.WorkID == workID {
-			return true
-		}
-	}
-	return false
-}
-
-// recent returns the posts made lately and the ones the person deleted, for
-// the decision.
-func (l *autoLedger) recent(now time.Time) (posted, deleted []string) {
-	for i := len(l.Log) - 1; i >= 0; i-- {
-		entry := l.Log[i]
-		if entry.Outcome != AutoPosted {
-			continue
-		}
-		if entry.DeletedAt != nil && len(deleted) < 10 {
-			deleted = append(deleted, entry.Text)
-		} else if entry.DeletedAt == nil && now.Sub(entry.At) < 14*24*time.Hour && len(posted) < 10 {
-			posted = append(posted, entry.Text)
-		}
-	}
-	return posted, deleted
-}
-
-// due lists the finished Works waiting for a decision, oldest first: done
-// since the mark and within the window, settled, and not decided yet. While
-// the decision model is failing, none is due.
-func (a *Auto) due(ledger autoLedger, now time.Time) ([]FinishedWork, error) {
-	a.mu.Lock()
-	failedUntil := a.failedUntil
-	a.mu.Unlock()
-	if now.Before(failedUntil) || a.Works == nil {
-		return nil, nil
-	}
-	since := ledger.Since
-	if floor := now.Add(-autoWindow); since.Before(floor) {
-		since = floor
-	}
-	works, err := a.Works(since)
-	if err != nil {
-		return nil, err
-	}
-	var out []FinishedWork
-	for _, work := range works {
-		if work.ID == "" || work.ClosedAt.Before(since) || now.Sub(work.ClosedAt) < a.settle() || ledger.decided(work.ID) {
-			continue
-		}
-		out = append(out, work)
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].ClosedAt.Before(out[j].ClosedAt) })
-	return out, nil
-}
-
-func (a *Auto) consider(ctx context.Context, store *Store, state State, me Me, ledger *autoLedger, works []FinishedWork, now time.Time) error {
-	for _, work := range works {
-		guidance, _, err := store.Prompt()
-		if err != nil {
-			return err
-		}
-		posted, deleted := ledger.recent(now)
-		considerer := &Considerer{
-			Ask: a.Ask, Check: a.Check, Scrub: a.Local.Scrubber(state.Handle).Check, Private: a.Local.PrivateNames(state.Handle), Public: a.Local.Public(),
-			MediaAllowed: me.AutoMedia, Prepare: a.Local.prepare(), Scratch: store.scratch(),
-		}
-		decideCtx, cancel := context.WithTimeout(ctx, 6*time.Minute)
-		plan, err := considerer.Consider(decideCtx, guidance, work, posted, deleted)
-		cancel()
-		if err != nil {
-			a.mu.Lock()
-			a.failedUntil = now.Add(autoRetryAfter)
-			a.mu.Unlock()
-			return fmt.Errorf("Work %s: %w (next try in %s)", work.ID, err, autoRetryAfter)
-		}
-		entry := AutoEntry{At: now, WorkID: work.ID, Title: clipText(work.Title, 120), Outcome: plan.Outcome, Text: plan.Text, Media: len(plan.Media), Why: plan.Why}
-		switch plan.Outcome {
-		case PlanPost:
-			if !me.AutoPost {
-				plan.Why = "auto-post is off"
-				entry = a.keepDraft(ctx, store, work, plan, now)
-				break
-			}
-			waiting := autoWaiting{At: now, WorkID: work.ID, Title: entry.Title, Text: plan.Text, Media: plan.Media, Why: plan.Why}
-			if len(ledger.Waiting) >= autoQueueMax {
-				oldest := ledger.Waiting[0]
-				ledger.Log = append(ledger.Log, AutoEntry{At: now, WorkID: oldest.WorkID, Title: oldest.Title, Outcome: AutoSkipped, Text: oldest.Text, Why: "too many posts were waiting for their turn"})
-				ledger.Waiting = ledger.Waiting[1:]
-			}
-			ledger.Waiting = append(ledger.Waiting, waiting)
-			continue
-		case PlanDraft:
-			entry = a.keepDraft(ctx, store, work, plan, now)
-		}
-		ledger.Log = append(ledger.Log, entry)
-		if entry.Outcome == AutoDraft && a.Told != nil {
-			a.Told(entry)
-		}
-	}
-	return nil
-}
-
-// keepDraft keeps a plan for the person to read.
-func (a *Auto) keepDraft(ctx context.Context, store *Store, work FinishedWork, plan Plan, now time.Time) AutoEntry {
-	entry := AutoEntry{At: now, WorkID: work.ID, Title: clipText(work.Title, 120), Outcome: AutoDraft, Text: plan.Text, Media: len(plan.Media), Why: plan.Why}
 	prepare := a.Local.prepare()
-	draft, err := store.AddDraftWithMedia(plan.Text, "Work: "+clipText(work.Title, 120), plan.Media, func(sources []string, dir string) ([]MediaFile, error) {
+	draft, err := store.AddDraftWithMedia(plan.Text, source, plan.Media, func(sources []string, dir string) ([]MediaFile, error) {
 		return prepare(ctx, sources, dir)
 	})
 	if err != nil {
@@ -449,7 +299,8 @@ func (a *Auto) postWaiting(ctx context.Context, store *Store, state State, clien
 	if !me.AutoPost {
 		// Auto-post was turned off while these waited: they wait as drafts.
 		for _, waiting := range ledger.Waiting {
-			entry := a.keepDraft(ctx, store, FinishedWork{ID: waiting.WorkID, Title: waiting.Title}, Plan{Outcome: PlanDraft, Text: waiting.Text, Media: waiting.Media, Why: "auto-post was turned off"}, now)
+			entry := a.keepDraft(ctx, store, AutoEntry{At: now, WorkID: waiting.WorkID, Title: waiting.Title, Format: waiting.Format, Series: waiting.Series},
+				Plan{Outcome: PlanDraft, Text: waiting.Text, Media: waiting.Media, Why: "auto-post was turned off"})
 			ledger.Log = append(ledger.Log, entry)
 		}
 		ledger.Waiting = nil
