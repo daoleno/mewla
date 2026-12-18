@@ -374,3 +374,61 @@ func setSlackNamesInApp(t *testing.T, on bool) {
 	slackNamesInApp = on
 	t.Cleanup(func() { slackNamesInApp = previous })
 }
+
+// slackNamingWire answers a read and the people lookup after the sign-in's own
+// calls, counting users.info.
+type slackNamingWire struct {
+	*slackSignInWire
+	infos int
+}
+
+func (w *slackNamingWire) RoundTrip(req *http.Request) (*http.Response, error) {
+	switch req.URL.Path {
+	case "/api/users.info":
+		w.infos++
+		return reply(200, `{"ok":true,"user":{"id":"U2","name":"sam","profile":{"display_name":"Sam","real_name":"Sam Smith"}}}`), nil
+	case "/api/conversations.history":
+		return reply(200, `{"ok":true,"messages":[{"user":"U2","text":"hello","ts":"1.0"}]}`), nil
+	}
+	return w.slackSignInWire.RoundTrip(req)
+}
+
+// The sequence the owner ran on 12-18: a card signed in before names, a
+// Reconnect that grants users:read, then reads by the same account id. The id
+// still answers, the new token's scope is on the card, and the read names people.
+func TestSlackReadsAfterReconnectNamePeopleUnderTheSameID(t *testing.T) {
+	setSlackNamesInApp(t, true)
+	withPublicSlack(t)
+	m, wire := publicSlack(t, t.TempDir())
+	w := &slackNamingWire{slackSignInWire: wire}
+	m.http = &http.Client{Transport: w}
+	var account string
+	read := func() (map[string]any, error) {
+		args, _ := json.Marshal(map[string]any{"query": map[string]any{"channel": "D1"}})
+		res, err := m.Handle(context.Background(), Request{Action: "invoke", ID: account, Tool: "channel_history", Arguments: args})
+		if err != nil {
+			return nil, err
+		}
+		var out map[string]any
+		return out, json.Unmarshal(res.Result, &out)
+	}
+	before := append(append([]string(nil), slackReadScopes...), "chat:write")
+	first, _ := slackSignInGranting(t, m, wire, &Input{Integration: "slack", AllowWrites: true}, func([]string) []string { return before })
+	account = first
+	if out, err := read(); err != nil || out["names"] != nil || w.infos != 0 {
+		t.Fatalf("before: err %v, names %v, users.info calls %d", err, out["names"], w.infos)
+	}
+	card := m.projection(m.records[first])
+	again, _ := slackSignInGranting(t, m, wire, appReconnect(card), func(asked []string) []string { return asked })
+	if again != first {
+		t.Fatalf("Reconnect moved the account from %s to %s", first, again)
+	}
+	out, err := read()
+	if err != nil {
+		t.Fatalf("read by the same id after Reconnect: %v", err)
+	}
+	names, _ := out["names"].(map[string]any)
+	if names["U2"] != "Sam" || w.infos != 1 {
+		t.Fatalf("names %v, users.info calls %d", names, w.infos)
+	}
+}
