@@ -139,7 +139,8 @@ func TestLogoutDeleteAccountConfirmsThenDeletes(t *testing.T) {
 	}
 	// Friends data goes first, while the computer can still speak for the
 	// account; a service without Friends (404) has nothing to delete.
-	if len(calls) != 2 || calls[0] != "DELETE /friends/v1/me" || calls[1] != "DELETE /v1/account" || signedIn(stateDir) {
+	// The account's sign-in ways are read first, for where to remove Mewla's access.
+	if len(calls) != 3 || calls[0] != "GET /v1/account" || calls[1] != "DELETE /friends/v1/me" || calls[2] != "DELETE /v1/account" || signedIn(stateDir) {
 		t.Fatalf("calls=%q signedIn=%v; want Friends data, then the account, and a local sign-out", calls, signedIn(stateDir))
 	}
 	if !strings.Contains(out.String(), "Deleted the Mewla account octo (github)") {
@@ -150,7 +151,7 @@ func TestLogoutDeleteAccountConfirmsThenDeletes(t *testing.T) {
 	if err := runLogout([]string{"-state-dir", stateDir, "-delete-account", "-yes"}, strings.NewReader(""), false, &out); err != nil {
 		t.Fatalf("-yes deletion: %v", err)
 	}
-	if len(calls) != 4 || signedIn(stateDir) {
+	if len(calls) != 6 || signedIn(stateDir) {
 		t.Fatalf("calls=%q after -yes", calls)
 	}
 	if err := runLogout([]string{"-state-dir", t.TempDir(), "-delete-account", "-yes"}, nil, false, &out); err == nil {
@@ -269,7 +270,7 @@ func TestDeleteAccountFromAFriendsOnlyComputer(t *testing.T) {
 	if err := runLogout([]string{"-state-dir", stateDir, "-delete-account", "-yes"}, strings.NewReader(""), false, &out); err != nil {
 		t.Fatalf("delete: %v\n%s", err, out.String())
 	}
-	if strings.Join(calls, ",") != "DELETE /friends/v1/me,DELETE /v1/account" {
+	if strings.Join(calls, ",") != "GET /v1/account,DELETE /friends/v1/me,DELETE /v1/account" {
 		t.Fatalf("calls = %q; want Friends data, then the account", calls)
 	}
 	if _, ok, _ := remote.LoadAccount(stateDir); ok {

@@ -406,7 +406,14 @@ func runLogout(args []string, stdin io.Reader, interactive bool, stderr io.Write
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	var providers []string
 	if *deleteAccount {
+		// Where each way it signed in keeps Mewla's access, read before the account is gone.
+		if account, err := client.Account(ctx); err == nil {
+			for _, method := range account.Methods {
+				providers = append(providers, method.Method)
+			}
+		}
 		// Friends people are Mewla accounts: they go first, while this
 		// computer can still speak for the account.
 		if err := deleteFriendsData(ctx, resolvedStateDir, authManager, stderr); err != nil {
@@ -433,7 +440,11 @@ func runLogout(args []string, stdin io.Reader, interactive bool, stderr io.Write
 			fmt.Fprintf(stderr, "%s no longer reaches this computer. ", config.URL())
 		}
 		fmt.Fprintln(stderr, "Other computers on the account drop off within an hour.")
-		fmt.Fprintln(stderr, "To also remove Mewla's access on GitHub: https://github.com/settings/applications")
+		for _, provider := range providers {
+			if page, ok := providerAccessPages[provider]; ok {
+				fmt.Fprintf(stderr, "To also remove Mewla's access on %s: %s\n", page[0], page[1])
+			}
+		}
 		return nil
 	}
 	if !config.RemoteAccess {
@@ -586,4 +597,11 @@ func deleteFriendsData(ctx context.Context, stateDir string, authManager *auth.M
 		fmt.Fprintln(stderr, "Deleted your Friends account and everything you posted there.")
 	}
 	return err
+}
+
+// providerAccessPages are where a person removes Mewla's access at each sign-in provider.
+var providerAccessPages = map[string][2]string{
+	"github": {"GitHub", "https://github.com/settings/applications"},
+	"google": {"Google", "https://myaccount.google.com/connections"},
+	"apple":  {"Apple", "https://account.apple.com/account/manage/section/security"},
 }
