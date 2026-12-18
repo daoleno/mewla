@@ -169,7 +169,7 @@ func TestTwoRelaysADaemonOnTheNearOneIsFoundThereAndFollowsAMove(t *testing.T) {
 	}
 	server := httptest.NewServer(service.Handler())
 	defer server.Close()
-	fake.VerificationURI = server.URL + "/device"
+	fake.VerificationURI = server.URL + "/device/dev"
 
 	stateDir := t.TempDir()
 	manager, err := auth.NewManager(stateDir)
@@ -188,7 +188,7 @@ func TestTwoRelaysADaemonOnTheNearOneIsFoundThereAndFollowsAMove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if response, err := server.Client().PostForm(server.URL+"/device", url.Values{"user_code": {start.UserCode}, "username": {"alice"}}); err != nil {
+	if response, err := server.Client().PostForm(server.URL+"/device/dev", url.Values{"user_code": {start.UserCode}, "username": {"alice"}}); err != nil {
 		t.Fatal(err)
 	} else {
 		response.Body.Close()

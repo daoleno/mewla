@@ -26,13 +26,19 @@ type approveLoginParams struct {
 }
 
 func getLoginQ(ctx context.Context, q queryer, id string) (loginRecord, error) {
+	return getLoginWhere(ctx, q, `id = ?`, id)
+}
+
+func getLoginWhere(ctx context.Context, q queryer, where string, arg any) (loginRecord, error) {
 	var record loginRecord
 	err := q.QueryRowContext(
 		ctx,
 		`SELECT id, daemon_public_key, machine_name, route_id, provider, provider_handle,
-			status, interval_ms, next_poll_at_ms, expires_at_ms, account_id
-		FROM logins WHERE id = ?`,
-		id,
+			status, interval_ms, next_poll_at_ms, expires_at_ms, account_id,
+			user_code, link_account_id, email, code_hash, code_expires_at_ms, code_attempts, code_sends,
+			oidc_state, oidc_secret, browser_hash
+		FROM logins WHERE `+where,
+		arg,
 	).Scan(
 		&record.ID,
 		&record.DaemonPublicKey,
@@ -45,6 +51,16 @@ func getLoginQ(ctx context.Context, q queryer, id string) (loginRecord, error) {
 		&record.NextPollAtMS,
 		&record.ExpiresAtMS,
 		&record.AccountID,
+		&record.UserCode,
+		&record.LinkAccountID,
+		&record.Email,
+		&record.CodeHash,
+		&record.CodeExpiresAtMS,
+		&record.CodeAttempts,
+		&record.CodeSends,
+		&record.OIDCState,
+		&record.OIDCSecret,
+		&record.BrowserHash,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return loginRecord{}, errNotFound
@@ -137,6 +153,9 @@ func (s *Store) approveLogin(ctx context.Context, p approveLoginParams) (machine
 		if err == nil {
 			err = errNotPending
 		}
+		return fail(login, err)
+	}
+	if err := funnelFinish(ctx, tx, login.ID, loginComplete, "approve", false, p.NowMS); err != nil {
 		return fail(login, err)
 	}
 	if err := tx.Commit(); err != nil {

@@ -41,7 +41,9 @@ func (p *GitHubProvider) Name() string { return "github" }
 func (p *GitHubProvider) StartDevice(ctx context.Context) (DeviceStart, error) {
 	form := url.Values{}
 	form.Set("client_id", p.ClientID)
-	form.Set("scope", "read:user")
+	// user:email reads the person's verified addresses, so a GitHub sign-in
+	// can link to the same person's Google or email sign-in (identities.go).
+	form.Set("scope", "read:user user:email")
 	var response struct {
 		DeviceCode              string `json:"device_code"`
 		UserCode                string `json:"user_code"`
@@ -149,7 +151,43 @@ func (p *GitHubProvider) user(ctx context.Context, token string) (Subject, error
 	if created, err := time.Parse(time.RFC3339, user.CreatedAt); err == nil {
 		subject.CreatedAt = created
 	}
+	// The primary address, when GitHub verified it. A token without
+	// user:email (an older sign-in) or a failure reads none: the sign-in goes
+	// on, it only links by email less.
+	subject.Email, subject.EmailVerified = p.primaryEmail(ctx, token)
 	return subject, nil
+}
+
+func (p *GitHubProvider) primaryEmail(ctx context.Context, token string) (string, bool) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.apiURL()+"/user/emails", nil)
+	if err != nil {
+		return "", false
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Accept", "application/vnd.github+json")
+	request.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	response, err := p.client().Do(request)
+	if err != nil {
+		return "", false
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return "", false
+	}
+	var emails []struct {
+		Email    string `json:"email"`
+		Primary  bool   `json:"primary"`
+		Verified bool   `json:"verified"`
+	}
+	if json.NewDecoder(io.LimitReader(response.Body, maxIdentityBodyBytes)).Decode(&emails) != nil {
+		return "", false
+	}
+	for _, email := range emails {
+		if email.Primary && email.Verified && !strings.HasSuffix(strings.ToLower(email.Email), "@users.noreply.github.com") {
+			return normalizeEmail(email.Email), true
+		}
+	}
+	return "", false
 }
 
 func (p *GitHubProvider) postForm(ctx context.Context, path string, form url.Values, out any) error {

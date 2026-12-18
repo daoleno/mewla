@@ -283,7 +283,7 @@ func TestFriendsLoginDoesNotTurnOnRemoteAccess(t *testing.T) {
 		t.Helper()
 		srv := New(manager, nil, nil, nil, nil, nil, nil)
 		start := httptest.NewRecorder()
-		srv.signInStart(start, context.Background(), manager.StorageDir(), false)
+		srv.signInStart(start, context.Background(), manager.StorageDir(), false, false)
 		if start.Code != http.StatusOK {
 			t.Fatalf("login start = %d %s", start.Code, start.Body)
 		}

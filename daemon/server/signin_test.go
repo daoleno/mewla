@@ -92,7 +92,7 @@ func TestOneLostAskDoesNotEndTheSignIn(t *testing.T) {
 	manager, _, _ := sessionFileAuthFixture(t)
 	srv := New(manager, nil, nil, nil, nil, nil, nil)
 	start := httptest.NewRecorder()
-	srv.signInStart(start, context.Background(), manager.StorageDir(), false)
+	srv.signInStart(start, context.Background(), manager.StorageDir(), false, false)
 	if start.Code != http.StatusOK {
 		t.Fatalf("start = %d %s", start.Code, start.Body)
 	}
@@ -121,7 +121,7 @@ func TestASignInEndsOnTheServicesVerdict(t *testing.T) {
 	signInStandIn(t, loginID, "pending", "expired")
 	manager, _, _ := sessionFileAuthFixture(t)
 	srv := New(manager, nil, nil, nil, nil, nil, nil)
-	srv.signInStart(httptest.NewRecorder(), context.Background(), manager.StorageDir(), false)
+	srv.signInStart(httptest.NewRecorder(), context.Background(), manager.StorageDir(), false, false)
 	if got := askSignIn(t, srv, manager.StorageDir(), loginID); got.status != "pending" {
 		t.Fatalf("first ask = %+v", got)
 	}
@@ -149,7 +149,7 @@ func TestASignInStartWithNoAnswerSaysSo(t *testing.T) {
 	manager, _, _ := sessionFileAuthFixture(t)
 	srv := New(manager, nil, nil, nil, nil, nil, nil)
 	recorder := httptest.NewRecorder()
-	srv.signInStart(recorder, context.Background(), manager.StorageDir(), false)
+	srv.signInStart(recorder, context.Background(), manager.StorageDir(), false, false)
 	if recorder.Code != http.StatusBadGateway || !strings.Contains(recorder.Body.String(), `"signin_unreachable"`) {
 		t.Fatalf("start with the service gone = %d %s", recorder.Code, recorder.Body)
 	}
@@ -168,7 +168,7 @@ func TestASignInStartTheServiceRefusedIsNotRetried(t *testing.T) {
 	manager, _, _ := sessionFileAuthFixture(t)
 	srv := New(manager, nil, nil, nil, nil, nil, nil)
 	recorder := httptest.NewRecorder()
-	srv.signInStart(recorder, context.Background(), manager.StorageDir(), false)
+	srv.signInStart(recorder, context.Background(), manager.StorageDir(), false, false)
 	if recorder.Code != http.StatusBadGateway || !strings.Contains(recorder.Body.String(), `"signin_unavailable"`) {
 		t.Fatalf("start the service refused = %d %s", recorder.Code, recorder.Body)
 	}
@@ -194,7 +194,7 @@ func TestASignInForAnywhereTurnsRemoteAccessOn(t *testing.T) {
 		manager, _, _ := sessionFileAuthFixture(t)
 		srv := New(manager, nil, nil, nil, nil, nil, nil)
 		start := httptest.NewRecorder()
-		srv.signInStart(start, context.Background(), manager.StorageDir(), reach)
+		srv.signInStart(start, context.Background(), manager.StorageDir(), reach, false)
 		if start.Code != http.StatusOK {
 			t.Fatalf("start = %d %s", start.Code, start.Body)
 		}

@@ -23,6 +23,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -105,9 +106,20 @@ type Config struct {
 	// zone's nameservers serve it, so the daemon does not ask the CA to
 	// validate too early. It is bounded by txtVisibleTimeout.
 	WaitTXT func(ctx context.Context, fqdn, value string) error
-	// DeviceHandler, when set, is served at /device (the fake provider).
+	// DeviceHandler, when set, is served at /device/dev (the fake provider).
 	DeviceHandler http.Handler
-	Now           func() time.Time
+	// PublicURL is the service's own address: the sign-in page is at
+	// PublicURL/device and Google and Apple return to PublicURL/<method>/callback.
+	PublicURL string
+	// DeviceVerificationURI is where the page sends a person who picks the
+	// device provider: GitHub's device page by default.
+	DeviceVerificationURI string
+	// Google and Apple, when set, are offered on the sign-in page.
+	Google *WebProvider
+	Apple  *WebProvider
+	// Mailer, when set, offers sign-in by an emailed code.
+	Mailer Mailer
+	Now    func() time.Time
 }
 
 // Service serves the account HTTP API.
@@ -124,6 +136,11 @@ type Service struct {
 	relayReports reqsign.RateLimiter
 	// approvals limits the sign-ins one machine approves (approve.go).
 	approvals reqsign.RateLimiter
+	// pageLookups limits codes looked up on the sign-in page per client
+	// address; emailSendsByIP and emailSendsByAddress limit sign-in codes sent.
+	pageLookups         reqsign.RateLimiter
+	emailSendsByIP      reqsign.RateLimiter
+	emailSendsByAddress reqsign.RateLimiter
 }
 
 // MachineInfo is the daemon's view of its machine.
@@ -157,10 +174,13 @@ type ACMEInfo struct {
 	CAPEM        string `json:"ca_pem"`
 }
 
-// LoginStartRequest is the body of POST /v1/login/start.
+// LoginStartRequest is the body of POST /v1/login/start. Link, from a
+// signed-in computer, adds the method the person signs in with to its
+// account instead of signing in.
 type LoginStartRequest struct {
 	MachineName string `json:"machine_name"`
 	RouteID     string `json:"route_id"`
+	Link        bool   `json:"link,omitempty"`
 }
 
 // LoginStartResponse is the answer to POST /v1/login/start.
@@ -171,6 +191,9 @@ type LoginStartResponse struct {
 	VerificationURIComplete string `json:"verification_uri_complete,omitempty"`
 	IntervalSeconds         int64  `json:"interval_seconds"`
 	ExpiresAtMS             int64  `json:"expires_at_ms"`
+	// Methods are the sign-in methods the page offers, in its order: an app
+	// shows them as buttons that open VerificationURIComplete&method=<one>.
+	Methods []string `json:"methods,omitempty"`
 }
 
 // LoginPollRequest is the body of POST /v1/login/poll.
@@ -257,6 +280,14 @@ func New(config Config) (*Service, error) {
 	service.loginStarts = reqsign.RateLimiter{Limit: loginStartsPerIPHour, Window: time.Hour}
 	service.relayReports = reqsign.RateLimiter{Limit: relayReportsPerHour, Window: time.Hour}
 	service.approvals = reqsign.RateLimiter{Limit: approvalsPerHour, Window: time.Hour}
+	service.pageLookups = reqsign.RateLimiter{Limit: pageLookupsPerIPHour, Window: time.Hour}
+	service.emailSendsByIP = reqsign.RateLimiter{Limit: emailSendsPerIPHour, Window: time.Hour}
+	service.emailSendsByAddress = reqsign.RateLimiter{Limit: emailSendsPerHour, Window: time.Hour}
+	config.PublicURL = strings.TrimRight(strings.TrimSpace(config.PublicURL), "/")
+	service.config.PublicURL = config.PublicURL
+	if (config.Google != nil || config.Apple != nil || config.Mailer != nil) && config.PublicURL == "" {
+		return nil, errors.New("sign-in with Google, Apple or email needs the public URL")
+	}
 	return service, nil
 }
 
@@ -277,8 +308,20 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("PUT /v1/machine/relay", s.requireSignature(s.handleMachineRelay))
 	mux.HandleFunc("PUT /v1/machine/acme-challenge", s.requireSignature(s.handleACMEChallenge))
 	mux.HandleFunc("DELETE /v1/machine/acme-challenge", s.requireSignature(s.handleACMEChallenge))
+	mux.HandleFunc("POST /v1/login/email", s.requireSignature(s.handleLoginEmail))
+	mux.HandleFunc("POST /v1/login/code", s.requireSignature(s.handleLoginCode))
+	mux.HandleFunc("GET /v1/account", s.requireSignature(s.handleGetAccount))
+	mux.HandleFunc("DELETE /v1/account/method", s.requireSignature(s.handleRemoveMethod))
+	mux.HandleFunc("GET /device", s.handleDevicePage)
+	mux.HandleFunc("GET /signin", s.handleEnterPage)
+	mux.HandleFunc("POST /device", s.handleDeviceForm)
+	for _, provider := range []*WebProvider{s.config.Google, s.config.Apple} {
+		if provider != nil {
+			mux.HandleFunc(provider.Callback(), s.handleWebCallback(provider))
+		}
+	}
 	if s.config.DeviceHandler != nil {
-		mux.Handle("/device", s.config.DeviceHandler)
+		mux.Handle("/device/dev", s.config.DeviceHandler)
 	}
 	return mux
 }
@@ -321,13 +364,39 @@ func (s *Service) handleLoginStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	linkAccount := ""
+	if request.Link {
+		_, account, err := s.config.Store.machineForKey(r.Context(), key)
+		switch {
+		case errors.Is(err, errNotFound):
+			writeError(w, http.StatusConflict, "this computer is not signed in")
+			return
+		case err != nil:
+			s.internalError(w, "load machine", err)
+			return
+		case account.Disabled:
+			writeError(w, http.StatusForbidden, "denied")
+			return
+		}
+		linkAccount = account.ID
+	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), identityCallTimeout)
 	defer cancel()
 	device, err := s.config.Identity.StartDevice(ctx)
 	if err != nil {
 		logger.Warn("login start failed", applog.Err(err), slog.String("provider", s.config.Identity.Name()))
-		writeError(w, http.StatusBadGateway, "identity provider unavailable")
-		return
+		if len(s.startMethods(false)) == 0 {
+			writeError(w, http.StatusBadGateway, "identity provider unavailable")
+			return
+		}
+		// The page still has its other methods: a code of Mewla's own.
+		code, codeErr := fakeUserCode()
+		if codeErr != nil {
+			s.internalError(w, "user code", codeErr)
+			return
+		}
+		device = DeviceStart{UserCode: code, Interval: pendingCodeInterval, ExpiresAt: s.now().Add(pendingCodeTTL)}
 	}
 	loginID, err := randomHex(16)
 	if err != nil {
@@ -349,6 +418,8 @@ func (s *Service) handleLoginStart(w http.ResponseWriter, r *http.Request) {
 		IntervalMS:      interval.Milliseconds(),
 		NextPollAtMS:    now.Add(interval).UnixMilli(),
 		ExpiresAtMS:     device.ExpiresAt.UnixMilli(),
+		UserCode:        normalizeUserCode(device.UserCode),
+		LinkAccountID:   linkAccount,
 	}, now.UnixMilli(), maxPendingLoginsByKey)
 	if err != nil {
 		s.internalError(w, "create login", err)
@@ -363,15 +434,23 @@ func (s *Service) handleLoginStart(w http.ResponseWriter, r *http.Request) {
 		slog.String("provider", s.config.Identity.Name()),
 		slog.String("daemon", shortKey(key)),
 		slog.String("route", routeID),
+		slog.Bool("link", linkAccount != ""),
 	)
-	writeJSON(w, http.StatusOK, LoginStartResponse{
+	response := LoginStartResponse{
 		LoginID:                 loginID,
 		UserCode:                device.UserCode,
 		VerificationURI:         device.VerificationURI,
 		VerificationURIComplete: device.VerificationURIComplete,
 		IntervalSeconds:         int64((interval + time.Second - 1) / time.Second),
 		ExpiresAtMS:             device.ExpiresAt.UnixMilli(),
-	})
+	}
+	if s.config.PublicURL != "" {
+		// Every method starts on the service's own page.
+		response.VerificationURI = s.config.PublicURL + "/device"
+		response.VerificationURIComplete = response.VerificationURI + "?user_code=" + url.QueryEscape(normalizeUserCode(device.UserCode))
+		response.Methods = s.startMethods(device.Handle != "")
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (s *Service) handleLoginPoll(w http.ResponseWriter, r *http.Request) {
@@ -430,6 +509,11 @@ func (s *Service) pollIdentity(
 	r *http.Request,
 	login loginRecord,
 ) (string, MachineInfo, bool) {
+	if login.ProviderHandle == "" {
+		// Nothing to ask a device provider: a method on the page finishes it.
+		writeJSON(w, http.StatusAccepted, LoginPollResponse{Status: loginPending})
+		return "", MachineInfo{}, true
+	}
 	if login.Provider != s.config.Identity.Name() {
 		_ = s.config.Store.finishLogin(r.Context(), login.ID, loginExpired)
 		return loginExpired, MachineInfo{}, false
@@ -500,6 +584,9 @@ func (s *Service) pollIdentity(
 	case errors.Is(err, errRouteConflict):
 		logger.Info("login refused", slog.String("login", login.ID), slog.String("reason", "route-conflict"))
 		return loginConflict, MachineInfo{}, false
+	case errors.Is(err, errIdentityTaken):
+		logger.Info("login refused", slog.String("login", login.ID), slog.String("reason", "taken"))
+		return loginTaken, MachineInfo{}, false
 	case err != nil:
 		s.internalError(w, "complete login", err)
 		return "", MachineInfo{}, true
@@ -555,6 +642,8 @@ func (s *Service) writeLoginOutcome(w http.ResponseWriter, r *http.Request, logi
 		writeError(w, http.StatusForbidden, "quota")
 	case loginConflict:
 		writeError(w, http.StatusConflict, "route is bound to another machine")
+	case loginTaken:
+		writeError(w, http.StatusConflict, "taken")
 	case loginExpired:
 		writeError(w, http.StatusGone, "expired")
 	default:

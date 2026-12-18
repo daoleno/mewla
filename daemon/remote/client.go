@@ -67,15 +67,73 @@ type LoginStart struct {
 	VerificationURIComplete string `json:"verification_uri_complete"`
 	IntervalSeconds         int    `json:"interval_seconds"`
 	ExpiresAtMS             int64  `json:"expires_at_ms"`
+	// Methods are the ways the sign-in page offers (google, apple, github,
+	// email), in its order; empty from a service that has only GitHub.
+	Methods []string `json:"methods,omitempty"`
 }
 
 func (client *Client) StartLogin(ctx context.Context, machineName, routeID string) (LoginStart, error) {
+	return client.startLogin(ctx, machineName, routeID, false)
+}
+
+// StartLink starts a sign-in that adds a method to this computer's account
+// (it must be signed in) instead of signing in.
+func (client *Client) StartLink(ctx context.Context, routeID string) (LoginStart, error) {
+	return client.startLogin(ctx, "", routeID, true)
+}
+
+func (client *Client) startLogin(ctx context.Context, machineName, routeID string, link bool) (LoginStart, error) {
 	var start LoginStart
-	_, err := client.do(ctx, http.MethodPost, "/v1/login/start", map[string]string{
-		"machine_name": machineName,
-		"route_id":     routeID,
-	}, &start)
+	body := map[string]any{"machine_name": machineName, "route_id": routeID}
+	if link {
+		body["link"] = true
+	}
+	_, err := client.do(ctx, http.MethodPost, "/v1/login/start", body, &start)
 	return start, err
+}
+
+// SendLoginCode emails a sign-in code for loginID to address.
+func (client *Client) SendLoginCode(ctx context.Context, loginID, address string) error {
+	_, err := client.do(ctx, http.MethodPost, "/v1/login/email", map[string]string{"login_id": loginID, "email": address}, nil)
+	return err
+}
+
+// EnterLoginCode signs loginID in with the emailed code; the next poll has
+// the machine.
+func (client *Client) EnterLoginCode(ctx context.Context, loginID, code string) error {
+	_, err := client.do(ctx, http.MethodPost, "/v1/login/code", map[string]string{"login_id": loginID, "code": code}, nil)
+	return err
+}
+
+// Account is this computer's account and how it signs in.
+type Account struct {
+	AccountID string          `json:"account_id"`
+	Login     string          `json:"login"`
+	Methods   []AccountMethod `json:"methods"`
+	Available []string        `json:"available"`
+}
+
+// AccountMethod is one way an account signs in.
+type AccountMethod struct {
+	Method    string `json:"method"`
+	Subject   string `json:"subject,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Email     string `json:"email,omitempty"`
+	AddedAtMS int64  `json:"added_at_ms"`
+}
+
+// Account reads this computer's account and its sign-in methods.
+func (client *Client) Account(ctx context.Context) (Account, error) {
+	var account Account
+	_, err := client.do(ctx, http.MethodGet, "/v1/account", nil, &account)
+	return account, err
+}
+
+// RemoveMethod removes a sign-in method; the account keeps at least one.
+func (client *Client) RemoveMethod(ctx context.Context, method, subject string) (Account, error) {
+	var account Account
+	_, err := client.do(ctx, http.MethodDelete, "/v1/account/method", map[string]string{"method": method, "subject": subject}, &account)
+	return account, err
 }
 
 // PollLogin returns ErrLoginPending until the login completes.

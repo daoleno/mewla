@@ -76,6 +76,9 @@ func run(args []string) error {
 	var usageDB string
 	var media friendsMediaFlags
 	var slackClientID string
+	var googleClientID string
+	var appleServicesID, appleTeamID, appleKeyID string
+	var emailFrom string
 
 	flags := flag.NewFlagSet("mewla-account", flag.ContinueOnError)
 	flags.StringVar(&address, "addr", ":8080", "HTTP listen address")
@@ -105,6 +108,11 @@ func run(args []string) error {
 	flags.StringVar(&friendsOperators, "friends-operators", "", "comma-separated account IDs that may read Friends' operator routes (new reports); none when empty")
 	flags.StringVar(&slackClientID, "slack-client-id", "", "Mewla's Slack app client id (default $MEWLA_ACCOUNT_SLACK_CLIENT_ID); its secret is $MEWLA_ACCOUNT_SLACK_CLIENT_SECRET. Without both, Slack sign-in answers slack_unavailable and everything else runs")
 	flags.StringVar(&usageDB, "usage-db", "", "SQLite database of anonymous usage counts ("+ingest.EventsPath+" from computers, "+ingest.VisitPath+" from mewla.ai); off when empty")
+	flags.StringVar(&googleClientID, "google-client-id", "", "Google Web client id for sign-in (default $MEWLA_ACCOUNT_GOOGLE_CLIENT_ID); its secret is $MEWLA_ACCOUNT_GOOGLE_CLIENT_SECRET. Without both, the sign-in page offers no Google")
+	flags.StringVar(&appleServicesID, "apple-services-id", "", "Sign in with Apple Services ID; with -apple-team-id, -apple-key-id and the key's .p8 in $MEWLA_ACCOUNT_APPLE_PRIVATE_KEY. Without all four, no Apple")
+	flags.StringVar(&appleTeamID, "apple-team-id", "", "Apple developer team id for Sign in with Apple")
+	flags.StringVar(&appleKeyID, "apple-key-id", "", "Sign in with Apple key id")
+	flags.StringVar(&emailFrom, "email-from", "", "sender of sign-in codes, such as \"Mewla <signin@mail.mewla.ai>\"; with $MEWLA_ACCOUNT_SMTP_URL (smtps://user:password@host:465). Without both, no email sign-in")
 	media.register(flags)
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -148,19 +156,26 @@ func run(args []string) error {
 	}
 	var identity account.IdentityProvider
 	var deviceHandler http.Handler
+	var deviceVerification string
 	switch {
 	case devFakeLogin && gitHubClientID != "":
 		return errors.New("choose one identity provider: -dev-fake-login or -github-client-id")
 	case devFakeLogin:
-		fake := &account.FakeProvider{VerificationURI: publicURL + "/device"}
+		fake := &account.FakeProvider{VerificationURI: publicURL + "/device/dev"}
 		identity = fake
 		deviceHandler = fake
-		logger.Warn("dev fake login is enabled: anyone who can reach /device can sign in as any username, never use this in production", slog.String("public_url", publicURL))
+		deviceVerification = fake.VerificationURI
+		logger.Warn("dev fake login is enabled: anyone who can reach /device/dev can sign in as any username, never use this in production", slog.String("public_url", publicURL))
 	case gitHubClientID != "":
 		identity = &account.GitHubProvider{ClientID: gitHubClientID, VerificationURI: publicURL + "/device"}
-		deviceHandler = http.RedirectHandler(account.GitHubDeviceURL, http.StatusFound)
+		deviceVerification = account.GitHubDeviceURL
 	default:
 		return errors.New("an identity provider is required: -github-client-id (or $MEWLA_ACCOUNT_GITHUB_CLIENT_ID) or -dev-fake-login")
+	}
+
+	google, apple, mailer, err := signInMethods(googleClientID, appleServicesID, appleTeamID, appleKeyID, emailFrom)
+	if err != nil {
+		return err
 	}
 
 	var dnsClient dns.Provider
@@ -202,6 +217,11 @@ func run(args []string) error {
 		MaxMachinesPerAccount: maxMachines,
 		ACMEOpsPerHour:        acmeOpsPerHour,
 		DeviceHandler:         deviceHandler,
+		DeviceVerificationURI: deviceVerification,
+		PublicURL:             publicURL,
+		Google:                google,
+		Apple:                 apple,
+		Mailer:                mailer,
 		WaitTXT:               waitTXT,
 	})
 	if err != nil {
@@ -290,6 +310,9 @@ func run(args []string) error {
 		slog.String("client_domain", clientDomain),
 		slog.Int("relays", len(relayConfig)),
 		slog.String("identity", identity.Name()),
+		slog.Bool("google", google != nil),
+		slog.Bool("apple", apple != nil),
+		slog.Bool("email", mailer != nil),
 		slog.String("dns", dnsProvider),
 		slog.String("grant_public", publicKeyHex),
 	)
@@ -320,6 +343,50 @@ func run(args []string) error {
 	}
 	stopped.Wait()
 	return nil
+}
+
+// signInMethods reads the sign-in page's methods besides the device provider.
+// Each is all or nothing: a part of one is an error, so a typo never quietly
+// turns a method off.
+func signInMethods(googleClientID, appleServicesID, appleTeamID, appleKeyID, emailFrom string) (*account.WebProvider, *account.WebProvider, account.Mailer, error) {
+	if googleClientID == "" {
+		googleClientID = strings.TrimSpace(os.Getenv("MEWLA_ACCOUNT_GOOGLE_CLIENT_ID"))
+	}
+	googleSecret := strings.TrimSpace(os.Getenv("MEWLA_ACCOUNT_GOOGLE_CLIENT_SECRET"))
+	var google *account.WebProvider
+	switch {
+	case googleClientID != "" && googleSecret != "":
+		google = account.NewGoogleProvider(googleClientID, googleSecret)
+	case googleClientID != "" || googleSecret != "":
+		return nil, nil, nil, errors.New("sign-in with Google needs both the client id and $MEWLA_ACCOUNT_GOOGLE_CLIENT_SECRET")
+	}
+
+	appleKey := os.Getenv("MEWLA_ACCOUNT_APPLE_PRIVATE_KEY")
+	var apple *account.WebProvider
+	if appleServicesID != "" || appleTeamID != "" || appleKeyID != "" || strings.TrimSpace(appleKey) != "" {
+		var err error
+		apple, err = account.NewAppleProvider(account.AppleConfig{
+			ServicesID: strings.TrimSpace(appleServicesID), TeamID: strings.TrimSpace(appleTeamID),
+			KeyID: strings.TrimSpace(appleKeyID), PrivateKeyPEM: appleKey,
+		})
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("sign in with Apple: %w", err)
+		}
+	}
+
+	smtpURL := strings.TrimSpace(os.Getenv("MEWLA_ACCOUNT_SMTP_URL"))
+	var mailer account.Mailer
+	switch {
+	case smtpURL != "" && strings.TrimSpace(emailFrom) != "":
+		smtp, err := account.NewSMTPMailer(smtpURL, emailFrom)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("email sign-in: %w", err)
+		}
+		mailer = smtp
+	case smtpURL != "" || strings.TrimSpace(emailFrom) != "":
+		return nil, nil, nil, errors.New("email sign-in needs both -email-from and $MEWLA_ACCOUNT_SMTP_URL")
+	}
+	return google, apple, mailer, nil
 }
 
 // shutdownGrace is how long requests in flight may finish after SIGTERM. A
@@ -390,7 +457,9 @@ func (d accountDirectory) AccountForKey(ctx context.Context, key string) (friend
 	if !identity.ProviderCreatedAt.IsZero() {
 		created = identity.ProviderCreatedAt
 	}
-	return friendsvc.Account{ID: identity.ID, Login: identity.Login, CreatedAt: created, Disabled: identity.Disabled}, true, nil
+	// Friends makes a public handle from Login: only a GitHub login, never an
+	// email address an account may be named by.
+	return friendsvc.Account{ID: identity.ID, Login: identity.PublicName, CreatedAt: created, Disabled: identity.Disabled}, true, nil
 }
 
 // slackAccounts lets a computer signed in to an enabled account use the

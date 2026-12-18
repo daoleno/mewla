@@ -50,6 +50,10 @@ env:
   clear:
     # Public OAuth client ID (release/plugin-publishers.json), Device Flow on.
     MEWLA_ACCOUNT_GITHUB_CLIENT_ID: Ov23liBbGJrVUAJyzDHg
+    # Mewla's Google Web client (project mewla-50425, "Mewla sign-in"), for
+    # Sign in with Google on connect.mewla.ai/device: openid, email and
+    # profile only. Its secret is MEWLA_ACCOUNT_GOOGLE_CLIENT_SECRET below.
+    MEWLA_ACCOUNT_GOOGLE_CLIENT_ID: 559015099660-8d5a9ihqqq9blsdq7s3ds2dhlcjo06an.apps.googleusercontent.com
     # Mewla's Slack app's public client ID (release/plugin-publishers.json).
     # Its secret signs every Slack token exchange and refresh for daemons.
     MEWLA_ACCOUNT_SLACK_CLIENT_ID: "12347206286420.12343331081890"
@@ -58,6 +62,8 @@ env:
     - MEWLA_ACCOUNT_MEDIA_ACCESS_KEY
     - MEWLA_ACCOUNT_MEDIA_SECRET_KEY
     - MEWLA_ACCOUNT_SLACK_CLIENT_SECRET
+    # Google sign-in's client secret (~/.config/mewla-remote/google-oauth-client.json).
+    - MEWLA_ACCOUNT_GOOGLE_CLIENT_SECRET
 
 volumes:
   # SQLite databases (accounts, Friends, usage counts) and the grant signing key. Back it up

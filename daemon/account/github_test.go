@@ -26,7 +26,7 @@ func (f *fakeGitHub) handler() http.Handler {
 		if err := r.ParseForm(); err != nil {
 			f.t.Error(err)
 		}
-		if r.PostForm.Get("client_id") != "client-123" || r.PostForm.Get("scope") != "read:user" {
+		if r.PostForm.Get("client_id") != "client-123" || r.PostForm.Get("scope") != "read:user user:email" {
 			f.t.Errorf("device code form = %v", r.PostForm)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -66,6 +66,13 @@ func (f *fakeGitHub) handler() http.Handler {
 			return
 		}
 		_, _ = w.Write([]byte(`{"id": 9007199254740993, "login": "octocat"}`))
+	})
+	mux.HandleFunc("GET /user/emails", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer gho_token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`[{"email":"old@example.com","primary":false,"verified":true},{"email":"Octo@Example.com","primary":true,"verified":true}]`))
 	})
 	return mux
 }
@@ -121,7 +128,7 @@ func TestGitHubDeviceFlow(t *testing.T) {
 	}
 	result, err := provider.Poll(ctx, start.Handle)
 	if err != nil || result.Status != PollComplete ||
-		result.Subject != (Subject{ID: "9007199254740993", Login: "octocat"}) {
+		result.Subject != (Subject{ID: "9007199254740993", Login: "octocat", Email: "octo@example.com", EmailVerified: true}) {
 		t.Fatalf("complete = %+v %v", result, err)
 	}
 	if fake.tokens != 3 || fake.userCalls != 1 {

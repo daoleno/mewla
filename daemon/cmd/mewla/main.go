@@ -288,6 +288,8 @@ func run(args []string, stderr io.Writer) error {
 			return runLoginCommand(args[1:], stderr)
 		case "logout":
 			return runLogoutCommand(args[1:], stderr)
+		case "account":
+			return runAccountCommand(args[1:], stderr)
 		case "boot":
 			return runBootCommand(args[1:], stderr)
 		case "host":
@@ -3791,6 +3793,7 @@ Start
 Connect a phone or browser
   login     Sign in so your phone and any browser reach this computer from anywhere
   logout    Turn remote access off for this computer
+  account   Show how your Mewla account signs in; add or remove Google, Apple, GitHub or email
   web       Open the web UI in this computer's browser and print its addresses
   pair      Show a one-time QR code and links to pair a new phone or browser
   address   List, add or remove the addresses phones and browsers use

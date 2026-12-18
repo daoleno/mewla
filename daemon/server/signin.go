@@ -83,6 +83,8 @@ func signInVerdict(err error) (status int, code string, transient bool) {
 			return http.StatusForbidden, "signin_quota", false
 		case service.Status == http.StatusForbidden:
 			return http.StatusForbidden, "signin_denied", false
+		case service.Status == http.StatusConflict && service.Code == "taken":
+			return http.StatusConflict, "signin_taken", false
 		case service.Status == http.StatusConflict:
 			return http.StatusConflict, "signin_conflict", false
 		case service.Status == http.StatusNotFound:
@@ -101,10 +103,15 @@ func signInVerdict(err error) (status int, code string, transient bool) {
 	return http.StatusBadGateway, "signin_unreachable", true
 }
 
-func (s *Server) signInStart(w http.ResponseWriter, ctx context.Context, stateDir string, remoteOn bool) {
+func (s *Server) signInStart(w http.ResponseWriter, ctx context.Context, stateDir string, remoteOn, addMethod bool) {
 	serviceURL, caPEM := remote.ServiceURL(), ""
-	if current, ok, _ := remote.LoadAccount(stateDir); ok {
+	current, signedIn, _ := remote.LoadAccount(stateDir)
+	if signedIn {
 		serviceURL, caPEM = current.ServiceURL, current.ServiceCAPEM
+	}
+	if addMethod && !signedIn {
+		signInFail(w, http.StatusConflict, "signed_out", errors.New("this computer is not signed in"))
+		return
 	}
 	identity, err := link.LoadOrCreateTransportIdentity(stateDir, nil)
 	if err != nil {
@@ -118,7 +125,13 @@ func (s *Server) signInStart(w http.ResponseWriter, ctx context.Context, stateDi
 	}
 	ask, cancel := context.WithTimeout(ctx, signInAskTimeout)
 	defer cancel()
-	start, err := client.StartLogin(ask, "", identity.RouteID)
+	var start remote.LoginStart
+	if addMethod {
+		// The route stays this computer's; only its account gains a method.
+		start, err = client.StartLink(ask, identity.RouteID)
+	} else {
+		start, err = client.StartLogin(ask, "", identity.RouteID)
+	}
 	if err != nil {
 		status, code, _ := signInVerdict(err)
 		// The service answered and could not start one (its sign-in provider
@@ -134,7 +147,9 @@ func (s *Server) signInStart(w http.ResponseWriter, ctx context.Context, stateDi
 		signInFail(w, status, code, fmt.Errorf("start sign-in: %w", err))
 		return
 	}
-	usage.Record(stateDir, "login_started", nil)
+	if !addMethod {
+		usage.Record(stateDir, "login_started", nil)
+	}
 	computerSignIns.Lock()
 	computerSignIns.byID[start.LoginID] = &computerSignIn{serviceURL: serviceURL, caPEM: caPEM, client: client, remote: remoteOn}
 	computerSignIns.Unlock()
@@ -276,4 +291,49 @@ func (s *Server) remoteOn(ctx context.Context, stateDir string) (int, string, er
 	}
 	logger.Info("remote access turned on", "account", machine.AccountLogin)
 	return http.StatusOK, "", nil
+}
+
+// accountMethods answers this computer's account and its sign-in methods,
+// after removing one when method is set. The account's owner is the only
+// reader: the phone asks through its paired computer.
+func (s *Server) accountMethods(w http.ResponseWriter, ctx context.Context, stateDir, method, subject string) {
+	current, signedIn, err := remote.LoadAccount(stateDir)
+	if err != nil {
+		signInFail(w, http.StatusInternalServerError, "local_error", err)
+		return
+	}
+	if !signedIn {
+		signInFail(w, http.StatusConflict, "signed_out", errors.New("this computer is not signed in"))
+		return
+	}
+	client, err := remote.NewClient(current.ServiceURL, current.ServiceCAPEM, s.auth)
+	if err != nil {
+		signInFail(w, http.StatusInternalServerError, "local_error", err)
+		return
+	}
+	ask, cancel := context.WithTimeout(ctx, signInAskTimeout)
+	defer cancel()
+	var account remote.Account
+	if method == "" {
+		account, err = client.Account(ask)
+	} else {
+		account, err = client.RemoveMethod(ask, method, subject)
+	}
+	var service *remote.ServiceError
+	switch {
+	case errors.Is(err, remote.ErrSignedOut):
+		signInFail(w, http.StatusConflict, "signed_out", errors.New("this computer is no longer signed in"))
+	case errors.As(err, &service) && service.Code == "last_method":
+		signInFail(w, http.StatusConflict, "last_method", errors.New("an account keeps at least one way to sign in"))
+	case errors.As(err, &service) && service.Status == http.StatusNotFound:
+		signInFail(w, http.StatusNotFound, "no_method", errors.New("that sign-in method is not on the account"))
+	case err != nil:
+		status, code, _ := signInVerdict(err)
+		signInFail(w, status, code, err)
+	default:
+		if account.Methods == nil {
+			account.Methods = []remote.AccountMethod{}
+		}
+		writeFriendsJSON(w, http.StatusOK, account)
+	}
 }

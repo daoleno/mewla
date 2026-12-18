@@ -34,9 +34,14 @@ type friendsAction struct {
 	TZ        string `json:"tz,omitempty"`
 	LoginID   string `json:"login_id,omitempty"`
 	// Remote asks a sign-in to make this computer reachable from anywhere too.
-	Remote  bool   `json:"remote,omitempty"`
-	DraftID string `json:"draft_id,omitempty"`
-	Text    string `json:"text,omitempty"`
+	Remote bool `json:"remote,omitempty"`
+	// Link starts a sign-in that adds a method to this computer's account;
+	// SignInMethod and Subject name a method to remove.
+	Link         bool   `json:"link,omitempty"`
+	SignInMethod string `json:"sign_in_method,omitempty"`
+	Subject      string `json:"subject,omitempty"`
+	DraftID      string `json:"draft_id,omitempty"`
+	Text         string `json:"text,omitempty"`
 	// Enabled is a pointer so a request that only sets Media leaves auto-post alone.
 	Enabled *bool `json:"enabled,omitempty"`
 	// Media is the auto-post attachment choice; absent leaves it as it is.
@@ -212,7 +217,11 @@ func (s *Server) friendsAction(w http.ResponseWriter, r *http.Request, action fr
 	defer cancel()
 	switch action.Op {
 	case "login_start":
-		s.signInStart(w, ctx, local.StateDir, action.Remote)
+		s.signInStart(w, ctx, local.StateDir, action.Remote, action.Link)
+	case "account":
+		s.accountMethods(w, ctx, local.StateDir, "", "")
+	case "account_method_remove":
+		s.accountMethods(w, ctx, local.StateDir, strings.TrimSpace(action.SignInMethod), strings.TrimSpace(action.Subject))
 	case "login_poll":
 		s.signInPoll(w, ctx, local.StateDir, action.LoginID, action.Remote)
 	case "remote_on":

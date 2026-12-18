@@ -55,7 +55,7 @@ func newAccountService(t *testing.T) *accountService {
 	}
 	server := httptest.NewServer(service.Handler())
 	t.Cleanup(server.Close)
-	fake.VerificationURI = server.URL + "/device"
+	fake.VerificationURI = server.URL + "/device/dev"
 	return &accountService{t: t, url: server.URL, fake: fake}
 }
 
@@ -75,7 +75,7 @@ func (s *accountService) signIn(c *computer, username string) {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	response, err := http.PostForm(s.url+"/device", url.Values{"user_code": {start.UserCode}, "username": {username}})
+	response, err := http.PostForm(s.url+"/device/dev", url.Values{"user_code": {start.UserCode}, "username": {username}})
 	if err != nil {
 		s.t.Fatal(err)
 	}

@@ -104,12 +104,20 @@ func newHarness(t *testing.T, mutate func(*Config)) *harness {
 	}
 	h := &harness{t: t, clock: clock, store: store, dns: &recordingDNS{}, public: public}
 	h.fake = &FakeProvider{Interval: 2 * time.Second, Now: clock.Now}
+	// The server starts first, so the service knows its own address.
+	h.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.service.Handler().ServeHTTP(w, r)
+	}))
+	t.Cleanup(h.server.Close)
+	h.fake.VerificationURI = h.server.URL + "/device/dev"
 	config := Config{
-		Store:        store,
-		Identity:     h.fake,
-		DNS:          h.dns,
-		GrantKey:     private,
-		ClientDomain: "link.example.com",
+		PublicURL:             h.server.URL,
+		DeviceVerificationURI: h.server.URL + "/device/dev",
+		Store:                 store,
+		Identity:              h.fake,
+		DNS:                   h.dns,
+		GrantKey:              private,
+		ClientDomain:          "link.example.com",
 		Relays: []Relay{{
 			Name:              "eu",
 			ControlAddress:    "relay.example.com:8443",
@@ -127,9 +135,6 @@ func newHarness(t *testing.T, mutate func(*Config)) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.server = httptest.NewServer(h.service.Handler())
-	t.Cleanup(h.server.Close)
-	h.fake.VerificationURI = h.server.URL + "/device"
 	return h
 }
 
@@ -224,7 +229,7 @@ func (h *harness) startLogin(daemon *auth.Manager, name, route string) LoginStar
 
 func (h *harness) approve(userCode, username string) {
 	h.t.Helper()
-	response, err := h.server.Client().PostForm(h.server.URL+"/device", url.Values{
+	response, err := h.server.Client().PostForm(h.server.URL+"/device/dev", url.Values{
 		"user_code": {userCode},
 		"username":  {username},
 	})
@@ -234,7 +239,7 @@ func (h *harness) approve(userCode, username string) {
 	defer response.Body.Close()
 	raw, _ := io.ReadAll(response.Body)
 	if response.StatusCode != http.StatusOK || !strings.Contains(string(raw), "signed in") {
-		h.t.Fatalf("POST /device = %d %s", response.StatusCode, raw)
+		h.t.Fatalf("POST /device/dev = %d %s", response.StatusCode, raw)
 	}
 }
 
@@ -347,8 +352,9 @@ func TestFakeLoginFlow(t *testing.T) {
 	}
 	pageBody, _ := io.ReadAll(page.Body)
 	page.Body.Close()
-	if !strings.Contains(string(pageBody), "Sign in to Mewla remote access (development)") ||
-		!strings.Contains(string(pageBody), start.UserCode) {
+	if !strings.Contains(string(pageBody), "Sign in to Mewla") ||
+		!strings.Contains(string(pageBody), start.UserCode) ||
+		!strings.Contains(string(pageBody), "Continue with a development name") {
 		t.Fatalf("GET /device = %s", pageBody)
 	}
 
@@ -763,7 +769,7 @@ func TestPollThrottlesIdentityProvider(t *testing.T) {
 	})
 	daemon := newDaemon(t)
 	start := h.startLogin(daemon, "box", newRouteID(t))
-	if start.IntervalSeconds != 5 || start.VerificationURIComplete != "" {
+	if start.IntervalSeconds != 5 || start.VerificationURIComplete != h.server.URL+"/device?user_code=CODE-1234" {
 		t.Fatalf("start = %+v", start)
 	}
 	pollUntil := func(advance time.Duration, wantPolls int, wantStatus int) LoginPollResponse {

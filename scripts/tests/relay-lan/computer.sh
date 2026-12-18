@@ -11,7 +11,7 @@ bg "$n" "${run[@]}" "$bin" serve -addr "127.0.0.1:$port" -state-dir "$H/.mewla"
 for i in $(seq 1 30); do curl -sf -o /dev/null "http://127.0.0.1:$port/health" && break; sleep 1; done
 bg "$n-login" "${run[@]}" "$bin" login -state-dir "$H/.mewla"
 for i in $(seq 1 30); do code=$(grep -o 'Code:  *[A-Z0-9-]*' "$E/logs/$n-login.log" | awk '{print $2}' || true); [[ -n "$code" ]] && break; sleep 1; done
-curl -sf -o /dev/null --data-urlencode "user_code=$code" --data-urlencode "username=relay-lan-$n" http://127.0.0.1:18090/device
+curl -sf -o /dev/null --data-urlencode "user_code=$code" --data-urlencode "username=relay-lan-$n" http://127.0.0.1:18090/device/dev
 for i in $(seq 1 90); do
   "${run[@]}" "$bin" pair -json -state-dir "$H/.mewla" > "$E/$n-pair.json" 2>/dev/null || true
   grep -q '"phone_link": *"mewla://settings?v=3' "$E/$n-pair.json" 2>/dev/null && break; sleep 2

@@ -66,6 +66,9 @@ const (
 	loginExpired  = "expired"
 	loginQuota    = "quota"
 	loginConflict = "conflict"
+	// loginTaken: the method signed in with belongs to another account, and
+	// the sign-in was to add it to this one.
+	loginTaken = "taken"
 )
 
 var (
@@ -109,6 +112,23 @@ type loginRecord struct {
 	NextPollAtMS    int64
 	ExpiresAtMS     int64
 	AccountID       string
+	// UserCode is the code the person checks on the sign-in page.
+	UserCode string
+	// LinkAccountID, when set, adds the method signed in with to this
+	// account (a signed-in computer started it) instead of signing in.
+	LinkAccountID string
+	// Email sign-in: the address a code went to, the code's hash, until when
+	// it holds, wrong tries and codes sent.
+	Email           string
+	CodeHash        string
+	CodeExpiresAtMS int64
+	CodeAttempts    int
+	CodeSends       int
+	// A browser's Google or Apple sign-in: its state, PKCE verifier and
+	// nonce, and the hash of the browser's cookie.
+	OIDCState   string
+	OIDCSecret  string
+	BrowserHash string
 }
 
 // OpenStore opens (and migrates) the SQLite database at path.
@@ -130,6 +150,10 @@ func OpenStore(path string) (*Store, error) {
 		return nil, fmt.Errorf("migrate account database: %w", err)
 	}
 	if err := addColumn(db, "accounts", "provider_created_at", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrate account database: %w", err)
+	}
+	if err := migrateIdentities(db); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrate account database: %w", err)
 	}
@@ -164,8 +188,12 @@ func addColumn(db *sql.DB, table, column, definition string) error {
 
 // Identity is a signed-in account as other services on the same host see it.
 type Identity struct {
-	ID    string
-	Login string
+	ID string
+	// Login is what the owner sees, which may be an email address; it is
+	// never shown to anyone else. PublicName is the account's GitHub login,
+	// "" when it has none: the only name other people may be shown.
+	Login      string
+	PublicName string
 	// ProviderCreatedAt is when the identity provider account was made; zero
 	// when the provider did not say (accounts that signed in earlier).
 	ProviderCreatedAt time.Time
@@ -194,6 +222,12 @@ func (s *Store) IdentityForKey(ctx context.Context, key string) (Identity, bool,
 		record.ProviderCreatedAt = time.UnixMilli(providerCreated)
 	}
 	record.CreatedAt = time.UnixMilli(created)
+	err = s.db.QueryRowContext(ctx,
+		`SELECT display FROM identities WHERE account_id = ? AND provider IN ('github', 'dev') ORDER BY created_at LIMIT 1`, record.ID,
+	).Scan(&record.PublicName)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return Identity{}, false, err
+	}
 	return record, true, nil
 }
 
@@ -361,6 +395,9 @@ func (s *Store) deleteAccount(ctx context.Context, key string) (accountRecord, [
 	if _, err := tx.ExecContext(ctx, `DELETE FROM machines WHERE account_id = ?`, account.ID); err != nil {
 		return accountRecord{}, nil, err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM identities WHERE account_id = ?`, account.ID); err != nil {
+		return accountRecord{}, nil, err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM accounts WHERE id = ?`, account.ID); err != nil {
 		return accountRecord{}, nil, err
 	}
@@ -439,10 +476,18 @@ func (s *Store) createLogin(ctx context.Context, login loginRecord, nowMS int64,
 		return false, err
 	}
 	defer tx.Rollback()
+	stale := nowMS - staleLoginRetention.Milliseconds()
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE signin_funnel SET outcome = ?, finished_at = ?
+		WHERE outcome = '' AND login_id IN (SELECT id FROM logins WHERE expires_at_ms < ? AND status = ?)`,
+		outcomeAbandoned, nowMS, stale, loginPending,
+	); err != nil {
+		return false, err
+	}
 	if _, err := tx.ExecContext(
 		ctx,
 		`DELETE FROM logins WHERE expires_at_ms < ?`,
-		nowMS-staleLoginRetention.Milliseconds(),
+		stale,
 	); err != nil {
 		return false, err
 	}
@@ -462,8 +507,9 @@ func (s *Store) createLogin(ctx context.Context, login loginRecord, nowMS int64,
 	if _, err := tx.ExecContext(
 		ctx,
 		`INSERT INTO logins (id, daemon_public_key, machine_name, route_id, provider,
-			provider_handle, status, interval_ms, next_poll_at_ms, expires_at_ms, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			provider_handle, status, interval_ms, next_poll_at_ms, expires_at_ms, created_at,
+			user_code, link_account_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		login.ID,
 		login.DaemonPublicKey,
 		login.MachineName,
@@ -475,7 +521,12 @@ func (s *Store) createLogin(ctx context.Context, login loginRecord, nowMS int64,
 		login.NextPollAtMS,
 		login.ExpiresAtMS,
 		nowMS,
+		login.UserCode,
+		login.LinkAccountID,
 	); err != nil {
+		return false, err
+	}
+	if err := funnelStart(ctx, tx, login.ID, login.LinkAccountID != "", nowMS); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()
@@ -518,14 +569,20 @@ func (s *Store) slowDown(ctx context.Context, id string, intervalMS, nextPollAtM
 }
 
 func (s *Store) finishLogin(ctx context.Context, id, status string) error {
-	_, err := s.db.ExecContext(
+	result, err := s.db.ExecContext(
 		ctx,
-		`UPDATE logins SET status = ?, provider_handle = '' WHERE id = ? AND status = ?`,
+		`UPDATE logins SET status = ?, provider_handle = '', code_hash = '', oidc_state = '', oidc_secret = '' WHERE id = ? AND status = ?`,
 		status,
 		id,
 		loginPending,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	if count, _ := result.RowsAffected(); count == 1 {
+		return funnelFinish(ctx, s.db, id, status, "", false, time.Now().UnixMilli())
+	}
+	return nil
 }
 
 // completeLoginParams describes a successful identity provider login.
@@ -557,44 +614,12 @@ func (s *Store) completeLogin(ctx context.Context, p completeLoginParams) (machi
 	defer tx.Rollback()
 
 	subject := p.Provider + ":" + p.Subject.ID
-	login := strings.TrimSpace(p.Subject.Login)
-	if login == "" {
-		login = p.Subject.ID
+	account, newAccount, err := resolveAccount(ctx, tx, p)
+	if errors.Is(err, errIdentityTaken) {
+		return s.failLogin(ctx, tx, p.Login.ID, loginTaken, errIdentityTaken)
 	}
-	account, err := getAccount(ctx, tx, `subject = ?`, subject)
-	switch {
-	case errors.Is(err, errNotFound):
-		id, idErr := p.NewID()
-		if idErr != nil {
-			return machineRecord{}, accountRecord{}, false, idErr
-		}
-		account = accountRecord{ID: id, Provider: p.Provider, Subject: subject, Login: login}
-		if _, err := tx.ExecContext(
-			ctx,
-			`INSERT INTO accounts (id, provider, subject, login, disabled, created_at, provider_created_at) VALUES (?, ?, ?, ?, 0, ?, ?)`,
-			account.ID,
-			account.Provider,
-			account.Subject,
-			account.Login,
-			p.NowMS,
-			providerCreatedMS(p.Subject),
-		); err != nil {
-			return machineRecord{}, accountRecord{}, false, err
-		}
-	case err != nil:
+	if err != nil {
 		return machineRecord{}, accountRecord{}, false, err
-	default:
-		if account.Login != login {
-			account.Login = login
-			if _, err := tx.ExecContext(ctx, `UPDATE accounts SET login = ? WHERE id = ?`, login, account.ID); err != nil {
-				return machineRecord{}, accountRecord{}, false, err
-			}
-		}
-		if created := providerCreatedMS(p.Subject); created > 0 {
-			if _, err := tx.ExecContext(ctx, `UPDATE accounts SET provider_created_at = ? WHERE id = ?`, created, account.ID); err != nil {
-				return machineRecord{}, accountRecord{}, false, err
-			}
-		}
 	}
 	if account.Disabled {
 		return s.failLogin(ctx, tx, p.Login.ID, loginDenied, errDisabled)
@@ -652,12 +677,16 @@ func (s *Store) completeLogin(ctx context.Context, p completeLoginParams) (machi
 	}
 	if _, err := tx.ExecContext(
 		ctx,
-		`UPDATE logins SET status = ?, provider_handle = '', subject = ?, account_id = ? WHERE id = ?`,
+		`UPDATE logins SET status = ?, provider_handle = '', code_hash = '', oidc_state = '', oidc_secret = '',
+			subject = ?, account_id = ? WHERE id = ?`,
 		loginComplete,
 		subject,
 		account.ID,
 		p.Login.ID,
 	); err != nil {
+		return machineRecord{}, accountRecord{}, false, err
+	}
+	if err := funnelFinish(ctx, tx, p.Login.ID, loginComplete, p.Provider, newAccount, p.NowMS); err != nil {
 		return machineRecord{}, accountRecord{}, false, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -677,10 +706,13 @@ func (s *Store) failLogin(
 ) (machineRecord, accountRecord, bool, error) {
 	if _, err := tx.ExecContext(
 		ctx,
-		`UPDATE logins SET status = ?, provider_handle = '' WHERE id = ?`,
+		`UPDATE logins SET status = ?, provider_handle = '', code_hash = '', oidc_state = '', oidc_secret = '' WHERE id = ?`,
 		status,
 		loginID,
 	); err != nil {
+		return machineRecord{}, accountRecord{}, false, err
+	}
+	if err := funnelFinish(ctx, tx, loginID, status, "", false, time.Now().UnixMilli()); err != nil {
 		return machineRecord{}, accountRecord{}, false, err
 	}
 	if err := tx.Commit(); err != nil {

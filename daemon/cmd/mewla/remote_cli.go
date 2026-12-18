@@ -32,8 +32,10 @@ func runLoginCommand(args []string, stderr io.Writer) error {
 	serviceCA := fs.String("service-ca", "", "extra CA certificate file for the service's HTTPS (development only)")
 	name := fs.String("name", "", "word for this computer's address; renames it when already signed in (default: random words)")
 	noBrowser := fs.Bool("no-browser", false, "do not open the sign-in page automatically")
+	with := fs.String("with", "", "sign in with google, apple, github or email (default: choose on the sign-in page)")
+	email := fs.String("email", "", "sign in with a code emailed to this address, typed here: no browser needed")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: mewla login [flags]")
+		fmt.Fprintln(stderr, "Usage: mewla login [-with google|apple|github|email] [-email ADDRESS] [flags]")
 		fmt.Fprintln(stderr, "")
 		fmt.Fprintln(stderr, "Turn on remote access for this computer, so your phone and any browser")
 		fmt.Fprintln(stderr, "reach it from any network. No Tailscale, port forwarding or domain needed.")
@@ -66,6 +68,9 @@ func runLoginCommand(args []string, stderr io.Writer) error {
 		serviceCAFile: *serviceCA,
 		machineName:   *name,
 		openBrowser:   !*noBrowser,
+		method:        strings.ToLower(strings.TrimSpace(*with)),
+		email:         strings.TrimSpace(*email),
+		input:         os.Stdin,
 	}); err != nil {
 		return err
 	}
@@ -79,6 +84,11 @@ type remoteLoginOptions struct {
 	serviceCAFile string
 	machineName   string
 	openBrowser   bool
+	// method picks a way on the sign-in page (google, apple, github, email);
+	// email signs in with a code sent there and typed into input.
+	method string
+	email  string
+	input  io.Reader
 }
 
 // remoteLogin turns remote access on. A computer already signed in to a Mewla
@@ -143,31 +153,33 @@ func remoteLogin(ctx context.Context, w io.Writer, stateDir string, options remo
 		return remote.Config{}, fmt.Errorf("start sign-in: %w", err)
 	}
 	recordUsage(stateDir, "login_started", nil)
-	page := start.VerificationURI
-	if start.VerificationURIComplete != "" {
-		page = start.VerificationURIComplete
+	emailed := options.email != "" || options.method == "email"
+	if emailed {
+		if err := emailSignIn(ctx, w, client, start, options); err != nil {
+			recordUsage(stateDir, "login_failed", map[string]string{"reason": remote.LoginFailureClass(err)})
+			return remote.Config{}, err
+		}
+	} else {
+		showSignIn(w, start, options.method, options.openBrowser, "Sign in to turn on remote access for this computer.")
 	}
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Sign in to turn on remote access for this computer.")
-	fmt.Fprintf(w, "  Open:  %s\n", start.VerificationURI)
-	fmt.Fprintf(w, "  Code:  %s\n", start.UserCode)
-	if options.openBrowser && openURL(page) == nil {
-		fmt.Fprintln(w, "  (opened in your browser)")
-	}
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Waiting for you to finish in the browser… (Ctrl-C to cancel)")
 
 	interval := time.Duration(start.IntervalSeconds) * time.Second
 	if interval < time.Second {
 		interval = 5 * time.Second
 	}
 	deadline := time.UnixMilli(start.ExpiresAtMS)
+	wait := interval
+	if emailed {
+		// The code already signed it in: ask at once.
+		wait = 0
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return remote.Config{}, errors.New("sign-in cancelled")
-		case <-time.After(interval):
+		case <-time.After(wait):
 		}
+		wait = interval
 		machine, err := client.PollLogin(ctx, start.LoginID)
 		if errors.Is(err, remote.ErrLoginPending) {
 			if start.ExpiresAtMS > 0 && time.Now().After(deadline) {
@@ -188,6 +200,106 @@ func remoteLogin(ctx context.Context, w io.Writer, stateDir string, options remo
 		fmt.Fprintf(w, "\nSigned in as %s.\n", accountName(machine))
 		fmt.Fprintf(w, "This computer's address: %s\n", config.URL())
 		return config, nil
+	}
+}
+
+// signInPage is the page to open: the service's own, on the chosen method
+// when it offers it.
+func signInPage(start remote.LoginStart, method string) string {
+	page := start.VerificationURI
+	if start.VerificationURIComplete != "" {
+		page = start.VerificationURIComplete
+	}
+	for _, offered := range start.Methods {
+		if method != "" && offered == method && strings.Contains(page, "?") {
+			return page + "&method=" + method
+		}
+	}
+	return page
+}
+
+func methodNames(methods []string) string {
+	names := map[string]string{"google": "Google", "apple": "Apple", "github": "GitHub", "email": "email", "dev": "a development name"}
+	var out []string
+	for _, method := range methods {
+		if name, ok := names[method]; ok {
+			out = append(out, name)
+		}
+	}
+	switch len(out) {
+	case 0:
+		return ""
+	case 1:
+		return out[0]
+	}
+	return strings.Join(out[:len(out)-1], ", ") + " or " + out[len(out)-1]
+}
+
+// showSignIn prints the sign-in page and its code, and opens it.
+func showSignIn(w io.Writer, start remote.LoginStart, method string, openBrowser bool, title string) {
+	page := signInPage(start, method)
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, title)
+	fmt.Fprintf(w, "  Open:  %s\n", page)
+	fmt.Fprintf(w, "  Code:  %s\n", start.UserCode)
+	if names := methodNames(start.Methods); names != "" && method == "" {
+		fmt.Fprintf(w, "  With:  %s\n", names)
+	}
+	if openBrowser && openURL(page) == nil {
+		fmt.Fprintln(w, "  (opened in your browser)")
+	}
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Waiting for you to finish in the browser… (Ctrl-C to cancel)")
+}
+
+// emailSignIn sends a code to the person's address and reads it here.
+func emailSignIn(ctx context.Context, w io.Writer, client *remote.Client, start remote.LoginStart, options remoteLoginOptions) error {
+	if options.input == nil {
+		return errors.New("email sign-in needs a terminal to type the code in")
+	}
+	reader := bufio.NewReader(options.input)
+	address := options.email
+	if address == "" {
+		fmt.Fprint(w, "Email: ")
+		line, err := reader.ReadString('\n')
+		if err != nil && strings.TrimSpace(line) == "" {
+			return errors.New("no email address given")
+		}
+		address = strings.TrimSpace(line)
+	}
+	if err := client.SendLoginCode(ctx, start.LoginID, address); err != nil {
+		var service *remote.ServiceError
+		if errors.As(err, &service) {
+			switch service.Code {
+			case "email_unavailable":
+				return errors.New("this Mewla service has no email sign-in; run mewla login without -email")
+			case "bad_email":
+				return fmt.Errorf("%q is not an email address", address)
+			case "too_many_codes":
+				return errors.New("too many codes for now; try again in an hour")
+			}
+		}
+		return fmt.Errorf("send the sign-in code: %w", err)
+	}
+	fmt.Fprintf(w, "\nA code went to %s.\n", address)
+	for {
+		fmt.Fprint(w, "Code: ")
+		line, err := reader.ReadString('\n')
+		if err != nil && strings.TrimSpace(line) == "" {
+			return errors.New("sign-in cancelled")
+		}
+		err = client.EnterLoginCode(ctx, start.LoginID, strings.TrimSpace(line))
+		var service *remote.ServiceError
+		switch {
+		case err == nil:
+			return nil
+		case errors.As(err, &service) && service.Code == "wrong_code":
+			fmt.Fprintln(w, "That code isn't right.")
+		case errors.As(err, &service) && service.Code == "code_expired":
+			return errors.New("the code expired; run mewla login again")
+		default:
+			return fmt.Errorf("check the code: %w", err)
+		}
 	}
 }
 

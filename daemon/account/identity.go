@@ -35,6 +35,11 @@ type Subject struct {
 	// CreatedAt is when the provider account was made, when the provider says;
 	// zero when unknown.
 	CreatedAt time.Time
+	// Email is the person's address at the provider, and EmailVerified
+	// whether the provider proved they hold it. Only a verified email links
+	// sign-in methods into one account (identities.go).
+	Email         string
+	EmailVerified bool
 }
 
 // PollResult reports one device authorization poll. SlowDown on a pending
