@@ -161,12 +161,14 @@ type Server struct {
 	hostTerminal    *terminal.HostBackend // opens session host Sessions; SetVersion names the daemon to the host
 	terminalTarget  func(id string) (watcher.TerminalTarget, error)
 	pusher          notificationPusher
-	deviceHook      func(timeZone, locale string)
-	notifications   notificationRecorder
-	appStates       map[*websocket.Conn]string
-	doneNotified    map[string]bool        // Work ID -> its done push already went out this run
-	workerPushed    map[string]*workerPush // Worker -> its last blocked or failed push; see worker_push_dedupe.go
-	workerPushPath  string
+	// pushes sends what pusher is asked off the event loop, in order (push_sender.go); nil until Run.
+	pushes         *pushSender
+	deviceHook     func(timeZone, locale string)
+	notifications  notificationRecorder
+	appStates      map[*websocket.Conn]string
+	doneNotified   map[string]bool        // Work ID -> its done push already went out this run
+	workerPushed   map[string]*workerPush // Worker -> its last blocked or failed push; see worker_push_dedupe.go
+	workerPushPath string
 	// sessionRuns: each Session run's folder, so an ended run's files still open (session_runs.go).
 	sessionRuns *sessionRuns
 	// drafts: the Sessions whose composer holds the person's unsent text (person_hold.go).
@@ -710,7 +712,9 @@ func (s *Server) RunWithReady(ctx context.Context, addr string, onReady func()) 
 	srv := &http.Server{Handler: s.Handler()}
 
 	var runtime sync.WaitGroup
-	runtime.Add(6)
+	runtime.Add(7)
+	s.pushes = newPushSender()
+	go func() { defer runtime.Done(); s.pushes.run(runtimeCtx) }()
 	go func() { defer runtime.Done(); s.runResourceTelemetry(runtimeCtx) }()
 	go func() { defer runtime.Done(); s.runBrainHostContinuity(runtimeCtx) }()
 	go func() { defer runtime.Done(); s.runPrivateListeners(runtimeCtx) }()
@@ -4229,12 +4233,35 @@ func (s *Server) broadcastEvents(ctx context.Context) {
 				continue
 			}
 			s.calendarWorkChanged(change.WorkID)
+			// The changes already waiting are one snapshot, not one each: a Work
+			// created or a Worker's report writes several at once, and after a
+			// stall the channel holds up to 32. Each was a full brain_snapshot
+			// (135 KB on the owner's Brain, 12-18) to every app, which remade
+			// Brain for every one (31 in 65 ms after a stalled push, 12-18).
+			drainWorkChanges(&brainWorkSub, s.calendarWorkChanged)
 			if err := s.brain.ReconcileWorkChange(); err != nil {
 				s.logChanges.Err(logger, slog.LevelWarn, "work change reconcile", "Brain durable Work change reconciliation failed", err)
 			} else if s.logChanges.Cleared("work change reconcile") {
 				logger.Info("Brain durable Work change reconciliation recovered")
 			}
 			s.broadcastBrainSnapshot()
+		}
+	}
+}
+
+// drainWorkChanges takes the Work changes already waiting on sub, each to
+// changed. A sub found closed is set to nil.
+func drainWorkChanges(sub *<-chan brain.WorkChange, changed func(workID string)) {
+	for {
+		select {
+		case change, ok := <-*sub:
+			if !ok {
+				*sub = nil
+				return
+			}
+			changed(change.WorkID)
+		default:
+			return
 		}
 	}
 }
@@ -4358,10 +4385,10 @@ func (s *Server) handleCalendarEvent(event calendar.Event) {
 	if event.ScheduledResult == nil || s.pusher == nil {
 		return
 	}
-	result := event.ScheduledResult
-	if err := s.pusher.NotifyScheduledResult(result.Title, string(result.Status), result.ThreadID, result.ID); err != nil {
-		logPushFailure("scheduled-result", "result="+result.ID, err)
-	}
+	result, pusher := *event.ScheduledResult, s.pusher
+	s.sendPush(func() error {
+		return pusher.NotifyScheduledResult(result.Title, string(result.Status), result.ThreadID, result.ID)
+	}, func(err error) { logPushFailure("scheduled-result", "result="+result.ID, err) })
 }
 
 func (s *Server) handleWorkEvent(ev work.Event) {
@@ -4696,14 +4723,17 @@ func (s *Server) maybeNotifyForSessionEvent(ev watcher.SessionEvent) {
 		}
 		return
 	}
-	if err := s.pusher.NotifyWorker(kind, workerNotice(ev)); err != nil {
-		logPushFailure(strings.ReplaceAll(kind, "_", "-"), "worker="+ev.WorkerID, err)
-		if errors.Is(err, push.ErrNoRegistration) {
+	// Sent off the event loop: what the notification is about (the Work's and
+	// Brain's update) goes on to every app now, not after Expo answers.
+	pusher, notice, workerID := s.pusher, workerNotice(ev), ev.WorkerID
+	s.sendPush(func() error { return pusher.NotifyWorker(kind, notice) }, func(err error) {
+		logPushFailure(strings.ReplaceAll(kind, "_", "-"), "worker="+workerID, err)
+		if errors.Is(err, push.ErrNoRegistration) || errors.Is(err, errPushBacklog) {
 			// Nobody was told: a phone that registers while the question is
 			// still open must still hear it.
-			s.forgetWorkerPush(ev.WorkerID)
+			s.forgetWorkerPush(workerID)
 		}
-	}
+	})
 }
 
 func (s *Server) broadcast(data []byte) {
