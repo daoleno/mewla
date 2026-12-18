@@ -199,6 +199,9 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 		tools = "Read"
 		prompt += "\n\nLook at each of these picture files with the Read tool before you answer: " + strings.Join(names, ", ")
 	}
+	if j.web {
+		tools = strings.TrimPrefix(tools+",WebSearch,WebFetch", ",")
+	}
 	args := []string{"-p",
 		"--model", firstNonEmpty(route.Model, judgeClaudeModel),
 		"--tools", tools,

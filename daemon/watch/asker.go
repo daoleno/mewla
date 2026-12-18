@@ -31,6 +31,10 @@ type AskerOptions struct {
 	BudgetUSD string
 	// Effort is Claude's reasoning when the row names none ("low").
 	Effort string
+	// Web gives a Claude run WebSearch and WebFetch and nothing else that
+	// reaches outside (no Bash, no files but the pictures it is shown). Codex
+	// and Pi runs answer without the web.
+	Web bool
 }
 
 // NewAsker returns an Asker for one judgment.
@@ -44,6 +48,7 @@ func NewAsker(options AskerOptions) *Asker {
 		routingTask: options.Task,
 		budgetUSD:   options.BudgetUSD,
 		effort:      options.Effort,
+		web:         options.Web,
 	}}
 }
 

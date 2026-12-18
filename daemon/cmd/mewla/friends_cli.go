@@ -25,10 +25,15 @@ const friendsUsage = `Usage: mewla friends <command>
   drafts [-json]                        posts waiting for the owner
   discard <id>                          throw one of your drafts away
   delete-post <id>                      delete one of your own posts
-  prompt [show]                         the guidance auto-post follows (prompt.md)
+  prompt [show]                         the owner's guidance the creator follows (prompt.md)
   prompt set -file <file|->             replace it with the owner's wishes
   prompt reset                          put the default back
-  log [-json] [-n <count>]              what auto-post did with each finished Work
+  creator [show]                        the agent's creator file: beat, voice, formats, series
+  creator set -file <file|->            steer it (the agent keeps revising it from its audience)
+  creator reset                         the agent writes a new one at its next sitting
+  log [-json] [-n <count>]              what each sitting made, and what became of it
+  create -dry-run -out <dir> [-works <file>] [-prompt <file>] [-sittings n] [-keep n]
+                                        try the creator: make pieces into <dir>, post nothing
   public list [-json]                   projects the owner declared public (Mewla itself always is)
   public add <name>                     a post may name this project and show its screens, design and video
   public remove <name>                  back to private
@@ -64,6 +69,10 @@ func runFriends(args []string, stdin io.Reader, stdout, stderr io.Writer) error 
 		return friendsPrompt(args[1:], stdin, stdout, stderr)
 	case "log":
 		return friendsLog(args[1:], stdout, stderr)
+	case "create":
+		return friendsCreate(args[1:], stdout, stderr)
+	case "creator":
+		return friendsCreator(args[1:], stdin, stdout, stderr)
 	case "public":
 		return friendsPublic(args[1:], stdout, stderr)
 	case "reports":
@@ -227,7 +236,7 @@ func friendsPrompt(args []string, stdin io.Reader, stdout, stderr io.Writer) err
 		if err := store.SetPrompt(string(raw)); err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "Saved. The next post decision follows it (%s).\n", store.PromptPath())
+		fmt.Fprintf(stdout, "Saved. The next sitting follows it (%s).\n", store.PromptPath())
 		return nil
 	case "reset":
 		if err := store.ResetPrompt(); err != nil {
@@ -237,6 +246,66 @@ func friendsPrompt(args []string, stdin io.Reader, stdout, stderr io.Writer) err
 		return nil
 	}
 	return fmt.Errorf("unknown friends prompt command %q; use show, set -file or reset", action)
+}
+
+// friendsCreator shows or steers the creator file: the agent's beat, voice,
+// formats and series, which it writes itself and revises from its audience.
+func friendsCreator(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	action := "show"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		action, args = args[0], args[1:]
+	}
+	fs, stateDir := friendsFlags("creator "+action, stderr)
+	file := fs.String("file", "", "set: read the new creator file from this file (- for stdin)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	dir, err := auth.ResolveStorageDir(*stateDir)
+	if err != nil {
+		return err
+	}
+	store := friends.NewStore(dir)
+	switch action {
+	case "show":
+		text, err := store.Identity()
+		if err != nil {
+			return err
+		}
+		if text == "" {
+			fmt.Fprintln(stdout, "No creator file yet: the agent writes one at its first sitting.")
+			return nil
+		}
+		fmt.Fprintln(stdout, text)
+		return nil
+	case "set":
+		if *file == "" {
+			return errors.New("usage: mewla friends creator set -file <file|->")
+		}
+		var raw []byte
+		if *file == "-" {
+			raw, err = io.ReadAll(io.LimitReader(stdin, friends.MaxIdentityBytes+1))
+		} else {
+			raw, err = os.ReadFile(*file)
+		}
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(string(raw)) == "" {
+			return errors.New("the creator file is empty; use reset to have the agent write a new one")
+		}
+		if err := store.SetIdentity(string(raw)); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "Saved. The next sitting works from it (%s).\n", store.IdentityPath())
+		return nil
+	case "reset":
+		if err := store.SetIdentity(""); err != nil {
+			return err
+		}
+		fmt.Fprintln(stdout, "Removed. The agent writes a new creator file at its next sitting.")
+		return nil
+	}
+	return fmt.Errorf("unknown friends creator command %q; use show, set -file or reset", action)
 }
 
 // friendsPublic lists, adds and removes the projects the owner declared

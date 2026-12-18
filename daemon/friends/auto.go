@@ -59,6 +59,9 @@ type AutoEntry struct {
 	PostID  string    `json:"post_id,omitempty"`
 	DraftID string    `json:"draft_id,omitempty"`
 	Why     string    `json:"why,omitempty"`
+	// Format and Series name what kind of piece a post made alone was.
+	Format string `json:"format,omitempty"`
+	Series string `json:"series,omitempty"`
 	// DeletedAt is when the person deleted this auto post.
 	DeletedAt *time.Time `json:"deleted_at,omitempty"`
 }
@@ -71,16 +74,22 @@ type autoWaiting struct {
 	Text   string    `json:"text"`
 	Media  []string  `json:"media,omitempty"`
 	Why    string    `json:"why,omitempty"`
+	Format string    `json:"format,omitempty"`
+	Series string    `json:"series,omitempty"`
 }
 
 // autoLedger is <state>/friends/auto.json.
 type autoLedger struct {
 	// Since: Works that finished before it are never considered. It is set
 	// when Friends is turned on, so what finished before is not news.
-	Since      time.Time     `json:"since"`
-	LastPostAt time.Time     `json:"last_post_at,omitempty"`
-	Waiting    []autoWaiting `json:"waiting,omitempty"`
-	Log        []AutoEntry   `json:"log,omitempty"`
+	Since      time.Time `json:"since"`
+	LastPostAt time.Time `json:"last_post_at,omitempty"`
+	// LastSittingAt is when the creator last sat down to make something;
+	// IdentityAt when it last wrote or revised its creator file.
+	LastSittingAt time.Time     `json:"last_sitting_at,omitempty"`
+	IdentityAt    time.Time     `json:"identity_at,omitempty"`
+	Waiting       []autoWaiting `json:"waiting,omitempty"`
+	Log           []AutoEntry   `json:"log,omitempty"`
 }
 
 func (s *Store) autoPath() string { return filepath.Join(s.Dir, "auto.json") }
@@ -174,6 +183,16 @@ type Auto struct {
 	Spacing time.Duration
 	Settle  time.Duration
 
+	// Make, when set, turns the creator on: instead of a decision per
+	// finished Work, the agent sits down once every Every (default a day) in
+	// its quiet hours and makes pieces (Studio); Works are only ideas. Ask
+	// thinks, Make makes (it may read the public web), Critic judges.
+	Make, Critic AskFunc
+	Every        time.Duration
+	// Quiet says whether now is in the creator's quiet hours (default 22:00
+	// to 06:00 local time): it works while the person is not.
+	Quiet func(time.Time) bool
+
 	mu          sync.Mutex
 	failedUntil time.Time
 	wake        chan struct{}
@@ -251,6 +270,9 @@ func (a *Auto) Pass(ctx context.Context) error {
 		return err
 	}
 	now := a.now()
+	if a.Make != nil {
+		return a.createPass(ctx, store, state, ledger, now)
+	}
 	if ledger.Since.IsZero() {
 		// The first look only sets the mark: what finished before is not news.
 		ledger.Since = now
@@ -437,7 +459,7 @@ func (a *Auto) postWaiting(ctx context.Context, store *Store, state State, clien
 		return nil
 	}
 	waiting := ledger.Waiting[0]
-	entry := AutoEntry{At: now, WorkID: waiting.WorkID, Title: waiting.Title, Text: waiting.Text, Media: len(waiting.Media), Why: waiting.Why}
+	entry := AutoEntry{At: now, WorkID: waiting.WorkID, Title: waiting.Title, Text: waiting.Text, Media: len(waiting.Media), Why: waiting.Why, Format: waiting.Format, Series: waiting.Series}
 	// The vocabulary may have grown while it waited.
 	if findings := a.Local.Scrubber(state.Handle).Check(waiting.Text); len(findings) > 0 {
 		entry.Outcome, entry.Why = AutoRefused, (&RefusedError{Findings: findings}).Error()
