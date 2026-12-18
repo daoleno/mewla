@@ -129,6 +129,9 @@ type oauthSpec struct {
 	// ReadScopes must all be in a grant for the service's reviewed reads; a
 	// sign-in that lacks one shows Reconnect.
 	ReadScopes func() []string
+	// LaterReadScopes are asked for at sign-in but not required: an account
+	// without them keeps every read and offers one Reconnect (Access.ReadUpgrade).
+	LaterReadScopes func() []string
 	// LaterChangeScopes were added to the change scopes after accounts held
 	// ChangeScopes: an account without them keeps its changes, and only the
 	// tools that need them ask for Reconnect.
@@ -237,7 +240,7 @@ var drivers map[string]driver
 func registerDrivers() {
 	drivers = map[string]driver{
 		"rest":        {discover: discoverREST, invoke: invokeREST},
-		"slack":       {discover: discoverSlack, invoke: invokeREST},
+		"slack":       {discover: discoverSlack, invoke: invokeSlackTool},
 		"hyperliquid": {discover: discoverHyperliquidDriver, invoke: invokeHyperliquidDriver, add: addHyperliquidDriver, removeKey: removeHyperliquidKeyDriver},
 		"openapi":     {discover: discoverOpenAPI, invoke: invokeOpenAPI, unverified: true},
 		"mcp":         {discover: discoverMCPToken},
@@ -363,13 +366,16 @@ func buildCatalog() []*entry {
 				KeepGrants: true,
 				Scopes: func(writes bool) []string {
 					scopes := append([]string(nil), slackReadScopes...)
+					scopes = append(scopes, slackNameScopes...)
 					if writes {
 						scopes = append(scopes, slackChangeScopes...)
 					}
 					return scopes
 				},
-				ReadScopes:   func() []string { return append([]string(nil), slackReadScopes...) },
-				ChangeScopes: func() []string { return []string{"chat:write"} },
+				ReadScopes: func() []string { return append([]string(nil), slackReadScopes...) },
+				// users:read came later: a card without it keeps every read, shows ids, and offers one Reconnect for names.
+				LaterReadScopes: func() []string { return append([]string(nil), slackNameScopes...) },
+				ChangeScopes:    func() []string { return []string{"chat:write"} },
 				// files:write came after chat:write: a card that already makes
 				// changes keeps working and is offered one Reconnect for sending files.
 				LaterChangeScopes: func() []string { return []string{"files:write"} },

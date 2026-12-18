@@ -3300,12 +3300,13 @@
             "mpim:read",
             "mpim:history",
             "search:read",
-            "files:read"
+            "files:read",
+            "users:read"
           ],
           "status": "authorization_required",
           "trusted_networks": null
         },
-        "authorization_url": "https://slack.com/oauth/v2/authorize?client_id=op\u0026code_challenge=%3Ccode_challenge%3E\u0026code_challenge_method=S256\u0026redirect_uri=https%3A%2F%2Fdaemon.example%2Fplugins%2Foauth%2Fcallback\u0026response_type=code\u0026state=%3Cstate%3E\u0026user_scope=channels%3Aread%2Cchannels%3Ahistory%2Cgroups%3Aread%2Cgroups%3Ahistory%2Cim%3Aread%2Cim%3Ahistory%2Cmpim%3Aread%2Cmpim%3Ahistory%2Csearch%3Aread%2Cfiles%3Aread",
+        "authorization_url": "https://slack.com/oauth/v2/authorize?client_id=op\u0026code_challenge=%3Ccode_challenge%3E\u0026code_challenge_method=S256\u0026redirect_uri=https%3A%2F%2Fdaemon.example%2Fplugins%2Foauth%2Fcallback\u0026response_type=code\u0026state=%3Cstate%3E\u0026user_scope=channels%3Aread%2Cchannels%3Ahistory%2Cgroups%3Aread%2Cgroups%3Ahistory%2Cim%3Aread%2Cim%3Ahistory%2Cmpim%3Aread%2Cmpim%3Ahistory%2Csearch%3Aread%2Cfiles%3Aread%2Cusers%3Aread",
         "oauth": {
           "auth_style": 1,
           "auth_url": "https://slack.com/oauth/v2/authorize",
@@ -3343,12 +3344,13 @@
             "mpim:read",
             "mpim:history",
             "search:read",
-            "files:read"
+            "files:read",
+            "users:read"
           ],
           "status": "authorization_required",
           "trusted_networks": null
         },
-        "authorization_url": "https://slack.com/oauth/v2/authorize?client_id=op\u0026code_challenge=%3Ccode_challenge%3E\u0026code_challenge_method=S256\u0026redirect_uri=https%3A%2F%2Fdaemon.example%2Fplugins%2Foauth%2Fcallback\u0026response_type=code\u0026state=%3Cstate%3E\u0026user_scope=channels%3Aread%2Cchannels%3Ahistory%2Cgroups%3Aread%2Cgroups%3Ahistory%2Cim%3Aread%2Cim%3Ahistory%2Cmpim%3Aread%2Cmpim%3Ahistory%2Csearch%3Aread%2Cfiles%3Aread",
+        "authorization_url": "https://slack.com/oauth/v2/authorize?client_id=op\u0026code_challenge=%3Ccode_challenge%3E\u0026code_challenge_method=S256\u0026redirect_uri=https%3A%2F%2Fdaemon.example%2Fplugins%2Foauth%2Fcallback\u0026response_type=code\u0026state=%3Cstate%3E\u0026user_scope=channels%3Aread%2Cchannels%3Ahistory%2Cgroups%3Aread%2Cgroups%3Ahistory%2Cim%3Aread%2Cim%3Ahistory%2Cmpim%3Aread%2Cmpim%3Ahistory%2Csearch%3Aread%2Cfiles%3Aread%2Cusers%3Aread",
         "oauth": {
           "auth_style": 1,
           "auth_url": "https://slack.com/oauth/v2/authorize",
@@ -3406,13 +3408,14 @@
             "mpim:read",
             "mpim:history",
             "search:read",
-            "files:read"
+            "files:read",
+            "users:read"
           ],
           "status": "authorization_required",
           "trusted_networks": null
         },
         "flow": {
-          "authorization_url": "https://slack.com/oauth/v2/authorize?client_id=op\u0026code_challenge=%3Ccode_challenge%3E\u0026code_challenge_method=S256\u0026redirect_uri=https%3A%2F%2Fdaemon.example%2Fplugins%2Foauth%2Fcallback\u0026response_type=code\u0026state=%3Cstate%3E\u0026user_scope=channels%3Aread%2Cchannels%3Ahistory%2Cgroups%3Aread%2Cgroups%3Ahistory%2Cim%3Aread%2Cim%3Ahistory%2Cmpim%3Aread%2Cmpim%3Ahistory%2Csearch%3Aread%2Cfiles%3Aread",
+          "authorization_url": "https://slack.com/oauth/v2/authorize?client_id=op\u0026code_challenge=%3Ccode_challenge%3E\u0026code_challenge_method=S256\u0026redirect_uri=https%3A%2F%2Fdaemon.example%2Fplugins%2Foauth%2Fcallback\u0026response_type=code\u0026state=%3Cstate%3E\u0026user_scope=channels%3Aread%2Cchannels%3Ahistory%2Cgroups%3Aread%2Cgroups%3Ahistory%2Cim%3Aread%2Cim%3Ahistory%2Cmpim%3Aread%2Cmpim%3Ahistory%2Csearch%3Aread%2Cfiles%3Aread%2Cusers%3Aread",
           "has_account": true,
           "integration": "slack",
           "status": "waiting",
@@ -3457,6 +3460,7 @@
             "mpim:history",
             "search:read",
             "files:read",
+            "users:read",
             "chat:write",
             "files:write"
           ],
@@ -3464,7 +3468,7 @@
           "trusted_networks": null
         },
         "flow": {
-          "authorization_url": "https://slack.com/oauth/v2/authorize?client_id=sl\u0026code_challenge=%3Ccode_challenge%3E\u0026code_challenge_method=S256\u0026redirect_uri=https%3A%2F%2Fconnect.mewla.ai%2Fplugins%2Freturn\u0026response_type=code\u0026state=%3Cstate%3E\u0026user_scope=channels%3Aread%2Cchannels%3Ahistory%2Cgroups%3Aread%2Cgroups%3Ahistory%2Cim%3Aread%2Cim%3Ahistory%2Cmpim%3Aread%2Cmpim%3Ahistory%2Csearch%3Aread%2Cfiles%3Aread%2Cchat%3Awrite%2Cfiles%3Awrite",
+          "authorization_url": "https://slack.com/oauth/v2/authorize?client_id=sl\u0026code_challenge=%3Ccode_challenge%3E\u0026code_challenge_method=S256\u0026redirect_uri=https%3A%2F%2Fconnect.mewla.ai%2Fplugins%2Freturn\u0026response_type=code\u0026state=%3Cstate%3E\u0026user_scope=channels%3Aread%2Cchannels%3Ahistory%2Cgroups%3Aread%2Cgroups%3Ahistory%2Cim%3Aread%2Cim%3Ahistory%2Cmpim%3Aread%2Cmpim%3Ahistory%2Csearch%3Aread%2Cfiles%3Aread%2Cusers%3Aread%2Cchat%3Awrite%2Cfiles%3Awrite",
           "has_account": true,
           "integration": "slack",
           "status": "waiting",
@@ -3517,6 +3521,7 @@
             "mpim:history",
             "search:read",
             "files:read",
+            "users:read",
             "chat:write",
             "files:write"
           ],
@@ -3524,7 +3529,7 @@
           "trusted_networks": null
         },
         "flow": {
-          "authorization_url": "https://slack.com/oauth/v2/authorize?client_id=sl\u0026code_challenge=%3Ccode_challenge%3E\u0026code_challenge_method=S256\u0026redirect_uri=https%3A%2F%2Fconnect.mewla.ai%2Fplugins%2Freturn\u0026response_type=code\u0026state=%3Cstate%3E\u0026user_scope=channels%3Aread%2Cchannels%3Ahistory%2Cgroups%3Aread%2Cgroups%3Ahistory%2Cim%3Aread%2Cim%3Ahistory%2Cmpim%3Aread%2Cmpim%3Ahistory%2Csearch%3Aread%2Cfiles%3Aread%2Cchat%3Awrite%2Cfiles%3Awrite",
+          "authorization_url": "https://slack.com/oauth/v2/authorize?client_id=sl\u0026code_challenge=%3Ccode_challenge%3E\u0026code_challenge_method=S256\u0026redirect_uri=https%3A%2F%2Fconnect.mewla.ai%2Fplugins%2Freturn\u0026response_type=code\u0026state=%3Cstate%3E\u0026user_scope=channels%3Aread%2Cchannels%3Ahistory%2Cgroups%3Aread%2Cgroups%3Ahistory%2Cim%3Aread%2Cim%3Ahistory%2Cmpim%3Aread%2Cmpim%3Ahistory%2Csearch%3Aread%2Cfiles%3Aread%2Cusers%3Aread%2Cchat%3Awrite%2Cfiles%3Awrite",
           "has_account": true,
           "integration": "slack",
           "status": "waiting",
@@ -5148,6 +5153,26 @@
         "path": "/files.info",
         "read": true,
         "fingerprint": "142cd6dfe4f5e52b0aa95919dd23c1194dfbfdfa907597adcee1794268bcafb6",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "get_user",
+        "description": "Look up a Slack person by user id (U…): name, real name, title, bot or deactivated. Read results already carry a names map and a user_name beside each user id; use this for an id that still shows bare",
+        "method": "GET",
+        "path": "/users.info",
+        "read": true,
+        "fingerprint": "1aa7c623919ff8908cdbfdbd0a51167324480b869b323caa2211efb48feeeb9c",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "find_user",
+        "description": "Find Slack people by part of a display name, full name or handle (their ids and names). Reads the workspace's people once an hour, not per call",
+        "method": "GET",
+        "path": "/users.list",
+        "read": true,
+        "fingerprint": "75754d5e1cdc523cf8d1f0863409629f151f74e439852cad4a2255dc54352c46",
         "group": "read",
         "group_oauth": "read"
       },

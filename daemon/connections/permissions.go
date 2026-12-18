@@ -136,6 +136,22 @@ func readConsent(r *record) bool {
 	return false
 }
 
+// readUpgrade reports a sign-in whose reads all work but that lacks a scope
+// added later to improve them. A sign-in that needs Reconnect anyway
+// (readConsent) says that instead.
+func readUpgrade(r *record) bool {
+	e := lookup(r.Account.Integration)
+	if r.OAuth == nil || e == nil || e.OAuth == nil || e.OAuth.LaterReadScopes == nil || readConsent(r) {
+		return false
+	}
+	for _, scope := range e.OAuth.LaterReadScopes() {
+		if !contains(r.Account.Scopes, scope) {
+			return true
+		}
+	}
+	return false
+}
+
 // writeUpgrade reports a sign-in that holds the service's change scopes but
 // not one added later, so its newest change tools wait for Reconnect.
 func writeUpgrade(r *record) bool {

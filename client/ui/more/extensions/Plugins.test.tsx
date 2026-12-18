@@ -559,6 +559,23 @@ describe("Slack sign-ins made before Mewla read files and DMs (11-19)", () => {
     await app.waitUntil(() => c.asked.some((r) => r.action === "connect_start"));
     expect(c.asked.find((r) => r.action === "connect_start")).toEqual({ action: "connect_start", input: { integration: "slack", account_id: "s1", allow_writes: true } });
   });
+
+  // 12-18: a card that predates names (read_upgrade) works, shows ids, and offers one Reconnect.
+  test("Reconnect to show names keeps the card Connected and asks again", async () => {
+    const nameless = { ...older, access: { read: "allowed", write: "off", read_upgrade: true, allowed: 6, tools: 8 } };
+    const c = computer({ name: "extensions-service", id: "slack" }, (request) => {
+      if (request.action === "list" || request.action === "get") return { catalog: slackCatalog, accounts: [nameless], account: nameless };
+      if (request.action === "connect_start") return { flow: { id: "f1", integration: "slack", status: "waiting", authorization_url: "https://slack.com/oauth/v2/authorize?state=s", expires: expires() } };
+      return {};
+    });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:recover-s1");
+    expect(app.texts()).toContain("Reconnect to show names");
+    expect(app.texts()).not.toContain("Needs Reconnect");
+    await app.press("text:Reconnect");
+    await app.waitUntil(() => c.asked.some((r) => r.action === "connect_start"));
+    expect(c.asked.find((r) => r.action === "connect_start")).toEqual({ action: "connect_start", input: { integration: "slack", account_id: "s1", allow_writes: false } });
+  });
 });
 
 describe("a cloud card whose tool could not be installed says why (11-21)", () => {

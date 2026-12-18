@@ -89,6 +89,8 @@ export type PluginAccess = {
   read_consent?: boolean;
   /** Changes are allowed, but the sign-in predates a change Mewla now offers (Slack's files): Reconnect asks for it. */
   write_upgrade?: boolean;
+  /** Every read works, but the sign-in predates a scope Mewla now asks for to improve them (Slack's names): Reconnect asks for it. */
+  read_upgrade?: boolean;
   allowed: number;
   tools: number;
 };

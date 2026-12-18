@@ -13,6 +13,7 @@ import {
   connectsWithForm,
   enabledRequest,
   isConnecting,
+  needsReconnect,
   networkLabel,
   pluginCatalogRows,
   reconnectInput,
@@ -133,6 +134,19 @@ describe("account status and capability boundaries", () => {
     const declined = accountRecovery({ ...old, declined_scopes: ["files:write"] }, "Slack");
     expect(declined).toMatchObject({ title: "Slack didn't allow sending files", action: "reconnect" });
     expect(declined?.detail).not.toContain("predates");
+  });
+
+  test("a sign-in that predates names offers one Reconnect, keeps its status, and says when Slack declined", () => {
+    const access = { read: "allowed" as const, write: "off" as const, allowed: 6, tools: 8, read_upgrade: true };
+    const old = account({ integration: "slack", name: "FreeRide AI · paul", access });
+    expect(accountRecovery(old, "Slack")).toMatchObject({ title: "Reconnect to show names", action: "reconnect", actionLabel: "Reconnect", tone: "warning" });
+    expect(accountStatus(old)).toBe("Connected");
+    expect(needsReconnect(old)).toBe(false);
+    expect(accountRecovery(account({ integration: "slack", access: { ...access, read_upgrade: false } }), "Slack")).toBeNull();
+    const declined = accountRecovery({ ...old, declined_scopes: ["users:read"] }, "Slack");
+    expect(declined).toMatchObject({ title: "Slack didn't allow reading names", action: "reconnect" });
+    // Files and DMs come first when the sign-in needs them too.
+    expect(accountRecovery({ ...old, access: { ...access, read_consent: true } }, "Slack")?.title).toBe("Reconnect to read files and DMs");
   });
 
   test("a sign-in that predates file and DM reading offers one Reconnect, on the card and the list row", () => {

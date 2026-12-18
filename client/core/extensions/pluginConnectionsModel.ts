@@ -309,6 +309,11 @@ export function accountRecovery(account: PluginAccount, serviceName: string): Ac
     if (declined) return { title: `${serviceName} didn't allow sending files`, detail: "Asked at the last sign-in, not granted. Messages still work.", action: "reconnect", actionLabel: "Reconnect", tone: "warning" };
     return { title: "Reconnect to send files", detail: `${serviceName}'s sign-in predates sending files. Messages still work.`, action: "reconnect", actionLabel: "Reconnect", tone: "warning" };
   }
+  if (account.access?.read_upgrade && account.status === "connected") {
+    // Signed in before Mewla named people: every read still works and shows ids; one Reconnect asks Slack for names.
+    if (account.declined_scopes?.includes("users:read")) return { title: `${serviceName} didn't allow reading names`, detail: "Asked at the last sign-in, not granted. People show as ids.", action: "reconnect", actionLabel: "Reconnect", tone: "warning" };
+    return { title: "Reconnect to show names", detail: `${serviceName}'s sign-in predates names. Everything works; people show as ids until you reconnect.`, action: "reconnect", actionLabel: "Reconnect", tone: "warning" };
+  }
   if (account.status === "error" && account.unavailable) {
     return { title: "Unavailable", detail: `${serviceName} can't be reached: ${account.unavailable}. Mewla keeps trying and reconnects by itself.`, action: "refresh", actionLabel: "Check now", tone: "warning" };
   }

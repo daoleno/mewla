@@ -125,13 +125,22 @@ choose **Continue**. A pending sign-in expires after ten minutes.
 
 Brain reads what you can read: public and private channels, DMs and group DMs,
 threads, search, and shared files. **get_file** downloads a file (up to 50 MB)
-into a private folder on the computer, cleared after seven days.
+into a private folder on the computer, cleared after seven days. Reads name
+the people in them: each message carries `user_name` beside the author's id,
+and a `names` map covers authors, `<@U…>` mentions and repliers, using the
+display name, then the full name. A deactivated person reads "(deactivated)";
+bots keep their own label. Names are kept for an hour per account, so a history
+read costs no extra calls once they are known. **get_user** looks one person up
+by id; **find_user** finds people by part of a name.
 **send_message**, **update_message** and **send_files** need **Make changes**;
 **send_files** posts up to ten files of up to 1 GB each in one message, and
 refuses Mewla's own sign-ins, keys and logs.
 
-An older account may show **Reconnect to read files and DMs** or **Reconnect to
-send files**: one **Reconnect** keeps its name, switches and tool choices. If
+An older account may show **Reconnect to read files and DMs**, **Reconnect to
+send files** or **Reconnect to show names**: one **Reconnect** keeps its name,
+switches and tool choices. **Reconnect to show names** is not a fault: the card
+stays Connected and every read works, but people appear as Slack ids (U…) until
+Slack is asked for its people-reading permission once more. If
 the workspace's rules leave a permission out, the card says which. See
 [Troubleshooting](troubleshooting.md) if Slack stops working.
 

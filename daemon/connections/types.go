@@ -130,8 +130,12 @@ type Access struct {
 	// WriteUpgrade: changes are granted, but the sign-in predates a change
 	// Mewla now offers (Slack's files); Reconnect asks for it.
 	WriteUpgrade bool `json:"write_upgrade,omitempty"`
-	Allowed      int  `json:"allowed"`
-	Tools        int  `json:"tools"`
+	// ReadUpgrade: every read works, but the sign-in predates a scope Mewla
+	// now asks for to improve them (Slack's users:read, which names people);
+	// Reconnect asks for it, and until then results carry ids as before.
+	ReadUpgrade bool `json:"read_upgrade,omitempty"`
+	Allowed     int  `json:"allowed"`
+	Tools       int  `json:"tools"`
 }
 
 type Input struct {

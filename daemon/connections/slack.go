@@ -41,6 +41,8 @@ var slackToolScopes = map[string][]string{
 	"thread_replies":  {"channels:history", "groups:history", "im:history", "mpim:history"},
 	"search_messages": {"search:read"},
 	"get_file":        {"files:read"},
+	"get_user":        {"users:read"},
+	"find_user":       {"users:read"},
 	"send_files":      {"files:write"},
 	"send_message":    {"chat:write", "chat:write:bot", "chat:write:user"},
 	"update_message":  {"chat:write", "chat:write:bot", "chat:write:user"},
@@ -58,6 +60,8 @@ func slackTools() []Tool {
 		builtin("thread_replies", "Read a thread: its parent message and replies, with their files (one page). ts is the parent message's ts. Works in channels, private channels and DMs; read a file with get_file", "GET", "/conversations.replies", true, nil, object(map[string]any{"channel": str(), "ts": str(), "limit": history, "cursor": str()}, "channel", "ts"), nil),
 		builtin("search_messages", "Search messages using this user's search:read grant (one page)", "GET", "/search.messages", true, nil, object(map[string]any{"query": str(), "count": pageSize(), "page": map[string]any{"type": "integer", "minimum": 1, "maximum": 1000}}, "query"), nil),
 		builtin("get_file", "Download a file shared in Slack (an image, PDF, document) to this computer. Pass its id (F…) from a message's files, or its files.slack.com address. Returns the local path, name, type and size; open the path to read it, an image with your image reader", "GET", "/files.info", true, nil, object(map[string]any{"file": str()}, "file"), nil),
+		builtin("get_user", "Look up a Slack person by user id (U…): name, real name, title, bot or deactivated. Read results already carry a names map and a user_name beside each user id; use this for an id that still shows bare", "GET", "/users.info", true, nil, object(map[string]any{"user": str()}, "user"), nil),
+		builtin("find_user", "Find Slack people by part of a display name, full name or handle (their ids and names). Reads the workspace's people once an hour, not per call", "GET", "/users.list", true, nil, object(map[string]any{"name": str(), "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 50}}, "name"), nil),
 		builtin("send_message", "Send a message to a Slack conversation", "POST", "/chat.postMessage", false, nil, nil, object(map[string]any{"channel": str(), "text": str(), "thread_ts": str()}, "channel", "text")),
 		builtin("update_message", "Update a message posted by this account", "POST", "/chat.update", false, nil, nil, object(map[string]any{"channel": str(), "ts": str(), "text": str()}, "channel", "ts", "text")),
 		builtin("send_files", "Post one or more files from this computer to a Slack conversation, in one message: images, PDF, documents, audio, video, archives, any file type Slack accepts (up to 1 GB each, 10 files). channel is a conversation id (C…, G…, D…; find a DM with list_channels types=im). files lists absolute local paths; each file keeps its own name and type unless filename or mimetype is given. text is the message that goes with them; thread_ts posts into a thread. Returns the Slack file ids", "POST", "/files.completeUploadExternal", false, nil, nil, object(map[string]any{
@@ -86,6 +90,9 @@ func discoverSlack(m *Manager, ctx context.Context, r *record, secret string) ([
 		return nil, errors.New("Slack did not return an account identity")
 	}
 	r.Account.Identity = identity.Team + " · " + identity.User
+	// A new sign-in may hold users:read now (or have lost it): what was learned
+	// about people under the old one is asked again.
+	m.slackNames.reset(r.Account.ID)
 	granted := map[string]bool{}
 	for _, scope := range strings.Split(headers.Get("X-OAuth-Scopes"), ",") {
 		granted[strings.TrimSpace(scope)] = true

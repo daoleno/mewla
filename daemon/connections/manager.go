@@ -102,6 +102,8 @@ type Manager struct {
 	// tailscaleJobs counts the creations running, of which one is allowed.
 	tailscaleBrowser TailscaleBrowser
 	tailscaleJobs    int
+	// slackNames is what Slack reads know of people; see slack_names.go.
+	slackNames slackNameCache
 }
 
 // SetWebOrigins admits web UI origins for browser sign-in returns. Without it,
@@ -419,7 +421,7 @@ func (m *Manager) projection(r *record) Account {
 			a.Status, a.Unavailable = "error", MailUnreachable
 		}
 	}
-	a.Access = &Access{Read: groupState(a.Tools, "read"), Write: groupState(a.Tools, "write"), WriteConsent: writeConsent(r), ReadConsent: readConsent(r), WriteUpgrade: writeUpgrade(r), Tools: len(a.Tools)}
+	a.Access = &Access{Read: groupState(a.Tools, "read"), Write: groupState(a.Tools, "write"), WriteConsent: writeConsent(r), ReadConsent: readConsent(r), WriteUpgrade: writeUpgrade(r), ReadUpgrade: readUpgrade(r), Tools: len(a.Tools)}
 	for _, t := range a.Tools {
 		if t.Allowed {
 			a.Access.Allowed++
@@ -890,6 +892,9 @@ func checkInvoke(r *record, q Request) (Tool, map[string]any, error) {
 		}
 		if r.Account.Integration == "slack" && r.OAuth != nil && q.Tool == "send_files" {
 			return Tool{}, nil, callRefused(slackReconnect)
+		}
+		if r.Account.Integration == "slack" && r.OAuth != nil && (q.Tool == "get_user" || q.Tool == "find_user") {
+			return Tool{}, nil, callRefused(slackNamesReconnect)
 		}
 		return Tool{}, nil, errors.New("tool not found")
 	}
