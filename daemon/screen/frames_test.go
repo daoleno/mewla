@@ -17,10 +17,12 @@ var (
 	paintRed  = color.RGBA{R: 230, G: 40, B: 40, A: 255}
 )
 
-// realSettle puts back the product's bound on waiting for the screen (the package's tests shorten it).
+// realSettle gives the screen a long bound to settle in (the package's tests shorten it to 40 ms; the product's is 400 ms).
+// A test that says "answered once the screen was quiet, not at the bound" needs a bound a loaded runner, which holds a
+// test for 400 ms and more, cannot reach by delay alone.
 func realSettle(t *testing.T) {
 	saved := agentSettle
-	agentSettle = 400 * time.Millisecond
+	agentSettle = 4 * time.Second
 	t.Cleanup(func() { agentSettle = saved })
 }
 
@@ -51,8 +53,8 @@ func TestAClickAnswersWithTheScreenOnceItsChangeDrew(t *testing.T) {
 	if len(result.Image) == 0 || result.Width != 1280 || !strings.HasPrefix(result.Text, "Done. Screenshot 1280x800, frame ") {
 		t.Fatalf("click answered %q with %d bytes of picture", result.Text, len(result.Image))
 	}
-	// The fake draws the click at once: the answer comes once the screen was quiet, not after the old fixed 400 ms.
-	if took >= 250*time.Millisecond {
+	// The fake draws the click at once: the answer comes once the screen was quiet, not after the bound.
+	if took >= agentSettle/2 {
 		t.Fatalf("the click took %v to answer", took)
 	}
 	if presses(backend) != 1 {
