@@ -43,7 +43,7 @@ class DevStartLinkIsDebugOnly(unittest.TestCase):
 
     def test_a_release_build_has_no_trace_of_it(self):
         main = (SRC / "main/java/com/daoleno/mewla/MainActivity.kt").read_text()
-        self.assertIn('if (!DevBoot.start(this, nsh, intent)) nsh.loadAssetBundle("nsh")', main)
+        self.assertIn('if (!DevBoot.start(this, nsh, intent)) launch.load()', main)
         # Everything that knows a dev server is under src/debug.
         for path in SRC.rglob("*.kt"):
             if path.relative_to(SRC).parts[0] == "debug":

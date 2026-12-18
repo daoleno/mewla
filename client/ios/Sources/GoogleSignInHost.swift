@@ -13,6 +13,7 @@ final class GoogleSignInHost: NSObject, ASWebAuthenticationPresentationContextPr
   private var reply: CheckedContinuation<String?, Never>?
   private var id = ""
   private var state = ""
+  private var ready = 0
 
   static func register(_ app: NshAppView) {
     let host = GoogleSignInHost()
@@ -46,27 +47,32 @@ final class GoogleSignInHost: NSObject, ASWebAuthenticationPresentationContextPr
         if self?.state == nonce { self?.finish("") }
       }
       let hosts = localhost ? ["127.0.0.1", "::1"] : ["127.0.0.1"]
-      var ready = 0
+      ready = 0
       do {
         for host in hosts {
           let parameters = NWParameters.tcp
           parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(host), port: localPort)
           let listener = try NWListener(using: parameters)
           listeners.append(listener)
+          // NWListener's handlers are @Sendable, so they hop onto the main actor (the queue is .main already).
           listener.newConnectionHandler = { [weak self] connection in
-            guard let self, self.state == nonce else { connection.cancel(); return }
-            connection.start(queue: .main)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { connection.cancel() }
-            self.read(connection, data: Data(), authority: "\(localhost ? "localhost" : "127.0.0.1"):\(port)", nonce: nonce)
+            Task { @MainActor in
+              guard let self, self.state == nonce else { connection.cancel(); return }
+              connection.start(queue: .main)
+              DispatchQueue.main.asyncAfter(deadline: .now() + 3) { connection.cancel() }
+              self.read(connection, data: Data(), authority: "\(localhost ? "localhost" : "127.0.0.1"):\(port)", nonce: nonce)
+            }
           }
           listener.stateUpdateHandler = { [weak self] status in
-            guard let self, self.state == nonce else { return }
-            switch status {
-            case .ready:
-              ready += 1
-              if ready == hosts.count { self.present(google, nonce: nonce) }
-            case .failed, .waiting: self.finish(nil)
-            default: break
+            Task { @MainActor in
+              guard let self, self.state == nonce else { return }
+              switch status {
+              case .ready:
+                self.ready += 1
+                if self.ready == hosts.count { self.present(google, nonce: nonce) }
+              case .failed, .waiting: self.finish(nil)
+              default: break
+              }
             }
           }
           listener.start(queue: .main)

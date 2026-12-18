@@ -33,7 +33,7 @@ export function PasteField(props: {
         trailing={<IconAction testID={props.pasteID ?? props.testID + "-paste"} icon="clipboard"
           label={`Paste ${props.label ?? props.accessibilityLabel}`} disabled={props.disabled}
           onPress={() => void pasteText(change, (message) => error.set(message))} />} />
-      <If when={error()}><Text role="alert" class="px-4 text-sub text-destructive">{error()}</Text></If>
+      <If when={error()}><View class="px-4"><Text role="alert" class="text-sub text-destructive">{error()}</Text></View></If>
     </View>
   );
 }
