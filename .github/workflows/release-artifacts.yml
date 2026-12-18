@@ -575,6 +575,9 @@ jobs:
         run: |
           npm install --global --no-audit --no-fund @openai/codex@0.172.0
           codex --version
+      # The system's Pillow: a flow that measures the screen (composer-wrap) runs its Python isolated (`python3 -I`), which leaves a user install out.
+      - name: Install Pillow
+        run: sudo apt-get install -y -q python3-pil
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

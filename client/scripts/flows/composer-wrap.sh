@@ -23,10 +23,13 @@ sleep 1
 adb shell rm -f /sdcard/l.xml
 adb shell uiautomator dump /sdcard/l.xml >/dev/null 2>&1
 adb shell cat /sdcard/l.xml > "$dir/l.xml"
-python3 -I - "$dir/l.xml" "$dir/shot.png" <<'PY'
+# The device's own density (the lane phone is 420, a release emulator may not be).
+dpi="$(adb shell wm density | grep -oE '[0-9]+' | tail -1)"
+python3 -I - "$dir/l.xml" "$dir/shot.png" "${dpi:-420}" <<'PY'
 import re, sys
 from PIL import Image
 xml, png = sys.argv[1:3]
+density = int(sys.argv[3]) / 160
 text = open(xml, encoding="utf-8").read()
 box = None
 for n in re.finditer(r"<node [^>]*>", text):
@@ -36,8 +39,6 @@ for n in re.finditer(r"<node [^>]*>", text):
 assert box, "no composer node"
 x1, y1, x2, y2 = box
 im = Image.open(png).convert("L")
-dpi = im.width / 360 * 1.0
-density = 420 / 160
 ink = [y for y in range(y1, y2) if min(im.getpixel((x, y)) for x in range(x1 + 20, x2 - 20, 2)) < 110]
 assert ink, "no text ink in the composer"
 gap = (y2 - ink[-1]) / density
