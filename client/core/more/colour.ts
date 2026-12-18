@@ -14,7 +14,7 @@ export type StateTone = "ok" | "warn" | "error" | "off";
 /** The named products whose real mark the client draws (ui/kit/marks.ts: simple-icons, or the vendor's own SVG). */
 export const BRAND_MARKS = [
   "github", "notion", "linear", "nodejs", "go", "docker", "python", "postgresql", "sentry", "vercel", "cloudflare", "figma", "tailscale",
-  "slack", "chrome", "google", "googlecloud", "vertex", "bedrock", "azure", "openai", "openrouter",
+  "slack", "chrome", "google", "googlecloud", "vertex", "bedrock", "azure", "openai", "openrouter", "apple",
 ] as const;
 export type BrandMark = (typeof BRAND_MARKS)[number];
 
@@ -47,6 +47,7 @@ const ALIASES: Record<string, BrandMark> = {
   tailscale: "tailscale",
   tailscaled: "tailscale",
   slack: "slack",
+  apple: "apple",
   chrome: "chrome",
   googlechrome: "chrome",
   google: "google",

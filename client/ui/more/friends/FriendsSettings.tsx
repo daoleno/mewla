@@ -4,6 +4,7 @@ import { Page, PillButton, Row, Section, Spinner, SwitchRow } from "../../kit/ki
 import { tile } from "../../kit/RowTile";
 import type { PageNav } from "../routes";
 import { Avatar } from "./parts";
+import { SignInPanel } from "./SignInPanel";
 import {
   available,
   cancelSignIn,
@@ -13,7 +14,6 @@ import {
   followFriends,
   friends,
   friendsEnabled,
-  openSignInPage,
   phase,
   turnOff,
   turnOn,
@@ -123,20 +123,9 @@ export function FriendsSections(props: { nav: PageNav }) {
         <If when={friendsEnabled()}><Row testID="friends-open" lead={tile("chat")} title="Open Friends" chevron onPress={() => props.nav.push({ name: "friends" })} /></If>
       </Section>
 
-      <If when={phase() === "signing_in" && friends().signIn}><Section title="Sign in to Mewla">
-          <View class="items-center gap-4 p-5">
-            {/* The code can be selected and copied, to paste it on the sign-in page. */}
-            <View selectable>
-              <Text testID="friends-code" class="font-mono text-display font-semibold tracking-widest select-text" accessibilityLabel={`Code ${friends().signIn!.user_code.split("").join(" ")}`}>
-                {friends().signIn!.user_code}
-              </Text>
-            </View>
-            <View class="flex-row gap-3">
-              <PillButton testID="friends-open-sign-in" title="Open sign-in page" filled onPress={openSignInPage} />
-              <PillButton testID="friends-cancel-sign-in" title="Cancel" onPress={cancelSignIn} />
-            </View>
-          </View>
-        </Section></If>
+      <If when={phase() === "signing_in" ? friends().signIn : null}>{(start) => <Section title="Sign in to Mewla">
+          <SignInPanel start={start()} onCancel={cancelSignIn} testID="friends-sign-in" />
+        </Section>}</If>
 
       <If when={friends().status?.handle}><Section title="Friends account">
           <Row

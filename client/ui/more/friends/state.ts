@@ -1,4 +1,4 @@
-import { effect, openUrl, signal, untracked, lifecycle } from "nsh";
+import { effect, signal, untracked, lifecycle } from "nsh";
 import type { FriendsStatus } from "../../../core/friends/api";
 import {
   deleteFriendsAccount,
@@ -163,11 +163,6 @@ export function cancelSignIn(): void {
   patch(id, { signIn: null, working: false });
 }
 
-export function openSignInPage(): void {
-  const start = friends().signIn;
-  const url = start?.verification_uri_complete || start?.verification_uri;
-  if (url) void openUrl(url).catch(() => {});
-}
 
 /** Deletes the Friends account, what it made and the computer's drafts; true when done. */
 export async function deleteAccount(): Promise<boolean> {

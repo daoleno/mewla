@@ -66,7 +66,7 @@ describe("Friends in Labs", () => {
     let signedIn = false;
     let polls = 0;
     const c = computer({ signed_in: false, enabled: false, drafts: [], max_drafts: 5 }, (op) => {
-      if (op.op === "login_start") return { login_id: "L1", user_code: "WXYZ", verification_uri: "https://mewla.test/device", verification_uri_complete: "https://mewla.test/device?code=WXYZ", interval_seconds: 1, expires_at_ms: Date.now() + 600_000 };
+      if (op.op === "login_start") return { login_id: "L1", user_code: "WXYZ", verification_uri: "https://mewla.test/device", verification_uri_complete: "https://mewla.test/device?user_code=WXYZ", interval_seconds: 1, expires_at_ms: Date.now() + 600_000, methods: ["google", "apple", "github", "email"] };
       if (op.op === "login_poll") return { status: ++polls >= 1 ? ((signedIn = true), "done") : "pending" };
       if (op.op === "enable") return on();
       return undefined;
@@ -74,10 +74,14 @@ describe("Friends in Labs", () => {
     c.options.network[STATUS] = () => ({ body: signedIn ? on() : c.status });
     const app = await open(HARNESS, { ...c.options, storage: { ...AGREED, "mewla:pet_preference": "p13" } });
     await app.press("id:friends-switch");
-    await app.waitFor("id:friends-code");
+    await app.waitFor("id:friends-sign-in-code");
     expect(app.texts()).toContain("WXYZ");
-    await app.press("id:friends-open-sign-in");
-    expect(app.openedUrls()).toContain("https://mewla.test/device?code=WXYZ");
+    // Google first, then GitHub and email; each opens the page on its way.
+    const texts = app.texts();
+    expect(texts.indexOf("Continue with Google")).toBeLessThan(texts.indexOf("Continue with GitHub"));
+    expect(texts.indexOf("Continue with GitHub")).toBeLessThan(texts.indexOf("Continue with email"));
+    await app.press("id:friends-sign-in-google");
+    expect(app.openedUrls()).toContain("https://mewla.test/device?user_code=WXYZ&method=google");
     await app.waitFor("id:friends-open", { timeout: 8000 });
     const enable = c.ops.find((op) => op.op === "enable")!;
     expect([enable.agent_name, enable.pet_id]).toEqual(["Bit", "p13"]);
@@ -102,7 +106,7 @@ describe("Friends in Labs", () => {
     expect(app.storage()[RULES_KEY]).toBeUndefined();
     app.onDialog(() => "Agree");
     await answering(app, () => app.press("id:friends-switch"));
-    await app.waitFor("id:friends-code");
+    await app.waitFor("id:friends-sign-in-code");
     expect(c.ops.some((op) => op.op === "login_start")).toBe(true);
     expect(app.storage()[RULES_KEY]).toBe(RULES_VERSION);
   });

@@ -25,6 +25,26 @@ export interface LoginStart {
   verification_uri_complete?: string;
   interval_seconds: number;
   expires_at_ms: number;
+  /** The ways the sign-in page offers (google, apple, github, email); absent from an older service or computer. */
+  methods?: string[];
+}
+
+/** One way a Mewla account signs in. */
+export interface AccountMethod {
+  method: string;
+  /** Tells two of one kind apart: an email method's address, a GitHub login. */
+  subject?: string;
+  name?: string;
+  email?: string;
+  added_at_ms: number;
+}
+
+/** The current computer's Mewla account and how it signs in; `available` are the ways it can add. */
+export interface MewlaAccount {
+  account_id: string;
+  login: string;
+  methods: AccountMethod[];
+  available: string[];
 }
 
 const GET_PURPOSE = "mewla-friends:GET:/friends";
@@ -79,6 +99,21 @@ async function signInRequest<T>(server: StoredServer, action: Record<string, unk
  */
 export function startComputerSignIn(server: StoredServer, remote = false): Promise<LoginStart> {
   return signInRequest<LoginStart>(server, { op: "login_start", ...(remote ? { remote } : {}) });
+}
+
+/** Starts a sign-in that adds one more way to the computer's account (it must be signed in): same code, same page. */
+export function startAddMethod(server: StoredServer): Promise<LoginStart> {
+  return signInRequest<LoginStart>(server, { op: "login_start", link: true });
+}
+
+/** The computer's account and its ways to sign in. */
+export function getMewlaAccount(server: StoredServer): Promise<MewlaAccount> {
+  return friendsAction<MewlaAccount>(server, { op: "account" });
+}
+
+/** Takes one way off the account; the account keeps at least one. */
+export function removeAccountMethod(server: StoredServer, method: AccountMethod): Promise<MewlaAccount> {
+  return friendsAction<MewlaAccount>(server, { op: "account_method_remove", sign_in_method: method.method, ...(method.subject ? { subject: method.subject } : {}) });
 }
 
 /** One ask whether the person approved: an ask that got no answer says which way it went unanswered. */

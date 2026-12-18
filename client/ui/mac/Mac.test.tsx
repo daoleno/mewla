@@ -369,7 +369,7 @@ describe("Mewla for Mac", () => {
         "POST http://127.0.0.1:1/friends": (request: { body?: string | null }) => {
           const ask = JSON.parse(request.body ?? "{}") as Record<string, unknown>;
           asks.push(ask);
-          if (ask.op === "login_start") return json({ login_id: "L1", user_code: "K7QD-2MXP", verification_uri: "https://connect.mewla.ai/device", interval_seconds: 2, expires_at_ms: Date.now() + 900_000 });
+          if (ask.op === "login_start") return json({ login_id: "L1", user_code: "K7QD-2MXP", verification_uri: "https://connect.mewla.ai/device", verification_uri_complete: "https://connect.mewla.ai/device?user_code=K7QD-2MXP", interval_seconds: 2, expires_at_ms: Date.now() + 900_000, methods: ["google", "apple", "github", "email"] });
           signedIn = true;
           return json({ status: "done", account: "me" });
         },
@@ -379,7 +379,9 @@ describe("Mewla for Mac", () => {
     expect(app.shows("id:pair-phone-qr")).toBe(false);
     await app.press("id:pair-phone-sign-in");
     await app.waitFor("text:K7QD-2MXP", { timeout: 5_000 });
-    expect(app.shows("text:Enter it at connect.mewla.ai")).toBe(true);
+    // On a Mac, Sign in with Apple stands beside Google and GitHub.
+    expect(app.shows("id:pair-phone-code-apple")).toBe(true);
+    expect(app.shows("id:pair-phone-code-google")).toBe(true);
     await app.waitFor("id:pair-phone-qr", { timeout: 10_000 });
     expect(asks.map((ask) => [ask.op, ask.remote])).toEqual([["login_start", true], ["login_poll", true]]);
   }, 30_000);

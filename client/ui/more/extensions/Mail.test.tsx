@@ -96,6 +96,8 @@ describe("Mail", () => {
     await app.press("id:connect-mail");
     await app.waitFor("id:mail-sign-in-code");
     expect(app.texts()).toContain("WXYZ");
+    // A computer or service that names no ways: one button opens its page.
+    expect(app.texts()).toContain("Open sign-in page");
     await app.waitFor("id:mail-none", { timeout: 5000 });
     expect(ops).toContain("login_start");
     expect(c.asked.filter((r) => r.action === "add").length).toBe(3); // the row's, the page's, then the one after sign-in

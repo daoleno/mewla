@@ -9,6 +9,7 @@ import type { MorePage } from "../../routes";
 import { FakeDaemon, testServer } from "../../testing/fakeDaemon";
 import { FriendsPageView } from "../FriendsPages";
 import { FriendsSettings } from "../FriendsSettings";
+import { MewlaAccountSection } from "../../settings/MewlaAccount";
 import type { FriendsPage } from "../routes";
 
 /**
@@ -30,7 +31,7 @@ const nav = createNavStack<MorePage>([params.page ?? { name: "friends" }]);
 mount(() => (
   <View class="flex-1 bg-background">
     <NavStack state={nav} style={{ flex: 1 }}>
-      {(route) => (route.name === "settings-friends" ? <FriendsSettings nav={nav} /> : route.name === "settings" ? <Text testID="settings">Settings</Text> : <FriendsPageView route={route as FriendsPage} nav={nav} />)}
+      {(route) => ((route.name as string) === "mewla-account" ? <View class="flex-1"><MewlaAccountSection server={fake.server} /></View> : route.name === "settings-friends" ? <FriendsSettings nav={nav} /> : route.name === "settings" ? <Text testID="settings">Settings</Text> : <FriendsPageView route={route as FriendsPage} nav={nav} />)}
     </NavStack>
   </View>
 ));

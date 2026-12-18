@@ -1,4 +1,4 @@
-import { cleanup, effect, Image, openUrl, signal, untracked, Text, View } from "nsh";
+import { cleanup, effect, Image, signal, untracked, Text, View } from "nsh";
 import { Button, Dialog } from "nsh/base";
 import { getFriendsStatus, pollComputerSignIn, startComputerSignIn, turnRemoteAccessOn, type LoginStart } from "../../core/friends/requests";
 import { signInComputer } from "../../core/friends/signIn";
@@ -9,6 +9,7 @@ import { Spinner } from "../kit/wait";
 import mark from "./assets/mark.png";
 import { daemonPairing, joinLocalDaemon, localProblem, setMacLAN, shareLink, showMainWindow, thisMacServer, type DaemonPairing } from "./local";
 import { writeClipboard } from "../kit/clipboard";
+import { SignInPanel } from "../more/friends/SignInPanel";
 
 /** Pair a phone (DESIGN-MAC.md §2.4, `w-pair`): a 440 dialog over the window, radius 22, padding 20. */
 export const pairPhoneOpen = signal(false);
@@ -47,7 +48,6 @@ function left(expires: string, now: number): string {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The sign-in page's host ("connect.mewla.ai"), where the code is entered. */
-const pageHost = (uri: string) => uri.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
 
 const macButton = "h-[30px] flex-row items-center justify-center gap-1.5 rounded-lg px-3 hover:opacity-80 active:opacity-70 disabled:opacity-40";
 
@@ -165,10 +165,10 @@ function PairPhone() {
       if (alive) changing.set(false);
     }
   };
-  const openSignInPage = () => {
-    const start = untracked(signIn);
-    const url = start?.verification_uri_complete || start?.verification_uri;
-    if (url) void openUrl(url).catch(() => {});
+  const cancelSignIn = () => {
+    turn++;
+    signIn.set(null);
+    signingIn.set(false);
   };
   const allowLAN = async () => {
     if (changing()) return;
@@ -224,13 +224,7 @@ function PairPhone() {
           <Text class="text-mac-row font-semibold text-background">{signingIn() ? "Signing in…" : "Sign in to reach this Mac anywhere"}</Text>
         </Button>
       </If>}>
-        <View selectable>
-          <Text testID="pair-phone-code" class="font-mono text-display font-semibold tracking-widest select-text" accessibilityLabel={`Code ${(signIn()?.user_code ?? "").split("").join(" ")}`}>{signIn()?.user_code ?? ""}</Text>
-        </View>
-        <Text class="text-mac-row text-muted-foreground">{`Enter it at ${pageHost(signIn()?.verification_uri ?? "")}`}</Text>
-        <Button testID="pair-phone-open-sign-in" onPress={openSignInPage} class={`${macButton} bg-foreground`}>
-          <Text class="text-mac-row font-semibold text-background">Open sign-in page</Text>
-        </Button>
+        <SignInPanel start={signIn()!} onCancel={cancelSignIn} testID="pair-phone-code" />
       </If>
       <If when={problem()}>{(text) => <Text testID="pair-phone-problem" class="text-sub text-muted-foreground">{text()}</Text>}</If>
     </View>

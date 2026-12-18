@@ -17,6 +17,7 @@ import type { PageNav } from "../routes";
 import { connection, current, resumeConnection, servers, switchTo, transportPath } from "../../session";
 import { linkPathText } from "../../../core/link/directAddresses";
 import { openPermissions } from "../../permissions/jump";
+import { MewlaAccountSection } from "./MewlaAccount";
 import {
   apartNames,
   checks,
@@ -253,6 +254,8 @@ export function Computer(props: { id: string; nav: PageNav; onPair: () => void }
           <If when={reachable() && update()?.version}><Section>
               <Row title="Mewla" value={`Version ${update()!.version}`} accessibilityLabel={`Mewla on this computer, Version ${update()!.version}`} />
             </Section></If>
+
+          <If when={isCurrent() && connection() === "connected" ? server() : null}>{(s) => <MewlaAccountSection server={s()} />}</If>
 
           <If when={rules() !== null}><Section title="Rules" footer={notes().rules || (sessionLabel(rulesBy()?.by) ? `Written by ${sessionLabel(rulesBy()?.by)} ${rulesBy()?.at ? formatFullDateTime(rulesBy()!.at!) : ""}`.trim() : undefined)}>
               <Field testID="computer-rules" accessibilityLabel="Rules for agents on this computer" multiline value={rulesTyped()} placeholder="Ask before using the screen while I'm in a call."

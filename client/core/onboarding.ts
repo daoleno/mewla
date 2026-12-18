@@ -10,7 +10,7 @@ export const WELCOME_LEDE = "Tell Brain the goal. It leads a team of agents on y
 export const INSTALL_COMMAND = "curl -fsSL https://mewla.ai/install.sh | sh";
 export const INSTALL_NOTE = "Checksum-verified · no sudo · anonymous usage counts (opt out)";
 export const START_COMMAND = "mewla";
-export const START_NOTE = "Pick 1 and sign in with GitHub.";
+export const START_NOTE = "Pick 1 and sign in with Google, Apple, GitHub or email.";
 export const OTHER_WAYS_URL = "https://mewla.ai/docs/connect-and-pair/#choose-an-address";
 
 /** The step Back returns to, or null when Back should leave the screen. */
