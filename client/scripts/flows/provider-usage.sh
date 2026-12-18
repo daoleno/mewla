@@ -67,9 +67,14 @@ gateway=$(ctl '{"type":"provider_list"}' | field providers.gateway.address)
 running=$(ctl '{"type":"provider_list"}' | field providers.gateway.running)
 # A gateway that could not listen (its saved port taken by another daemon) cannot carry the requests.
 [[ "$running" == "True" && -n "$gateway" ]] || { echo "the daemon's gateway is not running (address '${gateway}'); see its log" >&2; exit 1; }
+# The gateway answers 403 to a request without the machine's token (12-18): a hand-made request carries it, as Claude Code's
+# own config does (the state directory is the control socket's grandparent).
+token_file="$(dirname "$(dirname "$sock")")/codex-gateway/gateway-token"
+token=""
+[[ ! -s "$token_file" ]] || token="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["token"])' "$token_file")"
 ask() {
   curl -s -o /dev/null -w '%{http_code}\n' -X POST "http://$gateway/v1/messages" -H 'content-type: application/json' \
-    -H 'anthropic-version: 2023-06-01' -H 'x-api-key: placeholder' \
+    -H 'anthropic-version: 2023-06-01' -H 'x-api-key: placeholder' ${token:+-H "X-Mewla-Gateway-Token: $token"} \
     -d '{"model":"lane-model","max_tokens":20,"messages":[{"role":"user","content":"ping"}]}'
 }
 echo "answered $(ask), failed $(ask) (gateway $gateway)"
