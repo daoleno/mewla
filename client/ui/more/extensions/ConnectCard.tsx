@@ -1,9 +1,11 @@
-import { announce, Clipboard, computed, openUrl, platform, signal, Text, untracked, View } from "nsh";
+import { googleCallback, googleClientJSON, googleSession, type GoogleSession } from "../../../core/extensions/googleSignIn";
+import { PasteField, pasteText } from "./PasteField";
+import { announce, computed, openUrl, platform, signal, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh";
 import { accessControl, connectsWithForm, signInAddressFromText } from "../../../core/extensions/pluginConnectionsModel";
 import { pluginJobs } from "../../../core/extensions/pluginOnboarding";
 import { color, type ColorName } from "../../kit/colors";
-import { Field, Spinner } from "../../kit/kit";
+import { Spinner } from "../../kit/kit";
 import { Icon, type IconName } from "../../kit/Icon";
 import { RowTile } from "../../kit/RowTile";
 import type { PageNav } from "../routes";
@@ -72,21 +74,22 @@ export function ConnectCard(props: { nav: PageNav }) {
       if (f?.installing && f.status === "waiting") return { key: `installing:${f.id}`, render: () => <Card busy title={`Installing ${serviceName} CLI`} onClose={cancel} /> };
       if (f?.code_required && (s.phase === "waiting" || s.phase === "verifying")) {
         // Tailscale and Google Workspace: an OAuth client made in the service's console, pasted here; the computer says how.
-        const secret = f.integration === "tailscale" || !!f.setup_required;
-        const noun = f.setup_required ? "client ID and secret" : secret ? "client secret" : "code";
+        const setup = f.integration === "gws" && f.setup_required;
+        const secret = f.integration === "tailscale" || setup;
+        const noun = setup ? "client ID and secret" : secret ? "client secret" : "code";
         return {
           key: `code:${f.id}:${noun}`,
           render: () => {
             // The console's steps are the computer's words, a paragraph: behind Steps, for whoever needs them.
             const steps = signal(false);
             return (
-              <Card service={service} title={secret ? `Paste the ${noun}` : `Paste the code from ${serviceName}`} onClose={cancel}>
+              <Card service={service} title={setup ? "Create a Google client" : secret ? `Paste the ${noun}` : `Paste the code from ${serviceName}`} onClose={cancel}>
                 <View class="flex-row flex-wrap gap-2">
-                  <If when={f.authorization_url}>{openButton("open-again", false, secret ? "Open console" : `Open ${serviceName}`)}</If>
+                  <If when={f.authorization_url}>{openButton("open-again", false, setup ? "Open Google Cloud" : secret ? "Open console" : `Open ${serviceName}`)}</If>
                   <If when={secret && flowState().flow?.flow.message}><GhostAction testID="sign-in-steps" icon="help" label="Steps" accessibilityLabel={steps() ? "Hide the steps" : "Show the steps"} onPress={() => steps.set(!steps())} /></If>
                 </View>
                 <If when={steps()}><View selectable><Text testID="sign-in-steps-text" class="text-sub text-muted-foreground">{flowState().flow?.flow.message ?? ""}</Text></View></If>
-                <PasteEntry kind="code" noun={noun} label={noun === "code" ? `Code from ${serviceName}` : noun.charAt(0).toUpperCase() + noun.slice(1)} onSubmit={submit} />
+                <If when={setup} else={<PasteEntry kind="code" noun={noun} label={noun === "code" ? `Code from ${serviceName}` : noun.charAt(0).toUpperCase() + noun.slice(1)} onSubmit={submit} />}><GoogleClientEntry onSubmit={submit} /></If>
               </Card>
             );
           },
@@ -105,6 +108,27 @@ export function ConnectCard(props: { nav: PageNav }) {
       }
       if (s.phase === "opening") return { key: `opening:${serviceName}`, render: () => <Card busy title={`Opening ${serviceName}`} /> };
       if ((s.phase === "waiting" || s.phase === "verifying") && f?.address_required) {
+        if (f.integration === "gws") {
+          const automatic = flow().googleAutomatic;
+          const session = googleSession(f.id, f.authorization_url ?? "");
+          return {
+            key: `google:${f.id}:${automatic}:${session?.port}`,
+            render: () => {
+              const showLink = signal(false);
+              return (
+                <Card service={service} title="Sign in with Google" onClose={cancel}>
+                  {openButton("open-again", verifying(), "Open Google sign-in")}
+                  <If when={!automatic && !flowState().blocked}>
+                    <If when={showLink()} else={<GhostAction testID="google-help" label="Page didn’t load?" icon="help" onPress={() => showLink.set(true)} />}>
+                      <Text class="text-sub text-muted-foreground">After you sign in, if the page won’t load, copy the full link from the browser’s address bar.</Text>
+                      <PasteEntry kind="address" noun="link" google={session} label="Paste the link Google opened" onSubmit={submit} />
+                    </If>
+                  </If>
+                </Card>
+              );
+            },
+          };
+        }
         return {
           key: `address:${f.id}`,
           render: () => (
@@ -231,19 +255,69 @@ function Card(props: { title: string; detail?: string; service?: string | null; 
 
 export { Action };
 
-/**
- * What the person pastes back: the address a sign-in ended on, or a CLI code or
- * client. Sent only on Continue, once; a refusal keeps the text and says why.
- */
-function PasteEntry(props: { kind: "address" | "code"; noun: string; label: string; onSubmit: (text: string) => Promise<void> }) {
+function EntryError(props: { message: string }) {
+  return <If when={props.message}><Text testID="sign-in-error" role="alert" class="text-sub" style={{ color: color("sealInk") }}>{props.message}</Text></If>;
+}
+
+function GoogleClientEntry(props: { onSubmit: (text: string) => Promise<void> }) {
+  const id = signal("");
+  const secret = signal("");
+  const error = signal("");
+  const busy = signal(false);
+  let project = "";
+  const change = (field: "id" | "secret" | "json", value: string) => {
+    if (busy()) return;
+    error.set("");
+    if (field === "json" || value.includes("{")) {
+      try {
+        // A native paste inserts at the caret, possibly inside an existing credential.
+        const client = googleClientJSON(field === "json" ? value : value.slice(value.indexOf("{"), value.lastIndexOf("}") + 1));
+        id.set(client.id);
+        secret.set(client.secret);
+        project = client.project;
+      } catch (failure) {
+        error.set((failure as Error).message);
+      }
+    } else if (field === "id") {
+      id.set(value);
+      project = "";
+    } else secret.set(value);
+  };
+  const ready = () => !!id().trim() && !!secret().trim();
+  const submit = async () => {
+    if (busy() || !ready()) return;
+    busy.set(true);
+    error.set("");
+    try {
+      await props.onSubmit(JSON.stringify({ installed: { client_id: id().trim(), client_secret: secret().trim(), project_id: project } }));
+    } catch (failure) {
+      error.set(failure instanceof Error ? failure.message : "Check the client ID and secret.");
+    } finally { busy.set(false); }
+  };
+  return (
+    <View class="gap-2">
+      <View class="-mx-4">
+        <PasteField testID="google-client-id" label="Client ID" placeholder="…apps.googleusercontent.com" value={id()} disabled={busy()} onChange={(v) => change("id", v)} onSubmit={() => void submit()} />
+        <PasteField testID="google-client-secret" label="Client secret" placeholder="GOCSPX-…" masked value={secret()} disabled={busy()} onChange={(v) => change("secret", v)} onSubmit={() => void submit()} />
+      </View>
+      <GhostAction testID="google-client-json" label="Paste downloaded JSON" icon="clipboard" disabled={busy()} onPress={() => void pasteText((v) => change("json", v), (message) => error.set(message))} />
+      <EntryError message={error()} />
+      <Action filled testID="sign-in-code-continue" label="Sign in with Google" busy={busy()} disabled={!ready()} onPress={() => void submit()} />
+    </View>
+  );
+}
+
+function PasteEntry(props: { kind: "address" | "code"; google?: GoogleSession | null; noun: string; label: string; onSubmit: (text: string) => Promise<void> }) {
   const text = signal("");
   const error = signal("");
   const busy = signal(false);
+  const address = props.kind === "address";
+  const google = props.google !== undefined;
   const submit = async () => {
     if (busy()) return;
-    const value = props.kind === "address" ? signInAddressFromText(text()) : text().trim();
+    const value = google ? props.google && googleCallback(props.google, text()) : address ? signInAddressFromText(text()) : text().trim();
     if (!value) {
-      if (props.kind === "address") error.set("Paste the whole address, even if the page didn't load.");
+      if (address) error.set(google ? "Copy the full localhost link from this Google sign-in, including ?code=…" : "Paste the whole address, even if the page didn’t load.");
       return;
     }
     busy.set(true);
@@ -251,39 +325,26 @@ function PasteEntry(props: { kind: "address" | "code"; noun: string; label: stri
     try {
       await props.onSubmit(value);
     } catch (failure) {
-      error.set(failure instanceof Error ? failure.message : `Couldn't send the ${props.noun}. Try again.`);
-    } finally {
-      busy.set(false);
-    }
-  };
-  const paste = async () => {
-    try {
-      const pasted = await Clipboard.readText();
-      if (pasted.trim()) {
-        text.set(pasted);
-        error.set("");
-      } else error.set(`Nothing to paste. Copy the ${props.noun} first, or paste into the field.`);
-    } catch {
-      error.set(`Paste into the field.`);
-    }
+      error.set(failure instanceof Error ? failure.message : `Couldn’t send the ${props.noun}. Try again.`);
+    } finally { busy.set(false); }
   };
   return (
     <View class="-mx-4 -my-3 gap-2">
-      <Field
-        accessibilityLabel={props.kind === "address" ? "Address the sign-in ended on" : props.label}
-        testID={props.kind === "address" ? "sign-in-address" : "sign-in-code"}
-        value={text()}
-        mono
-        multiline={props.kind === "code"}
-        keyboardType={props.kind === "address" ? "url" : "default"}
-        placeholder={props.kind === "address" ? "http://…" : props.label}
-        onChange={(value) => { text.set(value); error.set(""); }}
-        onSubmit={() => void submit()}
-        trailing={<IconAction testID="sign-in-paste" icon="clipboard" label={`Paste ${props.noun}`} disabled={busy()} onPress={() => void paste()} />}
-      />
+      <PasteField testID={address ? "sign-in-address" : "sign-in-code"} pasteID="sign-in-paste"
+        label={google ? props.label : undefined} accessibilityLabel={props.label} value={text()}
+        disabled={busy()} keyboardType={address ? "url" : undefined}
+        placeholder={google ? "http://localhost:…/?code=…" : address ? "http://…" : props.label}
+        onChange={(value) => {
+          // A paste arrives all at once. Do not submit a partial code as the person types.
+          const pasted = value.length > text().length + 1 || value.startsWith("http://") && !value.startsWith(text());
+          text.set(value);
+          error.set("");
+          if (google && pasted && value.trim()) void submit();
+        }}
+        onSubmit={() => void submit()} />
       <View class="gap-2 px-4 pb-3">
-        <If when={error()}><Text testID="sign-in-error" role="alert" class="text-sub" style={{ color: color("sealInk") }}>{error()}</Text></If>
-        <Action filled testID={props.kind === "address" ? "sign-in-address-continue" : "sign-in-code-continue"} label="Continue" busy={busy()} disabled={!text().trim()} onPress={() => void submit()} />
+        <EntryError message={error()} />
+        <If when={!google || !!error()}><Action filled testID={address ? "sign-in-address-continue" : "sign-in-code-continue"} label={google ? "Try again" : "Continue"} busy={busy()} disabled={!text().trim()} onPress={() => void submit()} /></If>
       </View>
     </View>
   );
@@ -306,8 +367,8 @@ function AwsPortalEntry(props: { reason?: string; onClose: () => void }) {
   return (
     <Card service="aws" testID="aws-portal-card" title="Your AWS access portal" detail={props.reason} onClose={props.onClose}>
       <View class="-mx-4 -my-3 gap-2">
-        <Field testID="aws-portal-url" label="Access portal URL" accessibilityLabel="AWS access portal URL" placeholder="https://d-1234567890.awsapps.com/start" keyboardType="url" mono value={portal()} onChange={(value) => portal.set(value)} onSubmit={go} />
-        <If when={regionless()}><Field testID="aws-portal-region" label="Region" accessibilityLabel="AWS access portal Region" placeholder="us-east-1" mono value={region()} onChange={(value) => region.set(value)} onSubmit={go} /></If>
+        <PasteField testID="aws-portal-url" label="Access portal URL" accessibilityLabel="AWS access portal URL" placeholder="https://d-1234567890.awsapps.com/start" keyboardType="url" value={portal()} onChange={(value) => portal.set(value)} onSubmit={go} />
+        <If when={regionless()}><PasteField testID="aws-portal-region" label="Region" accessibilityLabel="AWS access portal Region" placeholder="us-east-1" value={region()} onChange={(value) => region.set(value)} onSubmit={go} /></If>
         <View class="gap-2 px-4 pb-3">
           <Action filled testID="aws-portal-continue" label="Continue" busy={busy()} disabled={!portal().trim() || busy()} onPress={go} />
           <View class="items-center"><GhostAction testID="aws-login-instead" icon="person-circle" label="No access portal" accessibilityLabel="Sign in to an AWS account without IAM Identity Center" disabled={busy()} onPress={() => void plugins()?.addAWS({ awsLogin: true })} /></View>

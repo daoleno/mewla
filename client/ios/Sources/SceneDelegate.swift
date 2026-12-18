@@ -42,6 +42,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     app.onError = { NSLog("Mewla: %@", $0); CrashLog.js($0) }
     CrashLog.register(app)
     ScanHost.register(app)
+    GoogleSignInHost.register(app)
     LinkTransportHost.register(app)
     app.register(component: "mewla.qrScanner") { QrScanner($0) }
     app.register(component: "mewla.terminal") { TerminalComponent($0) }
@@ -64,7 +65,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       ] as [String: Any]
     }
     _ = FilesHost(app)
-    app.params = ["deviceName": UIDevice.current.name]
+    app.params = ["deviceName": UIDevice.current.name, "googleLoopback": true]
 
     let window = UIWindow(windowScene: scene)
     window.rootViewController = HostController(app: app)

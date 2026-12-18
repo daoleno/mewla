@@ -268,6 +268,7 @@ dependencies {
   debugImplementation(files("$nshHome/embed/android/nsh-dev.aar"))
   releaseImplementation(files("$nshHome/embed/android/nsh.aar"))
   implementation("androidx.activity:activity:1.8.2")
+  implementation("androidx.browser:browser:1.9.0")
   implementation("androidx.core:core-ktx:1.17.0")
   implementation("androidx.camera:camera-camera2:1.6.0")
   implementation("androidx.camera:camera-lifecycle:1.6.0")

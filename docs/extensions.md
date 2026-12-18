@@ -304,9 +304,24 @@ First connect:
    client that only your Google account can use, with no review and no
    unverified-app screen. Open it as the Google account you will sign in with
    (another account is refused), tick the agreement, press **Continue**, and
-   paste the client ID and secret (or the downloaded JSON) into Mewla.
-3. Sign in with Google. If the browser is on another device it ends on a
-   `http://localhost:…` page that does not load: paste that address into Mewla.
+   return to Mewla. Paste **Client ID** and **Client secret** separately, or
+   use **Paste downloaded JSON**. Pasting the JSON into either field fills both.
+3. Tap **Sign in with Google** and approve access in the system browser.
+   On Android and iOS the app receives the result automatically. On the
+   computer running Mewla, `gws` receives it directly. Wait for **Google
+   Workspace connected**.
+4. If you use a browser on another device or an older app, the last page
+   may fail to load. Copy the entire `http://localhost:…/?code=…` link from
+   the address bar. In Mewla, tap **Page didn’t load?** and paste the link.
+   Mewla checks it and continues automatically. Treat this link like a password.
+
+The phone briefly listens only on its own loopback addresses, on the port
+chosen by `gws`. It checks a random value unique to this sign-in and sends
+the code and granted scopes over the existing connection to your paired
+computer. No hosted OAuth callback receives the code. If you use Mewla
+Relay it forwards encrypted traffic it cannot read. On a direct plain HTTP
+connection use a trusted network. Only `gws` exchanges the code with Google
+and saves the tokens on your computer.
 
 Later sign-ins skip step 2. **Sign out** runs `gws auth logout`.
 

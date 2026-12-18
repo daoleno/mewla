@@ -450,10 +450,11 @@ describe("a sign-in card says what to do in one line", () => {
     const c = computer({ name: "extensions-service", id: "gws" }, (request) => (request.action === "list" ? { catalog: gwsCatalog, accounts: [] } : { flow: setup }));
     const app = await open(HARNESS, c.options);
     await app.press("id:service-connect");
-    await app.waitFor("text:Paste the client ID and secret");
+    await app.waitFor("text:Create a Google client");
     expect(app.texts()).not.toContain(setup.message);
-    expect(app.shows("id:sign-in-code")).toBe(true);
-    expect(app.texts()).toContain("Open console");
+    expect(app.shows("id:google-client-id")).toBe(true);
+    expect(app.shows("id:google-client-secret")).toBe(true);
+    expect(app.texts()).toContain("Open Google Cloud");
     await app.press("id:sign-in-steps");
     await app.waitFor(`text:${setup.message}`);
     // × stops the sign-in.
@@ -632,6 +633,13 @@ describe("AWS accounts last as long as the organization allows (owner 11-17: AWS
     await app.waitFor("id:aws-login-instead");
     await app.press("id:aws-login-instead");
     await app.waitFor("id:sign-in-code");
+    const before = app.layout("id:sign-in-code")!;
+    const long = "example-".repeat(120);
+    await app.paste("id:sign-in-code", { text: long });
+    expect(app.value("id:sign-in-code")).toBe(long);
+    expect(before.height).toBe(48);
+    expect(app.layout("id:sign-in-code")!.height).toBe(before.height);
+    expect(app.layout("id:sign-in-code")!.width).toBe(before.width);
     expect(c.asked.filter((r) => r.action === "connect_start").at(-1)?.input).toEqual({ integration: "aws", aws_login: true });
   });
 
@@ -686,5 +694,84 @@ describe("AWS accounts last as long as the organization allows (owner 11-17: AWS
     expect(c.asked.find((r) => r.action === "cloud_session_length")).toEqual({ action: "cloud_session_length", id: "aws:prod", seconds: 7776000 });
     await app.waitFor("text:90 days");
     await app.waitUntil(() => app.texts().some((text) => text.includes("Ends in 89d")));
+  });
+});
+
+describe("Google Workspace from client creation to connection", () => {
+  const id = "123456789012-example.apps.googleusercontent.com";
+  const secret = "example-secret";
+  const downloaded = JSON.stringify({ installed: { client_id: id, client_secret: secret, project_id: "example-project" } }, null, 2);
+  const setup = { id: "w1", integration: "gws", status: "waiting", authorization_url: "https://console.cloud.google.com/auth/overview/personal", code_required: true, setup_required: true, expires: expires() };
+  const google = { ...setup, code_required: false, setup_required: false, address_required: true, authorization_url: "https://accounts.google.com/o/oauth2/auth?client_id=example&response_type=code&redirect_uri=http://localhost:42503" };
+  const callback = "http://localhost:42503/?code=4%2Fexample-code";
+  function workspace() {
+    let signingIn = false;
+    return computer({ name: "extensions" }, (r) => {
+      if (r.action === "list") return { catalog: [{ id: "gws", name: "Google Workspace", available: true }], accounts: [] };
+      if (r.action === "connect_finish") {
+        if (signingIn) return { flow: { ...google, status: "connected" }, account: { ...notionAccount, integration: "gws", name: "Workspace" } };
+        signingIn = true;
+      }
+      return { flow: signingIn ? google : setup };
+    });
+  }
+  for (const os of ["android", "ios"] as const) {
+    test(`${os} opens Google automatically and submits only the matching phone return, with no paste step`, async () => {
+      const c = workspace();
+      const app = await open(HARNESS, { platform: os, clipboard: id, host: {
+        params: { ...c.options.host.params, googleLoopback: true },
+        handlers: { ...c.options.host.handlers, "app.googleSignIn": () => callback + "&state=phone-only" },
+      } });
+      await app.press("id:connect-gws");
+      await app.waitFor("id:google-client-id");
+      expect(app.openedUrls()).toEqual([setup.authorization_url]);
+      await app.press("id:google-client-id-paste");
+      expect(app.enabled("id:sign-in-code-continue")).toBe(false);
+      await app.paste("id:google-client-secret", { text: secret });
+      await app.press("id:sign-in-code-continue");
+      await app.waitFor("text:Google Workspace connected");
+      expect(app.shows("id:sign-in-address")).toBe(false);
+      expect(c.asked.filter((r) => r.action === "connect_finish").map((r) => r.callback)).toEqual([
+        JSON.stringify({ installed: { client_id: id, client_secret: secret, project_id: "" } }), callback,
+      ]);
+    });
+  }
+  test("downloaded JSON fills either field or the JSON button and preserves project_id on a local Mac", async () => {
+    const c = workspace();
+    const app = await open(HARNESS, { platform: "macos", clipboard: downloaded, host: {
+      ...c.options.host, params: { ...c.options.host.params, server: { url: "ws://127.0.0.1:9877/ws" } },
+    } });
+    await app.press("id:connect-gws");
+    await app.waitFor("id:google-client-id");
+    await app.paste("id:google-client-secret", { text: '{"web":{}}' });
+    await app.waitFor("id:sign-in-error");
+    await app.press("id:google-client-json");
+    expect(app.value("id:google-client-id")).toBe(id);
+    expect(app.value("id:google-client-secret")).toBe(secret);
+    for (const field of ["id", "secret"]) {
+      await app.paste("id:google-client-" + field, { text: downloaded.replace("example-secret", "from-" + field) });
+      expect(app.value("id:google-client-secret")).toBe("from-" + field);
+    }
+    await app.press("id:sign-in-code-continue");
+    await app.waitFor("id:open-again");
+    expect(app.openedUrls()).toEqual([setup.authorization_url, google.authorization_url]);
+    expect(app.shows("id:sign-in-address")).toBe(false);
+    expect(app.shows("id:google-help")).toBe(false);
+    expect(JSON.parse(c.asked.find((r) => r.action === "connect_finish")!.callback as string).installed.project_id).toBe("example-project");
+  });
+  test("remote browser offers help only after sign-in, rejects a stale link and continues immediately on paste", async () => {
+    const c = workspace();
+    const app = await open(HARNESS, { ...c.options, platform: "web", clipboard: callback });
+    await app.press("id:connect-gws");
+    await app.paste("id:google-client-id", { text: downloaded });
+    await app.press("id:sign-in-code-continue");
+    await app.waitFor("id:google-help");
+    expect(app.shows("id:sign-in-address")).toBe(false);
+    await app.press("id:google-help");
+    await app.paste("id:sign-in-address", { text: callback.replace("42503", "12345") });
+    await app.waitFor("id:sign-in-error");
+    expect(c.asked.filter((r) => r.action === "connect_finish").length).toBe(1);
+    await app.press("id:sign-in-paste");
+    await app.waitFor("text:Google Workspace connected");
   });
 });

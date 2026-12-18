@@ -1,3 +1,4 @@
+import { PasteField } from "./PasteField";
 import { cleanup, computed, openUrl, platform, signal, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh";
 import { accountRow, openAccountId } from "../../../core/extensions/accountListModel";
@@ -445,14 +446,14 @@ function CustomServiceForm(props: { plugin: PluginIntegration; again: boolean })
         </View>}><View>
           <Section title="Service">
             <Field label="Name" accessibilityLabel="Service name" testID="custom-name" placeholder={props.plugin.name} value={name()} onChange={(value) => name.set(value)} />
-            <Field label="Endpoint" accessibilityLabel="Service endpoint" testID="custom-endpoint" placeholder="https://service.example.com/mcp" keyboardType="url" value={endpoint()} onChange={(value) => endpoint.set(value)} />
+            <PasteField label="Endpoint" accessibilityLabel="Service endpoint" testID="custom-endpoint" placeholder="https://service.example.com/mcp" keyboardType="url" value={endpoint()} onChange={(value) => endpoint.set(value)} />
           </Section>
           <Section title="Authorization">
             <If when={props.plugin.id === "mcp"}><SwitchRow testID="custom-browser" title="Sign in with browser" checked={browser()} onChange={(on) => browser.set(on)} /></If>
-            <If when={!browser()}><Field label="Token" accessibilityLabel="Service token" testID="custom-token" placeholder="Optional for public services" masked value={token()} onChange={(value) => token.set(value)} /></If>
+            <If when={!browser()}><PasteField label="Token" accessibilityLabel="Service token" testID="custom-token" placeholder="Optional for public services" masked value={token()} onChange={(value) => token.set(value)} /></If>
           </Section>
           <If when={props.plugin.id === "openapi"}><Section title="OpenAPI document">
-              <Field label="OpenAPI 3 JSON" accessibilityLabel="OpenAPI document" testID="custom-spec" placeholder="Paste the JSON document" multiline mono value={spec()} onChange={(value) => spec.set(value)} />
+              <PasteField label="OpenAPI 3 JSON" accessibilityLabel="OpenAPI document" testID="custom-spec" placeholder="Paste the JSON document" value={spec()} onChange={(value) => spec.set(value)} />
             </Section></If>
           <Section title="Network">
             <SwitchRow title="Allow a private network" checked={trust()} onChange={(on) => trust.set(on)} />
@@ -491,7 +492,7 @@ function HyperliquidForm(props: { plugin: PluginIntegration; keyed: boolean }) {
     <View>
       <If when={!open()} else={<View>
           <Section title="Trading" footer={`The key stays on ${serverDisplayName(daemonName())}.`}>
-            <Field label="API wallet key" accessibilityLabel="Hyperliquid API wallet key" placeholder="0x…" masked value={key()} onChange={(value) => key.set(value)} />
+            <PasteField label="API wallet key" testID="hyperliquid-key" accessibilityLabel="Hyperliquid API wallet key" placeholder="0x…" masked value={key()} onChange={(value) => key.set(value)} />
           </Section>
           <View class="mt-4 gap-2">
             <Action filled label="Add key" busy={connectingService() === props.plugin.id} disabled={!key().trim()} onPress={() => void connect()} />

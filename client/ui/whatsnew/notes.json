@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.4.91",
+      "date": "2026-12-18",
+      "highlights": [],
+      "fixes": [
+        "Work cards open links and paths in one tap. Project chips stay where you swiped them.",
+        "Google sign-in returns to the phone app automatically. Slack shows names instead of IDs.",
+        "Videos keep their shape, and pictures appear more smoothly on Android."
+      ]
+    },
+    {
       "version": "0.4.90",
       "date": "2026-12-17",
       "highlights": [],

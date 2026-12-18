@@ -73,12 +73,14 @@ describe("Extensions keeps what is being typed through the computer's news", () 
       const app = await open(HARNESS, { ...c.options, clock: {} });
       await app.waitFor(page.name === "extensions" ? "id:connect-gws" : "id:service-connect");
       await app.press(page.name === "extensions" ? "id:connect-gws" : "id:service-connect");
-      await app.waitFor("id:sign-in-code");
-      await app.paste("id:sign-in-code", { text: "1234-abcd.apps.googleusercontent.com" });
-      expect(app.value("id:sign-in-code")).toBe("1234-abcd.apps.googleusercontent.com");
+      await app.waitFor("id:google-client-id");
+      await app.paste("id:google-client-id", { text: "1234-abcd.apps.googleusercontent.com" });
+      expect(app.value("id:google-client-id")).toBe("1234-abcd.apps.googleusercontent.com");
+      await app.paste("id:google-client-secret", { text: "example-client-secret" });
       await news(app);
+      expect(app.value("id:google-client-secret")).toBe("example-client-secret");
       expect(c.asked.filter((r) => r.action === "connect_status").length).toBeGreaterThan(0);
-      expect(app.value("id:sign-in-code")).toBe("1234-abcd.apps.googleusercontent.com");
+      expect(app.value("id:google-client-id")).toBe("1234-abcd.apps.googleusercontent.com");
       expect(app.enabled("id:sign-in-code-continue")).toBe(true);
     }, 30_000);
   }
@@ -137,8 +139,9 @@ describe("Extensions' buttons take a tap that spans the computer's news", () => 
     const app = await open(HARNESS, c.options);
     await app.waitFor("id:connect-gws");
     await app.press("id:connect-gws");
-    await app.waitFor("id:sign-in-code");
-    await app.paste("id:sign-in-code", { text: "1234-abcd.apps.googleusercontent.com" });
+    await app.waitFor("id:google-client-id");
+    await app.paste("id:google-client-id", { text: "1234-abcd.apps.googleusercontent.com" });
+    await app.paste("id:google-client-secret", { text: "example-client-secret" });
     await tapAcrossNews(app, "id:sign-in-code-continue");
     await app.waitUntil(() => c.asked.some((r) => r.action === "connect_finish"));
   }, 20_000);

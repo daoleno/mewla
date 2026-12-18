@@ -595,6 +595,7 @@ export function Field(props: {
   masked?: boolean;
   mono?: boolean;
   multiline?: boolean;
+  fixed?: boolean;
   keyboardType?: "default" | "url" | "email-address" | "number-pad";
   testID?: string;
   /** What a screen reader says when there is no visible label. */
@@ -619,7 +620,7 @@ export function Field(props: {
         <Input
           testID={props.testID}
           accessibilityLabel={props.accessibilityLabel ?? props.label}
-          class={props.mono ? "min-h-[48px] flex-1 py-3 font-mono text-code" : "min-h-[48px] flex-1 py-3 text-body"}
+          class={props.fixed ? "h-[48px] min-w-0 flex-1 font-mono text-code" : props.mono ? "min-h-[48px] flex-1 py-3 font-mono text-code" : "min-h-[48px] flex-1 py-3 text-body"}
           value={props.value}
           placeholder={props.placeholder}
           masked={props.masked}

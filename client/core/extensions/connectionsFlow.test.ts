@@ -439,3 +439,43 @@ describe("AWS accounts from IAM Identity Center", () => {
     expect(h.asked).toEqual([{ action: "cloud_session_length", id: "aws-cli-1", seconds: 7776000 }]);
   });
 });
+
+describe("Google system browser", () => {
+  const login = oauth({ integration: "gws", address_required: true, authorization_url: "https://accounts.google.com/o/oauth2/auth?redirect_uri=http%3A%2F%2Flocalhost%3A42503&client_id=example&response_type=code" });
+  const callback = "http://localhost:42503/?code=4%2Ftest-only&state=phone-only&scope=email";
+  test("waits for a late CLI link, retries after reconnect, never stores the return", async () => {
+    let replies = 0;
+    const h = harness((request) => {
+      if (request.action === "connect_start") return { flow: { ...login, address_required: false, authorization_url: "" } };
+      if (request.action === "connect_finish") {
+        if (++replies === 1) throw new Error("disconnected");
+        return { flow: { ...login, address_required: false } };
+      }
+      return { flow: login };
+    });
+    let opened = 0;
+    h.deps.google = { open: async () => { opened++; return callback; }, stop: () => {} };
+    await h.flow.connect("gws");
+    expect(opened).toBe(0);
+    await h.flow.check();
+    await Bun.sleep(0);
+    expect(replies).toBe(1);
+    expect([...h.stored.values()].join("")).not.toContain("test-only");
+    await h.flow.check();
+    expect(replies).toBe(2);
+    expect(opened).toBe(1);
+    expect(h.asked.at(-1)?.callback).toBe("http://localhost:42503/?code=4%2Ftest-only&scope=email");
+  });
+  test("switching computers closes the listener and drops a late browser result", async () => {
+    const h = harness(() => ({ flow: login }));
+    const pending = Promise.withResolvers<string>();
+    const stopped: string[] = [];
+    h.deps.google = { open: () => pending.promise, stop: (id) => stopped.push(id) };
+    await h.flow.connect("gws");
+    h.flow.dispose();
+    pending.resolve(callback);
+    await Bun.sleep(0);
+    expect(stopped).toEqual([login.id]);
+    expect(h.asked.some((r) => r.action === "connect_finish")).toBe(false);
+  });
+});

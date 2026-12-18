@@ -1,3 +1,4 @@
+import { googleCallback, googleSession, type GoogleBrowser } from "./googleSignIn";
 import { accountSignInInput, connectsWithForm, enabledRequest, reconnectInput, reconnectsWithWrites, toolPolicyRequest, toolUpdatesRequest, withToolsAllowed, type AccountRecoveryAction } from "./pluginConnectionsModel";
 import type { ConnectionRequest, ConnectionResponse, PluginAccount, PluginIntegration } from "./connections";
 import { needsSignIn } from "./mail";
@@ -40,6 +41,7 @@ export interface FlowDeps {
    * returns on `mewla://plugins`.
    */
   web?: WebDeps;
+  google?: GoogleBrowser | "local";
 }
 
 export interface WebDeps {
@@ -103,6 +105,10 @@ export class ConnectionsFlow {
   private completion = false;
   private starting = false;
   private openingBrowser = false;
+  private googleId: string | null = null;
+  // Kept in memory only while the phone reconnects after the system browser closes.
+  private googleReturn = "";
+
   private checking: Promise<void> | null = null;
   private attempt = 0;
   private stopPoll: (() => void) | null = null;
@@ -112,6 +118,38 @@ export class ConnectionsFlow {
     this.key = pendingConnectionKey(deps.serverId);
   }
 
+  get googleAutomatic(): boolean { return !!this.deps.google; }
+
+  private stopGoogle(): void {
+    const id = this.googleId;
+    this.googleId = null;
+    this.googleReturn = "";
+    if (id && typeof this.deps.google === "object") this.deps.google.stop(id);
+  }
+
+  private async phoneSignIn(browser: GoogleBrowser, id: string, url: string): Promise<void> {
+    if (this.googleId || this.googleReturn) return;
+    const session = googleSession(id, url);
+    if (!session) return this.googleFailed();
+    this.googleId = id;
+    const result = await browser.open(session).catch(() => null);
+    if (!this.alive || this.googleId !== id) return;
+    this.googleId = null;
+    if (result === "") return; // Dismissed the sheet. The sign-in button can open it again.
+    const callback = result && googleCallback(session, result);
+    if (!callback) return this.googleFailed();
+    this.googleReturn = callback;
+    await this.checking;
+    if (this.googleReturn && this.alive) void this.check();
+  }
+
+  private googleFailed(): void {
+    const id = this.state.flow?.flow.id;
+    if (id) void this.deps.request({ action: "connect_cancel", flow_id: id }).catch(() => {});
+    void this.remember(null);
+    this.fail("Couldn’t receive Google’s reply on this device. Start sign-in again.");
+  }
+
   onChange(listener: (state: FlowState) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -119,6 +157,7 @@ export class ConnectionsFlow {
 
   /** The computer is no longer current: nothing it answers changes anything. */
   dispose(): void {
+    this.stopGoogle();
     this.alive = false;
     this.stopPoll?.();
     this.stopPoll = null;
@@ -141,6 +180,7 @@ export class ConnectionsFlow {
   }
 
   private async remember(value: PendingConnection | null): Promise<void> {
+    if (!value || !value.flow.address_required) this.stopGoogle();
     this.set({ flow: value });
     if (value) await this.deps.store.set(this.key, JSON.stringify(value)).catch(() => {});
     else await this.deps.store.remove(this.key).catch(() => {});
@@ -201,7 +241,11 @@ export class ConnectionsFlow {
     } else if (flow?.status === "waiting") {
       // A waiting flow can carry why its last check didn't get through; the next check is in a few seconds.
       this.set({ phase: "waiting", connectError: flow.message ?? "" });
-      if (this.state.flow) await this.remember({ ...this.state.flow, flow });
+      const previous = this.state.flow;
+      if (previous) await this.remember({ ...previous, flow });
+      // The CLI can publish the URL immediately or on a later poll after install/setup.
+      if (flow.integration === "gws" && flow.authorization_url && flow.authorization_url !== previous?.flow.authorization_url
+        && (flow.setup_required || flow.address_required) && this.state.flow?.flow.id === flow.id) void this.openBrowser();
     }
   }
 
@@ -248,7 +292,12 @@ export class ConnectionsFlow {
       if (active.callback) { await this.finish(active.callback); return; }
       this.completion = true;
       try {
-        const result = await this.deps.request({ action: "connect_status", flow_id: active.flow.id });
+        const callback = this.googleReturn;
+        if (callback) this.set({ phase: "verifying" });
+        const result = await this.deps.request(callback
+          ? { action: "connect_finish", flow_id: active.flow.id, callback }
+          : { action: "connect_status", flow_id: active.flow.id });
+        if (callback && callback === this.googleReturn) this.googleReturn = "";
         if (this.state.flow?.flow.id === active.flow.id) await this.settle(result);
       } catch (failure) {
         if (this.state.flow?.flow.id !== active.flow.id) return;
@@ -306,6 +355,7 @@ export class ConnectionsFlow {
   }
 
   async cancel(): Promise<void> {
+    this.stopGoogle();
     this.attempt++;
     const active = this.state.flow;
     if (active && this.alive) {
@@ -334,6 +384,10 @@ export class ConnectionsFlow {
     this.openingBrowser = true;
     try {
       this.set({ phase: "waiting", blocked: false });
+      if (active.flow.integration === "gws" && active.flow.address_required && typeof this.deps.google === "object") {
+        void this.phoneSignIn(this.deps.google, active.flow.id, active.flow.authorization_url);
+        return;
+      }
       // The code is on screen too; a clipboard that refuses never keeps the page closed.
       if (active.flow.user_code) await Promise.resolve(this.deps.copy(active.flow.user_code)).catch(() => {});
       try {

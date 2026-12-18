@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
   private lateinit var push: PushHost
   private lateinit var channelHosts: ChannelHosts
   private lateinit var shareIn: com.daoleno.mewla.share.ShareIn
+  private lateinit var google: GoogleSignInHost
   private lateinit var watchdog: JsWatchdog
   private lateinit var network: com.daoleno.mewla.link.NetworkWatch
 
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
     CrashLog.register(this, nsh)
     watchdog = JsWatchdog(this, nsh)
     ScanHost(this, nsh)
+    google = GoogleSignInHost(this, nsh)
     com.daoleno.mewla.link.LinkTransportHost(nsh)
     network = com.daoleno.mewla.link.NetworkWatch(this, nsh).also { it.start() }
     nsh.registerComponent("mewla.qrScanner") { events -> QrScanner(this, events) }
@@ -58,7 +60,7 @@ class MainActivity : ComponentActivity() {
     com.daoleno.mewla.files.FilesHost(this, nsh)
     shareIn = com.daoleno.mewla.share.ShareIn(this, nsh)
     channelHosts = ChannelHosts(this, nsh)
-    nsh.setParams(mapOf("deviceName" to deviceName()))
+    nsh.setParams(mapOf("deviceName" to deviceName(), "googleLoopback" to true))
     setContentView(nsh)
     // The Dev app runs from its `nsh dev` server when it answers (src/debug/DevBoot.kt); a release build has none.
     // Otherwise NSH's launcher runs a newer OTA package of the app's code when one verifies (release builds carry
@@ -108,6 +110,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onDestroy() {
     network.stop()
+    google.close()
     channelHosts.onDestroy()
     nsh.destroy()
     super.onDestroy()

@@ -3,9 +3,8 @@
   "date": "2026-12-18",
   "highlights": [],
   "fixes": [
-    "Paths and links on a Work's cards open with one tap, the same as in Chat.",
-    "Slack reads show people's names instead of their IDs.",
-    "Work's project chips stay where you swiped them, and videos play at their own shape.",
-    "Pictures appear more smoothly on Android."
+    "Work cards open links and paths in one tap. Project chips stay where you swiped them.",
+    "Google sign-in returns to the phone app automatically. Slack shows names instead of IDs.",
+    "Videos keep their shape, and pictures appear more smoothly on Android."
   ]
 }

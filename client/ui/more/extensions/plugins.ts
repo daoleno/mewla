@@ -1,3 +1,5 @@
+import type { GoogleBrowser } from "../../../core/extensions/googleSignIn";
+import { isThisMac } from "../../mac/local";
 import { cleanup, effect, host, openUrl, platform as nshPlatform, signal, untracked } from "nsh";
 import { ConnectionsFlow, initialFlowState, type FlowState, type WebDeps, type WebReturn } from "../../../core/extensions/connectionsFlow";
 import type { ConnectionResponse } from "../../../core/extensions/connections";
@@ -117,6 +119,11 @@ void webReturn.then((returned) => {
   if (returned) showExtensions();
 });
 
+export const phoneGoogle: GoogleBrowser = {
+  open: async (session) => (await host.call("app.googleSignIn", session, { timeout: 610_000 })) as string | null,
+  stop: (id) => void host.call("app.googleStop", { id }).catch(() => {}),
+};
+
 const secure = {
   get: (key: string) => platform().secure.getItem(key),
   set: (key: string, value: string) => platform().secure.setItem(key, value),
@@ -132,6 +139,10 @@ effect(() => {
     if (!current) return;
     const next = new ConnectionsFlow({
       serverId: current.server.id,
+      google: (nshPlatform.os === "android" || nshPlatform.os === "ios") && (host.params as { googleLoopback?: boolean })?.googleLoopback
+        ? phoneGoogle
+        : isThisMac(current.server) || (current.server.transportKind !== "link" && /^wss?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])[:/]/.test(current.server.url))
+          ? "local" : undefined,
       request: (request) => requestConnections(current, request),
       store: secure,
       // A new tab the browser blocked (it came seconds after the tap) is said by `opened`: the card then leads with Open,
