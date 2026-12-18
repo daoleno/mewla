@@ -142,6 +142,10 @@ class StripPartsTests(unittest.TestCase):
     # A throwaway Ed25519 seed (all sevens), never a real key.
     SECRET = __import__("base64").b64encode(bytes([7]) * 32).decode()
 
+    @unittest.skipUnless(
+        subprocess.run(["openssl", "version"], capture_output=True, text=True).stdout.startswith("OpenSSL 3"),
+        "signing needs OpenSSL 3 (the release runs on ubuntu-latest; macOS ships LibreSSL)",
+    )
     def test_drops_only_the_unreported_parts_and_signs_again(self):
         out = ota_package.strip_parts(package({"app": {"build": 2}, "parts": ["diff", "zlib"]}), self.SECRET, ota_package.CHECKED_NSH)
         prefix, header, files = ota_package.split(out)
