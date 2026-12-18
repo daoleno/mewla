@@ -30,6 +30,9 @@ servers:
       -usage-db=/var/lib/mewla-account/usage.db
       -grant-key-file=/var/lib/mewla-account/grant-key.pem
       -public-url=https://connect.mewla.ai
+      -apple-services-id=ai.mewla.signin
+      -apple-team-id=79Z33YB7DZ
+      -apple-key-id=JJ3JG8767N
       -client-domain=m.mewla.ai
       -relay=name=main,control=connect.mewla.ai:8443,server-name=connect.mewla.ai,ca-file=/run/mewla-link/relay.crt
       -relay=name=hk,control=hk.connect.mewla.ai:8443,server-name=hk.connect.mewla.ai,ca-file=/run/mewla-link/hk-relay.crt,ip=47.242.53.242,client-domain=hk.m.mewla.ai,feature=relay-dns
@@ -50,6 +53,9 @@ env:
   clear:
     # Public OAuth client ID (release/plugin-publishers.json), Device Flow on.
     MEWLA_ACCOUNT_GITHUB_CLIENT_ID: Ov23liBbGJrVUAJyzDHg
+    # Mewla's Google Web client (project mewla-50425, "Mewla sign-in") for
+    # Sign in with Google on connect.mewla.ai/device: openid, email and profile.
+    MEWLA_ACCOUNT_GOOGLE_CLIENT_ID: 559015099660-8d5a9ihqqq9blsdq7s3ds2dhlcjo06an.apps.googleusercontent.com
     # Mewla's Slack app's public client ID (release/plugin-publishers.json).
     # Its secret signs every Slack token exchange and refresh for daemons.
     MEWLA_ACCOUNT_SLACK_CLIENT_ID: "12347206286420.12343331081890"
@@ -58,6 +64,9 @@ env:
     - MEWLA_ACCOUNT_MEDIA_ACCESS_KEY
     - MEWLA_ACCOUNT_MEDIA_SECRET_KEY
     - MEWLA_ACCOUNT_SLACK_CLIENT_SECRET
+    # Google sign-in's client secret and Sign in with Apple's .p8 (one line).
+    - MEWLA_ACCOUNT_GOOGLE_CLIENT_SECRET
+    - MEWLA_ACCOUNT_APPLE_PRIVATE_KEY
 
 volumes:
   # SQLite databases (accounts, Friends, usage counts) and the grant signing key. Back it up
