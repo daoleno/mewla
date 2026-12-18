@@ -794,6 +794,17 @@ describe("Files on the web", () => {
     await app.waitFor("id:file-media");
     expect(app.shows("label:Video preview")).toBe(true);
   });
+
+  test("a video's box is not a 16:9 frame: before its size is known it fills the viewer, and the controls are the box's own", async () => {
+    const c = preview(meta({ name: "clip.mp4", path: "/work/clip.mp4", relative_path: "clip.mp4", kind: "video", content_type: "video/mp4", size: 4096 }), {
+      network: { [`POST ${BASE}/session-file-capability`]: capability() },
+    });
+    const app = await open(HARNESS, { ...c.options, platform: "web", width: 390, height: 800 });
+    await app.waitFor("id:file-media");
+    const box = app.layout("id:file-media")!;
+    // 16:9 at the viewer's width would be ~200 high: a portrait recording sat in that, a quarter of the width.
+    expect(box.height).toBeGreaterThan(box.width * (9 / 16) * 1.5);
+  });
 });
 
 describe("Attachments", () => {
