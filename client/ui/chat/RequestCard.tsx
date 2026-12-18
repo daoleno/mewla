@@ -29,6 +29,7 @@ import { Icon } from "../kit/Icon";
 import { brainChoice, brainHost, sealedRequests, sealRequest, tray } from "../tray/state";
 import { connection, current, currentTransport, workers } from "../session";
 import { BusyLabel, delayed, linkState } from "../kit/wait";
+import { LinkedText, type TextLinks } from "./LinkedText";
 import { choiceList, ChoiceMark, ChoiceRow } from "../kit/ChoiceRow";
 import { haptic } from "../shell/haptics";
 import { density, requestCardSize, threadType } from "../kit/density";
@@ -149,7 +150,7 @@ function OptionWords(props: { label: string; description?: string; brainAsks?: b
 }
 
 /** A question: one step per question (54 pt rows with a ring), then the review and Submit. Made once per card key. */
-function ChoiceBody(props: { card: Card; choice: ConversationChoice; connected: () => boolean; submit: (answers: ChoiceAnswer[]) => Promise<void>; onDone: (answer: string) => void; onGone: (message: string) => void; onOpen: () => void; openLabel: string }) {
+function ChoiceBody(props: { links?: TextLinks; card: Card; choice: ConversationChoice; connected: () => boolean; submit: (answers: ChoiceAnswer[]) => Promise<void>; onDone: (answer: string) => void; onGone: (message: string) => void; onOpen: () => void; openLabel: string }) {
   const S = requestCardSize();
   const choice = props.choice;
   const draft = signal(emptyChoiceDraft(choice));
@@ -207,7 +208,7 @@ function ChoiceBody(props: { card: Card; choice: ConversationChoice; connected: 
     return (
       <View class="gap-2">
         <If when={question.header}>{(header) => <Text class="text-caption font-semibold text-muted-foreground">{header()}</Text>}</If>
-        <Text class="text-body font-semibold">{question.question}</Text>
+        <If when={props.links} else={<Text class="text-body font-semibold">{question.question}</Text>}>{(links) => <LinkedText testID="request-question" text={question.question} links={links()} class="text-body font-semibold" />}</If>
         <If when={question.multi_select}><Text class="text-sub text-muted-foreground">Choose any</Text></If>
         <View class="-mx-4">
           {question.options.map((option, o) => (
@@ -418,7 +419,7 @@ function SignInBody(props: { card: Card; connected: () => boolean; onDone: (verb
 }
 
 /** One open request: the card the person answers here. */
-function OpenCard(props: { card: Card; connected: () => boolean; onSource?: (card: Card) => void; onOpenTerminal: (workerId: string) => void; openLabel: string; notice: RequestNotice; draft?: () => Draft | null; anchor?: (node: ViewRef) => void; onLater: () => void }) {
+function OpenCard(props: { links?: TextLinks; card: Card; connected: () => boolean; onSource?: (card: Card) => void; onOpenTerminal: (workerId: string) => void; openLabel: string; notice: RequestNotice; draft?: () => Draft | null; anchor?: (node: ViewRef) => void; onLater: () => void }) {
   const S = requestCardSize();
   const card = props.card;
   // Answered: the card closes into its line (SPEC §16.3 "A card into its line", craft S05), not a cut.
@@ -452,7 +453,7 @@ function OpenCard(props: { card: Card; connected: () => boolean; onSource?: (car
       <If when={card.body.kind === "choice" ? card.body : undefined} else={<If when={card.body.kind === "action"} else={<If when={card.body.kind === "signin"} else={<View class="gap-3">
           {/* What it waits for, whole, then one quiet button: in Brain's thread "Open", the Session (its chat when it
               has one, owner 11-13 19:4x); in the Session's own chat, its terminal, the last resort. */}
-          <View selectable><Text testID="request-detail" class={`text-body font-semibold ${SELECTION}`}>{(card.body as { detail: string }).detail}</Text></View>
+          <If when={props.links} else={<View selectable><Text testID="request-detail" class={`text-body font-semibold ${SELECTION}`}>{(card.body as { detail: string }).detail}</Text></View>}>{(links) => <View selectable><LinkedText testID="request-detail" text={(card.body as { detail: string }).detail} links={links()} class="text-body font-semibold" /></View>}</If>
           <Button style={PRESS} activeStyle={PRESSED} testID="request-open-terminal" onPress={() => props.onOpenTerminal((card.body as { workerId: string }).workerId)}
             class={`${S.button} items-center justify-center self-start bg-muted px-4 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
             <Text class={`${S.label} font-semibold`}>{props.openLabel}</Text>
@@ -461,7 +462,7 @@ function OpenCard(props: { card: Card; connected: () => boolean; onSource?: (car
           onDone={(option) => {
             const words = sealAction(card, option.label, Boolean(option.destructive));
             seal(sealedOf(card, words.verb, words.answer, words.mono));
-          }} /></If>}>{(body) => <ChoiceBody card={card} choice={body().choice} connected={props.connected} submit={submit}
+          }} /></If>}>{(body) => <ChoiceBody links={props.links} card={card} choice={body().choice} connected={props.connected} submit={submit}
           onDone={(answer) => seal(sealedOf(card, "You chose", answer))} onGone={goneWithAnswer}
           onOpen={() => props.onOpenTerminal(body().route.workerId)} openLabel={props.openLabel} />}</If>
       {/* Put aside: it leaves the thread's foot, the tray keeps it. */}
@@ -558,6 +559,8 @@ export function AnsweredRow(props: { item: () => AnsweredTimelineItem }) {
  */
 export function RequestStack(props: {
   thread: RequestThread;
+  /** What a path or URL in a card's words opens (`chatTextLinks` of the thread's files); absent: plain words. */
+  links?: TextLinks;
   cards: () => readonly Card[];
   picked: Signal<string>;
   onSource?: (card: Card) => void;
@@ -596,7 +599,7 @@ export function RequestStack(props: {
       {/* Rows are kept by key while the list is made again (every update, each second): a row made anew flashed
           on the web and lost a tap under the finger (lead 11-13, RESULT-web-flicker; Tray a80b9b26). */}
       <Each of={sealed()} key={(s) => s.key}>{(s) => <SealedLine sealed={s} open={() => shown().has(s().key)} onToggle={() => toggle(untracked(s).key)} />}</Each>
-      <Each of={openKey() ? [openKey()!] : []} key={(key) => key}>{(key) => <OpenCard card={untracked(openCard)!} connected={connected} onSource={props.onSource} onOpenTerminal={props.onOpenTerminal} openLabel={props.openLabel ?? "Open terminal"} notice={props.notice} draft={props.draft} anchor={props.anchor} onLater={() => later(untracked(key))} />}</Each>
+      <Each of={openKey() ? [openKey()!] : []} key={(key) => key}>{(key) => <OpenCard links={props.links} card={untracked(openCard)!} connected={connected} onSource={props.onSource} onOpenTerminal={props.onOpenTerminal} openLabel={props.openLabel ?? "Open terminal"} notice={props.notice} draft={props.draft} anchor={props.anchor} onLater={() => later(untracked(key))} />}</Each>
       <Each of={cards().filter((card) => card.key !== openKey())} key={(card) => card.key}>{(card) => <StackedRow card={card} onPress={() => props.picked.set(untracked(card).key)} />}</Each>
     </View>
   );

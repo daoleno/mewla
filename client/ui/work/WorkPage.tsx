@@ -40,6 +40,7 @@ import { createReplyLinks } from "../chat/chatFileLinks";
 import { workLinkId } from "../../core/timeline/workHeaders";
 import { push } from "../shell/nav";
 import { DeliverableRow, openDeliverableUrl, returnFocus, type DeliverableOpen, type WorkFileCard } from "./Deliverables";
+import { LinkedText, type TextLinks } from "../chat/LinkedText";
 import { createOpened, WorkThread, type WorkThreadHandlers } from "./WorkThread";
 import { OutcomeList } from "./Outcomes";
 import { ProcessSection, rowTitle, type ProcessHandlers } from "./Process";
@@ -288,7 +289,7 @@ function Head(props: {
  * What Brain asks (the page's one accent): the question short and bold, the whole question under it, then its
  * answers as chips, Brain's pick filled; the screen a Worker left for the person is one tap from it.
  */
-function Ask(props: { slip: () => BrainWorkSlip; answers: () => BrainWorkAction[]; worker: () => string | undefined; whole: Signal<boolean>; onAnswer: (action: BrainWorkAction) => void }) {
+function Ask(props: { slip: () => BrainWorkSlip; answers: () => BrainWorkAction[]; worker: () => string | undefined; whole: Signal<boolean>; onAnswer: (action: BrainWorkAction) => void; links: TextLinks }) {
   const whole = props.whole;
   const short = () => props.slip().ask?.trim() || "";
   return (
@@ -296,10 +297,10 @@ function Ask(props: { slip: () => BrainWorkSlip; answers: () => BrainWorkAction[
       <View class="flex-row items-start gap-3">
         <View class="mt-2 size-2 rounded-full bg-seal" />
         <View selectable class="min-w-0 flex-1">
-          <If when={short()} else={<Text testID="work-question" class={`text-body font-semibold ${SELECTION}`}>{props.slip().question!}</Text>}>
-            <Text class={`text-body font-semibold ${SELECTION}`}>{short()}</Text>
+          <If when={short()} else={<LinkedText testID="work-question" text={props.slip().question!} links={props.links} class="text-body font-semibold" />}>
+            <LinkedText text={short()} links={props.links} class="text-body font-semibold" />
             <Button testID="work-question-toggle" accessibilityLabel={whole() ? "Fold the question" : "Show the whole question"} onPress={() => whole.set(!whole())} class="mt-0.5 active:opacity-70">
-              <Text testID="work-question" class={`text-sub text-muted-foreground ${whole() ? "" : "line-clamp-3"} ${SELECTION}`}>{props.slip().question!}</Text>
+              <LinkedText testID="work-question" text={props.slip().question!} links={props.links} class={`text-sub text-muted-foreground ${whole() ? "" : "line-clamp-3"}`} />
             </Button>
           </If>
         </View>
@@ -589,11 +590,15 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     }));
   const stepOpen = signal<ProcessRow | null>(null);
   const stepReport = () => (stepOpen() ? reportOf(stepOpen()!, detail()?.thread ?? []) : undefined);
+  // A link pressed in the step's sheet closes it, so Back from the file returns to the page.
+  const sheetLinks: TextLinks = { linkify: handlers.linkify, openLink: (url) => { stepOpen.set(null); handlers.openLink(url); } };
   const stepSession = () => {
     const row = stepOpen();
     return row && row.type !== "live" ? row.session : undefined;
   };
   const processHandlers: ProcessHandlers = {
+    openLink: handlers.openLink,
+    linkify: handlers.linkify,
     openRow: (row) => stepOpen.set(row),
     openSession,
     deliverable: open,
@@ -622,7 +627,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   /** What Brain asks, when it asks: the page's one accent. */
   const ask$ = () => (
     <If when={slip()?.question && !isClosed()}>
-      <Ask slip={() => slip()!} answers={answers} worker={askWorker} whole={questionWhole} onAnswer={(action) => void runWorkAction(action, slip()!, context())} />
+      <Ask slip={() => slip()!} answers={answers} worker={askWorker} whole={questionWhole} onAnswer={(action) => void runWorkAction(action, slip()!, context())} links={handlers} />
     </If>
   );
 
@@ -654,7 +659,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       </If>
       {leadMoves()}
       <Notice />
-      <OutcomeList outcomes={outcomes} deliverables={deliverables} doneOpen={doneOpen} load={loadPicture} open={open} />
+      <OutcomeList outcomes={outcomes} deliverables={deliverables} doneOpen={doneOpen} load={loadPicture} open={open} links={handlers} />
       {/* With outcomes: the latest report and the files no outcome names, under the checklist and before Process. */}
       <If when={detail() && outcomes().length}>
         <WorkReport thread={() => detail()?.thread ?? []} workers={resultWorkers} deliverables={() => unclaimedDeliverables(outcomes(), deliverables(), doneOpen())}
@@ -712,11 +717,11 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       </View>
       <AppSheet open={stepOpen() !== null} onOpenChange={({ open: isOpen }) => { if (!isOpen) stepOpen.set(null); }} popupClass="rounded-t-(--radius-sheet) bg-background py-4 gap-3" sidePadding={16} backdropClass="bg-black/40">
         <If when={stepOpen()}>{(row) => <View testID="work-step-sheet" class="gap-3 pb-6">
-            <View selectable><Text class={`text-body font-semibold ${SELECTION}`}>{rowTitle(row())}</Text></View>
-            <If when={row().type === "round" && (row() as Extract<ProcessRow, { type: "round" }>).note}><View selectable><Text class={`text-sub text-muted-foreground ${SELECTION}`}>{(row() as Extract<ProcessRow, { type: "round" }>).note!}</Text></View></If>
+            <View selectable><LinkedText text={rowTitle(row())} links={sheetLinks} class="text-body font-semibold" /></View>
+            <If when={row().type === "round" && (row() as Extract<ProcessRow, { type: "round" }>).note}><View selectable><LinkedText text={(row() as Extract<ProcessRow, { type: "round" }>).note!} links={sheetLinks} class="text-sub text-muted-foreground" /></View></If>
             <If when={stepReport()}><View testID="work-step-report" selectable class="gap-1 rounded-(--radius-control) bg-card px-3 py-2.5">
                 <Text class="text-caption text-muted-foreground">Worker's report</Text>
-                <Text class={`text-caption ${SELECTION}`}>{stepReport()!.text ?? ""}</Text>
+                <LinkedText text={stepReport()!.text ?? ""} links={sheetLinks} class="text-caption" />
               </View></If>
             <If when={stepSession() && processHandlers.hasSession(stepSession())}><View class="flex-row">
                 <Button testID="work-step-session" onPress={() => { const id = stepSession()!; stepOpen.set(null); openSession(id); }} class="h-[44px] justify-center rounded-full bg-primary px-5 active:opacity-80">

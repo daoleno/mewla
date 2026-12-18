@@ -16,7 +16,8 @@ import { bringRequestBack, durableAnswered, RequestStack, requestsInView, thread
 import { ChatTimeline } from "../chat/Timeline";
 import { derived, preparedRows } from "../kit/derived";
 import { ThreadWait } from "../chat/ThreadWait";
-import { brainHostIdentity } from "../chat/links";
+import { brainFiles, brainHostIdentity } from "../chat/links";
+import { chatTextLinks } from "../chat/LinkedText";
 import { chatImage } from "../chat/assets";
 import { stopTurn } from "../../core/conversation/turn";
 import { brainAgentInstalls, brainHostOpenButNotReady, brainSurface, isBrainThreadCacheKey, newBrainChat } from "../../core/brain";
@@ -80,6 +81,8 @@ const requests = threadRequests({ brain: true });
 const requestsHere = requestsInView(requests);
 /** The request the person (or a tray row) opened in the stack; none opens the oldest. */
 const pickedRequest = signal("");
+// What a path or URL in a request card opens: Brain's files, as in its thread.
+const requestLinks = chatTextLinks(brainFiles((text) => notice.set(text)));
 /** Bumped to bring the open request into view. */
 const revealRequests = signal(0);
 
@@ -542,7 +545,7 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
                 {/* A model provider refusing requests holds work; one line says so and clears by itself. */}
                 <ProviderOutageRow />
                 <ChatUpdateRow />
-                <RequestStack anchor={anchor} durable={durableHere} newest={newestHere} thread={{ brain: true }} cards={requests} picked={pickedRequest} notice={(text) => notice.set(text)} draft={brainDraft}
+                <RequestStack links={requestLinks} anchor={anchor} durable={durableHere} newest={newestHere} thread={{ brain: true }} cards={requests} picked={pickedRequest} notice={(text) => notice.set(text)} draft={brainDraft}
                   onSource={(card) => (card.terminal ? openBrainTerminal(card.sourceWorkerId!) : openSession(card.sourceWorkerId!))}
                   openLabel="Open" onOpenTerminal={(workerId) => (workerId === hostId() ? openBrainTerminal(workerId) : openSession(workerId))} />
                 {/* Brain's agent open but not ready: why, and Open terminal, where its sign-in is answered. Last, by the

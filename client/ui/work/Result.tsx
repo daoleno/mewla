@@ -5,6 +5,7 @@ import type { WorkDeliverable, WorkThreadItem } from "../../core/work/thread";
 import type { PictureLoader } from "../chat/ChatImage";
 import { Icon } from "../kit/Icon";
 import { DeliverableRow, type DeliverableOpen, type WorkFileCard } from "./Deliverables";
+import { LinkedText } from "../chat/LinkedText";
 import { FoldedText, WorkerItem, type Opened, type WorkThreadHandlers } from "./WorkThread";
 
 function Label(props: { text: string; testID?: string }) {
@@ -34,7 +35,7 @@ function Reports(props: {
       <If when={view().latest} else={props.none?.()}>
         <Label testID="work-result-label" text={props.label()} />
         <WorkerItem item={view().latest!} opened={props.opened} handlers={props.handlers} words={REPORT_WORD} testID="work-report" />
-        <If when={reportNote(view().latest)}><View class="-mt-1 px-1"><Text testID="work-report-note" class="text-caption text-muted-foreground">{reportNote(view().latest)!}</Text></View></If>
+        <If when={reportNote(view().latest)}><View class="-mt-1 px-1"><LinkedText testID="work-report-note" text={reportNote(view().latest)!} links={props.handlers} class="text-caption text-muted-foreground" /></View></If>
         <If when={view().earlier.length}>
           <Button testID="work-earlier-reports" accessibilityLabel={`Earlier reports, ${view().earlier.length}`} accessibilityState={{ expanded: earlierOpen() }}
             onPress={() => props.opened.toggle("work-earlier-reports")} hitSlop={{ top: 4, bottom: 4 }} class="mt-1 min-h-[36px] flex-row items-center gap-1 self-start px-1 active:opacity-60">
@@ -45,7 +46,7 @@ function Reports(props: {
               {view().earlier.map((item) => (
                 <View>
                   <WorkerItem item={item} opened={props.opened} handlers={props.handlers} words={REPORT_WORD} testID="work-earlier-report" />
-                  <If when={reportNote(item)}><View class="-mt-1 px-1"><Text class="text-caption text-muted-foreground">{reportNote(item)!}</Text></View></If>
+                  <If when={reportNote(item)}><View class="-mt-1 px-1"><LinkedText text={reportNote(item)!} links={props.handlers} class="text-caption text-muted-foreground" /></View></If>
                 </View>
               ))}
             </View></If>
@@ -83,7 +84,7 @@ export function WorkResult(props: {
     <View testID="work-result">
       <If when={props.objective()?.trim()}>
         <Label text="Task" />
-        <View testID="work-task" class="px-1"><FoldedText id="work-task" text={props.objective()!.trim()} lines={3} opened={props.opened} /></View>
+        <View testID="work-task" class="px-1"><FoldedText id="work-task" text={props.objective()!.trim()} lines={3} opened={props.opened} links={props.handlers} /></View>
       </If>
       <Reports label={() => (many() ? "Latest report" : "Report")} thread={props.thread} workers={props.workers} opened={props.opened} handlers={props.handlers}
         none={() => (
@@ -91,7 +92,7 @@ export function WorkResult(props: {
             <Label testID="work-result-label" text={props.running().length ? "Latest" : "Report"} />
             <If when={props.running().length} else={<View class="px-1"><Text testID="work-no-report" class="text-sub text-muted-foreground">Nothing reported.</Text></View>}>
               <View testID="work-latest" selectable class="gap-1 px-1">
-                {props.running().map((w) => <Text class="text-sub">{w.summary ? `${w.name}: ${w.summary}` : `${w.name} is working. Nothing reported yet.`}</Text>)}
+                {props.running().map((w) => <LinkedText text={w.summary ? `${w.name}: ${w.summary}` : `${w.name} is working. Nothing reported yet.`} links={props.handlers} class="text-sub" />)}
               </View>
             </If>
           </View>

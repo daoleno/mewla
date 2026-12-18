@@ -49,6 +49,7 @@ import { DSHPanel } from "../chat/DSHPanel";
 import { Composer, createComposerText } from "../chat/Composer";
 import { ChatTimeline } from "../chat/Timeline";
 import { openChatLink, openChatPath, type ChatFiles } from "../chat/links";
+import { chatTextLinks } from "../chat/LinkedText";
 import { Icon } from "../icons/Icon";
 import { HeaderAction, MoreAction, runShellMenuItem, shellMenuItems } from "../shell/HeaderAction";
 import { STRIP } from "../../core/mac/strip";
@@ -456,6 +457,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     },
     notice: (text) => notice.set(text),
   };
+  const requestLinks = chatTextLinks(sessionFiles);
   const openLink = (url: string) => openChatLink(url, sessionFiles);
   const openPath = (path: string) => openChatPath(path, sessionFiles);
   // A preview opened for this Session closes when the Session restarts (another process or start time),
@@ -885,7 +887,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
                 capsule={capsuled ? { top: inset, reading: capsule.reading } : undefined}
                 foot={{
                   shown: () => requestsHere().length > 0 || sealedHere().length > 0,
-                  render: (anchor) => <RequestStack anchor={anchor} durable={durableHere} newest={newestHere} thread={{ workerId: props.workerId }} cards={requests} picked={pickedRequest} notice={(text) => notice.set(text)} draft={() => draft} onOpenTerminal={() => chooseMode("terminal")} />,
+                  render: (anchor) => <RequestStack links={requestLinks} anchor={anchor} durable={durableHere} newest={newestHere} thread={{ workerId: props.workerId }} cards={requests} picked={pickedRequest} notice={(text) => notice.set(text)} draft={() => draft} onOpenTerminal={() => chooseMode("terminal")} />,
                 }}
                 requests={() => requestsHere().length} />
               <If when={!readOnly() && !(lentEnded() && items().length === 0)}><Composer text={text} placeholder={placeholder} autoFocus={hint.focusComposer} canSend={() => !uploading()} attached={() => uploads.ready().length > 0} onSend={sendComposer}

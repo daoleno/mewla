@@ -4,8 +4,8 @@ import type { JudgedOutcome } from "../../core/work/judgedProgress";
 import { outcomeProofs, outcomeSections } from "../../core/work/outcomes";
 import { deliverableName, deliverableType, type WorkDeliverable } from "../../core/work/thread";
 import type { PictureLoader } from "../chat/ChatImage";
-import { SELECTION } from "../chat/TimelineRows";
 import { Icon } from "../kit/Icon";
+import { LinkedText, type TextLinks } from "../chat/LinkedText";
 import { deliverablePicture, FILE_ICON, openDeliverable, Thumb, type DeliverableOpen } from "./Deliverables";
 
 /**
@@ -45,14 +45,14 @@ function Proof(props: { d: WorkDeliverable; load: PictureLoader; open: Deliverab
   );
 }
 
-function OutcomeRow(props: { outcome: JudgedOutcome; deliverables: () => WorkDeliverable[]; load: PictureLoader; open: DeliverableOpen }) {
+function OutcomeRow(props: { outcome: JudgedOutcome; deliverables: () => WorkDeliverable[]; load: PictureLoader; open: DeliverableOpen; links: TextLinks }) {
   const proofs = () => outcomeProofs(props.outcome, props.deliverables());
   const done = props.outcome.state === "done";
   return (
     <View testID={done ? "work-outcome-done" : "work-outcome"} class="flex-row items-start gap-3 px-1 py-2.5">
       <Mark state={props.outcome.state} />
       <View selectable class="min-w-0 flex-1">
-        <Text class={`text-body ${done ? "text-muted-foreground" : ""} ${SELECTION}`}>{props.outcome.text}</Text>
+        <LinkedText text={props.outcome.text} links={props.links} class={`text-body ${done ? "text-muted-foreground" : ""}`} />
       </View>
       <If when={proofs().length}><View testID="work-proofs" class="max-w-[45%] flex-row flex-wrap justify-end gap-1.5 pt-px">
           {proofs().map((d) => <Proof d={d} load={props.load} open={props.open} />)}
@@ -70,9 +70,9 @@ function SectionLabel(props: { text: string }) {
  * "Done N" row when it is many and something is still open. Each outcome's proofs at its right. `doneOpen` is the
  * page's, so a snapshot that draws the list again keeps it open.
  */
-export function OutcomeList(props: { outcomes: () => JudgedOutcome[]; deliverables: () => WorkDeliverable[]; doneOpen: Signal<boolean>; load: PictureLoader; open: DeliverableOpen }) {
+export function OutcomeList(props: { outcomes: () => JudgedOutcome[]; deliverables: () => WorkDeliverable[]; doneOpen: Signal<boolean>; load: PictureLoader; open: DeliverableOpen; links: TextLinks }) {
   const sections = () => outcomeSections(props.outcomes());
-  const row = (outcome: JudgedOutcome) => <OutcomeRow outcome={outcome} deliverables={props.deliverables} load={props.load} open={props.open} />;
+  const row = (outcome: JudgedOutcome) => <OutcomeRow outcome={outcome} deliverables={props.deliverables} load={props.load} open={props.open} links={props.links} />;
   return (
     <View testID="work-outcomes">
       <If when={sections().open.length}>

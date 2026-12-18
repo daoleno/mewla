@@ -6,6 +6,7 @@ import type { TerminalFlavor } from "../../core/sessions/terminalFlavor";
 import { clock } from "../calendar/clock";
 import { AgentIcon } from "../icons/AgentIcon";
 import { Icon, type IconName } from "../kit/Icon";
+import { LinkedText, type TextLinks } from "../chat/LinkedText";
 import { SELECTION } from "../chat/TimelineRows";
 
 /** What the thread needs from its page. */
@@ -106,13 +107,15 @@ function MoreButton(props: { id: string; opened: Opened; testID?: string; words?
 }
 
 /** Plain words folded to `lines`, More under them when there is more. */
-export function FoldedText(props: { id: string; text: string; lines: number; opened: Opened; class?: string; more?: boolean }) {
+export function FoldedText(props: { id: string; text: string; lines: number; opened: Opened; class?: string; more?: boolean; links?: TextLinks }) {
   const fold = createFold(props.lines);
   const folded = () => fold.folds() && !props.opened.isOpen(props.id);
   return (
     <View>
       <View selectable class="overflow-hidden" style={{ maxHeight: folded() ? fold.max : undefined }}>
-        <Text onLayout={({ bounds }) => fold.measure(bounds.size.height)} class={`shrink-0 text-sub ${props.class ?? ""} ${SELECTION}`}>{props.text}</Text>
+        <If when={props.links} else={<Text onLayout={({ bounds }) => fold.measure(bounds.size.height)} class={`shrink-0 text-sub ${props.class ?? ""} ${SELECTION}`}>{props.text}</Text>}>
+          {(links) => <View class="shrink-0" onLayout={({ bounds }) => fold.measure(bounds.size.height)}><LinkedText text={props.text} links={links()} class={`text-sub ${props.class ?? ""}`} /></View>}
+        </If>
       </View>
       <If when={props.more !== false && fold.folds()}><MoreButton id={props.id} opened={props.opened} /></If>
     </View>
@@ -132,11 +135,11 @@ function Who(props: { name: string; at: string; prefix?: string }) {
   );
 }
 
-function PersonItem(props: { item: WorkThreadItem; opened: Opened }) {
+function PersonItem(props: { item: WorkThreadItem; opened: Opened; handlers: WorkThreadHandlers }) {
   return (
     <View testID="work-thread-person" class="my-2 max-w-[84%] items-end gap-1 self-end">
       <View class="rounded-(--radius-bubble) bg-card px-3.5 py-2">
-        <FoldedText id={props.item.id} text={props.item.text ?? ""} lines={8} opened={props.opened} />
+        <FoldedText id={props.item.id} text={props.item.text ?? ""} lines={8} opened={props.opened} links={props.handlers} />
       </View>
       <Text class="text-caption text-muted-foreground">{itemTime(props.item.at)}</Text>
     </View>
@@ -188,14 +191,14 @@ function quietText(item: WorkThreadItem): string {
 }
 
 /** Brain's brief to a Worker: one quiet line; a tap opens the whole brief under it. */
-function DispatchItem(props: { item: WorkThreadItem; opened: Opened }) {
+function DispatchItem(props: { item: WorkThreadItem; opened: Opened; handlers: WorkThreadHandlers }) {
   const whole = () => props.opened.isOpen(props.item.id);
   return (
     <View testID="work-thread-dispatch" class="my-1">
       <QuietLine testID="work-brief-toggle" textTestID={whole() ? undefined : "work-brief"} icon="paper-plane" text={quietText(props.item)} at={props.item.at} open={whole()}
         label={whole() ? "Fold the brief" : "Show the whole brief"} onPress={() => props.opened.toggle(props.item.id)} />
       <If when={whole()}><View selectable class="mb-1.5 ml-6 rounded-(--radius-control) bg-card px-3 py-2">
-          <Text testID="work-brief" class={`text-caption ${SELECTION}`}>{props.item.text ?? ""}</Text>
+          <LinkedText testID="work-brief" text={props.item.text ?? ""} links={props.handlers} class="text-caption" />
         </View></If>
     </View>
   );
@@ -219,7 +222,7 @@ export function WorkerItem(props: { item: WorkThreadItem; opened: Opened; handle
         </View>
       </View>
       <View selectable class="mt-1 overflow-hidden" style={{ maxHeight: folded() ? fold.max : undefined }}>
-        <Text onLayout={({ bounds }) => fold.measure(bounds.size.height)} class={`shrink-0 text-sub ${SELECTION}`}>{props.item.text ?? ""}</Text>
+        <View class="shrink-0" onLayout={({ bounds }) => fold.measure(bounds.size.height)}><LinkedText text={props.item.text ?? ""} links={props.handlers} class="text-sub" /></View>
       </View>
       <View class="mt-1 flex-row items-center justify-between">
         <If when={fold.folds()} else={<View />}><MoreButton id={props.item.id} opened={props.opened} words={props.more} /></If>
@@ -233,14 +236,14 @@ export function WorkerItem(props: { item: WorkThreadItem; opened: Opened; handle
   );
 }
 
-function QuestionItem(props: { item: WorkThreadItem; opened: Opened }) {
+function QuestionItem(props: { item: WorkThreadItem; opened: Opened; handlers: WorkThreadHandlers }) {
   return (
     <View testID="work-thread-question">
       <View class="my-2.5 flex-row gap-2.5">
         <BrainMark />
         <View class="min-w-0 flex-1">
           <Who name="Brain" at={props.item.at} prefix="asked" />
-          <FoldedText id={props.item.id} text={props.item.text ?? ""} lines={3} opened={props.opened} class="font-semibold" />
+          <FoldedText id={props.item.id} text={props.item.text ?? ""} lines={3} opened={props.opened} class="font-semibold" links={props.handlers} />
         </View>
       </View>
       <If when={props.item.answer}><View class="my-2 max-w-[84%] items-end gap-1 self-end">
@@ -261,13 +264,13 @@ function SystemItem(props: { item: WorkThreadItem }) {
 }
 
 /** The lines a folded run holds, oldest first: each with its time. */
-function SoFar(props: { lines: { at: string; text: string }[] }) {
+function SoFar(props: { lines: { at: string; text: string }[]; handlers: WorkThreadHandlers }) {
   return (
     <View testID="work-so-far" selectable class="mb-1.5 ml-6 gap-0.5 rounded-(--radius-control) bg-card px-3 py-2">
       {props.lines.map((line) => (
         <View testID="work-so-far-item" class="flex-row gap-2.5 py-0.5">
           <Text class="w-[40px] text-caption text-muted-foreground">{itemTime(line.at)}</Text>
-          <Text class={`min-w-0 flex-1 text-caption ${SELECTION}`}>{line.text}</Text>
+          <View class="min-w-0 flex-1"><LinkedText text={line.text} links={props.handlers} class="text-caption" /></View>
         </View>
       ))}
     </View>
@@ -277,27 +280,27 @@ function SoFar(props: { lines: { at: string; text: string }[] }) {
 const updatesWord = (n: number) => (n === 1 ? "1 update" : `${n} updates`);
 
 /** Progress pings on their own: one is its own line; several are "N updates", open to read. */
-function UpdatesItem(props: { item: WorkThreadItem; opened: Opened }) {
+function UpdatesItem(props: { item: WorkThreadItem; opened: Opened; handlers: WorkThreadHandlers }) {
   const lines = () => props.item.lines ?? [];
   return (
     <View class="my-1">
       <If when={lines().length > 1} else={<QuietLine testID="work-thread-update" icon="pulse" text={lines()[0]?.text ?? ""} at={lines()[0]?.at} />}>
         <QuietLine testID="work-thread-updates" icon="pulse" text={updatesWord(lines().length)} at={lines()[lines().length - 1]?.at} open={props.opened.isOpen(props.item.id)} onPress={() => props.opened.toggle(props.item.id)} />
-        <If when={props.opened.isOpen(props.item.id)}><SoFar lines={lines()} /></If>
+        <If when={props.opened.isOpen(props.item.id)}><SoFar lines={lines()} handlers={props.handlers} /></If>
       </If>
     </View>
   );
 }
 
 /** Quiet items in a row (briefs sent, pings, state changes): one "N updates" line, open to read each. */
-function QuietRun(props: { id: string; items: WorkThreadItem[]; count: number; opened: Opened }) {
+function QuietRun(props: { id: string; items: WorkThreadItem[]; count: number; opened: Opened; handlers: WorkThreadHandlers }) {
   const lines = () => props.items.flatMap((item) => (item.kind === "updates" ? item.lines ?? [] : [{ at: item.at, text: quietText(item) }]));
   const last = () => props.items[props.items.length - 1]!;
   return (
     <View class="my-1">
       <QuietLine testID="work-thread-updates" icon="pulse" text={updatesWord(props.count)} at={last().kind === "updates" ? last().lines?.[last().lines!.length - 1]?.at : last().at}
         open={props.opened.isOpen(props.id)} onPress={() => props.opened.toggle(props.id)} />
-      <If when={props.opened.isOpen(props.id)}><SoFar lines={lines()} /></If>
+      <If when={props.opened.isOpen(props.id)}><SoFar lines={lines()} handlers={props.handlers} /></If>
     </View>
   );
 }
@@ -305,23 +308,23 @@ function QuietRun(props: { id: string; items: WorkThreadItem[]; count: number; o
 function Row(props: { row: WorkThreadRow; opened: Opened; handlers: WorkThreadHandlers }) {
   const row = props.row;
   if (row.type === "day") return <View testID="work-thread-day" class="mb-2 mt-4 items-center"><Text class="text-caption font-semibold text-muted-foreground">{dayLabel(row.at)}</Text></View>;
-  if (row.type === "quiet") return <QuietRun id={row.id} items={row.items} count={row.count} opened={props.opened} />;
+  if (row.type === "quiet") return <QuietRun id={row.id} items={row.items} count={row.count} opened={props.opened} handlers={props.handlers} />;
   const item = row.item;
   switch (item.kind) {
     case "person":
-      return <PersonItem item={item} opened={props.opened} />;
+      return <PersonItem item={item} opened={props.opened} handlers={props.handlers} />;
     case "brain":
       return <BrainItem item={item} follows={row.follows} opened={props.opened} handlers={props.handlers} />;
     case "dispatch":
-      return <DispatchItem item={item} opened={props.opened} />;
+      return <DispatchItem item={item} opened={props.opened} handlers={props.handlers} />;
     case "worker":
       return <WorkerItem item={item} opened={props.opened} handlers={props.handlers} />;
     case "question":
-      return <QuestionItem item={item} opened={props.opened} />;
+      return <QuestionItem item={item} opened={props.opened} handlers={props.handlers} />;
     case "system":
       return <SystemItem item={item} />;
     case "updates":
-      return <UpdatesItem item={item} opened={props.opened} />;
+      return <UpdatesItem item={item} opened={props.opened} handlers={props.handlers} />;
   }
 }
 

@@ -5,8 +5,8 @@ import { foldProcess, type ProcessRow } from "../../core/work/process";
 import type { WorkWorkerLine } from "../../core/work/workers";
 import { AgentIcon } from "../icons/AgentIcon";
 import { Icon, type IconName } from "../kit/Icon";
-import { SELECTION } from "../chat/TimelineRows";
 import { FILE_ICON, openDeliverable, type DeliverableOpen } from "./Deliverables";
+import { LinkedText, type TextLinks } from "../chat/LinkedText";
 import { dayKey, dayLabel, itemTime } from "./WorkThread";
 
 /**
@@ -29,7 +29,7 @@ export function rowTitle(row: ProcessRow): string {
   return row.type === "line" ? row.text || LINE_WORD[row.what] || "" : row.text;
 }
 
-export interface ProcessHandlers {
+export interface ProcessHandlers extends TextLinks {
   /** A row pressed: its full text and the Worker's report open in a sheet. */
   openRow(row: ProcessRow): void;
   openSession(sessionId: string): void;
@@ -92,10 +92,10 @@ function Round(props: { row: Extract<ProcessRow, { type: "round" }>; first: bool
   return (
     <Row testID="work-round" first={props.first} mark={<Mark session={row.session} handlers={props.handlers} />} end={<When at={row.at} />}>
       <Button testID="work-round-open" accessibilityLabel={[row.text, row.note].filter(Boolean).join(", ")} onPress={() => props.handlers.openRow(row)} class="active:opacity-70">
-        <View selectable><Text class={`text-sub ${SELECTION}`}>{row.text}</Text></View>
+        <View selectable><LinkedText text={row.text} links={props.handlers} class="text-sub" /></View>
         <If when={row.note}><View testID="work-round-note" class="mt-1 flex-row gap-1.5">
             <View class="h-5 justify-center"><Icon name={NOTE_ICON[row.kind] ?? "undo"} size={14} tone="soft" /></View>
-            <View selectable class="min-w-0 flex-1"><Text class={`text-sub text-muted-foreground ${SELECTION}`}>{row.note!}</Text></View>
+            <View selectable class="min-w-0 flex-1"><LinkedText text={row.note!} links={props.handlers} class="text-sub text-muted-foreground" /></View>
           </View></If>
       </Button>
       <Chips chips={row.chips} handlers={props.handlers} />
@@ -115,7 +115,7 @@ function Live(props: { row: Extract<ProcessRow, { type: "live" }>; first: boolea
           <Icon name="terminal" size={14} tone="soft" /><Text class="text-caption font-medium">Session</Text>
         </Button>
       </If>}>
-      <View selectable><Text class={`text-sub ${SELECTION}`}>{row.text}</Text></View>
+      <View selectable><LinkedText text={row.text} links={props.handlers} class="text-sub" /></View>
     </Row>
   );
 }
@@ -123,7 +123,7 @@ function Live(props: { row: Extract<ProcessRow, { type: "live" }>; first: boolea
 function Line(props: { row: Extract<ProcessRow, { type: "line" }>; first: boolean; handlers: ProcessHandlers }) {
   const row = props.row;
   const word = LINE_WORD[row.what];
-  const text = () => <View selectable><Text class={`text-sub ${SELECTION}`}>{row.text || word || ""}</Text></View>;
+  const text = () => <View selectable><LinkedText text={row.text || word || ""} links={props.handlers} class="text-sub" /></View>;
   return (
     <Row testID="work-line" first={props.first} mark={<Icon name={LINE_ICON[row.what] ?? "pulse"} size={15} tone="soft" />} end={<If when={row.at}><When at={row.at} /></If>}>
       <If when={row.what === "delivered" || props.handlers.hasSession(row.session)} else={text()}>
