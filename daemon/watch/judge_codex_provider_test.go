@@ -47,7 +47,7 @@ name = "mewla-gateway"
 base_url = "http://127.0.0.1:3427/v1"
 wire_api = "responses"
 requires_openai_auth = false
-http_headers = { "x-openai-actor-authorization" = "mewla-gateway" }
+http_headers = { "x-openai-actor-authorization" = "mewla-gateway", "X-Mewla-Gateway-Token" = "secret-gateway-token" }
 
 [model_providers.other]
 base_url = "https://elsewhere.example/v1"
@@ -59,7 +59,7 @@ command = "/bin/false"
 func TestCodexJudgmentGoesThroughThePersonsProvider(t *testing.T) {
 	record := filepath.Join(t.TempDir(), "args")
 	t.Setenv("RECORD", record)
-	j := agentFixture(t, map[string]string{"codex": `printf '%s\n' "$@" > "$RECORD"; ` + codexOK}, "codex")
+	j := agentFixture(t, map[string]string{"codex": `printf '%s\n' "$@" > "$RECORD"; env | grep '^MEWLA_JUDGE_CODEX_HEADER_' | sort > "$RECORD.env"; ` + codexOK}, "codex")
 	codexHomeWith(t, gatewayConfig, false)
 	out, usage, err := j.runAgents(context.Background(), "s", "p", "{}")
 	if err != nil || !strings.Contains(string(out), "codex") {
@@ -78,7 +78,7 @@ func TestCodexJudgmentGoesThroughThePersonsProvider(t *testing.T) {
 	// The provider the config names, its whole table, and its model; only that table.
 	for _, want := range [][]string{
 		{"-c", `model_provider="mewla-gateway"`},
-		{"-c", `model_providers={"mewla-gateway"={"base_url"="http://127.0.0.1:3427/v1","http_headers"={"x-openai-actor-authorization"="mewla-gateway"},"name"="mewla-gateway","requires_openai_auth"=false,"wire_api"="responses"}}`},
+		{"-c", `model_providers={"mewla-gateway"={"base_url"="http://127.0.0.1:3427/v1","env_http_headers"={"X-Mewla-Gateway-Token"="MEWLA_JUDGE_CODEX_HEADER_0","x-openai-actor-authorization"="MEWLA_JUDGE_CODEX_HEADER_1"},"name"="mewla-gateway","requires_openai_auth"=false,"wire_api"="responses"}}`},
 		{"-m", "gw-model"},
 		{"--ignore-user-config"},
 		{"-c", "analytics.enabled=false"},
@@ -91,6 +91,14 @@ func TestCodexJudgmentGoesThroughThePersonsProvider(t *testing.T) {
 	}
 	if strings.Contains(string(raw), "elsewhere") || strings.Contains(string(raw), "mcp") || strings.Contains(string(raw), "notify") {
 		t.Errorf("more of the config than the provider reached codex:\n%s", raw)
+	}
+	// Header values (the gateway token) reach codex through its environment,
+	// never its command line, which every user of the machine can read.
+	if strings.Contains(string(raw), "secret-gateway-token") {
+		t.Errorf("a header value is on the command line:\n%s", raw)
+	}
+	if env, _ := os.ReadFile(record + ".env"); string(env) != "MEWLA_JUDGE_CODEX_HEADER_0=secret-gateway-token\nMEWLA_JUDGE_CODEX_HEADER_1=mewla-gateway\n" {
+		t.Errorf("header environment = %q", env)
 	}
 	if usage.Models != "gw-model" {
 		t.Errorf("usage.Models = %q", usage.Models)

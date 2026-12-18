@@ -40,7 +40,7 @@ func takeoverFixture(t *testing.T) (*Takeover, *Gateway, string) {
 	if err := os.WriteFile(configPath, []byte(sampleCodexConfig), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore())
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore())
 	if err := g.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestTakeoverRepairRestoresProjection(t *testing.T) {
 func TestTakeoverMissingConfigCreatesAndDisablesToEmpty(t *testing.T) {
 	root := t.TempDir()
 	configPath := filepath.Join(root, "config.toml")
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore())
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore())
 	if err := g.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestTakeoverRestartRepairSimulation(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte(sampleCodexConfig), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore())
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore())
 	if err := g.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestTakeoverRestartRepairSimulation(t *testing.T) {
 	_ = g.Close()
 	// Simulate a crash leaving the projection; a new daemon instance binds a
 	// new gateway on the same address and repairs drift.
-	g2 := NewGateway("127.0.0.1:0", NewMemoryCredentialStore())
+	g2 := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore())
 	if err := g2.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestTakeoverPermissionFailureFailsSafe(t *testing.T) {
 		t.Fatal(err)
 	}
 	configPath := filepath.Join(locked, "config.toml")
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore())
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore())
 	if err := g.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +329,7 @@ func TestTakeoverGatewayDownIsBroken(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte(sampleCodexConfig), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore())
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore())
 	if err := g.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +353,7 @@ func TestTakeoverProjectionProviderValuePreservedOnDisable(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte(original), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore())
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore())
 	if err := g.Listen(); err != nil {
 		t.Fatal(err)
 	}

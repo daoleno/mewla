@@ -26,6 +26,10 @@ import (
 type codexProvider struct {
 	// Args are the -c overrides that name the provider (and its table).
 	Args []string
+	// Env carries the table's literal http_headers, which Args name through
+	// env_http_headers: a header value (Mewla's gateway token, a gateway's
+	// key) must not sit on a command line any user of the machine can read.
+	Env []string
 	// Model is the config's model, used when routing.md names none.
 	Model string
 	// Name is the provider the config names ("openai" when it names none).
@@ -97,6 +101,8 @@ func resolveCodexProvider() (codexProvider, error) {
 	provider := codexProvider{Name: name, Model: strings.TrimSpace(model)}
 	tables, _ := config["model_providers"].(map[string]any)
 	if table, ok := tables[name].(map[string]any); ok {
+		table, env := headersThroughEnv(table)
+		provider.Env = env
 		value, err := tomlInline(table)
 		if err != nil {
 			return codexProvider{}, fmt.Errorf("Codex provider %q in %s: %w", name, path, err)
@@ -221,4 +227,42 @@ func tomlString(s string) string {
 	}
 	b.WriteByte('"')
 	return b.String()
+}
+
+// headersThroughEnv moves a provider table's literal http_headers to
+// env_http_headers (header name to environment variable), returning the
+// variables to set. The table itself is not changed.
+func headersThroughEnv(table map[string]any) (map[string]any, []string) {
+	headers, _ := table["http_headers"].(map[string]any)
+	if len(headers) == 0 {
+		return table, nil
+	}
+	out := make(map[string]any, len(table))
+	for key, value := range table {
+		out[key] = value
+	}
+	delete(out, "http_headers")
+	fromEnv := map[string]any{}
+	if existing, ok := table["env_http_headers"].(map[string]any); ok {
+		for name, variable := range existing {
+			fromEnv[name] = variable
+		}
+	}
+	names := make([]string, 0, len(headers))
+	for name := range headers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var env []string
+	for i, name := range names {
+		value, ok := headers[name].(string)
+		if !ok {
+			continue
+		}
+		variable := "MEWLA_JUDGE_CODEX_HEADER_" + strconv.Itoa(i)
+		fromEnv[name] = variable
+		env = append(env, variable+"="+value)
+	}
+	out["env_http_headers"] = fromEnv
+	return out, env
 }

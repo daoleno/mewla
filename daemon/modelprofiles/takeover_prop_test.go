@@ -44,7 +44,7 @@ func propCodexStarts(raw string) (string, bool) {
 func TestPropCodexTakeoverAndAnotherToolKeepCodexStarting(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CODEX_HOME", t.TempDir())
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore())
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore())
 	if err := g.Listen(); err != nil {
 		t.Fatal(err)
 	}

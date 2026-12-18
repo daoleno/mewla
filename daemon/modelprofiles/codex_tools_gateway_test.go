@@ -31,7 +31,7 @@ func TestGatewayForwardsCodexToolEndpointsToSelectedConnection(t *testing.T) {
 		_, _ = io.WriteString(w, `{"data":[{"b64_json":"aW1n"}]}`)
 	}))
 	defer upstream.Close()
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(protocol, model string) (GatewayUpstream, error) {
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(protocol, model string) (GatewayUpstream, error) {
 		if protocol != GatewayProtocolCodexTools || model != "" {
 			t.Fatalf("resolver got protocol=%q model=%q", protocol, model)
 		}
@@ -45,7 +45,9 @@ func TestGatewayForwardsCodexToolEndpointsToSelectedConnection(t *testing.T) {
 	for _, path := range []string{"/v1/images/generations", "/v1/images/edits", "/v1/alpha/search"} {
 		payload := []byte(`{"model":"gpt-image-2","prompt":"cat"}`)
 		req := httptest.NewRequest(http.MethodPost, "http://"+g.ActualAddr()+path, bytes.NewReader(payload))
+		req.Header.Set(GatewayTokenHeader, g.Token().Value)
 		req.RemoteAddr = "127.0.0.1:1234"
+		req.Header.Set(GatewayTokenHeader, testGatewayToken.Value)
 		req.Header.Set(CodexActorMarkerHeader, GatewayProviderName)
 		res := httptest.NewRecorder()
 		g.ServeHTTP(res, req)
@@ -70,7 +72,7 @@ func TestGatewayNeverRetriesCodexToolEndpoints(t *testing.T) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer upstream.Close()
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
 		return GatewayUpstream{ProfileID: "p", BaseURL: upstream.URL, Protocol: ProtocolOpenAIResponses}, nil
 	}))
 	if err := g.Listen(); err != nil {
@@ -78,7 +80,9 @@ func TestGatewayNeverRetriesCodexToolEndpoints(t *testing.T) {
 	}
 	defer g.Close()
 	req := httptest.NewRequest(http.MethodPost, "http://"+g.ActualAddr()+"/v1/images/generations", strings.NewReader(`{"model":"gpt-image-2","prompt":"cat"}`))
+	req.Header.Set(GatewayTokenHeader, g.Token().Value)
 	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set(GatewayTokenHeader, testGatewayToken.Value)
 	res := httptest.NewRecorder()
 	g.ServeHTTP(res, req)
 	if res.Code != http.StatusBadGateway || calls.Load() != 1 {
@@ -149,7 +153,7 @@ func TestTakeoverProjectsCodexActorMarker(t *testing.T) {
 	}
 
 	// A block written before the marker existed is replaced on Repair.
-	marker := "http_headers = { \"" + CodexActorMarkerHeader + "\" = \"" + GatewayProviderName + "\" }\n"
+	marker := "http_headers = { \"" + CodexActorMarkerHeader + "\" = \"" + GatewayProviderName + "\", \"" + GatewayTokenHeader + "\" = \"" + takeover.gateway.Token().Value + "\" }\n"
 	legacy := strings.Replace(string(readFileBytes(t, configPath)), marker, "", 1)
 	if err := os.WriteFile(configPath, []byte(legacy), 0o600); err != nil {
 		t.Fatal(err)

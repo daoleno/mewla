@@ -100,6 +100,37 @@ type Gateway struct {
 	// requests counts HTTP model requests being answered now (a websocket
 	// stays open across turns, so it is not one).
 	requests atomic.Int64
+	// token is the machine's gateway token (gateway_token.go). A gateway
+	// without one answers nothing.
+	token atomic.Pointer[GatewayToken]
+	// refusals rate-limits the log line for refused requests.
+	refusals refusalLog
+}
+
+// WithGatewayToken sets the token the gateway requires.
+func WithGatewayToken(token GatewayToken) GatewayOption {
+	return func(g *Gateway) { g.SetToken(token) }
+}
+
+// SetToken replaces the token the gateway requires (a rotation takes effect
+// for the next request).
+func (g *Gateway) SetToken(token GatewayToken) {
+	if g == nil {
+		return
+	}
+	copied := token
+	g.token.Store(&copied)
+}
+
+// Token is the token the gateway requires (zero when none is loaded).
+func (g *Gateway) Token() GatewayToken {
+	if g == nil {
+		return GatewayToken{}
+	}
+	if token := g.token.Load(); token != nil {
+		return *token
+	}
+	return GatewayToken{}
 }
 
 // GatewayOption configures Gateway construction (tests).
@@ -225,7 +256,7 @@ func (g *Gateway) Listen() error {
 	registry := newWSConnRegistry()
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		g.serveHTTP(w, req, registry)
-	})}
+	}), ConnContext: gatewayConnContext}
 	g.ln = ln
 	g.server = server
 	g.ws = registry
@@ -408,15 +439,21 @@ func (g *Gateway) serveHTTP(w http.ResponseWriter, req *http.Request, registry *
 		writeRouteError(w, http.StatusForbidden, ErrRouteAdmissionDenied)
 		return
 	}
+	// A path the gateway does not serve is a 404 before the token check:
+	// nothing is forwarded, and Claude Code's start-up probe (/api/hello,
+	// sent without its custom headers) is not logged as a refusal.
+	protocol, endpointOK := gatewayProtocolForPath(req.URL.Path)
+	if !endpointOK {
+		writeRouteError(w, http.StatusNotFound, ErrRoutePathMismatch)
+		return
+	}
+	if !g.admit(w, req) {
+		return
+	}
 	upstream, ok := g.Upstream()
 	if !ok && g.resolve == nil {
 		// Honest connection failure: never silently bypass to an old upstream.
 		writeRouteError(w, http.StatusServiceUnavailable, fmt.Errorf("%w: gateway has no selected Provider", ErrNoProviderSelected))
-		return
-	}
-	protocol, endpointOK := gatewayProtocolForPath(req.URL.Path)
-	if !endpointOK {
-		writeRouteError(w, http.StatusNotFound, ErrRoutePathMismatch)
 		return
 	}
 	if !isWebSocketUpgrade(req) {

@@ -39,6 +39,9 @@ const (
 	EnvOpenAIAPIKey                 = "OPENAI_API_KEY"
 	EnvAnthropicAuthToken           = "ANTHROPIC_AUTH_TOKEN"
 	EnvAnthropicAPIKey              = "ANTHROPIC_API_KEY"
+	// EnvAnthropicCustomHeaders is Claude Code's extra request headers,
+	// one "Name: value" per line; the gateway token rides in it.
+	EnvAnthropicCustomHeaders = "ANTHROPIC_CUSTOM_HEADERS"
 )
 
 // CapabilityEnvelope is the daemon-authorized capability surface for a model identity.

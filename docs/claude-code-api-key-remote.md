@@ -70,7 +70,9 @@ only when a decision is yours.
 ## What changes on your computer
 
 The daemon runs a local gateway on `127.0.0.1:3425` (or the next free port)
-and sets `ANTHROPIC_BASE_URL` in `~/.claude/settings.json` to it. So a
+and sets `ANTHROPIC_BASE_URL` in `~/.claude/settings.json` to it, with the
+gateway's token in `ANTHROPIC_CUSTOM_HEADERS` (the gateway refuses requests
+without it; Mewla makes the file readable by you only). So a
 `claude` you start in a terminal or an IDE uses the same connection, and fails
 while Mewla is stopped. Choosing **Official login** again, or
 `mewla boot uninstall`, gives back what you had. Mewla changes the value only

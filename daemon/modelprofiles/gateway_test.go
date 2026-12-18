@@ -40,7 +40,7 @@ func newFakeGatewayUpstream(t *testing.T, response string) *fakeGatewayUpstream 
 
 func gatewayTest(t *testing.T) *Gateway {
 	t.Helper()
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore())
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore())
 	if err := g.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -65,6 +65,7 @@ func TestGatewayHonestFailureWithoutUpstream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	req.Header.Set(GatewayTokenHeader, g.Token().Value)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +111,7 @@ func TestGatewayInjectsStoredCredential(t *testing.T) {
 	if err := store.Set(CredentialRefFor("conn-keyed"), "sk-secret-abc"); err != nil {
 		t.Fatal(err)
 	}
-	g := NewGateway("127.0.0.1:0", store)
+	g := newTestGateway("127.0.0.1:0", store)
 	if err := g.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -128,6 +129,7 @@ func TestGatewayInjectsStoredCredential(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	req.Header.Set(GatewayTokenHeader, g.Token().Value)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +147,7 @@ func TestGatewayDefaultFallbackPersistsActualLoopbackAddress(t *testing.T) {
 	}
 	root := t.TempDir()
 	statePath := filepath.Join(root, "gateway-state.json")
-	g := NewGateway(DefaultGatewayListenAddr, NewMemoryCredentialStore())
+	g := newTestGateway(DefaultGatewayListenAddr, NewMemoryCredentialStore())
 	g.SetGatewayStatePath(statePath)
 	if err := g.Listen(); err != nil {
 		t.Fatal(err)
@@ -166,7 +168,7 @@ func TestGatewayDefaultFallbackPersistsActualLoopbackAddress(t *testing.T) {
 	}
 	_ = g.Close()
 
-	restarted := NewGateway(listenAddr, NewMemoryCredentialStore(), WithGatewayListenFallback(false))
+	restarted := newTestGateway(listenAddr, NewMemoryCredentialStore(), WithGatewayListenFallback(false))
 	if err := restarted.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -313,6 +315,7 @@ func TestGatewayUpstreamCompilesAccountConnectionAuth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	req.Header.Set(GatewayTokenHeader, owner.Gateway().Token().Value)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -393,6 +396,7 @@ func TestGatewayRequestPrefersSelectedProviderWhenModelIsShared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	req.Header.Set(GatewayTokenHeader, owner.Gateway().Token().Value)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -496,6 +500,7 @@ func TestGatewayForwardsBodiesLargerThanRouterRewriteLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	req.Header.Set(GatewayTokenHeader, g.Token().Value)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -523,7 +528,7 @@ func TestGatewayRejectsDeclaredBodyOverSafetyCap(t *testing.T) {
 	}))
 	t.Cleanup(upstream.Close)
 
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayMaxBody(64))
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayMaxBody(64))
 	if err := g.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -534,6 +539,7 @@ func TestGatewayRejectsDeclaredBodyOverSafetyCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	req.Header.Set(GatewayTokenHeader, g.Token().Value)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

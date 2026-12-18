@@ -313,7 +313,8 @@ configuration, so a process started outside Mewla (a plain shell, an IDE) is
 routed without a wrapper:
 
 - Codex: a marked block in `CODEX_HOME/config.toml`, with an exact backup of
-  the previous file.
+  the previous file. Its `http_headers` carry the actor marker (Codex's
+  image_gen) and the gateway token.
 - Claude Code: `env.ANTHROPIC_BASE_URL` (the gateway root, no `/v1`) and, unless
   the connection uses native login, a non-secret `env.ANTHROPIC_AUTH_TOKEN`
   placeholder in `~/.claude/settings.json` (`CLAUDE_CONFIG_DIR`-aware). Every
@@ -321,6 +322,45 @@ routed without a wrapper:
   backed up under the daemon state directory, and the user's previous values
   for these two keys are restored if no Claude connection is selected. A value
   the user edits afterwards is never overwritten on restore.
+- Both: `env.ANTHROPIC_CUSTOM_HEADERS` gets the line
+  `X-Mewla-Gateway-Token: <token>` beside any headers the user had there, and
+  the settings file becomes 0600. Release removes Mewla's line (even from a
+  value the user edited since) and restores the user's own value.
+
+**Gateway token.** Loopback is not authentication: Lima usernet, `ssh -L`,
+Docker/Colima forwards and reverse proxies all arrive from `127.0.0.1`, and the
+gateway attaches the stored Provider credentials. So every request must carry
+`X-Mewla-Gateway-Token` (constant-time compare; otherwise 403
+`gateway_token_invalid`, not 401, because Claude Code retries a 401 quietly for
+minutes; a gateway with no token loaded answers 503). The header is a separate
+one because native passthrough forwards the client's own
+`Authorization`; the gateway and the Session router strip it from everything
+they forward (HTTP and WebSocket); Claude Code itself sends
+`ANTHROPIC_CUSTOM_HEADERS` to whatever base URL it is pointed at, a project's
+settings included. The token is only as private as the home folder: a VM that
+mounts it (Lima does, read-only, by default) can read it. The token lives in
+`<state>/codex-gateway/gateway-token` (JSON `token`, `created_at`, 0600). The
+daemon makes it on start when missing, replaces it (with a warning) when it is
+not a token or is readable by others, and refuses to start the gateway when
+the file exists but cannot be read. A changed file (`mewla providers
+gateway-token -rotate`) is taken up within the 3 s config watch and written
+into both configs. The Codex judgment run passes the provider table's
+`http_headers` through `env_http_headers`, so no header value is on its
+command line.
+
+A Codex process reads `config.toml` when it starts (Claude Code 2.1 re-reads
+its settings before each request; with Codex 0.179's app-server daemon, a
+later turn may go through a fresh app-server that has the token, which depends
+on the version), so a Codex running when the token was made cannot send it. Without the token a request is still admitted
+when the process holding the
+client socket (Linux `/proc/net/tcp` + `/proc/*/fd`; macOS `lsof` +
+`kern.proc.pid`; Windows `GetExtendedTcpTable`) is run by the same user,
+started before the token's `created_at` (+10 s), and is named `codex`,
+`codex-*` or `claude` (not `node`/`bun` as such: a long-running Node process
+is as likely a dev proxy relaying to localhost). A VM or container forward fails this:
+its host end is the forwarder (limactl, ssh, qemu, gvproxy, docker-proxy).
+The grace ends by itself as those processes exit; each admission is logged
+once per connection.
 
 Selecting a Provider connection is the only control: there is no enable step
 and no separate client command. While the daemon is stopped, the projected

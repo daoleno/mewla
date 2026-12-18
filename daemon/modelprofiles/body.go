@@ -448,6 +448,10 @@ func stripInboundAuthAndHopByHop(h http.Header) {
 	h.Del("X-Api-Key")
 	h.Del("Api-Key")
 	h.Del(CodexActorMarkerHeader)
+	// The gateway token is the gateway's own; a Session route gets it too
+	// (Claude Code adds the user settings' ANTHROPIC_CUSTOM_HEADERS to every
+	// request). It never goes upstream.
+	h.Del(GatewayTokenHeader)
 }
 
 func copySafeResponseHeaders(dst, src http.Header) {

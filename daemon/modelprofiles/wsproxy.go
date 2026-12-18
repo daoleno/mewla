@@ -194,7 +194,7 @@ func buildWebSocketUpstreamHeaders(inbound http.Header) http.Header {
 			continue
 		}
 		switch canon {
-		case "Authorization", "Proxy-Authorization", "X-Api-Key", "Api-Key", "Content-Length", "Host", "Origin", http.CanonicalHeaderKey(CodexActorMarkerHeader):
+		case "Authorization", "Proxy-Authorization", "X-Api-Key", "Api-Key", "Content-Length", "Host", "Origin", http.CanonicalHeaderKey(CodexActorMarkerHeader), GatewayTokenHeader:
 			continue
 		}
 		for _, value := range values {

@@ -172,6 +172,15 @@ Mewla points both CLIs at its local gateway, which runs only with the daemon.
 Start `mewla`, or remove the gateway settings as in
 [Model Providers](executors.md#model-providers).
 
+## A program gets 403 `gateway_token_invalid` from the gateway
+
+The gateway answers only requests with this computer's gateway token. Codex and
+Claude Code get it from the configs Mewla writes: restart one that started
+before the token was made or rotated. For a program you pointed at
+`127.0.0.1:3425` yourself, send the header `mewla providers gateway-token`
+prints. The daemon log names each refused process
+(`gateway refused a request without its token`).
+
 ## macOS blocks the binary
 
 Confirm it came from an official Mewla release, then run

@@ -306,11 +306,12 @@ func TestRouteErrorSaysWhyTheUpstreamCannotBeReached(t *testing.T) {
 	dead := httptest.NewServer(http.NotFoundHandler())
 	deadURL := dead.URL
 	dead.Close()
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
 		return GatewayUpstream{ProfileID: "p", Name: "Home GPU", BaseURL: deadURL, Protocol: ProtocolOpenAIResponses, AuthMode: AuthModeNone}, nil
 	}))
 	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:3425/v1/responses", strings.NewReader(`{"model":"m"}`))
 	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set(GatewayTokenHeader, testGatewayToken.Value)
 	res := httptest.NewRecorder()
 	g.ServeHTTP(res, req)
 	body := res.Body.String()
@@ -338,11 +339,12 @@ func TestGatewayRunsTheProvidersRequestAdapter(t *testing.T) {
 			upstreamAdapters["fixture-vendor"] = old
 		}
 	})
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
 		return GatewayUpstream{ProfileID: "p", ProviderID: "fixture-vendor", BaseURL: srv.URL, Protocol: ProtocolOpenAIResponses, AuthMode: AuthModeNone}, nil
 	}))
 	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:3425/v1/responses", strings.NewReader(`{"model":"m","store":true}`))
 	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set(GatewayTokenHeader, testGatewayToken.Value)
 	res := httptest.NewRecorder()
 	g.ServeHTTP(res, req)
 	if res.Code != 200 || got.Load() != `{"model":"m","adapted":true}` {

@@ -233,6 +233,7 @@ func TestCodexGatewayOnAnAnthropicOnlyProvider(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:3425/v1/responses",
 		strings.NewReader(`{"model":"claude-sonnet-5","stream":true,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"ping"}]}]}`))
 	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set(GatewayTokenHeader, g.Token().Value)
 	res := httptest.NewRecorder()
 	g.ServeHTTP(res, req)
 	if res.Code != 200 || !strings.Contains(res.Body.String(), "response.completed") || !strings.Contains(res.Body.String(), `"delta":"pong"`) {
@@ -253,6 +254,7 @@ func TestCodexGatewayOnAnAnthropicOnlyProvider(t *testing.T) {
 	g.SetUpstream(selected)
 	ws := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:3425/v1/responses", nil)
 	ws.RemoteAddr = "127.0.0.1:1234"
+	ws.Header.Set(GatewayTokenHeader, g.Token().Value)
 	ws.Header.Set("Connection", "Upgrade")
 	ws.Header.Set("Upgrade", "websocket")
 	ws.Header.Set("Sec-WebSocket-Version", "13")
@@ -371,12 +373,13 @@ func TestANativeProviderNeverSeesTranslatedHistory(t *testing.T) {
 		_, _ = io.WriteString(w, `{}`)
 	}))
 	defer srv.Close()
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
 		return GatewayUpstream{ProfileID: "p", BaseURL: srv.URL, Protocol: ProtocolOpenAIResponses, AuthMode: AuthModeNone}, nil
 	}))
 	codex := `{"model":"gpt-5.5","input":[{"type":"message","role":"user","content":"hi"},{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"mewla.anthropic-thinking.v1:eyJzIjoiU0lHIn0"}]}`
 	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:3425/v1/responses", strings.NewReader(codex))
 	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set(GatewayTokenHeader, testGatewayToken.Value)
 	res := httptest.NewRecorder()
 	g.ServeHTTP(res, req)
 	if sent, _ := got.Load().(string); res.Code != 200 || strings.Contains(sent, "mewla.anthropic-thinking") || !strings.Contains(sent, `"content":"hi"`) {
@@ -396,12 +399,13 @@ func TestANativeProviderNeverSeesTranslatedHistory(t *testing.T) {
 		_, _ = io.WriteString(w, `{}`)
 	}))
 	defer zsrv.Close()
-	zg := NewGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
+	zg := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
 		return GatewayUpstream{ProfileID: "p", BaseURL: zsrv.URL, Protocol: ProtocolOpenAIResponses, AuthMode: AuthModeNone}, nil
 	}))
 	zreq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:3425/v1/responses", bytes.NewReader(zipped.Bytes()))
 	zreq.Header.Set("Content-Encoding", "gzip")
 	zreq.RemoteAddr = "127.0.0.1:1234"
+	zreq.Header.Set(GatewayTokenHeader, testGatewayToken.Value)
 	zres := httptest.NewRecorder()
 	zg.ServeHTTP(zres, zreq)
 	if sent, _ := got.Load().(string); zres.Code != 200 || encoding.Load() != "" || strings.Contains(sent, "mewla.anthropic-thinking") || !strings.Contains(sent, `"content":"hi"`) {

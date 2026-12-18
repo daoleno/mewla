@@ -84,7 +84,15 @@ func (o *Owner) startGateway(cfg OwnerConfig) error {
 		}
 		if path := strings.TrimSpace(cfg.ClaudeSettingsPath); path != "" {
 			o.claudeTakeover = NewClaudeTakeover(path, stateDir)
+			o.claudeTakeover.UseGatewayToken(func() string { return gateway.Token().Value })
 		}
+	}
+	if err := o.loadGatewayToken(stateDir); err != nil {
+		// Never a gateway without its token: it stays closed, Claude Code
+		// gets its own settings back, and the log says why.
+		logger.Error("model gateway not started: its token cannot be used; fix or remove the file and restart Mewla", "path", GatewayTokenPath(stateDir), applog.Err(err))
+		o.syncClaudeTakeover("")
+		return nil
 	}
 	if err := gateway.Listen(); err != nil {
 		// Non-fatal: takeover status reports broken; honest connection
@@ -137,10 +145,11 @@ var clientConfigWatchInterval = 3 * time.Second
 
 // startClientConfigWatch heals the Codex config and Claude settings whenever
 // they change: another tool (Magpie) restoring what it remembered can name
-// Mewla's gateway after Mewla let go of it. One stat per file per interval;
-// Heal reads a file only after it changed.
+// Mewla's gateway after Mewla let go of it. It also takes up a gateway token
+// file that changed (a rotation, or the file removed). One stat per file per
+// interval; Heal reads a file only after it changed.
 func (o *Owner) startClientConfigWatch() {
-	if o == nil || (o.takeover == nil && o.claudeTakeover == nil) || o.backgroundCtx == nil {
+	if o == nil || (o.takeover == nil && o.claudeTakeover == nil && o.gatewayStateDir == "") || o.backgroundCtx == nil {
 		return
 	}
 	codex, claude := o.takeover, o.claudeTakeover
@@ -159,11 +168,16 @@ func (o *Owner) startClientConfigWatch() {
 		return fmt.Sprintf("%d.%d", info.ModTime().UnixNano(), info.Size())
 	}
 	paths := []string{codex.ConfigPath(), claude.SettingsPath()}
+	tokenPath := ""
+	if o.gatewayStateDir != "" {
+		tokenPath = GatewayTokenPath(o.gatewayStateDir)
+	}
 	// Stamped before the first heal: a write from now on is seen.
 	seen := map[string]string{}
 	for _, path := range paths {
 		seen[path] = stamp(path)
 	}
+	tokenSeen := stamp(tokenPath)
 	heal()
 	o.background.Add(1)
 	go func() {
@@ -175,6 +189,12 @@ func (o *Owner) startClientConfigWatch() {
 			case <-o.backgroundCtx.Done():
 				return
 			case <-ticker.C:
+			}
+			if tokenPath != "" {
+				if now := stamp(tokenPath); now != tokenSeen {
+					tokenSeen = now
+					o.reloadGatewayToken()
+				}
 			}
 			changed := false
 			for _, path := range paths {
@@ -563,4 +583,58 @@ func DefaultCodexConfigPath() string {
 		return ""
 	}
 	return filepath.Join(userHome, ".codex", "config.toml")
+}
+
+// loadGatewayToken gives the gateway the state directory's token, making
+// one on the first start (and when the file is gone, or no longer private).
+// A gateway with no state directory (tests) gets a token of its own.
+func (o *Owner) loadGatewayToken(stateDir string) error {
+	if stateDir == "" {
+		token, err := NewGatewayToken()
+		if err != nil {
+			return err
+		}
+		o.gateway.SetToken(token)
+		return nil
+	}
+	_, statErr := os.Stat(GatewayTokenPath(stateDir))
+	token, rotated, err := LoadOrCreateGatewayToken(stateDir)
+	if err != nil {
+		return err
+	}
+	switch {
+	case rotated != "":
+		logger.Warn("made a new model gateway token; Codex and Claude Code get it now, clients started before keep working until they restart", "why", rotated)
+	case statErr != nil:
+		logger.Info("made the model gateway token; Codex and Claude Code get it now, clients started before keep working until they restart", "path", GatewayTokenPath(stateDir))
+	}
+	o.gateway.SetToken(token)
+	o.gatewayStateDir = stateDir
+	return nil
+}
+
+// reloadGatewayToken takes up a token file that changed while the daemon
+// runs (`mewla providers gateway-token -rotate`, or the file was removed) and
+// writes the new token into the client configs.
+func (o *Owner) reloadGatewayToken() {
+	if o == nil || o.gateway == nil || o.gatewayStateDir == "" {
+		return
+	}
+	before := o.gateway.Token()
+	if err := o.loadGatewayToken(o.gatewayStateDir); err != nil {
+		logger.Error("model gateway token file changed and cannot be used; the gateway keeps the token it has", "path", GatewayTokenPath(o.gatewayStateDir), applog.Err(err))
+		return
+	}
+	if o.gateway.Token().Value == before.Value {
+		return
+	}
+	logger.Info("model gateway token changed; writing it into the Codex and Claude Code configs")
+	if o.takeover != nil {
+		if state, err := o.takeover.LoadState(); err == nil && state.Enabled {
+			if _, err := o.takeover.Repair(o.gateway.ActualAddr()); err != nil {
+				logger.Warn("codex config: could not write the new gateway token", applog.Err(err))
+			}
+		}
+	}
+	o.syncClaudeTakeover("")
 }

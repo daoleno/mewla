@@ -34,7 +34,7 @@ func imageModelGateway(t *testing.T, imageModel string) (*Gateway, *capturedImag
 		_, _ = io.WriteString(w, `{"data":[{"b64_json":"aW1n"}]}`)
 	}))
 	t.Cleanup(upstream.Close)
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
 		return GatewayUpstream{ProfileID: "p", BaseURL: upstream.URL + "/v1", Protocol: ProtocolOpenAIResponses, ImageModel: imageModel}, nil
 	}))
 	if err := g.Listen(); err != nil {
@@ -50,6 +50,7 @@ func postImageRequest(t *testing.T, g *Gateway, path, contentType string, body [
 	if err != nil {
 		t.Fatal(err)
 	}
+	req.Header.Set(GatewayTokenHeader, g.Token().Value)
 	req.Header.Set("Content-Type", contentType)
 	for k, v := range header {
 		req.Header.Set(k, v)

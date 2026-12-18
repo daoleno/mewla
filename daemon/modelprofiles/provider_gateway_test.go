@@ -23,7 +23,7 @@ func TestProviderGatewayResolvesResponsesAndAnthropicWithoutTranslation(t *testi
 	}))
 	defer upstream.Close()
 
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(protocol, model string) (GatewayUpstream, error) {
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(protocol, model string) (GatewayUpstream, error) {
 		if (protocol == GatewayProtocolResponses && model != "openai/gpt-5") || (protocol == GatewayProtocolAnthropic && model != "claude-3-7-sonnet") {
 			t.Fatalf("resolver got protocol=%q model=%q", protocol, model)
 		}
@@ -36,7 +36,9 @@ func TestProviderGatewayResolvesResponsesAndAnthropicWithoutTranslation(t *testi
 
 	payload := []byte(`{"model":"openai/gpt-5","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}],"tools":[{"type":"function","name":"lookup"}]}`)
 	req := httptest.NewRequest(http.MethodPost, "http://"+g.ActualAddr()+"/v1/responses", bytes.NewReader(payload))
+	req.Header.Set(GatewayTokenHeader, g.Token().Value)
 	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set(GatewayTokenHeader, testGatewayToken.Value)
 	res := httptest.NewRecorder()
 	g.ServeHTTP(res, req)
 	if res.Code != http.StatusOK || gotPath != "/v1/responses" || !bytes.Equal(gotBody, payload) {
@@ -44,7 +46,9 @@ func TestProviderGatewayResolvesResponsesAndAnthropicWithoutTranslation(t *testi
 	}
 	claudePayload := []byte(`{"model":"claude-3-7-sonnet","max_tokens":32,"messages":[{"role":"user","content":[{"type":"text","text":"hello"}]}]}`)
 	claudeReq := httptest.NewRequest(http.MethodPost, "http://"+g.ActualAddr()+"/v1/messages", bytes.NewReader(claudePayload))
+	claudeReq.Header.Set(GatewayTokenHeader, g.Token().Value)
 	claudeReq.RemoteAddr = "127.0.0.1:1234"
+	claudeReq.Header.Set(GatewayTokenHeader, testGatewayToken.Value)
 	claudeRes := httptest.NewRecorder()
 	g.ServeHTTP(claudeRes, claudeReq)
 	if claudeRes.Code != http.StatusOK || gotPath != "/v1/messages" || !bytes.Equal(gotBody, claudePayload) {
@@ -53,12 +57,13 @@ func TestProviderGatewayResolvesResponsesAndAnthropicWithoutTranslation(t *testi
 }
 
 func TestProviderGatewayRejectsNonLoopbackRequests(t *testing.T) {
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore())
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore())
 	if err := g.Listen(); err != nil {
 		t.Fatal(err)
 	}
 	defer g.Close()
 	req := httptest.NewRequest(http.MethodGet, "http://"+g.ActualAddr()+"/v1/models", nil)
+	req.Header.Set(GatewayTokenHeader, g.Token().Value)
 	req.RemoteAddr = "192.0.2.1:1234"
 	res := httptest.NewRecorder()
 	g.ServeHTTP(res, req)
@@ -69,7 +74,7 @@ func TestProviderGatewayRejectsNonLoopbackRequests(t *testing.T) {
 
 func TestProviderGatewayNeverBindsNonLoopback(t *testing.T) {
 	for _, addr := range []string{"0.0.0.0:0", "[::]:0", ":0"} {
-		g := NewGateway(addr, NewMemoryCredentialStore())
+		g := newTestGateway(addr, NewMemoryCredentialStore())
 		if err := g.Listen(); err == nil {
 			_ = g.Close()
 			t.Errorf("gateway accepted non-loopback address %q", addr)
@@ -83,7 +88,7 @@ func TestProviderGatewayAllowsOnlyResponsesAndAnthropicEndpoints(t *testing.T) {
 		_, _ = io.WriteString(w, `{"ok":true}`)
 	}))
 	defer upstream.Close()
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
 		return GatewayUpstream{ProfileID: "p", BaseURL: upstream.URL, Protocol: ProtocolOpenAIResponses}, nil
 	}))
 	if err := g.Listen(); err != nil {
@@ -93,7 +98,9 @@ func TestProviderGatewayAllowsOnlyResponsesAndAnthropicEndpoints(t *testing.T) {
 
 	for _, path := range []string{"/v1/chat/completions", "/v1/gemini", "/v1/models"} {
 		req := httptest.NewRequest(http.MethodPost, "http://"+g.ActualAddr()+path, strings.NewReader(`{"model":"gpt-5"}`))
+		req.Header.Set(GatewayTokenHeader, g.Token().Value)
 		req.RemoteAddr = "127.0.0.1:1234"
+		req.Header.Set(GatewayTokenHeader, testGatewayToken.Value)
 		res := httptest.NewRecorder()
 		g.ServeHTTP(res, req)
 		if res.Code != http.StatusNotFound {
@@ -102,7 +109,9 @@ func TestProviderGatewayAllowsOnlyResponsesAndAnthropicEndpoints(t *testing.T) {
 	}
 	for _, path := range []string{"/v1/responses", "/v1/messages", "/v1/messages/count_tokens"} {
 		req := httptest.NewRequest(http.MethodGet, "http://"+g.ActualAddr()+path, nil)
+		req.Header.Set(GatewayTokenHeader, g.Token().Value)
 		req.RemoteAddr = "127.0.0.1:1234"
+		req.Header.Set(GatewayTokenHeader, testGatewayToken.Value)
 		res := httptest.NewRecorder()
 		g.ServeHTTP(res, req)
 		if res.Code != http.StatusMethodNotAllowed {
@@ -120,7 +129,7 @@ func TestProviderGatewayPreservesUnauthorizedAndNotFoundStatuses(t *testing.T) {
 				w.WriteHeader(status)
 			}))
 			defer upstream.Close()
-			g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
+			g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
 				return GatewayUpstream{ProfileID: "p", BaseURL: upstream.URL, Protocol: ProtocolOpenAIResponses}, nil
 			}))
 			if err := g.Listen(); err != nil {
@@ -128,7 +137,9 @@ func TestProviderGatewayPreservesUnauthorizedAndNotFoundStatuses(t *testing.T) {
 			}
 			defer g.Close()
 			req := httptest.NewRequest(http.MethodPost, "http://"+g.ActualAddr()+"/v1/responses", strings.NewReader(`{"model":"gpt-5"}`))
+			req.Header.Set(GatewayTokenHeader, g.Token().Value)
 			req.RemoteAddr = "127.0.0.1:1234"
+			req.Header.Set(GatewayTokenHeader, testGatewayToken.Value)
 			res := httptest.NewRecorder()
 			g.ServeHTTP(res, req)
 			if res.Code != status || calls.Load() != 1 {
@@ -142,7 +153,7 @@ func TestProviderGatewayMapsTimeoutToGatewayTimeout(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		return nil, context.DeadlineExceeded
 	})}
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayClient(client), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayClient(client), WithGatewayRequestResolver(func(string, string) (GatewayUpstream, error) {
 		return GatewayUpstream{ProfileID: "p", BaseURL: "http://127.0.0.1:1", Protocol: ProtocolOpenAIResponses}, nil
 	}), WithGatewayMaxBody(1024))
 	if err := g.Listen(); err != nil {
@@ -150,7 +161,9 @@ func TestProviderGatewayMapsTimeoutToGatewayTimeout(t *testing.T) {
 	}
 	defer g.Close()
 	req := httptest.NewRequest(http.MethodPost, "http://"+g.ActualAddr()+"/v1/responses", strings.NewReader(`{"model":"gpt-5"}`))
+	req.Header.Set(GatewayTokenHeader, g.Token().Value)
 	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set(GatewayTokenHeader, testGatewayToken.Value)
 	res := httptest.NewRecorder()
 	g.ServeHTTP(res, req)
 	if res.Code != http.StatusGatewayTimeout {

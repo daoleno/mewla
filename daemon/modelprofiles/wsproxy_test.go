@@ -108,7 +108,9 @@ func (up *wsUpstreamSimulator) authHeader() string {
 // client connection or failing with the HTTP status when the handshake failed.
 func wsClientDial(t *testing.T, url, path string, headers map[string]string) (*websocket.Conn, int) {
 	t.Helper()
-	reqHeader := http.Header{}
+	// A gateway built by newTestGateway requires testGatewayToken; a
+	// Session route ignores (and strips) it.
+	reqHeader := http.Header{GatewayTokenHeader: []string{testGatewayToken.Value}}
 	for k, v := range headers {
 		reqHeader.Set(k, v)
 	}
@@ -137,7 +139,7 @@ func TestGatewayWebSocketInjectsStoredCredential(t *testing.T) {
 	if err := store.Set(CredentialRefFor("conn-ws-keyed"), "sk-ws-secret-xyz"); err != nil {
 		t.Fatal(err)
 	}
-	g := NewGateway("127.0.0.1:0", store)
+	g := newTestGateway("127.0.0.1:0", store)
 	if err := g.Listen(); err != nil {
 		t.Fatal(err)
 	}

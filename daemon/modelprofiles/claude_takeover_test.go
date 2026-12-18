@@ -243,6 +243,10 @@ func TestClaudeGatewayPassesThroughToSelectedConnection(t *testing.T) {
 		}
 		req.Header.Set("Authorization", "Bearer "+LoopbackAuthPlaceholder)
 		req.Header.Set("X-Api-Key", LoopbackClaudeAPIKeyPlaceholder)
+		// What Claude Code sends from the projected ANTHROPIC_CUSTOM_HEADERS.
+		headerLine, _ := env[EnvAnthropicCustomHeaders].(string)
+		name, value, _ := strings.Cut(headerLine, ": ")
+		req.Header.Set(name, value)
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)

@@ -131,7 +131,7 @@ func TestCodexWSUpstreamProxyLive(t *testing.T) {
 
 	t.Run("gateway", func(t *testing.T) {
 		upstream := newWSLiveUpstream(t)
-		g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore())
+		g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore())
 		if err := g.Listen(); err != nil {
 			t.Fatal(err)
 		}
@@ -147,6 +147,7 @@ func TestCodexWSUpstreamProxyLive(t *testing.T) {
 			"[model_providers.mewla-gateway]\n" +
 			"name = \"mewla-gateway\"\n" +
 			"base_url = \"http://" + g.ActualAddr() + "/v1\"\n" +
+			"http_headers = { \"" + GatewayTokenHeader + "\" = \"" + g.Token().Value + "\" }\n" +
 			"wire_api = \"responses\"\n" +
 			"requires_openai_auth = false\n" +
 			"supports_websockets = true\n"
@@ -270,7 +271,7 @@ func TestCodexWSImmediateTerminationLive(t *testing.T) {
 	for _, mode := range []wsCompletionCloseMode{wsCompletionNormalClose, wsCompletionTCPEOF} {
 		t.Run(string(mode), func(t *testing.T) {
 			upstream := newWSCompletionUpstream(t, mode, 1)
-			gateway := NewGateway("127.0.0.1:0", NewMemoryCredentialStore())
+			gateway := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore())
 			if err := gateway.Listen(); err != nil {
 				t.Fatal(err)
 			}
@@ -286,6 +287,7 @@ func TestCodexWSImmediateTerminationLive(t *testing.T) {
 				"[model_providers.mewla-gateway]\n" +
 				"name = \"mewla-gateway\"\n" +
 				"base_url = \"http://" + gateway.ActualAddr() + "/v1\"\n" +
+				"http_headers = { \"" + GatewayTokenHeader + "\" = \"" + gateway.Token().Value + "\" }\n" +
 				"wire_api = \"responses\"\n" +
 				"requires_openai_auth = false\n" +
 				"supports_websockets = true\n" +
@@ -359,7 +361,7 @@ func TestCodexWSHandshakeRejectionFallsBackSilentlyLive(t *testing.T) {
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))
 	}))
 	defer upstream.Close()
-	gateway := NewGateway("127.0.0.1:0", NewMemoryCredentialStore())
+	gateway := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore())
 	if err := gateway.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -375,6 +377,7 @@ func TestCodexWSHandshakeRejectionFallsBackSilentlyLive(t *testing.T) {
 		"[model_providers.mewla-gateway]\n" +
 		"name = \"mewla-gateway\"\n" +
 		"base_url = \"http://" + gateway.ActualAddr() + "/v1\"\n" +
+		"http_headers = { \"" + GatewayTokenHeader + "\" = \"" + gateway.Token().Value + "\" }\n" +
 		"wire_api = \"responses\"\n" +
 		"requires_openai_auth = false\n" +
 		"supports_websockets = true\n" +

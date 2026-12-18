@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/modelprofiles"
 )
@@ -22,11 +24,15 @@ func runProvidersCommand(args []string, stderr io.Writer) error {
 	if len(args) > 0 && args[0] == "usage" {
 		return runProvidersUsage(args[1:], stderr)
 	}
+	if len(args) > 0 && args[0] == "gateway-token" {
+		return runProvidersGatewayToken(args[1:], os.Stdout, stderr)
+	}
 	if len(args) == 0 || isHelpArg(args[0]) || args[0] != "image-model" {
 		fmt.Fprintln(stderr, "Usage: mewla providers image-model [show | set <model> | clear] [--connection <id>]")
 		fmt.Fprintln(stderr, "       mewla providers fallback [show | set <fallback-id> | clear] [--connection <id>]")
 		fmt.Fprintln(stderr, "       mewla providers local")
 		fmt.Fprintln(stderr, "       mewla providers usage --connection <id>")
+		fmt.Fprintln(stderr, "       mewla providers gateway-token [-rotate]")
 		return flag.ErrHelp
 	}
 	return runProvidersImageModel(args[1:], stderr)
@@ -247,4 +253,53 @@ func codexImageModels(proj modelprofiles.ProviderCatalogProjection) []codexImage
 		}
 	}
 	return rows
+}
+
+// runProvidersGatewayToken prints the header the machine gateway requires,
+// for a program pointed at the gateway by hand (Mewla writes it into Codex's
+// and Claude Code's own configs). -rotate makes a new token: the running
+// daemon takes it up within seconds and rewrites those configs; programs
+// already running keep working until they restart.
+func runProvidersGatewayToken(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("mewla providers gateway-token", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var stateDir string
+	var rotate bool
+	fs.StringVar(&stateDir, "state-dir", "", "state directory of the daemon whose gateway this is")
+	fs.BoolVar(&rotate, "rotate", false, "make a new token (the daemon rewrites the Codex and Claude Code configs)")
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: mewla providers gateway-token [-rotate] [-state-dir DIR]")
+		fmt.Fprintln(stderr, "")
+		fmt.Fprintln(stderr, "Prints the header every request to Mewla's local model gateway must carry:")
+		fmt.Fprintln(stderr, "  "+modelprofiles.GatewayTokenHeader+": <token>")
+		fmt.Fprintln(stderr, "Codex and Claude Code get it from the configs Mewla writes; this is for a")
+		fmt.Fprintln(stderr, "program you point at the gateway yourself. Keep it secret: it spends your")
+		fmt.Fprintln(stderr, "Providers' credit.")
+		fmt.Fprintln(stderr, "")
+		fs.PrintDefaults()
+	}
+	if _, err := parseInterleaved(fs, args); err != nil {
+		return err
+	}
+	dir, err := auth.ResolveStorageDir(stateDir)
+	if err != nil {
+		return err
+	}
+	gatewayDir := filepath.Join(dir, "codex-gateway")
+	if rotate {
+		token, err := modelprofiles.NewGatewayToken()
+		if err != nil {
+			return err
+		}
+		if err := modelprofiles.WriteGatewayToken(gatewayDir, token); err != nil {
+			return err
+		}
+		fmt.Fprintln(stderr, "Made a new gateway token. The running daemon rewrites the Codex and Claude Code configs within seconds; programs started before keep working until they restart.")
+	}
+	token, err := modelprofiles.ReadGatewayToken(gatewayDir)
+	if err != nil {
+		return fmt.Errorf("%w (the daemon makes the token when it starts)", err)
+	}
+	_, err = fmt.Fprintln(stdout, modelprofiles.GatewayTokenHeaderLine(token.Value))
+	return err
 }

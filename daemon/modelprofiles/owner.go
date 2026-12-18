@@ -119,6 +119,8 @@ type Owner struct {
 	gateway         *Gateway
 	claudeTakeover  *ClaudeTakeover
 	takeover        *Takeover
+	// gatewayStateDir holds the gateway token; set once at start.
+	gatewayStateDir string
 	gatewayBypass   func() bool
 	// nativeMu guards the per-route native-settings monitor registry.
 	nativeMu       sync.Mutex

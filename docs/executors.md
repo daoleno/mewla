@@ -205,6 +205,12 @@ uses the selected connection too, and fails while the daemon is stopped.
 Choosing **Official login**, or `mewla boot uninstall`, gives back what you had.
 Mewla changes a value only while it is still the one Mewla wrote, so another
 tool's change is left alone. See [Troubleshooting](troubleshooting.md).
+The gateway answers only requests that carry this computer's gateway token
+(`X-Mewla-Gateway-Token`); Mewla writes it into both configs, so they need
+nothing from you. To point another program at the gateway yourself,
+`mewla providers gateway-token` prints the header to send;
+`mewla providers gateway-token -rotate` makes a new token, which the daemon
+writes into both configs within seconds.
 
 **Failures.** A busy Provider (5xx, 529, dropped connection) is asked twice
 more and a rate limit three more times, within a few seconds; nothing is sent

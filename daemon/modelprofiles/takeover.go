@@ -148,9 +148,22 @@ func (t *Takeover) Projection(listenAddr string) string {
 	b.WriteString("base_url = \"http://" + listenAddr + "/v1\"\n")
 	b.WriteString("wire_api = \"responses\"\n")
 	b.WriteString("requires_openai_auth = false\n")
-	b.WriteString("http_headers = { \"" + CodexActorMarkerHeader + "\" = \"" + GatewayProviderName + "\" }\n")
+	b.WriteString("http_headers = { \"" + CodexActorMarkerHeader + "\" = \"" + GatewayProviderName + "\"")
+	// The gateway refuses a request without the machine's token
+	// (gateway_token.go). config.toml is written 0600.
+	if token := t.gatewayToken(); token != "" {
+		b.WriteString(", \"" + GatewayTokenHeader + "\" = \"" + token + "\"")
+	}
+	b.WriteString(" }\n")
 	b.WriteString(takeoverMarkerClose + "\n")
 	return b.String()
+}
+
+func (t *Takeover) gatewayToken() string {
+	if t == nil || t.gateway == nil {
+		return ""
+	}
+	return t.gateway.Token().Value
 }
 
 // projectedProviderLine returns the top-level model_provider assignment the
@@ -349,7 +362,8 @@ func (t *Takeover) restoreTarget(state TakeoverState, content []byte) string {
 // takeover is off, a model_provider naming Mewla (another tool restoring what
 // it saw while connected) is given back to the user's own value, a leftover
 // Mewla table goes, and threads left on Mewla follow. While it is on and Codex
-// names Mewla, a missing table is put back. A value naming anyone else is
+// names Mewla, a missing table is put back and an outdated one (the gateway
+// token rotated, the port moved) is rewritten. A value naming anyone else is
 // never touched. Cheap when there is nothing to do: one read of the config.
 func (t *Takeover) Heal() {
 	if t == nil || t.configPath == "" {
@@ -379,19 +393,40 @@ func (t *Takeover) Heal() {
 		logger.Info("codex config named Mewla's gateway while it is off (another tool put it back); gave Codex its own provider back", "provider", providerOrOpenAI(t.restoreTarget(state, current)))
 		return
 	}
-	if top.value != GatewayProviderName || hasOwnTable(content) {
+	if top.value != GatewayProviderName {
 		return
 	}
 	listenAddr := state.ListenAddr
 	if t.gateway != nil && t.gateway.ActualAddr() != "" {
 		listenAddr = t.gateway.ActualAddr()
 	}
-	projected := projectConfig(current, t.Projection(listenAddr), GatewayProviderName)
+	projection := t.Projection(listenAddr)
+	tableMissing := !hasOwnTable(content)
+	if !tableMissing && strings.Contains(content, projection) {
+		return
+	}
+	if !tableMissing && !strings.Contains(content, takeoverMarkerOpen) {
+		// A mewla-gateway table someone wrote by hand is theirs.
+		return
+	}
+	projected := projectConfig(current, projection, GatewayProviderName)
 	if validateConfigTOML(projected) != nil {
 		return
 	}
-	if err := writeAtomicFile(t.configPath, projected, 0o600); err == nil {
+	if err := writeAtomicFile(t.configPath, projected, 0o600); err != nil {
+		logger.Warn("codex config: could not rewrite Mewla's gateway table", applog.Err(err))
+		return
+	}
+	if state.ListenAddr != listenAddr {
+		state.ListenAddr = listenAddr
+		if err := t.persistState(state); err != nil {
+			logger.Warn("codex takeover state could not be saved", applog.Err(err))
+		}
+	}
+	if tableMissing {
 		logger.Info("codex config named Mewla's gateway without its table; put the table back")
+	} else {
+		logger.Info("codex config: rewrote Mewla's gateway table (its token or address changed)")
 	}
 }
 

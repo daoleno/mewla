@@ -90,8 +90,14 @@ func TestGatewayLooksAgainForAModelItsCachedListDoesNotKnow(t *testing.T) {
 	before := listHits.Load()
 	post := func(model string) int {
 		t.Helper()
-		res, err := http.Post("http://"+owner.Gateway().ActualAddr()+"/v1/responses", "application/json",
+		req, err := http.NewRequest(http.MethodPost, "http://"+owner.Gateway().ActualAddr()+"/v1/responses",
 			strings.NewReader(`{"model":"`+model+`","input":"hi"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(GatewayTokenHeader, owner.Gateway().Token().Value)
+		res, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

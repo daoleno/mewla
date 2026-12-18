@@ -145,13 +145,18 @@ func (j *judge) command(ctx context.Context, path string, stdin string, args ...
 
 // commandIn is command in another directory under the judgment directory.
 func (j *judge) commandIn(ctx context.Context, dir, path string, stdin string, args ...string) (stdout, stderr string, err error) {
+	return j.commandEnv(ctx, dir, nil, path, stdin, args...)
+}
+
+// commandEnv is commandIn with extra environment variables.
+func (j *judge) commandEnv(ctx context.Context, dir string, env []string, path string, stdin string, args ...string) (stdout, stderr string, err error) {
 	command := exec.CommandContext(ctx, path, args...)
 	command.Dir = dir
 	command.Stdin = strings.NewReader(stdin)
 	// A judgment reaches only the model provider: Claude Code sends no
 	// telemetry, error reports or update checks (codex is told so in its
 	// arguments, codexQuiet).
-	command.Env = append(os.Environ(), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
+	command.Env = append(append(os.Environ(), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"), env...)
 	bindJudgeToDaemon(command)
 	var out, errOut bytes.Buffer
 	command.Stdout = &limitedWriter{buffer: &out, limit: judgeOutputLimit}
@@ -268,7 +273,7 @@ func runCodex(ctx context.Context, j *judge, path string, route judgeRoute, syst
 	for _, image := range images {
 		args = append(args, "-i", image)
 	}
-	stdout, stderr, runErr := j.command(ctx, path, "# Instructions\n\n"+system+"\n\n# Input\n\n"+prompt, append(args, "-")...)
+	stdout, stderr, runErr := j.commandEnv(ctx, j.workdir, provider.Env, path, "# Instructions\n\n"+system+"\n\n# Input\n\n"+prompt, append(args, "-")...)
 	var usage Usage
 	for _, line := range strings.Split(stdout, "\n") {
 		var event struct {

@@ -193,6 +193,27 @@ asks as usual.
 Model providers see what agents send them. Mewla reads agent transcripts from
 each agent's home directory for Chat and Stats.
 
+The local model gateway (`127.0.0.1:3425`, see
+[Model Providers](executors.md#model-providers)) adds your stored Provider
+keys to what it forwards, so it answers only requests that carry this
+computer's gateway token in an `X-Mewla-Gateway-Token` header. Listening on
+loopback is not protection on its own: a VM or container whose port forward
+ends on this computer's loopback (Lima, `ssh -L`, Docker or Colima forwards,
+a reverse proxy) arrives from `127.0.0.1` too. The token is random, made by
+the daemon in `codex-gateway/gateway-token` under its state directory (owner
+only), and written into Codex's provider block in `config.toml` and
+`ANTHROPIC_CUSTOM_HEADERS` in Claude Code's `settings.json`, which Mewla then
+makes readable by you only. Mewla's gateway and Session routes never pass it
+on; Claude Code sends it to whatever address its settings point at. A Codex or
+Claude Code that was already running when the token was made keeps working
+without it until it restarts; nothing else does.
+
+The token is a file in your home folder, so it stops what cannot read your
+files (other users, other computers, VMs and containers without your home
+folder), not a VM that mounts it: Lima mounts your home folder read-only by
+default (`limactl start --mount-none` does not). Keep such a VM from reaching
+this computer's loopback instead.
+
 ## Data on your computer
 
 Under the state directory, `~/.mewla` by default:

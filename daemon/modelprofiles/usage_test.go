@@ -215,6 +215,7 @@ func TestUsageIsKeptForTheConnectionThatAnswered(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:3425/v1/responses",
 		strings.NewReader(`{"model":"gpt-5.5","stream":true,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"ping"}]}]}`))
 	req.RemoteAddr = "127.0.0.1:1234"
+	req.Header.Set(GatewayTokenHeader, owner.Gateway().Token().Value)
 	res := httptest.NewRecorder()
 	owner.Gateway().ServeHTTP(res, req)
 	if res.Code != 200 || !strings.Contains(res.Body.String(), "spare") {
@@ -237,7 +238,7 @@ func TestUsageOfACodexWebSocketTurn(t *testing.T) {
 	completed := `{"type":"response.completed","response":{"model":"gpt-5.6-sol","usage":{"input_tokens":120,"input_tokens_details":{"cached_tokens":100},"output_tokens":7}}}`
 	upstream := newWSUpstreamSimulator(t, []string{wsEventCreated, completed})
 	log := newUsageLog("")
-	g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayUsage(log))
+	g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore(), WithGatewayUsage(log))
 	if err := g.Listen(); err != nil {
 		t.Fatal(err)
 	}

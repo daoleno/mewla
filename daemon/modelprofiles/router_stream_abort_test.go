@@ -71,7 +71,7 @@ func TestRouteAndGatewayAbortClientOnUpstreamBreak(t *testing.T) {
 		})
 
 		t.Run("gateway/"+tc.name, func(t *testing.T) {
-			g := NewGateway("127.0.0.1:0", NewMemoryCredentialStore())
+			g := newTestGateway("127.0.0.1:0", NewMemoryCredentialStore())
 			g.SetUpstream(gatewayUpstreamFor(upstream.URL))
 			srv := newFakeUpstream(t, g.ServeHTTP)
 			assertBrokenStream(t, srv.URL+"/v1/responses", tc.encoding, len(tc.payload))
@@ -88,6 +88,7 @@ func assertBrokenStream(t *testing.T, url, encoding string, sent int) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(GatewayTokenHeader, testGatewayToken.Value) // the gateway's; a route strips it
 	req.Header.Set("Accept-Encoding", "gzip, deflate, br, zstd")
 	client := &http.Client{Transport: &http.Transport{DisableCompression: true}}
 	resp, err := client.Do(req)
