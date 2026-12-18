@@ -84,6 +84,7 @@ jobs:
       - name: Build, sign and verify the package and the feed's manifest
         id: build
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_KEY: ${{ secrets.MEWLA_OTA_RELEASE_KEY }}
           RELEASE_CERT: ${{ secrets.MEWLA_OTA_RELEASE_CERT }}
           UPDATE_KEY: ${{ secrets.MEWLA_OTA_UPDATE_KEY }}
@@ -101,6 +102,11 @@ jobs:
           BUILD="$(python3 scripts/lib/release_identity.py --version "$VERSION" version_code)"
           FEED="$(python3 scripts/lib/ota.py feed android)"
           ID="$(python3 -I -c 'import json; print(json.load(open("client/ui/nsh.json"))["id"])')"
+          # The release's own APK reads this feed: the key its Gradle build baked in is the one this job computes.
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "mewla-android-arm64-v$VERSION.apk" --dir "$RUNNER_TEMP/apk"
+          baked="$(unzip -p "$RUNNER_TEMP/apk/mewla-android-arm64-v$VERSION.apk" assets/nsh/assets/nsh-updater.json | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["url"])')"
+          [[ "$baked" == "https://github.com/$GITHUB_REPOSITORY/releases/download/$FEED/latest.json" ]] || {
+            echo "error: the release APK reads $baked, this job would publish $FEED" >&2; exit 1; }
           PACKAGE="$ID-$BUILD.nshpkg"
           mkdir -p dist/ota
           "$HOME/.nsh/bin/nsh" publish --key "$keys/release.secret" --cert "$keys/release.cert" \

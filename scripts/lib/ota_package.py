@@ -6,7 +6,7 @@
 embedding has both (the bundled app uses them on every phone), but the profile its updater checks a package against
 at download reports neither, so `checkForPackage` refuses every Mewla package ("it needs the runtime part `diff`,
 which the host was built without"). The launcher's own check at start uses the full profile. Until NSH fixes the
-download profile (upstream request in docs/ci-release.md), the release drops exactly those two parts from the
+download profile (https://github.com/longbridge/nsh/issues/6671), the release drops exactly those two parts from the
 package's header and signs it again with the same release key: only the header and the signature change.
 
 Refuses, loudly, anything else: another NSH than the pin it was checked on, another package format, other parts or

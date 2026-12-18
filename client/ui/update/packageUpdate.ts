@@ -4,7 +4,7 @@ import { PackageUpdates, runningBuildLine } from "../../core/update/packageUpdat
 
 /**
  * OTA updates of this app's code (core/update/packageUpdate): Android only. NSH's iOS embedding has no launcher that
- * runs a downloaded package yet (upstream request in docs/ci-release.md#ota-updates), so the iPhone app would download
+ * runs a downloaded package yet (https://github.com/longbridge/nsh/issues/6671), so the iPhone app would download
  * packages it never runs. The Mac updates as a whole app (update.ts). A build without an OTA feed (debug, the web,
  * `nsh dev`) gets null from checkForPackage and does nothing.
  */

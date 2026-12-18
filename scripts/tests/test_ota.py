@@ -107,6 +107,8 @@ class RepositoryTests(unittest.TestCase):
         # Only a published stable release on main.
         self.assertIn("./scripts/verify-release-identity.sh --tag", OTA)
         self.assertIn('[[ "$state" == "false false" ]]', OTA)
+        # The feed it publishes is the one the release's APK reads.
+        self.assertIn('assets/nsh/assets/nsh-updater.json', OTA)
 
     def test_every_published_stable_release_dispatches_it_and_waits_for_nothing(self):
         job = RELEASE[RELEASE.index("\n  ota:\n"):RELEASE.index("\n  # The Play testing track")]
@@ -157,8 +159,12 @@ class StripPartsTests(unittest.TestCase):
                 ota_package.strip_parts(package(header), self.SECRET, nsh)
 
     def test_the_pin_is_the_checked_nsh(self):
-        # A new NSH pin fails here first: re-check its Android download profile, then move CHECKED_NSH or drop the step.
-        self.assertEqual(ota_package.pinned_nsh(), ota_package.CHECKED_NSH)
+        # A new NSH pin fails here first. Check both workarounds against it, then move CHECKED_NSH:
+        # - its Android download profile (does it still leave out diff and zlib? else drop the strip-parts step);
+        # - client/android/app/src/main/java/com/longbridge/nsh/MewlaLaunch.java's call of NshView's package-private
+        #   loadAssetBundle(String, boolean) (still the packaged-app launcher? a public API now? then use that).
+        self.assertEqual(ota_package.pinned_nsh(), ota_package.CHECKED_NSH,
+                         "new NSH pin: re-check ota_package.py's strip-parts and MewlaLaunch.java (docs/ci-release.md#ota-updates)")
 
     def test_the_release_strips_before_the_manifest(self):
         ota = (ROOT / ".github/workflows/ota-release.yml").read_text(encoding="utf-8")
