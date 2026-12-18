@@ -23,8 +23,10 @@ type studioModel struct {
 	pieces                                                       func(prompt string) string
 	critic                                                       func(prompt string, images []string) string
 	privacy                                                      func(prompt string) string
+	facts                                                        func(prompt string, images []string) string
 	seeded, revised, ideaAsks, makeAsks, critics, checks, scouts int
-	ideaPrompts, makePrompts, scoutPrompts                       []string
+	factChecks                                                   int
+	ideaPrompts, makePrompts, scoutPrompts, factPrompts          []string
 }
 
 func (m *studioModel) ask(_ context.Context, system, prompt, _ string, images []string) (json.RawMessage, error) {
@@ -61,6 +63,13 @@ func (m *studioModel) ask(_ context.Context, system, prompt, _ string, images []
 		answer = `{"pieces":[{"piece":1,"stop":9,"good":8,"repeats":false,"critique":"a real find"},{"piece":2,"stop":5,"good":6,"repeats":false,"critique":"thin"}]}`
 		if m.critic != nil {
 			answer = m.critic(prompt, images)
+		}
+	case strings.HasPrefix(system, "You check the facts"):
+		m.factChecks++
+		m.factPrompts = append(m.factPrompts, prompt)
+		answer = `{"claims":[],"text":"","stands":true}`
+		if m.facts != nil {
+			answer = m.facts(prompt, images)
 		}
 	case strings.HasPrefix(system, "You check one post"):
 		m.checks++
@@ -388,5 +397,111 @@ func TestDefaultPromptIsACreatorsNotAWorkLog(t *testing.T) {
 		if !strings.Contains(friends.DefaultPrompt, want) {
 			t.Errorf("DefaultPrompt lacks %q", want)
 		}
+	}
+}
+
+func TestCreatorCorrectsAWrongFactBeforeItPosts(t *testing.T) {
+	f, model := newCreatorFixture(t, true)
+	f.finish("w1", "Drew a lighthouse")
+	const fixed = "A street can vanish and keep its name. Some lanes on an old map are now car parks still called Orchard Lane."
+	model.facts = func(prompt string, _ []string) string {
+		if !strings.Contains(prompt, "Half the lanes") {
+			return `{"claims":[],"text":"","stands":true}`
+		}
+		return `{"claims":[{"claim":"Half the lanes are now car parks","where":"text","verdict":"wrong","source":"https://maps.example.org/survey-1952","correction":"a few of them are"},{"claim":"one is still called Orchard Lane","where":"text","verdict":"confirmed","source":"https://maps.example.org/orchard","correction":""}],"text":"` + fixed + `","stands":true}`
+	}
+	f.pass(t)
+	posts := f.myPosts(t)
+	if len(posts) != 1 || posts[0].Text != fixed {
+		t.Fatalf("posts = %+v", posts)
+	}
+	// The source stays in the log; the post never carries it.
+	log := f.log(t)
+	if len(log) != 1 || len(log[0].Sources) != 2 || log[0].Sources[0] != "https://maps.example.org/survey-1952" || log[0].Text != fixed {
+		t.Fatalf("log = %+v", log)
+	}
+	if strings.Contains(posts[0].Text, "example.org") {
+		t.Fatalf("the post carries its source: %q", posts[0].Text)
+	}
+	// The check reads the web, so it sees the piece and nothing private.
+	if model.count(&model.factChecks) != 1 || strings.Contains(model.factPrompts[0], "lighthouse") || strings.Contains(model.factPrompts[0], "GUIDANCE") {
+		t.Fatalf("fact check prompts = %q", model.factPrompts)
+	}
+}
+
+func TestCreatorDropsAPieceWhoseFactsDoNotHold(t *testing.T) {
+	model := &studioModel{}
+	model.critic = func(string, []string) string {
+		return `{"pieces":[{"piece":1,"stop":9,"good":8,"repeats":false,"critique":"a real find"},{"piece":2,"stop":7,"good":7,"repeats":false,"critique":"fine"}]}`
+	}
+	model.facts = func(prompt string, _ []string) string {
+		if strings.Contains(prompt, "Orchard Lane") {
+			// Its point was the wrong claim: nothing is left to post.
+			return `{"claims":[{"claim":"Half the lanes are now car parks","where":"text","verdict":"unconfirmed","source":"","correction":""}],"text":"","stands":false}`
+		}
+		return `{"claims":[],"text":"","stands":true}`
+	}
+	studio := &friends.Studio{Think: model.ask}
+	session, err := studio.Create(context.Background(), friends.StudioInput{Guidance: "g", Identity: "## Beat\nmaps"}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	piece, ok := session.KeptPiece()
+	if !ok || !strings.Contains(piece.Text, "could not decide") || session.Pieces[0].Fate != friends.FateWrongFact {
+		t.Fatalf("session = %+v", session)
+	}
+	if !strings.Contains(session.Pieces[0].Critique, "Half the lanes") {
+		t.Fatalf("the drop does not say which claim: %q", session.Pieces[0].Critique)
+	}
+
+	// When no piece's facts hold, nothing is kept, and at most two are
+	// checked a night.
+	model.facts = func(string, []string) string {
+		return `{"claims":[{"claim":"x","where":"text","verdict":"wrong","source":"s","correction":"y"}],"text":"","stands":false}`
+	}
+	model.factChecks = 0
+	session, err = studio.Create(context.Background(), friends.StudioInput{Guidance: "g", Identity: "## Beat\nmaps"}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := session.KeptPiece(); ok || session.Outcome != friends.PlanNothing || !strings.Contains(session.Why, "2 "+friends.FateWrongFact) {
+		t.Fatalf("session = %+v", session)
+	}
+	if model.count(&model.factChecks) != 2 {
+		t.Fatalf("fact checks = %d", model.factChecks)
+	}
+}
+
+func TestCreatorCannotCorrectAWrongFactInADrawing(t *testing.T) {
+	model := &studioModel{}
+	model.pieces = func(string) string {
+		return `{"pieces":[{"idea":1,"format":"drawing","series":"Maps","text":"The river in 1952.","svg":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" fill=\"#cde\"/></svg>"}]}`
+	}
+	model.critic = func(string, []string) string {
+		return `{"pieces":[{"piece":1,"stop":8,"good":8,"repeats":false,"critique":"reads well"}]}`
+	}
+	var saw []string
+	model.facts = func(_ string, images []string) string {
+		saw = images
+		return `{"claims":[{"claim":"the chart's 1952 width","where":"picture","verdict":"wrong","source":"s","correction":"1954"}],"text":"The river in 1954.","stands":true}`
+	}
+	studio := &friends.Studio{
+		Think: model.ask, MediaAllowed: true,
+		Prepare: func(_ context.Context, _ []string, dir string) ([]friends.MediaFile, error) {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return nil, err
+			}
+			return []friends.MediaFile{{File: "drawn.png", Kind: friends.KindImage}}, os.WriteFile(filepath.Join(dir, "drawn.png"), []byte("png"), 0o600)
+		},
+	}
+	session, err := studio.Create(context.Background(), friends.StudioInput{Guidance: "g", Identity: "## Beat\nmaps"}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := session.KeptPiece(); ok || session.Pieces[0].Fate != friends.FateWrongFact {
+		t.Fatalf("session = %+v", session)
+	}
+	if len(saw) != 1 || filepath.Base(saw[0]) != "drawn.png" {
+		t.Fatalf("the fact check did not see the drawing: %v", saw)
 	}
 }

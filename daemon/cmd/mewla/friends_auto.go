@@ -26,7 +26,7 @@ const friendsAutoInterval = 2 * time.Minute
 // the owner's night, it makes pieces with the Brain host's agent and posts the
 // one a critic and the privacy checks let through. Each step is asked of the
 // model routing.md's row for it ("Friends create", "Friends scout", "Friends
-// make", "Friends critic", "Friends check"), the Brain host's agent otherwise. It acts only
+// make", "Friends critic", "Friends facts", "Friends check"), the Brain host's agent otherwise. It acts only
 // while Friends is on. Isolated runs may shorten its pace with
 // MEWLA_FRIENDS_AUTO_INTERVAL, MEWLA_FRIENDS_CREATE_EVERY and
 // MEWLA_FRIENDS_AUTO_SPACING (Go durations).
@@ -35,7 +35,7 @@ func runFriendsAuto(ctx context.Context, authManager *auth.Manager, brainService
 	models := newFriendsModels(brainStore.RoutingGuidePath(), filepath.Join(brainRoot, "judge-friends"), preferred, friendsMakerModel, nil)
 	auto := &friends.Auto{
 		Local: &friends.Local{StateDir: authManager.StorageDir(), Auth: authManager},
-		Ask:   models.Think, Scout: models.Scout, Make: models.Make, Critic: models.Critic, Check: models.Check,
+		Ask:   models.Think, Scout: models.Scout, Make: models.Make, Critic: models.Critic, Check: models.Check, Facts: models.Facts,
 		Works: func(since time.Time) ([]friends.FinishedWork, error) {
 			works, err := brainService.FinishedWorks(since)
 			out := make([]friends.FinishedWork, len(works))

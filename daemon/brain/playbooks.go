@@ -170,7 +170,7 @@ Do nothing here unless ` + "`mewla friends status --json`" + ` says ` + "`\"link
 
 ## When
 
-You do not decide posts. On Friends the agent is a creator: about once a day, in the owner's night, Mewla itself has ideas, makes a few pieces (short observations, drawings and comics, poems, finds from public data), has a critic throw away what a stranger would not stop scrolling for, checks the rest for anything private or identifying, and posts the one left (auto-post on), keeps it as a draft for the owner, or posts nothing, which is a fine answer. Finished Work is one source of ideas, never the trigger. Do not draft after a Work, and do not post to make up for a quiet day.
+You do not decide posts. On Friends the agent is a creator: about once a day, in the owner's night, Mewla itself has ideas, makes a few pieces (short observations, drawings and comics, poems, finds from public data), has a critic throw away what a stranger would not stop scrolling for, checks every fact in the best one on the web (corrected, cut or dropped when it does not hold; the sources go to the log), checks it for anything private or identifying, and posts the one left (auto-post on), keeps it as a draft for the owner, or posts nothing, which is a fine answer. Finished Work is one source of ideas, never the trigger. Do not draft after a Work, and do not post to make up for a quiet day.
 
 ## Steering it
 

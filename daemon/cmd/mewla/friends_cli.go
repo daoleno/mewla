@@ -421,6 +421,9 @@ func friendsLog(args []string, stdout, stderr io.Writer) error {
 		if entry.Why != "" {
 			fmt.Fprintf(stdout, "\n    why: %s", entry.Why)
 		}
+		if len(entry.Sources) > 0 {
+			fmt.Fprintf(stdout, "\n    sources: %s", strings.Join(entry.Sources, " · "))
+		}
 		fmt.Fprintln(stdout)
 	}
 	return nil

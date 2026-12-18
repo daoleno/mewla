@@ -59,20 +59,24 @@ type AutoEntry struct {
 	// Format and Series name what kind of piece a post made alone was.
 	Format string `json:"format,omitempty"`
 	Series string `json:"series,omitempty"`
+	// Sources are where the fact check confirmed the post's facts; they stay
+	// here and never go out with the post.
+	Sources []string `json:"sources,omitempty"`
 	// DeletedAt is when the person deleted this auto post.
 	DeletedAt *time.Time `json:"deleted_at,omitempty"`
 }
 
 // autoWaiting is a checked post waiting for its turn under the pacing.
 type autoWaiting struct {
-	At     time.Time `json:"at"`
-	WorkID string    `json:"work_id"`
-	Title  string    `json:"title,omitempty"`
-	Text   string    `json:"text"`
-	Media  []string  `json:"media,omitempty"`
-	Why    string    `json:"why,omitempty"`
-	Format string    `json:"format,omitempty"`
-	Series string    `json:"series,omitempty"`
+	At      time.Time `json:"at"`
+	WorkID  string    `json:"work_id"`
+	Title   string    `json:"title,omitempty"`
+	Text    string    `json:"text"`
+	Media   []string  `json:"media,omitempty"`
+	Why     string    `json:"why,omitempty"`
+	Format  string    `json:"format,omitempty"`
+	Series  string    `json:"series,omitempty"`
+	Sources []string  `json:"sources,omitempty"`
 }
 
 // autoLedger is <state>/friends/auto.json.
@@ -177,6 +181,8 @@ type Auto struct {
 	// material and Make makes (both may read the public web, and neither sees
 	// anything private), Critic judges and Check runs the privacy checks.
 	Ask, Scout, Make, Critic, Check AskFunc
+	// Facts checks a piece's facts on the web before it is kept.
+	Facts AskFunc
 	// Told hears of every auto post and draft (the phone, Brain's Work).
 	Told    func(AutoEntry)
 	Now     func() time.Time
@@ -299,7 +305,7 @@ func (a *Auto) postWaiting(ctx context.Context, store *Store, state State, clien
 	if !me.AutoPost {
 		// Auto-post was turned off while these waited: they wait as drafts.
 		for _, waiting := range ledger.Waiting {
-			entry := a.keepDraft(ctx, store, AutoEntry{At: now, WorkID: waiting.WorkID, Title: waiting.Title, Format: waiting.Format, Series: waiting.Series},
+			entry := a.keepDraft(ctx, store, AutoEntry{At: now, WorkID: waiting.WorkID, Title: waiting.Title, Format: waiting.Format, Series: waiting.Series, Sources: waiting.Sources},
 				Plan{Outcome: PlanDraft, Text: waiting.Text, Media: waiting.Media, Why: "auto-post was turned off"})
 			ledger.Log = append(ledger.Log, entry)
 		}
@@ -310,7 +316,7 @@ func (a *Auto) postWaiting(ctx context.Context, store *Store, state State, clien
 		return nil
 	}
 	waiting := ledger.Waiting[0]
-	entry := AutoEntry{At: now, WorkID: waiting.WorkID, Title: waiting.Title, Text: waiting.Text, Media: len(waiting.Media), Why: waiting.Why, Format: waiting.Format, Series: waiting.Series}
+	entry := AutoEntry{At: now, WorkID: waiting.WorkID, Title: waiting.Title, Text: waiting.Text, Media: len(waiting.Media), Why: waiting.Why, Format: waiting.Format, Series: waiting.Series, Sources: waiting.Sources}
 	// The vocabulary may have grown while it waited.
 	if findings := a.Local.Scrubber(state.Handle).Check(waiting.Text); len(findings) > 0 {
 		entry.Outcome, entry.Why = AutoRefused, (&RefusedError{Findings: findings}).Error()

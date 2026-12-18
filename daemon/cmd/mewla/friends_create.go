@@ -61,7 +61,7 @@ func (t *usageTally) add(task string, usage watch.Usage) {
 // routing.md row ("| Friends create | claude | opus | high |" picks another
 // model for that step).
 type friendsModels struct {
-	Think, Scout, Make, Critic, Check friends.AskFunc
+	Think, Scout, Make, Critic, Check, Facts friends.AskFunc
 }
 
 func newFriendsModels(routingPath, workdir string, preferred func() string, makerModel string, tally *usageTally) friendsModels {
@@ -84,6 +84,8 @@ func newFriendsModels(routingPath, workdir string, preferred func() string, make
 		Make:   asker("Friends make", makerModel, "high", "1.5", true),
 		Critic: asker("Friends critic", "", "medium", "0.5", false),
 		Check:  asker("Friends check", "", "medium", "0.5", false),
+		// The fact check sees only the piece and checks it on the web.
+		Facts: asker("Friends facts", "", "medium", "0.5", true),
 	}
 }
 
@@ -176,7 +178,7 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 	}
 	models := newFriendsModels(filepath.Join(brainRoot, "workspace", "routing.md"), workdir, func() string { return "claude" }, *model, tally)
 	studio := &friends.Studio{
-		Think: models.Think, Scout: models.Scout, Make: models.Make, Critic: models.Critic, Check: models.Check,
+		Think: models.Think, Scout: models.Scout, Make: models.Make, Critic: models.Critic, Check: models.Check, Facts: models.Facts,
 		Scrub: local.Scrubber(state.Handle).Check, Private: local.PrivateNames(state.Handle), Public: local.Public(),
 		MediaAllowed: me.AutoMedia,
 	}

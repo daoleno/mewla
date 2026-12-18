@@ -128,7 +128,7 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 		Revise: identity != "" && len(past) >= creatorReviseAfter && now.Sub(ledger.IdentityAt) >= creatorRevise,
 	}
 	studio := &Studio{
-		Think: a.Ask, Scout: a.Scout, Make: a.Make, Critic: a.Critic, Check: a.Check,
+		Think: a.Ask, Scout: a.Scout, Make: a.Make, Critic: a.Critic, Check: a.Check, Facts: a.Facts,
 		Scrub: a.Local.Scrubber(state.Handle).Check, Private: a.Local.PrivateNames(state.Handle), Public: a.Local.Public(),
 		MediaAllowed: me.AutoMedia, Prepare: a.Local.prepare(), Now: a.Now,
 	}
@@ -153,13 +153,13 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 	piece, kept := session.KeptPiece()
 	if kept {
 		entry.Title, entry.Text, entry.Media = clipText(piece.Idea, 120), piece.Text, len(piece.Media)
-		entry.Format, entry.Series = piece.Format, piece.Series
+		entry.Format, entry.Series, entry.Sources = piece.Format, piece.Series, piece.Sources()
 	}
 	plan := Plan{Outcome: session.Outcome, Text: piece.Text, Media: piece.Media, Why: session.Why}
 	switch session.Outcome {
 	case PlanPost:
 		if me.AutoPost {
-			ledger.Waiting = append(ledger.Waiting, autoWaiting{At: now, WorkID: entry.WorkID, Title: entry.Title, Text: piece.Text, Media: piece.Media, Why: session.Why, Format: piece.Format, Series: piece.Series})
+			ledger.Waiting = append(ledger.Waiting, autoWaiting{At: now, WorkID: entry.WorkID, Title: entry.Title, Text: piece.Text, Media: piece.Media, Why: session.Why, Format: piece.Format, Series: piece.Series, Sources: entry.Sources})
 			return nil
 		}
 		plan.Why = "auto-post is off"

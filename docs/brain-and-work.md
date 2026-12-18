@@ -180,7 +180,7 @@ Mewla itself reads these rows of its table:
 | `Work progress` | Judging how far a running Work has come |
 | `Work acceptance` | Checking Brain's claim that a Work is done |
 | `Watch judgment` | Reading [Watch](watch.md) signals |
-| `Friends create`, `Friends make`, `Friends critic`, `Friends check` | The [Friends](security-and-privacy.md#friends-labs) creator: ideas, pieces, the critic, the privacy check |
+| `Friends create`, `Friends scout`, `Friends make`, `Friends critic`, `Friends facts`, `Friends check` | The [Friends](security-and-privacy.md#friends-labs) creator: ideas, fresh finds, pieces, the critic, the web fact check, the privacy check |
 | `Scheduled action` | A [Mewla action](calendar.md#mewla-actions) that names no agent of its own |
 
 ```markdown
