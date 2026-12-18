@@ -487,11 +487,16 @@ function ProjectChips(props: { filter: () => TrayFilter; onPick: (next: TrayFilt
   let scrolled = 0;
   let viewport = untracked(windowSize).width;
   const places = new Map<string, { x: number; width: number }>();
+  // Only a change of the picked chip moves the row (and the first open): `props.filter()` reads the tray model, which is
+  // made again every second, so this effect runs on every tick and must not pull a row the finger left back.
+  let kept: string | undefined;
   effect(() => {
     const key = props.filter().project ?? "";
     untracked(() => {
+      if (key === kept) return;
       const place = places.get(key);
-      if (!row || !place || !viewport) return;
+      if (!row || !place || !viewport) return; // not laid out yet: the next run tries again
+      kept = key;
       const margin = 16;
       if (place.x < scrolled + margin) row.scrollTo({ x: Math.max(0, place.x - margin), animated: true });
       else if (place.x + place.width > scrolled + viewport - margin) row.scrollTo({ x: place.x + place.width - viewport + margin, animated: true });
