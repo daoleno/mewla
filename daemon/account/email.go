@@ -201,5 +201,23 @@ func cleanCode(raw string) string {
 func emailCodeMessage(code string) (subject, body string) {
 	return code + " is your Mewla code",
 		"Your Mewla sign-in code is " + code + "\n\n" +
-			"It works for 10 minutes. If you did not ask for it, ignore this email.\n"
+			"It works for 10 minutes. Don't share it with anyone: Mewla never asks for it.\n" +
+			"If you did not ask for it, ignore this email.\n"
+}
+
+// methodChangeMessage tells an account's owner a way to sign in was added or
+// removed, so a change they did not make does not go unseen.
+func methodChangeMessage(added bool, method string) (subject, body string) {
+	name := map[string]string{MethodGoogle: "Google", MethodApple: "Apple", MethodGitHub: "GitHub", MethodEmail: "an email address"}[method]
+	if name == "" {
+		name = method
+	}
+	if added {
+		return "A new way to sign in to your Mewla account",
+			"You can now sign in to your Mewla account with " + name + ".\n\n" +
+				"If this wasn't you, sign in on one of your computers and run: mewla account\n"
+	}
+	return "A way to sign in was removed from your Mewla account",
+		"You can no longer sign in to your Mewla account with " + name + ".\n\n" +
+			"If this wasn't you, sign in on one of your computers and run: mewla account\n"
 }

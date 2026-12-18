@@ -776,3 +776,74 @@ func TestBareDeviceRedirectsToTheCodeBox(t *testing.T) {
 		t.Fatalf("unknown code = %d", status)
 	}
 }
+
+// TestAccountMadeByAnOlderCopyDuringADeploy: during a deploy the old
+// container may make an account with no identity row after the new one has
+// migrated; its next sign-in still finds it.
+func TestAccountMadeByAnOlderCopyDuringADeploy(t *testing.T) {
+	provider := githubScripted{&scriptedProvider{results: []PollResult{{Status: PollComplete, Subject: Subject{ID: "77", Login: "late"}}}}}
+	h := newHarness(t, func(config *Config) {
+		config.Identity = provider
+		config.DeviceHandler = nil
+	})
+	if _, err := h.store.db.Exec(`INSERT INTO accounts (id, provider, subject, login, disabled, created_at) VALUES ('acct-overlap', 'github', 'github:77', 'late', 0, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	daemon := newDaemon(t)
+	start := h.startLogin(daemon, "", newRouteID(t))
+	if machine := h.pollDone(daemon, start.LoginID); machine.AccountID != "acct-overlap" {
+		t.Fatalf("signed in to %s, want the overlap account", machine.AccountID)
+	}
+	identities, err := identitiesOf(context.Background(), h.store.db, "acct-overlap")
+	if err != nil || len(identities) != 1 || identities[0].Subject != "77" {
+		t.Fatalf("identities = %+v %v", identities, err)
+	}
+}
+
+func TestOnlyGitHubGoesStraightToGitHub(t *testing.T) {
+	provider := githubScripted{&scriptedProvider{}}
+	h := newHarness(t, func(config *Config) {
+		config.Identity = provider
+		config.DeviceHandler = nil
+		config.DeviceVerificationURI = GitHubDeviceURL
+	})
+	start := h.startLogin(newDaemon(t), "", newRouteID(t))
+	if strings.Join(start.Methods, ",") != "github" {
+		t.Fatalf("methods = %v", start.Methods)
+	}
+	status, _, response := h.browser().get(start.VerificationURIComplete)
+	if status != http.StatusFound || response.Header.Get("Location") != GitHubDeviceURL+"?user_code=CODE-1234" {
+		t.Fatalf("GET page = %d %s", status, response.Header.Get("Location"))
+	}
+}
+
+func TestMethodChangesAreToldByEmail(t *testing.T) {
+	sh := newSignInHarness(t)
+	daemon := newDaemon(t)
+	sh.emailSignIn(daemon, sh.startLogin(daemon, "", newRouteID(t)), "own@example.com")
+	machine := sh.machineOf(daemon)
+	status, raw := sh.call(daemon, http.MethodPost, "/v1/login/start", LoginStartRequest{RouteID: machine.RouteID, Link: true})
+	if status != http.StatusOK {
+		t.Fatalf("link = %d %s", status, raw)
+	}
+	var link LoginStartResponse
+	_ = json.Unmarshal(raw, &link)
+	sh.webSignIn(daemon, link, MethodGoogle, idClaims{Subject: "g-own", Email: "other@example.com", EmailVerified: json.RawMessage(`true`)})
+	sh.pollDone(daemon, link.LoginID)
+	sh.call(daemon, http.MethodDelete, "/v1/account/method", RemoveMethodRequest{Method: MethodGoogle})
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		sh.mailer.mu.Lock()
+		var subjects []string
+		for _, m := range sh.mailer.sent {
+			subjects = append(subjects, m.to+": "+m.subject)
+		}
+		sh.mailer.mu.Unlock()
+		joined := strings.Join(subjects, "\n")
+		if strings.Contains(joined, "own@example.com: A new way to sign in") && strings.Contains(joined, "other@example.com: A way to sign in was removed") {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("notices = %+v", sh.mailer.sent)
+}

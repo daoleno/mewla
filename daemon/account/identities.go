@@ -141,6 +141,24 @@ func resolveAccount(ctx context.Context, tx *sql.Tx, p completeLoginParams) (acc
 		}
 	case !errors.Is(err, sql.ErrNoRows):
 		return accountRecord{}, false, err
+	default:
+		// An account the service made before identities (or an older copy
+		// made during a deploy's overlap) names its first method only in
+		// accounts.subject: that is the account, and its identity is added below.
+		var legacy string
+		legacyErr := tx.QueryRowContext(ctx, `SELECT id FROM accounts WHERE subject = ?`, p.Provider+":"+subject.ID).Scan(&legacy)
+		switch {
+		case legacyErr == nil:
+			if link := p.Login.LinkAccountID; link != "" && link != legacy {
+				return accountRecord{}, false, errIdentityTaken
+			}
+			accountID = legacy
+		case !errors.Is(legacyErr, sql.ErrNoRows):
+			return accountRecord{}, false, legacyErr
+		}
+	}
+	switch {
+	case accountID != "":
 	case p.Login.LinkAccountID != "":
 		accountID = p.Login.LinkAccountID
 	case verified:
@@ -265,56 +283,58 @@ func (s *Store) accountIdentities(ctx context.Context, key string) (accountRecor
 }
 
 // removeIdentity removes one sign-in method of key's account, never its last.
-func (s *Store) removeIdentity(ctx context.Context, key, provider, subject string) (accountRecord, error) {
+func (s *Store) removeIdentity(ctx context.Context, key, provider, subject string) (identityRecord, accountRecord, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return accountRecord{}, err
+		return identityRecord{}, accountRecord{}, err
 	}
 	defer tx.Rollback()
 	machine, err := getMachine(ctx, tx, `daemon_public_key = ?`, key)
 	if err != nil {
-		return accountRecord{}, err
+		return identityRecord{}, accountRecord{}, err
 	}
 	account, err := getAccount(ctx, tx, `id = ?`, machine.AccountID)
 	if err != nil {
-		return accountRecord{}, err
+		return identityRecord{}, accountRecord{}, err
 	}
 	if account.Disabled {
-		return accountRecord{}, errDisabled
+		return identityRecord{}, accountRecord{}, errDisabled
 	}
 	identities, err := identitiesOf(ctx, tx, account.ID)
 	if err != nil {
-		return accountRecord{}, err
+		return identityRecord{}, accountRecord{}, err
 	}
 	found := false
+	var removed identityRecord
 	for _, identity := range identities {
 		if identity.Provider == provider && (subject == "" || identity.Subject == subject) {
+			removed = identity
 			if found {
 				// Two of one provider and no subject named: ambiguous.
-				return accountRecord{}, fmt.Errorf("%w: name the subject", errNotFound)
+				return identityRecord{}, accountRecord{}, fmt.Errorf("%w: name the subject", errNotFound)
 			}
 			found = true
 			subject = identity.Subject
 		}
 	}
 	if !found {
-		return accountRecord{}, errNotFound
+		return identityRecord{}, accountRecord{}, errNotFound
 	}
 	if len(identities) < 2 {
-		return accountRecord{}, errLastIdentity
+		return identityRecord{}, accountRecord{}, errLastIdentity
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM identities WHERE provider = ? AND subject = ? AND account_id = ?`, provider, subject, account.ID); err != nil {
-		return accountRecord{}, err
+		return identityRecord{}, accountRecord{}, err
 	}
 	// accounts.subject is unique: once the method it names is gone, a later
 	// sign-in with it may make a new account, so it no longer names it.
 	if account.Subject == provider+":"+subject {
 		account.Subject = "account:" + account.ID
 		if _, err := tx.ExecContext(ctx, `UPDATE accounts SET subject = ? WHERE id = ?`, account.Subject, account.ID); err != nil {
-			return accountRecord{}, err
+			return identityRecord{}, accountRecord{}, err
 		}
 	}
-	return account, tx.Commit()
+	return removed, account, tx.Commit()
 }
 
 // funnelStart records a started sign-in.
@@ -388,6 +408,25 @@ func (s *Store) Funnel(ctx context.Context, sinceMS int64) ([]FunnelRow, error) 
 		}
 		row.Link, row.NewAccount = link != 0, fresh != 0
 		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+// verifiedEmails are the addresses an account's methods verified, to tell its
+// owner about a change.
+func (s *Store) verifiedEmails(ctx context.Context, accountID string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT email FROM identities WHERE account_id = ? AND email_verified = 1 AND email != ''`, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var email string
+		if err := rows.Scan(&email); err != nil {
+			return nil, err
+		}
+		out = append(out, email)
 	}
 	return out, rows.Err()
 }

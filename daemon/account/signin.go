@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -135,7 +136,42 @@ func (s *Service) finishSignIn(ctx context.Context, login loginRecord, method st
 		slog.Bool("machine_created", created),
 		slog.Bool("link", login.LinkAccountID != ""),
 	)
+	if login.LinkAccountID != "" {
+		s.notifyMethodChange(account.ID, true, method)
+	}
 	return "", nil
+}
+
+// notifyMethodChange emails an account's verified addresses (and extra, the
+// address of a method just removed) that a way to sign in changed. It runs in
+// the background and only logs a failure.
+func (s *Service) notifyMethodChange(accountID string, added bool, method string, extra ...string) {
+	if s.config.Mailer == nil {
+		return
+	}
+	emails, err := s.config.Store.verifiedEmails(context.Background(), accountID)
+	if err != nil {
+		logger.Warn("sign-in method notice not sent", applog.Err(err))
+		return
+	}
+	seen := map[string]bool{}
+	var to []string
+	for _, email := range append(emails, extra...) {
+		if email = normalizeEmail(email); email != "" && !seen[email] {
+			seen[email] = true
+			to = append(to, email)
+		}
+	}
+	subject, body := methodChangeMessage(added, method)
+	go func() {
+		for _, address := range to {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			if err := s.config.Mailer.Send(ctx, address, subject, body); err != nil {
+				logger.Warn("sign-in method notice not sent", applog.Err(err), slog.String("account", accountID))
+			}
+			cancel()
+		}
+	}()
 }
 
 // sendEmailCode sends a new code for login to email.
@@ -332,6 +368,13 @@ func (s *Service) handleDevicePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.config.Store.funnelStep(r.Context(), login.ID, "page", "", s.now().UnixMilli())
+	if methods := s.methods(login); len(methods) == 1 && methods[0] == MethodGitHub {
+		// GitHub is the only way: straight to its page, as before there were
+		// others. GitHub asks the person to confirm the code there.
+		s.config.Store.funnelStep(r.Context(), login.ID, "method", MethodGitHub, s.now().UnixMilli())
+		http.Redirect(w, r, s.deviceTarget(userCode), http.StatusFound)
+		return
+	}
 	data := s.choosePage(login, userCode, token, strings.TrimSpace(r.URL.Query().Get("method")))
 	if data.Only == MethodEmail {
 		data.State = "email"
@@ -391,17 +434,22 @@ func (s *Service) handleDeviceForm(w http.ResponseWriter, r *http.Request) {
 	default:
 		// The device provider: GitHub's own page, where the same code goes.
 		s.config.Store.funnelStep(r.Context(), login.ID, "method", method, now.UnixMilli())
-		target := s.config.DeviceVerificationURI
-		if target == "" {
-			target = GitHubDeviceURL
-		}
-		if strings.Contains(target, "?") {
-			target += "&"
-		} else {
-			target += "?"
-		}
-		http.Redirect(w, r, target+"user_code="+userCode, http.StatusSeeOther)
+		http.Redirect(w, r, s.deviceTarget(userCode), http.StatusSeeOther)
 	}
+}
+
+// deviceTarget is the device provider's own page for a code.
+func (s *Service) deviceTarget(userCode string) string {
+	target := s.config.DeviceVerificationURI
+	if target == "" {
+		target = GitHubDeviceURL
+	}
+	if strings.Contains(target, "?") {
+		target += "&"
+	} else {
+		target += "?"
+	}
+	return target + "user_code=" + url.QueryEscape(userCode)
 }
 
 // emailForm runs the email steps: send a code, then check it.

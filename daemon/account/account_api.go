@@ -75,7 +75,7 @@ func (s *Service) handleRemoveMethod(w http.ResponseWriter, r *http.Request) {
 	if method == MethodEmail {
 		subject = normalizeEmail(subject)
 	}
-	account, err := s.config.Store.removeIdentity(r.Context(), daemonKey(r), method, subject)
+	removed, account, err := s.config.Store.removeIdentity(r.Context(), daemonKey(r), method, subject)
 	switch {
 	case errors.Is(err, errLastIdentity):
 		writeError(w, http.StatusConflict, "last_method")
@@ -91,6 +91,7 @@ func (s *Service) handleRemoveMethod(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logger.Info("sign-in method removed", slog.String("account", account.ID), slog.String("method", method))
+	s.notifyMethodChange(account.ID, false, method, removed.Email)
 	_, identities, err := s.config.Store.accountIdentities(r.Context(), daemonKey(r))
 	if err != nil {
 		s.internalError(w, "load account", err)

@@ -602,10 +602,15 @@ func (s *Service) pollIdentity(
 	logger.Info("login complete",
 		slog.String("login", login.ID),
 		slog.String("account", account.ID),
-		slog.String("login_name", account.Login),
+		// The provider's own name (a GitHub login), never the account's
+		// name, which may be an email address.
+		slog.String("login_name", result.Subject.Login),
 		slog.String("machine", machine.ID),
 		slog.String("label", machine.Label),
 	)
+	if login.LinkAccountID != "" {
+		s.notifyMethodChange(account.ID, true, login.Provider)
+	}
 	info, err := s.machineInfo(machine, account, featuresOf(r))
 	if err != nil {
 		s.internalError(w, "sign grant", err)
