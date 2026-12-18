@@ -432,3 +432,21 @@ func TestSlackReadsAfterReconnectNamePeopleUnderTheSameID(t *testing.T) {
 		t.Fatalf("names %v, users.info calls %d", names, w.infos)
 	}
 }
+
+// The Slack triggers read through ReadTool, not the CLI's invoke: the same
+// names come back, and by the account's old id too.
+func TestSlackReadToolNamesPeople(t *testing.T) {
+	p := &slackPeople{scopes: "im:history,users:read"}
+	m, a := addPeople(t, p)
+	res, err := m.ReadTool(context.Background(), a.ID, "channel_history", map[string]any{"query": map[string]any{"channel": "D1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(res.Body, &out); err != nil {
+		t.Fatal(err)
+	}
+	if names, _ := out["names"].(map[string]any); names["U1"] != "Paul" || names["U2"] != "Sam Smith" {
+		t.Fatalf("ReadTool names %v", out["names"])
+	}
+}
