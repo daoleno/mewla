@@ -195,9 +195,8 @@ func TestCodexLateAttachOfALeftThreadChangesNothing(t *testing.T) {
 			f.notify("item/agentMessage/delta", map[string]any{"threadId": "new", "turnId": "turn-new", "itemId": "msg_new", "delta": "new text"})
 			f.notify("item/started", map[string]any{"threadId": "old", "turnId": "turn-old", "item": map[string]any{"type": "agentMessage", "id": "msg_old"}})
 			f.notify("item/agentMessage/delta", map[string]any{"threadId": "old", "turnId": "turn-old", "itemId": "msg_old", "delta": "OLD TEXT"})
-			var shown map[string]string
-			for wait := time.Now().Add(3 * time.Second); time.Now().Before(wait); time.Sleep(20 * time.Millisecond) {
-				shown = map[string]string{}
+			read := func() map[string]string {
+				shown := map[string]string{}
 				for _, reply := range live.Replies(worker) {
 					text := ""
 					for _, block := range reply.Blocks {
@@ -205,7 +204,20 @@ func TestCodexLateAttachOfALeftThreadChangesNothing(t *testing.T) {
 					}
 					shown[reply.MessageID] = text
 				}
-				if len(shown) > 0 {
+				return shown
+			}
+			// The reply row exists once its item started; its text once the delta landed (a loaded runner holds the second back).
+			// A moment more shows the old thread's text too, were it to leak.
+			shown := read()
+			for wait := time.Now().Add(3 * time.Second); time.Now().Before(wait); time.Sleep(20 * time.Millisecond) {
+				shown = read()
+				written := false
+				for _, text := range shown {
+					written = written || text != ""
+				}
+				if written {
+					time.Sleep(150 * time.Millisecond)
+					shown = read()
 					break
 				}
 			}
