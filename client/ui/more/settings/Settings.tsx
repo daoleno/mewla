@@ -10,6 +10,7 @@ import { pet } from "../../pets/pets";
 import type { PageNav } from "../routes";
 import { current } from "../../session";
 import { AboutUpdateRow } from "../../update/AboutUpdateRow";
+import { runningBuild } from "../../update/packageUpdate";
 import { markAppUpdateSeen, markMovedSeen, movedCard } from "../../update/hint";
 import { MovedCard, MovedRow } from "../../update/MovedRows";
 import { appUpdateWaiting } from "../../update/update";
@@ -163,7 +164,7 @@ export function Settings(props: { nav: PageNav }) {
       <Section title="About" testID="settings-about">
         {/* Mewla for Mac: its version and its update in one row (update/desktopUpdate). */}
         <If when={isMacApp()} else={<>
-          <Row lead={tile("info")} title="Mewla" value={`Version ${manifest.version}`} accessibilityLabel={`Mewla, Version ${manifest.version}`} />
+          <Row testID="settings-version" lead={tile("info")} title="Mewla" subtitle={runningBuild()} value={`Version ${manifest.version}`} accessibilityLabel={`Mewla, Version ${manifest.version}`} />
           <AboutUpdateRow />
         </>}><MacVersionRow /></If>
         <MovedRow />

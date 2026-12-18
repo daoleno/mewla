@@ -962,6 +962,29 @@ jobs:
           gh workflow run pages.yml --ref main
           echo "pages.yml dispatched on main after $TAG"
 
+  # OTA updates follow each published stable release (docs/ci-release.md#ota-updates): ota-release.yml builds this exact
+  # tag's client/ui as a signed package and publishes it to the feed of its native key, where Android apps built from
+  # the same native code take it without a new APK. It gates nothing here: the release is already public.
+  ota:
+    name: Send the OTA package to its feed
+    needs: [validate, publish]
+    if: ${{ !contains(needs.validate.outputs.tag, '-beta.') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Dispatch the OTA workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh workflow run ota-release.yml --ref "$TAG" -f "ref=$TAG"
+          echo "ota-release.yml dispatched for $TAG"
+
   # The Play testing track follows each published stable release, by itself (docs/ci-release.md#google-play):
   # android-play.yml builds the Play bundle of this exact tag, signs it with the upload key in its own job, and
   # its upload job (the only one that holds the Play credential) puts it on the track the testers use. Never for
@@ -1030,3 +1053,4 @@ jobs:
           elif [[ "$PUBLISH" == true || "$READY" != success ]]; then
             ./scripts/release-blocked.sh block "$VERSION" "$RUN" "every check passed: $READY, published: $PUBLISHED, released: $RELEASED (the run names the job)"
           fi
+

@@ -83,6 +83,9 @@ targets:
           # The source map is for `nsh symbolicate`, not for the phone: out of the bundled folder, where
           # ios-release.yml keeps it as the build's symbols artifact.
           [ ! -f "$SRCROOT/build/nsh/bundle.js.map" ] || mv -f "$SRCROOT/build/nsh/bundle.js.map" "$SRCROOT/build/bundleUi.js.map"
+          # A release build's OTA configuration (scripts/lib/ota.py, docs/ci-release.md#ota-updates): Settings → About reads
+          # the build from it. The iPhone app runs no OTA package yet: NSH's iOS embedding has no launcher for one.
+          if [ "$CONFIGURATION" = Release ]; then python3 "$SRCROOT/../../scripts/lib/ota.py" config ios --out "$SRCROOT/build/nsh/assets/nsh-updater.json"; fi
     postCompileScripts:
       # The Ghostty MIT notice (the text Settings > Open-source licenses shows) also at the bundle root, where
       # the Expo app had it: scripts/verify-ios-artifact.sh checks it in the Simulator app and the IPA.

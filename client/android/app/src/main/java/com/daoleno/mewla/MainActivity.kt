@@ -31,7 +31,8 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(state: Bundle?) {
     super.onCreate(state)
     nsh = NshView(this)
-    nsh.setErrorListener { Log.e(TAG, it); CrashLog.js(this, it) }
+    val launch = OtaLaunch(this, nsh)
+    nsh.setErrorListener { Log.e(TAG, it); CrashLog.js(this, it); launch.onAppError() }
     CrashLog.register(this, nsh)
     watchdog = JsWatchdog(this, nsh)
     ScanHost(this, nsh)
@@ -60,7 +61,9 @@ class MainActivity : ComponentActivity() {
     nsh.setParams(mapOf("deviceName" to deviceName()))
     setContentView(nsh)
     // The Dev app runs from its `nsh dev` server when it answers (src/debug/DevBoot.kt); a release build has none.
-    if (!DevBoot.start(this, nsh, intent)) nsh.loadAssetBundle("nsh")
+    // Otherwise NSH's launcher runs a newer OTA package of the app's code when one verifies (release builds carry
+    // assets/nsh/assets/nsh-updater.json, build.gradle.kts otaConfig), else the bundled code (OtaLaunch).
+    if (!DevBoot.start(this, nsh, intent)) launch.load()
     // What other apps shared or opened with Mewla: copied now, handed to the app when it asks (share.take).
     shareIn.start(intent, state != null)
     openLink(intent)

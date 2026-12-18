@@ -1,0 +1,57 @@
+name: OTA release key certificate
+
+# The OTA root key (MEWLA_OTA_ROOT_KEY) exists only as this repository's secret: no file of it is kept anywhere. This
+# manual job is how it is used: it certifies a release key's public half for Mewla's app id (docs/ci-release.md#ota-
+# updates, "Keys"). A certificate is public; the run prints it and keeps it as an artifact. Then, on a machine that
+# holds the new release key: gh secret set MEWLA_OTA_RELEASE_KEY < release.secret; gh secret set
+# MEWLA_OTA_RELEASE_CERT < release.cert. The apps trust only the root, so a new release key or certificate needs no app.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_public_key:
+        description: "The release key's public half (`nsh keygen`'s .pub, base64)"
+        required: true
+        type: string
+      days:
+        description: "How long it may sign, from now"
+        required: true
+        type: string
+        default: "3650"
+
+permissions:
+  contents: read
+
+jobs:
+  certify:
+    name: Certify a release key
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install NSH
+        run: client/scripts/fetch-nsh.sh
+      - name: Certify
+        env:
+          ROOT_KEY: ${{ secrets.MEWLA_OTA_ROOT_KEY }}
+          PUB: ${{ inputs.release_public_key }}
+          DAYS: ${{ inputs.days }}
+        run: |
+          set -euo pipefail
+          [[ -n "${ROOT_KEY:-}" ]] || { echo "error: MEWLA_OTA_ROOT_KEY is not set" >&2; exit 1; }
+          [[ "$PUB" =~ ^[A-Za-z0-9+/]{43}=$ ]] || { echo "error: not an Ed25519 public key" >&2; exit 1; }
+          [[ "$DAYS" =~ ^[1-9][0-9]{0,4}$ ]] || { echo "error: days must be a number" >&2; exit 1; }
+          dir="$RUNNER_TEMP/certify"; (umask 077; mkdir -p "$dir")
+          trap 'rm -f "${dir:?}/root.secret"' EXIT
+          printf '%s\n' "$ROOT_KEY" > "$dir/root.secret"
+          printf '%s\n' "$PUB" > "$dir/release.pub"
+          ID="$(python3 -I -c 'import json; print(json.load(open("client/ui/nsh.json"))["id"])')"
+          mkdir -p out
+          "$HOME/.nsh/bin/nsh" certify --root "$dir/root.secret" --key "$dir/release.pub" --apps "$ID" --days "$DAYS" -o out/release.cert
+          cat out/release.cert
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ota-release-cert
+          path: out/release.cert
+          if-no-files-found: error

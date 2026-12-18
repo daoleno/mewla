@@ -8,6 +8,7 @@ import { isMacApp } from "../mac/app";
 import { isThisMac } from "../mac/local";
 import { servers } from "../session";
 import { checkMoved } from "./moved";
+import { startPackageUpdates } from "./packageUpdate";
 import { AppUpdateController, type AppInstaller, type AppUpdateDeps, type DownloadProgress, type DownloadRequest, type PlayUpdater } from "../../core/update/controller";
 
 /**
@@ -256,5 +257,6 @@ export const appUpdateButton = computed(() => isMacApp() && desktopUpdateButton(
 /** Once, at start (App.tsx): checks at launch and when the app comes back (the phone: at most every six hours; the Mac: DesktopUpdateController). */
 export function startAppUpdate(): void {
   appUpdate.start();
+  startPackageUpdates();
   void checkMoved();
 }

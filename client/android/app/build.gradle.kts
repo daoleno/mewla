@@ -41,6 +41,16 @@ val updateChannel = providers.gradleProperty("mewla.updateChannel").orElse("").g
   if (channel != "github") throw GradleException("mewla.updateChannel goes with the GitHub channel")
 }
 
+// OTA updates (docs/ci-release.md#ota-updates): a release build carries assets/nsh/assets/nsh-updater.json, which NSH's
+// launcher (MainActivity → MewlaLaunch) reads: the feed for this build's native key, the manifest key and the package
+// roots (scripts/lib/ota.py config android). Debug builds carry none, so they run their own code. A proof gives its own
+// file (its own feed, e.g. http://127.0.0.1:<port>/latest.json through `adb reverse`, and its test keys):
+// -Pmewla.otaConfig=<nsh-updater.json>. Never with the release key: a build trusting a test key must not be the release.
+val otaConfigFile = providers.gradleProperty("mewla.otaConfig").orNull?.takeIf { it.isNotBlank() }?.let { file(it) }?.also {
+  if (!it.isFile) throw GradleException("mewla.otaConfig: no such file $it")
+  if (releaseKeystore != null) throw GradleException("mewla.otaConfig is for proof builds: not with the release keystore")
+}
+
 // A proof's Play: -Pmewla.playUpdateFake=true plays Google Play's side of the in-app update with Google's own
 // FakeAppUpdateManager (src/play/.../PlayUpdateProof.kt), for the lane phone, which has no Play Store account.
 // Never with the release key: a build that fakes Play must not be the release.
@@ -153,6 +163,23 @@ val bundleUi = tasks.register<BundleUi>("bundleUi") {
   core.set(rootProject.file("../core"))
   nsh.set(nshCli)
 }
+// The OTA configuration of a release build (otaConfigFile above): written fresh on every build, since the native key
+// is a hash of files Gradle does not track as this task's inputs.
+abstract class OtaConfig : DefaultTask() {
+  @get:Input abstract val script: Property<String>
+  @get:Input @get:Optional abstract val proof: Property<String>
+  @get:OutputDirectory abstract val assets: DirectoryProperty
+  @get:Inject abstract val exec: ExecOperations
+
+  @TaskAction fun write() {
+    val out = assets.get().asFile.resolve("nsh/assets/nsh-updater.json")
+    out.parentFile.mkdirs()
+    val given = proof.orNull
+    if (given != null) File(given).copyTo(out, overwrite = true)
+    else exec.exec { commandLine("python3", script.get(), "config", "android", "--out", out.path) }
+  }
+}
+
 // The Ghostty MIT notice (the text Settings > Open-source licenses shows), also as assets/notices/GHOSTTY-MIT.txt:
 // where the Expo APK had it, and what scripts/verify-apk-notice.sh checks in the release APK and Play bundle.
 abstract class GhosttyNotice : DefaultTask() {
@@ -215,6 +242,14 @@ androidComponents {
   onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(bundleUi, BundleUi::assets)
     variant.sources.assets?.addGeneratedSourceDirectory(ghosttyNotice, GhosttyNotice::assets)
+    if (variant.buildType == "release") {
+      val ota = tasks.register<OtaConfig>("otaConfig${variant.name.replaceFirstChar { it.uppercase() }}") {
+        script.set(rootProject.file("../../scripts/lib/ota.py").path)
+        otaConfigFile?.let { proof.set(it.path) }
+        outputs.upToDateWhen { false }
+      }
+      variant.sources.assets?.addGeneratedSourceDirectory(ota, OtaConfig::assets)
+    }
     val firebase = firebaseEntry(variant.applicationId.get())
     firebase?.forEach { (name, value) ->
       variant.resValues.put(variant.makeResValueKey("string", name), com.android.build.api.variant.ResValue(value, null))
