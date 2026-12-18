@@ -30,9 +30,7 @@ curl -fsSL https://mewla.ai/install.sh | sh -s -- --remote
 After installing it runs `mewla setup remote`:
 
 1. **Sign in:** it prints an address and a code. Open the address on your
-   phone and sign in with Google, Apple, GitHub or email (or run
-   `mewla login -email you@example.com` to type an emailed code in the
-   terminal instead). The machine gets an HTTPS
+   phone, enter the code and sign in with GitHub. The machine gets an HTTPS
    address that works from any network; no port is opened on it.
 2. **Run in the background:** it installs a systemd user service that
    restarts after any failure. Without a service manager (a container), it

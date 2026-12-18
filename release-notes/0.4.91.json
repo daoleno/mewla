@@ -1,20 +1,7 @@
 {
   "version": "0.4.91",
   "date": "2026-12-18",
-  "highlights": [
-    {
-      "id": "0.4.91-sign-in-your-way",
-      "title": "Sign in with Google or email",
-      "line": "No GitHub needed: sign in with Google, Apple, GitHub or an emailed code.",
-      "media": {
-        "scene": "sign-in-ways"
-      },
-      "try": {
-        "kind": "open",
-        "target": "computer"
-      }
-    }
-  ],
+  "highlights": [],
   "fixes": [
     "Work cards open links and paths in one tap. Project chips stay where you swiped them.",
     "Google sign-in returns to the phone app automatically. Slack shows names instead of IDs.",
