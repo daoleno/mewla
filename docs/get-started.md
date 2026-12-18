@@ -47,8 +47,9 @@ The first run:
    With several, it asks which one Brain uses (`mewla brain use <agent>`
    changes it later).
 2. It asks how your phone should reach this computer. Pick **1** and sign in
-   with GitHub: the computer gets an HTTPS address that works from any
-   network ([other choices](connect-and-pair.md#choose-an-address)).
+   with Google, Apple or GitHub: the computer gets an HTTPS address that
+   works from any network
+   ([other choices](connect-and-pair.md#choose-an-address)).
 3. On Linux and macOS it asks whether to start Mewla with the computer.
    Press Enter. (The Windows installer already did this.)
 

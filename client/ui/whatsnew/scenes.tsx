@@ -1802,7 +1802,6 @@ function SignInWays() {
     { label: "Continue with Google", mark: "google" },
     { label: "Continue with Apple", mark: "apple" },
     { label: "Continue with GitHub", mark: "github" },
-    { label: "Continue with email" },
   ];
   const done = loop(appear(0.62, 4));
   return (
