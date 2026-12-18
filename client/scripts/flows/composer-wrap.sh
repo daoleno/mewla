@@ -5,11 +5,22 @@
 # as a long paste does, then the last ink in the field is measured against the field's bottom edge.
 set -euo pipefail
 dir="$(mktemp -d "${TMPDIR:-/tmp}/composer-wrap.XXXXXX")"
+# The draft must not outlive the flow: the next flow's reset waits for Brain's empty composer ("Tell Brain"), and a draft
+# left in it fails that wait for good (v0.4.90 release run: the flow after this one died in it, silently).
 cleanup() {
-  "$PHONE" tap '^composer$' 5 >/dev/null 2>&1 || return 0
-  adb shell input keyevent KEYCODE_MOVE_END
-  for _ in $(seq 1 200); do adb shell input keyevent KEYCODE_DEL; done
-  adb shell input keyevent KEYCODE_BACK
+  for _ in 1 2 3; do
+    "$PHONE" shows '^Tell Brain$' 2 >/dev/null 2>&1 && return 0
+    "$PHONE" tap '^composer$' 5 >/dev/null 2>&1 || { adb shell input keyevent KEYCODE_BACK; continue; }
+    adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_A
+    adb shell input keyevent KEYCODE_DEL
+    # The end of the whole text (MOVE_END alone is the end of the caret's wrapped line: on the release emulator's narrower
+    # screen the draft wrapped over more lines, and what lay after the caret's line stayed).
+    adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_MOVE_END
+    for _ in $(seq 1 120); do adb shell input keyevent KEYCODE_DEL; done
+    adb shell input keyevent KEYCODE_BACK
+  done
+  echo "composer-wrap: the draft is still in the composer:" >&2
+  "$PHONE" dump >&2 || true
 }
 trap cleanup EXIT
 "$PHONE" tap '^Tell Brain$' >/dev/null

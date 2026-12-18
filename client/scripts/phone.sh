@@ -418,7 +418,8 @@ flows() {
     # A flow marked `# lane-only` needs what only the lane has (its daemon to restart, a debuggable app, the push service): the
     # release gate's phone has none, so there it is not run (its gate item is proved by hand on the release build).
     if [[ -n "$external" ]] && grep -q '^# lane-only' "$f"; then echo "SKIP $name (lane-only)"; continue; fi
-    verb reset > /dev/null 2>&1 || { echo "FAIL $name (reset)"; failed=1; continue; }
+    # In a subshell: a reset that dies (the app shows no connected Brain) ends this flow, not the run, and says why.
+    (verb reset) > "$lane/flow-$name.log" 2>&1 || { echo "FAIL $name (reset: see $lane/flow-$name.log)"; failed=1; continue; }
     start=$(date +%s)
     if PHONE="$here/phone.sh" bash "$f" > "$lane/flow-$name.log" 2>&1; then echo "PASS $name $(( $(date +%s) - start )) s"
     else echo "FAIL $name $(( $(date +%s) - start )) s (see $lane/flow-$name.log)"; failed=1; fi
