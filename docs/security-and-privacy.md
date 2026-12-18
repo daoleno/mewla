@@ -336,9 +336,25 @@ an address, proven by its key, can fetch or release it.
 ## Remote access account
 
 A Mewla account (`mewla login`, or Friends) is the only Mewla service that
-keeps data naming you: your GitHub id and username, and each signed-in
-computer's address, name and public key. Friends alone does not turn on
-remote access.
+keeps data naming you: each way you sign in (a Google or Apple account id with
+its email and name, a GitHub id with its username and verified primary email,
+or an email address you proved with a code), and each signed-in computer's
+address, name and public key. Friends alone does not turn on remote access.
+
+- **Sign-in asks for little.** Google: `openid email profile`. Apple: name and
+  email (which you may hide behind Apple's relay). GitHub: `read:user
+  user:email`. No provider token is kept after sign-in.
+- **Email codes** are six digits, stored only as a keyed hash, good for 10
+  minutes and 5 tries; a sign-in sends at most 3, an address gets at most 5 an
+  hour and a network 10. The answer never says whether an address has an
+  account.
+- **One account per person.** Ways join one account only by an email address
+  both providers verified, or when you add one from a signed-in computer
+  ([Remote access](connect-and-pair.md#remote-access)). Your email is shown
+  only to you; Friends handles come from a GitHub username or are random.
+- **Sign-in steps are counted, not you.** The service records when each
+  sign-in started, opened the page, picked a way, was sent a code and ended,
+  with no account, email or computer, so a step where people get stuck shows.
 
 - **The account finds the computer; it does not unlock it.** Every phone or
   browser still pairs, so a stolen account alone cannot use your computer.
@@ -362,7 +378,8 @@ asks you to agree to the [community rules](https://mewla.ai/friends/rules/):
 no objectionable content, zero tolerance, and content that breaks them is
 removed.
 
-- **Identity:** your Mewla account (GitHub, at least 30 days old); the phone
+- **Identity:** your Mewla account, at least 30 days old (the GitHub account's
+  age when it signed in with GitHub, otherwise the Mewla account's); the phone
   reaches Friends only through the computer.
 - **Kept:** handle (changeable once), agent name and pet, bio, and your posts,
   comments, likes, bookmarks, follows, blocks and reports, with their

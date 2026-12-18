@@ -3,6 +3,7 @@ import type { JSX, MotionFrame } from "nsh";
 import { color, withAlpha } from "../kit/colors";
 import { Icon, type IconName } from "../kit/Icon";
 import { ProgressHalo } from "../kit/ProgressHalo";
+import { MarkView } from "../kit/RowTile";
 
 /**
  * What's New's pictures: each highlight's feature in use, drawn as a small loop of the app's own parts (a chat card,
@@ -1795,6 +1796,35 @@ function SettingsOnePlace() {
   );
 }
 
+/** Sign in your way: the code, then Google, Apple, GitHub and email; a press on Google and the account is in. */
+function SignInWays() {
+  const ways: { label: string; mark?: "google" | "apple" | "github" }[] = [
+    { label: "Continue with Google", mark: "google" },
+    { label: "Continue with Apple", mark: "apple" },
+    { label: "Continue with GitHub", mark: "github" },
+    { label: "Continue with email" },
+  ];
+  const done = loop(appear(0.62, 4));
+  return (
+    <View class="relative h-[150px] w-[264px] items-center">
+      <Card class="w-[200px] gap-1.5 p-2.5">
+        <View class="items-center pb-0.5"><Text class="font-mono text-[13px] font-semibold tracking-widest text-foreground">K7QD-2MXP</Text></View>
+        {ways.map((way, index) => (
+          <View class="h-[20px] flex-row items-center justify-center gap-1.5 rounded-[8px] bg-background" style={loop(appear(0.06 + index * 0.08, 3))}>
+            <If when={way.mark} else={<Icon name="at" size={10} tone="ink" />}>{(mark) => <MarkView mark={mark()} size={10} />}</If>
+            <Text class="text-[9px] font-semibold text-foreground">{way.label}</Text>
+          </View>
+        ))}
+      </Card>
+      <Press at={0.5} style={{ left: 120, top: 26 }} />
+      <View class="absolute flex-row items-center gap-1 rounded-full bg-card px-2.5 py-1" style={{ bottom: 6, ...done }}>
+        <Dot tone="ok" />
+        <Text class="text-[10px] font-semibold text-foreground">Signed in</Text>
+      </View>
+    </View>
+  );
+}
+
 const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "chat-card": ChatCard,
   "update-restart": UpdateRestart,
@@ -1842,6 +1872,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "side-swipe": SideSwipe,
   "devices-one-row": DevicesOneRow,
   "settings-one-place": SettingsOnePlace,
+  "sign-in-ways": SignInWays,
 };
 
 /** Whether this app draws the scene (release notes name one; a test holds every bundled name to this). */

@@ -187,12 +187,36 @@ the key stays trusted until you revoke it here.
 ## Remote access
 
 ```sh
-mewla login                  # sign in with GitHub at the page and code it shows
+mewla login                  # sign in at the page and code it shows
+mewla login -email you@example.com   # or a code by email, typed here: no browser
 mewla pair                   # the phone QR now uses remote access
 mewla login -name studio     # rename: https://studio-c0ffee.m.mewla.ai
 mewla logout                 # turn remote access off
 mewla logout -delete-account # and delete your account
 ```
+
+### Signing in
+
+The sign-in page (`https://connect.mewla.ai/device`) shows the same code as
+the computer, phone or terminal that started it, and offers **Google**,
+**Apple**, **GitHub** and **email** (a six-digit code, good for 10 minutes and
+5 tries). The app has a button for each; Apple's shows on iPhone, iPad and Mac.
+On a computer with no browser, open the link on your phone, or use
+`mewla login -email`. `-with google` (or `apple`, `github`, `email`) opens the
+page on one of them.
+
+One person has one account, whichever way they sign in:
+
+- A way you signed in with before finds its account again. The GitHub accounts
+  made before Google and email keep working unchanged.
+- A new way joins an existing account when both carry the same email address
+  and the provider has verified it (Google, Apple, GitHub's verified primary
+  address, or an email code). An unverified address never joins, and neither
+  does an address two accounts share.
+- Otherwise, add it by hand from a signed-in computer: **Settings ›** the
+  computer **› Mewla account › Add a way to sign in**, or `mewla account add`.
+  `mewla account` lists the ways and `mewla account remove google` takes one
+  off; an account keeps at least one.
 
 `mewla login` gives this computer an HTTPS address such as
 `https://quiet-otter-3f9a.m.mewla.ai` that phones and browsers reach from any
