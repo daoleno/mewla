@@ -847,3 +847,19 @@ func TestMethodChangesAreToldByEmail(t *testing.T) {
 	}
 	t.Fatalf("notices = %+v", sh.mailer.sent)
 }
+
+func TestAppleKeyOnOneLine(t *testing.T) {
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	der, _ := x509.MarshalPKCS8PrivateKey(key)
+	file := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	// The .p8 as Apple gives it, with literal \n, and its base64 body alone (what an env file holds).
+	for name, raw := range map[string]string{"pem": file, "escaped": strings.ReplaceAll(file, "\n", `\n`), "body": base64.StdEncoding.EncodeToString(der)} {
+		got, err := parseAppleKey(raw)
+		if err != nil || !got.Equal(key) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if _, err := parseAppleKey("not a key"); err == nil {
+		t.Fatal("garbage parsed")
+	}
+}

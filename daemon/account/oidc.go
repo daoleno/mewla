@@ -264,12 +264,20 @@ func NewAppleProvider(config AppleConfig) (*WebProvider, error) {
 	}, nil
 }
 
+// parseAppleKey reads the .p8 as its PEM file, as that PEM with literal \n
+// for line breaks, or as the base64 between its BEGIN and END lines on one
+// line: an env file holds one line per variable.
 func parseAppleKey(raw string) (*ecdsa.PrivateKey, error) {
-	block, _ := pem.Decode([]byte(raw))
-	if block == nil {
-		return nil, errors.New("apple key: not PEM")
+	raw = strings.TrimSpace(strings.ReplaceAll(raw, `\n`, "\n"))
+	var der []byte
+	if block, _ := pem.Decode([]byte(raw)); block != nil {
+		der = block.Bytes
+	} else if body, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(raw), "")); err == nil {
+		der = body
+	} else {
+		return nil, errors.New("apple key: neither PEM nor base64")
 	}
-	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	parsed, err := x509.ParsePKCS8PrivateKey(der)
 	if err != nil {
 		return nil, fmt.Errorf("apple key: %w", err)
 	}
