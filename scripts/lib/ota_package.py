@@ -33,7 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 # The NSH this was checked on: its Android runtime has these parts and its download check does not report them.
-CHECKED_NSH = "v0.10.0"
+CHECKED_NSH = "v0.10.1"
 UNREPORTED_PARTS = {"diff", "zlib"}
 FORMAT = 1
 CONTEXT = b"nsh-package-v1\0"

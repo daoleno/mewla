@@ -32,7 +32,7 @@ class NativeKeyTests(unittest.TestCase):
             "client/ios/project.yml": 'settings:\n  base:\n    MARKETING_VERSION: "0.4.90"\n    CURRENT_PROJECT_VERSION: "49099"\n    MEWLA_APP_VERSION: "0.4.90"\n    OTHER: "x"\n',
             "client/native/terminal/a.cpp": "int a;\n",
             "native/terminal-vt/native.lock.json": "{}\n",
-            "client/scripts/fetch-nsh.sh": 'version="v0.10.0"\n',
+            "client/scripts/fetch-nsh.sh": 'version="v0.10.1"\n',
         }
         for path, text in files.items():
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -65,7 +65,7 @@ class NativeKeyTests(unittest.TestCase):
             ("client/android/app/Main.kt", "main", "main2"),
             ("client/native/terminal/a.cpp", "a;", "b;"),
             ("native/terminal-vt/native.lock.json", "{}", '{"x":1}'),
-            ("client/scripts/fetch-nsh.sh", "0.10.0", "0.11.0"),
+            ("client/scripts/fetch-nsh.sh", "0.10.1", "0.11.0"),
             ("client/ota/keys.json", '"r"', '"r2"'),
             ("client/ui/nsh.json", '"name": "Mewla"', '"name": "Mewla", "schemes": ["m"]'),
         ):
