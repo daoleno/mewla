@@ -31,7 +31,7 @@ var slackNameScopes = []string{"users:read"}
 // for a scope the app lacks fails the sign-in at Slack's consent screen. The
 // naming below stays on and works for any token that holds the scope. Flip it
 // once users:read is under the app's User Token Scopes.
-var slackNamesInApp = false
+var slackNamesInApp = true
 
 // slackNamesReconnect is what a call to a user tool says when the sign-in
 // predates names.

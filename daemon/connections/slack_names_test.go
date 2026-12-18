@@ -265,8 +265,7 @@ func TestSlackNamesChangeNoExistingToolDefinition(t *testing.T) {
 // is not "Needs Reconnect": it offers one Reconnect for names, and after that
 // Reconnect it is clean.
 func TestSlackReconnectAddsNames(t *testing.T) {
-	slackNamesInApp = true
-	t.Cleanup(func() { slackNamesInApp = false })
+	setSlackNamesInApp(t, true)
 	withPublicSlack(t)
 	m, wire := publicSlack(t, t.TempDir())
 	before := append(append([]string(nil), slackReadScopes...), "chat:write")
@@ -338,6 +337,7 @@ func TestSlackOAuthCardWithoutUsersReadMakesNoNameCalls(t *testing.T) {
 // While the app lacks users:read, no sign-in asks for it and no card offers
 // the Reconnect that would fail at Slack's consent screen.
 func TestSlackNamesWaitForTheApp(t *testing.T) {
+	setSlackNamesInApp(t, false)
 	if contains(lookup("slack").OAuth.Scopes(true), "users:read") || len(lookup("slack").OAuth.LaterReadScopes()) != 0 {
 		t.Fatal("a sign-in asks Slack for users:read before the app has it")
 	}
@@ -365,4 +365,12 @@ func TestSlackNamesLeaveTheReadItsDeadline(t *testing.T) {
 	if d, _ := named.Deadline(); time.Until(d) > slackNameBudget || named.Err() != nil {
 		t.Fatalf("budget %v", time.Until(d))
 	}
+}
+
+// setSlackNamesInApp sets the gate for one test and puts back what it was.
+func setSlackNamesInApp(t *testing.T, on bool) {
+	t.Helper()
+	previous := slackNamesInApp
+	slackNamesInApp = on
+	t.Cleanup(func() { slackNamesInApp = previous })
 }
