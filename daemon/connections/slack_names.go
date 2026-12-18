@@ -26,6 +26,13 @@ import (
 // card offers one Reconnect (Access.ReadUpgrade) instead of "Needs Reconnect".
 var slackNameScopes = []string{"users:read"}
 
+// slackNamesInApp says Mewla's Slack app has users:read. While false, sign-ins
+// do not ask for it and cards do not offer "Reconnect to show names": asking
+// for a scope the app lacks fails the sign-in at Slack's consent screen. The
+// naming below stays on and works for any token that holds the scope. Flip it
+// once users:read is under the app's User Token Scopes.
+var slackNamesInApp = false
+
 // slackNamesReconnect is what a call to a user tool says when the sign-in
 // predates names.
 const slackNamesReconnect = "This Slack sign-in was made before Mewla could look people up, so Slack only gives their ids. Ask the person to Reconnect Slack in Extensions, then call again"
@@ -39,6 +46,8 @@ var (
 	slackNameMissTTL = 10 * time.Minute
 	// slackNameBudget bounds the extra calls one result may wait for.
 	slackNameBudget = 8 * time.Second
+	// slackNameMargin is the time left for the read itself after naming.
+	slackNameMargin = 3 * time.Second
 )
 
 const (
@@ -217,7 +226,20 @@ func (p *slackPerson) shown() string {
 // slackNamesContext bounds the extra calls of one result without cutting the
 // answer Slack already gave.
 func slackNamesContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(ctx, slackNameBudget)
+	budget := slackNameBudget
+	if deadline, ok := ctx.Deadline(); ok {
+		// The read's own deadline wins: a name lookup must never turn an answer
+		// Slack already gave into a timeout.
+		if left := time.Until(deadline) - slackNameMargin; left < budget {
+			budget = left
+		}
+	}
+	if budget <= 0 {
+		done, cancel := context.WithCancel(ctx)
+		cancel()
+		return done, cancel
+	}
+	return context.WithTimeout(ctx, budget)
 }
 
 // slackCanName: a sign-in known to lack users:read, or one that was just

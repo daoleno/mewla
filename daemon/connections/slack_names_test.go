@@ -265,6 +265,8 @@ func TestSlackNamesChangeNoExistingToolDefinition(t *testing.T) {
 // is not "Needs Reconnect": it offers one Reconnect for names, and after that
 // Reconnect it is clean.
 func TestSlackReconnectAddsNames(t *testing.T) {
+	slackNamesInApp = true
+	t.Cleanup(func() { slackNamesInApp = false })
 	withPublicSlack(t)
 	m, wire := publicSlack(t, t.TempDir())
 	before := append(append([]string(nil), slackReadScopes...), "chat:write")
@@ -330,5 +332,37 @@ func TestSlackOAuthCardWithoutUsersReadMakesNoNameCalls(t *testing.T) {
 	}
 	if w.users != 0 || strings.Contains(string(res.Result), "user_name") {
 		t.Fatalf("users calls %d, result %s", w.users, res.Result)
+	}
+}
+
+// While the app lacks users:read, no sign-in asks for it and no card offers
+// the Reconnect that would fail at Slack's consent screen.
+func TestSlackNamesWaitForTheApp(t *testing.T) {
+	if contains(lookup("slack").OAuth.Scopes(true), "users:read") || len(lookup("slack").OAuth.LaterReadScopes()) != 0 {
+		t.Fatal("a sign-in asks Slack for users:read before the app has it")
+	}
+	withPublicSlack(t)
+	m, wire := publicSlack(t, t.TempDir())
+	id, asked := slackSignInGranting(t, m, wire, &Input{Integration: "slack", AllowWrites: true}, func(asked []string) []string { return asked })
+	if contains(asked, "users:read") || m.projection(m.records[id]).Access.ReadUpgrade {
+		t.Fatalf("asked %v, access %+v", asked, m.projection(m.records[id]).Access)
+	}
+}
+
+// Naming never takes the read's own time: with little left, it is skipped.
+func TestSlackNamesLeaveTheReadItsDeadline(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	named, stop := slackNamesContext(ctx)
+	defer stop()
+	if named.Err() == nil {
+		t.Fatal("a read with 1 s left still waits on names")
+	}
+	long, cancelLong := context.WithTimeout(context.Background(), time.Minute)
+	defer cancelLong()
+	named, stop2 := slackNamesContext(long)
+	defer stop2()
+	if d, _ := named.Deadline(); time.Until(d) > slackNameBudget || named.Err() != nil {
+		t.Fatalf("budget %v", time.Until(d))
 	}
 }

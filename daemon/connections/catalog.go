@@ -366,7 +366,9 @@ func buildCatalog() []*entry {
 				KeepGrants: true,
 				Scopes: func(writes bool) []string {
 					scopes := append([]string(nil), slackReadScopes...)
-					scopes = append(scopes, slackNameScopes...)
+					if slackNamesInApp {
+						scopes = append(scopes, slackNameScopes...)
+					}
 					if writes {
 						scopes = append(scopes, slackChangeScopes...)
 					}
@@ -374,8 +376,13 @@ func buildCatalog() []*entry {
 				},
 				ReadScopes: func() []string { return append([]string(nil), slackReadScopes...) },
 				// users:read came later: a card without it keeps every read, shows ids, and offers one Reconnect for names.
-				LaterReadScopes: func() []string { return append([]string(nil), slackNameScopes...) },
-				ChangeScopes:    func() []string { return []string{"chat:write"} },
+				LaterReadScopes: func() []string {
+					if !slackNamesInApp {
+						return nil
+					}
+					return append([]string(nil), slackNameScopes...)
+				},
+				ChangeScopes: func() []string { return []string{"chat:write"} },
 				// files:write came after chat:write: a card that already makes
 				// changes keeps working and is offered one Reconnect for sending files.
 				LaterChangeScopes: func() []string { return []string{"files:write"} },
