@@ -29,7 +29,7 @@ host.on("app.daemonSwitch", (server) => bindDaemon(new FakeDaemon({}, testServer
 const nav = createNavStack<MorePage>([params.page ?? { name: "friends" }]);
 
 mount(() => (
-  <View class="flex-1 bg-background">
+  <View class="flex-1 bg-background text-foreground">
     <NavStack state={nav} style={{ flex: 1 }}>
       {(route) => ((route.name as string) === "mewla-account" ? <View class="flex-1"><MewlaAccountSection server={fake.server} /></View> : route.name === "settings-friends" ? <FriendsSettings nav={nav} /> : route.name === "settings" ? <Text testID="settings">Settings</Text> : <FriendsPageView route={route as FriendsPage} nav={nav} />)}
     </NavStack>

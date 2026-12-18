@@ -22,7 +22,7 @@ function SignInButton(props: { method?: SignInMethod; label: string; onPress: ()
       testID={props.testID}
       accessibilityLabel={props.label}
       onPress={props.onPress}
-      class={`h-[52px] flex-row items-center justify-center gap-2.5 rounded-2xl px-5 active:opacity-70 ${props.method ? "bg-card" : "bg-primary"}`}
+      class={`h-[52px] flex-row items-center justify-center gap-2.5 rounded-2xl px-5 active:opacity-70 ${props.method ? "bg-muted" : "bg-primary"}`}
     >
       <If when={props.method === "email"}><Icon name="at" size={20} tone="ink" /></If>
       <If when={props.method && props.method !== "email" ? props.method : null}>{(mark) => <MarkView mark={mark()} size={20} />}</If>
