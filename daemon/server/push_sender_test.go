@@ -100,33 +100,30 @@ func TestPushBacklogNeverWaits(t *testing.T) {
 	}
 }
 
-// A burst of Work changes (a Work created writes several; a stalled loop finds
-// up to 32 waiting) is one brain_snapshot to each app, not one per change: on
-// the owner's Brain each is 135 KB, and the app remade Brain for every one.
-func TestBrainWorkBurstIsOneSnapshot(t *testing.T) {
+// appBrainSnapshots serves srv to one paired app and returns what it hears of
+// brain_snapshot: each wait gives the frames that came until it was quiet for
+// within.
+func appBrainSnapshots(t *testing.T, svc *brain.Service) (*Server, func(within time.Duration) []string) {
+	t.Helper()
 	authManager, err := auth.NewManager(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	pairing, _ := authManager.IssuePairingToken(time.Minute)
 	publicKey, privateKey, _ := ed25519.GenerateKey(rand.Reader)
-	if _, err := authManager.EnrollDevice(pairing.Value, authManager.DaemonID(), authManager.PublicKeyHex(), "device-burst", "phone", hex.EncodeToString(publicKey)); err != nil {
+	if _, err := authManager.EnrollDevice(pairing.Value, authManager.DaemonID(), authManager.PublicKeyHex(), "device-app", "phone", hex.EncodeToString(publicKey)); err != nil {
 		t.Fatal(err)
 	}
-	store, err := brain.NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := New(authManager, watcher.New(time.Second), nil, nil, nil, nil, brain.NewService(store, nil, nil))
+	srv := New(authManager, watcher.New(time.Second), nil, nil, nil, nil, svc)
 	httpServer := httptest.NewServer(http.HandlerFunc(srv.handleWS))
-	defer httpServer.Close()
+	t.Cleanup(httpServer.Close)
 	header := http.Header{}
-	header.Set("Authorization", calendarAuthHeader(privateKey, authManager.DaemonID(), "device-burst", "mewla-connect"))
+	header.Set("Authorization", calendarAuthHeader(privateKey, authManager.DaemonID(), "device-app", "mewla-connect"))
 	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(httpServer.URL, "http"), header)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	t.Cleanup(func() { _ = conn.Close() })
 	frames := make(chan string, 256)
 	go func() {
 		defer close(frames)
@@ -143,33 +140,96 @@ func TestBrainWorkBurstIsOneSnapshot(t *testing.T) {
 			}
 		}
 	}()
-	// The snapshot the connection opens with; then it is quiet.
-	quiet := func(within time.Duration) (count int, last string) {
+	quiet := func(within time.Duration) []string {
+		var heard []string
 		for {
 			select {
 			case raw, ok := <-frames:
 				if !ok {
-					return count, last
+					return heard
 				}
-				count, last = count+1, raw
+				heard = append(heard, raw)
 			case <-time.After(within):
-				return count, last
+				return heard
 			}
 		}
 	}
-	if opened, _ := quiet(time.Second); opened == 0 {
+	if opened := quiet(time.Second); len(opened) == 0 {
 		t.Fatal("no brain_snapshot on connect")
 	}
+	return srv, quiet
+}
 
-	// The changes wait while the loop is busy (here: not yet running).
-	item, err := store.CreateWork(brain.Work{Title: "Burst 0", Objective: "One snapshot for many changes.", Status: brain.WorkOpen, CompletionPolicy: brain.CompletionBounded})
+// workMoved is when a brain_snapshot (the frame, or the projection) says the
+// Work last moved: what an open Work page reads its slip by, and reads the
+// Work's detail again when it changes.
+func workMoved(t *testing.T, snapshot []byte, workID string) string {
+	t.Helper()
+	var frame struct {
+		Brain       *brain.Snapshot `json:"brain"`
+		OpenWork    json.RawMessage `json:"open_work"`
+		CurrentWork json.RawMessage `json:"current_work"`
+	}
+	if err := json.Unmarshal(snapshot, &frame); err != nil {
+		t.Fatal(err)
+	}
+	if frame.Brain != nil {
+		inner, _ := json.Marshal(frame.Brain)
+		return workMoved(t, inner, workID)
+	}
+	for _, list := range []json.RawMessage{frame.OpenWork, frame.CurrentWork} {
+		var works []struct {
+			WorkID    string `json:"work_id"`
+			UpdatedAt string `json:"updated_at"`
+		}
+		_ = json.Unmarshal(list, &works)
+		for _, work := range works {
+			if work.WorkID == workID {
+				return work.UpdatedAt
+			}
+		}
+	}
+	return ""
+}
+
+func projectedMoved(t *testing.T, svc *brain.Service, workID string) string {
+	t.Helper()
+	snapshot, err := svc.ProjectionSnapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	const changes = 12
-	for i := 1; i < changes; i++ {
-		title := fmt.Sprintf("Burst %d", i)
-		if _, err := store.UpdateWork(item.ID, brain.WorkUpdate{Title: &title}); err != nil {
+	raw, _ := json.Marshal(snapshot)
+	return workMoved(t, raw, workID)
+}
+
+func workerReport(workID string, n int) brain.WorkEvent {
+	return brain.WorkEvent{
+		WorkID: workID, Kind: "worker_progress", DedupeKey: fmt.Sprintf("report-%d", n),
+		Summary: fmt.Sprintf("Result %d", n), Phase: "reporting", Attention: "done",
+	}
+}
+
+// A burst of Work changes (a Work created and its Worker's reports; a stalled
+// loop finds up to 32 waiting) is one brain_snapshot to each app, not one per
+// change (on the owner's Brain each is 135 KB), and that one is the burst's
+// last state.
+func TestBrainWorkBurstIsOneSnapshot(t *testing.T) {
+	store, err := brain.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := brain.NewService(store, nil, nil)
+	srv, quiet := appBrainSnapshots(t, svc)
+
+	// The changes wait while the loop is busy (here: not yet running).
+	item, err := store.CreateWork(brain.Work{Title: "Burst", Objective: "One snapshot for many changes.", Status: brain.WorkOpen, CompletionPolicy: brain.CompletionBounded})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := projectedMoved(t, svc, item.ID)
+	const reports = 11
+	for i := 1; i <= reports; i++ {
+		if _, _, err := svc.AppendWorkEvent(workerReport(item.ID, i)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -177,11 +237,52 @@ func TestBrainWorkBurstIsOneSnapshot(t *testing.T) {
 	defer cancel()
 	go srv.broadcastEvents(ctx)
 
-	snapshots, last := quiet(time.Second)
-	if snapshots != 1 {
-		t.Fatalf("%d brain_snapshots for one burst of %d Work changes", snapshots, changes)
+	heard := quiet(time.Second)
+	if len(heard) != 1 {
+		t.Fatalf("%d brain_snapshots for one burst of %d Work changes", len(heard), reports+1)
 	}
-	if !strings.Contains(last, item.ID) {
-		t.Fatalf("the snapshot lacks the Work: %.300s", last)
+	moved := workMoved(t, []byte(heard[0]), item.ID)
+	if moved == "" || moved == created || moved != projectedMoved(t, svc, item.ID) {
+		t.Fatalf("the snapshot is not the burst's last state: moved %q, created %q, now %q", moved, created, projectedMoved(t, svc, item.ID))
 	}
+}
+
+// What the notification is about reaches the app while Expo still holds the
+// push: a Worker's result, as the Work's slip moving (an open Work page reads
+// the result again on it), within a second.
+func TestWorkerResultReachesTheAppWhilePushStalls(t *testing.T) {
+	ledger, turnID := ledgerNotificationServer(t, "agent-result")
+	workID, ok := ledger.brain.TurnWorkID("agent-result", turnID)
+	if !ok || workID == "" {
+		t.Fatalf("no Work for the turn")
+	}
+	srv, quiet := appBrainSnapshots(t, ledger.brain)
+	pusher := &stalledPusher{started: make(chan string, 1), release: make(chan struct{})}
+	defer close(pusher.release)
+	srv.pusher = pusher
+	srv.pushes = newPushSender()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go srv.pushes.run(ctx)
+	go srv.broadcastEvents(ctx)
+
+	blocked := notificationTransition("agent-result", "running", "blocked")
+	blocked.TurnID = turnID
+	srv.maybeNotifyForSessionEvent(blocked)
+	select {
+	case <-pusher.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the push never started")
+	}
+	before := projectedMoved(t, ledger.brain, workID)
+	if _, _, err := ledger.brain.AppendWorkEvent(workerReport(workID, 1)); err != nil {
+		t.Fatal(err)
+	}
+	now := projectedMoved(t, ledger.brain, workID)
+	for _, raw := range quiet(time.Second) {
+		if workMoved(t, []byte(raw), workID) == now && now != before {
+			return
+		}
+	}
+	t.Fatalf("no brain_snapshot with the Worker's result while the push was held (moved %q -> %q)", before, now)
 }
