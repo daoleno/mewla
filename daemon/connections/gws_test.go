@@ -702,10 +702,11 @@ func TestGWSAccountsSideBySide(t *testing.T) {
 	if _, err := m.Handle(context.Background(), Request{Action: "cloud_run", Integration: "gws", Profile: "nobody@example.com", CLIArgs: read}); err == nil || !strings.Contains(err.Error(), "paul@work.example") {
 		t.Fatalf("unknown account: %v", err)
 	}
-	// An account's own tools run as that account.
-	out, err := invokeGWS(m, context.Background(), other, "", Tool{Name: "read"}, map[string]any{"args": []any{"gmail", "users", "messages", "list"}})
-	if err != nil || !strings.Contains(string(out), other.CLI.Profile) {
-		t.Fatalf("tool call: %s %v", out, err)
+	// An account's own tools run as that account (through Handle, which
+	// holds the manager's lock as every tool call does).
+	called, err := m.Handle(context.Background(), Request{Action: "invoke", ID: other.Account.ID, Tool: "read", Arguments: json.RawMessage(`{"args":["gmail","users","messages","list"]}`)})
+	if err != nil || !strings.Contains(string(called.Result), other.CLI.Profile) {
+		t.Fatalf("tool call: %s %v", called.Result, err)
 	}
 
 	// Signing one out leaves the other.
