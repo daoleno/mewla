@@ -20,6 +20,13 @@ export const FRAME_DEFLATE_SUBPROTOCOL = "mewla.frames.deflate-raw";
 export const TAILLESS_SUBPROTOCOL = "mewla.sessions.tailless";
 
 /**
+ * This app draws an agent's UI cards (core/genui/card.ts). A daemon sends an app that does not offer it each
+ * ```mewla-ui block as the card's title and each press as its label, never a card's code; one from before cards
+ * ignores it. The daemon side is `daemon/server/feed_cards.go`.
+ */
+export const CARDS_SUBPROTOCOL = "mewla.ui.cards";
+
+/**
  * Which app this is, `mewla.app.<os>.<version>`: the computer keeps it per paired device and
  * `mewla devices list` shows it, so it is known when no phone still runs an app that needs an old
  * path. A daemon from before ignores it. The daemon side is `daemon/server/client_app.go`.
@@ -36,7 +43,7 @@ export function appSubprotocol(): string | null {
 /** The subprotocols to offer after the auth one. */
 export function frameSubprotocols(): string[] {
   const app = appSubprotocol();
-  return [...(platform().inflateRaw ? [FRAME_DEFLATE_SUBPROTOCOL] : []), TAILLESS_SUBPROTOCOL, ...(app ? [app] : [])];
+  return [...(platform().inflateRaw ? [FRAME_DEFLATE_SUBPROTOCOL] : []), TAILLESS_SUBPROTOCOL, CARDS_SUBPROTOCOL, ...(app ? [app] : [])];
 }
 
 const decoder = new TextDecoder();

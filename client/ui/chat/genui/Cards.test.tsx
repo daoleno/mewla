@@ -1,0 +1,120 @@
+import { describe, expect, open, test } from "nsh/test";
+import { cardActionMessage, cardId } from "../../../core/genui/card";
+import { paired, phoneHost } from "../../testing/fixtures";
+
+// Round 3 of mewla-genui-1219: an agent's ```mewla-ui block is a card the computer builds and the phone runs in an
+// engine of its own (the headless run keeps its props in place of the platform's view).
+const APP = "../../FakeDaemonApp.tsx";
+const BASE = "http://127.0.0.1:1";
+const brain = { chat_thread_id: "t-now", host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: "2026-12-20T07:00:00.000Z" } };
+const at = (s: number) => `2026-12-20T07:00:${String(s).padStart(2, "0")}.000Z`;
+const reply = (id: string, seq: number, body: string, extra: Record<string, unknown> = {}) => ({ id, seq, timestamp: at(seq), kind: "assistant_message", role: "assistant", body, ...extra });
+const said = (id: string, seq: number, body: string) => ({ id, seq, timestamp: at(seq), kind: "user_message", role: "user", body });
+const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+const SOURCE = '// Split the bill\nimport { Text } from "nsh";\nimport { send, Action } from "mewla/card";\nexport default function Card() {\n  return <Action label="Split 3 ways" onPress={() => send("Split 3 ways", { people: 3 })} />;\n}';
+const CARD = cardId(SOURCE);
+const withCard = `Here is the split:\n\n\`\`\`mewla-ui\n${SOURCE}\n\`\`\`\n\nTap to choose.`;
+
+function computer(enabled: boolean, build: (source: string) => unknown = () => ({ ok: true, bundle: "/* bundle */", digest: "d1", title: "Split the bill" })) {
+  const builds: string[] = [];
+  const sets: boolean[] = [];
+  const network = {
+    [`GET ${BASE}/genui`]: () => json({ enabled }),
+    [`POST ${BASE}/genui`]: (request: { body?: string | null }) => {
+      const body = JSON.parse(request.body ?? "{}") as { action: string; source?: string; enabled?: boolean };
+      if (body.action === "set") {
+        sets.push(body.enabled === true);
+        enabled = body.enabled === true;
+        return json({ enabled });
+      }
+      builds.push(body.source ?? "");
+      return json(build(body.source ?? ""));
+    },
+  };
+  return { builds, sets, network };
+}
+
+async function brainWith(events: Record<string, unknown>[], daemon: ReturnType<typeof computer>) {
+  const host = phoneHost({ brain, conversations: { "brain-host": events } });
+  const app = await open(APP, { platform: "android", width: 390, height: 844, storage: paired, host, network: daemon.network as never });
+  await app.waitFor("id:composer", { timeout: 10_000 });
+  return app;
+}
+
+const sentBodies = (posts: Array<{ name: string; data: unknown }>) =>
+  posts.flatMap((post) => JSON.stringify(post.data ?? "")).filter((text) => text.includes("mewla-ui-"));
+
+describe("an agent's card in a reply", () => {
+  test("built by the computer and run in its own engine, never shown as code; a press is the person's message, its label in the bubble", async () => {
+    const daemon = computer(true);
+    const app = await brainWith([reply("a1", 1, withCard)], daemon);
+    await app.waitUntil(() => app.count("id:genui-card-view") === 1, { timeout: 10_000 });
+    expect(daemon.builds).toEqual([SOURCE]);
+    expect(app.texts().some((text) => text.includes("export default"))).toBe(false);
+    const view = app.nativeProps("id:genui-card-view")!;
+    expect(view.name).toBe("mewla.genuiCard");
+    expect(view.props).toMatchObject({ source: "/* bundle */", scheme: "light", params: { state: {}, answered: null }, answered: null });
+    // Until it says its size, the card is its title shimmering where it will be.
+    expect(app.shows("id:genui-card-waiting")).toBe(true);
+    await app.nativeEvent("id:genui-card-view", "size", { height: 180 });
+    await app.waitUntil(() => !app.shows("id:genui-card-waiting"));
+    // State the card keeps is kept for it on this device.
+    await app.nativeEvent("id:genui-card-view", "state", { state: { people: 2 } });
+    await app.waitUntil(() => app.storage()[`mewla:card-state:${CARD}`] === JSON.stringify({ people: 2 }), { timeout: 3_000 });
+    await app.nativeEvent("id:genui-card-view", "send", { label: "Split 3 ways", context: { people: 3 } });
+    const message = cardActionMessage({ card: CARD, label: "Split 3 ways", context: { people: 3 } });
+    await app.waitUntil(() => sentBodies(app.host.posts()).some((text) => text.includes(JSON.stringify(message).slice(1, -1))), { timeout: 5_000 });
+  }, 25_000);
+
+  test("what a card kept comes back to it when the app opens again", async () => {
+    const daemon = computer(true);
+    const app = await brainWith([reply("a1", 1, withCard)], daemon);
+    await app.waitUntil(() => app.count("id:genui-card-view") === 1, { timeout: 10_000 });
+    await app.nativeEvent("id:genui-card-view", "state", { state: { people: 2 } });
+    await app.waitUntil(() => app.storage()[`mewla:card-state:${CARD}`] !== undefined, { timeout: 3_000 });
+    const host = phoneHost({ brain, conversations: { "brain-host": [reply("a1", 1, withCard)] } });
+    const again = await open(APP, { platform: "android", width: 390, height: 844, storage: app.storage(), host, network: computer(true).network as never });
+    await again.waitUntil(() => again.count("id:genui-card-view") === 1, { timeout: 10_000 });
+    expect(again.nativeProps("id:genui-card-view")!.props).toMatchObject({ params: { state: { people: 2 }, answered: null } });
+  }, 25_000);
+
+  test("a pressed card is answered: the thread's press reaches the card, and the bubble says the label, not the block", async () => {
+    const daemon = computer(true);
+    const pressed = cardActionMessage({ card: CARD, label: "Split 3 ways", context: { people: 3 } });
+    const app = await brainWith([reply("a1", 1, withCard), said("u1", 2, pressed)], daemon);
+    await app.waitUntil(() => app.count("id:genui-card-view") === 1, { timeout: 10_000 });
+    expect(app.nativeProps("id:genui-card-view")!.props).toMatchObject({ answered: { label: "Split 3 ways", context: { people: 3 } } });
+    expect(app.texts()).toContain("Split 3 ways");
+    expect(app.texts().some((text) => text.includes("mewla-ui-action"))).toBe(false);
+  }, 20_000);
+
+  test("a card that does not compile shows its title and reports its error once to the agent, never its code", async () => {
+    const daemon = computer(true, () => ({ ok: false, kind: "compile", error: "Expected `}` at 4:3", title: "Split the bill" }));
+    const app = await brainWith([reply("a1", 1, withCard)], daemon);
+    await app.waitFor("id:genui-card-failed", { timeout: 10_000 });
+    expect(app.texts()).toContain("Split the bill");
+    expect(app.texts()).toContain("Couldn't show this card · its error went to the agent");
+    await app.waitUntil(() => sentBodies(app.host.posts()).some((text) => text.includes("mewla-ui-error") && text.includes("Expected `}` at 4:3")), { timeout: 5_000 });
+    await app.wait(500);
+    expect(sentBodies(app.host.posts()).filter((text) => text.includes("mewla-ui-error"))).toHaveLength(1);
+    expect(app.shows("id:code-block")).toBe(false);
+  }, 20_000);
+
+  test("with cards off on the computer the block is code, and nothing is built", async () => {
+    const daemon = computer(false);
+    const app = await brainWith([reply("a1", 1, withCard)], daemon);
+    await app.waitFor("id:code-block", { timeout: 10_000 });
+    expect(app.shows("id:genui-card")).toBe(false);
+    expect(daemon.builds).toEqual([]);
+  }, 20_000);
+
+  test("while the reply streams, an open block is not built; it is once its fence closes", async () => {
+    const daemon = computer(true);
+    const open_ = `Here is the split:\n\n\`\`\`mewla-ui\n${SOURCE.slice(0, 60)}`;
+    const app = await brainWith([reply("a1", 1, open_, { partial: true })], daemon);
+    await app.waitFor("id:genui-card-waiting", { timeout: 10_000 });
+    await app.wait(300);
+    expect(daemon.builds).toEqual([]);
+  }, 20_000);
+});

@@ -46,6 +46,7 @@ import { Caption } from "../kit/kit";
 import { FileName } from "../kit/FileName";
 import { ActivityRow, createExpansion, GrantRequestCard, PluginNoticeCard, PlanRow, renderCodeWhile, TaskNotificationCard, WorkCard, WorkHeader, type Expansion, type WorkCardHandlers } from "./TimelineRows";
 import { markWorkHeaders, mayNameWork, WORK_HEADER, workLinkId } from "../../core/timeline/workHeaders";
+import { cardMessageWords, cardThread, sameCardThread, type CardAnswer, type CardThread } from "../../core/genui/card";
 import { AnsweredRow } from "./RequestCard";
 import { brainFiles, brainHostIdentity, openChatLink, openChatPath } from "./links";
 import { createReplyLinks } from "./chatFileLinks";
@@ -144,7 +145,15 @@ export type MessageHandlers = {
   focusRow?: () => string | null;
   /** What Find searched for: its words are lit in every message's text, shaded in the lit row. */
   findQuery?: () => string;
+  /** An agent's UI card (core/genui/card.ts): a press goes to it as the person's message, an error as Mewla's. None: read-only. */
+  onCardSend?: (answer: CardAnswer) => void;
+  onCardError?: (message: string) => void;
+  /** What the thread holds of its cards, and its newest reply's id. Set by the chat itself. */
+  cards?: () => CardThread;
+  newestReply?: () => string;
 };
+
+const NO_CARDS: CardThread = { answers: new Map(), reported: new Set() };
 
 /** In Find's view a match is bold ink (`strong`) and, in the lit row, on a shade of ink as the row's well is (`highlight`), a step deeper than the well. */
 const findShade = () => withAlpha(color("ink"), colorScheme() === "dark" ? 0.2 : 0.12);
@@ -228,6 +237,8 @@ function pairs<T>(items: readonly T[]): T[][] {
 
 function UserMessage(props: { item: () => MessageTimelineItem; handlers: MessageHandlers; expansion: Expansion; lit: () => boolean }) {
   const it = props.item;
+  // Its words as the person sees them: a press on a card is its label, without the values it carries for the agent.
+  const said = computed(() => cardMessageWords(it().body));
   const found = computed(() => findTerms(props.handlers.findQuery?.() ?? ""));
   // A long message folds (`messageFolds`): its first lines, fading out, and a chevron that opens and closes
   // it, open or not kept by id while the thread lives. The text stays whole under the fold, so Select all
@@ -282,7 +293,7 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
             class={`min-w-0 shrink bg-card ${type.bubble}`}>
             <View testID={folded() ? "user-message-folded" : "user-message-body"} class="overflow-hidden" style={{ maxHeight: folded() ? FOLDED_TEXT_HEIGHT : undefined }}>
               <Text testID="user-message-text" onPress={tap} onLongPress={holdIsNoTap} onLayout={({ bounds }) => textHeight.set(bounds.size.height)}
-                class={`shrink-0 ${type.bubbleText} ${SELECTION}`}><If when={found().length} else={it().body}>{markRuns(it().body ?? "", found()).map((run) => <FoundRun text={run.text} hit={run.hit} lit={props.lit} />)}</If></Text>
+                class={`shrink-0 ${type.bubbleText} ${SELECTION}`}><If when={found().length} else={said()}>{markRuns(said() ?? "", found()).map((run) => <FoundRun text={run.text} hit={run.hit} lit={props.lit} />)}</If></Text>
               <If when={folded()}><BubbleFade /></If>
             </View>
             <If when={folds()}><Button testID="user-message-fold" accessibilityLabel={open() ? "Fold the message" : "Show the whole message"} onPress={() => props.expansion.toggle(untracked(it).id)}
@@ -398,7 +409,17 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   // Its words as they appear: a streaming reply types out steadily, and counts as streaming until all of it is out.
   const typed = createRevealedReply(reply);
   // Its code blocks; a diagram in it is drawn once it stops streaming.
-  const replyCode = renderCodeWhile(typed.streaming);
+  const replyCode = renderCodeWhile(typed.streaming, {
+    text: () => reply().body ?? "",
+    thread: () => props.handlers.cards?.() ?? NO_CARDS,
+    get send() {
+      return props.handlers.onCardSend;
+    },
+    get report() {
+      return props.handlers.onCardError;
+    },
+    newest: () => props.handlers.newestReply?.() === reply().id,
+  });
   const type = threadType();
   const lit = () => Boolean(props.handlers.focusRow) && props.handlers.focusRow!() === it().id;
   // Find's words in this reply: its Markdown read into a document with every match marked, in a list, bold, a table or code.
@@ -542,6 +563,14 @@ export function ChatTimeline(props: {
   const viewing = signal<string | null>(null);
   const pictures = derived(() => threadPictures(props.items()), { equals: samePictures });
   handlers.openPicture = (key) => viewing.set(key);
+  // What the thread's cards have had (their presses, their reported errors), from the person's own messages; and its
+  // newest reply, whose cards alone report an error to their agent.
+  handlers.cards = derived(() => cardThread(props.items() as readonly { type: string; role?: string; body?: string }[]), { equals: sameCardThread });
+  handlers.newestReply = derived(() => {
+    const items = props.items() as readonly { type: string; role?: string; id?: string }[];
+    for (let i = items.length - 1; i >= 0; i--) if (items[i]!.type === "message" && items[i]!.role === "assistant") return items[i]!.id ?? "";
+    return "";
+  });
   const expansion = createExpansion();
   let list: ListRef | undefined;
   const scope = props.scope ?? props.testID;

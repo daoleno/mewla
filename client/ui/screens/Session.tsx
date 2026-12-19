@@ -48,6 +48,7 @@ import { lastEditablePrompt } from "../../core/web/composer";
 import { DSHPanel } from "../chat/DSHPanel";
 import { Composer, createComposerText } from "../chat/Composer";
 import { ChatTimeline } from "../chat/Timeline";
+import { cardActionMessage, type CardAnswer } from "../../core/genui/card";
 import { openChatLink, openChatPath, type ChatFiles } from "../chat/links";
 import { chatTextLinks } from "../chat/LinkedText";
 import { Icon } from "../icons/Icon";
@@ -190,6 +191,12 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     onFile: (path: string) => openPath(path),
     fileIdentity: () => (worker(), sessionFiles.identity()),
     loadImage: (path: string, full?: boolean) => chatImage(transport, server.id, untracked(worker)?.cwd, path, full),
+    // An agent's card (core/genui/card.ts): a press goes to it as the person's message, an error that it may fix it.
+    onCardSend: (answer: CardAnswer) => {
+      chat.send(cardActionMessage(answer));
+      sends.set(untracked(sends) + 1);
+    },
+    onCardError: (message: string) => chat.send(message),
   };
   const stoppingFor = signal("");
   /** The person's sends from this screen: each brings the sent message to the top. */

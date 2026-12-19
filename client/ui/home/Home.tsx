@@ -14,6 +14,7 @@ import { Composer as ChatComposer, createComposerText } from "../chat/Composer";
 import { createMessageEdit, EditChip, editOnTap } from "../chat/messageEdit";
 import { bringRequestBack, durableAnswered, RequestStack, requestsInView, threadNewest, threadRequests, threadSealed } from "../chat/RequestCard";
 import { ChatTimeline } from "../chat/Timeline";
+import { cardActionMessage, type CardAnswer } from "../../core/genui/card";
 import { derived, preparedRows } from "../kit/derived";
 import { ThreadWait } from "../chat/ThreadWait";
 import { brainFiles, brainHostIdentity } from "../chat/links";
@@ -643,6 +644,16 @@ export function Home(props: { perch?: PerchHome } = {}) {
       return routedBrainThread() ? undefined : workHandlers;
     },
     workingSince: () => activity()?.started_at,
+    // A card in Brain's reply (core/genui/card.ts): a press goes to Brain as the person's message; a past thread only reads.
+    get onCardSend() {
+      return routedBrainThread() ? undefined : (answer: CardAnswer) => {
+        brainChat()?.send(cardActionMessage(answer));
+        brainSends.set(untracked(brainSends) + 1);
+      };
+    },
+    get onCardError() {
+      return routedBrainThread() ? undefined : (message: string) => void brainChat()?.send(message);
+    },
     // A reply's image (a Calendar run's result too) is a file on Brain's host.
     loadImage: (path: string, full?: boolean) => {
       const server = untracked(current);

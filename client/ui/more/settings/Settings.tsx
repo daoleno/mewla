@@ -15,6 +15,7 @@ import { markAppUpdateSeen, markMovedSeen, movedCard } from "../../update/hint";
 import { MovedCard, MovedRow } from "../../update/MovedRows";
 import { appUpdateWaiting } from "../../update/update";
 import { chooseUsage, followUsage, usageState } from "./usage";
+import { cardsOn, cardsSwitch, chooseCards, followCardsSwitch } from "../../chat/genui/state";
 import { computerAgentUse } from "../../computer/state";
 import { offCount } from "../../../core/permissions/items";
 import { isMacApp } from "../../mac/local";
@@ -96,6 +97,7 @@ export function Settings(props: { nav: PageNav }) {
   followFriends();
   if (!onWeb()) void loadStrongAlerts();
   followUsage();
+  followCardsSwitch();
   // Back from Android's settings: ask again whether the lock-screen alert is allowed.
   effect(() => {
     if (lifecycle() === "active") untracked(readAlertCapabilities);
@@ -144,6 +146,14 @@ export function Settings(props: { nav: PageNav }) {
       </Section>
 
       <If when={isMacApp()}><MacConnectionsSection /></If>
+
+      {/* Labs: first-level features still being tried, off until turned on; the current computer holds each switch. */}
+      <If when={cardsSwitch().enabled !== null}>
+        <Section title="Labs" testID="settings-labs">
+          <SwitchRow testID="labs-cards" lead={tile("flask")} title="Interactive cards" subtitle={cardsSwitch().error || undefined}
+            checked={cardsOn()} busy={cardsSwitch().busy} onChange={chooseCards} />
+        </Section>
+      </If>
 
       {/* Usage counts: the current computer holds the switch, for itself and its phones; an older Mewla has none. */}
       <Section title="Privacy" testID="settings-privacy">

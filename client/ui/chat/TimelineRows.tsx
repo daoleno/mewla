@@ -11,6 +11,8 @@ import { toolPictures } from "../../core/timeline/threadPictures";
 import { distinctivePath } from "../../core/timeline/toolCallSemantics";
 import { compactPathLabel } from "../../core/timeline/pathDisplay";
 import { ChatImage, type PictureLoader } from "./ChatImage";
+import { CardBlock, type CardHost } from "./genui/CardBlock";
+import { isCardLanguage } from "../../core/genui/card";
 import type { BrainWorkEventTimelineItem, PlanTimelineItem } from "../../core/timeline/types";
 import { workCardModel, type WorkCardModel } from "../../core/timeline/workCardModel";
 import { sameWorkWorkerLines, WORK_CARD_WORKERS, workDetailWorkerRow, workerName, type WorkWorkerLine } from "../../core/work/workers";
@@ -136,9 +138,10 @@ export const renderCode = (block: { code: string; language?: string; content?: T
 
 const asChatCode = (code: string) => <CodeBlock code={code} language="mermaid" />;
 
-/** `renderCode` for a reply that may still stream: its diagrams are drawn once it stops. */
-export const renderCodeWhile = (streaming: () => boolean) => (block: { code: string; language?: string; content?: TextViewInline[] }) => {
+/** `renderCode` for a reply that may still stream: its diagrams are drawn once it stops; an agent's card (`cards`) once its block closes. */
+export const renderCodeWhile = (streaming: () => boolean, cards?: CardHost) => (block: { code: string; language?: string; content?: TextViewInline[] }) => {
   if (isMermaidLanguage(block.language)) return <MermaidBlock code={block.code} streaming={streaming} asCode={asChatCode} />;
+  if (cards && isCardLanguage(block.language)) return <CardBlock code={block.code} streaming={streaming} host={cards} asCode={(code) => <CodeBlock code={code} language={block.language} />} />;
   return <CodeBlock code={block.code} language={block.language} content={block.content} />;
 };
 

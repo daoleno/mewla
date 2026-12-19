@@ -547,6 +547,31 @@ describe("Groups and Phone use", () => {
     await app.waitUntil(() => enabled);
   });
 
+  test("Labs › Interactive cards is the computer's switch (mewla-genui-1219): on tells it; a computer without cards has no Labs", async () => {
+    let enabled = false;
+    const posted: Array<Record<string, unknown>> = [];
+    const c = computer({ name: "settings" }, () => null, {
+      network: {
+        "GET http://desk.test:9877/auth-check": { status: 503 },
+        "GET http://desk.test:9877/genui": () => json({ enabled }),
+        "POST http://desk.test:9877/genui": (request: { body?: string }) => {
+          const body = JSON.parse(String(request.body)) as Record<string, unknown>;
+          posted.push(body);
+          if (body.action === "set") enabled = body.enabled === true;
+          return json({ enabled });
+        },
+      },
+    });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:labs-cards");
+    expect(app.texts()).toContain("Labs");
+    expect(app.texts()).toContain("Interactive cards");
+    await pressWhenEnabled(app, "id:labs-cards");
+    await app.waitUntil(() => enabled);
+    expect(posted).toEqual([{ action: "set", enabled: true }]);
+    // The first test's computer answers no /genui: Labs stays hidden there (Groups and Phone use, above).
+  });
+
   test("usage counts locked off on the computer take no press and explain nothing; an older computer has no row", async () => {
     const locked = computer({ name: "settings" }, () => null, {
       network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/usage": json({ enabled: false, locked: "environment" }) },
