@@ -36,7 +36,10 @@ type ConnectFlow struct {
 	// portal URL (IAM Identity Center) first, or the choice to use aws login.
 	PortalRequired bool `json:"portal_required,omitempty"`
 	// SetupRequired: the CLI needs a one-time client from the person, pasted as the code.
-	SetupRequired    bool      `json:"setup_required,omitempty"`
+	SetupRequired bool `json:"setup_required,omitempty"`
+	// AccountRequired: adding a Google account asks for its address first;
+	// Identity then names it.
+	AccountRequired  bool      `json:"account_required,omitempty"`
 	InstallManual    bool      `json:"install_manual,omitempty"`
 	InstallFailed    bool      `json:"install_failed,omitempty"`
 	InstallURL       string    `json:"install_url,omitempty"`
@@ -199,9 +202,10 @@ func (m *Manager) connect(ctx context.Context, q Request) (Response, error) {
 	if !ok {
 		return Response{}, errors.New("This connection expired. Connect again.")
 	}
-	// A cloud CLI sign-in names its profile; adding AWS accounts from Identity
+	// A cloud CLI sign-in names its profile (a Google account being added names
+	// it once its address is known); adding AWS accounts from Identity
 	// Center names its sso-session (or still waits for its portal).
-	if f.profile != "" || f.ssoAdd {
+	if f.profile != "" || f.ssoAdd || f.Integration == "gws" {
 		return m.continueCloud(ctx, q, f)
 	}
 	if f.Integration == "tailscale" {

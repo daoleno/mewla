@@ -23,11 +23,11 @@ type gwsStatus struct {
 	Scopes []string `json:"scopes"`
 }
 
-func (m *Manager) gwsAuthStatus(ctx context.Context) (gwsStatus, error) {
+func (m *Manager) gwsAuthStatus(ctx context.Context, profile string) (gwsStatus, error) {
 	var st gwsStatus
 	probe, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	out, err := m.cloudCommand(probe, "gws", gwsProfile, []string{"auth", "status"})
+	out, err := m.cloudCommand(probe, "gws", profile, []string{"auth", "status"})
 	if err != nil || out.ExitCode != 0 {
 		return st, errors.New("Could not read the Google Workspace CLI status. Check the local CLI installation.")
 	}
@@ -41,20 +41,25 @@ func (m *Manager) gwsAuthStatus(ctx context.Context) (gwsStatus, error) {
 	return st, nil
 }
 
+// gwsProfileRecord finds an account by its profile or its Google address.
 func (m *Manager) gwsProfileRecord(profile string) *record {
 	for _, r := range m.records {
 		if r.Account.Integration != "gws" || r.CLI == nil {
 			continue
 		}
-		if profile == "" || profile == gwsProfile || r.CLI.Profile == profile || r.CLI.Account == profile {
+		if r.CLI.Profile == profile || r.CLI.Account != "" && strings.EqualFold(r.CLI.Account, profile) {
 			return r
 		}
 	}
 	return nil
 }
 
-// syncGWSProfiles mirrors gws's single signed-in account. The CLI's config
-// directory defines it: a sign-out outside Mewla removes the card.
+// gwsRecordID keeps the first account's id from before accounts had their
+// own directories.
+func gwsRecordID(profile string) string { return "gws-cli-" + profile }
+
+// syncGWSProfiles mirrors each profile's signed-in Google account. The CLI's
+// config directories define them: a sign-out outside Mewla removes the card.
 func (m *Manager) syncGWSProfiles(ctx context.Context, force bool) error {
 	if m.cloudLocal {
 		return m.syncGWSLocal()
@@ -65,21 +70,45 @@ func (m *Manager) syncGWSProfiles(ctx context.Context, force bool) error {
 	if !force && time.Since(m.cloud.checked["gws:list"]) < 20*time.Second {
 		return nil
 	}
-	st, err := m.gwsAuthStatus(ctx)
-	if err != nil {
-		return err
+	for _, profile := range gwsProfiles() {
+		if m.cloudOnly != "" && profile != m.cloudOnly {
+			continue
+		}
+		st, err := m.gwsAuthStatus(ctx, profile)
+		if err != nil && profile == gwsProfile {
+			return err
+		}
+		if err != nil {
+			continue // An added account's card stays as it was until gws answers.
+		}
+		m.mirrorGWSProfile(profile, st)
 	}
-	existing := m.gwsProfileRecord(gwsProfile)
+	if m.cloudDiscovered != nil {
+		m.cloudDiscovered()
+	}
+	if m.cloudOnly == "" {
+		m.cloud.checked["gws:list"] = time.Now()
+	}
+	return m.save()
+}
+
+// mirrorGWSProfile makes one profile's card say what gws says of it.
+func (m *Manager) mirrorGWSProfile(profile string, st gwsStatus) {
+	var existing *record
+	for _, r := range m.records {
+		if r.Account.Integration == "gws" && r.CLI != nil && r.CLI.Profile == profile {
+			existing = r
+		}
+	}
 	if st.AuthMethod != "oauth2" {
 		if existing != nil {
 			delete(m.records, existing.Account.ID)
 		}
-		m.cloud.checked["gws:list"] = time.Now()
-		return m.save()
+		return
 	}
 	r := existing
 	if r == nil {
-		r = &record{CLI: &cloudAccount{Profile: gwsProfile}, Account: Account{ID: "gws-cli-default", Integration: "gws", Profile: gwsProfile, AuthMethod: "cli", ProfileKind: "Google account", Tools: gwsTools(), History: []Event{}}, Grants: map[string]string{}}
+		r = &record{CLI: &cloudAccount{Profile: profile}, Account: Account{ID: gwsRecordID(profile), Integration: "gws", Profile: profile, AuthMethod: "cli", ProfileKind: "Google account", Tools: gwsTools(), History: []Event{}}, Grants: map[string]string{}}
 		m.setGroup(r, "read", true)
 		m.records[r.Account.ID] = r
 	}
@@ -87,10 +116,7 @@ func (m *Manager) syncGWSProfiles(ctx context.Context, force bool) error {
 	if st.User != "" {
 		r.CLI.Account = st.User
 	}
-	name := r.CLI.Account
-	if name == "" {
-		name = "Google account"
-	}
+	name := firstNonEmpty(r.CLI.Account, gwsSavedOwner(profile), "Google account")
 	r.Account.Name, r.Account.Identity = name, name
 	r.Account.Project = st.ProjectID
 	if st.Scopes != nil {
@@ -103,15 +129,13 @@ func (m *Manager) syncGWSProfiles(ctx context.Context, force bool) error {
 		now := time.Now().UTC()
 		r.Account.Status, r.Account.ProfileStatus, r.Account.VerifiedAt = "connected", "valid", &now
 	}
-	if m.cloudDiscovered != nil {
-		m.cloudDiscovered()
-	}
-	m.cloud.checked["gws:list"] = time.Now()
-	return m.save()
 }
 
 // gwsConfigDirs are where gws keeps its config on this computer.
 var gwsConfigDirs = func() []string {
+	if dir := os.Getenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR"); dir != "" {
+		return []string{dir}
+	}
 	dirs := []string{}
 	if home, err := os.UserHomeDir(); err == nil {
 		dirs = append(dirs, filepath.Join(home, ".config", "gws"))
@@ -139,7 +163,7 @@ func gwsSignedInLocally() bool {
 // that is off and unchecked. It needs no gws copy and makes no call to Google;
 // turning the card on is the first use, which asks gws who it is.
 func (m *Manager) syncGWSLocal() error {
-	existing := m.gwsProfileRecord(gwsProfile)
+	existing := m.records[gwsRecordID(gwsProfile)]
 	if !gwsSignedInLocally() {
 		if existing != nil && !existing.Account.Enabled {
 			delete(m.records, existing.Account.ID)
@@ -157,15 +181,15 @@ func (m *Manager) syncGWSLocal() error {
 	return m.save()
 }
 
-// Delete signs out of gws. The OAuth client in its config stays, so connecting
-// again is one step.
+// Delete signs that account out of gws. The OAuth client in its directory
+// stays, so adding the account again goes straight to Google's sign-in.
 func (m *Manager) deleteGWSProfile(ctx context.Context, q Request) (Response, error) {
 	r := m.records[q.ID]
 	if r == nil || r.CLI == nil || r.Account.Integration != "gws" || q.ConfirmProfile != r.CLI.Profile && (r.CLI.Account == "" || q.ConfirmProfile != r.CLI.Account) {
 		return Response{}, errors.New("Confirm the Google account before deleting")
 	}
 	for _, f := range m.connectFlows {
-		if f.Integration == "gws" && f.Status == "waiting" && f.cli != nil {
+		if f.Integration == "gws" && f.profile == r.CLI.Profile && f.Status == "waiting" && f.cli != nil {
 			f.cli.cancel()
 			select {
 			case <-f.cli.done:
@@ -176,7 +200,7 @@ func (m *Manager) deleteGWSProfile(ctx context.Context, q Request) (Response, er
 			f.AuthorizationURL = ""
 		}
 	}
-	out, err := m.cloudCommand(ctx, "gws", gwsProfile, []string{"auth", "logout"})
+	out, err := m.cloudCommand(ctx, "gws", r.CLI.Profile, []string{"auth", "logout"})
 	if err != nil || out.ExitCode != 0 {
 		return Response{}, errors.New("Google sign-out failed. Your account was kept; try again.")
 	}

@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -323,6 +324,8 @@ func TestGWSInstallVerifiesDigestAndVersion(t *testing.T) {
 }
 
 // TestGWSHelperProcess is a stand-in for the vendor CLI, driven by the flow test.
+// Like a Personal mode client, a profile's client signs in only the account it
+// was added for; the code's suffix says what the person ticked on Google's page.
 func TestGWSHelperProcess(t *testing.T) {
 	if os.Getenv("MEWLA_TEST_GWS_HELPER") != "1" {
 		return
@@ -337,6 +340,15 @@ func TestGWSHelperProcess(t *testing.T) {
 	dir := os.Getenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR")
 	creds := filepath.Join(dir, "credentials.enc")
 	client := filepath.Join(dir, "client_secret.json")
+	user := "person@example.com"
+	if owner := gwsSavedOwnerIn(dir); owner != "" {
+		user = owner
+	}
+	grants := map[string][]string{
+		"full":       {"openid", "https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/drive"},
+		"readonly":   {"openid", "https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/calendar.readonly", "https://www.googleapis.com/auth/drive.readonly"},
+		"nocalendar": {"openid", "https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/calendar.readonly", "https://www.googleapis.com/auth/drive"},
+	}
 	switch strings.Join(args, " ") {
 	case "--version":
 		fmt.Println("gws " + gwsVersion)
@@ -349,16 +361,14 @@ func TestGWSHelperProcess(t *testing.T) {
 		if saved, err := os.ReadFile(creds); err == nil {
 			user, grant, _ := strings.Cut(strings.TrimSpace(string(saved)), "\n")
 			out["auth_method"], out["user"], out["token_valid"] = "oauth2", user, true
-			out["scopes"] = []string{"openid", "https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/drive"}
-			if grant == "readonly" {
-				out["scopes"] = []string{"openid", "https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/calendar.readonly", "https://www.googleapis.com/auth/drive.readonly"}
-			}
+			out["scopes"] = grants[grant]
 		}
 		json.NewEncoder(os.Stdout).Encode(out)
 	case "auth logout":
 		os.Remove(creds)
 		fmt.Println(`{"status":"success"}`)
 	case "auth login -s " + gwsServices, "auth login --readonly -s " + gwsServices:
+		os.WriteFile(filepath.Join(dir, "login-args"), []byte(strings.Join(args, " ")), 0600)
 		if _, err := os.Stat(client); err != nil {
 			fmt.Fprintln(os.Stderr, "No OAuth client configured.")
 			os.Exit(2)
@@ -376,20 +386,30 @@ func TestGWSHelperProcess(t *testing.T) {
 		line, _ := bufio.NewReader(conn).ReadString('\n')
 		conn.Write([]byte("HTTP/1.1 200 OK\r\n\r\nok"))
 		conn.Close()
-		if !strings.Contains(line, "code=4%2F0AUn6Hd-good_code") {
+		_, grant, _ := strings.Cut(strings.Fields(line + " x")[1], "code=4%2F0AUn6Hd-good_")
+		grant, _, _ = strings.Cut(grant, "&")
+		if grants[grant] == nil {
 			fmt.Fprintln(os.Stderr, "invalid_grant")
 			os.Exit(1)
 		}
-		grant := "full"
 		if args[2] == "--readonly" {
 			grant = "readonly"
 		}
-		os.WriteFile(creds, []byte("person@example.com\n"+grant+"\n"), 0600)
-		fmt.Println(`{"status":"success","account":"person@example.com"}`)
+		os.WriteFile(creds, []byte(user+"\n"+grant+"\n"), 0600)
+		fmt.Println(`{"status":"success","account":"` + user + `"}`)
 	default:
-		json.NewEncoder(os.Stdout).Encode(map[string]any{"stub": true, "args": args})
+		json.NewEncoder(os.Stdout).Encode(map[string]any{"stub": true, "args": args, "dir": dir})
 	}
 	os.Exit(0)
+}
+
+func gwsSavedOwnerIn(dir string) string {
+	raw, _ := os.ReadFile(filepath.Join(dir, gwsOwnerFile))
+	var saved struct {
+		Account string `json:"account"`
+	}
+	json.Unmarshal(raw, &saved)
+	return saved.Account
 }
 
 type testGWSCLI struct {
@@ -417,30 +437,85 @@ func testGWSManager(t *testing.T) (*Manager, string) {
 	return m, config
 }
 
-func TestGWSConnectFlowEndToEnd(t *testing.T) {
-	m, config := testGWSManager(t)
-	const id, secret = "123456789012-abcdef0123456789.apps.googleusercontent.com", "GOCSPX-abcDEF_123-xyz"
+const gwsTestClient = "123456789012-abcdef0123456789.apps.googleusercontent.com GOCSPX-abcDEF_123-xyz"
 
-	// No client yet: Connect asks for the one thing Google gives no API for.
+// gwsAdd starts adding a Google account and names it: the client step when
+// Mewla has no client for it, else straight to Google's sign-in.
+func gwsAdd(t *testing.T, m *Manager, account string) *ConnectFlow {
+	t.Helper()
 	f := mustHandle(t, m, Request{Action: "connect_start", Input: &Input{Integration: "gws"}}).Flow
-	if !f.SetupRequired || !f.CodeRequired || f.AddressRequired || !strings.HasPrefix(f.AuthorizationURL, "https://console.cloud.google.com/") || f.Message == "" {
-		t.Fatalf("setup step: %+v", f)
+	if !f.SetupRequired || !f.AccountRequired || f.CodeRequired || f.AuthorizationURL != "" {
+		t.Fatalf("adding asks for the account first: %+v", f)
+	}
+	return mustHandle(t, m, Request{Action: "connect_finish", FlowID: f.ID, Callback: account}).Flow
+}
+
+// gwsFinish pastes the client when asked, then the address Google's sign-in
+// ended on, with code naming what the person ticked there.
+func gwsFinish(t *testing.T, m *Manager, f *ConnectFlow, grant string) Response {
+	t.Helper()
+	if f.SetupRequired {
+		f = mustHandle(t, m, Request{Action: "connect_finish", FlowID: f.ID, Callback: gwsTestClient}).Flow
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for f.AuthorizationURL == "" && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+		f = mustHandle(t, m, Request{Action: "connect_status", FlowID: f.ID}).Flow
+	}
+	u, _ := url.Parse(f.AuthorizationURL)
+	port := strings.TrimPrefix(u.Query().Get("redirect_uri"), "http://localhost:")
+	login := m.connectFlows[f.ID].cli
+	mustHandle(t, m, Request{Action: "connect_finish", FlowID: f.ID, Callback: "http://localhost:" + port + "/?code=4/0AUn6Hd-good_" + grant + "&scope=email"})
+	select {
+	case <-login.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("sign-in did not finish")
+	}
+	return mustHandle(t, m, Request{Action: "connect_status", FlowID: f.ID})
+}
+
+func TestGWSConnectFlowEndToEnd(t *testing.T) {
+	m, _ := testGWSManager(t)
+	const secret = "GOCSPX-abcDEF_123-xyz"
+
+	// Adding asks which Google account, then that account's own client:
+	// Google's Personal mode page opened as that account.
+	f := mustHandle(t, m, Request{Action: "connect_start", Input: &Input{Integration: "gws"}}).Flow
+	for _, bad := range []string{"", "person", "person@", "a b@example.com", "<x@example.com>"} {
+		if _, err := m.Handle(context.Background(), Request{Action: "connect_finish", FlowID: f.ID, Callback: bad}); err == nil {
+			t.Fatalf("accepted %q as an account", bad)
+		}
+	}
+	f = mustHandle(t, m, Request{Action: "connect_finish", FlowID: f.ID, Callback: "Person@Example.com"}).Flow
+	u, _ := url.Parse(f.AuthorizationURL)
+	if !f.SetupRequired || f.AccountRequired || !f.CodeRequired || f.Identity != "person@example.com" || u.Path != "/auth/overview/personal" || u.Query().Get("authuser") != "person@example.com" || !strings.Contains(f.Message, "as person@example.com") {
+		t.Fatalf("client step: %+v", f)
+	}
+	profile := m.connectFlows[f.ID].profile
+	dir := gwsProfileDir(profile)
+	if !gwsAccountProfile.MatchString(profile) || dir == "" {
+		t.Fatalf("profile %q", profile)
 	}
 	if _, err := m.Handle(context.Background(), Request{Action: "connect_finish", FlowID: f.ID, Callback: "nonsense"}); err == nil {
 		t.Fatal("bad client accepted")
 	}
-	if _, err := os.Stat(filepath.Join(config, "client_secret.json")); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, "client_secret.json")); err == nil {
 		t.Fatal("client written for a bad paste")
 	}
-	f = mustHandle(t, m, Request{Action: "connect_finish", FlowID: f.ID, Callback: id + " " + secret}).Flow
+	f = mustHandle(t, m, Request{Action: "connect_finish", FlowID: f.ID, Callback: gwsTestClient}).Flow
 	if f.SetupRequired || f.CodeRequired || !f.AddressRequired || f.AuthorizationURL == "" {
 		t.Fatalf("sign-in step: %+v", f)
 	}
-	saved, err := os.ReadFile(filepath.Join(config, "client_secret.json"))
-	if err != nil || !strings.Contains(string(saved), id) {
+	// Google's sign-in goes straight to the account: no chooser to pick another.
+	u, _ = url.Parse(f.AuthorizationURL)
+	if u.Query().Get("login_hint") != "person@example.com" || u.Query().Get("prompt") != "consent" || u.Query().Get("redirect_uri") == "" {
+		t.Fatalf("sign-in address %s", f.AuthorizationURL)
+	}
+	saved, err := os.ReadFile(filepath.Join(dir, "client_secret.json"))
+	if err != nil || !strings.Contains(string(saved), "123456789012-abcdef0123456789") {
 		t.Fatalf("client not saved for gws: %v", err)
 	}
-	if info, _ := os.Stat(filepath.Join(config, "client_secret.json")); info.Mode().Perm() != 0600 {
+	if info, _ := os.Stat(filepath.Join(dir, "client_secret.json")); info.Mode().Perm() != 0600 {
 		t.Fatal("client file is not private")
 	}
 	for _, r := range m.records {
@@ -449,15 +524,14 @@ func TestGWSConnectFlowEndToEnd(t *testing.T) {
 		}
 	}
 	// The browser could not reach this computer: paste the address it ended on.
-	u, _ := url.Parse(f.AuthorizationURL)
 	port := strings.TrimPrefix(u.Query().Get("redirect_uri"), "http://localhost:")
 	login := m.connectFlows[f.ID].cli
-	for _, bad := range []string{"http://localhost:1/?code=4/0AUn6Hd-good_code", "http://evil.test:" + port + "/?code=4/0AUn6Hd-good_code", "4/0AUn6Hd-good_code"} {
+	for _, bad := range []string{"http://localhost:1/?code=4/0AUn6Hd-good_full", "http://evil.test:" + port + "/?code=4/0AUn6Hd-good_full", "4/0AUn6Hd-good_full"} {
 		if _, err := m.Handle(context.Background(), Request{Action: "connect_finish", FlowID: f.ID, Callback: bad}); err == nil {
 			t.Fatalf("accepted %s", bad)
 		}
 	}
-	mustHandle(t, m, Request{Action: "connect_finish", FlowID: f.ID, Callback: "http://localhost:" + port + "/?code=4/0AUn6Hd-good_code&scope=email"})
+	mustHandle(t, m, Request{Action: "connect_finish", FlowID: f.ID, Callback: "http://localhost:" + port + "/?code=4/0AUn6Hd-good_full&scope=email"})
 	select {
 	case <-login.done:
 	case <-time.After(5 * time.Second):
@@ -469,17 +543,20 @@ func TestGWSConnectFlowEndToEnd(t *testing.T) {
 	}
 
 	// Agent calls: reads run, changes need enabled writes and task authorization.
-	r := m.gwsProfileRecord("")
+	r := m.gwsProfileRecord("person@example.com")
 	q := Request{Action: "cloud_run", Integration: "gws", CLIArgs: []string{"gmail", "users", "messages", "list", "--params", `{"userId":"me"}`}}
 	out := mustHandle(t, m, q)
-	if !strings.Contains(out.CLIOutput.Stdout, `"stub":true`) {
-		t.Fatalf("read did not run: %+v", out.CLIOutput)
+	if !strings.Contains(out.CLIOutput.Stdout, `"stub":true`) || !strings.Contains(out.CLIOutput.Stdout, profile) {
+		t.Fatalf("read did not run in the account's directory: %+v", out.CLIOutput)
 	}
 	send := Request{Action: "cloud_run", Integration: "gws", CLIArgs: []string{"gmail", "+send", "--to", "a@example.com", "--subject", "s", "--body", "b"}}
+	m.edit(func() { m.setGroup(r, "write", false) })
+	send.Authorize = true
 	if _, err := m.Handle(context.Background(), send); err == nil {
-		t.Fatal("send ran with writes disabled")
+		t.Fatal("send ran with writes turned off")
 	}
 	m.edit(func() { m.setGroup(r, "write", true) })
+	send.Authorize = false
 	if _, err := m.Handle(context.Background(), send); err == nil {
 		t.Fatal("send ran without task authorization")
 	}
@@ -496,13 +573,13 @@ func TestGWSConnectFlowEndToEnd(t *testing.T) {
 		t.Fatal("deleted without confirmation")
 	}
 	mustHandle(t, m, Request{Action: "cloud_delete", ID: r.Account.ID, ConfirmProfile: "person@example.com"})
-	if _, err := os.Stat(filepath.Join(config, "credentials.enc")); err == nil || len(m.records) != 0 {
+	if _, err := os.Stat(filepath.Join(dir, "credentials.enc")); err == nil || len(m.records) != 0 {
 		t.Fatal("sign-out incomplete")
 	}
-	// The client stays: connecting again goes straight to sign-in.
-	f = mustHandle(t, m, Request{Action: "connect_start", Input: &Input{Integration: "gws"}}).Flow
+	// The account's client stays: adding it again goes straight to sign-in.
+	f = gwsAdd(t, m, "person@example.com")
 	if f.SetupRequired || !f.AddressRequired {
-		t.Fatalf("reconnect asked for the client again: %+v", f)
+		t.Fatalf("adding again asked for the client again: %+v", f)
 	}
 	mustHandle(t, m, Request{Action: "connect_cancel", FlowID: f.ID})
 	select {
@@ -527,7 +604,7 @@ func cliStub(t *testing.T, name string) string {
 // gcloudStub is a private executable named gcloud (see cliStub).
 func gcloudStub(t *testing.T) string { return cliStub(t, "gcloud") }
 
-// Connect sends the person to Google's Personal mode page, which makes the
+// Adding sends the person to Google's Personal mode page, which makes the
 // project and a Desktop client in one step. Mewla changes no Google Cloud
 // account of the person's, even one that is signed in and turned on.
 func TestGWSSetupOpensGooglesPersonalMode(t *testing.T) {
@@ -542,10 +619,10 @@ func TestGWSSetupOpensGooglesPersonalMode(t *testing.T) {
 		}
 		return run(ctx, binary, args, env)
 	}
-	f := mustHandle(t, m, Request{Action: "connect_start", Input: &Input{Integration: "gws"}}).Flow
+	f := gwsAdd(t, m, "me@example.com")
 	u, err := url.Parse(f.AuthorizationURL)
 	if !f.SetupRequired || !f.CodeRequired || err != nil || u.Host != "console.cloud.google.com" || u.Path != "/auth/overview/personal" ||
-		u.Query().Get("clientType") != "desktop" || u.Query().Get("apis") == "" {
+		u.Query().Get("clientType") != "desktop" || u.Query().Get("apis") == "" || u.Query().Get("authuser") != "me@example.com" {
 		t.Fatalf("setup step: %+v", f)
 	}
 	if len(calls) != 0 {
@@ -558,13 +635,13 @@ func TestGWSProfileFollowsTheCLIsOwnState(t *testing.T) {
 	if err := m.syncGWSProfiles(context.Background(), true); err != nil || len(m.records) != 0 {
 		t.Fatal("card without a sign-in", err)
 	}
-	os.WriteFile(filepath.Join(config, "credentials.enc"), []byte("person@example.com\n"), 0600)
+	os.WriteFile(filepath.Join(config, "credentials.enc"), []byte("person@example.com\nfull\n"), 0600)
 	if err := m.syncGWSProfiles(context.Background(), true); err != nil || len(m.records) != 1 {
 		t.Fatal("sign-in not discovered", err)
 	}
-	r := m.gwsProfileRecord("")
-	if r.Account.Status != "connected" || r.Account.Identity != "person@example.com" || r.CLI.Profile != gwsProfile || r.Account.Enabled {
-		t.Fatalf("%+v", r.Account)
+	r := m.gwsProfileRecord(gwsProfile)
+	if r == nil || r.Account.ID != "gws-cli-default" || r.Account.Status != "connected" || r.Account.Identity != "person@example.com" || r.CLI.Profile != gwsProfile || r.Account.Enabled {
+		t.Fatalf("%+v", r)
 	}
 	os.Remove(filepath.Join(config, "credentials.enc"))
 	if err := m.syncGWSProfiles(context.Background(), true); err != nil || len(m.records) != 0 {
@@ -582,54 +659,186 @@ func TestGWSWithoutAnAccountPointsToTheBrowser(t *testing.T) {
 	}
 }
 
-// gwsSignIn runs one Connect through the stub: the saved client, then the
-// address the browser ended on.
-func gwsSignIn(t *testing.T, m *Manager, input *Input) Response {
-	t.Helper()
-	f := mustHandle(t, m, Request{Action: "connect_start", Input: input}).Flow
-	if f.SetupRequired {
-		f = mustHandle(t, m, Request{Action: "connect_finish", FlowID: f.ID, Callback: "123456789012-abcdef0123456789.apps.googleusercontent.com GOCSPX-abcDEF_123-xyz"}).Flow
+// Each Google account is its own connection with its own client; an agent
+// names the one the conversation is about.
+func TestGWSAccountsSideBySide(t *testing.T) {
+	m, config := testGWSManager(t)
+	// One signed in before accounts had their own directories stays as it is.
+	os.WriteFile(filepath.Join(config, "client_secret.json"), []byte("{}"), 0600)
+	os.WriteFile(filepath.Join(config, "credentials.enc"), []byte("me@gmail.example\nfull\n"), 0600)
+	if err := m.syncGWSProfiles(context.Background(), true); err != nil {
+		t.Fatal(err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for f.AuthorizationURL == "" && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-		f = mustHandle(t, m, Request{Action: "connect_status", FlowID: f.ID}).Flow
+	m.edit(func() { m.records["gws-cli-default"].Account.Enabled = true })
+
+	// Adding another never reuses that client: it is me@gmail.example's.
+	work := gwsFinish(t, m, gwsAdd(t, m, "paul@work.example"), "full")
+	if work.Account == nil || work.Account.Identity != "paul@work.example" || work.Account.ID == "gws-cli-default" || len(m.records) != 2 {
+		t.Fatalf("second account: %+v", work.Account)
 	}
-	u, _ := url.Parse(f.AuthorizationURL)
-	port := strings.TrimPrefix(u.Query().Get("redirect_uri"), "http://localhost:")
-	login := m.connectFlows[f.ID].cli
-	mustHandle(t, m, Request{Action: "connect_finish", FlowID: f.ID, Callback: "http://localhost:" + port + "/?code=4/0AUn6Hd-good_code&scope=email"})
-	select {
-	case <-login.done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("sign-in did not finish")
+	other := m.gwsProfileRecord("paul@work.example")
+	if _, err := os.Stat(filepath.Join(gwsProfileDir(other.CLI.Profile), "client_secret.json")); err != nil {
+		t.Fatal("second account has no client of its own")
 	}
-	return mustHandle(t, m, Request{Action: "connect_status", FlowID: f.ID})
+	if saved, _ := os.ReadFile(filepath.Join(config, "credentials.enc")); !strings.HasPrefix(string(saved), "me@gmail.example") {
+		t.Fatal("adding an account touched the first one's sign-in")
+	}
+
+	read := []string{"gmail", "users", "messages", "list", "--params", `{"userId":"me"}`}
+	_, err := m.Handle(context.Background(), Request{Action: "cloud_run", Integration: "gws", CLIArgs: read})
+	if err == nil || !strings.Contains(err.Error(), "--account") || !strings.Contains(err.Error(), "me@gmail.example") || !strings.Contains(err.Error(), "paul@work.example") {
+		t.Fatalf("two accounts on, none named: %v", err)
+	}
+	for account, dir := range map[string]string{"me@gmail.example": config, "Paul@Work.example": gwsProfileDir(other.CLI.Profile)} {
+		out := mustHandle(t, m, Request{Action: "cloud_run", Integration: "gws", Profile: account, CLIArgs: read})
+		var ran struct {
+			Dir string `json:"dir"`
+		}
+		json.Unmarshal([]byte(out.CLIOutput.Stdout), &ran)
+		if ran.Dir != dir {
+			t.Fatalf("%s ran in %q, want %q", account, ran.Dir, dir)
+		}
+	}
+	if _, err := m.Handle(context.Background(), Request{Action: "cloud_run", Integration: "gws", Profile: "nobody@example.com", CLIArgs: read}); err == nil || !strings.Contains(err.Error(), "paul@work.example") {
+		t.Fatalf("unknown account: %v", err)
+	}
+	// An account's own tools run as that account.
+	out, err := invokeGWS(m, context.Background(), other, "", Tool{Name: "read"}, map[string]any{"args": []any{"gmail", "users", "messages", "list"}})
+	if err != nil || !strings.Contains(string(out), other.CLI.Profile) {
+		t.Fatalf("tool call: %s %v", out, err)
+	}
+
+	// Signing one out leaves the other.
+	mustHandle(t, m, Request{Action: "cloud_delete", ID: other.Account.ID, ConfirmProfile: "paul@work.example"})
+	if m.gwsProfileRecord("me@gmail.example") == nil || m.gwsProfileRecord("paul@work.example") != nil {
+		t.Fatal("sign-out reached the other account")
+	}
+	if out := mustHandle(t, m, Request{Action: "cloud_run", Integration: "gws", CLIArgs: read}); !strings.Contains(out.CLIOutput.Stdout, config) {
+		t.Fatal("the one account left is not the default")
+	}
 }
 
-// Google is asked only for reading until the person allows changes; allowing
-// them connects again with change scopes and turns the change tools on.
-func TestGWSSignsInReadOnlyUntilChangesAreAllowed(t *testing.T) {
+// A sign-in as another account than the client's never comes back from
+// Google: it ends on Google's "Access blocked … client_user_mismatch" page.
+// The sign-in goes straight to the owner, and anything that does come back
+// names who the client belongs to.
+func TestGWSClientUserMismatch(t *testing.T) {
+	login := fmt.Sprintf(gwsTestLogin, "42503")
+	got, _ := url.Parse(gwsSignInFor(login, "me@example.com"))
+	if got.Query().Get("login_hint") != "me@example.com" || got.Query().Get("prompt") != "consent" || got.Query().Get("client_id") == "" {
+		t.Fatalf("sign-in for the owner: %s", got)
+	}
+	if port, ok := gwsLoopbackPort(got.String()); !ok || port != "42503" {
+		t.Fatal("the hinted address lost gws's listener")
+	}
+	if gwsSignInFor(login, "") != login {
+		t.Fatal("no owner, no change")
+	}
+
+	// Google's page address, as copied from the browser (authError is Google's
+	// own encoding: the error code, its text, then the request).
+	blocked := func(code string) string {
+		raw := "\n" + string(rune(len(code))) + code + "\x12/This client is restricted to personal use only."
+		return "https://accounts.google.com/signin/oauth/error?authError=" + base64.RawURLEncoding.EncodeToString([]byte(raw)) + "&flowName=GeneralOAuthFlow&client_id=1-x.apps.googleusercontent.com"
+	}
+	if !gwsMismatch(blocked("client_user_mismatch")) || gwsMismatch(blocked("access_denied")) || gwsMismatch("https://evil.test/signin/oauth/error?authError="+base64.RawURLEncoding.EncodeToString([]byte("client_user_mismatch"))) {
+		t.Fatal("mismatch page not told apart")
+	}
+
+	m, _ := testGWSManager(t)
+	f := gwsAdd(t, m, "me@example.com")
+	f = mustHandle(t, m, Request{Action: "connect_finish", FlowID: f.ID, Callback: gwsTestClient}).Flow
+	_, err := m.Handle(context.Background(), Request{Action: "connect_finish", FlowID: f.ID, Callback: blocked("client_user_mismatch")})
+	if err == nil || err.Error() != gwsMismatchMessage("me@example.com") || !strings.Contains(err.Error(), "Only me@example.com can sign in") || !strings.Contains(err.Error(), "another Google account") {
+		t.Fatalf("pasted mismatch page: %v", err)
+	}
+	// A sign-in that ends without Google ever answering says the same.
+	login2 := m.connectFlows[f.ID].cli
+	login2.cancel()
+	<-login2.done
+	f = mustHandle(t, m, Request{Action: "connect_status", FlowID: f.ID}).Flow
+	if f.Status != "failed" || !strings.Contains(f.Message, "Only me@example.com can sign in") {
+		t.Fatalf("ended sign-in: %+v", f)
+	}
+}
+
+// One sign-in asks Google for everything an agent may need, reading and
+// changing, and leaves both on. What the person unticked on Google's page is
+// one line, and the calls it would take are refused with what to do.
+func TestGWSOneConsentGrantsEverything(t *testing.T) {
+	m, _ := testGWSManager(t)
+	result := gwsFinish(t, m, gwsAdd(t, m, "me@example.com"), "full")
+	r := m.gwsProfileRecord("me@example.com")
+	args, _ := os.ReadFile(filepath.Join(gwsProfileDir(r.CLI.Profile), "login-args"))
+	if string(args) != "auth login -s gmail,calendar,drive" {
+		t.Fatalf("gws asked for %q", args)
+	}
+	a := result.Account.Access
+	if a.Read != "allowed" || a.Write != "allowed" || a.WriteConsent || a.GrantGap != "" {
+		t.Fatalf("one consent: %+v", a)
+	}
+	for _, scope := range []string{"https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/drive"} {
+		if !contains(r.Account.Scopes, scope) {
+			t.Fatalf("grant lacks %s: %v", scope, r.Account.Scopes)
+		}
+	}
+	change := func(service string) error {
+		args := map[string][]string{"gmail": {"gmail", "+send", "--to", "a@example.com"}, "calendar": {"calendar", "events", "insert"}}[service]
+		_, err := m.Handle(context.Background(), Request{Action: "cloud_run", Integration: "gws", Authorize: true, CLIArgs: args})
+		return err
+	}
+	if change("gmail") != nil || change("calendar") != nil {
+		t.Fatal("a granted change was refused")
+	}
+
+	// Calendar changes unticked on Google's page: said in one line, and only
+	// calendar changes are refused.
+	result = gwsFinish(t, m, mustHandle(t, m, Request{Action: "connect_start", Input: &Input{Integration: "gws", AccountID: r.Account.ID}}).Flow, "nocalendar")
+	a = result.Account.Access
+	if a.GrantGap != "Google didn't allow Calendar changes" || a.Write != "allowed" {
+		t.Fatalf("partial grant: %+v", a)
+	}
+	if err := change("calendar"); err == nil || !strings.Contains(err.Error(), "didn't allow Mewla to change Calendar") || !strings.Contains(err.Error(), "Grant") {
+		t.Fatalf("calendar change: %v", err)
+	}
+	if change("gmail") != nil {
+		t.Fatal("gmail change refused")
+	}
+	if _, err := m.Handle(context.Background(), Request{Action: "cloud_run", Integration: "gws", CLIArgs: []string{"calendar", "events", "list"}}); err != nil {
+		t.Fatal("calendar read refused", err)
+	}
+}
+
+// A connection made when Mewla asked Google only for reading keeps reading
+// with no new sign-in. Its one line offers Grant; that one sign-in turns
+// changes on.
+func TestGWSReadOnlyConnectionKeepsWorking(t *testing.T) {
 	m, config := testGWSManager(t)
-	result := gwsSignIn(t, m, &Input{Integration: "gws"})
-	if result.Account == nil || result.Account.Access == nil || !result.Account.Access.WriteConsent || result.Account.Access.Write != "off" {
-		t.Fatalf("read-only sign-in: %+v", result.Account)
+	os.WriteFile(filepath.Join(config, "client_secret.json"), []byte("{}"), 0600)
+	os.WriteFile(filepath.Join(config, "credentials.enc"), []byte("me@example.com\nreadonly\n"), 0600)
+	if err := m.syncGWSProfiles(context.Background(), true); err != nil {
+		t.Fatal(err)
 	}
-	if saved, _ := os.ReadFile(filepath.Join(config, "credentials.enc")); !strings.Contains(string(saved), "readonly") {
-		t.Fatal("gws was not asked for read-only scopes")
+	r := m.records["gws-cli-default"]
+	m.edit(func() { r.Account.Enabled = true })
+	account := mustHandle(t, m, Request{Action: "get", ID: r.Account.ID}).Account
+	if account.Access.GrantGap != "Google didn't allow changes" || !account.Access.WriteConsent || account.Status != "connected" {
+		t.Fatalf("read-only grant: %+v %s", account.Access, account.Status)
 	}
-
-	result = gwsSignIn(t, m, &Input{Integration: "gws", AllowWrites: true})
-	if result.Account == nil || result.Account.Access.WriteConsent || result.Account.Access.Write != "allowed" {
-		t.Fatalf("sign-in with changes: %+v", result.Account.Access)
+	if out := mustHandle(t, m, Request{Action: "cloud_run", Integration: "gws", CLIArgs: []string{"gmail", "users", "messages", "list"}}); !strings.Contains(out.CLIOutput.Stdout, `"stub":true`) {
+		t.Fatal("read-only connection stopped reading")
 	}
-	if saved, _ := os.ReadFile(filepath.Join(config, "credentials.enc")); strings.Contains(string(saved), "readonly") {
-		t.Fatal("gws was asked for read-only scopes with changes allowed")
+	_, err := m.Handle(context.Background(), Request{Action: "cloud_run", Integration: "gws", Authorize: true, CLIArgs: []string{"gmail", "+send", "--to", "a@example.com"}})
+	if err == nil {
+		t.Fatal("change ran on a read-only grant")
 	}
-
-	// Signing in again later keeps the changes the person allowed.
-	result = gwsSignIn(t, m, &Input{Integration: "gws"})
-	if result.Account.Access.WriteConsent || result.Account.Access.Write != "allowed" {
-		t.Fatalf("sign-in again dropped changes: %+v", result.Account.Access)
+	// Grant: the account signs in again, as itself, once.
+	f := mustHandle(t, m, Request{Action: "connect_start", Input: &Input{Integration: "gws", AccountID: r.Account.ID}}).Flow
+	if f.SetupRequired {
+		t.Fatalf("grant asked for a client: %+v", f)
+	}
+	result := gwsFinish(t, m, f, "full")
+	if result.Account.ID != "gws-cli-default" || result.Account.Access.Write != "allowed" || result.Account.Access.GrantGap != "" {
+		t.Fatalf("after grant: %+v", result.Account.Access)
 	}
 }

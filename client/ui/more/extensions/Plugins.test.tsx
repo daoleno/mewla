@@ -775,3 +775,82 @@ describe("Google Workspace from client creation to connection", () => {
     await app.waitFor("text:Google Workspace connected");
   });
 });
+
+describe("Google Workspace: each account its own, one consent", () => {
+  const owner = "paul@work.example";
+  const ask = { id: "w2", integration: "gws", status: "waiting", setup_required: true, account_required: true, expires: expires() };
+  const client = { ...ask, account_required: false, code_required: true, identity: owner, authorization_url: `https://console.cloud.google.com/auth/overview/personal?apis=ws&clientType=desktop&isAgent=true&authuser=${encodeURIComponent(owner)}`, message: `Each Google account needs its own client. On a computer, open Google's page as ${owner}, tick the agreement and press Continue. Then paste the client ID and secret here.` };
+  const signIn = { ...client, setup_required: false, code_required: false, address_required: true, authorization_url: `https://accounts.google.com/o/oauth2/auth?client_id=1-x.apps.googleusercontent.com&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A42503&prompt=consent&login_hint=${encodeURIComponent(owner)}` };
+  const connected = { ...notionAccount, id: "gws-cli-g-1", integration: "gws", name: owner, identity: owner, profile: "g-1", access: { read: "allowed", write: "allowed", allowed: 3, tools: 3 } };
+  // Google's "Access blocked … client_user_mismatch" page, as copied from the browser's address bar.
+  const blocked = "https://accounts.google.com/signin/oauth/error?authError=" + btoa("\n\x14client_user_mismatch\x12/This client is restricted to personal use only.").replace(/=+$/, "") + "&flowName=GeneralOAuthFlow";
+
+  function workspace(account = connected) {
+    const steps = [client, signIn];
+    let current: Record<string, unknown> = ask;
+    return computer({ name: "extensions" }, (r) => {
+      if (r.action === "list") return { catalog: [{ id: "gws", name: "Google Workspace", available: true }], accounts: [] };
+      if (r.action === "connect_start") current = ask;
+      else if (r.action === "connect_finish" && (r.callback ?? "").startsWith("http://localhost")) return { flow: { ...signIn, status: "connected" }, account };
+      else if (r.action === "connect_finish") current = steps.shift() ?? signIn;
+      return { flow: current };
+    });
+  }
+
+  test("adding asks which account, opens Google's pages as it, and one sign-in leaves reading and changes on", async () => {
+    const c = workspace();
+    const app = await open(HARNESS, { ...c.options, platform: "web", clipboard: "http://localhost:42503/?code=4%2Fexample-code" });
+    await app.press("id:connect-gws");
+    await app.waitFor("text:Add a Google account");
+    expect(app.enabled("id:google-account-continue")).toBe(false);
+    await app.type("id:google-account", owner);
+    await app.press("id:google-account-continue");
+    await app.waitFor(`text:Create a client for ${owner}`);
+    expect(app.openedUrls()).toEqual([client.authorization_url]);
+    await app.paste("id:google-client-id", { text: JSON.stringify({ installed: { client_id: "1-x.apps.googleusercontent.com", client_secret: "example-secret" } }) });
+    await app.press("id:sign-in-code-continue");
+    await app.waitFor(`text:Sign in as ${owner}`);
+    expect(app.openedUrls().at(-1)).toBe(signIn.authorization_url);
+    expect(app.shows("id:google-other-account")).toBe(true);
+    await app.press("id:google-help");
+    await app.press("id:sign-in-paste");
+    await app.waitFor("text:Google Workspace connected");
+    // One consent asked for changes too: no second step to allow them.
+    expect(app.texts()).not.toContain("Allow changes");
+    expect(app.shows("id:grant-gap")).toBe(false);
+    expect(c.asked.filter((r) => r.action === "connect_finish").map((r) => r.callback?.slice(0, 20))).toEqual([owner, '{"installed":{"clien', "http://localhost:425"]);
+  });
+
+  test("a copied 'Access blocked' page says whose client it is, in one line", async () => {
+    const c = workspace();
+    const app = await open(HARNESS, { ...c.options, platform: "web", clipboard: blocked });
+    await app.press("id:connect-gws");
+    await app.type("id:google-account", owner);
+    await app.press("id:google-account-continue");
+    await app.paste("id:google-client-id", { text: JSON.stringify({ installed: { client_id: "1-x.apps.googleusercontent.com", client_secret: "example-secret" } }) });
+    await app.press("id:sign-in-code-continue");
+    await app.press("id:google-help");
+    await app.press("id:sign-in-paste");
+    await app.waitFor("id:sign-in-error");
+    expect(app.texts()).toContain(`Only ${owner} can sign in with this client. Sign in as ${owner}, or add the account you used as another Google account.`);
+    expect(c.asked.filter((r) => r.action === "connect_finish").length).toBe(2);
+  });
+
+  test("what Google's page left out is one line with Grant, which signs the same account in again", async () => {
+    const partial = { ...connected, access: { read: "allowed", write: "allowed", grant_gap: "Google didn't allow Calendar changes", allowed: 3, tools: 3 } };
+    const c = workspace(partial as typeof connected);
+    const app = await open(HARNESS, { ...c.options, platform: "web", clipboard: "http://localhost:42503/?code=4%2Fexample-code" });
+    await app.press("id:connect-gws");
+    await app.type("id:google-account", owner);
+    await app.press("id:google-account-continue");
+    await app.paste("id:google-client-id", { text: JSON.stringify({ installed: { client_id: "1-x.apps.googleusercontent.com", client_secret: "example-secret" } }) });
+    await app.press("id:sign-in-code-continue");
+    await app.press("id:google-help");
+    await app.press("id:sign-in-paste");
+    await app.waitFor("id:grant-gap");
+    expect(app.texts()).toContain("Google didn't allow Calendar changes");
+    await app.press("id:grant-missing");
+    await app.waitUntil(() => c.asked.filter((r) => r.action === "connect_start").length === 2);
+    expect(c.asked.filter((r) => r.action === "connect_start").at(-1)?.input).toEqual({ integration: "gws", account_id: partial.id });
+  });
+});

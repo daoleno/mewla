@@ -557,7 +557,12 @@ export class ConnectionsFlow {
 
   /** Read and search, or Make changes. Allowing changes the service never granted is the connect action again. */
   setAccess(account: PluginAccount, group: "read" | "write", allowed: boolean): void {
-    if (group === "write" && allowed && account.access?.write_consent) { void this.connect(account.integration, { writes: true }); return; }
+    if (group === "write" && allowed && account.access?.write_consent) {
+      // Google Workspace: the same account signs in again; its one consent asks for changes.
+      if (account.integration === "gws") this.recover(account, "reconnect");
+      else void this.connect(account.integration, { writes: true });
+      return;
+    }
     void this.send({ action: "permissions", id: account.id, group, allowed }, `${group}:${account.id}`);
   }
 

@@ -32,14 +32,18 @@ func (m *Manager) startCloud(ctx context.Context, in *Input) (Response, error) {
 		}
 		profile = r.CLI.Profile
 	}
-	if profile == "" {
+	_, later := m.cloud.providers[in.Integration].(interface{ profileLater() bool })
+	if profile == "" && later {
+		// The profile follows from what the person names first (a Google
+		// account's address).
+	} else if profile == "" {
 		if d, ok := m.cloud.providers[in.Integration].(interface{ defaultProfile() string }); ok {
 			profile = d.defaultProfile()
 		} else {
 			profile = "mewla-" + uuid.NewString()[:8]
 		}
 	}
-	if !m.cloud.providers[in.Integration].validProfile(profile) {
+	if !(profile == "" && later) && !m.cloud.providers[in.Integration].validProfile(profile) {
 		return Response{}, errors.New("Use a profile name with letters, numbers, dots, underscores or hyphens")
 	}
 	f := &connectFlow{ConnectFlow: ConnectFlow{ID: uuid.NewString(), Integration: in.Integration, Status: "waiting", Expires: time.Now().Add(10 * time.Minute)}, profile: profile, renewID: in.AccountID, allowWrites: in.AllowWrites}
@@ -127,7 +131,7 @@ func (m *Manager) launchCloudLogin(ctx context.Context, f *connectFlow) error {
 	}); ok {
 		args = chooser.loginArgsFor(m, f)
 	}
-	login, err := startCloudLogin(binary, args, p.environment())
+	login, err := startCloudLogin(binary, args, cloudEnv(p, f.profile))
 	if err != nil {
 		return err
 	}
@@ -146,7 +150,7 @@ func (m *Manager) launchCloudLogin(ctx context.Context, f *connectFlow) error {
 			return nil
 		}
 		if address := p.loginURL(login.output.String()); address != "" {
-			markLoginURL(f, p, address)
+			m.markLoginURL(f, p, address)
 			return nil
 		}
 		select {
@@ -216,12 +220,16 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 	}
 	if f.SetupRequired {
 		if q.Action == "connect_finish" {
-			if err := p.(interface {
-				finishSetup(*Manager, context.Context, *connectFlow, string) error
-			}).finishSetup(m, ctx, f, q.Callback); err != nil {
+			done, err := p.(interface {
+				finishSetup(*Manager, context.Context, *connectFlow, string) (bool, error)
+			}).finishSetup(m, ctx, f, q.Callback)
+			if err != nil {
 				return Response{}, err
 			}
-			f.SetupRequired, f.CodeRequired, f.AuthorizationURL, f.Message = false, false, "", ""
+			if !done {
+				return flowResult(f), nil
+			}
+			f.SetupRequired, f.AccountRequired, f.CodeRequired, f.AuthorizationURL, f.Message = false, false, false, "", ""
 			f.Expires = time.Now().Add(10 * time.Minute)
 			if err := m.launchCloudLogin(ctx, f); err != nil {
 				return Response{}, err
@@ -254,7 +262,7 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 	}
 	if f.AuthorizationURL == "" && !markDeviceCode(f, p, f.cli.output.String()) {
 		if address := p.loginURL(f.cli.output.String()); address != "" {
-			markLoginURL(f, p, address)
+			m.markLoginURL(f, p, address)
 		}
 	}
 	if endStuckCloudLogin(f) {
@@ -270,6 +278,9 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 	if q.Action == "connect_finish" && !f.cli.sent && f.UserCode == "" {
 		code := strings.TrimSpace(q.Callback)
 		if !p.validateCode(f.AuthorizationURL, code) {
+			if f.Integration == "gws" && gwsMismatch(code) {
+				return Response{}, errors.New(gwsMismatchMessage(f.Identity))
+			}
 			message := "Paste the authorization code shown after sign-in."
 			if h, ok := p.(interface{ pasteError() string }); ok {
 				message = h.pasteError()
@@ -312,6 +323,11 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 			if said := cloudSaid(f.cli.output.String()); said != "" {
 				f.Message = "Sign-in didn't finish. " + cloudCLIName(f.Integration) + " said: " + said
 			}
+			if f.Integration == "gws" && !f.cli.sent {
+				// Google never sent the sign-in back: a refusal such as another
+				// account than the client's ends on Google's own page.
+				f.Message = "Sign-in didn't finish. " + gwsMismatchMessage(f.Identity)
+			}
 			return flowResult(f), nil
 		}
 		if f.ssoAdd {
@@ -329,6 +345,8 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 		// profile of an organization's accounts, a few CLI launches each,
 		// outlasted the request (20 s) and failed a sign-in the person had
 		// approved; the background checks the rest.
+		before := p.profileRecord(m, f.profile)
+		lackedChanges := before == nil || writeConsent(before)
 		delete(m.cloud.checked, f.profile)
 		m.cloudOnly = f.profile
 		err := p.syncProfiles(m, ctx, true)
@@ -360,8 +378,10 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 		}
 		r.Account.Enabled = true
 		m.setGroup(r, "read", true)
-		if f.Integration == "gws" && f.allowWrites && !writeConsent(r) {
-			// Connecting again to allow changes: the grant now has them.
+		if f.Integration == "gws" && !writeConsent(r) && (lackedChanges || f.allowWrites) {
+			// One Google sign-in asks for reading and changing at once: what
+			// the person granted there is on. A sign-in again leaves changes
+			// the person turned off in Mewla off.
 			m.setGroup(r, "write", true)
 		}
 		if err := m.save(); err != nil {
@@ -386,7 +406,7 @@ func (m *Manager) runCloud(ctx context.Context, q Request) (Response, error) {
 		if err != nil {
 			return Response{}, err
 		}
-		out, err := m.cloud.run(ctx, binary, q.CLIArgs, m.cloud.providers[q.Integration].environment())
+		out, err := m.cloud.run(ctx, binary, q.CLIArgs, cloudEnv(m.cloud.providers[q.Integration], ""))
 		return Response{CLIOutput: &out}, err
 	}
 	// A command for a profile Mewla already knows runs at once. Identity checks
@@ -403,7 +423,11 @@ func (m *Manager) runCloud(ctx context.Context, q Request) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
-	out, err := m.cloudCommand(ctx, q.Integration, firstNonEmpty(q.Profile, r.CLI.Profile), q.CLIArgs)
+	profile := firstNonEmpty(q.Profile, r.CLI.Profile)
+	if q.Integration == "gws" {
+		profile = r.CLI.Profile // --account names the account; its profile is its directory
+	}
+	out, err := m.cloudCommand(ctx, q.Integration, profile, q.CLIArgs)
 	if err != nil {
 		return Response{}, err
 	}
@@ -533,7 +557,12 @@ func cloudSaid(output string) string {
 
 // markLoginURL shows the sign-in address. A CLI that listens on a loopback port
 // asks for the address the browser ended on; the others ask for a code.
-func markLoginURL(f *connectFlow, p cloudProvider, address string) {
+func (m *Manager) markLoginURL(f *connectFlow, p cloudProvider, address string) {
+	if presenter, ok := p.(interface {
+		presentLogin(*Manager, *connectFlow, string) string
+	}); ok {
+		address = presenter.presentLogin(m, f, address)
+	}
 	f.AuthorizationURL = address
 	if _, ok := p.(interface{ pasteError() string }); ok {
 		f.AddressRequired, f.CodeRequired = true, false
@@ -573,11 +602,17 @@ func (m *Manager) cloudRunPlan(q Request) (*record, string, error) {
 			continue
 		}
 		if r != nil {
+			if q.Integration == "gws" {
+				return nil, "", callRefused(m.gwsChooseAccount())
+			}
 			return nil, "", errors.New("Choose --profile; more than one profile is enabled")
 		}
 		r = candidate
 	}
 	if r == nil {
+		if q.Integration == "gws" && q.Profile != "" && m.gwsProfileRecord(q.Profile) == nil {
+			return nil, "", callRefused("No Google account " + q.Profile + " is connected. " + m.gwsChooseAccount())
+		}
 		if q.Integration == "gws" {
 			return nil, "", errors.New(gwsNotConnected)
 		}
@@ -590,6 +625,11 @@ func (m *Manager) cloudRunPlan(q Request) (*record, string, error) {
 	tool := "execute"
 	if read {
 		tool = "read"
+	}
+	if q.Integration == "gws" {
+		if err := gwsGrantRefusal(r, q.CLIArgs, read); err != nil {
+			return nil, "", err
+		}
 	}
 	args, _ := json.Marshal(map[string]any{"args": q.CLIArgs, "authorize": q.Authorize})
 	_, _, err = checkInvoke(r, Request{Tool: tool, Arguments: args})

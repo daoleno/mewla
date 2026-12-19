@@ -24,8 +24,11 @@ type gwsCLI struct{}
 const gwsProfile = "default"
 const gwsServices = "gmail,calendar,drive"
 
-func (gwsCLI) binary() string { return "gws" }
-func (gwsCLI) environment() []string {
+func (gwsCLI) binary() string          { return "gws" }
+func (p gwsCLI) environment() []string { return p.environmentFor(gwsProfile) }
+
+// environmentFor runs gws on one Google account's own config directory.
+func (gwsCLI) environmentFor(profile string) []string {
 	env := []string{}
 	for _, v := range os.Environ() {
 		key, _, _ := strings.Cut(v, "=")
@@ -36,11 +39,16 @@ func (gwsCLI) environment() []string {
 		}
 		env = append(env, v)
 	}
+	dir := gwsProfileDir(firstNonEmpty(profile, gwsProfile))
+	if dir == "" {
+		// Never another account's directory: one that holds no sign-in.
+		dir = filepath.Join(gwsAccountsDir(), "none")
+	}
 	// gws also loads the first .env file in its working directory or a parent.
 	// That directory holds an empty one (cloudWorkDir), so no other file is
 	// read. Nothing is pinned to an empty value: gws 0.22 takes an empty
 	// client ID as the client and an empty credentials file as a path.
-	return append(env, "GOOGLE_WORKSPACE_CLI_CONFIG_DIR="+gwsConfigDir(), "GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND="+gwsKeyringBackend())
+	return append(env, "GOOGLE_WORKSPACE_CLI_CONFIG_DIR="+dir, "GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND="+gwsKeyringBackend())
 }
 
 // gwsConfigDir is the directory gws itself would use (its own rule), unless the
@@ -76,23 +84,29 @@ func gwsKeyringBackend() string {
 	return "keyring"
 }
 
-func (gwsCLI) validProfile(p string) bool { return p == gwsProfile }
-func (gwsCLI) defaultProfile() string     { return gwsProfile }
-
-// gws has one account; nothing in argv selects another.
-func (gwsCLI) commandArgs(_ string, args []string) []string { return append([]string{}, args...) }
-
-func (gwsCLI) loginArgs(string) []string {
-	return []string{"auth", "login", "--readonly", "-s", gwsServices}
+func (gwsCLI) validProfile(p string) bool {
+	return p == gwsProfile || gwsAccountProfile.MatchString(p)
 }
 
-// loginArgsFor asks Google only for reading until changes are allowed: when
-// the person connects to allow them, or signs in again with them on.
-func (p gwsCLI) loginArgsFor(m *Manager, f *connectFlow) []string {
-	if r := m.gwsProfileRecord(""); f.allowWrites || r != nil && writesAllowed(r) {
-		return []string{"auth", "login", "-s", gwsServices}
-	}
-	return p.loginArgs("")
+// The profile of a Google account being added is chosen once its address is
+// known (gwsProfileOf), so Connect starts without one.
+func (gwsCLI) profileLater() bool { return true }
+
+// Each account is its own config directory (environmentFor); nothing in argv
+// selects another.
+func (gwsCLI) commandArgs(_ string, args []string) []string { return append([]string{}, args...) }
+
+// One sign-in asks Google for everything an agent may need: reading and
+// changing Gmail, Calendar and Drive. Google's page lets the person untick
+// any of it; what they leave out is said where it is missing (gwsGrantGap).
+func (gwsCLI) loginArgs(string) []string {
+	return []string{"auth", "login", "-s", gwsServices}
+}
+
+// presentLogin is the sign-in address the person opens: gws's own, sent to
+// the account the client belongs to.
+func (gwsCLI) presentLogin(m *Manager, f *connectFlow, address string) string {
+	return gwsSignInFor(address, firstNonEmpty(f.Identity, m.gwsOwner(f.profile)))
 }
 
 // gwsChangeScopes are the grants that let gws change mail, events or files.

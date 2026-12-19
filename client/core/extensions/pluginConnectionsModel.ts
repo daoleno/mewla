@@ -148,7 +148,8 @@ export type AccessControl =
 export function accessControl(account: PluginAccount, group: "read" | "write"): AccessControl {
   const access = account.access;
   if (!access) return { kind: "none" };
-  if (group === "write" && access.write_consent) return { kind: "consent" };
+  // Google Workspace's one sign-in asks for changes too: one it left out is its Grant line (grant_gap), not a second step.
+  if (group === "write" && access.write_consent) return account.integration === "gws" ? { kind: "none" } : { kind: "consent" };
   const state: AccessState = access[group];
   if (state === "none") return { kind: "none" };
   return { kind: "switch", on: state !== "off", note: state === "partial" ? "Newer tools wait for your review in Tools & activity" : undefined };

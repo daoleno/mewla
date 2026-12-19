@@ -25,6 +25,15 @@ func cloudCLIRequest(integration string, args []string) (connections.Request, er
 			q.Profile = "account:" + args[i]
 		case integration == "gcp" && strings.HasPrefix(arg, "--account="):
 			q.Profile = "account:" + strings.TrimPrefix(arg, "--account=")
+		// Each connected Google account is its own profile, named by its address.
+		case integration == "gws" && arg == "--account":
+			i++
+			if i >= len(args) {
+				return q, errors.New("--account needs a Google account's address")
+			}
+			q.Profile = args[i]
+		case integration == "gws" && strings.HasPrefix(arg, "--account="):
+			q.Profile = strings.TrimPrefix(arg, "--account=")
 		case arg == "--mewla-authorize":
 			q.Authorize = true
 		case arg == "--profile":
@@ -47,7 +56,11 @@ func runCloudCommand(integration string, args []string, stderr io.Writer) error 
 		if name == "gcp" {
 			name = "gcloud"
 		}
-		fmt.Fprintf(stderr, "Usage: mewla %s [--profile NAME] [--mewla-authorize] <CLI arguments>\nRead commands run directly. Other commands require enabled writes and explicit task-specific user authorization (--mewla-authorize). Mewla keeps its official CLI up to date; --version shows the selected CLI. Profiles are shared with the local vendor CLI. Output is the CLI's own output; JSON by default. Commands are never retried.\n", name)
+		usage := "[--profile NAME]"
+		if integration == "gws" {
+			usage = "[--account EMAIL]"
+		}
+		fmt.Fprintf(stderr, "Usage: mewla %s "+usage+" [--mewla-authorize] <CLI arguments>\nRead commands run directly. Other commands require enabled writes and explicit task-specific user authorization (--mewla-authorize). Mewla keeps its official CLI up to date; --version shows the selected CLI. Profiles are shared with the local vendor CLI. Output is the CLI's own output; JSON by default. Commands are never retried.\n", name)
 		return nil
 	}
 	q, err := cloudCLIRequest(integration, args)

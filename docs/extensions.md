@@ -19,7 +19,8 @@ moves one between computers. Extensions are a preview.
 
 The card at the top follows the sign-in (**Waiting for Linear**, with **Open
 Linear again** and **Cancel**). After a connect it offers **Allow changes
-too**; you can skip that and allow changes later. A sign-in that comes back
+too**; you can skip that and allow changes later. (Google Workspace asks for
+changes in its one sign-in.) A sign-in that comes back
 after Mewla restarted, or a second time, says it expired: tap **Connect**
 again. If a sign-in fails, the card names the step that failed and the daemon
 log has a matching `plugins` line with the cause.
@@ -296,24 +297,42 @@ read it: when Gmail is signed in in the browser they use (your Chrome, or the
 agent browser), they read the inbox list and search results there. They never
 sign in for you, and opening a message marks it read, as it does for you.
 
-First connect:
+Each Google account (personal Gmail or a Workspace account at work) is its
+own connection with its own client: Google's Personal mode client works only
+for the account that made it, and refuses any other with "Access blocked …
+Error 403: client_user_mismatch". To connect one:
 
-1. **Install and sign in** installs `gws` if it is missing.
-2. Mewla opens Google's **Personal mode** page, easiest on a computer. It
-   makes a Google Cloud project with the Workspace APIs and a **Desktop app**
-   client that only your Google account can use, with no review and no
-   unverified-app screen. Open it as the Google account you will sign in with
-   (another account is refused), tick the agreement, press **Continue**, and
-   return to Mewla. Paste **Client ID** and **Client secret** separately, or
-   use **Paste downloaded JSON**. Pasting the JSON into either field fills both.
-3. Tap **Sign in with Google** and approve access in the system browser.
-   On Android and iOS the app receives the result automatically. On the
-   computer running Mewla, `gws` receives it directly. Wait for **Google
-   Workspace connected**.
-4. If you use a browser on another device or an older app, the last page
+1. Tap **Connect**, or **Add account** on the Google Workspace page. **Install
+   and sign in** installs `gws` if it is missing.
+2. Type the Google account's address and tap **Continue**.
+3. **Create a client for** that account: Mewla opens Google's **Personal mode**
+   page as that account, easiest on a computer. It makes a Google Cloud project
+   with the Workspace APIs and a **Desktop app** client, with no review and no
+   unverified-app screen. Tick the agreement, press **Continue**, and return to
+   Mewla. Paste **Client ID** and **Client secret** separately, or use **Paste
+   downloaded JSON**. Pasting the JSON into either field fills both. An account
+   Mewla already has a client for skips this step.
+4. **Sign in as** that account: Google's page opens on it, with no account to
+   choose, and asks once for everything an agent may need: reading and
+   changing Gmail, Calendar and Drive. On Android and iOS the app receives the
+   result automatically. On the computer running Mewla, `gws` receives it
+   directly. Wait for **Google Workspace connected**; **Read and search** and
+   **Make changes** are both on.
+5. If you use a browser on another device or an older app, the last page
    may fail to load. Copy the entire `http://localhost:…/?code=…` link from
    the address bar. In Mewla, tap **Page didn’t load?** and paste the link.
    Mewla checks it and continues automatically. Treat this link like a password.
+
+Signed in as another account by mistake, Google stops on its own "Access
+blocked" page and never comes back to Mewla. Pasting that page's address says
+whose client it is; **Use another account** adds the account you used, with a
+client of its own.
+
+Google's page lets you untick any part. What you left out is one line on the
+account, such as **Google didn't allow Calendar changes**, with **Grant**: the
+same account signs in again and Google asks for it. Agents asked to do it are
+told the same. An account connected before 0.4.93 asked Google only to read: it
+keeps reading as it is, and **Grant** adds changes.
 
 The phone briefly listens only on its own loopback addresses, on the port
 chosen by `gws`. It checks a random value unique to this sign-in and sends
@@ -321,20 +340,35 @@ the code and granted scopes over the existing connection to your paired
 computer. No hosted OAuth callback receives the code. If you use Mewla
 Relay it forwards encrypted traffic it cannot read. On a direct plain HTTP
 connection use a trusted network. Only `gws` exchanges the code with Google
-and saves the tokens on your computer.
+and saves the tokens on your computer, each account in its own directory
+(the first one in `gws`'s own, later ones under `~/.mewla/cli/gws/accounts/`).
 
-Later sign-ins skip step 2. **Sign out** runs `gws auth logout`.
+**Sign out** runs `gws auth logout` for that account; its client stays, so
+adding the account again goes straight to Google's sign-in.
 
-Mewla asks Google only to read Gmail, Calendar and Drive. Turning on **Make
-changes** signs in again with change access.
+### Workspace accounts
+
+An organization's admin decides whether its people can use their own clients
+and Gmail, Calendar and Drive scopes. If Google says the app is blocked by the
+organization, an admin allows it in the [Admin
+console](https://admin.google.com/ac/owl/list?tab=configuredApps): **Security ›
+Access and data control › API controls › Manage Third-Party App Access ›
+Configure new app**, search the client ID, choose the users, and set
+**Trusted**. **Google Cloud** must be on for those users (**Apps › Google
+Workspace › Additional Google services**), and they need permission to create a
+project (Personal mode makes one in the organization).
 
 Agents run, for example:
 
 ```sh
 mewla gws gmail users messages list --params '{"userId":"me","q":"is:unread"}'
-mewla gws calendar events list --params '{"calendarId":"primary"}'
+mewla gws --account you@work.example calendar events list --params '{"calendarId":"primary"}'
 mewla gws schema gmail.users.messages.list
 ```
+
+With more than one account on, an agent passes `--account` with the account
+the conversation is about; without it Mewla answers with the accounts to
+choose from.
 
 List, get and free/busy calls and `+triage`, `+read` and `+agenda` run
 directly. Sending mail, changing events, writing to Drive and everything else

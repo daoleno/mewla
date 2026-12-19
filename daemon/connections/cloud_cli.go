@@ -278,7 +278,16 @@ func (m *Manager) cloudCommand(ctx context.Context, integration, profile string,
 	}); ok {
 		argv = router.accountArgs(m, profile, args)
 	}
-	return m.cloud.run(ctx, binary, argv, p.environment())
+	return m.cloud.run(ctx, binary, argv, cloudEnv(p, profile))
+}
+
+// cloudEnv is the CLI's environment for one profile: a CLI that keeps each
+// account in its own directory (gws) is pointed at that profile's.
+func cloudEnv(p cloudProvider, profile string) []string {
+	if e, ok := p.(interface{ environmentFor(string) []string }); ok {
+		return e.environmentFor(profile)
+	}
+	return p.environment()
 }
 func cloudArgs(args []string) bool {
 	if len(args) < 2 || len(args) > 256 {

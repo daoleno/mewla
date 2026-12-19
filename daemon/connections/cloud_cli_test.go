@@ -64,6 +64,9 @@ func testCloudManager(t *testing.T) (*Manager, string, string, *[]string) {
 	config := filepath.Join(dir, "config")
 	creds := filepath.Join(dir, "credentials")
 	m.cloud = newCloudRuntime(filepath.Join(dir, "cli"))
+	// Nor this computer's own Google Workspace sign-in or Mewla state.
+	t.Setenv("GOOGLE_WORKSPACE_CLI_CONFIG_DIR", filepath.Join(dir, "gws"))
+	t.Setenv("MEWLA_STATE_DIR", filepath.Join(dir, "state"))
 	// Tests opt into only their fixture provider, never another installed cloud CLI.
 	delete(m.cloud.providers, "gcp")
 	m.cloud.profileFiles = func() (string, string, error) { return config, creds, nil }

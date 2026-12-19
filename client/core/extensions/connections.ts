@@ -85,6 +85,8 @@ export type PluginAccess = {
   write: AccessState;
   /** Allowing changes needs the service to ask again (its sign-in lacks the write scope). */
   write_consent?: boolean;
+  /** What the service's own consent page left out, in one line (Google Workspace); Grant signs in again. */
+  grant_gap?: string;
   /** The sign-in predates reads Mewla now offers (Slack's files and private conversations): Reconnect asks for them. */
   read_consent?: boolean;
   /** Changes are allowed, but the sign-in predates a change Mewla now offers (Slack's files): Reconnect asks for it. */
@@ -118,6 +120,8 @@ export type ConnectFlow = {
   portal_required?: boolean;
   /** The CLI needs a one-time client from the person, pasted as the code (Google Workspace). */
   setup_required?: boolean;
+  /** Adding a Google account asks for its address first; `identity` then names it. */
+  account_required?: boolean;
   install_required?: boolean;
   install_manual?: boolean;
   install_failed?: boolean;

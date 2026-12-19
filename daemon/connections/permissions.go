@@ -172,8 +172,9 @@ func writeUpgrade(r *record) bool {
 // logins carry whatever the person granted them.
 func writeConsent(r *record) bool {
 	if r.Account.Integration == "gws" && r.CLI != nil {
-		// gws signs in read-only until changes are allowed. A grant whose
-		// scopes gws did not report is left as it is.
+		// A sign-in from before one consent asked for everything (read
+		// only), or one whose changes were all unticked on Google's page. A
+		// grant whose scopes gws did not report is left as it is.
 		if len(r.Account.Scopes) == 0 {
 			return false
 		}

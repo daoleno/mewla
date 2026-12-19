@@ -123,7 +123,10 @@ type Access struct {
 	Write string `json:"write"`
 	// WriteConsent: allowing changes needs the service to ask the user again,
 	// because the saved grant does not include the service's write scope.
-	WriteConsent bool `json:"write_consent,omitempty"`
+	// GrantGap: the one line saying what the service's own consent page left
+	// out (Google Workspace), with Grant beside it.
+	GrantGap     string `json:"grant_gap,omitempty"`
+	WriteConsent bool   `json:"write_consent,omitempty"`
 	// ReadConsent: the sign-in predates reads Mewla now offers (Slack's files
 	// and private conversations); Reconnect asks the person for them.
 	ReadConsent bool `json:"read_consent,omitempty"`

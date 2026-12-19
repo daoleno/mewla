@@ -46,3 +46,21 @@ export function googleClientJSON(text: string) {
       (client.project_id !== undefined && typeof client.project_id !== "string")) throw new Error(bad);
   return { id: client.client_id.trim() as string, secret: client.client_secret.trim() as string, project: (client.project_id ?? "") as string };
 }
+
+/** Google's "Access blocked … Error 403: client_user_mismatch" page, whose address someone copied: a Personal mode
+ * client signs in only the account that made it, and Google never sends that refusal back. */
+export function googleClientMismatch(text: string): boolean {
+  try {
+    const page = new URL(text.trim());
+    if (page.protocol !== "https:" || page.host !== "accounts.google.com" || !page.pathname.startsWith("/signin/oauth/error")) return false;
+    const raw = (page.searchParams.get("authError") ?? "").replace(/-/g, "+").replace(/_/g, "/");
+    return atob(raw + "=".repeat((4 - raw.length % 4) % 4)).includes("client_user_mismatch");
+  } catch { return false; }
+}
+
+/** The one line for that page: who the client belongs to, and what to do with the account that was used. */
+export function googleMismatchLine(owner: string | undefined): string {
+  return owner
+    ? `Only ${owner} can sign in with this client. Sign in as ${owner}, or add the account you used as another Google account.`
+    : "That Google account can’t use this client: each Google account needs its own. Add it as another Google account.";
+}

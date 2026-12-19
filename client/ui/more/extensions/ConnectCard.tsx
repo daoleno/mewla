@@ -1,8 +1,9 @@
-import { googleCallback, googleClientJSON, googleSession, type GoogleSession } from "../../../core/extensions/googleSignIn";
+import { googleCallback, googleClientJSON, googleClientMismatch, googleMismatchLine, googleSession, type GoogleSession } from "../../../core/extensions/googleSignIn";
 import { PasteField, pasteText } from "./PasteField";
 import { announce, computed, openUrl, platform, signal, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh";
 import { accessControl, connectsWithForm, signInAddressFromText } from "../../../core/extensions/pluginConnectionsModel";
+import { Field } from "../../kit/kit";
 import { pluginJobs } from "../../../core/extensions/pluginOnboarding";
 import { color, type ColorName } from "../../kit/colors";
 import { Spinner } from "../../kit/kit";
@@ -72,6 +73,10 @@ export function ConnectCard(props: { nav: PageNav }) {
       // Adding AWS accounts: the organization's access portal (IAM Identity Center), or aws login for an account without one.
       if (f?.portal_required && f.status === "waiting") return { key: `portal:${f.id}:${f.message ?? ""}`, render: () => <AwsPortalEntry reason={f.message || undefined} onClose={cancel} /> };
       if (f?.installing && f.status === "waiting") return { key: `installing:${f.id}`, render: () => <Card busy title={`Installing ${serviceName} CLI`} onClose={cancel} /> };
+      // Adding a Google account: which one first. Its client, its console page and its sign-in are that account's.
+      if (f?.integration === "gws" && f.account_required && (s.phase === "waiting" || s.phase === "verifying")) {
+        return { key: `google-account:${f.id}`, render: () => <Card service={service} title="Add a Google account" onClose={cancel}><GoogleAccountEntry onSubmit={submit} /></Card> };
+      }
       if (f?.code_required && (s.phase === "waiting" || s.phase === "verifying")) {
         // Tailscale and Google Workspace: an OAuth client made in the service's console, pasted here; the computer says how.
         const setup = f.integration === "gws" && f.setup_required;
@@ -83,7 +88,7 @@ export function ConnectCard(props: { nav: PageNav }) {
             // The console's steps are the computer's words, a paragraph: behind Steps, for whoever needs them.
             const steps = signal(false);
             return (
-              <Card service={service} title={setup ? "Create a Google client" : secret ? `Paste the ${noun}` : `Paste the code from ${serviceName}`} onClose={cancel}>
+              <Card service={service} title={setup ? (f.identity ? `Create a client for ${f.identity}` : "Create a Google client") : secret ? `Paste the ${noun}` : `Paste the code from ${serviceName}`} onClose={cancel}>
                 <View class="flex-row flex-wrap gap-2">
                   <If when={f.authorization_url}>{openButton("open-again", false, setup ? "Open Google Cloud" : secret ? "Open console" : `Open ${serviceName}`)}</If>
                   <If when={secret && flowState().flow?.flow.message}><GhostAction testID="sign-in-steps" icon="help" label="Steps" accessibilityLabel={steps() ? "Hide the steps" : "Show the steps"} onPress={() => steps.set(!steps())} /></If>
@@ -116,12 +121,14 @@ export function ConnectCard(props: { nav: PageNav }) {
             render: () => {
               const showLink = signal(false);
               return (
-                <Card service={service} title="Sign in with Google" onClose={cancel}>
+                <Card service={service} title={f.identity ? `Sign in as ${f.identity}` : "Sign in with Google"} onClose={cancel}>
                   {openButton("open-again", verifying(), "Open Google sign-in")}
+                  {/* The client signs in only its own account; another account is added, with a client of its own. */}
+                  <GhostAction testID="google-other-account" icon="add" label="Use another account" disabled={verifying()} onPress={() => void flow().connect("gws")} />
                   <If when={!automatic && !flowState().blocked}>
                     <If when={showLink()} else={<GhostAction testID="google-help" label="Page didn’t load?" icon="help" onPress={() => showLink.set(true)} />}>
                       <Text class="text-sub text-muted-foreground">After you sign in, if the page won’t load, copy the full link from the browser’s address bar.</Text>
-                      <PasteEntry kind="address" noun="link" google={session} label="Paste the link Google opened" onSubmit={submit} />
+                      <PasteEntry kind="address" noun="link" google={session} owner={f.identity} label="Paste the link Google opened" onSubmit={submit} />
                     </If>
                   </If>
                 </Card>
@@ -181,16 +188,20 @@ export function ConnectCard(props: { nav: PageNav }) {
         const changes = accessControl(connected, "write");
         const changesOn = changes.kind === "switch" && changes.on;
         const job = s.service ? pluginJobs[s.service] : undefined;
-        const offerChanges = changes.kind !== "none" && !changesOn;
+        // Google Workspace asks for changes in its one sign-in: what Google's page left out is one line, with Grant.
+        const gap = connected.integration === "gws" ? connected.access?.grant_gap ?? "" : "";
+        const offerChanges = connected.integration !== "gws" && changes.kind !== "none" && !changesOn;
         // A new AWS profile is offered a readable name before it is left with the CLI's own.
         const naming = connected.integration === "aws" && !!connected.profile;
         return {
-          key: `connected:${connected.id}:${offerChanges}:${naming}`,
+          key: `connected:${connected.id}:${offerChanges}:${naming}:${gap}`,
           render: () => (
             <Card testID="connected-card" glyph="check-circle-fill" tone="ok" title={`${serviceName} connected`} onClose={() => flow().dismiss()} closeLabel="Done" closeTestID="connect-done">
               <If when={naming}><View class="-mx-4 -mt-2">
                   <ProfileName account={connected} suggest onDone={() => flow().dismiss()} />
                 </View></If>
+              <If when={gap}><Text testID="grant-gap" class="text-sub text-muted-foreground">{gap}</Text>
+                <GhostAction testID="grant-missing" icon="refresh" label="Grant" accessibilityLabel={`${gap}. Grant it in Google`} disabled={starting()} onPress={() => flow().recover(connected, "reconnect")} /></If>
               <If when={offerChanges}><GhostAction icon="edit" label="Allow changes" accessibilityLabel={job?.write ? `Allow changes too. ${job.write}` : "Allow changes too"} busy={flowState().running === `write:${connected.id}`} onPress={() => flow().setAccess(connected, "write", true)} /></If>
             </Card>
           ),
@@ -259,6 +270,34 @@ function EntryError(props: { message: string }) {
   return <If when={props.message}><Text testID="sign-in-error" role="alert" class="text-sub" style={{ color: color("sealInk") }}>{props.message}</Text></If>;
 }
 
+/** The Google account being added: its address picks its own client and sends Google's pages to it. */
+function GoogleAccountEntry(props: { onSubmit: (text: string) => Promise<void> }) {
+  const account = signal("");
+  const error = signal("");
+  const busy = signal(false);
+  const ready = () => /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(account().trim());
+  const submit = async () => {
+    if (busy() || !ready()) return;
+    busy.set(true);
+    error.set("");
+    try {
+      await props.onSubmit(account().trim());
+    } catch (failure) {
+      error.set(failure instanceof Error ? failure.message : "Check the address.");
+    } finally { busy.set(false); }
+  };
+  return (
+    <View class="gap-2">
+      <View class="-mx-4">
+        <Field testID="google-account" label="Google account" placeholder="you@gmail.com" keyboardType="email-address" autoFocus value={account()} disabled={busy()}
+          onChange={(value) => { if (!busy()) { error.set(""); account.set(value.trim()); } }} onSubmit={() => void submit()} />
+      </View>
+      <EntryError message={error()} />
+      <Action filled testID="google-account-continue" label="Continue" busy={busy()} disabled={!ready()} onPress={() => void submit()} />
+    </View>
+  );
+}
+
 function GoogleClientEntry(props: { onSubmit: (text: string) => Promise<void> }) {
   const id = signal("");
   const secret = signal("");
@@ -307,7 +346,7 @@ function GoogleClientEntry(props: { onSubmit: (text: string) => Promise<void> })
   );
 }
 
-function PasteEntry(props: { kind: "address" | "code"; google?: GoogleSession | null; noun: string; label: string; onSubmit: (text: string) => Promise<void> }) {
+function PasteEntry(props: { kind: "address" | "code"; google?: GoogleSession | null; owner?: string; noun: string; label: string; onSubmit: (text: string) => Promise<void> }) {
   const text = signal("");
   const error = signal("");
   const busy = signal(false);
@@ -317,7 +356,8 @@ function PasteEntry(props: { kind: "address" | "code"; google?: GoogleSession | 
     if (busy()) return;
     const value = google ? props.google && googleCallback(props.google, text()) : address ? signInAddressFromText(text()) : text().trim();
     if (!value) {
-      if (address) error.set(google ? "Copy the full localhost link from this Google sign-in, including ?code=…" : "Paste the whole address, even if the page didn’t load.");
+      if (google && googleClientMismatch(text())) error.set(googleMismatchLine(props.owner));
+      else if (address) error.set(google ? "Copy the full localhost link from this Google sign-in, including ?code=…" : "Paste the whole address, even if the page didn’t load.");
       return;
     }
     busy.set(true);

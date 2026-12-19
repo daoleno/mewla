@@ -21,20 +21,34 @@ import (
 // Continue there and pastes the client here.
 // https://support.google.com/cloud/answer/15544987#personal-mode
 const gwsPersonalMode = "https://console.cloud.google.com/auth/overview/personal?apis=ws&clientType=desktop&isAgent=true"
-const gwsSetupMessage = "On a computer, open Google's page as the Google account whose mail and calendar you want read, tick the agreement and press Continue. Then paste the client ID and secret here."
 
-// setupFlow reports whether Connect first needs the person's OAuth client.
+// gwsSetupMessage is the one line of the client step, naming the account.
+func gwsSetupMessage(account string) string {
+	return "Each Google account needs its own client. On a computer, open Google's page as " + firstNonEmpty(account, "the Google account you're adding") + ", tick the agreement and press Continue. Then paste the client ID and secret here."
+}
+
+// setupFlow reports whether Connect first needs something from the person:
+// the address of the Google account being added, then that account's own
+// OAuth client if Mewla has none for it yet.
 func (gwsCLI) setupFlow(m *Manager, ctx context.Context, f *connectFlow) (bool, error) {
-	st, err := m.gwsAuthStatus(ctx)
+	f.Expires = time.Now().Add(30 * time.Minute)
+	if f.profile == "" {
+		f.SetupRequired, f.AccountRequired, f.CodeRequired, f.AuthorizationURL, f.Message = true, true, false, "", ""
+		return true, nil
+	}
+	if f.Identity == "" {
+		f.Identity = m.gwsOwner(f.profile)
+	}
+	st, err := m.gwsAuthStatus(ctx, f.profile)
 	if err != nil {
 		return false, err
 	}
 	if st.ClientConfigExists && st.ClientConfigError == "" {
+		f.SetupRequired, f.AccountRequired = false, false
 		return false, nil
 	}
-	f.SetupRequired = true
-	f.Expires = time.Now().Add(30 * time.Minute)
-	f.CodeRequired, f.AuthorizationURL, f.Message = true, gwsPersonalMode, gwsSetupMessage
+	f.SetupRequired, f.AccountRequired = true, false
+	f.CodeRequired, f.AuthorizationURL, f.Message = true, gwsPersonalModeFor(f.Identity), gwsSetupMessage(f.Identity)
 	return true, nil
 }
 
@@ -83,19 +97,34 @@ func parseGWSClient(raw string) (id, secret, project string, err error) {
 	return id, secret, project, nil
 }
 
-// finishSetup stores the client where gws itself reads it. The secret goes only
-// to gws's client_secret.json, never to Mewla's records.
-func (gwsCLI) finishSetup(m *Manager, ctx context.Context, f *connectFlow, pasted string) error {
+// finishSetup takes what the setup step asked for. The account's address
+// picks its profile; a client is stored where gws itself reads it, the secret
+// only in gws's client_secret.json, never in Mewla's records. done: sign-in
+// can start.
+func (p gwsCLI) finishSetup(m *Manager, ctx context.Context, f *connectFlow, pasted string) (bool, error) {
+	if f.AccountRequired {
+		account := gwsAccountAddress(pasted)
+		if account == "" {
+			return false, errors.New("Type the Google account's address, such as you@gmail.com.")
+		}
+		profile := m.gwsProfileOf(account)
+		if err := gwsSaveOwner(profile, account); err != nil {
+			return false, errors.New("Could not save the Google account.")
+		}
+		f.profile, f.Identity = profile, account
+		need, err := p.setupFlow(m, ctx, f)
+		return !need && err == nil, err
+	}
 	id, secret, project, err := parseGWSClient(pasted)
 	if err != nil {
-		return err
+		return false, err
 	}
-	st, err := m.gwsAuthStatus(ctx)
+	st, err := m.gwsAuthStatus(ctx, f.profile)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if st.ClientConfig == "" || !filepath.IsAbs(st.ClientConfig) {
-		return errors.New("Could not find the Google Workspace CLI configuration.")
+		return false, errors.New("Could not find the Google Workspace CLI configuration.")
 	}
 	data, _ := json.MarshalIndent(map[string]any{"installed": map[string]any{
 		"client_id": id, "client_secret": secret, "project_id": project,
@@ -103,10 +132,10 @@ func (gwsCLI) finishSetup(m *Manager, ctx context.Context, f *connectFlow, paste
 		"auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs", "redirect_uris": []string{"http://localhost"},
 	}}, "", "  ")
 	if err := os.MkdirAll(filepath.Dir(st.ClientConfig), 0700); err != nil {
-		return errors.New("Could not save the Google client.")
+		return false, errors.New("Could not save the Google client.")
 	}
 	if err := atomicfile.Write(st.ClientConfig, data, 0600); err != nil {
-		return errors.New("Could not save the Google client.")
+		return false, errors.New("Could not save the Google client.")
 	}
-	return nil
+	return true, nil
 }

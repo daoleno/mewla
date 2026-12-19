@@ -422,6 +422,9 @@ func (m *Manager) projection(r *record) Account {
 		}
 	}
 	a.Access = &Access{Read: groupState(a.Tools, "read"), Write: groupState(a.Tools, "write"), WriteConsent: writeConsent(r), ReadConsent: readConsent(r), WriteUpgrade: writeUpgrade(r), ReadUpgrade: readUpgrade(r), Tools: len(a.Tools)}
+	if r.Account.Integration == "gws" && r.CLI != nil {
+		a.Access.GrantGap = gwsGrantGap(r.Account.Scopes)
+	}
 	for _, t := range a.Tools {
 		if t.Allowed {
 			a.Access.Allowed++

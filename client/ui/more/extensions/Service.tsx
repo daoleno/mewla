@@ -292,6 +292,13 @@ function AccountCard(props: { plugin: PluginIntegration; account: PluginAccount;
               onChange={(on) => flow().setEnabled(a, on)}
             />
             </View>
+            {/* What Google's one consent page left out, where it is missing: one line, and Grant signs this account in again. */}
+            <If when={a.integration === "gws" ? a.access?.grant_gap : undefined}>{(gap) => <Row
+                testID={`grant-gap-${a.id}`}
+                lead={tile("key")}
+                title={gap()}
+                trailing={<If when={connectingService() === props.plugin.id} else={<RowButton label="Grant" accessibilityLabel={`${gap()}. Grant it in Google`} disabled={busy()} onPress={() => flow().recover(a, "reconnect")} />}><Spinner size={16} /></If>}
+              />}</If>
             {/* A cloud profile signs in again often (AWS ends a session within 12 h): its own row, right under the switch. */}
             <If when={a.profile}><Row
                 testID={`sign-in-again-${a.id}`}
