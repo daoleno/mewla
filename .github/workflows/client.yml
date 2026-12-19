@@ -10,7 +10,7 @@ name: Client (NSH)
 on:
   push:
     branches: [main]
-    paths: ["client/**", ".github/workflows/client.yml"]
+    paths: ["client/**", "daemon/genui/**", ".github/workflows/client.yml"]
   workflow_dispatch:
     inputs:
       gate:
@@ -178,6 +178,97 @@ jobs:
         with:
           name: mewla-ios-simulator
           path: client/ios/out
+          retention-days: 14
+
+  ios-ui:
+    name: iOS UI (pair, a card, a finger, the agent goes on)
+    if: github.event_name != 'workflow_dispatch' || !inputs.android_only
+    runs-on: xcode-27
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: iOS Ghostty XCFramework
+        uses: ./.github/actions/ios-native
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nsh
+          key: nsh-${{ runner.os }}-${{ hashFiles('client/scripts/fetch-nsh.sh') }}
+      - name: Install NSH and the iOS framework
+        run: client/scripts/fetch-nsh.sh --ios
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen > /dev/null
+          client/scripts/ios-project.sh
+      # The daemon the app pairs with: this commit's, with the terminal (its Sessions need it), as macos-loop.yml
+      # builds it.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache-dependency-path: daemon/go.sum
+      - name: Zig, the terminal engine and the web VT from main's cache
+        uses: ./.github/actions/desktop-release-cache
+        with:
+          lib: darwin_arm64
+          web: "true"
+      - name: Build the daemon
+        env:
+          MEWLA_BUILD_TMPDIR: ${{ runner.temp }}/mewla-build
+        run: |
+          export MEWLA_GHOSTTY_DESKTOP_CACHE="$HOME/.cache/mewla/ghostty-release/darwin_arm64"
+          ./scripts/build-daemon-linux.sh --out-dir "$RUNNER_TEMP/daemon" --targets darwin-arm64 --web-ui build > "$RUNNER_TEMP/daemon-build.log" 2>&1 || {
+            tail -40 "$RUNNER_TEMP/daemon-build.log"; exit 1; }
+          tail -3 "$RUNNER_TEMP/daemon-build.log"
+      # An isolated daemon on loopback (cards on, a stub Claude whose Session replied with the guide's card). The
+      # Simulator shares the Mac's loopback.
+      - name: The daemon and its Session
+        run: |
+          rm -rf "$HOME/ios-ui-rig"
+          link=$(client/scripts/ios-ui-rig.sh up "$RUNNER_TEMP/daemon/mewla-darwin-arm64" "$HOME/ios-ui-rig" 19961)
+          echo "::add-mask::$link"
+          echo "MEWLA_PAIR_LINK=$link" >> "$GITHUB_ENV"
+      - name: Pick a simulator
+        run: |
+          SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in sorted(d.items(), reverse=True) if 'iOS' in k for x in v if x['name'].startswith('iPhone') and 'Duo' not in x['name']))")
+          echo "SIM=$SIM" >> "$GITHUB_ENV"
+      - name: Build the UI tests
+        working-directory: client/ios
+        run: |
+          xcodebuild build-for-testing -project Mewla.xcodeproj -scheme MewlaUITests -destination "id=$SIM" -derivedDataPath build/dd \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= > "$RUNNER_TEMP/ios-ui-build.log" 2>&1 || {
+            grep -E -A3 "error:|Undefined symbols|ld: " "$RUNNER_TEMP/ios-ui-build.log" | head -80
+            tail -5 "$RUNNER_TEMP/ios-ui-build.log"
+            exit 1
+          }
+          tail -3 "$RUNNER_TEMP/ios-ui-build.log"
+      - name: Boot the simulator
+        run: |
+          xcrun simctl boot "$SIM" || true
+          xcrun simctl bootstatus "$SIM" -b
+      - name: UI test (CardFlowUITests)
+        working-directory: client/ios
+        env:
+          TEST_RUNNER_MEWLA_TEST_OUT: ${{ github.workspace }}/client/ios/out-ui
+        run: |
+          mkdir -p out-ui
+          TEST_RUNNER_MEWLA_PAIR_LINK="$MEWLA_PAIR_LINK" xcodebuild test-without-building -project Mewla.xcodeproj -scheme MewlaUITests \
+            -destination "id=$SIM" -derivedDataPath build/dd -resultBundlePath "$RUNNER_TEMP/ios-ui.xcresult" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= > "$RUNNER_TEMP/ios-ui-test.log" 2>&1 || {
+            grep -E ": error:|failed \(" "$RUNNER_TEMP/ios-ui-test.log" | head -40
+            tail -60 "$RUNNER_TEMP/ios-ui-test.log"
+            echo "--- daemon"; tail -30 "$HOME/ios-ui-rig/daemon.log"
+            exit 1
+          }
+          grep -E "Test Case .*(passed|failed)|Executed [0-9]+ test" "$RUNNER_TEMP/ios-ui-test.log" | tail -5
+          # Skipped is not passed: the flow must have run.
+          ! grep -qE "Test Case .* skipped" "$RUNNER_TEMP/ios-ui-test.log" || { echo "the UI test was skipped"; exit 1; }
+      - name: Stop the daemon
+        if: always()
+        run: client/scripts/ios-ui-rig.sh down "$HOME/ios-ui-rig" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mewla-ios-ui
+          path: client/ios/out-ui
           retention-days: 14
 
   upgrade-gate:

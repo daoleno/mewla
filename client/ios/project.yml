@@ -180,3 +180,19 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: $(MEWLA_APP_ID).tests
+  # The card flow as a person does it, against a daemon (client/scripts/ios-ui-rig.sh); its own scheme, so the unit
+  # tests' scheme (Mewla) does not need a daemon. stub-agent.c is the rig's, built by the rig on the Mac.
+  MewlaUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    # XCUIApplication.open(_:) (the pairing link) is iOS 16.4; the app still runs on 16.0.
+    deploymentTarget: "17.0"
+    sources: [{ path: UITests, excludes: ["*.c"] }]
+    dependencies: [{ target: Mewla }]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(MEWLA_APP_ID).uitests
+        TEST_TARGET_NAME: Mewla
+    scheme:
+      testTargets: [MewlaUITests]
