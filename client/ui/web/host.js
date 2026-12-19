@@ -480,7 +480,7 @@ export function cardFramePage(origin) {
     "base-uri 'none'",
   ].join("; ");
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">` +
-    `<style>html,body{margin:0;background:transparent;color-scheme:normal;overflow:hidden}#card{position:relative;width:100%;height:100vh}</style>` +
+    `<style>html,body{margin:0;background:transparent;color-scheme:light dark;overflow:hidden}#card{position:relative;width:100%;height:100vh}</style>` +
     `</head><body><div id="card"></div><script src="${origin}${CARD_FRAME}"></script></body></html>`;
 }
 
@@ -577,7 +577,8 @@ function makeGenuiCard(ctx) {
     frame = document.createElement("iframe");
     frame.setAttribute("sandbox", "allow-scripts");
     frame.setAttribute("title", "Card");
-    frame.style.cssText = "display:block;width:100%;border:0;background:transparent;color-scheme:normal";
+    // The frame and its document take the same color-scheme, or the browser paints an opaque backdrop behind the card.
+    frame.style.cssText = "display:block;width:100%;border:0;background:transparent;color-scheme:light dark";
     frame.style.height = `${CARD_PLACEHOLDER}px`;
     frame.srcdoc = cardFramePage(window.location.origin);
     window.addEventListener("message", onMessage);
