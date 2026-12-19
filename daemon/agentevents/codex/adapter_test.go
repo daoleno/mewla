@@ -2,9 +2,12 @@ package codex
 
 import (
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/BurntSushi/toml"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
 	"github.com/daoleno/mewla/daemon/codextrust"
@@ -239,5 +242,86 @@ func TestHiddenLaunchWrapsCodexBrainHostFreshResumedAndEnvPrefixed(t *testing.T)
 		if err != nil || routedLaunch.Control != "" || routedLaunch.Command != routed {
 			t.Fatalf("routed launch %q was rewritten: %+v %v", routed, routedLaunch, err)
 		}
+	}
+}
+
+// serverOption is the value of the app-server's developer_instructions option
+// in a wrapped launch, read back as Codex reads it (TOML); "" when it has none.
+func serverOption(t *testing.T, command string) string {
+	t.Helper()
+	server, _, _ := strings.Cut(strings.TrimPrefix(command, "set +m; "), " > ")
+	fields, ok := shellquote.Fields(server)
+	if !ok {
+		t.Fatalf("unparsable server command: %s", server)
+	}
+	for i, field := range fields {
+		if field == "-c" && i+1 < len(fields) && strings.HasPrefix(fields[i+1], "developer_instructions=") {
+			var parsed struct {
+				DeveloperInstructions string `toml:"developer_instructions"`
+			}
+			if _, err := toml.Decode(fields[i+1], &parsed); err != nil {
+				t.Fatalf("%s: %v", fields[i+1], err)
+			}
+			return parsed.DeveloperInstructions
+		}
+	}
+	return ""
+}
+
+// A Worker's Codex is told the note on every turn through its thread's
+// developer instructions; the person's own are kept ahead of it, since the
+// option replaces them.
+func TestPrepareLaunchTellsTheAppServerTheNoteKeepingThePersonsOwn(t *testing.T) {
+	dir := t.TempDir()
+	config := filepath.Join(dir, "config.toml")
+	note := `UI cards: "quoted" & <marked>` + "\nsecond line"
+	launch := func(command string) string {
+		t.Helper()
+		got, err := Adapter{ControlDir: "/state/codex-ctl", ConfigPath: config, Note: func() string { return note }}.PrepareLaunch(command)
+		if err != nil {
+			t.Fatal(err)
+		}
+		relaunch, err := Adapter{ControlDir: dir, ConfigPath: config, Note: func() string { return note }}.PrepareRelaunch(strings.Replace(command, "codex", "codex resume 019a-thread", 1), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a, b := serverOption(t, got.Command), serverOption(t, relaunch.Command); a != b && !strings.Contains(command, "developer_instructions") {
+			t.Fatalf("launch and relaunch differ: %q vs %q", a, b)
+		}
+		return serverOption(t, got.Command)
+	}
+	writeConfig := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(config, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got := launch("codex"); got != note {
+		t.Fatalf("no config: %q", got)
+	}
+	writeConfig("developer_instructions = \"Answer in French.\"\n")
+	if got := launch("codex -m gpt-6"); got != "Answer in French.\n\n"+note {
+		t.Fatalf("person's own: %q", got)
+	}
+	writeConfig("developer_instructions = \"top\"\nprofile = \"work\"\n[profiles.work]\ndeveloper_instructions = \"from work\"\n[profiles.home]\ndeveloper_instructions = \"from home\"\n")
+	if got := launch("codex"); got != "from work\n\n"+note {
+		t.Fatalf("active profile: %q", got)
+	}
+	if got := launch("codex -p home"); got != "from home\n\n"+note {
+		t.Fatalf("chosen profile: %q", got)
+	}
+	// What we cannot read, or a launch that sets them itself, gets nothing.
+	writeConfig("developer_instructions = [unclosed\n")
+	if got := launch("codex"); got != "" {
+		t.Fatalf("unreadable config: %q", got)
+	}
+	writeConfig("")
+	if got := launch(`codex -c 'developer_instructions="mine"'`); got != "" {
+		t.Fatalf("launch's own: %q", got)
+	}
+	note = ""
+	if got := launch("codex"); got != "" {
+		t.Fatalf("no note (Labs off): %q", got)
 	}
 }

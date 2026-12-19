@@ -36,7 +36,7 @@ const controlAnswerTimeout = time.Second
 // Worker whose control socket was control, or answers ErrControlBusy while
 // that app-server still runs.
 func (a Adapter) PrepareRelaunch(command, control string) (agentevents.Launch, error) {
-	return a.prepareRelaunch(command, control, "")
+	return a.prepareRelaunch(command, control, a.developerNote(command))
 }
 
 // prepareRelaunch is PrepareRelaunch whose app-server also gets serverExtra.

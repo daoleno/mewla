@@ -152,6 +152,16 @@ func Approval(id string, p Payload) agentevents.Approval {
 	}
 }
 
+// PromptContext is the UserPromptSubmit hook output that adds text to the
+// prompt Claude is about to send, as context beside the person's words.
+func PromptContext(text string) string {
+	raw, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]any{
+		"hookEventName":     "UserPromptSubmit",
+		"additionalContext": text,
+	}})
+	return string(raw)
+}
+
 // DenyPrompt is the PermissionRequest hook output that refuses a prompt nobody
 // is there to answer, so a delegated Worker is told why and moves on instead
 // of waiting at a terminal prompt.

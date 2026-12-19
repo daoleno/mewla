@@ -949,8 +949,10 @@ func (a *controlApp) handleWorkerSpawn(req control.Request) control.Response {
 	if err != nil {
 		return control.ErrorResponse("prompt_failed", err.Error())
 	}
-	// UI cards (Labs): told only while this computer's switch is on.
-	if genui.Enabled(a.stateDir) {
+	// UI cards (Labs): told only while this computer's switch is on. Claude
+	// (its prompt hook) and Codex (its developer instructions) are told on
+	// every turn; another agent only in its first prompt.
+	if genui.Enabled(a.stateDir) && !cardsToldEveryTurn(command) {
 		prompt = strings.TrimSpace(prompt + "\n" + genui.ProtocolLine)
 	}
 
@@ -2796,4 +2798,15 @@ func agentUseFix(service *agentuse.Service, fix string) (agentuse.Status, error)
 		return service.OpenSettingsFor(permission)
 	}
 	return service.Fix(fix)
+}
+
+// cardsToldEveryTurn says whether the agent a command starts is told of UI
+// cards on every turn while Labs is on (agentEventService.cardsContext for
+// Claude, the Codex adapter's Note for Codex), so its first prompt need not.
+func cardsToldEveryTurn(command string) bool {
+	switch work.LaunchProgramProvider(command) {
+	case work.WorkerProviderClaude, work.WorkerProviderCodex:
+		return true
+	}
+	return false
 }

@@ -49,6 +49,7 @@ import (
 	"github.com/daoleno/mewla/daemon/enrollment"
 	"github.com/daoleno/mewla/daemon/friends"
 	"github.com/daoleno/mewla/daemon/gc"
+	"github.com/daoleno/mewla/daemon/genui"
 	"github.com/daoleno/mewla/daemon/grants"
 	"github.com/daoleno/mewla/daemon/iphone"
 	"github.com/daoleno/mewla/daemon/keeper"
@@ -506,6 +507,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	adapters := agentevents.NewRegistry()
 	agentEvents := newAgentEventService(eventHub, w.Workers)
 	agentEvents.stop = ctx.Done()
+	agentEvents.stateDir = stateDir
 	agentEvents.scratchRoot = filepath.Join(statedir.Default(home), "t")
 	if root, err := work.DefaultWorktreeRoot(); err == nil {
 		agentEvents.worktreeRoot = root
@@ -662,7 +664,14 @@ func runDaemon(args []string, stderr io.Writer) error {
 	if err := platform.MkdirPrivate(codexControlDir); err != nil {
 		eventsLogger.Warn("cannot create the Codex control directory, Codex Sessions are followed from their transcript", applog.Err(err), slog.String("path", codexControlDir))
 	} else {
-		adapter := codexadapter.Adapter{ControlDir: codexControlDir, Inline: true, ConfigPath: modelprofiles.DefaultCodexConfigPath(), Mewla: watcher.ExecutablePath()}
+		adapter := codexadapter.Adapter{ControlDir: codexControlDir, Inline: true, ConfigPath: modelprofiles.DefaultCodexConfigPath(), Mewla: watcher.ExecutablePath(),
+			// UI cards (Labs): a Worker's Codex is told on every turn while the switch is on.
+			Note: func() string {
+				if genui.Enabled(stateDir) {
+					return genui.ProtocolLine
+				}
+				return ""
+			}}
 		codexAdapter = &adapter
 		adapters.Register(codexadapter.Provider, adapter)
 		codexFollow = newCodexEvents(ctx, eventHub)

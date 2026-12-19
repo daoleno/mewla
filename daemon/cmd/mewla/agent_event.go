@@ -17,6 +17,7 @@ import (
 	"github.com/daoleno/mewla/daemon/agentevents/claude"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/control"
+	"github.com/daoleno/mewla/daemon/genui"
 	"github.com/daoleno/mewla/daemon/server"
 	"github.com/daoleno/mewla/daemon/shellquote"
 	"github.com/daoleno/mewla/daemon/work"
@@ -40,6 +41,10 @@ type agentEventService struct {
 	now       func() time.Time
 	pruneMu   sync.Mutex
 	prunedAt  time.Time
+
+	// stateDir holds the computer's settings; its Labs switch for UI cards
+	// decides whether each prompt a Worker is sent says cards exist.
+	stateDir string
 
 	// gate connects the permission path to Brain; see permission_gate.go.
 	gate permissionGate
@@ -122,7 +127,26 @@ func (s *agentEventService) handleClaude(ctx context.Context, req control.AgentE
 	for _, event := range claude.Map(workerID, payload, now) {
 		s.hub.Publish(event)
 	}
+	if payload.HookEvent == "UserPromptSubmit" {
+		return control.Response{OK: true, HookOutput: s.cardsContext(workerID)}
+	}
 	return control.Response{OK: true}
+}
+
+// cardsContext is what a Worker's prompt carries of UI cards: the protocol
+// line on every turn while the computer's Labs switch is on, so a follow-up
+// turn knows of cards as the first one does; nothing while it is off, and
+// nothing for a hidden Worker (Brain's host), which never drew a card.
+func (s *agentEventService) cardsContext(workerID string) string {
+	if s.stateDir == "" || !genui.Enabled(s.stateDir) {
+		return ""
+	}
+	for _, w := range s.workers() {
+		if w != nil && w.ID == workerID && w.Hidden {
+			return ""
+		}
+	}
+	return claude.PromptContext(genui.ProtocolLine)
 }
 
 // rebind restores a Worker's binding from any hook that names its transcript.

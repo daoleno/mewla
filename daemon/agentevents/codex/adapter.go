@@ -1,10 +1,12 @@
 package codex
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"runtime"
 	"strings"
 
+	"github.com/BurntSushi/toml"
 	"github.com/google/uuid"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
@@ -25,6 +27,10 @@ type Adapter struct {
 	// `codex-server-wait` before the TUI, so the TUI never connects to an
 	// app-server that is not listening yet. Empty leaves the wait out.
 	Mewla string
+	// Note, when set, is a line a Worker's Codex is told on every turn: its
+	// app-server adds it to the thread's developer instructions at launch
+	// (developerNote). Empty, or nil, adds nothing.
+	Note func() string
 }
 
 // Descriptor declares Codex's capabilities: the app-server is a typed
@@ -68,7 +74,7 @@ func (a Adapter) PrepareLaunch(command string) (agentevents.Launch, error) {
 	// carries the launch's folder trust; the attached TUI shows no trust screen.
 	// It also starts the MCP servers, so the tools Mewla adds to the launch
 	// (mewla_chrome, mewla_computer) are forwarded too.
-	server := program + " app-server --listen unix://" + shellquote.Word(socket) + codextrust.Forwarded(rest) + forwardedMCP(rest)
+	server := program + " app-server --listen unix://" + shellquote.Word(socket) + codextrust.Forwarded(rest) + forwardedMCP(rest) + a.developerNote(rest)
 	log, pid := ControlLogPath(socket), ControlPidPath(socket)
 	wrapped := server + " > " + shellquote.Word(log) + " 2>&1 & echo $! > " + shellquote.Word(pid) + "; "
 	// `codex --remote` tries to connect once and exits 1 if the app-server
@@ -259,6 +265,68 @@ func forwardedMCP(tuiArgs string) string {
 		}
 	}
 	return out.String()
+}
+
+// developerNote is the app-server option that adds a.Note to the developer
+// instructions of every thread it runs, which Codex sends on every turn. A
+// --config developer_instructions replaces the person's own (their config, or
+// its active profile's), so theirs is kept ahead of the note. A launch that
+// sets them itself, or a config that cannot be read, gets nothing: what it
+// means is not ours to guess.
+func (a Adapter) developerNote(args string) string {
+	if a.Note == nil {
+		return ""
+	}
+	note := strings.TrimSpace(a.Note())
+	if note == "" {
+		return ""
+	}
+	fields, ok := shellquote.Fields(args)
+	if !ok {
+		return ""
+	}
+	profile := ""
+	for i, field := range fields {
+		value := ""
+		switch {
+		case (field == "-c" || field == "--config") && i+1 < len(fields):
+			value = fields[i+1]
+		case strings.HasPrefix(field, "--config="):
+			value = strings.TrimPrefix(field, "--config=")
+		case (field == "-p" || field == "--profile") && i+1 < len(fields):
+			profile = fields[i+1]
+		case strings.HasPrefix(field, "--profile="):
+			profile = strings.TrimPrefix(field, "--profile=")
+		}
+		if strings.HasPrefix(strings.TrimSpace(value), "developer_instructions") {
+			return ""
+		}
+	}
+	var config struct {
+		Profile               string `toml:"profile"`
+		DeveloperInstructions string `toml:"developer_instructions"`
+		Profiles              map[string]struct {
+			DeveloperInstructions string `toml:"developer_instructions"`
+		} `toml:"profiles"`
+	}
+	if raw := ReadConfig(a.ConfigPath); len(raw) > 0 {
+		if _, err := toml.Decode(string(raw), &config); err != nil {
+			return ""
+		}
+	}
+	if profile == "" {
+		profile = config.Profile
+	}
+	own := config.DeveloperInstructions
+	if chosen, ok := config.Profiles[profile]; ok && chosen.DeveloperInstructions != "" {
+		own = chosen.DeveloperInstructions
+	}
+	if own = strings.TrimSpace(own); own != "" {
+		note = own + "\n\n" + note
+	}
+	// A JSON string is a TOML basic string: the same quotes and escapes.
+	quoted, _ := json.Marshal(note)
+	return " -c " + shellquote.Word("developer_instructions="+string(quoted))
 }
 
 // ControlPidPath is where the launch wrapper records the app-server's pid.

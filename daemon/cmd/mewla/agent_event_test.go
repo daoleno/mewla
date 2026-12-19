@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	claudeadapter "github.com/daoleno/mewla/daemon/agentevents/claude"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/control"
+	"github.com/daoleno/mewla/daemon/genui"
 	"github.com/daoleno/mewla/daemon/work"
 )
 
@@ -286,5 +288,61 @@ func TestClaudeHookOnWindowsIsExecForm(t *testing.T) {
 	}
 	if unix := claudeHook("linux", "/bin/mewla", "/state"); unix.Args != nil || unix.Command != claudeHookCommand("/bin/mewla", "/state") {
 		t.Fatalf("linux hook = %+v", unix)
+	}
+}
+
+// Every prompt a Worker's Claude sends carries the cards line while Labs is on,
+// so a follow-up turn knows of cards as the first does; none while it is off,
+// none for Brain's hidden host, none for a Claude Mewla did not launch.
+func TestEveryPromptSaysCardsExistWhileLabsIsOn(t *testing.T) {
+	stateDir := t.TempDir()
+	s, hub := newTestAgentEvents(
+		&classifier.Worker{ID: "%4", Command: "claude --session-id s-1"},
+		&classifier.Worker{ID: "%7", Command: "claude --session-id s-7", Hidden: true},
+	)
+	s.stateDir = stateDir
+	prompt := func(workerID, session, id string) string {
+		resp := s.Handle(context.Background(), hook("claude", workerID, `{"hook_event_name":"UserPromptSubmit","session_id":"`+session+`","prompt_id":"`+id+`","prompt":"again"}`))
+		if !resp.OK {
+			t.Fatalf("hook refused: %+v", resp)
+		}
+		return resp.HookOutput
+	}
+	if got := prompt("%4", "s-1", "p-1"); got != "" {
+		t.Fatalf("Labs off: hook output = %q", got)
+	}
+	if err := genui.SetEnabled(stateDir, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"p-2", "p-3"} {
+		got := prompt("%4", "s-1", id)
+		var out struct {
+			HookSpecificOutput struct {
+				HookEventName     string `json:"hookEventName"`
+				AdditionalContext string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		if err := json.Unmarshal([]byte(got), &out); err != nil {
+			t.Fatalf("%s: %q: %v", id, got, err)
+		}
+		if out.HookSpecificOutput.HookEventName != "UserPromptSubmit" || out.HookSpecificOutput.AdditionalContext != genui.ProtocolLine {
+			t.Fatalf("%s: hook output = %q", id, got)
+		}
+		// The turn is still followed: adding context does not cost the events.
+		if state, ok := hub.State("%4"); !ok || state.Current == nil || state.Current.ID != id {
+			t.Fatalf("%s: turn not followed: %+v", id, state)
+		}
+	}
+	if got := prompt("%7", "s-7", "p-1"); got != "" {
+		t.Fatalf("hidden Worker: hook output = %q", got)
+	}
+	if got := prompt("", "stranger", "p-1"); got != "" {
+		t.Fatalf("a Claude Mewla did not launch: hook output = %q", got)
+	}
+	if err := genui.SetEnabled(stateDir, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := prompt("%4", "s-1", "p-4"); got != "" {
+		t.Fatalf("Labs turned off: hook output = %q", got)
 	}
 }
