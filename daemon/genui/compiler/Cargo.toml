@@ -1,0 +1,22 @@
+[package]
+name = "mewla-genui-compiler"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+nsh-bundler = { version = "=0.10.1", default-features = false }
+nsh-base = { version = "=0.10.1", default-features = false, features = ["plot"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Its own workspace: not a member of anything above it.
+[workspace]

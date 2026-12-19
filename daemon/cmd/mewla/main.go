@@ -264,6 +264,8 @@ func run(args []string, stderr io.Writer) error {
 			return runFriendsCommand(args[1:], stderr)
 		case "mail":
 			return runMailCommand(args[1:], stderr)
+		case "ui":
+			return runUICommand(args[1:], stderr)
 		case "providers":
 			return runProvidersCommand(args[1:], stderr)
 		case "devices":

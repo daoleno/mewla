@@ -1,0 +1,248 @@
+// Package genui builds an agent's UI card: a small TSX module an agent writes in a ```mewla-ui block of its reply
+// (guide.md is what agents read, `mewla ui --help`). The computer checks and compiles it here; the app runs the
+// bundle in an NSH engine of its own inside the chat row (client/ui/chat/genui), where it may reach nothing but the
+// app's `genui.*` functions: its height, the person's presses (sent to the agent as their message) and its own state.
+package genui
+
+import (
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+)
+
+// Language is the fence of a card in a reply: ```mewla-ui.
+const Language = "mewla-ui"
+
+// MaxSource is the most a card's module may be: a card, not an app.
+const MaxSource = 32 << 10
+
+// The modules a card may import. `nsh:rt` is the compiler's own.
+var allowedImports = map[string]bool{
+	"nsh":           true,
+	"nsh/base":      true,
+	"nsh/base/plot": true,
+	"mewla/card":    true,
+	"nsh:rt":        true,
+}
+
+// Names of `nsh` a card has no use for and may not import: what reaches the app around it, the network, files,
+// other windows and views of the host's.
+var refusedNames = map[string]bool{
+	"host": true, "nativeComponent": true, "fetch": true, "WebSocket": true, "Storage": true, "storage": true,
+	"openUrl": true, "Linking": true, "Clipboard": true, "clipboard": true, "WebView": true, "Window": true,
+	"Application": true, "Notifications": true, "share": true, "Share": true,
+}
+
+//go:embed setup.js
+var setupJS string
+
+//go:embed shell.tsx
+var shellTSX string
+
+// Card is a built card: the bundle the app runs and its digest (the app keeps a card's bundle by it).
+type Card struct {
+	Bundle string `json:"bundle"`
+	Digest string `json:"digest"`
+	Title  string `json:"title,omitempty"`
+}
+
+// Problem is why a card was refused, worded for the agent that wrote it.
+type Problem struct{ Message string }
+
+func (p *Problem) Error() string { return p.Message }
+
+var (
+	shellOnce sync.Once
+	shellJS   string
+	shellErr  error
+
+	builtMu sync.Mutex
+	built   = map[string]Card{}
+)
+
+func shell() (string, error) {
+	shellOnce.Do(func() {
+		code, err := compileModule("shell.tsx", shellTSX)
+		if err != nil {
+			shellErr = fmt.Errorf("genui shell: %w", err)
+			return
+		}
+		// Its compiled helpers and templates under names of their own: a card's are `_$…` and `__nsh_ht…` too.
+		code = strings.ReplaceAll(code, "_$", "_$mewla_")
+		code = strings.ReplaceAll(code, "__nsh_ht", "__mewla_ht")
+		shellJS = code
+	})
+	return shellJS, shellErr
+}
+
+var (
+	importLine  = regexp.MustCompile(`(?m)^import\s+(.*?)\s+from\s+"([^"]+)";?\s*$`)
+	bareImport  = regexp.MustCompile(`(?m)^import\s+"([^"]+)";?\s*$`)
+	dynImport   = regexp.MustCompile(`\bimport\s*\(`)
+	defaultFn   = regexp.MustCompile(`(?m)^export default (async )?function(\*?)\s+([A-Za-z_$][\w$]*)\s*\(`)
+	defaultAny  = regexp.MustCompile(`(?m)^export default `)
+	namedExport = regexp.MustCompile(`(?m)^export (const|let|var|function|class|async function) `)
+	exportList  = regexp.MustCompile(`(?m)^export \{[^}]*\};?\s*$`)
+)
+
+// Title is a card's name for the person: its first line when that is a `//` comment, else "".
+func Title(source string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(source), "\n")
+	line = strings.TrimSpace(line)
+	if !strings.HasPrefix(line, "//") {
+		return ""
+	}
+	title := strings.TrimSpace(strings.TrimPrefix(line, "//"))
+	if len(title) > 80 {
+		title = title[:80]
+	}
+	return title
+}
+
+// Build checks and compiles a card's module into the bundle the app runs. A card it refuses comes back as a
+// *Problem or a *CompileError, whose text the agent can act on.
+func Build(source string) (Card, error) {
+	source = strings.TrimSpace(source)
+	sum := sha256.Sum256([]byte(source))
+	digest := hex.EncodeToString(sum[:16])
+	builtMu.Lock()
+	if card, ok := built[digest]; ok {
+		builtMu.Unlock()
+		return card, nil
+	}
+	builtMu.Unlock()
+	if source == "" {
+		return Card{}, &Problem{"the card is empty: write a TSX module whose default export is the card's component"}
+	}
+	if len(source) > MaxSource {
+		return Card{}, &Problem{fmt.Sprintf("the card is %d KB; a card may be %d KB at most", len(source)>>10, MaxSource>>10)}
+	}
+	code, err := compileModule("Card.tsx", source)
+	if err != nil {
+		return Card{}, err
+	}
+	code, err = link(code)
+	if err != nil {
+		return Card{}, err
+	}
+	frame, err := shell()
+	if err != nil {
+		return Card{}, err
+	}
+	card := Card{Bundle: setupJS + frame + "\n" + code, Digest: digest, Title: Title(source)}
+	builtMu.Lock()
+	if len(built) > 256 {
+		built = map[string]Card{}
+	}
+	built[digest] = card
+	builtMu.Unlock()
+	return card, nil
+}
+
+// link checks a compiled card's imports and exports and joins it to the frame: `mewla/card` is the frame's object,
+// and the default export is mounted.
+func link(code string) (string, error) {
+	if m := bareImport.FindStringSubmatch(code); m != nil {
+		return "", &Problem{fmt.Sprintf("the card imports %q: a card may import only nsh, nsh/base, nsh/base/plot and mewla/card", m[1])}
+	}
+	if dynImport.MatchString(code) {
+		return "", &Problem{"the card loads a module with import(): a card is one module, importing only nsh, nsh/base, nsh/base/plot and mewla/card"}
+	}
+	var refused []string
+	var failure error
+	code = importLine.ReplaceAllStringFunc(code, func(line string) string {
+		m := importLine.FindStringSubmatch(line)
+		clause, from := m[1], m[2]
+		if !allowedImports[from] {
+			failure = &Problem{fmt.Sprintf("the card imports %q: a card may import only nsh, nsh/base, nsh/base/plot and mewla/card", from)}
+			return line
+		}
+		if from == "nsh" || from == "nsh/base" {
+			for _, name := range importedNames(clause) {
+				if refusedNames[name] {
+					refused = append(refused, name)
+				}
+			}
+		}
+		if from != "mewla/card" {
+			return line
+		}
+		clause = strings.TrimSpace(clause)
+		if strings.HasPrefix(clause, "* as ") {
+			return "const " + strings.TrimSpace(strings.TrimPrefix(clause, "* as ")) + " = __mewlaCard;"
+		}
+		if !strings.HasPrefix(clause, "{") {
+			failure = &Problem{`mewla/card has no default export: import { send, state, answered, Action } from "mewla/card"`}
+			return line
+		}
+		inner := strings.TrimSuffix(strings.TrimPrefix(clause, "{"), "}")
+		var parts []string
+		for _, spec := range strings.Split(inner, ",") {
+			spec = strings.TrimSpace(spec)
+			if spec == "" {
+				continue
+			}
+			name, alias, aliased := strings.Cut(spec, " as ")
+			name = strings.TrimSpace(name)
+			if name != "send" && name != "state" && name != "answered" && name != "Action" && name != "Slider" {
+				failure = &Problem{fmt.Sprintf("mewla/card has no %q: it gives send, state, answered, Action and Slider", name)}
+				return line
+			}
+			if aliased {
+				parts = append(parts, name+": "+strings.TrimSpace(alias))
+			} else {
+				parts = append(parts, name)
+			}
+		}
+		return "const { " + strings.Join(parts, ", ") + " } = __mewlaCard;"
+	})
+	if failure != nil {
+		return "", failure
+	}
+	if len(refused) > 0 {
+		sort.Strings(refused)
+		return "", &Problem{fmt.Sprintf("the card imports %s from nsh: a card reaches nothing outside itself; send the person's choice to the agent with send() from mewla/card", strings.Join(refused, ", "))}
+	}
+	mounted := ""
+	switch {
+	case defaultFn.MatchString(code):
+		m := defaultFn.FindStringSubmatch(code)
+		mounted = m[3]
+		code = defaultFn.ReplaceAllString(code, "${1}function${2} ${3}(")
+	case len(defaultAny.FindAllStringIndex(code, -1)) == 1:
+		mounted = "__mewla_default"
+		code = defaultAny.ReplaceAllString(code, "const __mewla_default = ")
+	default:
+		return "", &Problem{"the card has no default export: export default function Card() { … }"}
+	}
+	code = namedExport.ReplaceAllString(code, "$1 ")
+	code = exportList.ReplaceAllString(code, "")
+	return code + ";\n__mewlaMount(" + mounted + ");\n", nil
+}
+
+// importedNames are the bindings an import clause takes from its module ("{ a, b as c }" names a and b).
+func importedNames(clause string) []string {
+	start, end := strings.Index(clause, "{"), strings.LastIndex(clause, "}")
+	if start < 0 || end < start {
+		return nil
+	}
+	var names []string
+	for _, spec := range strings.Split(clause[start+1:end], ",") {
+		name, _, _ := strings.Cut(strings.TrimSpace(spec), " as ")
+		name = strings.TrimPrefix(strings.TrimSpace(name), "type ")
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// Guide is what agents read about cards (`mewla ui --help`).
+//
+//go:embed guide.md
+var Guide string
