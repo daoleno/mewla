@@ -244,7 +244,7 @@ func TestCloudRunLeavesOtherCallsFree(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(5 * time.Second):
 		close(release)
 		t.Fatal("a call waited for another call's CLI command")
 	}

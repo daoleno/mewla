@@ -405,6 +405,8 @@ func (m *Manager) runCloud(parent context.Context, q Request) (Response, error) 
 	defer cancel()
 	m.mu.Lock()
 	id, tool, argv, env, err := m.planCloudRun(ctx, q)
+	// Planning may have synced profiles: the list shows them even if it failed.
+	m.cacheListLocked()
 	m.mu.Unlock()
 	if err != nil {
 		return Response{}, err
