@@ -13,6 +13,18 @@
         "kind": "open",
         "target": "computer"
       }
+    },
+    {
+      "id": "0.4.93-email-sign-in",
+      "title": "Sign in with email",
+      "line": "Choose Continue with email and enter the six-digit code we send you.",
+      "media": {
+        "scene": "sign-in-ways"
+      },
+      "try": {
+        "kind": "open",
+        "target": "computer"
+      }
     }
   ],
   "fixes": [

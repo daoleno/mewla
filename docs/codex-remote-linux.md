@@ -30,8 +30,8 @@ curl -fsSL https://mewla.ai/install.sh | sh -s -- --remote
 After installing it runs `mewla setup remote`:
 
 1. **Sign in:** it prints an address and a code. Open the address on your
-   phone and sign in with Google, Apple or GitHub. The machine gets an HTTPS
-   address that works from any network; no port is opened on it.
+   phone and sign in with Google, Apple, GitHub or email. The machine gets an
+   HTTPS address that works from any network without opening a port.
 2. **Run in the background:** it installs a systemd user service that
    restarts after any failure. Without a service manager (a container), it
    starts Mewla detached and says it will not survive a restart.

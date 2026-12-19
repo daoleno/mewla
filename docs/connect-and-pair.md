@@ -188,7 +188,7 @@ the key stays trusted until you revoke it here.
 
 ```sh
 mewla login                  # sign in at the page and code it shows
-mewla login -email you@example.com   # or a code by email, typed here (when email is on)
+mewla login -email you@example.com   # type the code from your email here
 mewla pair                   # the phone QR now uses remote access
 mewla login -name studio     # rename: https://studio-c0ffee.m.mewla.ai
 mewla logout                 # turn remote access off
