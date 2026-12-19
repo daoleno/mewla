@@ -2,6 +2,8 @@ package genui
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -124,5 +126,25 @@ func TestReadable(t *testing.T) {
 	}
 	if got := Readable("plain"); got != "plain" {
 		t.Fatalf("plain: %q", got)
+	}
+}
+
+// Cards are a Labs feature: off on a computer that never turned them on, or whose setting cannot be read.
+func TestCardsAreOffByDefault(t *testing.T) {
+	dir := t.TempDir()
+	if Enabled(dir) {
+		t.Fatal("cards on without a setting")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "genui.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if Enabled(dir) {
+		t.Fatal("cards on from an unreadable setting")
+	}
+	if err := SetEnabled(dir, true); err != nil || !Enabled(dir) {
+		t.Fatalf("turned on: %v", err)
+	}
+	if err := SetEnabled(dir, false); err != nil || Enabled(dir) {
+		t.Fatalf("turned off: %v", err)
 	}
 }

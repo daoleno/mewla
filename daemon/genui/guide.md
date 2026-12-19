@@ -2,7 +2,7 @@ UI cards: show the person something to use, not only to read
 
 When a reply is easier to use than to read (a calculator, a choice, a chart to explore, a small diagram or
 animation), put a card in it: one TSX module in a ```mewla-ui block. Mewla compiles it on the computer and the app
-draws it with native views right in the chat, on the phone, the Mac and the web. The person's press on it reaches you
+draws it with native views right in the chat, on the phone and the Mac (a browser shows its title). The person's press on it reaches you
 as their next message. Write the reply's sentence first (older apps show only the text), then the block.
 
 THE MODULE
@@ -14,10 +14,17 @@ THE MODULE
 - It reaches nothing outside itself: no network, no files, no host. Do the work in your turn; put data in the module.
 - Check it before you send it: save it to a file and run `mewla ui check FILE` (the errors are the compiler's).
 
+WHAT SURVIVES: state(), NOT signal()
+- The card is built again each time it is shown: the chat opened again, scrolled back to, the app restarted.
+  Everything in a signal() starts over then.
+- Keep in state("key", initial) everything the person would expect to find as they left it: a choice, a slider, a
+  step they reached, a tab, typed text. Use signal() only for what may start over: an animation's frame, a hover.
+
 MEWLA/CARD
 - send(label, context): the person's answer. `label` is what their message says ("Book 7:30"), `context` the values
   you need (an object). Use it for a decision, not for every tap: local changes stay in the card.
-- state(key, initial): a signal kept on this device (it survives a restart). Use it for what the person sets.
+- state(key, initial): a signal kept on this device (it survives a reopening and a restart). Use it for anything
+  the person sets or reaches (see WHAT SURVIVES).
 - answered(): what the person already sent from this card ({label, context}) or null: show the card done.
 - <Action onPress={…}>Label</Action>: a button in Mewla's look. kind="secondary" for the lesser ones, selected for
   the chosen one, disabled. (nsh/base's Button draws nothing of its own: use Action.)
@@ -76,11 +83,13 @@ export default function Card() {
 ```mewla-ui
 // Moon phase
 import { Canvas, signal, Text, View } from "nsh";
-import { Slider } from "mewla/card";
+import { Slider, state } from "mewla/card";
 
 export default function Card() {
-  const day = signal(0);
-  const timer = setInterval(() => day.update((d) => (d + 0.25) % 29.5), 50);
+  const picked = state<number | null>("day", null); // the day the person chose: found again on reopening
+  const shown = signal(0); // the animation's own day: it may start over
+  setInterval(() => { if (picked() === null) shown.update((d) => (d + 0.25) % 29.5); }, 50);
+  const day = () => picked() ?? shown();
   return (
     <View class="gap-2">
       <Canvas style={{ height: 160 }} draw={(cx, size) => {
@@ -88,7 +97,7 @@ export default function Card() {
         cx.fillStyle = "#1d2433"; cx.beginPath(); cx.arc(x, y, r, 0, 2 * Math.PI); cx.fill();
         cx.fillStyle = "#f2e9c9"; cx.beginPath(); cx.ellipse(x, y, Math.abs(k) * r, r, 0, 0, 2 * Math.PI); cx.fill();
       }} />
-      <Slider min={0} max={29.5} step={0.5} value={day()} onChange={(e) => { clearInterval(timer); day.set(e.value as number); }} />
+      <Slider min={0} max={29.5} step={0.5} value={day()} onChange={(e) => picked.set(e.value as number)} />
       <Text class="text-caption text-muted-foreground">{`Day ${Math.round(day())} of 29.5`}</Text>
     </View>
   );
