@@ -338,7 +338,8 @@ func TestCodexLateAttachKeepsTheNewThreadsVisibleReply(t *testing.T) {
 			var shown map[string]string
 			if seen {
 				for wait := time.Now().Add(3 * time.Second); time.Now().Before(wait); time.Sleep(20 * time.Millisecond) {
-					if shown = liveTexts(live, worker); len(shown) > 0 {
+					// The row appears at item/started with no text; the delta fills it.
+					if shown = liveTexts(live, worker); shown["codex:turn-new/msg_new"] != "" {
 						break
 					}
 				}
