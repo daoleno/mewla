@@ -47,6 +47,7 @@ mod secure;
 #[cfg(target_os = "macos")]
 mod share;
 mod terminal;
+mod genui;
 #[cfg(target_os = "macos")]
 mod text_heal;
 
@@ -83,7 +84,8 @@ fn main() -> std::process::ExitCode {
     // runner reaches the parts through link-time gates so `nsh package` can drop unused ones; this host links them all.
     nsh_platform_macos::set_ui_sets(vec![nsh_base::registry()]);
     // The terminal's native view (`mewla.terminal`, terminal/), as client/ios and client/android register theirs.
-    nsh_platform_macos::set_components(terminal::register);
+    // Agents' UI cards (`mewla.genuiCard`, genui.rs): each in an engine of its own.
+    nsh_platform_macos::set_components(register_components);
     let (dir, mut options) = setup();
     // One app per installation: a second start of this very executable (a script running the app again, `open -n`)
     // leaves the one that runs and ends. One that runs a moved or deleted copy is not this installation: it hands over
@@ -166,6 +168,12 @@ fn main() -> std::process::ExitCode {
     let code = run_app(AppSource::Bundle(launch.bundle), options);
     daemon::stop(child);
     code
+}
+
+#[cfg(target_os = "macos")]
+fn register_components(components: &nsh_platform_macos::Components) {
+    terminal::register(components);
+    genui::register(components);
 }
 
 #[cfg(target_os = "macos")]

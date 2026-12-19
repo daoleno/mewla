@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
     network = com.daoleno.mewla.link.NetworkWatch(this, nsh).also { it.start() }
     nsh.registerComponent("mewla.qrScanner") { events -> QrScanner(this, events) }
     nsh.registerComponent("mewla.terminal") { events -> TerminalComponent(this, events) }
+    nsh.registerComponent("mewla.genuiCard") { events -> com.daoleno.mewla.genui.GenuiCard(this, events) }
     // Off the main thread: NSH delivers host calls there, and a Keystore decrypt behind a busy or just-thawed main
     // thread held a reconnect for the host call's 30 s limit (owner 12-11 19:53, `secure.get timed out`).
     nsh.handle("secure.get") { data, reply -> offMain(reply) { secure.get(key(data)) } }
