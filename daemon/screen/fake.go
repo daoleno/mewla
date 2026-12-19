@@ -43,7 +43,9 @@ type FakeBackend struct {
 	// AfterPointer, when set, runs after each pointer event with how many have
 	// been seen, outside the lock: a test's way to have the person act mid-action.
 	AfterPointer func(seen int)
-	input        [inputKinds]time.Time
+	// afterFrame (SetAfterFrame) runs after each frame the capture is given.
+	afterFrame func(seq uint64)
+	input      [inputKinds]time.Time
 	// AppEventsSeen makes keys and clicks sent to one app count as input
 	// too, as a Mac might.
 	AppEventsSeen bool
@@ -299,6 +301,24 @@ func (f *FakeBackend) Start(context.Context) (Session, error) {
 	return &fakeSession{backend: f, image: image.NewRGBA(image.Rect(0, 0, f.Width, f.Height)), sleeps: f.sleeps}, nil
 }
 
+// SetAfterFrame runs hook after each frame the capture is given, with its
+// sequence, outside the lock (nil stops it): a test's way to change the screen
+// once the agent has seen a change, instead of after a guessed time. The
+// capture runs all along, so it is set under the lock.
+func (f *FakeBackend) SetAfterFrame(hook func(seq uint64)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.afterFrame = hook
+}
+
+// Version is the scene's change count: a frame whose sequence is past it
+// shows every change made so far.
+func (f *FakeBackend) Version() uint64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.version
+}
+
 // bump marks a change; callers hold f.mu.
 func (f *FakeBackend) bump() {
 	f.version++
@@ -323,7 +343,11 @@ func (s *fakeSession) Frame(ctx context.Context, after uint64) (Frame, error) {
 		if f.version+1 > after {
 			s.draw()
 			frame := Frame{Seq: f.version + 1, Image: s.image, At: time.Now()}
+			hook := f.afterFrame
 			f.mu.Unlock()
+			if hook != nil {
+				hook(frame.Seq)
+			}
 			return frame, nil
 		}
 		wait := f.changed

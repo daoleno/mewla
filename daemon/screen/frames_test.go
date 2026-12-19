@@ -8,6 +8,8 @@ import (
 	"image/color"
 	"image/jpeg"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -246,23 +248,34 @@ func TestAStopWhileAClickSettlesIsTold(t *testing.T) {
 }
 
 // The pointer is drawn where the click took it at once, the page under it later (the agent screen's
-// server draws the pointer into the picture): the answer waits for the page.
+// server draws the pointer into the picture): the answer waits for the page. The page draws once the
+// agent has seen the click's pointer-only frame, not after a guessed sleep (a loaded runner slept the
+// 80 ms past the 100 ms a pointer-only change waits). pointerQuiet is long here, as realSettle makes
+// agentSettle, so the test holds the order, never the runner's speed.
 func TestAClickAnswersWithThePageNotJustThePointer(t *testing.T) {
 	realSettle(t)
+	saved := pointerQuiet
+	pointerQuiet = 3 * time.Second
+	t.Cleanup(func() { pointerQuiet = saved })
 	s, backend, _ := newAgentService(t)
 	act(t, s, "%1", AgentAction{Action: "screenshot"})
 	far := image.Pt(900, 600)
+	var clicked atomic.Uint64
+	var painted sync.Once
 	backend.AfterPointer = func(n int) {
 		pointers, _ := backend.Snapshot()
 		if pointers[len(pointers)-1].Buttons&1 != 0 {
-			go func() {
-				time.Sleep(80 * time.Millisecond)
-				backend.Paint(targetAt(far), paintBlue)
-			}()
+			clicked.Store(backend.Version())
 		}
 	}
+	backend.SetAfterFrame(func(seq uint64) {
+		if v := clicked.Load(); v != 0 && seq > v {
+			painted.Do(func() { go backend.Paint(targetAt(far), paintBlue) })
+		}
+	})
 	result := act(t, s, "%1", AgentAction{Action: "left_click", Coordinate: []int{200, 200}})
 	backend.AfterPointer = nil
+	backend.SetAfterFrame(nil)
 	img, err := jpeg.Decode(bytes.NewReader(result.Image))
 	if err != nil {
 		t.Fatal(err)
