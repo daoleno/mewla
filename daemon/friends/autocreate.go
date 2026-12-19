@@ -25,6 +25,9 @@ const (
 	// and how many.
 	creatorWorks    = 7 * 24 * time.Hour
 	creatorWorksMax = 25
+	// creatorInterrupted is how many sittings in a row a stopping daemon (a
+	// restart or an update) may cut short and have run again.
+	creatorInterrupted = 2
 )
 
 func (a *Auto) every() time.Duration {
@@ -136,7 +139,8 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 	dir := filepath.Join(store.piecesDir(), id)
 	// Marked before it starts: a sitting that fails waits for the next day
 	// like one that made nothing, so a failing model never costs more.
-	ledger.LastSittingAt = now
+	previous, interrupted := ledger.LastSittingAt, ledger.Interrupted
+	ledger.LastSittingAt, ledger.Interrupted = now, 0
 	sitCtx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	session, err := studio.Create(sitCtx, in, dir)
 	cancel()
@@ -147,6 +151,11 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 	}
 	if err != nil {
 		_ = os.RemoveAll(dir)
+		if ctx.Err() != nil && interrupted < creatorInterrupted {
+			// The daemon stopped mid-sitting: nothing was decided, so it
+			// sits again once it is back, a bounded number of times.
+			ledger.LastSittingAt, ledger.Interrupted = previous, interrupted+1
+		}
 		return err
 	}
 	entry := AutoEntry{At: now, WorkID: "piece:" + id, Outcome: session.Outcome, Why: session.Why}

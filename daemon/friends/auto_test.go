@@ -455,3 +455,37 @@ func TestPublicProjectsStayOutOfWhatTheStudioHoldsPrivate(t *testing.T) {
 		t.Fatalf("names the privacy check holds a post to:\n%s", seen)
 	}
 }
+
+func TestASittingCutShortByARestartRunsAgainThatNight(t *testing.T) {
+	f, model := newCreatorFixture(t, true)
+	stopping := func() error {
+		ctx, stop := context.WithCancel(context.Background())
+		f.auto.Critic = func(context.Context, string, string, string, []string) (json.RawMessage, error) {
+			stop() // the daemon stops while the critic thinks
+			return nil, ctx.Err()
+		}
+		return f.auto.Pass(ctx)
+	}
+	_ = stopping()
+	if posts := f.myPosts(t); len(posts) != 0 || model.count(&model.ideaAsks) != 1 {
+		t.Fatalf("posts = %+v, ideas = %d", posts, model.ideaAsks)
+	}
+	// Back up later that night: it sits again and posts.
+	f.auto.Critic = model.ask
+	f.advance(30 * time.Minute)
+	f.pass(t)
+	if posts := f.myPosts(t); len(posts) != 1 || model.count(&model.ideaAsks) != 2 {
+		t.Fatalf("after the restart: posts = %+v, ideas = %d", posts, model.ideaAsks)
+	}
+	// A daemon that keeps stopping costs at most two extra sittings a night.
+	f.advance(25 * time.Hour)
+	for i := 0; i < 3; i++ {
+		_ = stopping()
+		f.advance(30 * time.Minute)
+	}
+	f.auto.Critic = model.ask
+	f.pass(t)
+	if got := model.count(&model.ideaAsks); got != 5 {
+		t.Fatalf("idea asks = %d, want 5 (2 + 3 interrupted, none after)", got)
+	}
+}

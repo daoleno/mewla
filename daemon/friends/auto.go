@@ -87,10 +87,12 @@ type autoLedger struct {
 	LastPostAt time.Time `json:"last_post_at,omitempty"`
 	// LastSittingAt is when the creator last sat down to make something;
 	// IdentityAt when it last wrote or revised its creator file.
-	LastSittingAt time.Time     `json:"last_sitting_at,omitempty"`
-	IdentityAt    time.Time     `json:"identity_at,omitempty"`
-	Waiting       []autoWaiting `json:"waiting,omitempty"`
-	Log           []AutoEntry   `json:"log,omitempty"`
+	LastSittingAt time.Time `json:"last_sitting_at,omitempty"`
+	IdentityAt    time.Time `json:"identity_at,omitempty"`
+	// Interrupted counts the sittings in a row a stopping daemon cut short.
+	Interrupted int           `json:"interrupted,omitempty"`
+	Waiting     []autoWaiting `json:"waiting,omitempty"`
+	Log         []AutoEntry   `json:"log,omitempty"`
 }
 
 func (s *Store) autoPath() string { return filepath.Join(s.Dir, "auto.json") }
