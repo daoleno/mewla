@@ -1718,7 +1718,8 @@ func (e *Engine) ReviewResolutions(id WorkID) ([]Event, error) {
 // RetireAbsentPreparedAdmission consumes authoritative end-of-Session proof.
 // Prepared historically also meant transport-submitted. Retirement preserves
 // that uncertainty instead of asserting non-delivery, and fences late signals.
-// Accepted, ambiguous, Host and review admissions retain their existing rules.
+// Accepted, ambiguous and Host review deliveries retain their existing rules; a
+// Worker send tagged with the review it answers is still a Worker send.
 func (e *Engine) RetireAbsentPreparedAdmission(id WorkID, prior AdmissionState) (*State, error) {
 	return e.dispatch(id, func(st *State, now time.Time) ([]Event, error) {
 		if st == nil {
@@ -1731,10 +1732,41 @@ func (e *Engine) RetireAbsentPreparedAdmission(id WorkID, prior AdmissionState) 
 		if a.Status == AdmissionRetired {
 			return nil, nil
 		}
-		if a.Status != AdmissionPrepared || a.ClaimToken != "" || a.Purpose != "" || !a.SignalProtocol {
+		if a.Status != AdmissionPrepared || !a.WorkerSend() {
 			return nil, ErrStaleInput
 		}
 		return []Event{{WorkID: id, Kind: KAdmissionRetired, TurnToken: a.TurnToken, SourceID: "admission-retire:" + string(a.TurnToken), At: now, Payload: AdmissionAbortedPayload{Reason: "prepared_session_absent_outcome_unknown"}}}, nil
+	})
+}
+
+// ReleaseUnsentPreparedAdmission ends a Worker send that was prepared and never
+// reached its transport marker. The marker is committed before the first byte
+// can reach the provider and requires a prepared admission, so with no marker
+// nothing was sent, and once this commits no sender can still mark and send
+// it. The caller proves the sender is gone (a preparation older than this
+// daemon process); this command checks the exact preparation is unchanged.
+func (e *Engine) ReleaseUnsentPreparedAdmission(id WorkID, prior AdmissionState, reason string) (*State, error) {
+	if strings.TrimSpace(reason) == "" {
+		return nil, fmt.Errorf("%w: release reason required", ErrInvalidCommand)
+	}
+	return e.dispatch(id, func(st *State, now time.Time) ([]Event, error) {
+		if st == nil {
+			return nil, ErrUnknownWork
+		}
+		a := st.AdmissionByToken(prior.TurnToken)
+		if a == nil || a.SessionID != prior.SessionID || a.Receipt != prior.Receipt ||
+			a.PayloadSHA256 != prior.PayloadSHA256 || a.PreparedSeq != prior.PreparedSeq {
+			return nil, ErrStaleInput
+		}
+		if a.Status == AdmissionAborted {
+			return nil, nil
+		}
+		if a.Status != AdmissionPrepared || a.TransportStartedAt != nil || !a.WorkerSend() {
+			return nil, ErrStaleInput
+		}
+		return []Event{{WorkID: id, Kind: KAdmissionAborted, TurnToken: a.TurnToken,
+			SourceID: fmt.Sprintf("admission-unsent:%s:%d", a.TurnToken, a.PreparedSeq), At: now,
+			Payload: AdmissionAbortedPayload{Reason: strings.TrimSpace(reason)}}}, nil
 	})
 }
 

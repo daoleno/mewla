@@ -660,7 +660,9 @@ func (owner *sessionInputOwner) submitWithTurn(
 		// A previous prepare can commit before projection validation fails, before
 		// the transport marker is written. Only a new explicit submission may
 		// retire that exact unmarked preparation, under this Session input lock.
-		if turn != nil && turn.SignalProtocol && turn.WorkID != "" && turn.ClaimToken == "" && turn.Purpose == "" {
+		// A prompt tagged with the review it answers is still a Worker prompt,
+		// and so is the preparation it repairs (Host deliveries hold a claim).
+		if turn != nil && turn.SignalProtocol && turn.WorkID != "" && turn.ClaimToken == "" {
 			repair, canRepair := owner.ledger.(UnmarkedInputAdmissionLedger)
 			_, canRelease := owner.ledger.(InputAdmissionAmbiguityLedger)
 			if canRepair || canRelease {
@@ -673,7 +675,7 @@ func (owner *sessionInputOwner) submitWithTurn(
 					return definitelyNotSubmitted(result.Receipt, err)
 				}
 				for _, prior := range pending {
-					if prior.WorkID != turn.WorkID || prior.ProposedTurnID == turn.ID || prior.ClaimToken != "" || prior.Purpose != "" || !prior.SignalProtocol {
+					if prior.WorkID != turn.WorkID || prior.ProposedTurnID == turn.ID || prior.ClaimToken != "" || !prior.SignalProtocol {
 						continue
 					}
 					if _, marked := ledger.entry(prior.Receipt); marked {

@@ -347,6 +347,18 @@ after that preparation and stayed idle for 45 s, the next send (or a stall
 escalation) marks it `ambiguous`. Delivery is unknown, never replayed, and no
 longer blocks. A prompt queued behind a running provider turn keeps its fence.
 
+**Prompt prepared, daemon stopped.** A prompt's transport marker is committed
+before its first byte reaches the provider, and only a prepared prompt can be
+marked. A prompt prepared by a daemon process that has since ended, with no
+marker, was therefore never sent: the next daemon's reconcile pass marks it
+`aborted` (`daemon_stopped_before_send`), whether or not the Worker's turn is
+still live, and adds a `worker_send_unsent` Event to the Work saying the
+message must be sent again (it wakes Brain unless a Worker turn owns the Work).
+A prompt Brain sent while handling the Worker's question carries that review as
+its purpose. It is still a Worker prompt: the same-Session repair on the next
+send, `worker close -force` and the absent-Session pass release it like any
+other. Host review deliveries keep their own rules.
+
 For an owned wait, the reference is `session:<session-id>:turn:<turn-token>`.
 Bare Session names and another producer's Turn do not authorize changing the
 active Attempt. Without an Attempt, wait retains its usual typed external Wake.

@@ -743,6 +743,15 @@ func (s *State) AdmissionByToken(token TurnToken) *AdmissionState {
 	return s.Admissions[token]
 }
 
+// WorkerSend reports a signal-protocol prompt to a Worker, as opposed to a Host
+// review delivery (which holds a claim). A Worker send prepared while the Work
+// has a review handler carries that review as its purpose; it is still a Worker
+// send, and the same recovery rules apply to it.
+func (a *AdmissionState) WorkerSend() bool {
+	return a != nil && a.ClaimToken == "" && a.SignalProtocol &&
+		(a.Purpose == "" || a.Purpose == AdmissionPurposeReview)
+}
+
 // ActiveAdmission returns an in-flight transport transaction. Unknown outcomes
 // remain evidence, but do not prevent a new model-directed submission.
 func (s *State) ActiveAdmission() *AdmissionState {

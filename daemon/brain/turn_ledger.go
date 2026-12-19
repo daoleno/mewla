@@ -538,7 +538,7 @@ func (s *Store) AbortUnmarkedInputAdmission(candidate watcher.InputAdmission) er
 	if err != nil {
 		return err
 	}
-	if string(st.ID) != candidate.WorkID || admission.ClaimToken != "" || admission.Purpose != "" || !admission.SignalProtocol ||
+	if string(st.ID) != candidate.WorkID || !admission.WorkerSend() ||
 		admission.ProcessIdentity != candidate.ProcessIdentity || admission.PaneGeneration != candidate.PaneGeneration {
 		return fmt.Errorf("unmarked admission identity mismatch")
 	}
@@ -2380,36 +2380,100 @@ var ErrNoActiveTurn = errors.New("no canonical turn for session")
 // ReconcileAbsentPreparedAdmissions is used by explicit spawn/close and inventory
 // reconciliation. Discovery alone is never proof: the supplied probe must read
 // the authoritative session host and fail closed when it is unavailable.
+//
+// One Session whose host cannot be read (a remote computer offline) leaves
+// only its own admissions unknown; the pass goes on to the rest.
 func (s *Store) ReconcileAbsentPreparedAdmissions(workID string, absent func(string) (bool, error)) (int, error) {
 	count := 0
+	var errs []error
 	for _, st := range s.fsm.ListViews() {
 		if workID != "" && string(st.ID) != workID {
 			continue
 		}
 		for _, a := range st.Admissions {
-			if a.Status != lifecycle.AdmissionPrepared || a.ClaimToken != "" || a.Purpose != "" || !a.SignalProtocol {
+			if a.Status != lifecycle.AdmissionPrepared || !a.WorkerSend() {
 				continue
 			}
 			gone, err := absent(a.SessionID)
 			if err != nil {
-				return count, err
+				errs = append(errs, err)
+				continue
 			}
 			if !gone {
 				continue
 			}
 			if _, err = s.fsm.RetireAbsentPreparedAdmission(st.ID, *a); err != nil {
-				if errors.Is(err, lifecycle.ErrStaleInput) {
-					continue
+				if !errors.Is(err, lifecycle.ErrStaleInput) {
+					errs = append(errs, err)
 				}
-				return count, err
+				continue
 			}
 			if err = s.SyncWorkProjection(string(st.ID)); err != nil {
-				return count, err
+				errs = append(errs, err)
+				continue
 			}
 			count++
 		}
 	}
-	return count, nil
+	return count, errors.Join(errs...)
+}
+
+// workerSendUnsentKind is the Work Event left when a prompt to a Worker was
+// prepared but never sent, because the daemon stopped between the two.
+const workerSendUnsentKind = "worker_send_unsent"
+
+// ReleaseUnsentPreparedAdmissions ends every Worker send prepared before
+// bootedAt that never reached its transport marker. Only the process that
+// prepared a send can send it, and that process has ended: the send is
+// definitely unsent and, left prepared, would refuse every later prompt to the
+// Work ("admission … is still prepared") for ever. Each release is told on
+// its Work so Brain sends the message again (actionable unless a Worker turn
+// still owns the Work, which a generic append never overrides); a marked send
+// keeps its existing rules (its outcome is unknown, not unsent).
+func (s *Store) ReleaseUnsentPreparedAdmissions(bootedAt time.Time) (int, error) {
+	if s == nil || s.fsm == nil || bootedAt.IsZero() {
+		return 0, nil
+	}
+	count := 0
+	var errs []error
+	for _, st := range s.fsm.ListViews() {
+		for _, a := range st.Admissions {
+			if a.Status != lifecycle.AdmissionPrepared || a.TransportStartedAt != nil || !a.WorkerSend() ||
+				!a.PreparedAt.Before(bootedAt) {
+				continue
+			}
+			if _, err := s.fsm.ReleaseUnsentPreparedAdmission(st.ID, *a, "daemon_stopped_before_send"); err != nil {
+				if !errors.Is(err, lifecycle.ErrStaleInput) {
+					errs = append(errs, fmt.Errorf("release unsent prompt %s of Work %s: %w", a.TurnToken, st.ID, err))
+				}
+				continue
+			}
+			count++
+			logger.Warn("released a prompt that was prepared but never sent before the daemon stopped",
+				applog.Work(string(st.ID)), applog.Session(a.SessionID), "turn", string(a.TurnToken))
+			if err := s.SyncWorkProjection(string(st.ID)); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			if st.Status.Terminal() {
+				// Released so a reopening follow-up is not refused; a closed
+				// Work has nothing to send again.
+				continue
+			}
+			if _, _, err := s.AppendWorkEvent(WorkEvent{
+				WorkID:     string(st.ID),
+				Kind:       workerSendUnsentKind,
+				DedupeKey:  "send-unsent:" + string(a.TurnToken),
+				SourceName: a.SessionID,
+				Summary: fmt.Sprintf("A message to Worker %s was not sent: Mewla stopped before it reached the Worker (prompt %s, prepared %s). Nothing was typed; send it again.",
+					a.SessionID, a.TurnToken, a.PreparedAt.UTC().Format(time.RFC3339)),
+				Actionable: true,
+			}); err != nil {
+				errs = append(errs, fmt.Errorf("report unsent prompt %s of Work %s: %w", a.TurnToken, st.ID, err))
+			}
+		}
+	}
+	return count, errors.Join(errs...)
 }
 
 func (s *Store) MarkInputAdmissionTransportStarted(sessionID, turnID string) error {

@@ -19,7 +19,7 @@ func (l *unmarkedTestLedger) AbortUnmarkedInputAdmission(in InputAdmission) erro
 }
 
 func TestUnmarkedPreparationTransportGuards(t *testing.T) {
-	for _, mode := range []string{"unmarked", "accepted-marker", "ambiguous-marker", "full-history", "different-generation", "other-work"} {
+	for _, mode := range []string{"unmarked", "review-tagged", "accepted-marker", "ambiguous-marker", "full-history", "different-generation", "other-work"} {
 		t.Run(mode, func(t *testing.T) {
 			io := newFakeSessionInputIO()
 			ledger := &unmarkedTestLedger{fakeTurnLedger: newFakeTurnLedger()}
@@ -30,6 +30,11 @@ func TestUnmarkedPreparationTransportGuards(t *testing.T) {
 			}
 			if mode == "other-work" {
 				prior.WorkID = "other"
+			}
+			if mode == "review-tagged" {
+				// A Worker send prepared while Brain handled the Worker's
+				// question carries that review; it is no Host delivery.
+				prior.Purpose, prior.PurposeID = "review", "handling:asked"
 			}
 			ledger.PrepareInputAdmission(prior)
 			if mode == "accepted-marker" || mode == "ambiguous-marker" {
@@ -47,7 +52,7 @@ func TestUnmarkedPreparationTransportGuards(t *testing.T) {
 			owner := newSessionInputOwner(io)
 			owner.ledger = ledger
 			_, err := owner.submitDelegated(prior.SessionID, identity, fixedSessionInputResolver(identity), identity.Command, "explicit new input", delegatedTurnDraft{WorkID: "work", ID: "new", AcceptedAt: time.Now().UTC(), ProcessIdentity: delegatedTurnIdentity(identity), SignalProtocol: true}, scriptedCorrelatedAdmission("explicit new input"))
-			if mode == "unmarked" {
+			if mode == "unmarked" || mode == "review-tagged" {
 				if err != nil || ledger.repaired != 1 {
 					t.Fatalf("repair=%d err=%v", ledger.repaired, err)
 				}

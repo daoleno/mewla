@@ -144,7 +144,7 @@ func Reduce(prev *State, ev Event) *State {
 
 	case KAdmissionRetired:
 		a := s.AdmissionByToken(ev.TurnToken)
-		if a == nil || a.Status != AdmissionPrepared || a.ClaimToken != "" || a.Purpose != "" || !a.SignalProtocol {
+		if a == nil || a.Status != AdmissionPrepared || !a.WorkerSend() {
 			return noop(s, ev)
 		}
 		at := ev.At

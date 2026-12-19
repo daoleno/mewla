@@ -71,7 +71,9 @@ type Watcher interface {
 }
 
 type Service struct {
-	store *Store
+	// startedAt overrides processStartedAt in tests that simulate a restart.
+	startedAt time.Time
+	store     *Store
 	// hostTools adds what the Host's launch gains on this computer now
 	// (SetHostTools); nil adds nothing.
 	hostToolsMu sync.Mutex
@@ -773,6 +775,15 @@ func (s *Service) sessionLivenessProbe(sessionID string) (modelprofiles.SessionL
 	default:
 		return modelprofiles.SessionLivenessUnknown, nil
 	}
+}
+
+// bootedAt is when this daemon process started: a Worker send prepared
+// before it belongs to a process that has ended.
+func (s *Service) bootedAt() time.Time {
+	if !s.startedAt.IsZero() {
+		return s.startedAt
+	}
+	return processStartedAt
 }
 
 func NewService(store *Store, watcher Watcher, execs *work.ExecutorConfig) *Service {
@@ -2425,6 +2436,9 @@ func (s *Service) ReconcileDelegatedSessions(workers []*classifier.Worker) {
 		if worker != nil {
 			byID[worker.ID] = worker
 		}
+	}
+	if _, err := s.store.ReleaseUnsentPreparedAdmissions(s.bootedAt()); err != nil {
+		passChanges.Err(logger, slog.LevelWarn, "unsent admissions", "unsent prepared admission release failed", err)
 	}
 	if s.watcher != nil {
 		if _, err := s.store.ReconcileAbsentPreparedAdmissions("", s.watcher.ResolveDelegatedAbsence); err != nil {
