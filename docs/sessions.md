@@ -159,6 +159,27 @@ bullets (**Copy** of a selection leaves those out). Code blocks have their own
 A `mermaid` code block shows as its diagram once the reply is complete; tap it
 for full screen with zoom.
 
+### Interactive cards (Labs)
+
+With **Settings → Labs → Interactive cards** on, an agent can answer with a
+small card you use rather than read: a calculator with a live chart, a choice,
+a diagram you step through. The computer holds the switch, and agents are told
+about cards only while it is on. They learn the format from `mewla ui --help`.
+
+- The agent writes the card as a short TSX module in a `mewla-ui` block. The
+  computer checks and compiles it, and the phone and the Mac run it natively
+  in the reply, each card in an engine of its own. A card has no network, no
+  files and nothing else of the app: only its own state and what you press.
+- A press on a card's button reaches the agent as your message, and the card
+  shows what you chose. What a card keeps (a slider, a step) is kept on this
+  device for the next time it opens.
+- A card that doesn't compile or fails while it runs shows its title. Its
+  error goes to the agent once, so the agent can fix it. You never see the
+  card's code, and notifications show the card's title instead.
+- With the switch off, or on a Mewla without cards, the block shows as code.
+  In a browser, a card shows its title: the web build can't yet run a card in
+  an engine of its own.
+
 Tap one of your messages to **Edit** it. With a hardware keyboard, ↑ in the
 empty composer edits your last message and Esc cancels.
 
