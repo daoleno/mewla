@@ -1,6 +1,27 @@
 {
   "releases": [
     {
+      "version": "0.4.93",
+      "date": "2026-12-19",
+      "highlights": [
+        {
+          "id": "0.4.93-google-accounts",
+          "title": "Every Google account, side by side",
+          "line": "Add your work and personal Google accounts; each connects with one sign-in.",
+          "media": {
+            "scene": "google-accounts"
+          },
+          "try": {
+            "kind": "open",
+            "target": "computer"
+          }
+        }
+      ],
+      "fixes": [
+        "Connecting Google asks once for reading and changes: no second Allow changes sign-in."
+      ]
+    },
+    {
       "version": "0.4.92",
       "date": "2026-12-19",
       "highlights": [],

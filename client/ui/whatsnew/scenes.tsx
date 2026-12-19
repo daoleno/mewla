@@ -1824,6 +1824,29 @@ function SignInWays() {
   );
 }
 
+/** Google Workspace: a personal account and two work ones, each its own, connected with one sign-in each. */
+function GoogleAccounts() {
+  const accounts = ["sam@example.com", "sam@work.example", "sam@studio.example"];
+  const done = loop(appear(0.62, 4));
+  return (
+    <View class="relative h-[150px] w-[264px] items-center">
+      <Card class="w-[200px] gap-1.5 p-2.5">
+        {accounts.map((account, index) => (
+          <View class="h-[22px] flex-row items-center gap-1.5 rounded-[8px] bg-background px-2" style={loop(appear(0.06 + index * 0.14, 3))}>
+            <MarkView mark="google" size={10} />
+            <Text class="flex-1 text-[9px] font-semibold text-foreground">{account}</Text>
+            <Dot tone="ok" />
+          </View>
+        ))}
+      </Card>
+      <View class="absolute flex-row items-center gap-1 rounded-full bg-card px-2.5 py-1" style={{ bottom: 6, ...done }}>
+        <Dot tone="ok" />
+        <Text class="text-[10px] font-semibold text-foreground">Read and change, one sign-in</Text>
+      </View>
+    </View>
+  );
+}
+
 const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "chat-card": ChatCard,
   "update-restart": UpdateRestart,
@@ -1872,6 +1895,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "devices-one-row": DevicesOneRow,
   "settings-one-place": SettingsOnePlace,
   "sign-in-ways": SignInWays,
+  "google-accounts": GoogleAccounts,
 };
 
 /** Whether this app draws the scene (release notes name one; a test holds every bundled name to this). */

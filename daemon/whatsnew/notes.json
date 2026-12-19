@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.4.93",
+      "date": "2026-12-19",
+      "highlights": [],
+      "fixes": [
+        "Connecting Google asks once for reading and changes: no second Allow changes sign-in."
+      ]
+    },
+    {
       "version": "0.4.92",
       "date": "2026-12-19",
       "highlights": [],
