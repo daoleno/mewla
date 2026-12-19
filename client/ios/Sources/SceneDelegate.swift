@@ -46,6 +46,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     LinkTransportHost.register(app)
     app.register(component: "mewla.qrScanner") { QrScanner($0) }
     app.register(component: "mewla.terminal") { TerminalComponent($0) }
+    app.register(component: "mewla.genuiCard") { GenuiCard($0) }
     app.handle("secure.get") { [secure] data in try secure.get(Self.field(data, "key")) }
     app.handle("secure.set") { [secure] data in try secure.set(Self.field(data, "key"), Self.field(data, "value")); return nil }
     app.handle("secure.remove") { [secure] data in try secure.remove(Self.field(data, "key")); return nil }

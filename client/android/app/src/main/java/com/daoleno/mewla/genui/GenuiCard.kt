@@ -14,16 +14,19 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * `mewla.genuiCard` (client/ui/chat/genui/contract.ts): an agent's UI card, a TSX module the computer compiled, run in an
- * NSH engine of its own inside a chat row. The card's VM is not the app's: it gets the limits below, no network, no
- * files, no native components, and of the host's functions only `genui.*`, which this component answers:
+ * `mewla.genuiCard` (client/ui/chat/genui/contract.ts): an agent's UI card, a TSX module the computer built
+ * (daemon/genui), run in an NSH engine of its own inside a chat row. The card's VM is not the app's: it gets the limits
+ * below, no network, no files, no native components, and of the host's functions only `genui.*`, which this answers:
  *
  * - `genui.size {height}`: the card's content height; the row takes it (`setSize`).
- * - `genui.send {name, context, label}`: the person pressed something meant for the agent (`send`).
- * - `genui.state {state}`: the card's state to keep (`state`), handed back as `host.params.state` on the next load.
+ * - `genui.send {label, context}`: the person pressed something meant for the agent (`send`).
+ * - `genui.state {state}`: the card's state to keep (`state`), handed back in `host.params` on the next load.
+ * - `genui.error {message}`: what the card's error boundary caught; what nothing caught stops the VM and comes from the
+ *   error listener. Both are `error`.
  *
- * Props: `source` (the bundle's JS), `params` (what the card reads at start), `scheme` (`light` / `dark`: the app's, not
- * the system's). Events: `size`, `send`, `state`, `ready {ms}` (creation to the first size), `error {message}`.
+ * Props: `scheme` (`light` / `dark`: the app's, not the system's), `params` (`{state, answered}`, read at load),
+ * `answered` (sent on as `genui.answered`) and `source` (the bundle's JS). Events: `size`, `send`, `state`, `error`,
+ * `ready {ms}` (load to the first size).
  */
 class GenuiCard(private val activity: Activity, private val ctx: NshComponentContext) : NshComponent {
   private val frame = Frame(activity)
@@ -31,7 +34,6 @@ class GenuiCard(private val activity: Activity, private val ctx: NshComponentCon
   private var source: String? = null
   private var params: Map<*, *>? = null
   private var scheme = "light"
-  private val made = SystemClock.elapsedRealtime()
   private var sized = false
   private var loaded: String? = null
   private var started = 0L
@@ -39,14 +41,19 @@ class GenuiCard(private val activity: Activity, private val ctx: NshComponentCon
   override fun view(): View = frame
 
   override fun setProp(name: String, value: Any?) {
-    Log.i(TAG, "prop $name ${(value as? String)?.length ?: value}")
     when (name) {
       "source" -> source = value as? String
       "params" -> params = value as? Map<*, *>
       "scheme" -> {
         scheme = if (value == "dark") "dark" else "light"
         card?.send("genui.scheme", scheme)
+        return
       }
+      "answered" -> {
+        card?.send("genui.answered", value)
+        return
+      }
+      else -> return
     }
     // Props arrive one by one as the element is made: load once the source is known, after the others of this batch.
     frame.post { load() }
@@ -57,8 +64,6 @@ class GenuiCard(private val activity: Activity, private val ctx: NshComponentCon
     val key = digest(js)
     if (key == loaded) return
     loaded = key
-    Log.i(TAG, "load $key attached=${frame.isAttachedToWindow} ${frame.width}x${frame.height}")
-    if (card != null) live.decrementAndGet()
     card?.destroy()
     frame.removeAllViews()
     val dir = File(activity.cacheDir, "genui/$key").apply { mkdirs() }
@@ -69,38 +74,36 @@ class GenuiCard(private val activity: Activity, private val ctx: NshComponentCon
     val view = NshView(activity)
     view.setLimits(MEMORY_MB, 0, LOAD_MS, CALL_MS, NODES)
     view.setGrantedCapabilities(CAPABILITIES)
-    view.setStorageDirectory(File(activity.filesDir, "genui-storage"))
     view.setErrorListener { message ->
-      Log.w(TAG, "card error: $message")
+      Log.w(TAG, "card stopped: $message")
       ctx.emit("error", mapOf("message" to message))
     }
     view.handle("genui.size") { data, reply ->
       val height = ((data as? Map<*, *>)?.get("height") as? Number)?.toFloat() ?: 0f
-      Log.i(TAG, "size $height frame=${frame.width}x${frame.height}")
       ctx.setSize(0f, height)
       if (!sized) {
         sized = true
-        val ms = SystemClock.elapsedRealtime() - started
-        Log.i(TAG, "first size after ${ms} ms (made ${SystemClock.elapsedRealtime() - made} ms ago)")
-        ctx.emit("ready", mapOf("ms" to ms))
+        ctx.emit("ready", mapOf("ms" to (SystemClock.elapsedRealtime() - started)))
       }
       ctx.emit("size", mapOf("height" to height))
       reply.resolve(null)
     }
     view.handle("genui.send") { data, reply -> ctx.emit("send", data); reply.resolve(null) }
     view.handle("genui.state") { data, reply -> ctx.emit("state", data); reply.resolve(null) }
+    view.handle("genui.error") { data, reply ->
+      ctx.emit("error", mapOf("message" to ((data as? Map<*, *>)?.get("message") as? String ?: "the card failed")))
+      reply.resolve(null)
+    }
     view.setParams(mapOf("scheme" to scheme, "params" to (params ?: emptyMap<String, Any>())))
     frame.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     card = view
     started = SystemClock.elapsedRealtime()
-    Log.i(TAG, "loading ${bundle.length()} bytes live=${live.incrementAndGet()}")
-    // A frame to lay out in before the card says how tall it is (an engine does not start at 0 height).
+    // A frame to lay out in before the card says how tall it is: an engine does not start at no height.
     if (!sized) ctx.setSize(0f, PLACEHOLDER)
     if (!view.loadBundleFile(bundle)) ctx.emit("error", mapOf("message" to "the card could not be loaded"))
   }
 
   override fun destroy() {
-    if (card != null) Log.i(TAG, "destroy live=${live.decrementAndGet()}")
     card?.destroy()
     card = null
   }
@@ -115,8 +118,7 @@ class GenuiCard(private val activity: Activity, private val ctx: NshComponentCon
 
   private companion object {
     const val TAG = "MewlaGenui"
-    val live = java.util.concurrent.atomic.AtomicInteger()
-    const val PLACEHOLDER = 300f
+    const val PLACEHOLDER = 120f
     const val MEMORY_MB = 64
     const val LOAD_MS = 5_000
     const val CALL_MS = 1_000
