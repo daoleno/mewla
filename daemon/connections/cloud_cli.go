@@ -270,6 +270,14 @@ func (m *Manager) cloudCommand(ctx context.Context, integration, profile string,
 	if err != nil {
 		return cloudOutput{}, err
 	}
+	argv, env := m.cloudInvocation(integration, profile, args)
+	return m.cloud.run(ctx, binary, argv, env)
+}
+
+// cloudInvocation is the argv and environment of a command for one profile.
+// gcloud's reads the account's record: the caller holds m.mu, or works on a
+// snapshot.
+func (m *Manager) cloudInvocation(integration, profile string, args []string) ([]string, []string) {
 	p := m.cloud.providers[integration]
 	// The caller's argv cannot replace profile, endpoint, config or credential routing.
 	argv := p.commandArgs(profile, args)
@@ -278,7 +286,7 @@ func (m *Manager) cloudCommand(ctx context.Context, integration, profile string,
 	}); ok {
 		argv = router.accountArgs(m, profile, args)
 	}
-	return m.cloud.run(ctx, binary, argv, cloudEnv(p, profile))
+	return argv, cloudEnv(p, profile)
 }
 
 // cloudEnv is the CLI's environment for one profile: a CLI that keeps each

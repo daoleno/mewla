@@ -559,6 +559,10 @@ func (m *Manager) Handle(parent context.Context, q Request) (response Response, 
 			return Response{}, err
 		}
 	}
+	if q.Action == "cloud_run" {
+		// Takes the manager lock itself, and not while the CLI runs.
+		return m.runCloud(parent, q)
+	}
 	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 	defer cancel()
 	m.mu.Lock()
@@ -571,8 +575,6 @@ func (m *Manager) Handle(parent context.Context, q Request) (response Response, 
 	switch q.Action {
 	case "connect_start", "connect_status", "connect_finish", "connect_cancel", "github_preview", "github_import":
 		return m.connect(ctx, q)
-	case "cloud_run":
-		return m.runCloud(ctx, q)
 	case "cloud_rename":
 		return m.renameAWSProfile(ctx, q)
 	case "cloud_session_length":

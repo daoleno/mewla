@@ -50,7 +50,7 @@ func invokeGCP(m *Manager, ctx context.Context, r *record, _ string, t Tool, arg
 	if t.Name == "read" && !read {
 		return nil, callRefused("This command requires execute and task-specific user authorization")
 	}
-	response, err := m.runCloud(ctx, Request{Integration: "gcp", Profile: r.CLI.Profile, CLIArgs: argv, Authorize: args["authorize"] == true})
+	response, err := m.runCloudLocked(ctx, Request{Integration: "gcp", Profile: r.CLI.Profile, CLIArgs: argv, Authorize: args["authorize"] == true})
 	if err != nil {
 		return nil, err
 	}

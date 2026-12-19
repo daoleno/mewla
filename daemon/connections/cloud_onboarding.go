@@ -395,41 +395,61 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 		return flowResult(f), nil
 	}
 }
-func (m *Manager) runCloud(ctx context.Context, q Request) (Response, error) {
-	if m.cloud == nil || m.cloud.providers[q.Integration] == nil {
-		return Response{}, errors.New("Cloud CLI is unavailable")
+
+// runCloud runs one command of a cloud CLI. The CLI runs outside the manager's
+// lock: held while each command ran, a mail backfill's gws reads one after
+// another made every other connection call (a Slack read, the Extensions page)
+// wait 12–25 s behind them (12-19).
+func (m *Manager) runCloud(parent context.Context, q Request) (Response, error) {
+	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
+	defer cancel()
+	m.mu.Lock()
+	id, tool, argv, env, err := m.planCloudRun(ctx, q)
+	m.mu.Unlock()
+	if err != nil {
+		return Response{}, err
 	}
-	// Version probes do not need an account or cloud authorization.
-	if len(q.CLIArgs) == 1 && q.CLIArgs[0] == "--version" {
-		binary, lease, err := m.cloud.acquireExecutable(q.Integration)
-		defer closeCloudLease(lease)
-		if err != nil {
-			return Response{}, err
-		}
-		out, err := m.cloud.run(ctx, binary, q.CLIArgs, cloudEnv(m.cloud.providers[q.Integration], ""))
+	out, err := m.execCloud(ctx, q.Integration, argv, env)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	defer m.cacheListLocked()
+	return m.finishCloudRun(q, id, tool, out, err)
+}
+
+// runCloudLocked is runCloud for a caller that holds m.mu: a tool call on a
+// cloud account.
+func (m *Manager) runCloudLocked(ctx context.Context, q Request) (Response, error) {
+	id, tool, argv, env, err := m.planCloudRun(ctx, q)
+	if err != nil {
+		return Response{}, err
+	}
+	out, err := m.execCloud(ctx, q.Integration, argv, env)
+	return m.finishCloudRun(q, id, tool, out, err)
+}
+
+// execCloud runs a planned command; it needs no lock.
+func (m *Manager) execCloud(ctx context.Context, integration string, argv, env []string) (cloudOutput, error) {
+	binary, lease, err := m.cloud.acquireExecutable(integration)
+	defer closeCloudLease(lease)
+	if err != nil {
+		return cloudOutput{}, err
+	}
+	return m.cloud.run(ctx, binary, argv, env)
+}
+
+// finishCloudRun records a command that ran; the caller holds m.mu.
+func (m *Manager) finishCloudRun(q Request, id, tool string, out cloudOutput, err error) (Response, error) {
+	if id == "" {
+		// A version probe: no account to record.
 		return Response{CLIOutput: &out}, err
 	}
-	// A command for a profile Mewla already knows runs at once. Identity checks
-	// of every profile would spend its time (an expired SSO token alone takes
-	// seconds to renew) and run in the background instead.
-	if m.cloudTarget(q) == nil {
-		if err := m.syncCloudProfiles(ctx, q.Integration); err != nil {
-			return Response{}, err
-		}
-	} else {
-		m.refreshCloudProfiles()
-	}
-	r, tool, err := m.cloudRunPlan(q)
 	if err != nil {
 		return Response{}, err
 	}
-	profile := firstNonEmpty(q.Profile, r.CLI.Profile)
-	if q.Integration == "gws" {
-		profile = r.CLI.Profile // --account names the account; its profile is its directory
-	}
-	out, err := m.cloudCommand(ctx, q.Integration, profile, q.CLIArgs)
-	if err != nil {
-		return Response{}, err
+	// The account may have changed, or gone, while the command ran.
+	r := m.records[id]
+	if r == nil || r.CLI == nil {
+		return Response{CLIOutput: &out}, nil
 	}
 	if out.ExitCode != 0 && (awsExpired(out.Stderr) || q.Integration == "gws" && out.ExitCode == 2) {
 		r.Account.Status = "authorization_required"
@@ -447,6 +467,39 @@ func (m *Manager) runCloud(ctx context.Context, q Request) (Response, error) {
 		return Response{}, err
 	}
 	return Response{CLIOutput: &out}, nil
+}
+
+// planCloudRun checks a command under m.mu and names what runs: the account it
+// runs as (none for a version probe), the tool its history records, its argv
+// and environment.
+func (m *Manager) planCloudRun(ctx context.Context, q Request) (id, tool string, argv, env []string, err error) {
+	if m.cloud == nil || m.cloud.providers[q.Integration] == nil {
+		return "", "", nil, nil, errors.New("Cloud CLI is unavailable")
+	}
+	// Version probes do not need an account or cloud authorization.
+	if len(q.CLIArgs) == 1 && q.CLIArgs[0] == "--version" {
+		return "", "", q.CLIArgs, cloudEnv(m.cloud.providers[q.Integration], ""), nil
+	}
+	// A command for a profile Mewla already knows runs at once. Identity checks
+	// of every profile would spend its time (an expired SSO token alone takes
+	// seconds to renew) and run in the background instead.
+	if m.cloudTarget(q) == nil {
+		if err := m.syncCloudProfiles(ctx, q.Integration); err != nil {
+			return "", "", nil, nil, err
+		}
+	} else {
+		m.refreshCloudProfiles()
+	}
+	r, tool, err := m.cloudRunPlan(q)
+	if err != nil {
+		return "", "", nil, nil, err
+	}
+	profile := firstNonEmpty(q.Profile, r.CLI.Profile)
+	if q.Integration == "gws" {
+		profile = r.CLI.Profile // --account names the account; its profile is its directory
+	}
+	argv, env = m.cloudInvocation(q.Integration, profile, q.CLIArgs)
+	return r.Account.ID, tool, argv, env, nil
 }
 func awsOutputArgs(args []string) []string {
 	out := append([]string{}, args...)

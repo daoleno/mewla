@@ -202,6 +202,65 @@ func TestCloudLoginCancellationAndNoReplay(t *testing.T) {
 		t.Fatal("cancelled login resumed")
 	}
 }
+
+// A cloud CLI command runs outside the manager's lock. A mail backfill sent
+// gws reads one after another (12-19), each held the lock while gws ran, and
+// every other connection call (a Slack read, describe, the Extensions page)
+// waited 12–25 s behind the queue.
+func TestCloudRunLeavesOtherCallsFree(t *testing.T) {
+	m, config, _, _ := testCloudManager(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	probe := m.cloud.run
+	m.cloud.run = func(ctx context.Context, binary string, args, env []string) (cloudOutput, error) {
+		if len(args) > 1 && args[0] == "ec2" {
+			close(started)
+			<-release
+			return cloudOutput{Stdout: "{}"}, nil
+		}
+		return probe(ctx, binary, args, env)
+	}
+	os.WriteFile(config, []byte("[profile test]\nregion=us-east-1\n"), 0600)
+	mustHandle(t, m, Request{Action: "list"})
+	id := m.awsProfileRecord("test").Account.ID
+	m.edit(func() { m.records[id].Account.Enabled = true })
+
+	ran := make(chan error, 1)
+	go func() {
+		_, err := m.Handle(context.Background(), Request{Action: "cloud_run", Integration: "aws", Profile: "test", CLIArgs: []string{"ec2", "describe-instances"}})
+		ran <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("command never ran")
+	}
+	got := make(chan error, 1)
+	go func() {
+		_, err := m.Handle(context.Background(), Request{Action: "get", ID: id})
+		got <- err
+	}()
+	select {
+	case err := <-got:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		close(release)
+		t.Fatal("a call waited for another call's CLI command")
+	}
+	close(release)
+	if err := <-ran; err != nil {
+		t.Fatal(err)
+	}
+	// What the command did is still recorded once it ends.
+	m.mu.Lock()
+	history := m.records[id].Account.History
+	m.mu.Unlock()
+	if len(history) == 0 || history[len(history)-1].Tool != "read" {
+		t.Fatalf("history: %+v", history)
+	}
+}
+
 func TestCloudOutputNeverBecomesHistory(t *testing.T) {
 	m, config, _, _ := testCloudManager(t)
 	os.WriteFile(config, []byte("[profile test]\n"), 0600)
