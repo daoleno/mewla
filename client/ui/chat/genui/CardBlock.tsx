@@ -75,7 +75,7 @@ export function CardBlock(props: { code: string; streaming: () => boolean; host:
   const name = title || "Card";
   return (
     <If when={cardsOn()} else={props.asCode(props.code)}>
-      <View testID="genui-card" class="my-1 overflow-hidden rounded-2xl bg-card" role="group" accessibilityLabel={name}>
+      <View testID="genui-card" class="my-1 overflow-hidden rounded-2xl bg-card" role="group">
         <If when={cardsRunHere} else={
           <View testID="genui-card-elsewhere" class="gap-1 p-4">
             <Text class="text-sub font-semibold text-foreground">{name}</Text>
