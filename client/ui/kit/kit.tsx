@@ -371,22 +371,27 @@ export function Row(props: RowProps) {
     window: { row: "min-h-[44px] px-[14px] py-1.5", text: "text-mac-body", sub: "text-mac-sub", inset: 14 },
   });
   // A control or a value after the title (a button, a switch, a state, "Online") goes under it, at the right, when the title could not keep its
-  // longest word whole beside it: a label never breaks inside a word (owner 12-17, "Appeara / nce").
+  // longest word whole beside it: a label never breaks inside a word (owner 12-17, "Appeara / nce"). A one-line title never breaks: it
+  // is cut with an ellipsis instead, so it asks for no width of its own.
   const stacks = () => Boolean(props.trailing || props.value) && !props.mono && props.title !== "";
+  // The check and the chevron end the row on its first line, outside what wraps (owner 12-19: an email title pushed the
+  // chevron onto a line of its own, at the left).
   const body = (
-    <View class={`${size.row} flex-row items-center ${stacks() ? "flex-wrap gap-y-2" : ""} ${props.lead ? "gap-3.5" : "gap-3"}`}>
-      {props.leading ?? (<If when={props.lead} else={<If when={props.icon}>{(icon) => <Icon name={icon()} size={24} tone={props.destructive ? "ink" : "soft"} />}</If>}>{(leadValue) => <RowTile lead={leadValue()} />}</If>)}
-      <View testID={props.textTestID} class="min-w-0 flex-1" style={stacks() ? { minWidth: longestWordWidth(props.title, size.inset === 16 ? 17 : 14, fontScale()) } : undefined}>
-        <Text class={props.destructive ? `${size.text} text-destructive` : props.mono ? "font-mono text-code" : size.text} style={props.titleTone === "warn" || props.titleTone === "error" ? { numberOfLines: props.titleOneLine ? 1 : 2, color: color(stateTextColor(props.titleTone)) } : { numberOfLines: props.titleOneLine ? 1 : 2 }}>{props.title}</Text>
-        <If when={props.subtitle}>{(subtitle) => <Text class={`mt-0.5 ${size.sub} text-muted-foreground ${props.subtitleOneLine ? "line-clamp-1" : "line-clamp-3"}`} style={props.subtitleTone ? { color: color(stateTextColor(props.subtitleTone)) } : undefined}>{subtitle()}</Text>}</If>
-        {props.below ?? null}
+    <View class={`${size.row} flex-row items-center ${props.lead ? "gap-3.5" : "gap-3"}`}>
+      <View class={`min-w-0 flex-1 flex-row items-center ${stacks() ? "flex-wrap gap-y-2" : ""} ${props.lead ? "gap-3.5" : "gap-3"}`}>
+        {props.leading ?? (<If when={props.lead} else={<If when={props.icon}>{(icon) => <Icon name={icon()} size={24} tone={props.destructive ? "ink" : "soft"} />}</If>}>{(leadValue) => <RowTile lead={leadValue()} />}</If>)}
+        <View testID={props.textTestID} class="min-w-0 flex-1" style={stacks() && !props.titleOneLine ? { minWidth: longestWordWidth(props.title, size.inset === 16 ? 17 : 14, fontScale()) } : undefined}>
+          <Text class={props.destructive ? `${size.text} text-destructive` : props.mono ? "font-mono text-code" : size.text} style={props.titleTone === "warn" || props.titleTone === "error" ? { numberOfLines: props.titleOneLine ? 1 : 2, color: color(stateTextColor(props.titleTone)) } : { numberOfLines: props.titleOneLine ? 1 : 2 }}>{props.title}</Text>
+          <If when={props.subtitle}>{(subtitle) => <Text class={`mt-0.5 ${size.sub} text-muted-foreground ${props.subtitleOneLine ? "line-clamp-1" : "line-clamp-3"}`} style={props.subtitleTone ? { color: color(stateTextColor(props.subtitleTone)) } : undefined}>{subtitle()}</Text>}</If>
+          {props.below ?? null}
       </View>
       <If when={props.reading} else={<If when={props.value}>{(value) => <Text class={`ml-auto max-w-[50%] text-right ${size.text} text-muted-foreground line-clamp-1`} style={{ fontVariant: ["tabular-nums"] }}>{value()}</Text>}</If>}>
         <Delayed><Spinner size={16} tone="soft" label={`Reading ${props.title}`} /></Delayed>
       </If>
       <If when={props.trailing}>{(trailing) => <View class="ml-auto flex-row items-center gap-3">{trailing()}</View>}</If>
+      </View>
       <If when={props.check}><Icon name="check" tone="ink" size={20} /></If>
-      <If when={props.chevron}><Icon name="chevron-right" size={18} tone="faint" /></If>
+      <If when={props.chevron}><View testID={props.testID ? `${props.testID}-chevron` : undefined}><Icon name="chevron-right" size={18} tone="faint" /></View></If>
       <Hairline inset={props.lead ? 60 : props.icon || props.leading ? 52 : size.inset} />
     </View>
   );

@@ -870,4 +870,25 @@ describe("Google Workspace: each account its own, one consent", () => {
     await app.waitUntil(() => c.asked.filter((r) => r.action === "connect_start").length === 2);
     expect(c.asked.filter((r) => r.action === "connect_start").at(-1)?.input).toEqual({ integration: "gws", account_id: partial.id });
   });
+
+  test("on a phone, a long address keeps its row on one line, the chevron at the right (owner 12-19)", async () => {
+    const at = (id: string, name: string) => ({ ...connected, id, name, identity: name, profile: id.replace("gws-cli-", "") });
+    const accounts = [at("gws-cli-default", "samantha.example@gmail.com"), at("gws-cli-g-2", "sam@studio.example"), at("gws-cli-g-3", "someone.with.a.much.longer.name@work.example")];
+    const c = computer({ name: "extensions" }, (r) => r.action === "list" ? { catalog: [{ id: "gws", name: "Google Workspace", available: true }], accounts } : { error: "not in this test" });
+    const app = await open(HARNESS, { ...c.options, platform: "android", width: 363 });
+    await app.press("id:service-gws");
+    await app.waitFor("id:account-gws-cli-default");
+    const heights = new Set<number>();
+    for (const account of accounts) {
+      const row = app.layout(`id:account-${account.id}`)!;
+      const chevron = app.layout(`id:account-${account.id}-chevron`)!;
+      const name = app.layout(`text:${account.name}`)!;
+      expect(row.x + row.width - (chevron.x + chevron.width)).toBeLessThanOrEqual(17);
+      expect(Math.abs(chevron.y + chevron.height / 2 - (name.y + name.height / 2))).toBeLessThanOrEqual(2);
+      expect(name.x + name.width).toBeLessThanOrEqual(chevron.x);
+      heights.add(Math.round(row.height));
+    }
+    // Every account row is the one-line height, the longest address cut with an ellipsis.
+    expect([...heights]).toHaveLength(1);
+  });
 });

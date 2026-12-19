@@ -1,0 +1,9 @@
+{
+  "version": "0.4.94",
+  "date": "2026-12-19",
+  "highlights": [],
+  "fixes": [
+    "A long account name stays on one line, its arrow at the right.",
+    "A new Google account keeps Make changes on after its one sign-in."
+  ]
+}
