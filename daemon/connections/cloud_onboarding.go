@@ -131,6 +131,8 @@ func (m *Manager) launchCloudLogin(ctx context.Context, f *connectFlow) error {
 	}); ok {
 		args = chooser.loginArgsFor(m, f)
 	}
+	before := p.profileRecord(m, f.profile)
+	f.lackedChanges = before == nil || writeConsent(before)
 	login, err := startCloudLogin(binary, args, cloudEnv(p, f.profile))
 	if err != nil {
 		return err
@@ -345,8 +347,6 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 		// profile of an organization's accounts, a few CLI launches each,
 		// outlasted the request (20 s) and failed a sign-in the person had
 		// approved; the background checks the rest.
-		before := p.profileRecord(m, f.profile)
-		lackedChanges := before == nil || writeConsent(before)
 		delete(m.cloud.checked, f.profile)
 		m.cloudOnly = f.profile
 		err := p.syncProfiles(m, ctx, true)
@@ -378,7 +378,7 @@ func (m *Manager) continueCloud(ctx context.Context, q Request, f *connectFlow) 
 		}
 		r.Account.Enabled = true
 		m.setGroup(r, "read", true)
-		if f.Integration == "gws" && !writeConsent(r) && (lackedChanges || f.allowWrites) {
+		if f.Integration == "gws" && !writeConsent(r) && (f.lackedChanges || f.allowWrites) {
 			// One Google sign-in asks for reading and changing at once: what
 			// the person granted there is on. A sign-in again leaves changes
 			// the person turned off in Mewla off.

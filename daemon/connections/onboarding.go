@@ -72,6 +72,10 @@ type connectFlow struct {
 	interval    time.Duration
 	nextPoll    time.Time
 	allowWrites bool
+	// lackedChanges: when its sign-in started, the account was not there
+	// yet or could not make changes. Taken then, not when Google answers: a
+	// background check can mirror the new account in between.
+	lackedChanges bool
 	// renewID is the account a "sign in again" started from.
 	renewID string
 	// ssoSession is the AWS sso-session an Identity Center sign-in is for;

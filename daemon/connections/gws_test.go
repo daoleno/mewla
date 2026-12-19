@@ -819,6 +819,34 @@ func TestGWSOneConsentGrantsEverything(t *testing.T) {
 	}
 }
 
+// Owner 12-19: paul@freeride-ai.io came up with changes off. The background
+// check mirrored the new account after Google's answer reached gws and
+// before the sign-in finished, so the sign-in found it already there.
+func TestGWSNewAccountKeepsChangesWhenACheckMirrorsItFirst(t *testing.T) {
+	m, _ := testGWSManager(t)
+	f := gwsAdd(t, m, "me@example.com")
+	f = mustHandle(t, m, Request{Action: "connect_finish", FlowID: f.ID, Callback: gwsTestClient}).Flow
+	for deadline := time.Now().Add(5 * time.Second); f.AuthorizationURL == "" && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+		f = mustHandle(t, m, Request{Action: "connect_status", FlowID: f.ID}).Flow
+	}
+	u, _ := url.Parse(f.AuthorizationURL)
+	login := m.connectFlows[f.ID].cli
+	mustHandle(t, m, Request{Action: "connect_finish", FlowID: f.ID, Callback: u.Query().Get("redirect_uri") + "/?code=4/0AUn6Hd-good_full&scope=email"})
+	<-login.done
+	m.mu.Lock()
+	err := m.syncGWSProfiles(context.Background(), true)
+	mirrored := m.gwsProfileRecord("me@example.com")
+	m.mu.Unlock()
+	if err != nil || mirrored == nil || writeConsent(mirrored) {
+		t.Fatalf("the check did not mirror the full grant first: %v %+v", err, mirrored)
+	}
+	a := mustHandle(t, m, Request{Action: "connect_status", FlowID: f.ID}).Account.Access
+	if a.Read != "allowed" || a.Write != "allowed" {
+		t.Fatalf("one consent, mirrored first: %+v", a)
+	}
+}
+
 // A connection made when Mewla asked Google only for reading keeps reading
 // with no new sign-in. Its one line offers Grant; that one sign-in turns
 // changes on.
