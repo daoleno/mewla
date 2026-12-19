@@ -115,6 +115,8 @@ func (m *Manager) mirrorGWSProfile(profile string, st gwsStatus) {
 	// An expired token no longer names its account; keep the one we knew.
 	if st.User != "" {
 		r.CLI.Account = st.User
+		// Kept past a sign-out: adding the account again finds its client.
+		_ = gwsSaveOwner(profile, strings.ToLower(st.User))
 	}
 	name := firstNonEmpty(r.CLI.Account, gwsSavedOwner(profile), "Google account")
 	r.Account.Name, r.Account.Identity = name, name

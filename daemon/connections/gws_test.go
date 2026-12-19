@@ -716,6 +716,15 @@ func TestGWSAccountsSideBySide(t *testing.T) {
 	if out := mustHandle(t, m, Request{Action: "cloud_run", Integration: "gws", CLIArgs: read}); !strings.Contains(out.CLIOutput.Stdout, config) {
 		t.Fatal("the one account left is not the default")
 	}
+	// gws's own directory keeps its client past a sign-out too: adding its
+	// account again goes straight to Google's sign-in, as that account.
+	mustHandle(t, m, Request{Action: "cloud_delete", ID: "gws-cli-default", ConfirmProfile: "me@gmail.example"})
+	f := gwsAdd(t, m, "me@gmail.example")
+	if f.SetupRequired || !f.AddressRequired || m.connectFlows[f.ID].profile != gwsProfile || !strings.Contains(f.AuthorizationURL, "login_hint=me%40gmail.example") {
+		t.Fatalf("adding the first account again: %+v", f)
+	}
+	mustHandle(t, m, Request{Action: "connect_cancel", FlowID: f.ID})
+	<-m.connectFlows[f.ID].cli.done
 }
 
 // A sign-in as another account than the client's never comes back from

@@ -24,7 +24,7 @@ const gwsPersonalMode = "https://console.cloud.google.com/auth/overview/personal
 
 // gwsSetupMessage is the one line of the client step, naming the account.
 func gwsSetupMessage(account string) string {
-	return "Each Google account needs its own client. On a computer, open Google's page as " + firstNonEmpty(account, "the Google account you're adding") + ", tick the agreement and press Continue. Then paste the client ID and secret here."
+	return "On a computer, open Google's page as " + firstNonEmpty(account, "the Google account you're adding") + ", tick the agreement and press Continue. Then paste the client ID and secret here."
 }
 
 // setupFlow reports whether Connect first needs something from the person:

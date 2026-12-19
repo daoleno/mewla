@@ -73,15 +73,30 @@ func gwsProfiles() []string {
 	return append(profiles, names...)
 }
 
-// gwsOwnerFile records, in an added account's own directory, which Google
-// account its client was made for. gws ignores the file.
+// gwsOwnerFile records which Google account a profile's client was made for
+// (or last signed in): in an added account's own directory, which gws
+// ignores, and for gws's own directory beside the added ones, in Mewla's state.
 const gwsOwnerFile = "mewla-account.json"
 
-func gwsSavedOwner(profile string) string {
+func gwsOwnerPath(profile string) string {
 	if profile == gwsProfile {
+		if root := gwsAccountsDir(); root != "" {
+			return filepath.Join(root, "default-"+gwsOwnerFile)
+		}
 		return ""
 	}
-	raw, err := os.ReadFile(filepath.Join(gwsProfileDir(profile), gwsOwnerFile))
+	if dir := gwsProfileDir(profile); dir != "" {
+		return filepath.Join(dir, gwsOwnerFile)
+	}
+	return ""
+}
+
+func gwsSavedOwner(profile string) string {
+	path := gwsOwnerPath(profile)
+	if path == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return ""
 	}
@@ -95,15 +110,15 @@ func gwsSavedOwner(profile string) string {
 }
 
 func gwsSaveOwner(profile, account string) error {
-	dir := gwsProfileDir(profile)
-	if dir == "" || profile == gwsProfile {
+	path := gwsOwnerPath(profile)
+	if path == "" || gwsSavedOwner(profile) == account {
 		return nil
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
 	data, _ := json.Marshal(map[string]string{"account": account})
-	return atomicfile.Write(filepath.Join(dir, gwsOwnerFile), data, 0600)
+	return atomicfile.Write(path, data, 0600)
 }
 
 // gwsAccountAddress is a Google account's address as typed, or "" when it is
@@ -123,15 +138,12 @@ func gwsAccountAddress(raw string) string {
 // gwsOwner is the Google account a profile's client belongs to: the address
 // it was added for, else the account signed in with it.
 func (m *Manager) gwsOwner(profile string) string {
-	if owner := gwsSavedOwner(profile); owner != "" {
-		return owner
-	}
 	for _, r := range m.records {
 		if r.Account.Integration == "gws" && r.CLI != nil && r.CLI.Profile == profile && r.CLI.Account != "" {
 			return r.CLI.Account
 		}
 	}
-	return ""
+	return gwsSavedOwner(profile)
 }
 
 // gwsProfileOf picks the profile for a Google account being added: the one it
@@ -201,7 +213,7 @@ func gwsMismatch(pasted string) bool {
 // client is another account's.
 func gwsMismatchMessage(owner string) string {
 	if owner == "" {
-		return "That Google account can't use this client: each Google account needs its own. Add it as another Google account."
+		return "That Google account can't use this client. Add it as another Google account."
 	}
 	return "Only " + owner + " can sign in with this client. Sign in as " + owner + ", or add the account you used as another Google account."
 }

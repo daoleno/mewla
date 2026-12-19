@@ -117,13 +117,15 @@ export function ConnectCard(props: { nav: PageNav }) {
           const automatic = flow().googleAutomatic;
           const session = googleSession(f.id, f.authorization_url ?? "");
           return {
-            key: `google:${f.id}:${automatic}:${session?.port}`,
+            key: `google:${f.id}:${automatic}:${session?.port}:${s.googleClosed}`,
             render: () => {
               const showLink = signal(false);
               return (
                 <Card service={service} title={f.identity ? `Sign in as ${f.identity}` : "Sign in with Google"} onClose={cancel}>
                   {openButton("open-again", verifying(), "Open Google sign-in")}
                   {/* The client signs in only its own account; another account is added, with a client of its own. */}
+                  {/* Closed with nothing back: Google's own page keeps a refusal, such as another account than the client's. */}
+                  <If when={s.googleClosed && f.identity}><Text testID="google-mismatch" class="text-sub text-muted-foreground">{googleMismatchLine(f.identity)}</Text></If>
                   <GhostAction testID="google-other-account" icon="add" label="Use another account" disabled={verifying()} onPress={() => void flow().connect("gws")} />
                   <If when={!automatic && !flowState().blocked}>
                     <If when={showLink()} else={<GhostAction testID="google-help" label="Page didn’t load?" icon="help" onPress={() => showLink.set(true)} />}>

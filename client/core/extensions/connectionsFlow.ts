@@ -77,6 +77,8 @@ export interface FlowState {
    * seconds to give their page). The card then leads with Open, a tap the browser lets through.
    */
   blocked: boolean;
+  /** Google's sheet closed with no sign-in back: Google keeps a refusal (another account than the client's) on its own page. */
+  googleClosed: boolean;
 }
 
 export type ConnectOptions = {
@@ -89,7 +91,7 @@ export type ConnectOptions = {
 const POLL_MS = 3_000;
 
 export function initialFlowState(): FlowState {
-  return { catalog: [], accounts: [], details: {}, loaded: false, running: null, error: "", phase: "idle", service: null, connectError: "", connectedId: null, flow: null, blocked: false };
+  return { catalog: [], accounts: [], details: {}, loaded: false, running: null, error: "", phase: "idle", service: null, connectError: "", connectedId: null, flow: null, blocked: false, googleClosed: false };
 }
 
 /** Reconnect from a card: a service with its own form asks for it again; others renew the card in place. */
@@ -135,7 +137,7 @@ export class ConnectionsFlow {
     const result = await browser.open(session).catch(() => null);
     if (!this.alive || this.googleId !== id) return;
     this.googleId = null;
-    if (result === "") return; // Dismissed the sheet. The sign-in button can open it again.
+    if (result === "") return this.set({ googleClosed: true }); // Dismissed the sheet. The sign-in button can open it again.
     const callback = result && googleCallback(session, result);
     if (!callback) return this.googleFailed();
     this.googleReturn = callback;
@@ -181,6 +183,7 @@ export class ConnectionsFlow {
 
   private async remember(value: PendingConnection | null): Promise<void> {
     if (!value || !value.flow.address_required) this.stopGoogle();
+    if (value?.flow.id !== this.state.flow?.flow.id) this.set({ googleClosed: false });
     this.set({ flow: value });
     if (value) await this.deps.store.set(this.key, JSON.stringify(value)).catch(() => {});
     else await this.deps.store.remove(this.key).catch(() => {});

@@ -18,7 +18,7 @@ describe("a Google client used by another account", () => {
   });
   test("the one line names whose client it is", () => {
     expect(googleMismatchLine("me@example.com")).toBe("Only me@example.com can sign in with this client. Sign in as me@example.com, or add the account you used as another Google account.");
-    expect(googleMismatchLine(undefined)).toContain("each Google account needs its own");
+    expect(googleMismatchLine(undefined)).toBe("That Google account can’t use this client. Add it as another Google account.");
   });
 });
 

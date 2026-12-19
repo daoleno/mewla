@@ -62,5 +62,5 @@ export function googleClientMismatch(text: string): boolean {
 export function googleMismatchLine(owner: string | undefined): string {
   return owner
     ? `Only ${owner} can sign in with this client. Sign in as ${owner}, or add the account you used as another Google account.`
-    : "That Google account can’t use this client: each Google account needs its own. Add it as another Google account.";
+    : "That Google account can’t use this client. Add it as another Google account.";
 }

@@ -348,15 +348,9 @@ adding the account again goes straight to Google's sign-in.
 
 ### Workspace accounts
 
-An organization's admin decides whether its people can use their own clients
-and Gmail, Calendar and Drive scopes. If Google says the app is blocked by the
-organization, an admin allows it in the [Admin
-console](https://admin.google.com/ac/owl/list?tab=configuredApps): **Security ›
-Access and data control › API controls › Manage Third-Party App Access ›
-Configure new app**, search the client ID, choose the users, and set
-**Trusted**. **Google Cloud** must be on for those users (**Apps › Google
-Workspace › Additional Google services**), and they need permission to create a
-project (Personal mode makes one in the organization).
+A Workspace account's Personal mode page makes the project inside its
+organization. If Google says the organization blocked the app, an admin trusts
+the account's client ID under **API controls** in the Google Admin console.
 
 Agents run, for example:
 
