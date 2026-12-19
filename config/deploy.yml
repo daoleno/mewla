@@ -33,6 +33,7 @@ servers:
       -apple-services-id=ai.mewla.signin
       -apple-team-id=79Z33YB7DZ
       -apple-key-id=JJ3JG8767N
+      -email-from="Mewla <signin@mail.mewla.ai>"
       -client-domain=m.mewla.ai
       -relay=name=main,control=connect.mewla.ai:8443,server-name=connect.mewla.ai,ca-file=/run/mewla-link/relay.crt
       -relay=name=hk,control=hk.connect.mewla.ai:8443,server-name=hk.connect.mewla.ai,ca-file=/run/mewla-link/hk-relay.crt,ip=47.242.53.242,client-domain=hk.m.mewla.ai,feature=relay-dns
@@ -67,6 +68,7 @@ env:
     # Google sign-in's client secret and Sign in with Apple's .p8 (one line).
     - MEWLA_ACCOUNT_GOOGLE_CLIENT_SECRET
     - MEWLA_ACCOUNT_APPLE_PRIVATE_KEY
+    - MEWLA_ACCOUNT_SMTP_URL
 
 volumes:
   # SQLite databases (accounts, Friends, usage counts) and the grant signing key. Back it up
