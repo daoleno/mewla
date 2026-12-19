@@ -54,6 +54,9 @@ describe("an agent's card in a reply", () => {
     expect(app.texts().some((text) => text.includes("export default"))).toBe(false);
     const view = app.nativeProps("id:genui-card-view")!;
     expect(view.name).toBe("mewla.genuiCard");
+    // A group named by its title: a screen reader enters it and reads the card's own texts and buttons. A labelled
+    // View without a container role is one element on iOS, which would leave only the title to VoiceOver.
+    expect(app.accessibility("id:genui-card")).toMatchObject({ role: "group", label: "Split the bill" });
     expect(view.props).toMatchObject({ source: "/* bundle */", scheme: "light", params: { state: {}, answered: null }, answered: null });
     // Until it says its size, the card is its title shimmering where it will be.
     expect(app.shows("id:genui-card-waiting")).toBe(true);
