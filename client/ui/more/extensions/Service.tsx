@@ -189,9 +189,8 @@ function AccountList(props: { plugin: PluginIntegration; accounts: PluginAccount
             // An account's name (often an email, one long word) stays on one line, cut with an ellipsis (owner 12-19).
             titleOneLine
             subtitle={[info().identity, info().expiry?.label].filter(Boolean).join(" · ") || undefined}
-            // Connected is the page's own state line: an account adds a word only when it is something else. No word, no
-            // control: the title keeps the whole line (an empty one made the row wrap).
-            trailing={info().status.tone !== "success" ? <StateLine tone={connectionStateTone(info().status.tone)} label={info().status.label} /> : undefined}
+            // Connected is the page's own state line: an account adds a word only when it is something else.
+            trailing={<If when={info().status.tone !== "success"}><StateLine tone={connectionStateTone(info().status.tone)} label={info().status.label} /></If>}
             chevron={!open()}
             accessibilityLabel={[info().name, info().identity, info().status.label].filter(Boolean).join(", ")}
             accessibilityHint="Show account actions"
