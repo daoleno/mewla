@@ -1,0 +1,7 @@
+{
+  "name": "Card",
+  "id": "ai.mewla.card",
+  "version": "1.0.0",
+  "build": 1,
+  "capabilities": { "host": ["genui.*"] }
+}

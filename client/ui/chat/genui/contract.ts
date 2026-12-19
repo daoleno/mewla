@@ -2,7 +2,7 @@ import { nativeComponent } from "nsh";
 
 /**
  * `mewla.genuiCard`: an agent's UI card running in an NSH engine of its own (client/android GenuiCard.kt,
- * client/macos genui.rs, client/ios GenuiCard.swift; a browser shows the card's title: CardBlock.tsx). The card reaches only the host's `genui.*`:
+ * client/macos genui.rs, client/ios GenuiCard.swift; in a browser, a sandboxed frame: client/ui/web/host.js). The card reaches only the host's `genui.*`:
  * its height (`size`, which the component also takes as its own), the person's press (`send`), its state (`state`) and
  * what it threw (`error`). `source` is listed last: the card loads once its other props are there.
  */

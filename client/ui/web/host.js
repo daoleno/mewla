@@ -27,6 +27,8 @@
 //   the keyboard where the browser can (Chrome), so ⌘W, Ctrl+T and Esc reach a remote screen; a
 //   frame cannot do it itself (NSH's web views are sandboxed frames without fullscreen), and the
 //   click's user activation belongs to this page. Leaving full size unlocks the keyboard.
+// - mewla.genuiCard: an agent's UI card, run in a sandboxed frame of its own with no network and no storage
+//   (makeGenuiCard; the frame's side is client/ui/web/card/frame.js).
 //
 // The web player has no host posts (only calls reach the page), so the app sends `files.cancel`
 // and `files.cancelDownload` as calls in the browser.
@@ -442,9 +444,181 @@ function keepPageScale() {
   window.addEventListener("resize", apply);
 }
 
+// --- An agent's UI card (`mewla.genuiCard`, client/ui/chat/genui/contract.ts) --------------------------------------
+// A card's code runs on the browser's own JavaScript engine here, not in an engine of its own as on the phone and the
+// Mac, so the frame it runs in is the boundary: `sandbox="allow-scripts"` (an opaque origin: no storage, cookies or
+// access to this page) with a policy of its own (cardFramePage: no network, no frames, images only from data: and
+// blob:). The frame imports NSH's web runtime from this origin; the page fetches the card runtime (an NSH runtime
+// linked with all of `nsh`, `nsh/base` and `nsh/base/plot`: client/genui-web) once, when the first card shows, and
+// posts each frame its bytes. client/ui/web/card/frame.js is the frame's side of the bridge.
+
+/** The card runtime (scripts/build-web-ui.sh) and the frame's script, at the page's origin. */
+const CARD_RUNTIME = "/card/runtime.wasm";
+const CARD_FRAME = "/card/frame.js";
+/** As long as a card may take to show, and the height it has until it says (GenuiCard.kt's LOAD_MS, PLACEHOLDER). */
+const CARD_LOAD_MS = 5000;
+const CARD_PLACEHOLDER = 120;
+/** The tallest a card may say it is: a card, not a page. */
+const CARD_MAX_HEIGHT = 4000;
+
+/**
+ * The card frame's document (its `srcdoc`) for a page at `origin`. Its policy applies with this page's, which the
+ * frame inherits: the stricter of each holds. Scripts only from this origin (the frame's script and NSH's runtime),
+ * blob: and inline (NSH's runtime makes the card's modules and their import map that way), no connections at all.
+ */
+export function cardFramePage(origin) {
+  const policy = [
+    "default-src 'none'",
+    `script-src ${origin} blob: 'unsafe-inline' 'wasm-unsafe-eval'`,
+    "style-src 'unsafe-inline'",
+    "img-src data: blob:",
+    "font-src data:",
+    "connect-src 'none'",
+    "frame-src 'none'",
+    "worker-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'",
+  ].join("; ");
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">` +
+    `<style>html,body{margin:0;background:transparent;color-scheme:normal;overflow:hidden}#card{position:relative;width:100%;height:100vh}</style>` +
+    `</head><body><div id="card"></div><script src="${origin}${CARD_FRAME}"></script></body></html>`;
+}
+
+/**
+ * What a card frame's message asks of the page, checked as the native hosts check it: `{event, data}` for the
+ * component, or `{failed}`, or null for anything else. The card can post whatever the frame can, so nothing but the
+ * four `genui.*` messages of these shapes gets through.
+ */
+export function cardHostMessage(message) {
+  if (!message || typeof message !== "object") return null;
+  if (message.type === "failed") return { failed: String(message.message ?? "the card failed").slice(0, 2000) };
+  if (message.type !== "host") return null;
+  const args = message.args && typeof message.args === "object" && !Array.isArray(message.args) ? message.args : {};
+  switch (message.name) {
+    case "genui.size": {
+      const height = Number(args.height);
+      if (!Number.isFinite(height) || height < 0) return null;
+      return { event: "size", data: { height: Math.min(Math.ceil(height), CARD_MAX_HEIGHT) } };
+    }
+    case "genui.send":
+      return { event: "send", data: { label: String(args.label ?? "").slice(0, 200), context: args.context && typeof args.context === "object" && !Array.isArray(args.context) ? args.context : {} } };
+    case "genui.state":
+      return args.state && typeof args.state === "object" && !Array.isArray(args.state) ? { event: "state", data: { state: args.state } } : null;
+    case "genui.error":
+      return { failed: String(args.message ?? "the card failed").slice(0, 2000) };
+  }
+  return null;
+}
+
+let cardRuntime = null;
+/** The card runtime's bytes, fetched once; a failed fetch is tried again by the next card. */
+function cardRuntimeBytes() {
+  cardRuntime ??= fetch(CARD_RUNTIME).then((response) => {
+    if (!response.ok) throw new Error(`the card runtime could not be loaded (HTTP ${response.status})`);
+    return response.arrayBuffer();
+  });
+  cardRuntime.catch(() => { cardRuntime = null; });
+  return cardRuntime;
+}
+
+/** `mewla.genuiCard` on the web, as GenuiCard.kt is on Android: one frame per card bundle. */
+function makeGenuiCard(ctx) {
+  const element = document.createElement("div");
+  element.style.position = "relative";
+  let source = null, params = null, scheme = "light", answered = null;
+  let loaded = null, frame = null, timer = 0, ready = false, started = 0, sent = null;
+  const clear = () => {
+    clearTimeout(timer);
+    window.removeEventListener("message", onMessage);
+    frame?.remove();
+    frame = null;
+  };
+  const failed = (message) => {
+    clear();
+    ctx.emit("error", { message });
+  };
+  const post = (message, transfer) => frame?.contentWindow?.postMessage(message, "*", transfer ?? []);
+  function onMessage(event) {
+    if (!frame || event.source !== frame.contentWindow) return;
+    if (event.data?.type === "loaded" && !sent) {
+      sent = { scheme, answered };
+      cardRuntimeBytes().then((bytes) => {
+        const copy = bytes.slice(0);
+        post({ type: "start", runtime: cardRuntimeURL(), wasm: copy, code: source, params: { scheme, params: params ?? {} } }, [copy]);
+      }, (error) => failed(String(error?.message ?? error)));
+      return;
+    }
+    const asked = cardHostMessage(event.data);
+    if (!asked) return;
+    if (asked.failed) return failed(asked.failed);
+    if (asked.event === "size") {
+      ctx.setSize(0, asked.data.height);
+      if (!ready) {
+        ready = true;
+        clearTimeout(timer);
+        ctx.emit("ready", { ms: Math.round(performance.now() - started) });
+        // What changed while it started.
+        if (sent.scheme !== scheme) post({ type: "event", name: "genui.scheme", payload: scheme });
+        if (JSON.stringify(sent.answered) !== JSON.stringify(answered)) post({ type: "event", name: "genui.answered", payload: answered });
+      }
+      frame.style.height = `${asked.data.height}px`;
+    }
+    ctx.emit(asked.event, asked.data);
+  }
+  const load = () => {
+    if (source == null || params == null) return;
+    const key = JSON.stringify([source, params]);
+    if (key === loaded) return;
+    loaded = key;
+    clear();
+    ready = false;
+    sent = null;
+    started = performance.now();
+    frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.setAttribute("title", "Card");
+    frame.style.cssText = "display:block;width:100%;border:0;background:transparent;color-scheme:normal";
+    frame.style.height = `${CARD_PLACEHOLDER}px`;
+    frame.srcdoc = cardFramePage(window.location.origin);
+    window.addEventListener("message", onMessage);
+    element.replaceChildren(frame);
+    ctx.setSize(0, CARD_PLACEHOLDER);
+    // A card that never says its size (it spins, or its runtime never came) is stopped: removing its frame ends it.
+    timer = setTimeout(() => { if (!ready) failed(`the card did not show within ${CARD_LOAD_MS / 1000} s`); }, CARD_LOAD_MS);
+  };
+  return {
+    element,
+    setProp(name, value) {
+      switch (name) {
+        case "source": source = typeof value === "string" && value ? value : null; break;
+        case "params": params = value && typeof value === "object" ? value : null; break;
+        case "scheme":
+          scheme = value === "dark" ? "dark" : "light";
+          if (ready) post({ type: "event", name: "genui.scheme", payload: scheme });
+          return;
+        case "answered":
+          answered = value ?? null;
+          if (ready) post({ type: "event", name: "genui.answered", payload: answered });
+          return;
+        default:
+          return;
+      }
+      load();
+    },
+    destroy: clear,
+  };
+}
+
+/** NSH's web runtime this page runs (the page's `#nsh-app`), which the card frames import too. */
+function cardRuntimeURL() {
+  const app = JSON.parse(document.getElementById("nsh-app")?.textContent ?? "{}");
+  return new URL(app.runtime ?? "", window.location.origin).href;
+}
+
 export function createHost(player) {
   // `nsh test` loads this module outside a browser: the page's objects are only touched in one.
   if (typeof window !== "undefined") {
+    if (player?.registerComponent) player.registerComponent("mewla.genuiCard", makeGenuiCard);
     keepPageScale();
     takeHistory(player);
     if (player) listenForSteps(player);

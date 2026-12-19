@@ -245,6 +245,16 @@ func TestTerminalPageFilesAreReadableFromTheTerminalsFrame(t *testing.T) {
 		"/terminal/sub/terminal.js":          "",
 		"/terminal.js":                       "",
 		"/assets/MapleMono-NF-Regular.ttf":   "",
+		// NSH's web runtime, which a card's frame (an opaque origin) imports.
+		"/nsh.9092e24391.js":           "*",
+		"/browser.4e07050d7c/realm.js": "*",
+		"/browser.4e07050d7c/a/b.js":   "",
+		"/nsh-prefetch.ff4f135702.js":  "",
+		"/nsh.9092e24391.wasm":         "",
+		"/nsh.js":                      "",
+		"/app.091ab18284.js":           "",
+		"/browser.xyz/realm.js":        "",
+		"/card/runtime.wasm":           "",
 	} {
 		request := httptest.NewRequest(http.MethodGet, path, nil)
 		request.Host = "127.0.0.1:9876"

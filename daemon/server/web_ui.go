@@ -121,6 +121,12 @@ func (s *Server) webUIHandler() http.Handler {
 			// cross-origin. They are public build files, the same for everyone.
 			header.Set("Access-Control-Allow-Origin", "*")
 		}
+		if isWebRuntimeModule(r.URL.Path) {
+			// An agent's UI card runs in a frame sandboxed to an opaque origin
+			// (client/ui/web/host.js), which imports NSH's web runtime from here: module
+			// imports are read cross-origin. Public build files, the same for everyone.
+			header.Set("Access-Control-Allow-Origin", "*")
+		}
 		assets.ServeHTTP(w, r)
 	})
 }
@@ -164,6 +170,34 @@ func isTerminalPageFile(path string) bool {
 		return false
 	}
 	return name == "terminal.js" || name == "mewla-vt.wasm" || (strings.HasPrefix(name, "MapleMono-") && strings.HasSuffix(name, ".ttf"))
+}
+
+// isWebRuntimeModule reports whether path is one of NSH's web runtime modules in the package
+// (scripts/build-web-ui.sh): /nsh.<digest>.js and /browser.<digest>/<module>.js.
+func isWebRuntimeModule(path string) bool {
+	name := strings.TrimPrefix(path, "/")
+	if dir, file, ok := strings.Cut(name, "/"); ok {
+		return digestName(dir, "browser.", "") && file != "" && !strings.Contains(file, "/") && strings.HasSuffix(file, ".js")
+	}
+	return digestName(name, "nsh.", ".js")
+}
+
+// digestName reports whether name is prefix, a hex digest and suffix.
+func digestName(name, prefix, suffix string) bool {
+	digest, ok := strings.CutPrefix(name, prefix)
+	if !ok {
+		return false
+	}
+	digest, ok = strings.CutSuffix(digest, suffix)
+	if !ok || digest == "" {
+		return false
+	}
+	for _, c := range digest {
+		if !strings.ContainsRune("0123456789abcdef", c) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Server) webUIAdmitted(r *http.Request) bool {

@@ -73,6 +73,18 @@ describe("an agent's card in a reply", () => {
     await app.waitUntil(() => sentBodies(app.host.posts()).some((text) => text.includes(JSON.stringify(message).slice(1, -1))), { timeout: 5_000 });
   }, 25_000);
 
+  test("in a browser, too: the card runs in the page host's sandboxed frame (web/host.js), not as its title", async () => {
+    const daemon = computer(true);
+    const phone = phoneHost({ brain, conversations: { "brain-host": [reply("a1", 1, withCard)] } });
+    const host = { ...phone, handlers: { ...(phone as { handlers?: Record<string, unknown> }).handlers, "app.origin": BASE, "links.initial": null, "web.initialPath": { path: "/", state: null }, "web.setLocation": null, "web.visible": true } };
+    const app = await open(APP, { platform: "web", width: 390, height: 844, storage: paired, host, network: daemon.network as never });
+    await app.waitFor("id:composer", { timeout: 10_000 });
+    await app.waitUntil(() => app.count("id:genui-card-view") === 1, { timeout: 10_000 });
+    expect(app.nativeProps("id:genui-card-view")?.props).toMatchObject({ source: "/* bundle */", scheme: "light" });
+    await app.nativeEvent("id:genui-card-view", "size", { height: 180 });
+    await app.waitUntil(() => !app.shows("id:genui-card-waiting"));
+  }, 25_000);
+
   test("what a card kept comes back to it when the app opens again", async () => {
     const daemon = computer(true);
     const app = await brainWith([reply("a1", 1, withCard)], daemon);
