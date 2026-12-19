@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/applog"
+	"github.com/daoleno/mewla/daemon/genui"
 	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
@@ -450,7 +451,7 @@ func (n WorkerNotice) label() string {
 }
 
 func normalizeNotificationSummary(summary string) string {
-	collapsed := notificationTimestampPrefix.ReplaceAllString(strings.Join(strings.Fields(summary), " "), "")
+	collapsed := notificationTimestampPrefix.ReplaceAllString(strings.Join(strings.Fields(genui.Readable(summary)), " "), "")
 	if collapsed == "" {
 		return ""
 	}

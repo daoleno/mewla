@@ -123,7 +123,8 @@ type clientOutbox struct {
 	// sends JSON text of frameDeflateMin bytes or more as one binary message
 	// of its raw DEFLATE bytes. wire counts the bytes that went out.
 	frameDeflate bool
-	tailless     bool // taillessSubprotocol: Session feed messages without last_output_lines
+	tailless     bool        // taillessSubprotocol: Session feed messages without last_output_lines
+	cardsAsText  atomic.Bool // no cardsSubprotocol: an agent's UI cards go as their titles (withoutCardCode)
 	wire         int64
 	deflater     *flate.Writer
 	deflated     bytes.Buffer
@@ -165,6 +166,11 @@ func (o *clientOutbox) isTailless() bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.tailless
+}
+
+// useCardsAsText marks a client that does not draw UI cards (cardsSubprotocol), before the first message is queued.
+func (o *clientOutbox) useCardsAsText() {
+	o.cardsAsText.Store(true)
 }
 
 // useFrameDeflate turns deflated frames on, before the first message is queued.
@@ -233,6 +239,10 @@ func newClientOutbox(conn *websocket.Conn) *clientOutbox {
 // too far behind, a non-waiting producer closes it; a waiting producer blocks
 // until the writer makes room or the connection closes.
 func (o *clientOutbox) enqueue(messageType int, data []byte, waitForRoom bool) error {
+	// Rewritten before the lock: a thread snapshot with cards is decoded and encoded again.
+	if o.cardsAsText.Load() {
+		data = withoutCardCode(messageType, data)
+	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if waitForRoom {

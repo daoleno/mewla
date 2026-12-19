@@ -109,3 +109,20 @@ func TestTitle(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestReadable(t *testing.T) {
+	reply := "Try this:\n\n```mewla-ui\n// Split the bill\nexport default function Card() { return null }\n```\nDone."
+	if got := Readable(reply); got != "Try this:\n\n[Card: Split the bill]\nDone." {
+		t.Fatalf("card: %q", got)
+	}
+	press := "Split 3 ways\n\n```mewla-ui-action\n{\"card\":\"ab\",\"label\":\"Split 3 ways\"}\n```"
+	if got := Readable(press); got != "Split 3 ways" {
+		t.Fatalf("press: %q", got)
+	}
+	if got := Readable("```mewla-ui\nexport default function Card() {"); got != "[Card]" {
+		t.Fatalf("open block: %q", got)
+	}
+	if got := Readable("plain"); got != "plain" {
+		t.Fatalf("plain: %q", got)
+	}
+}

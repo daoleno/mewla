@@ -276,3 +276,24 @@ func SetEnabled(stateDir string, on bool) error {
 
 // ProtocolLine is what an agent's instructions say of cards while the switch is on.
 const ProtocolLine = "UI cards: when the person would rather use than read (a calculator, a choice, a chart, a small diagram), show a card in your reply (mewla ui --help)."
+
+var (
+	cardBlock   = regexp.MustCompile("```" + Language + "[^\\S\\n]*\\n([\\s\\S]*?)(?:\\n```|$)")
+	actionBlock = regexp.MustCompile("\\s*```" + Language + "-(?:action|error)[\\s\\S]*?(?:```|$)")
+)
+
+// Readable is text with its cards as their titles and the blocks a press or a card's error carries taken out: what a
+// notification or a summary of a reply says, never a card's code.
+func Readable(text string) string {
+	if !strings.Contains(text, "```"+Language) {
+		return text
+	}
+	text = actionBlock.ReplaceAllString(text, "")
+	return cardBlock.ReplaceAllStringFunc(text, func(block string) string {
+		match := cardBlock.FindStringSubmatch(block)
+		if title := Title(match[1]); title != "" {
+			return "[Card: " + title + "]"
+		}
+		return "[Card]"
+	})
+}

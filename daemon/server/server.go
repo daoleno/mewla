@@ -812,6 +812,9 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		if clientOffersTailless(r) {
 			outbox.useTailless()
 		}
+		if !clientOffersCards(r) {
+			outbox.useCardsAsText()
+		}
 	}
 	// Brain first: an app opens on Brain, and subscribes to its thread once it
 	// knows the thread. Work and Calendar go in the bulk lane (isBulkMessage),
