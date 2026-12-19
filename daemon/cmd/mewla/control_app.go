@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/daoleno/mewla/daemon/genui"
 	"log/slog"
 	"os"
 	"sort"
@@ -947,6 +948,10 @@ func (a *controlApp) handleWorkerSpawn(req control.Request) control.Response {
 	prompt, err := spawnPrompt(req)
 	if err != nil {
 		return control.ErrorResponse("prompt_failed", err.Error())
+	}
+	// UI cards (Labs): told only while this computer's switch is on.
+	if genui.Enabled(a.stateDir) {
+		prompt = strings.TrimSpace(prompt + "\n" + genui.ProtocolLine)
 	}
 
 	var ownedWork brain.Work

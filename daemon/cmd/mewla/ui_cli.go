@@ -18,6 +18,13 @@ func runUICommand(args []string, stderr io.Writer) error {
 // size, or why it was refused, in words to fix it by) and `build FILE` (the bundle itself, for tests and proofs).
 func runUI(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "-help" || args[0] == "--help" || args[0] == "help" {
+		// Whether this computer's apps draw cards now (Settings → Labs → Interactive cards), then the guide.
+		if genui.Enabled(resolveCLIStateDir(os.Getenv("MEWLA_STATE_DIR"))) {
+			fmt.Fprintln(stdout, "Cards are on for this computer: the person's Mewla draws them.")
+		} else {
+			fmt.Fprintln(stdout, "Cards are off for this computer (Settings → Labs → Interactive cards): reply in text; a card would show as code.")
+		}
+		fmt.Fprintln(stdout)
 		fmt.Fprint(stdout, genui.Guide)
 		return nil
 	}

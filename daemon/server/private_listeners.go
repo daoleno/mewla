@@ -41,6 +41,7 @@ var privateAllowedPaths = map[string]bool{
 	"/computers/allow":         true,
 	"/agents":                  true,
 	"/usage":                   true,
+	"/genui":                   true,
 	"/agent-use":               true,
 	"/brain/grant-request":     true,
 	"/phone":                   true,

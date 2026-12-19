@@ -661,6 +661,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/computers", s.handleComputers)
 	mux.HandleFunc("/agents", s.handleAgents)
 	mux.HandleFunc("/usage", s.handleUsage)
+	mux.HandleFunc("/genui", s.handleGenui)
 	mux.HandleFunc("/mcp", s.handleMCP)
 	mux.HandleFunc("/agent-use", s.handleAgentUse)
 	mux.HandleFunc("/watch", s.handleWatch)

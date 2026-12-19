@@ -8,7 +8,10 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -246,3 +249,30 @@ func importedNames(clause string) []string {
 //
 //go:embed guide.md
 var Guide string
+
+// Enabled is the computer's Labs switch for cards (Settings → Labs → Interactive cards): while it is off, agents are
+// not told of cards and the apps show a card's block as text. Off until turned on.
+func Enabled(stateDir string) bool {
+	raw, err := os.ReadFile(filepath.Join(stateDir, "genui.json"))
+	if err != nil {
+		return false
+	}
+	var setting struct {
+		Enabled bool `json:"enabled"`
+	}
+	return json.Unmarshal(raw, &setting) == nil && setting.Enabled
+}
+
+// SetEnabled turns the switch on or off.
+func SetEnabled(stateDir string, on bool) error {
+	raw, _ := json.Marshal(map[string]bool{"enabled": on})
+	path := filepath.Join(stateDir, "genui.json")
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// ProtocolLine is what an agent's instructions say of cards while the switch is on.
+const ProtocolLine = "UI cards: when the person would rather use than read (a calculator, a choice, a chart, a small diagram), show a card in your reply (mewla ui --help)."
