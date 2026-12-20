@@ -129,6 +129,8 @@ describe("an agent's card in a reply", () => {
     expect(app.texts()).toContain("Couldn't show this card");
     await app.wait(500);
     expect(sentBodies(app.host.posts())).toEqual([]);
+    // Nor is it kept from running another time: a slow first load is not the card's.
+    expect(app.storage()[`mewla:card-stopped:${CARD}`]).toBeUndefined();
   }, 25_000);
 
   test("what a card kept comes back to it when the app opens again", async () => {

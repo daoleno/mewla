@@ -33,6 +33,7 @@ describe("a card's frame in the browser", () => {
     expect(cardHostMessage({ type: "failed", message: "no runtime" })).toEqual({ failed: "no runtime" });
     // The frame's beat (a card that keeps the frame's thread stops it), and a runtime that would not start (not the card).
     expect(cardHostMessage({ type: "beat" })).toEqual({ beat: true });
+    expect(cardHostMessage({ type: "started" })).toEqual({ started: true });
     expect(cardHostMessage({ type: "failed", message: "no runtime", host: true })).toEqual({ failed: "no runtime", host: true });
     expect(cardHostMessage({ type: "failed", message: "x", host: "yes" })).toEqual({ failed: "x" });
     // Nothing else of the app's host, whatever the card claims.

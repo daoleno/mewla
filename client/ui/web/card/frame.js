@@ -15,8 +15,9 @@
 //                 {type: "event", name: "genui.scheme" | "genui.answered", payload}
 //   frame → page  {type: "loaded"}, {type: "host", name, args} (the card's genui.* calls and posts),
 //                 {type: "failed", message} (the card threw or would not load), {type: "failed", message, host: true}
-//                 (NSH's runtime would not start here: not the card's fault), {type: "beat"} each second once started
-//                 (a card that keeps this frame's thread stops them, and the page removes the frame)
+//                 (NSH's runtime would not start here: not the card's fault), {type: "started"} once the engine is
+//                 up (the card's own time starts then), {type: "beat"} each second after it (a card that keeps this
+//                 frame's thread stops them, and the page removes the frame)
 
 (function () {
   "use strict";
@@ -60,6 +61,7 @@
       fail(error, true);
       return;
     }
+    tell({ type: "started" });
     setInterval(function () { tell({ type: "beat" }); }, 1000);
     var url = URL.createObjectURL(new Blob([message.code], { type: "text/javascript" }));
     try {

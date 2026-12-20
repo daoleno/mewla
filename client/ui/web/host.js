@@ -455,8 +455,10 @@ function keepPageScale() {
 /** The card runtime (scripts/build-web-ui.sh) and the frame's script, at the page's origin. */
 const CARD_RUNTIME = "/card/runtime.wasm";
 const CARD_FRAME = "/card/frame.js";
-/** As long as a card may take to show, and the height it has until it says (GenuiCard.kt's LOAD_MS, PLACEHOLDER). */
+/** As long as a card may take to show once its engine is up, and the height it has until it says (GenuiCard.kt's LOAD_MS, PLACEHOLDER). */
 const CARD_LOAD_MS = 5000;
+/** As long as the engine may take to start (the runtime's 5 MB on a slow link): not the card's time. */
+const CARD_ENGINE_MS = 60000;
 const CARD_PLACEHOLDER = 120;
 /** The tallest a card may say it is: a card, not a page. */
 const CARD_MAX_HEIGHT = 4000;
@@ -466,9 +468,9 @@ const CARD_SILENT_MS = 8000;
 /**
  * Whether a card may run in this browser. A card's frame is safe from the page only if the browser gives it a process
  * of its own: a card that loops forever then stops only its frame, which the page removes. Desktop Chromium does
- * (sandboxed frames are isolated); Safari's WebKit and Firefox run the frame on the page's thread, so such a card would
- * freeze Mewla, and in Firefox NSH's runtime cannot start in the frame at all (its import map comes after a module
- * load). Chrome on a phone isolates only some sites. Elsewhere a card shows its title and that the app runs it.
+ * (sandboxed frames are isolated); Safari's WebKit runs the frame on the page's thread, so such a card would freeze
+ * Mewla. In Firefox NSH's runtime cannot start in the frame at all (its import map comes after a module load). Chrome on
+ * a phone isolates only some sites. Elsewhere a card shows its title and that the app runs it.
  */
 export function cardsRunInBrowser(navigator_) {
   const data = navigator_?.userAgentData;
@@ -506,6 +508,7 @@ export function cardFramePage(origin) {
 export function cardHostMessage(message) {
   if (!message || typeof message !== "object") return null;
   if (message.type === "beat") return { beat: true };
+  if (message.type === "started") return { started: true };
   if (message.type === "failed") {
     const failed = { failed: String(message.message ?? "the card failed").slice(0, 2000) };
     return message.host === true ? { ...failed, host: true } : failed;
@@ -544,7 +547,7 @@ function makeGenuiCard(ctx) {
   const element = document.createElement("div");
   element.style.position = "relative";
   let source = null, params = null, scheme = "light", answered = null;
-  let loaded = null, frame = null, timer = 0, watch = 0, beat = 0, ready = false, started = 0, sent = null;
+  let loaded = null, frame = null, timer = 0, watch = 0, beat = 0, ready = false, up = false, started = 0, sent = null;
   const clear = () => {
     clearTimeout(timer);
     clearInterval(watch);
@@ -578,6 +581,14 @@ function makeGenuiCard(ctx) {
       beat = performance.now();
       return;
     }
+    if (asked.started) {
+      if (up) return;
+      up = true;
+      // The card's own time starts now: one that never says its size (it spins from its first line) is stopped.
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (!ready) failed(`the card did not show within ${CARD_LOAD_MS / 1000} s`, false, true); }, CARD_LOAD_MS);
+      return;
+    }
     if (asked.failed) return failed(asked.failed, asked.host);
     if (asked.event === "size") {
       ctx.setSize(0, asked.data.height);
@@ -607,6 +618,7 @@ function makeGenuiCard(ctx) {
     loaded = key;
     clear();
     ready = false;
+    up = false;
     sent = null;
     started = performance.now();
     frame = document.createElement("iframe");
@@ -620,8 +632,9 @@ function makeGenuiCard(ctx) {
     document.addEventListener("visibilitychange", onVisible);
     element.replaceChildren(frame);
     ctx.setSize(0, CARD_PLACEHOLDER);
-    // A card that never says its size (it spins, or its runtime never came) is stopped: removing its frame ends it.
-    timer = setTimeout(() => { if (!ready) failed(`the card did not show within ${CARD_LOAD_MS / 1000} s`, false, true); }, CARD_LOAD_MS);
+    // An engine that never starts (its runtime never came) is the browser's failure, not the card's: the agent is not
+    // told and the card may run another time. Removing the frame ends it.
+    timer = setTimeout(() => { if (!up) failed(`the card engine did not start within ${CARD_ENGINE_MS / 1000} s`, true); }, CARD_ENGINE_MS);
   };
   return {
     element,
