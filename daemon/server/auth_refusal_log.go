@@ -95,6 +95,11 @@ func (s *Server) logRefusedRequest(r *http.Request, purpose string, err error) {
 		attrs = append(attrs, slog.Int("more_since_last", held))
 	}
 	logger.Warn("auth refused a request", attrs...)
+	// One audit line a client and reason every requestAuditEvery: the claimed
+	// device id is the client's own word, so it does not make a line new.
 	from := requestOrigin(r)
+	if !s.auditDedupe.first("refused|"+clientaddr.Key(clientaddr.IP(r))+"|"+reason, time.Now()) {
+		return
+	}
 	s.audit(deviceaudit.Entry{Event: deviceaudit.RefusedRequest, DeviceID: strings.Trim(device, "-"), IP: from.IP, Via: from.Via, UserAgent: from.UserAgent, Detail: reason + " " + auditPurpose(purpose) + " " + r.Method + " " + r.URL.Path})
 }

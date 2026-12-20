@@ -1179,6 +1179,7 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	if name := enrollment.BrowserName(from.UserAgent); name != "" && raw.Platform == "web" {
 		raw.DeviceName = name
 	}
+	_, pairedBefore := s.auth.Device(strings.TrimSpace(raw.DeviceID))
 	var device *auth.TrustedDevice
 	var err error
 	if raw.DaemonPublicKey != "" || raw.ComputerBinding != "" {
@@ -1200,7 +1201,12 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 			logger.Warn("could not keep where a device paired from", applog.Err(err), slog.String("device", device.ID))
 		}
 		s.audit(deviceaudit.Entry{Event: deviceaudit.PairLink, DeviceID: device.ID, Name: device.Name, IP: from.IP, Via: from.Via, UserAgent: from.UserAgent})
-		s.DeviceAdded(device, from)
+		// News only of a device that was not paired: not a pairing again (mewla
+		// web, a reinstall keeping its id), and not Mewla for Mac pairing
+		// itself over loopback at its start.
+		if !pairedBefore && !(raw.Platform == "desktop" && clientaddr.Path(r) == "loopback") {
+			s.DeviceAdded(device, from)
+		}
 	}
 
 	answer := map[string]any{

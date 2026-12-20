@@ -102,6 +102,10 @@ type Manager struct {
 type Ask struct {
 	DeviceID, DeviceName, Platform, Origin, PublicKey string
 	IP, Via, UserAgent                                string
+	// ClientKey is the client the rate limit counts (clientaddr.Key: an IPv6
+	// /64 is one client); the audit keeps one refusal a client and reason a
+	// minute. "" falls back to IP.
+	ClientKey string
 }
 
 var (
@@ -232,7 +236,11 @@ func (m *Manager) Refused(ask Ask, why string) {
 
 // refuseLocked audits a refused ask, one a client and reason a minute.
 func (m *Manager) refuseLocked(now time.Time, ask Ask, why string, err error) error {
-	key := ask.IP + "|" + why
+	client := ask.ClientKey
+	if client == "" {
+		client = ask.IP
+	}
+	key := client + "|" + why
 	if last, ok := m.refusedAt[key]; !ok || now.Sub(last) >= time.Minute {
 		m.refusedAt[key] = now
 		m.audit(deviceaudit.Entry{At: now, Event: deviceaudit.PairRefused, DeviceID: clip(ask.DeviceID, 128), Name: firstNonEmpty(BrowserName(ask.UserAgent), ask.DeviceName), IP: ask.IP, Via: ask.Via, UserAgent: ask.UserAgent, Origin: ask.Origin, Detail: why})

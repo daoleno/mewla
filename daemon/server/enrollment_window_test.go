@@ -10,10 +10,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/deviceaudit"
 	"github.com/daoleno/mewla/daemon/enrollment"
+	"github.com/daoleno/mewla/daemon/push"
 	"github.com/daoleno/mewla/daemon/usage"
 )
 
@@ -149,4 +153,64 @@ func do(t *testing.T, req *http.Request) (int, map[string]any) {
 	var body map[string]any
 	_ = json.Unmarshal(raw, &body)
 	return resp.StatusCode, body
+}
+
+type deviceAddedPusher struct {
+	mu    sync.Mutex
+	added []string
+}
+
+func (p *deviceAddedPusher) SetRegistration(string, string, string)        {}
+func (p *deviceAddedPusher) ForgetDevice(string)                           {}
+func (p *deviceAddedPusher) NotifyWorker(string, push.WorkerNotice) error  { return nil }
+func (p *deviceAddedPusher) NotifyScheduledResult(_, _, _, _ string) error { return nil }
+func (p *deviceAddedPusher) NotifyDeviceAdded(id, _, _ string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.added = append(p.added, id)
+	return nil
+}
+
+// Review 12-20: every Mac app start pairs it with its own computer again, and
+// mewla web pairs a browser it paired before. "X was paired" goes out only for
+// a device that was not paired; otherwise the warning would train people to
+// ignore it.
+func TestOnlyANewDeviceIsAnnounced(t *testing.T) {
+	a, err := auth.NewManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(a, nil, nil, nil, nil, nil, nil)
+	pusher := &deviceAddedPusher{}
+	s.pusher = pusher
+	srv := httptest.NewServer(http.HandlerFunc(s.handlePair))
+	defer srv.Close()
+	public, _, _ := ed25519.GenerateKey(rand.Reader)
+	pair := func(id, platform string) {
+		t.Helper()
+		token, err := a.IssuePairingToken(time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := json.Marshal(map[string]any{"enrollment_token": token.Value, "expected_daemon_id": a.DaemonID(), "expected_daemon_public_key": a.PublicKeyHex(),
+			"device_id": id, "device_name": "d", "device_public_key": hex.EncodeToString(public), "platform": platform})
+		response, err := http.Post(srv.URL, "application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("pair %s: %d", id, response.StatusCode)
+		}
+	}
+	pair("web-1", "web")
+	pair("web-1", "web")
+	pair("mac-app", "desktop")
+	pair("mac-app", "desktop")
+	pair("phone-1", "android")
+	pusher.mu.Lock()
+	defer pusher.mu.Unlock()
+	if got := strings.Join(pusher.added, " "); got != "web-1 phone-1" {
+		t.Fatalf("announced %q, want the browser and the phone once each", got)
+	}
 }

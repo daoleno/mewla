@@ -40,3 +40,26 @@ func TestAppendReadAndRotate(t *testing.T) {
 		t.Fatalf("after rotation: %+v", one)
 	}
 }
+
+// Report 12-20 review: refused requests from anyone must not flush the record
+// of pairings and revokes.
+func TestRefusalsCannotRotateTheRecord(t *testing.T) {
+	dir := t.TempDir()
+	if err := Append(dir, Entry{Event: Paired, DeviceID: "b1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, RefusedFileName), append([]byte(strings.Repeat(" ", maxSize)), '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if err := Append(dir, Entry{Event: RefusedRequest, DeviceID: "fake"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if kept, _ := Read(dir, "b1"); len(kept) != 1 {
+		t.Fatalf("the pairing went with the refusals: %+v", kept)
+	}
+	if refused, _ := Read(dir, "fake"); len(refused) != 3 {
+		t.Fatalf("refusals: %d", len(refused))
+	}
+}

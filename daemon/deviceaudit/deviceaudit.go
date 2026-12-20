@@ -5,7 +5,10 @@
 // left none).
 //
 // One JSON object a line, appended; at maxSize the file moves to .1 (the one
-// before is dropped), so about 2 x maxSize is kept.
+// before is dropped), so about 2 x maxSize is kept. What anyone on the
+// internet can cause (a refused ask, a refused request) goes to its own file,
+// device-audit-refused.jsonl, so it can never rotate away the record of who
+// paired, what they did and who was revoked.
 package deviceaudit
 
 import (
@@ -14,14 +17,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 )
 
 const (
-	FileName = "device-audit.jsonl"
-	maxSize  = 4 << 20
+	FileName        = "device-audit.jsonl"
+	RefusedFileName = "device-audit-refused.jsonl"
+	maxSize         = 4 << 20
 )
 
 // Events.
@@ -74,6 +79,9 @@ func Append(stateDir string, entry Entry) error {
 		return err
 	}
 	path := filepath.Join(stateDir, FileName)
+	if entry.Event == PairRefused || entry.Event == RefusedRequest {
+		path = filepath.Join(stateDir, RefusedFileName)
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if info, err := os.Stat(path); err == nil && info.Size() >= maxSize {
@@ -90,11 +98,12 @@ func Append(stateDir string, entry Entry) error {
 	return err
 }
 
-// Read returns the kept entries, oldest first; deviceID "" is every device.
+// Read returns the kept entries of both files, oldest first; deviceID "" is
+// every device.
 func Read(stateDir, deviceID string) ([]Entry, error) {
-	path := filepath.Join(stateDir, FileName)
+	path, refused := filepath.Join(stateDir, FileName), filepath.Join(stateDir, RefusedFileName)
 	var out []Entry
-	for _, name := range []string{path + ".1", path} {
+	for _, name := range []string{path + ".1", path, refused + ".1", refused} {
 		file, err := os.Open(name)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -115,6 +124,7 @@ func Read(stateDir, deviceID string) ([]Entry, error) {
 		}
 		file.Close()
 	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
 	return out, nil
 }
 

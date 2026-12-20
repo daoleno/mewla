@@ -52,7 +52,7 @@ func (s *Server) handleEnrollmentRequest(w http.ResponseWriter, r *http.Request)
 	from := requestOrigin(r)
 	// Refusals count too: a closed window answers no faster than an open one.
 	if !s.allowEnrollmentRequest(r) {
-		s.enrollments.Refused(enrollment.Ask{IP: from.IP, Via: from.Via, UserAgent: from.UserAgent}, "limited")
+		s.enrollments.Refused(enrollment.Ask{IP: from.IP, Via: from.Via, UserAgent: from.UserAgent, ClientKey: clientaddr.Key(clientaddr.IP(r))}, "limited")
 		http.Error(w, "try again later", http.StatusTooManyRequests)
 		return
 	}
@@ -68,7 +68,7 @@ func (s *Server) handleEnrollmentRequest(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "invalid enrollment request", http.StatusBadRequest)
 		return
 	}
-	request, secret, code, err := s.enrollments.Create(enrollment.Ask{DeviceID: raw.DeviceID, DeviceName: raw.DeviceName, Platform: raw.Platform, Origin: raw.Origin, PublicKey: raw.DevicePublicKey, IP: from.IP, Via: from.Via, UserAgent: from.UserAgent})
+	request, secret, code, err := s.enrollments.Create(enrollment.Ask{DeviceID: raw.DeviceID, DeviceName: raw.DeviceName, Platform: raw.Platform, Origin: raw.Origin, PublicKey: raw.DevicePublicKey, IP: from.IP, Via: from.Via, UserAgent: from.UserAgent, ClientKey: clientaddr.Key(clientaddr.IP(r))})
 	if err != nil {
 		http.Error(w, err.Error(), enrollmentCreateStatus(err))
 		return

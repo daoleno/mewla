@@ -230,7 +230,7 @@ Under the state directory, `~/.mewla` by default:
 | --- | --- |
 | `identity.json` | The daemon's private key |
 | `trusted-devices.json` | Paired devices' public keys |
-| `device-audit.jsonl` | Pairing requests, pairings, revokes and each device's connections, with addresses and browsers; kept after a revoke (`mewla devices log`) |
+| `device-audit.jsonl` | Pairing requests, pairings, revokes and each device's connections, with addresses and browsers; kept after a revoke (`mewla devices log`). Refused requests go to `device-audit-refused.jsonl` |
 | `pairing-tokens.json` | Unused pairing codes until they expire |
 | `addresses.json` | Addresses the daemon is reached at |
 | `uploads/` | Files from the app: 2 GiB each, 8 GiB total, deleted after 7 days. Messages can attach only files here |
