@@ -81,7 +81,7 @@ describe("an agent's card in a reply", () => {
     return app;
   }
 
-  test("in a browser, too: the card runs in the page host's sandboxed frame (web/host.js), not as its title", async () => {
+  test("in a browser whose page host runs cards (none does for now: web/host.js WEB_CARDS), in its sandboxed frame", async () => {
     const daemon = computer(true);
     const app = await inBrowser(true, daemon);
     await app.waitUntil(() => app.count("id:genui-card-view") === 1, { timeout: 10_000 });
@@ -90,7 +90,7 @@ describe("an agent's card in a reply", () => {
     await app.waitUntil(() => !app.shows("id:genui-card-waiting"));
   }, 25_000);
 
-  test("in a browser that would run the card on the page's own thread (Safari, Firefox), it is its title and the app's to run: nothing built, nothing sent", async () => {
+  test("in a browser (none runs cards for now), a card is its title and the app's to run: nothing built, nothing sent", async () => {
     const daemon = computer(true);
     const app = await inBrowser(false, daemon);
     await app.waitFor("id:genui-card-elsewhere", { timeout: 10_000 });

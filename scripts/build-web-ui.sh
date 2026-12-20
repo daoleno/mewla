@@ -44,20 +44,24 @@ cp "$VT_WASM" "$APP/terminal/mewla-vt.wasm"
 for file in MapleMono-NF-Regular.ttf MapleMono-NF-SemiBold.ttf MapleMono-NF-Italic.ttf MapleMono-NF-SemiBoldItalic.ttf; do
   cp "$ROOT/client/native/terminal/fonts/$file" "$APP/terminal/$file"
 done
-# Agents' UI cards run in sandboxed frames (client/ui/web/host.js, `mewla.genuiCard`) on a runtime linked with all a
-# card may import (client/genui-web), fetched by the page when the first card shows: /card/runtime.wasm, beside the
-# frame's script. The frames import the app's own NSH web runtime, so both packages must carry the same one.
-"$NSH" package --target web -o "$STAGE/card" "$ROOT/client/genui-web"
-CARD="$(dirname "$(find "$STAGE/card" -mindepth 2 -maxdepth 2 -name index.html | head -1)")"
-APP_RUNTIME="$(cd "$APP" && ls nsh.*.js | grep -v -e prefetch -e start)"
-CARD_RUNTIME="$(cd "$CARD" && ls nsh.*.js | grep -v -e prefetch -e start)"
-if [ "$APP_RUNTIME" != "$CARD_RUNTIME" ]; then
-  echo "build-web-ui: the card runtime's NSH web runtime ($CARD_RUNTIME) is not the app's ($APP_RUNTIME)" >&2
-  exit 1
+# Agents' UI cards run in no browser for now (client/ui/web/host.js WEB_CARDS: what would turn them on is written
+# there), so the web UI carries no card runtime (about 5 MB). With MEWLA_WEB_CARDS=1 (and WEB_CARDS on) they run in
+# sandboxed frames (`mewla.genuiCard`) on a runtime linked with all a card may import (client/genui-web), fetched by the
+# page when the first card shows: /card/runtime.wasm, beside the frame's script. The frames import the app's own NSH
+# web runtime, so both packages must carry the same one.
+if [ "${MEWLA_WEB_CARDS:-0}" = 1 ]; then
+  "$NSH" package --target web -o "$STAGE/card" "$ROOT/client/genui-web"
+  CARD="$(dirname "$(find "$STAGE/card" -mindepth 2 -maxdepth 2 -name index.html | head -1)")"
+  APP_RUNTIME="$(cd "$APP" && ls nsh.*.js | grep -v -e prefetch -e start)"
+  CARD_RUNTIME="$(cd "$CARD" && ls nsh.*.js | grep -v -e prefetch -e start)"
+  if [ "$APP_RUNTIME" != "$CARD_RUNTIME" ]; then
+    echo "build-web-ui: the card runtime's NSH web runtime ($CARD_RUNTIME) is not the app's ($APP_RUNTIME)" >&2
+    exit 1
+  fi
+  mkdir -p "$APP/card"
+  cp "$(ls "$CARD"/nsh.*.wasm | head -1)" "$APP/card/runtime.wasm"
+  cp "$ROOT/client/ui/web/card/frame.js" "$APP/card/frame.js"
 fi
-mkdir -p "$APP/card"
-cp "$(ls "$CARD"/nsh.*.wasm | head -1)" "$APP/card/runtime.wasm"
-cp "$ROOT/client/ui/web/card/frame.js" "$APP/card/frame.js"
 # NSH writes .gz and .br beside some files: keep one gzip of every file.
 find "$APP" -type f \( -name '*.gz' -o -name '*.br' \) -delete
 find "$APP" -type f -exec gzip -9 -n {} +

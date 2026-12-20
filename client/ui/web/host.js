@@ -466,13 +466,29 @@ const CARD_MAX_HEIGHT = 4000;
 const CARD_SILENT_MS = 8000;
 
 /**
- * Whether a card may run in this browser. A card's frame is safe from the page only if the browser gives it a process
- * of its own: a card that loops forever then stops only its frame, which the page removes. Desktop Chromium does
- * (sandboxed frames are isolated); Safari's WebKit runs the frame on the page's thread, so such a card would freeze
- * Mewla. In Firefox NSH's runtime cannot start in the frame at all (its import map comes after a module load). Chrome on
- * a phone isolates only some sites. Elsewhere a card shows its title and that the app runs it.
+ * Cards run in no browser for now: every browser shows a card's title and that the Mewla app runs it, and its agent is
+ * never told it failed there. The apps, whose engines cap a card (64 MB, a time limit), are where cards run. What would
+ * let a browser run them again (switch WEB_CARDS on, and build the web UI with MEWLA_WEB_CARDS=1 so it carries the card
+ * runtime, scripts/build-web-ui.sh):
+ * - cards served from a site of their own (another host name), so the browser gives each its own process. Chromium
+ *   groups a site's sandboxed frames in one process: a card that loops forever shares it with the Session's terminal
+ *   frame, which stays frozen until the page is reloaded (the watchdog below removes the card, not the process).
+ * - a real memory cap for a card's frame: a page cannot measure its frame's memory, and a card grew to 14 GB.
+ * The frame, its bridge and its watchdog below are kept for then.
  */
+export const WEB_CARDS = false;
+
 export function cardsRunInBrowser(navigator_) {
+  return WEB_CARDS && framesIsolated(navigator_);
+}
+
+/**
+ * Whether this browser gives a sandboxed frame a process of its own, so a card that loops forever stops only its frame.
+ * Desktop Chromium does. Safari's WebKit runs the frame on the page's thread (such a card freezes the page). In Firefox
+ * NSH's runtime cannot start in the frame at all (its import map comes after a module load). Chrome on a phone isolates
+ * only some sites.
+ */
+export function framesIsolated(navigator_) {
   const data = navigator_?.userAgentData;
   return !!data && Array.isArray(data.brands) && data.mobile === false;
 }

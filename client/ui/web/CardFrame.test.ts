@@ -1,6 +1,6 @@
 import { describe, expect, test } from "nsh/test";
 // @ts-expect-error: the page host is plain browser JavaScript (nsh.json web.host), without types.
-import { cardFramePage, cardHostMessage, cardsRunInBrowser } from "./host.js";
+import { cardFramePage, cardHostMessage, cardsRunInBrowser, framesIsolated } from "./host.js";
 
 // An agent's card in a browser runs in a sandboxed frame (host.js `mewla.genuiCard`). The card can post whatever its
 // frame can, so the page takes nothing from it but the four genui.* messages, in their shapes.
@@ -41,13 +41,13 @@ describe("a card's frame in the browser", () => {
     for (const message of [null, "genui.send", { type: "start" }, { type: "loaded" }, { type: "call", name: "secure.get" }]) expect(cardHostMessage(message)).toBe(null);
   });
 
-  test("cards run only in a browser that gives a card's frame a process of its own: desktop Chromium", () => {
+  test("no browser runs cards for now; of those, only desktop Chromium gives a card's frame a process of its own", () => {
     const chromium = (mobile: boolean) => ({ userAgentData: { brands: [{ brand: "Chromium", version: "149" }], mobile } });
-    expect(cardsRunInBrowser(chromium(false))).toBe(true);
+    const safari = { userAgent: "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/27.2 Safari/605.1.15" };
+    const firefox = { userAgent: "Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/20100101 Firefox/159.0" };
+    for (const browser of [chromium(false), chromium(true), safari, firefox, undefined]) expect(cardsRunInBrowser(browser)).toBe(false);
+    expect(framesIsolated(chromium(false))).toBe(true);
     // Chrome on a phone isolates only some sites; Safari (WebKit) and Firefox have no userAgentData.
-    expect(cardsRunInBrowser(chromium(true))).toBe(false);
-    expect(cardsRunInBrowser({ userAgent: "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/27.2 Safari/605.1.15" })).toBe(false);
-    expect(cardsRunInBrowser({ userAgent: "Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/20100101 Firefox/159.0" })).toBe(false);
-    expect(cardsRunInBrowser(undefined)).toBe(false);
+    for (const browser of [chromium(true), safari, firefox, undefined]) expect(framesIsolated(browser)).toBe(false);
   });
 });

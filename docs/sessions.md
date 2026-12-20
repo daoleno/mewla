@@ -174,14 +174,13 @@ message.
 
 - The agent writes the card as a short TSX module in a `mewla-ui` block. The
   computer checks and compiles it, and the phone and the Mac run it natively
-  in the reply, each card in an engine of its own. In Chrome, Edge and other
-  Chromium browsers on a computer, each card runs in a sandboxed frame of its
-  own, with no storage and no network; the first card loads its runtime (about
-  5 MB) once. A card that stops responding is closed, its agent is told, and it
-  isn't run again on that browser; reload the page if the Session's terminal
-  stopped with it. Safari, Firefox and phone browsers show the card's title:
-  open it in the Mewla app. A card has no network, no files and nothing else of
-  the app: only its own state and what you press.
+  in the reply, each card in an engine of its own that caps its memory and
+  time. In a browser, a card shows its title: open it in the Mewla app. A
+  browser can't yet give each card a process of its own and a memory cap, so a
+  card that went wrong there could stop the Session's terminal or use the
+  computer's memory; browsers will run cards once they can. A card has no
+  network, no files and nothing else of the app: only its own state and what
+  you press.
 - A press on a card's button reaches the agent as your message, and the card
   shows what you chose. What a card keeps (a slider, a step) is kept on this
   device for the next time it opens.

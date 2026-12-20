@@ -22,8 +22,8 @@ let owner = "";
 export const cardsOn = () => cardsSwitch().enabled === true;
 
 /**
- * Whether cards run where this app is: always in the apps; in a browser only where its page host says a card's frame
- * is safe from the page (web/host.js `web.cardsRun`: desktop Chromium). null while that is asked.
+ * Whether cards run where this app is: always in the apps; in a browser only where its page host says so
+ * (web/host.js `web.cardsRun`: no browser for now, see WEB_CARDS there). null while that is asked.
  */
 const runsHere = signal<boolean | null>(platform.os === "web" ? null : true);
 let askedRunsHere = false;
