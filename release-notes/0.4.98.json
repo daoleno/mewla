@@ -1,0 +1,14 @@
+{
+  "version": "0.4.98",
+  "date": "2026-12-21",
+  "highlights": [
+    {
+      "id": "0.4.98-edit-devices",
+      "title": "Manage your devices in place",
+      "line": "Tap a device to rename it, revoke it with Undo, or clear removed ones in one tap.",
+      "media": {"scene": "devices-one-row"},
+      "try": {"kind": "open", "target": "computer"}
+    }
+  ],
+  "fixes": ["The Add a browser address opens, copies or shares with one tap."]
+}

@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.4.98",
+      "date": "2026-12-21",
+      "highlights": [],
+      "fixes": [
+        "The Add a browser address opens, copies or shares with one tap."
+      ]
+    },
+    {
       "version": "0.4.97",
       "date": "2026-12-20",
       "highlights": [],
