@@ -266,7 +266,7 @@ func (s *Service) SetAcceptanceAsker(ask ProgressAskFunc) {
 }
 
 // requestAcceptance reads, one at a time, each claim not read yet. A read that
-// failed waits progressRetryAfter before it is tried again.
+// failed waits progressRetryWait before it is tried again.
 func (s *Service) requestAcceptance(ctx context.Context) {
 	p := &s.progress
 	p.mu.Lock()
@@ -289,18 +289,15 @@ func (s *Service) requestAcceptance(ctx context.Context) {
 			return
 		}
 		p.mu.Lock()
-		at, failed := p.acceptanceFailed[claim.Key]
+		waiting := p.acceptanceFailed.waiting(claim.Key, now)
 		p.mu.Unlock()
-		if failed && now.Sub(at) < progressRetryAfter {
+		if waiting {
 			continue
 		}
 		err := s.judgeAcceptance(ctx, ask, claim)
 		p.mu.Lock()
-		if p.acceptanceFailed == nil {
-			p.acceptanceFailed = map[string]time.Time{}
-		}
 		if err != nil {
-			p.acceptanceFailed[claim.Key] = s.nowUTC()
+			p.acceptanceFailed = p.acceptanceFailed.note(claim.Key, s.nowUTC())
 		} else {
 			delete(p.acceptanceFailed, claim.Key)
 		}
