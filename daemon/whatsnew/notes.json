@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.4.95",
+      "date": "2026-12-20",
+      "highlights": [],
+      "fixes": [
+        "Slack and other connections no longer wait behind a running Gmail or AWS command.",
+        "A Friends sitting cut short by a restart runs again that night."
+      ]
+    },
+    {
       "version": "0.4.94",
       "date": "2026-12-19",
       "highlights": [],

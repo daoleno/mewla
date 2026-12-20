@@ -1,0 +1,17 @@
+{
+  "version": "0.4.95",
+  "date": "2026-12-20",
+  "highlights": [
+    {
+      "id": "0.4.95-interactive-cards",
+      "title": "Cards you can tap in replies",
+      "line": "Labs: an agent can reply with a live calculator, chart or diagram, and goes on as you tap.",
+      "media": {"scene": "chat-card"},
+      "try": {"kind": "open", "target": "settings"}
+    }
+  ],
+  "fixes": [
+    "Slack and other connections no longer wait behind a running Gmail or AWS command.",
+    "A Friends sitting cut short by a restart runs again that night."
+  ]
+}
