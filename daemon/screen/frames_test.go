@@ -41,6 +41,28 @@ func presses(backend *FakeBackend) int {
 }
 
 // A target 40 screenshot pixels wide around p (screenshot pixels; the fake is twice that in framebuffer pixels).
+// shown waits until the agent's newest frame has c at p (framebuffer pixels): a paint reaches the agent's session
+// through its frame stream, which a loaded runner delivers later than a fixed sleep allows (a click the test meant
+// to be stale was then checked against the frame before the paint, and went).
+func shown(t *testing.T, s *Service, worker string, p image.Point, c color.RGBA) {
+	t.Helper()
+	waitFor(t, func() bool {
+		s.agentMu.Lock()
+		a := s.agents[worker]
+		s.agentMu.Unlock()
+		if a == nil {
+			return false
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.latest == nil || !p.In(a.latest.Rect) {
+			return false
+		}
+		got := a.latest.RGBAAt(p.X, p.Y)
+		return got.R == c.R && got.G == c.G && got.B == c.B
+	})
+}
+
 func targetAt(p image.Point) image.Rectangle {
 	return image.Rect(p.X*2-40, p.Y*2-40, p.X*2+40, p.Y*2+40)
 }
@@ -180,7 +202,7 @@ func TestStepsAnswerOnceAndCheckOnlyWhatWasSeen(t *testing.T) {
 
 	// A batch whose first click aims at a place that changed since the agent looked sends nothing.
 	backend.Paint(targetAt(menu), paintRed)
-	time.Sleep(50 * time.Millisecond)
+	shown(t, s, "%1", image.Pt(menu.X*2, menu.Y*2), paintRed)
 	before := presses(backend)
 	result = act(t, s, "%1", AgentAction{Action: "steps", Steps: []AgentAction{
 		{Action: "left_click", Coordinate: []int{menu.X, menu.Y}},
@@ -211,7 +233,7 @@ func TestAReadOfElementsLeavesNoPictureToCheck(t *testing.T) {
 	backend.Tree = &ElementTree{}
 	act(t, s, "%1", AgentAction{Action: "screenshot"})
 	backend.Paint(targetAt(image.Pt(700, 300)), paintRed)
-	time.Sleep(50 * time.Millisecond)
+	shown(t, s, "%1", image.Pt(1400, 600), paintRed)
 	// The agent's last answer is a read of elements, whose points it clicks: nothing to compare with.
 	act(t, s, "%1", AgentAction{Action: "elements"})
 	result := act(t, s, "%1", AgentAction{Action: "left_click", Coordinate: []int{700, 300}})
