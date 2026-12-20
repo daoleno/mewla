@@ -73,16 +73,62 @@ describe("an agent's card in a reply", () => {
     await app.waitUntil(() => sentBodies(app.host.posts()).some((text) => text.includes(JSON.stringify(message).slice(1, -1))), { timeout: 5_000 });
   }, 25_000);
 
-  test("in a browser, too: the card runs in the page host's sandboxed frame (web/host.js), not as its title", async () => {
-    const daemon = computer(true);
+  async function inBrowser(runsHere: boolean, daemon: ReturnType<typeof computer>) {
     const phone = phoneHost({ brain, conversations: { "brain-host": [reply("a1", 1, withCard)] } });
-    const host = { ...phone, handlers: { ...(phone as { handlers?: Record<string, unknown> }).handlers, "app.origin": BASE, "links.initial": null, "web.initialPath": { path: "/", state: null }, "web.setLocation": null, "web.visible": true } };
+    const host = { ...phone, handlers: { ...(phone as { handlers?: Record<string, unknown> }).handlers, "app.origin": BASE, "links.initial": null, "web.initialPath": { path: "/", state: null }, "web.setLocation": null, "web.visible": true, "web.cardsRun": runsHere } };
     const app = await open(APP, { platform: "web", width: 390, height: 844, storage: paired, host, network: daemon.network as never });
     await app.waitFor("id:composer", { timeout: 10_000 });
+    return app;
+  }
+
+  test("in a browser, too: the card runs in the page host's sandboxed frame (web/host.js), not as its title", async () => {
+    const daemon = computer(true);
+    const app = await inBrowser(true, daemon);
     await app.waitUntil(() => app.count("id:genui-card-view") === 1, { timeout: 10_000 });
     expect(app.nativeProps("id:genui-card-view")?.props).toMatchObject({ source: "/* bundle */", scheme: "light" });
     await app.nativeEvent("id:genui-card-view", "size", { height: 180 });
     await app.waitUntil(() => !app.shows("id:genui-card-waiting"));
+  }, 25_000);
+
+  test("in a browser that would run the card on the page's own thread (Safari, Firefox), it is its title and the app's to run: nothing built, nothing sent", async () => {
+    const daemon = computer(true);
+    const app = await inBrowser(false, daemon);
+    await app.waitFor("id:genui-card-elsewhere", { timeout: 10_000 });
+    expect(app.texts()).toContain("Split the bill");
+    expect(app.texts()).toContain("Open in the Mewla app to use");
+    expect(app.count("id:genui-card-view")).toBe(0);
+    await app.wait(300);
+    expect(daemon.builds).toEqual([]);
+    expect(sentBodies(app.host.posts())).toEqual([]);
+  }, 25_000);
+
+  test("a card the browser had to stop is not run again on this device: its title and that it couldn't show, the agent told once", async () => {
+    const daemon = computer(true);
+    const app = await inBrowser(true, daemon);
+    await app.waitUntil(() => app.count("id:genui-card-view") === 1, { timeout: 10_000 });
+    await app.nativeEvent("id:genui-card-view", "size", { height: 180 });
+    await app.nativeEvent("id:genui-card-view", "error", { message: "the card stopped responding for 8 s", stopped: true });
+    await app.waitFor("id:genui-card-failed", { timeout: 5_000 });
+    await app.waitUntil(() => app.storage()[`mewla:card-stopped:${CARD}`] === "1", { timeout: 3_000 });
+    await app.waitUntil(() => sentBodies(app.host.posts()).some((text) => text.includes("stopped responding")), { timeout: 5_000 });
+    // The page opens again (a reload frees what the card held): the card does not start.
+    const phone = phoneHost({ brain, conversations: { "brain-host": [reply("a1", 1, withCard)] } });
+    const host = { ...phone, handlers: { ...(phone as { handlers?: Record<string, unknown> }).handlers, "app.origin": BASE, "links.initial": null, "web.initialPath": { path: "/", state: null }, "web.setLocation": null, "web.visible": true, "web.cardsRun": true } };
+    const again = await open(APP, { platform: "web", width: 390, height: 844, storage: app.storage(), host, network: computer(true).network as never });
+    await again.waitFor("id:genui-card-failed", { timeout: 10_000 });
+    await again.wait(500);
+    expect(again.count("id:genui-card-view")).toBe(0);
+  }, 30_000);
+
+  test("when the browser's engine itself would not start, the card says so and the agent is not told: the card was fine", async () => {
+    const daemon = computer(true);
+    const app = await inBrowser(true, daemon);
+    await app.waitUntil(() => app.count("id:genui-card-view") === 1, { timeout: 10_000 });
+    await app.nativeEvent("id:genui-card-view", "error", { message: "the card runtime could not be loaded (HTTP 404)", host: true });
+    await app.waitFor("id:genui-card-failed", { timeout: 5_000 });
+    expect(app.texts()).toContain("Couldn't show this card");
+    await app.wait(500);
+    expect(sentBodies(app.host.posts())).toEqual([]);
   }, 25_000);
 
   test("what a card kept comes back to it when the app opens again", async () => {

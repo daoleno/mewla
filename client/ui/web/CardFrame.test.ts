@@ -1,6 +1,6 @@
 import { describe, expect, test } from "nsh/test";
 // @ts-expect-error: the page host is plain browser JavaScript (nsh.json web.host), without types.
-import { cardFramePage, cardHostMessage } from "./host.js";
+import { cardFramePage, cardHostMessage, cardsRunInBrowser } from "./host.js";
 
 // An agent's card in a browser runs in a sandboxed frame (host.js `mewla.genuiCard`). The card can post whatever its
 // frame can, so the page takes nothing from it but the four genui.* messages, in their shapes.
@@ -31,8 +31,22 @@ describe("a card's frame in the browser", () => {
     expect(host("genui.state", { state: "x" })).toBe(null);
     expect(host("genui.error", { message: "boom" })).toEqual({ failed: "boom" });
     expect(cardHostMessage({ type: "failed", message: "no runtime" })).toEqual({ failed: "no runtime" });
+    // The frame's beat (a card that keeps the frame's thread stops it), and a runtime that would not start (not the card).
+    expect(cardHostMessage({ type: "beat" })).toEqual({ beat: true });
+    expect(cardHostMessage({ type: "failed", message: "no runtime", host: true })).toEqual({ failed: "no runtime", host: true });
+    expect(cardHostMessage({ type: "failed", message: "x", host: "yes" })).toEqual({ failed: "x" });
     // Nothing else of the app's host, whatever the card claims.
     for (const name of ["secure.get", "files.upload", "app.origin", "web.setLocation", "genui.other"]) expect(host(name, {})).toBe(null);
     for (const message of [null, "genui.send", { type: "start" }, { type: "loaded" }, { type: "call", name: "secure.get" }]) expect(cardHostMessage(message)).toBe(null);
+  });
+
+  test("cards run only in a browser that gives a card's frame a process of its own: desktop Chromium", () => {
+    const chromium = (mobile: boolean) => ({ userAgentData: { brands: [{ brand: "Chromium", version: "149" }], mobile } });
+    expect(cardsRunInBrowser(chromium(false))).toBe(true);
+    // Chrome on a phone isolates only some sites; Safari (WebKit) and Firefox have no userAgentData.
+    expect(cardsRunInBrowser(chromium(true))).toBe(false);
+    expect(cardsRunInBrowser({ userAgent: "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/27.2 Safari/605.1.15" })).toBe(false);
+    expect(cardsRunInBrowser({ userAgent: "Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/20100101 Firefox/159.0" })).toBe(false);
+    expect(cardsRunInBrowser(undefined)).toBe(false);
   });
 });

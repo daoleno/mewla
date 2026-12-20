@@ -460,6 +460,20 @@ const CARD_LOAD_MS = 5000;
 const CARD_PLACEHOLDER = 120;
 /** The tallest a card may say it is: a card, not a page. */
 const CARD_MAX_HEIGHT = 4000;
+/** How long a shown card's frame may go without its beat (frame.js, each second) while the page is in view. */
+const CARD_SILENT_MS = 8000;
+
+/**
+ * Whether a card may run in this browser. A card's frame is safe from the page only if the browser gives it a process
+ * of its own: a card that loops forever then stops only its frame, which the page removes. Desktop Chromium does
+ * (sandboxed frames are isolated); Safari's WebKit and Firefox run the frame on the page's thread, so such a card would
+ * freeze Mewla, and in Firefox NSH's runtime cannot start in the frame at all (its import map comes after a module
+ * load). Chrome on a phone isolates only some sites. Elsewhere a card shows its title and that the app runs it.
+ */
+export function cardsRunInBrowser(navigator_) {
+  const data = navigator_?.userAgentData;
+  return !!data && Array.isArray(data.brands) && data.mobile === false;
+}
 
 /**
  * The card frame's document (its `srcdoc`) for a page at `origin`. Its policy applies with this page's, which the
@@ -491,7 +505,11 @@ export function cardFramePage(origin) {
  */
 export function cardHostMessage(message) {
   if (!message || typeof message !== "object") return null;
-  if (message.type === "failed") return { failed: String(message.message ?? "the card failed").slice(0, 2000) };
+  if (message.type === "beat") return { beat: true };
+  if (message.type === "failed") {
+    const failed = { failed: String(message.message ?? "the card failed").slice(0, 2000) };
+    return message.host === true ? { ...failed, host: true } : failed;
+  }
   if (message.type !== "host") return null;
   const args = message.args && typeof message.args === "object" && !Array.isArray(message.args) ? message.args : {};
   switch (message.name) {
@@ -526,17 +544,23 @@ function makeGenuiCard(ctx) {
   const element = document.createElement("div");
   element.style.position = "relative";
   let source = null, params = null, scheme = "light", answered = null;
-  let loaded = null, frame = null, timer = 0, ready = false, started = 0, sent = null;
+  let loaded = null, frame = null, timer = 0, watch = 0, beat = 0, ready = false, started = 0, sent = null;
   const clear = () => {
     clearTimeout(timer);
+    clearInterval(watch);
     window.removeEventListener("message", onMessage);
+    document.removeEventListener("visibilitychange", onVisible);
     frame?.remove();
     frame = null;
   };
-  const failed = (message) => {
+  const failed = (message, host, stopped) => {
     clear();
-    ctx.emit("error", { message });
+    ctx.emit("error", { message, ...(host ? { host: true } : {}), ...(stopped ? { stopped: true } : {}) });
   };
+  // A hidden page's timers are slowed (to once a minute in Chrome): its frames' beats are not missed then.
+  function onVisible() {
+    beat = performance.now();
+  }
   const post = (message, transfer) => frame?.contentWindow?.postMessage(message, "*", transfer ?? []);
   function onMessage(event) {
     if (!frame || event.source !== frame.contentWindow) return;
@@ -550,12 +574,22 @@ function makeGenuiCard(ctx) {
     }
     const asked = cardHostMessage(event.data);
     if (!asked) return;
-    if (asked.failed) return failed(asked.failed);
+    if (asked.beat) {
+      beat = performance.now();
+      return;
+    }
+    if (asked.failed) return failed(asked.failed, asked.host);
     if (asked.event === "size") {
       ctx.setSize(0, asked.data.height);
       if (!ready) {
         ready = true;
         clearTimeout(timer);
+        // A card that keeps its frame's thread (a loop that never ends) stops its beats: it is stopped as one that
+        // never showed is, its frame removed, which ends its process.
+        beat = performance.now();
+        watch = setInterval(() => {
+          if (document.visibilityState !== "hidden" && performance.now() - beat > CARD_SILENT_MS) failed(`the card stopped responding for ${CARD_SILENT_MS / 1000} s`, false, true);
+        }, 1000);
         ctx.emit("ready", { ms: Math.round(performance.now() - started) });
         // What changed while it started.
         if (sent.scheme !== scheme) post({ type: "event", name: "genui.scheme", payload: scheme });
@@ -567,6 +601,7 @@ function makeGenuiCard(ctx) {
   }
   const load = () => {
     if (source == null || params == null) return;
+    if (!cardsRunInBrowser(window.navigator)) return failed("cards run in the Mewla app, not in this browser", true);
     const key = JSON.stringify([source, params]);
     if (key === loaded) return;
     loaded = key;
@@ -582,10 +617,11 @@ function makeGenuiCard(ctx) {
     frame.style.height = `${CARD_PLACEHOLDER}px`;
     frame.srcdoc = cardFramePage(window.location.origin);
     window.addEventListener("message", onMessage);
+    document.addEventListener("visibilitychange", onVisible);
     element.replaceChildren(frame);
     ctx.setSize(0, CARD_PLACEHOLDER);
     // A card that never says its size (it spins, or its runtime never came) is stopped: removing its frame ends it.
-    timer = setTimeout(() => { if (!ready) failed(`the card did not show within ${CARD_LOAD_MS / 1000} s`); }, CARD_LOAD_MS);
+    timer = setTimeout(() => { if (!ready) failed(`the card did not show within ${CARD_LOAD_MS / 1000} s`, false, true); }, CARD_LOAD_MS);
   };
   return {
     element,
@@ -643,6 +679,7 @@ export function createHost(player) {
       return null;
     },
     "app.origin": () => window.location.origin,
+    "web.cardsRun": () => cardsRunInBrowser(window.navigator),
     "links.initial": () => initialLink(),
     "web.initialPath": () => ({ path: here(), state: entryState(window.history.state) }),
     "web.setLocation": (args) => setLocation(args),

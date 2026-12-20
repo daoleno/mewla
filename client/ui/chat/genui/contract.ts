@@ -20,6 +20,10 @@ export const GenuiCardView = nativeComponent<
     send: { label?: string; context?: Record<string, unknown> };
     state: { state?: Record<string, unknown> };
     ready: { ms: number };
-    error: { message: string };
+    /**
+     * `host`: the engine itself would not start (a browser's), not the card: the agent is not told. `stopped`: the
+     * browser had to stop the card (it never showed, or it stopped answering): it is not run again on this device.
+     */
+    error: { message: string; host?: boolean; stopped?: boolean };
   }
 >("mewla.genuiCard", { props: ["scheme", "params", "answered", "source"], events: ["size", "send", "state", "ready", "error"] });

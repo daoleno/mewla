@@ -1,4 +1,4 @@
-import { effect, signal, Storage, untracked } from "nsh";
+import { effect, host, platform, signal, Storage, untracked } from "nsh";
 import { buildCard, getCardsSwitch, setCardsSwitch, type BuiltCard } from "../../../core/genui/api";
 import { failureText } from "../../../core/more/daemon";
 import { connected, daemon } from "../../more/daemon";
@@ -20,6 +20,20 @@ export const cardsSwitch = signal<CardsSwitchState>(EMPTY);
 let owner = "";
 
 export const cardsOn = () => cardsSwitch().enabled === true;
+
+/**
+ * Whether cards run where this app is: always in the apps; in a browser only where its page host says a card's frame
+ * is safe from the page (web/host.js `web.cardsRun`: desktop Chromium). null while that is asked.
+ */
+const runsHere = signal<boolean | null>(platform.os === "web" ? null : true);
+let askedRunsHere = false;
+export function cardsRunHere(): boolean | null {
+  if (!askedRunsHere && platform.os === "web") {
+    askedRunsHere = true;
+    void host.call("web.cardsRun").then((value) => runsHere.set(value === true), () => runsHere.set(false));
+  }
+  return runsHere();
+}
 
 export function readCardsSwitch(): void {
   const server = daemon()?.server;
@@ -97,4 +111,21 @@ export function keepCardState(card: string, state: Record<string, unknown> | und
   // A card's state is the card's notes, not its data: a few KB at most.
   if (text.length > 16 << 10) return;
   void Storage.setItem(stateKey(card), text).catch(() => {});
+}
+
+// A card a browser had to stop (it kept its frame's thread): in Chromium its frame shares a process with the page's
+// other sandboxed frames (the Session's terminal), which stays busy until the page is reloaded, so it is not run again
+// on this device.
+const stoppedKey = (card: string) => `mewla:card-stopped:${card}`;
+
+export async function cardStopped(card: string): Promise<boolean> {
+  try {
+    return (await Storage.getItem(stoppedKey(card))) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function keepCardStopped(card: string): void {
+  void Storage.setItem(stoppedKey(card), "1").catch(() => {});
 }
