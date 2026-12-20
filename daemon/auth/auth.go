@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/daoleno/mewla/daemon/actor"
 	"github.com/daoleno/mewla/daemon/applog"
@@ -81,6 +82,9 @@ type TrustedDevice struct {
 	// PairedFrom is where the device asked from when it paired (a browser let
 	// in by its code, or one that opened a pairing link).
 	PairedFrom *PairedFrom `json:"paired_from,omitempty"`
+	// Renamed is set when the person named the device themselves: a later
+	// pairing of the same device id keeps that name instead of the app's own.
+	Renamed bool `json:"renamed,omitempty"`
 	ClientApp
 }
 
@@ -92,6 +96,9 @@ type PairedFrom struct {
 	IP        string `json:"ip,omitempty"`
 	Via       string `json:"via,omitempty"`
 	UserAgent string `json:"user_agent,omitempty"`
+	// Browser names it from its User-Agent ("Chrome on macOS"). Never stored:
+	// the device list fills it in as it answers.
+	Browser string `json:"browser,omitempty"`
 }
 
 // RemovedDevice is a device a Session removed, kept (the last removedKeep) so
@@ -106,6 +113,25 @@ type RemovedDevice struct {
 }
 
 const removedKeep = 20
+
+// UndoRevokeWindow is how long a device the person just revoked can be
+// restored (the app's Undo). The device is held in memory only, so a restart
+// ends it.
+const UndoRevokeWindow = 2 * time.Minute
+
+// MaxDeviceNameRunes is the longest name the person can give a device.
+const MaxDeviceNameRunes = 48
+
+// ErrInvalidDeviceName: the name is empty once cleaned of control characters.
+var ErrInvalidDeviceName = errors.New("invalid device name")
+
+// ErrRestoreExpired: the device was not revoked just now (or by the person).
+var ErrRestoreExpired = errors.New("the device can no longer be restored")
+
+type revokedDevice struct {
+	device TrustedDevice
+	at     time.Time
+}
 
 // ClientApp is what a device's app said about itself the last time it opened
 // the app connection (mewla-connect). Empty for a device that has not
@@ -163,13 +189,18 @@ type atomicFileWriter func(
 ) (PersistenceResult, error)
 
 type Manager struct {
-	mu           sync.Mutex
-	storageDir   string
-	daemonID     string
-	publicKey    ed25519.PublicKey
-	privateKey   ed25519.PrivateKey
-	devices      map[string]*TrustedDevice
-	removed      []RemovedDevice
+	mu         sync.Mutex
+	storageDir string
+	daemonID   string
+	publicKey  ed25519.PublicKey
+	privateKey ed25519.PrivateKey
+	devices    map[string]*TrustedDevice
+	removed    []RemovedDevice
+	// revoked holds, for UndoRevokeWindow, the devices the person revoked.
+	revoked map[string]revokedDevice
+	// forgetting names removed records being cleared right now: the save merges
+	// what is on disk, and must not bring them back.
+	forgetting   map[string]bool
 	pairings     map[string]PairingToken
 	spent        map[string]spentPairing
 	usedNonces   map[string]usedNonce
@@ -432,6 +463,9 @@ func (m *Manager) RevokeDeviceBy(
 	}
 	gone := m.devices[normalizedID]
 	m.devices = nextDevices
+	if gone != nil && by.IsZero() && gone.Kind != DeviceKindComputer {
+		m.holdRevokedLocked(*gone)
+	}
 	m.mu.Unlock()
 	m.publishRevocation(normalizedID)
 	entry := deviceaudit.Entry{Event: deviceaudit.Revoked, DeviceID: normalizedID, By: by.Label()}
@@ -440,6 +474,151 @@ func (m *Manager) RevokeDeviceBy(
 	}
 	_ = deviceaudit.Append(m.storageDir, entry)
 	return persistence, err
+}
+
+// holdRevokedLocked keeps a device the person just revoked, for UndoRevokeWindow.
+func (m *Manager) holdRevokedLocked(device TrustedDevice) {
+	now := time.Now()
+	for id, held := range m.revoked {
+		if now.Sub(held.at) > UndoRevokeWindow {
+			delete(m.revoked, id)
+		}
+	}
+	if m.revoked == nil {
+		m.revoked = make(map[string]revokedDevice)
+	}
+	m.revoked[device.ID] = revokedDevice{device: device, at: now}
+}
+
+// RestoreDevice trusts again a device the person revoked within the last
+// UndoRevokeWindow, with the key and history it had. A device that is trusted
+// already is left as it is.
+func (m *Manager) RestoreDevice(deviceID string) (PersistenceResult, error) {
+	id := strings.TrimSpace(deviceID)
+	m.mu.Lock()
+	if _, trusted := m.devices[id]; trusted {
+		m.mu.Unlock()
+		return PersistenceResult{Applied: true, Durable: true}, nil
+	}
+	held, ok := m.revoked[id]
+	if !ok || time.Since(held.at) > UndoRevokeWindow {
+		delete(m.revoked, id)
+		m.mu.Unlock()
+		return PersistenceResult{}, ErrRestoreExpired
+	}
+	device := held.device
+	nextDevices := make(map[string]*TrustedDevice, len(m.devices)+1)
+	for other, existing := range m.devices {
+		nextDevices[other] = existing
+	}
+	nextDevices[id] = &device
+	persistence, err := m.saveDevicesSnapshotLocked(nextDevices)
+	if !persistence.Applied {
+		m.mu.Unlock()
+		if err == nil {
+			err = errors.New("trusted-device persistence did not apply")
+		}
+		return persistence, err
+	}
+	m.devices = nextDevices
+	delete(m.revoked, id)
+	m.mu.Unlock()
+	_ = deviceaudit.Append(m.storageDir, deviceaudit.Entry{Event: deviceaudit.Restored, DeviceID: id, Name: device.Name})
+	return persistence, err
+}
+
+// cleanDeviceName makes what the person typed one short line: format and
+// control characters out, spaces collapsed, at most MaxDeviceNameRunes.
+func cleanDeviceName(name string) string {
+	var line strings.Builder
+	for _, r := range name {
+		switch {
+		case unicode.Is(unicode.Cf, r):
+		case unicode.IsControl(r) || unicode.IsSpace(r):
+			line.WriteRune(' ')
+		default:
+			line.WriteRune(r)
+		}
+	}
+	clean := strings.Join(strings.Fields(line.String()), " ")
+	if runes := []rune(clean); len(runes) > MaxDeviceNameRunes {
+		clean = strings.TrimSpace(string(runes[:MaxDeviceNameRunes]))
+	}
+	return clean
+}
+
+// RenameDevice names a paired phone, browser or app as the person wants it
+// called. Its later pairings of the same id keep the name. Another computer
+// is not renamed here: it names itself.
+func (m *Manager) RenameDevice(deviceID, name string) (DeviceInfo, error) {
+	clean := cleanDeviceName(name)
+	if clean == "" {
+		return DeviceInfo{}, ErrInvalidDeviceName
+	}
+	id := strings.TrimSpace(deviceID)
+	m.mu.Lock()
+	device, ok := m.devices[id]
+	if !ok || device == nil || device.Kind == DeviceKindComputer {
+		m.mu.Unlock()
+		return DeviceInfo{}, ErrUnknownDevice
+	}
+	if device.Name == clean {
+		info := infoOf(device)
+		m.mu.Unlock()
+		return info, nil
+	}
+	before := device.Name
+	device.Name, device.Renamed = clean, true
+	if err := m.saveDevicesLocked(); err != nil {
+		device.Name, device.Renamed = before, false
+		m.mu.Unlock()
+		return DeviceInfo{}, err
+	}
+	info := infoOf(device)
+	m.mu.Unlock()
+	_ = deviceaudit.Append(m.storageDir, deviceaudit.Entry{Event: deviceaudit.Renamed, DeviceID: id, Name: clean, Detail: "was " + before})
+	return info, nil
+}
+
+// ForgetRemoved clears a device's record from the removed list (what the app
+// shows as "removed by …"). It touches nothing else: the device audit log keeps
+// every line. Reports whether there was a record.
+func (m *Manager) ForgetRemoved(deviceID string) (bool, error) {
+	id := strings.TrimSpace(deviceID)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	before := len(m.removed)
+	keep := slices.DeleteFunc(append([]RemovedDevice(nil), m.removed...), func(removed RemovedDevice) bool { return removed.ID == id })
+	// Another process (a CLI revoke) may have recorded it since this one read.
+	onDisk := false
+	if value, err := os.ReadFile(m.devicesPath); err == nil {
+		var persisted persistedDevices
+		if json.Unmarshal(value, &persisted) == nil {
+			onDisk = slices.ContainsFunc(persisted.Removed, func(removed RemovedDevice) bool { return removed.ID == id })
+		}
+	}
+	if len(keep) == before && !onDisk {
+		return false, nil
+	}
+	previous := m.removed
+	m.removed = keep
+	if m.forgetting == nil {
+		m.forgetting = make(map[string]bool)
+	}
+	m.forgetting[id] = true
+	defer delete(m.forgetting, id)
+	if persistence, err := m.saveDevicesSnapshotLocked(m.devices); !persistence.Applied {
+		m.removed = previous
+		if err == nil {
+			err = errors.New("trusted-device persistence did not apply")
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func infoOf(device *TrustedDevice) DeviceInfo {
+	return DeviceInfo{ID: device.ID, Name: device.Name, Kind: device.Kind, DaemonID: device.DaemonID, AddedAt: device.AddedAt, LastSeenAt: device.LastSeenAt, PairedBy: device.PairedBy, PairedFrom: device.PairedFrom, ClientApp: device.ClientApp}
 }
 
 // SetPairedFrom keeps where a just-paired device asked from.
@@ -625,6 +804,9 @@ func (m *Manager) enroll(token, expectedDaemonID, expectedPublicKeyHex, deviceID
 	}
 	if existing != nil {
 		device.AddedAt = existing.AddedAt
+		if existing.Renamed {
+			device.Name, device.Renamed = existing.Name, true
+		}
 	}
 	// Paired again, it is no longer a removed device.
 	m.removed = slices.DeleteFunc(m.removed, func(removed RemovedDevice) bool { return removed.ID == deviceID })
@@ -829,6 +1011,29 @@ func ScreenDTLSPurpose(fingerprints []string) string {
 func DeviceRevokePurpose(deviceID string) string {
 	target := sha256.Sum256([]byte(strings.TrimSpace(deviceID)))
 	return "mewla-device-admin:revoke:DELETE:/devices:sha256=" +
+		hex.EncodeToString(target[:])
+}
+
+// DeviceRenamePurpose binds a rename to the exact device and name, since the
+// signature covers the purpose and not the request body.
+func DeviceRenamePurpose(deviceID, name string) string {
+	target := sha256.Sum256([]byte(strings.TrimSpace(deviceID) + "\x00" + name))
+	return "mewla-device-admin:rename:PUT:/devices:sha256=" +
+		hex.EncodeToString(target[:])
+}
+
+// DeviceForgetPurpose is the signed purpose of clearing a removed device's
+// record from the list. It cannot revoke a device that is paired.
+func DeviceForgetPurpose(deviceID string) string {
+	target := sha256.Sum256([]byte(strings.TrimSpace(deviceID)))
+	return "mewla-device-admin:forget:DELETE:/devices:sha256=" +
+		hex.EncodeToString(target[:])
+}
+
+// DeviceRestorePurpose is the signed purpose of the Undo of a revoke.
+func DeviceRestorePurpose(deviceID string) string {
+	target := sha256.Sum256([]byte(strings.TrimSpace(deviceID)))
+	return "mewla-device-admin:restore:POST:/devices:sha256=" +
 		hex.EncodeToString(target[:])
 }
 
@@ -1268,7 +1473,7 @@ func (m *Manager) saveDevicesSnapshotLocked(
 // newest removedKeep.
 func (m *Manager) mergeRemovedLocked(persisted []RemovedDevice, trustedNow map[string]*TrustedDevice) {
 	for _, removed := range persisted {
-		if _, trusted := trustedNow[removed.ID]; trusted {
+		if _, trusted := trustedNow[removed.ID]; trusted || m.forgetting[removed.ID] {
 			continue
 		}
 		known := slices.ContainsFunc(m.removed, func(have RemovedDevice) bool {

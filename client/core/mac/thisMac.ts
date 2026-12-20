@@ -19,10 +19,14 @@ export interface DeviceRow {
   twin: string;
   /** A Session paired it: "Paired by codex Just now" (the person's own pairings say nothing). */
   by: string;
-  /** What it is: "Android · Mewla 0.4.81". */
+  /** What it is: "Android · Mewla 0.4.81"; a browser says which ("Chrome on macOS · Mewla 0.4.97"). */
   kind: string;
-  /** "Paired Dec 8". */
+  /** "Paired Dec 8 from 203.0.113.9 · remote access". */
   paired: string;
+  /** "Last seen Dec 20, 21:34": the exact time its row's "2 h ago" stands for; empty when it was never seen. */
+  lastSeen: string;
+  /** Every pairing the row stands for (its own id first, then the older ones): what Rename and Revoke act on. */
+  ids: string[];
   /** The older pairings taken as this device's (the app reinstalled, a new key): newest first. */
   earlier: EarlierPairing[];
   /** The person said it is not the device it was folded into ("Show apart"); "Show as one" undoes it. */
@@ -152,8 +156,10 @@ export function phonesAndBrowsers(devices: readonly PairedDevice[], ownId: strin
         seen: seen ? agoWords(new Date(seen).toISOString(), now) : "",
         twin,
         by: by ? `Paired by ${by} ${seenWords(device.added_at, now)}`.trim() : "",
-        kind: [platform?.word, device.app_version ? `Mewla ${device.app_version}` : ""].filter(Boolean).join(" · "),
+        kind: [group.map((one) => one.paired_from?.browser?.trim()).find((browser) => browser && browser !== name) || platform?.word, device.app_version ? `Mewla ${device.app_version}` : ""].filter(Boolean).join(" · "),
         paired: [pairedOn(device), pairedFromWords(device) ? `from ${pairedFromWords(device)}` : ""].filter(Boolean).join(" "),
+        lastSeen: seen ? `Last seen ${exactWords(new Date(seen), now)}` : "",
+        ids: group.map((one) => one.id),
         earlier: group.slice(1).map((old) => ({ id: old.id, words: [old.app_version ? `Mewla ${old.app_version}` : "", spanWords(old, now)].filter(Boolean).join(" · ") })),
         apart: group.some((one) => apart.has(one.id)),
         recent: seen > 0 && now.getTime() - seen < RECENT_DAYS * 86_400_000,
@@ -191,6 +197,12 @@ export function agoWords(iso: string, now: Date): string {
 /** The start of an id, enough to tell two of one name apart: its first six letters or digits. */
 export function shortId(id: string): string {
   return id.replace(/[^A-Za-z0-9]/g, "").slice(0, 6);
+}
+
+/** "Dec 20, 21:34", with the year when it is not this year's. */
+export function exactWords(at: Date, now: Date): string {
+  const time = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+  return `${shortDay(at, now)}, ${time}`;
 }
 
 /** "Dec 8", with the year when it is not this year's. */

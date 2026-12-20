@@ -10,7 +10,7 @@ ua="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, l
 dir="$(mktemp -d "${TMPDIR:-/tmp}/add-browser.XXXXXX")"
 shot() { if [[ -n "${SHOTS:-}" ]]; then "$PHONE" shot "$SHOTS/$1.png" >/dev/null; fi; }
 need() {
-  "$PHONE" shows "$1" "${2:-10}" && return 0
+  "$PHONE" shows "$(plain "$1")" "${2:-10}" && return 0
   echo "add-browser: '$1' not shown within ${2:-10} s" >&2
   "$PHONE" dump >&2 || true
   shot "failed-$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '-')"
@@ -27,13 +27,24 @@ ask() {
   python3 -I -c 'import json,os,sys;print(json.dumps({"device_id":"lane-"+os.urandom(4).hex(),"device_name":"Mewla Web","platform":"web","origin":sys.argv[1],"device_public_key":os.urandom(32).hex()}))' "$base" > "$dir/ask.json"
   curl -s -A "$ua" -o "$dir/answer.json" -w '%{http_code}' -H 'content-type: application/json' --data-binary @"$dir/ask.json" "$base/enrollment/request"
 }
+# The cat's page now lists the computer's phones and apps: a row below the fold comes in by scrolling.
+# `shows` greps the screen's XML: its pattern has no anchors (`tap` matches one node's whole text, and wants them).
+plain() { local p="${1//^/}"; printf '%s' "${p//\$/}"; }
+tap_scroll() {
+  for _ in 1 2 3 4 5 6 7 8; do
+    if "$PHONE" shows "$(plain "$1")" 1 >/dev/null 2>&1; then "$PHONE" tap "$1" > /dev/null; return 0; fi
+    "$PHONE" scroll > /dev/null
+  done
+  echo "tap_scroll: '$1' not found" >&2
+  return 1
+}
 field() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$dir/answer.json" "$1"; }
 
 status=$(ask)
 [[ "$status" == 403 ]] || { echo "add-browser: an ask while closed answered $status, want 403" >&2; exit 1; }
 
 "$PHONE" tap '^Computer(, .*)?$' > /dev/null
-"$PHONE" tap '^Add a browser$' > /dev/null
+tap_scroll '^Add a browser$'
 need 'Waiting for a browser'
 shot 1-open
 

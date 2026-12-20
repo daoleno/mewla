@@ -41,6 +41,8 @@ const (
 	Paired         = "paired"           // a device's key became trusted (any way)
 	PairLink       = "pair_link"        // a pairing link was used, from where
 	Revoked        = "revoked"          // a device's key was removed
+	Restored       = "restored"         // a device the person had just revoked was trusted again (Undo)
+	Renamed        = "renamed"          // the person named a device (Name; Detail: the old name)
 	Connected      = "connected"        // a device opened its connection
 	Disconnected   = "disconnected"     // ... and closed it (Detail: what it sent)
 	SignedRequest  = "request"          // a device's signed request (Detail: purpose), at most one a purpose per 10 minutes

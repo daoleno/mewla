@@ -245,6 +245,39 @@ export async function revokeDevice(server: StoredServer, deviceId: string): Prom
   return response.ok;
 }
 
+/** Names a paired phone, browser or app, as the person wants it called: whether the computer did. */
+export async function renameDevice(server: StoredServer, deviceId: string, name: string): Promise<boolean> {
+  const target = await sha256Hex(`${deviceId.trim()}\u0000${name}`);
+  const response = await signedFetch(server, "PUT", "/devices", `mewla-device-admin:rename:PUT:/devices:sha256=${target}`, {
+    body: { device_id: deviceId, name },
+    timeoutMs: 5_000,
+  });
+  return response.ok;
+}
+
+/**
+ * Takes back a revoke the person made a moment ago (Undo): the computer trusts the device again, with its key. It
+ * says so only for a short while (two minutes) after the revoke; later it answers no.
+ */
+export async function restoreDevice(server: StoredServer, deviceId: string): Promise<boolean> {
+  const target = await sha256Hex(deviceId.trim());
+  const response = await signedFetch(server, "POST", "/devices", `mewla-device-admin:restore:POST:/devices:sha256=${target}`, {
+    body: { device_id: deviceId },
+    timeoutMs: 5_000,
+  });
+  return response.ok;
+}
+
+/** Clears the record of a device a Session removed ("removed by …") from the computer's list; its audit stays. */
+export async function forgetRemovedDevice(server: StoredServer, deviceId: string): Promise<boolean> {
+  const target = await sha256Hex(deviceId.trim());
+  const response = await signedFetch(server, "DELETE", "/devices", `mewla-device-admin:forget:DELETE:/devices:sha256=${target}`, {
+    body: { device_id: deviceId, removed: true },
+    timeoutMs: 3_000,
+  });
+  return response.ok;
+}
+
 /** A device paired with a computer, as it lists them (GET /devices): a phone, a browser, this Mac's app, a computer. */
 export interface PairedDevice {
   id: string;
@@ -259,7 +292,7 @@ export interface PairedDevice {
   /** The Session that paired it; absent when the person did. */
   paired_by?: SessionActor;
   /** Where it paired from: a browser let in by its code or a pairing link (its own word). */
-  paired_from?: { ip?: string; via?: string; user_agent?: string };
+  paired_from?: { ip?: string; via?: string; user_agent?: string; /** "Chrome on macOS", from its User-Agent. */ browser?: string };
 }
 
 /** "203.0.113.9 · remote access": where a device paired from, as one line; "" when unknown. */

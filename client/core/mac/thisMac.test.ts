@@ -194,3 +194,25 @@ describe("Pair a phone's Anywhere", () => {
     expect(anywhereState(lan, { signed_in: true, remote_access: false })).toBe("turn_on");
   });
 });
+
+describe("a device's detail (edit in place)", () => {
+  test("what it is, where it paired from and when it was last seen, exactly; every pairing the row stands for", () => {
+    const rows = phonesAndBrowsers([
+      { id: "web-1", name: "Office laptop", added_at: at(20, 19, 10), last_seen_at: at(20, 19, 19), app_platform: "web", app_version: "0.4.97",
+        paired_from: { ip: "203.0.113.9", via: "remote access", user_agent: "Mozilla/5.0", browser: "Chrome on macOS" } },
+      { id: "web-2", name: "Chrome on macOS", added_at: at(20, 19, 10), last_seen_at: at(20, 14, 0), app_platform: "web", paired_from: { browser: "Chrome on macOS" } },
+      { id: "old", name: "Pixel", added_at: at(1, 9), last_seen_at: at(10, 9), app_platform: "android", app_version: "0.4.58" },
+      { id: "new", name: "Pixel", added_at: at(10, 8), last_seen_at: at(20, 14), app_platform: "android", app_version: "0.4.81" },
+      { id: "never", name: "Ghost", added_at: at(1, 9), last_seen_at: "" },
+    ], "me", now);
+    const byId = Object.fromEntries(rows.map((row) => [row.id, row]));
+    expect(byId["web-1"].kind).toBe("Chrome on macOS · Mewla 0.4.97");
+    expect(byId["web-1"].paired).toBe("Paired Nov 20 from 203.0.113.9 · remote access");
+    expect(byId["web-1"].lastSeen).toBe("Last seen Nov 20, 19:19");
+    // Named as its browser already: the kind says only that it is one.
+    expect(byId["web-2"].kind).toBe("Browser");
+    expect(byId["new"].ids).toEqual(["new", "old"]);
+    expect(byId["new"].lastSeen).toBe("Last seen Nov 20, 14:00");
+    expect(byId["never"].lastSeen).toBe("");
+  });
+});

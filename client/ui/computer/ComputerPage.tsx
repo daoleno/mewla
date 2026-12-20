@@ -1,13 +1,13 @@
 import { dense, density } from "../kit/density";
 import { announce, cleanup, effect, Image, lifecycle, platform, signal, Text, untracked, View } from "nsh";
-import { Button } from "nsh/base";
+import { Button, Input } from "nsh/base";
 import { fixButtonKind, type FixRow } from "../../core/computer/needsFixing";
 import { failureText } from "../../core/more/daemon";
 import { setServerAutoConnect, type StoredServer } from "../../core/servers";
 import { getOrCreateLocalDeviceIdentity } from "../../core/auth";
 import { phonesAndBrowsers, removedDevices, type DeviceRow, type EarlierPairing, type RemovedRow } from "../../core/mac/thisMac";
 import { openAddBrowser } from "../enrollment/state";
-import { installDaemonUpdate, listPairedDevices, revokeDevice, type PairedDevice } from "../../core/settings/computer";
+import { forgetRemovedDevice, installDaemonUpdate, listPairedDevices, renameDevice, restoreDevice, revokeDevice, type PairedDevice } from "../../core/settings/computer";
 import { platform as appPlatform } from "../../core/platform";
 import { showAlert } from "../shell/alert";
 import { computerProblemsMayChange } from "../../core/settings/computerModel";
@@ -98,15 +98,22 @@ function thisMacWords(): string {
 /** Where the pairings the person said are not one device are kept, per computer (`apart`, core/mac/thisMac). */
 const APART_KEY = (server: StoredServer) => `mewla:v1:devices-apart:${server.daemonPublicKey || server.id}`;
 
+/** A revoke the person just made, for a moment still undoable (its pairings, newest first; the daemon holds them two minutes). */
+const UNDO_MS = 15_000;
+const revoked = signal<{ ids: string[]; name: string } | null>(null);
+let revokedTimer: ReturnType<typeof setTimeout> | null = null;
+
 /**
- * This Mac's phones and apps, read when the page shows this Mac (empty elsewhere): one row a device, its old pairings
- * folded in (owner 12-17). `apart` and `together` are the fold's undo, kept on this app; `remove` forgets an old pairing.
+ * The current computer's phones and apps, read when the page shows it and its connection is up: one row a device, its
+ * old pairings folded in (owner 12-17). `apart` and `together` are the fold's undo, kept on this app; `remove` forgets
+ * an old pairing. Rename and Revoke act on every pairing a row stands for; a Session's removal is cleared from the list.
  */
-function useThisMacDevices() {
+function useDevices() {
   const listed = signal<PairedDevice[]>([]);
   const ownId = signal("");
   const apart = signal<ReadonlySet<string>>(new Set());
   const removed = signal<RemovedRow[]>([]);
+  const failed = signal("");
   const read = (server: StoredServer) =>
     Promise.all([listPairedDevices(server), getOrCreateLocalDeviceIdentity(), appPlatform().storage.getItem(APART_KEY(server)).catch(() => null)])
       .then(([list, identity, kept]) => {
@@ -121,9 +128,13 @@ function useThisMacDevices() {
         removed.set(removedDevices(list.removed, new Date()));
       })
       .catch(() => {});
+  let shownFor = "";
   effect(() => {
     const server = current();
-    if (!server || !isThisMac(server) || connection() !== "connected") return (listed.set([]), removed.set([]));
+    if (!server || connection() !== "connected") return (listed.set([]), removed.set([]));
+    // Another computer's list is not this one's: a revoke's Undo and a half-typed name go with it.
+    if (shownFor && shownFor !== server.id) (revoked.set(null), renaming.set(null), failed.set(""));
+    shownFor = server.id;
     void read(server);
   });
   const keep = (next: Set<string>) => {
@@ -131,9 +142,26 @@ function useThisMacDevices() {
     const server = untracked(current);
     if (server) void appPlatform().storage.setItem(APART_KEY(server), JSON.stringify([...next])).catch(() => {});
   };
+  /** Runs `work` for the current computer, then reads the list again; a failure is said under the Section's rows. */
+  const onServer = async (work: (server: StoredServer) => Promise<boolean>, because: string): Promise<boolean> => {
+    const server = untracked(current);
+    if (!server) return false;
+    failed.set("");
+    const ok = await work(server).catch(() => false);
+    if (untracked(current)?.id !== server.id) return false;
+    if (!ok) failed.set(because);
+    await read(server);
+    return ok;
+  };
+  const forgetUndo = () => {
+    if (revokedTimer) clearTimeout(revokedTimer);
+    revokedTimer = null;
+    revoked.set(null);
+  };
   return {
     rows: () => phonesAndBrowsers(listed(), ownId(), new Date(), apart()),
     removed,
+    failed,
     /** "Show apart": its older pairings are rows of their own. */
     showApart: (row: DeviceRow) => keep(new Set([...untracked(apart), ...row.earlier.map((old) => old.id)])),
     /** "Show as one": the fold again, for this row and what it had been folded into. */
@@ -151,6 +179,35 @@ function useThisMacDevices() {
       await revokeDevice(server, old.id).catch(() => false);
       await read(server);
     },
+    /** Names the device as typed (every pairing of its row, so the fold keeps holding); whether the computer took it. */
+    rename: (row: DeviceRow, typed: string): Promise<boolean> =>
+      onServer(async (server) => (await Promise.all(row.ids.map((id) => renameDevice(server, id, typed)))).every(Boolean), "Couldn't rename it"),
+    /** After the person's yes the device loses access at once; for a moment its row says so, with Undo. */
+    revoke: async (row: DeviceRow): Promise<void> => {
+      const { action } = await showAlert({
+        title: `Revoke ${row.name}?`,
+        actions: [{ id: "cancel", label: "Cancel", role: "cancel" }, { id: "revoke", label: "Revoke", role: "destructive" }],
+      });
+      if (action !== "revoke") return;
+      forgetUndo();
+      const done = await onServer(async (server) => (await Promise.all(row.ids.map((id) => revokeDevice(server, id)))).every(Boolean), "Couldn't revoke it");
+      if (!done) return;
+      revoked.set({ ids: row.ids, name: row.name });
+      revokedTimer = setTimeout(forgetUndo, UNDO_MS);
+    },
+    /** Undo of the revoke: the computer trusts those pairings again. */
+    undo: async (): Promise<void> => {
+      const last = untracked(revoked);
+      if (!last) return;
+      forgetUndo();
+      await onServer(async (server) => (await Promise.all(last.ids.map((id) => restoreDevice(server, id)))).every(Boolean), "Couldn't undo it");
+    },
+    /** Takes the rows of devices Sessions removed off the list. Its audit trail on the computer stays whole. */
+    clear: async (rows: readonly RemovedRow[]): Promise<void> => {
+      const gone = new Set(rows.map((row) => row.id));
+      removed.set(untracked(removed).filter((row) => !gone.has(row.id)));
+      await onServer(async (server) => (await Promise.all([...gone].map((id) => forgetRemovedDevice(server, id)))).every(Boolean), "Couldn't clear them");
+    },
   };
 }
 
@@ -162,18 +219,33 @@ function RemovedLine(props: { row: RemovedRow }) {
   );
 }
 
-/** Whether This Mac's Earlier devices are open, kept while the app runs. */
+/** One Clear for the removed rows above it: only the list forgets them. */
+function ClearRemoved(props: { rows: RemovedRow[]; devices: ReturnType<typeof useDevices> }) {
+  return (
+    <If when={props.rows.length}>
+      <Row testID="devices-clear-removed" title={props.rows.length > 1 ? `Clear ${props.rows.length} removed` : "Clear removed"} accessibilityLabel={`Clear ${props.rows.length} removed ${props.rows.length > 1 ? "devices" : "device"} from this list`}
+        trailing={<Icon name="close" size={18} tone="faint" />} onPress={() => void props.devices.clear(props.rows)} />
+    </If>
+  );
+}
+
+/** Whether the current computer's Earlier devices are open, kept while the app runs. */
 const earlier = signal(false);
 
 /** Which device rows are open, by id, kept while the app runs. */
 const openDevices = signal<ReadonlySet<string>>(new Set());
 
+/** The device row being renamed (its id) and the name as typed. */
+const renaming = signal<string | null>(null);
+const draft = signal("");
+
 /**
- * One device paired with this Mac (owner 12-17): its glyph, its name and when it was last active, quiet at the right;
+ * One device paired with this computer (owner 12-17): its glyph, its name and when it was last active, quiet at the right;
  * a line under the name only to tell two of one name apart, or that a Session paired it. Pressed, it opens what it is,
- * its version and pairing, the older pairings folded into it (each one's Remove), and the fold's undo.
+ * where and when it was paired and last seen, the older pairings folded into it (each one's Remove), and its moves:
+ * Rename in place, Revoke (after a yes, with Undo), and the fold's undo.
  */
-function DeviceLine(props: { row: DeviceRow; devices: ReturnType<typeof useThisMacDevices> }) {
+function DeviceLine(props: { row: DeviceRow; devices: ReturnType<typeof useDevices> }) {
   const row = () => props.row;
   const open = () => openDevices().has(row().id);
   const toggle = () => {
@@ -183,24 +255,46 @@ function DeviceLine(props: { row: DeviceRow; devices: ReturnType<typeof useThisM
     openDevices.set(next);
   };
   const line = dense({ phone: "text-sub", window: "text-mac-sub" });
+  const editing = () => renaming() === row().id;
+  const save = () => {
+    const typed = draft().trim();
+    if (!typed || typed === row().name) return renaming.set(null);
+    renaming.set(null);
+    void props.devices.rename(row(), typed);
+  };
   return (
     <Row testID={`device-${row().id}`} lead={row().icon === "desktop" ? systemLead("darwin", undefined, "desktop") : tile(row().icon)} title={row().name} subtitle={[row().twin, row().by].filter(Boolean).join(" · ") || undefined} subtitleOneLine
       value={row().seen} expanded={open()} onPress={toggle}
       accessibilityLabel={[row().name, row().twin, row().by, row().seen ? `last active ${row().seen}` : ""].filter(Boolean).join(", ")}
       below={<If when={open()}>
         <View testID={`device-${row().id}-detail`} class="mt-1.5 gap-1.5">
-          <Text class={`${line} text-muted-foreground`}>{[row().kind, row().paired].filter(Boolean).join(" · ") || "Paired"}</Text>
+          <If when={row().kind}><Text class={`${line} text-muted-foreground`}>{row().kind}</Text></If>
+          <If when={row().paired}><Text class={`${line} text-muted-foreground`}>{row().paired}</Text></If>
+          <If when={row().lastSeen}><Text testID={`device-${row().id}-last-seen`} class={`${line} text-muted-foreground`}>{row().lastSeen}</Text></If>
           <Each of={row().earlier} key={(old) => old.id}>{(old) => (
             <View class="flex-row items-center gap-3">
               <Text class={`min-w-0 flex-1 ${line} text-muted-foreground line-clamp-1`}>{`Earlier pairing · ${old().words}`}</Text>
               <RowButton testID={`device-${old().id}-remove`} label="Remove" accessibilityLabel={`Remove the earlier pairing of ${row().name}`} onPress={() => void props.devices.remove(row(), old())} />
             </View>
           )}</Each>
-          <If when={row().earlier.length || row().apart}>
-            <View class="flex-row">
-              <If when={row().apart} else={<RowButton testID={`device-${row().id}-apart`} label="Show apart" accessibilityLabel={`Show ${row().name}'s earlier pairings apart`} onPress={() => props.devices.showApart(row())} />}>
-                <RowButton testID={`device-${row().id}-together`} label="Show as one" accessibilityLabel={`Show ${row().name} as one device again`} onPress={() => props.devices.showAsOne(row())} />
+          <If when={editing()} else={
+            <View class="flex-row flex-wrap items-center gap-2">
+              <RowButton testID={`device-${row().id}-rename`} label="Rename" accessibilityLabel={`Rename ${row().name}`} onPress={() => (draft.set(""), renaming.set(row().id))} />
+              <RowButton testID={`device-${row().id}-revoke`} label="Revoke" accessibilityLabel={`Revoke ${row().name}`} onPress={() => void props.devices.revoke(row())} />
+              <If when={row().earlier.length || row().apart}>
+                <If when={row().apart} else={<RowButton testID={`device-${row().id}-apart`} label="Show apart" accessibilityLabel={`Show ${row().name}'s earlier pairings apart`} onPress={() => props.devices.showApart(row())} />}>
+                  <RowButton testID={`device-${row().id}-together`} label="Show as one" accessibilityLabel={`Show ${row().name} as one device again`} onPress={() => props.devices.showAsOne(row())} />
+                </If>
               </If>
+            </View>
+          }>
+            <View class="gap-2">
+              <Input testID={`device-${row().id}-name`} value={draft()} placeholder={row().name} accessibilityLabel={`Name of ${row().name}`} autoFocus maxLength={48} onChange={({ value }) => draft.set(value)} onSubmit={save}
+                class="rounded-xl border border-border bg-background px-3.5 py-2 text-body" />
+              <View class="flex-row gap-2">
+                <RowButton testID={`device-${row().id}-name-save`} label="Save" accessibilityLabel={`Save the name of ${row().name}`} disabled={!draft().trim()} onPress={save} />
+                <RowButton testID={`device-${row().id}-name-cancel`} label="Cancel" onPress={() => renaming.set(null)} />
+              </View>
             </View>
           </If>
         </View>
@@ -360,7 +454,7 @@ export function ComputerPage(props: {
     const waiting = isThisMac(current()) ? waitingComputers(computersView()?.computers ?? []) : 0;
     return waiting ? `${waiting} waiting` : offCount(computerAgentUse());
   };
-  const devices = useThisMacDevices();
+  const devices = useDevices();
   const earlierCount = () => devices.rows().filter((row) => !row.recent).length + devices.removed().filter((row) => !row.recent).length;
   const optional = computerOptionalUpdate;
   const updateRow = (): FixRow | null => (optional() ? { key: "update-optional", title: `Update available · ${optional()}`, button: "Update", action: { kind: "update" }, blocking: false } : null);
@@ -387,20 +481,28 @@ export function ComputerPage(props: {
           )}</Each>
         </Section></If>
 
-      {/* This Mac (DESIGN-MAC.md §2.4, owner 12-17): the devices that connect to it (phones, browsers, other Mewla
-          apps), one row each, Pair beside the title; the computers are their own group below. Devices not active this
-          week fold under Earlier, never hidden or removed. */}
-      <If when={isThisMac(current())}><Section title="Phones and apps" detail={<PairButton testID="pair-phone-row" label="Pair a phone or browser" onPress={openPairPhone} />} testID="this-mac-devices">
+      {/* The computer's phones and apps (DESIGN-MAC.md §2.4, owner 12-17; 12-20: on every platform, for the current
+          computer, edited in place): one row each, Pair beside the title on the Mac; the computers are their own group
+          below. Devices not active this week fold under Earlier, never hidden. What a Session removed is listed too, with
+          one Clear. */}
+      <If when={isThisMac(current()) || devices.rows().length || devices.removed().length || revoked()}><Section title="Phones and apps" detail={<If when={isThisMac(current())}><PairButton testID="pair-phone-row" label="Pair a phone or browser" onPress={openPairPhone} /></If>} testID="this-mac-devices">
+          <If when={revoked()}>{(gone) => (
+            <Row testID="device-revoked" lead={tile("link")} title={`Revoked ${gone().name}`}
+              trailing={<RowButton testID="device-revoked-undo" label="Undo" accessibilityLabel={`Undo revoking ${gone().name}`} onPress={() => void devices.undo()} />} />
+          )}</If>
           <Each of={devices.rows().filter((row) => row.recent)} key={(row) => row.id}>{(row) => <DeviceLine row={row()} devices={devices} />}</Each>
           <Each of={devices.removed().filter((row) => row.recent)} key={(row) => `${row.id}:${row.seen}`}>{(row) => <RemovedLine row={row()} />}</Each>
+          <ClearRemoved rows={devices.removed().filter((row) => row.recent)} devices={devices} />
           <If when={earlierCount()}>
             <Row testID="devices-earlier" title="Earlier" value={String(earlierCount())} expanded={earlier()} accessibilityLabel={`Earlier, ${earlierCount()}`}
               trailing={<Icon name={earlier() ? "chevron-up" : "chevron-down"} size={18} tone="faint" />} onPress={() => earlier.set(!earlier())} />
             <If when={earlier()}>
               <Each of={devices.rows().filter((row) => !row.recent)} key={(row) => row.id}>{(row) => <DeviceLine row={row()} devices={devices} />}</Each>
               <Each of={devices.removed().filter((row) => !row.recent)} key={(row) => `${row.id}:${row.seen}`}>{(row) => <RemovedLine row={row()} />}</Each>
+              <ClearRemoved rows={devices.removed().filter((row) => !row.recent)} devices={devices} />
             </If>
           </If>
+          <If when={devices.failed()}><View class="px-4 pb-3"><Text testID="devices-failed" class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{devices.failed()}</Text></View></If>
         </Section></If>
 
       {/* Every computer is one row that opens its own page (ComputerDetail), however this app reaches it: one

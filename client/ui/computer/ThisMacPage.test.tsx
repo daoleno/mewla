@@ -39,7 +39,9 @@ describe("This Mac", () => {
     // Opened, the row says what it is, its earlier pairing (Remove) and the fold's undo.
     await app.press("id:device-phone-new");
     await app.waitFor("id:device-phone-new-detail");
-    expect(app.texts().some((t) => t.startsWith("Android · Mewla 0.4.76 · Paired"))).toBe(true);
+    expect(app.texts()).toContain("Android · Mewla 0.4.76");
+    expect(app.texts().some((t) => t.startsWith("Paired "))).toBe(true);
+    expect(app.texts().some((t) => t.startsWith("Last seen "))).toBe(true);
     expect(app.texts().some((t) => t.startsWith("Earlier pairing · Mewla 0.4.60"))).toBe(true);
     await app.press("id:device-phone-new-apart");
     await app.waitFor("id:device-phone-old");

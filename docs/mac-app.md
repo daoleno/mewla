@@ -84,8 +84,9 @@ on opens **Settings → Permissions** at that permission.
     reinstalled, this Mac's app moved to a new id) is one row: its older
     pairing folds into it when it stopped about when the new one was paired.
     Click a row for what it is, its version, when it was paired and its
-    earlier pairings, each with **Remove**; **Show apart** undoes the fold and
-    **Show as one** brings it back. Devices not active this week are under
+    earlier pairings, each with **Remove**; **Rename** and **Revoke** (with
+    **Undo**) are there too, and **Clear** takes "removed by ..." rows off the
+    list; **Show apart** undoes the fold and **Show as one** brings it back. Devices not active this week are under
     **Earlier**, never removed.
   - **Computers**: each row opens that computer's page (**Use** is there),
     with the mark of what it runs: Apple for a Mac, its distribution's for

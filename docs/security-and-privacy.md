@@ -447,7 +447,11 @@ mewla devices list
 mewla devices revoke -id <device-id>
 ```
 
-Revoking closes the device's connections and rejects its later requests.
+Revoking closes the device's connections and rejects its later requests. In
+the app, **Revoke** on a device's row does the same after a yes; its **Undo**
+works for two minutes (the computer keeps the device in memory only for that
+long). Clearing a "removed by ..." row only takes it off the list: the device
+audit log keeps every line.
 
 ## Report a vulnerability
 

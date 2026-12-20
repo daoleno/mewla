@@ -1269,18 +1269,27 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.writeJSONWithAssertion(w, http.StatusOK, auth.DeviceListPurpose, map[string]any{
-			"devices": s.auth.ListDevices(),
+			"devices": s.listedDevices(),
 			"removed": s.auth.RemovedDevices(),
 		})
+	case http.MethodPut:
+		s.handleDeviceRename(w, r)
+	case http.MethodPost:
+		s.handleDeviceRestore(w, r)
 	case http.MethodDelete:
 		var raw struct {
 			DeviceID string `json:"device_id"`
+			// Removed: clear the record of a device a Session removed, not revoke.
+			Removed bool `json:"removed"`
 		}
 		decodeErr := json.NewDecoder(
 			io.LimitReader(r.Body, 4<<10),
 		).Decode(&raw)
 		deviceID := strings.TrimSpace(raw.DeviceID)
 		purpose := auth.DeviceRevokePurpose(deviceID)
+		if raw.Removed {
+			purpose = auth.DeviceForgetPurpose(deviceID)
+		}
 		if _, ok := s.authenticateRequest(w, r, purpose); !ok {
 			return
 		}
@@ -1291,6 +1300,19 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 				"invalid_device",
 				"A valid device_id is required.",
 			)
+			return
+		}
+		if raw.Removed {
+			forgotten, forgetErr := s.auth.ForgetRemoved(deviceID)
+			switch {
+			case forgetErr != nil:
+				logger.Error("could not clear a removed device record", applog.Err(forgetErr), slog.String("device", deviceID))
+				writeDeviceAPIError(w, http.StatusInternalServerError, "device_forget_failed", "The record could not be cleared.")
+			case !forgotten:
+				writeDeviceAPIError(w, http.StatusNotFound, "device_not_found", "There is no record of that device.")
+			default:
+				s.writeJSONWithAssertion(w, http.StatusOK, purpose, map[string]any{"ok": true, "device_id": deviceID, "forgotten": true})
+			}
 			return
 		}
 		persistence, err := s.auth.RevokeDevice(deviceID)
@@ -1329,6 +1351,77 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 			"method_not_allowed",
 			"Method not allowed.",
 		)
+	}
+}
+
+// listedDevices is the paired devices as GET /devices lists them, each with the
+// browser its User-Agent names.
+func (s *Server) listedDevices() []auth.DeviceInfo {
+	devices := s.auth.ListDevices()
+	for i := range devices {
+		if from := devices[i].PairedFrom; from != nil && from.UserAgent != "" {
+			named := *from
+			named.Browser = enrollment.BrowserName(from.UserAgent)
+			devices[i].PairedFrom = &named
+		}
+	}
+	return devices
+}
+
+// handleDeviceRename names a paired phone, browser or app (PUT /devices).
+func (s *Server) handleDeviceRename(w http.ResponseWriter, r *http.Request) {
+	var raw struct {
+		DeviceID string `json:"device_id"`
+		Name     string `json:"name"`
+	}
+	decodeErr := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&raw)
+	purpose := auth.DeviceRenamePurpose(raw.DeviceID, raw.Name)
+	if _, ok := s.authenticateRequest(w, r, purpose); !ok {
+		return
+	}
+	if decodeErr != nil || strings.TrimSpace(raw.DeviceID) == "" {
+		writeDeviceAPIError(w, http.StatusBadRequest, "invalid_device", "A valid device_id is required.")
+		return
+	}
+	info, err := s.auth.RenameDevice(raw.DeviceID, raw.Name)
+	switch {
+	case errors.Is(err, auth.ErrUnknownDevice):
+		writeDeviceAPIError(w, http.StatusNotFound, "device_not_found", "The trusted device was not found.")
+	case errors.Is(err, auth.ErrInvalidDeviceName):
+		writeDeviceAPIError(w, http.StatusBadRequest, "invalid_name", "The name is empty.")
+	case err != nil:
+		logger.Error("could not rename trusted device", applog.Err(err), slog.String("device", raw.DeviceID))
+		writeDeviceAPIError(w, http.StatusInternalServerError, "device_rename_failed", "The device could not be renamed.")
+	default:
+		s.writeJSONWithAssertion(w, http.StatusOK, purpose, map[string]any{"ok": true, "device_id": info.ID, "name": info.Name})
+	}
+}
+
+// handleDeviceRestore trusts again a device the person revoked a moment ago
+// (POST /devices: the app's Undo).
+func (s *Server) handleDeviceRestore(w http.ResponseWriter, r *http.Request) {
+	var raw struct {
+		DeviceID string `json:"device_id"`
+	}
+	decodeErr := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&raw)
+	deviceID := strings.TrimSpace(raw.DeviceID)
+	purpose := auth.DeviceRestorePurpose(deviceID)
+	if _, ok := s.authenticateRequest(w, r, purpose); !ok {
+		return
+	}
+	if decodeErr != nil || deviceID == "" {
+		writeDeviceAPIError(w, http.StatusBadRequest, "invalid_device", "A valid device_id is required.")
+		return
+	}
+	persistence, err := s.auth.RestoreDevice(deviceID)
+	switch {
+	case errors.Is(err, auth.ErrRestoreExpired):
+		writeDeviceAPIError(w, http.StatusGone, "restore_expired", "The device can no longer be restored.")
+	case !persistence.Applied:
+		logger.Error("could not restore trusted device", applog.Err(err), slog.String("device", deviceID))
+		writeDeviceAPIError(w, http.StatusInternalServerError, "device_restore_failed", "The device could not be restored.")
+	default:
+		s.writeJSONWithAssertion(w, http.StatusOK, purpose, map[string]any{"ok": true, "device_id": deviceID})
 	}
 }
 
