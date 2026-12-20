@@ -19,8 +19,9 @@
 (function () {
   "use strict";
 
-  // WebRTC reaches the network without connect-src (ICE to any STUN/TURN host): its constructors go
-  // before the card runs, and with no frames, popups or workers there is no fresh realm to fetch them from.
+  // WebRTC reaches the network past connect-src (a STUN request leaves for any host; Chrome ignores
+  // CSP `webrtc 'block'`): its constructors go before the card runs. A child frame the card makes is
+  // another opaque origin (SecurityError), and it has no popups or workers, so no realm brings them back.
   ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection", "RTCIceTransport", "RTCSctpTransport"].forEach(function (name) {
     try { delete window[name]; } catch (error) { /* not there */ }
   });
