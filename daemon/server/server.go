@@ -295,6 +295,7 @@ type Server struct {
 	refusals           refusalLog
 	enrollmentRates    map[string][]time.Time
 	auditDedupe        deviceAuditDedupe
+	deviceAuditOn      atomic.Bool
 	agentLevelsFn      func(*classifier.Worker) map[string]string
 	agentActivityFn    func(workerID string) AgentActivity
 	agentApprovals     AgentApprovals

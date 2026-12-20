@@ -44,10 +44,16 @@ func (d *deviceAuditDedupe) first(key string, now time.Time) bool {
 	return true
 }
 
+// SetDeviceAudit turns on what this server itself writes to the device audit
+// (connections, signed and refused requests, pairing links); the daemon does
+// at start. Off, as in a test's server, nothing is written after a request
+// returns (a connection's end comes later, into a test's removed TempDir).
+func (s *Server) SetDeviceAudit(on bool) { s.deviceAuditOn.Store(on) }
+
 // audit appends to this computer's device audit (deviceaudit); a failure
 // never stops what it records.
 func (s *Server) audit(entry deviceaudit.Entry) {
-	if s.auth == nil {
+	if s.auth == nil || !s.deviceAuditOn.Load() {
 		return
 	}
 	_ = deviceaudit.Append(s.auth.StorageDir(), entry)

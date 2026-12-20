@@ -1006,6 +1006,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 		return fmt.Errorf("initialize enrollment manager: %w", err)
 	}
 	srv.SetEnrollmentManager(enrollmentManager)
+	srv.SetDeviceAudit(true)
 	srv.SetEnrollmentObserver(func(request enrollment.Request) {
 		printEnrollmentRequest(stderr, cfg.stateDir, request)
 	})
