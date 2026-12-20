@@ -1,10 +1,10 @@
 package brain
 
 import (
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
 
@@ -30,10 +30,9 @@ func brainTakesNextReview(t *testing.T, store *Store) (string, bool) {
 // A Mac whose memory pressure moves between warn and critical every few
 // minutes, with nobody at it, wakes Brain once per change of what it knows,
 // not at every flip: v0.4.5 took 960 Brain turns a day over this, each one
-// re-reading Brain's whole context on the person's Claude key (12-20). The
-// flips stay visible in the tray without a model call, the person's next
-// message hands Brain the latest, and pressure that returns after a quiet
-// half hour is news again.
+// re-reading Brain's whole context on the person's Claude key (12-20). A
+// flip that is no news makes no Work (so no tray line and no live push), and
+// pressure that returns after a quiet half hour is news again.
 func TestFlappingPressureWakesBrainOncePerChange(t *testing.T) {
 	store, err := NewStore(t.TempDir())
 	if err != nil {
@@ -47,6 +46,7 @@ func TestFlappingPressureWakesBrainOncePerChange(t *testing.T) {
 	store.now = func() time.Time { return clock }
 	personHasSpoken(t, store, thread)
 	service := NewService(store, &fakeWatcher{}, nil)
+	service.now = func() time.Time { return clock }
 	machine := watcher.NewPressureMachine(watcher.DefaultResourceThresholds())
 	quiet := 10.0
 	sample := func(level string) (string, bool) {
@@ -91,23 +91,23 @@ func TestFlappingPressureWakesBrainOncePerChange(t *testing.T) {
 	if turns != 2 {
 		t.Fatalf("%d pressure changes woke Brain %d times; want 2 (elevated, then critical)", events, turns)
 	}
-	// The latest flip waits in the tray, said without a model call.
-	item, err := store.Work(lastEvent)
-	if err != nil || item.Status == WorkCancelled || item.Question == "" {
-		t.Fatalf("the latest pressure is not shown: %+v %v", item, err)
-	}
-	if st, _ := store.FSM().State(lifecycle.WorkID(lastEvent)); st == nil || st.Review == nil || st.Review.Reason != resourcePressureRepeatReason {
-		t.Fatalf("the latest flip is not a held repeat: %+v", st)
-	}
-	// The person's next message hands Brain the latest pressure.
-	clock = clock.Add(time.Minute)
-	if _, _, err := store.PrepareBrainInputAdmission(BrainInputAdmission{
-		RequestID: "person-asks", ThreadID: thread, HostSessionID: "host:@0", SessionID: "host:@0", DisplayBody: "why is my Mac slow?",
-	}); err != nil {
+	// A flip that is no news makes nothing: no Work, no tray line and so no
+	// live push to the phone (Resources shows the pressure as it is).
+	items, err := store.ListWork()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if id, ok := brainTakesNextReview(t, store); !ok || id != lastEvent {
-		t.Fatalf("the person's message did not hand Brain the latest pressure: %q %v", id, ok)
+	made := 0
+	for _, item := range items {
+		if strings.HasPrefix(item.ID, resourcePressureWorkPrefix) {
+			made++
+		}
+	}
+	if made != 2 {
+		t.Fatalf("%d pressure changes made %d pressure Works; want 2", events, made)
+	}
+	if _, err := store.Work(lastEvent); err == nil {
+		t.Fatal("a repeat flip made a Work")
 	}
 	// Clear for longer than the quiet half hour, then back: news again.
 	for range 45 * 60 / 5 {
@@ -122,5 +122,16 @@ func TestFlappingPressureWakesBrainOncePerChange(t *testing.T) {
 	}
 	if turns != 1 {
 		t.Fatalf("pressure back after a quiet hour woke Brain %d times; want 1", turns)
+	}
+	// A sample left pending across a month's stop is not told at start.
+	stale := clock.Add(-31 * 24 * time.Hour)
+	if err := service.RouteResourcePressure(watcher.ResourcePressureEvent{
+		State: watcher.PressureCritical, PreviousState: watcher.PressureNormal, SampledAt: stale,
+		Crossed: []watcher.PressureSignal{{Name: "disk.free_percent:/", State: watcher.PressureCritical}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Work(resourcePressureWorkPrefix + stale.Format("20060102T150405.000000000Z")); err == nil {
+		t.Fatal("a month-old pending sample was told")
 	}
 }

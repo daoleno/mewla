@@ -146,16 +146,17 @@ func TestPressureWorkWhoseHandlingEndedIsSupersededByANewerSample(t *testing.T) 
 	service := newTestService(t, store, &fakeWatcher{}, nil)
 	personHasSpoken(t, store, "resource-test-thread")
 	now := time.Now().UTC()
-	route := func(at time.Time) string {
-		_ = service.RouteResourcePressure(watcher.ResourcePressureEvent{State: "elevated", PreviousState: "normal", SampledAt: at, SnapshotEndpoint: "get_resource_telemetry"})
+	route := func(state watcher.PressureState, at time.Time) string {
+		_ = service.RouteResourcePressure(watcher.ResourcePressureEvent{State: state, PreviousState: "normal", SampledAt: at, SnapshotEndpoint: "get_resource_telemetry"})
 		return resourcePressureWorkPrefix + at.UTC().Format("20060102T150405.000000000Z")
 	}
-	first := route(now)
+	first := route("elevated", now)
 	claimed, _ := claimAndDeliverTestReview(t, store, "host:@1")
 	if _, ended, err := store.EndReviewDelivery(first, claimed.HandlingID, claimed.ProviderTurnID); err != nil || !ended {
 		t.Fatalf("end handling = %v, %v", ended, err)
 	}
-	route(now.Add(time.Minute))
+	// A newer sample that is news (a repeat of what Brain heard makes nothing).
+	route("critical", now.Add(time.Minute))
 	if item, _ := store.Work(first); item.Status != WorkCancelled {
 		t.Fatalf("a read-and-forgotten pressure Work stays %s", item.Status)
 	}

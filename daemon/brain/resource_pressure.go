@@ -100,10 +100,23 @@ func (s *Service) RouteResourcePressure(event watcher.ResourcePressureEvent) err
 		return err
 	}
 	id := resourcePressureWorkPrefix + event.SampledAt.UTC().Format("20060102T150405.000000000Z")
+	if s.nowUTC().Sub(event.SampledAt) > resourcePressureQuiet {
+		// A sample left pending across a long stop (a machine off for a
+		// month) says nothing about the machine now: dropped, not told.
+		return nil
+	}
+	if !s.pressureHeard.news(event) && event.State != watcher.PressureNormal {
+		// No news: Brain was told of this pressure (or is waiting for the
+		// person's first message to be). Nothing is made, so neither Brain
+		// nor the phone hears of it again; Resources shows it as it is
+		// without a model call. A Brain turn re-reads Brain's whole context
+		// on the person's key: v0.4.5 took one at every flip and spent a
+		// friend's Claude quota on an idle Mac (12-20).
+		return nil
+	}
 	if err = s.supersedeResourcePressureWork(id); err != nil {
 		return err
 	}
-	news := s.pressureHeard.news(event)
 	// Recovery is informational: it closes unreviewed pressure Work above and
 	// needs no Brain turn. Engaged Work stays with Brain.
 	if event.State == watcher.PressureNormal {
@@ -120,23 +133,15 @@ func (s *Service) RouteResourcePressure(event watcher.ResourcePressureEvent) err
 	if recorded.HandledAt != nil || recorded.DiscardedAt != nil {
 		return nil
 	}
-	reason := resourcePressureReviewReason
-	if !news {
-		reason = resourcePressureRepeatReason
-	}
-	if _, err = s.store.FSM().OpenReviewEvent(lifecycle.WorkID(id), reason, recorded.ID, recorded.ID); err != nil {
+	if _, err = s.store.FSM().OpenReviewEvent(lifecycle.WorkID(id), resourcePressureReviewReason, recorded.ID, recorded.ID); err != nil {
 		return err
 	}
 	if err = s.store.SyncWorkProjection(id); err != nil {
 		return err
 	}
-	if !news || !s.store.PersonHasSpoken() {
+	if !s.store.PersonHasSpoken() {
 		// Brain takes it after the person's first message; until then the
 		// tray says what crossed, and answering it is that first message.
-		// A repeat of pressure Brain was told of waits the same way for the
-		// person's next message: it is no news, and a Brain turn re-reads
-		// Brain's whole context (12-20: a friend's idle Mac, its memory
-		// pressure coming and going, spent his Claude quota on such turns).
 		line := heldResourceLine(brief)
 		if _, err = s.store.UpdateWork(id, WorkUpdate{Question: &line}); err != nil {
 			return err
@@ -178,7 +183,8 @@ func pressureRank(state watcher.PressureState) int {
 
 // news records event and says whether Brain has not heard it: pressure
 // higher than told, or a signal not told, since pressure was last clear for
-// resourcePressureQuiet. A recovery is never news.
+// resourcePressureQuiet. A recovery is never news (it only closes unengaged
+// pressure Work).
 func (h *resourceHeard) news(event watcher.ResourcePressureEvent) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
