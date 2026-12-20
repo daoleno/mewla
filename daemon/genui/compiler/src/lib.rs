@@ -3,6 +3,8 @@
 //! code frame), which `result_ptr` / `result_len` point at until the next call.
 use std::cell::RefCell;
 
+mod props;
+
 thread_local! { static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) }; }
 
 #[unsafe(no_mangle)]
@@ -27,9 +29,13 @@ pub unsafe extern "C" fn compile(name: *const u8, name_len: usize, src: *const u
     let name = String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(name, name_len) }).into_owned();
     let src = String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(src, src_len) }).into_owned();
     // The UI sets the cards may import: nsh's own and nsh/base (with Plot).
-    let sets = [nsh_base::registry().into()];
+    let registry = nsh_base::registry();
+    let sets = [(&registry).into()];
     let (code, text) = match nsh_bundler::compile_module(&name, &src, &sets) {
-        Ok(js) => (0, js),
+        Ok(js) => match props::unknown_props(&name, &src, &registry) {
+            problems if problems.is_empty() => (0, js),
+            problems => (1, problems.join("\n")),
+        },
         Err(e) => (1, e),
     };
     OUT.with(|o| *o.borrow_mut() = text.into_bytes());

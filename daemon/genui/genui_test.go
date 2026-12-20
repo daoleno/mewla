@@ -103,6 +103,23 @@ func TestBuildCompileErrorHasACodeFrame(t *testing.T) {
 	}
 }
 
+// A prop a component does not take does nothing at run time (NSH only logs it): the owner's chart drew no dots from
+// `<Dot y>`, whose values are `value`. The compiler refuses it, naming the props the component takes.
+func TestBuildRefusesAPropTheComponentDoesNotTake(t *testing.T) {
+	_, err := Build("// Growth\nimport { Dot, Line, Plot } from \"nsh/base/plot\";\nconst rows = [{ i: 0, a: 1 }];\n" +
+		"export default function Card() {\n  return <Plot data={rows} x=\"i\"><Line y=\"a\" /><Dot y=\"a\" /></Plot>;\n}\n")
+	var ce *CompileError
+	if !errors.As(err, &ce) {
+		t.Fatalf("got %v", err)
+	}
+	if !strings.Contains(ce.Message, "Card.tsx:5:") || !strings.Contains(ce.Message, "<Dot> has no prop `y`") || !strings.Contains(ce.Message, "it takes value,") {
+		t.Fatalf("message: %s", ce.Message)
+	}
+	if _, err := Build("// Growth\nimport { Dot, Plot } from \"nsh/base/plot\";\nexport default function Card() {\n  return <Plot data={[]} x=\"i\" onHoverChange={() => {}}><Dot value=\"a\" class=\"fill-primary\" /></Plot>;\n}\n"); err != nil {
+		t.Fatalf("a card with Dot's own props: %v", err)
+	}
+}
+
 func TestTitle(t *testing.T) {
 	if got := Title("// Compound interest\nimport x"); got != "Compound interest" {
 		t.Fatal(got)

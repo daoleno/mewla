@@ -1061,6 +1061,8 @@ version = "0.1.0"
 dependencies = [
  "nsh-base",
  "nsh-bundler",
+ "nsh-core",
+ "oxc",
 ]
 
 [[package]]

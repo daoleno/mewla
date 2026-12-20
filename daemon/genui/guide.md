@@ -39,7 +39,16 @@ HOW NSH WORKS (it is not React)
   `text-sub text-caption font-semibold tabular-nums`; colours `bg-card bg-muted bg-primary text-foreground
   text-muted-foreground text-primary-foreground border border-border`. They follow light and dark mode; use them,
   not hex colours, except inside a Canvas.
-- The card sits in a chat column (about 340 points wide on a phone): stack, wrap, keep charts 160–220 tall.
+- Inside, a card has about 300 points across on a small phone (more on a larger one and the Mac). Never size tiles by
+  points to fit two or three in a row: tiles in `flex-row flex-wrap gap-2`, each `grow basis-32`, sit two to a row on a
+  phone and more on the Mac. Stack the rest; keep charts 160–220 tall.
+
+CHARTS (nsh/base/plot)
+- Each mark names its values its own way: <Line y>, <Area y1>, <Bar value>, <Dot value>. Bars stand in bands: give
+  their Plot `xScale={{ type: "band" }}`. `mewla ui check` refuses a prop a component does not take.
+- A finger does not hover: on the phone, a Plot's onHoverChange, crossLineClass, dotClass and tooltip do nothing (only
+  the Mac's pointer hovers). To let the person read a point, add a Slider over the rows, show the picked row's values in
+  Text, and mark it with a Dot whose value is only that row's (`mark: i === picked() ? v : undefined` in the rows).
 
 PATTERNS
 

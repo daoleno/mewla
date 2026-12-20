@@ -88,6 +88,62 @@ final class GenuiCardTests: XCTestCase {
     try keep(dark.image, "genui-card-dark.png")
   }
 
+  /// The owner's card put six 150-point tiles in a wrapping row (Each in `flex-row flex-wrap`) and got one column: in their
+  /// phone's 331-point card, 299 points inside, two such tiles and the gap need 308. Wrapping works: the guide's tiles
+  /// (`grow basis-32`), 130-point tiles and pattern 3's chips (GenuiWrapFixture, client/ui/fixture/cardWrap.tsx) in a card
+  /// that wide sit two to a row, the grow tiles filling it, and the chips on one row.
+  func testTilesInAWrappingRowSitTwoToARowInAPhonesCard() throws {
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+    window.rootViewController = UIViewController()
+    let before = scene.windows.first { $0.isKeyWindow }
+    window.makeKeyAndVisible()
+    defer {
+      window.isHidden = true
+      before?.makeKey()
+    }
+    let root = try XCTUnwrap(window.rootViewController?.view)
+    let card = GenuiCard(emit: { [weak self] in self?.events.append(($0, $1)) }, setSize: { [weak self] in self?.height = $0.height })
+    card.view.frame = CGRect(x: 30, y: 60, width: 331, height: 120)
+    root.addSubview(card.view)
+    card.setProp("scheme", "light")
+    card.setProp("params", ["state": [String: Any](), "answered": NSNull()])
+    card.setProp("source", GenuiWrapFixture.bundle)
+    XCTAssertTrue(waitUntil { self.events.contains { $0.name == "ready" } }, "the card never said its size: \(names())")
+    XCTAssertFalse(events.contains { $0.name == "error" }, "the card failed: \(String(describing: events.first { $0.name == "error" }?.data))")
+    card.view.frame.size.height = height
+    root.layoutIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+
+    let read = accessible(in: card.view)
+    func frame(_ label: String) throws -> CGRect {
+      let element = try XCTUnwrap(read.first { $0.accessibilityLabel == label }, "no \"\(label)\": \(read.compactMap(\.accessibilityLabel))")
+      let view = try XCTUnwrap(element as? UIView, "\"\(label)\" is not a view")
+      return view.convert(view.bounds, to: card.view)
+    }
+    let tiles = ["Computers 21", "Apps 19", "Accounts 10", "Installs 30", "Stars 20", "Downloads 12k"]
+    for kind in ["Grow", "Fixed"] {
+      let texts = try tiles.map { try frame("\(kind) \($0)") }
+      for (i, text) in texts.enumerated() {
+        // Two to a row: the second of a pair beside the first, the next pair under them; all inside the card's padding.
+        let first = texts[i - i % 2]
+        XCTAssertEqual(text.minY, first.minY, accuracy: 1, "\(kind) \(tiles[i]) is not on its pair's row: \(texts)")
+        if i % 2 == 1 { XCTAssertGreaterThan(text.minX, first.minX + 100, "\(kind) \(tiles[i]) is not beside \(tiles[i - 1])") }
+        if i >= 2 { XCTAssertGreaterThan(text.minY, texts[i - 2].maxY, "\(kind) \(tiles[i]) is not under \(tiles[i - 2])") }
+        XCTAssertGreaterThanOrEqual(text.minX, 16, "\(kind) \(tiles[i]) is outside the card's padding")
+        XCTAssertLessThanOrEqual(text.maxX, 331 - 16, "\(kind) \(tiles[i]) is outside the card's padding")
+      }
+      // The guide's tiles grow: the second column starts past the middle of the card's inside (16 + 299 / 2).
+      if kind == "Grow" { XCTAssertGreaterThan(texts[1].minX, 16 + 299 / 2, "the grow tiles do not fill the row: \(texts)") }
+    }
+    let chips = try ["18:30", "19:00", "19:45"].map { try frame($0) }
+    XCTAssertEqual(chips[1].minY, chips[0].minY, accuracy: 1, "the chips are not on one row: \(chips)")
+    XCTAssertEqual(chips[2].minY, chips[0].minY, accuracy: 1, "the chips are not on one row: \(chips)")
+    XCTAssertGreaterThan(chips[2].minX, chips[1].maxX)
+    try keep(try snapshot(card.view).image, "genui-wrap.png")
+  }
+
   private func names() -> [String] { events.map(\.name) }
 
   private func kept() -> [String: Any]? {
