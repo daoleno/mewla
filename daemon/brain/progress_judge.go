@@ -123,6 +123,13 @@ func (s *Service) noteProgressFact(fact watcher.TurnFact, reported bool) {
 		return // what the pane shows while a turn runs is not evidence
 	}
 	turnID := strings.TrimSpace(fact.TurnID)
+	if kind == "attention" {
+		// A Worker renewing its lease on the question its turn is already
+		// blocked on says nothing new (blockedRequestRepeats): no judgment.
+		if turn, found, err := s.store.Turn(sessionID); err == nil && found && turn.TurnID == turnID && blockedRepeat(turn.Status, turn.Summary, fact) {
+			return
+		}
+	}
 	s.background.Go(func() {
 		var kept *ProgressReport
 		if reported && (report.Summary != "" || report.Phase != "") {

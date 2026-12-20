@@ -494,11 +494,16 @@ func fsmTurnEndedWithoutReport(database *presentationDatabase, sessionID string)
 // opened a review, and each review was a Brain turn over the same question
 // (12-20: seven in 25 minutes). Brain wakes once per new fact.
 func blockedRequestRepeats(turn *TurnRecord, fact watcher.TurnFact) bool {
-	if turn == nil || turn.Status != watcher.TurnBlocked {
+	return turn != nil && blockedRepeat(turn.Status, turn.Summary, fact)
+}
+
+// blockedRepeat is blockedRequestRepeats for a turn's status and summary.
+func blockedRepeat(status watcher.TurnStatus, summary string, fact watcher.TurnFact) bool {
+	if status != watcher.TurnBlocked {
 		return false
 	}
 	asked := strings.TrimSpace(fact.Summary)
-	return asked == "" || asked == strings.TrimSpace(turn.Summary)
+	return asked == "" || asked == strings.TrimSpace(summary)
 }
 
 // fsmAdmitTurn admits one delegated turn as the active Attempt. It is

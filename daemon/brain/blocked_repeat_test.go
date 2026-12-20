@@ -94,3 +94,46 @@ func TestAnUnchangedBlockedRequestWakesBrainOnce(t *testing.T) {
 		t.Fatalf("a repeat of the new question opened a review: %+v", st.Review)
 	}
 }
+
+// The progress judge does not read a blocked Worker's lease renewals as
+// evidence: on 12-20 four of seven unchanged renewals were each judged. A new
+// question is evidence again.
+func TestAnUnchangedBlockedRequestIsNotJudgedAgain(t *testing.T) {
+	f := newProgressJudgeFixture(t, answerOneOfThree)
+	const question = "Waiting for the owner's Apple password"
+	f.reportVia(t, "attention", "working", question)
+	f.advance(progressQuietGap + time.Second)
+	if !f.judgeDue(t) {
+		t.Fatal("the question was not judged")
+	}
+	// Brain's disposition of the Work moved once with the question's review:
+	// that is judged once, before the renewals start.
+	f.advance(progressMinGap)
+	f.service.requestChanged()
+	f.advance(progressQuietGap + time.Second)
+	for f.judgeDue(t) {
+	}
+	for i := range 5 {
+		f.advance(4 * time.Minute)
+		f.seq++
+		if _, err := f.service.ApplyDelegatedTurnProgress(watcher.TurnFact{
+			SessionID: f.sessionID, TurnID: "turn:1", Class: watcher.EvidenceControl, Kind: "attention",
+			Attention: "user_input", SourceID: "control\x00renew" + string(rune('a'+i)), At: f.at(),
+			Summary: question, Phase: "working", LeaseSeconds: 300,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		f.service.background.Wait()
+		f.advance(progressQuietGap + time.Second)
+		f.service.requestChanged()
+		if f.judgeDue(t) {
+			t.Fatalf("renewal %d of an unchanged question was judged", i+1)
+		}
+	}
+	f.advance(time.Minute)
+	f.reportVia(t, "attention", "working", "Apple now asks for the 6-digit code")
+	f.advance(progressQuietGap + time.Second)
+	if !f.judgeDue(t) {
+		t.Fatal("a new question was not judged")
+	}
+}
