@@ -1290,7 +1290,8 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 		if raw.Removed {
 			purpose = auth.DeviceForgetPurpose(deviceID)
 		}
-		if _, ok := s.authenticateRequest(w, r, purpose); !ok {
+		requester, ok := s.authenticateRequest(w, r, purpose)
+		if !ok {
 			return
 		}
 		if decodeErr != nil || deviceID == "" {
@@ -1315,7 +1316,7 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		persistence, err := s.auth.RevokeDevice(deviceID)
+		persistence, err := s.auth.RevokeDeviceFrom(deviceID, requester.ID)
 		if !persistence.Applied {
 			if errors.Is(err, auth.ErrUnknownDevice) {
 				writeDeviceAPIError(
@@ -1379,7 +1380,8 @@ func (s *Server) handleDeviceRename(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.authenticateRequest(w, r, purpose); !ok {
 		return
 	}
-	if decodeErr != nil || strings.TrimSpace(raw.DeviceID) == "" {
+	// The purpose joins id and name with a NUL: an id holding one could be read as another pair.
+	if decodeErr != nil || strings.TrimSpace(raw.DeviceID) == "" || strings.ContainsRune(raw.DeviceID, 0) {
 		writeDeviceAPIError(w, http.StatusBadRequest, "invalid_device", "A valid device_id is required.")
 		return
 	}
@@ -1406,14 +1408,15 @@ func (s *Server) handleDeviceRestore(w http.ResponseWriter, r *http.Request) {
 	decodeErr := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&raw)
 	deviceID := strings.TrimSpace(raw.DeviceID)
 	purpose := auth.DeviceRestorePurpose(deviceID)
-	if _, ok := s.authenticateRequest(w, r, purpose); !ok {
+	requester, ok := s.authenticateRequest(w, r, purpose)
+	if !ok {
 		return
 	}
 	if decodeErr != nil || deviceID == "" {
 		writeDeviceAPIError(w, http.StatusBadRequest, "invalid_device", "A valid device_id is required.")
 		return
 	}
-	persistence, err := s.auth.RestoreDevice(deviceID)
+	persistence, err := s.auth.RestoreDevice(deviceID, requester.ID)
 	switch {
 	case errors.Is(err, auth.ErrRestoreExpired):
 		writeDeviceAPIError(w, http.StatusGone, "restore_expired", "The device can no longer be restored.")

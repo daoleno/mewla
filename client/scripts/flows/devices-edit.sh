@@ -33,20 +33,7 @@ trap cleanup EXIT
 # The cat's page now lists the computer's phones and apps: a row below the fold comes in by scrolling.
 # `shows` greps the screen's XML: its pattern has no anchors (`tap` matches one node's whole text, and wants them).
 plain() { local p="${1//^/}"; printf '%s' "${p//\$/}"; }
-tap_scroll() {
-  for _ in 1 2 3 4 5 6; do
-    if "$PHONE" shows "$(plain "$1")" 1 >/dev/null 2>&1; then "$PHONE" tap "$1" > /dev/null; return 0; fi
-    "$PHONE" scroll > /dev/null
-  done
-  # Not below: above (a row that moved up while the list was read again).
-  for _ in 1 2 3 4 5 6 7 8; do
-    adb shell input swipe 540 700 540 1900 150
-    if "$PHONE" shows "$(plain "$1")" 1 >/dev/null 2>&1; then "$PHONE" tap "$1" > /dev/null; return 0; fi
-  done
-  echo "tap_scroll: '$1' not found" >&2
-  "$PHONE" dump >&2 || true
-  return 1
-}
+tap_scroll() { "$PHONE" tap-scroll "$1" > /dev/null; }
 see() {
   for _ in 1 2 3 4 5 6 7 8; do
     "$PHONE" shows "$(plain "$1")" 1 >/dev/null 2>&1 && return 0

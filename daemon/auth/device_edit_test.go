@@ -95,7 +95,7 @@ func TestRestoreEndsWithItsWindow(t *testing.T) {
 	}
 	publicKey, _, _ := ed25519.GenerateKey(rand.Reader)
 	enrollWithKey(t, manager, "phone", "iPhone", publicKey)
-	if _, err := manager.RevokeDevice("phone"); err != nil {
+	if _, err := manager.RevokeDeviceFrom("phone", "admin"); err != nil {
 		t.Fatal(err)
 	}
 	manager.mu.Lock()
@@ -103,7 +103,7 @@ func TestRestoreEndsWithItsWindow(t *testing.T) {
 	held.at = time.Now().Add(-UndoRevokeWindow - time.Second)
 	manager.revoked["phone"] = held
 	manager.mu.Unlock()
-	if _, err := manager.RestoreDevice("phone"); !errors.Is(err, ErrRestoreExpired) {
+	if _, err := manager.RestoreDevice("phone", "admin"); !errors.Is(err, ErrRestoreExpired) {
 		t.Fatalf("restore after the window: %v", err)
 	}
 	if manager.IsDeviceTrusted("phone") {
@@ -113,16 +113,16 @@ func TestRestoreEndsWithItsWindow(t *testing.T) {
 	if _, err := manager.RevokeDeviceBy("tablet", actor.Actor{Session: "mh-1", Name: "claude"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := manager.RestoreDevice("tablet"); !errors.Is(err, ErrRestoreExpired) {
+	if _, err := manager.RestoreDevice("tablet", "admin"); !errors.Is(err, ErrRestoreExpired) {
 		t.Fatalf("a Session's removal was restored: %v", err)
 	}
 	// The key and history come back as they were.
 	enrollWithKey(t, manager, "watch", "Watch", publicKey)
 	before := manager.devices["watch"].AddedAt
-	if _, err := manager.RevokeDevice("watch"); err != nil {
+	if _, err := manager.RevokeDeviceFrom("watch", "admin"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := manager.RestoreDevice("watch"); err != nil {
+	if _, err := manager.RestoreDevice("watch", "admin"); err != nil {
 		t.Fatal(err)
 	}
 	if got := manager.devices["watch"]; got == nil || !got.AddedAt.Equal(before) || got.PublicKeyHex != hex.EncodeToString(publicKey) {
@@ -159,5 +159,45 @@ func TestForgetRemovedClearsWhatAnotherProcessRecorded(t *testing.T) {
 	}
 	if forgotten, _ := daemon.ForgetRemoved("web"); forgotten {
 		t.Fatal("cleared twice")
+	}
+}
+
+// Only the device that revoked can undo it: a second device of someone who got in cannot bring the first one back,
+// and a device that pairs again, or a Session's later removal, ends what was held.
+func TestOnlyTheRevokingDeviceCanUndo(t *testing.T) {
+	manager, err := NewManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicKey, _, _ := ed25519.GenerateKey(rand.Reader)
+	for _, id := range []string{"e1", "e2", "x"} {
+		enrollWithKey(t, manager, id, id, publicKey)
+	}
+	if _, err := manager.RevokeDeviceFrom("e1", "mine"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.RestoreDevice("e1", "e2"); !errors.Is(err, ErrRestoreExpired) {
+		t.Fatalf("another device restored it: %v", err)
+	}
+	if _, err := manager.RestoreDevice("e1", ""); !errors.Is(err, ErrRestoreExpired) {
+		t.Fatalf("an unnamed device restored it: %v", err)
+	}
+	if manager.IsDeviceTrusted("e1") {
+		t.Fatal("e1 is trusted again")
+	}
+	if _, err := manager.RestoreDevice("e1", "mine"); err != nil || !manager.IsDeviceTrusted("e1") {
+		t.Fatalf("the revoking device could not undo: %v", err)
+	}
+	// Revoked, paired again (a new key), then removed by a Session: nothing of the first revoke is left to restore.
+	if _, err := manager.RevokeDeviceFrom("x", "mine"); err != nil {
+		t.Fatal(err)
+	}
+	other, _, _ := ed25519.GenerateKey(rand.Reader)
+	enrollWithKey(t, manager, "x", "x", other)
+	if _, err := manager.RevokeDeviceBy("x", actor.Actor{Session: "mh-1", Name: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.RestoreDevice("x", "mine"); !errors.Is(err, ErrRestoreExpired) {
+		t.Fatalf("a stale revoke was restored over a Session's removal: %v", err)
 	}
 }

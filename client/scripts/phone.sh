@@ -15,6 +15,7 @@
 #   phone.sh restore     back to the snapshot's state (paired, Brain open). About 11 s, but about 1 in 20 takes 50-150 s (see README)
 #   phone.sh shot [F]    screenshot to F (default: a fresh png under $TMPDIR), prints the path
 #   phone.sh tap REGEX   tap the first node whose text, description or class matches (uiautomator), waits up to 20 s
+#   phone.sh tap-scroll REGEX   tap, scrolling for a row below or above the fold first
 #   phone.sh scroll      one swipe up through the middle of the screen (a row below the fold comes in)
 #   phone.sh shows REGEX [SECS]  exit 0 once the screen has such a node (waits up to SECS, default 10)
 #   phone.sh dump        the screen as text, one line per node with an id, text or description (what to read instead of a screenshot or the XML)
@@ -453,7 +454,7 @@ type_text() {
 verb() {
   local v="$1"; shift
   if [[ -n "$external" ]]; then
-    case "$v" in reset|wait-connected|shot|tap|scroll|shows|dump|type|flow|share-file|share-text|open-with) ;; *) die "$v is not available with PHONE_EXTERNAL (the device, app and daemon are not this script's)" ;; esac
+    case "$v" in reset|wait-connected|shot|tap|tap-scroll|scroll|shows|dump|type|flow|share-file|share-text|open-with) ;; *) die "$v is not available with PHONE_EXTERNAL (the device, app and daemon are not this script's)" ;; esac
   fi
   case "$v" in
     up) emu_up; daemon_up; dev_up
@@ -477,6 +478,20 @@ verb() {
     shot) shot "$@" ;;
     tap) tap "$@" || die "no node matches $1" ;;
     shows) shows "$@" ;;
+    # tap, scrolling down for a row below the fold, then up for one above it (the cat's page lists the computer's devices).
+    tap-scroll) read -r w h <<< "$(adb -s "$serial" shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | tr x ' ')"
+      found=
+      for _ in 1 2 3 4 5 6; do
+        tap "$1" 1 && { found=1; break; }
+        adb -s "$serial" shell input swipe $((w / 2)) $((h * 7 / 10)) $((w / 2)) $((h * 3 / 10)) 300
+      done
+      if [[ -z "$found" ]]; then
+        for _ in 1 2 3 4 5 6 7 8; do
+          adb -s "$serial" shell input swipe $((w / 2)) $((h * 3 / 10)) $((w / 2)) $((h * 8 / 10)) 200
+          tap "$1" 1 && { found=1; break; }
+        done
+      fi
+      [[ -n "$found" ]] || die "no node matches $1, scrolled" ;;
     # One swipe up through the middle of the screen: a row below the fold (the release replay's emulator is 320x640) comes in.
     scroll) read -r w h <<< "$(adb -s "$serial" shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1 | tr x ' ')"
       adb -s "$serial" shell input swipe $((w / 2)) $((h * 7 / 10)) $((w / 2)) $((h * 3 / 10)) 300 ;;

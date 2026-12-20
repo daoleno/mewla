@@ -131,6 +131,9 @@ var ErrRestoreExpired = errors.New("the device can no longer be restored")
 type revokedDevice struct {
 	device TrustedDevice
 	at     time.Time
+	// by is the device that revoked it: only that one can restore it, so a
+	// second device of someone who got in cannot undo the person's revoke.
+	by string
 }
 
 // ClientApp is what a device's app said about itself the last time it opened
@@ -423,10 +426,24 @@ func (m *Manager) RevokeDevice(deviceID string) (PersistenceResult, error) {
 	return m.RevokeDeviceBy(deviceID, actor.Actor{})
 }
 
+// RevokeDeviceFrom removes a device the person removed from the paired device
+// `from` (its app): that device alone can undo it for UndoRevokeWindow.
+func (m *Manager) RevokeDeviceFrom(deviceID, from string) (PersistenceResult, error) {
+	return m.revokeDevice(deviceID, actor.Actor{}, strings.TrimSpace(from))
+}
+
 // RevokeDeviceBy removes a device; a Session's removal is kept with who and when.
 func (m *Manager) RevokeDeviceBy(
 	deviceID string,
 	by actor.Actor,
+) (PersistenceResult, error) {
+	return m.revokeDevice(deviceID, by, "")
+}
+
+func (m *Manager) revokeDevice(
+	deviceID string,
+	by actor.Actor,
+	from string,
 ) (PersistenceResult, error) {
 	normalizedID := strings.TrimSpace(deviceID)
 	if normalizedID == "" {
@@ -463,8 +480,10 @@ func (m *Manager) RevokeDeviceBy(
 	}
 	gone := m.devices[normalizedID]
 	m.devices = nextDevices
-	if gone != nil && by.IsZero() && gone.Kind != DeviceKindComputer {
-		m.holdRevokedLocked(*gone)
+	// Whatever was held for an earlier revoke of this id is stale now.
+	delete(m.revoked, normalizedID)
+	if gone != nil && by.IsZero() && from != "" && gone.Kind != DeviceKindComputer {
+		m.holdRevokedLocked(*gone, from)
 	}
 	m.mu.Unlock()
 	m.publishRevocation(normalizedID)
@@ -477,7 +496,7 @@ func (m *Manager) RevokeDeviceBy(
 }
 
 // holdRevokedLocked keeps a device the person just revoked, for UndoRevokeWindow.
-func (m *Manager) holdRevokedLocked(device TrustedDevice) {
+func (m *Manager) holdRevokedLocked(device TrustedDevice, from string) {
 	now := time.Now()
 	for id, held := range m.revoked {
 		if now.Sub(held.at) > UndoRevokeWindow {
@@ -487,13 +506,13 @@ func (m *Manager) holdRevokedLocked(device TrustedDevice) {
 	if m.revoked == nil {
 		m.revoked = make(map[string]revokedDevice)
 	}
-	m.revoked[device.ID] = revokedDevice{device: device, at: now}
+	m.revoked[device.ID] = revokedDevice{device: device, at: now, by: from}
 }
 
 // RestoreDevice trusts again a device the person revoked within the last
 // UndoRevokeWindow, with the key and history it had. A device that is trusted
 // already is left as it is.
-func (m *Manager) RestoreDevice(deviceID string) (PersistenceResult, error) {
+func (m *Manager) RestoreDevice(deviceID, from string) (PersistenceResult, error) {
 	id := strings.TrimSpace(deviceID)
 	m.mu.Lock()
 	if _, trusted := m.devices[id]; trusted {
@@ -501,8 +520,10 @@ func (m *Manager) RestoreDevice(deviceID string) (PersistenceResult, error) {
 		return PersistenceResult{Applied: true, Durable: true}, nil
 	}
 	held, ok := m.revoked[id]
-	if !ok || time.Since(held.at) > UndoRevokeWindow {
-		delete(m.revoked, id)
+	if !ok || time.Since(held.at) > UndoRevokeWindow || held.by == "" || held.by != strings.TrimSpace(from) {
+		if ok && time.Since(held.at) > UndoRevokeWindow {
+			delete(m.revoked, id)
+		}
 		m.mu.Unlock()
 		return PersistenceResult{}, ErrRestoreExpired
 	}
@@ -808,6 +829,8 @@ func (m *Manager) enroll(token, expectedDaemonID, expectedPublicKeyHex, deviceID
 			device.Name, device.Renamed = existing.Name, true
 		}
 	}
+	// Paired again, whatever was held for undoing an earlier revoke of it is stale.
+	delete(m.revoked, deviceID)
 	// Paired again, it is no longer a removed device.
 	m.removed = slices.DeleteFunc(m.removed, func(removed RemovedDevice) bool { return removed.ID == deviceID })
 	nextDevices := make(map[string]*TrustedDevice, len(m.devices)+1)
