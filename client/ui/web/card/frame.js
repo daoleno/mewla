@@ -2,7 +2,8 @@
 //
 // The page makes the frame `sandbox="allow-scripts"` (an opaque origin: no storage, cookies or
 // access to the page) with a policy of its own beside the page's: `connect-src 'none'` (no fetch,
-// XHR, WebSocket or beacon), images only from data: and blob:, no frames, forms or workers. So this
+// XHR, WebSocket or beacon; WebRTC, which the policy does not cover, is removed below), images only
+// from data: and blob:, no frames, forms or workers. So this
 // script never fetches anything: the page posts it NSH's card runtime (WebAssembly bytes) and the
 // card's bundle, and it imports NSH's web runtime from the page's origin, which serves those files
 // to any origin (daemon/server/web_ui.go). The card runs in this frame's realm (NSH runs an app in
@@ -17,6 +18,12 @@
 
 (function () {
   "use strict";
+
+  // WebRTC reaches the network without connect-src (ICE to any STUN/TURN host): its constructors go
+  // before the card runs, and with no frames, popups or workers there is no fresh realm to fetch them from.
+  ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection", "RTCIceTransport", "RTCSctpTransport"].forEach(function (name) {
+    try { delete window[name]; } catch (error) { /* not there */ }
+  });
 
   var player = null;
 
