@@ -1308,6 +1308,12 @@ func reduceTurnFact(turn *TurnRecord, fact watcher.TurnFact, now time.Time) (tur
 				attention = "user_input"
 				summary = firstNonEmpty(fact.Summary, "Delegated Session needs input")
 				mutation.changed = true
+			} else if asked := strings.TrimSpace(fact.Summary); asked != "" && asked != strings.TrimSpace(summary) {
+				// Still blocked, on a new question: the turn says what it
+				// asks now, so a repeat of it is told apart from news
+				// (blockedRequestRepeats).
+				summary = asked
+				mutation.changed = true
 			}
 			applyEvent("session.needs_input", true, summary)
 		case "done", "failed":

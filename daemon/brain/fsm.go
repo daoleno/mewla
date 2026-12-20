@@ -487,6 +487,20 @@ func fsmTurnEndedWithoutReport(database *presentationDatabase, sessionID string)
 	return found && turn.SignalProtocol && !watcher.TurnTerminal(turn.Status) && turn.Summary == turnEndedWithoutReport
 }
 
+// blockedRequestRepeats says a blocked report only repeats the request the
+// turn is already blocked on: the turn (as it stood before this fact) was
+// Blocked and the report asks nothing new. A Worker left waiting on the
+// person renews its lease with the same report every few minutes; each
+// opened a review, and each review was a Brain turn over the same question
+// (12-20: seven in 25 minutes). Brain wakes once per new fact.
+func blockedRequestRepeats(turn *TurnRecord, fact watcher.TurnFact) bool {
+	if turn == nil || turn.Status != watcher.TurnBlocked {
+		return false
+	}
+	asked := strings.TrimSpace(fact.Summary)
+	return asked == "" || asked == strings.TrimSpace(turn.Summary)
+}
+
 // fsmAdmitTurn admits one delegated turn as the active Attempt. It is
 // idempotent by turn token and rejects while another Attempt is active.
 func (s *Store) fsmAdmitTurn(workID, sessionID, turnToken string, delegated bool) error {
@@ -547,6 +561,11 @@ func (s *Store) fsmTranslateCanonicalTransition(turn *TurnRecord, fact watcher.T
 			identity := lifecycle.AttemptIdentity{SessionID: sessionID, TurnToken: token, Fence: st.Attempt.Generation}
 			if _, err := s.fsm.Heartbeat(st.ID, identity, fact.LeaseSeconds); err != nil {
 				return fsmObservationResult(err)
+			}
+			if blockedRequestRepeats(turn, fact) {
+				// The Worker renewed its lease on the question Brain already
+				// has: no new fact, so no review and no Brain turn.
+				return nil
 			}
 			reason := firstNonEmpty(eventKind, "session.needs_input")
 			eventID := strings.TrimSpace(fact.SourceID)

@@ -212,6 +212,12 @@ work is gone and the Worker has not reported, the lease runs out and Brain hears
 once. The loss review states that reason and time itself; it never reuses the
 provider's provisional "reported done" row.
 
+A blocked report is heard once. A Worker left waiting on the person renews its
+lease with the same blocked report every few minutes; while its Turn is already
+Blocked, a report that asks nothing new (the same summary, or none) only renews
+the lease and opens no review, so it starts no Brain turn. A different question
+is a new fact and opens one.
+
 Kept is not silent. A Worker's provider turn can end many times inside one
 delegated Turn (a `/loop` wakeup, a background task's notification), and the
 provider's "reported done" row is one per Turn and never reaches Brain. Two
