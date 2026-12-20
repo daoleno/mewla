@@ -1,6 +1,37 @@
 {
   "releases": [
     {
+      "version": "0.4.97",
+      "date": "2026-12-20",
+      "highlights": [
+        {
+          "id": "0.4.97-add-a-browser-code",
+          "title": "Adding a browser is safer",
+          "line": "Open Add a browser on your phone or Mac, then type the 6-digit code the browser shows.",
+          "media": {
+            "scene": "devices-one-row"
+          },
+          "try": {
+            "kind": "open",
+            "target": "computer"
+          }
+        },
+        {
+          "id": "0.4.97-new-device-revoke",
+          "title": "Told when a new device joins",
+          "line": "See which browser and system asked and from where, with one-tap Revoke on every device.",
+          "media": {
+            "scene": "devices-one-row"
+          },
+          "try": {
+            "kind": "open",
+            "target": "computer"
+          }
+        }
+      ],
+      "fixes": []
+    },
+    {
       "version": "0.4.96",
       "date": "2026-12-20",
       "highlights": [
