@@ -1,6 +1,29 @@
 {
   "releases": [
     {
+      "version": "0.4.96",
+      "date": "2026-12-20",
+      "highlights": [
+        {
+          "id": "0.4.96-quiet-when-nothing-new",
+          "title": "Quiet and cheap when nothing's new",
+          "line": "A busy computer or a waiting question tells your agent once, not over and over.",
+          "media": {
+            "scene": "provider-usage"
+          },
+          "try": {
+            "kind": "open",
+            "target": "computer"
+          }
+        }
+      ],
+      "fixes": [
+        "Labs cards lay out by their real width, so two tiles fit side by side on a phone.",
+        "A card chart with a field it can't show is caught before it draws a blank part.",
+        "Cards are off in the browser for now: the web shows the card's text instead."
+      ]
+    },
+    {
       "version": "0.4.95",
       "date": "2026-12-20",
       "highlights": [

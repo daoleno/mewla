@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.4.96",
+      "date": "2026-12-20",
+      "highlights": [],
+      "fixes": [
+        "Labs cards lay out by their real width, so two tiles fit side by side on a phone.",
+        "A card chart with a field it can't show is caught before it draws a blank part.",
+        "Cards are off in the browser for now: the web shows the card's text instead."
+      ]
+    },
+    {
       "version": "0.4.95",
       "date": "2026-12-20",
       "highlights": [],
