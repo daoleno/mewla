@@ -4,8 +4,8 @@ enum GenuiWrapFixture {
 // Tiles that wrap
 // A card (it imports only nsh, so it is also an app's view): Each's tiles in a wrapping row three ways, as the guide
 // teaches (`grow basis-32`), at fixed widths (130 points: two to a row inside any phone's card) and as chips
-// (pattern 3's times). Its tests: CardWrap.test.tsx (headless and with --target), client/ios GenuiCardTests
-// (GenuiWrapFixture, built by client/scripts/genui-ios-fixture.sh) and client/scripts/flows/card-wrap.sh (Android).
+// (pattern 3's times). Its tests: CardWrap.test.tsx (headless, and on each platform with --target android, ios or
+// macos) and client/ios GenuiCardTests (GenuiWrapFixture, built by client/scripts/genui-ios-fixture.sh).
 import { Text, View } from "nsh";
 
 const tiles = ["Computers 21", "Apps 19", "Accounts 10", "Installs 30", "Stars 20", "Downloads 12k"];
