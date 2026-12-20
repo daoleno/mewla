@@ -2,154 +2,104 @@ import { describe, expect, open, test } from "nsh/test";
 import { expoTokenService, paired, phoneHost } from "../testing/fixtures";
 
 const APP = "../FakeDaemonApp.tsx";
-const request = { request_id: "r1", verification_number: "042", device_name: "Firefox on Linux", platform: "web", origin: "https://desk.example.ts.net", expires_at: "2099-01-01T00:00:00Z", status: "pending" };
+const asking = { id: "r1", device_name: "Firefox on Linux", platform: "web", origin: "https://desk.example.ts.net", created_at: "2026-12-20T11:00:00Z", status: "pending" };
+const browserHost = { params: { daemon: { brain: {} } }, handlers: { "app.origin": () => "https://desk.example.ts.net", "links.initial": () => null, "secure.get": () => null, "secure.set": () => null, "app.testFrame": () => null } };
 
-describe("a new device asks to be let in", () => {
-  test("a paired phone picks the number the device shows and approves it", async () => {
-    const app = await open(APP, {
-      host: phoneHost({ brain: {} }),
-      storage: paired,
-      platform: "android",
-      network: {
-        ...expoTokenService,
-        "GET http://127.0.0.1:1/enrollment/pending": { status: 200, body: { requests: [request] } },
-        "POST http://127.0.0.1:1/enrollment/decision": { status: 200, body: {} },
+// Security report 12-20: a page load anywhere raised "Approve new device" on every paired device, and the right number
+// could be told from the decoys. Now nothing is ever raised: the person opens Add a browser and types the code.
+describe("Add a browser", () => {
+  async function phone(network: Record<string, unknown>) {
+    const app = await open(APP, { width: 390, height: 844, host: phoneHost({ brain: {} }), storage: paired, platform: "android", network: { ...expoTokenService, ...network } as never });
+    await app.waitFor("id:home-cat", { timeout: 15_000 });
+    return app;
+  }
+
+  test("a paired phone opens the window, sees who asks, and types the browser's code to let it in", async () => {
+    let open = false;
+    const app = await phone({
+      "POST http://127.0.0.1:1/enrollment/window": (request: { body?: string | null }) => {
+        open = JSON.parse(request.body ?? "{}").open;
+        return { status: 200, body: { open, expires_at: "2099-01-01T00:05:00Z", requests: [] } };
       },
+      "GET http://127.0.0.1:1/enrollment/pending": () => ({ status: 200, body: { open, expires_at: "2099-01-01T00:05:00Z", requests: open ? [asking] : [] } }),
+      "POST http://127.0.0.1:1/enrollment/approve": (request: { body?: string | null }) =>
+        JSON.parse(request.body ?? "{}").code === "482913" ? { status: 200, body: { status: "approved", device_id: "b1", device_name: "Firefox on Linux" } } : { status: 409, body: "that code doesn't match" },
     });
-    await app.waitFor("id:enrollment-approval");
-    expect(app.texts()).toContain("Firefox on Linux");
-    expect(app.texts()).toContain("web · https://desk.example.ts.net");
-    expect(app.count("text:042")).toBe(1);
-    await app.press("id:enrollment-choice-042");
-    await app.press("id:enrollment-approve");
-    await app.waitFor("id:enrollment-approval", { state: "gone" });
-  }, 20_000);
+    // Nothing is asked of the computer until the person opens it.
+    expect(app.requests().some((r) => r.url.includes("/enrollment/"))).toBe(false);
+    await app.press("id:home-cat");
+    await app.waitFor("id:computer-add-browser", { timeout: 10_000 });
+    await app.press("id:computer-add-browser");
+    await app.waitFor("id:add-browser");
+    await app.waitFor("id:add-browser-asking", { timeout: 5_000 });
+    expect(app.texts().join(" ")).toContain("Firefox on Linux · desk.example.ts.net");
+    expect(app.texts()).toContain("If you didn't just open Mewla in a new browser, tap Deny.");
+    await app.type("id:add-browser-code", "111111");
+    await app.press("id:add-browser-approve");
+    await app.waitFor("text:That code doesn't match.");
+    await app.type("id:add-browser-code", "482 913");
+    await app.press("id:add-browser-approve");
+    await app.waitFor("id:add-browser-added");
+    expect(app.texts()).toContain("Firefox on Linux is paired.");
+    const approvals = app.requests().filter((r) => r.url.endsWith("/enrollment/approve"));
+    expect(JSON.parse(approvals.at(-1)!.body ?? "{}")).toEqual({ code: "482913" });
+    await app.waitFor("id:add-browser", { state: "gone", timeout: 5_000 });
+  }, 30_000);
 
-  test("closed undecided, the request waits in the tray: one more needs you, and its row opens the sheet again", async () => {
-    const app = await open(APP, {
-      host: phoneHost({ brain: {} }),
-      storage: paired,
-      platform: "android",
-      network: {
-        ...expoTokenService,
-        "GET http://127.0.0.1:1/enrollment/pending": { status: 200, body: { requests: [request] } },
-        "POST http://127.0.0.1:1/enrollment/decision": { status: 200, body: {} },
+  test("Deny closes the window: whoever waits is refused", async () => {
+    const posts: boolean[] = [];
+    const app = await phone({
+      "POST http://127.0.0.1:1/enrollment/window": (request: { body?: string | null }) => {
+        posts.push(JSON.parse(request.body ?? "{}").open);
+        return { status: 200, body: { open: posts.at(-1), requests: [] } };
       },
+      "GET http://127.0.0.1:1/enrollment/pending": { status: 200, body: { open: true, requests: [asking] } },
     });
-    await app.waitFor("id:enrollment-approval");
-    await app.back();
-    await app.waitFor("id:enrollment-approval", { state: "gone" });
-    await app.waitFor("text:1 needs you");
-    await app.press("id:state-control");
-    await app.waitFor("id:tray-needs");
-    expect(app.texts()).toContain("Approve new device");
-    expect(app.texts()).toContain("Firefox on Linux");
-    await app.press("id:tray-needs >> id:tray-request");
-    await app.waitFor("id:enrollment-approval");
-    await app.press("id:enrollment-choice-042");
-    await app.press("id:enrollment-approve");
-    await app.waitFor("id:enrollment-approval", { state: "gone" });
-    await app.waitUntil(() => !app.texts().includes("1 needs you"));
-  }, 20_000);
+    await app.press("id:home-cat");
+    await app.waitFor("id:computer-add-browser", { timeout: 10_000 });
+    await app.press("id:computer-add-browser");
+    await app.waitFor("id:add-browser");
+    await app.press("id:add-browser-deny");
+    await app.waitFor("id:add-browser", { state: "gone" });
+    await app.waitUntil(() => posts.join(",") === "true,false");
+  }, 30_000);
+});
 
-  test("a browser a pairing link paired withdraws its own request instead of asking to approve it", async () => {
-    const own = { requestId: "r1", secret: "s", verificationNumber: "042", expiresAt: "2099-01-01T00:00:00Z" };
-    const app = await open(APP, {
-      host: phoneHost({ brain: {} }),
-      storage: { ...paired, "mewla:enrollment:v1": JSON.stringify(own) },
-      platform: "android",
-      network: {
-        ...expoTokenService,
-        "GET http://127.0.0.1:1/enrollment/pending": { status: 200, body: { requests: [request] } },
-        "POST http://127.0.0.1:1/enrollment/decision": { status: 200, body: {} },
-      },
-    });
-    const decisions = () => app.requests().filter((r) => r.url.endsWith("/enrollment/decision"));
-    await app.waitUntil(() => decisions().length === 1, { timeout: 10_000 });
-    expect(JSON.parse(decisions()[0].body ?? "{}")).toMatchObject({ request_id: "r1", approve: false });
-    expect(app.shows("id:enrollment-approval")).toBe(false);
-    expect(app.storage()["mewla:enrollment:v1"]).toBeUndefined();
-  }, 20_000);
-
-  test("a browser that isn't paired shows its number and joins once approved", async () => {
+describe("a browser that isn't paired", () => {
+  test("asks nothing on load; Pair this browser shows a code, and it joins once approved", async () => {
     let polls = 0;
     const app = await open(APP, {
-      host: { params: { daemon: { brain: {} } }, handlers: { "app.origin": () => "https://desk.example.ts.net", "links.initial": () => null, "secure.get": () => null, "secure.set": () => null, "app.testFrame": () => null } },
+      host: browserHost,
       platform: "web",
       network: {
-        "POST https://desk.example.ts.net/enrollment/request": { status: 200, body: { request_id: "r1", secret: "s", verification_number: "317", expires_at: "2099-01-01T00:00:00Z" } },
+        "POST https://desk.example.ts.net/enrollment/request": { status: 201, body: { request_id: "r1", secret: "s", code: "482913", expires_at: "2099-01-01T00:00:00Z" } },
         "GET https://desk.example.ts.net/enrollment/status?id=r1&secret=s": () => {
           polls += 1;
           return { status: 200, body: polls < 2 ? { status: "pending" } : { status: "approved", daemon_id: "a".repeat(64), daemon_public_key: "b".repeat(64), device_id: "d" } };
         },
       },
     });
-    await app.waitFor("id:join-number");
-    expect(app.texts()).toContain("317");
-    expect(app.texts().join(" ")).toContain("mewla devices approve 317");
+    await app.waitFor("id:join-pair");
+    await app.wait(500);
+    expect(app.requests().some((r) => r.url.endsWith("/enrollment/request"))).toBe(false);
+    await app.press("id:join-pair");
+    await app.waitFor("id:join-code");
+    expect(app.texts()).toContain("482 913");
+    expect(app.texts()).toContain("Type this code on your paired device");
+    expect(app.texts().join(" ")).toContain("mewla devices approve 482913");
     await app.waitFor("id:browser-join", { state: "gone", timeout: 10_000 });
   }, 20_000);
 
-  test("collapses overlapping pending enrollment refreshes into a single follow-up request", async () => {
-    let pendingCalls = 0;
+  test("with no window open, it says to open Add a browser and sends nothing more", async () => {
     const app = await open(APP, {
-      host: phoneHost({ brain: {} }),
-      storage: paired,
-      platform: "android",
-      clock: {},
-      network: {
-        ...expoTokenService,
-        "GET http://127.0.0.1:1/enrollment/pending": () => {
-          pendingCalls += 1;
-          return { status: 200, delay: 300, body: { requests: [] } };
-        },
-      },
+      host: browserHost,
+      platform: "web",
+      network: { "POST https://desk.example.ts.net/enrollment/request": { status: 403, body: "pairing is closed" } },
     });
-    // Wait for initial connect/active refresh cycle to settle.
-    await app.wait(700);
-    pendingCalls = 0;
-
-    // A burst of overlapping triggers sends one request immediately and queues at most one follow-up.
-    await app.setLifecycle("background");
-    await app.setLifecycle("active");
-    await app.setLifecycle("background");
-    await app.setLifecycle("active");
-    await app.setLifecycle("background");
-    await app.setLifecycle("active");
-    expect(pendingCalls).toBe(1);
-
-    await app.wait(400);
-    expect(pendingCalls).toBe(2);
-
-    // Once the follow-up settles, no extra refresh fires until the next trigger.
-    await app.wait(400);
-    expect(pendingCalls).toBe(2);
-
-    await app.setLifecycle("background");
-    await app.setLifecycle("active");
-    expect(pendingCalls).toBe(3);
-  }, 20_000);
-
-  test("a reconnect after an in-flight refresh still reads a request that came in while the socket was down", async () => {
-    let asked = false;
-    let delay = 0;
-    const app = await open(APP, {
-      host: phoneHost({ brain: {} }),
-      storage: paired,
-      platform: "android",
-      network: {
-        ...expoTokenService,
-        "GET http://127.0.0.1:1/enrollment/pending": () => ({ status: 200, delay, body: { requests: asked ? [request] : [] } }),
-      },
-    });
-    await app.wait(500);
-    delay = 3000; // the resume refresh is slow and answers "none"
-    await app.setLifecycle("background");
-    await app.setLifecycle("active");
-    asked = true; // a device asks while the socket is down
-    delay = 2500;
-    await app.host.send("app.daemonDrop"); // the socket reconnects about 1 s later
-    await app.wait(7000);
-    expect(app.shows("id:enrollment-approval")).toBe(true);
+    await app.waitFor("id:join-pair");
+    await app.press("id:join-pair");
+    await app.waitFor("text:Add a browser isn't open");
+    expect(app.shows("id:join-code")).toBe(false);
+    expect(app.requests().filter((r) => r.url.endsWith("/enrollment/request")).length).toBe(1);
   }, 20_000);
 });

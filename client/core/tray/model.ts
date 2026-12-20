@@ -21,7 +21,7 @@ import type { BrainCurrentWork, BrainOpenWork } from "../work/types";
 export type TrayConnection = "connected" | "connecting" | "waiting" | "idle";
 
 /** Where a request's card lives, which decides what a tap on its tray row does (§1.1 "Row tap"). */
-export type RequestWhere = "brain" | "session" | "work" | "alert" | "device" | "trigger";
+export type RequestWhere = "brain" | "session" | "work" | "alert" | "trigger";
 
 /** A one-tap answer: only a plain yes/no approval of one command or permission has one (§1.1 "One-tap case"). */
 export type OneTap =
@@ -32,7 +32,7 @@ export type OneTap =
 export interface TrayRequest {
   /** Stable while the request is open: the thread card and the tray row share it. */
   key: string;
-  kind: "choice" | "prompt" | "approval" | "attention" | "work" | "alert" | "device" | "trigger" | "grant";
+  kind: "choice" | "prompt" | "approval" | "attention" | "work" | "alert" | "trigger" | "grant";
   where: RequestWhere;
   /** The question, or what is asked ("Run git push?"). */
   title: string;
@@ -47,8 +47,6 @@ export interface TrayRequest {
   workerId?: string;
   workId?: string;
   itemId?: string;
-  /** A new device's request to be let in. */
-  deviceId?: string;
   /** A Trigger whose watching stopped or whose firing nobody handled (core/triggers). */
   triggerId?: string;
   /** A permission card's grant: its row opens Settings › Permissions there, not the card (item 9: a card far up the
@@ -70,8 +68,7 @@ export type TrayTile =
   | { kind: "brain" }
   | { kind: "calendar" }
   /** A Trigger's eye, as on the Calendar's Triggers row and page. */
-  | { kind: "trigger" }
-  | { kind: "device" };
+  | { kind: "trigger" };
 
 /** What a row opens. */
 export type TrayTarget =
@@ -198,8 +195,6 @@ export interface TrayInput {
   today: readonly TrayTodayInput[];
   /** Calendar alerts nobody answered (core/calendar/alerts `openAlerts`). */
   alerts: readonly { id: string; title: string }[];
-  /** New devices asking the current computer to let them in (ui/enrollment `deviceRequests`). */
-  devices?: readonly { id: string; name: string }[];
   /** A Mac grant a Worker waits for (Brain's thread's permission card, `m-perm`), while it is open: it needs you. */
   grants?: readonly { id: string; title: string; reason: string; permission?: string }[];
   /** Triggers that need the person (core/triggers `triggersNeedingYou`): failing, or paused themselves. */
@@ -279,7 +274,7 @@ function titleOf(worker: Worker): string {
  * A request of a Session that works for Brain's delegated Work shows in Brain's thread too, so its
  * row leads there; one of a Session the person started is only in that Session.
  */
-export function requestsOf(input: Pick<TrayInput, "workers" | "brainHost" | "brainChoice" | "currentWork" | "alerts" | "devices" | "triggers" | "grants" | "answered" | "now">): TrayRequest[] {
+export function requestsOf(input: Pick<TrayInput, "workers" | "brainHost" | "brainChoice" | "currentWork" | "alerts" | "triggers" | "grants" | "answered" | "now">): TrayRequest[] {
   const out: TrayRequest[] = [];
   if (input.brainChoice) {
     out.push({ key: `brain-choice:${input.brainChoice.callId}`, kind: "choice", where: "brain", title: input.brainChoice.question || "Brain asks", ask: input.brainChoice.question || "Brain asks", source: "Brain", workerId: input.brainHost?.id });
@@ -310,7 +305,6 @@ export function requestsOf(input: Pick<TrayInput, "workers" | "brainHost" | "bra
   }
   for (const alert of input.alerts) out.push({ key: `alert:${alert.id}`, kind: "alert", where: "alert", title: alert.title, source: "Calendar", itemId: alert.id });
   for (const trigger of input.triggers ?? []) out.push({ key: `trigger:${trigger.id}:${trigger.ask}`, kind: "trigger", where: "trigger", title: trigger.title, ask: trigger.ask, source: trigger.title, triggerId: trigger.id, opens: true });
-  for (const device of input.devices ?? []) out.push({ key: `device:${device.id}`, kind: "device", where: "device", title: "Approve new device", source: device.name, deviceId: device.id });
   for (const grant of input.grants ?? []) out.push({ key: `grant:${grant.id}`, kind: "grant", where: "brain", title: grant.title, ask: grant.title, source: "Brain", ...(grant.permission ? { permission: grant.permission } : {}) });
   const answered = input.answered;
   return answered?.size ? out.filter((request) => !answered.has(request.key)) : out;

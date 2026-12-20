@@ -1,0 +1,128 @@
+package server
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/daoleno/mewla/daemon/enrollment"
+	"github.com/daoleno/mewla/daemon/usage"
+)
+
+// Security report 12-20: opening the computer's public address raised an
+// approval prompt on every paired device, and the right number could be told
+// from the decoys. Now a browser may ask only while a paired device holds
+// "Add a browser" open, nothing is sent to any device, and only the code the
+// browser shows, typed on the paired device, lets it in.
+func TestAddABrowserWindowAndTypedCode(t *testing.T) {
+	usageOnByDefault(t)
+	a, priv, phone := sessionFileAuthFixture(t)
+	s := New(a, nil, nil, nil, nil, nil, nil)
+	manager, err := enrollment.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetEnrollmentManager(manager)
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+
+	signed := func(method, path string, body any) (int, map[string]any) {
+		t.Helper()
+		raw, _ := json.Marshal(body)
+		req, _ := http.NewRequest(method, srv.URL+path, bytes.NewReader(raw))
+		req.Header.Set("Authorization", calendarAuthHeader(priv, a.DaemonID(), phone, enrollmentPurpose))
+		return do(t, req)
+	}
+	browserKey, _, _ := ed25519.GenerateKey(rand.Reader)
+	ask := func(device string) (int, map[string]any) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"device_id": device, "device_name": "Mewla Web", "platform": "web", "origin": srv.URL, "device_public_key": hex.EncodeToString(browserKey)})
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/enrollment/request", bytes.NewReader(raw))
+		return do(t, req)
+	}
+
+	// Closed: a page load anywhere asks in vain, and no device hears of it.
+	if code, _ := ask("scanner"); code != http.StatusForbidden {
+		t.Fatalf("ask while closed: %d, want 403", code)
+	}
+	if code, body := signed(http.MethodGet, "/enrollment/pending", nil); code != http.StatusOK || body["open"] != false || len(body["requests"].([]any)) != 0 {
+		t.Fatalf("pending while closed: %d %v", code, body)
+	}
+	// The 0.4.95 decision route is gone.
+	if code, _ := signed(http.MethodPost, "/enrollment/decision", map[string]any{"request_id": "x", "verification_number": "042", "approve": true}); code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
+		t.Fatalf("old decision route answered %d", code)
+	}
+	// Opening needs a paired device's signature.
+	unsigned, _ := http.NewRequest(http.MethodPost, srv.URL+"/enrollment/window", strings.NewReader(`{"open":true}`))
+	if code, _ := do(t, unsigned); code != http.StatusUnauthorized {
+		t.Fatalf("unsigned open: %d, want 401", code)
+	}
+	if code, body := signed(http.MethodPost, "/enrollment/window", map[string]any{"open": true}); code != http.StatusOK || body["open"] != true {
+		t.Fatalf("open: %d %v", code, body)
+	}
+
+	status, body := ask("browser-1")
+	if status != http.StatusCreated {
+		t.Fatalf("ask while open: %d %v", status, body)
+	}
+	code, _ := body["code"].(string)
+	if len(code) != enrollment.CodeDigits {
+		t.Fatalf("code %q", code)
+	}
+	if _, ok := body["verification_number"]; ok {
+		t.Fatal("the old number is still sent")
+	}
+	// Who waits is listed, without the code.
+	_, pending := signed(http.MethodGet, "/enrollment/pending", nil)
+	if listed, _ := json.Marshal(pending); len(pending["requests"].([]any)) != 1 || strings.Contains(string(listed), code) {
+		t.Fatalf("pending = %s", listed)
+	}
+	wrong := "000000"
+	if wrong == code {
+		wrong = "000001"
+	}
+	if status, _ := signed(http.MethodPost, "/enrollment/approve", map[string]any{"code": wrong}); status != http.StatusConflict {
+		t.Fatalf("wrong code: %d", status)
+	}
+	if status, body := signed(http.MethodPost, "/enrollment/approve", map[string]any{"code": code}); status != http.StatusOK || body["device_id"] != "browser-1" {
+		t.Fatalf("approve: %d %v", status, body)
+	}
+	if _, ok := a.Device("browser-1"); !ok {
+		t.Fatal("the approved browser is not a paired device")
+	}
+	// One browser a window: it is closed again.
+	if status, _ := ask("browser-2"); status != http.StatusForbidden {
+		t.Fatalf("ask after the approval: %d, want 403", status)
+	}
+	ok := 0
+	for _, batch := range usage.Queued(a.StorageDir()) {
+		for _, event := range batch.Events {
+			if event.Name == "pair_ok" {
+				ok++
+			}
+		}
+	}
+	if ok != 1 {
+		t.Fatalf("pair_ok counted %d times", ok)
+	}
+}
+
+func do(t *testing.T, req *http.Request) (int, map[string]any) {
+	t.Helper()
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	var body map[string]any
+	_ = json.Unmarshal(raw, &body)
+	return resp.StatusCode, body
+}

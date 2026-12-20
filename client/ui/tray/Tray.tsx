@@ -22,7 +22,6 @@ import { homeShown, openBrainTerminal, openCalendarItem, openPage, openSession, 
 import { createMenuAnchor, showMenu } from "../kit/Menu";
 import { requestPaneKey, rowKey } from "../../core/tray/pane";
 import { servicesOpen } from "../sessions/ServicesSheet";
-import { showDeviceRequest } from "../enrollment/state";
 import { createSideDismiss, type SideDismiss } from "../home/SideDismiss";
 import { MacPane, RowEnd, RowHair, RowText, RowTile } from "./rowParts";
 import { denseSidebar } from "../shell/layout";
@@ -169,7 +168,7 @@ function RequestRow(props: { request: () => TrayRequest; busy: boolean; selected
   return (
     <Button style={PRESS} activeStyle={PRESSED} testID="tray-request" accessibilityLabel={named() ? `${r().source}, ${r().ask}` : `${r().title}, ${r().source}`} selected={props.selected} onPress={props.onOpen} class={`${mac ? MAC_ROW : "min-h-[68px] gap-3.5 px-4 py-3"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
       <If when={props.selected}><SelectedWell /></If>
-      <RowTile tile={(): TrayTile => (r().agent ? { kind: "agent", agent: r().agent!, flavor: r().flavor ?? "shell" } : r().kind === "trigger" ? { kind: "trigger" } : r().kind === "alert" ? { kind: "calendar" } : r().kind === "device" ? { kind: "device" } : { kind: "brain" })} />
+      <RowTile tile={(): TrayTile => (r().agent ? { kind: "agent", agent: r().agent!, flavor: r().flavor ?? "shell" } : r().kind === "trigger" ? { kind: "trigger" } : r().kind === "alert" ? { kind: "calendar" } : { kind: "brain" })} />
       <View class="min-w-0 flex-1">
         <OneLine testID="tray-request-title" size={mac ? "sub" : "body"} class={`${mac ? "text-mac-row" : "text-body"} font-semibold`} text={() => (named() ? r().source : r().title)} />
         <OneLine testID="tray-request-line" size={mac ? "small" : "sub"} class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground`} text={() => (named() ? r().ask! : r().source)} />
@@ -256,10 +255,6 @@ export function TrayBody(props: TrayBodyProps) {
     if (request.where === "session" && request.workerId) return props.open.session(request.workerId);
     if (request.where === "work" && request.workId) return props.open.work(request.workId);
     if (request.where === "trigger" && request.triggerId) return props.open.trigger(request.triggerId);
-    if (request.deviceId) {
-      props.onLeave?.();
-      return showDeviceRequest(request.deviceId);
-    }
     if (request.itemId) return props.open.item(request.itemId);
   };
   const approve = async (request: TrayRequest) => {

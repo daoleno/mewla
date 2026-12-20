@@ -36,7 +36,7 @@ import { AllSessions } from "../sessions/AllSessions";
 import { NewSession } from "../screens/NewSession";
 import { WhatsNewSheet } from "../whatsnew/WhatsNewSheet";
 import { ServicesSheet } from "../sessions/ServicesSheet";
-import { EnrollmentApproval } from "../enrollment/Approval";
+import { AddBrowser } from "../enrollment/AddBrowser";
 import { CalendarAlertCard } from "../calendar/AlertCard";
 import { BrowserJoin } from "../enrollment/BrowserJoin";
 import { isMacApp } from "../mac/local";
@@ -299,7 +299,7 @@ function Overlays(props: { bottomInset?: () => number }) {
       <WhatsNewSheet />
       <NewSession onCreated={(workerId, fromSession, hint) => (fromSession ? replaceSession({ name: "session", workerId, hint }) : openSession(workerId, hint))} />
       <ServicesSheet onOpenSession={(workerId) => openSession(workerId)} />
-      <EnrollmentApproval />
+      <AddBrowser />
       <CalendarAlertCard />
       <DevWaitChip />
     </>

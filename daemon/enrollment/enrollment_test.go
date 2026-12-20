@@ -1,185 +1,234 @@
 package enrollment
 
 import (
-	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
-	"fmt"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
 
-func TestRequestRequiresMatchingSecretAndNumber(t *testing.T) {
-	m, err := New(t.TempDir())
+type clock struct{ at time.Time }
+
+func (c *clock) now() time.Time { return c.at }
+
+func newManager(t *testing.T) (*Manager, *clock) {
+	t.Helper()
+	manager, err := New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, key, _ := ed25519.GenerateKey(rand.Reader)
-	pub := key.Public().(ed25519.PublicKey)
-	req, secret, err := m.Create("browser-1", "Firefox", "web", "https://mewla.example", fmtHex(pub))
+	c := &clock{at: time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)}
+	manager.now = c.now
+	return manager, c
+}
+
+func key(t *testing.T) string {
+	t.Helper()
+	public, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := m.Status(req.ID, "bad"); ok {
-		t.Fatal("wrong secret disclosed request")
-	}
-	if _, err := m.Decide(req.ID, "not-the-number", "phone", true); err == nil {
-		t.Fatal("wrong number approved request")
-	}
-	if _, err := m.Decide(req.ID, req.Number, "phone", true); err != nil {
+	return hex.EncodeToString(public)
+}
+
+func ask(t *testing.T, m *Manager, device string) (Request, string, string) {
+	t.Helper()
+	request, secret, code, err := m.Create(device, "Chrome on macOS", "web", "https://studio.m.mewla.ai", key(t))
+	if err != nil {
 		t.Fatal(err)
 	}
-	status, ok := m.Status(req.ID, secret)
-	if !ok || status.Status != Approved {
-		t.Fatalf("status=%#v ok=%v", status, ok)
+	return request, secret, code
+}
+
+// Security report 12-20: a page load anywhere on the internet raised a prompt
+// on every paired device. With no window open, nothing is recorded at all.
+func TestNoRequestWhileTheWindowIsClosed(t *testing.T) {
+	m, c := newManager(t)
+	if _, _, _, err := m.Create("b1", "x", "web", "https://a", key(t)); !errors.Is(err, ErrClosed) {
+		t.Fatalf("closed window: err = %v, want ErrClosed", err)
+	}
+	if len(m.Pending()) != 0 {
+		t.Fatal("a refused ask was kept")
+	}
+	if _, err := m.Open("phone-1"); err != nil {
+		t.Fatal(err)
+	}
+	ask(t, m, "b1")
+	c.at = c.at.Add(WindowTTL)
+	if _, ok := m.Current(); ok {
+		t.Fatal("the window outlived WindowTTL")
+	}
+	if _, _, _, err := m.Create("b2", "x", "web", "https://a", key(t)); !errors.Is(err, ErrClosed) {
+		t.Fatalf("expired window: err = %v, want ErrClosed", err)
+	}
+	if len(m.Pending()) != 0 {
+		t.Fatal("a request outlived its window")
 	}
 }
 
-func fmtHex(value []byte) string {
-	const hexChars = "0123456789abcdef"
-	out := make([]byte, len(value)*2)
-	for i, b := range value {
-		out[i*2], out[i*2+1] = hexChars[b>>4], hexChars[b&15]
+// The code is the approval: only the typed code lets a browser in, it shows
+// in no listing, and the window closes on the first approval.
+func TestApproveByTypedCodeOnly(t *testing.T) {
+	m, _ := newManager(t)
+	if _, err := m.Open("phone-1"); err != nil {
+		t.Fatal(err)
 	}
-	return string(out)
-}
-
-func TestPendingOnlyReturnsUnexpiredPendingRequests(t *testing.T) {
-	m, err := New(t.TempDir())
+	mine, secret, code := ask(t, m, "mine")
+	stranger, strangerSecret, _ := ask(t, m, "stranger")
+	if len(code) != CodeDigits || NormalizeCode(code) != code {
+		t.Fatalf("code %q is not %d digits", code, CodeDigits)
+	}
+	wrong := "000000"
+	if wrong == code {
+		wrong = "000001"
+	}
+	if _, err := m.Approve(wrong, "phone-1"); !errors.Is(err, ErrWrongCode) {
+		t.Fatalf("wrong code: err = %v", err)
+	}
+	approved, err := m.Approve(code[:3]+" "+code[3:], "phone-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Date(2026, 10, 5, 14, 0, 0, 0, time.UTC)
-	m.now = func() time.Time { return now }
-	requests := []Request{
-		{ID: "later", Status: Pending, CreatedAt: now, ExpiresAt: now.Add(time.Minute), SecretHash: "keep-secret"},
-		{ID: "earlier", Status: Pending, CreatedAt: now.Add(-time.Minute), ExpiresAt: now.Add(time.Minute)},
-		{ID: "approved", Status: Approved, ExpiresAt: now.Add(-time.Minute)},
-		{ID: "denied", Status: Denied, ExpiresAt: now.Add(-time.Minute)},
-		{ID: "expired", Status: Expired, ExpiresAt: now.Add(-time.Minute)},
-		{ID: "overdue", Status: Pending, ExpiresAt: now.Add(-time.Minute)},
-		{ID: "at-expiry", Status: Pending, ExpiresAt: now},
+	if approved.ID != mine.ID || approved.Status != Approved || approved.ApprovedBy != "phone-1" {
+		t.Fatalf("approved %+v, want mine", approved)
 	}
-	if err := m.saveLocked(requests); err != nil {
-		t.Fatal(err)
+	if got, ok := m.Status(mine.ID, secret); !ok || got.Status != Approved {
+		t.Fatalf("mine reads %v %v", got.Status, ok)
 	}
-	got, err := m.Pending()
-	if err != nil {
-		t.Fatal(err)
+	if got, ok := m.Status(stranger.ID, strangerSecret); !ok || got.Status != Denied {
+		t.Fatalf("the other browser in the window reads %v %v, want denied", got.Status, ok)
 	}
-	if len(got) != 2 || got[0].ID != "earlier" || got[1].ID != "later" || got[1].SecretHash != "" {
-		t.Fatalf("pending=%+v", got)
+	if _, ok := m.Current(); ok {
+		t.Fatal("the window stayed open after an approval")
 	}
-	persisted, err := m.loadLocked()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if persisted[0].SecretHash != "keep-secret" || persisted[2].Status != Approved || persisted[3].Status != Denied || persisted[5].Status != Expired || persisted[6].Status != Expired {
-		t.Fatalf("persisted=%+v", persisted)
-	}
-	m.now = func() time.Time { return now.Add(2 * time.Minute) }
-	got, err = m.Pending()
-	if err != nil || len(got) != 0 {
-		t.Fatalf("pending=%+v err=%v", got, err)
+	if _, err := m.Approve(code, "phone-1"); !errors.Is(err, ErrClosed) {
+		t.Fatalf("second approval: err = %v, want ErrClosed", err)
 	}
 }
 
-func TestDecidePreservesTerminalAuditRecords(t *testing.T) {
-	for _, status := range []Status{Approved, Denied, Expired} {
-		for _, afterExpiry := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/after-expiry=%t", status, afterExpiry), func(t *testing.T) {
-				m, err := New(t.TempDir())
-				if err != nil {
-					t.Fatal(err)
-				}
-				now := time.Date(2026, 10, 5, 14, 0, 0, 0, time.UTC)
-				decision := now.Add(-time.Minute)
-				expires := now.Add(time.Minute)
-				if afterExpiry {
-					expires = now.Add(-time.Minute)
-				}
-				m.now = func() time.Time { return now }
-				request := Request{ID: "audit", Status: status, Number: "123", DecisionAt: &decision, ApprovedBy: "original", ExpiresAt: expires}
-				if err := m.saveLocked([]Request{request}); err != nil {
-					t.Fatal(err)
-				}
-				before, err := os.ReadFile(m.path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := m.Decide("audit", "123", "second", true); err == nil || err.Error() != "enrollment is no longer pending" {
-					t.Fatalf("error=%v", err)
-				}
-				after, err := os.ReadFile(m.path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if !bytes.Equal(before, after) {
-					t.Fatalf("terminal audit record mutated: %s", after)
-				}
-			})
+func TestWrongCodesCloseTheWindow(t *testing.T) {
+	m, _ := newManager(t)
+	if _, err := m.Open("phone-1"); err != nil {
+		t.Fatal(err)
+	}
+	request, secret, code := ask(t, m, "b1")
+	wrong := "999999"
+	if wrong == code {
+		wrong = "999998"
+	}
+	for range MaxWrongCodes - 1 {
+		if _, err := m.Approve(wrong, "phone-1"); !errors.Is(err, ErrWrongCode) {
+			t.Fatal(err)
 		}
 	}
-}
-
-func TestDecideOnlyExpiresOverduePendingRequests(t *testing.T) {
-	m, err := New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+	if _, err := m.Approve(wrong, "phone-1"); !errors.Is(err, ErrTooManyTries) {
+		t.Fatalf("last wrong code: err = %v", err)
 	}
-	now := time.Now().UTC()
-	m.now = func() time.Time { return now }
-	if err := m.saveLocked([]Request{{ID: "pending", Status: Pending, Number: "123", ExpiresAt: now}}); err != nil {
-		t.Fatal(err)
+	if _, err := m.Approve(code, "phone-1"); !errors.Is(err, ErrClosed) {
+		t.Fatalf("after too many tries: err = %v, want ErrClosed", err)
 	}
-	if _, err := m.Decide("pending", "123", "phone", true); err == nil {
-		t.Fatal("approved at expiry")
-	}
-	stored, err := m.loadLocked()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stored[0].Status != Expired || stored[0].DecisionAt != nil || stored[0].ApprovedBy != "" {
-		t.Fatalf("stored=%+v", stored)
+	if got, _ := m.Status(request.ID, secret); got.Status != Denied {
+		t.Fatalf("waiting browser reads %v, want denied", got.Status)
 	}
 }
 
-func TestTerminalRetentionUsesDecisionOrExpiryAndPersistsCleanup(t *testing.T) {
-	for _, status := range []Status{Approved, Denied, Expired} {
-		for _, withDecision := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/decision=%t", status, withDecision), func(t *testing.T) {
-				m, err := New(t.TempDir())
-				if err != nil {
-					t.Fatal(err)
-				}
-				now := time.Date(2026, 10, 5, 14, 0, 0, 0, time.UTC)
-				m.now = func() time.Time { return now }
-				var requests []Request
-				for i, age := range []time.Duration{time.Hour - time.Second, time.Hour, time.Hour + time.Second} {
-					terminalAt := now.Add(-age)
-					request := Request{ID: fmt.Sprint(i), Status: status, ExpiresAt: terminalAt}
-					if withDecision {
-						request.DecisionAt = &terminalAt
-						request.ExpiresAt = now.Add(time.Minute) // decision time must take precedence
-					}
-					requests = append(requests, request)
-				}
-				requests = append(requests, Request{ID: "live", Status: Pending, ExpiresAt: now.Add(time.Minute)})
-				if err := m.saveLocked(requests); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := m.Pending(); err != nil {
-					t.Fatal(err)
-				}
-				stored, err := m.loadLocked()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if len(stored) != 2 || stored[0].ID != "0" || stored[0].Status != status || stored[1].ID != "live" {
-					t.Fatalf("retained=%+v", stored)
-				}
-			})
+func TestCloseRefusesWhoWaitsAndStatusNeedsTheSecret(t *testing.T) {
+	m, _ := newManager(t)
+	if _, err := m.Open("phone-1"); err != nil {
+		t.Fatal(err)
+	}
+	request, secret, _ := ask(t, m, "b1")
+	if _, ok := m.Status(request.ID, hex.EncodeToString(make([]byte, 32))); ok {
+		t.Fatal("status answered without the request's secret")
+	}
+	m.Close("phone-1")
+	if got, ok := m.Status(request.ID, secret); !ok || got.Status != Denied {
+		t.Fatalf("after Deny: %v %v", got.Status, ok)
+	}
+	if len(m.Pending()) != 0 {
+		t.Fatal("a refused browser still waits")
+	}
+}
+
+func TestLimitsAndUniqueCodes(t *testing.T) {
+	m, _ := newManager(t)
+	if _, err := m.Open("phone-1"); err != nil {
+		t.Fatal(err)
+	}
+	codes := map[string]bool{}
+	for i := range MaxPending {
+		_, _, code := ask(t, m, "b"+string(rune('a'+i)))
+		if codes[code] {
+			t.Fatalf("code %s drawn twice", code)
 		}
+		codes[code] = true
+	}
+	if _, _, _, err := m.Create("one-more", "x", "web", "https://a", key(t)); !errors.Is(err, ErrTooManyPending) {
+		t.Fatalf("over the limit: err = %v", err)
+	}
+	if _, _, _, err := m.Create("ba", "x", "web", "https://a", key(t)); err == nil {
+		t.Fatal("a device asked twice in one window")
+	}
+}
+
+// An older version kept unsolicited requests on disk; none may be approved
+// after the update.
+func TestOldRequestsOnDiskAreForgotten(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "pending-enrollments.json")
+	if err := os.WriteFile(path, []byte(`{"requests":[{"id":"x","number":"042","status":"pending"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("old requests file kept: %v", err)
+	}
+	if len(m.Pending()) != 0 {
+		t.Fatal("old requests came back")
+	}
+}
+
+func TestReopeningExtendsTheWindowAndItsRequests(t *testing.T) {
+	m, c := newManager(t)
+	first, err := m.Open("phone-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask(t, m, "b1")
+	c.at = c.at.Add(4 * time.Minute)
+	again, err := m.Open("phone-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ID != first.ID || !again.ExpiresAt.After(first.ExpiresAt) {
+		t.Fatalf("reopen: %+v after %+v", again, first)
+	}
+	c.at = c.at.Add(2 * time.Minute)
+	if len(m.Pending()) != 1 {
+		t.Fatal("the request did not follow the extended window")
+	}
+}
+
+func TestCodeNeverMarshals(t *testing.T) {
+	m, _ := newManager(t)
+	if _, err := m.Open("phone-1"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, code := ask(t, m, "b1")
+	raw, err := json.Marshal(m.Pending())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), code) {
+		t.Fatalf("listing carries the code: %s", raw)
 	}
 }

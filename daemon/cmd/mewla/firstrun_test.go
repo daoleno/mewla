@@ -133,14 +133,14 @@ func TestFirstRunSignInCancelledAsksAgain(t *testing.T) {
 func TestEnrollmentRequestPrintKeepsControlSequencesOut(t *testing.T) {
 	var out bytes.Buffer
 	printEnrollmentRequest(&out, "", enrollment.Request{
-		ID: "req_1", DeviceName: "Evil\x1b[2J", Origin: "https://x.test\x07", Number: "482",
+		ID: "req_1", DeviceName: "Evil\x1b[2J", Origin: "https://x.test\x07",
 		ExpiresAt: time.Now().Add(time.Minute),
 	})
 	text := out.String()
 	if strings.ContainsAny(text, "\x1b\x07") {
 		t.Fatalf("control characters reached the terminal: %q", text)
 	}
-	if !strings.Contains(text, "Number: 482") || !strings.Contains(text, "mewla devices approve 482") {
-		t.Fatalf("missing number or command: %q", text)
+	if !strings.Contains(text, "mewla devices approve CODE") || !strings.Contains(text, "mewla devices cancel") {
+		t.Fatalf("missing commands: %q", text)
 	}
 }

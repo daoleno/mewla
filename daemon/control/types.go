@@ -109,9 +109,8 @@ type Request struct {
 	Minutes              int                                 `json:"minutes,omitempty"`
 	Actor                string                              `json:"actor,omitempty"`
 	Reason               string                              `json:"reason,omitempty"`
-	EnrollmentID         string                              `json:"enrollment_id,omitempty"`
-	VerificationNumber   string                              `json:"verification_number,omitempty"`
-	Approve              *bool                               `json:"approve,omitempty"`
+	EnrollmentOpen       *bool                               `json:"enrollment_open,omitempty"`
+	EnrollmentCode       string                              `json:"enrollment_code,omitempty"`
 	CalendarItem         *calendar.Item                      `json:"calendar_item,omitempty"`
 	Trigger              *trigger.Trigger                    `json:"trigger,omitempty"`
 	BrainWork            *brain.Work                         `json:"brain_work,omitempty"`
@@ -254,6 +253,7 @@ type Response struct {
 	Devices              []auth.DeviceInfo                        `json:"devices,omitempty"`
 	RemovedDevices       []auth.RemovedDevice                     `json:"removed_devices,omitempty"`
 	Enrollments          []enrollment.Request                     `json:"enrollments,omitempty"`
+	EnrollmentWindow     *enrollment.Window                       `json:"enrollment_window,omitempty"`
 	Pairing              *PairingInfo                             `json:"pairing,omitempty"`
 	PersistenceOutcome   PersistenceOutcome                       `json:"persistence_outcome,omitempty"`
 	PersistenceDurable   *bool                                    `json:"persistence_durable,omitempty"`

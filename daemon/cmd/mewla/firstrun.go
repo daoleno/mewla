@@ -214,8 +214,9 @@ func applyStartupChoice(cfg *daemonConfig, args []string, stderr io.Writer) erro
 	return nil
 }
 
-// printEnrollmentRequest shows a browser's join request on this computer's
-// terminal. The person approves only when the browser shows the same number.
+// printEnrollmentRequest says on this computer's terminal that a browser
+// asks while Add a browser is open. Its code is not printed: the person
+// reads it in the browser they opened, and types it.
 func printEnrollmentRequest(w io.Writer, stateDir string, request enrollment.Request) {
 	// Name and origin come from the unauthenticated request; keep terminal
 	// control sequences out.
@@ -227,10 +228,9 @@ func printEnrollmentRequest(w io.Writer, stateDir string, request enrollment.Req
 	if strings.TrimSpace(stateDir) != "" {
 		command += " -state-dir " + stateDir
 	}
-	fmt.Fprintf(w, "\n%s at %s asks to use this computer.\n", name, printableText(request.Origin))
-	fmt.Fprintf(w, "  Number: %s   Approve only if the browser shows the same number:\n", request.Number)
-	fmt.Fprintf(w, "  %s %s\n", command, request.Number)
-	fmt.Fprintf(w, "  It expires at %s. Ignore it to refuse.\n\n", request.ExpiresAt.Local().Format("15:04"))
+	fmt.Fprintf(w, "\n%s at %s asks to pair.\n", name, printableText(request.Origin))
+	fmt.Fprintf(w, "  If it is your browser, type the code it shows: %s CODE\n", command)
+	fmt.Fprintf(w, "  Otherwise: mewla devices cancel\n\n")
 }
 
 func printableText(value string) string {

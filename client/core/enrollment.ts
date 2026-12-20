@@ -1,7 +1,8 @@
 /**
- * Enrollment: a browser asks the computer to be let in (it shows a 3-digit number), and the
- * computer (`mewla devices approve NNN`) or a paired phone approves it. From the Expo app's
- * services/browserEnrollment.ts, enrollmentAPI.ts and enrollmentApproval.ts.
+ * Enrollment: a new browser is let in by its person's word (security report 12-20). A paired device opens "Add a
+ * browser" for a few minutes; only then may a browser ask, and only when its person presses "Pair this browser". The
+ * browser shows a six-digit code that is sent nowhere else; typed on the paired device (or `mewla devices approve
+ * CODE` on the computer), it is the approval.
  */
 import { getOrCreateLocalDeviceIdentity } from "./auth";
 import { signedFetch } from "./more/daemon";
@@ -11,10 +12,10 @@ import { normalizeServerURL, type StoredServer, type StoredServerInput } from ".
 export interface BrowserEnrollmentPrompt {
   requestId: string;
   secret: string;
-  verificationNumber: string;
+  /** The six digits this browser shows; the computer sends them to no other device. */
+  code: string;
   expiresAt: string;
 }
-
 export interface BrowserEnrollmentStatus {
   status: "pending" | "approved" | "denied" | "expired";
   daemonId?: string;
@@ -33,7 +34,14 @@ export function enrollmentOrigin(value: string): string {
   return `${parsed.protocol}//${parsed.host}`;
 }
 
-/** Asks the computer at `origin` to let this browser in. */
+/** No paired device holds "Add a browser" open: the computer took no request. */
+export class EnrollmentClosedError extends Error {
+  constructor() {
+    super("Add a browser isn't open.");
+  }
+}
+
+/** Asks the computer at `origin` to let this browser in: only after its person pressed "Pair this browser". */
 export async function requestBrowserEnrollment(origin: string): Promise<BrowserEnrollmentPrompt> {
   const identity = await getOrCreateLocalDeviceIdentity();
   const base = enrollmentOrigin(origin);
@@ -42,13 +50,15 @@ export async function requestBrowserEnrollment(origin: string): Promise<BrowserE
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ device_id: identity.deviceId, device_name: identity.deviceName, platform: "web", origin: base, device_public_key: identity.publicKeyHex }),
   });
-  if (!response.ok) throw new Error("Mewla is waiting for approval, but the request could not be created.");
+  if (response.status === 403) throw new EnrollmentClosedError();
+  if (response.status === 429) throw new Error("Too many tries. Wait a minute.");
+  if (!response.ok) throw new Error("Could not ask the computer.");
   const raw = (await response.json()) as Record<string, unknown>;
-  const number = String(raw.verification_number ?? "");
-  if (typeof raw.request_id !== "string" || typeof raw.secret !== "string" || !/^\d{3}$/.test(number) || !Number.isFinite(Date.parse(String(raw.expires_at)))) {
+  const code = String(raw.code ?? "");
+  if (typeof raw.request_id !== "string" || typeof raw.secret !== "string" || !/^\d{6}$/.test(code) || !Number.isFinite(Date.parse(String(raw.expires_at)))) {
     throw new Error("Invalid enrollment response.");
   }
-  return { requestId: raw.request_id, secret: raw.secret, verificationNumber: number, expiresAt: String(raw.expires_at) };
+  return { requestId: raw.request_id, secret: raw.secret, code, expiresAt: String(raw.expires_at) };
 }
 
 export async function readBrowserEnrollmentStatus(origin: string, prompt: BrowserEnrollmentPrompt): Promise<BrowserEnrollmentStatus> {
@@ -83,54 +93,63 @@ function computerName(name: string | undefined): string {
   return line.length > 40 ? `${line.slice(0, 39)}…` : line;
 }
 
+/** "123 456": a code as the browser shows it and the person reads it. */
+export function formatCode(code: string): string {
+  const digits = code.replace(/\D/g, "");
+  return digits.length === 6 ? `${digits.slice(0, 3)} ${digits.slice(3)}` : digits;
+}
+
+/** A browser waiting in the open window, as the paired device sees it: never its code. */
 export interface PendingEnrollment {
   id: string;
   deviceName: string;
   platform: string;
   origin: string;
-  verificationNumber: string;
-  expiresAt: string;
+  createdAt: string;
 }
 
-export function decodePendingEnrollment(raw: Record<string, unknown>): PendingEnrollment | null {
-  const id = raw.request_id ?? raw.id;
-  const number = raw.verification_number ?? raw.number;
-  if (typeof id !== "string" || typeof number !== "string" || !/^\d{3}$/.test(number) || typeof raw.expires_at !== "string") return null;
-  return { id, verificationNumber: number, deviceName: String(raw.device_name || "New device"), platform: String(raw.platform || "unknown"), origin: String(raw.origin || "Unknown address"), expiresAt: raw.expires_at };
+/** "Add a browser" on the current computer: open until when, and who waits. */
+export interface EnrollmentWindow {
+  open: boolean;
+  expiresAt?: string;
+  requests: PendingEnrollment[];
 }
 
-/**
- * Four numbers to pick from: the right one and three decoys, shuffled, so the answer can't be
- * told by its place or by its distance from the others.
- */
-export function verificationChoices(number: string, random: () => number = Math.random): string[] {
-  const normalized = number.trim();
-  if (!/^\d{3}$/.test(normalized)) return [];
-  const choices = [normalized];
-  const pool = Array.from({ length: 1000 }, (_, value) => String(value).padStart(3, "0")).filter((value) => value !== normalized);
-  for (let index = 0; index < 3; index++) choices.push(pool.splice(Math.floor(random() * pool.length), 1)[0]!);
-  for (let index = choices.length - 1; index > 0; index--) {
-    const selected = Math.floor(random() * (index + 1));
-    [choices[index], choices[selected]] = [choices[selected]!, choices[index]!];
+const PURPOSE = "mewla-enrollment:v2";
+
+function decodeWindow(raw: Record<string, unknown>): EnrollmentWindow {
+  const requests = Array.isArray(raw.requests) ? (raw.requests as Record<string, unknown>[]) : [];
+  return {
+    open: raw.open === true,
+    expiresAt: typeof raw.expires_at === "string" ? raw.expires_at : undefined,
+    requests: requests
+      .filter((r) => typeof r.id === "string" && r.status === "pending")
+      .map((r) => ({ id: String(r.id), deviceName: String(r.device_name || "A browser"), platform: String(r.platform || ""), origin: String(r.origin || ""), createdAt: String(r.created_at || "") })),
+  };
+}
+
+/** Whether "Add a browser" is open on `server`, and who waits. */
+export async function readEnrollmentWindow(server: StoredServer): Promise<EnrollmentWindow> {
+  const response = await signedFetch(server, "GET", "/enrollment/pending", PURPOSE);
+  if (!response.ok) throw new Error("Could not read the computer.");
+  return decodeWindow((await response.json()) as Record<string, unknown>);
+}
+
+/** Opens "Add a browser" for a few minutes, or closes it: whoever waits is refused. */
+export async function setEnrollmentWindow(server: StoredServer, open: boolean): Promise<EnrollmentWindow> {
+  const response = await signedFetch(server, "POST", "/enrollment/window", PURPOSE, { body: { open } });
+  if (!response.ok) throw new Error(open ? "Could not open Add a browser." : "Could not close Add a browser.");
+  return decodeWindow((await response.json()) as Record<string, unknown>);
+}
+
+/** Lets in the browser that shows `code`: the name it gave. */
+export async function approveEnrollment(server: StoredServer, code: string): Promise<{ deviceName: string }> {
+  const response = await signedFetch(server, "POST", "/enrollment/approve", PURPOSE, { body: { code: code.replace(/\D/g, "") } });
+  if (response.ok) {
+    const raw = (await response.json()) as Record<string, unknown>;
+    return { deviceName: String(raw.device_name || "The browser") };
   }
-  return choices;
-}
-
-const DECISION_PURPOSE = "mewla-enrollment:decision:POST:/enrollment/decision";
-
-/** The requests waiting on the current computer. */
-export async function pendingEnrollments(server: StoredServer): Promise<PendingEnrollment[]> {
-  const response = await signedFetch(server, "GET", "/enrollment/pending", DECISION_PURPOSE);
-  if (!response.ok) throw new Error("Could not load pending requests.");
-  const raw = (await response.json()) as { requests?: Record<string, unknown>[] };
-  return (raw.requests ?? []).filter((r) => r.status === "pending").map(decodePendingEnrollment).filter((r): r is PendingEnrollment => r !== null);
-}
-
-/** Approves with the number the person picked, or denies. */
-export async function decideEnrollment(server: StoredServer, request: PendingEnrollment, number: string, approve: boolean): Promise<void> {
-  const response = await signedFetch(server, "POST", "/enrollment/decision", DECISION_PURPOSE, { body: { request_id: request.id, verification_number: number, approve } });
-  if (response.ok) return;
-  const detail = await response.text().catch(() => "");
-  if (response.status === 409 && detail.includes("number")) throw new Error("That number doesn’t match. Check the new device and try again.");
-  throw new Error(response.status === 409 ? "This request is no longer pending." : "Could not send the decision. Please try again.");
+  if (response.status === 409) throw new Error("That code doesn't match.");
+  if (response.status === 410) throw new Error("Add a browser closed. Open it again.");
+  throw new Error("Could not reach the computer.");
 }

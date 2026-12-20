@@ -11,7 +11,10 @@ on your computer; no Mewla service stores your transcripts.
 2. **Daemon identity**: a persistent Ed25519 key in the state directory.
 3. **Device authorization**: each phone or browser enrolls its own Ed25519
    key once, with a pairing code that expires after 15 minutes and works
-   once. The daemon checks the device's signature on every later request.
+   once. A browser at the computer's address can also ask, but only while a
+   paired device holds **Add a browser** open, and gets in only when the
+   six-digit code it shows is typed there. The daemon checks the device's
+   signature on every later request.
 
 The daemon signs a challenge the app picks for each pairing, device check and
 connection, so a recorded answer proves nothing. A device signature also names

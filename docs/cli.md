@@ -25,8 +25,10 @@ daemon use its local control socket, not the network. Most accept `--json`.
 | `mewla pair --details` | Also every paste and browser link |
 | `mewla address list / add <https-url> / remove <address>` | The addresses phones and browsers use |
 | `mewla devices list` | Paired phones and browsers |
-| `mewla devices pending` | Browsers asking to join, with their number |
-| `mewla devices approve / deny <number>` | The number the waiting browser shows |
+| `mewla devices add` | Open Add a browser for five minutes |
+| `mewla devices pending` | Browsers waiting to be let in (no codes) |
+| `mewla devices approve <code>` | Let in the browser that shows this six-digit code |
+| `mewla devices cancel` | Close Add a browser; whoever waits is refused |
 | `mewla devices revoke -id <device-id>` | Revoke a paired device |
 
 See [Connect and pair](connect-and-pair.md).

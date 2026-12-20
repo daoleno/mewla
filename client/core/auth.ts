@@ -38,7 +38,7 @@ export type AuthPurpose =
   | "mewla-display-view"
   | "mewla-phone-device"
   | "mewla-upload"
-  | "mewla-enrollment:decision:POST:/enrollment/decision"
+  | "mewla-enrollment:v2"
   | "mewla-probe"
   | "mewla-session-file";
 

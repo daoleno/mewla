@@ -14,7 +14,6 @@ import { clock } from "../calendar/clock";
 import { calendarItems } from "../calendar/state";
 import { triggers } from "../calendar/triggerState";
 import { triggersNeedingYou } from "../../core/triggers/model";
-import { deviceRequests } from "../enrollment/state";
 import { currentIssue } from "../more/settings/computers";
 import { currentDiagnosis, offlineSince } from "../computer/computers";
 import { brain, brainThread, connection, current, onTransport, shownConnection, workers } from "../session";
@@ -166,7 +165,6 @@ export const tray = computed(() => {
     alerts: openAlerts(calendarItems(), clock().now).map((item) => ({ id: item.id, title: item.title })),
     triggers: triggersNeedingYou(triggers(), clock().now),
     triggerWorkIds: triggers().map((trigger) => trigger.work_id),
-    devices: deviceRequests().map((request) => ({ id: request.id, name: request.deviceName })),
     grants: openGrants(),
     opened: opened(),
     sort: traySort(),

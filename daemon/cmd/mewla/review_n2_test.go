@@ -14,7 +14,8 @@ func TestDeviceAndAgentApprovalAreNotAPeers(t *testing.T) {
 	yes := true
 	app := &controlApp{}
 	requests := map[string]control.Request{
-		"devices approve":    {Type: "enrollment_decide", ID: "1", Approve: &yes},
+		"devices add":        {Type: "enrollment_window", EnrollmentOpen: &yes},
+		"devices approve":    {Type: "enrollment_approve", EnrollmentCode: "123456"},
 		"agents mcp approve": {Type: "agents", AgentsRequest: &outsideagents.ControlRequest{Action: "approve", Number: "1"}},
 		"agents mcp connect": {Type: "agents", AgentsRequest: &outsideagents.ControlRequest{Action: "connect", Name: "x"}},
 	}

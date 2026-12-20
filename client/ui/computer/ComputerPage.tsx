@@ -6,6 +6,7 @@ import { failureText } from "../../core/more/daemon";
 import { setServerAutoConnect, type StoredServer } from "../../core/servers";
 import { getOrCreateLocalDeviceIdentity } from "../../core/auth";
 import { phonesAndBrowsers, removedDevices, type DeviceRow, type EarlierPairing, type RemovedRow } from "../../core/mac/thisMac";
+import { openAddBrowser } from "../enrollment/state";
 import { installDaemonUpdate, listPairedDevices, revokeDevice, type PairedDevice } from "../../core/settings/computer";
 import { platform as appPlatform } from "../../core/platform";
 import { showAlert } from "../shell/alert";
@@ -486,6 +487,8 @@ export function ComputerPage(props: {
       </Section>
 
       <Section>
+        {/* A browser can ask to pair only while this is open (security report 12-20); the sheet takes its code. */}
+        <Row testID="computer-add-browser" lead={tile("add")} title="Add a browser" chevron onPress={openAddBrowser} />
         {/* Every permission of this computer, in one place (Settings › Permissions): how many are off. */}
         <Row testID="computer-permissions" lead={tile("shield-check")} title="Permissions" value={permissionsValue()} chevron onPress={() => openPermissions()} />
         {/* This app's update waits there: the same ink dot as the cat's, until it is installed. */}

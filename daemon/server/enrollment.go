@@ -10,10 +10,12 @@ import (
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/clientaddr"
 	"github.com/daoleno/mewla/daemon/enrollment"
-	"github.com/gorilla/websocket"
 )
 
-const enrollmentDecisionPurpose = "mewla-enrollment:decision:POST:/enrollment/decision"
+// enrollmentPurpose is what a paired device signs to open "Add a browser",
+// read who waits, and approve by code. The 0.4.95 app's decision purpose is
+// refused: it approved from an unsolicited list of numbers.
+const enrollmentPurpose = "mewla-enrollment:v2"
 
 // allowEnrollmentRequest limits each client to 5 requests a minute. Through
 // Link every request comes from the relay, so the key is the client address
@@ -45,6 +47,7 @@ func (s *Server) handleEnrollmentRequest(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	// Refusals count too: a closed window answers no faster than an open one.
 	if !s.allowEnrollmentRequest(r) {
 		http.Error(w, "try again later", http.StatusTooManyRequests)
 		return
@@ -61,21 +64,24 @@ func (s *Server) handleEnrollmentRequest(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "invalid enrollment request", http.StatusBadRequest)
 		return
 	}
-	request, secret, err := s.enrollments.Create(raw.DeviceID, raw.DeviceName, raw.Platform, raw.Origin, raw.DevicePublicKey)
+	request, secret, code, err := s.enrollments.Create(raw.DeviceID, raw.DeviceName, raw.Platform, raw.Origin, raw.DevicePublicKey)
 	if err != nil {
 		http.Error(w, err.Error(), enrollmentCreateStatus(err))
 		return
 	}
-	s.broadcastEnrollmentRequest(request)
 	if s.enrollmentObserver != nil {
 		s.enrollmentObserver(request)
 	}
-	s.writeJSONWithAssertion(w, http.StatusCreated, "mewla-enrollment-request", map[string]any{"request_id": request.ID, "secret": secret, "verification_number": request.Number, "expires_at": request.ExpiresAt})
+	s.writeJSONWithAssertion(w, http.StatusCreated, "mewla-enrollment-request", map[string]any{"request_id": request.ID, "secret": secret, "code": code, "expires_at": request.ExpiresAt})
 }
 
-// enrollmentCreateStatus answers 429 when the pending-request limit is reached.
+// enrollmentCreateStatus: 403 while no "Add a browser" is open, 429 at the
+// window's limit.
 func enrollmentCreateStatus(err error) int {
-	if errors.Is(err, enrollment.ErrTooManyPending) {
+	switch {
+	case errors.Is(err, enrollment.ErrClosed):
+		return http.StatusForbidden
+	case errors.Is(err, enrollment.ErrTooManyPending):
 		return http.StatusTooManyRequests
 	}
 	return http.StatusBadRequest
@@ -104,88 +110,95 @@ func (s *Server) handleEnrollmentStatus(w http.ResponseWriter, r *http.Request) 
 	s.writeJSONWithAssertion(w, http.StatusOK, "mewla-enrollment-status", response)
 }
 
+// enrollmentWindowBody is what the "Add a browser" sheet reads: whether it is
+// open, until when, and who waits (no codes).
+func (s *Server) enrollmentWindowBody() map[string]any {
+	window, open := s.enrollments.Current()
+	body := map[string]any{"open": open, "requests": s.enrollments.Pending()}
+	if open {
+		body["expires_at"] = window.ExpiresAt
+	}
+	return body
+}
+
+// handleEnrollmentPending answers the open window and who waits in it.
 func (s *Server) handleEnrollmentPending(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet || s.enrollments == nil {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if _, ok := s.authenticateRequest(w, r, enrollmentDecisionPurpose); !ok {
+	if _, ok := s.authenticateRequest(w, r, enrollmentPurpose); !ok {
 		return
 	}
-	requests, err := s.enrollments.Pending()
-	if err != nil {
-		http.Error(w, "enrollment unavailable", http.StatusInternalServerError)
-		return
-	}
-	s.writeJSONWithAssertion(w, http.StatusOK, "mewla-enrollment-pending", map[string]any{"requests": requests})
+	s.writeJSONWithAssertion(w, http.StatusOK, "mewla-enrollment-pending", s.enrollmentWindowBody())
 }
 
-func (s *Server) handleEnrollmentDecision(w http.ResponseWriter, r *http.Request) {
+// handleEnrollmentWindow opens "Add a browser" ({"open": true}) or closes it,
+// refusing whoever waits ({"open": false}: the sheet's Deny, or closing it).
+func (s *Server) handleEnrollmentWindow(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost || s.enrollments == nil {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	approver, ok := s.authenticateRequest(w, r, enrollmentDecisionPurpose)
+	device, ok := s.authenticateRequest(w, r, enrollmentPurpose)
 	if !ok {
 		return
 	}
 	var raw struct {
-		RequestID string `json:"request_id"`
-		Number    string `json:"verification_number"`
-		Approve   *bool  `json:"approve"`
+		Open *bool `json:"open"`
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
-	if json.NewDecoder(r.Body).Decode(&raw) != nil || strings.TrimSpace(raw.RequestID) == "" || raw.Approve == nil {
-		http.Error(w, "invalid decision", http.StatusBadRequest)
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
+	if json.NewDecoder(r.Body).Decode(&raw) != nil || raw.Open == nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
-	request, err := s.enrollments.Decide(raw.RequestID, raw.Number, approver.ID, *raw.Approve)
+	if *raw.Open {
+		if _, err := s.enrollments.Open(device.ID); err != nil {
+			http.Error(w, "enrollment unavailable", http.StatusInternalServerError)
+			return
+		}
+	} else {
+		s.enrollments.Close(device.ID)
+	}
+	s.writeJSONWithAssertion(w, http.StatusOK, "mewla-enrollment-window", s.enrollmentWindowBody())
+}
+
+// handleEnrollmentApprove lets in the browser whose code the person typed.
+func (s *Server) handleEnrollmentApprove(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || s.enrollments == nil {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	approver, ok := s.authenticateRequest(w, r, enrollmentPurpose)
+	if !ok {
+		return
+	}
+	var raw struct {
+		Code string `json:"code"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
+	if json.NewDecoder(r.Body).Decode(&raw) != nil || strings.TrimSpace(raw.Code) == "" {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+	request, err := s.enrollments.Approve(raw.Code, approver.ID)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusConflict)
+		status := http.StatusConflict
+		if errors.Is(err, enrollment.ErrClosed) || errors.Is(err, enrollment.ErrTooManyTries) {
+			status = http.StatusGone
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
-	if *raw.Approve {
-		token, tokenErr := s.auth.IssuePairingToken(auth.DefaultPairingTTL)
-		if tokenErr != nil {
-			http.Error(w, "enrollment unavailable", http.StatusInternalServerError)
-			return
-		}
-		if _, enrollErr := s.auth.EnrollDevice(token.Value, s.auth.DaemonID(), s.auth.PublicKeyHex(), request.DeviceID, request.DeviceName, request.DevicePublicKey); enrollErr != nil {
-			http.Error(w, "enrollment unavailable", http.StatusInternalServerError)
-			return
-		}
-		s.recordUsage("pair_ok", map[string]string{"transport": "other", "platform": usagePlatform(request.Platform)})
-	} else if request.DeviceID != approver.ID {
-		// A browser a pairing link paired withdraws its own request this way
-		// (ui/enrollment/state.ts): that is no failed pairing.
-		s.recordUsage("pair_failed", map[string]string{"reason": "denied"})
+	token, err := s.auth.IssuePairingToken(auth.DefaultPairingTTL)
+	if err != nil {
+		http.Error(w, "enrollment unavailable", http.StatusInternalServerError)
+		return
 	}
-	s.broadcastEnrollmentDecision(request)
-	s.writeJSONWithAssertion(w, http.StatusOK, "mewla-enrollment-decision", map[string]any{"status": request.Status, "request_id": request.ID})
-}
-
-func (s *Server) broadcastEnrollmentRequest(request enrollment.Request) {
-	s.mu.Lock()
-	clients := make([]*websocket.Conn, 0, len(s.clients))
-	for conn := range s.clients {
-		clients = append(clients, conn)
+	if _, err := s.auth.EnrollDevice(token.Value, s.auth.DaemonID(), s.auth.PublicKeyHex(), request.DeviceID, request.DeviceName, request.DevicePublicKey); err != nil {
+		http.Error(w, "enrollment unavailable", http.StatusInternalServerError)
+		return
 	}
-	s.mu.Unlock()
-	payload := map[string]any{"type": "enrollment_request", "request_id": request.ID, "device_id": request.DeviceID, "device_name": request.DeviceName, "platform": request.Platform, "origin": request.Origin, "verification_number": request.Number, "expires_at": request.ExpiresAt}
-	for _, conn := range clients {
-		s.sendJSON(conn, payload)
-	}
-}
-
-func (s *Server) broadcastEnrollmentDecision(request enrollment.Request) {
-	s.mu.Lock()
-	clients := make([]*websocket.Conn, 0, len(s.clients))
-	for conn := range s.clients {
-		clients = append(clients, conn)
-	}
-	s.mu.Unlock()
-	payload := map[string]any{"type": "enrollment_decision", "request_id": request.ID, "device_id": request.DeviceID, "status": request.Status}
-	for _, conn := range clients {
-		s.sendJSON(conn, payload)
-	}
+	s.recordUsage("pair_ok", map[string]string{"transport": "other", "platform": usagePlatform(request.Platform)})
+	s.writeJSONWithAssertion(w, http.StatusOK, "mewla-enrollment-approve", map[string]any{"status": request.Status, "device_id": request.DeviceID, "device_name": request.DeviceName})
 }

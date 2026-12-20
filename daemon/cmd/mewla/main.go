@@ -3951,12 +3951,14 @@ func loadOptionalLinkConfig(
 
 func runDevicesCommand(args []string, stderr io.Writer) error {
 	if len(args) == 0 || isHelpArg(args[0]) {
-		fmt.Fprintln(stderr, "Usage: mewla devices <list|pending|approve|deny|revoke> [-state-dir DIR] [flags]")
+		fmt.Fprintln(stderr, "Usage: mewla devices <list|add|pending|approve|cancel|revoke> [-state-dir DIR] [flags]")
 		fmt.Fprintln(stderr, "")
-		fmt.Fprintln(stderr, "  list                            Paired phones and browsers")
-		fmt.Fprintln(stderr, "  pending                         Browsers asking to join, with their number")
-		fmt.Fprintln(stderr, "  approve|deny -id ID -number N   Answer a request; N is the number it shows")
-		fmt.Fprintln(stderr, "  revoke -id DEVICE_ID            Remove a device's access")
+		fmt.Fprintln(stderr, "  list                    Paired phones and browsers")
+		fmt.Fprintln(stderr, "  add                     Open Add a browser for 5 minutes")
+		fmt.Fprintln(stderr, "  pending                 Browsers waiting to be let in")
+		fmt.Fprintln(stderr, "  approve CODE            Let in the browser that shows CODE")
+		fmt.Fprintln(stderr, "  cancel                  Close Add a browser; who waits is refused")
+		fmt.Fprintln(stderr, "  revoke -id DEVICE_ID    Remove a device's access")
 		return flag.ErrHelp
 	}
 	switch args[0] {
@@ -4025,91 +4027,73 @@ func runDevicesCommand(args []string, stderr io.Writer) error {
 			strings.TrimSpace(deviceID),
 			result,
 		)
-	case "pending":
-		fs := flag.NewFlagSet("mewla devices pending", flag.ContinueOnError)
-		fs.SetOutput(stderr)
-		var stateDir string
-		fs.StringVar(&stateDir, "state-dir", "", "state directory for daemon identity and control socket")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		if fs.NArg() != 0 {
-			return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
-		}
-		resp, err := callControl(cliConfig{stateDir: stateDir}, control.Request{Type: "enrollment_list"})
-		if err != nil {
-			return err
-		}
-		if err := controlResponseError(resp); err != nil {
-			return err
-		}
-		for _, item := range resp.Enrollments {
-			fmt.Fprintf(os.Stdout, "%s\t%s\t%s\t%s\texpires %s\n", item.ID, item.DeviceName, item.Platform, item.Number, item.ExpiresAt.Local().Format("15:04:05"))
-		}
-		return nil
-	case "approve", "deny":
-		fs := flag.NewFlagSet("mewla devices "+args[0], flag.ContinueOnError)
-		fs.SetOutput(stderr)
-		var stateDir, id, number string
-		fs.StringVar(&stateDir, "state-dir", "", "state directory for daemon identity and control socket")
-		fs.StringVar(&id, "id", "", "pending enrollment id")
-		fs.StringVar(&number, "number", "", "verification number shown on the new device")
-		if err := fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		// The number the browser shows is enough: `mewla devices approve 482913`.
-		if strings.TrimSpace(number) == "" && fs.NArg() == 1 {
-			number = fs.Arg(0)
-		} else if fs.NArg() != 0 {
-			return fmt.Errorf("usage: mewla devices %s NUMBER", args[0])
-		}
-		if strings.TrimSpace(number) == "" {
-			return fmt.Errorf("usage: mewla devices %s NUMBER (the number the browser shows)", args[0])
-		}
-		if strings.TrimSpace(id) == "" {
-			list, err := callControl(cliConfig{stateDir: stateDir}, control.Request{Type: "enrollment_list"})
-			if err != nil {
-				return err
-			}
-			if err := controlResponseError(list); err != nil {
-				return err
-			}
-			if id, err = enrollmentIDForNumber(list.Enrollments, number); err != nil {
-				return err
-			}
-		}
-		approve := args[0] == "approve"
-		resp, err := callControl(cliConfig{stateDir: stateDir}, control.Request{Type: "enrollment_decide", EnrollmentID: id, VerificationNumber: number, Approve: &approve})
-		if err != nil {
-			return err
-		}
-		if err := controlResponseError(resp); err != nil {
-			return err
-		}
-		fmt.Fprintf(os.Stdout, "%s\n", args[0])
-		return nil
+	case "add", "pending", "approve", "cancel":
+		return runEnrollmentCommand(args, stderr)
 	default:
 		return fmt.Errorf("unknown devices command: %s", args[0])
 	}
 }
 
-// enrollmentIDForNumber is the one pending request that shows number. No match
-// or several (two browsers drew the same number) ask for -id instead of guessing.
-func enrollmentIDForNumber(pending []enrollment.Request, number string) (string, error) {
-	number = strings.TrimSpace(number)
-	var matches []enrollment.Request
-	for _, item := range pending {
-		if strings.TrimSpace(item.Number) == number {
-			matches = append(matches, item)
+// runEnrollmentCommand is "Add a browser" from this computer: add opens the
+// window, the browser's person presses Pair this browser, and approve takes
+// the code that browser shows.
+func runEnrollmentCommand(args []string, stderr io.Writer) error {
+	fs := flag.NewFlagSet("mewla devices "+args[0], flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var stateDir string
+	fs.StringVar(&stateDir, "state-dir", "", "state directory for daemon identity and control socket")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	req := control.Request{Type: "enrollment_list"}
+	switch args[0] {
+	case "approve":
+		if fs.NArg() != 1 || len(enrollment.NormalizeCode(fs.Arg(0))) != enrollment.CodeDigits {
+			return fmt.Errorf("usage: mewla devices approve CODE (the %d digits the browser shows)", enrollment.CodeDigits)
 		}
+		req = control.Request{Type: "enrollment_approve", EnrollmentCode: fs.Arg(0)}
+	case "add", "cancel":
+		open := args[0] == "add"
+		req = control.Request{Type: "enrollment_window", EnrollmentOpen: &open}
 	}
-	switch len(matches) {
-	case 1:
-		return matches[0].ID, nil
-	case 0:
-		return "", fmt.Errorf("no browser is waiting with number %s; it may have expired. Run mewla devices pending to see who is waiting", number)
+	if args[0] != "approve" && fs.NArg() != 0 {
+		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 	}
-	return "", fmt.Errorf("%d browsers show number %s; pick one with -id (mewla devices pending lists them)", len(matches), number)
+	resp, err := callControl(cliConfig{stateDir: stateDir}, req)
+	if err != nil {
+		return err
+	}
+	if err := controlResponseError(resp); err != nil {
+		return err
+	}
+	switch args[0] {
+	case "approve":
+		for _, item := range resp.Enrollments {
+			fmt.Fprintf(os.Stdout, "approved %s\n", printableText(item.DeviceName))
+		}
+		return nil
+	case "cancel":
+		fmt.Fprintln(os.Stdout, "Add a browser is closed")
+		return nil
+	case "add":
+		command := "mewla devices approve"
+		if strings.TrimSpace(stateDir) != "" {
+			command += " -state-dir " + stateDir
+		}
+		fmt.Fprintf(os.Stdout, "Add a browser is open until %s.\n", resp.EnrollmentWindow.ExpiresAt.Local().Format("15:04"))
+		fmt.Fprintln(os.Stdout, "In the new browser, open this computer's address and press Pair this browser.")
+		fmt.Fprintf(os.Stdout, "Then type the code it shows: %s CODE\n", command)
+		return nil
+	}
+	if resp.EnrollmentWindow == nil {
+		fmt.Fprintln(os.Stdout, "Add a browser is closed (mewla devices add opens it)")
+		return nil
+	}
+	fmt.Fprintf(os.Stdout, "Add a browser is open until %s\n", resp.EnrollmentWindow.ExpiresAt.Local().Format("15:04"))
+	for _, item := range resp.Enrollments {
+		fmt.Fprintf(os.Stdout, "%s\t%s\tasked %s\n", printableText(item.DeviceName), printableText(item.Origin), item.CreatedAt.Local().Format("15:04:05"))
+	}
+	return nil
 }
 
 func writeDeviceRevokeResult(

@@ -59,8 +59,11 @@ var peerRules = []peerRule{
 	{what: "Removing a device", matches: func(req control.Request) bool { return req.Type == "device_revoke" },
 		cli: []string{"devices", "revoke", "-state-dir", "{state}", "-id", "phone-1"}},
 	// An approved device key opens every app route, consent included (re-review N2).
-	{what: "Approving or turning down a device", matches: func(req control.Request) bool { return req.Type == "enrollment_decide" },
-		cli: []string{"devices", "approve", "-state-dir", "{state}", "-id", "e-1", "-number", "123456"}},
+	{what: "Opening Add a browser", matches: func(req control.Request) bool {
+		return req.Type == "enrollment_window" && req.EnrollmentOpen != nil && *req.EnrollmentOpen
+	}, cli: []string{"devices", "add", "-state-dir", "{state}"}},
+	{what: "Letting a browser in", matches: func(req control.Request) bool { return req.Type == "enrollment_approve" },
+		cli: []string{"devices", "approve", "-state-dir", "{state}", "123456"}},
 	{what: "mewla agents mcp connect", matches: func(req control.Request) bool { return agentsAction(req, "connect") },
 		cli: []string{"agents", "mcp", "connect", "-state-dir", "{state}", "-name", "x", "-no-wait"}},
 	{what: "mewla agents mcp approve", matches: func(req control.Request) bool { return agentsAction(req, "approve") },

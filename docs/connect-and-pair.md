@@ -146,19 +146,22 @@ the phone: tap **Pair** beside **Computers** and paste the link, or open a `mewl
 
 ## Add another browser
 
-Open any HTTPS address of your computer in the new browser. It shows a
-three-digit number. On a paired device, **Approve new device** lists numbers
-(also a **Needs you** row in the tray): tap the matching one. Requests expire
-after five minutes. The browser then shows the computer under its own name. Or, on the computer:
+1. On a paired phone or computer, tap the cat, then **Add a browser** (on the
+   computer: `mewla devices add`). It stays open for five minutes.
+2. In the new browser, open the computer's HTTPS address and tap **Pair this
+   browser**. It shows a six-digit code.
+3. Type the code on the paired device, or on the computer:
 
 ```sh
-mewla devices pending
-mewla devices approve 042
-mewla devices deny 042
+mewla devices approve 482913
 ```
 
-If two browsers show the same number, add `-id REQUEST_ID` from
-`mewla devices pending`.
+One browser gets in each time. Closing the sheet, **Deny**, five wrong codes or
+`mewla devices cancel` refuses anyone still waiting. While **Add a browser** is
+closed the computer takes no request at all: a stranger who finds the address
+(it is public, see [Security](security-and-privacy.md#remote-access-account))
+raises nothing on your devices. `mewla devices pending` lists who waits, never
+their code.
 
 ## Manage addresses
 

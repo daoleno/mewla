@@ -438,38 +438,8 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 		return a.handleDeviceRevoke(req)
 	case "pair":
 		return a.handlePair(req)
-	case "enrollment_list":
-		if a.enrollments == nil {
-			return control.ErrorResponse("enrollment_unavailable", "Enrollment is unavailable.")
-		}
-		items, err := a.enrollments.Pending()
-		if err != nil {
-			return control.ErrorResponse("enrollment_failed", err.Error())
-		}
-		return control.Response{OK: true, Enrollments: items}
-	case "enrollment_decide":
-		if a.enrollments == nil || req.Approve == nil {
-			return control.ErrorResponse("enrollment_unavailable", "Enrollment is unavailable.")
-		}
-		by := a.callerActor(req)
-		approver := "host-cli"
-		if !by.IsZero() {
-			approver = "Session " + by.Label()
-		}
-		item, err := a.enrollments.Decide(req.EnrollmentID, req.VerificationNumber, approver, *req.Approve)
-		if err != nil {
-			return control.ErrorResponse("enrollment_failed", err.Error())
-		}
-		if *req.Approve {
-			token, tokenErr := a.auth.IssuePairingTokenBy(auth.DefaultPairingTTL, by)
-			if tokenErr != nil {
-				return control.ErrorResponse("enrollment_failed", tokenErr.Error())
-			}
-			if _, err = a.auth.EnrollDevice(token.Value, a.auth.DaemonID(), a.auth.PublicKeyHex(), item.DeviceID, item.DeviceName, item.DevicePublicKey); err != nil {
-				return control.ErrorResponse("enrollment_failed", err.Error())
-			}
-		}
-		return control.Response{OK: true, Enrollments: []enrollment.Request{item}}
+	case "enrollment_list", "enrollment_window", "enrollment_approve":
+		return a.handleEnrollment(req)
 	case "provider_list":
 		return a.handleProviderList()
 	case "provider_upsert":
@@ -2802,4 +2772,53 @@ func agentUseFix(service *agentuse.Service, fix string) (agentuse.Status, error)
 		return service.OpenSettingsFor(permission)
 	}
 	return service.Fix(fix)
+}
+
+// handleEnrollment is "Add a browser" from this computer's terminal: open or
+// close the window, list who waits (no codes), and let in the browser whose
+// code the person typed.
+func (a *controlApp) handleEnrollment(req control.Request) control.Response {
+	if a.enrollments == nil {
+		return control.ErrorResponse("enrollment_unavailable", "Enrollment is unavailable.")
+	}
+	by := a.callerActor(req)
+	who := "host-cli"
+	if !by.IsZero() {
+		who = "Session " + by.Label()
+	}
+	window := func() control.Response {
+		resp := control.Response{OK: true, Enrollments: a.enrollments.Pending()}
+		if open, ok := a.enrollments.Current(); ok {
+			resp.EnrollmentWindow = &open
+		}
+		return resp
+	}
+	switch req.Type {
+	case "enrollment_window":
+		if req.EnrollmentOpen == nil {
+			return control.ErrorResponse("enrollment_failed", "Say whether to open or close Add a browser.")
+		}
+		if *req.EnrollmentOpen {
+			if _, err := a.enrollments.Open(who); err != nil {
+				return control.ErrorResponse("enrollment_failed", err.Error())
+			}
+		} else {
+			a.enrollments.Close(who)
+		}
+		return window()
+	case "enrollment_approve":
+		item, err := a.enrollments.Approve(req.EnrollmentCode, who)
+		if err != nil {
+			return control.ErrorResponse("enrollment_failed", err.Error())
+		}
+		token, err := a.auth.IssuePairingTokenBy(auth.DefaultPairingTTL, by)
+		if err != nil {
+			return control.ErrorResponse("enrollment_failed", err.Error())
+		}
+		if _, err = a.auth.EnrollDevice(token.Value, a.auth.DaemonID(), a.auth.PublicKeyHex(), item.DeviceID, item.DeviceName, item.DevicePublicKey); err != nil {
+			return control.ErrorResponse("enrollment_failed", err.Error())
+		}
+		return control.Response{OK: true, Enrollments: []enrollment.Request{item}}
+	}
+	return window()
 }
