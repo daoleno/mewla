@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/answered"
+	"github.com/daoleno/mewla/daemon/deviceaudit"
 
 	"github.com/daoleno/mewla/daemon/actor"
 	"github.com/daoleno/mewla/daemon/addressbook"
@@ -1009,6 +1010,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 		printEnrollmentRequest(stderr, cfg.stateDir, request)
 	})
 	controlHandler.enrollments = enrollmentManager
+	controlHandler.deviceAdded = srv.DeviceAdded
 	removeTelegramState(authManager.StorageDir())
 	// Agents on this computer use the user's own Chrome when it is ready;
 	// nothing to configure, one switch in the app.
@@ -3959,6 +3961,7 @@ func runDevicesCommand(args []string, stderr io.Writer) error {
 		fmt.Fprintln(stderr, "  approve CODE            Let in the browser that shows CODE")
 		fmt.Fprintln(stderr, "  cancel                  Close Add a browser; who waits is refused")
 		fmt.Fprintln(stderr, "  revoke -id DEVICE_ID    Remove a device's access")
+		fmt.Fprintln(stderr, "  log [-id DEVICE_ID]     Who asked to pair, who got in, what each device did")
 		return flag.ErrHelp
 	}
 	switch args[0] {
@@ -3990,6 +3993,9 @@ func runDevicesCommand(args []string, stderr io.Writer) error {
 			pairedBy := ""
 			if !device.PairedBy.IsZero() {
 				pairedBy = "\tpaired by Session " + device.PairedBy.Label()
+			}
+			if from := device.PairedFrom; from != nil {
+				pairedBy += "\tpaired from " + strings.Join(nonEmptyWords(from.IP, from.Via), " via ")
 			}
 			fmt.Fprintf(
 				os.Stdout,
@@ -4029,6 +4035,26 @@ func runDevicesCommand(args []string, stderr io.Writer) error {
 		)
 	case "add", "pending", "approve", "cancel":
 		return runEnrollmentCommand(args, stderr)
+	case "log":
+		fs := flag.NewFlagSet("mewla devices log", flag.ContinueOnError)
+		fs.SetOutput(stderr)
+		var stateDir, deviceID string
+		var outputJSON bool
+		fs.StringVar(&stateDir, "state-dir", "", "state directory for daemon identity and trusted devices")
+		fs.StringVar(&deviceID, "id", "", "one device's lines only")
+		fs.BoolVar(&outputJSON, "json", false, "print JSON lines")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		dir, err := auth.ResolveStorageDir(stateDir)
+		if err != nil {
+			return err
+		}
+		entries, err := deviceaudit.Read(dir, strings.TrimSpace(deviceID))
+		if err != nil {
+			return err
+		}
+		return writeDeviceAudit(os.Stdout, entries, outputJSON)
 	default:
 		return fmt.Errorf("unknown devices command: %s", args[0])
 	}
@@ -4489,3 +4515,38 @@ func (s *startupStages) markAt(name string, at time.Time) {
 }
 
 func (s *startupStages) String() string { return strings.Join(s.parts, " ") }
+
+// writeDeviceAudit prints the device audit, one line an entry: time, what,
+// which device, from where, and the rest. What a browser sent is printed
+// without control characters.
+func writeDeviceAudit(w io.Writer, entries []deviceaudit.Entry, outputJSON bool) error {
+	for _, entry := range entries {
+		if outputJSON {
+			if err := json.NewEncoder(w).Encode(entry); err != nil {
+				return err
+			}
+			continue
+		}
+		who := strings.Join(nonEmptyWords(printableText(entry.Name), entry.DeviceID), " ")
+		where := strings.Join(nonEmptyWords(entry.IP, entry.Via), " via ")
+		by := ""
+		if entry.By != "" {
+			by = "by " + printableText(entry.By)
+		}
+		fields := nonEmptyWords(entry.At.Local().Format("2006-01-02 15:04:05"), entry.Event, who, where, by, printableText(entry.Detail), printableText(entry.UserAgent))
+		if _, err := fmt.Fprintln(w, strings.Join(fields, "\t")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func nonEmptyWords(values ...string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			out = append(out, value)
+		}
+	}
+	return out
+}

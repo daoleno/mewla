@@ -89,9 +89,11 @@ type controlApp struct {
 	resourceSampler *watcher.ResourceSampler
 	auth            *auth.Manager
 	enrollments     *enrollment.Manager
-	watcher         controlWatcher
-	execs           *work.ExecutorConfig
-	brainStore      *brain.Store
+	// deviceAdded tells every app a device was paired (server.DeviceAdded).
+	deviceAdded func(*auth.TrustedDevice, auth.PairedFrom)
+	watcher     controlWatcher
+	execs       *work.ExecutorConfig
+	brainStore  *brain.Store
 	// spawned hands a sub-Worker's result to the Worker that started it.
 	spawned           *spawnerResults
 	brainService      *brain.Service
@@ -2815,8 +2817,14 @@ func (a *controlApp) handleEnrollment(req control.Request) control.Response {
 		if err != nil {
 			return control.ErrorResponse("enrollment_failed", err.Error())
 		}
-		if _, err = a.auth.EnrollDevice(token.Value, a.auth.DaemonID(), a.auth.PublicKeyHex(), item.DeviceID, item.DeviceName, item.DevicePublicKey); err != nil {
+		device, err := a.auth.EnrollDevice(token.Value, a.auth.DaemonID(), a.auth.PublicKeyHex(), item.DeviceID, item.DeviceName, item.DevicePublicKey)
+		if err != nil {
 			return control.ErrorResponse("enrollment_failed", err.Error())
+		}
+		from := auth.PairedFrom{IP: item.IP, Via: item.Via, UserAgent: item.UserAgent}
+		_ = a.auth.SetPairedFrom(device.ID, from)
+		if a.deviceAdded != nil {
+			a.deviceAdded(device, from)
 		}
 		return control.Response{OK: true, Enrollments: []enrollment.Request{item}}
 	}

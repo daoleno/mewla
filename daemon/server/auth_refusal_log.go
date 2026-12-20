@@ -3,11 +3,13 @@ package server
 import (
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/clientaddr"
+	"github.com/daoleno/mewla/daemon/deviceaudit"
 )
 
 // refusalLogEvery is how often one kind of refusal from one device is logged.
@@ -93,4 +95,6 @@ func (s *Server) logRefusedRequest(r *http.Request, purpose string, err error) {
 		attrs = append(attrs, slog.Int("more_since_last", held))
 	}
 	logger.Warn("auth refused a request", attrs...)
+	from := requestOrigin(r)
+	s.audit(deviceaudit.Entry{Event: deviceaudit.RefusedRequest, DeviceID: strings.Trim(device, "-"), IP: from.IP, Via: from.Via, UserAgent: from.UserAgent, Detail: reason + " " + auditPurpose(purpose) + " " + r.Method + " " + r.URL.Path})
 }

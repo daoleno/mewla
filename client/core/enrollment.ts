@@ -102,10 +102,14 @@ export function formatCode(code: string): string {
 /** A browser waiting in the open window, as the paired device sees it: never its code. */
 export interface PendingEnrollment {
   id: string;
+  /** "Chrome on macOS": from its User-Agent, its own word. */
   deviceName: string;
   platform: string;
   origin: string;
   createdAt: string;
+  /** The address it asked from and how it reached the computer ("remote access", "local network", …). */
+  ip: string;
+  via: string;
 }
 
 /** "Add a browser" on the current computer: open until when, and who waits. */
@@ -124,7 +128,7 @@ function decodeWindow(raw: Record<string, unknown>): EnrollmentWindow {
     expiresAt: typeof raw.expires_at === "string" ? raw.expires_at : undefined,
     requests: requests
       .filter((r) => typeof r.id === "string" && r.status === "pending")
-      .map((r) => ({ id: String(r.id), deviceName: String(r.device_name || "A browser"), platform: String(r.platform || ""), origin: String(r.origin || ""), createdAt: String(r.created_at || "") })),
+      .map((r) => ({ id: String(r.id), deviceName: String(r.device_name || "A browser"), platform: String(r.platform || ""), origin: String(r.origin || ""), createdAt: String(r.created_at || ""), ip: String(r.ip || ""), via: String(r.via || "") })),
   };
 }
 
@@ -143,11 +147,11 @@ export async function setEnrollmentWindow(server: StoredServer, open: boolean): 
 }
 
 /** Lets in the browser that shows `code`: the name it gave. */
-export async function approveEnrollment(server: StoredServer, code: string): Promise<{ deviceName: string }> {
+export async function approveEnrollment(server: StoredServer, code: string): Promise<{ deviceId: string; deviceName: string }> {
   const response = await signedFetch(server, "POST", "/enrollment/approve", PURPOSE, { body: { code: code.replace(/\D/g, "") } });
   if (response.ok) {
     const raw = (await response.json()) as Record<string, unknown>;
-    return { deviceName: String(raw.device_name || "The browser") };
+    return { deviceId: String(raw.device_id || ""), deviceName: String(raw.device_name || "The browser") };
   }
   if (response.status === 409) throw new Error("That code doesn't match.");
   if (response.status === 410) throw new Error("Add a browser closed. Open it again.");

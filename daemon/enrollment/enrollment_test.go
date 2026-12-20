@@ -8,9 +8,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/deviceaudit"
 )
 
 type clock struct{ at time.Time }
@@ -39,7 +42,7 @@ func key(t *testing.T) string {
 
 func ask(t *testing.T, m *Manager, device string) (Request, string, string) {
 	t.Helper()
-	request, secret, code, err := m.Create(device, "Chrome on macOS", "web", "https://studio.m.mewla.ai", key(t))
+	request, secret, code, err := m.Create(Ask{DeviceID: device, DeviceName: "Mewla Web", Platform: "web", Origin: "https://studio.m.mewla.ai", PublicKey: key(t), IP: "203.0.113.9", Via: "remote access", UserAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +53,7 @@ func ask(t *testing.T, m *Manager, device string) (Request, string, string) {
 // on every paired device. With no window open, nothing is recorded at all.
 func TestNoRequestWhileTheWindowIsClosed(t *testing.T) {
 	m, c := newManager(t)
-	if _, _, _, err := m.Create("b1", "x", "web", "https://a", key(t)); !errors.Is(err, ErrClosed) {
+	if _, _, _, err := m.Create(Ask{DeviceID: "b1", DeviceName: "x", Platform: "web", Origin: "https://a", PublicKey: key(t)}); !errors.Is(err, ErrClosed) {
 		t.Fatalf("closed window: err = %v, want ErrClosed", err)
 	}
 	if len(m.Pending()) != 0 {
@@ -64,7 +67,7 @@ func TestNoRequestWhileTheWindowIsClosed(t *testing.T) {
 	if _, ok := m.Current(); ok {
 		t.Fatal("the window outlived WindowTTL")
 	}
-	if _, _, _, err := m.Create("b2", "x", "web", "https://a", key(t)); !errors.Is(err, ErrClosed) {
+	if _, _, _, err := m.Create(Ask{DeviceID: "b2", DeviceName: "x", Platform: "web", Origin: "https://a", PublicKey: key(t)}); !errors.Is(err, ErrClosed) {
 		t.Fatalf("expired window: err = %v, want ErrClosed", err)
 	}
 	if len(m.Pending()) != 0 {
@@ -98,8 +101,12 @@ func TestApproveByTypedCodeOnly(t *testing.T) {
 	if approved.ID != mine.ID || approved.Status != Approved || approved.ApprovedBy != "phone-1" {
 		t.Fatalf("approved %+v, want mine", approved)
 	}
-	if got, ok := m.Status(mine.ID, secret); !ok || got.Status != Approved {
-		t.Fatalf("mine reads %v %v", got.Status, ok)
+	if got, ok := m.Status(mine.ID, secret); !ok || got.Status != Approved || got.DeviceName != "Chrome on macOS" {
+		t.Fatalf("mine reads %v %v %q", got.Status, ok, got.DeviceName)
+	}
+	// The approval is told once.
+	if _, ok := m.Status(mine.ID, secret); ok {
+		t.Fatal("an approval was read twice")
 	}
 	if got, ok := m.Status(stranger.ID, strangerSecret); !ok || got.Status != Denied {
 		t.Fatalf("the other browser in the window reads %v %v, want denied", got.Status, ok)
@@ -169,10 +176,10 @@ func TestLimitsAndUniqueCodes(t *testing.T) {
 		}
 		codes[code] = true
 	}
-	if _, _, _, err := m.Create("one-more", "x", "web", "https://a", key(t)); !errors.Is(err, ErrTooManyPending) {
+	if _, _, _, err := m.Create(Ask{DeviceID: "one-more", DeviceName: "x", Platform: "web", Origin: "https://a", PublicKey: key(t)}); !errors.Is(err, ErrTooManyPending) {
 		t.Fatalf("over the limit: err = %v", err)
 	}
-	if _, _, _, err := m.Create("ba", "x", "web", "https://a", key(t)); err == nil {
+	if _, _, _, err := m.Create(Ask{DeviceID: "ba", DeviceName: "x", Platform: "web", Origin: "https://a", PublicKey: key(t)}); err == nil {
 		t.Fatal("a device asked twice in one window")
 	}
 }
@@ -230,5 +237,46 @@ func TestCodeNeverMarshals(t *testing.T) {
 	}
 	if strings.Contains(string(raw), code) {
 		t.Fatalf("listing carries the code: %s", raw)
+	}
+}
+
+// Report 12-20 audit: refused asks left only an in-memory address and a
+// revoke erased the rest. Every ask, refusal and decision is a line on disk,
+// with where it came from.
+func TestEveryAskAndDecisionIsAudited(t *testing.T) {
+	dir := t.TempDir()
+	m, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		m.Create(Ask{DeviceID: "scanner", Platform: "web", PublicKey: key(t), IP: "198.51.100.7", Via: "remote access", UserAgent: "Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/131.0.0.0 Safari/537.36"})
+	}
+	if _, err := m.Open("phone-1"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, code := ask(t, m, "mine")
+	if _, err := m.Approve(code, "phone-1"); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := deviceaudit.Read(dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []string
+	for _, entry := range entries {
+		events = append(events, entry.Event+":"+entry.Detail)
+	}
+	want := "pair_refused:closed pair_window_open:until pair_asked: pair_approved: pair_window_shut:a browser was let in"
+	got := strings.Join(events, " ")
+	got = regexp.MustCompile(`until \S+`).ReplaceAllString(got, "until")
+	if got != want {
+		t.Fatalf("audit = %s\nwant    %s", got, want)
+	}
+	if entries[0].IP != "198.51.100.7" || entries[0].Name != "Headless Chrome on Linux" || entries[0].Via != "remote access" {
+		t.Fatalf("refusal kept %+v", entries[0])
+	}
+	if entries[3].DeviceID != "mine" || entries[3].IP != "203.0.113.9" || entries[3].By != "phone-1" || entries[3].UserAgent == "" {
+		t.Fatalf("approval kept %+v", entries[3])
 	}
 }

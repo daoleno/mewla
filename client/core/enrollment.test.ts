@@ -70,7 +70,7 @@ describe("a paired device lets a browser in by its code", () => {
     const window = await readEnrollmentWindow(server);
     expect(window.requests.map((r) => r.id)).toEqual(["r"]);
     expect((calls[1]!.init!.headers as Record<string, string>).Authorization).toBeTruthy();
-    expect(await approveEnrollment(server, "482 913")).toEqual({ deviceName: "Firefox" });
+    expect(await approveEnrollment(server, "482 913")).toEqual({ deviceId: "", deviceName: "Firefox" });
     expect(JSON.parse(String(calls[2]!.init!.body))).toEqual({ code: "482913" });
     await expect(approveEnrollment(server, "111111")).rejects.toThrow("That code doesn't match.");
   });

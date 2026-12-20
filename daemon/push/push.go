@@ -534,6 +534,14 @@ func (c *Client) NotifyWorkerNote(workerID, title, body string) error {
 	})
 }
 
+// NotifyDeviceAdded tells every phone that a device was paired with this
+// computer: who, from where. The app shows it with Revoke.
+func (c *Client) NotifyDeviceAdded(deviceID, title, body string) error {
+	return c.dispatch(KindOther, func(r registration) Message {
+		return Message{Title: title, Body: body, Priority: "high", Data: map[string]string{"screen": "device_added", "device_id": deviceID, "server_id": r.serverRef}}
+	})
+}
+
 // BrainNotifier returns a sender for notifications that open the Brain
 // thread, recorded under kind (KindBrainReply, KindWatchUrgent). The body is
 // one line Brain chose to show; the message itself stays in Brain.

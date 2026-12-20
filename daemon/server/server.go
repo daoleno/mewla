@@ -29,6 +29,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/answered"
 	"github.com/daoleno/mewla/daemon/applog"
+	"github.com/daoleno/mewla/daemon/deviceaudit"
 
 	"github.com/google/uuid"
 
@@ -293,6 +294,7 @@ type Server struct {
 	enrollmentRateMu   sync.Mutex
 	refusals           refusalLog
 	enrollmentRates    map[string][]time.Time
+	auditDedupe        deviceAuditDedupe
 	agentLevelsFn      func(*classifier.Worker) map[string]string
 	agentActivityFn    func(workerID string) AgentActivity
 	agentApprovals     AgentApprovals
@@ -803,6 +805,12 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 
 	wsLogger.Debug("client connected", slog.String("addr", r.RemoteAddr), slog.String("device", device.ID), slog.Int("clients", s.clientCount()))
 	connectedAt := time.Now()
+	from := requestOrigin(r)
+	s.audit(deviceaudit.Entry{Event: deviceaudit.Connected, DeviceID: device.ID, Name: device.Name, IP: from.IP, Via: from.Via, UserAgent: from.UserAgent, Detail: strings.TrimSpace(app.AppPlatform + " " + app.AppVersion)})
+	sent := map[string]int{}
+	defer func() {
+		s.audit(deviceaudit.Entry{Event: deviceaudit.Disconnected, DeviceID: device.ID, Name: device.Name, IP: from.IP, Via: from.Via, Detail: connectionSummary(time.Since(connectedAt), sent)})
+	}()
 	link := keepWebSocketAlive(conn)
 	link.deflate = clientOffersDeflate(r)
 	defer link.stop()
@@ -869,6 +877,9 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		handled := time.Now()
+		if kind := clientMessageType(msg); len(sent) < 256 || sent[kind] > 0 {
+			sent[kind]++
+		}
 		s.handleClientMessage(conn, msg)
 		if took := time.Since(handled); took >= slowClientMessageLog {
 			// This connection reads its next message only after this one: a
@@ -1164,6 +1175,10 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 		proof = signed
 	}
 
+	from := requestOrigin(r)
+	if name := enrollment.BrowserName(from.UserAgent); name != "" && raw.Platform == "web" {
+		raw.DeviceName = name
+	}
 	var device *auth.TrustedDevice
 	var err error
 	if raw.DaemonPublicKey != "" || raw.ComputerBinding != "" {
@@ -1180,6 +1195,13 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	// The platform tells a phone or browser from the Mac app pairing itself
 	// over loopback, which every Mac app start does once.
 	s.recordUsage("pair_ok", map[string]string{"transport": usage.OneOf(clientaddr.Path(r), usage.Transports), "platform": usagePlatform(raw.Platform)})
+	if device.Kind != auth.DeviceKindComputer {
+		if err := s.auth.SetPairedFrom(device.ID, from); err != nil {
+			logger.Warn("could not keep where a device paired from", applog.Err(err), slog.String("device", device.ID))
+		}
+		s.audit(deviceaudit.Entry{Event: deviceaudit.PairLink, DeviceID: device.ID, Name: device.Name, IP: from.IP, Via: from.Via, UserAgent: from.UserAgent})
+		s.DeviceAdded(device, from)
+	}
 
 	answer := map[string]any{
 		"ok":                true,
@@ -4942,6 +4964,7 @@ func (s *Server) authenticateRequest(w http.ResponseWriter, r *http.Request, pur
 		return nil, false
 	}
 	auth.NotifyAuthenticated(r.Context())
+	s.auditSignedRequest(r, device, purpose)
 	return device, true
 }
 

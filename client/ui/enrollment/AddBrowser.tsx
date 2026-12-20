@@ -6,6 +6,7 @@ import { approveEnrollment, readEnrollmentWindow, setEnrollmentWindow, type Enro
 import { formatTime } from "../../core/more/dates";
 import type { StoredServer } from "../../core/storedServerContract";
 import { current } from "../session";
+import { settleDevice } from "./newDevices";
 import { addBrowserOpen } from "./state";
 
 /** The address a new browser opens: the current computer's own, as https (or http on this computer). */
@@ -90,7 +91,9 @@ export function AddBrowser() {
     busy.set(true);
     problem.set("");
     try {
-      const { deviceName } = await approveEnrollment(server, untracked(code));
+      const { deviceId, deviceName } = await approveEnrollment(server, untracked(code));
+      // This device let it in: no "New device paired" here.
+      if (deviceId) settleDevice(deviceId);
       stop();
       added.set(deviceName);
       setTimeout(() => addBrowserOpen.set(false), 1200);
@@ -118,12 +121,15 @@ export function AddBrowser() {
           <If when={window()?.requests.length} else={<Text class="text-sub text-muted-foreground">{closed() ? "Closed." : "Waiting for a browser…"}</Text>}>
             <View testID="add-browser-asking" class="gap-1 rounded-xl border border-border bg-card px-3 py-2.5">
               {(window()?.requests ?? []).map((request) => (
-                <Text class="text-sub">{[request.deviceName, hostOf(request.origin), request.createdAt ? `asked ${formatTime(request.createdAt)}` : ""].filter(Boolean).join(" · ")}</Text>
+                <View class="gap-0.5">
+                  <Text class="text-sub font-semibold">{request.deviceName}</Text>
+                  <Text class="text-sub text-muted-foreground">{[request.ip, request.via || hostOf(request.origin), request.createdAt ? `asked ${formatTime(request.createdAt)}` : ""].filter(Boolean).join(" · ")}</Text>
+                </View>
               ))}
             </View>
           </If>
           <View class="rounded-xl border border-border bg-card">
-            <Field testID="add-browser-code" label="Code shown in the browser" value={code()} placeholder="123 456" keyboardType="number-pad" fixed autoFocus disabled={busy() || closed()}
+            <Field testID="add-browser-code" label="Code shown in the browser" accessibilityLabel="Browser code" value={code()} placeholder="123 456" keyboardType="number-pad" fixed autoFocus disabled={busy() || closed()}
               onChange={(value) => code.set(value.replace(/[^\d ]/g, "").slice(0, 7))} onSubmit={() => void approve()} />
           </View>
           <If when={problem()}><Text testID="add-browser-problem" class="text-sub text-destructive">{problem()}</Text></If>
@@ -135,7 +141,7 @@ export function AddBrowser() {
               <Text class="text-body font-semibold text-primary-foreground">Open again</Text>
             </Button>
           </If>
-          <Text class="text-sub text-muted-foreground">If you didn't just open Mewla in a new browser, tap Deny.</Text>
+          <Text class="text-sub text-muted-foreground">{`Approving gives it full use of ${current()?.name || "this computer"}: Sessions, terminal and files. If you didn't just open Mewla in a new browser, tap Deny.`}</Text>
           <Button testID="add-browser-deny" disabled={busy()} onPress={deny} class="items-center rounded-full border border-border py-3 active:bg-accent">
             <Text class="text-body font-semibold text-destructive">Deny</Text>
           </Button>

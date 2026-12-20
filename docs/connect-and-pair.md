@@ -163,6 +163,12 @@ closed the computer takes no request at all: a stranger who finds the address
 raises nothing on your devices. `mewla devices pending` lists who waits, never
 their code.
 
+The sheet shows each waiting browser by its browser and system ("Chrome on
+macOS"), its address and how it reached the computer (remote access, local
+network, Tailscale or this computer). Once any phone or browser is paired,
+your other devices show **New device paired** with the same details and
+**Revoke**.
+
 ## Manage addresses
 
 ```sh
@@ -182,7 +188,11 @@ mewla devices list
 mewla devices revoke -id <device-id>
 ```
 
-Revoking removes the device's key and closes its connections. Browsers show as
+Revoking removes the device's key and closes its connections. `mewla devices
+log` (or `-id <device-id>`) shows who asked to pair and from where, who was let
+in, and what each device did: when it connected, from where, and what it used.
+The log is kept after a revoke, in `device-audit.jsonl` in the state
+directory. Browsers show as
 `Mewla Web (...)`. **Remove computer** in a computer's details in the app asks
 that computer to revoke the phone; if it is offline, the phone forgets it but
 the key stays trusted until you revoke it here.

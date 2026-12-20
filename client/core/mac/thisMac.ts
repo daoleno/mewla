@@ -1,4 +1,4 @@
-import type { PairedDevice, RemovedDevice } from "../settings/computer";
+import { pairedFromWords, type PairedDevice, type RemovedDevice } from "../settings/computer";
 import { sessionLabel } from "../settings/sessionActor";
 import type { PairedComputer } from "../computer/computers";
 import { normalizeServerURL, type StoredServer } from "../storedServerContract";
@@ -153,7 +153,7 @@ export function phonesAndBrowsers(devices: readonly PairedDevice[], ownId: strin
         twin,
         by: by ? `Paired by ${by} ${seenWords(device.added_at, now)}`.trim() : "",
         kind: [platform?.word, device.app_version ? `Mewla ${device.app_version}` : ""].filter(Boolean).join(" · "),
-        paired: pairedOn(device),
+        paired: [pairedOn(device), pairedFromWords(device) ? `from ${pairedFromWords(device)}` : ""].filter(Boolean).join(" "),
         earlier: group.slice(1).map((old) => ({ id: old.id, words: [old.app_version ? `Mewla ${old.app_version}` : "", spanWords(old, now)].filter(Boolean).join(" · ") })),
         apart: group.some((one) => apart.has(one.id)),
         recent: seen > 0 && now.getTime() - seen < RECENT_DAYS * 86_400_000,

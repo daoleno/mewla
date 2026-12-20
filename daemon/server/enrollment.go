@@ -3,10 +3,12 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/clientaddr"
 	"github.com/daoleno/mewla/daemon/enrollment"
@@ -47,8 +49,10 @@ func (s *Server) handleEnrollmentRequest(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	from := requestOrigin(r)
 	// Refusals count too: a closed window answers no faster than an open one.
 	if !s.allowEnrollmentRequest(r) {
+		s.enrollments.Refused(enrollment.Ask{IP: from.IP, Via: from.Via, UserAgent: from.UserAgent}, "limited")
 		http.Error(w, "try again later", http.StatusTooManyRequests)
 		return
 	}
@@ -64,7 +68,7 @@ func (s *Server) handleEnrollmentRequest(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "invalid enrollment request", http.StatusBadRequest)
 		return
 	}
-	request, secret, code, err := s.enrollments.Create(raw.DeviceID, raw.DeviceName, raw.Platform, raw.Origin, raw.DevicePublicKey)
+	request, secret, code, err := s.enrollments.Create(enrollment.Ask{DeviceID: raw.DeviceID, DeviceName: raw.DeviceName, Platform: raw.Platform, Origin: raw.Origin, PublicKey: raw.DevicePublicKey, IP: from.IP, Via: from.Via, UserAgent: from.UserAgent})
 	if err != nil {
 		http.Error(w, err.Error(), enrollmentCreateStatus(err))
 		return
@@ -97,9 +101,10 @@ func (s *Server) handleEnrollmentStatus(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	response := map[string]any{"status": request.Status, "expires_at": request.ExpiresAt}
+	// Only the status, and once approved (told once, enrollment.Status) what
+	// the browser needs to reach this computer: its identity and name.
+	response := map[string]any{"status": request.Status}
 	if request.Status == enrollment.Approved {
-		response["device_id"] = request.DeviceID
 		response["daemon_id"] = s.auth.DaemonID()
 		response["daemon_public_key"] = s.auth.PublicKeyHex()
 		// What the browser calls this computer: its own name, as every pairing link gives it, not the page's host.
@@ -195,10 +200,16 @@ func (s *Server) handleEnrollmentApprove(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "enrollment unavailable", http.StatusInternalServerError)
 		return
 	}
-	if _, err := s.auth.EnrollDevice(token.Value, s.auth.DaemonID(), s.auth.PublicKeyHex(), request.DeviceID, request.DeviceName, request.DevicePublicKey); err != nil {
+	device, err := s.auth.EnrollDevice(token.Value, s.auth.DaemonID(), s.auth.PublicKeyHex(), request.DeviceID, request.DeviceName, request.DevicePublicKey)
+	if err != nil {
 		http.Error(w, "enrollment unavailable", http.StatusInternalServerError)
 		return
 	}
+	from := auth.PairedFrom{IP: request.IP, Via: request.Via, UserAgent: request.UserAgent}
+	if err := s.auth.SetPairedFrom(device.ID, from); err != nil {
+		logger.Warn("could not keep where a device paired from", applog.Err(err), slog.String("device", device.ID))
+	}
+	s.DeviceAdded(device, from)
 	s.recordUsage("pair_ok", map[string]string{"transport": "other", "platform": usagePlatform(request.Platform)})
 	s.writeJSONWithAssertion(w, http.StatusOK, "mewla-enrollment-approve", map[string]any{"status": request.Status, "device_id": request.DeviceID, "device_name": request.DeviceName})
 }

@@ -2,7 +2,7 @@ import { describe, expect, open, test } from "nsh/test";
 import { expoTokenService, paired, phoneHost } from "../testing/fixtures";
 
 const APP = "../FakeDaemonApp.tsx";
-const asking = { id: "r1", device_name: "Firefox on Linux", platform: "web", origin: "https://desk.example.ts.net", created_at: "2026-12-20T11:00:00Z", status: "pending" };
+const asking = { id: "r1", device_name: "Firefox on Linux", platform: "web", origin: "https://desk.example.ts.net", created_at: "2026-12-20T11:00:00Z", status: "pending", ip: "203.0.113.9", via: "remote access" };
 const browserHost = { params: { daemon: { brain: {} } }, handlers: { "app.origin": () => "https://desk.example.ts.net", "links.initial": () => null, "secure.get": () => null, "secure.set": () => null, "app.testFrame": () => null } };
 
 // Security report 12-20: a page load anywhere raised "Approve new device" on every paired device, and the right number
@@ -32,8 +32,10 @@ describe("Add a browser", () => {
     await app.press("id:computer-add-browser");
     await app.waitFor("id:add-browser");
     await app.waitFor("id:add-browser-asking", { timeout: 5_000 });
-    expect(app.texts().join(" ")).toContain("Firefox on Linux · desk.example.ts.net");
-    expect(app.texts()).toContain("If you didn't just open Mewla in a new browser, tap Deny.");
+    expect(app.texts()).toContain("Firefox on Linux");
+    expect(app.texts().join(" ")).toContain("203.0.113.9 · remote access · asked");
+    expect(app.texts().join(" ")).toContain("Approving gives it full use of Desk");
+    expect(app.texts().join(" ")).toContain("If you didn't just open Mewla in a new browser, tap Deny.");
     await app.type("id:add-browser-code", "111111");
     await app.press("id:add-browser-approve");
     await app.waitFor("text:That code doesn't match.");
@@ -102,4 +104,56 @@ describe("a browser that isn't paired", () => {
     expect(app.shows("id:join-code")).toBe(false);
     expect(app.requests().filter((r) => r.url.endsWith("/enrollment/request")).length).toBe(1);
   }, 20_000);
+});
+
+describe("a new device was paired", () => {
+  const old = { id: "phone-old", name: "Pixel", added_at: "2026-01-01T00:00:00Z", last_seen_at: "2026-12-20T10:00:00Z" };
+  const stranger = { id: "web-new", name: "Headless Chrome on Linux", added_at: new Date().toISOString(), last_seen_at: new Date().toISOString(), paired_from: { ip: "198.51.100.7", via: "remote access" } };
+
+  test("what was paired before the update is not news; a device paired since is shown with Revoke, in one tap", async () => {
+    let devices: unknown[] = [old];
+    let revoked = "";
+    const app = await open(APP, {
+      width: 390, height: 844, host: phoneHost({ brain: {} }), storage: paired, platform: "android",
+      network: {
+        ...expoTokenService,
+        "GET http://127.0.0.1:1/devices": () => ({ status: 200, body: { devices } }),
+        "DELETE http://127.0.0.1:1/devices": (request: { body?: string | null }) => {
+          revoked = JSON.parse(request.body ?? "{}").device_id;
+          return { status: 200, body: { ok: true } };
+        },
+      } as never,
+    });
+    await app.waitFor("id:home-cat", { timeout: 15_000 });
+    await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/devices")));
+    await app.wait(300);
+    expect(app.shows("id:device-added")).toBe(false);
+    devices = [old, stranger];
+    await app.host.send("app.daemonPush", { type: "device_added", device_id: "web-new" });
+    await app.waitFor("id:device-added");
+    expect(app.texts()).toContain("Headless Chrome on Linux");
+    expect(app.texts().join(" ")).toContain("198.51.100.7 · remote access");
+    await app.press("id:device-added-revoke");
+    await app.waitFor("id:device-added", { state: "gone" });
+    expect(revoked).toBe("web-new");
+  }, 30_000);
+
+  test("It's mine settles it: it is not shown again on the next connect", async () => {
+    let devices: unknown[] = [old];
+    const app = await open(APP, {
+      width: 390, height: 844, host: phoneHost({ brain: {} }), storage: paired, platform: "android",
+      network: { ...expoTokenService, "GET http://127.0.0.1:1/devices": () => ({ status: 200, body: { devices } }) } as never,
+    });
+    await app.waitFor("id:home-cat", { timeout: 15_000 });
+    await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/devices")));
+    await app.wait(300);
+    devices = [old, stranger];
+    await app.host.send("app.daemonPush", { type: "device_added", device_id: "web-new" });
+    await app.waitFor("id:device-added");
+    await app.press("id:device-added-mine");
+    await app.waitFor("id:device-added", { state: "gone" });
+    await app.host.send("app.daemonDrop");
+    await app.wait(3000);
+    expect(app.shows("id:device-added")).toBe(false);
+  }, 30_000);
 });

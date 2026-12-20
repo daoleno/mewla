@@ -16,6 +16,11 @@ on your computer; no Mewla service stores your transcripts.
    six-digit code it shows is typed there. The daemon checks the device's
    signature on every later request.
 
+Every pairing request (let in or refused, with its address and browser), every
+pairing and revoke, and each device's connections and what it used are kept in
+`device-audit.jsonl` in the state directory, after a revoke too (about 8 MB,
+oldest dropped first): `mewla devices log`.
+
 The daemon signs a challenge the app picks for each pairing, device check and
 connection, so a recorded answer proves nothing. A device signature also names
 the host it was made for, checked against TLS the daemon terminates (Mewla
@@ -225,6 +230,7 @@ Under the state directory, `~/.mewla` by default:
 | --- | --- |
 | `identity.json` | The daemon's private key |
 | `trusted-devices.json` | Paired devices' public keys |
+| `device-audit.jsonl` | Pairing requests, pairings, revokes and each device's connections, with addresses and browsers; kept after a revoke (`mewla devices log`) |
 | `pairing-tokens.json` | Unused pairing codes until they expire |
 | `addresses.json` | Addresses the daemon is reached at |
 | `uploads/` | Files from the app: 2 GiB each, 8 GiB total, deleted after 7 days. Messages can attach only files here |

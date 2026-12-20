@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"github.com/daoleno/mewla/daemon/deviceaudit"
+
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -76,7 +78,20 @@ type TrustedDevice struct {
 	// PairedBy is the Session that paired this device (it minted the pairing
 	// link, or approved the device); zero when the person did.
 	PairedBy actor.Actor `json:"paired_by,omitzero"`
+	// PairedFrom is where the device asked from when it paired (a browser let
+	// in by its code, or one that opened a pairing link).
+	PairedFrom *PairedFrom `json:"paired_from,omitempty"`
 	ClientApp
+}
+
+// PairedFrom is where a device paired from: the client address (through the
+// relay, the one it reported), how it reached this computer ("remote
+// access", "local network", "Tailscale", "this computer") and its
+// User-Agent. The browser's own word, for the person to recognise it by.
+type PairedFrom struct {
+	IP        string `json:"ip,omitempty"`
+	Via       string `json:"via,omitempty"`
+	UserAgent string `json:"user_agent,omitempty"`
 }
 
 // RemovedDevice is a device a Session removed, kept (the last removedKeep) so
@@ -116,6 +131,7 @@ type DeviceInfo struct {
 	AddedAt    time.Time   `json:"added_at"`
 	LastSeenAt time.Time   `json:"last_seen_at"`
 	PairedBy   actor.Actor `json:"paired_by,omitzero"`
+	PairedFrom *PairedFrom `json:"paired_from,omitempty"`
 	ClientApp
 }
 
@@ -296,6 +312,7 @@ func (m *Manager) ListDevices() []DeviceInfo {
 				AddedAt:    device.AddedAt,
 				LastSeenAt: device.LastSeenAt,
 				PairedBy:   device.PairedBy,
+				PairedFrom: device.PairedFrom,
 				ClientApp:  device.ClientApp,
 			})
 		}
@@ -413,10 +430,28 @@ func (m *Manager) RevokeDeviceBy(
 		}
 		return persistence, err
 	}
+	gone := m.devices[normalizedID]
 	m.devices = nextDevices
 	m.mu.Unlock()
 	m.publishRevocation(normalizedID)
+	entry := deviceaudit.Entry{Event: deviceaudit.Revoked, DeviceID: normalizedID, By: by.Label()}
+	if gone != nil {
+		entry.Name = gone.Name
+	}
+	_ = deviceaudit.Append(m.storageDir, entry)
 	return persistence, err
+}
+
+// SetPairedFrom keeps where a just-paired device asked from.
+func (m *Manager) SetPairedFrom(deviceID string, from PairedFrom) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	device, ok := m.devices[strings.TrimSpace(deviceID)]
+	if !ok || device == nil {
+		return ErrUnknownDevice
+	}
+	device.PairedFrom = &from
+	return m.saveDevicesLocked()
 }
 
 func (m *Manager) publishRevocation(deviceID string) {
@@ -618,6 +653,8 @@ func (m *Manager) enroll(token, expectedDaemonID, expectedPublicKeyHex, deviceID
 	if err := m.savePairingsLocked(); err != nil {
 		logger.Warn("cannot keep the spent pairing token for retries", applog.Err(err))
 	}
+
+	_ = deviceaudit.Append(m.storageDir, deviceaudit.Entry{Event: deviceaudit.Paired, DeviceID: deviceID, Name: deviceName, By: pairing.By.Label(), Detail: device.Kind})
 
 	copyDevice := *device
 	return &copyDevice, nil

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/daoleno/mewla/daemon/deviceaudit"
 	"github.com/daoleno/mewla/daemon/enrollment"
 	"github.com/daoleno/mewla/daemon/usage"
 )
@@ -25,7 +26,7 @@ func TestAddABrowserWindowAndTypedCode(t *testing.T) {
 	usageOnByDefault(t)
 	a, priv, phone := sessionFileAuthFixture(t)
 	s := New(a, nil, nil, nil, nil, nil, nil)
-	manager, err := enrollment.New(t.TempDir())
+	manager, err := enrollment.New(a.StorageDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,6 +46,7 @@ func TestAddABrowserWindowAndTypedCode(t *testing.T) {
 		t.Helper()
 		raw, _ := json.Marshal(map[string]any{"device_id": device, "device_name": "Mewla Web", "platform": "web", "origin": srv.URL, "device_public_key": hex.EncodeToString(browserKey)})
 		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/enrollment/request", bytes.NewReader(raw))
+		req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 		return do(t, req)
 	}
 
@@ -94,23 +96,45 @@ func TestAddABrowserWindowAndTypedCode(t *testing.T) {
 	if status, body := signed(http.MethodPost, "/enrollment/approve", map[string]any{"code": code}); status != http.StatusOK || body["device_id"] != "browser-1" {
 		t.Fatalf("approve: %d %v", status, body)
 	}
-	if _, ok := a.Device("browser-1"); !ok {
+	device, ok := a.Device("browser-1")
+	if !ok {
 		t.Fatal("the approved browser is not a paired device")
+	}
+	// Named by its browser, with where it asked from.
+	if device.Name != "Chrome on macOS" || device.PairedFrom == nil || device.PairedFrom.IP != "127.0.0.1" || device.PairedFrom.Via != "this computer" || device.PairedFrom.UserAgent == "" {
+		t.Fatalf("paired device %q from %+v", device.Name, device.PairedFrom)
+	}
+	// Revoked, its record stays in the audit, with the refused scanner.
+	if _, err := a.RevokeDevice("browser-1"); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := deviceaudit.Read(a.StorageDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []string
+	for _, entry := range entries {
+		if entry.DeviceID == "browser-1" || entry.DeviceID == "scanner" {
+			events = append(events, entry.Event)
+		}
+	}
+	if got := strings.Join(events, " "); got != "pair_refused pair_asked pair_approved paired revoked" {
+		t.Fatalf("audit of the browser and the scanner: %s", got)
 	}
 	// One browser a window: it is closed again.
 	if status, _ := ask("browser-2"); status != http.StatusForbidden {
 		t.Fatalf("ask after the approval: %d, want 403", status)
 	}
-	ok := 0
+	pairOK := 0
 	for _, batch := range usage.Queued(a.StorageDir()) {
 		for _, event := range batch.Events {
 			if event.Name == "pair_ok" {
-				ok++
+				pairOK++
 			}
 		}
 	}
-	if ok != 1 {
-		t.Fatalf("pair_ok counted %d times", ok)
+	if pairOK != 1 {
+		t.Fatalf("pair_ok counted %d times", pairOK)
 	}
 }
 

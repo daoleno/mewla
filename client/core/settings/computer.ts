@@ -258,6 +258,13 @@ export interface PairedDevice {
   app_platform?: string;
   /** The Session that paired it; absent when the person did. */
   paired_by?: SessionActor;
+  /** Where it paired from: a browser let in by its code or a pairing link (its own word). */
+  paired_from?: { ip?: string; via?: string; user_agent?: string };
+}
+
+/** "203.0.113.9 · remote access": where a device paired from, as one line; "" when unknown. */
+export function pairedFromWords(device: Pick<PairedDevice, "paired_from">): string {
+  return [device.paired_from?.ip, device.paired_from?.via].filter((part) => part && part.trim()).join(" · ");
 }
 
 /** A device a Session removed, kept so the list can still say who and when. */

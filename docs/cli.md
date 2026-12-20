@@ -30,6 +30,7 @@ daemon use its local control socket, not the network. Most accept `--json`.
 | `mewla devices approve <code>` | Let in the browser that shows this six-digit code |
 | `mewla devices cancel` | Close Add a browser; whoever waits is refused |
 | `mewla devices revoke -id <device-id>` | Revoke a paired device |
+| `mewla devices log [-id <device-id>]` | Who asked to pair, who got in, and what each device did |
 
 See [Connect and pair](connect-and-pair.md).
 

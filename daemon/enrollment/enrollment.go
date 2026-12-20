@@ -28,6 +28,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/deviceaudit"
 )
 
 const (
@@ -55,17 +57,23 @@ const (
 // Request is one browser's ask. Code and secretHash never leave the package
 // except Code to the browser that asked (Create).
 type Request struct {
-	ID              string     `json:"id"`
-	DeviceID        string     `json:"device_id"`
-	DeviceName      string     `json:"device_name"`
-	Platform        string     `json:"platform"`
-	Origin          string     `json:"origin"`
-	DevicePublicKey string     `json:"device_public_key"`
-	CreatedAt       time.Time  `json:"created_at"`
-	ExpiresAt       time.Time  `json:"expires_at"`
-	Status          Status     `json:"status"`
-	DecisionAt      *time.Time `json:"decision_at,omitempty"`
-	ApprovedBy      string     `json:"approved_by,omitempty"`
+	ID              string `json:"id"`
+	DeviceID        string `json:"device_id"`
+	DeviceName      string `json:"device_name"`
+	Platform        string `json:"platform"`
+	Origin          string `json:"origin"`
+	DevicePublicKey string `json:"device_public_key"`
+	// IP, Via and UserAgent say where the ask came from: the client address
+	// (through the relay, the one it reported), how it reached this computer
+	// (enrollment.ViaWords) and the browser's own User-Agent.
+	IP         string     `json:"ip,omitempty"`
+	Via        string     `json:"via,omitempty"`
+	UserAgent  string     `json:"user_agent,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	Status     Status     `json:"status"`
+	DecisionAt *time.Time `json:"decision_at,omitempty"`
+	ApprovedBy string     `json:"approved_by,omitempty"`
 
 	code       string
 	secretHash string
@@ -82,9 +90,18 @@ type Window struct {
 type Manager struct {
 	mu       sync.Mutex
 	now      func() time.Time
+	stateDir string
 	window   *Window
 	wrong    int
 	requests []Request
+	// refusedAt keeps the audit to one refusal a client and reason a minute.
+	refusedAt map[string]time.Time
+}
+
+// Ask is a browser's request as it reached this computer.
+type Ask struct {
+	DeviceID, DeviceName, Platform, Origin, PublicKey string
+	IP, Via, UserAgent                                string
 }
 
 var (
@@ -105,7 +122,7 @@ func New(stateDir string) (*Manager, error) {
 	if err := os.Remove(filepath.Join(stateDir, "pending-enrollments.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	return &Manager{now: time.Now}, nil
+	return &Manager{now: time.Now, stateDir: stateDir, refusedAt: map[string]time.Time{}}, nil
 }
 
 // Open opens "Add a browser" for WindowTTL, or keeps the open one open for
@@ -125,6 +142,7 @@ func (m *Manager) Open(by string) (Window, error) {
 	}
 	m.window.OpenedBy = strings.TrimSpace(by)
 	m.window.ExpiresAt = now.Add(WindowTTL)
+	m.audit(deviceaudit.Entry{At: now, Event: deviceaudit.WindowOpened, By: m.window.OpenedBy, Detail: "until " + m.window.ExpiresAt.Format(time.RFC3339)})
 	for i := range m.requests {
 		if m.requests[i].Status == Pending && m.requests[i].window == m.window.ID {
 			m.requests[i].ExpiresAt = m.window.ExpiresAt
@@ -137,7 +155,7 @@ func (m *Manager) Open(by string) (Window, error) {
 func (m *Manager) Close(by string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.closeLocked(m.now().UTC(), by)
+	m.closeLocked(m.now().UTC(), by, "closed")
 }
 
 // Current is the open window, if any.
@@ -152,35 +170,40 @@ func (m *Manager) Current() (Window, bool) {
 }
 
 // Create records a browser's ask while the window is open and returns the
-// request, its status secret and the code only that browser shows.
-func (m *Manager) Create(deviceID, deviceName, platform, origin, publicKey string) (Request, string, string, error) {
-	deviceID, deviceName, platform, origin = strings.TrimSpace(deviceID), strings.TrimSpace(deviceName), strings.TrimSpace(platform), strings.TrimSpace(origin)
-	publicKey = strings.ToLower(strings.TrimSpace(publicKey))
-	if deviceID == "" || len(deviceID) > 128 || len(deviceName) > 128 || len(platform) > 64 || len(origin) > 512 {
-		return Request{}, "", "", errors.New("invalid enrollment request")
+// request, its status secret and the code only that browser shows. The
+// browser is named by its User-Agent ("Chrome on macOS") when that says
+// anything, not by the name it sent. Every ask is in the audit, refused or not.
+func (m *Manager) Create(ask Ask) (Request, string, string, error) {
+	ask.DeviceID, ask.DeviceName, ask.Platform, ask.Origin = strings.TrimSpace(ask.DeviceID), strings.TrimSpace(ask.DeviceName), strings.TrimSpace(ask.Platform), strings.TrimSpace(ask.Origin)
+	if name := BrowserName(ask.UserAgent); name != "" {
+		ask.DeviceName = name
 	}
-	if key, err := hex.DecodeString(publicKey); err != nil || len(key) != ed25519.PublicKeySize {
-		return Request{}, "", "", errors.New("invalid device public key")
-	}
+	publicKey := strings.ToLower(strings.TrimSpace(ask.PublicKey))
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now().UTC()
 	m.expireLocked(now)
+	if ask.DeviceID == "" || len(ask.DeviceID) > 128 || len(ask.DeviceName) > 128 || len(ask.Platform) > 64 || len(ask.Origin) > 512 {
+		return Request{}, "", "", m.refuseLocked(now, ask, "invalid", errors.New("invalid enrollment request"))
+	}
+	if key, err := hex.DecodeString(publicKey); err != nil || len(key) != ed25519.PublicKeySize {
+		return Request{}, "", "", m.refuseLocked(now, ask, "invalid", errors.New("invalid device public key"))
+	}
 	if m.window == nil {
-		return Request{}, "", "", ErrClosed
+		return Request{}, "", "", m.refuseLocked(now, ask, "closed", ErrClosed)
 	}
 	waiting := 0
 	for _, item := range m.requests {
 		if item.Status != Pending {
 			continue
 		}
-		if item.DeviceID == deviceID {
-			return Request{}, "", "", errors.New("enrollment already pending")
+		if item.DeviceID == ask.DeviceID {
+			return Request{}, "", "", m.refuseLocked(now, ask, "busy", errors.New("enrollment already pending"))
 		}
 		waiting++
 	}
 	if waiting >= MaxPending {
-		return Request{}, "", "", ErrTooManyPending
+		return Request{}, "", "", m.refuseLocked(now, ask, "busy", ErrTooManyPending)
 	}
 	id, err := randomHex(16)
 	if err != nil {
@@ -194,9 +217,32 @@ func (m *Manager) Create(deviceID, deviceName, platform, origin, publicKey strin
 	if err != nil {
 		return Request{}, "", "", err
 	}
-	request := Request{ID: id, DeviceID: deviceID, DeviceName: deviceName, Platform: platform, Origin: origin, DevicePublicKey: publicKey, CreatedAt: now, ExpiresAt: m.window.ExpiresAt, Status: Pending, code: code, secretHash: hash(secret), window: m.window.ID}
+	request := Request{ID: id, DeviceID: ask.DeviceID, DeviceName: ask.DeviceName, Platform: ask.Platform, Origin: ask.Origin, DevicePublicKey: publicKey, IP: ask.IP, Via: ask.Via, UserAgent: clip(ask.UserAgent, 512), CreatedAt: now, ExpiresAt: m.window.ExpiresAt, Status: Pending, code: code, secretHash: hash(secret), window: m.window.ID}
 	m.requests = append(m.requests, request)
+	m.audit(entryFor(request, now, deviceaudit.PairAsked, "", ""))
 	return request, hex.EncodeToString(secret), code, nil
+}
+
+// Refused is an ask turned away before it reached Create (the rate limit).
+func (m *Manager) Refused(ask Ask, why string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_ = m.refuseLocked(m.now().UTC(), ask, why, nil)
+}
+
+// refuseLocked audits a refused ask, one a client and reason a minute.
+func (m *Manager) refuseLocked(now time.Time, ask Ask, why string, err error) error {
+	key := ask.IP + "|" + why
+	if last, ok := m.refusedAt[key]; !ok || now.Sub(last) >= time.Minute {
+		m.refusedAt[key] = now
+		m.audit(deviceaudit.Entry{At: now, Event: deviceaudit.PairRefused, DeviceID: clip(ask.DeviceID, 128), Name: firstNonEmpty(BrowserName(ask.UserAgent), ask.DeviceName), IP: ask.IP, Via: ask.Via, UserAgent: ask.UserAgent, Origin: ask.Origin, Detail: why})
+	}
+	for k, at := range m.refusedAt {
+		if now.Sub(at) >= time.Minute {
+			delete(m.refusedAt, k)
+		}
+	}
+	return err
 }
 
 // Pending lists the browsers waiting in the open window, oldest first. It
@@ -220,8 +266,13 @@ func (m *Manager) Status(id, secret string) (Request, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.expireLocked(m.now().UTC())
-	for _, request := range m.requests {
+	for i, request := range m.requests {
 		if request.ID == strings.TrimSpace(id) && equalHash(request.secretHash, secret) {
+			// An approval is told once: the browser saves the computer then,
+			// and nobody holding the secret can read it again.
+			if request.Status == Approved {
+				m.requests = append(m.requests[:i], m.requests[i+1:]...)
+			}
 			return request, true
 		}
 	}
@@ -248,8 +299,9 @@ func (m *Manager) Approve(code, approver string) (Request, error) {
 	}
 	if match < 0 {
 		m.wrong++
+		m.audit(deviceaudit.Entry{At: now, Event: deviceaudit.PairWrongCode, By: strings.TrimSpace(approver)})
 		if m.wrong >= MaxWrongCodes {
-			m.closeLocked(now, approver)
+			m.closeLocked(now, approver, "too many wrong codes")
 			return Request{}, ErrTooManyTries
 		}
 		return Request{}, ErrWrongCode
@@ -258,7 +310,8 @@ func (m *Manager) Approve(code, approver string) (Request, error) {
 	m.requests[match].ApprovedBy = strings.TrimSpace(approver)
 	m.requests[match].DecisionAt = &now
 	approved := m.requests[match]
-	m.closeLocked(now, approver)
+	m.audit(entryFor(approved, now, deviceaudit.PairApproved, approved.ApprovedBy, ""))
+	m.closeLocked(now, approver, "a browser was let in")
 	return approved, nil
 }
 
@@ -274,13 +327,17 @@ func NormalizeCode(value string) string {
 }
 
 // closeLocked closes the window and refuses who still waits in it.
-func (m *Manager) closeLocked(now time.Time, by string) {
+func (m *Manager) closeLocked(now time.Time, by, why string) {
 	for i := range m.requests {
 		if m.requests[i].Status == Pending {
 			m.requests[i].Status = Denied
 			m.requests[i].ApprovedBy = strings.TrimSpace(by)
 			m.requests[i].DecisionAt = &now
+			m.audit(entryFor(m.requests[i], now, deviceaudit.PairDenied, strings.TrimSpace(by), why))
 		}
+	}
+	if m.window != nil {
+		m.audit(deviceaudit.Entry{At: now, Event: deviceaudit.WindowClosed, By: strings.TrimSpace(by), Detail: why})
 	}
 	m.window = nil
 	m.wrong = 0
@@ -290,6 +347,7 @@ func (m *Manager) closeLocked(now time.Time, by string) {
 // drops decided requests after keepDecided.
 func (m *Manager) expireLocked(now time.Time) {
 	if m.window != nil && !now.Before(m.window.ExpiresAt) {
+		m.audit(deviceaudit.Entry{At: m.window.ExpiresAt, Event: deviceaudit.WindowClosed, Detail: "expired"})
 		m.window = nil
 		m.wrong = 0
 	}
@@ -302,6 +360,7 @@ func (m *Manager) expireLocked(now time.Time) {
 				at = now
 			}
 			request.DecisionAt = &at
+			m.audit(entryFor(request, at, deviceaudit.PairDenied, "", "expired"))
 		}
 		if request.Status != Pending && request.DecisionAt != nil && !now.Before(request.DecisionAt.Add(keepDecided)) {
 			continue
@@ -349,4 +408,30 @@ func equalHash(stored, secret string) bool {
 		return false
 	}
 	return subtle.ConstantTimeCompare([]byte(hash(raw)), []byte(stored)) == 1
+}
+
+func entryFor(request Request, at time.Time, event, by, detail string) deviceaudit.Entry {
+	return deviceaudit.Entry{At: at, Event: event, DeviceID: request.DeviceID, Name: request.DeviceName, IP: request.IP, Via: request.Via, UserAgent: request.UserAgent, Origin: request.Origin, By: by, Detail: detail}
+}
+
+func (m *Manager) audit(entry deviceaudit.Entry) {
+	if m.stateDir != "" {
+		_ = deviceaudit.Append(m.stateDir, entry)
+	}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func clip(value string, n int) string {
+	if len(value) <= n {
+		return value
+	}
+	return strings.ToValidUTF8(value[:n], "")
 }
