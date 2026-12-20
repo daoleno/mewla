@@ -470,6 +470,9 @@ func TestASittingCutShortByARestartRunsAgainThatNight(t *testing.T) {
 	if posts := f.myPosts(t); len(posts) != 0 || model.count(&model.ideaAsks) != 1 {
 		t.Fatalf("posts = %+v, ideas = %d", posts, model.ideaAsks)
 	}
+	if log := f.log(t); len(log) != 1 || log[0].Outcome != friends.AutoFailed || !strings.Contains(log[0].Why, "context canceled; the daemon stopped, so it sits again") {
+		t.Fatalf("log = %+v", log)
+	}
 	// Back up later that night: it sits again and posts.
 	f.auto.Critic = model.ask
 	f.advance(30 * time.Minute)

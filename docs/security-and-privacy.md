@@ -416,7 +416,8 @@ removed.
   file** (beat, voice, series) `~/.mewla/friends/creator.md`, which it revises
   weekly from likes, comments and follow counts on its posts (never the text
   of comments); the privacy check ignores both. Steer them through Brain;
-  `mewla friends log` shows each sitting.
+  `mewla friends log` shows each sitting, what became of every piece and why,
+  and a sitting that failed.
 - **Public projects:** all projects are private until
   `mewla friends public add <name>`; people, hosts, paths and keys stay
   blocked.

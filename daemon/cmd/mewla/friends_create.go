@@ -101,11 +101,12 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 	keep := fs.Int("keep", 0, "stop once this many pieces were kept (0: run every sitting)")
 	model := fs.String("model", "", "Claude model for thinking and making (default: routing.md, else sonnet)")
 	promptFile := fs.String("prompt", "", "guidance to use instead of prompt.md (to try a change before making it)")
+	voiceFile := fs.String("voice", "", "a file of the person's latest messages, one per line, for the language pieces are written in (the daemon reads them from recent Work)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if !*dryRun || *out == "" {
-		return errors.New("usage: mewla friends create -dry-run -out <dir> [-works <file>] [-sittings n] [-keep n]; the daemon makes and posts pieces on its own")
+		return errors.New("usage: mewla friends create -dry-run -out <dir> [-works <file>] [-voice <file>] [-sittings n] [-keep n]; the daemon makes and posts pieces on its own")
 	}
 	dir, err := auth.ResolveStorageDir(*stateDir)
 	if err != nil {
@@ -158,6 +159,18 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 		}
 		guidance = string(raw)
 	}
+	var voice []string
+	if *voiceFile != "" {
+		raw, err := os.ReadFile(*voiceFile)
+		if err != nil {
+			return err
+		}
+		for _, line := range strings.Split(string(raw), "\n") {
+			if line = strings.TrimSpace(line); line != "" {
+				voice = append(voice, line)
+			}
+		}
+	}
 	identityPath := filepath.Join(*out, "creator.md")
 	identity := ""
 	if raw, err := os.ReadFile(identityPath); err == nil {
@@ -189,11 +202,14 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 		started := time.Now()
 		in := friends.StudioInput{
 			Guidance: guidance, Identity: identity, Past: append(append([]friends.PastPost{}, made...), past...),
-			Followers: followers, Works: works,
+			Followers: followers, Works: works, Voice: voice,
 		}
 		session, err := studio.Create(ctx, in, filepath.Join(*out, name))
 		if err != nil {
-			fmt.Fprintf(stderr, "%s: %v\n", name, err)
+			fmt.Fprintf(stderr, "%s: failed: %v\n", name, err)
+			for i, note := range session.Notes() {
+				fmt.Fprintf(stderr, "    %d. %s\n", i+1, pieceLine(note))
+			}
 			continue
 		}
 		if session.IdentitySeeded || session.IdentityRevised {
@@ -213,6 +229,15 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 			_ = os.WriteFile(historyPath, raw, 0o600)
 		}
 		fmt.Fprintf(stdout, "%s: %s — %s\n", name, session.Outcome, session.Why)
+		if ok {
+			fmt.Fprintf(stdout, "    %q\n", piece.Text)
+			if sources := piece.Sources(); len(sources) > 0 {
+				fmt.Fprintf(stdout, "    sources: %s\n", strings.Join(sources, " · "))
+			}
+		}
+		for i, note := range session.Notes() {
+			fmt.Fprintf(stdout, "    %d. %s\n", i+1, pieceLine(note))
+		}
 		if *keep > 0 && kept >= *keep {
 			break
 		}

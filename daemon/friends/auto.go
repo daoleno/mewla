@@ -24,6 +24,8 @@ const (
 	AutoQueued  = "queued"
 	// AutoSkipped: made to post, but pacing or a lost file let it go.
 	AutoSkipped = "skipped"
+	// AutoFailed: a sitting that a step did not answer for.
+	AutoFailed = "failed"
 )
 
 const (
@@ -62,6 +64,8 @@ type AutoEntry struct {
 	// Sources are where the fact check confirmed the post's facts; they stay
 	// here and never go out with the post.
 	Sources []string `json:"sources,omitempty"`
+	// Pieces are what became of every piece the sitting made.
+	Pieces []PieceNote `json:"pieces,omitempty"`
 	// DeletedAt is when the person deleted this auto post.
 	DeletedAt *time.Time `json:"deleted_at,omitempty"`
 }

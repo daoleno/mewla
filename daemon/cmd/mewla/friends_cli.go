@@ -32,7 +32,7 @@ const friendsUsage = `Usage: mewla friends <command>
   creator set -file <file|->            steer it (the agent keeps revising it from its audience)
   creator reset                         the agent writes a new one at its next sitting
   log [-json] [-n <count>]              what each sitting made, and what became of it
-  create -dry-run -out <dir> [-works <file>] [-prompt <file>] [-sittings n] [-keep n]
+  create -dry-run -out <dir> [-works <file>] [-voice <file>] [-prompt <file>] [-sittings n] [-keep n]
                                         try the creator: make pieces into <dir>, post nothing
   public list [-json]                   projects the owner declared public (Mewla itself always is)
   public add <name>                     a post may name this project and show its screens, design and video
@@ -424,6 +424,9 @@ func friendsLog(args []string, stdout, stderr io.Writer) error {
 		if len(entry.Sources) > 0 {
 			fmt.Fprintf(stdout, "\n    sources: %s", strings.Join(entry.Sources, " · "))
 		}
+		for i, piece := range entry.Pieces {
+			fmt.Fprintf(stdout, "\n    %d. %s", i+1, pieceLine(piece))
+		}
 		fmt.Fprintln(stdout)
 	}
 	return nil
@@ -515,4 +518,23 @@ func friendsDeletePost(args []string, stdout, stderr io.Writer) error {
 	_, _, _ = friends.NewStore(local.StateDir).NoteDeleted(fs.Arg(0))
 	fmt.Fprintln(stdout, "Deleted.")
 	return nil
+}
+
+// pieceLine is one piece of a sitting in the log: its kind, what became of
+// it and why.
+func pieceLine(piece friends.PieceNote) string {
+	line := piece.Fate
+	if piece.Format != "" {
+		line = "[" + piece.Format + "] " + line
+	}
+	if piece.Stop > 0 || piece.Good > 0 {
+		line += fmt.Sprintf(" %d/%d", piece.Stop, piece.Good)
+	}
+	if piece.Why != "" {
+		line += ": " + piece.Why
+	}
+	if piece.Idea != "" {
+		line += fmt.Sprintf(" (idea: %s)", piece.Idea)
+	}
+	return line
 }

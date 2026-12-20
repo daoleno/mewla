@@ -505,3 +505,71 @@ func TestCreatorCannotCorrectAWrongFactInADrawing(t *testing.T) {
 		t.Fatalf("the fact check did not see the drawing: %v", saw)
 	}
 }
+
+func TestTheLogSaysWhyEachPieceWasNotKept(t *testing.T) {
+	f, model := newCreatorFixture(t, true)
+	long := strings.Repeat("长", 501)
+	model.pieces = func(string) string {
+		return `{"pieces":[{"idea":1,"format":"observation","series":"","text":"` + long + `","svg":""},{"idea":2,"format":"drawing","series":"Maps","text":"Drew a river that could not decide.","svg":"<svg xmlns=\"http://www.w3.org/2000/svg\"><image href=\"http://example.com/a.png\"/></svg>"}]}`
+	}
+	model.critic = func(string, []string) string {
+		return `{"pieces":[]}`
+	}
+	f.pass(t)
+	log := f.log(t)
+	if len(log) != 1 || log[0].Outcome != friends.AutoNothing || !strings.Contains(log[0].Why, "2 could not be made") {
+		t.Fatalf("log = %+v", log)
+	}
+	pieces := log[0].Pieces
+	if len(pieces) != 2 || pieces[0].Fate != friends.FateBroken || !strings.Contains(pieces[0].Why, "longer than 500 characters") ||
+		pieces[1].Fate != friends.FateBroken || !strings.Contains(pieces[1].Why, "loads something from outside") || pieces[1].Format != "drawing" {
+		t.Fatalf("pieces = %+v", pieces)
+	}
+	if !strings.Contains(pieces[0].Idea, "Street names") {
+		t.Fatalf("the note does not say which idea: %+v", pieces[0])
+	}
+}
+
+func TestASittingThatFailsSaysSoInTheLog(t *testing.T) {
+	f, model := newCreatorFixture(t, true)
+	f.auto.Critic = func(context.Context, string, string, string, []string) (json.RawMessage, error) {
+		return nil, errors.New("exited: signal: killed")
+	}
+	f.pass(t)
+	log := f.log(t)
+	if len(log) != 1 || log[0].Outcome != friends.AutoFailed || !strings.Contains(log[0].Why, "the critic did not answer: exited: signal: killed") {
+		t.Fatalf("log = %+v", log)
+	}
+	if len(log[0].Pieces) != 2 || log[0].Pieces[0].Fate != "not judged" {
+		t.Fatalf("the failed sitting does not show what it made: %+v", log[0].Pieces)
+	}
+	// It waits for the next night like before, and logs nothing more.
+	f.auto.Critic = model.ask
+	f.advance(30 * time.Minute)
+	f.pass(t)
+	if got := len(f.log(t)); got != 1 || model.count(&model.ideaAsks) != 1 {
+		t.Fatalf("log = %d entries, idea asks = %d", got, model.ideaAsks)
+	}
+}
+
+func TestADrawingCutShortByAStoppingDaemonIsNotABrokenPiece(t *testing.T) {
+	model := &studioModel{}
+	model.pieces = func(string) string {
+		return `{"pieces":[{"idea":1,"format":"drawing","series":"","text":"A river that could not decide.","svg":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"/>"}]}`
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	studio := &friends.Studio{
+		Think: model.ask, MediaAllowed: true,
+		Prepare: func(ctx context.Context, _ []string, _ string) ([]friends.MediaFile, error) {
+			stop() // the daemon stops while rsvg-convert draws
+			return nil, fmt.Errorf("piece-1.svg could not be drawn: %w", ctx.Err())
+		},
+	}
+	session, err := studio.Create(ctx, friends.StudioInput{Guidance: "g", Identity: "## Beat\nmaps"}, t.TempDir())
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, session = %+v", err, session)
+	}
+	if len(session.Pieces) != 1 || session.Pieces[0].Fate == friends.FateBroken || model.count(&model.critics) != 0 {
+		t.Fatalf("pieces = %+v, critics = %d", session.Pieces, model.critics)
+	}
+}

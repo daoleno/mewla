@@ -89,7 +89,15 @@ func (a *Auto) createPass(ctx context.Context, store *Store, state State, ledger
 
 // sit runs one sitting and records what became of it. An error is a step
 // that did not answer; the sitting is then tried again after autoRetryAfter.
-func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Client, me Me, ledger *autoLedger, now time.Time) error {
+func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Client, me Me, ledger *autoLedger, now time.Time) (err error) {
+	// A sitting that fails says so in the log, with what it made so far, so
+	// a night with no post is never a silent one.
+	var failed AutoEntry
+	defer func() {
+		if err != nil {
+			ledger.noteFailure(now, failed, err)
+		}
+	}()
 	if !me.AutoPost {
 		// The person reads every piece first: no sitting while drafts wait.
 		if drafts, err := store.Drafts(); err != nil || len(drafts) >= MaxPendingDrafts {
@@ -151,14 +159,16 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 	}
 	if err != nil {
 		_ = os.RemoveAll(dir)
+		failed = AutoEntry{WorkID: "piece:" + id, Pieces: session.Notes()}
 		if ctx.Err() != nil && interrupted < creatorInterrupted {
 			// The daemon stopped mid-sitting: nothing was decided, so it
 			// sits again once it is back, a bounded number of times.
 			ledger.LastSittingAt, ledger.Interrupted = previous, interrupted+1
+			failed.Why = "; the daemon stopped, so it sits again once it is back"
 		}
 		return err
 	}
-	entry := AutoEntry{At: now, WorkID: "piece:" + id, Outcome: session.Outcome, Why: session.Why}
+	entry := AutoEntry{At: now, WorkID: "piece:" + id, Outcome: session.Outcome, Why: session.Why, Pieces: session.Notes()}
 	piece, kept := session.KeptPiece()
 	if kept {
 		entry.Title, entry.Text, entry.Media = clipText(piece.Idea, 120), piece.Text, len(piece.Media)
@@ -188,6 +198,18 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 		a.Told(entry)
 	}
 	return nil
+}
+
+// noteFailure logs a sitting that failed. A step before the sitting proper
+// (reading the audience, say) is tried again in a few minutes, so the same
+// failure is logged once, not on every try.
+func (l *autoLedger) noteFailure(now time.Time, entry AutoEntry, err error) {
+	entry.At, entry.Outcome = now, AutoFailed
+	entry.Why = clipText(err.Error(), 300) + entry.Why
+	if n := len(l.Log); entry.WorkID == "" && n > 0 && l.Log[n-1].Outcome == AutoFailed && l.Log[n-1].WorkID == "" && l.Log[n-1].Why == entry.Why {
+		return
+	}
+	l.Log = append(l.Log, entry)
 }
 
 // recentWorks keeps the newest finished Works, at most limit.

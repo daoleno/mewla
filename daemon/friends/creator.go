@@ -143,6 +143,36 @@ type Session struct {
 	Why     string `json:"why"`
 }
 
+// PieceNote is what became of one piece a sitting made, as the log keeps it:
+// enough to see why a night posted nothing.
+type PieceNote struct {
+	Format string `json:"format,omitempty"`
+	// Idea is the start of the idea the piece was made from.
+	Idea string `json:"idea,omitempty"`
+	Fate string `json:"fate"`
+	// Stop and Good are the critic's scores, zero when it never scored it.
+	Stop int `json:"stop,omitempty"`
+	Good int `json:"good,omitempty"`
+	// Why is the critique or what stopped the piece from being made.
+	Why string `json:"why,omitempty"`
+}
+
+// Notes are what became of each piece, for the log.
+func (s Session) Notes() []PieceNote {
+	notes := make([]PieceNote, 0, len(s.Pieces))
+	for _, piece := range s.Pieces {
+		fate := piece.Fate
+		if fate == "" {
+			fate = "not judged"
+		}
+		notes = append(notes, PieceNote{
+			Format: clipText(piece.Format, 40), Idea: clipText(piece.Idea, 80), Fate: fate,
+			Stop: piece.Stop, Good: piece.Good, Why: clipText(piece.Critique, 240),
+		})
+	}
+	return notes
+}
+
 // KeptPiece is the piece the session kept, if any.
 func (s Session) KeptPiece() (Piece, bool) {
 	if s.Kept < 0 || s.Kept >= len(s.Pieces) {
@@ -516,6 +546,9 @@ func (s *Studio) checkFacts(ctx context.Context, in StudioInput, piece *Piece, s
 	b.WriteString("<<<POST\n" + piece.Text + "\nPOST>>>\n")
 	if len(piece.Media) > 0 {
 		files, err := s.prepare()(ctx, piece.Media, scratch)
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
 		if err != nil {
 			piece.Fate = FateBroken
 			piece.Critique = strings.TrimSpace(piece.Critique + " (the drawing did not render: " + clipText(err.Error(), 120) + ")")
@@ -801,6 +834,11 @@ func (s *Studio) critique(ctx context.Context, in StudioInput, pieces []Piece, d
 		var pictures []string
 		if len(piece.Media) > 0 {
 			files, err := s.prepare()(ctx, piece.Media, filepath.Join(dir, fmt.Sprintf("render-%d", i+1)))
+			if ctx.Err() != nil {
+				// A sitting cut short is not a broken drawing: the
+				// sitting fails, so a stopping daemon sits again.
+				return ctx.Err()
+			}
 			if err != nil {
 				piece.Fate, piece.Critique = FateBroken, "the drawing did not render: "+clipText(err.Error(), 120)
 				continue
