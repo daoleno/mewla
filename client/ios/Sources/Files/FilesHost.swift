@@ -38,6 +38,8 @@ final class FilesHost: NSObject, UIDocumentPickerDelegate {
     app.handle("files.canSaveImage") { _, reply in reply.resolve(true) }
     app.handle("files.saveImage") { data, reply in Self.saveImage(data, reply) }
     app.handle("files.shareImage") { [self] data, reply in shareImage(data, reply) }
+    // A line of text (the address a new browser opens) in the share sheet: `files.shareText {text}`.
+    app.handle("files.shareText") { [self] data, reply in shareText(data, reply) }
     app.register(component: "mewla.pdf") { PdfComponent($0) }
   }
 
@@ -67,6 +69,18 @@ final class FilesHost: NSObject, UIDocumentPickerDelegate {
         }
       }
     }
+  }
+
+  private func shareText(_ data: Any?, _ reply: NshHostReply) {
+    let text = Self.string(data, "text")
+    guard !text.isEmpty, text.count <= 2048, var top = app.window?.rootViewController else { return reply.reject("Could not open the share sheet.") }
+    while let next = top.presentedViewController { top = next }
+    let sheet = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+    sheet.popoverPresentationController?.sourceView = top.view
+    sheet.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
+    sheet.popoverPresentationController?.permittedArrowDirections = []
+    top.present(sheet, animated: true)
+    reply.resolve(true)
   }
 
   // MARK: Thumbnails

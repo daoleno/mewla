@@ -98,6 +98,17 @@ class FilesHost(private val activity: ComponentActivity, private val nsh: NshVie
         }
       }
     }
+    // A line of text (the address a new browser opens) in the system share sheet: `files.shareText {text}`.
+    nsh.handle("files.shareText") { data, reply ->
+      val text = (field(data, "text") as? String)?.takeIf { it.isNotBlank() && it.length <= 2048 } ?: return@handle reply.reject("Nothing to share.")
+      try {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        activity.startActivity(Intent.createChooser(send, null))
+        reply.resolve(true)
+      } catch (error: Exception) {
+        reply.reject("Could not open the share sheet.")
+      }
+    }
     nsh.handle("files.pick") { data, reply ->
       val maxCount = (field(data, "maxCount") as? Number)?.toInt() ?: 0
       if (maxCount !in 1..8) return@handle reply.reject("Choose between one and eight files.")

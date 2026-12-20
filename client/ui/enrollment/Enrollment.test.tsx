@@ -34,8 +34,14 @@ describe("Add a browser", () => {
     await app.waitFor("id:add-browser-asking", { timeout: 5_000 });
     expect(app.texts()).toContain("Firefox on Linux");
     expect(app.texts().join(" ")).toContain("203.0.113.9 · remote access · asked");
-    expect(app.texts().join(" ")).toContain("Approving gives it full use of Desk");
-    expect(app.texts().join(" ")).toContain("If you didn't just open Mewla in a new browser, tap Deny.");
+    expect(app.texts().join(" ")).toContain("Approving gives it full use of Desk.");
+    // The address is a link with copy beside it (phones and the Mac share it; a browser tab has no share sheet); the field's hint is not a code.
+    expect(app.texts()).toContain("http://127.0.0.1:1");
+    expect(app.shows("id:add-browser-open")).toBe(true);
+    expect(app.shows("id:add-browser-share")).toBe(true);
+    expect(app.texts().join(" ")).not.toContain("123 456");
+    await app.press("id:add-browser-copy");
+    await app.waitFor("label:Copied");
     await app.type("id:add-browser-code", "111111");
     await app.press("id:add-browser-approve");
     await app.waitFor("text:That code doesn't match.");

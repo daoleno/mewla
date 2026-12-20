@@ -2,6 +2,8 @@ import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { AppSheet } from "../shell/AppSheet";
 import { Field } from "../kit/kit";
+import { Icon } from "../kit/Icon";
+import { canShareAddress, copyAddress, openAddress, shareAddress } from "./address";
 import { approveEnrollment, readEnrollmentWindow, setEnrollmentWindow, type EnrollmentWindow } from "../../core/enrollment";
 import { formatTime } from "../../core/more/dates";
 import type { StoredServer } from "../../core/storedServerContract";
@@ -109,6 +111,19 @@ export function AddBrowser() {
     addBrowserOpen.set(false);
   };
 
+  // The address copied: the copy icon is a check for a moment.
+  const copied = signal(false);
+  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(copiedTimer));
+  const copy = async () => {
+    if (!(await copyAddress(address()))) return;
+    copied.set(true);
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => copied.set(false), 1600);
+  };
+  const share = async () => {
+    if (!(await shareAddress(address()))) await copy();
+  };
   const closed = () => window() !== null && !window()!.open && !added();
   const address = () => pageAddress(current());
 
@@ -117,7 +132,22 @@ export function AddBrowser() {
       <View testID="add-browser" class="gap-4 pb-8">
         <Text class="text-title font-semibold">Add a browser</Text>
         <If when={added()} else={<>
-          <Text testID="add-browser-where" class="text-body">{address() ? `In the new browser, open ${address()} and tap Pair this browser.` : "In the new browser, open this computer's address and tap Pair this browser."}</Text>
+          <If when={address()}>
+            <View testID="add-browser-link" class="flex-row items-center gap-3">
+              <View testID="add-browser-open" accessible role="link" accessibilityLabel={`Open ${address()}`} accessibilityHint="Opens it in this device's browser. Long press copies it." onPress={() => openAddress(address())} onLongPress={() => void copy()}
+                class="min-w-0 flex-1 active:opacity-70">
+                <Text class="text-body text-primary underline line-clamp-1">{address()}</Text>
+              </View>
+              <Button testID="add-browser-copy" accessibilityLabel={copied() ? "Copied" : `Copy ${address()}`} hitSlop={8} onPress={() => void copy()} class="size-9 items-center justify-center rounded-full active:opacity-70">
+                <Icon name={copied() ? "check" : "copy"} size={20} tone="soft" />
+              </Button>
+              <If when={canShareAddress()}>
+                <Button testID="add-browser-share" accessibilityLabel={`Share ${address()}`} hitSlop={8} onPress={() => void share()} class="size-9 items-center justify-center rounded-full active:opacity-70">
+                  <Icon name="share" size={20} tone="soft" />
+                </Button>
+              </If>
+            </View>
+          </If>
           <If when={window()?.requests.length} else={<Text class="text-sub text-muted-foreground">{closed() ? "Closed." : "Waiting for a browser…"}</Text>}>
             <View testID="add-browser-asking" class="gap-1 rounded-xl border border-border bg-card px-3 py-2.5">
               {(window()?.requests ?? []).map((request) => (
@@ -129,7 +159,7 @@ export function AddBrowser() {
             </View>
           </If>
           <View class="rounded-xl border border-border bg-card">
-            <Field testID="add-browser-code" label="Code shown in the browser" accessibilityLabel="Browser code" value={code()} placeholder="123 456" keyboardType="number-pad" fixed autoFocus disabled={busy() || closed()}
+            <Field testID="add-browser-code" accessibilityLabel="Browser code" value={code()} placeholder="6-digit code" keyboardType="number-pad" fixed autoFocus disabled={busy() || closed()}
               onChange={(value) => code.set(value.replace(/[^\d ]/g, "").slice(0, 7))} onSubmit={() => void approve()} />
           </View>
           <If when={problem()}><Text testID="add-browser-problem" class="text-sub text-destructive">{problem()}</Text></If>
@@ -141,7 +171,7 @@ export function AddBrowser() {
               <Text class="text-body font-semibold text-primary-foreground">Open again</Text>
             </Button>
           </If>
-          <Text class="text-sub text-muted-foreground">{`Approving gives it full use of ${current()?.name || "this computer"}: Sessions, terminal and files. If you didn't just open Mewla in a new browser, tap Deny.`}</Text>
+          <If when={window()?.requests.length}><Text class="text-sub text-muted-foreground">{`Approving gives it full use of ${current()?.name || "this computer"}.`}</Text></If>
           <Button testID="add-browser-deny" disabled={busy()} onPress={deny} class="items-center rounded-full border border-border py-3 active:bg-accent">
             <Text class="text-body font-semibold text-destructive">Deny</Text>
           </Button>

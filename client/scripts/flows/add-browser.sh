@@ -2,7 +2,7 @@
 # Add a browser (security report 12-20). While it is closed a browser's ask is refused. The cat's page › Add a browser
 # opens the computer's window; a browser asks (curl speaks for it, as Chrome on macOS: the same requests the page
 # sends) and gets a code; the phone shows who asks, never the code; the code typed on the phone (Enter) lets the browser
-# in, and the window is closed again. SHOTS=DIR keeps a screenshot of each step.
+# in, and the window is closed again. The address on the sheet copies and opens the share sheet. SHOTS=DIR keeps a screenshot of each step.
 # lane-only
 set -euo pipefail
 base="http://127.0.0.1:${DAEMON_PORT:-9951}"
@@ -36,6 +36,17 @@ status=$(ask)
 "$PHONE" tap-scroll '^Add a browser$' > /dev/null
 need 'Waiting for a browser'
 shot 1-open
+# The address is a link with copy and share beside it, and the code field's hint is not a code.
+need 'Open http'
+"$PHONE" dump | grep -qF '123 456' && { echo "add-browser: the code field still hints 123 456" >&2; exit 1; }
+"$PHONE" tap '^Copy http' > /dev/null
+need 'Copied'
+shot 1b-copied
+"$PHONE" tap '^Share http' > /dev/null
+need 'intentresolver|chooser|android:id/resolver' 10
+shot 1c-share
+adb shell input keyevent KEYCODE_BACK
+need 'Waiting for a browser'
 
 status=$(ask)
 [[ "$status" == 201 ]] || { echo "add-browser: an ask while open answered $status, want 201" >&2; exit 1; }

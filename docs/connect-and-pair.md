@@ -163,6 +163,9 @@ closed the computer takes no request at all: a stranger who finds the address
 raises nothing on your devices. `mewla devices pending` lists who waits, never
 their code.
 
+The address on the sheet is a link: tap it to open it here, long press or the
+copy icon to copy it, the share icon to send it to the other device.
+
 The sheet shows each waiting browser by its browser and system ("Chrome on
 macOS"), its address and how it reached the computer (remote access, local
 network, Tailscale or this computer). Once any phone or browser is paired,
