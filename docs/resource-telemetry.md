@@ -107,6 +107,15 @@ The Work is still made, and the tray shows it under Needs you with what crossed
 card, hands Brain the event, and the line leaves the card: what stays in Needs
 you is what Brain asks.
 
+Brain is woken only by news about pressure: a state higher than it was told,
+or a signal it was not told, since pressure was last clear for 30 minutes. Every
+other event (pressure coming and going, critical falling back to elevated and
+climbing again) is held the same way as a first run's alert: the Work is made,
+the tray line says what crossed, and the person's next message hands Brain the
+latest one. A Brain turn re-reads Brain's whole context on the person's model
+key; v0.4.5 woke Brain at every flip (about 960 turns a day for a Mac whose
+memory pressure moved between warn and critical every few minutes).
+
 Memory PSI uses the one-minute average (`avg60`) and counts only while host
 memory is scarce: available memory at or below the elevated availability
 threshold, or at most 4 GiB. A container confined by its own cgroup limit

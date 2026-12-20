@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/lifecycle"
@@ -102,6 +103,7 @@ func (s *Service) RouteResourcePressure(event watcher.ResourcePressureEvent) err
 	if err = s.supersedeResourcePressureWork(id); err != nil {
 		return err
 	}
+	news := s.pressureHeard.news(event)
 	// Recovery is informational: it closes unreviewed pressure Work above and
 	// needs no Brain turn. Engaged Work stays with Brain.
 	if event.State == watcher.PressureNormal {
@@ -118,15 +120,23 @@ func (s *Service) RouteResourcePressure(event watcher.ResourcePressureEvent) err
 	if recorded.HandledAt != nil || recorded.DiscardedAt != nil {
 		return nil
 	}
-	if _, err = s.store.FSM().OpenReviewEvent(lifecycle.WorkID(id), resourcePressureReviewReason, recorded.ID, recorded.ID); err != nil {
+	reason := resourcePressureReviewReason
+	if !news {
+		reason = resourcePressureRepeatReason
+	}
+	if _, err = s.store.FSM().OpenReviewEvent(lifecycle.WorkID(id), reason, recorded.ID, recorded.ID); err != nil {
 		return err
 	}
 	if err = s.store.SyncWorkProjection(id); err != nil {
 		return err
 	}
-	if !s.store.PersonHasSpoken() {
+	if !news || !s.store.PersonHasSpoken() {
 		// Brain takes it after the person's first message; until then the
 		// tray says what crossed, and answering it is that first message.
+		// A repeat of pressure Brain was told of waits the same way for the
+		// person's next message: it is no news, and a Brain turn re-reads
+		// Brain's whole context (12-20: a friend's idle Mac, its memory
+		// pressure coming and going, spent his Claude quota on such turns).
 		line := heldResourceLine(brief)
 		if _, err = s.store.UpdateWork(id, WorkUpdate{Question: &line}); err != nil {
 			return err
@@ -135,6 +145,66 @@ func (s *Service) RouteResourcePressure(event watcher.ResourcePressureEvent) err
 	}
 	_, err = s.ReconcileHostLane()
 	return err
+}
+
+// resourcePressureQuiet is how long pressure must stay clear before its
+// return is news again.
+const resourcePressureQuiet = 30 * time.Minute
+
+// resourceHeard is the machine pressure Brain has been told of since it was
+// last clear for resourcePressureQuiet: the highest state and every signal
+// that crossed. The sampler tells each change of state; to Brain only a
+// higher state or a new signal is news. Pressure that comes and goes, or
+// falls back from critical to elevated, is the same condition (it woke Brain
+// at every flip: 960 turns a day for memory pressure moving between warn and
+// critical every few minutes). It lives in memory: after a restart the next
+// pressure is told once.
+type resourceHeard struct {
+	mu        sync.Mutex
+	rank      int
+	signals   map[string]bool
+	clearedAt time.Time
+}
+
+func pressureRank(state watcher.PressureState) int {
+	switch state {
+	case watcher.PressureCritical:
+		return 2
+	case watcher.PressureElevated:
+		return 1
+	}
+	return 0
+}
+
+// news records event and says whether Brain has not heard it: pressure
+// higher than told, or a signal not told, since pressure was last clear for
+// resourcePressureQuiet. A recovery is never news.
+func (h *resourceHeard) news(event watcher.ResourcePressureEvent) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	rank := pressureRank(event.State)
+	if rank == 0 {
+		if h.rank > 0 && h.clearedAt.IsZero() {
+			h.clearedAt = event.SampledAt
+		}
+		return false
+	}
+	if !h.clearedAt.IsZero() && event.SampledAt.Sub(h.clearedAt) >= resourcePressureQuiet {
+		h.rank, h.signals = 0, nil
+	}
+	h.clearedAt = time.Time{}
+	news := rank > h.rank
+	if h.signals == nil {
+		h.signals = map[string]bool{}
+	}
+	for _, signal := range event.Crossed {
+		if !h.signals[signal.Name] {
+			h.signals[signal.Name] = true
+			news = true
+		}
+	}
+	h.rank = max(h.rank, rank)
+	return news
 }
 
 const (

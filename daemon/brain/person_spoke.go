@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // machineReceiptPrefixes name the inputs to Brain that no person wrote:
@@ -15,9 +16,24 @@ var machineReceiptPrefixes = []string{"watch:", "agent:"}
 // person has written to it on this computer: an empty Brain thread on a first
 // run stays blank, not Brain talking to itself about the disk. The Work
 // stays in the tray meanwhile and Brain takes it after the first message.
-var heldReviewReasons = map[string]bool{resourcePressureReviewReason: true}
+var heldReviewReasons = map[string]bool{resourcePressureReviewReason: true, resourcePressureRepeatReason: true}
 
 const resourcePressureReviewReason = "resource_pressure"
+
+// resourcePressureRepeatReason is a pressure alert that is no news to Brain
+// (resourceHeard): it waits in the tray for the person's next message, as a
+// first run's alerts wait for the first.
+const resourcePressureRepeatReason = "resource_pressure_repeat"
+
+// personSpokeSinceLocked reports whether a person wrote to Brain after at.
+func personSpokeSinceLocked(database presentationDatabase, at time.Time) bool {
+	for _, admission := range database.BrainInputAdmissions {
+		if personAdmission(admission) && admission.CreatedAt.After(at) {
+			return true
+		}
+	}
+	return false
+}
 
 func personAdmission(admission BrainInputAdmission) bool {
 	for _, prefix := range machineReceiptPrefixes {

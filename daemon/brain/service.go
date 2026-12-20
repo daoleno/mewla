@@ -74,6 +74,9 @@ type Service struct {
 	// startedAt overrides processStartedAt in tests that simulate a restart.
 	startedAt time.Time
 	store     *Store
+	// pressureHeard is the machine pressure Brain has been told of
+	// (resource_pressure.go): only news about it wakes Brain.
+	pressureHeard resourceHeard
 	// hostTools adds what the Host's launch gains on this computer now
 	// (SetHostTools); nil adds nothing.
 	hostToolsMu sync.Mutex

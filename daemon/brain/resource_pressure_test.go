@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/classifier"
+	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -120,10 +121,11 @@ func TestResourcePressureSupersedesOnlyUnengagedEarlierWork(t *testing.T) {
 		t.Fatalf("engaged=%s latest=%s", status(second), status(third))
 	}
 
-	// The undelivered test claim was released by lane reconciliation; hold it
-	// again so recovery meets an engaged Work.
-	if _, claimed, err := store.ClaimNextReviewAction("host:@1"); err != nil || !claimed {
-		t.Fatalf("reclaim=%v err=%v", claimed, err)
+	// The third is no news after critical (resourceHeard): it waits for the
+	// person and leaves the lane alone, so the test claim on the second
+	// still holds and recovery meets an engaged Work.
+	if st, err := store.FSM().State(lifecycle.WorkID(second)); err != nil || st.Review == nil || st.Review.Handler == nil {
+		t.Fatalf("the engaged Work lost its handler: %+v %v", st, err)
 	}
 	// Recovery closes unreviewed pressure Work and queues nothing new.
 	route("normal", now.Add(3*time.Minute))

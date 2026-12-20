@@ -2830,6 +2830,9 @@ func (s *Store) ClaimNextReviewAction(hostSessionID string) (WorkReviewAction, b
 		if heldReviewReasons[st.Review.Reason] && held() {
 			return
 		}
+		if st.Review.Reason == resourcePressureRepeatReason && !personSpokeSinceLocked(s.readPresentationLocked(), st.Review.OpenedAt) {
+			return
+		}
 		candidates = append(candidates, candidate{id: string(st.ID), openedAt: st.Review.OpenedAt})
 	})
 	if len(candidates) == 0 {
