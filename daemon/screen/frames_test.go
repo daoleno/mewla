@@ -224,21 +224,35 @@ func TestAStopWhileAClickSettlesIsTold(t *testing.T) {
 	realSettle(t)
 	s, backend, _ := newAgentService(t)
 	act(t, s, "%1", AgentAction{Action: "screenshot"})
-	// The page keeps changing after the click, so the answer waits; the person presses Stop meanwhile.
+	// The page keeps changing after the click, so the answer waits; the person presses Stop meanwhile, once the
+	// click has been pressed and let go (a Stop timed from the test's start came before the click on a loaded
+	// runner, and then the click rightly did not run).
 	stopDone := make(chan struct{})
+	var stopOnce, paintOnce sync.Once
 	backend.AfterPointer = func(n int) {
-		go func() {
-			for i := 0; i < 20; i++ {
-				backend.Paint(image.Rect(0, 0, 50, 50), color.RGBA{R: uint8(i * 10), A: 255})
-				time.Sleep(10 * time.Millisecond)
-			}
-		}()
+		paintOnce.Do(func() {
+			go func() {
+				for i := 0; i < 20; i++ {
+					backend.Paint(image.Rect(0, 0, 50, 50), color.RGBA{R: uint8(i * 10), A: 255})
+					time.Sleep(10 * time.Millisecond)
+				}
+			}()
+		})
+		pointers, _ := backend.Snapshot()
+		pressed := false
+		for _, p := range pointers {
+			pressed = pressed || p.Buttons&1 != 0
+		}
+		if pressed && pointers[len(pointers)-1].Buttons&1 == 0 {
+			stopOnce.Do(func() {
+				go func() {
+					time.Sleep(30 * time.Millisecond)
+					s.StopAgentsByPerson()
+					close(stopDone)
+				}()
+			})
+		}
 	}
-	go func() {
-		time.Sleep(80 * time.Millisecond)
-		s.StopAgentsByPerson()
-		close(stopDone)
-	}()
 	_, err := s.Act(context.Background(), "%1", AgentAction{Action: "left_click", Coordinate: []int{640, 400}})
 	<-stopDone
 	backend.AfterPointer = nil
