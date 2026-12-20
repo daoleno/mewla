@@ -29,7 +29,7 @@ type Adapter struct {
 	Mewla string
 	// Note, when set, is a line a Worker's Codex is told on every turn: its
 	// app-server adds it to the thread's developer instructions at launch
-	// (developerNote). Empty, or nil, adds nothing.
+	// (DeveloperNote). Empty, or nil, adds nothing.
 	Note func() string
 }
 
@@ -74,7 +74,7 @@ func (a Adapter) PrepareLaunch(command string) (agentevents.Launch, error) {
 	// carries the launch's folder trust; the attached TUI shows no trust screen.
 	// It also starts the MCP servers, so the tools Mewla adds to the launch
 	// (mewla_chrome, mewla_computer) are forwarded too.
-	server := program + " app-server --listen unix://" + shellquote.Word(socket) + codextrust.Forwarded(rest) + forwardedMCP(rest) + a.developerNote(rest)
+	server := program + " app-server --listen unix://" + shellquote.Word(socket) + codextrust.Forwarded(rest) + forwardedMCP(rest) + a.DeveloperNote(rest)
 	log, pid := ControlLogPath(socket), ControlPidPath(socket)
 	wrapped := server + " > " + shellquote.Word(log) + " 2>&1 & echo $! > " + shellquote.Word(pid) + "; "
 	// `codex --remote` tries to connect once and exits 1 if the app-server
@@ -267,13 +267,28 @@ func forwardedMCP(tuiArgs string) string {
 	return out.String()
 }
 
-// developerNote is the app-server option that adds a.Note to the developer
+// TellsEveryTurn says whether a launch of command gets the note (Note) on
+// every turn: a plain interactive launch, wrapped with its app-server here or,
+// routed through a profile, by modelprofiles with DeveloperNote, whose
+// developer instructions the note can join.
+func (a Adapter) TellsEveryTurn(command string) bool {
+	if a.ControlDir == "" {
+		return false
+	}
+	if a.Inline {
+		command = InlineTUI(command, ReadConfig(a.ConfigPath))
+	}
+	rest, ok := plainInteractiveArgs(command)
+	return ok && a.DeveloperNote(rest) != ""
+}
+
+// DeveloperNote is the app-server option that adds a.Note to the developer
 // instructions of every thread it runs, which Codex sends on every turn. A
 // --config developer_instructions replaces the person's own (their config, or
 // its active profile's), so theirs is kept ahead of the note. A launch that
 // sets them itself, or a config that cannot be read, gets nothing: what it
 // means is not ours to guess.
-func (a Adapter) developerNote(args string) string {
+func (a Adapter) DeveloperNote(args string) string {
 	if a.Note == nil {
 		return ""
 	}

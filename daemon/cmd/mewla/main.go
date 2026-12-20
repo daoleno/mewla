@@ -741,6 +741,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	w.SetTurnCommandStop(turnCommandScope(w, execs, adapters, eventHub))
 	w.SetPromptEnricher(choicePromptEnricher(w, execs))
 	controlHandler := &controlApp{
+		cardsEveryTurn:  everyTurnTellerFor(execs, adapters),
 		agentEvents:     agentEvents,
 		resourceSampler: resourceSampler,
 		auth:            authManager,
@@ -847,6 +848,13 @@ func runDaemon(args []string, stderr io.Writer) error {
 		// Per-session Codex app-server control sockets (live native
 		// thread/settings/update for managed Codex sessions).
 		CodexControlDir: filepath.Join(authManager.StorageDir(), "codex-ctl"),
+		// ...whose app-server is told of UI cards as the adapter's would be.
+		CodexDeveloperNote: func(command string) string {
+			if codexAdapter == nil {
+				return ""
+			}
+			return codexAdapter.DeveloperNote(command)
+		},
 		// Machine-level Codex gateway + config takeover: a stable loopback
 		// endpoint baked into the CLI's native config; Provider switching
 		// retargets the gateway without touching running Codex processes.

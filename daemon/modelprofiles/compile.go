@@ -60,7 +60,7 @@ func Compile(baseCommand string, profile Profile, opts CompileOptions) (Resolved
 		if launchModel == "" && normalizeID(profile.Scope) != ConnectionScopeAccount && !profile.ModelPlaceholder {
 			launchModel = normalizeSpace(admitted.ClientModelID)
 		}
-		command, env, note, err := compileCodex(baseCommand, launchModel, profile, loopbackRouteURL, opts.CodexModelCatalogPath, opts.CodexControlSocket)
+		command, env, note, err := compileCodex(baseCommand, launchModel, profile, loopbackRouteURL, opts.CodexModelCatalogPath, opts.CodexControlSocket, opts.CodexDeveloperNote)
 		if err != nil {
 			return ResolvedLaunch{}, err
 		}
@@ -104,7 +104,7 @@ func Compile(baseCommand string, profile Profile, opts CompileOptions) (Resolved
 	}
 }
 
-func compileCodex(baseCommand, explicitModel string, profile Profile, loopbackRouteURL, modelCatalogPath, controlSocket string) (command string, env map[string]string, wsNote string, err error) {
+func compileCodex(baseCommand, explicitModel string, profile Profile, loopbackRouteURL, modelCatalogPath, controlSocket string, developerNote func(string) string) (command string, env map[string]string, wsNote string, err error) {
 	explicitModel = normalizeSpace(explicitModel)
 	switch profile.Protocol {
 	case ProtocolOpenAINative:
@@ -142,7 +142,7 @@ func compileCodex(baseCommand, explicitModel string, profile Profile, loopbackRo
 			env[EnvOpenAIAPIKey] = LoopbackAuthPlaceholder
 		}
 		if socket := normalizeSpace(controlSocket); socket != "" {
-			command = compileCodexAppServerLive(baseCommand, explicitModel, tuiCommand, socket, loopbackRouteURL, modelCatalogPath)
+			command = compileCodexAppServerLive(baseCommand, explicitModel, tuiCommand, socket, loopbackRouteURL, modelCatalogPath, developerNote)
 		} else {
 			command = tuiCommand
 		}
@@ -167,7 +167,7 @@ func compileCodex(baseCommand, explicitModel string, profile Profile, loopbackRo
 // socket so the daemon can kill it during Session teardown and sweep stale
 // artifacts after a daemon restart. The TUI replaces the pane shell via exec
 // so watcher foreground detection keeps seeing `codex`.
-func compileCodexAppServerLive(baseCommand, explicitModel, tuiCommand, socket, loopbackRouteURL, modelCatalogPath string) string {
+func compileCodexAppServerLive(baseCommand, explicitModel, tuiCommand, socket, loopbackRouteURL, modelCatalogPath string, developerNote func(string) string) string {
 	appServer := "codex app-server --listen unix://" + shellquote.Word(socket)
 	if explicitModel = normalizeSpace(explicitModel); explicitModel != "" {
 		appServer = appendConfig(appServer, fmt.Sprintf("model=%s", tomlString(explicitModel)))
@@ -179,6 +179,10 @@ func compileCodexAppServerLive(baseCommand, explicitModel, tuiCommand, socket, l
 	appServer = appendConfig(appServer, fmt.Sprintf("openai_base_url=%s", tomlString(loopbackRouteURL)))
 	if path := normalizeSpace(modelCatalogPath); path != "" {
 		appServer = appendConfig(appServer, fmt.Sprintf("model_catalog_json=%s", tomlString(path)))
+	}
+	// Mewla's note (UI cards) on every turn, the launch's own instructions kept.
+	if developerNote != nil {
+		appServer += developerNote(tuiCommand)
 	}
 	tuiClient := appendArgv(baseCommand, "--remote", "unix://"+socket)
 	// The TUI half keeps every model/config identity flag of the plain launch.

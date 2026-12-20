@@ -88,6 +88,9 @@ type OwnerConfig struct {
 	// TUI), exposing the native thread/settings/update mutation surface to
 	// the daemon. Empty keeps the legacy embedded-TUI launch.
 	CodexControlDir string
+	// CodexDeveloperNote is CompileOptions.CodexDeveloperNote for the live
+	// launches this Owner compiles.
+	CodexDeveloperNote func(command string) string
 	// GatewayAddr, when set, enables the machine-level Codex gateway on the
 	// stable loopback address baked into the takeover projection.
 	GatewayAddr string
@@ -116,6 +119,7 @@ type Owner struct {
 	store           *Store
 	table           *RouteTable
 	codexControlDir string
+	codexNote       func(command string) string
 	gateway         *Gateway
 	claudeTakeover  *ClaudeTakeover
 	takeover        *Takeover
@@ -342,6 +346,7 @@ func StartOwner(cfg OwnerConfig) (*Owner, error) {
 		discoveryPath:   strings.TrimSpace(cfg.DiscoveryPath),
 		restoreNotices:  notices,
 		codexControlDir: codexControlDir,
+		codexNote:       cfg.CodexDeveloperNote,
 		nativeMonitors:  map[string]*codexctl.Monitor{},
 	}
 	if cfg.DetectUpstreamAPI {
@@ -1240,6 +1245,7 @@ func (o *Owner) PrepareLaunchModel(executorID, profileID, modelOverride, baseCom
 			Credentials:           o.creds,
 			Verifier:              o.verifier,
 			CodexControlSocket:    controlSocket,
+			CodexDeveloperNote:    o.codexNote,
 			ExplicitModelID:       normalizeSpace(modelOverride),
 		})
 		if compileErr != nil {

@@ -288,7 +288,13 @@ func TestPrepareLaunchTellsTheAppServerTheNoteKeepingThePersonsOwn(t *testing.T)
 		if a, b := serverOption(t, got.Command), serverOption(t, relaunch.Command); a != b && !strings.Contains(command, "developer_instructions") {
 			t.Fatalf("launch and relaunch differ: %q vs %q", a, b)
 		}
-		return serverOption(t, got.Command)
+		// Spawn leaves the note out of the first message only when the
+		// launch carries it.
+		option := serverOption(t, got.Command)
+		if tells := (Adapter{ControlDir: "/state/codex-ctl", ConfigPath: config, Note: func() string { return note }}).TellsEveryTurn(command); tells != (option != "") {
+			t.Fatalf("%q: tells every turn = %v, option %q", command, tells, option)
+		}
+		return option
 	}
 	writeConfig := func(text string) {
 		t.Helper()
@@ -319,6 +325,16 @@ func TestPrepareLaunchTellsTheAppServerTheNoteKeepingThePersonsOwn(t *testing.T)
 	writeConfig("")
 	if got := launch(`codex -c 'developer_instructions="mine"'`); got != "" {
 		t.Fatalf("launch's own: %q", got)
+	}
+	// A launch the adapter does not wrap, or no control directory, is not
+	// told every turn: its first message tells it.
+	for _, command := range []string{"codex exec 'hi'", "codex --remote unix:///tmp/x.sock"} {
+		if (Adapter{ControlDir: "/state/codex-ctl", ConfigPath: config, Note: func() string { return note }}).TellsEveryTurn(command) {
+			t.Fatalf("%q is told every turn", command)
+		}
+	}
+	if (Adapter{ConfigPath: config, Note: func() string { return note }}).TellsEveryTurn("codex") {
+		t.Fatal("told every turn without a control directory")
 	}
 	note = ""
 	if got := launch("codex"); got != "" {

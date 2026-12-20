@@ -308,3 +308,35 @@ func TestCompileCodexLiveControlForwardsFolderTrustToTheAppServer(t *testing.T) 
 		t.Fatalf("TUI half lost the folder trust:\n%s", resolved.Command)
 	}
 }
+
+// A profile-routed Codex runs its own app-server; it carries Mewla's note
+// (UI cards) as the adapter's would, from the TUI's command, and the TUI half
+// does not.
+func TestCompileCodexLiveControlCarriesTheDeveloperNote(t *testing.T) {
+	profile := codexResponsesProfile("gw", "gpt-5", "org/m1")
+	var seen string
+	resolved, err := Compile("codex", profile, CompileOptions{
+		LoopbackRouteURL:        "http://127.0.0.1:4317/r/rt_x/v1",
+		CatalogRevision:         1,
+		Lookup:                  readyLookup("secret"),
+		VerifiedProfileContract: contractFor(profile),
+		CodexControlSocket:      "/tmp/mewla/codex-ctl-abc.sock",
+		CodexDeveloperNote: func(command string) string {
+			seen = command
+			return " -c 'developer_instructions=\"cards\"'"
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, tui, ok := strings.Cut(resolved.Command, "; exec ")
+	if !ok || !strings.Contains(server, "codex app-server") || !strings.Contains(server, `developer_instructions="cards"`) {
+		t.Fatalf("app-server half without the note: %q", resolved.Command)
+	}
+	if strings.Contains(tui, "developer_instructions") {
+		t.Fatalf("TUI half carries the note: %q", tui)
+	}
+	if !strings.HasPrefix(seen, "codex ") || !strings.Contains(seen, "model_provider") || strings.Contains(seen, "app-server") {
+		t.Fatalf("the note was not given the TUI's command: %q", seen)
+	}
+}

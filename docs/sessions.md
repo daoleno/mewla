@@ -166,8 +166,10 @@ small card you use rather than read: a calculator with a live chart, a choice,
 a diagram you step through. The computer holds the switch, and agents are told
 about cards only while it is on. They learn the format from `mewla ui --help`.
 Claude Code is told with every message you send, so turning the switch off
-reaches it on its next turn. Codex is told when its Session starts, alongside
-your own `developer_instructions`. Other agents are told only in their first
+reaches it on its next turn. Codex is told on every turn from when its Session
+starts, alongside your own `developer_instructions`, so the switch reaches it
+when the Session starts again. Other agents, and a Codex started with its own
+`developer_instructions` on the command line, are told only in their first
 message.
 
 - The agent writes the card as a short TSX module in a `mewla-ui` block. The

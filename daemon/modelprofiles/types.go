@@ -315,6 +315,10 @@ type CompileOptions struct {
 	// mutation surface to the daemon. Only meaningful for ExecutorCodex with
 	// the responses route protocol.
 	CodexControlSocket string
+	// CodexDeveloperNote, given the TUI's command, is the app-server option
+	// that adds Mewla's note to the developer instructions (the Codex
+	// adapter's DeveloperNote); nil adds nothing.
+	CodexDeveloperNote func(command string) string
 }
 
 // RouteBinding is daemon-internal per-Session route state.

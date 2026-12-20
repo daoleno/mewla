@@ -520,6 +520,20 @@ func launchAdapterFor(execs *work.ExecutorConfig, adapters *agentevents.Registry
 	}
 }
 
+// everyTurnTellerFor says whether the adapter of a launch's agent tells it of
+// UI cards on every turn (agentevents.EveryTurnTeller), so its first message
+// need not.
+func everyTurnTellerFor(execs *work.ExecutorConfig, adapters *agentevents.Registry) func(executorID, command string) bool {
+	return func(executorID, command string) bool {
+		adapter, ok := adapters.For(providerOf(execs, executorID, command))
+		if !ok {
+			return false
+		}
+		teller, ok := adapter.(agentevents.EveryTurnTeller)
+		return ok && teller.TellsEveryTurn(command)
+	}
+}
+
 // relaunchAdapterFor is how an ended agent starts again: through its
 // adapter's relaunch (Codex: attached to the app-server still running, or a
 // new one on the same thread), else like a fresh launch.

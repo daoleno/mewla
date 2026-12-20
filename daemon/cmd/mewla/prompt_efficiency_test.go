@@ -7,8 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/daoleno/mewla/daemon/agentevents"
+	codexadapter "github.com/daoleno/mewla/daemon/agentevents/codex"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/control"
+	"github.com/daoleno/mewla/daemon/genui"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -125,5 +128,54 @@ func TestEngineeringScenarioBriefsReachNativeWorkers(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// UI cards (Labs): a Worker whose launch tells its agent on every turn (Codex
+// through its app-server's developer instructions) is not told again in its
+// first message; one whose launch cannot carry it (a config the note cannot
+// join, an agent without an every-turn path) is told there, as before.
+func TestTheFirstMessageTellsOfCardsOnlyWhenTheLaunchDoesNot(t *testing.T) {
+	for _, c := range []struct {
+		name, provider, config string
+		want                   bool
+	}{
+		{"codex, told every turn", "codex", "", false},
+		{"codex, a config its note cannot join", "codex", "developer_instructions = [unclosed\n", true},
+		{"pi, no every-turn path", "pi", "", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			stateDir := t.TempDir()
+			if err := genui.SetEnabled(stateDir, true); err != nil {
+				t.Fatal(err)
+			}
+			config := filepath.Join(t.TempDir(), "config.toml")
+			if err := os.WriteFile(config, []byte(c.config), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			store := newControlBrainStore(t)
+			if err := store.SetHostSession("brain:@cards", c.provider); err != nil {
+				t.Fatal(err)
+			}
+			fw := newFakeControlWatcher()
+			fw.turnStore = store
+			execs := work.NewExecutorConfig(map[string]work.Executor{c.provider: {Name: c.provider, Command: c.provider, Kind: c.provider}})
+			adapters := agentevents.NewRegistry()
+			adapters.Register(codexadapter.Provider, codexadapter.Adapter{ControlDir: t.TempDir(), ConfigPath: config, Note: func() string { return genui.ProtocolLine }})
+			app := &controlApp{watcher: fw, brainStore: store, execs: execs, stateDir: stateDir, cardsEveryTurn: everyTurnTellerFor(execs, adapters)}
+			cwd := filepath.Join(t.TempDir(), "project")
+			if err := os.Mkdir(cwd, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			resp := app.HandleControlRequest(control.Request{Type: "worker_spawn", WorkerID: "brain:@cards", Name: "cards", Cwd: cwd, Prompt: "Show me a chart.", Profile: "quick"})
+			if !resp.OK || len(fw.submitted) != 1 {
+				t.Fatalf("spawn: %+v submitted=%d", resp, len(fw.submitted))
+			}
+			if got := strings.Contains(fw.submitted[0].text, genui.ProtocolLine); got != c.want {
+				t.Fatalf("first message tells of cards = %v, want %v", got, c.want)
+			}
+		})
 	}
 }

@@ -68,6 +68,20 @@ func (a Adapter) PrepareLaunch(command string) (agentevents.Launch, error) {
 	return agentevents.Launch{Command: command}, nil
 }
 
+// TellsEveryTurn says whether a launch of command carries Mewla's hooks, whose
+// prompt hook tells Claude the note (UI cards) with every message.
+func (a Adapter) TellsEveryTurn(command string) bool {
+	command, err := work.EnsureClaudeSessionLaunchCommand(command)
+	if err != nil || a.SettingsPath == "" {
+		return false
+	}
+	if !hasSettingsFlag(command) {
+		return true
+	}
+	_, ok := a.withInlineHooks(command)
+	return ok
+}
+
 func hasSettingsFlag(command string) bool {
 	fields, ok := shellquote.Fields(command)
 	if !ok {

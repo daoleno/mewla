@@ -38,6 +38,14 @@ type Relauncher interface {
 	PrepareRelaunch(command, control string) (Launch, error)
 }
 
+// EveryTurnTeller is an adapter whose launch tells the agent Mewla's note (UI
+// cards, while Labs is on) on every turn: Claude through its prompt hook, Codex
+// through its developer instructions. A command it would not tell, its first
+// message tells instead.
+type EveryTurnTeller interface {
+	TellsEveryTurn(command string) bool
+}
+
 // Registry maps a provider name (an executor's declared provider) to its
 // adapter. The names appear here and in each adapter's own package, nowhere
 // else.
