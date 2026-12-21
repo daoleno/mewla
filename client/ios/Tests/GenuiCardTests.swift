@@ -169,7 +169,10 @@ final class GenuiCardTests: XCTestCase {
     card.view.frame.size.height = height
     root.layoutIfNeeded()
     RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-    let rates = { self.accessible(in: card.view).filter { $0.accessibilityTraits.contains(.adjustable) && $0.accessibilityValue != "20" } }
+    // The rate's sliders (one an engine): adjustable, not the years (20) and not the chart (adjustable too, no value).
+    let rates = { self.accessible(in: card.view).filter {
+      $0.accessibilityTraits.contains(.adjustable) && $0.accessibilityValue != "20" && !($0.accessibilityValue ?? "").isEmpty
+    } }
     let rateSlider = try XCTUnwrap(rates().first { $0.accessibilityValue == "5" }, "no adjustable rate")
 
     // A finger goes down; the next version comes and lays out behind the one shown; the finger moves the rate; it lifts.
