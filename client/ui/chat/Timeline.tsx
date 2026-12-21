@@ -419,6 +419,7 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
       return props.handlers.onCardError;
     },
     newest: () => props.handlers.newestReply?.() === reply().id,
+    slot: () => it().id,
   });
   const type = threadType();
   const lit = () => Boolean(props.handlers.focusRow) && props.handlers.focusRow!() === it().id;

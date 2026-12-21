@@ -6,10 +6,10 @@ package genui
 
 import (
 	"crypto/sha256"
-	"errors"
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -80,6 +80,13 @@ type Card struct {
 	Bundle string `json:"bundle"`
 	Digest string `json:"digest"`
 	Title  string `json:"title,omitempty"`
+	// Head is what every card's bundle starts with (the theme and the frame), HeadDigest its digest, and Code the rest:
+	// an app that holds the head is sent only the code of each new version of a streaming card.
+	Head       string `json:"-"`
+	HeadDigest string `json:"-"`
+	Code       string `json:"-"`
+	// Answer is a card in the answer format: drawn in the reply's flow, not on a card of its own.
+	Answer bool `json:"-"`
 }
 
 // Problem is why a card was refused, worded for the agent that wrote it.
@@ -192,7 +199,9 @@ func build(source string, partial bool) (Card, error) {
 	if err != nil {
 		return Card{}, err
 	}
-	card := Card{Bundle: setupJS + frame + "\n" + code, Digest: digest, Title: title}
+	head := setupJS + frame + "\n"
+	headSum := sha256.Sum256([]byte(head))
+	card := Card{Bundle: head + code, Digest: digest, Title: title, Head: head, HeadDigest: hex.EncodeToString(headSum[:12]), Code: code, Answer: answer}
 	builtMu.Lock()
 	if len(built) > 256 {
 		built = map[string]Card{}
@@ -346,7 +355,11 @@ func Readable(text string) string {
 	text = actionBlock.ReplaceAllString(text, "")
 	return cardBlock.ReplaceAllStringFunc(text, func(block string) string {
 		match := cardBlock.FindStringSubmatch(block)
-		if title := Title(match[1]); title != "" {
+		title := Title(match[1])
+		if title == "" && isAnswer(match[1]) {
+			title = answerTitle(match[1])
+		}
+		if title != "" {
 			return "[Card: " + title + "]"
 		}
 		return "[Card]"

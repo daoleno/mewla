@@ -31,22 +31,24 @@ import {
 import { Area as __MArea, Bar as __MBar, Dot as __MDot, Grid as __MGrid, Line as __MLine, Plot as __MPlot, PlotAxis as __MAxis } from "nsh/base/plot";
 
 type __MAnswer = { label: string; context?: Record<string, unknown> } | null;
+/** A picture the computer found for a card's words: a data URI ("none": nothing found) and who to credit. */
+type __MPicture = { src: string; credit?: string };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type __MProps = Record<string, any>;
 
-const __mParams: { scheme?: string; params?: { state?: Record<string, unknown>; answered?: __MAnswer; images?: Record<string, string> } } =
+const __mParams: { scheme?: string; params?: { state?: Record<string, unknown>; answered?: __MAnswer; images?: Record<string, __MPicture> } } =
   (__mHost.params as never) ?? {};
 const __mInput = __mParams.params ?? {};
 const __mKept: Record<string, unknown> = { ...(__mInput.state ?? {}) };
 const __mAnswered = __mSignal<__MAnswer>(__mInput.answered ?? null);
-const __mImages = __mSignal<Record<string, string>>({ ...(__mInput.images ?? {}) });
+const __mImages = __mSignal<Record<string, __MPicture>>({ ...(__mInput.images ?? {}) });
 const __mMac = __mPlatform.os === "macos";
 let __mSaving = false;
 
 __mScheme(__mParams.scheme === "dark" ? "dark" : "light");
 __mHost.on("genui.scheme", (scheme) => __mScheme(scheme === "dark" ? "dark" : "light"));
 __mHost.on("genui.answered", (answer) => __mAnswered.set((answer as __MAnswer) ?? null));
-__mHost.on("genui.images", (images) => __mImages.set({ ...__mObject(images) }));
+__mHost.on("genui.images", (images) => __mImages.set({ ...(__mObject(images) as Record<string, __MPicture>) }));
 
 /** Tells the host: a card's engine is granted `genui.*`; elsewhere (the app's tests draw the parts) it is not. */
 function __mPost(name: string, data: unknown) {
@@ -57,8 +59,8 @@ function __mPost(name: string, data: unknown) {
   }
 }
 
-function __mObject(value: unknown): Record<string, string> {
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, string>) : {};
+function __mObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 /** A signal kept for this card: the host has it at once (a new version of a streaming card starts from it) and keeps
@@ -409,10 +411,12 @@ function __MDiff(props: __MProps) {
 
 const __mAsked = new Set<string>();
 
-/** A picture the computer finds for the words: `<Image query="Kyoto in autumn" />`. Until it comes, its words. */
+/** A picture the computer finds for the words: `<Image query="Kyoto in autumn" />`. Until it comes, its words; under
+ * it, whom the picture's license asks to credit. */
 function __MImagePart(props: __MProps) {
   const query = () => String(props.query ?? props.alt ?? "").trim();
-  const source = () => __mImages()[query()] ?? "";
+  const picture = () => __mImages()[query().toLowerCase().split(/\s+/).join(" ")];
+  const source = () => picture()?.src ?? "";
   __mEffect(() => {
     const q = query();
     if (!q || __mAsked.has(q) || __mUntracked(source)) return;
@@ -420,14 +424,17 @@ function __MImagePart(props: __MProps) {
     __mPost("genui.image", { query: q });
   });
   return (
-    <__MView class={__mCls("overflow-hidden rounded-2xl bg-tile", props)} style={{ height: props.height ?? 180, ...(props.style ?? {}) }}>
-      <If when={source() && source() !== "none"} else={
-        <__MView class="flex-1 items-center justify-center p-3">
-          <__MText class="text-caption text-center text-muted-foreground">{String(props.alt ?? query())}</__MText>
-        </__MView>
-      }>
-        <__MImage src={source()} accessibilityLabel={String(props.alt ?? query())} class="flex-1" style={{ objectFit: props.fit ?? "cover" }} />
-      </If>
+    <__MView class={__mCls("gap-1", props)} style={props.style}>
+      <__MView class="overflow-hidden rounded-2xl bg-tile" style={{ height: props.height ?? 180 }}>
+        <If when={source() && source() !== "none"} else={
+          <__MView class="flex-1 items-center justify-center p-3">
+            <__MText class="text-caption text-center text-muted-foreground">{String(props.alt ?? query())}</__MText>
+          </__MView>
+        }>
+          <__MImage src={source()} accessibilityLabel={String(props.alt ?? query())} class="flex-1" style={{ objectFit: props.fit ?? "cover" }} />
+        </If>
+      </__MView>
+      <If when={picture()?.credit}><__MText class="text-micro text-muted-foreground line-clamp-1">{picture()?.credit}</__MText></If>
     </__MView>
   );
 }

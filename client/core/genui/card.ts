@@ -32,10 +32,56 @@ export function cardId(source: string): string {
   return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
 }
 
-/** A card's name for the person: its module's first line when that is a `//` comment ("// Split the bill"). */
+/** A card's name for the person: its module's first line when that is a `//` comment ("// Split the bill"); an answer
+ * (daemon/genui answer.go) without one goes by its first line when that is a heading ("# Split the bill"). */
 export function cardTitle(source: string): string {
   const first = source.trim().split("\n", 1)[0]?.trim() ?? "";
-  return first.startsWith("//") ? first.slice(2).trim().slice(0, 80) : "";
+  if (first.startsWith("//")) return first.slice(2).trim().slice(0, 80);
+  if (first.startsWith("#") && isCardAnswer(source)) return first.replace(/^#+/, "").trim().slice(0, 80);
+  return "";
+}
+
+/** Whether a card is written as an answer (Markdown, markup and scripts) rather than a TSX module. */
+export function isCardAnswer(source: string): boolean {
+  return !/^[ \t]*(?:export\s+default\b|import\s+(?:\{|\*|"|'|type\s|[A-Za-z_$][\w$]*\s*(?:,|\s+from\b)))/m.test(source);
+}
+
+const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^\n]*$/;
+
+/** The card blocks of a reply's text, in order: each one's code so far and whether its fence has closed. */
+export function cardBlocks(text: string): { code: string; closed: boolean }[] {
+  const blocks: { code: string; closed: boolean }[] = [];
+  const lines = text.split("\n");
+  let open: { mark: string; card: boolean; lines: string[] } | null = null;
+  for (const line of lines) {
+    const fence = FENCE.exec(line);
+    if (!open) {
+      if (fence) open = { mark: fence[1]!, card: isCardLanguage(fence[2]), lines: [] };
+      continue;
+    }
+    if (fence && fence[1]![0] === open.mark[0] && fence[1]!.length >= open.mark.length && line.trim() === fence[1]) {
+      if (open.card) blocks.push({ code: open.lines.join("\n"), closed: true });
+      open = null;
+      continue;
+    }
+    open.lines.push(line);
+  }
+  if (open?.card) blocks.push({ code: open.lines.join("\n"), closed: false });
+  return blocks;
+}
+
+/** Which of a reply's card blocks a block's code is (its place among them), or -1. A block still being written is the
+ * last; its code may have grown since the text it was drawn from. */
+export function cardOrdinal(text: string, code: string): number {
+  const blocks = cardBlocks(text);
+  const body = code.trim();
+  for (let i = 0; i < blocks.length; i++) {
+    if (blocks[i]!.code.trim() === body) return i;
+  }
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    if (blocks[i]!.code.trim().startsWith(body)) return i;
+  }
+  return -1;
 }
 
 /** The person's press as their message: the label they see, then the card's values for the agent. */

@@ -183,8 +183,10 @@ type scan struct {
 	invalid bool
 }
 
-func isUpper(c byte) bool     { return c >= 'A' && c <= 'Z' }
-func isNameStart(c byte) bool { return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c == '_' || c == '$' }
+func isUpper(c byte) bool { return c >= 'A' && c <= 'Z' }
+func isNameStart(c byte) bool {
+	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c == '_' || c == '$'
+}
 func isNameChar(c byte) bool {
 	return isNameStart(c) || c >= '0' && c <= '9' || c == '.' || c == '-' || c == ':'
 }

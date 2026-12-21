@@ -149,10 +149,13 @@ type Server struct {
 	phone       *phone.Manager
 	phonePing   time.Duration // the phone's ping interval; zero is the default
 	connections *connections.Manager
-	auth        *auth.Manager
-	watcher     *watcher.Watcher
-	watchSwitch WatchSwitch
-	quickScreen QuickScreen
+	// genuiImages finds cards' pictures (genui_images.go).
+	genuiImages     *imageFinder
+	genuiImagesOnce sync.Once
+	auth            *auth.Manager
+	watcher         *watcher.Watcher
+	watchSwitch     WatchSwitch
+	quickScreen     QuickScreen
 	// glanceFiles are the files Quick Chat's glances made, which a drop may remove (quick_screen.go).
 	glanceMu    sync.Mutex
 	glanceFiles map[string]bool

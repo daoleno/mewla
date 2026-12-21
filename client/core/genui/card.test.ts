@@ -80,3 +80,23 @@ describe("cards in replies", () => {
     expect(withoutCardCode("no cards")).toBe("no cards");
   });
 });
+
+describe("answers and their blocks while a reply streams", () => {
+  test("an answer is named by its first heading; a module still by its comment", async () => {
+    const { cardTitle, isCardAnswer } = await import("./card");
+    expect(cardTitle("# Savings plan\nWords.\n<Slider />")).toBe("Savings plan");
+    expect(isCardAnswer("# Plan\n<Chart />")).toBe(true);
+    expect(isCardAnswer("import { Text } from \"nsh\";\nexport default () => null;")).toBe(false);
+    expect(cardTitle("// Old\nimport { Text } from \"nsh\";")).toBe("Old");
+    expect(cardTitle("import x from \"y\";\n# Not a title")).toBe("");
+  });
+  test("a reply's card blocks in order, the last open while it is written; a block found by its code", async () => {
+    const { cardBlocks, cardOrdinal } = await import("./card");
+    const text = "Hi\n```mewla-ui\n# One\n<A />\n```\nMiddle\n```js\nx\n```\n```mewla-ui\n# Two\n<B";
+    expect(cardBlocks(text)).toEqual([{ code: "# One\n<A />", closed: true }, { code: "# Two\n<B", closed: false }]);
+    expect(cardOrdinal(text, "# One\n<A />")).toBe(0);
+    expect(cardOrdinal(text, "# Two")).toBe(1);
+    expect(cardOrdinal(text, "# Two\n<B")).toBe(1);
+    expect(cardOrdinal(text, "nothing")).toBe(-1);
+  });
+});

@@ -183,4 +183,42 @@ describe("an agent's card in a reply", () => {
     await app.wait(300);
     expect(daemon.builds).toEqual([]);
   }, 20_000);
+
+  test("an answer is drawn while it is written, a version of what came so far; what the person set on one carries into the next", async () => {
+    const builds: { source: string; partial: boolean; head?: string }[] = [];
+    const network = {
+      [`GET ${BASE}/genui`]: () => json({ enabled: true }),
+      [`POST ${BASE}/genui`]: (request: { body?: string | null }) => {
+        const body = JSON.parse(request.body ?? "{}") as { source: string; partial?: boolean; head?: string };
+        builds.push({ source: body.source, partial: body.partial === true, head: body.head });
+        // The head (theme and frame) is sent once; each version after it is only its code.
+        return json({ ok: true, code: `/*v${builds.length}*/`, head_digest: "h1", ...(body.head === "h1" ? {} : { head: "HEAD" }), digest: `d${builds.length}`, title: "Plan", answer: true });
+      },
+    };
+    const start = "# Plan\nSome words.\n<Slider label=\"Amount\" value={amount} />";
+    const text = (code: string, done: boolean) => `Here it is:\n\n\`\`\`mewla-ui\n${code}${done ? "\n\`\`\`\n\nThat's all." : ""}`;
+    const row = (code: string, done: boolean) => reply("a1", 1, text(code, done), { partial: !done, stream_key: "s1" });
+    const host = phoneHost({ brain, conversations: { "brain-host": [row(start, false)] } });
+    const app = await open(APP, { platform: "android", width: 390, height: 844, storage: paired, host, network: network as never });
+    await app.waitUntil(() => app.count("id:genui-card-view") === 1, { timeout: 10_000 });
+    expect(builds[0]).toMatchObject({ source: start, partial: true });
+    expect(app.nativeProps("id:genui-card-view")!.props).toMatchObject({ source: "HEAD/*v1*/", params: { state: {} } });
+    // Drawn in the reply's flow: no card of its own around it.
+    expect(app.layout("id:genui-card")).toBeTruthy();
+    await app.nativeEvent("id:genui-card-view", "size", { height: 120 });
+    await app.nativeEvent("id:genui-card-view", "state", { state: { amount: 70 } });
+    const more = `${start}\nMore words, and a chart:\n<Chart data={[{ x: 1, y: 2 }]} />`;
+    app.host.send("app.conversation", { worker: "brain-host", upserts: [row(more, false)] });
+    await app.waitUntil(() => app.nativeProps("id:genui-card-view")?.props.source === "HEAD/*v2*/", { timeout: 10_000 });
+    expect(builds[1]).toMatchObject({ source: more, partial: true, head: "h1" });
+    // The next version starts from what the person set; it is the same card in the same place.
+    expect(app.nativeProps("id:genui-card-view")!.props).toMatchObject({ params: { state: { amount: 70 } } });
+    expect(String(app.nativeProps("id:genui-card-view")!.props.slot).endsWith("#0")).toBe(true);
+    expect(app.count("id:genui-card-view")).toBe(1);
+    app.host.send("app.conversation", { worker: "brain-host", upserts: [row(more, true)] });
+    await app.waitUntil(() => builds.some((b) => !b.partial), { timeout: 10_000 });
+    expect(builds.filter((b) => !b.partial).map((b) => b.source)).toEqual([more]);
+    // Finished: what the person set is the card's own on this device.
+    await app.waitUntil(() => app.storage()[`mewla:card-state:${cardId(more)}`] === JSON.stringify({ amount: 70 }), { timeout: 3_000 });
+  }, 30_000);
 });

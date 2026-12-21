@@ -1,5 +1,5 @@
-import { effect, host, platform, signal, Storage, untracked } from "nsh";
-import { buildCard, getCardsSwitch, setCardsSwitch, type BuiltCard } from "../../../core/genui/api";
+import { effect, host, platform, signal, Storage, untracked, type Signal } from "nsh";
+import { buildCard, cardPicture, getCardsSwitch, pictureKey, setCardsSwitch, type BuiltCard, type CardPicture } from "../../../core/genui/api";
 import { failureText } from "../../../core/more/daemon";
 import { connected, daemon } from "../../more/daemon";
 
@@ -67,6 +67,7 @@ export function followCardsSwitch(): void {
         owner = id;
         cardsSwitch.set(EMPTY);
         built.clear();
+        slots.clear();
       }
       if (up) readCardsSwitch();
     });
@@ -128,4 +129,89 @@ export async function cardStopped(card: string): Promise<boolean> {
 
 export function keepCardStopped(card: string): void {
   void Storage.setItem(stoppedKey(card), "1").catch(() => {});
+}
+
+/**
+ * A card's place in a reply (its row and which of the row's cards it is), kept for this run of the app: the versions
+ * of a card that is still being written replace one another there, and what the person did on one (`kept`, the
+ * card's state as its engine last reported it) carries into the next. A row drawn again finds its card as it was.
+ */
+export interface CardSlot {
+  /** The version shown: the newest that built. */
+  version: Signal<{ bundle: string; answer: boolean; digest: string } | null>;
+  /** The card's state as its engine last told it; null until known (read from this device for a finished card). */
+  kept: Record<string, unknown> | null;
+  /** The pictures found for its words, by `pictureKey`. */
+  pictures: Signal<Record<string, CardPicture>>;
+  height: number;
+  /** The source of the last version asked for, and one asked while that was being built (the newest wins). */
+  asked: string;
+  waiting: { source: string; partial: boolean } | null;
+  building: boolean;
+}
+
+const slots = new Map<string, CardSlot>();
+
+export function cardSlot(key: string): CardSlot {
+  let slot = slots.get(key);
+  if (slot) {
+    slots.delete(key);
+    slots.set(key, slot);
+    return slot;
+  }
+  slot = { version: signal(null), kept: null, pictures: signal({}), height: 0, asked: "", waiting: null, building: false };
+  slots.set(key, slot);
+  if (slots.size > 64) slots.delete(slots.keys().next().value!);
+  return slot;
+}
+
+/** How long a streaming card waits between versions at least: a few a second, the words in between come together. */
+const VERSION_GAP_MS = 250;
+
+/**
+ * Asks for the version of a card whose block now reads `source` (`partial` while it is still being written). One build
+ * at a time per card; a source asked meanwhile waits and only the newest is built. A partial version that does not
+ * build changes nothing (the next words may mend it); the finished card's result is `done`'s.
+ */
+export function askVersion(slot: CardSlot, source: string, partial: boolean, done?: (built: BuiltCard) => void): void {
+  const key = source.trim();
+  if (!key || (key === slot.asked && partial)) return;
+  if (slot.building) {
+    slot.waiting = { source: key, partial };
+    if (done) pendingDone.set(slot, done);
+    return;
+  }
+  slot.asked = key;
+  slot.building = true;
+  const started = Date.now();
+  const server = daemon()?.server;
+  const request = !server ? Promise.reject(new Error("No current server")) : partial ? buildCard(server, key, true) : builtCard(key);
+  void request
+    .then((built) => {
+      if (built.ok) slot.version.set({ bundle: built.bundle, answer: built.answer, digest: built.digest });
+      if (!partial) done?.(built);
+    }, () => {
+      if (!partial) slot.asked = "";
+    })
+    .finally(() => {
+      slot.building = false;
+      const next = slot.waiting;
+      slot.waiting = null;
+      const after = pendingDone.get(slot);
+      pendingDone.delete(slot);
+      if (next) setTimeout(() => askVersion(slot, next.source, next.partial, after), Math.max(0, VERSION_GAP_MS - (Date.now() - started)));
+    });
+}
+
+const pendingDone = new WeakMap<CardSlot, (built: BuiltCard) => void>();
+
+/** Finds a picture for a card's words (its engine asked), once per words per card. */
+export function askPicture(slot: CardSlot, query: string): void {
+  const server = daemon()?.server;
+  const key = pictureKey(query);
+  if (!server || !key || slot.pictures()[key]) return;
+  slot.pictures.set({ ...slot.pictures(), [key]: { src: "" } });
+  void cardPicture(server, query)
+    .then((picture) => slot.pictures.set({ ...slot.pictures(), [key]: picture ?? { src: "none" } }))
+    .catch(() => slot.pictures.set({ ...slot.pictures(), [key]: { src: "none" } }));
 }

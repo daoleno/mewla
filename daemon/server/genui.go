@@ -7,9 +7,22 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/genui"
 )
+
+// cardImages is the finder of cards' pictures, through the plugins this computer has.
+func (s *Server) cardImages() *imageFinder {
+	s.genuiImagesOnce.Do(func() {
+		var reader imageReader
+		if s.connections != nil {
+			reader = s.connections
+		}
+		s.genuiImages = newImageFinder(reader)
+	})
+	return s.genuiImages
+}
 
 const (
 	genuiGetPurpose  = "mewla-genui:get:GET:/genui"
@@ -17,10 +30,16 @@ const (
 )
 
 type genuiRequest struct {
-	// Action is "set" (Enabled: the Labs switch) or "build" (Source: a card's module).
+	// Action is "set" (Enabled: the Labs switch), "build" (Source: a card) or "image" (Query: a card's picture).
 	Action  string `json:"action"`
 	Enabled *bool  `json:"enabled,omitempty"`
 	Source  string `json:"source,omitempty"`
+	// Partial: the card's block is still being written (genui.BuildPartial); a refusal then is not the agent's yet.
+	Partial bool `json:"partial,omitempty"`
+	// Head: the digest of the bundle head the app holds. An app that sends it gets `code` (and `head` only when its
+	// own is not the computer's) instead of the whole `bundle`.
+	Head  string `json:"head,omitempty"`
+	Query string `json:"query,omitempty"`
 }
 
 // handleGenui is the app's view of agents' UI cards (daemon/genui): the computer's Labs switch, and a card's module
@@ -65,12 +84,29 @@ func (s *Server) handleGenui(w http.ResponseWriter, r *http.Request) {
 		}
 		s.writeJSONWithAssertion(w, http.StatusOK, genuiGetPurpose, map[string]any{"enabled": genui.Enabled(stateDir)})
 	case "build":
-		card, err := genui.Build(request.Source)
+		build := genui.Build
+		if request.Partial {
+			build = genui.BuildPartial
+		}
+		card, err := build(request.Source)
 		var problem *genui.Problem
 		var compile *genui.CompileError
 		switch {
 		case err == nil:
-			s.writeJSONWithAssertion(w, http.StatusOK, genuiPostPurpose, map[string]any{"ok": true, "bundle": card.Bundle, "digest": card.Digest, "title": card.Title})
+			for _, q := range imageQueries(request.Source) {
+				s.cardImages().start(q)
+			}
+			answer := map[string]any{"ok": true, "digest": card.Digest, "title": card.Title, "answer": card.Answer}
+			if request.Head == "" {
+				answer["bundle"] = card.Bundle
+			} else {
+				answer["code"] = card.Code
+				answer["head_digest"] = card.HeadDigest
+				if request.Head != card.HeadDigest {
+					answer["head"] = card.Head
+				}
+			}
+			s.writeJSONWithAssertion(w, http.StatusOK, genuiPostPurpose, answer)
 		case errors.As(err, &problem):
 			s.writeJSONWithAssertion(w, http.StatusOK, genuiPostPurpose, map[string]any{"ok": false, "kind": "refused", "error": problem.Message, "title": genui.Title(request.Source)})
 		case errors.As(err, &compile):
@@ -78,6 +114,13 @@ func (s *Server) handleGenui(w http.ResponseWriter, r *http.Request) {
 		default:
 			http.Error(w, "the card compiler is unavailable: "+err.Error(), http.StatusServiceUnavailable)
 		}
+	case "image":
+		image, ok := s.cardImages().find(r.Context(), request.Query, 20*time.Second)
+		if !ok {
+			s.writeJSONWithAssertion(w, http.StatusOK, genuiPostPurpose, map[string]any{"ok": false})
+			return
+		}
+		s.writeJSONWithAssertion(w, http.StatusOK, genuiPostPurpose, map[string]any{"ok": true, "src": image.Src, "credit": image.Credit})
 	default:
 		http.Error(w, "unknown action", http.StatusBadRequest)
 	}

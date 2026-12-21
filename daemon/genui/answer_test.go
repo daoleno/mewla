@@ -68,11 +68,11 @@ func TestEveryPrefixOfAnAnswerBuildsWhileItStreams(t *testing.T) {
 
 func TestPartialMarkupIsClosedWhereTheSourceStops(t *testing.T) {
 	cases := map[string]string{
-		"<Panel>\n  <Text>Hello wor":                  "<Panel>\n  <Text>Hello wor</Text></Panel>",
+		"<Panel>\n  <Text>Hello wor":                    "<Panel>\n  <Text>Hello wor</Text></Panel>",
 		"<Panel>\n  <Text>Hi</Text>\n  <Stat label=\"A": "<Panel>\n  <Text>Hi</Text>\n  </Panel>",
 		"<Panel>\n  <Each of={xs}>{(x) => <Text>":       "<Panel>\n  </Panel>",
-		"<Row><Button onPress={() => go(":              "<Row></Row>",
-		"<Html height={100}><div>half":                 "",
+		"<Row><Button onPress={() => go(":               "<Row></Row>",
+		"<Html height={100}><div>half":                  "",
 	}
 	for src, want := range cases {
 		parts, err := answerParts(src, true)
@@ -93,7 +93,7 @@ func TestPartialMarkupIsClosedWhereTheSourceStops(t *testing.T) {
 
 func TestAFinishedAnswerWithSomethingOpenIsRefused(t *testing.T) {
 	for src, want := range map[string]string{
-		"Hi\n<script>\nconst a = 1;\n":  "line 2: this <script> is never closed",
+		"Hi\n<script>\nconst a = 1;\n":   "line 2: this <script> is never closed",
 		"Hi\n\n<Panel>\n<Text>Hi</Text>": "line 3: this <Panel> is never closed",
 		"Costs {price":                   "a { in the text is never closed",
 	} {
