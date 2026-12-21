@@ -229,6 +229,11 @@ func link(code string, answer bool) (string, error) {
 			failure = &Problem{fmt.Sprintf("the card imports %q: a card may import only nsh, nsh/base, nsh/base/plot and mewla/card", from)}
 			return line
 		}
+		if from != "mewla/card" && from != "nsh:rt" && !strings.HasPrefix(strings.TrimSpace(clause), "{") {
+			// `import * as N from "nsh"` would reach every name, the refused ones too: a card names what it imports.
+			failure = &Problem{fmt.Sprintf("the card imports %q as a whole: import the names it uses (import { View, Text } from %q)", from, from)}
+			return line
+		}
 		if from == "nsh" || from == "nsh/base" {
 			for _, name := range importedNames(clause) {
 				if refusedNames[name] {

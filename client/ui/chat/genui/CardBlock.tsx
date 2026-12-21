@@ -1,7 +1,11 @@
-import { colorScheme, computed, effect, signal, Text, untracked, View, type JSX } from "nsh";
+import { colorScheme, computed, effect, signal, Text, token, untracked, View, type JSX } from "nsh";
+import { cardHtmlPage } from "../../../core/genui/htmlPage";
 import { cardBlocks, cardErrorMessage, cardId, cardOrdinal, cardTitle, isCardAnswer, type CardAnswer, type CardThread } from "../../../core/genui/card";
 import { Shimmer } from "../../kit/Shimmer";
-import { GenuiCardView } from "./contract";
+import { cardPieces, type CardPiece } from "../../../core/genui/api";
+import { TextView } from "nsh/base";
+import { daemon } from "../../more/daemon";
+import { CardHtmlView, GenuiCardView } from "./contract";
 import { askPicture, askVersion, cardSlot, cardsOn, cardsRunHere, cardStopped, keepCardState, keepCardStopped, readCardState } from "./state";
 
 /** What a chat gives the cards in a reply. */
@@ -114,15 +118,25 @@ export function CardBlock(props: { code: string; streaming: () => boolean; host:
     return untracked(() => ({ state: { ...(slot.kept ?? {}) }, answered: answered(), images: slot.pictures() }));
   });
   const flowing = () => slot.version()?.answer ?? answer();
+  // The page its HTML parts run in, in the app's colours (read again when light and dark change).
+  const htmlPage = computed(() => {
+    colorScheme();
+    const t = (name: string) => String(token(name as never) ?? "");
+    return cardHtmlPage({ background: t("background"), foreground: t("foreground"), muted: t("muted-foreground"), card: t("card"), primary: t("primary"), border: t("border"), font: "system-ui, sans-serif" });
+  });
   const name = () => title() || "Card";
   return (
     <If when={cardsOn()} else={props.asCode(props.code)}>
       <View testID="genui-card" class={flowing() ? "my-1" : "my-1 overflow-hidden rounded-2xl bg-card"} role="group">
         <If when={cardsRunHere() === false}>
-          <View testID="genui-card-elsewhere" class={flowing() ? "gap-1 py-2" : "gap-1 p-4"}>
-            <Text class="text-sub font-semibold text-foreground">{name()}</Text>
-            <Text class="text-caption text-muted-foreground">Open in the Mewla app to use</Text>
-          </View>
+          <If when={answer() && closed()} else={
+            <View testID="genui-card-elsewhere" class={flowing() ? "gap-1 py-2" : "gap-1 p-4"}>
+              <Text class="text-sub font-semibold text-foreground">{name()}</Text>
+              <Text class="text-caption text-muted-foreground">Open in the Mewla app to use</Text>
+            </View>
+          }>
+            <BrowserAnswer source={source()} name={name()} htmlPage={htmlPage()} />
+          </If>
         </If>
         <If when={cardsRunHere() === true}>
           <If when={failure()} else={
@@ -134,7 +148,7 @@ export function CardBlock(props: { code: string; streaming: () => boolean; host:
               </If>
               <If when={bundle()}>
                 <GenuiCardView testID="genui-card-view" scheme={colorScheme() === "dark" ? "dark" : "light"}
-                  params={params()} answered={answered()} pictures={slot.pictures()} slot={slotKey} source={bundle()}
+                  params={params()} answered={answered()} pictures={slot.pictures()} htmlPage={htmlPage()} slot={slotKey} source={bundle()}
                   style={{ alignSelf: "stretch", minHeight: 1, opacity: ready() ? 1 : 0, position: ready() ? "relative" : "absolute", left: 0, right: 0 }}
                   onReady={() => ready.set(true)}
                   onSize={(e) => {
@@ -148,7 +162,7 @@ export function CardBlock(props: { code: string; streaming: () => boolean; host:
                     if (closed()) keepCardState(id(), e.state);
                   }}
                   onImage={(e) => typeof e.query === "string" && askPicture(slot, e.query)}
-                  onSend={(e) => props.host.send?.({ card: id(), label: String(e.label ?? "").slice(0, 200) || "Done", context: e.context && typeof e.context === "object" ? e.context : {} })}
+                  onSend={(e) => props.host.send?.({ card: id(), label: String(e.label ?? "").slice(0, 200) || "Done", context: sentContext(e.context) })}
                   onError={(e) => {
                     // A version written halfway may throw where the finished card would not: only the finished one's error counts.
                     if (!closed() && !e.stopped) return;
@@ -167,4 +181,62 @@ export function CardBlock(props: { code: string; streaming: () => boolean; host:
       </View>
     </If>
   );
+}
+
+/**
+ * An answer where no card engine runs (a browser): its prose (live values as "…"), its `<Html>` parts in sandboxed
+ * frames (`CardHtmlView`), and in place of the parts only the app draws, that the Mewla app shows them.
+ */
+function BrowserAnswer(props: { source: string; name: string; htmlPage: string }) {
+  const pieces = signal<CardPiece[] | null>(null);
+  const server = daemon()?.server;
+  if (server) void cardPieces(server, props.source).then((found) => pieces.set(found ?? []), () => pieces.set([]));
+  return (
+    <View testID="genui-card-browser" class="gap-3 py-1">
+      <If when={pieces() !== null && pieces()!.length === 0}>
+        <View testID="genui-card-elsewhere" class="gap-1 py-2">
+          <Text class="text-sub font-semibold text-foreground">{props.name}</Text>
+          <Text class="text-caption text-muted-foreground">Open in the Mewla app to use</Text>
+        </View>
+      </If>
+      <Each of={pieces() ?? []}>{(piece) => (
+        <>
+          <If when={piece().kind === "prose"}>
+            <TextView markdown={(piece() as { text: string }).text} class="text-message text-foreground" />
+          </If>
+          <If when={piece().kind === "html"}>
+            <BrowserHtml html={(piece() as { html: string }).html} height={(piece() as { height: number }).height} htmlPage={props.htmlPage} />
+          </If>
+          <If when={piece().kind === "part"}>
+            <View testID="genui-card-part-elsewhere" class="rounded-2xl border border-border px-4 py-3">
+              <Text class="text-caption text-muted-foreground">Open in the Mewla app to use this part</Text>
+            </View>
+          </If>
+        </>
+      )}</Each>
+    </View>
+  );
+}
+
+function BrowserHtml(props: { html: string; height: number; htmlPage: string }) {
+  const stopped = signal(false);
+  return (
+    <If when={!stopped()} else={
+      <View class="rounded-2xl border border-border px-4 py-3"><Text class="text-caption text-muted-foreground">This part stopped responding</Text></View>
+    }>
+      <CardHtmlView testID="genui-card-html" html={props.html} height={props.height} htmlPage={props.htmlPage}
+        style={{ alignSelf: "stretch", height: props.height }} onError={() => stopped.set(true)} />
+    </If>
+  );
+}
+
+// What a card sends back is a few choices, not data: the card's own code can post past the shell's cap, so it is
+// checked here as well, and a context too big to be choices is dropped.
+export function sentContext(context: unknown): Record<string, unknown> {
+  if (!context || typeof context !== "object" || Array.isArray(context)) return {};
+  try {
+    return JSON.stringify(context).length <= 4096 ? context as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
 }

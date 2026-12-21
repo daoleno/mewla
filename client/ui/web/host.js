@@ -675,6 +675,72 @@ function makeGenuiCard(ctx) {
   };
 }
 
+/** How long a card's HTML part may go without its page's beat (core/genui/htmlPage.ts) while the page is in view. */
+const HTML_SILENT_MS = 8000;
+const HTML_MARK = "<!--mewla-card-html-->";
+
+/**
+ * `mewla.cardHtml` (client/ui/chat/genui/contract.ts `CardHtmlView`): an answer's `<Html>` part in a browser, which runs
+ * no card engine. The page is the app's (core/genui/htmlPage.ts `cardHtmlPage`: no connections, the HTML in a frame of
+ * its own), loaded as this frame's document in a `sandbox="allow-scripts"` frame: an opaque origin, nothing of this
+ * page's reachable. A part that keeps its frames' thread stops their beat and is removed (`error {stopped}`).
+ */
+export function makeCardHtml(ctx) {
+  const element = document.createElement("div");
+  element.style.position = "relative";
+  let html = null, page = null, height = 240, frame = null, watch = 0, beat = 0, shown = "";
+  const onMessage = (event) => {
+    if (frame && event.source === frame.contentWindow && event.data?.mewlaHtmlBeat === 1) beat = performance.now();
+  };
+  const onVisible = () => { beat = performance.now(); };
+  const clear = () => {
+    clearInterval(watch);
+    window.removeEventListener("message", onMessage);
+    document.removeEventListener("visibilitychange", onVisible);
+    frame?.remove();
+    frame = null;
+  };
+  const load = () => {
+    if (html == null || !page) return;
+    const doc = page.replace(HTML_MARK, html.replace(/&/g, "&amp;").replace(/"/g, "&quot;"));
+    if (doc === shown) return;
+    shown = doc;
+    clear();
+    frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.setAttribute("referrerpolicy", "no-referrer");
+    frame.setAttribute("title", "Part of the answer");
+    frame.style.cssText = `display:block;width:100%;height:${height}px;border:0;background:transparent;color-scheme:light dark`;
+    frame.srcdoc = doc;
+    window.addEventListener("message", onMessage);
+    document.addEventListener("visibilitychange", onVisible);
+    beat = performance.now();
+    watch = setInterval(() => {
+      if (document.visibilityState !== "hidden" && performance.now() - beat > HTML_SILENT_MS) {
+        clear();
+        ctx.emit("error", { message: `the part stopped responding for ${HTML_SILENT_MS / 1000} s`, stopped: true });
+      }
+    }, 1000);
+    element.replaceChildren(frame);
+    ctx.setSize(0, height);
+  };
+  return {
+    element,
+    setProp(name, value) {
+      if (name === "html") html = typeof value === "string" ? value : null;
+      else if (name === "htmlPage") page = typeof value === "string" ? value : null;
+      else if (name === "height") {
+        height = Math.max(40, Math.min(2000, Number(value) || 240));
+        if (frame) frame.style.height = `${height}px`;
+        ctx.setSize(0, height);
+        return;
+      } else return;
+      load();
+    },
+    destroy: clear,
+  };
+}
+
 /** NSH's web runtime this page runs (the page's `#nsh-app`), which the card frames import too. */
 function cardRuntimeURL() {
   const app = JSON.parse(document.getElementById("nsh-app")?.textContent ?? "{}");
@@ -685,6 +751,7 @@ export function createHost(player) {
   // `nsh test` loads this module outside a browser: the page's objects are only touched in one.
   if (typeof window !== "undefined") {
     if (player?.registerComponent) player.registerComponent("mewla.genuiCard", makeGenuiCard);
+    if (player?.registerComponent) player.registerComponent("mewla.cardHtml", makeCardHtml);
     keepPageScale();
     takeHistory(player);
     if (player) listenForSteps(player);

@@ -209,7 +209,8 @@ const pendingDone = new WeakMap<CardSlot, (built: BuiltCard) => void>();
 export function askPicture(slot: CardSlot, query: string): void {
   const server = daemon()?.server;
   const key = pictureKey(query);
-  if (!server || !key || slot.pictures()[key]) return;
+  // A card shows a few pictures: each search leaves the device as a query, so a card gets a dozen at most.
+  if (!server || !key || slot.pictures()[key] || Object.keys(slot.pictures()).length >= 12) return;
   slot.pictures.set({ ...slot.pictures(), [key]: { src: "" } });
   void cardPicture(server, query)
     .then((picture) => slot.pictures.set({ ...slot.pictures(), [key]: picture ?? { src: "none" } }))

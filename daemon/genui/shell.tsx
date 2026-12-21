@@ -565,7 +565,13 @@ function __MHtml(props: __MProps) {
   };
   return (
     <__MView ref={(r: unknown) => { place = r as __MPlace; }} class={__mCls("overflow-hidden rounded-2xl bg-tile", props)}
-      style={{ height: props.height ?? 240, ...(props.style ?? {}) }} onLayout={tell} />
+      style={{ height: props.height ?? 240, ...(props.style ?? {}) }} onLayout={tell}>
+      <If when={__mMac}>
+        <__MView class="flex-1 items-center justify-center p-3">
+          <__MText class="text-caption text-center text-muted-foreground">This part shows on the phone and in the browser</__MText>
+        </__MView>
+      </If>
+    </__MView>
   );
 }
 

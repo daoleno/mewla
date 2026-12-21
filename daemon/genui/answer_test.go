@@ -135,3 +135,20 @@ func TestProseKeepsCodeSpansAndEscapedBraces(t *testing.T) {
 		t.Fatalf("%s\nwant %s", got, want)
 	}
 }
+
+func TestABrowserGetsAnAnswersProseAndHTMLAndNotItsParts(t *testing.T) {
+	pieces, err := Pieces("# Plan\nYou save {total()} a year.\n<script>\nconst total = state(5);\n</script>\n<Slider value={total} />\n<Chart data={[]} />\nA scene:\n<Html height={300}><canvas id=\"c\"></canvas><script>/* 3D */</script></Html>\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, p := range pieces {
+		kinds = append(kinds, p.Kind)
+	}
+	if strings.Join(kinds, ",") != "prose,part,prose,html" {
+		t.Fatalf("%v", kinds)
+	}
+	if pieces[0].Text != "# Plan\nYou save … a year." || pieces[3].Height != 300 || !strings.Contains(pieces[3].HTML, "<canvas") {
+		t.Fatalf("%+v", pieces)
+	}
+}

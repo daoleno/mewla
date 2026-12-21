@@ -19,6 +19,8 @@ export const GenuiCardView = nativeComponent<
     params: { state: Record<string, unknown>; answered: CardAnswerProp; images: Record<string, CardPicture> };
     answered: CardAnswerProp;
     pictures: Record<string, CardPicture>;
+    /** The page an `<Html>` part runs in (core/genui/htmlPage.ts), its HTML put in place of its mark by the host. */
+    htmlPage: string;
     slot: string;
     source: string;
   },
@@ -34,4 +36,14 @@ export const GenuiCardView = nativeComponent<
      */
     error: { message: string; host?: boolean; stopped?: boolean };
   }
->("mewla.genuiCard", { props: ["scheme", "params", "answered", "pictures", "slot", "source"], events: ["size", "send", "state", "ready", "image", "error"] });
+>("mewla.genuiCard", { props: ["scheme", "params", "answered", "pictures", "htmlPage", "slot", "source"], events: ["size", "send", "state", "ready", "image", "error"] });
+
+/**
+ * `mewla.cardHtml`: an answer's `<Html>` part where no card engine runs (a browser: client/ui/web/host.js
+ * `makeCardHtml`), in the app's page for HTML (`htmlPage`, core/genui/htmlPage.ts) inside a sandboxed frame. `error
+ * {stopped}`: it kept its thread and was removed.
+ */
+export const CardHtmlView = nativeComponent<
+  { html: string; htmlPage: string; height: number },
+  { error: { message: string; stopped?: boolean } }
+>("mewla.cardHtml", { props: ["height", "htmlPage", "html"], events: ["error"] });

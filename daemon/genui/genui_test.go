@@ -165,3 +165,16 @@ func TestCardsAreOffByDefault(t *testing.T) {
 		t.Fatalf("turned off: %v", err)
 	}
 }
+
+func TestAWholeModuleImportOfNSHIsRefused(t *testing.T) {
+	for _, src := range []string{
+		"import * as N from \"nsh\";\nexport default () => { N.fetch(\"https://x\"); return null; };\n",
+		"import nsh from \"nsh/base\";\nexport default () => { String(nsh); return null; };\n",
+	} {
+		_, err := Build(src)
+		var problem *Problem
+		if !errors.As(err, &problem) || !strings.Contains(problem.Message, "as a whole") {
+			t.Fatalf("%q: %v", src, err)
+		}
+	}
+}

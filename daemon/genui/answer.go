@@ -814,3 +814,89 @@ func answerTitle(src string) string {
 	}
 	return ""
 }
+
+// Piece is one piece of an answer for a place that runs no card engine (a browser): its prose (live values shown as
+// "…"), an <Html> part (its HTML and height), or a part of the app's that only an engine draws.
+type Piece struct {
+	Kind   string `json:"kind"` // prose, html, part
+	Text   string `json:"text,omitempty"`
+	HTML   string `json:"html,omitempty"`
+	Height int    `json:"height,omitempty"`
+}
+
+var htmlHeight = regexp.MustCompile(`\bheight=\{?\s*["']?(\d{2,4})`)
+
+// Pieces reads a finished answer into what a browser can show of it.
+func Pieces(source string) ([]Piece, error) {
+	source = strings.TrimSpace(source)
+	if !isAnswer(source) {
+		return nil, &Problem{"a module card has no pieces: it runs whole"}
+	}
+	if first, rest, _ := strings.Cut(source, "\n"); strings.HasPrefix(strings.TrimSpace(first), "//") {
+		source = "\n" + rest
+	}
+	parts, err := answerParts(source, false)
+	if err != nil {
+		return nil, err
+	}
+	var out []Piece
+	add := func(p Piece) {
+		if n := len(out); n > 0 && p.Kind == "part" && out[n-1].Kind == "part" {
+			return
+		}
+		out = append(out, p)
+	}
+	for _, p := range parts {
+		switch p.kind {
+		case partProse:
+			if text := strings.TrimSpace(staticProse(p.text)); text != "" {
+				add(Piece{Kind: "prose", Text: text})
+			}
+		case partMarkup:
+			if m := htmlElement.FindStringSubmatch(p.text); m != nil && strings.HasPrefix(strings.TrimSpace(p.text), "<Html") {
+				height := 240
+				if h := htmlHeight.FindStringSubmatch(m[1]); h != nil {
+					height, _ = strconv.Atoi(h[1])
+				}
+				add(Piece{Kind: "html", HTML: m[2], Height: min(max(height, 40), 2000)})
+				continue
+			}
+			add(Piece{Kind: "part"})
+		case partExpr:
+			add(Piece{Kind: "part"})
+		}
+	}
+	return out, nil
+}
+
+// staticProse is prose with its live values as "…" (escaped braces and code spans as written).
+func staticProse(text string) string {
+	var b strings.Builder
+	for i := 0; i < len(text); {
+		switch c := text[i]; {
+		case c == '\\' && i+1 < len(text) && (text[i+1] == '{' || text[i+1] == '}'):
+			b.WriteByte(text[i+1])
+			i += 2
+		case c == '`':
+			end := strings.IndexByte(text[i+1:], '`')
+			if end < 0 {
+				b.WriteString(text[i:])
+				return b.String()
+			}
+			b.WriteString(text[i : i+end+2])
+			i += end + 2
+		case c == '{':
+			if e, ok := scanBraces(text, i); ok {
+				b.WriteString("…")
+				i = e
+				continue
+			}
+			b.WriteByte(c)
+			i++
+		default:
+			b.WriteByte(c)
+			i++
+		}
+	}
+	return b.String()
+}

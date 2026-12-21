@@ -1,6 +1,7 @@
 import { describe, expect, open, test } from "nsh/test";
 import { cardActionMessage, cardId } from "../../../core/genui/card";
 import { paired, phoneHost } from "../../testing/fixtures";
+import { sentContext } from "./CardBlock";
 
 // Round 3 of mewla-genui-1219: an agent's ```mewla-ui block is a card the computer builds and the phone runs in an
 // engine of its own (the headless run keeps its props in place of the platform's view).
@@ -46,6 +47,13 @@ const sentBodies = (posts: Array<{ name: string; data: unknown }>) =>
   posts.flatMap((post) => JSON.stringify(post.data ?? "")).filter((text) => text.includes("mewla-ui-"));
 
 describe("an agent's card in a reply", () => {
+  test("what a press sends back is a few choices: a context past 4 KB (the card's code can post past the shell's cap) is dropped", () => {
+    expect(sentContext({ people: 3 })).toEqual({ people: 3 });
+    expect(sentContext({ blob: "x".repeat(5000) })).toEqual({});
+    expect(sentContext([1, 2])).toEqual({});
+    expect(sentContext("text")).toEqual({});
+  });
+
   test("built by the computer and run in its own engine, never shown as code; a press is the person's message, its label in the bubble", async () => {
     const daemon = computer(true);
     const app = await brainWith([reply("a1", 1, withCard)], daemon);
@@ -209,11 +217,11 @@ describe("an agent's card in a reply", () => {
     await app.nativeEvent("id:genui-card-view", "state", { state: { amount: 70 } });
     const more = `${start}\nMore words, and a chart:\n<Chart data={[{ x: 1, y: 2 }]} />`;
     app.host.send("app.conversation", { worker: "brain-host", upserts: [row(more, false)] });
-    await app.waitUntil(() => app.nativeProps("id:genui-card-view")?.props.source === "HEAD/*v2*/", { timeout: 10_000 });
+    await app.waitUntil(() => (app.nativeProps("id:genui-card-view")?.props as { source?: string } | undefined)?.source === "HEAD/*v2*/", { timeout: 10_000 });
     expect(builds[1]).toMatchObject({ source: more, partial: true, head: "h1" });
     // The next version starts from what the person set; it is the same card in the same place.
     expect(app.nativeProps("id:genui-card-view")!.props).toMatchObject({ params: { state: { amount: 70 } } });
-    expect(String(app.nativeProps("id:genui-card-view")!.props.slot).endsWith("#0")).toBe(true);
+    expect(String((app.nativeProps("id:genui-card-view")!.props as { slot?: string }).slot).endsWith("#0")).toBe(true);
     expect(app.count("id:genui-card-view")).toBe(1);
     app.host.send("app.conversation", { worker: "brain-host", upserts: [row(more, true)] });
     await app.waitUntil(() => builds.some((b) => !b.partial), { timeout: 10_000 });

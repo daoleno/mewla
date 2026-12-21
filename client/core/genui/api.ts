@@ -60,3 +60,11 @@ export async function cardPicture(server: StoredServer, query: string): Promise<
 
 /** The key a card's picture goes by: its words, lower case, single spaced (the frame looks it up so). */
 export const pictureKey = (query: string) => query.trim().toLowerCase().split(/\s+/).join(" ");
+
+/** What a browser, which runs no card engine, shows of an answer (daemon/genui answer.go `Pieces`). */
+export type CardPiece = { kind: "prose"; text: string } | { kind: "html"; html: string; height: number } | { kind: "part" };
+
+export async function cardPieces(server: StoredServer, source: string): Promise<CardPiece[] | null> {
+  const answer = await signedJSON<Record<string, unknown>>(server, "POST", "/genui", bodyPurpose("mewla-genui:post:POST:/genui"), { body: { action: "pieces", source } });
+  return answer?.ok === true && Array.isArray(answer.pieces) ? (answer.pieces as CardPiece[]) : null;
+}
