@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.5.0",
+      "date": "2026-12-21",
+      "highlights": [],
+      "fixes": [
+        "A card keeps your value while you drag, and its live numbers work in Codex replies too.",
+        "A card's pictures and web parts show in replies; web parts stay offline."
+      ]
+    },
+    {
       "version": "0.4.99",
       "date": "2026-12-21",
       "highlights": [],
