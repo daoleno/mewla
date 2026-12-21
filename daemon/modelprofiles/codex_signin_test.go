@@ -31,6 +31,10 @@ func assertCodexNeedsNoSignIn(t *testing.T, command string, halves int) {
 	if strings.Contains(command, `model_provider="openai"`) || strings.Contains(command, "openai_base_url=") {
 		t.Fatalf("a routed Codex launch on the built-in openai provider opens Codex's sign-in screen: %s", command)
 	}
+	// The gateway's actor marker would make Codex offer image_gen, which a Session route does not serve.
+	if strings.Contains(command, CodexActorMarkerHeader) {
+		t.Fatalf("a routed Codex launch must keep the tools it had on openai (no actor marker): %s", command)
+	}
 	for _, want := range []string{
 		`model_provider="mewla-route"`,
 		`model_providers.mewla-route.base_url="http://127.0.0.1:4317/r/rt_x/v1"`,
@@ -150,5 +154,26 @@ func TestPreFixCodexBindingResumesOnOpenAI(t *testing.T) {
 	}
 	if !strings.Contains(cmd, `model_provider="openai"`) || strings.Contains(cmd, "mewla-route") {
 		t.Fatalf("a pre-fix Session must resume on openai: %s", cmd)
+	}
+}
+
+// `codex --remote` connects once and exits 1 when its app-server is not
+// listening yet, which ended a routed live Session at launch: the TUI attaches
+// only after the app-server accepts.
+func TestRoutedCodexLiveControlWaitsForItsAppServer(t *testing.T) {
+	profile := codexResponsesProfile("gw", "gpt-5", "org/m1")
+	command := compileRoutedCodex(t, profile, CompileOptions{
+		CodexControlSocket: "/tmp/mewla/codex-ctl-abc.sock",
+		CodexServerWait:    "/opt/mewla bin/mewla",
+	})
+	wait := strings.Index(command, "'/opt/mewla bin/mewla' codex-server-wait /tmp/mewla/codex-ctl-abc.sock; ")
+	server := strings.Index(command, "codex app-server --listen")
+	tui := strings.Index(command, "exec codex --remote")
+	if wait < 0 || server < 0 || tui < 0 || !(server < wait && wait < tui) {
+		t.Fatalf("the TUI must attach after the app-server's wait: %s", command)
+	}
+	plain := compileRoutedCodex(t, profile, CompileOptions{CodexServerWait: "/opt/mewla"})
+	if strings.Contains(plain, "codex-server-wait") {
+		t.Fatalf("a launch without live control has no app-server to wait for: %s", plain)
 	}
 }

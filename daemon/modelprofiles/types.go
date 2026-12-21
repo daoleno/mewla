@@ -322,6 +322,10 @@ type CompileOptions struct {
 	// CodexProvider is the Codex model_provider a routed launch runs on (a resume names its Session's,
 	// RouteBinding.CodexProvider); empty means CodexProviderFor the profile's auth mode.
 	CodexProvider string
+	// CodexServerWait is the mewla program: a live-control launch runs its
+	// `codex-server-wait` on the control socket before the TUI attaches. Empty
+	// leaves the wait out.
+	CodexServerWait string
 }
 
 // RouteBinding is daemon-internal per-Session route state.

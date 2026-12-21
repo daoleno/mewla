@@ -852,6 +852,8 @@ func runDaemon(args []string, stderr io.Writer) error {
 		// Per-session Codex app-server control sockets (live native
 		// thread/settings/update for managed Codex sessions).
 		CodexControlDir: filepath.Join(authManager.StorageDir(), "codex-ctl"),
+		// ...whose TUI attaches once its app-server listens.
+		CodexServerWait: watcher.ExecutablePath(),
 		// ...whose app-server is told of UI cards as the adapter's would be.
 		CodexDeveloperNote: func(command string) string {
 			if codexAdapter == nil {

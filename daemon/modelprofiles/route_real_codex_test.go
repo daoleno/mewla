@@ -115,6 +115,7 @@ func startRealRoute(t *testing.T, preset string, upstreamModels []string, opts r
 			Lookup:          readyLookup("x"),
 			Verifier:        BuiltinEnvelopeVerifier{},
 			CodexControlDir: opts.ControlDir,
+			CodexServerWait: realCodexServerWait(t),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -161,6 +162,18 @@ func startRealRoute(t *testing.T, preset string, upstreamModels []string, opts r
 		}
 	}
 	return r
+}
+
+// realCodexServerWait stands in for `mewla codex-server-wait SOCKET` (no mewla
+// binary in a package test): it returns once the socket is there.
+func realCodexServerWait(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "codex-server-wait")
+	script := "#!/bin/sh\ni=0\nwhile [ ! -S \"$2\" ] && [ $i -lt 300 ]; do sleep 0.05; i=$((i+1)); done\n"
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func (r *realRoute) upstream() []upstreamTurn {

@@ -91,6 +91,9 @@ type OwnerConfig struct {
 	// CodexDeveloperNote is CompileOptions.CodexDeveloperNote for the live
 	// launches this Owner compiles.
 	CodexDeveloperNote func(command string) string
+	// CodexServerWait is CompileOptions.CodexServerWait (the mewla program)
+	// for the live launches this Owner compiles.
+	CodexServerWait string
 	// GatewayAddr, when set, enables the machine-level Codex gateway on the
 	// stable loopback address baked into the takeover projection.
 	GatewayAddr string
@@ -120,6 +123,7 @@ type Owner struct {
 	table           *RouteTable
 	codexControlDir string
 	codexNote       func(command string) string
+	codexServerWait string
 	gateway         *Gateway
 	claudeTakeover  *ClaudeTakeover
 	takeover        *Takeover
@@ -347,6 +351,7 @@ func StartOwner(cfg OwnerConfig) (*Owner, error) {
 		restoreNotices:  notices,
 		codexControlDir: codexControlDir,
 		codexNote:       cfg.CodexDeveloperNote,
+		codexServerWait: strings.TrimSpace(cfg.CodexServerWait),
 		nativeMonitors:  map[string]*codexctl.Monitor{},
 	}
 	if cfg.DetectUpstreamAPI {
@@ -1246,6 +1251,7 @@ func (o *Owner) PrepareLaunchModel(executorID, profileID, modelOverride, baseCom
 			Verifier:              o.verifier,
 			CodexControlSocket:    controlSocket,
 			CodexDeveloperNote:    o.codexNote,
+			CodexServerWait:       o.codexServerWait,
 			ExplicitModelID:       normalizeSpace(modelOverride),
 		})
 		if compileErr != nil {

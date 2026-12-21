@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,12 +32,17 @@ func runRoutedCodexTUI(t *testing.T, r *realRoute) {
 	runCodexTUIToFirstTurn(t, r.plan.Command, r.env(), r.work, func() bool { return len(r.upstream()) > 0 })
 }
 
-// runCodexTUIToFirstTurn runs a Codex TUI command (the prompt is appended) in a
-// terminal until reached reports its first turn upstream, failing on Codex's
-// sign-in screen.
+var ansiEscape = regexp.MustCompile(`\x1b(\[[0-9;?]*[ -/]*[@-~]|\][^\x07]*\x07|[()][A-Z0-9]|[=>])`)
+
+// codexComposer is the empty composer's placeholder: Codex is in a Session.
+const codexComposer = "Ask Codex to do anything"
+
+// runCodexTUIToFirstTurn runs a Codex TUI command in a terminal, types the
+// first message into its composer the way Mewla sends input, and waits until
+// reached reports the turn upstream, failing on Codex's sign-in screen.
 func runCodexTUIToFirstTurn(t *testing.T, command string, env []string, dir string, reached func() bool) {
 	t.Helper()
-	script := command + quietCodexFlags + " 'say hello'"
+	script := command + quietCodexFlags
 	cmd := exec.Command("sh", "-c", script)
 	cmd.Env = append(env, "TERM=xterm-256color")
 	cmd.Dir = dir
@@ -81,22 +87,33 @@ func runCodexTUIToFirstTurn(t *testing.T, command string, env []string, dir stri
 		return screen.String()
 	}
 	deadline := time.Now().Add(60 * time.Second)
+	var typed time.Time
 	for time.Now().Before(deadline) {
+		screen := seen()
 		for _, words := range codexSignInScreen {
-			if strings.Contains(seen(), words) {
+			if strings.Contains(screen, words) {
 				t.Fatalf("Codex stopped on its own sign-in screen (%q) for a routed Session with no login file", words)
 			}
 		}
 		if reached() {
 			return
 		}
+		// A --remote TUI shows its composer while it still attaches to the
+		// app-server: a message typed then can be dropped, so it is typed again.
+		if strings.Contains(screen, codexComposer) && time.Since(typed) > 10*time.Second {
+			_, _ = tty.Write([]byte("say hello"))
+			time.Sleep(300 * time.Millisecond)
+			_, _ = tty.Write([]byte("\r"))
+			typed = time.Now()
+		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	tail := seen()
-	if len(tail) > 2000 {
-		tail = tail[len(tail)-2000:]
+	tail := ansiEscape.ReplaceAllString(seen(), " ")
+	tail = strings.Join(strings.Fields(tail), " ")
+	if len(tail) > 1500 {
+		tail = tail[len(tail)-1500:]
 	}
-	t.Fatalf("the first message never reached the upstream; screen tail: %q", tail)
+	t.Fatalf("the first message never reached the upstream; screen tail: %s", tail)
 }
 
 func TestRealCodexTUIRoutedSessionNeedsNoSignIn(t *testing.T) {

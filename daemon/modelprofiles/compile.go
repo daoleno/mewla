@@ -60,7 +60,7 @@ func Compile(baseCommand string, profile Profile, opts CompileOptions) (Resolved
 		if launchModel == "" && normalizeID(profile.Scope) != ConnectionScopeAccount && !profile.ModelPlaceholder {
 			launchModel = normalizeSpace(admitted.ClientModelID)
 		}
-		command, env, note, err := compileCodex(baseCommand, launchModel, profile, loopbackRouteURL, opts.CodexModelCatalogPath, opts.CodexControlSocket, opts.CodexProvider, opts.CodexDeveloperNote)
+		command, env, note, err := compileCodex(baseCommand, launchModel, profile, loopbackRouteURL, opts.CodexModelCatalogPath, opts.CodexControlSocket, opts.CodexProvider, opts.CodexServerWait, opts.CodexDeveloperNote)
 		if err != nil {
 			return ResolvedLaunch{}, err
 		}
@@ -125,8 +125,9 @@ func CodexProviderFor(authMode string) string {
 
 // codexProviderConfig is the provider part of a routed Codex command (TUI and app-server alike): the built-in
 // provider pointed at the route, or Mewla's route provider, shaped as the gateway takeover projects
-// mewla-gateway (takeover.go): no OpenAI sign-in, Responses over WebSocket when the route completes the upgrade,
-// and the actor marker that keeps Codex's image_gen and web tools (the route strips it, body.go).
+// mewla-gateway (takeover.go): no OpenAI sign-in, Responses over WebSocket when the route completes the upgrade.
+// Without the gateway's actor marker: it makes Codex offer image_gen, whose /images endpoints a Session route does
+// not serve (EndpointAllowedForProtocol), so the Session keeps the tools it had on "openai".
 func codexProviderConfig(command, provider, loopbackRouteURL string) string {
 	for _, assignment := range codexProviderAssignments(provider, loopbackRouteURL) {
 		command = appendConfig(command, assignment)
@@ -147,12 +148,11 @@ func codexProviderAssignments(provider, loopbackRouteURL string) []string {
 		key + ".env_key=" + tomlString(EnvOpenAIAPIKey),
 		key + ".requires_openai_auth=false",
 		key + ".supports_websockets=true",
-		key + ".http_headers={" + tomlString(CodexActorMarkerHeader) + "=" + tomlString(provider) + "}",
 		"model_provider=" + tomlString(provider),
 	}
 }
 
-func compileCodex(baseCommand, explicitModel string, profile Profile, loopbackRouteURL, modelCatalogPath, controlSocket, provider string, developerNote func(string) string) (command string, env map[string]string, wsNote string, err error) {
+func compileCodex(baseCommand, explicitModel string, profile Profile, loopbackRouteURL, modelCatalogPath, controlSocket, provider, serverWait string, developerNote func(string) string) (command string, env map[string]string, wsNote string, err error) {
 	explicitModel = normalizeSpace(explicitModel)
 	switch profile.Protocol {
 	case ProtocolOpenAINative:
@@ -192,7 +192,7 @@ func compileCodex(baseCommand, explicitModel string, profile Profile, loopbackRo
 			env[EnvOpenAIAPIKey] = LoopbackAuthPlaceholder
 		}
 		if socket := normalizeSpace(controlSocket); socket != "" {
-			command = compileCodexAppServerLive(baseCommand, explicitModel, tuiCommand, socket, loopbackRouteURL, modelCatalogPath, provider, developerNote)
+			command = compileCodexAppServerLive(baseCommand, explicitModel, tuiCommand, socket, loopbackRouteURL, modelCatalogPath, provider, serverWait, developerNote)
 		} else {
 			command = tuiCommand
 		}
@@ -217,7 +217,7 @@ func compileCodex(baseCommand, explicitModel string, profile Profile, loopbackRo
 // socket so the daemon can kill it during Session teardown and sweep stale
 // artifacts after a daemon restart. The TUI replaces the pane shell via exec
 // so watcher foreground detection keeps seeing `codex`.
-func compileCodexAppServerLive(baseCommand, explicitModel, tuiCommand, socket, loopbackRouteURL, modelCatalogPath, provider string, developerNote func(string) string) string {
+func compileCodexAppServerLive(baseCommand, explicitModel, tuiCommand, socket, loopbackRouteURL, modelCatalogPath, provider, serverWait string, developerNote func(string) string) string {
 	appServer := "codex app-server --listen unix://" + shellquote.Word(socket)
 	if explicitModel = normalizeSpace(explicitModel); explicitModel != "" {
 		appServer = appendConfig(appServer, fmt.Sprintf("model=%s", tomlString(explicitModel)))
@@ -243,7 +243,14 @@ func compileCodexAppServerLive(baseCommand, explicitModel, tuiCommand, socket, l
 	}
 	logPath := CodexControlLogPath(socket)
 	pidPath := CodexControlPidPath(socket)
-	return "set +m; " + appServer + " > " + shellquote.Word(logPath) + " 2>&1 & echo $! > " + shellquote.Word(pidPath) + "; exec " + tuiClient
+	wrapped := "set +m; " + appServer + " > " + shellquote.Word(logPath) + " 2>&1 & echo $! > " + shellquote.Word(pidPath) + "; "
+	// `codex --remote` connects once and exits 1 when the app-server is not
+	// listening yet (the Session then ends at launch): the TUI starts only once
+	// it is, as the Codex adapter's own live launch does (agentevents/codex).
+	if program := normalizeSpace(serverWait); program != "" {
+		wrapped += shellquote.Word(program) + " codex-server-wait " + shellquote.Word(socket) + "; "
+	}
+	return wrapped + "exec " + tuiClient
 }
 
 func compileClaude(baseCommand, clientModel string, profile Profile, loopbackRouteURL string) (command string, env map[string]string, err error) {
