@@ -14,6 +14,7 @@ internal class GoogleLoopback(private val port: Int, private val localhost: Bool
   val state = UUID.randomUUID().toString()
   private val done = AtomicBoolean()
   private val listeners = mutableListOf<ServerSocket>()
+  private val threads = mutableListOf<Thread>()
 
   @Synchronized fun start(onReturn: (String) -> Unit) {
     require(port in 1024..65535 && !done.get())
@@ -21,13 +22,16 @@ internal class GoogleLoopback(private val port: Int, private val localhost: Bool
       for (address in if (localhost) listOf("127.0.0.1", "::1") else listOf("127.0.0.1")) {
         listeners.add(ServerSocket(port, 4, InetAddress.getByName(address)))
       }
-      for (listener in listeners) thread(name = "google-loopback", isDaemon = true) {
+      for (listener in listeners) threads.add(thread(name = "google-loopback", isDaemon = true) {
         while (!done.get()) {
           val socket = try { listener.accept() } catch (_: java.io.IOException) { break }
           socket.use {
             val result = runCatching { readReturn(it) }.getOrNull() ?: return@use
             if (!done.compareAndSet(false, true)) return@use
-            close()
+            // Closing a listener only wakes the thread blocked in accept(); the kernel keeps accepting into
+            // the old socket until that thread has left it. Wait for it, so the port is refused before the
+            // browser is answered (and before the caller is told).
+            closeAndAwaitListeners()
             // Only a fixed signal to dismiss the Auth Tab. No OAuth data on the app link.
             runCatching {
               it.getOutputStream().write(("HTTP/1.1 302 Found\r\nLocation: mewla://google-finished\r\n" +
@@ -36,7 +40,7 @@ internal class GoogleLoopback(private val port: Int, private val localhost: Bool
             onReturn(result)
           }
         }
-      }
+      })
     } catch (e: Exception) {
       close()
       throw e
@@ -63,9 +67,18 @@ internal class GoogleLoopback(private val port: Int, private val localhost: Bool
     return "http://$host:$port$target"
   }
 
-  @Synchronized fun close() {
+  /** Does not wait: callers on the main thread. */
+  fun close() { closeListeners() }
+
+  private fun closeAndAwaitListeners() {
+    // A thread that took a connection of its own may be mid-read (2.5 s per read); do not wait past that.
+    closeListeners().filter { it !== Thread.currentThread() }.forEach { it.join(3000) }
+  }
+
+  @Synchronized private fun closeListeners(): List<Thread> {
     done.set(true)
     listeners.forEach { runCatching { it.close() } }
     listeners.clear()
+    return threads.toList().also { threads.clear() }
   }
 }
