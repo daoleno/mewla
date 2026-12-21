@@ -140,6 +140,19 @@ func TestOpenReplyReadsOnlyMainThreadCandidates(t *testing.T) {
 	if hostless.OpenReply("mh-1", http.Header{}, []byte(mainRequest)) != nil {
 		t.Fatal("a hub with no Brain host read a reply")
 	}
+	// While cards are on (SetWorkers), a Worker's main-thread reply is read as well, and only its main thread's.
+	cards := false
+	h.SetWorkers(func(string) bool { return cards })
+	if h.OpenReply("mh-worker", http.Header{}, []byte(mainRequest)) != nil {
+		t.Fatal("a Worker's reply was read with cards off")
+	}
+	cards = true
+	if h.OpenReply("mh-worker", agent, []byte(mainRequest)) != nil {
+		t.Fatal("a Worker's subagent was read")
+	}
+	if h.OpenReply("mh-worker", http.Header{}, []byte(mainRequest)) == nil || len(h.Replies("mh-worker")) != 1 {
+		t.Fatal("a Worker's main thread was not read with cards on")
+	}
 	replies := h.Replies("mh-1")
 	if len(replies) != 1 || len(replies[0].LastUser.TextSHA256) != 2 || replies[0].LastUser.TextSHA256[1] != digest("Write about bicycles") {
 		t.Fatalf("last user = %+v", replies)

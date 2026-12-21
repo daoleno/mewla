@@ -46,6 +46,8 @@ type Hub struct {
 	now      func() time.Time
 	// host names the Brain host Session, the only one whose replies are read.
 	host func() string
+	// workers, when set and true for a Session, has its replies read too.
+	workers func(sessionID string) bool
 
 	flagMu      sync.Mutex
 	flagChecked time.Time
@@ -70,6 +72,11 @@ func NewHub(stateDir string) *Hub {
 // SetHost names the Brain host Session: the only Session whose replies are
 // read. Without it none is.
 func (h *Hub) SetHost(host func() string) { h.host = host }
+
+// SetWorkers says whether a Worker Session's replies are read as well: while
+// cards are on, an answer is drawn as it is written in any Session's chat, so
+// the gateway reads each Worker's main-thread replies as it reads the host's.
+func (h *Hub) SetWorkers(read func(sessionID string) bool) { h.workers = read }
 
 // SetClock replaces the Hub's clock (tests).
 func (h *Hub) SetClock(now func() time.Time) { h.now = now }
@@ -261,13 +268,18 @@ func (r *reply) snapshot(now time.Time) Reply {
 
 // OpenReply starts reading one model reply streaming to the Session's agent:
 // header and body are the agent's request. It returns nil, and nothing is
-// read, unless live text is on, the Session is the Brain host and the request
-// is a main-thread candidate: a streamed Messages request with tools, not a
-// subagent's. A Worker's request is not even parsed. A compaction is read
-// only for when it starts and ends: none of its text is kept.
+// read, unless live text is on, the Session is the Brain host (or a Worker
+// while SetWorkers says so) and the request is a main-thread candidate: a
+// streamed Messages request with tools, not a subagent's. Any other Worker's
+// request is not even parsed. A compaction is read only for when it starts and
+// ends: none of its text is kept.
 func (h *Hub) OpenReply(sessionID string, header http.Header, body []byte) io.WriteCloser {
 	sessionID = strings.TrimSpace(sessionID)
-	if h == nil || sessionID == "" || !h.Enabled() || h.host == nil || strings.TrimSpace(h.host()) != sessionID {
+	if h == nil || sessionID == "" || !h.Enabled() {
+		return nil
+	}
+	host := h.host != nil && strings.TrimSpace(h.host()) == sessionID
+	if !host && (h.workers == nil || !h.workers(sessionID)) {
 		return nil
 	}
 	if strings.TrimSpace(header.Get("X-Claude-Code-Agent-Id")) != "" {

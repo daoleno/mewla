@@ -808,6 +808,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// host, read while Claude writes them (off unless its flag file exists).
 	liveText := livetext.NewHub(authManager.StorageDir())
 	liveText.SetHost(brainService.CurrentHostSessionID)
+	// While cards are on, a Worker's answer is drawn as it is written: its
+	// replies are read as the host's are.
+	liveText.SetWorkers(func(string) bool { return genui.Enabled(stateDir) })
 	piFollow.SetLiveText(liveText)
 	if codexFollow != nil {
 		codexFollow.SetLiveText(liveText)
