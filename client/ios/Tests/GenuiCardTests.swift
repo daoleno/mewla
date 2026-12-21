@@ -144,6 +144,49 @@ final class GenuiCardTests: XCTestCase {
     try keep(try snapshot(card.view).image, "genui-wrap.png")
   }
 
+  /// A card still being written gets a new version while a finger is on it; the version waits behind it and takes its
+  /// place when the finger lifts. On the lane phone (12-21) the drag went on after that version had started, and the
+  /// swap showed the value from the drag's middle (775 for 800). The person's last move holds in the version shown.
+  func testANewVersionTakesWhatTheFingerDidWhileItWaited() throws {
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+    window.rootViewController = UIViewController()
+    let before = scene.windows.first { $0.isKeyWindow }
+    window.makeKeyAndVisible()
+    defer {
+      window.isHidden = true
+      before?.makeKey()
+    }
+    let root = try XCTUnwrap(window.rootViewController?.view)
+    let card = GenuiCard(emit: { [weak self] in self?.events.append(($0, $1)) }, setSize: { [weak self] in self?.height = $0.height })
+    card.view.frame = CGRect(x: 15, y: 60, width: 360, height: 120)
+    root.addSubview(card.view)
+    card.setProp("scheme", "light")
+    card.setProp("params", ["state": [String: Any](), "answered": NSNull()])
+    card.setProp("source", GenuiCardFixture.bundle)
+    XCTAssertTrue(waitUntil { self.events.contains { $0.name == "ready" } }, "the card never said its size: \(names())")
+    card.view.frame.size.height = height
+    root.layoutIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+    let rates = { self.accessible(in: card.view).filter { $0.accessibilityTraits.contains(.adjustable) && $0.accessibilityValue != "20" } }
+    let rateSlider = try XCTUnwrap(rates().first { $0.accessibilityValue == "5" }, "no adjustable rate")
+
+    // A finger goes down; the next version comes and lays out behind the one shown; the finger moves the rate; it lifts.
+    card.touched(true)
+    card.setProp("source", GenuiCardFixture.bundle + "\n// the answer, a little further on\n")
+    RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+    rateSlider.accessibilityIncrement()
+    XCTAssertTrue(waitUntil { ((self.kept()?["rate"] as? NSNumber)?.doubleValue ?? 0) > 5 }, "the moved rate was not kept: \(names())")
+    XCTAssertTrue(waitUntil { rateSlider.accessibilityValue != "5" }, "the slider did not move")
+    let moved = try XCTUnwrap(rateSlider.accessibilityValue)
+    card.touched(false)
+
+    // One version left, and it shows the moved rate.
+    XCTAssertTrue(waitUntil { rates().count == 1 && rates().first?.accessibilityValue == moved },
+                  "the version shown lost the moved rate \(moved): \(rates().map { $0.accessibilityValue ?? "" })")
+  }
+
   private func names() -> [String] { events.map(\.name) }
 
   private func kept() -> [String: Any]? {

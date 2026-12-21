@@ -129,6 +129,7 @@ class GenuiCard(private val activity: Activity, private val ctx: NshComponentCon
     // What the card may declare: the host's genui.* functions and nothing else; the grant below says the same.
     File(dir, "capabilities.json").writeText(CAPABILITIES)
     val engine = Engine(key, NshView(activity), this)
+    engine.from = kept
     // The state the person left: what the app knew when it gave this version, and what the engines told since.
     val given = (params?.get("state") as? Map<*, *>) ?: emptyMap<String, Any>()
     val state = HashMap<Any?, Any?>(given).apply { putAll(kept) }
@@ -185,6 +186,13 @@ class GenuiCard(private val activity: Activity, private val ctx: NshComponentCon
   private fun swapNow() {
     val incoming = next ?: return
     if (!incoming.laidOut || frame.touching) return
+    if (incoming.from != kept) {
+      // The person moved the card after this version started (a drag the swap waited for): it starts again from that.
+      next = null
+      drop(incoming)
+      load()
+      return
+    }
     val outgoing = shown
     next = null
     shown = incoming
@@ -286,6 +294,8 @@ class GenuiCard(private val activity: Activity, private val ctx: NshComponentCon
   private class Engine(val key: String, val view: NshView, var owner: GenuiCard) {
     var height = 0f
     var laidOut = false
+    /** The card's state this engine started from. */
+    var from: Map<*, *> = emptyMap<String, Any>()
 
     init {
       view.setLimits(MEMORY_MB, 0, LOAD_MS, CALL_MS, NODES)

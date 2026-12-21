@@ -136,6 +136,7 @@ final class GenuiCard: NSObject, NshComponent {
     try? app.grantCapabilities(Self.capabilities)
     app.appearance = scheme == "dark" ? .dark : .light
     let engine = Engine(key: key, app: app, owner: self)
+    engine.from = kept
     // The state the person left: what the app knew when it gave this version, and what the engines told since.
     var input = params
     var state = params["state"] as? [String: Any] ?? [:]
@@ -195,7 +196,8 @@ final class GenuiCard: NSObject, NshComponent {
     emit("size", ["height": height])
   }
 
-  private func touched(_ down: Bool) {
+  /// A finger on the card (down) or lifted: a new version takes its place only once it is lifted. (The tests hold one so.)
+  func touched(_ down: Bool) {
     touching = down
     if !down { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.swapNow() } }
   }
@@ -206,6 +208,13 @@ final class GenuiCard: NSObject, NshComponent {
 
   private func swapNow() {
     guard let incoming = next, incoming.laidOut, !touching else { return }
+    if !NSDictionary(dictionary: incoming.from).isEqual(to: kept) {
+      // The person moved the card after this version started (a drag the swap waited for): it starts again from that.
+      next = nil
+      drop(incoming)
+      load()
+      return
+    }
     let outgoing = shown
     next = nil
     shown = incoming
@@ -259,6 +268,8 @@ private final class Engine {
   weak var owner: GenuiCard?
   var height: Double = 0
   var laidOut = false
+  /// The card's state this engine started from.
+  var from: [String: Any] = [:]
 
   init(key: String, app: NshAppView, owner: GenuiCard) {
     self.key = key
