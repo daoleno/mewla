@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# Writes client/ios/Tests/GenuiCardFixture.swift: the guide's first card (daemon/genui/guide.md, "Calculator with a
-# live chart") and its bundle as this checkout's compiler builds it (`mewla ui build`), for GenuiCardTests; and
+# Writes client/ios/Tests/GenuiCardFixture.swift: a module card (client/ui/fixture/cardCompound.tsx, the guide's
+# calculator before answers) and its bundle as this checkout's compiler builds it (`mewla ui build`), for GenuiCardTests; and
 # GenuiWrapFixture.swift, the wrapping tiles (client/ui/fixture/cardWrap.tsx). Run it after a change to either card,
 # the card shell (daemon/genui/shell.tsx, setup.js) or the compiler.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-awk '/^1\. Calculator/{f=1;next} f&&/^```mewla-ui/{g=1;next} g&&/^```/{exit} g{print}' "$root/daemon/genui/guide.md" > "$work/card.tsx"
-[[ -s "$work/card.tsx" ]] || { echo "no first card in daemon/genui/guide.md" >&2; exit 1; }
+cp "$root/client/ui/fixture/cardCompound.tsx" "$work/card.tsx"
 cp "$root/client/ui/fixture/cardWrap.tsx" "$work/wrap.tsx"
 (cd "$root/daemon" && go build -o "$work/mewla" ./cmd/mewla)
 "$work/mewla" ui build "$work/card.tsx" > "$work/bundle.js"
@@ -27,5 +26,5 @@ fixture() {
   } > "$root/client/ios/Tests/$1.swift"
   echo "wrote client/ios/Tests/$1.swift ($(wc -c < "$work/$3") bytes of bundle)"
 }
-fixture GenuiCardFixture card.tsx bundle.js daemon/genui/guide.md
+fixture GenuiCardFixture card.tsx bundle.js client/ui/fixture/cardCompound.tsx
 fixture GenuiWrapFixture wrap.tsx wrap.js client/ui/fixture/cardWrap.tsx

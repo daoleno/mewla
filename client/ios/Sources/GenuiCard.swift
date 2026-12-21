@@ -252,6 +252,7 @@ final class GenuiCard: NSObject, NshComponent {
 }
 
 /// An engine of a card: its view and the digest of the bundle it runs. Its handlers answer whichever card holds it now.
+@MainActor
 private final class Engine {
   let key: String
   let app: NshAppView
@@ -291,6 +292,7 @@ private final class Engine {
   }
 }
 
+/// Made in a deinit (not on the main actor); only read on the main queue.
 private final class Parked {
   let engine: Engine
   let parts: [String: HtmlPart]
@@ -335,6 +337,7 @@ private final class TouchWatch: UIGestureRecognizer, UIGestureRecognizerDelegate
 /// A card's `<Html>` part: a web view of its own showing the app's page (client/core/genui/htmlPage.ts) with the agent's
 /// HTML in its sandboxed frame. Its own walls: a data store that keeps nothing, a rule that blocks every load with a
 /// network scheme, no navigation past its page, no windows, no script bridge to the app.
+@MainActor
 final class HtmlPart: NSObject, WKNavigationDelegate, WKUIDelegate {
   private static let mark = "<!--mewla-card-html-->"
   private static var rules: WKContentRuleList?
