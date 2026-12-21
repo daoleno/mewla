@@ -143,7 +143,7 @@ jobs:
           else
             version=$(python3 scripts/lib/release_identity.py version)
             [[ "$version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "::error::this ref's version is '$version', not X.Y.Z"; exit 1; }
-            next="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
+            next=$(python3 scripts/lib/release_identity.py --version "$version" next_release)
             echo "proof=true" >> "$GITHUB_OUTPUT"
             echo "ref=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
             # A and B: two Developer ID builds of one commit, B the next patch, both with the update source on loopback.

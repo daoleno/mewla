@@ -58,10 +58,10 @@ def next_release_version(current: str) -> str:
         raise PrepareError(
             f"current version must exactly match X.Y.Z or X.Y.Z-beta.N; got {current!r}"
         )
-    return (
-        f"{match.group('major')}.{match.group('minor')}."
-        f"{int(match.group('patch')) + 1}"
-    )
+    try:
+        return release_identity.next_release(current)
+    except release_identity.IdentityError as exc:
+        raise PrepareError(str(exc)) from exc
 
 
 def release_precedence(version: str) -> tuple[int, int, int, int, int]:

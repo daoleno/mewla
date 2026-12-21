@@ -27,7 +27,7 @@ NEXT_VERSION = prepare_release.next_release_version(CURRENT_VERSION)
 NEXT_CODE = release_identity.build_code(NEXT_VERSION)
 NEXT_TAG = f"v{NEXT_VERSION}"
 CURRENT_CORE = tuple(int(part) for part in CURRENT_VERSION.split("-", 1)[0].split("."))
-STABLE_TARGET = f"{CURRENT_CORE[0]}.{CURRENT_CORE[1]}.{CURRENT_CORE[2] + 1}"
+STABLE_TARGET = release_identity.next_release(".".join(map(str, CURRENT_CORE)))
 FIXTURE_PATHS = (
     VERSION_SOURCE,
     IOS_PROJECT,
@@ -77,6 +77,14 @@ class NextBetaVersionTests(unittest.TestCase):
 
     def test_default_release_increment_handles_stable_versions(self):
         self.assertEqual(prepare_release.next_release_version("0.1.2"), "0.1.3")
+        # A build number holds at most 99 of a minor or a patch: past them the next minor, then the next major.
+        self.assertEqual(prepare_release.next_release_version("0.4.98"), "0.4.99")
+        self.assertEqual(prepare_release.next_release_version("0.4.99"), "0.5.0")
+        self.assertEqual(prepare_release.next_release_version("0.99.99"), "1.0.0")
+        self.assertEqual(prepare_release.next_release_version("1.99.99"), "2.0.0")
+        for version in ("0.4.98", "0.4.99", "0.99.99"):
+            nxt = prepare_release.next_release_version(version)
+            self.assertGreater(release_identity.build_code(nxt), release_identity.build_code(version))
         self.assertEqual(
             prepare_release.next_release_version("0.1.2-beta.9"),
             "0.1.2-beta.10",
@@ -238,7 +246,8 @@ class PrepareReleaseIntegrationTests(unittest.TestCase):
         result = self.run_script(root, STABLE_TARGET)
         self.assertEqual(result.returncode, 0, result.stderr)
         project = (root / IOS_PROJECT).read_text(encoding="utf-8")
-        self.assertIn(f'MEWLA_TESTFLIGHT_VERSION: "{train}"\n', project)
+        # The next release is a patch (the train is kept) unless the patch was 99 (it is the next minor's first).
+        self.assertIn(f'MEWLA_TESTFLIGHT_VERSION: "{release_identity.next_testflight_version(train, STABLE_TARGET)}"\n', project)
 
         minor = f"{CURRENT_CORE[0]}.{CURRENT_CORE[1] + 1}.0-beta.1"
         root = self.create_repo(root=self.fixture / "minor", user_notes={f"v{minor}": USER_NOTES})

@@ -96,6 +96,17 @@ def build_code(version: str) -> int:
     return major * 1_000_000 + minor * 10_000 + patch * 100 + (RELEASE_SUFFIX if beta is None else beta)
 
 
+def next_release(version: str) -> str:
+    """The stable release after X.Y.Z (a beta's X.Y.Z too): the next patch, and past patch 99 the next minor, past
+    minor 99 the next major, since a build number holds at most 99 of each (0.4.99 -> 0.5.0, 0.99.99 -> 1.0.0)."""
+    major, minor, patch, _ = parse(version)
+    if patch < 99:
+        return f"{major}.{minor}.{patch + 1}"
+    if minor < 99:
+        return f"{major}.{minor + 1}.0"
+    return f"{major + 1}.0.0"
+
+
 def marketing_version(version: str) -> str:
     major, minor, patch, _ = parse(version)
     return f"{major}.{minor}.{patch}"
@@ -171,6 +182,7 @@ def identity(version: str, train: str | None = None) -> dict[str, object]:
     values: dict[str, object] = {
         "version": version,
         "marketing_version": marketing_version(version),
+        "next_release": next_release(version),
         "version_code": code,
         "ios_build_number": code,
         "package": PACKAGE,

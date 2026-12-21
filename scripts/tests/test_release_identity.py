@@ -40,6 +40,17 @@ class BuildCodeTests(unittest.TestCase):
                 with self.assertRaises(release_identity.IdentityError):
                     release_identity.build_code(version)
 
+    def test_the_next_release_rolls_over_past_99(self):
+        # 0.4.99 -> 0.4.100 has no build number; the release after it is the next minor's first.
+        cases = {"0.4.9": "0.4.10", "0.4.98": "0.4.99", "0.4.99": "0.5.0", "0.4.99-beta.3": "0.5.0",
+                 "0.99.99": "1.0.0", "3.99.99": "4.0.0"}
+        for version, expected in cases.items():
+            with self.subTest(version=version):
+                self.assertEqual(release_identity.next_release(version), expected)
+                self.assertGreater(release_identity.build_code(expected), release_identity.build_code(version))
+                self.assertEqual(release_identity.identity(expected)["version"], expected)
+        self.assertEqual(release_identity.identity("0.4.99")["next_release"], "0.5.0")
+
 
 class TestFlightTrainTests(unittest.TestCase):
     def test_the_pinned_train_carries_every_release_of_its_minor(self):
