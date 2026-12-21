@@ -14,7 +14,7 @@ import (
 // Version is the product version for banners and release ldflags.
 // Default must match client/ui/nsh.json version (scripts/prepare-release.py moves both).
 // Override: -ldflags "-X main.Version=<semver>"
-var Version = "0.4.98"
+var Version = "0.4.99"
 
 // versionInfo is the machine-readable shape of `mewla version --json`.
 type versionInfo struct {
