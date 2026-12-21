@@ -43,8 +43,9 @@ mod component {
         app: Rc<AppView>,
         height: f32,
         laid_out: bool,
-        /// The card's state this engine started from.
+        /// The card's state this engine started from, and whether it is a version started again for a newer one.
         from: Map<String, Value>,
+        again: bool,
     }
 
     struct Inner {
@@ -193,7 +194,7 @@ mod component {
             });
             heal_soon();
             app.load(bundle.into());
-            Some(Engine { serial, key, app, height: 0.0, laid_out: false, from: self.kept.clone() })
+            Some(Engine { serial, key, app, height: 0.0, laid_out: false, from: self.kept.clone(), again: false })
         }
 
         fn sized(&mut self, serial: u64, height: f32) {
@@ -210,10 +211,14 @@ mod component {
 
         fn swap(&mut self) {
             let Some(incoming) = self.next.take() else { return };
-            if incoming.from != self.kept {
-                // The person moved the card after this version started: it starts again from that.
+            if !incoming.again && incoming.from != self.kept {
+                // The person moved the card after this version started: it starts again from that, once (a card whose
+                // own timer moves its state would otherwise start every version again and never show one).
                 drop_engine(incoming);
                 self.load();
+                if let Some(next) = self.next.as_mut() {
+                    next.again = true;
+                }
                 return;
             }
             incoming.app.view().setAlphaValue(1.0);

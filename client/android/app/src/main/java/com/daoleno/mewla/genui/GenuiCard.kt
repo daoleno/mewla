@@ -186,11 +186,13 @@ class GenuiCard(private val activity: Activity, private val ctx: NshComponentCon
   private fun swapNow() {
     val incoming = next ?: return
     if (!incoming.laidOut || frame.touching) return
-    if (incoming.from != kept) {
-      // The person moved the card after this version started (a drag the swap waited for): it starts again from that.
+    if (!incoming.again && incoming.from != kept) {
+      // The person moved the card after this version started (a drag the swap waited for): it starts again from that,
+      // once (a card whose own timer moves its state would otherwise start every version again and never show one).
       next = null
       drop(incoming)
       load()
+      next?.again = true
       return
     }
     val outgoing = shown
@@ -294,8 +296,9 @@ class GenuiCard(private val activity: Activity, private val ctx: NshComponentCon
   private class Engine(val key: String, val view: NshView, var owner: GenuiCard) {
     var height = 0f
     var laidOut = false
-    /** The card's state this engine started from. */
+    /** The card's state this engine started from, and whether it is a version started again for a newer one. */
     var from: Map<*, *> = emptyMap<String, Any>()
+    var again = false
 
     init {
       view.setLimits(MEMORY_MB, 0, LOAD_MS, CALL_MS, NODES)

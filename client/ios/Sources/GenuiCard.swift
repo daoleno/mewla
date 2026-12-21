@@ -208,11 +208,13 @@ final class GenuiCard: NSObject, NshComponent {
 
   private func swapNow() {
     guard let incoming = next, incoming.laidOut, !touching else { return }
-    if !NSDictionary(dictionary: incoming.from).isEqual(to: kept) {
-      // The person moved the card after this version started (a drag the swap waited for): it starts again from that.
+    if !incoming.again && !NSDictionary(dictionary: incoming.from).isEqual(to: kept) {
+      // The person moved the card after this version started (a drag the swap waited for): it starts again from that,
+      // once (a card whose own timer moves its state would otherwise start every version again and never show one).
       next = nil
       drop(incoming)
       load()
+      next?.again = true
       return
     }
     let outgoing = shown
@@ -268,8 +270,9 @@ private final class Engine {
   weak var owner: GenuiCard?
   var height: Double = 0
   var laidOut = false
-  /// The card's state this engine started from.
+  /// The card's state this engine started from, and whether it is a version started again for a newer one.
   var from: [String: Any] = [:]
+  var again = false
 
   init(key: String, app: NshAppView, owner: GenuiCard) {
     self.key = key
