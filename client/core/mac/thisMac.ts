@@ -4,68 +4,52 @@ import type { PairedComputer } from "../computer/computers";
 import { normalizeServerURL, type StoredServer } from "../storedServerContract";
 
 /**
- * One device on This Mac's Phones and apps (DESIGN-MAC.md §2.4, owner 12-17): a phone, a browser or another Mewla app,
- * with every pairing it made folded into it. The row shows its name, its glyph and when it was last active; what it
- * is, its version and when it was paired are its detail, opened from the row.
+ * One device on the current computer's Phones and apps (DESIGN-MAC.md §2.4, owner 12-17; 12-21 redesign): a phone, a
+ * browser or another Mewla app, with every pairing it made folded into it. The list shows its glyph, its name and when
+ * it was last active, one line; the rest is its own page, one fact a row.
  */
 export interface DeviceRow {
-  /** Its newest pairing's id: the row's key. */
+  /** Its newest pairing's id: the row's key and its page's. */
   id: string;
   name: string;
   icon: "phone" | "browser" | "desktop" | "link";
   /** When it was last active, quiet and relative: "Just now", "12 min ago", "3 h ago", "Yesterday", "4 days ago", "Nov 12". */
   seen: string;
-  /** Only when another row has its name, what tells them apart: "Paired Oct 15", else the start of its id. */
+  /** Only when another row has its name, what tells them apart in the list: "Paired Oct 15", else the start of its id. */
   twin: string;
-  /** A Session paired it: "Paired by codex Just now" (the person's own pairings say nothing). */
-  by: string;
-  /** What it is: "Android · Mewla 0.4.81"; a browser says which ("Chrome on macOS · Mewla 0.4.97"). */
+  /** What it is: "Android", "iPhone", "Mac app", "Browser"; a browser says which ("Chrome on macOS"). */
   kind: string;
-  /** "Paired Dec 8 from 203.0.113.9 · remote access". */
+  /** "Mewla 0.4.97"; empty when it never said. */
+  version: string;
+  /** "Dec 8"; with "by an agent" when a Session paired it (never the agent's name). */
   paired: string;
-  /** "Last seen Dec 20, 21:34": the exact time its row's "2 h ago" stands for; empty when it was never seen. */
+  /** Where it paired from: "203.0.113.9 · remote access"; empty when unknown. */
+  from: string;
+  /** "Dec 20, 21:34": the exact time its "2 h ago" stands for; empty when it was never seen. */
   lastSeen: string;
   /** Every pairing the row stands for (its own id first, then the older ones): what Rename and Revoke act on. */
   ids: string[];
-  /** The older pairings taken as this device's (the app reinstalled, a new key): newest first. */
-  earlier: EarlierPairing[];
-  /** The person said it is not the device it was folded into ("Show apart"); "Show as one" undoes it. */
-  apart: boolean;
   /** Active in the last RECENT_DAYS days; the others are listed under Earlier. */
   recent: boolean;
 }
 
-/** An older pairing folded into a device: its id (Remove), its version and the days it was used. */
-export interface EarlierPairing {
-  id: string;
-  /** "Mewla 0.4.58 · Oct 15 – Dec 8". */
-  words: string;
-}
-
-/** A device a Session removed: what it was, who removed it, when. */
+/** A device a Session removed, recently: what it was and when (never which agent: owner 12-21). */
 export interface RemovedRow {
   id: string;
   name: string;
-  /** "removed by codex". */
-  detail: string;
   /** When: "Just now", "09:30", "Yesterday", "Nov 12". */
   seen: string;
-  /** Within RECENT_DAYS; older ones are listed under Earlier. */
-  recent: boolean;
 }
 
-/** The devices Sessions removed, latest first, as the list shows them (the daemon keeps the last twenty). */
+/**
+ * The devices Sessions removed in the last RECENT_DAYS days, latest first, as the list shows them; older ones leave the
+ * list by themselves (the computer keeps the last twenty, and its device log keeps every one).
+ */
 export function removedDevices(removed: readonly RemovedDevice[], now: Date): RemovedRow[] {
   return removed
-    .filter((device) => device.kind !== "computer")
+    .filter((device) => device.kind !== "computer" && now.getTime() - timeOf(device.removed_at) < RECENT_DAYS * 86_400_000)
     .sort((a, b) => Date.parse(b.removed_at) - Date.parse(a.removed_at))
-    .map((device) => ({
-      id: device.id,
-      name: (device.name || "Device").trim(),
-      detail: `removed by ${sessionLabel(device.removed_by) || "a Session"}`,
-      seen: seenWords(device.removed_at, now),
-      recent: now.getTime() - timeOf(device.removed_at) < RECENT_DAYS * 86_400_000,
-    }));
+    .map((device) => ({ id: device.id, name: (device.name || "Device").trim(), seen: seenWords(device.removed_at, now) }));
 }
 
 /** A device active within this many days is listed first; the others under Earlier, one tap away (owner 12-17: a week). */
@@ -94,15 +78,14 @@ const timeOf = (iso: string) => {
  * Which pairings are one device (owner 12-17: the same phone twice, an old copy of this app): a pairing is taken as the
  * device of the next one paired after it with its name and platform (an old one with no platform matches either), when
  * it was not seen after that one was paired, give or take a handover. A device in use beside another of its name is
- * seen after it was paired, so it stays its own row. `apart` holds the pairings the person said are not; a pairing
- * seen again later splits back out by itself. Only what the list shows: nothing is removed.
+ * seen after it was paired, so it stays its own row; a pairing seen again later splits back out by itself. Only what the
+ * list shows: nothing is removed.
  */
-export function devicePairings(devices: readonly PairedDevice[], apart: ReadonlySet<string> = new Set()): PairedDevice[][] {
+export function devicePairings(devices: readonly PairedDevice[]): PairedDevice[][] {
   const listed = devices.filter((device) => device.kind !== "computer");
   const byAdded = [...listed].sort((a, b) => timeOf(a.added_at) - timeOf(b.added_at));
   const next = new Map<string, string>();
   byAdded.forEach((old, at) => {
-    if (apart.has(old.id)) return;
     const newer = byAdded.slice(at + 1).find((device) =>
       nameOf(device).toLowerCase() === nameOf(old).toLowerCase() &&
       (!device.app_platform || !old.app_platform || device.app_platform === old.app_platform) &&
@@ -125,19 +108,19 @@ export function devicePairings(devices: readonly PairedDevice[], apart: Readonly
 }
 
 /**
- * The phones, browsers and other Mewla apps paired with this Mac, one row a device, last active first: not the other
- * computers (their own group), not this app (with its own older pairings).
+ * The phones, browsers and other Mewla apps paired with the current computer, one row a device, last active first: not
+ * the other computers (their own group), not this app (with its own older pairings).
  */
-export function phonesAndBrowsers(devices: readonly PairedDevice[], ownId: string, now: Date, apart: ReadonlySet<string> = new Set()): DeviceRow[] {
-  const groups = devicePairings(devices, apart).filter((group) => !group.some((device) => device.id === ownId));
+export function phonesAndBrowsers(devices: readonly PairedDevice[], ownId: string, now: Date): DeviceRow[] {
+  const groups = devicePairings(devices).filter((group) => !group.some((device) => device.id === ownId));
   const seenOf = (group: PairedDevice[]) => Math.max(...group.map((device) => timeOf(device.last_seen_at)));
   const names = new Map<string, number>();
   for (const group of groups) names.set(nameOf(group[0]), (names.get(nameOf(group[0])) ?? 0) + 1);
-  const pairedOn = (device: PairedDevice) => (timeOf(device.added_at) ? `Paired ${shortDay(new Date(timeOf(device.added_at)), now)}` : "");
+  const dayOf = (device: PairedDevice) => (timeOf(device.added_at) ? shortDay(new Date(timeOf(device.added_at)), now) : "");
   // Two of one name paired the same day (or with no day): the start of each one's id, which stays as it is.
   const days = new Map<string, number>();
   for (const group of groups) {
-    const key = `${nameOf(group[0])}\n${pairedOn(group[0])}`;
+    const key = `${nameOf(group[0])}\n${dayOf(group[0])}`;
     days.set(key, (days.get(key) ?? 0) + 1);
   }
   return groups
@@ -146,34 +129,29 @@ export function phonesAndBrowsers(devices: readonly PairedDevice[], ownId: strin
       const device = group[0];
       const name = nameOf(device);
       const platform = PLATFORM[group.find((one) => one.app_platform)?.app_platform ?? ""];
-      const twin = names.get(name)! > 1 ? (days.get(`${name}\n${pairedOn(device)}`)! > 1 || !pairedOn(device) ? `ID ${shortId(device.id)}` : pairedOn(device)) : "";
-      const by = sessionLabel(device.paired_by);
+      const twin = names.get(name)! > 1 ? (days.get(`${name}\n${dayOf(device)}`)! > 1 || !dayOf(device) ? `ID ${shortId(device.id)}` : `Paired ${dayOf(device)}`) : "";
       const seen = seenOf(group);
       return {
         id: device.id,
         name,
-        icon: platform?.icon ?? "link",
+        icon: platform?.icon ?? (browserKind(group, name) ? "browser" : "link"),
         seen: seen ? agoWords(new Date(seen).toISOString(), now) : "",
         twin,
-        by: by ? `Paired by ${by} ${seenWords(device.added_at, now)}`.trim() : "",
-        kind: [group.map((one) => one.paired_from?.browser?.trim()).find((browser) => browser && browser !== name) || platform?.word, device.app_version ? `Mewla ${device.app_version}` : ""].filter(Boolean).join(" · "),
-        paired: [pairedOn(device), pairedFromWords(device) ? `from ${pairedFromWords(device)}` : ""].filter(Boolean).join(" "),
-        lastSeen: seen ? `Last seen ${exactWords(new Date(seen), now)}` : "",
+        kind: browserKind(group, name) || platform?.word || "",
+        version: device.app_version ? `Mewla ${device.app_version}` : "",
+        paired: [dayOf(device), device.paired_by ? "by an agent" : ""].filter(Boolean).join(" · "),
+        from: pairedFromWords(device),
+        lastSeen: seen ? exactWords(new Date(seen), now) : "",
         ids: group.map((one) => one.id),
-        earlier: group.slice(1).map((old) => ({ id: old.id, words: [old.app_version ? `Mewla ${old.app_version}` : "", spanWords(old, now)].filter(Boolean).join(" · ") })),
-        apart: group.some((one) => apart.has(one.id)),
         recent: seen > 0 && now.getTime() - seen < RECENT_DAYS * 86_400_000,
       };
     });
 }
 
-/** "Oct 15 – Dec 8": from its pairing to when it was last seen. */
-function spanWords(device: PairedDevice, now: Date): string {
-  const from = timeOf(device.added_at);
-  const to = timeOf(device.last_seen_at);
-  if (!from && !to) return "";
-  const day = (at: number) => shortDay(new Date(at), now);
-  return from && to && day(from) !== day(to) ? `${day(from)} – ${day(to)}` : day(from || to);
+/** A browser says which ("Chrome on macOS"), or only that it is one when its name already says which; else "". */
+function browserKind(group: readonly PairedDevice[], name: string): string {
+  const browsers = group.map((one) => one.paired_from?.browser?.trim()).filter((browser): browser is string => Boolean(browser));
+  return browsers.find((browser) => browser !== name) || (browsers.length ? "Browser" : "");
 }
 
 /**
@@ -315,4 +293,13 @@ export function thisMacComputerWords(peer: Pick<PairedComputer, "pairedIn" | "al
 /** How many computers wait for the person's yes to run Workers on This Mac: its Permissions row says "1 waiting". */
 export function waitingComputers(peers: readonly Pick<PairedComputer, "pairedIn" | "allowed">[]): number {
   return peers.filter((peer) => peer.pairedIn && peer.allowed === false).length;
+}
+
+/** The longest name a device keeps (the computer cuts a longer one there too). */
+export const DEVICE_NAME_MAX = 48;
+
+/** The name Rename gives a device from what was typed: trimmed and at most DEVICE_NAME_MAX letters; null when it changes nothing. */
+export function renamedTo(typed: string | null | undefined, name: string): string | null {
+  const next = [...(typed ?? "").trim()].slice(0, DEVICE_NAME_MAX).join("").trim();
+  return next && next !== name ? next : null;
 }

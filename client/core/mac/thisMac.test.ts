@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { StoredServer } from "../storedServerContract";
-import { thisMacComputerWords, anywhereState, ownEntryPlan, phonesAndBrowsers, removedDevices, seenWords, NOT_RUNNING, thisMacSays } from "./thisMac";
+import { renamedTo, thisMacComputerWords, anywhereState, ownEntryPlan, phonesAndBrowsers, removedDevices, seenWords, NOT_RUNNING, thisMacSays } from "./thisMac";
 
 const now = new Date(2026, 10, 20, 14, 5);
 const at = (d: number, h: number, m = 0) => new Date(2026, 10, d, h, m).toISOString();
@@ -23,10 +23,10 @@ describe("This Mac's phones and browsers", () => {
       ["iPad", "phone", "4 days ago", true],
       ["Chrome", "browser", "Nov 12", false],
     ]);
-    // A row says nothing under its name unless it must: what it is and its pairing are its detail.
-    expect(rows.map((row) => row.twin + row.by)).toEqual(["", "", "", "", ""]);
+    // Nothing under its name unless two share it: what it is is on its page.
+    expect(rows.map((row) => row.twin)).toEqual(["", "", "", "", ""]);
     expect(rows[0].kind).toBe("Android");
-    expect(rows[0].paired).toBe("Paired Nov 1");
+    expect(rows[0].paired).toBe("Nov 1");
   });
   // The owner's This Mac, 12-17 (shape only): the phone reinstalled (a new key; the old one answered 2.5 h more), this
   // app moved to a new id (its old pairing stopped a minute before), two browsers used side by side.
@@ -44,36 +44,34 @@ describe("This Mac's phones and browsers", () => {
       ["web-a", "Mewla Web (Test)", true],
       ["web-b", "Mewla Web (Test)", false],
     ]);
-    expect(rows[0].earlier).toEqual([{ id: "phone-old", words: "Mewla 0.4.58 · Oct 15 – Nov 8" }]);
-    expect(rows[0].twin).toBe("");
+    // Its newest pairing speaks for it; Rename and Revoke act on both.
+    expect([rows[0].ids, rows[0].version, rows[0].twin]).toEqual([["phone-new", "phone-old"], "Mewla 0.4.81", ""]);
     // Two used side by side stay two, told apart (paired the same day: by the start of their ids).
-    expect(rows.slice(1).map((row) => [row.twin, row.earlier.length])).toEqual([["ID weba", 0], ["ID webb", 0]]);
+    expect(rows.slice(1).map((row) => [row.twin, row.ids.length])).toEqual([["ID weba", 1], ["ID webb", 1]]);
   });
-  test("the fold is undone by the person (kept apart) and by the device itself (seen again later)", () => {
+  test("the fold is undone by the device itself (seen again later)", () => {
     const devices = [
       { id: "old", name: "Pixel", added_at: at(1, 9), last_seen_at: at(10, 9), app_platform: "android" },
       { id: "new", name: "Pixel", added_at: at(10, 8), last_seen_at: at(20, 14), app_platform: "android" },
     ];
-    expect(phonesAndBrowsers(devices, "me", now).map((row) => [row.id, row.earlier.length, row.apart])).toEqual([["new", 1, false]]);
-    const apart = phonesAndBrowsers(devices, "me", now, new Set(["old"]));
-    expect(apart.map((row) => [row.id, row.twin, row.apart])).toEqual([["new", "Paired Nov 10", false], ["old", "Paired Nov 1", true]]);
-    // The old one answered after the new one was paired, beyond a handover: two devices.
+    expect(phonesAndBrowsers(devices, "me", now).map((row) => [row.id, row.ids])).toEqual([["new", ["new", "old"]]]);
+    // The old one answered after the new one was paired, beyond a handover: two devices, told apart by their day.
     const both = phonesAndBrowsers([{ ...devices[0], last_seen_at: at(20, 13) }, devices[1]], "me", now);
-    expect(both.map((row) => row.id)).toEqual(["new", "old"]);
+    expect(both.map((row) => [row.id, row.twin])).toEqual([["new", "Paired Nov 10"], ["old", "Paired Nov 1"]]);
     // Another platform of the same name is another device.
     expect(phonesAndBrowsers([{ ...devices[0], app_platform: "ios" }, devices[1]], "me", now)).toHaveLength(2);
   });
-  test("a device a Session paired says which Session and when; one the person paired says nothing", () => {
+  // Owner 12-21: "removed by claude" leaked an agent's name. A Session's pairing says only that an agent did.
+  test("a device a Session paired says an agent did, never which; one the person paired says nothing", () => {
     const rows = phonesAndBrowsers([
       { id: "a", name: "Test phone", added_at: at(20, 14, 2), last_seen_at: at(20, 14, 3), app_platform: "android", paired_by: { session: "mh-1", name: "codex" } },
       { id: "b", name: "Pixel", added_at: at(1, 9), last_seen_at: at(20, 13), app_platform: "android" },
-      { id: "c", name: "Old test", added_at: at(19, 9), last_seen_at: at(19, 10), app_platform: "android", paired_by: { session: "mh-2" } },
     ], "mac-app", now);
-    expect(rows.map((row) => [row.name, row.by])).toEqual([
-      ["Test phone", "Paired by codex Just now"],
-      ["Pixel", ""],
-      ["Old test", "Paired by mh-2 Yesterday"],
+    expect(rows.map((row) => [row.name, row.paired])).toEqual([
+      ["Test phone", "Nov 20 · by an agent"],
+      ["Pixel", "Nov 1"],
     ]);
+    expect(JSON.stringify(rows)).not.toContain("codex");
   });
   test("a computer's words ask only what needs the person, and say a Session's pairing; a removed computer is not a removed phone", () => {
     const addedAt = new Date(2026, 10, 20, 14, 2).getTime();
@@ -82,15 +80,15 @@ describe("This Mac's phones and browsers", () => {
     expect(thisMacComputerWords({ pairedIn: true, allowed: false }, now)).toEqual({ words: "Waiting for your yes", waiting: true });
     expect(removedDevices([{ id: "c", name: "mini", kind: "computer", removed_at: at(20, 14, 1), removed_by: { session: "mh-1" } }], now)).toEqual([]);
   });
-  test("a device a Session removed says which Session and when, latest first", () => {
-    expect(removedDevices([
+  test("a device a Session removed says what it was and when, latest first, never which agent; a week later it leaves the list", () => {
+    const rows = removedDevices([
       { id: "x", name: "Old", removed_at: at(19, 9), removed_by: { session: "mh-1", name: "codex" } },
       { id: "y", name: "", removed_at: at(20, 14, 1), removed_by: { session: "mh-2", name: "claude" } },
       { id: "z", name: "Gone", removed_at: at(2, 9), removed_by: { session: "mh-2", name: "claude" } },
-    ], now)).toEqual([
-      { id: "y", name: "Device", detail: "removed by claude", seen: "Just now", recent: true },
-      { id: "x", name: "Old", detail: "removed by codex", seen: "Yesterday", recent: true },
-      { id: "z", name: "Gone", detail: "removed by claude", seen: "Nov 2", recent: false },
+    ], now);
+    expect(rows).toEqual([
+      { id: "y", name: "Device", seen: "Just now" },
+      { id: "x", name: "Old", seen: "Yesterday" },
     ]);
   });
   test("two of one name paired the same day are told apart by the start of their ids; a unique name gets none", () => {
@@ -99,10 +97,10 @@ describe("This Mac's phones and browsers", () => {
       { id: "f9e8d7c6-0000-4000-8000-000000000002", name: "Pixel", added_at: at(8, 15), last_seen_at: at(20, 13), app_platform: "android", app_version: "0.4.76" },
       { id: "0011aabb-0000-4000-8000-000000000003", name: "iPad", added_at: at(8, 9), last_seen_at: at(20, 12), app_platform: "ios" },
     ], "mac-app", now);
-    expect(rows.map((row) => [row.twin, row.kind])).toEqual([
-      ["ID a1b2c3", "Android · Mewla 0.4.76"],
-      ["ID f9e8d7", "Android · Mewla 0.4.76"],
-      ["", "iPhone"],
+    expect(rows.map((row) => [row.twin, row.kind, row.version])).toEqual([
+      ["ID a1b2c3", "Android", "Mewla 0.4.76"],
+      ["ID f9e8d7", "Android", "Mewla 0.4.76"],
+      ["", "iPhone", ""],
     ]);
   });
   test("earlier today is the time", () => {
@@ -195,8 +193,8 @@ describe("Pair a phone's Anywhere", () => {
   });
 });
 
-describe("a device's detail (edit in place)", () => {
-  test("what it is, where it paired from and when it was last seen, exactly; every pairing the row stands for", () => {
+describe("a device's page", () => {
+  test("each fact once: what it is, its version, when and where it paired, when it was last seen; every pairing the row stands for", () => {
     const rows = phonesAndBrowsers([
       { id: "web-1", name: "Office laptop", added_at: at(20, 19, 10), last_seen_at: at(20, 19, 19), app_platform: "web", app_version: "0.4.97",
         paired_from: { ip: "203.0.113.9", via: "remote access", user_agent: "Mozilla/5.0", browser: "Chrome on macOS" } },
@@ -204,15 +202,28 @@ describe("a device's detail (edit in place)", () => {
       { id: "old", name: "Pixel", added_at: at(1, 9), last_seen_at: at(10, 9), app_platform: "android", app_version: "0.4.58" },
       { id: "new", name: "Pixel", added_at: at(10, 8), last_seen_at: at(20, 14), app_platform: "android", app_version: "0.4.81" },
       { id: "never", name: "Ghost", added_at: at(1, 9), last_seen_at: "" },
+      { id: "fresh", name: "Firefox on Linux", added_at: at(20, 14), last_seen_at: at(20, 14), paired_from: { ip: "127.0.0.1", via: "this computer", browser: "Firefox on Linux" } },
     ], "me", now);
     const byId = Object.fromEntries(rows.map((row) => [row.id, row]));
-    expect(byId["web-1"].kind).toBe("Chrome on macOS · Mewla 0.4.97");
-    expect(byId["web-1"].paired).toBe("Paired Nov 20 from 203.0.113.9 · remote access");
-    expect(byId["web-1"].lastSeen).toBe("Last seen Nov 20, 19:19");
+    const facts = (id: string) => [byId[id].kind, byId[id].version, byId[id].paired, byId[id].from, byId[id].lastSeen];
+    expect(facts("web-1")).toEqual(["Chrome on macOS", "Mewla 0.4.97", "Nov 20", "203.0.113.9 · remote access", "Nov 20, 19:19"]);
     // Named as its browser already: the kind says only that it is one.
     expect(byId["web-2"].kind).toBe("Browser");
     expect(byId["new"].ids).toEqual(["new", "old"]);
-    expect(byId["new"].lastSeen).toBe("Last seen Nov 20, 14:00");
+    expect(facts("new")).toEqual(["Android", "Mewla 0.4.81", "Nov 10", "", "Nov 20, 14:00"]);
     expect(byId["never"].lastSeen).toBe("");
+    expect(byId["never"].kind).toBe("");
+    // Let in by its code and not connected yet (no platform said): its pairing says it is a browser.
+    expect([byId["fresh"].kind, byId["fresh"].icon]).toEqual(["Browser", "browser"]);
+  });
+});
+
+describe("Rename", () => {
+  test("keeps what was typed, trimmed and cut at 48 letters; nothing new changes nothing", () => {
+    expect(renamedTo("  Office laptop ", "Mewla Web")).toBe("Office laptop");
+    expect(renamedTo("Mewla Web", "Mewla Web")).toBe(null);
+    expect(renamedTo("   ", "Mewla Web")).toBe(null);
+    expect(renamedTo(null, "Mewla Web")).toBe(null);
+    expect([...renamedTo("测".repeat(60), "x")!]).toHaveLength(48);
   });
 });

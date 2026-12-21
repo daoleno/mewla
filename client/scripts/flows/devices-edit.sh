@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Phones and apps, edited where they are listed (owner 12-20). A browser is let in (as add-browser.sh does; curl speaks for
-# a Firefox on Linux), three "removed by Brain" rows are seeded into the lane daemon's device file (a Session's removal;
-# the daemon merges them at its next save, which the list's own signed request causes). On the cat's page: the removed
-# rows show and one Clear takes them off; the browser's detail shows which browser, where from and when last seen; Rename
-# in place; Revoke asks first and offers Undo, which brings the device back; a last Revoke leaves the lane clean.
+# Phones and apps (owner 12-20; 12-21 redesign). A browser is let in (as add-browser.sh does; curl speaks for a Firefox on
+# Linux), three removals by a Session are seeded into the lane daemon's device file (the daemon merges them at its next
+# save, which the list's own signed request causes). On the cat's page: the Removed group, no agent's name, and its Clear;
+# the browser's row opens its page (one fact a row); Rename types into Android's own alert; Revoke access asks first, goes
+# back to the list and its toast's Undo brings the device back; a last Revoke leaves the lane clean.
 # SHOTS=DIR keeps a screenshot of each step.
 # lane-only
 set -euo pipefail
@@ -87,43 +87,44 @@ data["removed"] = [r for r in data.get("removed", []) if not r["id"].startswith(
 json.dump(data, open(path, "w"), indent=2)
 PY
 cat_page
-see '^Clear 3 removed'
-shot 1-removed-rows
-tap_scroll '^Clear 3 removed'
-gone '^Clear 3 removed'
-gone '^removed by Brain$'
+see '^Removed$'
+shows_not() { if "$PHONE" shows "$1" 1 >/dev/null 2>&1; then echo "devices-edit: '$1' is shown" >&2; return 1; fi; }
+shows_not 'removed by'
+shot 1-list
+tap_scroll '^Clear removed devices$'
+gone 'Clear removed devices'
 shot 2-cleared
 
-# Its detail: which browser, where it paired from, when last seen.
+# The browser's own page: which browser, where it paired from, when last seen.
 tap_scroll '^Firefox on Linux'
-need '^Firefox on Linux$|^Browser$'
-see '^Last seen '
-see 'from 127.0.0.1'
-shot 3-detail
+need 'Kind, Firefox on Linux|Kind, Browser'
+need 'From, 127.0.0.1'
+need 'Last seen, '
+shot 3-device
 
-# Rename in place.
-tap_scroll '^Rename Firefox on Linux$'
-tap_scroll '^Name of Firefox on Linux$'
+# Rename: Android's own alert, its text field holding the name, selected; what is typed replaces it.
+"$PHONE" tap '^Rename$' > /dev/null
+need '^Save$'
 adb shell input text "Office%slaptop"
 shot 4-rename
-# Enter on the keyboard saves (its Save button sits below the keyboard).
-adb shell input keyevent KEYCODE_ENTER
-gone 'Name of Firefox on Linux'
+"$PHONE" tap '^Save$' > /dev/null
 need '^Office laptop' 10
 
-# Revoke asks first, takes effect at once, and Undo brings the device back.
-tap_scroll '^Revoke Office laptop$'
-need 'Revoke Office laptop\?'
-tap_scroll '^Revoke$'
+# Revoke access asks first, takes effect at once, goes back to the list; Undo in its toast brings the device back.
+tap_scroll '^Revoke access$'
+need 'Revoke access for Office laptop\?'
+shot 5-confirm
+"$PHONE" tap '^Revoke$' > /dev/null
 need '^Revoked Office laptop' 10
-shot 5-revoked-undo
-tap_scroll '^Undo revoking Office laptop$'
+shot 6-revoked-undo
+"$PHONE" tap '^Undo revoking Office laptop$' > /dev/null
 need '^Office laptop' 10
-gone '^Revoked Office laptop'
-shot 6-undone
+gone '^Revoked Office laptop' 20
+shot 7-undone
 
 # Left clean: a last Revoke, kept.
-tap_scroll '^Revoke Office laptop$'
-tap_scroll '^Revoke$'
+tap_scroll '^Office laptop'
+tap_scroll '^Revoke access$'
+"$PHONE" tap '^Revoke$' > /dev/null
 need '^Revoked Office laptop' 10
 echo "devices-edit: ok"

@@ -9,6 +9,8 @@ import type { PermissionItem } from "../../core/permissions/items";
 export type MorePage =
   | { name: "settings" }
   | { name: "settings-computer"; id: string }
+  /** A phone, browser or Mewla app paired with the computer in use (the computer page's Phones and apps), by its row's id. */
+  | { name: "device"; id: string }
   /** One computer's Permissions: the one in use unless `id` names another; `item`, the row a jump opened at. */
   | { name: "settings-permissions"; id?: string; item?: PermissionItem }
   | { name: "settings-providers" }

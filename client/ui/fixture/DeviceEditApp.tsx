@@ -1,5 +1,5 @@
-// The computer's phones and apps as it keeps them: an iPhone, a browser paired from somewhere, and three "Mewla Web"
-// rows a Session removed (owner 12-20, Sylvan's screenshot). The computer answers GET, PUT (rename), DELETE (revoke,
+// The computer's phones and apps as it keeps them: a Mac app, an iPhone and a browser this week, twelve older ones, one a
+// Session removed (owner 12-20, Sylvan's screenshot; 12-21, the owner's). The computer answers GET, PUT (rename), DELETE (revoke,
 // or clear a removed row) and POST (Undo) on /devices and remembers, for client/scripts/shots/device-edit.js (with
 // --entry). Never bundled: App.tsx is the app's entry and does not import this.
 import "./seed";
@@ -24,11 +24,24 @@ const daemon = new FakeDaemon({ ...base, ...scene, brain: { ...(base.brain as Re
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 type Device = Record<string, unknown> & { id: string; name: string };
-let devices: Device[] = [
-  { id: "iphone", name: "iPhone", added_at: ago(30), last_seen_at: ago(2), app_platform: "ios", app_version: "0.4.95" },
-  { id: "laptop", name: "Chrome on macOS", added_at: ago(5), last_seen_at: ago(0.2), app_platform: "web", app_version: "0.4.97", paired_from: { ip: "203.0.113.9", via: "remote access", user_agent: "Mozilla/5.0", browser: "Chrome on macOS" } },
+const days = (n: number) => ago(n * 24);
+// The shape of a computer used for months (counts only, owner 12-21's screenshot): three devices this week, twelve
+// older ones under Earlier (old browsers and a reinstalled phone), one device a Session removed.
+const older: Device[] = [
+  ...[9, 12, 15, 19, 23, 27, 33].map((n, at) => ({ id: `web-${at}`, name: "Mewla Web", added_at: days(60 + at * 2), last_seen_at: days(n), app_platform: "web", app_version: `0.4.${60 - at * 3}`, paired_from: { ip: "198.51.100.7", via: "remote access", browser: at % 2 ? "Safari on iPhone" : "Firefox on Linux" } })),
+  { id: "tablet", name: "Tablet", added_at: days(70), last_seen_at: days(11), app_platform: "android", app_version: "0.4.40" },
+  { id: "old-phone", name: "Old Pixel", added_at: days(90), last_seen_at: days(40), app_platform: "android", app_version: "0.4.21" },
+  { id: "test-phone", name: "Test phone", added_at: days(20), last_seen_at: days(18), app_platform: "android", app_version: "0.4.66", paired_by: { session: "mh-1", name: "claude" } },
+  { id: "web-mac", name: "Mewla Web (Mac OS)", added_at: days(50), last_seen_at: days(48) },
+  { id: "web-linux", name: "Mewla Web (Linux)", added_at: days(75), last_seen_at: days(74) },
 ];
-let removed: Record<string, unknown>[] = [1, 2, 3].map((n) => ({ id: `gone-${n}`, name: "Mewla Web", removed_at: ago(6 + n / 10), removed_by: { session: "mh-1", name: "Brain" } }));
+let devices: Device[] = [
+  { id: "mac", name: "Mewla for Mac", added_at: days(7), last_seen_at: ago(10), app_platform: "desktop", app_version: "0.4.97" },
+  { id: "iphone", name: "iPhone", added_at: days(30), last_seen_at: ago(2), app_platform: "ios", app_version: "0.4.98" },
+  { id: "laptop", name: "Chrome on macOS", added_at: ago(5), last_seen_at: ago(0.2), app_platform: "web", app_version: "0.4.98", paired_from: { ip: "203.0.113.9", via: "remote access", user_agent: "Mozilla/5.0", browser: "Chrome on macOS" } },
+  ...older,
+];
+let removed: Record<string, unknown>[] = [{ id: "gone-1", name: "Mac shell proof", removed_at: days(3), removed_by: { session: "mh-1", name: "claude" } }];
 let held: Device | null = null;
 const fetchBase = platform().fetch;
 installPlatform({

@@ -187,16 +187,21 @@ by an older version). Changes apply without a restart.
 ## Phones and apps: rename, revoke, clear
 
 The cat page lists the computer's phones and apps, on a phone, in a browser and
-in the Mac app alike. Tap a row for what it is (a browser names itself, for
-example "Chrome on macOS"), its version, when and from where it was paired and
-when it was last seen. There you can:
+in the Mac app alike: one row each, with when it was last active. Devices not
+active this week are under **Earlier**. Tap a row to open the device's page:
+what it is (a browser names itself, for example "Chrome on macOS"), its
+version, when and from where it was paired, and when it was last seen. There
+you can:
 
-- **Rename** it in place. The name stays when the same device pairs again.
-- **Revoke** it, after a yes. The device loses access at once; the row turns
-  into "Revoked ..." with **Undo** for a few seconds, and the computer can bring
+- **Rename** it: tap its name or **Rename**. The name stays when the same device
+  pairs again.
+- **Revoke access**, after a yes. The device loses access at once and the page
+  closes; a toast offers **Undo** for a few seconds, and the computer can bring
   the device back for two minutes. A restart ends that.
-- **Clear** the rows that say "removed by ..." (devices a Session removed): one
-  tap forgets them from the list. The audit log below is not touched.
+
+Devices a Session removed in the last week are listed under **Removed**, then
+leave the list by themselves. **Clear** takes them off at once. The audit log
+below is not touched.
 
 ## Revoke a device
 

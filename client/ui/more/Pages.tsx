@@ -12,6 +12,7 @@ import { PhonePage } from "../phone/PhonePage";
 import { ScreenPage } from "./screen/Screen";
 import type { MorePage, PageNav } from "./routes";
 import { Computer } from "./settings/Computer";
+import { DevicePage } from "../computer/DevicePage";
 import { PermissionsPage } from "../permissions/PermissionsPage";
 import { IPhone } from "./settings/IPhone";
 import { License, Licenses } from "./settings/Licenses";
@@ -35,6 +36,7 @@ export function MorePageView(props: { route: MorePage; nav: PageNav; onPair: () 
   switch (route.name) {
     case "settings": return <Settings nav={props.nav} />;
     case "settings-computer": return <Computer id={route.id} nav={props.nav} onPair={props.onPair} />;
+    case "device": return <DevicePage id={route.id} nav={props.nav} />;
     case "settings-permissions": return <PermissionsPage id={route.id} item={route.item} nav={props.nav} />;
     case "settings-providers": return <Providers nav={props.nav} />;
     case "settings-provider-editor": return <ProviderEditor client={route.client} connectionId={route.connectionId} retry={route.retry} choose={route.choose} nav={props.nav} />;

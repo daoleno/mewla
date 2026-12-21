@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.4.99",
+      "date": "2026-12-21",
+      "highlights": [],
+      "fixes": [
+        "A device in Phones and apps opens its own page: what it is, Rename, Revoke access with Undo."
+      ]
+    },
+    {
       "version": "0.4.98",
       "date": "2026-12-21",
       "highlights": [
