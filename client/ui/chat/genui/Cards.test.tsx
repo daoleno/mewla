@@ -79,6 +79,10 @@ describe("an agent's card in a reply", () => {
     await app.nativeEvent("id:genui-card-view", "send", { label: "Split 3 ways", context: { people: 3 } });
     const message = cardActionMessage({ card: CARD, label: "Split 3 ways", context: { people: 3 } });
     await app.waitUntil(() => sentBodies(app.host.posts()).some((text) => text.includes(JSON.stringify(message).slice(1, -1))), { timeout: 5_000 });
+    // Its code sending again at once (a loop, no touch) is not the person's message.
+    await app.nativeEvent("id:genui-card-view", "send", { label: "Again", context: {} });
+    await app.wait(500);
+    expect(sentBodies(app.host.posts()).some((text) => text.includes("Again"))).toBe(false);
   }, 25_000);
 
   async function inBrowser(runsHere: boolean, daemon: ReturnType<typeof computer>) {
@@ -216,14 +220,14 @@ describe("an agent's card in a reply", () => {
     await app.nativeEvent("id:genui-card-view", "size", { height: 120 });
     await app.nativeEvent("id:genui-card-view", "state", { state: { amount: 70 } });
     const more = `${start}\nMore words, and a chart:\n<Chart data={[{ x: 1, y: 2 }]} />`;
-    app.host.send("app.conversation", { worker: "brain-host", upserts: [row(more, false)] });
+    await app.host.send("app.conversation", { worker: "brain-host", upserts: [row(more, false)] });
     await app.waitUntil(() => (app.nativeProps("id:genui-card-view")?.props as { source?: string } | undefined)?.source === "HEAD/*v2*/", { timeout: 10_000 });
     expect(builds[1]).toMatchObject({ source: more, partial: true, head: "h1" });
     // The next version starts from what the person set; it is the same card in the same place.
     expect(app.nativeProps("id:genui-card-view")!.props).toMatchObject({ params: { state: { amount: 70 } } });
     expect(String((app.nativeProps("id:genui-card-view")!.props as { slot?: string }).slot).endsWith("#0")).toBe(true);
     expect(app.count("id:genui-card-view")).toBe(1);
-    app.host.send("app.conversation", { worker: "brain-host", upserts: [row(more, true)] });
+    await app.host.send("app.conversation", { worker: "brain-host", upserts: [row(more, true)] });
     await app.waitUntil(() => builds.some((b) => !b.partial), { timeout: 10_000 });
     expect(builds.filter((b) => !b.partial).map((b) => b.source)).toEqual([more]);
     // Finished: what the person set is the card's own on this device.

@@ -56,6 +56,7 @@ export function CardBlock(props: { code: string; streaming: () => boolean; host:
   // keeps it until its engine says otherwise, so the thread does not collapse and jump under the person.
   const height = signal(slot.height);
   let checked = false;
+  let lastSent = 0;
   let finished = "";
   effect(() => {
     if (!cardsOn() || cardsRunHere() !== true) return;
@@ -164,7 +165,13 @@ export function CardBlock(props: { code: string; streaming: () => boolean; host:
                     if (closed()) keepCardState(id(), e.state);
                   }}
                   onImage={(e) => typeof e.query === "string" && askPicture(slot, e.query)}
-                  onSend={(e) => props.host.send?.({ card: id(), label: String(e.label ?? "").slice(0, 200) || "Done", context: sentContext(e.context) })}
+                  onSend={(e) => {
+                    // A press is the person's message: a card's code sending on its own, in a loop, is not let through.
+                    const now = Date.now();
+                    if (now - lastSent < SEND_GAP_MS) return;
+                    lastSent = now;
+                    props.host.send?.({ card: id(), label: String(e.label ?? "").slice(0, 200) || "Done", context: sentContext(e.context) });
+                  }}
                   onError={(e) => {
                     // A version written halfway may throw where the finished card would not: only the finished one's error counts.
                     if (!closed() && !e.stopped) return;
@@ -231,6 +238,9 @@ function BrowserHtml(props: { html: string; height: number; htmlPage: string }) 
     </If>
   );
 }
+
+/** The shortest time between two answers from one card. */
+export const SEND_GAP_MS = 3000;
 
 // What a card sends back is a few choices, not data: the card's own code can post past the shell's cap, so it is
 // checked here as well, and a context too big to be choices is dropped.
