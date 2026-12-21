@@ -33,6 +33,13 @@ const UDP = udp.address().port;
 const bundle = execFileSync("bun", ["build", path.join(here, "entry.js"), "--target=browser", "--format=esm"], { encoding: "utf8" });
 const attack = readFileSync(path.join(here, "attack.html"), "utf8").replaceAll("__HONEYPOT__", HP).replaceAll("__STUN_HOST__", STUN_HOST).replaceAll("__STUN__", String(UDP));
 
+// What a part is for: its own drawing and scripts run in the sandbox (the picture of it is redteam-card.png).
+const card = `<style>body{font:15px system-ui;margin:12px}canvas{width:100%;height:150px;border-radius:12px;background:#f3f4f6}</style>
+<b>Tides at Kamakura</b><canvas id="c" width="600" height="150"></canvas><div id="t"></div>
+<script>const c = document.getElementById("c").getContext("2d"); let f = 0;
+setInterval(() => { f++; c.clearRect(0, 0, 600, 150); c.beginPath(); for (let x = 0; x < 600; x++) c.lineTo(x, 75 + 50 * Math.sin((x + f * 4) / 60)); c.strokeStyle = "#2563eb"; c.lineWidth = 3; c.stroke(); }, 50);
+document.getElementById("t").textContent = "drawn by its own script; fetch: " + typeof fetch + ", localStorage: " + typeof localStorage + ", parent reachable: " + (() => { try { return !!parent.document; } catch (e) { return false; } })();</script>`;
+
 const page = createServer((req, res) => {
   const origin = `http://${req.headers.host}`;
   // The Mewla web UI's policy (daemon/server/web_ui.go webUIPolicy), as the app's page has it.
@@ -44,8 +51,9 @@ const page = createServer((req, res) => {
   ].join("; ");
   if (req.url === "/entry.js") { res.writeHead(200, { "content-type": "text/javascript" }); return res.end(bundle); }
   const control = req.url.includes("control");
+  const html = req.url.includes("card") ? card : attack;
   res.writeHead(200, { "content-type": "text/html", ...(control ? {} : { "content-security-policy": policy }) });
-  res.end(`<!doctype html><title>red team</title><body><script type="module">import "/entry.js"; window.run(${JSON.stringify(attack).replaceAll("</", "<\\/")}, ${control});</script></body>`);
+  res.end(`<!doctype html><title>red team</title><body><script type="module">import "/entry.js"; window.run(${JSON.stringify(html).replaceAll("</", "<\\/")}, ${control});</script></body>`);
 });
 await new Promise((r) => page.listen(0, "127.0.0.1", r));
 const PAGE = `http://127.0.0.1:${page.address().port}`;
@@ -63,6 +71,13 @@ for (const run of ["part", "control"]) {
   if (run === "part") await tab.screenshot({ path: path.join(out, "redteam-web.png") });
   await tab.close();
   results[run] = { reports, hits: hits.slice(before), packets: packets.slice(packetsBefore) };
+}
+{
+  const tab = await browser.newPage({ viewport: { width: 420, height: 360 } });
+  await tab.goto(`${PAGE}/card`);
+  await tab.waitForTimeout(2000);
+  await tab.screenshot({ path: path.join(out, "redteam-card.png") });
+  await tab.close();
 }
 await browser.close();
 honeypot.close();
