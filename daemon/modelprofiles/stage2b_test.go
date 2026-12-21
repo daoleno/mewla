@@ -113,7 +113,7 @@ func TestOwnerColdLegacyStartupInertUntilManagedLaunch(t *testing.T) {
 	if strings.Contains(string(raw), "59999") {
 		t.Fatalf("stale port must not be reused: %s", raw)
 	}
-	if !strings.Contains(plan.Command, "openai_base_url=") {
+	if !strings.Contains(plan.Command, "model_providers.mewla-route.base_url=") {
 		t.Fatalf("plan missing loopback: %s", plan.Command)
 	}
 	if _, _, _, err := owner.CommitLaunch(plan.ProvisionalID, "s1"); err != nil {
@@ -206,7 +206,7 @@ func TestOwnerPrepareLaunchCompileAndCommit(t *testing.T) {
 	if !plan.Applied || plan.Bypass || plan.ProvisionalID == "" {
 		t.Fatalf("plan=%#v", plan)
 	}
-	if !strings.Contains(plan.Command, "openai_base_url=") {
+	if !strings.Contains(plan.Command, "model_providers.mewla-route.base_url=") {
 		t.Fatalf("command missing route: %s", plan.Command)
 	}
 	if plan.Env[EnvOpenAIAPIKey] != LoopbackAuthPlaceholder {

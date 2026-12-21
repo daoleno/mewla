@@ -123,7 +123,7 @@ func TestControlModelProfileHandlersCreateActivateErrorsTeardown(t *testing.T) {
 	if !spawn.OK || spawn.Worker == nil || spawn.SessionRoute == nil {
 		t.Fatalf("spawn=%#v", spawn)
 	}
-	if !strings.Contains(spawn.Worker.Command, "openai_base_url=") {
+	if !strings.Contains(spawn.Worker.Command, "model_providers.mewla-route.base_url=") {
 		t.Fatalf("spawn command=%q", spawn.Worker.Command)
 	}
 	workerID := spawn.Worker.ID

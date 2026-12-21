@@ -536,7 +536,7 @@ interrupts through it. A Codex relaunch is never a bare `codex resume`
   ("its app-server is still running …"), and the app-server is not stopped.
 - Once it is gone (or when it died with the TUI), a new app-server is started
   the way a fresh Codex Worker's is: trust, MCP servers, the model, a Model
-  Profile route's `model_provider` and `openai_base_url`, and the permission
+  Profile route's provider (`model_provider` and its `model_providers` entry), and the permission
   flags as `-c approval_policy=… -c sandbox_mode=…` (a remote resume refuses
   them on the TUI: "Permission overrides are not supported when resuming a
   remote task"). The TUI resumes the same thread through it (`codex resume

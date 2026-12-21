@@ -44,6 +44,7 @@ type durableSessionRoute struct {
 	RequestModelRouting   bool                  `json:"request_model_routing,omitempty"`
 	ReasoningEffort       string                `json:"reasoning_effort,omitempty"`
 	CodexControlSocket    string                `json:"codex_control_socket,omitempty"`
+	CodexProvider         string                `json:"codex_provider,omitempty"`
 	HistoryDomain         string                `json:"history_domain"`
 	HistoryState          string                `json:"history_state"`
 	HistoryPortability    string                `json:"history_portability,omitempty"`
@@ -85,6 +86,7 @@ type durableRouteFields struct {
 	RequestModelRouting   bool            `json:"request_model_routing,omitempty"`
 	ReasoningEffort       string          `json:"reasoning_effort,omitempty"`
 	CodexControlSocket    string          `json:"codex_control_socket,omitempty"`
+	CodexProvider         string          `json:"codex_provider,omitempty"`
 	HistoryDomain         string          `json:"history_domain"`
 	HistoryState          string          `json:"history_state"`
 	HistoryPortability    string          `json:"history_portability,omitempty"`
@@ -504,6 +506,7 @@ func sessionStateToDurable(state SessionRouteState) (durableSessionRoute, error)
 		RequestModelRouting:   b.RequestModelRouting,
 		ReasoningEffort:       normalizeID(b.ReasoningEffort),
 		CodexControlSocket:    normalizeSpace(b.CodexControlSocket),
+		CodexProvider:         normalizeSpace(b.CodexProvider),
 		HistoryDomain:         b.HistoryDomain,
 		HistoryState:          b.HistoryState,
 		HistoryPortability:    b.HistoryPortability,
@@ -552,6 +555,7 @@ func durableToSessionState(rec durableSessionRoute) (SessionRouteState, error) {
 		RequestModelRouting:   rec.RequestModelRouting,
 		ReasoningEffort:       normalizeID(rec.ReasoningEffort),
 		CodexControlSocket:    normalizeSpace(rec.CodexControlSocket),
+		CodexProvider:         normalizeSpace(rec.CodexProvider),
 		HistoryDomain:         normalizeSpace(rec.HistoryDomain),
 		HistoryState:          normalizeID(rec.HistoryState),
 		HistoryPortability:    normalizeID(rec.HistoryPortability),
@@ -652,6 +656,7 @@ func bindingToDurableFields(b RouteBinding) durableRouteFields {
 		RequestModelRouting:   b.RequestModelRouting,
 		ReasoningEffort:       normalizeID(b.ReasoningEffort),
 		CodexControlSocket:    normalizeSpace(b.CodexControlSocket),
+		CodexProvider:         normalizeSpace(b.CodexProvider),
 		HistoryDomain:         b.HistoryDomain,
 		HistoryState:          b.HistoryState,
 		HistoryPortability:    b.HistoryPortability,
@@ -696,6 +701,7 @@ func durableFieldsToBinding(f durableRouteFields) RouteBinding {
 		RequestModelRouting:   f.RequestModelRouting,
 		ReasoningEffort:       normalizeID(f.ReasoningEffort),
 		CodexControlSocket:    normalizeSpace(f.CodexControlSocket),
+		CodexProvider:         normalizeSpace(f.CodexProvider),
 		HistoryDomain:         normalizeSpace(f.HistoryDomain),
 		HistoryState:          hs,
 		HistoryPortability:    normalizeID(f.HistoryPortability),

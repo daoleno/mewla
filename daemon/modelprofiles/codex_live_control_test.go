@@ -50,11 +50,14 @@ func TestCompileCodexLiveControlWrapper(t *testing.T) {
 		t.Fatalf("app-server model config missing: %q", command)
 	}
 	// Route identity on BOTH halves.
-	if strings.Count(command, `model_provider="openai"`) != 2 {
+	if strings.Count(command, `model_provider="mewla-route"`) != 2 {
 		t.Fatalf("app-server and TUI must share model_provider: %q", command)
 	}
-	if strings.Count(command, `openai_base_url="http://127.0.0.1:4317/r/rt_x/v1"`) != 2 {
-		t.Fatalf("app-server and TUI must share openai_base_url: %q", command)
+	if strings.Count(command, `model_providers.mewla-route.base_url="http://127.0.0.1:4317/r/rt_x/v1"`) != 2 {
+		t.Fatalf("app-server and TUI must share the route's base_url: %q", command)
+	}
+	if strings.Count(command, `model_providers.mewla-route.requires_openai_auth=false`) != 2 {
+		t.Fatalf("app-server and TUI must both run without an OpenAI sign-in: %q", command)
 	}
 	// App-server output is redirected to a per-session log so the pane stays
 	// TUI-only and the watcher footer regex never sees server logs.

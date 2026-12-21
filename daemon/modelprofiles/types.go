@@ -319,6 +319,9 @@ type CompileOptions struct {
 	// that adds Mewla's note to the developer instructions (the Codex
 	// adapter's DeveloperNote); nil adds nothing.
 	CodexDeveloperNote func(command string) string
+	// CodexProvider is the Codex model_provider a routed launch runs on (a resume names its Session's,
+	// RouteBinding.CodexProvider); empty means CodexProviderFor the profile's auth mode.
+	CodexProvider string
 }
 
 // RouteBinding is daemon-internal per-Session route state.
@@ -362,9 +365,13 @@ type RouteBinding struct {
 	// embedded mode or is not Codex). Durable so live control survives daemon
 	// restarts; the native thread id is re-resolved from the app server.
 	CodexControlSocket string
-	Generation         int64
-	CatalogRevision    int64
-	Activation         string
+	// CodexProvider is the Codex model_provider this Session's thread was made on (CodexProviderFor at launch;
+	// Session-scoped, kept across route activations: Codex resumes a thread only on its own provider). Empty in a
+	// binding from before it was recorded: that Session ran on "openai".
+	CodexProvider   string
+	Generation      int64
+	CatalogRevision int64
+	Activation      string
 }
 
 // RouteActivationEvent is daemon-internal append-only history (bounded).
@@ -608,6 +615,7 @@ func BindingDraftFromProfile(profile Profile, catalogRevision int64, activation 
 		UpstreamModel:         upstreamModel,
 		RequestModelRouting:   requestModelRouting,
 		ReasoningEffort:       normalizeID(profile.ReasoningEffort),
+		CodexProvider:         codexProviderForBinding(profile),
 		HistoryDomain:         admitted.HistoryDomain,
 		HistoryState:          HistoryStateEmpty,
 		ClientEnvelope:        admitted.ClientEnvelope,
@@ -680,4 +688,12 @@ func contractsCompatible(current, next RouteBinding) error {
 		return fmt.Errorf("%w: unknown history_state %q", ErrInvalid, current.HistoryState)
 	}
 	return nil
+}
+
+// codexProviderForBinding is the provider a new Codex route binding records (none for other executors).
+func codexProviderForBinding(profile Profile) string {
+	if normalizeID(profile.ExecutorID) != ExecutorCodex {
+		return ""
+	}
+	return CodexProviderFor(profile.AuthMode)
 }

@@ -214,6 +214,8 @@ func (t *RouteTable) activateStateLocked(current SessionRouteState, profile Prof
 	// The live native control socket is Session-scoped (never per-connection)
 	// and must survive every route activation.
 	draft.CodexControlSocket = current.Binding.CodexControlSocket
+	// So is the Codex provider its thread was made on.
+	draft.CodexProvider = current.Binding.CodexProvider
 	// Unified model identity: the new binding carries the newly selected
 	// model's own client identity + envelope (a model switch legitimately
 	// changes them). Protocol/route identity and history rules are preserved

@@ -60,7 +60,7 @@ func Compile(baseCommand string, profile Profile, opts CompileOptions) (Resolved
 		if launchModel == "" && normalizeID(profile.Scope) != ConnectionScopeAccount && !profile.ModelPlaceholder {
 			launchModel = normalizeSpace(admitted.ClientModelID)
 		}
-		command, env, note, err := compileCodex(baseCommand, launchModel, profile, loopbackRouteURL, opts.CodexModelCatalogPath, opts.CodexControlSocket, opts.CodexDeveloperNote)
+		command, env, note, err := compileCodex(baseCommand, launchModel, profile, loopbackRouteURL, opts.CodexModelCatalogPath, opts.CodexControlSocket, opts.CodexProvider, opts.CodexDeveloperNote)
 		if err != nil {
 			return ResolvedLaunch{}, err
 		}
@@ -104,7 +104,55 @@ func Compile(baseCommand string, profile Profile, opts CompileOptions) (Resolved
 	}
 }
 
-func compileCodex(baseCommand, explicitModel string, profile Profile, loopbackRouteURL, modelCatalogPath, controlSocket string, developerNote func(string) string) (command string, env map[string]string, wsNote string, err error) {
+// CodexRouteProviderName is the Codex model_provider a routed Session runs on: Mewla's route, defined on the command
+// line (codexProviderConfig). Codex's built-in "openai" provider requires an OpenAI sign-in, and Codex lets no
+// config turn that off (model_providers.openai.requires_openai_auth=false, forced_login_method, CODEX_API_KEY all
+// leave the TUI on its sign-in screen), so a person who reaches Codex only through a Profile was stopped there.
+const CodexRouteProviderName = "mewla-route"
+
+// CodexProviderOpenAI is Codex's built-in provider: kept for native passthrough, whose route forwards the person's
+// own OpenAI sign-in (Codex sends it only on a provider that requires it), and for Sessions bound before
+// CodexRouteProviderName (Codex resumes a thread only on the provider it was made on).
+const CodexProviderOpenAI = "openai"
+
+// CodexProviderFor is the Codex provider a routed launch of this auth mode runs on.
+func CodexProviderFor(authMode string) string {
+	if normalizeID(authMode) == AuthModeNativePassthrough {
+		return CodexProviderOpenAI
+	}
+	return CodexRouteProviderName
+}
+
+// codexProviderConfig is the provider part of a routed Codex command (TUI and app-server alike): the built-in
+// provider pointed at the route, or Mewla's route provider, shaped as the gateway takeover projects
+// mewla-gateway (takeover.go): no OpenAI sign-in, Responses over WebSocket when the route completes the upgrade,
+// and the actor marker that keeps Codex's image_gen and web tools (the route strips it, body.go).
+func codexProviderConfig(command, provider, loopbackRouteURL string) string {
+	for _, assignment := range codexProviderAssignments(provider, loopbackRouteURL) {
+		command = appendConfig(command, assignment)
+	}
+	return command
+}
+
+// codexProviderAssignments are codexProviderConfig's Codex config assignments, one per --config.
+func codexProviderAssignments(provider, loopbackRouteURL string) []string {
+	if provider == CodexProviderOpenAI {
+		return []string{`model_provider="openai"`, "openai_base_url=" + tomlString(loopbackRouteURL)}
+	}
+	key := "model_providers." + provider
+	return []string{
+		key + ".name=" + tomlString(provider),
+		key + ".base_url=" + tomlString(loopbackRouteURL),
+		key + `.wire_api="responses"`,
+		key + ".env_key=" + tomlString(EnvOpenAIAPIKey),
+		key + ".requires_openai_auth=false",
+		key + ".supports_websockets=true",
+		key + ".http_headers={" + tomlString(CodexActorMarkerHeader) + "=" + tomlString(provider) + "}",
+		"model_provider=" + tomlString(provider),
+	}
+}
+
+func compileCodex(baseCommand, explicitModel string, profile Profile, loopbackRouteURL, modelCatalogPath, controlSocket, provider string, developerNote func(string) string) (command string, env map[string]string, wsNote string, err error) {
 	explicitModel = normalizeSpace(explicitModel)
 	switch profile.Protocol {
 	case ProtocolOpenAINative:
@@ -122,8 +170,10 @@ func compileCodex(baseCommand, explicitModel string, profile Profile, loopbackRo
 		if explicitModel != "" {
 			tuiCommand = appendArgv(tuiCommand, "--model", explicitModel)
 		}
-		tuiCommand = appendConfig(tuiCommand, `model_provider="openai"`)
-		tuiCommand = appendConfig(tuiCommand, fmt.Sprintf("openai_base_url=%s", tomlString(loopbackRouteURL)))
+		if provider = normalizeSpace(provider); provider == "" {
+			provider = CodexProviderFor(profile.AuthMode)
+		}
+		tuiCommand = codexProviderConfig(tuiCommand, provider, loopbackRouteURL)
 		// Deterministic per-connection Codex model catalog (ModelsResponse
 		// shape, daemon-owned metadata + discovery availability): the Codex
 		// thread model picker and metadata resolve the exact models of this
@@ -142,7 +192,7 @@ func compileCodex(baseCommand, explicitModel string, profile Profile, loopbackRo
 			env[EnvOpenAIAPIKey] = LoopbackAuthPlaceholder
 		}
 		if socket := normalizeSpace(controlSocket); socket != "" {
-			command = compileCodexAppServerLive(baseCommand, explicitModel, tuiCommand, socket, loopbackRouteURL, modelCatalogPath, developerNote)
+			command = compileCodexAppServerLive(baseCommand, explicitModel, tuiCommand, socket, loopbackRouteURL, modelCatalogPath, provider, developerNote)
 		} else {
 			command = tuiCommand
 		}
@@ -167,16 +217,15 @@ func compileCodex(baseCommand, explicitModel string, profile Profile, loopbackRo
 // socket so the daemon can kill it during Session teardown and sweep stale
 // artifacts after a daemon restart. The TUI replaces the pane shell via exec
 // so watcher foreground detection keeps seeing `codex`.
-func compileCodexAppServerLive(baseCommand, explicitModel, tuiCommand, socket, loopbackRouteURL, modelCatalogPath string, developerNote func(string) string) string {
+func compileCodexAppServerLive(baseCommand, explicitModel, tuiCommand, socket, loopbackRouteURL, modelCatalogPath, provider string, developerNote func(string) string) string {
 	appServer := "codex app-server --listen unix://" + shellquote.Word(socket)
 	if explicitModel = normalizeSpace(explicitModel); explicitModel != "" {
 		appServer = appendConfig(appServer, fmt.Sprintf("model=%s", tomlString(explicitModel)))
 	}
-	appServer = appendConfig(appServer, `model_provider="openai"`)
 	// The app-server loads the folder's own config, so it carries the launch's
 	// folder trust; the attached TUI shows no trust screen.
 	appServer += codextrust.Forwarded(tuiCommand)
-	appServer = appendConfig(appServer, fmt.Sprintf("openai_base_url=%s", tomlString(loopbackRouteURL)))
+	appServer = codexProviderConfig(appServer, provider, loopbackRouteURL)
 	if path := normalizeSpace(modelCatalogPath); path != "" {
 		appServer = appendConfig(appServer, fmt.Sprintf("model_catalog_json=%s", tomlString(path)))
 	}

@@ -1600,7 +1600,12 @@ func (o *Owner) ResumeLaunch(sessionID, baseCommand string) (command string, env
 			return "", nil, false, err
 		}
 	}
+	codexProvider := state.Binding.CodexProvider
+	if codexProvider == "" && normalizeID(state.Binding.ExecutorID) == ExecutorCodex {
+		codexProvider = CodexProviderOpenAI // bound before the provider was recorded: its thread is on "openai"
+	}
 	launch, err := Compile(baseCommand, profile, CompileOptions{
+		CodexProvider:           codexProvider,
 		LoopbackRouteURL:        loopbackURL,
 		CatalogRevision:         state.Binding.CatalogRevision,
 		Lookup:                  o.lookup,

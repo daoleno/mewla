@@ -215,13 +215,13 @@ func TestCodexWSUpstreamProxyLive(t *testing.T) {
 		if err := os.MkdirAll(codexHome, 0o700); err != nil {
 			t.Fatal(err)
 		}
+		// The provider flags a routed Session launch carries (compile.go).
+		args := []string{"exec", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox"}
+		for _, assignment := range codexProviderAssignments(CodexProviderFor(profile.AuthMode), base) {
+			args = append(args, "-c", assignment)
+		}
 		out := runCodex(t, codexPath,
-			[]string{"exec", "--skip-git-repo-check",
-				"--dangerously-bypass-approvals-and-sandbox",
-				"-c", `model_provider="openai"`,
-				"-c", "openai_base_url=" + tomlString(base),
-				"-c", `model="gpt-4o"`,
-				"reply with the single word ok"},
+			append(args, "-c", `model="gpt-4o"`, "reply with the single word ok"),
 			append(scrubEnv(os.Environ(), "CODEX_HOME", "OPENAI_API_KEY"),
 				"CODEX_HOME="+codexHome,
 				"OPENAI_API_KEY="+LoopbackAuthPlaceholder,

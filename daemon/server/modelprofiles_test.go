@@ -96,7 +96,7 @@ func TestCreateSessionWithProfilesCompilesAndBypasses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !plan.Applied || !strings.Contains(plan.Command, "openai_base_url=") {
+	if !plan.Applied || !strings.Contains(plan.Command, "model_providers.mewla-route.base_url=") {
 		t.Fatalf("plan=%#v", plan)
 	}
 	_, _ = owner.AbortLaunch(plan.ProvisionalID)
