@@ -52,6 +52,8 @@ export function CardBlock(props: { code: string; streaming: () => boolean; host:
   const failure = signal<{ kind: "compile" | "refused" | "runtime"; message: string; host?: boolean } | null>(null);
   const known = signal(slot.kept !== null);
   const ready = signal(slot.version() !== null);
+  // The card's last height: a view made again for the same card (the reply's text drawn anew once it stops typing)
+  // keeps it until its engine says otherwise, so the thread does not collapse and jump under the person.
   const height = signal(slot.height);
   let checked = false;
   let finished = "";
@@ -149,7 +151,7 @@ export function CardBlock(props: { code: string; streaming: () => boolean; host:
               <If when={bundle()}>
                 <GenuiCardView testID="genui-card-view" scheme={colorScheme() === "dark" ? "dark" : "light"}
                   params={params()} answered={answered()} pictures={slot.pictures()} htmlPage={htmlPage()} slot={slotKey} source={bundle()}
-                  style={{ alignSelf: "stretch", minHeight: 1, opacity: ready() ? 1 : 0, position: ready() ? "relative" : "absolute", left: 0, right: 0 }}
+                  style={{ alignSelf: "stretch", minHeight: Math.max(1, height()), opacity: ready() ? 1 : 0, position: ready() ? "relative" : "absolute", left: 0, right: 0 }}
                   onReady={() => ready.set(true)}
                   onSize={(e) => {
                     slot.height = e.height;

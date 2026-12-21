@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { FINISH, revealCaughtUp, revealedText, safeRevealEnd, startReveal, stepReveal, updateReveal, type Reveal } from "./reveal";
+import { FINISH, revealCaughtUp, revealedText, safeRevealEnd, startReveal, stepReveal, throughCardBlock, updateReveal, type Reveal } from "./reveal";
 
 const REPLY = [
   "Here is the plan for the release, in order:",
@@ -175,3 +175,31 @@ describe("safeRevealEnd", () => {
     expect(safeRevealEnd("Intro:\n- \n", 8)).toBe(6);
   });
 });
+
+describe("a card's block is not typed out: the card draws it as it comes", () => {
+  const before = "Here is a planner.\n\n```mewla-ui\n";
+  const card = "# Plan\nSome words.\n<Slider label=\"A\" value={a} />\n";
+  test("once its fence line shows, all of the block that arrived shows, closed or still open", () => {
+    const open = before + card;
+    expect(throughCardBlock(open, before.length)).toBe(open.length);
+    expect(throughCardBlock(open, before.length + 3)).toBe(open.length);
+    const closed = open + "```\n\nThat's all.";
+    const close = closed.indexOf("```\n\nThat");
+    expect(throughCardBlock(closed, before.length + 1)).toBe(close + 3);
+    // Before the fence, and after the block, the words are typed out as ever.
+    expect(throughCardBlock(closed, 5)).toBe(5);
+    expect(throughCardBlock(closed, closed.length - 3)).toBe(closed.length - 3);
+    // Other code is typed out.
+    const code = "Run:\n```sh\necho hi\n";
+    expect(throughCardBlock(code, 12)).toBe(12);
+  });
+  test("a reveal reaching the fence lets the card's source out in one frame", () => {
+    let state = startReveal("", 0, true);
+    state = updateReveal(state, before + card, 0.1, true);
+    let t = 0.1;
+    while (state.shown < before.length && t < 5) state = stepReveal(state, (t += 1 / 60));
+    state = stepReveal(state, (t += 1 / 60));
+    expect(revealedText(state)).toBe(before + card);
+  });
+});
+

@@ -13,16 +13,18 @@ A steady **monthly** deposit grows faster than it looks.
 
 <script>
 const monthly = state(500);
+</script>
+<Slider label="Each month" value={monthly} min={100} max={2000} step={50} />
+
+<script>
 const years = state(10);
 const rows = computed(() => Array.from({ length: years() + 1 }, (_, y) => ({ year: y, saved: monthly() * 12 * y * (1 + 0.02 * y) })));
 </script>
-
+<Slider label="Years" value={years} min={1} max={40} />
 <Tiles>
   <Stat label={`After ${years()} years`} value={rows()[years()].saved} />
   <Stat label="Put in" value={monthly() * 12 * years()} />
 </Tiles>
-<Slider label="Each month" value={monthly} min={100} max={2000} step={50} />
-<Slider label="Years" value={years} min={1} max={40} />
 
 In {years} years it is worth about **{Math.round(rows()[years()].saved)}**.
 
@@ -32,12 +34,15 @@ In {years} years it is worth about **{Math.round(rows()[years()].saved)}**.
   <Button kind="secondary" onPress={() => years.set(10)}>Reset</Button>
 </Row>
 ```
+- The person sees the answer grow while you write it: each part shows once its tag is whole, and a script draws
+  nothing until it closes. So start with a sentence of prose, and keep each `<script>` short, right before the part it
+  drives (its state, a formula), not one long script at the top.
 - The first `#` line is the answer's title. Prose is Markdown. `{expr}` in prose shows a live value (`{years}`, a state,
   shows its value); write `\{` for a brace that is only a brace.
 - A part starts a line with `<` and a capital letter (`<Stat …/>`, `<Row>…</Row>`); a line starting with `{` is a live
   expression (`{years() > 20 && <Text tone="muted">That is long.</Text>}`).
-- `<script>` holds the answer's state and logic, next to the parts it drives: plain code, loops, formulas, functions.
-  Write it before the parts that use it.
+- `<script>` holds state and logic: plain code, loops, formulas, functions. A script may use what an earlier one
+  defined; a part may use what any script before it defined.
 - `const x = state(initial)` at the top of a script is kept by its name: it survives the answer growing, the chat
   reopening and the app restarting. Use it for anything the person sets or reaches. `signal()` may start over.
 - A part's `value` may be a state (`value={monthly}`, no call): the part reads it and sets it.

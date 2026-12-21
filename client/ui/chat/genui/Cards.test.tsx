@@ -228,5 +228,7 @@ describe("an agent's card in a reply", () => {
     expect(builds.filter((b) => !b.partial).map((b) => b.source)).toEqual([more]);
     // Finished: what the person set is the card's own on this device.
     await app.waitUntil(() => app.storage()[`mewla:card-state:${cardId(more)}`] === JSON.stringify({ amount: 70 }), { timeout: 3_000 });
+    // The view drawn for the finished text keeps the card's height until its engine reports: no collapse, no jump.
+    expect(JSON.stringify(app.layout("id:genui-card-view"))).toContain('"height":120');
   }, 30_000);
 });

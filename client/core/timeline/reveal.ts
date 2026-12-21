@@ -7,7 +7,10 @@
  * It never shows what the reply did not say (what shows is always a prefix of the text it was given), it stops only
  * where the Markdown drawn so far will not change shape when the next characters come (safeRevealEnd), and it lets
  * all of a finished reply out within FINISH seconds. Time is the caller's (seconds), so it runs the same in a test.
+ * A card's block (```mewla-ui) is not typed out: the card draws it as it comes, so once its fence line shows, all of
+ * the block that arrived shows with it.
  */
+import { isCardLanguage } from "../genui/card";
 
 /** How much arrived text, in seconds of the reply's own pace, is kept in hand to smooth the computer's bursts. */
 export const TARGET_LAG = 0.45;
@@ -69,6 +72,8 @@ export function updateReveal(state: Reveal, text: string, now: number, streaming
 
 /** Lets out one frame's characters; the state itself when nothing changes. */
 export function stepReveal(state: Reveal, now: number): Reveal {
+  const through = throughCardBlock(state.target, state.shown);
+  if (through > state.shown) return { ...state, shown: through, carry: 0, steppedAt: now };
   const dt = Math.max(0, Math.min(0.25, now - state.steppedAt));
   const backlog = state.target.length - state.shown;
   if (backlog <= 0) return state.steppedAt === now ? state : { ...state, steppedAt: now, carry: 0 };
@@ -84,7 +89,34 @@ export function stepReveal(state: Reveal, now: number): Reveal {
   // Nothing safe to let out yet (what arrived ends inside `**` or a list marker): what is owed is not saved up, or
   // it would come out in one frame once the next words arrive (12-04 desktop: 123 characters at once).
   if (end <= state.shown) return { ...state, carry: Math.min(want, 1), steppedAt: now };
-  return { ...state, shown: end, carry: Math.max(0, want - (end - state.shown)), steppedAt: now };
+  return { ...state, shown: throughCardBlock(state.target, end), carry: Math.max(0, want - (end - state.shown)), steppedAt: now };
+}
+
+const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})\s*([A-Za-z0-9_+-]*)/;
+
+/**
+ * Where showing up to `at` lets out to: past the whole of a card's block when `at` is inside it (from the end of its
+ * fence line on), the end of what arrived of it while it is still open; else `at`.
+ */
+export function throughCardBlock(text: string, at: number): number {
+  let open: { mark: string; card: boolean; body: number } | null = null;
+  let start = 0;
+  while (start < text.length) {
+    const nl = text.indexOf("\n", start);
+    const end = nl < 0 ? text.length : nl;
+    const line = text.slice(start, end);
+    const fence = FENCE_LINE.exec(line);
+    if (!open) {
+      // The fence line counts once it is whole (its language may still be growing).
+      if (fence && nl >= 0) open = { mark: fence[1]!, card: isCardLanguage(fence[2]), body: nl + 1 };
+    } else if (fence && fence[1]![0] === open.mark[0] && fence[1]!.length >= open.mark.length && line.trim() === fence[1]) {
+      if (open.card && at >= open.body && at < end) return end;
+      open = null;
+    }
+    if (start > at && !open) return at;
+    start = end + 1;
+  }
+  return open?.card && at >= open.body && at < text.length ? text.length : at;
 }
 
 /**
