@@ -79,7 +79,8 @@ blocked on a prompt the chat cannot answer opens on the Terminal by itself.
   as •••.
   On Claude, tap a subagent to see its calls. Chat is
   available for Claude, Codex, Grok, Pi and OpenCode. A Codex or Pi reply
-  appears while it is written; a Codex you started yourself in a shell shows
+  appears while it is written, and a Claude reply does too while Interactive
+  cards are on (Labs); a Codex you started yourself in a shell shows
   each reply once it is finished (start it from Mewla for the live text).
 - **Terminal** is the live terminal, for any command. Tap a link to open it in
   the browser, or a file path to preview the file. In light mode, text a
@@ -172,15 +173,22 @@ when the Session starts again. Other agents, and a Codex started with its own
 `developer_instructions` on the command line, are told only in their first
 message.
 
-- The agent writes the card as a short TSX module in a `mewla-ui` block. The
-  computer checks and compiles it, and the phone and the Mac run it natively
-  in the reply, each card in an engine of its own that caps its memory and
-  time. In a browser, a card shows its title: open it in the Mewla app. A
-  browser can't yet give each card a process of its own and a memory cap, so a
-  card that went wrong there could stop the Session's terminal or use the
-  computer's memory; browsers will run cards once they can. A card has no
-  network, no files and nothing else of the app: only its own state and what
-  you press.
+- The agent writes its answer in a `mewla-ui` block: prose, and parts such as
+  sliders, charts, tables, choices and buttons, with short scripts beside the
+  parts they drive. The computer checks and compiles it, and the phone and the
+  Mac draw it natively in the reply, each card in an engine of its own that
+  caps its memory and time. The answer appears part by part while the agent
+  writes it, and what you set on it stays set as the rest arrives.
+- A picture in an answer is found for its words in your connected Onlora
+  library and credited under it. A part the others can't draw (3D, sound) can
+  be plain HTML in a sandboxed web view with no network and no storage; on the
+  Mac it shows a note instead.
+- In a browser, an answer shows its words and its HTML parts; its other parts
+  say to open it in the Mewla app. A browser can't yet give each card a
+  process of its own and a memory cap, so a card that went wrong there could
+  stop the Session's terminal or use the computer's memory; browsers will run
+  cards once they can. A card has no network, no files and nothing else of the
+  app: only its own state and what you press.
 - A press on a card's button reaches the agent as your message, and the card
   shows what you chose. What a card keeps (a slider, a step) is kept on this
   device for the next time it opens.

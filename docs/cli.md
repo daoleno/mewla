@@ -70,7 +70,7 @@ update details: [Install and update](install-daemon.md).
 | `mewla brain executors login <name>` | Sign in to that executor's account |
 | `mewla brain workspace` | Path to Brain's notes |
 | `mewla brain objective show / set "<goal>" / clear` | The goal line under the Brain title |
-| `mewla brain live-text on / off / status` | Show replies while they are written (Brain, and Codex and Pi Sessions) |
+| `mewla brain live-text on / off / status` | Show replies while they are written (Brain, Codex and Pi Sessions, and Claude Sessions while Interactive cards are on) |
 | `mewla ui --help` / `check <file>` / `build <file>` | Interactive cards: whether they're on, the format, and checking a card ([Sessions](sessions.md#interactive-cards-labs)) |
 | `mewla brain work list [-all] [-id <work>]` | Work items; `-id` shows one |
 | `mewla memory search "<phrase>" [--from user] [--since 30d]` | What you said or decided in Brain chat |
