@@ -152,3 +152,44 @@ func TestABrowserGetsAnAnswersProseAndHTMLAndNotItsParts(t *testing.T) {
 		t.Fatalf("%+v", pieces)
 	}
 }
+
+// What agents read is what the compiler takes: every block in the guide builds.
+func TestEveryAnswerInTheGuideBuilds(t *testing.T) {
+	blocks := strings.Split(Guide, "```mewla-ui\n")[1:]
+	if len(blocks) < 4 {
+		t.Fatalf("only %d blocks in the guide", len(blocks))
+	}
+	for _, block := range blocks {
+		source := block[:strings.Index(block, "\n```")+1]
+		if _, err := Build(source); err != nil {
+			t.Errorf("%s\n%v", strings.SplitN(source, "\n", 2)[0], err)
+		}
+	}
+}
+
+// A part's prop it does not take, or a part that does not exist, would do nothing or throw where the person sees it:
+// the answer is refused with its line and what there is instead.
+func TestAnAnswersPartsAreChecked(t *testing.T) {
+	for source, want := range map[string]string{
+		"# A\n<Stat lable=\"Users\" value={3} />\n":             "line 2: <Stat> has no prop `lable` (it would do nothing); it takes label, value",
+		"# A\nText\n<Stats label=\"x\" />\n":                    "line 3: there is no part <Stats>; the parts are Badge, Box, Button",
+		"# A\n<Html height={90} srcdoc=\"x\"><b>x</b></Html>\n": "<Html> has no prop `srcdoc`",
+	} {
+		_, err := Build(source)
+		var problem *Problem
+		if !errors.As(err, &problem) || !strings.Contains(problem.Message, want) {
+			t.Errorf("%q: got %v, want %q", source, err, want)
+		}
+	}
+	for _, ok := range []string{
+		"# A\n<script>\nfunction Pill(props) { return <Badge tone=\"good\">{props.children}</Badge>; }\nconst n = state(1);\n</script>\n<Pill>ok</Pill>\n<Stat label=\"n\" value={n() < 3 ? 1 : 2} class=\"p-2\" />\nUse `<Foo>` in prose.\n",
+		"# A\n<Html height={90}><Canvas id=\"c\"></Canvas><script>const a = 1 <B; </script></Html>\n",
+	} {
+		if _, err := Build(ok); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	if _, err := BuildPartial("# A\n<Stat lable=\"x\" value={3} />\n"); err != nil {
+		t.Errorf("a version while it streams is not checked: %v", err)
+	}
+}

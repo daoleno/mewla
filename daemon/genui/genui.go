@@ -166,6 +166,11 @@ func build(source string, partial bool) (Card, error) {
 		if title == "" {
 			title = answerTitle(source)
 		}
+		if !partial {
+			if err := checkAnswerParts(source); err != nil {
+				return Card{}, err
+			}
+		}
 		var err error
 		if module, lines, err = answerModule(source, partial); err != nil {
 			return Card{}, err
@@ -344,7 +349,7 @@ func SetEnabled(stateDir string, on bool) error {
 }
 
 // ProtocolLine is what an agent's instructions say of cards while the switch is on.
-const ProtocolLine = "UI cards: when the person would rather use than read (a calculator, a choice, a chart, a small diagram), show a card in your reply (mewla ui --help)."
+const ProtocolLine = "UI cards: when the person would rather use than read (a calculator, a choice, a chart, a plan to adjust), write that part of your reply as a mewla-ui answer, prose and parts together (mewla ui --help)."
 
 var (
 	cardBlock   = regexp.MustCompile("```" + Language + "[^\\S\\n]*\\n([\\s\\S]*?)(?:\\n```|$)")

@@ -60,7 +60,7 @@ func runUI(args []string, stdout, stderr io.Writer) error {
 	}
 	title := card.Title
 	if title == "" {
-		title = "(no title: start the module with a // comment naming the card)"
+		title = "(no title: start an answer with a # heading, a module with a // comment)"
 	}
 	fmt.Fprintf(stdout, "ok: %s, %d KB bundle; put it in your reply in a ```%s block\n", title, (len(card.Bundle)+1023)>>10, genui.Language)
 	return nil
