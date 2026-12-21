@@ -45,7 +45,8 @@ In {years} years it is worth about **{Math.round(rows()[years()].saved)}**.
   defined; a part may use what any script before it defined.
 - `const x = state(initial)` at the top of a script is kept by its name: it survives the answer growing, the chat
   reopening and the app restarting. Use it for anything the person sets or reaches. `signal()` may start over.
-- A part's `value` may be a state (`value={monthly}`, no call): the part reads it and sets it.
+- A part's `value` may be a state (`value={monthly}`, no call): the part reads it and sets it. Otherwise give it
+  `value={x()}` and `onChange={(e) => …e.value…}`.
 - Nothing needs importing. The answer reaches nothing outside itself: no network, no files. Do the work in your turn and
   put the data in the answer; pictures come from `<Image query>`. At most 32 KB.
 - Check it before you send it: save the block's content to a file and run `mewla ui check FILE`.
@@ -114,7 +115,7 @@ const day = () => picked() ?? shown();
   cx.fillStyle = "#1d2433"; cx.beginPath(); cx.arc(x, y, r, 0, 2 * Math.PI); cx.fill();
   cx.fillStyle = "#f2e9c9"; cx.beginPath(); cx.ellipse(x, y, Math.abs(k) * r, r, 0, 0, 2 * Math.PI); cx.fill();
 }} />
-<Slider label="Day" value={day()} min={0} max={29.5} step={0.5} onChange={(v) => picked.set(v)} />
+<Slider label="Day" value={day()} min={0} max={29.5} step={0.5} onChange={(e) => picked.set(e.value)} />
 The moon is {Math.round(day())} days into its cycle.
 ```
 

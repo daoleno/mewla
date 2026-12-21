@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The daemon the iOS UI test pairs with (client/ios/UITests/CardFlowUITests.swift): an isolated `mewla serve` on
 # loopback with cards on (Labs), a stub Claude (client/ios/UITests/stub-agent.c) and one Session, "Cards", whose
-# reply is the guide's first card (daemon/genui/guide.md, "Calculator with a live chart"). The stub answers every
+# reply is a module card (client/ios/Tests/GenuiCardFixture.card, the guide's calculator before answers). The stub answers every
 # message it is sent with "Got it: <its first line>", so a press on the card shows the agent going on.
 #
 #   client/scripts/ios-ui-rig.sh up MEWLA DIR PORT [ADDRESS]   start it; prints the pairing link (also DIR/pair-link)
@@ -30,10 +30,10 @@ case "${1:-}" in
     reply="$dir/home/stub-reply.md"
     {
       printf 'Here is how $10,000 grows. Move the rate and the years:\n\n```mewla-ui\n'
-      awk '/^1\. Calculator/{f=1;next} f&&/^```mewla-ui/{g=1;next} g&&/^```/{exit} g{print}' "$root/daemon/genui/guide.md"
+      cat "$root/client/ios/Tests/GenuiCardFixture.card"
       printf '```\n\nPick the plan you like.\n'
     } > "$reply"
-    grep -q 'Use this plan' "$reply" || { echo "ios-ui-rig: the guide's first card has no \"Use this plan\"" >&2; exit 1; }
+    grep -q 'Use this plan' "$reply" || { echo "ios-ui-rig: the card has no \"Use this plan\"" >&2; exit 1; }
     run() { env -i HOME="$dir/home" PATH="$dir/bin:/usr/bin:/bin:/usr/sbin:/sbin" TERM=xterm-256color "$@"; }
     (
       cd "$dir/home"

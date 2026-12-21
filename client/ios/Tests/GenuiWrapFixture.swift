@@ -143,7 +143,8 @@ function __mBind(props, key = "value") {
 		set: (next) => {
 			const target = props[key];
 			if (typeof target === "function" && typeof target.set === "function") target.set(next);
-			props.onChange?.(next);
+			// As NSH's own controls say it (`e.value`): a module card's `onChange={(e) => x.set(e.value)}` keeps working.
+			props.onChange?.({ value: next });
 		}
 	};
 }
