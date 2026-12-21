@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Writes client/ios/Tests/GenuiCardFixture.swift: a module card (client/ui/fixture/cardCompound.tsx, the guide's
+# Writes client/ios/Tests/GenuiCardFixture.swift: a module card (client/ios/Tests/GenuiCardFixture.card, the guide's
 # calculator before answers) and its bundle as this checkout's compiler builds it (`mewla ui build`), for GenuiCardTests; and
 # GenuiWrapFixture.swift, the wrapping tiles (client/ui/fixture/cardWrap.tsx). Run it after a change to either card,
 # the card shell (daemon/genui/shell.tsx, setup.js) or the compiler.
@@ -7,7 +7,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-cp "$root/client/ui/fixture/cardCompound.tsx" "$work/card.tsx"
+cp "$root/client/ios/Tests/GenuiCardFixture.card" "$work/card.tsx"
 cp "$root/client/ui/fixture/cardWrap.tsx" "$work/wrap.tsx"
 (cd "$root/daemon" && go build -o "$work/mewla" ./cmd/mewla)
 "$work/mewla" ui build "$work/card.tsx" > "$work/bundle.js"
@@ -26,5 +26,5 @@ fixture() {
   } > "$root/client/ios/Tests/$1.swift"
   echo "wrote client/ios/Tests/$1.swift ($(wc -c < "$work/$3") bytes of bundle)"
 }
-fixture GenuiCardFixture card.tsx bundle.js client/ui/fixture/cardCompound.tsx
+fixture GenuiCardFixture card.tsx bundle.js client/ios/Tests/GenuiCardFixture.card
 fixture GenuiWrapFixture wrap.tsx wrap.js client/ui/fixture/cardWrap.tsx
