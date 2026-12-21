@@ -39,7 +39,7 @@ func TestBuildLinksACardToItsFrame(t *testing.T) {
 		"__mewla_rt.setup(",                          // the theme first
 		"const { send, state: kept } = __mewlaCard;", // mewla/card is the frame's object
 		"function Card(",                             // the default export, now a plain function…
-		"__mewlaMount(Card);",                        // …mounted by the frame
+		"__mewlaMount(Card, false);",                 // …mounted by the frame
 		`from "nsh/base/plot"`,
 		"_$mewla_element", // the frame's helpers under names of their own
 	} {

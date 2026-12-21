@@ -1,0 +1,137 @@
+package genui
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+// An answer as an agent writes one: prose, a script by its control, markup, an expression line.
+const goodAnswer = "## Savings plan\n" +
+	"A steady **monthly** deposit grows faster than it looks.\n\n" +
+	"<script>\n" +
+	"const monthly = state(500);\n" +
+	"const years = state(10);\n" +
+	"const rows = computed(() => Array.from({ length: years() + 1 }, (_, y) => ({ y, v: monthly() * 12 * y * (1 + 0.04 * y / 2) })));\n" +
+	"</script>\n" +
+	"<Tiles>\n" +
+	"  <Stat label=\"Saved\" value={rows()[years()].v} />\n" +
+	"  <Stat label=\"Per month\" value={monthly()} />\n" +
+	"</Tiles>\n" +
+	"<Slider label=\"Monthly\" value={monthly} min={100} max={2000} step={50} />\n" +
+	"In {years} years you put in **${monthly() * 12 * years()}** and it is worth about {Math.round(rows()[years()].v)}.\n" +
+	"<Chart data={rows()} x=\"y\" y=\"v\" kind=\"area\" pick />\n" +
+	"{years() > 20 && <Text tone=\"muted\">That's a long time; check the rate.</Text>}\n" +
+	"<Row>\n" +
+	"  <Button send=\"Use this plan\" context={{ monthly: monthly(), years: years() }}>Use this plan</Button>\n" +
+	"  <Button kind=\"secondary\" onPress={() => years.set(10)}>Reset</Button>\n" +
+	"</Row>\n" +
+	"<Each of={[1, 2, 3]}>{(n) => <Text>{`Tier ${n()} isn't {braced}`}</Text>}</Each>\n" +
+	"<Html height={120}><div id=\"x\" style=\"color: red\">{not an expression}</div><script>document.getElementById('x').textContent = 'hi';</script></Html>\n"
+
+func TestAnAnswerBuildsWithItsPartsAndProse(t *testing.T) {
+	card, err := Build(goodAnswer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if card.Title != "Savings plan" {
+		t.Fatalf("title %q", card.Title)
+	}
+	for _, want := range []string{"__mewlaMount(Card, true);", "__mText(", `state("monthly", 500)`, `state("years", 10)`, "{not an expression}"} {
+		if !strings.Contains(card.Bundle, want) {
+			t.Errorf("bundle lacks %q", want)
+		}
+	}
+	module, err := Build("import { Text } from \"nsh\";\nexport default () => <Text>Hi</Text>;\n")
+	if err != nil || !strings.Contains(module.Bundle, "__mewlaMount(__mewla_default, false);") {
+		t.Fatalf("a module is still a module: %v", err)
+	}
+}
+
+// Every moment of an answer being written builds: what is not whole yet is left out or closed.
+func TestEveryPrefixOfAnAnswerBuildsWhileItStreams(t *testing.T) {
+	shown := map[string]bool{}
+	for n := 1; n <= len(goodAnswer); n += 3 {
+		card, err := BuildPartial(goodAnswer[:n])
+		if err != nil {
+			t.Fatalf("at %d (%q): %v", n, goodAnswer[max(0, n-40):n], err)
+		}
+		shown[card.Digest] = true
+	}
+	if len(shown) < 10 {
+		t.Fatalf("only %d versions while it streamed", len(shown))
+	}
+	if _, err := BuildPartial("import { Text } from \"nsh\";\nexport default () => <Te"); err == nil {
+		t.Fatal("a module was built before it was whole")
+	}
+}
+
+func TestPartialMarkupIsClosedWhereTheSourceStops(t *testing.T) {
+	cases := map[string]string{
+		"<Panel>\n  <Text>Hello wor":                  "<Panel>\n  <Text>Hello wor</Text></Panel>",
+		"<Panel>\n  <Text>Hi</Text>\n  <Stat label=\"A": "<Panel>\n  <Text>Hi</Text>\n  </Panel>",
+		"<Panel>\n  <Each of={xs}>{(x) => <Text>":       "<Panel>\n  </Panel>",
+		"<Row><Button onPress={() => go(":              "<Row></Row>",
+		"<Html height={100}><div>half":                 "",
+	}
+	for src, want := range cases {
+		parts, err := answerParts(src, true)
+		if err != nil {
+			t.Fatalf("%q: %v", src, err)
+		}
+		got := ""
+		for _, p := range parts {
+			if p.kind == partMarkup {
+				got = p.text
+			}
+		}
+		if got != want {
+			t.Errorf("%q closed as %q, want %q", src, got, want)
+		}
+	}
+}
+
+func TestAFinishedAnswerWithSomethingOpenIsRefused(t *testing.T) {
+	for src, want := range map[string]string{
+		"Hi\n<script>\nconst a = 1;\n":  "line 2: this <script> is never closed",
+		"Hi\n\n<Panel>\n<Text>Hi</Text>": "line 3: this <Panel> is never closed",
+		"Costs {price":                   "a { in the text is never closed",
+	} {
+		_, err := Build(src)
+		var problem *Problem
+		if !errors.As(err, &problem) || !strings.Contains(problem.Message, want) {
+			t.Errorf("%q: %v, want %q", src, err, want)
+		}
+	}
+}
+
+func TestAnAnswersCompileErrorNamesItsOwnLines(t *testing.T) {
+	_, err := Build("# Broken\nSome words.\n\n<script>\nconst a = ;\n</script>\n<Text>{a}</Text>\n")
+	var failed *CompileError
+	if !errors.As(err, &failed) {
+		t.Fatalf("%v", err)
+	}
+	if !strings.Contains(failed.Message, "line 5:") || strings.Contains(failed.Message, "Card.tsx") {
+		t.Fatalf("not by the answer's lines:\n%s", failed.Message)
+	}
+}
+
+func TestStateIsKeyedByItsNameAtTheTopOnly(t *testing.T) {
+	got := keyState("const a = state(1);\nconst s = state(\"Ada\");\nlet b: number = signal(2);\nconst c = state(\"own\", 3);\nfunction f() { const d = state(4); }\nconst e = state<string[]>([]);\n")
+	for _, want := range []string{`state("a", 1)`, `state("s", "Ada")`, `state("b", 2)`, `state("own", 3)`, `const d = state(4)`, `state<string[]>("e", [])`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("lacks %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestProseKeepsCodeSpansAndEscapedBraces(t *testing.T) {
+	got, err := proseTemplate("Use `{a}` and \\{b\\} for ${x}: {n()} `back`", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "`Use \\`{a}\\` and {b} for $${__mText(x)}: ${__mText(n())} \\`back\\``"
+	if got != want {
+		t.Fatalf("%s\nwant %s", got, want)
+	}
+}

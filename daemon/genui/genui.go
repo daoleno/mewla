@@ -6,6 +6,7 @@ package genui
 
 import (
 	"crypto/sha256"
+	"errors"
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -31,6 +33,32 @@ var allowedImports = map[string]bool{
 	"nsh/base/plot": true,
 	"mewla/card":    true,
 	"nsh:rt":        true,
+}
+
+// cardParts are what mewla/card gives (shell.tsx `__mewlaCard`); those starting `__` are the answer format's own.
+var cardParts = []string{
+	"send", "state", "answered", "Action", "Button", "Slider", "Box", "Row", "Stack", "Panel", "Tiles", "Divider", "Badge",
+	"Text", "Heading", "Stat", "Progress", "Chart", "Table", "Steps", "Diff", "Image", "Gallery", "Choice", "Toggle", "Field",
+	"Html", "__Answer", "__Prose", "__mText",
+}
+
+func isCardPart(name string) bool {
+	for _, p := range cardParts {
+		if p == name {
+			return true
+		}
+	}
+	return false
+}
+
+func publicCardParts() []string {
+	var out []string
+	for _, p := range cardParts {
+		if !strings.HasPrefix(p, "__") {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // Names of `nsh` a card has no use for and may not import: what reaches the app around it, the network, files,
@@ -107,29 +135,56 @@ func Title(source string) string {
 	return title
 }
 
-// Build checks and compiles a card's module into the bundle the app runs. A card it refuses comes back as a
-// *Problem or a *CompileError, whose text the agent can act on.
-func Build(source string) (Card, error) {
+// Build checks and compiles a card's source into the bundle the app runs: a TSX module, or an answer (answer.go). A
+// card it refuses comes back as a *Problem or a *CompileError, whose text the agent can act on.
+func Build(source string) (Card, error) { return build(source, false) }
+
+// BuildPartial builds the part of a card that has come while its agent still writes it: markup still open is closed,
+// an unfinished script, tag or expression is left out (answer.go). Its digest is the code's: a version that adds
+// nothing shown is the same card.
+func BuildPartial(source string) (Card, error) { return build(source, true) }
+
+func build(source string, partial bool) (Card, error) {
 	source = strings.TrimSpace(source)
-	sum := sha256.Sum256([]byte(source))
-	digest := hex.EncodeToString(sum[:16])
-	builtMu.Lock()
-	if card, ok := built[digest]; ok {
-		builtMu.Unlock()
-		return card, nil
-	}
-	builtMu.Unlock()
 	if source == "" {
-		return Card{}, &Problem{"the card is empty: write a TSX module whose default export is the card's component"}
+		return Card{}, &Problem{"the card is empty: write what the person sees (guide: mewla ui --help)"}
 	}
 	if len(source) > MaxSource {
 		return Card{}, &Problem{fmt.Sprintf("the card is %d KB; a card may be %d KB at most", len(source)>>10, MaxSource>>10)}
 	}
-	code, err := compileModule("Card.tsx", source)
+	title := Title(source)
+	module, lines := source, []int(nil)
+	answer := isAnswer(source)
+	if answer {
+		if title == "" {
+			title = answerTitle(source)
+		}
+		var err error
+		if module, lines, err = answerModule(source, partial); err != nil {
+			return Card{}, err
+		}
+	} else if partial {
+		// A module is compiled whole: until its block closes, the card shows its title.
+		return Card{}, &Problem{"a module is built once it is whole"}
+	}
+	sum := sha256.Sum256([]byte(module))
+	digest := hex.EncodeToString(sum[:16])
+	builtMu.Lock()
+	if card, ok := built[digest]; ok {
+		builtMu.Unlock()
+		card.Title = title
+		return card, nil
+	}
+	builtMu.Unlock()
+	code, err := compileModule("Card.tsx", module)
 	if err != nil {
+		var failed *CompileError
+		if answer && errors.As(err, &failed) {
+			return Card{}, &CompileError{Message: answerError(failed.Message, lines)}
+		}
 		return Card{}, err
 	}
-	code, err = link(code)
+	code, err = link(code, answer)
 	if err != nil {
 		return Card{}, err
 	}
@@ -137,7 +192,7 @@ func Build(source string) (Card, error) {
 	if err != nil {
 		return Card{}, err
 	}
-	card := Card{Bundle: setupJS + frame + "\n" + code, Digest: digest, Title: Title(source)}
+	card := Card{Bundle: setupJS + frame + "\n" + code, Digest: digest, Title: title}
 	builtMu.Lock()
 	if len(built) > 256 {
 		built = map[string]Card{}
@@ -149,7 +204,7 @@ func Build(source string) (Card, error) {
 
 // link checks a compiled card's imports and exports and joins it to the frame: `mewla/card` is the frame's object,
 // and the default export is mounted.
-func link(code string) (string, error) {
+func link(code string, answer bool) (string, error) {
 	if m := bareImport.FindStringSubmatch(code); m != nil {
 		return "", &Problem{fmt.Sprintf("the card imports %q: a card may import only nsh, nsh/base, nsh/base/plot and mewla/card", m[1])}
 	}
@@ -192,8 +247,8 @@ func link(code string) (string, error) {
 			}
 			name, alias, aliased := strings.Cut(spec, " as ")
 			name = strings.TrimSpace(name)
-			if name != "send" && name != "state" && name != "answered" && name != "Action" && name != "Slider" {
-				failure = &Problem{fmt.Sprintf("mewla/card has no %q: it gives send, state, answered, Action and Slider", name)}
+			if !isCardPart(name) {
+				failure = &Problem{fmt.Sprintf("mewla/card has no %q: it gives %s", name, strings.Join(publicCardParts(), ", "))}
 				return line
 			}
 			if aliased {
@@ -225,7 +280,7 @@ func link(code string) (string, error) {
 	}
 	code = namedExport.ReplaceAllString(code, "$1 ")
 	code = exportList.ReplaceAllString(code, "")
-	return code + ";\n__mewlaMount(" + mounted + ");\n", nil
+	return code + ";\n__mewlaMount(" + mounted + ", " + strconv.FormatBool(answer) + ");\n", nil
 }
 
 // importedNames are the bindings an import clause takes from its module ("{ a, b as c }" names a and b).
