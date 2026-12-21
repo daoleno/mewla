@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { expoTokenService, paired, phoneHost } from "../testing/fixtures";
+import { expoTokenService, paired, pairedTwo, phoneHost } from "../testing/fixtures";
 
 // Phones and apps (owner 12-20; 12-21 redesign, "这个编辑功能咋能做的如此粗糙": five grey lines, four black pills and a
 // "Show apart" opened inside the row). The list is one row a device; a device is a page of its own: one fact a row,
@@ -117,4 +117,37 @@ describe("Phones and apps, on a phone", () => {
     await app.waitFor("id:device-web-1");
     expect(app.shows("id:device-revoked")).toBe(false);
   }, 40_000);
+
+  // One current computer (AGENTS.md): another computer in use never shows this one's devices, nor its revoke's Undo.
+  test("another computer in use shows its own devices only; the last computer's Undo does not follow", async () => {
+    const LAB = "http://127.0.0.1:2";
+    const app = await open(APP, {
+      platform: "android", storage: pairedTwo, host: phoneHost({ brain: {} }),
+      network: {
+        ...expoTokenService,
+        [`GET ${BASE}/devices`]: () => json({ devices: state.devices, removed: [] }),
+        [`DELETE ${BASE}/devices`]: () => json({ ok: true }),
+        [`GET ${LAB}/devices`]: () => json({ devices: [{ id: "lab-tablet", name: "Lab tablet", added_at: hoursAgo(40), last_seen_at: hoursAgo(3), app_platform: "android" }], removed: [] }),
+      } as never,
+    });
+    state.devices = [IPHONE, WEB];
+    await app.waitFor("id:home-cat", { timeout: 10_000 });
+    await app.press("id:home-cat");
+    await app.waitFor("id:device-web-1", { timeout: 10_000 });
+    await app.press("id:device-web-1");
+    await app.waitFor("id:device-page");
+    app.onDialog((dialog) => (dialog.title === "Revoke access for Mewla Web?" ? "Revoke" : null));
+    state.devices = [IPHONE];
+    await app.press("id:device-revoke");
+    await app.waitFor("id:device-revoked");
+    // Lab becomes the computer in use (its page's Use), while Desk's Undo still stands.
+    await app.press("id:computer-s2");
+    await app.press("id:computer-detail-switch");
+    await app.waitFor("id:home-cat", { timeout: 10_000 });
+    await app.press("id:home-cat");
+    await app.waitFor("id:device-lab-tablet", { timeout: 15_000 });
+    expect(app.shows("id:device-iphone")).toBe(false);
+    expect(app.shows("id:device-revoked")).toBe(false);
+    state.devices = [IPHONE, WEB];
+  }, 60_000);
 });

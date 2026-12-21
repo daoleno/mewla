@@ -8,8 +8,9 @@ import { connection, current } from "../session";
 
 /**
  * The current computer's phones and apps (owner 12-17; 12-21 redesign): one list the computer page shows and each
- * device's own page reads. Read while the computer page shows it and its connection is up; another computer's list is
- * never shown for this one (a switch clears it, and a revoke's Undo goes with it).
+ * device's own page reads. Read while the computer page shows it and its connection is up. What was read is that
+ * computer's only: another computer in use shows none of it (it is cleared at the switch, wherever the person is), and
+ * a revoke's Undo is offered only on the computer it was made on. A dropped connection keeps the list as it was.
  */
 const listed = signal<PairedDevice[]>([]);
 const ownId = signal("");
@@ -21,16 +22,20 @@ export const devicesFailed = signal("");
 
 /** A revoke the person just made, still undoable for a moment (the computer holds the device two minutes). */
 export const UNDO_MS = 15_000;
-export const revoked = signal<{ ids: string[]; name: string } | null>(null);
+const revokedOn = signal<{ ids: string[]; name: string; serverId: string } | null>(null);
+/** The revoke still undoable on the computer in use, else null. */
+export const revoked = (): { ids: string[]; name: string } | null => {
+  const last = revokedOn();
+  return last && last.serverId === current()?.id ? last : null;
+};
 let revokedTimer: ReturnType<typeof setTimeout> | null = null;
 
-export const deviceRows = (): DeviceRow[] => phonesAndBrowsers(listed(), ownId(), new Date());
-export const removedRows = (): RemovedRow[] => removedList();
-/** The device a page shows, by its row's id; null once it is gone (revoked, another computer). */
-export const deviceById = (id: string): DeviceRow | null => deviceRows().find((row) => row.id === id) ?? null;
 /** Whether the list was read for the computer in use (a device missing from it is gone, not unread). */
 export const devicesRead = (): boolean => Boolean(readFor()) && readFor() === current()?.id;
-
+export const deviceRows = (): DeviceRow[] => (devicesRead() ? phonesAndBrowsers(listed(), ownId(), new Date()) : []);
+export const removedRows = (): RemovedRow[] => (devicesRead() ? removedList() : []);
+/** The device a page shows, by its row's id; null once it is gone (revoked, another computer). */
+export const deviceById = (id: string): DeviceRow | null => deviceRows().find((row) => row.id === id) ?? null;
 function read(server: StoredServer): Promise<void> {
   return Promise.all([listPairedDevices(server), getOrCreateLocalDeviceIdentity()])
     .then(([list, identity]) => {
@@ -49,17 +54,23 @@ export function readDevices(): void {
   if (server && untracked(connection) === "connected") void read(server);
 }
 
+/** Another computer's list is not this one's: what was read, a revoke's Undo and a failure go. */
+function forgetList(): void {
+  forgetUndo();
+  devicesFailed.set("");
+  listed.set([]);
+  removedList.set([]);
+  readFor.set("");
+}
+
 /** Keeps the list for the computer in use while the caller is shown (its effect: the computer page's). */
 export function followDevices(): void {
-  let shownFor = "";
   effect(() => {
     const server = current();
-    if (!server || connection() !== "connected") return untracked(() => (listed.set([]), removedList.set([]), readFor.set("")));
+    const up = connection() === "connected";
     untracked(() => {
-      // Another computer's list is not this one's: a revoke's Undo and a failure go with it.
-      if (shownFor && shownFor !== server.id) (forgetUndo(), devicesFailed.set(""), listed.set([]), removedList.set([]), readFor.set(""));
-      shownFor = server.id;
-      void read(server);
+      if (readFor() && readFor() !== server?.id) forgetList();
+      if (server && up) void read(server);
     });
   });
 }
@@ -79,7 +90,7 @@ async function onServer(work: (server: StoredServer) => Promise<boolean>, becaus
 function forgetUndo(): void {
   if (revokedTimer) clearTimeout(revokedTimer);
   revokedTimer = null;
-  revoked.set(null);
+  revokedOn.set(null);
 }
 
 /** Rename: the platform's own text field in an alert, the name selected; every pairing of the device takes it. */
@@ -107,7 +118,7 @@ export async function revokeDeviceRow(row: DeviceRow): Promise<boolean> {
   forgetUndo();
   const done = await onServer(async (server) => (await Promise.all(row.ids.map((id) => revokeDevice(server, id)))).every(Boolean), "Couldn't revoke it");
   if (!done) return false;
-  revoked.set({ ids: row.ids, name: row.name });
+  revokedOn.set({ ids: row.ids, name: row.name, serverId: untracked(current)?.id ?? "" });
   revokedTimer = setTimeout(forgetUndo, UNDO_MS);
   return true;
 }
@@ -115,7 +126,7 @@ export async function revokeDeviceRow(row: DeviceRow): Promise<boolean> {
 /** Undo of the revoke: the computer trusts those pairings again, with their keys. */
 export async function undoRevoke(): Promise<void> {
   const last = untracked(revoked);
-  if (!last) return;
+  if (!last) return forgetUndo();
   forgetUndo();
   await onServer(async (server) => (await Promise.all(last.ids.map((id) => restoreDevice(server, id)))).every(Boolean), "Couldn't undo it");
 }
