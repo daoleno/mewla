@@ -2,6 +2,7 @@ package genui
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -191,5 +192,42 @@ func TestAnAnswersPartsAreChecked(t *testing.T) {
 	}
 	if _, err := BuildPartial("# A\n<Stat lable=\"x\" value={3} />\n"); err != nil {
 		t.Errorf("a version while it streams is not checked: %v", err)
+	}
+}
+
+var topLevelName = regexp.MustCompile(`(?m)^(?:async )?(?:function\*? |class |(?:const|let|var) )([A-Za-z_$][\w$]*)`)
+var topLevelDestructure = regexp.MustCompile(`(?m)^(?:const|let|var) \{([^}]*)\}`)
+
+// The phone runs the shell and the answer as one script: a name the answer takes from mewla/card must not also be one of
+// the shell's top-level names. On the lane phone (12-21) Codex's card put a value in its prose ({usd(…)}), the answer
+// took __mText while the shell declared function __mText, and the card stopped ("invalid redefinition of global
+// identifier") although `mewla ui check` and the headless tests passed.
+func TestAnAnswersBundleDeclaresEachTopLevelNameOnce(t *testing.T) {
+	card, err := Build("# Twice\n<script>\nconst n = state(2);\n</script>\nTwice is **{n() * 2}**.\n<Slider label=\"N\" value={n} min={0} max={9} />\n<Button send=\"Done\">Done</Button>\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(card.Bundle, "__mText") {
+		t.Fatal("the answer's prose value does not use __mText: the test no longer covers it")
+	}
+	seen := map[string]int{}
+	for _, m := range topLevelName.FindAllStringSubmatch(card.Bundle, -1) {
+		seen[m[1]]++
+	}
+	for _, m := range topLevelDestructure.FindAllStringSubmatch(card.Bundle, -1) {
+		for _, part := range strings.Split(m[1], ",") {
+			name := strings.TrimSpace(part)
+			if i := strings.LastIndex(name, ":"); i >= 0 {
+				name = strings.TrimSpace(name[i+1:])
+			}
+			if name != "" {
+				seen[name]++
+			}
+		}
+	}
+	for name, n := range seen {
+		if n > 1 {
+			t.Errorf("the bundle declares %s %d times at the top level: the card would not run", name, n)
+		}
 	}
 }

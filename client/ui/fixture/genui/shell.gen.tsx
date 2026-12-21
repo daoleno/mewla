@@ -94,7 +94,7 @@ function __mSend(label: string, context?: Record<string, unknown>) {
 }
 
 /** Whatever a value is, as text in prose: a signal read, a number rounded for reading. */
-function __mText(value: unknown): string {
+function __mTextOf(value: unknown): string {
   const v = typeof value === "function" ? (value as () => unknown)() : value;
   if (v === null || v === undefined) return "";
   if (typeof v === "number") return Number.isFinite(v) ? __mNumber(v) : String(v);
@@ -463,7 +463,7 @@ function __MSlide(props: __MProps) {
 /** A slider with its name and value above it. `value` may be a state: it is read and set. */
 function __MSliderPart(props: __MProps) {
   const v = __mBind<number>(props);
-  const shown = () => (props.format ? String(props.format(v.get())) : __mText(v.get()));
+  const shown = () => (props.format ? String(props.format(v.get())) : __mTextOf(v.get()));
   return (
     <__MView class={__mCls("gap-1", props)} style={props.style}>
       <If when={props.label}>
@@ -616,7 +616,9 @@ const __mewlaCard = {
   Html: __MHtml,
   __Answer: __MAnswerRoot,
   __Prose: __MProse,
-  __mText,
+  // An answer's live value in its prose. Only a key here: an answer's `const { …, __mText } = __mewlaCard` runs in the
+  // same script as this shell, so a top-level __mText here would be a redefined global (the card would not run).
+  __mText: __mTextOf,
 };
 
 function __MewlaRoot(props: { card: (props: object) => never; answer: boolean }) {
