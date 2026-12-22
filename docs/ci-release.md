@@ -103,7 +103,7 @@ GitHub suppresses recursive workflow triggers for pushes made with `GITHUB_TOKEN
 4. A write-scoped job then writes the notes from the commits since the previous tag, creates the draft, uploads every asset (a stable tag's thirteen: the eight and Mewla for Mac's five, which it checks are there first), verifies the exact set, and makes it public: a stable tag as Latest, a beta tag as a prerelease. A rerun after publication passes only if the release already carries the same `SHA256SUMS`, and never replaces public bytes.
 5. `released` checks the [definition](#released). Then `ios-testflight` dispatches `ios-release.yml` at the tag (`app_identity=preview`, `destination=testflight`, the build number `release_identity.py` derives). That workflow uploads the Preview to TestFlight and submits it for beta review. It then expires the older Preview builds still waiting for beta review, so only the newest one waits ([iOS CI](ios-ci-release.md#signed-release-and-testflight)). A bare tag push no longer starts `ios-release.yml`. For a stable tag `play-testing` dispatches `android-play.yml` the same way ([Google Play](#google-play)).
 
-A red job publishes nothing: no draft, no assets, and `report` opens or comments on "Release blocked: vX.Y.Z". Fix the cause and **Re-run failed jobs**; GitHub reruns the failed jobs and every job that depends on them, so `release-ready`, publish and the iPhone dispatch follow. A flaky emulator in `android-launch` is the expected reason for such a rerun.
+A red job publishes nothing: no draft, no assets, and `report` opens or comments on "Release blocked: vX.Y.Z". Fix the cause and **Re-run failed jobs**; GitHub reruns the failed jobs and every job that depends on them, so `release-ready`, publish and the iPhone dispatch follow. A flaky emulator in `android-launch` is the expected reason for such a rerun. A job GitHub gave no machine is [rerun by itself](#a-job-that-got-no-machine).
 
 Until v0.4.4 the desktop archives were public a few minutes before the APK, the release could be held as a prerelease (`MEWLA_RELEASE_HOLD`) while a Worker replayed the real APK on an emulator, and Brain promoted it by hand before dispatching TestFlight. The replay's upgrade from the previous release became `android-upgrade` in v0.4.5, and on 11-16 moved off the release path to [`upgrade.yml`](../.github/workflows/upgrade.yml) on main's schedule. The replay's other two checks are gone from releases:
 
@@ -111,6 +111,20 @@ Until v0.4.4 the desktop archives were public a few minutes before the APK, the 
 - **Opening on the owner's dev daemon** needed the owner's machine, which a release must not depend on.
 
 `client.yml`'s upgrade gate (Preview to Preview) remains a manual check for the client; releases do not wait for it. Nor does a release wait for any proof after it: there is no post-publish Linux, Windows, Mac or Android pass by hand. What CI cannot check yet is listed in the report of the change (Brain worklog `mewla-fast-release-1116`).
+
+## A job that got no machine
+
+GitHub sometimes gives a job no runner and cancels it after 15 min: "The job was not acquired by Runner of type hosted even after multiple attempts". On 2026-12-21/22 every cancelled Mac job here was this, on `macos-26`, `macos-latest` and `xcode-27` alike, with at most three of our Mac jobs running at once (the account's limit is [five](https://docs.github.com/en/actions/reference/limits)), so fewer jobs would not cure it.
+
+`rerun-unacquired.yml` watches every workflow with a Mac job. When a run ends red, [`scripts/rerun-unacquired.py`](../scripts/rerun-unacquired.py) asks GitHub for **Re-run failed jobs**, waits for that attempt and looks again, if every red job of the run is one of:
+
+- a job that got no machine (no runner, no step, that annotation);
+- a job that only waited for such a job's artifact ("… ended without … (completed cancelled)");
+- the release's gate, `Every check passed`.
+
+Such a job ran nothing, and in a release everything that publishes or uploads comes after it, so nothing goes out twice. The run is left alone when any job failed for itself or was cancelled by a person or a newer push, and when a newer run has taken its place (a newer push on the branch, a newer release run, a newer iPhone release of the same app). It stops after six attempts of the run; then the watching run fails and names it. A release still reports each blocked attempt in its "Release blocked" issue, which closes when a later attempt publishes.
+
+To ask what it would do with a run, sending nothing: `gh workflow run rerun-unacquired.yml -f run_id=<id>`, or `GH_TOKEN=… python3 scripts/rerun-unacquired.py --run <id> --dry-run [--attempt N]`.
 
 ## Repository secrets (names only)
 

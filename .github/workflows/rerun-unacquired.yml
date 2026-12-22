@@ -1,0 +1,79 @@
+name: Rerun jobs that got no machine
+
+# GitHub sometimes gives a job no runner and cancels it after 15 min ("The job was not acquired by Runner of type
+# hosted"); on 2026-12-22 that was one Mac job in three. When a run of a workflow with a Mac job ends red,
+# scripts/rerun-unacquired.py reruns its failed jobs if that is all that happened, waits, and looks again, up to six
+# attempts; then this run fails. docs/ci-release.md#a-job-that-got-no-machine.
+#
+# A dispatch looks at one run by id; it only says what it would do unless dry_run is off.
+
+on:
+  workflow_run:
+    # Every workflow with a Mac job (scripts/tests/test_rerun_unacquired.py keeps this list).
+    workflows:
+      - "CI"
+      - "Client (NSH)"
+      - "Mac Screen on a real Mac"
+      - "Mac agent window"
+      - "Mewla for Mac"
+      - "Mewla for Mac fidelity"
+      - "Mewla for Mac first launch, repeated"
+      - "Mewla for Mac image input"
+      - "Mewla for Mac moves teams (proof)"
+      - "Mewla for Mac permission guide"
+      - "Mewla for Mac permissions"
+      - "Mewla for Mac release"
+      - "Mewla for Mac warm loop"
+      - "Native libs (libghostty-vt)"
+      - "Release artifacts"
+      - "Warm native build caches"
+      - "iOS TestFlight post-process"
+      - "iOS signed release"
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "A finished workflow run's id"
+        required: true
+        type: string
+      dry_run:
+        description: "Only say what it would do"
+        type: boolean
+        default: true
+
+# One watcher of a run at a time.
+concurrency:
+  group: rerun-unacquired-${{ github.event.workflow_run.id || inputs.run_id }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  rerun:
+    name: Rerun what got no machine
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'cancelled' || github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    # It waits for each attempt it asks for; a release attempt takes under an hour.
+    timeout-minutes: 350
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      # main's copy (a workflow_run runs on the default branch); nothing of the watched run is checked out.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/rerun-unacquired.py
+          sparse-checkout-cone-mode: false
+      - name: Look at the run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [[ "$DRY_RUN" == true ]]; then
+            python3 scripts/rerun-unacquired.py --run "$RUN_ID" --dry-run
+          else
+            python3 scripts/rerun-unacquired.py --run "$RUN_ID"
+          fi
