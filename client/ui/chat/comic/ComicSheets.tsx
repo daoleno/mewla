@@ -48,7 +48,8 @@ export function ComicShareSheet(props: { load?: PictureLoader }) {
       }
     }
     busy.set("");
-    if (worked || name === "friends") close();
+    // The system's share sheet stands over this one; on an iPhone closing this one would take it away too.
+    if ((worked && name !== "share") || name === "friends") close();
   };
   const Act = (a: { id: string; icon: IconName; label: string; first?: boolean }) => (
     <Button testID={`comic-share-${a.id}`} accessibilityLabel={a.label} disabled={busy() !== ""} onPress={() => void run(a.id)} class="group min-w-[64px] items-center gap-1.5 p-0 active:opacity-70 disabled:opacity-50">

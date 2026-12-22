@@ -99,6 +99,21 @@ describe("comics", () => {
     await app.waitFor("id:composer-suggestion");
   }, 20_000);
 
+  test("the sheet stays under the system's share sheet, and closes after a Save", async () => {
+    const shared: unknown[] = [];
+    const app = await scene({}, undefined, { "files.canSaveImage": () => true, "files.shareImage": (data: unknown) => (shared.push(data), true), "files.saveImage": () => ({ name: "comic.jpg", where: "Photos" }) });
+    await row(app, done);
+    await app.waitFor("id:comic-share");
+    await app.press("id:comic-share");
+    await app.waitFor("id:comic-share-share");
+    await app.press("id:comic-share-share");
+    await app.waitUntil(() => shared.length === 1);
+    await app.wait(500);
+    expect(app.shows("id:comic-share-sheet")).toBe(true);
+    await app.press("id:comic-share-save");
+    await app.waitUntil(() => !app.shows("id:comic-share-sheet"));
+  }, 20_000);
+
   test("a Save that failed says so in the sheet it was asked in", async () => {
     const app = await scene({}, undefined, { "files.canSaveImage": () => true, "files.saveImage": () => { throw new Error("The gallery did not take the picture."); } });
     await row(app, done);

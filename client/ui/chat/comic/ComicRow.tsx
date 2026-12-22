@@ -202,7 +202,7 @@ function Picture(props: { comic: () => Comic; index: number; take: () => ComicTa
 function Pill(props: { testID: string; icon: IconName; label: string; filled?: boolean; onPress: () => void }): JSX.Element {
   return (
     <Button testID={props.testID} onPress={props.onPress} style={PRESS} activeStyle={PRESSED}
-      class={`group h-10 flex-row items-center gap-1.5 rounded-full px-3.5 hover:opacity-80 ${props.filled ? "bg-primary" : "bg-card"}`} hitSlop={2}>
+      class={`group min-h-10 py-1 flex-row items-center gap-1.5 rounded-full px-3.5 hover:opacity-80 ${props.filled ? "bg-primary" : "bg-card"}`} hitSlop={2}>
       <Icon name={props.icon} size={18} color={props.filled ? "primary-foreground" : "foreground"} />
       <Text class={`text-sub font-semibold ${props.filled ? "text-primary-foreground" : "text-foreground"}`}>{props.label}</Text>
     </Button>
