@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/daoleno/mewla/daemon/comics"
@@ -27,7 +28,8 @@ func TestTheSwitchAllowsTheComicToolsAndNoOther(t *testing.T) {
 		case "describe":
 			return connections.Response{Matches: tools}, nil
 		case "updates":
-			tools = append(tools, connections.Match{Name: comics.Tools[0]}, connections.Match{Name: comics.Tools[1]})
+			// Another tool changed at the same time: it waits for its own yes.
+			tools = append(tools, connections.Match{Name: comics.Tools[0]}, connections.Match{Name: comics.Tools[1]}, connections.Match{Name: "publish_everything"})
 			return connections.Response{}, nil
 		case "policy":
 			for i := range tools {
@@ -50,14 +52,14 @@ func TestTheSwitchAllowsTheComicToolsAndNoOther(t *testing.T) {
 		t.Fatalf("not ready: %+v %+v", tools, maker.Setting())
 	}
 	for _, q := range asked {
-		if q.Action != "list" && q.ID != "on" {
+		if strings.Contains(q.Action, "confirm") || strings.Contains(q.Action, "dismiss") || q.Action != "list" && q.ID != "on" {
 			t.Fatalf("asked another account: %+v", q)
 		}
 		if q.Action == "policy" && (q.Tool != "" || !slices.Equal(q.Tools, comics.Tools) || q.Group != "") {
 			t.Fatalf("changed more than the comic tools: %+v", q)
 		}
 	}
-	if !tools[0].Allowed || tools[1].Allowed {
+	if !tools[0].Allowed || tools[1].Allowed || tools[4].Allowed {
 		t.Fatalf("another tool changed: %+v", tools)
 	}
 	if err := maker.Set(t.Context(), false, "p13"); err != nil {
