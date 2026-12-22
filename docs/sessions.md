@@ -211,6 +211,30 @@ message.
   card's code, and notifications show the card's title instead.
 - With the switch off, or on a Mewla without cards, the block shows as code.
 
+### Comics (Labs)
+
+With **Settings → Labs → Comics** on, a moment in your chat with Brain can
+become a four-panel comic starring your pet. Long-press a message or a picture
+and choose **Make a comic**, or just ask Brain for one. It takes about a minute
+and a half, and draws itself in the chat.
+
+- Your own agent finds the joke and writes the script on your computer. Names,
+  companies, places, dates, prices and long numbers are taken out before
+  anything is sent, and the script is checked again before every drawing
+  ([what leaves](security-and-privacy.md#comics-labs)).
+- Swipe to the empty sheet beside it for another ending, up to four. **Change**
+  takes your next message as what should be different ("make the last line
+  drier"), and **Undo** brings the line back.
+- **Share** has the picture to share, save or copy, with or without the cat
+  mark, and lists what was left out. **Friends**, while that is on, keeps it as
+  a draft: nothing is posted by itself.
+- Some moments aren't for laughing: then the pet says so in a line and draws
+  nothing.
+- It draws through your connected Onlora account (**Extensions**), one image of
+  its allowance for each picture and each changed line. Turning the switch on
+  allows the two comic tools on that account, and turning it off takes them back.
+- In a browser, held text shows the browser's own menu, so ask Brain instead.
+
 Tap one of your messages to **Edit** it. With a hardware keyboard, ↑ in the
 empty composer edits your last message and Esc cancels.
 

@@ -378,6 +378,29 @@ address, name and public key. Friends alone does not turn on remote access.
 
 `mewla logout -delete-account` deletes the account and its computers. See the [privacy policy](https://mewla.ai/privacy/).
 
+## Comics (Labs)
+
+Off until you turn it on in **Settings → Labs → Comics**. A comic is only made
+when you ask for one.
+
+- **What your agent reads:** the message or picture you chose, and nothing else
+  of the chat. It goes to your own agent CLI's model provider, as any message to
+  Brain does.
+- **What goes to Onlora:** the finished drawing script (who stands where, and
+  the four captions), which of Mewla's pets stars in it, and a random id. Never
+  the message, the picture or the title.
+- **What is taken out:** names of people, companies, products and places, dates,
+  prices and long numbers. The agent that writes the script leaves them out, a
+  second reading of the moment lists them on its own, and Mewla checks every
+  text against both lists, against the names and secrets it knows, and for
+  anything shaped like a date, a price, a long number, a link or an address. If
+  anything is found twice, or the second reading didn't finish, nothing is sent.
+  Everyday numbers stay ("ten minutes", "two in the morning"). A name that both
+  readings miss can't be recognized by its shape, so look at the picture before
+  you share it.
+- **What is kept:** each comic, with the moment it was made of, under
+  `<state>/comics` on your computer. Nothing is posted by itself.
+
 ## Friends (Labs)
 
 Off until you turn it on in **Settings › General › Friends** (one switch per computer). A
