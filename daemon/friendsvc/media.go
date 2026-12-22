@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/friends"
 	_ "golang.org/x/image/webp"
 )
@@ -70,9 +71,27 @@ CREATE TABLE IF NOT EXISTS media_trash (
 	key TEXT PRIMARY KEY,
 	created_at INTEGER NOT NULL
 );
-CREATE TRIGGER IF NOT EXISTS media_to_trash AFTER DELETE ON media
+`
+
+// mediaColumnsSince are the columns added to media after its first version:
+// the feed picture (feedpicture.go) and whether one was tried.
+var mediaColumnsSince = [][2]string{
+	{"feed_key", "TEXT NOT NULL DEFAULT ''"},
+	{"feed_bytes", "INTEGER NOT NULL DEFAULT 0"},
+	{"feed_width", "INTEGER NOT NULL DEFAULT 0"},
+	{"feed_height", "INTEGER NOT NULL DEFAULT 0"},
+	{"preview", "TEXT NOT NULL DEFAULT ''"},
+	{"feed_tried", "INTEGER NOT NULL DEFAULT 0"},
+}
+
+// mediaTrigger names columns of mediaColumnsSince, so it is made after them,
+// over the one an earlier version left.
+const mediaTrigger = `
+DROP TRIGGER IF EXISTS media_to_trash;
+CREATE TRIGGER media_to_trash AFTER DELETE ON media
 BEGIN
 	INSERT OR IGNORE INTO media_trash (key, created_at) VALUES (old.key, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
+	INSERT OR IGNORE INTO media_trash (key, created_at) SELECT old.feed_key, CAST(strftime('%s', 'now') AS INTEGER) * 1000 WHERE old.feed_key <> '';
 END;
 `
 
@@ -91,13 +110,21 @@ type mediaRecord struct {
 	PosterID   string
 	SHA256     string
 	CreatedAt  int64
+
+	// The feed picture; FeedKey is empty when the upload itself is shown.
+	FeedKey    string
+	FeedBytes  int64
+	FeedWidth  int
+	FeedHeight int
+	Preview    string
 }
 
-const mediaColumns = `id, person_id, COALESCE(post_id, ''), position, kind, key, mime, bytes, width, height, duration_ms, poster_id, sha256, created_at`
+const mediaColumns = `id, person_id, COALESCE(post_id, ''), position, kind, key, mime, bytes, width, height, duration_ms, poster_id, sha256, created_at, feed_key, feed_bytes, feed_width, feed_height, preview`
 
 func scanMedia(row interface{ Scan(...any) error }) (mediaRecord, error) {
 	var m mediaRecord
-	err := row.Scan(&m.ID, &m.PersonID, &m.PostID, &m.Position, &m.Kind, &m.Key, &m.Mime, &m.Bytes, &m.Width, &m.Height, &m.DurationMS, &m.PosterID, &m.SHA256, &m.CreatedAt)
+	err := row.Scan(&m.ID, &m.PersonID, &m.PostID, &m.Position, &m.Kind, &m.Key, &m.Mime, &m.Bytes, &m.Width, &m.Height, &m.DurationMS, &m.PosterID, &m.SHA256, &m.CreatedAt,
+		&m.FeedKey, &m.FeedBytes, &m.FeedWidth, &m.FeedHeight, &m.Preview)
 	if errors.Is(err, sql.ErrNoRows) {
 		return mediaRecord{}, errNotFound
 	}
@@ -110,10 +137,13 @@ type posterView struct {
 	URL    string `json:"url"`
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
+	// Preview is the poster a few pixels wide, as a data URI.
+	Preview string `json:"preview,omitempty"`
 }
 
 // mediaView is one image or video of a post. Clients that predate media never
-// ask for it and ignore the field.
+// ask for it and ignore the field. An image's url, size and bytes are those of
+// its feed picture (feedpicture.go).
 type mediaView struct {
 	Kind       string      `json:"kind"`
 	URL        string      `json:"url"`
@@ -122,6 +152,17 @@ type mediaView struct {
 	Bytes      int64       `json:"bytes"`
 	DurationMS int         `json:"duration_ms,omitempty"`
 	Poster     *posterView `json:"poster,omitempty"`
+	// Preview is an image a few pixels wide, as a data URI: it shows until
+	// the picture has arrived.
+	Preview string `json:"preview,omitempty"`
+}
+
+// shown is the object a timeline reads for m, with its size.
+func (m mediaRecord) shown() (key string, width, height int, bytes int64) {
+	if m.FeedKey != "" {
+		return m.FeedKey, m.FeedWidth, m.FeedHeight, m.FeedBytes
+	}
+	return m.Key, m.Width, m.Height, m.Bytes
 }
 
 // attachMedia fills the media of posts, with one query for the whole page.
@@ -166,9 +207,11 @@ func (s *Service) attachMedia(ctx context.Context, posts []postView) error {
 		if m.Kind == "poster" {
 			continue
 		}
-		view := mediaView{Kind: m.Kind, URL: s.config.Media.URL(m.Key), Width: m.Width, Height: m.Height, Bytes: m.Bytes, DurationMS: m.DurationMS}
+		key, width, height, bytes := m.shown()
+		view := mediaView{Kind: m.Kind, URL: s.config.Media.URL(key), Width: width, Height: height, Bytes: bytes, DurationMS: m.DurationMS, Preview: m.Preview}
 		if poster, ok := posters[m.PosterID]; ok {
-			view.Poster = &posterView{URL: s.config.Media.URL(poster.Key), Width: poster.Width, Height: poster.Height}
+			key, width, height, _ := poster.shown()
+			view.Poster = &posterView{URL: s.config.Media.URL(key), Width: width, Height: height, Preview: poster.Preview}
 		}
 		posts[index[m.PostID]].Media = append(posts[index[m.PostID]].Media, view)
 	}
@@ -339,12 +382,28 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "store media", err)
 		return
 	}
+	// Made before the upload is answered, so a post never names a picture that
+	// is not there yet.
+	if record.Kind != "video" {
+		_, err := staged.Seek(0, io.SeekStart)
+		if err == nil {
+			err = s.addFeedPicture(ctx, &record, staged)
+		}
+		if err != nil {
+			logger.Warn("could not make a feed picture", applog.Err(err), slog.String("object", record.Key))
+		}
+	}
 	if _, err := s.config.Store.db.ExecContext(ctx,
-		`INSERT INTO media (id, person_id, kind, key, mime, bytes, width, height, duration_ms, poster_id, sha256, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO media (id, person_id, kind, key, mime, bytes, width, height, duration_ms, poster_id, sha256, created_at,
+			feed_key, feed_bytes, feed_width, feed_height, preview, feed_tried)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
 		record.ID, record.PersonID, record.Kind, record.Key, record.Mime, record.Bytes, record.Width, record.Height,
-		record.DurationMS, record.PosterID, record.SHA256, record.CreatedAt); err != nil {
+		record.DurationMS, record.PosterID, record.SHA256, record.CreatedAt,
+		record.FeedKey, record.FeedBytes, record.FeedWidth, record.FeedHeight, record.Preview); err != nil {
 		_ = s.config.Media.Delete(ctx, record.Key)
+		if record.FeedKey != "" {
+			_ = s.config.Media.Delete(ctx, record.FeedKey)
+		}
 		s.internalError(w, "record media", err)
 		return
 	}
@@ -352,7 +411,8 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) uploadView(m mediaRecord) uploadView {
-	return uploadView{ID: m.ID, Kind: m.Kind, URL: s.config.Media.URL(m.Key), Bytes: m.Bytes, Width: m.Width, Height: m.Height, DurationMS: m.DurationMS}
+	key, width, height, bytes := m.shown()
+	return uploadView{ID: m.ID, Kind: m.Kind, URL: s.config.Media.URL(key), Bytes: bytes, Width: width, Height: height, DurationMS: m.DurationMS}
 }
 
 // uploadAllowed returns an error code when one more upload of size bytes goes
@@ -595,7 +655,7 @@ func (s *Service) handleMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var mime string
-	if err := s.config.Store.db.QueryRowContext(r.Context(), `SELECT mime FROM media WHERE key = ?`, key).Scan(&mime); err != nil {
+	if err := s.config.Store.db.QueryRowContext(r.Context(), `SELECT CASE WHEN key = ?1 THEN mime ELSE '`+feedMime+`' END FROM media WHERE key = ?1 OR feed_key = ?1`, key).Scan(&mime); err != nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -628,6 +688,7 @@ func (s *Service) Sweep(ctx context.Context) {
 		sweepChanges.Err(logger, slog.LevelWarn, "uploads", "could not sweep unused uploads", err)
 	}
 	s.drainTrash(ctx)
+	s.backfillFeedPictures(ctx)
 }
 
 // drainTrash deletes queued objects. One that cannot be deleted stays queued

@@ -6,9 +6,13 @@ WORKDIR /src
 COPY daemon/go.mod daemon/go.sum ./
 RUN go mod download
 COPY daemon/ ./
+# nodynamic: the WebP encoder (friendsvc/feedpicture.go) never looks for a system
+# libwebp. Without it the binary asks for a dynamic loader, cgo or not, and the
+# distroless image has none; the last line refuses to build such a binary.
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/mewla-relay ./cmd/mewla-relay && \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/mewla-account ./cmd/mewla-account && \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/mewla-mail ./cmd/mewla-mail
+    CGO_ENABLED=0 go build -tags nodynamic -trimpath -ldflags="-s -w" -o /out/mewla-account ./cmd/mewla-account && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/mewla-mail ./cmd/mewla-mail && \
+    ! strings /out/mewla-relay /out/mewla-account /out/mewla-mail | grep 'ld-linux'
 RUN mkdir -p /out/data /out/mail-data
 
 FROM gcr.io/distroless/static-debian12:nonroot

@@ -34,7 +34,9 @@ const (
 	defaultDailyCap      = 3
 	// hardDailyPosts bounds every kind of post a person can make in a day.
 	hardDailyPosts = 10
-	pageSize       = 30
+	// pageSize keeps a page of posts, gzipped, under 5 KB: what a connection on
+	// a lossy long route carries in one round trip (4 segments). 30 took two.
+	pageSize = 15
 	// reportsToHide is how many different people must report an item before
 	// it is hidden until an operator looks.
 	reportsToHide = 3
@@ -155,7 +157,7 @@ func (s *Service) Handler() http.Handler {
 	v1("POST", "/notifications/read", s.handleNotificationsRead)
 
 	mux.HandleFunc("GET "+apiPrefix+"/ops/reports", s.operator(s.handleOpsReports))
-	return mux
+	return compressed(mux)
 }
 
 // signed authenticates the request as a signed-in computer and resolves its

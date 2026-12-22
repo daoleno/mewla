@@ -14,6 +14,7 @@ export interface FriendsPoster {
   url: string;
   width: number;
   height: number;
+  preview?: string;
 }
 
 /** One image or video of a post. Posts from before media, and services that predate it, send none. */
@@ -25,6 +26,8 @@ export interface FriendsMedia {
   bytes: number;
   duration_ms?: number;
   poster?: FriendsPoster;
+  /** An image a few pixels wide as a data URI, shown until the picture has arrived; absent from an older service. */
+  preview?: string;
 }
 
 export interface FriendsPost {

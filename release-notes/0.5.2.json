@@ -1,0 +1,9 @@
+{
+  "version": "0.5.2",
+  "date": "2026-12-23",
+  "highlights": [],
+  "fixes": [
+    "Friends opens with the last posts already there; pictures show a preview, then load much faster.",
+    "A Friends picture that doesn't load tries again by itself; if it still can't, tap it."
+  ]
+}
