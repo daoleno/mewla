@@ -30,6 +30,8 @@ type comicMaker struct {
 	stateDir string
 	plugins  pluginHandler
 	friends  *friends.Local
+	// switched, when set, hears that the switch changed.
+	switched func(on bool)
 	// granting is held while what the switch allowed is changed.
 	granting sync.Mutex
 }
@@ -189,6 +191,9 @@ func (c *comicMaker) Setting() comics.Setting { return comics.ReadSetting(c.stat
 func (c *comicMaker) Set(ctx context.Context, on bool, pet string) error {
 	if err := comics.ChangeSetting(c.stateDir, func(s *comics.Setting) { s.Enabled, s.Pet = on, comics.Pet(pet) }); err != nil {
 		return errors.New("The setting could not be saved.")
+	}
+	if c.switched != nil {
+		c.switched(on)
 	}
 	if !on && c.Manager != nil {
 		c.Stop()

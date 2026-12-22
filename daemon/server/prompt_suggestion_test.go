@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/work"
 	"github.com/gorilla/websocket"
 )
@@ -116,4 +117,33 @@ func TestPromptSuggestionIsSentAgainForTheNextTurn(t *testing.T) {
 	tell(turn("b", work.ProviderActivityCompleted), "run the tests")
 	// A turn so short it was never seen running.
 	tell(turn("c", work.ProviderActivityCompleted), "run the tests")
+}
+
+// While comics are off, Brain's Chat never suggests one, not even in a thread
+// that had some; the switch counts at once, and other Sessions are left alone.
+func TestNoComicIsSuggestedWhileComicsAreOff(t *testing.T) {
+	store, err := brain.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetHostSession("host", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeComics{}
+	shown := "把电梯那个也画成漫画吧"
+	srv := &Server{brain: brain.NewService(store, nil, nil), comics: fake, promptSuggestionOverride: func(string) string { return shown }}
+	if got := srv.promptSuggestion("host"); got != "" {
+		t.Errorf("off: suggests %q", got)
+	}
+	if got := srv.promptSuggestion("other"); got != shown {
+		t.Errorf("off: another Session's %q is lost", got)
+	}
+	fake.setting.Enabled = true
+	if got := srv.promptSuggestion("host"); got != shown {
+		t.Errorf("on: %q", got)
+	}
+	fake.setting.Enabled, shown = false, "run the tests"
+	if got := srv.promptSuggestion("host"); got != shown {
+		t.Errorf("off: %q", got)
+	}
 }

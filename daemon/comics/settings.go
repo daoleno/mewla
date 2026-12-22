@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 
 	"github.com/daoleno/mewla/daemon/atomicfile"
@@ -33,6 +34,17 @@ func ReadSetting(stateDir string) Setting {
 
 // Enabled says whether comics are on.
 func Enabled(stateDir string) bool { return ReadSetting(stateDir).Enabled }
+
+// BrainLine is what Brain is told of comics, with every message, while the
+// switch is on. While it is off nothing Brain reads says that they exist.
+const BrainLine = "Comics are on: when the person asks for a comic of a moment in this chat, have Mewla draw it (mewla comic --help); do not draw one yourself."
+
+// asked finds a comic asked for in the words people use for one.
+var asked = regexp.MustCompile(`(?i)\b(comics?|manga|cómics?)\b|漫画|漫畫|マンガ|まんが|만화`)
+
+// Asked says whether text names a comic: such a next message is not suggested
+// to the person while comics are off.
+func Asked(text string) bool { return asked.MatchString(text) }
 
 var settingLock sync.Mutex
 

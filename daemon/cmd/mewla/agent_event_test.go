@@ -107,7 +107,7 @@ func TestPermissionRequestLeavesClaudesOwnPromptWhenNobodyDecides(t *testing.T) 
 }
 
 func TestClaudeHookCommandParses(t *testing.T) {
-	fields := strings.Fields(claudeHookCommand("/bin/mewla", "/state"))
+	fields := strings.Fields(claudeHookCommand("/bin/mewla", "/state", "claude"))
 	var stderr bytes.Buffer
 	t.Setenv("MEWLA_STATE_DIR", t.TempDir())
 	if err := runAgentEvent(fields[2:], &stderr); err != nil {
@@ -282,11 +282,11 @@ func TestClaudeBindingSurvivesADaemonRestartOnTheNextHook(t *testing.T) {
 // On Windows Claude runs a hook's command line in PowerShell or Git Bash, so
 // the hook is the program and its arguments, run without a shell.
 func TestClaudeHookOnWindowsIsExecForm(t *testing.T) {
-	hook := claudeHook("windows", `C:\Users\ana b\AppData\Local\Programs\Mewla\mewla.exe`, `C:\Users\ana b\.mewla`)
+	hook := claudeHook("windows", `C:\Users\ana b\AppData\Local\Programs\Mewla\mewla.exe`, `C:\Users\ana b\.mewla`, "claude")
 	if hook.Command != `C:\Users\ana b\AppData\Local\Programs\Mewla\mewla.exe` || strings.Join(hook.Args, "|") != `agent-event|-state-dir|C:\Users\ana b\.mewla|claude` {
 		t.Fatalf("windows hook = %+v", hook)
 	}
-	if unix := claudeHook("linux", "/bin/mewla", "/state"); unix.Args != nil || unix.Command != claudeHookCommand("/bin/mewla", "/state") {
+	if unix := claudeHook("linux", "/bin/mewla", "/state", "claude"); unix.Args != nil || unix.Command != claudeHookCommand("/bin/mewla", "/state", "claude") {
 		t.Fatalf("linux hook = %+v", unix)
 	}
 }

@@ -653,14 +653,15 @@ func runDaemon(args []string, stderr io.Writer) error {
 	resourceSampler.ConfigureResourceFiles(authManager.StorageDir())
 	if executable, exeErr := os.Executable(); exeErr != nil {
 		eventsLogger.Warn("cannot find this executable, Claude Sessions are followed from their transcript", applog.Err(exeErr))
-	} else if err := claudeadapter.WriteHookSettings(claudeSettingsPath(authManager.StorageDir()), claudeHook(runtime.GOOS, executable, authManager.StorageDir())); err != nil {
+	} else if err := claudeadapter.WriteHookSettings(claudeSettingsPath(authManager.StorageDir()), claudeHook(runtime.GOOS, executable, authManager.StorageDir(), claudeadapter.Provider)); err != nil {
 		eventsLogger.Warn("cannot write the Claude hook file, Claude Sessions are followed from their transcript", applog.Err(err))
 	} else {
 		adapters.Register(claudeadapter.Provider, claudeadapter.Adapter{
 			SettingsPath: claudeSettingsPath(authManager.StorageDir()),
-			Hook:         claudeHook(runtime.GOOS, executable, authManager.StorageDir()),
+			Hook:         claudeHook(runtime.GOOS, executable, authManager.StorageDir(), claudeadapter.Provider),
 		})
 	}
+	hostHook := claudeHook(runtime.GOOS, watcher.ExecutablePath(), authManager.StorageDir(), brainPromptSource)
 	codexControlDir := filepath.Join(authManager.StorageDir(), "codex-ctl")
 	var codexFollow *codexEvents
 	var codexAdapter *codexadapter.Adapter
@@ -678,6 +679,12 @@ func runDaemon(args []string, stderr io.Writer) error {
 		codexAdapter = &adapter
 		adapters.Register(codexadapter.Provider, adapter)
 		codexFollow = newCodexEvents(ctx, eventHub)
+		codexFollow.notes = func(sessionID string) map[string]string {
+			if sessionID != brainService.CurrentHostSessionID() {
+				return nil
+			}
+			return brainTurnContext(authManager.StorageDir())
+		}
 		w.ObserveSessions(codexFollow.Observe)
 	}
 	adapters.Register(opencodeadapter.Provider, opencodeadapter.Adapter{})
@@ -707,6 +714,8 @@ func runDaemon(args []string, stderr io.Writer) error {
 	}
 	w.SetHiddenLaunchAdapter(func(executorID, command string) (agentevents.Launch, error) {
 		switch providerOf(execs, executorID, command) {
+		case claudeadapter.Provider:
+			return agentevents.Launch{Command: claudeadapter.WithPromptHook(command, hostHook)}, nil
 		case codexadapter.Provider:
 			if codexAdapter != nil {
 				return codexAdapter.HiddenLaunch(command)
@@ -1565,6 +1574,11 @@ func runDaemon(args []string, stderr io.Writer) error {
 	if maker, err := startComics(ctx, authManager, brainService, brainStore, brainRoot, connectionManager); err != nil {
 		logger.Error("comics did not start", applog.Err(err))
 	} else {
+		maker.switched = func(on bool) {
+			if host := w.GetWorker(brainService.CurrentHostSessionID()); on && host != nil && hostLacksHook(host.Command) {
+				brainService.RelaunchHostWhenQuiet("Comics went on, and this Claude started before it could be told")
+			}
+		}
 		srv.SetComics(maker)
 		controlHandler.comics = maker
 	}

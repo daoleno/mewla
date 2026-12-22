@@ -745,14 +745,24 @@ func normalizeEffort(effort string) string {
 
 // StartTurn submits a user message to a thread and returns the id of the turn
 // it started. clientMessageID comes back on the message's userMessage item, so
-// the caller can tell its own message from any other.
-func (c *Client) StartTurn(ctx context.Context, threadID, clientMessageID, text string) (turnID string, err error) {
+// the caller can tell its own message from any other. notes are what Codex is
+// told beside the message, by name, on Mewla's word and not as the person's:
+// they take the place of the thread's earlier ones, an empty map clears them,
+// and nil leaves them.
+func (c *Client) StartTurn(ctx context.Context, threadID, clientMessageID, text string, notes map[string]string) (turnID string, err error) {
 	params := map[string]any{
 		"threadId": threadID,
 		"input":    []map[string]any{{"type": "text", "text": text}},
 	}
 	if clientMessageID != "" {
 		params["clientUserMessageId"] = clientMessageID
+	}
+	if notes != nil {
+		entries := map[string]any{}
+		for name, value := range notes {
+			entries[name] = map[string]string{"kind": "application", "value": value}
+		}
+		params["additionalContext"] = entries
 	}
 	result, err := c.call(ctx, methodTurnStart, params)
 	if err != nil {

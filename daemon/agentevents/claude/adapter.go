@@ -101,53 +101,80 @@ func (a Adapter) withInlineHooks(command string) (string, bool) {
 	if a.Hook.Command == "" {
 		return "", false
 	}
+	file, err := HookSettingsJSON(a.Hook)
+	if err != nil {
+		return "", false
+	}
+	settings := inlineSettings(command)
+	if len(settings) != 1 {
+		// Of two, which one Claude keeps is not ours to guess.
+		return "", false
+	}
+	return mergeInlineSettings(command, settings[0], file)
+}
+
+// WithPromptHook gives a launch one hook alone, run with every prompt: what it
+// prints (PromptContext) Claude reads with that prompt. It is for Brain's host,
+// which is followed from its transcript and carries none of the other hooks. Of
+// several --settings Claude reads the last, so that one gets it (a routed host
+// has two). A launch whose settings are a file, bring hooks of their own or
+// turn hooks off is left as it is.
+func WithPromptHook(command string, hook Hook) string {
+	entry := map[string]any{"type": "command", "command": hook.Command, "timeout": 10}
+	if hook.Args != nil {
+		entry["args"] = hook.Args
+	}
+	file, err := json.Marshal(map[string]any{"hooks": map[string]any{
+		"UserPromptSubmit": []any{map[string]any{"hooks": []any{entry}}},
+	}})
+	if err != nil || hook.Command == "" {
+		return command
+	}
+	settings := inlineSettings(command)
+	if len(settings) == 0 {
+		return strings.TrimSpace(command) + " --settings " + shellquote.Word(string(file))
+	}
+	if merged, ok := mergeInlineSettings(command, settings[len(settings)-1], file); ok {
+		return merged
+	}
+	return command
+}
+
+// settingsOption is one --settings of a command: the field its value is in,
+// what stands before the value there, and the value.
+type settingsOption struct {
+	field         int
+	prefix, value string
+}
+
+func inlineSettings(command string) []settingsOption {
 	fields, ok := shellquote.Fields(command)
 	if !ok {
-		return "", false
+		return nil
 	}
-	index, prefix, raw := -1, "", ""
-	for i := 1; i < len(fields); i++ {
-		field := fields[i]
-		if field == "--" {
-			break
-		}
-		value, isSettings := "", false
-		switch {
-		case field == "--settings" && i+1 < len(fields):
-			value, isSettings = fields[i+1], true
+	var out []settingsOption
+	for i := 1; i < len(fields) && fields[i] != "--"; i++ {
+		if fields[i] == "--settings" && i+1 < len(fields) {
 			i++
-		case strings.HasPrefix(field, "--settings="):
-			value, isSettings = strings.TrimPrefix(field, "--settings="), true
+			out = append(out, settingsOption{field: i, value: fields[i]})
+		} else if value, found := strings.CutPrefix(fields[i], "--settings="); found {
+			out = append(out, settingsOption{field: i, prefix: "--settings=", value: value})
 		}
-		if !isSettings {
-			continue
-		}
-		if index >= 0 {
-			// Which one Claude keeps is not ours to guess.
-			return "", false
-		}
-		if field == "--settings" {
-			index, prefix = i, ""
-		} else {
-			index, prefix = i, "--settings="
-		}
-		raw = value
 	}
-	if index < 0 {
-		return "", false
-	}
+	return out
+}
+
+// mergeInlineSettings adds file, a settings JSON with hooks, to one inline
+// --settings of command; what that one sets itself stays.
+func mergeInlineSettings(command string, option settingsOption, file []byte) (string, bool) {
 	var settings map[string]json.RawMessage
-	if !strings.HasPrefix(strings.TrimSpace(raw), "{") || json.Unmarshal([]byte(raw), &settings) != nil || settings == nil {
+	if !strings.HasPrefix(strings.TrimSpace(option.value), "{") || json.Unmarshal([]byte(option.value), &settings) != nil || settings == nil {
 		return "", false
 	}
 	if _, own := settings["hooks"]; own {
 		return "", false
 	}
 	if _, off := settings["disableAllHooks"]; off {
-		return "", false
-	}
-	file, err := HookSettingsJSON(a.Hook)
-	if err != nil {
 		return "", false
 	}
 	var hooked map[string]json.RawMessage
@@ -163,11 +190,7 @@ func (a Adapter) withInlineHooks(command string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	out, ok := shellquote.ReplaceFields(command, map[int]string{index: prefix + string(merged)})
-	if !ok {
-		return "", false
-	}
-	return out, true
+	return shellquote.ReplaceFields(command, map[int]string{option.field: option.prefix + string(merged)})
 }
 
 // Hook is what Claude runs for each hook (it receives the payload on stdin):

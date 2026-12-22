@@ -44,6 +44,9 @@ type codexEvents struct {
 	// socketSource names the app-server socket of a Worker whose launch did
 	// not come from the adapter.
 	socketSource func(workerID string) string
+	// notes are what the agent is told beside a message to it (StartTurn), nil
+	// for a Session that is told nothing. Set before the first Session.
+	notes func(sessionID string) map[string]string
 	// gatewayServes says whether Mewla's machine gateway answers a model, for
 	// a Session whose Codex sends its turns there.
 	gatewayServes func(model string) bool
@@ -603,7 +606,11 @@ func (c *codexEvents) send(sessionID, payload, receipt string, begin func() erro
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
 	defer cancel()
-	if _, err := client.StartTurn(ctx, thread, receipt, payload); err != nil {
+	var notes map[string]string
+	if c.notes != nil {
+		notes = c.notes(sessionID)
+	}
+	if _, err := client.StartTurn(ctx, thread, receipt, payload, notes); err != nil {
 		// A refusal came back from the server: the message was not taken.
 		return true, &watcher.StructuredInputError{Err: err, NotSent: codexctl.Rejected(err)}
 	}

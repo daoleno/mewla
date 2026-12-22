@@ -1,7 +1,11 @@
 package brain
 
 import (
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -71,5 +75,24 @@ func TestAComicsRowGoesAndStaysAway(t *testing.T) {
 	}
 	if got := rows(); !slices.Equal(got, []string{"comic:mc-1", "comic:mc-3"}) {
 		t.Fatalf("rows %q", got)
+	}
+}
+
+// Comics are off until the person turns them on, and what Brain is always
+// given to read does not say that they exist (comics.BrainLine does, while
+// they are on). Friends' own playbook names the comics it posts.
+func TestBrainsStandingInstructionsSayNothingOfComics(t *testing.T) {
+	err := filepath.WalkDir("templates", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		raw, err := os.ReadFile(path)
+		if strings.Contains(strings.ToLower(string(raw)), "comic") {
+			t.Errorf("%s names comics", path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

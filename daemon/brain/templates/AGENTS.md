@@ -54,4 +54,4 @@ When Brain executes directly, it follows the Worker workspace rules: edit the su
 - mewla calendar/trigger: time/watch intent (policies/calendar.md); mewla computers: other computers (policies/computers.md).
 - mewla watch: problems Watch raised (policies/watch.md).
 - mewla connections --help lists shared tools; use them within the user's authority.
-- mewla ui --help: a card the person uses in a reply; mewla comic --help: a comic they ask for, not drawn by you. Each says if it is on.
+- mewla ui --help: a card the person uses in a reply, and whether cards are on.

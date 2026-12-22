@@ -229,3 +229,42 @@ func TestPrepareLaunchLeavesSettingsThatChoseTheirOwnHooksAlone(t *testing.T) {
 		t.Fatalf("--settings= form not merged: %q", launched.Command)
 	}
 }
+
+// Brain's host gets the prompt hook alone, in the --settings Claude reads: the
+// last, as a routed host's launch has two.
+func TestWithPromptHookAddsThatHookAlone(t *testing.T) {
+	hook := Hook{Command: "/bin/mewla agent-event -state-dir /state brain"}
+	read := func(command string) (last map[string]any, options []settingsOption) {
+		t.Helper()
+		options = inlineSettings(command)
+		if len(options) == 0 || json.Unmarshal([]byte(options[len(options)-1].value), &last) != nil {
+			t.Fatalf("no inline settings: %s", command)
+		}
+		return last, options
+	}
+	for _, command := range []string{
+		`env PATH='/opt/mewla':$PATH claude --add-dir /brain`,
+		`claude --settings '{"skipDangerousModePermissionPrompt":true}' --add-dir /brain`,
+		`claude --settings '{"a":1}' --session-id s --settings '{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:1"}}'`,
+		`claude --settings='{"a":1}'`,
+	} {
+		got := WithPromptHook(command, hook)
+		settings, options := read(got)
+		hooks, _ := settings["hooks"].(map[string]any)
+		if len(hooks) != 1 || hooks["UserPromptSubmit"] == nil || !strings.Contains(options[len(options)-1].value, hook.Command) {
+			t.Errorf("%s\n-> %s", command, got)
+		}
+		if before := inlineSettings(command); len(before) > 1 && (options[0].value != before[0].value || settings["env"] == nil) {
+			t.Errorf("other settings changed: %s", got)
+		}
+	}
+	for _, command := range []string{
+		`claude --settings /home/ana/own.json`,
+		`claude --settings '{"hooks":{"Stop":[]}}'`,
+		`claude --settings '{"disableAllHooks":true}'`,
+	} {
+		if got := WithPromptHook(command, hook); got != command {
+			t.Errorf("the person's settings changed: %s", got)
+		}
+	}
+}

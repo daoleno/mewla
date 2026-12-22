@@ -302,6 +302,10 @@ func runAgentEvent(args []string, stderr io.Writer) error {
 		fmt.Fprintln(stderr, "Usage: mewla agent-event [-state-dir dir] <source> < payload.json")
 		return nil
 	}
+	if fs.Arg(0) == brainPromptSource {
+		fmt.Fprint(os.Stdout, brainPromptContext(cfg.stateDir))
+		return nil
+	}
 	payload, err := io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
 	if err != nil || !json.Valid(payload) {
 		return nil
@@ -329,18 +333,18 @@ func runAgentEvent(args []string, stderr io.Writer) error {
 }
 
 // claudeHookCommand is the command line the hook file runs for Claude.
-func claudeHookCommand(executable, stateDir string) string {
-	return shellquote.Word(executable) + " agent-event -state-dir " + shellquote.Word(stateDir) + " " + claude.Provider
+func claudeHookCommand(executable, stateDir, source string) string {
+	return shellquote.Word(executable) + " agent-event -state-dir " + shellquote.Word(stateDir) + " " + source
 }
 
 // claudeHook is what the hook file runs for Claude: the command line, or on
 // Windows the same program and arguments in Claude's exec form (see
 // claude.Hook).
-func claudeHook(goos, executable, stateDir string) claude.Hook {
+func claudeHook(goos, executable, stateDir, source string) claude.Hook {
 	if goos == "windows" {
-		return claude.Hook{Command: executable, Args: []string{"agent-event", "-state-dir", stateDir, claude.Provider}}
+		return claude.Hook{Command: executable, Args: []string{"agent-event", "-state-dir", stateDir, source}}
 	}
-	return claude.Hook{Command: claudeHookCommand(executable, stateDir)}
+	return claude.Hook{Command: claudeHookCommand(executable, stateDir, source)}
 }
 
 // claudeSettingsPath is where the daemon keeps Claude's hook file.

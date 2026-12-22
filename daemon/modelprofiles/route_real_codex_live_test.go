@@ -106,7 +106,7 @@ func (l *liveLane) turn(t *testing.T, client *codexctl.Client, thread, text stri
 	before := len(l.upstream())
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	if _, err := client.StartTurn(ctx, thread, "", text); err != nil {
+	if _, err := client.StartTurn(ctx, thread, "", text, nil); err != nil {
 		t.Fatalf("turn/start: %v", err)
 	}
 	for {

@@ -242,6 +242,8 @@ and a half, and draws itself in the chat.
 - **Delete comic**, under **Share**, or **Delete** when nothing was drawn, deletes its
   pictures and the copy of the moment kept with it.
 - Your comics are written by the agent Brain runs on: Claude Code or Codex.
+  While the switch is off, Brain isn't told that comics exist and Chat never
+  suggests one.
 - In a browser, held text shows the browser's own menu, so ask Brain instead.
 
 Tap one of your messages to **Edit** it. With a hardware keyboard, ↑ in the

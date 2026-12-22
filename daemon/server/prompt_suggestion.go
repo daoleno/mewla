@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/comics"
 	"github.com/daoleno/mewla/daemon/work"
 	"github.com/gorilla/websocket"
 )
@@ -71,8 +72,16 @@ func (s *Server) publishPromptSuggestion(
 }
 
 func (s *Server) promptSuggestion(targetID string) string {
+	suggestion := ""
 	if s.promptSuggestionOverride != nil {
-		return s.promptSuggestionOverride(targetID)
+		suggestion = s.promptSuggestionOverride(targetID)
+	} else {
+		suggestion = s.watcher.PromptSuggestion(targetID)
 	}
-	return s.watcher.PromptSuggestion(targetID)
+	// While comics are off Brain is told nothing of them, but a chat that had
+	// some keeps suggesting the next one.
+	if s.brain != nil && comics.Asked(suggestion) && (s.comics == nil || !s.comics.Setting().Enabled) && targetID == s.brain.CurrentHostSessionID() {
+		return ""
+	}
+	return suggestion
 }

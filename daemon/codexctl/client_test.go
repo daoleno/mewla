@@ -554,7 +554,7 @@ func TestStartTurnSendsTheMessageAndReturnsTheTurnID(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	turnID, err := c.StartTurn(context.Background(), "t-main", "mewla-msg-1", "Reply with exactly: PONG")
+	turnID, err := c.StartTurn(context.Background(), "t-main", "mewla-msg-1", "Reply with exactly: PONG", nil)
 	if err != nil || turnID != "turn-1" {
 		t.Fatalf("turn = %q, %v", turnID, err)
 	}
@@ -563,6 +563,23 @@ func TestStartTurnSendsTheMessageAndReturnsTheTurnID(t *testing.T) {
 	first, _ := input[0].(map[string]any)
 	if params["threadId"] != "t-main" || params["clientUserMessageId"] != "mewla-msg-1" || first["text"] != "Reply with exactly: PONG" || first["type"] != "text" {
 		t.Fatalf("params = %+v", params)
+	}
+	if _, sent := params["additionalContext"]; sent {
+		t.Fatalf("no notes given, yet sent: %+v", params)
+	}
+	for _, notes := range []map[string]string{{"mewla.comics": "Comics are on."}, {}} {
+		if _, err := c.StartTurn(context.Background(), "t-main", "", "again", notes); err != nil {
+			t.Fatal(err)
+		}
+		sent, ok := f.lastParams(methodTurnStart)["additionalContext"].(map[string]any)
+		if !ok || len(sent) != len(notes) {
+			t.Fatalf("notes %v went as %+v", notes, sent)
+		}
+		for name, value := range notes {
+			if entry, _ := sent[name].(map[string]any); entry["kind"] != "application" || entry["value"] != value {
+				t.Fatalf("note %s = %+v", name, sent[name])
+			}
+		}
 	}
 	if err := c.InterruptTurn(context.Background(), "t-main", "turn-1"); err != nil {
 		t.Fatal(err)
