@@ -682,11 +682,11 @@ func TestSuperviseDelegatedTurnsStoppedWaitsWhileThePaneKeepsChanging(t *testing
 	}
 }
 
-// Claude leaves a dim prompt suggestion in its composer after a turn, which a
-// plain screen capture reads as typed text. A turn the agent itself said it
-// ended (its Stop hook) has stopped whatever the composer shows, so Brain hears
-// after StoppedAfter, not at the Worker's lease (owner 2026-11-13).
-func TestSuperviseDelegatedTurnsAgentReportedStopIgnoresThePromptSuggestion(t *testing.T) {
+// A plain screen capture reads any text in Claude's composer, a dim hint
+// included, as typed. A turn the agent itself said it ended (its Stop hook) has
+// stopped whatever the composer shows, so Brain hears after StoppedAfter, not
+// at the Worker's lease (owner 2026-11-13).
+func TestSuperviseDelegatedTurnsAgentReportedStopIgnoresTheComposersText(t *testing.T) {
 	ledger := &recoveryLedger{fakeTurnLedger: newFakeTurnLedger(), workID: "work-1"}
 	submits := []string{}
 	w := newRecoveryWatcher(ledger, &submits)

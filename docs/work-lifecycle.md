@@ -184,10 +184,14 @@ reporting. Until then the Turn reads "Turn ended without a progress report;
 waiting for the Worker's report" and its Work is `waiting` ("The Worker's turn
 ended without a progress report; Brain is told if none follows."), not
 `running`; a new provider Activity (a background wake) or the Worker's late
-report sets it running or settles it. A Claude Worker's composer may hold a dim
-prompt suggestion after its turn, which a screen capture cannot tell from typed
-text, so a turn end that Claude's `Stop` hook reported counts as stopped
-whatever the composer shows.
+report sets it running or settles it. A screen capture cannot tell a dim hint in Claude's
+composer from typed text, so a turn end that Claude's `Stop` hook reported
+counts as stopped whatever the composer shows.
+
+Agent Sessions Mewla starts have Claude Code's next-prompt suggestion off
+([executors](executors.md)). A Claude you type into a Shell, and a Session
+started by an earlier version, may still show one, or the dimmed `Try "…"` of a
+new conversation, so an empty composer is still read with that placeholder in it.
 
 A delegated prompt is admitted either by the Worker's own first report or by
 the provider admission that carried its exact bytes. Claude receives Mewla's

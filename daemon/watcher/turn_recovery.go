@@ -779,8 +779,8 @@ func stalledDelegatedTurn(item probedPollWorker) (delegatedStall, bool) {
 		stall.declaredLease = declaredLeaseDeadline(item.workerSnap, turn)
 		// A Blocked turn already holds an actionable request for Brain. A turn
 		// the agent itself said it ended (Claude's Stop hook) has stopped
-		// whatever its composer shows: Claude leaves a dim prompt suggestion
-		// there, which reads as typed text on a plain screen capture.
+		// whatever its composer shows: a plain screen capture cannot tell a
+		// dim hint there from typed text.
 		stall.stopped = provider.Error == nil && turn.Status != TurnBlocked &&
 			(provider.AgentReported || isWorkerInputReady(item.workerSnap.Command, item.content))
 	case (!item.hasTurn || TurnTerminal(turn.Status)) && newestStale != nil:

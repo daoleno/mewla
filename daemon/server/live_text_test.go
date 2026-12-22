@@ -267,8 +267,8 @@ func timelineJSON(t *testing.T, items []brain.TimelineItem) string {
 func utf8Boundary(s string, i int) bool { return i >= len(s) || s[i]&0xC0 != 0x80 }
 
 // Only the main thread's reply shows: a fork whose last message is not the
-// transcript's latest user record (Claude's suggestion fork) never does, and a
-// reply once shown keeps showing when the transcript moves on.
+// transcript's latest user record (a side request Claude forks off it) never
+// does, and a reply once shown keeps showing when the transcript moves on.
 func TestLiveRowsOnlyForTheMainThread(t *testing.T) {
 	rig := newLiveRig(t, true)
 	prompt := "What is new?"
@@ -281,7 +281,7 @@ func TestLiveRowsOnlyForTheMainThread(t *testing.T) {
 		_, _ = w.Write(sseEvent(`{"type":"content_block_start","index":0,"content_block":{"type":"text"}}`))
 		_, _ = w.Write(textDelta(0, text))
 	}
-	write(mainTurnRequest("[SUGGESTION MODE: Suggest what the user might naturally type next.]"), "msg_fork", "run the tests. ")
+	write(mainTurnRequest("Name this conversation in a few words."), "msg_fork", "run the tests. ")
 	write(mainTurnRequest(prompt), "msg_main", "Here is what changed. More")
 	rig.now = rig.now.Add(time.Second)
 	rows := rig.srv.brainLiveRows(provider)

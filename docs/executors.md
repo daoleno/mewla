@@ -245,6 +245,12 @@ ones). A subscription sign-in is left alone. To choose yourself, set
 `CLAUDE_CODE_PROMPT_CACHE_TTL` in the executor command; Mewla never overrides
 it.
 
+**Prompt suggestions.** Claude Code's next-prompt suggestion is off in every
+agent Session Mewla starts (`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false`): it
+sends the whole context again after each turn, and Mewla shows it nowhere.
+Setting the variable to `true` in the executor command, or in the `env` block of
+a Claude Code settings file, turns it back on.
+
 **Images and web search in Codex.** Codex's `image_gen` and `web.run` go to the
 selected Codex connection, once and without retry, so it must serve them.
 Codex hides `image_gen` on a free ChatGPT plan; to offer it anyway, add `-c
