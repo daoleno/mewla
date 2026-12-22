@@ -222,7 +222,7 @@ function Under(props: { comic: () => Comic; index: () => number; pages: () => nu
   };
   return (
     <View class="min-h-[40px] gap-1.5 px-4">
-      <View class="min-h-[40px] flex-row items-center gap-2">
+      <View class="min-h-[40px] flex-row flex-wrap items-center gap-2">
         <If when={doing()}><Text testID="comic-doing" class="text-sub text-muted-foreground">{doing()}</Text></If>
         <If when={state() === "ready" && !take()?.asked}>
           <Pill testID="comic-share" icon="share" label="Share" filled onPress={() => sharingComic.set(at())} />
