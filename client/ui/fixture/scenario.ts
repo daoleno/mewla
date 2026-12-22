@@ -11,8 +11,7 @@ import { SKETCH, TALL, WIDE } from "./pictures";
 /**
  * The fixture's "now" in its test: the mock's day (the 12th) at 14:00 local, after the Work began (13:20) and before
  * the day's first reminder (15:00), as the mock shows it. The scenario's clock times are today's, so on the wall
- * clock what needs you changed through the day (from 15:00 the reminder's alert made it "4 need you"); the test
- * pins the app's clock here instead. On a device (`nsh dev`) the scenario keeps the real clock.
+ * clock what it shows changes through the day; the test pins the app's clock here instead. On a device (`nsh dev`) the scenario keeps the real clock.
  */
 export const FIXTURE_NOW = new Date(2026, 10, 12, 14, 0).getTime();
 
@@ -217,7 +216,11 @@ function zone(): string {
   try { return new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; }
 }
 
-/** EVENTS, the mock's month around "today" (the 12th there): day offsets from today. */
+/**
+ * EVENTS, the mock's month around "today" (the 12th there): day offsets from today. Their alerts count as answered:
+ * on the wall clock (a device, a test that does not pin it) one would otherwise cover the app for the 15 minutes
+ * from 15:00 and from 18:00, whatever is being shown or tested there.
+ */
 const EVENTS: [number, string, "bell" | "sync" | "flash", string][] = [
   [0, "15:00", "bell", "Review the pricing copy"], [0, "18:00", "sync", "Check atlas-api error budget"], [0, "23:30", "flash", "Deploy landing-site"],
   [1, "09:00", "flash", "Rotate staging keys"], [4, "10:00", "bell", "Renew the landing-site domain"], [4, "22:00", "flash", "Weekly dependency review"],
@@ -227,8 +230,8 @@ const calendar_items = EVENTS.map(([day, time, kind, title], i) => {
   const when = today(time, day);
   const base = { id: `cal-${i}`, title, status: "scheduled", next_at: when, timezone: zone(),
     created_at: ago(7 * 24 * HOUR), updated_at: ago(24 * HOUR), revision: 1 };
-  if (kind === "bell") return { ...base, kind: "reminder", notify_at: when, recurrence: "none" };
-  if (kind === "sync") return { ...base, kind: "reminder", notify_at: when, recurrence: "daily" };
+  if (kind === "bell") return { ...base, kind: "reminder", notify_at: when, acked_at: when, recurrence: "none" };
+  if (kind === "sync") return { ...base, kind: "reminder", notify_at: when, acked_at: when, recurrence: "daily" };
   return { ...base, kind: "scheduled_action", due_at: when, recurrence: "none", action_instruction: title, action_cwd: "/home/me/work/landing-site" };
 });
 

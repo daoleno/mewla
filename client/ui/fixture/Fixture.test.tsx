@@ -21,6 +21,17 @@ describe("the mock's scenario on the app (the fidelity sheet's fixture)", () => 
     expect(app.texts().join(" ")).toContain("When does tonight's deploy go out?");
   }, 30_000);
 
+  test("no reminder of the scenario covers the app, whatever the time of day", async () => {
+    for (const hour of [15, 18]) {
+      const app = await open(APP, { platform: "android", storage, host: phoneHost({}), clock: { time: new Date().setHours(hour, 5, 0, 0) } });
+      await app.waitFor("text:3 need you", { timeout: 10_000 });
+      await app.wait(2_000);
+      expect(app.shows("id:calendar-alert-card")).toBe(false);
+      await app.press("id:state-control");
+      await app.waitFor("id:tray", { timeout: 10_000 });
+    }
+  }, 60_000);
+
   test("the tray lists the mock's Sessions and what needs you", async () => {
     const app = await fixture();
     await app.waitFor("text:3 need you", { timeout: 10_000 });
