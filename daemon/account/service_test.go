@@ -963,6 +963,15 @@ func TestIdentityForKeyReportsTheSignedInAccount(t *testing.T) {
 	if identity.ProviderCreatedAt.IsZero() || h.clock.Now().Sub(identity.ProviderCreatedAt) < 300*24*time.Hour {
 		t.Fatalf("the fake provider should claim an old account, got %v", identity.ProviderCreatedAt)
 	}
+	if identity.Relay != "" {
+		t.Fatalf("a computer that never reported a relay is on %q", identity.Relay)
+	}
+	if _, err := h.service.config.Store.db.Exec(`INSERT INTO machine_relays (machine_id, relay, updated_at) SELECT id, 'hk', 1 FROM machines`); err != nil {
+		t.Fatal(err)
+	}
+	if identity, ok, err := h.service.config.Store.IdentityForKey(context.Background(), daemon.PublicKeyHex()); err != nil || !ok || identity.Relay != "hk" || identity.Login != "ada" {
+		t.Fatalf("identity after a relay report = %+v, %v, %v", identity, ok, err)
+	}
 	if _, ok, _ := h.service.config.Store.IdentityForKey(context.Background(), newDaemon(t).PublicKeyHex()); ok {
 		t.Fatal("a key with no machine has an identity")
 	}

@@ -44,15 +44,17 @@ func photoBytes(t *testing.T, w, h int) []byte {
 }
 
 type feedMedia struct {
-	Kind    string `json:"kind"`
-	URL     string `json:"url"`
-	Width   int    `json:"width"`
-	Height  int    `json:"height"`
-	Bytes   int64  `json:"bytes"`
-	Preview string `json:"preview"`
-	Poster  *struct {
-		URL     string `json:"url"`
-		Preview string `json:"preview"`
+	Kind     string `json:"kind"`
+	URL      string `json:"url"`
+	Fallback string `json:"fallback"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+	Bytes    int64  `json:"bytes"`
+	Preview  string `json:"preview"`
+	Poster   *struct {
+		URL      string `json:"url"`
+		Fallback string `json:"fallback"`
+		Preview  string `json:"preview"`
 	} `json:"poster"`
 }
 

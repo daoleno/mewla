@@ -62,6 +62,15 @@ func TestFriendsMediaStoreChoices(t *testing.T) {
 	}
 	t.Setenv("MEWLA_ACCOUNT_MEDIA_ACCESS_KEY", "k")
 	t.Setenv("MEWLA_ACCOUNT_MEDIA_SECRET_KEY", "s")
+	if _, err := (friendsMediaFlags{dir: t.TempDir(), nearURL: "https://n"}).store("https://x"); err == nil {
+		t.Fatal("a near host without its relay was accepted")
+	}
+	if near := (friendsMediaFlags{nearURL: "https://n", nearRelay: "hk"}).near(); near == nil || near.BaseURL != "https://n" || near.Relay != "hk" {
+		t.Fatalf("near = %+v", near)
+	}
+	if near := (friendsMediaFlags{}).near(); near != nil {
+		t.Fatal("a near host nobody asked for")
+	}
 	full := friendsMediaFlags{endpoint: "https://e", bucket: "b", publicURL: "https://m"}
 	if store, err := full.store(""); err != nil || store == nil {
 		t.Fatalf("object store = %v, %v", store, err)

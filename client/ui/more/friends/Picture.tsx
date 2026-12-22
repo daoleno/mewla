@@ -1,6 +1,6 @@
 import { cleanup, effect, Image, lifecycle, signal, untracked, View } from "nsh";
 import { Button } from "nsh/base";
-import { nextTry, pictureAddress, PICTURE_STALL_MS, type PictureState } from "../../../core/friends/picture";
+import { NEAR_STALL_MS, NEAR_WHOLE_MS, nearFirst, nextTry, pictureAddress, PICTURE_STALL_MS, restNear, type PictureState } from "../../../core/friends/picture";
 import { motion } from "../../../core/motion/tokens";
 import { platform } from "../../../core/platform";
 import { Icon } from "../../kit/Icon";
@@ -13,14 +13,17 @@ const PREVIEW_AFTER_MS = 400;
  * A picture of a post, filling its frame, that always shows where it stands: its tiny preview (or a placeholder
  * block) while it loads, with the slow line once that takes long; then the picture; or, when its tries are
  * used up (core/friends/picture.ts), a refresh glyph that a tap answers. Back in the app, one that was still
- * loading or had failed starts again: its connection may not have outlived the time away. A `poster` lies under a
+ * loading or had failed starts again: its connection may not have outlived the time away. One with a `fallback`
+ * is read at `src` first, a copy near the reader, and from there on at the other address. A `poster` lies under a
  * video's Play, which is what a tap means there: one that failed leaves its preview and asks for nothing.
  */
-export function FriendsPicture(props: { src: string; preview?: string; label?: string; poster?: boolean }) {
+export function FriendsPicture(props: { src: string; fallback?: string; preview?: string; label?: string; poster?: boolean }) {
   const state = signal<PictureState>("loading");
   const attempt = signal(0);
   const under = signal(true);
   let failures = 0;
+  let near = false;
+  let started = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   // A browser reports no progress, so there a slow picture cannot be told from a stopped one.
   const tellsProgress = platform().os !== "web";
@@ -33,14 +36,25 @@ export function FriendsPicture(props: { src: string; preview?: string; label?: s
     state.set("loading");
     under.set(true);
     attempt.set(untracked(attempt) + 1);
+    started = Date.now();
     watch();
   };
   const watch = () => {
     clearTimeout(timer);
-    if (tellsProgress) after(PICTURE_STALL_MS, failed);
+    if (near) after(Math.max(0, Math.min(tellsProgress ? NEAR_STALL_MS : NEAR_WHOLE_MS, started + NEAR_WHOLE_MS - Date.now())), tooSlow);
+    else if (tellsProgress) after(PICTURE_STALL_MS, failed);
+  };
+  const tooSlow = () => {
+    restNear(props.src);
+    failed();
   };
   const failed = () => {
     if (untracked(state) !== "loading") return;
+    if (near) {
+      near = false;
+      start();
+      return;
+    }
     const wait = nextTry(++failures);
     if (wait === null) {
       clearTimeout(timer);
@@ -49,6 +63,7 @@ export function FriendsPicture(props: { src: string; preview?: string; label?: s
   };
   const again = () => {
     failures = 0;
+    near = nearFirst({ url: props.src, fallback: props.fallback });
     start();
   };
 
@@ -75,7 +90,7 @@ export function FriendsPicture(props: { src: string; preview?: string; label?: s
   // Each try is an image of its own: the one before is taken away, and its connection with it.
   const picture = (n: number) => (
     <Image
-      src={pictureAddress(props.src, n, platform().os)}
+      src={pictureAddress(near ? props.src : props.fallback ?? props.src, n, platform().os)}
       class="absolute inset-0"
       style={{ objectFit: "cover" }}
       accessibilityLabel={props.label}

@@ -585,6 +585,46 @@ describe("Friends on a slow route", () => {
     await app.clock!.runFor(8_000);
     await app.waitFor("id:friends-picture-retry");
   });
+
+  const near = (name: string) => [{ ...image(`https://near.test/${name}`)[0], fallback: `https://cdn.test/${name}` }];
+
+  test("a picture whose near address fails is read at the other one at once", async () => {
+    const c = computer(on(), feed([post("p1", { media: near("a.webp") })]), { name: "friends" });
+    const app = await open(HARNESS, { ...c.options, clock: {} });
+    await app.waitFor("id:friends-picture-loading");
+    await app.failImages("https://near.test/*");
+    expect(app.shows("id:friends-picture-loading")).toBe(true);
+    // There nothing arrives, and it has all its tries: 4 of 12 s, and 1, 3 and 8 s between them.
+    await app.clock!.runFor(59_000);
+    expect(app.shows("id:friends-picture-retry")).toBe(false);
+    await app.clock!.runFor(2_000);
+    await app.waitFor("id:friends-picture-retry");
+  });
+
+  test("a near address that is silent for 3 s is left for the other one, and rests for a minute", async () => {
+    // Nothing arrives from the near one, and the other fails at once: its tries take 12 s in all.
+    const c = computer(on(), feed([post("p1", { media: near("a.webp") })]), { name: "friends" });
+    const app = await open(HARNESS, { ...c.options, clock: {} });
+    await app.failImages("https://cdn.test/*");
+    await app.waitFor("id:friends-picture-loading");
+    await app.clock!.runFor(14_000);
+    expect(app.shows("id:friends-picture-retry")).toBe(false);
+    await app.clock!.runFor(2_000);
+    await app.waitFor("id:friends-picture-retry");
+    // Asked again while the near one rests, it goes to the other one directly.
+    await app.press("id:friends-picture-retry");
+    await app.waitFor("id:friends-picture-loading");
+    await app.clock!.runFor(13_000);
+    await app.waitFor("id:friends-picture-retry");
+    // A minute on, the near one is tried first again.
+    await app.clock!.runFor(60_000);
+    await app.press("id:friends-picture-retry");
+    await app.waitFor("id:friends-picture-loading");
+    await app.clock!.runFor(14_000);
+    expect(app.shows("id:friends-picture-retry")).toBe(false);
+    await app.clock!.runFor(2_000);
+    await app.waitFor("id:friends-picture-retry");
+  });
 });
 
 describe("a post's video", () => {

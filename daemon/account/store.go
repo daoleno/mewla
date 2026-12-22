@@ -200,6 +200,9 @@ type Identity struct {
 	// CreatedAt is when this Mewla account was made.
 	CreatedAt time.Time
 	Disabled  bool
+	// Relay is the relay the computer that asked last reported, "" when it
+	// never has.
+	Relay string
 }
 
 // IdentityForKey returns the account a computer's daemon key is signed in
@@ -208,9 +211,10 @@ func (s *Store) IdentityForKey(ctx context.Context, key string) (Identity, bool,
 	var record Identity
 	var disabled, providerCreated, created int64
 	err := s.db.QueryRowContext(ctx,
-		`SELECT a.id, a.login, a.disabled, a.provider_created_at, a.created_at
-		 FROM machines m JOIN accounts a ON a.id = m.account_id WHERE m.daemon_public_key = ?`, key,
-	).Scan(&record.ID, &record.Login, &disabled, &providerCreated, &created)
+		`SELECT a.id, a.login, a.disabled, a.provider_created_at, a.created_at, COALESCE(r.relay, '')
+		 FROM machines m JOIN accounts a ON a.id = m.account_id LEFT JOIN machine_relays r ON r.machine_id = m.id
+		 WHERE m.daemon_public_key = ?`, key,
+	).Scan(&record.ID, &record.Login, &disabled, &providerCreated, &created, &record.Relay)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Identity{}, false, nil
 	}

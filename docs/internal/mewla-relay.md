@@ -413,6 +413,39 @@ Rollback, in this order:
 Quebec is untouched throughout, and Pairing V1, LAN and Tailscale paths do not
 depend on any of this.
 
+## Pictures in Hong Kong
+
+`mewla-pictures` (`daemon/nearmedia`, the `pictures` accessory in
+`config/deploy.asia.yml`) keeps a copy of Friends' pictures on the Hong Kong
+host and serves them at `https://friends-media-hk.mewla.ai` (an unproxied A
+record, certificate from Let's Encrypt by TLS-ALPN-01). From China Telecom
+(Chengdu), new connections, 12 each: a 154 KB picture takes 0.46 s (median;
+slowest 2.2 s) against 2.26 s (3.4 s) from `friends-media.mewla.ai`.
+
+It is reached through the relay's one static SNI route,
+`-sni-route=friends-media-hk.mewla.ai=mewla-pictures:8443`: the relay looks the
+container's alias up for every connection, so **the pictures container is
+stopped, upgraded and removed without touching the relay**. Never restart this
+relay for it: a 9 s restart (12-22) sent all 11 of its computers to Quebec for
+4 minutes and cut one computer's link to another for 79 s.
+
+What it takes from the host is bounded, and what does not fit goes to
+`friends-media.mewla.ai` by redirect: 1 GiB of disk (longest unread first), 192
+MB of memory, half a CPU, 6 MiB/s for everyone together, 96 transfers (24 per
+address), 512 connections. It holds no credentials: it reads the public host.
+It takes GET and HEAD of a picture's key and nothing else, no video.
+
+- Upgrade: load the image on the host as for the relay, then
+  `MEWLA_PICTURES_VERSION=<sha> MEWLA_LINK_VERSION=<the relay's sha> kamal
+  accessory stop|remove_container|boot pictures -c config/deploy.asia.yml`.
+  Its copies and certificate are in the volume `mewla-link-asia-pictures`.
+- Off: remove the two `-friends-media-near-*` flags from `config/deploy.yml`
+  and merge (or just stop the container: the service stops naming it within a
+  minute). The relay's route may stay; without its container it only refuses.
+- Health: `curl https://friends-media-hk.mewla.ai/healthz`; counts (hits,
+  misses, redirects, bytes): `/stats` on the container's port 8080, from the
+  host only, and in its log every 15 minutes.
+
 ## Hosted remote access
 
 `config/deploy.yml` deploys the hosted service with Kamal on one host

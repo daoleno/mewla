@@ -19,6 +19,9 @@ type friendsMediaFlags struct {
 	region    string
 	bucket    string
 	publicURL string
+
+	nearURL   string
+	nearRelay string
 }
 
 func (f *friendsMediaFlags) register(flags *flag.FlagSet) {
@@ -27,11 +30,24 @@ func (f *friendsMediaFlags) register(flags *flag.FlagSet) {
 	flags.StringVar(&f.region, "friends-media-region", "auto", "region for the Friends media bucket")
 	flags.StringVar(&f.bucket, "friends-media-bucket", "", "bucket for Friends media")
 	flags.StringVar(&f.publicURL, "friends-media-public-url", "", "public address the bucket is read from, a host of its own (for example https://friends-media.mewla.ai)")
+	flags.StringVar(&f.nearURL, "friends-media-near-url", "", "a mewla-pictures host of the same pictures, handed out while it answers to computers on -friends-media-near-relay (off when empty)")
+	flags.StringVar(&f.nearRelay, "friends-media-near-relay", "", "name of the -relay whose computers read pictures at -friends-media-near-url")
+}
+
+// near is the second pictures host, or nil when there is none.
+func (f friendsMediaFlags) near() *friendsvc.NearPictures {
+	if f.nearURL == "" {
+		return nil
+	}
+	return &friendsvc.NearPictures{Relay: f.nearRelay, BaseURL: f.nearURL}
 }
 
 // store builds the media store, or nil when media is off. accountURL is the
 // service's own public address, which a directory store serves media under.
 func (f friendsMediaFlags) store(accountURL string) (friendsvc.MediaStore, error) {
+	if (f.nearURL == "") != (f.nearRelay == "") {
+		return nil, errors.New("-friends-media-near-url and -friends-media-near-relay go together")
+	}
 	switch {
 	case f.endpoint != "" || f.bucket != "" || f.publicURL != "":
 		access, secret := strings.TrimSpace(os.Getenv("MEWLA_ACCOUNT_MEDIA_ACCESS_KEY")), strings.TrimSpace(os.Getenv("MEWLA_ACCOUNT_MEDIA_SECRET_KEY"))
