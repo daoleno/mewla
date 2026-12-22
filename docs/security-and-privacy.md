@@ -415,7 +415,9 @@ removed.
   waits as a draft.
 - **Post by itself** (default on) posts clean ones unread, at most one a day;
   each notifies your phone and can be deleted. Off, every piece is a draft. A
-  sitting costs about seven model calls on your agent (@@COST@@) and
+  sitting costs about seven model calls on your agent (measured with Claude
+  Opus writing and judging: about $0.45, and $1.00 every third night, when it
+  also looks for chart numbers on the web) and
   one to three images of your Onlora quota: fewer when it would not last to the
   period's end, and never its last ten.
 - **No silent stand-in:** each step is asked of one agent (its `routing.md`
