@@ -24,6 +24,8 @@ type fakeOnlora struct {
 	picture string
 	slow    int // get_job answers before the picture is there
 	fail    string
+	flaky   int // orders the engine fails first, refunded
+	billed  string
 	deaf    int // get_job calls that time out first
 }
 
@@ -54,6 +56,10 @@ func (o *fakeOnlora) call(_ context.Context, _ string, tool string, args map[str
 		item := args["items"].([]map[string]any)[0]
 		if refs := item["references"].([]string); len(refs) != 1 || refs[0] != "img_sheet" {
 			return nil, errors.New("drawn without the sheet")
+		}
+		if o.flaky > 0 {
+			o.flaky--
+			return answer(map[string]any{"assets": []any{}, "jobs": []any{map[string]any{"id": "job_1", "status": "failed", "error": map[string]any{"code": "engine", "message": "fetch failed", "retryable": true, "billed": o.billed}}}})
 		}
 		if o.slow > 0 {
 			return answer(job("running"))
@@ -221,6 +227,15 @@ func TestArtistFetchesAPaidPictureAgain(t *testing.T) {
 	// Looking at the job may time out; the order is not sent again.
 	onlora.calls, onlora.slow, onlora.deaf, tries = nil, 1, 2, broken
 	if _, err := artist.Draw(context.Background(), "a cat", sheet, t.TempDir()); err != nil || strings.Join(onlora.calls, " ") != "generate_image get_job get_job get_job" {
+		t.Fatalf("calls = %v, %v", onlora.calls, err)
+	}
+	// An order the engine failed and refunded is sent again, a paid one never.
+	onlora.calls, onlora.slow, onlora.flaky, onlora.billed, tries = nil, 0, 2, "refunded", broken
+	if _, err := artist.Draw(context.Background(), "a cat", sheet, t.TempDir()); err != nil || len(onlora.calls) != 3 {
+		t.Fatalf("calls = %v, %v", onlora.calls, err)
+	}
+	onlora.calls, onlora.flaky, onlora.billed = nil, 1, "yes"
+	if _, err := artist.Draw(context.Background(), "a cat", sheet, t.TempDir()); err == nil || len(onlora.calls) != 1 {
 		t.Fatalf("calls = %v, %v", onlora.calls, err)
 	}
 	// One that never comes names its cause, never the signed link.

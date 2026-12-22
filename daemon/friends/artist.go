@@ -28,7 +28,10 @@ const (
 	// touches: they are the person's to use.
 	artistReserve = 10
 	// artistWait bounds one picture, waiting for the service included.
-	artistWait = 6 * time.Minute
+	artistWait = 9 * time.Minute
+	// artistOrders is how many times one picture is ordered when the service
+	// says the order failed, is refunded and may be sent again.
+	artistOrders = 3
 	// maxDrawnBytes bounds a generated picture's download.
 	maxDrawnBytes = 24 << 20
 	// artistOrderWait and artistJobWait are how many seconds the service holds
@@ -140,41 +143,59 @@ func (a *Artist) Draw(ctx context.Context, prompt string, reference Reference, d
 	if err != nil {
 		return "", err
 	}
+	for order := 1; ; order++ {
+		path, again, err := a.order(ctx, account, project, sheet, prompt, dir)
+		if err == nil || !again || order == artistOrders || ctx.Err() != nil {
+			return path, err
+		}
+		select {
+		case <-ctx.Done():
+			return "", err
+		case <-time.After(artistFetchPause):
+		}
+	}
+}
+
+// order asks for one picture and waits for it; again says that the service
+// failed it, took nothing for it and would try once more.
+func (a *Artist) order(ctx context.Context, account, project, sheet, prompt, dir string) (path string, again bool, err error) {
 	var made drawnAnswer
 	err = a.call(ctx, account, "generate_image", map[string]any{
 		"project_id": project, "wait_s": artistOrderWait,
 		"items": []map[string]any{{"prompt": prompt, "references": []string{sheet}, "quality": "high", "size": "1024x1024"}},
 	}, &made)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	failed := 0
 	for {
 		if url := made.url(); url != "" {
-			return a.fetch(ctx, url, dir)
+			path, err := a.fetch(ctx, url, dir)
+			return path, false, err
 		}
 		if len(made.Jobs) == 0 {
-			return "", errors.New("Onlora returned neither a picture nor a job")
+			return "", false, errors.New("Onlora returned neither a picture nor a job")
 		}
 		job := made.Jobs[0]
 		if job.Error != nil {
-			return "", fmt.Errorf("Onlora could not draw it: %s", firstNonEmptyText(job.Error.Message, job.Error.Code, "no reason given"))
+			again := job.Error.Retryable && (job.Error.Billed == "refunded" || job.Error.Billed == "no")
+			return "", again, fmt.Errorf("Onlora could not draw it: %s", firstNonEmptyText(job.Error.Message, job.Error.Code, "no reason given"))
 		}
 		if job.Status == "succeeded" {
-			return "", errors.New("Onlora says the picture is done but gave no link to it")
+			return "", false, errors.New("Onlora says the picture is done but gave no link to it")
 		}
 		if job.Status == "failed" || job.Status == "cancelled" || job.ID == "" {
-			return "", fmt.Errorf("Onlora could not draw it: %s", firstNonEmptyText(job.Message, job.Status))
+			return "", false, fmt.Errorf("Onlora could not draw it: %s", firstNonEmptyText(job.Message, job.Status))
 		}
 		var seen drawnAnswer
 		if err := a.call(ctx, account, "get_job", map[string]any{"job_ids": []string{job.ID}, "wait_s": artistJobWait}, &seen); err != nil {
 			// Looking again costs nothing, the picture is paid for.
 			if failed++; failed == artistLooks || ctx.Err() != nil {
-				return "", err
+				return "", false, err
 			}
 			select {
 			case <-ctx.Done():
-				return "", err
+				return "", false, err
 			case <-time.After(artistFetchPause):
 			}
 			continue
@@ -194,6 +215,10 @@ type drawnAnswer struct {
 		Error   *struct {
 			Code    string `json:"code"`
 			Message string `json:"message"`
+			// Retryable and Billed ("no", "refunded"): a new order costs
+			// nothing extra.
+			Retryable bool   `json:"retryable"`
+			Billed    string `json:"billed"`
 		} `json:"error"`
 	} `json:"jobs"`
 }
