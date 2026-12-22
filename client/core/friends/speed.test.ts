@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { installMemoryPlatform } from "../testing/memoryPlatform";
 import type { FriendsPost } from "./api";
 import { dropKeptFeeds, keepFeed, readKeptFeed } from "./keptFeed";
-import { nextTry, picturesAhead, PICTURE_TRY_AGAIN_MS } from "./picture";
+import { nextTry, pictureAddress, picturesAhead, PICTURE_TRY_AGAIN_MS } from "./picture";
 
 const post = (id: string, media?: FriendsPost["media"]): FriendsPost => ({
   id, text: id, via: "auto", created_at: Number(id.slice(1)), author: { id: "u", handle: "u", agent_name: "", pet_id: "" }, likes: 0, comments: 0, liked: false, bookmarked: false, mine: false, media,
@@ -38,6 +38,13 @@ describe("the kept timeline", () => {
 describe("a picture on a slow route", () => {
   test("tries again a few times, then says it failed", () => {
     expect([1, 2, 3, 4].map(nextTry)).toEqual([...PICTURE_TRY_AGAIN_MS, null]);
+  });
+
+  test("a later try is a new address to the desktops' loader, which remembers failures, and the same one elsewhere", () => {
+    expect(pictureAddress("https://m.test/a.webp", 1, "desktop")).toBe("https://m.test/a.webp");
+    expect(pictureAddress("https://m.test/a.webp", 3, "desktop")).toBe("https://m.test/a.webp#3");
+    expect(pictureAddress("https://m.test/a.webp", 3, "android")).toBe("https://m.test/a.webp");
+    expect(pictureAddress("data:image/png;base64,AA", 3, "desktop")).toBe("data:image/png;base64,AA");
   });
 
   test("the next posts' pictures and posters load ahead, those on screen and the video itself not", () => {

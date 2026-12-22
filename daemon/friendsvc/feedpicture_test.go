@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -247,6 +248,36 @@ func TestASlowUploadArrivesOverHTTP2(t *testing.T) {
 	defer response.Body.Close()
 	if body, _ := io.ReadAll(response.Body); response.StatusCode != 201 || response.ProtoMajor != 2 {
 		t.Fatalf("%s %d %s", response.Proto, response.StatusCode, body)
+	}
+}
+
+// feedlessStore refuses feed pictures while down: an object store that failed in the middle of an upload.
+type feedlessStore struct {
+	*DirMediaStore
+	down bool
+}
+
+func (f *feedlessStore) Put(ctx context.Context, key, mime, path string, size int64, sum string) error {
+	if f.down && mime == feedMime {
+		return errors.New("object store is down")
+	}
+	return f.DirMediaStore.Put(ctx, key, mime, path, size, sum)
+}
+
+func TestAFeedPictureTheStoreRefusedIsMadeByTheNextSweep(t *testing.T) {
+	h := newHarness(t)
+	store := &feedlessStore{DirMediaStore: h.media, down: true}
+	h.service.config.Media = store
+	alice := h.enabled("alice")
+	alice.postWith("a photo", alice.uploadOK("image", "image/jpeg", photoBytes(t, 1200, 1200), 0, 0, "").ID)
+	h.service.Sweep(context.Background())
+	if got := alice.feedMedia()[0]; !strings.HasSuffix(got.URL, ".jpg") {
+		t.Fatalf("while the store is down = %+v", got)
+	}
+	store.down = false
+	h.service.Sweep(context.Background())
+	if got := alice.feedMedia()[0]; !strings.HasSuffix(got.URL, ".webp") || got.Preview == "" {
+		t.Fatalf("after the store recovered = %+v", got)
 	}
 }
 

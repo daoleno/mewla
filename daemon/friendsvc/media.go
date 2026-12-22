@@ -384,6 +384,7 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	// Made before the upload is answered, so a post never names a picture that
 	// is not there yet.
+	feedTried := true
 	if record.Kind != "video" {
 		_, err := staged.Seek(0, io.SeekStart)
 		if err == nil {
@@ -391,15 +392,16 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			logger.Warn("could not make a feed picture", applog.Err(err), slog.String("object", record.Key))
+			feedTried = errors.Is(err, errNoFeedPicture)
 		}
 	}
 	if _, err := s.config.Store.db.ExecContext(ctx,
 		`INSERT INTO media (id, person_id, kind, key, mime, bytes, width, height, duration_ms, poster_id, sha256, created_at,
 			feed_key, feed_bytes, feed_width, feed_height, preview, feed_tried)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		record.ID, record.PersonID, record.Kind, record.Key, record.Mime, record.Bytes, record.Width, record.Height,
 		record.DurationMS, record.PosterID, record.SHA256, record.CreatedAt,
-		record.FeedKey, record.FeedBytes, record.FeedWidth, record.FeedHeight, record.Preview); err != nil {
+		record.FeedKey, record.FeedBytes, record.FeedWidth, record.FeedHeight, record.Preview, boolInt(feedTried)); err != nil {
 		_ = s.config.Media.Delete(ctx, record.Key)
 		if record.FeedKey != "" {
 			_ = s.config.Media.Delete(ctx, record.FeedKey)

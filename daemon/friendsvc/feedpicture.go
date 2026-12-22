@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"image"
 	"io"
@@ -95,13 +96,20 @@ func encodeAtWidth(img image.Image, width, quality int) (encodedPicture, error) 
 	return encodedPicture{out.Bytes(), w, h}, nil
 }
 
+// errNoFeedPicture is an image no feed picture can be made of, now or later;
+// any other error of addFeedPicture may be gone at the next try.
+var errNoFeedPicture = errors.New("no feed picture can be made")
+
 // addFeedPicture makes and stores the feed picture of record from source and
 // fills its feed fields. A picture that cannot be made is not a refusal: the
 // upload itself is shown.
 func (s *Service) addFeedPicture(ctx context.Context, record *mediaRecord, source io.Reader) error {
 	made, err := makeFeedPicture(ctx, source, record.Bytes)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", errNoFeedPicture, err)
 	}
 	record.Preview = made.Preview
 	if len(made.Data) == 0 {
@@ -130,8 +138,9 @@ func (s *Service) addFeedPicture(ctx context.Context, record *mediaRecord, sourc
 }
 
 // backfillFeedPictures makes the feed pictures of media uploaded before there
-// were any. Each is tried once: one that cannot be made keeps its upload. An
-// object store that does not answer is tried again by the next sweep.
+// were any, or whose upload could not store one. One that cannot be made is
+// tried once and keeps its upload; an object store that does not answer is
+// asked again by the next sweep.
 func (s *Service) backfillFeedPictures(ctx context.Context) {
 	rows, err := s.config.Store.db.QueryContext(ctx,
 		`SELECT `+mediaColumns+` FROM media WHERE feed_tried = 0 AND kind IN ('image', 'poster') ORDER BY created_at DESC LIMIT 200`)
@@ -157,6 +166,9 @@ func (s *Service) backfillFeedPictures(ctx context.Context) {
 				return
 			}
 			logger.Warn("could not make a feed picture", applog.Err(err), slog.String("object", m.Key))
+			if !errors.Is(err, errNoFeedPicture) {
+				continue
+			}
 		}
 		result, err := s.config.Store.db.ExecContext(ctx,
 			`UPDATE media SET feed_key = ?, feed_bytes = ?, feed_width = ?, feed_height = ?, preview = ?, feed_tried = 1 WHERE id = ? AND feed_tried = 0`,

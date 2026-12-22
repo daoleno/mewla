@@ -14,6 +14,15 @@ export function nextTry(failures: number): number | null {
   return PICTURE_TRY_AGAIN_MS[failures - 1] ?? null;
 }
 
+/**
+ * The address of a picture's `attempt`-th try. The desktops' image loader answers a failed address from memory
+ * for 30 s, so a later try there names it anew by a fragment, which no server sees. The phones' loader asks again,
+ * and keeps a picture on disk by its address, so there it stays as it is.
+ */
+export function pictureAddress(src: string, attempt: number, os: string): string {
+  return attempt > 1 && os === "desktop" && /^https?:/i.test(src) ? `${src}#${attempt}` : src;
+}
+
 /** The pictures of the posts just below what is on screen: what to load ahead. */
 export function picturesAhead<P extends { id: string; media?: readonly { kind: string; url: string; poster?: { url: string } }[] }>(posts: readonly P[], visible: readonly string[], ahead = 3): string[] {
   const seen = new Set(visible);

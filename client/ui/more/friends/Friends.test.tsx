@@ -498,6 +498,33 @@ describe("Friends on a slow route", () => {
     await app.waitUntil(() => app.storage()[KEPT]?.includes("New post") ?? false);
   });
 
+  test("a picture that failed starts again when the app comes back to the front", async () => {
+    const c = computer(on(), feed([post("p1", { media: image("https://cdn.test/a.webp") })]), { name: "friends" });
+    const app = await open(HARNESS, { ...c.options, clock: {} });
+    await app.waitFor("id:friends-picture-loading");
+    await app.clock!.runFor(63_000);
+    await app.waitFor("id:friends-picture-retry");
+    await app.setLifecycle("background");
+    await app.setLifecycle("active");
+    await app.waitFor("id:friends-picture-loading");
+  });
+
+  test("a draft's picture that does not come is asked for again, then says so and a tap asks", async () => {
+    let asks = 0;
+    let works = false;
+    const draft = { id: "d1", text: "A drawing", created_at: new Date().toISOString(), media: [{ file: "a.jpg", kind: "image", mime: "image/jpeg", width: 10, height: 10, bytes: 10 }] };
+    const c = computer(on({ drafts: [draft] }), (op) => (op.op === "draft_media" ? (asks++, works ? { mime: "image/png", width: 1, height: 1, data: PNG } : undefined) : { ok: true }), { name: "friends-drafts" });
+    const app = await open(HARNESS, { ...c.options, clock: {} });
+    await app.waitFor("id:draft-media-a.jpg");
+    await app.clock!.runFor(13_000);
+    await app.waitFor("id:draft-media-retry-a.jpg");
+    expect(asks).toBe(4);
+    works = true;
+    await app.press("id:draft-media-retry-a.jpg");
+    await app.waitFor("id:draft-media-retry-a.jpg", { state: "gone" });
+    expect(asks).toBe(5);
+  });
+
   test("a post opened from the timeline is there at once; its comments follow", async () => {
     const c = computer(on(), (op) => (op.path === "/posts/p1" ? { status: 200, body: { post: post("p1", { likes: 7 }), comments: [{ id: "c1", text: "Lovely", created_at: Date.now(), author: lena, mine: false }] } } : feed([post("p1")])(op)), { name: "friends" });
     const door = c.options.network[DOOR];

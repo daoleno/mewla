@@ -208,7 +208,7 @@ function PostVideo(props: { media: FriendsMedia; postId: string; owner: string; 
         onPress={start}
         class="flex-1 active:opacity-80"
       >
-        <If when={props.media.poster}>{(poster) => <View class="absolute inset-0"><FriendsPicture src={poster().url} preview={poster().preview} /></View>}</If>
+        <If when={props.media.poster}>{(poster) => <View class="absolute inset-0"><FriendsPicture src={poster().url} preview={poster().preview} poster /></View>}</If>
         <View class="absolute inset-0 items-center justify-center">
           <PlayDisc />
         </View>
