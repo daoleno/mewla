@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
@@ -264,5 +265,25 @@ func TestAGoodIdeaThatWasNotDrawnMayComeBack(t *testing.T) {
 	log := []AutoEntry{{Pieces: []PieceNote{{Idea: "kept", Fate: FateKept}, {Idea: "queue", Fate: FateNotDrawn}, {Idea: "well", Fate: FateBroken}, {Idea: "dull", Fate: FateBelowBar}}}}
 	if got := TriedIdeas(log); len(got) != 1 || got[0] != "dull" {
 		t.Fatalf("tried = %v", got)
+	}
+}
+
+func TestAnOffCentreGutterIsFoundUnderAPaleSky(t *testing.T) {
+	// Four panels with dark borders, pale at the top and dark below, and the
+	// rows' gutter well above the middle, as an image model once drew it.
+	img := image.NewRGBA(image.Rect(0, 0, 1024, 1024))
+	fill := func(r image.Rectangle, c color.Color) {
+		draw.Draw(img, r, image.NewUniform(c), image.Point{}, draw.Src)
+	}
+	cream, dark, soil := color.RGBA{253, 246, 233, 255}, color.RGBA{60, 35, 30, 255}, color.RGBA{110, 60, 40, 255}
+	fill(img.Bounds(), color.RGBA{250, 236, 220, 255})
+	for _, r := range []image.Rectangle{image.Rect(12, 12, 506, 470), image.Rect(518, 12, 1012, 470), image.Rect(12, 482, 506, 1012), image.Rect(518, 482, 1012, 1012)} {
+		fill(r, dark)
+		fill(r.Inset(6), cream)
+		fill(image.Rect(r.Min.X+6, r.Min.Y+170, r.Max.X-6, r.Max.Y-6), soil)
+	}
+	boxes := panelBoxes(img)
+	if got := []int{boxes[0].Max.X, boxes[1].Min.X, boxes[0].Max.Y, boxes[2].Min.Y}; got[0] != 506 || got[1] != 518 || got[2] != 470 || got[3] != 482 {
+		t.Fatalf("gutters = %v", got)
 	}
 }

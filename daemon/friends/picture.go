@@ -291,29 +291,25 @@ func crop(img image.Image, box image.Rectangle) image.Image {
 	return out
 }
 
-// panelBoxes finds the four panels of a drawn 2x2 grid: the gutter is the
-// brightest band near the middle, between the panels' dark borders. A grid
-// with no clear gutter is cut in half.
+// panelBoxes finds the four panels of a drawn 2x2 grid. The gutter is the one
+// band near the middle that no dark line crosses: a line through a panel always
+// meets the panel's borders, however pale the scene is. A grid with no clear
+// gutter is cut in half.
 func panelBoxes(img image.Image) []image.Rectangle {
 	bounds := img.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
-	cols, rows := make([]float64, w), make([]float64, h)
+	cols, rows := make([]int, w), make([]int, h)
 	for y := 0; y < h; y++ {
 		for x := 0; x < w; x++ {
 			r, g, b, _ := img.At(bounds.Min.X+x, bounds.Min.Y+y).RGBA()
-			light := (0.299*float64(r) + 0.587*float64(g) + 0.114*float64(b)) / 257
-			cols[x] += light
-			rows[y] += light
+			if (299*r+587*g+114*b)/1000>>8 < 128 {
+				cols[x]++
+				rows[y]++
+			}
 		}
 	}
-	for x := range cols {
-		cols[x] /= float64(h)
-	}
-	for y := range rows {
-		rows[y] /= float64(w)
-	}
-	left, right := gutter(cols)
-	top, bottom := gutter(rows)
+	left, right := gutter(cols, h)
+	top, bottom := gutter(rows, w)
 	edge := max(w/256, 1)
 	at := func(x0, y0, x1, y1 int) image.Rectangle {
 		return image.Rect(bounds.Min.X+x0, bounds.Min.Y+y0, bounds.Min.X+x1, bounds.Min.Y+y1)
@@ -324,32 +320,34 @@ func panelBoxes(img image.Image) []image.Rectangle {
 	}
 }
 
-// gutter returns where the first half ends and the second starts.
-func gutter(light []float64) (int, int) {
-	n := len(light)
-	from, to := n*46/100, n*54/100
-	best, at := -1.0, n/2
+// gutter returns where the first half ends and the second starts, from how many
+// dark pixels each line of the given length has.
+func gutter(dark []int, length int) (int, int) {
+	n := len(dark)
+	from, to := n*36/100, n*64/100
+	lo, hi := 0, 0
 	for i := from; i < to; i++ {
-		sum := 0.0
-		for k := i - 2; k <= i+2; k++ {
-			sum += light[k]
+		if dark[i] > length/250 {
+			continue
 		}
-		if sum/5 > best {
-			best, at = sum/5, i
+		end := i
+		for end < to && dark[end] <= length/250 {
+			end++
 		}
+		// A band that runs out of the search is no gutter; of two, the one
+		// nearer the middle is.
+		if i > from && end < to && (hi == 0 || abs(i+end-n) < abs(lo+hi-n)) {
+			lo, hi = i, end
+		}
+		i = end
 	}
-	lo, hi := at, at
-	for lo > from && light[lo] > best-8 {
-		lo--
-	}
-	for hi < to && light[hi] > best-8 {
-		hi++
-	}
-	if lo <= from || hi >= to {
+	if hi == 0 {
 		return n / 2, n / 2
 	}
-	return lo + 1, hi
+	return lo, hi
 }
+
+func abs(n int) int { return max(n, -n) }
 
 // --- charts --------------------------------------------------------------------
 
