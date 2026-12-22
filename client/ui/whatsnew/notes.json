@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.3",
+      "date": "2026-12-23",
+      "highlights": [],
+      "fixes": [
+        "Comics in Labs: hold a message and get a four-panel comic. Needs Onlora."
+      ]
+    },
+    {
       "version": "0.5.2",
       "date": "2026-12-23",
       "highlights": [],
