@@ -369,19 +369,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Verify package / version / versionCode sources
-        run: ./scripts/verify-release-identity.sh
-      - name: What's New notes are current
-        run: python3 scripts/release-notes.py --check
-      - name: Test release and verification scripts
+      # The same script a person runs before pushing: add release checks to it, not here.
+      - name: Version sources, What's New and release script tests
         env:
-          PYTHONDONTWRITEBYTECODE: "1"
           TMPDIR: ${{ runner.temp }}
           MEWLA_BUILD_TMPDIR: ${{ runner.temp }}/mewla-build
-        run: |
-          set -euo pipefail
-          mkdir -p "$MEWLA_BUILD_TMPDIR"
-          python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+        run: ./scripts/check-release.sh
 
   # The craft gate's look (craft plan 12-06 §6.3): the fixed craft scenes drawn headless at phone,
   # tablet and desktop sizes, each beside the soft-final mock, and diffed against main's last run
