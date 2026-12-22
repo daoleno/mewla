@@ -124,6 +124,16 @@ func OpenStore(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrate friends database: %w", err)
 	}
+	for _, column := range mediaColumnsSince {
+		if err := addColumn(db, "media", column[0], column[1]); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("migrate friends database: %w", err)
+		}
+	}
+	if _, err := db.Exec(mediaTrigger); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrate friends database: %w", err)
+	}
 	return &Store{db: db}, nil
 }
 

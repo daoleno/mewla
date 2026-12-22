@@ -204,10 +204,10 @@ func TestImagePostsCarryMediaAndServeIt(t *testing.T) {
 	}
 	// The object is public by its key, typed, cacheable, and ranged.
 	status, body, header := h.get(first.URL)
-	if status != 200 || header.Get("Content-Type") != "image/jpeg" || !strings.Contains(header.Get("Cache-Control"), "immutable") || len(body) == 0 {
+	if status != 200 || header.Get("Content-Type") != "image/webp" || !strings.Contains(header.Get("Cache-Control"), "immutable") || len(body) == 0 {
 		t.Fatalf("GET media = %d %v", status, header)
 	}
-	if status, _, _ := h.get(strings.TrimSuffix(first.URL, ".jpg") + "x.jpg"); status != 404 {
+	if status, _, _ := h.get(strings.TrimSuffix(first.URL, ".webp") + "x.webp"); status != 404 {
 		t.Fatalf("a made-up key answered %d", status)
 	}
 	if status, _, _ := h.get(h.server.URL + PathPrefix + "/media/..%2F..%2Ffriends.db"); status != 404 {
@@ -273,8 +273,8 @@ func TestUploadsAreCheckedByTheServer(t *testing.T) {
 	if status, _ := alice.uploadRaw("poster", "image/jpeg", image, digest(image), 0, 0, ""); status != 201 {
 		t.Fatalf("poster = %d", status)
 	}
-	if got := len(h.objects()); got != 1 {
-		t.Fatalf("refused uploads left %d objects, want only the poster", got)
+	if got := len(h.objects()); got != 2 {
+		t.Fatalf("refused uploads left %d objects, want only the poster and its feed picture", got)
 	}
 	// Friends must be on.
 	stranger := h.signIn("carol", 90*24*time.Hour)
@@ -324,11 +324,12 @@ func TestDeletingAPostRemovesItsMediaForGood(t *testing.T) {
 	keep := alice.uploadOK("image", "image/jpeg", jpegBytes(t, 12, 12), 0, 0, "")
 	gone := alice.postWith("with a clip", clip.ID)
 	kept := alice.postWith("with a photo", keep.ID)
-	if len(h.objects()) != 3 {
+	// The two pictures and their feed pictures, and the clip.
+	if len(h.objects()) != 5 {
 		t.Fatalf("objects = %v", h.objects())
 	}
 	alice.ok("DELETE", "/posts/"+gone.ID, nil, nil)
-	if names := h.objects(); len(names) != 1 || !strings.HasPrefix(keep.URL[strings.LastIndex(keep.URL, "/")+1:], strings.TrimSuffix(names[0], ".jpg")) {
+	if names := strings.Join(h.objects(), " "); len(h.objects()) != 2 || !strings.Contains(names, keep.ID+".jpg") || !strings.Contains(names, keep.URL[strings.LastIndex(keep.URL, "/")+1:]) {
 		t.Fatalf("after delete the objects are %v, want only the other post's photo", names)
 	}
 	for _, url := range []string{clip.URL, poster.URL} {
@@ -364,7 +365,7 @@ func TestTurningFriendsOffRemovesEveryMedia(t *testing.T) {
 	if status, _, _ := h.get(theirs.URL); status != 200 {
 		t.Fatalf("someone else's media answers %d", status)
 	}
-	if names := h.objects(); len(names) != 1 {
+	if names := h.objects(); len(names) != 2 {
 		t.Fatalf("objects = %v, want only bob's", names)
 	}
 	var rows int
@@ -399,8 +400,8 @@ func TestAnObjectThatCannotBeDeletedIsRetriedAndStaleUploadsAreReaped(t *testing
 	post := alice.postWith("x", posted.ID)
 	stale := alice.uploadOK("image", "image/png", pngBytes(t, 10, 10), 0, 0, "")
 	alice.ok("DELETE", "/posts/"+post.ID, nil, nil)
-	if got := len(h.objects()); got != 2 {
-		t.Fatalf("objects = %d while the store is down, want 2", got)
+	if got := len(h.objects()); got != 3 {
+		t.Fatalf("objects = %d while the store is down, want both uploads and the feed picture of the first", got)
 	}
 	if status, _, _ := h.get(posted.URL); status != 404 {
 		t.Fatalf("a deleted post's media is still public (%d) while its object waits", status)
@@ -458,7 +459,7 @@ func TestRetriedUploadReturnsTheSameObject(t *testing.T) {
 	data := jpegBytes(t, 20, 20)
 	first := alice.uploadOK("image", "image/jpeg", data, 0, 0, "")
 	again := alice.uploadOK("image", "image/jpeg", data, 0, 0, "")
-	if first.ID != again.ID || len(h.objects()) != 1 {
+	if first.ID != again.ID || len(h.objects()) != 2 {
 		t.Fatalf("a retry made a second object: %v %v", first, again)
 	}
 }

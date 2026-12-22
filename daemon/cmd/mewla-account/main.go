@@ -275,7 +275,7 @@ func run(args []string) error {
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		IdleTimeout:       idleTimeout,
 		MaxHeaderBytes:    16 << 10,
 	}
 
@@ -519,7 +519,9 @@ func listenPublicTLS(address, publicURL, cacheDir string, proxyProtocol bool, ha
 	tlsConfig := &tls.Config{
 		MinVersion:     tls.VersionTLS12,
 		GetCertificate: manager.GetCertificate,
-		NextProtos:     []string{"http/1.1", acme.ALPNProto},
+		// h2 lets a computer's parallel reads share the one connection it keeps
+		// open to here.
+		NextProtos: []string{"h2", "http/1.1", acme.ALPNProto},
 	}
 	raw, err := net.Listen("tcp", address)
 	if err != nil {
@@ -538,7 +540,7 @@ func listenPublicTLS(address, publicURL, cacheDir string, proxyProtocol bool, ha
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		IdleTimeout:       idleTimeout,
 		MaxHeaderBytes:    16 << 10,
 		ErrorLog:          log.New(io.Discard, "", 0),
 	}
@@ -554,6 +556,12 @@ func zoneOf(domain string) string {
 	}
 	return strings.Join(labels, ".")
 }
+
+// idleTimeout keeps a computer's connection between its once-a-minute reads
+// (friends notifications), so what the person opens needs no new handshake
+// over a long route. It is under the relay's own idle timeout (2 minutes),
+// which carries these connections, and over the client's (remote.NewClient).
+const idleTimeout = 110 * time.Second
 
 func checkHealth(checkURL string) error {
 	client := &http.Client{Timeout: 3 * time.Second}

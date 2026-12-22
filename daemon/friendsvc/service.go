@@ -155,7 +155,7 @@ func (s *Service) Handler() http.Handler {
 	v1("POST", "/notifications/read", s.handleNotificationsRead)
 
 	mux.HandleFunc("GET "+apiPrefix+"/ops/reports", s.operator(s.handleOpsReports))
-	return mux
+	return compressed(mux)
 }
 
 // signed authenticates the request as a signed-in computer and resolves its

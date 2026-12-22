@@ -25,6 +25,8 @@ type MediaStore interface {
 	// file's digest.
 	Put(ctx context.Context, key, contentType, path string, size int64, sha256Hex string) error
 	Delete(ctx context.Context, key string) error
+	// Get reads the object back.
+	Get(ctx context.Context, key string) (io.ReadCloser, error)
 	// URL is where the object is publicly readable.
 	URL(key string) string
 	// Open returns the object for the service to serve itself. Stores that a
@@ -87,6 +89,8 @@ func (d *DirMediaStore) Delete(_ context.Context, key string) error {
 	}
 	return nil
 }
+
+func (d *DirMediaStore) Get(_ context.Context, key string) (io.ReadCloser, error) { return d.Open(key) }
 
 func (d *DirMediaStore) URL(key string) string {
 	return strings.TrimRight(d.PublicURL, "/") + "/media/" + key
@@ -188,6 +192,24 @@ func (s *S3MediaStore) Delete(ctx context.Context, key string) error {
 		return nil
 	}
 	return err
+}
+
+func (s *S3MediaStore) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, s.objectURL(key), nil)
+	if err != nil {
+		return nil, err
+	}
+	s.sign(request, emptySHA256, s.now())
+	response, err := s.client().Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("reach the object store: %w", err)
+	}
+	if response.StatusCode != http.StatusOK {
+		defer response.Body.Close()
+		body, _ := io.ReadAll(io.LimitReader(response.Body, 2048))
+		return nil, &s3Error{Status: response.StatusCode, Body: strings.TrimSpace(string(body))}
+	}
+	return response.Body, nil
 }
 
 type s3Error struct {
