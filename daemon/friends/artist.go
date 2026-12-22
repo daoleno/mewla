@@ -267,9 +267,9 @@ func (a *Artist) call(ctx context.Context, account, tool string, args map[string
 		}
 	}
 	if result.IsError {
-		if tool == "generate_image" {
-			// Most likely the project or the sheet is gone: the next sitting
-			// starts from a new one.
+		if told := strings.ToLower(string(body)); tool == "generate_image" && (strings.Contains(told, "not_found") || strings.Contains(told, "not found")) {
+			// The project or the sheet is gone: the next sitting starts from
+			// a new one. Any other refusal leaves them be.
 			a.forget()
 		}
 		return fmt.Errorf("Onlora refused %s: %s", tool, clipText(string(body), 200))
