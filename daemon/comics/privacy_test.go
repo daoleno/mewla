@@ -1,6 +1,7 @@
 package comics
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -85,5 +86,42 @@ func TestGateAsksWhatThisComputerKnows(t *testing.T) {
 	}}
 	if hits := gate.Hits("a plain box", "the Tidepool box"); len(hits) != 1 || hits[0] != "Tidepool" {
 		t.Fatalf("hits %q", hits)
+	}
+}
+
+// The number under Share is what was private in the moment, counted once.
+func TestLeftOutCountsWhatWasPrivate(t *testing.T) {
+	office := Source{Text: "老板在群里说：下午五点前把周报交了。\n四点五十八分，我的猫从键盘上走过去，发出去一串 jjjjjjjj。"}
+	parcel := Source{Text: "栖木公寓群里，林小满说她 12 月 19 号买的 268 块的猫爬架"}
+	written := func(names ...string) (out []Private) {
+		for _, name := range names {
+			out = append(out, Private{Kind: "other", Written: name})
+		}
+		return out
+	}
+	for _, c := range []struct {
+		source  Source
+		private []Private
+		want    []string
+	}{
+		// What the writer really took out of a moment without a name (12-23).
+		{office, written("下午五点", "四点五十八分"), nil},
+		{office, written("下午五点前", "4:58", "16:58", "the boss's name"), nil},
+		{parcel, written("栖木公寓", "林小满", "12月19号", "268 块", "林小满", "小满"), []string{"栖木公寓", "林小满", "12月19号", "268 块"}},
+		{Source{Picture: "/a.png"}, written("云帆科技", "云帆科技 产品群 (12)", "周启航"), []string{"云帆科技 产品群 (12)", "周启航"}},
+	} {
+		if got := leftOut(c.source, c.private); !slices.Equal(got, c.want) {
+			t.Errorf("%q: left out %q, want %q", c.source.Text+c.source.Picture, got, c.want)
+		}
+	}
+	for _, stays := range []string{"四点五十八分", "晚上九点零三", "三点一刻", "下午3:20", "4:58 pm"} {
+		if !mayStay(stays) {
+			t.Errorf("%q is an everyday time", stays)
+		}
+	}
+	for _, goes := range []string{"12月19号", "268 块", "3:20:11", "五点公司"} {
+		if mayStay(goes) {
+			t.Errorf("%q may not stay", goes)
+		}
 	}
 }

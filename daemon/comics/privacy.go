@@ -55,9 +55,10 @@ var shapes = []struct {
 	{name: "a date", re: regexp.MustCompile(`(?i)\b(?:january|february|april|june|july|august|september|october|november|december)\b|\b(?:jan|feb|mar|march|apr|may|jun|jul|aug|sept?|oct|nov|dec)\.?\s+\d|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b\d{1,2}(?:st|nd|rd|th)\b|\b(?:twenty|thirty)[\s-](?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)\b|\b\d{1,2}[/.-]\d{1,2}\b`)},
 }
 
-// everyday is a private-looking thing that may stay: a clock time or a length
-// of time in small round numbers, or who somebody is to the person.
-var everyday = regexp.MustCompile(`^(?:凌晨|半夜|早上|上午|中午|下午|晚上|夜里)?[零一二两三四五六七八九十半几\d]{1,3}(?:点|点半|点钟|分钟|秒|小时|个小时|天|晚|次|遍|个|分)$` +
+// everyday is a private-looking thing that may stay: a clock time (to the
+// minute too) or a length of time in small round numbers, or who somebody is to the person.
+var everyday = regexp.MustCompile(`^(?:凌晨|半夜|早上|上午|中午|下午|晚上|夜里)?[零一二两三四五六七八九十半几\d]{1,3}(?:点|点半|点钟|点前|点[零一二三四五六七八九十\d]{1,3}分?|点[一三]刻|分钟|秒|小时|个小时|天|晚|次|遍|个|分)$` +
+	`|^(?:凌晨|半夜|早上|上午|中午|下午|晚上|夜里)?\d{1,2}:\d{2}$|(?i:^\d{1,2}:\d{2}\s?(?:am|pm)?$)` +
 	`|(?i:^(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|half an?|an?)[\s-]?(?:am|pm|o'clock|minutes?|mins?|seconds?|hours?|days?|times?|more)(?: in the (?:morning|afternoon|evening))?$)`)
 
 var roles = words("妈 妈妈 老妈 爸 爸爸 老爸 爷爷 奶奶 外婆 外公 姥姥 姥爷 哥哥 姐姐 弟弟 妹妹 老公 老婆 男友 女友 男朋友 女朋友 同事 老板 室友 邻居 朋友 老师 孩子 儿子 女儿 宝宝 猫 狗 我 你 他 她 " +

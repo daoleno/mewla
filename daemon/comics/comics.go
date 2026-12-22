@@ -534,13 +534,42 @@ func (c *Comic) view(dir string) View {
 		}
 		view.Crossed = append(view.Crossed, slip(oneLine(ending)))
 	}
-	for _, private := range c.Private {
-		if name := strings.TrimSpace(private.Written); name != "" && !mayStay(name) && !slices.Contains(view.Left, name) {
-			view.Left = append(view.Left, name)
-		}
-	}
+	view.Left = leftOut(c.Source, c.Private)
 	view.More = c.State == StateReady && (len(view.Takes) < len(c.Takes) || len(c.Takes) < maxTakes)
 	return view
+}
+
+// leftOut is what the person is told was taken out of their moment: each
+// private thing once, as it stands there. Both readings name things, and the
+// writer's also names clock times, which may stay, and things the moment never
+// says in so many words; a name inside a longer one is the same thing again.
+func leftOut(source Source, private []Private) []string {
+	var out []string
+	for _, one := range private {
+		name := strings.TrimSpace(one.Written)
+		bare := letters(plain(name))
+		if bare == "" || mayStay(name) {
+			continue
+		}
+		if source.Picture == "" && !strings.Contains(letters(plain(source.Text)), bare) {
+			continue
+		}
+		again := false
+		for index, had := range out {
+			had = letters(plain(had))
+			if again = strings.Contains(had, bare); again {
+				break
+			}
+			if again = strings.Contains(bare, had); again {
+				out[index] = name
+				break
+			}
+		}
+		if !again {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // slip is an ending short enough for a scrap of paper: its first sentence.
