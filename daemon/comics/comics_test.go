@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"net/http"
@@ -1138,5 +1139,157 @@ func TestTheLastLookWritesAnew(t *testing.T) {
 	view = r.until(t, view.ID, "drawn", func(v View) bool { return v.Takes[0].State == StateReady })
 	if view.Takes[0].Captions[0] != "Mine." {
 		t.Fatalf("%+v", view)
+	}
+}
+
+// ---- What the recheck of 12-23 found.
+
+func refusal(code string) json.RawMessage {
+	return json.RawMessage(`{"isError":true,"structuredContent":{"error":{"code":"` + code + `","message":"m","retryable":false}}}`)
+}
+
+// The picture engine refuses a script only after Onlora took the order: the
+// job fails, and Try again writes another script instead of sending this one
+// for ever. An engine that is only down keeps it.
+func TestAScriptTheEngineRefusesIsWrittenAnew(t *testing.T) {
+	for code, anew := range map[string]bool{"UPSTREAM_REFUSED": true, "UPSTREAM_ERROR": false} {
+		t.Run(code, func(t *testing.T) {
+			r := newRig(t)
+			var mu sync.Mutex
+			var refs []string
+			r.Artist.Call = func(_ context.Context, _, tool string, args map[string]any) (json.RawMessage, error) {
+				if tool != toolJob {
+					mu.Lock()
+					refs = append(refs, args["ref"].(string))
+					mu.Unlock()
+					return json.RawMessage(`{"structuredContent":{"job":{"id":"j","status":"queued"}}}`), nil
+				}
+				return json.RawMessage(`{"structuredContent":{"jobs":[{"id":"j","status":"failed","error":{"code":"` + code + `","message":"m","retryable":false}}]}}`), nil
+			}
+			view := r.drawn(t)
+			r.jobs.Wait()
+			want := map[bool]string{true: sayRefused, false: sayNoDrawing}[anew]
+			if view.Takes[0].Say != want || len(refs) != maxTries {
+				t.Fatalf("%+v ordered %q", view, refs)
+			}
+			before := len(r.writes)
+			if _, err := r.Again(view.ID, 0); err != nil {
+				t.Fatal(err)
+			}
+			r.jobs.Wait()
+			if (len(r.writes) > before) != anew || len(refs) != 2*maxTries {
+				t.Fatalf("%d more scripts, ordered %q", len(r.writes)-before, refs)
+			}
+			seen := map[string]bool{}
+			for _, ref := range refs {
+				if seen[ref] {
+					t.Fatalf("an id used twice: %q", refs)
+				}
+				seen[ref] = true
+			}
+		})
+	}
+}
+
+// Once an order was taken, whatever goes wrong with asking how it stands says
+// nothing about the order: it keeps its id, and is paid for once.
+func TestAnErrorAfterTheOrderIsNotARefusal(t *testing.T) {
+	answers := map[string]json.RawMessage{
+		"NOT_FOUND": refusal("NOT_FOUND"), "ACCESS_REQUIRED": refusal("ACCESS_REQUIRED"), "INTERNAL": refusal("INTERNAL"), "INVALID_INPUT": refusal("INVALID_INPUT"),
+		"plain text": json.RawMessage(`{"isError":true,"content":[{"type":"text","text":"Something went wrong"}]}`),
+	}
+	for name, answer := range answers {
+		for _, change := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, a changed line: %v", name, change), func(t *testing.T) {
+				r := newRig(t)
+				r.list = lines(`{"ok":true,"panel":4,"caption":"Fine.","private":[]}`)
+				var broken atomic.Bool
+				call := r.Artist.Call
+				r.Artist.Call = func(ctx context.Context, account, tool string, args map[string]any) (json.RawMessage, error) {
+					if tool == toolJob && broken.Load() {
+						return answer, nil
+					}
+					return call(ctx, account, tool, args)
+				}
+				broken.Store(!change)
+				view := r.drawn(t)
+				want := 1
+				if change {
+					want = 2
+					broken.Store(true)
+					if _, err := r.Change(view.ID, 0, "last one: Fine"); err != nil {
+						t.Fatal(err)
+					}
+					if view = r.until(t, view.ID, "settled", settled); !view.Takes[0].Again {
+						t.Fatalf("the change was given up: %+v", view)
+					}
+				} else if view.Takes[0].State != StateBroke {
+					t.Fatalf("%+v", view)
+				}
+				r.jobs.Wait()
+				written := len(r.writes)
+				broken.Store(false)
+				if _, err := r.Again(view.ID, 0); err != nil {
+					t.Fatal(err)
+				}
+				r.until(t, view.ID, "here", func(v View) bool { return v.Takes[0].State == StateReady && settled(v) && !v.Takes[0].Again })
+				if r.jobs.Wait(); r.charged() != want || !change && len(r.writes) != written {
+					t.Fatalf("charged %d, want %d; %d more scripts", r.charged(), want, len(r.writes)-written)
+				}
+			})
+		}
+	}
+}
+
+// What is wrong with the account or the engine is not wrong with the script:
+// it is kept, and the agent is not asked for another.
+func TestAnAccountProblemKeepsTheScript(t *testing.T) {
+	for code, say := range map[string]string{"ACCESS_REQUIRED": sayNoAccess, "MODEL_UNAVAILABLE": sayNoDrawing, "UNAUTHORIZED": sayNoDrawing, quotaExceeded: sayNoQuota, "INVALID_WORK": sayRefused} {
+		t.Run(code, func(t *testing.T) {
+			r := newRig(t)
+			r.Artist.Call = func(context.Context, string, string, map[string]any) (json.RawMessage, error) {
+				return refusal(code), nil
+			}
+			view := r.drawn(t)
+			r.jobs.Wait()
+			if view.Takes[0].Say != say {
+				t.Fatalf("said %q", view.Takes[0].Say)
+			}
+			before := len(r.writes)
+			_, _ = r.Again(view.ID, 0)
+			r.jobs.Wait()
+			if anew := len(r.writes) > before; anew != (say == sayRefused) {
+				t.Fatalf("%d more scripts", len(r.writes)-before)
+			}
+		})
+	}
+}
+
+// When Chat does not let go of the row, nothing is deleted and the comic goes
+// on as it was: deleting can be tried again.
+func TestDeletingTakesTheRowAwayFirst(t *testing.T) {
+	r := newRig(t)
+	view := r.drawn(t)
+	locked := true
+	r.Manager.Remove = func(string) error {
+		if locked {
+			return errors.New("database is locked")
+		}
+		return nil
+	}
+	if err := r.Delete(view.ID); err == nil {
+		t.Fatal("said nothing")
+	}
+	after, err := r.Get(view.ID)
+	if err != nil || after.Takes[0].State != StateReady {
+		t.Fatalf("%+v %v", after, err)
+	}
+	size(t, after.Takes[0].Picture)
+	locked = false
+	if err := r.Delete(view.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(r.Dir, view.ID)); !os.IsNotExist(err) {
+		t.Fatalf("kept: %v", err)
 	}
 }

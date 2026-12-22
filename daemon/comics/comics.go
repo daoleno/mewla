@@ -73,6 +73,7 @@ const (
 	sayNoLine    = "That would put something private in the picture."
 	sayLineLost  = "The change didn’t come."
 	sayRefused   = "Onlora wouldn’t draw that one."
+	sayNoAccess  = "This Onlora account has no access yet."
 	sayNotTaken  = "Onlora wouldn’t take that change."
 	sayNotKept   = "This computer couldn’t save it."
 	sayOff       = "Stopped when Comics was turned off."
@@ -322,18 +323,20 @@ func (m *Manager) Delete(id string) error {
 	if m.comics[id] == nil {
 		return ErrNotFound
 	}
-	m.end(id)
-	if err := os.RemoveAll(filepath.Join(m.Dir, id)); err != nil {
-		logger.Error("a comic could not be deleted", applog.Err(err))
-		return errors.New("This computer couldn’t delete it.")
-	}
+	// The row first: when Chat does not let go of it, nothing is lost and
+	// deleting can be tried again.
 	if m.Remove != nil {
 		if err := m.Remove(id); err != nil {
 			logger.Error("a comic's row could not be deleted", applog.Err(err))
 			return errors.New("Chat couldn’t delete it. Try again.")
 		}
 	}
+	m.end(id)
 	delete(m.comics, id)
+	if err := os.RemoveAll(filepath.Join(m.Dir, id)); err != nil {
+		logger.Error("a comic's files could not be deleted", applog.Err(err))
+		return errors.New("This computer couldn’t delete the comic’s files.")
+	}
 	return nil
 }
 
@@ -1080,6 +1083,8 @@ func say(err error, otherwise string) string {
 		return account.say
 	case errors.As(err, &refused) && refused.code == quotaExceeded:
 		return sayNoQuota
+	case errors.As(err, &refused) && refused.code == accessRequired:
+		return sayNoAccess
 	case errors.Is(err, errNotKept):
 		return sayNotKept
 	case errors.Is(err, ErrNoAgent):
@@ -1088,12 +1093,6 @@ func say(err error, otherwise string) string {
 		return sayOff
 	}
 	return otherwise
-}
-
-// forGood says whether Onlora will never take the order as it is.
-func forGood(err error) bool {
-	var refused refusedOrder
-	return errors.As(err, &refused) && refused.forGood()
 }
 
 // draw draws an ending's first picture.
@@ -1135,7 +1134,12 @@ func (m *Manager) draw(run context.Context, id string, index int) {
 				if t.Say, t.Script = sayRefused, (Script{}); private {
 					t.Say = sayPrivate
 				}
-				t.Pages = []Page{{State: StateDrawing, Try: page.Try + 1}}
+				next := page.Try
+				var failed failedJob
+				if !errors.As(err, &failed) {
+					next++ // A failed job has moved it on already.
+				}
+				t.Pages = []Page{{State: StateDrawing, Try: next}}
 			}
 			return nil
 		}

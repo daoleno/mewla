@@ -4,7 +4,6 @@
 import "./seed";
 import { host } from "nsh";
 import "../App";
-import { DEFAULT_PET_ID } from "../../core/pets/manifest";
 import { installPlatform, platform } from "../../core/platform";
 import { FakeDaemon } from "../testing/fakeDaemon";
 import { OTHER, PUDDING } from "./comicPictures";
@@ -26,8 +25,7 @@ const daemon = new FakeDaemon({
 });
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 const real = platform();
-const params = host.params as { comics?: boolean; comicsPet?: string };
-let enabled = params.comics !== false;
+let enabled = (host.params as { comics?: boolean }).comics !== false;
 let refuse = "";
 host.on<string>("comics.refuse", (words) => void (refuse = words));
 installPlatform({
@@ -35,7 +33,7 @@ installPlatform({
   openSocket: () => daemon.open(),
   fetch: async (input, init) => {
     if (!/\/comics(\?|$)/.test(String(input))) return real.fetch(input, init);
-    if ((init?.method ?? "GET") === "GET") return json({ enabled, pet: params.comicsPet ?? DEFAULT_PET_ID, say: "" });
+    if ((init?.method ?? "GET") === "GET") return json({ enabled, say: "" });
     const asked = JSON.parse(String(init?.body ?? "{}")) as { action: string; enabled?: boolean };
     host.post("app.comicsAsked", asked);
     if (asked.action === "set" || asked.action === "check") {

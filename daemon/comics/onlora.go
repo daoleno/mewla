@@ -93,23 +93,30 @@ func (e noAccount) Error() string { return "no Onlora account may draw comics: "
 
 // failedJob: Onlora tried and could not, and took nothing for it. Another try
 // is another order, with an id of its own.
-type failedJob struct{ reason string }
+type failedJob struct{ code, reason string }
 
 func (e failedJob) Error() string { return "Onlora could not draw it: " + e.reason }
 
 // refusedOrder: Onlora will not take this order however often it is sent.
 type refusedOrder struct{ code, reason string }
 
-const quotaExceeded = "QUOTA_EXCEEDED"
+// Onlora's codes that mean something here (its lib/errors.ts).
+const (
+	invalidInput    = "INVALID_INPUT"
+	invalidWork     = "INVALID_WORK"
+	quotaExceeded   = "QUOTA_EXCEEDED"
+	accessRequired  = "ACCESS_REQUIRED"
+	upstreamRefused = "UPSTREAM_REFUSED"
+)
 
-// forGood: it is the order itself Onlora does not take. The other refusals are
-// about the account or the service, and the same order may be taken later.
-func (e refusedOrder) forGood() bool {
-	switch e.code {
-	case quotaExceeded, "UPSTREAM_ERROR", "UPSTREAM_TIMEOUT", "SOURCE_UNAVAILABLE", "INTERNAL", "FORBIDDEN", "UNAUTHORIZED", "CONFLICT":
-		return false
-	}
-	return true
+// forGood says whether it is the order itself that is not taken: by Onlora at
+// once, or by its picture engine when the job runs. Every other error is about
+// the account or the service, and the same order may be taken later.
+func forGood(err error) bool {
+	var refused refusedOrder
+	var failed failedJob
+	return errors.As(err, &refused) && (refused.code == invalidInput || refused.code == invalidWork) ||
+		errors.As(err, &failed) && failed.code == upstreamRefused
 }
 
 func (e refusedOrder) Error() string { return "Onlora refused it: " + e.reason }
@@ -188,7 +195,8 @@ func (a *Artist) Order(ctx context.Context, account, tool, ref string, args map[
 		// A finished job has no link in the order's answer: get_job gives it.
 		seen, err := a.ask(ctx, account, toolJob, map[string]any{"job_ids": []string{id}, "wait_s": jobWait})
 		if err != nil {
-			return drawn{}, err
+			// The order was taken: whatever this is, it is no refusal of it.
+			return drawn{}, fmt.Errorf("Onlora took the order, then: %v", err)
 		}
 		if len(seen.Jobs) == 0 {
 			return drawn{}, errors.New("Onlora does not say how the job stands")
@@ -196,11 +204,11 @@ func (a *Artist) Order(ctx context.Context, account, tool, ref string, args map[
 		job := seen.Jobs[0]
 		switch job.Status {
 		case "failed", "canceled", "cancelled":
-			reason := job.Status
-			if job.Error != nil && job.Error.Message != "" {
-				reason = job.Error.Message
+			failed := failedJob{reason: job.Status}
+			if job.Error != nil {
+				failed = failedJob{job.Error.Code, job.Error.Message}
 			}
-			return drawn{}, failedJob{reason}
+			return drawn{}, failed
 		case "succeeded":
 			for _, asset := range seen.Assets {
 				if asset.URL == "" {
@@ -311,7 +319,7 @@ func readAnswer(raw json.RawMessage) (jobAnswer, error) {
 // taken, so the same id is asked for again.
 func plainRefusal(text string) *orderError {
 	if strings.Contains(text, "-32602") || strings.Contains(strings.ToLower(text), "invalid arguments") {
-		return &orderError{Code: "INVALID_INPUT", Message: clip(text, 200)}
+		return &orderError{Code: invalidInput, Message: clip(text, 200)}
 	}
 	return &orderError{Code: "INTERNAL", Message: clip(text, 200), Retryable: true}
 }

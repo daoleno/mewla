@@ -136,7 +136,6 @@ func TestGateStopsWhatTheReviewFound(t *testing.T) {
 		{Kind: "person", Written: "José Álvarez"},
 		{Kind: "person", Written: "Amy姐"},
 		{Kind: "person", Written: "K"},
-		{Kind: "person", Written: "彤"},
 		{Kind: "person", Written: "tong_1998"},
 		{Kind: "company", Written: "云帆科技", English: "Yunfan Tech"},
 		{Kind: "company", Written: "Starbucks"},
@@ -149,8 +148,8 @@ func TestGateStopsWhatTheReviewFound(t *testing.T) {
 		"Kevin又迟到了", "等Kevin来", "去Starbucks等", "Lisa别走", "Northwind Labs的猫", "坐CA1837走", "tong_1998你好", "找@kevin", "Amy来了",
 		// Accents, and a name in two pieces.
 		"Jose Alvarez waves", "JOSE: a man", "XIAO TONG: a tall grown-up", "Xiao-tong waves", "K e v i n",
-		// One letter, one character.
-		"K说他到了", "K: a tall colleague", "tell K to wait", "彤别哭",
+		// One letter.
+		"K说他到了", "K: a tall colleague",
 		// A company's short form.
 		"云帆的猫", "a box from Yunfan", "Northwind box", "字节的猫",
 		// Prices.
@@ -198,15 +197,16 @@ func TestGateLetsClockTimesPass(t *testing.T) {
 			t.Errorf("%q would leave", text)
 		}
 	}
-	// One name of one letter does not stop the article, the pronoun or an ending.
-	for _, text := range []string{"A box in the middle. THE CAT'S paw", "I am late", "it's fine", "DON'T"} {
-		gate := Gate{Private: []Private{{Kind: "person", Written: "A"}, {Kind: "person", Written: "I"}, {Kind: "person", Written: "S"}, {Kind: "person", Written: "T"}}}
+	// A name of one letter counts beside Chinese and before a colon, and nowhere
+	// else; one of a single character, which is in too many words, not at all.
+	gate := Gate{Private: []Private{{Kind: "person", Written: "A"}, {Kind: "person", Written: "T"}, {Kind: "person", Written: "张"}}}
+	for _, text := range []string{"A box in the middle", "a white T-shirt", "DON'T", "一张纸"} {
 		if hits := gate.Hits(text); len(hits) != 0 {
 			t.Errorf("%q was stopped: %q", text, hits)
 		}
 	}
-	for _, text := range []string{"A: a tall roommate", "A说不是我", "give A the box", "我是A"} {
-		if hits := (Gate{Private: []Private{{Kind: "person", Written: "A"}}}).Hits(text); len(hits) == 0 {
+	for _, text := range []string{"A: a tall roommate", "A说不是我", "我是A"} {
+		if len(gate.Hits(text)) == 0 {
 			t.Errorf("%q would leave", text)
 		}
 	}

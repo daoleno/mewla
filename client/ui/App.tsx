@@ -18,7 +18,7 @@ import { tray } from "./tray/state";
 import { startAppUpdate } from "./update/update";
 import { startMac } from "./mac/mac";
 import { followAppDaily } from "./more/settings/usage";
-import { followComicsPet, followComicsSwitch } from "./chat/comic/state";
+import { followComicsSwitch } from "./chat/comic/state";
 import { followCardsSwitch } from "./chat/genui/state";
 import { thisMacChosen } from "./mac/local";
 // Registers the monospaced face theme.json's `font-mono` names, before the first frame.
@@ -56,7 +56,6 @@ export function startApp(): void {
   followAppDaily();
   followCardsSwitch();
   followComicsSwitch();
-  followComicsPet();
 
   // Android's navigation bar draws its buttons for the app's appearance, also when it changes while the app runs
   // (Settings › Appearance, or the system's when it follows it); NSH sets only the status bar. iOS has no such bar.

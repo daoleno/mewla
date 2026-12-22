@@ -386,8 +386,9 @@ when you ask for one.
 - **What your agent reads:** the message or picture you chose, and nothing else
   of the chat. It goes to the model provider of the agent Brain runs on, as any
   message to Brain does. If that agent fails, the comic fails: the moment is
-  never handed to another agent you have installed. Only a **Comics** or
-  **Comics check** row in `routing.md` names a different one.
+  never handed to another agent you have installed. Only a row in
+  `routing.md` names a different one: **Comics** for the writer, **Private
+  things in comics** for the second reading.
 - **What goes to Onlora:** the finished drawing script (who stands where, and
   the four captions), which of Mewla's pets stars in it, and a random id. Never
   the message, the picture or the title.

@@ -9,11 +9,8 @@ export type ComicsSwitch = { enabled: boolean; say: string };
 
 const switchOf = (answer: Record<string, unknown> | null | undefined): ComicsSwitch => ({ enabled: answer?.enabled === true, say: typeof answer?.say === "string" ? answer.say : "" });
 
-/** The Labs switch and the pet a comic Brain is asked for stars; it throws while the computer runs a Mewla without comics. */
-export async function getComicsSwitch(server: StoredServer): Promise<ComicsSwitch & { pet: string }> {
-  const answer = await signedJSON<Record<string, unknown>>(server, "GET", "/comics", "mewla-comics:get:GET:/comics");
-  return { ...switchOf(answer), pet: typeof answer?.pet === "string" ? answer.pet : "" };
-}
+/** The Labs switch; it throws while the computer runs a Mewla without comics. */
+export const getComicsSwitch = async (server: StoredServer): Promise<ComicsSwitch> => switchOf(await signedJSON<Record<string, unknown>>(server, "GET", "/comics", "mewla-comics:get:GET:/comics"));
 
 async function act(server: StoredServer, body: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>> {
   const answer = await signedJSON<Record<string, unknown>>(server, "POST", "/comics", POST, { body, ...(timeoutMs ? { timeoutMs } : {}) });
@@ -25,7 +22,6 @@ async function act(server: StoredServer, body: Record<string, unknown>, timeoutM
 export const setComicsSwitch = async (server: StoredServer, enabled: boolean, pet: string): Promise<ComicsSwitch> => switchOf(await act(server, { action: "set", enabled, pet }, 60_000));
 /** Has the computer see to its Onlora accounts again: one connected since, or one that did not answer. */
 export const checkComics = async (server: StoredServer): Promise<ComicsSwitch> => switchOf(await act(server, { action: "check" }, 60_000));
-export const setComicsPet = (server: StoredServer, pet: string) => act(server, { action: "pet", pet });
 
 /** What a comic is made of: a message's words, a picture on the computer, or both. */
 export type ComicSource = { text?: string; picture?: string };

@@ -239,7 +239,7 @@ and a half, and draws itself in the chat.
 - Turning it off stops what is being made and takes back what the switch had
   allowed. What you had allowed yourself stays. Nothing goes on by itself when
   you turn it on again: **Try again** does.
-- **Delete comic**, under **Share** or beside **Try again**, deletes its
+- **Delete comic**, under **Share**, or **Delete** when nothing was drawn, deletes its
   pictures and the copy of the moment kept with it.
 - Your comics are written by the agent Brain runs on: Claude Code or Codex.
 - In a browser, held text shows the browser's own menu, so ask Brain instead.

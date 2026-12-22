@@ -171,39 +171,22 @@ func carries(text, name string) bool {
 	return joined(wordsOf(text), want, nil)
 }
 
-// carriesInitial says whether text calls somebody by one letter: K说他到了,
-// "K: a tall colleague", "tell K". It counts as a capital on its own, or beside
-// Chinese; not in "THE CAT'S", and an A or an I that may be the English word
-// only where it cannot be one.
+// carriesInitial says whether text calls somebody by one letter: beside
+// Chinese (K说他到了) or before a colon ("K: a tall colleague").
 func carriesInitial(text, letter string) bool {
 	runes := []rune(unaccent(text))
-	latin := func(r rune) bool { return (unicode.IsLetter(r) || unicode.IsDigit(r)) && !cjk(r) }
 	at := func(i int) rune {
 		if i < 0 || i >= len(runes) {
 			return 0
 		}
 		return runes[i]
 	}
+	latin := func(r rune) bool { return (unicode.IsLetter(r) || unicode.IsDigit(r)) && !cjk(r) }
 	for i, r := range runes {
-		if strings.ToLower(string(r)) != letter || latin(at(i-1)) || latin(at(i+1)) || strings.ContainsRune("'’", at(i-1)) {
-			continue
-		}
-		if cjk(at(i-1)) || cjk(at(i+1)) || at(i+1) == ':' {
+		before, after := at(i-1), at(i+1)
+		if strings.ToLower(string(r)) == letter && !latin(before) && !latin(after) && (cjk(before) || cjk(after) || after == ':') {
 			return true
 		}
-		if !unicode.IsUpper(r) {
-			continue
-		}
-		switch letter {
-		case "a":
-			// "gives A the box": an article is no capital after a word.
-			if at(i-1) != ' ' || !unicode.IsLower(at(i-2)) {
-				continue
-			}
-		case "i":
-			continue
-		}
-		return true
 	}
 	return false
 }
@@ -317,7 +300,7 @@ func (g Gate) Hits(texts ...string) []string {
 			for _, name := range []string{private.Written, private.English} {
 				name = strings.TrimSpace(plain(name))
 				bare := []rune(letters(name))
-				if len(bare) == 0 || mayStay(name) || len(bare) == 1 && (private.Kind != kindPerson && private.Kind != kindUnsaid || !unicode.IsLetter(bare[0])) {
+				if len(bare) == 0 || mayStay(name) || len(bare) == 1 && (private.Kind != kindPerson && private.Kind != kindUnsaid || !unicode.IsLetter(bare[0]) || cjk(bare[0])) {
 					continue
 				}
 				if carries(text, name) {

@@ -25,7 +25,6 @@ func (f *fakeComics) Set(_ context.Context, on bool, pet string) error {
 	f.setting = comics.Setting{Enabled: on, Pet: pet}
 	return nil
 }
-func (f *fakeComics) SetPet(pet string) error { f.setting.Pet = pet; return nil }
 func (f *fakeComics) Check(context.Context) string {
 	return map[bool]string{true: "Connect Onlora in Extensions"}[f.setting.Enabled]
 }
@@ -98,9 +97,6 @@ func TestComicsRequestsAreSignedAndGated(t *testing.T) {
 	}
 	if view := post(`{"action":"set","enabled":true,"pet":"p13"}`); view["enabled"] != true || view["say"] != "Connect Onlora in Extensions" || fake.setting.Pet != "p13" {
 		t.Fatalf("on: %v", view)
-	}
-	if view := post(`{"action":"pet","pet":"p05"}`); view["ok"] != true || fake.setting.Pet != "p05" {
-		t.Fatalf("pet: %v", view)
 	}
 	if view := post(`{"action":"make","text":"the box","picture":"/a.png"}`); view["ok"] != true || view["id"] != "mc-1" || fake.made[0] != (comics.Source{Text: "the box", Picture: "/a.png"}) {
 		t.Fatalf("made: %v %+v", view, fake.made)

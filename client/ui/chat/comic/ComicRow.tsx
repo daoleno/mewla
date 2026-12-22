@@ -123,9 +123,12 @@ function Page(props: { comic: () => Comic; index: number; star: () => Pet; width
                 <Text class="text-sub font-semibold" style={{ color: PAPER }}>Try again</Text>
               </Button>
             </If>
-            <Button testID="comic-delete" onPress={() => void askDelete(untracked(comic))} style={PRESS} activeStyle={PRESSED} class="min-h-[44px] items-center justify-center rounded-full px-4">
-              <Text class="text-sub font-semibold" style={{ color: PENCIL }}>Delete</Text>
-            </Button>
+            {/* The whole comic goes, so only while it has no picture; with one, Share has Delete. */}
+            <If when={!comic().takes.some((one) => one.state === "ready")}>
+              <Button testID="comic-delete" onPress={() => void askDelete(untracked(comic))} style={PRESS} activeStyle={PRESSED} class="min-h-[44px] items-center justify-center rounded-full px-4">
+                <Text class="text-sub font-semibold" style={{ color: PENCIL }}>Delete</Text>
+              </Button>
+            </If>
           </View>
         </View>
       </If>

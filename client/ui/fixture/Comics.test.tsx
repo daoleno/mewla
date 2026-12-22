@@ -1,5 +1,4 @@
 import { describe, expect, open, test } from "nsh/test";
-import { DEFAULT_PET_ID } from "../../core/pets/manifest";
 import { messageMenu } from "../chat/Timeline";
 import { answering, phoneHost } from "../testing/fixtures";
 
@@ -106,6 +105,10 @@ describe("comics", () => {
     await row(app, { state: "broke", say: "I couldn’t write this one." });
     await answering(app, () => app.press("id:comic-delete"));
     await app.wait(300);
+    // Beside a second ending that did not come it would read as dropping that page: Share has it for the whole comic.
+    await row(app, { ...done, takes: [first, { state: "broke", say: "The drawing didn’t come." }] });
+    await app.waitFor("text:The drawing didn’t come.");
+    expect(app.shows("id:comic-delete")).toBe(false);
     answer = "Delete";
     expect(asked(app)).toEqual([]);
     await row(app, done);
@@ -116,13 +119,6 @@ describe("comics", () => {
     await app.waitUntil(() => asked(app).length === 1);
     expect(asked(app)).toEqual([{ action: "delete", id: "mc-1" }]);
     await app.waitUntil(() => !app.shows("id:comic-share-sheet"));
-  }, 20_000);
-
-  test("the computer learns the pet of today, once; the one it knows is not told again", async () => {
-    const app = await scene({ comicsPet: "p13" });
-    await app.waitUntil(() => asked(app).length > 0);
-    await app.wait(500);
-    expect(asked(app)).toEqual([{ action: "pet", pet: DEFAULT_PET_ID }]);
   }, 20_000);
 
   test("Share shows what was left out; the mark comes off", async () => {

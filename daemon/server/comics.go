@@ -16,9 +16,8 @@ import (
 // Comics is what the app may ask of the comics on this computer.
 type Comics interface {
 	Setting() comics.Setting
-	// Set turns comics on or off, SetPet says which pet the person has now.
+	// Set turns comics on or off, starring pet when Brain is asked for one.
 	Set(ctx context.Context, on bool, pet string) error
-	SetPet(pet string) error
 	// Check brings the comic tools of the person's Onlora account in line with
 	// the switch and says what is left for them to do; Left is the part of it
 	// that is known without asking. "" is nothing.
@@ -48,18 +47,18 @@ const (
 )
 
 // comicsAnswer is the switch as it stands, asked without anyone else being
-// asked: the pet a comic from Brain stars, and what is still to be done.
+// asked, and what is still to be done.
 func comicsAnswer(c Comics) map[string]any {
 	if c == nil {
 		return map[string]any{"enabled": false}
 	}
 	setting := c.Setting()
-	return map[string]any{"enabled": setting.Enabled, "pet": setting.Pet, "say": c.Left()}
+	return map[string]any{"enabled": setting.Enabled, "say": c.Left()}
 }
 
 type comicsRequest struct {
-	// Action is "set" (Enabled, Pet), "check" (what is left to do), "pet"
-	// (Pet), "make" (Text, Picture, Pet), "next", "change" (Take, Text),
+	// Action is "set" (Enabled, Pet), "check" (what is left to do), "make"
+	// (Text, Picture, Pet), "next", "change" (Take, Text),
 	// "undo", "again", "delete" or "friends" (Take, Mark: a draft on Friends).
 	Action  string `json:"action"`
 	Enabled *bool  `json:"enabled,omitempty"`
@@ -123,13 +122,6 @@ func (s *Server) handleComics(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		say := s.comics.Check(ctx)
 		answer(map[string]any{"ok": true, "enabled": s.comics.Setting().Enabled, "say": say})
-		return
-	case "pet":
-		if err := s.comics.SetPet(request.Pet); err != nil {
-			answer(map[string]any{"ok": false, "error": "The setting could not be saved."})
-			return
-		}
-		answer(map[string]any{"ok": true})
 		return
 	case "delete":
 		// With comics off too: what is kept is the person's to delete.

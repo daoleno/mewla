@@ -1,5 +1,5 @@
 import { effect, signal, untracked } from "nsh";
-import { againComic, changeComic, checkComics, deleteComic, draftComic, getComicsSwitch, makeComic, nextComic, setComicsPet, setComicsSwitch, undoComic, type ComicSource } from "../../../core/comics/api";
+import { againComic, changeComic, checkComics, deleteComic, draftComic, getComicsSwitch, makeComic, nextComic, setComicsSwitch, undoComic, type ComicSource } from "../../../core/comics/api";
 import type { Comic } from "../../../core/comics/comic";
 import { failureText } from "../../../core/more/daemon";
 import type { StoredServer } from "../../../core/storedServerContract";
@@ -16,13 +16,11 @@ export interface ComicsSwitchState {
   enabled: boolean | null;
   /** What is left for the person to do: on, what keeps a comic from being drawn; off, what could not be taken back. */
   say: string;
-  /** The pet the computer knows, which a comic Brain is asked for stars. */
-  pet: string;
   busy: boolean;
   error: string;
 }
 
-const EMPTY: ComicsSwitchState = { enabled: null, say: "", pet: "", busy: false, error: "" };
+const EMPTY: ComicsSwitchState = { enabled: null, say: "", busy: false, error: "" };
 export const comicsSwitch = signal<ComicsSwitchState>(EMPTY);
 export const comicsOn = () => comicsSwitch().enabled === true;
 
@@ -59,19 +57,6 @@ export function followComicsSwitch(): void {
   });
 }
 
-/** Tells the computer the pet the person has now, chosen here or on the phone last used: Brain's next comic stars it. */
-export function followComicsPet(): void {
-  effect(() => {
-    const mine = pet().id;
-    const known = comicsSwitch().pet;
-    if (!comicsOn() || !known || known === mine || !connected()) return;
-    untracked(() => {
-      const server = daemon()?.server;
-      if (server) void setComicsPet(server, mine).then(() => here(server) && comicsSwitch.set({ ...untracked(comicsSwitch), pet: mine }), () => {});
-    });
-  });
-}
-
 /** Comics are on, or going off left something behind: Settings asks how it stands. */
 export const comicsToCheck = () => comicsOn() || comicsSwitch().say !== "";
 
@@ -86,9 +71,8 @@ export function chooseComics(on: boolean): void {
   const server = daemon()?.server;
   if (!server || comicsSwitch().busy) return;
   comicsSwitch.set({ ...comicsSwitch(), busy: true, error: "" });
-  const star = untracked(pet).id;
-  void setComicsSwitch(server, on, star)
-    .then((answer) => here(server) && comicsSwitch.set({ ...answer, pet: star, busy: false, error: "" }))
+  void setComicsSwitch(server, on, untracked(pet).id)
+    .then((answer) => here(server) && comicsSwitch.set({ ...answer, busy: false, error: "" }))
     .catch((failure) => here(server) && comicsSwitch.set({ ...comicsSwitch(), busy: false, error: failureText(failure, "That didn't finish") }));
 }
 

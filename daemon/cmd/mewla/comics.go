@@ -37,8 +37,12 @@ type comicMaker struct {
 type pluginHandler func(context.Context, connections.Request) (connections.Response, error)
 
 // comicWriterModel scripts a comic; the row "Comics" of routing.md picks
-// another, and "Comics check" another reader for what is private.
+// another, and "Private things in comics" another reader for what is private.
 const comicWriterModel = "opus"
+
+// comicReaderTask must not begin with the writer's "Comics": routing.md's rows
+// are found by how they begin, and this one would name the writer too.
+const comicWriterTask, comicReaderTask = "Comics", "Private things in comics"
 
 // startComics makes the comics of this computer and goes on with the ones a
 // restart cut short.
@@ -66,7 +70,7 @@ func startComics(ctx context.Context, authManager *auth.Manager, brainService *b
 	maker := &comicMaker{stateDir: stateDir, plugins: plugins.Handle, friends: local}
 	maker.Manager = &comics.Manager{
 		Dir:   comics.Dir(stateDir),
-		Write: ask("Comics", comicWriterModel, "1"), List: ask("Comics check", "", "0.5"),
+		Write: ask(comicWriterTask, comicWriterModel, "1"), List: ask(comicReaderTask, "", "0.5"),
 		Artist: maker.artist(),
 		On:     func() bool { return maker.Setting().Enabled },
 		Known: func(text string) []string {
@@ -190,11 +194,6 @@ func (c *comicMaker) Set(ctx context.Context, on bool, pet string) error {
 		c.Stop()
 	}
 	return nil
-}
-
-// SetPet keeps the person's pet of today, for a comic Brain is asked for.
-func (c *comicMaker) SetPet(pet string) error {
-	return comics.ChangeSetting(c.stateDir, func(s *comics.Setting) { s.Pet = comics.Pet(pet) })
 }
 
 const comicsStillAllowed = "Onlora still allows comics. Turn its comic tools off in Extensions"

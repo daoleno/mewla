@@ -409,8 +409,25 @@ func TestAMomentIsNotHandedToAnotherAgent(t *testing.T) {
 			t.Errorf("%+v: %v", c, got)
 		}
 	}
+	// A row for the second reading names no other writer.
+	bin, route := t.TempDir(), filepath.Join(t.TempDir(), "routing.md")
+	for _, name := range []string{"claude", "codex"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	if err := os.WriteFile(route, []byte("| "+comicReaderTask+" | codex | default | low |"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for task, want := range map[string]string{comicWriterTask: "claude", comicReaderTask: "codex"} {
+		asker := watch.NewAsker(watch.AskerOptions{Task: task, RoutingPath: route, Workdir: t.TempDir(), Preferred: func() string { return "claude" }, Strict: true})
+		if agent, _, _ := asker.Expected(); agent != want {
+			t.Errorf("%s is read by %s", task, agent)
+		}
+	}
 	// With Claude chosen and only Codex installed, Codex would be asked.
-	bin := t.TempDir()
+	bin = t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
