@@ -20,6 +20,7 @@ type fakeOnlora struct {
 	calls   []string
 	allowed map[string]bool
 	left    int
+	ends    time.Time
 	picture string
 	slow    int // get_job answers before the picture is there
 	fail    string
@@ -38,7 +39,7 @@ func (o *fakeOnlora) call(_ context.Context, _ string, tool string, args map[str
 	done := map[string]any{"assets": []any{map[string]any{"id": "img_9", "url": o.picture}}, "jobs": []any{map[string]any{"id": "job_1", "status": "succeeded"}}}
 	switch tool {
 	case "get_quota":
-		return answer(map[string]any{"left": o.left})
+		return answer(map[string]any{"left": o.left, "periodEnd": o.ends})
 	case "create_project":
 		return answer(map[string]any{"id": "prj_1", "title": "Mewla Friends"})
 	case "add_asset":
@@ -134,19 +135,26 @@ func TestArtistDrawsWithOneFixedSheetUploadedOnce(t *testing.T) {
 
 func TestArtistSaysWhyItCannotDraw(t *testing.T) {
 	artist, onlora := newFakeArtist(t)
-	if err := artist.Ready(context.Background()); err != nil {
+	if _, err := artist.Ready(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	onlora.left = artistReserve + 1
-	if err := artist.Ready(context.Background()); err == nil || !strings.Contains(err.Error(), "kept for the person") {
+	// Two a night while the images last to the period's end, else one.
+	for _, c := range []struct{ left, days, want int }{{60, 0, 2}, {60, 20, 2}, {38, 20, 1}, {artistReserve + 1, 0, 1}} {
+		onlora.left, onlora.ends = c.left, time.Now().Add(time.Duration(c.days)*24*time.Hour)
+		if n, err := artist.Ready(context.Background()); err != nil || n != c.want {
+			t.Fatalf("%d left for %d days: %d, %v", c.left, c.days, n, err)
+		}
+	}
+	onlora.left = artistReserve
+	if _, err := artist.Ready(context.Background()); err == nil || !strings.Contains(err.Error(), "kept for the person") {
 		t.Fatalf("low quota: %v", err)
 	}
 	onlora.allowed["generate_image"] = false
-	if err := artist.Ready(context.Background()); err == nil || !strings.Contains(err.Error(), "generate_image") {
+	if _, err := artist.Ready(context.Background()); err == nil || !strings.Contains(err.Error(), "generate_image") {
 		t.Fatalf("a tool switched off: %v", err)
 	}
 	artist.Accounts = func(context.Context) ([]ArtistAccount, error) { return nil, nil }
-	if err := artist.Ready(context.Background()); err == nil || !strings.Contains(err.Error(), "no image connection") {
+	if _, err := artist.Ready(context.Background()); err == nil || !strings.Contains(err.Error(), "no image connection") {
 		t.Fatalf("no account: %v", err)
 	}
 }

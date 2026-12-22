@@ -97,22 +97,35 @@ func (a *Artist) account(ctx context.Context) (string, error) {
 	return "", errors.New("the Onlora connection may not use " + strings.Join(missing, ", ") + " (Extensions, Onlora)")
 }
 
-// Ready says why no picture can be made now, or nil.
-func (a *Artist) Ready(ctx context.Context) error {
+// Ready says how many pictures a sitting may take now, or why none: fewer when
+// the period's images would not last to its end otherwise.
+func (a *Artist) Ready(ctx context.Context) (int, error) {
 	account, err := a.account(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var quota struct {
-		Left *float64 `json:"left"`
+		Left      *float64  `json:"left"`
+		PeriodEnd time.Time `json:"periodEnd"`
 	}
 	if err := a.call(ctx, account, "get_quota", map[string]any{}, &quota); err != nil {
-		return fmt.Errorf("Onlora did not say what is left of its quota: %w", err)
+		return 0, fmt.Errorf("Onlora did not say what is left of its quota: %w", err)
 	}
-	if quota.Left != nil && *quota.Left < artistReserve+creatorPictures+creatorRedraws {
-		return fmt.Errorf("Onlora has %.0f images left this period, and the last %d are kept for the person", *quota.Left, artistReserve)
+	if quota.Left == nil {
+		return creatorPictures, nil
 	}
-	return nil
+	spare := int(*quota.Left) - artistReserve
+	if spare < 1 {
+		return 0, fmt.Errorf("Onlora has %.0f images left this period, and the last %d are kept for the person", *quota.Left, artistReserve)
+	}
+	nights := 1
+	if left := time.Until(quota.PeriodEnd); left > 0 {
+		nights += int(left / (24 * time.Hour))
+	}
+	if spare < creatorPictures*nights || spare < creatorPictures+creatorRedraws {
+		return 1, nil
+	}
+	return creatorPictures, nil
 }
 
 // Draw makes one square picture of prompt with the reference in view.

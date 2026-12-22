@@ -236,7 +236,7 @@ func TestNoImageConnectionMeansNoDrawingNeverAnotherKindOfOne(t *testing.T) {
 	}
 	model.critic = rate(9, 9)
 	studio := newDrawingStudio(model)
-	studio.CanDraw = func(context.Context) error { return errors.New("connect Onlora in Extensions") }
+	studio.CanDraw = func(context.Context) (int, error) { return 0, errors.New("connect Onlora in Extensions") }
 	studio.Draw = func(context.Context, string, friends.Reference, string) (string, error) {
 		t.Error("asked for a picture")
 		return "", errors.New("no")

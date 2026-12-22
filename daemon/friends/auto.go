@@ -213,7 +213,7 @@ type Auto struct {
 	// Draw has an image model draw, and CanDraw says why it cannot tonight;
 	// see Studio.
 	Draw    DrawFunc
-	CanDraw func(ctx context.Context) error
+	CanDraw func(ctx context.Context) (pictures int, err error)
 	// Told hears of every auto post and draft (the phone, Brain's Work).
 	Told    func(AutoEntry)
 	Now     func() time.Time
