@@ -4283,9 +4283,11 @@
     "onlora": {
       "no_auth_method": {
         "add_asset": "",
+        "change_cat_comic_line": "",
         "create_project": "",
         "create_upload": "",
         "delete_file": "",
+        "draw_cat_comic": "",
         "edit_image": "",
         "generate_image": "",
         "generate_voice": "",
@@ -4307,9 +4309,11 @@
       },
       "oauth": {
         "add_asset": "write",
+        "change_cat_comic_line": "write",
         "create_project": "write",
         "create_upload": "write",
         "delete_file": "write",
+        "draw_cat_comic": "write",
         "edit_image": "write",
         "generate_image": "write",
         "generate_voice": "write",
@@ -4331,9 +4335,11 @@
       },
       "oauth_other": {
         "add_asset": "",
+        "change_cat_comic_line": "",
         "create_project": "",
         "create_upload": "",
         "delete_file": "",
+        "draw_cat_comic": "",
         "edit_image": "",
         "generate_image": "",
         "generate_voice": "",
@@ -4368,9 +4374,11 @@
         ],
         "writes": [
           "add_asset",
+          "change_cat_comic_line",
           "create_project",
           "create_upload",
           "delete_file",
+          "draw_cat_comic",
           "edit_image",
           "generate_image",
           "generate_voice",

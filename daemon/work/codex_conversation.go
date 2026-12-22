@@ -327,6 +327,8 @@ type CodexConversationEvent struct {
 	// (screen_recording, accessibility or chrome); Status is asked, opened,
 	// restart, granted or declined.
 	GrantPermission string `json:"grant_permission,omitempty"`
+	// ComicJSON is a Source=comic row's comic as the apps draw it (comics.View).
+	ComicJSON string `json:"comic_json,omitempty"`
 	// Request is set only for Source=request_answered rows: a request (a
 	// prompt, an approval, a question) and how it was answered.
 	Request *answered.Request `json:"request,omitempty"`

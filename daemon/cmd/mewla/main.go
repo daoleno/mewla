@@ -268,6 +268,8 @@ func run(args []string, stderr io.Writer) error {
 			return runMailCommand(args[1:], stderr)
 		case "ui":
 			return runUICommand(args[1:], stderr)
+		case "comic":
+			return runComicCommand(args[1:], stderr)
 		case "providers":
 			return runProvidersCommand(args[1:], stderr)
 		case "devices":
@@ -1560,6 +1562,12 @@ func runDaemon(args []string, stderr io.Writer) error {
 	controlHandler.browsers = browserManager
 	srv.SetConnections(connectionManager)
 	controlHandler.connections = connectionManager
+	if maker, err := startComics(ctx, authManager, brainService, brainStore, brainRoot, connectionManager); err != nil {
+		logger.Error("comics did not start", applog.Err(err))
+	} else {
+		srv.SetComics(maker)
+		controlHandler.comics = maker
+	}
 	// With no Brain host (MEWLA_BRAIN_HOST_EXECUTOR=none) nothing decides posts.
 	if !brain.HostOff() {
 		go runFriendsAuto(ctx, authManager, brainService, brainStore, brainRoot, pusher, connectionManager)

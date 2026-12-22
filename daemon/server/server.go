@@ -149,6 +149,8 @@ type Server struct {
 	phone       *phone.Manager
 	phonePing   time.Duration // the phone's ping interval; zero is the default
 	connections *connections.Manager
+	// comics makes a moment in Chat into a comic (comics.go); nil has none.
+	comics Comics
 	// genuiImages finds cards' pictures (genui_images.go).
 	genuiImages     *imageFinder
 	genuiImagesOnce sync.Once
@@ -674,6 +676,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/agents", s.handleAgents)
 	mux.HandleFunc("/usage", s.handleUsage)
 	mux.HandleFunc("/genui", s.handleGenui)
+	mux.HandleFunc("/comics", s.handleComics)
 	mux.HandleFunc("/mcp", s.handleMCP)
 	mux.HandleFunc("/agent-use", s.handleAgentUse)
 	mux.HandleFunc("/watch", s.handleWatch)
@@ -3599,6 +3602,7 @@ func writeCodexConversationEventFingerprint(w io.Writer, event work.CodexConvers
 	writeFingerprintString(w, event.Status)
 	writeFingerprintString(w, event.PluginAccountID)
 	writeFingerprintString(w, event.GrantPermission)
+	writeFingerprintString(w, event.ComicJSON)
 	writeFingerprintBool(w, event.Partial)
 	writeFingerprintBool(w, event.Transient)
 	writeFingerprintString(w, event.StreamKey)

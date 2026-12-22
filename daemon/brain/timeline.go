@@ -38,6 +38,9 @@ const (
 	// it holds the reason and where the grant stands (GrantStatus values in
 	// status), and is sealed once granted or declined.
 	timelineKindGrantRequest = "grant_request"
+	// timelineKindComic is a comic made of a moment in Chat (comics/), one row
+	// that changes as it is drawn.
+	timelineKindComic = "comic"
 
 	workResultConversationSource = "work_result"
 )
@@ -321,6 +324,8 @@ type TimelineItem struct {
 	GrantRestartTried bool `json:"grant_restart_tried,omitempty"`
 	// GrantSealedAt is when the card was sealed (granted or declined).
 	GrantSealedAt *time.Time `json:"grant_sealed_at,omitempty"`
+	// ComicJSON is a comic row's comic, as the apps draw it (comics.View).
+	ComicJSON string `json:"comic_json,omitempty"`
 }
 
 // timelineReadCache is the whole timeline in seq order. It is filled on first
@@ -1319,6 +1324,18 @@ func timelineItemToConversationEvent(item TimelineItem, seq int) (work.CodexConv
 			Status:          item.Status,
 			Source:          item.Kind,
 			GrantPermission: item.GrantPermission,
+		}, true
+	case timelineKindComic:
+		return work.CodexConversationEvent{
+			ID:        item.ID,
+			Seq:       seq,
+			Timestamp: item.CreatedAt.Format(time.RFC3339Nano),
+			Kind:      "status",
+			Role:      "assistant",
+			Title:     item.Title,
+			Body:      item.Body,
+			Source:    item.Kind,
+			ComicJSON: item.ComicJSON,
 		}, true
 	case timelineKindCalendarResult:
 		return work.CodexConversationEvent{

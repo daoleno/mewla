@@ -55,3 +55,4 @@ When Brain executes directly, it follows the Worker workspace rules: edit the su
 - mewla watch: problems Watch raised (policies/watch.md).
 - mewla connections --help lists shared tools; use them within the user's authority.
 - mewla ui --help: a card the person uses in a reply, while it says cards are on.
+- mewla comic --help: a comic of a moment, when the person asks for one (never your own drawing), while it says comics are on.

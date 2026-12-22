@@ -415,8 +415,9 @@ func buildCatalog() []*entry {
 				// generate_image, edit_image and the paid generate_* tools spend
 				// the account's quota (generate_voice is free unless a paid model
 				// is named); delete_file removes a project file; update_asset
-				// changes an asset's title or note.
-				Writes: []string{"create_project", "update_project", "write_file", "delete_file", "add_asset", "update_asset", "create_upload", "generate_image", "edit_image", "generate_voice"},
+				// changes an asset's title or note; the two cat comic tools
+				// take a filled-in script (daemon/comics) and spend an image.
+				Writes: []string{"create_project", "update_project", "write_file", "delete_file", "add_asset", "update_asset", "create_upload", "generate_image", "edit_image", "generate_voice", "draw_cat_comic", "change_cat_comic_line"},
 			},
 			OAuth: &oauthSpec{
 				Source: clientRegistered, NativeClientID: onloraAppClientID,

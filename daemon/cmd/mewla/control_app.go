@@ -104,6 +104,7 @@ type controlApp struct {
 	quickScreen       *quickScreen // Screen in Quick Chat on a Mac; nil elsewhere
 	displays          *vdisplay.Service
 	agentWindows      *screen.AgentWindows // a Mac's agents' browser windows on the agent display; nil elsewhere
+	comics            *comicMaker          // comics of moments in Chat; nil when they did not start
 	phone             *phone.Agent
 	iphone            *phone.Agent
 	agentUse          *agentuse.Service
@@ -148,6 +149,8 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 			return control.ErrorResponse("plugin_request_failed", err.Error())
 		}
 		return control.Response{OK: true, Connections: &result}
+	case "comic":
+		return a.handleComic(req)
 	case "computer":
 		return a.handleComputerControl(req)
 	case "display":
