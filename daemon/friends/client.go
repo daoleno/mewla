@@ -34,6 +34,9 @@ type Client struct {
 	BaseURL string
 	Auth    *auth.Manager
 	HTTP    *http.Client
+	// Kept, when set, carries reads over connections left open between them
+	// (kept.go).
+	Kept *http.Client
 }
 
 // NewClient builds a client from this computer's Mewla account sign-in, which
@@ -50,7 +53,7 @@ func NewClient(stateDir string, authManager *auth.Manager) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{BaseURL: strings.TrimRight(config.ServiceURL, "/") + MountPrefix, Auth: authManager, HTTP: transport.HTTP}, nil
+	return &Client{BaseURL: strings.TrimRight(config.ServiceURL, "/") + MountPrefix, Auth: authManager, HTTP: transport.HTTP, Kept: keptClient(config.ServiceCAPEM, transport.HTTP)}, nil
 }
 
 // ServiceError is a refusal from the service.
@@ -233,6 +236,18 @@ func (c *Client) DoRaw(ctx context.Context, method, path string, body any) ([]by
 			return nil, err
 		}
 	}
+	if c.Kept != nil && method == http.MethodGet {
+		payload, silent, err := c.overKept(ctx, method, path, body != nil, raw)
+		if !silent {
+			return payload, err
+		}
+	}
+	return c.send(ctx, c.HTTP, method, path, body != nil, raw)
+}
+
+// send signs one request and sends it over client. Every try is signed anew:
+// the service takes a nonce once.
+func (c *Client) send(ctx context.Context, client *http.Client, method, path string, isJSON bool, raw []byte) ([]byte, error) {
 	base := strings.TrimRight(c.BaseURL, "/")
 	mount := ""
 	if i := strings.Index(base, "://"); i >= 0 {
@@ -257,10 +272,9 @@ func (c *Client) DoRaw(ctx context.Context, method, path string, body any) ([]by
 	}
 	signature := c.Auth.CreateLinkSignature(reqsign.AccountScheme.Payload(method, fullPath, timestamp, nonce, raw))
 	request.Header.Set("Authorization", reqsign.AccountScheme.Header(c.Auth.PublicKeyHex(), timestamp, nonce, signature))
-	if body != nil {
+	if isJSON {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	client := c.HTTP
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
