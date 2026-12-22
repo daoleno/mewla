@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fakeOnlora struct {
@@ -106,7 +107,16 @@ func TestArtistDrawsWithOneFixedSheetUploadedOnce(t *testing.T) {
 	if _, err := artist.Draw(context.Background(), "a cat", sheet, t.TempDir()); err != nil || strings.Join(onlora.calls, " ") != "generate_image get_job get_job" {
 		t.Fatalf("calls = %v, %v", onlora.calls, err)
 	}
-	// A refusal says why, and starts from a new project the next time.
+	// A refused prompt keeps the project.
+	onlora.fail = "the prompt was refused"
+	if _, err := artist.Draw(context.Background(), "a cat", sheet, t.TempDir()); err == nil {
+		t.Fatal("a refused prompt drew")
+	}
+	onlora.calls, onlora.fail = nil, ""
+	if _, err := artist.Draw(context.Background(), "a cat", sheet, t.TempDir()); err != nil || onlora.calls[0] != "generate_image" {
+		t.Fatalf("calls = %v, %v", onlora.calls, err)
+	}
+	// One that is gone says so, and the next picture starts from a new one.
 	onlora.fail = "the project is archived"
 	if _, err := artist.Draw(context.Background(), "a cat", sheet, t.TempDir()); err == nil || !strings.Contains(err.Error(), "the project is archived") {
 		t.Fatalf("err = %v", err)
@@ -171,3 +181,38 @@ func TestCaptionsNeedAFontThatHasThem(t *testing.T) {
 		t.Fatal("no fc-list, and the captions were trusted")
 	}
 }
+
+func TestArtistFetchesAPaidPictureAgain(t *testing.T) {
+	artist, onlora := newFakeArtist(t)
+	old := artistFetchPause
+	artistFetchPause = time.Millisecond
+	defer func() { artistFetchPause = old }()
+	sheet, err := PetReference("p05")
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken, tries := 2, 0
+	good := artist.HTTP.Transport
+	artist.HTTP = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		if tries++; tries <= broken {
+			return nil, errors.New("connection reset by peer")
+		}
+		return good.RoundTrip(r)
+	})}
+	if _, err := artist.Draw(context.Background(), "a cat", sheet, t.TempDir()); err != nil || tries != 3 {
+		t.Fatalf("tries = %d, %v", tries, err)
+	}
+	if n := strings.Count(strings.Join(onlora.calls, " "), "generate_image"); n != 1 {
+		t.Fatalf("paid for %d pictures", n)
+	}
+	// One that never comes names its cause, never the signed link.
+	broken, tries = 1000, 0
+	_, err = artist.Draw(context.Background(), "a cat", sheet, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), "connection reset by peer") || strings.Contains(err.Error(), "https://") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

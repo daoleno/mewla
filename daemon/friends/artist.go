@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,7 +31,12 @@ const (
 	artistWait = 6 * time.Minute
 	// maxDrawnBytes bounds a generated picture's download.
 	maxDrawnBytes = 24 << 20
+	// artistFetches is how often a finished picture's download is tried.
+	artistFetches = 4
 )
+
+// artistFetchPause is the wait before the second try, longer before each next.
+var artistFetchPause = 3 * time.Second
 
 // artistTools are the tools a picture takes, reading back included.
 var artistTools = []string{"create_project", "add_asset", "generate_image", "get_job"}
@@ -267,7 +273,7 @@ func (a *Artist) call(ctx context.Context, account, tool string, args map[string
 		}
 	}
 	if result.IsError {
-		if told := strings.ToLower(string(body)); tool == "generate_image" && (strings.Contains(told, "not_found") || strings.Contains(told, "not found")) {
+		if tool == "generate_image" && saysGone(string(body)) {
 			// The project or the sheet is gone: the next sitting starts from
 			// a new one. Any other refusal leaves them be.
 			a.forget()
@@ -280,7 +286,38 @@ func (a *Artist) call(ctx context.Context, account, tool string, args map[string
 	return nil
 }
 
+// saysGone reads a refusal that means the project or the sheet is no more.
+func saysGone(refusal string) bool {
+	refusal = strings.ToLower(refusal)
+	for _, word := range []string{"not_found", "not found", "archived", "deleted"} {
+		if strings.Contains(refusal, word) {
+			return true
+		}
+	}
+	return false
+}
+
+// fetch downloads a finished picture. It is already paid for, so a download
+// that breaks is tried again.
 func (a *Artist) fetch(ctx context.Context, url, dir string) (string, error) {
+	var path string
+	var err error
+	for try := range artistFetches {
+		if try > 0 {
+			select {
+			case <-ctx.Done():
+				return "", err
+			case <-time.After(time.Duration(try) * artistFetchPause):
+			}
+		}
+		if path, err = a.fetchOnce(ctx, url, dir); err == nil {
+			return path, nil
+		}
+	}
+	return "", err
+}
+
+func (a *Artist) fetchOnce(ctx context.Context, url, dir string) (string, error) {
 	if !strings.HasPrefix(url, "https://") {
 		return "", errors.New("the picture's link is not https")
 	}
@@ -294,8 +331,12 @@ func (a *Artist) fetch(ctx context.Context, url, dir string) (string, error) {
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		// The error would carry the signed link.
-		return "", errors.New("the picture could not be downloaded")
+		// The whole error would carry the signed link; its cause does not.
+		var failed *neturl.Error
+		if errors.As(err, &failed) {
+			err = failed.Err
+		}
+		return "", fmt.Errorf("the picture could not be downloaded: %w", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
