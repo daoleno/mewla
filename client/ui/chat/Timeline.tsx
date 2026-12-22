@@ -201,9 +201,9 @@ const comicPicture = (path: string | undefined): string | undefined => (path && 
 
 /**
  * An iPhone shows a menu's items in one row while they fit; the rest wait behind an arrow, which also brings the
- * keyboard up, over a menu low on the screen. The short word keeps Copy message in the row (26.x and 27, 402 pt wide).
+ * keyboard up, over a menu low on the screen. The short word keeps this one in the row (seen on iOS 27.2).
  */
-const comicLabel = () => (platform.os === "ios" ? "Comic" : "Make a comic");
+export const comicLabel = (os: string = platform.os) => (os === "ios" ? "Comic" : "Make a comic");
 
 /** A message's menu: a comic of the whole message (its words, and its picture) while comics are on, then Copy message. */
 export function messageMenu(body: () => string, handlers: MessageHandlers, picture?: () => string | undefined): MenuItem[] {

@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { messageMenu } from "../chat/Timeline";
+import { comicLabel, messageMenu } from "../chat/Timeline";
 import { answering, phoneHost } from "../testing/fixtures";
 
 // The comics scene (ComicsApp.tsx) as a person uses it: what the app asks the computer for, and never asks by itself.
@@ -27,7 +27,9 @@ describe("comics", () => {
   test("a held message offers one while comics are on: all its words, and its picture when that is a file on the computer", () => {
     const made: unknown[] = [];
     const menu = (path?: string) => messageMenu(() => MOMENT, { onComic: (source: unknown) => made.push(source) } as never, () => path) as { label: string; onSelect: () => void }[];
-    expect(menu().map((item) => item.label)).toEqual(["Make a comic", "Copy message"]);
+    expect(menu().map((item) => item.label)).toEqual([comicLabel(), "Copy message"]);
+    // An iPhone's menu has room for a short word only (Timeline's comicLabel).
+    expect([comicLabel("ios"), comicLabel("android")]).toEqual(["Comic", "Make a comic"]);
     menu("/state/uploads/a.jpg")[0]!.onSelect();
     menu("https://example.com/a.jpg")[0]!.onSelect();
     expect(made).toEqual([{ text: MOMENT, picture: "/state/uploads/a.jpg" }, { text: MOMENT, picture: undefined }]);
