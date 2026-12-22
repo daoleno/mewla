@@ -805,7 +805,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		deviceID: device.ID,
 		mewlaApp: app.AppPlatform != "",
 	}
-	if !s.bindAuthenticatedClient(conn, owner) {
+	if !s.bindAuthenticatedClient(conn, owner, r) {
 		_ = conn.Close()
 		return
 	}
@@ -823,17 +823,6 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	link := keepWebSocketAlive(conn)
 	link.deflate = clientOffersDeflate(r)
 	defer link.stop()
-	if outbox := s.outboxFor(conn); outbox != nil {
-		if clientOffersFrameDeflate(r) {
-			outbox.useFrameDeflate()
-		}
-		if clientOffersTailless(r) {
-			outbox.useTailless()
-		}
-		if !clientOffersCards(r) {
-			outbox.useCardsAsText()
-		}
-	}
 	// Brain first: an app opens on Brain, and subscribes to its thread once it
 	// knows the thread. Work and Calendar go in the bulk lane (isBulkMessage),
 	// behind whatever thread the app opens meanwhile.
@@ -904,6 +893,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 func (s *Server) bindAuthenticatedClient(
 	conn *websocket.Conn,
 	owner *authenticatedClient,
+	r *http.Request,
 ) bool {
 	if conn == nil || owner == nil || strings.TrimSpace(owner.deviceID) == "" {
 		return false
@@ -916,9 +906,21 @@ func (s *Server) bindAuthenticatedClient(
 		owner.revoked.Store(true)
 		return false
 	}
+	// What the upgrade offered is set before the client is visible: a broadcast
+	// can queue a message for it as soon as it is in s.clients.
+	outbox := newClientOutbox(conn)
+	if clientOffersFrameDeflate(r) {
+		outbox.useFrameDeflate()
+	}
+	if clientOffersTailless(r) {
+		outbox.useTailless()
+	}
+	if !clientOffersCards(r) {
+		outbox.useCardsAsText()
+	}
 	s.clients[conn] = owner
 	s.active[conn] = ""
-	s.outboxes[conn] = newClientOutbox(conn)
+	s.outboxes[conn] = outbox
 	s.codexSubs[conn] = map[string]codexConversationSubscription{}
 	return true
 }

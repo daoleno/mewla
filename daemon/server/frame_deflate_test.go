@@ -136,3 +136,22 @@ func TestFrameDeflateNeedsTheOffer(t *testing.T) {
 		t.Fatalf("connection line: %s", line)
 	}
 }
+
+// A broadcast can queue for a client the moment it is registered, so what its
+// upgrade offered must already hold then.
+func TestClientIsRegisteredWithWhatItOffered(t *testing.T) {
+	manager, _, deviceID := sessionFileAuthFixture(t)
+	server := New(manager, nil, nil, nil, nil, nil, nil)
+	request := httptest.NewRequest("GET", "/ws", nil)
+	request.Header.Set("Sec-WebSocket-Protocol", frameDeflateSubprotocol+", "+taillessSubprotocol)
+	conn := &websocket.Conn{}
+	if !server.bindAuthenticatedClient(conn, &authenticatedClient{deviceID: deviceID}, request) {
+		t.Fatal("the client was not registered")
+	}
+	outbox := server.outboxFor(conn)
+	defer outbox.close()
+	if !server.outboxStats(conn).frameDeflate || !outbox.isTailless() || !outbox.cardsAsText.Load() {
+		t.Fatalf("frameDeflate %v tailless %v cardsAsText %v, want all true",
+			server.outboxStats(conn).frameDeflate, outbox.isTailless(), outbox.cardsAsText.Load())
+	}
+}
