@@ -31,9 +31,33 @@ describe("a file name on one line keeps its end (owner 11-17)", () => {
   });
 });
 
+describe("a list of names with a long shared start keeps more of the end (owner 12-22)", () => {
+  test("the words that tell two screenshots apart stay", () => {
+    expect(fileNameParts("preview-team-invite-checkout-after.png", 12).tail).toBe("eckout-after.png");
+    expect(fileNameParts("preview-team-invite-renew-card.png", 12).tail).toBe("e-renew-card.png");
+  });
+
+  test("a folder's name, without an extension, keeps its end too", () => {
+    expect(fileNameParts("release-candidate-proof-windows", 12)).toEqual({ head: "release-candidate-p", tail: "roof-windows" });
+  });
+
+  test("a CJK character takes two columns", () => {
+    expect(fileNameParts("季度复盘与下一步计划讨论记录第二部分.md", 12).tail).toBe("记录第二部分.md");
+  });
+
+  test("the cut is never at a space, and nothing is lost", () => {
+    for (const name of ["quarterly review notes and the next steps (2).md", "Screenshot from the second try today.png"]) {
+      const { head, tail } = fileNameParts(name, 12);
+      expect(head + tail).toBe(name);
+      expect(head.endsWith(" ")).toBe(false);
+      expect(tail.startsWith(" ")).toBe(false);
+    }
+  });
+});
+
 describe("an unbroken run", () => {
-  test("joins every character, a pair outside the BMP kept whole", () => {
-    expect(unbroken("a-b😀")).toBe("a⁠-⁠b⁠😀");
+  test("has no space or hyphen to cut at, and adds no character", () => {
+    expect(unbroken("a-b c_😀")).toBe("a\u2011b\u00a0c_😀");
     expect(unbroken("")).toBe("");
   });
 });

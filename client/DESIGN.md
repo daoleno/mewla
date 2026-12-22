@@ -186,6 +186,10 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   that takes the title's room. No line explains why a switch is off: the disabled switch says it. A headless test holds it:
   `ui/more/settings/SettingsWrap.test.tsx` measures every text of Settings and its pages at the owner's 363 points and at
   large text, against the width each word needs alone (`ui/testing/WordProbeApp.tsx`).
+  A row's tile or glyph never leaves its title's line (owner 12-22: a folder of screenshots at three lines a file): only
+  what follows the title goes under, and a word wider than the whole line beside the tile is cut there with "…". A list
+  of files draws one row each: the name on one line cut in the middle (`Row` `fileName`, `kit/FileName.tsx`), so its end
+  and extension stay, over the size; a picture has its own glyph.
   The same holds for every `Row` with a control, a state or a `value` after its title: `ui/testing/RowWrap.test.tsx`
   measures the title's frame beside a button, a switch-sized state, a meter and a short and a long value, at 363 points and
   text 1.3, and at 320 and 1.15 (a long `value` used to leave a model id 60 points).

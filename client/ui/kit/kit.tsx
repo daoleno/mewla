@@ -11,7 +11,8 @@ import { NavPage } from "../shell/NavPage";
 import { color, type ColorName } from "./colors";
 import { Icon, type IconName } from "./Icon";
 import type { StateTone } from "../../core/more/colour";
-import { RowTile, stateTextColor, type Lead } from "./RowTile";
+import { LEAD_SLOT, RowTile, stateTextColor, type Lead } from "./RowTile";
+import { FileName } from "./FileName";
 import { spinnerRadius } from "../../core/more/spinner";
 import { motion, RING } from "../../core/motion/tokens";
 import { BusyPlace, Delayed, delayed, Spinner } from "./wait";
@@ -313,6 +314,8 @@ export interface RowProps {
   subtitleOneLine?: boolean;
   /** The title stays on one line, cut with an ellipsis (a model id, a tool name), instead of up to two. */
   titleOneLine?: boolean;
+  /** The title is a file or folder name: one line, cut in the middle so its end and extension stay (FileName). */
+  fileName?: boolean;
   /** Under the text, inside its column (chips that must never push the text: a commit's refs). */
   below?: JSX.Element;
   /** The text column's own id (title, subtitle and `below`: it is as wide as the row less its chevron). */
@@ -356,12 +359,16 @@ export interface RowProps {
 
 /**
  * What a title needs on a line of its own: its longest word, at 0.6 of the type's size per letter (a little over what the
- * words measure) and the text scale. A row with a control after its title never gives the title less (RowProps.trailing).
+ * words measure) and the text scale. A row with a control after its title gives the title less only when the word is wider
+ * than the whole line beside the glyph.
  */
 export function longestWordWidth(title: string, size: number, scale: number): number {
   const longest = title.split(/\s+/).reduce((most, word) => Math.max(most, [...word].length), 0);
   return Math.ceil(longest * 0.6 * size * scale);
 }
+
+/** The stems' end a row's file name keeps: enough to tell apart names that share a long start. */
+const ROW_NAME_KEEPS = 12;
 
 /** One row: a glyph, a title over a subtitle, a value or a control, a chevron when it opens something. */
 export function Row(props: RowProps) {
@@ -374,17 +381,30 @@ export function Row(props: RowProps) {
   // longest word whole beside it: a label never breaks inside a word (owner 12-17, "Appeara / nce"). A one-line title never breaks: it
   // is cut with an ellipsis instead, so it asks for no width of its own.
   const stacks = () => Boolean(props.trailing || props.value) && !props.mono && props.title !== "";
+  const oneLine = () => Boolean(props.titleOneLine || props.fileName);
+  const word = () => (oneLine() ? 0 : longestWordWidth(props.title, size.inset === 16 ? 17 : 14, fontScale()));
+  // What the glyph and the title ask of the line they share; a value or a control that does not fit after it goes under.
+  const asks = () => (props.lead ? LEAD_SLOT + 14 : props.icon ? 24 + 12 : props.leading ? 40 + 12 : 0) + word();
+  // A word too long for the whole width beside its glyph is cut on one line, never broken (and the glyph never leaves it).
+  const textWidth = signal(0);
+  // (`stacks()` last: each read of `props.trailing` makes the control anew.)
+  const cut = () => oneLine() || (textWidth() > 0 && textWidth() < word() && stacks());
   // The check and the chevron end the row on its first line, outside what wraps (owner 12-19: an email title pushed the
   // chevron onto a line of its own, at the left).
   const body = (
     <View class={`${size.row} flex-row items-center ${props.lead ? "gap-3.5" : "gap-3"}`}>
       <View class={`min-w-0 flex-1 flex-row items-center ${stacks() ? "flex-wrap gap-y-2" : ""} ${props.lead ? "gap-3.5" : "gap-3"}`}>
-        {props.leading ?? (<If when={props.lead} else={<If when={props.icon}>{(icon) => <Icon name={icon()} size={24} tone={props.destructive ? "ink" : "soft"} />}</If>}>{(leadValue) => <RowTile lead={leadValue()} />}</If>)}
-        <View testID={props.textTestID} class="min-w-0 flex-1" style={stacks() && !props.titleOneLine ? { minWidth: longestWordWidth(props.title, size.inset === 16 ? 17 : 14, fontScale()) } : undefined}>
-          <Text class={props.destructive ? `${size.text} text-destructive` : props.mono ? "font-mono text-code" : size.text} style={props.titleTone === "warn" || props.titleTone === "error" ? { numberOfLines: props.titleOneLine ? 1 : 2, color: color(stateTextColor(props.titleTone)) } : { numberOfLines: props.titleOneLine ? 1 : 2 }}>{props.title}</Text>
-          <If when={props.subtitle}>{(subtitle) => <Text class={`mt-0.5 ${size.sub} text-muted-foreground ${props.subtitleOneLine ? "line-clamp-1" : "line-clamp-3"}`} style={props.subtitleTone ? { color: color(stateTextColor(props.subtitleTone)) } : undefined}>{subtitle()}</Text>}</If>
-          {props.below ?? null}
-      </View>
+        {/* The glyph and the title wrap as one: only what follows them may go under. */}
+        <View class={`min-w-0 flex-1 flex-row items-center ${props.lead ? "gap-3.5" : "gap-3"}`} style={stacks() ? { flexGrow: 1, flexShrink: 1, flexBasis: asks() } : undefined}>
+          {props.leading ?? (<If when={props.lead} else={<If when={props.icon}>{(icon) => <Icon name={icon()} size={24} tone={props.destructive ? "ink" : "soft"} />}</If>}>{(leadValue) => <RowTile lead={leadValue()} testID={props.testID ? `${props.testID}-lead` : undefined} />}</If>)}
+          <View testID={props.textTestID} class="min-w-0 flex-1" onLayout={(e) => textWidth.set(e.bounds.size.width)}>
+            <If when={props.fileName} else={<Text class={props.destructive ? `${size.text} text-destructive` : props.mono ? "font-mono text-code" : size.text} style={props.titleTone === "warn" || props.titleTone === "error" ? { numberOfLines: cut() ? 1 : 2, color: color(stateTextColor(props.titleTone)) } : { numberOfLines: cut() ? 1 : 2 }}>{props.title}</Text>}>
+              <FileName name={props.title} keep={ROW_NAME_KEEPS} class={size.text} />
+            </If>
+            <If when={props.subtitle}>{(subtitle) => <Text class={`mt-0.5 ${size.sub} text-muted-foreground ${props.subtitleOneLine ? "line-clamp-1" : "line-clamp-3"}`} style={props.subtitleTone ? { color: color(stateTextColor(props.subtitleTone)) } : undefined}>{subtitle()}</Text>}</If>
+            {props.below ?? null}
+          </View>
+        </View>
       <If when={props.reading} else={<If when={props.value}>{(value) => <Text class={`ml-auto max-w-[50%] text-right ${size.text} text-muted-foreground line-clamp-1`} style={{ fontVariant: ["tabular-nums"] }}>{value()}</Text>}</If>}>
         <Delayed><Spinner size={16} tone="soft" label={`Reading ${props.title}`} /></Delayed>
       </If>
