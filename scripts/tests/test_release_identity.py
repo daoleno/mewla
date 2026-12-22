@@ -103,9 +103,11 @@ class TestFlightTrainTests(unittest.TestCase):
         out = subprocess.run([sys.executable, script, "testflight_version"], capture_output=True, text=True)
         self.assertEqual(out.stdout.strip(), release_identity.read_testflight_version(ROOT))
         # Another minor's build code still works; only its train would not.
-        out = subprocess.run([sys.executable, script, "--version", "0.5.0", "version_code"], capture_output=True, text=True)
-        self.assertEqual(out.stdout.strip(), "50099")
-        out = subprocess.run([sys.executable, script, "--version", "0.5.0", "testflight_version"], capture_output=True, text=True)
+        train = release_identity.marketing_version(release_identity.read_testflight_version(ROOT))
+        other = release_identity.next_release(train.rsplit(".", 1)[0] + ".99")
+        out = subprocess.run([sys.executable, script, "--version", other, "version_code"], capture_output=True, text=True)
+        self.assertEqual(out.stdout.strip(), str(release_identity.build_code(other)))
+        out = subprocess.run([sys.executable, script, "--version", other, "testflight_version"], capture_output=True, text=True)
         self.assertNotEqual(out.returncode, 0)
 
 
