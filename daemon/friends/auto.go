@@ -117,7 +117,9 @@ type autoLedger struct {
 	// Interrupted counts the sittings in a row a stopping daemon cut short.
 	Interrupted int           `json:"interrupted,omitempty"`
 	Waiting     []autoWaiting `json:"waiting,omitempty"`
-	Log         []AutoEntry   `json:"log,omitempty"`
+	// Ideas are the ideas of the last ideaKeep, made or not.
+	Ideas []IdeaNote  `json:"ideas,omitempty"`
+	Log   []AutoEntry `json:"log,omitempty"`
 }
 
 func (s *Store) autoPath() string { return filepath.Join(s.Dir, "auto.json") }
@@ -150,6 +152,13 @@ func (s *Store) saveAuto(ledger autoLedger) error {
 		kept = kept[len(kept)-autoKeepMax:]
 	}
 	ledger.Log = kept
+	ideas := ledger.Ideas[:0]
+	for _, idea := range ledger.Ideas {
+		if idea.At.After(s.now().Add(-ideaKeep)) {
+			ideas = append(ideas, idea)
+		}
+	}
+	ledger.Ideas = ideas
 	if err := s.ensure(); err != nil {
 		return err
 	}

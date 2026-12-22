@@ -165,7 +165,7 @@ func TestOnlyTheBestScriptsAreDrawn(t *testing.T) {
 		if len(images) == 0 {
 			return `{"pieces":[{"piece":1,"stop":7,"good":7},{"piece":2,"stop":9,"good":8},{"piece":3,"stop":5,"good":8},{"piece":4,"stop":8,"good":8}]}`
 		}
-		return `{"pieces":[{"piece":2,"stop":6,"good":6,"critique":"flat"},{"piece":4,"stop":8,"good":7,"critique":"lands"}]}`
+		return `{"pieces":[{"piece":2,"stop":6,"good":6,"critique":"flat"},{"piece":4,"stop":8,"good":8,"critique":"lands"}]}`
 	}
 	session, err := newDrawingStudio(model).Create(context.Background(), studioInput, t.TempDir())
 	if err != nil {
@@ -356,7 +356,7 @@ func TestAFactCheckThatCouldNotSearchFailsTheSittingNotThePiece(t *testing.T) {
 	}
 }
 
-func TestASittingsFolderStaysForAWeekAndIdeasThatFailedAreNotTriedAgain(t *testing.T) {
+func TestASittingsFolderStaysForAWeekAndIdeasDoNotComeBack(t *testing.T) {
 	f, model := newCreatorFixture(t, true)
 	model.critic = func(string, []string) string {
 		return `{"pieces":[{"piece":1,"stop":5,"good":5,"critique":"meh"},{"piece":2,"stop":5,"good":5,"critique":"meh"}]}`
@@ -369,7 +369,7 @@ func TestASittingsFolderStaysForAWeekAndIdeasThatFailedAreNotTriedAgain(t *testi
 	}
 	f.advance(25 * time.Hour)
 	f.pass(t)
-	if prompt := model.ideaPrompts[1]; !strings.Contains(prompt, "ideas tried lately") || !strings.Contains(prompt, "Street names that outlived") {
+	if prompt := model.ideaPrompts[1]; !strings.Contains(prompt, "none may come back") || !strings.Contains(prompt, "streets bbbb") {
 		t.Fatalf("the ideas did not hear what was tried:\n%s", prompt)
 	}
 	old := time.Now().Add(-30 * 24 * time.Hour)
@@ -416,5 +416,53 @@ func TestWithNoRecentWorkNoMomentIsInvented(t *testing.T) {
 	}
 	if prompt := model.ideaPrompts[0]; !strings.Contains(prompt, "never invent a moment") {
 		t.Fatalf("the ideas were not told there is no Work:\n%s", prompt)
+	}
+}
+
+// The mice's housing problem: an idea in nearly the same words is dropped
+// before it is written, the same one in other words is shown to the critic,
+// and after sixty days it may come again.
+func TestAnIdeaDoesNotComeBackForSixtyDays(t *testing.T) {
+	f, model := newCreatorFixture(t, true)
+	model.critic = func(string, []string) string {
+		return `{"pieces":[{"piece":1,"stop":5,"good":5,"critique":"meh"}]}`
+	}
+	gist := "the cat builds the mice a house of their own"
+	model.ideas = func(string) string {
+		return `{"language":"English","ideas":[{"format":"text","gist":"` + gist + `","idea":"A cat is asked to deal with the mice.","why":"warm"}]}`
+	}
+	var judged []string
+	model.critic = func(prompt string, _ []string) string {
+		judged = append(judged, prompt)
+		return `{"pieces":[{"piece":1,"stop":5,"good":5,"critique":"meh"}]}`
+	}
+	f.pass(t)
+	made := model.makeAsks
+	f.advance(25 * time.Hour)
+	gist = "The cat builds the mice a house of their own."
+	f.pass(t)
+	if log := f.log(t); model.makeAsks != made || !strings.Contains(log[len(log)-1].Why, "no idea was new") {
+		t.Fatalf("made again: %+v", log)
+	}
+	f.advance(25 * time.Hour)
+	gist = "mice rehoused by order of a landlord with whiskers"
+	f.pass(t)
+	if n := len(judged); model.makeAsks != made+1 || !strings.Contains(judged[n-1], "builds the mice a house") {
+		t.Fatalf("the critic did not hear of the earlier idea: %q", judged)
+	}
+	f.advance(59 * 24 * time.Hour)
+	gist = "the cat builds the mice a house of their own"
+	f.pass(t)
+	if model.makeAsks != made+2 {
+		t.Fatal("sixty days later it may come again")
+	}
+}
+
+// A night without something that good posts nothing.
+func TestAGoodEnoughPictureIsNotGoodEnough(t *testing.T) {
+	model := &studioModel{pieces: onePieceOf("drawing"), critic: rate(8, 7)}
+	session, err := newDrawingStudio(model).Create(context.Background(), studioInput, t.TempDir())
+	if err != nil || session.Kept != -1 || session.Outcome != friends.PlanNothing || session.Pieces[0].Fate != friends.FateBelowBar {
+		t.Fatalf("session = %+v, %v", session, err)
 	}
 }

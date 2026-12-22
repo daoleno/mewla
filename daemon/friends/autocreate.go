@@ -146,7 +146,7 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 		}
 	}
 	in := StudioInput{
-		Guidance: guidance, Identity: identity, Past: past, Followers: followers, Works: works, Voice: voice, Tried: TriedIdeas(ledger.Log), Pet: me.PetID,
+		Guidance: guidance, Identity: identity, Past: past, Followers: followers, Works: works, Voice: voice, Tried: recentIdeas(ledger.Ideas, now), Pet: me.PetID,
 		Revise: identity != "" && len(past) >= creatorReviseAfter && now.Sub(ledger.IdentityAt) >= creatorRevise,
 	}
 	studio := &Studio{
@@ -178,6 +178,11 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 			failed.Why = "; the daemon stopped, so it sits again once it is back"
 		}
 		return err
+	}
+	// A sitting that came to an end used its ideas up; one that failed
+	// decided nothing about them.
+	for _, gist := range session.Gists() {
+		ledger.Ideas = append(ledger.Ideas, IdeaNote{At: now, Gist: gist})
 	}
 	entry := AutoEntry{At: now, WorkID: "piece:" + id, Outcome: session.Outcome, Why: session.Why, Pieces: session.Notes(), Troubles: session.Troubles, Drawn: session.Drawn, Dir: dir}
 	piece, kept := session.KeptPiece()

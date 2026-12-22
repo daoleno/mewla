@@ -52,6 +52,13 @@ func (m *studioModel) ask(_ context.Context, system, prompt, _ string, images []
 		answer = `{"language":"English","ideas":[{"format":"text","series":"","idea":"Street names that outlived their streets","why":"small history"},{"format":"text","series":"Maps","idea":"A river that keeps changing its mind","why":"pretty"}]}`
 		if m.ideas != nil {
 			answer = m.ideas(prompt)
+		} else {
+			// Every sitting has other ideas, as a real one must.
+			n := m.ideaAsks
+			answer = strings.NewReplacer(
+				`"idea":"Street`, fmt.Sprintf(`"gist":"streets %[1]c%[1]c%[1]c%[1]c%[1]c%[1]c%[1]c%[1]c%[1]c%[1]c%[1]c%[1]c%[1]c%[1]c","idea":"Street`, 'a'+rune(n%26)),
+				`"idea":"A river`, fmt.Sprintf(`"gist":"river %[1]c%[1]c%[1]c%[1]c%[1]c%[1]c%[1]c%[1]c%[1]c%[1]c%[1]c%[1]c%[1]c%[1]c","idea":"A river`, 'a'+rune(n%26)),
+			).Replace(answer)
 		}
 	case strings.Contains(system, "Turn each idea below into a finished script"):
 		m.makeAsks++
@@ -62,7 +69,7 @@ func (m *studioModel) ask(_ context.Context, system, prompt, _ string, images []
 		}
 	case strings.HasPrefix(system, "You are a hard, fair editor"):
 		m.critics++
-		answer = `{"pieces":[{"piece":1,"stop":9,"good":8,"repeats":false,"claims":["Half the lanes are now car parks"],"critique":"a real find"},{"piece":2,"stop":5,"good":6,"repeats":false,"critique":"thin"}]}`
+		answer = `{"pieces":[{"piece":1,"stop":9,"good":9,"repeats":false,"claims":["Half the lanes are now car parks"],"critique":"a real find"},{"piece":2,"stop":5,"good":6,"repeats":false,"critique":"thin"}]}`
 		if m.critic != nil {
 			answer = m.critic(prompt, images)
 		}
@@ -198,15 +205,15 @@ func TestCreatorThrowsAwayWhatTheCriticDoesNotRate(t *testing.T) {
 	}
 }
 
-// A finished picture needs 7 and 7, words alone 8 and 8.
+// A finished picture needs 8 and 8, words alone 9 and 9.
 func TestWordsAloneNeedAHigherBarThanAPicture(t *testing.T) {
 	for _, c := range []struct {
 		format     string
 		stop, good int
 		kept       bool
 	}{
-		{"text", 8, 8, true}, {"text", 7, 9, false}, {"text", 9, 7, false},
-		{"drawing", 7, 7, true}, {"drawing", 8, 6, false}, {"drawing", 6, 9, false},
+		{"text", 9, 9, true}, {"text", 8, 10, false}, {"text", 10, 8, false},
+		{"drawing", 8, 8, true}, {"drawing", 9, 7, false}, {"drawing", 7, 9, false},
 	} {
 		model := &studioModel{}
 		model.pieces = onePieceOf(c.format)
@@ -402,7 +409,7 @@ func TestCreatorCorrectsAWrongFactBeforeItPosts(t *testing.T) {
 func TestCreatorDropsAPieceWhoseFactsDoNotHold(t *testing.T) {
 	model := &studioModel{}
 	model.critic = func(string, []string) string {
-		return `{"pieces":[{"piece":1,"stop":9,"good":8,"repeats":false,"claims":["Half the lanes are now car parks"],"critique":"a real find"},{"piece":2,"stop":8,"good":8,"repeats":false,"claims":["a river"],"critique":"fine"}]}`
+		return `{"pieces":[{"piece":1,"stop":10,"good":9,"repeats":false,"claims":["Half the lanes are now car parks"],"critique":"a real find"},{"piece":2,"stop":9,"good":9,"repeats":false,"claims":["a river"],"critique":"fine"}]}`
 	}
 	model.facts = func(prompt string, _ []string) string {
 		if strings.Contains(prompt, "Orchard Lane") {

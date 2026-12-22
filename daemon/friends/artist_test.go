@@ -261,13 +261,6 @@ func TestAnEverydayWordThatIsAPrivateNameIsCutFromTheScene(t *testing.T) {
 	}
 }
 
-func TestAGoodIdeaThatWasNotDrawnMayComeBack(t *testing.T) {
-	log := []AutoEntry{{Pieces: []PieceNote{{Idea: "kept", Fate: FateKept}, {Idea: "queue", Fate: FateNotDrawn}, {Idea: "well", Fate: FateBroken}, {Idea: "dull", Fate: FateBelowBar}}}}
-	if got := TriedIdeas(log); len(got) != 1 || got[0] != "dull" {
-		t.Fatalf("tried = %v", got)
-	}
-}
-
 func TestAnOffCentreGutterIsFoundUnderAPaleSky(t *testing.T) {
 	// Four panels with dark borders, pale at the top and dark below, and the
 	// rows' gutter well above the middle, as an image model once drew it.

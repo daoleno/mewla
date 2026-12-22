@@ -119,7 +119,7 @@ func (f *autoFixture) onePiece(text string) {
 		return string(encoded)
 	}
 	f.model.critic = func(string, []string) string {
-		return `{"pieces":[{"piece":1,"stop":9,"good":8,"repeats":false,"critique":"good"}]}`
+		return `{"pieces":[{"piece":1,"stop":9,"good":9,"repeats":false,"critique":"good"}]}`
 	}
 }
 
