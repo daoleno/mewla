@@ -318,6 +318,7 @@ func TestCreatorPrivacyChecksStillHold(t *testing.T) {
 	t.Run("an unclean verdict keeps it for the person", func(t *testing.T) {
 		f, model := newCreatorFixture(t, true)
 		model.privacy = func(string) string { return `{"clean":false,"reason":"it describes a client's product"}` }
+		model.critic = rate(9, 9) // it states no fact, so nothing goes to the web first
 		f.pass(t)
 		if posts := f.myPosts(t); len(posts) != 0 {
 			t.Fatalf("posted past the check: %+v", posts)

@@ -351,7 +351,8 @@ func TestAFactCheckThatCouldNotSearchFailsTheSittingNotThePiece(t *testing.T) {
 			t.Fatalf("a check that could not look judged the piece: %+v", piece)
 		}
 	}
-	if len(f.myPosts(t)) != 0 || model.count(&model.checks) != 0 {
+	// The one privacy check is what the web step waits for.
+	if len(f.myPosts(t)) != 0 || len(drafts(t, f)) != 0 || model.count(&model.checks) != 1 {
 		t.Fatal("something went on to be posted")
 	}
 }
