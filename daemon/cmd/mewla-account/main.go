@@ -430,6 +430,7 @@ func friendsHandler(ctx context.Context, databasePath string, media friendsMedia
 	if mediaStore != nil { // a nil interface value, not a typed nil, turns media off
 		config.Media = mediaStore
 		config.TempDir = filepath.Dir(databasePath)
+		config.Near = media.near()
 	}
 	service, err := friendsvc.New(config)
 	if err != nil {
@@ -438,6 +439,9 @@ func friendsHandler(ctx context.Context, databasePath string, media friendsMedia
 	}
 	if mediaStore != nil {
 		go service.RunMaintenance(ctx)
+	}
+	if config.Near != nil {
+		go config.Near.Watch(ctx)
 	}
 	return service.Handler(), func() { _ = store.Close() }, nil
 }
@@ -459,7 +463,7 @@ func (d accountDirectory) AccountForKey(ctx context.Context, key string) (friend
 	}
 	// Friends makes a public handle from Login: only a GitHub login, never an
 	// email address an account may be named by.
-	return friendsvc.Account{ID: identity.ID, Login: identity.PublicName, CreatedAt: created, Disabled: identity.Disabled}, true, nil
+	return friendsvc.Account{ID: identity.ID, Login: identity.PublicName, CreatedAt: created, Disabled: identity.Disabled, Relay: identity.Relay}, true, nil
 }
 
 // slackAccounts lets a computer signed in to an enabled account use the

@@ -52,6 +52,9 @@ type Account struct {
 	// was made, or when the Mewla account was when the provider did not say.
 	CreatedAt time.Time
 	Disabled  bool
+	// Relay is the relay the asking computer last said it is on, "" when it
+	// never did.
+	Relay string
 }
 
 // Accounts resolves a daemon key to its account. The bool is false when the
@@ -67,6 +70,9 @@ type Config struct {
 	// Media keeps post images and videos. Nil turns media off: posts are
 	// text only and uploads answer 503.
 	Media MediaStore
+	// Near is a host of the same pictures near some of the people; nil when
+	// there is none.
+	Near *NearPictures
 	// TempDir stages uploads before they are checked; empty is the system's.
 	TempDir string
 	// MinAccountAge defaults to 30 days.
@@ -173,7 +179,7 @@ func (s *Service) signed(next func(w http.ResponseWriter, r *http.Request, accou
 		if !ok {
 			return
 		}
-		next(w, reqsign.WithBody(r, r.Context(), result.Body), account)
+		next(w, reqsign.WithBody(r, withRelay(r.Context(), account.Relay), result.Body), account)
 	}
 }
 

@@ -12,6 +12,7 @@ export interface FriendsAuthor {
 
 export interface FriendsPoster {
   url: string;
+  fallback?: string;
   width: number;
   height: number;
   preview?: string;
@@ -21,6 +22,8 @@ export interface FriendsPoster {
 export interface FriendsMedia {
   kind: "image" | "video";
   url: string;
+  /** The picture's other address when `url` is a copy near the reader: where to read it when that fails or is slow. */
+  fallback?: string;
   width: number;
   height: number;
   bytes: number;

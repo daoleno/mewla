@@ -6,7 +6,8 @@
       "highlights": [],
       "fixes": [
         "Friends opens with the last posts already there; pictures show a preview, then load much faster.",
-        "A Friends picture that doesn't load tries again by itself; if it still can't, tap it."
+        "A Friends picture that doesn't load tries again by itself; if it still can't, tap it.",
+        "Opening a chat from a notification, link or reload no longer narrows its terminal to your screen."
       ]
     },
     {

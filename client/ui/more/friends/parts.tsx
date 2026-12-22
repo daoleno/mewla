@@ -208,7 +208,7 @@ function PostVideo(props: { media: FriendsMedia; postId: string; owner: string; 
         onPress={start}
         class="flex-1 active:opacity-80"
       >
-        <If when={props.media.poster}>{(poster) => <View class="absolute inset-0"><FriendsPicture src={poster().url} preview={poster().preview} /></View>}</If>
+        <If when={props.media.poster}>{(poster) => <View class="absolute inset-0"><FriendsPicture src={poster().url} fallback={poster().fallback} preview={poster().preview} poster /></View>}</If>
         <View class="absolute inset-0 items-center justify-center">
           <PlayDisc />
         </View>
@@ -281,7 +281,7 @@ function PostVideo(props: { media: FriendsMedia; postId: string; owner: string; 
 export function PostMedia(props: { media: readonly FriendsMedia[]; postId: string; owner: string; active: () => boolean }) {
   const first = () => props.media[0];
   const tile = (item: FriendsMedia, index: number, count: number) => (
-    <View class="flex-1"><FriendsPicture src={item.url} preview={item.preview} label={`Picture ${index + 1} of ${count}`} /></View>
+    <View class="flex-1"><FriendsPicture src={item.url} fallback={item.fallback} preview={item.preview} label={`Picture ${index + 1} of ${count}`} /></View>
   );
   return (
     <View class="mt-3 overflow-hidden rounded-(--radius-control) bg-muted">

@@ -137,6 +137,9 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     dismissedKey: dismissedBlock(),
   }));
   const mode = computed(() => (props.brain || !canChat() ? "terminal" : blocked().forceTerminal ? "terminal" : chosenMode()));
+  // Before the computer's list is in (a reload, a link, a notification's cold start) a Session with a chat still reads
+  // as a plain terminal, so the terminal counts as out of sight until then: this screen's width never becomes its size.
+  const terminalShown = () => mode() === "terminal" && (Boolean(props.brain) || workersHydrated());
   // A Session this computer ran for another computer's Brain (`lent_to`) whose agent ended: its pane is gone, and
   // nothing is sent to it from here. With no conversation to show (an empty chat once read, or no chat at all) the
   // page says so and leads back, never "Ready, send a message" nor an empty terminal (computers round 5).
@@ -871,7 +874,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
               rows and never resizes it, and the next touch in the terminal folds it again (seen, not taken). */}
           <View class="absolute inset-0 flex-col" style={{ display: mode() === "terminal" ? "flex" : "none", top: capsuled ? (cramped() ? safeArea().top : capsuleTerminalInset(safeArea().top)) : 0 }}
             onTouchStartCapture={capsuled ? () => capsule.collapse() : undefined}>
-            <TerminalPane transport={transport} targetId={props.workerId} active={() => props.active() && mode() === "terminal"} onOpenPath={(path) => openPath(path)} attach={terminalAttach}
+            <TerminalPane transport={transport} targetId={props.workerId} active={() => props.active() && terminalShown()} onOpenPath={(path) => openPath(path)} attach={terminalAttach}
               onClose={closable() ? closeEnded : undefined}
               program={() => (props.brain ? brain()?.host_worker?.provider || brain()?.host_executor?.provider : undefined) || (kind() === "terminal" ? undefined : kind())} />
             <View class="absolute left-3 right-3 top-3 gap-2" style={{ pointerEvents: "box-none" }}>

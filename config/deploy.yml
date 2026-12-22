@@ -44,6 +44,8 @@ servers:
       -friends-media-endpoint=https://4d91ce685354fcc9ebae23ff7fa4ac9f.r2.cloudflarestorage.com
       -friends-media-bucket=mewla-friends-media
       -friends-media-public-url=https://friends-media.mewla.ai
+      -friends-media-near-url=https://friends-media-hk.mewla.ai
+      -friends-media-near-relay=hk
     options:
       # The relay's SNI route target; app container names change with
       # every version. Not published: only the relay can reach it, which is

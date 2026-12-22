@@ -1,10 +1,12 @@
-# The Asia relay (Hong Kong): only the relay accessory, no account role.
-# Runbook: docs/internal/mewla-relay.md, "Asia region".
+# The Asia relay (Hong Kong), its TURN and the near copy of Friends' pictures:
+# only accessories, no account role.
+# Runbook: docs/internal/mewla-relay.md, "Asia region" and "Pictures in Hong Kong".
 #
 #   hk.connect.mewla.ai:8443  relay control plane (daemons that declare relay-dns)
 #   *.hk.m.mewla.ai:443       relay -> a computer, TLS passed through untouched
 #   <label>.m.mewla.ai:443    the same, for a computer whose override record
 #                             the account service points here
+#   friends-media-hk.mewla.ai:443  Friends' pictures (the pictures accessory)
 #
 # Boot: MEWLA_LINK_VERSION=<sha already loaded on the host>
 #   kamal accessory boot relay -c config/deploy.asia.yml
@@ -41,8 +43,8 @@ accessories:
   relay:
     image: localhost:5555/daoleno/mewla-link:<%= ENV.fetch("MEWLA_LINK_VERSION", "latest") %>
     host: 47.242.53.242
-    # Same limits as Quebec. No -sni-route: connect.mewla.ai and mail stay in
-    # Quebec. TURN credentials are signed with the shared turn.secret and name
+    # Same limits as Quebec. Its only -sni-route is the pictures accessory;
+    # connect.mewla.ai and mail stay in Quebec. TURN credentials are signed with the shared turn.secret and name
     # this host's TURN (the turn accessory below, UDP and TCP 3478) plus
     # Quebec's TURN over TLS on 443 for networks that only pass TLS; both
     # servers accept them.
@@ -62,6 +64,8 @@ accessories:
       -turn-url=turn:turn.hk.connect.mewla.ai:3478?transport=udp
       -turn-url=turn:turn.hk.connect.mewla.ai:3478?transport=tcp
       -turn-url=turns:turn.connect.mewla.ai:443?transport=tcp
+      -sni-route=friends-media-hk.mewla.ai=mewla-pictures:8443
+      -sni-route-proxy-protocol
     files:
       # Gitignored. hk/ is this relay's own control certificate (P-256, SAN
       # hk.connect.mewla.ai); grant.pub and turn.secret are Quebec's.
@@ -118,3 +122,35 @@ accessories:
       # The image's healthcheck asks 127.0.0.1:8080, which on the host
       # network is the host's own loopback, not this process.
       no-healthcheck: true
+
+  # Friends' pictures near the people behind this relay (runbook: "Pictures in
+  # Hong Kong"): a read-only copy of friends-media.mewla.ai with no credentials,
+  # reached through the relay's SNI route. It must never be felt by the relay
+  # and TURN beside it, so everything it takes is bounded: 1 GiB of disk,
+  # 192 MB of memory, half a CPU, 2 MiB/s (16 Mbit/s, which with TURN's cap of 180
+  # stays within the host's 200) and 512 connections. What does not fit it sends to friends-media.mewla.ai.
+  # Its own version (MEWLA_PICTURES_VERSION, else MEWLA_LINK_VERSION).
+  pictures:
+    image: localhost:5555/daoleno/mewla-link:<%= ENV.fetch("MEWLA_PICTURES_VERSION") { ENV.fetch("MEWLA_LINK_VERSION", "latest") } %>
+    host: 47.242.53.242
+    cmd: >-
+      /usr/local/bin/mewla-pictures
+      -origin=https://friends-media.mewla.ai
+      -hostname=friends-media-hk.mewla.ai
+      -tls-addr=:8443
+      -proxy-protocol
+      -max-bytes=1073741824
+      -bytes-per-second=2097152
+      -max-connections=512
+    env:
+      clear:
+        GOMEMLIMIT: 150MiB
+    volumes:
+      - mewla-link-asia-pictures:/var/lib/mewla-pictures
+    options:
+      # The relay's SNI route target. No published port: only the relay
+      # reaches it.
+      network-alias: mewla-pictures
+      memory: 192m
+      cpus: "0.5"
+      pids-limit: 128

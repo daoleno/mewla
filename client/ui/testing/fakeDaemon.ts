@@ -18,6 +18,8 @@ export interface FakeDaemonState {
   live?: Record<string, unknown>;
   /** The Sessions `worker_session_list` sends; `create_session` and `kill_worker` change them. */
   worker_sessions?: Record<string, unknown>[];
+  /** A connection's Session list is late: the test pushes it itself (`app.daemonPush` a `worker_session_list`). */
+  holds_session_list?: boolean;
   /** Agent programs this computer does not have, each with the product name and install command `create_session`'s refusal carries (the daemon's agent_not_installed). */
   missing_agents?: Record<string, { agent: string; install?: string }>;
   /** Each Session's transcript (by worker id), as `codex_conversation_subscribe` answers it. */
@@ -119,7 +121,7 @@ export class FakeDaemon {
       this.to(socket, { type: "triggers_snapshot", triggers: this.state.triggers ?? [] });
       this.to(socket, { type: "work_items_snapshot", work_items: this.state.work_items ?? [] });
       this.to(socket, { type: "brain_snapshot", brain: this.state.brain ?? {} });
-      this.to(socket, { type: "worker_session_list", seq: this.seq, worker_sessions: this.state.worker_sessions ?? [] });
+      if (!this.state.holds_session_list) this.to(socket, { type: "worker_session_list", seq: this.seq, worker_sessions: this.state.worker_sessions ?? [] });
     }, 5);
     return socket;
   }

@@ -2,6 +2,7 @@ import { cleanup, computed, effect, Image, Scroll, signal, Text, untracked, View
 import { Button, Input } from "nsh/base";
 import { durationLabel, FRIENDS_POST_LIMIT, relativeTime, type FriendsDraft, type FriendsDraftMedia } from "../../../core/friends/api";
 import { agreeToRules } from "./rules";
+import { nextTry } from "../../../core/friends/picture";
 import { checkDraftText, discardDraft, draftMediaImage, postDraft, removeDraftMedia } from "../../../core/friends/requests";
 import { Icon } from "../../kit/Icon";
 import { EmptyState, Spinner } from "../../kit/kit";
@@ -13,16 +14,31 @@ import { showAlert } from "../../shell/alert";
 /** One picture (or a video's poster frame) of a draft, read from the computer, with a way to take it off. */
 function DraftMediaTile(props: { draftId: string; item: FriendsDraftMedia; busy: boolean; onRemove: () => void }) {
   const uri = signal<string | null>(null);
+  const failed = signal(false);
   const server = serverFor(currentServerId());
-  if (server) {
+  let failures = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // A read that got no answer is asked again a few times; then a tap asks.
+  const read = () => {
+    if (!server) return;
+    failed.set(false);
     void draftMediaImage(server, props.draftId, props.item.poster?.file ?? props.item.file)
       .then((image) => uri.set(image.uri))
-      .catch(() => {});
-  }
+      .catch(() => {
+        const wait = nextTry(++failures);
+        if (wait === null) failed.set(true);
+        else timer = setTimeout(read, wait);
+      });
+  };
+  read();
+  cleanup(() => clearTimeout(timer));
   const label = props.item.kind === "video" ? "Video" : "Picture";
   return (
     <View testID={`draft-media-${props.item.file}`} class="size-24 overflow-hidden rounded-(--radius-control) bg-muted" accessibilityLabel={label}>
-      <If when={uri()} else={<View class="flex-1 items-center justify-center"><Spinner size={16} /></View>}><Image src={uri()!} class="absolute inset-0" style={{ objectFit: "cover" }} accessibilityLabel={label} /></If>
+      <If when={uri()} else={<If when={failed()} else={<View class="flex-1 items-center justify-center"><Spinner size={16} /></View>}><Button testID={`draft-media-retry-${props.item.file}`} accessibilityLabel={`Load ${label.toLowerCase()} again`} onPress={() => {
+          failures = 0;
+          read();
+        }} class="flex-1 items-center justify-center p-0 active:opacity-70"><Icon name="refresh" size={22} /></Button></If>}><Image src={uri()!} class="absolute inset-0" style={{ objectFit: "cover" }} accessibilityLabel={label} /></If>
       <If when={props.item.kind === "video"}><View class="absolute bottom-1 left-1 flex-row items-center gap-0.5 rounded-md bg-primary/70 px-1 py-0.5">
           <Icon name="play" size={10} tone="canvas" />
           <Text class="text-micro text-primary-foreground">{durationLabel(props.item.duration_ms ?? 0)}</Text>

@@ -498,6 +498,33 @@ describe("Friends on a slow route", () => {
     await app.waitUntil(() => app.storage()[KEPT]?.includes("New post") ?? false);
   });
 
+  test("a picture that failed starts again when the app comes back to the front", async () => {
+    const c = computer(on(), feed([post("p1", { media: image("https://cdn.test/a.webp") })]), { name: "friends" });
+    const app = await open(HARNESS, { ...c.options, clock: {} });
+    await app.waitFor("id:friends-picture-loading");
+    await app.clock!.runFor(63_000);
+    await app.waitFor("id:friends-picture-retry");
+    await app.setLifecycle("background");
+    await app.setLifecycle("active");
+    await app.waitFor("id:friends-picture-loading");
+  });
+
+  test("a draft's picture that does not come is asked for again, then says so and a tap asks", async () => {
+    let asks = 0;
+    let works = false;
+    const draft = { id: "d1", text: "A drawing", created_at: new Date().toISOString(), media: [{ file: "a.jpg", kind: "image", mime: "image/jpeg", width: 10, height: 10, bytes: 10 }] };
+    const c = computer(on({ drafts: [draft] }), (op) => (op.op === "draft_media" ? (asks++, works ? { mime: "image/png", width: 1, height: 1, data: PNG } : undefined) : { ok: true }), { name: "friends-drafts" });
+    const app = await open(HARNESS, { ...c.options, clock: {} });
+    await app.waitFor("id:draft-media-a.jpg");
+    await app.clock!.runFor(13_000);
+    await app.waitFor("id:draft-media-retry-a.jpg");
+    expect(asks).toBe(4);
+    works = true;
+    await app.press("id:draft-media-retry-a.jpg");
+    await app.waitFor("id:draft-media-retry-a.jpg", { state: "gone" });
+    expect(asks).toBe(5);
+  });
+
   test("a post opened from the timeline is there at once; its comments follow", async () => {
     const c = computer(on(), (op) => (op.path === "/posts/p1" ? { status: 200, body: { post: post("p1", { likes: 7 }), comments: [{ id: "c1", text: "Lovely", created_at: Date.now(), author: lena, mine: false }] } } : feed([post("p1")])(op)), { name: "friends" });
     const door = c.options.network[DOOR];
@@ -556,6 +583,46 @@ describe("Friends on a slow route", () => {
     await app.clock!.runFor(55_000);
     expect(app.shows("id:friends-picture-retry")).toBe(false);
     await app.clock!.runFor(8_000);
+    await app.waitFor("id:friends-picture-retry");
+  });
+
+  const near = (name: string) => [{ ...image(`https://near.test/${name}`)[0], fallback: `https://cdn.test/${name}` }];
+
+  test("a picture whose near address fails is read at the other one at once", async () => {
+    const c = computer(on(), feed([post("p1", { media: near("a.webp") })]), { name: "friends" });
+    const app = await open(HARNESS, { ...c.options, clock: {} });
+    await app.waitFor("id:friends-picture-loading");
+    await app.failImages("https://near.test/*");
+    expect(app.shows("id:friends-picture-loading")).toBe(true);
+    // There nothing arrives, and it has all its tries: 4 of 12 s, and 1, 3 and 8 s between them.
+    await app.clock!.runFor(59_000);
+    expect(app.shows("id:friends-picture-retry")).toBe(false);
+    await app.clock!.runFor(2_000);
+    await app.waitFor("id:friends-picture-retry");
+  });
+
+  test("a near address that is silent for 3 s is left for the other one, and rests for a minute", async () => {
+    // Nothing arrives from the near one, and the other fails at once: its tries take 12 s in all.
+    const c = computer(on(), feed([post("p1", { media: near("a.webp") })]), { name: "friends" });
+    const app = await open(HARNESS, { ...c.options, clock: {} });
+    await app.failImages("https://cdn.test/*");
+    await app.waitFor("id:friends-picture-loading");
+    await app.clock!.runFor(14_000);
+    expect(app.shows("id:friends-picture-retry")).toBe(false);
+    await app.clock!.runFor(2_000);
+    await app.waitFor("id:friends-picture-retry");
+    // Asked again while the near one rests, it goes to the other one directly.
+    await app.press("id:friends-picture-retry");
+    await app.waitFor("id:friends-picture-loading");
+    await app.clock!.runFor(13_000);
+    await app.waitFor("id:friends-picture-retry");
+    // A minute on, the near one is tried first again.
+    await app.clock!.runFor(60_000);
+    await app.press("id:friends-picture-retry");
+    await app.waitFor("id:friends-picture-loading");
+    await app.clock!.runFor(14_000);
+    expect(app.shows("id:friends-picture-retry")).toBe(false);
+    await app.clock!.runFor(2_000);
     await app.waitFor("id:friends-picture-retry");
   });
 });

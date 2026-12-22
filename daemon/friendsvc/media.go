@@ -134,9 +134,10 @@ func scanMedia(row interface{ Scan(...any) error }) (mediaRecord, error) {
 // ---- views ----------------------------------------------------------------
 
 type posterView struct {
-	URL    string `json:"url"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
+	URL      string `json:"url"`
+	Fallback string `json:"fallback,omitempty"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
 	// Preview is the poster a few pixels wide, as a data URI.
 	Preview string `json:"preview,omitempty"`
 }
@@ -145,8 +146,11 @@ type posterView struct {
 // ask for it and ignore the field. An image's url, size and bytes are those of
 // its feed picture (feedpicture.go).
 type mediaView struct {
-	Kind       string      `json:"kind"`
-	URL        string      `json:"url"`
+	Kind string `json:"kind"`
+	URL  string `json:"url"`
+	// Fallback is the picture's other address, for when URL fails or is slow
+	// (NearPictures); absent when there is only one.
+	Fallback   string      `json:"fallback,omitempty"`
 	Width      int         `json:"width"`
 	Height     int         `json:"height"`
 	Bytes      int64       `json:"bytes"`
@@ -209,9 +213,13 @@ func (s *Service) attachMedia(ctx context.Context, posts []postView) error {
 		}
 		key, width, height, bytes := m.shown()
 		view := mediaView{Kind: m.Kind, URL: s.config.Media.URL(key), Width: width, Height: height, Bytes: bytes, DurationMS: m.DurationMS, Preview: m.Preview}
+		if m.Kind == "image" {
+			view.URL, view.Fallback = s.pictureURL(ctx, key)
+		}
 		if poster, ok := posters[m.PosterID]; ok {
 			key, width, height, _ := poster.shown()
-			view.Poster = &posterView{URL: s.config.Media.URL(key), Width: width, Height: height, Preview: poster.Preview}
+			url, fallback := s.pictureURL(ctx, key)
+			view.Poster = &posterView{URL: url, Fallback: fallback, Width: width, Height: height, Preview: poster.Preview}
 		}
 		posts[index[m.PostID]].Media = append(posts[index[m.PostID]].Media, view)
 	}
@@ -384,6 +392,7 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	// Made before the upload is answered, so a post never names a picture that
 	// is not there yet.
+	feedTried := true
 	if record.Kind != "video" {
 		_, err := staged.Seek(0, io.SeekStart)
 		if err == nil {
@@ -391,15 +400,16 @@ func (s *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		if err != nil {
 			logger.Warn("could not make a feed picture", applog.Err(err), slog.String("object", record.Key))
+			feedTried = errors.Is(err, errNoFeedPicture)
 		}
 	}
 	if _, err := s.config.Store.db.ExecContext(ctx,
 		`INSERT INTO media (id, person_id, kind, key, mime, bytes, width, height, duration_ms, poster_id, sha256, created_at,
 			feed_key, feed_bytes, feed_width, feed_height, preview, feed_tried)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		record.ID, record.PersonID, record.Kind, record.Key, record.Mime, record.Bytes, record.Width, record.Height,
 		record.DurationMS, record.PosterID, record.SHA256, record.CreatedAt,
-		record.FeedKey, record.FeedBytes, record.FeedWidth, record.FeedHeight, record.Preview); err != nil {
+		record.FeedKey, record.FeedBytes, record.FeedWidth, record.FeedHeight, record.Preview, boolInt(feedTried)); err != nil {
 		_ = s.config.Media.Delete(ctx, record.Key)
 		if record.FeedKey != "" {
 			_ = s.config.Media.Delete(ctx, record.FeedKey)
