@@ -15,6 +15,12 @@ describe("a comic's row", () => {
     expect(comicAlt(item.comic.takes[0]!)).toBe("Comic. The box. Mine.. Not yours.. Hm.. Fine.");
   });
 
+  test("a change that did not come can be tried again when the computer says so", () => {
+    const take = (over: Record<string, unknown>) => comicOf(comic({ takes: [{ ...ready, ...over }] }))!.takes[0]!;
+    expect(take({ note: "The change didn’t come.", again: true })).toMatchObject({ note: "The change didn’t come.", again: true });
+    expect(take({ note: "I can change the words under one panel." }).again).toBe(false);
+  });
+
   test("is none for another event or one this app cannot read", () => {
     expect(comicTimelineItem(event(comic(), { source: "grant_request" }))).toBeNull();
     for (const json of [undefined, "", "null", "[]", "{", "{}", comic({ state: "sold" }), comic({ takes: [] }), comic({ takes: [{ state: "ready" }] }), comic({ takes: [{ state: "?" }] })]) expect(comicOf(json)).toBeNull();

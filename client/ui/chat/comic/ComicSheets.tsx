@@ -2,14 +2,14 @@ import { effect, Image, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { comicAlt } from "../../../core/comics/comic";
 import { Icon, type IconName } from "../../icons/Icon";
-import { Section, SwitchRow } from "../../kit/kit";
+import { Row, Section, SwitchRow } from "../../kit/kit";
 import { Sheet } from "../../kit/Sheet";
 import { friendsEnabled, refreshFriends } from "../../more/friends/state";
 import { openPage } from "../../shell/nav";
 import { createPicture, type PictureLoader } from "../ChatImage";
 import { askPictureSupport, copyPicture, pictureCan, picturesSupported, savePicture, saveLabel, sharePicture } from "../pictureActions";
 import { PAPER } from "./Paper";
-import { askDraft, changingComic, sharingComic } from "./state";
+import { askDelete, askDraft, changingComic, sharingComic } from "./state";
 
 /**
  * A comic on its way out: the picture as it will be seen, Share, Save, Copy and Friends, the cat under it (or not), and
@@ -83,6 +83,7 @@ export function ComicShareSheet(props: { load?: PictureLoader }) {
               </View>
             </If>
           </If>
+          <Row testID="comic-sheet-delete" title="Delete comic" destructive onPress={() => { const now = untracked(shown); if (now) void askDelete(now.comic).then((gone) => gone && close()); }} />
         </Section>
       </View>
     </Sheet>

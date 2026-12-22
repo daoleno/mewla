@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/daoleno/mewla/daemon/atomicfile"
 )
@@ -12,6 +13,11 @@ import (
 type Setting struct {
 	Enabled bool   `json:"enabled"`
 	Pet     string `json:"pet,omitempty"`
+	// Granted are the Onlora accounts the switch has seen to since it went on,
+	// each with the tools it allowed there itself: what the person had allowed
+	// is not in it. Off takes back these and no others, and an account is in
+	// here until that worked.
+	Granted map[string][]string `json:"granted,omitempty"`
 }
 
 func settingPath(stateDir string) string { return filepath.Join(stateDir, "comics.json") }
@@ -28,8 +34,17 @@ func ReadSetting(stateDir string) Setting {
 // Enabled says whether comics are on.
 func Enabled(stateDir string) bool { return ReadSetting(stateDir).Enabled }
 
-// WriteSetting keeps the switch.
-func WriteSetting(stateDir string, setting Setting) error {
+var settingLock sync.Mutex
+
+// ChangeSetting alters what is kept of the switch.
+func ChangeSetting(stateDir string, change func(*Setting)) error {
+	settingLock.Lock()
+	defer settingLock.Unlock()
+	setting := ReadSetting(stateDir)
+	if setting.Granted == nil {
+		setting.Granted = map[string][]string{}
+	}
+	change(&setting)
 	raw, err := json.Marshal(setting)
 	if err != nil {
 		return err

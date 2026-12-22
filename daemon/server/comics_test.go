@@ -17,6 +17,7 @@ import (
 type fakeComics struct {
 	setting comics.Setting
 	made    []comics.Source
+	deleted []string
 }
 
 func (f *fakeComics) Setting() comics.Setting { return f.setting }
@@ -24,7 +25,19 @@ func (f *fakeComics) Set(_ context.Context, on bool, pet string) error {
 	f.setting = comics.Setting{Enabled: on, Pet: pet}
 	return nil
 }
-func (f *fakeComics) Ready(context.Context) bool { return true }
+func (f *fakeComics) SetPet(pet string) error { f.setting.Pet = pet; return nil }
+func (f *fakeComics) Check(context.Context) string {
+	return map[bool]string{true: "Connect Onlora in Extensions"}[f.setting.Enabled]
+}
+func (f *fakeComics) Left() string {
+	return map[bool]string{false: "Onlora still allows comics"}[f.setting.Enabled]
+}
+func (f *fakeComics) Delete(id string) error {
+	if f.deleted = append(f.deleted, id); id == "stuck" {
+		return errors.New("This computer couldn’t delete it.")
+	}
+	return comics.ErrNotFound
+}
 func (f *fakeComics) Make(source comics.Source, _ string) (comics.View, error) {
 	f.made = append(f.made, source)
 	return comics.View{ID: "mc-1"}, nil
@@ -70,14 +83,24 @@ func TestComicsRequestsAreSignedAndGated(t *testing.T) {
 		}
 		return view
 	}
-	if code, view := request(http.MethodGet, comicsGetPurpose, ""); code != http.StatusOK || view["enabled"] != false {
+	if code, view := request(http.MethodGet, comicsGetPurpose, ""); code != http.StatusOK || view["enabled"] != false || view["say"] != "Onlora still allows comics" {
 		t.Fatalf("off until turned on: %d %v", code, view)
 	}
 	if view := post(`{"action":"make","text":"the box"}`); view["ok"] != false || len(fake.made) != 0 {
 		t.Fatalf("made while off: %v", view)
 	}
-	if view := post(`{"action":"set","enabled":true,"pet":"p13"}`); view["enabled"] != true || view["ready"] != true || fake.setting.Pet != "p13" {
+	// Deleting what is kept does not need the switch; one that is gone is deleted.
+	if view := post(`{"action":"delete","id":"mc-1"}`); view["ok"] != true || len(fake.deleted) != 1 {
+		t.Fatalf("delete: %v", view)
+	}
+	if view := post(`{"action":"delete","id":"stuck"}`); view["ok"] != false || view["error"] != "This computer couldn’t delete it." {
+		t.Fatalf("delete: %v", view)
+	}
+	if view := post(`{"action":"set","enabled":true,"pet":"p13"}`); view["enabled"] != true || view["say"] != "Connect Onlora in Extensions" || fake.setting.Pet != "p13" {
 		t.Fatalf("on: %v", view)
+	}
+	if view := post(`{"action":"pet","pet":"p05"}`); view["ok"] != true || fake.setting.Pet != "p05" {
+		t.Fatalf("pet: %v", view)
 	}
 	if view := post(`{"action":"make","text":"the box","picture":"/a.png"}`); view["ok"] != true || view["id"] != "mc-1" || fake.made[0] != (comics.Source{Text: "the box", Picture: "/a.png"}) {
 		t.Fatalf("made: %v %+v", view, fake.made)

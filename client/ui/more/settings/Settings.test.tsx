@@ -572,6 +572,36 @@ describe("Groups and Phone use", () => {
     // The first test's computer answers no /genui: Labs stays hidden there (Groups and Phone use, above).
   });
 
+  test("Labs › Comics says what is left to do, on or off, and looks again when Settings comes back from Extensions", async () => {
+    let state = { enabled: false, say: "Onlora still allows comics. Turn its comic tools off in Extensions" };
+    const posted: string[] = [];
+    const c = computer({ name: "settings" }, () => null, {
+      network: {
+        "GET http://desk.test:9877/auth-check": { status: 503 },
+        "GET http://desk.test:9877/comics": () => json({ ...state, pet: "p05" }),
+        "POST http://desk.test:9877/comics": (request: { body?: string }) => {
+          const body = JSON.parse(String(request.body)) as { action: string; enabled?: boolean };
+          posted.push(body.action);
+          if (body.action === "set") state = { enabled: body.enabled === true, say: "Connect Onlora in Extensions" };
+          return json({ ok: true, ...state });
+        },
+      },
+    });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("text:Onlora still allows comics. Turn its comic tools off in Extensions");
+    await app.waitUntil(() => posted.includes("check"));
+    await pressWhenEnabled(app, "id:labs-comics");
+    await app.waitFor("text:Connect Onlora in Extensions");
+    state = { enabled: true, say: "" };
+    const checks = () => posted.filter((action) => action === "check").length;
+    const before = checks();
+    await app.setLifecycle("background");
+    await app.wait(100);
+    await app.setLifecycle("active");
+    await app.waitUntil(() => checks() > before);
+    await app.waitUntil(() => !app.shows("text:Connect Onlora in Extensions"));
+  });
+
   test("usage counts locked off on the computer take no press and explain nothing; an older computer has no row", async () => {
     const locked = computer({ name: "settings" }, () => null, {
       network: { "GET http://desk.test:9877/auth-check": { status: 503 }, "GET http://desk.test:9877/usage": json({ enabled: false, locked: "environment" }) },

@@ -153,7 +153,7 @@ func (m *Manager) script(ctx context.Context, source Source, private []Private, 
 	known := append([]Private{}, read.private...)
 	for try := 0; ; try++ {
 		for _, name := range out.TakenOut {
-			known = append(known, Private{Kind: "other", Written: name})
+			known = append(known, Private{Kind: kindUnsaid, Written: name})
 		}
 		hits := m.gate(known).Hits(out.texts()...)
 		problem := out.problem()
@@ -190,36 +190,54 @@ type lineChange struct {
 	Private []string `json:"private"`
 }
 
-// line works out which caption the person wants changed, and to what.
-func (m *Manager) line(ctx context.Context, captions []string, asked string, private []Private) (lineChange, error) {
+// line works out which caption the person wants changed, and to what. Their
+// words are new, so they get the second reading a moment gets, at the same
+// time; private is what both found in them. Without it nothing is sent.
+func (m *Manager) line(ctx context.Context, captions []string, asked string, moment []Private) (lineChange, []Private, error) {
+	type listing struct {
+		private []Private
+		err     error
+	}
+	listed := make(chan listing, 1)
+	go func() {
+		found, err := m.list(ctx, Source{Text: asked})
+		listed <- listing{found, err}
+	}()
 	var b strings.Builder
 	for i, caption := range captions {
 		fmt.Fprintf(&b, "Panel %d: %s\n", i+1, caption)
 	}
 	prompt := "THE CAPTIONS NOW:\n" + b.String() + "\nTHE PERSON WROTE:\n" + asked
+	var private []Private
 	for try := 0; ; try++ {
 		raw, err := m.List(ctx, lineSystem, prompt, lineSchema, nil)
 		if err != nil {
-			return lineChange{}, err
+			return lineChange{}, nil, err
 		}
 		var out lineChange
 		if json.Unmarshal(raw, &out) != nil {
-			return lineChange{}, errors.New("the change cannot be read")
+			return lineChange{}, nil, errors.New("the change cannot be read")
 		}
 		out.Caption = tidyCaption(out.Caption)
 		if !out.OK || out.Panel < 1 || out.Panel > panelCount || out.Caption == "" || len([]rune(out.Caption)) > maxCaption {
-			return lineChange{}, nil
+			return lineChange{}, nil, nil
 		}
-		known := append([]Private{}, private...)
+		if try == 0 {
+			read := <-listed
+			if read.err != nil {
+				return lineChange{}, nil, fmt.Errorf("the check for private things did not finish: %w", read.err)
+			}
+			private = read.private
+		}
 		for _, name := range out.Private {
-			known = append(known, Private{Kind: "other", Written: name})
+			private = append(private, Private{Kind: kindUnsaid, Written: name})
 		}
-		hits := m.gate(known).Hits(out.Caption)
+		hits := m.gate(moment, private).Hits(out.Caption)
 		if len(hits) == 0 {
-			return out, nil
+			return out, private, nil
 		}
 		if try == 1 {
-			return lineChange{}, errPrivate
+			return lineChange{}, nil, errPrivate
 		}
 		list, _ := json.Marshal(hits)
 		prompt += "\n\nYour last caption carried these private things or numbers; write one without them: " + string(list)

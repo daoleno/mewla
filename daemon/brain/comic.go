@@ -2,19 +2,23 @@ package brain
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
 
-// ShowComic puts a comic (comics/) into Brain's thread, or replaces the row it
-// has. view is the comic as the apps draw it, JSON; title and body are what an
-// app that does not know comics shows.
-func (s *Service) ShowComic(id, title, body, view string, now time.Time) error {
-	itemID := "comic:" + strings.TrimSpace(id)
+func comicItemID(id string) string { return "comic:" + strings.TrimSpace(id) }
+
+// ShowComic replaces the row a comic (comics/) has in Brain's thread, and puts
+// one there when the comic is new; a row that is gone stays away. view is the
+// comic as the apps draw it, JSON; title and body are what an app that does
+// not know comics shows.
+func (s *Service) ShowComic(id, title, body, view string, isNew bool, now time.Time) error {
+	itemID := comicItemID(id)
 	found, err := s.store.updateComic(itemID, func(item *TimelineItem) {
 		item.Title, item.Body, item.ComicJSON = title, body, view
 	})
-	if err != nil || found {
+	if err != nil || found || !isNew {
 		return err
 	}
 	threadID, err := s.store.ChatThreadID()
@@ -38,6 +42,23 @@ func (s *Service) ShowComic(id, title, body, view string, now time.Time) error {
 		CreatedAt:  now,
 	})
 	return err
+}
+
+// RemoveComic takes a comic's row out of Brain's thread.
+func (s *Service) RemoveComic(id string) error {
+	s.store.mu.Lock()
+	defer s.store.mu.Unlock()
+	items, err := s.store.readAllTimelineItemsLocked()
+	if err != nil {
+		return err
+	}
+	kept := slices.DeleteFunc(slices.Clone(items), func(item TimelineItem) bool {
+		return item.ID == comicItemID(id) && item.Kind == timelineKindComic
+	})
+	if len(kept) == len(items) {
+		return nil
+	}
+	return s.store.rewriteTimelineLocked(kept)
 }
 
 // updateComic changes a comic's row under the store's lock and says whether

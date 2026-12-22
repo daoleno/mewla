@@ -4,6 +4,7 @@
 import "./seed";
 import { host } from "nsh";
 import "../App";
+import { DEFAULT_PET_ID } from "../../core/pets/manifest";
 import { installPlatform, platform } from "../../core/platform";
 import { FakeDaemon } from "../testing/fakeDaemon";
 import { OTHER, PUDDING } from "./comicPictures";
@@ -25,7 +26,8 @@ const daemon = new FakeDaemon({
 });
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 const real = platform();
-let enabled = (host.params as { comics?: boolean }).comics !== false;
+const params = host.params as { comics?: boolean; comicsPet?: string };
+let enabled = params.comics !== false;
 let refuse = "";
 host.on<string>("comics.refuse", (words) => void (refuse = words));
 installPlatform({
@@ -33,12 +35,12 @@ installPlatform({
   openSocket: () => daemon.open(),
   fetch: async (input, init) => {
     if (!/\/comics(\?|$)/.test(String(input))) return real.fetch(input, init);
-    if ((init?.method ?? "GET") === "GET") return json({ enabled });
+    if ((init?.method ?? "GET") === "GET") return json({ enabled, pet: params.comicsPet ?? DEFAULT_PET_ID, say: "" });
     const asked = JSON.parse(String(init?.body ?? "{}")) as { action: string; enabled?: boolean };
     host.post("app.comicsAsked", asked);
     if (asked.action === "set" || asked.action === "check") {
       if (asked.action === "set") enabled = asked.enabled === true;
-      return json({ ok: true, enabled, ready: enabled });
+      return json({ ok: true, enabled, say: "" });
     }
     return json(refuse ? { ok: false, error: refuse } : { ok: true, id: "mc-1" });
   },

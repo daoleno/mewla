@@ -15,7 +15,7 @@ import { markAppUpdateSeen, markMovedSeen, movedCard } from "../../update/hint";
 import { MovedCard, MovedRow } from "../../update/MovedRows";
 import { appUpdateWaiting } from "../../update/update";
 import { chooseUsage, followUsage, usageState } from "./usage";
-import { checkComicsReady, chooseComics, comicsOn, comicsSwitch } from "../../chat/comic/state";
+import { checkComicsReady, chooseComics, comicsOn, comicsSwitch, comicsToCheck, followComicsSwitch } from "../../chat/comic/state";
 import { cardsOn, cardsSwitch, chooseCards, followCardsSwitch } from "../../chat/genui/state";
 import { computerAgentUse } from "../../computer/state";
 import { offCount } from "../../../core/permissions/items";
@@ -99,10 +99,12 @@ export function Settings(props: { nav: PageNav }) {
   if (!onWeb()) void loadStrongAlerts();
   followUsage();
   followCardsSwitch();
-  // Asked once each time comics are found on: the answer itself changes the switch's state.
-  const comicsAreOn = computed(comicsOn);
+  followComicsSwitch();
+  // Asked each time Settings comes to the front, back from Extensions too; the answer itself changes the switch's state.
+  const comicsWaiting = computed(comicsToCheck);
+  const inFront = computed(() => (props.nav.routes?.().length ?? depth) === depth && lifecycle() === "active");
   effect(() => {
-    if (comicsAreOn()) untracked(checkComicsReady);
+    if (comicsWaiting() && inFront()) untracked(checkComicsReady);
   });
   // Back from Android's settings: ask again whether the lock-screen alert is allowed.
   effect(() => {
@@ -158,7 +160,7 @@ export function Settings(props: { nav: PageNav }) {
         <Section title="Labs" testID="settings-labs">
           <If when={cardsSwitch().enabled !== null}><SwitchRow testID="labs-cards" lead={tile("flask")} title="Interactive cards" subtitle={cardsSwitch().error || undefined}
             checked={cardsOn()} busy={cardsSwitch().busy} onChange={chooseCards} /></If>
-          <If when={comicsSwitch().enabled !== null}><SwitchRow testID="labs-comics" lead={tile("paw")} title="Comics" subtitle={comicsSwitch().error || (comicsOn() && comicsSwitch().ready === false ? "Connect Onlora in Extensions" : undefined)}
+          <If when={comicsSwitch().enabled !== null}><SwitchRow testID="labs-comics" lead={tile("paw")} title="Comics" subtitle={comicsSwitch().error || comicsSwitch().say || undefined}
             checked={comicsOn()} busy={comicsSwitch().busy} onChange={chooseComics} /></If>
         </Section>
       </If>

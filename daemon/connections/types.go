@@ -45,6 +45,10 @@ type Tool struct {
 	// Updated: the service added or changed this tool and the new definition
 	// waits for the person's confirmation. Projected, never stored.
 	Updated bool `json:"updated,omitempty"`
+	// Changed: the person allowed this tool, and the service has changed it
+	// since, so it does not run. A tool that is only new is not Changed.
+	// Projected, never stored.
+	Changed bool `json:"changed,omitempty"`
 	// HTTP routing is private; never accepted from an execution request.
 	Method string `json:"-"`
 	Path   string `json:"-"`

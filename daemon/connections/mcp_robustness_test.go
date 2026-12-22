@@ -61,6 +61,12 @@ func TestToolUpdatesSyncWithoutBreakingTheConnection(t *testing.T) {
 	if a.Status != "connected" || strings.Join(a.Updates, ",") != "changing,fresh" {
 		t.Fatalf("status %s updates %v", a.Status, a.Updates)
 	}
+	// Both wait, but only the one the person had allowed is a changed one.
+	for _, tool := range a.Tools {
+		if tool.Changed != (tool.Name == "changing") {
+			t.Fatalf("%s: changed %v, updated %v, allowed %v", tool.Name, tool.Changed, tool.Updated, tool.Allowed)
+		}
+	}
 	_, err := m.Handle(context.Background(), Request{Action: "invoke", ID: id, Tool: "changing"})
 	if err == nil || !strings.Contains(err.Error(), "updated the tool") || strings.Contains(strings.ToLower(err.Error()), "authoriz") {
 		t.Fatalf("updated tool error: %v", err)

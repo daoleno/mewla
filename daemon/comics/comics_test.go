@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -48,7 +49,7 @@ func (s *studio) artist() *Artist {
 	return &Artist{
 		HTTP: s.server.Client(), Pause: time.Millisecond,
 		Accounts: func(context.Context) ([]Account, error) {
-			return []Account{{ID: "acc", Allowed: map[string]bool{toolDraw: true, toolLine: true, toolJob: true}}}, nil
+			return []Account{{ID: "acc", Tools: map[string]bool{toolDraw: true, toolLine: true, toolJob: true}}}, nil
 		},
 		Call: func(_ context.Context, _, tool string, args map[string]any) (json.RawMessage, error) {
 			s.mu.Lock()
@@ -158,7 +159,7 @@ func (r *rig) manager(dir string) *Manager {
 		List: func(_ context.Context, system, prompt, _ string, _ []string) (json.RawMessage, error) {
 			return r.list(system, prompt)
 		},
-		Show: func(view View) error {
+		Show: func(view View, _ bool) error {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			r.views = append(r.views, view)
@@ -559,9 +560,9 @@ func TestAChangeThatIsNoneSaysSo(t *testing.T) {
 func TestAnAccountThatMayNotDrawSaysWhatToDo(t *testing.T) {
 	r := newRig(t)
 	r.Artist.Accounts = func(context.Context) ([]Account, error) {
-		return []Account{{ID: "acc", Allowed: map[string]bool{toolJob: true}}}, nil
+		return []Account{{ID: "acc", Tools: map[string]bool{toolJob: true}}}, nil
 	}
-	if view := r.drawn(t); view.Takes[0].Say != sayNoAccount {
+	if view := r.drawn(t); view.Takes[0].Say != "This Onlora account can’t draw comics." {
 		t.Fatalf("%+v", view)
 	}
 }
@@ -589,6 +590,553 @@ func TestAScriptThatCannotBeDrawnIsWrittenAgain(t *testing.T) {
 		return scripted("“Mine.”", nil), nil
 	}
 	if view := r.drawn(t); view.Takes[0].Captions[0] != "Mine." || !strings.Contains(r.writes[1], "exactly four") {
+		t.Fatalf("%+v", view)
+	}
+}
+
+// ---- What the independent review of 12-23 found.
+
+func (r *rig) charged() int {
+	r.studio.mu.Lock()
+	defer r.studio.mu.Unlock()
+	return r.studio.charged
+}
+
+// An English name beside Chinese, a name only the writer listed, and part of
+// one: each is stopped, first drawing and changed line alike.
+func TestAPartOfAListedNameNeverLeaves(t *testing.T) {
+	r := newRig(t)
+	r.list = func(string, string) (json.RawMessage, error) {
+		return json.RawMessage(`{"private":[{"kind":"person","written":"Kevin","english":""}]}`), nil
+	}
+	r.write = func(int, string) (json.RawMessage, error) { return scripted("Kevin又迟到了", nil), nil }
+	if view := r.drawn(t); view.State != StateRefused || r.studio.sent() != "null" {
+		t.Errorf("Kevin left: %+v", view)
+	}
+
+	r = newRig(t)
+	r.write = func(int, string) (json.RawMessage, error) {
+		return scripted("晓彤别哭", func(w *written) { w.TakenOut = []string{"罗晓彤"} }), nil
+	}
+	if view := r.drawn(t); view.State != StateRefused || r.studio.sent() != "null" {
+		t.Errorf("晓彤 left: %+v", view)
+	}
+
+	r = newRig(t)
+	r.list = lines(`{"ok":true,"panel":4,"caption":"Thanks Kevin","private":["Kevin Zhang"]}`)
+	view := r.drawn(t)
+	if _, err := r.Change(view.ID, 0, "the last line: Thanks Kevin"); err != nil {
+		t.Fatal(err)
+	}
+	if view = r.until(t, view.ID, "settled", settled); view.Takes[0].Note != sayNoLine || strings.Contains(r.studio.sent(), "Kevin") {
+		t.Errorf("Kevin left: %+v", view)
+	}
+}
+
+// The person's own words get the second reading a moment gets, and without it
+// nothing is sent.
+func TestAChangeIsReadByTwo(t *testing.T) {
+	for name, second := range map[string]string{"it finds the name": `{"private":[{"kind":"person","written":"小明","english":""}]}`, "it fails": ""} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			view := r.drawn(t)
+			r.list = func(system, prompt string) (json.RawMessage, error) {
+				if system == lineSystem {
+					return json.RawMessage(`{"ok":true,"panel":4,"caption":"谢谢小明","private":[]}`), nil
+				}
+				if second == "" {
+					return nil, errors.New("the agent did not answer")
+				}
+				if !strings.Contains(prompt, "谢谢小明") {
+					t.Errorf("read %q", prompt)
+				}
+				return json.RawMessage(second), nil
+			}
+			if _, err := r.Change(view.ID, 0, "最后一句改成 谢谢小明"); err != nil {
+				t.Fatal(err)
+			}
+			view = r.until(t, view.ID, "settled", settled)
+			if view.Takes[0].Note == "" || strings.Contains(r.studio.sent(), "小明") {
+				t.Fatalf("%+v sent %s", view, r.studio.sent())
+			}
+		})
+	}
+}
+
+// A change whose answers all got lost was taken: asking again, by Try again or
+// in the same words, brings the same picture, paid for once.
+func TestALostChangeIsPaidForOnce(t *testing.T) {
+	for name, retry := range map[string]func(*rig, string) error{
+		"try again":      func(r *rig, id string) error { _, err := r.Again(id, 0); return err },
+		"the same words": func(r *rig, id string) error { _, err := r.Change(id, 0, "last one: Fine"); return err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.list = lines(`{"ok":true,"panel":4,"caption":"Fine.","private":[]}`)
+			view := r.drawn(t)
+			before := r.charged()
+			r.studio.loses = asks
+			if _, err := r.Change(view.ID, 0, "last one: Fine"); err != nil {
+				t.Fatal(err)
+			}
+			if view = r.until(t, view.ID, "settled", settled); view.Takes[0].Note != sayLineLost || view.Takes[0].State != StateReady {
+				t.Fatalf("%+v", view)
+			}
+			if err := retry(r, view.ID); err != nil {
+				t.Fatal(err)
+			}
+			view = r.until(t, view.ID, "changed", settled)
+			if view.Takes[0].Captions[3] != "Fine." || view.Takes[0].Note != "" || r.charged()-before != 1 {
+				t.Fatalf("%+v charged %d for %q", view, r.charged()-before, r.studio.refs())
+			}
+		})
+	}
+}
+
+// The hour an unfinished comic goes on by itself counts from the last request.
+func TestAChangeOnAnOldComicGoesOnAfterARestart(t *testing.T) {
+	r := newRig(t)
+	r.list = lines(`{"ok":true,"panel":4,"caption":"Fine.","private":[]}`)
+	first := r.manager(t.TempDir())
+	r.Manager = first
+	cancel := r.begin(t, first)
+	view := r.drawn(t)
+	first.jobs.Wait()
+	if err := first.change(view.ID, func(c *Comic) error {
+		c.CreatedAt = time.Now().UTC().Add(-2 * time.Hour)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before, orders := r.charged(), len(r.studio.refs())
+	r.studio.mu.Lock()
+	r.studio.hold = make(chan struct{})
+	r.studio.mu.Unlock()
+	if _, err := r.Change(view.ID, 0, "last one: Fine"); err != nil {
+		t.Fatal(err)
+	}
+	for len(r.studio.refs()) == orders {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	first.jobs.Wait()
+	close(r.studio.hold)
+	r.Manager = r.manager(first.Dir)
+	r.begin(t, r.Manager)
+	view = r.until(t, view.ID, "changed", settled)
+	if view.Takes[0].Captions[3] != "Fine." || r.charged()-before != 1 {
+		t.Fatalf("%+v charged %d", view, r.charged()-before)
+	}
+}
+
+// A row Chat did not take is shown again when the daemon starts.
+func TestEveryComicIsShownAgainAtTheStart(t *testing.T) {
+	r := newRig(t)
+	view := r.drawn(t)
+	r.jobs.Wait()
+	r.mu.Lock()
+	r.views = nil
+	r.mu.Unlock()
+	r.Manager = r.manager(r.Dir)
+	r.begin(t, r.Manager)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.views) != 1 || r.views[0].ID != view.ID || r.views[0].Takes[0].State != StateReady {
+		t.Fatalf("shown %+v", r.views)
+	}
+}
+
+// An order stays with the account it went to: another one would draw it, and
+// charge for it, a second time.
+func TestAnOrderStaysWithItsAccount(t *testing.T) {
+	r := newRig(t)
+	r.list = lines(`{"ok":true,"panel":4,"caption":"Fine.","private":[]}`)
+	r.studio.loses = asks
+	allowed := map[string]bool{toolDraw: true, toolLine: true, toolJob: true}
+	a, b := Account{ID: "a", Tools: allowed}, Account{ID: "b", Tools: allowed}
+	var mu sync.Mutex
+	accounts, used := []Account{a, b}, []string{}
+	r.Artist.Accounts = func(context.Context) ([]Account, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return accounts, nil
+	}
+	call := r.Artist.Call
+	r.Artist.Call = func(ctx context.Context, account, tool string, args map[string]any) (json.RawMessage, error) {
+		mu.Lock()
+		used = append(used, account)
+		mu.Unlock()
+		return call(ctx, account, tool, args)
+	}
+	have := func(now ...Account) {
+		mu.Lock()
+		accounts = now
+		mu.Unlock()
+	}
+	view := r.drawn(t)
+	have(b)
+	if _, err := r.Again(view.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	view = r.until(t, view.ID, "settled", func(v View) bool { return v.Takes[0].State != StateDrawing })
+	if view.Takes[0].State != StateBroke {
+		t.Fatalf("%+v", view)
+	}
+	have(b, a)
+	if _, err := r.Again(view.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	r.until(t, view.ID, "drawn", func(v View) bool { return v.Takes[0].State == StateReady })
+	// A changed line is made of the first picture, which only that account has.
+	if _, err := r.Change(view.ID, 0, "last one: Fine"); err != nil {
+		t.Fatal(err)
+	}
+	r.until(t, view.ID, "changed", settled)
+	mu.Lock()
+	defer mu.Unlock()
+	for _, account := range used {
+		if account != "a" {
+			t.Fatalf("asked %q", used)
+		}
+	}
+}
+
+// An order Onlora will never take is not sent again: Try again writes another
+// script, under another id.
+func TestARefusedOrderIsWrittenAnew(t *testing.T) {
+	r := newRig(t)
+	call, refused := r.Artist.Call, 0
+	r.Artist.Call = func(ctx context.Context, account, tool string, args map[string]any) (json.RawMessage, error) {
+		if tool == toolDraw && refused == 0 {
+			refused++
+			return json.RawMessage(`{"isError":true,"structuredContent":{"error":{"code":"INVALID_INPUT","message":"no","retryable":false}}}`), nil
+		}
+		return call(ctx, account, tool, args)
+	}
+	view := r.drawn(t)
+	if view.Takes[0].State != StateBroke || view.Takes[0].Say != sayRefused {
+		t.Fatalf("%+v", view)
+	}
+	r.jobs.Wait()
+	written := len(r.writes)
+	if _, err := r.Again(view.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	r.until(t, view.ID, "drawn", func(v View) bool { return v.Takes[0].State == StateReady })
+	if refs := r.studio.refs(); len(r.writes) == written || refs[0] == view.ID+".0.0.0" {
+		t.Fatalf("written %d then %d, ordered %q", written, len(r.writes), refs)
+	}
+}
+
+// A full disk is said, not worked round: the agent is asked once.
+func TestAFullDiskAsksTheAgentOnce(t *testing.T) {
+	r := newRig(t)
+	once := sync.Once{}
+	var shut []string
+	r.write = func(int, string) (json.RawMessage, error) {
+		once.Do(func() {
+			entries, _ := os.ReadDir(r.Dir)
+			for _, entry := range entries {
+				shut = append(shut, filepath.Join(r.Dir, entry.Name()))
+			}
+			for _, dir := range shut {
+				_ = os.Chmod(dir, 0o500)
+			}
+		})
+		return scripted("Mine.", nil), nil
+	}
+	t.Cleanup(func() {
+		for _, dir := range shut {
+			_ = os.Chmod(dir, 0o700)
+		}
+	})
+	view := r.drawn(t)
+	time.Sleep(50 * time.Millisecond)
+	r.mu.Lock()
+	asked, last := len(r.writes), r.views[len(r.views)-1]
+	r.mu.Unlock()
+	if view.State != StateBroke || view.Say != sayNotKept || asked != 1 || last.State != StateBroke {
+		t.Fatalf("%+v asked %d, shown %+v", view, asked, last)
+	}
+	for _, dir := range shut {
+		_ = os.Chmod(dir, 0o700)
+	}
+	if _, err := r.Again(view.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	r.until(t, view.ID, "drawn", func(v View) bool { return len(v.Takes) > 0 && v.Takes[0].State == StateReady })
+}
+
+// Off means off: what is being made stops, nothing goes on after a restart,
+// and nothing is lost: once on again, Try again fetches what was ordered.
+func TestOffStopsAndNothingGoesOnByItself(t *testing.T) {
+	r := newRig(t)
+	var on atomic.Bool
+	on.Store(true)
+	first := r.manager(t.TempDir())
+	first.On = on.Load
+	r.Manager = first
+	cancel := r.begin(t, first)
+	r.studio.hold = make(chan struct{})
+	view, err := r.Make(Source{Text: "the box"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for len(r.studio.refs()) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	on.Store(false)
+	first.Stop()
+	first.jobs.Wait()
+	view, _ = r.Get(view.ID)
+	if view.Takes[0].State != StateBroke || view.Takes[0].Say != sayOff {
+		t.Fatalf("%+v", view)
+	}
+	for name, ask := range map[string]func() error{
+		"make":  func() error { _, err := r.Make(Source{Text: "x"}, ""); return err },
+		"next":  func() error { _, err := r.Next(view.ID); return err },
+		"again": func() error { _, err := r.Again(view.ID, 0); return err },
+	} {
+		if err := ask(); !errors.Is(err, ErrOff) {
+			t.Errorf("%s while off: %v", name, err)
+		}
+	}
+	cancel()
+	// It was still going on when the daemon went down.
+	raw, _ := os.ReadFile(filepath.Join(first.Dir, view.ID, "comic.json"))
+	raw = bytes.ReplaceAll(raw, []byte(`"state": "broke"`), []byte(`"state": "drawing"`))
+	if err := os.WriteFile(filepath.Join(first.Dir, view.ID, "comic.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	close(r.studio.hold)
+	asked, ordered := len(r.writes), len(r.studio.refs())
+	r.Manager = r.manager(first.Dir)
+	r.Manager.On = on.Load
+	r.begin(t, r.Manager)
+	time.Sleep(30 * time.Millisecond)
+	on.Store(true)
+	time.Sleep(30 * time.Millisecond)
+	if view, _ = r.Get(view.ID); view.Takes[0].State != StateBroke || len(r.writes) != asked || len(r.studio.refs()) != ordered {
+		t.Fatalf("it went on: %+v", view)
+	}
+	if _, err := r.Again(view.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	r.until(t, view.ID, "drawn", func(v View) bool { return v.Takes[0].State == StateReady })
+	if r.charged() != 1 {
+		t.Fatalf("charged %d", r.charged())
+	}
+}
+
+// Off between the script and the order: the order does not go out.
+func TestOffIsLookedAtBeforeEveryOrder(t *testing.T) {
+	r := newRig(t)
+	var on atomic.Bool
+	on.Store(true)
+	r.On = on.Load
+	r.write = func(int, string) (json.RawMessage, error) { return scripted("Mine.", nil), nil }
+	pick := r.Artist.Accounts
+	r.Artist.Accounts = func(ctx context.Context) ([]Account, error) {
+		on.Store(false)
+		return pick(ctx)
+	}
+	view := r.drawn(t)
+	if view.Takes[0].Say != sayOff || r.studio.sent() != "null" {
+		t.Fatalf("%+v sent %s", view, r.studio.sent())
+	}
+}
+
+// Deleting forgets the moment, the pictures and the row, whatever is going on.
+func TestDeletingForgetsAll(t *testing.T) {
+	for name, wait := range map[string]bool{"drawn": true, "being drawn": false} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			var removed []string
+			r.Manager.Remove = func(id string) error { removed = append(removed, id); return nil }
+			picture := filepath.Join(t.TempDir(), "shot.png")
+			if err := os.WriteFile(picture, []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if !wait {
+				r.studio.hold = make(chan struct{})
+			}
+			view, err := r.Make(Source{Text: "the box", Picture: picture}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if wait {
+				r.until(t, view.ID, "drawn", done)
+			} else {
+				for len(r.studio.refs()) == 0 {
+					time.Sleep(time.Millisecond)
+				}
+			}
+			if err := r.Delete(view.ID); err != nil {
+				t.Fatal(err)
+			}
+			if !wait {
+				close(r.studio.hold)
+			}
+			r.jobs.Wait()
+			if _, err := os.Stat(filepath.Join(r.Dir, view.ID)); !os.IsNotExist(err) {
+				t.Errorf("kept: %v", err)
+			}
+			if _, err := os.Stat(picture); err != nil {
+				t.Errorf("the person's own picture: %v", err)
+			}
+			if _, err := r.Get(view.ID); !errors.Is(err, ErrNotFound) || len(removed) != 1 {
+				t.Errorf("%v, removed %q", err, removed)
+			}
+		})
+	}
+}
+
+// Going to the empty sheet twice asks for one ending and is no error.
+func TestAnotherEndingAskedForTwiceIsOne(t *testing.T) {
+	r := newRig(t)
+	view := r.drawn(t)
+	r.studio.mu.Lock()
+	r.studio.hold = make(chan struct{})
+	r.studio.mu.Unlock()
+	for range 2 {
+		if after, err := r.Next(view.ID); err != nil || len(after.Takes) != 2 {
+			t.Fatalf("%+v %v", after, err)
+		}
+	}
+	close(r.studio.hold)
+	r.until(t, view.ID, "drawn", func(v View) bool { return v.Takes[1].State == StateReady })
+}
+
+// Of a moment that is not made into a comic nothing is kept.
+func TestARefusedMomentIsNotKept(t *testing.T) {
+	r := newRig(t)
+	r.write = func(int, string) (json.RawMessage, error) {
+		return json.RawMessage(`{"ok":false,"decline":"Not this one."}`), nil
+	}
+	view, err := r.Make(Source{Text: "grandma is gone"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.until(t, view.ID, "settled", done)
+	if raw, _ := os.ReadFile(filepath.Join(r.Dir, view.ID, "comic.json")); len(raw) == 0 || strings.Contains(string(raw), "grandma") {
+		t.Fatalf("kept %s", raw)
+	}
+}
+
+// A row Chat did not take is shown again until it does.
+func TestARowChatDidNotTakeIsShownAgain(t *testing.T) {
+	was := showAgainAfter
+	showAgainAfter = time.Millisecond
+	t.Cleanup(func() { showAgainAfter = was })
+	r := newRig(t)
+	show, failed := r.Manager.Show, 0
+	r.Manager.Show = func(view View, first bool) error {
+		if len(view.Takes) > 0 && view.Takes[0].State == StateReady && failed < 3 {
+			failed++
+			return errors.New("database is locked")
+		}
+		return show(view, first)
+	}
+	view := r.drawn(t)
+	r.jobs.Wait()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if last := r.views[len(r.views)-1]; last.ID != view.ID || last.Takes[0].State != StateReady || failed != 3 {
+		t.Fatalf("shown last %+v, failed %d", last, failed)
+	}
+}
+
+// What Settings says is what the person can do about it, of the account that
+// is nearest to drawing.
+func TestWhatIsMissing(t *testing.T) {
+	yes := map[string]bool{toolDraw: true, toolLine: true, toolJob: true}
+	no := map[string]bool{toolDraw: false, toolLine: true, toolJob: true}
+	old := Account{Tools: map[string]bool{toolJob: true}}
+	changed := Account{Tools: no, Changed: map[string]bool{toolDraw: true}}
+	for _, c := range []struct {
+		accounts []Account
+		want     string
+	}{
+		{nil, "Connect Onlora"}, {[]Account{{Paused: true, Tools: yes}}, "Turn on Onlora"}, {[]Account{old}, "can’t draw comics"},
+		{[]Account{old, {Tools: no}}, "Allow Onlora’s comic tools"}, {[]Account{{Tools: no}, changed}, "Onlora changed"}, {[]Account{changed, {Tools: yes}}, ""},
+	} {
+		if got := Missing(c.accounts); c.want == "" && got != "" || !strings.Contains(got, c.want) {
+			t.Errorf("%+v: %q, want %q", c.accounts, got, c.want)
+		}
+	}
+}
+
+// Off while an order picks its account: nothing is left looking as if it were
+// still being made, whatever the job was about to write down.
+func TestOffLeavesNothingHalfMade(t *testing.T) {
+	r := newRig(t)
+	r.list = lines(`{"ok":true,"panel":4,"caption":"Fine.","private":[]}`)
+	var on atomic.Bool
+	on.Store(true)
+	r.On = on.Load
+	view := r.drawn(t)
+	r.jobs.Wait()
+	// No account on the page yet, so picking one is written down.
+	if err := r.change(view.ID, func(c *Comic) error { c.Takes[0].Pages[0].Account = ""; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	orders, pick := len(r.studio.refs()), r.Artist.Accounts
+	r.Artist.Accounts = func(ctx context.Context) ([]Account, error) {
+		on.Store(false)
+		r.Stop()
+		return pick(ctx)
+	}
+	if _, err := r.Change(view.ID, 0, "last one: Fine"); err != nil {
+		t.Fatal(err)
+	}
+	r.jobs.Wait()
+	view, _ = r.Get(view.ID)
+	if take := view.Takes[0]; take.Asked != "" || !take.Again || take.Note != sayOff || len(r.studio.refs()) != orders {
+		t.Fatalf("%+v ordered %q", take, r.studio.refs())
+	}
+}
+
+// Something private that only the last look finds (a project made since) is
+// not sent, and trying again writes another script instead of looking again.
+func TestTheLastLookWritesAnew(t *testing.T) {
+	r := newRig(t)
+	var known atomic.Bool
+	r.Manager.Known = func(text string) []string {
+		if known.Load() && strings.Contains(text, "Tidepool") {
+			return []string{"Tidepool"}
+		}
+		return nil
+	}
+	r.write = func(n int, _ string) (json.RawMessage, error) {
+		if n == 1 {
+			return scripted("Tidepool!", nil), nil
+		}
+		return scripted("Mine.", nil), nil
+	}
+	r.studio.hold = make(chan struct{})
+	view, err := r.Make(Source{Text: "the box"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for len(r.studio.refs()) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	r.Stop()
+	r.jobs.Wait()
+	known.Store(true)
+	close(r.studio.hold)
+	if _, err := r.Again(view.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	view = r.until(t, view.ID, "settled", func(v View) bool { return v.Takes[0].State != StateDrawing })
+	if view.Takes[0].State != StateBroke || view.Takes[0].Say != sayPrivate {
+		t.Fatalf("%+v", view)
+	}
+	if _, err := r.Again(view.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	view = r.until(t, view.ID, "drawn", func(v View) bool { return v.Takes[0].State == StateReady })
+	if view.Takes[0].Captions[0] != "Mine." {
 		t.Fatalf("%+v", view)
 	}
 }

@@ -10,7 +10,7 @@ import { petOrDefault, type Pet } from "../../pets/pets";
 import { createPicture, type PictureLoader } from "../ChatImage";
 import { pictureMenu } from "../pictureActions";
 import { BrokenCrayon, Drawing, LIFT, PAPER, PENCIL, Thinking, WASH } from "./Paper";
-import { askAgain, askNext, askUndo, changingComic, sharingComic } from "./state";
+import { askAgain, askDelete, askNext, askUndo, changingComic, sharingComic } from "./state";
 
 /** What a comic's row may do: a past thread, or comics switched off, only shows it. */
 export type ComicHandlers = { load?: PictureLoader; open?: (src: string) => void; live: () => boolean };
@@ -117,11 +117,16 @@ function Page(props: { comic: () => Comic; index: number; star: () => Pet; width
         <View testID="comic-broke" class="flex-1 items-center justify-center gap-4 px-6">
           <BrokenCrayon />
           <Text class="text-center text-body" style={{ color: PENCIL }}>{take()?.say || comic().say}</Text>
-          <If when={props.handlers.live()}>
-            <Button testID="comic-again" onPress={() => void askAgain(untracked(comic), index)} style={{ ...PRESS, backgroundColor: PENCIL }} activeStyle={PRESSED} class="min-h-[44px] items-center justify-center rounded-full px-5">
-              <Text class="text-sub font-semibold" style={{ color: PAPER }}>Try again</Text>
+          <View class="flex-row items-center gap-2">
+            <If when={props.handlers.live()}>
+              <Button testID="comic-again" onPress={() => void askAgain(untracked(comic), index)} style={{ ...PRESS, backgroundColor: PENCIL }} activeStyle={PRESSED} class="min-h-[44px] items-center justify-center rounded-full px-5">
+                <Text class="text-sub font-semibold" style={{ color: PAPER }}>Try again</Text>
+              </Button>
+            </If>
+            <Button testID="comic-delete" onPress={() => void askDelete(untracked(comic))} style={PRESS} activeStyle={PRESSED} class="min-h-[44px] items-center justify-center rounded-full px-4">
+              <Text class="text-sub font-semibold" style={{ color: PENCIL }}>Delete</Text>
             </Button>
-          </If>
+          </View>
         </View>
       </If>
       <If when={state() === "empty"}>
@@ -133,7 +138,7 @@ function Page(props: { comic: () => Comic; index: number; star: () => Pet; width
   );
 }
 
-const EMPTY: ComicTake = { state: "ready", title: "", captions: [], picture: "", marked: "", say: "", asked: "", undo: false, note: "" };
+const EMPTY: ComicTake = { state: "ready", title: "", captions: [], picture: "", marked: "", say: "", asked: "", undo: false, note: "", again: false };
 /** Where the four covers lie, and when each lifts: the last a breath later, because that is where the joke is. */
 const COVERS = [{ left: 0, top: 0, at: 250 }, { left: 50, top: 0, at: 1200 }, { left: 0, top: 50, at: 2150 }, { left: 50, top: 50, at: 3650 }] as const;
 
@@ -233,7 +238,16 @@ function Under(props: { comic: () => Comic; index: () => number; pages: () => nu
         </If>
       </View>
       <If when={take()?.asked}><Text testID="comic-asked" class="max-w-[300px] text-sub text-muted-foreground line-clamp-2">{`“${take()?.asked ?? ""}”`}</Text></If>
-      <If when={take()?.note && !take()?.asked}><Text testID="comic-note" class="text-sub text-muted-foreground">{take()?.note ?? ""}</Text></If>
+      <If when={take()?.note && !take()?.asked}>
+        <View class="max-w-[320px] flex-row items-center gap-1">
+          <Text testID="comic-note" class="min-w-0 shrink text-sub text-muted-foreground">{take()?.note ?? ""}</Text>
+          <If when={take()?.again && props.live()}>
+            <Button testID="comic-change-again" onPress={() => void askAgain(at().comic, at().take)} style={PRESS} activeStyle={PRESSED} class="min-h-[44px] items-center justify-center rounded-full px-2.5">
+              <Text class="text-sub font-semibold text-foreground">Try again</Text>
+            </Button>
+          </If>
+        </View>
+      </If>
     </View>
   );
 }

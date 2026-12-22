@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	neturl "net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -34,10 +35,45 @@ const (
 // Tools are what the Labs switch allows on the person's Onlora account.
 var Tools = []string{toolDraw, toolLine}
 
-// Account is a connected Onlora account and the tools it may be asked for.
+// Account is a connected Onlora account and its tools.
 type Account struct {
-	ID      string
-	Allowed map[string]bool
+	ID string
+	// Paused: turned off in Extensions.
+	Paused bool
+	// Tools are the tools it has, and which of them may be asked for. Changed
+	// are those Onlora changed since the person allowed them.
+	Tools   map[string]bool
+	Changed map[string]bool
+}
+
+func (a Account) ready() bool {
+	return !a.Paused && a.Tools[toolDraw] && a.Tools[toolLine] && a.Tools[toolJob]
+}
+
+// Missing is what keeps these accounts from drawing a comic, and what the
+// person can do about it; "" when one of them can.
+func Missing(accounts []Account) string {
+	best, say := 0, "Connect Onlora in Extensions"
+	for _, account := range accounts {
+		near, what := 1, "Turn on Onlora in Extensions"
+		_, draws := account.Tools[toolDraw]
+		_, changes := account.Tools[toolLine]
+		switch {
+		case account.ready():
+			return ""
+		case account.Paused:
+		case !draws || !changes:
+			near, what = 2, "This Onlora account can’t draw comics"
+		case account.Changed[toolDraw] || account.Changed[toolLine] || account.Changed[toolJob]:
+			near, what = 4, "Onlora changed its comic tools. Review them in Extensions"
+		default:
+			near, what = 3, "Allow Onlora’s comic tools in Extensions"
+		}
+		if near > best {
+			best, say = near, what
+		}
+	}
+	return say
 }
 
 // Artist is the drawing service, reached through the daemon's plugins.
@@ -50,8 +86,10 @@ type Artist struct {
 	Pause time.Duration
 }
 
-// errNoAccount: nothing here can draw.
-var errNoAccount = errors.New("no Onlora account may draw comics")
+// noAccount: nothing here can draw, and why.
+type noAccount struct{ say string }
+
+func (e noAccount) Error() string { return "no Onlora account may draw comics: " + e.say }
 
 // failedJob: Onlora tried and could not, and took nothing for it. Another try
 // is another order, with an id of its own.
@@ -62,19 +100,44 @@ func (e failedJob) Error() string { return "Onlora could not draw it: " + e.reas
 // refusedOrder: Onlora will not take this order however often it is sent.
 type refusedOrder struct{ code, reason string }
 
+const quotaExceeded = "QUOTA_EXCEEDED"
+
+// forGood: it is the order itself Onlora does not take. The other refusals are
+// about the account or the service, and the same order may be taken later.
+func (e refusedOrder) forGood() bool {
+	switch e.code {
+	case quotaExceeded, "UPSTREAM_ERROR", "UPSTREAM_TIMEOUT", "SOURCE_UNAVAILABLE", "INTERNAL", "FORBIDDEN", "UNAUTHORIZED", "CONFLICT":
+		return false
+	}
+	return true
+}
+
 func (e refusedOrder) Error() string { return "Onlora refused it: " + e.reason }
 
-func (a *Artist) account(ctx context.Context) (string, error) {
+// Pick is the account an order goes to: want, and no other, when it already
+// went there, and else the first that may draw.
+func (a *Artist) Pick(ctx context.Context, want string) (string, error) {
 	accounts, err := a.Accounts(ctx)
 	if err != nil {
 		return "", err
 	}
+	if want != "" {
+		at := slices.IndexFunc(accounts, func(account Account) bool { return account.ID == want })
+		if at < 0 {
+			return "", noAccount{"The Onlora account that has this comic isn’t connected."}
+		}
+		accounts = accounts[at : at+1]
+	}
 	for _, account := range accounts {
-		if account.Allowed[toolDraw] && account.Allowed[toolLine] && account.Allowed[toolJob] {
+		if account.ready() {
 			return account.ID, nil
 		}
 	}
-	return "", errNoAccount
+	missing := Missing(accounts)
+	if strings.HasSuffix(missing, "Extensions") {
+		missing += ", then try again"
+	}
+	return "", noAccount{missing + "."}
 }
 
 type drawn struct {
@@ -104,14 +167,10 @@ type orderError struct {
 	Retryable bool   `json:"retryable"`
 }
 
-// Order draws one picture under ref and brings it here. Any error but
+// Order draws one picture under ref on account and brings it here. Any error but
 // failedJob and refusedOrder means the outcome is not known: the same ref may
 // and should be asked for again.
-func (a *Artist) Order(ctx context.Context, tool, ref string, args map[string]any) (drawn, error) {
-	account, err := a.account(ctx)
-	if err != nil {
-		return drawn{}, err
-	}
+func (a *Artist) Order(ctx context.Context, account, tool, ref string, args map[string]any) (drawn, error) {
 	order := map[string]any{"ref": ref}
 	for name, value := range args {
 		order[name] = value
@@ -125,6 +184,7 @@ func (a *Artist) Order(ctx context.Context, tool, ref string, args map[string]an
 	}
 	id := first.Job.ID
 	for {
+		asked := time.Now()
 		// A finished job has no link in the order's answer: get_job gives it.
 		seen, err := a.ask(ctx, account, toolJob, map[string]any{"job_ids": []string{id}, "wait_s": jobWait})
 		if err != nil {
@@ -151,6 +211,11 @@ func (a *Artist) Order(ctx context.Context, tool, ref string, args map[string]an
 			}
 			return drawn{}, errors.New("Onlora gave no link to the picture")
 		}
+		if time.Since(asked) < time.Second {
+			// It holds its answer back while a job runs; should it ever not,
+			// it is not asked in a tight loop.
+			_ = a.pause(ctx, 1)
+		}
 		if ctx.Err() != nil {
 			return drawn{}, ctx.Err()
 		}
@@ -175,7 +240,7 @@ func (a *Artist) pause(ctx context.Context, try int) error {
 func (a *Artist) ask(ctx context.Context, account, tool string, args map[string]any) (jobAnswer, error) {
 	var last error
 	for try := range asks {
-		if try > 0 && a.pause(ctx, try) != nil {
+		if try > 0 && a.pause(ctx, try) != nil || ctx.Err() != nil {
 			break
 		}
 		raw, err := a.Call(ctx, account, tool, args)
@@ -228,18 +293,27 @@ func readAnswer(raw json.RawMessage) (jobAnswer, error) {
 	var out jobAnswer
 	if err := json.Unmarshal(body, &out); err != nil {
 		if result.IsError {
-			// A refusal in plain words (a script the tool does not take).
-			return jobAnswer{Error: &orderError{Code: "INVALID_INPUT", Message: clip(string(body), 200)}}, nil
+			return jobAnswer{Error: plainRefusal(string(body))}, nil
 		}
 		return jobAnswer{}, errors.New("Onlora's answer cannot be read")
 	}
 	if result.IsError && out.Error == nil {
-		out.Error = &orderError{Code: "INVALID_INPUT", Message: clip(string(body), 200)}
+		out.Error = plainRefusal(string(body))
 	}
 	if !result.IsError {
 		out.Error = nil
 	}
 	return out, nil
+}
+
+// plainRefusal is an error without a code. MCP's own check of the arguments
+// (-32602) is about the order; anything else says nothing about whether it was
+// taken, so the same id is asked for again.
+func plainRefusal(text string) *orderError {
+	if strings.Contains(text, "-32602") || strings.Contains(strings.ToLower(text), "invalid arguments") {
+		return &orderError{Code: "INVALID_INPUT", Message: clip(text, 200)}
+	}
+	return &orderError{Code: "INTERNAL", Message: clip(text, 200), Retryable: true}
 }
 
 func clip(text string, max int) string {

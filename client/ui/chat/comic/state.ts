@@ -1,10 +1,11 @@
 import { effect, signal, untracked } from "nsh";
-import { againComic, changeComic, checkComics, draftComic, getComicsSwitch, makeComic, nextComic, setComicsSwitch, undoComic, type ComicSource } from "../../../core/comics/api";
+import { againComic, changeComic, checkComics, deleteComic, draftComic, getComicsSwitch, makeComic, nextComic, setComicsPet, setComicsSwitch, undoComic, type ComicSource } from "../../../core/comics/api";
 import type { Comic } from "../../../core/comics/comic";
 import { failureText } from "../../../core/more/daemon";
 import type { StoredServer } from "../../../core/storedServerContract";
 import { connected, daemon } from "../../more/daemon";
 import { pet } from "../../pets/pets";
+import { showAlert } from "../../shell/alert";
 
 /**
  * Comics on the current computer: its Labs switch (Settings › Labs › Comics), what a comic in the thread can be asked
@@ -13,13 +14,15 @@ import { pet } from "../../pets/pets";
 export interface ComicsSwitchState {
   /** null until the computer answered, and while it runs a Mewla without comics (the row stays hidden). */
   enabled: boolean | null;
-  /** On, but no connected account can draw one; null while not known. */
-  ready: boolean | null;
+  /** What is left for the person to do: on, what keeps a comic from being drawn; off, what could not be taken back. */
+  say: string;
+  /** The pet the computer knows, which a comic Brain is asked for stars. */
+  pet: string;
   busy: boolean;
   error: string;
 }
 
-const EMPTY: ComicsSwitchState = { enabled: null, ready: null, busy: false, error: "" };
+const EMPTY: ComicsSwitchState = { enabled: null, say: "", pet: "", busy: false, error: "" };
 export const comicsSwitch = signal<ComicsSwitchState>(EMPTY);
 export const comicsOn = () => comicsSwitch().enabled === true;
 
@@ -49,17 +52,33 @@ export function followComicsSwitch(): void {
       const server = daemon()?.server;
       if (!up || !server) return;
       void getComicsSwitch(server)
-        .then((enabled) => here(server) && comicsSwitch.set({ ...untracked(comicsSwitch), enabled }))
+        .then((answer) => here(server) && comicsSwitch.set({ ...untracked(comicsSwitch), ...answer }))
         // Not reached now: what was known stays, and the next connect asks.
         .catch(() => {});
     });
   });
 }
 
-/** Whether an account can draw, asked while Settings shows the switch on. */
+/** Tells the computer the pet the person has now, chosen here or on the phone last used: Brain's next comic stars it. */
+export function followComicsPet(): void {
+  effect(() => {
+    const mine = pet().id;
+    const known = comicsSwitch().pet;
+    if (!comicsOn() || !known || known === mine || !connected()) return;
+    untracked(() => {
+      const server = daemon()?.server;
+      if (server) void setComicsPet(server, mine).then(() => here(server) && comicsSwitch.set({ ...untracked(comicsSwitch), pet: mine }), () => {});
+    });
+  });
+}
+
+/** Comics are on, or going off left something behind: Settings asks how it stands. */
+export const comicsToCheck = () => comicsOn() || comicsSwitch().say !== "";
+
+/** Has the computer look again; asked while Settings is in front. */
 export function checkComicsReady(): void {
   const server = daemon()?.server;
-  if (!server || !untracked(comicsOn)) return;
+  if (!server || !untracked(comicsToCheck) || untracked(comicsSwitch).busy) return;
   void checkComics(server).then((answer) => here(server) && comicsSwitch.set({ ...untracked(comicsSwitch), ...answer }), () => {});
 }
 
@@ -67,8 +86,9 @@ export function chooseComics(on: boolean): void {
   const server = daemon()?.server;
   if (!server || comicsSwitch().busy) return;
   comicsSwitch.set({ ...comicsSwitch(), busy: true, error: "" });
-  void setComicsSwitch(server, on, untracked(pet).id)
-    .then((answer) => here(server) && comicsSwitch.set({ ...answer, busy: false, error: "" }))
+  const star = untracked(pet).id;
+  void setComicsSwitch(server, on, star)
+    .then((answer) => here(server) && comicsSwitch.set({ ...answer, pet: star, busy: false, error: "" }))
     .catch((failure) => here(server) && comicsSwitch.set({ ...comicsSwitch(), busy: false, error: failureText(failure, "That didn't finish") }));
 }
 
@@ -91,6 +111,18 @@ export const askChange = (comic: Comic, take: number, words: string) => ask((ser
 export const askUndo = (comic: Comic, take: number) => ask((server) => undoComic(server, comic.id, take));
 export const askAgain = (comic: Comic, take: number) => ask((server) => againComic(server, comic.id, take));
 export const askDraft = (comic: Comic, take: number, mark: boolean) => ask((server) => draftComic(server, comic.id, take, mark));
+
+/** Forgets a comic after asking: its moment and its pictures go too. True when it is gone. */
+export async function askDelete(comic: Comic): Promise<boolean> {
+  const answer = await showAlert({
+    title: "Delete this comic?",
+    description: "Its pictures and the copy of the moment kept with it go too.",
+    actions: [{ id: "cancel", label: "Cancel", role: "cancel" }, { id: "go", label: "Delete", role: "destructive" }],
+  });
+  if (answer.action !== "go" || !(await ask((server) => deleteComic(server, comic.id)))) return false;
+  if (untracked(changingComic)?.comic.id === comic.id) changingComic.set(null);
+  return true;
+}
 
 /** When this app first saw a comic's page in a state, so its drawing goes on where it was when its row comes back. */
 const seenSince = new Map<string, number>();

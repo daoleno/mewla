@@ -9,7 +9,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/auth"
@@ -28,6 +30,8 @@ type comicMaker struct {
 	stateDir string
 	plugins  pluginHandler
 	friends  *friends.Local
+	// granting is held while what the switch allowed is changed.
+	granting sync.Mutex
 }
 
 type pluginHandler func(context.Context, connections.Request) (connections.Response, error)
@@ -40,26 +44,31 @@ const comicWriterModel = "opus"
 // restart cut short.
 func startComics(ctx context.Context, authManager *auth.Manager, brainService *brain.Service, brainStore *brain.Store, brainRoot string, plugins *connections.Manager) (*comicMaker, error) {
 	stateDir := authManager.StorageDir()
-	handle := comicPlugins(plugins.Handle)
 	preferred := func() string { return work.InferWorkerProvider(brainService.HostExecutor().Command) }
 	ask := func(task, model, budget string) comics.AskFunc {
 		asker := watch.NewAsker(watch.AskerOptions{
 			Task: task, RoutingPath: brainStore.RoutingGuidePath(), Workdir: filepath.Join(brainRoot, "judge-comics"),
-			Preferred: preferred, BudgetUSD: budget, Effort: "low", Model: model,
+			Preferred: preferred, BudgetUSD: budget, Effort: "low", Model: model, Strict: true,
 		})
 		return func(ctx context.Context, system, prompt, schema string, images []string) (json.RawMessage, error) {
 			if brain.HostOff() {
 				return nil, errors.New("no agent runs on this computer")
+			}
+			agent, _, routing := asker.Expected()
+			if !comicAgent(agent, preferred(), routing) {
+				return nil, comics.ErrNoAgent
 			}
 			answer, _, err := asker.AskImages(ctx, system, prompt, schema, images)
 			return answer, err
 		}
 	}
 	local := &friends.Local{StateDir: stateDir, Auth: authManager}
-	maker := &comicMaker{stateDir: stateDir, plugins: handle, friends: local, Manager: &comics.Manager{
+	maker := &comicMaker{stateDir: stateDir, plugins: plugins.Handle, friends: local}
+	maker.Manager = &comics.Manager{
 		Dir:   comics.Dir(stateDir),
 		Write: ask("Comics", comicWriterModel, "1"), List: ask("Comics check", "", "0.5"),
-		Artist: newComicArtist(handle),
+		Artist: maker.artist(),
+		On:     func() bool { return maker.Setting().Enabled },
 		Known: func(text string) []string {
 			var out []string
 			for _, finding := range local.Scrubber("").Check(text) {
@@ -69,7 +78,7 @@ func startComics(ctx context.Context, authManager *auth.Manager, brainService *b
 			}
 			return out
 		},
-		Show: func(view comics.View) error {
+		Show: func(view comics.View, first bool) error {
 			raw, err := json.Marshal(view)
 			if err != nil {
 				return err
@@ -83,67 +92,78 @@ func startComics(ctx context.Context, authManager *auth.Manager, brainService *b
 			if body == "" {
 				body = "A comic is being drawn."
 			}
-			return brainService.ShowComic(view.ID, "Comic", body, string(raw), time.Now().UTC())
+			return brainService.ShowComic(view.ID, "Comic", body, string(raw), first, time.Now().UTC())
 		},
-	}}
+		Remove: brainService.RemoveComic,
+	}
+	if setting := maker.Setting(); !setting.Enabled && len(setting.Granted) > 0 {
+		// What could not be taken back when comics went off.
+		go maker.takeBack(ctx)
+	}
 	return maker, maker.Start(ctx)
 }
 
-// comicPlugins is handle, or, for a proof on a daemon of its own, the plugins
-// of the daemon behind the control socket MEWLA_COMICS_PLUGINS_SOCKET names, so
-// no sign-in is ever copied.
-func comicPlugins(handle pluginHandler) pluginHandler {
-	socket := strings.TrimSpace(os.Getenv("MEWLA_COMICS_PLUGINS_SOCKET"))
-	if socket == "" {
-		return handle
-	}
-	return func(_ context.Context, request connections.Request) (connections.Response, error) {
-		response, err := control.CallWithTimeout(socket, control.Request{Type: "connections", ConnectionRequest: &request}, connections.MaxCallTimeout+time.Minute)
-		switch {
-		case err != nil:
-			return connections.Response{}, err
-		case response.Error != nil:
-			return connections.Response{}, errors.New(response.Error.Message)
-		case response.Connections == nil:
-			return connections.Response{}, errors.New("the plugins did not answer")
-		}
-		return *response.Connections, nil
-	}
+// comicAgent says whether the agent that would be asked is one the person
+// chose for it: Brain's own, or the one a row of routing.md names. A moment is
+// never handed on to another agent that happens to be installed.
+func comicAgent(agent, brains string, routing watch.Routing) bool {
+	return agent != "" && (agent == strings.ToLower(strings.TrimSpace(brains)) || routing.Source == "routing.md")
 }
 
-// comicAccounts are the connected Onlora accounts and what each may be asked.
-func comicAccounts(ctx context.Context, handle pluginHandler) ([]comics.Account, error) {
-	response, err := handle(ctx, connections.Request{Action: "list"})
+// onlora are the person's Onlora accounts with their tools as they stand. One
+// that does not answer is left out.
+func (c *comicMaker) onlora(ctx context.Context) ([]connections.Account, error) {
+	response, err := c.plugins(ctx, connections.Request{Action: "list"})
 	if err != nil {
 		return nil, err
 	}
-	var out []comics.Account
+	var out []connections.Account
 	for _, account := range response.Accounts {
-		if account.Integration != "onlora" || !account.Enabled || account.Status == "disconnected" {
+		if account.Integration != "onlora" || account.Status == "disconnected" {
 			continue
 		}
-		tools, err := handle(ctx, connections.Request{Action: "describe", ID: account.ID})
-		if err != nil {
-			return nil, err
+		now, err := c.plugins(ctx, connections.Request{Action: "get", ID: account.ID})
+		if err != nil || now.Account == nil {
+			continue
 		}
-		allowed := map[string]bool{}
-		for _, tool := range tools.Matches {
-			allowed[tool.Name] = tool.Allowed
-		}
-		out = append(out, comics.Account{ID: account.ID, Allowed: allowed})
+		out = append(out, *now.Account)
 	}
 	return out, nil
 }
 
-func newComicArtist(handle pluginHandler) *comics.Artist {
+func comicAccount(account connections.Account) comics.Account {
+	out := comics.Account{ID: account.ID, Paused: !account.Enabled, Tools: map[string]bool{}, Changed: map[string]bool{}}
+	for _, tool := range account.Tools {
+		out.Tools[tool.Name], out.Changed[tool.Name] = tool.Allowed, tool.Changed
+	}
+	return out
+}
+
+func (c *comicMaker) accounts(ctx context.Context) ([]comics.Account, error) {
+	accounts, err := c.onlora(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]comics.Account, len(accounts))
+	for i, account := range accounts {
+		out[i] = comicAccount(account)
+	}
+	return out, nil
+}
+
+func (c *comicMaker) artist() *comics.Artist {
 	return &comics.Artist{
-		Accounts: func(ctx context.Context) ([]comics.Account, error) { return comicAccounts(ctx, handle) },
+		Accounts: func(ctx context.Context) ([]comics.Account, error) {
+			// Onlora may have been connected since comics went on.
+			c.allow(ctx, false)
+			return c.accounts(ctx)
+		},
 		Call: func(ctx context.Context, account, tool string, args map[string]any) (json.RawMessage, error) {
 			raw, err := json.Marshal(args)
 			if err != nil {
 				return nil, err
 			}
-			response, err := handle(ctx, connections.Request{Action: "invoke", ID: account, Tool: tool, Arguments: raw})
+			response, err := c.plugins(ctx, connections.Request{Action: "invoke", ID: account, Tool: tool, Arguments: raw})
 			if err != nil {
 				return nil, err
 			}
@@ -159,49 +179,144 @@ func newComicArtist(handle pluginHandler) *comics.Artist {
 func (c *comicMaker) Setting() comics.Setting { return comics.ReadSetting(c.stateDir) }
 
 // Set turns comics on or off. Turning them on is the person's yes to the two
-// tools that draw them on their Onlora account, and to nothing else there:
-// every other tool stays as it is. Off takes the same two back.
+// tools that draw them on their Onlora account, and to nothing else there. Off
+// ends what is being made first, then takes back what the switch allowed.
+// Check says how it stands.
 func (c *comicMaker) Set(ctx context.Context, on bool, pet string) error {
-	if err := comics.WriteSetting(c.stateDir, comics.Setting{Enabled: on, Pet: comics.Pet(pet)}); err != nil {
+	if err := comics.ChangeSetting(c.stateDir, func(s *comics.Setting) { s.Enabled, s.Pet = on, comics.Pet(pet) }); err != nil {
 		return errors.New("The setting could not be saved.")
 	}
-	// Without an account, or with one that does not answer now, the switch
-	// still stands: Ready says what is missing.
-	_ = allowComics(ctx, c.plugins, on)
+	if !on && c.Manager != nil {
+		c.Stop()
+	}
 	return nil
 }
 
-func allowComics(ctx context.Context, handle pluginHandler, on bool) error {
-	accounts, err := comicAccounts(ctx, handle)
+// SetPet keeps the person's pet of today, for a comic Brain is asked for.
+func (c *comicMaker) SetPet(pet string) error {
+	return comics.ChangeSetting(c.stateDir, func(s *comics.Setting) { s.Pet = comics.Pet(pet) })
+}
+
+const comicsStillAllowed = "Onlora still allows comics. Turn its comic tools off in Extensions"
+
+// Check brings the two tools in line with the switch and says what is left for
+// the person to do: on, what keeps a comic from being drawn; off, what could
+// not be taken back. "" is nothing.
+func (c *comicMaker) Check(ctx context.Context) string {
+	if !c.Setting().Enabled {
+		c.takeBack(ctx)
+		return c.Left()
+	}
+	c.allow(ctx, true)
+	accounts, err := c.accounts(ctx)
 	if err != nil {
-		return err
+		return "Extensions didn’t answer"
+	}
+	return comics.Missing(accounts)
+}
+
+// Left is what Off could not take back, as far as is known without asking.
+func (c *comicMaker) Left() string {
+	if setting := c.Setting(); !setting.Enabled && len(setting.Granted) > 0 {
+		return comicsStillAllowed
+	}
+	return ""
+}
+
+// allow lets the comic tools run on every Onlora account the switch has not
+// seen to since it went on: once each, so a tool the person turns off after
+// that stays off. A tool Onlora changed after it was allowed is never allowed
+// here; that is the person's to review in Extensions. look asks Onlora for its
+// tools when an account lacks them. One account that fails keeps no other back.
+func (c *comicMaker) allow(ctx context.Context, look bool) {
+	c.granting.Lock()
+	defer c.granting.Unlock()
+	accounts, err := c.onlora(ctx)
+	if err != nil {
+		return
 	}
 	for _, account := range accounts {
-		if _, known := account.Allowed[comics.Tools[0]]; !known && on {
+		setting := c.Setting()
+		if !setting.Enabled {
+			return
+		}
+		if _, seen := setting.Granted[account.ID]; seen || !account.Enabled {
+			continue
+		}
+		tools, whole := comicTools(account)
+		if !whole && look {
 			// The tools are newer than the list this computer has.
-			if _, err := handle(ctx, connections.Request{Action: "updates", ID: account.ID}); err != nil {
-				return err
+			if now, err := c.plugins(ctx, connections.Request{Action: "updates", ID: account.ID}); err == nil && now.Account != nil {
+				tools, whole = comicTools(*now.Account)
 			}
 		}
-		if _, err := handle(ctx, connections.Request{Action: "policy", ID: account.ID, Tools: comics.Tools, Allowed: on}); err != nil {
-			return err
+		if !whole {
+			continue
+		}
+		mine := []string{}
+		for _, tool := range tools {
+			if !tool.Allowed && !tool.Changed {
+				mine = append(mine, tool.Name)
+			}
+		}
+		// Written down first: what is allowed is never forgotten.
+		if comics.ChangeSetting(c.stateDir, func(s *comics.Setting) { s.Granted[account.ID] = mine }) != nil {
+			return
+		}
+		if len(mine) == 0 {
+			continue
+		}
+		if _, err := c.plugins(ctx, connections.Request{Action: "policy", ID: account.ID, Tools: mine, Allowed: true}); err != nil {
+			_ = comics.ChangeSetting(c.stateDir, func(s *comics.Setting) { delete(s.Granted, account.ID) })
 		}
 	}
-	return nil
 }
 
-// Ready says whether a connected account may draw comics now.
-func (c *comicMaker) Ready(ctx context.Context) bool {
-	accounts, err := comicAccounts(ctx, c.plugins)
-	if err != nil {
-		return false
-	}
-	for _, account := range accounts {
-		if account.Allowed[comics.Tools[0]] && account.Allowed[comics.Tools[1]] {
-			return true
+func comicTools(account connections.Account) (tools []connections.Tool, whole bool) {
+	for _, tool := range account.Tools {
+		if slices.Contains(comics.Tools, tool.Name) {
+			tools = append(tools, tool)
 		}
 	}
-	return false
+	return tools, len(tools) == len(comics.Tools)
+}
+
+// takeBack turns off what the switch allowed, on paused accounts too, and
+// forgets what is off. What fails is kept, and tried again by the next Check
+// and when the daemon starts.
+func (c *comicMaker) takeBack(ctx context.Context) {
+	c.granting.Lock()
+	defer c.granting.Unlock()
+	setting := c.Setting()
+	if setting.Enabled || len(setting.Granted) == 0 {
+		return
+	}
+	response, err := c.plugins(ctx, connections.Request{Action: "list"})
+	if err != nil {
+		return
+	}
+	for id, names := range setting.Granted {
+		// An account that is gone, or signed out, allows nothing any more.
+		at := slices.IndexFunc(response.Accounts, func(a connections.Account) bool { return a.ID == id && a.Status != "disconnected" })
+		off := at < 0 || len(names) == 0
+		if !off {
+			off = true
+			for _, name := range names {
+				// One by one: a tool Onlora no longer has must not keep the other allowed.
+				if _, err := c.plugins(ctx, connections.Request{Action: "policy", ID: id, Tools: []string{name}, Allowed: false}); err != nil && !c.toolGone(ctx, id, name) {
+					off = false
+				}
+			}
+		}
+		if off {
+			_ = comics.ChangeSetting(c.stateDir, func(s *comics.Setting) { delete(s.Granted, id) })
+		}
+	}
+}
+
+func (c *comicMaker) toolGone(ctx context.Context, id, name string) bool {
+	response, err := c.plugins(ctx, connections.Request{Action: "get", ID: id})
+	return err == nil && response.Account != nil && !slices.ContainsFunc(response.Account.Tools, func(t connections.Tool) bool { return t.Name == name })
 }
 
 // Draft keeps an ending as a Friends draft: Friends' own checks hold it, and
@@ -220,8 +335,9 @@ func (c *comicMaker) Draft(ctx context.Context, id string, take int, mark bool) 
 		picture = shown.Marked
 	}
 	text := shown.Title
-	if text == "" || c.friends.Check(text) != nil {
-		// The title is the agent's own and was never held to anything.
+	if text == "" || c.friends.Check(text) != nil || !c.Passes(id, text) {
+		// The title is the agent's own and went nowhere yet: it is held to
+		// what this moment holds that is private, like every text that leaves.
 		text = "A comic"
 	}
 	if _, err := c.friends.SubmitMedia(ctx, text, "a comic", []string{picture}); err != nil {

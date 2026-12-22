@@ -384,8 +384,10 @@ Off until you turn it on in **Settings → Labs → Comics**. A comic is only ma
 when you ask for one.
 
 - **What your agent reads:** the message or picture you chose, and nothing else
-  of the chat. It goes to your own agent CLI's model provider, as any message to
-  Brain does.
+  of the chat. It goes to the model provider of the agent Brain runs on, as any
+  message to Brain does. If that agent fails, the comic fails: the moment is
+  never handed to another agent you have installed. Only a **Comics** or
+  **Comics check** row in `routing.md` names a different one.
 - **What goes to Onlora:** the finished drawing script (who stands where, and
   the four captions), which of Mewla's pets stars in it, and a random id. Never
   the message, the picture or the title.
@@ -395,11 +397,21 @@ when you ask for one.
   text against both lists, against the names and secrets it knows, and for
   anything shaped like a date, a price, a long number, a link or an address. If
   anything is found twice, or the second reading didn't finish, nothing is sent.
-  Everyday numbers stay ("ten minutes", "two in the morning"). A name that both
-  readings miss can't be recognized by its shape, so look at the picture before
-  you share it.
+  Everyday numbers and clock times stay ("ten minutes", "9:30"). When you change
+  a line, your words get the same second reading and the same checks.
+- **What is not recognized:** a name that both readings miss. Mewla knows a
+  listed name's first, last and given name and a company without its "Tech" or
+  "公司", but not a nickname (小彤 or 老罗 for 罗晓彤), a first name in small
+  letters, a shorter place name (上海 for 上海市), or the words May and March on
+  their own, unless a reading lists them. Look at the picture before you share
+  it.
 - **What is kept:** each comic, with the moment it was made of, under
-  `<state>/comics` on your computer. Nothing is posted by itself.
+  `<state>/comics` on your computer until you choose **Delete comic**. That
+  deletes both, and the row in Chat; a picture you had sent stays in Chat. Of a
+  moment your agent declined, nothing is kept. Nothing is posted by itself.
+- **Off means off:** what is being made stops, and nothing goes on later by
+  itself. An order Onlora already took can't be called back. The switch takes
+  back the permission it gave on your Onlora account, and says so if that fails.
 
 ## Friends (Labs)
 

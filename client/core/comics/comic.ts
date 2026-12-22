@@ -21,6 +21,8 @@ export interface ComicTake {
   undo: boolean;
   /** Why the last change did not happen. */
   note: string;
+  /** That change is kept on the computer and can be tried again. */
+  again: boolean;
 }
 
 export interface Comic {
@@ -53,7 +55,7 @@ function takeOf(value: unknown): ComicTake | null {
   if (state === "ready" && !text(raw.picture)) return null;
   return {
     state, title: text(raw.title), captions: texts(raw.captions), picture: text(raw.picture), marked: text(raw.marked) || text(raw.picture),
-    say: text(raw.say), asked: text(raw.asked), undo: raw.undo === true, note: text(raw.note),
+    say: text(raw.say), asked: text(raw.asked), undo: raw.undo === true, note: text(raw.note), again: raw.again === true,
   };
 }
 

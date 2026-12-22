@@ -394,7 +394,9 @@ func (m *Manager) projection(r *record) Account {
 	a := cloneAccount(r.Account)
 	for i := range a.Tools {
 		a.Tools[i].Group = toolGroup(r, a.Tools[i])
-		a.Tools[i].Allowed = r.Grants[a.Tools[i].Name] == fingerprint(a.Tools[i])
+		granted := r.Grants[a.Tools[i].Name]
+		a.Tools[i].Allowed = granted == fingerprint(a.Tools[i])
+		a.Tools[i].Changed = granted != "" && !a.Tools[i].Allowed
 		_, a.Tools[i].Updated = r.Updates[a.Tools[i].Name]
 	}
 	a.Updates = updatedNames(r)

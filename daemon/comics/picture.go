@@ -14,6 +14,7 @@ import (
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp" // Onlora may send WebP.
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 )
 
@@ -52,7 +53,11 @@ func keep(dir, name string, data []byte, pet string) (file, marked string, err e
 		if err := jpeg.Encode(&out, picture, &jpeg.Options{Quality: jpegQuality}); err != nil {
 			return err
 		}
-		return atomicfile.Write(filepath.Join(dir, name), out.Bytes(), 0o600)
+		if err := atomicfile.Write(filepath.Join(dir, name), out.Bytes(), 0o600); err != nil {
+			logger.Error("a comic's picture could not be kept", applog.Err(err))
+			return errNotKept
+		}
+		return nil
 	}
 	file, marked = name+".jpg", name+"-cat.jpg"
 	if err := write(file, picture); err != nil {

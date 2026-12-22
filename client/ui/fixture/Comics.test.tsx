@@ -1,6 +1,7 @@
 import { describe, expect, open, test } from "nsh/test";
+import { DEFAULT_PET_ID } from "../../core/pets/manifest";
 import { messageMenu } from "../chat/Timeline";
-import { phoneHost } from "../testing/fixtures";
+import { answering, phoneHost } from "../testing/fixtures";
 
 // The comics scene (ComicsApp.tsx) as a person uses it: what the app asks the computer for, and never asks by itself.
 const MOMENT = "室友群里：\nA：谁吃了我的布丁？自己站出来\nB：不是我\nA：盘子还是热的\nB：很好吃";
@@ -8,8 +9,9 @@ const first = { state: "ready", title: "自己站出来", captions: ["谁吃了�
 const second = { ...first, title: "陪葬", picture: "/state/comics/2.jpg", marked: "/state/comics/2-cat.jpg" };
 const done = { state: "ready", more: true, left: ["林小满", "栖木公寓"], takes: [first] };
 
-async function scene(params: Record<string, unknown> = {}, size = { width: 390, height: 844 }) {
-  const app = await open("./ComicsApp.tsx", { platform: "android", ...size, host: { ...phoneHost({}, { "app.comicsAsked": () => null }), params } });
+async function scene(params: Record<string, unknown> = {}, onDialog: () => string = () => "Cancel") {
+  const app = await open("./ComicsApp.tsx", { platform: "android", width: 390, height: 844, host: { ...phoneHost({}, { "app.comicsAsked": () => null }), params } });
+  app.onDialog(onDialog);
   await app.waitFor("id:composer", { timeout: 10_000 });
   await app.waitFor("id:reply", { timeout: 10_000 });
   await app.wait(300);
@@ -85,6 +87,42 @@ describe("comics", () => {
     await app.press("id:comic-undo");
     await app.waitUntil(() => asked(app).length === 3);
     expect(asked(app)[2]).toEqual({ action: "undo", id: "mc-1", take: 0 });
+  }, 20_000);
+
+  test("a change that did not come is tried again as it was asked", async () => {
+    const app = await scene();
+    await row(app, { ...done, takes: [{ ...first, note: "I can change the words under one panel." }] });
+    await app.waitFor("id:comic-note");
+    expect(app.shows("id:comic-change-again")).toBe(false);
+    await row(app, { ...done, takes: [{ ...first, note: "The change didn’t come.", again: true }] });
+    await app.press("id:comic-change-again");
+    await app.waitUntil(() => asked(app).length === 1);
+    expect(asked(app)[0]).toEqual({ action: "again", id: "mc-1", take: 0 });
+  }, 20_000);
+
+  test("a comic is deleted after asking, drawn or not, and with comics off too", async () => {
+    let answer = "Cancel";
+    const app = await scene({ comics: false }, () => answer);
+    await row(app, { state: "broke", say: "I couldn’t write this one." });
+    await answering(app, () => app.press("id:comic-delete"));
+    await app.wait(300);
+    answer = "Delete";
+    expect(asked(app)).toEqual([]);
+    await row(app, done);
+    await app.waitFor("id:comic-share");
+    await app.press("id:comic-share");
+    await app.waitFor("id:comic-sheet-delete");
+    await answering(app, () => app.press("id:comic-sheet-delete"));
+    await app.waitUntil(() => asked(app).length === 1);
+    expect(asked(app)).toEqual([{ action: "delete", id: "mc-1" }]);
+    await app.waitUntil(() => !app.shows("id:comic-share-sheet"));
+  }, 20_000);
+
+  test("the computer learns the pet of today, once; the one it knows is not told again", async () => {
+    const app = await scene({ comicsPet: "p13" });
+    await app.waitUntil(() => asked(app).length > 0);
+    await app.wait(500);
+    expect(asked(app)).toEqual([{ action: "pet", pet: DEFAULT_PET_ID }]);
   }, 20_000);
 
   test("Share shows what was left out; the mark comes off", async () => {

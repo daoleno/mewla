@@ -224,7 +224,8 @@ and a half, and draws itself in the chat.
   ([what leaves](security-and-privacy.md#comics-labs)).
 - Swipe to the empty sheet beside it for another ending, up to four. **Change**
   takes your next message as what should be different ("make the last line
-  drier"), and **Undo** brings the line back.
+  drier"), and **Undo** brings the line back. A change that didn't come is kept:
+  **Try again** fetches it, and it is paid for once.
 - **Share** has the picture to share, save or copy, with or without the cat
   mark, and lists what was left out. **Friends**, while that is on, keeps it as
   a draft: nothing is posted by itself.
@@ -232,7 +233,15 @@ and a half, and draws itself in the chat.
   nothing.
 - It draws through your connected Onlora account (**Extensions**), one image of
   its allowance for each picture and each changed line. Turning the switch on
-  allows the two comic tools on that account, and turning it off takes them back.
+  allows the two comic tools on that account, also when you connect it later.
+  If Onlora changes one of them, or you turned one off yourself, the switch
+  leaves that to you in **Extensions**.
+- Turning it off stops what is being made and takes back what the switch had
+  allowed. What you had allowed yourself stays. Nothing goes on by itself when
+  you turn it on again: **Try again** does.
+- **Delete comic**, under **Share** or beside **Try again**, deletes its
+  pictures and the copy of the moment kept with it.
+- Your comics are written by the agent Brain runs on: Claude Code or Codex.
 - In a browser, held text shows the browser's own menu, so ask Brain instead.
 
 Tap one of your messages to **Edit** it. With a hardware keyboard, ↑ in the

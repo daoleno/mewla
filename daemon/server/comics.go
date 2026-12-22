@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/comics"
 )
@@ -15,15 +16,21 @@ import (
 // Comics is what the app may ask of the comics on this computer.
 type Comics interface {
 	Setting() comics.Setting
-	// Set turns comics on or off; on also lets the person's Onlora account be
-	// asked for them. Ready says whether one can draw.
+	// Set turns comics on or off, SetPet says which pet the person has now.
 	Set(ctx context.Context, on bool, pet string) error
-	Ready(ctx context.Context) bool
+	SetPet(pet string) error
+	// Check brings the comic tools of the person's Onlora account in line with
+	// the switch and says what is left for them to do; Left is the part of it
+	// that is known without asking. "" is nothing.
+	Check(ctx context.Context) string
+	Left() string
 	Make(source comics.Source, pet string) (comics.View, error)
 	Next(id string) (comics.View, error)
 	Change(id string, take int, asked string) (comics.View, error)
 	Undo(id string, take int) (comics.View, error)
 	Again(id string, take int) (comics.View, error)
+	// Delete forgets a comic, its moment, its pictures and its row.
+	Delete(id string) error
 	// Draft keeps an ending as a Friends draft for the person to read, edit
 	// and post, or not; Mark keeps the cat under it.
 	Draft(ctx context.Context, id string, take int, mark bool) error
@@ -36,12 +43,24 @@ const (
 	comicsGetPurpose  = "mewla-comics:get:GET:/comics"
 	comicsPostPurpose = "mewla-comics:post:POST:/comics"
 	maxComicsRequest  = 64 << 10
+	// comicsCheckTime bounds asking Onlora for its tools and changing them.
+	comicsCheckTime = 50 * time.Second
 )
 
+// comicsAnswer is the switch as it stands, asked without anyone else being
+// asked: the pet a comic from Brain stars, and what is still to be done.
+func comicsAnswer(c Comics) map[string]any {
+	if c == nil {
+		return map[string]any{"enabled": false}
+	}
+	setting := c.Setting()
+	return map[string]any{"enabled": setting.Enabled, "pet": setting.Pet, "say": c.Left()}
+}
+
 type comicsRequest struct {
-	// Action is "set" (Enabled, Pet), "check" (can a comic be drawn), "make"
-	// (Text, Picture, Pet), "next", "change" (Take, Text), "undo", "again" or
-	// "friends" (Take, Mark: a draft on Friends).
+	// Action is "set" (Enabled, Pet), "check" (what is left to do), "pet"
+	// (Pet), "make" (Text, Picture, Pet), "next", "change" (Take, Text),
+	// "undo", "again", "delete" or "friends" (Take, Mark: a draft on Friends).
 	Action  string `json:"action"`
 	Enabled *bool  `json:"enabled,omitempty"`
 	Pet     string `json:"pet,omitempty"`
@@ -61,7 +80,7 @@ func (s *Server) handleComics(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.authenticateRequest(w, r, comicsGetPurpose); !ok {
 			return
 		}
-		s.writeJSONWithAssertion(w, http.StatusOK, comicsGetPurpose, map[string]any{"enabled": s.comics != nil && s.comics.Setting().Enabled})
+		s.writeJSONWithAssertion(w, http.StatusOK, comicsGetPurpose, comicsAnswer(s.comics))
 		return
 	case http.MethodPost:
 	default:
@@ -99,12 +118,30 @@ func (s *Server) handleComics(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		on := s.comics.Setting().Enabled
-		answer(map[string]any{"ok": true, "enabled": on, "ready": on && s.comics.Ready(r.Context())})
+		// Taking the tools back goes on when the app is gone meanwhile.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), comicsCheckTime)
+		defer cancel()
+		say := s.comics.Check(ctx)
+		answer(map[string]any{"ok": true, "enabled": s.comics.Setting().Enabled, "say": say})
+		return
+	case "pet":
+		if err := s.comics.SetPet(request.Pet); err != nil {
+			answer(map[string]any{"ok": false, "error": "The setting could not be saved."})
+			return
+		}
+		answer(map[string]any{"ok": true})
+		return
+	case "delete":
+		// With comics off too: what is kept is the person's to delete.
+		if err := s.comics.Delete(request.ID); err != nil && !errors.Is(err, comics.ErrNotFound) {
+			answer(map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		answer(map[string]any{"ok": true, "id": request.ID})
 		return
 	}
 	if !s.comics.Setting().Enabled {
-		answer(map[string]any{"ok": false, "error": "Comics are off (Settings, Labs)."})
+		answer(map[string]any{"ok": false, "error": comics.ErrOff.Error()})
 		return
 	}
 	if request.Action == "friends" {
@@ -132,9 +169,6 @@ func (s *Server) handleComics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		if errors.Is(err, comics.ErrNotFound) {
-			err = errors.New("This comic is no longer on this computer.")
-		}
 		answer(map[string]any{"ok": false, "error": err.Error()})
 		return
 	}

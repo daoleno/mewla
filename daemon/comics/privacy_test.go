@@ -125,3 +125,89 @@ func TestLeftOutCountsWhatWasPrivate(t *testing.T) {
 		}
 	}
 }
+
+// The ways a listed name or a private shape got past the gate in the review of
+// 12-23, each as a script or a caption would carry it.
+func TestGateStopsWhatTheReviewFound(t *testing.T) {
+	gate := Gate{Private: []Private{
+		{Kind: "person", Written: "罗晓彤", English: "Luo Xiaotong"},
+		{Kind: "person", Written: "Kevin"},
+		{Kind: "person", Written: "Lisa Wong"},
+		{Kind: "person", Written: "José Álvarez"},
+		{Kind: "person", Written: "Amy姐"},
+		{Kind: "person", Written: "K"},
+		{Kind: "person", Written: "彤"},
+		{Kind: "person", Written: "tong_1998"},
+		{Kind: "company", Written: "云帆科技", English: "Yunfan Tech"},
+		{Kind: "company", Written: "Starbucks"},
+		{Kind: "company", Written: "Northwind Labs"},
+		{Kind: "company", Written: "字节跳动", English: "ByteDance"},
+		{Kind: "number", Written: "CA1837"},
+	}}
+	for _, text := range []string{
+		// An English name with no space beside Chinese.
+		"Kevin又迟到了", "等Kevin来", "去Starbucks等", "Lisa别走", "Northwind Labs的猫", "坐CA1837走", "tong_1998你好", "找@kevin", "Amy来了",
+		// Accents, and a name in two pieces.
+		"Jose Alvarez waves", "JOSE: a man", "XIAO TONG: a tall grown-up", "Xiao-tong waves", "K e v i n",
+		// One letter, one character.
+		"K说他到了", "K: a tall colleague", "tell K to wait", "彤别哭",
+		// A company's short form.
+		"云帆的猫", "a box from Yunfan", "Northwind box", "字节的猫",
+		// Prices.
+		"三十八块", "欠我五十块", "88块", "88块不亏", "35k", "月薪3w5", "3.5w", "38 kuai", "给你五块",
+		// Dates.
+		"26年见", "二十四日", "腊月二十三", "the fifth of May", "May the fourth", "廿四见",
+	} {
+		if hits := gate.Hits(text); len(hits) == 0 {
+			t.Errorf("%q would leave", text)
+		}
+	}
+}
+
+// What the writer took out has no kind, so its short forms are held to both a
+// person's and a company's: 罗晓彤 is also 晓彤, 云帆科技 also 云帆. What a place
+// is called after everywhere tells nothing.
+func TestAThingWithoutAKindIsHeldToEveryShortForm(t *testing.T) {
+	gate := Gate{Private: []Private{{Kind: kindUnsaid, Written: "罗晓彤"}, {Kind: kindUnsaid, Written: "栖木公寓"}, {Kind: kindUnsaid, Written: "Yunfan Tech"}, {Kind: kindUnsaid, Written: "周末聚餐"}, {Kind: kindUnsaid, Written: "3"}}}
+	// 聚餐 is stopped too, as the end of a four-character name would be: the script is written again without it.
+	for _, text := range []string{"晓彤别哭", "栖木的猫", "a box from Yunfan", "又聚餐"} {
+		if len(gate.Hits(text)) == 0 {
+			t.Errorf("%q would leave", text)
+		}
+	}
+	for _, text := range []string{"公寓门口", "a tech giant", "3只猫"} {
+		if hits := gate.Hits(text); len(hits) != 0 {
+			t.Errorf("%q was stopped: %q", text, hits)
+		}
+	}
+}
+
+// A clock time in digits is as everyday as one in words, and a word that only
+// begins like a month is no date.
+func TestGateLetsClockTimesPass(t *testing.T) {
+	for _, text := range []string{
+		"It's 9:30", "It’s 9:30", "2:00 am", "10:30了", "a clock that says 23:59",
+		"2 markers on the desk", "2 separate boxes", "3 decorations", "2 mayors", "4 novels", "再来一块", "十块饼干", "一日三餐", "生日快乐", "过了十年",
+	} {
+		if hits := (Gate{}).Hits(text); len(hits) != 0 {
+			t.Errorf("%q was stopped: %q", text, hits)
+		}
+	}
+	for _, text := range []string{"9:30:11 5", "138:0013:8000", "25:61", "9:30 8000", "2 march", "3 sept", "24 Dec"} {
+		if hits := (Gate{}).Hits(text); len(hits) == 0 {
+			t.Errorf("%q would leave", text)
+		}
+	}
+	// One name of one letter does not stop the article, the pronoun or an ending.
+	for _, text := range []string{"A box in the middle. THE CAT'S paw", "I am late", "it's fine", "DON'T"} {
+		gate := Gate{Private: []Private{{Kind: "person", Written: "A"}, {Kind: "person", Written: "I"}, {Kind: "person", Written: "S"}, {Kind: "person", Written: "T"}}}
+		if hits := gate.Hits(text); len(hits) != 0 {
+			t.Errorf("%q was stopped: %q", text, hits)
+		}
+	}
+	for _, text := range []string{"A: a tall roommate", "A说不是我", "give A the box", "我是A"} {
+		if hits := (Gate{Private: []Private{{Kind: "person", Written: "A"}}}).Hits(text); len(hits) == 0 {
+			t.Errorf("%q would leave", text)
+		}
+	}
+}

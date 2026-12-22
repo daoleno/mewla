@@ -57,21 +57,26 @@ const (
 	// thinkTime and drawTime bound a script and a picture, waiting included.
 	thinkTime = 4 * time.Minute
 	drawTime  = 10 * time.Minute
-	// resumeWithin is how old an unfinished comic may be when the daemon
-	// starts and still go on by itself; an older one offers Try again.
+	// resumeWithin is how long ago an unfinished comic may have been asked for
+	// when the daemon starts and still go on by itself; an older one offers
+	// Try again.
 	resumeWithin = time.Hour
 )
 
 // Reasons a comic gives in the app, in words.
 const (
 	sayPrivate   = "I couldn’t tell this one without something private, so I left it."
-	sayNoAccount = "Connect Onlora in Extensions, then try again."
 	sayNoQuota   = "Onlora has no pictures left for now."
 	sayNoScript  = "I couldn’t write this one."
 	sayNoDrawing = "The drawing didn’t come."
 	sayNoChange  = "I can change the words under one panel."
 	sayNoLine    = "That would put something private in the picture."
 	sayLineLost  = "The change didn’t come."
+	sayRefused   = "Onlora wouldn’t draw that one."
+	sayNotTaken  = "Onlora wouldn’t take that change."
+	sayNotKept   = "This computer couldn’t save it."
+	sayOff       = "Stopped when Comics was turned off."
+	sayNoAgent   = "Comics need Claude Code or Codex as Brain’s agent."
 )
 
 // Source is the moment. It stays on this computer.
@@ -85,17 +90,20 @@ type Page struct {
 	State    string   `json:"state"`
 	Captions []string `json:"captions,omitempty"`
 	// Asked, Panel and Line are a change: the person's words, and what the
-	// agent made of them.
-	Asked string `json:"asked,omitempty"`
-	Panel int    `json:"panel,omitempty"`
-	Line  string `json:"line,omitempty"`
+	// agent made of them. Private is what those words hold that is private.
+	Asked   string    `json:"asked,omitempty"`
+	Panel   int       `json:"panel,omitempty"`
+	Line    string    `json:"line,omitempty"`
+	Private []Private `json:"private,omitempty"`
 	// Serial numbers the pictures ordered for this ending, never reused, and
 	// Try the orders for this one: it moves only when Onlora says one failed.
-	Serial int    `json:"serial"`
-	Try    int    `json:"try"`
-	Asset  string `json:"asset,omitempty"`
-	File   string `json:"file,omitempty"`
-	Marked string `json:"marked,omitempty"`
+	// Account is where the order went: under this id it is asked for nowhere else.
+	Serial  int    `json:"serial"`
+	Try     int    `json:"try"`
+	Account string `json:"account,omitempty"`
+	Asset   string `json:"asset,omitempty"`
+	File    string `json:"file,omitempty"`
+	Marked  string `json:"marked,omitempty"`
 }
 
 // Take is one ending.
@@ -120,11 +128,13 @@ type Take struct {
 type Comic struct {
 	ID        string    `json:"id"`
 	CreatedAt time.Time `json:"created_at"`
-	Pet       string    `json:"pet"`
-	State     string    `json:"state"`
-	Say       string    `json:"say,omitempty"`
-	Source    Source    `json:"source"`
-	Endings   []string  `json:"endings,omitempty"`
+	// AskedAt is when the person last asked something of it.
+	AskedAt time.Time `json:"asked_at"`
+	Pet     string    `json:"pet"`
+	State   string    `json:"state"`
+	Say     string    `json:"say,omitempty"`
+	Source  Source    `json:"source"`
+	Endings []string  `json:"endings,omitempty"`
 	// Slips are the endings in a few words of the moment's own language.
 	Slips   []string  `json:"slips,omitempty"`
 	Private []Private `json:"private,omitempty"`
@@ -158,6 +168,8 @@ type TakeView struct {
 	Asked string `json:"asked,omitempty"`
 	Undo  bool   `json:"undo,omitempty"`
 	Note  string `json:"note,omitempty"`
+	// Again: that change is kept, and can be tried again.
+	Again bool `json:"again,omitempty"`
 }
 
 // Manager makes comics.
@@ -165,35 +177,60 @@ type Manager struct {
 	// Dir keeps the comics, one directory each.
 	Dir string
 	// Write scripts (the person's agent at its best), List reads and checks
-	// (a quicker one). Draw is the person's Onlora account.
+	// (a quicker one). Artist is the person's Onlora account.
 	Write, List AskFunc
 	Artist      *Artist
 	// Known finds this computer's private names and secrets in a text.
 	Known func(text string) []string
-	// Show puts a comic into Chat, and again on every change.
-	Show func(View) error
-	Now  func() time.Time
+	// On says whether comics are on now; nil is always. It is asked before
+	// every job and every order.
+	On func() bool
+	// Show puts a comic into Chat (first), and again on every change: a row
+	// that is no longer there stays away. Remove takes it out.
+	Show   func(view View, first bool) error
+	Remove func(id string) error
+	Now    func() time.Time
 
 	mu      sync.Mutex
 	ctx     context.Context
 	comics  map[string]*Comic
 	running map[string]bool
-	// runs counts a job's runs: one that never settles (a full disk) must not
-	// ask the agent for ever.
+	// lives ends each comic's jobs: when it is deleted, or comics go off.
+	lives map[string]life
+	// behind are the comics whose row Chat did not take yet.
+	behind map[string]bool
+	// runs counts a job's runs: one that never settles must not ask the agent
+	// for ever.
 	runs map[string]int
 	jobs sync.WaitGroup
 }
 
+type life struct {
+	ctx context.Context
+	end context.CancelFunc
+}
+
+// What the person reads when something cannot be asked.
 var (
 	// ErrNotFound: no such comic.
-	ErrNotFound = errors.New("no such comic")
+	ErrNotFound = errors.New("This comic is no longer on this computer.")
 	// ErrNothing: neither words nor a picture to make one of.
-	ErrNothing = errors.New("a comic needs a message or a picture")
+	ErrNothing = errors.New("A comic needs a message or a picture.")
 	// ErrBusy: the comic is not at a point where that can be asked.
-	ErrBusy = errors.New("this comic is still being made")
+	ErrBusy = errors.New("This comic is still being made.")
+	// ErrOff: nothing is made while comics are off.
+	ErrOff = errors.New("Comics are off (Settings, Labs).")
+	// ErrNoAgent: Brain runs on an agent that cannot write one, and no other
+	// agent is given the moment instead.
+	ErrNoAgent = errors.New(sayNoAgent)
+	errNotKept = errors.New(sayNotKept)
 )
 
-func (m *Manager) gate(private []Private) Gate { return Gate{Private: private, Known: m.Known} }
+func (m *Manager) gate(private ...[]Private) Gate {
+	return Gate{Private: slices.Concat(private...), Known: m.Known}
+}
+
+func (m *Manager) on() bool { return m.On == nil || m.On() }
 
 func (m *Manager) now() time.Time {
 	if m.Now != nil {
@@ -207,6 +244,7 @@ func (m *Manager) now() time.Time {
 func (m *Manager) Start(ctx context.Context) error {
 	m.mu.Lock()
 	m.ctx, m.comics, m.running, m.runs = ctx, map[string]*Comic{}, map[string]bool{}, map[string]int{}
+	m.lives, m.behind = map[string]life{}, map[string]bool{}
 	m.mu.Unlock()
 	if err := os.MkdirAll(m.Dir, 0o700); err != nil {
 		return err
@@ -228,16 +266,91 @@ func (m *Manager) Start(ctx context.Context) error {
 		m.comics[comic.ID] = &comic
 		m.mu.Unlock()
 	}
+	on := m.on()
 	for _, comic := range m.all() {
-		if m.now().Sub(comic.CreatedAt) < resumeWithin {
-			m.advance(comic.ID)
-			continue
+		// The last change may never have reached Chat: every row is shown once.
+		m.mu.Lock()
+		m.show(m.comics[comic.ID])
+		m.mu.Unlock()
+		switch {
+		case !comic.unfinished():
+		case !on:
+			m.giveUp(comic.ID, sayOff)
+		case m.now().Sub(comic.asked()) >= resumeWithin:
+			m.giveUp(comic.ID, "")
 		}
-		if comic.unfinished() {
-			_ = m.change(comic.ID, func(c *Comic) error { c.giveUp(); return nil })
-		}
+		m.advance(comic.ID)
 	}
 	return nil
+}
+
+// Stop ends every job, because comics went off: nothing more is asked of the
+// agent or of Onlora, now or when they are on again, until the person tries
+// again. An order that was already taken is fetched then, under its id.
+func (m *Manager) Stop() {
+	m.mu.Lock()
+	for id := range m.lives {
+		m.end(id)
+	}
+	m.mu.Unlock()
+	for _, comic := range m.all() {
+		if comic.unfinished() {
+			m.giveUp(comic.ID, sayOff)
+		}
+	}
+}
+
+// end stops a comic's jobs. The caller holds the lock.
+func (m *Manager) end(id string) {
+	if life, ok := m.lives[id]; ok {
+		life.end()
+		delete(m.lives, id)
+	}
+}
+
+func (m *Manager) giveUp(id, say string) {
+	if err := m.change(id, func(c *Comic) error { c.giveUp(say); return nil }); errors.Is(err, errNotKept) {
+		m.unkept(id)
+	}
+}
+
+// Delete forgets a comic: its moment, its pictures and its row in Chat. The
+// picture it was made of is the person's own and stays where it is.
+func (m *Manager) Delete(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.comics[id] == nil {
+		return ErrNotFound
+	}
+	m.end(id)
+	if err := os.RemoveAll(filepath.Join(m.Dir, id)); err != nil {
+		logger.Error("a comic could not be deleted", applog.Err(err))
+		return errors.New("This computer couldn’t delete it.")
+	}
+	if m.Remove != nil {
+		if err := m.Remove(id); err != nil {
+			logger.Error("a comic's row could not be deleted", applog.Err(err))
+			return errors.New("Chat couldn’t delete it. Try again.")
+		}
+	}
+	delete(m.comics, id)
+	return nil
+}
+
+// Passes says whether a text may go where others read it: it is held to what
+// this comic's moment and changes hold that is private.
+func (m *Manager) Passes(id, text string) bool {
+	comic, ok := m.read(id)
+	if !ok {
+		return false
+	}
+	private := comic.Private
+	for _, take := range comic.Takes {
+		for _, page := range take.Pages {
+			private = append(private, page.Private...)
+		}
+	}
+	return len(m.gate(private).Hits(text)) == 0
 }
 
 func (m *Manager) all() []Comic {
@@ -262,32 +375,59 @@ func (c *Comic) unfinished() bool {
 	return c.State == StateThinking || c.waiting() || slices.ContainsFunc(c.Takes, func(take Take) bool { return take.changing() })
 }
 
-// giveUp turns what was never finished into something to try again.
-func (c *Comic) giveUp() {
+func (c *Comic) asked() time.Time {
+	if c.AskedAt.After(c.CreatedAt) {
+		return c.AskedAt
+	}
+	return c.CreatedAt
+}
+
+// giveUp turns what was never finished into something to try again, saying say
+// or what each of them did not do.
+func (c *Comic) giveUp(say string) {
+	because := func(otherwise string) string {
+		if say != "" {
+			return say
+		}
+		return otherwise
+	}
 	if c.State == StateThinking {
-		c.State, c.Say = StateBroke, sayNoScript
+		c.State, c.Say = StateBroke, because(sayNoScript)
 	}
 	for i := range c.Takes {
 		take := &c.Takes[i]
 		if take.State == StateThinking || take.State == StateDrawing {
-			take.State, take.Say = StateBroke, sayNoDrawing
+			take.State, take.Say = StateBroke, because(sayNoDrawing)
 		}
-		take.dropChange(sayLineLost)
+		take.loseChange(because(sayLineLost))
 	}
 }
 
-// dropChange takes back a change that did not happen.
+// dropChange takes back a change that cannot be made.
 func (t *Take) dropChange(note string) {
-	if n := len(t.Pages); n > 1 && t.Pages[n-1].State == StateDrawing {
-		t.Pages, t.Note = t.Pages[:n-1], note
-		t.Page = min(t.Page, n-2)
+	if t.changing() {
+		t.Pages, t.Note = t.Pages[:len(t.Pages)-1], note
+		t.Page = min(t.Page, len(t.Pages)-1)
 	}
 }
 
-func (t *Take) changing() bool {
-	n := len(t.Pages)
-	return n > 1 && t.Pages[n-1].State == StateDrawing
+// loseChange keeps a change that did not come, with its id: it may have been
+// drawn and paid for, and trying again fetches it.
+func (t *Take) loseChange(note string) {
+	if t.changing() {
+		t.Pages[len(t.Pages)-1].State, t.Note = StateBroke, note
+	}
 }
+
+func (t *Take) lastIs(state string) bool {
+	n := len(t.Pages)
+	return n > 1 && t.Pages[n-1].State == state
+}
+
+func (t *Take) changing() bool { return t.lastIs(StateDrawing) }
+
+// lost: the last change did not come, and can be tried again.
+func (t *Take) lost() bool { return t.lastIs(StateBroke) }
 
 // Make starts a comic of the source, starring pet, and returns it as it
 // stands. The rest arrives through Show.
@@ -299,7 +439,7 @@ func (m *Manager) Make(source Source, pet string) (View, error) {
 	}
 	if source.Picture != "" {
 		if info, err := os.Stat(source.Picture); err != nil || !info.Mode().IsRegular() || !filepath.IsAbs(source.Picture) {
-			return View{}, errors.New("the picture is not on this computer")
+			return View{}, errors.New("That picture is not on this computer.")
 		}
 	}
 	var id [8]byte
@@ -307,16 +447,25 @@ func (m *Manager) Make(source Source, pet string) (View, error) {
 		return View{}, err
 	}
 	comic := &Comic{ID: "mc-" + hex.EncodeToString(id[:]), CreatedAt: m.now(), Pet: Pet(pet), State: StateThinking, Source: source}
+	comic.AskedAt = comic.CreatedAt
 	m.mu.Lock()
+	if !m.on() {
+		// Asked under the lock: Stop then sees every comic that got in.
+		m.mu.Unlock()
+		return View{}, ErrOff
+	}
 	if m.comics == nil {
 		m.mu.Unlock()
-		return View{}, errors.New("comics are not running")
+		return View{}, errors.New("Comics are not running on this computer.")
 	}
 	m.comics[comic.ID] = comic
 	view := comic.view(m.Dir)
 	err := m.save(comic)
-	if err == nil {
-		err = m.show(view)
+	if err == nil && m.Show != nil {
+		if err = m.Show(view, true); err != nil {
+			logger.Error("a comic could not be shown in Chat", applog.Err(err))
+			err = errors.New("Chat couldn’t show a comic. Try again.")
+		}
 	}
 	if err != nil {
 		delete(m.comics, comic.ID)
@@ -330,11 +479,15 @@ func (m *Manager) Make(source Source, pet string) (View, error) {
 	return view, nil
 }
 
-// Next asks for another ending.
+// Next asks for another ending; asked again while one is on its way, that is
+// the one.
 func (m *Manager) Next(id string) (View, error) {
 	return m.act(id, func(c *Comic) error {
-		if c.State != StateReady || c.waiting() {
+		if c.State != StateReady {
 			return ErrBusy
+		}
+		if c.waiting() {
+			return nil
 		}
 		for i := range c.Takes {
 			if !c.Takes[i].Wanted {
@@ -346,7 +499,7 @@ func (m *Manager) Next(id string) (View, error) {
 			}
 		}
 		if len(c.Takes) >= maxTakes {
-			return errors.New("that was the last ending")
+			return errors.New("That was the last ending.")
 		}
 		c.Takes = append(c.Takes, Take{State: StateThinking, Wanted: true})
 		return nil
@@ -357,7 +510,7 @@ func (m *Manager) Next(id string) (View, error) {
 func (m *Manager) Change(id string, take int, asked string) (View, error) {
 	asked = clip(oneLine(asked), maxAsked)
 	if asked == "" {
-		return View{}, errors.New("say what to change")
+		return View{}, errors.New("Say what to change.")
 	}
 	return m.act(id, func(c *Comic) error {
 		t, err := c.take(take)
@@ -367,10 +520,16 @@ func (m *Manager) Change(id string, take int, asked string) (View, error) {
 		if t.State != StateReady || t.changing() {
 			return ErrBusy
 		}
-		// A change made after taking others back replaces them.
-		t.Changes++
-		t.Pages = append(t.Pages[:t.Page+1:t.Page+1], Page{State: StateDrawing, Asked: asked, Serial: t.Changes})
 		t.Note = ""
+		if last := &t.Pages[len(t.Pages)-1]; t.lost() && last.Asked == asked {
+			// The same words again: the change that did not come.
+			last.State = StateDrawing
+			return nil
+		}
+		// A change made after taking others back replaces them. It is made of
+		// a picture only the account that drew it has.
+		t.Changes++
+		t.Pages = append(t.Pages[:t.Page+1:t.Page+1], Page{State: StateDrawing, Asked: asked, Serial: t.Changes, Account: t.Pages[t.Page].Account})
 		return nil
 	})
 }
@@ -384,6 +543,9 @@ func (m *Manager) Undo(id string, take int) (View, error) {
 		}
 		if t.changing() || t.Page == 0 {
 			return ErrBusy
+		}
+		if t.lost() {
+			t.Pages = t.Pages[:len(t.Pages)-1]
 		}
 		t.Page, t.Note = t.Page-1, ""
 		return nil
@@ -402,6 +564,10 @@ func (m *Manager) Again(id string, take int) (View, error) {
 		if err != nil {
 			return err
 		}
+		if t.lost() {
+			t.Pages[len(t.Pages)-1].State, t.Note = StateDrawing, ""
+			return nil
+		}
 		if t.State != StateBroke {
 			return ErrBusy
 		}
@@ -415,7 +581,13 @@ func (m *Manager) Again(id string, take int) (View, error) {
 
 // Get is a comic as it stands.
 func (m *Manager) Get(id string) (View, error) {
-	return m.act(id, func(*Comic) error { return nil })
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	comic, ok := m.comics[id]
+	if !ok {
+		return View{}, ErrNotFound
+	}
+	return comic.view(m.Dir), nil
 }
 
 func (c *Comic) take(index int) (*Take, error) {
@@ -426,7 +598,16 @@ func (c *Comic) take(index int) (*Take, error) {
 }
 
 func (m *Manager) act(id string, change func(*Comic) error) (View, error) {
-	if err := m.change(id, change); err != nil {
+	if err := m.change(id, func(c *Comic) error {
+		if !m.on() {
+			return ErrOff
+		}
+		if err := change(c); err != nil {
+			return err
+		}
+		c.AskedAt = m.now()
+		return nil
+	}); err != nil {
 		return View{}, err
 	}
 	m.mu.Lock()
@@ -438,9 +619,7 @@ func (m *Manager) act(id string, change func(*Comic) error) (View, error) {
 	}
 	m.mu.Unlock()
 	m.advance(id)
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.comics[id].view(m.Dir), nil
+	return m.Get(id)
 }
 
 // change alters one comic, writes it down and shows it when it looks different.
@@ -464,34 +643,82 @@ func (m *Manager) change(id string, change func(*Comic) error) error {
 		return err
 	}
 	was, _ := json.Marshal(comic.view(m.Dir))
-	view := next.view(m.Dir)
-	is, _ := json.Marshal(view)
+	is, _ := json.Marshal(next.view(m.Dir))
 	m.comics[id] = next
 	if string(was) != string(is) {
-		if err := m.show(view); err != nil {
-			logger.Error("a comic could not be shown in Chat", applog.Err(err))
-		}
+		m.show(next)
 	}
 	return nil
 }
 
-func (m *Manager) show(view View) error {
-	if m.Show == nil {
-		return nil
+// showAgainAfter is the wait before a row Chat did not take is shown again.
+var showAgainAfter = 5 * time.Second
+
+// show puts a comic's row into Chat as it stands, and keeps at it when Chat
+// does not take it: a finished comic must not go on "drawing" there. The
+// caller holds the lock.
+func (m *Manager) show(comic *Comic) {
+	if m.Show == nil || m.behind[comic.ID] {
+		return
 	}
-	return m.Show(view)
+	err := m.Show(comic.view(m.Dir), false)
+	if err == nil {
+		return
+	}
+	logger.Error("a comic could not be shown in Chat", applog.Err(err))
+	id := comic.ID
+	m.behind[id] = true
+	m.jobs.Add(1)
+	go func() {
+		defer m.jobs.Done()
+		for {
+			select {
+			case <-m.ctx.Done():
+				return
+			case <-time.After(showAgainAfter):
+			}
+			m.mu.Lock()
+			comic := m.comics[id]
+			done := comic == nil || m.Show(comic.view(m.Dir), false) == nil
+			if done {
+				delete(m.behind, id)
+			}
+			m.mu.Unlock()
+			if done {
+				return
+			}
+		}
+	}()
 }
 
 func (m *Manager) save(comic *Comic) error {
 	dir := filepath.Join(m.Dir, comic.ID)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
 	raw, err := json.MarshalIndent(comic, "", "  ")
-	if err != nil {
-		return err
+	if err == nil {
+		err = os.MkdirAll(dir, 0o700)
 	}
-	return atomicfile.Write(filepath.Join(dir, "comic.json"), raw, 0o600)
+	if err == nil {
+		err = atomicfile.Write(filepath.Join(dir, "comic.json"), raw, 0o600)
+	}
+	if err != nil {
+		logger.Error("a comic could not be kept", applog.Err(err))
+		return errNotKept
+	}
+	return nil
+}
+
+// unkept is a comic whose next step could not be written down (a full disk).
+// Going on would ask the agent the same again, or order under an id nobody
+// remembers: it says so, here only, and waits for the person.
+func (m *Manager) unkept(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if comic := m.comics[id]; comic != nil && comic.unfinished() {
+		next := comic.copy()
+		next.giveUp(sayNotKept)
+		m.comics[id] = next
+		m.show(next)
+	}
 }
 
 func (c *Comic) copy() *Comic {
@@ -515,7 +742,7 @@ func (c *Comic) view(dir string) View {
 			shown.Captions = page.Captions
 			shown.Picture = filepath.Join(dir, c.ID, page.File)
 			shown.Marked = filepath.Join(dir, c.ID, page.Marked)
-			shown.Undo = take.Page > 0
+			shown.Undo, shown.Again = take.Page > 0, take.lost()
 			if take.changing() {
 				shown.Asked, shown.Undo = take.Pages[len(take.Pages)-1].Asked, false
 			}
@@ -587,7 +814,7 @@ func (m *Manager) advance(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	comic := m.comics[id]
-	if comic == nil || m.ctx == nil || m.ctx.Err() != nil {
+	if comic == nil || m.ctx == nil || m.ctx.Err() != nil || !m.on() {
 		return
 	}
 	if comic.State == StateThinking {
@@ -625,16 +852,22 @@ func (m *Manager) start(name string, job func(context.Context)) {
 	if m.running[name] || m.runs[name] >= maxRuns {
 		return
 	}
+	id, _, _ := strings.Cut(name, "/")
+	if _, ok := m.lives[id]; !ok {
+		ctx, end := context.WithCancel(m.ctx)
+		m.lives[id] = life{ctx, end}
+	}
+	ctx := m.lives[id].ctx
 	m.running[name] = true
 	m.runs[name]++
 	m.jobs.Add(1)
 	go func() {
 		defer m.jobs.Done()
-		job(m.ctx)
+		job(ctx)
 		m.mu.Lock()
 		delete(m.running, name)
 		m.mu.Unlock()
-		if id, _, _ := strings.Cut(name, "/"); m.ctx.Err() == nil {
+		if m.ctx.Err() == nil {
 			m.advance(id)
 		}
 	}()
@@ -650,13 +883,18 @@ func (m *Manager) read(id string) (Comic, bool) {
 	return *comic.copy(), true
 }
 
-func (m *Manager) settle(id string, change func(*Comic) error) {
-	if m.ctx.Err() != nil {
-		// The daemon is going down: what is on disk goes on when it is back.
-		return
-	}
-	if err := m.change(id, change); err != nil && !errors.Is(err, errMoved) {
-		logger.Error("a comic could not be kept", applog.Err(err))
+// settle writes a job's result down. A job that was ended (the daemon goes
+// down, comics went off, the comic was deleted) has none: what is on disk
+// stands.
+func (m *Manager) settle(run context.Context, id string, change func(*Comic) error) {
+	err := m.change(id, func(c *Comic) error {
+		if run.Err() != nil {
+			return errMoved
+		}
+		return change(c)
+	})
+	if errors.Is(err, errNotKept) {
+		m.unkept(id)
 	}
 }
 
@@ -664,21 +902,21 @@ func (m *Manager) settle(id string, change func(*Comic) error) {
 var errMoved = errors.New("the comic moved on")
 
 // first writes the first script.
-func (m *Manager) first(ctx context.Context, id string) {
+func (m *Manager) first(run context.Context, id string) {
 	comic, ok := m.read(id)
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, thinkTime)
+	ctx, cancel := context.WithTimeout(run, thinkTime)
 	defer cancel()
 	out, private, err := m.script(ctx, comic.Source, nil, nil, nil)
-	m.settle(id, func(c *Comic) error {
+	m.settle(run, id, func(c *Comic) error {
 		switch {
 		case errors.Is(err, errPrivate):
 			c.State, c.Say = StateRefused, sayPrivate
 		case err != nil:
 			logger.Info("a comic's script did not come", applog.Err(err))
-			c.State, c.Say = StateBroke, sayNoScript
+			c.State, c.Say = StateBroke, say(err, sayNoScript)
 		case !out.OK:
 			c.State, c.Say = StateRefused, clip(oneLine(out.Decline), 200)
 			if c.Say == "" {
@@ -686,10 +924,20 @@ func (m *Manager) first(ctx context.Context, id string) {
 			}
 		default:
 			c.State, c.Endings, c.Slips, c.Private = StateReady, out.Punchlines, out.Slips, private
-			c.Takes = []Take{{State: StateDrawing, Wanted: true, Ending: out.ending(), Title: oneLine(out.Title), Script: out.Script}}
+			c.Takes = []Take{out.take(nil)}
+		}
+		if c.State == StateRefused {
+			// Nothing more can be asked of it, so its moment is not kept.
+			c.Source = Source{}
 		}
 		return nil
 	})
+}
+
+// take is a script the person waits for, on its way to be drawn. pages are
+// what the ending had before: an id Onlora refused is not used again.
+func (w written) take(pages []Page) Take {
+	return Take{State: StateDrawing, Wanted: true, Ending: w.ending(), Title: oneLine(w.Title), Script: w.Script, Pages: pages}
 }
 
 func (c *Comic) seen() (seen, left []string) {
@@ -727,21 +975,21 @@ func (m *Manager) scriptNext(ctx context.Context, id string) (written, error) {
 
 // ahead writes the next ending before anyone asks. When it does not work out
 // nothing is said: asking tries again.
-func (m *Manager) ahead(ctx context.Context, id string, index int) {
-	out, err := m.scriptNext(ctx, id)
+func (m *Manager) ahead(run context.Context, id string, index int) {
+	out, err := m.scriptNext(run, id)
 	if err != nil {
 		logger.Info("the next ending was not written ahead", applog.Err(err))
 		return
 	}
-	m.settle(id, func(c *Comic) error {
-		take := Take{State: StateWritten, Ending: out.ending(), Title: oneLine(out.Title), Script: out.Script}
+	m.settle(run, id, func(c *Comic) error {
 		switch {
 		case len(c.Takes) == index:
+			take := out.take(nil)
+			take.State, take.Wanted = StateWritten, false
 			c.Takes = append(c.Takes, take)
 		case len(c.Takes) == index+1 && c.Takes[index].Wanted && c.Takes[index].State == StateThinking:
 			// Asked for while it was being written.
-			take.State, take.Wanted = StateDrawing, true
-			c.Takes[index] = take
+			c.Takes[index] = out.take(c.Takes[index].Pages)
 		default:
 			return errMoved
 		}
@@ -750,18 +998,18 @@ func (m *Manager) ahead(ctx context.Context, id string, index int) {
 }
 
 // another writes an ending the person waits for.
-func (m *Manager) another(ctx context.Context, id string, index int) {
-	out, err := m.scriptNext(ctx, id)
-	m.settle(id, func(c *Comic) error {
+func (m *Manager) another(run context.Context, id string, index int) {
+	out, err := m.scriptNext(run, id)
+	m.settle(run, id, func(c *Comic) error {
 		if index >= len(c.Takes) || c.Takes[index].State != StateThinking {
 			return errMoved
 		}
 		if err != nil {
 			logger.Info("another ending was not written", applog.Err(err))
-			c.Takes[index].State, c.Takes[index].Say = StateBroke, sayNoScript
+			c.Takes[index].State, c.Takes[index].Say = StateBroke, say(err, sayNoScript)
 			return nil
 		}
-		c.Takes[index] = Take{State: StateDrawing, Wanted: true, Ending: out.ending(), Title: oneLine(out.Title), Script: out.Script}
+		c.Takes[index] = out.take(c.Takes[index].Pages)
 		return nil
 	})
 }
@@ -772,151 +1020,203 @@ func ref(id string, take, serial, try int) string {
 	return id + "." + strconv.Itoa(take) + "." + strconv.Itoa(serial) + "." + strconv.Itoa(try)
 }
 
-// order draws one picture of an ending, giving an order Onlora failed another
-// try, and leaves it on disk.
-func (m *Manager) order(ctx context.Context, id string, take, serial int, tool string, args map[string]any, count func(try int) error, try int) (Page, error) {
-	ctx, cancel := context.WithTimeout(ctx, drawTime)
+// order draws one picture of an ending and leaves it on disk. page is how its
+// order stands: its account and its try are written down (keepPage) before
+// anything goes out, so an id is never lost and never asked of another account.
+func (m *Manager) order(run context.Context, id string, take int, page Page, tool string, args map[string]any, keepPage func(Page) error) (Page, error) {
+	ctx, cancel := context.WithTimeout(run, drawTime)
 	defer cancel()
 	for {
-		picture, err := m.Artist.Order(ctx, tool, ref(id, take, serial, try), args)
+		account, err := m.Artist.Pick(ctx, page.Account)
+		if err != nil {
+			return page, err
+		}
+		if account != page.Account {
+			page.Account = account
+			if err := keepPage(page); err != nil {
+				return page, err
+			}
+		}
+		if !m.on() {
+			return page, ErrOff
+		}
+		picture, err := m.Artist.Order(ctx, account, tool, ref(id, take, page.Serial, page.Try), args)
 		var failed failedJob
 		if errors.As(err, &failed) {
-			// Nothing was charged. The next order is written down before it
-			// goes out, so its id is never lost either.
+			// Nothing was charged: the next order has an id of its own, and a
+			// first drawing may go to any account.
 			logger.Info("Onlora failed a comic", applog.Err(err))
-			if countErr := count(try + 1); countErr != nil {
-				return Page{}, countErr
+			if page.Try++; tool == toolDraw {
+				page.Account = ""
 			}
-			if try++; try%maxTries == 0 {
-				return Page{}, err
+			if keepErr := keepPage(page); keepErr != nil {
+				return page, keepErr
+			}
+			if page.Try%maxTries == 0 {
+				return page, err
 			}
 			continue
 		}
 		if err != nil {
-			return Page{}, err
+			return page, err
 		}
-		out := Page{State: StateReady, Serial: serial, Try: try, Asset: picture.asset}
 		comic, ok := m.read(id)
-		if !ok {
-			return Page{}, ErrNotFound
+		if !ok || run.Err() != nil {
+			return page, errMoved
 		}
-		name := "comic-" + strconv.Itoa(take+1) + "-" + strconv.Itoa(serial+1) + "-" + strconv.Itoa(try+1)
-		out.File, out.Marked, err = keep(filepath.Join(m.Dir, id), name, picture.data, comic.Pet)
-		return out, err
+		page.State, page.Asset = StateReady, picture.asset
+		name := "comic-" + strconv.Itoa(take+1) + "-" + strconv.Itoa(page.Serial+1) + "-" + strconv.Itoa(page.Try+1)
+		page.File, page.Marked, err = keep(filepath.Join(m.Dir, id), name, picture.data, comic.Pet)
+		return page, err
 	}
 }
 
+// say is what the person reads about an error, or otherwise.
 func say(err error, otherwise string) string {
 	var refused refusedOrder
+	var account noAccount
 	switch {
-	case errors.Is(err, errNoAccount):
-		return sayNoAccount
-	case errors.As(err, &refused) && refused.code == "QUOTA_EXCEEDED":
+	case errors.As(err, &account):
+		return account.say
+	case errors.As(err, &refused) && refused.code == quotaExceeded:
 		return sayNoQuota
+	case errors.Is(err, errNotKept):
+		return sayNotKept
+	case errors.Is(err, ErrNoAgent):
+		return sayNoAgent
+	case errors.Is(err, ErrOff):
+		return sayOff
 	}
 	return otherwise
 }
 
+// forGood says whether Onlora will never take the order as it is.
+func forGood(err error) bool {
+	var refused refusedOrder
+	return errors.As(err, &refused) && refused.forGood()
+}
+
 // draw draws an ending's first picture.
-func (m *Manager) draw(ctx context.Context, id string, index int) {
+func (m *Manager) draw(run context.Context, id string, index int) {
 	comic, ok := m.read(id)
 	if !ok || index >= len(comic.Takes) {
 		return
 	}
 	take := comic.Takes[index]
-	try := 0
+	page := Page{State: StateDrawing}
 	if len(take.Pages) > 0 {
-		try = take.Pages[0].Try
+		page = take.Pages[0]
 	}
-	var out Page
 	// The script on disk is held to the gate again: this is the last look
 	// before it leaves.
 	err := error(errPrivate)
 	if hits := m.gate(comic.Private).Hits(take.Script.texts()...); len(hits) == 0 {
 		cast, things := take.Script.Cast, take.Script.Things
-		out, err = m.order(ctx, id, index, 0, toolDraw, map[string]any{"script": map[string]any{
+		page, err = m.order(run, id, index, page, toolDraw, map[string]any{"script": map[string]any{
 			"cat": comic.Pet, "cast": append([]string{}, cast...), "things": append([]string{}, things...), "panels": take.Script.Panels,
-		}}, func(next int) error {
+		}}, func(page Page) error {
 			return m.change(id, func(c *Comic) error {
-				c.Takes[index].Pages = []Page{{State: StateDrawing, Try: next}}
+				if run.Err() != nil {
+					return errMoved
+				}
+				c.Takes[index].Pages = []Page{page}
 				return nil
 			})
-		}, try)
+		})
 	}
-	m.settle(id, func(c *Comic) error {
+	m.settle(run, id, func(c *Comic) error {
 		t := &c.Takes[index]
 		if err != nil {
 			logger.Info("a comic was not drawn", applog.Err(err))
 			t.State, t.Say = StateBroke, say(err, sayNoDrawing)
+			if private := errors.Is(err, errPrivate); private || forGood(err) {
+				// It would be refused again, by the gate or by Onlora: trying
+				// again writes another script, which goes out under another id.
+				if t.Say, t.Script = sayRefused, (Script{}); private {
+					t.Say = sayPrivate
+				}
+				t.Pages = []Page{{State: StateDrawing, Try: page.Try + 1}}
+			}
 			return nil
 		}
-		out.Captions = t.Script.Captions()
-		t.State, t.Pages, t.Page = StateReady, []Page{out}, 0
+		page.Captions = t.Script.Captions()
+		t.State, t.Pages, t.Page = StateReady, []Page{page}, 0
 		return nil
 	})
 }
 
 // redo changes the words under one panel.
-func (m *Manager) redo(ctx context.Context, id string, index, page int) {
+func (m *Manager) redo(run context.Context, id string, index, at int) {
 	comic, ok := m.read(id)
-	if !ok || index >= len(comic.Takes) || page >= len(comic.Takes[index].Pages) {
+	if !ok || index >= len(comic.Takes) || at < 1 || at >= len(comic.Takes[index].Pages) {
 		return
 	}
-	take := comic.Takes[index]
-	change, before := take.Pages[page], take.Pages[take.Page]
+	change, before := comic.Takes[index].Pages[at], comic.Takes[index].Pages[at-1]
+	keepPage := func(page Page) error {
+		return m.change(id, func(c *Comic) error {
+			if run.Err() != nil || index >= len(c.Takes) || at >= len(c.Takes[index].Pages) {
+				return errMoved
+			}
+			c.Takes[index].Pages[at] = page
+			return nil
+		})
+	}
 	drop := func(note string) {
-		m.settle(id, func(c *Comic) error { c.Takes[index].dropChange(note); return nil })
+		m.settle(run, id, func(c *Comic) error { c.Takes[index].dropChange(note); return nil })
+	}
+	lose := func(note string) {
+		m.settle(run, id, func(c *Comic) error { c.Takes[index].loseChange(note); return nil })
 	}
 	if change.Line == "" {
-		thinking, cancel := context.WithTimeout(ctx, thinkTime)
-		line, err := m.line(thinking, before.Captions, change.Asked, comic.Private)
+		thinking, cancel := context.WithTimeout(run, thinkTime)
+		line, private, err := m.line(thinking, before.Captions, change.Asked, comic.Private)
 		cancel()
 		switch {
+		case run.Err() != nil:
+			return
 		case errors.Is(err, errPrivate):
 			drop(sayNoLine)
 			return
 		case err != nil:
 			logger.Info("a comic's change was not understood", applog.Err(err))
-			drop(sayLineLost)
+			lose(say(err, sayLineLost))
 			return
 		case !line.OK:
 			drop(sayNoChange)
 			return
 		}
-		change.Panel, change.Line = line.Panel, line.Caption
 		// Written down before it is ordered, so the same words go out again
-		// under the same id.
-		m.settle(id, func(c *Comic) error {
-			c.Takes[index].Pages[page].Panel, c.Takes[index].Pages[page].Line = line.Panel, line.Caption
-			return nil
-		})
+		// under the same id, held to the same list.
+		change.Panel, change.Line, change.Private = line.Panel, line.Caption, private
+		if err := keepPage(change); err != nil {
+			lose(say(err, sayLineLost))
+			return
+		}
 	}
-	if len(m.gate(comic.Private).Hits(change.Line)) > 0 {
+	if len(m.gate(comic.Private, change.Private).Hits(change.Line)) > 0 {
 		drop(sayNoLine)
 		return
 	}
-	out, err := m.order(ctx, id, index, change.Serial, toolLine, map[string]any{"comic": before.Asset, "panel": change.Panel, "caption": change.Line}, func(next int) error {
-		return m.change(id, func(c *Comic) error {
-			c.Takes[index].Pages[page].Try = next
-			return nil
-		})
-	}, change.Try)
+	out, err := m.order(run, id, index, change, toolLine, map[string]any{"comic": before.Asset, "panel": change.Panel, "caption": change.Line}, keepPage)
 	if err != nil {
-		logger.Info("a comic's line was not changed", applog.Err(err))
-		if m.ctx.Err() == nil {
-			drop(say(err, sayLineLost))
+		if run.Err() == nil {
+			logger.Info("a comic's line was not changed", applog.Err(err))
+		}
+		if forGood(err) {
+			drop(sayNotTaken)
+		} else {
+			lose(say(err, sayLineLost))
 		}
 		return
 	}
-	m.settle(id, func(c *Comic) error {
+	m.settle(run, id, func(c *Comic) error {
 		t := &c.Takes[index]
-		if page >= len(t.Pages) {
+		if at >= len(t.Pages) {
 			return errMoved
 		}
-		out.Asked, out.Panel, out.Line = change.Asked, change.Panel, change.Line
 		out.Captions = append([]string{}, before.Captions...)
 		out.Captions[change.Panel-1] = change.Line
-		t.Pages[page], t.Page, t.Note = out, page, ""
+		t.Pages[at], t.Page, t.Note = out, at, ""
 		return nil
 	})
 }
