@@ -214,7 +214,9 @@ type Server struct {
 	sendActionOverride           func(workerID, action string) error
 	killSessionOverride          func(workerID string) error
 	probeSessionOverride         func(workerID string) (watcher.SessionPresence, error)
-	getWorkerOverride            func(workerID string) *classifier.Worker
+	// promptSuggestionOverride stands in for watcher.PromptSuggestion in tests.
+	promptSuggestionOverride func(string) string
+	getWorkerOverride        func(workerID string) *classifier.Worker
 	// modelSetBudget replaces sessionModelSetBudget (tests: the refusal without its 16 s).
 	modelSetBudget time.Duration
 	// skillsMutationExecuteOverride / pluginMutationExecuteOverride replace the
@@ -580,6 +582,9 @@ type clientMessage struct {
 	// Chat's live text: partial reply rows, stream_key and the body_from /
 	// body_append short form of a delta's bodies.
 	LiveText bool `json:"live_text,omitempty"`
+	// PromptSuggestion asks a conversation subscription for the next prompt
+	// Claude suggests (prompt_suggestion.go).
+	PromptSuggestion bool `json:"prompt_suggestion,omitempty"`
 	// ResumeGeneration and ResumeRevision, on codex_conversation_subscribe,
 	// are the generation of the subscription this device had on its last
 	// socket and the revision it holds: the daemon goes on from there when it
@@ -1726,6 +1731,8 @@ func (s *Server) handleSessionLifecycleMessage(conn *websocket.Conn, raw clientM
 			Cwd:     raw.Cwd,
 			Command: command,
 			Name:    raw.Name,
+			// The person's own Session: its Chat shows Claude's next-prompt suggestion.
+			PromptSuggestion: true,
 		}, connectionID, raw.ModelID)
 		if err != nil && (!persist.Applied || strings.TrimSpace(workerID) == "") {
 			code := "create_session_failed"
@@ -2602,8 +2609,10 @@ func (s *Server) runCodexConversationSubscription(
 
 	ticker := time.NewTicker(codexConversationSubscriptionInterval)
 	defer ticker.Stop()
+	var suggestion promptSuggestionFollower
 	for {
 		s.publishCodexConversationSubscription(ctx, conn, raw, subscriptionID, generation, reader, &previous)
+		s.publishPromptSuggestion(conn, raw, subscriptionID, generation, previous, &suggestion, time.Now())
 		select {
 		case <-ctx.Done():
 			return

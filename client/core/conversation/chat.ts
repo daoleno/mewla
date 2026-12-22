@@ -162,6 +162,7 @@ export class Chat {
         this.dispatch({ type: "resumed", payload, generation });
         this.applied(payload.revision, payload.generation, generation);
       },
+      onSuggestion: (suggestion) => this.dispatch({ type: "suggestion", suggestion, generation }),
       onError: (error) => this.dispatch({ type: "stream_error", error: interfaceConversationStreamErrorMessage(error), generation }),
     }, { firstEvents: this.opensAtItsEnd() ? FIRST_EVENTS : undefined, resume });
   }

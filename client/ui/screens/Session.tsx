@@ -12,6 +12,7 @@ import { AppSheet } from "../shell/AppSheet";
 import { NavPage, PageStack } from "../shell/NavPage";
 import { Chat } from "../../core/conversation/chat";
 import { chatCacheKey, Draft } from "../../core/conversation/draft";
+import { offeredSuggestion } from "../../core/conversation/suggestion";
 import { createChatTimeline, isWorkingRow } from "../../core/conversation/timeline";
 import { workingLineShown, workingSince } from "../../core/sessions/activity";
 import { rewindMessage, stopTurn } from "../../core/conversation/turn";
@@ -900,6 +901,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
               <If when={!readOnly() && !(lentEnded() && items().length === 0)}><Composer text={text} placeholder={placeholder} autoFocus={hint.focusComposer} canSend={() => !uploading()} attached={() => uploads.ready().length > 0} onSend={sendComposer}
                 running={() => activity()?.status === "running"} stopping={() => stoppingFor() === activity()?.id} canStop={() => connection() === "connected"}
                 onStop={() => void stop()} active={() => props.active() && mode() === "chat"} onRecall={recall}
+                suggestion={() => offeredSuggestion(thread(), requestsHere().length > 0)}
                 onFiles={attachDropped}
                 attach={attach}
                 beside={{

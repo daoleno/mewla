@@ -22,6 +22,8 @@ export interface FakeDaemonState {
   missing_agents?: Record<string, { agent: string; install?: string }>;
   /** Each Session's transcript (by worker id), as `codex_conversation_subscribe` answers it. */
   conversations?: Record<string, Record<string, unknown>[] | { source?: string; available?: boolean; reason?: string; events: Record<string, unknown>[] }>;
+  /** The next prompt Claude suggests in each Session's input box (by worker id), told to a chat that asks (`prompt_suggestion`). */
+  suggestions?: Record<string, string>;
   /** A DSH Session's pending requests (`dsh_interaction`). */
   dsh?: { epoch: string; items: Record<string, unknown>[] };
   /** Brain's Works no longer current (closed): `brain_work_detail` and `brain_session_works` find them, the snapshot does not list them. */
@@ -148,7 +150,7 @@ export class FakeDaemon {
   }
 
   /** Who follows which conversation: deltas and re-sent snapshots go to them under their subscription's id. */
-  private subscriptions: { socket: FakeSocket; worker: string; requestId: string }[] = [];
+  private subscriptions: { socket: FakeSocket; worker: string; requestId: string; suggests?: boolean }[] = [];
   private revisions = new Map<string, number>();
 
   private revisionOf(worker: string): number {
@@ -188,6 +190,12 @@ export class FakeDaemon {
         upserts: update.upserts ?? [], deletes: update.deletes ?? [], ...(update.activity !== undefined ? { activity: update.activity } : {}),
       });
     }
+  }
+
+  /** Claude suggests another prompt ("" none): the chats that asked are told. */
+  suggest(worker: string, suggestion: string): void {
+    this.state.suggestions = { ...this.state.suggestions, [worker]: suggestion };
+    for (const s of this.subscriptions.filter((s) => s.worker === worker && s.suggests)) this.to(s.socket, { type: "codex_conversation_suggestion", request_id: s.requestId, worker_id: worker, suggestion });
   }
 
   /** Every connection drops and the app connects again (a network change): the daemon forgets the subscriptions. */
@@ -400,7 +408,10 @@ export class FakeDaemon {
         // A Brain thread of its own is `<worker>#<scope>` (`brain-host#brain-thread:t-old`); else the worker's.
         const scoped = `${String(frame.worker_id)}#${String(frame.conversation_scope_key ?? "")}`;
         const worker = this.state.conversations?.[scoped] ? scoped : String(frame.worker_id);
-        this.subscriptions = [...this.subscriptions.filter((s) => s.socket !== socket || s.worker !== worker), { socket, worker, requestId: String(frame.request_id) }];
+        this.subscriptions = [...this.subscriptions.filter((s) => s.socket !== socket || s.worker !== worker), { socket, worker, requestId: String(frame.request_id), suggests: Boolean(frame.prompt_suggestion) }];
+        // As the daemon does, after the conversation.
+        const suggestion = frame.prompt_suggestion ? this.state.suggestions?.[worker] : undefined;
+        if (suggestion) setTimeout(() => this.to(socket, { type: "codex_conversation_suggestion", request_id: frame.request_id, worker_id: worker, suggestion }), 0);
         // first_events: the newest that many first, then the older ones as the next revisions, 40 a page and the
         // newest page first (the daemon's split, codexConversationOlderPages).
         const conversation = this.conversationOf(worker);

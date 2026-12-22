@@ -3896,6 +3896,8 @@ func (s *Service) ensureHostContinuity(executor work.WorkerExecutor, automatic b
 		Hidden:      true,
 		ProgressEnv: true,
 		Env:         sessionEnv,
+		// Brain's Chat shows Claude's next-prompt suggestion.
+		PromptSuggestion: true,
 	})
 	if err != nil {
 		if provisionalID != "" && routes != nil {

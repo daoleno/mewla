@@ -102,6 +102,11 @@ export const composerEdits = new WeakMap<ComposerText, { open: () => boolean; ca
  * field. ↑ in the empty field edits the last message (`onRecall`) and Escape
  * leaves that edit, on every platform with a hardware keyboard.
  *
+ * The next prompt the agent suggests (`suggestion`) is the empty field's
+ * placeholder. Tab puts it in the field; on a phone or a tablet a tap does.
+ * Nothing is sent, and Send stays off until the field holds it. A long press
+ * there puts it aside instead, so the field's own Paste is reachable.
+ *
  * "+" (`attach`) puts something from the device into the message: on a phone or a tablet a sheet of Photos, Camera
  * (when the host can take one) and Files, the keyboard going down for it and the field's focus coming back after;
  * on a desktop or in a browser the file dialog at once. A picture or file pasted into the field becomes a chip
@@ -136,6 +141,8 @@ export function Composer(props: {
   beside?: { shown: () => boolean; render: () => unknown };
   /** A list is open over the field (the `@` agents): Return waits for a pick instead of sending. */
   pickerOpen?: () => boolean;
+  /** The next prompt the agent suggests, "" for none; offered only while the field is empty and no turn runs. */
+  suggestion?: () => string;
   /** ↑ in the empty field: put the last message in it to edit. */
   onRecall?: () => void;
   /** Nothing can be sent now (Brain's chat is not available, did not load, can't start). */
@@ -220,6 +227,25 @@ export function Composer(props: {
     }, { when: "always" });
   });
   const empty = () => !value().trim() && !props.attached?.();
+  // The suggestion is offered only to a field with nothing in it at all: the first thing typed takes it away.
+  // A long press put this one aside: it covers the field, whose Paste menu is under it.
+  const setAside = signal("");
+  effect(() => { if (!props.suggestion?.()) setAside.set(""); });
+  const suggested = () => {
+    if (value() || props.attached?.() || disabled() || props.running() || edit?.open()) return "";
+    const suggestion = props.suggestion?.() ?? "";
+    return suggestion === setAside() ? "" : suggestion;
+  };
+  const takeSuggestion = () => {
+    const suggestion = untracked(suggested);
+    if (!suggestion) return;
+    props.text.set(suggestion);
+    input?.focus();
+  };
+  effect(() => {
+    if (!focused() || !suggested()) return;
+    keymap.bind("tab", takeSuggestion, { when: "always" });
+  });
   // While a turn runs, an empty composer's button is Stop (SPEC §1.4); with text or chips it sends.
   const stops = () => props.running() && !value().trim() && !props.attached?.();
   const size = composerSize();
@@ -300,7 +326,7 @@ export function Composer(props: {
         <If when={stopRing()} else={<View class="size-3 rounded-sm bg-foreground" />}><Spinner size={RING.button} tone="soft" label="Stopping" /></If>
       </SendButton></If>
   );
-  const placeholder = () => (disabled() && props.disabledReason ? props.disabledReason() : typeof props.placeholder === "function" ? props.placeholder() : props.placeholder);
+  const placeholder = () => (disabled() && props.disabledReason ? props.disabledReason() : suggested() || (typeof props.placeholder === "function" ? props.placeholder() : props.placeholder));
   return (
     // The dock (soft-final SPEC §11 Composer): on the canvas, 8 above and 12 at the sides, no rule above it.
     <View testID="composer-dock" class={`bg-background ${size.dock}`}
@@ -317,37 +343,44 @@ export function Composer(props: {
       <View testID="composer-field" class={`bg-card ${size.field} ${disabled() ? "opacity-40" : ""}`}>
         <View class="flex-row items-end">
           <If when={!expanded()}>{leading() as never}</If>
-          <Input testID="composer" multiline value={value()} autoFocus={props.autoFocus} ref={(ref) => (input = ref)}
-          placeholder={placeholder()}
-          disabled={disabled()}
-          class={`min-w-0 flex-1 bg-transparent ${size.input} text-foreground placeholder:text-faint`}
-          style={expanded() ? { paddingLeft: 12, paddingBottom: size.openGap, minHeight: size.openInput } : undefined}
-          submitBehavior={desktop ? "submit" : undefined} onSubmit={returned}
-          onFocus={() => focused.set(true)} onBlur={() => focused.set(false)}
-          onContentSizeChange={({ size: content }) => measured(content.height)}
-          onPaste={props.onFiles ? ({ text, html, files, uris }) => {
-            // Counts only (never what was pasted): the Mac's image input run reads them (macos-image-input.yml).
-            console.log(`composer: pasted text ${text.length} html ${html.length} files ${files.length} uris ${uris.length}`);
-            // A browser cannot read a file manager's paths: there the copied file's own bytes (`files`) are what to attach.
-            const paths = platform.os === "web" ? [] : uris;
-            const attaches = pasteAttaches({ text, html, files: files.length, uris: paths });
-            if (disabled() || (!attaches.files && !attaches.uris)) return;
-            // With Finder's files named, `files` are their contents (the Mac): `attachIncoming` sorts them from icons.
-            props.onFiles?.({ files: attaches.files || attaches.uris ? files : [], uris: attaches.uris ? paths : [] });
-            // A file copied in Finder carries its name as text, which the field inserts itself: it goes back out.
-            if (attaches.uris && text) {
-              if (!(Date.now() - lastChange.at < 500 && takeOut(lastChange.before, lastChange.after, text))) nameToTakeOut = { text, until: Date.now() + 1000 };
-            }
-          } : undefined}
-          onChange={({ value: next }) => {
-            const before = untracked(value);
-            const name = nameToTakeOut && Date.now() < nameToTakeOut.until ? nameToTakeOut.text : "";
-            nameToTakeOut = null;
-            lastChange = { before, after: next, at: Date.now() };
-            typed = next;
-            props.text.set(next);
-            if (name) takeOut(before, next, name);
-          }} />
+          <View class="min-w-0 flex-1">
+            <Input testID="composer" multiline value={value()} autoFocus={props.autoFocus} ref={(ref) => (input = ref)}
+            placeholder={placeholder()}
+            disabled={disabled()}
+            class={`bg-transparent ${size.input} text-foreground placeholder:text-faint`}
+            style={expanded() ? { paddingLeft: 12, paddingBottom: size.openGap, minHeight: size.openInput } : undefined}
+            submitBehavior={desktop ? "submit" : undefined} onSubmit={returned}
+            onFocus={() => focused.set(true)} onBlur={() => focused.set(false)}
+            onContentSizeChange={({ size: content }) => measured(content.height)}
+            onPaste={props.onFiles ? ({ text, html, files, uris }) => {
+              // Counts only (never what was pasted): the Mac's image input run reads them (macos-image-input.yml).
+              console.log(`composer: pasted text ${text.length} html ${html.length} files ${files.length} uris ${uris.length}`);
+              // A browser cannot read a file manager's paths: there the copied file's own bytes (`files`) are what to attach.
+              const paths = platform.os === "web" ? [] : uris;
+              const attaches = pasteAttaches({ text, html, files: files.length, uris: paths });
+              if (disabled() || (!attaches.files && !attaches.uris)) return;
+              // With Finder's files named, `files` are their contents (the Mac): `attachIncoming` sorts them from icons.
+              props.onFiles?.({ files: attaches.files || attaches.uris ? files : [], uris: attaches.uris ? paths : [] });
+              // A file copied in Finder carries its name as text, which the field inserts itself: it goes back out.
+              if (attaches.uris && text) {
+                if (!(Date.now() - lastChange.at < 500 && takeOut(lastChange.before, lastChange.after, text))) nameToTakeOut = { text, until: Date.now() + 1000 };
+              }
+            } : undefined}
+            onChange={({ value: next }) => {
+              const before = untracked(value);
+              const name = nameToTakeOut && Date.now() < nameToTakeOut.until ? nameToTakeOut.text : "";
+              nameToTakeOut = null;
+              lastChange = { before, after: next, at: Date.now() };
+              typed = next;
+              props.text.set(next);
+              if (name) takeOut(before, next, name);
+            }} />
+            {/* A tap on the empty field takes what it offers; on a desktop a click places the caret and Tab takes it. */}
+            <If when={!desktop && suggested()}><View testID="composer-suggestion" role="button" accessibilityLabel={`Use suggestion: ${suggested()}`} onPress={takeSuggestion} onLongPress={() => {
+              setAside.set(untracked(suggested));
+              input?.focus();
+            }} class="absolute inset-0" /></If>
+          </View>
           <If when={!expanded()}>{sendOrStop()}</If>
         </View>
         <If when={expanded()}><View testID="composer-tools" class="flex-row items-center">

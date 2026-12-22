@@ -46,6 +46,8 @@ if (newAppParam) newAppLink.set(newAppParam);
 host.on<Record<string, unknown>>("app.daemonPush", (frame) => daemon.push(frame as { type: string }));
 // `app.host.send("app.conversation", { worker, upserts?, deletes?, activity?, snapshot? })`: a conversation's news to its followers.
 host.on<{ worker: string; upserts?: Record<string, unknown>[]; deletes?: string[]; activity?: Record<string, unknown> | null; snapshot?: boolean }>("app.conversation", (update) => daemon.conversation(update));
+// `app.host.send("app.suggest", { worker, suggestion })`: the prompt Claude suggests in that Session now.
+host.on<{ worker: string; suggestion: string }>("app.suggest", ({ worker, suggestion }) => daemon.suggest(worker, suggestion));
 // `app.host.send("app.daemonDrop")`: every connection drops; the app connects again.
 host.on("app.daemonDrop", () => daemon.drop());
 // `app.host.send("app.daemonPlan", { type, steps, at? })`: the next requests of that type answer late or fail (FakeDaemon

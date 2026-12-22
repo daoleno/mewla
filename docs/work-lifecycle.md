@@ -188,10 +188,12 @@ report sets it running or settles it. A screen capture cannot tell a dim hint in
 composer from typed text, so a turn end that Claude's `Stop` hook reported
 counts as stopped whatever the composer shows.
 
-Agent Sessions Mewla starts have Claude Code's next-prompt suggestion off
-([executors](executors.md)). A Claude you type into a Shell, and a Session
-started by an earlier version, may still show one, or the dimmed `Try "…"` of a
-new conversation, so an empty composer is still read with that placeholder in it.
+Delegated Workers have Claude Code's next-prompt suggestion off
+([executors](executors.md)). Brain, a Session you start, a Claude you type into a
+Shell, or a Session started by an earlier version may show one, or the dimmed
+`Try "…"` of a new conversation. Nobody typed either: the daemon takes a
+suggestion out of every plain read of the screen, so readiness, `/model` and a
+rewind read an empty composer.
 
 A delegated prompt is admitted either by the Worker's own first report or by
 the provider admission that carried its exact bytes. Claude receives Mewla's

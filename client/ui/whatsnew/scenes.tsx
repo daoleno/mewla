@@ -1555,6 +1555,30 @@ function LiveReply() {
   );
 }
 
+/** A reply, then the composer offering the next prompt in grey: pressed, it is the field's text and Send lights. */
+function SuggestedNext() {
+  const grey = loop([{ offset: 0, opacity: 0 }, { offset: 0.18, opacity: 0 }, { offset: 0.26, opacity: 1 }, { offset: 0.56, opacity: 1 }, { offset: 0.58, opacity: 0 }, { offset: 1, opacity: 0 }]);
+  const filled = loop([{ offset: 0, opacity: 0 }, { offset: 0.56, opacity: 0 }, { offset: 0.6, opacity: 1 }, { offset: 0.92, opacity: 1 }, { offset: 1, opacity: 0 }]);
+  return (
+    <View class="w-[256px] gap-2">
+      <Card class="px-3 py-3" style={loop(appear(0.02, 6))}>
+        <Text class="text-[12px] text-foreground">The readme is in.</Text>
+      </Card>
+      <Card class="flex-row items-center gap-2 rounded-full py-1.5 pl-3 pr-1.5">
+        <View class="relative min-w-0 flex-1">
+          <Text class="text-[12px] text-faint" style={grey}>Now add a license</Text>
+          <View class="absolute inset-0" style={filled}><Text class="text-[12px] text-foreground">Now add a license</Text></View>
+          <Press at={0.48} style={{ left: 40, top: -5 }} />
+        </View>
+        <View class="size-[22px] items-center justify-center rounded-full bg-background">
+          <Icon name="arrow-up" size={12} tone="faint" />
+          <View class="absolute inset-0 items-center justify-center rounded-full bg-primary" style={filled}><Icon name="arrow-up" size={12} tone="canvas" /></View>
+        </View>
+      </Card>
+    </View>
+  );
+}
+
 /**
  * Brain's menu › Model on a Codex Brain (rows as `BRAIN_MENU_LABELS` draws them): the Model row shows its model and
  * effort (GPT-6.3-Astra starts on Low); pressed, its Effort list, where High is picked, and the row says High (the next
@@ -1884,6 +1908,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "live-widget": LiveWidget,
   "friends-auto": FriendsAuto,
   "live-reply": LiveReply,
+  "suggested-next": SuggestedNext,
   "model-effort": ModelEffort,
   "work-parts": WorkParts,
   "stats-where": StatsWhere,

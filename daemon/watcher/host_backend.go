@@ -411,6 +411,7 @@ func (b *hostBackend) captureState(id string) (string, bool, int) {
 	if err != nil || !present {
 		return "", false, -1
 	}
+	capture.Text = b.withoutGhost(id, capture.Text)
 	// A program ended by a signal (kill -9, the OOM killer) has ended as
 	// surely as one that exited: the host reports 128+signal as its code.
 	deadStatus := -1
@@ -422,12 +423,28 @@ func (b *hostBackend) captureState(id string) (string, bool, int) {
 
 func (b *hostBackend) captureRecent(id string) (string, error) {
 	capture, err := b.capture(sessionhost.CaptureParams{ID: id, Scope: sessionhost.ScopeRecent, History: 200, Trim: true})
-	return capture.Text, err
+	return b.withoutGhost(id, capture.Text), err
 }
 
 func (b *hostBackend) captureVisible(id string, styled bool) (string, error) {
 	capture, err := b.capture(sessionhost.CaptureParams{ID: id, Scope: sessionhost.ScopeScreen, Trim: true, Styled: styled})
-	return capture.Text, err
+	if styled {
+		return capture.Text, err
+	}
+	return b.withoutGhost(id, capture.Text), err
+}
+
+// withoutGhost takes Claude's next-prompt suggestion out of a plain capture's
+// input box. Only an input box that shows text costs a second, styled read.
+func (b *hostBackend) withoutGhost(id, plain string) string {
+	if !claudeInputHoldsText(plain) {
+		return plain
+	}
+	styled, err := b.capture(sessionhost.CaptureParams{ID: id, Scope: sessionhost.ScopeScreen, Trim: true, Styled: true})
+	if err != nil {
+		return plain
+	}
+	return withoutClaudeGhost(plain, styled.Text)
 }
 
 // captureDialog is the whole history with wrapped lines joined and trailing

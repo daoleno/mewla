@@ -1,0 +1,21 @@
+{
+  "version": "0.5.1",
+  "date": "2026-12-22",
+  "highlights": [
+    {
+      "id": "0.5.1-suggested-next",
+      "title": "Your next message, suggested",
+      "line": "Claude suggests what to ask next, in grey. Tap it or press Tab, then send.",
+      "media": {
+        "scene": "suggested-next"
+      },
+      "try": {
+        "kind": "open",
+        "target": "brain"
+      }
+    }
+  ],
+  "fixes": [
+    "A number tile inside a card panel now lines up with the rest of the card."
+  ]
+}

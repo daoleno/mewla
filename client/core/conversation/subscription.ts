@@ -24,6 +24,8 @@ export interface ConversationHandlers {
   onDelta(payload: CodexConversationDeltaPayload): void;
   onSyncStatus(payload: CodexConversationSyncStatusPayload): void;
   onResumed?(payload: CodexConversationResumedPayload): void;
+  /** The next prompt Claude suggests, "" once it suggests none. Only a subscriber that takes it asks the computer for it. */
+  onSuggestion?(suggestion: string): void;
   onError(error: Error): void;
 }
 
@@ -71,6 +73,7 @@ export function subscribeConversation(
     transport.on("codex_conversation_delta", (frame) => mine(frame) && handlers.onDelta(deltaPayload(frame))),
     transport.on("codex_conversation_sync_status", (frame) => mine(frame) && handlers.onSyncStatus(syncStatusPayload(frame))),
     transport.on("codex_conversation_resumed", (frame) => mine(frame) && handlers.onResumed?.(resumedPayload(frame))),
+    transport.on("codex_conversation_suggestion", (frame) => mine(frame) && handlers.onSuggestion?.(text(frame.suggestion) ?? "")),
     transport.on("error", (frame) => mine(frame) && handlers.onError(new Error(String(frame.message ?? "")))),
   ];
   const stop = () => stops.splice(0).forEach((off) => off());
@@ -88,6 +91,7 @@ export function subscribeConversation(
       conversation_scope_key: target.conversationScopeKey,
       // Takes partial reply rows, stream_key and short-form bodies (Brain Chat's live text).
       live_text: true,
+      prompt_suggestion: handlers.onSuggestion ? true : undefined,
       first_events: options.firstEvents,
       resume_generation: options.resume?.generation,
       resume_revision: options.resume?.revision,

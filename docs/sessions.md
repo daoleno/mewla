@@ -149,6 +149,20 @@ terminal it would land in the prompt and answer it. It shows **Not sent**,
 says to answer the open question first, and **Try again** sends it once you
 have.
 
+### Suggested next prompt
+
+After a reply, Claude Code guesses what you might ask next. Brain's Chat and the
+Chat of a Claude Session you started show it as grey text in the empty composer.
+On a phone or tablet, tap it to put it in the field; on the Mac or in a browser,
+press Tab. Nothing is sent until you press Send, and typing anything hides it.
+On a phone, a long press puts it aside so you can paste into the field.
+It is not shown while a reply is coming or while a request waits for your answer.
+
+It is Claude Code's own suggestion, read from its input box: Mewla asks no model
+of its own for it. A Brain or a Session already running when you update takes it
+from its next start. Claude suggests nothing in the first turns of a
+conversation.
+
 ### Copy and edit a message
 
 Hold a word in a message to select it, drag the handles and pick **Copy**,

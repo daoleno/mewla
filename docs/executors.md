@@ -245,11 +245,13 @@ ones). A subscription sign-in is left alone. To choose yourself, set
 `CLAUDE_CODE_PROMPT_CACHE_TTL` in the executor command; Mewla never overrides
 it.
 
-**Prompt suggestions.** Claude Code's next-prompt suggestion is off in every
-agent Session Mewla starts (`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false`): it
-sends the whole context again after each turn, and Mewla shows it nowhere.
-Setting the variable to `true` in the executor command, or in the `env` block of
-a Claude Code settings file, turns it back on.
+**Prompt suggestions.** Claude Code's next-prompt suggestion is on where you
+talk to Claude in [Chat](sessions.md#suggested-next-prompt): Brain, and the
+Sessions you start (`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true`). It is one more
+request with the whole context after each turn, so delegated Workers and every
+other agent Session Mewla starts have it off (`false`): nobody types to them. A
+value in the executor command, or in the `env` block of a Claude Code settings
+file, outranks Mewla's; `promptSuggestionEnabled` in the settings does not.
 
 **Images and web search in Codex.** Codex's `image_gen` and `web.run` go to the
 selected Codex connection, once and without retry, so it must serve them.

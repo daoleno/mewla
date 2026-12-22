@@ -22,6 +22,7 @@ import { chatTextLinks } from "../chat/LinkedText";
 import { chatImage } from "../chat/assets";
 import { stopTurn } from "../../core/conversation/turn";
 import { brainAgentInstalls, brainHostOpenButNotReady, brainSurface, isBrainThreadCacheKey, newBrainChat } from "../../core/brain";
+import { offeredSuggestion } from "../../core/conversation/suggestion";
 import { createChatTimeline } from "../../core/conversation/timeline";
 import type { BrainWorkResultEvent } from "../../core/timeline/brainWorkEvent";
 import type { BrainCurrentWork } from "../../core/timeline/types";
@@ -604,6 +605,7 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
         onSend={(value) => (untracked(editor.edit) ? (void editor.send(value), false) : sendWithGlance(value))}
         running={() => activity()?.status === "running"} stopping={() => stoppingFor() === activity()?.id} canStop={() => connection() === "connected"} onStop={() => void stop()}
         active={() => homeShown() && !trayOpen() && !catOpen()} pickerOpen={tools.pickerOpen}
+        suggestion={() => (routedBrainThread() ? "" : offeredSuggestion(brainThread(), requestsHere().length > 0))}
         onFiles={attach}
         attach={tools.attach}
         onRecall={() => {

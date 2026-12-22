@@ -4459,7 +4459,11 @@ type CreateSessionOptions struct {
 	Detached      bool
 	Hidden        bool
 	Env           map[string]string
-	ProgressEnv   bool
+	// PromptSuggestion turns Claude Code's next-prompt suggestion on: only for
+	// a Session the person talks to in Chat (Brain's Host, one they open), never
+	// a delegated one, whatever this says.
+	PromptSuggestion bool
+	ProgressEnv      bool
 	// PrepareWorkspace applies the provider adapter before starting a delegated process.
 	PrepareWorkspace func(command, cwd string, env map[string]string) (string, error)
 	Delegated        bool
@@ -4601,7 +4605,7 @@ func (w *Watcher) prepareSessionCreate(preferredTarget string, opts CreateSessio
 	opts.Env = withClaudePromptCache(opts.Command, cwd, opts.Env)
 	// A Shell the person opens stays theirs, a claude typed there included.
 	if agent {
-		opts.Env = withoutClaudePromptSuggestion(opts.Env)
+		opts.Env = withClaudePromptSuggestion(opts.Env, opts.PromptSuggestion && !opts.Delegated)
 	}
 	// The tools go on the command first: the adapter may wrap it in shell
 	// (Codex's own app-server), which tool injection cannot parse.

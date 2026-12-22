@@ -301,3 +301,30 @@ func TestHostInventoryNeverReadsACrashAsTheEnd(t *testing.T) {
 		t.Fatalf("resolveAbsence in a process that never saw a host = %v, %v", gone, err)
 	}
 }
+
+// Claude's suggestion through the real terminal: read off the styled screen,
+// and not there on any plain one.
+func TestHostClaudePromptSuggestion(t *testing.T) {
+	w := hostWatcher(t, startInProcessHost(t))
+	dir := t.TempDir()
+	// The bytes Claude Code 2.1.355 draws its input box with.
+	box := "\x1b[38;2;136;136;136m────────────────────────\x1b[39m\r\n" +
+		"❯\u00a0\x1b[7mr\x1b[0;2mun the tests again\x1b[0m\r\n" +
+		"\x1b[38;2;136;136;136m────────────────────────\x1b[39m\r\n"
+	if err := os.WriteFile(filepath.Join(dir, "box"), []byte(box), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := createHostSession(t, w, backendCreateSpec{name: "claude", cwd: dir, command: "cat box; sleep 600"})
+	waitUntil(t, 20*time.Second, "the suggestion", func() bool {
+		return w.PromptSuggestion(id) == "run the tests again"
+	})
+	for name, read := range map[string]func() string{
+		"state":  func() string { screen, _, _ := w.sessions().captureState(id); return screen },
+		"recent": func() string { screen, _ := w.sessions().captureRecent(id); return screen },
+		"screen": func() string { screen, _ := w.sessions().captureVisible(id, false); return screen },
+	} {
+		if screen := read(); !strings.Contains(screen, "❯") || strings.Contains(screen, "tests again") {
+			t.Fatalf("%s capture = %q", name, screen)
+		}
+	}
+}

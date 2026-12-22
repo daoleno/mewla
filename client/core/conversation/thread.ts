@@ -150,6 +150,8 @@ export type InterfaceChatThreadState = {
   streamCursor: ConversationStreamCursor;
   awaitingSnapshot: boolean;
   resyncToken: number;
+  /** The next prompt Claude suggests in its input box, "" when none (`suggestion.ts` says when to offer it). */
+  suggestion: string;
 };
 
 export type InterfaceChatThreadAction =
@@ -167,6 +169,7 @@ export type InterfaceChatThreadAction =
       generation: number;
     }
   | { type: "stream_error"; error: string; generation: number }
+  | { type: "suggestion"; suggestion: string; generation: number }
   | {
       type: "resumed";
       payload: CodexConversationResumedPayload;
@@ -252,6 +255,7 @@ export function initialInterfaceChatThreadState(
     streamCursor: EMPTY_CONVERSATION_STREAM_CURSOR,
     awaitingSnapshot: false,
     resyncToken: 0,
+    suggestion: "",
   };
 }
 
@@ -271,6 +275,7 @@ export function interfaceChatThreadReducer(
         ...state,
         loading: !state.conversation?.events.length,
         error: null,
+        suggestion: "",
         awaitingSnapshot: true,
         streamCursor: {
           conversationId: conversationIdentity(state.conversation),
@@ -290,6 +295,10 @@ export function interfaceChatThreadReducer(
         action.delta,
         action.generation,
       );
+    case "suggestion":
+      return action.generation !== state.streamCursor.generation || action.suggestion === state.suggestion
+        ? state
+        : { ...state, suggestion: action.suggestion };
     case "sync_status":
       return applyCodexConversationSyncStatus(
         state,
@@ -347,6 +356,8 @@ export function interfaceChatThreadReducer(
       };
       return reconcileLocalPendingMessages({
         ...state,
+        // What was suggested is answered by this message.
+        suggestion: "",
         pendingUserMessages: [...state.pendingUserMessages, message],
         turnFocusAnchorAliases:
           state.turnFocusAnchorAliases.size === 0
