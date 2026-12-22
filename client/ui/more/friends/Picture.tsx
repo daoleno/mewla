@@ -93,9 +93,9 @@ export function FriendsPicture(props: { src: string; preview?: string; label?: s
       <If when={under()}><View testID={state() === "loading" ? "friends-picture-loading" : undefined} class="absolute inset-0 bg-ph">
         <If when={props.preview}>{(preview) => <Image src={preview()} class="absolute inset-0" style={{ objectFit: "cover" }} fadeDuration={0} accessibilityElementsHidden />}</If>
       </View></If>
-      <If when={state() !== "failed"} else={props.poster ? null : <Button testID="friends-picture-retry" accessibilityLabel={`Load ${props.label ?? "the picture"} again`} onPress={again} class="absolute inset-0 items-center justify-center p-0 active:opacity-70">
+      <If when={state() !== "failed"} else={<If when={!props.poster}><Button testID="friends-picture-retry" accessibilityLabel={`Load ${props.label ?? "the picture"} again`} onPress={again} class="absolute inset-0 items-center justify-center p-0 active:opacity-70">
           <View class="size-11 items-center justify-center rounded-full bg-primary/70"><Icon name="refresh" size={22} tone="canvas" /></View>
-        </Button>}>{((n) => untracked(() => picture(n)))(attempt())}</If>
+        </Button></If>}>{((n) => untracked(() => picture(n)))(attempt())}</If>
       <SlowLine on={slow()} testID="friends-picture-slow" />
     </View>
   );
