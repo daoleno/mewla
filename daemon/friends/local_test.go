@@ -3,6 +3,7 @@ package friends_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,9 @@ type fixture struct {
 	local  *friends.Local
 	client *friends.Client
 	other  *friends.Client // a second person, to look at the feed from outside
+	// uploads counts media uploads, and onUpload runs during each.
+	uploads  int
+	onUpload func()
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -51,12 +55,22 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(service.Handler())
+	f := &fixture{media: mediaStore}
+	handler := service.Handler()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && strings.HasSuffix(r.URL.Path, "/media") {
+			if f.uploads++; f.onUpload != nil {
+				f.onUpload()
+			}
+		}
+		handler.ServeHTTP(w, r)
+	}))
 	t.Cleanup(server.Close)
 	mediaStore.PublicURL = server.URL + friends.MountPrefix
 	client := &friends.Client{BaseURL: server.URL + friends.MountPrefix, Auth: manager}
 	local := &friends.Local{StateDir: stateDir, Auth: manager, NewClient: func() (*friends.Client, error) { return client, nil }}
-	return &fixture{media: mediaStore, local: local, client: client}
+	f.local, f.client = local, client
+	return f
 }
 
 func TestEnableSubmitPostTurnOffOnAndDelete(t *testing.T) {

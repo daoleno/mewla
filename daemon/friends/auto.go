@@ -1,6 +1,7 @@
 package friends
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -98,6 +99,8 @@ type autoWaiting struct {
 	Dir      string      `json:"dir,omitempty"`
 	// Cleared is what the checks cleared, and all that may go out unread.
 	Cleared *Cleared `json:"cleared,omitempty"`
+	// Tried: it was sent once and no answer came, so it may be out already.
+	Tried bool `json:"tried,omitempty"`
 }
 
 // entry is the log line of a waiting post, its outcome still to come.
@@ -156,7 +159,11 @@ func (s *Store) changeAuto(change func(*autoLedger)) (autoLedger, error) {
 	if err != nil {
 		return ledger, err
 	}
+	before, _ := json.Marshal(ledger)
 	change(&ledger)
+	if after, _ := json.Marshal(ledger); bytes.Equal(before, after) {
+		return ledger, nil
+	}
 	return ledger, s.saveAuto(ledger)
 }
 
@@ -365,6 +372,9 @@ func (a *Auto) keepDraft(ctx context.Context, store *Store, entry AutoEntry, pla
 	return entry
 }
 
+// errTurnedOff: Friends was turned off while a post was on its way.
+var errTurnedOff = errors.New("Friends was turned off")
+
 // sameRun says whether Friends is still on and has been since state was read:
 // what was made before it was turned off, even for a moment, is not posted.
 func sameRun(store *Store, state State) bool {
@@ -388,6 +398,13 @@ func (a *Auto) postWaiting(ctx context.Context, store *Store, state State, clien
 		return fmt.Errorf("the service could not be reached: %w", err)
 	}
 	asDraft := func(waiting autoWaiting, why string) error {
+		if waiting.Tried {
+			// A draft of it could go out a second time.
+			entry := waiting.entry(now)
+			entry.Outcome, entry.Why = AutoSkipped, why+"; it was sent once without an answer and may be out already"
+			_, err := store.changeAuto(func(l *autoLedger) { l.settle(entry) })
+			return err
+		}
 		entry := a.keepDraft(ctx, store, waiting.entry(now), Plan{Outcome: PlanDraft, Text: waiting.Text, Media: waiting.Media, Why: why})
 		_, err := store.changeAuto(func(l *autoLedger) { l.settle(entry) })
 		if err == nil && entry.Outcome == AutoDraft && a.Told != nil {
@@ -416,21 +433,35 @@ func (a *Auto) postWaiting(ctx context.Context, store *Store, state State, clien
 	if findings := a.Local.Scrubber(state.Handle).Check(waiting.Cleared.Words); len(findings) > 0 {
 		entry.Outcome, entry.Why = AutoRefused, (&RefusedError{Findings: findings}).Error()
 	} else {
-		if !sameRun(store, state) {
-			return nil
+		still := func() error {
+			if !sameRun(store, state) {
+				return errTurnedOff
+			}
+			_, err := store.changeAuto(func(l *autoLedger) {
+				for i := range l.Waiting {
+					if l.Waiting[i].WorkID == waiting.WorkID {
+						l.Waiting[i].Tried = true
+					}
+				}
+			})
+			return err
 		}
 		// The Work id is the client ref: a retry after a lost answer returns
 		// the post that went out instead of making a second one.
 		postCtx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 		var post Post
 		if files := waiting.Cleared.Files; len(files) == 0 {
-			post, err = client.CreatePost(postCtx, waiting.Cleared.Text, "auto", clientRef(waiting.WorkID))
+			if err = still(); err == nil {
+				post, err = client.CreatePost(postCtx, waiting.Cleared.Text, "auto", clientRef(waiting.WorkID))
+			}
 		} else {
-			post, err = a.Local.sendWithMedia(postCtx, client, waiting.Cleared.Text, "auto", clientRef(waiting.WorkID), waiting.Cleared.Dir, files)
+			post, err = a.Local.sendWithMedia(postCtx, client, waiting.Cleared.Text, "auto", clientRef(waiting.WorkID), waiting.Cleared.Dir, files, still)
 		}
 		cancel()
 		var refused *MediaRefusedError
 		switch {
+		case errors.Is(err, errTurnedOff):
+			return nil
 		case errors.As(err, &refused), err != nil && isMissing(err):
 			entry.Outcome, entry.Why = AutoSkipped, "its picture could not be sent: "+err.Error()
 		case err != nil:

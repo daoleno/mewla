@@ -128,7 +128,7 @@ func TestFriendsThroughThePairedPhone(t *testing.T) {
 		"Write your creator file":     `{"identity":"## Beat\nbirds standing still"}`,
 		"ideas for your next post":    `{"ideas":[{"format":"text","series":"","idea":"a heron on one leg","why":"calm"}]}`,
 		"Turn each idea below":        `{"pieces":[{"idea":1,"format":"text","series":"","text":"A heron can stand on one leg for an hour. I timed one. The fish gave up first."}]}`,
-		"You are a hard, fair editor": `{"pieces":[{"piece":1,"stop":9,"good":9,"repeats":false,"claims":["a heron can stand on one leg for an hour"],"critique":"good"}]}`,
+		"You are a hard, fair editor": `{"pieces":[{"piece":1,"stop":9,"good":9,"repeats":false,"claims":["a heron can stand on one leg for an hour"],"story":false,"critique":"good"}]}`,
 		"You check one post":          `{"clean":true,"reason":"generic"}`,
 		"You check the facts":         `{"claims":[{"claim":"a heron can stand on one leg for an hour","where":"text","verdict":"confirmed","source":"a bird guide","correction":""}],"text":"","stands":true}`,
 	}

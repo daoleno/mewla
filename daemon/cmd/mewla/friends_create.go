@@ -162,7 +162,7 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 	}
 	// The ideas of earlier sittings in -out do not come back either.
 	ideasPath := filepath.Join(*out, "ideas.json")
-	var had []string
+	var had []friends.IdeaNote
 	if raw, err := os.ReadFile(ideasPath); err == nil {
 		_ = json.Unmarshal(raw, &had)
 	}
@@ -243,7 +243,7 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 		started := time.Now()
 		in := friends.StudioInput{
 			Guidance: guidance, Identity: identity, Past: append(append([]friends.PastPost{}, made...), past...),
-			Followers: followers, Works: works, Voice: voice, Tried: append(append([]string{}, had...), tried...), Pet: me.PetID,
+			Followers: followers, Works: works, Voice: voice, Tried: append(append([]friends.IdeaNote{}, had...), tried...), Pet: me.PetID,
 		}
 		session, err := studio.Create(ctx, in, filepath.Join(*out, name))
 		if err != nil {
@@ -262,7 +262,7 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 		if err := os.WriteFile(filepath.Join(*out, name+".json"), raw, 0o600); err != nil {
 			return err
 		}
-		had = append(session.Gists(), had...)
+		had = append(session.IdeaNotes(time.Now()), had...)
 		if raw, err := json.MarshalIndent(had, "", "  "); err == nil {
 			_ = os.WriteFile(ideasPath, raw, 0o600)
 		}

@@ -91,15 +91,16 @@ func (l *Local) Enable(ctx context.Context, agentName, petID, tz string) (Me, er
 		// under way then does not post (sameRun).
 		state.NotifySeq, state.EnabledAt = 0, time.Now().UTC()
 	}
-	state.Handle, state.Off = me.Handle, false
-	if err := store.SaveState(state); err != nil {
-		return Me{}, err
-	}
 	if restart {
-		// Auto-post considers only Work that finishes from now on.
+		// Auto-post considers only Work that finishes from now on. The queue goes
+		// before Friends is on, so nothing in it can slip out.
 		if err := store.restartAuto(); err != nil {
 			return Me{}, err
 		}
+	}
+	state.Handle, state.Off = me.Handle, false
+	if err := store.SaveState(state); err != nil {
+		return Me{}, err
 	}
 	return me, nil
 }
@@ -237,11 +238,13 @@ func (l *Local) postPrepared(ctx context.Context, client *Client, text, via, ref
 	if err != nil {
 		return Post{}, err
 	}
-	return l.sendWithMedia(ctx, client, text, via, ref, scratch, files)
+	return l.sendWithMedia(ctx, client, text, via, ref, scratch, files, nil)
 }
 
-// sendWithMedia uploads the files in dir and creates the post that carries them.
-func (l *Local) sendWithMedia(ctx context.Context, client *Client, text, via, ref, dir string, files []MediaFile) (Post, error) {
+// sendWithMedia uploads the files in dir and creates the post that carries
+// them. still, when given, is asked last, after the uploads, which take a
+// while: an error from it and nothing is posted.
+func (l *Local) sendWithMedia(ctx context.Context, client *Client, text, via, ref, dir string, files []MediaFile, still func() error) (Post, error) {
 	ids := make([]string, 0, len(files))
 	for _, file := range files {
 		posterID := ""
@@ -257,6 +260,11 @@ func (l *Local) sendWithMedia(ctx context.Context, client *Client, text, via, re
 			return Post{}, err
 		}
 		ids = append(ids, id)
+	}
+	if still != nil {
+		if err := still(); err != nil {
+			return Post{}, err
+		}
 	}
 	return client.CreatePostWithMedia(ctx, text, via, ref, ids)
 }
@@ -295,7 +303,7 @@ func (l *Local) PostDraft(ctx context.Context, id, text string, reviewed []strin
 	// The draft id is the client ref: a retry after a lost answer returns the
 	// post that went out instead of making a second one. Uploads are keyed by
 	// content, so a retry does not store the files twice either.
-	post, err := l.sendWithMedia(ctx, client, text, "approved", draft.ID, store.MediaDir(draft.ID), draft.Media)
+	post, err := l.sendWithMedia(ctx, client, text, "approved", draft.ID, store.MediaDir(draft.ID), draft.Media, nil)
 	if err != nil {
 		return Post{}, err
 	}

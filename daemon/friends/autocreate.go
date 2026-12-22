@@ -208,9 +208,7 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 	}
 	// A sitting that came to an end used its ideas up; one that failed
 	// decided nothing about them.
-	for _, gist := range session.Gists() {
-		ledger.Ideas = append(ledger.Ideas, IdeaNote{At: now, Gist: gist})
-	}
+	ledger.Ideas = append(ledger.Ideas, session.IdeaNotes(now)...)
 	entry := AutoEntry{At: now, WorkID: "piece:" + id, Outcome: session.Outcome, Why: session.Why, Pieces: session.Notes(), Troubles: session.Troubles, Drawn: session.Drawn, Dir: dir}
 	piece, kept := session.KeptPiece()
 	if kept {

@@ -294,3 +294,77 @@ func change(t *testing.T, path string, edit func(map[string]any)) {
 		t.Fatal(err)
 	}
 }
+
+// The upload takes a while: Friends turned off by then posts nothing.
+func TestTurningFriendsOffDuringTheUploadPostsNothing(t *testing.T) {
+	f, _ := newCreatorFixture(t, true)
+	if err := f.client.Do(context.Background(), "PUT", "/me/auto-post", map[string]any{"media": true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.model.pieces, f.model.critic = onePieceOf("drawing"), rate(9, 9)
+	f.auto.Draw = newDrawingStudio(f.model).Draw
+	f.onUpload = func() {
+		if err := f.local.Disable(); err != nil {
+			t.Error(err)
+		}
+	}
+	f.pass(t)
+	if f.uploads == 0 {
+		t.Fatal("nothing was uploaded, so nothing was tried")
+	}
+	f.onUpload = nil
+	f.enableOn(t)
+	f.model.critic = rate(1, 1)
+	f.advance(time.Hour)
+	f.pass(t)
+	if posts := f.myPosts(t); len(posts) != 0 {
+		t.Fatalf("posts = %+v", posts)
+	}
+}
+
+// A redraw's instructions leave for the image service like the scene did.
+func TestARedrawPassesThePrivacyCheckFirst(t *testing.T) {
+	model := &studioModel{pieces: onePieceOf("drawing"), critic: func(_ string, images []string) string {
+		if len(images) == 0 {
+			return rate(8, 8)("", nil)
+		}
+		return `{"pieces":[{"piece":1,"stop":5,"good":5,"fix":"the landlord who refused the lease","critique":"no"}]}`
+	}}
+	model.privacy = func(prompt string) string {
+		if strings.Contains(prompt, "landlord") {
+			return `{"clean":false,"reason":"a dispute"}`
+		}
+		return `{"clean":true,"reason":"generic"}`
+	}
+	studio := newDrawingStudio(model)
+	drawn := drawsInto(studio)
+	if _, err := studio.Create(context.Background(), studioInput, t.TempDir()); err != nil || len(*drawn) != 1 {
+		t.Fatalf("drawn %q, %v", *drawn, err)
+	}
+}
+
+func TestTheWebStepSeesNothingThePrivacyCheckWouldHold(t *testing.T) {
+	model := &studioModel{pieces: onePieceOf("text"), privacy: func(string) string { return `{"clean":false,"reason":"a dispute"}` }}
+	model.critic = func(string, []string) string {
+		return `{"pieces":[{"piece":1,"stop":9,"good":9,"claims":["x"],"critique":"good"}]}`
+	}
+	session, err := newDrawingStudio(model).Create(context.Background(), studioInput, t.TempDir())
+	if err != nil || model.count(&model.factChecks) != 0 || session.Pieces[0].Fate != friends.FateHeld {
+		t.Fatalf("fact checks %d, session = %+v, %v", model.factChecks, session, err)
+	}
+}
+
+func TestTheCriticHearsOfNoIdeaHeldBack(t *testing.T) {
+	model := &studioModel{pieces: onePieceOf("text"), critic: rate(9, 9)}
+	in := studioInput
+	in.Tried = []friends.IdeaNote{{Gist: "the heron and the clock"}, {Gist: "the landlord and the lease", Held: true}}
+	if _, err := newDrawingStudio(model).Create(context.Background(), in, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if critic := model.criticPrompts[0]; !strings.Contains(critic, "heron and the clock") || strings.Contains(critic, "landlord") {
+		t.Fatalf("the critic was shown:\n%s", critic)
+	}
+	if !strings.Contains(model.ideaPrompts[0], "landlord and the lease") {
+		t.Fatal("the ideas step did not hear that it was had")
+	}
+}

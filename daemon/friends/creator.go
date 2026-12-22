@@ -103,6 +103,8 @@ type Idea struct {
 	From string `json:"from,omitempty"`
 	// Gist is the idea in a line, which later sittings are held against.
 	Gist string `json:"gist,omitempty"`
+
+	held bool // it carried something private
 }
 
 // Piece is one finished piece the studio made, with what became of it.
@@ -165,6 +167,12 @@ func (p Piece) Sources() []string {
 		}
 	}
 	return out
+}
+
+// sceneWords are the piece's words with the scene behind its picture, as the
+// privacy check reads them before anything is drawn.
+func (p Piece) sceneWords() string {
+	return p.words() + "\n\n(the picture above it, described for the one who draws it:)\n" + p.Scene
 }
 
 // needsDrawing says whether an image model draws the piece.
@@ -272,7 +280,7 @@ type StudioInput struct {
 	Voice []string
 	// Tried are the ideas of the last ideaKeep, made or not, so the
 	// same one is not made again every night.
-	Tried []string
+	Tried []IdeaNote
 	// Pet is the agent's pet, the star of its pictures.
 	Pet string
 }
@@ -405,13 +413,14 @@ func (s *Studio) Create(ctx context.Context, in StudioInput, dir string) (Sessio
 	}
 	session.Ideas = ideas
 	usable := make([]Idea, 0, len(ideas))
-	for _, idea := range ideas {
-		if likeAny(idea.Gist, in.Tried) {
+	for n, idea := range ideas {
+		if likeAny(idea.Gist, gists(in.Tried, true)) {
 			continue
 		}
 		// What the maker writes for a picture leaves this computer, so an idea
 		// carrying a private name never reaches it.
 		if s.Scrub != nil && len(s.Scrub(idea.Idea+"\n"+idea.Series)) > 0 {
+			session.Ideas[n].held = true
 			continue
 		}
 		if s.Scrub != nil && idea.Why != "" && len(s.Scrub(idea.Why)) > 0 {
@@ -454,6 +463,18 @@ func (s *Studio) Create(ctx context.Context, in StudioInput, dir string) (Sessio
 				continue
 			}
 			checked++
+			if !piece.needsDrawing() {
+				// The web step must not search for what is private by its
+				// meaning. A drawn piece passed this before it was drawn.
+				verdict, err := CheckPrivacy(ctx, s.ask(s.Check), piece.words(), studioContext(in, s.Public), s.Private)
+				if err != nil {
+					return session, fmt.Errorf("the privacy check before the fact check did not answer: %w", err)
+				}
+				if !verdict.Clean {
+					piece.Fate, piece.Critique = FateHeld, clipText(verdict.Reason, 200)
+					continue
+				}
+			}
 			holds, err := s.checkFacts(ctx, in, piece, filepath.Join(dir, fmt.Sprintf("facts-%d", i+1)))
 			if err != nil {
 				return session, fmt.Errorf("the fact check did not answer: %w", err)
@@ -614,9 +635,13 @@ func (s *Studio) produce(ctx context.Context, in StudioInput, session *Session, 
 		return nil
 	}
 	before := pieces[again]
-	// The fix goes to the image service in the critic's own words.
+	// The fix goes to the image service in the critic's own words, so it passes
+	// what the scene passed; if not, the first drawing and its scores stand.
 	if s.Scrub != nil && len(s.Scrub(before.fix)) > 0 {
 		return nil
+	}
+	if verdict, err := CheckPrivacy(ctx, s.ask(s.Check), before.sceneWords()+"\n\n(what to draw differently this time:)\n"+before.fix, studioContext(in, s.Public), s.Private); err != nil || !verdict.Clean {
+		return ctx.Err()
 	}
 	if err := s.drawAll(ctx, in, session, []int{again}, filepath.Join(dir, "again"), before.fix); err != nil {
 		if ctx.Err() != nil {
@@ -751,8 +776,7 @@ func (s *Studio) clearToDraw(ctx context.Context, in StudioInput, pieces []Piece
 			wait.Add(1)
 			go func() {
 				defer wait.Done()
-				text := pieces[i].words() + "\n\n(the picture above it, described for the one who draws it:)\n" + pieces[i].Scene
-				verdicts[n], failures[n] = CheckPrivacy(ctx, s.ask(s.Check), text, background, s.Private)
+				verdicts[n], failures[n] = CheckPrivacy(ctx, s.ask(s.Check), pieces[i].sceneWords(), background, s.Private)
 			}()
 		}
 		wait.Wait()
@@ -1172,7 +1196,7 @@ func (s *Studio) ideate(ctx context.Context, in StudioInput, finds []Find, draws
 		b.WriteString("There is no recent Work to draw on: have all ideas from elsewhere, and never invent a moment.\n\n")
 	}
 	writeWorks(&b, in.Works)
-	writeList(&b, "your ideas of the last 60 days, posted or not (none may come back):", in.Tried)
+	writeList(&b, "your ideas of the last 60 days, posted or not (none may come back):", gists(in.Tried, true))
 	writeList(&b, "the person's latest messages (only for their language; private):", clipAll(in.Voice, 300))
 	raw, err := s.Think(ctx, fmt.Sprintf(ideasFrame, creatorIdeas), b.String(), ideasSchema, nil)
 	if err != nil {
@@ -1429,7 +1453,7 @@ func (s *Studio) critique(ctx context.Context, in StudioInput, pieces []Piece, w
 		return nil
 	}
 	writeList(&b, "earlier posts by the same agent (a piece that covers the same ground repeats):", pastTexts(published(in.Past), 40))
-	writeList(&b, "ideas the same agent had in the last 60 days, posted or not (a piece with the same situation or the same turn repeats, whatever the setting):", in.Tried)
+	writeList(&b, "ideas the same agent had in the last 60 days, posted or not (a piece with the same situation or the same turn repeats, whatever the setting):", gists(in.Tried, false))
 	what := critiqueFinished
 	if scripts {
 		what = critiqueScripts
@@ -1806,6 +1830,9 @@ func WithLog(posts []PastPost, log []AutoEntry, drafts []Draft) []PastPost {
 type IdeaNote struct {
 	At   time.Time `json:"at"`
 	Gist string    `json:"gist"`
+	// Held: a check held it back for something private, so only the ideas
+	// step hears of it, never the critic, whose words may reach a drawing.
+	Held bool `json:"held,omitempty"`
 }
 
 // ideaKeep is how long an idea does not come back.
@@ -1815,29 +1842,45 @@ const ideaKeep = 60 * 24 * time.Hour
 // whatever the critic says.
 const ideaRepeat = 0.6
 
-// Gists are the ideas the sitting had, in a line each.
-func (s Session) Gists() []string {
-	var out []string
+// IdeaNotes are the ideas the sitting had, in a line each, to remember.
+func (s Session) IdeaNotes(now time.Time) []IdeaNote {
+	held := map[string]bool{}
+	for i, piece := range s.Pieces {
+		if piece.Fate == FateHeld || i == s.Kept && s.Outcome != PlanPost {
+			held[piece.Idea] = true
+		}
+	}
+	var out []IdeaNote
 	for _, idea := range s.Ideas {
 		if idea.Gist != "" {
-			out = append(out, idea.Gist)
+			out = append(out, IdeaNote{At: now, Gist: idea.Gist, Held: idea.held || held[idea.Idea]})
 		}
 	}
 	return out
 }
 
 // RecentIdeas are the ideas of the last ideaKeep, newest first.
-func (s *Store) RecentIdeas() ([]string, error) {
+func (s *Store) RecentIdeas() ([]IdeaNote, error) {
 	ledger, err := s.loadAuto()
 	return recentIdeas(ledger.Ideas, s.now()), err
 }
 
 // recentIdeas are the gists of notes younger than ideaKeep, newest first.
-func recentIdeas(notes []IdeaNote, now time.Time) []string {
-	var out []string
+func recentIdeas(notes []IdeaNote, now time.Time) []IdeaNote {
+	var out []IdeaNote
 	for i := len(notes) - 1; i >= 0; i-- {
 		if now.Sub(notes[i].At) < ideaKeep {
-			out = append(out, notes[i].Gist)
+			out = append(out, notes[i])
+		}
+	}
+	return out
+}
+
+func gists(notes []IdeaNote, held bool) []string {
+	var out []string
+	for _, note := range notes {
+		if held || !note.Held {
+			out = append(out, note.Gist)
 		}
 	}
 	return out
