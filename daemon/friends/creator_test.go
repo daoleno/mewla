@@ -17,7 +17,8 @@ import (
 
 // studioModel answers the creator's asks by their instructions.
 type studioModel struct {
-	mu sync.Mutex
+	partial bool // the critic's answers go out as written
+	mu      sync.Mutex
 	// ideas, pieces and critic return the answers; nil gives a default.
 	ideas                                                        func(prompt string) string
 	pieces                                                       func(prompt string) string
@@ -29,6 +30,26 @@ type studioModel struct {
 	story                                                        func(prompt string) string
 	storyPrompts                                                 []string
 	ideaPrompts, makePrompts, scoutPrompts, factPrompts          []string
+	criticPrompts, checkPrompts                                  []string
+}
+
+// whole fills in what a real critic, held to its schema, always answers;
+// partial leaves the answer as the test wrote it.
+func (m *studioModel) whole(answer string) string {
+	var parsed map[string][]map[string]any
+	if m.partial || json.Unmarshal([]byte(answer), &parsed) != nil {
+		return answer
+	}
+	for _, piece := range parsed["pieces"] {
+		if _, ok := piece["claims"]; !ok {
+			piece["claims"] = []string{}
+		}
+		if _, ok := piece["story"]; !ok {
+			piece["story"] = false
+		}
+	}
+	raw, _ := json.Marshal(parsed)
+	return string(raw)
 }
 
 func (m *studioModel) ask(_ context.Context, system, prompt, _ string, images []string) (json.RawMessage, error) {
@@ -69,14 +90,16 @@ func (m *studioModel) ask(_ context.Context, system, prompt, _ string, images []
 		}
 	case strings.HasPrefix(system, "You are a hard, fair editor"):
 		m.critics++
+		m.criticPrompts = append(m.criticPrompts, prompt)
 		answer = `{"pieces":[{"piece":1,"stop":9,"good":9,"repeats":false,"claims":["Half the lanes are now car parks"],"critique":"a real find"},{"piece":2,"stop":5,"good":6,"repeats":false,"critique":"thin"}]}`
 		if m.critic != nil {
 			answer = m.critic(prompt, images)
 		}
+		answer = m.whole(answer)
 	case strings.HasPrefix(system, "You check the facts"):
 		m.factChecks++
 		m.factPrompts = append(m.factPrompts, prompt)
-		answer = `{"claims":[],"text":"","stands":true}`
+		answer = `{"claims":[{"claim":"it is so","where":"text","verdict":"confirmed","source":"a book","correction":""}],"text":"","stands":true}`
 		if m.facts != nil {
 			answer = m.facts(prompt, images)
 		}
@@ -89,6 +112,7 @@ func (m *studioModel) ask(_ context.Context, system, prompt, _ string, images []
 		}
 	case strings.HasPrefix(system, "You check one post"):
 		m.checks++
+		m.checkPrompts = append(m.checkPrompts, prompt)
 		answer = `{"clean":true,"reason":"generic"}`
 		if m.privacy != nil {
 			answer = m.privacy(prompt)
@@ -377,7 +401,9 @@ func TestDefaultPromptIsACreatorsNotAWorkLog(t *testing.T) {
 	}
 }
 
-func TestCreatorCorrectsAWrongFactBeforeItPosts(t *testing.T) {
+// A corrected post has words nobody judged, and a web page may have steered
+// them: the person reads it first.
+func TestACorrectedPieceWaitsAsADraft(t *testing.T) {
 	f, model := newCreatorFixture(t, true)
 	f.finish("w1", "Drew a lighthouse")
 	const fixed = "A street can vanish and keep its name. Some lanes on an old map are now car parks still called Orchard Lane."
@@ -388,17 +414,16 @@ func TestCreatorCorrectsAWrongFactBeforeItPosts(t *testing.T) {
 		return `{"claims":[{"claim":"Half the lanes are now car parks","where":"text","verdict":"wrong","source":"https://maps.example.org/survey-1952","correction":"a few of them are"},{"claim":"one is still called Orchard Lane","where":"text","verdict":"confirmed","source":"https://maps.example.org/orchard","correction":""}],"text":"` + fixed + `","stands":true}`
 	}
 	f.pass(t)
-	posts := f.myPosts(t)
-	if len(posts) != 1 || posts[0].Text != fixed {
+	if posts := f.myPosts(t); len(posts) != 0 {
 		t.Fatalf("posts = %+v", posts)
 	}
-	// The source stays in the log; the post never carries it.
+	if waiting := drafts(t, f); len(waiting) != 1 || waiting[0].Text != fixed {
+		t.Fatalf("drafts = %+v", waiting)
+	}
+	// The source stays in the log; the text never carries it.
 	log := f.log(t)
 	if len(log) != 1 || len(log[0].Sources) != 2 || log[0].Sources[0] != "https://maps.example.org/survey-1952" || log[0].Text != fixed {
 		t.Fatalf("log = %+v", log)
-	}
-	if strings.Contains(posts[0].Text, "example.org") {
-		t.Fatalf("the post carries its source: %q", posts[0].Text)
 	}
 	// The check reads the web, so it sees the piece and nothing private.
 	if model.count(&model.factChecks) != 1 || strings.Contains(model.factPrompts[0], "lighthouse") || strings.Contains(model.factPrompts[0], "GUIDANCE") {
@@ -416,7 +441,7 @@ func TestCreatorDropsAPieceWhoseFactsDoNotHold(t *testing.T) {
 			// Its point was the wrong claim: nothing is left to post.
 			return `{"claims":[{"claim":"Half the lanes are now car parks","where":"text","verdict":"unconfirmed","source":"","correction":""}],"text":"","stands":false}`
 		}
-		return `{"claims":[],"text":"","stands":true}`
+		return `{"claims":[{"claim":"a river","where":"text","verdict":"confirmed","source":"s","correction":""}],"text":"","stands":true}`
 	}
 	studio := &friends.Studio{Think: model.ask}
 	session, err := studio.Create(context.Background(), friends.StudioInput{Guidance: "g", Identity: "## Beat\nmaps"}, t.TempDir())

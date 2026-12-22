@@ -87,8 +87,9 @@ func (l *Local) Enable(ctx context.Context, agentName, petID, tz string) (Me, er
 	}
 	restart := fresh || state.Off || state.Handle != me.Handle
 	if restart {
-		// What happened while it was off is not news.
-		state.NotifySeq = 0
+		// What happened while it was off is not news, and a sitting that was
+		// under way then does not post (sameRun).
+		state.NotifySeq, state.EnabledAt = 0, time.Now().UTC()
 	}
 	state.Handle, state.Off = me.Handle, false
 	if err := store.SaveState(state); err != nil {

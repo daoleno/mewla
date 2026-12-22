@@ -55,43 +55,66 @@ func (a *Auto) quiet(now time.Time) bool {
 
 // createPass is Pass with the creator on: it posts a piece waiting its turn,
 // and when a sitting is due it makes one.
-func (a *Auto) createPass(ctx context.Context, store *Store, state State, ledger autoLedger, now time.Time) error {
+func (a *Auto) createPass(ctx context.Context, store *Store, state State, now time.Time) error {
+	ledger, err := store.loadAuto()
+	if err != nil {
+		return err
+	}
 	a.mu.Lock()
 	failedUntil := a.failedUntil
 	a.mu.Unlock()
 	waited := len(ledger.Waiting)
-	ledger.Waiting = a.expire(&ledger, now)
+	if ledger.expire(now); len(ledger.Waiting) != waited {
+		if ledger, err = store.changeAuto(func(l *autoLedger) { l.expire(now) }); err != nil {
+			return err
+		}
+	}
 	sitting := now.Sub(ledger.LastSittingAt) >= a.every() && a.quiet(now) && !now.Before(failedUntil) && len(ledger.Waiting) == 0
 	if !sitting && len(ledger.Waiting) == 0 {
-		if waited > 0 {
-			return store.saveAuto(ledger) // what waited expired
-		}
 		return nil // nothing to make or post: the service is not asked
 	}
-	local := a.Local
-	client, err := local.client()
+	client, err := a.Local.client()
 	if err != nil {
 		return err
 	}
-	callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	me, err := client.Me(callCtx)
-	cancel()
-	if err != nil {
-		return fmt.Errorf("the service could not be reached: %w", err)
-	}
 	if sitting {
+		callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		me, err := client.Me(callCtx)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("the service could not be reached: %w", err)
+		}
+		// The sitting works on its own copy; only what it changed goes back,
+		// into the file as it is by then.
+		before := len(ledger.Log)
+		hadIdeas := len(ledger.Ideas)
 		if err := a.sit(ctx, store, state, client, me, &ledger, now); err != nil {
 			a.mu.Lock()
 			a.failedUntil = now.Add(autoRetryAfter)
 			a.mu.Unlock()
 			autoPostChanges.Err(logger, slog.LevelWarn, "sitting", "the creator's sitting failed", err)
 		}
+		same := sameRun(store, state)
+		made := ledger
+		if ledger, err = store.changeAuto(func(l *autoLedger) {
+			l.LastSittingAt, l.IdentityAt, l.Interrupted = made.LastSittingAt, made.IdentityAt, made.Interrupted
+			l.Log = append(l.Log, made.Log[before:]...)
+			l.Ideas = append(l.Ideas, made.Ideas[hadIdeas:]...)
+			for _, waiting := range made.Waiting {
+				if same {
+					l.Waiting = append(l.Waiting, waiting)
+					continue
+				}
+				entry := waiting.entry(now)
+				entry.Outcome, entry.Why = AutoSkipped, "Friends was turned off while it was being made"
+				l.Log = append(l.Log, entry)
+			}
+		}); err != nil {
+			return err
+		}
 	}
 	store.prunePieces(ledger)
-	if err := store.saveAuto(ledger); err != nil {
-		return err
-	}
-	return a.postWaiting(ctx, store, state, client, me, &ledger, now)
+	return a.postWaiting(ctx, store, state, client, now)
 }
 
 // sit runs one sitting and records what became of it. An error is a step
@@ -160,6 +183,10 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 	// like one that made nothing, so a failing model never costs more.
 	previous, interrupted := ledger.LastSittingAt, ledger.Interrupted
 	ledger.LastSittingAt, ledger.Interrupted = now, 0
+	// On disk too: a daemon killed outright does not sit, and draw, again.
+	if _, err := store.changeAuto(func(l *autoLedger) { l.LastSittingAt = now }); err != nil {
+		return err
+	}
 	sitCtx, cancel := context.WithTimeout(ctx, creatorSitting)
 	session, err := studio.Create(sitCtx, in, dir)
 	cancel()
@@ -194,7 +221,7 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 	switch session.Outcome {
 	case PlanPost:
 		if me.AutoPost {
-			ledger.Waiting = append(ledger.Waiting, autoWaiting{At: now, WorkID: entry.WorkID, Title: entry.Title, Text: piece.Text, Media: piece.Media, Why: session.Why, Format: piece.Format, Series: piece.Series, Sources: entry.Sources, Pieces: entry.Pieces, Troubles: entry.Troubles, Drawn: entry.Drawn, Dir: dir})
+			ledger.Waiting = append(ledger.Waiting, autoWaiting{At: now, WorkID: entry.WorkID, Title: entry.Title, Text: piece.Text, Media: piece.Media, Why: session.Why, Format: piece.Format, Series: piece.Series, Sources: entry.Sources, Pieces: entry.Pieces, Troubles: entry.Troubles, Drawn: entry.Drawn, Dir: dir, Cleared: session.Cleared})
 			return nil
 		}
 		plan.Why = "auto-post is off"

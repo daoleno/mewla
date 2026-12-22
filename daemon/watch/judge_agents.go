@@ -232,7 +232,9 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 		"--tools", tools,
 		"--no-session-persistence",
 		"--setting-sources", "user",
-		"--settings", `{"disableAllHooks":true}`,
+		// A run that also has the web must not be talked into reading this
+		// computer: Read alone would open any path.
+		"--settings", `{"disableAllHooks":true,"permissions":{"blockReadsOutsideWorkingDirectories":true}}`,
 		"--strict-mcp-config",
 		"--output-format", "json",
 		"--json-schema", schema,
@@ -245,7 +247,13 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 	if effort := firstNonEmpty(route.Effort, j.effort); effort != "" {
 		args = append(args, "--effort", effort)
 	}
-	stdout, stderr, runErr := j.commandIn(ctx, dir, path, prompt, args...)
+	var env []string
+	if j.strict {
+		// The person's CLAUDE.md names their projects and accounts; a step
+		// that writes for strangers or searches the web has no use for it.
+		env = append(env, "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1")
+	}
+	stdout, stderr, runErr := j.commandEnv(ctx, dir, env, path, prompt, args...)
 	var result claudeResult
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil {
 		if runErr != nil {

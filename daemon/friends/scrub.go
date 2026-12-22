@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/daoleno/mewla/daemon/lazyre"
 )
 
@@ -47,8 +49,13 @@ type term struct {
 	squash string
 }
 
-// minTermLetters keeps short terms from rejecting almost every draft.
-const minTermLetters = 4
+// minTermLetters keeps short terms from rejecting almost every draft. A
+// Chinese, Japanese or Korean name says as much in fewer characters.
+const (
+	minTermLetters  = 4
+	minIdeographs   = 3
+	pluralFromRunes = 5
+)
 
 // genericTerms are common directory and product words. A project called
 // "daemon" or "app" would otherwise refuse nearly every draft about code.
@@ -86,7 +93,7 @@ func (v *Vocabulary) compile() {
 	for _, raw := range v.Terms {
 		tokens := tokenize(raw)
 		joined := strings.Join(tokens, "")
-		if len([]rune(joined)) < minTermLetters || seen[joined] || allowed[joined] || genericTerms[joined] {
+		if tooShort(joined) || seen[joined] || allowed[joined] || genericTerms[joined] {
 			continue
 		}
 		seen[joined] = true
@@ -100,11 +107,53 @@ func (v *Vocabulary) Size() int {
 	return len(v.compiled)
 }
 
+func tooShort(joined string) bool {
+	n := len([]rune(joined))
+	for _, r := range joined {
+		if ideograph(r) {
+			return n < minIdeographs
+		}
+	}
+	return n < minTermLetters
+}
+
+// ideograph is a letter of a script written without spaces: each one is a
+// token, so a name is found inside a sentence.
+func ideograph(r rune) bool {
+	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
+}
+
+// lookAlikes are the Cyrillic and Greek letters that read as Latin ones.
+var lookAlikes = map[rune]rune{
+	'а': 'a', 'в': 'b', 'с': 'c', 'ԁ': 'd', 'е': 'e', 'һ': 'h', 'н': 'h', 'і': 'i', 'ј': 'j', 'к': 'k', 'ӏ': 'l', 'м': 'm', 'о': 'o', 'р': 'p', 'ԛ': 'q', 'ѕ': 's', 'т': 't', 'у': 'y', 'ԝ': 'w', 'х': 'x',
+	'А': 'A', 'В': 'B', 'С': 'C', 'Е': 'E', 'Н': 'H', 'І': 'I', 'Ј': 'J', 'К': 'K', 'М': 'M', 'О': 'O', 'Р': 'P', 'Ѕ': 'S', 'Т': 'T', 'У': 'Y', 'Х': 'X',
+	'α': 'a', 'ε': 'e', 'ι': 'i', 'κ': 'k', 'ν': 'v', 'ο': 'o', 'ρ': 'p', 'τ': 't', 'υ': 'u', 'χ': 'x',
+	'Α': 'A', 'Β': 'B', 'Ε': 'E', 'Ζ': 'Z', 'Η': 'H', 'Ι': 'I', 'Κ': 'K', 'Μ': 'M', 'Ν': 'N', 'Ο': 'O', 'Ρ': 'P', 'Τ': 'T', 'Υ': 'Y', 'Χ': 'X',
+	'ı': 'i', 'ł': 'l', 'Ł': 'L', 'ø': 'o', 'Ø': 'O', 'đ': 'd', 'Đ': 'D', 'ß': 's',
+}
+
+// fold writes letters the plain way, for matching names only: styled and
+// accented letters as their base, look-alikes as what they look like.
+func fold(s string) string {
+	var b strings.Builder
+	for _, r := range norm.NFKD.String(s) {
+		if unicode.Is(unicode.Mn, r) && !unicode.In(r, unicode.Hiragana, unicode.Katakana) {
+			continue
+		}
+		if plain, ok := lookAlikes[r]; ok {
+			r = plain
+		}
+		b.WriteRune(r)
+	}
+	return norm.NFC.String(b.String())
+}
+
 func squash(s string) string { return strings.Join(tokenize(s), "") }
 
 // tokenize lowercases and splits on anything that is not a letter or digit,
 // and at camelCase and letter-digit boundaries, so FooBar, foo-bar and
-// "foo bar" give the same tokens.
+// "foo bar" give the same tokens. Letters are folded first, and a character of
+// a script without spaces is a token of its own.
 func tokenize(s string) []string {
 	var tokens []string
 	var current []rune
@@ -115,7 +164,7 @@ func tokenize(s string) []string {
 		}
 	}
 	var prev rune
-	runes := []rune(s)
+	runes := []rune(fold(s))
 	for i, r := range runes {
 		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
 			flush()
@@ -124,6 +173,8 @@ func tokenize(s string) []string {
 		}
 		if len(current) > 0 {
 			switch {
+			case ideograph(prev) || ideograph(r):
+				flush()
 			case unicode.IsLower(prev) && unicode.IsUpper(r):
 				flush()
 			case unicode.IsUpper(prev) && unicode.IsUpper(r) && i+1 < len(runes) && unicode.IsLower(runes[i+1]):
@@ -162,10 +213,10 @@ func containsRun(tokens []string, want string) bool {
 		var built strings.Builder
 		for end := start; end < len(tokens); end++ {
 			built.WriteString(tokens[end])
-			if built.Len() > len(want) {
+			if built.Len() > len(want)+1 {
 				break
 			}
-			if built.String() == want {
+			if got := built.String(); got == want || got == want+"s" && len([]rune(want)) >= pluralFromRunes {
 				return true
 			}
 		}
@@ -297,7 +348,8 @@ func normalize(text string) (string, bool) {
 			b.WriteRune(r)
 		}
 	}
-	return b.String(), hidden
+	// Styled letters and digits read as plain ones to the rules too.
+	return norm.NFKC.String(b.String()), hidden
 }
 
 // looksRandom flags long tokens that mix digits with letters at high entropy.

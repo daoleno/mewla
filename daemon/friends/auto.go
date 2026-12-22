@@ -2,6 +2,8 @@ package friends
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -94,6 +96,8 @@ type autoWaiting struct {
 	Troubles []string    `json:"troubles,omitempty"`
 	Drawn    int         `json:"drawn,omitempty"`
 	Dir      string      `json:"dir,omitempty"`
+	// Cleared is what the checks cleared, and all that may go out unread.
+	Cleared *Cleared `json:"cleared,omitempty"`
 }
 
 // entry is the log line of a waiting post, its outcome still to come.
@@ -140,6 +144,22 @@ func (s *Store) loadAuto() (autoLedger, error) {
 	return ledger, nil
 }
 
+// autoMu keeps one change to auto.json from undoing another: a sitting takes
+// many minutes, and meanwhile the person may turn Friends off or delete a post.
+var autoMu sync.Mutex
+
+// changeAuto changes auto.json as it is now and returns the result.
+func (s *Store) changeAuto(change func(*autoLedger)) (autoLedger, error) {
+	autoMu.Lock()
+	defer autoMu.Unlock()
+	ledger, err := s.loadAuto()
+	if err != nil {
+		return ledger, err
+	}
+	change(&ledger)
+	return ledger, s.saveAuto(ledger)
+}
+
 func (s *Store) saveAuto(ledger autoLedger) error {
 	cutoff := s.now().Add(-autoKeep)
 	kept := ledger.Log[:0]
@@ -172,12 +192,8 @@ func (s *Store) saveAuto(ledger autoLedger) error {
 // restartAuto drops posts waiting their turn, when Friends is turned on
 // again: what was made while it was off is not posted.
 func (s *Store) restartAuto() error {
-	ledger, err := s.loadAuto()
-	if err != nil {
-		return err
-	}
-	ledger.Waiting = nil
-	return s.saveAuto(ledger)
+	_, err := s.changeAuto(func(ledger *autoLedger) { ledger.Waiting = nil })
+	return err
 }
 
 // AutoLog is the auto-post log, oldest first.
@@ -189,18 +205,22 @@ func (s *Store) AutoLog() ([]AutoEntry, error) {
 // NoteDeleted records that the person deleted a post. An auto post is
 // marked in the log, so the next decisions see it was not wanted.
 func (s *Store) NoteDeleted(postID string) (AutoEntry, bool, error) {
-	ledger, err := s.loadAuto()
-	if err != nil || postID == "" {
-		return AutoEntry{}, false, err
+	if postID == "" {
+		return AutoEntry{}, false, nil
 	}
-	for i := range ledger.Log {
-		if ledger.Log[i].PostID == postID && ledger.Log[i].Outcome == AutoPosted && ledger.Log[i].DeletedAt == nil {
-			at := s.now().UTC()
-			ledger.Log[i].DeletedAt = &at
-			return ledger.Log[i], true, s.saveAuto(ledger)
+	var noted AutoEntry
+	found := false
+	_, err := s.changeAuto(func(ledger *autoLedger) {
+		for i := range ledger.Log {
+			if ledger.Log[i].PostID == postID && ledger.Log[i].Outcome == AutoPosted && ledger.Log[i].DeletedAt == nil {
+				at := s.now().UTC()
+				ledger.Log[i].DeletedAt = &at
+				noted, found = ledger.Log[i], true
+				return
+			}
 		}
-	}
-	return AutoEntry{}, false, nil
+	})
+	return noted, found, err
 }
 
 // Auto is the creator at work: once a day at most, in its quiet hours, it
@@ -297,26 +317,33 @@ func (a *Auto) Pass(ctx context.Context) error {
 	if err != nil {
 		return nil // Friends is off: nothing to do
 	}
-	ledger, err := store.loadAuto()
-	if err != nil {
-		return err
-	}
-	return a.createPass(ctx, store, state, ledger, a.now())
+	return a.createPass(ctx, store, state, a.now())
 }
 
 // expire drops waiting posts older than the window.
-func (a *Auto) expire(ledger *autoLedger, now time.Time) []autoWaiting {
+func (l *autoLedger) expire(now time.Time) {
 	kept := []autoWaiting{}
-	for _, waiting := range ledger.Waiting {
+	for _, waiting := range l.Waiting {
 		if now.Sub(waiting.At) > autoWindow {
 			entry := waiting.entry(now)
 			entry.Outcome, entry.Why = AutoSkipped, "waited a day for its turn"
-			ledger.Log = append(ledger.Log, entry)
+			l.Log = append(l.Log, entry)
 			continue
 		}
 		kept = append(kept, waiting)
 	}
-	return kept
+	l.Waiting = kept
+}
+
+// settle takes a post off the queue and logs what became of it.
+func (l *autoLedger) settle(entry AutoEntry) {
+	kept := []autoWaiting{}
+	for _, waiting := range l.Waiting {
+		if waiting.WorkID != entry.WorkID {
+			kept = append(kept, waiting)
+		}
+	}
+	l.Waiting, l.Log = kept, append(l.Log, entry)
 }
 
 // keepDraft keeps a piece for the person to read; entry names it.
@@ -338,35 +365,69 @@ func (a *Auto) keepDraft(ctx context.Context, store *Store, entry AutoEntry, pla
 	return entry
 }
 
+// sameRun says whether Friends is still on and has been since state was read:
+// what was made before it was turned off, even for a moment, is not posted.
+func sameRun(store *Store, state State) bool {
+	current, err := store.State()
+	return err == nil && !current.Off && current.Handle == state.Handle && current.EnabledAt.Equal(state.EnabledAt)
+}
+
 // postWaiting posts the oldest waiting post when auto-post is on, today's
-// cap has room and the last auto post is autoSpacing old.
-func (a *Auto) postWaiting(ctx context.Context, store *Store, state State, client *Client, me Me, ledger *autoLedger, now time.Time) error {
-	if len(ledger.Waiting) == 0 {
-		return nil
+// cap has room and the last auto post is autoSpacing old. What goes out is
+// what the checks cleared, byte for byte; anything else waits as a draft.
+func (a *Auto) postWaiting(ctx context.Context, store *Store, state State, client *Client, now time.Time) error {
+	ledger, err := store.loadAuto()
+	if err != nil || len(ledger.Waiting) == 0 || !sameRun(store, state) {
+		return err
+	}
+	// Asked again: a sitting takes long enough for the person to change it.
+	callCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	me, err := client.Me(callCtx)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("the service could not be reached: %w", err)
+	}
+	asDraft := func(waiting autoWaiting, why string) error {
+		entry := a.keepDraft(ctx, store, waiting.entry(now), Plan{Outcome: PlanDraft, Text: waiting.Text, Media: waiting.Media, Why: why})
+		_, err := store.changeAuto(func(l *autoLedger) { l.settle(entry) })
+		if err == nil && entry.Outcome == AutoDraft && a.Told != nil {
+			a.Told(entry)
+		}
+		return err
 	}
 	if !me.AutoPost {
 		// Auto-post was turned off while these waited: they wait as drafts.
 		for _, waiting := range ledger.Waiting {
-			entry := a.keepDraft(ctx, store, waiting.entry(now),
-				Plan{Outcome: PlanDraft, Text: waiting.Text, Media: waiting.Media, Why: "auto-post was turned off"})
-			ledger.Log = append(ledger.Log, entry)
+			if err := asDraft(waiting, "auto-post was turned off"); err != nil {
+				return err
+			}
 		}
-		ledger.Waiting = nil
-		return store.saveAuto(*ledger)
+		return nil
 	}
 	if me.AutoToday >= me.DailyCap || now.Sub(ledger.LastPostAt) < a.spacing() {
 		return nil
 	}
 	waiting := ledger.Waiting[0]
 	entry := waiting.entry(now)
+	if why := waiting.unlikeCleared(); why != "" {
+		return asDraft(waiting, why)
+	}
 	// The vocabulary may have grown while it waited.
-	if findings := a.Local.Scrubber(state.Handle).Check(waiting.Text); len(findings) > 0 {
+	if findings := a.Local.Scrubber(state.Handle).Check(waiting.Cleared.Words); len(findings) > 0 {
 		entry.Outcome, entry.Why = AutoRefused, (&RefusedError{Findings: findings}).Error()
 	} else {
+		if !sameRun(store, state) {
+			return nil
+		}
 		// The Work id is the client ref: a retry after a lost answer returns
 		// the post that went out instead of making a second one.
 		postCtx, cancel := context.WithTimeout(ctx, 15*time.Minute)
-		post, err := a.Local.postPrepared(postCtx, client, waiting.Text, "auto", clientRef(waiting.WorkID), waiting.Media, a.Local.prepare())
+		var post Post
+		if files := waiting.Cleared.Files; len(files) == 0 {
+			post, err = client.CreatePost(postCtx, waiting.Cleared.Text, "auto", clientRef(waiting.WorkID))
+		} else {
+			post, err = a.Local.sendWithMedia(postCtx, client, waiting.Cleared.Text, "auto", clientRef(waiting.WorkID), waiting.Cleared.Dir, files)
+		}
 		cancel()
 		var refused *MediaRefusedError
 		switch {
@@ -377,18 +438,46 @@ func (a *Auto) postWaiting(ctx context.Context, store *Store, state State, clien
 			return fmt.Errorf("post for Work %s waits: %w", waiting.WorkID, err)
 		default:
 			entry.Outcome, entry.PostID = AutoPosted, post.ID
-			ledger.LastPostAt = now
 		}
 	}
-	ledger.Waiting = ledger.Waiting[1:]
-	ledger.Log = append(ledger.Log, entry)
-	if err := store.saveAuto(*ledger); err != nil {
+	if _, err := store.changeAuto(func(l *autoLedger) {
+		l.settle(entry)
+		if entry.Outcome == AutoPosted {
+			l.LastPostAt = now
+		}
+	}); err != nil {
 		return err
 	}
 	if entry.Outcome == AutoPosted && a.Told != nil {
 		a.Told(entry)
 	}
 	return nil
+}
+
+// unlikeCleared says why a waiting post is not what the checks cleared, or "":
+// one queued by an older version, or a picture file that changed since.
+func (w autoWaiting) unlikeCleared() string {
+	if w.Cleared == nil || w.Cleared.Rules != ClearedRules {
+		return "it was checked under earlier rules"
+	}
+	if w.Cleared.Text != w.Text || len(w.Cleared.Files) != len(w.Media) {
+		return "it is not what the checks cleared"
+	}
+	for _, file := range w.Cleared.Files {
+		if !unchanged(filepath.Join(w.Cleared.Dir, file.File), file.SHA256) || file.Poster != nil {
+			return "its picture is not the one the checks cleared"
+		}
+	}
+	return ""
+}
+
+func unchanged(path, sum string) bool {
+	raw, err := os.ReadFile(path)
+	if err != nil || sum == "" {
+		return false
+	}
+	digest := sha256.Sum256(raw)
+	return hex.EncodeToString(digest[:]) == strings.ToLower(sum)
 }
 
 func isMissing(err error) bool { return errors.Is(err, os.ErrNotExist) }
