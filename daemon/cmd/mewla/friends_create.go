@@ -156,7 +156,16 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	past = friends.WithLog(past, log, waiting)
-	tried := friends.TriedIdeas(log)
+	tried, err := store.RecentIdeas()
+	if err != nil {
+		return err
+	}
+	// The ideas of earlier sittings in -out do not come back either.
+	ideasPath := filepath.Join(*out, "ideas.json")
+	var had []string
+	if raw, err := os.ReadFile(ideasPath); err == nil {
+		_ = json.Unmarshal(raw, &had)
+	}
 	var works []friends.FinishedWork
 	if *worksFile != "" {
 		if works, err = readWorkList(*worksFile, time.Now().Add(-7*24*time.Hour), 25); err != nil {
@@ -234,7 +243,7 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 		started := time.Now()
 		in := friends.StudioInput{
 			Guidance: guidance, Identity: identity, Past: append(append([]friends.PastPost{}, made...), past...),
-			Followers: followers, Works: works, Voice: voice, Tried: tried, Pet: me.PetID,
+			Followers: followers, Works: works, Voice: voice, Tried: append(append([]string{}, had...), tried...), Pet: me.PetID,
 		}
 		session, err := studio.Create(ctx, in, filepath.Join(*out, name))
 		if err != nil {
@@ -253,7 +262,10 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 		if err := os.WriteFile(filepath.Join(*out, name+".json"), raw, 0o600); err != nil {
 			return err
 		}
-		tried = append(friends.TriedIdeas([]friends.AutoEntry{{Pieces: session.Notes()}}), tried...)
+		had = append(session.Gists(), had...)
+		if raw, err := json.MarshalIndent(had, "", "  "); err == nil {
+			_ = os.WriteFile(ideasPath, raw, 0o600)
+		}
 		piece, ok := session.KeptPiece()
 		if ok {
 			kept++

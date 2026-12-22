@@ -1700,6 +1700,12 @@ func (s Session) Gists() []string {
 	return out
 }
 
+// RecentIdeas are the ideas of the last ideaKeep, newest first.
+func (s *Store) RecentIdeas() ([]string, error) {
+	ledger, err := s.loadAuto()
+	return recentIdeas(ledger.Ideas, s.now()), err
+}
+
 // recentIdeas are the gists of notes younger than ideaKeep, newest first.
 func recentIdeas(notes []IdeaNote, now time.Time) []string {
 	var out []string
