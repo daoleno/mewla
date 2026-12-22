@@ -215,7 +215,7 @@ message.
 
 With **Settings → Labs → Comics** on, a moment in your chat with Brain can
 become a four-panel comic starring your pet. Long-press a message or a picture
-and choose **Make a comic**, or just ask Brain for one. It takes about a minute
+and choose **Make a comic** (**Comic** on an iPhone), or just ask Brain for one. It takes about a minute
 and a half, and draws itself in the chat.
 
 - Your own agent finds the joke and writes the script on your computer. Names,
