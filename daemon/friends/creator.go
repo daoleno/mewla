@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -1161,6 +1162,7 @@ func (s *Studio) make(ctx context.Context, in StudioInput, ideas []Idea, languag
 		case KindChart:
 			piece.Chart = made.Chart
 		}
+		piece.Scene = withoutWords(piece.Scene, plainNames(s.Private))
 		if why := s.unmakeable(piece); why != "" {
 			piece.Fate, piece.Critique = FateBroken, why
 		}
@@ -1170,6 +1172,22 @@ func (s *Studio) make(ctx context.Context, in StudioInput, ideas []Idea, languag
 		return nil, errors.New("no pieces came back")
 	}
 	return pieces, nil
+}
+
+// withoutWords cuts words out of a scene. An everyday word that happens to be
+// a private name here ("content") must not reach the image service, and the
+// scene reads well enough without it to be worth drawing. What a post says is
+// never cut: there it stops the piece.
+func withoutWords(scene string, words []string) string {
+	if scene == "" || len(words) == 0 {
+		return scene
+	}
+	quoted := make([]string, len(words))
+	for i, word := range words {
+		quoted[i] = regexp.QuoteMeta(word)
+	}
+	cut := regexp.MustCompile(`(?i)[ \t]?\b(?:` + strings.Join(quoted, "|") + `)\b`)
+	return strings.TrimSpace(cut.ReplaceAllString(scene, ""))
 }
 
 // plainNames are the private names that look like ordinary words ("bubble"),

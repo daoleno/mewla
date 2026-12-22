@@ -31,11 +31,18 @@ const (
 	artistWait = 6 * time.Minute
 	// maxDrawnBytes bounds a generated picture's download.
 	maxDrawnBytes = 24 << 20
+	// artistOrderWait and artistJobWait are how many seconds the service holds
+	// an answer back: short for the order, so its job is known before anything
+	// can time out (an order is never sent twice), longer for looking.
+	artistOrderWait = 5
+	artistJobWait   = 45
+	// artistLooks is how many times in a row looking at a job may fail.
+	artistLooks = 4
 	// artistFetches is how often a finished picture's download is tried.
 	artistFetches = 4
 )
 
-// artistFetchPause is the wait before the second try, longer before each next.
+// artistFetchPause is the wait before a second try, longer before each next.
 var artistFetchPause = 3 * time.Second
 
 // artistTools are the tools a picture takes, reading back included.
@@ -122,12 +129,13 @@ func (a *Artist) Draw(ctx context.Context, prompt string, reference Reference, d
 	}
 	var made drawnAnswer
 	err = a.call(ctx, account, "generate_image", map[string]any{
-		"project_id": project, "wait_s": 85,
+		"project_id": project, "wait_s": artistOrderWait,
 		"items": []map[string]any{{"prompt": prompt, "references": []string{sheet}, "quality": "high", "size": "1024x1024"}},
 	}, &made)
 	if err != nil {
 		return "", err
 	}
+	failed := 0
 	for {
 		if url := made.url(); url != "" {
 			return a.fetch(ctx, url, dir)
@@ -145,13 +153,20 @@ func (a *Artist) Draw(ctx context.Context, prompt string, reference Reference, d
 		if job.Status == "failed" || job.Status == "cancelled" || job.ID == "" {
 			return "", fmt.Errorf("Onlora could not draw it: %s", firstNonEmptyText(job.Message, job.Status))
 		}
-		made = drawnAnswer{}
-		if err := a.call(ctx, account, "get_job", map[string]any{"job_ids": []string{job.ID}, "wait_s": 60}, &made); err != nil {
-			return "", err
+		var seen drawnAnswer
+		if err := a.call(ctx, account, "get_job", map[string]any{"job_ids": []string{job.ID}, "wait_s": artistJobWait}, &seen); err != nil {
+			// Looking again costs nothing, the picture is paid for.
+			if failed++; failed == artistLooks || ctx.Err() != nil {
+				return "", err
+			}
+			select {
+			case <-ctx.Done():
+				return "", err
+			case <-time.After(artistFetchPause):
+			}
+			continue
 		}
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
+		made, failed = seen, 0
 	}
 }
 

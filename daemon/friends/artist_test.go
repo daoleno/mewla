@@ -23,6 +23,7 @@ type fakeOnlora struct {
 	picture string
 	slow    int // get_job answers before the picture is there
 	fail    string
+	deaf    int // get_job calls that time out first
 }
 
 func (o *fakeOnlora) call(_ context.Context, _ string, tool string, args map[string]any) (json.RawMessage, error) {
@@ -58,6 +59,10 @@ func (o *fakeOnlora) call(_ context.Context, _ string, tool string, args map[str
 		}
 		return answer(done)
 	case "get_job":
+		if o.deaf > 0 {
+			o.deaf--
+			return nil, errors.New("Onlora did not answer within 2m0s")
+		}
 		if o.slow--; o.slow > 0 {
 			return answer(job("running"))
 		}
@@ -205,6 +210,11 @@ func TestArtistFetchesAPaidPictureAgain(t *testing.T) {
 	if n := strings.Count(strings.Join(onlora.calls, " "), "generate_image"); n != 1 {
 		t.Fatalf("paid for %d pictures", n)
 	}
+	// Looking at the job may time out; the order is not sent again.
+	onlora.calls, onlora.slow, onlora.deaf, tries = nil, 1, 2, broken
+	if _, err := artist.Draw(context.Background(), "a cat", sheet, t.TempDir()); err != nil || strings.Join(onlora.calls, " ") != "generate_image get_job get_job get_job" {
+		t.Fatalf("calls = %v, %v", onlora.calls, err)
+	}
 	// One that never comes names its cause, never the signed link.
 	broken, tries = 1000, 0
 	_, err = artist.Draw(context.Background(), "a cat", sheet, t.TempDir())
@@ -216,3 +226,13 @@ func TestArtistFetchesAPaidPictureAgain(t *testing.T) {
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestAnEverydayWordThatIsAPrivateNameIsCutFromTheScene(t *testing.T) {
+	got := withoutWords("The cat, content and round, hugs a Bubble. Contented bubbles float.", []string{"content", "bubble"})
+	if want := "The cat, and round, hugs a. Contented bubbles float."; got != want {
+		t.Fatalf("got %q", got)
+	}
+	if got := withoutWords("A cat.", nil); got != "A cat." {
+		t.Fatalf("got %q", got)
+	}
+}
