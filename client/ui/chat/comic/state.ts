@@ -88,8 +88,12 @@ async function ask(run: (server: StoredServer) => Promise<unknown>): Promise<boo
   }
 }
 
-/** Starts a comic; the row comes with the thread's next change. */
-export const startComic = (source: ComicSource) => ask((server) => makeComic(server, source, untracked(pet).id));
+/** Starts a comic: its id, "" when it did not start; the row comes with the thread's next change. */
+export async function startComic(source: ComicSource): Promise<string> {
+  let id = "";
+  await ask(async (server) => { id = String((await makeComic(server, source, untracked(pet).id)).id ?? ""); });
+  return id;
+}
 export const askNext = (comic: Comic) => ask((server) => nextComic(server, comic.id));
 export const askChange = (comic: Comic, take: number, words: string) => ask((server) => changeComic(server, comic.id, take, words));
 export const askUndo = (comic: Comic, take: number) => ask((server) => undoComic(server, comic.id, take));

@@ -44,7 +44,7 @@ export function ComicRow(props: { item: () => ComicTimelineItem; handlers: Comic
 function Pages(props: { comic: () => Comic; star: () => Pet; handlers: ComicHandlers }) {
   const comic = props.comic;
   const width = density() === "phone" ? 300 : 320;
-  const pages = computed(() => comicPages(comic()));
+  const pages = computed(() => comicPages(comic(), props.handlers.live()));
   const at = signal(untracked(() => restedAt.get(comic().id) ?? 0));
   // A recycled cell handed another comic opens at that one's own page.
   let shown = untracked(comic).id;

@@ -85,9 +85,9 @@ export function comicAlt(take: Pick<ComicTake, "title" | "captions">): string {
   return ["Comic", take.title, ...take.captions].filter(Boolean).join(". ");
 }
 
-/** The pages of its row: every ending, then an empty one that draws another when the person goes there. */
-export function comicPages(comic: Comic): number {
-  return Math.max(1, comic.takes.length + (comicAsksMore(comic) ? 1 : 0));
+/** The pages of its row: every ending, then, while comics are on (`live`), an empty one that draws another when the person goes there. */
+export function comicPages(comic: Comic, live = true): number {
+  return Math.max(1, comic.takes.length + (live && comicAsksMore(comic) ? 1 : 0));
 }
 
 /** The empty page is there once the last ending settled. */

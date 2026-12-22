@@ -103,6 +103,8 @@ export function showRequestCard(key: string): void {
 const activity = computed(() => brainThread().conversation?.activity);
 /** The person's sends from Brain's composer: each brings the sent message to the top of the thread (as a Session's do). */
 const brainSends = signal(0);
+/** The comic just asked for, until its row is in the thread and the thread goes there: gone to before, it would stop above it. */
+const comicComing = signal("");
 /** The activity a Stop was sent for: the button says "Stopping…" until that turn ends. */
 const stoppingFor = signal("");
 const timeline = createChatTimeline("brain");
@@ -615,6 +617,11 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
     if (changingComic()) untracked(focusComposer);
   });
   effect(() => {
+    const row = comicComing() && `comic:${comicComing()}`;
+    if (!row || !items().some((item) => item.id === row)) return;
+    untracked(() => { comicComing.set(""); brainSends.set(brainSends() + 1); });
+  });
+  effect(() => {
     const said = comicNotice();
     if (said) untracked(() => { notice.set(said); comicNotice.set(""); });
   });
@@ -682,7 +689,7 @@ export function Home(props: { perch?: PerchHome } = {}) {
     },
     // A comic of a message or a picture (Labs › Comics): its row comes at the thread's end, so the thread goes there.
     get onComic() {
-      return routedBrainThread() || !comicsOn() ? undefined : (source: ComicSource) => void startComic(source).then((made) => made && brainSends.set(untracked(brainSends) + 1));
+      return routedBrainThread() || !comicsOn() ? undefined : (source: ComicSource) => void startComic(source).then((id) => comicComing.set(id));
     },
     // A reply's image (a Calendar run's result too) is a file on Brain's host.
     loadImage: (path: string, full?: boolean) => {

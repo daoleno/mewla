@@ -168,5 +168,7 @@ describe("comics", () => {
     await row(off, done);
     await off.waitFor("id:comic-share");
     expect(off.shows("id:comic-change")).toBe(false);
+    // An empty sheet would wait for an ending nobody can ask for.
+    expect(off.shows("id:comic-page-1")).toBe(false);
   }, 20_000);
 });
