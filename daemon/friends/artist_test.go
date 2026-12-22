@@ -259,3 +259,10 @@ func TestAnEverydayWordThatIsAPrivateNameIsCutFromTheScene(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestAGoodIdeaThatWasNotDrawnMayComeBack(t *testing.T) {
+	log := []AutoEntry{{Pieces: []PieceNote{{Idea: "kept", Fate: FateKept}, {Idea: "queue", Fate: FateNotDrawn}, {Idea: "well", Fate: FateBroken}, {Idea: "dull", Fate: FateBelowBar}}}}
+	if got := TriedIdeas(log); len(got) != 1 || got[0] != "dull" {
+		t.Fatalf("tried = %v", got)
+	}
+}

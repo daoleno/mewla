@@ -1652,7 +1652,13 @@ func TriedIdeas(log []AutoEntry) []string {
 	var out []string
 	for i := len(log) - 1; i >= 0; i-- {
 		for _, piece := range log[i].Pieces {
-			if piece.Fate == FateKept || piece.Idea == "" {
+			switch piece.Fate {
+			case FateKept, FateNotDrawn, FateRunnerUp, FateBroken:
+				// Kept, or good and without a picture's place that night: it
+				// may come back.
+				continue
+			}
+			if piece.Idea == "" {
 				continue
 			}
 			if out = append(out, piece.Idea); len(out) == triedMax {
