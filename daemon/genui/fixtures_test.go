@@ -43,7 +43,16 @@ const partsAnswer = "# Every part\n" +
 	"  <Button kind=\"secondary\" onPress={() => amount.set(40)}>Reset</Button>\n" +
 	"</Row>\n"
 
-var fixtureAnswers = map[string]string{"partsAnswer": partsAnswer}
+// statAnswer is a Stat on a Panel it shares with other content, and one on its own.
+const statAnswer = "# Stat on a panel\n" +
+	"<Panel>\n" +
+	"  <Stat label=\"Trip fund\" value={3600} />\n" +
+	"  <Text>Twelve deposits</Text>\n" +
+	"</Panel>\n" +
+	"<Stat label=\"On its own\" value={86} />\n" +
+	"<Text>After it</Text>\n"
+
+var fixtureAnswers = map[string]string{"partsAnswer": partsAnswer, "statAnswer": statAnswer}
 
 var cardImport = regexp.MustCompile(`(?m)^import \{ ([^}]*) \} from "mewla/card";$`)
 

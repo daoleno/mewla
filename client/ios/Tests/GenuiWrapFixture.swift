@@ -231,13 +231,20 @@ function __MStack(props) {
 		return __nsh_hv4;
 	})();
 }
+/** Whether a part stands on a Panel: it shares that surface instead of drawing its own. */
+const __mOnPanel = __mContext(false);
 /** A surface: the reply's own card look. */
 function __MPanel(props) {
 	return (() => {
 		const __nsh_hv5 = _$mewla_element("view");
 		_$mewla_bindProp(__nsh_hv5, "class", () => __mCls("gap-2 rounded-2xl bg-card p-4", props));
 		_$mewla_bindProp(__nsh_hv5, "style", () => props.style);
-		_$mewla_insert(__nsh_hv5, () => props.children);
+		_$mewla_insert(__nsh_hv5, _$mewla_component(__mOnPanel.Provider, {
+			value: true,
+			get children() {
+				return props.children;
+			}
+		}));
 		return __nsh_hv5;
 	})();
 }
@@ -292,7 +299,7 @@ function __MStat(props) {
 	const delta = () => __mRead(props.delta);
 	return (() => {
 		const __nsh_hv10 = _$mewla_element("view");
-		_$mewla_bindProp(__nsh_hv10, "class", () => __mCls("min-w-24 gap-1 rounded-2xl bg-card p-3", props));
+		_$mewla_bindProp(__nsh_hv10, "class", () => __mCls(__mOnPanel() ? "min-w-24 gap-1" : "min-w-24 gap-1 rounded-2xl bg-card p-3", props));
 		_$mewla_bindProp(__nsh_hv10, "style", () => props.style);
 		const __nsh_hv11 = _$mewla_element("text");
 		_$mewla_prop(__nsh_hv11, "class", "text-caption text-muted-foreground line-clamp-1");

@@ -186,9 +186,16 @@ function __MStack(props: __MProps) {
   return <__MView class={__mCls("gap-3", props)} style={props.style}>{props.children}</__MView>;
 }
 
+/** Whether a part stands on a Panel: it shares that surface instead of drawing its own. */
+const __mOnPanel = __mContext(false);
+
 /** A surface: the reply's own card look. */
 function __MPanel(props: __MProps) {
-  return <__MView class={__mCls("gap-2 rounded-2xl bg-card p-4", props)} style={props.style}>{props.children}</__MView>;
+  return (
+    <__MView class={__mCls("gap-2 rounded-2xl bg-card p-4", props)} style={props.style}>
+      <__mOnPanel.Provider value={true}>{props.children}</__mOnPanel.Provider>
+    </__MView>
+  );
 }
 
 /** Tiles two to a row on a phone, more on a wider screen: each part in it grows from 8 rem. */
@@ -229,7 +236,7 @@ function __MStat(props: __MProps) {
   };
   const delta = () => __mRead(props.delta) as number | undefined;
   return (
-    <__MView class={__mCls("min-w-24 gap-1 rounded-2xl bg-card p-3", props)} style={props.style}>
+    <__MView class={__mCls(__mOnPanel() ? "min-w-24 gap-1" : "min-w-24 gap-1 rounded-2xl bg-card p-3", props)} style={props.style}>
       <__MText class="text-caption text-muted-foreground line-clamp-1">{props.label}</__MText>
       <__MText class="text-stat font-semibold tabular-nums text-foreground">{value()}</__MText>
       <If when={typeof delta() === "number"}>
