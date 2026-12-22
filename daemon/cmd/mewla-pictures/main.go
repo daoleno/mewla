@@ -54,7 +54,7 @@ func run(args []string) error {
 	flags.StringVar(&config.Origin, "origin", "https://friends-media.mewla.ai", "public host the pictures come from")
 	flags.StringVar(&dir, "dir", "/var/lib/mewla-pictures", "directory for the copies and the certificate")
 	flags.Int64Var(&config.MaxBytes, "max-bytes", 1<<30, "largest size of the copies on disk")
-	flags.IntVar(&config.BytesPerSecond, "bytes-per-second", 6<<20, "bandwidth of all readers together")
+	flags.IntVar(&config.BytesPerSecond, "bytes-per-second", 2<<20, "bandwidth of all readers together")
 	flags.IntVar(&maxConnections, "max-connections", 512, "connections open at a time")
 	flags.StringVar(&hostname, "hostname", "", "public host name of the pictures here (for the certificate)")
 	flags.StringVar(&httpAddress, "addr", ":8080", "plain HTTP listen address: /healthz, /stats, and the pictures for development")

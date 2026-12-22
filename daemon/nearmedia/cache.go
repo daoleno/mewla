@@ -55,10 +55,10 @@ type Config struct {
 	// MaxBytes bounds the copies on disk; the longest unread go first.
 	// Default 1 GiB.
 	MaxBytes int64
-	// BytesPerSecond is what all readers together get. Default 6 MiB/s.
+	// BytesPerSecond is what all readers together get. Default 2 MiB/s.
 	BytesPerSecond int
 	// MaxTransfers is how many pictures are sent at a time, and
-	// MaxTransfersPerIP how many of those to one address. Defaults 96, 24.
+	// MaxTransfersPerIP how many of those to one address. Defaults 32, 16.
 	MaxTransfers      int
 	MaxTransfersPerIP int
 	// Recheck is how often the origin is asked whether a copy's picture still
@@ -115,9 +115,9 @@ func New(config Config) (*Cache, error) {
 		return nil, errors.New("the pictures need a directory")
 	}
 	defaultTo(&config.MaxBytes, 1<<30)
-	defaultTo(&config.BytesPerSecond, 6<<20)
-	defaultTo(&config.MaxTransfers, 96)
-	defaultTo(&config.MaxTransfersPerIP, 24)
+	defaultTo(&config.BytesPerSecond, 2<<20)
+	defaultTo(&config.MaxTransfers, 32)
+	defaultTo(&config.MaxTransfersPerIP, 16)
 	defaultTo(&config.Recheck, 15*time.Minute)
 	defaultTo(&config.MaxAge, 90*time.Minute)
 	defaultTo(&config.Patience, 2500*time.Millisecond)

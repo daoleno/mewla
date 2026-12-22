@@ -431,8 +431,9 @@ relay for it: a 9 s restart (12-22) sent all 11 of its computers to Quebec for
 
 What it takes from the host is bounded, and what does not fit goes to
 `friends-media.mewla.ai` by redirect: 1 GiB of disk (longest unread first), 192
-MB of memory, half a CPU, 6 MiB/s for everyone together, 96 transfers (24 per
-address), 512 connections. It holds no credentials: it reads the public host.
+MB of memory, half a CPU, 2 MiB/s for everyone together (16 Mbit/s: with TURN's
+cap of 180 within the host's 200), 32 transfers (16 per address), 512
+connections. It holds no credentials: it reads the public host.
 It takes GET and HEAD of a picture's key and nothing else, no video.
 
 - Upgrade: load the image on the host as for the relay, then

@@ -127,8 +127,8 @@ accessories:
   # Hong Kong"): a read-only copy of friends-media.mewla.ai with no credentials,
   # reached through the relay's SNI route. It must never be felt by the relay
   # and TURN beside it, so everything it takes is bounded: 1 GiB of disk,
-  # 192 MB of memory, half a CPU, 6 MiB/s (48 of the host's 200 Mbit/s) and 512
-  # connections. What does not fit it sends to friends-media.mewla.ai.
+  # 192 MB of memory, half a CPU, 2 MiB/s (16 Mbit/s, which with TURN's cap of 180
+  # stays within the host's 200) and 512 connections. What does not fit it sends to friends-media.mewla.ai.
   # Its own version (MEWLA_PICTURES_VERSION, else MEWLA_LINK_VERSION).
   pictures:
     image: localhost:5555/daoleno/mewla-link:<%= ENV.fetch("MEWLA_PICTURES_VERSION") { ENV.fetch("MEWLA_LINK_VERSION", "latest") } %>
@@ -140,7 +140,7 @@ accessories:
       -tls-addr=:8443
       -proxy-protocol
       -max-bytes=1073741824
-      -bytes-per-second=6291456
+      -bytes-per-second=2097152
       -max-connections=512
     env:
       clear:
