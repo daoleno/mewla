@@ -207,6 +207,15 @@ class WorkflowContractTests(unittest.TestCase):
         listed = texts["rerun-unacquired.yml"].split("    workflows:\n")[1].split("    types:")[0]
         self.assertEqual(set(re.findall(r'- "(.+)"', listed)), names)
 
+    def test_the_runs_a_token_dispatched_ask_the_watcher_themselves(self):
+        ask = 'gh workflow run rerun-unacquired.yml --ref main -f "run_id=$GITHUB_RUN_ID" -f dry_run=false ||'
+        release = (WORKFLOWS / "release-artifacts.yml").read_text()
+        self.assertIn(ask, release.split("\n  report:\n")[1])
+        ios = (WORKFLOWS / "ios-release.yml").read_text().split("\n  rerun-if-unacquired:\n")[1]
+        self.assertIn("if: always() && needs.archive.result != 'success'", ios)
+        self.assertIn("actions: write", ios)
+        self.assertIn(ask, ios)
+
     def test_the_messages_it_reads_are_the_ones_the_release_writes(self):
         helper = (ROOT / "client/scripts/lib/artifact.sh").read_text()
         self.assertIn('fail "$job ended without $name ($state)"', helper)

@@ -116,7 +116,7 @@ Until v0.4.4 the desktop archives were public a few minutes before the APK, the 
 
 GitHub sometimes gives a job no runner and cancels it after 15 min: "The job was not acquired by Runner of type hosted even after multiple attempts". On 2026-12-21/22 every cancelled Mac job here was this, on `macos-26`, `macos-latest` and `xcode-27` alike, with at most three of our Mac jobs running at once (the account's limit is [five](https://docs.github.com/en/actions/reference/limits)), so fewer jobs would not cure it.
 
-`rerun-unacquired.yml` watches every workflow with a Mac job. When a run ends red, [`scripts/rerun-unacquired.py`](../scripts/rerun-unacquired.py) asks GitHub for **Re-run failed jobs**, waits for that attempt and looks again, if every red job of the run is one of:
+`rerun-unacquired.yml` watches every workflow with a Mac job (the release and iPhone runs, which a workflow's token dispatches, also ask for it by name when they do not succeed). When a run ends red, [`scripts/rerun-unacquired.py`](../scripts/rerun-unacquired.py) asks GitHub for **Re-run failed jobs**, waits for that attempt and looks again, if every red job of the run is one of:
 
 - a job that got no machine (no runner, no step, that annotation);
 - a job that only waited for such a job's artifact ("… ended without … (completed cancelled)");

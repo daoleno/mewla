@@ -178,7 +178,7 @@ def main(argv: list[str] | None = None, make_github=GitHub) -> int:
     while True:
         run = github.run(args.run)
         if run["status"] != "completed" or run["run_attempt"] <= asked:
-            time.sleep(60)
+            time.sleep(120)
             continue
         verdict = look(github, run)
         if verdict == "none":

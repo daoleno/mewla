@@ -279,7 +279,7 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
             self.assertIn(needle, ios)
         # Only the publish job can write the repository, and only this one can dispatch.
         self.assertEqual(RELEASE.count("contents: write"), 1)
-        self.assertEqual(RELEASE.count("actions: write"), 4)  # the iPhone, the site, the Play and the OTA dispatch
+        self.assertEqual(RELEASE.count("actions: write"), 5)  # the iPhone, the site, the Play, the OTA and the rerun dispatch
         self.assertNotIn("ios-release.yml", PREPARATION)
 
     def test_the_site_follows_publication(self):
