@@ -1,3 +1,4 @@
+import { isImageAttachment } from "./imageSource";
 import { sessionFileMediaKindForPath } from "./sessionFileMedia";
 
 /** Brain's workspace on the current computer: the folder its notes and files live in. */
@@ -155,9 +156,10 @@ export function brainWorkspaceEntryAccessibilityLabel(kind: string, name: string
   return `${kind === "directory" ? "Open folder" : "Open file"} ${name}`;
 }
 
-export function brainWorkspaceEntryIconName(kind: string, path: string): "folder" | "document-text" | "document" | "play" {
+export function brainWorkspaceEntryIconName(kind: string, path: string): "folder" | "document-text" | "document" | "image" | "play" {
   if (kind === "directory") return "folder";
   if (sessionFileMediaKindForPath(path)) return "play";
+  if (isImageAttachment({ path })) return "image";
   return brainWorkspaceMarkdownPath(path) ? "document-text" : "document";
 }
 

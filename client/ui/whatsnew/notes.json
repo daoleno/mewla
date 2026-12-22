@@ -18,7 +18,8 @@
         }
       ],
       "fixes": [
-        "A number tile inside a card panel now lines up with the rest of the card."
+        "A number tile inside a card panel now lines up with the rest of the card.",
+        "Files are one row each: long names keep their end, and pictures have their own icon."
       ]
     },
     {

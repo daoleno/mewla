@@ -18,7 +18,7 @@ const FILE_MARKS: Record<string, BrandMark> = {
 /**
  * A Files or Workspace row's leading icon (SPEC §10.4): its kind's glyph on the neutral tile, or the product's mark for a file whose name names it (package.json, go.mod, Dockerfile).
  */
-export function fileLead(kind: string, path: string): RowLeading<"folder" | "document-text" | "document" | "play"> {
+export function fileLead(kind: string, path: string): RowLeading<"folder" | "document-text" | "document" | "image" | "play"> {
   if (kind === "directory") return { kind: "tile", glyph: "folder" };
   const name = (path.split("/").pop() ?? "").toLowerCase();
   const mark = FILE_MARKS[name];

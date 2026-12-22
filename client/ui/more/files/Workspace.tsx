@@ -192,8 +192,9 @@ function WorkspaceFolder(props: { trail: string[]; name: string; hostSession?: S
           <Row
             testID={`workspace-${entry.path}`}
             title={entry.name}
+            fileName
             lead={fileLead(entry.kind, entry.path)}
-            value={entry.kind === "directory" || entry.size === undefined ? undefined : formatBytes(entry.size)}
+            subtitle={entry.kind === "directory" || entry.size === undefined ? undefined : formatBytes(entry.size)}
             chevron={entry.kind === "directory"}
             accessibilityLabel={brainWorkspaceEntryAccessibilityLabel(entry.kind, entry.name)}
             selected={entry.kind !== "directory" && props.selected() === entry.path}

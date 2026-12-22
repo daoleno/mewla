@@ -270,7 +270,7 @@ export function MailPanel(props: { accountId: string }) {
                 <Each of={(m().links ?? []).slice(0, 10)} key={(link) => link}>{(link) => <Row title={link()} subtitleOneLine chevron onPress={() => void openUrl(link()).catch(() => {})} />}</Each>
               </Section></If>
             <If when={(m().attachments ?? []).length}><Section title="Attachments">
-                <Each of={m().attachments ?? []} key={(a) => String(a.index)}>{(a) => <Row lead={tile("attach")} title={a().filename} value={`${Math.max(1, Math.round(a().size / 1024))} KB`} />}</Each>
+                <Each of={m().attachments ?? []} key={(a) => String(a.index)}>{(a) => <Row lead={tile("attach")} title={a().filename} fileName subtitle={`${Math.max(1, Math.round(a().size / 1024))} KB`} />}</Each>
               </Section></If>
             <View class="mt-4 items-center"><GhostAction testID="mail-back-to-address" label="Back" onPress={() => message.set(null)} /></View>
           </View>

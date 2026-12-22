@@ -19,6 +19,7 @@ describe("Brain workspace", () => {
     expect(brainWorkspaceEntryIconName("file", "song.flac")).toBe("play");
     expect(brainWorkspaceEntryIconName("file", "plan.md")).toBe("document-text");
     expect(brainWorkspaceEntryIconName("file", "data.csv")).toBe("document");
+    expect(brainWorkspaceEntryIconName("file", "shots/login.jpeg")).toBe("image");
   });
 
   test("a daemon from before paging: its whole folder, folders first, nameless entries dropped, no children", () => {

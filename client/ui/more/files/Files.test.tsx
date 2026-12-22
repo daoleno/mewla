@@ -506,6 +506,37 @@ describe("Brain workspace", () => {
     expect(app.shows("id:workspace-copy")).toBe(true);
   });
 
+  // Owner 12-22: each file of a folder of long names took three lines, the tile over the name over the size.
+  for (const size of [{ width: 390, fontScale: 1 }, { width: 363, fontScale: 1.3 }, { width: 320, fontScale: 1.15 }]) {
+    test(`a file is one row, its tile beside its name and its name's end kept, at ${size.width} points, text ${size.fontScale}`, async () => {
+      const names = ["preview-gift-friend-upgrade-after.png", "preview-gift-friend-upgrade-checkout.png", "季度复盘与下一步计划讨论记录-最终版.md"];
+      const entries = names.map((name) => ({ name, path: `notes/${name}`, kind: "file", size: 65_540 }));
+      const app = await open(HARNESS, {
+        platform: "android", width: size.width, height: 844, fontScale: size.fontScale,
+        host: {
+          params: { page: { name: "files-workspace", trail: ["notes"] } },
+          handlers: { ...secureStore(), "app.daemon": () => ({ reply: "brain_workspace_tree", workspace_tree: { workspace: "/home/me/brain", path: "notes", entries } }) },
+        },
+      });
+      await app.waitFor(`id:workspace-notes/${names[0]}`);
+      for (const name of names) {
+        const row = app.layout(`id:workspace-notes/${name}`)!;
+        const tile = app.layout(`id:workspace-notes/${name}-lead`)!;
+        const whole = app.layout(`label:${name}`)!;
+        // The name starts beside the tile and ends inside the row (16 of padding), and the tile is level with it and the size.
+        expect(whole.x >= tile.x + tile.width).toBe(true);
+        expect(whole.x + whole.width <= row.x + row.width - 16 + 0.5).toBe(true);
+        expect(tile.y < whole.y + whole.height + 24 && tile.y + tile.height > whole.y).toBe(true);
+        expect(row.height < 96).toBe(true);
+      }
+      // The end that tells the two screenshots apart is a piece of its own, after the start and within the row.
+      const end = app.layout("text:ade-checkout.png")!;
+      const row = app.layout(`id:workspace-notes/${names[1]}`)!;
+      expect(end.x + end.width <= row.x + row.width - 16 + 0.5).toBe(true);
+      expect(app.texts()).toContain("64 KB");
+    });
+  }
+
   test("on wide with an 880 pt right pane a file opens beside its folder; narrower, on its own page", async () => {
     const app = await open(HARNESS, {
       width: 1280,

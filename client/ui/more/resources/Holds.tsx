@@ -13,6 +13,7 @@ import {
 } from "../../../core/resources/holds";
 import { formatBytes } from "../../../core/resources/resourceTelemetry";
 import { DateStyle, formatDate } from "../../../core/timeline/dates";
+import { FileName } from "../../kit/FileName";
 import { Notice, Section, SectionLabel } from "../../kit/kit";
 import { daemon } from "../daemon";
 
@@ -53,7 +54,7 @@ export function Holds(props: { holds: ResourceHolds; onRestored: () => void }) {
       <If when={h().kept.length}>
         <SectionLabel title="Kept" icon="bookmark" count={h().kept.length} />
         <Section testID="holds-kept" flush>
-          {h().kept.map((k) => <Row title={baseName(k.path)} meta={k.why} value={k.until ? `Until ${formatDate(new Date(k.until), DateStyle.shortDate)}` : undefined} />)}
+          {h().kept.map((k) => <Row file title={baseName(k.path)} meta={k.why} value={k.until ? `Until ${formatDate(new Date(k.until), DateStyle.shortDate)}` : undefined} />)}
         </Section>
       </If>
       <SectionLabel title="Collected today" icon="trash" count={`${h().today.items} · ${formatBytes(h().today.bytes)}`} testID="holds-today" />
@@ -61,7 +62,7 @@ export function Holds(props: { holds: ResourceHolds; onRestored: () => void }) {
       <If when={h().today.restorable.length}>
         <Section testID="holds-restorable" flush>
           {h().today.restorable.map((item) => (
-            <Row testID={`collected-${item.id}`} title={baseName(item.original)} meta={item.reason} value={formatBytes(item.bytes)}>
+            <Row file testID={`collected-${item.id}`} title={baseName(item.original)} meta={item.reason} value={formatBytes(item.bytes)}>
               <Button hitSlop={{ top: 6, bottom: 6 }}
                 testID={`restore-${item.id}`}
                 accessibilityLabel={`Restore ${baseName(item.original)}`}
@@ -87,12 +88,13 @@ function kindMeta(k: HoldKind): string {
   return parts.join(" · ");
 }
 
-function Row(props: { title: string; meta?: string; value?: string; testID?: string; children?: JSX.Element }) {
+/** `file`: the title is a path's last name, cut in the middle so its extension stays. */
+function Row(props: { title: string; file?: boolean; meta?: string; value?: string; testID?: string; children?: JSX.Element }) {
   return (
     <View testID={props.testID}>
       <View class="flex-row items-center gap-3 px-4 py-3">
         <View class="min-w-0 flex-1">
-          <Text class="text-body line-clamp-1">{props.title}</Text>
+          <If when={props.file} else={<Text class="text-body line-clamp-1">{props.title}</Text>}><FileName name={props.title} keep={12} class="text-body" /></If>
           <If when={props.meta}><Text class="text-sub text-muted-foreground line-clamp-2">{props.meta}</Text></If>
         </View>
         <If when={props.value}><Text class="font-mono text-code" style={{ fontVariant: ["tabular-nums"] }}>{props.value}</Text></If>
