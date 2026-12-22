@@ -49,6 +49,7 @@ import type { TimelineItem } from "./types";
 import { compareConversationEvents } from "../conversation/reconciliation";
 import { isImageAttachment } from "../files/imageSource";
 import { taskNotificationTimelineItem } from "./taskNotificationCardModel";
+import { comicTimelineItem } from "../comics/comic";
 import { grantRequestTimelineItem } from "./grantRequestModel";
 import { pluginNoticeTimelineItem } from "./pluginNoticeModel";
 import { pathBasename } from "./pathDisplay";
@@ -223,6 +224,11 @@ export function buildTimelineFromSortedEvents(
       const grantRequest = grantRequestTimelineItem(event);
       if (grantRequest) {
         items.push(grantRequest);
+        continue;
+      }
+      const comic = comicTimelineItem(event);
+      if (comic) {
+        items.push(comic);
         continue;
       }
       const workCard = brainWorkEventTimelineItemFromConversationEvent(event);

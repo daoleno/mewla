@@ -1,0 +1,10 @@
+// A comic in Brain's thread (--entry ui/fixture/ComicsApp.tsx), there.
+await app.waitFor("id:composer", { timeout: 20000 });
+const row = async (comic) => { await app.host.send("comics.row", comic); await app.wait(500); };
+const crossed = ["猫板着脸当侦探，给室友的嘴边抹上焦糖", "室友打开冰箱找新布丁，盘子里端坐着猫", "猫一爪按住一个，再把空盘子推给她"];
+const first = { state: "ready", title: "自己站出来", captions: ["谁吃了我的布丁？", "自己站出来。", "很好吃。", "下次买两个。"], picture: "/state/comics/1.jpg", marked: "/state/comics/1-cat.jpg" };
+const second = { state: "ready", title: "陪葬", captions: ["一", "二", "三", "四"], picture: "/state/comics/2.jpg", marked: "/state/comics/2-cat.jpg" };
+const done = { state: "ready", crossed, left: ["林小满", "栖木公寓"], more: true, takes: [first] };
+await row(done);
+await app.wait(900);
+await shot("comic");

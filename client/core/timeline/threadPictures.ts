@@ -1,4 +1,5 @@
 import type { ActivityTimelineItem } from "./activityTypes";
+import { comicAlt, type ComicTimelineItem } from "../comics/comic";
 import { isImageAttachment } from "../files/imageSource";
 import type { DisplayAttachment, MessageTimelineItem, TimelineItem } from "./types";
 
@@ -71,6 +72,8 @@ export function threadPictures(items: readonly TimelineItem[]): ThreadPicture[] 
       else markdownPictures(message.body).forEach((image) => add(message.id, image.src, image.alt));
     } else if (item.type === "activity") {
       toolPictures(item as ActivityTimelineItem).forEach((src) => add(item.id, src, (item as ActivityTimelineItem).title));
+    } else if (item.type === "comic") {
+      (item as ComicTimelineItem).comic.takes.forEach((take) => take.picture && add(item.id, take.picture, comicAlt(take)));
     }
   }
   return out;

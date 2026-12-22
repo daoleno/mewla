@@ -86,7 +86,7 @@ const toolTall = new Map<string, boolean>();
  * (`onOpen`); a hold offers Save and Share of the original (pictureMenu). While it reads, its frame is a placeholder block (`ph`, SPEC §16.2 pattern 3); one that failed
  * to load (see createPicture) keeps its frame with a refresh glyph, and a tap loads it again.
  */
-export function ChatImage(props: { src: string; alt?: string; load?: PictureLoader; frame?: PictureFrame; width?: () => number; onOpen?: () => void; onResize?: () => void }) {
+export function ChatImage(props: { src: string; alt?: string; load?: PictureLoader; frame?: PictureFrame; width?: () => number; onOpen?: () => void; onResize?: () => void; /** Makes a comic of it (Brain's thread, comics on). */ onComic?: () => void }) {
   const picture = createPicture(() => props.src, props.load);
   const tall = signal<boolean | undefined>(props.frame === "tool" ? toolTall.get(props.src) : undefined);
   const natural = signal<{ width: number; height: number } | null>(props.frame === "sent" ? sentSizes.get(props.src) ?? null : null);
@@ -111,7 +111,7 @@ export function ChatImage(props: { src: string; alt?: string; load?: PictureLoad
     // screenshot of this chat on the canvas otherwise reads as the chat itself, drawn again small (owner 12-05).
     <View testID="chat-image" class={`overflow-hidden ${props.frame ? "rounded-2xl" : "my-1 rounded-xl"} ${props.frame?.startsWith("sent") ? "border border-border" : ""}`} style={box()}>
       <If when={picture.failed()} else={<If when={picture.url()} else={<View testID="chat-image-loading" class="h-full w-full bg-ph"><SlowLine on={slow()} testID="chat-image-slow" /></View>}><View testID="chat-image-open" role="button" accessible accessibilityLabel={label()} onPress={() => props.onOpen?.()}
-          onLongPress={() => void pictureMenu({ src: props.src, alt: props.alt }, props.load)} class="h-full w-full p-0 active:opacity-80">
+          onLongPress={() => void pictureMenu({ src: props.src, alt: props.alt }, props.load, untracked(() => props.onComic))} class="h-full w-full p-0 active:opacity-80">
           <Image src={picture.url()!} accessibilityLabel={label()} onError={picture.fail}
             onLoad={({ size }) => {
               if (props.frame === "tool" && size.width > 0 && size.height > 0) {

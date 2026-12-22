@@ -1,4 +1,4 @@
-import { effect, host, openUrl, platform, signal, Storage, setColorScheme, untracked, View, lifecycle } from "nsh";
+import { computed, effect, host, openUrl, platform, signal, Storage, setColorScheme, untracked, View, lifecycle } from "nsh";
 import { openWhatsNew } from "../../whatsnew/state";
 import { loadStrongAlerts, setStrongAlerts, strongAlerts } from "../../calendar/state";
 import manifest from "../../nsh.json";
@@ -15,6 +15,7 @@ import { markAppUpdateSeen, markMovedSeen, movedCard } from "../../update/hint";
 import { MovedCard, MovedRow } from "../../update/MovedRows";
 import { appUpdateWaiting } from "../../update/update";
 import { chooseUsage, followUsage, usageState } from "./usage";
+import { checkComicsReady, chooseComics, comicsOn, comicsSwitch } from "../../chat/comic/state";
 import { cardsOn, cardsSwitch, chooseCards, followCardsSwitch } from "../../chat/genui/state";
 import { computerAgentUse } from "../../computer/state";
 import { offCount } from "../../../core/permissions/items";
@@ -98,6 +99,11 @@ export function Settings(props: { nav: PageNav }) {
   if (!onWeb()) void loadStrongAlerts();
   followUsage();
   followCardsSwitch();
+  // Asked once each time comics are found on: the answer itself changes the switch's state.
+  const comicsAreOn = computed(comicsOn);
+  effect(() => {
+    if (comicsAreOn()) untracked(checkComicsReady);
+  });
   // Back from Android's settings: ask again whether the lock-screen alert is allowed.
   effect(() => {
     if (lifecycle() === "active") untracked(readAlertCapabilities);
@@ -148,10 +154,12 @@ export function Settings(props: { nav: PageNav }) {
       <If when={isMacApp()}><MacConnectionsSection /></If>
 
       {/* Labs: first-level features still being tried, off until turned on; the current computer holds each switch. */}
-      <If when={cardsSwitch().enabled !== null}>
+      <If when={cardsSwitch().enabled !== null || comicsSwitch().enabled !== null}>
         <Section title="Labs" testID="settings-labs">
-          <SwitchRow testID="labs-cards" lead={tile("flask")} title="Interactive cards" subtitle={cardsSwitch().error || undefined}
-            checked={cardsOn()} busy={cardsSwitch().busy} onChange={chooseCards} />
+          <If when={cardsSwitch().enabled !== null}><SwitchRow testID="labs-cards" lead={tile("flask")} title="Interactive cards" subtitle={cardsSwitch().error || undefined}
+            checked={cardsOn()} busy={cardsSwitch().busy} onChange={chooseCards} /></If>
+          <If when={comicsSwitch().enabled !== null}><SwitchRow testID="labs-comics" lead={tile("paw")} title="Comics" subtitle={comicsSwitch().error || (comicsOn() && comicsSwitch().ready === false ? "Connect Onlora in Extensions" : undefined)}
+            checked={comicsOn()} busy={comicsSwitch().busy} onChange={chooseComics} /></If>
         </Section>
       </If>
 

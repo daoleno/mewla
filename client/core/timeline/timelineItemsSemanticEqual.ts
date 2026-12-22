@@ -93,6 +93,10 @@ export function timelineItemsSemanticEqual(
   if (left.type === "grant-request" && right.type === "grant-request") {
     return left.permission === right.permission && left.state === right.state && left.reason === right.reason;
   }
+  if (left.type === "comic" && right.type === "comic") {
+    // Small, and any of it shows.
+    return JSON.stringify(left.comic) === JSON.stringify(right.comic);
+  }
   if (left.type === "answered" && right.type === "answered") {
     // A stronger answer (who, not "in the terminal") replaces the record under the same id.
     return JSON.stringify(left.record) === JSON.stringify(right.record);

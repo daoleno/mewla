@@ -23,6 +23,8 @@ import { messageCopyText } from "../../core/timeline/messageCopy";
 import { Shimmer } from "../kit/Shimmer";
 import { isWorkingRow } from "../../core/conversation/timeline";
 import type { ActivityTimelineItem } from "../../core/timeline/activityTypes";
+import type { ComicSource } from "../../core/comics/api";
+import type { ComicTimelineItem } from "../../core/comics/comic";
 import type { GrantRequestTimelineItem } from "../../core/timeline/grantRequestModel";
 import type { PluginNoticeTimelineItem } from "../../core/timeline/pluginNoticeModel";
 import type { TaskNotificationTimelineItem } from "../../core/timeline/taskNotificationCardModel";
@@ -47,6 +49,7 @@ import { FileName } from "../kit/FileName";
 import { ActivityRow, createExpansion, GrantRequestCard, PluginNoticeCard, PlanRow, renderCodeWhile, TaskNotificationCard, WorkCard, WorkHeader, type Expansion, type WorkCardHandlers } from "./TimelineRows";
 import { markWorkHeaders, mayNameWork, WORK_HEADER, workLinkId } from "../../core/timeline/workHeaders";
 import { cardMessageWords, cardThread, sameCardThread, type CardAnswer, type CardThread } from "../../core/genui/card";
+import { ComicRow, type ComicHandlers } from "./comic/ComicRow";
 import { AnsweredRow } from "./RequestCard";
 import { brainFiles, brainHostIdentity, openChatLink, openChatPath } from "./links";
 import { createReplyLinks } from "./chatFileLinks";
@@ -148,6 +151,8 @@ export type MessageHandlers = {
   /** An agent's UI card (core/genui/card.ts): a press goes to it as the person's message, an error as Mewla's. None: read-only. */
   onCardSend?: (answer: CardAnswer) => void;
   onCardError?: (message: string) => void;
+  /** Makes a comic of a message (Brain's live thread, while comics are on). None: no such item. */
+  onComic?: (source: ComicSource) => void;
   /** What the thread holds of its cards, and its newest reply's id. Set by the chat itself. */
   cards?: () => CardThread;
   newestReply?: () => string;
@@ -189,6 +194,18 @@ function BubbleFade() {
  */
 function copyMessage(body: () => string): MenuItem[] {
   return [{ label: "Copy message", onSelect: () => void writeClipboard(messageCopyText(untracked(body))).catch(() => {}) }];
+}
+
+/** A picture that is a file on the computer, which is what a comic can be made of. */
+const comicPicture = (path: string | undefined): string | undefined => (path && /^(\/|[A-Za-z]:[\\/])/.test(path) ? path : undefined);
+
+/** A message's menu: a comic of the whole message (its words, and its picture) while comics are on, then Copy message. */
+export function messageMenu(body: () => string, handlers: MessageHandlers, picture?: () => string | undefined): MenuItem[] {
+  const make = handlers.onComic;
+  return [
+    ...(make ? [{ label: "Make a comic", onSelect: () => make({ text: untracked(body), picture: comicPicture(untracked(() => picture?.())) }) }] : []),
+    ...copyMessage(body),
+  ];
 }
 
 /** A long press is the text's (its selection), never a tap: on the bubble's edge it does nothing. */
@@ -259,7 +276,8 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
   const openFile = (file: DisplayAttachment) => props.handlers.onFile?.(file.path);
   const openPicture = (file: DisplayAttachment) => props.handlers.openPicture?.(pictureKey(untracked(it).id, file.path));
   const picture = (file: DisplayAttachment, frame: "sent" | "sent-tile") => (
-    <ChatImage frame={frame} src={file.path} alt={file.name} load={props.handlers.loadImage} onOpen={() => openPicture(file)} onResize={frame === "sent" ? props.handlers.onPictureResize : undefined} />
+    <ChatImage frame={frame} src={file.path} alt={file.name} load={props.handlers.loadImage} onOpen={() => openPicture(file)} onResize={frame === "sent" ? props.handlers.onPictureResize : undefined}
+      onComic={props.handlers.onComic && comicPicture(file.path) ? () => props.handlers.onComic?.({ text: untracked(it).body, picture: file.path }) : undefined} />
   );
   const type = threadType();
   // The person's message arriving at the foot as they send it rises 8 pt with its fade (SPEC §16.3 Arrive, craft V05):
@@ -289,7 +307,7 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
             {files().map((file) => <SentFile file={file} onOpen={() => openFile(file)} />)}
           </View></If>
       </View></If>
-        <If when={it().body}><View class={`max-w-full flex-row ${failed() ? "opacity-55" : ""}`}><View testID="user-message" selectable selectionMenu={copyMessage(() => it().body ?? "")} onPress={tap} onLongPress={holdIsNoTap}
+        <If when={it().body}><View class={`max-w-full flex-row ${failed() ? "opacity-55" : ""}`}><View testID="user-message" selectable selectionMenu={messageMenu(() => it().body ?? "", props.handlers, () => pictures()[0]?.path)} onPress={tap} onLongPress={holdIsNoTap}
             class={`min-w-0 shrink bg-card ${type.bubble}`}>
             <View testID={folded() ? "user-message-folded" : "user-message-body"} class="overflow-hidden" style={{ maxHeight: folded() ? FOLDED_TEXT_HEIGHT : undefined }}>
               <Text testID="user-message-text" onPress={tap} onLongPress={holdIsNoTap} onLayout={({ bounds }) => textHeight.set(bounds.size.height)}
@@ -401,6 +419,7 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   const task = as("task-notification") as () => TaskNotificationTimelineItem;
   const pluginNotice = as("plugin-notice") as () => PluginNoticeTimelineItem;
   const grantRequest = as("grant-request") as () => GrantRequestTimelineItem;
+  const comic = as("comic") as () => ComicTimelineItem;
   const answered = as("answered") as () => AnsweredTimelineItem;
   const work = as("brain-work-event") as () => BrainWorkEventTimelineItem;
   // The files a reply names as links, which preview them (`onLink`): a home path at once, any other (`worklog/a.md`)
@@ -421,6 +440,11 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
     newest: () => props.handlers.newestReply?.() === reply().id,
     slot: () => it().id,
   });
+  const comicHandlers: ComicHandlers = {
+    load: (path, full) => props.handlers.loadImage?.(path, full) ?? Promise.resolve(null),
+    open: (src) => props.handlers.openPicture?.(pictureKey(it().id, src)),
+    live: () => Boolean(props.handlers.onComic),
+  };
   const type = threadType();
   const lit = () => Boolean(props.handlers.focusRow) && props.handlers.focusRow!() === it().id;
   // Find's words in this reply: its Markdown read into a document with every match marked, in a list, bold, a table or code.
@@ -450,12 +474,12 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   return (
     <View testID={lit() ? "find-lit-row" : undefined} class="py-1">
       <If when={lit()}><FindWell /></If>
-      <If when={kind() === "update-line"} else={<><If when={kind() === "divider"} else={<If when={kind() === "brief"} else={<If when={kind() === "user"} else={<If when={kind() === "reply"} else={<If when={kind() === "working"} else={<If when={kind() === "activity"} else={<If when={kind() === "plan"} else={<If when={kind() === "task-notification"} else={<If when={kind() === "plugin-notice"} else={<If when={kind() === "grant-request"} else={<If when={kind() === "answered"} else={<If when={kind() === "brain-work-event"}><WorkCard item={work} handlers={props.handlers.work} /></If>}><AnsweredRow item={answered} /></If>}><GrantRequestCard item={grantRequest} /></If>}><PluginNoticeCard item={pluginNotice} /></If>}><TaskNotificationCard item={task} expansion={props.expansion} /></If>}><PlanRow item={plan} /></If>}><ActivityRow item={activity} expansion={props.expansion} onFile={props.handlers.onFile}
+      <If when={kind() === "update-line"} else={<><If when={kind() === "divider"} else={<If when={kind() === "brief"} else={<If when={kind() === "user"} else={<If when={kind() === "reply"} else={<If when={kind() === "working"} else={<If when={kind() === "activity"} else={<If when={kind() === "plan"} else={<If when={kind() === "task-notification"} else={<If when={kind() === "plugin-notice"} else={<If when={kind() === "grant-request"} else={<If when={kind() === "comic"} else={<If when={kind() === "answered"} else={<If when={kind() === "brain-work-event"}><WorkCard item={work} handlers={props.handlers.work} /></If>}><AnsweredRow item={answered} /></If>}><ComicRow item={comic} handlers={comicHandlers} /></If>}><GrantRequestCard item={grantRequest} /></If>}><PluginNoticeCard item={pluginNotice} /></If>}><TaskNotificationCard item={task} expansion={props.expansion} /></If>}><PlanRow item={plan} /></If>}><ActivityRow item={activity} expansion={props.expansion} onFile={props.handlers.onFile}
           pictures={{ load: props.handlers.loadImage, open: (src) => props.handlers.openPicture?.(pictureKey(it().id, src)) }} /></If>}><WorkingRow since={() => props.handlers.workingSince?.()} /></If>}><View class="px-4">
           {/* A reply is its text alone (soft-final SPEC §11 Message): a long press selects it, code and table cells too,
               with the system's handles and menu (Copy, Select all, Share, then Copy message: all of it, as its Markdown).
               One selection runs across the whole reply. */}
-          <View testID="reply" selectable selectionMenu={copyMessage(() => reply().body ?? "")} onLayout={({ bounds }) => textWidth.set(bounds.size.width)}>
+          <View testID="reply" selectable selectionMenu={messageMenu(() => reply().body ?? "", props.handlers)} onLayout={({ bounds }) => textWidth.set(bounds.size.width)}>
             <TextView markdown={marked() ? null : linked(typed.body(), typed.streaming())} document={marked()}
               options={{ streaming: typed.streaming() }} selectable class={`${type.message} ${SELECTION}`}
               renderCodeBlock={replyCode}
@@ -465,7 +489,8 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
               renderCustom={(node) => <If when={node.name === WORK_HEADER}><WorkHeader id={node.attributes?.id ?? ""} label={node.attributes?.label ?? ""} onOpen={props.handlers.work?.onTitle} /></If>}
               renderImage={(image) => {
                 const key = pictureKey(reply().id, image.src);
-                return <ChatImage src={image.src} alt={image.alt} load={props.handlers.loadImage} width={textWidth} onOpen={() => props.handlers.openPicture?.(key)} />;
+                return <ChatImage src={image.src} alt={image.alt} load={props.handlers.loadImage} width={textWidth} onOpen={() => props.handlers.openPicture?.(key)}
+                  onComic={props.handlers.onComic && comicPicture(image.src) ? () => props.handlers.onComic?.({ picture: image.src }) : undefined} />;
               }} />
           </View>
         </View></If>}><View class="px-4"><UserMessage item={reply} handlers={props.handlers} expansion={props.expansion} lit={lit} /></View></If>}><View class="px-4"><DelegatedBrief item={reply} expansion={props.expansion} /></View></If>}><View testID="date-divider" class="py-2">

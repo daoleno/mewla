@@ -940,6 +940,7 @@ function codexEventsEqual(
       left.work_id === right.work_id &&
       left.work_session_id === right.work_session_id &&
       left.session_name === right.session_name &&
+      left.comic_json === right.comic_json &&
       left.unread === right.unread &&
       stringArraysEqual(left.files, right.files) &&
       fileChangesEqual(left.file_changes, right.file_changes) &&

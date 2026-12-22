@@ -129,15 +129,19 @@ export async function runPictureAction(action: PictureAction, picture: ChatPictu
   return copyPicture(picture, load);
 }
 
-/** A hold on a picture in a thread: Save and Share (and Copy where it works), as the viewer's top bar has them. */
-export async function pictureMenu(picture: ChatPicture, load?: PictureLoader): Promise<void> {
-  if (!(await askPictureSupport())) return;
+/** A hold on a picture in a thread: Save and Share (and Copy where it works), as the viewer's top bar has them; in
+ * Brain's thread a comic of it first (`onComic`, while comics are on). */
+export async function pictureMenu(picture: ChatPicture, load?: PictureLoader, onComic?: () => void): Promise<void> {
+  const kept = await askPictureSupport();
+  if (!kept && !onComic) return;
   const actions = [
-    { id: "save", label: saveLabel },
-    ...(pictureCan.share ? [{ id: "share", label: "Share" }] : []),
-    ...(pictureCan.copy ? [{ id: "copy", label: "Copy" }] : []),
+    ...(onComic ? [{ id: "comic", label: "Make a comic" }] : []),
+    ...(kept ? [{ id: "save", label: saveLabel }] : []),
+    ...(kept && pictureCan.share ? [{ id: "share", label: "Share" }] : []),
+    ...(kept && pictureCan.copy ? [{ id: "copy", label: "Copy" }] : []),
     { id: "cancel", label: "Cancel", role: "cancel" as const },
   ];
   const answer = await showAlert({ presentation: "actionSheet", actions });
+  if (answer.action === "comic") return onComic?.();
   if (answer.action === "save" || answer.action === "share" || answer.action === "copy") await runPictureAction(answer.action, picture, load);
 }

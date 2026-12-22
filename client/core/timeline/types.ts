@@ -6,6 +6,7 @@ import type { CodexPlanStep } from "../conversation/conversation";
 import type { PendingUserMessageLifecycle } from "../conversation/pendingUserMessages";
 import type { ActivityTimelineItem } from "./activityTypes";
 import type { BrainWorkResultEvent } from "./brainWorkEvent";
+import type { ComicTimelineItem } from "../comics/comic";
 import type { GrantRequestTimelineItem } from "./grantRequestModel";
 import type { PluginNoticeTimelineItem } from "./pluginNoticeModel";
 import type { TaskNotificationTimelineItem } from "./taskNotificationCardModel";
@@ -22,6 +23,7 @@ export type TimelineItem =
   | TaskNotificationTimelineItem
   | PluginNoticeTimelineItem
   | GrantRequestTimelineItem
+  | ComicTimelineItem
   | AnsweredTimelineItem;
 
 /** An answered request's sealed line, where it was asked (WIRE §2); `keys` are its card keys. */

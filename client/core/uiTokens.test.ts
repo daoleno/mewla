@@ -36,6 +36,7 @@ const ALLOWED: { file: string; rules: Rule[]; why: string }[] = [
   { file: "screens/OnboardingScanner.tsx", rules: ["colour"], why: "the camera's finder over live video, white on any picture" },
   { file: "screenfloat/ScreenFloat.tsx", rules: ["colour"], why: "the floating screen's frame over another app's pixels" },
   { file: "more/friends/parts.tsx", rules: ["colour"], why: "media overlays on a picture or video, readable on any image" },
+  { file: "chat/comic/Paper.tsx", rules: ["colour", "motion"], why: "a comic's paper and the crayon drawing on it: art, the same in both themes, timed as a drawing" },
   { file: "whatsnew/scenes.tsx", rules: ["type", "radius"], why: "What's New pictures: the app drawn in miniature, at its own scale (art, not a page)" },
 ];
 

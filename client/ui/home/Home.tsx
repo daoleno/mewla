@@ -11,6 +11,11 @@ import { paneHeaderEdges, paneRowInsets } from "../shell/PaneToggles";
 import { pageColumnWidth } from "../../core/web/places";
 import { afterLights, STRIP, stripCorner } from "../../core/mac/strip";
 import { Composer as ChatComposer, createComposerText } from "../chat/Composer";
+import type { PictureLoader } from "../chat/ChatImage";
+import { ChangeComicChip, ComicShareSheet } from "../chat/comic/ComicSheets";
+import { askChange, changingComic, comicNotice, comicsOn, startComic } from "../chat/comic/state";
+import type { ComicSource } from "../../core/comics/api";
+import { focusComposer } from "../shell/desktop/keys";
 import { createMessageEdit, EditChip, editOnTap } from "../chat/messageEdit";
 import { bringRequestBack, durableAnswered, RequestStack, requestsInView, threadNewest, threadRequests, threadSealed } from "../chat/RequestCard";
 import { ChatTimeline } from "../chat/Timeline";
@@ -572,7 +577,7 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
   );
 }
 
-function Composer(props: { text: ReturnType<typeof createComposerText>; editor: ReturnType<typeof createMessageEdit>; dropInto: DropInto; perch?: boolean }) {
+function Composer(props: { text: ReturnType<typeof createComposerText>; editor: ReturnType<typeof createMessageEdit>; dropInto: DropInto; perch?: boolean; loadImage?: PictureLoader }) {
   const editor = props.editor;
   // A toast stays `motion.toast` (SPEC §16.1), then goes; a new one starts its own time.
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -595,14 +600,32 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
     if (chip) dropGlance(true);
     return sent;
   };
+  // With a comic held (its Change), the next words are for its line, not for Brain; words that did not get there stay.
+  const sendComicChange = (value: string): void | false => {
+    const at = untracked(changingComic);
+    if (!at || !value.trim()) return false;
+    changingComic.set(null);
+    void askChange(at.comic, at.take, value).then((taken) => {
+      if (taken || untracked(props.text.text)) return;
+      props.text.set(value);
+      changingComic.set(at);
+    });
+  };
+  effect(() => {
+    if (changingComic()) untracked(focusComposer);
+  });
+  effect(() => {
+    const said = comicNotice();
+    if (said) untracked(() => { notice.set(said); comicNotice.set(""); });
+  });
   const pairAgain = () => tray().state.kind === "pair";
   // While Brain wakes on the Mac the composer says so (`m-waking`: "Connecting…").
-  const placeholder = () => brainComposerPlaceholder({ waking: isMacApp() && surface() === "waking", connection: connection(), shown: shownConnection() });
+  const placeholder = () => changingComic() && !editor.edit() ? "What should change?" : brainComposerPlaceholder({ waking: isMacApp() && surface() === "waking", connection: connection(), shown: shownConnection() });
   return (
     <>
       <ChatComposer text={props.text} placeholder={placeholder} canSend={tools.canSend} attached={() => tools.uploads.ready().length > 0}
         disabled={() => Boolean(block()) || pairAgain()} disabledReason={() => (pairAgain() ? `Pair ${current()?.name || "your computer"} again` : block() ?? "")}
-        onSend={(value) => (untracked(editor.edit) ? (void editor.send(value), false) : sendWithGlance(value))}
+        onSend={(value) => (untracked(editor.edit) ? (void editor.send(value), false) : untracked(changingComic) ? sendComicChange(value) : sendWithGlance(value))}
         running={() => activity()?.status === "running"} stopping={() => stoppingFor() === activity()?.id} canStop={() => connection() === "connected"} onStop={() => void stop()}
         active={() => homeShown() && !trayOpen() && !catOpen()} pickerOpen={tools.pickerOpen}
         suggestion={() => (routedBrainThread() ? "" : offeredSuggestion(brainThread(), requestsHere().length > 0))}
@@ -616,7 +639,8 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
         <If when={props.perch}><GlanceChipRow /></If>
         <If when={tools.uploads.items().length > 0}><AttachmentTray uploads={tools.uploads} /></If>
         <If when={editor.edit()}><EditChip editor={editor} /></If>
-        <If when={brainAboutWork() && !editor.edit()}><AboutWorkChip work={() => brainAboutWork()!} onRemove={() => brainAboutWork.set(null)} /></If>
+        <If when={changingComic() && !editor.edit()}><ChangeComicChip load={props.loadImage} /></If>
+        <If when={brainAboutWork() && !editor.edit() && !changingComic()}><AboutWorkChip work={() => brainAboutWork()!} onRemove={() => brainAboutWork.set(null)} /></If>
         {/* SPEC §11 Toast: an ink pill over the composer, never a line pushing it up, gone after `motion.toast` (craft S07). */}
         <If when={notice()}><View class="absolute -top-14 left-0 right-0 items-center" style={{ pointerEvents: "box-none" }}>
             <Toast testID="brain-toast" text={notice()} onPress={() => notice.set("")} />
@@ -655,6 +679,10 @@ export function Home(props: { perch?: PerchHome } = {}) {
     },
     get onCardError() {
       return routedBrainThread() ? undefined : (message: string) => void brainChat()?.send(message);
+    },
+    // A comic of a message or a picture (Labs › Comics): its row comes at the thread's end, so the thread goes there.
+    get onComic() {
+      return routedBrainThread() || !comicsOn() ? undefined : (source: ComicSource) => void startComic(source).then((made) => made && brainSends.set(untracked(brainSends) + 1));
     },
     // A reply's image (a Calendar run's result too) is a file on Brain's host.
     loadImage: (path: string, full?: boolean) => {
@@ -726,7 +754,7 @@ export function Home(props: { perch?: PerchHome } = {}) {
               <If when={findCovers()}><FindCover /></If>
               <If when={findOpen() && wide()}><FindFloat /></If>
             </pull.Thread>
-            <If when={findOpen() && !wide()} else={<If when={!routedBrainThread()}><Composer text={text} editor={editor} dropInto={dropInto} perch={Boolean(props.perch)} /></If>}><FindBar /></If>
+            <If when={findOpen() && !wide()} else={<If when={!routedBrainThread()}><Composer text={text} editor={editor} dropInto={dropInto} perch={Boolean(props.perch)} loadImage={handlers.loadImage} /></If>}><FindBar /></If>
           </ThreadColumn>
         </FileDrop>
         <If when={capsuled() && !findOpen()}><BrainCapsule capsule={capsule} /></If>
@@ -753,6 +781,7 @@ export function Home(props: { perch?: PerchHome } = {}) {
           onNotice={(text) => notice.set(text)} />
         <BrainHostSheet open={hostSheetOpen} onClose={() => hostSheetOpen.set(false)} />
         <ResultSheet />
+        <ComicShareSheet load={handlers.loadImage} />
       </CapsulePage>
     </NavPage>
   );

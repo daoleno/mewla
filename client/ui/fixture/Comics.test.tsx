@@ -1,0 +1,116 @@
+import { describe, expect, open, test } from "nsh/test";
+import { messageMenu } from "../chat/Timeline";
+import { phoneHost } from "../testing/fixtures";
+
+// The comics scene (ComicsApp.tsx) as a person uses it: what the app asks the computer for, and never asks by itself.
+const MOMENT = "室友群里：\nA：谁吃了我的布丁？自己站出来\nB：不是我\nA：盘子还是热的\nB：很好吃";
+const first = { state: "ready", title: "自己站出来", captions: ["谁吃了我的布丁？", "自己站出来。", "很好吃。", "下次买两个。"], picture: "/state/comics/1.jpg", marked: "/state/comics/1-cat.jpg" };
+const second = { ...first, title: "陪葬", picture: "/state/comics/2.jpg", marked: "/state/comics/2-cat.jpg" };
+const done = { state: "ready", more: true, left: ["林小满", "栖木公寓"], takes: [first] };
+
+async function scene(params: Record<string, unknown> = {}, size = { width: 390, height: 844 }) {
+  const app = await open("./ComicsApp.tsx", { platform: "android", ...size, host: { ...phoneHost({}, { "app.comicsAsked": () => null }), params } });
+  await app.waitFor("id:composer", { timeout: 10_000 });
+  await app.waitFor("id:reply", { timeout: 10_000 });
+  await app.wait(300);
+  return app;
+}
+type Scene = Awaited<ReturnType<typeof scene>>;
+const asked = (app: Scene) => app.host.posts().filter((post) => post.name === "app.comicsAsked").map((post) => post.data as Record<string, unknown>);
+const row = async (app: Scene, comic: Record<string, unknown>) => {
+  await app.host.send("comics.row", comic);
+  await app.wait(300);
+};
+
+describe("comics", () => {
+  test("a held message offers one while comics are on: all its words, and its picture when that is a file on the computer", () => {
+    const made: unknown[] = [];
+    const menu = (path?: string) => messageMenu(() => MOMENT, { onComic: (source: unknown) => made.push(source) } as never, () => path) as { label: string; onSelect: () => void }[];
+    expect(menu().map((item) => item.label)).toEqual(["Make a comic", "Copy message"]);
+    menu("/state/uploads/a.jpg")[0]!.onSelect();
+    menu("https://example.com/a.jpg")[0]!.onSelect();
+    expect(made).toEqual([{ text: MOMENT, picture: "/state/uploads/a.jpg" }, { text: MOMENT, picture: undefined }]);
+    expect((messageMenu(() => MOMENT, {} as never) as { label: string }[]).map((item) => item.label)).toEqual(["Copy message"]);
+  });
+
+  test("going to the empty sheet asks for one more ending, once; the row changing or the window growing asks for nothing", async () => {
+    const app = await scene();
+    await row(app, { state: "ready", takes: [{ state: "drawing" }] });
+    expect(app.shows("id:comic-doing")).toBe(true);
+    await row(app, done);
+    await app.waitFor("id:comic-picture", { timeout: 5_000 });
+    await app.setViewport(1280, 800);
+    await app.wait(500);
+    await app.setViewport(390, 844);
+    await app.wait(500);
+    // The dots only step: the empty sheet waits there to be tapped.
+    await app.press("id:comic-dots");
+    await app.wait(700);
+    await app.press("id:comic-dots");
+    await app.wait(700);
+    expect(asked(app)).toEqual([]);
+    await app.drag("id:comic-picture", { x: -260, y: 0 }, { hold: 0 });
+    await app.waitUntil(() => asked(app).length > 0);
+    await app.wait(500);
+    expect(asked(app)).toEqual([{ action: "next", id: "mc-1" }]);
+    // The second comes: the first is a swipe back, and neither way asks for a third (that is the sheet after it).
+    await row(app, { ...done, takes: [first, second] });
+    await app.drag("id:comic-page-1", { x: 260, y: 0 }, { hold: 0 });
+    await app.wait(500);
+    expect(asked(app)).toHaveLength(1);
+  }, 20_000);
+
+  test("Change takes the next words for the comic, not for Brain; a refusal gives them back", async () => {
+    const app = await scene();
+    await row(app, done);
+    await app.waitFor("id:comic-change");
+    await app.press("id:comic-change");
+    await app.waitFor("id:comic-change-chip");
+    await app.host.send("comics.refuse", "This comic is still being drawn.");
+    await app.type("id:composer", "最后一句冷一点");
+    await app.press("label:Send");
+    await app.waitFor("text:This comic is still being drawn.");
+    expect(app.shows("id:comic-change-chip")).toBe(true);
+    await app.host.send("comics.refuse", "");
+    await app.press("id:brain-toast");
+    await app.press("label:Send");
+    await app.waitUntil(() => asked(app).length === 2);
+    expect(asked(app)[1]).toEqual({ action: "change", id: "mc-1", take: 0, text: "最后一句冷一点" });
+    await app.waitUntil(() => !app.shows("id:comic-change-chip"));
+    expect(app.count("id:user-message")).toBe(1);
+    await row(app, { ...done, takes: [{ ...first, asked: "最后一句冷一点" }] });
+    expect(app.shows("id:comic-asked")).toBe(true);
+    expect(app.shows("id:comic-share")).toBe(false);
+    await row(app, { ...done, takes: [{ ...second, undo: true }] });
+    await app.press("id:comic-undo");
+    await app.waitUntil(() => asked(app).length === 3);
+    expect(asked(app)[2]).toEqual({ action: "undo", id: "mc-1", take: 0 });
+  }, 20_000);
+
+  test("Share shows what was left out; the mark comes off", async () => {
+    const app = await scene();
+    await row(app, done);
+    await app.waitFor("id:comic-share");
+    await app.press("id:comic-share");
+    await app.waitFor("id:comic-share-sheet");
+    await app.press("id:comic-left");
+    await app.waitFor("text:林小满");
+    await app.press("id:comic-mark");
+    expect(asked(app)).toEqual([]);
+  }, 20_000);
+
+  test("a moment that is not for laughing is only words; one that did not come is asked again; off, a comic is only looked at", async () => {
+    const app = await scene();
+    await row(app, { state: "refused", say: "这句我想原样留着，不画了。" });
+    await app.waitFor("text:这句我想原样留着，不画了。");
+    expect(app.shows("id:comic-page-0")).toBe(false);
+    await row(app, { state: "ready", more: true, takes: [{ state: "broke", say: "The drawing didn’t come." }] });
+    await app.press("id:comic-again");
+    await app.waitUntil(() => asked(app).length === 1);
+    expect(asked(app)[0]).toEqual({ action: "again", id: "mc-1", take: 0 });
+    const off = await scene({ comics: false });
+    await row(off, done);
+    await off.waitFor("id:comic-share");
+    expect(off.shows("id:comic-change")).toBe(false);
+  }, 20_000);
+});

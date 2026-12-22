@@ -755,6 +755,21 @@ describe("process-local Chat reducer", () => {
     expect(cleared.conversation?.activity).toBeUndefined();
   });
 
+  test("a comic's row moving on is a change even while its words stay, through the wire's shape", () => {
+    const row = (state: string) => ({
+      id: "comic:mc-1", seq: 1, kind: "status", role: "assistant", title: "Comic", body: "A comic is being drawn.", source: "comic",
+      comic_json: JSON.stringify({ id: "mc-1", state }),
+    });
+    let state = streamingState(activity());
+    for (const [index, now] of ["thinking", "ready"].entries()) {
+      const delta = deltaPayload({
+        request_id: "stream-a", conversation_id: "thread-a", base_revision: 7 + index, revision: 8 + index, upserts: [row(now)], deletes: [],
+      } as never);
+      state = interfaceChatThreadReducer(state, { type: "delta", generation: 1, delta });
+      expect(JSON.parse(state.conversation!.events.find((event) => event.id === "comic:mc-1")!.comic_json!)).toEqual({ id: "mc-1", state: now });
+    }
+  });
+
   test("sync status and local optimistic input never create or mutate Activity", () => {
     const current = streamingState(activity());
     const synced = interfaceChatThreadReducer(current, {
