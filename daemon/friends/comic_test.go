@@ -406,3 +406,15 @@ func TestAPictureThatCameOutBrokenIsNeverKept(t *testing.T) {
 		t.Fatalf("prompts = %q", prompts)
 	}
 }
+
+func TestWithNoRecentWorkNoMomentIsInvented(t *testing.T) {
+	model := &studioModel{pieces: onePieceOf("drawing"), critic: rate(8, 8)}
+	in := studioInput
+	in.Works = nil
+	if _, err := newDrawingStudio(model).Create(context.Background(), in, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if prompt := model.ideaPrompts[0]; !strings.Contains(prompt, "never invent a moment") {
+		t.Fatalf("the ideas were not told there is no Work:\n%s", prompt)
+	}
+}

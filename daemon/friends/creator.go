@@ -1069,6 +1069,9 @@ func (s *Studio) ideate(ctx context.Context, in StudioInput, finds []Find, draws
 		b.WriteString("FRESH FINDS>>>\n")
 		b.WriteString("There are finds tonight, which is rare: make one of your first four ideas a \"chart\" of the one that is funniest coming from this cat, with its numbers. The other ideas are as always.\n")
 	}
+	if len(in.Works) == 0 {
+		b.WriteString("There is no recent Work to draw on: have all ideas from elsewhere, and never invent a moment.\n\n")
+	}
 	writeWorks(&b, in.Works)
 	writeList(&b, "ideas tried lately that did not make it (do not try them again):", in.Tried)
 	writeList(&b, "the person's latest messages (only for their language; private):", clipAll(in.Voice, 300))
