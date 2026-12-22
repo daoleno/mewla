@@ -7,7 +7,7 @@ const range = (overrides: Record<string, unknown> = {}) => ({
   cost: 12.5, costKnown: true, costProvenance: "reported", totalTokens: 1_250_000, inputTokens: 1_000_000, outputTokens: 250_000,
   reasoningTokens: 0, cacheRead: 0, cacheCreate: 0, sessions: 3,
   models: [
-    { name: "claude-opus-5-5", id: "claude-opus-5-5", provider: "anthropic", cost: 10, costKnown: true, costProvenance: "reported", totalTokens: 1_000_000, inputTokens: 800_000, outputTokens: 200_000, reasoningTokens: 0, cacheRead: 0, cacheCreate: 0, sessions: 2 },
+    { name: "claude-opus-5-6", id: "claude-opus-5-6", provider: "anthropic", cost: 10, costKnown: true, costProvenance: "reported", totalTokens: 1_000_000, inputTokens: 800_000, outputTokens: 200_000, reasoningTokens: 0, cacheRead: 0, cacheCreate: 0, sessions: 2 },
     { name: "gpt-6", id: "gpt-6", provider: "openai", cost: 2.5, costKnown: true, costProvenance: "estimated", totalTokens: 250_000, inputTokens: 200_000, outputTokens: 50_000, reasoningTokens: 0, cacheRead: 0, cacheCreate: 0, sessions: 1, estimateSource: "LiteLLM" },
   ],
   projects: [{ name: "mewla", cost: 12.5, costKnown: true, totalTokens: 1_250_000, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheRead: 0, cacheCreate: 0, sessions: 3 }],
@@ -82,7 +82,7 @@ describe("Stats", () => {
     expect(texts).toContain("1.3M");
     expect(app.texts()).toContain("Cost");
     expect(app.texts()).toContain("Reported");
-    expect(texts).toContain("claude-opus-5-5");
+    expect(texts).toContain("claude-opus-5-6");
     expect(texts).toContain("≈$2.50");
     expect(texts).toContain("mewla");
     expect(texts).toContain("40 calls");
@@ -303,7 +303,7 @@ describe("Stats", () => {
     test(`ranked rows on a phone keep each name and detail on one line (363 points, text ${fontScale})`, async () => {
       const models = [
         ...range().models,
-        { name: "claude-sonnet-5-5-20261001", id: "claude-sonnet-5-5-20261001", provider: "anthropic", cost: 1, costKnown: true, costProvenance: "estimated", totalTokens: 2_700_000_000, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheRead: 0, cacheCreate: 0, sessions: 214 },
+        { name: "claude-sonnet-5-6-20261001", id: "claude-sonnet-5-6-20261001", provider: "anthropic", cost: 1, costKnown: true, costProvenance: "estimated", totalTokens: 2_700_000_000, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheRead: 0, cacheCreate: 0, sessions: 214 },
         { name: "gemini-4-neon-flash-preview", id: "gemini-4-neon-flash-preview", provider: "google", cost: 0, costKnown: false, totalTokens: 391_600_000, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheRead: 0, cacheCreate: 0, sessions: 20 },
       ];
       const stats = () => ({ ranges: { week: range({ models }), fortnight: range({ models }), all: range({ models }) } });

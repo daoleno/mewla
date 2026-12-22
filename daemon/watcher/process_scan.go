@@ -504,7 +504,7 @@ func workerCommandFromProcess(proc processInfo) string {
 		return claudeProcessCommand(lowerComm, proc.args)
 	}
 	// Provider identity comes from the executable, not option values. A
-	// provider can run --model claude-opus-5-5-high without becoming a Claude
+	// provider can run --model claude-opus-5-6-high without becoming a Claude
 	// process.
 	argsExecutable := processArgsExecutableBase(lowerArgs)
 	if argsExecutable == "claude" || argsExecutable == "claude-code" || argsExecutable == "cc" {

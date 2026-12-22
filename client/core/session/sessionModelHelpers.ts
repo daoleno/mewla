@@ -133,7 +133,7 @@ export function runtimeChoiceForRow(
   };
 }
 
-/** The Session's model by its agent's own name for it ("Sonnet 5.5", "GPT-6-Luna"), else its id. */
+/** The Session's model by its agent's own name for it ("Sonnet 5.6", "GPT-6-Luna"), else its id. */
 export function runtimeModelLabel(selection: ThreadRuntimeSelection): string {
   return runtimeModelName(selection, selection.pending_model_id || selection.model_id);
 }
@@ -147,7 +147,7 @@ export function runtimeModelName(selection: ThreadRuntimeSelection, id: string):
 
 /**
  * What the Model sheet says about a pick that is not what the agent runs on:
- * held for the end of the turn it is in ("Opus 5.5 after this turn"), or held
+ * held for the end of the turn it is in ("Opus 5.6 after this turn"), or held
  * and then not taken, with the agent's reason. Null when there is neither.
  */
 export function runtimeSwitchNote(selection: ThreadRuntimeSelection | null | undefined): { kind: "pending" | "failed"; text: string } | null {

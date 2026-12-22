@@ -111,13 +111,13 @@ func TestClaudeRouteNormalizesOneMillionContextModelSuffix(t *testing.T) {
 	}))
 	defer upstream.Close()
 	table := NewRouteTable()
-	profile := routedClaude(upstream.URL, "claude-opus-5-5", "claude-opus-5-5")
+	profile := routedClaude(upstream.URL, "claude-opus-5-6", "claude-opus-5-6")
 	state, err := table.BindLaunch("claude-context", profile, 1, verifiedAuth(profile))
 	if err != nil {
 		t.Fatal(err)
 	}
 	router := NewRouter(table, WithRouterModelCatalog(func(string) ([]ProviderModelEntry, error) {
-		return []ProviderModelEntry{{ID: "claude-opus-5-5", Available: true}}, nil
+		return []ProviderModelEntry{{ID: "claude-opus-5-6", Available: true}}, nil
 	}))
 	srv := httptest.NewServer(router.Handler())
 	defer srv.Close()
@@ -129,9 +129,9 @@ func TestClaudeRouteNormalizesOneMillionContextModelSuffix(t *testing.T) {
 		wantStatus int
 		wantModel  string
 	}{
-		{name: "context suffix", model: "claude-opus-5-5[1m]", wantStatus: http.StatusOK, wantModel: "claude-opus-5-5"},
-		{name: "plain model", model: "claude-opus-5-5", wantStatus: http.StatusOK, wantModel: "claude-opus-5-5"},
-		{name: "unrelated unknown", model: "claude-opus-5-5[2m]", wantStatus: http.StatusNotFound, wantModel: ""},
+		{name: "context suffix", model: "claude-opus-5-6[1m]", wantStatus: http.StatusOK, wantModel: "claude-opus-5-6"},
+		{name: "plain model", model: "claude-opus-5-6", wantStatus: http.StatusOK, wantModel: "claude-opus-5-6"},
+		{name: "unrelated unknown", model: "claude-opus-5-6[2m]", wantStatus: http.StatusNotFound, wantModel: ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			gotModel = ""

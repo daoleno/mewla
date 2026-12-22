@@ -14,7 +14,7 @@ import (
 // without them, and the Worker keeps the full one (owner 2026-11-13).
 func TestWorkerSessionWireShowsTheLaunchWithoutMewlaHooks(t *testing.T) {
 	s := &Server{execs: work.NewExecutorConfig(map[string]work.Executor{"claude": {Name: "claude", Command: "claude"}})}
-	full := `claude --model claude-sonnet-5-5 --settings '{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:44571/r/rt_x"},"hooks":{"SessionStart":[{"hooks":[{"command":"/bin/mewla agent-event -state-dir /s claude","timeout":10,"type":"command"}]}]},"permissions":{"defaultMode":"bypassPermissions"},"skipDangerousModePermissionPrompt":true}' --session-id 65988fcb-63fc-4e52-a06e-14abf2642c91`
+	full := `claude --model claude-sonnet-5-6 --settings '{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:44571/r/rt_x"},"hooks":{"SessionStart":[{"hooks":[{"command":"/bin/mewla agent-event -state-dir /s claude","timeout":10,"type":"command"}]}]},"permissions":{"defaultMode":"bypassPermissions"},"skipDangerousModePermissionPrompt":true}' --session-id 65988fcb-63fc-4e52-a06e-14abf2642c91`
 	worker := &classifier.Worker{ID: "mh-1", Command: full}
 	raw, err := json.Marshal(s.workerSessionWire(worker))
 	if err != nil {

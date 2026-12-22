@@ -26,9 +26,9 @@ type ClaudeModel struct {
 	Value string
 	// DisplayName is the picker's label ("Default (recommended)", "Opus").
 	DisplayName string
-	// Resolved is the model id the value runs on ("claude-opus-5-5").
+	// Resolved is the model id the value runs on ("claude-opus-5-6").
 	Resolved string
-	// Name is the model's name as Claude's own lines say it ("Opus 5.5"),
+	// Name is the model's name as Claude's own lines say it ("Opus 5.6"),
 	// from the head of its picker description; "" for "default".
 	Name string
 	// Efforts are the effort levels the model takes, in Claude's order.
@@ -227,7 +227,7 @@ func WithClaudeModelEffort(command, model, effort string) string {
 
 // ClaudeTranscriptChoice is what a Claude transcript says the Session runs
 // on: the model of its latest answer, or the model and effort of a later
-// switch line ("Set model to `Sonnet 5.5` for this session only with `low`
+// switch line ("Set model to `Sonnet 5.6` for this session only with `low`
 // effort"), and when.
 type ClaudeTranscriptChoice struct {
 	// Resolved is the model id of the latest answer when no switch followed it.
@@ -255,8 +255,8 @@ var claudeANSI = lazyre.New("\x1b\\[[0-9;]*[A-Za-z]")
 var claudeEffortLine = lazyre.New("^Set effort level to `?([a-z]+)`?")
 
 // ClaudeSwitch is what Claude's /model answered, in its own words: "Set
-// model to `Sonnet 5.5` for this session only with `low` effort", "Kept
-// model as Sonnet 5.5".
+// model to `Sonnet 5.6` for this session only with `low` effort", "Kept
+// model as Sonnet 5.6".
 type ClaudeSwitch struct {
 	// Line is Claude's answer as plain text.
 	Line string

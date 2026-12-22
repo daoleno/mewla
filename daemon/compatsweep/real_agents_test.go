@@ -44,7 +44,7 @@ type realOptions struct {
 // serves.
 const realExecutors = `[[executors]]
 name = "claude"
-command = "claude --model claude-sonnet-5-5"
+command = "claude --model claude-sonnet-5-6"
 
 [[executors]]
 name = "codex"

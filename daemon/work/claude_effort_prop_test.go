@@ -31,19 +31,19 @@ func TestPropClaudeEffortIsTheLatestStated(t *testing.T) {
 			case 0: // a switch that keeps the effort names none
 				lines = append(lines,
 					fmt.Sprintf(`{"type":"user","timestamp":%q,"message":{"role":"user","content":"<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args></command-args>"}}`, stamp()),
-					fmt.Sprintf(`{"type":"user","timestamp":%q,"message":{"role":"user","content":"<local-command-stdout>Set model to `+"`Opus 5.5`"+` for this session only</local-command-stdout>"}}`, stamp()))
+					fmt.Sprintf(`{"type":"user","timestamp":%q,"message":{"role":"user","content":"<local-command-stdout>Set model to `+"`Opus 5.6`"+` for this session only</local-command-stdout>"}}`, stamp()))
 			case 1: // a switch that names its effort
 				lines = append(lines,
 					fmt.Sprintf(`{"type":"user","timestamp":%q,"message":{"role":"user","content":"<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args></command-args>"}}`, stamp()),
-					fmt.Sprintf(`{"type":"user","timestamp":%q,"message":{"role":"user","content":"<local-command-stdout>Set model to `+"`Opus 5.5`"+` for this session only with `+"`%s`"+` effort</local-command-stdout>"}}`, stamp(), effort))
+					fmt.Sprintf(`{"type":"user","timestamp":%q,"message":{"role":"user","content":"<local-command-stdout>Set model to `+"`Opus 5.6`"+` for this session only with `+"`%s`"+` effort</local-command-stdout>"}}`, stamp(), effort))
 				want = effort
 			case 2: // the main thread's request of a turn
-				lines = append(lines, fmt.Sprintf(`{"type":"api-request","timestamp":%q,"querySource":"repl_main_thread","params":{"model":"claude-opus-5-5","output_config":{"effort":%q}}}`, stamp(), effort))
+				lines = append(lines, fmt.Sprintf(`{"type":"api-request","timestamp":%q,"querySource":"repl_main_thread","params":{"model":"claude-opus-5-6","output_config":{"effort":%q}}}`, stamp(), effort))
 				want = effort
 			case 3: // a side query has an effort of its own
 				lines = append(lines, fmt.Sprintf(`{"type":"api-request","timestamp":%q,"querySource":"compact","params":{"model":"claude-haiku-5-5","output_config":{"effort":%q}}}`, stamp(), effort))
 			case 4: // a reply says nothing about effort
-				lines = append(lines, fmt.Sprintf(`{"type":"assistant","timestamp":%q,"message":{"model":"claude-opus-5-5","role":"assistant"}}`, stamp()))
+				lines = append(lines, fmt.Sprintf(`{"type":"assistant","timestamp":%q,"message":{"model":"claude-opus-5-6","role":"assistant"}}`, stamp()))
 			case 5: // /effort
 				lines = append(lines, fmt.Sprintf(`{"type":"system","subtype":"local_command","timestamp":%q,"content":"<local-command-stdout>Set effort level to %s: Deeper</local-command-stdout>"}`, stamp(), effort))
 				want = effort

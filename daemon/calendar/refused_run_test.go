@@ -15,7 +15,7 @@ import (
 type refusedAgentWatcher struct{}
 
 func (refusedAgentWatcher) GetWorker(id string) *classifier.Worker {
-	return &classifier.Worker{ID: id, Command: "claude --model claude-sonnet-5-5", State: classifier.StateDone}
+	return &classifier.Worker{ID: id, Command: "claude --model claude-sonnet-5-6", State: classifier.StateDone}
 }
 func (refusedAgentWatcher) HasSession(string) bool { return true }
 func (refusedAgentWatcher) ProbeProviderEvidence(string) (watcher.ProviderActivityObservation, bool, error) {

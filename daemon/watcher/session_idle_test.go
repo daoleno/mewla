@@ -14,7 +14,7 @@ const idleClaudePane = "● Done. RESULT.md is written.\n────\n❯ \n─
 // that ended on 429s and was never reclaimed because the composer shows a
 // placeholder.
 const providerErrorPane = "❯ The previous response was cut off by a provider error. Continue the task from where you stopped; don't redo finished steps.\n\n" +
-	"● API Error: Request rejected (429) · All credentials for model claude-sonnet-5-5 are cooling down via provider claude (last error: rate_limit_error: This request would exceed your account's\n" +
+	"● API Error: Request rejected (429) · All credentials for model claude-sonnet-5-6 are cooling down via provider claude (last error: rate_limit_error: This request would exceed your account's\n" +
 	"  rate limit. Please try again later.) (reset after 39h47m51s)\n\n" +
 	"────────────────────────────────────────\n❯ Resend your message to try again\n────────────────────────────────────────\n" +
 	"  ⏵⏵ bypass permissions on (shift+tab to cycle)\n"

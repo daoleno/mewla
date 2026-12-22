@@ -43,7 +43,7 @@ func agentFixture(t *testing.T, installed map[string]string, preferred string) *
 	return j
 }
 
-const claudeOK = `echo '{"is_error":false,"structured_output":{"from":"claude"},"total_cost_usd":0.02,"usage":{"input_tokens":5,"output_tokens":7},"modelUsage":{"claude-sonnet-5-5":{}}}'`
+const claudeOK = `echo '{"is_error":false,"structured_output":{"from":"claude"},"total_cost_usd":0.02,"usage":{"input_tokens":5,"output_tokens":7},"modelUsage":{"claude-sonnet-5-6":{}}}'`
 const claudeBroken = `echo "not signed in" >&2; exit 1`
 const codexOK = `out=""; while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
 cat >/dev/null
@@ -80,7 +80,7 @@ func TestJudgmentPrefersTheBrainHostsExecutor(t *testing.T) {
 func TestClaudeKeepsItsSonnetModelAndCost(t *testing.T) {
 	j := agentFixture(t, map[string]string{"claude": claudeOK}, "claude")
 	out, usage, err := j.runAgents(context.Background(), "s", "p", "{}")
-	if err != nil || !strings.Contains(string(out), "claude") || usage.CostUSD != 0.02 || usage.Models != "claude-sonnet-5-5" {
+	if err != nil || !strings.Contains(string(out), "claude") || usage.CostUSD != 0.02 || usage.Models != "claude-sonnet-5-6" {
 		t.Fatalf("out=%s usage=%#v err=%v", out, usage, err)
 	}
 	if name, model := j.expected(); name != "claude" || model != "sonnet" {
@@ -111,7 +111,7 @@ func routedFixture(t *testing.T, installed map[string]string, routing string) (*
 	return j, path
 }
 
-const routingTable = "# Worker Routing\n\n| Task | Executor | Model | Reasoning |\n| --- | --- | --- | --- |\n| Frontend | claude | claude-sonnet-5-5 | high |\n"
+const routingTable = "# Worker Routing\n\n| Task | Executor | Model | Reasoning |\n| --- | --- | --- | --- |\n| Frontend | claude | claude-sonnet-5-6 | high |\n"
 
 func TestRoutingRowPicksTheJudgmentExecutorModelAndReasoning(t *testing.T) {
 	installed := map[string]string{"claude": claudeOK, "pi": piOK, "codex": codexOK}

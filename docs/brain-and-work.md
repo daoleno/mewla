@@ -195,7 +195,7 @@ Brain launches a Worker like this:
 
 ```sh
 mewla worker spawn -name "Fix flaky test" -executor claude \
-  -model claude-opus-5-5 -reasoning high -cwd /path/to/repo -prompt "..."
+  -model claude-opus-5-6 -reasoning high -cwd /path/to/repo -prompt "..."
 ```
 
 Without `-executor`, the Worker uses Brain's agent. `-model` and `-reasoning`

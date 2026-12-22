@@ -130,7 +130,7 @@ func chatReply(text string) string {
 
 func TestAClaudeSessionMovesToItsFallbackAndBack(t *testing.T) {
 	stubRetrySleep(t)
-	primary := &failingUpstream{status: 503, models: `{"data":[{"id":"claude-opus-5-5"},{"id":"claude-haiku-5-5"}]}`}
+	primary := &failingUpstream{status: 503, models: `{"data":[{"id":"claude-opus-5-6"},{"id":"claude-haiku-5-5"}]}`}
 	psrv := httptest.NewServer(primary)
 	defer psrv.Close()
 	fallback := &oneAPIUpstream{path: "/v1/chat/completions", models: `{"data":[{"id":"glm-5"}]}`, reply: chatReply("from fallback")}
@@ -141,11 +141,11 @@ func TestAClaudeSessionMovesToItsFallbackAndBack(t *testing.T) {
 	now := time.Unix(5000, 0)
 	owner.failover.rests.now = func() time.Time { return now }
 	fb := addConnection(t, owner, ClientClaude, "Chat Spare", fsrv.URL+"/v1", "glm-5")
-	main := addConnection(t, owner, ClientClaude, "Main Relay", psrv.URL, "claude-opus-5-5")
+	main := addConnection(t, owner, ClientClaude, "Main Relay", psrv.URL, "claude-opus-5-6")
 	if _, err := owner.SetProviderFallback(main.ID, fb.ID); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := owner.PrepareLaunchModel(ExecutorClaude, "", "claude-opus-5-5", "claude")
+	plan, err := owner.PrepareLaunchModel(ExecutorClaude, "", "claude-opus-5-6", "claude")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestAClaudeSessionMovesToItsFallbackAndBack(t *testing.T) {
 	}
 	root := plan.Env[EnvAnthropicBaseURL]
 	ask := func() (int, string) {
-		return post(t, root+"/v1/messages", `{"model":"claude-opus-5-5","max_tokens":20,"stream":true,"messages":[{"role":"user","content":"ping"}]}`, nil)
+		return post(t, root+"/v1/messages", `{"model":"claude-opus-5-6","max_tokens":20,"stream":true,"messages":[{"role":"user","content":"ping"}]}`, nil)
 	}
 
 	status, body := ask()
@@ -182,7 +182,7 @@ func TestAClaudeSessionMovesToItsFallbackAndBack(t *testing.T) {
 
 func TestAFailureThatIsTheRequestsOwnStays(t *testing.T) {
 	stubRetrySleep(t)
-	primary := &failingUpstream{status: 400, models: `{"data":[{"id":"claude-opus-5-5"}]}`}
+	primary := &failingUpstream{status: 400, models: `{"data":[{"id":"claude-opus-5-6"}]}`}
 	psrv := httptest.NewServer(primary)
 	defer psrv.Close()
 	fallback := &oneAPIUpstream{path: "/v1/chat/completions", models: `{"data":[{"id":"glm-5"}]}`, reply: chatReply("x")}
@@ -190,13 +190,13 @@ func TestAFailureThatIsTheRequestsOwnStays(t *testing.T) {
 	defer fsrv.Close()
 	owner := detectingOwner(t)
 	fb := addConnection(t, owner, ClientClaude, "Chat Spare", fsrv.URL+"/v1", "glm-5")
-	main := addConnection(t, owner, ClientClaude, "Main Relay", psrv.URL, "claude-opus-5-5")
+	main := addConnection(t, owner, ClientClaude, "Main Relay", psrv.URL, "claude-opus-5-6")
 	if _, err := owner.SetProviderFallback(main.ID, fb.ID); err != nil {
 		t.Fatal(err)
 	}
-	plan, _ := owner.PrepareLaunchModel(ExecutorClaude, "", "claude-opus-5-5", "claude")
+	plan, _ := owner.PrepareLaunchModel(ExecutorClaude, "", "claude-opus-5-6", "claude")
 	_, _, _, _ = owner.CommitLaunch(plan.ProvisionalID, "stay-fixture")
-	status, body := post(t, plan.Env[EnvAnthropicBaseURL]+"/v1/messages", `{"model":"claude-opus-5-5","max_tokens":5,"messages":[{"role":"user","content":"x"}]}`, nil)
+	status, body := post(t, plan.Env[EnvAnthropicBaseURL]+"/v1/messages", `{"model":"claude-opus-5-6","max_tokens":5,"messages":[{"role":"user","content":"x"}]}`, nil)
 	if status != 400 || !strings.Contains(body, "down for maintenance") || len(fallback.bodies) != 0 || owner.failover.rests.resting(main.ID) {
 		t.Fatalf("status=%d body=%s fallback=%d: a bad request fails everywhere and is not moved", status, body, len(fallback.bodies))
 	}
@@ -204,15 +204,15 @@ func TestAFailureThatIsTheRequestsOwnStays(t *testing.T) {
 
 func TestTwoEndpointsOfTheAgentsOwnAPIAreNotPaired(t *testing.T) {
 	stubRetrySleep(t)
-	primary := &failingUpstream{status: 503, models: `{"data":[{"id":"claude-opus-5-5"}]}`}
+	primary := &failingUpstream{status: 503, models: `{"data":[{"id":"claude-opus-5-6"}]}`}
 	psrv := httptest.NewServer(primary)
 	defer psrv.Close()
-	other := &failingUpstream{status: 200, models: `{"data":[{"id":"claude-opus-5-5"}]}`}
+	other := &failingUpstream{status: 200, models: `{"data":[{"id":"claude-opus-5-6"}]}`}
 	osrv := httptest.NewServer(other)
 	defer osrv.Close()
 	owner := detectingOwner(t)
-	fb := addConnection(t, owner, ClientClaude, "Other Anthropic", osrv.URL, "claude-opus-5-5")
-	main := addConnection(t, owner, ClientClaude, "Main Relay", psrv.URL, "claude-opus-5-5")
+	fb := addConnection(t, owner, ClientClaude, "Other Anthropic", osrv.URL, "claude-opus-5-6")
+	main := addConnection(t, owner, ClientClaude, "Main Relay", psrv.URL, "claude-opus-5-6")
 	if _, err := owner.SetProviderFallback(main.ID, fb.ID); err == nil {
 		t.Fatalf("the pair was accepted")
 	}
@@ -226,9 +226,9 @@ func TestTwoEndpointsOfTheAgentsOwnAPIAreNotPaired(t *testing.T) {
 	if _, err := owner.store.Update(saved, owner.store.Revision()); err != nil {
 		t.Fatal(err)
 	}
-	plan, _ := owner.PrepareLaunchModel(ExecutorClaude, "", "claude-opus-5-5", "claude")
+	plan, _ := owner.PrepareLaunchModel(ExecutorClaude, "", "claude-opus-5-6", "claude")
 	_, _, _, _ = owner.CommitLaunch(plan.ProvisionalID, "pair-fixture")
-	status, _ := post(t, plan.Env[EnvAnthropicBaseURL]+"/v1/messages", `{"model":"claude-opus-5-5","max_tokens":5,"messages":[{"role":"user","content":"x"}]}`, nil)
+	status, _ := post(t, plan.Env[EnvAnthropicBaseURL]+"/v1/messages", `{"model":"claude-opus-5-6","max_tokens":5,"messages":[{"role":"user","content":"x"}]}`, nil)
 	if status != 503 || other.count() != 0 {
 		t.Fatalf("status=%d other=%d: each would refuse the thinking the other signed", status, other.count())
 	}
@@ -345,7 +345,7 @@ func TestFailoverModelIsOneTheFallbackServes(t *testing.T) {
 		{translate.APIResponses, "glm-5-air", glm, "glm-5-air"},                                                // listed
 		{translate.APIResponses, "gpt-6", glm, "glm-5"},                                                        // not listed, nothing set
 		{translate.APIResponses, "gpt-6", failoverTarget{Model: "glm-5-air", Listed: glm.Listed}, "glm-5-air"}, // the person's
-		{translate.APIAnthropic, "claude-opus-5-5", glm, "glm-5"},                                              // a Claude stand-in
+		{translate.APIAnthropic, "claude-opus-5-6", glm, "glm-5"},                                              // a Claude stand-in
 		{translate.APIAnthropic, "claude-haiku-5-5", failoverTarget{Listed: []string{"claude-haiku-4-5", "glm-5"}}, "claude-haiku-4-5"},
 		{translate.APIResponses, "claude-sonnet-5", failoverTarget{}, "claude-sonnet-5"}, // nothing listed yet
 	} {

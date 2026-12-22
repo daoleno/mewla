@@ -36,7 +36,7 @@ func writeClaudeSettingsFile(t *testing.T, dir, body string) {
 }
 
 func TestClaudePromptCacheFollowsTheCredentialsOfTheLaunch(t *testing.T) {
-	routed := `claude --model claude-opus-5-5 --settings '{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:1","ANTHROPIC_AUTH_TOKEN":"mewla-loopback-placeholder-not-a-secret"},"permissions":{"defaultMode":"bypassPermissions"}}'`
+	routed := `claude --model claude-opus-5-6 --settings '{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:1","ANTHROPIC_AUTH_TOKEN":"mewla-loopback-placeholder-not-a-secret"},"permissions":{"defaultMode":"bypassPermissions"}}'`
 	passthrough := `claude --settings '{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:1"},"permissions":{"defaultMode":"bypassPermissions"}}'`
 	cases := []struct {
 		name    string

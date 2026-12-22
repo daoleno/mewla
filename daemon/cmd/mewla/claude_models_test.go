@@ -218,10 +218,10 @@ func claudeModelsForTest(screen *fakeClaude) *claudeModels {
 	c.read = func(context.Context, string, string) ([]work.ClaudeModel, error) {
 		efforts := []string{"low", "medium", "high", "xhigh", "max"}
 		return []work.ClaudeModel{
-			{Value: "default", DisplayName: "Default (recommended)", Resolved: "claude-opus-5-5", Efforts: efforts},
-			{Value: "opus", DisplayName: "Opus", Resolved: "claude-opus-5-5", Name: "Opus 5.5", Efforts: efforts},
+			{Value: "default", DisplayName: "Default (recommended)", Resolved: "claude-opus-5-6", Efforts: efforts},
+			{Value: "opus", DisplayName: "Opus", Resolved: "claude-opus-5-6", Name: "Opus 5.6", Efforts: efforts},
 			{Value: "fable", DisplayName: "Fable", Resolved: "claude-fable-5-2", Name: "Fable 5.2", Efforts: efforts},
-			{Value: "sonnet", DisplayName: "Sonnet", Resolved: "claude-sonnet-5-5", Name: "Sonnet 5.5", Efforts: efforts},
+			{Value: "sonnet", DisplayName: "Sonnet", Resolved: "claude-sonnet-5-6", Name: "Sonnet 5.6", Efforts: efforts},
 		}, nil
 	}
 	return c
@@ -230,10 +230,10 @@ func claudeModelsForTest(screen *fakeClaude) *claudeModels {
 func newFakeClaude(t *testing.T) *fakeClaude {
 	return &fakeClaude{transcript: filepath.Join(t.TempDir(), "session.jsonl"),
 		labels:  []string{"Default (recommended)", "Opus", "Fable", "Sonnet"},
-		names:   []string{"Opus 5.5", "Opus 5.5", "Fable 5.2", "Sonnet 5.5"},
+		names:   []string{"Opus 5.6", "Opus 5.6", "Fable 5.2", "Sonnet 5.6"},
 		efforts: []string{"low", "medium", "high", "xhigh", "max"},
 		current: 3, effort: 1, pending: -1,
-		history: []string{"❯ /model", "  ⎿  Set model to Sonnet 5.5 for this", "  session only with medium effort"},
+		history: []string{"❯ /model", "  ⎿  Set model to Sonnet 5.6 for this", "  session only with medium effort"},
 	}
 }
 
@@ -265,7 +265,7 @@ func TestClaudeSwitchAnswersClaudesQuestion(t *testing.T) {
 func TestClaudeSwitchFailureClosesThePicker(t *testing.T) {
 	screen := newFakeClaude(t)
 	screen.asks = true
-	screen.names[1] = "Opus 5.5"
+	screen.names[1] = "Opus 5.6"
 	models := claudeModelsForTest(screen)
 	models.screen = &noConfirmClaude{screen}
 	worker := &classifier.Worker{ID: "w1", Command: "claude", Cwd: t.TempDir()}
@@ -373,9 +373,9 @@ func TestClaudeCurrentReadsTheLaunchFlagsOfTheProcess(t *testing.T) {
 
 func TestClaudeCurrentFollowsTheTranscript(t *testing.T) {
 	models := []work.ClaudeModel{
-		{Value: "default", Resolved: "claude-opus-5-5"},
-		{Value: "opus", Resolved: "claude-opus-5-5", Name: "Opus 5.5"},
-		{Value: "sonnet", Resolved: "claude-sonnet-5-5", Name: "Sonnet 5.5"},
+		{Value: "default", Resolved: "claude-opus-5-6"},
+		{Value: "opus", Resolved: "claude-opus-5-6", Name: "Opus 5.6"},
+		{Value: "sonnet", Resolved: "claude-sonnet-5-6", Name: "Sonnet 5.6"},
 	}
 	for _, tc := range []struct {
 		transcript work.ClaudeTranscriptChoice
@@ -384,9 +384,9 @@ func TestClaudeCurrentFollowsTheTranscript(t *testing.T) {
 	}{
 		{want: "default"},
 		{launch: "sonnet", want: "sonnet"},
-		{transcript: work.ClaudeTranscriptChoice{Resolved: "claude-opus-5-5"}, want: "opus"},
-		{transcript: work.ClaudeTranscriptChoice{Resolved: "claude-opus-5-5"}, launch: "default", want: "default"},
-		{transcript: work.ClaudeTranscriptChoice{Named: "Sonnet 5.5"}, launch: "opus", want: "sonnet"},
+		{transcript: work.ClaudeTranscriptChoice{Resolved: "claude-opus-5-6"}, want: "opus"},
+		{transcript: work.ClaudeTranscriptChoice{Resolved: "claude-opus-5-6"}, launch: "default", want: "default"},
+		{transcript: work.ClaudeTranscriptChoice{Named: "Sonnet 5.6"}, launch: "opus", want: "sonnet"},
 		{transcript: work.ClaudeTranscriptChoice{Resolved: "claude-haiku-9"}, want: "claude-haiku-9"},
 	} {
 		if got := claudeCurrent(models, tc.transcript, tc.launch); got != tc.want {
@@ -408,7 +408,7 @@ func TestClaudeMenuNamesEachModelWithItsVersion(t *testing.T) {
 	for _, model := range got.Models {
 		names = append(names, model.ID+"="+model.Name)
 	}
-	if want := "default=Default · Opus 5.5 opus=Opus 5.5 fable=Fable 5.2 sonnet=Sonnet 5.5"; strings.Join(names, " ") != want {
+	if want := "default=Default · Opus 5.6 opus=Opus 5.6 fable=Fable 5.2 sonnet=Sonnet 5.6"; strings.Join(names, " ") != want {
 		t.Fatalf("menu = %q, want %q", strings.Join(names, " "), want)
 	}
 	// A model Claude gives no name keeps its picker label.
@@ -604,7 +604,7 @@ func TestClaudeSwitchClaudeDidNotMakeSaysWhy(t *testing.T) {
 	models.screen = &keepingClaude{screen}
 	worker := &classifier.Worker{ID: "w1", Command: "claude", Cwd: t.TempDir()}
 	_, err := models.SetModel(context.Background(), worker, "opus", "")
-	if err == nil || err.Error() != "Kept model as Sonnet 5.5" {
+	if err == nil || err.Error() != "Kept model as Sonnet 5.6" {
 		t.Fatalf("err = %v, want Claude's own answer", err)
 	}
 }
@@ -626,7 +626,7 @@ func (k *keepingClaude) SendKey(id, key string) error {
 		return err
 	}
 	defer file.Close()
-	for _, text := range []string{"<command-name>/model</command-name>", "<local-command-stdout>Kept model as Sonnet 5.5</local-command-stdout>"} {
+	for _, text := range []string{"<command-name>/model</command-name>", "<local-command-stdout>Kept model as Sonnet 5.6</local-command-stdout>"} {
 		raw, _ := json.Marshal(map[string]any{"type": "user", "timestamp": at, "message": map[string]any{"role": "user", "content": text}})
 		_, _ = file.Write(append(raw, '\n'))
 	}
@@ -649,12 +649,12 @@ func appendTranscript(t *testing.T, path string, records ...map[string]any) {
 }
 
 func claudeReply(at time.Time) map[string]any {
-	return map[string]any{"type": "assistant", "timestamp": at.UTC().Format(time.RFC3339Nano), "message": map[string]any{"role": "assistant", "model": "claude-opus-5-5"}}
+	return map[string]any{"type": "assistant", "timestamp": at.UTC().Format(time.RFC3339Nano), "message": map[string]any{"role": "assistant", "model": "claude-opus-5-6"}}
 }
 
 func claudeRequest(at time.Time, effort string) map[string]any {
 	return map[string]any{"type": "api-request", "timestamp": at.UTC().Format(time.RFC3339Nano), "querySource": "repl_main_thread",
-		"params": map[string]any{"model": "claude-opus-5-5", "output_config": map[string]any{"effort": effort}}}
+		"params": map[string]any{"model": "claude-opus-5-6", "output_config": map[string]any{"effort": effort}}}
 }
 
 // A pick of High on a Claude already on High is answered with no effort
@@ -664,7 +664,7 @@ func TestClaudeEffortPickedStaysAfterTheNextReply(t *testing.T) {
 	screen := newFakeClaude(t)
 	screen.current, screen.effort = 1, 2
 	models := claudeModelsForTest(screen)
-	worker := &classifier.Worker{ID: "w1", Command: "claude --model claude-opus-5-5", Cwd: t.TempDir()}
+	worker := &classifier.Worker{ID: "w1", Command: "claude --model claude-opus-5-6", Cwd: t.TempDir()}
 	if _, err := models.SetModel(context.Background(), worker, "opus", "high"); err != nil {
 		t.Fatal(err)
 	}
@@ -684,7 +684,7 @@ func TestClaudeEffortPickedStaysAfterTheNextReply(t *testing.T) {
 func TestClaudeEffortAfterARestartIsWhatClaudeSends(t *testing.T) {
 	screen := newFakeClaude(t)
 	screen.current, screen.effort = 1, 2
-	worker := &classifier.Worker{ID: "w1", Command: "claude --model claude-opus-5-5", Cwd: t.TempDir()}
+	worker := &classifier.Worker{ID: "w1", Command: "claude --model claude-opus-5-6", Cwd: t.TempDir()}
 	if _, err := claudeModelsForTest(screen).SetModel(context.Background(), worker, "opus", "high"); err != nil {
 		t.Fatal(err)
 	}

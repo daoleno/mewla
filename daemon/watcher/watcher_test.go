@@ -1893,7 +1893,7 @@ func TestClaudeInputReadyManagedLoopbackPane(t *testing.T) {
 	// readiness evidence. No provider request or user prompt is involved.
 	ready := "" +
 		" ▐▛███▛█   Claude Code v2.1.281\n" +
-		"▝▜██████▀  Opus 5.5 (1M context) · API Usage Billing\n" +
+		"▝▜██████▀  Opus 5.6 (1M context) · API Usage Billing\n" +
 		"  ▝▝ ▝▝    ~/workspace/mewla\n" +
 		"\n" +
 		"● agents-md: no CLAUDE.md found; AGENTS.md loaded: /home/daoleno/workspace/mewla/AGENTS.md\n" +

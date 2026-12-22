@@ -581,7 +581,7 @@ func (g *gate) lands(s *session, want choice) (bool, string) {
 
 // claudeLabels checks the menu's names against Claude's own model list, read
 // here the way the daemon reads it: each model reads with the version Claude
-// names it by ("Opus 5.5"), Default with the model it runs on (11-25: the
+// names it by ("Opus 5.6"), Default with the model it runs on (11-25: the
 // sheet said "Opus", "Default (recommended)").
 func (g *gate) claudeLabels(s *session, view runtimeView) {
 	cl := cell{agent: s.agent, moment: "labels", offered: true}

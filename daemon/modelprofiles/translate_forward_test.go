@@ -273,8 +273,8 @@ func TestClaudeStandIn(t *testing.T) {
 		ok              bool
 	}{
 		{"claude-haiku-4-5-20251001", "glm-5", true}, // no haiku served: the Session's model
-		{"claude-opus-5-5", "kimi-opus-like", true},  // same family preferred
-		{"claude-opus-5-5[2m]", "", false},           // a marked id is refused, not replaced
+		{"claude-opus-5-6", "kimi-opus-like", true},  // same family preferred
+		{"claude-opus-5-6[2m]", "", false},           // a marked id is refused, not replaced
 		{"gpt-5.5", "", false},                       // not a Claude id
 	} {
 		got, ok := claudeStandIn(c.requested, served, "glm-5")
@@ -293,7 +293,7 @@ func TestClaudeBillingLineOnlyGoesToClaude(t *testing.T) {
 	if strings.Contains(out, "billing") || !strings.Contains(out, `"You are Claude Code."`) || !strings.Contains(out, `"cache_control":{"type":"ephemeral"}`) {
 		t.Fatalf("got %s: want only the billing block gone", out)
 	}
-	for _, model := range []string{"claude-opus-5-5", "us.anthropic.claude-sonnet-5", "anthropic/claude-haiku-5-5"} {
+	for _, model := range []string{"claude-opus-5-6", "us.anthropic.claude-sonnet-5", "anthropic/claude-haiku-5-5"} {
 		if got := string(dropClaudeBillingLine([]byte(body(model)))); got != body(model) {
 			t.Fatalf("%s lost the line: a Claude model is served by Anthropic or a relay of it", model)
 		}

@@ -35,7 +35,7 @@ func compactingWatcher(ledger *recoveryLedger, submits *[]string, commands *[]st
 
 func claudeStall(now, settled time.Time) probedPollWorker {
 	item := stalledPollItem(now, settled, "a1", hookTooLarge)
-	item.workerSnap.Command = "claude --model claude-opus-5-5"
+	item.workerSnap.Command = "claude --model claude-opus-5-6"
 	return item
 }
 

@@ -18,7 +18,7 @@ func TestNativeHistoryDropsWhatTranslationWrote(t *testing.T) {
 		t.Fatalf("got %s: want only Mewla's sealed item gone", out)
 	}
 
-	claude := `{"model":"claude-opus-5-5","max_tokens":9,"thinking":{"type":"enabled","budget_tokens":2000},"messages":[` +
+	claude := `{"model":"claude-opus-5-6","max_tokens":9,"thinking":{"type":"enabled","budget_tokens":2000},"messages":[` +
 		`{"role":"user","content":"hi"},` +
 		`{"role":"assistant","content":[{"type":"thinking","thinking":"from chat","signature":"` + UnsignedThinkingSignature + `"}]},` +
 		`{"role":"user","content":"go on"},` +
@@ -45,7 +45,7 @@ func TestNativeHistoryDropsWhatTranslationWrote(t *testing.T) {
 		t.Fatalf("got %s: a tool's input must go as the agent wrote it", out)
 	}
 
-	signed := `{"model":"claude-opus-5-5","thinking":{"type":"enabled"},"messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"x","signature":"real"},{"type":"tool_use","id":"t","name":"B","input":{}}]}]}`
+	signed := `{"model":"claude-opus-5-6","thinking":{"type":"enabled"},"messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"x","signature":"real"},{"type":"tool_use","id":"t","name":"B","input":{}}]}]}`
 	if got := string(NativeHistory(APIAnthropic, []byte(signed))); got != signed {
 		t.Fatalf("a signed conversation was changed: %s", got)
 	}

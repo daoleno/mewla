@@ -35,7 +35,7 @@ func TestPropRouteRediscoversBeforeRefusing(t *testing.T) {
 	}))
 	defer upstream.Close()
 	table := NewRouteTable()
-	profile := routedClaude(upstream.URL, "claude-opus-5-5", "claude-opus-5-5")
+	profile := routedClaude(upstream.URL, "claude-opus-5-6", "claude-opus-5-6")
 	state, err := table.BindLaunch("route-refresh-prop", profile, 1, verifiedAuth(profile))
 	if err != nil {
 		t.Fatal(err)

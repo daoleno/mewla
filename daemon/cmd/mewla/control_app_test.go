@@ -2599,7 +2599,7 @@ func TestAWorkerIsNamedByTheStartOfItsID(t *testing.T) {
 // spawn now reads the Session's screen before closing it, as a local one does.
 // A Mac daemon that already quotes the screen in its error is not repeated.
 func TestWithBlockedCauseNamesALaunchShellQuestionOnce(t *testing.T) {
-	const command = "claude --model claude-sonnet-5-5 --effort medium --permission-mode bypassPermissions --session-id 40b8573a"
+	const command = "claude --model claude-sonnet-5-6 --effort medium --permission-mode bypassPermissions --session-id 40b8573a"
 	const screen = "\n[oh-my-zsh] Would you like to update? [Y/n] \n"
 	fw := newFakeControlWatcher()
 	app := &controlApp{watcher: blockedAtLaunchWatcher{fw, screen}}

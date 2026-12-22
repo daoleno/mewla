@@ -73,7 +73,7 @@ func TestResolveLaunchIdentityAnswersOhMyZshAndNamesWhatTheShellShows(t *testing
 	}
 	w.mu.Unlock()
 
-	_, err := w.resolveLaunchIdentity("session:@1", "claude --model claude-sonnet-5-5 --session-id x", "r1", 900*time.Millisecond)
+	_, err := w.resolveLaunchIdentity("session:@1", "claude --model claude-sonnet-5-6 --session-id x", "r1", 900*time.Millisecond)
 	if !errors.Is(err, ErrWorkerInputNotReady) || InputOutcomeFromError(err) != InputNotSubmitted {
 		t.Fatalf("err=%v, want retryable not-ready, not submitted", err)
 	}

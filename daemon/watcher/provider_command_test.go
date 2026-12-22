@@ -10,7 +10,7 @@ func TestProviderCommandIsOnlyCompaction(t *testing.T) {
 		command, text string
 		ok            bool
 	}{
-		{"claude --model claude-sonnet-5-5", "/compact", true},
+		{"claude --model claude-sonnet-5-6", "/compact", true},
 		{"claude", "/compact keep the open questions", true},
 		{"codex", "/compact", true},
 		{"pi", "/compact", true},

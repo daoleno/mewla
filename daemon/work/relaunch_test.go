@@ -22,9 +22,9 @@ func TestRelaunchCommandResumesEachAgentsConversation(t *testing.T) {
 	}{
 		{
 			name: "claude's fresh session id", provider: WorkerProviderClaude,
-			launch: "claude --model claude-sonnet-5-5 --permission-mode bypassPermissions --session-id 11111111-1111-4111-8111-111111111111",
+			launch: "claude --model claude-sonnet-5-6 --permission-mode bypassPermissions --session-id 11111111-1111-4111-8111-111111111111",
 			token:  "11111111-1111-4111-8111-111111111111",
-			want:   []string{"claude ", "--model claude-sonnet-5-5", "--resume 11111111-1111-4111-8111-111111111111"}, absent: []string{"--session-id"},
+			want:   []string{"claude ", "--model claude-sonnet-5-6", "--resume 11111111-1111-4111-8111-111111111111"}, absent: []string{"--session-id"},
 		},
 		{
 			name: "claude after a /clear", provider: WorkerProviderClaude,

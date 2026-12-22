@@ -35,7 +35,7 @@ function messageOf(error: unknown, fallback: string): string {
  * flagged. A switch closes the sheet once the computer saved it; a failure says
  * why, and Retry reloads (after an unknown outcome a reload is required before
  * the next switch). A pick the agent takes when its turn ends keeps the sheet
- * open and says so ("Opus 5.5 after this turn"); the sheet reads the runtime
+ * open and says so ("Opus 5.6 after this turn"); the sheet reads the runtime
  * again while it waits, so the mark moves once the agent switched, and a pick
  * the agent did not take says why. Shown only for a Session where
  * `canSwitchModel` holds.

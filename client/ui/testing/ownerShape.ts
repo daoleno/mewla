@@ -55,7 +55,7 @@ const tail = Array.from({ length: 40 }, (_, i) => `  ${words(10, i)} ${"·".repe
 export function ownerShapedSessions(now: number): Record<string, unknown>[] {
   return Array.from({ length: 60 }, (_, i) => ({
     id: `w${i}`, name: `project-${i % 9} ${words(2, i)}`, status: ["running", "done", "idle", "failed", "blocked"][i % 5],
-    cwd: `/home/me/.mewla/worktrees/project-${i % 9}-${i}`, command: "claude --model claude-opus-5-5 --permission-mode bypassPermissions",
+    cwd: `/home/me/.mewla/worktrees/project-${i % 9}-${i}`, command: "claude --model claude-opus-5-6 --permission-mode bypassPermissions",
     provider: i % 4 ? "claude" : "codex", executor_id: "claude", summary: i % 3 ? `Reporting: ${words(14, i)}` : "⏵⏵ bypass permissions on (shift+tab to cycle)",
     phase: i % 2 ? "working" : "verifying", event_kind: i % 2 ? "progress" : undefined, last_output_lines: tail,
     updated_at: now - i * 60_000, started_at: now - i * 3_600_000, running_since: i % 5 === 0 ? now - 120_000 : undefined,

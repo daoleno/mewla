@@ -128,7 +128,7 @@ func writeEstimatedTokenCount(w http.ResponseWriter, body []byte) {
 }
 
 // plainModelIDRE is a model id as Claude Code names its own models; a
-// marked or mangled one (claude-opus-5-5[2m]) is refused, not replaced.
+// marked or mangled one (claude-opus-5-6[2m]) is refused, not replaced.
 var plainModelIDRE = lazyre.New(`^[A-Za-z0-9._:-]+$`)
 
 var claudeFamilyRE = lazyre.New(`^claude-(?:[0-9.-]+-)?(haiku|sonnet|opus|fable)\b`)

@@ -18,7 +18,7 @@ func TestBrainHostStartsOnThePickedModelAndEffort(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := newTestService(t, store, &fakeWatcher{}, work.NewExecutorConfig(map[string]work.Executor{}))
-	claude := work.NewWorkerExecutor("claude", work.Executor{Name: "claude", Command: "claude --model claude-opus-5-5"})
+	claude := work.NewWorkerExecutor("claude", work.Executor{Name: "claude", Command: "claude --model claude-opus-5-6"})
 	if err := store.SetHostSession("mh-brain", "claude"); err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestBrainHostStartsOnThePickedModelAndEffort(t *testing.T) {
 	if err := service.RecordHostModelChoice("mh-worker", "sonnet", "low"); err != nil {
 		t.Fatal(err)
 	}
-	if host, _ := service.hostCommand(claude); strings.Contains(host, "--effort") || !strings.Contains(host, "--model claude-opus-5-5") {
+	if host, _ := service.hostCommand(claude); strings.Contains(host, "--effort") || !strings.Contains(host, "--model claude-opus-5-6") {
 		t.Fatalf("a Worker's switch changed Brain's launch: %q", host)
 	}
 

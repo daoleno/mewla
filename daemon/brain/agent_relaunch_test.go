@@ -66,7 +66,7 @@ func newRelaunchFixture(t *testing.T) *relaunchFixture {
 	}))
 	if _, err := store.RecordWorkWorker(WorkWorkerRecord{
 		WorkID: item.ID, SessionID: "worker", Name: "Franklin", ExecutorID: "claude", Provider: "claude", Cwd: "/repo",
-		LaunchCommand: "claude --model claude-sonnet-5-5 --permission-mode bypassPermissions --session-id " + relaunchLaunchSession,
+		LaunchCommand: "claude --model claude-sonnet-5-6 --permission-mode bypassPermissions --session-id " + relaunchLaunchSession,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestAgentRelaunchIdleResumesTheWorkersNewestConversation(t *testing.T) {
 		t.Fatalf("plan = %+v", plan)
 	}
 	if !strings.Contains(plan.Command, "--resume "+relaunchNewerSession) || strings.Contains(plan.Command, "--session-id") ||
-		!strings.Contains(plan.Command, "--model claude-sonnet-5-5") || plan.Conversation != relaunchNewerSession {
+		!strings.Contains(plan.Command, "--model claude-sonnet-5-6") || plan.Conversation != relaunchNewerSession {
 		t.Fatalf("command = %q conversation %q", plan.Command, plan.Conversation)
 	}
 	if plan.Name != "Franklin" || plan.Cwd != "/repo" || plan.Env["MEWLA_STATE_DIR"] != "/state" || plan.PrepareWorkspace == nil {

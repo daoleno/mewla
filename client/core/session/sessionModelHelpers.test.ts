@@ -144,11 +144,11 @@ describe("thread runtime picker model", () => {
 });
 
 describe("an agent's own models", () => {
-  const claudeProvider: ThreadRuntimeSelection = { ...selection, client: "claude", model_id: "claude-sonnet-5-5" };
+  const claudeProvider: ThreadRuntimeSelection = { ...selection, client: "claude", model_id: "claude-sonnet-5-6" };
   const claudeSnapshot: ProvidersSnapshot = {
     ...snapshot,
     connections: [{ id: "a", name: "Alpha", clients: ["claude"], credential_ready: true, advanced: false }],
-    models: { a: [{ id: "claude-sonnet-5-5", available: true, source: "bundled", reasoning_efforts: ["low", "high"] }] },
+    models: { a: [{ id: "claude-sonnet-5-6", available: true, source: "bundled", reasoning_efforts: ["low", "high"] }] },
   };
 
   test("an agent that always runs one of its levels offers no Default, and a held pick is marked", () => {
@@ -193,22 +193,22 @@ describe("an agent's own models", () => {
       connection_name: "Claude Code",
       model_id: "sonnet",
       native_models: [
-        { id: "default", display_name: "Default · Opus 5.5", available: true, source: "claude_native", reasoning_efforts: ["low", "high"] },
-        { id: "opus", display_name: "Opus 5.5", available: true, source: "claude_native", reasoning_efforts: ["low", "high"] },
-        { id: "sonnet", display_name: "Sonnet 5.5", available: true, source: "claude_native", reasoning_efforts: ["low", "high"] },
+        { id: "default", display_name: "Default · Opus 5.6", available: true, source: "claude_native", reasoning_efforts: ["low", "high"] },
+        { id: "opus", display_name: "Opus 5.6", available: true, source: "claude_native", reasoning_efforts: ["low", "high"] },
+        { id: "sonnet", display_name: "Sonnet 5.6", available: true, source: "claude_native", reasoning_efforts: ["low", "high"] },
       ],
     };
     expect(runtimeSwitchNote(claude)).toBeNull();
-    expect(runtimeSwitchNote({ ...claude, pending_model_id: "opus" })).toEqual({ kind: "pending", text: "Opus 5.5 after this turn" });
-    expect(runtimeSwitchNote({ ...claude, pending_model_id: "opus", pending_reasoning_effort: "high" })?.text).toBe("Opus 5.5, High effort after this turn");
+    expect(runtimeSwitchNote({ ...claude, pending_model_id: "opus" })).toEqual({ kind: "pending", text: "Opus 5.6 after this turn" });
+    expect(runtimeSwitchNote({ ...claude, pending_model_id: "opus", pending_reasoning_effort: "high" })?.text).toBe("Opus 5.6, High effort after this turn");
     expect(runtimeSwitchNote({ ...claude, failed_model_id: "opus", failed_reason: "Claude's model picker did not show as expected" })).toEqual({
       kind: "failed",
-      text: "Could not switch to Opus 5.5: Claude's model picker did not show as expected",
+      text: "Could not switch to Opus 5.6: Claude's model picker did not show as expected",
     });
     expect(resolveComposerModelControl({
       capabilities: { structured_events: true, model_profile_managed: true, model_profile_active_switch: true },
       connectionConnected: true, selection: { ...claude, pending_model_id: "opus" }, refreshRequired: false,
-    })?.accessibilityLabel).toBe("Open model and effect, Opus 5.5 after this turn");
+    })?.accessibilityLabel).toBe("Open model and effect, Opus 5.6 after this turn");
   });
 
   test("a Claude Session on a Provider connection still shows no efforts", () => {

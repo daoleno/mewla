@@ -151,9 +151,9 @@ describe("Model sheet", () => {
     const own = {
       client: "claude", connection_id: "claude", connection_name: "Claude Code", model_id: "sonnet", reasoning_effort_default: undefined, reasoning_efforts: undefined,
       native_models: [
-        { id: "default", display_name: "Default · Opus 5.5", available: true, source: "claude_native" },
-        { id: "opus", display_name: "Opus 5.5", available: true, source: "claude_native" },
-        { id: "sonnet", display_name: "Sonnet 5.5", available: true, source: "claude_native" },
+        { id: "default", display_name: "Default · Opus 5.6", available: true, source: "claude_native" },
+        { id: "opus", display_name: "Opus 5.6", available: true, source: "claude_native" },
+        { id: "sonnet", display_name: "Sonnet 5.6", available: true, source: "claude_native" },
       ],
     };
     let now: Record<string, unknown> = own;
@@ -167,12 +167,12 @@ describe("Model sheet", () => {
     const app = await open(HARNESS, c);
     await app.press("id:harness-open");
     await app.waitFor("id:model-current-sonnet");
-    for (const label of ["Default · Opus 5.5", "Opus 5.5", "Sonnet 5.5"]) expect(app.texts()).toContain(label);
+    for (const label of ["Default · Opus 5.6", "Opus 5.6", "Sonnet 5.6"]) expect(app.texts()).toContain(label);
     await app.press("id:model-row-opus");
     await app.waitFor("id:effect-row-default");
-    expect(app.texts()).toContain("Opus 5.5");
+    expect(app.texts()).toContain("Opus 5.6");
     await app.press("id:effect-row-default");
-    await app.waitFor("text:Opus 5.5 after this turn");
+    await app.waitFor("text:Opus 5.6 after this turn");
     expect(app.count("id:model-pending-opus")).toBe(1);
     expect(app.texts()).not.toContain("closes:1");
     // The turn ends and Claude switches: the sheet, still open, follows.
@@ -186,17 +186,17 @@ describe("Model sheet", () => {
     const own = {
       client: "claude", connection_id: "claude", connection_name: "Claude Code", model_id: "sonnet", reasoning_effort_default: undefined, reasoning_efforts: undefined,
       native_models: [
-        { id: "opus", display_name: "Opus 5.5", available: true, source: "claude_native" },
-        { id: "sonnet", display_name: "Sonnet 5.5", available: true, source: "claude_native" },
+        { id: "opus", display_name: "Opus 5.6", available: true, source: "claude_native" },
+        { id: "sonnet", display_name: "Sonnet 5.6", available: true, source: "claude_native" },
       ],
     };
     let now: Record<string, unknown> = { ...own, pending_model_id: "opus" };
     const c = computer({ sheet: "model" }, { get_thread_runtime: () => ({ runtime: runtime(now) }) });
     const app = await open(HARNESS, c);
     await app.press("id:harness-open");
-    await app.waitFor("text:Opus 5.5 after this turn");
+    await app.waitFor("text:Opus 5.6 after this turn");
     now = { ...own, failed_model_id: "opus", failed_reason: "Claude's model picker did not show as expected" };
-    await app.waitFor("text:Could not switch to Opus 5.5: Claude's model picker did not show as expected", { timeout: 6_000 });
+    await app.waitFor("text:Could not switch to Opus 5.6: Claude's model picker did not show as expected", { timeout: 6_000 });
     expect(app.count("id:model-current-sonnet")).toBe(1);
   }, 20_000);
 

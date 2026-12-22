@@ -7,7 +7,7 @@ delegated resource ownership and structured Chat. The user guide is
 ## Session identity
 
 Session identity follows the live provider executable. A Grok Worker launched
-with `grok --model claude-opus-5-5-high` is a Grok Session; a model
+with `grok --model claude-opus-5-6-high` is a Grok Session; a model
 argument containing `claude` does not select the Claude transcript reader.
 Visible delegated Workers are included in the mobile Session index even when
 their lifecycle status is `unknown`. That status means Mewla lacks authoritative

@@ -14,8 +14,8 @@ func TestSurvivorCommandTellsNoSecret(t *testing.T) {
 	}{
 		{[]string{"/usr/bin/python3", "-m", "http.server", "18473"}, "python3 -m http.server 18473"},
 		// Mewla's own Claude launch carries its route's key in --settings.
-		{[]string{"/home/u/.local/bin/claude", "--model", "claude-sonnet-5-5", "--settings", `{"env":{"ANTHROPIC_API_KEY":"sk-ant-mewla-0123456789abcdef"}}`},
-			"claude --model claude-sonnet-5-5 --settings …"},
+		{[]string{"/home/u/.local/bin/claude", "--model", "claude-sonnet-5-6", "--settings", `{"env":{"ANTHROPIC_API_KEY":"sk-ant-mewla-0123456789abcdef"}}`},
+			"claude --model claude-sonnet-5-6 --settings …"},
 		{[]string{"curl", "-H", "Authorization: Bearer abc", "--token=ghp_0123456789abcdefABCDEF", "https://example.com/x"},
 			"curl -H … --token=… https://example.com/x"},
 		{[]string{"env", "OPENAI_API_KEY=sk-proj-0123456789", "node", "deploy.js"}, "env OPENAI_API_KEY=… node deploy.js"},

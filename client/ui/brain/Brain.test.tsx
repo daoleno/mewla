@@ -23,8 +23,8 @@ const brain = {
     grok: { installed: false },
   },
 };
-const runtime = { session_id: "brain-host", client: "claude", connection_id: "c1", connection_name: "Anthropic", model_id: "claude-sonnet-5-5", reasoning_effort: "high", reasoning_efforts: ["low", "high"], credential_ready: true, hot_switchable: true };
-const catalog = { revision: 1, connections: [{ id: "c1", name: "Anthropic", clients: ["claude"], credential_ready: true, advanced: false }], defaults: { claude: { connection_id: "c1" } }, presets: [], models: { c1: [{ id: "claude-sonnet-5-5", available: true, source: "catalog" }] } };
+const runtime = { session_id: "brain-host", client: "claude", connection_id: "c1", connection_name: "Anthropic", model_id: "claude-sonnet-5-6", reasoning_effort: "high", reasoning_efforts: ["low", "high"], credential_ready: true, hot_switchable: true };
+const catalog = { revision: 1, connections: [{ id: "c1", name: "Anthropic", clients: ["claude"], credential_ready: true, advanced: false }], defaults: { claude: { connection_id: "c1" } }, presets: [], models: { c1: [{ id: "claude-sonnet-5-6", available: true, source: "catalog" }] } };
 
 type Answer = (body: Record<string, unknown>) => unknown;
 
@@ -65,7 +65,7 @@ describe("Brain's menu (§1.6)", () => {
     // Brain's thread has not loaded: no New chat row yet.
     expect(app.texts().filter((text) => ["Open terminal", "Browse workspace", "Switch executor", "Model", "New chat"].includes(text)))
       .toEqual(["Open terminal", "Browse workspace", "Switch executor", "Model"]);
-    await app.waitFor("text:claude-sonnet-5-5 · High");
+    await app.waitFor("text:claude-sonnet-5-6 · High");
     expect(app.shows("id:brain-menu-new-chat")).toBe(false);
     expect(app.enabled("id:brain-menu-model")).toBe(true);
   }, 20_000);
@@ -118,7 +118,7 @@ describe("Brain's menu (§1.6)", () => {
     const c = computer({});
     const app = await menu(c);
     await app.press("id:brain-menu-model");
-    await app.waitFor("id:model-row-claude-sonnet-5-5");
+    await app.waitFor("id:model-row-claude-sonnet-5-6");
     expect(c.of("get_thread_runtime").at(-1)).toMatchObject({ worker_id: "brain-host" });
   }, 20_000);
 

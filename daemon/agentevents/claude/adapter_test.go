@@ -154,7 +154,7 @@ func TestExecFormHookFile(t *testing.T) {
 // routedClaudeCommand is the shape every routed Claude launch has (Brain's
 // Workers and app Sessions alike): the route env, permission mode and bypass
 // acknowledgement as one inline --settings JSON, then the agent tools.
-const routedClaudeCommand = `claude --model claude-opus-5-5 --effort high --permission-mode bypassPermissions --resume 68197d1b-d079-4cd2-9c44-c93a18189b6e --settings '{"env":{"ANTHROPIC_API_KEY":"sk-ant-mewla-loopback-placeholder-not-a-secret","ANTHROPIC_AUTH_TOKEN":"mewla-loopback-placeholder-not-a-secret","ANTHROPIC_BASE_URL":"http://127.0.0.1:42403/r/rt_61e64bed36c8d219a55593755f497abb"},"permissions":{"defaultMode":"bypassPermissions"},"skipDangerousModePermissionPrompt":true}' --mcp-config '{"mcpServers":{}}'`
+const routedClaudeCommand = `claude --model claude-opus-5-6 --effort high --permission-mode bypassPermissions --resume 68197d1b-d079-4cd2-9c44-c93a18189b6e --settings '{"env":{"ANTHROPIC_API_KEY":"sk-ant-mewla-loopback-placeholder-not-a-secret","ANTHROPIC_AUTH_TOKEN":"mewla-loopback-placeholder-not-a-secret","ANTHROPIC_BASE_URL":"http://127.0.0.1:42403/r/rt_61e64bed36c8d219a55593755f497abb"},"permissions":{"defaultMode":"bypassPermissions"},"skipDangerousModePermissionPrompt":true}' --mcp-config '{"mcpServers":{}}'`
 
 // A routed launch got no hooks: its inline --settings made PrepareLaunch leave
 // the hook file off, and Claude reads only one --settings anyway. Every Brain
@@ -199,7 +199,7 @@ func TestPrepareLaunchMergesTheHooksIntoARoutedLaunchSettings(t *testing.T) {
 		}
 	}
 	// Every other argument is kept as written.
-	if !strings.HasPrefix(launched.Command, "claude --model claude-opus-5-5 --effort high --permission-mode bypassPermissions --resume 68197d1b-d079-4cd2-9c44-c93a18189b6e --settings ") ||
+	if !strings.HasPrefix(launched.Command, "claude --model claude-opus-5-6 --effort high --permission-mode bypassPermissions --resume 68197d1b-d079-4cd2-9c44-c93a18189b6e --settings ") ||
 		!strings.HasSuffix(launched.Command, ` --mcp-config '{"mcpServers":{}}'`) {
 		t.Fatalf("other arguments changed: %q", launched.Command)
 	}

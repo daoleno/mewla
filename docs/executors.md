@@ -80,7 +80,7 @@ overrides that executor; any other name adds a custom terminal agent:
 ```toml
 [[executors]]
 name = "claude"
-command = "claude --model claude-opus-5-5"
+command = "claude --model claude-opus-5-6"
 
 [[executors]]
 name = "aider"

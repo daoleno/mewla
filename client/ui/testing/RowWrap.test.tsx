@@ -7,7 +7,7 @@ const PROBE = "./RowProbeApp.tsx";
  * pus-5-5"): measured as the engine lays it out, at the owner's phone (363 points) and at large text, never as Chrome would.
  */
 const SIZES: ReadonlyArray<{ width: number; fontScale: number }> = [{ width: 363, fontScale: 1 }, { width: 363, fontScale: 1.3 }, { width: 320, fontScale: 1.15 }];
-const TITLES = ["claude-opus-5-5", "claude-sonnet-5-5-20261001", "Offline sync for the field app", "mewla-daemon.service", "Appearance", "Some long project name here"];
+const TITLES = ["claude-opus-5-6", "claude-sonnet-5-6-20261001", "Offline sync for the field app", "mewla-daemon.service", "Appearance", "Some long project name here"];
 const TRAILING = ["button", "meter", "ranked", "state", "value", "longvalue"] as const;
 
 describe("Row with a control after its title", () => {

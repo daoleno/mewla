@@ -708,7 +708,7 @@ func TestAntigravitySessionLaunchCommand(t *testing.T) {
 		t.Fatalf("shown = %q", shown)
 	}
 	// A claude model id on an agy Session is still an agy Session.
-	if InferWorkerProvider(strings.Replace(launched, "gemini-4-neon-low", "claude-opus-5-5-low", 1)) != WorkerProviderAntigravity {
+	if InferWorkerProvider(strings.Replace(launched, "gemini-4-neon-low", "claude-opus-5-6-low", 1)) != WorkerProviderAntigravity {
 		t.Fatal("an agy Session with a Claude model was not an agy Session")
 	}
 	for _, kept := range []string{"agy -p hello", "agy mcp list", "env X=1 agy", "agy --sandbox", "agy --conversation nope"} {
@@ -763,8 +763,8 @@ func TestAntigravityModelsSetFullReadsFamilyAndLevel(t *testing.T) {
 	if models.Current != "gemini-4-argon-low" || models.ModelBase != "gemini-4-argon" || models.Effort != "low" {
 		t.Fatalf("full id = %+v", models)
 	}
-	models.setFull("claude-opus-5-5")
-	if models.Current != "claude-opus-5-5" || models.ModelBase != "gemini-4-argon" || models.Effort != "low" {
+	models.setFull("claude-opus-5-6")
+	if models.Current != "claude-opus-5-6" || models.ModelBase != "gemini-4-argon" || models.Effort != "low" {
 		t.Fatalf("an id with no family keeps the rest: %+v", models)
 	}
 }

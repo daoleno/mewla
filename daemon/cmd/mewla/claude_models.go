@@ -247,7 +247,7 @@ func claudeAgentModels(models []work.ClaudeModel, current, effort string) server
 }
 
 // claudeModelLabel is what the person reads for a model: its name with its
-// version, as Claude's own lines say it ("Opus 5.5"; the picker's label is
+// version, as Claude's own lines say it ("Opus 5.6"; the picker's label is
 // only "Opus"). Default names the model it runs on now ("Default · Opus
 // 5.5"), the one of Claude's list that resolves the same. A model Claude
 // gives no name keeps its picker label.

@@ -65,8 +65,8 @@ function range(days: number) {
     cost, costKnown: true, costProvenance: "estimated", totalTokens: Math.round(cost * 3_100_000), totalTokensKnown: true, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheRead: 0, cacheCreate: 0,
     sessions: Math.round(260 * scale),
     models: [
-      model("Claude Opus 5.5", "claude-opus-5-5", "anthropic", cost * 0.84, cost * 2_500_000, 150 * scale),
-      model("Claude Sonnet 5.5", "claude-sonnet-5-5-20261001", "anthropic", cost * 0.11, cost * 500_000, 80 * scale),
+      model("Claude Opus 5.6", "claude-opus-5-6", "anthropic", cost * 0.84, cost * 2_500_000, 150 * scale),
+      model("Claude Sonnet 5.6", "claude-sonnet-5-6-20261001", "anthropic", cost * 0.11, cost * 500_000, 80 * scale),
       model("gpt-6.3-astra", "gpt-6.3-astra", "openai", cost * 0.05, cost * 120_000, 30 * scale),
       // A model with no price list entry: tokens and sessions are known, its cost is not.
       { name: "gemini-4-neon-flash-preview", id: "gemini-4-neon-flash-preview", provider: "google", cost: 0, costKnown: false, totalTokens: Math.round(cost * 90_000), inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheRead: 0, cacheCreate: 0, sessions: Math.round(20 * scale) },

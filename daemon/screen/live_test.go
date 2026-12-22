@@ -23,7 +23,7 @@ func TestAStreamingModelWorksTheLiveFeed(t *testing.T) {
 	s, backend, dir := newAgentService(t)
 	undo := modelfacts.DeclareLiveInput("fake", "fake-stream", modelfacts.LiveInput{Screen: modelfacts.ScreenStream, Audio: true})
 	defer undo()
-	models := map[string]string{"%stream": "fake-stream", "%frames": "claude-sonnet-5-5"}
+	models := map[string]string{"%stream": "fake-stream", "%frames": "claude-sonnet-5-6"}
 	s.SetWorkerLiveInput(func(worker string) modelfacts.LiveInput { return modelfacts.LiveInputOf("fake", models[worker]) })
 
 	if _, err := s.OpenFeed(context.Background(), "%frames"); !errors.Is(err, ErrNotStreaming) {

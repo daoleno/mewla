@@ -229,7 +229,7 @@ func TestRunFailsWithTheProvidersErrorWhenItsAgentStoppedOnIt(t *testing.T) {
 	f.watcher.resting, f.watcher.restSince = true, f.now.Add(time.Minute)
 	f.watcher.evidence = &watcher.ProviderActivityObservation{
 		ProbeState: watcher.ProbeStateOK, SettledAt: f.now.Add(time.Minute), Status: "failed",
-		Error: &watcher.ProviderActivityError{Code: "invalid_request", HTTPStatus: 400, Message: "Sonnet 5.5's safeguards flagged this message"},
+		Error: &watcher.ProviderActivityError{Code: "invalid_request", HTTPStatus: 400, Message: "Sonnet 5.6's safeguards flagged this message"},
 	}
 	f.advance(time.Minute + erroredTurnGrace - time.Second)
 	f.tick()

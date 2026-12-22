@@ -60,7 +60,7 @@ func TestClaudeResumedInAnotherFolderReadsItsConversationWhereClaudeKeepsIt(t *t
 
 	worker := classifier.Worker{
 		ID: "%9", Name: "claude", Cwd: worktree, StartedAt: now.Add(-time.Minute),
-		Command: "claude --resume " + id + " --model claude-opus-5-5",
+		Command: "claude --resume " + id + " --model claude-opus-5-6",
 	}
 	got, err := NewProviderConversationReader().Load(worker, WorkerProviderClaude, now)
 	if err != nil {

@@ -488,13 +488,13 @@ describe("Model sync and default binding policy", () => {
     const snapshot = providerSnapshot({
       models: {
         c2: [
-          { id: "claude-opus-5-5", available: true, source: "discovered" },
+          { id: "claude-opus-5-6", available: true, source: "discovered" },
           { id: "claude-opus-4-8", available: false, source: "discovered" },
         ],
       },
     });
-    expect(modelSupportToggleTurnsOff(snapshot, "c2", "claude-opus-5-5")).toBe(true);
+    expect(modelSupportToggleTurnsOff(snapshot, "c2", "claude-opus-5-6")).toBe(true);
     expect(modelSupportToggleTurnsOff(snapshot, "c2", "claude-opus-4-8")).toBe(false);
-    expect(modelSupportToggleTurnsOff(null, "c2", "claude-opus-5-5")).toBe(false);
+    expect(modelSupportToggleTurnsOff(null, "c2", "claude-opus-5-6")).toBe(false);
   });
 });
