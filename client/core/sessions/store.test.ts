@@ -8,17 +8,22 @@ const server = { id: "s1", name: "Desk", url: "ws://127.0.0.1:9/ws", daemonId: "
 const wait = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 const saved = { ...transportTiming };
 let sockets: FakeSocket[];
+const transports: Transport[] = [];
 
 beforeEach(() => {
   sockets = [];
   installMemoryPlatform({ openSocket: (url, protocols) => { const s = new FakeSocket(url, protocols); sockets.push(s); return s; } });
 });
-afterEach(() => Object.assign(transportTiming, saved));
+afterEach(() => {
+  for (const transport of transports.splice(0)) transport.close();
+  Object.assign(transportTiming, saved);
+});
 
 const worker = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id, status: "running", cwd: "/w", ...extra });
 
 async function setup() {
   const transport = new Transport(server);
+  transports.push(transport);
   let changes = 0;
   const sessions = new WorkerSessions(transport, server, () => changes++);
   const before = sockets.length;
@@ -85,7 +90,6 @@ describe("the computer's Sessions", () => {
     socket.receive({ type: "worker_session_list", seq: 11, worker_sessions: [worker("a"), worker("b")] });
     socket.receive({ type: "worker_session_updated", seq: 12, worker_session: worker("b", { status: "blocked" }) });
     expect(sessions.workers.map((w) => `${w.id}:${w.status}`)).toEqual(["a:running", "b:blocked"]);
-    transport.close();
   });
 
   test("after stop nothing changes it", async () => {

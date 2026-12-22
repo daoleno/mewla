@@ -1,0 +1,3 @@
+[test]
+# Fails a run that leaves a Transport connected (core/testing/leftConnected.ts says why).
+preload = ["./core/testing/leftConnected.ts"]

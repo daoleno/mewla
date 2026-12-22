@@ -28,7 +28,8 @@ afterEach(() => Object.assign(transportTiming, saved));
 async function connected() {
   const transport = new Transport(server);
   transport.connect();
-  await wait();
+  // The sign-in is signed on a later turn (core/ed25519.ts): slower than a fixed wait on a loaded runner.
+  while (!sockets.length) await wait(1);
   const socket = sockets.at(-1)!;
   socket.open();
   const last = () => JSON.parse(socket.sent.at(-1)!);
