@@ -15,12 +15,15 @@ import {
   type FriendsPost,
 } from "../../../core/friends/api";
 import { appendPage, replacePost, toggled, withCursor, type PostPage } from "../../../core/friends/paging";
+import { keepFeed, readKeptFeed } from "../../../core/friends/keptFeed";
+import { picturesAhead } from "../../../core/friends/picture";
 import { friendsCall } from "../../../core/friends/requests";
 import { afterScroll, isPlaying, stopped, VIDEO_VISIBLE_SHARE, type PlayingVideo } from "../../../core/friends/video";
 import { Icon, type IconName } from "../../kit/Icon";
 import { EmptyState, Spinner } from "../../kit/kit";
 import { petOrDefault } from "../../pets/pets";
 import type { PageNav } from "../routes";
+import { FriendsPicture } from "./Picture";
 import { currentServerId, followPage, serverFor } from "./state";
 import { showAlert } from "../../shell/alert";
 
@@ -205,7 +208,7 @@ function PostVideo(props: { media: FriendsMedia; postId: string; owner: string; 
         onPress={start}
         class="flex-1 active:opacity-80"
       >
-        <If when={props.media.poster}>{(poster) => <Image src={poster().url} class="absolute inset-0" style={{ objectFit: "cover" }} />}</If>
+        <If when={props.media.poster}>{(poster) => <View class="absolute inset-0"><FriendsPicture src={poster().url} preview={poster().preview} /></View>}</If>
         <View class="absolute inset-0 items-center justify-center">
           <PlayDisc />
         </View>
@@ -278,12 +281,7 @@ function PostVideo(props: { media: FriendsMedia; postId: string; owner: string; 
 export function PostMedia(props: { media: readonly FriendsMedia[]; postId: string; owner: string; active: () => boolean }) {
   const first = () => props.media[0];
   const tile = (item: FriendsMedia, index: number, count: number) => (
-    <Image
-      src={item.url}
-      class="flex-1 bg-secondary"
-      style={{ objectFit: "cover" }}
-      accessibilityLabel={`Picture ${index + 1} of ${count}`}
-    />
+    <View class="flex-1"><FriendsPicture src={item.url} preview={item.preview} label={`Picture ${index + 1} of ${count}`} /></View>
   );
   return (
     <View class="mt-3 overflow-hidden rounded-(--radius-control) bg-muted">
@@ -404,9 +402,20 @@ export async function postMenu(post: FriendsPost, handlers: PostHandlers): Promi
   }
 }
 
+/** The post last opened from a list, and its computer: its page draws it at once and reads only what is new. */
+let opened: { from: string; post: FriendsPost } | null = null;
+
+export function openedPost(serverId: string, id: string): FriendsPost | null {
+  return opened?.from === serverId && opened.post.id === id ? opened.post : null;
+}
+
 /** One post in a timeline: avatar, who and when, the text, its media and the quiet action row. */
 export function PostCard(props: { post: FriendsPost; now: number; nav: PageNav; handlers: PostHandlers; owner: string; active: () => boolean }) {
   const name = () => displayName(props.post.author);
+  const openPost = () => {
+    opened = { from: props.handlers.from, post: props.post };
+    props.nav.push({ name: "friends-post", id: props.post.id });
+  };
   // A like replaces the post; its media (a video playing) stays as it is.
   const media = computed(() => props.post.media ?? [], { equals: (a, b) => a.length === b.length && a.every((m, i) => m.url === b[i].url) });
   return (
@@ -425,7 +434,7 @@ export function PostCard(props: { post: FriendsPost; now: number; nav: PageNav; 
         </View>
         <ActionButton testID={`more-${props.post.id}`} icon="more-horizontal" label="More" onPress={() => void postMenu(props.post, props.handlers)} />
       </View>
-      <Button testID={`open-post-${props.post.id}`} accessibilityLabel={`Open post by ${name()}`} onPress={() => props.nav.push({ name: "friends-post", id: props.post.id })} class="mt-2 active:opacity-70">
+      <Button testID={`open-post-${props.post.id}`} accessibilityLabel={`Open post by ${name()}`} onPress={openPost} class="mt-2 active:opacity-70">
         <Text class="text-body">{props.post.text}</Text>
       </Button>
       {media().length ? ((list) => untracked(() => <PostMedia media={list} postId={props.post.id} owner={props.owner} active={props.active} />))(media()) : null}
@@ -439,7 +448,7 @@ export function PostCard(props: { post: FriendsPost; now: number; nav: PageNav; 
           count={props.post.likes}
           onPress={() => void togglePost(props.post, "like", props.handlers)}
         />
-        <ActionButton soft icon="chat" label={`${props.post.comments} comments`} count={props.post.comments} onPress={() => props.nav.push({ name: "friends-post", id: props.post.id })} />
+        <ActionButton soft icon="chat" label={`${props.post.comments} comments`} count={props.post.comments} onPress={openPost} />
         <View class="flex-1" />
         <ActionButton
           testID={`bookmark-${props.post.id}`}
@@ -454,7 +463,7 @@ export function PostCard(props: { post: FriendsPost; now: number; nav: PageNav; 
 }
 
 /**
- * A paged list of posts from `path` (30 a page, `before=` the last cursor) with like,
+ * A paged list of posts from `path` (`before=` the last cursor) with like,
  * bookmark, delete, report and block wired in. Pull to load it again. It reads the
  * list again when its page comes back to the top, and drops it for the next
  * computer's on a switch. One of its videos plays at a time, only while its row is on
@@ -478,6 +487,31 @@ export function PostList(props: {
   const from = signal(currentServerId());
   const owner = videoOwner();
   let generation = 0;
+  const ahead = new Set<string>();
+
+  // What this phone saw last is on screen while the computer is asked (core/friends/keptFeed.ts).
+  const showKept = async () => {
+    const id = currentServerId();
+    const mine = generation;
+    const kept = await readKeptFeed(id, props.path);
+    if (!kept || mine !== generation || currentServerId() !== id || posts()) return;
+    from.set(id);
+    next.set(kept.next);
+    posts.set(kept.posts);
+  };
+  /** The list after the person changed it (a like, a deleted post, a block), kept as shown. */
+  const change = (list: FriendsPost[]) => {
+    posts.set(list);
+    void keepFeed(from(), props.path, { posts: list, next: next() });
+  };
+  const loadAhead = (visible: readonly string[]) => {
+    for (const url of picturesAhead(posts() ?? [], visible)) {
+      if (ahead.has(url)) continue;
+      ahead.add(url);
+      // The picture reports its own failure when it comes on screen.
+      Image.prefetch(url).catch(() => ahead.delete(url));
+    }
+  };
 
   const load = async (append: boolean) => {
     const id = currentServerId();
@@ -491,6 +525,7 @@ export function PostList(props: {
       error.set(null);
       next.set(page.next ?? "");
       posts.set(append && posts() ? appendPage(posts()!, page.posts ?? []) : (page.posts ?? []));
+      if (!append) void keepFeed(id, props.path, { posts: page.posts ?? [], next: page.next ?? "" });
     } catch (reason) {
       if (mine === generation && currentServerId() === id) error.set(reason instanceof Error && reason.message ? reason.message : "Could not load");
     }
@@ -505,8 +540,12 @@ export function PostList(props: {
       next.set("");
       error.set(null);
       from.set(currentServerId());
+      ahead.clear();
     },
-    load: () => void load(false),
+    load: () => {
+      void load(false);
+      if (!posts()) void showKept();
+    },
   });
 
   const handlers = (): PostHandlers => {
@@ -514,9 +553,9 @@ export function PostList(props: {
     const live = () => from() === shown && currentServerId() === shown;
     return {
       from: shown,
-      onPost: (post) => live() && posts.set(posts() ? replacePost(posts()!, post) : posts()),
-      onRemoved: (id) => live() && posts.set(posts()?.filter((p) => p.id !== id) ?? null),
-      onBlocked: (personId) => live() && posts.set(posts()?.filter((p) => p.author.id !== personId) ?? null),
+      onPost: (post) => live() && posts() && change(replacePost(posts()!, post)),
+      onRemoved: (id) => live() && posts() && change(posts()!.filter((p) => p.id !== id)),
+      onBlocked: (personId) => live() && posts() && change(posts()!.filter((p) => p.author.id !== personId)),
     };
   };
 
@@ -528,7 +567,11 @@ export function PostList(props: {
       keyExtractor={(post) => post.id}
       header={props.header ? () => props.header! : undefined}
       viewabilityConfig={{ itemVisibleThreshold: VIDEO_VISIBLE_SHARE }}
-      onViewableItemsChange={({ viewableItems }) => playingVideo.set(afterScroll(playingVideo(), owner, viewableItems.map((token) => token.item.id)))}
+      onViewableItemsChange={({ viewableItems }) => {
+        const visible = viewableItems.map((token) => token.item.id);
+        playingVideo.set(afterScroll(playingVideo(), owner, visible));
+        loadAhead(visible);
+      }}
       empty={() => (
         <EmptyState
           testID="friends-empty"

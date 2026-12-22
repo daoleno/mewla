@@ -4,9 +4,9 @@ import { displayName, FRIENDS_COMMENT_LIMIT, relativeTime, type FriendsComment, 
 import { friendsCall } from "../../../core/friends/requests";
 import { formatDateTime } from "../../../core/more/dates";
 import { Icon } from "../../kit/Icon";
-import { EmptyState, PillButton } from "../../kit/kit";
+import { EmptyState, PillButton, Spinner } from "../../kit/kit";
 import type { PageNav } from "../routes";
-import { ActionButton, AgentPill, Avatar, deletePost, fail, FriendsPageFrame, keyboardLift, postMenu, PostMedia, report, togglePost, videoOwner, type PostHandlers } from "./parts";
+import { ActionButton, AgentPill, Avatar, deletePost, fail, FriendsPageFrame, keyboardLift, openedPost, postMenu, PostMedia, report, togglePost, videoOwner, type PostHandlers } from "./parts";
 import { currentServerId, followFriends, followPage, serverFor } from "./state";
 import { showAlert } from "../../shell/alert";
 import { agreeToRules } from "./rules";
@@ -45,7 +45,8 @@ export function leaveWhenOnTop(nav: PageNav, top: () => boolean): () => void {
 /** One post with all its comments, and a line to add one. */
 export function Post(props: { id: string; nav: PageNav; top: () => boolean }) {
   followFriends();
-  const post = signal<FriendsPost | null>(null);
+  const post = signal<FriendsPost | null>(openedPost(currentServerId(), props.id));
+  const read = signal(false);
   const comments = signal<FriendsComment[]>([]);
   const author = signal<FriendsPerson | null>(null);
   const draft = signal("");
@@ -69,6 +70,7 @@ export function Post(props: { id: string; nav: PageNav; top: () => boolean }) {
       from.set(id);
       post.set(answer.post);
       comments.set(answer.comments ?? []);
+      read.set(true);
       if (!answer.post.mine) {
         void friendsCall<FriendsPerson>(server, "GET", `/people/${answer.post.author.id}`)
           .then((person) => live() && author.set(person))
@@ -87,6 +89,7 @@ export function Post(props: { id: string; nav: PageNav; top: () => boolean }) {
     clear: () => {
       generation++;
       post.set(null);
+      read.set(false);
       comments.set([]);
       author.set(null);
       draft.set("");
@@ -234,7 +237,7 @@ export function Post(props: { id: string; nav: PageNav; top: () => boolean }) {
                     <Icon name="more-horizontal" size={18} />
                   </Button>
                 </View>
-              ))}</>}><EmptyState title="No comments yet" /></If>
+              ))}</>}><If when={read()} else={<View testID="friends-comments-loading" class="items-center py-8"><Spinner /></View>}><EmptyState title="No comments yet" /></If></If>
           </Scroll>
           <View testID="friends-composer" class="flex-row items-end gap-2 bg-background px-4 py-2" style={{ marginBottom: keyboard.lift() }}>
             <Input

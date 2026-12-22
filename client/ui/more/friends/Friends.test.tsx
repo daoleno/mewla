@@ -477,6 +477,89 @@ describe("a switch of computer on an open page", () => {
   });
 });
 
+describe("Friends on a slow route", () => {
+  const KEPT = "mewla:v1:friends_feed";
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const image = (url: string) => [{ kind: "image", url, width: 1080, height: 1080, bytes: 10, preview: `data:image/png;base64,${PNG}` }];
+  const feed = (posts: unknown[]) => (op: Op) => (op.method === "GET" && op.path === "/feed" ? { status: 200, body: { posts, next: "" } } : { status: 404 });
+  const kept = (server: string, posts: unknown[]) => JSON.stringify({ server, posts, next: "" });
+
+  test("draws the last timeline before the computer answers, then the new one, and keeps it", async () => {
+    const c = computer(on(), feed([post("p2", { text: "New post" }), post("p1", { text: "Old post" })]), { name: "friends" });
+    const door = c.options.network[DOOR];
+    const app = await open(HARNESS, {
+      ...c.options,
+      network: { ...c.options.network, [DOOR]: (request: { body?: string | null }) => ({ ...door(request), delay: 1_500 }) },
+      storage: { ...AGREED, [KEPT]: kept("s1", [post("p1", { text: "Old post" })]) },
+    });
+    await app.waitFor("text:Old post", { timeout: 1_000 });
+    expect(app.texts()).not.toContain("New post");
+    await app.waitFor("text:New post");
+    await app.waitUntil(() => app.storage()[KEPT]?.includes("New post") ?? false);
+  });
+
+  test("a post opened from the timeline is there at once; its comments follow", async () => {
+    const c = computer(on(), (op) => (op.path === "/posts/p1" ? { status: 200, body: { post: post("p1", { likes: 7 }), comments: [{ id: "c1", text: "Lovely", created_at: Date.now(), author: lena, mine: false }] } } : feed([post("p1")])(op)), { name: "friends" });
+    const door = c.options.network[DOOR];
+    const network = { ...c.options.network, [DOOR]: (request: { body?: string | null }) => ({ ...door(request), delay: request.body?.includes("/posts/p1") ? 1_500 : 0 }) };
+    const app = await open(HARNESS, { ...c.options, network });
+    await app.waitFor("id:open-post-p1");
+    await app.press("id:open-post-p1");
+    await app.waitFor("id:friends-post-text", { timeout: 1_000 });
+    expect(app.shows("id:friends-comments-loading")).toBe(true);
+    expect(app.texts()).not.toContain("No comments yet");
+    await app.waitFor("text:Lovely");
+    expect(app.texts()).toContain("7 likes   0 comments");
+  });
+
+  test("another computer's timeline is not drawn, and a deleted post is not kept", async () => {
+    const c = computer(on(), (op) => (op.method === "DELETE" ? { status: 200, body: { deleted: true } } : feed([post("p1", { mine: true }), post("p2")])(op)), { name: "friends" });
+    const app = await open(HARNESS, { ...c.options, storage: { ...AGREED, [KEPT]: kept("elsewhere", [post("p9", { text: "Someone else's" })]) } });
+    await app.waitFor("text:Post p1");
+    expect(app.texts()).not.toContain("Someone else's");
+    app.onDialog((dialog) => (dialog.buttons.includes("Delete post") ? "Delete post" : "Delete"));
+    await app.press("id:more-p1");
+    await app.waitFor("text:Post p1", { state: "gone" });
+    await app.waitUntil(() => !app.storage()[KEPT]?.includes("Post p1"));
+    expect(app.storage()[KEPT]).toContain("Post p2");
+  });
+
+  test("Friends turned off on the computer drops the kept timeline", async () => {
+    const c = computer({ signed_in: true, enabled: false, drafts: [], max_drafts: 5 }, () => ({ status: 404 }), { name: "friends" });
+    const app = await open(HARNESS, { ...c.options, storage: { ...AGREED, [KEPT]: kept("s1", [post("p1")]) } });
+    await app.waitFor("id:friends-off");
+    await app.waitUntil(() => app.storage()[KEPT] === undefined);
+  });
+
+  test("a picture says it is loading, tries again by itself, and a tap loads one that failed", async () => {
+    // Headless runs load no pictures; one can only be made to fail.
+    const url = "https://cdn.test/a.webp";
+    const c = computer(on(), feed([post("p1", { media: image(url) })]), { name: "friends" });
+    const app = await open(HARNESS, { ...c.options, clock: {} });
+    await app.waitFor("id:friends-picture-loading");
+    await app.failImages(url);
+    // The tries after 1, 3 and 8 s fail too; until then it is still loading.
+    await app.clock!.runFor(11_000);
+    expect(app.shows("id:friends-picture-retry")).toBe(false);
+    await app.clock!.runFor(2_000);
+    await app.waitFor("id:friends-picture-retry");
+    expect(app.shows("id:friends-picture-loading")).toBe(false);
+    await app.press("id:friends-picture-retry");
+    await app.waitFor("id:friends-picture-loading");
+  });
+
+  test("a picture whose bytes stop coming is given up and tried again, and says so in the end", async () => {
+    // Nothing ever arrives: 4 tries of 12 s and the 1, 3 and 8 s between them.
+    const c = computer(on(), feed([post("p1", { media: image("https://cdn.test/a.webp") })]), { name: "friends" });
+    const app = await open(HARNESS, { ...c.options, clock: {} });
+    await app.waitFor("id:friends-picture-loading");
+    await app.clock!.runFor(55_000);
+    expect(app.shows("id:friends-picture-retry")).toBe(false);
+    await app.clock!.runFor(8_000);
+    await app.waitFor("id:friends-picture-retry");
+  });
+});
+
 describe("a post's video", () => {
   const video = (seconds: number) => [{ kind: "video", url: `https://cdn.test/v${seconds}.mp4`, width: 1280, height: 720, bytes: 10, duration_ms: seconds * 1000, poster: { url: `https://cdn.test/v${seconds}.jpg`, width: 1280, height: 720 } }];
 

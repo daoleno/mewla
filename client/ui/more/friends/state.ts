@@ -11,6 +11,7 @@ import {
   startComputerSignIn,
   type LoginStart,
 } from "../../../core/friends/requests";
+import { dropKeptFeeds } from "../../../core/friends/keptFeed";
 import { signInComputer } from "../../../core/friends/signIn";
 import type { StoredServer } from "../../../core/storedServerContract";
 import { daemon } from "../daemon";
@@ -45,7 +46,10 @@ function server(): StoredServer | null {
 }
 
 function patch(serverId: string, next: Partial<FriendsModel>): void {
-  if (friends().serverId === serverId) friends.set({ ...friends(), ...next });
+  if (friends().serverId !== serverId) return;
+  friends.set({ ...friends(), ...next });
+  // Off (here or on the computer): the timeline this phone kept goes too.
+  if (next.status && !next.status.enabled) void dropKeptFeeds();
 }
 
 export function phase(): FriendsPhase {
