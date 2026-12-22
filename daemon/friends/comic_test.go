@@ -382,3 +382,27 @@ func TestASittingsFolderStaysForAWeekAndIdeasThatFailedAreNotTriedAgain(t *testi
 		t.Fatalf("an old sitting's folder is still there: %v", err)
 	}
 }
+
+func TestAPictureThatCameOutBrokenIsNeverKept(t *testing.T) {
+	model := &studioModel{pieces: onePieceOf("drawing"), critic: func(_ string, images []string) string {
+		if len(images) == 0 {
+			return rate(8, 8)("", nil)
+		}
+		return `{"pieces":[{"piece":1,"stop":9,"good":9,"faulty":true,"critique":"its head is cut off"}]}`
+	}}
+	studio := newDrawingStudio(model)
+	inner := studio.Draw
+	var prompts []string
+	studio.Draw = func(ctx context.Context, p string, r friends.Reference, dir string) (string, error) {
+		prompts = append(prompts, p)
+		return inner(ctx, p, r, dir)
+	}
+	session, err := studio.Create(context.Background(), studioInput, t.TempDir())
+	if err != nil || session.Kept != -1 || session.Pieces[0].Fate != friends.FateFaulty {
+		t.Fatalf("session = %+v, %v", session, err)
+	}
+	// It is drawn once more, told what was wrong.
+	if len(prompts) != 2 || !strings.Contains(prompts[1], "its head is cut off") {
+		t.Fatalf("prompts = %q", prompts)
+	}
+}
