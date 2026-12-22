@@ -8,11 +8,12 @@ Every commit passed on the way must need no run of its own: one whose files are 
 push `paths-ignore` (docs, site, root Markdown), a release preparation commit ("Prepare vX.Y.Z"
 by release-next-beta.yml, which only moves the version), the workflow's merge of a release into a
 main that moved meanwhile ("Merge vX.Y.Z into main"), or a What's New commit: one that changes
-only release-notes/*.json and the two copies scripts/release-notes.py writes from them. That one is
-passed even while its own run goes: the release checks it itself (verify-release-identity.sh runs
-release-notes.py --check, which also refuses a scene the app does not draw), so a release whose
-notes are written last does not wait a CI round for them. The commits before the run's commit are
-in it: one push runs CI once, on its newest commit.
+only release-notes/*.json and the two copies scripts/release-notes.py writes from them. That one's own
+run counts when it is green, whatever came before it. Until then, or if it is not, the commit is
+passed: the release checks it itself (verify-release-identity.sh runs release-notes.py --check,
+which also refuses a scene the app does not draw), so a release whose notes are written last does
+not wait a CI round for them. The commits before the run's commit are in it: one push runs CI once,
+on its newest commit.
 
 That run must have succeeded. One still running is waited for up to --wait-minutes, so a release
 dispatched right after a merge works; a red, cancelled or timed-out run fails the check, and so
@@ -116,8 +117,8 @@ def needs_no_run(sha: str, ignored: list[re.Pattern[str]]) -> str | None:
     return None
 
 
-# Passed on the way even when the commit has a run of its own (see the module's doc).
-WITHOUT_ITS_RUN = ("What's New only",)
+# Its own run counts only when green: a running or red one is passed on the way (see the module's doc).
+ONLY_A_GREEN_RUN_COUNTS = ("What's New only",)
 
 
 def check(repo: str, sha: str, wait_minutes: float, poll: float = 20.0) -> dict:
@@ -126,7 +127,9 @@ def check(repo: str, sha: str, wait_minutes: float, poll: float = 20.0) -> dict:
     commit = git("rev-parse", f"{sha}^{{commit}}").strip()
     for _ in range(MAX_COMMITS):
         reason = needs_no_run(commit, ignored)
-        runs = [] if reason in WITHOUT_ITS_RUN else runs_for(repo, commit)
+        runs = runs_for(repo, commit)
+        if reason in ONLY_A_GREEN_RUN_COUNTS and verdict(runs)[0] != "passed":
+            runs = []
         if runs:
             deadline = time.monotonic() + wait_minutes * 60
             state, run = verdict(runs)

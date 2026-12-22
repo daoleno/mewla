@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("release_green", ROOT / "scripts/release-green.py")
@@ -32,6 +33,32 @@ class ReleaseGreenTests(unittest.TestCase):
         self.assertEqual(release_green.verdict([red, running])[0], "running")
         self.assertEqual(release_green.verdict([red])[0], "failed")
         self.assertEqual(release_green.verdict([{"status": "completed", "conclusion": "cancelled"}])[0], "failed")
+
+    def test_a_whats_new_commits_own_run_counts_only_when_green(self):
+        notes, code = "n" * 40, "c" * 40
+        green = {"status": "completed", "conclusion": "success", "id": 1, "html_url": "u1"}
+        red = {"status": "completed", "conclusion": "failure", "id": 2, "html_url": "u2"}
+        running = {"status": "in_progress", "conclusion": None, "id": 3, "html_url": "u3"}
+
+        def git(*args):
+            if args[0] == "rev-parse":
+                return notes
+            return f"{notes} {code}" if args[-1] == notes else code
+
+        def check(own, parent):
+            runs = {notes: own, code: parent}
+            with mock.patch.object(release_green, "git", git), \
+                    mock.patch.object(release_green, "needs_no_run", lambda sha, _: "What's New only" if sha == notes else None), \
+                    mock.patch.object(release_green, "runs_for", lambda _, sha: runs[sha]):
+                return release_green.check("o/r", notes, wait_minutes=0)
+
+        # Green itself, over a red parent (0.5.0: its parent's Mac job was cancelled).
+        self.assertEqual(check([green], [red])["commit"], notes)
+        # Not green itself: passed on the way, without waiting, and the parent's run decides.
+        for own in ([running], [red], []):
+            self.assertEqual(check(own, [green])["commit"], code)
+            with self.assertRaisesRegex(release_green.NotGreen, "is failure"):
+                check(own, [red])
 
     def test_whats_new_commits_and_the_release_merge_need_no_run_of_their_own(self):
         ignored = [release_green.glob_regex(g) for g in ("docs/**", "site/**", "*.md")]
