@@ -66,6 +66,8 @@ func envelopeClaudeHaiku() CapabilityEnvelope {
 
 // builtinClientKey -> daemon-owned ClientModelContract envelope for Claude.
 var builtinClaudeClients = map[string]CapabilityEnvelope{
+	"claude-sonnet-5-6": envelopeClaudeSonnet(),
+	"claude-opus-5-6":   envelopeClaudeOpus(),
 	"claude-sonnet-4-6": envelopeClaudeSonnet(),
 	"claude-sonnet-4-5": envelopeClaudeSonnet(),
 	"claude-opus-4-1":   envelopeClaudeOpus(),

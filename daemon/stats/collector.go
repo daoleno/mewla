@@ -202,9 +202,11 @@ type modelPricing struct {
 var staticPricing = map[string]modelPricing{
 	// Anthropic current models (2026)
 	"claude-fable-5":            {displayName: "Claude Fable 5", input: 10, output: 50, cacheRead: 1, cacheCreate: 12.5},
+	"claude-opus-5-6":           {displayName: "Claude Opus 5.6", input: 4, output: 20, cacheRead: 0.20, cacheCreate: 5},
 	"claude-opus-4-8":           {displayName: "Claude Opus 4.8", input: 5, output: 25, cacheRead: 0.50, cacheCreate: 6.25},
 	"claude-opus-4-7":           {displayName: "Claude Opus 4.7", input: 5, output: 25, cacheRead: 0.50, cacheCreate: 6.25},
 	"claude-opus-4-6":           {displayName: "Claude Opus 4.6", input: 5, output: 25, cacheRead: 0.50, cacheCreate: 6.25},
+	"claude-sonnet-5-6":         {displayName: "Claude Sonnet 5.6", input: 2, output: 10, cacheRead: 0.10, cacheCreate: 2.5},
 	"claude-sonnet-5":           {displayName: "Claude Sonnet 5", input: 2, output: 10, cacheRead: 0.20, cacheCreate: 2.5},
 	"claude-sonnet-4-6":         {displayName: "Claude Sonnet 4.6", input: 3, output: 15, cacheRead: 0.30, cacheCreate: 3.75},
 	"claude-haiku-4-5":          {displayName: "Claude Haiku 4.5 (latest)", input: 1, output: 5, cacheRead: 0.10, cacheCreate: 1.25},

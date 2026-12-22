@@ -50,7 +50,7 @@ func TestNewGPTPresetsStartOnGPT63Astra(t *testing.T) {
 	}
 	// OpenRouter's real upstream id is the vendor-prefixed one; Claude keeps its own model.
 	or := presetSpecFor(t, ProviderPresetOpenRouter)
-	if or.ClientModel[ExecutorClaude] != "claude-sonnet-4-6" {
+	if or.ClientModel[ExecutorClaude] != "claude-sonnet-5-6" {
 		t.Fatalf("Claude default changed: %q", or.ClientModel[ExecutorClaude])
 	}
 }
@@ -127,9 +127,25 @@ func TestNonGPTTranslatedPresetsKeepTheirModels(t *testing.T) {
 			t.Fatalf("%s builtin model=%q", id, got)
 		}
 	}
-	for _, id := range []string{ProviderPresetAnthropic, ProviderPresetOpenRouter, ProviderPresetDeepSeek, ProviderPresetKimi} {
-		if got := presetSpecFor(t, id).ClientModel[ExecutorClaude]; got != "claude-sonnet-4-6" && got != "" {
-			t.Fatalf("%s Claude model=%q", id, got)
+	// Anthropic and OpenRouter serve Claude itself, so Claude Code is told the
+	// current Sonnet. A vendor that maps the name keeps the 4.6 identity: a 5.6
+	// client asks for max_tokens 128000 (4.6: 32000) and sends newer anthropic-beta
+	// flags, which those vendors' Anthropic endpoints are not known to take.
+	for id, want := range map[string]string{
+		ProviderPresetAnthropic: "claude-sonnet-5-6", ProviderPresetOpenRouter: "claude-sonnet-5-6",
+		ProviderPresetDeepSeek: "claude-sonnet-4-6", ProviderPresetKimi: "claude-sonnet-4-6", ProviderPresetGLM: "claude-sonnet-4-6",
+		ProviderPresetMiniMax: "claude-sonnet-4-6", ProviderPresetCustom: "claude-sonnet-4-6",
+	} {
+		if got := presetSpecFor(t, id).ClientModel[ExecutorClaude]; got != want {
+			t.Fatalf("%s Claude model=%q, want %q", id, got, want)
+		}
+	}
+	if got := presetSpecFor(t, ProviderPresetAnthropic).BuiltinModels[ExecutorClaude]; got != "claude-sonnet-5-6" {
+		t.Fatalf("Anthropic builtin Claude model=%q", got)
+	}
+	for _, id := range []string{"claude-sonnet-5-6", "claude-opus-5-6", "claude-sonnet-4-6"} {
+		if _, ok := lookupBuiltinClient(ExecutorClaude, id); !ok {
+			t.Fatalf("builtin Claude contracts lack %s", id)
 		}
 	}
 }
