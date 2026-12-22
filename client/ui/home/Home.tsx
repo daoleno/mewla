@@ -628,7 +628,7 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
         onSend={(value) => (untracked(editor.edit) ? (void editor.send(value), false) : untracked(changingComic) ? sendComicChange(value) : sendWithGlance(value))}
         running={() => activity()?.status === "running"} stopping={() => stoppingFor() === activity()?.id} canStop={() => connection() === "connected"} onStop={() => void stop()}
         active={() => homeShown() && !trayOpen() && !catOpen()} pickerOpen={tools.pickerOpen}
-        suggestion={() => (routedBrainThread() ? "" : offeredSuggestion(brainThread(), requestsHere().length > 0))}
+        suggestion={() => (routedBrainThread() || changingComic() ? "" : offeredSuggestion(brainThread(), requestsHere().length > 0))}
         onFiles={attach}
         attach={tools.attach}
         onRecall={() => {

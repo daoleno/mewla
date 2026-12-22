@@ -8,8 +8,8 @@ const first = { state: "ready", title: "自己站出来", captions: ["谁吃了�
 const second = { ...first, title: "陪葬", picture: "/state/comics/2.jpg", marked: "/state/comics/2-cat.jpg" };
 const done = { state: "ready", more: true, left: ["林小满", "栖木公寓"], takes: [first] };
 
-async function scene(params: Record<string, unknown> = {}, onDialog: () => string = () => "Cancel") {
-  const app = await open("./ComicsApp.tsx", { platform: "android", width: 390, height: 844, host: { ...phoneHost({}, { "app.comicsAsked": () => null }), params } });
+async function scene(params: Record<string, unknown> = {}, onDialog: () => string = () => "Cancel", files: Parameters<typeof phoneHost>[1] = {}) {
+  const app = await open("./ComicsApp.tsx", { platform: "android", width: 390, height: 844, host: { ...phoneHost({}, { "app.comicsAsked": () => null, ...files }), params } });
   app.onDialog(onDialog);
   await app.waitFor("id:composer", { timeout: 10_000 });
   await app.waitFor("id:reply", { timeout: 10_000 });
@@ -86,6 +86,28 @@ describe("comics", () => {
     await app.press("id:comic-undo");
     await app.waitUntil(() => asked(app).length === 3);
     expect(asked(app)[2]).toEqual({ action: "undo", id: "mc-1", take: 0 });
+  }, 20_000);
+
+  test("what Brain's agent suggests as the next prompt is not offered while the words go to the comic", async () => {
+    const app = await scene({ suggests: "put the lid back on" });
+    await row(app, done);
+    await app.waitFor("id:composer-suggestion");
+    await app.press("id:comic-change");
+    await app.waitFor("id:comic-change-chip");
+    await app.waitUntil(() => !app.shows("id:composer-suggestion"));
+    await app.press("id:comic-change-cancel");
+    await app.waitFor("id:composer-suggestion");
+  }, 20_000);
+
+  test("a Save that failed says so in the sheet it was asked in", async () => {
+    const app = await scene({}, undefined, { "files.canSaveImage": () => true, "files.saveImage": () => { throw new Error("The gallery did not take the picture."); } });
+    await row(app, done);
+    await app.waitFor("id:comic-share");
+    await app.press("id:comic-share");
+    await app.waitFor("id:comic-share-save");
+    await app.press("id:comic-share-save");
+    await app.waitFor("id:comic-share-note");
+    expect(app.shows("id:comic-share-sheet")).toBe(true);
   }, 20_000);
 
   test("a change that did not come is tried again as it was asked", async () => {

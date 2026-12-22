@@ -21,6 +21,7 @@ const daemon = new FakeDaemon({
   worker_sessions: (base.worker_sessions ?? []).map((session) => ({ ...(session as Record<string, unknown>), prompt: undefined, approvals: undefined })) as never,
   brain: { ...(base.brain as object), host_worker: { ...((base.brain as { host_worker: object }).host_worker), process_id: 4242 } },
   conversations: { ...base.conversations, "brain-host": thread },
+  suggestions: (host.params as { suggests?: string }).suggests ? { "brain-host": (host.params as { suggests: string }).suggests } : {},
   assets: { "/state/comics/1.jpg": PUDDING, "/state/comics/1-cat.jpg": PUDDING, "/state/comics/2.jpg": OTHER, "/state/comics/2-cat.jpg": OTHER },
 });
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });

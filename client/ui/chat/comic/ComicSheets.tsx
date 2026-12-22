@@ -7,7 +7,7 @@ import { Sheet } from "../../kit/Sheet";
 import { friendsEnabled, refreshFriends } from "../../more/friends/state";
 import { openPage } from "../../shell/nav";
 import { createPicture, type PictureLoader } from "../ChatImage";
-import { askPictureSupport, copyPicture, pictureCan, picturesSupported, savePicture, saveLabel, sharePicture } from "../pictureActions";
+import { askPictureSupport, copyPicture, pictureCan, PictureNote, picturesSupported, savePicture, saveLabel, sharePicture } from "../pictureActions";
 import { PAPER } from "./Paper";
 import { askDelete, askDraft, changingComic, sharingComic } from "./state";
 
@@ -85,6 +85,7 @@ export function ComicShareSheet(props: { load?: PictureLoader }) {
           </If>
           <Row testID="comic-sheet-delete" title="Delete comic" destructive onPress={() => { const now = untracked(shown); if (now) void askDelete(now.comic).then((gone) => gone && close()); }} />
         </Section>
+        <PictureNote testID="comic-share-note" class="absolute bottom-2 left-4 right-4" />
       </View>
     </Sheet>
   );
