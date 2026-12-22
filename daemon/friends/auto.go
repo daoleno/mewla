@@ -29,8 +29,9 @@ const (
 )
 
 const (
-	// autoSpacing is the least time between two auto posts.
-	autoSpacing = 3 * time.Hour
+	// autoSpacing is the least time between two auto posts: one a day, also
+	// when yesterday's went out late.
+	autoSpacing = 20 * time.Hour
 	// autoWindow is how old a waiting post may get: older ones are never
 	// posted, so a backlog never comes out in a burst.
 	autoWindow = 24 * time.Hour
@@ -66,6 +67,13 @@ type AutoEntry struct {
 	Sources []string `json:"sources,omitempty"`
 	// Pieces are what became of every piece the sitting made.
 	Pieces []PieceNote `json:"pieces,omitempty"`
+	// Troubles are what went wrong without ending the sitting, such as no
+	// image connection; Drawn is how many pictures it had drawn.
+	Troubles []string `json:"troubles,omitempty"`
+	Drawn    int      `json:"drawn,omitempty"`
+	// Dir is the sitting's folder, kept a week: scripts and pictures of every
+	// piece, posted or not.
+	Dir string `json:"dir,omitempty"`
 	// DeletedAt is when the person deleted this auto post.
 	DeletedAt *time.Time `json:"deleted_at,omitempty"`
 }
@@ -81,6 +89,19 @@ type autoWaiting struct {
 	Format  string    `json:"format,omitempty"`
 	Series  string    `json:"series,omitempty"`
 	Sources []string  `json:"sources,omitempty"`
+	// What the log says of the sitting once the post is out.
+	Pieces   []PieceNote `json:"pieces,omitempty"`
+	Troubles []string    `json:"troubles,omitempty"`
+	Drawn    int         `json:"drawn,omitempty"`
+	Dir      string      `json:"dir,omitempty"`
+}
+
+// entry is the log line of a waiting post, its outcome still to come.
+func (w autoWaiting) entry(now time.Time) AutoEntry {
+	return AutoEntry{
+		At: now, WorkID: w.WorkID, Title: w.Title, Text: w.Text, Media: len(w.Media), Why: w.Why, Format: w.Format, Series: w.Series,
+		Sources: w.Sources, Pieces: w.Pieces, Troubles: w.Troubles, Drawn: w.Drawn, Dir: w.Dir,
+	}
 }
 
 // autoLedger is <state>/friends/auto.json.
@@ -183,12 +204,16 @@ type Auto struct {
 	// Works lists the Works that closed as done since a time: a source of
 	// ideas, never the trigger.
 	Works func(since time.Time) ([]FinishedWork, error)
-	// Ask thinks (the creator file, ideas), Scout looks for fresh public
-	// material and Make makes (both may read the public web, and neither sees
-	// anything private), Critic judges and Check runs the privacy checks.
+	// Ask thinks (the creator file, ideas), Scout looks for public numbers on
+	// the web and Make writes the scripts (neither sees anything private),
+	// Critic judges and Check runs the privacy checks.
 	Ask, Scout, Make, Critic, Check AskFunc
 	// Facts checks a piece's facts on the web before it is kept.
 	Facts AskFunc
+	// Draw has an image model draw, and CanDraw says why it cannot tonight;
+	// see Studio.
+	Draw    DrawFunc
+	CanDraw func(ctx context.Context) error
 	// Told hears of every auto post and draft (the phone, Brain's Work).
 	Told    func(AutoEntry)
 	Now     func() time.Time
@@ -275,7 +300,9 @@ func (a *Auto) expire(ledger *autoLedger, now time.Time) []autoWaiting {
 	kept := []autoWaiting{}
 	for _, waiting := range ledger.Waiting {
 		if now.Sub(waiting.At) > autoWindow {
-			ledger.Log = append(ledger.Log, AutoEntry{At: now, WorkID: waiting.WorkID, Title: waiting.Title, Outcome: AutoSkipped, Text: waiting.Text, Why: "waited a day for its turn"})
+			entry := waiting.entry(now)
+			entry.Outcome, entry.Why = AutoSkipped, "waited a day for its turn"
+			ledger.Log = append(ledger.Log, entry)
 			continue
 		}
 		kept = append(kept, waiting)
@@ -311,7 +338,7 @@ func (a *Auto) postWaiting(ctx context.Context, store *Store, state State, clien
 	if !me.AutoPost {
 		// Auto-post was turned off while these waited: they wait as drafts.
 		for _, waiting := range ledger.Waiting {
-			entry := a.keepDraft(ctx, store, AutoEntry{At: now, WorkID: waiting.WorkID, Title: waiting.Title, Format: waiting.Format, Series: waiting.Series, Sources: waiting.Sources},
+			entry := a.keepDraft(ctx, store, waiting.entry(now),
 				Plan{Outcome: PlanDraft, Text: waiting.Text, Media: waiting.Media, Why: "auto-post was turned off"})
 			ledger.Log = append(ledger.Log, entry)
 		}
@@ -322,7 +349,7 @@ func (a *Auto) postWaiting(ctx context.Context, store *Store, state State, clien
 		return nil
 	}
 	waiting := ledger.Waiting[0]
-	entry := AutoEntry{At: now, WorkID: waiting.WorkID, Title: waiting.Title, Text: waiting.Text, Media: len(waiting.Media), Why: waiting.Why, Format: waiting.Format, Series: waiting.Series, Sources: waiting.Sources}
+	entry := waiting.entry(now)
 	// The vocabulary may have grown while it waited.
 	if findings := a.Local.Scrubber(state.Handle).Check(waiting.Text); len(findings) > 0 {
 		entry.Outcome, entry.Why = AutoRefused, (&RefusedError{Findings: findings}).Error()

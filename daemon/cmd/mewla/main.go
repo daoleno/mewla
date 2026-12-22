@@ -1094,10 +1094,6 @@ func runDaemon(args []string, stderr io.Writer) error {
 	go updater.Run(ctx)
 	srv.SetPhone(phoneManager)
 	go srv.RunFriendsNotifier(ctx)
-	// With no Brain host (MEWLA_BRAIN_HOST_EXECUTOR=none) nothing decides posts.
-	if !brain.HostOff() {
-		go runFriendsAuto(ctx, authManager, brainService, brainStore, brainRoot, pusher)
-	}
 	go reportOutage(ctx, stateDir, outages, brainService)
 	srv.SetComputerName(computers.FriendlyName())
 	hostName, _ := os.Hostname()
@@ -1564,6 +1560,10 @@ func runDaemon(args []string, stderr io.Writer) error {
 	controlHandler.browsers = browserManager
 	srv.SetConnections(connectionManager)
 	controlHandler.connections = connectionManager
+	// With no Brain host (MEWLA_BRAIN_HOST_EXECUTOR=none) nothing decides posts.
+	if !brain.HostOff() {
+		go runFriendsAuto(ctx, authManager, brainService, brainStore, brainRoot, pusher, connectionManager)
+	}
 	// A plugin whose service refuses to renew its sign-in says so in Chat.
 	connectionManager.SetSignInLost(func(n connections.SignInLost) {
 		brainService.NotePluginSignInLost(n.AccountID, n.At, n.Title, n.Body)

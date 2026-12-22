@@ -90,8 +90,10 @@ type judge struct {
 	// judgeClaudeModel.
 	model string
 	// web lets a Claude run search and read the public web (WebSearch,
-	// WebFetch); other executors answer from what they know.
+	// WebFetch); no other executor is asked then (askable).
 	web bool
+	// strict asks one executor only.
+	strict bool
 
 	run sync.Mutex
 

@@ -36,8 +36,12 @@ type AskerOptions struct {
 	Model string
 	// Web gives a Claude run WebSearch and WebFetch and nothing else that
 	// reaches outside (no Bash, no files but the pictures it is shown). Codex
-	// and Pi runs answer without the web.
+	// and Pi get no web here, so a run that needs it is never asked of them:
+	// with no Claude the Ask fails and says so.
 	Web bool
+	// Strict asks one executor only, the routed one or else the preferred: when
+	// it fails the Ask fails with its cause, and no other agent answers instead.
+	Strict bool
 }
 
 // NewAsker returns an Asker for one judgment.
@@ -52,6 +56,7 @@ func NewAsker(options AskerOptions) *Asker {
 		budgetUSD:   options.BudgetUSD,
 		effort:      options.Effort,
 		web:         options.Web,
+		strict:      options.Strict,
 		model:       options.Model,
 	}}
 }

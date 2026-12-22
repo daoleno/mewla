@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/auth"
+	"github.com/daoleno/mewla/daemon/connections"
+	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/friends"
 	"github.com/daoleno/mewla/daemon/watch"
 )
@@ -66,26 +68,34 @@ type friendsModels struct {
 
 func newFriendsModels(routingPath, workdir string, preferred func() string, makerModel string, tally *usageTally) friendsModels {
 	asker := func(task, model, effort, budget string, web bool) friends.AskFunc {
+		// Strict: a step whose agent fails is a failed sitting that says why,
+		// never the same question put to an agent nobody chose (12-22: Claude
+		// was refused for a night, an agent with no web answered the fact
+		// check, and good pieces were thrown away as "could not confirm").
 		a := watch.NewAsker(watch.AskerOptions{
 			Task: task, RoutingPath: routingPath, Workdir: workdir,
-			Preferred: preferred, BudgetUSD: budget, Effort: effort, Web: web, Model: model,
+			Preferred: preferred, BudgetUSD: budget, Effort: effort, Web: web, Model: model, Strict: true,
 		})
 		return func(ctx context.Context, system, prompt, schema string, images []string) (json.RawMessage, error) {
 			answer, usage, err := a.AskImages(ctx, system, prompt, schema, images)
 			tally.add(task, usage)
+			if err == nil && web && usage.WebSearches == 0 {
+				return nil, fmt.Errorf("%s answered without searching the web, so its answer does not count", task)
+			}
 			return answer, err
 		}
 	}
 	return friendsModels{
-		// Thinking sees private context and gets no tools; scouting and
-		// making see only scrubbed text and may read the public web.
-		Think:  asker("Friends create", makerModel, "high", "1", false),
-		Scout:  asker("Friends scout", "", "medium", "0.5", true),
-		Make:   asker("Friends make", makerModel, "high", "1.5", true),
-		Critic: asker("Friends critic", "", "medium", "0.5", false),
+		// Thinking sees private context and gets no tools; the maker sees only
+		// scrubbed text, because what it writes for a picture leaves here.
+		Think: asker("Friends create", makerModel, "high", "2", false),
+		Scout: asker("Friends scout", "", "medium", "1", true),
+		Make:  asker("Friends make", makerModel, "high", "2", false),
+		// The critic looks at the scripts, then at the finished pictures.
+		Critic: asker("Friends critic", "", "medium", "1", false),
 		Check:  asker("Friends check", "", "medium", "0.5", false),
 		// The fact check sees only the piece and checks it on the web.
-		Facts: asker("Friends facts", "", "medium", "0.5", true),
+		Facts: asker("Friends facts", "", "medium", "1", true),
 	}
 }
 
@@ -141,7 +151,12 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	past = friends.WithDeleted(past, log)
+	waiting, err := store.Drafts()
+	if err != nil {
+		return err
+	}
+	past = friends.WithLog(past, log, waiting)
+	tried := friends.TriedIdeas(log)
 	var works []friends.FinishedWork
 	if *worksFile != "" {
 		if works, err = readWorkList(*worksFile, time.Now().Add(-7*24*time.Hour), 25); err != nil {
@@ -190,10 +205,27 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	models := newFriendsModels(filepath.Join(brainRoot, "workspace", "routing.md"), workdir, func() string { return "claude" }, *model, tally)
+	// The daemon holds the plugins, so the command line asks it.
+	socket, err := control.DefaultSocketPath(dir)
+	if err != nil {
+		return err
+	}
+	artist := newFriendsArtist(func(_ context.Context, request connections.Request) (connections.Response, error) {
+		response, err := control.CallWithTimeout(socket, control.Request{Type: "connections", ConnectionRequest: &request}, connections.MaxCallTimeout+time.Minute)
+		switch {
+		case err != nil:
+			return connections.Response{}, err
+		case response.Error != nil:
+			return connections.Response{}, errors.New(response.Error.Message)
+		case response.Connections == nil:
+			return connections.Response{}, errors.New("the plugins did not answer")
+		}
+		return *response.Connections, nil
+	}, dir)
 	studio := &friends.Studio{
 		Think: models.Think, Scout: models.Scout, Make: models.Make, Critic: models.Critic, Check: models.Check, Facts: models.Facts,
 		Scrub: local.Scrubber(state.Handle).Check, Private: local.PrivateNames(state.Handle), Public: local.Public(),
-		MediaAllowed: me.AutoMedia,
+		MediaAllowed: me.AutoMedia, Draw: artist.Draw, CanDraw: artist.Ready,
 	}
 	kept := 0
 	for n := 0; n < *sittings; n++ {
@@ -202,7 +234,7 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 		started := time.Now()
 		in := friends.StudioInput{
 			Guidance: guidance, Identity: identity, Past: append(append([]friends.PastPost{}, made...), past...),
-			Followers: followers, Works: works, Voice: voice,
+			Followers: followers, Works: works, Voice: voice, Tried: tried, Pet: me.PetID,
 		}
 		session, err := studio.Create(ctx, in, filepath.Join(*out, name))
 		if err != nil {
@@ -221,6 +253,7 @@ func friendsCreate(args []string, stdout, stderr io.Writer) error {
 		if err := os.WriteFile(filepath.Join(*out, name+".json"), raw, 0o600); err != nil {
 			return err
 		}
+		tried = append(friends.TriedIdeas([]friends.AutoEntry{{Pieces: session.Notes()}}), tried...)
 		piece, ok := session.KeptPiece()
 		if ok {
 			kept++
@@ -266,6 +299,10 @@ func readWorkList(path string, since time.Time, limit int) ([]friends.FinishedWo
 				Title   string `json:"title"`
 				Line    string `json:"line"`
 				Project string `json:"project"`
+				SoFar   []struct {
+					At   time.Time `json:"at"`
+					Text string    `json:"text"`
+				} `json:"so_far"`
 			} `json:"shown"`
 		} `json:"brain_work_items"`
 	}
@@ -280,6 +317,9 @@ func readWorkList(path string, since time.Time, limit int) ([]friends.FinishedWo
 		work := friends.FinishedWork{ID: item.ID, Title: item.Title, ClosedAt: item.UpdatedAt}
 		if item.Shown != nil {
 			work.Card = strings.TrimSpace(item.Shown.Title + ": " + item.Shown.Line)
+			for _, step := range item.Shown.SoFar {
+				work.Story = append(work.Story, step.At.Local().Format("01-02 15:04")+" "+strings.TrimSpace(step.Text))
+			}
 			if item.Shown.Project != "" {
 				work.Names = append(work.Names, item.Shown.Project)
 			}

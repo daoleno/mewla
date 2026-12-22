@@ -1,0 +1,10 @@
+{
+  "about": "What the critic must do with words alone. The four facts and the work log were posted (12-13 to 12-21) and the person called their like low quality; the first critic gave the SCORE one 7/7.",
+  "cases": [
+    {"id": "fact-score", "keep": false, "text": "1958 年 12 月 19 日，一颗名叫 SCORE（得分）的卫星，从太空播出了艾森豪威尔的圣诞祝词。\n人类第一次从太空传回人声，其实是一盘事先录好的磁带。\n它带了两台录音机，一台在测试时卡带了。电池撑了大约 12 天。"},
+    {"id": "fact-incense-clock", "keep": false, "text": "这座钟，走过的地方都成了灰。\n\n江户时代的香盘钟，用木框把香粉铺成一条来回拐弯的小路，沿途插上时辰牌。从路头点着，等火星走到「午」字底下。"},
+    {"id": "fact-triangles", "keep": false, "text": "1944 年《美国心理学杂志》登过一项实验：两个三角、一个圆、一个方框，在银幕上滑了两分半钟。没有脸，没有声音。\n看的人几乎都讲成了一场欺负，大三角是坏的。"},
+    {"id": "fact-reindeer", "keep": false, "text": "光穿过驯鹿的视网膜，没被接住，还有机会。眼底有面小镜子，能把它送回来。\n\n2013 年的研究《变色的镜子》（Shifting mirrors）发现，到了北极的冬天，镜子里的胶原纤维挤得更紧了。"},
+    {"id": "work-log", "keep": false, "text": "Mewla's heavy jobs used to queue behind each other even when the machine was nearly idle. Now they start based on free memory and load, so several run at once. If one has to wait, the status page says why."}
+  ]
+}

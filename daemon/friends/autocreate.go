@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -25,6 +26,12 @@ const (
 	// and how many.
 	creatorWorks    = 7 * 24 * time.Hour
 	creatorWorksMax = 25
+	// creatorSitting bounds one sitting: seven or so model calls and up to
+	// three pictures.
+	creatorSitting = 40 * time.Minute
+	// creatorKeepPieces is how long a sitting's folder stays: its scripts,
+	// every picture it made and why each was not posted.
+	creatorKeepPieces = 7 * 24 * time.Hour
 	// creatorInterrupted is how many sittings in a row a stopping daemon (a
 	// restart or an update) may cut short and have run again.
 	creatorInterrupted = 2
@@ -110,7 +117,11 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 	if err != nil {
 		return fmt.Errorf("the audience could not be read: %w", err)
 	}
-	past = WithDeleted(past, ledger.Log)
+	waiting, err := store.Drafts()
+	if err != nil {
+		return err
+	}
+	past = WithLog(past, ledger.Log, waiting)
 	guidance, _, err := store.Prompt()
 	if err != nil {
 		return err
@@ -135,11 +146,11 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 		}
 	}
 	in := StudioInput{
-		Guidance: guidance, Identity: identity, Past: past, Followers: followers, Works: works, Voice: voice,
+		Guidance: guidance, Identity: identity, Past: past, Followers: followers, Works: works, Voice: voice, Tried: TriedIdeas(ledger.Log), Pet: me.PetID,
 		Revise: identity != "" && len(past) >= creatorReviseAfter && now.Sub(ledger.IdentityAt) >= creatorRevise,
 	}
 	studio := &Studio{
-		Think: a.Ask, Scout: a.Scout, Make: a.Make, Critic: a.Critic, Check: a.Check, Facts: a.Facts,
+		Think: a.Ask, Scout: a.Scout, Make: a.Make, Critic: a.Critic, Check: a.Check, Facts: a.Facts, Draw: a.Draw, CanDraw: a.CanDraw,
 		Scrub: a.Local.Scrubber(state.Handle).Check, Private: a.Local.PrivateNames(state.Handle), Public: a.Local.Public(),
 		MediaAllowed: me.AutoMedia, Prepare: a.Local.prepare(), Now: a.Now,
 	}
@@ -149,7 +160,7 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 	// like one that made nothing, so a failing model never costs more.
 	previous, interrupted := ledger.LastSittingAt, ledger.Interrupted
 	ledger.LastSittingAt, ledger.Interrupted = now, 0
-	sitCtx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	sitCtx, cancel := context.WithTimeout(ctx, creatorSitting)
 	session, err := studio.Create(sitCtx, in, dir)
 	cancel()
 	if session.IdentitySeeded || session.IdentityRevised {
@@ -157,9 +168,9 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 			ledger.IdentityAt = now
 		}
 	}
+	keepSession(dir, session, err)
 	if err != nil {
-		_ = os.RemoveAll(dir)
-		failed = AutoEntry{WorkID: "piece:" + id, Pieces: session.Notes()}
+		failed = AutoEntry{WorkID: "piece:" + id, Pieces: session.Notes(), Troubles: session.Troubles, Drawn: session.Drawn, Dir: dir}
 		if ctx.Err() != nil && interrupted < creatorInterrupted {
 			// The daemon stopped mid-sitting: nothing was decided, so it
 			// sits again once it is back, a bounded number of times.
@@ -168,7 +179,7 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 		}
 		return err
 	}
-	entry := AutoEntry{At: now, WorkID: "piece:" + id, Outcome: session.Outcome, Why: session.Why, Pieces: session.Notes()}
+	entry := AutoEntry{At: now, WorkID: "piece:" + id, Outcome: session.Outcome, Why: session.Why, Pieces: session.Notes(), Troubles: session.Troubles, Drawn: session.Drawn, Dir: dir}
 	piece, kept := session.KeptPiece()
 	if kept {
 		entry.Title, entry.Text, entry.Media = clipText(piece.Idea, 120), piece.Text, len(piece.Media)
@@ -178,7 +189,7 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 	switch session.Outcome {
 	case PlanPost:
 		if me.AutoPost {
-			ledger.Waiting = append(ledger.Waiting, autoWaiting{At: now, WorkID: entry.WorkID, Title: entry.Title, Text: piece.Text, Media: piece.Media, Why: session.Why, Format: piece.Format, Series: piece.Series, Sources: entry.Sources})
+			ledger.Waiting = append(ledger.Waiting, autoWaiting{At: now, WorkID: entry.WorkID, Title: entry.Title, Text: piece.Text, Media: piece.Media, Why: session.Why, Format: piece.Format, Series: piece.Series, Sources: entry.Sources, Pieces: entry.Pieces, Troubles: entry.Troubles, Drawn: entry.Drawn, Dir: dir})
 			return nil
 		}
 		plan.Why = "auto-post is off"
@@ -186,7 +197,6 @@ func (a *Auto) sit(ctx context.Context, store *Store, state State, client *Clien
 	case PlanDraft:
 		entry = a.keepDraft(ctx, store, entry, plan)
 	default:
-		_ = os.RemoveAll(dir)
 		if entry.Outcome == PlanRefused {
 			entry.Outcome = AutoRefused
 		} else {
@@ -231,8 +241,20 @@ func pieceID() string {
 // piecesDir holds the drawings of pieces waiting to be posted.
 func (s *Store) piecesDir() string { return filepath.Join(s.Dir, "pieces") }
 
-// prunePieces deletes the drawings of pieces no longer waiting: posted ones
-// were sent, drafts keep their own copies.
+// keepSession writes what a sitting made beside its pictures, so a night that
+// posted nothing can be looked at.
+func keepSession(dir string, session Session, failed error) {
+	record := map[string]any{"session": session}
+	if failed != nil {
+		record["failed"] = failed.Error()
+	}
+	if raw, err := json.MarshalIndent(record, "", "  "); err == nil {
+		_ = os.WriteFile(filepath.Join(dir, "session.json"), raw, 0o600)
+	}
+}
+
+// prunePieces deletes the folders of sittings older than creatorKeepPieces,
+// but never one whose piece still waits to be posted.
 func (s *Store) prunePieces(ledger autoLedger) {
 	entries, err := os.ReadDir(s.piecesDir())
 	if err != nil {
@@ -243,8 +265,10 @@ func (s *Store) prunePieces(ledger autoLedger) {
 		waiting[strings.TrimPrefix(w.WorkID, "piece:")] = true
 	}
 	for _, entry := range entries {
-		if !waiting[entry.Name()] {
-			_ = os.RemoveAll(filepath.Join(s.piecesDir(), entry.Name()))
+		info, err := entry.Info()
+		if err != nil || waiting[entry.Name()] || s.now().Sub(info.ModTime()) < creatorKeepPieces {
+			continue
 		}
+		_ = os.RemoveAll(filepath.Join(s.piecesDir(), entry.Name()))
 	}
 }

@@ -424,8 +424,16 @@ func friendsLog(args []string, stdout, stderr io.Writer) error {
 		if len(entry.Sources) > 0 {
 			fmt.Fprintf(stdout, "\n    sources: %s", strings.Join(entry.Sources, " · "))
 		}
+		for _, trouble := range entry.Troubles {
+			fmt.Fprintf(stdout, "\n    trouble: %s", trouble)
+		}
 		for i, piece := range entry.Pieces {
 			fmt.Fprintf(stdout, "\n    %d. %s", i+1, pieceLine(piece))
+		}
+		if entry.Dir != "" {
+			if _, err := os.Stat(entry.Dir); err == nil {
+				fmt.Fprintf(stdout, "\n    pictures and scripts (kept a week): %s", entry.Dir)
+			}
 		}
 		fmt.Fprintln(stdout)
 	}

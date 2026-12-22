@@ -79,6 +79,31 @@ func (j *judge) order() []judgeAgent {
 	return out
 }
 
+// askable is order for a run that says who may answer it: a step that needs
+// the web is only ever asked of Claude, the one agent that gets the web here,
+// and a strict one only of the first agent. The error says why nobody is.
+func (j *judge) askable() ([]judgeAgent, error) {
+	order := j.order()
+	if len(order) == 0 {
+		return nil, errors.New("judgment needs Claude Code, Codex or Pi installed")
+	}
+	if j.web && order[0].name != "claude" {
+		if route, _ := j.routed(); route.Executor != "" {
+			return nil, fmt.Errorf("%s needs the web, which only claude gets here, and routing.md names %s for it", j.task(), route.Executor)
+		}
+		for _, agent := range order {
+			if agent.name == "claude" {
+				return []judgeAgent{agent}, nil
+			}
+		}
+		return nil, fmt.Errorf("%s needs the web, which only Claude Code gets here, and it is not installed", j.task())
+	}
+	if j.web || j.strict {
+		order = order[:1]
+	}
+	return order, nil
+}
+
 // expected names the agent and model the next run would use first.
 func (j *judge) expected() (string, string) {
 	order := j.order()
@@ -108,9 +133,9 @@ func (j *judge) runAgents(ctx context.Context, system, prompt, schema string) (j
 // runAgentsWith is runAgents with pictures the model looks at. An agent that
 // cannot be shown pictures here fails, and the next one is tried.
 func (j *judge) runAgentsWith(ctx context.Context, system, prompt, schema string, images []string) (json.RawMessage, Usage, error) {
-	order := j.order()
-	if len(order) == 0 {
-		return nil, Usage{}, errors.New("judgment needs Claude Code, Codex or Pi installed")
+	order, err := j.askable()
+	if err != nil {
+		return nil, Usage{}, err
 	}
 	if err := os.MkdirAll(j.workdir, 0o700); err != nil {
 		return nil, Usage{}, err
@@ -234,8 +259,14 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 		CostUSD: result.TotalCostUSD, DurationMS: result.DurationMS,
 	}
 	models := make([]string, 0, len(result.ModelUsage))
-	for model := range result.ModelUsage {
+	for model, raw := range result.ModelUsage {
 		models = append(models, model)
+		var used struct {
+			WebSearches int `json:"webSearchRequests"`
+		}
+		if json.Unmarshal(raw, &used) == nil {
+			usage.WebSearches += used.WebSearches
+		}
 	}
 	sort.Strings(models)
 	usage.Models = strings.Join(models, ",")

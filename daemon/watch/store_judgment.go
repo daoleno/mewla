@@ -61,6 +61,8 @@ type Usage struct {
 	// Executor is the agent that ran the judgment (claude, codex, pi).
 	Executor   string `json:"executor,omitempty"`
 	DurationMS int    `json:"duration_ms,omitempty"`
+	// WebSearches is how many web searches the run made (Claude only).
+	WebSearches int `json:"web_searches,omitempty"`
 }
 
 func (s *Store) applyAnnotationLocked(id string, annotation Annotation) {

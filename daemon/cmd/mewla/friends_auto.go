@@ -9,6 +9,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/brain"
+	"github.com/daoleno/mewla/daemon/connections"
 	"github.com/daoleno/mewla/daemon/friends"
 	"github.com/daoleno/mewla/daemon/push"
 	"github.com/daoleno/mewla/daemon/work"
@@ -30,17 +31,19 @@ const friendsAutoInterval = 2 * time.Minute
 // while Friends is on. Isolated runs may shorten its pace with
 // MEWLA_FRIENDS_AUTO_INTERVAL, MEWLA_FRIENDS_CREATE_EVERY and
 // MEWLA_FRIENDS_AUTO_SPACING (Go durations).
-func runFriendsAuto(ctx context.Context, authManager *auth.Manager, brainService *brain.Service, brainStore *brain.Store, brainRoot string, pusher *push.Client) {
+func runFriendsAuto(ctx context.Context, authManager *auth.Manager, brainService *brain.Service, brainStore *brain.Store, brainRoot string, pusher *push.Client, plugins *connections.Manager) {
 	preferred := func() string { return work.InferWorkerProvider(brainService.HostExecutor().Command) }
 	models := newFriendsModels(brainStore.RoutingGuidePath(), filepath.Join(brainRoot, "judge-friends"), preferred, friendsMakerModel, nil)
+	artist := newFriendsArtist(plugins.Handle, authManager.StorageDir())
 	auto := &friends.Auto{
 		Local: &friends.Local{StateDir: authManager.StorageDir(), Auth: authManager},
 		Ask:   models.Think, Scout: models.Scout, Make: models.Make, Critic: models.Critic, Check: models.Check, Facts: models.Facts,
+		Draw: artist.Draw, CanDraw: artist.Ready,
 		Works: func(since time.Time) ([]friends.FinishedWork, error) {
 			works, err := brainService.FinishedWorks(since)
 			out := make([]friends.FinishedWork, len(works))
 			for i, w := range works {
-				out[i] = friends.FinishedWork{ID: w.ID, Title: w.Title, ClosedAt: w.ClosedAt, Card: w.Card, Asked: w.Asked, Context: w.Context, Names: w.Names, Media: w.Media, Voice: w.Voice}
+				out[i] = friends.FinishedWork{ID: w.ID, Title: w.Title, ClosedAt: w.ClosedAt, Card: w.Card, Story: w.Story, Asked: w.Asked, Context: w.Context, Names: w.Names, Media: w.Media, Voice: w.Voice}
 			}
 			return out, err
 		},

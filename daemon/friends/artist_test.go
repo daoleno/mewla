@@ -1,0 +1,173 @@
+package friends
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"image"
+	"image/color"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type fakeOnlora struct {
+	calls   []string
+	allowed map[string]bool
+	left    int
+	picture string
+	slow    int // get_job answers before the picture is there
+	fail    string
+}
+
+func (o *fakeOnlora) call(_ context.Context, _ string, tool string, args map[string]any) (json.RawMessage, error) {
+	o.calls = append(o.calls, tool)
+	answer := func(v any) (json.RawMessage, error) {
+		raw, err := json.Marshal(map[string]any{"structuredContent": v})
+		return raw, err
+	}
+	job := func(status string) map[string]any {
+		return map[string]any{"assets": []any{}, "jobs": []any{map[string]any{"id": "job_1", "status": status}}}
+	}
+	done := map[string]any{"assets": []any{map[string]any{"id": "img_9", "url": o.picture}}, "jobs": []any{map[string]any{"id": "job_1", "status": "succeeded"}}}
+	switch tool {
+	case "get_quota":
+		return answer(map[string]any{"left": o.left})
+	case "create_project":
+		return answer(map[string]any{"id": "prj_1", "title": "Mewla Friends"})
+	case "add_asset":
+		if args["project_id"] != "prj_1" || args["base64"] == "" {
+			return nil, errors.New("bad add_asset")
+		}
+		return answer(map[string]any{"asset": map[string]any{"id": "img_sheet"}})
+	case "generate_image":
+		if o.fail != "" {
+			return json.RawMessage(`{"isError":true,"content":[{"type":"text","text":"` + o.fail + `"}]}`), nil
+		}
+		item := args["items"].([]map[string]any)[0]
+		if refs := item["references"].([]string); len(refs) != 1 || refs[0] != "img_sheet" {
+			return nil, errors.New("drawn without the sheet")
+		}
+		if o.slow > 0 {
+			return answer(job("running"))
+		}
+		return answer(done)
+	case "get_job":
+		if o.slow--; o.slow > 0 {
+			return answer(job("running"))
+		}
+		return answer(done)
+	}
+	return nil, errors.New("unexpected tool " + tool)
+}
+
+func newFakeArtist(t *testing.T) (*Artist, *fakeOnlora) {
+	t.Helper()
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+		img.Set(1, 1, color.Black)
+		_ = png.Encode(w, img)
+	}))
+	t.Cleanup(server.Close)
+	onlora := &fakeOnlora{left: 60, picture: server.URL + "/a.png", allowed: map[string]bool{"create_project": true, "add_asset": true, "generate_image": true, "get_job": true, "get_quota": true}}
+	return &Artist{
+		Accounts: func(context.Context) ([]ArtistAccount, error) {
+			return []ArtistAccount{{ID: "a1", Allowed: onlora.allowed}}, nil
+		},
+		Call:      onlora.call,
+		StatePath: filepath.Join(t.TempDir(), "artist.json"), HTTP: server.Client(),
+	}, onlora
+}
+
+func TestArtistDrawsWithOneFixedSheetUploadedOnce(t *testing.T) {
+	artist, onlora := newFakeArtist(t)
+	sheet, err := PetReference("p05")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		path, err := artist.Draw(context.Background(), "a cat", sheet, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if raw, _ := os.ReadFile(path); sniff(raw) != "png" {
+			t.Fatalf("%s is no picture", path)
+		}
+	}
+	if got := strings.Join(onlora.calls, " "); got != "create_project add_asset generate_image generate_image" {
+		t.Fatalf("calls = %s", got)
+	}
+	// A picture that takes longer is waited for.
+	onlora.calls, onlora.slow = nil, 2
+	if _, err := artist.Draw(context.Background(), "a cat", sheet, t.TempDir()); err != nil || strings.Join(onlora.calls, " ") != "generate_image get_job get_job" {
+		t.Fatalf("calls = %v, %v", onlora.calls, err)
+	}
+	// A refusal says why, and starts from a new project the next time.
+	onlora.fail = "the project is archived"
+	if _, err := artist.Draw(context.Background(), "a cat", sheet, t.TempDir()); err == nil || !strings.Contains(err.Error(), "the project is archived") {
+		t.Fatalf("err = %v", err)
+	}
+	onlora.calls, onlora.fail = nil, ""
+	if _, err := artist.Draw(context.Background(), "a cat", sheet, t.TempDir()); err != nil || onlora.calls[0] != "create_project" {
+		t.Fatalf("calls = %v, %v", onlora.calls, err)
+	}
+}
+
+func TestArtistSaysWhyItCannotDraw(t *testing.T) {
+	artist, onlora := newFakeArtist(t)
+	if err := artist.Ready(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	onlora.left = artistReserve + 1
+	if err := artist.Ready(context.Background()); err == nil || !strings.Contains(err.Error(), "kept for the person") {
+		t.Fatalf("low quota: %v", err)
+	}
+	onlora.allowed["generate_image"] = false
+	if err := artist.Ready(context.Background()); err == nil || !strings.Contains(err.Error(), "generate_image") {
+		t.Fatalf("a tool switched off: %v", err)
+	}
+	artist.Accounts = func(context.Context) ([]ArtistAccount, error) { return nil, nil }
+	if err := artist.Ready(context.Background()); err == nil || !strings.Contains(err.Error(), "no image connection") {
+		t.Fatalf("no account: %v", err)
+	}
+}
+
+func TestEveryPetHasItsOwnSheet(t *testing.T) {
+	seen := map[string]bool{}
+	for pet := range petLooks {
+		sheet, err := PetReference(pet)
+		if err != nil || seen[sheet.Key] || len(sheet.Data) == 0 {
+			t.Fatalf("%s: %v", pet, err)
+		}
+		seen[sheet.Key] = true
+	}
+	if sheet, err := PetReference("unknown"); err != nil || !strings.HasPrefix(sheet.Key, defaultPet) {
+		t.Fatalf("an unknown pet: %s, %v", sheet.Key, err)
+	}
+}
+
+func TestCaptionsNeedAFontThatHasThem(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "fc-list")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := lookFcList
+	defer func() { lookFcList = old }()
+	lookFcList = func() (string, error) { return script, nil }
+	// No font here has the characters: an error with the cause, never boxes.
+	if err := checkFonts(context.Background(), "重试中"); err == nil || !strings.Contains(err.Error(), "no font on this computer") {
+		t.Fatalf("err = %v", err)
+	}
+	if err := checkFonts(context.Background(), "Trying again"); err != nil {
+		t.Fatalf("plain letters need no check: %v", err)
+	}
+	lookFcList = func() (string, error) { return "", errors.New("missing") }
+	if err := checkFonts(context.Background(), "重试中"); err == nil {
+		t.Fatal("no fc-list, and the captions were trusted")
+	}
+}

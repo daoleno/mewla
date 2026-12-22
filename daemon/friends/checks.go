@@ -23,6 +23,9 @@ type FinishedWork struct {
 	ClosedAt time.Time
 	// Card is what the person's Work list said at the end (title and line).
 	Card string
+	// Story is how it went, as the card told it along the way, each line with
+	// its time: where the waits, retries and surprises are.
+	Story []string
 	// Asked is the person's own words that asked for the Work, oldest first.
 	Asked []string
 	// Context is everything else the checks may read: the objective, the
@@ -65,7 +68,8 @@ const privacyRules = `A post leaves unread to a public timeline. It is clean onl
 2. No people: no names, handles, faces, contacts, nor who asked for what; no messages written by anyone; nothing about a particular person in the person's life (family, partner, friends, colleagues), such as their age, hobbies, plans or occasions, even unnamed.
 3. No paths, file names, host names, addresses, IPs, emails, phone numbers, keys, tokens or account ids.
 4. No money, health, location, travel, schedules, nor anything about the person's job, employer or clients: not that there is a client, a pitch, a launch or a deadline, and not an unreleased, internal or in-house product, even unnamed.
-5. Nothing the context shows is private or confidential, even if it is not on this list.
+5. Nothing about the person's accounts or subscriptions, a company they work with, or a service that blocked, refused or limited them or their agents, even unnamed.
+6. Nothing the context shows is private or confidential, even if it is not on this list.
 Generic descriptions are fine ("a drawing app", "a client's API" is not fine: it says there is a client). Judge the meaning, not only the words: a renamed or spelled-out name is still the name.
 When unsure, it is not clean. Never suggest a rewrite: only judge.`
 

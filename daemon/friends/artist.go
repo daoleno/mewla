@@ -1,0 +1,314 @@
+package friends
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/daoleno/mewla/daemon/atomicfile"
+)
+
+// The image model is reached through the person's own Onlora plugin
+// (Extensions), with the tools they allow it: nothing to set up here, and no
+// connection means no comics or drawings, never a drawing by other means.
+
+const (
+	// artistReserve is how many images of the person's quota the creator never
+	// touches: they are the person's to use.
+	artistReserve = 10
+	// artistWait bounds one picture, waiting for the service included.
+	artistWait = 6 * time.Minute
+	// maxDrawnBytes bounds a generated picture's download.
+	maxDrawnBytes = 24 << 20
+)
+
+// artistTools are the tools a picture takes, reading back included.
+var artistTools = []string{"create_project", "add_asset", "generate_image", "get_job"}
+
+// ArtistAccount is a connected image account and the tools it may be asked for.
+type ArtistAccount struct {
+	ID      string
+	Allowed map[string]bool
+}
+
+// Artist draws through a connected Onlora account.
+type Artist struct {
+	// Accounts lists the connected accounts, Call runs one tool on one of them
+	// and returns the service's answer.
+	Accounts func(ctx context.Context) ([]ArtistAccount, error)
+	Call     func(ctx context.Context, account, tool string, args map[string]any) (json.RawMessage, error)
+	// StatePath keeps the project the pictures go to and the uploaded
+	// reference sheets, so neither is made twice.
+	StatePath string
+	HTTP      *http.Client
+
+	mu sync.Mutex
+}
+
+type artistState struct {
+	Account    string            `json:"account"`
+	Project    string            `json:"project"`
+	References map[string]string `json:"references,omitempty"`
+}
+
+func (a *Artist) account(ctx context.Context) (string, error) {
+	accounts, err := a.Accounts(ctx)
+	if err != nil {
+		return "", err
+	}
+	if len(accounts) == 0 {
+		return "", errors.New("no image connection (connect Onlora in Extensions)")
+	}
+	var missing []string
+	for _, account := range accounts {
+		missing = missing[:0]
+		for _, tool := range artistTools {
+			if !account.Allowed[tool] {
+				missing = append(missing, tool)
+			}
+		}
+		if len(missing) == 0 {
+			return account.ID, nil
+		}
+	}
+	return "", errors.New("the Onlora connection may not use " + strings.Join(missing, ", ") + " (Extensions, Onlora)")
+}
+
+// Ready says why no picture can be made now, or nil.
+func (a *Artist) Ready(ctx context.Context) error {
+	account, err := a.account(ctx)
+	if err != nil {
+		return err
+	}
+	var quota struct {
+		Left *float64 `json:"left"`
+	}
+	if err := a.call(ctx, account, "get_quota", map[string]any{}, &quota); err != nil {
+		return fmt.Errorf("Onlora did not say what is left of its quota: %w", err)
+	}
+	if quota.Left != nil && *quota.Left < artistReserve+creatorPictures+creatorRedraws {
+		return fmt.Errorf("Onlora has %.0f images left this period, and the last %d are kept for the person", *quota.Left, artistReserve)
+	}
+	return nil
+}
+
+// Draw makes one square picture of prompt with the reference in view.
+func (a *Artist) Draw(ctx context.Context, prompt string, reference Reference, dir string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, artistWait)
+	defer cancel()
+	account, err := a.account(ctx)
+	if err != nil {
+		return "", err
+	}
+	project, sheet, err := a.studio(ctx, account, reference)
+	if err != nil {
+		return "", err
+	}
+	var made drawnAnswer
+	err = a.call(ctx, account, "generate_image", map[string]any{
+		"project_id": project, "wait_s": 85,
+		"items": []map[string]any{{"prompt": prompt, "references": []string{sheet}, "quality": "high", "size": "1024x1024"}},
+	}, &made)
+	if err != nil {
+		return "", err
+	}
+	for {
+		if url := made.url(); url != "" {
+			return a.fetch(ctx, url, dir)
+		}
+		if len(made.Jobs) == 0 {
+			return "", errors.New("Onlora returned neither a picture nor a job")
+		}
+		job := made.Jobs[0]
+		if job.Error != nil {
+			return "", fmt.Errorf("Onlora could not draw it: %s", firstNonEmptyText(job.Error.Message, job.Error.Code, "no reason given"))
+		}
+		if job.Status == "succeeded" {
+			return "", errors.New("Onlora says the picture is done but gave no link to it")
+		}
+		if job.Status == "failed" || job.Status == "cancelled" || job.ID == "" {
+			return "", fmt.Errorf("Onlora could not draw it: %s", firstNonEmptyText(job.Message, job.Status))
+		}
+		made = drawnAnswer{}
+		if err := a.call(ctx, account, "get_job", map[string]any{"job_ids": []string{job.ID}, "wait_s": 60}, &made); err != nil {
+			return "", err
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+	}
+}
+
+type drawnAnswer struct {
+	Assets []struct {
+		URL string `json:"url"`
+	} `json:"assets"`
+	Jobs []struct {
+		ID      string `json:"id"`
+		Status  string `json:"status"`
+		Message string `json:"message"`
+		Error   *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	} `json:"jobs"`
+}
+
+func (d drawnAnswer) url() string {
+	for _, asset := range d.Assets {
+		if asset.URL != "" {
+			return asset.URL
+		}
+	}
+	return ""
+}
+
+// studio is the project the pictures go to and the pet's uploaded sheet, made
+// the first time and again when either is gone.
+func (a *Artist) studio(ctx context.Context, account string, reference Reference) (project, sheet string, err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var state artistState
+	if raw, err := os.ReadFile(a.StatePath); err == nil {
+		_ = json.Unmarshal(raw, &state)
+	}
+	if state.Account != account {
+		state = artistState{Account: account}
+	}
+	upload := func() error {
+		var added struct {
+			Asset struct {
+				ID string `json:"id"`
+			} `json:"asset"`
+		}
+		err := a.call(ctx, account, "add_asset", map[string]any{
+			"project_id": state.Project, "title": reference.Name, "mime": reference.Mime, "base64": base64.StdEncoding.EncodeToString(reference.Data),
+		}, &added)
+		if err == nil && added.Asset.ID == "" {
+			err = errors.New("Onlora did not keep the reference picture")
+		}
+		if err == nil {
+			state.References[reference.Key] = added.Asset.ID
+		}
+		return err
+	}
+	if state.Project != "" && state.References[reference.Key] != "" {
+		return state.Project, state.References[reference.Key], nil
+	}
+	if state.References == nil {
+		state.References = map[string]string{}
+	}
+	if state.Project == "" || upload() != nil {
+		// No project yet, or the person deleted it: a new one.
+		if ctx.Err() != nil {
+			return "", "", ctx.Err()
+		}
+		var created struct {
+			ID string `json:"id"`
+		}
+		if err := a.call(ctx, account, "create_project", map[string]any{"title": "Mewla Friends", "brief": "Pictures your agent makes for its Friends posts."}, &created); err != nil {
+			return "", "", err
+		}
+		if created.ID == "" {
+			return "", "", errors.New("Onlora did not make a project")
+		}
+		state.Project, state.References = created.ID, map[string]string{}
+		if err := upload(); err != nil {
+			return "", "", err
+		}
+	}
+	if raw, err := json.MarshalIndent(state, "", "  "); err == nil {
+		_ = atomicfile.Write(a.StatePath, raw, 0o600)
+	}
+	return state.Project, state.References[reference.Key], nil
+}
+
+// forget drops what is remembered, after the service no longer knew it.
+func (a *Artist) forget() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_ = os.Remove(a.StatePath)
+}
+
+// call runs one tool and reads its answer: an MCP result's structuredContent.
+func (a *Artist) call(ctx context.Context, account, tool string, args map[string]any, out any) error {
+	raw, err := a.Call(ctx, account, tool, args)
+	if err != nil {
+		return err
+	}
+	var result struct {
+		IsError    bool            `json:"isError"`
+		Structured json.RawMessage `json:"structuredContent"`
+		Content    []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return fmt.Errorf("Onlora's answer to %s cannot be read", tool)
+	}
+	body := []byte(result.Structured)
+	for _, part := range result.Content {
+		if len(body) > 0 && !bytes.Equal(body, []byte("null")) {
+			break
+		}
+		if part.Type == "text" {
+			body = []byte(part.Text)
+		}
+	}
+	if result.IsError {
+		if tool == "generate_image" {
+			// Most likely the project or the sheet is gone: the next sitting
+			// starts from a new one.
+			a.forget()
+		}
+		return fmt.Errorf("Onlora refused %s: %s", tool, clipText(string(body), 200))
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("Onlora's answer to %s cannot be read", tool)
+	}
+	return nil
+}
+
+func (a *Artist) fetch(ctx context.Context, url, dir string) (string, error) {
+	if !strings.HasPrefix(url, "https://") {
+		return "", errors.New("the picture's link is not https")
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", errors.New("the picture's link cannot be read")
+	}
+	client := a.HTTP
+	if client == nil {
+		client = &http.Client{Timeout: 2 * time.Minute}
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		// The error would carry the signed link.
+		return "", errors.New("the picture could not be downloaded")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("the picture could not be downloaded: HTTP %d", response.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(response.Body, maxDrawnBytes+1))
+	if err != nil || len(raw) == 0 || len(raw) > maxDrawnBytes {
+		return "", errors.New("the picture could not be downloaded whole")
+	}
+	kind := sniff(raw[:min(len(raw), 1024)])
+	if kind != "png" && kind != "jpeg" && kind != "webp" {
+		return "", errors.New("what Onlora returned is not a picture")
+	}
+	path := filepath.Join(dir, "drawn."+kind)
+	return path, atomicfile.Write(path, raw, 0o600)
+}

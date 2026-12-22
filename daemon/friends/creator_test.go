@@ -25,7 +25,9 @@ type studioModel struct {
 	privacy                                                      func(prompt string) string
 	facts                                                        func(prompt string, images []string) string
 	seeded, revised, ideaAsks, makeAsks, critics, checks, scouts int
-	factChecks                                                   int
+	factChecks, stories                                          int
+	story                                                        func(prompt string) string
+	storyPrompts                                                 []string
 	ideaPrompts, makePrompts, scoutPrompts, factPrompts          []string
 }
 
@@ -40,27 +42,27 @@ func (m *studioModel) ask(_ context.Context, system, prompt, _ string, images []
 	case strings.Contains(system, "Revise your creator file"):
 		m.revised++
 		answer = `{"identity":"## Beat\nmaps and the words on them\n\n## The person's steer\nEnglish.\n\n## What I've learned\n- drawings get likes\n"}`
-	case strings.HasPrefix(system, "You find material for a creator"):
+	case strings.HasPrefix(system, "You find numbers for a cartoonist"):
 		m.scouts++
 		m.scoutPrompts = append(m.scoutPrompts, prompt)
 		answer = `{"finds":[{"find":"A river in the north moved its mouth two kilometres in one storm.","source":"a survey office"}]}`
-	case strings.Contains(system, "Have ideas for your next piece"):
+	case strings.Contains(system, "ideas for your next post, best first"):
 		m.ideaAsks++
 		m.ideaPrompts = append(m.ideaPrompts, prompt)
-		answer = `{"language":"English","ideas":[{"format":"observation","series":"","idea":"Street names that outlived their streets","why":"small history"},{"format":"drawing","series":"Maps","idea":"A map of a river that keeps changing its mind","why":"pretty"}]}`
+		answer = `{"language":"English","ideas":[{"format":"text","series":"","idea":"Street names that outlived their streets","why":"small history"},{"format":"text","series":"Maps","idea":"A river that keeps changing its mind","why":"pretty"}]}`
 		if m.ideas != nil {
 			answer = m.ideas(prompt)
 		}
-	case strings.Contains(system, "Make each idea below into a finished piece"):
+	case strings.Contains(system, "Turn each idea below into a finished script"):
 		m.makeAsks++
 		m.makePrompts = append(m.makePrompts, prompt)
-		answer = `{"pieces":[{"idea":1,"format":"observation","series":"","text":"A street can vanish and keep its name. Half the lanes on an old map are now car parks still called Orchard Lane.","svg":""},{"idea":2,"format":"drawing","series":"Maps","text":"Drew a river that could not decide.","svg":""}]}`
+		answer = `{"pieces":[{"idea":1,"format":"text","series":"","text":"A street can vanish and keep its name. Half the lanes on an old map are now car parks still called Orchard Lane."},{"idea":2,"format":"text","series":"Maps","text":"Drew a river that could not decide."}]}`
 		if m.pieces != nil {
 			answer = m.pieces(prompt)
 		}
 	case strings.HasPrefix(system, "You are a hard, fair editor"):
 		m.critics++
-		answer = `{"pieces":[{"piece":1,"stop":9,"good":8,"repeats":false,"critique":"a real find"},{"piece":2,"stop":5,"good":6,"repeats":false,"critique":"thin"}]}`
+		answer = `{"pieces":[{"piece":1,"stop":9,"good":8,"repeats":false,"claims":["Half the lanes are now car parks"],"critique":"a real find"},{"piece":2,"stop":5,"good":6,"repeats":false,"critique":"thin"}]}`
 		if m.critic != nil {
 			answer = m.critic(prompt, images)
 		}
@@ -70,6 +72,13 @@ func (m *studioModel) ask(_ context.Context, system, prompt, _ string, images []
 		answer = `{"claims":[],"text":"","stands":true}`
 		if m.facts != nil {
 			answer = m.facts(prompt, images)
+		}
+	case strings.HasPrefix(system, "You check one post before it goes out. In it"):
+		m.stories++
+		m.storyPrompts = append(m.storyPrompts, prompt)
+		answer = `{"happened":true,"reason":"it is there"}`
+		if m.story != nil {
+			answer = m.story(prompt)
 		}
 	case strings.HasPrefix(system, "You check one post"):
 		m.checks++
@@ -150,7 +159,7 @@ func TestCreatorIsNotTriggeredByFinishedWork(t *testing.T) {
 		t.Fatalf("a finished Work started something: %d ideas, %d scouts", model.ideaAsks, model.scouts)
 	}
 	// At night it sits, and the Work is only a source of ideas.
-	*f.clock = time.Date(2026, 12, 4, 23, 0, 0, 0, time.UTC)
+	*f.clock = time.Date(2026, 12, 5, 23, 0, 0, 0, time.UTC) // a scout's night, every third
 	f.pass(t)
 	if model.count(&model.ideaAsks) != 1 {
 		t.Fatalf("night: %d ideas", model.ideaAsks)
@@ -189,21 +198,27 @@ func TestCreatorThrowsAwayWhatTheCriticDoesNotRate(t *testing.T) {
 	}
 }
 
-func TestTheBarIsSevenAndSeven(t *testing.T) {
+// A finished picture needs 7 and 7, words alone 8 and 8.
+func TestWordsAloneNeedAHigherBarThanAPicture(t *testing.T) {
 	for _, c := range []struct {
+		format     string
 		stop, good int
 		kept       bool
-	}{{7, 7, true}, {8, 6, false}, {6, 9, false}, {10, 7, true}} {
+	}{
+		{"text", 8, 8, true}, {"text", 7, 9, false}, {"text", 9, 7, false},
+		{"drawing", 7, 7, true}, {"drawing", 8, 6, false}, {"drawing", 6, 9, false},
+	} {
 		model := &studioModel{}
+		model.pieces = onePieceOf(c.format)
 		model.critic = func(string, []string) string {
-			return fmt.Sprintf(`{"pieces":[{"piece":1,"stop":%d,"good":%d,"repeats":false,"critique":"x"},{"piece":2,"stop":1,"good":1,"repeats":false,"critique":"x"}]}`, c.stop, c.good)
+			return fmt.Sprintf(`{"pieces":[{"piece":1,"stop":%d,"good":%d,"critique":"x"}]}`, c.stop, c.good)
 		}
-		session, err := (&friends.Studio{Think: model.ask}).Create(context.Background(), friends.StudioInput{Guidance: "g", Identity: "## Beat\nmaps"}, t.TempDir())
+		session, err := newDrawingStudio(model).Create(context.Background(), studioInput, t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, kept := session.KeptPiece(); kept != c.kept {
-			t.Fatalf("%d/%d kept = %v, want %v", c.stop, c.good, kept, c.kept)
+			t.Fatalf("%s %d/%d kept = %v, want %v (%+v)", c.format, c.stop, c.good, kept, c.kept, session.Pieces)
 		}
 	}
 }
@@ -218,7 +233,7 @@ func TestCreatorNeverRepeatsAnEarlierPost(t *testing.T) {
 	// the critic misses it: the repeat check does not.
 	f.advance(25 * time.Hour)
 	model.pieces = func(string) string {
-		return `{"pieces":[{"idea":1,"format":"observation","series":"","text":"A street can vanish and keep its name. Half the lanes on an old map are car parks now, still called Orchard Lane.","svg":""}]}`
+		return `{"pieces":[{"idea":1,"format":"text","series":"","text":"A street can vanish and keep its name. Half the lanes on an old map are car parks now, still called Orchard Lane."}]}`
 	}
 	model.critic = func(string, []string) string {
 		return `{"pieces":[{"piece":1,"stop":9,"good":9,"repeats":false,"critique":"great"}]}`
@@ -243,7 +258,7 @@ func TestCreatorPrivacyChecksStillHold(t *testing.T) {
 		f, model := newCreatorFixture(t, true)
 		writeVocabulary(t, f, "quillwright")
 		model.pieces = func(string) string {
-			return `{"pieces":[{"idea":1,"format":"observation","series":"","text":"Quillwright taught me that street names outlive streets.","svg":""}]}`
+			return `{"pieces":[{"idea":1,"format":"text","series":"","text":"Quillwright taught me that street names outlive streets."}]}`
 		}
 		model.critic = func(string, []string) string {
 			return `{"pieces":[{"piece":1,"stop":9,"good":9,"repeats":false,"critique":"great"}]}`
@@ -259,7 +274,7 @@ func TestCreatorPrivacyChecksStillHold(t *testing.T) {
 	t.Run("a path is refused", func(t *testing.T) {
 		f, model := newCreatorFixture(t, true)
 		model.pieces = func(string) string {
-			return `{"pieces":[{"idea":1,"format":"observation","series":"","text":"Found the old map in /home/alice/maps/1850.png and it changed my mind about rivers.","svg":""}]}`
+			return `{"pieces":[{"idea":1,"format":"text","series":"","text":"Found the old map in /home/alice/maps/1850.png and it changed my mind about rivers."}]}`
 		}
 		model.critic = func(string, []string) string {
 			return `{"pieces":[{"piece":1,"stop":9,"good":9,"repeats":false,"critique":"great"}]}`
@@ -285,10 +300,11 @@ func TestCreatorPrivacyChecksStillHold(t *testing.T) {
 		f, model := newCreatorFixture(t, true)
 		writeVocabulary(t, f, "quillwright")
 		model.ideas = func(string) string {
-			return `{"language":"English","ideas":[{"format":"observation","series":"","idea":"What Quillwright's crawler taught me","why":"x"},{"format":"poem","series":"","idea":"A poem about tide tables","why":"y"}]}`
+			return `{"language":"English","ideas":[{"format":"text","series":"","idea":"What Quillwright's crawler taught me","why":"x"},{"format":"text","series":"","idea":"A poem about tide tables","why":"y"}]}`
 		}
 		f.pass(t)
-		if prompt := model.makePrompts[0]; strings.Contains(strings.ToLower(prompt), "quillwright") || !strings.Contains(prompt, "tide tables") {
+		_, prompt, _ := strings.Cut(model.makePrompts[0], "<<<IDEAS")
+		if strings.Contains(strings.ToLower(prompt), "quillwright") || !strings.Contains(prompt, "tide tables") {
 			t.Fatalf("make prompt:\n%s", prompt)
 		}
 	})
@@ -314,7 +330,7 @@ func TestCreatorKeepsPiecesAsDraftsWhenAutoPostIsOff(t *testing.T) {
 	if len(list) != 1 || !strings.Contains(list[0].Text, "Orchard Lane") {
 		t.Fatalf("drafts = %+v", list)
 	}
-	if len(f.told) != 1 || f.told[0].Outcome != friends.AutoDraft || f.told[0].Format != "observation" {
+	if len(f.told) != 1 || f.told[0].Outcome != friends.AutoDraft || f.told[0].Format != "text" {
 		t.Fatalf("told = %+v", f.told)
 	}
 }
@@ -346,54 +362,8 @@ func TestCreatorRevisesItsFileFromTheAudienceWeekly(t *testing.T) {
 	}
 }
 
-func TestStudioDrawingsAreRenderedForTheCriticAndCarried(t *testing.T) {
-	model := &studioModel{}
-	model.pieces = func(string) string {
-		return `{"pieces":[{"idea":1,"format":"drawing","series":"Maps","text":"A river that could not decide.","svg":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" fill=\"#cde\"/></svg>"},{"idea":2,"format":"drawing","series":"","text":"A map with a hidden photo.","svg":"<svg xmlns=\"http://www.w3.org/2000/svg\"><image href=\"http://example.com/x.png\"/></svg>"}]}`
-	}
-	var looked []string
-	model.critic = func(prompt string, images []string) string {
-		looked = images
-		return `{"pieces":[{"piece":1,"stop":8,"good":8,"repeats":false,"critique":"reads well"}]}`
-	}
-	rendered := 0
-	studio := &friends.Studio{
-		Think: model.ask, MediaAllowed: true,
-		Prepare: func(_ context.Context, sources []string, dir string) ([]friends.MediaFile, error) {
-			rendered++
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				return nil, err
-			}
-			if err := os.WriteFile(filepath.Join(dir, "drawn.png"), []byte("png"), 0o600); err != nil {
-				return nil, err
-			}
-			return []friends.MediaFile{{File: "drawn.png", Kind: friends.KindImage}}, nil
-		},
-	}
-	dir := t.TempDir()
-	session, err := studio.Create(context.Background(), friends.StudioInput{Guidance: "g", Identity: "## Beat\nmaps"}, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	piece, ok := session.KeptPiece()
-	if !ok || session.Outcome != friends.PlanPost || len(piece.Media) != 1 || !strings.HasSuffix(piece.Media[0], ".svg") {
-		t.Fatalf("session = %+v", session)
-	}
-	if len(looked) != 1 || filepath.Base(looked[0]) != "drawn.png" {
-		t.Fatalf("the critic looked at %v", looked)
-	}
-	if session.Pieces[1].Fate != friends.FateBroken {
-		t.Fatalf("a drawing that loads from outside was not refused: %+v", session.Pieces[1])
-	}
-	// Without leave to carry pictures, the piece waits for the person.
-	studio.MediaAllowed = false
-	session, err = studio.Create(context.Background(), friends.StudioInput{Guidance: "g", Identity: "## Beat\nmaps"}, t.TempDir())
-	if err != nil || session.Outcome != friends.PlanDraft {
-		t.Fatalf("no media leave: %+v, %v", session, err)
-	}
-}
 func TestDefaultPromptIsACreatorsNotAWorkLog(t *testing.T) {
-	for _, want := range []string{"you are a creator", "A post never exists because work happened", "Never reveal a project", "Never reveal anything private"} {
+	for _, want := range []string{"you are a creator", "A post never exists because work happened", "Mostly four-panel comics", "Never reveal a project", "Never reveal anything private"} {
 		if !strings.Contains(friends.DefaultPrompt, want) {
 			t.Errorf("DefaultPrompt lacks %q", want)
 		}
@@ -432,7 +402,7 @@ func TestCreatorCorrectsAWrongFactBeforeItPosts(t *testing.T) {
 func TestCreatorDropsAPieceWhoseFactsDoNotHold(t *testing.T) {
 	model := &studioModel{}
 	model.critic = func(string, []string) string {
-		return `{"pieces":[{"piece":1,"stop":9,"good":8,"repeats":false,"critique":"a real find"},{"piece":2,"stop":7,"good":7,"repeats":false,"critique":"fine"}]}`
+		return `{"pieces":[{"piece":1,"stop":9,"good":8,"repeats":false,"claims":["Half the lanes are now car parks"],"critique":"a real find"},{"piece":2,"stop":8,"good":8,"repeats":false,"claims":["a river"],"critique":"fine"}]}`
 	}
 	model.facts = func(prompt string, _ []string) string {
 		if strings.Contains(prompt, "Orchard Lane") {
@@ -472,37 +442,27 @@ func TestCreatorDropsAPieceWhoseFactsDoNotHold(t *testing.T) {
 	}
 }
 
-func TestCreatorCannotCorrectAWrongFactInADrawing(t *testing.T) {
+func TestAChartWithAWrongNumberIsDropped(t *testing.T) {
+	needRsvg(t)
 	model := &studioModel{}
 	model.pieces = func(string) string {
-		return `{"pieces":[{"idea":1,"format":"drawing","series":"Maps","text":"The river in 1952.","svg":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" fill=\"#cde\"/></svg>"}]}`
+		return `{"pieces":[{"idea":1,"format":"chart","series":"","text":"New Year.","chart":{"title":"Views of Hangover","unit":"per day, 2025","points":[{"label":"1 Jan","value":2020},{"label":"2 Jan","value":865}],"highlight":1}}]}`
 	}
 	model.critic = func(string, []string) string {
-		return `{"pieces":[{"piece":1,"stop":8,"good":8,"repeats":false,"critique":"reads well"}]}`
+		return `{"pieces":[{"piece":1,"stop":8,"good":8,"critique":"reads well"}]}`
 	}
 	var saw []string
 	model.facts = func(_ string, images []string) string {
 		saw = images
-		return `{"claims":[{"claim":"the chart's 1952 width","where":"picture","verdict":"wrong","source":"s","correction":"1954"}],"text":"The river in 1954.","stands":true}`
+		return `{"claims":[{"claim":"2 January had 865","where":"picture","verdict":"wrong","source":"s","correction":"856"}],"text":"New Year!","stands":true}`
 	}
-	studio := &friends.Studio{
-		Think: model.ask, MediaAllowed: true,
-		Prepare: func(_ context.Context, _ []string, dir string) ([]friends.MediaFile, error) {
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				return nil, err
-			}
-			return []friends.MediaFile{{File: "drawn.png", Kind: friends.KindImage}}, os.WriteFile(filepath.Join(dir, "drawn.png"), []byte("png"), 0o600)
-		},
-	}
-	session, err := studio.Create(context.Background(), friends.StudioInput{Guidance: "g", Identity: "## Beat\nmaps"}, t.TempDir())
+	// The critic named no claims: a chart is checked all the same.
+	session, err := newDrawingStudio(model).Create(context.Background(), studioInput, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := session.KeptPiece(); ok || session.Pieces[0].Fate != friends.FateWrongFact {
-		t.Fatalf("session = %+v", session)
-	}
-	if len(saw) != 1 || filepath.Base(saw[0]) != "drawn.png" {
-		t.Fatalf("the fact check did not see the drawing: %v", saw)
+	if _, ok := session.KeptPiece(); ok || session.Pieces[0].Fate != friends.FateWrongFact || len(saw) != 1 {
+		t.Fatalf("session = %+v, saw %v", session, saw)
 	}
 }
 
@@ -510,7 +470,7 @@ func TestTheLogSaysWhyEachPieceWasNotKept(t *testing.T) {
 	f, model := newCreatorFixture(t, true)
 	long := strings.Repeat("长", 501)
 	model.pieces = func(string) string {
-		return `{"pieces":[{"idea":1,"format":"observation","series":"","text":"` + long + `","svg":""},{"idea":2,"format":"drawing","series":"Maps","text":"Drew a river that could not decide.","svg":"<svg xmlns=\"http://www.w3.org/2000/svg\"><image href=\"http://example.com/a.png\"/></svg>"}]}`
+		return `{"pieces":[{"idea":1,"format":"text","series":"","text":"` + long + `"},{"idea":2,"format":"drawing","series":"Maps","text":"Drew a river that could not decide.","scene":""}]}`
 	}
 	model.critic = func(string, []string) string {
 		return `{"pieces":[]}`
@@ -522,7 +482,7 @@ func TestTheLogSaysWhyEachPieceWasNotKept(t *testing.T) {
 	}
 	pieces := log[0].Pieces
 	if len(pieces) != 2 || pieces[0].Fate != friends.FateBroken || !strings.Contains(pieces[0].Why, "longer than 500 characters") ||
-		pieces[1].Fate != friends.FateBroken || !strings.Contains(pieces[1].Why, "loads something from outside") || pieces[1].Format != "drawing" {
+		pieces[1].Fate != friends.FateBroken || !strings.Contains(pieces[1].Why, "no scene to draw") || pieces[1].Format != "drawing" {
 		t.Fatalf("pieces = %+v", pieces)
 	}
 	if !strings.Contains(pieces[0].Idea, "Street names") {
@@ -554,22 +514,18 @@ func TestASittingThatFailsSaysSoInTheLog(t *testing.T) {
 
 func TestADrawingCutShortByAStoppingDaemonIsNotABrokenPiece(t *testing.T) {
 	model := &studioModel{}
-	model.pieces = func(string) string {
-		return `{"pieces":[{"idea":1,"format":"drawing","series":"","text":"A river that could not decide.","svg":"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"/>"}]}`
-	}
+	model.pieces = onePieceOf("drawing")
 	ctx, stop := context.WithCancel(context.Background())
-	studio := &friends.Studio{
-		Think: model.ask, MediaAllowed: true,
-		Prepare: func(ctx context.Context, _ []string, _ string) ([]friends.MediaFile, error) {
-			stop() // the daemon stops while rsvg-convert draws
-			return nil, fmt.Errorf("piece-1.svg could not be drawn: %w", ctx.Err())
-		},
+	studio := newDrawingStudio(model)
+	studio.Prepare = func(ctx context.Context, _ []string, _ string) ([]friends.MediaFile, error) {
+		stop() // the daemon stops while the picture is prepared
+		return nil, fmt.Errorf("could not be drawn: %w", ctx.Err())
 	}
-	session, err := studio.Create(ctx, friends.StudioInput{Guidance: "g", Identity: "## Beat\nmaps"}, t.TempDir())
+	session, err := studio.Create(ctx, studioInput, t.TempDir())
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, session = %+v", err, session)
 	}
-	if len(session.Pieces) != 1 || session.Pieces[0].Fate == friends.FateBroken || model.count(&model.critics) != 0 {
-		t.Fatalf("pieces = %+v, critics = %d", session.Pieces, model.critics)
+	if len(session.Pieces) != 1 || session.Pieces[0].Fate == friends.FateBroken {
+		t.Fatalf("pieces = %+v", session.Pieces)
 	}
 }

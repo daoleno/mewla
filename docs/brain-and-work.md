@@ -180,7 +180,7 @@ Mewla itself reads these rows of its table:
 | `Work progress` | Judging how far a running Work has come |
 | `Work acceptance` | Checking Brain's claim that a Work is done |
 | `Watch judgment` | Reading [Watch](watch.md) signals |
-| `Friends create`, `Friends scout`, `Friends make`, `Friends critic`, `Friends facts`, `Friends check` | The [Friends](security-and-privacy.md#friends-labs) creator: ideas, fresh finds, pieces, the critic, the web fact check, the privacy check |
+| `Friends create`, `Friends scout`, `Friends make`, `Friends critic`, `Friends facts`, `Friends check` | The [Friends](security-and-privacy.md#friends-labs) creator: ideas, public numbers for a chart, scripts, the critic, the web fact check, the privacy check. Asked of that agent only; `scout` and `facts` need the web, so only `claude` works there |
 | `Scheduled action` | A [Mewla action](calendar.md#mewla-actions) that names no agent of its own |
 
 ```markdown
@@ -188,7 +188,8 @@ Mewla itself reads these rows of its table:
 ```
 
 Without a valid row, a judgment tries Brain's own agent, then the last agent
-that worked, then the others; a scheduled action runs on Brain's agent and
+that worked, then the others (a Friends step asks only Brain's own agent, and
+fails when it does); a scheduled action runs on Brain's agent and
 model.
 
 Brain launches a Worker like this:

@@ -18,10 +18,13 @@ type FinishedWork struct {
 	Title    string
 	ClosedAt time.Time
 	Card     string
-	Asked    []string
-	Context  string
-	Names    []string
-	Media    []string
+	// Story is how it went, as the Work's card told it along the way, each
+	// line with its time.
+	Story   []string
+	Asked   []string
+	Context string
+	Names   []string
+	Media   []string
 	// Voice is the person's latest messages to Brain, for the language a
 	// post is written in.
 	Voice []string
@@ -65,6 +68,11 @@ func (s *Service) finishedWork(item Work, closedAt time.Time) FinishedWork {
 		for _, asked := range shown.Asked {
 			if text := strings.TrimSpace(asked.Text); text != "" {
 				work.Asked = append(work.Asked, judgeClip(text, 600))
+			}
+		}
+		for _, step := range shown.SoFar {
+			if text := strings.TrimSpace(step.Text); text != "" {
+				work.Story = append(work.Story, step.At.Local().Format("01-02 15:04")+" "+judgeClip(text, 200))
 			}
 		}
 		if project := strings.TrimSpace(shown.Project); project != "" {

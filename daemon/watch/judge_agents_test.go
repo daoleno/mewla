@@ -258,3 +258,40 @@ func TestDefaultRoutingGuideCarriesAValidWatchJudgmentRow(t *testing.T) {
 		t.Fatalf("default row = %#v found=%v err=%v", route, found, err)
 	}
 }
+
+// A step that needs the web is Claude's or nobody's: an agent without it would
+// answer from memory and be believed (Friends' fact check, 12-22).
+func TestAWebRunIsNeverAnsweredByAnAgentWithoutTheWeb(t *testing.T) {
+	installed := map[string]string{"claude": claudeBroken, "codex": codexOK, "pi": piOK}
+	j := agentFixture(t, installed, "codex")
+	j.web = true
+	if out, _, err := j.runAgents(context.Background(), "s", "p", "{}"); err == nil || !strings.Contains(err.Error(), "claude: ") || !strings.Contains(err.Error(), "not signed in") || strings.Contains(err.Error(), "codex") {
+		t.Fatalf("out=%s err=%v", out, err)
+	}
+	none := agentFixture(t, map[string]string{"codex": codexOK, "pi": piOK}, "codex")
+	none.web = true
+	if out, _, err := none.runAgents(context.Background(), "s", "p", "{}"); err == nil || !strings.Contains(err.Error(), "needs the web") {
+		t.Fatalf("out=%s err=%v", out, err)
+	}
+	routed, _ := routedFixture(t, map[string]string{"claude": claudeOK, "codex": codexOK}, routingTable+"| Watch judgment | codex | default | low |\n")
+	routed.web = true
+	if out, _, err := routed.runAgents(context.Background(), "s", "p", "{}"); err == nil || !strings.Contains(err.Error(), "routing.md names codex") {
+		t.Fatalf("out=%s err=%v", out, err)
+	}
+}
+
+func TestAStrictRunFailsRatherThanAskAnotherAgent(t *testing.T) {
+	j := agentFixture(t, map[string]string{"claude": claudeBroken, "codex": codexOK}, "claude")
+	j.strict = true
+	if out, _, err := j.runAgents(context.Background(), "s", "p", "{}"); err == nil || !strings.Contains(err.Error(), "not signed in") {
+		t.Fatalf("out=%s err=%v", out, err)
+	}
+}
+
+func TestClaudeReportsItsWebSearches(t *testing.T) {
+	searched := `echo '{"is_error":false,"structured_output":{"from":"claude"},"modelUsage":{"claude-sonnet-5-6":{"webSearchRequests":3},"claude-haiku-5-5":{"webSearchRequests":1}}}'`
+	j := agentFixture(t, map[string]string{"claude": searched}, "claude")
+	if _, usage, err := j.runAgents(context.Background(), "s", "p", "{}"); err != nil || usage.WebSearches != 4 {
+		t.Fatalf("usage=%#v err=%v", usage, err)
+	}
+}

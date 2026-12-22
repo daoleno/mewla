@@ -115,7 +115,7 @@ func (f *autoFixture) onePiece(text string) {
 	f.model.mu.Lock()
 	defer f.model.mu.Unlock()
 	f.model.pieces = func(string) string {
-		encoded, _ := json.Marshal(map[string]any{"pieces": []map[string]any{{"idea": 1, "format": "observation", "series": "", "text": text, "svg": ""}}})
+		encoded, _ := json.Marshal(map[string]any{"pieces": []map[string]any{{"idea": 1, "format": "text", "series": "", "text": text}}})
 		return string(encoded)
 	}
 	f.model.critic = func(string, []string) string {
@@ -202,7 +202,7 @@ func TestPiecesWaitingWhenAutoPostIsTurnedOffBecomeDrafts(t *testing.T) {
 	f.advance(10 * time.Minute)
 	f.pass(t)
 	list := drafts(t, f)
-	if len(f.myPosts(t)) != 1 || len(list) != 1 || !strings.Contains(list[0].Text, "canal") || list[0].Source != "Made on its own: observation" {
+	if len(f.myPosts(t)) != 1 || len(list) != 1 || !strings.Contains(list[0].Text, "canal") || list[0].Source != "Made on its own: text" {
 		t.Fatalf("posts %d drafts %+v", len(f.myPosts(t)), list)
 	}
 }
@@ -369,17 +369,19 @@ func TestTheStudioHearsThePersonsLanguageAndTheMakerOnlyItsName(t *testing.T) {
 	f := newAutoFixture(t, true)
 	f.works = append(f.works, friends.FinishedWork{ID: "w", Title: "Poem", ClosedAt: f.clock.Add(-time.Hour), Voice: []string{"帮我写一首诗"}})
 	f.model.ideas = func(string) string {
-		return `{"language":"Chinese","ideas":[{"format":"poem","series":"","idea":"A poem about tide tables","why":"calm"}]}`
+		return `{"language":"Chinese","ideas":[{"format":"text","series":"","idea":"A poem about tide tables","why":"calm"}]}`
 	}
 	f.pass(t)
 	if !strings.Contains(f.model.ideaPrompts[0], "帮我写一首诗") {
 		t.Fatalf("the ideas did not hear the person:\n%s", f.model.ideaPrompts[0])
 	}
-	// The maker, which may search the web, is told the language, never
+	// The maker, whose scenes leave this computer, is told the language, never
 	// shown what the person wrote.
 	if make := f.model.makePrompts[0]; strings.Contains(make, "帮我写一首诗") || !strings.Contains(make, "language: Chinese") {
 		t.Fatalf("make prompt:\n%s", make)
 	}
+	*f.clock = time.Date(2026, 12, 5, 23, 30, 0, 0, time.UTC) // a scout's night
+	f.pass(t)
 	if strings.Contains(f.model.scoutPrompts[0], "帮我写一首诗") {
 		t.Fatal("the scout saw the person's words")
 	}

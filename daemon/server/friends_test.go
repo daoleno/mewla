@@ -125,12 +125,12 @@ func TestFriendsThroughThePairedPhone(t *testing.T) {
 
 	// An auto post the person deletes from the phone is marked in the log.
 	answers := map[string]string{
-		"Write your creator file":        `{"identity":"## Beat\nbirds standing still"}`,
-		"Have ideas for your next piece": `{"ideas":[{"format":"drawing","series":"","idea":"a heron on one leg","why":"calm"}]}`,
-		"Make each idea below":           `{"pieces":[{"idea":1,"format":"observation","series":"","text":"A heron can stand on one leg for an hour. I timed one. The fish gave up first.","svg":""}]}`,
-		"You are a hard, fair editor":    `{"pieces":[{"piece":1,"stop":9,"good":8,"repeats":false,"critique":"good"}]}`,
-		"You check one post":             `{"clean":true,"reason":"generic"}`,
-		"You check the facts":            `{"claims":[{"claim":"a heron can stand on one leg for an hour","where":"text","verdict":"confirmed","source":"a bird guide","correction":""}],"text":"","stands":true}`,
+		"Write your creator file":     `{"identity":"## Beat\nbirds standing still"}`,
+		"ideas for your next post":    `{"ideas":[{"format":"text","series":"","idea":"a heron on one leg","why":"calm"}]}`,
+		"Turn each idea below":        `{"pieces":[{"idea":1,"format":"text","series":"","text":"A heron can stand on one leg for an hour. I timed one. The fish gave up first."}]}`,
+		"You are a hard, fair editor": `{"pieces":[{"piece":1,"stop":9,"good":8,"repeats":false,"claims":["a heron can stand on one leg for an hour"],"critique":"good"}]}`,
+		"You check one post":          `{"clean":true,"reason":"generic"}`,
+		"You check the facts":         `{"claims":[{"claim":"a heron can stand on one leg for an hour","where":"text","verdict":"confirmed","source":"a bird guide","correction":""}],"text":"","stands":true}`,
 	}
 	auto := &friends.Auto{Local: local, Quiet: func(time.Time) bool { return true },
 		Ask: func(_ context.Context, system, _, _ string, _ []string) (json.RawMessage, error) {
