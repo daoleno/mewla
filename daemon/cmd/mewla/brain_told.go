@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentevents/claude"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/classifier"
@@ -137,7 +138,12 @@ func logUnstatedReply(provider string) {
 // the hooks out; a process that cannot be read, or one with settings that are
 // not Mewla's (those keep our hooks out), is left alone.
 func hostLacksHook(host *classifier.Worker) bool {
-	return host != nil && work.InferWorkerProvider(host.Command) == work.WorkerProviderClaude && argsLackHook(workerProcessArgs(host))
+	if host == nil || work.InferWorkerProvider(host.Command) != work.WorkerProviderClaude {
+		return false
+	}
+	args := workerProcessArgs(host)
+	eventsLogger.Debug("looked for the turn hooks of Brain's Claude", applog.Session(host.ID), slog.Int("pid", host.ProcessID), slog.Bool("read", args != ""), slog.Bool("lacks", argsLackHook(args)))
+	return argsLackHook(args)
 }
 
 // argsLackHook reads the process's arguments. Of several --settings Claude

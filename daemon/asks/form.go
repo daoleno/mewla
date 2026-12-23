@@ -36,7 +36,7 @@ const maxChoices = 4
 
 // SendBack is the one line a reply that states neither gets back.
 const SendBack = "Mewla: your reply is delivered. It does not end by saying what you need from the person. " +
-	"Without repeating it, write only that: a ```" + Language + " block for each thing it asks of them (one matter per block), or " + Nothing + "."
+	"Without repeating it, write only that: a ```" + Language + " block for each thing it asks of them (one matter per block; its form is in AGENTS.md, \"What you need from the person\"), or " + Nothing + "."
 
 // CodexLine goes to a Codex Brain beside every message. With the guidance alone
 // Codex closed about one reply in four with Nothing while its prose left
