@@ -1,6 +1,8 @@
 // The Mac and Android downloads for a visitor in mainland China, where GitHub's release files crawl or reset: the first mirror in
 // /get/mirrors.txt, when there is one (install.sh reads the same list). The file is the same, and the Mac or phone
 // checks its signature when it installs. No mirror, or anyone else: GitHub.
+// The App Store has no Mewla in mainland China (every link to it opens the store's front page there), so an iPhone link
+// goes to TestFlight instead.
 (() => {
   const GITHUB = "https://github.com/daoleno/mewla/releases/latest/download/";
   const MAINLAND = ["Asia/Shanghai", "Asia/Chongqing", "Asia/Chungking", "Asia/Harbin", "Asia/Urumqi", "Asia/Kashgar", "PRC"];
@@ -12,6 +14,12 @@
     return;
   }
   if (!MAINLAND.includes(zone)) return;
+
+  for (const link of document.querySelectorAll('a[href^="https://apps.apple.com/"]')) {
+    link.href = "https://testflight.apple.com/join/mG4MkEp3";
+    link.lastChild.textContent = link.lastChild.textContent.replace("App Store", "TestFlight");
+  }
+  for (const line of document.querySelectorAll(".no-store")) line.hidden = true;
 
   const firstMirror = (text) => {
     for (const raw of text.split("\n")) {
