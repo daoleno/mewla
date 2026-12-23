@@ -2,7 +2,10 @@
 
 package screen
 
-import "strings"
+import (
+	"strings"
+	"sync/atomic"
+)
 
 // terminals are the terminal apps by bundle id (Warp's channels each have
 // their own, all starting the same).
@@ -20,17 +23,20 @@ func isTerminal(bundleID string) bool {
 	return terminals[bundleID] || strings.HasPrefix(bundleID, "dev.warp.Warp")
 }
 
-// terminalInFront is one question to the system for the app in front; what
-// app that is is read once per process.
+// lastFront is whether the last app known to be in front was a terminal.
+var lastFront atomic.Bool
+
+// terminalInFront is one question to the system for the app in front (what
+// app that is is read once per process). Now and then, as apps switch or the
+// Mac is busy, it has no answer: the last one stands.
 var terminalInFront = func() bool {
 	if !loadApps() {
 		return false
 	}
-	front := false
 	withPool(func() {
 		if pid := frontPID(); pid != 0 {
-			front = isTerminal(appBundle(pid).id)
+			lastFront.Store(isTerminal(appBundle(pid).id))
 		}
 	})
-	return front
+	return lastFront.Load()
 }

@@ -23,8 +23,9 @@ const state = () => remote(`({ v: t.value, log: log.splice(0) })`);
 const reset = (v = "") => remote(`(t.value=${JSON.stringify(v)}, log.length=0, 1)`);
 
 const phone = kind === "phone";
-// Headless Chrome miscounts an emulated tap's click by the frame's own offset when the frame has its own process.
-const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", args: phone ? ["--disable-features=IsolateSandboxedIframes"] : [] });
+// With a process of its own, the viewer's frame can miss the platform set below, and headless Chrome miscounts an
+// emulated tap's click by the frame's offset.
+const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", args: ["--disable-features=IsolateSandboxedIframes"] });
 const context = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36" } : { viewport: { width: 1280, height: 800 } });
 const base = "http://127.0.0.1:9971";
 await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });

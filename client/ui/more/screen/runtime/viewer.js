@@ -135,6 +135,7 @@ export function mountScreenViewer(container, post) {
   function sendPointer(x, y, mask) {
     const px = Math.max(0, Math.min(fbW - 1, Math.round(x)));
     const py = Math.max(0, Math.min(fbH - 1, Math.round(y)));
+    if (mask) keys.settle(); // a click is with the modifiers held
     if (video) video.sendPointer(px, py, mask);
   }
 
@@ -273,6 +274,7 @@ export function mountScreenViewer(container, post) {
         case "wheel": wheel(a.x, a.y, a.dx, a.dy); break;
         case "scroll":
           flushMove();
+          keys.settle();
           if (video) video.scroll(Math.round(a.x), Math.round(a.y), a.dx, a.dy);
           markInput();
           break;

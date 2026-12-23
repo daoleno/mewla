@@ -33,7 +33,7 @@ describe("the shortcut key", () => {
     for (const ch of "cxvaz") {
       const code = `Key${ch.toUpperCase()}`;
       expect(chord(keyboard("pc", "other"), "ControlLeft", ch, code)).toBe(`+Ctrl +${ch} -${ch} -Ctrl`);
-      expect(chord(keyboard("pc", "mac"), "ControlLeft", ch, code)).toBe(`+Ctrl -Ctrl +Cmd +${ch} -${ch} -Cmd +Ctrl -Ctrl`);
+      expect(chord(keyboard("pc", "mac"), "ControlLeft", ch, code)).toBe(`+Cmd +${ch} -${ch} -Cmd`);
     }
     expect(chord(keyboard("pc", "mac"), "ControlLeft", "e", "KeyE")).toBe("+Ctrl +e -e -Ctrl");
   });
@@ -46,16 +46,41 @@ describe("the shortcut key", () => {
     k.take();
     k.keys.key(sym("C"), "KeyC", true);
     k.keys.key(sym("C"), "KeyC", false);
-    expect(k.take()).toBe("-Shift -Ctrl +Cmd +c -c -Cmd +Ctrl +Shift");
+    expect(k.take()).toBe("-Shift +Cmd +c -c -Cmd");
     k.keys.release();
-    k.take();
+    expect(k.take()).toBe("");
     const v = { key: "v", code: "KeyV", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false };
     expect(k.keys.pastes(v)).toBe(false);
     expect(k.keys.pastes({ ...v, key: "V", shiftKey: true })).toBe(true);
     expect(k.keys.pastes({ ...v, key: "Insert", code: "Insert", ctrlKey: false, shiftKey: true })).toBe(true);
     k.keys.terminal = false;
     expect(k.keys.pastes(v)).toBe(true);
-    expect(chord(k, "ControlLeft", "c", "KeyC")).toBe("+Ctrl -Ctrl +Cmd +c -c -Cmd +Ctrl -Ctrl");
+    expect(chord(k, "ControlLeft", "c", "KeyC")).toBe("+Cmd +c -c -Cmd");
+  });
+  test("a PC's Control is never tapped by itself on a Mac (2026-12-23: Ctrl+A, Ctrl+C opened its Dictation question)", () => {
+    const k = keyboard("pc", "mac");
+    k.keys.key(KEYSYM.Control, "ControlLeft", true);
+    for (const ch of "ac") {
+      k.keys.key(sym(ch), `Key${ch.toUpperCase()}`, true);
+      k.keys.key(sym(ch), `Key${ch.toUpperCase()}`, false);
+    }
+    k.keys.key(KEYSYM.Control, "ControlLeft", false);
+    expect(k.take()).toBe("+Cmd +a -a -Cmd +Cmd +c -c -Cmd");
+    // With another key, or a click, it is Control.
+    k.keys.key(KEYSYM.Control, "ControlLeft", true);
+    expect(k.take()).toBe("");
+    k.keys.settle();
+    expect(k.take()).toBe("+Ctrl");
+    k.keys.key(KEYSYM.Control, "ControlLeft", false);
+    expect(k.take()).toBe("-Ctrl");
+  });
+  test("Control+Shift+Z keeps its Shift down (redo on a Mac)", () => {
+    const k = keyboard("pc", "mac");
+    k.keys.key(KEYSYM.Control, "ControlLeft", true);
+    k.keys.key(KEYSYM.Shift, "ShiftLeft", true);
+    k.keys.key(sym("Z"), "KeyZ", true);
+    k.keys.release();
+    expect(k.take()).toBe("+Shift +Cmd +Z -Z -Cmd -Shift");
   });
   test("a Mac's terminal changes nothing for an Apple keyboard, nor for another computer", () => {
     const mac = keyboard("apple", "mac");
@@ -138,12 +163,14 @@ describe("keys that stay right", () => {
     k.keys.key(0, "Fn", false);
     expect(k.take()).toBe("");
   });
-  test("text is typed with no modifier down, and the held ones come back", () => {
+  test("text is typed with no modifier down, and the held ones come back with the next key", () => {
     const k = keyboard("pc", "other");
     k.keys.key(KEYSYM.Control, "ControlLeft", true);
     k.take();
-    k.keys.bare(() => k.keys.key(sym("x"), "KeyX", true));
-    expect(k.take()).toBe("-Ctrl +x +Ctrl");
+    k.keys.bare(() => {});
+    expect(k.take()).toBe("-Ctrl");
+    k.keys.key(sym("x"), "KeyX", true);
+    expect(k.take()).toBe("+Ctrl +x");
   });
 });
 

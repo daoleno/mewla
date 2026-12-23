@@ -8,6 +8,8 @@
 //   program), and Control+Shift+C and V copy and paste, as in a terminal on Linux.
 // - Option composes characters on an Apple keyboard: what it composed is typed, and it is Alt with every other key.
 // - A modifier held since before the picture had the keys is sent around the key it is held for.
+// - A modifier that a shortcut turns into another one never goes down and up by itself on the computer: a Mac takes
+//   two such taps of Control for its Dictation shortcut and asks to turn it on, in the middle of a copy (2026-12-23).
 //
 // No browser in it: keysyms in, keysyms out.
 
@@ -68,8 +70,8 @@ export class RemoteKeys {
   mac = false;
   /** That Mac has a terminal in front (the computer says so as it changes). */
   terminal = false;
-  /** The modifier keys down on this keyboard, and what each was sent as (null: Option, not sent yet). */
-  private held = new Map<string, number | null>();
+  /** The modifier keys down on this keyboard: what each is on the computer, and whether it is down there too. */
+  private held = new Map<string, { keysym: number; sent: boolean }>();
   /** Every other key down: what it was sent as (null: already let go). */
   private down = new Map<string, number | null>();
   /** Modifiers sent for a key because their own press was never seen, by that key. */
@@ -100,32 +102,44 @@ export class RemoteKeys {
     for (const code of [...this.held.keys()]) this.modifier(0, code, false);
   }
 
-  /** Runs `action` with no modifier down on the computer, then puts back the ones still held. */
+  /** Runs `action` with no modifier down on the computer. The ones still held go down again with what needs them. */
   bare(action: () => void): void {
-    const sent = [...this.held.values()].filter((keysym): keysym is number => keysym !== null);
-    for (const keysym of [...sent].reverse()) this.send(keysym, false);
+    this.lower();
     action();
-    for (const keysym of sent) this.send(keysym, true);
+  }
+
+  /** What comes next (a key, a click, a scroll) is with the modifiers held here. */
+  settle(which: (code: string) => boolean = () => true): void {
+    for (const [code, modifier] of this.held) {
+      if (modifier.sent || !which(code)) continue;
+      modifier.sent = true;
+      this.send(modifier.keysym, true);
+    }
+  }
+
+  private lower(which: (code: string) => boolean = () => true): void {
+    for (const [code, modifier] of [...this.held].reverse()) {
+      if (!modifier.sent || !which(code)) continue;
+      modifier.sent = false;
+      this.send(modifier.keysym, false);
+    }
   }
 
   private modifier(keysym: number, code: string, down: boolean): void {
     if (!down) {
-      const sent = this.held.get(code);
+      const modifier = this.held.get(code);
       this.held.delete(code);
-      if (sent) this.send(sent, false);
+      if (modifier?.sent) this.send(modifier.keysym, false);
       return;
     }
     if (this.held.has(code)) return;
-    if (this.apple && isAlt(code)) {
-      this.held.set(code, null);
-      return;
-    }
-    const sent = this.meaning(keysym, code);
-    this.held.set(code, sent);
-    this.send(sent, true);
+    this.held.set(code, { keysym: this.meaning(keysym, code), sent: false });
+    // Option may compose a character, and a PC's Control may be Command: that shows with the key.
+    if (this.apple ? !isAlt(code) : !(this.mac && isControl(code))) this.settle((other) => other === code);
   }
 
   private meaning(keysym: number, code: string): number {
+    if (this.apple && isAlt(code)) return KEYSYM.Alt;
     if (isMeta(code)) {
       if (this.apple && !this.mac) return KEYSYM.Control;
       return code === "MetaRight" ? KEYSYM.CommandRight : KEYSYM.Command;
@@ -170,12 +184,12 @@ export class RemoteKeys {
     if (this.apple && this.has(isAlt)) {
       if (ch !== null && !chord && (this.mac || ch <= "~")) return this.typed(sym, code);
       if (ch !== null && !chord) sym = plainKey(code)?.charCodeAt(0) ?? sym;
-      this.sendOption();
     }
     if (!this.apple && this.mac && ch !== null && EDITS.includes(ch.toLowerCase()) && this.has(isControl) && !this.has(isAlt) && !this.has(isMeta)) {
       if (!this.terminal) return this.asCommand(sym, code, this.has(isShift));
       if (this.has(isShift) && ch.toLowerCase() === "c") return this.asCommand("c".charCodeAt(0), code, false);
     }
+    this.settle();
     this.down.set(code, sym);
     this.send(sym, true);
   }
@@ -190,15 +204,6 @@ export class RemoteKeys {
     for (const stand of [...borrowed].reverse()) this.modifier(0, stand, false);
   }
 
-  private sendOption(): void {
-    for (const [code, sent] of this.held) {
-      if (!isAlt(code) || sent !== null) continue;
-      this.held.set(code, KEYSYM.Alt);
-      this.send(KEYSYM.Alt, true);
-      return; // one is enough
-    }
-  }
-
   /** A character Option composed: typed as it is, with no Option around it. */
   private typed(keysym: number, code: string): void {
     this.down.set(code, null);
@@ -211,14 +216,12 @@ export class RemoteKeys {
   /** Control+C and the like, for a Mac: Command stands in for Control around the key. */
   private asCommand(keysym: number, code: string, shift: boolean): void {
     this.down.set(code, null);
-    this.bare(() => {
-      if (shift) this.send(KEYSYM.Shift, true);
-      this.send(KEYSYM.Command, true);
-      this.send(keysym, true);
-      this.send(keysym, false);
-      this.send(KEYSYM.Command, false);
-      if (shift) this.send(KEYSYM.Shift, false);
-    });
+    this.lower((held) => !(shift && isShift(held)));
+    if (shift) this.settle(isShift);
+    this.send(KEYSYM.Command, true);
+    this.send(keysym, true);
+    this.send(keysym, false);
+    this.send(KEYSYM.Command, false);
   }
 }
 
