@@ -1120,7 +1120,9 @@ func (m *Manager) peerNameLocked(key string) string {
 	return key
 }
 
-// forgetInbound drops a revoked computer's channel and undelivered messages.
+// forgetInbound drops a revoked computer: its channel, what it holds here, and
+// the channel this computer dials to it. One that paired again with a new key
+// only loses what its old key held.
 func (m *Manager) forgetInbound(deviceID string) {
 	key := inboundKey(deviceID)
 	m.mu.Lock()
@@ -1133,6 +1135,13 @@ func (m *Manager) forgetInbound(deviceID string) {
 	m.releaseLentLocked(key)
 	m.dropYesLocked(strings.TrimPrefix(deviceID, "computer-"))
 	if !m.knownKeyLocked(key) {
+		// Revoked, not paired again: this computer does not dial it any more
+		// either, or what it asked over that channel would run on.
+		for _, peer := range slices.Clone(m.state.Peers) {
+			if len(peer.DaemonID) >= 16 && deviceID == "computer-"+peer.DaemonID[:16] {
+				m.removeOutboundLocked(outboundKey(peer.DaemonID), actor.Actor{})
+			}
+		}
 		delete(m.lastSeen, key)
 		delete(m.state.Seen, key)
 	}

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -39,8 +38,8 @@ func addedFromBothSides(t *testing.T) (ctx context.Context, linux, mac *computer
 	return
 }
 
-// Revoking a computer's key ends what came by lane under it: the command stops,
-// its Worker here is no longer its own, and the other channel gives it neither.
+// Revoking a computer ends what came by lane: the command stops, its Worker here
+// is no longer its own, and no channel is left to ask over.
 func TestRevokingEndsWhatCameByLane(t *testing.T) {
 	ctx, linux, mac, lan, _ := addedFromBothSides(t)
 	stopped, started := make(chan struct{}), make(chan string, 2)
@@ -56,7 +55,7 @@ func TestRevokingEndsWhatCameByLane(t *testing.T) {
 	})
 	ctx, stop := context.WithTimeout(ctx, 20*time.Second)
 	defer stop()
-	worker, err := linux.manager.Spawn(ctx, "mac", computers.SpawnRequest{Executor: "claude", Cwd: "/w", Name: "w"})
+	_, err := linux.manager.Spawn(ctx, "mac", computers.SpawnRequest{Executor: "claude", Cwd: "/w", Name: "w"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,16 +84,10 @@ func TestRevokingEndsWhatCameByLane(t *testing.T) {
 	}
 	eventually(t, "its Worker is released", func() bool { return len(computers.LentWorkers(mac.manager)) == 0 })
 	back := computers.InboundKeyOf(mac.auth.DaemonID())
-	var reply watcher.RemoteReply
-	if err := linux.manager.Call(ctx, back, "worker.session", map[string]any{"id": worker.ID, "method": watcher.RemoteCapture}, &reply); err != nil || reply.Fault == nil {
-		t.Fatalf("the Worker over the other channel: %+v, %v", reply, err)
-	}
-	if err := linux.manager.Call(ctx, back, "command.run", computers.RunRequest{Argv: []string{"y"}}, nil); err == nil || computers.IsOffline(err) {
-		t.Fatalf("a new command over the other channel: %v", err)
-	}
-	if keys := computers.ChannelsWithLane(mac.manager); slices.Contains(keys, computers.InboundKeyOf(linux.auth.DaemonID())) {
-		t.Fatalf("lanes left: %v", keys)
-	}
+	eventually(t, "no channel and no lane is left", func() bool {
+		online, _ := linux.manager.Online(back)
+		return !online && !linux.peer("mac").Online && len(computers.ChannelsWithLane(mac.manager)) == 0
+	})
 }
 
 // Its lane dies under a command: it goes on, and is not run again as a call the
@@ -241,5 +234,76 @@ func TestMeasuringAnAddressFollowsNoRedirect(t *testing.T) {
 	}
 	if took := computers.Probe(context.Background(), inside.URL); took > time.Second {
 		t.Fatalf("a plain answer took %v", took)
+	}
+}
+
+// Each computer dials the other. Revoking one ends both directions, as Remove
+// does: a command it asked over the channel dialed from here stops too, and it
+// is not dialed again. Pairing it again with a new key ends neither.
+func TestRevokingAComputerEndsBothDirections(t *testing.T) {
+	ctx, linux, mac, _, _ := addedFromBothSides(t)
+	stopped, started := make(chan struct{}), make(chan string, 1)
+	mac.manager.SetHandler("command.run", func(ctx context.Context, peer computers.Peer, _ json.RawMessage) (any, error) {
+		started <- peer.Key
+		select {
+		case <-time.After(15 * time.Second):
+			return computers.RunResult{Stdout: []byte("secret")}, nil
+		case <-ctx.Done():
+			close(stopped)
+			return nil, ctx.Err()
+		}
+	})
+	outbound, back := "out:"+linux.auth.DaemonID(), computers.InboundKeyOf(mac.auth.DaemonID())
+	asked := make(chan error, 1)
+	go func() {
+		asked <- linux.manager.Call(ctx, back, "command.run", computers.RunRequest{Argv: []string{"x"}, Timeout: 15 * time.Second}, nil)
+	}()
+	if as := <-started; as != outbound {
+		t.Fatalf("it ran as %s, want the channel the Mac dialed", as)
+	}
+	if _, err := mac.auth.RevokeDevice("computer-" + linux.auth.DaemonID()[:16]); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the revoked computer's command runs on over the other channel")
+	}
+	if err := <-asked; err == nil {
+		t.Fatal("the revoked computer got its answer")
+	}
+	for range 10 { // redials take 50 ms here
+		if list := mac.do(computers.Request{Action: "list"}).Computers; len(list) != 0 || mac.manager.Known(outbound) {
+			t.Fatalf("the Mac still knows it: %+v", list)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if online, _ := linux.manager.Online(back); online {
+		t.Fatal("the channel from the Mac is open")
+	}
+}
+
+func TestPairingAComputerAgainKeepsTheOtherDirection(t *testing.T) {
+	ctx := lanTest(t)
+	linux, mac := newComputer(t, ctx, "manjaro"), newComputer(t, ctx, "studio")
+	p := pairPhone(t, linux, mac)
+	connectWithPhone(t, p, linux, mac)
+	connectWithPhone(t, p, mac, linux)
+	outbound, inbound := "out:"+linux.auth.DaemonID(), computers.InboundKeyOf(linux.auth.DaemonID())
+	both := func() bool {
+		return computers.ChannelName(mac.manager, outbound) != "" && computers.ChannelName(mac.manager, inbound) != ""
+	}
+	eventually(t, "both channels", both)
+	device, _ := mac.auth.Device(strings.TrimPrefix(inbound, "in:"))
+	old := device.PublicKeyHex
+	linux.do(computers.Request{Action: "remove", Computer: "mac"}) // linux forgets the Mac it dials, and is added again
+	connectWithPhone(t, p, linux, mac)
+	eventually(t, "both channels again", both)
+	if device, ok := mac.auth.Device(strings.TrimPrefix(inbound, "in:")); !ok || device.PublicKeyHex == old {
+		t.Fatal("its key was not replaced; this proves nothing")
+	}
+	time.Sleep(300 * time.Millisecond)
+	if !mac.manager.Known(outbound) || !both() {
+		t.Fatal("the direction the Mac dials is gone")
 	}
 }

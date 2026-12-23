@@ -210,7 +210,8 @@ mewla devices list
 mewla devices revoke -id <device-id>
 ```
 
-Revoking removes the device's key and closes its connections. `mewla devices
+Revoking removes the device's key and closes its connections. Revoking one of
+your other computers also ends the link this computer opens to it. `mewla devices
 log` (or `-id <device-id>`) shows who asked to pair and from where, who was let
 in, and what each device did: when it connected, from where, and what it used.
 The log is kept after a revoke, in `device-audit.jsonl` in the state
