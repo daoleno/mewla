@@ -157,7 +157,6 @@ See [Screen](screen.md), [Agents in your browser](your-browser.md),
 | `mewla gc why <pid / path>` | What holds it, or "not Mewla's" |
 | `mewla gc keep <path> --until 7d --why "<reason>"` | Keep scratch past the Session (30 days at most) |
 | `mewla gc release <path / id>`, `mewla gc restore <id>` | Trash it now or end a keep; put a trashed item back |
-| `mewla repo-map scan <folder / URL>`, `mewla repo-map render <map folder>` | Map a repository; draw its page |
 
 `mewla heavy` is for VMs, emulators, Gradle/Xcode/release builds and full
 multi-service gates. Unit tests, typecheck and lint never take it. A heavy job
@@ -171,8 +170,7 @@ lists the running and waiting jobs. Give `-lock PATH` only for one device a job
 needs alone, such as a shared emulator lane: jobs naming the same path run one
 at a time. `-wait 0` refuses at once with exit code 75 when there is no room.
 
-See [Usage and resources](usage-and-resources.md#resources),
-[Repo map](repo-map.md).
+See [Usage and resources](usage-and-resources.md#resources).
 
 ## Mail
 

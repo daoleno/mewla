@@ -25,7 +25,6 @@ Find the page for what you want to do. New here? Start with [Get started](get-st
 - [Your other computers](computers.md): Workers on your other machines.
 - [Agents outside Mewla](outside-agents.md): hand work to Brain from a terminal agent.
 - [Watch](watch.md): problems in your projects that need you.
-- [Repo map](repo-map.md): one page that explains a repository.
 
 ## Configure it
 
