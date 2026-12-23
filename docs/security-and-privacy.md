@@ -376,7 +376,7 @@ address, name and public key. Friends alone does not turn on remote access.
   Transparency logs, so the hostname is not a secret. It is random words
   unless you pick a name (`mewla login -name`).
 
-`mewla logout -delete-account` deletes the account and its computers, and so does **Delete Mewla account** in the app (tap the cat, then the computer's name). See the [privacy policy](https://mewla.ai/privacy/).
+`mewla logout -delete-account` deletes the account and its computers, and so does **Delete Mewla account** in the app (tap the cat, the computer, then **Name, address and rules**). See the [privacy policy](https://mewla.ai/privacy/).
 
 ## Comics (Labs)
 
