@@ -25,7 +25,7 @@
 #   phone.sh install     incremental debug build + install of the Dev app (a Kotlin or manifest change)
 #   phone.sh save        save the current state as the snapshot `ready` (after: install, dev-link + tap Load, pair + tap Pair, Open Brain)
 #   phone.sh status      what is running
-#   phone.sh down        stop the emulator (releases the lock), the daemon and the dev server
+#   phone.sh down        stop the emulator (releases the lock), the daemon and the dev server; only by who started it
 #   phone.sh type TEXT   tap the composer and type
 #   phone.sh flow [NAME..|all]   reset, then run flows/NAME.sh (a journey as a file); prints PASS or FAIL and the seconds
 #   phone.sh corpus OUT [NAME..]  the terminal render corpus (scripts/terminal-corpus) replayed into the Dev app's TerminalView, one PNG per
@@ -66,6 +66,28 @@ die() { log "phone.sh: $*"; exit 1; }
 alive() { [[ -f "$1" ]] && kill -0 "$(cat "$1")" 2>/dev/null; }
 mewla() { env -i HOME="$lane/home" PATH="$PATH" "$lane/mewla" "$@"; }
 
+# ---- whose emulator it is ------------------------------------------------------------------------------------
+# One lane phone, several Workers (12-23: a second Worker's `up` joined a phone in use, and its `down` stopped it). The
+# emulator carries who started it in its environment; everyone else is refused, by every verb that acts on it, `up` and
+# `down` included. A person at a shell is an owner of their own ("a person"); LANE_FORCE=1 takes the phone anyway.
+me="${MEWLA_WORKER_ID:-a person}"
+owner_of() {
+  local env o
+  env=$(tr '\0' '\n' < "/proc/$1/environ" 2>/dev/null || true)
+  o=$(sed -n 's/^LANE_OWNER=//p' <<< "$env")
+  [[ -n "$o" ]] || o=$(sed -n 's/^MEWLA_WORKER_ID=//p' <<< "$env") # started by a phone.sh from before this one
+  echo "${o:-a person}"
+}
+lane_emulators() { if alive "$lane/emulator.pid"; then cat "$lane/emulator.pid"; fi; pgrep -f "emulator/emulator -avd $avd " 2>/dev/null || true; }
+only_mine() {
+  [[ -z "$external" && -z "${LANE_FORCE:-}" ]] || return 0
+  local p o
+  for p in $(lane_emulators); do
+    o=$(owner_of "$p")
+    [[ "$o" == "$me" ]] || die "the lane phone is in use by $o: it is theirs to stop. Wait for it, or LANE_FORCE=1 when it is really left over"
+  done
+}
+
 # ---- the emulator -------------------------------------------------------------------------------------------
 boot_done() { [[ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; }
 
@@ -74,7 +96,7 @@ emu_up() {
   [[ -x "$emulator" ]] || die "no emulator at $emulator (ANDROID_HOME)"
   avail=$(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo)
   ((avail >= ${LANE_MIN_GIB:-8})) || die "only ${avail} GiB of memory available (want ${LANE_MIN_GIB:-8}+): not starting the lane emulator"
-  (flock -n 8) 8> "$lock" || die "another lane emulator is running (one at a time; phone.sh down stops it)"
+  (flock -n 8) 8> "$lock" || die "another lane emulator is running (one at a time)"
   local mode=(-no-snapshot-load)
   [[ -d "$HOME/.android/avd/$avd.avd/snapshots/$snapshot" && -z "${COLD:-}" ]] && mode=(-snapshot "$snapshot")
   log "booting $avd (${mode[*]}), lane lock $lock"
@@ -82,7 +104,7 @@ emu_up() {
   # lock is free. The daemon and the dev server are started elsewhere, never with this lock's descriptor.
   : > "$lane/emulator.log"
   # setsid may fork: the shell that execs flock writes its own pid, which stays the pid of the process holding the lock.
-  setsid -f sh -c 'echo $$ > "$0"; exec "$@"' "$lane/emulator.pid" \
+  LANE_OWNER="$me" setsid -f sh -c 'echo $$ > "$0"; exec "$@"' "$lane/emulator.pid" \
     flock -n "$lock" \
     timeout --signal=TERM $(( ${LANE_MAX_MIN:-30} * 60 )) \
     "$emulator" -avd "$avd" -port "$console_port" -no-window -no-audio -no-boot-anim -no-metrics \
@@ -453,6 +475,7 @@ type_text() {
 
 verb() {
   local v="$1"; shift
+  case "$v" in status|daemon-build) ;; *) only_mine ;; esac
   if [[ -n "$external" ]]; then
     case "$v" in reset|wait-connected|shot|tap|tap-scroll|scroll|shows|dump|type|flow|share-file|share-text|open-with) ;; *) die "$v is not available with PHONE_EXTERNAL (the device, app and daemon are not this script's)" ;; esac
   fi
@@ -511,7 +534,7 @@ verb() {
     daemon-down) daemon_down ;;
     pair-link) pair_link_for "${1:-127.0.0.1}" ;;
     status)
-      alive "$lane/emulator.pid" && echo "emulator: up (pid $(cat "$lane/emulator.pid"), $serial)" || echo "emulator: down"
+      alive "$lane/emulator.pid" && echo "emulator: up (pid $(cat "$lane/emulator.pid"), $serial), started by $(owner_of "$(cat "$lane/emulator.pid")")" || echo "emulator: down"
       alive "$lane/daemon.pid" && echo "daemon: up (127.0.0.1:$daemon_port)" || echo "daemon: down"
       alive "$lane/dev.pid" && echo "dev server: up (:$dev_port)" || echo "dev server: down"
       [[ -d "$HOME/.android/avd/$avd.avd/snapshots/$snapshot" ]] && echo "snapshot $snapshot: present" || echo "snapshot $snapshot: missing (phone.sh setup)"

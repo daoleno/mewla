@@ -67,7 +67,7 @@ alters what one of them shows (`scripts/shots/manifest.py scenes` writes the new
 
 **Lane 2, the warm phone, `client/scripts/phone.sh`.** One AVD, `mewla-lane`, with the Dev app paired to an isolated
 test daemon of its own and saved as a snapshot; never create another AVD and never use the live daemon or the port of
-the owner's dev server (8790). It has its own lock (`~/.mewla/lane/emulator.lock`: one lane emulator at a time) and does
+the owner's dev server (8790). It has its own lock (`~/.mewla/lane/emulator.lock`: one lane emulator at a time; only who started it may use or stop it) and does
 not go through `mewla heavy`; `up` refuses with one line when less than 8 GiB of memory is available or a lane emulator already
 runs, and `down` (or the 30-minute cap) stops it. Only the Gradle build of `phone.sh install` goes through `mewla heavy run`.
 `client/scripts/phone.sh -h` lists the verbs: `reset` (the app stopped and started again, Brain open and connected: 6–10 s), `restore` (the phone back to the snapshot: 11–14 s, but about 1 in 20 takes 50–150 s waiting for the app to show Brain after the restore, cause not found, so `reset` is the default), `shot`, `tap`,
