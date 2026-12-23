@@ -97,6 +97,12 @@ class Plan(unittest.TestCase):
         unsent = self.decide([ON_SALE, version("0.5.0", "READY_FOR_REVIEW", "50099")])
         self.assertEqual("send", unsent["action"])
 
+    def test_a_held_draft_takes_the_newer_release_not_the_one_it_carries(self):
+        held = [ON_SALE, version("0.5.0", "PREPARE_FOR_SUBMISSION", "50399")]
+        decided = self.decide(held, [build("50499", "0.5.0"), *BUILDS])
+        self.assertEqual(("submit", "50499", "v0.5.0"),
+                         (decided["action"], decided["build"]["build_number"], decided["current"]["id"]))
+
 
 class WhatsNew(unittest.TestCase):
     def notes(self, directory, name, highlights=(), fixes=()):
