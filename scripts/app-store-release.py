@@ -79,6 +79,8 @@ FALLBACK_NOTES = "Bug fixes and improvements."
 REVIEW_WORKFLOW = "ios-testflight-review.yml"
 APP_STORE_STEP = "Send the newest stable release to the App Store"
 HOLD_VARIABLE = "MEWLA_APP_STORE_HOLD"
+# The reviewer's demo video. Apple carries a version's texts and pictures over to the next one, not this.
+REVIEW_VIDEO = pathlib.Path(__file__).resolve().with_name("app-store") / "mewla-review-demo.mp4"
 STORE_URL = "https://appstoreconnect.apple.com/apps/{app}/distribution/reviewsubmissions"
 
 
@@ -265,6 +267,28 @@ def optional(client: Any, path: str) -> Any:
         raise
 
 
+def attach_video(client: Any, version_id: str, video: pathlib.Path) -> None:
+    """Give the version's review details the demo video, when they have none that arrived."""
+    detail = optional(client, f"/appStoreVersions/{version_id}/appStoreReviewDetail")
+    if not detail or not video.is_file():
+        return
+    attached = client.api_request("GET", f"/appStoreReviewDetails/{detail['id']}/appStoreReviewAttachments").get("data", [])
+    state = lambda item: ((item.get("attributes") or {}).get("assetDeliveryState") or {}).get("state")
+    if any(state(item) in ("UPLOAD_COMPLETE", "COMPLETE") for item in attached):
+        return
+    for item in attached:  # what an upload that broke off left behind
+        client.api_request("DELETE", f"/appStoreReviewAttachments/{item['id']}")
+    size = video.stat().st_size
+    reserved = client.api_request("POST", "/appStoreReviewAttachments", data(
+        "appStoreReviewAttachments", attributes={"fileName": video.name, "fileSize": size},
+        appStoreReviewDetail=("appStoreReviewDetails", detail["id"])))["data"]
+    for operation in asc_upload.validate_operations(reserved["attributes"].get("uploadOperations", []), size):
+        client.upload_part(operation, video)
+    client.api_request("PATCH", f"/appStoreReviewAttachments/{reserved['id']}", data(
+        "appStoreReviewAttachments", reserved["id"],
+        {"uploaded": True, "sourceFileChecksum": asc_upload.md5_file(video)}))
+
+
 def missing_listing(client: Any, version_id: str, previous_id: str | None) -> list[str]:
     """What the version lacks that review needs. Apple copies these from the version before; a text or a
     picture that did not come over must not go to review empty."""
@@ -317,7 +341,8 @@ def send(client: Any, app_id: str, version_id: str) -> str:
 
 
 def submit(client: Any, app_id: str, decided: dict[str, Any], notes: str,
-           sleep: Callable[[float], None] = time.sleep, held: bool = False) -> str:
+           sleep: Callable[[float], None] = time.sleep, held: bool = False,
+           video: pathlib.Path = REVIEW_VIDEO) -> str:
     """Make the build the next App Store version and send it to review (unless held). Safe to run again
     after a failure: a draft version and an unsent submission are reused. Returns the version's id."""
     build, current, on_sale = decided["build"], decided["current"], decided["on_sale"]
@@ -339,6 +364,7 @@ def submit(client: Any, app_id: str, decided: dict[str, Any], notes: str,
             "GET", f"/appStoreVersions/{version_id}/appStoreVersionLocalizations").get("data", []):
         client.api_request("PATCH", f"/appStoreVersionLocalizations/{localization['id']}",
                            data("appStoreVersionLocalizations", localization["id"], {"whatsNew": notes}))
+    attach_video(client, version_id, video)
     # A new version's copies can take a moment to appear.
     for attempt in range(4):
         missing = missing_listing(client, version_id, (on_sale or {}).get("id"))
@@ -467,7 +493,8 @@ def watch_lines(client: Any, app_id: str, decided: dict[str, Any], submissions: 
 
 def run(client: Any, app_id: str, releases: set[str], uploading: bool, notes_dir: pathlib.Path,
         dry_run: bool = False, resubmit: bool = False,
-        sleep: Callable[[float], None] = time.sleep, hold: str = "") -> tuple[dict[str, Any], str | None, list[dict[str, Any]]]:
+        sleep: Callable[[float], None] = time.sleep, hold: str = "",
+        video: pathlib.Path = REVIEW_VIDEO) -> tuple[dict[str, Any], str | None, list[dict[str, Any]]]:
     reader = queue.ReadOnly(client) if dry_run else client
     check_app(reader, app_id)
     submissions = review_submissions(reader, app_id)
@@ -480,7 +507,7 @@ def run(client: Any, app_id: str, releases: set[str], uploading: bool, notes_dir
                           release_of(decided["build"]["build_number"]))
     if not dry_run:
         if decided["action"] == "submit":
-            submit(client, app_id, decided, notes, sleep, held=bool(decided["hold"]))
+            submit(client, app_id, decided, notes, sleep, held=bool(decided["hold"]), video=video)
         elif decided["action"] == "send" and not decided["hold"]:
             send(client, app_id, decided["current"]["id"])
     return decided, notes, submissions
