@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { StoredServer } from "../storedServerContract";
-import { renamedTo, thisMacComputerWords, anywhereState, ownEntryPlan, phonesAndBrowsers, removedDevices, seenWords, NOT_RUNNING, thisMacSays } from "./thisMac";
+import { renamedTo, thisMacComputerWords, anywhereAddress, anywhereState, ownEntryPlan, phonesAndBrowsers, removedDevices, seenWords, NOT_RUNNING, thisMacSays } from "./thisMac";
 
 const now = new Date(2026, 10, 20, 14, 5);
 const at = (d: number, h: number, m = 0) => new Date(2026, 10, d, h, m).toISOString();
@@ -190,6 +190,21 @@ describe("Pair a phone's Anywhere", () => {
   });
   test("signed in for Friends alone: remote access turns on with no new sign-in", () => {
     expect(anywhereState(lan, { signed_in: true, remote_access: false })).toBe("turn_on");
+  });
+});
+
+// Clean Mac 12-23, not signed in: Settings › Connections said "Anywhere 192.168.64.23:9876".
+describe("Connections' Anywhere", () => {
+  const wifi_address = "http://192.168.64.23:9876";
+  test("Off when the only address is this Wi‑Fi's, or there is none", () => {
+    expect(anywhereAddress({ phone_address: wifi_address, wifi_address })).toBe("");
+    expect(anywhereAddress({})).toBe("");
+    expect(anywhereAddress(null)).toBe("");
+  });
+  test("Mewla Relay, a Tailscale and an own HTTPS address reach a phone off this Wi‑Fi", () => {
+    expect(anywhereAddress({ phone_address: "Mewla Relay", phone_relay: true, wifi_address })).toBe("Mewla Relay");
+    expect(anywhereAddress({ phone_address: "http://100.64.0.9:9876", wifi_address })).toBe("http://100.64.0.9:9876");
+    expect(anywhereAddress({ phone_address: "https://mac.example.com" })).toBe("https://mac.example.com");
   });
 });
 

@@ -1,6 +1,7 @@
 import { cleanup, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { getAgentUse, getWatch, setWatch, type AgentUseStatus, type WatchSwitch } from "../../core/settings/computer";
 import { grantOf, grantRow } from "../../core/settings/macGrants";
+import { anywhereAddress } from "../../core/mac/thisMac";
 import { itemNames } from "../../core/permissions/items";
 import { desktopUpdateControl } from "../../core/update/desktopUpdate";
 import { Meter, Row, RowButton, Section, SwitchRow } from "../kit/kit";
@@ -133,7 +134,7 @@ export function MacConnectionsSection() {
   return (
     <If when={isThisMac(current())}>
       <Section title="Connections" testID="settings-connections">
-        <Row testID="mac-settings-remote" lead={tile("cloud")} title="Anywhere" value={host(pairing()?.phone_address) || "Off"} />
+        <Row testID="mac-settings-remote" lead={tile("cloud")} title="Anywhere" value={host(anywhereAddress(pairing())) || "Off"} />
         <Row testID="mac-settings-wifi" lead={tile("radio")} title="This Wi‑Fi" value={host(pairing()?.wifi_address) || "Not on Wi‑Fi"} />
         <If when={pairing()?.mac_lan}>
           <Row lead={tile("lock-open")} title="Trusted LAN access" trailing={<RowButton testID="mac-lan-off" label={changing() ? "Turning off…" : "Turn off LAN"} onPress={() => void turnOffLAN()} />} />

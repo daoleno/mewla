@@ -297,6 +297,16 @@ describe("Mewla for Mac", () => {
     await app.waitUntil(() => !app.shows("id:pair-phone-qr"), { timeout: 5_000 });
   }, 30_000);
 
+  // Clean Mac walk 12-23: Allow trusted LAN on a Mac that is not signed in gave Anywhere the Wi‑Fi's address.
+  test("Settings › Connections: Anywhere is Off while only this Wi‑Fi has an address, and Mewla Relay with it", async () => {
+    const wifiOnly = { ...pairing, phone_address: pairing.wifi_address, phone_link: pairing.wifi_link, phone_relay: undefined, mac_lan: true };
+    for (const [answer, words] of [[wifiOnly, "Off"], [pairing, "Mewla Relay"]] as const) {
+      const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "general" }, {}, { "app.pairing": () => answer }) });
+      await app.waitFor("id:mac-settings-wifi >> text:192.168.1.30:9876", { timeout: 15_000 });
+      expect(app.shows(`id:mac-settings-remote >> text:${words}`)).toBe(true);
+    }
+  }, 40_000);
+
   // Clean Mac walk 12-23: the phone paired, "New device paired" came over the dialog, and one Escape left the dialog.
   test("a phone that pairs takes Pair a phone's place: one Escape and nothing is open", async () => {
     let devices: unknown[] = [];

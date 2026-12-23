@@ -277,6 +277,16 @@ export function anywhereState(
 }
 
 /**
+ * The address Settings › Connections shows as Anywhere, "" (Off) when none reaches a phone outside this Wi‑Fi: Mewla
+ * Relay, or the Mac's own HTTPS or Tailscale address. The daemon's phone address is its best one, so without any of
+ * those it is the Wi‑Fi's (`mewla pair -json`), which is the next row's.
+ */
+export function anywhereAddress(pairing: { phone_address?: string; phone_relay?: boolean; wifi_address?: string } | null): string {
+  const address = pairing?.phone_address ?? "";
+  return pairing?.phone_relay || address !== (pairing?.wifi_address ?? "") ? address : "";
+}
+
+/**
  * What This Mac's Computers group says of how another computer works with it (DESIGN mewla-permissions-settings-1214
  * 2.6, owner 12-17): only what asks something of the person, that it paired in and waits for their yes (its switch is
  * in Settings › Permissions), and a Session's pairing, which Session and when. Which way they work together is the
