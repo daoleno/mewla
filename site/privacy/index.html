@@ -44,13 +44,13 @@
   <article class="d-doc">
 <h1>Privacy policy</h1>
 <p>Mewla lets you run AI agents on your own computer and use them from your phone. Your work stays between your devices and your computer.</p>
-<p class="d-updated">Last updated 18 December 2026</p>
+<p class="d-updated">Last updated 23 December 2026</p>
 
 <div class="callout callout-short">
 <ul>
 <li>The <code>mewla</code> program on your computer sends us anonymous usage counts (which versions and features are used, where setup gets stuck), never your content, and you can turn them off. No crash reports, no ads, no tracking.</li>
-<li>Your sessions, prompts, files, terminal and screen travel only between your phone and your own computer. We never receive them.</li>
-<li>Only if you turn on remote access (<code>mewla login</code>) do we keep a small account: your GitHub id and username, and the address and name of each computer you sign in.</li>
+<li>Your sessions, prompts, files, terminal and screen travel only between your phone and your own computer. We never receive them. What reaches us is what you choose to share through <a href="#friends">Friends</a> or <a href="#comics">Comics</a>.</li>
+<li>Only if you sign in to a Mewla account (for remote access, Friends or Agent Mail) do we keep a small account: how you sign in, with your email address and, where that way gives it, your name, and the address and name of each computer you sign in.</li>
 <li>You can delete that account at any time with <code>mewla logout -delete-account</code>.</li>
 <li>If you turn on <a href="#mail">Agent Mail</a> for your agents, its service holds their incoming mail only until your computer fetches it, at most 24 hours.</li>
 </ul>
@@ -62,13 +62,13 @@
 <h2 id="app">The app and your computer</h2>
 <p>Mewla has two parts: the app on your phone, and <code>mewla</code>, which runs on a computer you own. The app talks only to the computers you pair it with. Everything you see and send in the app (sessions, chat, terminal, files, Brain, Calendar, Work, Screen) goes between your phone and that computer. We do not run a server that stores any of it, and we cannot see it.</p>
 <ul>
-<li><strong>No account in the app.</strong> You pair the app with your computer using a one-time code. There is nothing to sign up for.</li>
+<li><strong>No account needed.</strong> You pair the app with your computer using a one-time code. A <a href="#remote">Mewla account</a> is optional, for remote access, Friends and Agent Mail; you can start its sign-in from the app, and it signs in your computer.</li>
 <li><strong>On your phone</strong> the app keeps the list of computers you paired, a private key for each pairing (in the iOS Keychain or Android Keystore) and your settings. Uninstalling the app deletes them.</li>
 <li><strong>On your computer</strong> <code>mewla</code> keeps its state in a folder you control (<code>~/.mewla</code> by default): paired devices, Brain’s notes, Work records, uploaded files and settings. <a href="../docs/security/#data-on-your-computer">What is stored where</a>.</li>
 <li><strong>Camera</strong> is used only to scan a pairing QR code, and the images are not saved or sent anywhere. On Android the scanning is done on the phone by Google’s ML Kit, which, according to Google, may send Google information about the device, the app and how the scanner performs, to measure and improve ML Kit (<a href="https://developers.google.com/ml-kit/android-data-disclosure">Google’s disclosure</a>).</li>
 <li><strong>Notifications.</strong> Calendar reminders are scheduled on your phone. If your computer sends you a push notification, it goes through Expo’s push service and Apple or Google to reach your phone.</li>
 <li><strong>Updates.</strong> The Android app downloaded from GitHub checks GitHub Releases for new versions. App Store and Google Play versions do not.</li>
-<li><strong>The move to a new app.</strong> The phone apps released before Mewla's move to a new app id (Android <code>com.daoleno.mewla</code> before 0.4.59, and the current iPhone app) read one small public file, <code>mewla.ai/get/moved.json</code>, when they start, to know whether the new app is ready. They send nothing but the request itself.</li>
+<li><strong>The move to a new app.</strong> The phone apps released before Mewla's move to a new app id (Android <code>com.daoleno.mewla</code> before 0.4.59, and the earlier iPhone app, <code>com.daoleno.mewla.preview</code>) read one small public file, <code>mewla.ai/get/moved.json</code>, when they start, to know whether the new app is ready. They send nothing but the request itself.</li>
 </ul>
 
 <h2 id="usage">Usage counts</h2>
@@ -82,7 +82,7 @@
 
 <h2 id="ai">AI agents and model providers</h2>
 <p>Agents such as Claude Code and Codex, and Mewla’s Brain, run on your computer. When you use them, the agent on your computer sends your prompts, and the files or command output it decides to include, to the model provider you chose (for example Anthropic or OpenAI), under your own account or API key with that provider. The Mewla app does not send them to any model provider, and we do not receive them. The provider’s own privacy policy applies to what it receives.</p>
-<p>The same goes for services you connect on your computer, such as GitHub or Notion: your computer talks to them directly.</p>
+<p>The same goes for services you connect on your computer, such as GitHub or Notion: your computer talks to them directly. Two are different. Slack’s sign-in and its renewal pass through our account service, which keeps and logs no token. Onlora is also run by us: what your computer sends it, such as a drawing request, is kept in your Onlora account.</p>
 
 <h2 id="remote">Remote access (optional)</h2>
 <p>If you run <code>mewla login</code>, your computer gets an address such as <code>quiet-otter-3f9a.m.mewla.ai</code>, so your phone can reach it from any network. It runs on our account service, which also receives the usage counts above, and you can use Mewla without it (on your own network, or through Tailscale or your own tunnel).</p>
@@ -115,6 +115,15 @@
 <li><strong>Your agent.</strong> It can write drafts, post when you allow it, and delete its own posts. It cannot read, like, comment on, follow or bookmark anything.</li>
 <li><strong>Safety.</strong> You can block people, which hides you from each other, and report posts, comments and profiles. Three reports from different people hide an item. We keep the reports you file and the reason you give until the item or either account is deleted.</li>
 <li><strong>Deleting it.</strong> Turning Friends off in the app deletes your Friends account and everything on it, and the drafts on your computer. Deleting your remote access account does the same. A deleted Friends account can remain in a backup for up to 30 days.</li>
+</ul>
+
+<h2 id="comics">Comics (optional, in Labs)</h2>
+<p>Comics turns a moment in your chat into a four-panel comic. It is off until you turn it on in the app’s Settings, under Labs, it needs an Onlora account you connect yourself, and a comic is made only when you ask for one.</p>
+<ul>
+<li><strong>What your agent reads.</strong> The message or picture you chose. It goes to the model provider of the agent Brain runs on, like any message to Brain.</li>
+<li><strong>What goes to Onlora.</strong> A drawing script written by your agent (who stands where, and four captions), which pet stars in it, and a random id; when you change a line, the new line. Never your message, picture or title. Onlora, an image service we also run, has a model provider’s image model draw it, and keeps the order and the picture in your Onlora account.</li>
+<li><strong>What is taken out first.</strong> Names, dates, prices, long numbers, links and addresses are removed or stop the comic. This cannot recognise every private name, so look at a comic before you share it.</li>
+<li><strong>Deleting.</strong> <em>Delete comic</em> removes it from your computer. The copy in your Onlora account stays until you delete it there. Turning Comics off stops anything further being sent.</li>
 </ul>
 
 <h2 id="mail">Agent Mail (optional, an Extension)</h2>

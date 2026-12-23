@@ -8,10 +8,13 @@ name: iOS TestFlight review
 # off, and the summary prints the link (or, when App Store Connect refuses, what to click).
 # Then the review queue (scripts/testflight-review-queue.py): while a build is in Beta App Review
 # nothing changes; once its review ends, the newest build waiting behind it is submitted, and builds
-# superseded before they were ever submitted are expired. Last, the signed availability manifest
+# superseded before they were ever submitted are expired. For Mewla's own app it then sends the newest
+# stable release to the App Store once no version is in review (scripts/app-store-release.py) and keeps
+# what it found as the app-store-status artifact. Last, the signed availability manifest
 # (ios-testflight-available.yml) is published once a newer build is in beta testing. dry_run only reads.
 #
-# Event-driven: App Store Connect's webhook (a build finished processing, or its beta state changed)
+# Event-driven: App Store Connect's webhook (a build finished processing, its beta state or an App Store
+# version's state changed)
 # reaches scripts/asc-webhook/receiver.mjs (a Cloudflare Worker), which dispatches this workflow on main. The daily run is only
 # a safety sweep for a missed delivery. Runbook: docs/ios-ci-release.md, "App Store Connect webhook".
 
@@ -66,6 +69,10 @@ jobs:
     needs: apps
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      # The App Store step waits while an ios-release.yml upload is in flight.
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -143,6 +150,39 @@ jobs:
             --beta-group-name "$BETA_GROUP" \
             --summary "$GITHUB_STEP_SUMMARY" \
             "${EXTRA_ARGS[@]}"
+
+      - name: Send the newest stable release to the App Store
+        if: ${{ !cancelled() && env.APP == 'production' }}
+        env:
+          MEWLA_ASC_KEY_ID: ${{ secrets.MEWLA_ASC_KEY_ID || secrets.ZEN_ASC_KEY_ID }}
+          MEWLA_ASC_ISSUER_ID: ${{ secrets.MEWLA_ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/mewla-asc-individual-key.p8
+          DRY_RUN: ${{ inputs.dry_run }}
+          GH_TOKEN: ${{ github.token }}
+          # Set it (gh variable set) to have the version prepared and not sent, and say why in it.
+          HOLD: ${{ vars.MEWLA_APP_STORE_HOLD }}
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [[ "$DRY_RUN" == "true" ]]; then EXTRA_ARGS=(--dry-run); fi
+          ./scripts/app-store-release.py \
+            --app-id "$MEWLA_ASC_APP_ID" \
+            --key-id "$MEWLA_ASC_KEY_ID" \
+            --key-path "$ASC_KEY_PATH" \
+            --issuer-id "$MEWLA_ASC_ISSUER_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --output "$RUNNER_TEMP/app-store-status.json" \
+            --hold "$HOLD" \
+            --summary "$GITHUB_STEP_SUMMARY" \
+            "${EXTRA_ARGS[@]}"
+
+      - name: Keep the App Store status for released.py
+        if: ${{ !cancelled() && env.APP == 'production' && inputs.dry_run != true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-store-status
+          path: ${{ runner.temp }}/app-store-status.json
+          if-no-files-found: ignore
 
       - name: Remove temporary Individual API key
         if: always()

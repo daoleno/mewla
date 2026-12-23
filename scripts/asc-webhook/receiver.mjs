@@ -1,5 +1,5 @@
-// App Store Connect webhook receiver (worker.mjs serves it as a Cloudflare Worker): a TestFlight build changed state,
-// so the TestFlight pipeline runs now instead of on a schedule.
+// App Store Connect webhook receiver (worker.mjs serves it as a Cloudflare Worker): a TestFlight build or an App
+// Store version changed state, so the pipeline runs now instead of on a schedule.
 //
 // App Store Connect POSTs to /app-store-connect, signed with the webhook's secret in
 // `x-apple-signature: hmacsha256=<hex HMAC-SHA256 of the raw body>`. A verified event that moves the
@@ -10,6 +10,8 @@
 //   buildUploadStateUpdated, newState COMPLETE     an upload finished processing: submit it if free
 //   buildBetaDetailExternalBuildStateUpdated       Beta App Review approved/rejected a build, or it
 //                                                  entered testing: submit the next one, publish
+//   appStoreVersionAppVersionStateUpdated          App Store review moved: send the next version once none
+//                                                  is in review
 //
 // Anything else that verifies (a ping from POST /v1/webhookPings, other event types) is answered 200
 // and dispatches nothing. A failed dispatch answers 502, so App Store Connect's delivery log shows it.
@@ -28,6 +30,7 @@ export function shouldDispatch(event) {
   const data = event && typeof event === "object" ? event.data : null;
   if (!data || typeof data !== "object") return false;
   if (data.type === "buildBetaDetailExternalBuildStateUpdated") return true;
+  if (data.type === "appStoreVersionAppVersionStateUpdated") return true;
   if (data.type === "buildUploadStateUpdated") return data.attributes?.newState === "COMPLETE";
   return false;
 }

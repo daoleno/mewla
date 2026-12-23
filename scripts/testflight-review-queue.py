@@ -79,6 +79,11 @@ def unsubmitted(row: dict[str, Any]) -> bool:
     return row.get("review") is None and row.get("external") in UNSUBMITTED_EXTERNAL
 
 
+def superseded(row: dict[str, Any]) -> bool:
+    """Never submitted, and not an App Store version's build (that one is never expired)."""
+    return unsubmitted(row) and not row.get("store")
+
+
 def submittable(row: dict[str, Any]) -> bool:
     return (row.get("review") is None and row.get("external") == READY
             and row.get("processing") == "VALID" and row.get("in_group") is True)
@@ -105,7 +110,7 @@ def plan(rows: list[dict[str, Any]]) -> dict[str, Any]:
     waiting = newest if newest is not None and reviewing else None
     ceiling = max([number(r) for r in reviewing] + ([number(newest)] if newest else []), default=0)
     expire = [r for r in live
-              if floor < number(r) < ceiling and r is not newest and unsubmitted(r)]
+              if floor < number(r) < ceiling and r is not newest and superseded(r)]
     # TestFlight shows the highest marketing version as the newest. A Preview build's is its train
     # (0.4), so an older build still live under a higher one (0.4.8) is listed above the train.
     top = live[0] if live else None
@@ -129,8 +134,9 @@ def app_builds(client: Any, app_id: str, group_id: str) -> list[dict[str, Any]]:
             "filter[app]": app_id,
             "sort": "-uploadedDate",
             "limit": "200",
-            "include": "preReleaseVersion,buildBetaDetail",
-            "fields[builds]": "version,expired,processingState,preReleaseVersion,buildBetaDetail",
+            "include": "preReleaseVersion,buildBetaDetail,appStoreVersion",
+            "fields[builds]": "version,expired,processingState,preReleaseVersion,buildBetaDetail,appStoreVersion",
+            "fields[appStoreVersions]": "versionString",
             "fields[preReleaseVersions]": "version",
             "fields[buildBetaDetails]": "externalBuildState",
         }
@@ -156,6 +162,7 @@ def app_builds(client: Any, app_id: str, group_id: str) -> list[dict[str, Any]]:
             "external": related(build, "buildBetaDetail").get("attributes", {}).get("externalBuildState"),
             "review": None,
             "in_group": build["id"] in in_group,
+            "store": bool((build.get("relationships", {}).get("appStoreVersion") or {}).get("data")),
         }
         if number(row) is not None:
             row["release"] = release_identity.version_of_code(number(row))

@@ -94,5 +94,32 @@ class ReleasedChannelsTests(unittest.TestCase):
         self.assertIn('python3 scripts/released.py --tag "$TAG" --skip-channels', RELEASE)
 
 
+
+class AppStoreLineTests(unittest.TestCase):
+    STATUS = {"checked_at": "2026-12-23T01:00:00Z",
+              "on_sale": {"version": "0.5.0", "release": "0.5.3", "build_number": "50399"},
+              "current": {"version": "0.5.4", "release": "0.5.6", "build_number": "50699", "state": "IN_REVIEW"}}
+
+    def line(self, tag, **changes):
+        return released.app_store_line(tag, {**self.STATUS, **changes})
+
+    def test_on_sale_in_review_and_waiting(self):
+        self.assertTrue(self.line("v0.5.3").startswith("on sale (App Store version 0.5.0"))
+        self.assertTrue(self.line("v0.5.1").startswith("on sale (inside 0.5.3, "))
+        self.assertTrue(self.line("v0.5.4").startswith("in review: IN_REVIEW (inside 0.5.6, App Store version 0.5.4"))
+        self.assertTrue(self.line("v0.5.7").startswith("waiting for its turn (behind 0.5.6, IN_REVIEW"))
+        self.assertTrue(self.line("v0.5.4", current=None).startswith("waiting for its turn (not sent yet"))
+
+    def test_a_rejection_and_an_unsent_draft_are_not_in_review(self):
+        current = self.STATUS["current"]
+        self.assertTrue(self.line("v0.5.4", current={**current, "state": "METADATA_REJECTED"}).startswith("held: "))
+        self.assertTrue(self.line("v0.5.4", current={**current, "state": "PREPARE_FOR_SUBMISSION"}).startswith("waiting"))
+        held = self.line("v0.5.4", current={**current, "state": "PREPARE_FOR_SUBMISSION"}, action="held",
+                         reason="not sent: a legal answer")
+        self.assertIn("not sent: a legal answer", held)
+
+    def test_no_record_is_said_not_failed(self):
+        self.assertIn("no record yet", released.app_store_line("v0.5.3", None))
+
 if __name__ == "__main__":
     unittest.main()

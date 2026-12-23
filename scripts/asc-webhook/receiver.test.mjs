@@ -50,6 +50,11 @@ test("a signed beta-state event dispatches the review workflow on main", async (
   assert.deepEqual(JSON.parse(init.body), { ref: "main", inputs: { asc_event: "buildBetaDetailExternalBuildStateUpdated" } });
 });
 
+test("an App Store version that changed state dispatches", async () => {
+  assert.equal(shouldDispatch({ data: { type: "appStoreVersionAppVersionStateUpdated",
+    attributes: { oldValue: "IN_REVIEW", newValue: "READY_FOR_DISTRIBUTION" } } }), true);
+});
+
 test("a finished upload dispatches; other upload states, pings and other events do not", async () => {
   const gh = github();
   assert.equal((await handle(post(UPLOADED), ENV, gh.send)).status, 202);

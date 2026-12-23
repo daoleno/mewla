@@ -17,6 +17,9 @@ A release counts only when all of these hold:
      for the tag, and it must have succeeded: a run still going, red, or missing is NOT released. Mewla for Mac
      is check 3 (its files are in the release). --skip-channels leaves 5 out: the release's own last job runs
      before the dispatched channels have, and says so.
+Then, for a stable tag, one App Store line (on sale, in review, waiting for its turn, held after a rejection),
+from the newest app-store-status artifact of ios-testflight-review.yml (scripts/app-store-release.py). It is
+information: Apple's review never holds a release.
 Prints each check; exits 1 if any fails. GH_TOKEN reads the release and the runs.
 """
 
@@ -29,6 +32,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,6 +108,54 @@ def assets(version: str, stable: bool = True) -> list[str]:
     return sorted(files)
 
 
+def app_store_line(tag: str, status: dict | None) -> str:
+    """Where this stable release stands on the App Store, from scripts/app-store-release.py's record. A version
+    carries every release before its own, so a later release on sale or in review covers this one."""
+    if status is None:
+        return "no record yet (ios-testflight-review.yml writes it)"
+    mine = tuple(int(x) for x in tag.removeprefix("v").split("."))
+
+    def covers(row: dict | None) -> bool:
+        return bool(row and row.get("release")) and tuple(int(x) for x in row["release"].split("-")[0].split(".")) >= mine
+
+    def named(row: dict) -> str:
+        which = "" if row["release"] == tag.removeprefix("v") else f"inside {row['release']}, "
+        return f"{which}App Store version {row['version']}"
+
+    on_sale, current, stamp = status.get("on_sale"), status.get("current"), status.get("checked_at", "?")
+    if covers(on_sale):
+        return f"on sale ({named(on_sale)}; as of {stamp})"
+    if covers(current):
+        state = current.get("state", "")
+        if state.endswith("REJECTED") or state == "INVALID_BINARY":
+            return f"held: {state} ({named(current)}; as of {stamp})"
+        if state not in ("PREPARE_FOR_SUBMISSION", "READY_FOR_REVIEW"):
+            return f"in review: {state} ({named(current)}; as of {stamp})"
+    behind = f"behind {current['release']}, {current['state']}" if current and not covers(current) else "not sent yet"
+    if status.get("action") == "held":
+        behind = status.get("reason", behind)
+    return f"waiting for its turn ({behind}; as of {stamp})"
+
+
+def app_store_status(repo: str) -> dict | None:
+    """The newest app-store-status artifact; None when there is none or it cannot be read."""
+    try:
+        runs = json.loads(gh("run", "list", "--repo", repo, "--workflow", "ios-testflight-review.yml", "--branch", "main",
+                             "--limit", "10", "--json", "databaseId,status"))
+        for run in runs:
+            if run["status"] != "completed":
+                continue
+            with tempfile.TemporaryDirectory() as into:
+                try:
+                    gh("run", "download", str(run["databaseId"]), "--repo", repo, "-n", "app-store-status", "-D", into)
+                    return json.loads((Path(into) / "app-store-status.json").read_text(encoding="utf-8"))
+                except (subprocess.CalledProcessError, OSError, ValueError):
+                    continue
+    except (subprocess.SubprocessError, OSError, ValueError, KeyError):
+        return None
+    return None
+
+
 def git(*args: str, check: bool = True) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", str(ROOT), *args], check=check, capture_output=True, text=True)
 
@@ -172,6 +224,8 @@ def main(argv: list[str] | None = None) -> int:
                 runs[workflow] = []
         for ok, what in channel_checks(tag, runs):
             report(ok, what)
+        if STABLE.match(tag):
+            print(f"--   App Store: {app_store_line(tag, app_store_status(repo))}")
 
     print(f"{tag}: {'released' if not failed else 'NOT released'}")
     return 1 if failed else 0
