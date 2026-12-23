@@ -872,7 +872,8 @@ func offersTool(r *record, name string) bool {
 	return false
 }
 
-// checkInvoke validates a call against the account's granted, discovered tool.
+// checkInvoke validates a call against the account's discovered tool, and the
+// grant agents need for it (Mewla's own calls are held to the review instead).
 func checkInvoke(r *record, q Request) (Tool, map[string]any, error) {
 	if !r.Account.Enabled || r.Account.Status == "disconnected" {
 		return Tool{}, nil, errors.New("plugin account is disabled or disconnected")
@@ -905,11 +906,14 @@ func checkInvoke(r *record, q Request) (Tool, map[string]any, error) {
 		}
 		return Tool{}, nil, errors.New("tool not found")
 	}
-	if _, updated := r.Updates[t.Name]; updated && r.Grants[t.Name] != fingerprint(*t) {
+	if q.Own {
+		if toolGroup(r, *t) == "" {
+			return Tool{}, nil, errors.New("tool is not authorized")
+		}
+	} else if _, updated := r.Updates[t.Name]; updated && r.Grants[t.Name] != fingerprint(*t) {
 		_, allowedBefore := r.Grants[t.Name]
 		return Tool{}, nil, toolUpdatedError{service: accountService(r), id: r.Account.ID, tool: t.Name, added: !allowedBefore, pending: updatedNames(r)}
-	}
-	if r.Grants[t.Name] != fingerprint(*t) {
+	} else if r.Grants[t.Name] != fingerprint(*t) {
 		return Tool{}, nil, errors.New("tool is not authorized; enable this tool for this account in Plugins")
 	}
 	var schema jsonschema.Schema

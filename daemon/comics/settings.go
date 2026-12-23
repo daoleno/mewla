@@ -14,10 +14,10 @@ import (
 type Setting struct {
 	Enabled bool   `json:"enabled"`
 	Pet     string `json:"pet,omitempty"`
-	// Granted are the Onlora accounts the switch has seen to since it went on,
-	// each with the tools it allowed there itself: what the person had allowed
-	// is not in it. Off takes back these and no others, and an account is in
-	// here until that worked.
+	// Granted is what the switch of an earlier Mewla allowed agents, by Onlora
+	// account: what the person had allowed is not in it. Off takes back these
+	// and no others, and an account is in here until that worked. The switch
+	// allows agents nothing now.
 	Granted map[string][]string `json:"granted,omitempty"`
 }
 

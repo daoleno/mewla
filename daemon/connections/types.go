@@ -199,6 +199,12 @@ type Request struct {
 	Cursor string `json:"cursor,omitempty"`
 	// Seconds is an AWS Identity Center sign-in's length (cloud_session_length).
 	Seconds int64 `json:"seconds,omitempty"`
+	// Own marks a call Mewla makes itself for something the person switched on
+	// (Comics). That switch is their yes, to Mewla and to nobody else: no grant
+	// to agents is asked for or made. Only code in the daemon can set it (it is
+	// never read from the wire), and only a tool Mewla has reviewed, on the
+	// service's own endpoint, runs this way.
+	Own bool `json:"-"`
 }
 
 type Match struct {

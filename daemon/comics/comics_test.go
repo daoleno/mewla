@@ -1106,15 +1106,15 @@ func TestARowChatDidNotTakeIsShownAgain(t *testing.T) {
 // is nearest to drawing.
 func TestWhatIsMissing(t *testing.T) {
 	yes, no := allowedTools(), allowedTools()
-	no[toolDraw] = false
+	no[toolJob] = false
 	old := Account{Tools: map[string]bool{toolJob: true}}
-	changed := Account{Tools: no, Changed: map[string]bool{toolDraw: true}}
+	changed := Account{Tools: no, Changed: map[string]bool{toolJob: true}}
 	for _, c := range []struct {
 		accounts []Account
 		want     string
 	}{
 		{nil, "Connect Onlora"}, {[]Account{{Paused: true, Tools: yes}}, "Turn on Onlora"}, {[]Account{old}, "can’t draw comics"},
-		{[]Account{old, {Tools: no}}, "Allow Onlora’s drawing tools"}, {[]Account{{Tools: no}, changed}, "Onlora changed"}, {[]Account{changed, {Tools: yes}}, ""},
+		{[]Account{old, {Tools: no}}, "Allow Onlora’s get_job tool"}, {[]Account{{Tools: no}, changed}, "Onlora changed"}, {[]Account{changed, {Tools: yes}}, ""},
 	} {
 		if got := Missing(c.accounts); c.want == "" && got != "" || !strings.Contains(got, c.want) {
 			t.Errorf("%+v: %q, want %q", c.accounts, got, c.want)

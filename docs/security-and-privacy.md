@@ -417,9 +417,10 @@ when you ask for one.
   `<state>/comics` on your computer until you choose **Delete comic**. That
   deletes both, and the row in Chat; a picture you had sent stays in Chat. Of a
   moment your agent declined, nothing is kept. Nothing is posted by itself.
+- **Who may draw:** the switch is your yes to Mewla drawing comics, not to your
+  agents using your Onlora account. It allows them nothing.
 - **Off means off:** what is being made stops, and nothing goes on later by
-  itself. An order Onlora already took can't be called back. The switch takes
-  back the permission it gave on your Onlora account, and says so if that fails.
+  itself. An order Onlora already took can't be called back.
 
 ## Friends (Labs)
 

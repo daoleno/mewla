@@ -46,8 +46,9 @@ const (
 	projectTitle = "Mewla comics"
 )
 
-// Tools are what the Labs switch allows on the person's Onlora account. Looking
-// at a job and listing projects only read.
+// Tools are what the Labs switch lets Mewla itself call on the person's Onlora
+// account to draw a comic; agents are allowed nothing by it. Looking at a job
+// and listing projects only read, and are the person's to allow as always.
 var Tools = []string{toolDraw, toolLine, toolSheet, toolProject}
 
 // Account is a connected Onlora account and its tools.
@@ -62,6 +63,7 @@ type Account struct {
 }
 
 func (a Account) ready() bool {
+	// Of Tools an account only has to have them; get_job it has to allow.
 	return !a.Paused && a.Tools[toolJob] && !slices.ContainsFunc(Tools, func(tool string) bool { return !a.Tools[tool] })
 }
 
@@ -72,7 +74,7 @@ func Missing(accounts []Account) string {
 	for _, account := range accounts {
 		near, what := 1, "Turn on Onlora in Extensions"
 		lacks := slices.ContainsFunc(Tools, func(tool string) bool { _, has := account.Tools[tool]; return !has })
-		changed := account.Changed[toolJob] || slices.ContainsFunc(Tools, func(tool string) bool { return account.Changed[tool] })
+		changed := account.Changed[toolJob]
 		switch {
 		case account.ready():
 			return ""
@@ -80,9 +82,9 @@ func Missing(accounts []Account) string {
 		case lacks:
 			near, what = 2, "This Onlora account can’t draw comics"
 		case changed:
-			near, what = 4, "Onlora changed the tools comics use. Review them in Extensions"
+			near, what = 4, "Onlora changed a tool comics use. Review it in Extensions"
 		default:
-			near, what = 3, "Allow Onlora’s drawing tools in Extensions"
+			near, what = 3, "Allow Onlora’s "+toolJob+" tool in Extensions"
 		}
 		if near > best {
 			best, say = near, what

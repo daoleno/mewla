@@ -233,15 +233,14 @@ and a half, and draws itself in the chat.
   nothing.
 - It draws through your connected Onlora account (**Extensions**), one image of
   its allowance for each picture and each changed line, and keeps them in a
-  project there called **Mewla comics**. Turning the switch on allows four of
-  Onlora's tools on that account, also when you connect it later:
-  `create_project`, `add_asset`, `generate_image` and `edit_image`. These are
-  its general tools: while they are allowed, your other agents can use them
-  too, and spend its allowance, without asking.
-  If Onlora changes one of them, or you turned one off yourself, the switch
-  leaves that to you in **Extensions**.
-- Turning it off stops what is being made and takes back what the switch had
-  allowed. What you had allowed yourself stays. Nothing goes on by itself when
+  project there called **Mewla comics**. Turning the switch on lets Mewla itself
+  use four of Onlora's tools for that: `create_project`, `add_asset`,
+  `generate_image` and `edit_image`. Your agents are allowed nothing by it:
+  what they may use stays as you set it in **Extensions**. To stop comics,
+  turn the switch off, or turn the account off.
+- Turning it off stops what is being made. An earlier Mewla's switch allowed
+  its comic tools to every agent; turning it off takes that back, and what you
+  had allowed yourself stays. Nothing goes on by itself when
   you turn it on again: **Try again** does.
 - **Delete comic**, under **Share**, or **Delete** when nothing was drawn, deletes its
   pictures and the copy of the moment kept with it.
