@@ -86,13 +86,11 @@ function HoldList() {
 }
 
 /**
- * The held key's switcher (⌘Tab's way): it has the keyboard while it is up, so it hears the modifier let go. Where the
- * release is not heard as a key, the pointer over the window says the modifiers held, and Return or a click goes.
+ * The held key's switcher (⌘Tab's way). What hears the modifier let go is `WalkKeys`, always there, so it has the
+ * keyboard in the turn the key was pressed: a quick press's release came before a view made for it could hear it. Where
+ * the release is not heard as a key, the pointer over the window says the modifiers held, and Return or a click goes.
  */
 function WalkPanel() {
-  let trap: ViewRef | null = null;
-  const timer = setTimeout(() => trap?.focus(), 0);
-  cleanup(() => clearTimeout(timer));
   const rows = untracked(walking)!.rows;
   keymap.bind({
     escape: () => endWalk(null), "ctrl+escape": () => endWalk(null),
@@ -101,20 +99,31 @@ function WalkPanel() {
     up: () => walkComputers(-1), "ctrl+up": () => walkComputers(-1),
   }, { when: "always", overFocused: true });
   return (
-    <View ref={(ref) => void (trap = ref)} testID="computer-walk" class="absolute inset-0 items-center justify-center" focusable captureKeys="all"
-      onKeyUp={(e) => {
-        if (e.key === "Control" || !e.modifiers.control) endWalk();
-      }}
+    <View testID="computer-walk" class="absolute inset-0 items-center justify-center"
       onMouseMove={(e) => {
         if (!e.modifiers.control) endWalk();
       }}>
-      {/* Not the view with the keyboard: Return on that one would press it. */}
       <View class="absolute inset-0" focusable={false} onPress={() => endWalk(null)} />
       <If when={walking()?.shown}><View testID="computer-walk-list" role="menu" accessibilityLabel="Computers" class={`${CARD} p-1.5`} style={{ width: 300 }}>
         {rows.map((row, i) => <ComputerRow big keys testID={`walk-${row.id}`} row={row} on={walking()?.at === i} onPress={() => endWalk(i)} />)}
       </View></If>
     </View>
   );
+}
+
+function WalkKeys() {
+  let node: ViewRef | null = null;
+  const keys = (
+    <View ref={(ref) => void (node = ref)} testID="computer-walk-keys" class="absolute size-px" focusable={walking() !== null} captureKeys={walking() ? "all" : "none"}
+      onKeyUp={(e) => {
+        if (e.key === "Control" || !e.modifiers.control) endWalk();
+      }} />
+  );
+  // After the view: it can be focused only once it has been told it is focusable.
+  effect(() => {
+    if (walking()) node?.focus();
+  });
+  return keys;
 }
 
 /** The name's menu is open at this view (the name, or the cat a right-click was on). */
@@ -190,6 +199,7 @@ export function SwitcherHost() {
       <If when={nameMenu()}><NameMenu /></If>
       <If when={arrived()}><ArrivedName /></If>
       <If when={hold()}><HoldList /></If>
+      <If when={canSwitch()}><WalkKeys /></If>
       <If when={walking()}><WalkPanel /></If>
     </>
   );
