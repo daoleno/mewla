@@ -238,9 +238,9 @@ and a half, and draws itself in the chat.
   `generate_image` and `edit_image`. Your agents are allowed nothing by it:
   what they may use stays as you set it in **Extensions**. To stop comics,
   turn the switch off, or turn the account off.
-- Turning it off stops what is being made. An earlier Mewla's switch allowed
-  its comic tools to every agent; turning it off takes that back, and what you
-  had allowed yourself stays. Nothing goes on by itself when
+- Turning it off stops what is being made.
+- An earlier Mewla's switch allowed comic tools to every agent. Mewla takes
+  that back by itself; what you had allowed yourself stays. Nothing goes on by itself when
   you turn it on again: **Try again** does.
 - **Delete comic**, under **Share**, or **Delete** when nothing was drawn, deletes its
   pictures and the copy of the moment kept with it.

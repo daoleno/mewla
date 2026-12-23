@@ -251,22 +251,28 @@ func earlier(t *testing.T, m *comicMaker, enabled bool, accounts ...*plugin) {
 	}
 }
 
-// Whoever had comics on notices nothing after the update, and no agent gets
-// more than before.
-func TestAnUpdateChangesNothingForWhoHasComicsOn(t *testing.T) {
+// Whoever had comics on notices nothing after the update. What the earlier
+// switch allowed agents is taken back while they stay on, and nothing else.
+func TestAnUpdateTakesBackTheSwitchesGrantsAndComicsGoOn(t *testing.T) {
 	account := onlora("a", comics.Tools...)
 	f := &fakePlugins{accounts: []*plugin{account}}
 	m := f.maker(t)
-	earlier(t, m, true, account)
 	before := maps.Clone(account.grants)
-	if say := m.Check(t.Context()); say != "" {
-		t.Fatalf("said %q", say)
+	// As the switch that allowed agents the drawing tools themselves left it.
+	for _, tool := range comics.Tools {
+		account.grants[tool] = "1"
+	}
+	if err := comics.ChangeSetting(m.stateDir, func(s *comics.Setting) { s.Enabled, s.Granted["a"] = true, comics.Tools }); err != nil {
+		t.Fatal(err)
+	}
+	if say := m.Check(t.Context()); say != "" || !m.Setting().Enabled || len(m.Setting().Granted) != 0 {
+		t.Fatalf("%q %+v", say, m.Setting())
+	}
+	if !reflect.DeepEqual(account.grants, before) {
+		t.Fatalf("agents still have %v", account.grants)
 	}
 	if _, err := m.artist().Call(t.Context(), "a", draw, nil); err != nil {
 		t.Fatal(err)
-	}
-	if len(f.policies) != 0 || !reflect.DeepEqual(account.grants, before) {
-		t.Fatalf("%v %+v", account.grants, f.policies)
 	}
 }
 

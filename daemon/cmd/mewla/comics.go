@@ -102,8 +102,8 @@ func startComics(ctx context.Context, authManager *auth.Manager, brainService *b
 		},
 		Remove: brainService.RemoveComic,
 	}
-	if setting := maker.Setting(); !setting.Enabled && len(setting.Granted) > 0 {
-		// What could not be taken back when comics went off.
+	if len(maker.Setting().Granted) > 0 {
+		// What an earlier switch allowed agents, on or off.
 		go maker.takeBack(ctx)
 	}
 	return maker, maker.Start(ctx)
@@ -200,8 +200,7 @@ func (c *comicMaker) Setting() comics.Setting { return comics.ReadSetting(c.stat
 
 // Set turns comics on or off. Turning them on is the person's yes to Mewla
 // drawing comics through their Onlora account (comics.Tools, for a comic order
-// only): no agent is allowed anything by it. Off ends what is being made first,
-// then takes back what the switch of an earlier Mewla allowed agents. Check
+// only): no agent is allowed anything by it. Off ends what is being made. Check
 // says how it stands.
 func (c *comicMaker) Set(ctx context.Context, on bool, pet string) error {
 	if err := comics.ChangeSetting(c.stateDir, func(s *comics.Setting) { s.Enabled, s.Pet = on, comics.Pet(pet) }); err != nil {
@@ -221,8 +220,8 @@ const comicsStillAllowed = "Onlora still allows comics. Turn its comic tools off
 // Check says what is left for the person to do: on, what keeps a comic from
 // being drawn; off, what could not be taken back. "" is nothing.
 func (c *comicMaker) Check(ctx context.Context) string {
+	c.takeBack(ctx)
 	if !c.Setting().Enabled {
-		c.takeBack(ctx)
 		return c.Left()
 	}
 	accounts, err := c.accounts(ctx)
@@ -240,14 +239,14 @@ func (c *comicMaker) Left() string {
 	return ""
 }
 
-// takeBack turns off what an earlier switch allowed agents, on paused accounts
-// too, and forgets what is off. What fails is kept, and tried again by the next Check
+// takeBack turns off what an earlier switch allowed agents, on or off and on
+// paused accounts too, and forgets what is off. What fails is kept, and tried again by the next Check
 // and when the daemon starts.
 func (c *comicMaker) takeBack(ctx context.Context) {
 	c.granting.Lock()
 	defer c.granting.Unlock()
 	setting := c.Setting()
-	if setting.Enabled || len(setting.Granted) == 0 {
+	if len(setting.Granted) == 0 {
 		return
 	}
 	response, err := c.plugins(ctx, connections.Request{Action: "list"})
