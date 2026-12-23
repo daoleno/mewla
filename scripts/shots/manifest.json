@@ -134,11 +134,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "brain",
       "scheme": "dark",
-      "commit": "4cb01bf76d93+dirty",
-      "taken": "2026-12-17",
+      "commit": "6c83126a721b",
+      "taken": "2026-12-23",
       "sha256": "a63cda927f485bfb5707c513d1dccea75d56998b38b70964ae632cd133eef33f",
       "render": "android-fold-brain-dark",
-      "render_print": "09caf3d3a1e3ca20"
+      "render_print": "f0665441f404852c"
     },
     "site/shots/gallery/fold-light.webp": {
       "lane": "android",
@@ -147,11 +147,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "brain",
       "scheme": "light",
-      "commit": "4cb01bf76d93+dirty",
-      "taken": "2026-12-17",
+      "commit": "6c83126a721b",
+      "taken": "2026-12-23",
       "sha256": "864fcb38a08ff2c167d339ac3b518047128321266249b81df7f11e4140ee421c",
       "render": "android-fold-brain-light",
-      "render_print": "c48bac53f9aa4278"
+      "render_print": "e642c419b6d53b94"
     },
     "site/shots/gallery/iphone-dark.webp": {
       "lane": "web-phone",
