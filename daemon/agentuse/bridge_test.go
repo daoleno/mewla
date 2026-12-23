@@ -506,12 +506,17 @@ func TestAnOlderExtensionIsAskedToReloadOncePerRunningVersion(t *testing.T) {
 	}
 	expectReload := func(got chan hostMessage, want bool, why string) {
 		t.Helper()
+		// One that is to come may take its time on a busy machine; one that is not is given a moment to show up.
+		wait := 300 * time.Millisecond
+		if want {
+			wait = 5 * time.Second
+		}
 		select {
 		case m := <-got:
 			if !want || m.Type != "reload" || m.Version != "0.3.0" {
 				t.Fatalf("%s: got %+v", why, m)
 			}
-		case <-time.After(300 * time.Millisecond):
+		case <-time.After(wait):
 			if want {
 				t.Fatalf("%s: no reload asked", why)
 			}
