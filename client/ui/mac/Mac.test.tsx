@@ -297,6 +297,26 @@ describe("Mewla for Mac", () => {
     await app.waitUntil(() => !app.shows("id:pair-phone-qr"), { timeout: 5_000 });
   }, 30_000);
 
+  // Clean Mac walk 12-23: the phone paired, "New device paired" came over the dialog, and one Escape left the dialog.
+  test("a phone that pairs takes Pair a phone's place: one Escape and nothing is open", async () => {
+    let devices: unknown[] = [];
+    const app = await open(APP, {
+      platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ pairPhone: true }),
+      network: { "GET http://127.0.0.1:1/devices": () => ({ status: 200, body: { devices } }) } as never,
+    });
+    await app.waitFor("id:pair-phone-dialog >> id:pair-phone-qr", { timeout: 15_000 });
+    await app.waitUntil(() => app.requests().some((request) => request.url.endsWith("/devices")));
+    await app.wait(300);
+    const now = new Date().toISOString();
+    devices = [{ id: "phone-new", name: "Pixel", added_at: now, last_seen_at: now }];
+    await app.host.send("app.daemonPush", { type: "device_added", device_id: "phone-new" });
+    await app.waitFor("id:device-added");
+    await app.waitFor("id:pair-phone", { state: "gone" });
+    await app.keyboard.press("escape");
+    await app.waitFor("id:device-added", { state: "gone" });
+    expect(app.shows("id:pair-phone")).toBe(false);
+  }, 30_000);
+
   test("Send to phone hands the shown code's link to the Mac's share menu (the host's app.share)", async () => {
     const shared: unknown[] = [];
     const host = macHost({ pairPhone: true }, {}, { "app.share": (data) => void shared.push(data) });

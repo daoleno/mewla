@@ -17,12 +17,17 @@ let qr = (barcode.results ?? []).first {
         url.queryItems?.contains(where: { $0.name == "p" && !($0.value ?? "").isEmpty }) == true
 }
 let link = qr != nil
+// "New device paired", which takes the pairing dialog's place once a phone has used its code.
+let notice = lines.contains("new device paired")
 switch CommandLine.arguments[2] {
 case "title": exit(title ? 0 : 1)
 case "confirm": exit(lines.contains { $0.hasPrefix("pair this") } ? 0 : 1)
-case "closed": exit(title || link ? 1 : 0)
+case "closed": exit(title || link || notice ? 1 : 0)
+case "notice": exit(notice && !title && !link ? 0 : 1)
+case "text":  // a line on the screen that carries the words
+    let words = CommandLine.arguments[3].lowercased()
+    exit(lines.contains { $0.contains(words) } ? 0 : 1)
 case "qr": exit(title && link ? 0 : 1)
-case "connections": exit(lines.contains("phones reach this mac") ? 0 : 1)
 case "no-code": exit((barcode.results ?? []).isEmpty ? 0 : 1)
 case "consent": exit(title && !link && lines.contains("allow trusted lan") ? 0 : 1)
 case "sign-in": exit(title && !link && lines.contains { $0.contains("sign in to reach this mac") } ? 0 : 1)
@@ -42,11 +47,6 @@ case "click":
     for type: CGEventType in [.leftMouseDown, .leftMouseUp] {
         CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
     }
-case "settings-state":
-    guard (barcode.results ?? []).isEmpty, !title, lines.contains("phones reach this mac") else { exit(1) }
-    let states = ["turn off lan", "turning off", "trusted lan access", "saved the network setting",
-                  "change trusted lan access", "not on wi", "applying its network setting"]
-    print(states.filter { state in lines.contains { $0.contains(state) } }.joined(separator: ","))
 case "redact":
     guard title, let qr, let source = CGImageSourceCreateWithURL(image as CFURL, nil),
           let pixels = CGImageSourceCreateImageAtIndex(source, 0, nil),

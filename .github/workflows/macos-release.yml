@@ -793,10 +793,19 @@ jobs:
           path: ${{ runner.temp }}/proof
           run-id: ${{ steps.source.outputs.run }}
           github-token: ${{ github.token }}
-      - name: A stand-in agent CLI (a runner has none), a HiDPI display, a neutral desktop
+      # As a person with Codex signed in: the real Codex CLI, its model a stand-in on loopback (the release gate's), so the
+      # first message gets an answer. The stand-in claude is for the sample Sessions after it (walk.sh installs it).
+      - name: Codex for Brain, a HiDPI display, a neutral desktop
         run: |
           set -x
-          sudo clang -Wall -Werror client/macos/scripts/stub-claude.c -o /usr/local/bin/claude
+          npm install --global --no-audit --no-fund @openai/codex@0.172.0
+          sudo ln -sf "$(command -v codex)" /usr/local/bin/codex
+          sudo ln -sf "$(command -v node)" /usr/local/bin/node
+          codex --version
+          mkdir -p "$HOME/.codex"
+          printf 'model = "mock-model"\nmodel_provider = "walk"\n[model_providers.walk]\nname = "walk"\nbase_url = "http://127.0.0.1:19894/v1"\nwire_api = "responses"\n' > "$HOME/.codex/config.toml"
+          nohup python3 -I client/scripts/lib/mock-responses.py 19894 "$RUNNER_TEMP/model.log" > /dev/null 2>&1 &
+          clang -Wall -Werror client/macos/scripts/stub-claude.c -o "$RUNNER_TEMP/stub-claude"
           F=client/macos/scripts/fidelity
           clang -fobjc-arc -framework Foundation -framework CoreGraphics "$F/vdisplay.m" -o "$RUNNER_TEMP/vdisplay"
           nohup "$RUNNER_TEMP/vdisplay" 1512 982 > "$RUNNER_TEMP/vdisplay.out" 2> "$RUNNER_TEMP/vdisplay.err" &

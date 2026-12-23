@@ -10,6 +10,7 @@ import mark from "./assets/mark.png";
 import { daemonPairing, joinLocalDaemon, localProblem, setMacLAN, shareLink, showMainWindow, thisMacServer, type DaemonPairing } from "./local";
 import { writeClipboard } from "../kit/clipboard";
 import { SignInPanel } from "../more/friends/SignInPanel";
+import { newDevice } from "../enrollment/newDevices";
 
 /** Pair a phone (DESIGN-MAC.md §2.4, `w-pair`): a 440 dialog over the window, radius 22, padding 20. */
 export const pairPhoneOpen = signal(false);
@@ -273,6 +274,11 @@ function PairPhone() {
 
 /** The dialog, over the window (mounted by the desktop overlays on the Mac). */
 export function PairPhoneDialog() {
+  // A device paired while it is open: its code is used, and "New device paired" (DeviceAdded) says who took it. The dialog
+  // leaves, so one Escape closes what is open. Only the news itself closes it, never an opening while some waits.
+  effect(() => {
+    if (newDevice()) pairPhoneOpen.set(false);
+  });
   return (
     <Dialog testID="pair-phone-dialog" open={pairPhoneOpen()} animation="fade" onOpenChange={({ open }) => pairPhoneOpen.set(open)}
       class="w-[440px] max-w-[92%] self-center my-auto overflow-hidden rounded-(--radius-bubble) shadow-float" backdropClass="bg-scrim">

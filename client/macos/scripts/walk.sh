@@ -10,7 +10,7 @@
 #
 # Needs a runner's Mac: Screen Recording and Accessibility for the shell (as GitHub's macOS runners have), a HiDPI
 # virtual display (fidelity/vdisplay.m) for captures at 2 px per pt. An agent CLI on PATH makes Brain start (a runner
-# has none: macos-release.yml installs the stand-in stub-claude.c, as a person with Claude Code installed has).
+# has none: macos-release.yml installs Codex with a stand-in model on loopback, as a person with Codex signed in has).
 set -uo pipefail
 src="$1"; out="$2"
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -160,9 +160,24 @@ codesign -dv --verbose=2 /Applications/Mewla.app 2>&1 | grep -E "Identifier|Auth
 osa -e 'tell application "Finder" to eject disk "Mewla"' >/dev/null 2>&1 || bounded 30 hdiutil detach /Volumes/Mewla >/dev/null 2>&1 || bounded 30 hdiutil detach -force /Volumes/Mewla >/dev/null 2>&1 || true
 say "the image is $( [[ -d /Volumes/Mewla ]] && echo "still mounted" || echo ejected)"
 
+# What the first answer is timed with, built before the clock starts. composer-at: the message box's middle in points
+# (the main window's bottom edge, less its margin and half its height).
+cat > "$RUNNER_TEMP/composer-at.swift" <<'SWIFT'
+import CoreGraphics
+let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+for w in list where (w[kCGWindowOwnerName as String] as? String) == "Mewla" && (w[kCGWindowLayer as String] as? Int) == 0 {
+  let b = w[kCGWindowBounds as String] as! [String: Double]
+  print(Int(b["X"]! + b["Width"]! / 2), Int(b["Y"]! + b["Height"]! - 32)); break
+}
+SWIFT
+swiftc "$RUNNER_TEMP/composer-at.swift" -o "$RUNNER_TEMP/composer-at" || exit 1
+swiftc "$here/fidelity/click.swift" -o "$RUNNER_TEMP/click" || exit 1
+swiftc "$here/check-pair-window.swift" -o "$RUNNER_TEMP/check-pair-window" || exit 1
+
 # 4. The first launch, as a double-click in Applications: Gatekeeper asks once; the person presses Open.
 launch /Applications/Mewla.app
 asked=""
+opened_at=$(date +%s)
 for i in $(seq 1 60); do
   # The question first: while it is up the app's process exists but has no window (its state is not always T).
   q=$(answer_gatekeeper)
@@ -170,6 +185,7 @@ for i in $(seq 1 60); do
     asked="$q"; sleep 1; shot 02-gatekeeper-asks
     say "Gatekeeper asked: $q"
     say "pressed Open in: $(press_open)"
+    opened_at=$(date +%s)
     break
   fi
   up_with_window && break
@@ -183,6 +199,29 @@ sleep 1; shot 03-first-window
 for i in $(seq 1 120); do health >/dev/null && break; sleep 1; done
 check "this Mac's Mewla answers (/health)" health
 health | tee "$out/health-1.json" >> "$log"; echo >> "$log"
+# The first answer, as a person gets it: a question typed into the window that just opened, until its reply is on the
+# screen. Brain is this Mac's own Codex; its model is the release gate's stand-in (lib/mock-responses.py), so what is
+# timed is Mewla and Codex, not a model.
+seen() { screencapture -x -D 1 "$RUNNER_TEMP/seen.png" && "$RUNNER_TEMP/check-pair-window" "$RUNNER_TEMP/seen.png" text "$1"; }
+first_answer() {
+  local typed i
+  for i in $(seq 1 90); do seen "Tell Brain" && break; sleep 0.5; done
+  "$RUNNER_TEMP/click" left $("$RUNNER_TEMP/composer-at") || return 1
+  osa -e 'tell application "System Events" to keystroke "ping-firstmac"' || return 1
+  typed=$(date +%s)
+  osa -e 'tell application "System Events" to key code 36' || return 1
+  for i in $(seq 1 180); do
+    if seen "pong-firstmac"; then
+      echo "first answer: $(( $(date +%s) - opened_at )) s after Open, $(( $(date +%s) - typed )) s after Return"
+      return 0
+    fi
+    sleep 0.3
+  done
+  return 1
+}
+check "Brain answers the first message" first_answer
+grep "^first answer:" "$log" || true
+shot 04-first-answer
 launchctl print "gui/$(id -u)/$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" /Applications/Mewla.app/Contents/Info.plist 2>/dev/null || echo ai.mewla).daemon" 2>/dev/null | grep -E "program identifier|state =|pid =" | tee -a "$log"
 # The first run settles (the waking cat, then ready).
 sleep 15
@@ -206,7 +245,6 @@ if [[ "$x" =~ ^[0-9]+$ ]]; then
   paired_by="the cat's menu"
 fi
 sleep 2
-swiftc "$here/check-pair-window.swift" -o "$RUNNER_TEMP/check-pair-window" || exit 1
 if bun "$here/lan-phone-walk.ts" "$RUNNER_TEMP/check-pair-window" "$out" >> "$log" 2>&1; then
   say "ok: consent, exact displayed QR, phone WebSocket after dismissal, restart and LAN off"
 else
@@ -234,6 +272,8 @@ python3 -I -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:3]);
 
 # Populate the installed daemon through its CLI. These named Sessions only wait on the CI Mac.
 cli=/Applications/Mewla.app/Contents/Helpers/mewla
+# Only now: Brain's agent, chosen on the first run, stays the real Codex.
+[[ ! -x "$RUNNER_TEMP/stub-claude" ]] || sudo install -m 755 "$RUNNER_TEMP/stub-claude" /usr/local/bin/claude
 hold="$RUNNER_TEMP/hold-session.sh"
 printf '#!/bin/sh\nexec sleep 1800\n' > "$hold"
 chmod 700 "$hold"

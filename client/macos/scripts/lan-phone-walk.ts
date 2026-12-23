@@ -82,10 +82,17 @@ async function observeOff(label: string) {
   console.log(`Off check ${label}: ` + JSON.stringify({ local, lan, choice }));
   return choice === "later" && local.result === "healthy" && lan.every((r) => ["unavailable", "TLS-only"].includes(r.result));
 }
+/** The words in Settings' Connections group ("" while it is not there), scrolled into view. */
+function connections() {
+  const result = spawnSync("osascript", [join(import.meta.dir, "lan-element.applescript"), "settings-connections", "scroll"], { timeout: 40_000, encoding: "utf8" });
+  return result.status === 0 ? result.stdout : "";
+}
 function captureSettings(label: string) {
-  const result = inspect("settings-state");
-  console.log(`Connections ${label}: ${result.status === 0 ? result.stdout.trim() : "page not visible"}`);
-  if (result.status === 0) copyFileSync(screen, join(out, `connections-${label}.png`));
+  const words = connections();
+  // Its values are this Mac's addresses: only which rows there are goes to the log.
+  console.log(`Connections ${label}: ` + (["Anywhere", "This Wi\u2011Fi", "Trusted LAN access", "Turn off LAN", "Turning off"].filter((row) => words.includes(row)).join(", ") || "not there"));
+  snap();
+  if (inspect("qr").status !== 0) copyFileSync(screen, join(out, `connections-${label}.png`));
 }
 async function phoneSocket(url: string, daemonId: string) {
   const auth = await buildAuthorizationHeader({ daemonId, purpose: "mewla-connect" });
@@ -148,8 +155,11 @@ try {
   const phone = await pairWith(target);
   const socket = await phoneSocket(phone.url, phone.daemonId);
   await roundTrip(socket, "before-dismiss");
+  // The code is used: the dialog gives way to the news of the phone, and one Escape leaves nothing open.
+  await until("New device paired did not take the dialog's place", () => inspect("notice").status === 0, 20);
+  copyFileSync(screen, join(out, "06-new-device.png"));
   esc();
-  await until("pairing sheet still open", () => inspect("closed").status === 0);
+  await until("one Escape left a dialog open", () => inspect("closed").status === 0, 15);
   await roundTrip(socket, "after-dismiss");
   console.log("Bun phone client paired through the displayed LAN QR. The same authenticated WebSocket answered after dismissal.");
   fromFile();
@@ -168,22 +178,19 @@ try {
   console.log("Restart retained LAN and the original paired phone authenticated again.");
   osa('tell application "System Events" to keystroke "," using command down');
   try {
-    await until("Connections settings did not open", () => {
-      if (inspect("connections").status === 0) return true;
-      inspect("click", "Connections");
-      return false;
-    });
-    console.log("Settings showed the phone routes on its Connections page.");
+    await until("Connections is not in Settings", () => connections().includes("Trusted LAN access"));
+    console.log("Settings showed the phone routes in its Connections group.");
     captureSettings("before");
     await observeOff("before click");
     if (startupChoice() !== "lan") throw new Error("expected saved LAN consent before opt-out");
-    console.log(pressButton("Settings", "mac-lan-off"));
+    console.log(pressButton("Mewla", "mac-lan-off"));
     const start = performance.now();
     await until("off action did not persist and recover both listeners", async () => {
       const ok = await observeOff(`${Math.round(performance.now() - start)}ms`);
       if (!ok) await wait(1500);
       return ok;
     }, 100);
+    await until("Connections still offers Turn off LAN", () => { const words = connections(); return words !== "" && !words.includes("Turn off LAN"); });
     captureSettings("after-off");
   } catch (error) {
     captureSettings("at-failure");
