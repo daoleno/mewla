@@ -171,6 +171,9 @@ func (a *anthropicEncoder) flushTools() {
 
 func (a *anthropicEncoder) handle(e Event) {
 	switch e.Kind {
+	case EvModel:
+		a.model = e.Text
+		return
 	case EvUsage:
 		a.usage.add(e.Usage)
 		return

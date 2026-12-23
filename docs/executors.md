@@ -194,8 +194,11 @@ never shown again; leaving the field empty keeps the saved key.
 
 Any agent runs on any Provider: a Custom Gateway or local server may speak
 OpenAI Chat Completions, Anthropic Messages or OpenAI Responses, and Mewla
-translates. When Claude Code asks for a Claude model the Provider does not
-serve, a model it does serve answers.
+translates. A Claude Session keeps the model you chose, including on a fallback
+connection. If the Provider cannot serve it, you see an error. For Claude Code’s
+own title and subagent requests, Mewla can use the newest listed version of
+the same family, or another available model if the family is missing. The
+reply carries the model the Provider reports.
 
 **Your CLIs outside Mewla.** The daemon runs a local gateway (`127.0.0.1:3425`
 or the next free port) and points Codex (a marked block in its `config.toml`,
@@ -236,7 +239,10 @@ failures), recent requests and errors. `mewla providers usage --connection
 
 **Models.** A Provider's page turns each model on or off for every agent using
 it; a Session asking for a model that is off fails. Choosing a connection sets
-no default model: each CLI keeps its own.
+no default model: each CLI keeps its own. Mewla checks ready connections at
+startup and every six hours. A missing model triggers a fresh check, shared
+across requests to the same connection for 30 seconds. A failed check keeps
+the last good list and never authorizes a substitution.
 
 **Prompt cache.** A Claude Session Mewla starts on an API key or gateway gets
 `CLAUDE_CODE_PROMPT_CACHE_TTL=1h` (1-hour cache writes cost more than 5-minute

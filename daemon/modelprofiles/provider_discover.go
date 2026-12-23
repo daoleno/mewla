@@ -289,10 +289,32 @@ func (o *Owner) DiscoverProviderModels(connectionID string, force bool) ([]Provi
 	return res.Entries, err
 }
 
+// Renew ready connections at startup and periodically. Use the request
+// path's single flight and cooldown, including when the last attempt failed.
+func (o *Owner) renewProviderModels(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		for _, profile := range o.store.Catalog().Profiles {
+			if ctx.Err() != nil {
+				return
+			}
+			if isAccountConnection(profile) && o.connectionReady(profile) {
+				_, _ = o.refreshRouteModelCatalog(profile.ID)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 // DiscoverProviderModelsDetailed returns entries plus LKG persistence honesty.
 func (o *Owner) DiscoverProviderModelsDetailed(connectionID string, force bool) (DiscoverProviderModelsResult, error) {
 	out := DiscoverProviderModelsResult{}
-	if o == nil || !o.started {
+	if o == nil {
 		return out, fmt.Errorf("%w: owner not started", ErrInvalid)
 	}
 	connectionID = normalizeID(connectionID)
@@ -301,6 +323,10 @@ func (o *Owner) DiscoverProviderModelsDetailed(connectionID string, force bool) 
 		return out, err
 	}
 	o.mu.Lock()
+	if !o.started {
+		o.mu.Unlock()
+		return out, fmt.Errorf("%w: owner not started", ErrInvalid)
+	}
 	if o.discovery == nil {
 		o.discovery = newModelDiscoveryCache()
 		if o.discoveryPath != "" {
@@ -334,8 +360,19 @@ func (o *Owner) DiscoverProviderModelsDetailed(connectionID string, force bool) 
 		probe = compiled
 	}
 
-	ids, metadata, discoverErr := fetchUpstreamModels(context.Background(), cache.client, probe, o.creds, o.lookup)
+	ids, metadata, discoverErr := fetchUpstreamModels(o.backgroundCtx, cache.client, probe, o.creds, o.lookup)
+	if err := o.backgroundCtx.Err(); err != nil {
+		return out, err
+	}
+	// An edit or deletion during the fetch supersedes its answer.
+	o.mu.Lock()
+	current, err := o.GetProfile(connectionID)
+	if err != nil || current.BaseURL != profile.BaseURL || activeCredentialRef(current) != activeCredentialRef(profile) {
+		o.mu.Unlock()
+		return out, ErrNotFound
+	}
 	cache.putModels(key, ids, metadata, discoverErr)
+	o.mu.Unlock()
 	if discoverErr == nil && o.modelsObserved != nil {
 		o.modelsObserved(ids)
 	}

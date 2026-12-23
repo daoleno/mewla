@@ -206,6 +206,9 @@ func (r *responsesEncoder) flushTools() {
 
 func (r *responsesEncoder) handle(e Event) {
 	switch e.Kind {
+	case EvModel:
+		r.model = e.Text
+		return
 	case EvUsage:
 		r.usage.add(e.Usage)
 		return

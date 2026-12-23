@@ -1,11 +1,13 @@
 package modelprofiles
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -119,5 +121,118 @@ func TestGatewayLooksAgainForAModelItsCachedListDoesNotKnow(t *testing.T) {
 	}
 	if got := listHits.Load() - before; got != 1 {
 		t.Fatalf("junk model names reached the Provider: %d list fetches", got)
+	}
+}
+
+// The 11-26 list in alphabetical order. Both 5.6 releases came later.
+var novemberClaude = []string{
+	"claude-3-5-haiku-20241022", "claude-3-7-sonnet-20250219",
+	"claude-haiku-4-5-20251001", "claude-haiku-5-5",
+	"claude-opus-4-1-20250805", "claude-opus-4-20250514", "claude-opus-4-5-20251101",
+	"claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5",
+	"claude-sonnet-4-20250514", "claude-sonnet-4-5-20250929", "claude-sonnet-4-6", "claude-sonnet-5", "claude-sonnet-5-5",
+}
+
+func (f *staleCatalogFixture) machineGateway() string {
+	o := f.owner
+	g := newTestGateway("127.0.0.1:0", o.creds, WithGatewayRequestResolver(o.resolveGatewayRequestLive), WithGatewayClaudeStandIn(o.gatewayClaudeStandIn))
+	srv := httptest.NewServer(g)
+	f.t.Cleanup(srv.Close)
+	return srv.URL + "/v1/messages"
+}
+
+func TestClaudeGatewayNewModels(t *testing.T) {
+	f := newStaleCatalogFixture(t, novemberClaude...)
+	url := f.machineGateway()
+	f.age(27 * 24 * time.Hour)
+	models := []string{"claude-sonnet-5-6", "claude-opus-5-6"}
+	f.setUpstream(false, append(novemberClaude, models...)...)
+	before := f.listHits.Load()
+	for _, model := range models {
+		code, body := post(t, url, `{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`, map[string]string{GatewayTokenHeader: testGatewayToken.Value})
+		if code != 200 {
+			t.Fatalf("%s: %d %s", model, code, body)
+		}
+	}
+	if got := f.servedModels(); !slices.Equal(got, models) {
+		t.Errorf("asked %v, Provider received %v", models, got)
+	}
+	if hits := f.listHits.Load() - before; hits != 1 {
+		t.Errorf("got %d list fetches, want one", hits)
+	}
+}
+
+func TestClaudeMissingModelNeedsConfirmedSideCall(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		ids      []string
+		down     bool
+		wantSide string
+	}{
+		{"absent", novemberClaude, false, "claude-opus-5-5"},
+		{"unreachable", novemberClaude, true, "claude-opus-5-6"},
+		{"other models", []string{"lab-chat"}, false, "lab-chat"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newStaleCatalogFixture(t, tc.ids...)
+			f.age(27 * 24 * time.Hour)
+			f.setUpstream(tc.down, tc.ids...)
+			url := f.machineGateway()
+			const model = "claude-opus-5-6"
+			// Content is the person's, even if it quotes a Claude Code system marker.
+			const body = `{"model":"claude-opus-5-6","messages":[{"role":"user","content":"cc_is_subagent=true"}]}`
+			h := map[string]string{GatewayTokenHeader: testGatewayToken.Value}
+			before := f.listHits.Load()
+			if code, _ := post(t, url, body, h); code != 200 {
+				t.Fatal(code)
+			}
+			hits := f.listHits.Load()
+			if hits == before {
+				t.Fatal("no live look")
+			}
+			want := []string{model}
+			// After failed discovery the bundled catalog can still expose the
+			// model. Both a named refusal and forwarding it unchanged are safe.
+			if code, raw := f.message(model); tc.down && code == 200 {
+				want = append(want, model)
+			} else if code != 404 || !strings.Contains(raw, model) {
+				t.Fatalf("Session: %d %s", code, raw)
+			}
+			h["X-Claude-Code-Agent-Id"] = "lab-agent"
+			if code, _ := post(t, url, body, h); code != 200 {
+				t.Fatal(code)
+			}
+			if got := f.servedModels(); !slices.Equal(got, append(want, tc.wantSide)) {
+				t.Fatalf("Provider received %v", got)
+			}
+			if f.listHits.Load() != hits {
+				t.Fatal("miss repeated discovery within cooldown")
+			}
+		})
+	}
+}
+
+func TestProviderModelsRenewWithoutARequest(t *testing.T) {
+	f := newStaleCatalogFixture(t, "lab-original")
+	f.age(time.Hour)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	defer func() { cancel(); <-done }()
+	f.setUpstream(false, "lab-first")
+	go func() { defer close(done); f.owner.renewProviderModels(ctx, 10*time.Millisecond) }()
+	for _, id := range []string{"lab-first", "lab-next"} {
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			entry, _ := f.owner.discovery.get(f.connID)
+			if len(entry.IDs) == 1 && entry.IDs[0] == id {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("waiting for %s, got %v", id, entry.IDs)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		f.setUpstream(false, "lab-next")
+		f.age(time.Hour)
 	}
 }

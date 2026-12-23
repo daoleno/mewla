@@ -142,6 +142,7 @@ type ToolChoice struct {
 
 // Event kinds a decoder emits from an upstream's reply.
 const (
+	EvModel     = "model"      // Text: model named by the upstream reply
 	EvText      = "text"       // Text: a piece of the answer
 	EvThinking  = "thinking"   // Text: a piece of the model's thinking
 	EvSignature = "signature"  // Text: the thinking block's signature

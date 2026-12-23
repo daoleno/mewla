@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -250,24 +251,23 @@ func (o *Owner) resolveGatewayRequestLive(protocol, modelID string) (GatewayUpst
 	return o.resolveGatewayRequest(protocol, modelID)
 }
 
-// gatewayClaudeStandIn is the model a plain-terminal Claude Code's request
-// goes out as when the chosen Claude connection's list (as the Provider
-// answered it) lacks the Claude id asked for. See claudeStandIn.
-func (o *Owner) gatewayClaudeStandIn(profileID, model string) (string, bool) {
-	if o == nil || o.store == nil || !o.connectionListedByProvider(profileID) {
+// A miss on the machine gateway (including a fallback connection) gets
+// the same bounded refresh as a Session route. An uncertain list or an
+// ordinary request leaves the Provider to answer for the exact model.
+func (o *Owner) gatewayClaudeStandIn(profileID, model string, side bool) (string, bool) {
+	e, _ := o.discovery.get(profileID)
+	if slices.Contains(e.IDs, model) || model == "" {
+		return "", false
+	}
+	catalog, err := o.refreshRouteModelCatalog(profileID)
+	if err != nil || !side || catalogServesModel(catalog, model) {
 		return "", false
 	}
 	profile, err := o.store.Get(profileID)
 	if err != nil {
 		return "", false
 	}
-	entries, _ := o.modelsForConnection(profile, false)
-	for _, e := range entries {
-		if e.Available && e.ID == model {
-			return "", false
-		}
-	}
-	return claudeStandIn(model, standInCandidates(entries), profile.Model)
+	return claudeStandIn(model, standInCandidates(catalog.Entries), profile.Model)
 }
 
 // connectionListedByProvider reports whether the Provider itself has answered
@@ -305,7 +305,14 @@ func (o *Owner) resolveGatewayRequest(protocol, modelID string) (GatewayUpstream
 		return GatewayUpstream{}, ErrModelUnsupported
 	}
 	if protocol == GatewayProtocolAnthropic {
-		return o.selectedClaudeGatewayUpstream()
+		up, err := o.selectedClaudeGatewayUpstream()
+		if normalized, ok := normalizeClaudeContextModel(modelID); ok {
+			modelID = normalized
+		}
+		if err == nil && o.gatewayModelDisabled(up.ProfileID, modelID) {
+			return GatewayUpstream{}, ErrNotFound
+		}
+		return up, err
 	}
 	wantClient := ClientCodex
 	wantSlug, wantModel := splitGatewayModelID(modelID)

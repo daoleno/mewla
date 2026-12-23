@@ -284,6 +284,7 @@ func pairToolCalls(msgs []Message) []Message {
 }
 
 type chatChunk struct {
+	Model   string `json:"model"`
 	Choices []struct {
 		Index int `json:"index"`
 		Delta *struct {
@@ -355,6 +356,9 @@ func DecodeChat(body io.Reader, contentType string, emit func(Event)) error {
 			emit(Event{Kind: EvError, Err: c.Error.toError(0)})
 			return nil
 		}
+		if c.Model != "" {
+			emit(Event{Kind: EvModel, Text: c.Model})
+		}
 		for _, ch := range c.Choices {
 			if ch.Index != 0 || ch.Message == nil {
 				continue
@@ -381,6 +385,7 @@ func DecodeChat(body io.Reader, contentType string, emit func(Event)) error {
 	sse := newSSEReader(body)
 	started := map[int]bool{}
 	stopped := false
+	named := false
 	for {
 		ev, err := sse.next()
 		if errors.Is(err, io.EOF) {
@@ -406,6 +411,10 @@ func DecodeChat(body io.Reader, contentType string, emit func(Event)) error {
 		if c.Error != nil {
 			emit(Event{Kind: EvError, Err: c.Error.toError(0)})
 			return nil
+		}
+		if !named && c.Model != "" {
+			emit(Event{Kind: EvModel, Text: c.Model})
+			named = true
 		}
 		for _, ch := range c.Choices {
 			if ch.Index != 0 {

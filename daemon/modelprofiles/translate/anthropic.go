@@ -297,6 +297,7 @@ type anthropicStreamEvent struct {
 	Type    string `json:"type"`
 	Index   int    `json:"index"`
 	Message *struct {
+		Model string         `json:"model"`
 		Usage anthropicUsage `json:"usage"`
 	} `json:"message"`
 	ContentBlock *struct {
@@ -338,6 +339,7 @@ func DecodeAnthropic(body io.Reader, contentType string, emit func(Event)) error
 			return err
 		}
 		var whole struct {
+			Model   string           `json:"model"`
 			Content []anthropicBlock `json:"content"`
 			Stop    string           `json:"stop_reason"`
 			Usage   anthropicUsage   `json:"usage"`
@@ -349,6 +351,9 @@ func DecodeAnthropic(body io.Reader, contentType string, emit func(Event)) error
 		if whole.Error != nil {
 			emit(Event{Kind: EvError, Err: whole.Error.toError(0)})
 			return nil
+		}
+		if whole.Model != "" {
+			emit(Event{Kind: EvModel, Text: whole.Model})
 		}
 		for i, b := range whole.Content {
 			switch b.Type {
@@ -388,6 +393,9 @@ func DecodeAnthropic(body io.Reader, contentType string, emit func(Event)) error
 		switch e.Type {
 		case "message_start":
 			if e.Message != nil {
+				if e.Message.Model != "" {
+					emit(Event{Kind: EvModel, Text: e.Message.Model})
+				}
 				emit(Event{Kind: EvUsage, Usage: e.Message.Usage.usage()})
 			}
 		case "content_block_start":

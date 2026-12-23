@@ -83,7 +83,7 @@ func TestClaudeCodeOnAChatUpstream(t *testing.T) {
 	}
 
 	upstream := sseBody(
-		`data: {"choices":[{"index":0,"delta":{"reasoning_content":"hmm"}}]}`,
+		`data: {"model":"lab-reply","choices":[{"index":0,"delta":{"reasoning_content":"hmm"}}]}`,
 		`data: {"choices":[{"index":0,"delta":{"content":"Here: "}}]}`,
 		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"Bash","arguments":"{\"cmd\":"}}]}}]}`,
 		`data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_b","function":{"name":"Bash","arguments":"{\"cmd\":\"pwd\"}"}}]}}]}`,
@@ -97,6 +97,9 @@ func TestClaudeCodeOnAChatUpstream(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := clientEvents(t, w.Body.String())
+	if events[0]["message"].(map[string]any)["model"] != "lab-reply" {
+		t.Fatalf("message_start lost answering model: %v", events[0])
+	}
 	got := strings.Join(types(events), " ")
 	want := "message_start content_block_start content_block_delta content_block_delta content_block_stop content_block_start content_block_delta content_block_stop " +
 		"content_block_start content_block_delta content_block_stop content_block_start content_block_delta content_block_stop message_delta message_stop"
@@ -301,9 +304,9 @@ func TestAStreamCutShortIsAnError(t *testing.T) {
 func TestWholeRepliesForNonStreamingAgents(t *testing.T) {
 	x, _ := Prepare(APIAnthropic, APIChat, []byte(`{"model":"m","max_tokens":5,"messages":[{"role":"user","content":"hi"}]}`), "")
 	w := httptest.NewRecorder()
-	_, _ = x.Reply(w, upstreamResp(200, "application/json", `{"choices":[{"index":0,"message":{"content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1}}`))
+	_, _ = x.Reply(w, upstreamResp(200, "application/json", `{"model":"lab-reply","choices":[{"index":0,"message":{"content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1}}`))
 	var msg map[string]any
-	if json.Unmarshal(w.Body.Bytes(), &msg) != nil || msg["type"] != "message" || msg["stop_reason"] != "end_turn" {
+	if json.Unmarshal(w.Body.Bytes(), &msg) != nil || msg["type"] != "message" || msg["model"] != "lab-reply" || msg["stop_reason"] != "end_turn" {
 		t.Fatalf("body=%s", w.Body.String())
 	}
 	if c := msg["content"].([]any)[0].(map[string]any); c["text"] != "hello" {
