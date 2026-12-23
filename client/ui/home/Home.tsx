@@ -410,9 +410,10 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
     return room.left || room.right ? { paddingLeft: base.left + room.left, paddingRight: base.right + room.right } : {};
   };
   return (
-    <View testID="home-header" class={`bg-background ${macApp ? "border-b-[0.5px] border-border" : mac ? "pl-[18px] pr-3" : wide() ? "px-4" : "px-2"}`} style={{ paddingTop: homeHeaderInset(), ...pad() }}
+    <View testID="home-header" class={`bg-background ${macApp ? "border-b-[0.5px] border-border" : mac ? "pl-[18px] pr-3" : wide() ? "px-4" : "px-2"}`} style={{ paddingTop: homeHeaderInset(), ...(macApp ? { height: STRIP.height + homeHeaderInset() } : {}), ...pad() }}
       onContextMenu={macApp ? () => menuOpen.set(true) : undefined}>
-      {/* The tray hangs from this row's bottom (HOME_HEADER_HEIGHT). */}
+      {/* The tray hangs from this row's bottom (HOME_HEADER_HEIGHT). The Mac strip keeps its 52 whatever the hairline
+          takes: a whole point on a 1x screen, half on a Retina one (NSH 0.11 lays borders out in whole pixels). */}
       <View class="flex-row items-center gap-1" style={{ height: macApp ? STRIP.height - 0.5 : mac ? 46 : HOME_HEADER_HEIGHT }}>
         <If when={wide()} else={<HoldToSwitch testID="home-cat" label={`Computer, ${current()?.name ?? ""}`}
             onPress={openCatPage} class="min-h-[48px] min-w-0 shrink flex-row items-center pr-2 active:opacity-70">
