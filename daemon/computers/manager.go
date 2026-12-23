@@ -128,7 +128,7 @@ type peerConn struct {
 	// serving are the calls under way here for the other side, by call id.
 	serving map[string]servedCall
 	// seen are the calls that came by lane, should they be asked again.
-	seen  map[string]*laneCall
+	seen  laneCalls
 	slots callSlots
 	// served counts the calls being served; the channel's end waits for them.
 	served sync.WaitGroup
@@ -146,6 +146,10 @@ type peerConn struct {
 	// being opened elsewhere to take this one's place.
 	pace pace
 	move atomic.Pointer[move]
+	// name is this computer's own name for the channel, said what the other
+	// one said on it of its local network (direct.go).
+	name string
+	said atomic.Pointer[Direct]
 	// ctx ends with the channel. lanePtr is its direct lane, if any
 	// (direct.go); lane marks a connection that is one, ponged counts the
 	// pings it answered.
@@ -194,7 +198,7 @@ func (c *peerConn) underWay() (calls, commands int) {
 
 func newPeerConn(ws *websocket.Conn, url string) *peerConn {
 	return &peerConn{ws: ws, url: url, wake: make(chan struct{}, 1), closed: make(chan struct{}),
-		calls: map[string]*pendingCall{}, serving: map[string]servedCall{}, seen: map[string]*laneCall{}, bulk: newBulkFlow(), tellGot: make(chan struct{}, 1)}
+		calls: map[string]*pendingCall{}, serving: map[string]servedCall{}, name: newNonce(), bulk: newBulkFlow(), tellGot: make(chan struct{}, 1)}
 }
 
 func (c *peerConn) write(f frame) error {
@@ -691,13 +695,22 @@ func (m *Manager) helloFor(key string) Hello {
 	hello := m.hello()
 	m.mu.Lock()
 	hello.AllowsYou = m.allowedLocked(m.peerDaemonIDLocked(key))
-	peerID, _ := m.peerIdentityLocked(key)
 	m.mu.Unlock()
-	hello.Direct = m.directFor(peerID)
 	if !hello.AllowsYou {
 		hello.Caps = Caps{OS: hello.Caps.OS, Arch: hello.Caps.Arch, Distro: hello.Caps.Distro}
 		hello.OpenRequests = nil
 	}
+	return hello
+}
+
+// helloOn is helloFor said on a live channel: also where this computer is on
+// its local network, for a lane that belongs to this channel.
+func (m *Manager) helloOn(key string, conn *peerConn) Hello {
+	hello := m.helloFor(key)
+	m.mu.Lock()
+	peerID, _ := m.peerIdentityLocked(key)
+	m.mu.Unlock()
+	hello.Direct = m.directFor(peerID, conn.name)
 	return hello
 }
 
@@ -732,7 +745,6 @@ func (m *Manager) name() string {
 // serve owns one live channel: it sends due outbox items for this peer and
 // delivers what the peer sends to this computer's Brain.
 func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote Hello) {
-	remote.Direct = m.checkedDirect(key, remote.Direct)
 	parent := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	conn.ctx = ctx
@@ -781,6 +793,9 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 		cancel()
 		conn.ws.Close()
 		close(conn.closed)
+		if lane := conn.lane_(); lane != nil {
+			<-lane.closed // it ends with ctx, and brings no call after this
+		}
 		workers.Wait()
 		// A call that ignores its ended context does not hold the channel's
 		// end: its answer has nowhere to go, and the computer is offline now.
@@ -879,12 +894,12 @@ func (m *Manager) readFrames(ctx context.Context, key string, channel, via *peer
 			var known *answer
 			first := true
 			if via != channel || incoming.Call.Again {
-				first, known = channel.firstSeenLocked(id)
+				first, known = channel.seen.first(id, incoming.Call.Again, time.Now())
 			}
 			busy := first && len(channel.serving) >= maxConcurrentCalls+maxWaitingCalls
 			switch {
 			case busy:
-				delete(channel.seen, id) // it never started here
+				channel.seen.never(id) // it never started here
 			case first:
 				channel.serving[id] = servedCall{stop: stop, method: incoming.Call.Method, via: via}
 			default:
@@ -914,6 +929,7 @@ func (m *Manager) readFrames(ctx context.Context, key string, channel, via *peer
 				defer func() {
 					channel.callMu.Lock()
 					delete(channel.serving, id)
+					channel.seen.done(id, nil, false, time.Now()) // it got no turn
 					channel.callMu.Unlock()
 				}()
 				if !channel.slots.acquire(callCtx) {
@@ -939,7 +955,7 @@ func (m *Manager) readFrames(ctx context.Context, key string, channel, via *peer
 			// A later hello only brings new caps; who is at the other end
 			// was settled by the first.
 			if incoming.Hello != nil && via == channel {
-				direct := m.checkedDirect(key, incoming.Hello.Direct)
+				channel.said.Store(m.checkedDirect(key, incoming.Hello.Direct))
 				m.mu.Lock()
 				moved := false
 				if hello, ok := m.hellos[key]; ok {
@@ -947,7 +963,6 @@ func (m *Manager) readFrames(ctx context.Context, key string, channel, via *peer
 					hello.AllowsYou = incoming.Hello.AllowsYou
 					hello.Caps = incoming.Hello.Caps
 					hello.OpenRequests = incoming.Hello.OpenRequests
-					hello.Direct = direct
 					m.hellos[key] = hello
 				}
 				m.mu.Unlock()
@@ -971,7 +986,16 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 	// once early too, in case they changed while the channel opened.
 	var sentCaps Caps
 	sentAddresses := m.ownAddresses()
-	sentDirect := m.directAddresses()
+	// Where it is on its local network is said on the open channel only: a lane
+	// belongs to this one.
+	var sentDirect []string
+	if hello := m.helloOn(key, conn); hello.Direct != nil {
+		if err := conn.write(frame{Type: "hello", Hello: &hello}); err != nil {
+			conn.ws.Close()
+			return
+		}
+		sentDirect = hello.Direct.addresses()
+	}
 	// The open-request count is told as soon as it moves (checked every
 	// tick); it rides a hello with the caps last sent.
 	sentCount := m.openRequests()
@@ -1004,7 +1028,7 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 				}
 			}
 			if pings%6 != 0 && !sameCount(m.openRequests(), sentCount) {
-				hello := m.helloFor(key)
+				hello := m.helloOn(key, conn)
 				if err := conn.write(frame{Type: "hello", Hello: &hello}); err != nil {
 					logger.Info("a hello to a computer could not be written; the channel ends", applog.Err(err))
 					conn.ws.Close()
@@ -1013,7 +1037,7 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 				sentCaps, sentCount = hello.Caps, hello.OpenRequests
 			}
 			if pings%6 == 0 {
-				if hello := m.helloFor(key); !reflect.DeepEqual(hello.Caps, sentCaps) || !sameCount(hello.OpenRequests, sentCount) || hello.AllowsYou != sentAllows || !slices.Equal(hello.Addresses, sentAddresses) || !slices.Equal(hello.Direct.addresses(), sentDirect) {
+				if hello := m.helloOn(key, conn); !reflect.DeepEqual(hello.Caps, sentCaps) || !sameCount(hello.OpenRequests, sentCount) || hello.AllowsYou != sentAllows || !slices.Equal(hello.Addresses, sentAddresses) || !slices.Equal(hello.Direct.addresses(), sentDirect) {
 					if err := conn.write(frame{Type: "hello", Hello: &hello}); err != nil {
 						logger.Info("a hello to a computer could not be written; the channel ends", applog.Err(err))
 						conn.ws.Close()

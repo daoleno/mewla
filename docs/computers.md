@@ -193,8 +193,9 @@ answers. An address set with `prefer` is never left for a better one.
 go straight between them, encrypted, and not through Mewla Relay.
 `mewla computers list` then says "online, directly on the local network". The
 ordinary link stays open beside it. Leave the network and what was asked goes
-on over that link: a running command keeps running, runs once, and its result
-still comes. Only one of the two has to be able to reach the other. A Mac
+on over that link: a running command keeps running, and its result still
+comes. Only a result that was on its way in that second can be lost; you are
+then told it may have happened. Nothing runs twice. Only one of the two has to be able to reach the other. A Mac
 never opens this connection itself, because macOS would ask you about the
 local network; the other computer does. Two Macs therefore keep to the
 ordinary link. See

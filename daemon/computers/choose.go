@@ -103,7 +103,9 @@ type move struct {
 	url    string
 }
 
-var probeClient = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+var probeClient = &http.Client{Transport: &http.Transport{DisableKeepAlives: true},
+	// Whoever answers there must not send this computer elsewhere.
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 // probe is how long base takes to answer one small request on a connection of
 // its own; probeLimit when it does not. Nothing is said to it or believed of

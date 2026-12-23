@@ -114,7 +114,7 @@ func (m *Manager) tellCaps() {
 	}
 	m.mu.Unlock()
 	for key, conn := range conns {
-		hello := m.helloFor(key)
+		hello := m.helloOn(key, conn)
 		if err := conn.write(frame{Type: "hello", Hello: &hello}); err != nil {
 			conn.ws.Close()
 		}

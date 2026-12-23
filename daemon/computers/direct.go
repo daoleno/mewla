@@ -38,6 +38,11 @@ import (
 // their identity keys, so which of them dials does not matter and no secret is
 // handed over beforehand. An address is only a hint: a wrong one fails. There
 // is no fallback to plain HTTP; the fallback is the channel.
+//
+// A lane belongs to one channel, not to a computer: a pair added from both
+// sides has two, each with its own rights, calls and Workers. Each end gives
+// its channel a random name, says it on that channel only, and signs it with
+// the lane; a lane for a channel that is gone is refused.
 
 // DirectPath is the route of a lane on the daemon's listeners.
 const DirectPath = "/computer/direct"
@@ -46,6 +51,8 @@ const DirectPath = "/computer/direct"
 type Direct struct {
 	// Addresses are "ip:port", IPv4 of its local networks only.
 	Addresses []string `json:"addresses,omitempty"`
+	// Channel is its name for the channel this is said on.
+	Channel string `json:"channel,omitempty"`
 	// Pin is the SHA-256 of its transport key (hex).
 	Pin string `json:"pin,omitempty"`
 	// Dials: it may dial the other one. A Mac does not: macOS asks the person
@@ -55,11 +62,13 @@ type Direct struct {
 	Assertion *auth.ServerAssertion `json:"assertion,omitempty"`
 }
 
-// laneHello are the three messages that open a lane: who dials and its nonce;
-// the answerer's nonce and its proof; the dialler's proof.
+// laneHello are the three messages that open a lane: who dials, its nonce and
+// the answerer's name for the channel; the answerer's nonce and its proof; the
+// dialler's proof.
 type laneHello struct {
 	DaemonID  string                `json:"daemon_id,omitempty"`
 	Nonce     string                `json:"nonce,omitempty"`
+	Channel   string                `json:"channel,omitempty"`
 	Assertion *auth.ServerAssertion `json:"assertion,omitempty"`
 }
 
@@ -103,17 +112,19 @@ func directClaim(d Direct, from, to string) string {
 	if d.Dials {
 		dials = "dials"
 	}
-	return shortHash(append([]string{"mewla-computer-lan", strings.ToLower(from), strings.ToLower(to), strings.ToLower(d.Pin), dials}, d.Addresses...)...)
+	return shortHash(append([]string{"mewla-computer-lan", strings.ToLower(from), strings.ToLower(to), strings.ToLower(d.Pin), dials, d.Channel}, d.Addresses...)...)
 }
 
 // laneChallenge is what either end of a lane signs: its role, the nonce the
-// other chose, both identities and the transport key the lane runs under.
-func laneChallenge(role, nonce, answerer, dialler, pin string) string {
-	return shortHash("mewla-computer-lane", role, strings.ToLower(nonce), strings.ToLower(answerer), strings.ToLower(dialler), strings.ToLower(pin))
+// other chose, both identities, the transport key the lane runs under and the
+// answerer's name for the channel it belongs to.
+func laneChallenge(role, nonce, answerer, dialler, pin, channel string) string {
+	return shortHash("mewla-computer-lane", role, strings.ToLower(nonce), strings.ToLower(answerer), strings.ToLower(dialler), strings.ToLower(pin), channel)
 }
 
-// directFor is this computer's Direct for the computer peerID.
-func (m *Manager) directFor(peerID string) *Direct {
+// directFor is this computer's Direct for the computer peerID, on the channel
+// it calls name.
+func (m *Manager) directFor(peerID, name string) *Direct {
 	if m.opts.Direct == nil || peerID == "" {
 		return nil
 	}
@@ -121,7 +132,7 @@ func (m *Manager) directFor(peerID string) *Direct {
 	if pin == "" {
 		return nil
 	}
-	direct := Direct{Pin: pin, Dials: m.dialsLanes}
+	direct := Direct{Channel: name, Pin: pin, Dials: m.dialsLanes}
 	lans := lanNets()
 	for _, address := range addresses {
 		at, ok := lanAddress(address)
@@ -148,7 +159,7 @@ func (m *Manager) checkedDirect(key string, said *Direct) *Direct {
 	peerID, publicKey := m.peerIdentityLocked(key)
 	m.mu.Unlock()
 	at, err := time.Parse(time.RFC3339, said.Assertion.Timestamp)
-	if err != nil || time.Since(at).Abs() > 10*time.Minute || publicKey == "" ||
+	if err != nil || time.Since(at).Abs() > 10*time.Minute || said.Channel == "" || publicKey == "" ||
 		!auth.VerifyChallengeAssertionFor(publicKey, auth.ComputerDirectPurpose, directClaim(*said, peerID, m.opts.Auth.DaemonID()), *said.Assertion) {
 		logger.Warn("a computer's local address was not signed by it; not used", applog.Computer(m.PeerName(key)))
 		return nil
@@ -246,33 +257,35 @@ func (d *Direct) addresses() []string {
 	return d.Addresses
 }
 
-func (m *Manager) directAddresses() []string {
-	return m.directFor(m.opts.Auth.DaemonID()).addresses()
-}
-
 // answerCall sends the answer of a call the way it was asked last: by lane
-// while that lives, else over the channel. One that came by lane is kept for
-// a while if small: it may be on its way as the lane dies.
+// while that lives, else over the channel.
 func (c *peerConn) answerCall(wanted context.Context, out *answer) error {
 	c.callMu.Lock()
 	via := c
 	if served, ok := c.serving[out.ID]; ok {
 		via = served.via
 	}
-	if known, ok := c.seen[out.ID]; ok {
-		known.done, known.at = true, time.Now()
-		if len(out.Result) <= laneAnswerBytes {
-			known.out = out
-		}
-	}
 	c.callMu.Unlock()
+	sent := false
 	if via != c {
 		if via.unanswered(time.Now()) < laneDoubt {
-			if err := via.send(wanted, frame{Type: "answer", Answer: out}); err == nil || wanted.Err() != nil {
-				return err
+			sent = via.send(wanted, frame{Type: "answer", Answer: out}) == nil
+			if wanted.Err() != nil {
+				return wanted.Err()
 			}
 		}
-		via.ws.Close()
+		if !sent {
+			via.ws.Close()
+		}
+	}
+	c.callMu.Lock()
+	// Asked again over the channel while the answer left by lane: it goes there
+	// too. Asked again from here on, it is what is remembered that answers.
+	byLane := sent && c.serving[out.ID].via == via
+	c.seen.done(out.ID, out, !byLane, time.Now())
+	c.callMu.Unlock()
+	if byLane {
+		return nil
 	}
 	return c.send(wanted, frame{Type: "answer", Answer: out})
 }
@@ -329,9 +342,11 @@ func newLane(ws *websocket.Conn, address string) *peerConn {
 	return lane
 }
 
-// dialLane opens a lane to the computer peerID at target. Only TLS that shows
+// dialLane opens a lane to the computer peerID at target, for the channel said
+// was heard on. Only TLS that shows
 // pin is spoken to; the first word about this computer goes out after that.
-func (m *Manager) dialLane(ctx context.Context, target laneTarget, peerID, publicKey, pin string) (*peerConn, error) {
+func (m *Manager) dialLane(ctx context.Context, target laneTarget, peerID, publicKey string, said Direct) (*peerConn, error) {
+	pin, channel := said.Pin, said.Channel
 	config, err := link.PinnedClientTLSConfig("", pin)
 	if err != nil {
 		return nil, err
@@ -346,20 +361,20 @@ func (m *Manager) dialLane(ctx context.Context, target laneTarget, peerID, publi
 	ws.SetReadLimit(4 << 10)
 	me, nonce := m.opts.Auth.DaemonID(), newNonce()
 	fail := func(err error) (*peerConn, error) { ws.Close(); return nil, err }
-	if err := lane.sayLane(laneHello{DaemonID: me, Nonce: nonce}); err != nil {
+	if err := lane.sayLane(laneHello{DaemonID: me, Nonce: nonce, Channel: channel}); err != nil {
 		return fail(err)
 	}
 	answer, err := lane.hearLane()
 	if err != nil {
 		return fail(err)
 	}
-	if answer.Assertion == nil || !auth.VerifyChallengeAssertionFor(publicKey, auth.ComputerLanePurpose, laneChallenge("answers", nonce, peerID, me, pin), *answer.Assertion) {
+	if answer.Assertion == nil || !auth.VerifyChallengeAssertionFor(publicKey, auth.ComputerLanePurpose, laneChallenge("answers", nonce, peerID, me, pin, channel), *answer.Assertion) {
 		return fail(errors.New("the computer at this address did not prove it is the paired one"))
 	}
 	if len(normalizeNonce(answer.Nonce)) != 32 {
 		return fail(errors.New("the lane's answer has no nonce"))
 	}
-	proof, err := m.opts.Auth.CreateChallengeAssertionFor(auth.ComputerLanePurpose, laneChallenge("dials", answer.Nonce, peerID, me, pin))
+	proof, err := m.opts.Auth.CreateChallengeAssertionFor(auth.ComputerLanePurpose, laneChallenge("dials", answer.Nonce, peerID, me, pin, channel))
 	if err != nil {
 		return fail(err)
 	}
@@ -413,12 +428,12 @@ func (m *Manager) answerLane(w http.ResponseWriter, r *http.Request) (*peerConn,
 	hello, err := lane.hearLane()
 	if err == nil && len(normalizeNonce(hello.Nonce)) == 32 {
 		var proof auth.ServerAssertion
-		proof, err = m.opts.Auth.CreateChallengeAssertionFor(auth.ComputerLanePurpose, laneChallenge("answers", hello.Nonce, me, hello.DaemonID, pin))
+		proof, err = m.opts.Auth.CreateChallengeAssertionFor(auth.ComputerLanePurpose, laneChallenge("answers", hello.Nonce, me, hello.DaemonID, pin, hello.Channel))
 		if err == nil && lane.sayLane(laneHello{Nonce: nonce, Assertion: &proof}) == nil {
 			var answer laneHello
 			if answer, err = lane.hearLane(); err == nil && answer.Assertion != nil {
-				key, publicKey, channel := m.channelTo(hello.DaemonID)
-				if channel != nil && auth.VerifyChallengeAssertionFor(publicKey, auth.ComputerLanePurpose, laneChallenge("dials", nonce, me, hello.DaemonID, pin), *answer.Assertion) {
+				key, publicKey, channel := m.channelNamed(hello.Channel, hello.DaemonID)
+				if channel != nil && auth.VerifyChallengeAssertionFor(publicKey, auth.ComputerLanePurpose, laneChallenge("dials", nonce, me, hello.DaemonID, pin, hello.Channel), *answer.Assertion) {
 					return lane, key, channel
 				}
 			}
@@ -428,11 +443,16 @@ func (m *Manager) answerLane(w http.ResponseWriter, r *http.Request) (*peerConn,
 	return nil, "", nil
 }
 
-// channelTo is the live channel of the paired computer daemonID.
-func (m *Manager) channelTo(daemonID string) (key, publicKey string, channel *peerConn) {
+// channelNamed is the live channel this computer calls name, if it is to the
+// paired computer daemonID. Only that computer was told the name, so whoever
+// asks without it learns nothing, not even by the time the answer takes.
+func (m *Manager) channelNamed(name, daemonID string) (key, publicKey string, channel *peerConn) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for key, conn := range m.conns {
+		if conn.name != name {
+			continue
+		}
 		if id, publicKey := m.peerIdentityLocked(key); id != "" && publicKey != "" && strings.EqualFold(id, daemonID) && m.knownKeyLocked(key) {
 			return key, publicKey, conn
 		}
@@ -449,9 +469,9 @@ func (m *Manager) laneLoop(ctx context.Context, key string, channel *peerConn) {
 	opened, wait, next, was := time.Now(), laneRetry, time.Time{}, ""
 	for sleepCtx(ctx, min(laneLook, time.Second)) {
 		m.mu.Lock()
-		said := m.hellos[key].Direct
 		peerID, publicKey := m.peerIdentityLocked(key)
 		m.mu.Unlock()
+		said := channel.said.Load()
 		if channel.lane_() != nil || said == nil || publicKey == "" {
 			continue
 		}
@@ -471,7 +491,7 @@ func (m *Manager) laneLoop(ctx context.Context, key string, channel *peerConn) {
 			continue
 		}
 		for _, target := range targets {
-			lane, err := m.dialLane(ctx, target, peerID, publicKey, said.Pin)
+			lane, err := m.dialLane(ctx, target, peerID, publicKey, *said)
 			if err != nil {
 				logger.Debug("no direct way to a computer on this network", applog.Computer(m.PeerName(key)), "address", target.to.String(), applog.Err(err))
 				continue
@@ -495,6 +515,13 @@ func (m *Manager) runLane(key string, channel, lane *peerConn) {
 	lane.heard.Store(now.UnixNano())
 	if !channel.lanePtr.CompareAndSwap(nil, lane) {
 		lane.ws.Close()
+		return
+	}
+	if channel.ctx.Err() != nil {
+		// Its channel ended meanwhile; one that ends from here on waits for
+		// this lane (serve).
+		lane.ws.Close()
+		close(lane.closed)
 		return
 	}
 	name := m.PeerName(key)
@@ -645,38 +672,109 @@ func (c *peerConn) leaveLane(lane *peerConn) {
 // laneCall is what a computer remembers of a call that came by lane, in case
 // it is asked again.
 type laneCall struct {
-	at   time.Time
+	id   string
+	at   time.Time // when it was done
 	done bool
-	out  *answer // when it is small
+	out  *answer // while it is kept
+	// coming: its answer goes over the channel, which loses none.
+	coming bool
 }
 
-const (
-	laneMemory      = 10 * time.Minute
-	laneMemoryFull  = 512
+var (
+	laneMemory = 10 * time.Minute
+	// A channel remembers this many calls that are done, and this much of
+	// their answers, small ones only. The oldest go first.
+	laneMemoryCalls = 8192
+	laneMemoryBytes = 4 << 20
 	laneAnswerBytes = 32 << 10
-	// codeAnswerLost: it ran, and its answer was lost with the lane.
-	codeAnswerLost = "answer_lost"
 )
 
-// firstSeen notes a call that came by lane, or again. When it is known it says
-// what to answer (nil: nothing yet, it still runs); the caller holds callMu.
-func (c *peerConn) firstSeenLocked(id string) (first bool, out *answer) {
-	if known, ok := c.seen[id]; ok {
-		if !known.done {
-			return false, nil
-		}
-		if known.out != nil {
-			return false, known.out
-		}
+// codeAnswerLost: it ran, or may have, and what came of it is not known here
+// any more. It does not run again.
+const codeAnswerLost = "answer_lost"
+
+// laneCalls are the calls of one channel that came by lane; callMu guards it.
+type laneCalls struct {
+	byID  map[string]*laneCall
+	ended []*laneCall // the ones that are done, oldest first
+	kept  []*laneCall // those of them that had their answer kept
+	bytes int         // of the answers kept
+	// forgot is when a call was last forgotten before its time: since then, one
+	// that is asked again and not known may have run.
+	forgot time.Time
+}
+
+// first notes a call that came by lane, or again. When it is known, or may
+// have been, it says what to answer (nil: nothing, its answer comes).
+func (s *laneCalls) first(id string, again bool, now time.Time) (first bool, out *answer) {
+	known, ok := s.byID[id]
+	switch {
+	case ok && (!known.done || known.coming):
+		return false, nil
+	case ok && known.out != nil:
+		return false, known.out
+	case ok:
 		return false, &answer{ID: id, Code: codeAnswerLost, Error: "it ran, but its answer was lost with the connection"}
+	case again && !s.forgot.IsZero() && now.Sub(s.forgot) <= laneMemory:
+		return false, &answer{ID: id, Code: codeAnswerLost, Error: "whether it ran is not known here any more"}
 	}
-	if len(c.seen) >= laneMemoryFull {
-		for old, call := range c.seen {
-			if call.done && time.Since(call.at) > laneMemory {
-				delete(c.seen, old)
-			}
-		}
+	if s.byID == nil {
+		s.byID = map[string]*laneCall{}
 	}
-	c.seen[id] = &laneCall{at: time.Now()}
+	s.byID[id] = &laneCall{id: id}
 	return true, nil
+}
+
+// never: a call that was noted did not start here.
+func (s *laneCalls) never(id string) { delete(s.byID, id) }
+
+// done notes that a call is over, with its answer if it has one, and whether
+// that goes over the channel.
+func (s *laneCalls) done(id string, out *answer, coming bool, now time.Time) {
+	known := s.byID[id]
+	if known == nil || known.done {
+		return
+	}
+	known.done, known.at, known.coming = true, now, coming
+	s.ended = append(s.ended, known)
+	if size := out.size(); out != nil && !coming && size <= laneAnswerBytes {
+		known.out = out
+		s.kept, s.bytes = append(s.kept, known), s.bytes+size
+	}
+	for len(s.kept) > 0 && (s.bytes > laneMemoryBytes || now.Sub(s.kept[0].at) > laneMemory) {
+		s.dropAnswer()
+	}
+	for len(s.ended) > 0 {
+		oldest, due := s.ended[0], now.Sub(s.ended[0].at) > laneMemory
+		if !due && len(s.ended) <= laneMemoryCalls {
+			break
+		}
+		if !due {
+			s.forgot = now
+		}
+		if len(s.kept) > 0 && s.kept[0] == oldest {
+			s.dropAnswer()
+		}
+		delete(s.byID, oldest.id)
+		s.ended = dropFirst(s.ended)
+	}
+}
+
+// dropAnswer lets go of the oldest answer kept; its call stays known.
+func (s *laneCalls) dropAnswer() {
+	s.bytes -= s.kept[0].out.size()
+	s.kept[0].out = nil
+	s.kept = dropFirst(s.kept)
+}
+
+func dropFirst(calls []*laneCall) []*laneCall {
+	calls[0] = nil // the slice's memory outlives the slice
+	return calls[1:]
+}
+
+func (a *answer) size() int {
+	if a == nil {
+		return 0
+	}
+	return len(a.Result) + len(a.Error)
 }

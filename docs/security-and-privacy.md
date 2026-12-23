@@ -532,7 +532,8 @@ challenge before the phone signs anything; otherwise it uses the relay.
 For this, a loopback-only daemon also listens on its private IPv4 addresses
 (home, office and Tailscale ranges), TLS only, serving `/health` and
 device-signed routes; pairing and the web UI answer 404. A neighbour can read
-`/health` (daemon id and public key) and gets 401 elsewhere. There is no
+`/health` (daemon id and public key) and gets 401 elsewhere, except on the
+path for your other computers (next section). There is no
 per-address rate limit; firewall it, or start with `-loopback-only`, to avoid
 it. On macOS the first listen can raise the incoming-connections prompt.
 
@@ -543,11 +544,17 @@ Each tells the other its local addresses and the fingerprint of its transport
 key over the link they already have, signed with its identity. One dials only
 an address in the same subnet as a network card of its own. Interfaces that
 their name or type shows to be of Docker, a VPN or virtual machines are left
-out. The connection is TLS 1.3 pinned to
-that fingerprint, so whoever else answers at the address learns nothing but
-that someone called. Inside it, both sign a fresh challenge with their
-identity before anything is asked.
+out. The connection is TLS 1.3 pinned to that fingerprint, so whoever else
+answers at the address learns nothing but that someone called. Inside it, both
+sign a fresh challenge with their identity, and the link it belongs to, before
+anything is asked.
 
-It uses the same listener as above, on the path `/computer/direct`, which does
-not exist without TLS. What a computer may do over it is what you allowed on
-the link; it ends when you remove the computer or its link closes.
+The path is `/computer/direct`: on the listener above, on the daemon's own TLS
+listener, and through Mewla Relay. Without TLS it answers 404. Anyone who
+reaches it may ask, and gets one signed proof of who this computer is, no more
+than `/health` says; then a caller that is not a computer you connected, or
+names no open link, is shut out. At most eight callers are heard at once, so
+someone who keeps calling can stop new direct connections from opening; your
+computers then use their ordinary link. What a computer may do over it is what
+you allowed on the link; it ends when you remove the computer or its link
+closes.

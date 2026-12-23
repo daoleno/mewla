@@ -284,6 +284,7 @@ func TestADirectAddressIsBelievedOnlySigned(t *testing.T) {
 		"another key":     func(d *computers.Direct) { d.Pin = strings.Repeat("ab", 32) },
 		"another address": func(d *computers.Direct) { d.Addresses = []string{"192.168.1.66:9876"} },
 		"an address more": func(d *computers.Direct) { d.Addresses = append(d.Addresses, "192.168.1.66:9876") },
+		"another channel": func(d *computers.Direct) { d.Channel = "another" },
 		"who dials":       func(d *computers.Direct) { d.Dials = !d.Dials },
 		"no signature":    func(d *computers.Direct) { d.Assertion = nil },
 		"an old one": func(d *computers.Direct) {
@@ -318,14 +319,15 @@ func TestALaneIsOnlyForAPairedComputer(t *testing.T) {
 	connectWithPhone(t, pairPhone(t, linux, mac), linux, mac)
 	eventually(t, "online", func() bool { return mac.peer("manjaro").Online })
 	pin := mac.lan.Load().pin
-	if err := computers.DialLaneAs(ctx, linux.manager, lan.addr, mac.auth.DaemonID(), mac.auth.PublicKeyHex(), pin); err != nil {
+	channel := computers.ChannelName(mac.manager, computers.InboundKeyOf(linux.auth.DaemonID()))
+	if err := computers.DialLaneAs(ctx, linux.manager, lan.addr, mac.auth.DaemonID(), mac.auth.PublicKeyHex(), pin, channel); err != nil {
 		t.Fatalf("the paired computer was refused: %v", err)
 	}
-	if err := computers.DialLaneAs(ctx, stranger.manager, lan.addr, mac.auth.DaemonID(), mac.auth.PublicKeyHex(), pin); err == nil {
+	if err := computers.DialLaneAs(ctx, stranger.manager, lan.addr, mac.auth.DaemonID(), mac.auth.PublicKeyHex(), pin, channel); err == nil {
 		t.Fatal("a computer that is not paired got a lane")
 	}
 	// The right transport key with another identity behind it is not enough.
-	if err := computers.DialLaneAs(ctx, linux.manager, lan.addr, stranger.auth.DaemonID(), stranger.auth.PublicKeyHex(), pin); err == nil {
+	if err := computers.DialLaneAs(ctx, linux.manager, lan.addr, stranger.auth.DaemonID(), stranger.auth.PublicKeyHex(), pin, channel); err == nil {
 		t.Fatal("a lane opened to a computer that is not the paired one")
 	}
 	// The same route without TLS does not exist.
@@ -353,10 +355,12 @@ func TestALaneNeedsTheIdentityBehindTheKey(t *testing.T) {
 	connectWithPhone(t, pairPhone(t, linux, mac), linux, mac)
 	eventually(t, "online", func() bool { return mac.peer("manjaro").Online })
 	pin := mac.lan.Load().pin
+	channel := computers.ChannelName(mac.manager, computers.InboundKeyOf(linux.auth.DaemonID()))
 	macID, linuxID := mac.auth.DaemonID(), linux.auth.DaemonID()
 	type said struct {
 		DaemonID  string                `json:"daemon_id,omitempty"`
 		Nonce     string                `json:"nonce,omitempty"`
+		Channel   string                `json:"channel,omitempty"`
 		Assertion *auth.ServerAssertion `json:"assertion,omitempty"`
 	}
 	sign := func(c *computer, purpose auth.ChallengePurpose, challenge string) *auth.ServerAssertion {
@@ -380,26 +384,29 @@ func TestALaneNeedsTheIdentityBehindTheKey(t *testing.T) {
 
 	for name, answer := range map[string]func(hello said) *auth.ServerAssertion{
 		"the paired computer": func(h said) *auth.ServerAssertion {
-			return sign(mac, auth.ComputerLanePurpose, computers.LaneChallenge("answers", h.Nonce, macID, linuxID, pin))
+			return sign(mac, auth.ComputerLanePurpose, computers.LaneChallenge("answers", h.Nonce, macID, linuxID, pin, channel))
 		},
 		"no signature": func(said) *auth.ServerAssertion { return nil },
 		"another's signature": func(h said) *auth.ServerAssertion {
-			return sign(other, auth.ComputerLanePurpose, computers.LaneChallenge("answers", h.Nonce, macID, linuxID, pin))
+			return sign(other, auth.ComputerLanePurpose, computers.LaneChallenge("answers", h.Nonce, macID, linuxID, pin, channel))
 		},
 		"another time's signature": func(said) *auth.ServerAssertion {
-			return sign(mac, auth.ComputerLanePurpose, computers.LaneChallenge("answers", nonce, macID, linuxID, pin))
+			return sign(mac, auth.ComputerLanePurpose, computers.LaneChallenge("answers", nonce, macID, linuxID, pin, channel))
 		},
 		"a signature for another computer": func(h said) *auth.ServerAssertion {
-			return sign(mac, auth.ComputerLanePurpose, computers.LaneChallenge("answers", h.Nonce, macID, other.auth.DaemonID(), pin))
+			return sign(mac, auth.ComputerLanePurpose, computers.LaneChallenge("answers", h.Nonce, macID, other.auth.DaemonID(), pin, channel))
 		},
 		"a signature for another key": func(h said) *auth.ServerAssertion {
-			return sign(mac, auth.ComputerLanePurpose, computers.LaneChallenge("answers", h.Nonce, macID, linuxID, strings.Repeat("0", 64)))
+			return sign(mac, auth.ComputerLanePurpose, computers.LaneChallenge("answers", h.Nonce, macID, linuxID, strings.Repeat("0", 64), channel))
+		},
+		"a signature for another channel": func(h said) *auth.ServerAssertion {
+			return sign(mac, auth.ComputerLanePurpose, computers.LaneChallenge("answers", h.Nonce, macID, linuxID, pin, "another"))
 		},
 		"a signature for the other end": func(h said) *auth.ServerAssertion {
-			return sign(mac, auth.ComputerLanePurpose, computers.LaneChallenge("dials", h.Nonce, macID, linuxID, pin))
+			return sign(mac, auth.ComputerLanePurpose, computers.LaneChallenge("dials", h.Nonce, macID, linuxID, pin, channel))
 		},
 		"a signature for another purpose": func(h said) *auth.ServerAssertion {
-			return sign(mac, auth.ComputerDirectPurpose, computers.LaneChallenge("answers", h.Nonce, macID, linuxID, pin))
+			return sign(mac, auth.ComputerDirectPurpose, computers.LaneChallenge("answers", h.Nonce, macID, linuxID, pin, channel))
 		},
 	} {
 		t.Run("answered with "+name, func(t *testing.T) {
@@ -429,7 +436,7 @@ func TestALaneNeedsTheIdentityBehindTheKey(t *testing.T) {
 			})}
 			go server.Serve(tls.NewListener(tcp, mac.lan.Load().identity.ServerTLSConfig()))
 			defer server.Close()
-			err = computers.DialLaneAs(ctx, linux.manager, tcp.Addr().String(), macID, mac.auth.PublicKeyHex(), pin)
+			err = computers.DialLaneAs(ctx, linux.manager, tcp.Addr().String(), macID, mac.auth.PublicKeyHex(), pin, channel)
 			if honest := name == "the paired computer"; (err == nil) != honest || <-proved != honest {
 				t.Fatalf("lane: %v", err)
 			}
@@ -442,14 +449,17 @@ func TestALaneNeedsTheIdentityBehindTheKey(t *testing.T) {
 	}
 	for name, proof := range map[string]func(challenge said) *auth.ServerAssertion{
 		"the paired computer": func(c said) *auth.ServerAssertion {
-			return sign(linux, auth.ComputerLanePurpose, computers.LaneChallenge("dials", c.Nonce, macID, linuxID, pin))
+			return sign(linux, auth.ComputerLanePurpose, computers.LaneChallenge("dials", c.Nonce, macID, linuxID, pin, channel))
 		},
 		"no signature": func(said) *auth.ServerAssertion { return nil },
 		"another's signature": func(c said) *auth.ServerAssertion {
-			return sign(other, auth.ComputerLanePurpose, computers.LaneChallenge("dials", c.Nonce, macID, linuxID, pin))
+			return sign(other, auth.ComputerLanePurpose, computers.LaneChallenge("dials", c.Nonce, macID, linuxID, pin, channel))
 		},
 		"another time's signature": func(said) *auth.ServerAssertion {
-			return sign(linux, auth.ComputerLanePurpose, computers.LaneChallenge("dials", nonce, macID, linuxID, pin))
+			return sign(linux, auth.ComputerLanePurpose, computers.LaneChallenge("dials", nonce, macID, linuxID, pin, channel))
+		},
+		"a signature for another channel": func(c said) *auth.ServerAssertion {
+			return sign(linux, auth.ComputerLanePurpose, computers.LaneChallenge("dials", c.Nonce, macID, linuxID, pin, "another"))
 		},
 		"the answer sent back": func(c said) *auth.ServerAssertion { return c.Assertion },
 	} {
@@ -459,7 +469,7 @@ func TestALaneNeedsTheIdentityBehindTheKey(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer ws.Close()
-			if err := say(ws, said{DaemonID: linuxID, Nonce: nonce}); err != nil {
+			if err := say(ws, said{DaemonID: linuxID, Nonce: nonce, Channel: channel}); err != nil {
 				t.Fatal(err)
 			}
 			challenge, err := hear(ws)

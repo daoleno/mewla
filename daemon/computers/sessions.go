@@ -295,7 +295,9 @@ type sessions struct {
 // computer's Workers wherever they run) and how this computer starts a
 // Session for another one. Call before Run.
 func (m *Manager) Bind(w *watcher.Watcher, ledger watcher.TurnLedger, spawn SpawnFunc) {
+	m.mu.Lock()
 	m.sess = &sessions{watcher: w, ledger: ledger, spawn: spawn, epoch: newContextToken(), seq: map[string]uint64{}, applied: map[string]appliedSeq{}}
+	m.mu.Unlock()
 	w.SetRemoteSessions(remoteRouter{m: m})
 	w.ObserveSessions(m.forwardLentEvent)
 	w.SetLentOwner(m.lentLabel)
@@ -733,10 +735,11 @@ func (m *Manager) startingSpawn(peer Peer, key string) (<-chan struct{}, func())
 // closeDisowned closes the Sessions whose owner said, longer than
 // disownGrace ago, that it has no such Worker.
 func (m *Manager) closeDisowned(now time.Time) {
+	m.mu.Lock()
 	if m.sess == nil {
+		m.mu.Unlock()
 		return
 	}
-	m.mu.Lock()
 	var due []lentSession
 	for id, record := range m.state.Lent {
 		if record.DisownedAt != nil && now.Sub(*record.DisownedAt) >= disownGrace {

@@ -64,13 +64,13 @@ func LoopbackLANs() func() {
 // DialsLanes says whether this computer may open a lane (a Mac may not).
 func DialsLanes(m *Manager, may bool) { m.dialsLanes = may }
 
-func DirectFor(m *Manager, peerID string) *Direct                { return m.directFor(peerID) }
+func DirectFor(m *Manager, peerID string) *Direct                { return m.directFor(peerID, "a channel") }
 func CheckedDirect(m *Manager, key string, said *Direct) *Direct { return m.checkedDirect(key, said) }
 
 // DialLaneAs opens a lane to address the way m does, and reports whether it
 // was let in: a refused one is closed at once.
-func DialLaneAs(ctx context.Context, m *Manager, address, peerID, publicKey, pin string) error {
-	lane, err := m.dialLane(ctx, laneTarget{to: netip.MustParseAddrPort(address), from: netip.MustParseAddrPort("127.0.0.2:0")}, peerID, publicKey, pin)
+func DialLaneAs(ctx context.Context, m *Manager, address, peerID, publicKey, pin, channel string) error {
+	lane, err := m.dialLane(ctx, laneTarget{to: netip.MustParseAddrPort(address), from: netip.MustParseAddrPort("127.0.0.2:0")}, peerID, publicKey, Direct{Pin: pin, Channel: channel})
 	if err != nil {
 		return err
 	}
@@ -131,5 +131,47 @@ func KnowAddress(m *Manager, address string) {
 	m.state.Peers[0].URLs = append(m.state.Peers[0].URLs, address)
 }
 
+// ChannelName is what m calls its channel to key's computer, or "".
+func ChannelName(m *Manager, key string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if conn := m.conns[key]; conn != nil {
+		return conn.name
+	}
+	return ""
+}
+
+// ChannelsWithLane are the keys of m's channels with a lane.
+func ChannelsWithLane(m *Manager) (keys []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for key, conn := range m.conns {
+		if conn.lane_() != nil {
+			keys = append(keys, key)
+		}
+	}
+	return
+}
+
+// Remembered is how many calls and bytes of answers m keeps for its lanes.
+func Remembered(m *Manager) (calls, bytes int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, conn := range m.conns {
+		conn.callMu.Lock()
+		calls += len(conn.seen.byID)
+		for _, one := range conn.seen.byID {
+			bytes += one.out.size()
+		}
+		conn.callMu.Unlock()
+	}
+	return
+}
+
+var Probe = probe
+
 // LaneChallenge is what each end of a lane signs.
 var LaneChallenge = laneChallenge
+
+// InboundKeyOf is the key of the channel the computer daemonID dials in on.
+func InboundKeyOf(daemonID string) string { return inboundKey("computer-" + daemonID[:16]) }
