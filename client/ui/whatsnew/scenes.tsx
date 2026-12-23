@@ -1625,6 +1625,40 @@ function SuggestedNext() {
   );
 }
 
+/** The cat held on a phone's header: the computers come up under the finger, which slides to one, and the header is that one's. */
+function ComputerSwitch() {
+  const list = loop([{ offset: 0, opacity: 0, scale: 0.94 }, { offset: 0.16, opacity: 0, scale: 0.94 }, { offset: 0.22, opacity: 1, scale: 1 }, { offset: 0.62, opacity: 1, scale: 1 }, { offset: 0.66, opacity: 0, scale: 1 }, { offset: 1, opacity: 0, scale: 1 }]);
+  const well = loop([{ offset: 0, translateY: 0 }, { offset: 0.36, translateY: 0 }, { offset: 0.46, translateY: 32 }, { offset: 1, translateY: 32 }]);
+  const finger = loop([{ offset: 0, opacity: 0, translateY: 0 }, { offset: 0.08, opacity: 0.9, translateY: 0 }, { offset: 0.36, opacity: 0.9, translateY: 0 }, { offset: 0.46, opacity: 0.9, translateY: 32 }, { offset: 0.62, opacity: 0.9, translateY: 32 }, { offset: 0.68, opacity: 0, translateY: 32 }, { offset: 1, opacity: 0, translateY: 32 }]);
+  const before = loop([{ offset: 0, opacity: 1 }, { offset: 0.62, opacity: 1 }, { offset: 0.66, opacity: 0 }, { offset: 0.98, opacity: 0 }, { offset: 1, opacity: 1 }]);
+  const after = loop([{ offset: 0, opacity: 0 }, { offset: 0.62, opacity: 0 }, { offset: 0.68, opacity: 1 }, { offset: 0.98, opacity: 1 }, { offset: 1, opacity: 0 }]);
+  const Computer = (props: { name: string }) => (
+    <View class="h-[32px] flex-row items-center gap-2 px-2.5">
+      <Icon name="desktop" size={14} tone="ink" />
+      <Text class="text-[12px] font-semibold text-foreground">{props.name}</Text>
+    </View>
+  );
+  return (
+    <View class="relative h-[128px] w-[240px]">
+      <Card class="h-[44px] flex-row items-center gap-2 rounded-full px-3">
+        <Icon name="desktop" size={18} tone="ink" />
+        <View class="relative h-[30px] flex-1">
+          <Text class="text-[12px] font-bold text-foreground">Brain</Text>
+          <Text class="absolute top-[15px] text-[11px] text-muted-foreground" style={before}>workbench</Text>
+          <Text class="absolute top-[15px] text-[11px] text-muted-foreground" style={after}>studio</Text>
+        </View>
+      </Card>
+      <Card class="absolute left-0 top-[4px] w-[150px] overflow-hidden border border-border p-1" style={list}>
+        <View class="absolute left-1 right-1 top-1 h-[32px] rounded-[9px] bg-foreground/12" style={well} />
+        <Computer name="laptop" />
+        <Computer name="studio" />
+        <Computer name="homelab" />
+      </Card>
+      <View class="absolute left-[9px] top-[8px] size-[26px] rounded-full border-2 border-foreground" style={{ ...finger, pointerEvents: "none" }} />
+    </View>
+  );
+}
+
 /**
  * Brain's menu › Model on a Codex Brain (rows as `BRAIN_MENU_LABELS` draws them): the Model row shows its model and
  * effort (GPT-6.3-Astra starts on Low); pressed, its Effort list, where High is picked, and the row says High (the next
@@ -1956,6 +1990,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "friends-auto": FriendsAuto,
   "live-reply": LiveReply,
   "suggested-next": SuggestedNext,
+  "computer-switch": ComputerSwitch,
   "model-effort": ModelEffort,
   "work-parts": WorkParts,
   "stats-where": StatsWhere,

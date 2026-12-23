@@ -50,7 +50,23 @@ longer knows this phone), with the Work Brain runs there ("1 needs you · 2
 working"). A computer this phone is not paired with, but the one in use
 reaches, says so: "Through Desk · Online".
 
-Every row opens the computer's own page and never switches. **Use** beside a
+**The quick way.** On a phone, press and hold the cat, or **‹** on any other
+page: your computers come up under your finger. Slide to one and let go. The
+first is the one you used last, so hold and let go takes you back. In Mewla for
+Mac, click the computer's name at the top left, or use the keys:
+
+| Keys | |
+|---|---|
+| **⌃** and the key left of **1** | The last computer. Hold **⌃** and press it again to go on through the others; let go to switch, **Esc** to stay |
+| **⌥⌘1** … **⌥⌘9** | A computer by its number, in the order you paired them |
+| **⌘K** | Type its name |
+
+You stay where you were: from Screen to its Screen, from a Session to its
+Sessions. Each computer keeps the page, the folder and the draft you left on it.
+A browser page reaches only the computer that served it, so there is nothing to
+switch there.
+
+On the cat's page, every row opens the computer's own page and never switches. **Use** beside a
 paired computer switches to it in one tap; the header reads "Connecting…"
 until it is up. One computer is current at a time.
 

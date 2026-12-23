@@ -281,6 +281,34 @@ tokens: wrap them in `TerminalThemeScope chrome={…}` (`theme/provider.tsx`)
 and the kit reads `TerminalThemeChrome` as `useAppColors()`. Never add a
 palette prop to a component.
 
+### Moving between computers
+
+Owner, 12-23: six computers, and going back and forth took the cat's page, a row, a wait and a walk back to where he
+was. One model (`core/computer/quickSwitch.ts`, `core/shell/computerPlaces.ts`), one way in per hand, nothing new on
+screen at rest, no setting and no words that explain.
+
+- **A phone: hold the header's leading control** (the cat on Brain, ‹ on a pushed page) for 300 ms. The computers come up
+  with the first row under the finger; it slides to one and lets go. The first is the one used last, so hold and let go
+  goes back. A slide off the list lets go of nothing. A tap does what it did.
+- **A desktop window: the computer's name** in the left pane's header is the menu of the others (a chevron only under the
+  pointer); a right-click on the cat opens it too. With the pane hidden the name stands beside "Brain", with the menu.
+- **Keys.** ⌃` (Ctrl+`) goes to the last computer; held, a small switcher in the middle walks on with each press and
+  goes when Ctrl comes up (Shift walks back, Esc stays). ⌥⌘1…9 go to a computer by the order of pairing, never by use, so
+  the hand learns it: ⌘1…5 are the Go menu's places, and Ctrl+Alt types characters elsewhere, so only Apple's keyboards
+  have them. ⌘K finds a computer by its name. The Mac's Window menu lists them all.
+- **The list.** By use, the ones that are away last and dim, the red dot where something waits for the person. Its rows
+  do not move while it is up. No row for the one in use.
+- **The place stays.** The same kind of page there (Screen, Files, Sessions, Work, Calendar, Settings…), as the person
+  last left it on that computer; its first page when never opened there. A Session or a folder is never carried over.
+  Only a switch the person makes from where they are does this: a notification, a pairing and **Use** on a computer's
+  page go where they say (`quickSwitch`, never `switchTo`).
+- **At once.** What each computer last showed (Brain's thread, Sessions) is there in the same frame, as after a dropped
+  connection, until its news is in. The connection is made anew: one kept open would carry everything a busy computer says.
+- **Which one.** Its name shows for 0.9 s in the upper middle, over whatever page it is.
+- **A browser's page** reaches only the computer that served it, so it has one computer: the name is plain, no keys.
+
+`scripts/shots/quick-switch.sh` plays every way in a browser with real touches and keys, and films the phone's.
+
 ### Gestures
 
 - **Peer pages swipe; filters tap.** Pages that are peers under one header

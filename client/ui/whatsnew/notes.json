@@ -15,9 +15,26 @@
             "kind": "open",
             "target": "screen"
           }
+        },
+        {
+          "id": "0.5.5-hold-to-switch",
+          "title": "Hold the cat to switch computers",
+          "line": "Slide to one and let go. Let go at once to go back to the last one.",
+          "media": {
+            "scene": "computer-switch"
+          },
+          "try": {
+            "kind": "open",
+            "target": "brain"
+          },
+          "platforms": [
+            "android",
+            "ios"
+          ]
         }
       ],
       "fixes": [
+        "On a Mac, click the computer's name or press ⌃` to switch, and stay on the same page there.",
         "Screen fits its picture by itself, so its menu has no Fit any more.",
         "A new phone's first screen says what to do on your computer: open mewla.ai, then scan the code."
       ]
