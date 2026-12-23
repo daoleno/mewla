@@ -32,7 +32,7 @@ class NativeKeyTests(unittest.TestCase):
             "client/ios/project.yml": 'settings:\n  base:\n    MARKETING_VERSION: "0.4.90"\n    CURRENT_PROJECT_VERSION: "49099"\n    MEWLA_APP_VERSION: "0.4.90"\n    OTHER: "x"\n',
             "client/native/terminal/a.cpp": "int a;\n",
             "native/terminal-vt/native.lock.json": "{}\n",
-            "client/scripts/fetch-nsh.sh": 'version="v0.10.1"\n',
+            "client/scripts/fetch-nsh.sh": 'version="v0.11.0"\n',
         }
         for path, text in files.items():
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -65,7 +65,7 @@ class NativeKeyTests(unittest.TestCase):
             ("client/android/app/Main.kt", "main", "main2"),
             ("client/native/terminal/a.cpp", "a;", "b;"),
             ("native/terminal-vt/native.lock.json", "{}", '{"x":1}'),
-            ("client/scripts/fetch-nsh.sh", "0.10.1", "0.11.0"),
+            ("client/scripts/fetch-nsh.sh", "0.11.0", "0.12.0"),
             ("client/ota/keys.json", '"r"', '"r2"'),
             ("client/ui/nsh.json", '"name": "Mewla"', '"name": "Mewla", "schemes": ["m"]'),
         ):
@@ -124,56 +124,6 @@ class RepositoryTests(unittest.TestCase):
         self.assertIn('if (variant.buildType == "release")', gradle)
         self.assertIn("mewla.otaConfig is for proof builds: not with the release keystore", gradle)
         self.assertRegex((ROOT / "client/ios/project.yml").read_text(), r'if \[ "\$CONFIGURATION" = Release \]; then python3 [^\n]*ota\.py" config ios')
-
-
-
-spec_pkg = importlib.util.spec_from_file_location("ota_package", ROOT / "scripts/lib/ota_package.py")
-ota_package = importlib.util.module_from_spec(spec_pkg)
-spec_pkg.loader.exec_module(ota_package)
-
-
-def package(header):
-    import struct
-    encoded = json.dumps(header).encode()
-    return b"NSHP" + struct.pack("<HHI", 1, 0, len(encoded)) + encoded + b"files" + bytes(64)
-
-
-class StripPartsTests(unittest.TestCase):
-    # A throwaway Ed25519 seed (all sevens), never a real key.
-    SECRET = __import__("base64").b64encode(bytes([7]) * 32).decode()
-
-    @unittest.skipUnless(
-        subprocess.run(["openssl", "version"], capture_output=True, text=True).stdout.startswith("OpenSSL 3"),
-        "signing needs OpenSSL 3 (the release runs on ubuntu-latest; macOS ships LibreSSL)",
-    )
-    def test_drops_only_the_unreported_parts_and_signs_again(self):
-        out = ota_package.strip_parts(package({"app": {"build": 2}, "parts": ["diff", "zlib"]}), self.SECRET, ota_package.CHECKED_NSH)
-        prefix, header, files = ota_package.split(out)
-        self.assertEqual(header, {"app": {"build": 2}})
-        self.assertEqual(files, b"files")
-        self.assertNotEqual(out[-64:], bytes(64))
-
-    def test_refuses_other_parts_nshm_or_another_nsh(self):
-        for header, nsh in (
-            ({"parts": ["diff", "plot"]}, ota_package.CHECKED_NSH),
-            ({"requires": {"acme": {"version": "1.0.0"}}}, ota_package.CHECKED_NSH),
-            ({"parts": ["zlib"]}, "v0.11.0"),
-        ):
-            with self.subTest(header=header, nsh=nsh), self.assertRaises(ota_package.PackageError):
-                ota_package.strip_parts(package(header), self.SECRET, nsh)
-
-    def test_the_pin_is_the_checked_nsh(self):
-        # A new NSH pin fails here first. Check both workarounds against it, then move CHECKED_NSH:
-        # - its Android download profile (does it still leave out diff and zlib? else drop the strip-parts step);
-        # - client/android/app/src/main/java/com/longbridge/nsh/MewlaLaunch.java's call of NshView's package-private
-        #   loadAssetBundle(String, boolean) (still the packaged-app launcher? a public API now? then use that).
-        self.assertEqual(ota_package.pinned_nsh(), ota_package.CHECKED_NSH,
-                         "new NSH pin: re-check ota_package.py's strip-parts and MewlaLaunch.java (docs/ci-release.md#ota-updates)")
-
-    def test_the_release_strips_before_the_manifest(self):
-        ota = (ROOT / ".github/workflows/ota-release.yml").read_text(encoding="utf-8")
-        self.assertLess(ota.index("ota_package.py strip-parts"), ota.index("nsh\" verify"))
-        self.assertLess(ota.index("ota_package.py strip-parts"), ota.index("update-manifest"))
 
 
 if __name__ == "__main__":

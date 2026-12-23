@@ -193,8 +193,8 @@ const MENU_SYMBOLS = { copy: "doc.on.doc", paw: "pawprint" } as const;
 
 /**
  * An item's icon in a phone's selection menu, the app's own for that action (`paw` is Comics' in Labs). OPPO, Xiaomi and
- * Samsung draw one on every line behind the arrow and left ours empty (owner 12-23). NSH 0.10 does not pass `icon` on to
- * Android's menu (longbridge/nsh#7428 does); an iPhone takes `symbol`. The desktops' menus stay words alone.
+ * Samsung draw one on every line behind the arrow, ours too since NSH 0.11 (longbridge/nsh#7428); stock Android draws
+ * none for an app's items. An iPhone takes `symbol`. The desktops' menus stay words alone.
  */
 export function menuIcon(name: keyof typeof MENU_SYMBOLS, os: string = platform.os): Pick<Extract<MenuItem, { label?: string }>, "icon" | "symbol"> {
   return os === "ios" ? { symbol: MENU_SYMBOLS[name] } : os === "android" ? { icon: ICON_ASSETS[name] } : {};

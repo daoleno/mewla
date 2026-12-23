@@ -8,10 +8,10 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-nsh-bundler = { version = "=0.10.1", default-features = false }
-nsh-base = { version = "=0.10.1", default-features = false, features = ["plot"] }
+nsh-bundler = { version = "=0.11.0", default-features = false }
+nsh-base = { version = "=0.11.0", default-features = false, features = ["plot"] }
 # The components' props, to refuse one a component has not (props.rs); oxc as nsh-bundler pins it.
-nsh-core = { version = "=0.10.1", default-features = false }
+nsh-core = { version = "=0.11.0", default-features = false }
 oxc = { version = "=0.153.0", default-features = false, features = ["ast_visit"] }
 
 [profile.release]

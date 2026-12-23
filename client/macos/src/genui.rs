@@ -27,7 +27,6 @@ mod component {
     };
     use objc2::MainThreadMarker;
     use objc2::rc::Retained;
-    use objc2::runtime::AnyObject;
     use objc2_app_kit::{NSAutoresizingMaskOptions, NSView};
     use serde_json::{Map, Value, json};
 
@@ -188,8 +187,8 @@ mod component {
             self.holder.addSubview(&view);
             LIVE.with(|live| {
                 let mut live = live.borrow_mut();
-                if !live.iter().any(|(v, _)| std::ptr::eq(&**v, &*self.holder)) {
-                    live.push((self.holder.clone(), std::cell::Cell::new(0.0)));
+                if !live.iter().any(|v| std::ptr::eq(&**v, &*self.holder)) {
+                    live.push(self.holder.clone());
                 }
             });
             heal_soon();
@@ -231,9 +230,6 @@ mod component {
 
         fn shown_size(&mut self, height: f32) {
             self.ctx.set_size(0.0, height);
-            // The row takes that height a little later (the app's next layout): draw what it brings into sight then.
-            revisit_after(Duration::from_millis(50));
-            revisit_after(Duration::from_millis(300));
             if !self.sized {
                 self.sized = true;
                 self.ctx.emit("ready", json!({ "ms": self.started.elapsed().as_millis() as u64 }));
@@ -273,49 +269,9 @@ mod component {
     }
 
     thread_local! {
-        /// The views of the cards that run (main thread), each with the height its engine last looked at what it shows,
-        /// and whether a heal pass is scheduled.
-        static LIVE: std::cell::RefCell<Vec<(Retained<NSView>, std::cell::Cell<f64>)>> =
-            const { std::cell::RefCell::new(Vec::new()) };
+        /// The views of the cards that run (main thread), and whether a heal pass is scheduled.
+        static LIVE: RefCell<Vec<Retained<NSView>>> = const { RefCell::new(Vec::new()) };
         static HEALING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    }
-
-    /// A card that grew draws what came into its frame. NSH (0.10.1, nsh-platform-macos `mount.rs` `draw_or_wait`) draws a
-    /// text only once its view is in sight within the engine's root; one outside the root's frame waits for a revisit,
-    /// which a batch, a display-link frame, a window attach or an unhide runs, but a change of the root's size does not.
-    /// A card's first batch lands while its row is the placeholder's 120 points, so a card with nothing that renders
-    /// again (no timer, no animation) kept every text below that line blank once its row grew. Hiding the engine's view
-    /// and showing it again in the same turn runs the unhide's revisit (nothing is drawn hidden in between). A card that
-    /// holds the keyboard focus is left alone: hiding a view gives the focus up.
-    fn revisit_grown() {
-        LIVE.with(|live| {
-            for (holder, seen) in live.borrow().iter() {
-                let height = holder.frame().size.height;
-                if height <= 0.0 || (height - seen.get()).abs() < 0.5 {
-                    continue;
-                }
-                seen.set(height);
-                if has_focus(holder) {
-                    continue;
-                }
-                for view in holder.subviews().iter() {
-                    view.setHidden(true);
-                    view.setHidden(false);
-                }
-            }
-        });
-    }
-
-    /// Whether the window's keyboard focus is in `holder`.
-    fn has_focus(holder: &NSView) -> bool {
-        let Some(responder) = holder.window().and_then(|window| window.firstResponder()) else { return false };
-        let object: &AnyObject = &responder;
-        object.downcast_ref::<NSView>().is_some_and(|view| view.isDescendantOf(holder))
-    }
-
-    fn revisit_after(delay: Duration) {
-        let Ok(when) = dispatch2::DispatchTime::try_from(delay) else { return };
-        let _ = dispatch2::DispatchQueue::main().after(when, revisit_grown);
     }
 
     /// A card's texts drawn again on the main thread (text_heal.rs). On the runner's Mac a card engine's texts painted
@@ -331,14 +287,13 @@ mod component {
             HEALING.with(|h| h.set(false));
             let any = LIVE.with(|live| {
                 let live = live.borrow();
-                for (view, _) in live.iter() {
+                for view in live.iter() {
                     if let Some(layer) = view.layer() {
                         crate::text_heal::heal_tree(&layer);
                     }
                 }
                 !live.is_empty()
             });
-            revisit_grown();
             if any {
                 heal_soon();
             }
@@ -392,7 +347,7 @@ mod component {
         fn drop(&mut self) {
             let mut card = self.0.borrow_mut();
             CARDS.with(|cards| cards.borrow_mut().remove(&card.id));
-            LIVE.with(|live| live.borrow_mut().retain(|(v, _)| !std::ptr::eq(&**v, &*card.holder)));
+            LIVE.with(|live| live.borrow_mut().retain(|v| !std::ptr::eq(&**v, &*card.holder)));
             if let Some(engine) = card.next.take() {
                 drop_engine(engine);
             }

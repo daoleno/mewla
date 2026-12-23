@@ -42,7 +42,7 @@ val updateChannel = providers.gradleProperty("mewla.updateChannel").orElse("").g
 }
 
 // OTA updates (docs/ci-release.md#ota-updates): a release build carries assets/nsh/assets/nsh-updater.json, which NSH's
-// launcher (MainActivity → MewlaLaunch) reads: the feed for this build's native key, the manifest key and the package
+// launcher (MainActivity → OtaLaunch) reads: the feed for this build's native key, the manifest key and the package
 // roots (scripts/lib/ota.py config android). Debug builds carry none, so they run their own code. A proof gives its own
 // file (its own feed, e.g. http://127.0.0.1:<port>/latest.json through `adb reverse`, and its test keys):
 // -Pmewla.otaConfig=<nsh-updater.json>. Never with the release key: a build trusting a test key must not be the release.

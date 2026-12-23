@@ -107,7 +107,7 @@ impl Installed {
 }
 
 /// What NSH's updater in process `pid` staged beside `app` to install as that process quits (`installOnQuit`):
-/// nsh-updater (0.9, 0.10) names each stage `.nsh-updater-staged-<pid>.<seq>-<app's name>` (`Installation::staged_dir`).
+/// nsh-updater (0.9 to 0.11) names each stage `.nsh-updater-staged-<pid>.<seq>-<app's name>` (`Installation::staged_dir`).
 pub fn staged_updates(app: &Path, pid: u32) -> Vec<PathBuf> {
     let (Some(parent), Some(name)) = (app.parent(), app.file_name()) else { return Vec::new() };
     let prefix = format!(".nsh-updater-staged-{pid}.");
