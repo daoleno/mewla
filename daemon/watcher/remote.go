@@ -320,6 +320,10 @@ func (w *Watcher) ApplyRemoteEvent(event SessionEvent) {
 	case event.Worker != nil:
 		worker := cloneWorker(event.Worker)
 		worker.ID = id
+		if worker.Note == "" {
+			// A computer from before Note sends its runtime note as the summary.
+			worker.SetSummary(worker.Summary, "")
+		}
 		w.remoteWorkers[id] = worker
 		event.Worker = cloneWorker(worker)
 	}

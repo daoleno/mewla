@@ -109,7 +109,7 @@ func (s *Service) staleList(workers []WorkerRef) *StaleList {
 		if !worker.Delegated || worker.Hidden || openAttempt[worker.ID] || now.Sub(worker.Updated) < staleSessionAfter {
 			continue
 		}
-		entry := StaleSession{ID: worker.ID, Name: worker.Name, Status: worker.Status, Since: worker.Updated, Summary: judgeClip(worker.Summary, 160)}
+		entry := StaleSession{ID: worker.ID, Name: worker.Name, Status: worker.Status, Since: worker.Updated, Summary: judgeClip(firstNonEmpty(worker.Note, worker.Summary), 160)}
 		if workID := s.store.currentTurnWork(worker.ID); workID != "" {
 			if st, err := s.store.fsmState(workID); err == nil && st != nil && !st.Status.Terminal() {
 				continue // its Work is still open

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/google/uuid"
@@ -3752,7 +3753,7 @@ func (s *Store) ProjectWorkInventory(workers []WorkerRef) (WorkInventory, error)
 			unread[item.WorkID] = true
 		}
 		if strings.TrimSpace(item.WorkerEventKind) != "" || strings.TrimSpace(item.Phase) != "" {
-			slipSummary[item.WorkID] = strings.TrimSpace(item.Summary)
+			slipSummary[item.WorkID] = classifier.PersonWords(item.Summary)
 		}
 	}
 	reviewing := map[string]bool{}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/applog"
+	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/google/uuid"
@@ -195,6 +196,23 @@ func validateTurnRecord(turn TurnRecord) error {
 	return nil
 }
 
+// said is the Worker's own last words in this turn: the summary while it is
+// one, else that of its latest report.
+func (t TurnRecord) said() string {
+	if words := classifier.PersonWords(t.Summary); words != "" {
+		return words
+	}
+	for index := len(t.Facts) - 1; index >= 0; index-- {
+		if t.Facts[index].Class != watcher.EvidenceControl {
+			continue
+		}
+		if words := classifier.PersonWords(t.Facts[index].Summary); words != "" {
+			return words
+		}
+	}
+	return ""
+}
+
 func (t TurnRecord) snapshot() watcher.TurnSnapshot {
 	snapshot := watcher.TurnSnapshot{
 		SessionID:              t.SessionID,
@@ -203,6 +221,7 @@ func (t TurnRecord) snapshot() watcher.TurnSnapshot {
 		AcceptedAt:             t.AcceptedAt,
 		SettledAt:              cloneTimePointer(t.SettledAt),
 		Summary:                t.Summary,
+		Said:                   t.said(),
 		Attention:              t.Attention,
 		ControlState:           t.ControlState,
 		ActivityID:             t.ActivityID,

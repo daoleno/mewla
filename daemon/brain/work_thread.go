@@ -218,19 +218,15 @@ func workResultState(kind string) string {
 
 // delegatedPlaceholder is a lifecycle event's own text, written when the
 // Worker had not reported: never shown as the Worker's words.
-func delegatedPlaceholder(summary string) bool {
-	summary = strings.TrimSpace(summary)
-	return summary == "" || strings.HasPrefix(summary, "Delegated provider ") || strings.HasPrefix(summary, "Delegated Session ") ||
-		strings.HasPrefix(summary, "Delegated turn ") || strings.HasPrefix(summary, "Delegated input ") || strings.HasPrefix(summary, "session.")
-}
+func delegatedPlaceholder(summary string) bool { return classifier.PersonWords(summary) == "" }
 
 // stalledReason is a stalled Worker's reason, without the terminal output the
-// runtime appends after it.
+// runtime appends after it; "" when it only stopped, which the row's state says.
 func stalledReason(summary string) string {
 	if at := strings.Index(summary, " Last output:"); at >= 0 {
 		summary = summary[:at]
 	}
-	return strings.TrimSpace(summary)
+	return classifier.PersonWords(summary)
 }
 
 func clipThreadText(text string) (string, bool) {

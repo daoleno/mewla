@@ -2302,7 +2302,7 @@ func controlWorker(worker *classifier.Worker) control.Worker {
 		ID:                  worker.ID,
 		Name:                worker.Name,
 		Status:              string(worker.State),
-		Summary:             worker.Summary,
+		Summary:             worker.BrainSummary(),
 		Phase:               worker.Phase,
 		Attention:           worker.Attention,
 		TaskClass:           worker.TaskClass,

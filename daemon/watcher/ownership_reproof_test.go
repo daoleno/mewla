@@ -94,7 +94,7 @@ func TestDifferentProcessIsALossThatSaysWhatChanged(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "is not the process this turn was given to") {
 		t.Fatalf("gated refusal does not say why: %v", err)
 	}
-	if projected := w.GetWorker(sessionID); projected == nil || !strings.Contains(projected.Summary, "pid 50") {
+	if projected := w.GetWorker(sessionID); projected == nil || !strings.Contains(projected.BrainSummary(), "pid 50") {
 		t.Fatalf("status does not say why: %+v", projected)
 	}
 }

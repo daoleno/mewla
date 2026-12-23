@@ -5420,6 +5420,7 @@ func workerRefFromClassifier(worker *classifier.Worker) WorkerRef {
 		Name:      worker.Name,
 		Status:    string(worker.State),
 		Summary:   worker.Summary,
+		Note:      worker.Note,
 		Phase:     worker.Phase,
 		Cwd:       worker.Cwd,
 		Command:   worker.Command,

@@ -183,7 +183,9 @@ transcript was read; without that, every later provider fact stayed unbound. The
 reporting. Until then the Turn reads "Turn ended without a progress report;
 waiting for the Worker's report" and its Work is `waiting` ("The Worker's turn
 ended without a progress report; Brain is told if none follows."), not
-`running`; a new provider Activity (a background wake) or the Worker's late
+`running`. These sentences of Mewla's own are for Brain (a Worker's `note` on
+the wire): on every screen the Worker's line keeps the last thing the Worker
+itself reported, or stays empty. A new provider Activity (a background wake) or the Worker's late
 report sets it running or settles it. A screen capture cannot tell a dim hint in Claude's
 composer from typed text, so a turn end that Claude's `Stop` hook reported
 counts as stopped whatever the composer shows.

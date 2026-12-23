@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/sqlitedb"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -455,6 +456,8 @@ func normalizeTimelineItem(item TimelineItem) (TimelineItem, error) {
 		return TimelineItem{}, fmt.Errorf("timeline role required")
 	}
 	if item.Kind == timelineKindWorkCard {
+		// A card kept from before runtime notes had their own field.
+		item.Summary, item.Body = classifier.PersonWords(item.Summary), classifier.PersonWords(item.Body)
 		if item.Body == "" {
 			item.Body = firstNonEmpty(item.Summary, item.Title, item.EventKind, "Work update")
 		}
@@ -1002,8 +1005,8 @@ func workCardTimelineItem(workItem Work, event WorkEvent, unread bool) TimelineI
 	if sessionID == "" {
 		sessionID = "work"
 	}
-	summary := strings.TrimSpace(event.Summary)
-	if summary == "" {
+	summary := classifier.PersonWords(event.Summary)
+	if summary == "" && strings.TrimSpace(event.Summary) == "" {
 		// Work.NextAction is Brain's own note and is never shown to a person.
 		summary = strings.TrimSpace(workItem.Objective)
 	}

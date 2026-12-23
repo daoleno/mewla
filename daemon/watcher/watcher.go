@@ -1475,7 +1475,7 @@ func (w *Watcher) updateWorkerProgress(id string, progress classifier.WorkerProg
 		// cannot mutate or replace the previous terminal Turn.
 		clearStaleAttemptMetadata(worker)
 		worker.State = classifier.StateRunning
-		worker.Summary = "Delegated input is awaiting provider admission"
+		worker.SetSummary("Delegated input is awaiting provider admission", "")
 	} else if hasCurrentTurn {
 		// The canonical turn owns the Session projection: status, attention,
 		// and summary come from the ledger, and stale terminal-attempt
@@ -1485,7 +1485,7 @@ func (w *Watcher) updateWorkerProgress(id string, progress classifier.WorkerProg
 		clearStaleAttemptMetadata(worker)
 		newState, summary := projectDelegatedTurn(worker, turn)
 		worker.State = newState
-		worker.Summary = summary
+		worker.SetSummary(summary, lastWords(newState, turn))
 		_ = appliedFact
 	}
 	snapshot = cloneWorker(worker)
@@ -1624,7 +1624,7 @@ func (w *Watcher) RebindDelegatedTurnProjection(id string) (*classifier.Worker, 
 		newState, summary = projectDelegatedTurn(worker, turn)
 	}
 	worker.State = newState
-	worker.Summary = summary
+	worker.SetSummary(summary, lastWords(newState, turn))
 	worker.UpdatedAt = now
 	snapshot = cloneWorker(worker)
 	event = SessionEvent{
@@ -2246,7 +2246,7 @@ func (w *Watcher) projectPollResultsLocked(results []probedPollWorker) []Session
 		}
 		wasBlocked := worker.State == classifier.StateBlocked
 		worker.State = newState
-		worker.Summary = summary
+		worker.SetSummary(summary, lastWords(newState, r.turn))
 		// A working Session carries when that run began: for one the person
 		// started, the poll that first saw its terminal say it works; for a
 		// delegated Worker, its turn's acceptance. A prompt ends the run, so the
@@ -2543,6 +2543,16 @@ func projectDelegatedActivity(worker *classifier.Worker, turn TurnSnapshot, acti
 		return classifier.StateBlocked, activity.Summary
 	}
 	return state, summary
+}
+
+// lastWords is what the Worker last said, for a line that has nothing newer:
+// while its turn goes on or its end is unknown. Under a question or a failure
+// the old words would read as that question or that failure.
+func lastWords(state classifier.WorkerState, turn TurnSnapshot) string {
+	if state == classifier.StateRunning || state == classifier.StateUnknown {
+		return turn.Said
+	}
+	return ""
 }
 
 func projectDelegatedTurn(worker *classifier.Worker, turn TurnSnapshot) (classifier.WorkerState, string) {

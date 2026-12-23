@@ -56,3 +56,44 @@ func TestStoppedWithoutReportWorkSaysSo(t *testing.T) {
 		t.Fatalf("another lost turn = %q", next)
 	}
 }
+
+// What a person reads of that Worker is its own last words, or nothing; the
+// daemon's sentence is Brain's (12-23: it stood in the Work list).
+func TestTurnEndedWithoutReportShowsTheWorkersLastWords(t *testing.T) {
+	turn := *runningSignalTurn(watcher.TurnRunning)
+	turn.Summary = turnEndedWithoutReport
+	turn.Facts = []TurnFactRecord{
+		{Kind: "running", Class: watcher.EvidenceControl, Summary: "Found the race in the cart badge"},
+		{Kind: "running", Class: watcher.EvidenceControl, Summary: "Proving the fix with five clean runs"},
+		{Kind: "running", Class: watcher.EvidenceProvider, Summary: "Delegated provider activity running"},
+		{Kind: "done", Class: watcher.EvidenceProvider, Summary: "npm test (screen text)"},
+	}
+	if got := turn.snapshot().Said; got != "Proving the fix with five clean runs" {
+		t.Fatalf("last words = %q", got)
+	}
+	turn.Facts = turn.Facts[2:]
+	if got := turn.snapshot().Said; got != "" {
+		t.Fatalf("a Worker that never reported says %q", got)
+	}
+	// Brain's own reading of the turn is unchanged.
+	if got := turn.snapshot().Summary; got != turnEndedWithoutReport {
+		t.Fatalf("Brain reads %q", got)
+	}
+	item, err := normalizeTimelineItem(TimelineItem{ThreadID: "t", SessionID: "s", Role: "assistant", Kind: timelineKindWorkCard,
+		EventKind: "session.running", WorkID: "w", Title: "Fix the flaky test", Summary: turnEndedWithoutReport, Body: turnEndedWithoutReport})
+	if err != nil || item.Summary != "" || item.Body != "Fix the flaky test" {
+		t.Fatalf("card = %+v, %v", item, err)
+	}
+}
+
+// The Work's page says a stopped Worker stopped by its row; a provider's error
+// is a reason a person can use and stays.
+func TestStoppedWorkerHasNoRuntimeSentenceInTheThread(t *testing.T) {
+	if got := stalledReason("Worker's turn ended without a progress report; review the result. Last output: $ ls"); got != "" {
+		t.Fatalf("a stopped Worker's row reads %q", got)
+	}
+	const failure = "Worker stalled: provider error persisted after 3 automatic resumes (overloaded)"
+	if got := stalledReason(failure + ". Last output: $ ls"); got != failure+"." {
+		t.Fatalf("a provider's error reads %q", got)
+	}
+}

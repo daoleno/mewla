@@ -24,6 +24,7 @@ type WorkerRef struct {
 	Name    string `json:"name"`
 	Status  string `json:"status"`
 	Summary string `json:"summary,omitempty"`
+	Note    string `json:"-"` // what Mewla says of the turn, for Brain (classifier.Worker.Note)
 	Phase   string `json:"phase,omitempty"`
 	Cwd     string `json:"cwd,omitempty"`
 	Command string `json:"command,omitempty"`

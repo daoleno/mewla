@@ -116,12 +116,14 @@ type TurnHint struct {
 // TurnSnapshot is the canonical per-turn projection the watcher consumes. It
 // is a pure read of the durable ledger record; it is never written directly.
 type TurnSnapshot struct {
-	SessionID    string
-	TurnID       string
-	Status       TurnStatus
-	AcceptedAt   time.Time
-	SettledAt    *time.Time
-	Summary      string
+	SessionID  string
+	TurnID     string
+	Status     TurnStatus
+	AcceptedAt time.Time
+	SettledAt  *time.Time
+	Summary    string
+	// Said is the Worker's own last words in this turn, "" before it reported.
+	Said         string
 	Attention    string
 	ControlState TurnControlState
 	ActivityID   string

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/ghosttyvt"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -311,7 +312,7 @@ func (index workWorkerIndex) workWorkerSessions(workID string, st *lifecycle.Sta
 			}
 			row.Live = true
 			row.State = liveWorkWorkerState(live.Status)
-			row.Summary = strings.TrimSpace(live.Summary)
+			row.Summary = classifier.PersonWords(live.Summary)
 			row.Phase = strings.TrimSpace(live.Phase)
 			if !live.Updated.IsZero() {
 				row.UpdatedAt = live.Updated.UTC()
@@ -330,7 +331,7 @@ func (index workWorkerIndex) workWorkerSessions(workID string, st *lifecycle.Sta
 				case watcher.TurnFailed:
 					row.State = WorkWorkerFailed
 				}
-				row.Summary = strings.TrimSpace(m.turn.Summary)
+				row.Summary = m.turn.said()
 				if !m.turn.UpdatedAt.IsZero() {
 					row.UpdatedAt = m.turn.UpdatedAt.UTC()
 				}

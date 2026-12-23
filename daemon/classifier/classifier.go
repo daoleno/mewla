@@ -61,12 +61,16 @@ type Worker struct {
 	// launch started one for Mewla. It is never sent to a phone.
 	AgentControl string      `json:"-"`
 	State        WorkerState `json:"status"`
-	Summary      string      `json:"summary"`
-	Phase        string      `json:"phase,omitempty"`
-	Attention    string      `json:"attention,omitempty"`
-	TaskClass    string      `json:"task_class,omitempty"`
-	EventKind    string      `json:"event_kind,omitempty"`
-	DetailsJSON  string      `json:"details_json,omitempty"`
+	// Summary is the Worker's line as a person reads it. Note is what Mewla
+	// itself says of the turn instead ("Turn ended without a progress
+	// report…"), for Brain: no screen shows it.
+	Summary     string `json:"summary"`
+	Note        string `json:"note,omitempty"`
+	Phase       string `json:"phase,omitempty"`
+	Attention   string `json:"attention,omitempty"`
+	TaskClass   string `json:"task_class,omitempty"`
+	EventKind   string `json:"event_kind,omitempty"`
+	DetailsJSON string `json:"details_json,omitempty"`
 	// Prompt is the blocking prompt open in the Worker's terminal right now.
 	Prompt *Prompt `json:"prompt,omitempty"`
 	// PromptUnidentified says why a blocked Worker's dialog has no Prompt (and
