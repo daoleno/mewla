@@ -94,11 +94,14 @@ describe("Mewla account", () => {
     app.onDialog(() => "Cancel");
     await answering(app, () => app.press("id:mewla-account-delete"));
     expect(app.dialogs()[0].title).toBe("Delete Mewla account?");
+    // It names the account, by an email of it (its login when it has none), so another computer's is not mistaken for it.
+    expect(JSON.stringify(app.dialogs()[0])).toContain("octo@example.com: its ways of signing in");
     expect(asked()).toBe(0);
 
     app.onDialog(() => "Delete account");
     await answering(app, () => app.press("id:mewla-account-delete"));
     await app.waitFor("id:mewla-account-problem");
+    expect(app.texts()).toContain("Not finished. Try again.");
     expect(app.count("id:mewla-account-google")).toBe(1);
 
     refuse = false;

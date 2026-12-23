@@ -18,6 +18,11 @@ function detail(method: AccountMethod): string {
   return method.email || method.name || "";
 }
 
+/** What the account is called where the person must not mistake it for another: an email of it, else its login. */
+function accountName(account: MewlaAccount): string {
+  return account.methods.map((method) => method.email).find(Boolean) ?? account.login;
+}
+
 function message(reason: unknown): string {
   return reason instanceof Error && reason.message ? reason.message : "Try again";
 }
@@ -96,7 +101,9 @@ export function MewlaAccountSection(props: { server: StoredServer }) {
   };
 
   const destroy = async () => {
-    if (!(await confirmDestructive("Delete Mewla account?", "Your ways of signing in, your Friends posts and your computers’ Mewla addresses are deleted. This can’t be undone.", "Delete account"))) return;
+    const current = untracked(account);
+    if (!current) return;
+    if (!(await confirmDestructive("Delete Mewla account?", `${accountName(current)}: its ways of signing in, its Friends posts and its computers’ Mewla addresses are deleted. This can’t be undone.`, "Delete account"))) return;
     cancel();
     working.set("delete");
     problem.set("");
@@ -107,7 +114,9 @@ export function MewlaAccountSection(props: { server: StoredServer }) {
       account.set(null);
       void refreshFriends();
     } catch {
-      if (alive) problem.set("Your account was not deleted. Try again.");
+      // A later step can fail after an earlier one deleted something (Friends first): never say nothing happened.
+      if (alive) problem.set("Not finished. Try again.");
+      void refreshFriends();
     } finally {
       if (alive) working.set("");
     }
