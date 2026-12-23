@@ -295,7 +295,8 @@ screen at rest, no setting and no words that explain.
 - **Keys.** ⌃` (Ctrl+`) goes to the last computer; held, a small switcher in the middle walks on with each press and
   goes when Ctrl comes up (Shift walks back, Esc stays). ⌥⌘1…9 go to a computer by the order of pairing, never by use, so
   the hand learns it: ⌘1…5 are the Go menu's places, and Ctrl+Alt types characters elsewhere, so only Apple's keyboards
-  have them. ⌘K finds a computer by its name. The Mac's Window menu lists them all.
+  have them. ⌘K finds a computer by its name. The Mac's Window menu lists them all. What had the keyboard (the message box,
+  a terminal, Screen's picture) has it again after Esc, and on coming back to its computer.
 - **The list.** By use, the ones that are away last and dim, the red dot where something waits for the person. Its rows
   do not move while it is up. No row for the one in use.
 - **The place stays.** The same kind of page there (Screen, Files, Sessions, Work, Calendar, Settings…), as the person
