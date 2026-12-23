@@ -19,7 +19,7 @@ daemon use its local control socket, not the network. Most accept `--json`.
 | --- | --- |
 | `mewla login [-name <word>] [-with google\|apple\|github\|email] [-email <address>]` | Remote access: an HTTPS address that works from any network; `-email` signs in with a code typed in the terminal |
 | `mewla account [add [-with <way>] \| remove <way> [<address>]]` | How your Mewla account signs in: list, add or remove Google, Apple, GitHub or email |
-| `mewla logout [-delete-account]` | Turn remote access off; `-delete-account` deletes the account |
+| `mewla logout [-delete-account]` | Turn remote access off; `-delete-account` deletes the account (in the app: tap the cat, your computer's name, **Delete Mewla account**) |
 | `mewla web [--print]` | Open the web UI here, paired; `--print` prints the addresses |
 | `mewla pair [address]` | One-time QR and links to pair a phone or browser |
 | `mewla pair --details` | Also every paste and browser link |

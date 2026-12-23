@@ -51,7 +51,7 @@
 <li>The <code>mewla</code> program on your computer sends us anonymous usage counts (which versions and features are used, where setup gets stuck), never your content, and you can turn them off. No crash reports, no ads, no tracking.</li>
 <li>Your sessions, prompts, files, terminal and screen travel only between your phone and your own computer. We never receive them. What reaches us is what you choose to share through <a href="#friends">Friends</a> or <a href="#comics">Comics</a>.</li>
 <li>Only if you sign in to a Mewla account (for remote access, Friends or Agent Mail) do we keep a small account: how you sign in, with your email address and, where that way gives it, your name, and the address and name of each computer you sign in.</li>
-<li>You can delete that account at any time with <code>mewla logout -delete-account</code>.</li>
+<li>You can delete that account at any time, <a href="#delete">in the app</a> or with <code>mewla logout -delete-account</code>.</li>
 <li>If you turn on <a href="#mail">Agent Mail</a> for your agents, its service holds their incoming mail only until your computer fetches it, at most 24 hours.</li>
 </ul>
 </div>
@@ -137,7 +137,7 @@
 
 <h2 id="delete">Deleting your data</h2>
 <ul>
-<li><strong>Remote access account.</strong> On any computer still signed in with it, run <code>mewla logout -delete-account</code> and type your account name to confirm. This deletes every way you signed in (with their ids, names and email addresses) and every computer signed in with the account; other computers drop off within an hour. If no computer is signed in any more, sign in once the same way (<code>mewla login</code>) and run the command, or email <a href="mailto:support@mewla.ai">support@mewla.ai</a> from the account’s email address. <code>mewla account remove</code> takes off one way to sign in.</li>
+<li><strong>Remote access account.</strong> In the app, tap the cat, tap your computer, then <em>Name, address and rules</em>, then <em>Delete Mewla account</em>. Or, on any computer still signed in with it, run <code>mewla logout -delete-account</code> and type your account name to confirm. This deletes every way you signed in (with their ids, names and email addresses) and every computer signed in with the account; other computers drop off within an hour. If no computer is signed in any more, sign in once the same way (<code>mewla login</code>) and run the command, or email <a href="mailto:support@mewla.ai">support@mewla.ai</a> from the account’s email address. <code>mewla account remove</code> takes off one way to sign in.</li>
 <li><strong>Agent Mail.</strong> Release addresses on Agent Mail’s page in Extensions, or turn Agent Mail off to release them all. Deleting your remote access account does not reach the mail service: its open addresses close by their dates, at most 90 days, and their account and computer are forgotten 30 days after that.</li>
 <li><strong>Friends.</strong> Turn it off in the app (Settings, Labs) to delete your Friends account and everything on it. Deleting the remote access account does this too.</li>
 <li><strong>Just one computer.</strong> <code>mewla logout</code> turns remote access off and, when Friends is off, removes that computer from your account. While Friends is on the computer stays signed in, because Friends is that account; turn Friends off in the app and run it again.</li>

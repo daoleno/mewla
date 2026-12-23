@@ -1,11 +1,12 @@
 import { cleanup, effect, signal, untracked, View } from "nsh";
-import { getMewlaAccount, pollComputerSignIn, removeAccountMethod, startAddMethod, type AccountMethod, type LoginStart, type MewlaAccount } from "../../../core/friends/requests";
+import { deleteMewlaAccount, getMewlaAccount, pollComputerSignIn, removeAccountMethod, startAddMethod, type AccountMethod, type LoginStart, type MewlaAccount } from "../../../core/friends/requests";
 import { signInComputer } from "../../../core/friends/signIn";
 import { METHOD_NAMES } from "../../../core/friends/signInMethods";
 import type { StoredServer } from "../../../core/storedServerContract";
 import { confirmDestructive, Notice, PillButton, Row, Section } from "../../kit/kit";
 import { tile, type Lead } from "../../kit/RowTile";
 import { SignInPanel } from "../friends/SignInPanel";
+import { refreshFriends } from "../friends/state";
 
 function lead(method: string): Lead {
   if (method === "google" || method === "github" || method === "apple") return { kind: "mark", mark: method };
@@ -23,7 +24,7 @@ function message(reason: unknown): string {
 
 /**
  * The current computer's Mewla account: each way it signs in (Google, Apple, GitHub, email), Remove on each while
- * there are two or more, and Add a way to sign in, which signs in once more with the new way. Shown only for a
+ * there are two or more, Add a way to sign in, which signs in once more with the new way, and Delete Mewla account. Shown only for a
  * signed-in computer that can tell (an older one cannot: the section stays away).
  */
 export function MewlaAccountSection(props: { server: StoredServer }) {
@@ -31,6 +32,7 @@ export function MewlaAccountSection(props: { server: StoredServer }) {
   const adding = signal<LoginStart | null>(null);
   const working = signal("");
   const problem = signal("");
+  const deleted = signal(false);
   let alive = true;
   let turn = 0;
   cleanup(() => {
@@ -93,7 +95,27 @@ export function MewlaAccountSection(props: { server: StoredServer }) {
     }
   };
 
+  const destroy = async () => {
+    if (!(await confirmDestructive("Delete Mewla account?", "Your ways of signing in, your Friends posts and your computers’ Mewla addresses are deleted. This can’t be undone.", "Delete account"))) return;
+    cancel();
+    working.set("delete");
+    problem.set("");
+    try {
+      await deleteMewlaAccount(props.server);
+      if (!alive) return;
+      deleted.set(true);
+      account.set(null);
+      void refreshFriends();
+    } catch {
+      if (alive) problem.set("Your account was not deleted. Try again.");
+    } finally {
+      if (alive) working.set("");
+    }
+  };
+
   return (
+    <>
+    <If when={deleted()}><Section title="Mewla account"><Row testID="mewla-account-deleted" title="Account deleted" /></Section></If>
     <If when={account()}>{(a) => (
       <Section title="Mewla account" testID="mewla-account">
         <Each of={a().methods} key={(m: AccountMethod) => `${m.method}:${m.subject ?? m.email ?? ""}`}>{(m: () => AccountMethod) => (
@@ -110,8 +132,10 @@ export function MewlaAccountSection(props: { server: StoredServer }) {
         <If when={adding()} else={<Row testID="mewla-account-add" lead={tile("add")} title="Add a way to sign in" disabled={Boolean(working())} onPress={() => void add()} />}>
           {(start) => <SignInPanel start={start()} onCancel={cancel} testID="mewla-account-sign-in" />}
         </If>
+        <If when={a().can_delete}><Row testID="mewla-account-delete" title="Delete Mewla account" destructive disabled={Boolean(working())} onPress={() => void destroy()} /></If>
         <If when={problem()}>{(text) => <View class="px-4 pb-3"><Notice testID="mewla-account-problem" tone="failed" title={text()} /></View>}</If>
       </Section>
     )}</If>
+    </>
   );
 }

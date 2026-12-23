@@ -45,6 +45,8 @@ export interface MewlaAccount {
   login: string;
   methods: AccountMethod[];
   available: string[];
+  /** The computer can delete the account when asked (deleteMewlaAccount); absent from an older one. */
+  can_delete?: boolean;
 }
 
 const GET_PURPOSE = "mewla-friends:GET:/friends";
@@ -114,6 +116,14 @@ export function getMewlaAccount(server: StoredServer): Promise<MewlaAccount> {
 /** Takes one way off the account; the account keeps at least one. */
 export function removeAccountMethod(server: StoredServer, method: AccountMethod): Promise<MewlaAccount> {
   return friendsAction<MewlaAccount>(server, { op: "account_method_remove", sign_in_method: method.method, ...(method.subject ? { subject: method.subject } : {}) });
+}
+
+/**
+ * Deletes the computer's Mewla account: every way to sign in, the Friends person and the addresses of the computers
+ * signed in with it. The computer is signed out after.
+ */
+export function deleteMewlaAccount(server: StoredServer): Promise<FriendsStatus> {
+  return friendsAction(server, { op: "mewla_account_delete" });
 }
 
 /** One ask whether the person approved: an ask that got no answer says which way it went unanswered. */

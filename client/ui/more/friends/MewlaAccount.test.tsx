@@ -80,6 +80,34 @@ describe("Mewla account", () => {
     expect(app.count("id:mewla-account-google")).toBe(0);
   });
 
+  test("deletes the account after asking, and keeps it when the computer says no", async () => {
+    let refuse = true;
+    const c = computer((op) => {
+      if (op.op === "account") return { account_id: "a1", login: "octo", methods: [methods.google], available: [], can_delete: true };
+      if (op.op === "mewla_account_delete") return refuse ? undefined : { signed_in: false, enabled: false, drafts: [], max_drafts: 5 };
+      return undefined;
+    });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:mewla-account-delete");
+    const asked = () => c.ops.filter((op) => op.op === "mewla_account_delete").length;
+
+    app.onDialog(() => "Cancel");
+    await answering(app, () => app.press("id:mewla-account-delete"));
+    expect(app.dialogs()[0].title).toBe("Delete Mewla account?");
+    expect(asked()).toBe(0);
+
+    app.onDialog(() => "Delete account");
+    await answering(app, () => app.press("id:mewla-account-delete"));
+    await app.waitFor("id:mewla-account-problem");
+    expect(app.count("id:mewla-account-google")).toBe(1);
+
+    refuse = false;
+    await answering(app, () => app.press("id:mewla-account-delete"));
+    await app.waitFor("id:mewla-account-deleted");
+    expect(asked()).toBe(2);
+    expect(app.count("id:mewla-account-google")).toBe(0);
+  });
+
   test("a computer that is not signed in, or too old to say, shows no account", async () => {
     const c = computer(() => undefined);
     const app = await open(HARNESS, c.options);

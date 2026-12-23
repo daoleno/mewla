@@ -122,6 +122,7 @@ type notificationRecorder interface {
 
 // Server handles WebSocket connections from the Mewla mobile app.
 type Server struct {
+	releaseMail func(context.Context) error
 	// liveText holds the replies streaming to the Brain host (Brain Chat's
 	// live text); nil, or off, shows none.
 	liveText *livetext.Hub
@@ -315,6 +316,12 @@ type Server struct {
 	// afterPromptLeft runs a prompt's check once it has stayed off the
 	// screen for the grace; nil is time.AfterFunc. Tests run it themselves.
 	afterPromptLeft func(grace time.Duration, check func())
+}
+
+// SetReleaseMail releases every address the agents hold, which deleting the
+// Mewla account does first.
+func (s *Server) SetReleaseMail(release func(context.Context) error) {
+	s.releaseMail = release
 }
 
 // SetTLSConfig enables identity-bound TLS alongside local HTTP.

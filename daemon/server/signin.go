@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/applog"
+	"github.com/daoleno/mewla/daemon/friends"
 	"github.com/daoleno/mewla/daemon/link"
 	"github.com/daoleno/mewla/daemon/linkproto"
 	"github.com/daoleno/mewla/daemon/remote"
@@ -293,6 +294,30 @@ func (s *Server) remoteOn(ctx context.Context, stateDir string) (int, string, er
 	return http.StatusOK, "", nil
 }
 
+// mewlaAccount is this computer's account as the app sees it. CanDelete says
+// this computer can delete it when asked (mewla_account_delete).
+type mewlaAccount struct {
+	remote.Account
+	CanDelete bool `json:"can_delete"`
+}
+
+// deleteMewlaAccount deletes this computer's Mewla account, the way
+// `mewla logout -delete-account` does, and answers the Friends state after it.
+func (s *Server) deleteMewlaAccount(w http.ResponseWriter, ctx context.Context, local *friends.Local) {
+	_, err := local.DeleteMewlaAccount(ctx, s.releaseMail)
+	switch {
+	case errors.Is(err, remote.ErrSignedOut):
+		signInFail(w, http.StatusConflict, "signed_out", errors.New("this computer is no longer signed in"))
+	case err != nil:
+		logger.Warn("could not delete the Mewla account", applog.Err(err))
+		status, code, _ := signInVerdict(err)
+		signInFail(w, status, code, err)
+	default:
+		logger.Info("Mewla account deleted from a paired app")
+		s.writeFriendsStatus(w, ctx)
+	}
+}
+
 // accountMethods answers this computer's account and its sign-in methods,
 // after removing one when method is set. The account's owner is the only
 // reader: the phone asks through its paired computer.
@@ -334,6 +359,6 @@ func (s *Server) accountMethods(w http.ResponseWriter, ctx context.Context, stat
 		if account.Methods == nil {
 			account.Methods = []remote.AccountMethod{}
 		}
-		writeFriendsJSON(w, http.StatusOK, account)
+		writeFriendsJSON(w, http.StatusOK, mewlaAccount{Account: account, CanDelete: true})
 	}
 }

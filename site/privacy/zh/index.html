@@ -51,7 +51,7 @@
 <li>你电脑上的 <code>mewla</code> 程序会向我们发送匿名的使用计数（用了哪些版本和功能、安装卡在哪里），从不包含你的内容，你也可以关闭它。没有崩溃报告，没有广告，没有跟踪。</li>
 <li>你的会话、提示词、文件、终端和屏幕只在你的手机和你自己的电脑之间传输，我们收不到。只有你选择通过 <a href="#friends">Friends</a> 或<a href="#comics">漫画</a>分享的内容会到我们这里。</li>
 <li>只有当你登录 Mewla 账号（用于远程访问、Friends 或 Agent Mail）时，我们才保存一个很小的账号：你的登录方式，包括邮箱地址和（该登录方式提供时的）姓名，以及你登录的每台电脑的地址和名字。</li>
-<li>你随时可以用 <code>mewla logout -delete-account</code> 删除这个账号。</li>
+<li>你随时可以<a href="#delete">在 App 里</a>或用 <code>mewla logout -delete-account</code> 删除这个账号。</li>
 <li>如果你为 agent 打开 <a href="#mail">Agent Mail</a>，它的服务只保存收到的邮件到你的电脑取走为止，最长 24 小时。</li>
 </ul>
 </div>
@@ -137,7 +137,7 @@
 
 <h2 id="delete">删除你的数据</h2>
 <ul>
-<li><strong>远程访问账号。</strong>在任意一台还用这个账号登录着的电脑上运行 <code>mewla logout -delete-account</code>，输入账号名确认。这会删除你的所有登录方式（连同 id、姓名和邮箱地址）以及这个账号下的所有电脑；其他电脑会在一小时内掉线。如果已经没有登录着的电脑，用同样的方式登录一次（<code>mewla login</code>）再运行这个命令，或者用账号的邮箱写信到 <a href="mailto:support@mewla.ai">support@mewla.ai</a>。<code>mewla account remove</code> 只移除一种登录方式。</li>
+<li><strong>远程访问账号。</strong>在 App 里点猫、点你的电脑、点 <em>Name, address and rules</em>，再点 <em>Delete Mewla account</em>。或者在任意一台还用这个账号登录着的电脑上运行 <code>mewla logout -delete-account</code>，输入账号名确认。这会删除你的所有登录方式（连同 id、姓名和邮箱地址）以及这个账号下的所有电脑；其他电脑会在一小时内掉线。如果已经没有登录着的电脑，用同样的方式登录一次（<code>mewla login</code>）再运行这个命令，或者用账号的邮箱写信到 <a href="mailto:support@mewla.ai">support@mewla.ai</a>。<code>mewla account remove</code> 只移除一种登录方式。</li>
 <li><strong>Agent Mail。</strong>在 Extensions 的 Agent Mail 页面释放地址，或关闭 Agent Mail 一次释放全部。删除远程访问账号不会影响邮件服务：已开的地址按到期日关闭（最长 90 天），再过 30 天忘掉其账号和电脑。</li>
 <li><strong>Friends。</strong>在 App 的设置 Labs 中关闭 Friends，会删除你的 Friends 账号及其上的所有内容；删除远程访问账号也会同时删除。</li>
 <li><strong>只移除一台电脑。</strong><code>mewla logout</code> 会关闭远程访问；Friends 关闭时，还会把这台电脑从账号里移除。Friends 开着时这台电脑会保持登录，因为 Friends 就是这个账号；先在 App 里关掉 Friends，再运行一次即可。</li>
