@@ -105,6 +105,7 @@ func (f *progressJudgeFixture) reportOn(t *testing.T, turnID, kind, phase, summa
 	}); err != nil {
 		t.Fatal(err)
 	}
+	f.service.background.Wait() // the writer marks the Work pending after its store write
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		f.service.progress.mu.Lock()

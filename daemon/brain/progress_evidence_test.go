@@ -14,19 +14,12 @@ func (f *progressJudgeFixture) pending() bool {
 	return ok
 }
 
-// noteAndWait notes a fact the way the watcher does and waits for its evidence to be folded in.
+// noteAndWait notes a fact the way the watcher does and waits for its evidence to be folded in: the writer
+// marks the Work pending only after its store write, so the stored change alone says too little.
 func (f *progressJudgeFixture) noteAndWait(t *testing.T, fact watcher.TurnFact, reported bool) {
 	t.Helper()
-	before := f.work(t).Progress
 	f.service.noteProgressFact(fact, reported)
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		after := f.work(t).Progress
-		if after != nil && after.Seen != nil && (before == nil || before.Seen == nil || *after.Seen != *before.Seen || len(after.Reports) != len(before.Reports)) {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	f.service.background.Wait()
 }
 
 func (f *progressJudgeFixture) fact(turnID, kind, summary string) watcher.TurnFact {
