@@ -1,4 +1,5 @@
 import { cleanup, computed, createMotion, effect, List, platform, signal, Storage, Text, untracked, View } from "nsh";
+import { keptList } from "../kit/keptScroll";
 import { Button, type NavStackState } from "nsh/base";
 import { DisplayTitle, PillButton, SectionLabel } from "../kit/kit";
 import { BackHandler } from "nsh/mobile";
@@ -207,6 +208,7 @@ function Empty(props: { onPair: () => void; onNew: () => void }) {
  */
 export function AllSessions(props: { nav: NavStackState<Route> }) {
   const onTop = () => props.nav.routes().at(-1)?.name === "allSessions";
+  const place = keptList("sessions", () => untracked(rows).length);
   const open = (worker: Worker) => {
     void markWorkerOpened(Storage, worker.id).catch(() => {});
     props.nav.push({ name: "session", workerId: worker.id, hint: { name: worker.name, cwd: worker.cwd, command: worker.command, startedAt: worker.started_at } });
@@ -233,7 +235,7 @@ export function AllSessions(props: { nav: NavStackState<Route> }) {
   return (
     <NavPage title={titleAway() && !selecting() ? "All Sessions" : ""} capsuleUnder>
       <View class="flex-1 bg-background">
-        <List keyboardShouldPersistTaps="handled" testID="sessions" class="flex-1" each={rows()} keyExtractor={(row) => row.key} contentClass="pb-28" contentStyle={capsuleScrollTop() ? { paddingTop: capsuleScrollTop() } : undefined}
+        <List keyboardShouldPersistTaps="handled" testID="sessions" ref={place.ref} onScroll={place.moved} scrollEventThrottle={64} class="flex-1" each={rows()} keyExtractor={(row) => row.key} contentClass="pb-28" contentStyle={capsuleScrollTop() ? { paddingTop: capsuleScrollTop() } : undefined}
           header={<View class="px-4"><DisplayTitle title="All Sessions" /></View>}
           onViewableItemsChange={({ viewableItems }) => titleAway.set(viewableItems.length > 0 && !viewableItems.some((t) => t.index === 0))}
           empty={<Empty onPair={onPair} onNew={onNew} />}>

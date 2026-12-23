@@ -117,6 +117,29 @@ describe("staying in place", () => {
     await app.waitFor("id:capsule-name", { timeout: 10_000 });
   }, 30_000);
 
+  test("a list is where it was scrolled to on each computer", async () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({ ...session, id: `w${i}`, name: `task ${i}`, updated_at: Date.now() - i * 60_000 }));
+    const app = await open(APP, phone({ brain: { chat_thread_id: "t", host_worker }, worker_sessions: many }));
+    await ready(app);
+    await app.press("id:state-control");
+    await app.press("id:tray-all-sessions");
+    await app.waitFor("id:sessions", { timeout: 5_000 });
+    // How far the list is scrolled, by a row that is made at both places.
+    await app.waitFor("text:task 12");
+    const at = () => app.layout("text:task 12")?.y ?? NaN;
+    const start = at();
+    const top = () => start - at();
+    await app.scroll("id:sessions", 600);
+    await app.waitUntil(() => top() > 400);
+    const left = top();
+    await app.longPress("id:page-back");
+    await on(app, "Lab");
+    await app.waitUntil(() => top() < 2, { timeout: 4_000 });
+    await app.longPress("id:page-back");
+    await on(app, "Desk");
+    await app.waitUntil(() => Math.abs(top() - left) < 2, { timeout: 4_000 });
+  }, 30_000);
+
   test("a draft stays with its computer", async () => {
     const app = await open(APP, phone({ brain: { chat_thread_id: "t", host_worker } }));
     await ready(app);

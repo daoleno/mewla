@@ -21,6 +21,7 @@ export { Spinner };
 import { showAlert } from "../shell/alert";
 import { bottomBarInset } from "../shell/below";
 import { writeClipboard } from "./clipboard";
+import { keptScroll } from "./keptScroll";
 
 /**
  * The building blocks of the pages: a page with the system header, groups of rows
@@ -77,10 +78,18 @@ export function Page(props: {
   // With the side rail up, a display page whose controls are in the rail (or that has none) has an empty capsule at rest.
   const emptyAtRest = display && (!("headerRight" in props) || "rail" in props);
   const top = () => (rail() && emptyAtRest ? capsuleRailPageInset(safeArea().top) : capsulePageInset(safeArea().top));
+  let view: ScrollRef | null = null;
+  const place = keptScroll(`page:${untracked(() => props.testID ?? props.title)}`, (y) => view?.scrollTo({ y, animated: false }));
   const scroll = (
-    <Scroll keyboardShouldPersistTaps="handled" ref={props.scrollRef} class="flex-1 bg-background" style={props.list ? { flexGrow: 0, flexShrink: 0, flexBasis: props.list, width: props.list } : undefined} contentClass="px-4 pt-2"
+    <Scroll keyboardShouldPersistTaps="handled" ref={(ref) => {
+      view = ref;
+      props.scrollRef?.(ref);
+    }} class="flex-1 bg-background" style={props.list ? { flexGrow: 0, flexShrink: 0, flexBasis: props.list, width: props.list } : undefined} contentClass="px-4 pt-2"
       contentStyle={{ paddingTop: capsuled ? top() + 8 : undefined, paddingBottom: 40 + bottomBarInset() }} refreshing={props.refreshing} onRefresh={props.onRefresh}
-      onScroll={display ? (e) => titleAway.set(e.offset.y > away) : undefined} scrollEventThrottle={display ? 64 : undefined}>
+      onScroll={(e) => {
+        place.moved(e.offset.y);
+        if (display) titleAway.set(e.offset.y > away);
+      }} scrollEventThrottle={64}>
       <View class="w-full self-center" style={{ maxWidth: width() }}>
         {display ? (props.hero ?? <DisplayTitle eyebrow={props.eyebrow} title={props.displayTitle ?? props.title} />) : null}
         {props.children}

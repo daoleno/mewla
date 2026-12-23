@@ -305,6 +305,13 @@ screen at rest, no setting and no words that explain.
 - **At once.** What each computer last showed (Brain's thread, Sessions) is there in the same frame, as after a dropped
   connection, until its news is in. The connection is made anew: one kept open would carry everything a busy computer says.
 - **Which one.** Its name shows for 0.9 s in the upper middle, over whatever page it is.
+- **Screen.** Its title is held as the cat is, and a tap or a click on it opens the same list; the agent's chip and ‹ are
+  held too. On its side the bar is gone and nothing is drawn over the picture: the rail's ⋯ is held. The remote gives up
+  only ⌃`, ⌃⇧` and ⌥⌘1…9 (`switchesComputer`), and only while there is another computer; what was held for them is let go
+  there. Every view tells the app what it shows, every 4 s while it changes, small and kept in memory for the last three
+  computers (`more/screen/lastPicture.ts`): coming back, that picture stands still until the new stream's first frame, and
+  dims under a spinner after 1.5 s. The agent picked and the computer's own screen are remembered per computer. The view
+  that had the keyboard hands it to the next one.
 - **A browser's page** reaches only the computer that served it, so it has one computer: the name is plain, no keys.
 
 `scripts/shots/quick-switch.sh` plays every way in a browser with real touches and keys, and films the phone's.

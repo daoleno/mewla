@@ -10,6 +10,7 @@ import { haptic } from "../shell/haptics";
 import { beside } from "../shell/layout";
 import { besidePages, nav, setBesidePages, trayOpen } from "../shell/nav";
 import { keyboardOwner } from "../shell/desktop/keys";
+import { landedOn } from "../kit/keptScroll";
 import { keepPicturesOf } from "../more/screen/lastPicture";
 import type { Route } from "../shell/routes";
 import { computersView, otherState } from "./computers";
@@ -109,6 +110,7 @@ export function quickSwitch(id: string): void {
     nav.setRoutes(routes.map((route, i) => (i === 0 || FOLLOWS.has(route.name) ? kept[i]! : { ...route })));
     if (split) setBesidePages(there.beside.map((route) => ({ ...route })));
     trayOpen.set(there.tray && next.length === 0);
+    landedOn.set({ server: id, at: Date.now() });
     arrived.set({ name: server.name || server.url, at: Date.now() });
   });
   if (keyboard) setTimeout(keyboard, 0);

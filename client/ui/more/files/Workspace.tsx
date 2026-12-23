@@ -1,5 +1,6 @@
 import { cleanup, effect, List, Scroll, signal, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh";
+import { keptList } from "../../kit/keptScroll";
 import { Button, TextView } from "nsh/base";
 import { listDetail } from "../../shell/layout";
 import { capsuleBesideTop, capsuleScrollTop, NavPage } from "../../shell/NavPage";
@@ -106,6 +107,7 @@ function WorkspaceFolder(props: { trail: string[]; name: string; hostSession?: S
   const id = daemon()?.server.id ?? "";
   const path = props.trail.at(-1) ?? "";
   const key = workspaceFolderKey(id, path);
+  const place = keptList(`files:${path}`, () => (untracked(listing) ? workspaceRows(untracked(listing)!).length : 0));
   // What the folder shows: the whole folder's pages read so far, or those of the names matching the filter.
   const listing = signal<WorkspaceListing | null>(folders.get(key) ?? null);
   // How many the whole folder holds: a big one offers the filter.
@@ -213,7 +215,10 @@ function WorkspaceFolder(props: { trail: string[]; name: string; hostSession?: S
     <List keyboardShouldPersistTaps="handled" testID="workspace-rows" class="flex-1 bg-background" each={listing() ? workspaceRows(listing()!) : []} keyExtractor={(item) => item.key}
       contentStyle={{ paddingHorizontal: 16, paddingTop: capsuleScrollTop() ? capsuleScrollTop() + 8 : 8, paddingBottom: 40 + bottomBarInset() }}
       refreshing={pulled() && busy()} onRefresh={() => { pulled.set(true); void read().finally(() => pulled.set(false)); }} onLoadMore={() => void readMore()}
-      onScroll={(e) => props.onTitleAway(e.offset.y > 56)} scrollEventThrottle={64}
+      ref={place.ref} onScroll={(e) => {
+        place.moved();
+        props.onTitleAway(e.offset.y > 56);
+      }} scrollEventThrottle={64}
       header={<View class="w-full max-w-[680px] self-center">
           {/* Read with the folder: the workspace's own folder comes with its first answer. */}
           <DisplayTitle testID="workspace-location" eyebrow={(listing() ? location(path) : "") || undefined} title={props.name} />
