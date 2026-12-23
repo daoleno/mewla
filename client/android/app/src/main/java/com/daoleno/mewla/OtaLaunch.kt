@@ -3,16 +3,15 @@ package com.daoleno.mewla
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
-import com.longbridge.nsh.MewlaLaunch
 import com.longbridge.nsh.NshView
 import org.json.JSONObject
 import java.io.File
 
 /**
- * Starts the app's code (docs/ci-release.md#ota-updates): through NSH's packaged-app launcher, which runs a newer OTA
- * package when one verifies (com.longbridge.nsh.MewlaLaunch), else the bundled code. A package on its first run is on
- * trial: when its code fails to load, NSH deletes it and the next launch goes back to the code before it. That next
- * launch is now, once, so the person never sits in front of an empty screen until they kill the app.
+ * Starts the app's code (docs/ci-release.md#ota-updates): `loadAssetBundle` runs a newer OTA package when one verifies,
+ * else the bundled code. A package on its first run is on trial: when its code fails to load, NSH deletes it and the
+ * next launch goes back to the code before it. That next launch is now, once, so the person never sits in front of an
+ * empty screen until they kill the app.
  */
 class OtaLaunch(context: Context, private val view: NshView) {
   private val updates = File(context.filesDir, "nsh/${appId(context)}/updates")
@@ -20,10 +19,7 @@ class OtaLaunch(context: Context, private val view: NshView) {
   private var reloaded = false
 
   fun load() {
-    if (!MewlaLaunch.loadWithPackages(view, DIR)) {
-      view.loadAssetBundle(DIR)
-      return
-    }
+    if (!view.loadAssetBundle(DIR)) return
     // The launcher renamed the downloaded package to trying.nshpkg before it ran it.
     if (File(updates, TRYING).exists()) trialStartedAt = SystemClock.elapsedRealtime()
   }
@@ -36,7 +32,7 @@ class OtaLaunch(context: Context, private val view: NshView) {
       if (reloaded || File(updates, TRYING).exists()) return@postDelayed
       reloaded = true
       Log.w(TAG, "OTA: the package on trial failed to load; starting again on the code before it")
-      if (!MewlaLaunch.loadWithPackages(view, DIR)) view.loadAssetBundle(DIR)
+      view.loadAssetBundle(DIR)
     }, 300)
   }
 

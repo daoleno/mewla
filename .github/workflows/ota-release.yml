@@ -110,11 +110,7 @@ jobs:
           PACKAGE="$ID-$BUILD.nshpkg"
           mkdir -p dist/ota
           "$HOME/.nsh/bin/nsh" publish --key "$keys/release.secret" --cert "$keys/release.cert" \
-            --app-version "$VERSION" --build "$BUILD" --source-map file -o "$RUNNER_TEMP/published.nshpkg" client/ui
-          mv "$RUNNER_TEMP/published.nshpkg.map" "dist/ota/$PACKAGE.map"
-          # NSH 0.10's Android download check leaves diff and zlib out of what the phone offers, though its runtime has
-          # both: the header drops them and the release key signs it again (scripts/lib/ota_package.py).
-          python3 scripts/lib/ota_package.py strip-parts "$RUNNER_TEMP/published.nshpkg" "dist/ota/$PACKAGE" --key "$keys/release.secret"
+            --app-version "$VERSION" --build "$BUILD" --source-map file -o "dist/ota/$PACKAGE" client/ui
           # As the apps will: the roots they pin (client/ota/keys.json).
           python3 -I -c 'import json; [print(r) for r in json.load(open("client/ota/keys.json"))["roots"]]' |
             while read -r root; do printf '%s\n' "$root" > "$RUNNER_TEMP/root.pub"; "$HOME/.nsh/bin/nsh" verify "dist/ota/$PACKAGE" --root "$RUNNER_TEMP/root.pub"; done

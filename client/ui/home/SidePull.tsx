@@ -78,13 +78,14 @@ export function createSidePull(options: { enabled: () => boolean; onOpen: (to: S
     });
   };
 
-  /** Around the thread (never the composer or the header): the pan, while swipes are on. */
+  /** Around the thread (never the composer or the header): the pan, while swipes are on. Off, nothing listens: in a
+   * browser a listener for a pan takes the mouse's press, and a reply's text could not be selected. */
   function Thread(props: { children: JSX.Element }) {
     const on = () => options.enabled();
     return (
       <View testID="side-pull-thread" class="flex-1" pan={on() ? { x } : undefined}
         panActivation={on() ? { activeOffsetX: SIDE_SWIPE.activeOffsetX, failOffsetY: SIDE_SWIPE.failOffsetY } : undefined}
-        onPanStart={start} onPanEnd={end}>
+        onPanStart={on() ? start : undefined} onPanEnd={on() ? end : undefined}>
         {props.children}
       </View>
     );

@@ -43,6 +43,8 @@ mod permission_flow;
 #[cfg(target_os = "macos")]
 mod permissions;
 #[cfg(target_os = "macos")]
+mod reopen;
+#[cfg(target_os = "macos")]
 mod secure;
 #[cfg(target_os = "macos")]
 mod share;
@@ -161,6 +163,7 @@ fn main() -> std::process::ExitCode {
     // NSH's texts painted off the main thread drawn again whenever the window can be seen again (text_heal.rs).
     if let Some(mtm) = nsh_platform_macos::objc2::MainThreadMarker::new() {
         text_heal::install(mtm);
+        reopen::install(mtm);
     }
     if let Some(seconds) = std::env::var("MEWLA_APP_PROOF_BLANK_TEXT").ok().and_then(|s| s.parse().ok()) {
         text_heal::blank_for_proof(seconds);
@@ -563,7 +566,7 @@ fn run_cli(args: Vec<std::ffi::OsString>) -> std::process::ExitCode {
 }
 
 /// The app's `nsh` resources and its window's options, read as NSH's release runner reads them
-/// (nsh-macos-app `setup`, NSH 0.10.1, Apache-2.0), with the app's data directory from `MEWLA_APP_DATA_DIR`.
+/// (nsh-macos-app `setup`, NSH 0.11.0, Apache-2.0), with the app's data directory from `MEWLA_APP_DATA_DIR`.
 #[cfg(target_os = "macos")]
 fn setup() -> (std::path::PathBuf, nsh_platform_macos::AppOptions) {
     use nsh_platform_macos::{AppOptions, Appearance, AssetBase, Limits};

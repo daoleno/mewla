@@ -196,8 +196,8 @@ const MENU_SYMBOLS = { copy: "doc.on.doc", paw: "pawprint" } as const;
 
 /**
  * An item's icon in a phone's selection menu, the app's own for that action (`paw` is Comics' in Labs). OPPO, Xiaomi and
- * Samsung draw one on every line behind the arrow and left ours empty (owner 12-23). NSH 0.10 does not pass `icon` on to
- * Android's menu (longbridge/nsh#7428 does); an iPhone takes `symbol`. The desktops' menus stay words alone.
+ * Samsung draw one on every line behind the arrow, ours too since NSH 0.11 (longbridge/nsh#7428); stock Android draws
+ * none for an app's items. An iPhone takes `symbol`. The desktops' menus stay words alone.
  */
 export function menuIcon(name: keyof typeof MENU_SYMBOLS, os: string = platform.os): Pick<Extract<MenuItem, { label?: string }>, "icon" | "symbol"> {
   return os === "ios" ? { symbol: MENU_SYMBOLS[name] } : os === "android" ? { icon: ICON_ASSETS[name] } : {};
@@ -708,6 +708,7 @@ export function ChatTimeline(props: {
   // How far the list is from its newest end, as it last scrolled (for the capsule's rest).
   let fromEnd = 0;
   let viewport = 0;
+  let width = 0;
   let shownFirst: string | undefined;
   const mounted = signal(false);
   const anchor = signal<ViewRef | undefined>(undefined);
@@ -736,9 +737,9 @@ export function ChatTimeline(props: {
       list.scrollToEnd({ animated: false });
     }, delay);
   };
-  const settleEnd = (by: string) => {
+  const settleEnd = (by: string, within = 250) => {
     if (dragging || !following) return;
-    settleUntil = Date.now() + 250;
+    settleUntil = Date.now() + within;
     settleTries = 0;
     scheduleSettle(by, 50);
   };
@@ -957,6 +958,10 @@ export function ChatTimeline(props: {
           if (!untracked(shown)) return;
           fromEnd = contentSize.height - (offset.y + size.height);
           viewport = size.height;
+          // A new width (the phone turned, a window resized) wraps every row again: the list passes places short of its
+          // end while it and the keyboard settle, and on NSH 0.11 Android it stays at one. Nobody scrolled there.
+          if (width && size.width !== width) settleEnd("width", 1000);
+          width = size.width;
           if (scrollTraceOn() && (Number.isNaN(lastTraced) || Math.abs(offset.y - lastTraced) > 1)) {
             trace("scroll", { offset: Math.round(offset.y), content: Math.round(contentSize.height), viewport: Math.round(size.height), fromEnd: Math.round(fromEnd), dragging, jump: Number.isNaN(lastTraced) ? 0 : Math.round(offset.y - lastTraced) });
             lastTraced = offset.y;

@@ -3,9 +3,8 @@ import { checkForPackage, downloadPackage, runningPackage, shellInfo } from "nsh
 import { PackageUpdates, runningBuildLine } from "../../core/update/packageUpdate";
 
 /**
- * OTA updates of this app's code (core/update/packageUpdate): Android only. NSH's iOS embedding has no launcher that
- * runs a downloaded package yet (https://github.com/longbridge/nsh/issues/6671), so the iPhone app would download
- * packages it never runs. The Mac updates as a whole app (update.ts). A build without an OTA feed (debug, the web,
+ * OTA updates of this app's code (core/update/packageUpdate): Android only. NSH's iOS embedding runs a downloaded
+ * package since 0.11 (longbridge/nsh#6679), but no iPhone feed is published yet. The Mac updates as a whole app (update.ts). A build without an OTA feed (debug, the web,
  * `nsh dev`) gets null from checkForPackage and does nothing.
  */
 const otaPlatform = platform.os === "android";
