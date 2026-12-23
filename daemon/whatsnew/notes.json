@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.5.6",
+      "date": "2026-12-24",
+      "highlights": [],
+      "fixes": [
+        "Two of your computers on one Wi-Fi talk directly: files between them arrive much faster.",
+        "A slow or lossy link to another computer is left for a better one by itself."
+      ]
+    },
+    {
       "version": "0.5.5",
       "date": "2026-12-23",
       "highlights": [],
