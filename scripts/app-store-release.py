@@ -30,6 +30,7 @@ import importlib.util
 import json
 import pathlib
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -289,6 +290,29 @@ def attach_video(client: Any, version_id: str, video: pathlib.Path) -> None:
         {"uploaded": True, "sourceFileChecksum": asc_upload.md5_file(video)}))
 
 
+def video_seconds(video: pathlib.Path) -> int:
+    """An .mp4's length, from its movie header (version 0, which every short file has)."""
+    content = video.read_bytes()
+    at = content.index(b"mvhd") + 4
+    if content[at] != 0:
+        raise ValueError(f"{video.name}: a movie header this does not read")
+    scale, length = struct.unpack(">II", content[at + 12:at + 20])
+    return round(length / scale)
+
+
+def name_video_length(client: Any, version_id: str, video: pathlib.Path) -> None:
+    """The review note carries over from the version before and names the video's length ("Attached video (41 s, …"):
+    it says the length of the video this version has. The rest of the note is never written here."""
+    detail = optional(client, f"/appStoreVersions/{version_id}/appStoreReviewDetail")
+    if not detail or not video.is_file():
+        return
+    note = detail["attributes"].get("notes") or ""
+    right = re.sub(r"(?<=Attached video \()\d+(?= s\b)", str(video_seconds(video)), note, count=1)
+    if right != note:
+        client.api_request("PATCH", f"/appStoreReviewDetails/{detail['id']}",
+                           data("appStoreReviewDetails", detail["id"], {"notes": right}))
+
+
 def missing_listing(client: Any, version_id: str, previous_id: str | None) -> list[str]:
     """What the version lacks that review needs. Apple copies these from the version before; a text or a
     picture that did not come over must not go to review empty."""
@@ -365,6 +389,7 @@ def submit(client: Any, app_id: str, decided: dict[str, Any], notes: str,
         client.api_request("PATCH", f"/appStoreVersionLocalizations/{localization['id']}",
                            data("appStoreVersionLocalizations", localization["id"], {"whatsNew": notes}))
     attach_video(client, version_id, video)
+    name_video_length(client, version_id, video)
     # A new version's copies can take a moment to appear.
     for attempt in range(4):
         missing = missing_listing(client, version_id, (on_sale or {}).get("id"))

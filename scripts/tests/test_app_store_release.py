@@ -145,6 +145,7 @@ class FakeClient:
         self.copies = copies
         self.attachment = attachment
         self.items = list(items)
+        self.note = "how to try it"
         self.attached = None
         self.uploaded = []
         self.calls = []
@@ -192,7 +193,7 @@ class FakeClient:
                     if self.copies else []}
         if path.endswith("/appStoreReviewDetail"):
             identifier = "d-new" if "/new/" in path else "d-old"
-            return {"data": {"id": identifier, "attributes": {"notes": "how to try it"}}}
+            return {"data": {"id": identifier, "attributes": {"notes": self.note}}}
         if path.endswith("/appStoreReviewAttachments"):
             here = [{"id": "a", "attributes": {"assetDeliveryState": {"state": "COMPLETE"}}}]
             return {"data": here if "d-old" in path or self.attachment else []}
@@ -254,6 +255,14 @@ class Submit(unittest.TestCase):
         self.assertEqual([(store.REVIEW_VIDEO.stat().st_size, "mewla-review-demo.mp4")], client.uploaded)
         sent = client.calls[[c[1] for c in client.calls].index("/appStoreReviewAttachments/att")][2]["data"]["attributes"]
         self.assertEqual((True, 32), (sent["uploaded"], len(sent["sourceFileChecksum"])))
+
+    def test_the_review_note_names_the_length_of_the_video_it_comes_with(self):
+        client = FakeClient([ON_SALE])
+        client.note = "Mewla.\n\nAttached video (41 s, this app in the iOS Simulator): pairing.\n\n(about 3 minutes, 41 s)"
+        go(client)
+        sent = [body["data"]["attributes"] for method, path, body in client.calls
+                if (method, path) == ("PATCH", "/appStoreReviewDetails/d-new")]
+        self.assertEqual([{"notes": client.note.replace("video (41 s", "video (57 s")}], sent)
 
     def test_resubmit_resolves_the_rejected_item_and_cancels_nothing(self):
         client = FakeClient([ON_SALE, version("0.5.0", "REJECTED", "50099", "old")], [("s0", "UNRESOLVED_ISSUES")],
