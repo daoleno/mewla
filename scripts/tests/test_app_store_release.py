@@ -146,6 +146,7 @@ class FakeClient:
         self.attachment = attachment
         self.items = list(items)
         self.attached = None
+        self.uploaded = []
         self.calls = []
 
     def api_request(self, method, path, body=None):
@@ -155,6 +156,11 @@ class FakeClient:
                 return {"data": {"id": "new"}}
             if path == "/reviewSubmissions":
                 return {"data": {"id": "s1"}}
+            if path == "/appStoreReviewAttachments":
+                self.attachment = True
+                size = body["data"]["attributes"]["fileSize"]
+                operation = {"method": "PUT", "url": "u", "offset": 0, "length": size, "requestHeaders": []}
+                return {"data": {"id": "att", "attributes": {"uploadOperations": [operation]}}}
             if path.endswith("/relationships/build"):
                 self.attached = body["data"]["id"]
             return {"data": {}}
@@ -188,8 +194,12 @@ class FakeClient:
             identifier = "d-new" if "/new/" in path else "d-old"
             return {"data": {"id": identifier, "attributes": {"notes": "how to try it"}}}
         if path.endswith("/appStoreReviewAttachments"):
-            return {"data": [{"id": "a"}] if "d-old" in path or self.attachment else []}
+            here = [{"id": "a", "attributes": {"assetDeliveryState": {"state": "COMPLETE"}}}]
+            return {"data": here if "d-old" in path or self.attachment else []}
         raise AssertionError(path)
+
+    def upload_part(self, operation, path):
+        self.uploaded.append((operation["length"], path.name))
 
     def writes(self):
         return [(method, path) for method, path, _ in self.calls if method != "GET"]
@@ -229,10 +239,21 @@ class Submit(unittest.TestCase):
         self.assertIn("account holder", "\n".join(store.watch_lines(client, APP, decided, [], False)))
 
     def test_an_incomplete_listing_is_not_sent(self):
-        for client in (FakeClient([ON_SALE], copies=False), FakeClient([ON_SALE], attachment=False)):
+        nowhere = pathlib.Path("/nonexistent/video.mp4")
+        for client, kwargs in ((FakeClient([ON_SALE], copies=False), {}),
+                               (FakeClient([ON_SALE], attachment=False), {"video": nowhere})):
             with self.assertRaisesRegex(RuntimeError, "is not sent"):
-                go(client)
+                go(client, **kwargs)
             self.assertNotIn(("POST", "/reviewSubmissions"), client.writes())
+
+    def test_the_demo_video_apple_does_not_carry_over_is_uploaded(self):
+        client = FakeClient([ON_SALE], attachment=False)
+        go(client)
+        writes = client.writes()
+        self.assertLess(writes.index(("PATCH", "/appStoreReviewAttachments/att")), writes.index(("POST", "/reviewSubmissions")))
+        self.assertEqual([(store.REVIEW_VIDEO.stat().st_size, "mewla-review-demo.mp4")], client.uploaded)
+        sent = client.calls[[c[1] for c in client.calls].index("/appStoreReviewAttachments/att")][2]["data"]["attributes"]
+        self.assertEqual((True, 32), (sent["uploaded"], len(sent["sourceFileChecksum"])))
 
     def test_resubmit_resolves_the_rejected_item_and_cancels_nothing(self):
         client = FakeClient([ON_SALE, version("0.5.0", "REJECTED", "50099", "old")], [("s0", "UNRESOLVED_ISSUES")],
