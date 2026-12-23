@@ -4,7 +4,10 @@
 # is about. The waits are cut; nothing is sped up. The first screen is left out (it changes, and the page above says those steps), and the Session at the end: it shows an agent's brief.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-src=scripts/app-store/mewla-review-demo.mp4
+# The recording the times below were read from. The reviewer's video is taken again when the first screen changes: to cut
+# from a newer one, name it here and read its times again.
+work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT; src="$work/walk.mp4"
+git show 24ab13adb:scripts/app-store/mewla-review-demo.mp4 > "$src"
 out=site/film
 keep='between(t,5.2,7)+between(t,10.4,11.6)+between(t,12,26.3)+between(t,29.6,32)'
 mkdir -p "$out"

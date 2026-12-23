@@ -34,14 +34,25 @@ chmod +x "$s/bin/scutil"
 
 # The model: canned replies by what was asked (each differs from the one before: Codex's reader drops a repeat).
 cat > "$s/mock.py" <<'PY'
-import json, sys, uuid
+import json, os, re, subprocess, sys, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ASK = ("One Session is running in shop-web: Fix the flaky checkout test. It found a race between the cart badge "
        "and the payment iframe and is proving the fix with five clean runs. I will tell you when it needs you.")
 FIX = ("Found it: the cart badge re-renders while the payment iframe loads, so the test clicked too early. "
        "checkout.spec now waits for the iframe. 5 of 5 runs clean. Ready to push fix/checkout-race.")
 REST = ["Brain is ready on this computer.", "A Session started in shop-web to fix the flaky checkout test.", "Standing by.", "Noted.", "Listening."]
-last = [""]
+def report(prompt):
+    # The Worker's own report, as a real one sends before its turn ends. The Work's row may still say the turn ended without
+    # one: the end of this instant turn can be read after it.
+    turn_id = re.search(r"turn:[0-9a-f-]{36}", prompt)
+    if not turn_id: return
+    for _ in range(40):  # the spawn's answer names the Session, in a file the script writes
+        if os.path.exists(sys.argv[3]) and os.path.getsize(sys.argv[3]): break
+        time.sleep(0.5)
+    worker = open(sys.argv[3]).read().rsplit("/", 1)[-1]
+    done = subprocess.run([*sys.argv[5:], "worker", "progress", "-state-dir", sys.argv[4], "-id", worker, "--turn-id", turn_id.group(0), "--status", "running", "--phase", "verifying",
+        "--attention", "none", "--lease", "3600", "--summary", "Proving the fix with five clean runs"], capture_output=True, timeout=20)
+    if done.returncode: print("the Worker's report did not go", done.stderr[-300:], file=sys.stderr, flush=True)
 turn = [0]
 def texts(body, role):
     out = []
@@ -69,11 +80,13 @@ class H(BaseHTTPRequestHandler):
         except Exception: body = {}
         user = texts(body, "user")
         if user and "What is running" in user[-1]: text = ASK
-        elif any("checkout.spec" in t for t in user): text = FIX
+        elif any("delegated Worker" in t for t in user):  # the Worker's own brief; Brain only hears of the Work
+            text = FIX
+            report("\n".join(user))
         else:
             text = REST[turn[0] % len(REST)]; turn[0] += 1
-        if text == last[0]: text = REST[turn[0] % len(REST)]; turn[0] += 1
-        last[0] = text
+        said = texts(body, "assistant")  # by conversation: Brain and the Worker ask at the same time
+        while text in said and turn[0] < 1000: text = REST[turn[0] % len(REST)] if len(set(REST) - set(said)) else "Noted (%d)." % turn[0]; turn[0] += 1
         mid, rid = "msg_" + uuid.uuid4().hex, "resp_" + uuid.uuid4().hex
         item = {"type": "message", "id": mid, "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": text, "annotations": []}]}
         usage = {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 10, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 20}
@@ -97,7 +110,7 @@ printf '[[executors]]\nname = "codex"\ncommand = "%s"\nkind = "codex"\n' "$codex
 denv=(HOME="$home" USER="$USER" LANG=en_US.UTF-8 TERM=xterm-256color PATH="$s/bin:$(dirname "$codex"):/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
   TMUX_TMPDIR="$s/tmux" MEWLA_BRAIN_HOST_EXECUTOR=codex MEWLA_NO_CONFIG_TAKEOVER=1 MEWLA_NO_AUTOUPDATE=1 MEWLA_NO_COMPUTERS=1
   MEWLA_TELEMETRY=0 DO_NOT_TRACK=1 MEWLA_VIDEO_MODEL_KEY=video)
-python3 -I "$s/mock.py" "$mport" "$s/link" "$s/session" & mock=$!
+python3 -I "$s/mock.py" "$mport" "$s/link" "$s/session" "$state" env -i "${denv[@]}" "$mewla" & mock=$!
 env -i "${denv[@]}" "$mewla" serve -addr "127.0.0.1:$port" -loopback-only -state-dir "$state" > "$s/daemon.log" 2>&1 & daemon=$!
 rec=""; test_pid=""; udid=""
 cleanup() {

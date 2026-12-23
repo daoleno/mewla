@@ -20,11 +20,16 @@ test("the review video: pair, Brain, the tray, a Session", async () => {
   await app.press("id:open-brain");
   await app.waitFor("id:composer", { timeout: 60_000 });
   await app.wait(3_000);
-  await app.type("id:composer", "What is running on this computer?");
-  await app.wait(1_000);
+  // A letter at a time: the simulator takes a whole line at once, and the video would show the question already sent.
+  for (const letter of "What is running on this computer?") {
+    await app.type("id:composer", letter);
+    await app.wait(60);
+  }
+  await app.wait(1_500);
   await app.press("id:send");
-  await app.waitFor("text:Fix the flaky checkout test", { timeout: 90_000 });
-  await app.wait(6_000);
+  // Brain's answer, not the Work's card: its first message can take several seconds.
+  await app.waitUntil(() => app.texts().some((text) => text.includes("One Session is running")), { timeout: 90_000 });
+  await app.wait(5_000);
   await app.press("id:state-control");
   await app.wait(3_500);
   await app.host.send("video.open", { url: `${LANE}/video-session` });
