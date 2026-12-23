@@ -35,7 +35,7 @@
       ],
       "fixes": [
         "On a Mac, click the computer's name or press ⌃` to switch, and stay on the same page there.",
-        "Screen fits its picture by itself, so its menu has no Fit any more.",
+        "Large sends no longer hold up another computer; stopping computers run ends its command there too.",
         "A new phone's first screen says what to do on your computer: open mewla.ai, then scan the code."
       ]
     },
