@@ -98,8 +98,8 @@ A computer you reach only over SSH:
 
 ### On the phone
 
-- **First computer:** on the welcome screen, tap **Mewla already running? Scan
-  its code**, or **Paste a pairing link**.
+- **First computer:** on the first screen, tap **Scan the code**. **Paste a
+  pairing link** is on the next one.
 - **Another computer:** tap the cat, then **Pair** beside **Computers**. Scan the code,
   paste the link and tap **Pair**, or **Pick QR image** for a screenshot.
   Opening a `mewla://` link also works.

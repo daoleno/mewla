@@ -26,22 +26,47 @@ function phone(camera: { permission?: string; request?: string } = {}, extra: Re
 }
 
 describe("first run", () => {
-  test("welcome, then the install command with Copy, then the scan step", async () => {
+  test("the first screen is the homepage's three steps: the app done, mewla.ai to open on the computer, the code to scan", async () => {
     const app = await open("../App.tsx", { host: phone(), platform: "android" });
-    await app.waitFor("id:set-up");
+    await app.waitFor("id:steps");
     expect(app.texts().join(" ")).toContain("Naps all day.");
-    expect(app.shows("id:scan-now")).toBe(true);
-    await app.press("id:set-up");
+    expect(app.layout("id:step-app")!.y).toBeLessThan(app.layout("id:step-computer")!.y);
+    expect(app.layout("id:step-computer")!.y).toBeLessThan(app.layout("id:step-code")!.y);
+    for (const text of ["Get the app", "On your computer, open", "mewla.ai", "Scan the code"]) expect(app.texts()).toContain(text);
+    await app.press("id:share-address");
+    expect(app.host.calls().filter((call) => call.name === "app.share").map((call) => call.data)).toEqual([{ text: "https://mewla.ai/#get" }]);
+    await app.press("id:scan-now");
+    await app.waitFor("id:finder");
+    expect(app.texts()).toContain("Scan the code");
+    expect(app.texts().join(" ")).not.toContain("terminal");
+  });
+
+  // The steps and both buttons on the phones people have, the release gate's 320x640 one too: nothing under the buttons.
+  for (const [width, height] of [[390, 844], [411, 914], [360, 780], [375, 667], [320, 640]]) {
+    test(`the three steps end above the buttons at ${width}x${height}`, async () => {
+      const app = await open("../App.tsx", { host: phone(), platform: "android" });
+      await app.setViewport(width, height);
+      await app.waitFor("id:steps");
+      const steps = app.layout("id:steps")!, button = app.layout("id:scan-now")!, last = app.layout("id:use-terminal")!;
+      expect(steps.y + steps.height).toBeLessThanOrEqual(button.y);
+      expect(last.y + last.height).toBeLessThanOrEqual(height);
+      // The address stays on one line, whole.
+      expect(app.layout("id:computer-address")!.height).toBeLessThan(48);
+      expect(app.layout("id:computer-address")!.width).toBeGreaterThan(140);
+    });
+  }
+
+  test("the terminal's command is the second way, with Copy, and leads to the scan step", async () => {
+    const app = await open("../App.tsx", { host: phone(), platform: "android" });
+    await app.press("id:use-terminal");
     await app.waitFor("id:install-command");
     expect(app.texts()).toContain("curl -fsSL https://mewla.ai/install.sh | sh");
     await app.press("id:copy-command");
     expect(app.clipboard()).toBe("curl -fsSL https://mewla.ai/install.sh | sh");
     await app.waitFor("text:Copied");
-    await app.press("id:share-command");
-    expect(app.host.calls().some((call) => call.name === "app.share")).toBe(true);
     await app.press("id:next-scan");
     await app.waitFor("id:finder");
-    expect(app.texts()).toContain("Scan the code in your terminal");
+    expect(app.texts()).toContain("Scan the code");
   });
 
   test("the scan step asks for the camera by itself; refused, it points to Settings and Paste still pairs", async () => {
@@ -68,7 +93,7 @@ describe("first run", () => {
 
   test("a rotation lays the step out again: beside the cat on its side, above it upright", async () => {
     const app = await open("../App.tsx", { host: phone(), platform: "android" });
-    await app.waitFor("id:set-up");
+    await app.waitFor("id:scan-now");
     await app.waitFor("id:step-tall");
     await app.setViewport(844, 390);
     await app.waitFor("id:step-compact");
@@ -188,7 +213,7 @@ describe("after pairing", () => {
 
   test("an opened pairing link pairs the same way and shows the connected step", async () => {
     const app = await open("../FakeDaemonApp.tsx", { host: phone(), platform: "android", network: { [computer.pairURL]: () => computer.answer() } });
-    await app.waitFor("id:set-up");
+    await app.waitFor("id:scan-now");
     await app.host.send("links.open", { url: computer.link() });
     await confirmPairing(app);
     await app.waitFor("text:Brain is home.", { timeout: 10_000 });

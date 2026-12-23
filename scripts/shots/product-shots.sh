@@ -16,6 +16,7 @@
 #                                           Also keeps, in $PROOF, the real app (App.tsx on the lane's test daemon) beside the
 #                                           fixture for the header comparison. About 4 minutes. Run it under the heavy lock:
 #                                           mewla heavy run -lock /tmp/0g-android.heavy.lock -wait 120m -- scripts/shots/product-shots.sh android
+#   scripts/shots/product-shots.sh android first-run  only the Get Android page's four pictures, about a minute
 #   scripts/shots/product-shots.sh ios      on a Mac with Xcode: the fixture in NSH's iOS development host in the iOS simulator
 #                                           (`nsh test --target ios` of client/ui/fixture/ProductShots.test.tsx, IOS_DEVICE, default
 #                                           "iPhone 17"): the Gallery's iPhone.
@@ -110,6 +111,7 @@ android_lane() {
     am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false;
     am broadcast -a com.android.systemui.demo -e command network -e wifi show -e level 4 -e mobile hide;
     am broadcast -a com.android.systemui.demo -e command notifications -e visible false' >/dev/null
+  if [[ "${1:-}" != first-run ]]; then
   # The real app as the snapshot opens it (App.tsx on the lane's test daemon): the header the fixture's must match.
   settle 3; both real-app
   adb shell wm size 2208x1840; adb shell wm density 420; settle 6; both real-app-fold
@@ -123,6 +125,7 @@ android_lane() {
   adb shell wm size 2208x1840; adb shell wm density 420; settle 6
   both fold-brain
   adb shell wm size reset; adb shell wm density reset; settle 6
+  fi
   serve fixture/FirstRunApp.tsx "$((port + 1))"
   both first-run-welcome
   serve fixture/FirstRunAskApp.tsx "$((port + 2))"
@@ -130,19 +133,21 @@ android_lane() {
 
   local s
   for s in light dark; do
-    convert "$proof/android-work-$s.png" "$repo/site/shots/gallery/android-$s.webp" 720
-    convert "$proof/fold-brain-$s.png" "$repo/site/shots/gallery/fold-$s.webp" 1440
-    convert "$proof/android-brain-$s.png" "$repo/docs/assets/mewla-phone-$s.png" 720
     convert "$proof/first-run-welcome-$s.png" "$repo/site/get/android/welcome-$s.webp" 540
     convert "$proof/first-run-confirm-$s.png" "$repo/site/get/android/confirm-$s.webp" 540
     local device="Android phone (lane AVD mewla-lane, API 35, 1080x2400 420 dpi)" host="Mewla Dev app (ai.mewla.preview.debug)"
-    record --lane android --device "$device" --idiom phone --host "$host" --scene work --scheme "$s" --render "android-phone-work-$s" "$repo/site/shots/gallery/android-$s.webp"
-    record --lane android --device "$device" --idiom phone --host "$host" --scene brain --scheme "$s" --render "android-phone-brain-$s" "$repo/docs/assets/mewla-phone-$s.png"
     record --lane android --device "$device" --idiom phone --host "$host" --scene first-run --scheme "$s" --render "android-first-run-$s" "$repo/site/get/android/welcome-$s.webp"
     record --lane android --device "$device" --idiom phone --host "$host" --scene pair-ask --scheme "$s" --render "android-pair-ask-$s" "$repo/site/get/android/confirm-$s.webp"
+    [[ "${1:-}" != first-run ]] || continue
+    convert "$proof/android-work-$s.png" "$repo/site/shots/gallery/android-$s.webp" 720
+    convert "$proof/fold-brain-$s.png" "$repo/site/shots/gallery/fold-$s.webp" 1440
+    convert "$proof/android-brain-$s.png" "$repo/docs/assets/mewla-phone-$s.png" 720
+    record --lane android --device "$device" --idiom phone --host "$host" --scene work --scheme "$s" --render "android-phone-work-$s" "$repo/site/shots/gallery/android-$s.webp"
+    record --lane android --device "$device" --idiom phone --host "$host" --scene brain --scheme "$s" --render "android-phone-brain-$s" "$repo/docs/assets/mewla-phone-$s.png"
     record --lane android --device "Android foldable, open (lane AVD at 2208x1840 420 dpi)" --idiom "phone, wide" --host "$host" \
       --scene brain --scheme "$s" --render "android-fold-brain-$s" "$repo/site/shots/gallery/fold-$s.webp"
   done
+  [[ "${1:-}" != first-run ]] || return 0
   # The header comparison: the real app | the fixture's Brain, per scheme.
   python3 -I - "$proof" <<'PY'
 import sys, pathlib
@@ -294,7 +299,7 @@ JS
 }
 
 case "${1:-}" in
-  android) scenes; android_lane ;;
+  android) scenes; android_lane "${2:-}" ;;
   ios) scenes; ios_lane ;;
   appstore) appstore_lane ;;
   web) web_lane ;;

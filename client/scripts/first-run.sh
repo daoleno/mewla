@@ -75,7 +75,7 @@ phone dev-link
 sleep 5
 # "Load Mewla Dev from 10.0.2.2:…?": by its text, else where craft-phone.sh taps it on the 1080x2400 lane phone.
 phone tap '^Load$' > /dev/null 2>&1 || adb -s "$S" shell input tap 894 1344
-phone shows 'Scan its code' 60 || fail "no welcome screen"
+phone shows 'Scan the code' 60 || fail "no welcome screen"
 shot 1-welcome
 
 log "2. a pairing link: the app's own Pair this phone?"

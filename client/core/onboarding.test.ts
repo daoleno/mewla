@@ -8,7 +8,9 @@ import {
   PairLatch,
   START_COMMAND,
   START_NOTE,
-  WELCOME_LEDE,
+  COMPUTER_ADDRESS,
+  COMPUTER_LINK,
+  STEPS,
   WELCOME_TITLE,
   cameraRuns,
   cameraSearching,
@@ -37,7 +39,12 @@ const directLink = (url = "http://10.0.0.5:9876", key = "b".repeat(64)) =>
 describe("onboarding copy follows the homepage", () => {
   test("welcome is the hero", () => {
     expect(text(site.match(/<h1>(.*?)<\/h1>/)![1])).toBe(WELCOME_TITLE);
-    expect(text(site.match(/<p class="lede">(.*?)<\/p>/)![1])).toBe(WELCOME_LEDE);
+  });
+  test("the steps are the homepage's steps on a phone, in its order and words", () => {
+    const steps = site.slice(site.indexOf('<ol class="steps from-phone">'), site.indexOf("</ol>"));
+    expect([...steps.matchAll(/<h3><b>\d<\/b> (.*?)<\/h3>/g)].map((step) => step[1])).toEqual([STEPS.app, STEPS.computer, STEPS.code]);
+    expect(steps).toContain(`<span>Open</span><strong>${COMPUTER_ADDRESS}</strong>`);
+    expect(siteScript).toContain(`url: '${COMPUTER_LINK}'`);
   });
   test("install and start are the homepage's install steps", () => {
     const script = siteScript.match(/installScript: '([^']+)'/)![1];
@@ -85,12 +92,20 @@ const frame = (width: number, height: number, top: number, bottom: number) => ({
 
 describe("onboarding layout", () => {
   test("a phone upright keeps the cat above the text", () => {
-    for (const f of [frame(402, 874, 62, 34), frame(375, 667, 20, 0), frame(360, 800, 24, 0), frame(820, 1180, 24, 20)]) {
+    for (const f of [frame(402, 874, 62, 34), frame(360, 800, 24, 0), frame(820, 1180, 24, 20)]) {
       expect(isCompactFrame(f)).toBe(false);
       expect(heroZoneWidth(f)).toBe(0);
       const usable = f.height - f.top - f.bottom;
       expect(heroCatBox(f)).toEqual({ cx: f.width / 2, cy: f.top + Math.max(132, Math.round(usable * 0.27)), size: 164 });
       expect(catBoxForStep("welcome", f)).toEqual(heroCatBox(f));
+    }
+  });
+
+  test("a short phone upright gets a smaller cat, so the three steps and their buttons fit under it", () => {
+    for (const f of [frame(375, 667, 20, 0), frame(360, 780, 24, 24), frame(320, 640, 24, 24)]) {
+      expect(isCompactFrame(f)).toBe(false);
+      expect(heroCatBox(f).size).toBe(104);
+      expect(heroCatBox(f).cy - 52).toBeGreaterThanOrEqual(f.top);
     }
   });
 

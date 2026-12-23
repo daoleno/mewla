@@ -1,12 +1,16 @@
 /**
- * First run on a phone: what Mewla is, the one command for the computer, the code it prints,
- * and the moment the phone is connected. Plain TS: the screen (ui/screens/Onboarding.tsx) only draws it.
+ * First run on a phone: the homepage's three steps (the app, the computer, the code), the terminal's command as the second
+ * way for the computer, the scanner, and the moment the phone is connected. Plain TS: the screen (ui/screens/Onboarding.tsx) only draws it.
  */
 export type OnboardingStep = "welcome" | "install" | "scan" | "connected";
 
 // Copy follows the homepage (site/index.html); onboarding.test.ts keeps them in step.
 export const WELCOME_TITLE = "Naps all day. Ships all night.";
-export const WELCOME_LEDE = "Tell Brain the goal. It leads a team of agents on your own computer, and calls you only when it matters.";
+/** The homepage's steps on a phone; the first is done by the time this shows. */
+export const STEPS = { app: "Get the app", computer: "On your computer", code: "Scan the code" };
+export const COMPUTER_ADDRESS = "mewla.ai";
+/** What Share gives: the homepage's download for the computer that opens it (site/main.js). */
+export const COMPUTER_LINK = "https://mewla.ai/#get";
 export const INSTALL_COMMAND = "curl -fsSL https://mewla.ai/install.sh | sh";
 export const INSTALL_NOTE = "Checksum-verified · no sudo · anonymous usage counts (opt out)";
 export const START_COMMAND = "mewla";
@@ -85,6 +89,9 @@ export interface CatBox {
 
 const HERO_SIZE = 164;
 const CORNER_SIZE = 88;
+/** Below this usable height the hero cat is smaller, so the steps and their buttons fit under it. */
+const SHORT_HEIGHT = 740;
+const SHORT_HERO_SIZE = 104;
 /** Below this usable height (a phone on its side, a foldable's cover screen) the steps sit in two columns. */
 const COMPACT_HEIGHT = 520;
 const COMPACT_ZONE_MAX = 260;
@@ -107,6 +114,7 @@ export function heroCatBox(frame: Frame): CatBox {
   if (isCompactFrame(frame)) {
     return { cx: left + heroZoneWidth(frame) / 2, cy: top + usable / 2, size: Math.min(HERO_SIZE, usable - 32) };
   }
+  if (usable < SHORT_HEIGHT) return { cx: left + innerWidth(frame) / 2, cy: top + 16 + SHORT_HERO_SIZE / 2, size: SHORT_HERO_SIZE };
   return { cx: left + innerWidth(frame) / 2, cy: top + Math.max(132, Math.round(usable * 0.27)), size: HERO_SIZE };
 }
 

@@ -65,7 +65,7 @@ Then it shows a QR code for your phone.
    account your phone uses, then install from Google Play). No Play? Use the
    APK from [GitHub Releases](https://github.com/daoleno/mewla/releases)
    ([details](install-daemon.md#android)).
-2. Open it and tap **Mewla already running? Scan its code**.
+2. Open it and tap **Scan the code**.
 3. Scan the QR code and tap **Pair and grant access**.
 4. When it says **Brain is home.**, tap **Open Brain**.
 

@@ -46,7 +46,7 @@ describe("a crash loop last time", () => {
 
   test("nothing kept, nothing shown", async () => {
     const app = await open("../App.tsx", { host: host([]), platform: "android" });
-    await app.waitFor("id:set-up");
+    await app.waitFor("id:scan-now");
     expect(app.shows("id:crash-sheet")).toBe(false);
   });
 });
@@ -54,7 +54,7 @@ describe("a crash loop last time", () => {
 describe("what the app survived (owner 11-14: \"Mewla hit an error\" over the app, eight times a 2 s cut-off)", () => {
   test("one crash shows nothing", async () => {
     const app = await open("../App.tsx", { host: host([report]), platform: "android" });
-    await app.waitFor("id:set-up");
+    await app.waitFor("id:scan-now");
     await app.wait(300);
     expect(app.shows("id:crash-sheet")).toBe(false);
   });

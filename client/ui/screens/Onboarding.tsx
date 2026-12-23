@@ -4,12 +4,14 @@ import { Button } from "nsh/base";
 import { NavPage } from "../shell/NavPage";
 import { BackHandler } from "nsh/mobile";
 import {
+  COMPUTER_ADDRESS,
+  COMPUTER_LINK,
   INSTALL_COMMAND,
   INSTALL_NOTE,
   OTHER_WAYS_URL,
   START_COMMAND,
   START_NOTE,
-  WELCOME_LEDE,
+  STEPS,
   WELCOME_TITLE,
   belowHero,
   catBoxForStep,
@@ -39,7 +41,8 @@ import { OnboardingScanner } from "./OnboardingScanner";
 import { writeClipboard } from "../kit/clipboard";
 
 /**
- * First run: Welcome → Install → Scan → Connected, with Brain's cat hopping between the hero spot
+ * First run: Welcome (the three steps) → Scan → Connected, with Install, the terminal's command, off to the side for
+ * Linux and servers. Brain's cat hops between the hero spot
  * and the corner. Also the connected step after any later pairing (Settings, an opened link):
  * `justPaired` holds the computer until the person goes on.
  */
@@ -114,27 +117,27 @@ export function Onboarding(props: { onContinue(): void; onSettings(): void }) {
           </>
         } />}><SplitStep compact={compact()} content={
           <>
-            <StepHeader frame={frame()} compact={compact()} number={2} place="On this phone" title="Scan the code in your terminal" />
+            <StepHeader frame={frame()} compact={compact()} number={3} place="On this phone" title={STEPS.code} />
             <OnboardingScanner compact={compact()} />
             <ScanStatus />
           </>
         } actions={<PairAlternatives />} reveal={pairingIssue} /></If>}><SplitStep compact={compact()} content={
           <>
-            <StepHeader frame={frame()} compact={compact()} number={1} place="On your computer" title="Install Mewla" />
+            <StepHeader frame={frame()} compact={compact()} number={2} place={STEPS.computer} title="Install Mewla" />
             <CommandCard />
             <Text class="text-body text-muted-foreground">
               Then run <Text class="font-mono text-code text-foreground">{START_COMMAND}</Text>. {START_NOTE}
             </Text>
           </>
-        } actions={<FilledButton testID="next-scan" label="Next: scan the code" onPress={() => go("scan")} />} /></If>}><HeroStep frame={frame()} compact={compact()} center={
+        } actions={<FilledButton testID="next-scan" label={STEPS.code} onPress={() => go("scan")} />} /></If>}><HeroStep frame={frame()} compact={compact()} center={
           <>
             <Text role="header" class="text-center text-display font-bold tracking-display text-foreground">{WELCOME_TITLE.replace(". ", ".\n")}</Text>
-            <Text class="max-w-[320px] text-center text-body text-muted-foreground">{WELCOME_LEDE}</Text>
+            <Steps />
           </>
         } actions={
           <>
-            <FilledButton testID="set-up" label="Set up my computer" onPress={() => go("install")} />
-            <PlainButton testID="scan-now" label="Mewla already running? Scan its code" onPress={() => go("scan")} />
+            <FilledButton testID="scan-now" label={STEPS.code} onPress={() => go("scan")} />
+            <PlainButton testID="use-terminal" label="Linux or a server? Use the terminal" onPress={() => go("install")} />
           </>
         } /></If>
       <If when={frame()}><Cat step={step()} frame={frame()!} /></If>
@@ -199,7 +202,9 @@ function HeroStep(props: { frame: Frame | null; compact: boolean; center: JSX.El
   return (
     <View class="flex-1">
       <If when={props.compact} else={<View testID="step-tall" class="w-full max-w-[480px] flex-1 self-center px-6 pb-4" style={{ paddingTop: props.frame ? belowHero(props.frame) : 260, ...fade.style }}>
-          <View class="flex-1 items-center gap-3" android={{ accessibilityLiveRegion: props.live ? "polite" : "none" }}>{props.center}</View>
+          <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="grow pb-4">
+            <View class="items-center gap-3" android={{ accessibilityLiveRegion: props.live ? "polite" : "none" }}>{props.center}</View>
+          </Scroll>
           <View class="gap-2">{props.actions}</View>
         </View>}><View testID="step-compact" class="flex-1 pb-2 pl-0 pr-6" style={{ marginLeft: props.frame ? heroZoneWidth(props.frame) : 0, ...fade.style }}>
           <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="grow justify-center gap-5 py-3">
@@ -238,14 +243,63 @@ function StepHeader(props: { frame: Frame | null; compact: boolean; number: numb
   return (
     <View class={props.compact ? "gap-2.5 pb-1.5 pt-3" : "justify-end gap-2.5 pb-1.5 pr-[100px] pt-[22px]"}
       style={{ minHeight: props.frame && !props.compact ? headerHeight(props.frame) : undefined }}>
-      {/* The eyebrow (SPEC §15 Step flow): which step of the two, and where it happens. */}
-      <Caption testID="step-eyebrow" text={`Step ${props.number} of 2 · ${props.place}`} />
+      {/* The eyebrow (SPEC §15 Step flow): which step of the three, and where it happens. */}
+      <Caption testID="step-eyebrow" text={`Step ${props.number} of 3 · ${props.place}`} />
       <Text role="header" class="text-display font-bold tracking-display text-foreground">{props.title}</Text>
     </View>
   );
 }
 
-/** The one command, with Copy and Send to computer (the system share sheet). */
+/**
+ * The homepage's three steps on a phone, in its words (site/index.html), for whoever comes back to the app hours after
+ * installing it: the first is done, the second names the address to open on the computer, the third is the button below.
+ */
+function Steps() {
+  return (
+    <View testID="steps" class="mt-2 w-full gap-4 rounded-(--radius-group) bg-card p-4">
+      <View testID="step-app" accessible accessibilityLabel={`${STEPS.app}, done`} class="flex-row items-center gap-3">
+        <View class="size-7 items-center justify-center rounded-full bg-muted"><Icon name="check" color="muted-foreground" size={16} /></View>
+        <Text class="text-body text-muted-foreground">{STEPS.app}</Text>
+      </View>
+      <View testID="step-computer" class="flex-row gap-3">
+        <StepNumber number={2} />
+        <View class="min-w-0 flex-1 gap-0.5 pt-0.5">
+          <Text class="text-body font-semibold text-foreground">{`${STEPS.computer}, open`}</Text>
+          <View class="flex-row items-center gap-2">
+            {/* Never cut: it is the one word to carry to the computer (320 wide, a large system font). */}
+            <Text testID="computer-address" style={{ userSelect: "text" }} class="flex-1 text-display font-bold tracking-display text-foreground">{COMPUTER_ADDRESS}</Text>
+            <ShareAddress />
+          </View>
+        </View>
+      </View>
+      <View testID="step-code" class="flex-row items-center gap-3">
+        <StepNumber number={3} />
+        <Text class="text-body font-semibold text-foreground">{STEPS.code}</Text>
+      </View>
+    </View>
+  );
+}
+
+function StepNumber(props: { number: number }) {
+  return <View class="size-7 items-center justify-center rounded-full bg-primary"><Text class="text-sub font-bold text-primary-foreground">{String(props.number)}</Text></View>;
+}
+
+/** The small icon beside the address: the system share sheet, or a copy where there is none. */
+function ShareAddress() {
+  const copied = signal(false);
+  const share = () => {
+    if (host.available()) return void host.call("app.share", { text: COMPUTER_LINK }).catch(() => {});
+    void writeClipboard(COMPUTER_LINK).then(() => { copied.set(true); setTimeout(() => copied.set(false), 1_600); });
+  };
+  return (
+    <Button testID="share-address" accessibilityLabel={host.available() ? `Share ${COMPUTER_ADDRESS}` : copied() ? "Copied" : `Copy ${COMPUTER_ADDRESS}`} hitSlop={4} onPress={share}
+      class="size-10 items-center justify-center rounded-full active:opacity-60">
+      <Icon name={host.available() ? "share" : copied() ? "check" : "copy"} color="muted-foreground" size={20} />
+    </Button>
+  );
+}
+
+/** The one command, with Copy. */
 function CommandCard() {
   const copied = signal(false);
   return (
@@ -255,7 +309,6 @@ function CommandCard() {
       <View class="flex-row flex-wrap gap-2">
         <TintedButton testID="copy-command" icon={copied() ? "check" : "copy"} label={copied() ? "Copied" : "Copy"}
           onPress={() => void writeClipboard(INSTALL_COMMAND).then(() => { copied.set(true); setTimeout(() => copied.set(false), 1_600); })} />
-        <If when={host.available()}><TintedButton testID="share-command" icon="share" label="Send to computer" onPress={() => void host.call("app.share", { text: INSTALL_COMMAND }).catch(() => {})} /></If>
       </View>
     </View>
   );

@@ -51,7 +51,7 @@ crashes="$(adb logcat -d -b crash 2>/dev/null | grep -c "$PKG" || true)"
 adb exec-out screencap -p > "$OUT/launched.png" 2>/dev/null || true
 log "running as pid $pid, no crash: launched"
 
-# The first run: Welcome offers the scanner ("Mewla already running? Scan its code"). Notifications are granted beforehand so
+# The first run: the three steps, the last of them the scanner ("Scan the code"). Notifications are granted beforehand so
 # that their prompt is not in the way of the camera's.
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
 adb logcat -c

@@ -29,13 +29,14 @@ const SCENES: Record<string, Scene> = {
     step: async (app) => { await app.press("id:state-control"); await app.waitFor("id:tray"); },
   },
   "android-fold-brain": { entry: "./FixtureApp.tsx", platform: "android", width: 841, height: 701, ready: ["id:work-card"] },
-  "android-first-run": { entry: "./FirstRunApp.tsx", platform: "android", width: 411, height: 914, ready: ["id:set-up"] },
+  "android-first-run": { entry: "./FirstRunApp.tsx", platform: "android", width: 411, height: 914, ready: ["id:scan-now"] },
   "android-pair-ask": { entry: "./FirstRunAskApp.tsx", platform: "android", width: 411, height: 914, ready: ["text:Pair this phone?"] },
   "ios-phone-brain": { entry: "./FixtureApp.tsx", platform: "ios", width: 402, height: 874, ready: ["id:home-title", "id:work-card"] },
   "web-phone-brain": { entry: "./FixtureApp.tsx", platform: "ios", width: 393, height: 852, ready: ["id:home-title", "id:work-card"] },
 };
 
 // The frame around the content: header and capsule, the page, the panes, the tray, the composer, the cards, the first run.
+// Every name here is in every fingerprint: taking one out makes all the pictures stale ("set-up" is gone from the app).
 const CHROME = [
   "home-header", "home-title", "home-computer", "state-control", "brain-menu", "composer", "tray", "capsule-page", "page-paper",
   "right-pane", "request-card", "work-card", "jump-latest", "jump-requests", "onboarding", "set-up", "scan-now", "step-tall", "cat",

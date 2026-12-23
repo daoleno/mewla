@@ -20,7 +20,7 @@ const paired = {
 describe("first run", () => {
   test("opens on the guided onboarding (Welcome); Screens/Onboarding.test.tsx walks it", async () => {
     const app = await open("./App.tsx", { host });
-    await app.waitFor("id:set-up");
+    await app.waitFor("id:scan-now");
     expect(app.shows("id:onboarding")).toBe(true);
   });
 });
