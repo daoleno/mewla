@@ -35,6 +35,12 @@ case "scan":
     guard title, let qr, let value = qr.payloadStringValue,
           lines.contains(where: { $0.range(of: #"(1[0-5]|[0-9]):[0-5][0-9] left"#, options: .regularExpression) != nil }) else { exit(1) }
     try value.write(toFile: CommandLine.arguments[3], atomically: true, encoding: .utf8)
+case "wheel":  // a third of a page down, over the window in the middle of the screen
+    let bounds = CGDisplayBounds(CGMainDisplayID())
+    let turn = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -180, wheel2: 0, wheel3: 0)
+    turn?.location = CGPoint(x: bounds.midX, y: bounds.minY + bounds.height * 0.45)
+    turn?.post(tap: .cghidEventTap)
+    Thread.sleep(forTimeInterval: 0.4)
 case "click":
     let target = CommandLine.arguments[3].lowercased()
     guard let found = request.results?.first(where: {

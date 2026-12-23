@@ -82,16 +82,18 @@ async function observeOff(label: string) {
   console.log(`Off check ${label}: ` + JSON.stringify({ local, lan, choice }));
   return choice === "later" && local.result === "healthy" && lan.every((r) => ["unavailable", "TLS-only"].includes(r.result));
 }
-/** The words in Settings' Connections group ("" while it is not there), scrolled into view. */
+/** The words on Settings' page ("" while its Connections group is not there). */
 function connections() {
-  const result = spawnSync("osascript", [join(import.meta.dir, "lan-element.applescript"), "settings-connections", "scroll"], { timeout: 40_000, encoding: "utf8" });
-  return result.status === 0 ? result.stdout : "";
+  const result = spawnSync("osascript", [join(import.meta.dir, "lan-words.applescript")], { timeout: 60_000, encoding: "utf8" });
+  if (result.status !== 0) console.log("Mewla's words were not read: " + (result.stderr || result.error?.message || "").trim().slice(0, 200));
+  return result.status === 0 && result.stdout.split("\n").includes("Connections") ? result.stdout : "";
 }
 function captureSettings(label: string) {
   const words = connections();
   // Its values are this Mac's addresses: only which rows there are goes to the log.
   console.log(`Connections ${label}: ` + (["Anywhere", "This Wi\u2011Fi", "Trusted LAN access", "Turn off LAN", "Turning off"].filter((row) => words.includes(row)).join(", ") || "not there"));
-  snap();
+  // The group is under the fold: turn the page until the picture has it.
+  for (let turn = 0; turn < 12 && inspect("text", "This Wi").status !== 0; turn++) spawnSync(vision, [screen, "wheel"], { timeout: 12_000 });
   if (inspect("qr").status !== 0) copyFileSync(screen, join(out, `connections-${label}.png`));
 }
 async function phoneSocket(url: string, daemonId: string) {
