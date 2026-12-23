@@ -356,20 +356,20 @@ export function StageBarEnd(props: { stage: Stage; platform?: string; serverName
 }
 
 /**
- * The stage's menu (Fit, Show on, Full size, Reconnect, the computer's own screen, the page's rows), only while it has
- * something in it: an agent shown, the computer's own screen, the Phone row. Its trigger is ⋯ in the bar's end, or on
- * Mewla for Mac the chevron after the bar's title (header-sheet H1b), opened by the bar's right-click too (`open`).
+ * The stage's menu (Show on, Full size, Reconnect, the computer's own screen, the page's rows), only while it has
+ * something in it. Its trigger is ⋯ in the bar's end, or on Mewla for Mac the chevron after the bar's title (header-sheet H1b), opened by the bar's right-click too (`open`).
  */
 export function StageMenu(props: { stage: Stage; serverName?: string; menuItems?: JSX.Element; hasMenuItems?: () => boolean; ownScreen?: { title: string; open: () => void }; trigger: JSX.Element; open?: () => boolean; onOpenChange?: (open: boolean) => void }) {
   const stage = props.stage;
+  const canBringFront = () => stage.canFront() && !!stage.current() && !stage.current()!.front;
+  const filled = computed(() => canBringFront() || (stage.live() && canShowFullSize()) || stage.session()?.phase() === "lost" || !!props.ownScreen || !!props.hasMenuItems?.());
   return (
-      <View style={{ display: stage.current() || props.ownScreen || props.hasMenuItems?.() ? "flex" : "none", flexDirection: "row" }}>
-      <Menu trigger={props.trigger} open={props.open ? props.open() : undefined} onOpenChange={props.onOpenChange ? ({ open }) => props.onOpenChange!(open) : undefined}
+      <View style={{ display: filled() ? "flex" : "none", flexDirection: "row" }}>
+      <Menu trigger={props.trigger} open={props.open ? props.open() && filled() : undefined} onOpenChange={props.onOpenChange ? ({ open }) => props.onOpenChange!(open) : undefined}
         popupClass={`rounded-(--radius-menu) bg-popover p-1.5 shadow-float ${wide() ? "w-[288px]" : ""}`} backdropClass="bg-scrim">
         <If when={stage.current()}>{(agent) => <View class="px-4 pb-1 pt-2"><Text class="text-caption font-semibold text-muted-foreground line-clamp-1">{agent().name}{!(wide() || platform.desktop) && stage.host() ? ` · ${stage.host()}` : ""}</Text></View>}</If>
-        <If when={stage.live()}><MenuItem testID="stage-fit" onSelect={() => stage.session()?.fitView()} class={ITEM}><Text class="text-body">Fit</Text></MenuItem></If>
         {/* At the computer itself: the agent's window comes off its hidden display onto the screen in front of the person. */}
-        <If when={stage.canFront() && stage.current() && !stage.current()?.front}><MenuItem testID="stage-front" disabled={stage.busy()} onSelect={stage.front} class={ITEM}><Text class="text-body">{`Show on ${props.serverName ?? "this computer"}`}</Text></MenuItem></If>
+        <If when={canBringFront()}><MenuItem testID="stage-front" disabled={stage.busy()} onSelect={stage.front} class={ITEM}><Text class="text-body">{`Show on ${props.serverName ?? "this computer"}`}</Text></MenuItem></If>
         <If when={stage.live() && canShowFullSize()}><MenuItem testID="display-full-size" onSelect={() => void stage.session()?.fullSize(`Display of ${untracked(stage.current)?.name ?? ""}`)} class={ITEM}><Text class="text-body">Full size</Text></MenuItem></If>
         <If when={stage.session()?.phase() === "lost"}><MenuItem onSelect={() => stage.session()?.connect()} class={ITEM}><Text class="text-body">Reconnect</Text></MenuItem></If>
         <If when={props.ownScreen}>{(own) => <MenuItem testID="displays-own-screen" onSelect={() => own().open()} class={ITEM}><Text class="text-body">{`Screen of ${own().title}`}</Text></MenuItem>}</If>

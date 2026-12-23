@@ -702,7 +702,6 @@ export function mountScreenViewer(container, post) {
         control.clamp();
         applyView();
         break;
-      case "fit": fitView(); break;
       case "fullsize": fullSize(); break;
     }
   }

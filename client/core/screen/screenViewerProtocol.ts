@@ -30,8 +30,6 @@ export type ScreenHostMessage =
   | { type: "controls"; on: boolean }
   /** The computer is a Mac: when its offer does not say (an older one), its video carries the cursor. */
   | { type: "computer"; mac: boolean }
-  /** Fit the picture to the view (the view's own zoom; the computer doesn't change). */
-  | { type: "fit" }
   /** Web: the view goes full size, and the browser's own shortcuts go to the remote. */
   | { type: "fullsize" }
   /** Where a picture shorter than the page sits. */

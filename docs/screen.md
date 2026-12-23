@@ -69,7 +69,6 @@ Screen fills the page and shows one screen at a time: the computer's own, or
 one agent's. The bar on top has Back, the name of the screen you see (tap it
 to pick another), the keyboard, the connection dot and **⋯**:
 
-- **Fit screen** shows the whole picture again.
 - **Full size** (in a browser) fills the window and sends the keyboard,
   browser shortcuts too where the browser allows, to the computer. Hold Esc
   to leave.

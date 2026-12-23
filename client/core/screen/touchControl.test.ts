@@ -268,6 +268,29 @@ describe("two fingers move the view", () => {
     expect(sent(d.out)).toEqual([]);
   });
 
+  test("pinching a zoomed view out ends at the whole picture, however far the fingers close; so does the zoom button", () => {
+    const c = desk();
+    const whole = { ...c.view };
+    c.zoomAt(c.view.fit * 3, { x: 100, y: 200 });
+    expect(c.fitted()).toBe(false);
+    const d = driver(c);
+    d.down(40, 360, 1);
+    d.down(350, 360, 2);
+    for (let i = 1; i <= 14; i++) {
+      d.wait(16);
+      d.move(40 + i * 10, 360, 1);
+      d.move(350 - i * 10, 360, 2);
+    }
+    d.up(180, 360, 1);
+    d.up(210, 360, 2);
+    expect(c.fitted()).toBe(true);
+    expect({ ...c.view }).toEqual(whole);
+    c.zoomButton();
+    expect(c.fitted()).toBe(false);
+    c.zoomButton();
+    expect({ ...c.view }).toEqual(whole);
+  });
+
   test("a two-finger drag moves the zoomed view", () => {
     const c = desk();
     c.zoomAt(c.view.fit * 3, { x: 195, y: 360 });

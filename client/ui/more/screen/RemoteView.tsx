@@ -482,11 +482,6 @@ export class RemoteSession {
     this.post([{ type: "align", align }]);
   }
 
-  /** Fits the picture to the view (the view's zoom; the computer doesn't change). */
-  fitView(): void {
-    this.post([{ type: "fit" }]);
-  }
-
   /**
    * Full size, with the keyboard locked where the browser allows it (⌘W and Ctrl+T reach the remote),
    * as the Expo web app's menu did. The page host does it (`web.fullscreen`): the picture's frame

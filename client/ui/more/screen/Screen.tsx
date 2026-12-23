@@ -465,7 +465,6 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
       {agentWindowsItem()}
       {keyed(menuKind, (kind) =>
         <If when={kind === "local"} else={<If when={kind === "watch"} else={<>
-            <MenuItem onSelect={() => session()?.fitView()} class={ITEM}><Text class="text-body">Fit screen</Text></MenuItem>
             <If when={canShowFullSize()}><MenuItem testID="screen-full-size" onSelect={() => void session()?.fullSize(`Screen of ${untracked(title)}`)} class={ITEM}><Text class="text-body">Full size</Text></MenuItem></If>
             {keepAwakeItem()}
             {phoneItem()}
@@ -473,7 +472,6 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
               <If when={on} else={<MenuItem testID="screen-menu-reconnect" onSelect={() => void connect()} class={ITEM}><Text class="text-body">Reconnect</Text></MenuItem>}><MenuItem onSelect={() => session()?.lose(null)} class={ITEM}><Text class="text-body">Disconnect</Text></MenuItem></If>,
             )}
           </>}><>
-            <MenuItem onSelect={() => session()?.fitView()} class={ITEM}><Text class="text-body">Fit screen</Text></MenuItem>
             <MenuItem testID="screen-stop-watching" onSelect={stopWatching} class={ITEM}><Text class="text-body">Stop watching</Text></MenuItem>
           </></If>}><>
             {keepAwakeItem()}
