@@ -177,4 +177,6 @@ fi
   exit 1
 }
 verify_app "${APPS[0]}" yes
+# OTA updates: a release reads the feed of its own native code and trusts only Mewla's keys, never a proof's.
+python3 "$ROOT/scripts/lib/ota.py" check ios "${APPS[0]}/nsh/assets/nsh-updater.json"
 echo "signed iOS IPA verification passed"

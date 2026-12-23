@@ -29,7 +29,7 @@ class NativeKeyTests(unittest.TestCase):
             "client/ui/App.tsx": "export default 1\n",
             "client/ota/keys.json": json.dumps({"roots": ["r"], "publicKey": "p"}),
             "client/android/app/Main.kt": "fun main() {}\n",
-            "client/ios/project.yml": 'settings:\n  base:\n    MARKETING_VERSION: "0.4.90"\n    CURRENT_PROJECT_VERSION: "49099"\n    MEWLA_APP_VERSION: "0.4.90"\n    OTHER: "x"\n',
+            "client/ios/project.yml": 'settings:\n  base:\n    MARKETING_VERSION: "0.4.90"\n    CURRENT_PROJECT_VERSION: "49099"\n    MEWLA_APP_VERSION: "0.4.90"\n    MEWLA_TESTFLIGHT_VERSION: "0.4.9"\n    OTHER: "x"\n',
             "client/native/terminal/a.cpp": "int a;\n",
             "native/terminal-vt/native.lock.json": "{}\n",
             "client/scripts/fetch-nsh.sh": 'version="v0.11.0"\n',
@@ -52,6 +52,8 @@ class NativeKeyTests(unittest.TestCase):
         self.edit("client/ui/nsh.json", "0.4.90", "0.4.91")
         self.edit("client/ios/project.yml", "0.4.90", "0.4.91")
         self.edit("client/ios/project.yml", "49099", "49199")
+        # A minor bump opens a TestFlight train.
+        self.edit("client/ios/project.yml", 'MEWLA_TESTFLIGHT_VERSION: "0.4.9"', 'MEWLA_TESTFLIGHT_VERSION: "0.5.0"')
         self.assertEqual(ota.native_key("android", self.root), android)
         self.assertEqual(ota.native_key("ios", self.root), ios)
 
@@ -88,6 +90,21 @@ class NativeKeyTests(unittest.TestCase):
         self.assertEqual(config["publicKey"], "p")
         self.assertEqual(config["packages"], {"roots": ["r"]})
 
+    def test_a_built_app_is_checked_against_its_own_feed_and_keys(self):
+        for platform in ota.PLATFORMS:
+            built = ota.config(platform, "0.4.91", self.root)
+            ota.check(platform, built, self.root)
+            other = "ios" if platform == "android" else "android"
+            for wrong in (
+                ota.config(other, "0.4.91", self.root),
+                {**built, "url": "http://127.0.0.1:8797/latest.json"},
+                {**built, "publicKey": "proof"},
+                {**built, "packages": {"roots": ["r", "proof"]}},
+                {},
+            ):
+                with self.subTest(platform=platform, wrong=wrong), self.assertRaises(ValueError):
+                    ota.check(platform, wrong, self.root)
+
 
 class RepositoryTests(unittest.TestCase):
     def test_the_pinned_keys_are_public_halves(self):
@@ -107,8 +124,16 @@ class RepositoryTests(unittest.TestCase):
         # Only a published stable release on main.
         self.assertIn("./scripts/verify-release-identity.sh --tag", OTA)
         self.assertIn('[[ "$state" == "false false" ]]', OTA)
-        # The feed it publishes is the one the release's APK reads.
+
+    def test_both_phones_get_a_feed_and_each_release_app_is_checked_against_its_own(self):
+        self.assertIn("for platform in android ios; do", OTA)
+        self.assertIn("{ platform: android, name: Android }", OTA)
+        self.assertIn("{ platform: ios, name: iPhone }", OTA)
+        self.assertIn("fail-fast: false", OTA)
+        # The APK out of the release; the IPA where it is built (verify-ios-artifact.sh, run by ios-release.yml).
         self.assertIn('assets/nsh/assets/nsh-updater.json', OTA)
+        self.assertIn("ota.py check android", OTA)
+        self.assertIn('ota.py" check ios "${APPS[0]}/nsh/assets/nsh-updater.json"', (ROOT / "scripts/verify-ios-artifact.sh").read_text())
 
     def test_every_published_stable_release_dispatches_it_and_waits_for_nothing(self):
         job = RELEASE[RELEASE.index("\n  ota:\n"):RELEASE.index("\n  # The Play testing track")]
@@ -124,6 +149,8 @@ class RepositoryTests(unittest.TestCase):
         self.assertIn('if (variant.buildType == "release")', gradle)
         self.assertIn("mewla.otaConfig is for proof builds: not with the release keystore", gradle)
         self.assertRegex((ROOT / "client/ios/project.yml").read_text(), r'if \[ "\$CONFIGURATION" = Release \]; then python3 [^\n]*ota\.py" config ios')
+        # A proof's feed and keys only in the Simulator.
+        self.assertIn('[ "$PLATFORM_NAME" = iphonesimulator ] || { echo "error: MEWLA_OTA_CONFIG is for proof builds', (ROOT / "client/ios/project.yml").read_text())
 
 
 if __name__ == "__main__":

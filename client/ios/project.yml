@@ -84,8 +84,15 @@ targets:
           # ios-release.yml keeps it as the build's symbols artifact.
           [ ! -f "$SRCROOT/build/nsh/bundle.js.map" ] || mv -f "$SRCROOT/build/nsh/bundle.js.map" "$SRCROOT/build/bundleUi.js.map"
           # A release build's OTA configuration (scripts/lib/ota.py, docs/ci-release.md#ota-updates): Settings → About reads
-          # the build from it. The iPhone app runs no OTA package yet: NSH's iOS embedding has no launcher for one.
+          # the build from it, and NSH's launcher (OtaLaunch.swift) the feed for this build's native key, the manifest key
+          # and the package roots. Debug builds carry none, so they run their own code.
           if [ "$CONFIGURATION" = Release ]; then python3 "$SRCROOT/../../scripts/lib/ota.py" config ios --out "$SRCROOT/build/nsh/assets/nsh-updater.json"; fi
+          # A proof gives its own file (its own feed on loopback, its test keys): xcodebuild MEWLA_OTA_CONFIG=<file>.
+          # Simulator only: a build trusting a test key must not be the release (ios-release.yml checks the archive too).
+          if [ -n "$MEWLA_OTA_CONFIG" ]; then
+            [ "$PLATFORM_NAME" = iphonesimulator ] || { echo "error: MEWLA_OTA_CONFIG is for proof builds on the Simulator"; exit 1; }
+            cp "$MEWLA_OTA_CONFIG" "$SRCROOT/build/nsh/assets/nsh-updater.json"
+          fi
     postCompileScripts:
       # The Ghostty MIT notice (the text Settings > Open-source licenses shows) also at the bundle root, where
       # the Expo app had it: scripts/verify-ios-artifact.sh checks it in the Simulator app and the IPA.

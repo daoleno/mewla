@@ -21,6 +21,10 @@ on:
         description: "Only the Android host: a Preview-signed APK to hand over (no iOS job)"
         type: boolean
         default: false
+      ota:
+        description: "Also walk OTA updates on the iOS Simulator (client/scripts/ota-proof.sh): the update path or NSH changed"
+        type: boolean
+        default: false
 
 # A run on main always finishes (a red one is a bug to fix now); a newer dispatch replaces an older one.
 concurrency:
@@ -269,6 +273,49 @@ jobs:
         with:
           name: mewla-ios-ui
           path: client/ios/out-ui
+          retention-days: 14
+
+  # A Release app with throwaway keys and a feed on the runner's loopback; no secret is read.
+  ios-ota:
+    name: iOS OTA updates (Simulator)
+    if: github.event_name == 'workflow_dispatch' && inputs.ota && !inputs.android_only
+    runs-on: xcode-27
+    timeout-minutes: 40
+    env:
+      PLATFORM: ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: iOS Ghostty XCFramework
+        uses: ./.github/actions/ios-native
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nsh
+          key: nsh-${{ runner.os }}-${{ hashFiles('client/scripts/fetch-nsh.sh') }}
+      - name: Install NSH and the iOS framework
+        run: client/scripts/fetch-nsh.sh --ios
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen > /dev/null
+          client/scripts/ios-project.sh
+      - name: Pick a simulator
+        run: |
+          SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in sorted(d.items(), reverse=True) if 'iOS' in k for x in v if x['name'].startswith('iPhone') and 'Duo' not in x['name']))")
+          echo "SIM=$SIM" >> "$GITHUB_ENV"
+      - name: The keys and the packages
+        run: client/scripts/ota-proof.sh make "$RUNNER_TEMP/ota"
+      - name: Build the app
+        run: client/scripts/ota-proof.sh build "$RUNNER_TEMP/ota"
+      - name: Boot the simulator
+        run: |
+          xcrun simctl boot "$SIM" || true
+          xcrun simctl bootstatus "$SIM" -b
+      - name: Walk every case
+        run: client/scripts/ota-proof.sh walk "$RUNNER_TEMP/ota" "$RUNNER_TEMP/ota/dd/Build/Products/Release-iphonesimulator/Mewla.app"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mewla-ios-ota
+          path: ${{ runner.temp }}/ota/out
           retention-days: 14
 
   upgrade-gate:

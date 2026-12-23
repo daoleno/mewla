@@ -11,9 +11,15 @@ import java.io.File
  * Starts the app's code (docs/ci-release.md#ota-updates): `loadAssetBundle` runs a newer OTA package when one verifies,
  * else the bundled code. A package on its first run is on trial: when its code fails to load, NSH deletes it and the
  * next launch goes back to the code before it. That next launch is now, once, so the person never sits in front of an
- * empty screen until they kill the app.
+ * empty screen until they kill the app. The app is told (`host.params.packageFailed`), and does not fetch that build
+ * again (client/core/update/packageUpdate.ts). The iPhone's twin is client/ios/Sources/OtaLaunch.swift.
  */
-class OtaLaunch(context: Context, private val view: NshView) {
+class OtaLaunch(
+  context: Context,
+  private val view: NshView,
+  /** The launch parameters the view has (MainActivity). */
+  private val params: Map<String, Any>,
+) {
   private val updates = File(context.filesDir, "nsh/${appId(context)}/updates")
   private var trialStartedAt = 0L
   private var reloaded = false
@@ -32,6 +38,7 @@ class OtaLaunch(context: Context, private val view: NshView) {
       if (reloaded || File(updates, TRYING).exists()) return@postDelayed
       reloaded = true
       Log.w(TAG, "OTA: the package on trial failed to load; starting again on the code before it")
+      view.setParams(params + ("packageFailed" to true))
       view.loadAssetBundle(DIR)
     }, 300)
   }

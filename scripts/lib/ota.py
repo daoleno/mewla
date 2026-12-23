@@ -18,6 +18,7 @@ Usage:
   scripts/lib/ota.py feed android                # the feed's release tag (ota-android-<key>)
   scripts/lib/ota.py config android --out F      # nsh-updater.json for a release build of the app
   scripts/lib/ota.py entry android --out DIR     # nsh.json for `nsh update-manifest` (and an App.tsx stub)
+  scripts/lib/ota.py check android FILE          # FILE, the nsh-updater.json of a built app, is this checkout's
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ HOSTS = {"android": ("client/android",), "ios": ("client/ios",)}
 MANIFEST = "client/ui/nsh.json"
 IOS_PROJECT = "client/ios/project.yml"
 # project.yml lines a release moves (scripts/prepare-release.py), not native changes.
-IOS_VERSION_LINE = re.compile(r"(?m)^\s+(MARKETING_VERSION|CURRENT_PROJECT_VERSION|MEWLA_APP_VERSION): .*$\n?")
+IOS_VERSION_LINE = re.compile(r"(?m)^\s+(MARKETING_VERSION|CURRENT_PROJECT_VERSION|MEWLA_APP_VERSION|MEWLA_TESTFLIGHT_VERSION): .*$\n?")
 KEY_LEN = 12
 
 
@@ -116,10 +117,19 @@ def entry(platform: str, version: str | None = None, root: Path = ROOT) -> dict:
             "updater": updater(platform, root)}
 
 
+def check(platform: str, built: dict, root: Path = ROOT) -> None:
+    """The nsh-updater.json out of a built app reads this checkout's feed and trusts its keys, and no others."""
+    expected = updater(platform, root)
+    for name, value in expected.items():
+        if built.get(name) != value:
+            raise ValueError(f"the {platform} app's {name} is {built.get(name)!r}, this checkout's is {value!r}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Mewla's OTA feed and app configuration")
-    parser.add_argument("what", choices=("key", "feed", "url", "config", "entry"))
+    parser.add_argument("what", choices=("key", "feed", "url", "config", "entry", "check"))
     parser.add_argument("platform", choices=PLATFORMS)
+    parser.add_argument("file", type=Path, nargs="?", help="check: the built app's nsh-updater.json")
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--version", help="the release's version (default: client/ui/nsh.json's)")
     parser.add_argument("--out", type=Path, help="config: the file; entry: the directory")
@@ -131,6 +141,11 @@ def main(argv: list[str] | None = None) -> int:
             print(feed_tag(args.platform, args.root))
         elif args.what == "url":
             print(feed_url(args.platform, args.root))
+        elif args.what == "check":
+            if args.file is None:
+                parser.error("check needs the built app's nsh-updater.json")
+            check(args.platform, json.loads(args.file.read_text(encoding="utf-8")), args.root)
+            print(f"ok: the {args.platform} app reads {feed_tag(args.platform, args.root)}")
         elif args.out is None:
             parser.error(f"{args.what} needs --out")
         elif args.what == "config":
