@@ -3,7 +3,10 @@ package modelprofiles
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/daoleno/mewla/daemon/applog"
@@ -133,31 +136,79 @@ var plainModelIDRE = lazyre.New(`^[A-Za-z0-9._:-]+$`)
 
 var claudeFamilyRE = lazyre.New(`^claude-(?:[0-9.-]+-)?(haiku|sonnet|opus|fable)\b`)
 
-// claudeStandIn picks a served model for a Claude model id the connection
-// does not offer. Claude Code asks for its own ids on its own (a haiku for
-// titles, summaries and Explore subagents, opus for opusplan) whatever the
-// person chose; a Provider that serves other models would refuse each of
-// those calls. A model the Provider listed of the same family is preferred,
-// then fallback (the model the Session or connection already runs on this
-// Provider), then the first model listed. ok is false for an id that is not
-// a Claude family id, which is refused as before.
-func claudeStandIn(requested string, served []string, fallback string) (string, bool) {
-	m := claudeFamilyRE.FindStringSubmatch(strings.ToLower(requested))
-	fallback = strings.TrimSpace(fallback)
-	if m == nil || !plainModelIDRE.MatchString(requested) || (len(served) == 0 && fallback == "") {
-		return "", false
+// An unfamiliar id alone cannot distinguish a new selection (including
+// /model in a terminal) from Claude Code doing work of its own. Only use
+// positive signals, never the person's message, model family or token limit.
+func claudeSideCall(header http.Header, body []byte) bool {
+	if strings.TrimSpace(header.Get("X-Claude-Code-Agent-Id")) != "" {
+		return true
 	}
-	family := m[1]
-	for _, id := range served {
-		if strings.Contains(strings.ToLower(id), family) {
-			return id, true
+	const title = "You are naming a coding session"
+	const subagent = "cc_is_subagent=true"
+	if !bytes.Contains(body, []byte(title)) && !bytes.Contains(body, []byte(subagent)) {
+		return false
+	}
+	var req struct {
+		System json.RawMessage `json:"system"`
+	}
+	if json.Unmarshal(body, &req) != nil {
+		return false
+	}
+	var blocks []struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(req.System, &blocks) != nil {
+		var text string
+		return json.Unmarshal(req.System, &text) == nil && strings.HasPrefix(text, title)
+	}
+	for _, block := range blocks {
+		if strings.HasPrefix(block.Text, title) || (strings.HasPrefix(block.Text, claudeBillingPrefix) && strings.Contains(block.Text, subagent)) {
+			return true
 		}
 	}
-	if fallback != "" && !claudeFamilyRE.MatchString(strings.ToLower(fallback)) {
-		return fallback, true
+	return false
+}
+
+// Claude 3 put the version before the family. Newer releases put it
+// after. Compare numbers, keeping an optional snapshot date last.
+var claudeVersionRE = lazyre.New(`[0-9]+`)
+
+func claudeVersion(id string) []int {
+	version := make([]int, 3)
+	for i, n := range claudeVersionRE.FindAllString(id, 3) {
+		if len(n) == 8 {
+			i = 2
+		}
+		version[i], _ = strconv.Atoi(n)
 	}
-	if len(served) == 0 {
+	return version
+}
+
+// claudeStandIn is only for a known side call after successful discovery.
+// A list is usually alphabetical, which puts retired models first.
+func claudeStandIn(requested string, served []string, fallback string) (string, bool) {
+	m := claudeFamilyRE.FindStringSubmatch(strings.ToLower(requested))
+	if m == nil || !plainModelIDRE.MatchString(requested) || len(served) == 0 {
 		return "", false
 	}
-	return served[0], true
+	best := ""
+	var version []int
+	sameFamily := false
+	for _, id := range served {
+		candidate := claudeFamilyRE.FindStringSubmatch(strings.ToLower(id))
+		if candidate == nil {
+			continue
+		}
+		same := candidate[1] == m[1]
+		if sameFamily && !same {
+			continue
+		}
+		if v := claudeVersion(id); same != sameFamily || slices.Compare(v, version) > 0 {
+			best, version, sameFamily = id, v, same
+		}
+	}
+	if !sameFamily && !claudeFamilyRE.MatchString(strings.ToLower(fallback)) && slices.Contains(served, fallback) {
+		return fallback, true
+	}
+	return firstNonEmpty(best, served[0]), true
 }

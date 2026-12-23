@@ -227,12 +227,6 @@ func (o *Owner) projectConnectionModels(profile Profile, discovered discoveryEnt
 		}
 		source = ModelSourceBundled
 	}
-	required := o.connectionRequiredModels(profile)
-	for _, id := range required {
-		if _, ok := sources[normalizeSpace(id)]; !ok {
-			sources[normalizeSpace(id)] = ModelSourceManual
-		}
-	}
 	if executorID == ExecutorCodex {
 		// Legacy cache entries predate the metadata field and deserialize with a
 		// nil Metadata map. Never write into a nil map.
@@ -260,6 +254,9 @@ func (o *Owner) projectConnectionModels(profile Profile, discovered discoveryEnt
 	if providerKey == "" {
 		providerKey = strings.ToLower(executorID)
 	}
+	// Keep the discovered source for a configured model the Provider
+	// lists. Only missing required ids are added as manual.
+	required := o.connectionRequiredModels(profile)
 	entries := projectCatalogModelEntriesWithSources(ids, metadata, source, sources, discovered.Disabled, required, fallbackMetadata, executorID == ExecutorCodex, o.modelsDev, providerKey)
 	applyOfficialCodexContext(entries, official)
 	return entries

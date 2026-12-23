@@ -305,6 +305,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 	rewritten := body
 	agentModel := "" // as the agent asked, before any stand-in
+	side := false
 	if len(body) > 0 && (parsed.Endpoint == EndpointResponses || parsed.Endpoint == EndpointAnthropicMessages || parsed.Endpoint == EndpointAnthropicCountTokens) {
 		requestModel, modelErr := requestModelFromBody(body)
 		if modelErr != nil {
@@ -316,6 +317,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		if parsed.Endpoint == EndpointAnthropicMessages || parsed.Endpoint == EndpointAnthropicCountTokens {
+			side = claudeSideCall(req.Header, body)
 			if normalizedModel, ok := normalizeClaudeContextModel(requestModel); ok {
 				requestModel = normalizedModel
 				rewritten, err = rewriteRequestModel(rewritten, requestModel)
@@ -392,7 +394,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 						}
 					}
 				}
-				if !served && (parsed.Endpoint == EndpointAnthropicMessages || parsed.Endpoint == EndpointAnthropicCountTokens) {
+				if !served && side && refreshErr == nil {
 					if standIn, ok := claudeStandIn(requestModel, standInCandidates(catalog.Entries), firstNonEmpty(binding.UpstreamModel, binding.ClientModel)); ok {
 						logger.Debug("model stands in for one the connection does not offer", "route", binding.RouteID, "stand_in", standIn, "model", requestModel, "connection", catalog.Connection)
 						if rewritten, err = rewriteRequestModel(rewritten, standIn); err != nil {
@@ -579,7 +581,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	moved := func(body []byte) failoverRequest {
 		return failoverRequest{
 			from:      GatewayUpstream{ProfileID: binding.ProfileID, Name: binding.ProfileName, Protocol: binding.Protocol},
-			clientAPI: apiOfEndpoint(parsed.Endpoint), apiPath: parsed.APIPath, body: body, model: agentModel, inbound: req.Header,
+			clientAPI: apiOfEndpoint(parsed.Endpoint), apiPath: parsed.APIPath, body: body, model: agentModel, side: side, inbound: req.Header,
 		}
 	}
 	if moveable && r.failover.resting(binding.ProfileID) && r.failover.send(req.Context(), w, via, moved(rewritten)) {

@@ -197,7 +197,7 @@ func TestClaudeSessionOnAChatOnlyProvider(t *testing.T) {
 
 	// Claude Code asks for its own haiku for titles; the Provider serves
 	// none, so a model it serves stands in.
-	if status, body := post(t, root+"/v1/messages", `{"model":"claude-haiku-4-5-20251001","max_tokens":5,"messages":[{"role":"user","content":"title"}]}`, nil); status != 200 {
+	if status, body := post(t, root+"/v1/messages", `{"model":"claude-haiku-4-5-20251001","max_tokens":5,"system":"You are naming a coding session","messages":[{"role":"user","content":"title"}]}`, nil); status != 200 {
 		t.Fatalf("haiku call: status=%d body=%s", status, body)
 	}
 	if sent, _ := up.last(); !strings.Contains(sent, `"model":"glm-5"`) {
@@ -267,13 +267,22 @@ func TestCodexGatewayOnAnAnthropicOnlyProvider(t *testing.T) {
 }
 
 func TestClaudeStandIn(t *testing.T) {
+	for _, family := range []string{"opus", "sonnet", "haiku"} {
+		if id, ok := claudeStandIn("claude-"+family+"-5-6", novemberClaude, ""); !ok || id != "claude-"+family+"-5-5" {
+			t.Errorf("%s picked %q", family, id)
+		}
+	}
+	if id, _ := claudeStandIn("claude-sonnet-6", []string{"claude-sonnet-5-9-20261126", "claude-sonnet-5-10", "claude-sonnet-5-20261201"}, ""); id != "claude-sonnet-5-10" {
+		t.Errorf("numeric order picked %q", id)
+	}
+
 	served := []string{"glm-5", "deepseek-v4", "kimi-opus-like"}
 	for _, c := range []struct {
 		requested, want string
 		ok              bool
 	}{
 		{"claude-haiku-4-5-20251001", "glm-5", true}, // no haiku served: the Session's model
-		{"claude-opus-5-6", "kimi-opus-like", true},  // same family preferred
+		{"claude-opus-5-6", "glm-5", true},           // a substring is not a Claude family
 		{"claude-opus-5-6[2m]", "", false},           // a marked id is refused, not replaced
 		{"gpt-5.5", "", false},                       // not a Claude id
 	} {

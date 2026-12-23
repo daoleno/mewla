@@ -192,9 +192,8 @@ type Owner struct {
 	backgroundCtx    context.Context
 	cancelBackground context.CancelFunc
 	background       sync.WaitGroup
-	// detecting is the start's look for saved connections' APIs; Close joins it
-	// once it has let go of mu (the look's refresh takes locks Close holds).
-	detecting sync.WaitGroup
+	// Provider tasks may take mu. Close joins them after releasing it.
+	providerTasks sync.WaitGroup
 }
 
 // SessionLaunchPlan is the secret-free result of resolving a profile for create.
@@ -364,7 +363,7 @@ func StartOwner(cfg OwnerConfig) (*Owner, error) {
 		modelsDevPath = filepath.Join(filepath.Dir(cfg.DiscoveryPath), modelsDevCacheFile)
 	}
 	o.backgroundCtx, o.cancelBackground = context.WithCancel(context.Background())
-	o.failover = &failover{rests: newConnectionRests(), fallbackOf: o.failoverFor}
+	o.failover = &failover{rests: newConnectionRests(), fallbackOf: o.failoverFor, claudeStandIn: o.gatewayClaudeStandIn}
 	usagePath := ""
 	if strings.TrimSpace(cfg.DiscoveryPath) != "" {
 		usagePath = filepath.Join(filepath.Dir(cfg.DiscoveryPath), providerUsageFile)
@@ -440,11 +439,10 @@ func StartOwner(cfg OwnerConfig) (*Owner, error) {
 	}
 	// Stops with the background context; Close joins it after letting go of o.mu.
 	if o.upstreamAPIDetect != nil {
-		o.detecting.Add(1)
-		go func() {
-			defer o.detecting.Done()
-			o.detectSavedUpstreamAPIs(o.backgroundCtx)
-		}()
+		o.providerTasks.Go(func() { o.detectSavedUpstreamAPIs(o.backgroundCtx) })
+	}
+	if o.gateway != nil && o.discoveryPath != "" {
+		o.providerTasks.Go(func() { o.renewProviderModels(o.backgroundCtx, 6*time.Hour) })
 	}
 	return o, nil
 }
@@ -705,9 +703,8 @@ func (o *Owner) Close() error {
 		return nil
 	}
 	err := o.closeLocked()
-	// The start's detection writes the gateway's projection when it finds an API:
-	// nothing it writes outlives Close (a test's state directory went while it wrote).
-	o.detecting.Wait()
+	// No Provider discovery or projection writes may outlive Close.
+	o.providerTasks.Wait()
 	return err
 }
 

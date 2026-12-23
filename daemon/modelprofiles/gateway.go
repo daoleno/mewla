@@ -95,7 +95,7 @@ type Gateway struct {
 	// fallback (shared with the Session router).
 	failover       *failover
 	usage          *usageLog
-	claudeStandIn  func(profileID, model string) (string, bool)
+	claudeStandIn  func(profileID, model string, side bool) (string, bool)
 	listenFallback bool
 	// requests counts HTTP model requests being answered now (a websocket
 	// stays open across turns, so it is not one).
@@ -158,8 +158,6 @@ func WithGatewayRequestResolver(resolve GatewayRequestResolver) GatewayOption {
 	return func(g *Gateway) { g.resolve = resolve }
 }
 
-// WithGatewayClaudeStandIn sets how a Claude id the chosen Claude connection
-// does not offer is replaced (see claudeStandIn).
 // WithGatewayFailover moves model requests from a failing connection to its
 // fallback (see failover).
 func WithGatewayFailover(f *failover) GatewayOption {
@@ -171,7 +169,8 @@ func WithGatewayUsage(l *usageLog) GatewayOption {
 	return func(g *Gateway) { g.usage = l }
 }
 
-func WithGatewayClaudeStandIn(standIn func(profileID, model string) (string, bool)) GatewayOption {
+// WithGatewayClaudeStandIn resolves a missing Claude model on a side call.
+func WithGatewayClaudeStandIn(standIn func(profileID, model string, side bool) (string, bool)) GatewayOption {
 	return func(g *Gateway) { g.claudeStandIn = standIn }
 }
 
@@ -530,6 +529,8 @@ func (g *Gateway) serveHTTP(w http.ResponseWriter, req *http.Request, registry *
 		}
 	}
 	agentModel := "" // as the agent asked, before any stand-in
+	sentModel := ""
+	side := false
 	if g.resolve != nil && protocol == GatewayProtocolCodexTools {
 		upstream, err = g.resolve(protocol, "")
 		if err != nil {
@@ -559,15 +560,23 @@ func (g *Gateway) serveHTTP(w http.ResponseWriter, req *http.Request, registry *
 			writeGatewayResolutionError(w, modelID, err)
 			return
 		}
-		// Claude Code marks its one-million context choice with a "[1m]"
-		// model suffix that no Provider serves; drop it exactly as the
-		// per-session router does. Every other byte passes through.
+		sentModel = agentModel
 		if protocol == GatewayProtocolAnthropic {
-			if normalized, ok := normalizeClaudeContextModel(modelID); ok {
-				if bodyBytes, err = rewriteRequestModel(bodyBytes, normalized); err != nil {
+			side = claudeSideCall(req.Header, modelBody)
+			if g.claudeStandIn != nil {
+				if id, ok := g.claudeStandIn(upstream.ProfileID, agentModel, side); ok {
+					sentModel = id
+					logger.Debug("model stands in for Claude Code side call", "stand_in", id, "model", agentModel, "connection", upstream.Name)
+				}
+			}
+			// A context suffix or a side call needs a rewrite. modelBody is
+			// already plain even if the original request was compressed.
+			if sentModel != modelID {
+				if bodyBytes, err = rewriteRequestModel(modelBody, sentModel); err != nil {
 					writeRouteError(w, http.StatusBadRequest, ErrRequestBodyMalformed)
 					return
 				}
+				req.Header.Del("Content-Encoding")
 				req.ContentLength = int64(len(bodyBytes))
 			}
 		}
@@ -575,23 +584,6 @@ func (g *Gateway) serveHTTP(w http.ResponseWriter, req *http.Request, registry *
 	if upstream.BaseURL == "" {
 		writeRouteError(w, http.StatusServiceUnavailable, ErrUpstreamInvalid)
 		return
-	}
-	sentModel := agentModel
-	if protocol == GatewayProtocolAnthropic && g.claudeStandIn != nil && len(bodyBytes) > 0 {
-		if model, err := gatewayModelID(bodyBytes); err == nil {
-			if normalized, ok := normalizeClaudeContextModel(model); ok {
-				model = normalized
-			}
-			if standIn, ok := g.claudeStandIn(upstream.ProfileID, model); ok {
-				sentModel = standIn
-				logger.Debug("model stands in for one the connection does not offer", "stand_in", standIn, "model", model, "connection", upstream.Name)
-				if bodyBytes, err = rewriteRequestModel(bodyBytes, standIn); err != nil {
-					writeRouteError(w, http.StatusBadRequest, ErrRequestBodyMalformed)
-					return
-				}
-				req.ContentLength = int64(len(bodyBytes))
-			}
-		}
 	}
 	if protocol == GatewayProtocolAnthropic && len(bodyBytes) > 0 && req.Header.Get("Content-Encoding") == "" {
 		if dropped := dropClaudeBillingLine(bodyBytes); len(dropped) != len(bodyBytes) {
@@ -621,7 +613,7 @@ func (g *Gateway) serveHTTP(w http.ResponseWriter, req *http.Request, registry *
 			}
 			plain = bodyBytes
 		}
-		return failoverRequest{from: upstream, clientAPI: clientAPI, apiPath: req.URL.Path, body: plain, model: agentModel, inbound: req.Header}, true
+		return failoverRequest{from: upstream, clientAPI: clientAPI, apiPath: req.URL.Path, body: plain, model: agentModel, side: side, inbound: req.Header}, true
 	}
 	failure := func(status int, header http.Header, raw []byte, err error) bool {
 		if !moveable {

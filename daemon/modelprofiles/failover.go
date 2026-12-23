@@ -158,7 +158,8 @@ type failoverTarget struct {
 type failover struct {
 	rests *connectionRests
 	// fallbackOf gives a connection's fallback, when it has a ready one.
-	fallbackOf func(profileID string) (failoverTarget, bool)
+	fallbackOf    func(profileID string) (failoverTarget, bool)
+	claudeStandIn func(profileID, model string, side bool) (string, bool)
 }
 
 // forwardVia is how the caller reaches upstreams.
@@ -175,6 +176,7 @@ type failoverRequest struct {
 	apiPath   string // the agent's path, as /v1/messages
 	body      []byte // plain JSON, as it would go to from
 	model     string // the model the agent asked for
+	side      bool   // Claude Code title or subagent
 	inbound   http.Header
 }
 
@@ -229,10 +231,19 @@ func (f *failover) send(ctx context.Context, w http.ResponseWriter, via forwardV
 	}
 	body := r.body
 	model := failoverModel(r.clientAPI, r.model, target)
-	if model != "" && model != r.model {
-		if rewritten, err := rewriteRequestModel(body, model); err == nil {
-			body = rewritten
+	if r.clientAPI == translate.APIAnthropic && f.claudeStandIn != nil {
+		if id, ok := f.claudeStandIn(target.ProfileID, r.model, r.side); ok {
+			model = id
 		}
+	}
+	// A side call may already have been rewritten for the primary. Restore
+	// the original id when the fallback serves it.
+	if model != "" && (model != r.model || r.side) {
+		rewritten, err := rewriteRequestModel(body, model)
+		if err != nil {
+			return false
+		}
+		body = rewritten
 	}
 	rec, recording := w.(*usageRecorder)
 	if recording {
@@ -299,22 +310,18 @@ func (f *failover) send(ctx context.Context, w http.ResponseWriter, via forwardV
 	return true
 }
 
-// failoverModel is the model a request goes to the fallback as: the one the
-// agent asked for when the fallback lists it (or lists nothing yet); for a
-// Claude id it does not list, a Claude stand-in; else the model the person set
-// on the fallback, else the first it lists.
+// A Claude Session keeps its model across a connection switch. Only
+// confirmed side calls may get a stand-in, resolved against the new list.
 func failoverModel(clientAPI, asked string, target failoverTarget) string {
+	if clientAPI == translate.APIAnthropic {
+		return asked
+	}
 	if len(target.Listed) == 0 {
 		return firstNonEmpty(target.Model, asked)
 	}
 	for _, id := range target.Listed {
 		if id == asked {
 			return asked
-		}
-	}
-	if clientAPI == translate.APIAnthropic {
-		if standIn, ok := claudeStandIn(asked, target.Listed, target.Model); ok {
-			return standIn
 		}
 	}
 	return firstNonEmpty(target.Model, target.Listed[0])

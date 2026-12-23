@@ -164,8 +164,8 @@ func TestAClaudeSessionMovesToItsFallbackAndBack(t *testing.T) {
 	if primary.count() != 3 {
 		t.Fatalf("primary asked %d times, want 3 (the first try and two retries)", primary.count())
 	}
-	if sent, _ := fallback.last(); !strings.Contains(sent, `"model":"glm-5"`) {
-		t.Fatalf("fallback got %s: a Claude id it does not list goes as a model it serves", sent)
+	if sent, _ := fallback.last(); !strings.Contains(sent, `"model":"claude-opus-5-6"`) {
+		t.Fatalf("fallback got %s: must preserve the requested model", sent)
 	}
 
 	// While it rests, its requests go straight to the fallback.
@@ -334,8 +334,8 @@ func TestAFallbackWithoutAModelKeepsTheAgents(t *testing.T) {
 	}
 }
 
-// A fallback that lists models but not the one asked for gets one it serves.
-func TestFailoverModelIsOneTheFallbackServes(t *testing.T) {
+// A Claude selection survives failover even when the list omits it.
+func TestFailoverModelSelection(t *testing.T) {
 	glm := failoverTarget{Listed: []string{"glm-5", "glm-5-air"}}
 	for _, tc := range []struct {
 		api, asked string
@@ -345,8 +345,8 @@ func TestFailoverModelIsOneTheFallbackServes(t *testing.T) {
 		{translate.APIResponses, "glm-5-air", glm, "glm-5-air"},                                                // listed
 		{translate.APIResponses, "gpt-6", glm, "glm-5"},                                                        // not listed, nothing set
 		{translate.APIResponses, "gpt-6", failoverTarget{Model: "glm-5-air", Listed: glm.Listed}, "glm-5-air"}, // the person's
-		{translate.APIAnthropic, "claude-opus-5-6", glm, "glm-5"},                                              // a Claude stand-in
-		{translate.APIAnthropic, "claude-haiku-5-5", failoverTarget{Listed: []string{"claude-haiku-4-5", "glm-5"}}, "claude-haiku-4-5"},
+		{translate.APIAnthropic, "claude-opus-5-6", glm, "claude-opus-5-6"},                                    // a Session request
+		{translate.APIAnthropic, "claude-haiku-5-5", failoverTarget{Listed: []string{"claude-haiku-4-5", "glm-5"}}, "claude-haiku-5-5"},
 		{translate.APIResponses, "claude-sonnet-5", failoverTarget{}, "claude-sonnet-5"}, // nothing listed yet
 	} {
 		if got := failoverModel(tc.api, tc.asked, tc.target); got != tc.want {

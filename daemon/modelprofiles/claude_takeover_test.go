@@ -186,6 +186,10 @@ func TestClaudeGatewayPassesThroughToSelectedConnection(t *testing.T) {
 	hits := make(chan hit, 8)
 	newUpstream := func(name string) *httptest.Server {
 		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/models") {
+				http.NotFound(w, r)
+				return
+			}
 			raw, _ := io.ReadAll(r.Body)
 			var body struct {
 				Model string `json:"model"`
