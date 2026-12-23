@@ -250,6 +250,36 @@ func TestOnloraConnectedAfterTheSwitchIsAllowed(t *testing.T) {
 	}
 }
 
+// A computer that had comics on when they drew with two tools of their own has
+// said yes to those only. The general tools are not allowed by that yes: the
+// switch says what is missing, and turning comics off and on allows them.
+func TestAnUpdateAllowsNoWiderToolsByItself(t *testing.T) {
+	account := onlora("a", comics.Tools...)
+	account.tools["draw_cat_comic"], account.tools["change_cat_comic_line"] = "1", "1"
+	account.grants["draw_cat_comic"], account.grants["change_cat_comic_line"] = "1", "1"
+	m := (&fakePlugins{accounts: []*plugin{account}}).maker(t)
+	if err := comics.ChangeSetting(m.stateDir, func(s *comics.Setting) {
+		s.Enabled, s.Granted["a"] = true, []string{"draw_cat_comic", "change_cat_comic_line"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if say := m.Check(t.Context()); say != "Allow Onlora’s drawing tools in Extensions" {
+		t.Fatalf("said %q", say)
+	}
+	for _, tool := range comics.Tools {
+		if account.allowed(tool) {
+			t.Fatalf("%s was allowed", tool)
+		}
+	}
+	turn(t, m, false)
+	if account.allowed("draw_cat_comic") || account.allowed("change_cat_comic_line") {
+		t.Fatalf("still allowed: %v", account.grants)
+	}
+	if say := turn(t, m, true); say != "" || !allows(account, comics.Tools...) {
+		t.Fatalf("%q %v", say, account.grants)
+	}
+}
+
 // What the person decides in Extensions stands: a tool they turn off there
 // stays off, and one Onlora changed waits for their review.
 func TestTheSwitchDecidesNothingInThePersonsPlace(t *testing.T) {
