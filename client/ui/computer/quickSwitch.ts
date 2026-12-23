@@ -4,7 +4,8 @@ import { peerOf } from "../../core/computer/computers";
 import { ComputerPlaces, type Place } from "../../core/shell/computerPlaces";
 import { reuseRoutes } from "../../core/web/history";
 import { setServerAutoConnect, type StoredServer } from "../../core/servers";
-import { current, servers, switchTo } from "../session";
+import { connection, current, servers, switchTo } from "../session";
+import { checks } from "../more/settings/computers";
 import { haptic } from "../shell/haptics";
 import { beside } from "../shell/layout";
 import { besidePages, nav, setBesidePages, trayOpen } from "../shell/nav";
@@ -35,6 +36,12 @@ function keepRecent(next: readonly string[]): void {
 effect(() => {
   const id = current()?.id;
   if (id) untracked(() => keepRecent(usedNow(recent(), id)));
+});
+
+// A computer in use answers: an older check that found it away would put it last, and dim, the moment it is left.
+effect(() => {
+  const id = current()?.id;
+  if (id && connection() === "connected" && checks()[id]?.state === "offline") untracked(() => checks.set({ ...checks(), [id]: { state: "online" } }));
 });
 
 /** What was last known of a computer: the one in use says it, and a switch must not blank the list until the next one has. */

@@ -72,6 +72,26 @@ describe("staying in place", () => {
     await app.waitFor("id:home-cat");
   }, 30_000);
 
+  test("Screen to its Screen, held on Screen's title or its Back; a tap on the title opens the same list", async () => {
+    const off = (name: string) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ supported: true, platform: "darwin", name, disabled: true, approved: true, ready: false, permissions: [], video: "webrtc" }) });
+    const base = phone();
+    const app = await open(APP, { ...base, network: { ...base.network, "GET http://127.0.0.1:1/screen?video=webrtc": off("Desk"), "GET http://127.0.0.1:2/screen?video=webrtc": off("Lab") } });
+    await ready(app);
+    await app.press("id:home-cat");
+    await app.press("id:computer-screen");
+    await app.waitFor("text:Run mewla screen enable on Desk.", { timeout: 5_000 });
+    await app.longPress("id:screen-title-switch");
+    await on(app, "Lab");
+    await app.waitFor("text:Run mewla screen enable on Lab.", { timeout: 5_000 });
+    await app.longPress("id:page-back");
+    await on(app, "Desk");
+    await app.waitFor("text:Run mewla screen enable on Desk.", { timeout: 5_000 });
+    await app.press("id:screen-title-switch");
+    await app.press("id:menu-s2");
+    await on(app, "Lab");
+    expect(app.shows("id:screen-page")).toBe(true);
+  }, 30_000);
+
   test("Calendar to its Calendar", async () => {
     const app = await open(APP, phone({ worker_sessions: [session] }));
     await ready(app);
