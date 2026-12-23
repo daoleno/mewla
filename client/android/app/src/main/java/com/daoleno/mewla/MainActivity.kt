@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(state: Bundle?) {
     super.onCreate(state)
-    nsh = NshView(this)
+    nsh = MenuIconsView(this)
     val launch = OtaLaunch(this, nsh)
     nsh.setErrorListener { Log.e(TAG, it); CrashLog.js(this, it); launch.onAppError() }
     CrashLog.register(this, nsh)
