@@ -427,10 +427,11 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
 
 
 class IOSReleaseWorkflowTests(unittest.TestCase):
-    def test_only_testflight_archives_are_the_testflight_channel(self):
+    def test_only_preview_testflight_archives_are_the_testflight_channel(self):
         job_env = between(IOS_RELEASE, "    env:\n      MEWLA_IOS_APP_VARIANT")
         self.assertIn(
-            "MEWLA_IOS_DISTRIBUTION: ${{ (github.event_name == 'push' || inputs.destination == 'testflight') && 'testflight' || 'none' }}",
+            # ai.mewla's upload is what the App Store sells: it says "app-store", which never points at TestFlight.
+            "MEWLA_IOS_DISTRIBUTION: ${{ (github.event_name == 'push' || inputs.destination == 'testflight') && ((github.event_name == 'push' || inputs.app_identity == 'preview') && 'testflight' || 'app-store') || 'none' }}",
             job_env[:job_env.index("    steps:")],
         )
         # A build setting, not an environment variable: only the command line overrides the project's value.

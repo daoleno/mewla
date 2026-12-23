@@ -61,11 +61,13 @@ jobs:
       MEWLA_IOS_BUILD_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.build_number || '' }}
       MEWLA_IOS_DESTINATION: ${{ github.event_name == 'push' && 'testflight' || inputs.destination }}
       MEWLA_IOS_REF: ${{ github.event_name == 'push' && github.ref_name || inputs.ref }}
-      # A build that goes to TestFlight learns of newer TestFlight builds
-      # (ios-testflight-available.yml) and opens TestFlight; every other build stays silent.
+      # A Preview build that goes to TestFlight learns of newer TestFlight builds
+      # (ios-testflight-available.yml) and opens TestFlight. ai.mewla's TestFlight build is also the one the
+      # App Store sells, so it is an App Store build: it must never send a person to TestFlight (the store
+      # and TestFlight each update it). Every other build stays silent too.
       # Passed to xcodebuild as a build setting (Info.plist MewlaDistribution): an
       # environment variable does not override the project's value.
-      MEWLA_IOS_DISTRIBUTION: ${{ (github.event_name == 'push' || inputs.destination == 'testflight') && 'testflight' || 'none' }}
+      MEWLA_IOS_DISTRIBUTION: ${{ (github.event_name == 'push' || inputs.destination == 'testflight') && ((github.event_name == 'push' || inputs.app_identity == 'preview') && 'testflight' || 'app-store') || 'none' }}
       # The client always ships the extension: scripts/verify-ios-artifact.sh checks it.
       MEWLA_IOS_LIVE: "1"
       # The notice the client bundles (Settings > Open-source licenses).
