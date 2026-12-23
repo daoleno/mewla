@@ -71,7 +71,7 @@ async function desktop(scheme) {
   // A quick press: down, key, up. No panel, the last computer.
   await page.mouse.move(700, 700);
   await page.waitForTimeout(1200);
-  await page.keyboard.down("Control"); await page.keyboard.press("Backquote"); await page.waitForTimeout(40); await page.keyboard.up("Control");
+  await page.keyboard.down("Control"); await page.keyboard.press("Backquote"); await page.keyboard.up("Control");
   await page.waitForTimeout(300);
   must((await name()) === "workbench", `desktop ${scheme}: Ctrl+\` once, let go: ${await name()}`);
   await page.waitForTimeout(1200);
