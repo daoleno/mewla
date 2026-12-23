@@ -8,8 +8,9 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   await page.goto("https://mewla.ai/", { waitUntil: "domcontentloaded" });
   const install = page.locator("#get");
-  await install.getByRole("tab", { name: "Mac app" }).click();
-  const button = install.getByRole("link", { name: "Download for Mac" });
+  // By what they do, never by their words, which change: the Mac's choice of platform, the link to the Mac download.
+  await install.locator('[data-platform="mac"]').click();
+  const button = install.locator('a[href$=".dmg"]:visible');
   const href = await button.getAttribute("href");
   if (href !== expectedURL) throw new Error("The live Mac install button has an unexpected destination");
   await button.scrollIntoViewIfNeeded();
