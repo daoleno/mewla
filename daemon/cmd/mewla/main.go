@@ -1582,7 +1582,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 		logger.Error("comics did not start", applog.Err(err))
 	} else {
 		maker.switched = func(on bool) {
-			if host := w.GetWorker(brainService.CurrentHostSessionID()); on && host != nil && hostLacksHook(host.Command) {
+			if on && hostLacksHook(w.GetWorker(brainService.CurrentHostSessionID())) {
 				brainService.RelaunchHostWhenQuiet("Comics went on, and this Claude started before it could be told")
 			}
 		}
@@ -1704,7 +1704,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 				}
 				// A Claude started by a Mewla of before is told and checked once it
 				// has started again.
-				if host := w.GetWorker(brainService.CurrentHostSessionID()); host != nil && hostLacksHook(host.Command) {
+				if hostLacksHook(w.GetWorker(brainService.CurrentHostSessionID())) {
 					brainService.RelaunchHostWhenQuiet("this Claude started before Mewla could check what it asks")
 				}
 				brainService.RunHostSelfHeal(ctx)

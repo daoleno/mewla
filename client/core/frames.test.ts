@@ -79,7 +79,7 @@ describe("which app this is", () => {
   test("the connection names the app's platform and version last, for `mewla devices list`", async () => {
     platformWith(true, "0.4.6");
     const { transport, socket } = await connected();
-    expect(socket.protocols.slice(1)).toEqual([FRAME_DEFLATE_SUBPROTOCOL, TAILLESS_SUBPROTOCOL, CARDS_SUBPROTOCOL, "mewla.app.test.0.4.6"]);
+    expect(socket.protocols.slice(1)).toEqual([FRAME_DEFLATE_SUBPROTOCOL, TAILLESS_SUBPROTOCOL, CARDS_SUBPROTOCOL, ASKS_SUBPROTOCOL, "mewla.app.test.0.4.6"]);
     transport.close();
   });
 

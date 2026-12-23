@@ -13,6 +13,7 @@ import (
 	"github.com/daoleno/mewla/daemon/agentevents/claude"
 	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/brain"
+	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/comics"
 	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/work"
@@ -124,10 +125,25 @@ func logUnstatedReply(provider string) {
 	eventsLogger.Warn("a reply of Brain went back once and still does not say what it needs from the person", slog.String("provider", provider))
 }
 
-// hostLacksHook says whether a running host is a Claude started before it was
-// given the hooks, by a Mewla of before: it is told and checked once it has
-// started again. Only Mewla's own hooks run this source, and a launch that
-// brings hooks of its own keeps ours out.
-func hostLacksHook(command string) bool {
-	return work.InferWorkerProvider(command) == work.WorkerProviderClaude && !strings.Contains(command, `"Stop"`)
+// hostLacksHook says whether the running host is a Claude that a Mewla of
+// before started without today's hooks: it is told and checked once it has
+// started again. Its process says so, not its recorded command, which leaves
+// the hooks out; a process that cannot be read, or one with settings that are
+// not Mewla's (those keep our hooks out), is left alone.
+func hostLacksHook(host *classifier.Worker) bool {
+	return host != nil && work.InferWorkerProvider(host.Command) == work.WorkerProviderClaude && argsLackHook(workerProcessArgs(host))
+}
+
+// argsLackHook reads the process's arguments. Of several --settings Claude
+// takes the last, so that one says whether WithTurnHooks could add to it.
+func argsLackHook(args string) bool {
+	if args == "" || strings.Contains(args, "Stop") {
+		return false
+	}
+	if at := strings.LastIndex(args, "--settings"); at >= 0 {
+		if !strings.HasPrefix(strings.TrimLeft(args[at+len("--settings"):], `= "'`), "{") {
+			return false
+		}
+	}
+	return strings.Contains(args, "agent-event") || !strings.Contains(strings.ToLower(args), "hooks")
 }

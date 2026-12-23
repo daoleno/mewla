@@ -191,3 +191,22 @@ func TestSwitchingHostIsNotReportedAsFailedWhileStarting(t *testing.T) {
 		t.Fatalf("problem not cleared after the Host started: %#v err=%v", snapshot.HostProblem, err)
 	}
 }
+
+// A Host that took over while its relaunch waited for a quiet moment has what
+// a launch gives now: it is not the one meant, and it stays.
+func TestRelaunchLeavesAHostThatTookOver(t *testing.T) {
+	service, fw, store, oldHostID := switchFixture(t)
+	newHostID := "mewla-worker-brain-new:@2"
+	fw.sessions[newHostID] = &classifier.Worker{ID: newHostID, Name: "Brain", State: classifier.StateRunning, Cwd: store.WorkspacePath(), Command: "codex", Hidden: true}
+	if err := store.SetHostSession(newHostID, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	service.relaunchHost(oldHostID, "test")
+	if len(fw.killed) != 0 {
+		t.Fatalf("killed %v", fw.killed)
+	}
+	service.relaunchHost(newHostID, "test")
+	if len(fw.killed) != 1 || fw.killed[0] != newHostID {
+		t.Fatalf("killed %v", fw.killed)
+	}
+}

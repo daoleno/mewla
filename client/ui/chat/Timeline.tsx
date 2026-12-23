@@ -463,7 +463,8 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
     slot: () => it().id,
   }, (code) => {
     const host = props.handlers.asks;
-    return host ? <AskCard code={code} host={host} reply={{ text: () => reply().body ?? "", messageId: () => reply().messageId ?? reply().id, fresh: () => typed.streaming() || props.handlers.newestReply?.() === reply().id }} /> : null;
+    if (!host) return null;
+    return <AskCard code={code} host={host} reply={{ text: () => reply().body ?? "", messageId: () => reply().messageId ?? reply().id, fresh: () => typed.streaming() || props.handlers.newestReply?.() === reply().id }} />;
   });
   const comicHandlers: ComicHandlers = {
     load: (path, full) => props.handlers.loadImage?.(path, full) ?? Promise.resolve(null),

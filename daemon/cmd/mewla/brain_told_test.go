@@ -13,7 +13,9 @@ import (
 	"github.com/daoleno/mewla/daemon/agentevents/claude"
 	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/brain"
+	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/comics"
+	"github.com/daoleno/mewla/daemon/shellquote"
 )
 
 func switchComics(t *testing.T, stateDir string, on bool) {
@@ -131,11 +133,35 @@ func TestAReplyThatStatesNothingGoesBackOnce(t *testing.T) {
 }
 
 func TestOnlyAClaudeFromBeforeTheHookLacksIt(t *testing.T) {
-	const bare = "claude --session-id s-1"
-	hooked := claude.WithTurnHooks(bare, claudeHook("linux", "/bin/mewla", "/state", brainPromptSource))
-	for command, want := range map[string]bool{bare: true, hooked: false, "codex --remote unix:///x.sock": false, "grok": false} {
-		if hostLacksHook(command) != want {
-			t.Errorf("%s: want %v", command, want)
+	const bare, route = "claude --session-id s-1", `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:1/r/x"}}`
+	hook := claudeHook("linux", "/bin/mewla", "/state", brainPromptSource)
+	args := func(command string) string {
+		fields, _ := shellquote.Fields(command)
+		return strings.Join(fields, " ")
+	}
+	routed := bare + " --settings " + shellquote.Word(route)
+	for command, want := range map[string]bool{
+		"":                                 false, // it cannot be read
+		bare:                               true,
+		routed:                             true,
+		claude.WithTurnHooks(bare, hook):   false,
+		claude.WithTurnHooks(routed, hook): false,
+		// What comics gave a host before asks were checked.
+		bare + ` --settings '{"hooks":{"UserPromptSubmit":[{"hooks":[{"command":"/bin/mewla agent-event -state-dir /state brain"}]}]}}'`: true,
+		// Settings that keep our hooks out would keep them out again.
+		bare + ` --settings /home/person/claude.json`:      false,
+		bare + ` --settings '{"hooks":{"PreToolUse":[]}}'`: false,
+		routed + ` --settings '{"disableAllHooks":true}'`:  false,
+	} {
+		if got := argsLackHook(args(command)); got != want {
+			t.Errorf("%s: %v", command, got)
+		}
+	}
+	// A process that says nothing, and another agent, are left alone: the
+	// recorded command alone never says that a host lacks the hooks.
+	for _, command := range []string{bare, "codex --remote unix:///x.sock"} {
+		if hostLacksHook(&classifier.Worker{Command: command}) {
+			t.Errorf("%s would be started again", command)
 		}
 	}
 }

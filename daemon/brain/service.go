@@ -5091,7 +5091,7 @@ func (s *Service) withHostTools(command string) string {
 
 // RelaunchHostWhenQuiet ends the Host's Session once no turn of it is running (checked every few seconds, for up
 // to an hour), and the Host comes back in the same conversation (native resume, as after a lost terminal), with
-// what its launch gives now. why goes to the log.
+// what its launch gives now. Another Host that took over meanwhile has that already and stays. why goes to the log.
 func (s *Service) RelaunchHostWhenQuiet(why string) {
 	if s == nil || s.store == nil || s.watcher == nil {
 		return
@@ -5100,27 +5100,32 @@ func (s *Service) RelaunchHostWhenQuiet(why string) {
 	if !s.hostRelaunching.CompareAndSwap(false, true) {
 		return
 	}
+	asked := s.CurrentHostSessionID()
 	go func() {
 		defer s.hostRelaunching.Store(false)
 		for deadline := time.Now().Add(time.Hour); time.Now().Before(deadline); time.Sleep(5 * time.Second) {
 			if turn, err := s.CurrentHostForegroundTurn(); err != nil || turn != nil {
 				continue
 			}
-			id := s.CurrentHostSessionID()
-			if id == "" {
-				return
-			}
-			logger.Info("starting the Host again in its conversation", "why", why)
-			if err := s.watcher.KillSession(id); err != nil {
-				logger.Warn("could not end the Host's Session", applog.Session(id), applog.Err(err))
-				return
-			}
-			if _, err := s.ReconcileHostContinuity(); err != nil {
-				logger.Warn("the Host did not come back", applog.Err(err))
-			}
+			s.relaunchHost(asked, why)
 			return
 		}
 	}()
+}
+
+// relaunchHost ends the Host's Session if it is still the one meant, and brings the Host back.
+func (s *Service) relaunchHost(id, why string) {
+	if id == "" || id != s.CurrentHostSessionID() {
+		return
+	}
+	logger.Info("starting the Host again in its conversation", "why", why)
+	if err := s.watcher.KillSession(id); err != nil {
+		logger.Warn("could not end the Host's Session", applog.Session(id), applog.Err(err))
+		return
+	}
+	if _, err := s.ReconcileHostContinuity(); err != nil {
+		logger.Warn("the Host did not come back", applog.Err(err))
+	}
 }
 
 func (s *Service) hostCommand(executor work.WorkerExecutor) (string, error) {
