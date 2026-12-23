@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -286,12 +287,7 @@ func StartChromeForExtension(chrome chromeInstall, profile string) error {
 	if profile != "" {
 		args = append(args, "--profile-directory="+profile)
 	}
-	cmd := exec.Command(chrome.Executable, args...)
-	if runtime.GOOS == "darwin" {
-		if app := macAppOf(chrome.Executable); app != "" {
-			cmd = exec.Command("/usr/bin/open", append([]string{"-g", "-j", "-a", app, "--args"}, args...)...)
-		}
-	}
+	cmd := chromeCommand(runtime.GOOS, chrome.Executable, []string{"-g", "-j"}, args)
 	if runtime.GOOS == "linux" {
 		cmd.Env = os.Environ()
 	}
@@ -300,6 +296,19 @@ func StartChromeForExtension(chrome chromeInstall, profile string) error {
 	}
 	go func() { _ = cmd.Wait() }()
 	return nil
+}
+
+// chromeCommand starts Chrome with args. On a Mac through /usr/bin/open, with
+// its options how: Chrome copies its own app as it starts, and macOS holds
+// what it does against the app that started it, so a Chrome run by the daemon
+// itself had macOS say "Mewla was prevented from modifying apps on your Mac".
+func chromeCommand(goos, executable string, how, args []string) *exec.Cmd {
+	if goos == "darwin" {
+		if app := macAppOf(executable); app != "" {
+			return exec.Command("/usr/bin/open", slices.Concat(how, []string{"-a", app, "--args"}, args)...)
+		}
+	}
+	return exec.Command(executable, args...)
 }
 
 // macAppOf is the .app bundle holding an executable inside it, or "".

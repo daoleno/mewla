@@ -194,6 +194,13 @@ For another computer, **Allow** on its Permissions asks Mewla there to open
 the list of the permission you pressed it for, never the next one, and what
 the row then says is only about that permission.
 
+**"Mewla was prevented from modifying apps on your Mac."** macOS may say this
+once when an agent starts Google Chrome from its terminal: Chrome copies its
+own app as it starts, and macOS names the app the agent runs in. Nothing is
+wrong and nothing needs allowing: Chrome works, and Mewla's updates don't
+need it. An agent avoids it by starting Chrome with
+`--disable-features=MacAppCodeSignClone`.
+
 Under the row, Mewla says what is left to do until the permission really
 works, in the panel's words: the list to turn Mewla on in, or, when Mewla is
 not in the list or the panel's **Can't find Mewla?** is open, to add Mewla

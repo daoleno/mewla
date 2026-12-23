@@ -5,7 +5,8 @@
       "date": "2026-12-24",
       "highlights": [],
       "fixes": [
-        "A computer that stalls for some seconds no longer loses the commands another one runs on it."
+        "A computer that stalls for some seconds no longer loses the commands another one runs on it.",
+        "Opening Mewla's browser extension on a Mac no longer has macOS say Mewla tried to modify apps."
       ]
     },
     {

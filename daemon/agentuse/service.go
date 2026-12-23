@@ -608,8 +608,9 @@ func (s *Service) Fix(fix string) (Status, error) {
 				args = append([]string{"--profile-directory=" + profile}, args...)
 			}
 		}
-		// Chrome hands the page to the running browser, or starts it.
-		cmd := exec.Command(chrome.Executable, args...)
+		// Chrome hands the page to the running browser, or starts it (on a Mac
+		// that takes a second Chrome, -n: open tells a running one no args).
+		cmd := chromeCommand(runtime.GOOS, chrome.Executable, []string{"-n"}, args)
 		if err := startChromeProcess(cmd); err != nil {
 			return Status{}, fmt.Errorf("open Chrome: %w", err)
 		}
