@@ -6,6 +6,7 @@ import { thisMacSays } from "../../core/mac/thisMac";
 import { stepPaneWidth } from "../../core/web/places";
 import { currentDiagnosis, offlineSince } from "../computer/computers";
 import { HomeCat } from "../home/Cat";
+import { ComputerName } from "../computer/Switcher";
 import { openBrainHost, showRequestCard } from "../home/Home";
 import { Icon } from "../kit/Icon";
 import { newSessionOpen } from "../screens/NewSession";
@@ -46,7 +47,7 @@ const REPLACE: TrayOpeners = {
 /** Which row's page is in the right pane. */
 const selected = computed(() => paneSelection(shown() as readonly { name: string }[]));
 
-/** The pane header (68): the cat (the computer page), the computer's name and its state line. */
+/** The pane header (68): the cat (the computer page), the computer's name (the menu of the others) and its state line. */
 /**
  * The left pane's toggle (a browser, a Mac's full screen: no traffic lights) stands at the pane header's far end, on the
  * top bar's centre line, apart from the computer's cat and name (owner 12-17: in front of the avatar it read as part of
@@ -67,7 +68,7 @@ function PaneHeader() {
         <HomeCat onPress={openCatPage} size={MAC ? 40 : undefined} box={MAC ? 44 : undefined} />
       </View>
       <View class="min-w-0 flex-1">
-        <Text testID="pane-computer" role="header" class={MAC ? "text-sub font-bold line-clamp-1" : "text-title font-bold tracking-title line-clamp-1"}>{current()?.name || "Mewla"}</Text>
+        <ComputerName testID="pane-computer" header name={current()?.name || "Mewla"} class={MAC ? "text-sub font-bold" : "text-title font-bold tracking-title"} />
         <If when={line().words}><View class="flex-row items-center gap-1.5">
             {/* On the Mac, online is the 6 pt `ok` dot (win.css `.lp .who span i`); the other states keep theirs. */}
             <If when={MAC && line().dot === "ok"} else={<StateDotMark dot={line().dot} small={MAC} />}><View testID="state-dot-ok" class="size-1.5 rounded-full bg-ok" /></If>

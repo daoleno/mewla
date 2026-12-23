@@ -12,9 +12,10 @@ export type PaletteAction =
   | { kind: "browse-workspace" }
   | { kind: "switch-executor" }
   | { kind: "shortcuts" }
+  | { kind: "computer"; id: string }
   | { kind: "toggle-pane"; side: "left" | "right" };
 
-export type PaletteSection = "Actions" | "Go to" | "Work" | "Sessions";
+export type PaletteSection = "Actions" | "Computers" | "Go to" | "Work" | "Sessions";
 
 export interface PaletteItem {
   id: string;
@@ -42,18 +43,27 @@ export interface PaletteWork {
   sessionId?: string;
 }
 
-/** Actions first (SPEC §14.3), then places, Work and Sessions of the current computer. */
 /** A pane toggle the window has now (core/shell/panes.ts): whether the pane is hidden, and its key as people read it. */
 export interface PalettePane {
   hidden: boolean;
   shortcut: string;
 }
 
+/** Another computer to switch to (core/computer/quickSwitch.ts), in the lists' own order; its number key as people read it. */
+export interface PaletteComputer {
+  id: string;
+  name: string;
+  detail?: string;
+  shortcut?: string;
+}
+
+/** Actions first (SPEC §14.3), then the other computers, the places, and Work and Sessions of the current computer. */
 export function buildPaletteItems(input: {
   sessions: readonly PaletteSession[];
   work: readonly PaletteWork[];
   /** The desktop window's pane toggles, those it draws now. */
   panes?: { left?: PalettePane; right?: PalettePane };
+  computers?: readonly PaletteComputer[];
 }): PaletteItem[] {
   const items: PaletteItem[] = [
     { id: "action:new-session", section: "Actions", label: "New session", shortcut: "N", action: { kind: "new-session" } },
@@ -66,6 +76,9 @@ export function buildPaletteItems(input: {
   for (const side of ["left", "right"] as const) {
     const pane = input.panes?.[side];
     if (pane) items.push({ id: `action:pane-${side}`, section: "Actions", label: `${pane.hidden ? "Show" : "Hide"} ${side} pane`, shortcut: pane.shortcut, action: { kind: "toggle-pane", side } });
+  }
+  for (const computer of input.computers ?? []) {
+    items.push({ id: `computer:${computer.id}`, section: "Computers", label: computer.name, detail: computer.detail, shortcut: computer.shortcut || undefined, action: { kind: "computer", id: computer.id } });
   }
   for (const key of PLACES) {
     items.push({ id: `go:${key}`, section: "Go to", label: placeLabel(key), shortcut: goShortcutLabel(key), action: { kind: "go", key } });

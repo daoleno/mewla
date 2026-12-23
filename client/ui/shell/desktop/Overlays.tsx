@@ -14,7 +14,7 @@ import {
 import { Icon } from "../../kit/Icon";
 import { browseWorkspace, openBrainHost, startNewChat } from "../../home/Home";
 import { newSessionOpen } from "../../screens/NewSession";
-import { brain, workers } from "../../session";
+import { brain, servers, workers } from "../../session";
 import { workSurface } from "../../work/state";
 import { openPlace } from "../Shell";
 import { isMacApp } from "../../mac/local";
@@ -25,6 +25,9 @@ import { focusComposer, terminalOwnsKeys } from "./keys";
 import { PANE_KEYS, paneKey } from "../../../core/shell/panes";
 import { paneState, togglePane } from "../panes";
 import { leftShown } from "../layout";
+import { canSwitch, lastComputerLabel, numberLabel, quickSwitch, targets } from "../../computer/quickSwitch";
+import { computerTwins } from "../../computer/computers";
+import { serverKey } from "../../../core/computer/reach";
 
 /** The ⌘K palette and the `?` cheat sheet are open. */
 export const paletteOpen = signal(false);
@@ -55,6 +58,7 @@ export function runDesktopCommand(action: PaletteAction | DesktopCommand) {
     case "switch-executor": return openBrainHost();
     case "focus-composer": return focusComposer();
     case "toggle-pane": return togglePane(action.side);
+    case "computer": return quickSwitch(action.id);
     // What the palette opens replaces the page above Brain, as a left-pane row does (SPEC §14.3).
     case "session": return openPage({ name: "session", workerId: action.workerId });
     case "work":
@@ -129,7 +133,11 @@ function Palette() {
     const work = workSurface().slips.map((slip) => ({ workId: slip.workId, title: slip.title, statusLabel: slip.statusLabel, sessionId: slip.sessionId }));
     const state = paneState();
     const pane = (side: "left" | "right", hidden: boolean) => ({ hidden, shortcut: shortcutHint(keymap.label(paneKey(side, isMacApp()))) });
-    return buildPaletteItems({ sessions, work, panes: {
+    const computers = targets().map((row) => {
+      const server = servers().find((s) => s.id === row.id);
+      return { id: row.id, name: row.name, detail: [server ? computerTwins()[serverKey(server)] : "", row.away ? "Offline" : ""].filter(Boolean).join(" · ") || undefined, shortcut: numberLabel(row.number) };
+    });
+    return buildPaletteItems({ sessions, work, computers, panes: {
       left: state.leftToggle ? pane("left", !leftShown()) : undefined,
       right: state.rightToggle ? pane("right", !state.right) : undefined,
     } });
@@ -193,7 +201,7 @@ function Shortcuts() {
         </Button>
       </View>
       <Scroll keyboardShouldPersistTaps="handled" class="max-h-[460px]" contentClass="p-1.5">
-        {desktopShortcutRows(mod(), { left: keymap.label(paneKey("left", isMacApp())), right: keymap.label(paneKey("right", isMacApp())) }).map((row) => (
+        {desktopShortcutRows(mod(), { left: keymap.label(paneKey("left", isMacApp())), right: keymap.label(paneKey("right", isMacApp())) }, canSwitch() ? { last: lastComputerLabel(), number: numberLabel(1) && `${numberLabel(1)}…9` } : undefined).map((row) => (
           <View class="min-h-[34px] flex-row items-center gap-3 px-3">
             <Text class="flex-1 text-sub">{row.label}</Text>
             <Key text={row.keys} />

@@ -56,6 +56,8 @@ import { linkHooks } from "../kit/wait";
 import { openCatPage, openCatSideways } from "../update/hint";
 import { CatPanel } from "./CatPanel";
 import { HomeCat } from "./Cat";
+import { ComputerName, HoldToSwitch } from "../computer/Switcher";
+import { canSwitch } from "../computer/quickSwitch";
 import { createSidePull } from "./SidePull";
 import { MoreAction } from "../shell/HeaderAction";
 import { isMacApp } from "../mac/app";
@@ -372,13 +374,13 @@ function MacColumnHeader() {
         <If when={surface() !== "waking"} else={<Text role="header" class="text-mac-row font-semibold">Brain</Text>}><>
         {/* The cat opens the computer page; "Brain" and the computer's name are a plain title; Brain's menu is ⋯ at the far
             right, and the row's right-click. */}
-        <Button testID="home-cat" accessibilityLabel={`Computer, ${current()?.name ?? ""}`} onPress={() => openPage({ name: "computer" })}
+        <HoldToSwitch testID="home-cat" label={`Computer, ${current()?.name ?? ""}`} onPress={() => openPage({ name: "computer" })}
           class="shrink-0 active:opacity-70">
           <HomeCat size={32} box={32} dot={false} />
-        </Button>
+        </HoldToSwitch>
         <View class="min-w-0 shrink justify-center">
           <Text role="header" class="text-mac-row font-semibold line-clamp-1">Brain</Text>
-          <If when={current()?.name}><Text testID="home-computer" class="text-mac-sub text-muted-foreground line-clamp-1">{current()!.name}</Text></If>
+          <If when={current()?.name}><ComputerName testID="home-computer" name={current()!.name} class="text-mac-sub text-muted-foreground" /></If>
         </View>
         <View class="flex-1" />
         <UpdateButton />
@@ -412,7 +414,7 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
       onContextMenu={macApp ? () => menuOpen.set(true) : undefined}>
       {/* The tray hangs from this row's bottom (HOME_HEADER_HEIGHT). */}
       <View class="flex-row items-center gap-1" style={{ height: macApp ? STRIP.height - 0.5 : mac ? 46 : HOME_HEADER_HEIGHT }}>
-        <If when={wide()} else={<Button testID="home-cat" accessibilityLabel={`Computer, ${current()?.name ?? ""}`}
+        <If when={wide()} else={<HoldToSwitch testID="home-cat" label={`Computer, ${current()?.name ?? ""}`}
             onPress={openCatPage} class="min-h-[48px] min-w-0 shrink flex-row items-center pr-2 active:opacity-70">
             <HomeCat />
             <View class="min-w-0 shrink justify-center">
@@ -422,12 +424,14 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
                   <Icon name="chevron-down" size={14} tone="faint" />
                 </View></If>
             </View>
-          </Button>}><If when={macApp} else={<View class="min-w-0 shrink-0 justify-center pr-1">
+          </HoldToSwitch>}><If when={macApp} else={<View class="min-w-0 shrink-0 justify-center pr-1">
             <Text role="header" class={mac ? head.title : "text-title font-bold tracking-title"}>Brain</Text>
           </View>}>
             {/* Mewla for Mac (owner 12-17): "Brain" is a plain title; Brain's menu is ⋯ at the far right, and the row's right-click. */}
             <View class="min-w-0 shrink-0 justify-center"><Text role="header" class={head.title}>Brain</Text></View>
           </If></If>
+        {/* The left pane hidden, its name's menu stands here (client/DESIGN.md "Moving between computers"). */}
+        <If when={wide() && !leftShown() && canSwitch()}><View class="min-w-0 shrink justify-center pl-1"><ComputerName testID="home-computer" name={current()?.name ?? ""} class={mac ? "text-mac-sub text-muted-foreground" : "text-sub text-muted-foreground"} /></View></If>
         <If when={!wide()}><View class="min-w-0 shrink"><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} /></View></If>
         <View class="flex-1" />
         {/* The left pane hidden: the Update button it holds waits here (a test copy's mark stays after the left toggle, DevMark). */}

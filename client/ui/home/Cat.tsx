@@ -1,5 +1,4 @@
 import { computed, effect, keyboardFrame, signal, untracked, View } from "nsh";
-import { Button } from "nsh/base";
 import { brainSurface } from "../../core/brain";
 import { catState, deliveredSince } from "../../core/pets/cat";
 import { workOfSnapshot } from "../../core/work/brainWork";
@@ -10,6 +9,7 @@ import { homeShown } from "../shell/nav";
 import { tray } from "../tray/state";
 import { catNeedsYou } from "../computer/ComputerPage";
 import { catUpdateHint } from "../update/hint";
+import { HoldToSwitch } from "../computer/Switcher";
 
 /** The cat is the computer (SPEC §1.3, §5), from the same model as the state control: the header cat, the Mac's menu bar cat. */
 export const catNow = computed(() => {
@@ -42,7 +42,8 @@ effect(() => {
 });
 
 /**
- * The header's cat: 40 pt in a 48 pt round target that opens the computer page, a red dot when
+ * The header's cat: 40 pt in a 48 pt round target that opens the computer page (held on a phone, the list of computers to
+ * switch to: ui/computer/Switcher.tsx), a red dot when
  * something behind it needs you, else, on a phone, a smaller ink dot while this app's update waits unseen (its tap
  * then opens Settings, the update first: update/hint). A change of state plays its clip once, then the still holds; it
  * holds still while the person scrolls or types and while a page is pushed over home. The bleed
@@ -58,7 +59,7 @@ export function HomeCat(props: { onPress?: () => void; /** The still's size (40)
     </>
   );
   // Without onPress it is part of a larger target (the home header's left block), not a button of its own.
-  return <If when={props.onPress} else={<View testID="home-cat-mark" class="items-center justify-center" style={{ overflow: "visible", width: box, height: box }}>{mark()}</View>}>{(onPressValue) => <Button testID="home-cat" accessibilityLabel="Computer" onPress={onPressValue()} class="items-center justify-center rounded-full active:bg-accent" style={{ overflow: "visible", width: box, height: box }}>
+  return <If when={props.onPress} else={<View testID="home-cat-mark" class="items-center justify-center" style={{ overflow: "visible", width: box, height: box }}>{mark()}</View>}>{(onPressValue) => <HoldToSwitch testID="home-cat" label="Computer" onPress={() => onPressValue()()} class="items-center justify-center rounded-full active:bg-accent" style={{ overflow: "visible", width: box, height: box }}>
       {mark()}
-    </Button>}</If>;
+    </HoldToSwitch>}</If>;
 }

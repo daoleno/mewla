@@ -11,6 +11,9 @@ import { openSettings } from "./settingsPlace";
 import { openPairPhone } from "./PairPhone";
 import { offerShortcutOnce } from "./QuickChatShortcut";
 import { detachPerch, openPerch } from "./Perch";
+import { canSwitch, computerByNumber, numbered, numberKey, walkComputers } from "../computer/quickSwitch";
+import { LAST_COMPUTER_KEY } from "../../core/computer/quickSwitch";
+import { current } from "../session";
 
 const go = (key: PlaceKey) => () => runDesktopCommand({ kind: "go", key });
 
@@ -91,6 +94,12 @@ export function startMacMenus(perchShortcut: () => string | null): void {
           { label: "Quick Chat", shortcut: perchShortcut() ?? undefined, onSelect: () => openPerch() },
           { label: "Detach Quick Chat", onSelect: detachPerch },
           { type: "separator" },
+          // The computers, by their number keys; the menu's shortcuts work over a terminal and Screen too.
+          ...(canSwitch() ? [
+            { label: "Last Computer", shortcut: LAST_COMPUTER_KEY, onSelect: () => walkComputers(1) },
+            ...numbered().map(({ server, number }) => ({ label: server.name || server.url, shortcut: numberKey(number) ?? undefined, checked: server.id === current()?.id, onSelect: () => computerByNumber(number) })),
+            { type: "separator" as const },
+          ] : []),
           { role: "minimize" },
           { role: "zoom" },
         ],

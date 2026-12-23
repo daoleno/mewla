@@ -196,7 +196,7 @@ export function Composer(props: {
     typed = next;
     setTimeout(() => input?.setSelection(next.length), 0);
   });
-  cleanup(registerComposer({ focus: () => input?.focus(), active: () => (props.active ? props.active() : true) }));
+  cleanup(registerComposer({ focus: () => input?.focus(), active: () => (props.active ? props.active() : true), focused: () => focused() }));
   // ↑ is the caret's key: bound only while the field has the focus and is empty, so it moves the caret
   // otherwise. Everywhere a key arrives: the desktops, the web, a phone's hardware keyboard.
   effect(() => {

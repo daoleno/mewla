@@ -20,6 +20,7 @@ import { joinRail, type RailAction } from "./railPages";
 import { density, headerSize } from "../kit/density";
 import { macLightsRow } from "../mac/local";
 import { UpdateButton } from "../update/UpdateButton";
+import { HoldToSwitch } from "../computer/Switcher";
 import { lightsLead } from "../../core/mac/frame";
 import { afterLights, STRIP, stripCorner } from "../../core/mac/strip";
 
@@ -347,15 +348,16 @@ function PageCapsule(props: { title: () => string; controls: () => boolean; righ
   );
 }
 
-/** A capsule's Back (`shell/Capsule.tsx`), 44 pt, with the connection mark while it shows (SPEC §1.3). */
+/** A capsule's Back (`shell/Capsule.tsx`), 44 pt, with the connection mark while it shows (SPEC §1.3). Held, the computers
+ * to switch to, as the cat that stands here on Brain. */
 export function CapsuleBack(props: { testID?: string }) {
   const stack = PageStack();
   const mark = () => (stack.canGoBack() ? backMark(tray().state.kind) : null);
   return (
-    <Button testID={props.testID ?? "page-back"} accessibilityLabel={mark()?.label ?? "Back"} onPress={stack.back} class="size-11 items-center justify-center rounded-full active:bg-accent">
+    <HoldToSwitch testID={props.testID ?? "page-back"} label={mark()?.label ?? "Back"} onPress={stack.back} class="size-11 items-center justify-center rounded-full active:bg-accent">
       <Icon name="chevron-left" size={22} tone="ink" />
       <If when={mark()}>{(m) => <MarkDot tone={m().tone} />}</If>
-    </Button>
+    </HoldToSwitch>
   );
 }
 

@@ -15,6 +15,8 @@ interface ComposerHandle {
   focus(): void;
   /** On screen now: the page is shown and its chat is. */
   active(): boolean;
+  /** Its field has the keyboard. */
+  focused(): boolean;
 }
 
 const composers = new Set<ComposerHandle>();
@@ -30,4 +32,9 @@ export function focusComposer(): void {
   for (const composer of composers) {
     if (composer.active()) return composer.focus();
   }
+}
+
+/** The message box on screen has the keyboard. */
+export function composerFocused(): boolean {
+  return [...composers].some((composer) => composer.active() && composer.focused());
 }

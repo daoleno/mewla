@@ -39,3 +39,9 @@ describe("command palette", () => {
   });
 
 });
+
+test("the other computers are rows of their own: the start of a name finds one first, before a Session that mentions it", () => {
+  const items = buildPaletteItems({ computers: [{ id: "s2", name: "Wendy", shortcut: "⌥⌘2" }], work: [], sessions: [{ id: "w1", name: "fix wendy's disk" }] });
+  expect(filterPaletteItems(items, "wen")[0]).toMatchObject({ label: "Wendy", section: "Computers", action: { kind: "computer", id: "s2" } });
+  expect(buildPaletteItems({ work: [], sessions: [] }).some((item) => item.section === "Computers")).toBe(false);
+});

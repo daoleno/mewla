@@ -25,6 +25,7 @@ import { MorePageView } from "../more/Pages";
 import { Home, openBrainHost } from "../home/Home";
 import { ComputerPage } from "../computer/ComputerPage";
 import { ComputerDetail } from "../computer/ComputerDetail";
+import { SwitcherHost } from "../computer/Switcher";
 import { proxiesRemote } from "../computer/computers";
 import { calendarRoute } from "../calendar/routes";
 import { WorkDetail } from "../work/WorkPage";
@@ -410,6 +411,7 @@ export function Shell() {
       <Overlays bottomInset={belowSections} />
       <DesktopOverlays />
       <MenuHost />
+      <SwitcherHost />
     </View>
   );
 }
