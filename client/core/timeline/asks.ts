@@ -50,6 +50,8 @@ export function asksOfSnapshot(snapshot: object | null | undefined): BrainAsk[] 
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([^`]*)$/;
 const ANSWER = /^\s*([-+*•])\s+(.+)$/;
+/** Codex at times closes a block that ends its reply with two backticks: no part of the ask (daemon/asks strayFence). */
+const STRAY_FENCE = /^`{1,2}$/;
 const MAX_CHOICES = 4;
 
 type Run = { ask: false; lines: string[] } | { ask: true; info: string; lines: string[] };
@@ -95,7 +97,7 @@ export function parseAsk(info: string, source: string): AskBlock {
   const words = info.trim().split(/\s+/).slice(1).filter((word) => !/^work=/i.test(word));
   const settled = words.some((word) => word.toLowerCase() === "settled");
   const id = words.find((word) => word.toLowerCase() !== "settled" && word.toLowerCase() !== "todo");
-  const lines = source.split("\n").map((line) => line.trim()).filter(Boolean);
+  const lines = source.split("\n").map((line) => line.trim()).filter((line) => line && !STRAY_FENCE.test(line));
   if (settled) return { ...(id ? { id } : {}), settled, answer: lines.join(" "), question: "", choices: [], todo: false };
   const question: string[] = [];
   const choices: string[] = [];

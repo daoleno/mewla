@@ -66,7 +66,10 @@ var (
 	answerLine  = regexp.MustCompile(`^\s*([-+*•])\s+(.+)$`)
 	nothingLine = regexp.MustCompile(`(?i)^\s*<!--\s*needs nothing\s*-->\s*$`)
 	nothingTail = regexp.MustCompile(`(?i)[ \t]*<!--\s*needs nothing\s*-->\s*$`)
-	idWord      = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z:_.-]*$`)
+	// Codex closes a block that ends its reply with two backticks about one
+	// time in seven: that line is no part of the ask.
+	strayFence = regexp.MustCompile("^\\s*`{1,2}\\s*$")
+	idWord     = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z:_.-]*$`)
 )
 
 // segment is a run of a reply's lines: one ask block, or everything between.
@@ -157,6 +160,9 @@ func parse(info string, lines []string) Block {
 	}
 	var said []string
 	for _, line := range lines {
+		if strayFence.MatchString(line) {
+			continue
+		}
 		if answer := answerLine.FindStringSubmatch(line); answer != nil && !block.Settled && len(said) > 0 {
 			choice := strings.Join(strings.Fields(answer[2]), " ")
 			if slices.Contains(block.Choices, choice) || len(block.Choices) == maxChoices {

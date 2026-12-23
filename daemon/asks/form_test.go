@@ -32,6 +32,18 @@ func TestBlocks(t *testing.T) {
 	}
 }
 
+func TestABlockClosedWithTwoBackticksIsWhole(t *testing.T) {
+	for text, want := range map[string]Block{
+		"```mewla-ask\nPost it?\n+ Post it\n``":  {Question: "Post it?", Choices: []string{"Post it"}, Recommended: "Post it"},
+		"```mewla-ask\nSign in to the store\n``": {Question: "Sign in to the store", Todo: true},
+		"```mewla-ask a7 settled\nPost it\n``":   {ID: "a7", Settled: true, Answer: "Post it"},
+	} {
+		if got := Blocks(text); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+			t.Errorf("%q: %+v", text, got)
+		}
+	}
+}
+
 func TestStated(t *testing.T) {
 	for text, want := range map[string]bool{
 		"":                                      true,

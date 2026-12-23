@@ -12,6 +12,11 @@ describe("what Brain asks in a reply", () => {
     expect(parseAsk("mewla-ask a7 settled", "Post it")).toMatchObject({ id: "a7", settled: true, answer: "Post it" });
   });
 
+  test("a block closed with two backticks is whole", () => {
+    expect(parseAsk("mewla-ask", "Sign in to the store\n``")).toMatchObject({ question: "Sign in to the store", todo: true });
+    expect(parseAsk("mewla-ask a7 settled", "Post it\n``").answer).toBe("Post it");
+  });
+
   test("a block drawn from the reply is found by its text, while it is still being written too", () => {
     expect(askOrdinal(TWO, "Sign in to the test account\n")).toBe(1);
     expect(askOrdinal("```mewla-ask\nPost the clip\n+ Po", "Post the clip")).toBe(0);
