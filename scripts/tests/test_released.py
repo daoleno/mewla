@@ -114,6 +114,9 @@ class AppStoreLineTests(unittest.TestCase):
         current = self.STATUS["current"]
         self.assertTrue(self.line("v0.5.4", current={**current, "state": "METADATA_REJECTED"}).startswith("held: "))
         self.assertTrue(self.line("v0.5.4", current={**current, "state": "PREPARE_FOR_SUBMISSION"}).startswith("waiting"))
+        held = self.line("v0.5.4", current={**current, "state": "PREPARE_FOR_SUBMISSION"}, action="held",
+                         reason="not sent: a legal answer")
+        self.assertIn("not sent: a legal answer", held)
 
     def test_no_record_is_said_not_failed(self):
         self.assertIn("no record yet", released.app_store_line("v0.5.3", None))

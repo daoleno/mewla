@@ -132,6 +132,8 @@ def app_store_line(tag: str, status: dict | None) -> str:
         if state not in ("PREPARE_FOR_SUBMISSION", "READY_FOR_REVIEW"):
             return f"in review: {state} ({named(current)}; as of {stamp})"
     behind = f"behind {current['release']}, {current['state']}" if current and not covers(current) else "not sent yet"
+    if status.get("action") == "held":
+        behind = status.get("reason", behind)
     return f"waiting for its turn ({behind}; as of {stamp})"
 
 

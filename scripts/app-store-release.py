@@ -19,7 +19,8 @@ ios-testflight-review.yml runs it (App Store Connect's webhook dispatches that w
 --output as the run's app-store-status artifact, which scripts/released.py reads. --watch prints the
 stable lines Brain's Trigger compares: what is on sale, and what needs a person. --dry-run and
 --watch only read. --resubmit, after the cause of a rejection is fixed, puts the newest release into
-the rejected version and sends it back.
+the rejected version and sends it back. --hold (the repository variable MEWLA_APP_STORE_HOLD) makes
+and fills the version but does not send it, for as long as something needs the account holder first.
 """
 
 from __future__ import annotations
@@ -77,6 +78,7 @@ FALLBACK_NOTES = "Bug fixes and improvements."
 # The workflow and step that run this: a failed one is something a person has to see.
 REVIEW_WORKFLOW = "ios-testflight-review.yml"
 APP_STORE_STEP = "Send the newest stable release to the App Store"
+HOLD_VARIABLE = "MEWLA_APP_STORE_HOLD"
 STORE_URL = "https://appstoreconnect.apple.com/apps/{app}/distribution/reviewsubmissions"
 
 
@@ -315,9 +317,9 @@ def send(client: Any, app_id: str, version_id: str) -> str:
 
 
 def submit(client: Any, app_id: str, decided: dict[str, Any], notes: str,
-           sleep: Callable[[float], None] = time.sleep) -> dict[str, Any]:
-    """Make the build the next App Store version and send it to review. Safe to run again after a failure:
-    a draft version and an unsent submission are reused."""
+           sleep: Callable[[float], None] = time.sleep, held: bool = False) -> str:
+    """Make the build the next App Store version and send it to review (unless held). Safe to run again
+    after a failure: a draft version and an unsent submission are reused. Returns the version's id."""
     build, current, on_sale = decided["build"], decided["current"], decided["on_sale"]
     attributes = {"versionString": build["train"], "releaseType": "AFTER_APPROVAL"}
     if current is None:
@@ -345,7 +347,9 @@ def submit(client: Any, app_id: str, decided: dict[str, Any], notes: str,
         if attempt == 3:
             raise RuntimeError(f"version {build['train']} is not sent: it lacks {', '.join(missing)}")
         sleep(15)
-    return {"version_id": version_id, "submission_id": send(client, app_id, version_id)}
+    if not held:
+        send(client, app_id, version_id)
+    return version_id
 
 
 # --- GitHub ------------------------------------------------------------------------------------
@@ -354,6 +358,12 @@ def submit(client: Any, app_id: str, decided: dict[str, Any], notes: str,
 def gh_api(path: str) -> Any:
     out = subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True, timeout=60).stdout
     return json.loads(out)
+
+
+def repo_variable(repo: str, name: str, api: Callable[[str], Any] = gh_api) -> str:
+    """A repository variable's value; "" when it is not set."""
+    rows = api(f"repos/{repo}/actions/variables?per_page=100").get("variables", [])
+    return next((v.get("value", "") for v in rows if v.get("name") == name), "")
 
 
 def published_releases(repo: str, api: Callable[[str], Any] = gh_api) -> set[str]:
@@ -414,8 +424,10 @@ def markdown(decided: dict[str, Any], dry_run: bool, notes: str | None) -> str:
     if decided["action"] in ("submit", "send"):
         verb = ("would submit" if dry_run else "submitted") if decided["action"] == "submit" else (
             "would send" if dry_run else "sent")
+        if decided.get("hold"):
+            verb = "would prepare and not send" if dry_run else "prepared, not sent"
         lines.append(f"- {verb.capitalize()}: {named(decided['build'] if decided['action'] == 'submit' else current)} "
-                     f"({decided['reason']})")
+                     f"({'held by MEWLA_APP_STORE_HOLD: ' + decided['hold'] if decided.get('hold') else decided['reason']})")
     else:
         lines.append(f"- {decided['action'].capitalize()}: {decided['reason']}")
     if notes:
@@ -446,6 +458,8 @@ def watch_lines(client: Any, app_id: str, decided: dict[str, Any], submissions: 
         lines.append(f"AppStore HELD {current['state'] if current else SUBMISSION_REJECTED} {named(current)}"
                      + (f"; submission {rejected['id']} {rejected['state']}, items {','.join(items) or '-'}" if rejected else "")
                      + f"; Apple's reason is not in its API: read it under App Review at {STORE_URL.format(app=app_id)}")
+    if decided.get("hold"):
+        lines.append(f"AppStore nothing is sent while MEWLA_APP_STORE_HOLD is set: {decided['hold']}")
     if send_failed:
         lines.append(f"AppStore the last submission attempt failed: see the newest {REVIEW_WORKFLOW} run")
     return lines
@@ -453,30 +467,34 @@ def watch_lines(client: Any, app_id: str, decided: dict[str, Any], submissions: 
 
 def run(client: Any, app_id: str, releases: set[str], uploading: bool, notes_dir: pathlib.Path,
         dry_run: bool = False, resubmit: bool = False,
-        sleep: Callable[[float], None] = time.sleep) -> tuple[dict[str, Any], str | None, list[dict[str, Any]]]:
+        sleep: Callable[[float], None] = time.sleep, hold: str = "") -> tuple[dict[str, Any], str | None, list[dict[str, Any]]]:
     reader = queue.ReadOnly(client) if dry_run else client
     check_app(reader, app_id)
     submissions = review_submissions(reader, app_id)
     decided = plan(store_versions(reader, app_id), app_builds(reader, app_id), releases,
                    [s["state"] for s in submissions], uploading, resubmit)
     notes = None
+    decided["hold"] = hold.strip()
     if decided["action"] == "submit":
         notes = whats_new(notes_dir, release_of((decided["on_sale"] or {}).get("build_number")),
                           release_of(decided["build"]["build_number"]))
     if not dry_run:
         if decided["action"] == "submit":
-            submit(client, app_id, decided, notes, sleep)
-        elif decided["action"] == "send":
+            submit(client, app_id, decided, notes, sleep, held=bool(decided["hold"]))
+        elif decided["action"] == "send" and not decided["hold"]:
             send(client, app_id, decided["current"]["id"])
     return decided, notes, submissions
 
 
-def after_sending(client: Any, app_id: str, decided: dict[str, Any]) -> dict[str, Any]:
-    """The plan as it reads once the version was sent: it is the one in review now."""
+def afterwards(decided: dict[str, Any]) -> dict[str, Any]:
+    """The plan as it reads once it was carried out: the version is in review now, or ready and held."""
     build = decided["build"] if decided["action"] == "submit" else None
     current = {"version": build["train"] if build else decided["current"]["version"],
                "build_number": build["build_number"] if build else decided["current"]["build_number"],
                "state": "WAITING_FOR_REVIEW"}
+    if decided.get("hold"):
+        current["state"] = DRAFT if build else UNSENT
+        return {**decided, "current": current, "action": "held", "reason": f"not sent: {decided['hold']}", "waiting": None}
     return {**decided, "current": current, "action": "wait", "reason": "sent to review", "waiting": None}
 
 
@@ -491,6 +509,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--resubmit", action="store_true", help="send the newest release after a rejection was dealt with")
     parser.add_argument("--watch", action="store_true", help="print Brain's Trigger lines (reads only)")
+    parser.add_argument("--hold", default="", help="why nothing may be sent yet; the version is prepared only")
     parser.add_argument("--summary", type=pathlib.Path)
     parser.add_argument("--output", type=pathlib.Path)
     args = parser.parse_args(argv)
@@ -498,8 +517,9 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("error: --app-id must be numeric")
     client = asc_upload.AppStoreConnectClient(args.key_id, args.key_path, issuer_id=args.issuer_id)
     releases = published_releases(args.repo)
+    hold = args.hold or (repo_variable(args.repo, HOLD_VARIABLE) if args.watch else "")
     decided, notes, submissions = run(client, args.app_id, releases, upload_in_flight(args.repo), args.notes_dir,
-                                      dry_run=args.dry_run or args.watch, resubmit=args.resubmit)
+                                      dry_run=args.dry_run or args.watch, resubmit=args.resubmit, hold=hold)
     if args.watch:
         print("\n".join(watch_lines(client, args.app_id, decided, submissions, last_send_failed(args.repo))))
         return 0
@@ -510,7 +530,7 @@ def main(argv: list[str] | None = None) -> int:
             summary.write(text)
     if args.output:
         sent = not args.dry_run and decided["action"] in ("submit", "send")
-        record = status_of(after_sending(client, args.app_id, decided) if sent else decided)
+        record = status_of(afterwards(decided) if sent else decided)
         args.output.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return 0
 

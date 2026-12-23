@@ -213,6 +213,15 @@ class Submit(unittest.TestCase):
         self.assertEqual("submit", decided["action"])
         self.assertEqual([], client.writes())
 
+    def test_a_held_version_is_prepared_and_not_sent(self):
+        client = FakeClient([ON_SALE])
+        decided, _, _ = go(client, hold="App Privacy needs the account holder")
+        self.assertEqual([("POST", "/appStoreVersions"), ("PATCH", "/appStoreVersions/new/relationships/build"),
+                          ("PATCH", "/appStoreVersionLocalizations/l1")], client.writes())
+        record = store.status_of(store.afterwards(decided))
+        self.assertEqual(("held", "PREPARE_FOR_SUBMISSION"), (record["action"], record["current"]["state"]))
+        self.assertIn("account holder", "\n".join(store.watch_lines(client, APP, decided, [], False)))
+
     def test_an_incomplete_listing_is_not_sent(self):
         for client in (FakeClient([ON_SALE], copies=False), FakeClient([ON_SALE], attachment=False)):
             with self.assertRaisesRegex(RuntimeError, "is not sent"):
@@ -252,6 +261,11 @@ class GitHub(unittest.TestCase):
         self.assertFalse(store.upload_in_flight("o/r", self.api(production, "completed", "completed")))
         self.assertFalse(store.upload_in_flight("o/r", self.api("iOS signed release v0.5.4 preview testflight",
                                                                 "completed", "in_progress")))
+
+    def test_the_hold_variable(self):
+        rows = {"variables": [{"name": store.HOLD_VARIABLE, "value": "why"}]}
+        self.assertEqual("why", store.repo_variable("o/r", store.HOLD_VARIABLE, lambda _: rows))
+        self.assertEqual("", store.repo_variable("o/r", store.HOLD_VARIABLE, lambda _: {"variables": []}))
 
     def test_published_stable_releases_only(self):
         rows = [{"tag_name": "v0.5.3", "draft": False, "prerelease": False},

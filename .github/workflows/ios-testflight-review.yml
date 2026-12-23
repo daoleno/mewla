@@ -159,6 +159,8 @@ jobs:
           ASC_KEY_PATH: ${{ runner.temp }}/mewla-asc-individual-key.p8
           DRY_RUN: ${{ inputs.dry_run }}
           GH_TOKEN: ${{ github.token }}
+          # Set it (gh variable set) to have the version prepared and not sent, and say why in it.
+          HOLD: ${{ vars.MEWLA_APP_STORE_HOLD }}
         run: |
           set -euo pipefail
           EXTRA_ARGS=()
@@ -170,6 +172,7 @@ jobs:
             --issuer-id "$MEWLA_ASC_ISSUER_ID" \
             --repo "$GITHUB_REPOSITORY" \
             --output "$RUNNER_TEMP/app-store-status.json" \
+            --hold "$HOLD" \
             --summary "$GITHUB_STEP_SUMMARY" \
             "${EXTRA_ARGS[@]}"
 
