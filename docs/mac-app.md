@@ -28,7 +28,8 @@ shows the code.
 offers **Allow trusted LAN**. Choose it only on a network you trust: it serves
 plain HTTP on the Mac's network until **Settings → Connections → Turn off LAN**,
 across restarts. **Settings → Connections** names the address behind each;
-**Anywhere** is **Off** while none reaches a phone outside this Wi‑Fi. Other ways: [Connect and pair](connect-and-pair.md).
+**Anywhere** is **Off** while none reaches a phone outside this Wi‑Fi, and **This
+Wi‑Fi** is **Off** while LAN access is. Other ways: [Connect and pair](connect-and-pair.md).
 
 ## The window's sides
 

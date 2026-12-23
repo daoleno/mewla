@@ -287,6 +287,16 @@ export function anywhereAddress(pairing: { phone_address?: string; phone_relay?:
 }
 
 /**
+ * What Settings › Connections says as This Wi‑Fi while it has no address: Off when the person's LAN access is off (as
+ * Pair a phone, which then asks for it), Not on Wi‑Fi when it is on and the Mac has no local network, and nothing
+ * before the daemon has answered.
+ */
+export function noWifiWords(pairing: { mac_lan?: boolean } | null): string {
+  if (!pairing) return "";
+  return pairing.mac_lan === false ? "Off" : "Not on Wi‑Fi";
+}
+
+/**
  * What This Mac's Computers group says of how another computer works with it (DESIGN mewla-permissions-settings-1214
  * 2.6, owner 12-17): only what asks something of the person, that it paired in and waits for their yes (its switch is
  * in Settings › Permissions), and a Session's pairing, which Session and when. Which way they work together is the

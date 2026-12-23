@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { StoredServer } from "../storedServerContract";
-import { renamedTo, thisMacComputerWords, anywhereAddress, anywhereState, ownEntryPlan, phonesAndBrowsers, removedDevices, seenWords, NOT_RUNNING, thisMacSays } from "./thisMac";
+import { renamedTo, thisMacComputerWords, anywhereAddress, anywhereState, noWifiWords, ownEntryPlan, phonesAndBrowsers, removedDevices, seenWords, NOT_RUNNING, thisMacSays } from "./thisMac";
 
 const now = new Date(2026, 10, 20, 14, 5);
 const at = (d: number, h: number, m = 0) => new Date(2026, 10, d, h, m).toISOString();
@@ -206,6 +206,14 @@ describe("Connections' Anywhere", () => {
     expect(anywhereAddress({ phone_address: "http://100.64.0.9:9876", wifi_address })).toBe("http://100.64.0.9:9876");
     expect(anywhereAddress({ phone_address: "https://mac.example.com" })).toBe("https://mac.example.com");
   });
+});
+
+// Clean Mac 12-23: "Not on Wi‑Fi" right after Turn off LAN, on a Mac still on its network.
+test("This Wi‑Fi with no address: LAN access off is Off, no local network is Not on Wi‑Fi", () => {
+  expect(noWifiWords({ mac_lan: false })).toBe("Off");
+  expect(noWifiWords({ mac_lan: true })).toBe("Not on Wi‑Fi");
+  expect(noWifiWords({})).toBe("Not on Wi‑Fi");
+  expect(noWifiWords(null)).toBe("");
 });
 
 describe("a device's page", () => {

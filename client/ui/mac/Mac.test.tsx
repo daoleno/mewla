@@ -307,6 +307,14 @@ describe("Mewla for Mac", () => {
     }
   }, 40_000);
 
+  test("Settings › Connections: This Wi‑Fi is Off while LAN access is off, Not on Wi‑Fi with no local network", async () => {
+    const noWifi = { ...pairing, wifi_address: undefined, wifi_link: undefined, wifi_qr: undefined };
+    for (const [mac_lan, words] of [[false, "Off"], [true, "Not on Wi‑Fi"]] as const) {
+      const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: macHost({ settings: "general" }, {}, { "app.pairing": () => ({ ...noWifi, mac_lan }) }) });
+      await app.waitFor(`id:mac-settings-wifi >> text:${words}`, { timeout: 15_000 });
+    }
+  }, 40_000);
+
   // Clean Mac walk 12-23: the phone paired, "New device paired" came over the dialog, and one Escape left the dialog.
   test("a phone that pairs takes Pair a phone's place: one Escape and nothing is open", async () => {
     let devices: unknown[] = [];
