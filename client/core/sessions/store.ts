@@ -19,7 +19,8 @@ const connectionOf = (state: ConnectionState): WorkerConnectionState =>
  * sends the full list on every connect, then numbered changes. A lost change
  * (a gap in `seq`, or a heartbeat ahead) asks for the list again once. The
  * rows outlive a disconnect (the list says it is offline, not empty) and end
- * with the computer: `stop()` on a switch.
+ * with the computer: `stop()` on a switch. Coming back to a computer starts from the rows it had (`rested`), as a
+ * reconnect does, until its list is in.
  */
 export class WorkerSessions {
   private state: WorkerSessionsState = initialWorkerState;
@@ -32,7 +33,9 @@ export class WorkerSessions {
     private readonly transport: Transport,
     private readonly server: StoredServer,
     private readonly changed: (sessions: WorkerSessions) => void,
+    rested?: WorkerSessionsState,
   ) {
+    if (rested) this.state = rested;
     const identity = (this.identity = { serverId: server.id, serverName: server.name, serverUrl: server.url });
     const onFrame = (frame: Frame) => {
       const verdict = this.feed.accept(frame);
@@ -59,6 +62,11 @@ export class WorkerSessions {
       transport.onState((state) => this.apply({ type: "SET_SERVER_CONNECTION_STATE", serverId: server.id, connectionState: connectionOf(state) })),
     );
     this.apply({ type: "SET_SERVER_CONNECTION_STATE", serverId: server.id, connectionState: connectionOf(transport.state) });
+  }
+
+  /** What it holds, for the next store of the same computer (`rested`). */
+  get rested(): WorkerSessionsState {
+    return this.state;
   }
 
   /** The computer's Sessions in the list's order (Brain's hidden host is never among them). */

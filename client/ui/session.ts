@@ -10,7 +10,7 @@ import { getCurrentServerId, getServers, markOnboarded, saveServer, SERVER_SCOPE
 import { learnDirectAddresses, withDirectAddresses } from "../core/link/directAddresses";
 import { provenLinkRouteChange } from "../core/link/routeUpgrade";
 import { WorkerSessions } from "../core/sessions/store";
-import type { Worker } from "../core/sessions/workers";
+import type { Worker, WorkerSessionsState } from "../core/sessions/workers";
 import { setFrameBatcher, Transport, type ConnectionState } from "../core/transport";
 import { subscribeTransportPath, transportPathInfo, type TransportPathInfo } from "../core/link/pinnedTransport";
 import { LinkWatch } from "../core/motion/wait";
@@ -19,7 +19,8 @@ import { forcedLink, linkHooks, linkState } from "./kit/wait";
 /**
  * Everything that belongs to the current computer. There is exactly one; switching
  * computers closes this one's transport and Brain chat and starts fresh, so nothing of
- * the previous computer's state survives into the next.
+ * the previous computer's state survives into the next. What a computer last showed is kept
+ * under its own id (`rested`) and shown when it is the current one again.
  */
 export const servers = signal<StoredServer[]>([]);
 // The frames that came in together reach the screens together: what reads them reruns once a turn,
@@ -101,6 +102,34 @@ export function currentTransport(): Transport | null {
   return transport;
 }
 
+/**
+ * What each computer last showed, while the app runs: its Brain and its Sessions. Back on it they are there at once,
+ * as after a drop, until its own news replaces them; the connection itself is made anew (kept open, a busy computer
+ * sends about 1 MB a minute that nobody looks at: core/transport.ts AWAY_HOLD_BYTES).
+ */
+interface Rested {
+  brain: BrainSnapshot | null;
+  chat: { key: string; conversation: CodexConversation } | null;
+  sessions?: WorkerSessionsState;
+}
+const rested = new Map<string, Rested>();
+
+function restComputer(id: string): void {
+  const open = brainChat();
+  const conversation = brainThread().conversation;
+  rested.set(id, {
+    brain: brain(),
+    // The live thread's: a past one a link opened is not what the computer shows next time.
+    chat: open && conversation && !routedBrainThread() ? { key: open.cacheKey, conversation } : null,
+    sessions: workerSessions?.rested,
+  });
+}
+
+/** A computer removed (or paired anew as another) leaves nothing behind. */
+export function forgetRested(id: string): void {
+  rested.delete(id);
+}
+
 type TransportUser = (transport: Transport, server: StoredServer) => (() => void) | void;
 const transportUsers = new Set<TransportUser>();
 let transportCleanups: Array<() => void> = [];
@@ -142,8 +171,10 @@ onTransport((owner, server) => {
     workers.set(next.workers);
     workersHydrated.set(next.hydrated);
     canCreateSession.set(next.canCreate);
-  });
+  }, rested.get(server.id)?.sessions);
   workerSessions = store;
+  workers.set(store.workers);
+  workersHydrated.set(store.hydrated);
   return () => {
     store.stop();
     if (workerSessions === store) workerSessions = null;
@@ -172,7 +203,10 @@ export const switches = signal(0);
 export function switchTo(server: StoredServer | null): void {
   switches.set(untracked(switches) + 1);
   const previous = current();
-  if (previous) outbox.onDisconnected(previous.id);
+  if (previous) {
+    outbox.onDisconnected(previous.id);
+    restComputer(previous.id);
+  }
   stops.splice(0).forEach((stop) => stop());
   transportCleanups.splice(0).forEach((cleanup) => cleanup());
   stopWakePoll();
@@ -215,7 +249,11 @@ export function switchTo(server: StoredServer | null): void {
     const cleanup = use(next, server);
     if (cleanup) transportCleanups.push(cleanup);
   }
-  void reopenLastBrainChat(server, next);
+  const last = rested.get(server.id);
+  if (last?.brain) {
+    if (last.chat) seedInterfaceConversation(last.chat.key, last.chat.conversation);
+    applyBrainSnapshot(server, next, last.brain);
+  } else void reopenLastBrainChat(server, next);
   stops = [
     next.onState((state) => {
       connection.set(state);

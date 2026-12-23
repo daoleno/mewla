@@ -8,7 +8,7 @@ import { failureText } from "../../../core/more/daemon";
 import { diagnoseConnectionIssue, type ConnectionIssue } from "../../../core/settings/connectionIssue";
 import { pathMark, pathOfConnection, type PathMark } from "../../../core/settings/connectionPath";
 import { clearCalendarAlerts } from "../../calendar/state";
-import { connection, current, problem, servers, switchTo } from "../../session";
+import { connection, current, forgetRested, problem, servers, switchTo } from "../../session";
 
 /** What each computer answered when Settings last asked (the current one answers through its connection). */
 export const checks = signal<Record<string, ComputerCheck>>({});
@@ -228,5 +228,6 @@ export async function removeComputer(server: StoredServer): Promise<{ title: str
     if (platform.os !== "web") clearCalendarAlerts();
     switchTo(list[0] ?? null);
   }
+  forgetRested(server.id);
   return missedComputersMessage(server, missed);
 }
