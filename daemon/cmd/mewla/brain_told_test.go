@@ -73,10 +73,17 @@ func TestACodexBrainIsSentTheLineOnlyWhileComicsAreOn(t *testing.T) {
 	stateDir := t.TempDir()
 	for _, on := range []bool{false, true, false} {
 		switchComics(t, stateDir, on)
-		notes := brainTurnContext(stateDir, "")
-		if notes == nil || (len(notes) == 1) != on || (on && notes["mewla.comics"] != comics.BrainLine) {
+		notes := codexTurnContext(stateDir, "")
+		if (len(notes) == 2) != on || (on && notes["mewla.comics"] != comics.BrainLine) || notes["mewla.asks"] != asks.CodexLine {
 			t.Fatalf("on=%v: %v", on, notes)
 		}
+	}
+}
+
+// A Codex host is told how it asks with every message, and what is open after it.
+func TestACodexBrainIsToldHowItAsksEveryTime(t *testing.T) {
+	if got := codexTurnContext(t.TempDir(), "a7 · 2h · Post it?")["mewla.asks"]; got != asks.CodexLine+"\na7 · 2h · Post it?" {
+		t.Fatal(got)
 	}
 }
 

@@ -684,7 +684,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 			if sessionID != brainService.CurrentHostSessionID() {
 				return nil
 			}
-			return brainTurnContext(authManager.StorageDir(), brainService.AskNote())
+			return codexTurnContext(authManager.StorageDir(), brainService.AskNote())
 		}
 		codexFollow.stated = func(sessionID string) bool { return sessionID == brainService.CurrentHostSessionID() }
 		w.ObserveSessions(codexFollow.Observe)

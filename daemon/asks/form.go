@@ -38,6 +38,14 @@ const maxChoices = 4
 const SendBack = "Mewla: your reply is delivered. It does not end by saying what you need from the person. " +
 	"Without repeating it, write only that: a ```" + Language + " block for each thing it asks of them (one matter per block), or " + Nothing + "."
 
+// CodexLine goes to a Codex Brain beside every message. With the guidance alone
+// Codex closed about one reply in four with Nothing while its prose left
+// something waiting for the person (real chats replayed); with this line, two
+// asks of 54. Claude does it from the guidance.
+const CodexLine = "Whatever your reply leaves waiting for the person gets its own ```" + Language + " block in it, not only prose: " +
+	"their word to send, post, buy or merge something (a draft you show them too), a choice, something only they can run, sign, pass on or settle with someone. " +
+	"A question has answers; something to do has none. When nothing waits for them, end with " + Nothing + "."
+
 // Block is one ask as Brain wrote it.
 type Block struct {
 	// ID names an ask Mewla already holds; empty for a new one.

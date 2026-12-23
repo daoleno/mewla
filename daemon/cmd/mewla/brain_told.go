@@ -69,8 +69,8 @@ func brainPromptContext(stateDir, askNote string) string {
 	return claude.PromptContext(strings.Join(said, "\n"))
 }
 
-// brainTurnContext is the same for Codex: the whole set of notes that go with
-// a message, by name, so an empty one takes back the note of the message before.
+// brainTurnContext is the whole set of notes that go with a message, by name:
+// for Codex one that is missing takes back the note of the message before.
 func brainTurnContext(stateDir, askNote string) map[string]string {
 	notes := map[string]string{}
 	if askNote != "" {
@@ -80,6 +80,12 @@ func brainTurnContext(stateDir, askNote string) map[string]string {
 		notes["mewla.comics"] = comics.BrainLine
 	}
 	return notes
+}
+
+// codexTurnContext is what a Codex host is sent: the same, with how it asks
+// said again beside every message (asks.CodexLine).
+func codexTurnContext(stateDir, askNote string) map[string]string {
+	return brainTurnContext(stateDir, strings.TrimSpace(asks.CodexLine+"\n"+askNote))
 }
 
 // askBrainNote is the daemon's note about asks, else what the asks' file says.
