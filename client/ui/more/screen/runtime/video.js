@@ -51,7 +51,10 @@ export function createVideoPicture(doc, handlers) {
     if (channel.label === "input") {
       input = channel;
       channel.onmessage = (message) => {
-        const content = copied.take(new Uint8Array(message.data));
+        const bytes = new Uint8Array(message.data);
+        // A Mac's front app became a terminal, or is one no longer (daemon/screencast/front.go).
+        if (bytes[0] === 247 && bytes.length === 2) return handlers.terminal?.(bytes[1] === 1);
+        const content = copied.take(bytes);
         if (content) handlers.copied?.(content);
       };
       channel.onopen = () => {

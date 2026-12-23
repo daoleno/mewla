@@ -115,7 +115,9 @@ drags from the pointer's tip.
 Click or tap the screen once and it has your keyboard: a computer's own keys, or
 a keyboard connected to the phone. Shortcuts arrive as the other computer
 expects them, so ⌘C from a Mac is Ctrl+C on Linux and Windows, and Ctrl+C from a
-PC is ⌘C on a Mac. An input method (Chinese, Japanese) sends the text you
+PC is ⌘C on a Mac. While a terminal is in front on that Mac (Terminal, iTerm2,
+Ghostty, Warp, kitty, WezTerm, Alacritty), Ctrl+C stops the program as usual, and
+Ctrl+Shift+C and Ctrl+Shift+V copy and paste. An input method (Chinese, Japanese) sends the text you
 choose; on an Android phone, open the keyboard for that. A few keys stay with your own Mac or browser (⌘Q, ⌘H, ⌘M).
 
 On a phone, the keyboard button brings up the phone's keyboard with a bar of the

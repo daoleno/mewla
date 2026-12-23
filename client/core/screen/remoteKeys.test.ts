@@ -37,6 +37,36 @@ describe("the shortcut key", () => {
     }
     expect(chord(keyboard("pc", "mac"), "ControlLeft", "e", "KeyE")).toBe("+Ctrl +e -e -Ctrl");
   });
+  test("in a Mac's terminal a PC's Control keys are the terminal's, and with Shift C copies and V pastes", () => {
+    const k = keyboard("pc", "mac");
+    k.keys.terminal = true;
+    for (const ch of "cxvaz") expect(chord(k, "ControlLeft", ch, `Key${ch.toUpperCase()}`)).toBe(`+Ctrl +${ch} -${ch} -Ctrl`);
+    k.keys.key(KEYSYM.Control, "ControlLeft", true);
+    k.keys.key(KEYSYM.Shift, "ShiftLeft", true);
+    k.take();
+    k.keys.key(sym("C"), "KeyC", true);
+    k.keys.key(sym("C"), "KeyC", false);
+    expect(k.take()).toBe("-Shift -Ctrl +Cmd +c -c -Cmd +Ctrl +Shift");
+    k.keys.release();
+    k.take();
+    const v = { key: "v", code: "KeyV", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false };
+    expect(k.keys.pastes(v)).toBe(false);
+    expect(k.keys.pastes({ ...v, key: "V", shiftKey: true })).toBe(true);
+    expect(k.keys.pastes({ ...v, key: "Insert", code: "Insert", ctrlKey: false, shiftKey: true })).toBe(true);
+    k.keys.terminal = false;
+    expect(k.keys.pastes(v)).toBe(true);
+    expect(chord(k, "ControlLeft", "c", "KeyC")).toBe("+Ctrl -Ctrl +Cmd +c -c -Cmd +Ctrl -Ctrl");
+  });
+  test("a Mac's terminal changes nothing for an Apple keyboard, nor for another computer", () => {
+    const mac = keyboard("apple", "mac");
+    mac.keys.terminal = true;
+    expect(chord(mac, "MetaLeft", "c", "KeyC")).toBe("+Cmd +c -c -Cmd");
+    expect(chord(mac, "ControlLeft", "c", "KeyC")).toBe("+Ctrl +c -c -Ctrl");
+    expect(mac.keys.pastes({ key: "v", code: "KeyV", ctrlKey: false, metaKey: true, altKey: false, shiftKey: false })).toBe(true);
+    const linux = keyboard("pc", "other");
+    linux.keys.terminal = true;
+    expect(linux.keys.pastes({ key: "v", code: "KeyV", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false })).toBe(true);
+  });
   test("Control on an Apple keyboard is Control everywhere (⌃C stops a program on a Mac)", () => {
     expect(chord(keyboard("apple", "mac"), "ControlLeft", "c", "KeyC")).toBe("+Ctrl +c -c -Ctrl");
     expect(chord(keyboard("apple", "other"), "ControlLeft", "c", "KeyC")).toBe("+Ctrl +c -c -Ctrl");

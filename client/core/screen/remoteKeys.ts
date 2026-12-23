@@ -4,7 +4,8 @@
 //
 // - Command is the shortcut key of an Apple keyboard, Control everywhere else: Command goes to a Mac as Command and to
 //   Linux and Windows as Control, so ⌘C copies there. The other way round, Control+C, X, V, A and Z reach a Mac as
-//   Command (its other Control keys stay Control).
+//   Command (its other Control keys stay Control). In a terminal there they are the terminal's (Control+C stops a
+//   program), and Control+Shift+C and V copy and paste, as in a terminal on Linux.
 // - Option composes characters on an Apple keyboard: what it composed is typed, and it is Alt with every other key.
 // - A modifier held since before the picture had the keys is sent around the key it is held for.
 //
@@ -65,6 +66,8 @@ const isShift = (code: string) => code === "ShiftLeft" || code === "ShiftRight";
 export class RemoteKeys {
   /** The remote computer is a Mac. */
   mac = false;
+  /** That Mac has a terminal in front (the computer says so as it changes). */
+  terminal = false;
   /** The modifier keys down on this keyboard, and what each was sent as (null: Option, not sent yet). */
   private held = new Map<string, number | null>();
   /** Every other key down: what it was sent as (null: already let go). */
@@ -79,6 +82,16 @@ export class RemoteKeys {
     if (isControl(code) || isAlt(code) || isMeta(code) || isShift(code)) return this.modifier(keysym, code, down);
     if (down) this.press(keysym, code, flags);
     else this.lift(code);
+  }
+
+  /** Whether this key pastes there: what `pastes` says, but in a Mac's terminal Control+V is the program's. */
+  pastes(e: Parameters<typeof pastes>[0]): boolean {
+    return pastes(e) && !(this.inTerminal && e.code !== "Insert" && e.ctrlKey && !e.metaKey && !e.shiftKey);
+  }
+
+  /** A PC keyboard on a Mac's terminal: its Control keys are the terminal's, and with Shift they copy and paste. */
+  get inTerminal(): boolean {
+    return this.terminal && this.mac && !this.apple;
   }
 
   /** The keys are no longer this picture's (another window, another view): nothing stays down on the computer. */
@@ -160,7 +173,8 @@ export class RemoteKeys {
       this.sendOption();
     }
     if (!this.apple && this.mac && ch !== null && EDITS.includes(ch.toLowerCase()) && this.has(isControl) && !this.has(isAlt) && !this.has(isMeta)) {
-      return this.asCommand(sym, code);
+      if (!this.terminal) return this.asCommand(sym, code, this.has(isShift));
+      if (this.has(isShift) && ch.toLowerCase() === "c") return this.asCommand("c".charCodeAt(0), code, false);
     }
     this.down.set(code, sym);
     this.send(sym, true);
@@ -195,10 +209,9 @@ export class RemoteKeys {
   }
 
   /** Control+C and the like, for a Mac: Command stands in for Control around the key. */
-  private asCommand(keysym: number, code: string): void {
+  private asCommand(keysym: number, code: string, shift: boolean): void {
     this.down.set(code, null);
     this.bare(() => {
-      const shift = this.has(isShift);
       if (shift) this.send(KEYSYM.Shift, true);
       this.send(KEYSYM.Command, true);
       this.send(keysym, true);

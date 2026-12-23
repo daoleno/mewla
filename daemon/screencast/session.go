@@ -57,6 +57,10 @@ type Config struct {
 	// back to the viewer. Nil: a screen with none to share (the viewer types
 	// a paste instead).
 	Clipboard Clipboard
+	// Terminal says whether the app in front is a terminal, on a computer
+	// whose shortcuts are elsewhere than a terminal's (a Mac); nil otherwise.
+	// It is asked often, on one goroutine.
+	Terminal func() bool
 	// Cursor says the video carries the computer's own cursor: the offer
 	// tells the viewer, which then draws no arrow of its own.
 	Cursor bool
@@ -269,6 +273,9 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 	go s.probePath()
 	if cfg.Clipboard != nil && cfg.Input != nil {
 		go cfg.Clipboard.Watch(s.ctx, s.copied)
+	}
+	if cfg.Terminal != nil && cfg.Input != nil {
+		go s.watchTerminal()
 	}
 	return s, nil
 }

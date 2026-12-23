@@ -408,6 +408,10 @@ func (c *Cast) Input(msg []byte) error {
 // paste is typed then).
 func (c *Cast) Clipboard() screencast.Clipboard { return systemClipboard() }
 
+// Terminal says whether the app in front is a terminal; nil on a computer
+// where it makes no difference to the keys (all but a Mac).
+func (c *Cast) Terminal() func() bool { return terminalInFront }
+
 // Cursor says whether the pictures carry the computer's cursor.
 func (c *Cast) Cursor() bool { return c.cursor }
 

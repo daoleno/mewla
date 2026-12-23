@@ -7,7 +7,7 @@
 import Keyboard from "@novnc/novnc/core/input/keyboard.js";
 import { TOUCH, TouchControl } from "../../../../core/screen/touchControl";
 import { switchesComputer } from "../../../../core/computer/quickSwitch";
-import { appleKeyboard, composes, KEYSYM, pastes, RemoteKeys } from "../../../../core/screen/remoteKeys";
+import { appleKeyboard, composes, KEYSYM, RemoteKeys } from "../../../../core/screen/remoteKeys";
 import { CLIPBOARD_MAX } from "../../../../core/screen/clipboardWire";
 import { createVideoPicture } from "./video.js";
 
@@ -468,12 +468,12 @@ export function mountScreenViewer(container, post) {
     }
     if (!live() || composes(e) || macsOwn(e)) return e.stopPropagation(); // the browser's, not noVNC's
     flushTyped();
-    if (!pastes(e)) return;
+    if (!keys.pastes(e)) return;
     // The browser gives its clipboard to the paste its own key makes, so that goes on (no preventDefault) and the
     // computer gets the clipboard and then the key.
     e.stopPropagation();
     if (heldPaste) return e.preventDefault();
-    heldPaste = { chord: { insert: e.code === "Insert", shift: e.shiftKey }, timer: setTimeout(() => askPaste("key"), 250) };
+    heldPaste = { chord: { insert: e.code === "Insert", shift: e.shiftKey && !keys.inTerminal }, timer: setTimeout(() => askPaste("key"), 250) };
   }, true);
   root.addEventListener("keydown", () => { reading = null; });
   // The release of a held-back V is not for the computer (noVNC never saw its press, so passes none on).
@@ -708,6 +708,7 @@ export function mountScreenViewer(container, post) {
   function startVideo() {
     const ticket = opening;
     let connected = false;
+    keys.terminal = false; // until this connection says otherwise
     video = createVideoPicture(doc, {
       signal: (signal) => post({ type: "signal", signal }),
       // What the computer's offer says it can do: scroll by pixels, and whether its video carries its cursor.
@@ -740,6 +741,9 @@ export function mountScreenViewer(container, post) {
       },
       copied: (content) => {
         if (ticket === opening) copied(content);
+      },
+      terminal: (front) => {
+        if (ticket === opening) keys.terminal = front;
       },
       failed: () => {
         if (ticket === opening) post({ type: "disconnected", clean: false });
