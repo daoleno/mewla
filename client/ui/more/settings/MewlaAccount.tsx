@@ -1,11 +1,12 @@
 import { cleanup, effect, signal, untracked, View } from "nsh";
-import { getMewlaAccount, pollComputerSignIn, removeAccountMethod, startAddMethod, type AccountMethod, type LoginStart, type MewlaAccount } from "../../../core/friends/requests";
+import { deleteMewlaAccount, getMewlaAccount, pollComputerSignIn, removeAccountMethod, startAddMethod, type AccountMethod, type LoginStart, type MewlaAccount } from "../../../core/friends/requests";
 import { signInComputer } from "../../../core/friends/signIn";
 import { METHOD_NAMES } from "../../../core/friends/signInMethods";
 import type { StoredServer } from "../../../core/storedServerContract";
 import { confirmDestructive, Notice, PillButton, Row, Section } from "../../kit/kit";
 import { tile, type Lead } from "../../kit/RowTile";
 import { SignInPanel } from "../friends/SignInPanel";
+import { refreshFriends } from "../friends/state";
 
 function lead(method: string): Lead {
   if (method === "google" || method === "github" || method === "apple") return { kind: "mark", mark: method };
@@ -17,13 +18,18 @@ function detail(method: AccountMethod): string {
   return method.email || method.name || "";
 }
 
+/** What the account is called where the person must not mistake it for another: an email of it, else its login. */
+function accountName(account: MewlaAccount): string {
+  return account.methods.map((method) => method.email).find(Boolean) ?? account.login;
+}
+
 function message(reason: unknown): string {
   return reason instanceof Error && reason.message ? reason.message : "Try again";
 }
 
 /**
  * The current computer's Mewla account: each way it signs in (Google, Apple, GitHub, email), Remove on each while
- * there are two or more, and Add a way to sign in, which signs in once more with the new way. Shown only for a
+ * there are two or more, Add a way to sign in, which signs in once more with the new way, and Delete Mewla account. Shown only for a
  * signed-in computer that can tell (an older one cannot: the section stays away).
  */
 export function MewlaAccountSection(props: { server: StoredServer }) {
@@ -31,6 +37,7 @@ export function MewlaAccountSection(props: { server: StoredServer }) {
   const adding = signal<LoginStart | null>(null);
   const working = signal("");
   const problem = signal("");
+  const deleted = signal(false);
   let alive = true;
   let turn = 0;
   cleanup(() => {
@@ -93,7 +100,31 @@ export function MewlaAccountSection(props: { server: StoredServer }) {
     }
   };
 
+  const destroy = async () => {
+    const current = untracked(account);
+    if (!current) return;
+    if (!(await confirmDestructive("Delete Mewla account?", `${accountName(current)}: its ways of signing in, its Friends posts and its computers’ Mewla addresses are deleted. This can’t be undone.`, "Delete account"))) return;
+    cancel();
+    working.set("delete");
+    problem.set("");
+    try {
+      await deleteMewlaAccount(props.server);
+      if (!alive) return;
+      deleted.set(true);
+      account.set(null);
+      void refreshFriends();
+    } catch {
+      // A later step can fail after an earlier one deleted something (Friends first): never say nothing happened.
+      if (alive) problem.set("Not finished. Try again.");
+      void refreshFriends();
+    } finally {
+      if (alive) working.set("");
+    }
+  };
+
   return (
+    <>
+    <If when={deleted()}><Section title="Mewla account"><Row testID="mewla-account-deleted" title="Account deleted" /></Section></If>
     <If when={account()}>{(a) => (
       <Section title="Mewla account" testID="mewla-account">
         <Each of={a().methods} key={(m: AccountMethod) => `${m.method}:${m.subject ?? m.email ?? ""}`}>{(m: () => AccountMethod) => (
@@ -110,8 +141,10 @@ export function MewlaAccountSection(props: { server: StoredServer }) {
         <If when={adding()} else={<Row testID="mewla-account-add" lead={tile("add")} title="Add a way to sign in" disabled={Boolean(working())} onPress={() => void add()} />}>
           {(start) => <SignInPanel start={start()} onCancel={cancel} testID="mewla-account-sign-in" />}
         </If>
+        <If when={a().can_delete}><Row testID="mewla-account-delete" title="Delete Mewla account" destructive disabled={Boolean(working())} onPress={() => void destroy()} /></If>
         <If when={problem()}>{(text) => <View class="px-4 pb-3"><Notice testID="mewla-account-problem" tone="failed" title={text()} /></View>}</If>
       </Section>
     )}</If>
+    </>
   );
 }

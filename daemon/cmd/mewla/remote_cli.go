@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -404,7 +403,7 @@ func runLogout(args []string, stdin io.Reader, interactive bool, stderr io.Write
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	var providers []string
 	if *deleteAccount {
@@ -414,25 +413,35 @@ func runLogout(args []string, stdin io.Reader, interactive bool, stderr io.Write
 				providers = append(providers, method.Method)
 			}
 		}
-		// Friends people are Mewla accounts: they go first, while this
-		// computer can still speak for the account.
-		if err := deleteFriendsData(ctx, resolvedStateDir, authManager, stderr); err != nil {
-			return fmt.Errorf("delete your Friends data first: %w (nothing changed; try again)", err)
-		}
-		if err := client.DeleteAccount(ctx); err != nil {
-			if errors.Is(err, remote.ErrSignedOut) {
-				return errors.New("the service no longer knows this computer, so it cannot tell which account to delete; sign in again (mewla login), then run mewla logout -delete-account")
+		releaseMail := func(ctx context.Context) error {
+			mail, done, err := mailRuntime(resolvedStateDir)
+			if err != nil {
+				return err
 			}
-			return fmt.Errorf("delete the account at the service: %w (nothing changed here; try again)", err)
+			defer done()
+			_, err = mail.ReleaseAll(ctx)
+			return err
+		}
+		hadFriends, err := (&friends.Local{StateDir: resolvedStateDir, Auth: authManager}).DeleteMewlaAccount(ctx, releaseMail)
+		if hadFriends {
+			fmt.Fprintln(stderr, "Deleted your Friends account and everything you posted there.")
+		}
+		if errors.Is(err, remote.ErrSignedOut) {
+			return errors.New("the service no longer knows this computer, so it cannot tell which account to delete; sign in again (mewla login), then run mewla logout -delete-account")
+		}
+		if err != nil {
+			return fmt.Errorf("%w (still signed in here; try again)", err)
 		}
 	} else if err := client.Logout(ctx); err != nil && !errors.Is(err, remote.ErrSignedOut) {
 		return fmt.Errorf("sign out at the service: %w (nothing changed here; try again)", err)
 	}
-	if err := remote.RemoveSignIn(resolvedStateDir); err != nil {
-		return err
-	}
-	if book, err := addressbook.New(resolvedStateDir); err == nil {
-		_ = book.Remove(config.URL())
+	if !*deleteAccount {
+		if err := remote.RemoveSignIn(resolvedStateDir); err != nil {
+			return err
+		}
+		if book, err := addressbook.New(resolvedStateDir); err == nil {
+			_ = book.Remove(config.URL())
+		}
 	}
 	if *deleteAccount {
 		fmt.Fprintf(stderr, "Deleted the Mewla account %s.\n", accountName(config.Machine))
@@ -585,20 +594,6 @@ func writeRemoteStatus(w io.Writer, stateDir string) {
 
 // deleteFriendsData deletes this account's Friends person, if it has one.
 // A service that does not serve Friends has nothing to delete.
-func deleteFriendsData(ctx context.Context, stateDir string, authManager *auth.Manager, stderr io.Writer) error {
-	local := &friends.Local{StateDir: stateDir, Auth: authManager}
-	_, hadAccount := local.Account()
-	err := local.DeleteAccount(ctx)
-	var refused *friends.ServiceError
-	if errors.As(err, &refused) && refused.Status == http.StatusNotFound {
-		return nil
-	}
-	if err == nil && hadAccount {
-		fmt.Fprintln(stderr, "Deleted your Friends account and everything you posted there.")
-	}
-	return err
-}
-
 // providerAccessPages are where a person removes Mewla's access at each sign-in provider.
 var providerAccessPages = map[string][2]string{
 	"github": {"GitHub", "https://github.com/settings/applications"},

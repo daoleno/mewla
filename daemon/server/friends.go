@@ -242,6 +242,8 @@ func (s *Server) friendsAction(w http.ResponseWriter, r *http.Request, action fr
 			return
 		}
 		s.writeFriendsStatus(w, ctx)
+	case "mewla_account_delete":
+		s.deleteMewlaAccount(w, ctx, local)
 	case "delete_account":
 		if err := local.DeleteAccount(ctx); err != nil {
 			friendsFail(w, err)

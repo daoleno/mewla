@@ -1218,6 +1218,10 @@ func runDaemon(args []string, stderr io.Writer) error {
 	mailBackend := agentmail.Backend{Runtime: mailRuntime, StateDir: authManager.StorageDir()}
 	mailRuntime.SignedIn = mailBackend.SignedIn
 	connectionManager.SetMail(mailBackend)
+	srv.SetReleaseMail(func(ctx context.Context) error {
+		_, err := mailRuntime.ReleaseAll(ctx)
+		return err
+	})
 	go func() { _ = mailRuntime.Run(ctx) }()
 	// An open Agent Mail page follows its addresses and mail as they change,
 	// whichever process changed them (an agent's own `mewla mail` too).
