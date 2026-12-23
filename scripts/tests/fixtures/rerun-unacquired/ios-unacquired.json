@@ -1,0 +1,9 @@
+{
+ "run": {"id": 51192819010, "path": ".github/workflows/ios-release.yml", "event": "workflow_dispatch", "status": "completed", "conclusion": "failure", "display_title": "iOS signed release v0.5.3 preview testflight", "head_branch": "v0.5.3", "run_number": 301, "run_attempt": 1, "workflow_id": 312203672, "head_repository": {"full_name": "daoleno/mewla"}},
+ "jobs": [
+  {"id": 158115984428, "name": "Signed archive and IPA", "conclusion": "cancelled", "runner_name": "", "steps": []}
+ ],
+ "notes": {
+  "158115984428": ["The job was not acquired by Runner of type hosted even after multiple attempts"]
+ }
+}

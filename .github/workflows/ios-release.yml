@@ -594,3 +594,22 @@ jobs:
             "${{ runner.temp }}/mewla-live-app-store.mobileprovision" \
             "${{ runner.temp }}/mewla-live-app-store.plist" \
             "${{ runner.temp }}/mewla-asc-individual-key.p8"
+
+  # This run is dispatched by the release's token, so workflow_run may not fire when it ends: when the archive did not
+  # succeed, ask the watcher by name (rerun-unacquired.yml). It reruns only a job that got no machine.
+  rerun-if-unacquired:
+    name: Rerun if no machine came
+    needs: archive
+    if: always() && needs.archive.result != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Ask the watcher
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh workflow run rerun-unacquired.yml --ref main -f "run_id=$GITHUB_RUN_ID" -f dry_run=false ||
+            echo "::warning::could not start the rerun watcher"

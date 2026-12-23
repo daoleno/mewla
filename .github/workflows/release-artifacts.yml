@@ -1019,7 +1019,7 @@ jobs:
 
   # A release that did not reach Latest says so loudly (scripts/release-blocked.sh): one open issue per version, commented
   # on by each attempt, that Brain's release watch reads into Chat; a released version closes it. Its token writes issues
-  # only; it holds no key and changes nothing of the release.
+  # and starts the rerun watcher; it holds no key and changes nothing of the release.
   report:
     name: Report a blocked release
     needs: [validate, release-ready, publish, released]
@@ -1030,6 +1030,7 @@ jobs:
     permissions:
       contents: read
       issues: write
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1053,4 +1054,14 @@ jobs:
           elif [[ "$PUBLISH" == true || "$READY" != success ]]; then
             ./scripts/release-blocked.sh block "$VERSION" "$RUN" "every check passed: $READY, published: $PUBLISHED, released: $RELEASED (the run names the job)"
           fi
+      # A release run is dispatched by a workflow's token, so workflow_run may not fire when it ends: ask the watcher by
+      # name (rerun-unacquired.yml). It waits for this run to end, and reruns only what got no machine.
+      - name: Rerun what got no machine
+        if: always() && needs.released.result != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh workflow run rerun-unacquired.yml --ref main -f "run_id=$GITHUB_RUN_ID" -f dry_run=false ||
+            echo "::warning::could not start the rerun watcher"
 

@@ -1,0 +1,9 @@
+{
+ "run": {"id": 47789427517, "path": ".github/workflows/macos-agent-window.yml", "event": "push", "status": "completed", "conclusion": "cancelled", "display_title": "Mac e2e: the app in front is checked against a Finder that stays in f…", "head_branch": "mac-agent-window/keep-tabs", "run_number": 20, "run_attempt": 1, "workflow_id": 436530366, "head_repository": {"full_name": "daoleno/mewla"}},
+ "jobs": [
+  {"id": 146527687102, "name": "Agent window on a Mac", "conclusion": "cancelled", "runner_name": "GitHub Actions 1000029727", "steps": [{"name": "Set up job"}, {"name": "Run actions/checkout@v4"}, {"name": "Run actions/setup-go@v5"}, {"name": "Run actions/setup-node@v4"}, {"name": "Browser tools and Chrome for Testing"}, {"name": "Build mewla"}, {"name": "Taps on what lies in front of an agent's window"}, {"name": "The agent's window on the agent display"}, {"name": "Logs"}, {"name": "Post Run actions/setup-go@v5"}, {"name": "Post Run actions/checkout@v4"}, {"name": "Complete job"}]}
+ ],
+ "notes": {
+  "146527687102": ["Canceling since a higher priority waiting request for macos-agent-window-refs/heads/mac-agent-window/keep-tabs exists", "The operation was canceled."]
+ }
+}
