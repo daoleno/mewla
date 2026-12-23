@@ -92,8 +92,11 @@ var (
 	// laneYield is how long the computer that need not dial leaves it to the
 	// other, when both may.
 	laneYield = 10 * time.Second
-	// channelAsk is how long the channel may take to answer once the lane
-	// died: both ends of a computer that changed networks die together.
+	// channelAsk is how long the channel may take to answer once the lane died
+	// because this computer left the network it ran on: then both are gone, and
+	// waiting is for nothing. When it did not, the other computer may only stand
+	// still for some seconds (out of memory, its disk): the channel keeps its own
+	// patience (renewAfter), and with it what runs over there.
 	channelAsk = 4 * time.Second
 
 	lanNets  = systemLANs
@@ -552,9 +555,16 @@ func (m *Manager) runLane(key string, channel, lane *peerConn) {
 	logger.Info("the direct way to a computer ended; back to its channel", applog.Computer(name), slog.Duration("lasted", time.Since(now).Round(time.Second)), applog.Err(err))
 	channel.leaveLane(lane)
 	m.changed()
-	if !websocket.IsCloseError(err, websocket.CloseGoingAway) {
+	if !stillHere(lane.ws.LocalAddr()) {
 		go channel.answerOrEnd(channelAsk)
 	}
+}
+
+// stillHere reports whether address, this computer's end of a lane, is still
+// one of its own on a local network.
+func stillHere(address net.Addr) bool {
+	own, err := netip.ParseAddrPort(address.String())
+	return err == nil && slices.ContainsFunc(lanNets(), func(lan netip.Prefix) bool { return lan.Addr().Unmap() == own.Addr().Unmap().WithZone("") })
 }
 
 // laneHealth pings a lane, often while something crosses it, and ends it once
@@ -592,6 +602,7 @@ func (c *peerConn) ping() error { return c.pingWithin(time.Second) }
 
 // answerOrEnd closes a channel that stays silent for d although it is asked:
 // it is then dialed again now, not when its own patience ends (renewAfter).
+// Only for a computer that changed networks itself (runLane).
 func (c *peerConn) answerOrEnd(d time.Duration) {
 	asked := time.Now().UnixNano()
 	if c.ping() != nil {

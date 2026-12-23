@@ -1,0 +1,8 @@
+{
+  "version": "0.5.7",
+  "date": "2026-12-24",
+  "highlights": [],
+  "fixes": [
+    "A computer that stalls for some seconds no longer loses the commands another one runs on it."
+  ]
+}

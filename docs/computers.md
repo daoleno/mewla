@@ -195,7 +195,10 @@ go straight between them, encrypted, and not through Mewla Relay.
 ordinary link stays open beside it. Leave the network and what was asked goes
 on over that link: a running command keeps running, and its result still
 comes. Only a result that was on its way in that second can be lost; you are
-then told it may have happened. Nothing runs twice. Only one of the two has to be able to reach the other. A Mac
+then told it may have happened. Nothing runs twice. A computer that stands
+still for some seconds (out of memory, a busy disk) loses only the direct way,
+which comes back by itself; the ordinary link waits 45 seconds for it, with
+what runs there. Only one of the two has to be able to reach the other. A Mac
 never opens this connection itself, because macOS would ask you about the
 local network; the other computer does. Two Macs therefore keep to the
 ordinary link. See

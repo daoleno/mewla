@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"sync/atomic"
 	"time"
 )
 
@@ -59,6 +60,28 @@ func LoopbackLANs() func() {
 		lanNets, lanRange, laneLook = nets, inRange, look
 		laneIdle, laneYield, laneRetry = saved[0], saved[1], saved[2]
 	}
+}
+
+// FastLaneEnd shortens how soon a silent lane is given up, and a channel after
+// this computer left the lane's network.
+func FastLaneEnd(dead, ask time.Duration) (restore func()) {
+	doubt, savedDead, savedAsk := laneDoubt, laneDead, channelAsk
+	laneDoubt, laneDead, channelAsk = dead/2, dead, ask
+	return func() { laneDoubt, laneDead, channelAsk = doubt, savedDead, savedAsk }
+}
+
+// SwitchableLANs is for use before a computer starts; leave takes this one off
+// every local network.
+func SwitchableLANs() (leave func()) {
+	var left atomic.Bool
+	on := lanNets
+	lanNets = func() []netip.Prefix {
+		if left.Load() {
+			return nil
+		}
+		return on()
+	}
+	return func() { left.Store(true) }
 }
 
 // DialsLanes says whether this computer may open a lane (a Mac may not).

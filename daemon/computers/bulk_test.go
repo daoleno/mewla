@@ -21,6 +21,9 @@ type slowLink struct {
 	addr   string
 	rate   float64
 	frozen atomic.Bool
+	// paused holds what is sent and hands it on later, as a computer that
+	// stands still does.
+	paused atomic.Bool
 	opened atomic.Int64
 	// delay is how much later each piece arrives (nanoseconds).
 	delay atomic.Int64
@@ -91,6 +94,9 @@ func (l *slowLink) pump(to, from net.Conn) {
 	dead := false
 	for p := range held {
 		b := p.b
+		for l.paused.Load() {
+			time.Sleep(5 * time.Millisecond)
+		}
 		if dead = dead || l.frozen.Load(); dead {
 			continue
 		}

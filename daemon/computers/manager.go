@@ -236,6 +236,7 @@ var (
 	quietAfter     = 25 * time.Second
 	renewAfter     = 45 * time.Second
 	renewBusyAfter = 2 * time.Minute
+	stoodStill     = 5 * time.Second
 )
 
 // unanswered is how long the oldest ping has waited for its answer.
@@ -1000,7 +1001,7 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 	// tick); it rides a hello with the caps last sent.
 	sentCount := m.openRequests()
 	sentAllows := false
-	wasQuiet := false
+	wasQuiet, ticked := false, time.Now()
 	for {
 		select {
 		case <-ctx.Done():
@@ -1009,7 +1010,11 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 		case <-ticker.C:
 			pings++
 			now := time.Now()
-			if conn.needsRenewal(now) {
+			// A tick that comes late: this computer itself stood still, and what
+			// came in meanwhile is not read yet. The next tick judges the link.
+			stood := now.Sub(ticked) > sendTick+stoodStill
+			ticked = now
+			if !stood && conn.needsRenewal(now) {
 				logger.Warn("a computer's link is open but answers nothing; opening it anew", applog.Computer(m.PeerName(key)), slog.Duration("unanswered", conn.unanswered(now).Round(time.Second)))
 				conn.ws.Close()
 				return
