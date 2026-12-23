@@ -356,5 +356,15 @@ class ReviewQueueTests(unittest.TestCase):
         self.assertEqual(tf.run(client, APP, GROUP)["submit"]["status"], 201)
 
 
+
+class StoreBuild(unittest.TestCase):
+    def test_a_build_an_app_store_version_carries_is_never_expired(self):
+        rows = [{"build_number": n, "expired": False, "processing": "VALID", "in_group": True,
+                 "version": "0.5.0", "review": None, "external": tf.READY} for n in ("50599", "50499", "50399")]
+        rows[0].update(review="WAITING_FOR_REVIEW", external="WAITING_FOR_BETA_REVIEW")
+        self.assertEqual(["50499", "50399"], [r["build_number"] for r in tf.plan(rows)["expire"]])
+        rows[1]["store"] = True
+        self.assertEqual(["50399"], [r["build_number"] for r in tf.plan(rows)["expire"]])
+
 if __name__ == "__main__":
     unittest.main()

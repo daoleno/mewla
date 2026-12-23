@@ -3,7 +3,7 @@
 
 Creates the app's webhook named "Mewla TestFlight pipeline" (POST /v1/webhooks), or updates it in place
 (PATCH /v1/webhooks/{id}): the receiver URL, the shared secret (ASC_WEBHOOK_SECRET in the environment,
-never an argument) and the two build events the pipeline moves on. --ping then sends a test event
+never an argument) and the build and App Store version events the pipeline moves on. --ping then sends a test event
 (POST /v1/webhookPings) and prints the webhook's newest deliveries with their HTTP status, which shows
 the whole path App Store Connect -> receiver -> signature check. --dry-run only reads.
 
@@ -30,7 +30,8 @@ asc_upload = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(asc_upload)
 
 NAME = "Mewla TestFlight pipeline"
-EVENT_TYPES = ["BUILD_UPLOAD_STATE_UPDATED", "BUILD_BETA_DETAIL_EXTERNAL_BUILD_STATE_UPDATED"]
+EVENT_TYPES = ["APP_STORE_VERSION_APP_VERSION_STATE_UPDATED", "BUILD_UPLOAD_STATE_UPDATED",
+               "BUILD_BETA_DETAIL_EXTERNAL_BUILD_STATE_UPDATED"]
 URL = re.compile(r"^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~/-]*)?$")
 
 

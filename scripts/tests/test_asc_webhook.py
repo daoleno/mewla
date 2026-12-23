@@ -40,7 +40,7 @@ def hook(url=URL, events=None, enabled=True, name=register.NAME):
 
 
 class RegisterTests(unittest.TestCase):
-    def test_creates_the_app_webhook_for_the_two_build_events(self):
+    def test_creates_the_app_webhook_for_the_build_and_version_events(self):
         client = FakeClient([hook(name="Something else")])
         result = register.register(client, APP, URL, "s" * 40)
         self.assertEqual(result, {"action": "create", "id": "w-new", "dry_run": False})
@@ -48,7 +48,8 @@ class RegisterTests(unittest.TestCase):
         self.assertEqual((method, path), ("POST", "/webhooks"))
         self.assertEqual(body["data"]["attributes"], {
             "enabled": True, "name": register.NAME, "secret": "s" * 40, "url": URL,
-            "eventTypes": ["BUILD_UPLOAD_STATE_UPDATED", "BUILD_BETA_DETAIL_EXTERNAL_BUILD_STATE_UPDATED"]})
+            "eventTypes": ["APP_STORE_VERSION_APP_VERSION_STATE_UPDATED", "BUILD_UPLOAD_STATE_UPDATED",
+                           "BUILD_BETA_DETAIL_EXTERNAL_BUILD_STATE_UPDATED"]})
         self.assertEqual(body["data"]["relationships"]["app"]["data"], {"type": "apps", "id": APP})
 
     def test_updates_a_changed_webhook_in_place_and_re_sends_the_secret_of_an_unchanged_one(self):

@@ -1,0 +1,523 @@
+#!/usr/bin/env python3
+"""The App Store version follows each stable release of Mewla by itself (ai.mewla).
+
+Decided by plan() (no I/O), then applied:
+- The newest published stable release whose production build App Store Connect has processed
+  (VALID, not expired) is the next App Store version, with English "What's New" from
+  release-notes/<version>.json, released automatically once Apple approves it.
+- One version in review at a time. Nothing in review is ever withdrawn or changed: newer releases
+  wait, and when the review ends the newest one goes (the ones between are on sale inside it).
+- A rejected version is held for a person: nothing is sent until someone runs --resubmit.
+- While an iOS production upload is between choosing its TestFlight train and uploading, nothing is
+  submitted: a submission closes the train, and Apple would refuse that upload (ITMS-90062).
+
+The store version string is the build's marketing version, which is its TestFlight train
+(scripts/testflight-train.py): Apple wants the two equal. So 0.5.3 built on train 0.5.0 is on sale
+as "0.5.0"; the build number (50399) and the app itself name the release.
+
+ios-testflight-review.yml runs it (App Store Connect's webhook dispatches that workflow) and uploads
+--output as the run's app-store-status artifact, which scripts/released.py reads. --watch prints the
+stable lines Brain's Trigger compares: what is on sale, and what needs a person. --dry-run and
+--watch only read. --resubmit, after the cause of a rejection is fixed, puts the newest release into
+the rejected version and sends it back.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import time
+import urllib.parse
+from datetime import datetime, timezone
+from typing import Any, Callable
+
+HERE = pathlib.Path(__file__).resolve().parent
+
+
+def _load(name: str, file: str) -> Any:
+    spec = importlib.util.spec_from_file_location(name, HERE / file)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+queue = _load("tf_review_queue", "testflight-review-queue.py")
+asc_upload = queue.asc_upload
+sys.path.insert(0, str(HERE / "lib"))
+import release_identity  # noqa: E402
+
+# appVersionState (appStoreState on older records is mapped onto it).
+DONE = frozenset({"READY_FOR_DISTRIBUTION", "REPLACED_WITH_NEW_VERSION"})
+OLD_DONE = {"READY_FOR_SALE": "READY_FOR_DISTRIBUTION", "REMOVED_FROM_SALE": "REPLACED_WITH_NEW_VERSION",
+            "DEVELOPER_REMOVED_FROM_SALE": "REPLACED_WITH_NEW_VERSION"}
+DRAFT = "PREPARE_FOR_SUBMISSION"
+# In a review submission that was never sent: send it as it is.
+UNSENT = "READY_FOR_REVIEW"
+# Apple or a person said no: a person decides what goes next.
+HELD = frozenset({"REJECTED", "METADATA_REJECTED", "INVALID_BINARY", "DEVELOPER_REJECTED"})
+# Everything else (waiting for or in review, approved and not on sale yet) is left alone.
+SUBMISSION_BUSY = frozenset({"WAITING_FOR_REVIEW", "IN_REVIEW", "CANCELING", "COMPLETING"})
+SUBMISSION_REJECTED = "UNRESOLVED_ISSUES"
+
+# ios-release.yml: the steps between which an upload's train is chosen but not yet at Apple.
+IOS_WORKFLOW = "ios-release.yml"
+TRAIN_STEP = "Choose the TestFlight train"
+UPLOAD_STEP = "Upload verified IPA to TestFlight"
+IOS_PRODUCTION_RUN = " production testflight"
+
+NOTES_LIMIT = 1000
+# App Review refuses a store text that names another mobile platform.
+OTHER_STORE = re.compile(r"android|google play|\bapk\b", re.IGNORECASE)
+FALLBACK_NOTES = "Bug fixes and improvements."
+# The workflow and step that run this: a failed one is something a person has to see.
+REVIEW_WORKFLOW = "ios-testflight-review.yml"
+APP_STORE_STEP = "Send the newest stable release to the App Store"
+STORE_URL = "https://appstoreconnect.apple.com/apps/{app}/distribution/reviewsubmissions"
+
+
+def parts(version: Any) -> tuple[int, int, int]:
+    if not isinstance(version, str) or not re.match(r"^\d+(\.\d+){0,2}$", version):
+        return (0, 0, 0)
+    values = [int(p) for p in version.split(".")]
+    return tuple(values + [0] * (3 - len(values)))  # type: ignore[return-value]
+
+
+def number(row: dict[str, Any] | None) -> int:
+    return queue.number(row) or 0 if row else 0
+
+
+def release_of(build_number: Any) -> str | None:
+    """The release a build number names (50399 is 0.5.3); None for one that names none."""
+    n = queue.number({"build_number": build_number})
+    try:
+        return release_identity.version_of_code(n) if n else None
+    except release_identity.IdentityError:
+        return None
+
+
+def plan(versions: list[dict[str, Any]], builds: list[dict[str, Any]], releases: set[str],
+         submissions: list[str] = (), uploading: bool = False, resubmit: bool = False) -> dict[str, Any]:
+    """What the App Store should do now.
+
+    versions: the app's iOS App Store versions (version, state, build_number, id). builds: its builds
+    (build_number, train, processing, expired, id). releases: the published stable versions.
+    submissions: the states of its review submissions. uploading: a production upload is in flight.
+
+    action: idle (nothing newer), wait, hold (rejected), submit, or send (a submission never sent).
+    """
+    sold = [v for v in versions if v["state"] in DONE]
+    on_sale = max((v for v in sold if v["state"] == "READY_FOR_DISTRIBUTION"),
+                  key=lambda v: parts(v["version"]), default=None)
+    floor_version = max((parts(v["version"]) for v in sold), default=(0, 0, 0))
+    floor_build = max((number(v) for v in sold), default=0)
+    current = max((v for v in versions if v["state"] not in DONE),
+                  key=lambda v: parts(v["version"]), default=None)
+
+    def stable(build: dict[str, Any]) -> bool:
+        release = release_of(build.get("build_number"))
+        return (build.get("expired") is False and release in releases and "-" not in release
+                and number(build) > floor_build)
+
+    newer = sorted((b for b in builds if stable(b)), key=number, reverse=True)
+    newest = next((b for b in newer if b["processing"] == "VALID" and parts(b["train"]) > floor_version), None)
+    processing = next((b for b in newer if b["processing"] == "PROCESSING" and number(b) > number(newest)), None)
+    # Newer than anything on sale, yet on a train the store already has: it can never be a version.
+    stranded = next((b for b in newer if b["processing"] == "VALID" and parts(b["train"]) <= floor_version
+                     and number(b) > number(newest)), None)
+    decided: dict[str, Any] = {"on_sale": on_sale, "current": current, "build": newest, "waiting": None,
+                               "stranded": stranded}
+
+    def answer(action: str, reason: str) -> dict[str, Any]:
+        behind = newest if newest is not None and number(newest) > max(number(current), floor_build) else None
+        return {**decided, "action": action, "reason": reason,
+                "waiting": behind if action in ("wait", "hold") else None}
+
+    state = current["state"] if current else None
+    rejected = state in HELD or SUBMISSION_REJECTED in submissions
+    if any(s in SUBMISSION_BUSY for s in submissions):
+        return answer("wait", "a review submission is with Apple")
+    if rejected and not resubmit:
+        return answer("hold", f"{state or SUBMISSION_REJECTED}: a person decides (--resubmit once it is fixed)")
+    if state == UNSENT:
+        return answer("send", "the version is in a review submission that was never sent")
+    if state is not None and state != DRAFT and not (rejected and resubmit):
+        return answer("wait", f"the version is {state}")
+    if processing is not None:
+        return answer("wait", f"release {release_of(processing['build_number'])} is still processing")
+    if newest is None:
+        return answer("idle", "no newer stable release has a processed build")
+    if uploading:
+        return answer("wait", "an iOS production upload has chosen its train and is not at Apple yet")
+    return answer("submit", "resubmit after the rejection" if rejected else "nothing is in review")
+
+
+def bullets(notes: dict[str, Any], kind: str) -> list[str]:
+    if kind == "highlights":
+        return [f"• {h['title']}: {h['line']}" for h in notes.get("highlights", [])
+                if not h.get("platforms") or "ios" in h["platforms"]]
+    return [f"• {fix}" for fix in notes.get("fixes", [])]
+
+
+def whats_new(notes_dir: pathlib.Path, after: str | None, upto: str) -> str:
+    """English "What's New": the release's own notes, then what the releases since `after` (the one on sale)
+    brought, highlights before fixes, newest first; whole lines, at most NOTES_LIMIT characters."""
+    found = []
+    for path in notes_dir.glob("*.json"):
+        version = path.stem
+        if parts(version) != (0, 0, 0) and parts(after) < parts(version) <= parts(upto):
+            found.append((parts(version), json.loads(path.read_text(encoding="utf-8"))))
+    found = [notes for _, notes in sorted(found, key=lambda item: item[0], reverse=True)]
+    lines: list[str] = []
+    if found:
+        lines += bullets(found[0], "highlights") + bullets(found[0], "fixes")
+        for kind in ("highlights", "fixes"):
+            lines += [line for notes in found[1:] for line in bullets(notes, kind)]
+    kept: list[str] = []
+    for line in lines:
+        if OTHER_STORE.search(line) or line in kept:
+            continue
+        if len("\n".join(kept + [line])) > NOTES_LIMIT:
+            break
+        kept.append(line)
+    return "\n".join(kept) or FALLBACK_NOTES
+
+
+# --- App Store Connect -------------------------------------------------------------------------
+
+
+def related(item: dict[str, Any], name: str) -> str | None:
+    return (((item.get("relationships") or {}).get(name) or {}).get("data") or {}).get("id")
+
+
+def check_app(client: Any, app_id: str) -> None:
+    """Only Mewla's own app: never the Preview record on the friend's team."""
+    bundle = client.api_request("GET", f"/apps/{app_id}")["data"]["attributes"].get("bundleId")
+    if bundle != release_identity.PACKAGE:
+        raise RuntimeError(f"app {app_id} is {bundle!r}, not {release_identity.PACKAGE}; refusing")
+
+
+def store_versions(client: Any, app_id: str) -> list[dict[str, Any]]:
+    query = urllib.parse.urlencode({"filter[platform]": "IOS", "limit": "50", "include": "build",
+                                    "fields[builds]": "version"})
+    document = client.api_request("GET", f"/apps/{app_id}/appStoreVersions?{query}")
+    builds = {i["id"]: i.get("attributes", {}) for i in document.get("included", []) if i.get("type") == "builds"}
+    rows = []
+    for item in document.get("data", []):
+        attributes = item["attributes"]
+        old = attributes.get("appStoreState")
+        build = builds.get(related(item, "build"), {})
+        rows.append({"id": item["id"], "version": attributes.get("versionString"),
+                     "state": attributes.get("appVersionState") or OLD_DONE.get(old, old),
+                     "copyright": attributes.get("copyright"), "build_id": related(item, "build"),
+                     "build_number": build.get("version")})
+    return rows
+
+
+def app_builds(client: Any, app_id: str) -> list[dict[str, Any]]:
+    query = urllib.parse.urlencode({"filter[app]": app_id, "sort": "-uploadedDate", "limit": "200",
+                                    "include": "preReleaseVersion",
+                                    "fields[builds]": "version,expired,processingState,preReleaseVersion",
+                                    "fields[preReleaseVersions]": "version"})
+    document = client.api_request("GET", f"/builds?{query}")
+    trains = {i["id"]: i.get("attributes", {}).get("version") for i in document.get("included", [])
+              if i.get("type") == "preReleaseVersions"}
+    return [{"id": b["id"], "build_number": b["attributes"].get("version"),
+             "processing": b["attributes"].get("processingState"), "expired": b["attributes"].get("expired"),
+             "train": trains.get(related(b, "preReleaseVersion"))}
+            for b in document.get("data", [])]
+
+
+def review_submissions(client: Any, app_id: str) -> list[dict[str, Any]]:
+    query = urllib.parse.urlencode({"filter[app]": app_id, "filter[platform]": "IOS", "limit": "200"})
+    return [{"id": s["id"], "state": s["attributes"].get("state")}
+            for s in client.api_request("GET", f"/reviewSubmissions?{query}").get("data", [])]
+
+
+def submission_items(client: Any, submission_id: str) -> list[dict[str, Any]]:
+    return client.api_request("GET", f"/reviewSubmissions/{submission_id}/items?limit=50").get("data", [])
+
+
+def data(kind: str, identifier: str | None = None, attributes: dict[str, Any] | None = None,
+         **relationships: tuple[str, str]) -> dict[str, Any]:
+    body: dict[str, Any] = {"type": kind}
+    if identifier:
+        body["id"] = identifier
+    if attributes is not None:
+        body["attributes"] = attributes
+    if relationships:
+        body["relationships"] = {name: {"data": {"type": t, "id": i}} for name, (t, i) in relationships.items()}
+    return {"data": body}
+
+
+def optional(client: Any, path: str) -> Any:
+    try:
+        return client.api_request("GET", path).get("data")
+    except asc_upload.AppStoreConnectHTTPError as exc:
+        if exc.status == 404:
+            return None
+        raise
+
+
+def missing_listing(client: Any, version_id: str, previous_id: str | None) -> list[str]:
+    """What the version lacks that review needs. Apple copies these from the version before; a text or a
+    picture that did not come over must not go to review empty."""
+    missing = []
+    localizations = client.api_request("GET", f"/appStoreVersions/{version_id}/appStoreVersionLocalizations").get("data", [])
+    if not localizations:
+        missing.append("localization")
+    for localization in localizations:
+        attributes = localization["attributes"]
+        missing += [f"{attributes.get('locale')} {name}" for name in ("description", "keywords", "supportUrl", "whatsNew")
+                    if not attributes.get(name)]
+        document = client.api_request(
+            "GET", f"/appStoreVersionLocalizations/{localization['id']}/appScreenshotSets?include=appScreenshots&limit=50")
+        shots = [i for i in document.get("included", []) if i.get("type") == "appScreenshots"]
+        if not shots or any(((s["attributes"].get("assetDeliveryState") or {}).get("state")) != "COMPLETE" for s in shots):
+            missing.append(f"{attributes.get('locale')} screenshots")
+    detail = optional(client, f"/appStoreVersions/{version_id}/appStoreReviewDetail")
+    if not detail or not detail["attributes"].get("notes"):
+        missing.append("review notes")
+    elif previous_id:
+        before = optional(client, f"/appStoreVersions/{previous_id}/appStoreReviewDetail")
+        attached = before and client.api_request(
+            "GET", f"/appStoreReviewDetails/{before['id']}/appStoreReviewAttachments").get("data")
+        if attached and not client.api_request(
+                "GET", f"/appStoreReviewDetails/{detail['id']}/appStoreReviewAttachments").get("data"):
+            missing.append("review attachment (the demo video)")
+    return missing
+
+
+def send(client: Any, app_id: str, version_id: str) -> str:
+    """Put the version into a review submission and send it; picks up one that was left unsent."""
+    open_ones = [s for s in review_submissions(client, app_id) if s["state"] in (UNSENT, SUBMISSION_REJECTED)]
+    if open_ones:
+        submission = open_ones[0]["id"]
+    else:
+        submission = client.api_request("POST", "/reviewSubmissions", data(
+            "reviewSubmissions", attributes={"platform": "IOS"}, app=("apps", app_id)))["data"]["id"]
+    items = submission_items(client, submission)
+    if not items:
+        client.api_request("POST", "/reviewSubmissionItems", data(
+            "reviewSubmissionItems", reviewSubmission=("reviewSubmissions", submission),
+            appStoreVersion=("appStoreVersions", version_id)))
+    for item in items:
+        if item["attributes"].get("state") == "REJECTED":
+            client.api_request("PATCH", f"/reviewSubmissionItems/{item['id']}",
+                               data("reviewSubmissionItems", item["id"], {"resolved": True}))
+    client.api_request("PATCH", f"/reviewSubmissions/{submission}",
+                       data("reviewSubmissions", submission, {"submitted": True}))
+    return submission
+
+
+def submit(client: Any, app_id: str, decided: dict[str, Any], notes: str,
+           sleep: Callable[[float], None] = time.sleep) -> dict[str, Any]:
+    """Make the build the next App Store version and send it to review. Safe to run again after a failure:
+    a draft version and an unsent submission are reused."""
+    build, current, on_sale = decided["build"], decided["current"], decided["on_sale"]
+    attributes = {"versionString": build["train"], "releaseType": "AFTER_APPROVAL"}
+    if current is None:
+        copyright_line = (on_sale or {}).get("copyright")
+        created = {**attributes, "platform": "IOS", **({"copyright": copyright_line} if copyright_line else {})}
+        version_id = client.api_request("POST", "/appStoreVersions", data(
+            "appStoreVersions", attributes=created, app=("apps", app_id)))["data"]["id"]
+    else:
+        version_id = current["id"]
+        client.api_request("PATCH", f"/appStoreVersions/{version_id}",
+                           data("appStoreVersions", version_id, attributes))
+    client.api_request("PATCH", f"/appStoreVersions/{version_id}/relationships/build", data("builds", build["id"]))
+    attached = optional(client, f"/appStoreVersions/{version_id}/build")
+    if not attached or attached.get("id") != build["id"]:
+        raise RuntimeError(f"version {build['train']} does not carry build {build['build_number']} after attaching it")
+    for localization in client.api_request(
+            "GET", f"/appStoreVersions/{version_id}/appStoreVersionLocalizations").get("data", []):
+        client.api_request("PATCH", f"/appStoreVersionLocalizations/{localization['id']}",
+                           data("appStoreVersionLocalizations", localization["id"], {"whatsNew": notes}))
+    # A new version's copies can take a moment to appear.
+    for attempt in range(4):
+        missing = missing_listing(client, version_id, (on_sale or {}).get("id"))
+        if not missing:
+            break
+        if attempt == 3:
+            raise RuntimeError(f"version {build['train']} is not sent: it lacks {', '.join(missing)}")
+        sleep(15)
+    return {"version_id": version_id, "submission_id": send(client, app_id, version_id)}
+
+
+# --- GitHub ------------------------------------------------------------------------------------
+
+
+def gh_api(path: str) -> Any:
+    out = subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True, timeout=60).stdout
+    return json.loads(out)
+
+
+def published_releases(repo: str, api: Callable[[str], Any] = gh_api) -> set[str]:
+    return {r["tag_name"].removeprefix("v") for r in api(f"repos/{repo}/releases?per_page=100")
+            if not r["draft"] and not r["prerelease"] and re.match(r"^v\d+\.\d+\.\d+$", r["tag_name"])}
+
+
+def upload_in_flight(repo: str, api: Callable[[str], Any] = gh_api) -> bool:
+    runs = api(f"repos/{repo}/actions/workflows/{IOS_WORKFLOW}/runs?status=in_progress&per_page=30")
+    for run in runs.get("workflow_runs", []):
+        if not run.get("display_title", "").endswith(IOS_PRODUCTION_RUN):
+            continue
+        steps = {s["name"]: s["status"] for job in api(f"repos/{repo}/actions/runs/{run['id']}/jobs").get("jobs", [])
+                 for s in job.get("steps", [])}
+        if steps.get(TRAIN_STEP) in ("in_progress", "completed") and steps.get(UPLOAD_STEP) != "completed":
+            return True
+    return False
+
+
+# --- What it says ------------------------------------------------------------------------------
+
+
+def brief(row: dict[str, Any] | None, state: bool = False) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    out = {"version": row.get("version") or row.get("train"), "release": release_of(row.get("build_number")),
+           "build_number": row.get("build_number")}
+    if state:
+        out["state"] = row.get("state")
+    return out
+
+
+def status_of(decided: dict[str, Any], now: float | None = None) -> dict[str, Any]:
+    """The record released.py reads."""
+    stamp = datetime.fromtimestamp(time.time() if now is None else now, timezone.utc)
+    return {"checked_at": stamp.strftime("%Y-%m-%dT%H:%M:%SZ"), "on_sale": brief(decided["on_sale"]),
+            "current": brief(decided["current"], state=True), "waiting": brief(decided["waiting"]),
+            "action": decided["action"], "reason": decided["reason"]}
+
+
+def named(row: dict[str, Any] | None) -> str:
+    if not row:
+        return "none"
+    text = brief(row)
+    return f"{text['release'] or '?'} (build {text['build_number'] or '?'}, App Store {text['version']})"
+
+
+def markdown(decided: dict[str, Any], dry_run: bool, notes: str | None) -> str:
+    current = decided["current"]
+    lines = ["## App Store" + (" (dry run)" if dry_run else ""), "",
+             f"- On sale: {named(decided['on_sale'])}",
+             f"- Next version: {named(current) + ' ' + current['state'] if current else 'none'}"]
+    if decided["waiting"]:
+        lines.append(f"- Waiting for its turn: {named(decided['waiting'])}")
+    if decided["stranded"]:
+        lines.append(f"- Cannot be a version (the store already has its TestFlight version): {named(decided['stranded'])}; "
+                     "the next release carries it")
+    if decided["action"] in ("submit", "send"):
+        verb = ("would submit" if dry_run else "submitted") if decided["action"] == "submit" else (
+            "would send" if dry_run else "sent")
+        lines.append(f"- {verb.capitalize()}: {named(decided['build'] if decided['action'] == 'submit' else current)} "
+                     f"({decided['reason']})")
+    else:
+        lines.append(f"- {decided['action'].capitalize()}: {decided['reason']}")
+    if notes:
+        lines += ["", "What's New:", "", notes]
+    return "\n".join(lines) + "\n"
+
+
+def last_send_failed(repo: str, api: Callable[[str], Any] = gh_api) -> bool:
+    """Whether the newest run that reached the App Store step failed in it."""
+    runs = api(f"repos/{repo}/actions/workflows/{REVIEW_WORKFLOW}/runs?status=completed&per_page=10")
+    for run_ in runs.get("workflow_runs", []):
+        for job in api(f"repos/{repo}/actions/runs/{run_['id']}/jobs").get("jobs", []):
+            for step in job.get("steps", []):
+                if step["name"] == APP_STORE_STEP and step.get("conclusion") in ("success", "failure"):
+                    return step["conclusion"] == "failure"
+    return False
+
+
+def watch_lines(client: Any, app_id: str, decided: dict[str, Any], submissions: list[dict[str, Any]],
+                send_failed: bool) -> list[str]:
+    """Lines that change only when something happened that a person is told about: a new version on sale,
+    a rejection, or a submission that failed. Stable otherwise, so Brain's Trigger stays quiet."""
+    lines = [f"AppStore on sale {named(decided['on_sale'])}"]
+    current = decided["current"]
+    if decided["action"] == "hold":
+        rejected = next((s for s in submissions if s["state"] == SUBMISSION_REJECTED), None)
+        items = sorted({i["attributes"].get("state", "?") for i in submission_items(client, rejected["id"])}) if rejected else []
+        lines.append(f"AppStore HELD {current['state'] if current else SUBMISSION_REJECTED} {named(current)}"
+                     + (f"; submission {rejected['id']} {rejected['state']}, items {','.join(items) or '-'}" if rejected else "")
+                     + f"; Apple's reason is not in its API: read it under App Review at {STORE_URL.format(app=app_id)}")
+    if send_failed:
+        lines.append(f"AppStore the last submission attempt failed: see the newest {REVIEW_WORKFLOW} run")
+    return lines
+
+
+def run(client: Any, app_id: str, releases: set[str], uploading: bool, notes_dir: pathlib.Path,
+        dry_run: bool = False, resubmit: bool = False,
+        sleep: Callable[[float], None] = time.sleep) -> tuple[dict[str, Any], str | None, list[dict[str, Any]]]:
+    reader = queue.ReadOnly(client) if dry_run else client
+    check_app(reader, app_id)
+    submissions = review_submissions(reader, app_id)
+    decided = plan(store_versions(reader, app_id), app_builds(reader, app_id), releases,
+                   [s["state"] for s in submissions], uploading, resubmit)
+    notes = None
+    if decided["action"] == "submit":
+        notes = whats_new(notes_dir, release_of((decided["on_sale"] or {}).get("build_number")),
+                          release_of(decided["build"]["build_number"]))
+    if not dry_run:
+        if decided["action"] == "submit":
+            submit(client, app_id, decided, notes, sleep)
+        elif decided["action"] == "send":
+            send(client, app_id, decided["current"]["id"])
+    return decided, notes, submissions
+
+
+def after_sending(client: Any, app_id: str, decided: dict[str, Any]) -> dict[str, Any]:
+    """The plan as it reads once the version was sent: it is the one in review now."""
+    build = decided["build"] if decided["action"] == "submit" else None
+    current = {"version": build["train"] if build else decided["current"]["version"],
+               "build_number": build["build_number"] if build else decided["current"]["build_number"],
+               "state": "WAITING_FOR_REVIEW"}
+    return {**decided, "current": current, "action": "wait", "reason": "sent to review", "waiting": None}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--app-id", required=True)
+    parser.add_argument("--key-id", required=True)
+    parser.add_argument("--key-path", required=True, type=pathlib.Path)
+    parser.add_argument("--issuer-id", default="", help="a Team key's issuer ID")
+    parser.add_argument("--repo", default="daoleno/mewla")
+    parser.add_argument("--notes-dir", type=pathlib.Path, default=HERE.parent / "release-notes")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--resubmit", action="store_true", help="send the newest release after a rejection was dealt with")
+    parser.add_argument("--watch", action="store_true", help="print Brain's Trigger lines (reads only)")
+    parser.add_argument("--summary", type=pathlib.Path)
+    parser.add_argument("--output", type=pathlib.Path)
+    args = parser.parse_args(argv)
+    if not re.match(r"^[1-9]\d*$", args.app_id):
+        raise SystemExit("error: --app-id must be numeric")
+    client = asc_upload.AppStoreConnectClient(args.key_id, args.key_path, issuer_id=args.issuer_id)
+    releases = published_releases(args.repo)
+    decided, notes, submissions = run(client, args.app_id, releases, upload_in_flight(args.repo), args.notes_dir,
+                                      dry_run=args.dry_run or args.watch, resubmit=args.resubmit)
+    if args.watch:
+        print("\n".join(watch_lines(client, args.app_id, decided, submissions, last_send_failed(args.repo))))
+        return 0
+    text = markdown(decided, args.dry_run, notes)
+    print(text)
+    if args.summary:
+        with args.summary.open("a", encoding="utf-8") as summary:
+            summary.write(text)
+    if args.output:
+        sent = not args.dry_run and decided["action"] in ("submit", "send")
+        record = status_of(after_sending(client, args.app_id, decided) if sent else decided)
+        args.output.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (KeyError, RuntimeError, TimeoutError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)
