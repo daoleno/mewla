@@ -232,8 +232,12 @@ and a half, and draws itself in the chat.
 - Some moments aren't for laughing: then the pet says so in a line and draws
   nothing.
 - It draws through your connected Onlora account (**Extensions**), one image of
-  its allowance for each picture and each changed line. Turning the switch on
-  allows the two comic tools on that account, also when you connect it later.
+  its allowance for each picture and each changed line, and keeps them in a
+  project there called **Mewla comics**. Turning the switch on allows four of
+  Onlora's tools on that account, also when you connect it later:
+  `create_project`, `add_asset`, `generate_image` and `edit_image`. These are
+  its general tools: while they are allowed, your other agents can use them
+  too, and spend its allowance, without asking.
   If Onlora changes one of them, or you turned one off yourself, the switch
   leaves that to you in **Extensions**.
 - Turning it off stops what is being made and takes back what the switch had

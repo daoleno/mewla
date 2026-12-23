@@ -12,6 +12,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,14 +22,19 @@ import (
 )
 
 // studio is a fake Onlora: it remembers every order as it arrived, answers the
-// same ref with the same job, and can lose an answer after taking an order or
-// fail a job.
+// same ref with the same job (and refuses it for another request), keeps the
+// projects and files it was given, and can lose an answer after taking an order
+// or fail a job.
 type studio struct {
 	mu      sync.Mutex
 	orders  []map[string]any
 	tools   []string
 	jobs    map[string]string // ref -> job
+	asked   map[string]string // ref -> the request
 	charged int
+	// projects are the account's, files what was added to them.
+	projects []string
+	added    []map[string]any
 	// loses is how many answers to an order get lost after it was taken,
 	// fails how many jobs fail.
 	loses, fails int
@@ -36,7 +43,7 @@ type studio struct {
 }
 
 func newStudio(t *testing.T) *studio {
-	s := &studio{jobs: map[string]string{}}
+	s := &studio{jobs: map[string]string{}, asked: map[string]string{}}
 	s.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		var out bytes.Buffer
 		_ = png.Encode(&out, image.NewGray(image.Rect(0, 0, 200, 300)))
@@ -50,7 +57,7 @@ func (s *studio) artist() *Artist {
 	return &Artist{
 		HTTP: s.server.Client(), Pause: time.Millisecond,
 		Accounts: func(context.Context) ([]Account, error) {
-			return []Account{{ID: "acc", Tools: map[string]bool{toolDraw: true, toolLine: true, toolJob: true}}}, nil
+			return []Account{{ID: "acc", Tools: allowedTools()}}, nil
 		},
 		Call: func(_ context.Context, _, tool string, args map[string]any) (json.RawMessage, error) {
 			s.mu.Lock()
@@ -73,7 +80,33 @@ func (s *studio) artist() *Artist {
 				}
 				return answer(map[string]any{"jobs": []any{map[string]any{"id": job, "status": "succeeded"}}, "assets": []any{map[string]any{"id": "img_" + strings.ReplaceAll(job, ".", ""), "url": s.server.URL}}})
 			}
+			switch tool {
+			case toolList:
+				listed := []any{}
+				for _, id := range s.projects {
+					listed = append(listed, map[string]any{"id": id, "title": projectTitle})
+				}
+				return answer(map[string]any{"projects": listed})
+			case toolProject:
+				id := fmt.Sprintf("prj_%d", len(s.projects)+1)
+				s.projects = append(s.projects, id)
+				return answer(map[string]any{"id": id})
+			case toolSheet:
+				if !slices.Contains(s.projects, args["project_id"].(string)) {
+					return refusal(notFound), nil
+				}
+				s.added = append(s.added, args)
+				return answer(map[string]any{"asset": map[string]any{"id": fmt.Sprintf("img_sheet%d", len(s.added))}})
+			}
 			ref := args["ref"].(string)
+			request, _ := json.Marshal(args)
+			if had, used := s.asked[ref]; used && had != string(request) {
+				return refusal(conflict), nil
+			}
+			if _, used := s.asked[ref]; !used && !slices.Contains(s.projects, args["project_id"].(string)) {
+				return refusal(notFound), nil
+			}
+			s.asked[ref] = string(request)
 			s.tools, s.orders = append(s.tools, tool), append(s.orders, args)
 			job, known := s.jobs[ref]
 			if !known {
@@ -90,9 +123,23 @@ func (s *studio) artist() *Artist {
 				s.loses--
 				return nil, errors.New("context deadline exceeded")
 			}
-			return answer(map[string]any{"job": map[string]any{"id": job, "status": "queued"}, "assets": []any{}})
+			return answer(map[string]any{"jobs": []any{map[string]any{"id": job, "status": "queued"}}, "assets": []any{}})
 		},
 	}
+}
+
+// allowedTools is an account that may draw comics.
+func allowedTools() map[string]bool {
+	out := map[string]bool{toolJob: true}
+	for _, tool := range Tools {
+		out[tool] = true
+	}
+	return out
+}
+
+// prompted is what an order for a page told the model.
+func prompted(order map[string]any) string {
+	return order["items"].([]any)[0].(map[string]any)["prompt"].(string)
 }
 
 // sent is everything that left, as text.
@@ -221,8 +268,16 @@ func TestAMomentBecomesAComic(t *testing.T) {
 	if plain != image.Pt(200, 300) || marked.X != 200 || marked.Y <= 300 {
 		t.Fatalf("pictures %v and %v", plain, marked)
 	}
-	if sent := r.studio.sent(); strings.Contains(sent, "快递") || !strings.Contains(sent, `"cat":"p13"`) {
+	if sent := r.studio.sent(); strings.Contains(sent, "快递") || !strings.Contains(sent, cats["p13"].look) {
 		t.Fatalf("sent %s", sent)
+	}
+	// One page, one call, drawn with the cat's sheet in view.
+	if len(r.studio.orders) != 1 || r.studio.tools[0] != toolDraw || len(r.studio.added) != 1 || r.studio.added[0]["title"] != "Comic cat p13" {
+		t.Fatalf("ordered %q with %d files", r.studio.tools, len(r.studio.added))
+	}
+	item := r.studio.orders[0]["items"].([]any)[0].(map[string]any)
+	if item["size"] != "1024x1536" || item["quality"] != "high" || !reflect.DeepEqual(item["references"], []any{"img_sheet1"}) || item["model"] != nil {
+		t.Fatalf("ordered %v", item)
 	}
 }
 
@@ -513,7 +568,7 @@ func TestALineIsChangedInWordsAndTakenBack(t *testing.T) {
 		t.Fatalf("%+v", take)
 	}
 	order := r.studio.orders[len(r.studio.orders)-1]
-	if r.studio.tools[len(r.studio.tools)-1] != toolLine || order["panel"] != 4 || order["caption"] != "Fine." || !strings.HasPrefix(order["comic"].(string), "img_") {
+	if r.studio.tools[len(r.studio.tools)-1] != toolLine || !reflect.DeepEqual(order["region"], panelRegion(4)) || order["prompt"] != captionPrompt("Fine.") || order["quality"] != "high" || !strings.HasPrefix(order["asset_id"].(string), "img_") {
 		t.Fatalf("ordered %v", order)
 	}
 	if view, _ = r.Undo(view.ID, 0); view.Takes[0].Picture != first || view.Takes[0].Undo {
@@ -753,7 +808,7 @@ func TestAnOrderStaysWithItsAccount(t *testing.T) {
 	r := newRig(t)
 	r.list = lines(`{"ok":true,"panel":4,"caption":"Fine.","private":[]}`)
 	r.studio.loses = asks
-	allowed := map[string]bool{toolDraw: true, toolLine: true, toolJob: true}
+	allowed := allowedTools()
 	a, b := Account{ID: "a", Tools: allowed}, Account{ID: "b", Tools: allowed}
 	var mu sync.Mutex
 	accounts, used := []Account{a, b}, []string{}
@@ -1050,8 +1105,8 @@ func TestARowChatDidNotTakeIsShownAgain(t *testing.T) {
 // What Settings says is what the person can do about it, of the account that
 // is nearest to drawing.
 func TestWhatIsMissing(t *testing.T) {
-	yes := map[string]bool{toolDraw: true, toolLine: true, toolJob: true}
-	no := map[string]bool{toolDraw: false, toolLine: true, toolJob: true}
+	yes, no := allowedTools(), allowedTools()
+	no[toolDraw] = false
 	old := Account{Tools: map[string]bool{toolJob: true}}
 	changed := Account{Tools: no, Changed: map[string]bool{toolDraw: true}}
 	for _, c := range []struct {
@@ -1059,7 +1114,7 @@ func TestWhatIsMissing(t *testing.T) {
 		want     string
 	}{
 		{nil, "Connect Onlora"}, {[]Account{{Paused: true, Tools: yes}}, "Turn on Onlora"}, {[]Account{old}, "can’t draw comics"},
-		{[]Account{old, {Tools: no}}, "Allow Onlora’s comic tools"}, {[]Account{{Tools: no}, changed}, "Onlora changed"}, {[]Account{changed, {Tools: yes}}, ""},
+		{[]Account{old, {Tools: no}}, "Allow Onlora’s drawing tools"}, {[]Account{{Tools: no}, changed}, "Onlora changed"}, {[]Account{changed, {Tools: yes}}, ""},
 	} {
 		if got := Missing(c.accounts); c.want == "" && got != "" || !strings.Contains(got, c.want) {
 			t.Errorf("%+v: %q, want %q", c.accounts, got, c.want)
@@ -1157,12 +1212,16 @@ func TestAScriptTheEngineRefusesIsWrittenAnew(t *testing.T) {
 			r := newRig(t)
 			var mu sync.Mutex
 			var refs []string
-			r.Artist.Call = func(_ context.Context, _, tool string, args map[string]any) (json.RawMessage, error) {
+			call := r.Artist.Call
+			r.Artist.Call = func(ctx context.Context, account, tool string, args map[string]any) (json.RawMessage, error) {
+				if tool != toolDraw && tool != toolJob {
+					return call(ctx, account, tool, args)
+				}
 				if tool != toolJob {
 					mu.Lock()
 					refs = append(refs, args["ref"].(string))
 					mu.Unlock()
-					return json.RawMessage(`{"structuredContent":{"job":{"id":"j","status":"queued"}}}`), nil
+					return json.RawMessage(`{"structuredContent":{"jobs":[{"id":"j","status":"queued"}]}}`), nil
 				}
 				return json.RawMessage(`{"structuredContent":{"jobs":[{"id":"j","status":"failed","error":{"code":"` + code + `","message":"m","retryable":false}}]}}`), nil
 			}
@@ -1247,7 +1306,11 @@ func TestAnAccountProblemKeepsTheScript(t *testing.T) {
 	for code, say := range map[string]string{"ACCESS_REQUIRED": sayNoAccess, "MODEL_UNAVAILABLE": sayNoDrawing, "UNAUTHORIZED": sayNoDrawing, quotaExceeded: sayNoQuota, "INVALID_WORK": sayRefused} {
 		t.Run(code, func(t *testing.T) {
 			r := newRig(t)
-			r.Artist.Call = func(context.Context, string, string, map[string]any) (json.RawMessage, error) {
+			call := r.Artist.Call
+			r.Artist.Call = func(ctx context.Context, account, tool string, args map[string]any) (json.RawMessage, error) {
+				if tool != toolDraw && tool != toolJob {
+					return call(ctx, account, tool, args)
+				}
 				return refusal(code), nil
 			}
 			view := r.drawn(t)

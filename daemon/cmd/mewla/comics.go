@@ -159,6 +159,7 @@ func (c *comicMaker) accounts(ctx context.Context) ([]comics.Account, error) {
 
 func (c *comicMaker) artist() *comics.Artist {
 	return &comics.Artist{
+		StatePath: filepath.Join(comics.Dir(c.stateDir), "onlora.json"),
 		Accounts: func(ctx context.Context) ([]comics.Account, error) {
 			// Onlora may have been connected since comics went on.
 			c.allow(ctx, false)
@@ -184,8 +185,8 @@ func (c *comicMaker) artist() *comics.Artist {
 // Setting is the Labs switch.
 func (c *comicMaker) Setting() comics.Setting { return comics.ReadSetting(c.stateDir) }
 
-// Set turns comics on or off. Turning them on is the person's yes to the two
-// tools that draw them on their Onlora account, and to nothing else there. Off
+// Set turns comics on or off. Turning them on is the person's yes to the tools
+// that draw them on their Onlora account (comics.Tools), and to no other. Off
 // ends what is being made first, then takes back what the switch allowed.
 // Check says how it stands.
 func (c *comicMaker) Set(ctx context.Context, on bool, pet string) error {
@@ -201,9 +202,9 @@ func (c *comicMaker) Set(ctx context.Context, on bool, pet string) error {
 	return nil
 }
 
-const comicsStillAllowed = "Onlora still allows comics. Turn its comic tools off in Extensions"
+const comicsStillAllowed = "Onlora still allows comics. Turn its drawing tools off in Extensions"
 
-// Check brings the two tools in line with the switch and says what is left for
+// Check brings the tools in line with the switch and says what is left for
 // the person to do: on, what keeps a comic from being drawn; off, what could
 // not be taken back. "" is nothing.
 func (c *comicMaker) Check(ctx context.Context) string {

@@ -102,9 +102,12 @@ type Page struct {
 	Serial  int    `json:"serial"`
 	Try     int    `json:"try"`
 	Account string `json:"account,omitempty"`
-	Asset   string `json:"asset,omitempty"`
-	File    string `json:"file,omitempty"`
-	Marked  string `json:"marked,omitempty"`
+	// Order is what that id asked for, written before it was first sent: it is
+	// asked again word for word.
+	Order  map[string]any `json:"order,omitempty"`
+	Asset  string         `json:"asset,omitempty"`
+	File   string         `json:"file,omitempty"`
+	Marked string         `json:"marked,omitempty"`
 }
 
 // Take is one ending.
@@ -1024,18 +1027,20 @@ func ref(id string, take, serial, try int) string {
 }
 
 // order draws one picture of an ending and leaves it on disk. page is how its
-// order stands: its account and its try are written down (keepPage) before
-// anything goes out, so an id is never lost and never asked of another account.
-func (m *Manager) order(run context.Context, id string, take int, page Page, tool string, args map[string]any, keepPage func(Page) error) (Page, error) {
+// order stands: its account, what it asks for (compose) and its try are written
+// down (keepPage) before anything goes out, so an id is never lost, never asked
+// of another account and never asked for something else.
+func (m *Manager) order(run context.Context, id string, take int, page Page, tool string, compose func(ctx context.Context, account string) (map[string]any, error), keepPage func(Page) error) (Page, error) {
 	ctx, cancel := context.WithTimeout(run, drawTime)
 	defer cancel()
+	afresh := false
 	for {
 		account, err := m.Artist.Pick(ctx, page.Account)
 		if err != nil {
 			return page, err
 		}
 		if account != page.Account {
-			page.Account = account
+			page.Account, page.Order = account, nil
 			if err := keepPage(page); err != nil {
 				return page, err
 			}
@@ -1043,12 +1048,45 @@ func (m *Manager) order(run context.Context, id string, take int, page Page, too
 		if !m.on() {
 			return page, ErrOff
 		}
-		picture, err := m.Artist.Order(ctx, account, tool, ref(id, take, page.Serial, page.Try), args)
+		if page.Order == nil {
+			if page.Order, err = compose(ctx, account); err != nil {
+				if forGood(err) {
+					// What was refused is the project or the sheet, not the
+					// script: that is kept.
+					err = errors.New(err.Error())
+				}
+				return page, err
+			}
+			if err := keepPage(page); err != nil {
+				return page, err
+			}
+			if !m.on() {
+				return page, ErrOff
+			}
+		}
+		picture, err := m.Artist.Order(ctx, account, tool, ref(id, take, page.Serial, page.Try), page.Order)
+		var refused refusedOrder
+		if errors.As(err, &refused) && !afresh && (refused.code == notFound || refused.code == assetNotFound || refused.code == conflict) {
+			// Nothing was taken under this id: the project or the sheet is
+			// gone, and is made again. An id already used for something else
+			// is left for the next one.
+			if refused.code == conflict {
+				page.Try++
+			} else {
+				m.Artist.forget(account)
+			}
+			afresh, page.Order = true, nil
+			if keepErr := keepPage(page); keepErr != nil {
+				return page, keepErr
+			}
+			continue
+		}
 		var failed failedJob
 		if errors.As(err, &failed) {
 			// Nothing was charged: the next order has an id of its own, and a
 			// first drawing may go to any account.
 			logger.Info("Onlora failed a comic", applog.Err(err))
+			page.Order = nil
 			if page.Try++; tool == toolDraw {
 				page.Account = ""
 			}
@@ -1067,7 +1105,7 @@ func (m *Manager) order(run context.Context, id string, take int, page Page, too
 		if !ok || run.Err() != nil {
 			return page, errMoved
 		}
-		page.State, page.Asset = StateReady, picture.asset
+		page.State, page.Asset, page.Order = StateReady, picture.asset, nil
 		name := "comic-" + strconv.Itoa(take+1) + "-" + strconv.Itoa(page.Serial+1) + "-" + strconv.Itoa(page.Try+1)
 		page.File, page.Marked, err = keep(filepath.Join(m.Dir, id), name, picture.data, comic.Pet)
 		return page, err
@@ -1109,11 +1147,12 @@ func (m *Manager) draw(run context.Context, id string, index int) {
 	// The script on disk is held to the gate again: this is the last look
 	// before it leaves.
 	err := error(errPrivate)
-	if hits := m.gate(comic.Private).Hits(take.Script.texts()...); len(hits) == 0 {
-		cast, things := take.Script.Cast, take.Script.Things
-		page, err = m.order(run, id, index, page, toolDraw, map[string]any{"script": map[string]any{
-			"cat": comic.Pet, "cast": append([]string{}, cast...), "things": append([]string{}, things...), "panels": take.Script.Panels,
-		}}, func(page Page) error {
+	if problem := take.Script.problem(); problem != "" {
+		err = refusedOrder{invalidInput, problem}
+	} else if hits := m.gate(comic.Private).Hits(take.Script.texts()...); len(hits) == 0 {
+		page, err = m.order(run, id, index, page, toolDraw, func(ctx context.Context, account string) (map[string]any, error) {
+			return m.Artist.pageOrder(ctx, account, comic.Pet, take.Script)
+		}, func(page Page) error {
 			return m.change(id, func(c *Comic) error {
 				if run.Err() != nil {
 					return errMoved
@@ -1197,11 +1236,13 @@ func (m *Manager) redo(run context.Context, id string, index, at int) {
 			return
 		}
 	}
-	if len(m.gate(comic.Private, change.Private).Hits(change.Line)) > 0 {
+	if len(m.gate(comic.Private, change.Private).Hits(change.Line)) > 0 || forbidden(change.Line) != "" {
 		drop(sayNoLine)
 		return
 	}
-	out, err := m.order(run, id, index, change, toolLine, map[string]any{"comic": before.Asset, "panel": change.Panel, "caption": change.Line}, keepPage)
+	out, err := m.order(run, id, index, change, toolLine, func(ctx context.Context, account string) (map[string]any, error) {
+		return m.Artist.lineOrder(ctx, account, before.Asset, change.Panel, change.Line)
+	}, keepPage)
 	if err != nil {
 		if run.Err() == nil {
 			logger.Info("a comic's line was not changed", applog.Err(err))

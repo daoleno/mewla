@@ -390,8 +390,9 @@ when you ask for one.
   `routing.md` names a different one: **Comics** for the writer, **Private
   things in comics** for the second reading.
 - **What goes to Onlora:** the finished drawing script (who stands where, and
-  the four captions), which of Mewla's pets stars in it, and a random id. Never
-  the message, the picture or the title.
+  the four captions) inside the instructions for the image model, the reference
+  drawing of the pet that stars in it, and a random id. Never the message, the
+  picture or the title.
 - **What is taken out:** names of people, companies, products and places, dates,
   prices and long numbers. The agent that writes the script leaves them out, a
   second reading of the moment lists them on its own, and Mewla checks every

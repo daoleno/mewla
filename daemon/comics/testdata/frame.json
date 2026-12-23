@@ -1,0 +1,256 @@
+{
+ "comics": [
+  {
+   "pet": "p05",
+   "script": {
+    "cast": [
+     "MOTHER: a short round grown-up in a plain green cardigan"
+    ],
+    "things": [
+     "BOX: a plain brown box"
+    ],
+    "panels": [
+     {
+      "picture": "THE CAT sits left of the box.",
+      "caption": "签收了"
+     },
+     {
+      "picture": "THE CAT climbs into the box.",
+      "caption": "拆开看看"
+     },
+     {
+      "picture": "THE CAT looks out, very still.",
+      "caption": "先别动"
+     },
+     {
+      "picture": "THE CAT wears the box like a hat.",
+      "caption": "归我了"
+     }
+    ]
+   },
+   "prompt": "A finished four-panel comic, drawn in rough wax crayon with a thick dark-brown brush outline on warm cream paper, like a page from a great children's picture book. Limited palette: cream, vermilion red, dark brown, plus two soft accent colours.\n\nTHE CAT is the star: exactly the cat on the reference sheet, the same character in every panel. Cream-white, two short vermilion stripes on the forehead, two red whisker marks on each cheek, a few red stripes on the back, half-lidded dark eyes, a tiny unimpressed frown, one thick red-ringed tail. One single round lumpy mass with stubby legs growing out of the body, no joints. Exactly one tail, two front paws and two back paws and never a fifth limb: a paw that holds, points or lifts is one of the two front paws, not an extra one. Its poses are pushed to a funny extreme with a bold clear silhouette; its face stays deadpan unless said. The reference sheet shows only the character: do not copy its layout or white background.\n\nLAYOUT: a strict grid of two columns and two rows of equal panels, read top-left, top-right, bottom-left, bottom-right, each with a drawn border, even plain gutters and an even plain margin all round. Under each panel, outside its border, a plain strip with that panel's caption, centred, on one line, large and easy to read on a phone. Nothing crosses a border.\n\nPEOPLE (simple generic figures in the same hand, round plain faces with dot eyes; same look in every panel): MOTHER: a short round grown-up in a plain green cardigan\n\nTHINGS (same look every time, blank, no writing): BOX: a plain brown box\n\nPANEL 1 (top-left): THE CAT sits left of the box.\n\nPANEL 2 (top-right): THE CAT climbs into the box.\n\nPANEL 3 (bottom-left): THE CAT looks out, very still.\n\nPANEL 4 (bottom-right): THE CAT wears the box like a hat.\n\nWORDS: all in Simplified Chinese, in one clear even hand-lettered style that fits the drawing, every character complete and correct. The captions, character for character, with exactly this punctuation, no quotation marks, nothing left out and nothing turned into a sign:\nunder panel 1: 签收了\nunder panel 2: 拆开看看\nunder panel 3: 先别动\nunder panel 4: 归我了\nThere is no other text, letter, number, sign, logo, signature or watermark anywhere in the picture.\n\nBig simple shapes, plenty of empty space, few details, the important thing in each panel large. Readable at a glance on a phone."
+  },
+  {
+   "pet": "p11",
+   "script": {
+    "cast": [],
+    "things": [],
+    "panels": [
+     {
+      "picture": "THE CAT sits left of the box.",
+      "caption": "Not my box."
+     },
+     {
+      "picture": "THE CAT climbs into the box.",
+      "caption": "Fine, my box."
+     },
+     {
+      "picture": "THE CAT looks out, very still.",
+      "caption": "Don't."
+     },
+     {
+      "picture": "THE CAT wears the box like a hat.",
+      "caption": "Mine now?"
+     }
+    ]
+   },
+   "prompt": "A finished four-panel comic, drawn in soft graphite pencil and grey wash with a dark soft outline on warm white paper, like a tender picture book, with one single accent colour, brick red, used for the important thing.\n\nTHE CAT is the star: exactly the cat on the reference sheet, the same character in every panel. A round grey tabby with darker stripes, white muzzle and chest, white paws, pink inner ears, very big glossy dark eyes, a ringed grey tail. Exactly one tail, two front paws and two back paws and never a fifth limb: a paw that holds, points or lifts is one of the two front paws, not an extra one. Its poses are pushed to a funny extreme with a bold clear silhouette; its face stays deadpan unless said. The reference sheet shows only the character: do not copy its layout or white background.\n\nLAYOUT: a strict grid of two columns and two rows of equal panels, read top-left, top-right, bottom-left, bottom-right, each with a drawn border, even plain gutters and an even plain margin all round. Under each panel, outside its border, a plain strip with that panel's caption, centred, on one line, large and easy to read on a phone. Nothing crosses a border.\n\nPANEL 1 (top-left): THE CAT sits left of the box.\n\nPANEL 2 (top-right): THE CAT climbs into the box.\n\nPANEL 3 (bottom-left): THE CAT looks out, very still.\n\nPANEL 4 (bottom-right): THE CAT wears the box like a hat.\n\nWORDS: in one clear even hand-lettered style that fits the drawing, spelled exactly. The captions, character for character, with exactly this punctuation, no quotation marks, nothing left out and nothing turned into a sign:\nunder panel 1: Not my box.\nunder panel 2: Fine, my box.\nunder panel 3: Don't.\nunder panel 4: Mine now?\nThere is no other text, letter, number, sign, logo, signature or watermark anywhere in the picture.\n\nBig simple shapes, plenty of empty space, few details, the important thing in each panel large. Readable at a glance on a phone."
+  },
+  {
+   "pet": "p12",
+   "script": {
+    "cast": [
+     "A: a tall grown-up in a red jumper",
+     "B: a small grown-up in a blue apron"
+    ],
+    "things": [
+     "CUP: a clear cup",
+     "BED: a low grey bed",
+     "LAMP: a yellow desk lamp",
+     "SOCK: a striped sock"
+    ],
+    "panels": [
+     {
+      "picture": "THE CAT sits left of the box.",
+      "caption": "最后一杯，告个别"
+     },
+     {
+      "picture": "THE CAT climbs into the box.",
+      "caption": "就看十分钟"
+     },
+     {
+      "picture": "THE CAT looks out, very still.",
+      "caption": "「我不困」"
+     },
+     {
+      "picture": "THE CAT wears the box like a hat.",
+      "caption": "汪。"
+     }
+    ]
+   },
+   "prompt": "A finished four-panel comic, made as a cut-paper collage: layered matte craft paper with soft real shadows and slightly torn edges, on pale oatmeal paper. Palette: cream, charcoal, orange, plus one teal accent.\n\nTHE CAT is the star: exactly the cat on the reference sheet, the same character in every panel. A cream calico with a charcoal patch over one ear, an orange patch over the other, charcoal and orange patches on its flanks, round black eyes, three whiskers a side, an orange tail with a cream tip. Exactly one tail, two front paws and two back paws and never a fifth limb: a paw that holds, points or lifts is one of the two front paws, not an extra one. Its poses are pushed to a funny extreme with a bold clear silhouette; its face stays deadpan unless said. The reference sheet shows only the character: do not copy its layout or white background.\n\nLAYOUT: a strict grid of two columns and two rows of equal panels, read top-left, top-right, bottom-left, bottom-right, each with a drawn border, even plain gutters and an even plain margin all round. Under each panel, outside its border, a plain strip with that panel's caption, centred, on one line, large and easy to read on a phone. Nothing crosses a border.\n\nPEOPLE (simple generic figures in the same hand, round plain faces with dot eyes; same look in every panel): A: a tall grown-up in a red jumper B: a small grown-up in a blue apron\n\nTHINGS (same look every time, blank, no writing): CUP: a clear cup BED: a low grey bed LAMP: a yellow desk lamp SOCK: a striped sock\n\nPANEL 1 (top-left): THE CAT sits left of the box.\n\nPANEL 2 (top-right): THE CAT climbs into the box.\n\nPANEL 3 (bottom-left): THE CAT looks out, very still.\n\nPANEL 4 (bottom-right): THE CAT wears the box like a hat.\n\nWORDS: all in Simplified Chinese, in one clear even hand-lettered style that fits the drawing, every character complete and correct. The captions, character for character, with exactly this punctuation, no quotation marks, nothing left out and nothing turned into a sign:\nunder panel 1: 最后一杯，告个别\nunder panel 2: 就看十分钟\nunder panel 3: 「我不困」\nunder panel 4: 汪。\nThere is no other text, letter, number, sign, logo, signature or watermark anywhere in the picture.\n\nBig simple shapes, plenty of empty space, few details, the important thing in each panel large. Readable at a glance on a phone."
+  },
+  {
+   "pet": "p13",
+   "script": {
+    "cast": [
+     "FRIEND: a small person in a plain yellow jumper"
+    ],
+    "things": [
+     "KEY: a big brass key"
+    ],
+    "panels": [
+     {
+      "picture": "THE CAT holds 2 keys in its front paws.",
+      "caption": "Just 5 minutes"
+     },
+     {
+      "picture": "THE CAT climbs into the box.",
+      "caption": "“Sure.”"
+     },
+     {
+      "picture": "THE CAT looks out, very still.",
+      "caption": "Still here & <fine>"
+     },
+     {
+      "picture": "THE CAT wears the box like a hat.",
+      "caption": "No."
+     }
+    ]
+   },
+   "prompt": "A finished four-panel comic, drawn as crisp 16-bit pixel art with big square pixels, thick black pixel outlines, flat colours and no smoothing, like a scene from a beloved handheld game. Light warm-grey background, a small bright palette. The lettering is a clean pixel font.\n\nTHE CAT is the star: exactly the cat on the reference sheet, the same character in every panel. A black-and-white tuxedo cat: black body, white muzzle, chest and paws, white tail tip, big round yellow eyes. Exactly one tail, two front paws and two back paws and never a fifth limb: a paw that holds, points or lifts is one of the two front paws, not an extra one. Its poses are pushed to a funny extreme with a bold clear silhouette; its face stays deadpan unless said. The reference sheet shows only the character: do not copy its layout or white background.\n\nLAYOUT: a strict grid of two columns and two rows of equal panels, read top-left, top-right, bottom-left, bottom-right, each with a drawn border, even plain gutters and an even plain margin all round. Under each panel, outside its border, a plain strip with that panel's caption, centred, on one line, large and easy to read on a phone. Nothing crosses a border.\n\nPEOPLE (simple generic figures in the same hand, round plain faces with dot eyes; same look in every panel): FRIEND: a small person in a plain yellow jumper\n\nTHINGS (same look every time, blank, no writing): KEY: a big brass key\n\nPANEL 1 (top-left): THE CAT holds 2 keys in its front paws.\n\nPANEL 2 (top-right): THE CAT climbs into the box.\n\nPANEL 3 (bottom-left): THE CAT looks out, very still.\n\nPANEL 4 (bottom-right): THE CAT wears the box like a hat.\n\nWORDS: in one clear even hand-lettered style that fits the drawing, spelled exactly. The captions, character for character, with exactly this punctuation, no quotation marks, nothing left out and nothing turned into a sign:\nunder panel 1: Just 5 minutes\nunder panel 2: “Sure.”\nunder panel 3: Still here & <fine>\nunder panel 4: No.\nThere is no other text, letter, number, sign, logo, signature or watermark anywhere in the picture.\n\nBig simple shapes, plenty of empty space, few details, the important thing in each panel large. Readable at a glance on a phone."
+  },
+  {
+   "pet": "p14",
+   "script": {
+    "cast": [
+     "A: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "B: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ],
+    "things": [
+     "T: 物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物",
+     "T: 物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物",
+     "T: 物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物",
+     "T: 物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物",
+     "T: 物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物",
+     "T: 物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物",
+     "T: 物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物",
+     "T: 物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物"
+    ],
+    "panels": [
+     {
+      "picture": "THE CAT xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "caption": "长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长"
+     },
+     {
+      "picture": "THE CAT xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "caption": "长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长"
+     },
+     {
+      "picture": "THE CAT xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "caption": "长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长"
+     },
+     {
+      "picture": "THE CAT xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "caption": "长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长"
+     }
+    ]
+   },
+   "prompt": "A finished four-panel comic, drawn entirely in blue ballpoint pen on off-white notebook paper without lines: fine hatching, sure loose strokes, a pale lilac-pink tint only on the cat, everything else plain blue ink, the way a gifted student doodles in a margin.\n\nTHE CAT is the star: exactly the cat on the reference sheet, the same character in every panel. A hairless sphynx cat with enormous pointed ears, wrinkles on the forehead, big worried blue eyes, a round pear-shaped body and a thin tail. Exactly one tail, two front paws and two back paws and never a fifth limb: a paw that holds, points or lifts is one of the two front paws, not an extra one. Its poses are pushed to a funny extreme with a bold clear silhouette; its face stays deadpan unless said. The reference sheet shows only the character: do not copy its layout or white background.\n\nLAYOUT: a strict grid of two columns and two rows of equal panels, read top-left, top-right, bottom-left, bottom-right, each with a drawn border, even plain gutters and an even plain margin all round. Under each panel, outside its border, a plain strip with that panel's caption, centred, on one line, large and easy to read on a phone. Nothing crosses a border.\n\nPEOPLE (simple generic figures in the same hand, round plain faces with dot eyes; same look in every panel): A: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx B: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\nTHINGS (same look every time, blank, no writing): T: 物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物 T: 物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物 T: 物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物 T: 物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物 T: 物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物 T: 物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物 T: 物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物 T: 物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物物\n\nPANEL 1 (top-left): THE CAT xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\nPANEL 2 (top-right): THE CAT xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\nPANEL 3 (bottom-left): THE CAT xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\nPANEL 4 (bottom-right): THE CAT xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\nWORDS: all in Simplified Chinese, in one clear even hand-lettered style that fits the drawing, every character complete and correct. The captions, character for character, with exactly this punctuation, no quotation marks, nothing left out and nothing turned into a sign:\nunder panel 1: 长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长\nunder panel 2: 长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长\nunder panel 3: 长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长\nunder panel 4: 长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长\nThere is no other text, letter, number, sign, logo, signature or watermark anywhere in the picture.\n\nBig simple shapes, plenty of empty space, few details, the important thing in each panel large. Readable at a glance on a phone."
+  },
+  {
+   "pet": "p15",
+   "script": {
+    "cast": [],
+    "things": [
+     "TABLE: a round wooden table"
+    ],
+    "panels": [
+     {
+      "picture": "THE CAT sits left of the box.",
+      "caption": "再睡五分钟"
+     },
+     {
+      "picture": "THE CAT climbs into the box.",
+      "caption": "OK，起了"
+     },
+     {
+      "picture": "THE CAT looks out, very still.",
+      "caption": "好。"
+     },
+     {
+      "picture": "THE CAT wears the box like a hat.",
+      "caption": "zzz"
+     }
+    ]
+   },
+   "prompt": "A finished four-panel comic, printed as a two-colour risograph: only mustard yellow and deep navy blue plus their overprint on off-white paper, visible grain, slight misregistration, flat bold shapes.\n\nTHE CAT is the star: exactly the cat on the reference sheet, the same character in every panel. A golden-yellow tabby with deep navy stripes, white muzzle and belly, big shiny navy eyes, a ringed tail. Exactly one tail, two front paws and two back paws and never a fifth limb: a paw that holds, points or lifts is one of the two front paws, not an extra one. Its poses are pushed to a funny extreme with a bold clear silhouette; its face stays deadpan unless said. The reference sheet shows only the character: do not copy its layout or white background.\n\nLAYOUT: a strict grid of two columns and two rows of equal panels, read top-left, top-right, bottom-left, bottom-right, each with a drawn border, even plain gutters and an even plain margin all round. Under each panel, outside its border, a plain strip with that panel's caption, centred, on one line, large and easy to read on a phone. Nothing crosses a border.\n\nTHINGS (same look every time, blank, no writing): TABLE: a round wooden table\n\nPANEL 1 (top-left): THE CAT sits left of the box.\n\nPANEL 2 (top-right): THE CAT climbs into the box.\n\nPANEL 3 (bottom-left): THE CAT looks out, very still.\n\nPANEL 4 (bottom-right): THE CAT wears the box like a hat.\n\nWORDS: all in Simplified Chinese, in one clear even hand-lettered style that fits the drawing, every character complete and correct. The captions, character for character, with exactly this punctuation, no quotation marks, nothing left out and nothing turned into a sign:\nunder panel 1: 再睡五分钟\nunder panel 2: OK，起了\nunder panel 3: 好。\nunder panel 4: zzz\nThere is no other text, letter, number, sign, logo, signature or watermark anywhere in the picture.\n\nBig simple shapes, plenty of empty space, few details, the important thing in each panel large. Readable at a glance on a phone."
+  },
+  {
+   "pet": "p11",
+   "script": {
+    "cast": [
+     "BOSS: a tall grown-up in a grey suit"
+    ],
+    "things": [],
+    "panels": [
+     {
+      "picture": "THE CAT sits left of the box.",
+      "caption": "开会"
+     },
+     {
+      "picture": "THE CAT climbs into the box.",
+      "caption": "还开会"
+     },
+     {
+      "picture": "THE CAT looks out, very still.",
+      "caption": "……"
+     },
+     {
+      "picture": "THE CAT wears the box like a hat.",
+      "caption": "喵会"
+     }
+    ]
+   },
+   "prompt": "A finished four-panel comic, drawn in soft graphite pencil and grey wash with a dark soft outline on warm white paper, like a tender picture book, with one single accent colour, brick red, used for the important thing.\n\nTHE CAT is the star: exactly the cat on the reference sheet, the same character in every panel. A round grey tabby with darker stripes, white muzzle and chest, white paws, pink inner ears, very big glossy dark eyes, a ringed grey tail. Exactly one tail, two front paws and two back paws and never a fifth limb: a paw that holds, points or lifts is one of the two front paws, not an extra one. Its poses are pushed to a funny extreme with a bold clear silhouette; its face stays deadpan unless said. The reference sheet shows only the character: do not copy its layout or white background.\n\nLAYOUT: a strict grid of two columns and two rows of equal panels, read top-left, top-right, bottom-left, bottom-right, each with a drawn border, even plain gutters and an even plain margin all round. Under each panel, outside its border, a plain strip with that panel's caption, centred, on one line, large and easy to read on a phone. Nothing crosses a border.\n\nPEOPLE (simple generic figures in the same hand, round plain faces with dot eyes; same look in every panel): BOSS: a tall grown-up in a grey suit\n\nPANEL 1 (top-left): THE CAT sits left of the box.\n\nPANEL 2 (top-right): THE CAT climbs into the box.\n\nPANEL 3 (bottom-left): THE CAT looks out, very still.\n\nPANEL 4 (bottom-right): THE CAT wears the box like a hat.\n\nWORDS: all in Simplified Chinese, in one clear even hand-lettered style that fits the drawing, every character complete and correct. The captions, character for character, with exactly this punctuation, no quotation marks, nothing left out and nothing turned into a sign:\nunder panel 1: 开会\nunder panel 2: 还开会\nunder panel 3: ……\nunder panel 4: 喵会\nThere is no other text, letter, number, sign, logo, signature or watermark anywhere in the picture.\n\nBig simple shapes, plenty of empty space, few details, the important thing in each panel large. Readable at a glance on a phone."
+  },
+  {
+   "pet": "p13",
+   "script": {
+    "cast": [],
+    "things": [
+     "FISH: a toy fish",
+     "BOWL: a blue bowl"
+    ],
+    "panels": [
+     {
+      "picture": "THE CAT sits left of the box.",
+      "caption": "One more bowl."
+     },
+     {
+      "picture": "THE CAT climbs into the box.",
+      "caption": "Last one."
+     },
+     {
+      "picture": "THE CAT looks out, very still.",
+      "caption": "Truly."
+     },
+     {
+      "picture": "THE CAT wears the box like a hat.",
+      "caption": "がんばる"
+     }
+    ]
+   },
+   "prompt": "A finished four-panel comic, drawn as crisp 16-bit pixel art with big square pixels, thick black pixel outlines, flat colours and no smoothing, like a scene from a beloved handheld game. Light warm-grey background, a small bright palette. The lettering is a clean pixel font.\n\nTHE CAT is the star: exactly the cat on the reference sheet, the same character in every panel. A black-and-white tuxedo cat: black body, white muzzle, chest and paws, white tail tip, big round yellow eyes. Exactly one tail, two front paws and two back paws and never a fifth limb: a paw that holds, points or lifts is one of the two front paws, not an extra one. Its poses are pushed to a funny extreme with a bold clear silhouette; its face stays deadpan unless said. The reference sheet shows only the character: do not copy its layout or white background.\n\nLAYOUT: a strict grid of two columns and two rows of equal panels, read top-left, top-right, bottom-left, bottom-right, each with a drawn border, even plain gutters and an even plain margin all round. Under each panel, outside its border, a plain strip with that panel's caption, centred, on one line, large and easy to read on a phone. Nothing crosses a border.\n\nTHINGS (same look every time, blank, no writing): FISH: a toy fish BOWL: a blue bowl\n\nPANEL 1 (top-left): THE CAT sits left of the box.\n\nPANEL 2 (top-right): THE CAT climbs into the box.\n\nPANEL 3 (bottom-left): THE CAT looks out, very still.\n\nPANEL 4 (bottom-right): THE CAT wears the box like a hat.\n\nWORDS: in one clear even hand-lettered style that fits the drawing, spelled exactly. The captions, character for character, with exactly this punctuation, no quotation marks, nothing left out and nothing turned into a sign:\nunder panel 1: One more bowl.\nunder panel 2: Last one.\nunder panel 3: Truly.\nunder panel 4: がんばる\nThere is no other text, letter, number, sign, logo, signature or watermark anywhere in the picture.\n\nBig simple shapes, plenty of empty space, few details, the important thing in each panel large. Readable at a glance on a phone."
+  }
+ ],
+ "line": "One panel of a comic with its caption strip under it. Redraw it exactly as it is, same framing, same figures, same lines and colours, and change only the words in the caption strip. They now read, on one line, centred, in the same hand lettering:\n\n汪。\n\nThose are all the words: nothing before or after them, no other text anywhere.",
+ "sheets": {
+  "p05": "d0eb129cfe78c846edb9114d46ddca2195624da064df969ca6444e5628e614b7",
+  "p11": "8bc1d7d79440f5b33f6a63cf1825515516480c7b3c7e15e30717ed7264f98a31",
+  "p12": "4875514d0baee8f02155de5dc99eea143fa83476d6092d6f6c0c913ec28881bb",
+  "p13": "7b375a291a62a9e3120f715f70c54f29600452444c5041c2dda9c93cd78dd4ad",
+  "p14": "2e23af6d754457f5ae7b750634f1e611ea5a489f2040e072de2f7902e700f406",
+  "p15": "21ed65d234fcd4d898674c95ce83f41c67be939028beb0ec5e9e7b471e885a5a"
+ }
+}

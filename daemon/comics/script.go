@@ -2,8 +2,12 @@ package comics
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf16"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Script is what an image service is told about a comic, and all it is told:
@@ -21,7 +25,8 @@ type Panel struct {
 	Caption string `json:"caption"`
 }
 
-// The limits the drawing service holds a script to (Onlora's draw_cat_comic).
+// The limits of a script. Lengths are counted in UTF-16 units; at all of them
+// at once the prompt still fits the 8000 the drawing service takes.
 const (
 	panelCount    = 4
 	maxCast       = 2
@@ -84,12 +89,39 @@ func oneLine(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-// problem says what the drawing service would refuse about the script's shape,
-// or "" when it is a whole comic.
+// never is what no line of a script holds, whatever the privacy gate spares: a
+// link, an e-mail address, a handle, a number of three digits or more (a clock
+// time is one), a line break or a hidden character.
+var never = []struct {
+	name string
+	re   *regexp.Regexp
+}{
+	{"a link", regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://|\bwww\.`)},
+	{"an e-mail address", regexp.MustCompile(`[^\s\p{Z}]@[^\s\p{Z}]+\.[^\s\p{Z}]`)},
+	{"a handle", regexp.MustCompile(`(?:^|[\s\p{Z}])@\w`)},
+	{"a number of three digits or more", regexp.MustCompile(`\p{Nd}(?:[\s\p{Z},.:/-]?\p{Nd}){2,}`)},
+	{"a line break or a hidden character", regexp.MustCompile(`[\p{Cc}\p{Cf}]`)},
+}
+
+// forbidden names what a line holds that no comic is drawn with, or "".
+func forbidden(line string) string {
+	read := norm.NFKC.String(line)
+	for _, shape := range never {
+		if shape.re.MatchString(read) {
+			return shape.name
+		}
+	}
+	return ""
+}
+
+// problem says why a script cannot be drawn, or "" when it is a whole comic.
 func (s Script) problem() string {
 	long := func(name, text string, max int) string {
-		if n := len([]rune(text)); n > max {
+		if n := units(text); n > max {
 			return fmt.Sprintf("%s is %d characters long; the limit is %d", name, n, max)
+		}
+		if holds := forbidden(text); holds != "" {
+			return name + " holds " + holds
 		}
 		return ""
 	}
@@ -130,3 +162,6 @@ func (s Script) problem() string {
 	}
 	return ""
 }
+
+// units is a text's length in UTF-16 units.
+func units(text string) int { return len(utf16.Encode([]rune(text))) }

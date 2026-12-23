@@ -25,8 +25,8 @@ import (
 )
 
 const (
-	draw = "draw_cat_comic"
-	line = "change_cat_comic_line"
+	draw = "generate_image"
+	line = "edit_image"
 )
 
 // plugin is one account as connections.Manager keeps it: the definition of
@@ -50,7 +50,7 @@ type fakePlugins struct {
 }
 
 func onlora(id string, tools ...string) *plugin {
-	p := &plugin{id: id, kind: "onlora", tools: map[string]string{"get_job": "1", "generate_image": "1", "delete_project": "1"}, grants: map[string]string{"get_job": "1", "generate_image": "1"}}
+	p := &plugin{id: id, kind: "onlora", tools: map[string]string{"get_job": "1", "generate_voice": "1", "delete_project": "1"}, grants: map[string]string{"get_job": "1", "generate_voice": "1"}}
 	for _, tool := range tools {
 		p.tools[tool] = "1"
 	}
@@ -125,6 +125,11 @@ func (f *fakePlugins) maker(t *testing.T) *comicMaker {
 	return &comicMaker{stateDir: t.TempDir(), plugins: f.handle}
 }
 
+// allows says whether every one of these tools may run on the account.
+func allows(p *plugin, tools ...string) bool {
+	return !slices.ContainsFunc(tools, func(tool string) bool { return !p.allowed(tool) })
+}
+
 // turn is the switch in the app: set, then what is said under it.
 func turn(t *testing.T, m *comicMaker, on bool) string {
 	t.Helper()
@@ -137,23 +142,23 @@ func turn(t *testing.T, m *comicMaker, on bool) string {
 	return m.Check(t.Context())
 }
 
-// Turning comics on is the person's yes to the two tools that draw them, on
+// Turning comics on is the person's yes to the tools that draw them, on
 // their Onlora account and on nothing else; turning them off takes those back.
 func TestTheSwitchAllowsTheComicToolsAndNoOther(t *testing.T) {
 	account := onlora("on")
-	paused := onlora("paused", draw, line)
+	paused := onlora("paused", comics.Tools...)
 	paused.paused = true
 	other := &plugin{id: "gh", kind: "github", tools: map[string]string{draw: "1"}, grants: map[string]string{}}
-	f := &fakePlugins{accounts: []*plugin{other, paused, account}, arriving: map[string]string{draw: "1", line: "1", "publish_everything": "1"}}
+	f := &fakePlugins{accounts: []*plugin{other, paused, account}, arriving: map[string]string{draw: "1", line: "1", "add_asset": "1", "create_project": "1", "publish_everything": "1"}}
 	m := f.maker(t)
 	if m.Setting().Enabled {
 		t.Fatal("on before anyone turned it on")
 	}
-	before := map[string]string{"get_job": "1", "generate_image": "1"}
-	if say := turn(t, m, true); say != "" || !account.allowed(draw) || !account.allowed(line) || m.Setting().Pet != "p13" {
+	before := map[string]string{"get_job": "1", "generate_voice": "1"}
+	if say := turn(t, m, true); say != "" || !allows(account, comics.Tools...) || m.Setting().Pet != "p13" {
 		t.Fatalf("%q %+v", say, account)
 	}
-	if len(other.grants) != 0 || !reflect.DeepEqual(paused.grants, before) || len(account.grants) != 4 {
+	if len(other.grants) != 0 || !reflect.DeepEqual(paused.grants, before) || len(account.grants) != len(before)+len(comics.Tools) {
 		t.Fatalf("more was allowed: %v %v %v", other.grants, paused.grants, account.grants)
 	}
 	if say := turn(t, m, false); say != "" || !reflect.DeepEqual(account.grants, before) || len(m.Setting().Granted) != 0 {
@@ -169,7 +174,7 @@ func TestTheSwitchAllowsTheComicToolsAndNoOther(t *testing.T) {
 // The switch takes back what it allowed itself, all of it and nothing else.
 func TestOffTakesBackWhatTheSwitchAllowed(t *testing.T) {
 	t.Run("not what the person had allowed before", func(t *testing.T) {
-		account := onlora("a", draw, line)
+		account := onlora("a", comics.Tools...)
 		account.grants[draw] = "1"
 		m := (&fakePlugins{accounts: []*plugin{account}}).maker(t)
 		turn(t, m, true)
@@ -179,7 +184,7 @@ func TestOffTakesBackWhatTheSwitchAllowed(t *testing.T) {
 		}
 	})
 	t.Run("on an account paused meanwhile", func(t *testing.T) {
-		account := onlora("a", draw, line)
+		account := onlora("a", comics.Tools...)
 		m := (&fakePlugins{accounts: []*plugin{account}}).maker(t)
 		turn(t, m, true)
 		account.paused = true
@@ -188,7 +193,7 @@ func TestOffTakesBackWhatTheSwitchAllowed(t *testing.T) {
 		}
 	})
 	t.Run("one that fails is said and tried again", func(t *testing.T) {
-		a, b := onlora("a", draw, line), onlora("b", draw, line)
+		a, b := onlora("a", comics.Tools...), onlora("b", comics.Tools...)
 		f := &fakePlugins{accounts: []*plugin{a, b}, fail: map[string]bool{}}
 		m := f.maker(t)
 		turn(t, m, true)
@@ -202,7 +207,7 @@ func TestOffTakesBackWhatTheSwitchAllowed(t *testing.T) {
 		}
 	})
 	t.Run("an account that is gone keeps nothing", func(t *testing.T) {
-		a, b := onlora("a", draw, line), onlora("b", draw, line)
+		a, b := onlora("a", comics.Tools...), onlora("b", comics.Tools...)
 		f := &fakePlugins{accounts: []*plugin{a, b}}
 		m := f.maker(t)
 		turn(t, m, true)
@@ -212,7 +217,7 @@ func TestOffTakesBackWhatTheSwitchAllowed(t *testing.T) {
 		}
 	})
 	t.Run("a tool Onlora no longer has keeps no other allowed", func(t *testing.T) {
-		account := onlora("a", draw, line)
+		account := onlora("a", comics.Tools...)
 		m := (&fakePlugins{accounts: []*plugin{account}}).maker(t)
 		turn(t, m, true)
 		delete(account.tools, draw)
@@ -232,13 +237,13 @@ func TestOnloraConnectedAfterTheSwitchIsAllowed(t *testing.T) {
 	if say := turn(t, m, true); say != "Connect Onlora in Extensions" {
 		t.Fatalf("said %q", say)
 	}
-	first := onlora("a", draw, line)
-	f.accounts = []*plugin{onlora("old"), onlora("down", draw, line), first}
+	first := onlora("a", comics.Tools...)
+	f.accounts = []*plugin{onlora("old"), onlora("down", comics.Tools...), first}
 	f.fail["get/down"], f.fail["updates/old"] = true, true
 	if say := m.Check(t.Context()); say != "" || !first.allowed(draw) || !first.allowed(line) {
 		t.Fatalf("%q %v", say, first.grants)
 	}
-	second := onlora("b", draw, line)
+	second := onlora("b", comics.Tools...)
 	f.accounts = []*plugin{second}
 	if account, err := m.artist().Pick(t.Context(), ""); err != nil || account != "b" {
 		t.Fatalf("%q %v", account, err)
@@ -248,22 +253,22 @@ func TestOnloraConnectedAfterTheSwitchIsAllowed(t *testing.T) {
 // What the person decides in Extensions stands: a tool they turn off there
 // stays off, and one Onlora changed waits for their review.
 func TestTheSwitchDecidesNothingInThePersonsPlace(t *testing.T) {
-	account := onlora("a", draw, line)
+	account := onlora("a", comics.Tools...)
 	m := (&fakePlugins{accounts: []*plugin{account}}).maker(t)
 	turn(t, m, true)
 	delete(account.grants, line)
-	if say := m.Check(t.Context()); say != "Allow Onlora’s comic tools in Extensions" || account.allowed(line) {
+	if say := m.Check(t.Context()); say != "Allow Onlora’s drawing tools in Extensions" || account.allowed(line) {
 		t.Fatalf("%q %v", say, account.grants)
 	}
 	account.grants[line] = "1"
 	account.tools[draw] = "2"
 	for range 2 {
-		if say := m.Check(t.Context()); say != "Onlora changed its comic tools. Review them in Extensions" || account.allowed(draw) {
+		if say := m.Check(t.Context()); say != "Onlora changed the tools comics use. Review them in Extensions" || account.allowed(draw) {
 			t.Fatalf("%q %v", say, account.grants)
 		}
 	}
 	// Nor does turning the switch on allow a changed one the person had allowed.
-	mine := onlora("a", draw, line)
+	mine := onlora("a", comics.Tools...)
 	mine.grants[draw], mine.tools[draw] = "1", "2"
 	m = (&fakePlugins{accounts: []*plugin{mine}}).maker(t)
 	if say := turn(t, m, true); !strings.HasPrefix(say, "Onlora changed") || mine.allowed(draw) {
@@ -276,7 +281,7 @@ const quietScript = `{"ok":true,"decline":"","taken_out":["罗晓彤"],"punchlin
 // Off ends what is being made, also when taking the permission back failed,
 // and a daemon that starts while comics are off asks nobody anything.
 func TestOffIsOff(t *testing.T) {
-	f := &fakePlugins{accounts: []*plugin{onlora("a", draw, line)}, fail: map[string]bool{"policy/a": false}}
+	f := &fakePlugins{accounts: []*plugin{onlora("a", comics.Tools...)}, fail: map[string]bool{"policy/a": false}}
 	var mu sync.Mutex
 	asked, gate := 0, make(chan struct{})
 	m := f.maker(t)
@@ -355,13 +360,13 @@ func TestADraftsTitleHoldsNothingPrivate(t *testing.T) {
 				_ = png.Encode(w, image.NewGray(image.Rect(0, 0, 200, 300)))
 			}))
 			t.Cleanup(pictures.Close)
-			f := &fakePlugins{accounts: []*plugin{onlora("a", draw, line)}}
+			f := &fakePlugins{accounts: []*plugin{onlora("a", comics.Tools...)}}
 			m := f.maker(t)
 			m.stateDir, m.friends = state, &friends.Local{StateDir: state, Auth: manager}
 			artist := m.artist()
 			artist.HTTP = pictures.Client()
 			artist.Call = func(context.Context, string, string, map[string]any) (json.RawMessage, error) {
-				return json.RawMessage(`{"structuredContent":{"job":{"id":"j"},"jobs":[{"id":"j","status":"succeeded"}],"assets":[{"id":"i","url":"` + pictures.URL + `"}]}}`), nil
+				return json.RawMessage(`{"structuredContent":{"id":"prj","asset":{"id":"img_sheet"},"jobs":[{"id":"j","status":"succeeded"}],"assets":[{"id":"i","url":"` + pictures.URL + `"}]}}`), nil
 			}
 			m.Manager = &comics.Manager{Dir: t.TempDir(), Artist: artist,
 				Write: func(context.Context, string, string, string, []string) (json.RawMessage, error) {
