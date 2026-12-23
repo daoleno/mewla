@@ -852,23 +852,45 @@ jobs:
             test -s "stage/$f" || { echo "error: missing/empty staged asset $f" >&2; exit 1; }
           done
           expected="$(printf '%s\n' "${assets[@]}" | LC_ALL=C sort)"
-          if meta="$(gh release view "$TAG" --json isDraft 2>/dev/null)"; then
-            if [[ "$(echo "$meta" | python3 -c 'import json,sys; print(json.load(sys.stdin)["isDraft"])')" == "False" ]]; then
-              # Already public (a rerun): the same signed set passes, anything else is refused.
-              mkdir -p "$RUNNER_TEMP/published"
-              gh release download "$TAG" --dir "$RUNNER_TEMP/published" --pattern SHA256SUMS
-              cmp -s "$RUNNER_TEMP/published/SHA256SUMS" stage/SHA256SUMS || {
-                echo "error: $TAG is already public with other bytes; refusing to replace them" >&2
-                exit 1
-              }
-              echo "$TAG is already public with this signed set"
-              exit 0
-            fi
-          else
+          # One release per tag. The list says whether a run before this one already made it: a list that cannot be
+          # read stops here, for "not found" from a failed lookup would make a second draft.
+          releases="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id")" || {
+            echo "error: cannot read the list of releases, so whether $TAG has a draft is unknown; nothing was created" >&2
+            exit 1
+          }
+          if [[ "$(wc -w <<< "$releases")" -gt 1 ]]; then
+            echo "error: more than one release carries $TAG (ids: ${releases//$'\n'/ }); delete the extra drafts, then rerun this job" >&2
+            exit 1
+          fi
+          if [[ -z "$releases" ]]; then
             gh release create "$TAG" --verify-tag --draft \
               --prerelease="$RELEASE_IS_PRERELEASE" \
               --latest="$RELEASE_IS_STABLE" \
               --title "Mewla $TAG" --notes-file "$notes"
+          fi
+          # GitHub may show a new draft some seconds late, and the upload finds it by the same lookup as this view
+          # (v0.5.6 stopped there with "release not found"). At most a minute.
+          meta=""
+          for pause in 1 2 3 4 5 5 5 5 5 5 0; do
+            if meta="$(gh release view "$TAG" --json isDraft 2>"$RUNNER_TEMP/view.err")"; then break; fi
+            meta=""
+            echo "$TAG cannot be read yet: $(cat "$RUNNER_TEMP/view.err")"
+            sleep "$pause"
+          done
+          [[ -n "$meta" ]] || {
+            echo "error: the draft of $TAG exists, but GitHub did not show it within a minute; nothing was uploaded. Rerun this job: it uses that same draft" >&2
+            exit 1
+          }
+          if [[ "$(echo "$meta" | python3 -c 'import json,sys; print(json.load(sys.stdin)["isDraft"])')" == "False" ]]; then
+            # Already public (a rerun): the same signed set passes, anything else is refused.
+            mkdir -p "$RUNNER_TEMP/published"
+            gh release download "$TAG" --dir "$RUNNER_TEMP/published" --pattern SHA256SUMS
+            cmp -s "$RUNNER_TEMP/published/SHA256SUMS" stage/SHA256SUMS || {
+              echo "error: $TAG is already public with other bytes; refusing to replace them" >&2
+              exit 1
+            }
+            echo "$TAG is already public with this signed set"
+            exit 0
           fi
           (cd stage && gh release upload "$TAG" "${assets[@]}" --clobber)
           actual="$(gh release view "$TAG" --json assets --jq '.assets[] | select(.size > 0) | .name' | LC_ALL=C sort)"
