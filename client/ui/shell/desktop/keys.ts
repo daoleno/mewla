@@ -51,10 +51,34 @@ export function registerPicture(handle: PictureHandle): () => void {
   };
 }
 
-/** What has the keyboard now, given back by calling the answer: the message box, the remote screen, or nothing of the app's own (null). */
+interface TerminalHandle {
+  /** On screen now, and its history's search is not open (that field has the keyboard then). */
+  active(): boolean;
+  focus(): void;
+}
+
+const terminals = new Set<TerminalHandle>();
+
+/** A Session's terminal, which takes the keyboard back; returns its removal. */
+export function registerTerminal(terminal: TerminalHandle): () => void {
+  terminals.add(terminal);
+  return () => void terminals.delete(terminal);
+}
+
+function focusTerminal(): void {
+  for (const terminal of terminals) {
+    if (terminal.active()) return terminal.focus();
+  }
+}
+
+/**
+ * What has the keyboard now, given back by calling the answer: the message box, the remote screen, a terminal (one
+ * that shows has the keys: `terminalOwnsKeys`), or nothing of the app's own (null).
+ */
 export function keyboardOwner(): (() => void) | null {
   if (composerFocused()) return focusComposer;
   if (picture?.has()) return () => picture?.take();
+  if (terminalOwnsKeys() && [...terminals].some((terminal) => terminal.active())) return focusTerminal;
   return null;
 }
 

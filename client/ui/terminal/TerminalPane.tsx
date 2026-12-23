@@ -21,6 +21,7 @@ import { motion } from "../../core/motion/tokens";
 import { SlowLine, StateView, states, useWait } from "../kit/wait";
 import { current, resumeConnection } from "../session";
 import { writeClipboard } from "../kit/clipboard";
+import { registerTerminal } from "../shell/desktop/keys";
 
 /**
  * The native view on the phones and the Mac (client/macos/src/terminal); the web's is libghostty-vt (WebAssembly) on a
@@ -228,6 +229,9 @@ export function TerminalPane(props: { transport: Transport; targetId: string; ac
     command("focus", {});
     keyboard.set(true);
   };
+  // The switcher of computers had the keyboard for a moment: it comes back here (shell/desktop/keys.ts).
+  // Not on a phone, where that would raise its keyboard: there it stays down until a tap.
+  if (platform.desktop) cleanup(registerTerminal({ active: () => untracked(props.active) && !untracked(searching), focus: focusKeyboard }));
   // Leaving the terminal (the chat, another page) lets go of the keyboard; coming back keeps it down until tapped.
   // Coming back takes the Session's size back for this grid, if another viewer took it meanwhile.
   effect(() => {
