@@ -34,6 +34,30 @@ export function focusComposer(): void {
   }
 }
 
+interface PictureHandle {
+  /** The remote screen has the keyboard. */
+  has(): boolean;
+  /** It takes it: the one shown now, or the next one as it comes up. */
+  take(): void;
+}
+
+let picture: PictureHandle | null = null;
+
+/** The remote screen on the page (Screen), which may have the keyboard; returns its removal. */
+export function registerPicture(handle: PictureHandle): () => void {
+  picture = handle;
+  return () => {
+    if (picture === handle) picture = null;
+  };
+}
+
+/** What has the keyboard now, given back by calling the answer: the message box, the remote screen, or nothing of the app's own (null). */
+export function keyboardOwner(): (() => void) | null {
+  if (composerFocused()) return focusComposer;
+  if (picture?.has()) return () => picture?.take();
+  return null;
+}
+
 /** The message box on screen has the keyboard. */
 export function composerFocused(): boolean {
   return [...composers].some((composer) => composer.active() && composer.focused());

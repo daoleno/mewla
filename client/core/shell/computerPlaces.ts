@@ -82,7 +82,8 @@ export class ComputerPlaces<R extends PlaceRoute> {
     return this.kept.get(to)?.get(kind) ?? (firstPlace(kind) as Place<R>);
   }
 
-  forget(id: string): void {
-    this.kept.delete(id);
+  /** Only these computers are left: a removed one's places go with it. */
+  keep(ids: readonly string[]): void {
+    for (const id of [...this.kept.keys()]) if (!ids.includes(id)) this.kept.delete(id);
   }
 }

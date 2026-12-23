@@ -1,4 +1,4 @@
-import { cleanup, createMotion, effect, keymap, Overlay, platform, reduceMotion, safeArea, signal, Text, untracked, View, windowSize, type GestureResponderEvent, type JSX, type StyleProp, type ViewRef, type ViewStyle } from "nsh";
+import { cleanup, createMotion, effect, keymap, Overlay, platform, reduceMotion, safeArea, signal, Text, untracked, View, windowSize, type GestureResponderEvent, type JSX, type StyleProp, type ViewProps, type ViewRef, type ViewStyle } from "nsh";
 import { HOLD, LAST_COMPUTER_BACK_KEY, LAST_COMPUTER_KEY, type SwitchTarget } from "../../core/computer/quickSwitch";
 import { motion } from "../../core/motion/tokens";
 import { Icon } from "../kit/Icon";
@@ -16,15 +16,18 @@ const finger = (e: GestureResponderEvent) => ({ x: e.nativeEvent.pageX, y: e.nat
  * view's while the list is over it. A mouse has the name's menu instead, and a right-click here opens it. With one
  * computer it is a plain button.
  */
-export function HoldToSwitch(props: { testID?: string; label: string; hint?: string; onPress: () => void; class?: string; style?: StyleProp<ViewStyle>; children: JSX.Element }) {
+export function HoldToSwitch(props: { testID?: string; label: string; hint?: string; onPress: () => void; class?: string; style?: StyleProp<ViewStyle>; hitSlop?: ViewProps["hitSlop"]; ref?: (ref: ViewRef) => void; expanded?: () => boolean; children: JSX.Element }) {
   const touch = !platform.desktop;
   let node: ViewRef | null = null;
   // Gone while held (its capsule folded, its page left): the list goes with it.
   let mine = false;
   cleanup(() => mine && cancelHold());
   return (
-    <View ref={(ref) => void (node = ref)} testID={props.testID} role="button" accessible accessibilityLabel={props.label} accessibilityHint={props.hint}
-      onPress={() => props.onPress()} delayLongPress={HOLD_MS}
+    <View ref={(ref) => {
+      node = ref;
+      props.ref?.(ref);
+    }} testID={props.testID} role="button" accessible accessibilityLabel={props.label} accessibilityHint={props.hint} accessibilityState={props.expanded ? { expanded: props.expanded() } : undefined}
+      hitSlop={props.hitSlop} onPress={() => props.onPress()} delayLongPress={HOLD_MS}
       onLongPress={touch && canSwitch() ? (e) => {
         mine = true;
         const inset = safeArea();
@@ -148,17 +151,20 @@ function NameMenu() {
   );
 }
 
-/** A computer's name that opens the menu of the others under it; a chevron only while the pointer is on it. With one computer, its name. */
-export function ComputerName(props: { testID: string; name: string; class: string; header?: boolean }) {
+/**
+ * A computer's name that opens the menu of the others under it; a chevron only while the pointer is on it. Under a
+ * finger it is held as the cat is (`HoldToSwitch`), and a tap opens the same menu. With one computer, its name.
+ */
+export function ComputerName(props: { testID: string; name: string; class: string; header?: boolean; onBlack?: boolean }) {
   let node: ViewRef | null = null;
   return (
     <If when={canSwitch()} else={<Text testID={props.testID} role={props.header ? "header" : undefined} class={`${props.class} line-clamp-1`}>{props.name}</Text>}>
-      <View ref={(ref) => void (node = ref)} testID={`${props.testID}-switch`} role="button" accessible accessibilityLabel={`${props.name}, switch computer`} accessibilityState={{ expanded: nameMenu() !== null }}
+      <HoldToSwitch ref={(ref) => void (node = ref)} testID={`${props.testID}-switch`} label={`${props.name}, switch computer`} expanded={() => nameMenu() !== null}
         onPress={() => nameMenu.set(untracked(nameMenu) ? null : node)}
-        class="group max-w-full flex-row items-center gap-0.5 self-start rounded-md focus-visible:ring-2 focus-visible:ring-ring">
+        class="group max-w-full flex-row items-center gap-0.5 self-start rounded-md">
         <Text testID={props.testID} class={`${props.class} min-w-0 shrink line-clamp-1`}>{props.name}</Text>
-        <View class="opacity-0 group-hover:opacity-100"><Icon name="chevron-down" size={14} tone="soft" /></View>
-      </View>
+        <If when={platform.desktop}><View class="opacity-0 group-hover:opacity-100"><Icon name="chevron-down" size={14} tone={props.onBlack ? "onBlack" : "soft"} /></View></If>
+      </HoldToSwitch>
     </If>
   );
 }

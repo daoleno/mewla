@@ -371,18 +371,18 @@ type BackTone = "ink" | "onBlack";
 
 function PlainBack(props: { back: () => void; tone?: BackTone }) {
   return (
-    <Button hitSlop={2} testID="page-back" accessibilityLabel="Back" onPress={props.back} class="size-10 items-center justify-center rounded-full active:bg-accent">
+    <HoldToSwitch hitSlop={2} testID="page-back" label="Back" onPress={props.back} class="size-10 items-center justify-center rounded-full active:bg-accent">
       <Icon name="chevron-left" size={22} tone={props.tone ?? "ink"} />
-    </Button>
+    </HoldToSwitch>
   );
 }
 
 /** iOS and Android: Back with the connection mark, leading the system header while the mark shows (on Android from the title's place). */
 function MarkedBack(props: { mark: { tone: "grey" | "red"; label: string }; back: () => void; tone?: BackTone }) {
   return (
-    <Button hitSlop={2} testID="page-back" accessibilityLabel={props.mark.label} onPress={props.back} class="size-10 items-center justify-center rounded-full active:bg-accent">
+    <HoldToSwitch hitSlop={2} testID="page-back" label={props.mark.label} onPress={props.back} class="size-10 items-center justify-center rounded-full active:bg-accent">
       <Icon name="chevron-left" size={22} tone={props.tone ?? "ink"} />
       <MarkDot tone={props.mark.tone} />
-    </Button>
+    </HoldToSwitch>
   );
 }

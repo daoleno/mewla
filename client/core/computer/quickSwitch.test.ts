@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { computerKey, HOLD, holdFrame, holdRow, parseRecent, switchTargets, usedNow, walk, type SwitchInput } from "./quickSwitch";
+import { computerKey, HOLD, holdFrame, holdRow, parseRecent, switchesComputer, switchTargets, usedNow, walk, type SwitchInput } from "./quickSwitch";
 
 const pc = (id: string, more: Partial<SwitchInput> = {}): SwitchInput => ({ id, name: id, needsYou: false, away: false, ...more });
 const six = [pc("a"), pc("b"), pc("c", { away: true }), pc("d"), pc("e", { needsYou: true }), pc("f")];
@@ -67,4 +67,17 @@ describe("the list under the finger", () => {
 
 test("the held key walks through the list and around, either way", () => {
   expect([walk(0, 1, 3), walk(2, 1, 3), walk(0, -1, 3), walk(0, 1, 0)]).toEqual([1, 0, 2, 0]);
+});
+
+describe("the keys Mewla keeps from a remote screen", () => {
+  const key = (code: string, held = "") => ({ code, ctrlKey: held.includes("c"), altKey: held.includes("a"), metaKey: held.includes("m"), shiftKey: held.includes("s") });
+  test("the last computer's, both ways, and on Apple's keyboards the numbers", () => {
+    for (const k of [key("Backquote", "c"), key("Backquote", "cs"), key("Digit1", "ma"), key("Digit9", "ma")]) expect(switchesComputer(k, true)).toBe(true);
+  });
+  test("every other key is the remote's", () => {
+    for (const k of [key("Backquote"), key("Backquote", "m"), key("Tab", "c"), key("KeyC", "c"), key("Digit1", "m"), key("Digit1", "c"), key("Digit0", "ma"), key("Digit1", "mas"), key("KeyV", "ma")]) expect(switchesComputer(k, true)).toBe(false);
+    // Ctrl+Alt types characters on many keyboards there (AltGr).
+    expect(switchesComputer(key("Digit1", "ma"), false)).toBe(false);
+    expect(switchesComputer(key("Digit1", "ca"), false)).toBe(false);
+  });
 });

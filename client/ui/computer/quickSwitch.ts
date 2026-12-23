@@ -8,7 +8,8 @@ import { current, servers, switchTo } from "../session";
 import { haptic } from "../shell/haptics";
 import { beside } from "../shell/layout";
 import { besidePages, nav, setBesidePages, trayOpen } from "../shell/nav";
-import { composerFocused, focusComposer } from "../shell/desktop/keys";
+import { keyboardOwner } from "../shell/desktop/keys";
+import { keepPicturesOf } from "../more/screen/lastPicture";
 import type { Route } from "../shell/routes";
 import { computersView, otherState } from "./computers";
 
@@ -69,6 +70,12 @@ export const targets = computed(() => switchTargets(inputs(), current()?.id, rec
 export const canSwitch = computed(() => targets().length > 0);
 
 const places = new ComputerPlaces<Route>();
+effect(() => {
+  const ids = servers().map((s) => s.id);
+  if (!ids.length) return;
+  places.keep(ids);
+  keepPicturesOf(ids);
+});
 /** Pages that follow the computer in use while they stay: kept as they are, so nothing slides or blinks. */
 const FOLLOWS: ReadonlySet<string> = new Set(["screen", "computer", "allSessions"]);
 
@@ -80,6 +87,7 @@ export function quickSwitch(id: string): void {
   const server = untracked(servers).find((s) => s.id === id);
   const from = untracked(current);
   if (!server || server.id === from?.id) return;
+  const keyboard = untracked(keyboardOwner);
   const shown = untracked(nav.routes);
   const here: Place<Route> = { routes: shown.slice(1), beside: untracked(besidePages), tray: untracked(trayOpen) };
   const there = places.move(from?.id ?? null, id, here);
@@ -96,6 +104,7 @@ export function quickSwitch(id: string): void {
     trayOpen.set(there.tray && next.length === 0);
     arrived.set({ name: server.name || server.url, at: Date.now() });
   });
+  if (keyboard) setTimeout(keyboard, 0);
 }
 
 /** The way back: the computer used before this one. */
@@ -157,7 +166,8 @@ export const HOLD_MS = HOLD.delayMs;
 /** The switcher a held key walks through; `shown` once it has been held a moment. */
 export const walking = signal<{ rows: readonly SwitchTarget[]; at: number; shown: boolean } | null>(null);
 let showTimer: ReturnType<typeof setTimeout> | undefined;
-let typing = false;
+/** Gives the keyboard back to what had it when the key was pressed: the message box, or the remote screen. */
+let giveBack: (() => void) | null = null;
 
 /** The key pressed: the first press is on the last computer, each further one while it is held goes on. */
 export function walkComputers(by: 1 | -1): void {
@@ -165,7 +175,7 @@ export function walkComputers(by: 1 | -1): void {
   if (now) return walking.set({ ...now, at: walk(now.at, by, now.rows.length), shown: true });
   const rows = untracked(targets);
   if (!rows.length) return;
-  typing = untracked(composerFocused);
+  giveBack = untracked(keyboardOwner);
   walking.set({ rows, at: by === 1 ? 0 : rows.length - 1, shown: false });
   clearTimeout(showTimer);
   showTimer = setTimeout(() => {
@@ -174,7 +184,7 @@ export function walkComputers(by: 1 | -1): void {
   }, WALK_SHOW_MS);
 }
 
-/** Its modifier let go (or a row chosen): there. `null`: Esc, nowhere. The message box keeps the keyboard it had. */
+/** Its modifier let go (or a row chosen): there. `null`: Esc, nowhere. The message box or the remote screen keeps the keyboard it had. */
 export function endWalk(at: number | null = untracked(walking)?.at ?? null): void {
   const now = untracked(walking);
   if (!now) return;
@@ -182,7 +192,8 @@ export function endWalk(at: number | null = untracked(walking)?.at ?? null): voi
   walking.set(null);
   const picked = at === null ? undefined : now.rows[at];
   if (picked) quickSwitch(picked.id);
-  if (typing) setTimeout(focusComposer, 0);
+  if (giveBack) setTimeout(giveBack, 0);
+  giveBack = null;
 }
 
 // --- The keys, as the person reads them ----------------------------------------------------------------------------

@@ -102,6 +102,15 @@ export const LAST_COMPUTER_BACK_KEY = "ctrl+shift+`";
 /** The held switcher is drawn after this: a quick press goes to the last computer with nothing flashing by. */
 export const WALK_SHOW_MS = 160;
 
+/**
+ * Whether a key pressed in the picture of a remote screen is one of these: Mewla keeps it, every other key is the remote's
+ * (the viewer page asks, client/ui/more/screen/runtime/viewer.js).
+ */
+export function switchesComputer(e: { code: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean }, apple: boolean): boolean {
+  if (e.code === "Backquote") return e.ctrlKey && !e.altKey && !e.metaKey;
+  return apple && /^Digit[1-9]$/.test(e.code) && e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey;
+}
+
 /** The number key of a computer: ⌥⌘1…9 on Apple's keyboards (⌘1…5 are the Go menu's places); none elsewhere, where Ctrl+Alt types. */
 export function computerKey(number: number | undefined, apple: boolean): string | null {
   return apple && number !== undefined && number >= 1 && number <= 9 ? `cmd+alt+${number}` : null;

@@ -47,7 +47,7 @@ describe("staying in place across computers", () => {
   test("a computer that is removed is forgotten", () => {
     const places = new ComputerPlaces<R>();
     places.move("b", "a", at({ name: "session", workerId: "b1" }));
-    places.forget("b");
+    places.keep(["a"]);
     expect(names(places.move("a", "b", at({ name: "session", workerId: "a1" })))).toBe("allSessions");
   });
 
