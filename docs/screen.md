@@ -116,7 +116,7 @@ Click or tap the screen once and it has your keyboard: a computer's own keys, or
 a keyboard connected to the phone. Shortcuts arrive as the other computer
 expects them, so ⌘C from a Mac is Ctrl+C on Linux and Windows, and Ctrl+C from a
 PC is ⌘C on a Mac. An input method (Chinese, Japanese) sends the text you
-choose. A few keys stay with your own Mac or browser (⌘Q, ⌘H, ⌘M).
+choose; on an Android phone, open the keyboard for that. A few keys stay with your own Mac or browser (⌘Q, ⌘H, ⌘M).
 
 On a phone, the keyboard button brings up the phone's keyboard with a bar of the
 keys it lacks: **Paste**, ⌫, ↵, Tab, Esc, the modifiers and the arrows. Tap a

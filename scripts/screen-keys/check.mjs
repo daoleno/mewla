@@ -25,7 +25,7 @@ const reset = (v = "") => remote(`(t.value=${JSON.stringify(v)}, log.length=0, 1
 const phone = kind === "phone";
 // Headless Chrome miscounts an emulated tap's click by the frame's own offset when the frame has its own process.
 const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", args: phone ? ["--disable-features=IsolateSandboxedIframes"] : [] });
-const context = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 800 } });
+const context = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36" } : { viewport: { width: 1280, height: 800 } });
 const base = "http://127.0.0.1:9971";
 await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
 if (kind === "mac") await context.addInitScript(() => Object.defineProperty(navigator, "platform", { get: () => "MacIntel" }));
@@ -67,7 +67,9 @@ await reset(); await clip("你好 from here 👋"); await page.keyboard.press(`$
 await page.screenshot({ path: `${OUT}/${kind}-2-typed.png` });
 await reset(); await page.keyboard.press("Escape"); await page.keyboard.press(kind === "mac" ? "Alt+ArrowLeft" : "Alt+Shift+K"); await sleep(300); { const s = await state(); check("Esc and Alt reach the page", s.log.includes("key Escape") && s.log.some((l) => l.startsWith("key Alt+")), s.log); }
 if (kind === "mac") { await reset(); await press(100, 90); }
-{ const cdp = await context.newCDPSession(page); await reset(); await press(100, 90); await sleep(200);
+// On Android the picture's field takes no text (its keyboard would show itself): an input method is the keyboard button's.
+if (phone) check("the phone's keyboard has nothing to write to", await frame.evaluate(() => document.activeElement.readOnly && document.activeElement.inputMode === "none"), 0);
+else { const cdp = await context.newCDPSession(page); await reset(); await press(100, 90); await sleep(200);
   await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Process", code: "KeyN", windowsVirtualKeyCode: 229 });
   await cdp.send("Input.imeSetComposition", { text: "nihao", selectionStart: 5, selectionEnd: 5 }); await sleep(150); await cdp.send("Input.insertText", { text: "你好" });
   check("Chinese input method: only what it commits", ...(await until("t.value", "你好"))); }

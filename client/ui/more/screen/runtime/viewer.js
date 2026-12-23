@@ -99,6 +99,9 @@ export function mountScreenViewer(container, post) {
   keysEl.className = "keys";
   keysEl.setAttribute("aria-label", "Keyboard for the remote screen");
   for (const [name, value] of [["inputmode", "none"], ["autocapitalize", "off"], ["autocomplete", "off"], ["autocorrect", "off"], ["spellcheck", "false"]]) keysEl.setAttribute(name, value);
+  // Android's keyboard shows itself, over half the picture, at the first key of a hardware keyboard in a field it can
+  // write to. One it can't still hears every key; a paste then comes from the app (askPaste).
+  keysEl.readOnly = /Android/.test(navigator.userAgent || "");
   root.appendChild(keysEl);
   container.appendChild(root);
 
