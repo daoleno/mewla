@@ -52,6 +52,8 @@ type computer struct {
 	open atomic.Int64
 	// addresses is what this computer says it can be reached at.
 	addresses atomic.Pointer[[]string]
+	// lan is what this computer says of its local network (Options.Direct).
+	lan atomic.Pointer[lanSide]
 	// changes counts the Manager's OnChange calls.
 	changes atomic.Int64
 	// notify is the server's NotifyComputers, as the daemon wires it.
@@ -86,6 +88,12 @@ func newComputer(t *testing.T, ctx context.Context, name string) *computer {
 				return *load, true
 			}
 			return computers.Load{}, false
+		},
+		Direct: func() (string, []string) {
+			if lan := c.lan.Load(); lan != nil {
+				return lan.pin, lan.addresses
+			}
+			return "", nil
 		},
 		Notify: func(title, body string) {
 			c.mu.Lock()

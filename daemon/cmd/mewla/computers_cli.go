@@ -231,6 +231,9 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 			} else if peer.LastSeen != nil {
 				state = "offline, last seen " + peer.LastSeen.Local().Format("Jan 2 15:04")
 			}
+			if peer.Online && peer.Direct != "" {
+				state += ", directly on the local network"
+			}
 			if peer.Drops >= 2 {
 				state += fmt.Sprintf(", link unstable: dropped %d times in 10 min", peer.Drops)
 			}

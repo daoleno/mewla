@@ -245,7 +245,13 @@ func (m *Manager) ReadFile(ctx context.Context, computer, path string, w io.Writ
 			return written, size, nil
 		}
 		var chunk readReply
-		if err := m.Call(ctx, key, methodRead, readArgs{Path: path, Offset: written, Limit: limit}, &chunk); err != nil {
+		args := readArgs{Path: path, Offset: written, Limit: limit}
+		err := m.Call(ctx, key, methodRead, args, &chunk)
+		if IsOffline(err) && ctx.Err() == nil {
+			// The link changed under it; reading the same part again is harmless.
+			err = m.Call(ctx, key, methodRead, args, &chunk)
+		}
+		if err != nil {
 			return written, size, err
 		}
 		size = chunk.Size

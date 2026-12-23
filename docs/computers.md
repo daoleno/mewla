@@ -176,8 +176,29 @@ mewla computers prefer mac <address>     # dial this address first; -clear to un
 `login` signs mac in to this computer's Mewla account and turns on its remote
 access, with no browser: this computer approves it with its own sign-in. It
 works only for a paired computer that allows this one; your phone is told.
-Once mac has several addresses, this computer dials the one whose link held
-best; `prefer` pins one (`mewla computers list -json` shows them).
+`prefer` pins one of mac's addresses (`mewla computers list -json` shows
+them); without it, Mewla chooses.
+
+## The way between two computers
+
+**Which address.** A link that is up but slow, or loses answers, counts as
+bad. Mewla then measures all of the other computer's addresses and moves to
+one that is at least twice as good, usually within a minute or two. Running
+commands finish first, unless the link answers nothing at all. The bad address
+is remembered, also through a restart: it is measured again after 2 hours, and
+after 4 and then 8 if it proves bad again, and until then used only if no other
+answers. An address set with `prefer` is never left for a better one.
+
+**On the same network.** When both are on one Wi-Fi or LAN, calls and files
+go straight between them, encrypted, and not through Mewla Relay.
+`mewla computers list` then says "online, directly on the local network". The
+ordinary link stays open beside it. Leave the network and what was asked goes
+on over that link: a running command keeps running, runs once, and its result
+still comes. Only one of the two has to be able to reach the other. A Mac
+never opens this connection itself, because macOS would ask you about the
+local network; the other computer does. Two Macs therefore keep to the
+ordinary link. See
+[what is exposed](security-and-privacy.md#direct-connections-on-the-local-network).
 
 ## A computer's own rules
 

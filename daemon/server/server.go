@@ -676,6 +676,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/auth-check", s.handleAuthCheck)
 	mux.HandleFunc("/devices", s.handleDevices)
 	mux.HandleFunc("/computer", s.handleComputer)
+	mux.HandleFunc(computers.DirectPath, s.handleComputerDirect)
 	mux.HandleFunc("/computers/invite", s.handleComputersInvite)
 	mux.HandleFunc("/computers/rules", s.handleComputerRules)
 	mux.HandleFunc("/computers/allow", s.handleComputerAllow)

@@ -41,6 +41,17 @@ func (s *Server) handleComputer(w http.ResponseWriter, r *http.Request) {
 	s.computers.ServeInbound(w, r, device)
 }
 
+// handleComputerDirect answers a paired computer on the same local network. It
+// carries no device signature: both ends prove themselves inside, and only TLS
+// is answered (computers/direct.go).
+func (s *Server) handleComputerDirect(w http.ResponseWriter, r *http.Request) {
+	if s.computers == nil {
+		http.NotFound(w, r)
+		return
+	}
+	s.computers.ServeDirect(w, r)
+}
+
 // handleComputersInvite lets a paired phone ask this computer for a one-time
 // invite, to hand to another computer it also trusts.
 func (s *Server) handleComputersInvite(w http.ResponseWriter, r *http.Request) {

@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -57,6 +58,10 @@ type Options struct {
 	// Load is this computer's resource use, as its own sampler last
 	// measured it; the computers that may use it show it (load.go).
 	Load func() (Load, bool)
+	// Direct is this computer's transport key pin and the "ip:port" it
+	// listens on, for other computers on its local network. Nil, or no
+	// address: it is not reached that way.
+	Direct func() (pin string, addresses []string)
 	// Notify tells the person on their phone (signin.go: a computer this
 	// one signed in to the account). Nil tells no one.
 	Notify func(title, body string)
@@ -80,6 +85,13 @@ type Manager struct {
 	// its channel ended, by peer key then URL (linkDropWindow): dialing tries
 	// the address with the least trouble first.
 	addrTrouble map[string]map[string][]time.Time
+	// turned is when a channel was last let go on purpose for one on another
+	// address (choose.go).
+	turned map[string]time.Time
+	// laneDoor bounds the lanes being opened by callers not yet proven.
+	laneDoor chan struct{}
+	// dialsLanes: this computer may open a lane (mayDialLANs).
+	dialsLanes bool
 	// loads is what each computer in use last said of its load (load.go).
 	loads  map[string]Load
 	loops  map[string]context.CancelFunc
@@ -112,11 +124,14 @@ type peerConn struct {
 	// closed ends with the channel, failing the calls still waiting on it.
 	closed chan struct{}
 	callMu sync.Mutex
-	calls  map[string]chan answer
-	// serving ends the answer of each call under way here for the other
-	// side, by call id: its caller may stop waiting ("cancel").
-	serving map[string]context.CancelFunc
-	slots   callSlots
+	calls  map[string]*pendingCall
+	// serving are the calls under way here for the other side, by call id.
+	serving map[string]servedCall
+	// seen are the calls that came by lane, should they be asked again.
+	seen  map[string]*laneCall
+	slots callSlots
+	// served counts the calls being served; the channel's end waits for them.
+	served sync.WaitGroup
 	// takesParts: the other computer takes large frames in parts (bulk.go).
 	takesParts bool
 	bulk       *bulkFlow
@@ -127,15 +142,59 @@ type peerConn struct {
 	// anything last came in (Unix nanoseconds; pinged 0: none waits).
 	pinged atomic.Int64
 	heard  atomic.Int64
+	// pace is how long the pings took lately (choose.go), move the channel
+	// being opened elsewhere to take this one's place.
+	pace pace
+	move atomic.Pointer[move]
+	// ctx ends with the channel. lanePtr is its direct lane, if any
+	// (direct.go); lane marks a connection that is one, ponged counts the
+	// pings it answered.
+	ctx     context.Context
+	lanePtr atomic.Pointer[peerConn]
+	lane    bool
+	ponged  atomic.Int64
 	// retired is set when this computer closes the channel on purpose (a
 	// newer channel replaced it, or the person chose another address): its
 	// end says nothing about the link.
 	retired atomic.Bool
 }
 
+// pendingCall is a call this computer waits for, and the connection it went by.
+type pendingCall struct {
+	ctx     context.Context
+	call    *call
+	via     *peerConn
+	waiting chan answer
+}
+
+// servedCall is a call under way here: what ends its answer when its caller
+// stops waiting ("cancel"), and the connection it came by.
+type servedCall struct {
+	stop   context.CancelFunc
+	method string
+	via    *peerConn
+}
+
+// underWay counts the calls in both directions, and the commands among them.
+func (c *peerConn) underWay() (calls, commands int) {
+	c.callMu.Lock()
+	defer c.callMu.Unlock()
+	for _, pending := range c.calls {
+		if pending.call.Method == methodRun {
+			commands++
+		}
+	}
+	for _, served := range c.serving {
+		if served.method == methodRun {
+			commands++
+		}
+	}
+	return len(c.calls) + len(c.serving), commands
+}
+
 func newPeerConn(ws *websocket.Conn, url string) *peerConn {
 	return &peerConn{ws: ws, url: url, wake: make(chan struct{}, 1), closed: make(chan struct{}),
-		serving: map[string]context.CancelFunc{}, bulk: newBulkFlow(), tellGot: make(chan struct{}, 1)}
+		calls: map[string]*pendingCall{}, serving: map[string]servedCall{}, seen: map[string]*laneCall{}, bulk: newBulkFlow(), tellGot: make(chan struct{}, 1)}
 }
 
 func (c *peerConn) write(f frame) error {
@@ -181,6 +240,27 @@ func (c *peerConn) unanswered(now time.Time) time.Duration {
 		return now.Sub(time.Unix(0, at))
 	}
 	return 0
+}
+
+// pingWithin asks for an answer. The ping carries when it left and its answer
+// brings that back, so a late answer is not taken for one to a later ping.
+func (c *peerConn) pingWithin(d time.Duration) error {
+	now := time.Now()
+	c.pinged.CompareAndSwap(0, now.UnixNano())
+	return c.ws.WriteControl(websocket.PingMessage, []byte(strconv.FormatInt(now.UnixNano(), 10)), now.Add(d))
+}
+
+func (c *peerConn) pong(sent string) {
+	now := time.Now()
+	c.heard.Store(now.UnixNano())
+	at, err := strconv.ParseInt(sent, 10, 64)
+	if err != nil {
+		return // no answer to a ping of ours
+	}
+	c.pace.took(now.Sub(time.Unix(0, at)), now)
+	if oldest := c.pinged.Load(); oldest <= at {
+		c.pinged.CompareAndSwap(oldest, 0)
+	}
 }
 
 func (c *peerConn) quiet(now time.Time) bool { return c.unanswered(now) >= quietAfter }
@@ -293,10 +373,14 @@ func (m *Manager) dropsLocked(key string, now time.Time) int {
 func (m *Manager) connAfterRedial(ctx context.Context, key string) *peerConn {
 	m.mu.Lock()
 	conn := m.conns[key]
+	if conn != nil && conn.move.Load() != nil {
+		conn = nil // its place is being taken by a better one
+	}
 	recent := false
 	if n := len(m.drops[key]); n > 0 {
 		recent = time.Since(m.drops[key][n-1]) < time.Minute
 	}
+	recent = recent || time.Since(m.turned[key]) < time.Minute || conn == nil && m.conns[key] != nil
 	m.mu.Unlock()
 	if conn != nil || !recent {
 		return conn
@@ -315,7 +399,7 @@ func (m *Manager) connAfterRedial(ctx context.Context, key string) *peerConn {
 			m.mu.Lock()
 			conn = m.conns[key]
 			m.mu.Unlock()
-			if conn != nil {
+			if conn != nil && conn.move.Load() == nil {
 				return conn
 			}
 		}
@@ -348,7 +432,8 @@ func NewManager(opts Options) (*Manager, error) {
 		opts: opts, dir: dir, state: state,
 		conns: map[string]*peerConn{}, hellos: map[string]Hello{},
 		lastSeen: map[string]time.Time{}, lastErr: map[string]string{}, drops: map[string][]time.Time{}, loads: map[string]Load{},
-		loops: map[string]context.CancelFunc{},
+		loops:  map[string]context.CancelFunc{},
+		turned: map[string]time.Time{}, laneDoor: make(chan struct{}, 8), dialsLanes: mayDialLANs,
 	}
 	for key, seen := range m.state.Seen {
 		m.lastSeen[key] = seen.At
@@ -366,8 +451,8 @@ func (m *Manager) Run(ctx context.Context) {
 		m.startLoopLocked(peer)
 	}
 	m.mu.Unlock()
+	ticker := time.NewTicker(disownSweep)
 	go func() {
-		ticker := time.NewTicker(disownSweep)
 		defer ticker.Stop()
 		for {
 			select {
@@ -458,7 +543,21 @@ func (m *Manager) outboundLoop(ctx context.Context, daemonID string) {
 		}
 		backoff = redialMin
 		m.learnAddresses(daemonID, remote.Addresses)
-		m.serve(ctx, key, newPeerConn(ws, url), remote)
+		for {
+			conn := newPeerConn(ws, url)
+			m.serve(ctx, key, conn, remote)
+			next := conn.move.Load()
+			if next == nil {
+				break
+			}
+			// Another address is being opened, or already is, in its place.
+			<-next.done
+			if next.ws == nil {
+				break
+			}
+			ws, remote, url = next.ws, next.remote, next.url
+			m.learnAddresses(daemonID, remote.Addresses)
+		}
 		if !sleepCtx(ctx, redialMin) {
 			return
 		}
@@ -592,7 +691,9 @@ func (m *Manager) helloFor(key string) Hello {
 	hello := m.hello()
 	m.mu.Lock()
 	hello.AllowsYou = m.allowedLocked(m.peerDaemonIDLocked(key))
+	peerID, _ := m.peerIdentityLocked(key)
 	m.mu.Unlock()
+	hello.Direct = m.directFor(peerID)
 	if !hello.AllowsYou {
 		hello.Caps = Caps{OS: hello.Caps.OS, Arch: hello.Caps.Arch, Distro: hello.Caps.Distro}
 		hello.OpenRequests = nil
@@ -631,6 +732,10 @@ func (m *Manager) name() string {
 // serve owns one live channel: it sends due outbox items for this peer and
 // delivers what the peer sends to this computer's Brain.
 func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote Hello) {
+	remote.Direct = m.checkedDirect(key, remote.Direct)
+	parent := ctx
+	ctx, cancel := context.WithCancel(ctx)
+	conn.ctx = ctx
 	m.mu.Lock()
 	if old := m.conns[key]; old != nil {
 		old.retired.Store(true)
@@ -643,6 +748,12 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 	name := m.peerNameLocked(key)
 	m.lastSeen[key] = time.Now().UTC()
 	delete(m.lastErr, key)
+	if conn.url != "" {
+		if m.state.Using == nil {
+			m.state.Using = map[string]string{}
+		}
+		m.state.Using[key] = conn.url
+	}
 	m.saveSeenLocked(key)
 	m.mu.Unlock()
 	// Which address a channel rides (tailnet, LAN or relay) is what a delivery proof and a flapping link turn on.
@@ -652,8 +763,6 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 	}
 	logger.Info("computer channel opened", applog.Computer(name), "address", address)
 	m.changed()
-	parent := ctx
-	ctx, cancel := context.WithCancel(ctx)
 	// Closing the socket is what unblocks the read below. When this computer
 	// stops (a restart, an update) it says so first, so the other end does
 	// not count a link drop against the address.
@@ -665,7 +774,6 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 	})
 	defer stopClose()
 	var workers sync.WaitGroup
-	var calls sync.WaitGroup
 	opened := time.Now()
 	var readErr error
 	defer func() {
@@ -676,7 +784,7 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 		workers.Wait()
 		// A call that ignores its ended context does not hold the channel's
 		// end: its answer has nowhere to go, and the computer is offline now.
-		waitAtMost(&calls, callDrain)
+		waitAtMost(&conn.served, callDrain)
 		m.mu.Lock()
 		if m.conns[key] == conn {
 			delete(m.conns, key)
@@ -686,6 +794,7 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 			if parent.Err() == nil && !conn.retired.Load() && !websocket.IsCloseError(readErr, websocket.CloseGoingAway) {
 				m.drops[key] = append(m.drops[key], time.Now())
 				m.dropsLocked(key, time.Now())
+				delete(m.state.Using, key)
 				m.noteAddrTroubleLocked(key, conn.url)
 			}
 		}
@@ -720,23 +829,36 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 		defer workers.Done()
 		conn.gotLoop(ctx)
 	}()
-	conn.ws.SetPongHandler(func(string) error {
-		now := time.Now()
-		conn.heard.Store(now.UnixNano())
-		if conn.quiet(now) {
+	workers.Add(2)
+	go func() {
+		defer workers.Done()
+		m.chooseLoop(ctx, key, conn)
+	}()
+	go func() {
+		defer workers.Done()
+		m.laneLoop(ctx, key, conn)
+	}()
+	conn.ws.SetPongHandler(func(sent string) error {
+		if conn.quiet(time.Now()) {
 			defer m.changed()
 		}
-		conn.pinged.Store(0)
+		conn.pong(sent)
 		_ = conn.ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 		return nil
 	})
+	readErr = m.readFrames(ctx, key, conn, conn)
+}
+
+// readFrames takes what the other computer sends over via, which is channel
+// itself or its lane, until via ends. Calls belong to the channel: one that
+// came by lane outlives it.
+func (m *Manager) readFrames(ctx context.Context, key string, channel, via *peerConn) error {
 	parts := partials{}
 	for {
-		_ = conn.ws.SetReadDeadline(time.Now().Add(90 * time.Second))
-		incoming, whole, err := conn.read(parts)
+		_ = via.ws.SetReadDeadline(time.Now().Add(90 * time.Second))
+		incoming, whole, err := via.read(parts)
 		if err != nil {
-			readErr = err
-			return
+			return err
 		}
 		if !whole {
 			continue
@@ -751,49 +873,73 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 			}
 			// The read loop never waits for a slot: answers, cancels and
 			// pings come through it too.
+			id := incoming.Call.ID
 			callCtx, stop := context.WithCancel(ctx)
-			conn.callMu.Lock()
-			busy := len(conn.serving) >= maxConcurrentCalls+maxWaitingCalls
-			if !busy {
-				conn.serving[incoming.Call.ID] = stop
+			channel.callMu.Lock()
+			var known *answer
+			first := true
+			if via != channel || incoming.Call.Again {
+				first, known = channel.firstSeenLocked(id)
 			}
-			conn.callMu.Unlock()
-			calls.Add(1)
+			busy := first && len(channel.serving) >= maxConcurrentCalls+maxWaitingCalls
+			switch {
+			case busy:
+				delete(channel.seen, id) // it never started here
+			case first:
+				channel.serving[id] = servedCall{stop: stop, method: incoming.Call.Method, via: via}
+			default:
+				// Asked again after the lane it came by died: from now on its
+				// answer goes the way it was asked last.
+				if served, ok := channel.serving[id]; ok {
+					served.via = via
+					channel.serving[id] = served
+				}
+			}
+			channel.callMu.Unlock()
+			if !first {
+				stop()
+				if known != nil {
+					go channel.send(ctx, frame{Type: "answer", Answer: known})
+				}
+				continue
+			}
+			channel.served.Add(1)
 			go func(incoming call) {
-				defer calls.Done()
+				defer channel.served.Done()
 				defer stop()
 				if busy {
-					_ = conn.write(frame{Type: "answer", Answer: &answer{ID: incoming.ID, Code: codeBusy, Error: m.name() + " has too many requests under way; ask again later"}})
+					_ = via.write(frame{Type: "answer", Answer: &answer{ID: id, Code: codeBusy, Error: m.name() + " has too many requests under way; ask again later"}})
 					return
 				}
 				defer func() {
-					conn.callMu.Lock()
-					delete(conn.serving, incoming.ID)
-					conn.callMu.Unlock()
+					channel.callMu.Lock()
+					delete(channel.serving, id)
+					channel.callMu.Unlock()
 				}()
-				if !conn.slots.acquire(callCtx) {
+				if !channel.slots.acquire(callCtx) {
 					return
 				}
-				defer conn.slots.release()
-				m.serveCall(ctx, callCtx, key, conn, incoming)
+				defer channel.slots.release()
+				m.serveCall(ctx, callCtx, key, channel, incoming)
 			}(*incoming.Call)
 		case "cancel":
-			conn.callMu.Lock()
-			stop := conn.serving[incoming.Cancel]
-			conn.callMu.Unlock()
-			if stop != nil {
-				stop()
+			channel.callMu.Lock()
+			served, ok := channel.serving[incoming.Cancel]
+			channel.callMu.Unlock()
+			if ok {
+				served.stop()
 			}
 		case "got":
-			conn.bulk.got(incoming.Got, time.Now())
+			via.bulk.got(incoming.Got, time.Now())
 		case "answer":
 			if incoming.Answer != nil {
-				conn.takeAnswer(*incoming.Answer)
+				channel.takeAnswer(*incoming.Answer)
 			}
 		case "hello":
 			// A later hello only brings new caps; who is at the other end
 			// was settled by the first.
-			if incoming.Hello != nil {
+			if incoming.Hello != nil && via == channel {
+				direct := m.checkedDirect(key, incoming.Hello.Direct)
 				m.mu.Lock()
 				moved := false
 				if hello, ok := m.hellos[key]; ok {
@@ -801,6 +947,7 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 					hello.AllowsYou = incoming.Hello.AllowsYou
 					hello.Caps = incoming.Hello.Caps
 					hello.OpenRequests = incoming.Hello.OpenRequests
+					hello.Direct = direct
 					m.hellos[key] = hello
 				}
 				m.mu.Unlock()
@@ -824,6 +971,7 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 	// once early too, in case they changed while the channel opened.
 	var sentCaps Caps
 	sentAddresses := m.ownAddresses()
+	sentDirect := m.directAddresses()
 	// The open-request count is told as soon as it moves (checked every
 	// tick); it rides a hello with the caps last sent.
 	sentCount := m.openRequests()
@@ -846,11 +994,10 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 				wasQuiet = quiet
 				m.changed()
 			}
-			if pings%2 == 0 {
+			if pings%2 == 0 || conn.pace.doubted(now) {
 				// The library lets a ping go out beside the writer, so it
 				// does not wait behind what is being written.
-				conn.pinged.CompareAndSwap(0, now.UnixNano())
-				if err := conn.ws.WriteControl(websocket.PingMessage, nil, now.Add(writeWait)); err != nil {
+				if err := conn.pingWithin(writeWait); err != nil {
 					logger.Info("a ping to a computer could not be written; the channel ends", applog.Err(err))
 					conn.ws.Close()
 					return
@@ -866,7 +1013,7 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 				sentCaps, sentCount = hello.Caps, hello.OpenRequests
 			}
 			if pings%6 == 0 {
-				if hello := m.helloFor(key); !reflect.DeepEqual(hello.Caps, sentCaps) || !sameCount(hello.OpenRequests, sentCount) || hello.AllowsYou != sentAllows || !slices.Equal(hello.Addresses, sentAddresses) {
+				if hello := m.helloFor(key); !reflect.DeepEqual(hello.Caps, sentCaps) || !sameCount(hello.OpenRequests, sentCount) || hello.AllowsYou != sentAllows || !slices.Equal(hello.Addresses, sentAddresses) || !slices.Equal(hello.Direct.addresses(), sentDirect) {
 					if err := conn.write(frame{Type: "hello", Hello: &hello}); err != nil {
 						logger.Info("a hello to a computer could not be written; the channel ends", applog.Err(err))
 						conn.ws.Close()
@@ -876,6 +1023,7 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 					sentCount = hello.OpenRequests
 					sentAllows = hello.AllowsYou
 					sentAddresses = hello.Addresses
+					sentDirect = hello.Direct.addresses()
 				}
 			}
 		}
@@ -1045,6 +1193,9 @@ func (m *Manager) fillLiveLocked(key string, view *PeerView) {
 		view.NotAnswering = conn.quiet(time.Now())
 		view.Online = !view.NotAnswering
 		view.URL = conn.url
+		if lane := conn.lane_(); lane != nil && lane.ponged.Load() >= int64(laneTries) {
+			view.Direct = lane.url
+		}
 	}
 	if hello, ok := m.hellos[key]; ok {
 		caps := hello.Caps

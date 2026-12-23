@@ -24,6 +24,9 @@ type call struct {
 	ID     string          `json:"id"`
 	Method string          `json:"method"`
 	Args   json.RawMessage `json:"args,omitempty"`
+	// Again: this id may have been asked before, on a lane that died; it is
+	// done once (direct.go).
+	Again bool `json:"again,omitempty"`
 }
 
 type answer struct {
@@ -180,11 +183,10 @@ func (m *Manager) Call(ctx context.Context, key, method string, args, reply any)
 	}
 	id := newCallID()
 	waiting := make(chan answer, 1)
+	via := conn.path(ctx)
+	pending := &pendingCall{ctx: ctx, call: &call{ID: id, Method: method, Args: raw}, via: via, waiting: waiting}
 	conn.callMu.Lock()
-	if conn.calls == nil {
-		conn.calls = map[string]chan answer{}
-	}
-	conn.calls[id] = waiting
+	conn.calls[id] = pending
 	conn.callMu.Unlock()
 	defer func() {
 		conn.callMu.Lock()
@@ -194,7 +196,24 @@ func (m *Manager) Call(ctx context.Context, key, method string, args, reply any)
 	if len(raw)+len(method)+256 > maxFrameBytes {
 		return fmt.Errorf("%s: request too large for the channel", method)
 	}
-	if err := conn.send(ctx, frame{Type: "call", Call: &call{ID: id, Method: method, Args: raw}}); err != nil {
+	err = via.send(ctx, frame{Type: "call", Call: pending.call})
+	if via != conn {
+		if err != nil && ctx.Err() == nil {
+			via.ws.Close()
+		}
+		select {
+		case <-via.closed:
+			// The lane died around this call. Whoever saw it first asks again,
+			// over the channel.
+			conn.leaveLane(via)
+			err = nil
+		default:
+			if ctx.Err() == nil {
+				err = nil // its end, now under way, asks again
+			}
+		}
+	}
+	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -207,6 +226,9 @@ func (m *Manager) Call(ctx context.Context, key, method string, args, reply any)
 		// What it holds there (a running command, a large answer on its way)
 		// ends now. An older Mewla ignores the word and finishes it.
 		go conn.write(frame{Type: "cancel", Cancel: id})
+		if via != conn {
+			go via.write(frame{Type: "cancel", Cancel: id})
+		}
 		return ctx.Err()
 	case <-conn.closed:
 		return &OfflineError{Name: name, Since: time.Now().UTC(), Sent: true, Drops: drops + 1}
@@ -215,6 +237,9 @@ func (m *Manager) Call(ctx context.Context, key, method string, args, reply any)
 			// It never started there: as good as not asked, so what is kept
 			// for a computer that cannot be asked is kept for this one too.
 			return &OfflineError{Name: name, Since: since, Busy: true}
+		}
+		if got.Code == codeAnswerLost {
+			return &OfflineError{Name: name, Since: time.Now().UTC(), Sent: true, Drops: drops}
 		}
 		if got.Error != "" || got.Code != "" {
 			return &RemoteError{Code: got.Code, Message: got.Error}
@@ -240,11 +265,11 @@ func (m *Manager) CallComputer(ctx context.Context, computer, method string, arg
 // takeAnswer hands an answer to the call waiting for it.
 func (conn *peerConn) takeAnswer(got answer) {
 	conn.callMu.Lock()
-	waiting := conn.calls[got.ID]
+	pending := conn.calls[got.ID]
 	conn.callMu.Unlock()
-	if waiting != nil {
+	if pending != nil {
 		select {
-		case waiting <- got:
+		case pending.waiting <- got:
 		default:
 		}
 	}
@@ -294,7 +319,7 @@ func (m *Manager) serveCall(ctx, wanted context.Context, key string, conn *peerC
 	if len(out.Result) > maxFrameBytes-1024 {
 		out.Result, out.Code, out.Error = nil, "too_large", incoming.Method+": answer too large for the channel"
 	}
-	if err := conn.send(wanted, frame{Type: "answer", Answer: &out}); err != nil && wanted.Err() == nil {
+	if err := conn.answerCall(wanted, &out); err != nil && wanted.Err() == nil {
 		logger.Warn("answer to a computer's call was not sent", applog.Computer(peer.Name), "method", incoming.Method, applog.Err(err))
 	}
 }

@@ -22,6 +22,10 @@ type slowLink struct {
 	rate   float64
 	frozen atomic.Bool
 	opened atomic.Int64
+	// delay is how much later each piece arrives (nanoseconds).
+	delay atomic.Int64
+	// carried counts the bytes handed on.
+	carried atomic.Int64
 }
 
 func newSlowLink(t *testing.T, target string, rate float64) *slowLink {
@@ -65,14 +69,18 @@ func newSlowLink(t *testing.T, target string, rate float64) *slowLink {
 
 func (l *slowLink) pump(to, from net.Conn) {
 	defer to.Close()
-	held := make(chan []byte, 4096) // up to 16 MB, taken at once
+	type piece struct {
+		b    []byte
+		came time.Time
+	}
+	held := make(chan piece, 4096) // up to 16 MB, taken at once
 	go func() {
 		defer close(held)
 		for {
 			buf := make([]byte, 4096)
 			n, err := from.Read(buf)
 			if n > 0 {
-				held <- buf[:n]
+				held <- piece{buf[:n], time.Now()}
 			}
 			if err != nil {
 				return
@@ -81,11 +89,14 @@ func (l *slowLink) pump(to, from net.Conn) {
 	}()
 	// A connection that was open when the link froze stays dead.
 	dead := false
-	for b := range held {
+	for p := range held {
+		b := p.b
 		if dead = dead || l.frozen.Load(); dead {
 			continue
 		}
 		time.Sleep(time.Duration(float64(len(b)) / l.rate * float64(time.Second)))
+		time.Sleep(time.Until(p.came.Add(time.Duration(l.delay.Load()))))
+		l.carried.Add(int64(len(b)))
 		if _, err := to.Write(b); err != nil {
 			from.Close()
 			_, _ = io.Copy(io.Discard, from)

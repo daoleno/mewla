@@ -35,6 +35,7 @@ var privateAllowedPaths = map[string]bool{
 	"/resources":               true,
 	"/devices":                 true,
 	"/computer":                true,
+	"/computer/direct":         true,
 	"/computers":               true,
 	"/computers/invite":        true,
 	"/computers/rules":         true,

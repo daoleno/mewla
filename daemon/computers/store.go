@@ -50,6 +50,12 @@ type persisted struct {
 	// key then URL (addresses.go), so a restart still dials the address that
 	// held rather than the one that kept dropping.
 	AddrTrouble map[string]map[string][]time.Time `json:"addr_trouble,omitempty"`
+	// Using is the address each computer's channel is on, by peer key: a
+	// restart goes back to it. It is forgotten when the link itself fails.
+	Using map[string]string `json:"using,omitempty"`
+	// BadPaths are the addresses left because they were bad, by peer key then
+	// URL (choose.go).
+	BadPaths map[string]map[string]*badPath `json:"bad_paths,omitempty"`
 }
 
 type seenRecord struct {

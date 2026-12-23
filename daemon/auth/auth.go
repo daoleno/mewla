@@ -1110,6 +1110,11 @@ const (
 	// ComputerHelloPurpose answers the hello of another Mewla computer that
 	// dialled this one; the challenge is the nonce it chose.
 	ComputerHelloPurpose ChallengePurpose = "mewla-computer-hello-challenge"
+	// ComputerDirectPurpose signs where a computer listens on its local network
+	// and its transport key, for one other computer (computers/direct.go).
+	ComputerDirectPurpose ChallengePurpose = "mewla-computer-direct"
+	// ComputerLanePurpose signs either end's part in opening a direct lane.
+	ComputerLanePurpose ChallengePurpose = "mewla-computer-lane"
 )
 
 // CreateChallengeAssertion proves this daemon is alive and holds its identity

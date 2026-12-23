@@ -81,8 +81,11 @@ func (m *Manager) noteAddrTroubleLocked(key, address string) {
 	m.saveLocked()
 }
 
-// dialOrder puts the address with the least trouble (dial failures and
-// channel ends) in the last addrMemory first; ties keep the stored order.
+// dialOrder puts the address the person prefers first, else the one the channel
+// was on when it last ended for no fault of the link (Using), those left as bad
+// ones lately (choose.go) last, and between them the one with
+// the least trouble (dial failures and channel ends) in the last addrMemory;
+// ties keep the stored order.
 func (m *Manager) dialOrder(key string, urls []string) []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -105,12 +108,22 @@ func (m *Manager) dialOrder(key string, urls []string) []string {
 	if len(m.state.AddrTrouble[key]) == 0 {
 		delete(m.state.AddrTrouble, key)
 	}
+	for _, address := range urls {
+		if m.badLocked(key, address, now) {
+			trouble[address] += 1 << 20 // up perhaps, but no use (choose.go)
+		}
+	}
 	ordered := append([]string{}, urls...)
 	sort.SliceStable(ordered, func(i, j int) bool { return trouble[ordered[i]] < trouble[ordered[j]] })
+	first := m.state.Using[key]
+	if m.badLocked(key, first, now) {
+		first = "" // it was the only one to answer
+	}
 	if peer, ok := m.outboundPeerLocked(strings.TrimPrefix(key, "out:")); ok && peer.Prefer != "" {
-		if i := slices.Index(ordered, peer.Prefer); i > 0 {
-			ordered = append([]string{peer.Prefer}, slices.Delete(ordered, i, i+1)...)
-		}
+		first = peer.Prefer
+	}
+	if i := slices.Index(ordered, first); i > 0 {
+		ordered = append([]string{first}, slices.Delete(ordered, i, i+1)...)
 	}
 	return ordered
 }
@@ -156,6 +169,9 @@ func (m *Manager) prefer(req Request) (Result, error) {
 	logger.Info("dial address chosen for a computer", applog.Computer(view.Name), "address", address, "asked_by", askerOf(req))
 	switching := conn != nil && address != "" && conn.url != address
 	if switching {
+		m.mu.Lock()
+		m.turned[key] = time.Now()
+		m.mu.Unlock()
 		conn.retired.Store(true)
 		conn.ws.Close()
 	}

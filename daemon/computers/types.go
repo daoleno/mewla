@@ -87,6 +87,9 @@ type Hello struct {
 	SpawnKeys bool `json:"spawn_keys,omitempty"`
 	// Parts: this computer takes a large call or answer in parts (bulk.go).
 	Parts bool `json:"parts,omitempty"`
+	// Direct is where the sender listens on its local network, signed for the
+	// receiver (direct.go).
+	Direct *Direct `json:"direct,omitempty"`
 	// Addresses are where the sender can be reached (its address book:
 	// tailnet, LAN, its Mewla remote access address once signed in). The
 	// computer that dials it learns new ones and prefers the one that holds
@@ -105,6 +108,8 @@ type frame struct {
 	Cancel string `json:"cancel,omitempty"`
 	// Got is how many more parts of large frames arrived ("got").
 	Got int `json:"got,omitempty"`
+	// Lane opens a direct lane ("lane", direct.go).
+	Lane *laneHello `json:"lane,omitempty"`
 }
 
 // Request is the control-socket and admin-route request.
@@ -182,13 +187,16 @@ type PeerView struct {
 	Online    bool   `json:"online"`
 	// NotAnswering: its channel is open but nothing comes back over it, so
 	// it is not Online; the channel is opened anew if that goes on.
-	NotAnswering bool       `json:"not_answering,omitempty"`
-	LastSeen     *time.Time `json:"last_seen,omitempty"`
-	Version      string     `json:"version,omitempty"`
-	Protocol     int        `json:"protocol,omitempty"`
-	Caps         *Caps      `json:"caps,omitempty"`
-	URL          string     `json:"url,omitempty"`
-	LastError    string     `json:"last_error,omitempty"`
+	NotAnswering bool `json:"not_answering,omitempty"`
+	// Direct is the local-network address calls cross beside URL, while the
+	// two computers share a network.
+	Direct    string     `json:"direct,omitempty"`
+	LastSeen  *time.Time `json:"last_seen,omitempty"`
+	Version   string     `json:"version,omitempty"`
+	Protocol  int        `json:"protocol,omitempty"`
+	Caps      *Caps      `json:"caps,omitempty"`
+	URL       string     `json:"url,omitempty"`
+	LastError string     `json:"last_error,omitempty"`
 	// Drops is how often its channel ended in the last 10 minutes: online
 	// with drops is a link that keeps reconnecting.
 	Drops int `json:"drops,omitempty"`

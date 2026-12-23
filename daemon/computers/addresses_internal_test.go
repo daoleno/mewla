@@ -137,3 +137,63 @@ func TestAChosenAddressIsDialedFirst(t *testing.T) {
 		t.Fatalf("cleared: %v", got)
 	}
 }
+
+// An address left because it was bad is not gone back to for hours: not by a
+// restart, not when the better one drops now and then, not by a look at the
+// others. It is still dialed when nothing else answers.
+func TestABadAddressIsRememberedForHoursAndThroughARestart(t *testing.T) {
+	m := addressManager(t)
+	const key, tailnet, relay = "out:d1", "http://100.105.37.16:9876", "https://brave-otter-1234.m.mewla.ai"
+	urls := []string{tailnet, relay}
+	m.state.Peers[0].URLs = urls
+	m.noteMove(key, tailnet, relay, true)
+	for range 3 { // the better one drops; its place is forgotten
+		troubleAt(m, key, relay, 0)
+	}
+	state, err := loadState(m.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.state = state
+	troubleAt(m, key, relay, 0)
+	want := []string{relay, tailnet}
+	for _, using := range []string{"", relay, tailnet} {
+		m.state.Using = map[string]string{key: using}
+		if got := m.dialOrder(key, urls); !slices.Equal(got, want) {
+			t.Fatalf("in use %q: order = %v", using, got)
+		}
+	}
+	if got := m.withoutBad(key, relay, urls); !slices.Equal(got, []string{relay}) {
+		t.Fatalf("measured at leisure: %v", got)
+	}
+	wait := func(want time.Duration) {
+		t.Helper()
+		b := m.state.BadPaths[key][tailnet]
+		if got := time.Until(b.Next); (got - want).Abs() > time.Minute {
+			t.Fatalf("left alone for %v, want %v", got, want)
+		}
+	}
+	wait(2 * time.Hour)
+	// Two hours on it may be measured; no better, it waits as long again.
+	m.state.BadPaths[key][tailnet].Next = time.Now().Add(-time.Second)
+	if got := m.withoutBad(key, relay, urls); len(got) != 2 {
+		t.Fatalf("measured at leisure: %v", got)
+	}
+	m.stillBad(key, map[string]time.Duration{tailnet: time.Second, relay: time.Second})
+	wait(2 * time.Hour)
+	// It got well, was moved to, and proved bad again, and again.
+	for _, d := range []time.Duration{4 * time.Hour, 8 * time.Hour, 8 * time.Hour} {
+		m.noteMove(key, relay, tailnet, false)
+		if m.badLocked(key, tailnet, time.Now()) {
+			t.Fatal("the address moved to counts as bad")
+		}
+		m.noteMove(key, tailnet, relay, true)
+		wait(d)
+	}
+	// A week without that, and it is like any other.
+	m.state.BadPaths[key][tailnet].Left = time.Now().Add(-8 * 24 * time.Hour)
+	m.noteMove(key, relay, tailnet, false)
+	if len(m.state.BadPaths[key]) != 0 {
+		t.Fatalf("still remembered: %+v", m.state.BadPaths[key][tailnet])
+	}
+}
