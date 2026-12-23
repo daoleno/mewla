@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/applog"
+	"github.com/daoleno/mewla/daemon/screencast"
 	"github.com/daoleno/mewla/daemon/vdisplay"
 )
 
@@ -1333,7 +1334,12 @@ func (a *AgentWindows) View(worker string) (*vdisplay.Viewer, error) {
 			owner.settle.Used(quiet, func() { a.settled(worker, owner) })
 		}
 	}
+	var clip screencast.Clipboard
+	if c := systemClipboard(); c != nil {
+		clip = vdisplay.ToldClipboard(c, observe)
+	}
 	return &vdisplay.Viewer{
+		Clipboard: clip,
 		Next: func(ctx context.Context, after uint64) (vdisplay.Picture, error) {
 			f, err := view.Frame(ctx, after)
 			if err != nil {

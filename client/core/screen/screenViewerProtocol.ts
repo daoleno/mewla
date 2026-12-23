@@ -11,6 +11,8 @@ export type ScreenSignal =
       fine_scroll?: boolean;
       /** On the offer: the video carries the computer's own cursor, so the viewer draws no arrow of its own (missing: an older computer; a Mac's does). */
       cursor?: boolean;
+      /** On the offer: the computer takes the person's clipboard and gives its own (clipboardWire; missing: an older computer, a Windows PC). */
+      clipboard?: boolean;
       /** On the offer: the computer's signature over its DTLS fingerprints (screenIdentity). */
       assertion?: { timestamp?: unknown; nonce_hex?: unknown; signature_hex?: unknown };
       /** On the answer: this device's signature over its DTLS fingerprints. */
@@ -30,6 +32,12 @@ export type ScreenHostMessage =
   | { type: "controls"; on: boolean }
   /** The computer is a Mac: when its offer does not say (an older one), its video carries the cursor. */
   | { type: "computer"; mac: boolean }
+  /** The app's own keyboard field has the keys (a phone's keyboard is up): a tap leaves them there. */
+  | { type: "typing"; on: boolean }
+  /** The person is back at the picture (its menu closed, Reconnect): it takes the keyboard again. */
+  | { type: "keys" }
+  /** The device's clipboard, as `paste` asked for it (both missing: it is empty, or could not be read). */
+  | { type: "clipboard"; why: PasteWhy; text?: string; image?: string }
   /** Web: the view goes full size, and the browser's own shortcuts go to the remote. */
   | { type: "fullsize" }
   /** Where a picture shorter than the page sits. */
@@ -41,6 +49,9 @@ export type ScreenKey =
   | "Left" | "Up" | "Right" | "Down" | "Home" | "End" | "PageUp" | "PageDown"
   | `F${number}`;
 
+/** Why the viewer asks for the device's clipboard: its Paste button, a paste key the browser gave nothing to, or a right click (for the remote's own Paste). */
+export type PasteWhy = "button" | "key" | "menu";
+
 export type ScreenViewerMessage =
   | { type: "ready" }
   | { type: "signal"; signal: ScreenSignal }
@@ -48,6 +59,13 @@ export type ScreenViewerMessage =
   | { type: "disconnected"; clean: boolean }
   | { type: "zoom"; zoom: number }
   | { type: "haptic" }
+  /** The picture has the keyboard, or lost it (to something else in the app, or with the whole window). */
+  | { type: "keys"; on: boolean }
+  | { type: "paste"; why: PasteWhy }
+  /** What was to be pasted is not a picture the computer can take (too large, unreadable). */
+  | { type: "pasteFailed" }
+  /** The person copied something on the computer: text, or a picture as a data URL. */
+  | { type: "clipboard"; text?: string; image?: string }
   /** After a close that asked to hold the picture: whether the last picture stays, still (false: none to keep, or the web view could not draw it). */
   | { type: "still"; on: boolean }
   /** The view's size in CSS points and its pixels per point: on open and whenever it changes. */
@@ -67,14 +85,19 @@ export type ScreenViewerMessage =
       pair?: string;
     };
 
-const VIEWER_TYPES = new Set(["ready", "signal", "connected", "disconnected", "zoom", "haptic", "stats", "size", "still"]);
+const VIEWER_TYPES = new Set(["ready", "signal", "connected", "disconnected", "zoom", "haptic", "stats", "size", "still", "keys", "paste", "pasteFailed", "clipboard"]);
+/** A copied picture is the one long message. */
+const LONGEST = 1_000_000;
+const LONGEST_CLIPBOARD = 24_000_000;
 
 /** Parses a viewer message; anything unexpected is dropped. */
 export function parseScreenViewerMessage(raw: string): ScreenViewerMessage | null {
-  if (typeof raw !== "string" || raw.length > 1_000_000) return null;
+  if (typeof raw !== "string" || raw.length > LONGEST_CLIPBOARD) return null;
   try {
     const value = JSON.parse(raw);
     if (!value || typeof value.type !== "string" || !VIEWER_TYPES.has(value.type)) return null;
+    if (raw.length > LONGEST && value.type !== "clipboard") return null;
+    if (value.type === "clipboard" && typeof (value.text ?? value.image) !== "string") return null;
     if (value.type === "signal" && !isSignal(value.signal)) return null;
     if (value.type === "size" && ![value.width, value.height, value.dpr].every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0)) return null;
     return value as ScreenViewerMessage;

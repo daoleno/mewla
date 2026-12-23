@@ -6,6 +6,8 @@ import (
 	"image"
 	"io"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/screencast"
 )
 
 // IdleClose is how long a monitor may go unused (by the agent, or by the
@@ -151,6 +153,10 @@ type Viewer struct {
 	// Input passes the person's input, RFB client messages, to the display
 	// and tells the agent what they did (Relay). The agent is never paused for it.
 	Input func(src io.Reader) error
+	// Clipboard is the clipboard of what the view shows, the person's while
+	// they use it: what they paste becomes it, and what they copy there comes
+	// back. Nil: none to share.
+	Clipboard screencast.Clipboard
 	// Close ends the view; a layout it made (Fit) is put back, or kept for
 	// AwayKeep when the view said Away.
 	Close func()

@@ -6,7 +6,7 @@ import { ScreenConnection, type ScreenRoute } from "../../../core/screen/screen"
 import { activeModifiers, COMMIT_SETTLE_MS, FIELD_RESET_MS, FieldTyping, fieldNeedsReset, KEYBOARD_SENTINEL, NO_MODIFIERS, spendModifiers, tapModifier, typingKeyboardStep, type ModifierState } from "../../../core/screen/screenPageModel";
 import { startLiveDeadline, LIVE_DEADLINE_REASON } from "../../../core/screen/screenLiveDeadline";
 import { viewerErrorReason, watchViewer } from "../../../core/screen/viewerWatch";
-import { parseScreenViewerMessage, type ScreenHostMessage, type ScreenKey, type ScreenModifier } from "../../../core/screen/screenViewerProtocol";
+import { parseScreenViewerMessage, type PasteWhy, type ScreenHostMessage, type ScreenKey, type ScreenModifier } from "../../../core/screen/screenViewerProtocol";
 import type { ScreenStreamStats } from "../../../core/screen/screenStream";
 import { keyboardLift } from "../../../core/shell/belowStack";
 import { belowSections } from "../../shell/below";
@@ -15,6 +15,8 @@ import type { StoredServer } from "../../../core/storedServerContract";
 import { SCREEN_VIEWER_SOURCE } from "./viewerSource";
 import { screenWebViewScrolls } from "../../../core/screen/viewerHost";
 import { viewerBaseUrl } from "../../viewerBase";
+import { writeClipboard } from "../../kit/clipboard";
+import { showAlert } from "../../shell/alert";
 import { haptic } from "../../shell/haptics";
 import { currentTransport } from "../../session";
 import { screenUnopenedReport } from "../../../core/screen/screenUnopened";
@@ -57,20 +59,40 @@ export function modifiersFor(os: string | undefined): RemoteModifier[] {
 }
 
 /**
- * Whether typing goes through the system's soft keyboard (a hidden field, the
- * key bar and a keyboard button). A browser with a mouse has a keyboard of its
- * own: a click gives the picture the keys, and the viewer sends every key,
- * modifiers, shortcuts and paste included, as the Expo web app did.
+ * Whether there is a soft keyboard to bring up (a hidden field, the key bar and a keyboard button): on a phone or a
+ * tablet. A desktop, Mewla for Mac as much as a browser, has a keyboard of its own. Whatever keyboard a device has,
+ * a click or a tap gives the picture its keys: the viewer sends every one, shortcuts and paste included.
  */
 export function needsSoftKeyboard(): boolean {
-  return platform.os !== "web" || !platform.desktop;
+  return !platform.desktop;
 }
 
 /** "Full size" is offered where the page host can do it: a browser with a keyboard of its own (parity #29). */
 export function canShowFullSize(): boolean {
-  return !needsSoftKeyboard() && host.available();
+  return platform.os === "web" && platform.desktop && host.available();
 }
 
+/** The viewer shows its own pointer over the picture, so the computer leaves its cursor out: everywhere but a desktop browser. */
+function drawsPointer(): boolean {
+  return platform.os !== "web" || !platform.desktop;
+}
+
+/** What this device's clipboard holds, for the computer: its text, else its picture as a data URL. */
+async function localClipboard(why: PasteWhy): Promise<{ text?: string; image?: string }> {
+  // A right click is not a paste yet: a browser is asked only where it can answer without a question at every click.
+  if (why === "menu" && platform.os === "web") {
+    const text = await host.call("web.clipboardText").catch(() => null);
+    return typeof text === "string" && text ? { text } : {};
+  }
+  const text = await Clipboard.readText().catch(() => "");
+  if (text || why === "menu") return text ? { text } : {};
+  // Android's clipboard gives an app text only.
+  const picture = await Clipboard.readImage().catch(() => null);
+  if (!picture) return {};
+  const answer = await fetch(picture.url);
+  const type = answer.headers.get("content-type") || "image/png";
+  return { image: `data:${type};base64,${Buffer.from(await answer.arrayBuffer()).toString("base64")}` };
+}
 
 /** The viewer document: it plays the computer's video over WebRTC; the app carries its signalling. */
 export function viewerHtml(): string {
@@ -93,6 +115,9 @@ export type RemotePhase = "connecting" | "live" | "paused" | "lost";
  * wait then shows.
  */
 export const STILL_QUIET_MS = 1_500;
+
+/** How long after the picture lost the keyboard the app knows whether it went away itself. */
+const KEYS_SETTLE_MS = 300;
 
 /** What the viewer page measures of the stream, once a second. */
 export interface ViewerStats {
@@ -212,6 +237,20 @@ export class RemoteSession {
       case "haptic":
         // A hold took (a right click, or a drag about to start): the finger feels it before the picture shows it.
         haptic.impact();
+        return;
+      case "keys":
+        this.keysMoved(message.on);
+        return;
+      case "paste":
+        void this.giveClipboard(message.why);
+        return;
+      case "pasteFailed":
+        void showAlert({ title: "Couldn't paste this picture", description: "It may be too large.", actions: [{ id: "ok", label: "OK" }] });
+        return;
+      case "clipboard":
+        // What the person copied on the computer. A picture stays there where this device's clipboard takes text only.
+        if (message.text) writeClipboard(message.text).catch(() => undefined);
+        else if (message.image) Clipboard.writeImage(message.image).catch(() => undefined);
         return;
       case "size":
         this.viewSize.set({ width: message.width, height: message.height, dpr: message.dpr });
@@ -339,7 +378,7 @@ export class RemoteSession {
       this.options.watch,
       this.options.worker,
       this.options.route,
-      needsSoftKeyboard(),
+      drawsPointer(),
       shaped,
     );
     this.connection = connection;
@@ -492,6 +531,47 @@ export class RemoteSession {
       .then(() => true, () => false);
   }
 
+  /** The picture has the keyboard. It still does while the whole app is behind another: its next view takes it again. */
+  hasKeys = false;
+  private keysTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private keysMoved(on: boolean): void {
+    if (this.keysTimer) clearTimeout(this.keysTimer);
+    this.keysTimer = null;
+    if (on) this.hasKeys = true;
+    else {
+      // A window going behind another takes the focus a moment before the app hears of it.
+      this.keysTimer = setTimeout(() => {
+        this.keysTimer = null;
+        if (untracked(lifecycle) === "active") this.hasKeys = false;
+      }, KEYS_SETTLE_MS);
+    }
+  }
+
+  /** Reads this device's clipboard for the viewer, which asked; what it read. */
+  private async giveClipboard(why: PasteWhy): Promise<string> {
+    const content = await localClipboard(why).catch(() => ({}) as { text?: string; image?: string });
+    // A locked Mac takes no paste (its password field): there it is typed.
+    if (why === "button" && content.text && untracked(this.locked)) this.text(content.text, []);
+    else this.post([{ type: "clipboard", why, ...content }]);
+    return content.text ?? "";
+  }
+
+  /** Pastes what this device copied, as the computer's own paste does; the text, for the echo. */
+  paste(): Promise<string> {
+    return this.giveClipboard("button");
+  }
+
+  /** The app's own keyboard field has the keys (the phone's keyboard is up), or gave them back to the picture. */
+  setTyping(on: boolean): void {
+    this.post([{ type: "typing", on }]);
+  }
+
+  /** The person is back at the picture (its menu closed, Reconnect pressed): it takes the keyboard again. */
+  takeKeys(): void {
+    this.post([{ type: "keys" }]);
+  }
+
   key(key: ScreenKey, mods: ScreenModifier[]): void {
     this.post([{ type: "key", key, mods }]);
   }
@@ -547,6 +627,14 @@ export function RemoteView(props: { session: RemoteSession; label: string; modif
   const soft = needsSoftKeyboard();
   html ??= viewerHtml();
   effect(() => props.session.setMac(props.modifiers === MAC_MODIFIERS));
+  if (soft) {
+    let told = false;
+    effect(() => {
+      if (props.typing === told) return;
+      told = props.typing;
+      props.session.setTyping(told);
+    });
+  }
 
   // What the field holds as it last reported it; each change is diffed against that, not against the
   // sentinel: a key that lands before a reset reaches the field extends what it held (screen [67] kept every
@@ -618,12 +706,11 @@ export function RemoteView(props: { session: RemoteSession; label: string; modif
     if (key === "Return") echo.set([]);
     mods.set(spendModifiers(mods()));
   };
-  // The phone's clipboard, typed into the remote field (a password manager's copy, a code from a message).
+  // The phone's clipboard, pasted into the remote field (a password manager's copy, a code from a message).
   const paste = async () => {
-    const text = await Clipboard.readText().catch(() => "");
-    if (!text) return;
     commitNow();
-    props.session.text(text, []);
+    const text = await props.session.paste();
+    if (!text) return;
     echo.set(pushEcho(untracked(echo), { kind: "text", text: "\u2022".repeat(Math.min(Array.from(text).length, 24)) }, 0));
     tickEcho();
   };

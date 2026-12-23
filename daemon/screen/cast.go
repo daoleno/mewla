@@ -404,6 +404,10 @@ func (c *Cast) Input(msg []byte) error {
 	return err
 }
 
+// Clipboard is this computer's clipboard, nil where it is not shared (a
+// paste is typed then).
+func (c *Cast) Clipboard() screencast.Clipboard { return systemClipboard() }
+
 // Cursor says whether the pictures carry the computer's cursor.
 func (c *Cast) Cursor() bool { return c.cursor }
 

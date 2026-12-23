@@ -27,6 +27,9 @@
 //   the keyboard where the browser can (Chrome), so ⌘W, Ctrl+T and Esc reach a remote screen; a
 //   frame cannot do it itself (NSH's web views are sandboxed frames without fullscreen), and the
 //   click's user activation belongs to this page. Leaving full size unlocks the keyboard.
+// - web.clipboardText: the clipboard's text for a remote screen the person right-clicked (its own Paste then finds
+//   it), or null. Only in a browser that remembers its answer (Chrome asks once per site); one that would ask at
+//   every click (Safari, Firefox) is not asked, and ⌘V or Ctrl+V pastes there as everywhere.
 // - mewla.genuiCard: an agent's UI card, run in a sandboxed frame of its own with no network and no storage
 //   (makeGenuiCard; the frame's side is client/ui/web/card/frame.js).
 //
@@ -444,6 +447,18 @@ function keepPageScale() {
   window.addEventListener("resize", apply);
 }
 
+// --- The clipboard -------------------------------------------------------------------------------------------------
+
+async function clipboardText() {
+  try {
+    const answer = await window.navigator.permissions.query({ name: "clipboard-read" });
+    if (answer.state === "denied") return null;
+    return (await window.navigator.clipboard.readText()) || null;
+  } catch {
+    return null;
+  }
+}
+
 // --- An agent's UI card (`mewla.genuiCard`, client/ui/chat/genui/contract.ts) --------------------------------------
 // A card's code runs on the browser's own JavaScript engine here, not in an engine of its own as on the phone and the
 // Mac, so the frame it runs in is the boundary: `sandbox="allow-scripts"` (an opaque origin: no storage, cookies or
@@ -792,6 +807,7 @@ export function createHost(player) {
     "links.pluginReturn": () => pluginReturn(),
     "links.openHere": (args) => openHere(args),
     "web.fullscreen": (args) => fullscreen(args),
+    "web.clipboardText": () => clipboardText(),
   };
   return {
     call(name, args) {

@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+
+	"github.com/daoleno/mewla/daemon/screencast"
 )
 
 // Input is what the person did through a viewer, as counts. It never holds
@@ -23,6 +25,22 @@ func (i Input) Empty() bool { return i == Input{} }
 // Add sums two counts.
 func (i Input) Add(o Input) Input {
 	return Input{i.Clicks + o.Clicks, i.Scrolls + o.Scrolls, i.Keys + o.Keys, i.Typed + o.Typed, i.Pastes + o.Pastes}
+}
+
+// ToldClipboard is c, with each paste of the person's told like their other
+// input (that they pasted, never what).
+func ToldClipboard(c screencast.Clipboard, observe func(Input)) screencast.Clipboard {
+	return toldClipboard{c, observe}
+}
+
+type toldClipboard struct {
+	screencast.Clipboard
+	observe func(Input)
+}
+
+func (t toldClipboard) Set(clip screencast.Clip) error {
+	t.observe(Input{Pastes: 1})
+	return t.Clipboard.Set(clip)
 }
 
 // Relay copies a viewer's RFB client messages to the

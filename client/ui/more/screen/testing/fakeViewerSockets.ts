@@ -1,4 +1,5 @@
 import { host } from "nsh";
+import type { WebViewRef } from "nsh";
 import { installPlatform, platform, type SocketLike } from "../../../../core/platform";
 import { RemoteSession } from "../RemoteView";
 
@@ -12,8 +13,9 @@ import { RemoteSession } from "../RemoteView";
  * viewer page says to every session still connecting or live (`connected`, `stats`). The page says `ready` as a
  * real one does once it loads, unless `host.params.viewerSilent` (a page that never comes up). A socket opens 1 ms
  * after it is made, or `host.params.socketOpenMs` (a slow network, where the page says its size first).
+ * With `host.params.recordViewer`, what the app tells the page is posted as `app.viewerSent` ({messages}).
  */
-const params = host.params as { rttMs?: number; viewerSilent?: boolean; socketOpenMs?: number };
+const params = host.params as { rttMs?: number; viewerSilent?: boolean; socketOpenMs?: number; recordViewer?: boolean };
 const open = new Set<FakeSocket>();
 
 class FakeSocket implements SocketLike {
@@ -75,11 +77,17 @@ host.on("app.socketEnd", (data) => {
 
 const sessions = new Set<RemoteSession>();
 const connect = RemoteSession.prototype.connect;
+const attach = RemoteSession.prototype.attach;
 RemoteSession.prototype.connect = function (this: RemoteSession) {
   sessions.add(this);
   connect.call(this);
   if (!params.viewerSilent) this.onViewer(JSON.stringify({ type: "ready" }));
 };
+if (params.recordViewer) {
+  RemoteSession.prototype.attach = function (this: RemoteSession) {
+    attach.call(this, { postMessage: (data: string) => host.post("app.viewerSent", { messages: JSON.parse(data) }) } as WebViewRef);
+  };
+}
 host.on("app.viewer", (message) => {
   for (const session of sessions) if (session.phase() !== "lost") session.onViewer(JSON.stringify(message));
 });

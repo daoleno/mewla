@@ -25,6 +25,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/atomicfile"
+	"github.com/daoleno/mewla/daemon/screencast"
 	"github.com/jezek/xgb"
 )
 
@@ -99,6 +100,11 @@ type sharedScreen struct {
 	// opened on first use.
 	queryMu sync.Mutex
 	query   *xgb.Conn
+
+	// clip is the screen's clipboard, the person's too while they view it
+	// (clipboardOf); opened by the first view.
+	clipMu sync.Mutex
+	clip   *clipboard
 }
 
 type workerDisplay struct {
@@ -719,6 +725,7 @@ func (s *Service) dropScreen(scr *sharedScreen) {
 	_ = gone
 	scr.mover.stop()
 	scr.closeQuery()
+	scr.closeClipboard()
 	scr.client.Close()
 	scr.display.Stop()
 	s.persist()
@@ -1007,23 +1014,29 @@ func (s *Service) View(worker string) (*Viewer, error) {
 	var once sync.Once
 	away := false // guarded by w.mu
 	changed, stopWatch := client.Watch()
+	observe := func(in Input) {
+		w.mu.Lock()
+		w.input = w.input.Add(in)
+		w.last = time.Now()
+		if w.acting > 0 {
+			w.during = true
+		}
+		wake := in.Acted() && w.left && !w.handoff
+		w.mu.Unlock()
+		if wake {
+			w.settle.Used(0, func() { s.settled(w) })
+		}
+	}
 	input := func(src io.Reader) error {
-		return Relay(monitorInput{up: client, rect: rect}, src, func(in Input) {
-			w.mu.Lock()
-			w.input = w.input.Add(in)
-			w.last = time.Now()
-			if w.acting > 0 {
-				w.during = true
-			}
-			wake := in.Acted() && w.left && !w.handoff
-			w.mu.Unlock()
-			if wake {
-				w.settle.Used(0, func() { s.settled(w) })
-			}
-		})
+		return Relay(monitorInput{up: client, rect: rect}, src, observe)
+	}
+	var clip screencast.Clipboard
+	if c := w.screen.clipboardOf(); c != nil {
+		clip = ToldClipboard(c, observe)
 	}
 	return &Viewer{
-		Input: input,
+		Input:     input,
+		Clipboard: clip,
 		Next: Pictures(func(dst []byte) ([]byte, int, int) {
 			r := rect()
 			return client.CropInto(dst, r), r.Dx(), r.Dy()
@@ -1304,6 +1317,7 @@ func (s *Service) Close() {
 	if scr != nil {
 		scr.mover.stop()
 		scr.closeQuery()
+		scr.closeClipboard()
 		scr.client.Close()
 		scr.display.Stop()
 	}
@@ -1492,6 +1506,7 @@ func (s *Service) Detach() {
 	if scr != nil {
 		scr.mover.stop()
 		scr.closeQuery()
+		scr.closeClipboard()
 		scr.client.Close()
 		scr.display.Detach()
 	}

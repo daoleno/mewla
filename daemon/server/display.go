@@ -333,6 +333,7 @@ func (s *Server) handleDisplayViewer(w http.ResponseWriter, r *http.Request) {
 			_, err := inputWriter.Write(msg)
 			return err
 		},
+		Clipboard: view.Clipboard,
 		// No display's video carries a cursor: a Mac's agent windows are captured without it (their input moves no
 		// pointer) and a Linux agent screen has none, so the viewer draws the pointer where the person taps.
 		Cursor: false,

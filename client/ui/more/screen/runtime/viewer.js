@@ -2,10 +2,12 @@
 // touch control (core/screen/touchControl: one model, no modes), local zoom
 // and key injection. The host owns the authenticated WebSocket and relays the
 // WebRTC signalling both ways; the picture and the input go peer to peer.
-// generate.mjs bundles it (with noVNC's keyboard module, for desktop keys) for
+// generate.mjs bundles it (with noVNC's keyboard module, for a real keyboard's keys) for
 // the native WebView and for web; app code imports only the output.
 import Keyboard from "@novnc/novnc/core/input/keyboard.js";
 import { TOUCH, TouchControl } from "../../../../core/screen/touchControl";
+import { appleKeyboard, composes, KEYSYM, pastes, RemoteKeys } from "../../../../core/screen/remoteKeys";
+import { CLIPBOARD_MAX } from "../../../../core/screen/clipboardWire";
 import { createVideoPicture } from "./video.js";
 
 const XK = {
@@ -26,10 +28,11 @@ const KNOB = TOUCH.KNOB_R * 2;
 const STYLE = `
 .mewla-screen{position:absolute;inset:0;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .mewla-screen video.picture{position:absolute;left:0;top:0;margin:0!important;transform-origin:0 0}
-.mewla-screen video.picture{outline:none;background:#000;object-fit:fill;pointer-events:none}
+.mewla-screen video.picture{background:#000;object-fit:fill;pointer-events:none}
 .mewla-screen canvas.still{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none}
 .mewla-screen .cover{position:absolute;inset:0;background:#000;z-index:1;pointer-events:none}
 .mewla-screen .touch{position:absolute;inset:0;touch-action:none;z-index:2}
+.mewla-screen .keys{all:unset;position:absolute;left:0;top:0;width:1px;height:1em;font-size:16px;opacity:0;overflow:hidden;white-space:pre;pointer-events:none;z-index:0}
 .mewla-screen .cursor{position:absolute;left:0;top:0;width:18px;height:24px;display:none;pointer-events:none;z-index:3;margin:-1px 0 0 -1px;transform-origin:1px 1px}
 .mewla-screen .cursor.pressed path{fill:#3a3a3c}
 .mewla-screen .knob{position:absolute;left:0;top:0;width:${KNOB}px;height:${KNOB}px;margin:-${KNOB / 2}px 0 0 -${KNOB / 2}px;border-radius:50%;box-sizing:border-box;display:none;pointer-events:none;z-index:3;transition:background-color .12s,border-color .12s,opacity .12s}
@@ -37,14 +40,17 @@ const STYLE = `
 .mewla-screen .knob.aimed{border:2px solid rgba(0,0,0,.45);background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.45);opacity:1}
 .mewla-screen .ring{position:absolute;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:50%;border:2px solid rgba(255,255,255,.9);box-shadow:0 0 0 1px rgba(0,0,0,.35);pointer-events:none;z-index:3;animation:mewla-ring .32s ease-out forwards}
 @keyframes mewla-ring{from{transform:scale(.5);opacity:1}to{transform:scale(1.15);opacity:0}}
-.mewla-screen .zoom{all:unset;position:absolute;right:12px;bottom:${TOUCH.EDGE_BOTTOM}px;width:40px;height:40px;border-radius:50%;background:rgba(28,28,30,.72);display:none;align-items:center;justify-content:center;z-index:4;box-shadow:0 0 0 1px rgba(255,255,255,.18)}
-.mewla-screen .zoom:active{background:rgba(60,60,64,.9)}
+.mewla-screen .zoom,.mewla-screen .paste{all:unset;position:absolute;right:12px;bottom:${TOUCH.EDGE_BOTTOM}px;width:40px;height:40px;border-radius:50%;background:rgba(28,28,30,.72);display:none;align-items:center;justify-content:center;z-index:4;box-shadow:0 0 0 1px rgba(255,255,255,.18)}
+.mewla-screen .paste{bottom:${TOUCH.EDGE_BOTTOM + 52}px}
+.mewla-screen .zoom:active,.mewla-screen .paste:active{background:rgba(60,60,64,.9)}
 .mewla-screen .zoom .out{display:none}
 .mewla-screen .zoom.in .out{display:block}
 .mewla-screen .zoom.in .plus{display:none}
 `;
 
 const ZOOM_ICON = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M12.6 12.6 17 17M6 8.5h5"/><path class="plus" d="M8.5 6v5"/></svg>';
+
+const PASTE_ICON = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4H5.5A1.5 1.5 0 0 0 4 5.5v10A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5v-10A1.5 1.5 0 0 0 14.5 4H13"/><rect x="7" y="2.5" width="6" height="3.2" rx="1"/><path d="M10 8.5v5M7.8 11.5 10 13.7l2.200-2.200"/></svg>';
 
 /**
  * Mounts a viewer into `container` and returns its host interface. `post`
@@ -80,11 +86,24 @@ export function mountScreenViewer(container, post) {
   zoomEl.setAttribute("aria-label", "Zoom");
   zoomEl.innerHTML = ZOOM_ICON;
   root.appendChild(zoomEl);
+  // The device's clipboard into the computer, for a hand with no keyboard: shown once a finger has touched the picture.
+  const pasteEl = doc.createElement("button");
+  pasteEl.className = "paste";
+  pasteEl.setAttribute("aria-label", "Paste");
+  pasteEl.innerHTML = PASTE_ICON;
+  root.appendChild(pasteEl);
+  // What has the keyboard while the person uses the picture: a field, not the picture, because a browser gives only a
+  // field its input methods and (in every engine) its pastes. It lives as long as the view, so a new connection keeps
+  // the keys. `inputmode=none`: a phone's own keyboard stays down (the app's keyboard button brings that one up).
+  const keysEl = doc.createElement("textarea");
+  keysEl.className = "keys";
+  keysEl.setAttribute("aria-label", "Keyboard for the remote screen");
+  for (const [name, value] of [["inputmode", "none"], ["autocapitalize", "off"], ["autocomplete", "off"], ["autocorrect", "off"], ["spellcheck", "false"]]) keysEl.setAttribute(name, value);
+  root.appendChild(keysEl);
   container.appendChild(root);
 
   // The picture: pushed video (WebRTC) in a <video> element.
   let video = null;
-  let keyboard = null;
   let picture = null;
   // A picture has been shown since the stream began.
   let shown = false;
@@ -124,10 +143,6 @@ export function mountScreenViewer(container, post) {
     } else video.key(keysym, down);
   }
 
-  function paste(text) {
-    if (video) video.paste(text);
-  }
-
   function markInput() {
     if (!pendingInput) pendingInput = performance.now();
   }
@@ -162,6 +177,7 @@ export function mountScreenViewer(container, post) {
   function drawZoom() {
     zoomEl.style.display = fbW && control.handle ? "flex" : "none";
     zoomEl.classList.toggle("in", !control.fitted());
+    pasteEl.style.display = fbW && control.handle && touched && !typing ? "flex" : "none";
   }
 
   let lastZoomReport = 0;
@@ -292,11 +308,19 @@ export function mountScreenViewer(container, post) {
   zoomEl.addEventListener("pointerdown", (e) => e.stopPropagation());
   zoomEl.addEventListener("click", (e) => {
     e.stopPropagation();
+    takeKeys();
     run(control.zoomButton());
     reportZoom();
   });
 
   // ---- touch and mouse ------------------------------------------------------
+
+  pasteEl.addEventListener("pointerdown", (e) => e.stopPropagation());
+  pasteEl.addEventListener("click", (e) => {
+    e.stopPropagation();
+    takeKeys();
+    if (live()) askPaste("button");
+  });
 
   // Desktop browsers with a real mouse get direct mouse semantics.
   function mouseEvent(e, phase) {
@@ -316,11 +340,17 @@ export function mountScreenViewer(container, post) {
     e.preventDefault();
     if (!live()) return;
     try { overlay.setPointerCapture(e.pointerId); } catch {}
+    const l = local(e.clientX, e.clientY);
+    takeKeys(l);
     if (e.pointerType === "mouse") {
-      focusKeyboard();
+      // A right click may be for the remote's own Paste: it finds what the person copied here.
+      if (e.button === 2 && video.clipboards) post({ type: "paste", why: "menu" });
       return mouseEvent(e, "down");
     }
-    const l = local(e.clientX, e.clientY);
+    if (!touched) {
+      touched = true;
+      drawZoom();
+    }
     // Each event's own stamp (as its moves have), never the time its handler ran: a busy page runs late.
     run(control.down(e.pointerId, l.x, l.y, e.timeStamp || performance.now()));
   });
@@ -375,78 +405,185 @@ export function mountScreenViewer(container, post) {
 
 // ---- keys ----------------------------------------------------------------
 
-  // A mouse and a keyboard use the computer directly: a click gives the
-  // picture the keyboard, and noVNC sends every key, modifiers and releases
-  // included. (Phones type through the system keyboard, which the host owns.)
-  function focusKeyboard() {
-    const target = picture;
-    if (target && doc.activeElement !== target) target.focus({ preventScroll: true });
+  // A click or a tap gives the picture the keyboard, on every device: whatever keyboard it has then uses the computer
+  // directly. noVNC reads the keys, RemoteKeys says what each is on the computer, and the browser keeps what only it
+  // can do: an input method's composition and the paste.
+  const apple = appleKeyboard(navigator.platform || "");
+  const keys = new RemoteKeys((keysym, down) => sendKey(keysym, null, down), apple);
+  const keyboard = new Keyboard(keysEl);
+  // The key event noVNC is reading, for the modifiers it says are held.
+  let reading = null;
+  keyboard.onkeyevent = (keysym, code, down) => {
+    keys.key(keysym || 0, code, down, down && reading ? reading : undefined);
+    if (down) markInput();
+  };
+  keyboard.grab();
+  // The app's own keyboard field has the keys (a phone's keyboard is up): a tap leaves them there.
+  let typing = false;
+  // A finger has touched the picture (it may have no keyboard to paste with).
+  let touched = false;
+
+  // `at`: where the person clicked, so an input method shows its candidates there.
+  function takeKeys(at) {
+    if (typing) return;
+    if (at) {
+      keysEl.style.left = `${Math.max(0, Math.min(root.clientWidth - 2, at.x))}px`;
+      keysEl.style.top = `${Math.max(0, Math.min(root.clientHeight - 20, at.y))}px`;
+    }
+    if (doc.activeElement !== keysEl) keysEl.focus({ preventScroll: true });
   }
 
-  // A shortcut needs its modifier to have gone down with the picture focused.
-  // When the person focused it while holding Ctrl (a Ctrl-click, say), or the
-  // keyboard is an automated one that reports the flag without a Control key
-  // event, noVNC never saw the modifier: send it around the key.
-  const MODIFIER_KEYS = [
-    ["ctrlKey", ["ControlLeft", "ControlRight"], XK.Control],
-    ["altKey", ["AltLeft", "AltRight"], XK.Option],
-    ["metaKey", ["MetaLeft", "MetaRight"], XK.Command],
-  ];
-  const heldCodes = new Set();
-  const borrowed = new Map(); // key code -> modifier keysyms sent on its behalf
-  root.addEventListener("keydown", (e) => {
-    if (!live()) return;
-    if (e.code) heldCodes.add(e.code);
-    if (/^(Control|Alt|Meta|Shift)/.test(e.code) || !e.code || borrowed.has(e.code)) return;
-    const sent = [];
-    for (const [flag, codes, keysym] of MODIFIER_KEYS) {
-      if (e[flag] && !codes.some((c) => heldCodes.has(c))) {
-        sendKey(keysym, codes[0], true);
-        sent.push([keysym, codes[0]]);
-      }
-    }
-    if (sent.length) borrowed.set(e.code, sent);
-  }, true);
-  root.addEventListener("keyup", (e) => {
-    heldCodes.delete(e.code);
-    const sent = borrowed.get(e.code);
-    if (!sent) return;
-    borrowed.delete(e.code);
-    // The shortcut fired on the key's press; the modifier need not outlast it.
-    if (live()) for (const [keysym, code] of sent.reverse()) sendKey(keysym, code, false);
-  }, true);
+  keysEl.addEventListener("focus", () => post({ type: "keys", on: true }));
+  keysEl.addEventListener("blur", () => post({ type: "keys", on: false }));
 
-  // The remote's paste reads the remote's clipboard, so the person's text goes
-  // there first. The browser only offers its clipboard to a paste it is
-  // allowed to run, so the key is held back (the default action stays) until
-  // the paste event arrives, then the text is sent and the key follows.
+  // Nothing stays pressed on the computer.
+  function releaseKeys() {
+    keyboard.ungrab();
+    keyboard.grab();
+    keys.release();
+    composing = false;
+    keysEl.value = "";
+    if (heldPaste) clearTimeout(heldPaste.timer);
+    heldPaste = null;
+  }
+  globalThis.addEventListener("blur", releaseKeys);
+
+  // Shortcuts that are the Mac's own, for its windows and apps: ⌘Q, ⌘H, ⌘M, ⌘`. (⌘Tab and ⌘Space never get here.)
+  const macsOwn = (e) => apple && e.metaKey && !e.ctrlKey && !e.altKey && ["KeyQ", "KeyH", "KeyM", "Backquote"].includes(e.code);
+
+  root.addEventListener("keydown", (e) => {
+    reading = e;
+    if (e.target !== keysEl) return;
+    if (!live() || composes(e) || macsOwn(e)) return e.stopPropagation(); // the browser's, not noVNC's
+    flushTyped();
+    if (!pastes(e)) return;
+    // The browser gives its clipboard to the paste its own key makes, so that goes on (no preventDefault) and the
+    // computer gets the clipboard and then the key.
+    e.stopPropagation();
+    if (heldPaste) return e.preventDefault();
+    heldPaste = { chord: { insert: e.code === "Insert", shift: e.shiftKey }, timer: setTimeout(() => askPaste("key"), 250) };
+  }, true);
+  root.addEventListener("keydown", () => { reading = null; });
+  // The release of a held-back V is not for the computer (noVNC never saw its press, so passes none on).
+
+  // Typed by an input method, or by anything else that writes text without keys (dictation, the emoji panel).
+  let composing = false;
+  function flushTyped() {
+    const text = keysEl.value;
+    if (!text || composing) return;
+    keysEl.value = "";
+    if (live()) keys.bare(() => typeText(text));
+  }
+  keysEl.addEventListener("compositionstart", () => { composing = true; });
+  keysEl.addEventListener("compositionend", () => {
+    composing = false;
+    setTimeout(flushTyped, 0); // WebKit writes the text before this event, others after
+  });
+  keysEl.addEventListener("input", (e) => { if (!e.isComposing) flushTyped(); });
+
+  // ---- clipboard -----------------------------------------------------------
+
+  // A paste under way: the keys that asked for it, until what to paste is known.
   let heldPaste = null;
-  function releasePaste(text) {
+  // The clipboard both sides have, as far as this view knows.
+  let shared = null;
+
+  // The app reads the device's clipboard: for the button, and where the browser gave the paste key nothing.
+  function askPaste(why) {
+    if (heldPaste) clearTimeout(heldPaste.timer);
+    const chord = heldPaste ? heldPaste.chord : { insert: true, shift: true };
+    heldPaste = { chord, why, timer: setTimeout(() => finishPaste(null), 3000) };
+    post({ type: "paste", why });
+  }
+
+  // `content`: { text }, { png } or null (nothing here to paste: the computer's own clipboard, as its key does).
+  function finishPaste(content) {
     const held = heldPaste;
     heldPaste = null;
-    if (!held || !live()) return;
-    clearTimeout(held.timer);
-    if (text) paste(text);
-    sendKey(0x76, "KeyV", true);
-    sendKey(0x76, "KeyV", false);
+    if (held) clearTimeout(held.timer);
+    if (!live() || (!content && held && held.why === "button")) return;
+    if (content && !give(content)) {
+      // No clipboard to give it to: text is typed; a picture can't be.
+      if (content.text) keys.bare(() => typeText(content.text));
+      return;
+    }
+    pressPaste(held ? held.chord : { insert: true, shift: true });
     markInput();
   }
-  root.addEventListener("keydown", (e) => {
-    if (!live() || e.key.toLowerCase() !== "v" || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.repeat) return;
-    if (!navigator.clipboard && !("onpaste" in doc)) return;
-    e.stopPropagation(); // not to noVNC
-    heldPaste = { timer: setTimeout(() => releasePaste(""), 250) };
-  }, true);
+
+  function give(content) {
+    if (!video.clipboard(content)) return false;
+    shared = content.text || null;
+    return true;
+  }
+
+  // The computer's own paste key, whatever is held here by now: Shift+Insert pastes in a terminal too.
+  function pressPaste({ insert, shift }) {
+    const mods = macComputer ? [KEYSYM.Command, ...(shift && !insert ? [KEYSYM.Shift] : [])] : insert ? [KEYSYM.Shift] : [KEYSYM.Control, ...(shift ? [KEYSYM.Shift] : [])];
+    const key = insert && !macComputer ? KEYSYM.Insert : 0x76;
+    keys.bare(() => {
+      for (const k of mods) sendKey(k, null, true);
+      sendKey(key, null);
+      for (const k of mods.reverse()) sendKey(k, null, false);
+    });
+  }
+
   root.addEventListener("paste", (e) => {
-    if (!heldPaste) return;
     e.preventDefault();
-    releasePaste(e.clipboardData ? e.clipboardData.getData("text/plain") : "");
+    if (!live()) return;
+    const data = e.clipboardData;
+    const text = data ? data.getData("text/plain") : "";
+    if (text) return finishPaste({ text });
+    const picture = data ? [...data.files].find((file) => file.type.startsWith("image/")) : null;
+    if (picture) return void pastePicture(picture);
+    // An empty paste the key made: the app may see more of the clipboard than the page does.
+    if (heldPaste) askPaste("key");
   });
-  root.addEventListener("keyup", (e) => {
-    // The release of a held-back V is not for the remote: its press goes out
-    // with the paste.
-    if (e.key.toLowerCase() === "v" && heldPaste) e.stopPropagation();
-  }, true);
+
+  async function pastePicture(blob) {
+    if (heldPaste) clearTimeout(heldPaste.timer);
+    const png = await asPNG(blob).catch(() => null);
+    if (!png || png.length > CLIPBOARD_MAX) {
+      heldPaste = null;
+      return post({ type: "pasteFailed" });
+    }
+    finishPaste({ png });
+  }
+
+  async function asPNG(blob) {
+    if (blob.type !== "image/png") {
+      const bitmap = await createImageBitmap(blob);
+      const canvas = doc.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.getContext("2d").drawImage(bitmap, 0, 0);
+      blob = await new Promise((done) => canvas.toBlob(done, "image/png"));
+    }
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+
+  // What the app read: `why` as it was asked. For a right click it only becomes the computer's clipboard.
+  async function fromApp({ why, text, image }) {
+    if (!live()) return;
+    if (why === "menu") {
+      if (text && text !== shared) give({ text });
+      return;
+    }
+    if (text) return finishPaste({ text });
+    if (!image) return finishPaste(null);
+    const [, type, base64] = /^data:([^;,]+);base64,(.*)$/s.exec(image) || [];
+    if (!base64) return finishPaste(null);
+    await pastePicture(new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type }));
+  }
+
+  // The person copied something on the computer: it is theirs here too.
+  function copied(content) {
+    shared = content.text || null;
+    if (content.text) return post({ type: "clipboard", text: content.text });
+    const reader = new FileReader();
+    reader.onload = () => post({ type: "clipboard", image: String(reader.result) });
+    reader.readAsDataURL(new Blob([content.png], { type: "image/png" }));
+  }
 
   // Full size, with the browser's own shortcuts (Ctrl+W, Ctrl+T) handed to the
   // remote where the browser allows it.
@@ -587,18 +724,14 @@ export function mountScreenViewer(container, post) {
           post({ type: "connected", width: fbW, height: fbH });
         }
       },
+      copied: (content) => {
+        if (ticket === opening) copied(content);
+      },
       failed: () => {
         if (ticket === opening) post({ type: "disconnected", clean: false });
       },
     });
     root.prepend(video.element);
-    // The browser's keys, as noVNC reads them for its picture: a click gives the picture the keyboard.
-    keyboard = new Keyboard(video.element);
-    keyboard.onkeyevent = (keysym, code, down) => {
-      sendKey(keysym, code, down);
-      if (down) markInput();
-    };
-    keyboard.grab();
   }
 
   // The video's picture now, drawn into a canvas in its place (same size and transform), over a new stream's video
@@ -654,10 +787,8 @@ export function mountScreenViewer(container, post) {
 
   function close(notify, hold) {
     opening++;
-    if (keyboard) {
-      try { keyboard.ungrab(); } catch {}
-      keyboard = null;
-    }
+    releaseKeys();
+    shared = null;
     const old = video;
     video = null;
     picture = null;
@@ -695,6 +826,7 @@ export function mountScreenViewer(container, post) {
         break;
       case "computer":
         macComputer = !!message.mac;
+        keys.mac = macComputer;
         drawPointer();
         break;
       case "align":
@@ -703,6 +835,17 @@ export function mountScreenViewer(container, post) {
         applyView();
         break;
       case "fullsize": fullSize(); break;
+      // The app's keyboard field has the keys, or gave them back.
+      case "typing":
+        typing = !!message.on;
+        drawZoom();
+        break;
+      // The person is back at the picture (a menu of its page closed, Reconnect): it has the keys again.
+      case "keys":
+        globalThis.focus();
+        takeKeys();
+        break;
+      case "clipboard": void fromApp(message); break;
     }
   }
 
@@ -773,6 +916,7 @@ export function mountScreenViewer(container, post) {
       clearTimeout(sizeTimer);
       clearTimeout(timer);
       resizeObserver.disconnect();
+      globalThis.removeEventListener("blur", releaseKeys);
       container.removeChild(root);
     },
   };

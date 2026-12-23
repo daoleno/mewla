@@ -8,8 +8,11 @@
 // "input" (reliable, ordered) carries keys, button changes, the wheel, pixel
 // scrolls (Mewla's message 250, where the offer says fine_scroll), each
 // press's time on this device (Mewla's message 249, where the offer says
-// stamps) and the clipboard; "pointer" (unordered, never resent) carries moves only, which
+// stamps) and the clipboard (core/screen/clipboardWire, where the offer says clipboard), which comes back on it too
+// when the person copied something there; "pointer" (unordered, never resent) carries moves only, which
 // the computer drops when they arrive after a later reliable message.
+
+import { clipboardHello, clipboardPieces, ClipboardReader } from "../../../../core/screen/clipboardWire";
 
 export function createVideoPicture(doc, handlers) {
   const video = doc.createElement("video");
@@ -32,6 +35,9 @@ export function createVideoPicture(doc, handlers) {
   let lastMask = 0;
   // The computer takes each press's time on this device (its offer's stamps).
   let stamps = false;
+  // The computer takes and gives clipboards (its offer's clipboard).
+  let clipboards = false;
+  const copied = new ClipboardReader();
   let width = 0;
   let height = 0;
   let closed = false;
@@ -44,7 +50,12 @@ export function createVideoPicture(doc, handlers) {
     channel.binaryType = "arraybuffer";
     if (channel.label === "input") {
       input = channel;
+      channel.onmessage = (message) => {
+        const content = copied.take(new Uint8Array(message.data));
+        if (content) handlers.copied?.(content);
+      };
       channel.onopen = () => {
+        if (clipboards) sendReliable(clipboardHello());
         for (const bytes of pendingInput.splice(0)) sendReliable(bytes);
       };
     }
@@ -97,6 +108,7 @@ export function createVideoPicture(doc, handlers) {
     try {
       if (message.type === "rtc" && message.sdp_type === "offer") {
         stamps = message.stamps === true;
+        clipboards = message.clipboard === true;
         // An older computer's offer does not say whether its video carries the cursor (undefined): the viewer decides.
         handlers.offered?.({ fineScroll: message.fine_scroll === true, cursor: typeof message.cursor === "boolean" ? message.cursor : undefined });
         // The relay's TURN (and STUN), for when there is no direct path.
@@ -119,7 +131,7 @@ export function createVideoPicture(doc, handlers) {
 
   function sendReliable(bytes) {
     if (!input || input.readyState !== "open") {
-      if (!closed && pendingInput.length < 64) pendingInput.push(bytes);
+      if (!closed && pendingInput.length < 512) pendingInput.push(bytes);
       return;
     }
     const out = new Uint8Array(4 + bytes.length);
@@ -171,14 +183,12 @@ export function createVideoPicture(doc, handlers) {
     sendReliable(out);
   }
 
-  // The person's clipboard, as the computer's (Latin-1, as RFB carries it).
-  function paste(text) {
-    const chars = Array.from(text).map((ch) => ch.codePointAt(0)).filter((cp) => cp < 256);
-    const out = new Uint8Array(8 + chars.length);
-    out[0] = 6;
-    new DataView(out.buffer).setUint32(4, chars.length);
-    out.set(chars, 8);
-    sendReliable(out);
+  // The person's clipboard becomes the computer's: { text } or { png }. False when the computer takes none (an older
+  // one, a Windows PC) or it holds too much: nothing was sent.
+  function clipboard(content) {
+    const pieces = clipboards ? clipboardPieces(content) : [];
+    for (const bytes of pieces) sendReliable(bytes);
+    return pieces.length > 0;
   }
 
   // What arrived in the last call, for the bandwidth line, the decoder's own count of the picture's freezes and
@@ -212,7 +222,8 @@ export function createVideoPicture(doc, handlers) {
     signal,
     sendPointer,
     key,
-    paste,
+    clipboard,
+    get clipboards() { return clipboards; },
     scroll,
     received,
     quality,

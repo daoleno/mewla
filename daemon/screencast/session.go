@@ -52,6 +52,11 @@ type Config struct {
 	// turned toward the person). Non-nil, the offer says fine_scroll and the
 	// viewer sends them instead of wheel notches.
 	Scroll func(x, y, dx, dy int) error
+	// Clipboard is the clipboard of the screen shown: the offer says
+	// clipboard, the person's paste becomes it and what they copy there goes
+	// back to the viewer. Nil: a screen with none to share (the viewer types
+	// a paste instead).
+	Clipboard Clipboard
 	// Cursor says the video carries the computer's own cursor: the offer
 	// tells the viewer, which then draws no arrow of its own.
 	Cursor bool
@@ -155,6 +160,9 @@ type Signal struct {
 	// (Mewla's message 249) and keeps presses that arrive bunched as far
 	// apart as the person made them.
 	Stamps bool `json:"stamps,omitempty"`
+	// Clipboard, on the offer: the computer takes and gives clipboards
+	// (Mewla's message 248, clipboard.go).
+	Clipboard bool `json:"clipboard,omitempty"`
 }
 
 const (
@@ -213,6 +221,8 @@ type Session struct {
 	kick chan struct{}
 
 	inMu    sync.Mutex
+	clip    clipState
+	input   *webrtc.DataChannel // the "input" channel, for this computer's clipboard
 	mask    byte
 	lastSeq uint32
 	// stamp is the viewer's time of the press that comes next (Mewla's
@@ -257,6 +267,9 @@ func Start(ctx context.Context, cfg Config) (*Session, error) {
 	}()
 	go s.run()
 	go s.probePath()
+	if cfg.Clipboard != nil && cfg.Input != nil {
+		go cfg.Clipboard.Watch(s.ctx, s.copied)
+	}
 	return s, nil
 }
 
@@ -525,6 +538,7 @@ func (s *Session) setup() error {
 		if err != nil {
 			return err
 		}
+		s.input = input
 		input.OnMessage(func(msg webrtc.DataChannelMessage) { s.reliable(msg.Data) })
 		unordered, none := false, uint16(0)
 		pointer, err := pc.CreateDataChannel("pointer", &webrtc.DataChannelInit{Ordered: &unordered, MaxRetransmits: &none})
@@ -552,7 +566,7 @@ func (s *Session) setup() error {
 	if viewerServers == nil {
 		viewerServers = s.cfg.ICEServers
 	}
-	s.cfg.Signal(Signal{Type: "rtc", SDPType: "offer", SDP: offerSDP, ICEServers: viewerServers, Assertion: assertion, FineScroll: s.cfg.Scroll != nil && s.cfg.Input != nil, Cursor: &s.cfg.Cursor, Stamps: s.cfg.Input != nil})
+	s.cfg.Signal(Signal{Type: "rtc", SDPType: "offer", SDP: offerSDP, ICEServers: viewerServers, Assertion: assertion, FineScroll: s.cfg.Scroll != nil && s.cfg.Input != nil, Cursor: &s.cfg.Cursor, Stamps: s.cfg.Input != nil, Clipboard: s.cfg.Clipboard != nil && s.cfg.Input != nil})
 	return nil
 }
 
@@ -767,6 +781,12 @@ func (s *Session) reliable(data []byte) {
 			s.stamp, s.stamped = binary.BigEndian.Uint32(msg[4:]), true
 			continue
 		}
+		if msg[0] == clipboardMessage {
+			// Mewla's own: never passed on as an RFB message.
+			s.clipboardPiece(msg)
+			continue
+		}
+		s.clipboardActs(msg)
 		if msg[0] == 5 {
 			if msg[1]&^s.mask&0b111 != 0 {
 				s.keepApart(int(binary.BigEndian.Uint16(msg[2:])), int(binary.BigEndian.Uint16(msg[4:])))
@@ -887,6 +907,15 @@ func rfbLength(msg []byte) int {
 		return 8
 	case 5: // PointerEvent
 		return 6
+	case clipboardMessage:
+		if len(msg) < clipHead {
+			return 0
+		}
+		n := binary.BigEndian.Uint32(msg[4:])
+		if n > 64<<10 {
+			return 0
+		}
+		return clipHead + int(n)
 	case 6: // ClientCutText
 		if len(msg) < 8 {
 			return 0

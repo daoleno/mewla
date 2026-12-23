@@ -325,6 +325,7 @@ func (s *Server) handleScreenViewer(w http.ResponseWriter, r *http.Request) {
 		Source:     cast,
 		Input:      cast.Input,
 		Scroll:     scroll,
+		Clipboard:  cast.Clipboard(),
 		Cursor:     cast.Cursor(),
 		NewEncoder: castEncoder(),
 		Signal:     func(v any) { summary.signal(v); sendJSON(v) },

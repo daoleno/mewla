@@ -263,6 +263,12 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
   };
 }
 
+/** The person asked for the view again: it comes back with the keyboard. */
+function reconnect(session: RemoteSession | null): void {
+  session?.connect();
+  session?.takeKeys();
+}
+
 /** A round letter for an agent, as the switcher and the chip show it. */
 function Avatar(props: { name: string }) {
   return (
@@ -362,16 +368,22 @@ export function StageBarEnd(props: { stage: Stage; platform?: string; serverName
 export function StageMenu(props: { stage: Stage; serverName?: string; menuItems?: JSX.Element; hasMenuItems?: () => boolean; ownScreen?: { title: string; open: () => void }; trigger: JSX.Element; open?: () => boolean; onOpenChange?: (open: boolean) => void }) {
   const stage = props.stage;
   const canBringFront = () => stage.canFront() && !!stage.current() && !stage.current()!.front;
-  const filled = computed(() => canBringFront() || (stage.live() && canShowFullSize()) || stage.session()?.phase() === "lost" || !!props.ownScreen || !!props.hasMenuItems?.());
+  // A phone's bar has no room for the page's real host: it is said here.
+  const hostHere = () => (wide() || platform.desktop ? "" : stage.host());
+  const filled = computed(() => !!hostHere() || canBringFront() || (stage.live() && canShowFullSize()) || stage.session()?.phase() === "lost" || !!props.ownScreen || !!props.hasMenuItems?.());
   return (
       <View style={{ display: filled() ? "flex" : "none", flexDirection: "row" }}>
-      <Menu trigger={props.trigger} open={props.open ? props.open() && filled() : undefined} onOpenChange={props.onOpenChange ? ({ open }) => props.onOpenChange!(open) : undefined}
+      <Menu trigger={props.trigger} open={props.open ? props.open() && filled() : undefined} onOpenChange={({ open }) => {
+          props.onOpenChange?.(open);
+          // Closed: the keyboard is the picture's again, with no click on it first.
+          if (!open) untracked(stage.session)?.takeKeys();
+        }}
         popupClass={`rounded-(--radius-menu) bg-popover p-1.5 shadow-float ${wide() ? "w-[288px]" : ""}`} backdropClass="bg-scrim">
-        <If when={stage.current()}>{(agent) => <View class="px-4 pb-1 pt-2"><Text class="text-caption font-semibold text-muted-foreground line-clamp-1">{agent().name}{!(wide() || platform.desktop) && stage.host() ? ` · ${stage.host()}` : ""}</Text></View>}</If>
+        <If when={stage.current()}>{(agent) => <View class="px-4 pb-1 pt-2"><Text class="text-caption font-semibold text-muted-foreground line-clamp-1">{agent().name}{hostHere() ? ` · ${hostHere()}` : ""}</Text></View>}</If>
         {/* At the computer itself: the agent's window comes off its hidden display onto the screen in front of the person. */}
         <If when={canBringFront()}><MenuItem testID="stage-front" disabled={stage.busy()} onSelect={stage.front} class={ITEM}><Text class="text-body">{`Show on ${props.serverName ?? "this computer"}`}</Text></MenuItem></If>
         <If when={stage.live() && canShowFullSize()}><MenuItem testID="display-full-size" onSelect={() => void stage.session()?.fullSize(`Display of ${untracked(stage.current)?.name ?? ""}`)} class={ITEM}><Text class="text-body">Full size</Text></MenuItem></If>
-        <If when={stage.session()?.phase() === "lost"}><MenuItem onSelect={() => stage.session()?.connect()} class={ITEM}><Text class="text-body">Reconnect</Text></MenuItem></If>
+        <If when={stage.session()?.phase() === "lost"}><MenuItem onSelect={() => reconnect(stage.session())} class={ITEM}><Text class="text-body">Reconnect</Text></MenuItem></If>
         <If when={props.ownScreen}>{(own) => <MenuItem testID="displays-own-screen" onSelect={() => own().open()} class={ITEM}><Text class="text-body">{`Screen of ${own().title}`}</Text></MenuItem>}</If>
         {props.menuItems ?? null}
       </Menu>
@@ -447,7 +459,7 @@ function StagePicture(props: { stage: Stage; platform?: string; serverName: stri
                     <Icon name="cloud-offline" size={36} tone="onBlack" />
                     <Text class="text-center text-title font-semibold text-white">Disconnected</Text>
                     <If when={s.reason()}><Text class="text-center text-sub text-white/60 line-clamp-2">{s.reason()!}</Text></If>
-                    <Button testID="stage-reconnect" onPress={() => s.connect()} class="h-11 items-center justify-center rounded-full bg-white px-5 active:opacity-70"><Text class="text-body font-semibold text-black">Reconnect</Text></Button>
+                    <Button testID="stage-reconnect" onPress={() => reconnect(s)} class="h-11 items-center justify-center rounded-full bg-white px-5 active:opacity-70"><Text class="text-body font-semibold text-black">Reconnect</Text></Button>
                   </View></If>
               </View>
               );

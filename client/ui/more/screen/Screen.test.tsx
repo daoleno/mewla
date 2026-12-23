@@ -28,19 +28,21 @@ const claude = { worker: "w2", name: "Claude", since: "2026-11-11T08:01:00Z" };
 
 type Network = Record<string, StubResponse | ((request: { method: string; url: string; body?: string | null }) => StubResponse)>;
 
-function options(network: Network, extra: { below?: unknown; worker?: string; rttMs?: number; platform?: "ios" | "android" | "web" | "macos"; width?: number; height?: number; phone?: Record<string, unknown>; viewerSilent?: boolean; socketOpenMs?: number } = {}) {
+function options(network: Network, extra: { below?: unknown; worker?: string; rttMs?: number; platform?: "ios" | "android" | "web" | "macos"; width?: number; height?: number; phone?: Record<string, unknown>; viewerSilent?: boolean; socketOpenMs?: number; clipboard?: string } = {}) {
   return {
     platform: extra.platform,
     width: extra.width,
     height: extra.height,
+    clipboard: extra.clipboard,
     host: {
-      params: { page: { name: "screen", worker: extra.worker }, below: extra.below, rttMs: extra.rttMs, viewerSilent: extra.viewerSilent, socketOpenMs: extra.socketOpenMs },
+      params: { page: { name: "screen", worker: extra.worker }, below: extra.below, rttMs: extra.rttMs, viewerSilent: extra.viewerSilent, socketOpenMs: extra.socketOpenMs, recordViewer: true },
       handlers: {
         ...secureStore(),
         "app.daemon": () => ({ error: "not in this test" }),
         "app.socketOpened": null,
         "app.socketClosed": null,
         "app.socketSent": null,
+        "app.viewerSent": null,
         "phone.status": () => extra.phone ?? { supported: false, enabled: false },
       },
     },
@@ -852,6 +854,92 @@ describe("Screen: a picture page that does not come up", () => {
     const said = app.texts().join(" ");
     expect(said).not.toContain(VIEWER_NOT_READY);
     expect(said).not.toContain(VIEWER_NOT_GRANTED);
+  });
+});
+
+describe("Screen: the picture has the keyboard, the keyboard button never touched (2026-12-23)", () => {
+  const mac = { platform: "macos" as const, width: 1280, height: 800 };
+  const viewerSaid = (app: App) => app.host.posts().filter((p) => p.name === "app.viewerSent").flatMap((p) => (p.data as { messages: Record<string, unknown>[] }).messages);
+  const said = (app: App, type: string) => viewerSaid(app).filter((m) => m.type === type);
+
+  test("Mewla for Mac has a keyboard of its own, as a browser: no keyboard button, no hidden field, no key bar", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }, mac));
+    await goLive(app);
+    for (const id of ["id:screen-keyboard", "id:remote-keyboard", "id:remote-key-bar"]) expect(app.shows(id)).toBe(false);
+  });
+
+  test("a paste gets this device's clipboard, on a phone with its keyboard down", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }, { platform: "android", clipboard: "你好 hi" }));
+    await goLive(app);
+    await app.host.send("app.viewer", { type: "paste", why: "button" });
+    await app.waitUntil(() => said(app, "clipboard").length > 0);
+    expect(said(app, "clipboard")).toEqual([{ type: "clipboard", why: "button", text: "你好 hi" }]);
+    expect(app.shows("id:remote-key-bar")).toBe(false);
+  });
+
+  test("a locked Mac's password field takes no paste: the text is typed", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json({ ...base, locked: true }) }, { platform: "android", clipboard: "secret" }));
+    await goLive(app);
+    await app.host.send("app.viewer", { type: "paste", why: "button" });
+    await app.waitUntil(() => said(app, "text").length > 0);
+    expect(said(app, "text")).toEqual([{ type: "text", text: "secret", mods: [] }]);
+    expect(said(app, "clipboard")).toHaveLength(0);
+  });
+
+  test("what the person copied on the computer lands in this device's clipboard", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }, { platform: "android" }));
+    await goLive(app);
+    await app.host.send("app.viewer", { type: "clipboard", text: "从远端" });
+    await app.waitUntil(() => app.clipboard() === "从远端");
+  });
+
+  test("the phone's own keyboard keeps the keys while it is up, and gives them back", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }, { platform: "android" }));
+    await goLive(app);
+    expect(said(app, "typing")).toHaveLength(0);
+    await app.press("label:Show keyboard");
+    await app.press("label:Hide keyboard");
+    await app.waitUntil(() => said(app, "typing").length === 2);
+    expect(said(app, "typing").map((m) => m.on)).toEqual([true, false]);
+  });
+
+  test("a menu that closes, and Reconnect, give the picture the keyboard again", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }, { platform: "web", width: 1280, height: 800 }));
+    await goLive(app);
+    await app.press("id:screen-options");
+    await app.press("text:Disconnect");
+    await app.waitUntil(() => said(app, "keys").length === 1);
+    await app.press("id:screen-reconnect");
+    await app.waitUntil(() => opened(app).length === 2 && said(app, "keys").length === 2);
+  });
+
+  test("back in front, a view that had the keyboard has it again; one that did not takes it from nobody", async () => {
+    for (const had of [true, false]) {
+      const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }, { platform: "web", width: 1280, height: 800 }));
+      await goLive(app);
+      if (had) await app.host.send("app.viewer", { type: "keys", on: true });
+      await app.setLifecycle("background");
+      if (had) await app.host.send("app.viewer", { type: "keys", on: false });
+      await app.waitUntil(() => closed(app).length === 1);
+      await app.setLifecycle("active");
+      await app.waitUntil(() => opened(app).length === 2);
+      await app.wait(300);
+      expect(said(app, "keys")).toHaveLength(had ? 1 : 0);
+    }
+  });
+
+  test("the menus have no Fit: the picture fits by itself, and a phone's ⋯ with nothing to offer is not there", async () => {
+    const app = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(base) }, { platform: "web", width: 1280, height: 800 }));
+    await goLive(app);
+    await app.press("id:screen-options");
+    await app.waitFor("text:Full size");
+    expect(app.texts().some((text) => /^Fit\b/.test(text))).toBe(false);
+    const linux = { ...base, platform: "linux", supported: false, ready: false, agent_displays: true };
+    const phone = await open(HARNESS, options({ [`GET ${SCREEN}`]: json(linux), [`GET ${DISPLAY}`]: json({ displays: [{ id: "w1", width: 1280, height: 800, apps: 1 }], available: true, video: "webrtc" }) }, { platform: "android" }));
+    await phone.waitUntil(() => opened(phone, "ws://desk.test:9877/display/viewer").length === 1);
+    await phone.host.send("app.viewer", { type: "connected", width: 1280, height: 800 });
+    await phone.waitFor("id:stage-stop");
+    expect(phone.shows("id:screen-options")).toBe(false);
   });
 });
 

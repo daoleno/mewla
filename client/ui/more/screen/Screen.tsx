@@ -95,9 +95,12 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
     noteTimer = null;
     slowNote.set(false);
   };
+  /** The next view takes the keyboard: the last one had it, or the person asked for the screen again. */
+  let keepKeys = false;
   const dropSession = () => {
     const current = untracked(session);
     if (current) {
+      keepKeys ||= current.hasKeys;
       current.disconnect("screen");
       session.set(null);
     }
@@ -175,6 +178,12 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
     session.set(viewer);
     phase.set("live");
     viewer.connect();
+    if (keepKeys) viewer.takeKeys();
+    keepKeys = false;
+  };
+  const reconnect = () => {
+    keepKeys = true;
+    void connect();
   };
 
   const request = async (action: ScreenAction): Promise<ScreenStatus | null> => {
@@ -228,6 +237,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
       serverId = id;
       epoch++;
       dropSession();
+      keepKeys = false;
       ownScreen.set(false);
       status.set(null);
       iphone.set(null);
@@ -460,7 +470,11 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
   };
   const optionsMenu = (testID: string, chevron = false) => (
     <Menu trigger={optionsTrigger(testID, chevron)}
-      {...(chevron ? { open: macMenuOpen(), onOpenChange: ({ open }: { open: boolean }) => macMenuOpen.set(open) } : {})} popupClass={menuPopup()} backdropClass={MENU_BACKDROP}>
+      {...(chevron ? { open: macMenuOpen() } : {})} onOpenChange={({ open }: { open: boolean }) => {
+        if (chevron) macMenuOpen.set(open);
+        // Closed: the keyboard is the picture's again, with no click on it first.
+        if (!open) untracked(session)?.takeKeys();
+      }} popupClass={menuPopup()} backdropClass={MENU_BACKDROP}>
       <View class="px-4 pb-1 pt-2"><Text class="text-caption font-semibold text-muted-foreground line-clamp-1">{title()}</Text></View>
       {agentWindowsItem()}
       {keyed(menuKind, (kind) =>
@@ -469,7 +483,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
             {keepAwakeItem()}
             {phoneItem()}
             {keyed(isLive, (on) =>
-              <If when={on} else={<MenuItem testID="screen-menu-reconnect" onSelect={() => void connect()} class={ITEM}><Text class="text-body">Reconnect</Text></MenuItem>}><MenuItem onSelect={() => session()?.lose(null)} class={ITEM}><Text class="text-body">Disconnect</Text></MenuItem></If>,
+              <If when={on} else={<MenuItem testID="screen-menu-reconnect" onSelect={reconnect} class={ITEM}><Text class="text-body">Reconnect</Text></MenuItem>}><MenuItem onSelect={() => session()?.lose(null)} class={ITEM}><Text class="text-body">Disconnect</Text></MenuItem></If>,
             )}
           </>}><>
             <MenuItem testID="screen-stop-watching" onSelect={stopWatching} class={ITEM}><Text class="text-body">Stop watching</Text></MenuItem>
@@ -573,7 +587,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
                 <Icon name={current.locked() ? "lock" : "cloud-offline"} size={36} tone="onBlack" />
                 <Text class="text-center text-title font-semibold text-white">{current.locked() ? "Computer is locked" : "Disconnected"}</Text>
                 <If when={!current.locked() && current.reason()}><Text class="text-center text-sub text-white/60 line-clamp-1">{current.reason()!}</Text></If>
-                <PillButton testID="screen-reconnect" kind="white" title="Reconnect" onPress={() => void connect()} />
+                <PillButton testID="screen-reconnect" kind="white" title="Reconnect" onPress={reconnect} />
               </View></If>
           </View>
           <If when={fullBleed() && live()}><Scroll keyboardShouldPersistTaps="handled" testID="screen-rail" class="grow-0 bg-black" contentClass="grow items-center justify-center gap-1 p-1">
