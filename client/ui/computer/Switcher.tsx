@@ -152,7 +152,8 @@ function NameMenu() {
 }
 
 /**
- * A computer's name that opens the menu of the others under it; a chevron only while the pointer is on it. Under a
+ * A computer's name that opens the menu of the others under it; a chevron only while the pointer is on it, which
+ * is when it takes its room from the name. Under a
  * finger it is held as the cat is (`HoldToSwitch`), and a tap opens the same menu. With one computer, its name.
  */
 export function ComputerName(props: { testID: string; name: string; class: string; header?: boolean; onBlack?: boolean }) {
@@ -163,7 +164,7 @@ export function ComputerName(props: { testID: string; name: string; class: strin
         onPress={() => nameMenu.set(untracked(nameMenu) ? null : node)}
         class="group max-w-full flex-row items-center gap-0.5 self-start rounded-md">
         <Text testID={props.testID} class={`${props.class} min-w-0 shrink line-clamp-1`}>{props.name}</Text>
-        <If when={platform.desktop}><View class="opacity-0 group-hover:opacity-100"><Icon name="chevron-down" size={14} tone={props.onBlack ? "onBlack" : "soft"} /></View></If>
+        <If when={platform.desktop}><View class="hidden shrink-0 group-hover:flex"><Icon name="chevron-down" size={14} tone={props.onBlack ? "onBlack" : "soft"} /></View></If>
       </HoldToSwitch>
     </If>
   );
