@@ -1,5 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
-import { comicLabel, messageMenu } from "../chat/Timeline";
+import { comicLabel, menuIcon, messageMenu } from "../chat/Timeline";
+import { ICON_ASSETS } from "../icons/assets";
 import { answering, phoneHost } from "../testing/fixtures";
 
 // The comics scene (ComicsApp.tsx) as a person uses it: what the app asks the computer for, and never asks by itself.
@@ -34,6 +35,14 @@ describe("comics", () => {
     menu("https://example.com/a.jpg")[0]!.onSelect();
     expect(made).toEqual([{ text: MOMENT, picture: "/state/uploads/a.jpg" }, { text: MOMENT, picture: undefined }]);
     expect((messageMenu(() => MOMENT, {} as never) as { label: string }[]).map((item) => item.label)).toEqual(["Copy message"]);
+  });
+
+  test("each of the app's items in a message's menu has an icon: its own on Android, Apple's on an iPhone, none on a desktop", () => {
+    const menu = messageMenu(() => MOMENT, { onComic: () => {} } as never) as ReturnType<typeof menuIcon>[];
+    expect(menu.map((item) => item.icon)).toEqual([menuIcon("paw").icon, menuIcon("copy").icon]);
+    expect(menuIcon("copy", "android").icon).toBe(ICON_ASSETS.copy);
+    expect([menuIcon("paw", "ios"), menuIcon("copy", "ios")]).toEqual([{ symbol: "pawprint" }, { symbol: "doc.on.doc" }]);
+    expect(menuIcon("copy", "macos")).toEqual({});
   });
 
   test("going to the empty sheet asks for one more ending, once; the row changing or the window growing asks for nothing", async () => {
