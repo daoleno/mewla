@@ -34,6 +34,7 @@ import { initialInterfaceChatThreadState } from "../../core/conversation/thread"
 import { normalizeCodexConversation } from "../../core/conversation/conversation";
 import { Icon } from "../kit/Icon";
 import { ChatTimeline, type MessageHandlers } from "../chat/Timeline";
+import { askHost } from "../home/asks";
 import { brain, currentTransport } from "../session";
 import { wide } from "../shell/layout";
 import { belowSections, bottomBarInset } from "../shell/below";
@@ -56,6 +57,8 @@ const view = signal<HistoryWindow | null>(null);
 const viewKey = signal(0);
 const focusRow = signal<string | null>(null);
 const focusTick = signal(0);
+/** Opened at a message, not to search: the field does not take the keyboard. */
+const openedAt = signal(false);
 let jumps = 0;
 let paging = false;
 
@@ -89,7 +92,7 @@ function clearView(): void {
 }
 
 /** Shows the hit in its thread: in the view already open when it holds the hit, else in a view opened there. */
-function show(hit: HistoryHit): void {
+function show(hit: Pick<HistoryHit, "id" | "threadId" | "who" | "workId">): void {
   const row = rowIdOfHit(hit);
   const open = untracked(view);
   if (open && open.threadId === hit.threadId && open.events.some((event) => event.id === hit.id)) {
@@ -139,6 +142,14 @@ export function openFind(): void {
   findOpen.set(true);
 }
 
+/** Opens at one message (what Brain asked there, older than the live thread holds), with nothing searched. */
+export function openFindAt(threadId: string, messageId: string): void {
+  openedAt.set(true);
+  listing.set(false);
+  findOpen.set(true);
+  show({ id: messageId, threadId, who: "brain", workId: "" });
+}
+
 /** Cancel: Find goes, and with it the view; the live chat is where it was. */
 export function closeFind(): void {
   live.stop();
@@ -148,6 +159,7 @@ export function closeFind(): void {
   failed.set("");
   index.set(0);
   listing.set(false);
+  openedAt.set(false);
   filter.set("all");
   view.set(null);
   focusRow.set(null);
@@ -216,7 +228,7 @@ function Field(props: { class?: string }) {
     <View class={`min-h-[40px] flex-1 flex-row items-center gap-2 rounded-xl bg-card px-3 ${props.class ?? ""}`}>
       <Icon name="search" size={16} tone="soft" />
       <Input testID="find-field" accessibilityLabel="Find in Brain" class="min-h-[40px] flex-1 py-1.5 text-body" value={query()} placeholder="Find"
-        autoFocus autoCapitalize="none" autoCorrect={false} returnKeyType="search" submitBehavior={wide() ? "submit" : undefined}
+        autoFocus={!untracked(openedAt)} autoCapitalize="none" autoCorrect={false} returnKeyType="search" submitBehavior={wide() ? "submit" : undefined}
         onChange={({ value }) => setQuery(value)} onSubmit={older} onKeyPress={({ key }) => key === "Escape" && closeFind()} />
       <If when={query()}><Button hitSlop={6} testID="find-clear" accessibilityLabel="Clear" onPress={() => setQuery("")} class="size-8 items-center justify-center active:opacity-60">
           <Icon name="close-circle" size={16} tone="faint" />
@@ -332,7 +344,12 @@ function HitView(props: { capsuleTop: () => number }) {
     const open = view();
     return open ? timeline({ ...base, conversation: normalizeCodexConversation({ available: true, events: open.events }) }) : [];
   });
-  const handlers: MessageHandlers = { focusRow: () => focusRow(), findQuery: () => result()?.query ?? "" };
+  // A reply that streamed has a row id of its own: its row is the one with the message's id.
+  const row = computed(() => {
+    const id = focusRow();
+    return rows().find((item) => item.id === id || (item.type === "message" && item.messageId === id))?.id ?? id;
+  });
+  const handlers: MessageHandlers = { asks: askHost, focusRow: row, findQuery: () => result()?.query ?? "" };
   return (
     <Each of={[viewKey()]} key={(key) => String(key)}>{() => (
       <View class="flex-1">
@@ -341,7 +358,7 @@ function HitView(props: { capsuleTop: () => number }) {
           </View></If>
         <ChatTimeline testID="find-view" items={rows} handlers={handlers} empty={() => <View />}
           capsule={{ top: () => (earlier() ? 0 : props.capsuleTop()), reading: QUIET }}
-          focus={{ row: () => focusRow(), tick: () => focusTick(), onEdge }} />
+          focus={{ row, tick: () => focusTick(), onEdge }} />
       </View>
     )}</Each>
   );

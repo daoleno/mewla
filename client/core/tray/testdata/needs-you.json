@@ -1,5 +1,5 @@
 {
-  "about": "What needs the person, one table for the computer's count (daemon/server openRequestsOf: other computers' 'N needs you' and the cat's dot) and the app's Needs you list (client/core/tray/model.ts requestsOf). Sessions and the Brain host are as the computer sends them; current_work is the snapshot's. needs_you is how many requests each side must find.",
+  "about": "What needs the person, one table for the computer's count (daemon/server openRequestsOf: other computers' 'N needs you' and the cat's dot) and the app's Needs you list (client/core/tray/model.ts requestsOf). Sessions and the Brain host are as the computer sends them; current_work and asks (what Brain asked in its replies) are the snapshot's. needs_you is how many requests each side must find.",
   "now": "2026-12-06T09:00:00Z",
   "cases": [
     {
@@ -315,6 +315,95 @@
         "updated_at": "2026-12-06T08:59:00Z"
       },
       "needs_you": 1
+    },
+    {
+      "name": "what Brain asked in its replies waits until it is settled",
+      "asks": [
+        {
+          "id": "a1",
+          "question": "Post the clip to X?",
+          "choices": [
+            "Post it",
+            "Not yet"
+          ],
+          "recommended": "Post it",
+          "places": [
+            {
+              "message_id": "m-a1",
+              "block": 0
+            }
+          ],
+          "asked_at": "2026-12-06T08:00:00Z",
+          "state": "open"
+        },
+        {
+          "id": "a2",
+          "question": "Sign in to the test account",
+          "places": [
+            {
+              "message_id": "m-a2",
+              "block": 0
+            }
+          ],
+          "asked_at": "2026-12-06T08:00:00Z",
+          "state": "open",
+          "todo": true
+        },
+        {
+          "id": "a3",
+          "question": "Post the clip to X?",
+          "choices": [
+            "Post it",
+            "Not yet"
+          ],
+          "recommended": "Post it",
+          "places": [
+            {
+              "message_id": "m-a3",
+              "block": 0
+            }
+          ],
+          "asked_at": "2026-12-06T08:00:00Z",
+          "state": "answered",
+          "answer": "Post it"
+        },
+        {
+          "id": "a4",
+          "question": "Post the clip to X?",
+          "choices": [
+            "Post it",
+            "Not yet"
+          ],
+          "recommended": "Post it",
+          "places": [
+            {
+              "message_id": "m-a4",
+              "block": 0
+            }
+          ],
+          "asked_at": "2026-12-06T08:00:00Z",
+          "state": "settled",
+          "answer": "Posted"
+        },
+        {
+          "id": "a5",
+          "question": "Post the clip to X?",
+          "choices": [
+            "Post it",
+            "Not yet"
+          ],
+          "recommended": "Post it",
+          "places": [
+            {
+              "message_id": "m-a5",
+              "block": 0
+            }
+          ],
+          "asked_at": "2026-12-06T08:00:00Z",
+          "state": "dismissed"
+        }
+      ],
+      "needs_you": 2
     }
   ]
 }

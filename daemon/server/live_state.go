@@ -395,7 +395,8 @@ func (s *Server) handleWidgetTokenIssue(conn *websocket.Conn, message liveClient
 
 // handleLiveAnswer answers the question on the phone's notification. The
 // question id must still be the CURRENT one; a stale tap changes nothing.
-// A Work's question is answered through the Work (the existing reply path).
+// A Work's question is answered through the Work (the existing reply path), what
+// Brain asked in a reply as that ask.
 func (s *Server) handleLiveAnswer(conn *websocket.Conn, message liveClientMessage) {
 	hub := s.liveRuntime()
 	requestID := strings.TrimSpace(message.RequestID)
@@ -433,6 +434,18 @@ func (s *Server) handleLiveAnswer(conn *websocket.Conn, message liveClientMessag
 	reply := map[string]any{
 		"type": "live_answer", "request_id": requestID, "ok": true,
 		"kind": question.Kind, "question_id": question.ID, "text": choice,
+	}
+	if question.Kind == live.QuestionAsk {
+		ask, admission, err := s.brain.AnswerAsk(brain.AskAnswer{ID: question.AskID, Text: choice, RequestID: requestID})
+		if err != nil {
+			s.sendErrorWithRequestID(conn, requestID, "live_answer_failed", brainAskActionMessage(ask, err))
+			return
+		}
+		reply["ask_id"], reply["admission"] = ask.ID, admission
+		hub.remember(requestID, reply)
+		s.sendJSON(conn, reply)
+		s.broadcastBrainSnapshot()
+		return
 	}
 	asked, _ := s.workQuestionBefore(question.WorkID)
 	result, err := s.liveReply(brain.WorkUserActionRequest{

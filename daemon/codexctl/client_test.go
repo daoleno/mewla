@@ -581,6 +581,13 @@ func TestStartTurnSendsTheMessageAndReturnsTheTurnID(t *testing.T) {
 			}
 		}
 	}
+	// A turn of Mewla's own has notes and no message.
+	if _, err := c.StartTurn(context.Background(), "t-main", "", "", map[string]string{"n": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if input, ok := f.lastParams(methodTurnStart)["input"].([]any); !ok || len(input) != 0 {
+		t.Fatalf("input = %+v", f.lastParams(methodTurnStart)["input"])
+	}
 	if err := c.InterruptTurn(context.Background(), "t-main", "turn-1"); err != nil {
 		t.Fatal(err)
 	}

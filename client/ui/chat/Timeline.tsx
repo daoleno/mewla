@@ -44,6 +44,7 @@ import { ChatImage } from "./ChatImage";
 import { PictureViewer } from "./PictureViewer";
 import { PictureNote } from "./pictureActions";
 import { pictureKey, samePictures, sentPictures, threadPictures } from "../../core/timeline/threadPictures";
+import { AskCard, type AskHost } from "./AskCard";
 import { INLINE_CODE, SELECTION } from "./TimelineRows";
 import { Caption } from "../kit/kit";
 import { FileName } from "../kit/FileName";
@@ -152,6 +153,8 @@ export type MessageHandlers = {
   /** An agent's UI card (core/genui/card.ts): a press goes to it as the person's message, an error as Mewla's. None: read-only. */
   onCardSend?: (answer: CardAnswer) => void;
   onCardError?: (message: string) => void;
+  /** Brain's thread: what it asks in its replies (AskCard.tsx). None: such a block is code. */
+  asks?: AskHost;
   /** Makes a comic of a message (Brain's live thread, while comics are on). None: no such item. */
   onComic?: (source: ComicSource) => void;
   /** What the thread holds of its cards, and its newest reply's id. Set by the chat itself. */
@@ -458,6 +461,9 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
     },
     newest: () => props.handlers.newestReply?.() === reply().id,
     slot: () => it().id,
+  }, (code) => {
+    const host = props.handlers.asks;
+    return host ? <AskCard code={code} host={host} reply={{ text: () => reply().body ?? "", messageId: () => reply().messageId ?? reply().id, fresh: () => typed.streaming() || props.handlers.newestReply?.() === reply().id }} /> : null;
   });
   const comicHandlers: ComicHandlers = {
     load: (path, full) => props.handlers.loadImage?.(path, full) ?? Promise.resolve(null),
@@ -572,6 +578,8 @@ export function ChatTimeline(props: {
   requests?: () => number;
   /** Bumped to bring the foot (the open request) into view: a tray row, the cold start with a request open. */
   reveal?: () => number;
+  /** A message of the thread to go to (what Brain asks there, from Needs you): each new `tick` goes to its row. */
+  goTo?: () => { row: string; tick: number };
   /**
    * Under a capsule header (`shell/Capsule.tsx`): the room above the first row, so nothing hides under the
    * capsule at rest, and the person's scrolling reported to it. The capsule draws the fade then.
@@ -828,6 +836,21 @@ export function ChatTimeline(props: {
     if (!first) return go();
     const timer = setTimeout(go, 60);
     cleanup(() => clearTimeout(timer));
+  });
+  // A row of Needs you leads to a message: its reply from the top, as Find's row.
+  const seenGoTo = props.goTo ? untracked(props.goTo).tick : 0;
+  effect(() => {
+    if (!props.goTo || !mounted()) return;
+    const { row, tick } = props.goTo();
+    if (tick === seenGoTo) return;
+    untracked(() => {
+      const index = rows().findIndex((item) => item.id === row);
+      if (index < 0) return;
+      following = false;
+      cancelSettle();
+      trace("cmd", { by: "goTo", cmd: "scrollToIndex", index });
+      list?.scrollToIndex({ index, viewPosition: 0, viewOffset: (props.capsule?.top() ?? 0) + 12, animated: false });
+    });
   });
   // The person's acts, counted by the page: each new one moves the list (a count already there when the
   // list is made is not: back in the chat from the terminal, it does not jump to the last message sent).

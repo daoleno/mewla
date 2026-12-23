@@ -1,0 +1,39 @@
+import { describe, expect, test } from "bun:test";
+import { askAt, askBlocks, askOrdinal, isAskLanguage, parseAsk, readableAsks, type BrainAsk } from "./asks";
+
+const TWO = "Ready.\n\n```mewla-ask work=w-1\nPost the clip to X?\n+ Post it\n- Not yet\n```\n\nAnd:\n\n```mewla-ask\nSign in to the test account\n```\n\n```ts\nconst a = 1;\n```";
+
+describe("what Brain asks in a reply", () => {
+  test("a block is its question, its answers and the one Brain picks; without answers it is something to do", () => {
+    const blocks = askBlocks(TWO);
+    expect(blocks).toHaveLength(2);
+    expect(parseAsk(blocks[0]!.info, blocks[0]!.source)).toEqual({ settled: false, answer: "", question: "Post the clip to X?", choices: ["Post it", "Not yet"], recommended: "Post it", todo: false });
+    expect(parseAsk(blocks[1]!.info, blocks[1]!.source)).toMatchObject({ question: "Sign in to the test account", choices: [], todo: true });
+    expect(parseAsk("mewla-ask a7 settled", "Post it")).toMatchObject({ id: "a7", settled: true, answer: "Post it" });
+  });
+
+  test("a block drawn from the reply is found by its text, while it is still being written too", () => {
+    expect(askOrdinal(TWO, "Sign in to the test account\n")).toBe(1);
+    expect(askOrdinal("```mewla-ask\nPost the clip\n+ Po", "Post the clip")).toBe(0);
+    expect(askOrdinal(TWO, "const a = 1;")).toBe(-1);
+    expect(isAskLanguage("mewla-ask a7 settled")).toBe(true);
+    expect(isAskLanguage("mewla-asks")).toBe(false);
+  });
+
+  test("a fence inside another fence is that fence's text", () => {
+    expect(askBlocks("````md\n```mewla-ask\nPost?\n```\n````")).toEqual([]);
+  });
+
+  test("a block is the ask the computer keeps for its place; asked again, only the newest place is live", () => {
+    const ask: BrainAsk = { id: "a1", question: "Post?", places: [{ message_id: "m1", block: 0 }, { message_id: "m4", block: 1 }], settles: [{ message_id: "m5", block: 0 }], asked_at: "", state: "open" };
+    expect(askAt([ask], "m1", 0)).toEqual({ ask, newest: false });
+    expect(askAt([ask], "m4", 1)).toEqual({ ask, newest: true });
+    expect(askAt([ask], "m5", 0)).toEqual({ ask, newest: false });
+    expect(askAt([ask], "m4", 0)).toBeNull();
+  });
+
+  test("a copy reads as words", () => {
+    expect(readableAsks("Ready.\n\n```mewla-ask\nPost it?\n+ Post it\n- Not yet\n```")).toBe("Ready.\n\nPost it?\n- Post it\n- Not yet");
+    expect(readableAsks("```mewla-ask a1 settled\nPost it\n```\nPosting.")).toBe("✓ Post it\nPosting.");
+  });
+});

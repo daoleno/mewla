@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/applog"
+	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/statedir"
@@ -84,6 +85,10 @@ type Store struct {
 	// (OnHostActivated).
 	onPersonAsk     atomic.Pointer[func()]
 	onHostActivated atomic.Pointer[func(executorID string)]
+	// asks is what Brain needs from the person (asks.go); asksRead lets one
+	// read of its replies run at a time.
+	asks     *asks.Book
+	asksRead sync.Mutex
 	// personSpoke latches PersonHasSpoken once a person's admission exists.
 	personSpoke atomic.Bool
 
@@ -171,6 +176,11 @@ func NewStore(root string) (*Store, error) {
 		return nil, err
 	}
 	timing.lap("files")
+	if store.asks, err = asks.OpenBook(AsksPath(root)); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	store.readAsks()
 	if err := store.rebuildFSMProjections(timing); err != nil {
 		// Lifecycle already recovered. Derived read-model repair must not
 		// prevent the daemon from starting: a stale or historical projection
@@ -557,6 +567,7 @@ func (s *Store) snapshotLocked(workers []WorkerRef) (Snapshot, error) {
 		Workers:     workers,
 		Workspace:   s.WorkspacePath(),
 		WorklogPath: s.WorklogPath(),
+		Asks:        s.shownAsks(),
 		GeneratedAt: time.Now().UTC(),
 	}, nil
 }

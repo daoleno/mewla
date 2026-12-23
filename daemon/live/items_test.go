@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/brain"
 )
 
@@ -355,5 +356,39 @@ func TestFiveLongCJKRowsFitAPush(t *testing.T) {
 	wire, _ := json.Marshal(map[string]string{"payload": string(payload), "epoch": "1796300000000", "seq": "123", "mewla_live": "1", "server_ref": "srv-0123456789abcdef"})
 	if len(wire) > 3800 {
 		t.Fatalf("a push of %d bytes is too close to FCM's 4 KB", len(wire))
+	}
+}
+
+// What Brain asked in a reply waits for the person as a Work's question does,
+// and the newer of the two is the one a surface answers.
+func TestItemsWhatBrainAskedInAReply(t *testing.T) {
+	now := time.Date(2026, 3, 4, 9, 0, 0, 0, time.UTC)
+	ask := func(id, question string, at time.Time, state asks.State, choices ...string) asks.Ask {
+		return asks.Ask{ID: id, Question: question, Choices: choices, Todo: len(choices) == 0, AskedAt: at, State: state}
+	}
+	snapshot := brain.Snapshot{
+		CurrentWork: []brain.CurrentWork{{ID: "w1", Title: "Sync", Status: brain.WorkWaiting, Question: "Keep both?", Choices: []string{"Yes"}, UpdatedAt: now.Add(-time.Hour)}},
+		Asks: []asks.Ask{
+			ask("a1", "Post the clip?", now.Add(-2*time.Minute), asks.Open, "Post it", "Not yet"),
+			ask("a2", "Old one?", now, asks.Answered, "Yes"),
+		},
+	}
+	state := Project(snapshot, now)
+	if state.NeedsCount != 2 || state.Question == nil || state.Question.Kind != QuestionAsk || state.Question.AskID != "a1" || state.Title != "Brain" {
+		t.Fatalf("%+v question=%+v", state, state.Question)
+	}
+	if choice, ok := state.Question.FullChoice(1); !ok || choice != "Not yet" {
+		t.Fatalf("choice = %q", choice)
+	}
+	if len(state.Items) != 2 || state.Items[0].Key != "ask:a1" || state.Items[0].Open != OpenBrain || state.Items[0].Line != "Post the clip?" {
+		t.Fatalf("items = %+v", state.Items)
+	}
+	snapshot.CurrentWork[0].UpdatedAt = now
+	if got := Project(snapshot, now).Question; got.Kind != QuestionWork {
+		t.Fatalf("the newer question is the Work's: %+v", got)
+	}
+	snapshot.Asks = []asks.Ask{ask("a3", "Sign in to the test account", now.Add(time.Minute), asks.Open)}
+	if got := Project(snapshot, now).Question; got.AskID != "a3" || len(got.Choices) != 1 || got.Choices[0] != asks.Done {
+		t.Fatalf("something to do: %+v", got)
 	}
 }

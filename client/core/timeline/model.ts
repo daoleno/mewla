@@ -190,6 +190,7 @@ export function buildTimelineFromSortedEvents(
         body,
         attachments,
         streaming: event.partial,
+        ...(event.id && event.id !== timelineRowId(event) ? { messageId: event.id } : {}),
         ...(turnFocusAnchorId ? { turnFocusAnchorId } : {}),
         ...(task ? { delegatedTask: task } : {}),
         ...(work ? { work } : {}),

@@ -118,6 +118,14 @@ you directly. A Work waiting on something with nothing asked is a quiet
 recommends is tagged **Brain's pick**. Brain can ask while a Worker still holds
 the Work; the Worker keeps going.
 
+**What Brain asks in chat** is a card in its reply: the question with its
+answers, or something only you can do, with **Done**. The same ask is a row in
+Needs you, and tapping the row opens that message. It stays there until it is
+settled, however much is said after it and whether or not its Work is closed.
+Press an answer, write your own under **Other…**, or just say it in the chat:
+Brain closes the ask it answers, and asks which one you mean when that is not
+clear. **Not needed** takes an ask off the list.
+
 ## Work detail
 
 Open it from a Work card's title, a tray row, or a Worker Session's **⋯ › Open

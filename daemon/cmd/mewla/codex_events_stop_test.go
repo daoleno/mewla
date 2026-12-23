@@ -78,6 +78,8 @@ func (f *stopAppServer) answer(method string, params map[string]any) any {
 	f.methods = append(f.methods, method)
 	f.params = append(f.params, params)
 	switch method {
+	case "turn/start":
+		return map[string]any{"turn": map[string]any{"id": "turn-sent-back"}}
 	case "thread/backgroundTerminals/list":
 		start := 0
 		if cursor, ok := params["cursor"].(string); ok {

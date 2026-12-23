@@ -3,6 +3,7 @@ package brain
 import (
 	"time"
 
+	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -77,9 +78,12 @@ type ExecutorState struct {
 }
 
 type Snapshot struct {
-	Personality  string                `json:"personality"`
-	CurrentWork  []CurrentWork         `json:"current_work"`
-	OpenWork     []OpenWork            `json:"open_work"`
+	Personality string        `json:"personality"`
+	CurrentWork []CurrentWork `json:"current_work"`
+	OpenWork    []OpenWork    `json:"open_work"`
+	// Asks are what Brain needs from the person (asks.go): the open ones, and
+	// the newest closed so their cards say how they ended.
+	Asks         []asks.Ask            `json:"asks,omitempty"`
 	WorkBacklog  WorkBacklog           `json:"work_backlog"`
 	Objective    *Objective            `json:"objective,omitempty"`
 	Workers      []WorkerRef           `json:"workers"`
@@ -104,12 +108,14 @@ type Snapshot struct {
 }
 
 type BrainContext struct {
-	ThreadID     string                `json:"thread_id,omitempty"`
-	Workspace    string                `json:"workspace,omitempty"`
-	WorklogPath  string                `json:"worklog_path,omitempty"`
-	Notes        []WorkspaceNote       `json:"notes"`
-	Personality  string                `json:"personality,omitempty"`
-	CurrentWork  []CurrentWork         `json:"current_work"`
+	ThreadID    string          `json:"thread_id,omitempty"`
+	Workspace   string          `json:"workspace,omitempty"`
+	WorklogPath string          `json:"worklog_path,omitempty"`
+	Notes       []WorkspaceNote `json:"notes"`
+	Personality string          `json:"personality,omitempty"`
+	CurrentWork []CurrentWork   `json:"current_work"`
+	// Asks are what Brain asked of the person that is still open.
+	Asks         []asks.Ask            `json:"asks,omitempty"`
 	WorkBacklog  WorkBacklog           `json:"work_backlog"`
 	Objective    *Objective            `json:"objective,omitempty"`
 	Playbooks    []PlaybookEntry       `json:"playbooks,omitempty"`

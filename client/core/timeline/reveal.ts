@@ -7,10 +7,11 @@
  * It never shows what the reply did not say (what shows is always a prefix of the text it was given), it stops only
  * where the Markdown drawn so far will not change shape when the next characters come (safeRevealEnd), and it lets
  * all of a finished reply out within FINISH seconds. Time is the caller's (seconds), so it runs the same in a test.
- * A card's block (```mewla-ui) is not typed out: the card draws it as it comes, so once its fence line shows, all of
+ * A card's block (```mewla-ui, or what Brain asks: ```mewla-ask) is not typed out: the card draws it as it comes, so once its fence line shows, all of
  * the block that arrived shows with it.
  */
 import { isCardLanguage } from "../genui/card";
+import { isAskLanguage } from "./asks";
 
 /** How much arrived text, in seconds of the reply's own pace, is kept in hand to smooth the computer's bursts. */
 export const TARGET_LAG = 0.45;
@@ -108,7 +109,7 @@ export function throughCardBlock(text: string, at: number): number {
     const fence = FENCE_LINE.exec(line);
     if (!open) {
       // The fence line counts once it is whole (its language may still be growing).
-      if (fence && nl >= 0) open = { mark: fence[1]!, card: isCardLanguage(fence[2]), body: nl + 1 };
+      if (fence && nl >= 0) open = { mark: fence[1]!, card: isCardLanguage(fence[2]) || isAskLanguage(fence[2]), body: nl + 1 };
     } else if (fence && fence[1]![0] === open.mark[0] && fence[1]!.length >= open.mark.length && line.trim() === fence[1]) {
       if (open.card && at >= open.body && at < end) return end;
       open = null;

@@ -1215,6 +1215,7 @@ func (s *Service) Context() (BrainContext, error) {
 		Notes:         notes,
 		Personality:   snapshot.Personality,
 		CurrentWork:   snapshot.CurrentWork,
+		Asks:          openAsks(snapshot.Asks),
 		WorkBacklog:   snapshot.WorkBacklog,
 		Objective:     objective,
 		Playbooks:     playbooks.Playbooks,
@@ -3017,7 +3018,9 @@ func (s *Service) PrepareHostUserInput(workerID, receipt, displayBody, conversat
 // sees only their words (BrainInputAdmission.WorkID, PersonText).
 type WorkInput struct {
 	WorkID string
-	Text   string
+	// AskID is the ask the message answers from its card (AnswerAsk), instead.
+	AskID string
+	Text  string
 }
 
 // PrepareHostWorkInput is PrepareHostUserInput for a message about a Work.
@@ -3054,7 +3057,7 @@ func (s *Service) PrepareHostWorkInput(workerID, receipt, displayBody, conversat
 	if err != nil || !hostInput {
 		return admission, false, err
 	}
-	admission.WorkID, admission.PersonText = strings.TrimSpace(about.WorkID), strings.TrimSpace(about.Text)
+	admission.WorkID, admission.AskID, admission.PersonText = strings.TrimSpace(about.WorkID), strings.TrimSpace(about.AskID), strings.TrimSpace(about.Text)
 	if retrySessionID != "" {
 		// Native discovery can complete between a proven non-submission and
 		// retry. Keep the original receipt payload identity; late echo binding

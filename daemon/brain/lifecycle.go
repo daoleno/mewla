@@ -99,7 +99,10 @@ type BrainInputAdmission struct {
 	// Work chip, a Work's answer): Brain received DisplayBody, the message
 	// framed with that Work (WorkReplyBody), and the person's bubble shows
 	// only PersonText, what they wrote, with the Work's title beside it.
-	WorkID     string                   `json:"work_id,omitempty"`
+	WorkID string `json:"work_id,omitempty"`
+	// AskID is the ask an answer from its card is about; the bubble shows
+	// PersonText then too.
+	AskID      string                   `json:"ask_id,omitempty"`
 	PersonText string                   `json:"person_text,omitempty"`
 	State      BrainInputAdmissionState `json:"state"`
 	CreatedAt  time.Time                `json:"created_at"`

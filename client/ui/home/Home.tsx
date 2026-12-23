@@ -56,6 +56,7 @@ import { linkHooks } from "../kit/wait";
 import { openCatPage, openCatSideways } from "../update/hint";
 import { CatPanel } from "./CatPanel";
 import { HomeCat } from "./Cat";
+import { askHost, askPlace } from "./asks";
 import { ComputerName, HoldToSwitch } from "../computer/Switcher";
 import { canSwitch } from "../computer/quickSwitch";
 import { createSidePull } from "./SidePull";
@@ -80,7 +81,7 @@ import { brainComposing, brainNeedsPerson, lines as updateLines } from "../whats
 import { density, headerSize } from "../kit/density";
 import { FileDrop } from "../chat/FileDrop";
 import { attachIncoming, type IncomingFiles } from "../more/files/incoming";
-import { bindFindKeys, closeFind, FindBar, FindCover, findCovers, FindFloat, FindHeader, findOpen, openFind } from "../history/Find";
+import { bindFindKeys, closeFind, FindBar, FindCover, findCovers, FindFloat, FindHeader, findOpen, openFind, openFindAt } from "../history/Find";
 
 const startingChat = signal(false);
 const notice = signal("");
@@ -101,6 +102,19 @@ export function showRequestCard(key: string): void {
   pickedRequest.set(key);
   if (!homeShown()) goHome();
   revealRequests.set(revealRequests() + 1);
+}
+/** What Needs you leads to: the message where Brain asks (its row in the live thread). */
+const goToAsk = signal({ row: "", tick: 0 });
+
+/** A tray row of what Brain asked in a reply: that message, in the thread, or in Find's view when it is older than the thread holds. */
+export function showAsk(id: string): void {
+  const place = askPlace(id);
+  if (!place) return;
+  if (!homeShown()) goHome();
+  const row = untracked(routedBrainThread) ? undefined : untracked(items).find((item) => item.type === "message" && (item.messageId ?? item.id) === place.messageId);
+  if (!row) return openFindAt(place.threadId, place.messageId);
+  closeFind();
+  goToAsk.set({ row: row.id, tick: untracked(goToAsk).tick + 1 });
 }
 const activity = computed(() => brainThread().conversation?.activity);
 /** The person's sends from Brain's composer: each brings the sent message to the top of the thread (as a Session's do). */
@@ -567,7 +581,7 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
               </View>
             ),
           }}
-          requests={() => (routedBrainThread() ? 0 : requestsHere().length)} reveal={revealRequests} />
+          requests={() => (routedBrainThread() ? 0 : requestsHere().length)} reveal={revealRequests} goTo={goToAsk} />
         );
       }}</Each>
       {/* On the Mac, `m-waking`: the waking cat and "Waking up" in the middle. */}
@@ -681,6 +695,8 @@ export function Home(props: { perch?: PerchHome } = {}) {
       return routedBrainThread() ? undefined : workHandlers;
     },
     workingSince: () => activity()?.started_at,
+    // What Brain asks is answered where it stands, in a past thread too.
+    asks: askHost,
     // A card in Brain's reply (core/genui/card.ts): a press goes to Brain as the person's message; a past thread only reads.
     get onCardSend() {
       return routedBrainThread() ? undefined : (answer: CardAnswer) => {
@@ -770,7 +786,7 @@ export function Home(props: { perch?: PerchHome } = {}) {
         </FileDrop>
         <If when={capsuled() && !findOpen()}><BrainCapsule capsule={capsule} /></If>
         </pull.Page>
-        <If when={props.perch}>{(perch) => <Tray opened={perch().tray} top={() => perch().trayTop} onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} onNewSession={perch().onNewSession} onShowCard={showRequestCard}
+        <If when={props.perch}>{(perch) => <Tray opened={perch().tray} top={() => perch().trayTop} onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} onNewSession={perch().onNewSession} onShowCard={showRequestCard} onShowAsk={showAsk}
           onUseExecutor={(id) => {
             const executor = (brain()?.executors ?? []).find((ref) => ref.id === id);
             if (executor) void currentBrain.hostSwitch.switchTo(executor);
@@ -778,7 +794,7 @@ export function Home(props: { perch?: PerchHome } = {}) {
           onSwitchExecutor={() => hostSheetOpen.set(true)} />}</If>
         {/* A phone's browser too: the cat's tap brings the page there (the swipe is the native apps' alone, above). */}
         <If when={capsuled() && !props.perch}><CatPanel onSwitchExecutor={openBrainHost} /></If>
-        <If when={!wide() && !props.perch}><Tray top={capsuled() ? inset : undefined} onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} onNewSession={() => newSessionOpen.set(true)} onShowCard={showRequestCard}
+        <If when={!wide() && !props.perch}><Tray top={capsuled() ? inset : undefined} onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} onNewSession={() => newSessionOpen.set(true)} onShowCard={showRequestCard} onShowAsk={showAsk}
           onUseExecutor={(id) => {
             const executor = (brain()?.executors ?? []).find((ref) => ref.id === id);
             if (executor) void currentBrain.hostSwitch.switchTo(executor);

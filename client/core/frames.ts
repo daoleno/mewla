@@ -27,6 +27,12 @@ export const TAILLESS_SUBPROTOCOL = "mewla.sessions.tailless";
 export const CARDS_SUBPROTOCOL = "mewla.ui.cards";
 
 /**
+ * This app draws what Brain asks in a reply (core/timeline/asks.ts). A daemon sends an app that does not offer it each
+ * ```mewla-ask block as its question and answers in words; one from before asks ignores it.
+ */
+export const ASKS_SUBPROTOCOL = "mewla.asks";
+
+/**
  * Which app this is, `mewla.app.<os>.<version>`: the computer keeps it per paired device and
  * `mewla devices list` shows it, so it is known when no phone still runs an app that needs an old
  * path. A daemon from before ignores it. The daemon side is `daemon/server/client_app.go`.
@@ -43,7 +49,7 @@ export function appSubprotocol(): string | null {
 /** The subprotocols to offer after the auth one. */
 export function frameSubprotocols(): string[] {
   const app = appSubprotocol();
-  return [...(platform().inflateRaw ? [FRAME_DEFLATE_SUBPROTOCOL] : []), TAILLESS_SUBPROTOCOL, CARDS_SUBPROTOCOL, ...(app ? [app] : [])];
+  return [...(platform().inflateRaw ? [FRAME_DEFLATE_SUBPROTOCOL] : []), TAILLESS_SUBPROTOCOL, CARDS_SUBPROTOCOL, ASKS_SUBPROTOCOL, ...(app ? [app] : [])];
 }
 
 const decoder = new TextDecoder();

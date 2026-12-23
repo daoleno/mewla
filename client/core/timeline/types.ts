@@ -59,6 +59,8 @@ export interface MessageTimelineItem {
   onDiscardPending?: () => void;
   streaming?: boolean;
 
+  /** The computer's id of this message, where the row's own id is another (a reply that streamed). */
+  messageId?: string;
   /** Process-local presentation alias; provider id/body remain canonical. */
   turnFocusAnchorId?: string;
   /** A delegated Worker's brief: its task alone, which the chat shows instead of `body` (`delegatedBrief.ts`). */

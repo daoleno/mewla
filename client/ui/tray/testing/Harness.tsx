@@ -53,7 +53,7 @@ mount(() => (
           <NavPage title="Brain" headerVisible={false}>
             <View class="flex-1">
               <View class="h-[52px] flex-row items-center px-2"><Text class="text-title font-bold">Brain</Text><StateControl onPairAgain={() => {}} /></View>
-              <Tray onPairAgain={() => {}} onNewSession={() => {}} onShowCard={(key) => host.call("app.shownCard", key)} />
+              <Tray onPairAgain={() => {}} onNewSession={() => {}} onShowCard={(key) => host.call("app.shownCard", key)} onShowAsk={(id) => host.call("app.shownAsk", id)} />
             </View>
           </NavPage>
         ) : route.name === "session" ? (

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/classifier"
 )
@@ -30,6 +31,9 @@ const (
 
 // QuestionWork is the kind of a Work's own question, answered through the Work.
 const QuestionWork = "work"
+
+// QuestionAsk is what Brain asked in a reply (package asks), answered as that ask.
+const QuestionAsk = "ask"
 
 const (
 	maxWorkers      = 3
@@ -55,6 +59,7 @@ type Question struct {
 	ID      string   `json:"id"`
 	Kind    string   `json:"kind"`
 	WorkID  string   `json:"work_id,omitempty"`
+	AskID   string   `json:"ask_id,omitempty"`
 	Text    string   `json:"text,omitempty"`
 	Choices []string `json:"choices"`
 
@@ -167,8 +172,13 @@ func ProjectInput(in Input, now time.Time) State {
 		state.Kind = KindNeedsYou
 		state.Question = question
 		state.RunKey = "ask:" + question.ID
-		if state.Title == "" && question.Kind == QuestionWork {
-			state.Title = clip(workTitle(snapshot.CurrentWork, question.WorkID), maxTextRunes)
+		if state.Title == "" {
+			switch question.Kind {
+			case QuestionWork:
+				state.Title = clip(workTitle(snapshot.CurrentWork, question.WorkID), maxTextRunes)
+			case QuestionAsk:
+				state.Title = "Brain"
+			}
 		}
 	} else if len(surface.needs) > 0 {
 		first := surface.needs[0]
@@ -243,6 +253,32 @@ func questionFor(snapshot brain.Snapshot) (int, *Question) {
 		}
 		if newest == nil || at.After(newestAt) {
 			newest, newestAt = item, at
+		}
+	}
+	var ask *asks.Ask
+	for index := range snapshot.Asks {
+		item := &snapshot.Asks[index]
+		if item.State != asks.Open {
+			continue
+		}
+		count++
+		if ask == nil || item.AskedAt.After(ask.AskedAt) {
+			ask = item
+		}
+	}
+	if ask != nil && (newest == nil || ask.AskedAt.After(newestAt)) {
+		choices := ask.Choices
+		if ask.Todo {
+			choices = []string{asks.Done}
+		}
+		full := firstChoices(choices)
+		return count, &Question{
+			ID:      questionID(QuestionAsk, ask.ID, ask.AskedAt.UTC().Format(time.RFC3339Nano), ask.Question, strings.Join(full, "\x00")),
+			Kind:    QuestionAsk,
+			AskID:   ask.ID,
+			Text:    clip(oneLine(ask.Question), maxQuestionText),
+			Choices: clipAll(full),
+			full:    full,
 		}
 	}
 	if newest != nil {

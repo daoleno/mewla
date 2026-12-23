@@ -651,6 +651,9 @@ func (s *Store) tellHostActivated(executorID string) {
 }
 
 func (s *Store) tellHostReplies(replies []HostReply) {
+	if len(replies) > 0 {
+		s.readAsks()
+	}
 	notify := s.onHostReply.Load()
 	if notify == nil {
 		return

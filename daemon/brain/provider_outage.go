@@ -184,7 +184,7 @@ func (s *Store) reviewClaimable(now time.Time) bool {
 // Every path from the Host transcript to Chat (capture, materialization, the
 // App's live overlay) goes through it.
 func hostChatEvents(events []work.CodexConversationEvent) []work.CodexConversationEvent {
-	return SuppressRefusedWorkReplies(work.SuppressPrivateHostTurns(events))
+	return withoutStatements(SuppressRefusedWorkReplies(work.SuppressPrivateHostTurns(events)))
 }
 
 // HostChatEvents is hostChatEvents for the App's live overlay (server), which

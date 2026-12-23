@@ -35,6 +35,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/addressbook"
 	"github.com/daoleno/mewla/daemon/agentuse"
+	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/attachment"
 	"github.com/daoleno/mewla/daemon/auth"
 	"github.com/daoleno/mewla/daemon/brain"
@@ -926,9 +927,10 @@ func (s *Server) bindAuthenticatedClient(
 	if clientOffersTailless(r) {
 		outbox.useTailless()
 	}
-	if !clientOffersCards(r) {
+	if !clientOffers(r, cardsSubprotocol) {
 		outbox.useCardsAsText()
 	}
+	outbox.asksAsText.Store(!clientOffers(r, asksSubprotocol))
 	s.clients[conn] = owner
 	s.active[conn] = ""
 	s.outboxes[conn] = outbox
@@ -1569,6 +1571,9 @@ func (s *Server) handleClientMessage(conn *websocket.Conn, msg []byte) {
 	case "brain_work_action":
 		// A reply waits on the Brain host's input admission; keep reading.
 		go s.handleBrainWorkAction(conn, raw)
+	case "brain_ask_action":
+		// As for a Work: the answer waits on the Brain host's input admission.
+		go s.handleBrainAskAction(conn, raw)
 	case "brain_set_executor":
 		s.handleBrainSetExecutor(conn, raw)
 	case "brain_chat_new":
@@ -4089,6 +4094,46 @@ func (s *Server) handleBrainWorkAction(conn *websocket.Conn, raw clientMessage) 
 		"admission":  result.Admission,
 	})
 	s.broadcastBrainSnapshot()
+}
+
+// handleBrainAskAction answers what Brain asked in its reply, or takes it off
+// the person's list ("dismiss", which sends Brain nothing).
+func (s *Server) handleBrainAskAction(conn *websocket.Conn, raw clientMessage) {
+	if s.brain == nil {
+		s.sendErrorWithRequestID(conn, raw.RequestID, "brain_unavailable", "Brain is not configured")
+		return
+	}
+	var ask asks.Ask
+	var admission brain.ExternalInputDisposition
+	var err error
+	switch raw.Action {
+	case "answer":
+		ask, admission, err = s.brain.AnswerAsk(brain.AskAnswer{ID: raw.ID, Text: raw.Text, RequestID: raw.RequestID})
+	case "dismiss":
+		ask, err = s.brain.DismissAsk(raw.ID)
+	default:
+		err = fmt.Errorf("unknown action %q", raw.Action)
+	}
+	if err != nil {
+		s.sendErrorWithRequestID(conn, raw.RequestID, "brain_ask_action_failed", brainAskActionMessage(ask, err))
+		return
+	}
+	s.sendJSON(conn, map[string]any{"type": "brain_ask_action", "request_id": raw.RequestID, "ask": ask, "admission": admission})
+	s.broadcastBrainSnapshot()
+}
+
+func brainAskActionMessage(ask asks.Ask, err error) string {
+	switch {
+	case errors.Is(err, asks.ErrNotFound):
+		return "Brain no longer asks this."
+	case errors.Is(err, asks.ErrClosed) && ask.Answer != "":
+		return "Already settled: " + ask.Answer
+	case errors.Is(err, asks.ErrClosed):
+		return "This is already settled."
+	case errors.Is(err, brain.ErrAskNotAnswered):
+		return "Brain did not get your answer. Try again."
+	}
+	return err.Error()
 }
 
 func brainWorkActionMessage(err error) string {

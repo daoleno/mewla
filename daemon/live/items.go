@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/brain"
 )
 
@@ -55,7 +56,7 @@ type Ring struct {
 // Item is one row of a live surface.
 type Item struct {
 	// Key is stable while the row is the same thing: "work:<id>",
-	// "session:<id>" or "brain".
+	// "session:<id>", "ask:<id>" or "brain".
 	Key string `json:"key"`
 	// Open is what a tap opens (OpenWork, OpenSession, OpenBrain) and ID its id.
 	Open  string `json:"open"`
@@ -201,6 +202,13 @@ func project(in Input, now time.Time) surface {
 	if in.HostAsk != "" {
 		out.requests++
 		out.needs = append(out.needs, Item{Key: "brain", Open: OpenBrain, Title: "Brain", Line: clip(oneLine(in.HostAsk), maxAskRunes), Agent: AgentBrain, Needs: NeedsAnswer, since: in.HostAskSince, brains: true})
+	}
+
+	for _, ask := range in.Snapshot.Asks {
+		if ask.State == asks.Open {
+			out.requests++
+			out.needs = append(out.needs, Item{Key: "ask:" + ask.ID, Open: OpenBrain, Title: "Brain", Line: clip(oneLine(ask.Question), maxAskRunes), Agent: AgentBrain, Needs: NeedsAnswer, since: ask.AskedAt, brains: true})
+		}
 	}
 
 	folded := map[string]bool{}

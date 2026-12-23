@@ -1,4 +1,4 @@
-import { computed, reduceMotion, signal, Text, untracked, View } from "nsh";
+import { computed, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
 import { sidewaysScroller } from "../kit/sideways";
 import { bezier, motion } from "../../core/motion/tokens";
 import { animateLayout } from "../kit/moves";
@@ -12,6 +12,7 @@ import { distinctivePath } from "../../core/timeline/toolCallSemantics";
 import { compactPathLabel } from "../../core/timeline/pathDisplay";
 import { ChatImage, type PictureLoader } from "./ChatImage";
 import { CardBlock, type CardHost } from "./genui/CardBlock";
+import { isAskLanguage } from "../../core/timeline/asks";
 import { isCardLanguage } from "../../core/genui/card";
 import type { BrainWorkEventTimelineItem, PlanTimelineItem } from "../../core/timeline/types";
 import { workCardModel, type WorkCardModel } from "../../core/timeline/workCardModel";
@@ -138,9 +139,12 @@ export const renderCode = (block: { code: string; language?: string; content?: T
 
 const asChatCode = (code: string) => <CodeBlock code={code} language="mermaid" />;
 
-/** `renderCode` for a reply that may still stream: its diagrams are drawn once it stops; an agent's card (`cards`) once its block closes. */
-export const renderCodeWhile = (streaming: () => boolean, cards?: CardHost) => (block: { code: string; language?: string; content?: TextViewInline[] }) => {
+/** `renderCode` for a reply that may still stream: its diagrams are drawn once it stops; an agent's card (`cards`) once its block closes; what
+ * Brain asks as `ask` draws it. */
+export const renderCodeWhile = (streaming: () => boolean, cards?: CardHost, ask?: (code: string) => JSX.Element | null) => (block: { code: string; language?: string; content?: TextViewInline[] }) => {
   if (isMermaidLanguage(block.language)) return <MermaidBlock code={block.code} streaming={streaming} asCode={asChatCode} />;
+  const asked = ask && isAskLanguage(block.language) ? ask(block.code) : null;
+  if (asked) return asked;
   if (cards && isCardLanguage(block.language)) return <CardBlock code={block.code} streaming={streaming} host={cards} asCode={(code) => <CodeBlock code={code} language={block.language} />} />;
   return <CodeBlock code={block.code} language={block.language} content={block.content} />;
 };

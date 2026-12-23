@@ -55,6 +55,8 @@ export type TrayProps = {
   onNewSession: () => void;
   /** Scrolls Brain's thread to a request's card (the tray has closed). */
   onShowCard: (requestKey: string) => void;
+  /** What Brain asked in a reply: Brain's thread, at that message. */
+  onShowAsk: (askId: string) => void;
   /** Brain can't start: switch Brain to the agent the computer suggests. */
   onUseExecutor?: (executorId: string) => void;
   /** Brain can't start: the "Brain host" sheet. */
@@ -247,6 +249,10 @@ export function TrayBody(props: TrayBodyProps) {
     if (request.kind === "grant" && request.permission) {
       props.onLeave?.();
       return openPermissions({ item: request.permission as PermissionItem });
+    }
+    if (request.askId) {
+      props.onLeave?.();
+      return props.onShowAsk(request.askId);
     }
     if (request.where === "brain") {
       props.onLeave?.();

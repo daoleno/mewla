@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/computers"
@@ -43,16 +44,17 @@ func (s *Server) OpenRequestCount() int {
 
 func (s *Server) countOpenRequests(now time.Time) int {
 	var current []brain.CurrentWork
+	var asked []asks.Ask
 	var host *classifier.Worker
 	if s.brain != nil {
 		if snapshot, err := s.liveSnapshot(); err == nil {
-			current = snapshot.CurrentWork
+			current, asked = snapshot.CurrentWork, snapshot.Asks
 		}
 		if hostID := s.brain.CurrentHostSessionID(); hostID != "" {
 			host = s.lookupWorker(hostID)
 		}
 	}
-	return openRequestsOf(current, host, s.currentVisibleWorkerSessions(), s.pendingApprovals, now)
+	return openRequestsOf(current, asked, host, s.currentVisibleWorkerSessions(), s.pendingApprovals, now)
 }
 
 // openRequestsOf is the needs-you count, the one rule the app's Needs you
@@ -67,8 +69,13 @@ func (s *Server) countOpenRequests(now time.Time) int {
 //     one: it is the prompt on its terminal), else one when it asks the owner
 //     (asksOwner: a prompt on its terminal, or needs_attention on a Session
 //     the owner started; a delegated Worker's own report is Brain's).
-func openRequestsOf(current []brain.CurrentWork, host *classifier.Worker, workers []*classifier.Worker, approvals func(workerID string) []ApprovalWire, now time.Time) int {
+func openRequestsOf(current []brain.CurrentWork, asked []asks.Ask, host *classifier.Worker, workers []*classifier.Worker, approvals func(workerID string) []ApprovalWire, now time.Time) int {
 	count := openWorkQuestions(current, now)
+	for _, ask := range asked {
+		if ask.State == asks.Open {
+			count++
+		}
+	}
 	if host != nil && host.State == classifier.StateBlocked && host.Prompt != nil {
 		count++
 	}

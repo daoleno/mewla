@@ -632,6 +632,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// A Worker whose agent announces its conversation is re-proved when it
 	// announces another, not every 30 seconds; one the Hub has no binding for
 	// keeps the timed recheck.
+	agentEvents.brainNote = brainService.AskNote
 	eventHub.OnBound(brainService.NoteConversationRebound)
 	brainService.SetConversationCoverage(func(workerID string) bool {
 		state, ok := eventHub.State(workerID)
@@ -683,8 +684,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 			if sessionID != brainService.CurrentHostSessionID() {
 				return nil
 			}
-			return brainTurnContext(authManager.StorageDir())
+			return brainTurnContext(authManager.StorageDir(), brainService.AskNote())
 		}
+		codexFollow.stated = func(sessionID string) bool { return sessionID == brainService.CurrentHostSessionID() }
 		w.ObserveSessions(codexFollow.Observe)
 	}
 	adapters.Register(opencodeadapter.Provider, opencodeadapter.Adapter{})
@@ -715,7 +717,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	w.SetHiddenLaunchAdapter(func(executorID, command string) (agentevents.Launch, error) {
 		switch providerOf(execs, executorID, command) {
 		case claudeadapter.Provider:
-			return agentevents.Launch{Command: claudeadapter.WithPromptHook(command, hostHook)}, nil
+			return agentevents.Launch{Command: claudeadapter.WithTurnHooks(command, hostHook)}, nil
 		case codexadapter.Provider:
 			if codexAdapter != nil {
 				return codexAdapter.HiddenLaunch(command)
@@ -1699,6 +1701,11 @@ func runDaemon(args []string, stderr io.Writer) error {
 			run: func(ctx context.Context) error {
 				if err := w.WaitForSnapshot(ctx); err != nil {
 					return err
+				}
+				// A Claude started by a Mewla of before is told and checked once it
+				// has started again.
+				if host := w.GetWorker(brainService.CurrentHostSessionID()); host != nil && hostLacksHook(host.Command) {
+					brainService.RelaunchHostWhenQuiet("this Claude started before Mewla could check what it asks")
 				}
 				brainService.RunHostSelfHeal(ctx)
 				return nil

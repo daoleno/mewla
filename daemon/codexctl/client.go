@@ -754,6 +754,10 @@ func (c *Client) StartTurn(ctx context.Context, threadID, clientMessageID, text 
 		"threadId": threadID,
 		"input":    []map[string]any{{"type": "text", "text": text}},
 	}
+	if text == "" {
+		// Notes alone: the thread gets no message.
+		params["input"] = []map[string]any{}
+	}
 	if clientMessageID != "" {
 		params["clientUserMessageId"] = clientMessageID
 	}

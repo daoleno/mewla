@@ -113,19 +113,21 @@ func (a Adapter) withInlineHooks(command string) (string, bool) {
 	return mergeInlineSettings(command, settings[0], file)
 }
 
-// WithPromptHook gives a launch one hook alone, run with every prompt: what it
-// prints (PromptContext) Claude reads with that prompt. It is for Brain's host,
+// WithTurnHooks gives a launch one hook alone, run with every prompt, where what
+// it prints (PromptContext) Claude reads with that prompt, and at the end of
+// every turn, where it may send the turn back (SendTurnBack). It is for Brain's host,
 // which is followed from its transcript and carries none of the other hooks. Of
 // several --settings Claude reads the last, so that one gets it (a routed host
 // has two). A launch whose settings are a file, bring hooks of their own or
 // turn hooks off is left as it is.
-func WithPromptHook(command string, hook Hook) string {
+func WithTurnHooks(command string, hook Hook) string {
 	entry := map[string]any{"type": "command", "command": hook.Command, "timeout": 10}
 	if hook.Args != nil {
 		entry["args"] = hook.Args
 	}
 	file, err := json.Marshal(map[string]any{"hooks": map[string]any{
 		"UserPromptSubmit": []any{map[string]any{"hooks": []any{entry}}},
+		"Stop":             []any{map[string]any{"hooks": []any{entry}}},
 	}})
 	if err != nil || hook.Command == "" {
 		return command

@@ -10,6 +10,7 @@ import { agentKindFromProvider, typeLabel, workerWhere, type WorkerWhere } from 
 import type { AgentKind, TerminalFlavor } from "../sessions/workerPresentation";
 import type { Worker, WorkerApproval, WorkerPrompt } from "../sessions/workers";
 import type { WorkWorkerSession } from "../work/types";
+import type { BrainAsk } from "../timeline/asks";
 import { promptRequestKey } from "../timeline/types";
 import { liveWorkerIds } from "../work/workers";
 import { brainWorkSurface, foldMergedSlips, type BrainWorkSlip } from "../work/surface";
@@ -32,7 +33,7 @@ export type OneTap =
 export interface TrayRequest {
   /** Stable while the request is open: the thread card and the tray row share it. */
   key: string;
-  kind: "choice" | "prompt" | "approval" | "attention" | "work" | "alert" | "trigger" | "grant";
+  kind: "choice" | "prompt" | "approval" | "attention" | "work" | "ask" | "alert" | "trigger" | "grant";
   where: RequestWhere;
   /** The question, or what is asked ("Run git push?"). */
   title: string;
@@ -46,6 +47,8 @@ export interface TrayRequest {
   /** The Session that asks (the Brain host for Brain's own prompts). */
   workerId?: string;
   workId?: string;
+  /** What Brain asked in a reply (core/timeline/asks.ts): its row goes to that message. */
+  askId?: string;
   itemId?: string;
   /** A Trigger whose watching stopped or whose firing nobody handled (core/triggers). */
   triggerId?: string;
@@ -191,6 +194,8 @@ export interface TrayInput {
   /** The question Brain asked in its chat that is still pending (AskUserQuestion). */
   brainChoice?: { callId: string; question: string } | null;
   currentWork?: readonly BrainCurrentWork[];
+  /** What Brain asked in its replies (`brain_snapshot.asks`). */
+  asks?: readonly BrainAsk[];
   openWork?: readonly BrainOpenWork[];
   today: readonly TrayTodayInput[];
   /** Calendar alerts nobody answered (core/calendar/alerts `openAlerts`). */
@@ -274,7 +279,7 @@ function titleOf(worker: Worker): string {
  * A request of a Session that works for Brain's delegated Work shows in Brain's thread too, so its
  * row leads there; one of a Session the person started is only in that Session.
  */
-export function requestsOf(input: Pick<TrayInput, "workers" | "brainHost" | "brainChoice" | "currentWork" | "alerts" | "triggers" | "grants" | "answered" | "now">): TrayRequest[] {
+export function requestsOf(input: Pick<TrayInput, "workers" | "brainHost" | "brainChoice" | "currentWork" | "asks" | "alerts" | "triggers" | "grants" | "answered" | "now">): TrayRequest[] {
   const out: TrayRequest[] = [];
   if (input.brainChoice) {
     out.push({ key: `brain-choice:${input.brainChoice.callId}`, kind: "choice", where: "brain", title: input.brainChoice.question || "Brain asks", ask: input.brainChoice.question || "Brain asks", source: "Brain", workerId: input.brainHost?.id });
@@ -302,6 +307,11 @@ export function requestsOf(input: Pick<TrayInput, "workers" | "brainHost" | "bra
     // Only Brain's question puts a Work here (owner 2026-11-19): never a row with nothing to answer.
     if (slip.group !== "needs" || !slip.question) continue;
     out.push({ key: `work:${slip.workId}`, kind: "work", where: "work", title: slip.question, ask: slip.ask ?? slip.question, source: slip.title, workId: slip.workId, project: slip.shownProject });
+  }
+  for (const ask of input.asks ?? []) {
+    if (ask.state !== "open") continue;
+    const work = ask.work_id ? input.currentWork?.find((item) => item.work_id === ask.work_id) : undefined;
+    out.push({ key: `ask:${ask.id}`, kind: "ask", where: "brain", title: ask.question, ask: ask.question, source: work?.title || "Brain", askId: ask.id, project: work?.shown?.project });
   }
   for (const alert of input.alerts) out.push({ key: `alert:${alert.id}`, kind: "alert", where: "alert", title: alert.title, source: "Calendar", itemId: alert.id });
   for (const trigger of input.triggers ?? []) out.push({ key: `trigger:${trigger.id}:${trigger.ask}`, kind: "trigger", where: "trigger", title: trigger.title, ask: trigger.ask, source: trigger.title, triggerId: trigger.id, opens: true });

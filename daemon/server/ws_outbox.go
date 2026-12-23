@@ -125,6 +125,7 @@ type clientOutbox struct {
 	frameDeflate bool
 	tailless     bool        // taillessSubprotocol: Session feed messages without last_output_lines
 	cardsAsText  atomic.Bool // no cardsSubprotocol: an agent's UI cards go as their titles (withoutCardCode)
+	asksAsText   atomic.Bool // no asksSubprotocol: what Brain asks goes as text
 	wire         int64
 	deflater     *flate.Writer
 	deflated     bytes.Buffer
@@ -240,8 +241,8 @@ func newClientOutbox(conn *websocket.Conn) *clientOutbox {
 // until the writer makes room or the connection closes.
 func (o *clientOutbox) enqueue(messageType int, data []byte, waitForRoom bool) error {
 	// Rewritten before the lock: a thread snapshot with cards is decoded and encoded again.
-	if o.cardsAsText.Load() {
-		data = withoutCardCode(messageType, data)
+	if cards, questions := o.cardsAsText.Load(), o.asksAsText.Load(); cards || questions {
+		data = withoutCardCode(messageType, data, cards, questions)
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()

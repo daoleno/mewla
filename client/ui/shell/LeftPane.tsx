@@ -7,7 +7,7 @@ import { stepPaneWidth } from "../../core/web/places";
 import { currentDiagnosis, offlineSince } from "../computer/computers";
 import { HomeCat } from "../home/Cat";
 import { ComputerName } from "../computer/Switcher";
-import { openBrainHost, showRequestCard } from "../home/Home";
+import { openBrainHost, showAsk, showRequestCard } from "../home/Home";
 import { Icon } from "../kit/Icon";
 import { newSessionOpen } from "../screens/NewSession";
 import { brain, brainThread, current } from "../session";
@@ -206,6 +206,7 @@ export function LeftPane() {
       <View class="flex-1">
         <TrayBody pane open={REPLACE} selected={selected}
           onShowCard={showRequestCard}
+          onShowAsk={showAsk}
           onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })}
           onNewSession={() => newSessionOpen.set(true)}
           onUseExecutor={(id) => {

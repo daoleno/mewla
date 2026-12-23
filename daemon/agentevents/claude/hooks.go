@@ -162,6 +162,27 @@ func PromptContext(text string) string {
 	return string(raw)
 }
 
+// TurnEnd is what a Stop hook knows of the turn that ends.
+type TurnEnd struct {
+	HookEvent   string `json:"hook_event_name"`
+	AgentID     string `json:"agent_id"`
+	LastMessage string `json:"last_assistant_message"`
+	// SentBack: a Stop hook already sent this turn back.
+	SentBack bool `json:"stop_hook_active"`
+}
+
+// ParseTurnEnd reads a Stop hook's payload; ok is false for any other.
+func ParseTurnEnd(raw []byte) (end TurnEnd, ok bool) {
+	return end, json.Unmarshal(raw, &end) == nil && end.HookEvent == "Stop"
+}
+
+// SendTurnBack is the Stop hook output that lets the turn go on: Claude reads
+// reason and writes again after the reply it already gave.
+func SendTurnBack(reason string) string {
+	raw, _ := json.Marshal(map[string]any{"decision": "block", "reason": reason})
+	return string(raw)
+}
+
 // DenyPrompt is the PermissionRequest hook output that refuses a prompt nobody
 // is there to answer, so a delegated Worker is told why and moves on instead
 // of waiting at a terminal prompt.

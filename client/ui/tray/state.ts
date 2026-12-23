@@ -1,5 +1,6 @@
 import { elapsedNow } from "../kit/elapsedClock";
 import { computed, signal, Storage, untracked } from "nsh";
+import { asksOfSnapshot } from "../../core/timeline/asks";
 import { answeredKeys, parseAnsweredRequest, sealedOfAnswered, type AnsweredRequest } from "../../core/timeline/answered";
 import { brainAgentInstalls, brainSurface } from "../../core/brain";
 import { openAlerts } from "../../core/calendar/alerts";
@@ -160,6 +161,7 @@ export const tray = computed(() => {
     brainChoice: brainAsk(),
     answered: answered(),
     currentWork: snapshot?.current_work as BrainCurrentWork[] | undefined,
+    asks: asksOfSnapshot(snapshot),
     openWork: snapshot?.open_work as BrainOpenWork[] | undefined,
     today: today(),
     alerts: openAlerts(calendarItems(), clock().now).map((item) => ({ id: item.id, title: item.title })),

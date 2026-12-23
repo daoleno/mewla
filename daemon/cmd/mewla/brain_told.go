@@ -1,45 +1,133 @@
 package main
 
 import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"maps"
+	"os"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/agentevents/claude"
+	"github.com/daoleno/mewla/daemon/asks"
+	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/comics"
+	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/work"
 )
 
-// Brain is told of comics with every message while the Labs switch is on, so
-// the switch counts from the next one, and of nothing while it is off: a
-// Claude host asks with a hook (WithPromptHook), a Codex host gets it beside
-// the message (codexEvents.send). Another agent as Brain is not told.
+// Brain is told a few things beside every message, on Mewla's word and not as
+// the person's: how it asks and what is still open (package asks), and comics
+// while the Labs switch is on. A Claude host asks with a hook (WithTurnHooks),
+// a Codex host gets it beside the message (codexEvents.send). Another agent as
+// Brain is not told.
+//
+// At the end of a turn the same two ways check that the reply says what Brain
+// needs from the person (asks.Stated: the statement is there, the prose is not
+// read). One without it goes back once.
 
 // brainPromptSource is `mewla agent-event brain`: what Brain's Claude runs with
-// every message. It reads the switch itself, so it answers at once and while
-// the daemon restarts too, and it never fails the message.
+// every message and at the end of every turn. It answers while the daemon
+// restarts too, and it never fails the message.
 const brainPromptSource = "brain"
 
-// brainPromptContext is what that prints.
-func brainPromptContext(stateDir string) string {
-	if !comics.Enabled(stateDir) {
+// brainNoteTimeout is how long a message waits for the daemon's own note
+// before the asks' file is read instead.
+const brainNoteTimeout = 2 * time.Second
+
+// runBrainHook reads one hook payload and prints what Claude is told.
+func runBrainHook(stateDir string, in io.Reader, out io.Writer) {
+	payload, _ := io.ReadAll(io.LimitReader(in, 4<<20))
+	end, ended := claude.ParseTurnEnd(payload)
+	if !ended {
+		_, _ = io.WriteString(out, brainPromptContext(stateDir, askBrainNote(stateDir)))
+		return
+	}
+	switch {
+	case end.AgentID != "" || asks.Stated(end.LastMessage):
+	case end.SentBack:
+		// It went back once and still does not say: it stands as it is.
+		_, _ = brainAgentEvent(stateDir, []byte(`{"unstated":true}`))
+	default:
+		_, _ = io.WriteString(out, claude.SendTurnBack(asks.SendBack))
+	}
+}
+
+// brainPromptContext is what a message's hook prints.
+func brainPromptContext(stateDir, askNote string) string {
+	notes := brainTurnContext(stateDir, askNote)
+	var said []string
+	for _, name := range slices.Sorted(maps.Keys(notes)) {
+		said = append(said, notes[name])
+	}
+	if len(said) == 0 {
 		return ""
 	}
-	return claude.PromptContext(comics.BrainLine)
+	return claude.PromptContext(strings.Join(said, "\n"))
 }
 
 // brainTurnContext is the same for Codex: the whole set of notes that go with
 // a message, by name, so an empty one takes back the note of the message before.
-func brainTurnContext(stateDir string) map[string]string {
+func brainTurnContext(stateDir, askNote string) map[string]string {
 	notes := map[string]string{}
+	if askNote != "" {
+		notes["mewla.asks"] = askNote
+	}
 	if comics.Enabled(stateDir) {
 		notes["mewla.comics"] = comics.BrainLine
 	}
 	return notes
 }
 
+// askBrainNote is the daemon's note about asks, else what the asks' file says.
+func askBrainNote(stateDir string) string {
+	if resp, err := brainAgentEvent(stateDir, []byte(`{}`)); err == nil && resp.OK {
+		return resp.HookOutput
+	}
+	root, err := brain.DefaultRoot()
+	if err != nil {
+		return ""
+	}
+	return asks.NoteFromFile(brain.AsksPath(root), time.Now().UTC())
+}
+
+func brainAgentEvent(stateDir string, payload json.RawMessage) (control.Response, error) {
+	socketPath, err := control.DefaultSocketPath(stateDir)
+	if err != nil {
+		return control.Response{}, err
+	}
+	return control.CallWithTimeout(socketPath, control.Request{
+		Type:       "agent_event",
+		AgentEvent: &control.AgentEventRequest{Source: brainPromptSource, WorkerID: strings.TrimSpace(os.Getenv("MEWLA_WORKER_ID")), Payload: payload},
+	}, brainNoteTimeout)
+}
+
+// handleBrain answers Brain's hook: its note, or that a reply did not say what
+// it needs a second time.
+func (s *agentEventService) handleBrain(req control.AgentEventRequest) control.Response {
+	var said struct {
+		Unstated bool `json:"unstated"`
+	}
+	if json.Unmarshal(req.Payload, &said) == nil && said.Unstated {
+		logUnstatedReply(work.WorkerProviderClaude)
+		return control.Response{OK: true}
+	}
+	if s.brainNote == nil {
+		return control.ErrorResponse("brain_unavailable", "Brain is not configured")
+	}
+	return control.Response{OK: true, HookOutput: s.brainNote()}
+}
+
+func logUnstatedReply(provider string) {
+	eventsLogger.Warn("a reply of Brain went back once and still does not say what it needs from the person", slog.String("provider", provider))
+}
+
 // hostLacksHook says whether a running host is a Claude started before it was
-// given the hook, by a Mewla of before: it hears of comics once it has started
-// again. Only a hook of Mewla's or one in the person's own launch names the
-// event, and the latter keeps ours out.
+// given the hooks, by a Mewla of before: it is told and checked once it has
+// started again. Only Mewla's own hooks run this source, and a launch that
+// brings hooks of its own keeps ours out.
 func hostLacksHook(command string) bool {
-	return work.InferWorkerProvider(command) == work.WorkerProviderClaude && !strings.Contains(command, "UserPromptSubmit")
+	return work.InferWorkerProvider(command) == work.WorkerProviderClaude && !strings.Contains(command, `"Stop"`)
 }

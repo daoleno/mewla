@@ -47,6 +47,9 @@ type codexEvents struct {
 	// notes are what the agent is told beside a message to it (StartTurn), nil
 	// for a Session that is told nothing. Set before the first Session.
 	notes func(sessionID string) map[string]string
+	// stated says whether a Session's replies must say what they need from the
+	// person (Brain's host; codexStatement). Set before the first Session.
+	stated func(sessionID string) bool
 	// gatewayServes says whether Mewla's machine gateway answers a model, for
 	// a Session whose Codex sends its turns there.
 	gatewayServes func(model string) bool
@@ -201,6 +204,7 @@ type codexSession struct {
 	// firstTurn is the model and effort set on the thread before its first
 	// turn (Codex's status has no thread to report them from until then).
 	firstTurn *codexFirstTurn
+	statement codexStatement
 }
 
 type codexFirstTurn struct{ thread, model, effort string }
@@ -311,6 +315,7 @@ func (s *codexSession) run(ctx context.Context) {
 			}
 			s.publish(s.mapper.Notification(notification.Method, notification.Params, s.owner.now().UTC())...)
 			replies.Notification(notification.Method, notification.Params, s.mapper.Thread())
+			s.checkStatement(ctx, client, notification.Method, notification.Params, s.mapper.Thread())
 			if thread := s.mapper.Thread(); thread != "" {
 				s.setThread(thread)
 				if s.mapper.Active() {

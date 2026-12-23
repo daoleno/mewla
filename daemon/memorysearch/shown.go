@@ -3,6 +3,8 @@ package memorysearch
 import (
 	"regexp"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/asks"
 )
 
 // Shown is the text of an indexed message as the app draws it, which Find
@@ -17,7 +19,7 @@ func Shown(who, body string) string {
 	if who != WhoBrain && who != WhoWork {
 		return body
 	}
-	return markdownShown(body)
+	return markdownShown(asks.Readable(body))
 }
 
 var (

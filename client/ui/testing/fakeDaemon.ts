@@ -384,6 +384,16 @@ export class FakeDaemon {
         reply("brain_work_action", { work_id: frame.id, status: work.status, admission: "accepted" });
         return this.broadcast({ type: "brain_snapshot", brain: this.state.brain ?? {} });
       }
+      case "brain_ask_action": {
+        const asks = ((this.state.brain ?? {}) as { asks?: Record<string, unknown>[] }).asks;
+        const ask = asks?.find((item) => item.id === frame.id);
+        if (!ask) return reply("error", { code: "brain_ask_action_failed", message: "Brain no longer asks this." });
+        if (ask.refuse) return reply("error", { code: "brain_ask_action_failed", message: ask.refuse });
+        if (ask.state !== "open") return reply("error", { code: "brain_ask_action_failed", message: `Already settled: ${ask.answer}` });
+        Object.assign(ask, frame.action === "dismiss" ? { state: "dismissed" } : { state: "answered", answer: frame.text });
+        reply("brain_ask_action", { ask, admission: "accepted" });
+        return this.broadcast({ type: "brain_snapshot", brain: this.state.brain ?? {} });
+      }
       case "list_work_items":
         return reply("work_items_snapshot", { work_items: this.state.work_items ?? [] });
       case "write_work_item": {

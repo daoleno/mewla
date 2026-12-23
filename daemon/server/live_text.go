@@ -7,6 +7,7 @@ import (
 	"time"
 
 	codexadapter "github.com/daoleno/mewla/daemon/agentevents/codex"
+	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/livetext"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -41,7 +42,18 @@ func (s *Server) brainLiveRows(provider []work.CodexConversationEvent) []work.Co
 	if hostID == "" {
 		return nil
 	}
-	return s.sessionLiveRows(hostID, provider)
+	rows := s.sessionLiveRows(hostID, provider)
+	shown := rows[:0]
+	for _, row := range rows {
+		// Its closing word on what it needs from the person is not text (package asks).
+		if row.Kind == "assistant_message" {
+			if row.Body = asks.Shown(row.Body, true); strings.TrimSpace(row.Body) == "" {
+				continue
+			}
+		}
+		shown = append(shown, row)
+	}
+	return shown
 }
 
 // sessionLiveRows are the Session's reply text blocks still being written, as

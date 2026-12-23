@@ -54,7 +54,7 @@ func (s *Store) workInputsShown(ids map[string]bool) map[string]workInputShown {
 	}
 	out := map[string]workInputShown{}
 	for _, admission := range database.BrainInputAdmissions {
-		if !ids[admission.RequestID] || strings.TrimSpace(admission.WorkID) == "" {
+		if !ids[admission.RequestID] || strings.TrimSpace(admission.WorkID) == "" && admission.AskID == "" {
 			continue
 		}
 		shown := workInputShown{workID: admission.WorkID, text: admission.PersonText}

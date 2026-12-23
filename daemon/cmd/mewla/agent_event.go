@@ -46,6 +46,9 @@ type agentEventService struct {
 	// decides whether each prompt a Worker is sent says cards exist.
 	stateDir string
 
+	// brainNote is what Brain is told of asks beside a message (brain_told.go).
+	brainNote func() string
+
 	// gate connects the permission path to Brain; see permission_gate.go.
 	gate permissionGate
 	// stop is closed when the daemon starts shutting down, so a question
@@ -96,6 +99,8 @@ func (s *agentEventService) Handle(ctx context.Context, req control.AgentEventRe
 	switch req.Source {
 	case claude.Provider:
 		return s.handleClaude(ctx, req)
+	case brainPromptSource:
+		return s.handleBrain(req)
 	}
 	return control.ErrorResponse("unknown_agent_source", fmt.Sprintf("no adapter for %q", req.Source))
 }
@@ -303,7 +308,7 @@ func runAgentEvent(args []string, stderr io.Writer) error {
 		return nil
 	}
 	if fs.Arg(0) == brainPromptSource {
-		fmt.Fprint(os.Stdout, brainPromptContext(cfg.stateDir))
+		runBrainHook(cfg.stateDir, os.Stdin, os.Stdout)
 		return nil
 	}
 	payload, err := io.ReadAll(io.LimitReader(os.Stdin, 1<<20))

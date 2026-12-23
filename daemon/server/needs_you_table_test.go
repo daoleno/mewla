@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/classifier"
 )
@@ -20,6 +21,7 @@ type needsYouTable struct {
 		Sessions    []json.RawMessage   `json:"sessions"`
 		BrainHost   json.RawMessage     `json:"brain_host"`
 		CurrentWork []brain.CurrentWork `json:"current_work"`
+		Asks        []asks.Ask          `json:"asks"`
 		NeedsYou    int                 `json:"needs_you"`
 	} `json:"cases"`
 }
@@ -61,7 +63,7 @@ func TestOpenRequestsFollowTheNeedsYouTable(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			got := openRequestsOf(c.CurrentWork, host, workers, func(id string) []ApprovalWire { return approvals[id] }, table.Now)
+			got := openRequestsOf(c.CurrentWork, c.Asks, host, workers, func(id string) []ApprovalWire { return approvals[id] }, table.Now)
 			if got != c.NeedsYou {
 				t.Fatalf("open requests = %d, the table says %d", got, c.NeedsYou)
 			}
