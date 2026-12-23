@@ -38,6 +38,7 @@ import { readingPlace, readingPlaceIndex, readingPlaceOf, rememberReadingPlace }
 import { rowSteps } from "../../core/timeline/rowFeed";
 import { keyedSplice, scrollTraceOn, traceScroll } from "../../core/timeline/scrollTrace";
 import { Icon, type IconName } from "../icons/Icon";
+import { ICON_ASSETS } from "../icons/assets";
 import { sentFileKind } from "../../core/files/sentFile";
 import { ChatImage } from "./ChatImage";
 import { PictureViewer } from "./PictureViewer";
@@ -187,13 +188,25 @@ function BubbleFade() {
   );
 }
 
+/** Apple's drawing of each icon a selection menu's item carries: beside the system's own in an iPhone's menu. */
+const MENU_SYMBOLS = { copy: "doc.on.doc", paw: "pawprint" } as const;
+
+/**
+ * An item's icon in a phone's selection menu, the app's own for that action (`paw` is Comics' in Labs). OPPO, Xiaomi and
+ * Samsung draw one on every line behind the arrow and left ours empty (owner 12-23). NSH 0.10 does not pass `icon` on to
+ * Android's menu (longbridge/nsh#7428 does); an iPhone takes `symbol`. The desktops' menus stay words alone.
+ */
+export function menuIcon(name: keyof typeof MENU_SYMBOLS, os: string = platform.os): Pick<Extract<MenuItem, { label?: string }>, "icon" | "symbol"> {
+  return os === "ios" ? { symbol: MENU_SYMBOLS[name] } : os === "android" ? { icon: ICON_ASSETS[name] } : {};
+}
+
 /**
  * The app's item of a message's selection menu, after the system's Copy, Select all and Share: the whole message
  * on the clipboard as the Markdown it was written in (core/timeline/messageCopy), however little of it is selected or
  * shown. The system's Copy of a selection leaves a list's numbers out: they are drawn beside the text, not in it.
  */
 function copyMessage(body: () => string): MenuItem[] {
-  return [{ label: "Copy message", onSelect: () => void writeClipboard(messageCopyText(untracked(body))).catch(() => {}) }];
+  return [{ label: "Copy message", ...menuIcon("copy"), onSelect: () => void writeClipboard(messageCopyText(untracked(body))).catch(() => {}) }];
 }
 
 /** A picture that is a file on the computer, which is what a comic can be made of. */
@@ -209,7 +222,7 @@ export const comicLabel = (os: string = platform.os) => (os === "ios" ? "Comic" 
 export function messageMenu(body: () => string, handlers: MessageHandlers, picture?: () => string | undefined): MenuItem[] {
   const make = handlers.onComic;
   return [
-    ...(make ? [{ label: comicLabel(), onSelect: () => make({ text: untracked(body), picture: comicPicture(untracked(() => picture?.())) }) }] : []),
+    ...(make ? [{ label: comicLabel(), ...menuIcon("paw"), onSelect: () => make({ text: untracked(body), picture: comicPicture(untracked(() => picture?.())) }) }] : []),
     ...copyMessage(body),
   ];
 }
