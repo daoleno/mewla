@@ -32,7 +32,8 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(state: Bundle?) {
     super.onCreate(state)
     nsh = NshView(this)
-    val launch = OtaLaunch(this, nsh)
+    val params = mapOf("deviceName" to deviceName(), "googleLoopback" to true)
+    val launch = OtaLaunch(this, nsh, params)
     nsh.setErrorListener { Log.e(TAG, it); CrashLog.js(this, it); launch.onAppError() }
     CrashLog.register(this, nsh)
     watchdog = JsWatchdog(this, nsh)
@@ -61,7 +62,7 @@ class MainActivity : ComponentActivity() {
     com.daoleno.mewla.files.FilesHost(this, nsh)
     shareIn = com.daoleno.mewla.share.ShareIn(this, nsh)
     channelHosts = ChannelHosts(this, nsh)
-    nsh.setParams(mapOf("deviceName" to deviceName(), "googleLoopback" to true))
+    nsh.setParams(params)
     setContentView(nsh)
     // The Dev app runs from its `nsh dev` server when it answers (src/debug/DevBoot.kt); a release build has none.
     // Otherwise NSH's launcher runs a newer OTA package of the app's code when one verifies (release builds carry

@@ -1,18 +1,19 @@
 name: OTA release
 
 # OTA updates (docs/ci-release.md#ota-updates): a published stable release's client/ui as a signed NSH package, which
-# the Android apps built from the same native code (scripts/lib/ota.py's native key) download and run from their next
-# start, without a new APK. Dispatched by release-artifacts.yml once the release is public (job `ota`); a dispatch by
-# hand at a published stable tag sends it again (the same package, clobbered in place).
+# the Android and iPhone apps built from the same native code (scripts/lib/ota.py's native key) download and run from
+# their next start, without a new app. One package serves both; each platform has its own native key, so its own feed.
+# Dispatched by release-artifacts.yml once the release is public (job `ota`); a dispatch by hand at a published stable
+# tag sends it again (the same package, clobbered in place).
 #
 # validate: the tag is a published stable release on main. ota-package holds the OTA keys and no write token: it
-# builds, signs and verifies the package and the feed's manifest. ota-publish holds the write token and no key: it
-# uploads them to the feed and reads them back as the apps do.
+# builds, signs and verifies the package and each feed's manifest. ota-publish holds the write token and no key: it
+# uploads them to each feed and reads them back as the apps do.
 #
 # Secrets (repository secrets only; their public halves are client/ota/keys.json):
 #   MEWLA_OTA_RELEASE_KEY   the release key that signs packages (`nsh keygen`)
 #   MEWLA_OTA_RELEASE_CERT  its certificate from the root (ota-certify.yml), for com.daoleno.mewla
-#   MEWLA_OTA_UPDATE_KEY    the key that signs the feed's latest.json
+#   MEWLA_OTA_UPDATE_KEY    the key that signs each feed's latest.json
 # The root key (MEWLA_OTA_ROOT_KEY) is used only by ota-certify.yml.
 
 on:
@@ -71,7 +72,8 @@ jobs:
     permissions:
       contents: read
     outputs:
-      feed: ${{ steps.build.outputs.feed }}
+      android: ${{ steps.build.outputs.android }}
+      ios: ${{ steps.build.outputs.ios }}
       package: ${{ steps.build.outputs.package }}
     steps:
       - name: Checkout exact tag
@@ -81,7 +83,7 @@ jobs:
       # The pinned NSH: the runtime the apps carry, so the package's minRuntime is theirs.
       - name: Install NSH
         run: client/scripts/fetch-nsh.sh
-      - name: Build, sign and verify the package and the feed's manifest
+      - name: Build, sign and verify the package and the feeds' manifests
         id: build
         env:
           GH_TOKEN: ${{ github.token }}
@@ -100,13 +102,12 @@ jobs:
           printf '%s\n' "$RELEASE_CERT" > "$keys/release.cert"
           printf '%s\n' "$UPDATE_KEY" > "$keys/update.secret"
           BUILD="$(python3 scripts/lib/release_identity.py --version "$VERSION" version_code)"
-          FEED="$(python3 scripts/lib/ota.py feed android)"
           ID="$(python3 -I -c 'import json; print(json.load(open("client/ui/nsh.json"))["id"])')"
-          # The release's own APK reads this feed: the key its Gradle build baked in is the one this job computes.
+          # The release's own APK reads the feed this job publishes: the key its Gradle build baked in is the one computed
+          # here. The IPA is checked the same way where it is built (scripts/verify-ios-artifact.sh, ios-release.yml).
           gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "mewla-android-arm64-v$VERSION.apk" --dir "$RUNNER_TEMP/apk"
-          baked="$(unzip -p "$RUNNER_TEMP/apk/mewla-android-arm64-v$VERSION.apk" assets/nsh/assets/nsh-updater.json | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["url"])')"
-          [[ "$baked" == "https://github.com/$GITHUB_REPOSITORY/releases/download/$FEED/latest.json" ]] || {
-            echo "error: the release APK reads $baked, this job would publish $FEED" >&2; exit 1; }
+          unzip -p "$RUNNER_TEMP/apk/mewla-android-arm64-v$VERSION.apk" assets/nsh/assets/nsh-updater.json > "$RUNNER_TEMP/apk/nsh-updater.json"
+          python3 scripts/lib/ota.py check android "$RUNNER_TEMP/apk/nsh-updater.json"
           PACKAGE="$ID-$BUILD.nshpkg"
           mkdir -p dist/ota
           "$HOME/.nsh/bin/nsh" publish --key "$keys/release.secret" --cert "$keys/release.cert" \
@@ -114,34 +115,55 @@ jobs:
           # As the apps will: the roots they pin (client/ota/keys.json).
           python3 -I -c 'import json; [print(r) for r in json.load(open("client/ota/keys.json"))["roots"]]' |
             while read -r root; do printf '%s\n' "$root" > "$RUNNER_TEMP/root.pub"; "$HOME/.nsh/bin/nsh" verify "dist/ota/$PACKAGE" --root "$RUNNER_TEMP/root.pub"; done
-          python3 scripts/lib/ota.py entry android --version "$VERSION" --out "$RUNNER_TEMP/entry"
-          "$HOME/.nsh/bin/nsh" update-manifest --entry "$RUNNER_TEMP/entry" --package "dist/ota/$PACKAGE" \
-            --key "$keys/update.secret" --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/$FEED" --out dist/ota
-          cat dist/ota/latest.json
-          test "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["package"]["build"])' dist/ota/latest.json)" = "$BUILD"
-          (cd dist/ota && sha256sum "$PACKAGE" latest.json latest.json.sig)
-          echo "feed=$FEED" >> "$GITHUB_OUTPUT"
+          for platform in android ios; do
+            FEED="$(python3 scripts/lib/ota.py feed "$platform")"
+            mkdir -p "dist/feeds/$platform"
+            cp "dist/ota/$PACKAGE" "dist/feeds/$platform/"
+            python3 scripts/lib/ota.py entry "$platform" --version "$VERSION" --out "$RUNNER_TEMP/entry-$platform"
+            "$HOME/.nsh/bin/nsh" update-manifest --entry "$RUNNER_TEMP/entry-$platform" --package "dist/feeds/$platform/$PACKAGE" \
+              --key "$keys/update.secret" --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/$FEED" --out "dist/feeds/$platform"
+            cat "dist/feeds/$platform/latest.json"
+            test "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["package"]["build"])' "dist/feeds/$platform/latest.json")" = "$BUILD"
+            (cd "dist/feeds/$platform" && sha256sum "$PACKAGE" latest.json latest.json.sig)
+            echo "$platform=$FEED" >> "$GITHUB_OUTPUT"
+          done
           echo "package=$PACKAGE" >> "$GITHUB_OUTPUT"
-      - name: Upload the signed package and manifest
+      - name: Upload the signed package and manifests
         uses: actions/upload-artifact@v4
         with:
           name: mewla-ota-${{ needs.validate.outputs.tag }}
-          path: dist/ota
+          path: dist/feeds
+          if-no-files-found: error
+      # For `nsh symbolicate`: kept here, not on a feed.
+      - name: Upload the source map
+        uses: actions/upload-artifact@v4
+        with:
+          name: mewla-ota-${{ needs.validate.outputs.tag }}-symbols
+          path: |
+            dist/ota/*
+            !dist/ota/*.nshpkg
           if-no-files-found: error
 
-  # The feed: a rolling prerelease per native key (ota-android-<key>), never Latest, so the release workflows' asset
+  # The feed: a rolling prerelease per native key (ota-<platform>-<key>), never Latest, so the release workflows' asset
   # sets, daemon self-update and the release watch never see it. The package
   # first, then the manifest and its signature, so no app finds a manifest whose package is not there yet; then read
   # back from GitHub as the apps read it.
   ota-publish:
-    name: Publish the OTA feed
+    name: Publish the ${{ matrix.name }} OTA feed
     needs: [validate, ota-package]
+    strategy:
+      # One feed's failure leaves the other's update alone.
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: android, name: Android }
+          - { platform: ios, name: iPhone }
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - name: Download the signed package and manifest
+      - name: Download the signed package and manifests
         uses: actions/download-artifact@v4
         with:
           name: mewla-ota-${{ needs.validate.outputs.tag }}
@@ -150,26 +172,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          FEED: ${{ needs.ota-package.outputs.feed }}
+          PLATFORM: ${{ matrix.platform }}
+          NAME: ${{ matrix.name }}
+          FEED: ${{ needs.ota-package.outputs[matrix.platform] }}
           PACKAGE: ${{ needs.ota-package.outputs.package }}
           SHA: ${{ needs.validate.outputs.sha }}
           TAG: ${{ needs.validate.outputs.tag }}
         run: |
           set -euo pipefail
-          [[ "$FEED" =~ ^ota-android-[0-9a-f]{12}$ ]]
+          [[ "$FEED" =~ ^ota-$PLATFORM-[0-9a-f]{12}$ ]]
           [[ "$PACKAGE" =~ ^[A-Za-z0-9.]+-[0-9]+\.nshpkg$ ]]
-          test -s "ota/$PACKAGE" && test -s ota/latest.json && test -s ota/latest.json.sig
+          cd "ota/$PLATFORM"
+          test -s "$PACKAGE" && test -s latest.json && test -s latest.json.sig
           gh release view "$FEED" >/dev/null 2>&1 || gh release create "$FEED" \
             --target "$SHA" --prerelease --latest=false \
-            --title "OTA feed: Android, native ${FEED##*-}" \
-            --notes "The signed OTA packages of Mewla's client/ui for the Android apps built from native code ${FEED##*-} (docs/ci-release.md#ota-updates). Rewritten by each release; not a product release."
-          # The source map stays in the run's artifact (for `nsh symbolicate`), not on the feed.
-          gh release upload "$FEED" "ota/$PACKAGE" --clobber
-          gh release upload "$FEED" ota/latest.json ota/latest.json.sig --clobber
+            --title "OTA feed: $NAME, native ${FEED##*-}" \
+            --notes "The signed OTA packages of Mewla's client/ui for the $NAME apps built from native code ${FEED##*-} (docs/ci-release.md#ota-updates). Rewritten by each release; not a product release."
+          gh release upload "$FEED" "$PACKAGE" --clobber
+          gh release upload "$FEED" latest.json latest.json.sig --clobber
           base="https://github.com/$GH_REPO/releases/download/$FEED"
           for f in latest.json latest.json.sig "$PACKAGE"; do
-            for i in 1 2 3 4 5 6; do curl -fsSL "$base/$f" -o "live-$f" && cmp -s "live-$f" "ota/$f" && break; sleep 10; done
-            cmp "live-$f" "ota/$f"
+            for i in 1 2 3 4 5 6; do curl -fsSL "$base/$f" -o "live-$f" && cmp -s "live-$f" "$f" && break; sleep 10; done
+            cmp "live-$f" "$f"
           done
           echo "$TAG's package is live: $base/latest.json"
           # Keep this package and the one before it (an app mid-download finishes); older ones go.

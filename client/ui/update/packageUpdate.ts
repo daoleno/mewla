@@ -1,13 +1,12 @@
-import { effect, lifecycle, platform } from "nsh";
+import { effect, host, lifecycle, platform, Storage } from "nsh";
 import { checkForPackage, downloadPackage, runningPackage, shellInfo } from "nsh/updater";
 import { PackageUpdates, runningBuildLine } from "../../core/update/packageUpdate";
 
 /**
- * OTA updates of this app's code (core/update/packageUpdate): Android only. NSH's iOS embedding runs a downloaded
- * package since 0.11 (longbridge/nsh#6679), but no iPhone feed is published yet. The Mac updates as a whole app (update.ts). A build without an OTA feed (debug, the web,
- * `nsh dev`) gets null from checkForPackage and does nothing.
+ * OTA updates of this app's code (core/update/packageUpdate), on both phones. The Mac updates as a whole app
+ * (update.ts). A build without an OTA feed (debug, the web, `nsh dev`) gets null from checkForPackage and does nothing.
  */
-const otaPlatform = platform.os === "android";
+const otaPlatform = platform.os === "android" || platform.os === "ios";
 
 let started = false;
 
@@ -23,6 +22,10 @@ export function startPackageUpdates(): void {
   }
   if (!shell.packages || shell.build == null) return;
   const updates = new PackageUpdates({
+    running: runningPackage()?.build ?? shell.build,
+    // Set by the hosts' OtaLaunch when it starts this code in place of a package that failed to load.
+    trialFailed: (host.params as { packageFailed?: boolean } | undefined)?.packageFailed === true,
+    storage: Storage,
     check: () => checkForPackage(),
     download: () => downloadPackage(),
     now: () => Date.now(),

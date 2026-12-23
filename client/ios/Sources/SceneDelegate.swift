@@ -36,10 +36,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
   private let app = NshAppView()
   private let secure = SecureStore()
+  private var launch: OtaLaunch?
 
   func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
     guard let scene = scene as? UIWindowScene else { return }
-    app.onError = { NSLog("Mewla: %@", $0); CrashLog.js($0) }
+    app.onError = { [weak self] in NSLog("Mewla: %@", $0); CrashLog.js($0); self?.launch?.onAppError() }
     CrashLog.register(app)
     ScanHost.register(app)
     GoogleSignInHost.register(app)
@@ -66,7 +67,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       ] as [String: Any]
     }
     _ = FilesHost(app)
-    app.params = ["deviceName": UIDevice.current.name, "googleLoopback": true]
 
     let window = UIWindow(windowScene: scene)
     window.rootViewController = HostController(app: app)
@@ -86,7 +86,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     app.send("links.open", ["url": url.absoluteString])
   }
 
+  /// The Dev app runs from its `nsh dev` server when it answers. Otherwise NSH's launcher runs a newer OTA package of the
+  /// app's code when one verifies (release builds carry nsh/assets/nsh-updater.json, project.yml), else the bundled code
+  /// (OtaLaunch).
   private func load() {
+    let params: [String: Any] = ["deviceName": UIDevice.current.name, "googleLoopback": true]
+    app.params = params
     #if DEBUG
     // client/scripts/dev-ios.sh passes the dev server; the release framework refuses it.
     if let dev = UserDefaults.standard.string(forKey: "devServer"), let url = URL(string: dev), (try? app.connectDevServer(url)) != nil { return }
@@ -95,7 +100,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       guard let bundle = Bundle.main.url(forResource: "bundle", withExtension: "nshc", subdirectory: "nsh") else {
         throw NSError(domain: "Mewla", code: 1, userInfo: [NSLocalizedDescriptionKey: "the app bundle is missing"])
       }
-      try app.loadBundle(at: bundle)
+      let launch = OtaLaunch(updates: OtaLaunch.updates(bundle: bundle.deletingLastPathComponent()), run: { [app] more in
+        app.params = params.merging(more) { $1 }
+        try app.loadBundle(at: bundle)
+      })
+      self.launch = launch
+      try launch.load()
     } catch {
       NSLog("Mewla: cannot load: %@", String(describing: error))
     }
