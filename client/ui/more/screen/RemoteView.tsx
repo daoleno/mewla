@@ -89,6 +89,8 @@ async function localClipboard(why: PasteWhy): Promise<{ text?: string; image?: s
   // Android's clipboard gives an app text only.
   const picture = await Clipboard.readImage().catch(() => null);
   if (!picture) return {};
+  // A page may not fetch the data: address it was handed (its content policy); it holds the picture already.
+  if (picture.url.startsWith("data:")) return { image: picture.url };
   const answer = await fetch(picture.url);
   const type = answer.headers.get("content-type") || "image/png";
   return { image: `data:${type};base64,${Buffer.from(await answer.arrayBuffer()).toString("base64")}` };

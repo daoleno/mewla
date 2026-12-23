@@ -26,7 +26,8 @@ start)
   mkdir -p "$V/bin" "$V/home/.mewla" "$V/state/browsers" "$V/cwd"
   # The session host's terminal engine is in every real build (scripts/build-libghostty.sh puts it in the cache).
   GHOSTTY=${MEWLA_GHOSTTY_DESKTOP:-$HOME/.cache/mewla/ghostty-desktop}
-  (cd "$REPO/daemon" && CGO_ENABLED=1 CGO_CFLAGS="-I$GHOSTTY/include" CGO_LDFLAGS="-L$GHOSTTY/linux_amd64" \
+  # VS_MEWLA: a mewla built already (with the web app in it, say).
+  [ -n "${VS_MEWLA:-}" ] && cp "$VS_MEWLA" "$V/mewla" || (cd "$REPO/daemon" && CGO_ENABLED=1 CGO_CFLAGS="-I$GHOSTTY/include" CGO_LDFLAGS="-L$GHOSTTY/linux_amd64" \
     go build -tags ghosttyvt -o "$V/mewla" ./cmd/mewla)
   printf '#!/bin/sh\nexit 1\n' >"$V/bin/systemd-run" # keep the session host out of the user's units
   chmod +x "$V/bin/systemd-run"

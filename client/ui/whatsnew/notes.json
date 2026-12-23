@@ -1,6 +1,27 @@
 {
   "releases": [
     {
+      "version": "0.5.5",
+      "date": "2026-12-23",
+      "highlights": [
+        {
+          "id": "0.5.5-screen-clipboard",
+          "title": "Copy and paste across computers",
+          "line": "In Screen, click once: your keys and shortcuts work, and copies go both ways.",
+          "media": {
+            "scene": "screen-clipboard"
+          },
+          "try": {
+            "kind": "open",
+            "target": "screen"
+          }
+        }
+      ],
+      "fixes": [
+        "Screen fits its picture by itself, so its menu has no Fit any more."
+      ]
+    },
+    {
       "version": "0.5.4",
       "date": "2026-12-23",
       "highlights": [],

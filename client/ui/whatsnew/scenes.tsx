@@ -449,6 +449,52 @@ function ScreenPointer() {
   );
 }
 
+/** Screen: a line copied on this computer is pasted on the other one, and one copied there comes back. */
+function ScreenClipboard() {
+  const LINE = 44;
+  const copied = loop([{ offset: 0, opacity: 0 }, { offset: 0.1, opacity: 0 }, { offset: 0.14, opacity: 1 }, { offset: 0.4, opacity: 1 }, { offset: 0.46, opacity: 0 }, { offset: 1, opacity: 0 }]);
+  const there = loop([
+    { offset: 0, opacity: 0, translateX: -112 },
+    { offset: 0.18, opacity: 0, translateX: -112 },
+    { offset: 0.22, opacity: 1, translateX: -112 },
+    { offset: 0.38, opacity: 1, translateX: 0 },
+    { offset: 0.94, opacity: 1, translateX: 0 },
+    { offset: 1, opacity: 0, translateX: 0 },
+  ]);
+  const chosen = loop([{ offset: 0, opacity: 0 }, { offset: 0.46, opacity: 0 }, { offset: 0.5, opacity: 1 }, { offset: 0.76, opacity: 1 }, { offset: 0.82, opacity: 0 }, { offset: 1, opacity: 0 }]);
+  const back = loop([
+    { offset: 0, opacity: 0, translateX: 112 },
+    { offset: 0.54, opacity: 0, translateX: 112 },
+    { offset: 0.58, opacity: 1, translateX: 112 },
+    { offset: 0.74, opacity: 1, translateX: 0 },
+    { offset: 0.94, opacity: 1, translateX: 0 },
+    { offset: 1, opacity: 0, translateX: 0 },
+  ]);
+  const Page = (props: { icon: IconName; children?: JSX.Element }) => (
+    <Card class="h-[104px] w-[100px] border border-border p-2.5">
+      <Icon name={props.icon} size={13} tone="soft" />
+      <View class="relative mt-2.5 h-[60px]">{props.children}</View>
+    </Card>
+  );
+  return (
+    <View class="relative w-[212px] flex-row gap-3">
+      <Page icon="phone">
+        <View class="absolute rounded-[4px] bg-accent" style={{ left: -4, top: -4, width: LINE + 8, height: 15, ...copied }} />
+        <View class="absolute left-0 top-0"><Line width={LINE} strong /></View>
+        <View class="absolute left-0 top-[18px]"><Line width={70} /></View>
+      </Page>
+      <Page icon="desktop">
+        <View class="absolute left-0 top-0"><Line width={62} /></View>
+        <View class="absolute rounded-[4px] bg-accent" style={{ left: -4, top: 32, width: 32, height: 32, ...chosen }} />
+        <View class="absolute size-[24px] rounded-[6px] bg-seal" style={{ left: 0, top: 36 }} />
+      </Page>
+      {/* What travels is drawn over both pages. */}
+      <View class="absolute" style={{ left: 123, top: 52, ...there }}><Line width={LINE} strong /></View>
+      <View class="absolute size-[24px] rounded-[6px] bg-seal" style={{ left: 11, top: 70, ...back }} />
+    </View>
+  );
+}
+
 /** A picture in a chat: hold it, Save, and it is in the gallery. */
 function PictureSave() {
   const menu = loop([{ offset: 0, opacity: 0, translateY: 6 }, { offset: 0.24, opacity: 0, translateY: 6 }, { offset: 0.32, opacity: 1, translateY: 0 }, { offset: 0.92, opacity: 1, translateY: 0 }, { offset: 1, opacity: 0, translateY: 0 }]);
@@ -1883,6 +1929,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "chat-copy": ChatCopy,
   "screen-reflow": ScreenReflow,
   "screen-pointer": ScreenPointer,
+  "screen-clipboard": ScreenClipboard,
   "picture-save": PictureSave,
   "work-menu": WorkMenu,
   "trigger-watch": TriggerWatch,

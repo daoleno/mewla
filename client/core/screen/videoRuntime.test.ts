@@ -37,23 +37,29 @@ const fakeDoc = {
 };
 
 describe("video runtime", () => {
-  test("keys and paste from before the input channel opened are sent, in order, when it does", async () => {
-    (globalThis as Record<string, unknown>).RTCPeerConnection = FakePeer;
+  test("keys and a paste from before the input channel opened are sent, in order, when it does", async () => {
+    (globalThis as Record<string, unknown>).RTCPeerConnection = class extends FakePeer {
+      setRemoteDescription() { return new Promise(() => {}); }
+    };
     const { createVideoPicture } = await import("../../ui/more/screen/runtime/video.js");
     const picture = createVideoPicture(fakeDoc, { signal() {}, failed() {} });
+    // A computer that takes no clipboard (an older one): the caller types the text instead.
+    expect(picture.clipboard({ text: "hi" })).toBe(false);
+    void picture.signal({ type: "rtc", sdp_type: "offer", sdp: "", clipboard: true });
     picture.key(0x61, true);
     picture.key(0x61, false);
-    picture.paste("hi");
+    expect(picture.clipboard({ text: "hi" })).toBe(true);
     const input = new FakeChannel("input");
     FakePeer.last.ondatachannel?.({ channel: input });
     expect(input.sent).toHaveLength(0);
     input.open();
     const kinds = input.sent.map((m) => m[4]);
     const seqs = input.sent.map((m) => new DataView(m.buffer).getUint32(0));
-    expect(kinds).toEqual([4, 4, 6]);
-    expect(seqs).toEqual([1, 2, 3]);
+    // The first 248 says this device reads the clipboard messages.
+    expect(kinds).toEqual([248, 4, 4, 248]);
+    expect(seqs).toEqual([1, 2, 3, 4]);
     picture.key(0x62, true);
-    expect(input.sent).toHaveLength(4);
+    expect(input.sent).toHaveLength(5);
     picture.close();
   });
 });

@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Order form</title>
+<style>body{margin:8px;font:16px sans-serif}textarea{width:calc(100% - 16px);height:180px;font:20px sans-serif}button{height:44px;margin:8px 0;font-size:16px}</style>
+<textarea id="t"></textarea><button id="copytext">Copy code</button> <button id="copypic">Copy picture</button><div id="pics"></div>
+<script>
+window.log=[];const t=document.getElementById("t");
+addEventListener("paste",(e)=>{for(const f of e.clipboardData.files){const i=new Image();i.src=URL.createObjectURL(f);i.onload=()=>{log.push("picture "+f.type+" "+i.naturalWidth+"x"+i.naturalHeight)};document.getElementById("pics").append(i)}});
+addEventListener("keydown",(e)=>log.push("key "+(e.ctrlKey?"Ctrl+":"")+(e.altKey?"Alt+":"")+(e.shiftKey?"Shift+":"")+(e.metaKey?"Meta+":"")+e.key+(e.repeat?" (repeat)":"")));
+addEventListener("keyup",(e)=>log.push("up "+e.key));
+document.getElementById("copytext").onclick=()=>navigator.clipboard.writeText("CODE-远端-42");
+document.getElementById("copypic").onclick=()=>{const c=document.createElement("canvas");c.width=30;c.height=20;c.getContext("2d").fillRect(0,0,30,20);c.toBlob((b)=>navigator.clipboard.write([new ClipboardItem({"image/png":b})]).then(()=>log.push("copied picture"),(e)=>log.push("copy failed "+e)))};
+</script>

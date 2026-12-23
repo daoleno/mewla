@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.5",
+      "date": "2026-12-23",
+      "highlights": [],
+      "fixes": [
+        "Screen fits its picture by itself, so its menu has no Fit any more."
+      ]
+    },
+    {
       "version": "0.5.4",
       "date": "2026-12-23",
       "highlights": [],

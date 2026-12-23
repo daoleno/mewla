@@ -112,13 +112,32 @@ drags from the pointer's tip.
 
 ### Keyboard
 
-The keyboard button brings up the phone's keyboard with a bar of the keys it
-lacks: **Paste** (types what the phone copied, such as a password or a code),
-⌫, ↵, Tab, Esc, the modifiers and the arrows. Tap a modifier once for the next
-key, twice to hold it, a third time to release it. Text in any language arrives
-as typed, whatever input source the computer uses. On a desktop or in the web
-app, the mouse, wheel and keyboard go straight to the computer, and a paste
-sends your text there.
+Click or tap the screen once and it has your keyboard: a computer's own keys, or
+a keyboard connected to the phone. Shortcuts arrive as the other computer
+expects them, so ⌘C from a Mac is Ctrl+C on Linux and Windows, and Ctrl+C from a
+PC is ⌘C on a Mac. An input method (Chinese, Japanese) sends the text you
+choose. A few keys stay with your own Mac or browser (⌘Q, ⌘H, ⌘M).
+
+On a phone, the keyboard button brings up the phone's keyboard with a bar of the
+keys it lacks: **Paste**, ⌫, ↵, Tab, Esc, the modifiers and the arrows. Tap a
+modifier once for the next key, twice to hold it, a third time to release it.
+Text in any language arrives as typed, whatever input source the computer uses.
+
+### Copy and paste
+
+Copy and paste work across the two computers, in both directions, for text and
+pictures (up to 16 MB):
+
+- **Paste** with your usual shortcut, or on a phone with the paste button at the
+  bottom right; the phone's keyboard can stay down. A right click also hands
+  your text over, so the other computer's own **Paste** menu finds it (in a
+  browser, where the browser lets Mewla read the clipboard).
+- **Copy** there, with the shortcut, a menu or a web page's Copy button, and it
+  is in your clipboard here. Android takes text only.
+
+On a locked Mac your text is typed, for its password field. A Windows PC takes
+pasted text as typing, and what you copy there stays there. See
+[what crosses](security-and-privacy.md#agents-on-the-screen).
 
 ### A Mac's screen on a phone
 

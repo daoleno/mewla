@@ -117,6 +117,12 @@ virtual screen of their own.
   trackpad on the Mac does not pause the agent: it is told counts of keys,
   clicks, moves and scrolls (never what you typed), decides for itself, and
   releases any held key or button.
+- Your clipboard crosses only when you act in Screen. A paste (or a right
+  click, for text) sends what you copied to that computer. What is copied there
+  comes back only within three seconds of your own copy, cut or click in the
+  view; at no other time does Mewla read that clipboard. The agent is told that
+  you pasted, never what; once pasted, it is on that computer's clipboard like
+  anything copied there.
 - No agent use on a locked Mac. Agents can open an app by name or bundle id,
   never a file or link, and click a window behind others through
   accessibility, which Watch may not show.

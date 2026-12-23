@@ -3,7 +3,7 @@
 import { mount, Scroll, Text, View } from "nsh";
 import { Scene } from "../scenes";
 
-const NAMES = ["mac-inspector", "mac-settings", "icon-motion"];
+const NAMES = ["screen-clipboard"];
 
 mount(() => (
   <Scroll keyboardShouldPersistTaps="handled" class="flex-1 bg-sheet" contentClass="gap-4 px-5 py-6">
