@@ -297,8 +297,8 @@ export function startMac(): void {
     if (script.imageInput) imageInputLog();
     // Image input in a Session's chat and a Work's reply box too: the run makes them on this daemon (a Session named
     // so, which the daemon names "<name> (<id>)"; a Work of that id); each opens once it exists, its composer taking
-    // the keyboard.
-    if (script.imageSession) openOnceThere("session", () => untracked(workers).find((worker) => worker.name.startsWith(script.imageSession!))?.id, () => workers(), openSession);
+    // the keyboard itself: a Session opens beside Brain, and `focusComposer` is Brain's there.
+    if (script.imageSession) openOnceThere("session", () => untracked(workers).find((worker) => worker.name.startsWith(script.imageSession!))?.id, () => workers(), (id) => openSession(id, { focusComposer: true }), () => {});
     // A file a Session's reply names, opened as a tap on it opens it (chat/links.ts `openChatPath`), read through that
     // Session (a Session named `fileSession`): the file preview proofs (owner 12-09, a PDF that never loaded).
     if (script.file && script.fileSession) {
@@ -419,7 +419,7 @@ function reenterFullScreen(main: WindowRef): void {
   });
 }
 
-function openOnceThere(what: string, find: () => string | undefined, watch: () => unknown, open: (id: string) => void): void {
+function openOnceThere(what: string, find: () => string | undefined, watch: () => unknown, open: (id: string) => void, focus: () => void = focusComposer): void {
   let opened = false;
   effect(() => {
     watch();
@@ -428,7 +428,7 @@ function openOnceThere(what: string, find: () => string | undefined, watch: () =
     opened = true;
     untracked(() => open(id));
     setTimeout(() => {
-      focusComposer();
+      focus();
       console.log(`dev script: ${what} ready ${id}`);
     }, 1500);
   });
