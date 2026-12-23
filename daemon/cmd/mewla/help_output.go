@@ -79,7 +79,6 @@ var commandGroups = map[string]bool{
 	"heavy":          true,
 	"memory":         true,
 	"providers":      true,
-	"repo-map":       true,
 	"screen":         true,
 	"service":        true,
 	"service tunnel": true,

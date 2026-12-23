@@ -289,10 +289,6 @@ Skill** removes the copy you opened, after you confirm; built-in copies and
 plugin-owned copies are protected. A plugin's page shows its Skills, MCP
 servers and apps, and can uninstall it.
 
-Mewla installs one Skill, `repo-map` (see [Repo map](repo-map.md)), in every
-agent's global Skills folder. A copy you delete is not put back; one you edited
-is left alone.
-
 ## Check your agents
 
 ```sh

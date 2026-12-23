@@ -1,0 +1,8 @@
+{
+  "version": "0.5.8",
+  "date": "2026-12-24",
+  "highlights": [],
+  "fixes": [
+    "Repo Map is removed, with its agent skill, its command and the maps it saved."
+  ]
+}

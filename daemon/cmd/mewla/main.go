@@ -280,8 +280,6 @@ func run(args []string, stderr io.Writer) error {
 			return runComputersCommand(args[1:], stderr)
 		case "heavy":
 			return runHeavyCommand(args[1:], stderr)
-		case "repo-map":
-			return runRepoMapCommand(args[1:], stderr)
 		case "agent-use":
 			return runAgentUseCommand(args[1:], stderr)
 		case "screen":
@@ -729,7 +727,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 		}
 		return agentevents.Launch{Command: command}, nil
 	})
-	go installBundledSkills(authManager.StorageDir())
+	go removeRetiredFiles(authManager.StorageDir())
 	work.SetAntigravityStateDir(authManager.StorageDir())
 	agyFollow := newAgyEvents(ctx, eventHub, agentEvents, w.Workers)
 	agyFollow.providerOutcome = func(observation watcher.ProviderActivityObservation) {
@@ -3887,7 +3885,6 @@ Agents and tools
   agents       Let Claude Code, Codex or another MCP agent hand work to Brain
   resources    Print this computer's resource pressure
   gc           What a Session holds and what Mewla collected; why, keep, release, restore
-  repo-map     Map a repository into one page: architecture, key flows, where to start
 
 Flags
   -lan                  listen on all networks (plain HTTP; trusted networks only)
