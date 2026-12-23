@@ -9,6 +9,8 @@ describe("staying in place across computers", () => {
   test("Screen to its Screen, Files to its Files, a Session to its Sessions, Calendar to its Calendar", () => {
     const go = (...routes: R[]) => names(new ComputerPlaces<R>().move("a", "b", at(...routes)));
     expect(go({ name: "computer" }, { name: "screen" })).toBe("computer>screen");
+    // A desktop's dock opens it by itself, and marks it.
+    expect(go({ name: "screen" })).toBe("screen");
     expect(go({ name: "files-workspace", trail: ["notes"] })).toBe("files-workspace");
     expect(go({ name: "session", workerId: "w1" })).toBe("allSessions");
     expect(go({ name: "calendar" }, { name: "item" })).toBe("calendar");

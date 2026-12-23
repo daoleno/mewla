@@ -906,6 +906,9 @@ export function mountScreenViewer(container, post) {
       // The person is back at the picture (a menu of its page closed, Reconnect): it has the keys again.
       case "keys":
         globalThis.focus();
+        // WebKit moves the keyboard to this view only when an element is focused anew: the one that had it still counts
+        // as focused here after the app took the keyboard.
+        if (!typing && doc.activeElement === keysEl && !doc.hasFocus()) keysEl.blur();
         takeKeys();
         break;
       case "clipboard": void fromApp(message); break;

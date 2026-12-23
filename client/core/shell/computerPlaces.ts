@@ -52,8 +52,11 @@ export function placeKind<R extends PlaceRoute>(place: Place<R>): PlaceKind {
   return kindOfRoute(top.name);
 }
 
-/** The first page of a kind, for a computer it was never opened on. */
-export function firstPlace(kind: PlaceKind): Place<PlaceRoute> {
+/**
+ * The first page of a kind, for a computer it was never opened on. `alone`: a page that is reached from the computer
+ * page as well as by itself (a desktop's dock, `G` keys) stands by itself, as the one the person comes from does.
+ */
+export function firstPlace(kind: PlaceKind, alone = false): Place<PlaceRoute> {
   const at = (...names: string[]): Place<PlaceRoute> => ({ routes: names.map((name) => ({ name })), beside: [], tray: false });
   switch (kind) {
     case "home": case "app": return at();
@@ -62,7 +65,7 @@ export function firstPlace(kind: PlaceKind): Place<PlaceRoute> {
     case "calendar": return at("calendar");
     case "files": return at("files-workspace");
     case "computer": return at("computer");
-    default: return at("computer", kind);
+    default: return alone ? at(kind) : at("computer", kind);
   }
 }
 
@@ -79,7 +82,7 @@ export class ComputerPlaces<R extends PlaceRoute> {
       if (!mine) this.kept.set(from, (mine = new Map()));
       mine.set(kind, place);
     }
-    return this.kept.get(to)?.get(kind) ?? (firstPlace(kind) as Place<R>);
+    return this.kept.get(to)?.get(kind) ?? (firstPlace(kind, place.routes[0]?.name === kind) as Place<R>);
   }
 
   /** Only these computers are left: a removed one's places go with it. */

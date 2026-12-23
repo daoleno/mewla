@@ -11,7 +11,7 @@ import { openSettings } from "./settingsPlace";
 import { openPairPhone } from "./PairPhone";
 import { offerShortcutOnce } from "./QuickChatShortcut";
 import { detachPerch, openPerch } from "./Perch";
-import { canSwitch, computerByNumber, numbered, numberKey, walkComputers } from "../computer/quickSwitch";
+import { canSwitch, computerByNumber, numbered, lastComputer, numberKey } from "../computer/quickSwitch";
 import { LAST_COMPUTER_KEY } from "../../core/computer/quickSwitch";
 import { current } from "../session";
 
@@ -96,7 +96,8 @@ export function startMacMenus(perchShortcut: () => string | null): void {
           { type: "separator" },
           // The computers, by their number keys; the menu's shortcuts work over a terminal and Screen too.
           ...(canSwitch() ? [
-            { label: "Last Computer", shortcut: LAST_COMPUTER_KEY, onSelect: () => walkComputers(1) },
+            // The key itself is the switcher's (computer/Switcher.tsx hears it first); this is the item chosen by hand, with no key held to let go of.
+            { label: "Last Computer", shortcut: LAST_COMPUTER_KEY, onSelect: lastComputer },
             ...numbered().map(({ server, number }) => ({ label: server.name || server.url, shortcut: numberKey(number) ?? undefined, checked: server.id === current()?.id, onSelect: () => computerByNumber(number) })),
             { type: "separator" as const },
           ] : []),

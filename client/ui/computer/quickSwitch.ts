@@ -1,4 +1,4 @@
-import { batch, computed, effect, keymap, signal, Storage, untracked } from "nsh";
+import { batch, computed, effect, keymap, platform, signal, Storage, untracked } from "nsh";
 import { byPairing, computerKey, HOLD, holdFrame, holdRow, LAST_COMPUTER_KEY, parseRecent, RECENT_KEY, switchTargets, usedNow, walk, WALK_SHOW_MS, type HoldFrame, type SwitchTarget } from "../../core/computer/quickSwitch";
 import { peerOf } from "../../core/computer/computers";
 import { ComputerPlaces, type Place } from "../../core/shell/computerPlaces";
@@ -91,12 +91,17 @@ const FOLLOWS: ReadonlySet<string> = new Set(["screen", "computer", "allSessions
 /** The computer just arrived at, its name shown for a moment where the eye is. */
 export const arrived = signal<{ name: string; at: number } | null>(null);
 
-/** Goes to a computer and stands on the same kind of page there, as the person last left it. */
-export function quickSwitch(id: string): void {
+/** Who had the keyboard on each computer when it was left (null: nobody), so coming back to its terminal or its screen the person types on. */
+const keyboards = new Map<string, (() => void) | null>();
+
+/**
+ * Goes to a computer and stands on the same kind of page there, as the person last left it. `keyboard`: what had the
+ * keyboard here (`keyboardOwner`); the switcher, which has it itself by then, says what had it before.
+ */
+export function quickSwitch(id: string, keyboard: (() => void) | null = untracked(keyboardOwner)): void {
   const server = untracked(servers).find((s) => s.id === id);
   const from = untracked(current);
   if (!server || server.id === from?.id) return;
-  const keyboard = untracked(keyboardOwner);
   const shown = untracked(nav.routes);
   const here: Place<Route> = { routes: shown.slice(1), beside: untracked(besidePages), tray: untracked(trayOpen) };
   const there = places.move(from?.id ?? null, id, here);
@@ -114,7 +119,10 @@ export function quickSwitch(id: string): void {
     landedOn.set({ server: id, at: Date.now() });
     arrived.set({ name: server.name || server.url, at: Date.now() });
   });
-  if (keyboard) setTimeout(keyboard, 0);
+  // On a phone that would raise its keyboard on the way back: there only a field that has it keeps it.
+  if (platform.desktop && from) keyboards.set(from.id, keyboard);
+  const give = keyboards.get(id) ?? keyboard;
+  if (give) setTimeout(give, 0);
 }
 
 /** The way back: the computer used before this one. */
@@ -201,9 +209,10 @@ export function endWalk(at: number | null = untracked(walking)?.at ?? null): voi
   clearTimeout(showTimer);
   walking.set(null);
   const picked = at === null ? undefined : now.rows[at];
-  if (picked) quickSwitch(picked.id);
-  if (giveBack) setTimeout(giveBack, 0);
+  const keyboard = giveBack;
   giveBack = null;
+  if (picked) quickSwitch(picked.id, keyboard);
+  else if (keyboard) setTimeout(keyboard, 0);
 }
 
 // --- The keys, as the person reads them ----------------------------------------------------------------------------

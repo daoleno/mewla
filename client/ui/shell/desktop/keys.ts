@@ -51,8 +51,8 @@ export function registerPicture(handle: PictureHandle): () => void {
   };
 }
 
-interface TerminalHandle {
-  /** On screen now, and its history's search is not open (that field has the keyboard then). */
+export interface TerminalHandle {
+  /** On screen and drawn, and its history's search is not open (that field has the keyboard then). */
   active(): boolean;
   focus(): void;
 }
@@ -65,10 +65,21 @@ export function registerTerminal(terminal: TerminalHandle): () => void {
   return () => void terminals.delete(terminal);
 }
 
+/** Until when a terminal that comes up takes the keyboard: the page of the computer just come to may still be drawn. */
+let terminalDue = 0;
+
 function focusTerminal(): void {
   for (const terminal of terminals) {
     if (terminal.active()) return terminal.focus();
   }
+  terminalDue = Date.now() + 5_000;
+}
+
+/** A terminal is up and can take the keyboard: it does if it is due. */
+export function terminalUp(terminal: TerminalHandle): void {
+  if (Date.now() > terminalDue || !terminal.active()) return;
+  terminalDue = 0;
+  if (!composerFocused()) terminal.focus();
 }
 
 /**

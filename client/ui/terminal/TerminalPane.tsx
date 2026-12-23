@@ -21,7 +21,7 @@ import { motion } from "../../core/motion/tokens";
 import { SlowLine, StateView, states, useWait } from "../kit/wait";
 import { current, resumeConnection } from "../session";
 import { writeClipboard } from "../kit/clipboard";
-import { registerTerminal } from "../shell/desktop/keys";
+import { registerTerminal, terminalUp, type TerminalHandle } from "../shell/desktop/keys";
 
 /**
  * The native view on the phones and the Mac (client/macos/src/terminal); the web's is libghostty-vt (WebAssembly) on a
@@ -231,7 +231,9 @@ export function TerminalPane(props: { transport: Transport; targetId: string; ac
   };
   // The switcher of computers had the keyboard for a moment: it comes back here (shell/desktop/keys.ts).
   // Not on a phone, where that would raise its keyboard: there it stays down until a tap.
-  if (platform.desktop) cleanup(registerTerminal({ active: () => untracked(props.active) && !untracked(searching), focus: focusKeyboard }));
+  let drawn = false;
+  const handle: TerminalHandle = { active: () => drawn && untracked(props.active) && !untracked(searching), focus: focusKeyboard };
+  if (platform.desktop) cleanup(registerTerminal(handle));
   // Leaving the terminal (the chat, another page) lets go of the keyboard; coming back keeps it down until tapped.
   // Coming back takes the Session's size back for this grid, if another viewer took it meanwhile.
   effect(() => {
@@ -239,6 +241,7 @@ export function TerminalPane(props: { transport: Transport; targetId: string; ac
       untracked(() => {
         session.setShown(true);
         session.claim();
+        if (platform.desktop) terminalUp(handle);
       });
       return;
     }
@@ -323,6 +326,10 @@ export function TerminalPane(props: { transport: Transport; targetId: string; ac
           }}
           onSize={({ cols, rows, keys }) => {
             viewKeys = keys === true;
+            if (!drawn) {
+              drawn = true;
+              if (platform.desktop) terminalUp(handle);
+            }
             rendererFailure.set(null);
             if (terminalTextSize() === undefined) {
               if (platform.os === "macos" && !heldGrid) console.log("terminal: grid held (no text size yet)");

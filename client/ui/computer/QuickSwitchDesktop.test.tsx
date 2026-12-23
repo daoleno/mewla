@@ -64,7 +64,7 @@ describe("on a desktop window", () => {
     expect(app.shows("id:computer-walk")).toBe(false);
   }, 20_000);
 
-  test("over a terminal: Esc gives it the keyboard back, and so does a switch", async () => {
+  test("over a terminal: Esc gives it the keyboard back, and so does coming back to its computer", async () => {
     const app = await open("../testing/OverTerminalApp.tsx", mac());
     await app.waitFor("id:pane-computer-switch", { timeout: 10_000 });
     await settle(app);
@@ -77,6 +77,11 @@ describe("on a desktop window", () => {
     expect(here(app)).toBe("Desk");
     await app.keyboard.press("cmd+alt+3");
     await on(app, "Mini");
+    await app.wait(300);
+    expect(given()).toBe(1);
+    await app.keyboard.press("ctrl+`");
+    await app.keyboard.press("enter");
+    await on(app, "Desk");
     await app.waitUntil(() => given() === 2, { timeout: 5_000 });
   }, 20_000);
 });
