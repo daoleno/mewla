@@ -70,6 +70,18 @@ export function checkComicsReady(): void {
 export function chooseComics(on: boolean): void {
   const server = daemon()?.server;
   if (!server || comicsSwitch().busy) return;
+  if (!on) return switchComics(server, false);
+  // What an image model is given is said, and agreed to, before anything can reach it (App Store 5.1.2(i)).
+  void showAlert({
+    title: "Turn on Comics?",
+    description: "Your agent turns a moment you choose into a drawing script and takes out the names, dates, prices and links it finds. Onlora, our image service, has an AI image model draw it. The message itself isn’t sent to Onlora.",
+    actions: [{ id: "cancel", label: "Cancel", role: "cancel" }, { id: "on", label: "Turn on" }],
+  }).then((answer) => {
+    if (answer.action === "on" && here(server) && !untracked(comicsSwitch).busy) switchComics(server, true);
+  });
+}
+
+function switchComics(server: StoredServer, on: boolean): void {
   comicsSwitch.set({ ...comicsSwitch(), busy: true, error: "" });
   void setComicsSwitch(server, on, untracked(pet).id)
     .then((answer) => here(server) && comicsSwitch.set({ ...answer, busy: false, error: "" }))

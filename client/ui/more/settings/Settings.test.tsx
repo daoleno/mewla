@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { pressWhenEnabled } from "../../testing/fixtures";
+import { pressWhenEnabled, answering } from "../../testing/fixtures";
 
 const HARNESS = "../testing/Harness.tsx";
 const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -590,7 +590,13 @@ describe("Groups and Phone use", () => {
     const app = await open(HARNESS, c.options);
     await app.waitFor("text:Onlora still allows comics. Turn its comic tools off in Extensions");
     await app.waitUntil(() => posted.includes("check"));
-    await pressWhenEnabled(app, "id:labs-comics");
+    // Turning it on says what an image model is given, and Cancel leaves it off.
+    app.onDialog(() => "Cancel");
+    await answering(app, () => pressWhenEnabled(app, "id:labs-comics"));
+    expect(app.dialogs()[0].title).toBe("Turn on Comics?");
+    expect(posted).not.toContain("set");
+    app.onDialog(() => "Turn on");
+    await answering(app, () => pressWhenEnabled(app, "id:labs-comics"));
     await app.waitFor("text:Connect Onlora in Extensions");
     state = { enabled: true, say: "" };
     const checks = () => posted.filter((action) => action === "check").length;
