@@ -14,6 +14,49 @@ all('[data-platform]').forEach(button => button.onclick = () => pickPlatform(but
 pickPlatform(/Windows/.test(navigator.userAgent) ? 'ps' : /Macintosh/.test(navigator.userAgent) ? 'mac' : 'sh')
 
 const one = selector => document.querySelector(selector)
+
+// The address beside step 2 on a phone: the phone's own share sheet, or a copy where it has none.
+const send = one('.send')
+const sendIcon = name => send.querySelector('use').setAttribute('href', '#' + name)
+const sendsBy = navigator.share ? 'share' : 'copy'
+const SEND = {title: 'Mewla', url: 'https://mewla.ai/#get'}
+if (sendsBy === 'copy') {
+  sendIcon('copy')
+  send.setAttribute('aria-label', 'Copy mewla.ai')
+}
+send.onclick = async () => {
+  if (sendsBy === 'share') return navigator.share(SEND).catch(() => {})
+  try {
+    await navigator.clipboard.writeText(SEND.url)
+  } catch {
+    getSelection().selectAllChildren(one('.address strong'))
+    return
+  }
+  sendIcon('tick')
+  send.setAttribute('aria-label', 'Copied')
+  setTimeout(() => {
+    sendIcon('copy')
+    send.setAttribute('aria-label', 'Copy mewla.ai')
+  }, 1500)
+}
+
+// The film loads on the tap that plays it; a tap on it pauses, and the still comes back at the end.
+const film = one('.film video')
+const still = one('.film button')
+const showStill = shown => {
+  still.hidden = !shown
+  film.hidden = shown
+}
+still.onclick = () => {
+  if (!film.src) film.src = 'film/first-minute.mp4'
+  showStill(false)
+  film.play().catch(() => showStill(true))
+}
+film.onclick = () => film.paused ? film.play() : film.pause()
+film.onended = () => {
+  film.currentTime = 0
+  showStill(true)
+}
 const tracks = all('.track')
 let workTimer
 function runWork() {

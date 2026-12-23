@@ -48,6 +48,14 @@
  },
  "downloadUrl": "https://mewla.ai/#get"
 }</script>
+<script>
+// A visitor on a phone gets the phone's three steps (#get), chosen before the first paint. An iPad says Macintosh.
+{
+  const agent = navigator.userAgent
+  const phone = /iPhone|iPad|iPod/.test(agent) || /Macintosh/.test(agent) && navigator.maxTouchPoints > 1 ? 'ios' : /Android/.test(agent) ? 'android' : ''
+  if (phone) document.documentElement.dataset.phone = phone
+}
+</script>
 <link rel="preload" href="fonts/inter-display-800.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="landing/fraunces.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="paper.css">
@@ -123,6 +131,10 @@
 
 
 
+<symbol id="share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/></symbol>
+<symbol id="copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/></symbol>
+<symbol id="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M8 5.4v13.2a1 1 0 0 0 1.5.9l11-6.6a1 1 0 0 0 0-1.8l-11-6.6A1 1 0 0 0 8 5.4z" fill="currentColor"/></symbol>
 <symbol id="arrow-up-right" viewBox="0 0 24 24"
   fill="none"
   stroke="currentColor"
@@ -347,7 +359,7 @@ $ </pre></div></figure>
 <img class="laptop" width="300" height="200" loading="lazy" src="img/laptop-300.webp" srcset="img/laptop-300.webp 1x, img/laptop-600.webp 2x" alt="Mewla napping on a laptop">
 <h2>Get <span>Mewla</span></h2>
 <p class="lead">Keep your computer on with an agent like Claude Code or Codex signed in.</p>
-<div class="steps">
+<div class="steps from-computer">
 <div><h3><b>1</b> Set up your computer</h3>
 <div class="choices" role="group" aria-label="Computer platform">
 <button data-platform="mac">Mac app</button><button data-platform="sh">macOS / Linux / WSL2</button><button data-platform="ps">Windows</button>
@@ -362,10 +374,28 @@ $ </pre></div></figure>
 <p class="small">Pick 1 and sign in with Google, Apple, GitHub or email. <a href="docs/connect-and-pair/#choose-an-address">Other ways to connect</a></p></div>
 </div>
 <div><h3><b>2</b> Pair your phone</h3>
-<div class="apps"><a class="download" href="https://testflight.apple.com/join/mG4MkEp3"><svg class="ic" aria-hidden="true"><use href="#lg-apple"/></svg> iPhone · TestFlight</a><a class="download" href="get/android/"><svg class="ic" aria-hidden="true"><use href="#lg-android"/></svg> Android · Google Play beta</a></div>
+<div class="apps"><a class="download" data-count="app" href="https://apps.apple.com/app/mewla/id6846463285"><svg class="ic" aria-hidden="true"><use href="#lg-apple"/></svg> iPhone · App Store</a><a class="download" data-count="app" href="get/android/"><svg class="ic" aria-hidden="true"><use href="#lg-android"/></svg> Android · Google Play beta</a></div>
 <p>Open Mewla on your phone and scan the QR code on your computer.</p>
 <a class="detail" href="docs/get-started/">Setup guide<svg aria-hidden="true" class="ic"><use href="#arrow-up-right"/></svg></a>
 </div></div>
+<ol class="steps from-phone">
+<li><img class="stk" width="440" height="458" loading="lazy" src="img/call-440.webp" alt="">
+<h3><b>1</b> Get the app</h3>
+<div class="on-ios"><a class="download" data-count="app" href="https://apps.apple.com/app/mewla/id6846463285"><svg class="ic" aria-hidden="true"><use href="#lg-apple"/></svg> App Store</a>
+<p class="small">Not in your country’s store? <a data-count="app" href="https://testflight.apple.com/join/mG4MkEp3">TestFlight</a></p></div>
+<div class="on-android"><a class="download" data-count="app" href="https://github.com/daoleno/mewla/releases/latest/download/mewla-android-arm64.apk"><svg class="ic" aria-hidden="true"><use href="#lg-android"/></svg> Download for Android</a>
+<p class="small">Open the file and allow the install. <a href="get/android/#apk">Show me</a></p>
+<p class="small">Or join the <a href="get/android/#beta">Google Play beta</a></p></div></li>
+<li><img class="stk" width="600" height="400" loading="lazy" src="img/laptop-600.webp" alt="">
+<h3><b>2</b> On your computer</h3>
+<div class="address"><span>Open</span><strong>mewla.ai</strong><button type="button" class="copy send" data-count="share" aria-label="Share mewla.ai"><svg class="ic" aria-hidden="true"><use href="#share"/></svg></button></div>
+<p class="small">Install it there: Mac, Linux or Windows.</p></li>
+<li><div class="scan"><img class="stk" width="560" height="392" loading="lazy" src="img/takeover-560.webp" alt=""><svg viewBox="-2 -2 29 29" aria-hidden="true"><path fill="#fff" d="M-2-2h29v29h-29z"/><path fill="#131416" d="M0 0h7v1h-7zM8 0h5v1h-5zM14 0h2v1h-2zM18 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h3v1h-3zM12 1h2v1h-2zM15 1h2v1h-2zM18 1h1v1h-1zM24 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM11 2h1v1h-1zM15 2h1v1h-1zM18 2h1v1h-1zM20 2h3v1h-3zM24 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM9 3h3v1h-3zM13 3h2v1h-2zM18 3h1v1h-1zM20 3h3v1h-3zM24 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM8 4h1v1h-1zM15 4h1v1h-1zM18 4h1v1h-1zM20 4h3v1h-3zM24 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM8 5h2v1h-2zM12 5h5v1h-5zM18 5h1v1h-1zM24 5h1v1h-1zM0 6h7v1h-7zM12 6h3v1h-3zM18 6h7v1h-7zM10 7h1v1h-1zM14 7h3v1h-3zM0 8h1v1h-1zM5 8h2v1h-2zM8 8h1v1h-1zM11 8h2v1h-2zM15 8h3v1h-3zM20 8h1v1h-1zM24 8h1v1h-1zM1 9h2v1h-2zM7 9h1v1h-1zM10 9h4v1h-4zM15 9h3v1h-3zM19 9h2v1h-2zM23 9h1v1h-1zM3 10h4v1h-4zM8 10h2v1h-2zM12 10h1v1h-1zM16 10h1v1h-1zM18 10h2v1h-2zM0 11h1v1h-1zM5 11h1v1h-1zM7 11h1v1h-1zM12 11h1v1h-1zM16 11h6v1h-6zM0 12h1v1h-1zM3 12h1v1h-1zM6 12h1v1h-1zM8 12h2v1h-2zM12 12h2v1h-2zM15 12h3v1h-3zM19 12h1v1h-1zM21 12h3v1h-3zM1 13h1v1h-1zM5 13h3v1h-3zM9 13h3v1h-3zM14 13h2v1h-2zM19 13h2v1h-2zM22 13h2v1h-2zM2 14h1v1h-1zM4 14h1v1h-1zM6 14h2v1h-2zM10 14h2v1h-2zM13 14h7v1h-7zM21 14h1v1h-1zM23 14h2v1h-2zM0 15h3v1h-3zM5 15h2v1h-2zM8 15h1v1h-1zM10 15h2v1h-2zM13 15h1v1h-1zM17 15h1v1h-1zM21 15h4v1h-4zM0 16h1v1h-1zM2 16h3v1h-3zM8 16h7v1h-7zM18 16h1v1h-1zM20 16h5v1h-5zM8 17h3v1h-3zM17 17h2v1h-2zM20 17h1v1h-1zM23 17h1v1h-1zM0 18h7v1h-7zM14 18h5v1h-5zM24 18h1v1h-1zM0 19h1v1h-1zM6 19h1v1h-1zM8 19h3v1h-3zM12 19h1v1h-1zM15 19h3v1h-3zM22 19h3v1h-3zM0 20h1v1h-1zM2 20h3v1h-3zM6 20h1v1h-1zM9 20h1v1h-1zM11 20h3v1h-3zM15 20h1v1h-1zM18 20h2v1h-2zM22 20h3v1h-3zM0 21h1v1h-1zM2 21h3v1h-3zM6 21h1v1h-1zM11 21h1v1h-1zM13 21h9v1h-9zM23 21h1v1h-1zM0 22h1v1h-1zM2 22h3v1h-3zM6 22h1v1h-1zM10 22h5v1h-5zM16 22h1v1h-1zM18 22h2v1h-2zM21 22h2v1h-2zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h1v1h-1zM11 23h2v1h-2zM14 23h4v1h-4zM20 23h1v1h-1zM22 23h1v1h-1zM24 23h1v1h-1zM0 24h7v1h-7zM8 24h8v1h-8zM19 24h2v1h-2zM22 24h3v1h-3z"/></svg></div>
+<h3><b>3</b> Scan the code</h3>
+<p class="small">In the app, tap <strong>Scan its code</strong>.</p></li>
+</ol>
+<figure class="film from-phone"><div class="phone"><button type="button" aria-label="Play the film"><img width="540" height="1174" loading="lazy" src="film/first-minute.webp" alt="Brain answers what is running on the computer"><span><svg class="ic" aria-hidden="true"><use href="#play"/></svg></span></button><video hidden muted playsinline preload="none" width="540" height="1174"></video></div>
+<figcaption>First question, first answer</figcaption></figure>
 <aside>Agents run with your full permissions and can act without asking. <a href="docs/agents/#permission-bypass-risks">Read the risks<svg aria-hidden="true" class="ic"><use href="#arrow-up-right"/></svg></a></aside>
 </div></section>
 </main>

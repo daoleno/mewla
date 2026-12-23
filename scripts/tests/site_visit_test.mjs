@@ -2,7 +2,7 @@
 // Run: node scripts/tests/site_visit_test.mjs
 import { readFileSync } from "node:fs";
 const src = readFileSync(new URL("../../site/visit.js", import.meta.url), "utf8");
-function run({ host = "mewla.ai", path = "/", referrer = "", dnt = null, gpc = false }) {
+function run({ host = "mewla.ai", path = "/", referrer = "", dnt = null, gpc = false, Element = class {} }) {
   const sent = [];
   const listeners = {};
   const env = {
@@ -10,7 +10,7 @@ function run({ host = "mewla.ai", path = "/", referrer = "", dnt = null, gpc = f
     window: {},
     location: { hostname: host, pathname: path },
     document: { referrer, addEventListener: (t, f) => { listeners[t] = f; } },
-    Element: class {},
+    Element,
     URL,
   };
   new Function(...Object.keys(env), src)(...Object.values(env));
@@ -39,6 +39,14 @@ for (const [url, ref] of [
   ["https://notlinux.do/", "other"], ["https://fakebilibili.com/", "other"], ["https://linux.do.example/", "other"],
 ]) cases.push([{ path: "/", referrer: url }, `{"page":"home","ref":"${ref}"}`]);
 let fail = 0;
+// A tap counts as what it is: the phone app, Share, or else a download; any other tap counts nothing.
+class Tapped { constructor(dataset) { this.dataset = dataset ?? {}; this.hit = dataset; } closest() { return this.hit ? this : null; } }
+for (const [dataset, want] of [[{ count: "app" }, "app"], [{ count: "share" }, "share"], [{}, "download"], [null, null]]) {
+  const { sent, listeners } = run({ Element: Tapped });
+  listeners.click({ target: new Tapped(dataset) });
+  const got = sent[1]?.[1] ?? null;
+  if (got !== (want && `{"page":"${want}","ref":"direct"}`)) { fail++; console.log("FAIL tap", dataset, got); }
+}
 for (const [input, want] of cases) {
   const { sent } = run(input);
   const got = sent[0]?.[1];

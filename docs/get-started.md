@@ -57,8 +57,10 @@ Then it shows a QR code for your phone.
 
 ## 3. Pair your phone
 
-1. Install the app: iPhone through
-   [TestFlight](https://testflight.apple.com/join/mG4MkEp3), Android through the
+1. Install the app: iPhone from the
+   [App Store](https://apps.apple.com/app/mewla/id6846463285) (not in your
+   country's store? [TestFlight](https://testflight.apple.com/join/mG4MkEp3)),
+   Android through the
    [Google Play beta](https://mewla.ai/get/android/) (join with the Google
    account your phone uses, then install from Google Play). No Play? Use the
    APK from [GitHub Releases](https://github.com/daoleno/mewla/releases)

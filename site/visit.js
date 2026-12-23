@@ -1,7 +1,7 @@
 // Counts a page view of mewla.ai for Mewla's own numbers: which kind of page, and where the
 // visitor came from, both as one word (privacy/#website). No cookie, no id, nothing stored in
 // the browser, nothing sent when the browser asks sites not to track. A download or copy of the
-// install command counts as a "download" view.
+// install command counts as a "download" view, a tap that gets the phone app as "app", and a tap on Share as "share".
 (() => {
   const ENDPOINT = "https://connect.mewla.ai/v1/visit";
   const REFERRERS = {
@@ -47,7 +47,7 @@
 
   count(page(location.pathname));
   document.addEventListener("click", (event) => {
-    const target = event.target instanceof Element ? event.target.closest(".mac-get a, .cmd-card [data-copy]") : null;
-    if (target) count("download");
+    const target = event.target instanceof Element ? event.target.closest(".mac-get a, .cmd-card [data-copy], [data-count]") : null;
+    if (target) count(target.dataset.count || "download");
   });
 })();
