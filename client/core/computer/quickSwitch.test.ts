@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { computerKey, HOLD, holdFrame, holdRow, parseRecent, switchesComputer, switchTargets, usedNow, walk, type SwitchInput } from "./quickSwitch";
+import { byPairing, computerKey, HOLD, holdFrame, holdRow, parseRecent, switchesComputer, switchTargets, usedNow, walk, type SwitchInput } from "./quickSwitch";
 
 const pc = (id: string, more: Partial<SwitchInput> = {}): SwitchInput => ({ id, name: id, needsYou: false, away: false, ...more });
 const six = [pc("a"), pc("b"), pc("c", { away: true }), pc("d"), pc("e", { needsYou: true }), pc("f")];
@@ -25,6 +25,14 @@ describe("the computers a switch offers", () => {
     expect(numbers(["d"])).toEqual(numbers(["a", "f", "b"]));
     const twelve = Array.from({ length: 12 }, (_, i) => pc(`p${i}`));
     expect(switchTargets(twelve, "p0", []).at(-1)!.number).toBeUndefined();
+  });
+
+  test("the order of pairing holds while the stored list moves: a new computer is last, a renamed one stays", () => {
+    const at = (time: number, name: string) => ({ id: `server_${time.toString(36)}_abc123`, name });
+    const [desk, lab, mini] = [at(1_700_000_000_000, "desk"), at(1_710_000_000_000, "lab"), at(1_720_000_000_000, "mini")];
+    expect(byPairing([mini, lab, desk]).map((c) => c.name)).toEqual(["desk", "lab", "mini"]);
+    expect(byPairing([lab, mini, desk]).map((c) => c.name)).toEqual(["desk", "lab", "mini"]);
+    expect(byPairing([{ id: "s1" }, { id: "s2" }]).map((c) => c.id)).toEqual(["s1", "s2"]);
   });
 
   test("a number key exists on Apple's keyboards only: Ctrl+Alt is AltGr elsewhere", () => {

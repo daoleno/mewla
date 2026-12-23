@@ -38,7 +38,16 @@ export interface SwitchTarget extends SwitchInput {
   number?: number;
 }
 
-/** The computers one can switch to, as the lists show them: recent first, the others as paired, the away ones last. */
+/**
+ * The computers in the order they were paired, which their ids say (`server_<time>_…`, core/servers.ts). The stored list
+ * does not: a new one, or one renamed or at a new address, goes to its front. An id of another kind keeps its place, first.
+ */
+export function byPairing<T extends { id: string }>(computers: readonly T[]): T[] {
+  const paired = (id: string) => parseInt(/^server_([0-9a-z]+)_/.exec(id)?.[1] ?? "0", 36);
+  return [...computers].sort((a, b) => paired(a.id) - paired(b.id));
+}
+
+/** The computers one can switch to (`computers` by pairing, `byPairing`), as the lists show them: recent first, the others as paired, the away ones last. */
 export function switchTargets(computers: readonly SwitchInput[], currentId: string | null | undefined, recent: readonly string[]): SwitchTarget[] {
   const rank = (id: string) => {
     const at = recent.indexOf(id);

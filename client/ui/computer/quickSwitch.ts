@@ -1,5 +1,5 @@
 import { batch, computed, effect, keymap, signal, Storage, untracked } from "nsh";
-import { computerKey, HOLD, holdFrame, holdRow, LAST_COMPUTER_KEY, parseRecent, RECENT_KEY, switchTargets, usedNow, walk, WALK_SHOW_MS, type HoldFrame, type SwitchTarget } from "../../core/computer/quickSwitch";
+import { byPairing, computerKey, HOLD, holdFrame, holdRow, LAST_COMPUTER_KEY, parseRecent, RECENT_KEY, switchTargets, usedNow, walk, WALK_SHOW_MS, type HoldFrame, type SwitchTarget } from "../../core/computer/quickSwitch";
 import { peerOf } from "../../core/computer/computers";
 import { ComputerPlaces, type Place } from "../../core/shell/computerPlaces";
 import { reuseRoutes } from "../../core/web/history";
@@ -71,7 +71,8 @@ effect(() => {
 });
 export const systemOf = (id: string): { os?: string; distro?: string } => known()[id] ?? {};
 
-const inputs = computed(() => servers().map((s) => ({ id: s.id, name: s.name || s.url, needsYou: Boolean(known()[s.id]?.needsYou), away: Boolean(known()[s.id]?.away) })));
+const paired = computed(() => byPairing(servers()));
+const inputs = computed(() => paired().map((s) => ({ id: s.id, name: s.name || s.url, needsYou: Boolean(known()[s.id]?.needsYou), away: Boolean(known()[s.id]?.away) })));
 
 /** The computers to switch to, as every list shows them. Empty with one computer: nothing to switch, so no gesture and no menu. */
 export const targets = computed(() => switchTargets(inputs(), current()?.id, recent()));
@@ -124,13 +125,13 @@ export function lastComputer(): void {
 
 /** A computer by its number (its place in the order of pairing), current or not. */
 export function computerByNumber(number: number): void {
-  const server = untracked(servers)[number - 1];
+  const server = untracked(paired)[number - 1];
   if (server) quickSwitch(server.id);
 }
 
 /** The computers with a number key, for the menu bar and the palette. */
 export function numbered(): { server: StoredServer; number: number }[] {
-  return servers().slice(0, 9).map((server, at) => ({ server, number: at + 1 }));
+  return paired().slice(0, 9).map((server, at) => ({ server, number: at + 1 }));
 }
 
 // --- A phone's hold -------------------------------------------------------------------------------------------------
