@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -125,6 +126,14 @@ func (s *Server) handleConn(conn net.Conn) {
 		_ = json.NewEncoder(conn).Encode(ErrorResponse("invalid_request", err.Error()))
 		return
 	}
+	// A client says one thing and waits, so what comes next from it is its end.
+	gone, hangUp := context.WithCancel(context.Background())
+	defer hangUp()
+	req.Gone = gone
+	go func() {
+		defer hangUp()
+		_, _ = io.Copy(io.Discard, conn)
+	}()
 	started := time.Now()
 	resp := s.Handler.HandleControlRequest(req)
 	if slowAuthRequests[req.Type] {

@@ -343,3 +343,32 @@ func TestTwoControlServersInOneDirectoryEachAnswerOnTheirOwnPath(t *testing.T) {
 		t.Errorf("left behind in the directory: %s", entry.Name())
 	}
 }
+
+type goneHandler struct{ gone chan struct{} }
+
+func (h goneHandler) HandleControlRequest(req Request) Response {
+	<-req.Gone.Done()
+	close(h.gone)
+	return Response{OK: true}
+}
+
+// A client that is killed while it waits ends what it asked for.
+func TestAHandlerHearsThatItsClientIsGone(t *testing.T) {
+	socketPath, err := DefaultSocketPath(shortStateDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := goneHandler{gone: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go (&Server{Path: socketPath, Handler: handler}).Run(ctx)
+	waitForSocketPath(t, socketPath)
+	if _, err := CallWithTimeout(socketPath, Request{Type: "computers"}, 200*time.Millisecond); err == nil {
+		t.Fatal("a request whose client stopped waiting was answered")
+	}
+	select {
+	case <-handler.gone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the handler was not told its client is gone")
+	}
+}

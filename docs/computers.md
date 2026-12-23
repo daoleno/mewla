@@ -162,8 +162,8 @@ echo "$TOKEN" | mewla computers run mac -- gh auth login --with-token
 
 `run` runs as you, with what you pipe in as its input. It stops after 2
 minutes unless you pass `-timeout` (30 minutes at most), ends everything the
-command started, and keeps up to 640 KB of output. Start longer work as a
-Worker. The other computer logs each run. A `mac:<path>` in Brain's reply
+command started, and keeps up to 640 KB of output. Stopping `mewla computers
+run` here (Ctrl-C) stops the command there too. Start longer work as a Worker. The other computer logs each run. A `mac:<path>` in Brain's reply
 opens that file with one tap.
 
 ## Remote access for the other computer
@@ -201,6 +201,11 @@ computer was last heard from. What it reports waits there and arrives when
 the link is back; nothing that could repeat an effect is resent. Starting a
 Worker, reading a file or running a command fails at once while the computer
 is offline.
+
+"Connected, but not answering" in `mewla computers list` means the link is
+open but nothing has come back over it for 25 seconds. The app shows the
+computer as offline then. Mewla opens the link anew by itself after about 45
+seconds, or after 2 minutes while something still arrives.
 
 ## Remove a computer
 

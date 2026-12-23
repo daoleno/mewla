@@ -32,3 +32,11 @@ func LentWorkers(m *Manager) map[string]bool {
 	}
 	return out
 }
+
+// FastQuiet shortens how long a link may answer nothing before it is not
+// called online, and before it is opened anew.
+func FastQuiet(quiet, renew time.Duration) func() {
+	saved := []time.Duration{quietAfter, renewAfter, renewBusyAfter}
+	quietAfter, renewAfter, renewBusyAfter = quiet, renew, 4*renew
+	return func() { quietAfter, renewAfter, renewBusyAfter = saved[0], saved[1], saved[2] }
+}

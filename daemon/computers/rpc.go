@@ -82,6 +82,8 @@ type OfflineError struct {
 	// Slow is set when the channel stayed up but no answer came within it:
 	// the computer is connected and busy, or the link is slow.
 	Slow time.Duration
+	// Busy is set when it had too many requests under way to take this one.
+	Busy bool
 	// Drops is how often its channel ended in the last ten minutes: a link
 	// that keeps dropping is reconnecting, not gone.
 	Drops int
@@ -100,6 +102,9 @@ func (e *OfflineError) Error() string {
 }
 
 func (e *OfflineError) offline() string {
+	if e.Busy {
+		return e.Name + " has too many requests under way; ask again later"
+	}
 	if e.Slow > 0 {
 		return fmt.Sprintf("%s did not answer within %s", e.Name, e.Slow)
 	}
@@ -126,6 +131,18 @@ func IsOffline(err error) bool {
 // handler (a Worker waiting to be ready) must not starve the ledger calls it
 // itself depends on, so the bound is generous.
 const maxConcurrentCalls = 64
+
+// maxWaitingCalls is how many more may wait for their turn; past it a call is
+// refused at once.
+const maxWaitingCalls = 128
+
+const codeBusy = "busy"
+
+// stopsWithCaller are the calls that end when nobody waits for their answer
+// any more: a command and a file read, as when an ssh client is killed. What
+// changes something that outlives the call (a Worker's start, a fact for the
+// ledger) runs to its end; only its answer is dropped.
+var stopsWithCaller = map[string]bool{methodRun: true, methodRead: true, methodStat: true}
 
 // SetHandler registers what this computer does for one method. Handlers are
 // set before Run.
@@ -177,17 +194,28 @@ func (m *Manager) Call(ctx context.Context, key, method string, args, reply any)
 	if len(raw)+len(method)+256 > maxFrameBytes {
 		return fmt.Errorf("%s: request too large for the channel", method)
 	}
-	if err := conn.write(frame{Type: "call", Call: &call{ID: id, Method: method, Args: raw}}); err != nil {
+	if err := conn.send(ctx, frame{Type: "call", Call: &call{ID: id, Method: method, Args: raw}}); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		logger.Info("a call to a computer could not be written; the channel ends", applog.Computer(name), "method", method, applog.Err(err))
 		conn.ws.Close()
 		return &OfflineError{Name: name, Since: time.Now().UTC(), Sent: true, Drops: drops + 1}
 	}
 	select {
 	case <-ctx.Done():
+		// What it holds there (a running command, a large answer on its way)
+		// ends now. An older Mewla ignores the word and finishes it.
+		go conn.write(frame{Type: "cancel", Cancel: id})
 		return ctx.Err()
 	case <-conn.closed:
 		return &OfflineError{Name: name, Since: time.Now().UTC(), Sent: true, Drops: drops + 1}
 	case got := <-waiting:
+		if got.Code == codeBusy {
+			// It never started there: as good as not asked, so what is kept
+			// for a computer that cannot be asked is kept for this one too.
+			return &OfflineError{Name: name, Since: since, Busy: true}
+		}
 		if got.Error != "" || got.Code != "" {
 			return &RemoteError{Code: got.Code, Message: got.Error}
 		}
@@ -222,8 +250,12 @@ func (conn *peerConn) takeAnswer(got answer) {
 	}
 }
 
-// serveCall runs one incoming call and writes its answer.
-func (m *Manager) serveCall(ctx context.Context, key string, conn *peerConn, incoming call) {
+// serveCall runs one incoming call and writes its answer. wanted ends when
+// the caller stops waiting; ctx only with the channel.
+func (m *Manager) serveCall(ctx, wanted context.Context, key string, conn *peerConn, incoming call) {
+	if stopsWithCaller[incoming.Method] {
+		ctx = wanted
+	}
 	m.mu.Lock()
 	handler := m.handlers[incoming.Method]
 	peer := Peer{Key: key, Name: m.peerNameLocked(key), DaemonID: m.peerDaemonIDLocked(key)}
@@ -262,7 +294,7 @@ func (m *Manager) serveCall(ctx context.Context, key string, conn *peerConn, inc
 	if len(out.Result) > maxFrameBytes-1024 {
 		out.Result, out.Code, out.Error = nil, "too_large", incoming.Method+": answer too large for the channel"
 	}
-	if err := conn.write(frame{Type: "answer", Answer: &out}); err != nil {
+	if err := conn.send(wanted, frame{Type: "answer", Answer: &out}); err != nil && wanted.Err() == nil {
 		logger.Warn("answer to a computer's call was not sent", applog.Computer(peer.Name), "method", incoming.Method, applog.Err(err))
 	}
 }

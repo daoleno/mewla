@@ -2,9 +2,11 @@ package computers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/daoleno/mewla/daemon/actor"
+	"io"
 	"log/slog"
 	"net/http"
 	"reflect"
@@ -111,7 +113,20 @@ type peerConn struct {
 	closed chan struct{}
 	callMu sync.Mutex
 	calls  map[string]chan answer
-	slots  callSlots
+	// serving ends the answer of each call under way here for the other
+	// side, by call id: its caller may stop waiting ("cancel").
+	serving map[string]context.CancelFunc
+	slots   callSlots
+	// takesParts: the other computer takes large frames in parts (bulk.go).
+	takesParts bool
+	bulk       *bulkFlow
+	// arrived counts parts not yet told to the other side ("got").
+	arrived atomic.Int64
+	tellGot chan struct{}
+	// pinged is when the oldest ping without an answer left, heard when
+	// anything last came in (Unix nanoseconds; pinged 0: none waits).
+	pinged atomic.Int64
+	heard  atomic.Int64
 	// retired is set when this computer closes the channel on purpose (a
 	// newer channel replaced it, or the person chose another address): its
 	// end says nothing about the link.
@@ -119,14 +134,127 @@ type peerConn struct {
 }
 
 func newPeerConn(ws *websocket.Conn, url string) *peerConn {
-	return &peerConn{ws: ws, url: url, wake: make(chan struct{}, 1), closed: make(chan struct{})}
+	return &peerConn{ws: ws, url: url, wake: make(chan struct{}, 1), closed: make(chan struct{}),
+		serving: map[string]context.CancelFunc{}, bulk: newBulkFlow(), tellGot: make(chan struct{}, 1)}
 }
 
 func (c *peerConn) write(f frame) error {
+	raw, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	return c.writeRaw(context.Background(), websocket.TextMessage, raw)
+}
+
+// writeRaw writes one message, unless ctx ended while it waited its turn.
+func (c *peerConn) writeRaw(ctx context.Context, kind int, message []byte) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return c.writeLocked(kind, message)
+}
+
+func (c *peerConn) writeLocked(kind int, message []byte) error {
 	_ = c.ws.SetWriteDeadline(time.Now().Add(writeWait))
-	return c.ws.WriteJSON(f)
+	return c.ws.WriteMessage(kind, message)
+}
+
+// A channel can stay open and carry nothing back: a path that swallows what
+// it is given, a computer that hangs. The websocket ping says so, since the
+// other side's read loop answers it. Without an answer for quietAfter the
+// computer is not called online; the channel is closed and dialed again once
+// nothing at all came in for renewAfter, or, while something still does (a
+// computer that predates parts, sending a long queue), after renewBusyAfter.
+// A lossy link stalls for 10-20 s and comes back (see writeWait), so the
+// first two are longer than that.
+var (
+	quietAfter     = 25 * time.Second
+	renewAfter     = 45 * time.Second
+	renewBusyAfter = 2 * time.Minute
+)
+
+// unanswered is how long the oldest ping has waited for its answer.
+func (c *peerConn) unanswered(now time.Time) time.Duration {
+	if at := c.pinged.Load(); at != 0 {
+		return now.Sub(time.Unix(0, at))
+	}
+	return 0
+}
+
+func (c *peerConn) quiet(now time.Time) bool { return c.unanswered(now) >= quietAfter }
+
+func (c *peerConn) needsRenewal(now time.Time) bool {
+	waited := c.unanswered(now)
+	return waited >= renewBusyAfter || waited >= renewAfter && now.Sub(time.Unix(0, c.heard.Load())) >= renewAfter
+}
+
+// read is the next frame of the channel; false when the message was a part of
+// one still under way.
+func (c *peerConn) read(parts partials) (frame, bool, error) {
+	var incoming frame
+	kind, reader, err := c.ws.NextReader()
+	if err != nil {
+		return incoming, false, err
+	}
+	raw, err := io.ReadAll(heardReader{reader, c})
+	if err != nil {
+		return incoming, false, err
+	}
+	if kind == websocket.BinaryMessage {
+		whole, counts, err := parts.add(raw)
+		if err != nil {
+			return incoming, false, err
+		}
+		if counts {
+			c.arrived.Add(1)
+			select {
+			case c.tellGot <- struct{}{}:
+			default:
+			}
+		}
+		if whole == nil {
+			return incoming, false, nil
+		}
+		raw = whole
+	}
+	if err := json.Unmarshal(raw, &incoming); err != nil {
+		return incoming, false, err
+	}
+	return incoming, true, nil
+}
+
+// heardReader notes that bytes came in, also in the middle of a long message.
+type heardReader struct {
+	io.Reader
+	conn *peerConn
+}
+
+func (r heardReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if n > 0 {
+		r.conn.heard.Store(time.Now().UnixNano())
+	}
+	return n, err
+}
+
+// gotLoop tells the other side which parts arrived. It is not the read loop
+// that does: two read loops waiting to write would stop both ends.
+func (c *peerConn) gotLoop(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.tellGot:
+		}
+		if n := c.arrived.Swap(0); n > 0 {
+			if err := c.write(frame{Type: "got", Got: int(n)}); err != nil {
+				c.ws.Close()
+				return
+			}
+		}
+	}
 }
 
 // writeWait is how long one frame may take to leave. A write that times out
@@ -443,6 +571,7 @@ func (m *Manager) hello() Hello {
 		Caps:         caps,
 		OpenRequests: m.openRequests(),
 		SpawnKeys:    true,
+		Parts:        true,
 		Addresses:    m.ownAddresses(),
 	}
 }
@@ -507,6 +636,8 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 		old.retired.Store(true)
 		old.ws.Close()
 	}
+	conn.takesParts = remote.Parts
+	conn.heard.Store(time.Now().UnixNano())
 	m.conns[key] = conn
 	m.hellos[key] = remote
 	name := m.peerNameLocked(key)
@@ -584,16 +715,31 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 		defer workers.Done()
 		m.factLoop(ctx, key)
 	}()
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		conn.gotLoop(ctx)
+	}()
 	conn.ws.SetPongHandler(func(string) error {
+		now := time.Now()
+		conn.heard.Store(now.UnixNano())
+		if conn.quiet(now) {
+			defer m.changed()
+		}
+		conn.pinged.Store(0)
 		_ = conn.ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 		return nil
 	})
+	parts := partials{}
 	for {
 		_ = conn.ws.SetReadDeadline(time.Now().Add(90 * time.Second))
-		var incoming frame
-		if err := conn.ws.ReadJSON(&incoming); err != nil {
+		incoming, whole, err := conn.read(parts)
+		if err != nil {
 			readErr = err
 			return
+		}
+		if !whole {
+			continue
 		}
 		m.mu.Lock()
 		m.lastSeen[key] = time.Now().UTC()
@@ -603,15 +749,43 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 			if incoming.Call == nil {
 				continue
 			}
-			if !conn.slots.acquire(ctx) {
-				return
+			// The read loop never waits for a slot: answers, cancels and
+			// pings come through it too.
+			callCtx, stop := context.WithCancel(ctx)
+			conn.callMu.Lock()
+			busy := len(conn.serving) >= maxConcurrentCalls+maxWaitingCalls
+			if !busy {
+				conn.serving[incoming.Call.ID] = stop
 			}
+			conn.callMu.Unlock()
 			calls.Add(1)
 			go func(incoming call) {
 				defer calls.Done()
+				defer stop()
+				if busy {
+					_ = conn.write(frame{Type: "answer", Answer: &answer{ID: incoming.ID, Code: codeBusy, Error: m.name() + " has too many requests under way; ask again later"}})
+					return
+				}
+				defer func() {
+					conn.callMu.Lock()
+					delete(conn.serving, incoming.ID)
+					conn.callMu.Unlock()
+				}()
+				if !conn.slots.acquire(callCtx) {
+					return
+				}
 				defer conn.slots.release()
-				m.serveCall(ctx, key, conn, incoming)
+				m.serveCall(ctx, callCtx, key, conn, incoming)
 			}(*incoming.Call)
+		case "cancel":
+			conn.callMu.Lock()
+			stop := conn.serving[incoming.Cancel]
+			conn.callMu.Unlock()
+			if stop != nil {
+				stop()
+			}
+		case "got":
+			conn.bulk.got(incoming.Got, time.Now())
 		case "answer":
 			if incoming.Answer != nil {
 				conn.takeAnswer(*incoming.Answer)
@@ -654,6 +828,7 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 	// tick); it rides a hello with the caps last sent.
 	sentCount := m.openRequests()
 	sentAllows := false
+	wasQuiet := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -661,6 +836,26 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 		case <-conn.wake:
 		case <-ticker.C:
 			pings++
+			now := time.Now()
+			if conn.needsRenewal(now) {
+				logger.Warn("a computer's link is open but answers nothing; opening it anew", applog.Computer(m.PeerName(key)), slog.Duration("unanswered", conn.unanswered(now).Round(time.Second)))
+				conn.ws.Close()
+				return
+			}
+			if quiet := conn.quiet(now); quiet != wasQuiet {
+				wasQuiet = quiet
+				m.changed()
+			}
+			if pings%2 == 0 {
+				// The library lets a ping go out beside the writer, so it
+				// does not wait behind what is being written.
+				conn.pinged.CompareAndSwap(0, now.UnixNano())
+				if err := conn.ws.WriteControl(websocket.PingMessage, nil, now.Add(writeWait)); err != nil {
+					logger.Info("a ping to a computer could not be written; the channel ends", applog.Err(err))
+					conn.ws.Close()
+					return
+				}
+			}
 			if pings%6 != 0 && !sameCount(m.openRequests(), sentCount) {
 				hello := m.helloFor(key)
 				if err := conn.write(frame{Type: "hello", Hello: &hello}); err != nil {
@@ -681,14 +876,6 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 					sentCount = hello.OpenRequests
 					sentAllows = hello.AllowsYou
 					sentAddresses = hello.Addresses
-				}
-				conn.writeMu.Lock()
-				err := conn.ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeWait))
-				conn.writeMu.Unlock()
-				if err != nil {
-					logger.Info("a ping to a computer could not be written; the channel ends", applog.Err(err))
-					conn.ws.Close()
-					return
 				}
 			}
 		}
@@ -855,7 +1042,8 @@ func listed(views []PeerView, all bool) []PeerView {
 
 func (m *Manager) fillLiveLocked(key string, view *PeerView) {
 	if conn := m.conns[key]; conn != nil {
-		view.Online = true
+		view.NotAnswering = conn.quiet(time.Now())
+		view.Online = !view.NotAnswering
 		view.URL = conn.url
 	}
 	if hello, ok := m.hellos[key]; ok {

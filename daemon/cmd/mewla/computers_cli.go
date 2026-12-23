@@ -224,6 +224,8 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 			state := "offline"
 			if peer.Online {
 				state = "online"
+			} else if peer.NotAnswering {
+				state = "connected, but not answering"
 			} else if peer.Drops >= 2 {
 				state = "reconnecting"
 			} else if peer.LastSeen != nil {

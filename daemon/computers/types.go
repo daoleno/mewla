@@ -85,6 +85,8 @@ type Hello struct {
 	// Key with the Worker it already started, so a spawn lost in a link drop
 	// can be asked again without starting a second one.
 	SpawnKeys bool `json:"spawn_keys,omitempty"`
+	// Parts: this computer takes a large call or answer in parts (bulk.go).
+	Parts bool `json:"parts,omitempty"`
 	// Addresses are where the sender can be reached (its address book:
 	// tailnet, LAN, its Mewla remote access address once signed in). The
 	// computer that dials it learns new ones and prefers the one that holds
@@ -99,6 +101,10 @@ type frame struct {
 	Call   *call   `json:"call,omitempty"`
 	Answer *answer `json:"answer,omitempty"`
 	Error  string  `json:"error,omitempty"`
+	// Cancel is the id of a call its caller no longer waits for ("cancel").
+	Cancel string `json:"cancel,omitempty"`
+	// Got is how many more parts of large frames arrived ("got").
+	Got int `json:"got,omitempty"`
 }
 
 // Request is the control-socket and admin-route request.
@@ -169,17 +175,20 @@ type RemovedPeer struct {
 const removedKeep = 20
 
 type PeerView struct {
-	Name      string     `json:"name"`
-	DaemonID  string     `json:"daemon_id,omitempty"`
-	DeviceID  string     `json:"device_id,omitempty"`
-	Direction string     `json:"direction"`
-	Online    bool       `json:"online"`
-	LastSeen  *time.Time `json:"last_seen,omitempty"`
-	Version   string     `json:"version,omitempty"`
-	Protocol  int        `json:"protocol,omitempty"`
-	Caps      *Caps      `json:"caps,omitempty"`
-	URL       string     `json:"url,omitempty"`
-	LastError string     `json:"last_error,omitempty"`
+	Name      string `json:"name"`
+	DaemonID  string `json:"daemon_id,omitempty"`
+	DeviceID  string `json:"device_id,omitempty"`
+	Direction string `json:"direction"`
+	Online    bool   `json:"online"`
+	// NotAnswering: its channel is open but nothing comes back over it, so
+	// it is not Online; the channel is opened anew if that goes on.
+	NotAnswering bool       `json:"not_answering,omitempty"`
+	LastSeen     *time.Time `json:"last_seen,omitempty"`
+	Version      string     `json:"version,omitempty"`
+	Protocol     int        `json:"protocol,omitempty"`
+	Caps         *Caps      `json:"caps,omitempty"`
+	URL          string     `json:"url,omitempty"`
+	LastError    string     `json:"last_error,omitempty"`
 	// Drops is how often its channel ended in the last 10 minutes: online
 	// with drops is a link that keeps reconnecting.
 	Drops int `json:"drops,omitempty"`

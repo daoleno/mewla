@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -39,6 +40,9 @@ type BrainWorkListOptions struct {
 }
 
 type Request struct {
+	// Gone ends when the client that asked hangs up (killed, or tired of
+	// waiting); set by the server, for what is no use to anyone after that.
+	Gone              context.Context               `json:"-"`
 	BrowserRequest    *browser.Request              `json:"browser_request,omitempty"`
 	ConnectionRequest *connections.Request          `json:"connection_request,omitempty"`
 	WatchRequest      *watch.Request                `json:"watch_request,omitempty"`

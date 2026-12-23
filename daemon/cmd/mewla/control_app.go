@@ -207,7 +207,15 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 		if caller := strings.TrimSpace(req.CallerSession); caller != "" {
 			asked.Asker = "Session " + caller
 		}
-		result, err := a.computers.Handle(context.Background(), asked)
+		ctx := context.Background()
+		switch asked.Action {
+		case "run", "read", "ls":
+			// Of no use to anyone once the command that asked is gone.
+			if req.Gone != nil {
+				ctx = req.Gone
+			}
+		}
+		result, err := a.computers.Handle(ctx, asked)
 		if err != nil {
 			return control.ErrorResponse("computers_failed", err.Error())
 		}
