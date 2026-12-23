@@ -699,6 +699,7 @@ export function ChatTimeline(props: {
   // How far the list is from its newest end, as it last scrolled (for the capsule's rest).
   let fromEnd = 0;
   let viewport = 0;
+  let width = 0;
   let shownFirst: string | undefined;
   const mounted = signal(false);
   const anchor = signal<ViewRef | undefined>(undefined);
@@ -727,9 +728,9 @@ export function ChatTimeline(props: {
       list.scrollToEnd({ animated: false });
     }, delay);
   };
-  const settleEnd = (by: string) => {
+  const settleEnd = (by: string, within = 250) => {
     if (dragging || !following) return;
-    settleUntil = Date.now() + 250;
+    settleUntil = Date.now() + within;
     settleTries = 0;
     scheduleSettle(by, 50);
   };
@@ -933,6 +934,10 @@ export function ChatTimeline(props: {
           if (!untracked(shown)) return;
           fromEnd = contentSize.height - (offset.y + size.height);
           viewport = size.height;
+          // A new width (the phone turned, a window resized) wraps every row again: the list passes places short of its
+          // end while it and the keyboard settle, and on NSH 0.11 Android it stays at one. Nobody scrolled there.
+          if (width && size.width !== width) settleEnd("width", 1000);
+          width = size.width;
           if (scrollTraceOn() && (Number.isNaN(lastTraced) || Math.abs(offset.y - lastTraced) > 1)) {
             trace("scroll", { offset: Math.round(offset.y), content: Math.round(contentSize.height), viewport: Math.round(size.height), fromEnd: Math.round(fromEnd), dragging, jump: Number.isNaN(lastTraced) ? 0 : Math.round(offset.y - lastTraced) });
             lastTraced = offset.y;
