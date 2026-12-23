@@ -43,6 +43,8 @@ mod permission_flow;
 #[cfg(target_os = "macos")]
 mod permissions;
 #[cfg(target_os = "macos")]
+mod reopen;
+#[cfg(target_os = "macos")]
 mod secure;
 #[cfg(target_os = "macos")]
 mod share;
@@ -161,6 +163,7 @@ fn main() -> std::process::ExitCode {
     // NSH's texts painted off the main thread drawn again whenever the window can be seen again (text_heal.rs).
     if let Some(mtm) = nsh_platform_macos::objc2::MainThreadMarker::new() {
         text_heal::install(mtm);
+        reopen::install(mtm);
     }
     if let Some(seconds) = std::env::var("MEWLA_APP_PROOF_BLANK_TEXT").ok().and_then(|s| s.parse().ok()) {
         text_heal::blank_for_proof(seconds);
