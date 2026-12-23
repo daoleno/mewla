@@ -1,6 +1,6 @@
 import { computed, signal, Text, untracked, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import { answerAsk, ASK_DONE, askAt, askBlocks, askOrdinal, dismissAsk, parseAsk, type BrainAsk } from "../../core/timeline/asks";
+import { answerAsk, ASK_DONE, askAt, askBlocks, askOrdinal, dismissAsk, parseAsk, saysMoreThanAsks, type BrainAsk } from "../../core/timeline/asks";
 import { cardWaitWords } from "../../core/timeline/cardWait";
 import { choiceList, ChoiceMark, ChoiceRow } from "../kit/ChoiceRow";
 import { density, requestCardSize, threadType } from "../kit/density";
@@ -31,6 +31,8 @@ export interface AskReply {
 
 type Shown =
   | { kind: "card"; ask?: BrainAsk }
+  /** Brain closing what the person's own press had closed: the card's line and their message say it already. */
+  | { kind: "none" }
   /** How it ended, or that a later reply asks it again. */
   | { kind: "line"; mark: "done" | "passed" | "later"; question: string; answer: string };
 
@@ -51,6 +53,7 @@ export function AskCard(props: { code: string; reply: AskReply; host: AskHost })
   const shown = computed((): Shown => {
     const words = block();
     const found = kept();
+    if (words.settled && found?.ask.state === "answered" && saysMoreThanAsks(props.reply.text())) return { kind: "none" };
     if (words.settled) return { kind: "line", mark: "done", question: found?.ask.question ?? "", answer: words.answer || found?.ask.answer || "Settled" };
     const question = found?.newest ? found.ask.question : words.question;
     if (said() !== null) return { kind: "line", mark: said() ? "done" : "passed", question, answer: said() || "Not needed" };
@@ -61,11 +64,13 @@ export function AskCard(props: { code: string; reply: AskReply; host: AskHost })
   });
   const line = () => { const now = shown(); return now.kind === "line" ? now : undefined; };
   return (
-    <View class="py-1.5">
-      <If when={line()} else={<OpenAsk block={block} ask={() => kept()?.ask} host={props.host} onSaid={(answer) => { animateLayout(); said.set(answer); }} />}>
-        {(settled) => <AskLine line={settled} />}
-      </If>
-    </View>
+    <If when={shown().kind !== "none"}>
+      <View class="py-1.5">
+        <If when={line()} else={<OpenAsk block={block} ask={() => kept()?.ask} host={props.host} onSaid={(answer) => { animateLayout(); said.set(answer); }} />}>
+          {(settled) => <AskLine line={settled} />}
+        </If>
+      </View>
+    </If>
   );
 }
 

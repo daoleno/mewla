@@ -64,6 +64,14 @@ describe("what Brain asks in a reply", () => {
     expect(app.texts().filter((text) => text === "Post it")).toHaveLength(2);
   });
 
+  test("answered with its button, Brain closing it again adds no second line, unless that is all it says", async () => {
+    const closing = block("Post it", " a1 settled");
+    const app = await brainWith([reply("m1", 1, CLIP), reply("m2", 2, `${closing}\n\nPosting it.`), reply("m3", 3, closing)],
+      [ask("a1", "m1", 0, { state: "answered", answer: "Post it", settles: [{ message_id: "m2", block: 0 }, { message_id: "m3", block: 0 }] })]);
+    await app.waitUntil(() => app.count("id:ask-line") === 2);
+    expect(app.texts()).toContain("Posting it.");
+  });
+
   test("a reply just written shows its card at once, and its answers wait until the computer keeps the ask", async () => {
     const app = await brainWith([reply("m1", 1, CLIP)], []);
     await app.waitFor("id:ask-card");

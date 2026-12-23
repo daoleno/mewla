@@ -140,6 +140,9 @@ export function askAt(asks: readonly BrainAsk[], messageId: string, block: numbe
   return null;
 }
 
+/** Whether a reply says anything beside its ask blocks. */
+export const saysMoreThanAsks = (text: string): boolean => runs(text).some((run) => !run.ask && run.lines.some((line) => line.trim()));
+
 /** A reply's text with each ask as plain words (a copy, a comic, a line that names it). */
 export function readableAsks(text: string): string {
   if (!text.includes(ASK_LANGUAGE)) return text;
