@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, platform, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
+import { cleanup, computed, effect, Image, platform, Scroll, signal, Text, untracked, View, windowSize } from "nsh";
 import type { JSX } from "nsh";
 import { Button, Menu, MenuItem } from "nsh/base";
 import { isAvailable as mobile } from "nsh/mobile";
@@ -31,7 +31,11 @@ import { Icon, type IconName } from "../../kit/Icon";
 import { inFront } from "../../kit/inFront";
 import type { PageNav } from "../routes";
 import { agentDisplays, displayOfWorker } from "../../screenfloat/agentDisplays";
-import { canShowFullSize, modifiersFor, needsSoftKeyboard, RemoteSession, RemoteView } from "./RemoteView";
+import { canShowFullSize, modifiersFor, needsSoftKeyboard, RemoteSession, RemoteView, STILL_QUIET_MS } from "./RemoteView";
+import { lastPicture } from "./lastPicture";
+import { canSwitch } from "../../computer/quickSwitch";
+import { ComputerName, HoldToSwitch } from "../../computer/Switcher";
+import { composerFocused, registerPicture } from "../../shell/desktop/keys";
 import { createStage, ScreenMenuChevron, StageBarEnd, StageBody, StageChip, StageMenu, StageTabs } from "./Stage";
 import { withoutSessionId } from "../../../core/sessions/listRow";
 import { isMacApp } from "../../mac/local";
@@ -88,6 +92,8 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
   const isCurrent = (id: string) => untracked(server)?.id === id;
   /** The person chose this computer's own screen over its agents' browser windows. */
   const ownScreen = signal(false);
+  /** Which computers it was chosen on, for coming back to one. */
+  const ownScreens = new Map<string, boolean>();
   const title = () => status()?.name || server()?.name || "this computer";
 
   const clearNote = () => {
@@ -234,11 +240,12 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
     untracked(() => {
       const id = target?.id ?? "";
       if (id === serverId) return;
+      ownScreens.set(serverId, ownScreen());
       serverId = id;
       epoch++;
       dropSession();
       keepKeys = false;
-      ownScreen.set(false);
+      ownScreen.set(ownScreens.get(id) ?? false);
       status.set(null);
       iphone.set(null);
       watching.set(null);
@@ -290,6 +297,50 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
   const displaysPage = () => linuxDisplays() || agentWindows();
   // Agents' displays: one stage, one agent at a time.
   const stage = createStage({ server, active: displaysPage, focus: props.worker });
+  // The view on the page has the keyboard, and a switch of computer (or its key let go with Esc) gives it back: to the
+  // view there is, or to the next computer's as it comes up (ui/shell/desktop/keys.ts).
+  const shownView = () => (displaysPage() ? stage.session() : session());
+  let nextTakes = false;
+  effect(() => {
+    const view = shownView();
+    untracked(() => {
+      view?.setOthers(canSwitch());
+      if (!view || !nextTakes) return;
+      nextTakes = false;
+      if (!composerFocused()) view.takeKeys();
+    });
+  });
+  effect(() => {
+    const on = canSwitch();
+    untracked(() => shownView()?.setOthers(on));
+  });
+  cleanup(registerPicture({
+    has: () => Boolean(untracked(shownView)?.hasKeys),
+    take: () => {
+      const view = untracked(shownView);
+      nextTakes = !view;
+      view?.takeKeys();
+    },
+  }));
+  // Coming back to a computer: what its screen last showed, still, until the new view's first frame; the wait shows
+  // over it only once that takes a while, as when the app comes back.
+  const wakes = computed(() => {
+    if (!lastPicture(server()?.id)) return false;
+    const view = shownView();
+    if (displaysPage()) {
+      if (stage.displays() !== null && !stage.current()) return false;
+    } else if (phase() !== "live") return phase() === "checking";
+    return !view || (view.phase() === "connecting" && !view.still());
+  });
+  const wakesLate = signal(false);
+  effect(() => {
+    if (!wakes()) return;
+    const timer = setTimeout(() => wakesLate.set(true), STILL_QUIET_MS);
+    return () => {
+      clearTimeout(timer);
+      wakesLate.set(false);
+    };
+  });
   const ownScreenEntry = () => (status()?.platform !== "linux" ? { title: title(), open: () => ownScreen.set(true) } : undefined);
   // On a computer with a screen of its own, an agent's browser window that opens while the page is up shows at once:
   // its windows are read every few seconds while the page is in front (the list itself reads them while it shows).
@@ -371,7 +422,8 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
   // Held sideways the picture owns the display: no header, no status bar, the controls beside it.
   const immersive = () => windowSize().height < ROOMY_MIN_HEIGHT && !platform.desktop;
   const live = () => session()?.phase() === "live";
-  const fullBleed = () => immersive() && phase() === "live" && !!session() && session()!.phase() !== "lost";
+  // Coming back to a computer on its side too: its last picture has the whole display, with no bar flashing by.
+  const fullBleed = () => immersive() && ((wakes() && !displaysPage()) || (phase() === "live" && !!session() && session()!.phase() !== "lost"));
   effect(() => {
     const centered = immersive();
     untracked(() => session()?.setAlign(centered ? "center" : "top"));
@@ -464,14 +516,18 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
   const macBar = isMacApp();
   const macMenuOpen = signal(false);
   // The trigger is chosen once per call (`chevron` is a plain argument, not a signal), so it is a statement, not a ternary around JSX.
-  const optionsTrigger = (testID: string, chevron: boolean) => {
+  // Held sideways the bar and its title are gone: the rail's ⋯ is what a hold turns into the list of computers.
+  const railMenuOpen = signal(false);
+  const optionsTrigger = (testID: string, chevron: boolean, inRail: boolean) => {
     if (chevron) return <ScreenMenuChevron testID={testID} />;
+    if (inRail) return <HoldToSwitch testID={testID} label="Screen options" onPress={() => railMenuOpen.set(true)} class="size-11 items-center justify-center rounded-full active:bg-white/15"><Icon name="more-horizontal" size={20} tone="onBlack" /></HoldToSwitch>;
     return <View testID={testID} accessibilityLabel="Screen options" role="button" class="size-11 items-center justify-center rounded-full active:bg-white/15"><Icon name="more-horizontal" size={20} tone="onBlack" /></View>;
   };
-  const optionsMenu = (testID: string, chevron = false) => (
-    <Menu trigger={optionsTrigger(testID, chevron)}
-      {...(chevron ? { open: macMenuOpen() } : {})} onOpenChange={({ open }: { open: boolean }) => {
+  const optionsMenu = (testID: string, chevron = false, inRail = false) => (
+    <Menu trigger={optionsTrigger(testID, chevron, inRail)}
+      {...(chevron ? { open: macMenuOpen() } : inRail ? { open: railMenuOpen() } : {})} onOpenChange={({ open }: { open: boolean }) => {
         if (chevron) macMenuOpen.set(open);
+        if (inRail) railMenuOpen.set(open);
         // Closed: the keyboard is the picture's again, with no click on it first.
         if (!open) untracked(session)?.takeKeys();
       }} popupClass={menuPopup()} backdropClass={MENU_BACKDROP}>
@@ -594,7 +650,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
               {indicator()}
               <If when={watching()}><RailButton icon="stop" label={`Stop ${agentLabel()}`} tone="seal" disabled={busy()} onPress={stopWatched} /></If>
               {keyboardButton()}
-              {optionsMenu("screen-rail-options")}
+              {optionsMenu("screen-rail-options", false, true)}
             </Scroll></If>
         </View>
       </View>
@@ -606,7 +662,7 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
   const pageTitle = () => (
     <View class="min-w-[136px] flex-1 flex-row items-center">
       {keyed(headerKind, (kind) =>
-        <If when={kind === "linux"} else={<Text role="header" class="min-w-0 shrink text-title font-bold text-white line-clamp-1">{title()}</Text>}><If when={wide() || platform.desktop} else={<StageChip stage={stage} />}><StageTabs stage={stage} /></If></If>,
+        <If when={kind === "linux"} else={<View class="min-w-0 shrink"><ComputerName testID="screen-title" name={title()} class="text-title font-bold text-white" header onBlack /></View>}><If when={wide() || platform.desktop} else={<StageChip stage={stage} />}><StageTabs stage={stage} /></If></If>,
       )}
       <If when={macBar}>{keyed(headerKind, (kind) =>
         <If when={kind === "own"} else={<If when={kind === "linux"}><StageMenu stage={stage} serverName={title()} menuItems={phoneItem()} hasMenuItems={phoneOn} ownScreen={ownScreenEntry()}
@@ -645,7 +701,13 @@ export function ScreenPage(props: { nav: PageNav; worker?: string }) {
       {...(mobile ? { headerTitle: titleRow() } : {})}
       statusBar={{ hidden: fullBleed(), foreground: "light" }}
     >
-      <View class="flex-1 bg-black">{((key) => untracked(() => body(key)))(view().key)}</View>
+      <View class="flex-1 bg-black">
+        {((key) => untracked(() => body(key)))(view().key)}
+        <If when={wakes()}><View testID="screen-last-picture" class="absolute inset-0 bg-black" style={{ pointerEvents: "none" }}>
+            <Image src={lastPicture(server()?.id)!} class="h-full w-full" style={{ objectFit: "contain" }} fadeDuration={0} accessibilityElementsHidden />
+            <If when={wakesLate()}><View class="absolute inset-0 items-center justify-center bg-black/40"><Spinner size={20} tone="onBlackSoft" /></View></If>
+          </View></If>
+      </View>
       <ConnectionSheet
         open={details()}
         onClose={() => details.set(false)}

@@ -15,6 +15,7 @@ import type { StoredServer } from "../../../core/storedServerContract";
 import { SCREEN_VIEWER_SOURCE } from "./viewerSource";
 import { screenWebViewScrolls } from "../../../core/screen/viewerHost";
 import { viewerBaseUrl } from "../../viewerBase";
+import { keepPicture } from "./lastPicture";
 import { writeClipboard } from "../../kit/clipboard";
 import { showAlert } from "../../shell/alert";
 import { haptic } from "../../shell/haptics";
@@ -212,7 +213,7 @@ export class RemoteSession {
         this.viewerReady = true;
         this.stopViewerWatch?.();
         this.stopViewerWatch = null;
-        this.post([{ type: "align", align: this.align }, { type: "computer", mac: this.mac }, ...(this.options.controls === false ? [{ type: "controls" as const, on: false }] : [])], true);
+        this.post([{ type: "align", align: this.align }, { type: "computer", mac: this.mac }, { type: "others", on: this.others }, ...(this.options.controls === false ? [{ type: "controls" as const, on: false }] : [])], true);
         this.flush();
         return;
       case "signal":
@@ -239,6 +240,9 @@ export class RemoteSession {
       case "haptic":
         // A hold took (a right click, or a drag about to start): the finger feels it before the picture shows it.
         haptic.impact();
+        return;
+      case "picture":
+        if (untracked(this.phase) === "live") keepPicture(this.server.id, message.image);
         return;
       case "keys":
         this.keysMoved(message.on);
@@ -482,6 +486,15 @@ export class RemoteSession {
     this.fitted = null;
     this.rtt.set(null);
     if (connection || !hold) this.post([{ type: "close", hold }]);
+  }
+
+  private others = false;
+
+  /** The person has other computers to go to: the view keeps their keys out of the remote and tells what it shows. */
+  setOthers(on: boolean): void {
+    if (on === this.others) return;
+    this.others = on;
+    this.post([{ type: "others", on }]);
   }
 
   private mac = false;

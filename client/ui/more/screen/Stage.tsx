@@ -12,6 +12,7 @@ import { Icon } from "../../kit/Icon";
 import { inFront } from "../../kit/inFront";
 import { GuardedSheet as Sheet } from "../../shell/AppSheet";
 import { wide } from "../../shell/layout";
+import { HoldToSwitch } from "../../computer/Switcher";
 import { canShowFullSize, modifiersFor, needsSoftKeyboard, RemoteSession, RemoteView } from "./RemoteView";
 
 /** How often the stage reads the computer's displays again, so an agent that starts or ends shows up. */
@@ -77,6 +78,8 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
   const canFront = signal(false);
   let shown: string | null = null;
   let serverId = "";
+  /** The agent the person chose on each computer, for coming back to it. */
+  const chosen = new Map<string, string | null>();
   let gone = false;
 
   const names = (id: string) => workers().find((w) => w.id === id)?.name;
@@ -119,9 +122,10 @@ export function createStage(opts: { server: () => StoredServer | null; active: (
     const id = opts.server()?.id ?? "";
     untracked(() => {
       if (id === serverId) return;
+      chosen.set(serverId, picked());
       serverId = id;
       displays.set(null);
-      picked.set(null);
+      picked.set(chosen.get(id) ?? null);
       shown = null;
       issue.set(null);
     });
@@ -283,13 +287,13 @@ export function StageChip(props: { stage: Stage }) {
   const name = () => props.stage.current()?.name ?? "Screen";
   const several = () => props.stage.agents().length > 1;
   return (
-    <Button hitSlop={{ top: 4, bottom: 4 }} testID="stage-chip" accessibilityLabel={several() ? `${name()}, switch agent` : name()} onPress={() => props.stage.setSwitcher(true)}
+    <HoldToSwitch hitSlop={{ top: 4, bottom: 4 }} testID="stage-chip" label={several() ? `${name()}, switch agent` : name()} onPress={() => props.stage.setSwitcher(true)}
       class="h-9 max-w-full min-w-0 flex-row items-center gap-2 rounded-full bg-white/15 pl-1.5 pr-3 active:opacity-70">
       <Avatar name={name()} />
       <Text class="min-w-[64px] shrink text-body font-semibold text-white line-clamp-1">{name()}</Text>
       <If when={props.stage.current()?.acting}><View class="size-1.5 rounded-full bg-white" /></If>
       <Icon name="chevron-down" size={14} tone="onBlack" />
-    </Button>
+    </HoldToSwitch>
   );
 }
 

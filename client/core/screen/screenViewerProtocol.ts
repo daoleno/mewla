@@ -32,6 +32,8 @@ export type ScreenHostMessage =
   | { type: "controls"; on: boolean }
   /** The computer is a Mac: when its offer does not say (an older one), its video carries the cursor. */
   | { type: "computer"; mac: boolean }
+  /** The person has other computers: the app's keys that go to them are not the remote's, and what the view shows is told for coming back to it. */
+  | { type: "others"; on: boolean }
   /** The app's own keyboard field has the keys (a phone's keyboard is up): a tap leaves them there. */
   | { type: "typing"; on: boolean }
   /** The person is back at the picture (its menu closed, Reconnect): it takes the keyboard again. */
@@ -59,6 +61,8 @@ export type ScreenViewerMessage =
   | { type: "disconnected"; clean: boolean }
   | { type: "zoom"; zoom: number }
   | { type: "haptic" }
+  /** What the view shows now, a small JPEG as a data URL (`others`). */
+  | { type: "picture"; image: string }
   /** The picture has the keyboard, or lost it (to something else in the app, or with the whole window). */
   | { type: "keys"; on: boolean }
   | { type: "paste"; why: PasteWhy }
@@ -85,7 +89,7 @@ export type ScreenViewerMessage =
       pair?: string;
     };
 
-const VIEWER_TYPES = new Set(["ready", "signal", "connected", "disconnected", "zoom", "haptic", "stats", "size", "still", "keys", "paste", "pasteFailed", "clipboard"]);
+const VIEWER_TYPES = new Set(["ready", "signal", "connected", "disconnected", "zoom", "haptic", "stats", "size", "still", "keys", "paste", "pasteFailed", "clipboard", "picture"]);
 /** A copied picture is the one long message. */
 const LONGEST = 1_000_000;
 const LONGEST_CLIPBOARD = 24_000_000;
@@ -98,6 +102,7 @@ export function parseScreenViewerMessage(raw: string): ScreenViewerMessage | nul
     if (!value || typeof value.type !== "string" || !VIEWER_TYPES.has(value.type)) return null;
     if (raw.length > LONGEST && value.type !== "clipboard") return null;
     if (value.type === "clipboard" && typeof (value.text ?? value.image) !== "string") return null;
+    if (value.type === "picture" && !(typeof value.image === "string" && value.image.startsWith("data:image/jpeg;base64,"))) return null;
     if (value.type === "signal" && !isSignal(value.signal)) return null;
     if (value.type === "size" && ![value.width, value.height, value.dpr].every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0)) return null;
     return value as ScreenViewerMessage;

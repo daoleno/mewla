@@ -6,6 +6,7 @@
 // the native WebView and for web; app code imports only the output.
 import Keyboard from "@novnc/novnc/core/input/keyboard.js";
 import { TOUCH, TouchControl } from "../../../../core/screen/touchControl";
+import { switchesComputer } from "../../../../core/computer/quickSwitch";
 import { appleKeyboard, composes, KEYSYM, pastes, RemoteKeys } from "../../../../core/screen/remoteKeys";
 import { CLIPBOARD_MAX } from "../../../../core/screen/clipboardWire";
 import { createVideoPicture } from "./video.js";
@@ -454,9 +455,17 @@ export function mountScreenViewer(container, post) {
   // Shortcuts that are the Mac's own, for its windows and apps: ⌘Q, ⌘H, ⌘M, ⌘`. (⌘Tab and ⌘Space never get here.)
   const macsOwn = (e) => apple && e.metaKey && !e.ctrlKey && !e.altKey && ["KeyQ", "KeyH", "KeyM", "Backquote"].includes(e.code);
 
+  // The app's keys to the person's other computers (`others`): the app's, not the remote's, and what is held for them
+  // is let go there (its release may never come here).
+  let others = false;
+
   root.addEventListener("keydown", (e) => {
     reading = e;
     if (e.target !== keysEl) return;
+    if (others && switchesComputer(e, apple)) {
+      releaseKeys();
+      return e.stopPropagation();
+    }
     if (!live() || composes(e) || macsOwn(e)) return e.stopPropagation(); // the browser's, not noVNC's
     flushTyped();
     if (!pastes(e)) return;
@@ -718,6 +727,7 @@ export function mountScreenViewer(container, post) {
       frame: () => {
         if (ticket !== opening) return;
         stats.updates++;
+        drawn = true;
         onDrawn();
         if (!connected && fbW) {
           connected = true;
@@ -725,6 +735,7 @@ export function mountScreenViewer(container, post) {
           cover.style.display = "none";
           dropStill();
           post({ type: "connected", width: fbW, height: fbH });
+          picturesSoon();
         }
       },
       copied: (content) => {
@@ -753,7 +764,7 @@ export function mountScreenViewer(container, post) {
       context.drawImage(element, 0, 0, fbW, fbH);
       // A web view that cannot draw its video into a canvas leaves it empty: no still then (the wait shows over the
       // cover), never a black one passed off as the picture.
-      if (!painted(context)) return false;
+      if (!painted(context, fbW, fbH)) return false;
       dropStill();
       root.insertBefore(canvas, overlay);
       still = canvas;
@@ -764,14 +775,53 @@ export function mountScreenViewer(container, post) {
   }
 
   // Whether a 5x5 grid of the canvas has a pixel that is neither transparent nor black.
-  function painted(context) {
+  function painted(context, width, height) {
     for (let i = 0; i < 5; i++) {
       for (let j = 0; j < 5; j++) {
-        const d = context.getImageData(Math.floor(((i + 0.5) * fbW) / 5), Math.floor(((j + 0.5) * fbH) / 5), 1, 1).data;
+        const d = context.getImageData(Math.floor(((i + 0.5) * width) / 5), Math.floor(((j + 0.5) * height) / 5), 1, 1).data;
         if (d[3] > 0 && d[0] + d[1] + d[2] > 24) return true;
       }
     }
     return false;
+  }
+
+  // What the view shows now, small, for the app to keep: the person comes back to this computer to this picture
+  // (`others`). Only what is on screen, as it is placed, and only when something was drawn since the last one. Encoded off
+  // the main thread (toBlob): the stream does not wait for it.
+  const PICTURE_MS = 4000;
+  const PICTURE_SIDE = 960;
+  let drawn = false;
+  let pictureTimer = 0;
+  function tellPicture() {
+    pictureTimer = 0;
+    const element = picture;
+    if (!others || !video || !element || !shown) return;
+    pictureTimer = setTimeout(tellPicture, PICTURE_MS);
+    if (!drawn || element.readyState < 2 || !root.clientWidth || !root.clientHeight) return;
+    drawn = false;
+    try {
+      const scale = Math.min(globalThis.devicePixelRatio || 1, PICTURE_SIDE / Math.max(root.clientWidth, root.clientHeight));
+      const canvas = doc.createElement("canvas");
+      canvas.width = Math.round(root.clientWidth * scale);
+      canvas.height = Math.round(root.clientHeight * scale);
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#000";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(element, view.tx * scale, view.ty * scale, fbW * view.s * scale, fbH * view.s * scale);
+      if (!painted(context, canvas.width, canvas.height)) return;
+      const ticket = opening;
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const reader = new FileReader();
+        reader.onload = () => ticket === opening && post({ type: "picture", image: reader.result });
+        reader.readAsDataURL(blob);
+      }, "image/jpeg", 0.6);
+    } catch {
+      // A web view that cannot draw its video: the way back starts black, as it did.
+    }
+  }
+  function picturesSoon() {
+    if (others && !pictureTimer) pictureTimer = setTimeout(tellPicture, 400);
   }
 
   function dropStill() {
@@ -831,6 +881,10 @@ export function mountScreenViewer(container, post) {
         macComputer = !!message.mac;
         keys.mac = macComputer;
         drawPointer();
+        break;
+      case "others":
+        others = !!message.on;
+        picturesSoon();
         break;
       case "align":
         control.align = message.align === "top" ? "top" : "center";
