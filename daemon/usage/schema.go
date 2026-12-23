@@ -120,7 +120,7 @@ var (
 	Durations     = []string{"<1m", "1-5m", "5-30m", "30m-2h", "2h-1d", ">1d"}
 	ModelFamilies = []string{"claude-opus", "claude-sonnet", "claude-haiku", "claude-fable", "gpt", "gemini", "grok", "glm", "kimi", "qwen", "deepseek", "local", "other"}
 	Referrers     = []string{"direct", "github", "google", "bing", "duckduckgo", "baidu", "x", "hackernews", "reddit", "v2ex", "producthunt", "linkedin", "youtube", "linuxdo", "jike", "zhihu", "juejin", "sspai", "bilibili", "mewla", "other"}
-	Pages         = []string{"home", "docs", "download", "privacy", "support", "other"}
+	Pages         = []string{"home", "docs", "download", "app", "share", "privacy", "support", "other"}
 	Bools         = []string{"true", "false"}
 )
 
