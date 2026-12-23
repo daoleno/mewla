@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/control"
@@ -128,10 +129,16 @@ func defaultHeavyPoolDir() string {
 
 func (p heavyPool) jobsDir() string { return filepath.Join(p.dir, "jobs") }
 
+// heavyJobs counts the jobs this process registered.
+var heavyJobs atomic.Int64
+
 // enqueue registers a waiting job. The file is locked before it gets its
 // .job name, so a lister never sees it unlocked and takes it for a dead job.
 func (p heavyPool) enqueue(entry heavyEntry) (*heavyJob, error) {
-	tmp := filepath.Join(p.jobsDir(), fmt.Sprintf(".new-%d-%d", entry.PID, time.Now().UnixNano()))
+	// Sorted by when it came. The clock alone does not tell two jobs of one
+	// process apart: a Mac's counts whole microseconds.
+	name := fmt.Sprintf("%020d-%d-%06d.job", entry.EnqueuedAt.UnixNano(), entry.PID, heavyJobs.Add(1))
+	tmp := filepath.Join(p.jobsDir(), ".new-"+strings.TrimSuffix(name, ".job")) // a lister takes any *.job
 	lock, err := openHeavyLock(tmp)
 	if err != nil {
 		return nil, err
@@ -140,7 +147,6 @@ func (p heavyPool) enqueue(entry heavyEntry) (*heavyJob, error) {
 		lock.Close()
 		return nil, fmt.Errorf("cannot register the job: %v", err)
 	}
-	name := fmt.Sprintf("%020d-%d.job", entry.EnqueuedAt.UnixNano(), entry.PID)
 	path := filepath.Join(p.jobsDir(), name)
 	job := &heavyJob{name: name, path: path, lock: lock, entry: entry}
 	if err := job.save(); err != nil {
