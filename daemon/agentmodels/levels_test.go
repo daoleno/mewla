@@ -145,6 +145,51 @@ func TestAnAnswerIsKeptPerVersionAndNotForever(t *testing.T) {
 	}
 }
 
+// Behind a version manager's shim the answer is the copy's that runs, and
+// another active version brings its own; asking the manager is not done for
+// every question.
+func TestAShimIsAskedForTheCopyItStarts(t *testing.T) {
+	clock := time.Now()
+	now = func() time.Time { return clock }
+	t.Cleanup(func() { now = time.Now })
+	home := t.TempDir()
+	at := func(parts ...string) string { return filepath.Join(append([]string{home}, parts...)...) }
+	put := func(path, script string) {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, path, path+".runs", script)
+	}
+	put(at("v1", "claude"), "echo '  --effort <level>  (low, high)'")
+	put(at("v2", "claude"), "echo '  --effort <level>  (low, high, higher)'")
+	put(at("mise", "shims", "claude"), "exit 9")
+	put(at("bin", "mise"), "cat '"+at("active")+"'")
+	use := func(version string) {
+		if err := os.WriteFile(at("active"), []byte(at(version, "claude")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", at("mise", "shims")+":"+at("bin")+":/usr/bin:/bin")
+	// By its name, and by the shim's own path as a launch command may have it.
+	for _, name := range []string{"claude", at("mise", "shims", "claude")} {
+		use("v1")
+		for range 3 {
+			if levels, err := Levels("claude", name, ""); err != nil || len(levels) != 2 {
+				t.Fatalf("%s: levels = %v, %v", name, levels, err)
+			}
+		}
+		use("v2")
+		clock = clock.Add(copyAge)
+		if levels, err := Levels("claude", name, ""); err != nil || len(levels) != 3 {
+			t.Fatalf("%s: after the switch levels = %v, %v", name, levels, err)
+		}
+		clock = clock.Add(copyAge)
+	}
+	if asked := ran(t, at("bin", "mise.runs")); asked != 4 {
+		t.Fatalf("the manager was asked %d times", asked)
+	}
+}
+
 func TestAProgramThatDoesNotAnswerIsLeftAlone(t *testing.T) {
 	log := applogtest.Capture(t)
 	path, runs := program(t, "claude", "echo no such option >&2; exit 3")

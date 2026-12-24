@@ -4,8 +4,9 @@
 // agent's facts, a new release brings new ones, and a table here would refuse
 // what the agent takes (12-24: "persistent" on GPT-6.3-Astra).
 //
-// An answer is kept per version of the program (its path, size and
-// modification time) and for a while at most, so an update brings the new list
+// An answer is kept per version of the program (the path, size and
+// modification time of the file that runs, also behind a version manager's
+// shim or a symlink) and for a while at most, so an update brings the new list
 // by itself. When the agent cannot be asked, the answer is "not known", and
 // the caller passes the person's word on for the agent to judge.
 package agentmodels
@@ -16,11 +17,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/agentcopy"
 	"github.com/daoleno/mewla/daemon/logonce"
 	"github.com/daoleno/mewla/daemon/procspawn"
 )
@@ -28,7 +29,7 @@ import (
 const (
 	askTimeout = 10 * time.Second
 	// answerAge bounds how long an answer is used although the program looks
-	// unchanged: a version manager's shim is the same file for every version.
+	// unchanged: a wrapper of the person's is the same file for every version.
 	answerAge = time.Hour
 	// failureAge is how long a program that did not answer is left alone.
 	failureAge = 5 * time.Minute
@@ -54,18 +55,45 @@ var (
 	now       = time.Now
 )
 
-// Resolve finds the program a launch starts ("claude", "/opt/codex/bin/codex")
-// and the identity of the copy found.
+// copyAge is how long a program's copy is taken for the same: behind a
+// version manager's shim, finding it starts a process, and one page asks many
+// times.
+const copyAge = 5 * time.Second
+
+type foundCopy struct {
+	agentcopy.Copy
+	at time.Time
+}
+
+var (
+	copiesMu sync.Mutex
+	copies   = map[string]foundCopy{} // by program and PATH
+)
+
+// Resolve finds the program a launch starts ("claude", "/opt/codex/bin/codex"),
+// the copy a Session runs and behind a shim the one it starts, and the
+// identity of the file it really is. While an update installs it, there may be
+// none for a few seconds.
 func Resolve(program string) (path, identity string, err error) {
-	path, err = exec.LookPath(strings.TrimSpace(program))
-	if err != nil {
-		return "", "", err
+	program = strings.TrimSpace(program)
+	key := program + "\x00" + os.Getenv("PATH")
+	copiesMu.Lock()
+	found, ok := copies[key]
+	copiesMu.Unlock()
+	info, gone := os.Stat(found.Real)
+	if !ok || gone != nil || now().Sub(found.at) >= copyAge {
+		if found.Copy, err = agentcopy.Resolve(program); err != nil {
+			return "", "", err
+		}
+		if info, err = os.Stat(found.Real); err != nil {
+			return "", "", err
+		}
+		found.at = now()
+		copiesMu.Lock()
+		copies[key] = found
+		copiesMu.Unlock()
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", "", err
-	}
-	return path, fmt.Sprintf("%s|%d|%d", path, info.Size(), info.ModTime().UnixNano()), nil
+	return found.Program, fmt.Sprintf("%s|%d|%d", found.Real, info.Size(), info.ModTime().UnixNano()), nil
 }
 
 // Ask runs one of program's own informational commands and returns what it

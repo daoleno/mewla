@@ -3,7 +3,6 @@ package modelprofiles
 import (
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"strings"
 	"sync"
 
@@ -36,9 +35,9 @@ type CodexCatalog struct {
 // leaves the picker on models_cache.json and models.dev.
 type CodexCatalogReader func() (CodexCatalog, error)
 
-// InstalledCodexCatalog reads the catalog of the codex executable on PATH.
+// InstalledCodexCatalog reads the catalog of the codex a Session would start.
 func InstalledCodexCatalog() CodexCatalogReader {
-	return NewCodexCatalogReader(func() (string, error) { return exec.LookPath("codex") })
+	return NewCodexCatalogReader(func() (string, error) { return "codex", nil })
 }
 
 // NewCodexCatalogReader reads the catalog of the binary find returns, once
