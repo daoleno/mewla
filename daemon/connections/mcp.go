@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -125,9 +126,10 @@ func cutText(s string, n int) string {
 	return s[:cut] + "…"
 }
 
-// mcpClient is one session's HTTP client. Production sessions get their own
-// checked transport that keeps its connection open for the session's few
-// requests, and leaves waiting to the call's deadline.
+// mcpClient is one session's HTTP client. Production sessions of one account
+// share a checked transport, so calls that follow each other (Watch reads a
+// hundred in a row) reuse one connection; it leaves waiting to the call's
+// deadline. The credential is the client's own, never the transport's.
 func (m *Manager) mcpClient(r *record, secret string) (*http.Client, func()) {
 	u, _ := url.Parse(r.Account.Endpoint)
 	var client http.Client
@@ -140,11 +142,7 @@ func (m *Manager) mcpClient(r *record, secret string) (*http.Client, func()) {
 				port = "80"
 			}
 		}
-		transport := checkedTransport(u.Hostname()+":"+port, r.Account.TrustedNetworks)
-		transport.DisableKeepAlives = false
-		transport.ResponseHeaderTimeout = 0
-		transport.MaxIdleConnsPerHost = 2
-		transport.IdleConnTimeout = 30 * time.Second
+		transport := m.mcpTransports.get(r.Account.ID, u.Hostname()+":"+port, r.Account.TrustedNetworks)
 		client = http.Client{Transport: transport, CheckRedirect: noRedirects}
 		closeIdle = transport.CloseIdleConnections
 	} else {
@@ -216,11 +214,43 @@ func (m *Manager) dialMCP(ctx context.Context, r *record, secret string, onTools
 		}
 		return nil, setupFailure(err, "could not reach "+accountService(r), accountService(r)+" did not accept the MCP connection")
 	}
-	go func() {
-		_ = session.Wait()
-		closeIdle()
-	}()
 	return session, nil
+}
+
+// mcpTransports keeps one checked transport per account. An idle connection
+// closes by itself after 30 s, so an unused entry holds nothing open.
+type mcpTransports struct {
+	mu        sync.Mutex
+	byAccount map[string]mcpTransport
+}
+
+type mcpTransport struct {
+	// reach is the origin and trusted networks the transport was made for: a
+	// change to either gets a new one, whose dials are checked against it.
+	reach string
+	*http.Transport
+}
+
+func (p *mcpTransports) get(id, origin string, networks []string) *http.Transport {
+	reach := origin + "|" + strings.Join(networks, ",")
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if t, ok := p.byAccount[id]; ok {
+		if t.reach == reach {
+			return t.Transport
+		}
+		t.CloseIdleConnections()
+	}
+	t := checkedTransport(origin, networks)
+	t.DisableKeepAlives = false
+	t.ResponseHeaderTimeout = 0
+	t.MaxIdleConnsPerHost = 2
+	t.IdleConnTimeout = 30 * time.Second
+	if p.byAccount == nil {
+		p.byAccount = map[string]mcpTransport{}
+	}
+	p.byAccount[id] = mcpTransport{reach, t}
+	return t
 }
 
 // settle tells the outage state how a setup ended: the service answered
@@ -286,11 +316,11 @@ func listMCP(ctx context.Context, s *mcp.ClientSession) ([]Tool, error) {
 	return nil, errors.New("MCP discovery pagination limit exceeded")
 }
 
-// openMCP opens a session and lists its tools. Both steps are safe to repeat,
+// openMCP opens a session and, with list, lists its tools. Both steps are safe to repeat,
 // so a failed setup gets one quiet second attempt; nothing has been called
 // yet. When that fails too, the service is recorded as failing (see outages),
 // and the next background attempt waits for its backoff instead of calling.
-func (m *Manager) openMCP(ctx context.Context, r *record, secret string, onToolsChanged func()) (*mcp.ClientSession, []Tool, error) {
+func (m *Manager) openMCP(ctx context.Context, r *record, secret string, onToolsChanged func(), list bool) (*mcp.ClientSession, []Tool, error) {
 	if err := m.outages.gate(ctx, r); err != nil {
 		return nil, nil, err
 	}
@@ -298,7 +328,9 @@ func (m *Manager) openMCP(ctx context.Context, r *record, secret string, onTools
 		s, err := m.dialMCP(ctx, r, secret, onToolsChanged)
 		var tools []Tool
 		if err == nil {
-			tools, err = listMCP(ctx, s)
+			if list {
+				tools, err = listMCP(ctx, s)
+			}
 			if err == nil {
 				m.outages.reached(r)
 				return s, tools, nil
@@ -321,7 +353,7 @@ func (m *Manager) openMCP(ctx context.Context, r *record, secret string, onTools
 }
 
 func (m *Manager) discoverMCP(ctx context.Context, r *record, secret string) ([]Tool, error) {
-	s, tools, err := m.openMCP(ctx, r, secret, nil)
+	s, tools, err := m.openMCP(ctx, r, secret, nil, true)
 	if err != nil {
 		return nil, err
 	}
@@ -334,20 +366,24 @@ func (m *Manager) discoverMCP(ctx context.Context, r *record, secret string) ([]
 type mcpOutcome struct {
 	Result []byte
 	Tools  []Tool
+	// Relist: the service refused the request itself (an unknown tool, other
+	// arguments), so the list the call relied on may be out of date.
+	Relist bool
 	Err    error
 }
 
 // callMCP runs one tool call on a snapshot of the account. It never touches
 // manager state. The tool is called only if the service still describes it
-// exactly as the person allowed it.
-func (m *Manager) callMCP(ctx context.Context, r *record, secret string, t Tool, args map[string]any, timeout time.Duration) mcpOutcome {
+// exactly as the person allowed it: the list is read first, except with
+// listed, when the caller holds one recent enough (see ReadTool).
+func (m *Manager) callMCP(ctx context.Context, r *record, secret string, t Tool, args map[string]any, timeout time.Duration, listed bool) mcpOutcome {
 	var changed atomic.Bool
-	s, current, err := m.openMCP(ctx, r, secret, func() { changed.Store(true) })
+	s, current, err := m.openMCP(ctx, r, secret, func() { changed.Store(true) }, !listed)
 	if err != nil {
 		return mcpOutcome{Err: err}
 	}
 	out := mcpOutcome{Tools: current}
-	found, offered := false, false
+	found, offered := listed, false
 	for _, tool := range current {
 		if tool.Name == t.Name {
 			offered = true
@@ -376,6 +412,7 @@ func (m *Manager) callMCP(ctx context.Context, r *record, secret string, t Tool,
 		}
 	case err != nil:
 		out.Err = mcpCallError(r, err)
+		out.Relist = errors.As(out.Err, new(ServiceError))
 	case result.IsError:
 		out.Err = ServiceError{accountService(r), resultText(result)}
 	default:
@@ -502,7 +539,7 @@ func (m *Manager) invokeMCPAccount(parent context.Context, q Request) (Response,
 	// that finds the service back.
 	ctx, cancel := context.WithTimeout(foreground(parent), timeout)
 	defer cancel()
-	out := m.callMCP(ctx, &snapshot, secret, t, args, timeout)
+	out := m.callMCP(ctx, &snapshot, secret, t, args, timeout, false)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -609,7 +646,7 @@ func (m *Manager) officialMCPIdentity(ctx context.Context, r *record, secret str
 				continue
 			}
 		}
-		out := m.callMCP(ctx, r, secret, tool, args, 0)
+		out := m.callMCP(ctx, r, secret, tool, args, 0, false)
 		if out.Err != nil {
 			return ""
 		}

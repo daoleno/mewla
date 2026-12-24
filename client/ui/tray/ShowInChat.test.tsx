@@ -57,7 +57,7 @@ describe("a notification's question", () => {
     await app.waitFor("id:tray-open-request >> id:ask-choice-0");
     expect(words(app, "id:tray-open-request")).toContain(COPY_ASK);
     await app.host.send("push.opened", { data: { worker_id: "s-push", request: "session:s-push", screen: "terminal", server_id: "s1" } });
-    await app.waitFor("id:tray-open-request >> id:request-command");
+    await app.waitFor("id:tray-open-request >> id:request-show-command");
     expect(app.count("id:tray-open-request")).toBe(1);
   }, 30_000);
 

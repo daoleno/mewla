@@ -93,6 +93,7 @@ function workerSession(s: Sess): Record<string, unknown> {
     updated_at: s.st === "done" ? (s.t === "Yesterday" ? today("16:40", -1) : today(String(s.t))) : s.st === "idle" ? ago(2 * HOUR) : ago(MIN),
   };
   if (status === "running") Object.assign(base, { activity: s.act, running_since: ago(Number(s.t) * MIN) });
+  if (s.id === "ratelimit") base.asking = "Asks permission to run a command: Push the fix branch.";
   if (s.id === "ratelimit") base.approvals = [{ id: "ap-push", kind: "permission", tool: "Bash", summary: RATELIMIT_CMD,
     options: [{ id: "allow", label: "Approve", scope: "once" }, { id: "deny", label: "Deny", scope: "deny" }] }];
   if (s.id === "pricing") base.prompt = { id: "q-trial", kind: "choice", provider: "claude", title: "14-day or 7-day trial?",

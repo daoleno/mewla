@@ -19,7 +19,8 @@ import (
 // blocked stays blocked and asks for nothing, and a tool that changes back to
 // the definition they allowed needs nothing either.
 //
-// The list is read again on every call, before an MCP account is shown or
+// The list is read again on every call (a routine read: at most once an hour,
+// see ReadTool), before an MCP account is shown or
 // described (at most once a minute), and whenever updates are asked for.
 
 // toolsFresh is how long a listed MCP tool list stands in for the service's
