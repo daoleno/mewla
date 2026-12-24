@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -3231,18 +3230,10 @@ func (s *Store) EndReviewDelivery(workID, handlingID, providerTurnID string) (Wo
 	if syncErr := s.fsmSyncWorkLocked(&database, workID, now); syncErr != nil {
 		return WorkReviewAction{}, false, syncErr
 	}
-	// The ended handling's action, read before a newer question takes its place.
-	action, _ := reviewActionFromReview(database, database.BrainWork[itemIndex].Review)
-	if raised, raiseErr := s.fsmRaiseUncarriedAsk(&database, workID); raiseErr != nil {
-		logger.Warn("a Worker's newer question is not raised", applog.Work(workID), applog.Err(raiseErr))
-	} else if raised {
-		if syncErr := s.fsmSyncWorkLocked(&database, workID, now); syncErr != nil {
-			return WorkReviewAction{}, false, syncErr
-		}
-	}
 	if err := s.persistPresentationLocked(database); err != nil {
 		return WorkReviewAction{}, false, err
 	}
+	action, _ := reviewActionFromReview(database, database.BrainWork[itemIndex].Review)
 	s.broadcastWorkChange(workID)
 	return action, true, nil
 }
@@ -3580,12 +3571,6 @@ func (s *Store) ResolveWorkReview(request WorkReviewDispositionRequest) (WorkEve
 		if err := s.fsmResolveReview(item.ID, lifecycle.DispositionCancel, nil); err != nil {
 			s.mu.Unlock()
 			return WorkEvent{}, Work{}, err
-		}
-	}
-	// A question the Worker asked while Brain held an earlier one comes next.
-	if request.Disposition == WorkDispositionContinue || request.Disposition == WorkDispositionWait {
-		if _, err := s.fsmRaiseUncarriedAsk(&database, item.ID); err != nil {
-			logger.Warn("a Worker's newer question is not raised", applog.Work(item.ID), applog.Err(err))
 		}
 	}
 	// Refresh the whole projected row from canonical state; disposition prose

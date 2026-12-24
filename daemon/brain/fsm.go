@@ -1,13 +1,14 @@
 package brain
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
@@ -116,6 +117,11 @@ func (s *Store) fsmSyncWorkLocked(database *presentationDatabase, workID string,
 	}
 	if st == nil {
 		return nil
+	}
+	if raised, err := s.fsmRaiseOwedAsk(database, st); err != nil {
+		logger.Warn("a Worker's question is not raised", applog.Work(workID), applog.Err(err))
+	} else {
+		st = raised
 	}
 	index := database.workIndexOf(workID)
 	if index < 0 {
@@ -377,6 +383,16 @@ func reportedAsk(database presentationDatabase, workID string, st *lifecycle.Sta
 	if !ok {
 		return TurnRecord{}, false
 	}
+	if owed, ok := strings.CutPrefix(st.Review.Ref, owedRefPrefix); ok {
+		turnID, _, _ := strings.Cut(owed, "\x00")
+		for _, turn := range database.BrainTurns {
+			if turn.WorkID == workID && turn.TurnID == turnID && !isHostHandlingTurn(turn) {
+				turn.Summary = turn.Asked
+				return turn, true
+			}
+		}
+		return TurnRecord{}, false
+	}
 	var live TurnRecord
 	found := false
 	for _, turn := range database.BrainTurns {
@@ -396,6 +412,11 @@ func reportedAsk(database presentationDatabase, workID string, st *lifecycle.Sta
 // reportRefPrefix starts the id of a Worker's progress report.
 const reportRefPrefix = "control\x00"
 
+// owedRefPrefix names the review of a question raised after the handling it was
+// asked under: it carries the turn that asked, which may have gone on working
+// or no longer be the Worker's.
+const owedRefPrefix = reportRefPrefix + "owed\x00"
+
 // ReportCopy says the row is the delivery copy of a Worker's report that asked
 // something. The report has its own row, so a reader of the rows shows or
 // forwards that one.
@@ -403,48 +424,58 @@ func (e WorkEvent) ReportCopy() bool {
 	return strings.HasPrefix(e.DedupeKey, "lifecycle:"+reportRefPrefix)
 }
 
-// fsmRaiseUncarriedAsk opens a review for the question the Worker's turn is
-// blocked on when no review has carried those words to Brain. None opens while
-// Brain holds an earlier question, and the Worker's renewals of the newer one
-// then read as repeats (blockedRequestRepeats), so the end of that handling is
-// where it is raised. It reports whether it opened one.
-func (s *Store) fsmRaiseUncarriedAsk(database *presentationDatabase, workID string) (bool, error) {
-	st, err := s.fsmState(workID)
-	if err != nil {
-		return false, err
+// fsmRaiseOwedAsk opens a review for a Worker's question that no review has
+// carried to Brain: the one its turn is blocked on, or else the newest it
+// raised itself. None opens while Brain holds an earlier one, and by the time
+// Brain is done the Worker may have gone on working, or been sent Brain's
+// answer. So it is raised as a Work with no handling under way is projected,
+// whatever ended the handling (12-24, #181 review).
+func (s *Store) fsmRaiseOwedAsk(database *presentationDatabase, st *lifecycle.State) (*lifecycle.State, error) {
+	handling := st.Review != nil && (st.Review.Handler == nil || st.Review.Handler.EndedAt == nil)
+	// A prompt on its way to the Worker would close what is opened now when it
+	// lands.
+	if handling || st.TerminalAt != nil || followUpInFlight(st) {
+		return st, nil
 	}
-	// A prompt on its way to the Worker is Brain answering.
-	if st.Attempt == nil || followUpInFlight(st) {
-		return false, nil
+	workID := string(st.ID)
+	var owed TurnRecord
+	blocked := false
+	for _, turn := range database.BrainTurns {
+		if turn.WorkID != workID || isHostHandlingTurn(turn) {
+			continue
+		}
+		if st.Attempt != nil && turn.TurnID == string(st.Attempt.TurnToken) && turn.Status == watcher.TurnBlocked && turn.BlockedBy != "" {
+			owed, blocked = turn, true
+			break
+		}
+		if turn.Asked != "" && turn.AskedAt.After(owed.AskedAt) {
+			owed = turn
+		}
 	}
-	index := slices.IndexFunc(database.BrainTurns, func(turn TurnRecord) bool {
-		return turn.WorkID == workID && turn.TurnID == string(st.Attempt.TurnToken) && !isHostHandlingTurn(turn)
-	})
-	if index < 0 {
-		return false, nil
+	words := owed.Asked
+	if blocked {
+		words = owed.Summary
 	}
-	turn := database.BrainTurns[index]
-	if turn.Status != watcher.TurnBlocked || turn.BlockedBy == "" {
-		return false, nil
+	if words == "" {
+		return st, nil
 	}
 	for _, i := range database.eventsOfWork(workID) {
 		row := database.BrainWorkEvents[i]
-		id, review := strings.CutPrefix(row.DedupeKey, "lifecycle:")
-		if !review || row.Kind != "session.needs_input" || row.CreatedAt.Before(turn.AcceptedAt) {
+		if !strings.HasPrefix(row.DedupeKey, "lifecycle:") || row.Kind != "session.needs_input" || row.CreatedAt.Before(owed.AcceptedAt) {
 			continue
 		}
-		// The review of the report the turn is still blocked by, or one that
-		// already carried these words.
-		if strings.TrimPrefix(id, reportRefPrefix) == turn.BlockedBy || row.Summary == turn.Summary {
-			return false, nil
+		// A row whose words are its bare kind is from before reviews carried
+		// them: what it was for cannot be told, so it counts.
+		if row.Summary == words || row.Summary == row.Kind {
+			return st, nil
 		}
 	}
-	ref := reportRefPrefix + turn.BlockedBy
-	opened, err := s.fsm.OpenReviewEvent(st.ID, "session.needs_input", ref, ref)
-	if err != nil {
-		return false, err
+	ref := reportRefPrefix + owed.BlockedBy
+	if !blocked {
+		digest := sha256.Sum256([]byte(words))
+		ref = fmt.Sprintf("%s%s\x00%x", owedRefPrefix, owed.TurnID, digest[:8])
 	}
-	return opened.Review != nil && opened.Review.EventID == ref, nil
+	return s.fsm.OpenReviewEvent(st.ID, "session.needs_input", ref, ref)
 }
 
 // lossOwnEvidence reports whether a session lifecycle row of this kind is

@@ -229,10 +229,13 @@ is a new fact and opens one.
 The event Brain is delivered for it carries the report's own words and names the
 Worker: the newest ask of that turn at the time Brain claims it. The Worker may
 well be working again by then, with `attention none`; what it asked still stands.
-A question asked while Brain still handles an earlier one is opened when that
-handling ends, if the turn is still blocked on it. A line cut at 160 bytes says
-so and names the command that reads the whole report. A Worker that started a
-sub-Worker is told each of its questions once, from the report's own row.
+A question asked while Brain still handles an earlier one is opened once that
+handling is over, whether Brain disposed it, its turn ended or its message to the
+Worker landed, and also when the Worker has gone on working. Only the newest one
+is raised, and only a question no review has carried; a prompt on the Worker's
+screen is raised only while the turn still waits at it. A line cut at 160 bytes
+says so and names the command that reads the whole report. A Worker that started
+a sub-Worker is told each of its questions once, from the report's own row.
 
 Kept is not silent. A Worker's provider turn can end many times inside one
 delegated Turn (a `/loop` wakeup, a background task's notification), and the
