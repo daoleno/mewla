@@ -3,8 +3,6 @@
   "date": "2026-12-24",
   "highlights": [],
   "fixes": [
-    "Attached pictures and files are small tiles with no extra words, before and after you send.",
-    "No more “Do you want to proceed?” cards from Sessions that run without permission prompts.",
-    "A permission card says in words what is asked; the command is behind Show command."
+    "Attached pictures and files are small tiles with no extra words, before and after you send."
   ]
 }
