@@ -273,7 +273,12 @@ func (s *Store) endedWorks(since time.Time, ids map[string]Told) []endedWork {
 			continue
 		}
 		if _, told := ids[item.ID]; told || item.Status == WorkDone && item.UpdatedAt.After(since) {
-			found = append(found, Work{ID: item.ID, Title: item.Title, Status: item.Status, ContextRef: item.ContextRef, UpdatedAt: item.UpdatedAt, Shown: cloneWorkShown(item.Shown)})
+			work := Work{ID: item.ID, Title: item.Title, Status: item.Status, ContextRef: item.ContextRef, UpdatedAt: item.UpdatedAt}
+			if shown := item.Shown; shown != nil {
+				// Hundreds end in a week: only what a row says is copied.
+				work.Shown = &WorkShown{Title: shown.Title, State: shown.State, Line: shown.Line, Project: shown.Project}
+			}
+			found = append(found, work)
 		}
 	}
 	s.mu.Unlock()
