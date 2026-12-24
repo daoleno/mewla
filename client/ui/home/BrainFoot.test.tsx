@@ -28,6 +28,7 @@ describe("the foot of Brain's thread, before the person has written", () => {
   test("a delegated Session's approval: the card shows, Allow answers it and it seals", async () => {
     const app = await open(APP, { ...options({ worker_sessions: [session("docs", { delegated: true, approvals: [approval("a1", "git push origin main")] })], replies: { approval_decision: { type: "approval_decided" } } }) });
     await app.waitFor("id:request-card", { timeout: 10_000 });
+    await app.press("id:request-show-command");
     expect(app.texts()).toContain("git push origin main");
     expect(app.texts()).toContain("Your disk is nearly full, but memory and CPU are fine.");
     noExamples(app);

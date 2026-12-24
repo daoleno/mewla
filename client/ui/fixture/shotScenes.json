@@ -4,17 +4,17 @@
   "scenes": {
     "android-first-run-dark": "daafbba99d546e56",
     "android-first-run-light": "c1f6a51a3ee207b5",
-    "android-fold-brain-dark": "40e9262de4e7e866",
-    "android-fold-brain-light": "5a4da8ff24c287e2",
+    "android-fold-brain-dark": "7b7a85ed199fa6ae",
+    "android-fold-brain-light": "51fbb411e703ddc0",
     "android-pair-ask-dark": "bbbffaa3b1168580",
     "android-pair-ask-light": "3fa2b0d063df3563",
-    "android-phone-brain-dark": "de96e46a6bb4ec31",
-    "android-phone-brain-light": "c6b5c29bed25df26",
-    "android-phone-work-dark": "ce3fba4addbc9ead",
-    "android-phone-work-light": "3bd9d29822d09e87",
-    "ios-phone-brain-dark": "3f30d04455a68ddf",
-    "ios-phone-brain-light": "339be2373ef12f5c",
-    "web-phone-brain-dark": "41283daa0a1f0293",
-    "web-phone-brain-light": "6980d719e36924d0"
+    "android-phone-brain-dark": "25975d7cbd7c5ea7",
+    "android-phone-brain-light": "a029ce0fd7d67904",
+    "android-phone-work-dark": "f08f748bed523838",
+    "android-phone-work-light": "f2072815718970fc",
+    "ios-phone-brain-dark": "e6558263ad30cdde",
+    "ios-phone-brain-light": "dcdc8b901fcca8bd",
+    "web-phone-brain-dark": "b892508839eabeeb",
+    "web-phone-brain-light": "9584a29942595e24"
   }
 }

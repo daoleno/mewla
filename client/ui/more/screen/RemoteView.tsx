@@ -21,6 +21,7 @@ import { showAlert } from "../../shell/alert";
 import { haptic } from "../../shell/haptics";
 import { currentTransport } from "../../session";
 import { screenUnopenedReport } from "../../../core/screen/screenUnopened";
+import { holdsApp } from "../../shell/held";
 
 export interface RemoteModifier {
   key: ScreenModifier;
@@ -638,6 +639,7 @@ export function RemoteView(props: { session: RemoteSession; label: string; modif
   effect(() => {
     if (!props.typing) untracked(() => echo().length && echo.set([]));
   });
+  holdsApp(() => true);
   let input: InputRef | null = null;
   const soft = needsSoftKeyboard();
   html ??= viewerHtml();

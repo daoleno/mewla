@@ -5,6 +5,7 @@ import {
   appUpdatePending,
   appUpdateRow,
   playStateOf,
+  updateStateWith,
   AUTO_CHECK_INTERVAL_MS,
   compareVersions,
   initialUpdateState,
@@ -23,6 +24,7 @@ import {
   UPDATE_PUBLIC_KEY_PKIX,
   verifyAndroidUpdateManifest,
 } from "./appUpdate";
+import { appUpdateMark } from "./hint";
 import { base64ToBytes, RELEASE_V028_MANIFEST, RELEASE_V028_SIGNATURE } from "./testing/releaseV028";
 
 const realManifest = base64ToBytes(RELEASE_V028_MANIFEST);
@@ -238,7 +240,7 @@ describe("update check pacing", () => {
   const update = parseAndroidUpdateManifest(manifestText())!;
   const last = 1_000_000;
 
-  test("automatic checks wait six hours, after success or failure", () => {
+  test("automatic checks wait an hour, after success or failure", () => {
     for (const kind of ["current", "checkFailed"] as const) {
       expect(shouldCheckForUpdate({ kind }, last, last + AUTO_CHECK_INTERVAL_MS - 1, false)).toBe(false);
       expect(shouldCheckForUpdate({ kind }, last, last + AUTO_CHECK_INTERVAL_MS, false)).toBe(true);
@@ -258,6 +260,44 @@ describe("update check pacing", () => {
       expect(shouldCheckForUpdate(state, last, later, true)).toBe(false);
       expect(shouldCheckForUpdate(state, last, later, false)).toBe(false);
     }
+  });
+});
+
+describe("the app's update and its code's package in one row", () => {
+  const update = parseAndroidUpdateManifest(manifestText())!;
+  const waiting = { kind: "waiting", version: "0.5.12", build: 51299 } as const;
+
+  test("a package that waits is never up to date: its version and a Restart, and the dot", () => {
+    for (const app of [{ kind: "current" }, { kind: "checkFailed" }, { kind: "hidden" }, { kind: "available", update }] as const) {
+      const state = updateStateWith(app, waiting);
+      expect(appUpdateRow(state)).toEqual({ title: "Update ready", value: "v0.5.12", action: "Restart", actionable: true });
+      expect(appUpdatePending(state)).toBe(true);
+    }
+  });
+
+  test("an early build has the row, and no dot: they come many times a day", () => {
+    const state = updateStateWith({ kind: "current" }, { kind: "waiting", version: "0.5.12-early.3", build: 51203 });
+    expect(appUpdateRow(state)).toMatchObject({ title: "Update ready", value: "v0.5.12-early.3", action: "Restart" });
+    expect(appUpdatePending(state)).toBe(false);
+    expect(appUpdateMark(state)).toBeNull();
+  });
+
+  test("one coming in shows its share, without the dot", () => {
+    const state = updateStateWith({ kind: "current" }, { ...waiting, kind: "downloading", progress: 0.42 });
+    expect(appUpdateRow(state)).toMatchObject({ title: "Downloading", value: "42%" });
+    expect(appUpdatePending(state)).toBe(false);
+  });
+
+  test("a whole-app update under way stays in front", () => {
+    const app = { kind: "downloading", update, progress: 0.5 } as const;
+    expect(updateStateWith(app, waiting)).toBe(app);
+  });
+
+  test("a failed look at the feed is not up to date; where the app shows no update row it stays away", () => {
+    expect(updateStateWith({ kind: "current" }, { kind: "failed" })).toEqual({ kind: "checkFailed" });
+    expect(updateStateWith({ kind: "hidden" }, { kind: "failed" })).toEqual({ kind: "hidden" });
+    expect(updateStateWith({ kind: "current" }, { kind: "checking" })).toEqual({ kind: "checking" });
+    expect(updateStateWith({ kind: "current" }, { kind: "none" })).toEqual({ kind: "current" });
   });
 });
 

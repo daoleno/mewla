@@ -64,7 +64,7 @@ export interface Worker {
   /** Decisions the agent is waiting on; absent when it waits on none. */
   approvals?: WorkerApproval[];
   /**
-   * A delegated Session's permission ask in one plain sentence (why it stopped, what for); the command itself is on
+   * The Session's permission ask in one plain sentence (why it stopped, what for); the command itself is folded on
    * the card. Absent for any other request.
    */
   asking?: string;
@@ -553,7 +553,7 @@ export function normalizeWorker(
     executor_id: typeof agent.executor_id === 'string' && agent.executor_id ? agent.executor_id : undefined,
     provider: typeof agent.provider === 'string' && agent.provider ? agent.provider : undefined,
     approvals: normalizeApprovals(agent.approvals),
-    asking: agent.delegated === true && typeof agent.asking === 'string' && agent.asking.trim() ? agent.asking.trim() : undefined,
+    asking: typeof agent.asking === 'string' && agent.asking.trim() ? agent.asking.trim() : undefined,
     prompt: normalizePrompt(agent.prompt),
     summary: agent.summary || '',
     phase: typeof agent.phase === 'string' ? agent.phase : undefined,
