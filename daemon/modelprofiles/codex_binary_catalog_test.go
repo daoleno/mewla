@@ -14,6 +14,15 @@ const fakeCodexCatalog = `{"models":[
  {"slug":"gpt-5.6-sol","display_name":"Name From Codex","visibility":"list"},
  {"slug":"codex-auto-review","display_name":"Auto Review","visibility":"hide"}]}`
 
+// vendorModels is a models.dev catalog in which vendor has ids.
+func vendorModels(vendor string, ids ...string) *modelsDevCatalog {
+	models := map[string]modelPresentationMetadata{}
+	for _, id := range ids {
+		models[id] = modelPresentationMetadata{DisplayName: "Dev " + id}
+	}
+	return &modelsDevCatalog{Models: map[string]map[string]modelPresentationMetadata{vendor: models}}
+}
+
 // fakeCodex writes an executable that answers `debug models --bundled` with
 // body and counts its runs.
 func fakeCodex(t *testing.T, body string) (binary, runs string) {
@@ -69,9 +78,9 @@ func TestCodexPickerListsWhatTheInstalledCodexOffers(t *testing.T) {
 	if _, listed := byID["codex-auto-review"]; listed {
 		t.Fatalf("a model Codex hides was offered: %#v", byID["codex-auto-review"])
 	}
-	// The pinned catalog still names the models it pins.
-	if pinned := byID["gpt-5.6-sol"]; pinned.DisplayName != "GPT-5.6-Sol" || pinned.Source != ModelSourceCodexCatalog {
-		t.Fatalf("pinned slug: %#v", pinned)
+	// Codex names its models; its older cache does not.
+	if named := byID["gpt-5.6-sol"]; named.DisplayName != "Name From Codex" || named.Source != ModelSourceCodexCatalog {
+		t.Fatalf("named slug: %#v", named)
 	}
 	// What the cache adds beyond the catalog stays, labelled as the cache's.
 	if cached := byID["cache-only"]; cached.Source != ModelSourceCodexCache || !cached.Available {
@@ -88,13 +97,13 @@ func TestCodexPickerFallsBackWhenCodexDoesNotAnswer(t *testing.T) {
 			return binary, nil
 		},
 	} {
-		owner := &Owner{codexCatalog: NewCodexCatalogReader(find)}
+		owner := &Owner{codexCatalog: NewCodexCatalogReader(find), modelsDev: vendorModels("openai", "gpt-from-models-dev")}
 		byID := codexPickerEntries(t, owner)
 		if byID["cache-only"].Source != ModelSourceCodexCache {
 			t.Fatalf("%s: cache entry = %#v", name, byID["cache-only"])
 		}
-		if byID["gpt-5.6-sol"].Source != ModelSourceBundled {
-			t.Fatalf("%s: pinned entry = %#v", name, byID["gpt-5.6-sol"])
+		if byID["gpt-from-models-dev"].Source != ModelSourceBundled {
+			t.Fatalf("%s: models.dev entry = %#v", name, byID["gpt-from-models-dev"])
 		}
 		if _, ok := byID["gpt-6.2-astra"]; ok {
 			t.Fatalf("%s: an unlisted model appeared", name)
@@ -113,4 +122,14 @@ func TestCodexCatalogFailureIsNotRetriedEveryPick(t *testing.T) {
 	if n := runCount(t, runs); n != 1 {
 		t.Fatalf("codex ran %d times after a failure", n)
 	}
+}
+
+// codexCatalogOf is an installed Codex whose own catalog is body.
+func codexCatalogOf(t *testing.T, body string) CodexCatalogReader {
+	t.Helper()
+	catalog, err := parseCodexCatalog([]byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() (CodexCatalog, error) { return catalog, nil }
 }

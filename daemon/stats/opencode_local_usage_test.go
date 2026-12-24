@@ -177,8 +177,8 @@ func TestCollectOpenCodeStatsKeepsProviderIdentityForSameModel(t *testing.T) {
 	if len(models) != 2 {
 		t.Fatalf("same-model providers collapsed: %+v", models)
 	}
-	direct := piModelByProvider(t, models, "deepseek", "deepseek-v4-flash")
-	thirdParty := piModelByProvider(t, models, "opencode-go", "deepseek-v4-flash")
+	direct := piModelByProvider(t, models, "deepseek", "DeepSeek V4 Flash")
+	thirdParty := piModelByProvider(t, models, "opencode-go", "DeepSeek V4 Flash")
 	if direct.CostProvenance != "estimated" || !piClose(direct.Cost, 3.094) {
 		t.Fatalf("direct estimate = %+v", direct)
 	}
@@ -248,14 +248,14 @@ func TestOpenCodeModelsFlowIntoStatsPayload(t *testing.T) {
 	for _, name := range names {
 		got[name] = true
 	}
-	if !got["deepseek-v4-flash"] {
+	if !got["DeepSeek V4 Flash"] {
 		t.Fatalf("deepseek-v4-flash missing from payload models: %v", names)
 	}
 	if !got["kimi-k2.5-free"] {
 		t.Fatalf("kimi-k2.5-free missing from payload models: %v", names)
 	}
 	for _, m := range all.Models {
-		if m.Name == "deepseek-v4-flash" {
+		if m.Name == "DeepSeek V4 Flash" {
 			if m.Sessions != 1 || m.InputTokens != 1000 || m.Cost != 0.0015 || !m.CostKnown {
 				t.Fatalf("deepseek payload row = %#v", m)
 			}

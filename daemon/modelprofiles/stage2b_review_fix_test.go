@@ -1,7 +1,6 @@
 package modelprofiles
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -395,36 +394,6 @@ func TestUpsertRejectsUnknownClientContract(t *testing.T) {
 	ok.Model = "gpt-5.6-sol"
 	if _, err := owner.UpsertProfile(ok, 0, true); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestEditorSchemaExposesClientContracts(t *testing.T) {
-	schema := ProfileEditorSchemaSnapshot()
-	if len(schema.SupportedClientContracts) == 0 {
-		t.Fatal("empty client contracts")
-	}
-	seen := map[string]bool{}
-	for _, c := range schema.SupportedClientContracts {
-		if c.ClientModel == "" || c.ExecutorID == "" || c.Envelope.ContextWindowTokens <= 0 {
-			t.Fatalf("bad descriptor %#v", c)
-		}
-		seen[c.ExecutorID+"|"+c.ClientModel] = true
-	}
-	if !seen["codex|gpt-5"] || !seen["claude|claude-sonnet-4-6"] {
-		t.Fatalf("missing known contracts: %#v", seen)
-	}
-	joined := strings.Join(schema.FreelyConfigurable, ",")
-	for _, field := range []string{"provider_id", "base_url", "model"} {
-		if !strings.Contains(joined, field) {
-			t.Fatalf("freely configurable missing %s: %v", field, schema.FreelyConfigurable)
-		}
-	}
-	raw, err := json.Marshal(schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(raw), "sk-") || strings.Contains(strings.ToLower(string(raw)), "api_key_value") {
-		t.Fatalf("secret-like content: %s", raw)
 	}
 }
 

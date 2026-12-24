@@ -25,7 +25,7 @@ Read before every mewla worker spawn and pass -executor, -model and -reasoning. 
 - Pick the executor and model by the task's nature and the user's preferences; mewla brain executors --json lists executors.
 - Set reasoning by difficulty: low for mechanical edits, medium for routine work, high for design, debugging or cross-cutting changes; the top levels only for the hardest problems.
 - Prefer the cheapest route that will succeed; a failed cheap attempt costs more than the right model once.
-- Use each client's own ids: codex and claude take model names, pi takes provider/model. Reasoning levels: codex none-ultra, claude low-max, pi off-max.
+- Use each client's own ids: codex and claude take model names, pi takes provider/model. mewla brain executors --json lists each executor's models and the reasoning levels each takes, as the installed version has them.
 
 | Task | Executor | Model | Reasoning |
 | --- | --- | --- | --- |

@@ -77,6 +77,9 @@ type controlApp struct {
 	// cardsEveryTurn says whether a Worker's launch tells its agent of UI
 	// cards on every turn (everyTurnTellerFor); nil: none does.
 	cardsEveryTurn func(executorID, command string) bool
+	// executorOffers fills in the models and reasoning levels each executor's
+	// installed agent takes; nil leaves them out.
+	executorOffers func([]control.Executor)
 	// settleModels makes a model pick held during a Worker's turn before
 	// Brain's next message to it is sent.
 	settleModels    func(workerID string)
@@ -368,7 +371,11 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 	case "service_unregister":
 		return a.handleServiceUnregister(req)
 	case "brain_executors":
-		return a.handleBrainExecutors()
+		resp := a.handleBrainExecutors()
+		if a.executorOffers != nil {
+			a.executorOffers(resp.Executors)
+		}
+		return resp
 	case "brain_host":
 		if a == nil || a.brainService == nil {
 			return control.ErrorResponse("brain_unavailable", "Brain is not running.")

@@ -200,6 +200,10 @@ type modelPricing struct {
 // back to it. Once a catalog is loaded it replaces this table entirely, except
 // for retiredPricing.
 var staticPricing = map[string]modelPricing{
+	// DeepSeek, off-peak (deepSeekPricing)
+	"deepseek-v4-flash":            {displayName: "DeepSeek V4 Flash", input: 0.22, output: 0.66, cacheRead: 0.007, cacheCreate: 0.22},
+	"deepseek-v4-flash-vision-exp": {displayName: "DeepSeek V4 Flash", input: 0.22, output: 0.66, cacheRead: 0.007, cacheCreate: 0.22},
+	"deepseek-v4-pro":              {displayName: "DeepSeek V4 Pro", input: 0.66, output: 1.98, cacheRead: 0.022, cacheCreate: 0.66},
 	// Anthropic current models (2026)
 	"claude-fable-5":            {displayName: "Claude Fable 5", input: 10, output: 50, cacheRead: 1, cacheCreate: 12.5},
 	"claude-opus-5-6":           {displayName: "Claude Opus 5.6", input: 4, output: 20, cacheRead: 0.20, cacheCreate: 5},
@@ -305,13 +309,12 @@ func computeCost(modelID string, input, output, reasoning, cacheRead, cacheCreat
 
 func computeProviderKnownCost(provider, modelID string, occurredAt time.Time, input, output, cacheRead, cacheCreate int64) (float64, bool) {
 	provider = normalizePricingProvider(provider)
-	if provider == "deepseek" && (modelID == "deepseek-v4-flash" || modelID == "deepseek-v4-pro" || modelID == "deepseek-v4-flash-vision-exp") {
+	if provider == "deepseek" {
 		p, ok := deepSeekPricing(modelID, occurredAt)
 		if !ok {
 			return 0, false
 		}
-		return float64(input)/1e6*p.input + float64(output)/1e6*p.output +
-			float64(cacheRead)/1e6*p.cacheRead + float64(cacheCreate)/1e6*p.cacheCreate, true
+		return computeTariffCost(p, input, output, cacheRead, cacheCreate)
 	}
 	p, ok := currentProviderPricing(provider, modelID)
 	if !ok {
@@ -341,26 +344,28 @@ func computeKnownCost(modelID string, input, output, _ int64, cacheRead, cacheCr
 	return computeProviderKnownCost(inferOfficialProvider(modelID), modelID, time.Time{}, input, output, cacheRead, cacheCreate)
 }
 
+// deepSeekPricing is DeepSeek's tariff at a time. The rates are the shared
+// catalog's; the table is only for before any catalog was downloaded. The
+// catalog states the off-peak rates and has no word for DeepSeek's peak hours,
+// which cost double.
+// https://api-docs.deepseek.com/quick_start/pricing (2026-09-07)
 func deepSeekPricing(modelID string, occurredAt time.Time) (modelPricing, bool) {
 	if occurredAt.IsZero() {
 		return modelPricing{}, false
 	}
-	// Official reference tariff verified 2026-09-07; not an actual billed charge.
-	// https://api-docs.deepseek.com/quick_start/pricing
+	p, ok := currentProviderPricing("deepseek", modelID)
+	if !ok || p.tiered {
+		return modelPricing{}, false
+	}
+	if p.present&rateInput != 0 && p.present&rateCacheCreate == 0 {
+		// Filling the cache is an ordinary input token to DeepSeek.
+		p.cacheCreate = p.input
+		p.present |= rateCacheCreate
+	}
 	utc := occurredAt.UTC()
 	hour := utc.Hour()
 	weekday := utc.Weekday() != time.Saturday && utc.Weekday() != time.Sunday
-	peak := weekday && ((hour >= 1 && hour < 4) || (hour >= 6 && hour < 10))
-	var p modelPricing
-	switch modelID {
-	case "deepseek-v4-flash", "deepseek-v4-flash-vision-exp":
-		p = modelPricing{displayName: "DeepSeek V4 Flash", input: 0.22, output: 0.66, cacheRead: 0.007, cacheCreate: 0.22}
-	case "deepseek-v4-pro":
-		p = modelPricing{displayName: "DeepSeek V4 Pro", input: 0.66, output: 1.98, cacheRead: 0.022, cacheCreate: 0.66}
-	default:
-		return modelPricing{}, false
-	}
-	if peak {
+	if weekday && ((hour >= 1 && hour < 4) || (hour >= 6 && hour < 10)) {
 		p.input *= 2
 		p.output *= 2
 		p.cacheRead *= 2
@@ -2008,9 +2013,6 @@ func buildModelStats(modelAgg map[string]modelAggEntry) []ModelStat {
 			if !p.updatedAt.IsZero() {
 				pricingUpdatedAt = p.updatedAt.Format(time.RFC3339)
 			}
-		}
-		if provider == "deepseek" && m.estimated {
-			source, referenceProvider = "api-docs.deepseek.com", "deepseek"
 		}
 		result = append(result, ModelStat{
 			ID: rawModelID, ReportedCost: reported, EstimatedCost: cost - reported,

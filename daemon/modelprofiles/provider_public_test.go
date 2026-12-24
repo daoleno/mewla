@@ -384,10 +384,7 @@ func TestDiscoverCustomAccountConnectionWithoutModelID(t *testing.T) {
 			if err != nil {
 				t.Fatalf("empty-model compile probe: %v", err)
 			}
-			wantClientModel := "gpt-5"
-			if client == ClientClaude {
-				wantClientModel = "claude-sonnet-4-6"
-			}
+			wantClientModel := AgentDefaultModel
 			if target.Model != wantClientModel || target.ClientModel != wantClientModel {
 				t.Fatalf("probe placeholder model=%q client_model=%q want %q", target.Model, target.ClientModel, wantClientModel)
 			}

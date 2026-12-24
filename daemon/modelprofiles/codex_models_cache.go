@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -31,6 +32,40 @@ type modelPresentationMetadata struct {
 	CacheReadPricePerMillion      *float64 `json:"cache_read_price_per_million,omitempty"`
 	CacheWritePricePerMillion     *float64 `json:"cache_write_price_per_million,omitempty"`
 	ReleaseDate                   string   `json:"release_date,omitempty"`
+	// persistent is what the installed Codex's catalog says the model needs to
+	// run on by itself; nil when it lists no such thing.
+	persistent *codexPersistent
+}
+
+// codexPersistent is the part of Codex's own catalog entry its persistent mode
+// runs on: the clock tool it sleeps with, and the mode's instructions and time
+// budget. An entry without them has the level in name only: the agent could
+// not sleep and would not know the mode.
+type codexPersistent struct {
+	tools    []string
+	messages json.RawMessage
+}
+
+// codexClockTool is Codex's name for its own clock in a catalog entry.
+const codexClockTool = "clock"
+
+func persistentFromWire(entry CodexModelCatalogWireEntry) *codexPersistent {
+	if !slices.Contains(entry.ExperimentalSupportedTools, codexClockTool) {
+		return nil
+	}
+	out := &codexPersistent{tools: []string{codexClockTool}}
+	var messages map[string]json.RawMessage
+	if json.Unmarshal(entry.ModelMessages, &messages) == nil {
+		for name := range messages {
+			if !strings.HasPrefix(name, "persistent_") {
+				delete(messages, name)
+			}
+		}
+		if len(messages) > 0 {
+			out.messages, _ = json.Marshal(messages)
+		}
+	}
+	return out
 }
 
 func metadataFromWire(entry CodexModelCatalogWireEntry) modelPresentationMetadata {
@@ -42,6 +77,7 @@ func metadataFromWire(entry CodexModelCatalogWireEntry) modelPresentationMetadat
 		MaxContextWindow:              entry.MaxContextWindow,
 		AutoCompactTokenLimit:         entry.AutoCompactTokenLimit,
 		EffectiveContextWindowPercent: entry.EffectiveContextWindowPercent,
+		persistent:                    persistentFromWire(entry),
 	})
 }
 
@@ -53,7 +89,7 @@ func normalizeModelPresentationMetadata(metadata modelPresentationMetadata) mode
 	efforts := make([]CodexReasoningEffortPreset, 0, len(metadata.SupportedReasoningLevels))
 	for _, preset := range metadata.SupportedReasoningLevels {
 		effort := normalizeID(preset.Effort)
-		if !isCodexReasoningEffortValue(effort) {
+		if !validEffort(effort) {
 			continue
 		}
 		if _, ok := seen[effort]; ok {
@@ -112,30 +148,6 @@ func normalizeModelPresentationMetadata(metadata modelPresentationMetadata) mode
 	return metadata
 }
 
-// pinnedCodexPresentationMetadata projects the daemon-pinned Codex catalog
-// (display name, effort contract, context window) as presentation metadata.
-// Deterministic; independent of the volatile installed-CLI models cache.
-func pinnedCodexPresentationMetadata() map[string]modelPresentationMetadata {
-	out := make(map[string]modelPresentationMetadata, len(codexModelCatalog()))
-	for _, entry := range codexModelCatalog() {
-		presets := []CodexReasoningEffortPreset{}
-		defaultEffort := ""
-		if entry.Effort != nil {
-			defaultEffort = entry.Effort.defaultEffort
-			for _, effort := range entry.Effort.supported {
-				presets = append(presets, CodexReasoningEffortPreset{Effort: effort})
-			}
-		}
-		out[normalizeSpace(entry.Slug)] = normalizeModelPresentationMetadata(modelPresentationMetadata{
-			DisplayName:              entry.DisplayName,
-			DefaultReasoningLevel:    defaultEffort,
-			SupportedReasoningLevels: presets,
-			ContextWindow:            entry.Envelope.ContextWindowTokens,
-		})
-	}
-	return out
-}
-
 func mergeModelPresentationMetadata(primary, fallback modelPresentationMetadata) modelPresentationMetadata {
 	primary = normalizeModelPresentationMetadata(primary)
 	fallback = normalizeModelPresentationMetadata(fallback)
@@ -166,6 +178,9 @@ func mergeModelPresentationMetadata(primary, fallback modelPresentationMetadata)
 	}
 	if primary.OutputPricePerMillion == nil {
 		primary.OutputPricePerMillion = fallback.OutputPricePerMillion
+	}
+	if primary.persistent == nil {
+		primary.persistent = fallback.persistent
 	}
 	if primary.ReleaseDate == "" {
 		primary.ReleaseDate = fallback.ReleaseDate
@@ -253,9 +268,8 @@ func loadCodexModelCatalogFile(path string) ([]string, map[string]modelPresentat
 
 // resolveCodexContext returns the evidence-based context window of a wire
 // catalog entry, with that source's own window limits, in resolution order:
-// explicit projection metadata (the installed Codex's own catalog), the
-// installed Codex CLI catalog cache, then the daemon-owned pinned catalog
-// (a window only). Unknown models resolve to zero, which omits the fields so
+// explicit projection metadata (the installed Codex's own catalog), then the
+// installed Codex CLI catalog cache. Unknown models resolve to zero, which omits the fields so
 // the native CLI applies its own fallback — the daemon never fabricates a
 // context window (a bogus value such as 1 drives constant Context compacted /
 // skill-budget warnings / false tool failures) or its limits. Without the
@@ -272,9 +286,6 @@ func resolveCodexContext(model string, metadata modelPresentationMetadata, insta
 	if entry, ok := installed[normalizeSpace(model)]; ok && entry.ContextWindow > 0 {
 		return limits(entry)
 	}
-	if entry, ok := lookupCodexModelMetadata(model); ok && entry.Envelope.ContextWindowTokens > 0 {
-		return modelPresentationMetadata{ContextWindow: entry.Envelope.ContextWindowTokens}
-	}
 	return modelPresentationMetadata{}
 }
 
@@ -289,6 +300,14 @@ func codexWireEntryForModelMetadata(model string, metadata modelPresentationMeta
 		displayName = model
 	}
 	window := resolveCodexContext(model, metadata, installed)
+	tools, messages := []string{}, json.RawMessage(nil)
+	if metadata.persistent != nil {
+		tools, messages = metadata.persistent.tools, metadata.persistent.messages
+	} else {
+		metadata.SupportedReasoningLevels = slices.DeleteFunc(metadata.SupportedReasoningLevels, func(level CodexReasoningEffortPreset) bool {
+			return level.Effort == codexEffortPersistent
+		})
+	}
 	return CodexModelCatalogWireEntry{
 		Slug:                          model,
 		DisplayName:                   displayName,
@@ -306,6 +325,7 @@ func codexWireEntryForModelMetadata(model string, metadata modelPresentationMeta
 		SupportVerbosity:              false,
 		TruncationPolicy:              CodexTruncationPolicyConfig{Mode: "tokens", Limit: 10_000},
 		SupportsParallelToolCalls:     true,
-		ExperimentalSupportedTools:    []string{},
+		ExperimentalSupportedTools:    tools,
+		ModelMessages:                 messages,
 	}, true
 }

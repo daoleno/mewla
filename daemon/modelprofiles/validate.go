@@ -66,11 +66,9 @@ func ValidateProfile(profile Profile) error {
 		return validateAccountConnection(profile)
 	}
 	// ReasoningEffort is an ephemeral compile-only carrier; when present it must
-	// be in the daemon-owned Codex vocabulary (fail closed — an unknown value
-	// can never reach a RouteBinding). Support per client model is admitted by
-	// the caller against the effort contract.
-	if effort := normalizeID(profile.ReasoningEffort); effort != "" && !isCodexReasoningEffortValue(effort) {
-		return fmt.Errorf("%w: %q is not a known Codex reasoning effort", ErrReasoningEffortUnsupported, effort)
+	// be well-formed.
+	if effort := normalizeID(profile.ReasoningEffort); effort != "" && !validEffort(effort) {
+		return fmt.Errorf("%w: %q is not a reasoning effort", ErrReasoningEffortUnsupported, effort)
 	}
 	id := normalizeID(profile.ID)
 	if !profileIDRE.MatchString(id) {

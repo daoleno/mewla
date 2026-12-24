@@ -40,7 +40,7 @@ type ClaudeModel struct {
 // with the models of its picker, without a model call. The run saves no
 // session, runs no hooks and loads no MCP server.
 func ReadClaudeModels(ctx context.Context, command, cwd string, env []string) ([]ClaudeModel, error) {
-	program := launchProgram(command)
+	program := LaunchProgram(command)
 	if program == "" {
 		return nil, errors.New("no Claude Code program in the Session's command")
 	}

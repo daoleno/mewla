@@ -2,9 +2,10 @@ package modelprofiles
 
 import (
 	_ "embed"
-	"sort"
+	"encoding/json"
 	"strings"
-	"sync"
+
+	"github.com/daoleno/mewla/daemon/agentmodels"
 )
 
 // codexCatalogBaseInstructions supplies Mewla's compact coding defaults for
@@ -13,411 +14,35 @@ import (
 //go:embed codex_catalog_instructions.md
 var codexCatalogBaseInstructions string
 
-// ContractProvenanceCodexCatalog marks model metadata pinned from the Codex
-// CLI / OpenAI model catalog contract (versioned, evidence-based).
+// ContractProvenanceCodexCatalog marks a route bound by an older Mewla, whose
+// metadata came from a pinned model table.
 const ContractProvenanceCodexCatalog = "codex_catalog"
 
-// CodexModelMetadata is the daemon-owned, versioned, evidence-based metadata
-// for one known Codex model identity. Entries are pinned from the Codex CLI
-// model catalog / OpenAI Responses model contract. Unknown identities have no
-// daemon-owned metadata, but remain opaque pass-through candidates when the
-// connection has no reliable catalog; they are never masqueraded as another
-// model. A reliable live/LKG catalog or explicit exposed policy may reject
-// them during request preflight.
-type CodexModelMetadata struct {
-	// Slug is the exact model identity — the Codex session model, the routed
-	// upstream model, and the UI-visible model are this one slug.
-	Slug string
-	// DisplayName is the catalog display label (evidence-based when known).
-	DisplayName string
-	Envelope    CapabilityEnvelope
-	// Effort contract (nil = no configurable Reasoning Effort).
-	Effort *codexEffortContract
-	// Provenance is the daemon-owned evidence label for this entry.
-	Provenance string
-}
+// validEffort checks the form of a reasoning level only. Which levels a model
+// takes is the installed Codex's and the provider's to say.
+func validEffort(value string) bool { return agentmodels.ValidLevel(normalizeID(value)) }
 
-// Codex Reasoning Effort wire vocabulary — the OpenAI Responses API
-// `reasoning.effort` values (model-dependent) that Mewla admits for Session
-// selection. `none` disables reasoning entirely and `ultra` is an
-// undocumented ChatGPT-tier preset; neither is offered as a Session effort.
-var codexReasoningEffortVocabulary = []string{
-	ReasoningEffortMinimal,
-	ReasoningEffortLow,
-	ReasoningEffortMedium,
-	ReasoningEffortHigh,
-	ReasoningEffortXHigh,
-	ReasoningEffortMax,
-}
+// Codex keeps two of its levels to itself and sends another word for them
+// (codex-rs protocol/src/openai_models/reasoning_effort.rs): "persistent" is
+// "disabled" on the wire, "ultra" the effort of its helpers. A route never
+// writes such a level into a request: Codex already wrote what it stands for.
+const (
+	codexEffortPersistent     = "persistent"
+	codexEffortUltra          = "ultra"
+	codexWireEffortPersistent = "disabled"
+)
 
-// codexEffortContract is the daemon-owned per-model effort contract. Values
-// mirror the Codex model catalog (`supported_reasoning_levels` /
-// `default_reasoning_level`) for each known model. Conservative pinning: a
-// value is listed only when the Codex contract for that model documents it;
-// the daemon never guesses unsupported choices.
-type codexEffortContract struct {
-	defaultEffort string
-	supported     []string
-}
-
-// codexModelCatalog is the pinned Codex model catalog, and the single place
-// that declares it a last resort: the model picker takes the Codex model list
-// from the installed Codex's app-server (codex_app_server_models.go), then from
-// Codex's models_cache.json, and reaches this table only when neither answered.
-// Entries are shown with Source "bundled". The table also remains the source of
-// the capability envelopes and effort contracts of the models it lists (launch
-// admission and session bindings), which Codex does not report. Entries were
-// pinned from the Codex CLI 0.147 model catalog, the OpenAI Responses reasoning
-// contract, and Codex openai_model_info context windows. The exact slug is the
-// single model identity; there is no hidden compatibility model.
-// It is built on first use: every mewla process would otherwise build it at
-// start, hooks included.
-var codexModelCatalog = sync.OnceValue(func() []CodexModelMetadata {
-	return []CodexModelMetadata{
-		{
-			// Mirrors Codex 0.177.4's own catalog (codex debug models --bundled):
-			// 272000 context, default low, text and image input. Its ultra and
-			// persistent efforts, and its audio input, are outside what Mewla
-			// admits for a Session, so they are not listed.
-			Slug: "gpt-6.3-astra", DisplayName: "GPT-6.3-Astra",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortLow, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			Slug: "gpt-5.6-sol", DisplayName: "GPT-5.6-Sol",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			Slug: "gpt-5.6-terra", DisplayName: "GPT-5.6-Terra",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			Slug: "gpt-5.6-luna", DisplayName: "GPT-5.6-Luna",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			Slug: "gpt-5.5", DisplayName: "GPT-5.5",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			Slug: "gpt-5.4", DisplayName: "gpt-5.4",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			Slug: "gpt-5.4-mini", DisplayName: "GPT-5.4-Mini",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			Slug: "gpt-5.3-codex", DisplayName: "gpt-5.3-codex",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			Slug: "gpt-5.3-codex-spark", DisplayName: "GPT-5.3-Codex-Spark",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 128000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortHigh, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			Slug: "gpt-5.2-codex", DisplayName: "gpt-5.2-codex",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			Slug: "gpt-5.2", DisplayName: "gpt-5.2",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			Slug: "gpt-5.1-codex", DisplayName: "gpt-5.1-codex",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			Slug: "gpt-5.1-codex-max", DisplayName: "gpt-5.1-codex-max",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 400000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			Slug: "gpt-5.1", DisplayName: "gpt-5.1",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			Slug: "gpt-5-codex", DisplayName: "gpt-5-codex",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			Slug: "gpt-5", DisplayName: "gpt-5",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			Slug: "o3", DisplayName: "o3",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 200000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			Slug: "o4-mini", DisplayName: "o4-mini",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 200000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-			Provenance: ContractProvenanceCodexCatalog,
-		},
-		{
-			// OpenRouter canonical aliases for known OpenAI models. Same capabilities
-			// as the base model; configured-compatibility provenance.
-			Slug: "openai/gpt-5", DisplayName: "openai/gpt-5",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-			Provenance: ContractProvenanceConfiguredCompatibility,
-		},
-		{
-			// OpenRouter lists openai/gpt-6.3-astra with tools and reasoning_effort
-			// (checked against its public model list, 2026-12-13). Its own 1.05M
-			// figure is the API limit; the window is Codex's, as for the aliases
-			// above.
-			Slug: "openai/gpt-6.3-astra", DisplayName: "openai/gpt-6.3-astra",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortLow, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax}},
-			Provenance: ContractProvenanceConfiguredCompatibility,
-		},
-		{
-			Slug: "openai/gpt-5.1", DisplayName: "openai/gpt-5.1",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 272000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText, ModalityImage},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-			Provenance: ContractProvenanceConfiguredCompatibility,
-		},
-		{
-			Slug: "openai/o3", DisplayName: "openai/o3",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 200000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-			Provenance: ContractProvenanceConfiguredCompatibility,
-		},
-		{
-			Slug: "openai/o4-mini", DisplayName: "openai/o4-mini",
-			Envelope: CapabilityEnvelope{
-				ContextWindowTokens: 200000, ReasoningClass: ReasoningClassExtended,
-				ThinkingClass: ThinkingClassNone, ToolClass: ToolClassFunction,
-				Modalities: []string{ModalityText},
-			},
-			Effort:     &codexEffortContract{ReasoningEffortMedium, []string{ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-			Provenance: ContractProvenanceConfiguredCompatibility,
-		},
-		{
-			// DeepSeek gateway model: daemon-pinned configured-compatibility
-			// envelope (not a Codex catalog model; no Reasoning Effort contract —
-			// effort is never speculated for it). Identity is the exact slug.
-			Slug: "deepseek-v4-flash", DisplayName: "deepseek-v4-flash",
-			Envelope:   envelopeDeepSeekV4Flash(),
-			Provenance: ContractProvenanceConfiguredCompatibility,
-		},
-	}
-})
-
-var codexModelCatalogIndex = sync.OnceValue(func() map[string]CodexModelMetadata {
-	index := make(map[string]CodexModelMetadata, len(codexModelCatalog()))
-	for _, entry := range codexModelCatalog() {
-		index[normalizeSpace(entry.Slug)] = entry
-	}
-	return index
-})
-
-// lookupCodexModelMetadata resolves the daemon-owned metadata for one exact
-// Codex model identity. Unknown models have no daemon-owned metadata, but are
-// still valid opaque identities for launch and routing.
-func lookupCodexModelMetadata(model string) (CodexModelMetadata, bool) {
-	entry, ok := codexModelCatalogIndex()[normalizeSpace(model)]
-	return entry, ok
-}
-
-// CodexModelCatalogEntries returns a clone of the daemon-owned catalog
-// (secret-free; deterministic order).
-func CodexModelCatalogEntries() []CodexModelMetadata {
-	out := make([]CodexModelMetadata, 0, len(codexModelCatalog()))
-	for _, entry := range codexModelCatalog() {
-		copyEntry := entry
-		if entry.Effort != nil {
-			effort := *entry.Effort
-			effort.supported = append([]string(nil), entry.Effort.supported...)
-			copyEntry.Effort = &effort
-		}
-		copyEntry.Envelope.Modalities = append([]string(nil), entry.Envelope.Modalities...)
-		out = append(out, copyEntry)
-	}
-	return out
-}
-
-// CodexEffortContractSnapshot is the secret-free App-facing projection of one
-// model's Reasoning Effort contract.
-type CodexEffortContractSnapshot struct {
-	ClientModel string   `json:"client_model"`
-	Default     string   `json:"default"`
-	Supported   []string `json:"supported"`
-}
-
-// CodexEffortContractSnapshots returns the daemon-owned effort vocabulary for
-// every known Codex model with an effort contract (secret-free).
-func CodexEffortContractSnapshots() []CodexEffortContractSnapshot {
-	entries := CodexModelCatalogEntries()
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Slug < entries[j].Slug })
-	out := make([]CodexEffortContractSnapshot, 0, len(entries))
-	for _, entry := range entries {
-		if entry.Effort == nil {
-			continue
-		}
-		out = append(out, CodexEffortContractSnapshot{
-			ClientModel: entry.Slug,
-			Default:     entry.Effort.defaultEffort,
-			Supported:   append([]string(nil), entry.Effort.supported...),
-		})
-	}
-	return out
-}
-
-// isCodexReasoningEffortValue reports whether value is in the daemon-owned
-// Codex effort vocabulary (fail closed for everything else).
-func isCodexReasoningEffortValue(value string) bool {
-	value = normalizeID(value)
-	for _, candidate := range codexReasoningEffortVocabulary {
-		if candidate == value {
-			return true
-		}
-	}
-	return false
-}
-
-// codexEffortSupported reports whether the model's daemon-owned contract
-// admits the effort value. Unknown models admit nothing (fail closed).
-func codexEffortSupported(model, effort string) bool {
-	entry, ok := lookupCodexModelMetadata(model)
-	if !ok || entry.Effort == nil {
-		return false
-	}
+func codexTranslatesEffort(effort string) bool {
 	effort = normalizeID(effort)
-	for _, candidate := range entry.Effort.supported {
-		if candidate == effort {
-			return true
-		}
-	}
-	return false
+	return effort == codexEffortPersistent || effort == codexEffortUltra
 }
 
-// codexEffortAdmitted validates only the Codex wire vocabulary. Catalog
-// metadata drives suggestions, never local admission; upstream decides whether
-// an exact model supports the selected value.
-func codexEffortAdmitted(model, effort string) bool {
-	return isCodexReasoningEffortValue(effort)
+// codexEffortOfWire is the level a request's effort stands for in Codex.
+func codexEffortOfWire(effort string) string {
+	if normalizeID(effort) == codexWireEffortPersistent {
+		return codexEffortPersistent
+	}
+	return effort
 }
 
 // opaqueCodexPassthroughEnvelope is deliberately conservative metadata for an
@@ -459,7 +84,7 @@ type CodexTruncationPolicyConfig struct {
 // of them makes codex exit at config load ("missing field ..."), which ends
 // the Brain's Session and drives the brain host replacement loop.
 // context_window is the one capability claim resolved evidence-based
-// (installed Codex catalog cache, then daemon-owned pinned catalog) and
+// (the installed Codex's own catalog, then its cache) and
 // omitted for unknown models so the native CLI applies its own fallback — it
 // is never fabricated.
 type CodexModelCatalogWireEntry struct {
@@ -481,6 +106,7 @@ type CodexModelCatalogWireEntry struct {
 	TruncationPolicy              CodexTruncationPolicyConfig `json:"truncation_policy"`
 	SupportsParallelToolCalls     bool                        `json:"supports_parallel_tool_calls"`
 	ExperimentalSupportedTools    []string                    `json:"experimental_supported_tools"`
+	ModelMessages                 json.RawMessage             `json:"model_messages,omitempty"`
 }
 
 // A route's Codex model file lists its models at one priority, in id order;
@@ -551,12 +177,12 @@ func CodexModelsResponseForEntries(entries []ProviderModelEntry) CodexModelsResp
 			DisplayName:           entry.DisplayName,
 			DefaultReasoningLevel: entry.ReasoningEffortDefault,
 			// The installed Codex's own window and its limits, when it listed
-			// the model; else zero, and the cache then the pinned list answer
-			// (below it).
+			// the model; else zero, and its cache answers.
 			ContextWindow:                 entry.codexContext.ContextWindow,
 			MaxContextWindow:              entry.codexContext.MaxContextWindow,
 			AutoCompactTokenLimit:         entry.codexContext.AutoCompactTokenLimit,
 			EffectiveContextWindowPercent: entry.codexContext.EffectiveContextWindowPercent,
+			persistent:                    entry.codexContext.persistent,
 		}
 		for _, effort := range entry.ReasoningEfforts {
 			metadata.SupportedReasoningLevels = append(metadata.SupportedReasoningLevels, CodexReasoningEffortPreset{

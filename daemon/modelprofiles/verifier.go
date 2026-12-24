@@ -5,17 +5,14 @@ import (
 )
 
 // BuiltinEnvelopeVerifier is the Stage 2B daemon contract authority.
-// It admits profiles whose ClientModel matches a daemon-known Codex/Claude
-// client compatibility contract. Provider ID/label, Gateway URL, and upstream
-// model ID may be any ValidateProfile-legal values; UpstreamEnvelope is the
-// selected daemon-owned client contract envelope (configured compatibility
-// mapping), not a claim that upstream capabilities were discovered.
+// Provider ID/label, Gateway URL and model IDs may be any
+// ValidateProfile-legal values; the envelope is not a claim that upstream
+// capabilities were discovered.
 // Profile TOML provenance/capability/history claims are never trusted.
 type BuiltinEnvelopeVerifier struct{}
 
 // VerifyProfileContract admits every syntactically valid model identity when
-// the executor/protocol pairing is supported. The daemon-owned catalog adds
-// metadata for known models; it is never an identity allowlist.
+// the executor/protocol pairing is supported.
 //
 // Unified identity: for managed Codex the selected model slug is BOTH the
 // Codex session model (ClientModelID) and the routed upstream model
@@ -59,10 +56,7 @@ func (BuiltinEnvelopeVerifier) VerifyProfileContract(profile Profile) (VerifiedP
 			),
 		}, nil
 	case ExecutorClaude:
-		clientEnv, ok := lookupBuiltinClient(ExecutorClaude, profile.ClientModel)
-		if !ok {
-			return VerifiedProfileContract{}, fmt.Errorf("%w: unknown client compatibility contract %q for executor %s", ErrContractUnverified, profile.ClientModel, profile.ExecutorID)
-		}
+		clientEnv := claudeEnvelope(profile.ClientModel)
 		// openai_native: CLI talks to the native provider; upstream identity must equal client.
 		if normalizeID(profile.Protocol) == ProtocolOpenAINative && profile.ClientModel != profile.Model {
 			return VerifiedProfileContract{}, fmt.Errorf("%w: openai_native upstream must equal client model", ErrContractUnverified)

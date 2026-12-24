@@ -96,8 +96,8 @@ func startingEntries(file map[string]CodexModelCatalogWireEntry) []string {
 	return out
 }
 
-// With nothing naming a model, Codex starts on the preset's own default on
-// the OpenAI and OpenRouter presets, even when other models sort before it.
+// With nothing naming a model, Codex starts on the model its own catalog puts
+// first of those the connection lists, on the OpenAI and OpenRouter presets.
 func TestCodexStartsOnThePresetDefaultWhenTheConnectionListsIt(t *testing.T) {
 	for _, tc := range []struct {
 		preset string
@@ -106,6 +106,8 @@ func TestCodexStartsOnThePresetDefaultWhenTheConnectionListsIt(t *testing.T) {
 	}{
 		{ProviderPresetOpenRouter, []string{"anthropic/claude-sonnet-4.6", "openai/gpt-5", "openai/gpt-6.3-astra"}, "openai/gpt-6.3-astra"},
 		{ProviderPresetOpenAI, []string{"gpt-5.5", "gpt-6.3-astra"}, "gpt-6.3-astra"},
+		// Without Codex's first choice, the next one it lists.
+		{ProviderPresetOpenRouter, []string{"anthropic/claude-sonnet-4.6", "openai/gpt-5"}, "openai/gpt-5"},
 	} {
 		file, order := routeModelFile(t, tc.preset, tc.listed, officialWindowLimitsCatalog)
 		if got := startingEntries(file); len(got) != 1 || got[0] != tc.want {
@@ -133,7 +135,7 @@ func TestNoModelLeadsWithoutTheListedPresetDefault(t *testing.T) {
 		preset string
 		listed []string
 	}{
-		{ProviderPresetOpenRouter, []string{"anthropic/claude-sonnet-4.6", "openai/gpt-5"}},
+		{ProviderPresetOpenRouter, []string{"anthropic/claude-sonnet-4.6", "openai/o9"}},
 		{ProviderPresetOpenAI, []string{"gpt-5.5", "gpt-6.2-sol"}},
 		{ProviderPresetCustom, []string{"gpt-6.3-astra", "gpt-5"}},
 		{ProviderPresetDeepSeek, []string{"deepseek-v4-flash", "deepseek-v4-pro"}},
@@ -179,8 +181,8 @@ func TestOnlyTheSynthesizedBareAliasIsHidden(t *testing.T) {
 
 // The route's file carries the installed Codex's own window limits with its
 // window, so a person's model_context_window is held to the model's maximum
-// as natively; a limit Codex leaves unset stays unset, and a model known only
-// to the pinned list gets its window alone.
+// as natively; a limit Codex leaves unset stays unset, and a model Codex does
+// not know carries none.
 func TestRouteModelFileCarriesTheInstalledCodexWindowLimits(t *testing.T) {
 	file, _ := routeModelFile(t, ProviderPresetOpenRouter, []string{"openai/gpt-6.3-astra", "openai/gpt-5.1"}, officialWindowLimitsCatalog)
 	for _, slug := range []string{"gpt-6.3-astra", "openai/gpt-6.3-astra"} {
@@ -192,9 +194,9 @@ func TestRouteModelFileCarriesTheInstalledCodexWindowLimits(t *testing.T) {
 			t.Fatalf("%s: auto-compaction limit %d written; Codex leaves it unset", slug, *m.AutoCompactTokenLimit)
 		}
 	}
-	pinned := file["openai/gpt-5.1"]
-	if pinned.ContextWindow <= 0 || pinned.MaxContextWindow != 0 || pinned.EffectiveContextWindowPercent != nil || pinned.AutoCompactTokenLimit != nil {
-		t.Fatalf("pinned-only model: window=%d max=%d percent=%v auto=%v", pinned.ContextWindow, pinned.MaxContextWindow, pinned.EffectiveContextWindowPercent, pinned.AutoCompactTokenLimit)
+	unknown := file["openai/gpt-5.1"]
+	if unknown.ContextWindow != 0 || unknown.MaxContextWindow != 0 || unknown.EffectiveContextWindowPercent != nil || unknown.AutoCompactTokenLimit != nil {
+		t.Fatalf("a model Codex does not know: window=%d max=%d percent=%v auto=%v", unknown.ContextWindow, unknown.MaxContextWindow, unknown.EffectiveContextWindowPercent, unknown.AutoCompactTokenLimit)
 	}
 }
 

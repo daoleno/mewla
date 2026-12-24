@@ -25,6 +25,7 @@ func TestClaudeConnectionWithoutModelLaunchesAndRoutesRequestModel(t *testing.T)
 
 	owner, _ := newDurableOwner(t, t.TempDir())
 	defer owner.Close()
+	owner.modelsDev = vendorModels("anthropic", "claude-from-models-dev")
 	projection, err := owner.UpsertProviderConnection(ProviderConnectionInput{
 		Name: "Claude account", Client: ClientClaude, PresetID: ProviderPresetCustom,
 		BaseURL: upstream.URL, Advanced: true,

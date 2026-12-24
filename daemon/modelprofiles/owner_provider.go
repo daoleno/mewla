@@ -209,22 +209,18 @@ func (o *Owner) projectConnectionModels(profile Profile, discovered discoveryEnt
 		if executorID == ExecutorCodex {
 			appendModelIDs(&ids, sources, catalogIDs, ModelSourceCodexCatalog)
 			appendModelIDs(&ids, sources, localIDs, ModelSourceCodexCache)
-			for _, entry := range CodexModelCatalogEntries() {
-				appendModelIDs(&ids, sources, []string{entry.Slug}, ModelSourceBundled)
-			}
-		} else if executorID == ExecutorClaude {
-			for id := range builtinClaudeClients {
-				appendModelIDs(&ids, sources, []string{id}, ModelSourceBundled)
-			}
 		}
 		providerKey := catalogKeyOf(profile)
 		if providerKey == "" {
 			providerKey = strings.ToLower(executorID)
 		}
-		appendModelIDs(&ids, sources, o.modelsDev.modelIDs(providerKey), ModelSourceBundled)
-		if spec, ok := lookupPreset(inferPresetID(profile)); ok {
-			appendModelIDs(&ids, sources, []string{spec.BuiltinModels[executorID]}, ModelSourceBundled)
+		listed := o.modelsDev.modelIDs(providerKey)
+		if len(listed) == 0 {
+			// Nobody lists this provider: the agent's own vendor's models are
+			// what the agent asks a gateway for.
+			listed = o.modelsDev.modelIDs(agentVendorKey(executorID))
 		}
+		appendModelIDs(&ids, sources, listed, ModelSourceBundled)
 		source = ModelSourceBundled
 	}
 	if executorID == ExecutorCodex {
@@ -233,20 +229,11 @@ func (o *Owner) projectConnectionModels(profile Profile, discovered discoveryEnt
 		if metadata == nil {
 			metadata = map[string]modelPresentationMetadata{}
 		}
-		pinnedMetadata := pinnedCodexPresentationMetadata()
-		fallbackMetadata = cloneModelMetadataMap(localMetadata)
-		if fallbackMetadata == nil {
-			fallbackMetadata = make(map[string]modelPresentationMetadata, len(pinnedMetadata))
-		}
-		for id, pinned := range pinnedMetadata {
-			fallbackMetadata[id] = mergeModelPresentationMetadata(pinned, fallbackMetadata[id])
-		}
 		for _, id := range ids {
-			// The pinned catalog (model_catalog.go) wins for display/effort
-			// metadata. Codex's models_cache.json sits below it: it is
-			// volatile (rewritten by every codex run) and never decides
-			// whether a model identity has daemon-known metadata.
-			metadata[id] = mergeModelPresentationMetadata(pinnedMetadata[id],
+			// What the installed Codex says of its own model leads; the
+			// provider's figures and Codex's models_cache.json (volatile, often
+			// stale) fill what it leaves out.
+			metadata[id] = mergeModelPresentationMetadata(official[id],
 				mergeModelPresentationMetadata(metadata[id], localMetadata[id]))
 		}
 	}
@@ -258,16 +245,25 @@ func (o *Owner) projectConnectionModels(profile Profile, discovered discoveryEnt
 	// lists. Only missing required ids are added as manual.
 	required := o.connectionRequiredModels(profile)
 	entries := projectCatalogModelEntriesWithSources(ids, metadata, source, sources, discovered.Disabled, required, fallbackMetadata, executorID == ExecutorCodex, o.modelsDev, providerKey)
-	applyOfficialCodexContext(entries, official)
+	applyOfficialCodex(entries, official)
 	return entries
 }
 
-// applyOfficialCodexContext makes the installed Codex's own context window the
-// one a Codex model shows and a route launches with. Mewla's pinned list, a
-// Provider's own figure and models.dev rank below it: they describe a model's
-// API limit or an older Codex, not the window this Codex compacts against. A
-// model the catalog does not list keeps the lower sources, as before.
-func applyOfficialCodexContext(entries []ProviderModelEntry, official map[string]modelPresentationMetadata) {
+// agentVendorKey is the models.dev key of the vendor whose models an agent is
+// made for.
+func agentVendorKey(executorID string) string {
+	if executorID == ExecutorClaude {
+		return "anthropic"
+	}
+	return "openai"
+}
+
+// applyOfficialCodex makes what the installed Codex says of its own model what
+// the model shows and a route launches with: its context window, and the
+// reasoning levels it takes. A Provider's own figure and models.dev rank below
+// it: they describe a model's API limit, not the window this Codex compacts
+// against. A model the catalog does not list keeps the lower sources.
+func applyOfficialCodex(entries []ProviderModelEntry, official map[string]modelPresentationMetadata) {
 	if len(official) == 0 {
 		return
 	}
@@ -278,13 +274,25 @@ func applyOfficialCodexContext(entries []ProviderModelEntry, official map[string
 			// A gateway that serves OpenAI models under a vendor prefix
 			// (OpenRouter's openai/gpt-6.3-astra) runs the Codex model of the
 			// same name.
-			meta, ok = official[strings.TrimPrefix(id, "openai/")]
+			meta, ok = official[strings.TrimPrefix(id, openRouterOpenAIPrefix)]
 		}
-		if ok && meta.ContextWindow > 0 {
+		if !ok {
+			continue
+		}
+		if len(meta.SupportedReasoningLevels) > 0 {
+			entries[i].ReasoningEffortDefault, entries[i].ReasoningEfforts = meta.DefaultReasoningLevel, nil
+			for _, level := range meta.SupportedReasoningLevels {
+				entries[i].ReasoningEfforts = append(entries[i].ReasoningEfforts, level.Effort)
+			}
+			entries[i].Known, entries[i].codexLevels = true, true
+		}
+		context := modelPresentationMetadata{persistent: meta.persistent}
+		if meta.ContextWindow > 0 {
 			entries[i].ContextWindowTokens = meta.ContextWindow
-			entries[i].codexContext = modelPresentationMetadata{ContextWindow: meta.ContextWindow, MaxContextWindow: meta.MaxContextWindow,
-				AutoCompactTokenLimit: meta.AutoCompactTokenLimit, EffectiveContextWindowPercent: meta.EffectiveContextWindowPercent}
+			context.ContextWindow, context.MaxContextWindow = meta.ContextWindow, meta.MaxContextWindow
+			context.AutoCompactTokenLimit, context.EffectiveContextWindowPercent = meta.AutoCompactTokenLimit, meta.EffectiveContextWindowPercent
 		}
+		entries[i].codexContext = context
 	}
 }
 
@@ -333,7 +341,9 @@ func (o *Owner) connectionRequiredModels(profile Profile) []string {
 			if normalizeID(state.Binding.ProfileID) != normalizeID(profile.ID) {
 				continue
 			}
-			add(state.Binding.ClientModel)
+			if !state.Binding.RequestModelRouting {
+				add(state.Binding.UpstreamModel)
+			}
 		}
 	}
 	return out
@@ -485,10 +495,10 @@ func (o *Owner) writeCodexModelCatalogLocked(profile Profile) error {
 	if !profile.ModelPlaceholder {
 		known[normalizeSpace(profile.Model)] = ProviderModelEntry{ID: normalizeSpace(profile.Model), Available: true, Source: ModelSourceManual}
 	}
-	openRouter, natural := false, ""
+	openRouter, naturals := false, []string(nil)
 	if durable, err := o.store.Get(profile.ID); err == nil && isAccountConnection(durable) {
 		openRouter = executorFromClient(durable.Client) == ExecutorCodex && inferPresetID(durable) == ProviderPresetOpenRouter
-		natural = codexNaturalDefault(durable)
+		naturals = o.codexNaturalDefaults(durable)
 		if entries, synced := o.syncedModelCatalogLocked(durable); synced {
 			for _, entry := range entries {
 				if !entry.Available {
@@ -504,6 +514,13 @@ func (o *Owner) writeCodexModelCatalogLocked(profile Profile) error {
 	}
 	if openRouter {
 		models = withBareOpenAIAliases(models)
+	}
+	natural := ""
+	for _, id := range naturals {
+		if _, listed := known[id]; listed {
+			natural = id
+			break
+		}
 	}
 	for i := range models {
 		models[i].codexDefault = natural != "" && normalizeSpace(models[i].ID) == natural && !models[i].codexHidden
@@ -522,34 +539,40 @@ func (o *Owner) writeCodexModelCatalogLocked(profile Profile) error {
 	return nil
 }
 
-// codexNaturalDefault is the model a Codex Session on this connection starts
-// on when nothing names one (no Mewla choice, no model in the person's Codex
-// config, no --model): the preset's own default, on the OpenAI and OpenRouter
-// presets only. Without it Codex starts on the first model of the route's
-// file in id order — on OpenRouter, any vendor's. The default leads only
-// while the connection lists it; a list without it keeps that order, and
-// nothing stands in for it.
-func codexNaturalDefault(profile Profile) string {
-	if executorFromClient(profile.Client) != ExecutorCodex {
-		return ""
+// codexNaturalDefaults are the models a Codex Session on this connection may
+// start on when nothing names one (no Mewla choice, no model in the person's
+// Codex config, no --model), best first: the installed Codex's own order, on
+// the OpenAI and OpenRouter presets only. Without one Codex starts on the
+// first model of the route's file in id order (on OpenRouter, any vendor's).
+// The first one the connection lists leads; when it lists none, that order
+// stays and nothing stands in for it.
+func (o *Owner) codexNaturalDefaults(profile Profile) []string {
+	if executorFromClient(profile.Client) != ExecutorCodex || o.codexCatalog == nil {
+		return nil
 	}
 	preset := inferPresetID(profile)
 	if preset != ProviderPresetOpenAI && preset != ProviderPresetOpenRouter {
-		return ""
+		return nil
 	}
-	spec, ok := lookupPreset(preset)
-	if !ok {
-		return ""
+	catalog, err := o.codexCatalog()
+	if err != nil {
+		return nil
 	}
-	return normalizeSpace(spec.BuiltinModels[ExecutorCodex])
+	out := append([]string(nil), catalog.IDs...)
+	if preset == ProviderPresetOpenRouter {
+		for i := range out {
+			out[i] = openRouterOpenAIPrefix + out[i]
+		}
+	}
+	return out
 }
 
 // openRouterOpenAIPrefix is how OpenRouter names OpenAI's models.
 const openRouterOpenAIPrefix = "openai/"
 
 // withBareOpenAIAliases adds, to the Codex model file of an OpenRouter
-// connection, the bare name of each openai/ model that Codex itself knows
-// (the installed catalog or Mewla's pinned list). A person's own Codex
+// connection, the bare name of each openai/ model that the installed Codex
+// itself knows. A person's own Codex
 // config names "gpt-6.3-astra", not "openai/gpt-6.3-astra"; with the bare
 // entry Codex keeps that model's native context window and compaction instead
 // of its fallback metadata. The router answers the bare name with the alias.
@@ -570,7 +593,7 @@ func withBareOpenAIAliases(models []ProviderModelEntry) []ProviderModelEntry {
 		if _, dup := have[bare]; dup {
 			continue
 		}
-		if _, pinned := lookupCodexModelMetadata(bare); entry.codexContext.ContextWindow <= 0 && !pinned {
+		if entry.codexContext.ContextWindow <= 0 {
 			continue
 		}
 		have[bare] = struct{}{}
@@ -1316,6 +1339,7 @@ func (o *Owner) ThreadRuntime(sessionID string) (ThreadRuntimeSelection, bool) {
 		return ThreadRuntimeSelection{}, false
 	}
 	c := snap.Current
+	o.fillModelLevels(c)
 	selection := ThreadRuntimeSelection{
 		SessionID:              c.SessionID,
 		Client:                 c.Client,
@@ -1328,18 +1352,6 @@ func (o *Owner) ThreadRuntime(sessionID string) (ThreadRuntimeSelection, bool) {
 		ReasoningEfforts:       append([]string(nil), c.ReasoningEfforts...),
 		CredentialReady:        c.CredentialReady,
 		HotSwitchable:          c.HotSwitchable,
-	}
-	if profile, err := o.GetProfile(c.ConnectionID); err == nil {
-		if entries, _ := o.modelsForConnection(profile, false); len(entries) > 0 {
-			for _, entry := range entries {
-				if normalizeSpace(entry.ID) != normalizeSpace(c.ModelID) {
-					continue
-				}
-				selection.ReasoningEffortDefault = entry.ReasoningEffortDefault
-				selection.ReasoningEfforts = append([]string(nil), entry.ReasoningEfforts...)
-				break
-			}
-		}
 	}
 	return selection, true
 }
@@ -1358,8 +1370,8 @@ func (o *Owner) ThreadRuntime(sessionID string) (ThreadRuntimeSelection, bool) {
 //     target client model's daemon-owned contract supports it, else clear it
 //     (the model's documented default applies). Compatible model switches keep
 //     the user's effort; incompatible switches fall back to the safe default.
-//   - effortOverride set: must be in the daemon Codex vocabulary AND supported
-//     by the target client model; otherwise the activation fails inline.
+//   - effortOverride set: a level the installed Codex lists for the model, when it
+//     knows the model.
 //
 // prepareThreadRuntimeLocked resolves one exact route mutation target from a
 // single Owner transaction. Caller holds Owner.mu.
@@ -1399,19 +1411,15 @@ func (o *Owner) prepareThreadRuntimeLocked(sessionID string, choice ThreadRuntim
 	if err != nil {
 		return preparedThreadRuntime{}, err
 	}
-	// Explicit effort: admit against the TARGET model's daemon-owned contract
-	// (fail closed; an unsupported effort never reaches the route or the
-	// upstream). Omitted effort: PRESERVE the current override when the target
-	// model supports it (compatible model switch); otherwise clear it so the
-	// target model's documented default applies (safe fallback — never an
-	// invalid value).
+	// Omitted effort: PRESERVE the current override unless the target model's
+	// own list leaves it out; it then falls back to that model's default.
 	if effortOverride != "" {
-		if normalizeID(target.ExecutorID) != ExecutorCodex || !codexEffortAdmitted(target.ClientModel, effortOverride) {
-			return preparedThreadRuntime{}, fmt.Errorf("%w: client model %s does not support effect %q", ErrReasoningEffortUnsupported, target.ClientModel, effortOverride)
+		if normalizeID(target.ExecutorID) != ExecutorCodex || !validEffort(effortOverride) {
+			return preparedThreadRuntime{}, fmt.Errorf("%w: %q", ErrReasoningEffortUnsupported, effortOverride)
 		}
 	} else if preserveOmittedEffect {
 		currentEffort := normalizeID(state.Binding.ReasoningEffort)
-		if normalizeID(target.ExecutorID) == ExecutorCodex && codexEffortAdmitted(target.ClientModel, currentEffort) {
+		if normalizeID(target.ExecutorID) == ExecutorCodex && validEffort(currentEffort) && o.checkModelLevelLocked(raw, modelID, currentEffort) == nil {
 			// Compatible model switch: keep the user's effort.
 			effortOverride = currentEffort
 		}
@@ -1530,6 +1538,25 @@ func (p PreparedThreadRuntime) Previous() ThreadRuntimeChoice {
 	return p.plan.Previous
 }
 
+// checkModelLevelLocked refuses a level the installed Codex's own list leaves
+// out for the model, naming the ones it has. Any other model takes the word as
+// it is: Codex and the provider judge it. Caller holds o.mu.
+func (o *Owner) checkModelLevelLocked(profile Profile, model, level string) error {
+	entries, synced := o.syncedModelCatalogLocked(profile)
+	if !synced {
+		entries = o.projectConnectionModels(profile, discoveryEntry{})
+	}
+	for _, entry := range entries {
+		if normalizeSpace(entry.ID) != normalizeSpace(model) || !entry.codexLevels {
+			continue
+		}
+		if !slices.Contains(entry.ReasoningEfforts, level) {
+			return fmt.Errorf("%w: %s has no level %q; it has: %s", ErrReasoningEffortUnsupported, model, level, strings.Join(entry.ReasoningEfforts, ", "))
+		}
+	}
+	return nil
+}
+
 // PrepareThreadRuntime validates and resolves one runtime mutation without
 // committing it. The Owner lock is not held across the returned handle, so
 // callers may perform native (network) work between Prepare and Commit.
@@ -1539,6 +1566,15 @@ func (o *Owner) PrepareThreadRuntime(sessionID string, choice ThreadRuntimeChoic
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if effect := normalizeID(choice.Effect); effect != "" && effect != ReasoningEffortNone {
+		// A person's pick. What Codex switched to by itself is not judged
+		// (ApplyTerminalModelSwitch).
+		if raw, err := o.store.Get(normalizeID(choice.ConnectionID)); err == nil {
+			if err := o.checkModelLevelLocked(raw, choice.ModelID, effect); err != nil {
+				return PreparedThreadRuntime{}, err
+			}
+		}
+	}
 	plan, err := o.prepareThreadRuntimeLocked(sessionID, choice, !choice.UseDefaultEffect)
 	if err != nil {
 		return PreparedThreadRuntime{}, err
@@ -1553,9 +1589,32 @@ func (o *Owner) CommitThreadRuntime(prepared PreparedThreadRuntime) (SessionRout
 	if o == nil || !o.started {
 		return SessionRouteState{}, WireSessionSnapshot{}, PersistResult{}, fmt.Errorf("%w: owner not started", ErrInvalid)
 	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.commitThreadRuntimeLocked(prepared.plan)
+	state, snap, persist, err := func() (SessionRouteState, WireSessionSnapshot, PersistResult, error) {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		return o.commitThreadRuntimeLocked(prepared.plan)
+	}()
+	if snap.Current != nil {
+		o.fillModelLevels(snap.Current)
+	}
+	return state, snap, persist, err
+}
+
+// fillModelLevels gives a binding the reasoning levels its model takes, as its
+// connection lists them.
+func (o *Owner) fillModelLevels(binding *WireBinding) {
+	profile, err := o.GetProfile(binding.ConnectionID)
+	if err != nil {
+		return
+	}
+	entries, _ := o.modelsForConnection(profile, false)
+	for _, entry := range entries {
+		if normalizeSpace(entry.ID) == normalizeSpace(binding.ModelID) {
+			binding.ReasoningEffortDefault = entry.ReasoningEffortDefault
+			binding.ReasoningEfforts = append([]string(nil), entry.ReasoningEfforts...)
+			return
+		}
+	}
 }
 
 // SetThreadRuntime validates and commits one runtime without process staging,

@@ -26,7 +26,7 @@ func TestProjectConnectionModelsClaudeUsesBundledCatalogAfterDiscoveryFailure(t 
 	for _, entry := range entries {
 		byID[entry.ID] = entry
 	}
-	for _, id := range []string{"last-good-claude", "claude-sonnet-4-6", "claude-opus-4-1", "models-dev-claude", "configured-claude"} {
+	for _, id := range []string{"last-good-claude", "models-dev-claude", "configured-claude"} {
 		entry, ok := byID[id]
 		if !ok || !entry.Available {
 			t.Fatalf("fallback id %q missing or unavailable: %#v", id, entry)
@@ -35,8 +35,11 @@ func TestProjectConnectionModelsClaudeUsesBundledCatalogAfterDiscoveryFailure(t 
 	if byID["last-good-claude"].Source != ModelSourceLKG {
 		t.Fatalf("last good source=%q", byID["last-good-claude"].Source)
 	}
-	if byID["claude-sonnet-4-6"].Source != ModelSourceBundled {
-		t.Fatalf("Claude bundled source=%q", byID["claude-sonnet-4-6"].Source)
+	if byID["models-dev-claude"].Source != ModelSourceBundled {
+		t.Fatalf("Claude bundled source=%q", byID["models-dev-claude"].Source)
+	}
+	if len(entries) != 3 {
+		t.Fatalf("Mewla added models of its own: %#v", entries)
 	}
 	if byID["configured-claude"].Source != ModelSourceManual {
 		t.Fatalf("configured source=%q", byID["configured-claude"].Source)

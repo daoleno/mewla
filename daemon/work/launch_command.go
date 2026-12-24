@@ -5,31 +5,30 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/daoleno/mewla/daemon/agentmodels"
 	"github.com/daoleno/mewla/daemon/shellquote"
 )
 
 // launchModelFlags is one client's verified per-launch selection surface.
-// Empty reasoning means the CLI has no reasoning flag; empty levels skips
-// local validation.
+// Empty reasoning means the CLI has no reasoning flag. Which levels a flag
+// takes is never written here: the installed agent is asked (agentmodels).
 type launchModelFlags struct {
 	model     []string // accepted spellings; the first is emitted
 	reasoning []string
-	levels    []string
 }
 
 // Checked against each CLI's --help: claude --model/--effort, pi
-// --model/--thinking, grok -m/--model. OpenCode 2's
+// --model/--thinking, grok --model/--reasoning-effort. OpenCode 2's
 // interactive client has no model flag; it uses the model saved in OpenCode.
 // Codex has its own parser in codex_worker_command.go.
 var launchModelFlagsByProvider = map[string]launchModelFlags{
-	WorkerProviderClaude: {model: []string{"--model"}, reasoning: []string{"--effort"}, levels: []string{"low", "medium", "high", "xhigh", "max"}},
-	WorkerProviderPi:     {model: []string{"--model"}, reasoning: []string{"--thinking"}, levels: []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}},
-	WorkerProviderGrok:   {model: []string{"--model", "-m"}},
+	WorkerProviderClaude: {model: []string{"--model"}, reasoning: []string{"--effort"}},
+	WorkerProviderPi:     {model: []string{"--model"}, reasoning: []string{"--thinking"}},
+	WorkerProviderGrok:   {model: []string{"--model", "-m"}, reasoning: []string{"--reasoning-effort", "--effort"}},
 	// agy --model takes a model id from `agy models` (gemini-4-neon-high) or
-	// its family (gemini-4-neon); --effort is the thinking level, the levels
-	// agy's ACP server offers (thought_level). An id that already names a level
-	// takes no -reasoning (withLaunchModel).
-	WorkerProviderAntigravity: {model: []string{"--model"}, reasoning: []string{"--effort"}, levels: []string{"low", "medium", "high", "xhigh"}},
+	// its family (gemini-4-neon); --effort is the thinking level. An id that
+	// already names a level takes no -reasoning (withLaunchModel).
+	WorkerProviderAntigravity: {model: []string{"--model"}, reasoning: []string{"--effort"}},
 }
 
 // ResolveWorkerCommand resolves one launch command from the catalog or an
@@ -120,17 +119,24 @@ func withLaunchModel(provider, command, model, reasoning string) (string, error)
 		if len(flags.reasoning) == 0 {
 			return "", fmt.Errorf("client %q has no per-launch reasoning option; omit -reasoning", provider)
 		}
-		if len(flags.levels) > 0 && !slices.Contains(flags.levels, reasoning) {
-			return "", fmt.Errorf("unsupported %s reasoning level %q (accepted: %s)", provider, reasoning, strings.Join(flags.levels, ", "))
+		if err := agentmodels.CheckLevel(provider, LaunchProgram(command), model, reasoning); err != nil {
+			return "", err
+		}
+	}
+	// The levels are asked only where the model's own name may carry one.
+	levels := []string{reasoning}
+	if named := provider == WorkerProviderPi && strings.Contains(model, ":") || provider == WorkerProviderAntigravity && strings.Contains(model, "-"); named && reasoning != "" {
+		if known, ok := agentmodels.Levels(provider, LaunchProgram(command), ""); ok {
+			levels = known
 		}
 	}
 	if provider == WorkerProviderPi && reasoning != "" {
-		if _, level, found := strings.Cut(model, ":"); found && slices.Contains(flags.levels, level) {
+		if _, level, found := strings.Cut(model, ":"); found && slices.Contains(levels, level) {
 			return "", fmt.Errorf("pi model %q already carries a thinking level; pass the level only with -reasoning", model)
 		}
 	}
 	if provider == WorkerProviderAntigravity && reasoning != "" {
-		for _, level := range flags.levels {
+		for _, level := range levels {
 			if strings.HasSuffix(model, "-"+level) {
 				return "", fmt.Errorf("agy model %q already names a thinking level; pass its family (%s) with -reasoning, or omit -reasoning", model, strings.TrimSuffix(model, "-"+level))
 			}

@@ -99,6 +99,9 @@ type ProviderModelEntry struct {
 	// it. It is never serialized; the Codex model file written for a route
 	// prefers it.
 	codexContext modelPresentationMetadata
+	// codexLevels: ReasoningEfforts are the installed Codex's own word for the
+	// model, not a provider's or a cache's.
+	codexLevels bool
 	// codexHidden and codexDefault shape the entry in a route's Codex model
 	// file only: an entry Codex must know but not offer, and the entry Codex
 	// starts on when nothing names a model.

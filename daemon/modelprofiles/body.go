@@ -346,15 +346,15 @@ func rewriteRequestModel(body []byte, upstreamModel string) ([]byte, error) {
 
 // rewriteRequestEffort replaces only the top-level JSON "reasoning.effort"
 // field, preserving every other key of the reasoning object (e.g. summary).
-// The value must be in the daemon-owned Codex effort vocabulary (fail closed —
-// an unknown value is never forwarded upstream).
+// A level Codex keeps to itself is never written (codexTranslatesEffort): the
+// request already carries the word Codex sends for it.
 func rewriteRequestEffort(body []byte, effort string) ([]byte, error) {
 	effort = normalizeID(effort)
-	if effort == "" {
+	if effort == "" || codexTranslatesEffort(effort) {
 		return body, nil
 	}
-	if !isCodexReasoningEffortValue(effort) {
-		return nil, fmt.Errorf("%w: unknown reasoning effort %q", ErrRequestBodyMalformed, effort)
+	if !validEffort(effort) {
+		return nil, fmt.Errorf("%w: malformed reasoning effort %q", ErrRequestBodyMalformed, effort)
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()

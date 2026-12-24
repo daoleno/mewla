@@ -308,7 +308,12 @@ func (o *Owner) switchProviderLocked(clientOrExecutor, connectionID string, revi
 		if !ProfileHotSwitchable(state.Binding.Protocol) {
 			return PersistResult{}, fmt.Errorf("%w: session %s cannot switch providers", ErrBindingNotRouted, state.Binding.SessionID)
 		}
-		target, err := CompileConnectionTarget(raw, executorID, state.Binding.ClientModel, state.Binding.ReasoningEffort)
+		// A Session no model was chosen for keeps none on the next provider.
+		model := state.Binding.ClientModel
+		if state.Binding.RequestModelRouting {
+			model = ""
+		}
+		target, err := CompileConnectionTarget(raw, executorID, model, state.Binding.ReasoningEffort)
 		if err != nil {
 			return PersistResult{}, err
 		}
@@ -401,7 +406,7 @@ func providerSwitchRollbackError(operation string, operationErr, rollbackErr err
 // against the target connection. Caller holds Owner.mu and RouteTable.mu.
 func (o *Owner) admitProviderSwitchTargetLocked(connection, target Profile) (VerifiedProfileContract, error) {
 	if effort := normalizeID(target.ReasoningEffort); effort != "" {
-		if normalizeID(target.ExecutorID) != ExecutorCodex || !codexEffortAdmitted(target.ClientModel, effort) {
+		if normalizeID(target.ExecutorID) != ExecutorCodex || !validEffort(effort) {
 			return VerifiedProfileContract{}, fmt.Errorf("%w: client model %s does not support effect %q", ErrReasoningEffortUnsupported, target.ClientModel, effort)
 		}
 	}

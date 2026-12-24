@@ -569,11 +569,10 @@ func durableToSessionState(rec durableSessionRoute) (SessionRouteState, error) {
 		CatalogRevision:       rec.CatalogRevision,
 		Activation:            normalizeSpace(rec.Activation),
 	}
-	// Fail closed on corrupt/unknown persisted effort values: a value outside
-	// the daemon-owned Codex vocabulary must never be restored into a live
-	// route (it would be forwarded upstream).
-	if binding.ReasoningEffort != "" && !isCodexReasoningEffortValue(binding.ReasoningEffort) {
-		return SessionRouteState{}, fmt.Errorf("%w: unknown persisted reasoning effort %q", ErrRouteSnapshotInvalid, binding.ReasoningEffort)
+	// Fail closed on a corrupt persisted effort: it would be forwarded
+	// upstream.
+	if binding.ReasoningEffort != "" && !validEffort(binding.ReasoningEffort) {
+		return SessionRouteState{}, fmt.Errorf("%w: malformed persisted reasoning effort %q", ErrRouteSnapshotInvalid, binding.ReasoningEffort)
 	}
 	if binding.AuthMode == "" {
 		binding.AuthMode = AuthModeNone

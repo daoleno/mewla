@@ -281,7 +281,7 @@ func (c *claudeModels) SetModel(ctx context.Context, worker *classifier.Worker, 
 		return server.AgentModels{}, fmt.Errorf("Claude Code has no model %q", model)
 	}
 	if effort != "" && !containsString(target.Efforts, effort) {
-		return server.AgentModels{}, fmt.Errorf("%s takes no %s effort", target.DisplayName, effort)
+		return server.AgentModels{}, noClaudeEffort(target, effort)
 	}
 	chosen := *target
 	apply := func(ctx context.Context) error {
@@ -541,4 +541,11 @@ func (c *claudeModels) Settle(ctx context.Context, worker *classifier.Worker) er
 		return nil
 	}
 	return c.later.settle(ctx, worker.ID)
+}
+
+func noClaudeEffort(model *work.ClaudeModel, effort string) error {
+	if len(model.Efforts) == 0 {
+		return fmt.Errorf("%s takes no effort", model.DisplayName)
+	}
+	return fmt.Errorf("%s takes no %s effort; it has: %s", model.DisplayName, effort, strings.Join(model.Efforts, ", "))
 }

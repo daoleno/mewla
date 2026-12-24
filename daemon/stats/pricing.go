@@ -25,7 +25,7 @@ const (
 var (
 	pricingSyncURL    = modelfacts.URL
 	pricingHTTPClient = http.DefaultClient
-	pricingProviders  = map[string]bool{"anthropic": true, "openai": true, "xai": true}
+	pricingProviders  = map[string]bool{"anthropic": true, "openai": true, "xai": true, "deepseek": true}
 )
 
 // modelsDevCost is a model's tariff as the shared catalog states it.
@@ -71,7 +71,7 @@ func staticProviderPricing() map[string]map[string]modelPricing {
 
 // retiredProviderPricing is what still prices usage beneath a loaded catalog.
 func retiredProviderPricing() map[string]map[string]modelPricing {
-	out := map[string]map[string]modelPricing{"anthropic": {}, "openai": {}, "xai": {}}
+	out := map[string]map[string]modelPricing{"anthropic": {}, "openai": {}, "xai": {}, "deepseek": {}}
 	for modelID, price := range retiredPricing {
 		out[inferOfficialProvider(modelID)][modelID] = price
 	}
