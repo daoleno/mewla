@@ -1,6 +1,7 @@
 package brain
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -224,4 +225,105 @@ func TestAWorkersAskReachesBrainInItsOwnWords(t *testing.T) {
 	// What was claimed does not change under the delivery.
 	report("attention", "fourth", "Something newer", 4*time.Second)
 	want("first", "Tell the reviewer the head is now def456")
+	if strings.Contains(payload, "brain work get") {
+		t.Fatalf("a whole question is said to be cut: %s", payload)
+	}
+	// A question too long for its line says where the rest is.
+	action.Summary = strings.Repeat("x", 157) + "..."
+	payload, err = marshalDirectWorkEventInput(action, row)
+	if err != nil || !strings.Contains(payload, "brain work get -id "+item.ID+" --json") {
+		t.Fatalf("a cut question: %s (%v)", payload, err)
+	}
+}
+
+// A second question asked while Brain still holds the first opens no review
+// then, and the Worker's renewals of it read as repeats: the end of Brain's
+// handling raises it (#181 review).
+func TestASecondQuestionReachesBrainAfterTheFirst(t *testing.T) {
+	const first, second = "Which key do I use?", "Which branch do I merge into?"
+	for _, c := range []struct {
+		name  string
+		next  string // asked while Brain holds the first
+		ended bool   // Brain's turn ends without a disposition
+	}{
+		{name: "answered", next: second},
+		{name: "handling ended", next: second, ended: true},
+		{name: "nothing new asked", next: first},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			store, err := NewStore(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			base := time.Now().UTC()
+			now := base
+			store.now = func() time.Time { return now }
+			item := createSignalTestWork(t, store, "key rule", "worker")
+			sessionID, turnID := "worker", "turn:two-asks"
+			if _, created, err := store.PrepareInputAdmission(watcher.InputAdmission{
+				WorkID: item.ID, SessionID: sessionID, ProposedTurnID: turnID, Receipt: turnID,
+				PayloadSHA256: pendingSubmissionDigest("brief"), ProcessIdentity: "proc", PaneGeneration: "pane",
+				AcceptedAt: base, Mode: watcher.InputAdmissionFresh, SignalProtocol: true,
+			}); err != nil || !created {
+				t.Fatalf("prepare created=%v err=%v", created, err)
+			}
+			reports := 0
+			ask := func(words string) {
+				t.Helper()
+				reports++
+				now = base.Add(time.Duration(reports) * time.Minute)
+				if _, err := store.ApplyDelegatedTurnProgress(watcher.TurnFact{
+					SessionID: sessionID, TurnID: turnID, Class: watcher.EvidenceControl, Kind: "attention",
+					SourceID: fmt.Sprintf("control\x00%d", reports), Summary: words, At: now, LeaseSeconds: 300,
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// carried is how many review rows hold these words for Brain.
+			carried := func(words string) int {
+				t.Helper()
+				events, err := store.ListWorkEvents(item.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				n := 0
+				for _, event := range events {
+					if event.ReportCopy() && event.Summary == words {
+						n++
+					}
+				}
+				return n
+			}
+
+			ask(first)
+			claimAndDeliverTestReview(t, store, "brain-host:@two")
+			ask(c.next)
+			if c.ended {
+				lease := requireReviewDelivered(t, store, item.ID)
+				if _, ended, err := store.EndReviewDelivery(item.ID, lease.HandlingID, lease.ProviderTurnID); err != nil || !ended {
+					t.Fatalf("end handling: %v %v", ended, err)
+				}
+			} else {
+				resolveDeliveredReview(t, store, item.ID, WorkDispositionContinue)
+			}
+			ask(c.next) // a renewal
+			ask(c.next)
+			if n := carried(c.next); n != 1 {
+				t.Fatalf("%q was raised %d times, want once", c.next, n)
+			}
+			if c.next == first {
+				return
+			}
+			_, row := claimAndDeliverTestReview(t, store, "brain-host:@two")
+			if row.ID != item.ID {
+				t.Fatalf("Brain was given %+v", row)
+			}
+			resolveDeliveredReview(t, store, item.ID, WorkDispositionContinue)
+			ask(c.next)
+			st, err := store.FSM().State(lifecycle.WorkID(item.ID))
+			if err != nil || st.Review != nil {
+				t.Fatalf("a renewal of an answered question opened a review: %+v %v", st.Review, err)
+			}
+		})
+	}
 }

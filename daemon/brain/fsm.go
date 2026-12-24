@@ -3,6 +3,7 @@ package brain
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -394,6 +395,51 @@ func reportedAsk(database presentationDatabase, workID string, st *lifecycle.Sta
 
 // reportRefPrefix starts the id of a Worker's progress report.
 const reportRefPrefix = "control\x00"
+
+// ReportCopy says the row is the delivery copy of a Worker's report that asked
+// something. The report has its own row, so a reader of the rows shows or
+// forwards that one.
+func (e WorkEvent) ReportCopy() bool {
+	return strings.HasPrefix(e.DedupeKey, "lifecycle:"+reportRefPrefix)
+}
+
+// fsmRaiseUncarriedAsk opens a review for the question the Worker's turn is
+// blocked on when no review has carried those words to Brain. None opens while
+// Brain holds an earlier question, and the Worker's renewals of the newer one
+// then read as repeats (blockedRequestRepeats), so the end of that handling is
+// where it is raised. It reports whether it opened one.
+func (s *Store) fsmRaiseUncarriedAsk(database *presentationDatabase, workID string) (bool, error) {
+	st, err := s.fsmState(workID)
+	if err != nil {
+		return false, err
+	}
+	// A prompt on its way to the Worker is Brain answering.
+	if st.Attempt == nil || followUpInFlight(st) {
+		return false, nil
+	}
+	index := slices.IndexFunc(database.BrainTurns, func(turn TurnRecord) bool {
+		return turn.WorkID == workID && turn.TurnID == string(st.Attempt.TurnToken) && !isHostHandlingTurn(turn)
+	})
+	if index < 0 {
+		return false, nil
+	}
+	turn := database.BrainTurns[index]
+	if turn.Status != watcher.TurnBlocked || turn.BlockedBy == "" {
+		return false, nil
+	}
+	for _, i := range database.eventsOfWork(workID) {
+		row := database.BrainWorkEvents[i]
+		if row.ReportCopy() && row.Summary == turn.Summary && !row.CreatedAt.Before(turn.AcceptedAt) {
+			return false, nil
+		}
+	}
+	ref := reportRefPrefix + turn.BlockedBy
+	opened, err := s.fsm.OpenReviewEvent(st.ID, "session.needs_input", ref, ref)
+	if err != nil {
+		return false, err
+	}
+	return opened.Review != nil && opened.Review.EventID == ref, nil
+}
 
 // lossOwnEvidence reports whether a session lifecycle row of this kind is
 // evidence the supervisor wrote for a loss (a stall, an unknown outcome), as
