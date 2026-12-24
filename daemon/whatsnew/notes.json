@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.5.15",
+      "date": "2026-12-25",
+      "highlights": [],
+      "fixes": [
+        "In Chat, what Brain does without a word is now one row, not a tall list of spaced ones.",
+        "On Android, Make a comic and Copy message show Mewla's own icons in the message menu.",
+        "A task's line on the Work page changes only when something moved, and is shown whole."
+      ]
+    },
+    {
       "version": "0.5.14",
       "date": "2026-12-24",
       "highlights": [],
