@@ -13,6 +13,7 @@ package agentmodels
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -20,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/logonce"
 	"github.com/daoleno/mewla/daemon/procspawn"
 )
 
@@ -41,8 +43,9 @@ type answer struct {
 }
 
 type asked struct {
-	mu   sync.Mutex
-	last answer
+	mu    sync.Mutex
+	last  answer
+	notes logonce.Log
 }
 
 var (
@@ -66,7 +69,8 @@ func Resolve(program string) (path, identity string, err error) {
 }
 
 // Ask runs one of program's own informational commands and returns what it
-// printed, from memory while the program is the same.
+// printed, from memory while the program is the same. A program that is there
+// and does not answer, or prints nothing, is an error, logged once per cause.
 func Ask(program string, args ...string) ([]byte, error) {
 	return ask(answerAge, program, args...)
 }
@@ -107,13 +111,24 @@ func ask(maxAge time.Duration, program string, args ...string) ([]byte, error) {
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err = cmd.Run()
 	raw := stdout.Bytes()
-	if len(args) == 1 && args[0] == "--help" && stdout.Len()+stderr.Len() > 0 {
+	if len(args) == 1 && args[0] == "--help" {
 		// Some programs print their help as an error (agy).
-		raw, err = append(raw, stderr.Bytes()...), nil
+		if all := append(raw, stderr.Bytes()...); err == nil || listsOptions(string(all)) {
+			raw, err = all, nil
+		}
+	}
+	switch reason, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n"); {
+	case ctx.Err() != nil:
+		err = fmt.Errorf("no answer within %s", askTimeout)
+	case err != nil && reason != "":
+		err = fmt.Errorf("%w: %.200s", err, reason)
+	case err == nil && len(bytes.TrimSpace(raw)) == 0:
+		err = errors.New("it printed nothing")
 	}
 	if err != nil {
-		raw = nil
+		raw, err = nil, fmt.Errorf("%s %s: %w", path, strings.Join(args, " "), err)
 	}
+	entry.notes.Note("agentmodels.ask", err)
 	entry.last = answer{raw: raw, err: err, at: now()}
 	return raw, err
 }

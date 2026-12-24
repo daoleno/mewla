@@ -23,6 +23,26 @@ const officialWindowLimitsCatalog = `{"models":[
 // with the slugs in file order.
 func routeModelFile(t *testing.T, preset string, listed []string, official string) (map[string]CodexModelCatalogWireEntry, []string) {
 	t.Helper()
+	raw, err := os.ReadFile(writeRouteModelFile(t, preset, listed, official))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var resp CodexModelsResponse
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		t.Fatal(err)
+	}
+	bySlug := map[string]CodexModelCatalogWireEntry{}
+	order := []string{}
+	for _, m := range resp.Models {
+		bySlug[m.Slug] = m
+		order = append(order, m.Slug)
+	}
+	return bySlug, order
+}
+
+// writeRouteModelFile is routeModelFile's launch; it returns the file's path.
+func writeRouteModelFile(t *testing.T, preset string, listed []string, official string) string {
+	t.Helper()
 	installTestCodexModelCache(t, nil)
 	upstream := newFakeUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && strings.HasSuffix(strings.TrimRight(r.URL.Path, "/"), "/models") {
@@ -61,21 +81,7 @@ func routeModelFile(t *testing.T, preset string, listed []string, official strin
 	if _, _, _, err := owner.CommitLaunch(plan.ProvisionalID, "file-session"); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile(owner.CodexModelCatalogPath(in.ID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var resp CodexModelsResponse
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		t.Fatal(err)
-	}
-	bySlug := map[string]CodexModelCatalogWireEntry{}
-	order := []string{}
-	for _, m := range resp.Models {
-		bySlug[m.Slug] = m
-		order = append(order, m.Slug)
-	}
-	return bySlug, order
+	return owner.CodexModelCatalogPath(in.ID)
 }
 
 // startingEntries returns the slugs Codex would start on first: the listed

@@ -12,10 +12,10 @@ func TestRealAgents(t *testing.T) {
 		t.Skip("asks the installed agents")
 	}
 	for provider, program := range map[string]string{"codex": "codex", "claude": "claude", "pi": "pi", "antigravity": "agy", "grok": "grok"} {
-		levels, known := Levels(provider, program, "")
-		t.Logf("%s: known=%v %v", provider, known, levels)
-		if _, _, err := Resolve(program); err == nil && !known && provider != "grok" {
-			t.Errorf("%s is installed and its levels could not be read", provider)
+		levels, unknown := Levels(provider, program, "")
+		t.Logf("%s: %v (%v)", provider, levels, unknown)
+		if _, _, err := Resolve(program); err == nil && unknown != nil && provider != "grok" {
+			t.Errorf("%s is installed and its levels could not be read: %v", provider, unknown)
 		}
 	}
 }

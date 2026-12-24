@@ -32,7 +32,7 @@ func TestDeepSeekV4PricingUsesOccurrenceUTCWindowsAndBuckets(t *testing.T) {
 		id                 string
 		input, output, hit float64
 	}{
-		{"deepseek-v4-flash", 0.22, 0.66, 0.007},
+		{"deepseek-v4-flash", 0.15, 0.60, 0.003},
 		{"deepseek-v4-pro", 0.66, 1.98, 0.022},
 	}
 	for _, model := range models {
@@ -58,7 +58,7 @@ func TestDeepSeekWeekendsRemainOffPeak(t *testing.T) {
 	for _, day := range []string{"2026-09-05T01:00:00Z", "2026-09-06T06:00:00Z"} {
 		at, _ := time.Parse(time.RFC3339, day)
 		got, known := computeProviderKnownCost("deepseek", "deepseek-v4-flash-vision-exp", at, 1000000, 0, 0, 0)
-		if !known || got != 0.22 {
+		if !known || got != 0.15 {
 			t.Fatalf("weekend rate %v/%v", got, known)
 		}
 	}

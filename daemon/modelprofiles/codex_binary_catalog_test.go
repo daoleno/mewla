@@ -88,6 +88,22 @@ func TestCodexPickerListsWhatTheInstalledCodexOffers(t *testing.T) {
 	}
 }
 
+// A Codex replaced by one that exits 0 and prints nothing is a failed read,
+// not an empty catalog and not a panic.
+func TestAnEmptyAnswerAfterAGoodOneIsAFailedRead(t *testing.T) {
+	binary, _ := fakeCodex(t, fakeCodexCatalog)
+	read := NewCodexCatalogReader(func() (string, error) { return binary, nil })
+	if catalog, err := read(); err != nil || len(catalog.IDs) == 0 {
+		t.Fatalf("catalog = %v err = %v", catalog.IDs, err)
+	}
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if catalog, err := read(); err == nil || !strings.Contains(err.Error(), "printed nothing") {
+		t.Fatalf("catalog = %v err = %v", catalog.IDs, err)
+	}
+}
+
 func TestCodexPickerFallsBackWhenCodexDoesNotAnswer(t *testing.T) {
 	installTestCodexModelCache(t, []CodexModelCatalogWireEntry{testCodexCacheEntry("cache-only", "Cache Only", "")})
 	for name, find := range map[string]func() (string, error){

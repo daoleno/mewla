@@ -1,6 +1,7 @@
 package agentmodels
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/lazyre"
+	"github.com/daoleno/mewla/daemon/logonce"
 )
 
 // Source is how one agent states the reasoning levels it takes. Only the way
@@ -34,27 +36,30 @@ var Sources = map[string]Source{
 }
 
 // Levels are the reasoning levels program takes for model ("" is any model),
-// in its own order. known is false when it cannot be asked, does not say, or
-// does not list the model: nothing then stands against a level.
-func Levels(provider, program, model string) (levels []string, known bool) {
+// in its own order. An error says why they are not known: it cannot be asked,
+// does not say, or does not list the model. Nothing then stands against a
+// level.
+func Levels(provider, program, model string) ([]string, error) {
 	return levelsWithin(answerAge, provider, program, model)
 }
 
-func levelsWithin(maxAge time.Duration, provider, program, model string) ([]string, bool) {
+func levelsWithin(maxAge time.Duration, provider, program, model string) ([]string, error) {
 	source, ok := Sources[provider]
 	if !ok {
-		return nil, false
+		return nil, fmt.Errorf("Mewla does not know how to ask %q for its reasoning levels", provider)
 	}
 	if len(source.Catalog) > 0 {
-		levels := catalogLevels(maxAge, program, source.Catalog, model)
-		return levels, len(levels) > 0
+		return catalogLevels(maxAge, program, source.Catalog, model)
 	}
 	raw, err := ask(maxAge, program, "--help")
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
 	levels := HelpLevels(string(raw), source.HelpFlag)
-	return levels, len(levels) > 0
+	if len(levels) == 0 {
+		return nil, fmt.Errorf("its --help lists no levels for %s", source.HelpFlag)
+	}
+	return levels, nil
 }
 
 // CheckLevel refuses a level that the running agent's own list leaves out,
@@ -68,18 +73,20 @@ func CheckLevel(provider, program, model, level string) error {
 	if !ValidLevel(level) {
 		return fmt.Errorf("%q is not a reasoning level", level)
 	}
-	levels, known := Levels(provider, program, model)
-	if !known || slices.Contains(levels, level) {
+	levels, err := Levels(provider, program, model)
+	if err != nil || slices.Contains(levels, level) {
 		return nil
 	}
 	// Never a no from an old answer, nor from the list inside the program when
 	// the agent's server may have added to it.
-	if levels, known = levelsWithin(refusalAge, provider, program, model); !known || slices.Contains(levels, level) {
+	if levels, err = levelsWithin(refusalAge, provider, program, model); err != nil || slices.Contains(levels, level) {
 		return nil
 	}
 	source := Sources[provider]
-	if len(source.FullCatalog) > 0 && slices.Contains(catalogLevels(refusalAge, program, source.FullCatalog, model), level) {
-		return nil
+	if len(source.FullCatalog) > 0 {
+		if added, _ := catalogLevels(refusalAge, program, source.FullCatalog, model); slices.Contains(added, level) {
+			return nil
+		}
 	}
 	what := source.Name
 	if model != "" && len(source.Catalog) > 0 {
@@ -101,20 +108,24 @@ type Model struct {
 	hidden   bool
 }
 
-// Models is the catalog program carries, without the models it hides; nil for
-// an agent whose program does not print one.
-func Models(provider, program string) []Model {
+// Models is the catalog program carries, without the models it hides; none,
+// and no error, for an agent whose program does not print one.
+func Models(provider, program string) ([]Model, error) {
 	source := Sources[provider]
 	if len(source.Catalog) == 0 {
-		return nil
+		return nil, nil
 	}
-	return slices.DeleteFunc(catalogModels(answerAge, program, source.Catalog), func(m Model) bool { return m.hidden })
+	models, err := catalogModels(answerAge, program, source.Catalog)
+	return slices.DeleteFunc(models, func(m Model) bool { return m.hidden }), err
 }
 
-func catalogModels(maxAge time.Duration, program string, args []string) []Model {
+// catalogNotes logs a catalog Mewla cannot read, once per cause.
+var catalogNotes logonce.Log
+
+func catalogModels(maxAge time.Duration, program string, args []string) ([]Model, error) {
 	raw, err := ask(maxAge, program, args...)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var catalog struct {
 		Models []struct {
@@ -126,9 +137,12 @@ func catalogModels(maxAge time.Duration, program string, args []string) []Model 
 			} `json:"supported_reasoning_levels"`
 		} `json:"models"`
 	}
-	if json.Unmarshal(raw, &catalog) != nil {
-		return nil
+	if err := json.Unmarshal(raw, &catalog); err != nil {
+		err = fmt.Errorf("%s %s printed no catalog Mewla can read: %w", program, strings.Join(args, " "), err)
+		catalogNotes.Note("agentmodels.catalog", err)
+		return nil, err
 	}
+	catalogNotes.Note("agentmodels.catalog", nil)
 	models := make([]Model, 0, len(catalog.Models))
 	for _, entry := range catalog.Models {
 		model := Model{ID: entry.Slug, Name: entry.Name, hidden: entry.Visibility == "hide"}
@@ -139,14 +153,18 @@ func catalogModels(maxAge time.Duration, program string, args []string) []Model 
 		}
 		models = append(models, model)
 	}
-	return models
+	return models, nil
 }
 
 // catalogLevels are model's levels in a Codex catalog; for no model, every
 // level any listed model takes.
-func catalogLevels(maxAge time.Duration, program string, args []string, model string) []string {
+func catalogLevels(maxAge time.Duration, program string, args []string, model string) ([]string, error) {
+	models, err := catalogModels(maxAge, program, args)
+	if err != nil {
+		return nil, err
+	}
 	var levels []string
-	for _, entry := range catalogModels(maxAge, program, args) {
+	for _, entry := range models {
 		if model != "" && entry.ID != model || model == "" && entry.hidden {
 			continue
 		}
@@ -156,7 +174,10 @@ func catalogLevels(maxAge time.Duration, program string, args []string, model st
 			}
 		}
 	}
-	return levels
+	if len(levels) == 0 {
+		return nil, fmt.Errorf("its model catalog lists no levels for %s", cmp.Or(model, "any model"))
+	}
+	return levels, nil
 }
 
 var (
@@ -166,6 +187,11 @@ var (
 	helpList = lazyre.New(`[(:]\s*([A-Za-z0-9_-]+(?:\s*[|,]\s*[A-Za-z0-9_-]+)+)\s*(?:\)|$)`)
 	helpSep  = lazyre.New(`\s*[|,]\s*`)
 )
+
+// listsOptions tells a help text from an error message.
+func listsOptions(text string) bool {
+	return slices.ContainsFunc(strings.Split(text, "\n"), helpOption.MatchString)
+}
 
 // HelpLevels reads the values an option lists in a --help text.
 func HelpLevels(help, flag string) []string {

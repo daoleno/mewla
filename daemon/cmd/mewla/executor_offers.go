@@ -2,56 +2,91 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
-	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentmodels"
 	"github.com/daoleno/mewla/daemon/control"
+	"github.com/daoleno/mewla/daemon/logonce"
 	"github.com/daoleno/mewla/daemon/work"
 )
 
 // executorOffersWait bounds how long `mewla brain executors` waits for the
-// agents to say what they take; one that has not by then is listed without.
-const executorOffersWait = 5 * time.Second
+// agents to say what they take; one that has not by then is listed with that
+// as its reason, and its answer is there for the next time.
+var executorOffersWait = 5 * time.Second
+
+type executorOffer struct {
+	models []control.ExecutorModel
+	levels []string
+	err    error
+}
 
 // fillExecutorOffers asks each executor's own program for its models and
 // reasoning levels, all at once.
 func fillExecutorOffers(executors []control.Executor) {
 	ctx, cancel := context.WithTimeout(context.Background(), executorOffersWait)
 	defer cancel()
-	var wait sync.WaitGroup
-	for i := range executors {
-		wait.Add(1)
-		go func(executor *control.Executor) {
-			defer wait.Done()
-			executor.Models, executor.ReasoningLevels = executorOffer(ctx, executor.Provider, executor.Command)
-		}(&executors[i])
+	offers := make([]chan executorOffer, len(executors))
+	for i, executor := range executors {
+		offers[i] = make(chan executorOffer, 1)
+		go func(out chan<- executorOffer) { out <- askExecutorOffer(ctx, executor.Provider, executor.Command) }(offers[i])
 	}
-	wait.Wait()
+	for i := range executors {
+		var offer executorOffer
+		select {
+		case offer = <-offers[i]:
+		case <-ctx.Done():
+			// One that answered in time is not blamed for another's wait.
+			select {
+			case offer = <-offers[i]:
+			default:
+				offer.err = fmt.Errorf("no answer within %s", executorOffersWait)
+			}
+		}
+		executors[i].Models, executors[i].ReasoningLevels = offer.models, offer.levels
+		if offer.err != nil {
+			executors[i].OffersError = offer.err.Error()
+		}
+	}
 }
 
-func executorOffer(ctx context.Context, provider, command string) ([]control.ExecutorModel, []string) {
+// claudeOfferNotes logs a Claude Code that does not list its models, once per
+// cause; agentmodels logs the others.
+var claudeOfferNotes logonce.Log
+
+func askExecutorOffer(ctx context.Context, provider, command string) executorOffer {
 	program := work.LaunchProgram(command)
-	var models []control.ExecutorModel
+	var offer executorOffer
 	switch provider {
 	case work.WorkerProviderClaude:
 		home, _ := os.UserHomeDir()
 		listed, err := work.ReadClaudeModels(ctx, command, home, os.Environ())
-		if err != nil {
-			break
+		if ctx.Err() != nil {
+			err = fmt.Errorf("no answer within %s", executorOffersWait)
 		}
+		if err != nil {
+			offer.err = fmt.Errorf("its models could not be read: %w", err)
+		}
+		claudeOfferNotes.Note("executor_offers.claude", offer.err)
 		for _, model := range listed {
-			models = append(models, control.ExecutorModel{ID: model.Value, Name: model.DisplayName, ReasoningLevels: model.Efforts})
+			offer.models = append(offer.models, control.ExecutorModel{ID: model.Value, Name: model.DisplayName, ReasoningLevels: model.Efforts})
 		}
 	default:
-		for _, model := range agentmodels.Models(provider, program) {
-			models = append(models, control.ExecutorModel{ID: model.ID, Name: model.Name, ReasoningLevels: model.Levels})
+		listed, _ := agentmodels.Models(provider, program)
+		for _, model := range listed {
+			offer.models = append(offer.models, control.ExecutorModel{ID: model.ID, Name: model.Name, ReasoningLevels: model.Levels})
 		}
 	}
-	if len(models) > 0 {
-		return models, nil
+	if len(offer.models) > 0 {
+		return offer
 	}
-	levels, _ := agentmodels.Levels(provider, program, "")
-	return nil, levels
+	levels, err := agentmodels.Levels(provider, program, "")
+	offer.levels = levels
+	if err != nil {
+		offer.err = errors.Join(offer.err, err)
+	}
+	return offer
 }

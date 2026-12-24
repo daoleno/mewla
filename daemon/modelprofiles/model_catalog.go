@@ -59,10 +59,11 @@ func opaqueCodexPassthroughEnvelope() CapabilityEnvelope {
 }
 
 // CodexReasoningEffortPreset mirrors the Codex model catalog entry shape
-// (`supported_reasoning_levels` items: effort + description).
+// (`supported_reasoning_levels` items: effort + description). Codex requires
+// both keys and accepts an empty description; without the key it does not start.
 type CodexReasoningEffortPreset struct {
 	Effort      string `json:"effort"`
-	Description string `json:"description,omitempty"`
+	Description string `json:"description"`
 }
 
 // CodexTruncationPolicyConfig is the Codex ModelInfo truncation_policy wire
@@ -127,25 +128,22 @@ type CodexModelsResponse struct {
 	Models []CodexModelCatalogWireEntry `json:"models"`
 }
 
-// codexEffortPresetDescription is a concise evidence-based description used in
-// the per-route catalog file (mirrors the Codex catalog wording).
-func codexEffortPresetDescription(effort string) string {
-	switch normalizeID(effort) {
-	case ReasoningEffortMinimal:
-		return "Fast responses with minimal reasoning"
-	case ReasoningEffortLow:
-		return "Fast responses with lighter reasoning"
-	case ReasoningEffortMedium:
-		return "Balances speed and reasoning depth for everyday tasks"
-	case ReasoningEffortHigh:
-		return "Greater reasoning depth for complex problems"
-	case ReasoningEffortXHigh:
-		return "Extra high reasoning depth for complex problems"
-	case ReasoningEffortMax:
-		return "Maximum reasoning depth for the hardest problems"
-	default:
-		return ""
+// describeCodexLevels gives a route's levels the words the installed Codex has
+// for them; a level it has no words for goes without, and says so with "".
+func describeCodexLevels(efforts []string, sources ...[]CodexReasoningEffortPreset) []CodexReasoningEffortPreset {
+	words := map[string]string{}
+	for _, source := range sources {
+		for _, level := range source {
+			if words[level.Effort] == "" {
+				words[level.Effort] = level.Description
+			}
+		}
 	}
+	levels := make([]CodexReasoningEffortPreset, 0, len(efforts))
+	for _, effort := range efforts {
+		levels = append(levels, CodexReasoningEffortPreset{Effort: effort, Description: words[normalizeID(effort)]})
+	}
+	return levels
 }
 
 // CodexModelsResponseForModels projects the exact known-model subset.
@@ -184,11 +182,8 @@ func CodexModelsResponseForEntries(entries []ProviderModelEntry) CodexModelsResp
 			EffectiveContextWindowPercent: entry.codexContext.EffectiveContextWindowPercent,
 			persistent:                    entry.codexContext.persistent,
 		}
-		for _, effort := range entry.ReasoningEfforts {
-			metadata.SupportedReasoningLevels = append(metadata.SupportedReasoningLevels, CodexReasoningEffortPreset{
-				Effort: effort, Description: codexEffortPresetDescription(effort),
-			})
-		}
+		metadata.SupportedReasoningLevels = describeCodexLevels(entry.ReasoningEfforts,
+			entry.codexContext.SupportedReasoningLevels, installed[model].SupportedReasoningLevels)
 		if wire, ok := codexWireEntryForModelMetadata(model, metadata, installed); ok {
 			if entry.codexHidden {
 				wire.Visibility = codexVisibilityHide
