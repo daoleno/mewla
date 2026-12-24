@@ -1755,6 +1755,56 @@ function FriendsAuto() {
   );
 }
 
+/** Needs you: a tap opens the question in its row, a tap answers it, it says so, and the next one is right under it. */
+function AnswerInRow() {
+  const listed = loop([{ offset: 0, opacity: 1 }, { offset: 0.24, opacity: 1 }, { offset: 0.29, opacity: 0 }, { offset: 0.95, opacity: 0 }, { offset: 1, opacity: 1 }]);
+  const opened = loop(between(0.25, 0.62));
+  const said = loop([{ offset: 0, opacity: 0 }, { offset: 0.63, opacity: 0 }, { offset: 0.69, opacity: 1 }, { offset: 0.95, opacity: 1 }, { offset: 1, opacity: 0 }]);
+  const row = (question: string, whose: string) => (
+    <View class="h-[52px] flex-row items-center gap-2 px-3">
+      <View class="min-w-0 flex-1 gap-0.5">
+        <Text class="text-[12px] font-semibold text-foreground line-clamp-1">{question}</Text>
+        <Text class="text-[10px] text-muted-foreground">{whose}</Text>
+      </View>
+      <View class="rounded-full bg-seal px-2.5 py-1"><Text class="text-[10px] font-semibold text-seal-foreground">Answer</Text></View>
+    </View>
+  );
+  const choice = (label: string) => (
+    <View class="h-[30px] flex-row items-center border-t border-border px-3">
+      <Text class="flex-1 text-[12px] text-foreground">{label}</Text>
+      <View class="size-[13px] rounded-full border border-muted-foreground" />
+    </View>
+  );
+  return (
+    <Card class="relative h-[116px] w-[244px] overflow-hidden border border-border">
+      <View class="absolute inset-x-0 top-0" style={listed}>
+        {row("Post the clip to X?", "Launch film")}
+        <View class="border-t border-border">{row("Which copy should stay?", "Notes")}</View>
+        <Press at={0.14} style={{ right: 22, top: 13 }} />
+      </View>
+      <View class="absolute inset-x-0 top-0" style={opened}>
+        <View class="gap-0.5 px-3 pb-2 pt-2.5">
+          <Text class="text-[10px] text-muted-foreground">Launch film</Text>
+          <View class="flex-row items-center gap-1.5"><Dot tone="seal" /><Text class="text-[12px] font-semibold text-foreground">Post the clip to X?</Text></View>
+        </View>
+        {choice("Post it")}
+        {choice("Not yet")}
+        <Press at={0.48} style={{ right: 6, top: 51 }} />
+      </View>
+      <View class="absolute inset-x-0 top-0" style={said}>
+        <View class="h-[52px] flex-row items-center gap-2 px-3">
+          <Icon name="check" size={13} tone="soft" />
+          <View class="gap-0.5">
+            <Text class="text-[10px] text-muted-foreground">Post the clip to X?</Text>
+            <Text class="text-[12px] font-semibold text-foreground">Post it</Text>
+          </View>
+        </View>
+        <View class="border-t border-border">{row("Which copy should stay?", "Notes")}</View>
+      </View>
+    </Card>
+  );
+}
+
 /** Two computers paired with the phone wait for the person's yes; one question naming one direction, a Yes, and Linux uses the Mac mini (not the other way round). */
 function ComputersYes() {
   const question = loop(appear(0.04, 10));
@@ -1985,6 +2035,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "preview-beside": PreviewBeside,
   "mail-code": MailCode,
   "computers-yes": ComputersYes,
+  "answer-in-row": AnswerInRow,
   "find-brain": FindBrain,
   "live-widget": LiveWidget,
   "friends-auto": FriendsAuto,
