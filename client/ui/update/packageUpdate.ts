@@ -7,7 +7,8 @@ import { PACKAGE_CHECK_EVERY_MS, type PackageState, PackageUpdates, runningBuild
 import { computerUpdate } from "../computer/state";
 import { pairingBusy } from "../pairing";
 import { sheetsOpen } from "../shell/AppSheet";
-import { appHeld, cameForSomethingWithin } from "../shell/held";
+import { showAlert } from "../shell/alert";
+import { appHeld, cameForSomethingWithin, restartLoses } from "../shell/held";
 import { besidePages, nav } from "../shell/nav";
 import { keepPlace } from "../shell/place";
 
@@ -93,7 +94,24 @@ export async function checkPackages(): Promise<void> {
 
 /** The person's Restart. */
 export function restartIntoPackage(): void {
-  void updates?.restart();
+  void updates?.restart(askWhenItLoses());
+}
+
+/** Before a restart the person set off: what it would lose is theirs to give up, asked once for the press. */
+export function askWhenItLoses(): () => Promise<boolean> {
+  let agreed = false;
+  return async () => {
+    if (agreed || !restartLoses()) return true;
+    const answer = await showAlert({
+      title: "Restart Mewla now?",
+      description: "Attached files you have not sent and changes you have not saved are lost.",
+      actions: [
+        { id: "cancel", label: "Cancel", role: "cancel" },
+        { id: "restart", label: "Restart", role: "destructive" },
+      ],
+    });
+    return (agreed = answer.action === "restart");
+  };
 }
 
 /** Settings → About's line under the version: this run's build, and whether it came over the air. */

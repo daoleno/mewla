@@ -41,7 +41,7 @@ export function writeIntoDraft(draft: Draft | null, text: string): void {
  */
 export function createComposerText(draft: () => Draft | null) {
   const text = signal("");
-  holdsText(text);
+  holdsText(text, { kept: true });
   let shownFor = "";
   // The saved draft read in: text written from elsewhere waits for it, so it is added to the draft, not lost under it.
   let loaded: Promise<unknown> = Promise.resolve();

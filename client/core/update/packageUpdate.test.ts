@@ -221,6 +221,20 @@ describe("a package that waits", () => {
     expect(stuck.updates.state).toEqual({ kind: "waiting", ...next });
   });
 
+  test("Restart asks before each try, and a no leaves the package waiting", async () => {
+    const no = await waiting();
+    await no.updates.restart(async () => false);
+    expect(no.calls.restart).toBe(0);
+    expect(no.updates.state).toEqual({ kind: "waiting", ...next });
+    // Attached while the trial was waited out: asked again, before anything is lost.
+    let tries = 0;
+    let asked = 0;
+    const later = await waiting({ restart: async () => { tries++; throw new Error("the running package is on trial"); } });
+    await later.updates.restart(async () => ++asked < 3);
+    expect([asked, tries]).toEqual([3, 1]);
+    expect(later.updates.state).toEqual({ kind: "waiting", ...next });
+  });
+
   test("a newer computer has it look sooner, spaced; one no newer than what waits does not", async () => {
     const { updates, offer, advance } = await waiting();
     offer(newest);

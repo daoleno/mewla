@@ -146,21 +146,32 @@ export class PackageUpdates {
     await this.foreground();
   }
 
-  /** The person's Restart: now, whatever is open. */
-  async restart(): Promise<void> {
+  /** The person's Restart: now. `agree` asks them first when something would be lost, and answers for the whole press. */
+  async restart(agree: () => Promise<boolean> = async () => true): Promise<void> {
+    if (this.current.kind !== "waiting" || !(await agree())) return;
+    // A newer one may have come in its place while they were asked.
     const waiting = this.current;
     if (waiting.kind !== "waiting") return;
     this.set({ ...waiting, kind: "restarting" });
+    if ((await this.patiently(() => this.updater.restart(), agree)) !== "started") this.set(waiting);
+  }
+
+  /**
+   * The host refuses while the running package is on its own trial: tried until that is over. Asked before each try:
+   * the person may have attached something meanwhile.
+   */
+  private async patiently(start: () => Promise<void>, agree: () => Promise<boolean>): Promise<"started" | "declined" | "refused"> {
     for (let left = RESTART_TRIES; left > 0; left -= 1) {
+      if (!(await agree())) return "declined";
       try {
-        await this.updater.restart();
-        return;
+        await start();
+        return "started";
       } catch (error) {
         this.updater.log(`[ota] cannot restart yet: ${messageOf(error)}`);
       }
       await this.updater.sleep(RESTART_AGAIN_MS);
     }
-    this.set(waiting);
+    return "refused";
   }
 
   private newest(): PackageBuild {

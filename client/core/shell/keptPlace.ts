@@ -11,6 +11,8 @@ export interface KeptPlace<R = unknown> {
   beside: R[];
   tray: boolean;
   cat: boolean;
+  /** The earlier Brain thread open for reading (a notification's link), null for the current chat. */
+  thread: string | null;
 }
 
 export const KEPT_PLACE_KEY = "mewla:v1:kept_place";
@@ -39,7 +41,7 @@ export function readKeptPlace<R extends { name: string }>(raw: string | null, no
     if (!kept || kept.serverId !== serverId || typeof kept.at !== "number" || now < kept.at || now - kept.at > KEPT_PLACE_MS) return null;
     const pages = (value: unknown): value is R[] => Array.isArray(value) && value.every((route) => typeof (route as R | null)?.name === "string");
     if (!pages(kept.routes) || kept.routes[0]?.name !== "home" || !pages(kept.beside)) return null;
-    return { serverId, at: kept.at, routes: kept.routes, beside: kept.beside, tray: kept.tray === true, cat: kept.cat === true };
+    return { serverId, at: kept.at, routes: kept.routes, beside: kept.beside, tray: kept.tray === true, cat: kept.cat === true, thread: typeof kept.thread === "string" && kept.thread ? kept.thread : null };
   } catch {
     return null;
   }
