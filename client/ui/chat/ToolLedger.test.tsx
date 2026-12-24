@@ -69,6 +69,29 @@ describe("the tool Ledger", () => {
     expect(app.shows("text:/^Wait|Sleep/")).toBe(false);
   }, 20_000);
 
+  // Owner 12-24: four calls at work took the phone's whole screen, a row each.
+  test("calls at work are one row: the newest, how many run, and its list on a tap", async () => {
+    const script = ["cat > net.sh <<'EOF'", ...Array.from({ length: 12 }, (_, i) => `ping host-${i}`), "EOF", "sh net.sh"].join("\n");
+    const app = await brainWith([
+      turn[0],
+      call("w1", 2, { kind: "command", target: "cat > net.sh <<'EOF'", intent: "Loss on both minis", status: "running" }, { command: script, files: ["net.sh"] }),
+      call("w2", 3, { kind: "command", target: "ping -c 30 router", intent: "Compare loss to the router", status: "running" }, { command: "ping -c 30 router" }),
+      { id: "u4", seq: 4, timestamp: at(4), kind: "user_message", role: "user", body: "And the cloud?" },
+    ]);
+    await app.waitFor("text:/^Compare loss to the router$/", { timeout: 10_000 });
+    expect(app.shows("text:2 running")).toBe(true);
+    expect(app.shows("text:/Loss on both minis/")).toBe(false);
+    expect(app.shows("text:/net\\.sh/")).toBe(false);
+    await app.press("id:activity");
+    await app.waitFor("text:/^Loss on both minis/", { timeout: 5_000 });
+    // Opened, the script is folded, then whole.
+    await app.press("text:/^Loss on both minis/");
+    await app.waitFor("id:ledger-command-all", { timeout: 5_000 });
+    expect(app.shows("text:/host-11/")).toBe(false);
+    await app.press("id:ledger-command-all");
+    await app.waitFor("text:/host-11/", { timeout: 5_000 });
+  }, 20_000);
+
   // Owner 12-09: a Worker's Claude writes its thinking as "updates" between calls, Brain's Claude says nothing there;
   // the same calls are one run in both, the updates its thoughts (as Codex's, Pi's and agy's reasoning are).
   test("a Worker's Session shows the run Brain chat shows, its Claude's updates as thoughts inside it", async () => {

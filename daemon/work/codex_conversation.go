@@ -263,6 +263,11 @@ type CodexConversationEvent struct {
 	// recorded it as refused (by the person at its prompt, or a permission
 	// rule). Daemon-internal; it is not on the wire.
 	Rejected bool `json:"-"`
+	// Background says a call has its result but its work goes on (Claude's
+	// background commands and monitors): Status stays running until the task
+	// ends, though the turn does not wait for it. Daemon-internal; it is not on
+	// the wire.
+	Background bool `json:"-"`
 	// ProviderError is set on the text of a provider failure record (Claude's
 	// isApiErrorMessage): the words are the provider refusing the request,
 	// not the agent's reply. Daemon-internal; it is not on the wire.
@@ -332,12 +337,6 @@ type CodexConversationEvent struct {
 	// Request is set only for Source=request_answered rows: a request (a
 	// prompt, an approval, a question) and how it was answered.
 	Request *answered.Request `json:"request,omitempty"`
-	// Task fields are only set for Source=task_notification status items.
-	// CallID carries the provider tool call that launched the task.
-	TaskID         string `json:"task_id,omitempty"`
-	TaskTokens     *int   `json:"task_tokens,omitempty"`
-	TaskToolUses   *int   `json:"task_tool_uses,omitempty"`
-	TaskDurationMS *int   `json:"task_duration_ms,omitempty"`
 	// Subagent is set on a delegating tool call (Claude's Task or Agent) whose
 	// own transcript the provider keeps beside the conversation: the steps the
 	// subagent took, so the apps never infer them from the call's text.
@@ -1327,7 +1326,7 @@ func (b *codexConversationBuilder) upsertCommandEnd(lineNumber int, timestamp, c
 		b.events[index].Status = status
 		b.events[index].Body = body
 		if timestamp != "" {
-			b.events[index].settleTool(timestamp)
+			b.events[index].endTool(timestamp)
 		}
 		return
 	}
@@ -1367,7 +1366,7 @@ func (b *codexConversationBuilder) updateCommandOutput(lineNumber int, timestamp
 			}
 			body = codexCommandOutputBody(body)
 			if timestamp != "" {
-				b.events[index].settleTool(timestamp)
+				b.events[index].endTool(timestamp)
 			}
 		} else if body != "" {
 			status := codexToolOutputStatus(body)
@@ -1378,7 +1377,7 @@ func (b *codexConversationBuilder) updateCommandOutput(lineNumber int, timestamp
 				b.events[index].Title = "Command finished"
 			}
 			if timestamp != "" {
-				b.events[index].settleTool(timestamp)
+				b.events[index].endTool(timestamp)
 			}
 		}
 		b.events[index].Body = truncateConversationBody(body)
@@ -1406,7 +1405,7 @@ func (b *codexConversationBuilder) upsertWebSearchBegin(lineNumber int, timestam
 		if b.events[index].Kind == "web_search" {
 			b.events[index].Status = "running"
 			if timestamp != "" {
-				b.events[index].settleTool(timestamp)
+				b.events[index].endTool(timestamp)
 			}
 		}
 		return
@@ -1436,7 +1435,7 @@ func (b *codexConversationBuilder) upsertWebSearchEnd(lineNumber int, timestamp,
 				b.events[index].Input = truncateConversationBody(input)
 				b.events[index].Status = status
 				if timestamp != "" {
-					b.events[index].settleTool(timestamp)
+					b.events[index].endTool(timestamp)
 				}
 				return
 			}
@@ -1626,7 +1625,7 @@ func (b *codexConversationBuilder) addToolStart(lineNumber int, timestamp, callI
 			}
 			b.events[index].Status = event.Status
 			if timestamp != "" {
-				b.events[index].settleTool(timestamp)
+				b.events[index].endTool(timestamp)
 			}
 			return
 		}
@@ -1658,13 +1657,13 @@ func (b *codexConversationBuilder) updateCallOutput(lineNumber int, timestamp, c
 			b.events[index].Output = codexToolPayloadText(output)
 			b.events[index].Status = codexToolOutputStatus(output)
 			if timestamp != "" {
-				b.events[index].settleTool(timestamp)
+				b.events[index].endTool(timestamp)
 			}
 		case "patch":
 			// Codex renders apply_patch as a file-change cell. The paired
 			// custom_tool_call_output is only protocol acknowledgement.
 			if timestamp != "" {
-				b.events[index].settleTool(timestamp)
+				b.events[index].endTool(timestamp)
 			}
 		}
 		return

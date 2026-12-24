@@ -208,7 +208,7 @@ func claudeSubagentEndedOnAnswer(events []CodexConversationEvent) bool {
 		return false
 	}
 	for _, event := range events {
-		if event.Status == "running" {
+		if event.Status == "running" && !event.Background {
 			return false
 		}
 	}

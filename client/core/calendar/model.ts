@@ -1,4 +1,4 @@
-import { markdownPreview } from "../timeline/taskNotificationCardModel";
+import { markdownPreview } from "../text/markdownPreview";
 import type { DateFormat } from "./format";
 import type { Zones } from "./zones";
 

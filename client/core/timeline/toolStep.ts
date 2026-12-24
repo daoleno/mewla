@@ -42,7 +42,8 @@ export function toolStepActivity(event: CodexConversationEvent): ActivityTimelin
   // What came back is worth showing for a command, a search or a fetch, or any call that failed; a read's is the file.
   const showsOutput = failed || tool.kind === "command" || tool.kind === "search" || tool.kind === "fetch" || tool.kind === "web_search" || tool.kind === "other" || tool.kind === "browser";
   const output = !showsOutput ? "" : cleanOutput(event.output || (event.kind === "command" && event.body !== event.command && event.source !== "claude_code_transcript" ? event.body : "") || "").trim();
-  const command = tool.kind === "command" ? (event.command || tool.target || "").trim() : "";
+  // Whatever the daemon read the command as (a file read, a file written), the opened row shows it whole.
+  const command = (event.command || (tool.kind === "command" ? tool.target : "") || "").trim();
   const files = filesOf(tool, event);
   return {
     type: "activity",
@@ -51,7 +52,8 @@ export function toolStepActivity(event: CodexConversationEvent): ActivityTimelin
     statusKey: running ? "running" : failed ? "failed" : "done",
     title,
     tone: running ? "running" : failed ? "failed" : "success",
-    icon: running ? "time" : failed ? "alert-circle" : isCodeCell(event) ? "code" : TOOL_ICONS[tool.kind],
+    // At work its spinner says so: the icon stays the one it ends with.
+    icon: failed ? "alert-circle" : isCodeCell(event) ? "code" : TOOL_ICONS[tool.kind],
     commandText: command || undefined,
     body: output ? (failed ? tail(output, FAILED_OUTPUT_TAIL_LINES) : head(output, OUTPUT_PREVIEW_LINES)) : undefined,
     bodyKind: output ? "terminal" : undefined,

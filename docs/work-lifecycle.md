@@ -1017,13 +1017,24 @@ text for it.
   brief), `worker` (a result: `state` `done`, `failed`, `needs_input` or
   `uncertain`, its report in full; a Calendar run's result is one named
   Calendar), `question` (what Brain asked, its `choices` and your `answer`),
-  `brain` (Brain's reply), `system` (`state` `stopped`, `snoozed`, `done`,
+  `brain` (what Brain's reply says of this Work), `system` (`state` `stopped`, `snoozed`, `done`,
   `cancelled` or `closed`) and `updates` (the judge's routine lines and Worker
   artifact reports between two items, as `lines`). Brain's replies belong to a
   Work only by structure: the Brain host turn that handled it (`pres_turn`
   `work_id`, from acceptance to settling), the turn in which the Work was
-  created, or an explicit `mewla://brain/work/<id>` link. A Work merged into
-  this one adds its items.
+  created, an explicit `mewla://brain/work/<id>` link or a `mewla-ask` block
+  with `work=<id>`. A Work merged into this one adds its items.
+- A reply about several Works, each part opened by a line with that Work's link
+  (the headings Chat draws, one rule held by
+  `client/core/timeline/workHeaderCases.json`), counts for a Work only by its
+  own part, up to the next heading. A Work it heads no part for takes what
+  stands before the first heading only when those words link it or name its
+  title, never for the Host turn alone. A link alone at the reply's end, with
+  nothing under it, heads no part: the whole reply is that Work's. A
+  `mewla-ask` block with `work=<id>` counts for that Work wherever it stands,
+  and no other. The progress and closing judges and the acceptance read the
+  same cut (`brain/reply_parts.go`). An ask reads on the page as its question
+  and answers in words.
 - `deliverables`: up to 40, newest first, deduplicated by `key`: `kind`
   (`image`, `video`, `pdf`, `html`, `document`, `folder`, `pull_request`,
   `page`), `name`, `at`, `from` (the thread item that named it) and, by kind,
@@ -1032,7 +1043,12 @@ text for it.
   (a folder of pictures, or one with an `index.html`), `url`, and for a pull
   request `repo`, `number` and `state` (`open`, `merged`, `closed`, read with
   `gh` and kept for ten minutes; absent when unknown). Only files that exist
-  are listed. A bare `#123` becomes a pull request when the Worker's project has
+  are listed. A web page is listed when a Worker's report, a Calendar run's
+  result or the Work's reference names it, or when Brain hands it over: its
+  address written out, a link whose words are the address, or a link opening a
+  paragraph. A page linked from words inside a sentence or a list is a source,
+  one in a quote or code block is part of what is quoted, and a `localhost`
+  address is nothing to open: none of them is listed. A bare `#123` becomes a pull request when the Worker's project has
   one GitHub origin. A file a Worker on another computer named is that
   computer's: `computer` (its pinned daemon id) and `computer_name`, its `path`
   as it is there (relative names joined to the Worker's folder there, `~/`

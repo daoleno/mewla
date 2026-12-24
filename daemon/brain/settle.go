@@ -251,7 +251,10 @@ func (s *Service) keptStillHolds(item Work, st *lifecycle.State, now time.Time) 
 	if thread := strings.TrimSpace(item.SourceThreadID); thread != "" {
 		if rows, err := s.store.ThreadTimeline(thread, 40); err == nil {
 			for _, row := range rows {
-				if row.Kind == "assistant_message" && row.CreatedAt.After(kept.At) && mentionsWork(row.Body, item) {
+				if row.Kind != "assistant_message" || !row.CreatedAt.After(kept.At) {
+					continue
+				}
+				if _, about := saidOfWork(row.Body, item); about {
 					return false
 				}
 			}
@@ -260,7 +263,13 @@ func (s *Service) keptStillHolds(item Work, st *lifecycle.State, now time.Time) 
 	return true
 }
 
-// mentionsWork is whether Brain's message names the Work by id or title.
+// saidOfWork is what of Brain's message counts for a Work it links, asks for
+// or names by id or title (replyFor).
+func saidOfWork(body string, item Work) (string, bool) {
+	return replyFor(body, map[string]bool{item.ID: true}, false, func(words string) bool { return mentionsWork(words, item) })
+}
+
+// mentionsWork is whether words name the Work by id or title.
 func mentionsWork(body string, item Work) bool {
 	if strings.Contains(body, item.ID) {
 		return true

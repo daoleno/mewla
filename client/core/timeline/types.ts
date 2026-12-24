@@ -9,7 +9,6 @@ import type { BrainWorkResultEvent } from "./brainWorkEvent";
 import type { ComicTimelineItem } from "../comics/comic";
 import type { GrantRequestTimelineItem } from "./grantRequestModel";
 import type { PluginNoticeTimelineItem } from "./pluginNoticeModel";
-import type { TaskNotificationTimelineItem } from "./taskNotificationCardModel";
 import type { BrainCurrentWork } from "../work/types";
 import type { AnsweredRequest } from "./answered";
 
@@ -20,7 +19,6 @@ export type TimelineItem =
   | ActivityTimelineItem
   | PlanTimelineItem
   | BrainWorkEventTimelineItem
-  | TaskNotificationTimelineItem
   | PluginNoticeTimelineItem
   | GrantRequestTimelineItem
   | ComicTimelineItem

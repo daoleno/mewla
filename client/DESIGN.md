@@ -850,14 +850,16 @@ came back before you accept it.
 
 In the conversation, every Work result is a full slip (`WorkSlip`):
 executor · project · time, the state, the title and one line. A Work's slip
-moves to when its newest result came back. A turn's finished tool rows fold
+moves to when its newest result came back. A turn's tool rows fold
 into one row that says what they did ("Ran 1 command, edited 1 file") with
-its kind's icon and the files in soft, and opens onto the real rows; Brain and
-a Session fold alike (`core/timeline/foldToolRuns.ts`). On Mewla for Mac
+its kind's icon, and opens onto the real rows; Brain and
+a Session fold alike (`core/timeline/foldToolRuns.ts`). Calls at work fold
+too (owner 12-24): the row names the newest one, with the spinner and how many
+run ("Compare loss… · 4 running"), and is the same row when they are done. On Mewla for Mac
 Brain's turn keeps its tool rows at its end (owner 12-16: "Ran 2 commands"
 sat between almost every paragraph): `gatherTurnTools` moves a turn's
-finished calls and the thoughts between them after its words and cards, so
-they fold into one row under the reply; a running call stays where it is.
+calls and the thoughts between them after its words and cards, so
+they fold into one row under the reply.
 The phone keeps them in place (`ChatTimelineOptions.turnEnd`). The composer says "Tell Brain", with no ellipsis.
 
 ## Iconography
@@ -1007,6 +1009,13 @@ changes that the service must approve all call it.
   760 pt reading column and the terminal takes the whole pane, the same
   content in either (see The wide layout). The header avatar carries the Session's
   StatusMark (Running, Blocked, Failed only).
+- **Tool rows' measure** (owner 12-24: they took over the screen). A row is 30 pt in the small type (`tool` in
+  `ui/kit/density.ts`) and the secondary ink; its hit slop keeps the 44 pt touch. Rows next to each other stand
+  close, and a message's gap is only before and after them (`core/timeline/toolGroups.ts`). A call is one row, where
+  it was started, whatever it goes on to do: a background command, a monitor or a subagent runs and ends there, and
+  the agent's note that it ended is never shown. Opened, a command is whole, in monospace with its programs, strings
+  and variables in colour (`core/timeline/shellWords.ts`), folded after eight lines, its output under it. A phone's
+  row has the agent's words only; the command beside them is for a wide one.
 - **Tool rows.** A bare soft-ink tool glyph, the title, then the StatusMark
   in place of the old mono status word: Running and Waiting spin the arc,
   Succeeded and Passed are the Ready check, Failed is the crossed box with its
@@ -1089,7 +1098,7 @@ needs you `attention` · Brain's turn `working` · Workers running `delegating` 
 Stage A (branch `mewla-seal-slip`) shipped the tokens and contrast tests,
 StatusMark and StatusPill, list rows, empty states and notices, Send, the
 navigation shell (menu, switch, sidebar), the Brain slips and the cat's
-perch, TaskNotificationCard, Settings, Plugins, Onboarding and the Session
+perch, Settings, Plugins, Onboarding and the Session
 row marks. Still to get a dedicated pass:
 
 1. ~~Sessions list and Worker chat chrome~~: done (see Sessions and Worker

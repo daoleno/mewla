@@ -10,7 +10,7 @@ A rejected release never goes. A release is matched by its build number, never b
 (0.5.3 may be on sale as "0.5.0").
 
   ios-ota.py gate --tag vX.Y.Z    may this release go now? prints publish=true|false for ota-release.yml
-  ios-ota.py pending              the releases that may go and are not in their feed yet: prints tags=... for
+  ios-ota.py pending              the releases that may go and are not in their feed yet: prints tags=... (or tags=none) for
                                   ios-testflight-review.yml, which sends them to ota-release.yml
 
 Both only read: App Store Connect, this checkout's tags and the repository's releases.
@@ -163,7 +163,8 @@ def run(args: argparse.Namespace, client: Any, api: Callable[[str], Any] = store
                     f"{'to be sent' if release in send else 'already in its feed'}.")
     if not wanted:
         said.append("No release may go to the iPhone feed yet.")
-    return "tags=" + " ".join(f"v{r}" for r in send), said
+    # "none", never empty: an output GitHub dropped must not read as "nothing to send".
+    return "tags=" + (" ".join(f"v{r}" for r in send) or "none"), said
 
 
 def parse(argv: list[str] | None = None) -> argparse.Namespace:

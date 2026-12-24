@@ -232,7 +232,7 @@ jobs:
   iphone-update-send:
     name: Send the iPhone update
     needs: iphone-update
-    if: ${{ !cancelled() && inputs.dry_run != true && needs.iphone-update.outputs.tags != '' }}
+    if: ${{ !cancelled() && inputs.dry_run != true && needs.iphone-update.result == 'success' && needs.iphone-update.outputs.tags != 'none' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -245,6 +245,7 @@ jobs:
           TAGS: ${{ needs.iphone-update.outputs.tags }}
         run: |
           set -euo pipefail
+          [[ -n "$TAGS" ]] || { echo "::error::The list of releases to send did not arrive from the job that compared the feed, so nothing was sent."; exit 1; }
           for tag in $TAGS; do
             [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
             gh workflow run ota-release.yml --ref main -f "ref=$tag" -f platforms=ios
