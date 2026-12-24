@@ -21,7 +21,13 @@ func SanitizeConversationProjection(conversation CodexConversation) CodexConvers
 		event = ProjectUserAttachments(event)
 		event.Title = CleanCodexDisplayText(event.Title)
 		event.Body = CleanCodexDisplayText(event.Body)
-		event.Command = CleanCodexDisplayText(event.Command)
+		// A command is shown whole: a script may well write one of the tags the
+		// other fields are cleaned of. Only one that is nothing else is dropped.
+		if CleanCodexDisplayText(event.Command) == "" {
+			event.Command = ""
+		} else {
+			event.Command = cleanConversationText(event.Command)
+		}
 		event.Input = CleanCodexDisplayText(event.Input)
 		event.Output = CleanCodexDisplayText(event.Output)
 		event.Explanation = CleanCodexDisplayText(event.Explanation)

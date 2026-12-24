@@ -27,7 +27,7 @@ import type { ComicSource } from "../../core/comics/api";
 import type { ComicTimelineItem } from "../../core/comics/comic";
 import type { GrantRequestTimelineItem } from "../../core/timeline/grantRequestModel";
 import type { PluginNoticeTimelineItem } from "../../core/timeline/pluginNoticeModel";
-import type { TaskNotificationTimelineItem } from "../../core/timeline/taskNotificationCardModel";
+import { ABOVE, BELOW, sameNeighbours, toolNeighbours } from "../../core/timeline/toolGroups";
 import type { AnsweredTimelineItem, BrainWorkEventTimelineItem, DateDividerItem, DisplayAttachment, MessageTimelineItem, PlanTimelineItem, TimelineItem } from "../../core/timeline/types";
 import { withDayDividers } from "../../core/timeline/dayDividers";
 import { seenUnreadResults } from "../../core/timeline/workCardModel";
@@ -49,7 +49,7 @@ import { landingStep } from "../../core/timeline/landing";
 import { INLINE_CODE, SELECTION } from "./TimelineRows";
 import { Caption } from "../kit/kit";
 import { FileName } from "../kit/FileName";
-import { ActivityRow, createExpansion, GrantRequestCard, PluginNoticeCard, PlanRow, renderCodeWhile, TaskNotificationCard, WorkCard, WorkHeader, type Expansion, type WorkCardHandlers } from "./TimelineRows";
+import { ActivityRow, createExpansion, GrantRequestCard, PluginNoticeCard, PlanRow, renderCodeWhile, WorkCard, WorkHeader, type Expansion, type WorkCardHandlers } from "./TimelineRows";
 import { markWorkHeaders, mayNameWork, WORK_HEADER, workLinkId } from "../../core/timeline/workHeaders";
 import { cardMessageWords, cardThread, sameCardThread, type CardAnswer, type CardThread } from "../../core/genui/card";
 import { ComicRow, type ComicHandlers } from "./comic/ComicRow";
@@ -128,6 +128,8 @@ function JumpLayer(props: { leaving: () => boolean; children: JSX.Element }) {
 }
 
 export type MessageHandlers = {
+  /** The thread's own: on which sides a tool row has another one (core/timeline/toolGroups.ts). */
+  neighbours?: () => ReadonlyMap<string, number>;
   /** A tap on one of the person's own sent messages: Edit, where it can be (the ✎ Editing chip). */
   onUserMessage?: (item: MessageTimelineItem) => void;
   /** When the running turn started (the provider's own clock): "Working · 1:05". */
@@ -441,7 +443,6 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   const reply = as("message");
   const activity = as("activity") as () => ActivityTimelineItem;
   const plan = as("plan") as () => PlanTimelineItem;
-  const task = as("task-notification") as () => TaskNotificationTimelineItem;
   const pluginNotice = as("plugin-notice") as () => PluginNoticeTimelineItem;
   const grantRequest = as("grant-request") as () => GrantRequestTimelineItem;
   const comic = as("comic") as () => ComicTimelineItem;
@@ -500,10 +501,16 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
     if (found.length > 0) document = markDocument(document, found, lit());
     return document as unknown as TextViewDocument;
   });
+  // Tool rows next to each other are one group: a message's room only before its first and after its last.
+  const room = () => {
+    if (kind() !== "activity") return "py-1";
+    const side = props.handlers.neighbours?.().get(it().id) ?? 0;
+    return `${side & ABOVE ? "" : "pt-2"} ${side & BELOW ? "" : "pb-2"}`;
+  };
   return (
-    <View testID={lit() ? "find-lit-row" : undefined} class="py-1">
+    <View testID={lit() ? "find-lit-row" : undefined} class={room()}>
       <If when={lit()}><FindWell /></If>
-      <If when={kind() === "update-line"} else={<><If when={kind() === "divider"} else={<If when={kind() === "brief"} else={<If when={kind() === "user"} else={<If when={kind() === "reply"} else={<If when={kind() === "working"} else={<If when={kind() === "activity"} else={<If when={kind() === "plan"} else={<If when={kind() === "task-notification"} else={<If when={kind() === "plugin-notice"} else={<If when={kind() === "grant-request"} else={<If when={kind() === "comic"} else={<If when={kind() === "answered"} else={<If when={kind() === "brain-work-event"}><WorkCard item={work} handlers={props.handlers.work} /></If>}><AnsweredRow item={answered} /></If>}><ComicRow item={comic} handlers={comicHandlers} /></If>}><GrantRequestCard item={grantRequest} /></If>}><PluginNoticeCard item={pluginNotice} /></If>}><TaskNotificationCard item={task} expansion={props.expansion} /></If>}><PlanRow item={plan} /></If>}><ActivityRow item={activity} expansion={props.expansion} onFile={props.handlers.onFile}
+      <If when={kind() === "update-line"} else={<><If when={kind() === "divider"} else={<If when={kind() === "brief"} else={<If when={kind() === "user"} else={<If when={kind() === "reply"} else={<If when={kind() === "working"} else={<If when={kind() === "activity"} else={<If when={kind() === "plan"} else={<If when={kind() === "plugin-notice"} else={<If when={kind() === "grant-request"} else={<If when={kind() === "comic"} else={<If when={kind() === "answered"} else={<If when={kind() === "brain-work-event"}><WorkCard item={work} handlers={props.handlers.work} /></If>}><AnsweredRow item={answered} /></If>}><ComicRow item={comic} handlers={comicHandlers} /></If>}><GrantRequestCard item={grantRequest} /></If>}><PluginNoticeCard item={pluginNotice} /></If>}><PlanRow item={plan} /></If>}><ActivityRow item={activity} expansion={props.expansion} onFile={props.handlers.onFile}
           pictures={{ load: props.handlers.loadImage, open: (src) => props.handlers.openPicture?.(pictureKey(it().id, src)) }} /></If>}><WorkingRow since={() => props.handlers.workingSince?.()} /></If>}><View class="px-4">
           {/* A reply is its text alone (soft-final SPEC §11 Message): a long press selects it, code and table cells too,
               with the system's handles and menu (Copy, Select all, Share, then Copy message: all of it, as its Markdown).
@@ -684,6 +691,7 @@ export function ChatTimeline(props: {
    * the list as two, a moment apart, and NSH keeps the rows on screen where they are through each.
    */
   const rows = signal<readonly Row[]>(untracked(target));
+  handlers.neighbours = derived(() => toolNeighbours(rows()), { equals: sameNeighbours });
   let feeding: ReturnType<typeof setTimeout> | undefined;
   const feed = () => {
     feeding = undefined;

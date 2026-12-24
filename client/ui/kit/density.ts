@@ -39,8 +39,10 @@ export function threadType() {
     time: dense({ phone: "text-caption", window: "text-[11.5px] leading-[15px]", perch: "text-[11px] leading-[14px]" }),
     /** Sealed and tool-run lines, and a card's source row. */
     line,
-    /** Their monospace (a command). */
-    mono: dense({ phone: "text-code", window: "text-[12px] leading-[17px]", perch: "text-[11.5px] leading-[16px]" }),
+    /** Tool rows: small, in the secondary colour, a line of a list and not a message (owner 12-24). */
+    tool: dense({ phone: "text-caption", window: "text-[12.5px] leading-[17px]", perch: "text-[12px] leading-[16px]" }),
+    /** A command's monospace. */
+    mono: dense({ phone: "text-caption", window: "text-[12px] leading-[17px]", perch: "text-[11.5px] leading-[16px]" }),
     /** A card's question. */
     question,
   };

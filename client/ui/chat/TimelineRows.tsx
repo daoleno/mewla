@@ -29,13 +29,14 @@ import type { AgentKind, TerminalFlavor } from "../../core/sessions/workerPresen
 import { AgentIcon } from "../icons/AgentIcon";
 import { Icon as KitIcon } from "../kit/Icon";
 import { clock } from "../calendar/clock";
+import { wide } from "../shell/layout";
 import { grantPermissionName, grantRequestView, grantTitle, type GrantRequestTimelineItem, type GrantRequestView } from "../../core/timeline/grantRequestModel";
 import type { PluginNoticeTimelineItem } from "../../core/timeline/pluginNoticeModel";
 import { grantRequestAction } from "../../core/screen/grantRequest";
 import { openPermissions } from "../permissions/jump";
 import { StateLine } from "../kit/RowTile";
 import { signInFromChat } from "../more/extensions/plugins";
-import type { TaskNotificationTimelineItem } from "../../core/timeline/taskNotificationCardModel";
+import { foldedCommand, shellWords, type ShellWord } from "../../core/timeline/shellWords";
 import { Icon, type IconName } from "../icons/Icon";
 import { ICON_ASSETS } from "../icons/assets";
 import { connection, current, currentTransport, servers, switchTo } from "../session";
@@ -159,21 +160,21 @@ function FileRow(props: { file: ActivityFileRow; onFile?: (path: string) => void
   const file = props.file;
   return (
     <Button testID="activity-file" accessibilityLabel={[`Open ${file.path}`, file.added !== undefined ? `${file.added} added` : "", file.removed !== undefined ? `${file.removed} removed` : ""].filter(Boolean).join(", ")}
-      disabled={!props.onFile} onPress={() => props.onFile?.(file.path)} class="min-h-[44px] flex-row items-center gap-2 active:opacity-60">
-      <Icon name="document-text" size={18} color="muted-foreground" />
-      <Text class={`min-w-0 shrink font-mono text-code line-clamp-1 ${props.onFile ? "text-foreground" : "text-muted-foreground"}`}>{shownPath(file.path)}</Text>
-      <If when={file.added !== undefined}><Text testID="activity-file-added" class="font-mono text-code text-add">{`+${file.added}`}</Text></If>
-      <If when={file.removed !== undefined}><Text testID="activity-file-removed" class="font-mono text-code text-del">{`−${file.removed}`}</Text></If>
+      disabled={!props.onFile} onPress={() => props.onFile?.(file.path)} hitSlop={7} class="min-h-[30px] flex-row items-center gap-2 active:opacity-60">
+      <Icon name="document-text" size={16} color="muted-foreground" />
+      <Text class={`min-w-0 shrink font-mono text-caption line-clamp-1 ${props.onFile ? "text-foreground" : "text-muted-foreground"}`}>{shownPath(file.path)}</Text>
+      <If when={file.added !== undefined}><Text testID="activity-file-added" class="font-mono text-caption text-add">{`+${file.added}`}</Text></If>
+      <If when={file.removed !== undefined}><Text testID="activity-file-removed" class="font-mono text-caption text-del">{`−${file.removed}`}</Text></If>
     </Button>
   );
 }
 
-/** A tool row's words: what it did in 600, then the detail, soft, on one line that truncates. */
+/** A tool row's words: what it did, then the detail, on one line that truncates. */
 function ToolLine(props: { title: string; detail?: string; running?: boolean }) {
   const type = threadType();
   return (
-    <Text class={`min-w-0 flex-1 ${type.line} line-clamp-1 ${props.running ? "text-foreground" : "text-muted-foreground"}`}>
-      <Text class="font-semibold">{props.title}</Text>
+    <Text class={`min-w-0 flex-1 ${type.tool} line-clamp-1 ${props.running ? "text-foreground" : "text-muted-foreground"}`}>
+      <Text class="font-medium">{props.title}</Text>
       {props.detail ? `  ${props.detail}` : ""}
     </Text>
   );
@@ -211,13 +212,36 @@ function LedgerEnd(props: { item: () => ActivityTimelineItem }) {
   const result = () => facts().result ?? (failed() ? "failed" : "");
   const time = () => (props.item().tone === "running" ? "" : formatStepDuration(facts().durationMs));
   return (
-    <Text class={`shrink-0 ${type.line} text-muted-foreground`} style={TABULAR}>
+    <Text class={`shrink-0 ${type.tool} text-muted-foreground`} style={TABULAR}>
       <If when={facts().added !== undefined || facts().removed !== undefined}>
         <Text class="text-add">{`+${facts().added ?? 0}`}</Text><Text>{" "}</Text><Text class="text-del">{`−${facts().removed ?? 0}`}</Text><Text>{time() ? " · " : ""}</Text>
       </If>
       <If when={result()}><Text class={failed() ? "font-semibold text-del" : ""}>{result()}</Text><Text>{time() ? " · " : ""}</Text></If>
       {time()}
     </Text>
+  );
+}
+
+/** A long command's own fold in an opened step. */
+const commandKey = (item: ActivityTimelineItem) => `command:${item.id}`;
+
+const WORD_INK: Record<ShellWord["kind"], string> = { plain: "text-foreground", program: "font-semibold text-foreground", string: "text-add", variable: "text-warning", comment: "text-muted-foreground" };
+
+/** The command a step ran, whole: its programs, strings, variables and comments told apart, folded when it is long. */
+function Command(props: { text: string; all: () => boolean; onAll: () => void }) {
+  const type = threadType();
+  const folded = () => foldedCommand(props.text);
+  return (
+    <View testID="ledger-command">
+      <Text class={`font-mono ${type.mono} text-foreground ${SELECTION}`}>
+        {shellWords(props.all() ? props.text : folded() ?? props.text).map((word) => <Text class={WORD_INK[word.kind]}>{word.text}</Text>)}
+      </Text>
+      <If when={folded() !== null}>
+        <Button testID="ledger-command-all" onPress={props.onAll} hitSlop={8} class="min-h-[28px] justify-center self-start active:opacity-60">
+          <Text class={`${type.tool} font-semibold text-muted-foreground`}>{props.all() ? "Show less" : "Show the whole command"}</Text>
+        </Button>
+      </If>
+    </View>
   );
 }
 
@@ -234,26 +258,27 @@ function LedgerStep(props: { item: () => ActivityTimelineItem; expansion: Expans
   const files = () => activityFileRows(item());
   const repeats = () => item().repeats ?? [];
   const expandable = () => Boolean(item().commandText || item().body || files().length || repeats().length);
-  const target = () => item().ledger?.target;
+  // A phone has room for the words and not for the command beside them ("sc…"): opened, the row shows it whole.
+  const target = () => (item().semanticKind === "run_command" && !wide() ? undefined : item().ledger?.target);
   const more = () => item().ledger?.more;
   return (
     <View testID="ledger-step">
       <Button testID={failed() ? "ledger-step-failed" : "ledger-step-row"} accessibilityLabel={item().accessibilityLabel ?? item().title}
-        onPress={() => expandable() && props.expansion.toggle(stepKey(item()))} style={PRESS} activeStyle={PRESSED} class={`${props.inRun ? "min-h-[36px]" : "min-h-[44px]"} flex-row items-center gap-2 ${expandable() ? "active:opacity-60" : ""}`}>
-        <Icon name={iconOf(item().icon, "construct")} color={failed() ? "del" : running() ? "foreground" : "faint"} size={16} />
-        <Text class={`min-w-0 flex-1 ${type.line} line-clamp-1 text-foreground`}>
+        onPress={() => expandable() && props.expansion.toggle(stepKey(item()))} hitSlop={props.inRun ? 0 : 7} style={PRESS} activeStyle={PRESSED} class={`min-h-[30px] flex-row items-center gap-2 ${expandable() ? "active:opacity-60" : ""}`}>
+        <Icon name={iconOf(item().icon, "construct")} color={failed() ? "del" : "faint"} size={16} />
+        <Text class={`min-w-0 flex-1 ${type.tool} line-clamp-1 text-muted-foreground`}>
           {item().title}
-          <If when={target()}><Text class={`font-mono ${type.mono} text-muted-foreground`}>{`  ${target()}`}</Text></If>
+          <If when={target()}><Text class={`font-mono ${type.mono} opacity-70`}>{`  ${target()}`}</Text></If>
           <If when={more()}><Text class="text-muted-foreground">{`  +${more()}`}</Text></If>
           <If when={repeats().length}><Text class="text-muted-foreground" style={TABULAR}>{`  ×${repeats().length}`}</Text></If>
         </Text>
-        <If when={running()} else={<LedgerEnd item={item} />}><Spinner size={16} /></If>
+        <If when={running()} else={<LedgerEnd item={item} />}><Spinner size={14} /></If>
       </Button>
       <If when={open()}>
         <View class="gap-1.5 pb-2 pl-6">
           <If when={item().commandText || item().body}>
             <View testID="ledger-output" selectable class="gap-1 rounded-xl bg-card px-3 py-2">
-              <If when={item().commandText}><Text class={`font-mono ${type.mono} text-foreground ${SELECTION}`}>{`$ ${item().commandText ?? ""}`}</Text></If>
+              <If when={item().commandText}><Command text={item().commandText ?? ""} all={() => props.expansion.isOpen(commandKey(item()))} onAll={() => props.expansion.toggle(commandKey(item()))} /></If>
               <If when={item().body}><Text class={`font-mono ${type.mono} text-muted-foreground ${SELECTION}`}>{item().body ?? ""}</Text></If>
             </View>
           </If>
@@ -275,8 +300,8 @@ function LedgerThought(props: { item: () => ActivityTimelineItem; expansion: Exp
   const open = () => props.expansion.isOpen(stepKey(props.item()));
   const firstLine = () => (props.item().body ?? "").trim().split("\n")[0];
   return (
-    <Button testID="ledger-thought" onPress={() => props.expansion.toggle(stepKey(props.item()))} style={PRESS} activeStyle={PRESSED} class="min-h-[36px] justify-center active:opacity-60">
-      <If when={open()} else={<Text class={`${type.line} italic text-muted-foreground line-clamp-1`}>{firstLine()}</Text>}>
+    <Button testID="ledger-thought" onPress={() => props.expansion.toggle(stepKey(props.item()))} style={PRESS} activeStyle={PRESSED} class="min-h-[30px] justify-center active:opacity-60">
+      <If when={open()} else={<Text class={`${type.tool} italic text-muted-foreground line-clamp-1`}>{firstLine()}</Text>}>
         <TextView markdown={props.item().body ?? ""} selectable class={`text-sub text-muted-foreground ${SELECTION}`} />
       </If>
     </Button>
@@ -284,8 +309,8 @@ function LedgerThought(props: { item: () => ActivityTimelineItem; expansion: Exp
 }
 
 /**
- * A run of calls between two messages (variant A, the Ledger): one quiet line, "Ran 4 commands, read 1 file", with
- * its time on the right; a failure shows as "· 1 failed" in its header (the only accent), the run closed like any
+ * A run of calls between two messages (variant A, the Ledger): one quiet line. At work, its newest call with a spinner
+ * and how many run beside it; done, "Ran 4 commands, read 1 file" with its time on the right; a failure shows as "· 1 failed" in its header (the only accent), the run closed like any
  * other (owner 11-28). Open, every step is a line under a hairline rail.
  */
 function LedgerRun(props: { item: () => ActivityTimelineItem; expansion: Expansion; onFile?: (path: string) => void }) {
@@ -293,16 +318,18 @@ function LedgerRun(props: { item: () => ActivityTimelineItem; expansion: Expansi
   const type = threadType();
   const open = () => props.expansion.isOpen(item().id);
   const failed = () => item().ledger?.failed ?? 0;
+  const running = () => item().tone === "running";
   const shown = () => (open() ? item().steps ?? [] : []);
   return (
     <View testID="ledger-run">
       <Button testID="activity" accessibilityLabel={`${item().title}${failed() ? `, ${failed()} failed` : ""}`} onPress={() => props.expansion.toggle(item().id)}
-        style={PRESS} activeStyle={PRESSED} class="min-h-[44px] flex-row items-center gap-2 active:opacity-60">
+        hitSlop={7} style={PRESS} activeStyle={PRESSED} class="min-h-[30px] flex-row items-center gap-2 active:opacity-60">
         <Icon name={iconOf(item().icon, "construct")} color="muted-foreground" size={16} />
-        <Text class={`min-w-0 flex-1 ${type.line} line-clamp-1 text-foreground`}>{item().title}</Text>
+        <Text class={`min-w-0 flex-1 ${type.tool} line-clamp-1 text-muted-foreground`}>{item().title}</Text>
+        <If when={item().ledger?.running}><Text testID="ledger-run-running" class={`shrink-0 ${type.tool} text-muted-foreground`} style={TABULAR}>{`${item().ledger?.running} running`}</Text></If>
         {/* Outside the line that truncates: a narrow screen cuts the summary, never the failures. */}
-        <If when={failed()}><Text testID="ledger-run-failed" class={`shrink-0 ${type.line} text-del`} style={TABULAR}>{`${failed()} failed`}</Text></If>
-        <Text class={`shrink-0 ${type.line} text-muted-foreground`} style={TABULAR}>{formatStepDuration(item().ledger?.durationMs)}</Text>
+        <If when={failed()}><Text testID="ledger-run-failed" class={`shrink-0 ${type.tool} text-del`} style={TABULAR}>{`${failed()} failed`}</Text></If>
+        <If when={running()} else={<Text class={`shrink-0 ${type.tool} text-muted-foreground`} style={TABULAR}>{formatStepDuration(item().ledger?.durationMs)}</Text>}><Spinner size={14} /></If>
         <Fold open={open} size={16} />
       </Button>
       <If when={shown().length}>
@@ -324,9 +351,9 @@ export function ActivityRow(props: { item: () => ActivityTimelineItem; expansion
   // The agent's finished reasoning reads as its first line, soft, like the thoughts inside a run.
   const thought = () => item().activityKind === "reasoning" && item().tone !== "running" && !item().streaming;
   return (
-    <If when={!thought()} else={<View class="px-4 py-0.5"><LedgerThought item={item} expansion={props.expansion} /></View>}>
+    <If when={!thought()} else={<View class="px-4"><LedgerThought item={item} expansion={props.expansion} /></View>}>
     <If when={item().ledger} else={<ClassicActivityRow item={item} expansion={props.expansion} onFile={props.onFile} pictures={props.pictures} />}>
-      <View class="px-4 py-0.5">
+      <View class="px-4">
         <If when={item().steps?.length} else={<LedgerStep item={item} expansion={props.expansion} onFile={props.onFile} />}>
           <LedgerRun item={item} expansion={props.expansion} onFile={props.onFile} />
         </If>
@@ -348,12 +375,12 @@ function ClassicActivityRow(props: { item: () => ActivityTimelineItem; expansion
   const files = () => activityFileRows(item());
   const expandable = () => Boolean(item().commandText || item().queryText || item().body || files().length || item().steps?.length || item().statusLine);
   return (
-    <View class="px-4 py-0.5">
-      {/* A tool row (soft-final SPEC §11): 44 tall, an 18 pt icon, what it did in 600 then where in soft, one line, a chevron. */}
-      <Button testID="activity" onPress={() => expandable() && props.expansion.toggle(item().id)} style={PRESS} activeStyle={PRESSED} class={`min-h-[44px] flex-row items-center gap-2 ${expandable() ? "active:opacity-60" : ""}`}>
-        <Icon name={iconOf(item().icon, "construct")} color={toneColor(item().tone)} size={18} />
+    <View class="px-4">
+      {/* A tool row: 30 tall with 44 to the finger, a 16 pt icon, what it did then where, one line, a chevron. */}
+      <Button testID="activity" onPress={() => expandable() && props.expansion.toggle(item().id)} hitSlop={7} style={PRESS} activeStyle={PRESSED} class={`min-h-[30px] flex-row items-center gap-2 ${expandable() ? "active:opacity-60" : ""}`}>
+        <Icon name={iconOf(item().icon, "construct")} color={toneColor(item().tone)} size={16} />
         <ToolLine title={item().title} detail={shownDetail(item())} running={item().tone === "running"} />
-        <If when={expandable()}><Fold open={open} size={18} /></If>
+        <If when={expandable()}><Fold open={open} size={16} /></If>
       </Button>
       {/* The pictures the call produced, under its row whether or not it is open (SPEC §1.7). */}
       <If when={toolPictures(item()).length}><View testID="tool-pictures" class="flex-row flex-wrap items-start gap-2 pb-1.5">
@@ -363,8 +390,8 @@ function ClassicActivityRow(props: { item: () => ActivityTimelineItem; expansion
         </View></If>
       <If when={open()}><View class="gap-1.5 pb-2 pl-6">
           <If when={item().steps?.length}>{item().steps!.map((step) => (
-            <View testID="activity-step" class="min-h-[44px] flex-row items-center gap-2">
-              <Icon name={iconOf(step.icon, "construct")} color={toneColor(step.tone)} size={18} />
+            <View testID="activity-step" class="min-h-[30px] flex-row items-center gap-2">
+              <Icon name={iconOf(step.icon, "construct")} color={toneColor(step.tone)} size={16} />
               <ToolLine title={step.title} detail={shownDetail(step)} />
             </View>
           ))}</If>
@@ -395,32 +422,6 @@ export function PlanRow(props: { item: () => PlanTimelineItem }) {
         </View>
       ))}
     </View>
-  );
-}
-
-function Card(props: { id: string; expansion: Expansion; icon: IconName; tone: string; kind: string; title: string; status?: string; preview: string; body: string; extra?: () => unknown }) {
-  const open = () => props.expansion.isOpen(props.id);
-  return (
-    <Button onPress={() => props.expansion.toggle(props.id)} style={PRESS} activeStyle={PRESSED} class="mx-4 my-1 gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5 active:bg-accent">
-      <View class="flex-row items-center gap-2">
-        <Icon name={props.icon} color={toneColor(props.tone)} size={16} />
-        <Text class="flex-1 text-caption font-semibold uppercase text-muted-foreground line-clamp-1">{props.kind}</Text>
-        <If when={props.status}>{(status) => <Text class="text-caption text-muted-foreground">{status()}</Text>}</If>
-      </View>
-      <If when={props.title}>{(title) => <Text class="text-body font-semibold">{title()}</Text>}</If>
-      <If when={open()} else={<If when={props.preview}>{(preview) => <Text class="text-sub text-muted-foreground line-clamp-3">{preview()}</Text>}</If>}><TextView markdown={props.body || props.preview} selectable class={`text-sub ${SELECTION}`} /></If>
-      {open() && props.extra ? (props.extra() as never) : null}
-    </Button>
-  );
-}
-
-/** A background task, subagent or monitor that reported back. */
-export function TaskNotificationCard(props: { item: () => TaskNotificationTimelineItem; expansion: Expansion }) {
-  const it = props.item;
-  return (
-    <Card id={it().id} expansion={props.expansion} icon={iconOf(it().icon, "pulse")} tone={it().tone} kind={it().kindLabel} title={it().title}
-      status={it().statusLabel} preview={[it().facts.join(" · "), it().preview].filter(Boolean).join("\n")} body={it().body}
-      extra={() => it().details.map((d) => <Text class="text-caption text-muted-foreground">{`${d.label}: ${d.value}`}</Text>)} />
   );
 }
 

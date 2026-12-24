@@ -1,0 +1,8 @@
+{
+  "version": "0.5.10",
+  "date": "2026-12-24",
+  "highlights": [],
+  "fixes": [
+    "An agent's commands are small rows in one line of the chat, background ones too, never raw script."
+  ]
+}

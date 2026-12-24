@@ -3664,14 +3664,6 @@ func writeCodexConversationEventFingerprint(w io.Writer, event work.CodexConvers
 		encoded, _ := json.Marshal(request)
 		writeFingerprintString(w, string(encoded))
 	}
-	writeFingerprintString(w, event.TaskID)
-	for _, count := range []*int{event.TaskTokens, event.TaskToolUses, event.TaskDurationMS} {
-		if count == nil {
-			writeFingerprintString(w, "")
-		} else {
-			writeFingerprintInt(w, *count)
-		}
-	}
 	writeFingerprintTool(w, event.Tool)
 }
 
