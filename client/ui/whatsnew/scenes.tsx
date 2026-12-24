@@ -1784,7 +1784,6 @@ function LongSleep() {
   );
 }
 
-/** Needs you: a tap opens the question in its row, a tap answers it, it says so, and the next one is right under it. */
 /** The Work page: one line each, where a thing stands in a word that moves on, and what waits in one row. */
 function WorkPage() {
   const before = loop([{ offset: 0, opacity: 1 }, { offset: 0.4, opacity: 1 }, { offset: 0.46, opacity: 0 }, { offset: 0.95, opacity: 0 }, { offset: 1, opacity: 1 }]);
@@ -1819,6 +1818,7 @@ function WorkPage() {
   );
 }
 
+/** Needs you: a tap opens the question in its row, a tap answers it, it says so, and the next one is right under it. */
 function AnswerInRow() {
   const listed = loop([{ offset: 0, opacity: 1 }, { offset: 0.24, opacity: 1 }, { offset: 0.29, opacity: 0 }, { offset: 0.95, opacity: 0 }, { offset: 1, opacity: 1 }]);
   const opened = loop(between(0.25, 0.62));

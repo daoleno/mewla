@@ -90,6 +90,17 @@ describe("the tray", () => {
     expect(app.texts().some((t) => t.includes("manual mode"))).toBe(false);
   }, 20_000);
 
+  test("a Work whose Worker's computer is not heard from says so under its name, with where it stands kept", async () => {
+    const brain = { host_worker: { id: "host", name: "brain", status: "running" }, chat_thread_id: "t1", current_work: [], work_list: {
+      progress: [{ id: "w1", title: "Sort the slides", state: "Sorting", sessions: ["far"] }],
+    } };
+    const app = await open(HARNESS, { host: { params: { brain, workers: [worker("far", { computer: "Attic", computer_id: "d1", computer_quiet_since: new Date(NOW - 600_000).toISOString() })] } }, platform: "android" });
+    await app.waitFor("text:1 in progress");
+    await app.press("id:state-control");
+    await app.waitFor("id:tray-progress >> id:row-where");
+    for (const said of ["Sort the slides", "Attic offline", "Sorting"]) expect(app.shows(`id:tray-progress >> text:${said}`)).toBe(true);
+  }, 20_000);
+
   test("Stuck, and Waiting past three, fold into rows that open in place; three or fewer that wait are listed", async () => {
     const waits = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `w${i}`, title: `Thing ${i}`, line: "For the reply" }));
     const brainWith = (n: number) => ({ host_worker: { id: "host", name: "brain", status: "running" }, chat_thread_id: "t1", work_list: {

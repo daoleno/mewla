@@ -86,6 +86,8 @@ export type BrainWorkShown = {
   by_person?: ("title" | "project" | "kind")[];
   /** Where the Work stood when the line was written: "done" says how it ended. */
   status?: "active" | "waiting" | "done";
+  /** From a computer before things: the Work the person merged this one into. */
+  merged_into?: string;
   /** Detail only: the person's own messages that asked for it, oldest first. */
   asked?: { seq: number; at: string; text: string }[];
   /** Detail only: each line the row read, with when, oldest first. */

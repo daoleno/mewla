@@ -5,10 +5,11 @@ import { brainWorkCalendarOrigins, brainWorkSurface } from "../../core/work/surf
 import { WorkItems, type WorkItem } from "../../core/work/workItems";
 import { clock } from "../calendar/clock";
 import { calendarItems } from "../calendar/state";
+import { triggers } from "../calendar/triggerState";
 import { brain, onTransport } from "../session";
 
 /** Where every Work of the current computer stands: the Work page's rows, as the computer sends them. */
-export const workList = computed(() => workListOf(brain() as Record<string, unknown> | null));
+export const workList = computed(() => workListOf(brain() as Record<string, unknown> | null, triggers().map((trigger) => trigger.work_id)));
 
 /** Brain's Work on the current computer, as slips grouped by what they ask of you. */
 export const workSurface = computed(() => {
