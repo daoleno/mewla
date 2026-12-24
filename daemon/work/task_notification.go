@@ -96,6 +96,11 @@ func parseTaskNotificationBlock(block string) (TaskNotification, bool) {
 			html.UnescapeString(taskNotificationField(block, "event", true)),
 		),
 	}
+	// A monitor whose time is up says so in an event of its own, to the model.
+	if start := monitorExpiredPattern.FindStringIndex(notification.Body); start != nil && notification.Status == "" {
+		notification.Status = "done"
+		notification.Body = strings.TrimSpace(notification.Body[:start[0]])
+	}
 	return notification, notification.Summary != "" || notification.Body != ""
 }
 
@@ -153,6 +158,7 @@ func normalizeTaskNotificationStatus(status string) string {
 }
 
 var (
+	monitorExpiredPattern = lazyre.New(`\[Monitor expired after [^\]]*\]$`)
 	taskExitCodePattern   = lazyre.New(`(?:exit code |\(exit )(\d+)\)?$`)
 	taskStopReasonPattern = lazyre.New(`(?s)" was stopped (because .+)$`)
 )

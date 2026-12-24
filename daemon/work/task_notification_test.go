@@ -251,6 +251,11 @@ func TestClaudeMonitorIsOneCall(t *testing.T) {
 	if event.Tool.Status != ToolStatusDone || event.Output != "step 1 of 2\nstep 2 of 2: <status>failed</status>" || event.Tool.DurationMS != 120_000 {
 		t.Fatalf("ended: %+v %q", event.Tool, event.Output)
 	}
+	event = onlyCall(t, parseClaudeFixture(t, append(started[:3:3],
+		claudeQueued("2026-10-07T01:30:01Z", claudeNote("m1", "", "", `Monitor event: "main run"`, "<event>[Monitor expired after 30m with 1 event delivered. Re-arm it if you still need the watch.]</event>\n")))...))
+	if event.Tool.Status != ToolStatusDone || event.Output != "step 1 of 2" || event.Tool.DurationMS != 1_801_000 {
+		t.Fatalf("out of time: %+v %q", event.Tool, event.Output)
+	}
 }
 
 func TestClaudeAsyncAgentIsOneCall(t *testing.T) {
