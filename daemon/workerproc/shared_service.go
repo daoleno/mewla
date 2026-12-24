@@ -3,9 +3,12 @@
 package workerproc
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/providerpaths"
 )
 
 // Codex keeps one background service per computer: an app-server every plain
@@ -14,7 +17,8 @@ import (
 // of whichever Session that ran in, and were ended with it: other terminals
 // lost their Codex, and without its updater the service stayed on its version
 // for weeks (12-05 to 12-24: 0.174.0, whose model list ends before GPT-6.3).
-// They belong to the computer, never to a Session.
+// They belong to the computer, never to a Session. A Codex with a home of its
+// own (an agent trying one out) is the Session's like anything else it starts.
 
 // sharedServiceArgs reports whether an argument vector is Codex's background
 // service or its updater. The app-servers Mewla starts for its Sessions listen
@@ -34,12 +38,31 @@ func sharedServiceArgs(args []string) bool {
 	return false
 }
 
+// codexPackages is where the person's own Codex keeps the service's program,
+// as written and with its symlinks resolved; tests replace it.
+var codexPackages = func() []string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	dir := providerpaths.CodexHome(home)
+	dirs := []string{filepath.Join(dir, "packages") + "/"}
+	if real, err := filepath.EvalSymlinks(dir); err == nil && real != dir {
+		dirs = append(dirs, filepath.Join(real, "packages")+"/")
+	}
+	return dirs
+}
+
 // processArgs reads a process's argument vector; tests replace it.
 var processArgs = Args
 
 func isSharedService(p Process) bool {
 	name, _, _ := strings.Cut(p.Args, " ")
-	return filepath.Base(name) == "codex" && sharedServiceArgs(processArgs(p.PID))
+	if filepath.Base(name) != "codex" {
+		return false
+	}
+	args := processArgs(p.PID)
+	return sharedServiceArgs(args) && slices.ContainsFunc(codexPackages(), func(dir string) bool { return strings.HasPrefix(args[0], dir) })
 }
 
 // SharedServices returns the computer's shared agent services in records and
