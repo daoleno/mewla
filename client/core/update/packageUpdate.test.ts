@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { PACKAGE_CHECK_EVERY_MS, PACKAGE_MEMORY_KEY, AWAY_BEFORE_RESTART_MS, NEWER_COMPUTER_CHECK_MS, PackageUpdates, mayRestartOnReturn, runningBuildLine, type PackageUpdater } from "./packageUpdate";
+import { PACKAGE_CHECK_EVERY_MS, PACKAGE_MEMORY_KEY, AWAY_BEFORE_RESTART_MS, EARLY_CHECK_EVERY_MS, newestOffer, NEWER_COMPUTER_CHECK_MS, PackageUpdates, mayRestartOnReturn, runningBuildLine, type PackageUpdater } from "./packageUpdate";
 
 type Offer = { version: string; build: number };
 
@@ -269,6 +269,20 @@ describe("a package that waits", () => {
     advance(PACKAGE_CHECK_EVERY_MS);
   });
 
+  test("asked right after Check for updates, the newest code is what that look finds", async () => {
+    let offer: Offer | null = null;
+    let done = () => {};
+    const { updater } = fake(null, { check: async () => offer, download: () => new Promise((resolve) => (done = resolve)) });
+    const updates = new PackageUpdates(updater);
+    await updates.start();
+    offer = next;
+    const look = updates.checkNow();
+    expect(await updates.newestCode()).toMatchObject(next);
+    done();
+    await look;
+    expect(updates.state.kind).toBe("waiting");
+  });
+
   test("the newest code is what waits, known before its download ends", async () => {
     let done = () => {};
     const { updater } = fake(next, { download: () => new Promise((resolve) => (done = resolve)) });
@@ -277,5 +291,101 @@ describe("a package that waits", () => {
     expect(await updates.newestCode()).toMatchObject(next);
     done();
     await start;
+  });
+});
+
+describe("early updates", () => {
+  const early: Offer = { version: "0.4.92-early.3", build: 49203 };
+  const released: Offer = { version: "0.4.91", build: 49199 };
+  const EARLY = "https://example.invalid/early/latest.json";
+  /** The two feeds, and which was asked last: that one is downloaded. */
+  const feeds = (stable: Offer | null | Error, ahead: Offer | null | Error) => {
+    const asked: string[] = [];
+    const answer = (value: Offer | null | Error) => { if (value instanceof Error) throw value; return value; };
+    return { asked, check: async (url?: string) => { asked.push(url ? "early" : "released"); return answer(url ? ahead : stable); } };
+  };
+  const log = () => {};
+
+  test("off, only the released feed is asked", async () => {
+    const f = feeds(released, early);
+    expect(await newestOffer(f.check, null, log)).toEqual(released);
+    expect(f.asked).toEqual(["released"]);
+  });
+
+  test("on, the newer of both, asked last so that it is the one downloaded", async () => {
+    const ahead = feeds(released, early);
+    expect(await newestOffer(ahead.check, EARLY, log)).toEqual(early);
+    expect(ahead.asked.at(-1)).toBe("early");
+    const out = feeds({ version: "0.4.92", build: 49299 }, early);
+    expect(await newestOffer(out.check, EARLY, log)).toMatchObject({ build: 49299 });
+    expect(out.asked.at(-1)).toBe("released");
+    expect(await newestOffer(feeds(null, null).check, EARLY, log)).toBeNull();
+  });
+
+  test("one feed that cannot be read leaves the other; neither is a failed check", async () => {
+    const offline = new Error("offline");
+    expect(await newestOffer(feeds(released, offline).check, EARLY, log)).toEqual(released);
+    expect(await newestOffer(feeds(offline, early).check, EARLY, log)).toEqual(early);
+    await expect(newestOffer(feeds(offline, offline).check, EARLY, log)).rejects.toThrow("offline");
+  });
+
+  test("looks as often as merges come", async () => {
+    const { updater, calls, advance } = fake(null, { every: () => EARLY_CHECK_EVERY_MS });
+    const updates = new PackageUpdates(updater);
+    await updates.start();
+    advance(EARLY_CHECK_EVERY_MS);
+    await updates.foreground();
+    expect(calls.check).toBe(2);
+  });
+
+  test("turned off, an early build that runs or waits goes, and does not count as one that failed", async () => {
+    for (const run of [{ running: early }, {}] as Partial<PackageUpdater>[]) {
+      let dropped = 0;
+      const storage = phone();
+      const { updater } = fake(run.running ? null : early, { storage, release: async () => void dropped++, ...run });
+      const updates = new PackageUpdates(updater);
+      await updates.start();
+      expect(await updates.leaveEarly()).toBe("left");
+      expect(dropped).toBe(1);
+      // The app's own code, started again, takes the same early build when the person turns it on once more.
+      const again = fake(early, { storage });
+      await new PackageUpdates(again.updater).start();
+      expect(again.calls.logs).toEqual([`[ota] ${early.version} (build ${early.build}) downloaded; it runs from the next start`]);
+    }
+  });
+
+  test("turned off while an early build runs and a release waits, that release runs", async () => {
+    let dropped = 0;
+    const { updater, calls } = fake({ version: "0.4.92", build: 49299 }, { running: early, release: async () => void dropped++ });
+    const updates = new PackageUpdates(updater);
+    await updates.start();
+    expect(await updates.leaveEarly()).toBe("left");
+    expect([calls.restart, dropped]).toEqual([1, 0]);
+  });
+
+  test("turned off, it asks before it loses something: a no keeps the early build, also while a trial is waited out", async () => {
+    for (const yeses of [0, 1, 2]) {
+      let dropped = 0;
+      let asked = 0;
+      const { updater } = fake(early, { release: async () => { dropped++; throw new Error("the running package is on trial"); } });
+      const updates = new PackageUpdates(updater);
+      await updates.start();
+      expect(await updates.leaveEarly(async () => ++asked <= yeses)).toBe("declined");
+      expect([asked, dropped]).toEqual([yeses + 1, Math.max(0, yeses - 1)]);
+      expect(updates.state).toEqual({ kind: "waiting", ...early });
+    }
+  });
+
+  test("turned off with no early build there, or refused, nothing changes", async () => {
+    let dropped = 0;
+    const plain = fake(released, { release: async () => void dropped++ });
+    const updates = new PackageUpdates(plain.updater);
+    await updates.start();
+    expect(await updates.leaveEarly()).toBe("left");
+    expect(dropped).toBe(0);
+    const stuck = new PackageUpdates(fake(early, { release: async () => { throw new Error("the running package is on trial"); } }).updater);
+    await stuck.start();
+    expect(await stuck.leaveEarly()).toBe("refused");
+    expect(stuck.state).toEqual({ kind: "waiting", ...early });
   });
 });

@@ -24,6 +24,7 @@ import {
   UPDATE_PUBLIC_KEY_PKIX,
   verifyAndroidUpdateManifest,
 } from "./appUpdate";
+import { appUpdateMark } from "./hint";
 import { base64ToBytes, RELEASE_V028_MANIFEST, RELEASE_V028_SIGNATURE } from "./testing/releaseV028";
 
 const realManifest = base64ToBytes(RELEASE_V028_MANIFEST);
@@ -272,6 +273,13 @@ describe("the app's update and its code's package in one row", () => {
       expect(appUpdateRow(state)).toEqual({ title: "Update ready", value: "v0.5.12", action: "Restart", actionable: true });
       expect(appUpdatePending(state)).toBe(true);
     }
+  });
+
+  test("an early build has the row, and no dot: they come many times a day", () => {
+    const state = updateStateWith({ kind: "current" }, { kind: "waiting", version: "0.5.12-early.3", build: 51203 });
+    expect(appUpdateRow(state)).toMatchObject({ title: "Update ready", value: "v0.5.12-early.3", action: "Restart" });
+    expect(appUpdatePending(state)).toBe(false);
+    expect(appUpdateMark(state)).toBeNull();
   });
 
   test("one coming in shows its share, without the dot", () => {

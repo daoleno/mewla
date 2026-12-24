@@ -22,6 +22,10 @@ export interface PackageUpdater {
   download(onProgress: (share: number) => void): Promise<void>;
   /** Starts the app's code again in place, as the waiting package. Settles only when it could not (rejects). */
   restart(): Promise<void>;
+  /** Drops every package and starts the app's own code again in place, for the released line. Settles as `restart`. */
+  release?(): Promise<void>;
+  /** How far apart looks by themselves are (PACKAGE_CHECK_EVERY_MS, or EARLY_CHECK_EVERY_MS). */
+  every?(): number;
   sleep(ms: number): Promise<void>;
   now(): number;
   log(message: string): void;
@@ -47,6 +51,8 @@ export type PackageState =
 
 /** Looks by themselves (back in the foreground, and while the app stays in front) are at least this far apart. */
 export const PACKAGE_CHECK_EVERY_MS = 10 * 60 * 1000;
+/** With early updates on, a merged change is there within minutes: looked for as often. */
+export const EARLY_CHECK_EVERY_MS = 3 * 60 * 1000;
 /** A computer that turns out newer than this code is a sign of a release: looked for sooner, but not over and over. */
 export const NEWER_COMPUTER_CHECK_MS = 2 * 60 * 1000;
 /** Away at least this long, the app may come back as the waiting package; a shorter look elsewhere comes back to the same screen. */
@@ -54,6 +60,32 @@ export const AWAY_BEFORE_RESTART_MS = 60 * 1000;
 /** The host refuses a restart while the running package is on its own trial (10 s): the person's Restart waits it out. */
 const RESTART_TRIES = 8;
 const RESTART_AGAIN_MS = 2_000;
+
+/**
+ * A build of the early feed (Settings → Labs → Early updates; .github/workflows/ota-early.yml): `0.5.12-early.3` is the
+ * third change on main after 0.5.11. Its build number lies between the two releases', so 0.5.12 itself replaces it.
+ */
+export function isEarlyVersion(version: string): boolean {
+  return /-early\.\d+$/.test(version);
+}
+
+/**
+ * The newest package the released feed and, when `early` names it, the early one offer. `downloadPackage` takes what the
+ * last check found, so the feed that wins is the last one asked. The early feed is an extra: without it (none was
+ * published for this app yet, or it cannot be reached) the released one decides.
+ */
+export async function newestOffer(check: (url?: string) => Promise<PackageBuild | null>, early: string | null, log: (message: string) => void): Promise<PackageBuild | null> {
+  const released = await check().then((found) => ({ found }), (error: unknown) => ({ error }));
+  const settled = () => {
+    if ("error" in released) throw released.error;
+    return released.found;
+  };
+  if (!early) return settled();
+  const offered = await check(early).catch((error: unknown) => void log(`[ota] no early update: ${messageOf(error)}`));
+  const stable = "found" in released ? released.found : null;
+  if (offered && (!stable || offered.build > stable.build)) return offered;
+  return stable ? check() : settled();
+}
 
 /** Whether the app, back in front, starts again as the waiting package now. */
 export function mayRestartOnReturn(input: {
@@ -111,7 +143,7 @@ export class PackageUpdates {
   }
 
   /** In front (it came back, or a while passed there): looks when the last look is old enough. */
-  foreground(every: number = PACKAGE_CHECK_EVERY_MS): Promise<void> {
+  foreground(every: number = this.updater.every?.() ?? PACKAGE_CHECK_EVERY_MS): Promise<void> {
     if (this.updater.now() - this.last < every) return this.running ?? Promise.resolve();
     return this.look();
   }
@@ -123,9 +155,16 @@ export class PackageUpdates {
 
   /** The person's "Check for updates". */
   async checkNow(): Promise<void> {
+    // Unanswered from now on, not from when the look begins: `newestCode` right after this waits for its answer.
+    let answer = () => {};
+    this.answered = new Promise((resolve) => (answer = resolve));
+    // One under way may have started before what the person just changed (Early updates).
+    await this.running;
     if (this.current.kind === "none" || this.current.kind === "failed") this.set({ kind: "checking" });
     this.asked = true;
-    await this.look();
+    const looked = this.look();
+    void this.answered.then(answer);
+    await looked;
   }
 
   /** The newest code this phone has or is getting: what a whole-app update must be newer than. Waits for a look under way. */
@@ -154,6 +193,39 @@ export class PackageUpdates {
     if (waiting.kind !== "waiting") return;
     this.set({ ...waiting, kind: "restarting" });
     if ((await this.patiently(() => this.updater.restart(), agree)) !== "started") this.set(waiting);
+  }
+
+  /**
+   * Early updates turned off: back to the released line now. A phone keeps an early build's data; only its code goes.
+   * NSH never runs a build older than one it accepted, so the host drops the packages and the app's own code starts,
+   * which then looks at the released feed. Nothing to do where no early build runs or waits. `agree` as in `restart`;
+   * declined or refused, everything stays as it was.
+   */
+  async leaveEarly(agree: () => Promise<boolean> = async () => true): Promise<"left" | "declined" | "refused"> {
+    // A look under way may still bring an early build in.
+    await this.running;
+    const leaves = () => isEarlyVersion(this.updater.running.version) || isEarlyVersion(this.newest().version);
+    if (!leaves()) return "left";
+    if (!(await agree())) return "declined";
+    const before = this.current;
+    this.set({ ...this.newest(), kind: "restarting" });
+    // A release that waits is the way back.
+    if (before.kind === "waiting" && !isEarlyVersion(before.version)) {
+      const went = await this.patiently(() => this.updater.restart(), agree);
+      if (went === "started") return "left";
+      this.set(before);
+      return went;
+    }
+    const memory = this.memory;
+    // What was downloaded is dropped, not a trial that failed (`settle`).
+    this.memory = {};
+    await this.save(this.memory);
+    const went = await this.patiently(async () => this.updater.release?.(), agree);
+    if (went === "started") return "left";
+    this.memory = memory;
+    if (memory) await this.save(memory);
+    this.set(before);
+    return went;
   }
 
   /**

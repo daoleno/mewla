@@ -41,15 +41,31 @@ class OtaLaunch(
    * picks the next package before NSH stops the app, and a trial it finds unfinished then counts as a crash.
    */
   fun cannotRestart(): String? = when {
-    File(updates, TRYING).exists() -> "the running package is on trial"
+    cannotRelease() != null -> cannotRelease()
     !File(updates, NEXT).exists() -> "no package waits"
     else -> null
   }
+
+  /** Why the packages cannot go now, or null. */
+  fun cannotRelease(): String? = if (File(updates, TRYING).exists()) "the running package is on trial" else null
 
   /** Starts the app's code again in this process, as the downloaded package; the old screen stays until the new one draws. */
   fun restart() {
     if (cannotRestart() != null) return
     Log.i(TAG, "OTA: starting the downloaded package")
+    view.setParams(params)
+    load()
+  }
+
+  /**
+   * Early updates turned off (client/ui/update/early.ts): every package goes, and with it NSH's note of the newest build
+   * it ran (it never runs an older one), so the app's own code starts now and takes the released line from there. The
+   * app's data is elsewhere and stays. Not during a trial, as [cannotRestart].
+   */
+  fun release() {
+    if (cannotRelease() != null) return
+    updates.deleteRecursively()
+    Log.i(TAG, "OTA: back to the released line, from the app's own code")
     view.setParams(params)
     load()
   }
@@ -96,16 +112,28 @@ class OtaLaunch(
     }, 300)
   }
 
-  private companion object {
-    const val TAG = "mewla"
-    const val DIR = "nsh"
-    const val TRYING = "trying.nshpkg"
-    const val NEXT = "next.nshpkg"
+  companion object {
+    private const val TAG = "mewla"
+    private const val DIR = "nsh"
+    private const val MANIFEST = "/latest.json"
+    private const val TRYING = "trying.nshpkg"
+    private const val NEXT = "next.nshpkg"
     // NSH's trial: healthy 10 s past the first frame.
-    const val TRIAL_MS = 10_000L
+    private const val TRIAL_MS = 10_000L
+
+    /**
+     * The feed of early updates beside the released one this app reads (scripts/lib/ota.py `feed_tag`), or null in a
+     * build that takes no packages.
+     */
+    fun earlyFeed(context: Context): String? = try {
+      context.assets.open("$DIR/assets/nsh-updater.json").use { JSONObject(it.readBytes().decodeToString()).getString("url") }
+        .takeIf { it.endsWith(MANIFEST) }?.let { it.removeSuffix(MANIFEST) + "-early" + MANIFEST }
+    } catch (e: Exception) {
+      null
+    }
 
     /** The app's NSH id (client/ui/nsh.json, as `nsh build` wrote it into assets/nsh/app.json): its data directory. */
-    fun appId(context: Context): String = try {
+    private fun appId(context: Context): String = try {
       context.assets.open("$DIR/app.json").use { JSONObject(it.readBytes().decodeToString()).getString("id") }
     } catch (e: Exception) {
       "com.daoleno.mewla"
