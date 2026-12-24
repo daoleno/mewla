@@ -19,6 +19,9 @@ import (
 // for weeks (12-05 to 12-24: 0.174.0, whose model list ends before GPT-6.3).
 // They belong to the computer, never to a Session. A Codex with a home of its
 // own (an agent trying one out) is the Session's like anything else it starts.
+//
+// OpenCode keeps every session in one such service: ended with the Session it
+// was started in, it cancelled the command of each turn in the others.
 
 // sharedServiceArgs reports whether an argument vector is Codex's background
 // service or its updater. The app-servers Mewla starts for its Sessions listen
@@ -56,9 +59,33 @@ var codexPackages = func() []string {
 // processArgs reads a process's argument vector; tests replace it.
 var processArgs = Args
 
+// processEnviron reads a process's environment; tests replace it.
+var processEnviron = Environ
+
+// personsOpenCode reports whether an environment is one that finds the
+// person's own OpenCode service, not one of a home made for a trial.
+func personsOpenCode(environ []string) bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	theirs := map[string]string{"HOME": "", "XDG_STATE_HOME": ""}
+	for _, entry := range environ {
+		if name, value, _ := strings.Cut(entry, "="); name == "HOME" || name == "XDG_STATE_HOME" {
+			theirs[name] = value
+		}
+	}
+	return theirs["HOME"] == home && theirs["XDG_STATE_HOME"] == os.Getenv("XDG_STATE_HOME")
+}
+
 func isSharedService(p Process) bool {
 	name, _, _ := strings.Cut(p.Args, " ")
-	if filepath.Base(name) != "codex" {
+	switch filepath.Base(name) {
+	case "codex":
+	case "opencode":
+		args := processArgs(p.PID)
+		return len(args) > 2 && args[1] == "serve" && slices.Contains(args[2:], "--service") && personsOpenCode(processEnviron(p.PID))
+	default:
 		return false
 	}
 	args := processArgs(p.PID)

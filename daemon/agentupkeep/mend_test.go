@@ -98,19 +98,19 @@ func (h *npmHome) says() string {
 }
 
 // keeper is a daemon's, started now.
-func (h *npmHome) keeper() *Keeper {
+func (h *npmHome) keeper() *keeper {
 	path := joinPath(filepath.Join(h.root, "bin"), "/usr/bin", "/bin")
-	k := New(Options{StateDir: h.state})
+	k := New(Options{StateDir: h.state}).agent("codex")
 	k.path = func() string { return path }
 	k.resolve = func(name string) (agentcopy.Copy, error) {
 		return agentcopy.Resolver{Home: h.state, PATH: path, Look: func(name string) (string, error) { return lookIn(path, name) }}.Resolve(name)
 	}
 	k.source = codexInstall
 	k.service = func() backgroundService { return fakeService{&computer{}} }
-	k.execAtWork = func(agentcopy.Copy) bool { return false }
-	k.check = func(context.Context, string, string, string) (string, error) {
+	k.outside = func(agentcopy.Copy, bool, string) hold { return free }
+	k.check = func(context.Context, trial) (verdict, error) {
 		raw, _ := os.ReadFile(h.bin("latest"))
-		return strings.TrimSpace(string(raw)), nil
+		return verdict{Version: strings.TrimSpace(string(raw))}, nil
 	}
 	k.trials = filepath.Join(h.state, "trials")
 	return k
@@ -179,8 +179,8 @@ func TestAnInstallCutOffWithTheComputerIsMendedAtTheNextStart(t *testing.T) {
 
 	// The next daemon, before anything has run: the page says it.
 	k := h.keeper()
-	page := k.Agents(context.Background())
-	if len(page) != 1 || page[0].Reason != ReasonBroken || page[0].Version != "" || !page[0].Updating {
+	page := k.shown(context.Background())
+	if page == nil || page.Reason != ReasonBroken || page.Version != "" || !page.Updating {
 		t.Fatalf("the page shows %+v", page)
 	}
 	// Without network too, and at once, not after the first ten minutes.
@@ -188,8 +188,8 @@ func TestAnInstallCutOffWithTheComputerIsMendedAtTheNextStart(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	go k.Run(ctx)
-	h.until("Codex is back", func() bool { return h.says() == "0.177.4" && !k.Codex().Updating })
-	if got := k.Codex(); got.Reason != "" || got.Version != "0.177.4" {
+	h.until("Codex is back", func() bool { return h.says() == "0.177.4" && !k.status().Updating })
+	if got := k.status(); got.Reason != "" || got.Version != "0.177.4" {
 		t.Fatalf("the page shows %+v", got)
 	}
 	// With it, the update is made again, over what npm left.
@@ -213,7 +213,7 @@ func TestAnInstallOutlivesTheDaemonAndTheNextOneWaitsForIt(t *testing.T) {
 	if got := h.says(); got != "0.180.0" || h.installs() != "0.180.0" {
 		t.Fatalf("now %q after installs of %q", got, h.installs())
 	}
-	if got := k.Codex(); got.Version != "0.180.0" || got.Reason != "" {
+	if got := k.status(); got.Version != "0.180.0" || got.Reason != "" {
 		t.Fatalf("the page shows %+v", got)
 	}
 	h.nothingLeft()
@@ -227,7 +227,7 @@ func TestAReleaseThatDoesNotStartGivesWayToTheOneThatDidWithoutNetwork(t *testin
 	if got := h.says(); got != "0.177.4" || h.installs() != "0.180.0" {
 		t.Fatalf("now %q after installs of %q, want the old one back without npm", got, h.installs())
 	}
-	if got := k.Codex(); got.Reason != ReasonFailed || got.Version != "0.177.4" || got.Cause == "" {
+	if got := k.status(); got.Reason != ReasonFailed || got.Version != "0.177.4" || got.Cause == "" {
 		t.Fatalf("the page shows %+v", got)
 	}
 	h.nothingLeft()
@@ -245,7 +245,7 @@ func TestAReleaseThatCrashesGivesWayToTheOneThatWorked(t *testing.T) {
 			if got := h.says(); got != "0.177.4" {
 				t.Fatalf("now %q", got)
 			}
-			if got := k.Agents(context.Background())[0]; got.Reason != ReasonFailed || got.Version != "0.177.4" || got.Cause != want {
+			if got := *k.shown(context.Background()); got.Reason != ReasonFailed || got.Version != "0.177.4" || got.Cause != want {
 				t.Fatalf("the page shows %+v", got)
 			}
 			h.nothingLeft()
@@ -264,11 +264,11 @@ func TestACodexThatCrashesIsSaidAtOnceAndInstalledOver(t *testing.T) {
 	}
 	crash()
 	want := Status{ID: "codex", Reason: ReasonBroken, Cause: "It crashes"}
-	if got := k.Agents(context.Background())[0]; got != want {
+	if got := *k.shown(context.Background()); got != want {
 		t.Fatalf("before any pass the page shows %+v", got)
 	}
 	k.Pass(context.Background())
-	if got := k.Agents(context.Background())[0]; got.Reason != ReasonBroken || got.Version != "" {
+	if got := *k.shown(context.Background()); got.Reason != ReasonBroken || got.Version != "" {
 		t.Fatalf("the page shows %+v", got)
 	}
 	k.Pass(context.Background())
@@ -279,7 +279,7 @@ func TestACodexThatCrashesIsSaidAtOnceAndInstalledOver(t *testing.T) {
 	crash()
 	k.Retry()
 	k.Pass(context.Background())
-	if got := k.Agents(context.Background())[0]; got != (Status{ID: "codex", Version: "0.180.0"}) {
+	if got := *k.shown(context.Background()); got != (Status{ID: "codex", Version: "0.180.0"}) {
 		t.Fatalf("the page shows %+v", got)
 	}
 }
@@ -288,7 +288,7 @@ func TestANewCodexThatNeverAnswersGivesWayAfterAFewTries(t *testing.T) {
 	h := newNPMHome(t, "0.177.4", "0.180.0")
 	k := h.keeper()
 	k.version = func(ctx context.Context, program string, env []string) (string, error) {
-		version, err := codexVersion(ctx, program, env)
+		version, err := versionIn(ctx, codexSays, program, env)
 		if version == "0.180.0" {
 			return "", errCheckLate
 		}
@@ -296,12 +296,12 @@ func TestANewCodexThatNeverAnswersGivesWayAfterAFewTries(t *testing.T) {
 	}
 	for range unaskedTries - 1 {
 		k.Pass(context.Background())
-		if got := k.Agents(context.Background())[0]; got.Reason != ReasonBroken || got.Version != "" || got.Cause != "It took too long" {
+		if got := *k.shown(context.Background()); got.Reason != ReasonBroken || got.Version != "" || got.Cause != "It took too long" {
 			t.Fatalf("the page shows %+v", got)
 		}
 	}
 	k.Pass(context.Background())
-	if got := k.Agents(context.Background())[0]; h.says() != "0.177.4" || got.Reason != ReasonFailed || got.Version != "0.177.4" || h.installs() != "0.180.0" {
+	if got := *k.shown(context.Background()); h.says() != "0.177.4" || got.Reason != ReasonFailed || got.Version != "0.177.4" || h.installs() != "0.180.0" {
 		t.Fatalf("now %q after installs of %q, the page shows %+v", h.says(), h.installs(), got)
 	}
 	h.nothingLeft()
@@ -312,7 +312,7 @@ func TestStoppedOnceIsNoVerdict(t *testing.T) {
 	if err := os.WriteFile(program, []byte("#!/bin/sh\n[ -e \"$0.once\" ] || { : > \"$0.once\"; kill -KILL $$; }\necho codex-cli 0.180.0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if version, err := codexVersion(context.Background(), program, os.Environ()); version != "0.180.0" {
+	if version, err := versionIn(context.Background(), codexSays, program, os.Environ()); version != "0.180.0" {
 		t.Fatalf("%q %v", version, err)
 	}
 }
@@ -325,14 +325,14 @@ func TestACodexThatDoesNotStartIsSaidAndThenInstalledOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	k.Pass(context.Background())
-	if got := k.Codex(); got.Reason != ReasonBroken || got.Version != "" || h.installs() != "" {
+	if got := k.status(); got.Reason != ReasonBroken || got.Version != "" || h.installs() != "" {
 		t.Fatalf("the page shows %+v after installs of %q", got, h.installs())
 	}
 	k.Pass(context.Background())
 	if got := h.says(); got != "0.180.0" {
 		t.Fatalf("now %q", got)
 	}
-	if got := k.Codex(); got != (Status{ID: "codex", Version: "0.180.0"}) {
+	if got := k.status(); got != (Status{ID: "codex", Version: "0.180.0"}) {
 		t.Fatalf("the page shows %+v", got)
 	}
 }
@@ -376,7 +376,7 @@ func TestAnOlderCodexPutBackByHandIsLeftThere(t *testing.T) {
 			t.Fatalf("overruled: now %q", got)
 		}
 	}
-	if got := k.Codex(); got.Reason != ReasonPinned || got.Latest != "0.180.0" || got.Command == "" {
+	if got := k.status(); got.Reason != ReasonPinned || got.Latest != "0.180.0" || got.Command == "" {
 		t.Fatalf("the page shows %+v", got)
 	}
 	// Until they take a newer one themselves.
@@ -394,13 +394,13 @@ func TestTryAgainWithoutNetworkSaysSoAndLooksAgainSoon(t *testing.T) {
 	now := time.Now()
 	k.now = func() time.Time { return now }
 	k.Pass(context.Background())
-	if got := k.Codex(); got.Reason != ReasonFailed || got.Cause != "The disk is full" || got.Latest != "0.180.0" || got.Version != "0.177.4" {
+	if got := k.status(); got.Reason != ReasonFailed || got.Cause != "The disk is full" || got.Latest != "0.180.0" || got.Version != "0.177.4" {
 		t.Fatalf("the page shows %+v", got)
 	}
 	h.set("mode", "offline")
 	k.Retry()
 	k.Pass(context.Background())
-	if got := k.Codex(); got.Reason != ReasonFailed || got.Cause != "No network" || got.Latest != "0.180.0" {
+	if got := k.status(); got.Reason != ReasonFailed || got.Cause != "No network" || got.Latest != "0.180.0" {
 		t.Fatalf("the page shows %+v", got)
 	}
 	if now = now.Add(soon); !k.due() {
@@ -427,7 +427,7 @@ func TestASessionThatStartsWaitsForTheInstall(t *testing.T) {
 	h.set("latest", "0.181.0")
 	k.Launching()
 	k.Pass(context.Background())
-	if got := k.Codex(); h.says() != "0.180.0" || !got.Waiting {
+	if got := k.status(); h.says() != "0.180.0" || !got.Waiting {
 		t.Fatalf("replaced under a Session that starts: %q %+v", h.says(), got)
 	}
 }

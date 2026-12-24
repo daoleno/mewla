@@ -1,17 +1,17 @@
-// Package agentupkeep keeps the agents on this computer up to date: Codex and
-// its background service so far. Once a day, and when a Session asks for a
+// Package agentupkeep keeps the agents on this computer up to date: Codex,
+// Grok, OpenCode and pi (kinds.go). Once a day, and when a Session asks for a
 // model the installed Codex does not list, it looks for a newer release where
 // that install gets its own; tries the release in a folder of its own, the way
-// Mewla uses it (check_unix.go); and only then has the install's own updater
-// put it in. The copy that worked is set aside until the new one has started
-// (keep.go), and an install cut off with the daemon is mended by the next one.
-// Nothing is replaced while a Session of that agent has a turn, and one that
-// starts meanwhile waits for the end of it (Launching).
+// Mewla uses it (check_unix.go); and only then puts it in, the install's own
+// way (install.go). The copy that worked is set aside until the new one has
+// started (keep.go), and an install cut off with the daemon is mended by the
+// next one. Nothing is replaced while a Session of that agent has a turn, and
+// one that starts meanwhile waits for the end of it (Launching). Brain's own
+// long Session is moved to the new version while it rests (brain.go).
 package agentupkeep
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -24,10 +24,7 @@ import (
 
 	"github.com/daoleno/mewla/daemon/agentcopy"
 	"github.com/daoleno/mewla/daemon/applog"
-	"github.com/daoleno/mewla/daemon/atomicfile"
 	"github.com/daoleno/mewla/daemon/diag"
-	"github.com/daoleno/mewla/daemon/hostdeps"
-	"github.com/daoleno/mewla/daemon/providerpaths"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
 
@@ -97,8 +94,10 @@ type Status struct {
 	Service bool `json:"service,omitempty"`
 	// Updating: a pass is under way or about to be.
 	Updating bool `json:"updating,omitempty"`
-	// Waiting: a newer version waits for a turn to end.
+	// Waiting: a newer version waits for a turn to end, or with Open until
+	// none of the agent is open.
 	Waiting bool `json:"waiting,omitempty"`
+	Open    bool `json:"open,omitempty"`
 }
 
 // record is what is kept between passes and restarts.
@@ -132,6 +131,18 @@ type record struct {
 	// ServiceWaiting: for one in Codex's background service.
 	Waiting        bool `json:"waiting,omitempty"`
 	ServiceWaiting bool `json:"service_waiting,omitempty"`
+	// Open: it waits until none of the agent is open, which a turn's end alone
+	// does not bring.
+	Open bool `json:"open,omitempty"`
+	// Asked: the person's Try again is kept while it waits.
+	Asked bool `json:"asked,omitempty"`
+	// Closed is the version that an open one of before cannot go on beside.
+	Closed string `json:"closed,omitempty"`
+	// Resumed is the newest version that went on with a conversation of the
+	// one before.
+	Resumed string `json:"resumed,omitempty"`
+	// Brain is Brain's own Session on this agent (brain.go).
+	Brain *brainNote `json:"brain,omitempty"`
 }
 
 type installing struct {
@@ -152,27 +163,25 @@ type Options struct {
 	// AtWork reports whether a Session of the agent has a turn under way on
 	// this computer, however quiet.
 	AtWork func(agent string) bool
+	// Brain is Brain's own Session on this computer, false when it has none;
+	// MoveBrain ends it and starts it again in the same conversation.
+	Brain     func() (Brain, bool)
+	MoveBrain func(session, why string)
 	// Off: this Mewla shows the agents' versions and updates none of them.
 	Off bool
 }
 
-// Keeper keeps this computer's agents up to date.
-type Keeper struct {
+// keeper keeps one agent up to date.
+type keeper struct {
+	kind
 	opts Options
+	book *book
 
 	// These are the outside world; tests replace them.
 	now     func() time.Time
 	resolve func(name string) (agentcopy.Copy, error)
 	version func(ctx context.Context, program string, env []string) (string, error)
-	source  func(c agentcopy.Copy, path string) (source, *left)
-	check   func(ctx context.Context, program, dir, path string) (string, error)
-	service func() backgroundService
-	// execAtWork reports whether a `codex exec` from outside Mewla runs.
-	execAtWork func(copy agentcopy.Copy) bool
-	// serviceSource is where the service's releases come from: Codex's own
-	// installer, whatever installed the command.
-	serviceSource source
-	path          func() string
+	path    func() string
 	// trials is where a new version is tried: on disk, not in the memory a
 	// computer's temporary folder may be.
 	trials string
@@ -183,10 +192,10 @@ type Keeper struct {
 	installing chan struct{}
 	launchedAt time.Time
 
-	passMu sync.Mutex // one pass at a time
+	passMu *sync.Mutex // one pass at a time, of all the agents
 
 	mu       sync.Mutex
-	codex    record
+	rec      record
 	wanted   bool
 	passing  bool
 	again    bool // the person asked: a skipped version gets another try
@@ -202,56 +211,24 @@ type backgroundService interface {
 	Update(ctx context.Context, codex string, env []string) error
 }
 
-// New returns a keeper with what the last one knew.
-func New(opts Options) *Keeper {
-	k := &Keeper{
-		opts: opts, now: time.Now, resolve: agentcopy.Resolve, version: codexVersion, source: codexSource, execAtWork: execAtWork,
-		serviceSource: &codexInstaller{},
-		service: func() backgroundService {
-			home, _ := os.UserHomeDir()
-			return codexService{home: providerpaths.CodexHome(home)}
-		},
-		path: func() string { return hostdeps.UserPATH(os.Getenv("PATH")) },
-		wake: make(chan struct{}, 1),
-	}
-	if cache, err := os.UserCacheDir(); err == nil {
-		k.trials = filepath.Join(cache, "mewla", "agent-trials")
-	}
-	k.check = func(ctx context.Context, program, dir, path string) (string, error) {
-		return codexCheck{Program: program, Dir: dir, PATH: path, Mewla: opts.Mewla}.Run(ctx)
-	}
-	if raw, err := os.ReadFile(k.statePath()); err == nil {
-		var state map[string]record
-		if json.Unmarshal(raw, &state) == nil {
-			k.codex = state["codex"]
-		}
-	}
-	return k
-}
-
-func (k *Keeper) statePath() string { return filepath.Join(k.opts.StateDir, "agent-updates.json") }
-
 // off: Windows shows versions and updates nothing yet.
-func (k *Keeper) off() bool { return k.opts.Off || runtime.GOOS == "windows" }
+func (k *keeper) off() bool { return k.opts.Off || runtime.GOOS == "windows" }
 
 // keepRecord makes r what is known, now and after a restart.
-func (k *Keeper) keepRecord(r record) error {
+func (k *keeper) keepRecord(r record) error {
 	k.mu.Lock()
-	k.codex = r
+	k.rec = r
 	k.mu.Unlock()
-	raw, err := json.MarshalIndent(map[string]record{"codex": r}, "", "  ")
-	if err == nil {
-		err = atomicfile.Write(k.statePath(), append(raw, '\n'), 0o600)
-	}
+	err := k.book.put(k.id, r)
 	if err != nil {
 		logger.Warn("cannot keep what is known of the agents' updates", applog.Err(err))
 	}
 	return err
 }
 
-// Launching is called before a Session starts Codex. While an install replaces
+// Launching is called before a Session starts the agent. While an install replaces
 // it there is none to start: the launch waits for the end of it.
-func (k *Keeper) Launching() {
+func (k *keeper) Launching() {
 	limit := time.NewTimer(launchWait)
 	defer limit.Stop()
 	for {
@@ -266,22 +243,22 @@ func (k *Keeper) Launching() {
 		select {
 		case <-ended:
 		case <-limit.C:
-			logger.Warn("a Session starts Codex while its update is still being installed")
+			logger.Warn("a Session starts " + k.name + " while its update is still being installed")
 			return
 		}
 	}
 }
 
-// Installing reports whether an agent is being replaced now.
-func (k *Keeper) Installing() bool {
+// Installing reports whether the agent is being replaced now.
+func (k *keeper) Installing() bool {
 	k.gateMu.Lock()
 	defer k.gateMu.Unlock()
 	return k.installing != nil
 }
 
-// beginInstall holds back Sessions that start Codex until endInstall. Without
+// beginInstall holds back Sessions that start the agent until endInstall. Without
 // force it gives way to one that has just started, or that is at work.
-func (k *Keeper) beginInstall(copy agentcopy.Copy, force bool) bool {
+func (k *keeper) beginInstall(copy agentcopy.Copy, force bool) bool {
 	k.gateMu.Lock()
 	k.installing = make(chan struct{})
 	since := k.now().Sub(k.launchedAt)
@@ -293,7 +270,7 @@ func (k *Keeper) beginInstall(copy agentcopy.Copy, force bool) bool {
 	return true
 }
 
-func (k *Keeper) endInstall() {
+func (k *keeper) endInstall() {
 	k.gateMu.Lock()
 	defer k.gateMu.Unlock()
 	close(k.installing)
@@ -301,21 +278,21 @@ func (k *Keeper) endInstall() {
 }
 
 // SetModels tells the keeper what the installed Codex lists, for Wanted.
-func (k *Keeper) SetModels(models func() []string) {
+func (k *keeper) SetModels(models func() []string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.models = models
 }
 
-// Run keeps the agents up to date until ctx ends.
-func (k *Keeper) Run(ctx context.Context) {
+// Run keeps the agent up to date until ctx ends.
+func (k *keeper) Run(ctx context.Context) {
 	if k.off() {
 		return
 	}
 	first := firstPass
 	k.mu.Lock()
-	if k.codex.Installing != nil {
-		// Cut off with the last daemon: there may be no Codex now.
+	if k.rec.Installing != nil {
+		// Cut off with the last daemon: there may be none now.
 		first, k.wanted = 0, true
 	}
 	k.mu.Unlock()
@@ -331,36 +308,50 @@ func (k *Keeper) Run(ctx context.Context) {
 		if k.due() {
 			k.Pass(ctx)
 		}
+		k.followBrain(ctx)
 		timer.Reset(pollEvery)
 	}
 }
 
-func (k *Keeper) due() bool {
+func (k *keeper) due() bool {
 	k.mu.Lock()
-	defer k.mu.Unlock()
-	if k.wanted {
+	r, wanted := k.rec, k.wanted
+	k.mu.Unlock()
+	if wanted {
 		return true
 	}
-	if k.codex.Waiting && !k.atWork(k.codex.Copy) {
+	if r.Waiting && !k.atWork(r.Copy) {
 		return true
 	}
-	if !k.codex.RetryAt.IsZero() && !k.now().Before(k.codex.RetryAt) {
+	if !r.RetryAt.IsZero() && !k.now().Before(r.RetryAt) {
 		return true
 	}
-	since := k.now().Sub(k.codex.CheckedAt)
-	if k.codex.ServiceWaiting && since >= serviceEvery {
+	since := k.now().Sub(r.CheckedAt)
+	if r.ServiceWaiting && since >= serviceEvery {
 		return true
 	}
 	return since >= passEvery || since < 0
 }
 
-func (k *Keeper) atWork(copy agentcopy.Copy) bool {
-	return k.opts.AtWork != nil && k.opts.AtWork("codex") || k.execAtWork(copy)
+func (k *keeper) atWork(copy agentcopy.Copy) bool { return k.holding(copy) != free }
+
+// holding is what keeps the agent from being replaced now.
+func (k *keeper) holding(copy agentcopy.Copy) hold {
+	if k.opts.AtWork != nil && k.opts.AtWork(k.id) {
+		return turn
+	}
+	if k.outside == nil {
+		return free
+	}
+	k.mu.Lock()
+	closed := k.rec.Closed != ""
+	k.mu.Unlock()
+	return k.outside(copy, closed, k.restingBrain())
 }
 
 // Wanted hears the model a Codex Session is started with. One of OpenAI's that
 // the installed Codex does not list may need a newer Codex: look now.
-func (k *Keeper) Wanted(model string) {
+func (k *keeper) Wanted(model string) {
 	model = strings.ToLower(strings.TrimSpace(model))
 	if !strings.HasPrefix(model, "gpt-") {
 		return
@@ -389,7 +380,7 @@ func (k *Keeper) Wanted(model string) {
 
 // Retry looks again now, for the page's Try again: also at a version that did
 // not work before.
-func (k *Keeper) Retry() {
+func (k *keeper) Retry() {
 	if k.off() {
 		return
 	}
@@ -399,20 +390,20 @@ func (k *Keeper) Retry() {
 	k.poke()
 }
 
-func (k *Keeper) poke() {
+func (k *keeper) poke() {
 	select {
 	case k.wake <- struct{}{}:
 	default:
 	}
 }
 
-// Codex is Codex as the computer's page shows it.
-func (k *Keeper) Codex() Status {
+// status is the agent as the computer's page shows it.
+func (k *keeper) status() Status {
 	installing := k.Installing()
 	k.mu.Lock()
-	r, updating := k.codex, k.wanted || k.passing
+	r, updating := k.rec, k.wanted || k.passing
 	k.mu.Unlock()
-	status := Status{ID: "codex", Version: r.Version, Updating: updating, Waiting: r.Waiting || r.ServiceWaiting}
+	status := Status{ID: k.id, Version: r.Version, Updating: updating, Waiting: r.Waiting || r.ServiceWaiting, Open: r.Waiting && r.Open}
 	switch {
 	case r.Installing != nil && r.Reason == "":
 		// Under way, or cut off with the daemon before and about to be mended.
@@ -431,8 +422,8 @@ func (k *Keeper) Codex() Status {
 	return status
 }
 
-// Pass looks after every agent once.
-func (k *Keeper) Pass(ctx context.Context) {
+// Pass looks after the agent once.
+func (k *keeper) Pass(ctx context.Context) {
 	if k.off() {
 		return
 	}
@@ -444,11 +435,12 @@ func (k *Keeper) Pass(ctx context.Context) {
 		_ = os.RemoveAll(k.trials) // of a daemon that ended during one
 	}
 	k.mu.Lock()
-	r := k.codex
-	asked := k.again
+	r := k.rec
+	asked := k.again || r.Asked
 	if asked {
 		r.Skipped = ""
 	}
+	r.Asked = false
 	k.wanted, k.again, k.passing = false, false, true
 	k.mu.Unlock()
 	defer func() {
@@ -456,35 +448,37 @@ func (k *Keeper) Pass(ctx context.Context) {
 		k.passing = false
 		k.mu.Unlock()
 	}()
-	k.passCodex(ctx, asked, &r)
+	k.pass(ctx, asked, &r)
 	if ctx.Err() != nil {
 		return // the daemon is stopping: nothing learned
 	}
 	_ = k.keepRecord(r)
 }
 
-func (k *Keeper) passCodex(ctx context.Context, asked bool, r *record) {
+func (k *keeper) pass(ctx context.Context, asked bool, r *record) {
 	path := k.path()
-	r.CheckedAt, r.RetryAt, r.Waiting, r.ServiceWaiting = k.now(), time.Time{}, false, false
+	r.CheckedAt, r.RetryAt, r.Waiting, r.Open, r.ServiceWaiting = k.now(), time.Time{}, false, false, false
 	if r.Installing != nil && !k.mend(ctx, path, r) {
 		return
 	}
-	copy, err := k.resolve("codex")
+	copy, err := k.resolve(k.command())
 	if err != nil {
 		// Not installed: nothing to keep, nothing to show.
-		*r = record{CheckedAt: r.CheckedAt, Passed: r.Passed, Skipped: r.Skipped}
+		*r = record{CheckedAt: r.CheckedAt, Passed: r.Passed, Skipped: r.Skipped, Resumed: r.Resumed, Brain: r.Brain}
 		return
 	}
 	version, err := k.version(ctx, copy.Program, personEnv(path, filepath.Dir(copy.Program)))
 	if ctx.Err() != nil {
 		return
 	}
-	broken := false
+	broken, slow := false, noVerdict(err)
 	switch {
-	case err != nil && noVerdict(err) && !asked:
-		// Nothing to install over yet, and nothing that starts either.
-		logger.Warn("Codex could not be asked for its version", applog.Err(err), slog.String("path", copy.Program))
+	case slow && (!asked || k.atWork(copy)):
+		// Nothing to install over yet, and nothing that starts either. Asked to
+		// all the same, it waits for the end of the work.
+		logger.Warn(k.name+" could not be asked for its version", applog.Err(err), slog.String("path", copy.Program))
 		r.Latest, r.Reason, r.Cause, r.RetryAt = "", ReasonBroken, cause(err), k.now().Add(pollEvery)
+		r.Waiting, r.Asked = asked, asked
 		return
 	case err != nil:
 		// Said first; the next pass installs over it, or this one when the
@@ -493,7 +487,7 @@ func (k *Keeper) passCodex(ctx context.Context, asked bool, r *record) {
 		r.Copy, r.Latest, r.Reason, r.Cause = copy, "", ReasonBroken, cause(err)
 		if !broken {
 			r.RetryAt = k.now().Add(soon)
-			k.report("codex", "Codex does not start", err)
+			k.report(k.id, k.name+" does not start", err)
 			return
 		}
 	default:
@@ -507,28 +501,46 @@ func (k *Keeper) passCodex(ctx context.Context, asked bool, r *record) {
 			r.Latest, r.Reason, r.Cause = "", "", ""
 		}
 	}
-	k.passCommand(ctx, copy, path, broken, r)
-	if ctx.Err() == nil && !r.Waiting && r.Reason != ReasonBroken {
+	k.passCommand(ctx, copy, path, broken, slow, r)
+	if ctx.Err() != nil || r.Waiting || r.Reason == ReasonBroken {
+		return
+	}
+	if k.service != nil {
 		k.passService(ctx, copy, path, r)
+	}
+	if k.align != nil && !k.atWork(copy) {
+		k.alignService(ctx, copy, path, r.Version)
 	}
 }
 
-// passCommand looks after the `codex` command. A broken one does not start:
-// whatever works is better.
-func (k *Keeper) passCommand(ctx context.Context, copy agentcopy.Copy, path string, broken bool, r *record) {
+// alignService brings what runs beside the command onto its version.
+func (k *keeper) alignService(ctx context.Context, copy agentcopy.Copy, path, version string) {
+	if err := k.align(ctx, copy, version, personEnv(path, filepath.Dir(copy.Program))); err != nil && ctx.Err() == nil {
+		k.report(k.id+" service "+version, k.name+"'s background service did not start on the new version", err)
+	}
+}
+
+// passCommand looks after the agent's command. A broken one does not start:
+// whatever works is better, unless it is only slow and something runs.
+func (k *keeper) passCommand(ctx context.Context, copy agentcopy.Copy, path string, broken, slow bool, r *record) {
 	src, leave := k.source(copy, path)
+	if k.unfit != nil {
+		if why := k.unfit(r.Version); why != nil {
+			leave = why
+		}
+	}
 	if leave == nil && r.Held != "" {
 		leave = &left{Code: ReasonPinned, Command: src.Command()}
 	}
-	asked := k.serviceSource
+	newest := k.newest
 	if leave == nil {
-		asked = src
+		newest = src.Latest
 	}
-	latest, err := asked.Latest(ctx)
+	latest, err := newest(ctx)
 	if err != nil {
 		// Nothing learned: what was said stays said, with why nothing came of
 		// another try.
-		logger.Info("cannot ask for Codex's newest version", applog.Err(err))
+		logger.Info("cannot ask for the newest "+k.name, applog.Err(err))
 		r.RetryAt = k.now().Add(soon)
 		if r.Reason == ReasonFailed || r.Reason == ReasonSkipped || broken {
 			r.Cause = cause(err)
@@ -558,11 +570,24 @@ func (k *Keeper) passCommand(ctx context.Context, copy agentcopy.Copy, path stri
 		}
 		return
 	}
-	if !broken && k.atWork(copy) {
-		r.Waiting = true
+	if !broken {
+		if held := k.holding(copy); held != free {
+			r.Waiting, r.Open = true, held == open
+			return
+		}
+	}
+	dir, err := k.trialFolder()
+	if err != nil {
+		logger.Warn("no folder to try a new "+k.name+" in", applog.Err(err))
+		r.Reason, r.Cause = ReasonFailed, cause(err)
 		return
 	}
-	version, trouble := k.tried(ctx, src, latest, path, r)
+	defer os.RemoveAll(dir)
+	old := copy.Program
+	if broken {
+		old = ""
+	}
+	version, trouble := k.tried(ctx, src, latest, old, dir, path, r)
 	if trouble != nil {
 		r.RetryAt = trouble.retryAt
 		if r.Cause = trouble.cause; !broken {
@@ -573,27 +598,32 @@ func (k *Keeper) passCommand(ctx context.Context, copy agentcopy.Copy, path stri
 	if ctx.Err() != nil || (!broken && !newer(version, r.Version)) {
 		return
 	}
-	k.install(ctx, copy, src, version, path, broken, r)
-}
-
-// install puts version in, with the copy that worked set aside.
-func (k *Keeper) install(ctx context.Context, copy agentcopy.Copy, src source, version, path string, broken bool, r *record) {
-	if !k.beginInstall(copy, broken) {
-		r.Waiting = true
+	if !k.beginInstall(copy, broken && !slow) {
+		r.Waiting, r.Asked = true, slow
+		r.Open = k.holding(copy) == open
 		return
 	}
 	defer k.endInstall()
+	if !broken && !k.brainEnds(ctx, copy, version, r) {
+		r.Waiting, r.Open = true, true
+		return
+	}
+	k.install(ctx, copy, src, version, dir, path, broken, r)
+}
+
+// install puts version in, with the copy that worked set aside.
+func (k *keeper) install(ctx context.Context, copy agentcopy.Copy, src source, version, trials, path string, broken bool, r *record) {
 	failed := func(what string, err error) {
 		if !broken {
 			r.Reason = ReasonFailed
 		}
 		r.Cause = cause(err)
-		k.report("codex "+version, what, err)
+		k.report(k.id+" "+version, what, err)
 	}
 	dir, paths := src.Keeps()
 	kept, err := keep(dir, paths)
 	if err != nil {
-		failed("the update was not begun, the working Codex cannot be set aside", err)
+		failed("the update was not begun, the working copy cannot be set aside", err)
 		return
 	}
 	r.Installing = &installing{From: r.Version, To: version, Copy: copy, Kept: kept}
@@ -602,11 +632,11 @@ func (k *Keeper) install(ctx context.Context, copy agentcopy.Copy, src source, v
 		failed("the update was not begun, it cannot be noted", err)
 		return
 	}
-	k.settle(ctx, src, k.put(ctx, src, version), path, r)
+	k.settle(ctx, src, k.put(ctx, src, trials, version), path, r)
 }
 
 // put runs the updater, which goes on should this daemon end.
-func (k *Keeper) put(ctx context.Context, src source, version string) error {
+func (k *keeper) put(ctx context.Context, src source, trials, version string) error {
 	wait, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
 	lock, err := takeInstallLock(wait, filepath.Join(k.opts.StateDir, "agent-install.lock"))
@@ -618,12 +648,12 @@ func (k *Keeper) put(ctx context.Context, src source, version string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return src.Install(outliving(ctx, lock), version)
+	return src.Install(outliving(ctx, lock), trials, version)
 }
 
 // settle ends an install by what runs now, not by how the updater ended: npm
 // under mise ends with an error after an install that took.
-func (k *Keeper) settle(ctx context.Context, src source, installErr error, path string, r *record) {
+func (k *keeper) settle(ctx context.Context, src source, installErr error, path string, r *record) {
 	cut := r.Installing
 	now, err := k.runs(ctx, path, cut.Copy)
 	if ctx.Err() != nil {
@@ -635,7 +665,10 @@ func (k *Keeper) settle(ctx context.Context, src source, installErr error, path 
 	if err == nil && !newer(cut.To, now) {
 		_, r.Installing = cut.Kept.drop(), nil
 		r.Version, r.Latest, r.Reason, r.Cause = now, "", "", ""
-		logger.Info("updated Codex", slog.String("from", cut.From), slog.String("to", now), slog.String("by", src.Command()))
+		logger.Info("updated "+k.name, slog.String("from", cut.From), slog.String("to", now), slog.String("by", src.Command()))
+		if k.align != nil {
+			k.alignService(ctx, cut.Copy, path, now)
+		}
 		return
 	}
 	problem, why := errors.Join(installErr, err), causeOf(installErr, err)
@@ -656,18 +689,18 @@ func (k *Keeper) settle(ctx context.Context, src source, installErr error, path 
 	if err != nil {
 		// Still noted as begun: the next pass goes on from here.
 		r.Reason, r.RetryAt = ReasonBroken, k.now().Add(soon)
-		k.report("codex "+cut.To, "the update did not take and no Codex starts, also not the "+cut.From+" that was put back", errors.Join(problem, err))
+		k.report(k.id+" "+cut.To, "the update did not take and no "+k.name+" starts, also not the "+cut.From+" that was put back", errors.Join(problem, err))
 		return
 	}
 	_, r.Installing = cut.Kept.drop(), nil
 	r.Version, r.Reason = now, ReasonFailed
-	k.report("codex "+cut.To, "the update did not take, Codex stays on "+now, problem)
+	k.report(k.id+" "+cut.To, "the update did not take, "+k.name+" stays on "+now, problem)
 }
 
-// askLater reports that err says nothing about the new Codex yet, and has it
+// askLater reports that err says nothing about the new version yet, and has it
 // asked again in a few minutes; meanwhile the page says that it does not start.
 // After a few times the answer is no: a working one lies aside.
-func (k *Keeper) askLater(err error, r *record) bool {
+func (k *keeper) askLater(err error, r *record) bool {
 	cut := r.Installing
 	if !noVerdict(err) {
 		return false
@@ -681,7 +714,7 @@ func (k *Keeper) askLater(err error, r *record) bool {
 
 // unsure ends an install with the working copy back in its place, on a
 // computer that does not get to say whether it starts.
-func (k *Keeper) unsure(err error, r *record) {
+func (k *keeper) unsure(err error, r *record) {
 	cut := r.Installing
 	_, r.Installing = cut.Kept.drop(), nil
 	r.Copy, r.Version = cut.Copy, cut.From
@@ -690,8 +723,8 @@ func (k *Keeper) unsure(err error, r *record) {
 
 // mend ends an install that was begun and not ended: by a daemon that ended
 // under it, or by this one when nothing started after it. It reports whether
-// there is a Codex to go on with.
-func (k *Keeper) mend(ctx context.Context, path string, r *record) bool {
+// there is one to go on with.
+func (k *keeper) mend(ctx context.Context, path string, r *record) bool {
 	cut := r.Installing
 	k.beginInstall(cut.Copy, true)
 	defer k.endInstall()
@@ -715,7 +748,7 @@ func (k *Keeper) mend(ctx context.Context, path string, r *record) bool {
 		r.Copy, r.Version, r.Latest, r.Reason, r.Cause = cut.Copy, now, "", "", ""
 		return true
 	}
-	logger.Warn("the update of Codex was cut off, and it does not start", applog.Err(err), slog.String("to", cut.To))
+	logger.Warn("the update of "+k.name+" was cut off, and it does not start", applog.Err(err), slog.String("to", cut.To))
 	// The working copy first: it needs no network.
 	if backErr := cut.Kept.putBack(); backErr == nil {
 		why := cause(err)
@@ -726,11 +759,11 @@ func (k *Keeper) mend(ctx context.Context, path string, r *record) bool {
 		if err == nil {
 			_, r.Installing = cut.Kept.drop(), nil
 			r.Copy, r.Version, r.Latest, r.Reason, r.Cause = cut.Copy, now, "", "", ""
-			logger.Info("put the working Codex back", slog.String("version", now))
+			logger.Info("put the working "+k.name+" back", slog.String("version", now))
 			if cut.Unasked >= unaskedTries {
 				// It was not cut off, it never answered: not again at once.
 				r.Latest, r.Reason, r.Cause = cut.To, ReasonFailed, why
-				k.report("codex "+cut.To, "the new Codex never said that it starts, Codex stays on "+now, errors.New(why))
+				k.report(k.id+" "+cut.To, "the new "+k.name+" never said that it starts, it stays on "+now, errors.New(why))
 				return false
 			}
 			return true
@@ -745,12 +778,18 @@ func (k *Keeper) mend(ctx context.Context, path string, r *record) bool {
 		return false
 	}
 	r.Command = src.Command()
-	k.settle(ctx, src, k.put(ctx, src, cut.To), path, r)
+	dir, err := k.trialFolder()
+	if err != nil {
+		r.Latest, r.Reason, r.Cause, r.RetryAt = cut.To, ReasonBroken, cause(err), k.now().Add(soon)
+		return false
+	}
+	defer os.RemoveAll(dir)
+	k.settle(ctx, src, k.put(ctx, src, dir, cut.To), path, r)
 	return r.Installing == nil
 }
 
 // waitedRun is runs once an updater that outlived its daemon has ended.
-func (k *Keeper) waitedRun(ctx context.Context, path string, copy agentcopy.Copy) (string, error) {
+func (k *keeper) waitedRun(ctx context.Context, path string, copy agentcopy.Copy) (string, error) {
 	wait, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
 	if lock, err := takeInstallLock(wait, filepath.Join(k.opts.StateDir, "agent-install.lock")); err == nil {
@@ -766,8 +805,8 @@ func samePlace(a, b agentcopy.Copy) bool {
 
 // runs is the version of copy that a Session started now would get. Another
 // copy further down PATH is not it.
-func (k *Keeper) runs(ctx context.Context, path string, copy agentcopy.Copy) (string, error) {
-	now, err := k.resolve("codex")
+func (k *keeper) runs(ctx context.Context, path string, copy agentcopy.Copy) (string, error) {
+	now, err := k.resolve(k.command())
 	if err != nil {
 		return "", err
 	}
@@ -783,48 +822,50 @@ type trouble struct {
 	retryAt       time.Time
 }
 
-// tried puts src's newest release in a folder of its own and checks it there,
-// unless latest has passed before. It returns the version that passed.
-func (k *Keeper) tried(ctx context.Context, src source, latest, path string, r *record) (string, *trouble) {
+// tried puts src's newest release in dir and checks it there, beside old, the
+// program that runs now ("" when none does), unless latest has passed before.
+// It returns the version that passed.
+func (k *keeper) tried(ctx context.Context, src source, latest, old, dir, path string, r *record) (string, *trouble) {
 	if latest == r.Passed {
 		return latest, nil
 	}
-	dir, err := k.trialFolder()
-	if err != nil {
-		logger.Warn("no folder to try a new Codex in", applog.Err(err))
-		return "", &trouble{reason: ReasonFailed, cause: cause(err)}
-	}
-	defer os.RemoveAll(dir)
-	program, err := src.Stage(ctx, dir)
+	program, err := src.Stage(ctx, dir, latest)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", &trouble{}
 		}
 		// A broken download is not the release's fault.
-		logger.Warn("cannot get the new Codex to try it", applog.Err(err), slog.String("version", latest))
+		logger.Warn("cannot get the new "+k.name+" to try it", applog.Err(err), slog.String("version", latest))
 		t := &trouble{reason: ReasonFailed, cause: cause(err)}
 		if offline(err) {
 			t.retryAt = k.now().Add(soon)
 		}
 		return "", t
 	}
-	version, err := k.check(ctx, program, dir, joinPath(append([]string{filepath.Dir(program)}, filepath.SplitList(path)...)...))
+	passed, err := k.check(ctx, trial{Program: program, Old: old, Dir: dir, PATH: joinPath(append([]string{filepath.Dir(program)}, filepath.SplitList(path)...)...)})
 	switch {
 	case err == nil:
-		r.Passed = version
-		return version, nil
+		r.Passed, r.Closed = passed.Version, ""
+		if passed.Resumes {
+			r.Resumed = passed.Version
+		}
+		if passed.Closed {
+			r.Closed = passed.Version
+			logger.Info("the new "+k.name+" is put in once none of it is open", slog.String("version", passed.Version))
+		}
+		return passed.Version, nil
 	case ctx.Err() != nil:
 		return "", &trouble{}
 	case errors.Is(err, errCheckLate):
-		logger.Warn("the new Codex was not checked, it is tried again tomorrow", applog.Err(err), slog.String("version", latest))
+		logger.Warn("the new "+k.name+" was not checked, it is tried again tomorrow", applog.Err(err), slog.String("version", latest))
 		return "", &trouble{reason: ReasonFailed, cause: "Trying it out did not finish"}
 	}
 	r.Skipped = latest
-	k.report("codex "+latest, "a new version does not work with Mewla and is skipped, Codex stays on "+r.Version, err)
+	k.report(k.id+" "+latest, "a new version does not work with Mewla and is skipped, "+k.name+" stays on "+r.Version, err)
 	return "", &trouble{reason: ReasonSkipped}
 }
 
-func (k *Keeper) trialFolder() (string, error) {
+func (k *keeper) trialFolder() (string, error) {
 	if k.trials == "" {
 		return os.MkdirTemp("", "mewla-agent-")
 	}
@@ -835,7 +876,7 @@ func (k *Keeper) trialFolder() (string, error) {
 }
 
 // passService looks after Codex's background service, which has its own copy.
-func (k *Keeper) passService(ctx context.Context, copy agentcopy.Copy, path string, r *record) {
+func (k *keeper) passService(ctx context.Context, copy agentcopy.Copy, path string, r *record) {
 	service := k.service()
 	version := service.Version()
 	if version == "" {
@@ -873,7 +914,14 @@ func (k *Keeper) passService(ctx context.Context, copy agentcopy.Copy, path stri
 		r.ServiceWaiting = true
 		return
 	}
-	if _, trouble := k.tried(ctx, k.serviceSource, latest, path, r); trouble != nil {
+	dir, err := k.trialFolder()
+	if err != nil {
+		logger.Warn("no folder to try a new "+k.name+" in", applog.Err(err))
+		r.ServiceLatest, r.ServiceReason, r.ServiceCause = latest, ReasonFailed, cause(err)
+		return
+	}
+	defer os.RemoveAll(dir)
+	if _, trouble := k.tried(ctx, k.serviceSource, latest, copy.Program, dir, path, r); trouble != nil {
 		r.ServiceLatest, r.ServiceReason, r.ServiceCause = latest, trouble.reason, trouble.cause
 		if r.RetryAt.IsZero() {
 			r.RetryAt = trouble.retryAt
@@ -899,7 +947,7 @@ func (k *Keeper) passService(ctx context.Context, copy agentcopy.Copy, path stri
 }
 
 // report tells Brain's Watch.
-func (k *Keeper) report(subject, what string, err error) {
+func (k *keeper) report(subject, what string, err error) {
 	detail := what
 	if err != nil {
 		detail += ": " + err.Error()

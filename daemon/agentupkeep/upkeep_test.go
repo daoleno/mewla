@@ -60,11 +60,11 @@ func (c *computer) Latest(context.Context) (string, error) {
 	}
 	return c.latest, nil
 }
-func (c *computer) Stage(_ context.Context, dir string) (string, error) {
+func (c *computer) Stage(_ context.Context, dir, _ string) (string, error) {
 	c.staged = append(c.staged, c.latest)
 	return filepath.Join(dir, "codex"), nil
 }
-func (c *computer) Install(_ context.Context, version string) error {
+func (c *computer) Install(_ context.Context, _, version string) error {
 	c.installs = append(c.installs, version)
 	switch {
 	case c.stuck:
@@ -90,12 +90,12 @@ func (s fakeService) Update(context.Context, string, []string) error {
 	return nil
 }
 
-func (c *computer) keeper(state string) *Keeper {
+func (c *computer) keeper(state string) *keeper {
 	if c.kept == "" {
 		c.kept = c.t.TempDir()
 		c.put(c.installed)
 	}
-	k := New(Options{StateDir: state, AtWork: func(string) bool { return c.atWork }})
+	k := New(Options{StateDir: state, AtWork: func(string) bool { return c.atWork }}).agent("codex")
 	k.resolve = func(string) (agentcopy.Copy, error) { return agentcopy.Copy{Program: "/x/codex"}, nil }
 	k.version = func(context.Context, string, []string) (string, error) {
 		if c.installed != "" { // a test may set it by hand
@@ -109,11 +109,11 @@ func (c *computer) keeper(state string) *Keeper {
 		return c.installed, nil
 	}
 	k.source = func(agentcopy.Copy, string) (source, *left) { return c, nil }
-	k.serviceSource = c
+	k.serviceSource, k.newest = c, c.Latest
 	k.service = func() backgroundService { return fakeService{c} }
-	k.check = func(context.Context, string, string, string) (string, error) { return c.latest, c.broken[c.latest] }
+	k.check = func(context.Context, trial) (verdict, error) { return verdict{Version: c.latest}, c.broken[c.latest] }
 	k.path = func() string { return "/usr/bin" }
-	k.execAtWork = func(agentcopy.Copy) bool { return false }
+	k.outside = func(agentcopy.Copy, bool, string) hold { return free }
 	k.trials = filepath.Join(state, "trials")
 	return k
 }
@@ -133,7 +133,7 @@ func TestANewCodexIsTriedOnceThenInstalled(t *testing.T) {
 		t.Fatalf("command %s, service %s", c.installed, c.service)
 	}
 	same(t, "tried", c.staged, []string{"0.180.0"})
-	if got := k.Codex(); got != (Status{ID: "codex", Version: "0.180.0"}) {
+	if got := k.status(); got != (Status{ID: "codex", Version: "0.180.0"}) {
 		t.Fatalf("the page shows %+v, want the version alone", got)
 	}
 	k.Pass(context.Background())
@@ -155,7 +155,7 @@ func TestAVersionThatDoesNotWorkIsSkippedAndTheNextTried(t *testing.T) {
 	k := c.keeper(state)
 	k.Pass(context.Background())
 	same(t, "tried", c.staged, []string{"0.178.0"})
-	if got := k.Codex(); got.Reason != ReasonSkipped || got.Latest != "0.178.0" || got.Version != "0.177.4" {
+	if got := k.status(); got.Reason != ReasonSkipped || got.Latest != "0.178.0" || got.Version != "0.177.4" {
 		t.Fatalf("the page shows %+v", got)
 	}
 	// Try again gives it another try.
@@ -174,7 +174,7 @@ func TestACheckThatDidNotFinishCondemnsNothing(t *testing.T) {
 	k := c.keeper(t.TempDir())
 	k.Pass(context.Background())
 	same(t, "installed", c.installs, nil)
-	if got := k.Codex(); got.Reason != ReasonFailed || got.Cause == "" {
+	if got := k.status(); got.Reason != ReasonFailed || got.Cause == "" {
 		t.Fatalf("the page shows %+v", got)
 	}
 	c.broken = nil
@@ -226,7 +226,7 @@ func TestABrokenInstallGoesBack(t *testing.T) {
 	k.Pass(context.Background())
 	same(t, "installed", c.installs, []string{"0.180.0"}) // back without the updater
 	want := Status{Cause: "it does not start", ID: "codex", Version: "0.177.4", Latest: "0.180.0", Reason: ReasonFailed, Command: c.Command()}
-	if got := k.Codex(); got != want {
+	if got := k.status(); got != want {
 		t.Fatalf("the page shows %+v, want %+v", got, want)
 	}
 }
@@ -236,12 +236,12 @@ func TestWhatIsLeftAloneIsSaidOnlyWhenItIsBehind(t *testing.T) {
 	k := c.keeper(t.TempDir())
 	k.source = func(agentcopy.Copy, string) (source, *left) { return nil, &left{Code: ReasonInApp, App: "ChatGPT"} }
 	k.Pass(context.Background())
-	if got := k.Codex(); got != (Status{ID: "codex", Version: "0.177.4"}) {
+	if got := k.status(); got != (Status{ID: "codex", Version: "0.177.4"}) {
 		t.Fatalf("current, yet the page shows %+v", got)
 	}
 	c.latest = "0.180.0"
 	k.Pass(context.Background())
-	if got := k.Codex(); got != (Status{ID: "codex", Version: "0.177.4", Latest: "0.180.0", Reason: ReasonInApp, App: "ChatGPT"}) {
+	if got := k.status(); got != (Status{ID: "codex", Version: "0.177.4", Latest: "0.180.0", Reason: ReasonInApp, App: "ChatGPT"}) {
 		t.Fatalf("behind: %+v", got)
 	}
 	same(t, "installed", c.installs, nil)
@@ -249,7 +249,7 @@ func TestWhatIsLeftAloneIsSaidOnlyWhenItIsBehind(t *testing.T) {
 	// The command is current, its service was put on one release.
 	c.installed = "0.180.0"
 	k.Pass(context.Background())
-	if got := k.Codex(); got.Reason != ReasonPinned || !got.Service || got.Version != "0.180.0" {
+	if got := k.status(); got.Reason != ReasonPinned || !got.Service || got.Version != "0.180.0" {
 		t.Fatalf("the service is behind: %+v", got)
 	}
 }

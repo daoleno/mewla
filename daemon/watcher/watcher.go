@@ -84,7 +84,9 @@ var grokPromptReadyRe = lazyre.New(`(?m)[│┃]\s*❯|^\s*❯`)
 var piVersionRe = lazyre.New(`(?im)\bpi\s+v\d+\.\d+\.\d+\b`)
 var piEditorBorderRe = lazyre.New(`(?m)^─{16,}$`)
 var piChromeRe = lazyre.New(`(?im)(escape interrupt|/ commands|! bash)`)
-var piFooterRe = lazyre.New(`(?im)^\s*\d+(?:\.\d+)?%/\S+\s+\([^\n)]*\)[^\n]*[·•]\s*\S+\s*$`)
+
+// Once pi has done a turn, what it used comes first ("↑2 ↓2 0.0%/128k (auto)").
+var piFooterRe = lazyre.New(`(?im)^\s*(?:[^\s─]\S*[^\S\n]+)*\d+(?:\.\d+)?%/\S+\s+\([^\n)]*\)[^\n]*[·•]\s*\S+\s*$`)
 var piProjectTrustTitleRe = lazyre.New(`(?im)^\s*Trust project folder\?\s*$`)
 var piBlockedOverlayRe = lazyre.New(`(?im)(select a model|choose a model|model picker|sign[ -]?in|log[ -]?in|authentication required|api key|oauth|permission required|press enter to confirm|working\.\.\.|thinking\.\.\.)`)
 

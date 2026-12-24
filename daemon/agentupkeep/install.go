@@ -28,15 +28,16 @@ const (
 	installPoll    = 250 * time.Millisecond
 )
 
-// source is one way Codex is installed: what its newest version is, how to
+// source is one way an agent is installed: what its newest version is, how to
 // put that in a folder of its own to try, and how to install it for real.
 type source interface {
 	// Latest is the newest release this way offers.
 	Latest(ctx context.Context) (string, error)
-	// Stage puts the newest release in dir and returns its program.
-	Stage(ctx context.Context, dir string) (string, error)
-	// Install makes version the installed one.
-	Install(ctx context.Context, version string) error
+	// Stage puts version, the newest release, in dir and returns its program.
+	Stage(ctx context.Context, dir, version string) (string, error)
+	// Install makes version the installed one. dir is the folder Stage was
+	// given, or an empty one when version passed the check before.
+	Install(ctx context.Context, dir, version string) error
 	// Keeps is what Install replaces, and a folder on the same disk to set
 	// it aside in.
 	Keeps() (dir string, paths []string)
@@ -90,8 +91,26 @@ func codexInstall(c agentcopy.Copy, path string) (source, *left) {
 			return nil, &left{Code: ReasonNotWritable}
 		}
 		return &codexInstaller{launcher: c.Launcher, home: filepath.Dir(filepath.Dir(c.Root)), bin: filepath.Dir(c.Launcher), path: path}, nil
+	case agentcopy.Homebrew:
+		if c.Formula || !strings.HasPrefix(c.Package, "codex") {
+			return otherInstall(c, path, codexPackage)
+		}
+		src := &brewCask{root: c.Root, cask: c.Package, path: path, launcher: c.Launcher}
+		if !writable(filepath.Join(c.Root, "Caskroom", c.Package)) {
+			return nil, &left{Code: ReasonNotWritable} // another user's Homebrew; it refuses sudo
+		}
+		return src, nil
+	default:
+		return otherInstall(c, path, codexPackage)
+	}
+}
+
+// otherInstall is a copy that the agent's own installer did not put there. pkg
+// is the agent's npm package.
+func otherInstall(c agentcopy.Copy, path, pkg string) (source, *left) {
+	switch c.Manager {
 	case agentcopy.NPM, agentcopy.Bun, agentcopy.PNPM:
-		if c.Package != codexPackage {
+		if c.Package != pkg {
 			return nil, &left{Code: ReasonOtherTool}
 		}
 		src := &nodePackage{manager: c.Manager, root: c.Root, name: c.Package, path: path, launcher: c.Launcher}
@@ -104,18 +123,12 @@ func codexInstall(c agentcopy.Copy, path string) (source, *left) {
 		}
 		return src, nil
 	case agentcopy.Homebrew:
+		// `brew upgrade` of a formula moves what it stands on too (pi's Node),
+		// so that is the person's to run.
 		if c.Formula {
-			// From a tap or of old; Homebrew itself has only the cask now.
 			return nil, &left{Code: ReasonOtherTool, Command: "brew upgrade " + c.Package}
 		}
-		if !strings.HasPrefix(c.Package, "codex") {
-			return nil, &left{Code: ReasonOtherTool}
-		}
-		src := &brewCask{root: c.Root, cask: c.Package, path: path, launcher: c.Launcher}
-		if !writable(filepath.Join(c.Root, "Caskroom", c.Package)) {
-			return nil, &left{Code: ReasonNotWritable} // another user's Homebrew; it refuses sudo
-		}
-		return src, nil
+		return nil, &left{Code: ReasonOtherTool, Command: "brew upgrade --cask " + c.Package}
 	case agentcopy.App:
 		return nil, &left{Code: ReasonInApp, App: c.AppName}
 	default:
@@ -202,7 +215,7 @@ func (s *codexInstaller) run(ctx context.Context, env []string) error {
 	return err
 }
 
-func (s *codexInstaller) Stage(ctx context.Context, dir string) (string, error) {
+func (s *codexInstaller) Stage(ctx context.Context, dir, _ string) (string, error) {
 	home, bin := filepath.Join(dir, "install"), filepath.Join(dir, "bin")
 	if err := errors.Join(os.MkdirAll(home, 0o700), os.MkdirAll(bin, 0o700)); err != nil {
 		return "", err
@@ -217,7 +230,7 @@ func (s *codexInstaller) Stage(ctx context.Context, dir string) (string, error) 
 
 // Install runs the installer as `codex update` does. It takes the newest
 // release, not one by name: naming one would pin it.
-func (s *codexInstaller) Install(ctx context.Context, _ string) error {
+func (s *codexInstaller) Install(ctx context.Context, _, _ string) error {
 	env := without(personEnv(s.path, s.bin), "CODEX_HOME", "CODEX_INSTALL_DIR", "CODEX_RELEASE")
 	return s.run(ctx, append(env, "CODEX_HOME="+s.home, "CODEX_INSTALL_DIR="+s.bin))
 }
@@ -264,6 +277,10 @@ func (s *nodePackage) Keeps() (string, []string) {
 		for _, name := range []string{"package.json", "bun.lock", "bun.lockb"} {
 			paths = append(paths, filepath.Join(global, name))
 		}
+		if s.name == piPackage {
+			// What it stands on lies loose beside it, and changes with it.
+			return s.root, append(paths, filepath.Join(global, "node_modules"))
+		}
 		// Its program is a package of its own beside it (codex-linux-x64).
 		beside, _ := filepath.Glob(filepath.Join(s.packages(), filepath.Base(s.name)+"*"))
 		return s.root, append(paths, beside...)
@@ -278,8 +295,8 @@ func (s *nodePackage) Tidy() {
 	if s.manager != agentcopy.NPM {
 		return
 	}
-	for _, folder := range []string{s.packages(), filepath.Dir(s.launcher)} {
-		left, _ := filepath.Glob(filepath.Join(folder, "."+filepath.Base(s.name)+"-????????"))
+	for _, item := range []string{filepath.Join(s.packages(), filepath.Base(s.name)), s.launcher} {
+		left, _ := filepath.Glob(filepath.Join(filepath.Dir(item), "."+filepath.Base(item)+"-????????"))
 		for _, path := range left {
 			_ = os.RemoveAll(path)
 		}
@@ -312,6 +329,20 @@ func (s *nodePackage) run(ctx context.Context, timeout time.Duration, args ...st
 	return tool(ctx, timeout, s.env(), program, args...)
 }
 
+// flags are the options the agent's own updater gives this package manager:
+// pi runs no install scripts, OpenCode's puts its program in place.
+func (s *nodePackage) flags() []string {
+	switch {
+	case s.name == piPackage:
+		return []string{"--ignore-scripts"}
+	case s.name == opencodePackage && s.manager == agentcopy.PNPM:
+		return []string{"--allow-build=" + s.name}
+	case s.name == opencodePackage && s.manager == agentcopy.Bun:
+		return []string{"--trust"}
+	}
+	return nil
+}
+
 func (s *nodePackage) Command() string {
 	switch s.manager {
 	case agentcopy.Bun:
@@ -342,7 +373,7 @@ func (s *nodePackage) Latest(ctx context.Context) (string, error) {
 	return "", err
 }
 
-func (s *nodePackage) Stage(ctx context.Context, dir string) (string, error) {
+func (s *nodePackage) Stage(ctx context.Context, dir, _ string) (string, error) {
 	folder := filepath.Join(dir, "package")
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return "", err
@@ -360,15 +391,15 @@ func (s *nodePackage) Stage(ctx context.Context, dir string) (string, error) {
 	default:
 		args = []string{"install", "--prefix", folder, "--no-audit", "--no-fund", spec}
 	}
-	_, runErr := s.run(ctx, installTimeout, args...)
-	program := filepath.Join(folder, "node_modules", ".bin", "codex")
+	_, runErr := s.run(ctx, installTimeout, append(args, s.flags()...)...)
+	program := filepath.Join(folder, "node_modules", ".bin", filepath.Base(s.launcher))
 	if _, err := os.Stat(program); err != nil {
 		return "", errors.Join(runErr, err)
 	}
 	return program, nil
 }
 
-func (s *nodePackage) Install(ctx context.Context, version string) error {
+func (s *nodePackage) Install(ctx context.Context, _, version string) error {
 	spec := s.name + "@" + version
 	var args []string
 	switch s.manager {
@@ -379,7 +410,7 @@ func (s *nodePackage) Install(ctx context.Context, version string) error {
 	default:
 		args = []string{"install", "-g", "--prefix", s.root, "--no-audit", "--no-fund", spec}
 	}
-	_, err := s.run(ctx, installTimeout, args...)
+	_, err := s.run(ctx, installTimeout, append(args, s.flags()...)...)
 	return err
 }
 
@@ -416,7 +447,7 @@ func (s *brewCask) Latest(ctx context.Context) (string, error) {
 
 // Stage downloads what the upgrade will install and unpacks it; the upgrade
 // then takes it from Homebrew's cache.
-func (s *brewCask) Stage(ctx context.Context, dir string) (string, error) {
+func (s *brewCask) Stage(ctx context.Context, dir, _ string) (string, error) {
 	if _, err := s.run(ctx, installTimeout, "fetch", "--cask", s.cask); err != nil {
 		return "", err
 	}
@@ -436,7 +467,7 @@ func (s *brewCask) Stage(ctx context.Context, dir string) (string, error) {
 	return program, err
 }
 
-func (s *brewCask) Install(ctx context.Context, _ string) error {
+func (s *brewCask) Install(ctx context.Context, _, _ string) error {
 	_, err := s.run(ctx, installTimeout, "upgrade", "--cask", s.cask)
 	return err
 }

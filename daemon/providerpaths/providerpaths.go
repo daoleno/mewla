@@ -35,6 +35,14 @@ func CodexHome(home string) string {
 // CodexStateDB is Codex's thread database under that home.
 func CodexStateDB(home string) string { return filepath.Join(CodexHome(home), "state_5.sqlite") }
 
+// GrokHome is Grok's home: GROK_HOME, else ~/.grok.
+func GrokHome(home string) string {
+	if dir := strings.TrimSpace(os.Getenv("GROK_HOME")); dir != "" {
+		return dir
+	}
+	return filepath.Join(home, ".grok")
+}
+
 // PiAgentDir is Pi's agent root: PI_CODING_AGENT_DIR (a leading ~ expands to
 // home), else ~/.pi/agent. Sessions live in its "sessions" directory.
 func PiAgentDir(home string) string {

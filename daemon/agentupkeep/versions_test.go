@@ -24,7 +24,6 @@ func TestInstalledAgentsSayTheVersionThatRuns(t *testing.T) {
 	say("claude", "2.1.351")
 	say("codex", "0.180.0")
 	k := New(Options{StateDir: t.TempDir()})
-	k.path = func() string { return "/usr/bin:/bin" }
 	k.resolve = func(name string) (agentcopy.Copy, error) {
 		program := filepath.Join(dir, name)
 		if _, err := os.Stat(program); err != nil {
@@ -32,8 +31,11 @@ func TestInstalledAgentsSayTheVersionThatRuns(t *testing.T) {
 		}
 		return agentcopy.Copy{Launcher: program, Program: program, Real: program}, nil
 	}
+	for _, agent := range k.agents {
+		agent.resolve = k.resolve
+	}
 	// Behind at the last pass, updated by hand since: the reason is over.
-	k.codex = record{Version: "0.177.4", Latest: "0.180.0", Reason: ReasonNotWritable}
+	k.agent("codex").rec = record{Version: "0.177.4", Latest: "0.180.0", Reason: ReasonNotWritable}
 	want := []Status{{ID: "claude", Version: "2.1.351"}, {ID: "codex", Version: "0.180.0"}}
 	if got := k.Agents(context.Background()); !slices.Equal(got, want) {
 		t.Fatalf("agents %+v", got)
