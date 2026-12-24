@@ -1,5 +1,5 @@
 import { cleanup, effect, lifecycle, signal, Text, untracked, View } from "nsh";
-import { agentKindOf, behindNote, getAgentVersions, retryAgentUpdates, type AgentVersion } from "../../core/computer/agentUpdates";
+import { agentKindOf, behindNote, getAgentVersions, retryAgentUpdates, waitNote, type AgentVersion } from "../../core/computer/agentUpdates";
 import { brainProviderLabel } from "../../core/brainMenu";
 import { bounded } from "../../core/motion/wait";
 import type { StoredServer } from "../../core/servers";
@@ -54,7 +54,7 @@ export function AgentVersions(props: { server: StoredServer; up: boolean }) {
     const id = () => `computer-agent-${p.agent.id}`;
     return (
       <Row testID={id()} leading={<AgentIcon kind={agentKindOf(p.agent.id)} size={22} slot={32} bare />} title={brainProviderLabel(agentKindOf(p.agent.id))} value={p.agent.version || undefined}
-        subtitle={!note() && asked() && p.agent.waiting ? "Updates once its turn ends" : undefined}
+        subtitle={(!note() && asked() && waitNote(p.agent)) || undefined}
         below={<If when={note()}>{(n) => <View class="mt-1 gap-2">
           <View class="flex-row items-center gap-1.5">
             <Icon name="alert-circle" size={16} tone="soft" />

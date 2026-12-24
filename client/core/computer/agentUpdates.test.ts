@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { agentKindOf, behindNote } from "./agentUpdates";
+import { agentKindOf, behindNote, waitNote } from "./agentUpdates";
 
 describe("an agent that stays behind", () => {
   test("one that is current, or on its way, says nothing", () => {
@@ -19,6 +19,13 @@ describe("an agent that stays behind", () => {
     expect(behindNote({ ...codex, service: true, reason: "turned_off" })).toEqual({ text: "Its background service has updates turned off · 0.180.0 is out", action: "copy" });
     // A reason this app does not know still says what is so.
     expect(behindNote({ ...codex, command: undefined, reason: "new_one" })).toEqual({ text: "0.180.0 is out · Update it the way it was installed", action: undefined });
+  });
+
+  test("one that waits says what for", () => {
+    const pi = { id: "pi", version: "1.8.0" };
+    expect(waitNote(pi)).toBeNull();
+    expect(waitNote({ ...pi, waiting: true })).toBe("Updates once its turn ends");
+    expect(waitNote({ ...pi, waiting: true, open: true })).toBe("Updates once it is closed");
   });
 
   test("Antigravity's command is agy", () => {

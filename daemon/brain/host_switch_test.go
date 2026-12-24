@@ -210,3 +210,26 @@ func TestRelaunchLeavesAHostThatTookOver(t *testing.T) {
 		t.Fatalf("killed %v", fw.killed)
 	}
 }
+
+// A Host is started again for its agent's update only in the Session that was
+// asked for, and only with a conversation to go on in.
+func TestRestartHostKeepsTheConversation(t *testing.T) {
+	service, fw, store, hostID := switchFixture(t)
+	if service.HostResumable(hostID, "codex") {
+		t.Fatal("resumable without a conversation")
+	}
+	if err := store.SetHostProviderTranscript("0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if !service.HostResumable(hostID, "codex") || service.HostResumable("another", "codex") {
+		t.Fatal("the conversation of this Host is not known")
+	}
+	service.RestartHost("another", "test")
+	if len(fw.killed) != 0 {
+		t.Fatalf("killed %v", fw.killed)
+	}
+	service.RestartHost(hostID, "test")
+	if len(fw.killed) != 1 || fw.killed[0] != hostID {
+		t.Fatalf("killed %v", fw.killed)
+	}
+}

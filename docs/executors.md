@@ -28,25 +28,42 @@ start** quotes it and **Open terminal** lets you answer there.
 
 ### Kept up to date
 
-On macOS and Linux, Mewla keeps Codex up to date by itself, and with it the
-background service Codex runs, so a new model does not wait for you to update.
-It looks once a day, and when a Session asks for a model the installed Codex
-does not list. A new version is first tried in a folder of its own, the way
-Mewla uses it. Only one that works is installed, the way yours was: with
-Codex's installer, npm, pnpm, bun or Homebrew. It never uses `sudo`, never adds
-a second copy, and waits while a Codex Session or a `codex exec` works; a Codex
-at work in a terminal of your own is not seen. Sessions already open keep the
-version they started with, and one you start during an install waits for it.
-The version that worked is kept until the new one has started, and comes back
-if it does not.
+On macOS and Linux, Mewla keeps Codex, Grok, OpenCode and pi up to date by
+itself, and with them the background services Codex and OpenCode run, so a new
+model does not wait for you to update. It looks once a day, and when a Session
+asks for a model the installed Codex does not list. A new version is first tried
+in a folder of its own, the way Mewla uses it: one turn from the start, and one
+in a conversation of the version you have. Only one that works is installed, the
+way yours was: with the agent's own installer, npm, pnpm or bun, or for the Codex
+app Homebrew. It never uses `sudo` and never adds a second copy. The version that
+worked is kept until the new one has started, and comes back if it does not.
+
+It waits while a Session of that agent works, and also while one you started
+yourself does, as far as that can be seen:
+
+| Agent | Waits for |
+| --- | --- |
+| Codex | A Session's turn, `codex exec`, a turn in its background service. A Codex at work in a terminal of your own is not seen |
+| Grok | A Session's turn, `grok -p`. An open Grok keeps the version it started with |
+| OpenCode | Any turn on this computer: its background service says so. Then the service moves to the new version, and open screens go on |
+| pi | From npm, pnpm or bun: until no pi is open, because an open one stops working when its files are replaced. From its own installer: nothing |
+
+Sessions already open keep the version they started with, and one you start
+during an install waits for it. Only Brain's own Session, which stays open for
+weeks, is started again on the new version, also when Claude Code has updated
+itself: in the same conversation, after an hour without a turn, or after a day
+between two turns, and only when that version goes on with a conversation of the
+one before.
 
 A computer's page shows the version of each agent on it. One that could not be
 updated says why there, with what to do.
 
-Mewla leaves alone a Codex that belongs to another app or tool, one you put on
-a release by name or back on an older one, and one whose own updates you turned
-off (`check_for_update_on_startup = false` in Codex's config). Windows shows
-versions only for now.
+Mewla leaves alone an agent that belongs to another app or tool, one from a
+Homebrew formula, one you put on a release by name or back on an older one, and
+one whose own updates you or your organization turned off:
+`check_for_update_on_startup = false` in Codex's config, `auto_update = false`
+in Grok's, `"update": "disable"` in OpenCode's, or a `selfUpdateCommand` in pi's.
+OpenCode 1 is not moved to 2. Windows shows versions only for now.
 `MEWLA_NO_AUTOUPDATE=1` turns this off along with
 [Mewla's own updates](install-daemon.md#automatic-updates).
 
