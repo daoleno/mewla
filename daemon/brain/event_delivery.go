@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/work"
 )
 
@@ -37,6 +38,11 @@ func marshalDirectWorkEventInput(action WorkReviewAction, item Work) (string, er
 		// handles each kind of entry (12-16: it never arrived).
 		nextAction = noOwnerNext
 	}
+	summary := compactWorkResultText(action.Summary)
+	// A report's line is cut at 160 bytes; the report's row keeps all of it.
+	if action.Kind == "session.needs_input" && classifier.ProgressSummaryCut(strings.TrimSpace(action.Summary)) {
+		summary += " (cut; read the whole question in `mewla brain work get -id " + action.WorkID + " --json` before answering)"
+	}
 	input := work.DirectWorkEventInput{
 		ResourcePressure:   resourcePressure,
 		NoOwner:            noOwner,
@@ -50,7 +56,7 @@ func marshalDirectWorkEventInput(action WorkReviewAction, item Work) (string, er
 		WorkTitle:          compactDirectWorkEventField(item.Title, directWorkEventTitleRuneLimit),
 		Kind:               compactDirectWorkEventField(action.Kind, directWorkEventKindRuneLimit),
 		Source:             compactDirectWorkEventField(action.SourceName, directWorkEventSourceRuneLimit),
-		Summary:            compactWorkResultText(action.Summary),
+		Summary:            summary,
 		NextAction:         compactDirectWorkEventField(nextAction, nextLimit),
 		ContextRef:         compactDirectWorkEventField(item.ContextRef, directWorkEventReferenceRuneLimit),
 		PayloadRef:         compactDirectWorkEventField(action.PayloadRef, directWorkEventReferenceRuneLimit),

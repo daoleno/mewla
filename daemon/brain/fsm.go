@@ -1,12 +1,14 @@
 package brain
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
@@ -108,6 +110,8 @@ func (s *Store) ReleaseSessionAttempt(sessionID, reason string) (bool, error) {
 // fsmSyncWorkLocked refreshes the derived BrainWork row from canonical engine
 // state. Caller holds s.mu. Lifecycle fields are never written anywhere else:
 // every mutation path reaches this projector through an engine command first.
+// It issues one of its own, the review of a question Brain is still owed
+// (fsmRaiseOwedAsk).
 func (s *Store) fsmSyncWorkLocked(database *presentationDatabase, workID string, now time.Time) error {
 	st, err := s.fsmState(workID)
 	if err != nil {
@@ -115,6 +119,11 @@ func (s *Store) fsmSyncWorkLocked(database *presentationDatabase, workID string,
 	}
 	if st == nil {
 		return nil
+	}
+	if raised, err := s.fsmRaiseOwedAsk(database, st); err != nil {
+		logger.Warn("a Worker's question is not raised", applog.Work(workID), applog.Err(err))
+	} else {
+		st = raised
 	}
 	index := database.workIndexOf(workID)
 	if index < 0 {
@@ -191,7 +200,10 @@ func (s *Store) fsmSyncWorkLocked(database *presentationDatabase, workID string,
 		}
 		// Projection may predate the terminal report or survive a torn write.
 		// Refresh content without changing event identity, ordering or delivery.
-		if st.Review.Reason == "turn_done" || st.Review.Reason == "turn_failed" {
+		// A Worker's own ask is refreshed only until Brain claims it: what was
+		// claimed is matched by digest when it arrives (event_delivery.go).
+		_, asking := reportedAsk(*database, workID, st)
+		if st.Review.Reason == "turn_done" || st.Review.Reason == "turn_failed" || asking && st.Review.Handler == nil {
 			projected := canonicalReviewEvent(*database, workID, st)
 			database.BrainWorkEvents[canonicalIndex].Summary = projected.Summary
 			database.BrainWorkEvents[canonicalIndex].PayloadRef = projected.PayloadRef
@@ -324,6 +336,12 @@ func canonicalReviewEvent(database presentationDatabase, workID string, st *life
 		}
 		return projected
 	}
+	if turn, found := reportedAsk(database, workID, st); found {
+		projected.Summary = firstNonEmpty(turn.Summary, projected.Summary)
+		projected.PayloadRef = "session:" + turn.SessionID
+		projected.SourceName = turn.SessionID
+		return projected
+	}
 	lossReview := st.Review.Reason == "turn_lost" || st.Review.Reason == "lease_expired"
 	ownEvidence := false
 	for index := len(database.BrainWorkEvents) - 1; index >= 0; index-- {
@@ -355,6 +373,117 @@ func canonicalReviewEvent(database presentationDatabase, workID string, st *life
 		projected.Summary = "The Worker did not check in before its lease ran out and showed no sign of work, so the turn was released as lost. It may still be waiting on a background task: look at the Session before replanning."
 	}
 	return projected
+}
+
+// reportedAsk is the turn whose own report this review is about: the one that
+// report blocked, or the live Attempt's when a later report of it asks
+// something newer. The review is named by the report, not by the turn, so its
+// words are read here (12-24, Work c4a1489e: every such review reached Brain
+// as the bare word "session.needs_input").
+func reportedAsk(database presentationDatabase, workID string, st *lifecycle.State) (TurnRecord, bool) {
+	report, ok := strings.CutPrefix(st.Review.Ref, reportRefPrefix)
+	if !ok {
+		return TurnRecord{}, false
+	}
+	if owed, ok := strings.CutPrefix(st.Review.Ref, owedRefPrefix); ok {
+		turnID, _, _ := strings.Cut(owed, "\x00")
+		for _, turn := range database.BrainTurns {
+			if turn.WorkID == workID && turn.TurnID == turnID && !isHostHandlingTurn(turn) {
+				turn.Summary = turn.Asked
+				return turn, true
+			}
+		}
+		return TurnRecord{}, false
+	}
+	var live TurnRecord
+	found := false
+	for _, turn := range database.BrainTurns {
+		if turn.WorkID != workID || turn.Status != watcher.TurnBlocked || turn.BlockedBy == "" || isHostHandlingTurn(turn) {
+			continue
+		}
+		if turn.BlockedBy == report {
+			return turn, true
+		}
+		if st.Attempt != nil && turn.TurnID == string(st.Attempt.TurnToken) {
+			live, found = turn, true
+		}
+	}
+	return live, found
+}
+
+// reportRefPrefix starts the id of a Worker's progress report.
+const reportRefPrefix = "control\x00"
+
+// owedRefPrefix names the review of a question raised after the handling it was
+// asked under: it carries the turn that asked, which may have gone on working
+// or no longer be the Worker's.
+const owedRefPrefix = reportRefPrefix + "owed\x00"
+
+// ReportCopy says the row is the delivery copy of a Worker's report that asked
+// something. The report has its own row, so a reader of the rows shows or
+// forwards that one.
+func (e WorkEvent) ReportCopy() bool {
+	return strings.HasPrefix(e.DedupeKey, "lifecycle:"+reportRefPrefix)
+}
+
+// fsmRaiseOwedAsk opens a review for a Worker's question that no review has
+// carried to Brain: the one its turn is blocked on, or else the newest it
+// raised itself. None opens while Brain holds an earlier one, and by the time
+// Brain is done the Worker may have gone on working, or been sent Brain's
+// answer. So it is raised as a Work with no handling under way is projected,
+// whatever ended the handling (12-24, #181 review).
+func (s *Store) fsmRaiseOwedAsk(database *presentationDatabase, st *lifecycle.State) (*lifecycle.State, error) {
+	handling := st.Review != nil && (st.Review.Handler == nil || st.Review.Handler.EndedAt == nil)
+	// A prompt on its way to the Worker would close what is opened now when it
+	// lands.
+	if handling || st.TerminalAt != nil || followUpInFlight(st) {
+		return st, nil
+	}
+	workID := string(st.ID)
+	var owed TurnRecord
+	blocked := false
+	for index := range database.BrainTurns {
+		// By reference: this runs on every projection, over every turn kept.
+		turn := &database.BrainTurns[index]
+		if turn.WorkID != workID || turn.HostHandling {
+			continue
+		}
+		if st.Attempt != nil && turn.TurnID == string(st.Attempt.TurnToken) && turn.Status == watcher.TurnBlocked && turn.BlockedBy != "" {
+			owed, blocked = *turn, true
+			break
+		}
+		// A turn that is over has its result to say what it asked, which
+		// replaces the review of its first question too.
+		if turn.Asked != "" && !watcher.TurnTerminal(turn.Status) && turn.AskedAt.After(owed.AskedAt) {
+			owed = *turn
+		}
+	}
+	words, report := owed.Asked, owed.AskedBy
+	if blocked {
+		words, report = owed.Summary, owed.BlockedBy
+	}
+	// A report a review was opened for has been carried, whatever row holds it.
+	const opened = "fsmreview:session.needs_input:"
+	if words == "" || s.fsm.Saw(st.ID, opened+report, opened+reportRefPrefix+report) {
+		return st, nil
+	}
+	for _, i := range database.eventsOfWork(workID) {
+		row := database.BrainWorkEvents[i]
+		if !strings.HasPrefix(row.DedupeKey, "lifecycle:") || row.Kind != "session.needs_input" || row.CreatedAt.Before(owed.AcceptedAt) {
+			continue
+		}
+		// A row whose words are its bare kind is from before reviews carried
+		// them: what it was for cannot be told, so it counts.
+		if row.Summary == words || row.Summary == row.Kind {
+			return st, nil
+		}
+	}
+	ref := reportRefPrefix + owed.BlockedBy
+	if !blocked {
+		digest := sha256.Sum256([]byte(words))
+		ref = fmt.Sprintf("%s%s\x00%x", owedRefPrefix, owed.TurnID, digest[:8])
+	}
+	return s.fsm.OpenReviewEvent(st.ID, "session.needs_input", ref, ref)
 }
 
 // lossOwnEvidence reports whether a session lifecycle row of this kind is

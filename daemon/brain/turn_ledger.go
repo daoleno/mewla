@@ -3,6 +3,7 @@ package brain
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -43,8 +44,14 @@ type TurnRecord struct {
 	Facts                  []TurnFactRecord         `json:"facts"`
 	// BlockedBy is the progress event id of the Control report that made the
 	// turn Blocked (watcher.TurnSnapshot.BlockedBy).
-	BlockedBy string             `json:"blocked_by,omitempty"`
-	Hints     []watcher.TurnHint `json:"hints,omitempty"`
+	BlockedBy string `json:"blocked_by,omitempty"`
+	// Asked is the last question the Worker raised by its own report, kept
+	// after the turn goes on working (fsmRaiseOwedAsk). A prompt on its screen
+	// is not one. AskedBy is that report's id.
+	Asked   string             `json:"asked,omitempty"`
+	AskedBy string             `json:"asked_by,omitempty"`
+	AskedAt time.Time          `json:"asked_at,omitzero"`
+	Hints   []watcher.TurnHint `json:"hints,omitempty"`
 	// TranscriptBinding is the provider-native transcript identity recorded
 	// at admission (Pi owned session flag/path), restored on rediscovery;
 	// the equivalent Session label is only an advisory cache.
@@ -196,6 +203,16 @@ func validateTurnRecord(turn TurnRecord) error {
 		}
 	}
 	return nil
+}
+
+// promptReport says a blocked report is about a prompt on the Worker's screen
+// (watcher.PromptEventDetails): answering it ends it.
+func promptReport(details string) bool {
+	var report struct {
+		Event string `json:"event"`
+	}
+	_ = json.Unmarshal([]byte(details), &report)
+	return report.Event == "prompt_blocked"
 }
 
 // said is the Worker's own last words in this turn: the summary while it is
@@ -2108,6 +2125,9 @@ func (s *Store) applyTurnFactOutcome(fact watcher.TurnFact, delegatedSignal bool
 		turn.BlockedBy = ""
 		if mutation.status == watcher.TurnBlocked && fact.Class == watcher.EvidenceControl {
 			turn.BlockedBy = strings.TrimPrefix(fact.SourceID, "control\x00")
+			if fact.Kind == "attention" && strings.TrimSpace(fact.Summary) != "" && !promptReport(fact.DetailsJSON) {
+				turn.Asked, turn.AskedBy, turn.AskedAt = mutation.summary, turn.BlockedBy, now
+			}
 		}
 	}
 	if !mutation.leaseDeadline.IsZero() {

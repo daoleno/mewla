@@ -310,7 +310,9 @@ func buildWorkThread(src workThreadSources, mention func(itemID string, at time.
 		sessionID := eventSessionID(event)
 		record := workers[sessionID]
 		switch {
-		case workResultState(event.Kind) != "" && sessionID != "" && !delegatedPlaceholder(workEventText(event)):
+		case workResultState(event.Kind) != "" && sessionID != "" && !delegatedPlaceholder(workEventText(event)) &&
+			// The delivery copy of a report's ask: the report's own row is listed.
+			!event.ReportCopy():
 			item := WorkThreadItem{ID: event.ID, Kind: WorkThreadWorker, At: event.CreatedAt, Text: workEventText(event),
 				SessionID: sessionID, Name: record.Name, ExecutorID: record.ExecutorID, State: workResultState(event.Kind),
 				Cut: strings.TrimSpace(event.Result) == "" && classifier.ProgressSummaryCut(strings.TrimSpace(event.Summary))}

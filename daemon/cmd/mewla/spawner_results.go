@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,6 +39,9 @@ type spawnedWork struct {
 	Spawner   string    `json:"spawner"`
 	At        time.Time `json:"at"`
 	Forwarded []string  `json:"forwarded,omitempty"`
+	// Asked is what each forwarded question row said: a turn has one such row
+	// and a newer question rewrites it.
+	Asked map[string]string `json:"asked,omitempty"`
 }
 
 type spawnerStore interface {
@@ -124,11 +128,13 @@ func (r *spawnerResults) check(workID string) {
 	entry, ok := r.works[workID]
 	var spawner string
 	forwarded := map[string]bool{}
+	asked := map[string]string{}
 	if ok {
 		spawner = entry.Spawner
 		for _, id := range entry.Forwarded {
 			forwarded[id] = true
 		}
+		maps.Copy(asked, entry.Asked)
 	}
 	r.mu.Unlock()
 	if !ok {
@@ -143,8 +149,17 @@ func (r *spawnerResults) check(workID string) {
 		return
 	}
 	for _, event := range events {
-		what, result := spawnerResultKinds[strings.TrimSpace(event.Kind)]
-		if !result || forwarded[event.ID] {
+		kind := strings.TrimSpace(event.Kind)
+		what, result := spawnerResultKinds[kind]
+		if !result || event.ReportCopy() {
+			continue
+		}
+		question := ""
+		if kind == "session.needs_input" {
+			question = spawnerReport(event)
+		}
+		// A row forwarded before Asked was kept stays forwarded.
+		if forwarded[event.ID] && (question == "" || asked[event.ID] == "" || asked[event.ID] == question) {
 			continue
 		}
 		// A spawner whose own Work is over has nobody to hand it to; Brain
@@ -173,18 +188,31 @@ func (r *spawnerResults) check(workID string) {
 			workLogger.Info("handed a sub-Worker's result to the Worker that started it", applog.Work(workID), "spawner", spawner, "tries", retry.tries+1)
 		}
 		if entry := r.works[workID]; entry != nil {
-			entry.Forwarded = append(entry.Forwarded, event.ID)
+			if !forwarded[event.ID] {
+				entry.Forwarded = append(entry.Forwarded, event.ID)
+			}
+			if question != "" {
+				if entry.Asked == nil {
+					entry.Asked = map[string]string{}
+				}
+				entry.Asked[event.ID] = question
+			}
 			r.saveLocked()
 		}
 		r.mu.Unlock()
 	}
 }
 
-func spawnerResultText(work brain.Work, event brain.WorkEvent, what string) string {
-	report := strings.TrimSpace(event.Result)
-	if report == "" {
-		report = strings.TrimSpace(event.Summary)
+// spawnerReport is a result row's report in full.
+func spawnerReport(event brain.WorkEvent) string {
+	if report := strings.TrimSpace(event.Result); report != "" {
+		return report
 	}
+	return strings.TrimSpace(event.Summary)
+}
+
+func spawnerResultText(work brain.Work, event brain.WorkEvent, what string) string {
+	report := spawnerReport(event)
 	if runes := []rune(report); len(runes) > 2000 {
 		report = string(runes[:2000]) + " …"
 	}
