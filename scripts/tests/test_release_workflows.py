@@ -192,7 +192,9 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
     def test_the_previous_releases_update_readers_reach_this_one_before_publication(self):
         stage = between(RELEASE, "  stage:\n", "  release-ready:\n")
         self.assertIn('gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30"', stage)
-        self.assertIn('./scripts/old-updater-reaches.sh "$OLD" "$VERSION" "dist-download/${{ needs.validate.outputs.tag }}"', stage)
+        # The workflow's own copy: a recovery from main repairs the check of a tag cut before the repair (v0.5.14).
+        self.assertIn('git show "$GITHUB_SHA:scripts/old-updater-reaches.sh" > "$RUNNER_TEMP/old-updater-reaches.sh"', stage)
+        self.assertIn('bash "$RUNNER_TEMP/old-updater-reaches.sh" "$OLD" "$VERSION" "dist-download/${{ needs.validate.outputs.tag }}"', stage)
         macos = read(".github/workflows/macos-release.yml")
         sign = between(macos, "  sign:\n", "  verify:\n")
         self.assertIn('python3 scripts/verify-mac-update.py --dir "$RUNNER_TEMP/files" --version "$VERSION"', sign)
@@ -787,6 +789,31 @@ class MacRecoveryPoolTests(unittest.TestCase):
         self.assertEqual(guards, 2)
         self.assertEqual(self.MAC.count('"${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(uname -m)" == arm64 && '
                                         '"$(sw_vers -productVersion)" == 26.*'), 2)
+
+
+
+class OldUpdateReaderTests(unittest.TestCase):
+    """The next release runs this one's update reader out of client/core alone (scripts/old-updater-reaches.sh)."""
+
+    def test_the_next_release_can_run_this_ones_reader(self):
+        script = read("scripts/old-updater-reaches.sh")
+        self.assertIn('archive "$old" client/core | tar', script)
+        core = ROOT / "client/core"
+        todo, seen = [core / "update/appUpdate.ts"], set()
+        while todo:
+            path = todo.pop()
+            if path in seen:
+                continue
+            seen.add(path)
+            source = path.read_text(encoding="utf-8")
+            for name in re.findall(r"""^(?:import|export)\b[^;]*?\bfrom\s+["']([^"']+)["']""", source, re.M):
+                self.assertTrue(name.startswith("."), f"{path.relative_to(ROOT)} imports {name}: no package is there")
+                base = (path.parent / name).resolve()
+                found = next((p for p in (base.with_name(base.name + ".ts"), base / "index.ts", base) if p.is_file()), None)
+                self.assertIsNotNone(found, f"{path.relative_to(ROOT)} imports {name}")
+                self.assertTrue(found.is_relative_to(core), f"{path.relative_to(ROOT)} imports {name} from outside client/core")
+                todo.append(found)
+        self.assertGreater(len(seen), 3)
 
 
 if __name__ == "__main__":

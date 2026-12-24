@@ -15,10 +15,11 @@ old=$1; new=$2; stage=${3:-}
 repo=$(git rev-parse --show-toplevel)
 gh_repo=${GITHUB_REPOSITORY:-daoleno/mewla}
 t=$(mktemp -d); trap 'rm -rf -- "$t"' EXIT
-mkdir -p "$t/core/update" "$t/rel" "$t/old"
+mkdir -p "$t/rel" "$t/old"
 git -C "$repo" rev-parse -q --verify "refs/tags/$old" > /dev/null ||
   git -C "$repo" fetch --no-tags --depth=1 origin "+refs/tags/$old:refs/tags/$old"
-for f in core/ed25519.ts core/update/appUpdate.ts core/update/version.ts; do git -C "$repo" show "$old:client/$f" > "$t/$f"; done
+# All of OLD's client/core, whatever its reader imports: named files stopped v0.5.14, once v0.5.13's reader imported one more.
+git -C "$repo" archive "$old" client/core | tar -xf - -C "$t" --strip-components=1
 apk="mewla-android-arm64-v$new.apk"
 gh_dl() { gh release download "$1" --repo "$gh_repo" -p "$2" -D "$3" --clobber; }
 if [ -n "$stage" ]; then cp "$stage/release-manifest.json" "$stage/release-manifest.json.sig" "$stage/$apk" "$t/rel/"
