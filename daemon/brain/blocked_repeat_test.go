@@ -1,6 +1,7 @@
 package brain
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -136,4 +137,91 @@ func TestAnUnchangedBlockedRequestIsNotJudgedAgain(t *testing.T) {
 	if !f.judgeDue(t) {
 		t.Fatal("a new question was not judged")
 	}
+}
+
+// Case 12-24 (Work c4a1489e): every ask a Worker raised through its own report
+// reached Brain as the bare word "session.needs_input". By the time Brain read
+// it the Worker was working again, so Brain answered "no question" to a Worker
+// that had asked it to pass the new head to a reviewer.
+func TestAWorkersAskReachesBrainInItsOwnWords(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Now().UTC()
+	now := base
+	store.now = func() time.Time { return now }
+	item := createSignalTestWork(t, store, "key rule", "worker")
+	sessionID, turnID := "worker", "turn:asks"
+	if _, created, err := store.PrepareInputAdmission(watcher.InputAdmission{
+		WorkID: item.ID, SessionID: sessionID, ProposedTurnID: turnID, Receipt: turnID,
+		PayloadSHA256: pendingSubmissionDigest("brief"), ProcessIdentity: "proc", PaneGeneration: "pane",
+		AcceptedAt: base, Mode: watcher.InputAdmissionFresh, SignalProtocol: true,
+	}); err != nil || !created {
+		t.Fatalf("prepare created=%v err=%v", created, err)
+	}
+	report := func(kind, id, summary string, at time.Duration) {
+		t.Helper()
+		now = base.Add(at)
+		if _, err := store.ApplyDelegatedTurnProgress(watcher.TurnFact{
+			SessionID: sessionID, TurnID: turnID, Class: watcher.EvidenceControl, Kind: kind,
+			SourceID: "control\x00" + id, Summary: summary, At: now, LeaseSeconds: 300,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// review is the one row Brain is delivered.
+	review := func(id string) WorkEvent {
+		t.Helper()
+		events, err := store.ListWorkEvents(item.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range events {
+			if event.DedupeKey == "lifecycle:control\x00"+id {
+				return event
+			}
+		}
+		t.Fatalf("no review for report %s in %+v", id, events)
+		return WorkEvent{}
+	}
+	want := func(id, words string) {
+		t.Helper()
+		if row := review(id); row.Summary != words || row.SourceName != sessionID || row.PayloadRef != "session:"+sessionID {
+			t.Fatalf("Brain is shown %q from %q (%q), want %q from the Worker", row.Summary, row.SourceName, row.PayloadRef, words)
+		}
+	}
+
+	report("attention", "first", "Tell the reviewer the head is now abc123", time.Second)
+	want("first", "Tell the reviewer the head is now abc123")
+	// A newer ask before Brain has read the first is what it reads.
+	report("attention", "second", "Tell the reviewer the head is now def456", 2*time.Second)
+	want("first", "Tell the reviewer the head is now def456")
+	// The Worker goes on working: what it asked stays.
+	report("running", "third", "CI is running", 3*time.Second)
+	want("first", "Tell the reviewer the head is now def456")
+
+	// The Work's page shows the Worker's report once, not its delivery copy too.
+	detail, err := NewService(store, &fakeWatcher{}, nil).WorkDetail(item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := 0
+	for _, entry := range detail.Thread {
+		if strings.Contains(entry.Text, "Tell the reviewer the head is now") {
+			asked++
+		}
+	}
+	if asked != 1 {
+		t.Fatalf("the ask is on the Work's page %d times: %+v", asked, detail.Thread)
+	}
+
+	action, row := claimAndDeliverTestReview(t, store, "brain-host:@asks")
+	payload, err := marshalDirectWorkEventInput(action, row)
+	if err != nil || !strings.Contains(payload, "Tell the reviewer the head is now def456") {
+		t.Fatalf("delivered to Brain: %s (%v)", payload, err)
+	}
+	// What was claimed does not change under the delivery.
+	report("attention", "fourth", "Something newer", 4*time.Second)
+	want("first", "Tell the reviewer the head is now def456")
 }

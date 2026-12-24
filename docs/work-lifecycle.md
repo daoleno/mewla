@@ -226,6 +226,10 @@ Blocked, a report that asks nothing new (the same summary, or none) only renews
 the lease and opens no review, so it starts no Brain turn. A different question
 is a new fact and opens one.
 
+The event Brain is delivered for it carries the report's own words and names the
+Worker: the newest ask of that turn at the time Brain claims it. The Worker may
+well be working again by then, with `attention none`; what it asked still stands.
+
 Kept is not silent. A Worker's provider turn can end many times inside one
 delegated Turn (a `/loop` wakeup, a background task's notification), and the
 provider's "reported done" row is one per Turn and never reaches Brain. Two

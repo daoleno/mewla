@@ -191,7 +191,10 @@ func (s *Store) fsmSyncWorkLocked(database *presentationDatabase, workID string,
 		}
 		// Projection may predate the terminal report or survive a torn write.
 		// Refresh content without changing event identity, ordering or delivery.
-		if st.Review.Reason == "turn_done" || st.Review.Reason == "turn_failed" {
+		// A Worker's own ask is refreshed only until Brain claims it: what was
+		// claimed is matched by digest when it arrives (event_delivery.go).
+		_, asking := reportedAsk(*database, workID, st)
+		if st.Review.Reason == "turn_done" || st.Review.Reason == "turn_failed" || asking && st.Review.Handler == nil {
 			projected := canonicalReviewEvent(*database, workID, st)
 			database.BrainWorkEvents[canonicalIndex].Summary = projected.Summary
 			database.BrainWorkEvents[canonicalIndex].PayloadRef = projected.PayloadRef
@@ -324,6 +327,12 @@ func canonicalReviewEvent(database presentationDatabase, workID string, st *life
 		}
 		return projected
 	}
+	if turn, found := reportedAsk(database, workID, st); found {
+		projected.Summary = firstNonEmpty(turn.Summary, projected.Summary)
+		projected.PayloadRef = "session:" + turn.SessionID
+		projected.SourceName = turn.SessionID
+		return projected
+	}
 	lossReview := st.Review.Reason == "turn_lost" || st.Review.Reason == "lease_expired"
 	ownEvidence := false
 	for index := len(database.BrainWorkEvents) - 1; index >= 0; index-- {
@@ -356,6 +365,35 @@ func canonicalReviewEvent(database presentationDatabase, workID string, st *life
 	}
 	return projected
 }
+
+// reportedAsk is the turn whose own report this review is about: the one that
+// report blocked, or the live Attempt's when a later report of it asks
+// something newer. The review is named by the report, not by the turn, so its
+// words are read here (12-24, Work c4a1489e: every such review reached Brain
+// as the bare word "session.needs_input").
+func reportedAsk(database presentationDatabase, workID string, st *lifecycle.State) (TurnRecord, bool) {
+	report, ok := strings.CutPrefix(st.Review.Ref, reportRefPrefix)
+	if !ok {
+		return TurnRecord{}, false
+	}
+	var live TurnRecord
+	found := false
+	for _, turn := range database.BrainTurns {
+		if turn.WorkID != workID || turn.Status != watcher.TurnBlocked || turn.BlockedBy == "" || isHostHandlingTurn(turn) {
+			continue
+		}
+		if turn.BlockedBy == report {
+			return turn, true
+		}
+		if st.Attempt != nil && turn.TurnID == string(st.Attempt.TurnToken) {
+			live, found = turn, true
+		}
+	}
+	return live, found
+}
+
+// reportRefPrefix starts the id of a Worker's progress report.
+const reportRefPrefix = "control\x00"
 
 // lossOwnEvidence reports whether a session lifecycle row of this kind is
 // evidence the supervisor wrote for a loss (a stall, an unknown outcome), as
