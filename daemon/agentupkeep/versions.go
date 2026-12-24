@@ -51,8 +51,8 @@ func (k *Keeper) Agents(ctx context.Context) []Status {
 	return list
 }
 
-// sayVersion asks each time (all of them take half a second): npm dates every
-// file alike, so nothing on disk tells one release from the next.
+// sayVersion asks each time: all of them together take half a second, and what
+// the page shows is then what runs.
 func sayVersion(ctx context.Context, program string, env []string) string {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
