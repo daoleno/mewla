@@ -55,12 +55,22 @@ type agentRelaunchDetails struct {
 	Error string `json:"error,omitempty"`
 }
 
-var _ watcher.AgentRelaunchLedger = (*Service)(nil)
+var (
+	_ watcher.AgentRelaunchLedger = (*Service)(nil)
+	_ watcher.AgentStarter        = (*Service)(nil)
+)
 
 // SetWorkerLaunchEnv gives Brain the environment a Worker is launched with
 // (its progress command and state directory), for a relaunch.
 func (s *Service) SetWorkerLaunchEnv(env func() map[string]string) {
 	s.workerLaunchEnv.Store(&env)
+}
+
+// SetAnnouncedConversation names the conversation a Session's agent said it is
+// in ("" when it said none): how the owner of a Worker this computer runs
+// learns which one a relaunch resumes.
+func (s *Service) SetAnnouncedConversation(announced func(sessionID string) string) {
+	s.announcedConversation.Store(&announced)
 }
 
 // agentEndWork is the open Work an ended agent's Session belongs to: the one
@@ -222,10 +232,14 @@ func (s *Service) PlanAgentRelaunch(end watcher.AgentEnd) (watcher.AgentRelaunch
 		}
 		return reportAgentEnd(plan, name, cause, "it ended itself before it reported", "Not restarted: it ended itself"), nil
 	}
-	// A death right after the program was replaced on disk is put down to the
-	// update; a replacement after the death is not.
-	startedAt := end.Exit.EndedAt.Add(-end.Exit.Ran)
-	if end.Exit.Ran > 0 && work.ProgramUpdatedBetween(firstNonEmpty(launch, end.Command), startedAt, end.Exit.EndedAt) {
+	// Programs and provider are asked of the computer the agent runs on.
+	var runner watcher.AgentRunner
+	if end.Runner != nil {
+		runner = *end.Runner
+	} else {
+		runner = s.AgentRunner(launch, end)
+	}
+	if runner.Updated {
 		cause += " after it was updated"
 		short = "an update"
 	}
@@ -238,10 +252,15 @@ func (s *Service) PlanAgentRelaunch(end watcher.AgentEnd) (watcher.AgentRelaunch
 		}
 		return reportAgentEnd(plan, name, cause, "Mewla has no record of how this Worker was launched", "Not restarted: no launch record"), nil
 	}
-	if missing := work.MissingAgentFor(launch); missing != nil {
-		return reportAgentEnd(plan, name, cause, strings.TrimSuffix(missing.Message(), "."), "Not restarted: not installed"), nil
+	if runner.Missing != "" {
+		return reportAgentEnd(plan, name, cause, strings.TrimSuffix(runner.Missing, "."), "Not restarted: not installed"), nil
 	}
 	link, _ := s.store.workConversation(item.ID, sessionID)
+	if end.Runner != nil {
+		// A link here was read from this computer's processes and files, which
+		// are not the agent's.
+		link = WorkTranscriptLink{ProviderSessionID: strings.TrimSpace(runner.Conversation)}
+	}
 	token, known, resumable := s.hostProviderResumeToken(HostSession{
 		ProviderSessionID: link.ProviderSessionID, TranscriptPath: link.TranscriptPath, ProviderDataRoot: link.ProviderDataRoot,
 	}, work.WorkerExecutor{ID: record.ExecutorID, Provider: provider, Command: launch})
@@ -254,13 +273,8 @@ func (s *Service) PlanAgentRelaunch(end watcher.AgentEnd) (watcher.AgentRelaunch
 			return reportAgentEnd(plan, name, cause, "Mewla has no conversation of it to resume", "Not restarted: nothing to resume"), nil
 		}
 	}
-	command, err := work.RelaunchCommand(provider, launch, token)
-	if err != nil {
-		return reportAgentEnd(plan, name, cause, "its conversation can't be resumed ("+err.Error()+")", "Not restarted: can't resume"), nil
-	}
-	env := map[string]string{}
-	if base := s.workerLaunchEnv.Load(); base != nil && *base != nil {
-		env = mergeStringMaps(env, (*base)())
+	if _, err := work.RelaunchCommand(provider, launch, token); err != nil {
+		return cannotResume(plan, cause, err), nil
 	}
 	history, at, err := s.store.agentRelaunches(item.ID, sessionID)
 	if err != nil {
@@ -292,11 +306,8 @@ func (s *Service) PlanAgentRelaunch(end watcher.AgentEnd) (watcher.AgentRelaunch
 			fmt.Sprintf("Stopped after %d restarts", recent)), nil
 	}
 	family := watcher.ProviderFamily(firstNonEmpty(launch, end.Command))
-	outage, down := watcher.ProviderOutage{}, false
-	if availability := s.availability(); availability != nil {
-		outage, down = availability.ProviderOutage(family)
-	}
-	if down && !end.ProviderTest {
+	outage := runner.Outage
+	if outage != nil && !end.ProviderTest {
 		// Every agent of the family fails now: a restart would fail too. The
 		// end waits, held back and with no try used, until the provider
 		// answers, the family's probe is this end's, or the wait's bound
@@ -306,20 +317,7 @@ func (s *Service) PlanAgentRelaunch(end watcher.AgentEnd) (watcher.AgentRelaunch
 		plan.Line = "Waiting for " + name + "'s provider"
 		return plan, nil
 	}
-	// The model route is restored only for a start that happens (it may open
-	// the route's listener), not on every recheck of a wait.
-	if routes := s.sessionRoutes(); routes != nil {
-		routeCommand, routeEnv, routed, routeErr := routes.ResumeLaunch(sessionID, command)
-		if routeErr != nil {
-			return reportAgentEnd(plan, name, cause, "its model route can't be restored ("+routeErr.Error()+")", "Not restarted: no model route"), nil
-		}
-		if routed {
-			command = firstNonEmpty(routeCommand, command)
-			env = mergeStringMaps(env, routeEnv)
-		}
-	}
 	plan.Action = watcher.AgentEndRelaunch
-	plan.Command, plan.Env, plan.PrepareWorkspace = command, env, work.PrepareDelegatedWorkspace
 	plan.Conversation, plan.Attempt = token, recent+1
 	if recent < len(agentRelaunchBackoff) {
 		plan.After = agentRelaunchBackoff[recent]
@@ -335,11 +333,72 @@ func (s *Service) PlanAgentRelaunch(end watcher.AgentEnd) (watcher.AgentRelaunch
 	default:
 		plan.Words += "."
 	}
-	if down {
+	if outage != nil {
 		plan.Words += " Its provider was still refusing requests (" + firstNonEmpty(outage.Kind, "unavailable") + ") when it was started."
 	}
 	plan.Line = "Restarted after " + short
-	return plan, nil
+	if end.Runner != nil {
+		return plan, nil // the computer that runs it completes the launch
+	}
+	return s.launchAgain(plan, provider, launch, end), nil
+}
+
+// AgentRunner says what this computer knows about starting an agent of its
+// own again: is its program here, was it replaced while the agent ran, does
+// its provider answer.
+func (s *Service) AgentRunner(launch string, end watcher.AgentEnd) watcher.AgentRunner {
+	command := firstNonEmpty(strings.TrimSpace(launch), end.Command)
+	runner := watcher.AgentRunner{}
+	// A death right after the program was replaced on disk is put down to the
+	// update; a replacement after the death is not.
+	runner.Updated = end.Exit.Ran > 0 && work.ProgramUpdatedBetween(command, end.Exit.EndedAt.Add(-end.Exit.Ran), end.Exit.EndedAt)
+	if missing := work.MissingAgentFor(launch); missing != nil {
+		runner.Missing = missing.Message()
+	}
+	if announced := s.announcedConversation.Load(); announced != nil && *announced != nil {
+		runner.Conversation = (*announced)(end.SessionID)
+	}
+	if availability := s.availability(); availability != nil {
+		if outage, down := availability.ProviderOutage(watcher.ProviderFamily(command)); down {
+			runner.Outage = &outage
+		}
+	}
+	return runner
+}
+
+// LaunchAgain completes a relaunch of a Session on this computer: launch
+// resuming the plan's conversation, with this computer's Worker environment
+// and the Session's model route. The route is restored here, for a start that
+// happens (it may open the route's listener), not on every recheck of a wait.
+func (s *Service) LaunchAgain(plan watcher.AgentRelaunchPlan, launch string, end watcher.AgentEnd) watcher.AgentRelaunchPlan {
+	return s.launchAgain(plan, work.InferWorkerProvider(launch, end.ExecutorID), launch, end)
+}
+
+func (s *Service) launchAgain(plan watcher.AgentRelaunchPlan, provider, launch string, end watcher.AgentEnd) watcher.AgentRelaunchPlan {
+	command, err := work.RelaunchCommand(provider, launch, plan.Conversation)
+	if err != nil {
+		return cannotResume(plan, end.Cause(), err)
+	}
+	env := map[string]string{}
+	if base := s.workerLaunchEnv.Load(); base != nil && *base != nil {
+		env = mergeStringMaps(env, (*base)())
+	}
+	if routes := s.sessionRoutes(); routes != nil {
+		routeCommand, routeEnv, routed, routeErr := routes.ResumeLaunch(end.SessionID, command)
+		if routeErr != nil {
+			return reportAgentEnd(plan, plan.Agent, end.Cause(), "its model route can't be restored ("+routeErr.Error()+")", "Not restarted: no model route")
+		}
+		if routed {
+			command = firstNonEmpty(routeCommand, command)
+			env = mergeStringMaps(env, routeEnv)
+		}
+	}
+	plan.Command, plan.Env, plan.PrepareWorkspace = command, env, work.PrepareDelegatedWorkspace
+	return plan
+}
+
+func cannotResume(plan watcher.AgentRelaunchPlan, cause string, err error) watcher.AgentRelaunchPlan {
+	return reportAgentEnd(plan, plan.Agent, cause, "its conversation can't be resumed ("+err.Error()+")", "Not restarted: can't resume")
 }
 
 // relaunchesOfTask counts the relaunches made for the task turnID carries on:

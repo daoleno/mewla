@@ -115,7 +115,8 @@ type Service struct {
 	hostProblemNotify atomic.Pointer[func(*HostProblem)]
 	hostProblemTold   string
 	// workerLaunchEnv is a Worker's launch environment, for a relaunch.
-	workerLaunchEnv atomic.Pointer[func() map[string]string]
+	workerLaunchEnv       atomic.Pointer[func() map[string]string]
+	announcedConversation atomic.Pointer[func(sessionID string) string]
 	// defaultHostLogged logs once which agent Brain picked by default when
 	// more than one is installed and none was chosen.
 	defaultHostLogged sync.Once

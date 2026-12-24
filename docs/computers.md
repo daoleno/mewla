@@ -243,6 +243,12 @@ and leaves the choice to you. Starting a
 Worker, reading a file or running a command fails at once while the computer
 is offline.
 
+If a Worker's agent there is killed or crashes, that computer starts it again in
+the same conversation, as Mewla does here, once this one says so: the Worker
+keeps its id, and the turn that was cut off is carried on. Several at once come
+back about five seconds apart. While this computer is away the Worker waits for
+it. Both computers need Mewla 0.5.16 or later.
+
 "Connected, but not answering" in `mewla computers list` means the link is
 open but nothing has come back over it for 25 seconds. The app shows the
 computer as offline then. Mewla opens the link anew by itself after about 45

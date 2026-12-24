@@ -871,7 +871,10 @@ func (m *Manager) replaced(record lentSession) bool {
 	if record.PaneGeneration == "" {
 		return false
 	}
-	owned, err := m.sess.watcher.ResolveOwnedGeneration(record.Session)
+	// Read only: every call of the owner asks this, also while an ended agent
+	// is being started again, and proving ownership then would report its turn
+	// as lost.
+	owned, err := m.sess.watcher.ResolveDelegatedControl(record.Session)
 	return err == nil && owned.PaneGeneration != "" && owned.PaneGeneration != record.PaneGeneration
 }
 

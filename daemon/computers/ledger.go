@@ -202,6 +202,11 @@ func applyLedger(ledger watcher.TurnLedger, method string, raw json.RawMessage, 
 			if a.End == nil {
 				return nil, errors.New("agent end is missing")
 			}
+			if a.End.Runner == nil {
+				// Mewla there predates completing the launch itself: it would
+				// start the agent without its Worker environment.
+				return nil, CodedError("outdated", "the computer that runs this Worker needs a newer Mewla to start its agent again")
+			}
 			var plan watcher.AgentRelaunchPlan
 			plan, err = relaunch.PlanAgentRelaunch(*a.End)
 			r.Plan = &plan
@@ -536,13 +541,60 @@ func (l *ledgerRouter) PlanAgentRelaunch(end watcher.AgentEnd) (watcher.AgentRel
 		}
 		return local.PlanAgentRelaunch(end)
 	}
-	reply, err := l.call(record, ledgerPlanRelaunch, ledgerArgs{SessionID: end.SessionID, End: &end})
-	if err != nil || reply.Plan == nil {
+	starter, ok := l.local.(watcher.AgentStarter)
+	if !ok {
+		return watcher.AgentRelaunchPlan{}, nil
+	}
+	runner := starter.AgentRunner(record.Command, end)
+	end.Runner = &runner
+	reply, err := l.callNow(record, ledgerPlanRelaunch, ledgerArgs{SessionID: end.SessionID, End: &end})
+	if ownerAway(err) {
 		// No relaunch without the owner's word: starting the agent again could
-		// repeat what it did.
+		// repeat what it did. The end is held and the owner asked again, so an
+		// owner away for a minute does not lose the Worker.
+		owner := l.m.PeerName(record.PeerKey)
+		return watcher.AgentRelaunchPlan{
+			Action: watcher.AgentEndWait,
+			Words:  "The agent " + end.Cause() + "; it is started again once " + owner + ", whose Worker it is, answers.",
+			Line:   "Waiting for " + owner,
+		}, nil
+	}
+	if err != nil || reply.Plan == nil {
 		return watcher.AgentRelaunchPlan{}, err
 	}
-	return *reply.Plan, nil
+	plan := *reply.Plan
+	if plan.Action != watcher.AgentEndRelaunch {
+		return plan, nil
+	}
+	// The owner decided; what runs is what this computer started, with this
+	// computer's own environment and still marked as the owner's.
+	plan.Name, plan.Cwd = record.Name, record.Cwd
+	plan = starter.LaunchAgain(plan, record.Command, end)
+	if plan.Action == watcher.AgentEndRelaunch {
+		if plan.Env == nil {
+			plan.Env = map[string]string{}
+		}
+		plan.Env[PeerCallerEnv] = PeerCaller(l.m.PeerName(record.PeerKey))
+	}
+	return plan, nil
+}
+
+// callNow is call for what the watcher's own poll asks about an ended agent
+// and asks again soon. With the link down it fails at once, where a call waits
+// for the redial, which several ended agents would each add to the poll. So it
+// does while facts wait for the owner: one may be that agent's own done, and
+// without it the owner would have a finished task carried on.
+func (l *ledgerRouter) callNow(record lentSession, method string, args ledgerArgs) (ledgerReply, error) {
+	if online, seen := l.m.Online(record.PeerKey); !online || l.m.factsWaiting(record.PeerKey) {
+		return ledgerReply{}, &OfflineError{Name: l.m.PeerName(record.PeerKey), Since: seen}
+	}
+	return l.call(record, method, args)
+}
+
+// ownerAway reports whether a ledger call failed only because the owner could
+// not be asked now, not because it answered.
+func ownerAway(err error) bool {
+	return err != nil && (IsOffline(err) || errors.Is(err, context.DeadlineExceeded))
 }
 
 func (l *ledgerRouter) RecordAgentRelaunch(relaunch watcher.AgentRelaunch) error {
@@ -567,7 +619,12 @@ func (l *ledgerRouter) ReportAgentEnd(end watcher.AgentEnd, plan watcher.AgentRe
 		}
 		return local.ReportAgentEnd(end, plan)
 	}
-	reply, _, err := l.fact(record, ledgerReportAgentEnd, ledgerArgs{SessionID: end.SessionID, End: &end, Plan: &plan})
+	// Not kept for an owner that is away: the watcher asks until it is told,
+	// and every ask would be kept.
+	reply, err := l.callNow(record, ledgerReportAgentEnd, ledgerArgs{SessionID: end.SessionID, End: &end, Plan: &plan})
+	if ownerAway(err) {
+		return false, nil
+	}
 	return reply.Found, err
 }
 
