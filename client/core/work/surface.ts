@@ -180,8 +180,6 @@ export type BrainWorkSlip = {
   shownNext?: string;
   /** The Work the person merged this one into (`shown.merged_into`). */
   mergedInto?: string;
-  /** The Works merged into this one whose rows it shows (`foldMergedSlips`). */
-  merged?: { workId: string; title: string }[];
   /** When what the person sees of it last changed (`shown.changed_at`, else its last update): the tray's order. */
   changedAt?: string;
 };
@@ -377,29 +375,6 @@ function shownParts(shown: BrainWorkShown | undefined, updatedAt: string | undef
     mergedInto: shown?.merged_into || undefined,
     changedAt: shown?.changed_at ?? updatedAt,
   };
-}
-
-/**
- * A Work the person merged into another shows under it (owner's ⋯ › Merge with…): its row goes and its Workers
- * join the other's. Only the list changes. A Work that asks the person something or has a result they have not
- * read keeps its own row, and so does one whose target is not listed or is itself merged.
- */
-export function foldMergedSlips(slips: readonly BrainWorkSlip[]): BrainWorkSlip[] {
-  const byId = new Map(slips.map((slip) => [slip.workId, slip] as const));
-  const under = new Map<string, BrainWorkSlip[]>();
-  for (const slip of slips) {
-    if (!slip.mergedInto || slip.group === "needs" || slip.question || slip.unread) continue;
-    const target = byId.get(slip.mergedInto);
-    if (!target || target.mergedInto) continue;
-    under.set(target.workId, [...(under.get(target.workId) ?? []), slip]);
-  }
-  if (!under.size) return [...slips];
-  const gone = new Set([...under.values()].flat().map((slip) => slip.workId));
-  return slips.filter((slip) => !gone.has(slip.workId)).map((slip) => {
-    const merged = under.get(slip.workId);
-    if (!merged) return slip;
-    return { ...slip, workerSessions: mergedWorkers(slip, merged), merged: merged.map((m) => ({ workId: m.workId, title: m.title })) };
-  });
 }
 
 /** A Work's Worker Sessions, then those of the Works merged into it, each once. */

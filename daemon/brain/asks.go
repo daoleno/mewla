@@ -157,6 +157,22 @@ func openAsks(items []asks.Ask) []asks.Ask {
 	return out
 }
 
+// withAsk is the Work with what Brain asks the person on it as its question:
+// its own, else the newest one asked in a reply that names it.
+func (s *Store) withAsk(item Work) Work {
+	if s.asks == nil || strings.TrimSpace(item.Question) != "" {
+		return item
+	}
+	var newest asks.Ask
+	for _, ask := range openAsks(s.asks.All()) {
+		if ask.WorkID == item.ID && !ask.AskedAt.Before(newest.AskedAt) {
+			newest = ask
+		}
+	}
+	item.Question = newest.Question
+	return item
+}
+
 // AskNote is what Brain is told of asks beside each message: the reminder of
 // the form, and what is still open (the asks and the Works' own questions).
 func (s *Service) AskNote() string {

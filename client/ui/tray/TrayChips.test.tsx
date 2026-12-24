@@ -22,7 +22,7 @@ describe("Work's project chips", () => {
     expect(moved).toBeLessThan(before);
     // Work refreshes under the finger's rest: new counts, then the clock's ticks.
     await phone.host.send("squeeze.set", { needs: 1, fresh: 2, running: 21 });
-    await phone.waitUntil(() => phone.shows("id:tray-running >> text:21"), { timeout: 10_000 });
+    await phone.waitUntil(() => phone.shows("id:tray-progress >> text:21"), { timeout: 10_000 });
     await phone.wait(2500);
     expect(all()).toBe(moved);
   }, 60_000);

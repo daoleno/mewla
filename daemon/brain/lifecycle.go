@@ -367,6 +367,8 @@ type CurrentWork struct {
 	// WorkerSessions are every Worker Session that joined this Work, live and
 	// finished, in the order they joined (work_workers.go).
 	WorkerSessions []WorkWorkerSession `json:"worker_sessions,omitempty"`
+	// List is what NewWorkList reads besides (work_list.go).
+	List WorkListFacts `json:"-"`
 }
 
 // WorkCalendarRef is the Calendar item and run behind a Calendar occurrence's
@@ -417,6 +419,8 @@ type OpenWork struct {
 	// Progress and Shown are as on CurrentWork.
 	Progress *WorkProgress `json:"progress,omitempty"`
 	Shown    *WorkShown    `json:"shown,omitempty"`
+	// List is as on CurrentWork.
+	List WorkListFacts `json:"-"`
 }
 
 type WorkInventory struct {
@@ -3855,6 +3859,7 @@ func (s *Store) ProjectWorkInventory(workers []WorkerRef) (WorkInventory, error)
 			WorkerSessions:   workerSessions(item.ID),
 			Progress:         item.Progress.view(),
 			Shown:            item.Shown.view(),
+			List:             s.workListFacts(item),
 		})
 		s.projectWorkAttention(&current[len(current)-1], item)
 	}
@@ -3897,6 +3902,7 @@ func (s *Store) ProjectWorkInventory(workers []WorkerRef) (WorkInventory, error)
 			WorkerSessions: workerSessions(item.ID),
 			Progress:       item.Progress.view(),
 			Shown:          item.Shown.view(),
+			List:           s.workListFacts(item),
 		})
 	}
 	sort.SliceStable(open, func(left, right int) bool {

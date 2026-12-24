@@ -1,0 +1,873 @@
+{
+ "about": "The Work page's rules in cases (invented). The daemon places the Works and writes `list` (go test ./brain -run WorkListTable -update); the app draws `list`, and its pill says `pill`.",
+ "cases": [
+  {
+   "asks": [],
+   "list": {
+    "needs": [],
+    "fresh": [],
+    "progress": [],
+    "stuck": [],
+    "waiting": []
+   },
+   "name": "nothing asked yet",
+   "pill": "All quiet",
+   "workers": [],
+   "works": []
+  },
+  {
+   "asks": [
+    {
+     "asked_at": "2026-06-10T09:00:00Z",
+     "id": "a1",
+     "places": [],
+     "question": "Layout one or two?",
+     "state": "open",
+     "work_id": "page"
+    }
+   ],
+   "list": {
+    "needs": [
+     {
+      "id": "page",
+      "title": "Pricing page",
+      "state": "Your pick",
+      "line": "Two layouts are ready",
+      "project": "Shop"
+     }
+    ],
+    "fresh": [],
+    "progress": [
+     {
+      "id": "loader",
+      "title": "Fix the loader",
+      "state": "Testing",
+      "line": "Found it, running the tests",
+      "provider": "claude",
+      "sessions": [
+       "s1"
+      ],
+      "ring": {
+       "stage": "moving",
+       "percent": 70
+      }
+     }
+    ],
+    "stuck": [],
+    "waiting": [
+     {
+      "id": "trip",
+      "title": "Book the trip",
+      "state": "On sale Saturday",
+      "line": "Tickets go on sale on Saturday",
+      "until": "2026-06-13T12:00:00Z"
+     }
+    ]
+   },
+   "name": "three things, one of each",
+   "pill": "1 needs you",
+   "workers": [
+    {
+     "id": "s1",
+     "name": "s1",
+     "status": "running",
+     "updated_at": "2026-06-10T11:58:00Z"
+    }
+   ],
+   "works": [
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "shown": {
+       "line": "Two layouts are ready",
+       "project": "Shop",
+       "state": "Your pick",
+       "title": "Pricing page"
+      },
+      "status": "waiting",
+      "title": "page",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "page"
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "progress": {
+       "percent": 70,
+       "stage": "moving"
+      },
+      "revision": 1,
+      "shown": {
+       "line": "Found it, running the tests",
+       "state": "Testing",
+       "title": "Fix the loader"
+      },
+      "status": "running",
+      "title": "loader",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "loader",
+      "worker_sessions": [
+       {
+        "joined_at": "2026-06-10T08:00:00Z",
+        "live": true,
+        "name": "s1",
+        "provider": "claude",
+        "session_id": "s1",
+        "state": "running",
+        "updated_at": "2026-06-10T08:00:00Z"
+       }
+      ]
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "shown": {
+       "line": "Tickets go on sale on Saturday",
+       "state": "On sale Saturday",
+       "title": "Book the trip"
+      },
+      "status": "waiting",
+      "title": "trip",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "wake": {
+       "kind": "at",
+       "until": "2026-06-13T12:00:00Z"
+      },
+      "work_id": "trip"
+     }
+    }
+   ]
+  },
+  {
+   "asks": [],
+   "list": {
+    "needs": [],
+    "fresh": [],
+    "progress": [
+     {
+      "id": "on",
+      "title": "on",
+      "provider": "claude",
+      "sessions": [
+       "s1"
+      ]
+     }
+    ],
+    "stuck": [],
+    "waiting": [
+     {
+      "id": "idle",
+      "title": "idle",
+      "provider": "claude",
+      "sessions": [
+       "s2"
+      ]
+     }
+    ]
+   },
+   "name": "a Worker on it is progress, whatever the Work's record says; one whose agent is only open is not",
+   "pill": "1 in progress",
+   "workers": [
+    {
+     "id": "s1",
+     "name": "s1",
+     "status": "running",
+     "updated_at": "2026-06-10T11:58:00Z"
+    },
+    {
+     "id": "s2",
+     "name": "s2",
+     "status": "unknown",
+     "updated_at": "2026-06-10T11:58:00Z"
+    }
+   ],
+   "works": [
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "status": "waiting",
+      "title": "on",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "on",
+      "worker_sessions": [
+       {
+        "joined_at": "2026-06-10T08:00:00Z",
+        "live": true,
+        "name": "s1",
+        "provider": "claude",
+        "session_id": "s1",
+        "state": "running",
+        "updated_at": "2026-06-10T08:00:00Z"
+       }
+      ]
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "status": "waiting",
+      "title": "idle",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "idle",
+      "worker_sessions": [
+       {
+        "joined_at": "2026-06-10T08:00:00Z",
+        "live": true,
+        "name": "s2",
+        "provider": "claude",
+        "session_id": "s2",
+        "state": "running",
+        "updated_at": "2026-06-10T08:00:00Z"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "asks": [],
+   "list": {
+    "needs": [],
+    "fresh": [],
+    "progress": [
+     {
+      "id": "back",
+      "title": "back"
+     }
+    ],
+    "stuck": [
+     {
+      "id": "left",
+      "title": "left",
+      "at": "2026-06-06T12:00:00Z"
+     }
+    ],
+    "waiting": []
+   },
+   "name": "a result Brain has not settled is progress for a day, then stuck",
+   "pill": "1 in progress",
+   "workers": [],
+   "works": [
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z",
+      "review_since": "2026-06-10T03:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "status": "waiting",
+      "title": "back",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "back"
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z",
+      "review_since": "2026-06-06T12:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "status": "waiting",
+      "title": "left",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "left"
+     }
+    }
+   ]
+  },
+  {
+   "asks": [],
+   "list": {
+    "needs": [],
+    "fresh": [],
+    "progress": [],
+    "stuck": [
+     {
+      "id": "silent",
+      "title": "silent",
+      "provider": "claude",
+      "sessions": [
+       "s1"
+      ],
+      "at": "2026-06-08T12:00:00Z"
+     }
+    ],
+    "waiting": []
+   },
+   "name": "a Worker nobody heard from for a day is stuck",
+   "pill": "All quiet",
+   "workers": [
+    {
+     "id": "s1",
+     "name": "s1",
+     "status": "running",
+     "updated_at": "2026-06-08T12:00:00Z"
+    }
+   ],
+   "works": [
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "status": "waiting",
+      "title": "silent",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "silent",
+      "worker_sessions": [
+       {
+        "joined_at": "2026-06-10T08:00:00Z",
+        "live": true,
+        "name": "s1",
+        "provider": "claude",
+        "session_id": "s1",
+        "state": "running",
+        "updated_at": "2026-06-10T08:00:00Z"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "asks": [
+    {
+     "asked_at": "2026-06-10T09:00:00Z",
+     "closed_at": "2026-06-10T11:59:30Z",
+     "id": "a1",
+     "places": [],
+     "question": "Which one?",
+     "state": "answered",
+     "work_id": "told"
+    },
+    {
+     "asked_at": "2026-06-10T09:00:00Z",
+     "closed_at": "2026-06-10T10:00:00Z",
+     "id": "a2",
+     "places": [],
+     "question": "Which one?",
+     "state": "answered",
+     "work_id": "read"
+    }
+   ],
+   "list": {
+    "needs": [],
+    "fresh": [],
+    "progress": [
+     {
+      "id": "told",
+      "title": "told"
+     }
+    ],
+    "stuck": [],
+    "waiting": [
+     {
+      "id": "read",
+      "title": "read"
+     }
+    ]
+   },
+   "name": "an answer Brain has not read yet is progress; one it read and parked again waits",
+   "pill": "1 in progress",
+   "workers": [],
+   "works": [
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "status": "waiting",
+      "title": "told",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "told"
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "status": "waiting",
+      "title": "read",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "read"
+     }
+    }
+   ]
+  },
+  {
+   "asks": [],
+   "list": {
+    "needs": [],
+    "fresh": [],
+    "progress": [],
+    "stuck": [],
+    "waiting": [
+     {
+      "id": "later",
+      "title": "later",
+      "until": "2026-06-11T09:00:00Z"
+     }
+    ]
+   },
+   "name": "a snoozed question waits until its time",
+   "pill": "1 waiting",
+   "workers": [],
+   "works": [
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "question": "Ship it?",
+      "revision": 1,
+      "snoozed_until": "2026-06-11T09:00:00Z",
+      "status": "needs_input",
+      "title": "later",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "later"
+     }
+    }
+   ]
+  },
+  {
+   "asks": [],
+   "list": {
+    "needs": [],
+    "fresh": [],
+    "progress": [
+     {
+      "id": "fired",
+      "title": "Watch the build",
+      "trigger": true
+     }
+    ],
+    "stuck": [],
+    "waiting": []
+   },
+   "name": "a Trigger's own Work shows only while a firing is open",
+   "pill": "1 in progress",
+   "workers": [],
+   "works": [
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z",
+      "trigger": true
+     },
+     "work": {
+      "revision": 1,
+      "status": "waiting",
+      "title": "rest",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "rest"
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z",
+      "trigger": true
+     },
+     "work": {
+      "revision": 1,
+      "shown": {
+       "title": "Watch the build"
+      },
+      "status": "running",
+      "title": "fired",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "fired"
+     }
+    }
+   ]
+  },
+  {
+   "asks": [],
+   "list": {
+    "needs": [],
+    "fresh": [
+     {
+      "id": "came",
+      "title": "Compare the plans",
+      "line": "Plan B is cheaper by a third",
+      "at": "2026-06-10T11:00:00Z"
+     }
+    ],
+    "progress": [],
+    "stuck": [],
+    "waiting": []
+   },
+   "name": "closed: a result nobody opened is new, one opened is gone, a cancelled one never shows",
+   "pill": "All quiet",
+   "workers": [],
+   "works": [
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "shown": {
+       "line": "Plan B is cheaper by a third",
+       "title": "Compare the plans"
+      },
+      "status": "done",
+      "title": "came",
+      "unread_result": true,
+      "updated_at": "2026-06-10T11:00:00Z",
+      "work_id": "came"
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "status": "done",
+      "title": "opened",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "opened"
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "status": "cancelled",
+      "title": "dropped",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "dropped"
+     }
+    }
+   ]
+  },
+  {
+   "asks": [],
+   "list": {
+    "needs": [],
+    "fresh": [],
+    "progress": [
+     {
+      "id": "move",
+      "works": [
+       "move",
+       "copy",
+       "check"
+      ],
+      "title": "Move to the new host",
+      "state": "Copying",
+      "line": "Half is over",
+      "sessions": [
+       "s1"
+      ],
+      "ring": {
+       "stage": "moving",
+       "percent": 40
+      }
+     }
+    ],
+    "stuck": [],
+    "waiting": [
+     {
+      "id": "alone",
+      "title": "Its lead is closed"
+     }
+    ]
+   },
+   "name": "Works under one: one row, where the first of them stands, in its words",
+   "pill": "1 in progress",
+   "workers": [
+    {
+     "id": "s1",
+     "name": "s1",
+     "status": "running",
+     "updated_at": "2026-06-10T11:58:00Z"
+    }
+   ],
+   "works": [
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "shown": {
+       "line": "Waits for the copy",
+       "state": "Waiting on copy",
+       "title": "Move to the new host"
+      },
+      "status": "waiting",
+      "title": "move",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "wake": {
+       "kind": "at",
+       "until": "2026-06-12T12:00:00Z"
+      },
+      "work_id": "move"
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "progress": {
+       "percent": 40,
+       "stage": "moving"
+      },
+      "revision": 1,
+      "shown": {
+       "line": "Half is over",
+       "merged_into": "move",
+       "state": "Copying",
+       "title": "Copy the data"
+      },
+      "status": "running",
+      "title": "copy",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "copy",
+      "worker_sessions": [
+       {
+        "joined_at": "2026-06-10T08:00:00Z",
+        "live": true,
+        "name": "s1",
+        "provider": "claude",
+        "session_id": "s1",
+        "state": "running",
+        "updated_at": "2026-06-10T08:00:00Z"
+       }
+      ]
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "shown": {
+       "line": "After the copy",
+       "merged_into": "move",
+       "title": "Check the copy"
+      },
+      "status": "waiting",
+      "title": "check",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "check"
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "shown": {
+       "merged_into": "gone",
+       "title": "Its lead is closed"
+      },
+      "status": "waiting",
+      "title": "alone",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "alone"
+     }
+    }
+   ]
+  },
+  {
+   "asks": [],
+   "list": {
+    "needs": [],
+    "fresh": [],
+    "progress": [
+     {
+      "id": "p2",
+      "title": "p2"
+     },
+     {
+      "id": "p1",
+      "title": "p1"
+     }
+    ],
+    "stuck": [
+     {
+      "id": "s2",
+      "title": "s2",
+      "at": "2026-06-02T12:00:00Z"
+     },
+     {
+      "id": "s1",
+      "title": "s1",
+      "at": "2026-06-08T12:00:00Z"
+     }
+    ],
+    "waiting": [
+     {
+      "id": "w2",
+      "title": "w2",
+      "until": "2026-06-11T12:00:00Z"
+     },
+     {
+      "id": "w1",
+      "title": "w1",
+      "until": "2026-06-20T12:00:00Z"
+     },
+     {
+      "id": "w0",
+      "title": "w0"
+     }
+    ]
+   },
+   "name": "order: progress by the person's last word on it, stuck the longest first, waits by date and undated last",
+   "pill": "2 in progress",
+   "workers": [],
+   "works": [
+    {
+     "facts": {
+      "created": "2026-06-10T10:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "status": "running",
+      "title": "p1",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "p1"
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-01T10:00:00Z",
+      "mentioned": "2026-06-10T11:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "status": "running",
+      "title": "p2",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "p2"
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z",
+      "review_since": "2026-06-08T12:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "status": "waiting",
+      "title": "s1",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "s1"
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z",
+      "review_since": "2026-06-02T12:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "status": "waiting",
+      "title": "s2",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "s2"
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "status": "waiting",
+      "title": "w0",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "w0"
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "status": "waiting",
+      "title": "w1",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "wake": {
+       "kind": "at",
+       "until": "2026-06-20T12:00:00Z"
+      },
+      "work_id": "w1"
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "status": "waiting",
+      "title": "w2",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "wake": {
+       "kind": "at",
+       "until": "2026-06-11T12:00:00Z"
+      },
+      "work_id": "w2"
+     }
+    }
+   ]
+  }
+ ],
+ "heard_until": "2026-06-10T11:59:00Z",
+ "now": "2026-06-10T12:00:00Z"
+}

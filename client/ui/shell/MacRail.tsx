@@ -67,16 +67,15 @@ export function MacDock(props: { selected: () => string | null }) {
 }
 
 /**
- * The folded left pane peeks over the page (a press on the rail's Running, Waiting or Needs you): it closes when the
+ * The folded left pane peeks over the page (a press on the rail's In progress, Waiting or Needs you): it closes when the
  * person opens something from it, presses outside it or presses Esc.
  */
 export const railPeek = signal(false);
 
-/** The counts the rail keeps in view while the pane is folded (core/tray/model.ts: `quiet` rows are Waiting). */
+/** The counts the rail keeps in view while the pane is folded: how many rows each of its sections has. */
 const counts = computed(() => {
   const m = tray();
-  const quiet = m.running.filter((row) => row.quiet).length;
-  return { needs: m.needs.length, running: m.running.length - quiet, waiting: quiet };
+  return { needs: m.needs.length, progress: m.progress.length, waiting: m.waiting.length };
 });
 
 function CountButton(props: { testID: string; icon: IconName; label: string; count: () => number; seal?: boolean; motion?: "spin" | "breathe" }) {
@@ -121,7 +120,7 @@ export function MacRail() {
       <MaterialTint material="sidebar" />
       <View class="items-center gap-1">
         <If when={counts().needs}><CountButton testID="mac-rail-needs" icon="hand" label="Needs you" count={() => counts().needs} seal /></If>
-        <If when={counts().running} else={<CountButton testID="mac-rail-running" icon="running" label="Running" count={() => 0} />}><CountButton testID="mac-rail-running" icon="running" label="Running" count={() => counts().running} motion="spin" /></If>
+        <If when={counts().progress} else={<CountButton testID="mac-rail-progress" icon="running" label="In progress" count={() => 0} />}><CountButton testID="mac-rail-progress" icon="running" label="In progress" count={() => counts().progress} motion="spin" /></If>
         <If when={counts().waiting}><CountButton testID="mac-rail-waiting" icon="waiting" label="Waiting" count={() => counts().waiting} motion="breathe" /></If>
       </View>
       <View class="flex-1" />

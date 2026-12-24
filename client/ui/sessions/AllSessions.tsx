@@ -23,7 +23,7 @@ import {
   sessionTerminationConfirmMessage,
   sessionTerminationSummaryMessage,
 } from "../../core/sessions/sessionBulkTerminate";
-import { getCollapsedSessionSections, getWorkerAliases, markWorkerOpened, setCollapsedSessionSections, type StoredWorkerAliases } from "../../core/sessions/deviceState";
+import { getCollapsedSessionSections, getWorkerAliases, setCollapsedSessionSections, type StoredWorkerAliases } from "../../core/sessions/deviceState";
 import { groupWorkersByDirectory } from "../../core/sessions/workerDirectory";
 import { newRowKeys } from "../../core/sessions/newRows";
 import type { Worker } from "../../core/sessions/workers";
@@ -210,7 +210,6 @@ export function AllSessions(props: { nav: NavStackState<Route> }) {
   const onTop = () => props.nav.routes().at(-1)?.name === "allSessions";
   const place = keptList("sessions", () => untracked(rows).length);
   const open = (worker: Worker) => {
-    void markWorkerOpened(Storage, worker.id).catch(() => {});
     props.nav.push({ name: "session", workerId: worker.id, hint: { name: worker.name, cwd: worker.cwd, command: worker.command, startedAt: worker.started_at } });
   };
   const onPair = () => openPage({ name: "computer" }, { name: "pair" });

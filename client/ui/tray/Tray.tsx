@@ -16,7 +16,7 @@ import { haptic } from "../shell/haptics";
 import { decideApproval, answerPrompt } from "../../core/conversation/turn";
 import { isPromptGoneError, PROMPT_GONE_NOTICE } from "../../core/timeline/claudeChoiceModel";
 import { filterTray, liveFilter, TODAY_SHOWN, type TrayFilter, type TrayNoticeAction, type TrayRequest, type TrayRow as Row, type TrayTarget } from "../../core/tray/model";
-import { Icon } from "../kit/Icon";
+import { Icon, type IconName } from "../kit/Icon";
 import { PillButton } from "../kit/kit";
 import { homeShown, openBrainTerminal, openCalendarItem, openPage, openSession, openTrigger, openWorkDetail, trayOpen } from "../shell/nav";
 import { createMenuAnchor, showMenu } from "../kit/Menu";
@@ -31,7 +31,7 @@ import { createSideDismiss, type SideDismiss } from "../home/SideDismiss";
 import { MacPane, RowEnd, RowHair, RowText, RowTile } from "./rowParts";
 import { denseSidebar } from "../shell/layout";
 import { progressMarkLabel } from "../../core/work/judgedProgress";
-import { refreshOpened, setTraySort, tray, traySort } from "./state";
+import { tray } from "./state";
 
 /** Where the tray's rows open their pages: pushed over home (the phone's overlay) or in place of the page above Brain (the left pane). */
 export type TrayOpeners = {
@@ -81,7 +81,6 @@ const trayEntry = signal<"rise" | "side">("rise");
 export function openTraySideways(): void {
   if (untracked(trayOpen)) return;
   trayEntry.set("side");
-  refreshOpened();
   trayOpen.set(true);
 }
 
@@ -99,8 +98,10 @@ function onAndroidBack(listener: () => boolean): void {
   cleanup(BackHandler.on("press", listener));
 }
 
-/** A row in Mewla for Mac's pane (RESULT-DESIGN-PAIRS #6): 40 tall, radius 9, on the material; hover and selected the well. */
-const MAC_ROW = "min-h-[40px] gap-[9px] overflow-hidden rounded-lg px-2 py-1";
+/** A row in Mewla for Mac's pane (RESULT-DESIGN-PAIRS #6): radius 9, on the material; hover and selected the well. */
+const MAC_ROW = "gap-[9px] overflow-hidden rounded-lg px-2 py-1";
+/** What waits is listed as it is up to this many; more fold into one row. */
+const WAITING_LISTED = 3;
 /** The longest a resting finger holds the tray's order, should its lifting never be reported. */
 const FINGER_MAX = 30_000;
 
@@ -126,20 +127,22 @@ function Group(props: { children: JSX.Element; testID?: string }) {
 }
 
 /**
- * A tray row (SPEC §11 Tray row): 68 pt, a 28 pt tile, a title and a line, the end. A Work its one Worker runs has
- * two targets: the row opens the Work, the Worker's logo (with its ring) opens its Session (owner 11-19 16:10).
+ * A tray row (SPEC §11 Tray row): 68 pt with a line under its title, 50 without (In progress, Stuck: the end says where
+ * it stands); a 28 pt tile, the end. A Work its one Worker runs has two targets: the row opens the Work, the Worker's
+ * logo (with its ring) opens its Session (owner 11-19 16:10). `plain`: under a fold, no tile, its title where the others' are.
  */
-function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: TrayTarget) => void; selected?: boolean; last?: boolean }) {
+function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: TrayTarget) => void; selected?: boolean; last?: boolean; plain?: boolean }) {
   const row = props.row;
   const mac = MacPane();
+  const size = () => (mac ? `${MAC_ROW} ${row().line || row().where ? "min-h-[40px]" : "min-h-[32px]"} ${props.plain ? "pl-[33px]" : ""}` : `gap-3.5 pr-4 ${props.plain ? "pl-[58px]" : "pl-4"} ${row().line || row().where ? "min-h-[68px] py-3" : "min-h-[50px] py-2"}`);
   return (
-    <Button style={PRESS} activeStyle={PRESSED} testID="tray-row" accessibilityLabel={[row().title, row().line, row().end, row().mark ? progressMarkLabel(row().mark!) : ""].filter(Boolean).join(", ")} selected={props.selected} onPress={props.onPress}
-      class={`${mac ? MAC_ROW : "min-h-[68px] gap-3.5 px-4 py-3"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${row().past ? "opacity-55" : ""}`}>
+    <Button style={PRESS} activeStyle={PRESSED} testID="tray-row" accessibilityLabel={[row().title, row().count ? `${row().count} tasks` : "", row().where?.away ? `${row().where!.name}, offline` : "", row().line, row().end, row().mark ? progressMarkLabel(row().mark!) : ""].filter(Boolean).join(", ")} selected={props.selected} onPress={props.onPress}
+      class={`${size()} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${row().past ? "opacity-55" : ""}`}>
       <If when={props.selected}><SelectedWell /></If>
       {/* Mewla for Mac's Today (w-home, mac.js `todayRow`): the time where the tile goes, then the title; a running one ends with the ring. */}
       <If when={mac && row().tile.kind === "calendar"} else={<>
         {/* The Mac's pane: one target per row (the row opens the Work in the inspector, its Workers' Sessions from there). */}
-        <If when={mac ? undefined : row().tileTarget} else={<RowTile tile={() => row().tile} mark={() => row().mark} />}>
+        <If when={mac || props.plain ? undefined : row().tileTarget} else={<If when={!props.plain}><RowTile tile={() => row().tile} mark={() => row().mark} /></If>}>
           {(target) => <Button style={PRESS} activeStyle={PRESSED} testID="tray-row-session" accessibilityLabel="Open its Session" onPress={() => props.onTile(target())} class="-m-2 rounded-full p-2 active:opacity-60 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
             <RowTile tile={() => row().tile} mark={() => row().mark} />
           </Button>}
@@ -153,6 +156,25 @@ function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: 
       </If>
       <If when={!(mac || props.selected || props.last)}><RowHair /></If>
     </Button>
+  );
+}
+
+/** A section folded into one row that opens in place: its mark, its name, how many, a chevron. */
+function Fold(props: { name: string; label: string; icon: IconName; warn?: boolean; count: () => number; open: Signal<boolean>; children: JSX.Element }) {
+  const mac = MacPane();
+  return (
+    <View testID={`tray-${props.name}`}>
+      <Button style={PRESS} activeStyle={PRESSED} testID={`tray-${props.name}-toggle`} accessibilityLabel={`${props.label}, ${props.count()}`} accessibilityState={{ expanded: props.open() }}
+        onPress={() => { animateLayout(); props.open.set(!props.open()); }}
+        class={`group ${mac ? `${MAC_ROW} min-h-[32px]` : "min-h-[52px] gap-3.5 px-4"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
+        <View class={`${mac ? "size-4" : "size-7"} items-center justify-center`}><Icon name={props.icon} size={mac ? 16 : 22} tone={props.warn ? "warning" : "soft"} /></View>
+        <Text class={`flex-1 ${mac ? "text-mac-row text-muted-foreground" : "text-body"}`}>{props.label}</Text>
+        <Text class={`${mac ? "text-mac-small font-semibold" : "text-sub"} text-muted-foreground`} style={{ fontVariant: ["tabular-nums"] }}>{String(props.count())}</Text>
+        <Icon name={props.open() ? "chevron-up" : "chevron-down"} size={mac ? 14 : 18} tone="faint" />
+        <If when={!mac}><RowHair /></If>
+      </Button>
+      <If when={props.open()}>{props.children}</If>
+    </View>
   );
 }
 
@@ -191,18 +213,18 @@ export type TrayBodyProps = TrayProps & {
 };
 
 /**
- * The tray itself (SPEC §1.2, §3.2): its title ("Work"), the options glyph and +, the notice, Needs you, Running, Today,
- * Idle, Done and All Sessions. The phone's overlay and the wide layout's left pane both show it.
+ * The tray itself (SPEC §1.2, §3.2): its title ("Work"), the options glyph and +, the notice, Needs you, New, In
+ * progress, Today, then one group of folded rows: Stuck, Waiting, Done and All Sessions. The phone's overlay and the
+ * wide layout's left pane both show it; Mewla for Mac's has Done and All Sessions on its dock instead.
  */
 export function TrayBody(props: TrayBodyProps) {
   // The left pane on Mewla for Mac and on a desktop browser draws at the Mac's sizes (owner 12-17: one left pane); the phone's
   // tray, a foldable's pane and the perch keep theirs.
   const mac = Boolean(props.pane) && denseSidebar();
-  const doneOpen = signal(false);
-  // Mewla for Mac's pane (owner 12-16, the Mac redesign's option 1): Running lists every row that runs, never "N more";
-  // the queued and waiting Work under it is one Waiting row that opens in place (not kept), and Idle, Done and All
-  // Sessions leave the pane for the dock's All Sessions. The phone's tray keeps its sections.
+  // What opens in place, not kept.
+  const stuckOpen = signal(false);
   const waitingOpen = signal(false);
+  const doneOpen = signal(false);
   const filter = signal<TrayFilter>({});
   const busy = signal("");
   const said = signal("");
@@ -260,18 +282,8 @@ export function TrayBody(props: TrayBodyProps) {
     }
   };
   const menu = async () => {
-    const action = await showMenu({ title: "Tray", anchor: menuAnchor.node(), testID: "tray-menu-popover", items: [{ id: "sort", label: "Sort" }, { id: "services", label: "Services" }] });
-    if (action === "services") return servicesOpen.set(true);
-    if (action !== "sort") return;
-    const picked = await showMenu({
-      title: "Sort Running by",
-      anchor: menuAnchor.node(),
-      items: [
-        { id: "opened", label: "Last opened", checked: traySort() === "opened" },
-        { id: "activity", label: "Last active", checked: traySort() === "activity" },
-      ],
-    });
-    if (picked === "opened" || picked === "activity") setTraySort(picked);
+    const action = await showMenu({ title: "Tray", anchor: menuAnchor.node(), testID: "tray-menu-popover", items: [{ id: "services", label: "Services" }] });
+    if (action === "services") servicesOpen.set(true);
   };
   const m = () => tray();
   // The filter as the screen shows it: a picked count or project whose button has gone no longer filters
@@ -325,7 +337,7 @@ export function TrayBody(props: TrayBodyProps) {
   });
   const pick = (next: TrayFilter) => filter.set(next);
   // A swipe on the list moves between the project chips, All first (ui/home/SideDismiss.tsx): the chips are the tabs.
-  const tabs = () => [undefined, ...m().projects.map((project) => project.name)];
+  const tabs = () => [undefined, ...m().projects];
   props.swipe?.bind({
     index: () => Math.max(0, tabs().indexOf(shown().project)),
     count: () => (m().projects.length ? tabs().length : 1),
@@ -337,18 +349,18 @@ export function TrayBody(props: TrayBodyProps) {
     if (!swipe) return <View class="flex-1">{list}</View>;
     return <swipe.Pan testID="tray-pan"><View class="flex-1" style={{ transform: [{ translateX: swipe.pageOffset }] }}>{list}</View></swipe.Pan>;
   };
-  // The Mac's Running and Waiting (core/tray/model.ts `quiet`: queued or waiting Work under Running).
-  const live = () => f().running.filter((row) => !row.quiet);
-  const quiet = () => f().running.filter((row) => row.quiet);
-  const listed = () => m().needs.length + m().fresh.length + m().running.length + m().today.length + m().idle.length + m().done.length > 0;
+  const listed = () => m().needs.length + m().fresh.length + m().progress.length + m().stuck.length + m().waiting.length + m().today.length + m().done.length > 0;
+  const folded = () => f().waiting.length > WAITING_LISTED;
+  // The Mac's pane has the last group only while something is folded into it.
+  const foot = () => !mac || f().stuck.length > 0 || folded();
   const firstRead = delayed(() => !workersHydrated() && !m().notice && !listed());
   const selected = (key: string) => props.selected?.() === key;
   // The last row of its group has no hair under it. Rows are kept by their key:
   // the model is made again every second (elapsed times tick), and a row made anew re-makes its glyphs and logo,
   // which flashes on the web (a new canvas is blank until drawn).
-  const rows = (list: () => readonly Row[], more = () => false) => (
+  const rows = (list: () => readonly Row[], options: { more?: boolean; plain?: boolean } = {}) => (
     <Each of={list()} key={rowKey}>
-      {(item, index) => <TrayRow row={item} selected={selected(rowKey(item()))} last={!more() && index() === list().length - 1} onPress={() => openRow(item())} onTile={openTarget} />}
+      {(item, index) => <TrayRow row={item} selected={selected(rowKey(item()))} plain={options.plain} last={!options.more && index() === list().length - 1} onPress={() => openRow(item())} onTile={openTarget} />}
     </Each>
   );
   const bar = mac ? "size-7" : props.pane ? "size-10" : "size-11";
@@ -357,7 +369,7 @@ export function TrayBody(props: TrayBodyProps) {
       <View class={`flex-row items-center ${mac ? "min-h-[37px] gap-0.5 pb-0 pl-[14px] pr-1.5 pt-1.5" : props.pane ? "min-h-[52px] gap-0.5 px-4 pr-2" : "gap-2 px-4 pb-1 pt-4"}`}>
         {/* One word: the counts are on the section labels below, and the state control above says what needs you. */}
         <Text testID="tray-title" role="header" class={`flex-1 line-clamp-1 ${mac ? "text-mac-row font-semibold text-muted-foreground" : props.pane ? "text-body font-semibold" : "text-title font-bold tracking-title"}`}>Work</Text>
-        {/* The mock's order: the options glyph (Sort, Services), then + (New Session). */}
+        {/* The mock's order: the options glyph (Services), then + (New Session). */}
         <Button style={PRESS} activeStyle={PRESSED} ref={menuAnchor.ref} testID="tray-menu" accessibilityLabel="Options" onPress={() => void menu()} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}><Icon name="options" size={mac ? 16 : 24} tone="ink" /></Button>
         <Button style={PRESS} activeStyle={PRESSED} testID="tray-new" accessibilityLabel="New session" onPress={props.onNewSession} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}><Icon name="add" size={mac ? 16 : 24} tone="ink" /></Button>
       </View>
@@ -378,52 +390,30 @@ export function TrayBody(props: TrayBodyProps) {
               <Label title="New" count={f().fresh.length} />
               <Group>{rows(() => f().fresh)}</Group>
             </View></If>
-          <If when={!mac && f().running.length}><View testID="tray-running">
-              <Label title="Running" count={f().running.length} />
-              <Group>{rows(() => f().running)}</Group>
+          <If when={f().progress.length}><View testID="tray-progress">
+              <Label title="In progress" count={f().progress.length} />
+              <Group>{rows(() => f().progress)}</Group>
             </View></If>
-          <If when={mac && live().length}><View testID="tray-running">
-              <Label title="Running" count={live().length} />
-              <Group>{rows(live)}</Group>
-            </View></If>
-          <If when={mac && quiet().length}><View testID="tray-waiting" class="mt-1">
-              <Button style={PRESS} activeStyle={PRESSED} testID="tray-waiting-toggle" accessibilityLabel={`Waiting, ${quiet().length}`} accessibilityState={{ expanded: waitingOpen() }} onPress={() => waitingOpen.set(!waitingOpen())}
-                class={`group ${MAC_ROW} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
-                <View class="size-[24px] items-center justify-center"><Icon name="waiting" size={16} tone="soft" motion="breathe" /></View>
-                <Text class="flex-1 text-mac-row text-muted-foreground">Waiting</Text>
-                <Text class="text-mac-small font-semibold text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{String(quiet().length)}</Text>
-                {/* The chevron turns to open (motion.dur.base), rather than swapping glyphs. */}
-                <View style={{ transform: [{ rotate: waitingOpen() ? "90deg" : "0deg" }], transitionProperty: "transform", transitionDuration: motion.dur.base }}><Icon name="chevron-right" size={14} tone="faint" /></View>
-              </Button>
-              <If when={waitingOpen()}><Group>{rows(quiet)}</Group></If>
+          <If when={f().waiting.length && !folded()}><View testID="tray-waiting">
+              <Label title="Waiting" count={f().waiting.length} />
+              <Group>{rows(() => f().waiting.map((row) => ({ ...row, tile: { kind: "waiting" as const }, tileTarget: undefined })))}</Group>
             </View></If>
           <If when={f().today.length}><View testID="tray-today">
               <Label title="Today" link="Calendar" testID="tray-calendar" onLink={props.open.calendar} />
               <Group>{rows(() => f().today.slice(0, TODAY_SHOWN))}</Group>
             </View></If>
-          <If when={!mac && f().idle.length}><View testID="tray-idle">
-              <Label title="Idle" />
-              <Group>{rows(() => f().idle)}</Group>
-            </View></If>
-          <If when={!mac && f().done.length}><View testID="tray-done" class="mt-6">
-              <Group>
-                {/* One quiet row that opens in place: what is done stays findable without filling the list. */}
-                <Button style={PRESS} activeStyle={PRESSED} testID="tray-done-toggle" accessibilityLabel={`Done, ${f().done.length}`} onPress={() => doneOpen.set(!doneOpen())}
-                  class={`${mac ? MAC_ROW : "min-h-[52px] gap-2 px-4"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
-                  <Text class={`flex-1 ${mac ? "text-mac-row" : "text-body"}`}>Done</Text>
-                  <Text class="text-sub text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{String(f().done.length)}</Text>
-                  <Icon name={doneOpen() ? "chevron-up" : "chevron-down"} size={18} tone="faint" />
-                  <If when={doneOpen()}><RowHair left={() => 16} /></If>
-                </Button>
-                <If when={doneOpen()}>{rows(() => f().done)}</If>
-              </Group>
-            </View></If>
-          <If when={!mac}><Button style={PRESS} activeStyle={PRESSED} testID="tray-all-sessions" selected={selected("all")} onPress={props.open.allSessions}
-            class="mt-6 min-h-[52px] flex-row items-center justify-between overflow-hidden rounded-(--radius-group) bg-sheet-surface px-4 hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
-            <If when={selected("all")}><SelectedWell /></If>
-            <Text class="text-body">All Sessions</Text>
-            <Icon name="chevron-right" size={18} tone="faint" />
-          </Button></If>
+          <If when={foot()}><View class={mac ? "mt-1" : "mt-6"}><Group>
+              <If when={f().stuck.length}><Fold name="stuck" label="Stuck" icon="alert-circle" warn count={() => f().stuck.length} open={stuckOpen}>{rows(() => f().stuck, { more: true })}</Fold></If>
+              <If when={folded()}><Fold name="waiting" label="Waiting" icon="waiting" count={() => f().waiting.length} open={waitingOpen}>{rows(() => f().waiting, { more: true, plain: true })}</Fold></If>
+              <If when={!mac && f().done.length}><Fold name="done" label="Done" icon="check-circle" count={() => f().done.length} open={doneOpen}>{rows(() => f().done, { more: true })}</Fold></If>
+              <If when={!mac}><Button style={PRESS} activeStyle={PRESSED} testID="tray-all-sessions" selected={selected("all")} onPress={props.open.allSessions}
+                class="min-h-[52px] flex-row items-center gap-3.5 px-4 hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                <If when={selected("all")}><SelectedWell /></If>
+                <View class="size-7 items-center justify-center"><Icon name="sessions" size={22} tone="soft" /></View>
+                <Text class="flex-1 text-body">All Sessions</Text>
+                <Icon name="chevron-right" size={18} tone="faint" />
+              </Button></If>
+            </Group></View></If>
         </View>
       </Scroll></View>)}
     </MacPane.Provider>
@@ -433,18 +423,16 @@ export function TrayBody(props: TrayBodyProps) {
 /** The projects the open Work is under, as chips that filter (shown only with two or more): never a level. */
 function ProjectChips(props: { filter: () => TrayFilter; onPick: (next: TrayFilter) => void }) {
   const m = () => tray();
-  const chip = (name: string | undefined, label: string, count: number) => {
+  const chip = (name: string | undefined, label: string) => {
     const on = () => props.filter().project === name;
     return (
-      <Button style={PRESS} activeStyle={PRESSED} testID={name ? "tray-project" : "tray-project-all"} accessibilityLabel={`${label}, ${count}`} selected={on()} hitSlop={{ top: 6, bottom: 6 }}
+      <Button style={PRESS} activeStyle={PRESSED} testID={name ? "tray-project" : "tray-project-all"} accessibilityLabel={label} selected={on()} hitSlop={{ top: 6, bottom: 6 }}
         onPress={() => props.onPick({ ...props.filter(), project: name })}
-        class={`h-8 max-w-[240px] shrink-0 flex-row items-center gap-1.5 rounded-full px-3 active:opacity-70 ${on() ? "bg-foreground" : "bg-sheet-surface"} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
+        class={`h-8 max-w-[240px] shrink-0 flex-row items-center rounded-full px-3 active:opacity-70 ${on() ? "bg-foreground" : "bg-sheet-surface"} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
         <Text class={`shrink text-sub font-semibold line-clamp-1 ${on() ? "text-background" : ""}`}>{label}</Text>
-        <Text class={`shrink-0 text-caption ${on() ? "text-background opacity-70" : "text-muted-foreground"}`}>{String(count)}</Text>
       </Button>
     );
   };
-  const all = () => m().projects.reduce((sum, project) => sum + project.count, 0);
   // The chip row keeps the picked chip in view, as a swipe on the list moves it along (Telegram's folders).
   let row: ScrollRef | undefined;
   let scrolled = 0;
@@ -469,8 +457,8 @@ function ProjectChips(props: { filter: () => TrayFilter; onPick: (next: TrayFilt
   return (
     <Scroll testID="tray-projects" ref={(node) => (row = node)} horizontal scrollbar={false} keyboardShouldPersistTaps="handled" class="max-h-[44px] grow-0" contentClass="flex-row items-center gap-1.5 px-4 pb-1.5"
       onScroll={({ offset, size }) => { scrolled = offset.x; viewport = size.width; }} scrollEventThrottle={32}>
-      <View class="shrink-0" onLayout={placed("")}>{chip(undefined, "All", all())}</View>
-      <Each of={m().projects} key={(project) => project.name}>{(project) => <View class="shrink-0" onLayout={placed(project().name)}>{chip(project().name, project().name, project().count)}</View>}</Each>
+      <View class="shrink-0" onLayout={placed("")}>{chip(undefined, "All")}</View>
+      <Each of={m().projects} key={(project) => project}>{(project) => <View class="shrink-0" onLayout={placed(untracked(project))}>{chip(untracked(project), untracked(project))}</View>}</Each>
     </Scroll>
   );
 }

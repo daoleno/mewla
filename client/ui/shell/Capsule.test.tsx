@@ -211,7 +211,7 @@ describe("Brain's capsule header (SPEC §11)", () => {
   async function brainChat() {
     const app = await open(APP, { platform: "android", storage: paired, host: phoneHost({ brain, worker_sessions: [busy], conversations: { "brain-host": thread } }) });
     await app.waitFor("id:brain-chat", { timeout: 10_000 });
-    await app.waitFor("text:1 running", { timeout: 10_000 });
+    await app.waitFor("text:1 in progress", { timeout: 10_000 });
     await app.wait(300);
     return app;
   }
@@ -226,7 +226,7 @@ describe("Brain's capsule header (SPEC §11)", () => {
     // The cat and the state control stay, the state short ("● 1"); "Brain" and ⋯ are gone.
     expect(app.shows("id:home-cat")).toBe(true);
     expect(app.texts()).toContain("1");
-    expect(app.shows("text:1 running")).toBe(false);
+    expect(app.shows("text:1 in progress")).toBe(false);
     expect(app.shows("id:home-title")).toBe(false);
     expect(app.shows("id:brain-menu")).toBe(false);
     // The state control still opens the tray at once: no tap that only expands.
@@ -238,7 +238,7 @@ describe("Brain's capsule header (SPEC §11)", () => {
     await app.scroll("id:brain-chat", 2000);
     await app.waitFor("id:capsule");
     expect(app.shows("id:brain-menu")).toBe(true);
-    expect(app.shows("text:1 running")).toBe(true);
+    expect(app.shows("text:1 in progress")).toBe(true);
   }, 30_000);
 
   test("one more thing that needs the person brings it back", async () => {

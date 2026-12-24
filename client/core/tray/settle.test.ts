@@ -23,10 +23,10 @@ describe("the tray holds its order under the finger (craft S11)", () => {
   test("each tray list keeps its own order; requests by their key, rows by their target", () => {
     const row = (id: string) => ({ target: { kind: "session", id } }) as never;
     const request = (key: string) => ({ key }) as never;
-    const before = { needs: [request("r1"), request("r2")], fresh: [], running: [row("a"), row("b")], today: [], idle: [], done: [] };
-    const after = { ...before, needs: [request("r2"), request("r1")], running: [row("b"), row("c"), row("a")] };
+    const before = { needs: [request("r1"), request("r2")], fresh: [], progress: [row("a"), row("b")], stuck: [], waiting: [], today: [], done: [] };
+    const after = { ...before, needs: [request("r2"), request("r1")], progress: [row("b"), row("c"), row("a")] };
     const held = holdLists(after, orderOf(before));
     expect(orderOf(held).needs).toEqual(["r1", "r2"]);
-    expect(orderOf(held).running).toEqual(orderOf({ ...before, running: [row("a"), row("b"), row("c")] }).running);
+    expect(orderOf(held).progress).toEqual(orderOf({ ...before, progress: [row("a"), row("b"), row("c")] }).progress);
   });
 });

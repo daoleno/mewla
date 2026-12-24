@@ -50,7 +50,7 @@ refusing shows **Not sent**, with **Send again** and **Delete**.
 ## Follow the Work
 
 **The state control**, next to **Brain** in the header, says how things stand:
-"All quiet", "3 running", "2 need you", or the connection ("Connecting…",
+"All quiet", "3 in progress", "2 need you", "4 waiting", or the connection ("Connecting…",
 "Offline", "Pair again"). A Work with three Workers counts once. Tap it to open
 the tray; while offline the tray gives the reason with **Try again**. On a
 phone, a swipe to the left on Brain's chat opens the tray from the right (where
@@ -63,14 +63,19 @@ tab, closes it; project tabs themselves swipe left and right.
 | --- | --- |
 | **Needs you** | Requests only you can answer ([below](#requests)) |
 | **New** | A result is back and you have not opened it |
-| **Running** | Running Work, the latest change on top; queued and waiting Work at the end |
+| **In progress** | A Worker is on it, or Brain is about to read what came back. What you spoke of last is on top |
+| **Waiting** | It waits for someone, a date, or to be started; the earliest date first |
 | **Today** | Today's [Calendar](calendar.md) items |
-| **Idle**, **Done** | Sessions at rest, and finished Work (one row that opens in place) |
+| **Stuck** | Nobody has taken it up for a day; the longest first |
+| **Done** | Ended Sessions |
 
-Tap a count in the title ("2 need you · 3 new") to show only those rows;
-chips filter by project. Each Work row has a short name and one line on where
-it stands, in your language. Tap a row for [Work detail](#work-detail), or the
-Worker's logo for its Session.
+A row In progress is one line: its name, and where it stands in a word or two,
+in your language. More than three things waiting fold into one row, as Stuck
+and Done do; tap it to open the list in place. Work merged into another (**⋯ ›
+Merge with…**) is one row with how many it is. Tabs filter by project. Tap a
+row for [Work detail](#work-detail), or the Worker's logo for its Session.
+The phone, the Mac, the web and the [widgets](notifications.md) show the same
+rows and counts: your computer decides where each thing stands.
 
 **The goal.** When Brain has set one, it is the tray's first line with how much
 has come back ("Ship atlas-notes v1.4 this week · 2 of 5 back"). It goes when
@@ -103,8 +108,8 @@ Brain's chat too), a **Needs you** row in the tray, and a
 [notification](notifications.md). Answer in any of them and all three close
 at once; the card shrinks to one line with your answer.
 
-**Answer in the row.** A Needs you row says what is asked, over whose it is
-(the Work, the Session, or Brain). Tap it and the question opens there, whole:
+**Answer in the row.** A Needs you row says what is asked; a hand marks
+something only you can do. Tap it and the question opens there, whole:
 its lines and links, its answers with the recommended one first, **Done** for
 something you have to do, and **Other…** for your own words. One is open at a
 time. Once answered, the row says so for a moment and leaves, and the next one
@@ -129,8 +134,8 @@ Brain asks you, a sign-in or approval only you can give, and a Trigger whose
 check keeps failing or that paused itself. A Worker's own decisions go to
 Brain (its Work reads **Reviewing**), unless Brain cannot answer them (a
 sign-in, an approval outside the brief). A Session you started yourself asks
-you directly. A Work waiting on something with nothing asked is a quiet
-**Waiting** row.
+you directly. A Work waiting on something with nothing asked is under
+**Waiting**.
 
 **Brain's questions** come with up to four one-tap answers; the one Brain
 recommends is tagged **Brain's pick**. Brain can ask while a Worker still holds

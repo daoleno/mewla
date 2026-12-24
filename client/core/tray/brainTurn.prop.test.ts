@@ -16,7 +16,7 @@ function worker(id: string, status: Worker["status"]): Worker {
 }
 
 function input(patch: Partial<TrayInput>): TrayInput {
-  return { hasServer: true, computerName: "atlas", connection: "connected", pairAgain: false, surface: "chat", workers: [], today: [], alerts: [], opened: {}, now: NOW, ...patch };
+  return { hasServer: true, computerName: "atlas", connection: "connected", pairAgain: false, surface: "chat", workers: [], today: [], alerts: [], now: NOW, ...patch };
 }
 
 test("prop: Brain's turn reads as Working, never All quiet, until something else runs", () => {
@@ -24,7 +24,7 @@ test("prop: Brain's turn reads as Working, never All quiet, until something else
     fc.property(fc.array(fc.constantFrom<Worker["status"]>("running", "done", "failed", "unknown"), { maxLength: 4 }), fc.boolean(), (statuses, brainTurn) => {
       const workers = statuses.map((status, index) => worker(`w${index}`, status));
       const model = trayModel(input({ workers, brainTurn }));
-      if (model.runningCount > 0) {
+      if (model.progress.length > 0) {
         expect(model.state.kind).toBe("running");
       } else if (brainTurn) {
         expect(model.state.kind).toBe("working");

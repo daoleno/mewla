@@ -396,3 +396,21 @@ func TestLiveStateBroadcastShape(t *testing.T) {
 	}
 	_ = io.Discard
 }
+
+// The page is sent again only when its rows are others: here because a day
+// passed on a result nobody took up, with no event at all.
+func TestTheWorkPageIsSentAgainWhenItsRowsMove(t *testing.T) {
+	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	back := now.Add(-23 * time.Hour)
+	snapshot := brain.Snapshot{CurrentWork: []brain.CurrentWork{{ID: "w1", Title: "Copy the data", Status: brain.WorkWaiting, List: brain.WorkListFacts{ReviewSince: &back}}}}
+	hub := &liveHub{}
+	if !hub.listMoved(snapshot, now) {
+		t.Fatal("the first page was not sent")
+	}
+	if hub.listMoved(snapshot, now.Add(time.Minute)) {
+		t.Fatal("the same page was sent again")
+	}
+	if !hub.listMoved(snapshot, now.Add(2*time.Hour)) {
+		t.Fatal("a result that became stuck did not move the page")
+	}
+}

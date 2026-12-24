@@ -8,7 +8,6 @@
  * | `mewla:agent_aliases` | JSON object, Session key → nickname (trimmed, non-empty). |
  * | `mewla:v1:collapsed_session_sections` | JSON array of folded section keys (`<serverId>::cwd::<dir>`, `::project::<name>`, `::fallback`); removed when empty. |
  * | `mewla:codex_render_modes` | JSON object, Session key → `"chat"` or `"terminal"`. |
- * | `mewla:recent_agent_opens` | JSON object, Session key → open time in ms; the newest 100. |
  * | `mewla:terminal_font_size` | The phones' terminal text size in points, a whole number 8–14, set by a pinch (new in the NSH app). |
  * | `mewla:remote_chat_update_told` | JSON array of computer ids whose "update Mewla there" was said here (new in 0.5.14). |
  *
@@ -19,7 +18,6 @@
 import type { KeyValueStore } from "../platform";
 
 export const DEVICE_STATE_KEYS = {
-  recentWorkerOpens: "mewla:recent_agent_opens",
   workerAliases: "mewla:agent_aliases",
   collapsedSessionSections: "mewla:v1:collapsed_session_sections",
   interfaceRenderModes: "mewla:codex_render_modes",
@@ -29,52 +27,12 @@ export const DEVICE_STATE_KEYS = {
 
 const KEYS = DEVICE_STATE_KEYS;
 
-export type StoredRecentWorkerOpens = Record<string, number>;
 export type StoredWorkerAliases = Record<string, string>;
 export type StoredInterfaceRenderMode = "chat" | "terminal";
 export type StoredInterfaceRenderModes = Record<
   string,
   StoredInterfaceRenderMode
 >;
-
-export async function getRecentWorkerOpens(storage: KeyValueStore): Promise<StoredRecentWorkerOpens> {
-  const value = await storage.getItem(KEYS.recentWorkerOpens);
-  if (!value) return {};
-
-  try {
-    const parsed = JSON.parse(value) as Record<string, unknown>;
-    const normalized: StoredRecentWorkerOpens = {};
-    for (const [workerId, openedAt] of Object.entries(parsed)) {
-      if (typeof openedAt === "number" && Number.isFinite(openedAt)) {
-        normalized[workerId] = openedAt;
-      }
-    }
-    return normalized;
-  } catch {
-    return {};
-  }
-}
-
-export async function markWorkerOpened(
-  storage: KeyValueStore,
-  workerId: string,
-  openedAt: number = Date.now(),
-): Promise<void> {
-  const current = await getRecentWorkerOpens(storage);
-  const next: StoredRecentWorkerOpens = {
-    ...current,
-    [workerId]: openedAt,
-  };
-
-  const entries = Object.entries(next)
-    .sort((left, right) => right[1] - left[1])
-    .slice(0, 100);
-
-  await storage.setItem(
-    KEYS.recentWorkerOpens,
-    JSON.stringify(Object.fromEntries(entries)),
-  );
-}
 
 /** Keys of the Sessions directory sections the person folded; each key names its server. */
 export async function getCollapsedSessionSections(storage: KeyValueStore): Promise<string[]> {

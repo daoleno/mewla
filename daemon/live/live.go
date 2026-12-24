@@ -92,12 +92,11 @@ type State struct {
 	Question    *Question `json:"question"`
 
 	// Items are the rows the surfaces draw (items.go): what needs the person,
-	// newest first, then what runs, the one that started last first; at most
-	// three. Running counts the running rows as the app's header does (a Work
-	// with several Workers is one); Queued and Waiting are the quiet rows.
+	// newest first, then what is in progress, the one that started last first;
+	// at most maxItems. Running is the app header's "N in progress", Waiting
+	// its Waiting section (brain.NewWorkList).
 	Items   []Item `json:"items"`
 	Running int    `json:"running"`
-	Queued  int    `json:"queued,omitempty"`
 	Waiting int    `json:"waiting,omitempty"`
 }
 
@@ -156,7 +155,7 @@ func ProjectInput(in Input, now time.Time) State {
 	surface := project(in, now)
 	state.Items = surface.items()
 	state.Running = len(surface.running)
-	state.Queued, state.Waiting = surface.queued, surface.waiting
+	state.Waiting = surface.waiting
 	if state.Kind == KindIdle && state.Running > 0 {
 		newest := surface.running[0]
 		state.Kind = KindRunning

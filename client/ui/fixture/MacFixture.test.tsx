@@ -82,11 +82,9 @@ describe("the Mac fixture", () => {
     expect(app.texts()).toContain("workbench");
     expect(app.texts().join("\n")).toContain("Cache layer for the catalogue API");
     expect(app.shows("id:composer")).toBe(true);
-    // The pane (owner 12-16, option 1): Running lists every row that runs, never "N more"; queued and waiting Work is
-    // one Waiting row that opens in place; no Idle, no Done, no All Sessions row (the dock has it); Today under them.
-    await app.waitFor("id:tray-running >> id:tray-row", { timeout: 10_000 });
-    expect(app.shows("id:tray-running-more")).toBe(false);
-    expect(app.shows("id:tray-idle")).toBe(false);
+    // The pane (owner 12-16, option 1): In progress lists every row, never "N more"; what is stuck and a long
+    // Waiting are rows that open in place; no Done, no All Sessions row (the dock has it); Today under them.
+    await app.waitFor("id:tray-progress >> id:tray-row", { timeout: 10_000 });
     expect(app.shows("id:tray-done")).toBe(false);
     expect(app.shows("id:tray-all-sessions")).toBe(false);
     expect(app.shows("id:pane-brain")).toBe(false);
@@ -190,9 +188,9 @@ describe("the Mac fixture", () => {
     const app = await open("./MacFixtureApp.tsx", { platform: "macos", width: 900, height: 700, storage, host: phoneHost({}), clock: { time: FIXTURE_NOW } });
     await app.waitFor("id:mac-rail", { timeout: 15_000 });
     expect(app.shows("id:left-pane")).toBe(false);
-    expect(app.shows("id:mac-rail-running")).toBe(true);
+    expect(app.shows("id:mac-rail-progress")).toBe(true);
     expect(app.shows("id:mac-rail >> id:mac-place-settings")).toBe(true);
-    await app.press("id:mac-rail-running");
+    await app.press("id:mac-rail-progress");
     await app.waitFor("id:left-pane", { timeout: 5_000 });
     await app.press("id:rail-peek-scrim");
     await app.waitUntil(() => !app.shows("id:left-pane"), { timeout: 5_000 });

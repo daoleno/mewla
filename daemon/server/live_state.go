@@ -56,6 +56,8 @@ type liveHub struct {
 	// re-projects without building a new snapshot.
 	last    brain.Snapshot
 	hasLast bool
+	// list is the Work page the apps were last sent (listMoved).
+	list string
 
 	answerMu sync.Mutex
 	answers  map[string]map[string]any
@@ -113,10 +115,29 @@ func (s *Server) startLive(ctx context.Context) {
 			case <-ticker.C:
 				if snapshot, err := s.liveSnapshot(); err == nil {
 					s.observeLive(snapshot)
+					// A day passed on a result, or a Worker that began or
+					// stopped with no Work event: the page's rows moved.
+					if hub.listMoved(snapshot, time.Now()) {
+						s.emitBrainSnapshotBroadcast(snapshot)
+					}
 				}
 			}
 		}
 	}()
+}
+
+// listMoved says the Work page is no longer the one the apps were last sent,
+// and takes the new one as sent.
+func (h *liveHub) listMoved(snapshot brain.Snapshot, now time.Time) bool {
+	raw, err := json.Marshal(brain.NewWorkList(snapshot, now))
+	if err != nil {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	moved := h.list != string(raw)
+	h.list = string(raw)
+	return moved
 }
 
 func (s *Server) liveSnapshot() (brain.Snapshot, error) {

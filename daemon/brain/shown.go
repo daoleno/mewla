@@ -21,8 +21,10 @@ import (
 // person set is never written by the judge again. Like Progress it is
 // presentation state: setting it never moves the Work's Revision.
 type WorkShown struct {
-	Title   string `json:"title,omitempty"`
-	Line    string `json:"line,omitempty"`
+	Title string `json:"title,omitempty"`
+	Line  string `json:"line,omitempty"`
+	// State is where it stands in a few words, for the end of a row.
+	State   string `json:"state,omitempty"`
 	Next    string `json:"next,omitempty"`
 	Project string `json:"project,omitempty"`
 	// Kind is what sort of work it is (WorkKinds), for Stats: the kind judge
@@ -34,11 +36,14 @@ type WorkShown struct {
 	Ask   string `json:"ask,omitempty"`
 	AskOf string `json:"ask_of,omitempty"`
 	// JudgedAt is when the judge last wrote it; ChangedAt when what a person
-	// sees (title, line or project) last changed, by the judge or the person.
+	// sees (title, line, state or project) last changed, by the judge or the person.
 	JudgedAt  time.Time `json:"judged_at,omitempty"`
 	ChangedAt time.Time `json:"changed_at,omitempty"`
 	// ByPerson names the fields the person set ("title", "project").
 	ByPerson []string `json:"by_person,omitempty"`
+	// Format is the shownFormat the judge last wrote it in: an open Work in an
+	// older one is written once more (requestChanged).
+	Format int `json:"format,omitempty"`
 	// Status is where the Work stood when the judge last wrote the line
 	// ("active", "waiting" or "done"), so a list can tell a line written
 	// while it ran from one that says how it ended.
@@ -129,6 +134,8 @@ const (
 	shownLineMax    = 110
 	shownNextMax    = 200
 	shownProjectMax = 24
+	// shownStateWidth bounds State, in latin letters: a CJK character is two.
+	shownStateWidth = 16
 	// shownAskMax bounds Ask: one row beside a name (the judge aims for 24).
 	shownAskMax = 32
 	// shownAskedMax bounds Asked; the first asks are kept, as they name the Work.
@@ -142,6 +149,27 @@ const (
 	// shownNoteMax bounds a step's note: a few words beside the round.
 	shownNoteMax = 24
 )
+
+// shownFormat is what the judge writes for a row now. Raise it when rows need
+// something the judge did not write before.
+const shownFormat = 1
+
+// stateWord is the judge's few words, or none when they are not a few: a row's
+// end is never cut off mid-word.
+func stateWord(value string) string {
+	value = strings.TrimRight(strings.Join(strings.Fields(value), " "), "。.…")
+	width := 0
+	for _, r := range value {
+		width++
+		if r >= 0x1100 {
+			width++
+		}
+	}
+	if width > shownStateWidth {
+		return ""
+	}
+	return value
+}
 
 // cjkText says whether text carries Han, kana or Hangul.
 func cjkText(text string) bool {
@@ -183,7 +211,7 @@ func (s *WorkShown) view() *WorkShown {
 		return nil
 	}
 	out := cloneWorkShown(s)
-	out.Asked, out.SoFar, out.Steps = nil, nil, nil
+	out.Asked, out.SoFar, out.Steps, out.Format = nil, nil, nil, 0
 	return out
 }
 
@@ -213,6 +241,7 @@ func (s *WorkShown) setByPerson(field string) bool {
 type shownVerdict struct {
 	Title   string
 	Line    string
+	State   string
 	Next    string
 	Project string
 	// Ask is the short question, AskOf the question the judge read (empty: it asks nothing).
@@ -284,6 +313,11 @@ func applyShownVerdict(prior *WorkShown, verdict shownVerdict, now time.Time) (W
 			stepped = true
 		}
 	}
+	if state := stateWord(verdict.State); state != next.State {
+		// Never the word of an earlier moment: one that says nothing leaves none.
+		next.State, changed = state, true
+	}
+	next.Format = shownFormat
 	set("next", &next.Next, verdict.Next, shownNextMax)
 	set("project", &next.Project, verdict.Project, shownProjectMax)
 	// The ask follows the question it was written for: none asked, none kept; a judge with no word keeps the last
@@ -648,9 +682,9 @@ func buildShownContext(item Work, messages []personMessage, projects []string, n
 	// Last, so it is the rule the judge reads nearest its answer: a brief, reports and notes in another
 	// language pull the words toward theirs.
 	if language != "" {
-		fmt.Fprintf(&b, "\nThe person writes in %s: write title, line and next in %s.\n", language, language)
+		fmt.Fprintf(&b, "\nThe person writes in %s: write title, line, word and next in %s.\n", language, language)
 	} else {
-		b.WriteString("\nWrite title, line and next in the language of the person's own messages above.\n")
+		b.WriteString("\nWrite title, line, word and next in the language of the person's own messages above.\n")
 	}
 	return b.String()
 }

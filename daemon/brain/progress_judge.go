@@ -267,6 +267,9 @@ func (s *Service) requestChanged() {
 			(item.Status == WorkDone && !closedInList(item, now)) {
 			continue
 		}
+		item = s.store.withAsk(item)
+		// Its row lacks what rows show now: written once more, which records the format.
+		old := olderFormat(item) && !s.ownedByTrigger(item.ID)
 		key := brainKey(item)
 		var seen, judged ProgressEvidence
 		if item.Progress != nil && item.Progress.Seen != nil {
@@ -276,7 +279,7 @@ func (s *Service) requestChanged() {
 			judged = *item.Progress.Judged
 		}
 		// Nothing new from Brain and nothing seen that is not judged: the common case, no write.
-		if seen.Brain == key && seen == judged {
+		if seen.Brain == key && seen == judged && !old {
 			continue
 		}
 		p.mu.Lock()
@@ -286,10 +289,10 @@ func (s *Service) requestChanged() {
 		if pending && seen.Brain == key {
 			continue
 		}
-		due := seen != judged
+		due := seen != judged || old
 		// Only what moves a Work at once is fresh: Brain's change, a new turn or one ending. A report left
 		// unjudged by a restart keeps its gap; a restart is not news.
-		fresh := seen.Brain != key || seen.Turn != judged.Turn || seen.Ended != judged.Ended
+		fresh := old || seen.Brain != key || seen.Turn != judged.Turn || seen.Ended != judged.Ended
 		if seen.Brain != key {
 			var err error
 			if due, err = s.store.noteBrainEvidence(item.ID, key); err != nil {
@@ -302,6 +305,12 @@ func (s *Service) requestChanged() {
 			s.requestProgress(item.ID, "", fresh)
 		}
 	}
+}
+
+// olderFormat says an open Work's row was written before the judge wrote what
+// rows show now.
+func olderFormat(item Work) bool {
+	return item.Status != WorkDone && item.Shown != nil && !item.Shown.JudgedAt.IsZero() && item.Shown.Format < shownFormat
 }
 
 // closedInList says a closed Work's row is still one the person reads: the
@@ -437,6 +446,7 @@ func (s *Service) judgeProgress(ctx context.Context, workID string) {
 	if !ok || item.Status == WorkCancelled || ask == nil {
 		return
 	}
+	item = s.store.withAsk(item)
 	said, asked, read := s.workerSaid(item)
 	// A live Worker's last message is the one just read; when the read failed
 	// the recorded conversation still shows how far the Work is, and no ask is
@@ -528,24 +538,25 @@ Keep a checklist of the Work's outcomes and mark it.
 - state: done needs concrete evidence in the context; doing means visibly started; todo otherwise.
 - An outcome given as done goes back to doing or todo only when the context shows it was reopened (Brain or a person sent it back, a later check failed). List each such outcome in reopened with the reason in a few words.
 - proof: the numbers of the deliverables listed under "Deliverables" that show this outcome done or under way: the pull request that makes it, the file, page or picture it produced. Judge each deliverable by what it is and where it was named: an issue, a pull request of other work, a page from a reply about something else, or a file the brief only gave as input proves nothing. Each deliverable goes on one outcome at most, the one it shows most directly (a pull request that carries the whole Work goes on the outcome of it being merged or shipped, not on every outcome); one that proves no outcome is on none. Empty when none proves it, and always for every outcome when nothing is listed.
-Also say how the Work reads in the person's list of everything they asked for. Write title, line and next in the language the person writes their own messages in (given below), even when the brief, the reports and Brain's notes are in another language; when what was shown so far is in another language, write it anew in theirs. Only when there are no messages of theirs, in the brief's language.
+Also say how the Work reads in the person's list of everything they asked for. Write title, line, word and next in the language the person writes their own messages in (given below), even when the brief, the reports and Brain's notes are in another language; when what was shown so far is in another language, write it anew in theirs. Only when there are no messages of theirs, in the brief's language.
 - title: a short name for the outcome the person wants, which they recognise at once, at most 6 words in English or 14 characters in Chinese or Japanese. Name the thing, not the activity, and never a code name, file name or id. Lead with the product when it helps.
 - line: where it stands now, in plain words, at most 14 words (28 CJK characters): what is done or found, and what it waits on. Never a status word alone ("Running", "In progress"), a percentage, or how long it has run.
-  - When it is parked or not started and Brain asks the person nothing, begin the line by saying nothing is needed from the person ("Nothing needed from you:", "无需你操作："), then say in a few words what it waits for (a Worker, a review, a date, a release). A phone shows one line, so this comes first. Only when Brain asks the person a question may the line ask anything of them.
-  - When a Worker is on it, the line says what is done and what is being done now; it does not begin with "nothing needed": rows the person scans must not all start alike.
+  - When it is parked or not started, the line says what it waits for and nothing else, at most 8 words (16 CJK characters): "Waiting for the designer's reply", "等设计师回复". The list has a place for what waits, so never say that nothing is needed from the person. Only when Brain asks the person a question may the line ask anything of them.
+  - When a Worker is on it, the line says what is done and what is being done now.
   - When something is not handled yet, say who handles it next (Brain, a Worker, a scheduled run); never that nobody has looked, which reads as left for the person.
   - When it is closed, say how it ended: what came out.
   - Brain's notes are shorthand for Brain: say what they mean in your own plain words; never copy them.
+- word: the same in the fewest words, for the narrow end of its row beside the title: 2 to 5 characters in Chinese or Japanese, one or two short words in English. What is being done to it right now, in words of your own that fit this Work ("在写", "复测中", "等审核", "Brain 在审"; "Drafting", "In review"), never one that fits every Work ("Running", "In progress", "进行中", "处理中"), and nothing the title already says. Same language rule as the line, no punctuation.
 - next: the next step, one short sentence.
-- In title, line and next: no ids or hashes (of a Session, Work, Trigger, commit or run), no internal words (turn, lease, wake, wait_for, judged, fence, tick), and a time only as the person's local time (given below), as they would say it ("明早 11:17", "tomorrow 11:17"), never UTC.
-- ask: only when Brain asks the person a question (see where it stands): that question as one short row the person answers from, at most 24 characters in English (12 in Chinese or Japanese), in the question's own language, keeping what must be decided ("14-day or 7-day trial?", "Ship on Friday?"). No preamble, no ids. Empty when there is no question.
+- In title, line, word and next: no ids or hashes (of a Session, Work, Trigger, commit or run), no internal words (turn, lease, wake, wait_for, judged, fence, tick), and a time only as the person's local time (given below), as they would say it ("明早 11:17", "tomorrow 11:17"), never UTC.
+- ask: only when Brain asks the person a question (see where it stands): that question as one short row the person answers from, at most 24 characters in English (12 in Chinese or Japanese), in the question's own language, keeping what must be decided ("14-day or 7-day trial?", "Ship on Friday?"). When it asks the person to do something, not to decide, it is that thing to do, named so it is clear alone, with no question mark ("Sign the lease", "给猫预约体检"). No preamble, no ids. Empty when there is no question.
 - project: the product or repository it belongs to, in one or two words as the person calls it. Reuse a name from the projects already in use when it fits. Empty when it belongs to no project (a one-off question).
 - step: the one round that ended since the last judgment, for the person's Process list; empty kind and text when no Worker reported back and nothing was answered since (a judgment of the same news, or a Worker still working, is not a step). text: what the Worker came back with, one plain sentence, at most 24 characters in Chinese or Japanese (12 words in English), no ids, hashes or PR or run numbers (those show beside it). kind: delivered (it came back and nothing was sent back), sent_back (Brain or a reviewer sent it back), asked (it came back asking Brain or the person), accepted (Brain accepted it as done), waiting (it parked on something). note: for sent_back the reason, for asked the question, said by you in the person's language (never the Worker's words copied), at most 24 characters in Chinese or Japanese (12 words in English), like 「问 Brain：先合并还是先修」; empty for the other kinds and whenever there is nothing to add. Same language rule as the line. Steps written so far are listed below: never write one again.
 - asked: the numbers of the person's own messages listed below that asked for this Work or added to it, usually one or two. Many of those messages are about other Work: leave them out. Empty when none is about it.
 - leftovers: only when the Work is closed (see where it stands): steps someone must still do for this Work's outcome, each in a few words for Brain, such as a setting not changed, a change not released, a check still to run live, a step the person must take. A Work is judged on what its own objective assigns. When the objective points to a shared or common brief and names one part of it ("do part A"), the shared brief also lists the other Workers' parts: only the assigned part, with the common rules the shared brief states for it, is this Work's, and the other parts are other Works' even when no card for them is open. Read the Worker's last result and any result file first (Brain's reason for closing is added to the Worker's result, never in place of it: what the Worker's result shows done stays done even when Brain's reason does not repeat it): what they show done is not a leftover, even when the line says it is unconfirmed. A step the brief asked of the Worker or of Brain (a record, a tick file, a state or queue entry) that the result does not restate is not a leftover either: Brain closed the Work after reading the result, and "confirm that it was done" is never a leftover unless something in the context says it was not done. A detail nobody proved, a question nobody needs answered, or something nice to know is not a leftover. A step that already has an owner is not a leftover either: one the close reason or the result hands to another Work (the open Works below carry their titles), card, Trigger or Worker, or that belongs to a person outside Mewla who was already told (a teammate, a customer). A step the person declined or deferred with no time ("wait", "not now", "plan stays for when they restart it") is not a leftover either: nobody owes it until the person restarts it. Only a step nobody owns yet, and nobody decided to hold, is. Empty when nothing is left, and always empty while the Work is open.
 - waiting_on_brain: only what the Worker's last message (given whole under "The Worker's last message") itself leaves Brain or the person to answer or decide before the Worker can go on with part of the Work: a question, a choice, a key, access or a route it needs, "waiting on Brain: …". Say each of those asks in a few words for Brain, in one sentence in English, in the order the message gives them. Only that message puts an ask here: never the reports, the events, the checklist, what was shown before or anything Brain was asked earlier, and nothing when no last message is given. "Asked of Brain before, and handled" lists earlier asks and what Brain noted on each. An ask in the message that is also listed there is left out only when that note settles that very ask (gives the answer or what was wanted) or says who now has it (someone was asked, a reviewer was started, a check is pending). A note that only acknowledges, thanks, or speaks of something else has not answered it: when the message asks it again, list it, and always when the message says the answer missed it. Brain or a person answering it later in the context, or the Worker going on to say it decided itself, empties it. Empty (the empty string, never a placeholder such as "none" or quotes) when the message asks nothing, only reports, or only says what the Worker will do next.`
 
-const progressSchema = `{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"line":{"type":"string"},"next":{"type":"string"},"project":{"type":"string"},"ask":{"type":"string"},"asked":{"type":"array","items":{"type":"integer"}},"step":{"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["","delivered","sent_back","asked","accepted","waiting"]},"text":{"type":"string"},"note":{"type":"string"}},"required":["kind","text","note"]},"measurable":{"type":"boolean"},"outcomes":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"text":{"type":"string"},"weight":{"type":"integer","minimum":1,"maximum":3},"state":{"type":"string","enum":["todo","doing","done"]},"proof":{"type":"array","items":{"type":"integer"}}},"required":["id","text","weight","state","proof"]}},"reopened":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"dropped":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"reason":{"type":"string"},"leftovers":{"type":"array","items":{"type":"string"}},"waiting_on_brain":{"type":"string"}},"required":["title","line","next","project","ask","asked","step","measurable","outcomes","reopened","dropped","reason","leftovers","waiting_on_brain"]}`
+const progressSchema = `{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"line":{"type":"string"},"word":{"type":"string"},"next":{"type":"string"},"project":{"type":"string"},"ask":{"type":"string"},"asked":{"type":"array","items":{"type":"integer"}},"step":{"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["","delivered","sent_back","asked","accepted","waiting"]},"text":{"type":"string"},"note":{"type":"string"}},"required":["kind","text","note"]},"measurable":{"type":"boolean"},"outcomes":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"text":{"type":"string"},"weight":{"type":"integer","minimum":1,"maximum":3},"state":{"type":"string","enum":["todo","doing","done"]},"proof":{"type":"array","items":{"type":"integer"}}},"required":["id","text","weight","state","proof"]}},"reopened":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"dropped":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"reason":{"type":"string"},"leftovers":{"type":"array","items":{"type":"string"}},"waiting_on_brain":{"type":"string"}},"required":["title","line","word","next","project","ask","asked","step","measurable","outcomes","reopened","dropped","reason","leftovers","waiting_on_brain"]}`
 
 var (
 	lifecycleSuffix = lazyre.New(`(?s)\n*Mewla (lifecycle protocol|delegated turn contract):.*$`)

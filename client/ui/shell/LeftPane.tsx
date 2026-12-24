@@ -1,4 +1,4 @@
-import { computed, effect, keymap, PanResponder, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, keymap, PanResponder, Text, untracked, View, type ViewRef } from "nsh";
 import { OneLine } from "../kit/OneLine";
 import { Button } from "nsh/base";
 import { brainRowLine, paneSelection, paneStateLine } from "../../core/tray/pane";
@@ -12,7 +12,7 @@ import { Icon } from "../kit/Icon";
 import { newSessionOpen } from "../screens/NewSession";
 import { brain, brainThread, current } from "../session";
 import { StateDotMark } from "../tray/StateControl";
-import { refreshOpened, tray } from "../tray/state";
+import { tray } from "../tray/state";
 import { SelectedWell } from "../tray/SelectedWell";
 import { homeHeaderInset, TrayBody, type TrayOpeners } from "../tray/Tray";
 import { currentBrain } from "../brain";
@@ -184,11 +184,6 @@ export function PaneHandle() {
  * above Brain; the row whose page is shown has the pressed well.
  */
 export function LeftPane() {
-  // Sort › Last opened reads when each Session was opened here: the pane never "opens", so read as pages change.
-  effect(() => {
-    shown();
-    untracked(refreshOpened);
-  });
   return (
     // Below the status bar on a touch screen (an Android foldable, a tablet), as Brain's header beside it is; on the
     // Mac below the traffic lights' row.

@@ -21,11 +21,11 @@ export function held(lastTouch: number, now: number, settle: number): boolean {
 }
 
 /** The tray's lists as the screen shows them (`filterTray`). */
-export type TrayLists = Pick<TrayModel, "needs" | "fresh" | "running" | "today" | "idle" | "done">;
+export type TrayLists = Pick<TrayModel, "needs" | "fresh" | "progress" | "stuck" | "waiting" | "today" | "done">;
 /** Each list's order as keys, what `holdLists` keeps. */
 export type TrayOrder = Record<keyof TrayLists, string[]>;
 
-const LISTS = ["needs", "fresh", "running", "today", "idle", "done"] as const;
+const LISTS = ["needs", "fresh", "progress", "stuck", "waiting", "today", "done"] as const;
 const keyOf = (item: TrayRequest | TrayRow) => ("key" in item && typeof item.key === "string" ? item.key : rowKey(item as TrayRow));
 
 /** Each list's order now. */
