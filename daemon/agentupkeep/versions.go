@@ -2,7 +2,6 @@ package agentupkeep
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -13,19 +12,6 @@ import (
 )
 
 var anyVersionRe = regexp.MustCompile(`\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?`)
-
-// build names one build of a program: one that has not been replaced says the
-// same version, so it is asked once.
-type build struct {
-	path    string
-	size    int64
-	modTime int64
-}
-
-var versions = struct {
-	sync.Mutex
-	known map[build]string
-}{known: map[build]string{}}
 
 // Agents are the agents installed on this computer, each with the version a
 // Session started now would run, in Mewla's order.
@@ -40,7 +26,7 @@ func (k *Keeper) Agents(ctx context.Context) []Status {
 			continue
 		}
 		wait.Go(func() {
-			found[i] = &Status{ID: id, Version: sayVersion(ctx, copy.Program, copy.Real, personEnv(path, filepath.Dir(copy.Program)))}
+			found[i] = &Status{ID: id, Version: sayVersion(ctx, copy.Program, personEnv(path, filepath.Dir(copy.Program)))}
 		})
 	}
 	wait.Wait()
@@ -65,18 +51,9 @@ func (k *Keeper) Agents(ctx context.Context) []Status {
 	return list
 }
 
-func sayVersion(ctx context.Context, program, real string, env []string) string {
-	info, err := os.Stat(real)
-	if err != nil {
-		return ""
-	}
-	key := build{path: real, size: info.Size(), modTime: info.ModTime().UnixNano()}
-	versions.Lock()
-	version, known := versions.known[key]
-	versions.Unlock()
-	if known {
-		return version
-	}
+// sayVersion asks each time (all of them take half a second): npm dates every
+// file alike, so nothing on disk tells one release from the next.
+func sayVersion(ctx context.Context, program string, env []string) string {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, program, "--version")
@@ -85,9 +62,5 @@ func sayVersion(ctx context.Context, program, real string, env []string) string 
 	if err != nil {
 		return ""
 	}
-	version = anyVersionRe.FindString(string(out))
-	versions.Lock()
-	versions.known[key] = version
-	versions.Unlock()
-	return version
+	return anyVersionRe.FindString(string(out))
 }
