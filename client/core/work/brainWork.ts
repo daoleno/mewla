@@ -1,20 +1,17 @@
 import type { CalendarTransport } from "../calendar/calendar";
 import type { Frame } from "../transport";
-import type { BrainCurrentWork, BrainObjective, BrainOpenWork, BrainWorkDetail, BrainWorkUserActionKind } from "./types";
+import type { BrainCurrentWork, BrainOpenWork, BrainWorkDetail, BrainWorkUserActionKind } from "./types";
 import { parseWorkDeliverables, parseWorkThread } from "./thread";
 
 /** The Work parts of `brain_snapshot.brain`. */
 export function workOfSnapshot(snapshot: Record<string, unknown> | null | undefined): {
   current: BrainCurrentWork[];
   open: BrainOpenWork[];
-  objective: BrainObjective | null;
 } {
   const list = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]).filter((v) => v && typeof v === "object" && typeof (v as { work_id?: unknown }).work_id === "string") : []);
-  const objective = snapshot?.objective as BrainObjective | undefined;
   return {
     current: list<BrainCurrentWork>(snapshot?.current_work),
     open: list<BrainOpenWork>(snapshot?.open_work).filter((work) => work.status !== "done" && work.status !== "cancelled"),
-    objective: objective && typeof objective.title === "string" && objective.title ? { ...objective, back: Math.min(objective.back, objective.total) } : null,
   };
 }
 
@@ -51,8 +48,8 @@ export async function workAction(
   }
 }
 
-/** A field of a Work's row the person sets (⋯ › Rename, Move to project, Kind, Merge with…). */
-export type WorkShownField = "title" | "project" | "kind" | "merged_into";
+/** A field of a Work's row the person sets (⋯ › Rename, Move to project, Kind, Move to…). `with` names another Work whose thing it joins, empty its own; `thing_name` names the thing. */
+export type WorkShownField = "title" | "project" | "kind" | "with" | "thing_name";
 
 /** The kinds a Work can be (daemon brain/kind_judge.go WorkKinds), in the menu's order. */
 export const WORK_KINDS = ["build", "fix", "review", "research", "ops", "release", "design", "other"] as const;

@@ -28,13 +28,12 @@ func TestProjectRunningSingleUsesWorkTitleAndPhase(t *testing.T) {
 	snapshot := brain.Snapshot{
 		Workers:     []brain.WorkerRef{worker("w1", "main:7", "running", "releasing", started)},
 		CurrentWork: []brain.CurrentWork{{ID: "work-1", Title: "perpetuo-fre17-18", AttemptSessionID: "w1"}},
-		Objective:   &brain.Objective{Title: "ship", Total: 5, Done: 2},
 	}
 	state := Project(snapshot, t0)
 	if state.Kind != KindRunning || state.Title != "perpetuo-fre17-18" || state.Phase != "releasing" {
 		t.Fatalf("state = %+v", state)
 	}
-	if state.Done != 2 || state.Total != 5 || state.WorkerCount != 1 || state.StartedAt != started.UnixMilli() {
+	if state.WorkerCount != 1 || state.StartedAt != started.UnixMilli() {
 		t.Fatalf("state = %+v", state)
 	}
 	if state.RunKey != "run:w1@"+itoa(started.UnixMilli()) {

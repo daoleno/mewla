@@ -178,8 +178,6 @@ export type BrainWorkSlip = {
   shownProject?: string;
   /** The next step, as the judge wrote it (`shown.next`). */
   shownNext?: string;
-  /** The Work the person merged this one into (`shown.merged_into`). */
-  mergedInto?: string;
   /** When what the person sees of it last changed (`shown.changed_at`, else its last update): the tray's order. */
   changedAt?: string;
 };
@@ -366,29 +364,14 @@ function shownTitle(shown: BrainWorkShown | undefined): string {
 }
 
 /** What the judge wrote for the row, beside the slip's own fields. */
-function shownParts(shown: BrainWorkShown | undefined, updatedAt: string | undefined): Pick<BrainWorkSlip, "shownLine" | "shownStatus" | "shownProject" | "shownNext" | "mergedInto" | "changedAt"> {
+function shownParts(shown: BrainWorkShown | undefined, updatedAt: string | undefined): Pick<BrainWorkSlip, "shownLine" | "shownStatus" | "shownProject" | "shownNext" | "changedAt"> {
   return {
     shownLine: shown?.line?.trim() || undefined,
     shownStatus: shown?.status,
     shownProject: shown?.project?.trim() || undefined,
     shownNext: shown?.next?.trim() || undefined,
-    mergedInto: shown?.merged_into || undefined,
     changedAt: shown?.changed_at ?? updatedAt,
   };
-}
-
-/** A Work's Worker Sessions, then those of the Works merged into it, each once. */
-export function mergedWorkers(slip: Pick<BrainWorkSlip, "workerSessions">, merged: readonly Pick<BrainWorkSlip, "workerSessions">[]): WorkWorkerSession[] {
-  const sessions = [...(slip.workerSessions ?? [])];
-  const seen = new Set(sessions.map((worker) => worker.session_id));
-  for (const other of merged) {
-    for (const worker of other.workerSessions ?? []) {
-      if (seen.has(worker.session_id)) continue;
-      seen.add(worker.session_id);
-      sessions.push(worker);
-    }
-  }
-  return sessions;
 }
 
 function isSurfacedOpenWork(work: BrainOpenWork): boolean {

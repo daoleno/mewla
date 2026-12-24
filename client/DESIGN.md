@@ -809,13 +809,6 @@ and tested):
   The cat's tail row says "Waking up" only while Brain is not hydrated; a
   Brain already known that is reconnecting keeps its state until the
   reconnect stalls, then reads "Reconnecting".
-- **Goal line.** When Brain has declared an objective
-  (`mewla brain objective set`), it heads the Work column and the Work sheet:
-  "Ship atlas-notes v1.4 this week · 2 of 5 back". It never takes header
-  space over the chat. The daemon stops sending it once it is no longer
-  current (`objectiveCurrent`): every child Work is done, everything has
-  been back for 30 minutes, or nothing in it has moved for 12 hours. Brain's
-  own context still has it, so Brain can clear or restate it.
 - A slip in the column opens its live Session, or a small detail sheet when
   the Session is gone. Calendar occurrences that have not run and Brain's
   resource telemetry are not shown; closed Work leaves as soon as the daemon

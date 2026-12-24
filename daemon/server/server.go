@@ -4039,7 +4039,7 @@ func (s *Server) handleBrainWorkRead(conn *websocket.Conn, raw clientMessage) {
 }
 
 // handleBrainWorkShownSet records the person's correction of a Work's row:
-// Name is the field (title, project or merged_into), Text its value, empty to
+// Name is the field (title, project, kind, with or thing_name), Text its value, empty to
 // hand it back. The reply carries how the Work now reads.
 func (s *Server) handleBrainWorkShownSet(conn *websocket.Conn, raw clientMessage) {
 	if s.brain == nil {

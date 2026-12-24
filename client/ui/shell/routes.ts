@@ -22,6 +22,8 @@ export type Route =
   | { name: "pair" }
   /** A Work's page; `process` its Process, the whole thread (one tap from the page). */
   | { name: "workDetail"; workId: string; process?: boolean }
+  /** Several Works for one thing (core/work/list.ts). */
+  | { name: "workThing"; thing: string }
   | CalendarRoute
   | MorePage;
 

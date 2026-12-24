@@ -121,6 +121,7 @@ describe("sub-pages have URLs of their own (parity #47)", () => {
     { key: "extensions", page: { name: "extensions-agent", scope: "codex" } },
     { key: "work", page: { name: "workFile", id: "release.md" } },
     { key: "work", page: { name: "workDetail", id: "docsref" } },
+    { key: "work", page: { name: "workThing", id: "t-0a1b2c3d" } },
   ];
 
   test("each round-trips through its path", () => {

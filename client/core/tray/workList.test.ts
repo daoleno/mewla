@@ -20,10 +20,10 @@ describe("the Work page draws the computer's list", () => {
       expect(m.state.words).toBe(c.pill);
       expect(m.needs).toHaveLength(work.needs.length);
       for (const section of ["fresh", "progress", "stuck", "waiting"] as const) {
-        expect(m[section].map((row) => row.key)).toEqual(work[section].map((row) => `work:${row.id}`));
+        expect(m[section].map((row) => row.key)).toEqual(work[section].map((row) => (row.thing ? `thing:${row.thing}` : `work:${row.id}`)));
       }
       // Never one Work in two places, nor one more on its page than on the list.
-      const ids = Object.values(work).flat().flatMap((row) => row.works ?? [row.id]);
+      const ids = Object.values(work).flat().flatMap((row) => row.works?.map((work) => work.id) ?? [row.id]);
       expect(new Set(ids).size).toBe(ids.length);
       const placed = placedSurface(brainWorkSurface(snapshot.current_work as never, [], NOW), work);
       for (const slip of placed.slips) {

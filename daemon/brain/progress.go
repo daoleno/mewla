@@ -182,6 +182,10 @@ type progressVerdict struct {
 	Title string `json:"title"`
 	Line  string `json:"line"`
 	State string `json:"word"`
+	// ThingLine and ThingState are the same for the thing the Work is one of
+	// several Works of (things.go).
+	ThingLine  string `json:"thing_line"`
+	ThingState string `json:"thing_word"`
 	// Same says the line and word shown so far still say where it stands.
 	Same    bool   `json:"same"`
 	Next    string `json:"next"`

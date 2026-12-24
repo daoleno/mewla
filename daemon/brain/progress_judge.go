@@ -463,6 +463,12 @@ func (s *Service) judgeProgress(ctx context.Context, workID string) {
 		p.mu.Unlock()
 	}
 	brief, scopeAdded, language, person := s.progressBrief(item, lastSaid)
+	thing, siblings, err := s.store.siblings(item.ID)
+	if err != nil {
+		logger.Warn("read the Work's thing", applog.Work(workID), applog.Err(err))
+	}
+	inThing, standing := thingContext(thing, item, siblings)
+	brief += inThing
 	// The deliverables the Work's page lists, read as the page reads them: an
 	// outcome's proof names them by number.
 	thread, _, deliverables := s.workThread(item.ID)
@@ -493,6 +499,9 @@ func (s *Service) judgeProgress(ctx context.Context, workID string) {
 				shown.Project = sameProject(shown.Project, projectsInUse(all, workID))
 			}
 			err = s.store.applyWorkShown(workID, shown, s.nowUTC())
+			if err == nil && inThing != "" {
+				err = s.store.sayThing(thing.ID, ThingSaid{Line: verdict.ThingLine, State: verdict.ThingState, Of: standing})
+			}
 		}
 		if err == nil && item.Status != WorkDone {
 			s.noteJudgedAsk(item, verdict.WaitingOnBrain, said)
@@ -551,6 +560,7 @@ Also say how the Work reads in the person's list of everything they asked for. W
   - Brain's notes are shorthand for Brain: say what they mean in your own plain words; never copy them.
 - same: whether the line and the word under "Shown so far" still say where it stands. Read the evidence first and decide what the line should say; true when the shown one already says it, even if you would put it differently or a detail nobody needs has changed (one more report, a check still running, a review round of the same thing): the person reads a new wording as news. False when something they would want to know has moved (a step finished, a result came, a failure, it now waits on something else, a date changed), when what is shown is no longer true or not in the language you write in, or when no line is shown. When true, repeat the shown line and word.
 - word: the line in the fewest words, for the narrow end of its row beside the title: 2 to 5 characters in Chinese or Japanese, one or two short words in English. What is being done to it right now, in words of your own that fit this Work ("在写", "复测中", "等审核", "Brain 在审"; "Drafting", "In review"), never one that fits every Work ("Running", "In progress", "进行中", "处理中"), and nothing the title already says. Same language rule as the line, no punctuation.
+- thing_line and thing_word: only when "The whole this Work is a part of" is given, else empty: line and word for that whole, by the same rules, from this Work and the others listed: what the person has of it so far and what comes next, never a list of its parts or how many there are. When what is shown there still says it, repeat it word for word.
 - next: the next step, one short sentence.
 - In title, line, word and next: no ids, hashes or numbers (of a Session, Work, Trigger, commit, pull request, issue or run), no code names of versions or steps ("t2", "#412", "phase B"): say the thing itself ("the login fix"); no internal words (turn, lease, wake, wait_for, judged, fence, tick), and a time only as the person's local time (given below), with its day named ("周日 11:17", "Sunday 11:17", "3 月 2 日", "March 2"), never UTC, and never "today", "tonight" or "tomorrow" (今天, 今晚, 明天): the words stay up for days.
 - ask: only when Brain asks the person a question (see where it stands): that question as one short row the person answers from, at most 24 characters in English (12 in Chinese or Japanese), in the question's own language, keeping what must be decided ("14-day or 7-day trial?", "Ship on Friday?"). When it asks the person to do something, not to decide, it is that thing to do, named so it is clear alone, with no question mark ("Sign the lease", "给猫预约体检"). No preamble, no ids. Empty when there is no question.
@@ -561,7 +571,7 @@ Also say how the Work reads in the person's list of everything they asked for. W
 - waiting_on_brain: only what the Worker's last message (given whole under "The Worker's last message") itself leaves Brain or the person to answer or decide before the Worker can go on with part of the Work: a question, a choice, a key, access or a route it needs, "waiting on Brain: …". Say each of those asks in a few words for Brain, in one sentence in English, in the order the message gives them. Only that message puts an ask here: never the reports, the events, the checklist, what was shown before or anything Brain was asked earlier, and nothing when no last message is given. "Asked of Brain before, and handled" lists earlier asks and what Brain noted on each. An ask in the message that is also listed there is left out only when that note settles that very ask (gives the answer or what was wanted) or says who now has it (someone was asked, a reviewer was started, a check is pending). A note that only acknowledges, thanks, or speaks of something else has not answered it: when the message asks it again, list it, and always when the message says the answer missed it. Brain or a person answering it later in the context, or the Worker going on to say it decided itself, empties it. Empty (the empty string, never a placeholder such as "none" or quotes) when the message asks nothing, only reports, or only says what the Worker will do next.
 - waiting_on_person: only when the Work is open and Brain asks the person nothing: what the person who gave the Work (never a teammate, a customer or anyone else) must do or decide before it can go on, when the evidence plainly says it is held up by them: a payment, a sign-in on their phone, an approval, a choice. One sentence in English for Brain. Empty when anyone else, a machine, or something still to come is what it waits for (a date, a delivery, a call or meeting of theirs, until it is plainly over); when a Worker or Brain can go on without them; when they already did it, answered, declined or put it off; when "Why Brain does not ask the person" covers it; and whenever it is only a guess. Most Works are empty.`
 
-const progressSchema = `{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"line":{"type":"string"},"word":{"type":"string"},"same":{"type":"boolean"},"next":{"type":"string"},"project":{"type":"string"},"ask":{"type":"string"},"asked":{"type":"array","items":{"type":"integer"}},"step":{"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["","delivered","sent_back","asked","accepted","waiting"]},"text":{"type":"string"},"note":{"type":"string"}},"required":["kind","text","note"]},"measurable":{"type":"boolean"},"outcomes":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"text":{"type":"string"},"weight":{"type":"integer","minimum":1,"maximum":3},"state":{"type":"string","enum":["todo","doing","done"]},"proof":{"type":"array","items":{"type":"integer"}}},"required":["id","text","weight","state","proof"]}},"reopened":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"dropped":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"reason":{"type":"string"},"leftovers":{"type":"array","items":{"type":"string"}},"waiting_on_brain":{"type":"string"},"waiting_on_person":{"type":"string"}},"required":["title","line","word","same","next","project","ask","asked","step","measurable","outcomes","reopened","dropped","reason","leftovers","waiting_on_brain","waiting_on_person"]}`
+const progressSchema = `{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"line":{"type":"string"},"word":{"type":"string"},"same":{"type":"boolean"},"thing_line":{"type":"string"},"thing_word":{"type":"string"},"next":{"type":"string"},"project":{"type":"string"},"ask":{"type":"string"},"asked":{"type":"array","items":{"type":"integer"}},"step":{"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["","delivered","sent_back","asked","accepted","waiting"]},"text":{"type":"string"},"note":{"type":"string"}},"required":["kind","text","note"]},"measurable":{"type":"boolean"},"outcomes":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"text":{"type":"string"},"weight":{"type":"integer","minimum":1,"maximum":3},"state":{"type":"string","enum":["todo","doing","done"]},"proof":{"type":"array","items":{"type":"integer"}}},"required":["id","text","weight","state","proof"]}},"reopened":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"dropped":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"reason":{"type":"string"},"leftovers":{"type":"array","items":{"type":"string"}},"waiting_on_brain":{"type":"string"},"waiting_on_person":{"type":"string"}},"required":["title","line","word","same","thing_line","thing_word","next","project","ask","asked","step","measurable","outcomes","reopened","dropped","reason","leftovers","waiting_on_brain","waiting_on_person"]}`
 
 var (
 	lifecycleSuffix = lazyre.New(`(?s)\n*Mewla (lifecycle protocol|delegated turn contract):.*$`)
@@ -640,6 +650,38 @@ func openWorksContext(item Work, all []Work) string {
 		return "\n## Other Works still open\n(none)\n"
 	}
 	return "\n## Other Works still open (titles)\n" + strings.Join(titles, "\n") + "\n"
+}
+
+// thingContext is the thing the Work is a part of and where its other Works
+// stand, empty when no other is open; standing is where all of them stood
+// (ThingSaid.Of).
+func thingContext(thing Thing, item Work, siblings []Work) (text, standing string) {
+	statuses := map[string]WorkStatus{item.ID: item.Status}
+	var b strings.Builder
+	open := 0
+	for _, other := range siblings {
+		statuses[other.ID] = other.Status
+		if other.Status == WorkCancelled {
+			continue
+		}
+		if other.Status != WorkDone {
+			open++
+		}
+		line := ""
+		if other.Shown != nil {
+			line = other.Shown.Line
+		}
+		fmt.Fprintf(&b, "- %s (%s): %s\n", judgeClip(shownName(other), 60), shownStatus(other.Status), judgeClip(line, shownLineMax))
+	}
+	if open == 0 {
+		return "", ""
+	}
+	standing = thingStanding(statuses)
+	text = fmt.Sprintf("\n## The whole this Work is a part of\nname: %s\nIts other Works:\n%s", thing.Name, b.String())
+	if thing.Said != nil {
+		text += fmt.Sprintf("Shown so far for the whole:\nline: %s\nword: %s\n", thing.Said.Line, thing.Said.State)
+	}
+	return text, standing
 }
 
 // buildProgressBrief renders the judge's context. Only a message that carries

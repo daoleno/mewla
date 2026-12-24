@@ -130,7 +130,8 @@ as_user 'mkdir -p ~/.local/bin ~/.mewla ~/project && cp /share/mewla-old ~/.loca
 as_user 'mewla boot install -binary /home/sweep/.local/bin/mewla -addr 127.0.0.1:9876 -work-dir /home/sweep -path-env /home/sweep/.local/bin:/usr/bin:/bin' > "$S/boot-install.txt" 2>&1 || true
 if wait_version "$OLD" 90; then pass "boot install: mewla.service runs $OLD"; else fail "boot install: no $OLD on /health"; cat "$S/boot-install.txt"; as_user 'journalctl --user -u mewla.service --no-pager | tail -30'; exit 1; fi
 before_main="$(main_pid)"
-as_user 'mewla worker spawn -name Keeper -executor claude -cwd /home/sweep/project -prompt "stay" -profile quick' > "$S/spawn.txt" 2>&1 || true
+# The older release may not know -new-thing yet.
+as_user 'k="-name Keeper -executor claude -cwd /home/sweep/project -prompt stay -profile quick"; mewla worker spawn -new-thing Keeper $k || mewla worker spawn $k' > "$S/spawn.txt" 2>&1 || true
 for _ in $(seq 1 30); do agent_alive && break; sleep 1; done
 agent_pid="$(as_user 'cat ~/agent.pid' 2>/dev/null || true)"
 before_host="$(host_pid)"

@@ -585,13 +585,40 @@
     "fresh": [],
     "progress": [
      {
-      "id": "move",
+      "id": "copy",
+      "thing": "t-1",
       "works": [
-       "move",
-       "copy",
-       "check"
+       {
+        "id": "move",
+        "section": "waiting",
+        "title": "Move to the new host",
+        "state": "Waiting on copy",
+        "line": "Waits for the copy",
+        "until": "2026-06-12T12:00:00Z"
+       },
+       {
+        "id": "copy",
+        "section": "progress",
+        "title": "Copy the data",
+        "state": "Copying",
+        "line": "Half is over",
+        "provider": "claude",
+        "sessions": [
+         "s1"
+        ],
+        "ring": {
+         "stage": "moving",
+         "percent": 40
+        }
+       },
+       {
+        "id": "check",
+        "section": "waiting",
+        "title": "Check the copy",
+        "line": "After the copy"
+       }
       ],
-      "title": "Move to the new host",
+      "title": "The new host",
       "state": "Copying",
       "line": "Half is over",
       "sessions": [
@@ -607,12 +634,30 @@
     "waiting": [
      {
       "id": "alone",
-      "title": "Its lead is closed"
+      "title": "In no thing"
      }
     ]
    },
-   "name": "Works under one: one row, where the first of them stands, in its words",
+   "name": "one thing of several Works: one row under its name, where the first of them stands, in its words",
    "pill": "1 in progress",
+   "things": [
+    {
+     "created_at": "2026-06-10T08:00:00Z",
+     "id": "t-1",
+     "name": "The new host",
+     "works": [
+      {
+       "id": "move"
+      },
+      {
+       "id": "copy"
+      },
+      {
+       "id": "check"
+      }
+     ]
+    }
+   ],
    "workers": [
     {
      "id": "s1",
@@ -656,7 +701,6 @@
       "revision": 1,
       "shown": {
        "line": "Half is over",
-       "merged_into": "move",
        "state": "Copying",
        "title": "Copy the data"
       },
@@ -686,7 +730,6 @@
       "revision": 1,
       "shown": {
        "line": "After the copy",
-       "merged_into": "move",
        "title": "Check the copy"
       },
       "status": "waiting",
@@ -703,14 +746,123 @@
      "work": {
       "revision": 1,
       "shown": {
-       "merged_into": "gone",
-       "title": "Its lead is closed"
+       "title": "In no thing"
       },
       "status": "waiting",
       "title": "alone",
       "unread_result": false,
       "updated_at": "2026-06-10T08:00:00Z",
       "work_id": "alone"
+     }
+    }
+   ]
+  },
+  {
+   "asks": [],
+   "left_open": {
+    "t-2": "old-2"
+   },
+   "list": {
+    "needs": [],
+    "fresh": [],
+    "progress": [
+     {
+      "id": "print",
+      "thing": "t-1",
+      "title": "The leaflet",
+      "state": "Printing",
+      "line": "At the printer"
+     }
+    ],
+    "stuck": [],
+    "waiting": [
+     {
+      "id": "old-2",
+      "thing": "t-2",
+      "title": "The stand"
+     }
+    ]
+   },
+   "name": "a thing goes on while one of its Works came back; one with none left open waits for its next, until it is closed",
+   "pill": "1 in progress",
+   "things": [
+    {
+     "created_at": "2026-06-10T08:00:00Z",
+     "id": "t-1",
+     "name": "The leaflet",
+     "works": [
+      {
+       "id": "draft"
+      },
+      {
+       "id": "print"
+      }
+     ]
+    },
+    {
+     "created_at": "2026-06-10T08:00:00Z",
+     "id": "t-2",
+     "name": "The stand",
+     "works": [
+      {
+       "id": "old-1"
+      },
+      {
+       "id": "old-2"
+      }
+     ]
+    },
+    {
+     "closed_at": "2026-06-10T09:00:00Z",
+     "created_at": "2026-06-10T08:00:00Z",
+     "id": "t-3",
+     "name": "Finished",
+     "works": [
+      {
+       "id": "old-3"
+      },
+      {
+       "id": "old-4"
+      }
+     ]
+    }
+   ],
+   "workers": [],
+   "works": [
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "shown": {
+       "line": "Drafted",
+       "state": "",
+       "title": "Draft the leaflet"
+      },
+      "status": "done",
+      "title": "draft",
+      "unread_result": true,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "draft"
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "shown": {
+       "line": "At the printer",
+       "state": "Printing",
+       "title": "Print the leaflet"
+      },
+      "status": "running",
+      "title": "print",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "print"
      }
     }
    ]

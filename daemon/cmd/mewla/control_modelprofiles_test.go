@@ -117,7 +117,7 @@ func TestControlModelProfileHandlersCreateActivateErrorsTeardown(t *testing.T) {
 	}
 
 	spawn := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Name: "Codex", Executor: "codex", ExecutorID: "codex",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Codex", Executor: "codex", ExecutorID: "codex",
 		Cwd: t.TempDir(), ProfileID: profile.ID, Hidden: true,
 	})
 	if !spawn.OK || spawn.Worker == nil || spawn.SessionRoute == nil {
@@ -232,7 +232,7 @@ func TestControlSpawnCommitPersistFailureCleansWorkerBinding(t *testing.T) {
 		return nil
 	})
 	resp := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Name: "Codex", Executor: "codex", ExecutorID: "codex",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Codex", Executor: "codex", ExecutorID: "codex",
 		Cwd: t.TempDir(), ProfileID: profile.ID, Hidden: true,
 	})
 	owner.RoutesFile().SetPersistHook(nil)
@@ -289,7 +289,7 @@ func TestControlThreadRuntimeAppliedButNotDurableKeepsSession(t *testing.T) {
 	}
 	installControlThreadRuntimeSetter(app, owner)
 	spawn := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Name: "Codex", Executor: "codex", ExecutorID: "codex",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Codex", Executor: "codex", ExecutorID: "codex",
 		Cwd: t.TempDir(), ProfileID: profile.ID, Hidden: true,
 	})
 	if !spawn.OK || spawn.Worker == nil {
@@ -492,7 +492,7 @@ func TestControlSpawnCreateFailureSurfacesAbortCleanup(t *testing.T) {
 		return nil
 	})
 	resp := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Name: "Codex", Executor: "codex", ExecutorID: "codex",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Codex", Executor: "codex", ExecutorID: "codex",
 		Cwd: t.TempDir(), ProfileID: profile.ID, Hidden: true,
 	})
 	owner.RoutesFile().SetPersistHook(nil)
@@ -552,7 +552,7 @@ func TestControlSpawnCommitCleanupKillFailureSurfaced(t *testing.T) {
 		return nil
 	})
 	resp := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Name: "Codex", Executor: "codex", ExecutorID: "codex",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Codex", Executor: "codex", ExecutorID: "codex",
 		Cwd: t.TempDir(), ProfileID: profile.ID, Hidden: true,
 	})
 	owner.RoutesFile().SetPersistHook(nil)
@@ -613,7 +613,7 @@ func TestControlSpawnOwnerAdmissionFailureReleasesCommittedRoute(t *testing.T) {
 		stateDir:   t.TempDir(),
 	}
 	resp := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Name: "Losing", Executor: "codex", ExecutorID: "codex",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Losing", Executor: "codex", ExecutorID: "codex",
 		Cwd: t.TempDir(), ProfileID: profile.ID, Prompt: "lose", WorkID: item.ID,
 	})
 	if resp.OK || resp.Error == nil {
@@ -675,7 +675,7 @@ func TestControlSpawnOwnerAdmissionFailureSurfacesKillAndPreservesRoute(t *testi
 		stateDir:   t.TempDir(),
 	}
 	resp := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Name: "Losing", Executor: "codex", ExecutorID: "codex",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Losing", Executor: "codex", ExecutorID: "codex",
 		Cwd: t.TempDir(), ProfileID: profile.ID, Prompt: "lose", WorkID: item.ID,
 	})
 	if resp.OK || resp.Error == nil {
@@ -746,7 +746,7 @@ func TestControlSpawnOwnerAdmissionFailureReleasePersistSurfacedAfterKill(t *tes
 		return nil
 	})
 	resp := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Name: "Losing", Executor: "codex", ExecutorID: "codex",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Losing", Executor: "codex", ExecutorID: "codex",
 		Cwd: t.TempDir(), ProfileID: profile.ID, Prompt: "lose", WorkID: item.ID,
 	})
 	owner.RoutesFile().SetPersistHook(nil)
@@ -796,7 +796,7 @@ func controlRoutedSpawn(t *testing.T) (*controlApp, *modelprofiles.Owner, *fakeC
 		stateDir:   t.TempDir(),
 	}
 	spawn := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Name: "Routed", Executor: "codex", ExecutorID: "codex",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Routed", Executor: "codex", ExecutorID: "codex",
 		Cwd: t.TempDir(), ProfileID: profile.ID, Prompt: "hi",
 	})
 	if !spawn.OK || spawn.Worker == nil {
@@ -847,7 +847,7 @@ func TestControlWorkerSpawnAliasUsesCanonicalProfileClient(t *testing.T) {
 
 	// Alias executor ID must still resolve the codex default Profile.
 	spawn := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Name: "Alias", Executor: "primary",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Alias", Executor: "primary",
 		Cwd: t.TempDir(), Hidden: true,
 	})
 	if !spawn.OK || spawn.Worker == nil || spawn.SessionRoute == nil || spawn.SessionRoute.Current == nil {
@@ -873,7 +873,7 @@ func TestControlWorkerSpawnAliasUsesCanonicalProfileClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	spawnClaude := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Name: "ClaudeAlias", Executor: "desk",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "ClaudeAlias", Executor: "desk",
 		Cwd: t.TempDir(), Hidden: true,
 	})
 	if !spawnClaude.OK || spawnClaude.SessionRoute == nil || spawnClaude.SessionRoute.Current == nil {
@@ -885,7 +885,7 @@ func TestControlWorkerSpawnAliasUsesCanonicalProfileClient(t *testing.T) {
 
 	// Explicit command remains expert bypass (no managed route).
 	raw := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Name: "Raw", Command: "my-custom-agent --flag",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Raw", Command: "my-custom-agent --flag",
 		Cwd: t.TempDir(), Hidden: true,
 	})
 	if !raw.OK || raw.SessionRoute != nil {

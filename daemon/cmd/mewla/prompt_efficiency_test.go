@@ -97,7 +97,7 @@ func TestEngineeringScenarioBriefsReachNativeWorkers(t *testing.T) {
 				if err := os.Mkdir(cwd, 0o700); err != nil {
 					t.Fatal(err)
 				}
-				resp := app.HandleControlRequest(control.Request{Type: "worker_spawn", WorkerID: "brain:@scenario", Name: scenario.ID, Cwd: cwd, Prompt: scenario.ExampleBrief, Profile: "implementation"})
+				resp := app.HandleControlRequest(control.Request{Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, WorkerID: "brain:@scenario", Name: scenario.ID, Cwd: cwd, Prompt: scenario.ExampleBrief, Profile: "implementation"})
 				if !resp.OK || resp.Worker == nil || !resp.Worker.Delegated || resp.Worker.Hidden || resp.BrainWork == nil || resp.BrainWork.Status != brain.WorkRunning {
 					t.Fatalf("delegation did not create visible owned Work: %+v", resp)
 				}
@@ -169,7 +169,7 @@ func TestTheFirstMessageTellsOfCardsOnlyWhenTheLaunchDoesNot(t *testing.T) {
 			if err := os.Mkdir(cwd, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			resp := app.HandleControlRequest(control.Request{Type: "worker_spawn", WorkerID: "brain:@cards", Name: "cards", Cwd: cwd, Prompt: "Show me a chart.", Profile: "quick"})
+			resp := app.HandleControlRequest(control.Request{Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, WorkerID: "brain:@cards", Name: "cards", Cwd: cwd, Prompt: "Show me a chart.", Profile: "quick"})
 			if !resp.OK || len(fw.submitted) != 1 {
 				t.Fatalf("spawn: %+v submitted=%d", resp, len(fw.submitted))
 			}

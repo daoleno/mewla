@@ -494,8 +494,9 @@ describe("Brain's Work", () => {
     expect(app.texts().some((t) => t.includes("Rename it everywhere"))).toBe(true);
   }, 20_000);
 
-  test("⋯ › Rename and Merge with… send the person's own title and merge to the computer (mock round 2)", async () => {
-    const app = await workApp({ brain: brain(), replies: { brain_work_shown_set: { type: "brain_work_shown_set", work_id: "w-run" } } });
+  test("⋯ › Rename sends the person's own title; Move to… puts the Work with another row's, Show on its own takes it out", async () => {
+    const list = { needs: [], fresh: [], stuck: [], progress: [{ id: "w-run", title: "ship the beta" }, { id: "w-event", title: "A build went red", trigger: true }], waiting: [{ id: "w-docs", thing: "t-docs", title: "The docs" }] };
+    const app = await workApp({ brain: { ...brain(), work_list: list }, replies: { brain_work_shown_set: { type: "brain_work_shown_set", work_id: "w-run" } } });
     await openWork(app, "w-run");
     app.onDialog((dialog) => (dialog.buttons.includes("Rename") ? "Rename" : null));
     await app.press("id:work-menu");
@@ -506,10 +507,26 @@ describe("Brain's Work", () => {
     // The field starts with the title as it reads, to edit in place.
     expect(framesOf(app.host.posts(), "brain_work_shown_set")[0]).toMatchObject({ id: "w-run", name: "title", text: "ship the beta发布测试版" });
     await app.waitFor("text:Renamed");
-    app.onDialog((dialog) => (dialog.buttons.includes("Merge with…") ? "Merge with…" : dialog.buttons.find((button) => /fix.sync/.test(button)) ?? null));
+    // The other rows are what it can move to, but not one Mewla made (a Trigger's event).
+    let offered: string[] = [];
+    let menu: string[] = [];
+    app.onDialog((dialog) => {
+      if (dialog.buttons.includes("Move to…")) return (menu = dialog.buttons, "Move to…");
+      offered = dialog.buttons;
+      return "The docs";
+    });
     await app.press("id:work-menu");
     await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_shown_set").length === 2);
-    expect(framesOf(app.host.posts(), "brain_work_shown_set")[1]).toMatchObject({ id: "w-run", name: "merged_into", text: "w-back" });
+    expect(framesOf(app.host.posts(), "brain_work_shown_set")[1]).toMatchObject({ id: "w-run", name: "with", text: "w-docs" });
+    expect(offered).not.toContain("A build went red");
+    expect(menu).not.toContain("Show on its own");
+    // The computer sends them as one row: the Work can leave it.
+    const together = { ...list, waiting: [], progress: [{ id: "w-run", thing: "t-docs", title: "The docs", works: [{ id: "w-run", title: "ship the beta", section: "progress" }, { id: "w-docs", title: "The docs", section: "waiting" }] }] };
+    await app.host.send("app.daemonPush", { type: "brain_snapshot", brain: { ...brain(), work_list: together } });
+    app.onDialog((dialog) => (dialog.buttons.includes("Show on its own") ? "Show on its own" : null));
+    await app.press("id:work-menu");
+    await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_shown_set").length === 3);
+    expect(framesOf(app.host.posts(), "brain_work_shown_set")[2]).toMatchObject({ id: "w-run", name: "with", text: "" });
   }, 20_000);
 
   test("⋯ › Kind sends the kind the person counts the Work under", async () => {

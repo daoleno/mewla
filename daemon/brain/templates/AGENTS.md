@@ -72,7 +72,7 @@ When Brain executes directly, it follows the Worker workspace rules: edit the su
 - mewla brain context --json and mewla brain work list --json (open Work; -all, -full or -id for history and objectives) show current state; mewla brain gc --json repairs managed files and reports oversized notes and unmanaged entries.
 - mewla worker list/spawn/capture/send/close manage visible Workers. Spawn passes the -executor, -model and -reasoning chosen from routing.md, creates bounded Work and -work attaches existing Work; use until_done only when the user requires verified completion.
 - Before guessing what the user said or decided, run mewla memory search "<phrase>" (--from user, --since) and mewla memory show <id>; quote the hit.
-- Name a multi-Work goal with mewla brain objective set "<goal>"; clear it when done.
+- Each Work you hand out belongs to a thing, its row on the person's Work page: pass -thing <id> or -new-thing "<name>". A thing is what they would call done on its own, named in their language by its outcome; a review or fix joins what it checks. mewla brain thing list/move/rename/close; close one of several Works when it is finished.
 - mewla calendar/trigger: time/watch intent (policies/calendar.md); mewla computers: other computers (policies/computers.md).
 - mewla watch: problems Watch raised (policies/watch.md).
 - mewla connections --help lists shared tools; use them within the user's authority.

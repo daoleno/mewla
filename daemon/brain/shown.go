@@ -51,8 +51,8 @@ type WorkShown struct {
 	// Asked is the person's own messages that asked for this Work or added
 	// to it, oldest first, as the judge picked them from Brain's thread.
 	Asked []ShownAsked `json:"asked,omitempty"`
-	// MergedInto names the Work the person merged this one into: its row is
-	// shown under that Work. Presentation only: the lifecycle is untouched.
+	// MergedInto names the Work the person had shown this one under before
+	// there were things; read once to make them (adoptMerged).
 	MergedInto string `json:"merged_into,omitempty"`
 	// SoFar is the Work's story for its detail: each line the judge wrote
 	// when it changed, with when, oldest first, the newest few kept.
@@ -207,11 +207,11 @@ func cloneWorkShown(s *WorkShown) *WorkShown {
 // view is the shown text as lists read it, or nil when there is none. Asked
 // and So far belong to the detail only (detailView).
 func (s *WorkShown) view() *WorkShown {
-	if s == nil || (s.Title == "" && s.Line == "" && s.Project == "" && s.MergedInto == "" && s.Ask == "") {
+	if s == nil || (s.Title == "" && s.Line == "" && s.Project == "" && s.Ask == "") {
 		return nil
 	}
 	out := cloneWorkShown(s)
-	out.Asked, out.SoFar, out.Steps, out.Format = nil, nil, nil, 0
+	out.Asked, out.SoFar, out.Steps, out.Format, out.MergedInto = nil, nil, nil, 0, ""
 	return out
 }
 
@@ -378,14 +378,12 @@ const (
 	ShownProject ShownField = "project"
 	// ShownKind is one of WorkKinds.
 	ShownKind ShownField = "kind"
-	// ShownMergedInto shows the Work under another one; the value is that
-	// Work's id, empty to show it on its own again.
-	ShownMergedInto ShownField = "merged_into"
+	// ShownWith puts the Work in the same thing as another; the value is that
+	// Work's id, empty to show it on its own (things.go).
+	ShownWith ShownField = "with"
+	// ShownThingName names the thing the Work is in.
+	ShownThingName ShownField = "thing_name"
 )
-
-// ErrShownMerge is a merge the list cannot show: into itself, into a Work
-// that is itself merged, or a Work others are merged into.
-var ErrShownMerge = errors.New("cannot merge")
 
 var ErrShownField = errors.New("unknown shown field")
 
@@ -399,8 +397,6 @@ func (s *Store) SetWorkShown(workID string, field ShownField, value string, now 
 		max = shownTitleMax
 	case ShownProject:
 		max = shownProjectMax
-	case ShownMergedInto:
-		return s.mergeWorkShown(workID, strings.TrimSpace(value))
 	case ShownKind:
 		value = strings.ToLower(strings.TrimSpace(value))
 		if value != "" && !slices.Contains(WorkKinds, value) {
@@ -444,46 +440,9 @@ func (s *Store) SetWorkShown(workID string, field ShownField, value string, now 
 		out = *cloneWorkShown(&shown)
 		return nil, true
 	})
-	return out, err
-}
-
-// mergeWorkShown shows workID under into, or on its own again when into is
-// empty. One level only: a Work merged into another takes no merges itself.
-func (s *Store) mergeWorkShown(workID, into string) (WorkShown, error) {
-	if into != "" {
-		items, err := s.ListWork()
-		if err != nil {
-			return WorkShown{}, err
-		}
-		target, found := Work{}, false
-		for _, item := range items {
-			if item.ID == into {
-				target, found = item, true
-			}
-			if into != workID && item.Shown != nil && item.Shown.MergedInto == workID {
-				return WorkShown{}, fmt.Errorf("%w: other Work is shown under this one", ErrShownMerge)
-			}
-		}
-		switch {
-		case into == workID:
-			return WorkShown{}, fmt.Errorf("%w: a Work into itself", ErrShownMerge)
-		case !found:
-			return WorkShown{}, ErrWorkNotFound
-		case target.Shown != nil && target.Shown.MergedInto != "":
-			return WorkShown{}, fmt.Errorf("%w: that Work is itself merged into another", ErrShownMerge)
-		}
+	if err == nil && field == ShownTitle && value != "" {
+		err = s.nameOnlyWork(workID, value)
 	}
-	var out WorkShown
-	err := s.updateWorkProgressLocked(workID, func(item *Work) (*WorkEvent, bool) {
-		shown := WorkShown{}
-		if item.Shown != nil {
-			shown = *cloneWorkShown(item.Shown)
-		}
-		shown.MergedInto = into
-		item.Shown = &shown
-		out = *cloneWorkShown(&shown)
-		return nil, true
-	})
 	return out, err
 }
 

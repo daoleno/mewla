@@ -16,7 +16,7 @@ export const workSurface = computed(() => {
   const work = workOfSnapshot(snapshot);
   const c = clock();
   const surface = brainWorkSurface(work.current, brain()?.workers, c.now, work.open);
-  return { ...brainWorkCalendarOrigins(placedSurface(surface, workList()), calendarItems(), c), objective: work.objective };
+  return brainWorkCalendarOrigins(placedSurface(surface, workList()), calendarItems(), c);
 });
 
 /** The current computer's Markdown Work files (a Calendar run's Work). */

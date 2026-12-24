@@ -1,6 +1,7 @@
 package brain
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -30,11 +31,14 @@ type WorkList struct {
 
 // WorkRow is one thing on the Work page.
 type WorkRow struct {
-	// ID is the Work the row opens; Works every Work in it when it is more
-	// than one (the others are shown under it, WorkShown.MergedInto).
-	ID    string   `json:"id"`
-	Works []string `json:"works,omitempty"`
-	Title string   `json:"title"`
+	// ID is the Work the row opens. Thing is the thing it is (things.go), when
+	// it is one; Works are its open Works when it has more than one, each as a
+	// row of its own with the Section it would be in.
+	ID      string    `json:"id"`
+	Thing   string    `json:"thing,omitempty"`
+	Works   []WorkRow `json:"works,omitempty"`
+	Section string    `json:"section,omitempty"`
+	Title   string    `json:"title"`
 	// State is where it stands in a few words, Line in a sentence.
 	State   string `json:"state,omitempty"`
 	Line    string `json:"line,omitempty"`
@@ -117,13 +121,24 @@ func (s *Store) workListFacts(item Work) WorkListFacts {
 }
 
 // noteListFacts adds what only the Service knows: which Works a Trigger owns,
-// and how far Brain has read.
+// which thing each belongs to, and how far Brain has read.
 func (s *Service) noteListFacts(snapshot *Snapshot) {
 	for index := range snapshot.CurrentWork {
 		snapshot.CurrentWork[index].List.Trigger = s.ownedByTrigger(snapshot.CurrentWork[index].ID)
 	}
 	for index := range snapshot.OpenWork {
 		snapshot.OpenWork[index].List.Trigger = s.ownedByTrigger(snapshot.OpenWork[index].ID)
+	}
+	if things, err := s.store.Things(); err == nil {
+		snapshot.Things = things
+	}
+	if open, err := s.store.OpenThings(); err == nil {
+		snapshot.LeftOpen = map[string]string{}
+		for _, thing := range open {
+			if len(thing.Open) == 0 {
+				snapshot.LeftOpen[thing.ID] = thing.last
+			}
+		}
 	}
 	if s.watcher == nil || snapshot.HostWorker == nil {
 		return
@@ -149,6 +164,9 @@ const (
 	placeWaiting
 	placeNone
 )
+
+// sectionNames are the list's own keys, for a part of a thing's row.
+var sectionNames = map[workPlace]string{placeNeeds: "needs", placeFresh: "fresh", placeProgress: "progress", placeStuck: "stuck", placeWaiting: "waiting"}
 
 // listedWork is one Work as the list reads it, from either projection.
 type listedWork struct {
@@ -201,38 +219,51 @@ func NewWorkList(snapshot Snapshot, now time.Time) WorkList {
 		})
 	}
 
-	// A thing is a Work and those shown under it. One whose lead is closed or
-	// itself under another stands alone.
-	lead := func(work listedWork) string {
-		if work.Shown == nil || work.Shown.MergedInto == "" {
-			return work.ID
-		}
-		index, ok := at[work.Shown.MergedInto]
-		if !ok || works[index].place == placeNone || works[index].place == placeFresh || works[index].Shown != nil && works[index].Shown.MergedInto != "" {
-			return work.ID
-		}
-		return works[index].ID
-	}
+	// One row for each thing, in the order its first Work came; a Work in no
+	// thing is one itself.
 	things := map[string][]listedWork{}
 	var order []string
+	named := map[string]Thing{}
+	for _, thing := range snapshot.Things {
+		for _, work := range thing.Works {
+			named[work.ID] = thing
+		}
+	}
 	for _, work := range works {
 		if work.place == placeNone {
 			continue
 		}
 		id := work.ID
-		if work.place != placeFresh {
-			id = lead(work)
+		if thing, ok := named[work.ID]; ok {
+			id = thing.ID
 		}
 		if _, seen := things[id]; !seen {
 			order = append(order, id)
 		}
 		things[id] = append(things[id], work)
 	}
+	for id, members := range things {
+		// One Work of it came back while others go on: the thing goes on.
+		open := slices.DeleteFunc(slices.Clone(members), func(work listedWork) bool { return work.place == placeFresh })
+		if len(open) > 0 {
+			things[id] = open
+		}
+	}
 
 	sections := map[workPlace][]sortedRow{}
 	for _, id := range order {
-		row, place := rowOf(works[at[id]], things[id])
+		row, place := rowOf(named[things[id][0].ID], things[id])
 		sections[place] = append(sections[place], row)
+	}
+	for _, thing := range snapshot.Things {
+		// Every Work of it is closed and Brain has not called it done: its
+		// next Work is still to come.
+		if len(things[thing.ID]) > 0 || !thing.leftOpen() {
+			continue
+		}
+		if last := snapshot.LeftOpen[thing.ID]; last != "" {
+			sections[placeWaiting] = append(sections[placeWaiting], sortedRow{WorkRow: WorkRow{ID: last, Thing: thing.ID, Title: thing.Name}, mentioned: thing.CreatedAt})
+		}
 	}
 	return WorkList{
 		Needs:    sorted(sections[placeNeeds], func(a, b sortedRow) bool { return false }),
@@ -321,11 +352,14 @@ type sortedRow struct {
 	mentioned time.Time
 }
 
-// rowOf is a thing's row: named by its lead, standing where the first of its
-// Works stands, in that Work's words.
-func rowOf(lead listedWork, members []listedWork) (sortedRow, workPlace) {
+// rowOf is a thing's row: under its name, standing where the first of its
+// Works stands. Its words are the whole thing's while none of its Works has
+// moved since they were written, else that Work's. thing is empty for a Work
+// in none.
+func rowOf(thing Thing, members []listedWork) (sortedRow, workPlace) {
 	first := members[0]
 	var row sortedRow
+	standing := map[string]WorkStatus{}
 	for _, work := range members {
 		if work.place < first.place || work.place == first.place && work.place == placeWaiting && work.until != nil && (first.until == nil || work.until.Before(*first.until)) {
 			first = work
@@ -333,20 +367,29 @@ func rowOf(lead listedWork, members []listedWork) (sortedRow, workPlace) {
 		if work.mentioned.After(row.mentioned) {
 			row.mentioned = work.mentioned
 		}
+		row.Trigger = row.Trigger || work.List.Trigger
 		row.Sessions = append(row.Sessions, work.live...)
 		if len(members) > 1 {
-			row.Works = append(row.Works, work.ID)
+			part, place := rowOf(Thing{}, []listedWork{work})
+			part.Section = sectionNames[place]
+			row.Works = append(row.Works, part.WorkRow)
 		}
+		standing[work.ID] = work.Status
 	}
-	row.Trigger = lead.List.Trigger
-	row.ID, row.Title, row.At = lead.ID, strings.TrimSpace(lead.Title), first.at
-	if lead.Shown != nil {
-		row.Title = firstNonEmpty(lead.Shown.Title, row.Title)
-		row.Project = lead.Shown.Project
-	}
+	row.ID, row.Thing, row.At = first.ID, thing.ID, first.at
+	row.Title = strings.TrimSpace(first.Title)
 	if first.Shown != nil {
-		row.State, row.Line = first.Shown.State, first.Shown.Line
-		row.Project = firstNonEmpty(row.Project, first.Shown.Project)
+		row.Title = firstNonEmpty(first.Shown.Title, row.Title)
+		row.State, row.Line, row.Project = first.Shown.State, first.Shown.Line, first.Shown.Project
+	}
+	row.Title = firstNonEmpty(thing.Name, row.Title)
+	if said := thing.Said; said != nil && len(members) > 1 && said.Of == thingStanding(standing) {
+		row.State, row.Line = firstNonEmpty(said.State, row.State), said.Line
+	}
+	for _, work := range members {
+		if row.Project == "" && work.Shown != nil {
+			row.Project = work.Shown.Project
+		}
 	}
 	if first.place == placeWaiting {
 		row.Until = first.until

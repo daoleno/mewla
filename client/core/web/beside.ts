@@ -28,7 +28,7 @@ export const INSPECTOR_SPLIT_MIN = INSPECTOR_SPLIT.thread + INSPECTOR_SPLIT.hand
 /** A page the Mac's inspector holds besides the previews: a Work, a Session (never Brain's own terminal: its chat is the thread). */
 export function isInspectorPage(route: (Page & { brain?: unknown }) | undefined): boolean {
   if (!route) return false;
-  if (route.name === "workDetail") return true;
+  if (route.name === "workDetail" || route.name === "workThing") return true;
   return route.name === "session" && !route.brain;
 }
 

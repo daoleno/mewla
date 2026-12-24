@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CalendarItem } from "../calendar/model";
 import { testClock } from "../calendar/testClock";
-import { brainCurrentWorkLifecycle, brainWorkCalendarOrigins, brainWorkGroup, brainWorkSurface, mergedWorkers, shortAsk } from "./surface";
+import { brainCurrentWorkLifecycle, brainWorkCalendarOrigins, brainWorkGroup, brainWorkSurface, shortAsk } from "./surface";
 import type { BrainCurrentWork, BrainWorkerRef } from "./types";
 
 const clock = testClock("2026-10-27T14:00:00Z", "Asia/Shanghai");
@@ -190,11 +190,6 @@ describe("Calendar runs on the Work rail", () => {
     expect(slip.calendarLink).toBe("运营：从今天的工作里挖稿 · Oct 27");
     expect(slip.sessionId).toBeUndefined();
   });
-});
-
-test("a Work with others under it lists their Workers after its own, each once", () => {
-  const worker = (session_id: string) => ({ session_id, joined_at: "2026-10-27T13:00:00Z" }) as never;
-  expect(mergedWorkers({ workerSessions: [worker("%1")] }, [{ workerSessions: [worker("%2"), worker("%1")] }]).map((w) => w.session_id)).toEqual(["%1", "%2"]);
 });
 
 describe("the short ask (craft plan 12-06, wave 6)", () => {

@@ -84,8 +84,6 @@ type State struct {
 	Title       string    `json:"title"`
 	Phase       string    `json:"phase"`
 	StartedAt   int64     `json:"started_at"`
-	Done        int       `json:"done"`
-	Total       int       `json:"total"`
 	Workers     []Worker  `json:"workers"`
 	WorkerCount int       `json:"worker_count"`
 	NeedsCount  int       `json:"needs_count"`
@@ -110,17 +108,6 @@ func Project(snapshot brain.Snapshot, now time.Time) State {
 func ProjectInput(in Input, now time.Time) State {
 	snapshot := in.Snapshot
 	state := State{Kind: KindIdle, Workers: []Worker{}, Items: []Item{}}
-	if snapshot.Objective != nil && snapshot.Objective.Total > 0 {
-		state.Total = snapshot.Objective.Total
-		state.Done = snapshot.Objective.Done
-		if state.Done > state.Total {
-			state.Done = state.Total
-		}
-		if state.Done < 0 {
-			state.Done = 0
-		}
-	}
-
 	running := runningWorkers(snapshot.Workers, now)
 	if len(running) > 0 {
 		state.Kind = KindRunning

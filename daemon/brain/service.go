@@ -1095,11 +1095,6 @@ func (s *Service) EnsureHostSnapshot() (Snapshot, error) {
 	snapshot.OpenWork = inventory.Open
 	snapshot.WorkBacklog = inventory.Backlog
 	s.noteListFacts(&snapshot)
-	objective, err := s.store.DisplayedObjective()
-	if err != nil {
-		return Snapshot{}, err
-	}
-	snapshot.Objective = objective
 	snapshot.WorklogPath = s.store.WorklogPath()
 	return snapshot, nil
 }
@@ -1147,11 +1142,6 @@ func (s *Service) ProjectionSnapshot() (Snapshot, error) {
 	snapshot.OpenWork = inventory.Open
 	snapshot.WorkBacklog = inventory.Backlog
 	s.noteListFacts(&snapshot)
-	objective, err := s.store.DisplayedObjective()
-	if err != nil {
-		return Snapshot{}, err
-	}
-	snapshot.Objective = objective
 	return snapshot, nil
 }
 
@@ -1206,9 +1196,7 @@ func (s *Service) Context() (BrainContext, error) {
 	if err != nil {
 		return BrainContext{}, err
 	}
-	// Brain sees its objective even after the apps stop showing it, so it
-	// can clear or restate it.
-	objective, err := s.store.CurrentObjective()
+	things, err := s.store.OpenThings()
 	if err != nil {
 		return BrainContext{}, err
 	}
@@ -1222,7 +1210,7 @@ func (s *Service) Context() (BrainContext, error) {
 		CurrentWork:   snapshot.CurrentWork,
 		Asks:          openAsks(snapshot.Asks),
 		WorkBacklog:   snapshot.WorkBacklog,
-		Objective:     objective,
+		Things:        things,
 		Playbooks:     playbooks.Playbooks,
 		HostWorker:    snapshot.HostWorker,
 		HostExecutor:  snapshot.HostExecutor,
@@ -2874,7 +2862,23 @@ func (s *Service) SetWorkShown(workID string, field ShownField, value string) (W
 		return Work{}, fmt.Errorf("brain service is not configured")
 	}
 	workID = strings.TrimSpace(workID)
-	if _, err := s.store.SetWorkShown(workID, field, value, s.nowUTC()); err != nil {
+	if field == ShownWith {
+		if err := s.store.showWorkWith(workID, value); err != nil {
+			return Work{}, err
+		}
+	} else if field == ShownThingName {
+		things, err := s.store.Things()
+		if err != nil {
+			return Work{}, err
+		}
+		at := thingOf(things, workID)
+		if at < 0 {
+			return Work{}, fmt.Errorf("%w: Work %s is in none", ErrThingNotFound, workID)
+		}
+		if _, err := s.store.RenameThing(things[at].ID, value, true); err != nil {
+			return Work{}, err
+		}
+	} else if _, err := s.store.SetWorkShown(workID, field, value, s.nowUTC()); err != nil {
 		return Work{}, err
 	}
 	item, ok := s.workByID(workID)

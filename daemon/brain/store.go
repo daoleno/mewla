@@ -48,6 +48,10 @@ type Store struct {
 	workWorkersMu sync.Mutex
 	workWorkers   map[string]WorkWorkerRecord
 
+	// things is state/things.json once read (things.go), under its own lock.
+	thingsMu sync.Mutex
+	things   *thingsFile
+
 	// db is state/brain.db: the lifecycle engine's tables, the presentation
 	// rows and the timeline (presentation_store.go). presentation is the last
 	// committed presentation image, generation the database generation it was
@@ -101,10 +105,6 @@ type Store struct {
 	// replaceHostBindingWrite is an optional Store-scoped seam used only by
 	// ReplaceHostSessionBinding. Nil means writeJSONFile (production default).
 	replaceHostBindingWrite func(path string, value any) error
-	// objectiveExpiry re-sends the snapshot when the objective stops being
-	// current (DisplayedObjective).
-	objectiveExpiryMu sync.Mutex
-	objectiveExpiry   *time.Timer
 	// seedGates holds back a seeded workspace file (slash path) while its
 	// feature is off, so Brain is not told about a feature that is not there.
 	seedGates map[string]func() bool

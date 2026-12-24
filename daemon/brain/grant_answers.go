@@ -39,7 +39,7 @@ type grantAnswersBrief struct {
 // readOnceWork says a Work is one of the lists the runtime closes by fact once
 // Brain has read it, and that no judge, stale sweep or objective looks at.
 func readOnceWork(id string) bool {
-	return strings.HasPrefix(id, noOwnerWorkPrefix) || strings.HasPrefix(id, overdueWorkPrefix) || strings.HasPrefix(id, grantAnswersWorkPrefix)
+	return strings.HasPrefix(id, noOwnerWorkPrefix) || strings.HasPrefix(id, overdueWorkPrefix) || strings.HasPrefix(id, grantAnswersWorkPrefix) || strings.HasPrefix(id, unsortedWorkPrefix)
 }
 
 // NoteGrantAnswered tells Brain, once per sealed card, how a grant request

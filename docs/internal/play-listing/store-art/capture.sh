@@ -54,7 +54,7 @@ A am start -a android.intent.action.VIEW -d "'mewla://settings/model-providers'"
 # The lock screen: the real app, paired to the lane's test daemon, asked one question.
 serve "$repo/client/ui"; launch 15
 "$phone" pair; sleep 4; tap 540 2088 6; tap 540 2088 4
-id=$("$lane/mewla" brain work create -state-dir "$lane/state" -title "Pricing page rework" -objective "Ship the pricing page rework on landing-site" -status running |
+id=$("$lane/mewla" brain work create -state-dir "$lane/state" -new-thing "Pricing page rework" -title "Pricing page rework" -objective "Ship the pricing page rework on landing-site" -status running |
   python3 -I -c 'import json,sys; d=json.load(sys.stdin); print((d.get("brain_work") or d).get("work_id") or "")')
 "$lane/mewla" brain work update -state-dir "$lane/state" -id "$id" -question "The pricing copy promises a 14-day trial. Billing is set to 7. Which one ships?" \
   -choice "14 days, fix billing" -choice "7 days, fix the copy" > /dev/null

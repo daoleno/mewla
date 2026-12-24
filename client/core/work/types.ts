@@ -86,8 +86,6 @@ export type BrainWorkShown = {
   by_person?: ("title" | "project" | "kind")[];
   /** Where the Work stood when the line was written: "done" says how it ended. */
   status?: "active" | "waiting" | "done";
-  /** The Work the person merged this one into: its row shows under that Work. */
-  merged_into?: string;
   /** Detail only: the person's own messages that asked for it, oldest first. */
   asked?: { seq: number; at: string; text: string }[];
   /** Detail only: each line the row read, with when, oldest first. */
@@ -186,13 +184,6 @@ export type BrainWorkUserAction = {
   at: string;
   /** For a reply: Brain's admission ("accepted", "uncertain"). */
   admission?: string;
-};
-
-/** Brain's declared current objective and how much of its Work is back. */
-export type BrainObjective = {
-  title: string;
-  total: number;
-  back: number;
 };
 
 export type { BrainWorkerRef } from "../brain";
