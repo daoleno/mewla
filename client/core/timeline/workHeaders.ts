@@ -133,12 +133,14 @@ const PART_SHOWN = 48;
 
 /**
  * Which of `works` a reply shows in a list `viewport` tall: a Work with a part of its own when that part is on screen,
- * one the reply only links when the reply is. A part ends where the next begins, the last with the reply.
+ * one a reply without parts links when the reply is. In a reply with parts the others are news by its opening lines
+ * (daemon brain/told.go), so they show while those do. A part ends where the next begins, the last with the reply.
  */
 export function worksOnScreen(works: readonly string[], headers: readonly HeaderPlace[], viewport: number): string[] {
   const parts = [...headers].sort((a, b) => a.top - b.top).map((header, index, all) => ({ ...header, end: all[index + 1]?.top ?? Infinity }));
+  const opening = !parts.length || parts[0]!.top >= PART_SHOWN;
   return works.filter((work) => {
     const own = parts.filter((part) => part.work === work || (part.work.length >= 8 && work.startsWith(part.work)));
-    return !own.length || own.some((part) => part.top <= viewport - PART_SHOWN && part.end >= PART_SHOWN);
+    return own.length ? own.some((part) => part.top <= viewport - PART_SHOWN && part.end >= PART_SHOWN) : opening;
   });
 }

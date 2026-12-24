@@ -110,10 +110,16 @@ describe("a header shows its Work", () => {
   });
 });
 
-test("a long reply tells of the Works whose parts are on screen, and of one it only links while it is", () => {
+test("a long reply tells of the Works whose parts are on screen, and of one its opening lines name while those are", () => {
   const places = [{ work: "0467588c", top: -900 }, { work: "w-two", top: -300 }, { work: "w-three", top: 500 }, { work: "w-four", top: 690 }];
-  const works = ["0467588c-52f1-4c58", "w-two", "w-three", "w-four", "w-linked"];
-  expect(worksOnScreen(works, places, 700)).toEqual(["w-two", "w-three", "w-linked"]);
-  expect(worksOnScreen(works, places.map((place) => ({ ...place, top: place.top + 900 })), 700)).toEqual(["0467588c-52f1-4c58", "w-two", "w-linked"]);
+  const works = ["0467588c-52f1-4c58", "w-two", "w-three", "w-four", "w-opening"];
+  const down = (by: number) => places.map((place) => ({ ...place, top: place.top + by }));
+  expect(worksOnScreen(works, places, 700)).toEqual(["w-two", "w-three"]);
+  expect(worksOnScreen(works, down(900), 700)).toEqual(["0467588c-52f1-4c58", "w-two"]);
+  expect(worksOnScreen(works, down(1000), 700)).toEqual(["0467588c-52f1-4c58", "w-opening"]);
   expect(worksOnScreen(["w-four"], [{ work: "w-four", top: -4000 }], 700)).toEqual(["w-four"]);
+});
+
+test("a reply without parts tells of what it links while it is on screen", () => {
+  expect(worksOnScreen(["w-linked"], [], 700)).toEqual(["w-linked"]);
 });
