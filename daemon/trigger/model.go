@@ -44,10 +44,18 @@ const (
 	FailAfter       = 30 * time.Minute
 	FailReminder    = 24 * time.Hour
 
-	// WakesPerHour is the most a Trigger wakes Brain in an hour; past it,
-	// outputs keep merging into Pending and go out as one firing when the
-	// oldest wake of the hour ages out.
-	WakesPerHour = 6
+	// New output reaches Brain at the next check, however often that is. An
+	// output that went on within RepeatWindow does not wake it again (a check
+	// that flips between the same outputs): it is kept, goes with whatever
+	// goes next, or on its own once the window is over.
+	RepeatWindow = 30 * time.Minute
+
+	// A check whose output differs on every one of NoisyChecks runs in a row,
+	// spanning NoisyAfter, is badly written: Brain is told once. Its news
+	// keeps coming. A check that runs no more than once in NoisyAfter is not
+	// judged.
+	NoisyChecks = 20
+	NoisyAfter  = time.Hour
 
 	// NotHandledAfter is how long a delivered firing may wait for Brain before
 	// the Trigger needs the person.
@@ -66,6 +74,7 @@ const (
 	KindFired     = "trigger.fired"
 	KindFailing   = "trigger.failing"
 	KindRecovered = "trigger.recovered"
+	KindNoisy     = "trigger.noisy"
 )
 
 var (
@@ -117,16 +126,30 @@ type Trigger struct {
 	// Pending gathers outputs that changed while the latest firing was with
 	// Brain but not handled yet; it fires once that one is handled.
 	Pending *Pending `json:"pending,omitempty"`
-	// Wakes are the times this Trigger woke Brain within the last hour.
-	Wakes []time.Time `json:"wakes,omitempty"`
+	// Sent are the outputs that went on to Brain within the last RepeatWindow.
+	// Repeats are those of them that came up again and have not gone yet.
+	Sent    []Sent   `json:"sent,omitempty"`
+	Repeats []Output `json:"repeats,omitempty"`
+	// ChangedRuns counts the checks in a row, since ChangedSince, that printed
+	// something unlike the one before. NoisyTold says Brain heard the check is
+	// badly written.
+	ChangedSince *time.Time `json:"changed_since,omitempty"`
+	ChangedRuns  int        `json:"changed_runs,omitempty"`
+	NoisyTold    bool       `json:"noisy_told,omitempty"`
 	// NoticeSeq numbers the failing notices (their dedupe keys).
 	NoticeSeq int `json:"notice_seq,omitempty"`
-	// HeldNotice is a failing notice the Work could not take as
+	// HeldNotice is a failing or noisy notice the Work could not take as
 	// its Review yet (a firing was still with Brain); each check retries it.
 	HeldNotice *Notice `json:"held_notice,omitempty"`
 }
 
-// Notice is a failing notice waiting to reach Brain.
+// Sent is one output that went on to Brain, by its hash.
+type Sent struct {
+	Hash string    `json:"hash"`
+	At   time.Time `json:"at"`
+}
+
+// Notice is a notice about the watching itself, waiting to reach Brain.
 type Notice struct {
 	Kind    string `json:"kind"`
 	Seq     int    `json:"seq"`

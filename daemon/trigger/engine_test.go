@@ -370,79 +370,183 @@ func TestNoticeWaitsForTheOpenFiringThenReachesBrain(t *testing.T) {
 	}
 }
 
-func TestOverTheHourlyBudgetMergesAndDeliversLater(t *testing.T) {
+// A minute after the last check: the harness's check adds ten of them.
+func (h *harness) nextMinute(out string) Trigger {
+	h.t.Helper()
+	h.now = h.now.Add(-9 * time.Minute)
+	item := h.check(out)
+	h.sink.handleAll()
+	return item
+}
+
+// The case of 12-24: a check saw six messages at 19:39 and Brain heard of them
+// at 19:59, because the Trigger had already woken it six times that hour.
+func TestNewOutputGoesOutAtTheNextCheckHoweverOften(t *testing.T) {
 	h := newHarness(t)
-	for index := range WakesPerHour {
-		h.now = h.now.Add(-9 * time.Minute) // six wakes inside an hour
-		h.check(fmt.Sprintf("NEW %d", index))
-		h.sink.handle(h.sink.ids[len(h.sink.ids)-1])
-	}
-	if len(h.sink.wakes()) != WakesPerHour {
-		t.Fatalf("wakes %d", len(h.sink.wakes()))
-	}
-	// Past the budget Brain is not woken, the Trigger stays on, and the
-	// outputs wait together.
-	for _, out := range []string{"NEW 7", "NEW 8"} {
-		h.now = h.now.Add(-9 * time.Minute)
-		item := h.check(out)
-		if item.Paused {
-			t.Fatalf("paused over the budget: %+v", item)
-		}
-	}
-	if len(h.sink.wakes()) != WakesPerHour {
-		t.Fatalf("woke over the budget: %v", h.sink.kinds())
-	}
-	view, err := h.engine.View(h.id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if view.State != StateWatching || view.Attention != AttentionNone || view.PendingChanges != 2 {
-		t.Fatalf("view %+v", view)
-	}
-	if _, _, err := h.engine.CheckNow(context.Background(), h.id); err != nil {
-		t.Fatalf("a Trigger over its budget stopped checking: %v", err)
-	}
-	// The first check after the oldest wake aged out delivers all of it as
-	// one firing.
-	h.now = h.now.Add(44 * time.Minute)
-	h.check("NEW 9")
-	wakes := h.sink.wakes()
-	if len(wakes) != WakesPerHour+1 {
-		t.Fatalf("the merged firing did not go out: %v", h.sink.kinds())
-	}
-	payload := h.payload(wakes[len(wakes)-1])
-	for _, want := range []string{"NEW 7", "NEW 8", "NEW 9"} {
-		if !strings.Contains(payload, want) {
-			t.Fatalf("merged firing lacks %q: %s", want, payload)
-		}
-	}
-	if item, _ := h.store.Get(h.id); item.Pending != nil || item.Paused {
-		t.Fatalf("after delivery: %+v", item)
-	}
-	for _, kind := range h.sink.kinds() {
-		if strings.Contains(kind, "paused") {
-			t.Fatalf("a pause notice went out: %v", h.sink.kinds())
+	for index := range 12 {
+		h.nextMinute(fmt.Sprintf("NEW %d", index))
+		wakes := h.sink.wakes()
+		if len(wakes) != index+1 || !strings.Contains(h.payload(wakes[index]), fmt.Sprintf("NEW %d\n", index)) {
+			t.Fatalf("output %d is not with Brain at its check: %v", index, h.sink.kinds())
 		}
 	}
 }
 
-func TestRunawayCheckStaysWithinTheBudgetAndLosesNothing(t *testing.T) {
+func TestARepeatedOutputDoesNotWakeBrainAgain(t *testing.T) {
 	h := newHarness(t)
-	// A check that prints something new every minute for 2.5 hours, with
-	// Brain handling each firing at once.
-	const checks = 150
-	for index := range checks {
-		h.now = h.now.Add(-9 * time.Minute)
-		item := h.check(fmt.Sprintf("NEW %d", index))
-		if item.Paused || len(item.Wakes) > WakesPerHour {
-			t.Fatalf("check %d: paused %v, %d wakes in the hour", index, item.Paused, len(item.Wakes))
+	// A check that flips between two outputs wakes Brain once for each.
+	for index := range 20 {
+		h.nextMinute([]string{"CI red", "CI green"}[index%2])
+	}
+	if got := len(h.sink.wakes()); got != 2 {
+		t.Fatalf("%d wakes for two outputs that flip: %v", got, h.sink.kinds())
+	}
+	// Silence in between does not make it new.
+	h.nextMinute("")
+	h.nextMinute("CI red")
+	if got := len(h.sink.wakes()); got != 2 {
+		t.Fatalf("a repeat after silence woke Brain: %v", h.sink.kinds())
+	}
+	// It came back and stayed: told once the window is over, and once only.
+	for range 40 {
+		h.nextMinute("CI red")
+	}
+	wakes := h.sink.wakes()
+	if len(wakes) != 3 || !strings.Contains(h.payload(wakes[2]), "CI red\n") {
+		t.Fatalf("a state that came back and stayed: %v", h.sink.kinds())
+	}
+	if item, _ := h.store.Get(h.id); len(item.Repeats) != 0 || item.Pending != nil {
+		t.Fatalf("still held back: %+v", item)
+	}
+}
+
+// checked runs one check a minute after the last, Brain not handling anything.
+func (h *harness) checked(out string) Trigger {
+	h.t.Helper()
+	h.now = h.now.Add(-9 * time.Minute)
+	return h.check(out)
+}
+
+// Brain is busy with "red" while the check goes green and back: the firing
+// that goes out anyway ends with what the check prints (#190 review: Brain was
+// woken with "green" and heard "red" 27 minutes later).
+func TestARepeatGoesWithWhatGoesAnyway(t *testing.T) {
+	h := newHarness(t)
+	h.checked("red")
+	h.checked("green")
+	h.checked("red")
+	if got := len(h.sink.wakes()); got != 1 {
+		t.Fatalf("%d wakes while Brain is busy", got)
+	}
+	h.sink.handleAll()
+	h.checked("red")
+	wakes := h.sink.wakes()
+	if len(wakes) != 2 {
+		t.Fatalf("%d wakes once Brain is free: %v", len(wakes), h.sink.kinds())
+	}
+	payload := h.payload(wakes[1])
+	if green, red := strings.Index(payload, "green\n"), strings.LastIndex(payload, "red\n"); green < 0 || red < green {
+		t.Fatalf("Brain is left with the old state:\n%s", payload)
+	}
+}
+
+// A second outage that clears within the window still reaches Brain, on its
+// own when the window ends (#190 review: it never did).
+func TestASecondAlertThatClearsIsStillTold(t *testing.T) {
+	h := newHarness(t)
+	h.nextMinute("ALERT db down")
+	h.nextMinute("")
+	for range 10 {
+		h.nextMinute("ALERT db down")
+	}
+	for range 10 {
+		h.nextMinute("")
+	}
+	if got := len(h.sink.wakes()); got != 1 {
+		t.Fatalf("a repeat woke Brain within the window: %v", h.sink.kinds())
+	}
+	for range 15 {
+		h.nextMinute("")
+	}
+	wakes := h.sink.wakes()
+	if len(wakes) != 2 || strings.Count(h.payload(wakes[1]), "ALERT db down\n") != 1 {
+		t.Fatalf("the second alert: %v", h.sink.kinds())
+	}
+}
+
+// The noisy notice waits while Brain is busy; a failing notice takes its
+// place; it is raised again until it is with Brain (#190 review).
+func TestTheNoisyNoticeSurvivesAFailingNotice(t *testing.T) {
+	h := newHarness(t)
+	for index := range 70 {
+		h.checked(fmt.Sprintf("at %d", index))
+	}
+	if item, _ := h.store.Get(h.id); item.HeldNotice == nil || item.HeldNotice.Kind != KindNoisy || item.NoisyTold {
+		t.Fatalf("no noisy notice waiting: %+v", item.HeldNotice)
+	}
+	for range 5 {
+		h.result(Result{Exit: 1, StderrTail: "boom"})
+	}
+	if item, _ := h.store.Get(h.id); item.HeldNotice == nil || item.HeldNotice.Kind != KindFailing {
+		t.Fatalf("no failing notice waiting: %+v", item.HeldNotice)
+	}
+	for index := range 20 {
+		h.nextMinute(fmt.Sprintf("later %d", index))
+	}
+	noisy := 0
+	for _, kind := range h.sink.kinds() {
+		if kind == KindNoisy+"!" {
+			noisy++
 		}
-		h.sink.handleAll()
 	}
+	if item, _ := h.store.Get(h.id); noisy != 1 || !item.NoisyTold {
+		t.Fatalf("noisy told %d times: %v", noisy, h.sink.kinds())
+	}
+}
+
+func TestACheckThatAlwaysChangesIsToldOnce(t *testing.T) {
+	h := newHarness(t)
+	noisy := func() (n int) {
+		for _, kind := range h.sink.kinds() {
+			if strings.HasPrefix(kind, KindNoisy) {
+				n++
+			}
+		}
+		return n
+	}
+	// Changing often, but not on every run: nothing is wrong with it.
+	for index := range 90 {
+		h.nextMinute(fmt.Sprintf("NEW %d", index/2))
+	}
+	if noisy() != 0 {
+		t.Fatalf("a check that repeats itself is called noisy: %v", h.sink.kinds())
+	}
+	// New output on every other run, nothing between: an active source, not a
+	// broken check.
+	for index := range 90 {
+		h.nextMinute([]string{fmt.Sprintf("message %d", index), ""}[index%2])
+	}
+	if noisy() != 0 {
+		t.Fatalf("a check that is silent between news is called noisy: %v", h.sink.kinds())
+	}
+	before := len(h.sink.wakes())
+	const checks = 90
 	seen := 0
-	for _, event := range h.sink.wakes() {
-		seen += strings.Count(h.payload(event), "# checked ")
+	for index := range checks {
+		h.nextMinute(fmt.Sprintf("at %d", index))
+		if index < 50 && noisy() != 0 {
+			t.Fatalf("called noisy after %d checks", index+1)
+		}
+		// Old payloads are pruned: count each as it goes.
+		for _, event := range h.sink.wakes()[before:] {
+			seen += strings.Count(h.payload(event), "\nat ")
+			before++
+		}
 	}
+	if noisy() != 1 {
+		t.Fatalf("told %d times of a badly written check: %v", noisy(), h.sink.kinds())
+	}
+	// Its news keeps coming, all of it.
 	if item, _ := h.store.Get(h.id); item.Pending != nil {
 		seen += len(item.Pending.Outputs)
 	}

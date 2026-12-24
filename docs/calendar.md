@@ -112,15 +112,21 @@ A Trigger runs a check command on an interval (10 minutes by default, 1 minute
 to 24 hours):
 
 - It prints nothing: nothing happens, no model runs.
-- It prints something new: the Trigger fires once and Brain handles it. The
-  same output again is silent; changes while Brain is busy join the next
-  firing.
+- It prints something new: the Trigger fires at that check, however often that
+  is, and Brain handles it. The same output again is silent; changes while
+  Brain is busy join the next firing.
+- It goes back to something it printed in the last 30 minutes: that does not
+  wake Brain by itself, so a check that flips between outputs stays quiet. It
+  is kept and goes with whatever Brain hears next, or on its own when the 30
+  minutes end, so Brain hears late but always.
 
 Triggers survive restarts and reboots; missed checks are not replayed.
 
 - **Failing**: 3 failed checks in a row over at least 30 minutes tell Brain
   once, then once a day.
-- **Busy**: a Trigger wakes Brain at most 6 times an hour.
+- **Badly written**: a check that prints something different on every run, 20
+  runs in a row over at least an hour (a time or a counter in its output), is
+  reported to Brain once. Its news keeps coming.
 - **Not handled**: a firing Brain has not picked up after 3 hours shows as not
   handled.
 - **Its Work** stays open while the Trigger exists; `mewla trigger delete` ends
