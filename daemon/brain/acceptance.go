@@ -217,8 +217,9 @@ func (s *Store) acceptanceClaims(now time.Time) ([]acceptanceClaim, error) {
 
 // brainRepliesAbout is Brain's replies to the person about a Work written
 // after since and by until, newest last, scanning the timeline back from its
-// end: one that links the Work, or one written in a Host turn that handled an
-// event of it (brainRowsAboutWork's rules, for one Work).
+// end: one that links or asks for the Work, or one written in a Host turn that
+// handled an event of it (brainRowsAboutWork's rules, for one Work), each cut
+// to what counts for it.
 func brainRepliesAbout(rows []TimelineItem, turns []TurnRecord, item Work, since, until time.Time) []TimelineItem {
 	thread := strings.TrimSpace(item.SourceThreadID)
 	var windows []hostWindow
@@ -237,14 +238,12 @@ func brainRepliesAbout(rows []TimelineItem, turns []TurnRecord, item Work, since
 			(thread != "" && strings.TrimSpace(row.ThreadID) != thread) {
 			continue
 		}
-		about := false
+		tied := false
 		for _, window := range windows {
-			about = about || window.holds(row.CreatedAt)
+			tied = tied || window.holds(row.CreatedAt)
 		}
-		for _, match := range mewlaWorkLink.FindAllStringSubmatch(row.Body, -1) {
-			about = about || linksWork(match[1], item.ID)
-		}
-		if about {
+		if text, about := replyFor(row.Body, map[string]bool{item.ID: true}, tied, nil); about {
+			row.Body = text
 			out = append(out, row)
 		}
 	}

@@ -111,7 +111,11 @@ func (s *Service) finishedWork(item Work, closedAt time.Time) FinishedWork {
 				}
 			}
 			for _, row := range rows {
-				if row.Kind == "assistant_message" && !row.CreatedAt.Before(item.CreatedAt) && mentionsWork(row.Body, item) {
+				if row.Kind != "assistant_message" || row.CreatedAt.Before(item.CreatedAt) {
+					continue
+				}
+				if text, about := saidOfWork(row.Body, item); about {
+					row.Body = text
 					said = append(said, row)
 				}
 			}
