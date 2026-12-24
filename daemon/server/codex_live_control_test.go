@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -40,6 +41,22 @@ type fakeLiveControl struct {
 	resolvedID  string
 	dialCount   int
 	socketPaths []string
+	updated     []nativeApply
+	updateErr   error
+}
+
+func (f *fakeLiveControl) UpdateSettings(ctx context.Context, threadID, model string, effort *string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.updateErr != nil {
+		return f.updateErr
+	}
+	effortValue := ""
+	if effort != nil {
+		effortValue = *effort
+	}
+	f.updated = append(f.updated, nativeApply{ThreadID: threadID, Model: model, Effort: effortValue})
+	return nil
 }
 
 type nativeApply struct {
@@ -763,5 +780,56 @@ func TestSetThreadRuntimeWaitsForCodexToAnnounceItsThread(t *testing.T) {
 	}
 	if after, _ := owner.ThreadRuntime(sessionID); !reflect.DeepEqual(after, before) {
 		t.Fatalf("runtime changed after a failed switch: %#v -> %#v", before, after)
+	}
+}
+
+// notStarted is Codex's refusal to attach to a thread with no message yet, as
+// ApplySettings returns it (0.180).
+var notStarted = fmt.Errorf("%w: attach: codexctl: protocol error: thread/resume: no rollout found for thread id thread-native", codexctl.ErrApply)
+
+// A level chosen before the first message holds: Codex cannot attach to the
+// thread yet, so its settings are set directly and the first turn runs on them.
+func TestSetThreadRuntimeBeforeTheFirstMessageHolds(t *testing.T) {
+	owner := startLiveProfileOwner(t)
+	const sessionID = "mh-live-first-turn"
+	bindLiveCodexSession(t, owner, sessionID)
+	live := &fakeLiveControl{applyErr: notStarted}
+	srv := &Server{}
+	srv.SetModelProfiles(owner)
+	srv.codexLiveDial = func(context.Context, string) (codexctl.LiveControl, error) { return live, nil }
+	choice := modelprofiles.ThreadRuntimeChoice{ConnectionID: "provider-a", ModelID: "gpt-5.4", Effect: "high"}
+
+	_, persist, err := srv.SetThreadRuntime(sessionID, choice)
+	if err != nil || !persist.Applied {
+		t.Fatalf("choice err=%v persist=%#v", err, persist)
+	}
+	want := nativeApply{ThreadID: "thread-native", Model: "gpt-5.4", Effort: "high"}
+	if len(live.updated) != 1 || live.updated[0] != want {
+		t.Fatalf("thread settings=%#v, want %#v", live.updated, want)
+	}
+	if runtime, ok := owner.ThreadRuntime(sessionID); !ok || runtime.ReasoningEffort != "high" {
+		t.Fatalf("runtime=%#v", runtime)
+	}
+
+	// The thread refusing the settings too still keeps the old level.
+	live.updateErr = errors.New("thread not found")
+	choice.Effect = "low"
+	if _, persist, err = srv.SetThreadRuntime(sessionID, choice); err == nil || persist.Applied {
+		t.Fatalf("persist=%#v err=%v", persist, err)
+	}
+	if runtime, _ := owner.ThreadRuntime(sessionID); runtime.ReasoningEffort != "high" {
+		t.Fatalf("runtime=%#v", runtime)
+	}
+
+	// A route that cannot be saved puts the thread back.
+	live.updateErr, live.updated = nil, nil
+	owner.RoutesFile().SetPersistHook(func(string) error { return errors.New("injected route commit failure") })
+	_, persist, err = srv.SetThreadRuntime(sessionID, choice)
+	owner.RoutesFile().SetPersistHook(nil)
+	if err == nil || persist.Applied {
+		t.Fatalf("persist=%#v err=%v", persist, err)
+	}
+	if len(live.updated) != 2 || live.updated[0].Effort != "low" || live.updated[1].Effort != "high" {
+		t.Fatalf("thread settings=%#v, want the choice and then the level before it", live.updated)
 	}
 }

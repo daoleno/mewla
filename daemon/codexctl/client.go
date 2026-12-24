@@ -130,6 +130,8 @@ type LiveControl interface {
 	// thread/settings/updated acknowledgement; the returned revert re-applies
 	// previousSettings best-effort.
 	ApplySettings(ctx context.Context, threadID, model string, effort *string, previous Settings, ackTimeout time.Duration) (revert func(ctx context.Context) error, err error)
+	// UpdateSettings sets a thread that has not run a turn yet (ThreadNotStarted).
+	UpdateSettings(ctx context.Context, threadID, model string, effort *string) error
 	Close() error
 }
 
