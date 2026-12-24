@@ -586,6 +586,14 @@ func (s *Server) applyLiveNativeThreadRuntime(socket, sessionID string, prepared
 		codexctl.Settings{ThreadID: threadID, Model: previous.ModelID, Effort: previous.Effect},
 		codexctl.DefaultAckTimeout,
 	)
+	if codexctl.ThreadNotStarted(applyErr) {
+		// Before the first message there is no rollout to attach to; the
+		// thread's settings are set directly and its first turn runs on them.
+		applyErr = live.UpdateSettings(ctx, threadID, target.ModelID, codexEffortPointer(target.Effect))
+		nativeRevert = func(rctx context.Context) error {
+			return live.UpdateSettings(rctx, threadID, previous.ModelID, codexEffortPointer(previous.Effect))
+		}
+	}
 	if applyErr != nil {
 		_ = live.Close()
 		return nil, nil, fmt.Errorf("%w: native thread settings apply: %v", modelprofiles.ErrInvalid, applyErr)
