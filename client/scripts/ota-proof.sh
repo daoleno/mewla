@@ -236,7 +236,9 @@ early_walk() {
   before="$(asked "/$feed-early/latest.json")"
   within 40 "and takes the released package" has next.nshpkg
   [[ "$(asked "/$feed-early/latest.json")" == "$before" ]] || die "the early feed was still read"
-  say "ok: back on the released line in the same process"
+  # The app's own code with a package waiting, as at the first start.
+  [[ "$(phone_nodes)" == "$own_nodes" ]] || die "back on the released line a screen reader finds $(phone_nodes) views, at the first start $own_nodes"
+  say "ok: back on the released line in the same process, the same $own_nodes views for a screen reader"
 }
 
 walk() {
@@ -264,6 +266,7 @@ PY
   start_and_look "the app looks at its own feed"
   within 40 "it downloads package one" has next.nshpkg
   phone_shot 1-shipped
+  [[ "$platform" == ios ]] || own_nodes="$(phone_nodes)"
   phone_start
   within 30 "package one runs from the next start" more_than /ran/one 0
   within 40 "and is installed after its trial" has current.nshpkg
