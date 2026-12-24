@@ -816,5 +816,19 @@ class OldUpdateReaderTests(unittest.TestCase):
         self.assertGreater(len(seen), 3)
 
 
+
+class MacWalkNamesTests(unittest.TestCase):
+    """The clean-Mac proof looks for the app under the names it has (it kept com.daoleno.mewla after the move, 12-13 to 12-25)."""
+
+    def test_the_proof_names_the_apps_own_id_and_job(self):
+        verify = read(".github/workflows/macos-release.yml").split("\n  verify:\n", 1)[1]
+        label = re.search(r'pub const LABEL: &str = "([^"]+)"', read("client/macos/src/agent.rs")).group(1)
+        app = re.search(r'name="Mewla"; id="([^"]+)"', read("client/macos/package.sh")).group(1)
+        self.assertNotIn("com.daoleno", verify)
+        self.assertEqual(set(re.findall(r'launchctl (?:print|kickstart -k) "gui/\$\(id -u\)/([^"]+)"', verify)), {label})
+        self.assertEqual(set(re.findall(r"find-generic-password -s (\S+)", verify)), {app})
+        self.assertIn(f'"Identifier: 8.{label}"', verify)
+
+
 if __name__ == "__main__":
     unittest.main()
