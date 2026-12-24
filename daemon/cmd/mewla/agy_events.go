@@ -104,17 +104,28 @@ func (a *agyEvents) Listen(path string) error {
 	return nil
 }
 
-// workerFor is the Worker whose command runs Session id.
-func (a *agyEvents) workerFor(session string) string {
+// workerFor is the Worker whose command runs Session id, else the one the
+// program says it runs in (host): while its shell starts, or once it has
+// ended, a Worker's command does not name the program.
+func (a *agyEvents) workerFor(session, host string) string {
 	if session == "" {
 		return ""
 	}
+	in := ""
 	for _, w := range a.workers() {
-		if w != nil && work.AntigravitySessionID(w.Command) == session {
+		if w == nil {
+			continue
+		}
+		switch work.AntigravitySessionID(w.Command) {
+		case session:
 			return w.ID
+		case "":
+			if host != "" && w.ID == host {
+				in = w.ID
+			}
 		}
 	}
-	return ""
+	return in
 }
 
 func (a *agyEvents) serve(conn net.Conn) {
@@ -141,7 +152,7 @@ func (a *agyEvents) serve(conn net.Conn) {
 				workerID := ""
 				// The watcher may not have seen the new Session yet.
 				for attempt := 0; attempt < 20 && workerID == ""; attempt++ {
-					if workerID = a.workerFor(msg.Session); workerID == "" {
+					if workerID = a.workerFor(msg.Session, msg.Host); workerID == "" {
 						time.Sleep(250 * time.Millisecond)
 					}
 				}

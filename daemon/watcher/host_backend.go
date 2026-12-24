@@ -71,6 +71,7 @@ const (
 	hostDataInputReceipts   = "input-receipts"
 	hostDataAgentEnd        = "agent-end"
 	hostDataDelegatedPrompt = "delegated-prompt"
+	hostDataConversation    = "conversation"
 	hostDefaultCols         = 200
 	hostDefaultRows         = 50
 	hostCallTimeout         = 10 * time.Second

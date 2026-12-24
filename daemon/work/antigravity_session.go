@@ -1557,6 +1557,7 @@ func (s *antigravitySession) helloFacts() map[string]any {
 	return map[string]any{
 		"t":            "hello",
 		"session":      s.opts.ID,
+		"host":         os.Getenv("MEWLA_SESSION_ID"),
 		"conversation": conversation,
 		"running":      s.running,
 		"turn":         s.turn,

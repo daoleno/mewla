@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -59,19 +60,28 @@ func startLentComputer(t *testing.T, root, name, binary string, env ...string) *
 	})
 	t.Cleanup(func() { _ = c.host.Close() })
 	c.env = append(append(parityEnv(c.home), "PATH="+root+":/usr/local/sbin:/usr/local/bin:/usr/bin:/bin", "MEWLA_BRAIN_HOST_EXECUTOR=none"), env...)
-	c.daemon = &parityDaemon{exited: make(chan struct{}), output: &parityOutput{}, port: parityFreePort(t)}
-	c.daemon.cmd = exec.Command(binary, "-state-dir", c.state, "-addr", c.address(), "-loopback-only")
-	c.daemon.cmd.Dir, c.daemon.cmd.Env = c.home, c.env
-	c.daemon.cmd.Stdout, c.daemon.cmd.Stderr = c.daemon.output, c.daemon.output
-	if err := c.daemon.cmd.Start(); err != nil {
+	c.start(parityFreePort(t))
+	return c
+}
+
+// start starts the daemon; again after parityStop, on the same port, it is
+// the same computer, whose Sessions ran on in their host.
+func (c *lentComputer) start(port int) {
+	t := c.t
+	t.Helper()
+	daemon := &parityDaemon{exited: make(chan struct{}), output: &parityOutput{}, port: port}
+	c.daemon = daemon
+	daemon.cmd = exec.Command(c.binary, "-state-dir", c.state, "-addr", c.address(), "-loopback-only")
+	daemon.cmd.Dir, daemon.cmd.Env = c.home, c.env
+	daemon.cmd.Stdout, daemon.cmd.Stderr = daemon.output, daemon.output
+	if err := daemon.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	go func() { c.daemon.exitErr = c.daemon.cmd.Wait(); close(c.daemon.exited) }()
-	t.Cleanup(func() { parityStop(t, c.daemon) })
-	if _, err := parityHealth(c.daemon, 30*time.Second); err != nil {
-		t.Fatalf("%s: %v\n%s", name, err, c.daemon.output.String())
+	go func() { daemon.exitErr = daemon.cmd.Wait(); close(daemon.exited) }()
+	t.Cleanup(func() { parityStop(t, daemon) })
+	if _, err := parityHealth(daemon, 30*time.Second); err != nil {
+		t.Fatalf("%s: %v\n%s", c.home, err, daemon.output.String())
 	}
-	return c
 }
 
 func (c *lentComputer) address() string { return fmt.Sprintf("127.0.0.1:%d", c.daemon.port) }
@@ -118,8 +128,10 @@ type lentWorkEvent struct {
 func (c *lentComputer) events(workID string) []lentWorkEvent {
 	c.t.Helper()
 	var events []lentWorkEvent
-	if err := json.Unmarshal(c.cli("brain", "work", "list", "-id", workID, "-full")["brain_work_events"], &events); err != nil {
-		c.t.Fatal(err)
+	if raw := c.cli("brain", "work", "list", "-id", workID, "-full")["brain_work_events"]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &events); err != nil {
+			c.t.Fatal(err)
+		}
 	}
 	return events
 }
@@ -136,18 +148,19 @@ type lentWorker struct {
 	}
 }
 
-// Agents of Workers that this computer runs for another one are all killed at
-// once. Each is started again in its own conversation, one after another,
-// with the environment it was first started with; the owner keeps the same
-// Worker, can read it and send to it, and its cut-off turn is carried on.
-// (12-25: nine were killed on a Mac and none came back.)
-//
-// MEWLA_TEST_LENT_WORKERS sets how many (3).
-func TestHostLentAgentsKilledAtOnceComeBackInTheirConversations(t *testing.T) {
-	count := 3
-	if set, err := strconv.Atoi(os.Getenv("MEWLA_TEST_LENT_WORKERS")); err == nil {
-		count = set
-	}
+// lentPair is two paired isolated daemons: the owner starts Workers on the
+// runner, whose agents are the repository's fake Antigravity.
+type lentPair struct {
+	t             *testing.T
+	owner, runner *lentComputer
+	module        string
+	// starts is where each agent records its starts, and starts.<folder> its
+	// conversation's calls.
+	starts string
+}
+
+func newLentPair(t *testing.T) *lentPair {
+	t.Helper()
 	root, err := os.MkdirTemp("", "lr")
 	if err != nil {
 		t.Fatal(err)
@@ -191,67 +204,120 @@ esac
 		list := owner.computers("list").Computers
 		return len(list) == 1 && list[0].Online && list[0].AllowedThere != nil && *list[0].AllowedThere
 	})
-
-	folders := []string{"actor", "agentevents", "auth", "brain", "classifier", "computers", "control", "lifecycle", "watcher"}
-	workers := make([]*lentWorker, 0, count)
-	for _, folder := range folders[:count] {
-		spawn := owner.cli("worker", "spawn", "-computer", "runner", "-new-thing", "Lent "+folder, "-name", "Lent "+folder,
-			"-executor", "agy", "-model", "gemini-4-neon-low", "-cwd", filepath.Join(module, folder), "-prompt", "Reply ORIGINAL once")
-		var worker struct {
-			ID string `json:"id"`
-		}
-		var item struct {
-			WorkID string `json:"work_id"`
-		}
-		_ = json.Unmarshal(spawn["worker"], &worker)
-		_ = json.Unmarshal(spawn["brain_work"], &item)
-		if !strings.HasPrefix(worker.ID, "rw-") || item.WorkID == "" {
-			t.Fatalf("spawn = %s", spawn)
-		}
-		workers = append(workers, &lentWorker{id: worker.ID, workID: item.WorkID, dir: folder})
-	}
-	started := func() map[string][]string {
-		out := map[string][]string{}
-		for _, line := range strings.Split(strings.TrimSpace(readAgyOutageFile(starts)), "\n") {
-			folder, rest, _ := strings.Cut(line, "|")
-			out[folder] = append(out[folder], rest)
-		}
-		return out
-	}
-	for _, w := range workers {
-		waitAgyOutage(t, 30*time.Second, w.dir+"'s first turn", func() bool {
-			return strings.Contains(readAgyOutageFile(starts+"."+w.dir), "Reply ORIGINAL once")
-		})
-		fields := strings.Split(started()[w.dir][0], "|")
-		w.session = fields[len(fields)-1]
-	}
-	time.Sleep(3 * time.Second) // the first turns settle, as they had
-
-	// Only programs this test's own session host names, by their exact ids.
-	pids := map[string]int{}
-	for _, w := range workers {
-		info, err := runner.host.Info(context.Background(), w.session)
-		if err != nil || !info.Alive || info.PID <= 1 {
-			t.Fatalf("%s's agent: %+v, %v", w.dir, info, err)
-		}
-		pids[w.dir] = info.PID
-	}
-	killed := time.Now()
-	for _, w := range workers {
-		process, err := os.FindProcess(pids[w.dir])
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := process.Kill(); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	defer func() {
+	pair := &lentPair{t: t, owner: owner, runner: runner, module: module, starts: starts}
+	t.Cleanup(func() {
 		if t.Failed() {
 			t.Logf("runner:\n%s\nowner:\n%s", runner.daemon.output.String(), owner.daemon.output.String())
 		}
-	}()
+	})
+	return pair
+}
+
+func (p *lentPair) calls(w *lentWorker) string { return readAgyOutageFile(p.starts + "." + w.dir) }
+
+func (p *lentPair) started() map[string][]string {
+	out := map[string][]string{}
+	for _, line := range strings.Split(strings.TrimSpace(readAgyOutageFile(p.starts)), "\n") {
+		folder, rest, _ := strings.Cut(line, "|")
+		out[folder] = append(out[folder], rest)
+	}
+	return out
+}
+
+// spawn starts a Worker of the owner on the runner, in one of this module's
+// folders.
+func (p *lentPair) spawn(folder string) *lentWorker {
+	p.t.Helper()
+	spawn := p.owner.cli("worker", "spawn", "-computer", "runner", "-new-thing", "Lent "+folder, "-name", "Lent "+folder,
+		"-executor", "agy", "-model", "gemini-4-neon-low", "-cwd", filepath.Join(p.module, folder), "-prompt", "Reply ORIGINAL once")
+	var worker struct {
+		ID string `json:"id"`
+	}
+	var item struct {
+		WorkID string `json:"work_id"`
+	}
+	_ = json.Unmarshal(spawn["worker"], &worker)
+	_ = json.Unmarshal(spawn["brain_work"], &item)
+	if !strings.HasPrefix(worker.ID, "rw-") || item.WorkID == "" {
+		p.t.Fatalf("spawn = %s", spawn)
+	}
+	return &lentWorker{id: worker.ID, workID: item.WorkID, dir: folder}
+}
+
+// prompted waits until the agent's conversation has its first task.
+func (p *lentPair) prompted(w *lentWorker) {
+	p.t.Helper()
+	waitAgyOutage(p.t, 30*time.Second, w.dir+"'s first turn", func() bool {
+		return strings.Contains(p.calls(w), "Reply ORIGINAL once")
+	})
+	fields := strings.Split(p.started()[w.dir][0], "|")
+	w.session = fields[len(fields)-1]
+}
+
+// kill ends the program this test's own session host names for the Worker,
+// by its exact id.
+func (p *lentPair) kill(w *lentWorker) {
+	p.t.Helper()
+	info, err := p.runner.host.Info(context.Background(), w.session)
+	if err != nil || !info.Alive || info.PID <= 1 {
+		p.t.Fatalf("%s's agent: %+v, %v", w.dir, info, err)
+	}
+	process, err := os.FindProcess(info.PID)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	if err := process.Kill(); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// relaunched reads the Worker's relaunch from the owner's Work, once there.
+func (p *lentPair) relaunched(w *lentWorker) bool {
+	p.t.Helper()
+	for _, event := range p.owner.events(w.workID) {
+		if strings.Contains(event.Summary, "not started again") {
+			p.t.Fatalf("%s: %s", w.dir, event.Summary)
+		}
+		if event.Kind == "session.relaunched" {
+			if err := json.Unmarshal([]byte(event.Details), &w.relaunch); err != nil {
+				p.t.Fatal(err)
+			}
+			w.back = time.Now()
+			return true
+		}
+	}
+	return false
+}
+
+// Agents of Workers that this computer runs for another one are all killed at
+// once. Each is started again in its own conversation, one after another,
+// with the environment it was first started with; the owner keeps the same
+// Worker, can read it and send to it, and its cut-off turn is carried on.
+// (12-25: nine were killed on a Mac and none came back.)
+//
+// MEWLA_TEST_LENT_WORKERS sets how many (3).
+func TestHostLentAgentsKilledAtOnceComeBackInTheirConversations(t *testing.T) {
+	count := 3
+	if set, err := strconv.Atoi(os.Getenv("MEWLA_TEST_LENT_WORKERS")); err == nil {
+		count = set
+	}
+	pair := newLentPair(t)
+	owner, runner, starts, started := pair.owner, pair.runner, pair.starts, pair.started
+	folders := []string{"actor", "agentevents", "auth", "brain", "classifier", "computers", "control", "lifecycle", "watcher"}
+	workers := make([]*lentWorker, 0, count)
+	for _, folder := range folders[:count] {
+		workers = append(workers, pair.spawn(folder))
+	}
+	for _, w := range workers {
+		pair.prompted(w)
+	}
+	time.Sleep(3 * time.Second) // the first turns settle, as they had
+
+	killed := time.Now()
+	for _, w := range workers {
+		pair.kill(w)
+	}
+
 	waiting := len(workers)
 	waitAgyOutage(t, time.Duration(30+15*count)*time.Second, "every agent to be started again", func() bool {
 		if strings.Contains(runner.daemon.output.String(), "agent relaunch cannot plan") {
@@ -265,14 +331,8 @@ esac
 			// not report the turn as lost.
 			owner.cli("worker", "status", "-id", w.id)
 			_, _, _ = owner.try(nil, "worker", "capture", "-id", w.id)
-			for _, event := range owner.events(w.workID) {
-				if event.Kind == "session.relaunched" {
-					if err := json.Unmarshal([]byte(event.Details), &w.relaunch); err != nil {
-						t.Fatal(err)
-					}
-					w.back = time.Now()
-					waiting--
-				}
+			if pair.relaunched(w) {
+				waiting--
 			}
 		}
 		return waiting == 0
@@ -346,4 +406,94 @@ esac
 		}
 	}
 	t.Logf("%d agents killed at once were back after %s", count, strings.Join(spread, ", "))
+}
+
+// An agent that chooses its own conversation id is killed as soon as it has
+// its first task, before anything of it settled: it is still resumed. (12-25:
+// 5 of 14 killed about 4 seconds after their start were not.)
+func TestHostLentAgentKilledAtItsStartIsResumed(t *testing.T) {
+	pair := newLentPair(t)
+	for _, folder := range []string{"actor", "auth", "brain"} {
+		w := pair.spawn(folder)
+		pair.prompted(w)
+		pair.kill(w)
+		pair.resumed(w)
+	}
+}
+
+// The agent ends while its owner is away, and the daemon that runs it starts
+// again before the owner is back: which conversation it was in is kept with
+// its Session.
+func TestHostLentAgentIsResumedAfterItsDaemonStartedAgain(t *testing.T) {
+	pair := newLentPair(t)
+	w := pair.spawn("actor")
+	pair.prompted(w)
+	time.Sleep(3 * time.Second)
+	owner, runner := pair.owner, pair.runner
+	parityStop(t, owner.daemon)
+	waitAgyOutage(t, 20*time.Second, "the owner to be away", func() bool {
+		list := runner.computers("list").Computers
+		return len(list) == 1 && !list[0].Online
+	})
+	pair.kill(w)
+	waitAgyOutage(t, 60*time.Second, "the end to wait for the owner", func() bool {
+		return strings.Contains(runner.daemon.output.String(), "agent relaunch waits")
+	})
+	parityStop(t, runner.daemon)
+	runner.start(runner.daemon.port)
+	owner.start(owner.daemon.port)
+	pair.resumed(w)
+}
+
+// An owner that is connected but answers nothing (its process is paused) does
+// not hold the Sessions of the computer that runs its Workers: one of that
+// computer's own, killed after the owner's, is back at once. The owner's are
+// back once it answers.
+func TestHostPausedOwnerDoesNotHoldTheRunnersOwnAgents(t *testing.T) {
+	pair := newLentPair(t)
+	lent := []*lentWorker{pair.spawn("actor"), pair.spawn("auth"), pair.spawn("brain")}
+	for _, w := range lent {
+		pair.prompted(w)
+	}
+	// The runner's own Worker, of its own Brain.
+	own := &lentWorker{dir: "computers"}
+	spawn := pair.runner.cli("worker", "spawn", "-new-thing", "Own", "-name", "Own", "-executor", "agy",
+		"-model", "gemini-4-neon-low", "-cwd", filepath.Join(pair.module, own.dir), "-prompt", "Reply ORIGINAL once")
+	var item struct {
+		WorkID string `json:"work_id"`
+	}
+	if _ = json.Unmarshal(spawn["brain_work"], &item); item.WorkID == "" {
+		t.Fatalf("spawn = %s", spawn)
+	}
+	pair.prompted(own)
+	time.Sleep(3 * time.Second)
+
+	owner := pair.owner.daemon.cmd.Process
+	if err := owner.Signal(syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	carryOn := func() { _ = owner.Signal(syscall.SIGCONT) }
+	t.Cleanup(carryOn)
+	for _, w := range lent {
+		pair.kill(w)
+	}
+	time.Sleep(2 * time.Second) // their ends are being asked about
+	pair.kill(own)
+	killed := time.Now()
+	waitAgyOutage(t, 10*time.Second, "the runner's own agent, with the owner paused", func() bool { return len(pair.started()[own.dir]) == 2 })
+	t.Logf("the runner's own agent was back after %s", time.Since(killed).Round(100*time.Millisecond))
+	carryOn()
+	for _, w := range lent {
+		pair.resumed(w)
+	}
+}
+
+// resumed waits until the Worker's agent is back in its one conversation.
+func (p *lentPair) resumed(w *lentWorker) {
+	p.t.Helper()
+	waitAgyOutage(p.t, 60*time.Second, w.dir+"'s agent to be started again", func() bool { return p.relaunched(w) })
+	calls := p.calls(w)
+	if strings.Count(calls, "session/new ") != 1 || strings.Count(calls, "session/resume ") != 1 || strings.Count(calls, "Reply ORIGINAL once") != 1 {
+		p.t.Fatalf("%s's conversation (%s):\n%s", w.dir, w.relaunch.Outcome, calls)
+	}
 }
