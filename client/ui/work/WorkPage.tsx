@@ -22,7 +22,7 @@ import { clock } from "../calendar/clock";
 import { brain, brainThread, connection, current, currentTransport, onTransport, servers, workers } from "../session";
 import type { AboutWork } from "../../core/timeline/types";
 import { workFileOfWork, workList, workSurface } from "./state";
-import { moveTargets, rowOfWork } from "../../core/work/list";
+import { hasThings, moveTargets, rowOfWork } from "../../core/work/list";
 import { Icon } from "../kit/Icon";
 import { headerSize } from "../kit/density";
 import { MoreAction, runShellMenuItem, shellMenuItems } from "../shell/HeaderAction";
@@ -251,7 +251,7 @@ function WorkersList(props: { lines: () => WorkWorkerLine[]; project: () => stri
  * also names the project above the title and who is on it (their marks; one opens its Session, several open the list).
  */
 function Head(props: {
-  project: () => string | undefined; calendar: () => { label: string; open: () => void } | undefined; title: () => string;
+  project: () => string | undefined; calendar: () => { label: string; open: () => void } | undefined; thing: () => { name: string; open: () => void } | undefined; title: () => string;
   dot: () => "seal" | "live" | null; done: () => boolean; state: () => string; end: () => string;
   workers: () => WorkWorkerLine[]; workersOpen: Signal<boolean>; onOpen: (sessionId: string) => void; reachable: (line: WorkWorkerLine) => boolean;
 }) {
@@ -263,8 +263,13 @@ function Head(props: {
   return (
     <View class="px-1 pt-3">
       <View>
-        <If when={props.project() || props.calendar()}><View class="mb-1 flex-row items-center gap-2">
+        <If when={props.project() || props.calendar() || props.thing()}><View class="mb-1 flex-row items-center gap-2">
             <If when={props.project()}><Caption testID="work-eyebrow" text={props.project()!} class="min-w-0 shrink" /></If>
+            <If when={props.thing()}><Button testID="work-thing-link" accessibilityLabel={`Part of ${props.thing()!.name}`} onPress={() => props.thing()!.open()} hitSlop={{ top: 12, bottom: 12 }}
+                class="min-h-[24px] min-w-0 shrink flex-row items-center gap-1 active:opacity-60">
+                <Text class="min-w-0 shrink text-caption font-semibold text-muted-foreground line-clamp-1">{props.thing()!.name}</Text>
+                <Icon name="chevron-right" size={14} tone="faint" />
+              </Button></If>
             <If when={props.calendar()}><Button testID="work-calendar-link" accessibilityLabel={`From Calendar: ${props.calendar()!.label}`} onPress={() => props.calendar()!.open()} hitSlop={{ top: 12, bottom: 12 }}
                 class="min-h-[24px] min-w-0 shrink flex-row items-center gap-1 active:opacity-60">
                 <Icon name="calendar" size={14} tone="soft" />
@@ -423,7 +428,17 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const editValue = signal("");
   /** The rows this Work can move into, and whether it shares its row with others. */
   const targets = () => moveTargets(workList(), props.workId);
-  const together = () => (rowOfWork(workList(), props.workId)?.works?.length ?? 0) > 1;
+  const together = () => hasThings(workList()) && (rowOfWork(workList(), props.workId)?.works?.length ?? 0) > 1;
+  /** The thing it is one Work of several of: its name leads to them all, back to the page it was opened from. */
+  const thing = () => {
+    const row = rowOfWork(workList(), props.workId);
+    return row?.thing && (row.works?.length ?? 0) > 1 ? { name: row.title, open: () => toThing(row.thing!) } : undefined;
+  };
+  const toThing = (id: string) => {
+    const under = untracked(props.nav.routes).at(-2) as { name?: string; thing?: string } | undefined;
+    if (under?.name === "workThing" && under.thing === id) props.nav.pop();
+    else props.nav.push({ name: "workThing", thing: id });
+  };
   const pageStack = PageStack();
   /** Mewla for Mac: the inspector's whole-window rows first (header-sheet C1), so its title is a menu wherever it is. */
   const shellRows = (): MenuItem[] => (isMacApp() ? shellMenuItems(pageStack) : []);
@@ -649,7 +664,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
 
   const resultWorkers = () => workerLines().map((line) => ({ sessionId: line.sessionId, name: line.name, state: line.state }));
   const head = (process: boolean) => (
-    <Head project={process ? project : () => undefined} calendar={calendar} title={title} dot={dot} done={() => closedStatus() === "done"} state={stateWord} end={end}
+    <Head project={process ? project : () => undefined} calendar={calendar} thing={() => (process ? undefined : thing())} title={title} dot={dot} done={() => closedStatus() === "done"} state={stateWord} end={end}
       workers={process ? workerLines : runningLines} workersOpen={workersOpen} onOpen={openSession} reachable={reachable} />
   );
   const page = () => (

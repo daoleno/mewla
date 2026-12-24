@@ -16,10 +16,10 @@ const list = {
   ],
   waiting: [],
 };
-const brain = (work_list: unknown) => ({ host_worker: { id: "host", name: "brain", status: "running" }, chat_thread_id: "t1", current_work: [], work_list });
+const brain = (work_list: unknown, current_work: unknown[] = []) => ({ host_worker: { id: "host", name: "brain", status: "running" }, chat_thread_id: "t1", current_work, work_list });
 
-async function page(work_list: unknown = list) {
-  const app = await open(APP, { host: phoneHost({ brain: brain(work_list), replies: { brain_work_shown_set: { type: "brain_work_shown_set", work_id: "w-shed" } } }), storage: paired, platform: "android", network: expoTokenService });
+async function page(work_list: unknown = list, current_work: unknown[] = []) {
+  const app = await open(APP, { host: phoneHost({ brain: brain(work_list, current_work), replies: { brain_work_shown_set: { type: "brain_work_shown_set", work_id: "w-shed" } } }), storage: paired, platform: "android", network: expoTokenService });
   await app.waitFor("id:composer");
   await app.waitFor("text:2 in progress");
   await app.press("id:state-control");
@@ -67,6 +67,36 @@ describe("a thing of several Works", () => {
     await app.press("id:work-ask-brain");
     await app.waitFor("id:composer");
     await app.waitUntil(() => app.texts().some((text) => text.includes("The garden shed")));
+  }, 20_000);
+
+  test("a Work of it leads to all of them, and back to the list it was opened from; a cleared name is handed back", async () => {
+    const app = await page(list, [{ work_id: "w-roof", revision: 1, title: "roof", status: "running", updated_at: "2026-05-04T10:00:00Z" }]);
+    await app.press("text:The garden shed");
+    await app.waitFor("id:work-thing");
+    await app.press("text:Order the roof");
+    await app.waitFor("id:work-detail");
+    await app.press("id:work-thing-link");
+    await app.waitUntil(() => !app.shows("id:work-detail"));
+    expect(app.count("id:work-thing")).toBe(1);
+    app.onDialog((dialog) => (dialog.buttons.includes("Rename") ? "Rename" : null));
+    await app.press("id:work-menu");
+    await app.waitFor("id:work-edit-input");
+    await app.clear("id:work-edit-input");
+    await app.press("id:work-edit-save");
+    await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_shown_set").length === 1);
+    expect(framesOf(app.host.posts(), "brain_work_shown_set")[0]).toMatchObject({ id: "w-shed", name: "thing_name", text: "" });
+  }, 20_000);
+
+  test("while one of them asks, its page is the way to the others", async () => {
+    const asks = { ...list, progress: [list.progress[1]], needs: [{ ...list.progress[0], parts: list.progress[0]!.parts!.map((part) => (part.id === "w-shed" ? { ...part, section: "needs" } : part)) }] };
+    const app = await open(APP, { host: phoneHost({ brain: brain(asks, [{ work_id: "w-shed", revision: 1, title: "frame", status: "running", question: "Oak or pine?", updated_at: "2026-05-04T10:00:00Z" }]) }), storage: paired, platform: "android", network: expoTokenService });
+    await app.waitFor("id:composer");
+    await app.host.send("links.open", { url: "mewla://brain/work/w-shed" });
+    await app.waitFor("id:work-thing-link");
+    await app.press("id:work-thing-link");
+    await app.waitFor("id:work-thing");
+    expect(app.count("id:thing-progress >> id:tray-row")).toBe(1);
+    expect(app.count("id:thing-needs >> id:tray-row")).toBe(1);
   }, 20_000);
 
   test("the page stays with its name when its last Work comes back", async () => {

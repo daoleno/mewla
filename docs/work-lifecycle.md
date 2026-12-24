@@ -914,19 +914,23 @@ upgrade raises nothing. Before 12-04 the list held only waits past their end
 person would call done on its own; its Works take one row on the Work page.
 `worker spawn` (without `-work`) and `brain work create` name it (`-thing <id>`
 or `-new-thing "<name>"`) or are refused with the open ones listed
-(`thing_required`). It is a label no lifecycle reads, in a state file of its own
+(`thing_required`); with `-work` the Work keeps its thing and naming one is
+refused (`thing_kept`). It is a label no lifecycle reads, in a state file of its own
 so an older daemon still starts. Mewla's own Works (a scheduled run's, a
 Trigger's, resource pressure, the read-once lists) are in none and stand alone.
 The person moves a Work (`with`, by naming another Work of the thing) or names
 the thing, and Brain's `mewla brain thing move` or `rename` of what they set is
-refused. A thing of one Work ends with it; one of several stays, under Waiting,
-until `mewla brain thing close` or its next Work, and goes on Brain's list as
+refused; a name they clear gives back the one before theirs (`name_before`). A
+thing of one Work (cancelled ones not counted) ends with it; one of several
+stays, under Waiting, until `mewla brain thing close`, the person's own close of
+its last open Work, or its next Work, and goes on Brain's list as
 `thing_open` an hour after its last Work closed, then once a day. Open Works in
 no thing (from before things) are Brain's to sort: one read-once Work
 `unsorted:<time>`, again a day later while any is left; what the person had
 merged became things of theirs. The progress judge reads the thing's other
 Works and writes a line and a word for the whole in the same call; they are
-shown until one of its open Works moves (`said.of`).
+shown until one of its open Works moves (`said.of`), a Work waiting for a
+scheduled run, which has no row, counted on both sides.
 
 **The acceptance read** (`brain/acceptance.go`, 12-10). Brain owns acceptance,
 and how much checking is enough differs per person and per Work, so the

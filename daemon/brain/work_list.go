@@ -251,18 +251,27 @@ func NewWorkList(snapshot Snapshot, now time.Time) WorkList {
 		}
 	}
 
+	// Where all of a thing's open Works stand, as the judge read them for its
+	// words: a Work waiting for a scheduled run counts, though it has no place.
+	standings := map[string]map[string]WorkStatus{}
+	for _, work := range works {
+		if thing, ok := named[work.ID]; ok {
+			if standings[thing.ID] == nil {
+				standings[thing.ID] = map[string]WorkStatus{}
+			}
+			standings[thing.ID][work.ID] = work.Status
+		}
+	}
+
 	sections := map[workPlace][]sortedRow{}
 	for _, id := range order {
-		row, place := rowOf(named[things[id][0].ID], things[id])
+		row, place := rowOf(named[things[id][0].ID], things[id], thingStanding(standings[id]))
 		sections[place] = append(sections[place], row)
 	}
 	for _, thing := range snapshot.Things {
-		// Every Work of it is closed and Brain has not called it done: its
-		// next Work is still to come.
-		if len(things[thing.ID]) > 0 || !thing.leftOpen() {
-			continue
-		}
-		if last := snapshot.LeftOpen[thing.ID]; last != "" {
+		// Every Work of it is closed and nobody has called it done: its next
+		// Work is still to come.
+		if last := snapshot.LeftOpen[thing.ID]; last != "" && len(things[thing.ID]) == 0 {
 			sections[placeWaiting] = append(sections[placeWaiting], sortedRow{WorkRow: WorkRow{ID: last, Thing: thing.ID, Title: thing.Name}, mentioned: thing.CreatedAt})
 		}
 	}
@@ -354,13 +363,12 @@ type sortedRow struct {
 }
 
 // rowOf is a thing's row: under its name, standing where the first of its
-// Works stands. Its words are the whole thing's while none of its Works has
-// moved since they were written, else that Work's. thing is empty for a Work
-// in none.
-func rowOf(thing Thing, members []listedWork) (sortedRow, workPlace) {
+// Works stands. Its words are the whole thing's while its Works still
+// stand as they did when those were written (standing), else that Work's.
+// thing is empty for a Work in none.
+func rowOf(thing Thing, members []listedWork, standing string) (sortedRow, workPlace) {
 	first := members[0]
 	var row sortedRow
-	standing := map[string]WorkStatus{}
 	parts := map[workPlace][]sortedRow{}
 	for _, work := range members {
 		if work.place < first.place || work.place == first.place && work.place == placeWaiting && work.until != nil && (first.until == nil || work.until.Before(*first.until)) {
@@ -372,11 +380,10 @@ func rowOf(thing Thing, members []listedWork) (sortedRow, workPlace) {
 		row.Trigger = row.Trigger || work.List.Trigger
 		row.Sessions = append(row.Sessions, work.live...)
 		if len(members) > 1 {
-			part, place := rowOf(Thing{}, []listedWork{work})
+			part, place := rowOf(Thing{}, []listedWork{work}, "")
 			part.Section = sectionNames[place]
 			parts[place] = append(parts[place], part)
 		}
-		standing[work.ID] = work.Status
 	}
 	for _, place := range []workPlace{placeNeeds, placeFresh, placeProgress, placeStuck, placeWaiting} {
 		for _, part := range sorted(parts, place) {
@@ -390,7 +397,7 @@ func rowOf(thing Thing, members []listedWork) (sortedRow, workPlace) {
 		row.State, row.Line, row.Project = first.Shown.State, first.Shown.Line, first.Shown.Project
 	}
 	row.Title = firstNonEmpty(thing.Name, row.Title)
-	if said := thing.Said; said != nil && len(members) > 1 && said.Of == thingStanding(standing) {
+	if said := thing.Said; said != nil && said.Of == standing {
 		row.State, row.Line = firstNonEmpty(said.State, row.State), said.Line
 	}
 	for _, work := range members {

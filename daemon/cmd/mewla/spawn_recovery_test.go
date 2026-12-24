@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"github.com/daoleno/mewla/daemon/brain"
+	"strings"
 	"testing"
 
 	"github.com/daoleno/mewla/daemon/control"
@@ -25,7 +26,11 @@ func TestSpawnPendingSuccessThenPaneGoneCanRespawnSameWork(t *testing.T) {
 	// prepared, then the provider pane disappeared before its first signal.
 	delete(fw.workers, first.Worker.ID)
 	fw.sendErr = nil
-	next := app.HandleControlRequest(control.Request{Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "next", Cwd: "/repo", WorkID: first.BrainWork.ID, Prompt: "explicit replacement"})
+	// A Work there already is keeps its thing: naming one with it is refused, not dropped.
+	if both := app.HandleControlRequest(control.Request{Type: "worker_spawn", Thing: brain.ThingRef{Name: "Another"}, Name: "next", Cwd: "/repo", WorkID: first.BrainWork.ID, Prompt: "x"}); both.OK || both.Error == nil || both.Error.Code != "thing_kept" || !strings.Contains(both.Error.Message, "mewla brain thing move -work "+first.BrainWork.ID) {
+		t.Fatalf("-work with -new-thing = %+v", both)
+	}
+	next := app.HandleControlRequest(control.Request{Type: "worker_spawn", Name: "next", Cwd: "/repo", WorkID: first.BrainWork.ID, Prompt: "explicit replacement"})
 	if !next.OK {
 		t.Fatalf("successful-then-lost spawn stranded Work: %+v", next.Error)
 	}

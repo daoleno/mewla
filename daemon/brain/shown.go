@@ -441,7 +441,7 @@ func (s *Store) SetWorkShown(workID string, field ShownField, value string, now 
 		out = *cloneWorkShown(&shown)
 		return nil, true
 	})
-	if err == nil && field == ShownTitle && value != "" {
+	if err == nil && field == ShownTitle {
 		err = s.nameOnlyWork(workID, value)
 	}
 	return out, err

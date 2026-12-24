@@ -76,7 +76,8 @@ asked for (the fix, its review, the release) are one row with how many are
 open; tap it for the list of them. Brain says which thing a Work belongs to
 when it hands it out, and names it. To change that, **⋯ › Move to…** puts a
 Work with another, **⋯ › Show on its own** takes it out; Brain leaves what you
-set. A thing of several Works stays, under Waiting, until Brain calls it done.
+set. A thing of several Works stays, under Waiting, until Brain calls it done,
+or ends with its last Work when you close that one yourself.
 Tabs filter by project. Tap a row of one Work for [Work detail](#work-detail),
 or the Worker's logo for its Session.
 The phone, the Mac, the web and the [widgets](notifications.md) show the same
@@ -161,7 +162,7 @@ its Work**. Its head is the title, the state (**Needs you**, **Running**,
 | **Task and reports** | Until outcomes are judged, in their place: the task as you would read it (without the instructions Mewla adds for Workers), the latest report in its Worker's words (marked **Reported** or **Failed**; **More** opens the whole text in place), **Earlier reports (N)** opening the ones before it in place (another Worker's, or why an attempt failed), the Workers that ended without one, and the files it produced. While nothing came back, what its running Workers say they are doing. **Accept** comes after them. |
 | **Latest report** | Once outcomes are judged, under them: the same latest report and earlier ones, and the files no outcome shown names (a report file, what a Worker produced that no proof claims, and the proofs of done outcomes while they are folded; opened, each sits beside its outcome instead). A report the page holds only in part says so: only its first line was kept, or it is shown up to 3,000 characters. A file a Worker wrote on another computer opens from that computer. |
 | **Process** | Opens in place: one row per round of a Worker (when, what it came back with, why Brain sent it back, the pull requests and files it made). The newest two show, **Earlier (N)** opens the rest. Every row has one text column and its time at the right edge. A row of a Worker opens its report, with its **Open Session**; the running Worker's row, last, has the list's one **Session** button. |
-| **⋯** | **Rename**, **Move to project** (your text sticks; clear it to hand it back), **Kind**, **Move to…** (the thing it belongs to; **Show on its own** takes it out), **Full log** (the whole thread), and the actions its state allows, such as **Snooze 1 hour**, **Accept**, **Not needed anymore** and **Stop** (closes its Workers and cancels the Work, after you confirm). |
+| **⋯** | **Rename**, **Move to project** (your text sticks; clear it to hand it back: the name Brain gave returns), **Kind**, **Move to…** (the thing it belongs to; **Show on its own** takes it out), **Full log** (the whole thread), and the actions its state allows, such as **Snooze 1 hour**, **Accept**, **Not needed anymore** and **Stop** (closes its Workers and cancels the Work, after you confirm). |
 | **Ask Brain** | Opens Brain's chat with this Work attached; nothing is sent until you send. |
 
 There is one conversation, with Brain: a message with a Work attached reaches

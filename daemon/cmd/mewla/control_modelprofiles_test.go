@@ -613,7 +613,7 @@ func TestControlSpawnOwnerAdmissionFailureReleasesCommittedRoute(t *testing.T) {
 		stateDir:   t.TempDir(),
 	}
 	resp := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Losing", Executor: "codex", ExecutorID: "codex",
+		Type: "worker_spawn", Name: "Losing", Executor: "codex", ExecutorID: "codex",
 		Cwd: t.TempDir(), ProfileID: profile.ID, Prompt: "lose", WorkID: item.ID,
 	})
 	if resp.OK || resp.Error == nil {
@@ -675,7 +675,7 @@ func TestControlSpawnOwnerAdmissionFailureSurfacesKillAndPreservesRoute(t *testi
 		stateDir:   t.TempDir(),
 	}
 	resp := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Losing", Executor: "codex", ExecutorID: "codex",
+		Type: "worker_spawn", Name: "Losing", Executor: "codex", ExecutorID: "codex",
 		Cwd: t.TempDir(), ProfileID: profile.ID, Prompt: "lose", WorkID: item.ID,
 	})
 	if resp.OK || resp.Error == nil {
@@ -746,7 +746,7 @@ func TestControlSpawnOwnerAdmissionFailureReleasePersistSurfacedAfterKill(t *tes
 		return nil
 	})
 	resp := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Losing", Executor: "codex", ExecutorID: "codex",
+		Type: "worker_spawn", Name: "Losing", Executor: "codex", ExecutorID: "codex",
 		Cwd: t.TempDir(), ProfileID: profile.ID, Prompt: "lose", WorkID: item.ID,
 	})
 	owner.RoutesFile().SetPersistHook(nil)
