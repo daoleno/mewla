@@ -406,26 +406,39 @@ func (s *Store) OpenThings() ([]OpenThing, error) {
 	if err != nil {
 		return nil, err
 	}
-	items, err := s.ListWork()
-	if err != nil {
-		return nil, err
+	// Every snapshot asks this: of thousands of Works, only what is read of
+	// those in a thing is copied.
+	type standing struct {
+		status WorkStatus
+		at     time.Time
 	}
-	byID := make(map[string]Work, len(items))
-	for _, item := range items {
-		byID[item.ID] = item
+	byID := map[string]standing{}
+	for _, thing := range things {
+		for _, work := range thing.Works {
+			byID[work.ID] = standing{}
+		}
 	}
+	s.mu.Lock()
+	database := s.readPresentationLocked()
+	for index := range database.BrainWork {
+		item := &database.BrainWork[index]
+		if _, in := byID[item.ID]; in {
+			byID[item.ID] = standing{item.Status, item.UpdatedAt}
+		}
+	}
+	s.mu.Unlock()
 	out := []OpenThing{}
 	for _, thing := range things {
 		open := OpenThing{ID: thing.ID, Name: thing.Name, Open: []string{}, listedAt: thing.ListedAt}
 		var closed time.Time
 		for _, work := range thing.Works {
-			item, ok := byID[work.ID]
+			item := byID[work.ID]
 			switch {
-			case !ok:
-			case item.Status != WorkDone && item.Status != WorkCancelled:
-				open.Open = append(open.Open, item.ID)
-			case item.UpdatedAt.After(closed):
-				closed, open.last = item.UpdatedAt, item.ID
+			case item.status == "":
+			case item.status != WorkDone && item.status != WorkCancelled:
+				open.Open = append(open.Open, work.ID)
+			case item.at.After(closed):
+				closed, open.last = item.at, work.ID
 			}
 		}
 		if len(open.Open) == 0 {
