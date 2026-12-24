@@ -256,8 +256,9 @@ gh workflow run release-artifacts.yml \
   -f publish=true
 ```
 
-The release's Mac jobs run on GitHub's `macos-latest` label: on 2026-12-24 `macos-26` gave no release a runner for hours
-while `macos-latest` gave one within 15 minutes, with the very same image (`macos-26-arm64`). A first step refuses any
+The release's Mac jobs run on GitHub's `macos-latest` label, which has the very same image as `macos-26`
+(`macos-26-arm64`) and gets a runner more often, not always: on 2026-12-24 from 08:00 to 14:00 UTC, 42 of 75 jobs against
+0 of 5. The rest waited 15 minutes and more and got none, with at most four of our own Mac jobs running. A first step refuses any
 runner that is not GitHub-hosted macOS 26 on arm64, so the day `macos-latest` names a newer macOS a release stops there
 instead of changing its SDK unseen. Then, or when `macos-latest` has no runner ("The job was not acquired by Runner of
 type hosted"), the same recovery from `main` adds `-f mac_macos_26=true`: `sign` and `verify` take the `macos-26` label.
