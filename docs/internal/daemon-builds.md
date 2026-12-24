@@ -49,6 +49,8 @@ daemon at all (see [Web UI](web-ui.md)). No display libraries are required.
 
 `mewla-dev` also serves the daemon's profiler on a free loopback port (printed as `Dev     Profiler http://127.0.0.1:<port>/debug/pprof/` when it starts, the same after every restart); `go tool pprof "http://127.0.0.1:<port>/debug/pprof/profile?seconds=10"` answers where CPU goes. Set `MEWLA_PPROF_ADDR` (empty turns it off) to choose another address; release daemons never serve it unless that variable is set.
 
+The daemon collects its heap when it has grown by half of what is live (`daemonGCPercent`; Go's default is to let it double). A `GOGC` in its environment wins. Its memory is therefore about one and a half times what `go tool pprof http://127.0.0.1:<port>/debug/pprof/heap` shows in use.
+
 While `daemon/ghostty-libs` exists (made by `scripts/build-libghostty-desktop.sh`),
 `mewla-dev` builds with `CGO_ENABLED=1 -tags ghosttyvt` instead, so the session
 host, a Labs feature, has its terminal engine; that needs a C compiler. If the
