@@ -589,14 +589,6 @@
       "thing": "t-1",
       "works": [
        {
-        "id": "move",
-        "section": "waiting",
-        "title": "Move to the new host",
-        "state": "Waiting on copy",
-        "line": "Waits for the copy",
-        "until": "2026-06-12T12:00:00Z"
-       },
-       {
         "id": "copy",
         "section": "progress",
         "title": "Copy the data",
@@ -610,6 +602,14 @@
          "stage": "moving",
          "percent": 40
         }
+       },
+       {
+        "id": "move",
+        "section": "waiting",
+        "title": "Move to the new host",
+        "state": "Waiting on copy",
+        "line": "Waits for the copy",
+        "until": "2026-06-12T12:00:00Z"
        },
        {
         "id": "check",

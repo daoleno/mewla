@@ -1,8 +1,8 @@
 import { computed, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button, type NavStackState } from "nsh/base";
 import { setWorkShown } from "../../core/work/brainWork";
-import { rowSections, thingRow, type WorkListRow } from "../../core/work/list";
-import { sectionRow, type TrayTarget } from "../../core/tray/model";
+import { rowSections, thingRow, type WorkListRow, type WorkSection } from "../../core/work/list";
+import { sectionRow, type TrayRow as Row, type TrayTarget } from "../../core/tray/model";
 import type { AboutWork } from "../../core/timeline/types";
 import { clock } from "../calendar/clock";
 import { EmptyState, DISPLAY_TITLE_AWAY } from "../kit/kit";
@@ -15,7 +15,6 @@ import { showAlert } from "../shell/alert";
 import { bottomBarInset } from "../shell/below";
 import { MoreAction, runShellMenuItem, shellMenuItems } from "../shell/HeaderAction";
 import { haptic } from "../shell/haptics";
-import { holdsApp } from "../shell/held";
 import { capsuleScrollTop, NavPage, PageStack } from "../shell/NavPage";
 import { openSession } from "../shell/nav";
 import { Label, TrayRow } from "../tray/Tray";
@@ -36,6 +35,11 @@ export function WorkThing(props: { thing: string; nav: NavStackState<any>; askBr
   const listed = () => Boolean(thingRow(workList(), props.thing));
   const sections = computed(() => (row() && listed() ? rowSections(workList(), row()!) : []));
   const sessions = computed(() => new Map(workers().map((worker) => [worker.id, worker] as const)));
+  /** Here a Work in progress says its sentence, for which the Work page has no room; its few words until it has one. */
+  const drawn = (section: WorkSection, work: WorkListRow): Row => {
+    const out = sectionRow(section, work, sessions(), clock().now);
+    return section === "progress" && work.line ? { ...out, line: work.line, end: "" } : section === "stuck" ? { ...out, line: work.line ?? "" } : out;
+  };
   const title = () => row()?.title ?? "";
   const state = () => (sections().length ? SECTION[sections()[0]!.section] : "Closed");
   const dot = () => ({ "Needs you": "bg-seal", "In progress": "bg-foreground" } as Record<string, string>)[state()];
@@ -47,7 +51,6 @@ export function WorkThing(props: { thing: string; nav: NavStackState<any>; askBr
   const menuAnchor = createMenuAnchor();
   const renaming = signal(false);
   const name = signal("");
-  holdsApp(renaming);
   const pageStack = PageStack();
   const items = (): MenuItem[] => [...(isMacApp() ? shellMenuItems(pageStack) : []), ...(row() ? [{ id: "rename", label: "Rename" }] : [])];
   const menu = async () => {
@@ -85,7 +88,7 @@ export function WorkThing(props: { thing: string; nav: NavStackState<any>; askBr
         headerMenu: () => void menu(),
       } : { headerRight: more })}>
       <View class="flex-1 bg-background">
-        <Scroll class="flex-1" contentClass="px-4 pt-2" contentStyle={{ paddingTop: capsuleScrollTop() ? capsuleScrollTop() + 8 : undefined, paddingBottom: 32 }}
+        <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="px-4 pt-2" contentStyle={{ paddingTop: capsuleScrollTop() ? capsuleScrollTop() + 8 : undefined, paddingBottom: 32 }}
           onScroll={(e) => titleAway.set(e.offset.y > DISPLAY_TITLE_AWAY)} scrollEventThrottle={64}>
           <If when={row()} else={<EmptyState testID="work-missing" icon="document" tone="soft" title="Nothing is open here" />}>
             <View class="px-1 pt-3">
@@ -99,7 +102,7 @@ export function WorkThing(props: { thing: string; nav: NavStackState<any>; askBr
             <Each of={sections()} key={(part) => part.section}>{(part) => <View testID={`thing-${untracked(part).section}`}>
                 <Label title={SECTION[untracked(part).section]} count={part().rows.length} flush />
                 <View class="overflow-hidden rounded-(--radius-group) bg-card">
-                  <Each of={part().rows.map((work) => sectionRow(part().section, work, sessions(), clock().now))} key={(work) => work.key}>
+                  <Each of={part().rows.map((work) => drawn(part().section, work))} key={(work) => work.key}>
                     {(work, index) => <TrayRow row={work} last={index() === part().rows.length - 1} onPress={() => open(untracked(work).target)} onTile={open} />}
                   </Each>
                 </View>

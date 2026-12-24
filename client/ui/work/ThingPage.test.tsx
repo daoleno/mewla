@@ -8,7 +8,7 @@ const list = {
   needs: [], fresh: [], stuck: [],
   progress: [
     { id: "w-shed", thing: "t-shed", title: "The garden shed", line: "The frame stands; the roof is next.", state: "Building", works: [
-      { id: "w-shed", title: "Raise the frame", state: "Building", section: "progress" },
+      { id: "w-shed", title: "Raise the frame", state: "Building", line: "Two posts to go.", section: "progress" },
       { id: "w-roof", title: "Order the roof", state: "Comparing", section: "progress" },
       { id: "w-paint", title: "Paint it", line: "Waits for a dry week.", section: "waiting" },
     ] },
@@ -38,6 +38,10 @@ describe("a thing of several Works", () => {
     expect(app.count("id:thing-waiting >> id:tray-row")).toBe(1);
     expect(app.texts()).toContain("The frame stands; the roof is next.");
     expect(app.texts()).toContain("Waits for a dry week");
+    // Room for the sentence here; the few words only until there is one.
+    expect(app.texts()).toContain("Two posts to go");
+    expect(app.count("id:thing-progress >> text:Building")).toBe(0);
+    expect(app.texts()).toContain("Comparing");
     await app.press("text:Order the roof");
     await app.waitFor("id:work-detail");
   }, 20_000);

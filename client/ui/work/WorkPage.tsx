@@ -51,7 +51,6 @@ import { computersView, proxiesRemote } from "../computer/computers";
 import { serverForComputer } from "../../core/settings/computerTeam";
 import { WorkReport, WorkResult } from "./Result";
 import { processRows, reportOf, type ProcessRow } from "../../core/work/process";
-import { holdsApp } from "../shell/held";
 
 /** Where the Work pages lead outside themselves: a Session, the Calendar, Brain's composer. */
 export interface WorkLinks {
@@ -422,7 +421,6 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const menuAnchor = createMenuAnchor();
   const editing = signal<"title" | "project" | null>(null);
   const editValue = signal("");
-  holdsApp(() => editing() !== null);
   /** The rows this Work can move into, and whether it shares its row with others. */
   const targets = () => moveTargets(workList(), props.workId);
   const together = () => (rowOfWork(workList(), props.workId)?.works?.length ?? 0) > 1;

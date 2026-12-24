@@ -148,7 +148,8 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   filter: names only, no numbers.
 - **The sections** (owner 2026-12-24, layout B with the project tabs). Where a
   Work stands is the computer's to say: `daemon/brain/work_list.go` puts every
-  open thing in one section, in order, and sends it as
+  open thing in one section, in order (several Works for one thing are one row that opens their list,
+  `ui/work/ThingPage.tsx`), and sends it as
   `brain_snapshot.work_list`; the app (`core/work/list.ts`) only draws and
   counts it, and the widget counts the same list. The rules are cases in
   `core/tray/testdata/work-list.json`, which the daemon's and the app's tests

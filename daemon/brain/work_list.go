@@ -266,11 +266,11 @@ func NewWorkList(snapshot Snapshot, now time.Time) WorkList {
 		}
 	}
 	return WorkList{
-		Needs:    sorted(sections[placeNeeds], func(a, b sortedRow) bool { return false }),
-		Fresh:    sorted(sections[placeFresh], func(a, b sortedRow) bool { return later(a.At, b.At) }),
-		Progress: sorted(sections[placeProgress], func(a, b sortedRow) bool { return a.mentioned.After(b.mentioned) }),
-		Stuck:    sorted(sections[placeStuck], func(a, b sortedRow) bool { return later(b.At, a.At) }),
-		Waiting:  sorted(sections[placeWaiting], sooner),
+		Needs:    sorted(sections, placeNeeds),
+		Fresh:    sorted(sections, placeFresh),
+		Progress: sorted(sections, placeProgress),
+		Stuck:    sorted(sections, placeStuck),
+		Waiting:  sorted(sections, placeWaiting),
 	}
 }
 
@@ -360,6 +360,7 @@ func rowOf(thing Thing, members []listedWork) (sortedRow, workPlace) {
 	first := members[0]
 	var row sortedRow
 	standing := map[string]WorkStatus{}
+	parts := map[workPlace][]sortedRow{}
 	for _, work := range members {
 		if work.place < first.place || work.place == first.place && work.place == placeWaiting && work.until != nil && (first.until == nil || work.until.Before(*first.until)) {
 			first = work
@@ -372,9 +373,12 @@ func rowOf(thing Thing, members []listedWork) (sortedRow, workPlace) {
 		if len(members) > 1 {
 			part, place := rowOf(Thing{}, []listedWork{work})
 			part.Section = sectionNames[place]
-			row.Works = append(row.Works, part.WorkRow)
+			parts[place] = append(parts[place], part)
 		}
 		standing[work.ID] = work.Status
+	}
+	for _, place := range []workPlace{placeNeeds, placeFresh, placeProgress, placeStuck, placeWaiting} {
+		row.Works = append(row.Works, sorted(parts, place)...)
 	}
 	row.ID, row.Thing, row.At = first.ID, thing.ID, first.at
 	row.Title = strings.TrimSpace(first.Title)
@@ -403,7 +407,23 @@ func rowOf(thing Thing, members []listedWork) (sortedRow, workPlace) {
 	return row, first.place
 }
 
-func sorted(rows []sortedRow, before func(a, b sortedRow) bool) []WorkRow {
+// sorted puts a section's rows in its order: what came back latest first, what
+// the person spoke of last first, the longest stuck first, the nearest wait first.
+func sorted(sections map[workPlace][]sortedRow, place workPlace) []WorkRow {
+	rows := sections[place]
+	before := func(a, b sortedRow) bool {
+		switch place {
+		case placeFresh:
+			return later(a.At, b.At)
+		case placeProgress:
+			return a.mentioned.After(b.mentioned)
+		case placeStuck:
+			return later(b.At, a.At)
+		case placeWaiting:
+			return sooner(a, b)
+		}
+		return false
+	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		if before(rows[i], rows[j]) != before(rows[j], rows[i]) {
 			return before(rows[i], rows[j])
