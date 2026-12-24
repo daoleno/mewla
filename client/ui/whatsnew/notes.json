@@ -1,12 +1,19 @@
 {
   "releases": [
     {
+      "version": "0.5.13",
+      "date": "2026-12-24",
+      "highlights": [],
+      "fixes": [
+        "Codex and its models stay up to date by themselves; a computer's page shows each agent's version."
+      ]
+    },
+    {
       "version": "0.5.12",
       "date": "2026-12-24",
       "highlights": [],
       "fixes": [
-        "Attached pictures and files are small tiles with no extra words, before and after you send.",
-        "Codex and its models stay up to date by themselves; a computer's page shows each agent's version."
+        "Attached pictures and files are small tiles with no extra words, before and after you send."
       ]
     },
     {

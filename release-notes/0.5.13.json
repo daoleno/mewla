@@ -1,0 +1,8 @@
+{
+  "version": "0.5.13",
+  "date": "2026-12-24",
+  "highlights": [],
+  "fixes": [
+    "Codex and its models stay up to date by themselves; a computer's page shows each agent's version."
+  ]
+}
