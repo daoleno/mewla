@@ -498,6 +498,8 @@ func workerMessage(kind string, notice WorkerNotice, serverRef string) Message {
 	switch kind {
 	case KindWorkerBlocked:
 		message.Title, message.Body, message.Priority = label+" needs input", buildNotificationBody(notice.Summary, "Waiting for your response."), "high"
+		// Its question opens in Needs you, to answer there; an app that does not know the field opens the Session.
+		message.Data["request"] = "session:" + notice.WorkerID
 		if label == "" {
 			message.Title = "Agent needs input"
 		}

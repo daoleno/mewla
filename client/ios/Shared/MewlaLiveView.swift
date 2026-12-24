@@ -57,8 +57,15 @@ enum MewlaLiveView {
     return "No progress since \(format.string(from: quiet))"
   }
 
-  /// Where a tap goes: the item's Session or Work, else Brain.
+  /// Where a tap goes: a question to its Needs you row, open to answer; else the item's Session or Work, else Brain.
   static func link(_ item: MewlaLiveItem?) -> URL {
+    if let item, item.asks, !item.key.isEmpty {
+      var components = URLComponents()
+      components.scheme = "mewla"
+      components.host = "sessions"
+      components.queryItems = [URLQueryItem(name: "ask", value: item.key)]
+      if let url = components.url { return url }
+    }
     guard let item, !item.id.isEmpty else { return URL(string: "mewla://brain")! }
     let id = item.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))) ?? item.id
     switch item.open {

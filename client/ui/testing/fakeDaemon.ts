@@ -391,6 +391,11 @@ export class FakeDaemon {
         if (ask.refuse) return reply("error", { code: "brain_ask_action_failed", message: ask.refuse });
         if (ask.state !== "open") return reply("error", { code: "brain_ask_action_failed", message: `Already settled: ${ask.answer}` });
         Object.assign(ask, frame.action === "dismiss" ? { state: "dismissed" } : { state: "answered", answer: frame.text });
+        // A computer busy with the reply can tell everyone first.
+        if (ask.told_first) {
+          this.broadcast({ type: "brain_snapshot", brain: this.state.brain ?? {} });
+          return void setTimeout(() => reply("brain_ask_action", { ask, admission: "accepted" }), 300);
+        }
         reply("brain_ask_action", { ask, admission: "accepted" });
         return this.broadcast({ type: "brain_snapshot", brain: this.state.brain ?? {} });
       }

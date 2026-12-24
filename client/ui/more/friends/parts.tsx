@@ -1,5 +1,5 @@
 import type { JSX } from "nsh";
-import { computed, effect, Image, keyboardFrame, List, safeArea, signal, Text, untracked, Video, View, windowSize, type VideoRef, type ViewRef, lifecycle } from "nsh";
+import { computed, effect, Image, List, safeArea, signal, Text, untracked, Video, View, type VideoRef, lifecycle } from "nsh";
 import { Button } from "nsh/base";
 import { GuardedDialog as Dialog } from "../../shell/AppSheet";
 import { NavPage } from "../../shell/NavPage";
@@ -76,28 +76,6 @@ export function FlashLine() {
       </View>
     </View></If></>
   );
-}
-
-/**
- * How far the keyboard reaches over the bottom of a page's view: what a composer or
- * an editor at the bottom of the page rises by. The view's `ref` and `onLayout` are
- * these; the keyboard covers what lies below the page (the tab bar) first.
- */
-export function keyboardLift() {
-  const below = signal(0);
-  let node: ViewRef | null = null;
-  const measure = () => {
-    void node?.measure().then((m) => {
-      if (m) below.set(Math.max(0, windowSize().height - m.pagePosition.y - m.bounds.size.height));
-    });
-  };
-  return {
-    ref: (next: ViewRef) => {
-      node = next;
-    },
-    onLayout: measure,
-    lift: () => Math.max(0, keyboardFrame().height - below()),
-  };
 }
 
 /** A quiet icon button of a post's action row. */

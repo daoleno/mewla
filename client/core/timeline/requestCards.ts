@@ -20,7 +20,7 @@ export type RequestCardBody =
   /** A question: one step per question, then Submit. */
   | { kind: "choice"; choice: ConversationChoice; route: ChoiceRoute }
   /** An approval, or a menu the terminal shows: Deny and Approve, or the menu's rows. */
-  | { kind: "action"; prompt: TerminalActionPrompt; workerId: string }
+  | { kind: "action"; prompt: TerminalActionPrompt; workerId: string; /** A plan to approve: its text, read whole before its answers. */ plan?: string }
   /** Blocked on something the computer could not read: its only action is the terminal (SPEC §2.7). */
   | { kind: "attention"; workerId: string; detail: string }
   /** An agent's sign-in: its page, the code to enter there or the field for the code the page gives, and its keys (Cancel). */
@@ -91,7 +91,8 @@ function promptLabel(prompt: WorkerPrompt, brain: boolean): string {
   return "Needs you";
 }
 
-function cardOf(request: TrayRequest, input: RequestCardsInput): RequestCard | null {
+/** One request's card, or null for one with no card (an alert, a grant, a Work's question). */
+export function requestCardOf(request: TrayRequest, input: RequestCardsInput): RequestCard | null {
   const hostId = input.brainHost?.id;
   const base = { key: request.key, title: request.title, source: request.source, ask: request.ask, says: request.says, inBrain: request.where === "brain", agent: request.agent, flavor: request.flavor };
   if (request.kind === "choice" && request.key.startsWith("brain-choice:")) {
@@ -129,7 +130,7 @@ function cardOf(request: TrayRequest, input: RequestCardsInput): RequestCard | n
     }
     const menu = buildMenuPrompt(prompt, workerId);
     if (!menu) return { ...base, ...source, label, body: { kind: "attention", workerId, detail: request.title } };
-    return { ...base, ...source, label, body: { kind: "action", prompt: menu, workerId } };
+    return { ...base, ...source, label, body: { kind: "action", prompt: menu, workerId, ...(prompt.kind === "plan" && menu.requestText ? { plan: menu.requestText } : {}) } };
   }
   if (request.kind === "attention") return { ...base, ...source, label: "Needs you", body: { kind: "attention", workerId, detail: request.title } };
   return null;
@@ -146,7 +147,7 @@ export function requestCardsOf(input: RequestCardsInput, thread: RequestThread):
   const out: RequestCard[] = [];
   for (const request of input.requests) {
     if (!requestInThread(request, thread)) continue;
-    const card = cardOf(request, input);
+    const card = requestCardOf(request, input);
     if (card) out.push(card);
   }
   return out;

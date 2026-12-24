@@ -360,6 +360,9 @@ export function shortAsk(work: { question?: string; shown?: BrainWorkShown }): s
   return question && ask && work.shown?.ask_of?.trim() === question ? ask : undefined;
 }
 
+/** A Work's name as its rows say it: the judge's or the person's, else its own title made readable. */
+export const workName = (work: Pick<BrainCurrentWork, "title" | "shown">): string => shownTitle(work.shown) || brainWorkTitle(work.title);
+
 function shownTitle(shown: BrainWorkShown | undefined): string {
   return shown?.title?.trim() ?? "";
 }

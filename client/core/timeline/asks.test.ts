@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { askAt, askBlocks, askOrdinal, isAskLanguage, parseAsk, readableAsks, type BrainAsk } from "./asks";
+import { askAt, askBlocks, askOrdinal, isAskLanguage, parseAsk, questionParts, questionTitle, readableAsks, recommendedFirst, type BrainAsk } from "./asks";
 
 const TWO = "Ready.\n\n```mewla-ask work=w-1\nPost the clip to X?\n+ Post it\n- Not yet\n```\n\nAnd:\n\n```mewla-ask\nSign in to the test account\n```\n\n```ts\nconst a = 1;\n```";
 
@@ -10,6 +10,21 @@ describe("what Brain asks in a reply", () => {
     expect(parseAsk(blocks[0]!.info, blocks[0]!.source)).toEqual({ settled: false, answer: "", question: "Post the clip to X?", choices: ["Post it", "Not yet"], recommended: "Post it", todo: false });
     expect(parseAsk(blocks[1]!.info, blocks[1]!.source)).toMatchObject({ question: "Sign in to the test account", choices: [], todo: true });
     expect(parseAsk("mewla-ask a7 settled", "Post it")).toMatchObject({ id: "a7", settled: true, answer: "Post it" });
+  });
+
+  test("a question keeps its lines; its title is what it asks, without the list and the addresses it gives", () => {
+    const text = "把下面几个页面转给 Nora\n她只看文案：\n· https://docs.example.com/a\n· https://docs.example.com/b\n然后给 Theo";
+    expect(parseAsk("mewla-ask", text)).toMatchObject({ question: text, todo: true });
+    expect(questionTitle(text)).toBe("把下面几个页面转给 Nora 她只看文案：");
+    expect(questionParts(text).rest).toBe("· https://docs.example.com/a\n· https://docs.example.com/b\n然后给 Theo");
+    expect(questionTitle("Read [the plan](https://docs.example.com/plan) and **say yes**?")).toBe("Read the plan and say yes?");
+    expect(questionTitle("https://docs.example.com/a")).toBe("https://docs.example.com/a");
+  });
+
+  test("Brain's pick is the first answer, the others in Brain's order", () => {
+    expect(recommendedFirst(["a", "b", "c"], "b")).toEqual(["b", "a", "c"]);
+    expect(recommendedFirst(["a", "b"], "gone")).toEqual(["a", "b"]);
+    expect(recommendedFirst(["a", "b"])).toEqual(["a", "b"]);
   });
 
   test("a block closed with two backticks is whole", () => {

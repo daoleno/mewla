@@ -146,6 +146,21 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   ("Claude Code · mewla"), and a queued Work with no Worker "Not started
   yet". Live rows end in "● 12m". Work detail's Workers are the same rows
   (`workerRow`).
+- **A question is answered in its Needs you row** (owner 2026-12-24;
+  `ui/tray/NeedsYou.tsx`, `core/tray/leaving.ts`). A row's title is the
+  question, two lines at most, over whose it is; a tap or Answer opens it in
+  place, one at a time, with the card Chat has: Brain's ask and a Work's
+  question are `QuestionBody` (`ui/chat/AskCard.tsx`), a Worker's question,
+  approval, plan or sign-in its request card (`OpenCard`). Answered, the row
+  says so for a moment and leaves; the count goes down at once. Settled
+  elsewhere while open, it says how, and words typed for it go to Brain's
+  message box. Before, Answer closed the tray and scrolled the chat to the top
+  of the reply, so a card at the end of a long one was screens away: nothing
+  in Needs you goes to the chat to be answered. "Show in chat" is for the
+  context and lands on the card itself: the thread measures it where it came
+  to be and corrects until it is in view, then rings it
+  (`core/timeline/landing.ts`). Rows with nothing to answer end in Open. A
+  notification opens its question the same way (`mewla://sessions?ask=<key>`).
 - **Failures show at the action.** Send stays pressable while offline: the
   composer says "Not sent: Mewla can't reach your computer. Your message is
   still here." and keeps the draft; the note clears on reconnect. Drafts also survive a reload

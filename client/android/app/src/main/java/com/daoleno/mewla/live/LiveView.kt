@@ -74,15 +74,16 @@ internal object LiveView {
   fun clock(ms: Long, zone: ZoneId, hour24: Boolean): String =
     DateTimeFormatter.ofPattern(if (hour24) "H:mm" else "h:mm a", Locale.US).format(Instant.ofEpochMilli(ms).atZone(zone))
 
-  /** Where a tap goes: the item's Session or Work, Brain, else home. Names the computer so another one's link switches first. */
+  /** Where a tap goes: a question to its Needs you row, open to answer; else the item's Session or Work, Brain, else home. Names the computer so another one's link switches first. */
   fun link(item: LiveItem?, serverRef: String): String {
     val base = when {
       item == null -> "mewla://brain"
+      item.asks && item.key.isNotEmpty() -> "mewla://sessions?ask=${enc(item.key)}"
       item.open == "session" && item.id.isNotEmpty() -> "mewla://sessions/${enc(item.id)}"
       item.open == "work" && item.id.isNotEmpty() -> "mewla://brain/work/${enc(item.id)}"
       else -> "mewla://brain"
     }
-    return if (serverRef.isEmpty()) base else "$base?serverId=${enc(serverRef)}"
+    return if (serverRef.isEmpty()) base else "$base${if ('?' in base) '&' else '?'}serverId=${enc(serverRef)}"
   }
 
   private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")

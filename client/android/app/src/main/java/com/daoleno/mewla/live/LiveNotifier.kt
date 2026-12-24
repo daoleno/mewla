@@ -126,7 +126,7 @@ internal object LiveNotifier {
     )
   }
 
-  /** A tap opens the item: its Session or Work detail, Brain's thread for Brain's own question. */
+  /** A tap opens the item: a question in its Needs you row, else its Session or Work detail. */
   fun openIntent(context: Context, item: LiveItem?): PendingIntent =
     link(context, LiveView.link(item, LivePrefs(context).currentServerRef), 1)
 

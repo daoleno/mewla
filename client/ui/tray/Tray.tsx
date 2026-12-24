@@ -11,16 +11,21 @@ import { Button } from "nsh/base";
 import { BackHandler, isAvailable as mobile } from "nsh/mobile";
 import { forgetConnectionIssue } from "../more/settings/computers";
 import { current, currentTransport, resumeConnection, workersHydrated } from "../session";
-import { BusyLabel, delayed, Rows, Spinner } from "../kit/wait";
+import { delayed, Rows, Spinner } from "../kit/wait";
 import { haptic } from "../shell/haptics";
 import { decideApproval, answerPrompt } from "../../core/conversation/turn";
 import { isPromptGoneError, PROMPT_GONE_NOTICE } from "../../core/timeline/claudeChoiceModel";
-import { filterTray, liveFilter, TODAY_SHOWN, type TrayFilter, type TrayNoticeAction, type TrayRequest, type TrayRow as Row, type TrayTarget, type TrayTile } from "../../core/tray/model";
+import { filterTray, liveFilter, TODAY_SHOWN, type TrayFilter, type TrayNoticeAction, type TrayRequest, type TrayRow as Row, type TrayTarget } from "../../core/tray/model";
 import { Icon } from "../kit/Icon";
 import { PillButton } from "../kit/kit";
 import { homeShown, openBrainTerminal, openCalendarItem, openPage, openSession, openTrigger, openWorkDetail, trayOpen } from "../shell/nav";
 import { createMenuAnchor, showMenu } from "../kit/Menu";
-import { requestPaneKey, rowKey } from "../../core/tray/pane";
+import { rowKey } from "../../core/tray/pane";
+import { chatTextLinks } from "../chat/LinkedText";
+import { brainFiles } from "../chat/links";
+import { keyboardLift } from "../kit/keyboardLift";
+import { NeedsYou } from "./NeedsYou";
+import { SelectedWell } from "./SelectedWell";
 import { servicesOpen } from "../sessions/ServicesSheet";
 import { createSideDismiss, type SideDismiss } from "../home/SideDismiss";
 import { MacPane, RowEnd, RowHair, RowText, RowTile } from "./rowParts";
@@ -53,9 +58,9 @@ const PUSH: TrayOpeners = {
 export type TrayProps = {
   onPairAgain: () => void;
   onNewSession: () => void;
-  /** Scrolls Brain's thread to a request's card (the tray has closed). */
+  /** "Show in chat" of Brain's own question: its card at the foot of the thread (the tray has closed). */
   onShowCard: (requestKey: string) => void;
-  /** What Brain asked in a reply: Brain's thread, at that message. */
+  /** "Show in chat" of what Brain asked in a reply: that card, in Brain's thread. */
   onShowAsk: (askId: string) => void;
   /** Brain can't start: switch Brain to the agent the computer suggests. */
   onUseExecutor?: (executorId: string) => void;
@@ -120,11 +125,6 @@ function Group(props: { children: JSX.Element; testID?: string }) {
   return <View testID={props.testID} class={MacPane() ? "" : "overflow-hidden rounded-(--radius-group) bg-sheet-surface"}>{props.children}</View>;
 }
 
-/** The pressed well of the row whose page is in the right pane (the wide layout's left pane). */
-export function SelectedWell() {
-  return <View testID="selected-well" class="absolute inset-0 bg-accent" />;
-}
-
 /**
  * A tray row (SPEC §11 Tray row): 68 pt, a 28 pt tile, a title and a line, the end. A Work its one Worker runs has
  * two targets: the row opens the Work, the Worker's logo (with its ring) opens its Session (owner 11-19 16:10).
@@ -151,37 +151,6 @@ function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: 
         <Text class="min-w-0 flex-1 text-mac-row font-semibold line-clamp-1">{row().title}</Text>
         <If when={row().live}><Spinner size={16} label="Running" /></If>
       </If>
-      <If when={!(mac || props.selected || props.last)}><RowHair /></If>
-    </Button>
-  );
-}
-
-/**
- * A Needs you row, ending in a red tag (Approve answers, Answer goes to the card). Its title is the Session's or
- * Work's name, as in every section, and its line the ask (SPEC §11 Tray row); a Calendar alert or a new device keeps
- * what it is over where it comes from.
- */
-function RequestRow(props: { request: () => TrayRequest; busy: boolean; selected?: boolean; last?: boolean; onApprove: () => void; onOpen: () => void }) {
-  const r = props.request;
-  const named = () => r().ask !== undefined;
-  // A failed Session has nothing to answer: "Open" opens it.
-  const tag = () => (r().oneTap ? "Approve" : r().opens ? "Open" : "Answer");
-  const mac = MacPane();
-  return (
-    <Button style={PRESS} activeStyle={PRESSED} testID="tray-request" accessibilityLabel={named() ? `${r().source}, ${r().ask}` : `${r().title}, ${r().source}`} selected={props.selected} onPress={props.onOpen} class={`${mac ? MAC_ROW : "min-h-[68px] gap-3.5 px-4 py-3"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
-      <If when={props.selected}><SelectedWell /></If>
-      <RowTile tile={(): TrayTile => (r().agent ? { kind: "agent", agent: r().agent!, flavor: r().flavor ?? "shell" } : r().kind === "trigger" ? { kind: "trigger" } : r().kind === "alert" ? { kind: "calendar" } : { kind: "brain" })} />
-      <View class="min-w-0 flex-1">
-        <OneLine testID="tray-request-title" size={mac ? "sub" : "body"} class={`${mac ? "text-mac-row" : "text-body"} font-semibold`} text={() => (named() ? r().source : r().title)} />
-        <OneLine testID="tray-request-line" size={mac ? "small" : "sub"} class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground`} text={() => (named() ? r().ask! : r().source)} />
-      </View>
-      <Button style={PRESS} activeStyle={PRESSED} testID={r().oneTap ? "tray-approve" : r().opens ? "tray-open" : "tray-answer"} disabled={props.busy} hitSlop={mac ? 11 : 7} onPress={() => (r().oneTap ? props.onApprove() : props.onOpen())}
-        class={`${mac ? "h-[22px] px-[9px]" : "h-[30px] px-3"} items-center justify-center rounded-full bg-seal active:opacity-70 ${props.busy ? "" : "disabled:opacity-40"} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
-        {/* SPEC §16.2 pattern 5, in a 30 pt pill: the 16 pt ring. The Mac's pane: 22 pt at 11.5 (win.css `.lp .pill`). */}
-        <BusyLabel busy={props.busy} small label={tag()} tone="onSeal" testID="tray-request-ring">
-          <Text class={`${mac ? "text-mac-small" : "text-caption"} font-semibold text-seal-foreground`}>{tag()}</Text>
-        </BusyLabel>
-      </Button>
       <If when={!(mac || props.selected || props.last)}><RowHair /></If>
     </Button>
   );
@@ -238,6 +207,8 @@ export function TrayBody(props: TrayBodyProps) {
   const busy = signal("");
   const said = signal("");
   const menuAnchor = createMenuAnchor();
+  const links = chatTextLinks(brainFiles((text) => said.set(text)));
+  const keyboard = keyboardLift();
   const openRow = (row: Row) => openTarget(row.target);
   const openTarget = (target: TrayTarget) => {
     if (target.open === "session") return props.open.session(target.workerId);
@@ -250,31 +221,24 @@ export function TrayBody(props: TrayBodyProps) {
       props.onLeave?.();
       return openPermissions({ item: request.permission as PermissionItem });
     }
-    if (request.askId) {
-      props.onLeave?.();
-      return props.onShowAsk(request.askId);
-    }
-    if (request.where === "brain") {
-      props.onLeave?.();
-      return props.onShowCard(request.key);
-    }
-    if (request.where === "session" && request.workerId) return props.open.session(request.workerId);
-    if (request.where === "work" && request.workId) return props.open.work(request.workId);
+    if (request.workerId) return props.open.session(request.workerId);
     if (request.where === "trigger" && request.triggerId) return props.open.trigger(request.triggerId);
     if (request.itemId) return props.open.item(request.itemId);
   };
-  const approve = async (request: TrayRequest) => {
+  const approve = async (request: TrayRequest): Promise<boolean> => {
     const tap = request.oneTap;
     const transport = currentTransport();
-    if (!tap || !transport) return;
+    if (!tap || !transport) return false;
     busy.set(request.key);
     said.set("");
     try {
       if (tap.kind === "approval") await decideApproval(transport, tap.workerId, tap.approvalId, tap.optionId);
       else await answerPrompt(transport, tap.workerId, tap.promptId, { number: tap.number });
       haptic.impact("light");
+      return true;
     } catch (error) {
       said.set(isPromptGoneError(error) ? PROMPT_GONE_NOTICE : `Didn't reach ${current()?.name || "your computer"}`);
+      return false;
     } finally {
       busy.set("");
     }
@@ -370,7 +334,7 @@ export function TrayBody(props: TrayBodyProps) {
   cleanup(() => props.swipe?.bind(null));
   const swiped = (list: JSX.Element): JSX.Element => {
     const swipe = props.swipe;
-    if (!swipe) return list;
+    if (!swipe) return <View class="flex-1">{list}</View>;
     return <swipe.Pan testID="tray-pan"><View class="flex-1" style={{ transform: [{ translateX: swipe.pageOffset }] }}>{list}</View></swipe.Pan>;
   };
   // The Mac's Running and Waiting (core/tray/model.ts `quiet`: queued or waiting Work under Running).
@@ -398,7 +362,8 @@ export function TrayBody(props: TrayBodyProps) {
         <Button style={PRESS} activeStyle={PRESSED} testID="tray-new" accessibilityLabel="New session" onPress={props.onNewSession} class={`${bar} items-center justify-center rounded-full hover:bg-accent active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}><Icon name="add" size={mac ? 16 : 24} tone="ink" /></Button>
       </View>
       <If when={m().projects.length}><ProjectChips filter={shown} onPick={pick} /></If>
-      {swiped(<Scroll testID="tray-scroll" onScroll={touch} onScrollEnd={fingerUp} onTouchStartCapture={fingerDown} onTouchEndCapture={fingerUp} class="flex-1" contentClass={mac ? "px-2.5" : "px-4"} style={{ paddingBottom: safeArea().bottom + 16 }} keyboardShouldPersistTaps="handled">
+      {/* The keyboard for an answer's own words: the list ends where it begins. */}
+      {swiped(<View class="flex-1" ref={keyboard.ref} onLayout={keyboard.onLayout}><Scroll testID="tray-scroll" onScroll={touch} onScrollEnd={fingerUp} onTouchStartCapture={fingerDown} onTouchEndCapture={fingerUp} class="flex-1" contentClass={mac ? "px-2.5" : "px-4"} style={{ marginBottom: keyboard.lift(), paddingBottom: (keyboard.lift() > 0 ? 0 : safeArea().bottom) + 16 }} keyboardShouldPersistTaps="handled">
         <If when={m().notice}><Notice onAction={noticeAction} /></If>
         {/* The first read (SPEC §16.4 Tray): three placeholder rows from `wait.quiet` until the Workers are in. */}
         <If when={firstRead()}>
@@ -406,12 +371,9 @@ export function TrayBody(props: TrayBodyProps) {
         </If>
         <If when={said()}><View style={PRESS} activeStyle={PRESSED} testID="tray-said" onPress={() => said.set("")} class="mt-2 px-4 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"><Text class="text-sub text-muted-foreground">{said()}</Text></View></If>
         <View class={m().dimmed ? "opacity-45" : ""}>
-          <If when={f().needs.length}><View testID="tray-needs">
-              <Label title="Needs you" count={f().needs.length} />
-              <Group><Each of={f().needs} key={(request) => request.key}>
-                {(request, index) => <RequestRow request={request} selected={selected(requestPaneKey(request()) ?? "")} last={index() === f().needs.length - 1} busy={busy() === request().key} onApprove={() => void approve(request())} onOpen={() => openRequest(request())} />}
-              </Each></Group>
-            </View></If>
+          <NeedsYou needs={() => f().needs} open={props.open} links={links} label={(count) => <Label title="Needs you" count={count || undefined} />} group={(children) => <Group>{children}</Group>} selected={selected}
+            busy={busy} onApprove={approve} onOpen={openRequest} say={(text) => said.set(text)} onUnfiltered={() => pick({})}
+            onShowAsk={(id) => { props.onLeave?.(); props.onShowAsk(id); }} onShowCard={(key) => { props.onLeave?.(); props.onShowCard(key); }} />
           <If when={f().fresh.length}><View testID="tray-new">
               <Label title="New" count={f().fresh.length} />
               <Group>{rows(() => f().fresh)}</Group>
@@ -463,7 +425,7 @@ export function TrayBody(props: TrayBodyProps) {
             <Icon name="chevron-right" size={18} tone="faint" />
           </Button></If>
         </View>
-      </Scroll>)}
+      </Scroll></View>)}
     </MacPane.Provider>
   );
 }

@@ -1,3 +1,4 @@
+import { keyboardLift } from "../../kit/keyboardLift";
 import { cleanup, computed, effect, Image, Scroll, signal, Text, untracked, View, type InputRef, type ScrollRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { durationLabel, FRIENDS_POST_LIMIT, relativeTime, type FriendsDraft, type FriendsDraftMedia } from "../../../core/friends/api";
@@ -7,7 +8,7 @@ import { checkDraftText, discardDraft, draftMediaImage, postDraft, removeDraftMe
 import { Icon } from "../../kit/Icon";
 import { EmptyState, Spinner } from "../../kit/kit";
 import type { PageNav } from "../routes";
-import { Avatar, FriendsPageFrame, keyboardLift } from "./parts";
+import { Avatar, FriendsPageFrame } from "./parts";
 import { currentServerId, followFriends, followPage, friends, refreshFriends, serverFor } from "./state";
 import { showAlert } from "../../shell/alert";
 

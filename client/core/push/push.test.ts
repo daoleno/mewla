@@ -8,6 +8,10 @@ import { NotificationReporter } from "./report";
 describe("a tapped push opens", () => {
   test("the Session a Worker push is about, on the computer that sent it", () => {
     expect(pushLink({ screen: "terminal", worker_id: "agent-1", server_id: "s1" })).toBe("mewla://sessions/agent-1?serverId=s1");
+    // It needs input: its question in Needs you, open to answer.
+    const asks = pushLink({ screen: "terminal", worker_id: "agent-1", server_id: "s1", request: "session:agent-1" });
+    expect(asks).toBe("mewla://sessions?ask=session%3Aagent-1&serverId=s1");
+    expect(parseLink(asks!)).toEqual({ section: "sessions", path: [], params: { ask: "session:agent-1", serverId: "s1" } });
   });
   test("Brain on the thread (and the message) the push names", () => {
     expect(pushLink({ screen: "brain", server_id: "s1", brain_thread_id: "t1", brain_message_id: "calendar_result:item:run" }))

@@ -57,6 +57,8 @@ const view = signal<HistoryWindow | null>(null);
 const viewKey = signal(0);
 const focusRow = signal<string | null>(null);
 const focusTick = signal(0);
+/** Opened at what Brain asked there: its card is brought into view and marked. */
+const openedAsk = signal("");
 /** Opened at a message, not to search: the field does not take the keyboard. */
 const openedAt = signal(false);
 let jumps = 0;
@@ -143,7 +145,8 @@ export function openFind(): void {
 }
 
 /** Opens at one message (what Brain asked there, older than the live thread holds), with nothing searched. */
-export function openFindAt(threadId: string, messageId: string): void {
+export function openFindAt(threadId: string, messageId: string, askId = ""): void {
+  openedAsk.set(askId);
   openedAt.set(true);
   listing.set(false);
   findOpen.set(true);
@@ -160,6 +163,7 @@ export function closeFind(): void {
   index.set(0);
   listing.set(false);
   openedAt.set(false);
+  openedAsk.set("");
   filter.set("all");
   view.set(null);
   focusRow.set(null);
@@ -349,7 +353,7 @@ function HitView(props: { capsuleTop: () => number }) {
     const id = focusRow();
     return rows().find((item) => item.id === id || (item.type === "message" && item.messageId === id))?.id ?? id;
   });
-  const handlers: MessageHandlers = { asks: askHost, focusRow: row, findQuery: () => result()?.query ?? "" };
+  const handlers: MessageHandlers = { asks: askHost, focusRow: () => (openedAsk() ? null : row()), findQuery: () => result()?.query ?? "" };
   return (
     <Each of={[viewKey()]} key={(key) => String(key)}>{() => (
       <View class="flex-1">
@@ -358,7 +362,7 @@ function HitView(props: { capsuleTop: () => number }) {
           </View></If>
         <ChatTimeline testID="find-view" items={rows} handlers={handlers} empty={() => <View />}
           capsule={{ top: () => (earlier() ? 0 : props.capsuleTop()), reading: QUIET }}
-          focus={{ row, tick: () => focusTick(), onEdge }} />
+          focus={{ row, tick: () => focusTick(), onEdge, ask: openedAsk }} />
       </View>
     )}</Each>
   );

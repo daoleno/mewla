@@ -45,6 +45,12 @@ func TestWorkerMessageTitles(t *testing.T) {
 			t.Errorf("%s = %q / %q", kind, title, body)
 		}
 	}
+	// A question opens in Needs you (the app's `ask` link); what ended opens the Session alone.
+	for kind, want := range map[string]string{KindWorkerBlocked: "session:main:7", KindWorkerFailed: "", KindWorkerDone: ""} {
+		if data := workerMessage(kind, notice, "s1").Data; data["request"] != want || data["worker_id"] != "main:7" {
+			t.Errorf("%s opens %v", kind, data)
+		}
+	}
 	if title, _ := WorkerMessageText(KindWorkerDone, WorkerNotice{}); title != "Agent finished" {
 		t.Errorf("nameless title = %q", title)
 	}

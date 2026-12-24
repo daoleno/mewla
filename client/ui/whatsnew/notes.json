@@ -1,6 +1,15 @@
 {
   "releases": [
     {
+      "version": "0.5.9",
+      "date": "2026-12-24",
+      "highlights": [],
+      "fixes": [
+        "Needs you: tap a question and answer it right there, one after the other.",
+        "A question's notification opens that question, ready to answer."
+      ]
+    },
+    {
       "version": "0.5.8",
       "date": "2026-12-24",
       "highlights": [],

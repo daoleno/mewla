@@ -4,7 +4,7 @@ import type { BrainCurrentWork } from "../work/types";
 import { listTime } from "../sessions/listRow";
 import { catState } from "../pets/cat";
 import { workWorkerLines } from "../work/workers";
-import { backMark, filterTray, projectsOf, requestsOf, stateShortWords, trayModel, type TrayInput } from "./model";
+import { backMark, filterTray, projectsOf, requestNamed, requestsOf, stateShortWords, trayModel, type TrayInput } from "./model";
 import { workDetailWorkerRow } from "../work/workers";
 import { answeredKeys, parseAnsweredRequest } from "../timeline/answered";
 
@@ -27,6 +27,48 @@ function input(patch: Partial<TrayInput> = {}): TrayInput {
     workers: [], today: [], alerts: [], opened: {}, now: NOW, ...patch,
   };
 }
+
+describe("a Needs you row says what is asked, over whose it is", () => {
+  const question = "Which port should the search service listen on in the test setup?";
+  const needs = requestsOf({
+    workers: [
+      worker("w-choice", { name: "search-svc", status: "blocked", prompt: { id: "p1", kind: "choice", provider: "claude", title: "Port", questions: [{ header: "Port", question, options: [{ number: 1, label: "7700" }] }] } }),
+      worker("w-allow", { name: "billing", status: "blocked", approvals: [{ id: "ap", kind: "permission", tool: "Bash", summary: "git push", options: [{ id: "once", label: "Allow", scope: "once" }, { id: "deny", label: "Deny", scope: "deny" }] }] }),
+      worker("w-failed", { name: "docs", status: "failed", needs_attention: true, summary: "Tests fail" }),
+    ],
+    brainHost: { id: "host" }, currentWork: [work("k1", { question: "How long is the trial?", shown: { title: "Pricing page" } as never }), work("k2", { title: "play-production", shown: { title: "Play production" } as never })],
+    asks: [
+      { id: "a1", question: "把这两页转给 Nora\n· https://docs.example.com/a\n· https://docs.example.com/b", todo: true, places: [], asked_at: "", state: "open" },
+      { id: "a2", work_id: "k2", question: "Post it?", places: [], asked_at: "", state: "open" },
+    ],
+    alerts: [{ id: "c1", title: "Dentist" }], triggers: [{ id: "t1", title: "PR heads", ask: "Check keeps failing" }], grants: [{ id: "g1", title: "Screen Recording", reason: "", permission: "screen" }], now: NOW,
+  });
+  const row = (key: string) => needs.find((request) => request.key.startsWith(key))!;
+
+  test("every kind that asks: the question whole, not its short name nor its list of links", () => {
+    expect(row("prompt:w-choice")).toMatchObject({ question });
+    expect(row("approval:w-allow")).toMatchObject({ question: "Run git push" });
+    expect(row("work:k1")).toMatchObject({ question: "How long is the trial?", source: "Pricing page" });
+    expect(row("ask:a1")).toMatchObject({ question: "把这两页转给 Nora", source: "Brain" });
+    // Whose it is: the Work by the name its own row has.
+    expect(row("ask:a2")).toMatchObject({ question: "Post it?", source: "Play production" });
+  });
+
+  test("what has no answer here opens what it needs, and says Open", () => {
+    expect(needs.filter((request) => request.opens).map((request) => request.kind).sort()).toEqual(["alert", "attention", "grant", "trigger"]);
+    expect(row("attention:w-failed").question).toBeUndefined();
+    expect(row("trigger:t1").question).toBeUndefined();
+  });
+
+  test("a notification's name finds its row: by its key, by its Session, or Brain's own prompt", () => {
+    expect(requestNamed(needs, "ask:a2")?.askId).toBe("a2");
+    expect(requestNamed(needs, "session:w-allow")?.kind).toBe("approval");
+    expect(requestNamed(needs, "session:gone")).toBeUndefined();
+    expect(requestNamed(needs, "brain")).toBeUndefined();
+    const host = { id: "host", prompt: { id: "p", kind: "permission", provider: "claude", title: "Run this?", options: [{ number: 1, label: "Yes" }] } } as const;
+    expect(requestNamed(requestsOf({ workers: [], brainHost: host as never, alerts: [], now: NOW }), "brain")?.workerId).toBe("host");
+  });
+});
 
 describe("tray model", () => {
   test("a running Session's row: its words, a live dot and how long it has run; never the terminal's text nor a bare state word", () => {

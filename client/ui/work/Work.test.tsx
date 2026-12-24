@@ -70,11 +70,12 @@ function threadOf(at: string) {
 }
 
 describe("Brain's Work", () => {
-  test("the tray is the Work list: a Work that waits on you is under Needs you and counts, and its row opens Work detail", async () => {
+  test("the tray is the Work list: a Work that waits on you is under Needs you and counts, its row opens the question, and its name there opens Work detail", async () => {
     const app = await workApp();
     await app.press("id:state-control");
     await app.waitFor("id:tray-needs");
-    await app.press("text:Which name do we ship?");
+    await app.press("id:tray-needs >> text:Which name do we ship?");
+    await app.press("id:tray-open-request >> text:pick a name");
     await app.waitFor("id:work-detail");
     expect(app.texts()).toContain("Which name do we ship?");
   }, 20_000);

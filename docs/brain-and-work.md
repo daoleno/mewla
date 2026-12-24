@@ -101,9 +101,20 @@ Anything that waits for you is one **request**, in three places: a card in the
 chat that asked (an agent's prompt shows in its Session and, for a Worker, in
 Brain's chat too), a **Needs you** row in the tray, and a
 [notification](notifications.md). Answer in any of them and all three close
-at once; the card shrinks to one line with your answer. A plain yes/no has
-**Approve** on the tray row; anything else opens the card. A request that
-passed unanswered reads **Not answered**; an answer you typed too late reads
+at once; the card shrinks to one line with your answer.
+
+**Answer in the row.** A Needs you row says what is asked, over whose it is
+(the Work, the Session, or Brain). Tap it and the question opens there, whole:
+its lines and links, its answers with the recommended one first, **Done** for
+something you have to do, and **Other…** for your own words. One is open at a
+time. Once answered, the row says so for a moment and leaves, and the next one
+is right under it. A send that failed stays open with your words. A plain
+yes/no has **Approve** on the row itself. A row that ends in **Open** has
+nothing to answer there: a failed Session, a Trigger, a Calendar alert, a
+permission. **Show in chat** in an opened question goes to its card in Brain's
+chat, however far back it is.
+
+A request that passed unanswered reads **Not answered**; an answer you typed too late reads
 **Not sent** and waits in the message box.
 
 On a Worker's permission prompt the card and its row say in words what the
@@ -125,8 +136,7 @@ the Work; the Worker keeps going.
 
 **What Brain asks in chat** is a card in its reply: the question with its
 answers, or something only you can do, with **Done**. The same ask is a row in
-Needs you, and tapping the row opens that message. It stays there until it is
-settled, however much is said after it and whether or not its Work is closed.
+Needs you, answered there or here. It stays there until it is settled, however much is said after it and whether or not its Work is closed.
 Press an answer, write your own under **Other…**, or just say it in the chat:
 Brain closes the ask it answers, and asks which one you mean when that is not
 clear. **Not needed** takes an ask off the list.
