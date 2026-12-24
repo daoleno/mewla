@@ -250,6 +250,7 @@ func TestASecondQuestionReachesBrainAfterTheFirst(t *testing.T) {
 		writes bool   // Brain writes to the Worker, and the prompt lands
 		first  bool   // Brain disposes before the prompt lands
 		prompt bool   // what came second is a prompt on the Worker's screen
+		done   bool   // the Worker then reports its turn done
 		quiet  bool   // nothing more may reach Brain
 	}{
 		{name: "answered", next: second},
@@ -259,6 +260,7 @@ func TestASecondQuestionReachesBrainAfterTheFirst(t *testing.T) {
 		{name: "asked and went on", next: second, goesOn: true},
 		{name: "went on, handling ended", next: second, goesOn: true, ended: true},
 		{name: "went on, nothing new asked", next: first, goesOn: true, quiet: true},
+		{name: "asked, then done", next: second, goesOn: true, done: true, quiet: true},
 		{name: "answered by a message", next: second, writes: true},
 		{name: "disposed, the answer still on its way", next: second, writes: true, first: true},
 		{name: "a message, nothing new asked", next: first, writes: true, quiet: true},
@@ -331,6 +333,17 @@ func TestASecondQuestionReachesBrainAfterTheFirst(t *testing.T) {
 			ask(c.next)
 			if c.goesOn {
 				report("running", "none", "CI is running")
+			}
+			if c.done {
+				// The result takes the place of the first question's review;
+				// Brain handles it and hears no question after it.
+				report("done", "done", "Merged; nothing left")
+				claimAndDeliverTestReview(t, store, "brain-host:@next")
+				resolveDeliveredReview(t, store, item.ID, WorkDispositionContinue)
+				if review := open(); review != nil || raised(c.next) != 0 {
+					t.Fatalf("a finished turn's question is raised: %+v (%d)", review, raised(c.next))
+				}
+				return
 			}
 			switch {
 			case c.ended:

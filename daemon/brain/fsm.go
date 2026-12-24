@@ -110,6 +110,8 @@ func (s *Store) ReleaseSessionAttempt(sessionID, reason string) (bool, error) {
 // fsmSyncWorkLocked refreshes the derived BrainWork row from canonical engine
 // state. Caller holds s.mu. Lifecycle fields are never written anywhere else:
 // every mutation path reaches this projector through an engine command first.
+// It issues one of its own, the review of a question Brain is still owed
+// (fsmRaiseOwedAsk).
 func (s *Store) fsmSyncWorkLocked(database *presentationDatabase, workID string, now time.Time) error {
 	st, err := s.fsmState(workID)
 	if err != nil {
@@ -440,16 +442,20 @@ func (s *Store) fsmRaiseOwedAsk(database *presentationDatabase, st *lifecycle.St
 	workID := string(st.ID)
 	var owed TurnRecord
 	blocked := false
-	for _, turn := range database.BrainTurns {
-		if turn.WorkID != workID || isHostHandlingTurn(turn) {
+	for index := range database.BrainTurns {
+		// By reference: this runs on every projection, over every turn kept.
+		turn := &database.BrainTurns[index]
+		if turn.WorkID != workID || turn.HostHandling {
 			continue
 		}
 		if st.Attempt != nil && turn.TurnID == string(st.Attempt.TurnToken) && turn.Status == watcher.TurnBlocked && turn.BlockedBy != "" {
-			owed, blocked = turn, true
+			owed, blocked = *turn, true
 			break
 		}
-		if turn.Asked != "" && turn.AskedAt.After(owed.AskedAt) {
-			owed = turn
+		// A turn that is over has its result to say what it asked, which
+		// replaces the review of its first question too.
+		if turn.Asked != "" && !watcher.TurnTerminal(turn.Status) && turn.AskedAt.After(owed.AskedAt) {
+			owed = *turn
 		}
 	}
 	words := owed.Asked
