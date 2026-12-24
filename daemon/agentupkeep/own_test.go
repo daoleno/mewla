@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/agentcopy"
 )
@@ -316,4 +317,25 @@ func TestWhatOutsideMewlaKeepsAnAgent(t *testing.T) {
 		}
 	}
 	processes = running
+}
+
+// An unreadable process list holds every update back, so it has to be readable.
+func TestTheProcessesOfThisComputerAreListed(t *testing.T) {
+	sleep := exec.Command("sleep", "30")
+	if err := sleep.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sleep.Process.Kill(); _ = sleep.Wait() }()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		found, known := running(func(args []string) bool { return len(args) == 2 && runs(args, "sleep") && args[1] == "30" })
+		if !known {
+			t.Fatal("not known what runs")
+		}
+		if len(found) > 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a process of this user is not found")
+		}
+	}
 }
