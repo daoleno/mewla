@@ -38,6 +38,11 @@ class ReleaseBodyTests(unittest.TestCase):
         # v0.4.12: the notes commit itself quoted the words after its colon.
         self.assertFalse(release_body.is_fix("Release notes list fixes under Fixed: a subject that says something no longer happens"))
 
+    def test_a_fix_only_release_says_so(self):
+        notes = release_body.body("v9.9.2", "v9.9.1", ["Fix a crash"], "AA", fix_only=True)
+        self.assertIn(f"# Mewla 9.9.2\n\n{release_body.IPHONE_FIX_ONLY}\n\n## Fixed", notes)
+        self.assertNotIn(release_body.IPHONE_FIX_ONLY, release_body.body("v9.9.2", "v9.9.1", [], "AA"))
+
     def test_release_preparation_commits_are_not_changes(self):
         self.assertTrue(release_body.PREPARE.match("Prepare v0.4.10"))
         self.assertFalse(release_body.PREPARE.match("Prepare the release notes"))

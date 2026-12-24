@@ -6,9 +6,14 @@ name: OTA release
 # Dispatched by release-artifacts.yml once the release is public (job `ota`); a dispatch by hand at a published stable
 # tag sends it again (the same package, clobbered in place).
 #
-# validate: the tag is a published stable release on main. ota-package holds the OTA keys and no write token: it
-# builds, signs and verifies the package and each feed's manifest. ota-publish holds the write token and no key: it
-# uploads them to each feed and reads them back as the apps do.
+# The iPhone feed waits for Apple (scripts/ios-ota.py): a release goes there only once Apple approved its build for the
+# App Store, or when it was released as fix-only on top of an approved one. ios-testflight-review.yml dispatches this
+# with platforms=ios when an approval arrives. Android takes every release at once.
+#
+# validate: the tag is a published stable release on main. ios-gate holds the App Store Connect key, no OTA key and no
+# write token: it says whether iPhones may take it. ota-package holds the OTA keys and no write token: it builds, signs
+# and verifies the package and each feed's manifest. ota-publish holds the write token and no key: it uploads them to
+# each feed and reads them back as the apps do.
 #
 # Secrets (repository secrets only; their public halves are client/ota/keys.json):
 #   MEWLA_OTA_RELEASE_KEY   the release key that signs packages (`nsh keygen`)
@@ -23,10 +28,18 @@ on:
         description: "A published stable vX.Y.Z tag"
         required: true
         type: string
+      platforms:
+        description: "all: Android, and iPhones if they may; ios: the iPhone feed only"
+        required: false
+        default: all
+        type: choice
+        options: [all, ios]
 
+# One at a time, and none dropped: a run waiting behind another is not replaced by a newer one.
 concurrency:
   group: ota-release
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
@@ -64,16 +77,56 @@ jobs:
             echo "sha=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
 
+  # Apple's review first. The script is the dispatched ref's (the release's tag, or main after an approval).
+  ios-gate:
+    name: May iPhones take it
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: apple-release
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.gate.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Ask App Store Connect
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          MEWLA_ASC_APP_ID: ${{ vars.MEWLA_ASC_APP_ID }}
+          MEWLA_ASC_KEY_ID: ${{ secrets.MEWLA_ASC_KEY_ID || secrets.ZEN_ASC_KEY_ID }}
+          MEWLA_ASC_API_KEY_BASE64: ${{ secrets.MEWLA_ASC_API_KEY_BASE64 || secrets.ZEN_ASC_API_KEY_BASE64 }}
+          MEWLA_ASC_ISSUER_ID: ${{ secrets.MEWLA_ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/mewla-asc-individual-key.p8
+        run: |
+          set -euo pipefail
+          # The annotated tags themselves: checkout can leave the one it was dispatched at as a bare commit.
+          git fetch --force origin '+refs/tags/v*:refs/tags/v*'
+          (umask 077; printf '%s' "$MEWLA_ASC_API_KEY_BASE64" | base64 --decode > "$ASC_KEY_PATH")
+          test -s "$ASC_KEY_PATH"
+          python3 scripts/ios-ota.py gate --tag "$TAG" \
+            --app-id "$MEWLA_ASC_APP_ID" --key-id "$MEWLA_ASC_KEY_ID" --key-path "$ASC_KEY_PATH" \
+            --issuer-id "$MEWLA_ASC_ISSUER_ID" --repo "$GITHUB_REPOSITORY" \
+            --summary "$GITHUB_STEP_SUMMARY" >> "$GITHUB_OUTPUT"
+      - name: Remove temporary Individual API key
+        if: always()
+        run: rm -f "${{ runner.temp }}/mewla-asc-individual-key.p8"
+
   ota-package:
     name: OTA package (signed)
-    needs: validate
+    needs: [validate, ios-gate]
+    # A gate that failed or said no stops the iPhone feed only: Android's package is built all the same.
+    if: ${{ !cancelled() && needs.validate.result == 'success' && (inputs.platforms != 'ios' || needs.ios-gate.outputs.publish == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
     outputs:
-      android: ${{ steps.build.outputs.android }}
-      ios: ${{ steps.build.outputs.ios }}
+      feeds: ${{ steps.build.outputs.feeds }}
       package: ${{ steps.build.outputs.package }}
     steps:
       - name: Checkout exact tag
@@ -91,8 +144,14 @@ jobs:
           RELEASE_CERT: ${{ secrets.MEWLA_OTA_RELEASE_CERT }}
           UPDATE_KEY: ${{ secrets.MEWLA_OTA_UPDATE_KEY }}
           VERSION: ${{ needs.validate.outputs.version }}
+          ANDROID: ${{ inputs.platforms != 'ios' }}
+          IOS: ${{ needs.ios-gate.outputs.publish }}
         run: |
           set -euo pipefail
+          PLATFORMS=()
+          if [[ "$ANDROID" == true ]]; then PLATFORMS+=(android); fi
+          if [[ "$IOS" == true ]]; then PLATFORMS+=(ios); fi
+          [[ "${#PLATFORMS[@]}" -gt 0 ]] || { echo "error: no feed to build for" >&2; exit 1; }
           for v in RELEASE_KEY RELEASE_CERT UPDATE_KEY; do
             [[ -n "${!v:-}" ]] || { echo "error: the OTA secret behind $v is not set" >&2; exit 1; }
           done
@@ -105,9 +164,11 @@ jobs:
           ID="$(python3 -I -c 'import json; print(json.load(open("client/ui/nsh.json"))["id"])')"
           # The release's own APK reads the feed this job publishes: the key its Gradle build baked in is the one computed
           # here. The IPA is checked the same way where it is built (scripts/verify-ios-artifact.sh, ios-release.yml).
-          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "mewla-android-arm64-v$VERSION.apk" --dir "$RUNNER_TEMP/apk"
-          unzip -p "$RUNNER_TEMP/apk/mewla-android-arm64-v$VERSION.apk" assets/nsh/assets/nsh-updater.json > "$RUNNER_TEMP/apk/nsh-updater.json"
-          python3 scripts/lib/ota.py check android "$RUNNER_TEMP/apk/nsh-updater.json"
+          if [[ "$ANDROID" == true ]]; then
+            gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "mewla-android-arm64-v$VERSION.apk" --dir "$RUNNER_TEMP/apk"
+            unzip -p "$RUNNER_TEMP/apk/mewla-android-arm64-v$VERSION.apk" assets/nsh/assets/nsh-updater.json > "$RUNNER_TEMP/apk/nsh-updater.json"
+            python3 scripts/lib/ota.py check android "$RUNNER_TEMP/apk/nsh-updater.json"
+          fi
           PACKAGE="$ID-$BUILD.nshpkg"
           mkdir -p dist/ota
           "$HOME/.nsh/bin/nsh" publish --key "$keys/release.secret" --cert "$keys/release.cert" \
@@ -115,7 +176,8 @@ jobs:
           # As the apps will: the roots they pin (client/ota/keys.json).
           python3 -I -c 'import json; [print(r) for r in json.load(open("client/ota/keys.json"))["roots"]]' |
             while read -r root; do printf '%s\n' "$root" > "$RUNNER_TEMP/root.pub"; "$HOME/.nsh/bin/nsh" verify "dist/ota/$PACKAGE" --root "$RUNNER_TEMP/root.pub"; done
-          for platform in android ios; do
+          feeds=()
+          for platform in "${PLATFORMS[@]}"; do
             FEED="$(python3 scripts/lib/ota.py feed "$platform")"
             mkdir -p "dist/feeds/$platform"
             cp "dist/ota/$PACKAGE" "dist/feeds/$platform/"
@@ -125,8 +187,10 @@ jobs:
             cat "dist/feeds/$platform/latest.json"
             test "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["package"]["build"])' "dist/feeds/$platform/latest.json")" = "$BUILD"
             (cd "dist/feeds/$platform" && sha256sum "$PACKAGE" latest.json latest.json.sig)
-            echo "$platform=$FEED" >> "$GITHUB_OUTPUT"
+            name=Android; if [[ "$platform" == ios ]]; then name=iPhone; fi
+            feeds+=("{\"platform\":\"$platform\",\"name\":\"$name\",\"feed\":\"$FEED\"}")
           done
+          echo "feeds=[$(IFS=,; echo "${feeds[*]}")]" >> "$GITHUB_OUTPUT"
           echo "package=$PACKAGE" >> "$GITHUB_OUTPUT"
       - name: Upload the signed package and manifests
         uses: actions/upload-artifact@v4
@@ -149,15 +213,15 @@ jobs:
   # first, then the manifest and its signature, so no app finds a manifest whose package is not there yet; then read
   # back from GitHub as the apps read it.
   ota-publish:
-    name: Publish the ${{ matrix.name }} OTA feed
+    name: Publish the ${{ matrix.feed.name }} OTA feed
     needs: [validate, ota-package]
+    # A failed gate above must not skip this: Android's package is built.
+    if: ${{ !cancelled() && needs.ota-package.result == 'success' }}
     strategy:
       # One feed's failure leaves the other's update alone.
       fail-fast: false
       matrix:
-        include:
-          - { platform: android, name: Android }
-          - { platform: ios, name: iPhone }
+        feed: ${{ fromJSON(needs.ota-package.outputs.feeds) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -172,9 +236,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PLATFORM: ${{ matrix.platform }}
-          NAME: ${{ matrix.name }}
-          FEED: ${{ needs.ota-package.outputs[matrix.platform] }}
+          PLATFORM: ${{ matrix.feed.platform }}
+          NAME: ${{ matrix.feed.name }}
+          FEED: ${{ matrix.feed.feed }}
           PACKAGE: ${{ needs.ota-package.outputs.package }}
           SHA: ${{ needs.validate.outputs.sha }}
           TAG: ${{ needs.validate.outputs.tag }}
@@ -188,6 +252,17 @@ jobs:
             --target "$SHA" --prerelease --latest=false \
             --title "OTA feed: $NAME, native ${FEED##*-}" \
             --notes "The signed OTA packages of Mewla's client/ui for the $NAME apps built from native code ${FEED##*-} (docs/ci-release.md#ota-updates). Rewritten by each release; not a product release."
+          # The iPhone feed only moves forward: approvals and fix-only releases can arrive out of order. The package is
+          # uploaded before the manifest, so the newest package file is the newest build the feed was ever given.
+          if [[ "$PLATFORM" == ios ]]; then
+            build="${PACKAGE##*-}"; build="${build%.nshpkg}"
+            names="$(gh release view "$FEED" --json assets --jq '.assets[].name')"
+            newest="$(sed -n 's/.*-\([0-9][0-9]*\)\.nshpkg$/\1/p' <<<"$names" | sort -n | tail -n 1)"
+            if (( ${newest:-0} > build )); then
+              echo "The iPhone feed already has build $newest, newer than $TAG's $build: left as it is." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
           gh release upload "$FEED" "$PACKAGE" --clobber
           gh release upload "$FEED" latest.json latest.json.sig --clobber
           base="https://github.com/$GH_REPO/releases/download/$FEED"

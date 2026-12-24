@@ -10,8 +10,10 @@ name: iOS TestFlight review
 # nothing changes; once its review ends, the newest build waiting behind it is submitted, and builds
 # superseded before they were ever submitted are expired. For Mewla's own app it then sends the newest
 # stable release to the App Store once no version is in review (scripts/app-store-release.py) and keeps
-# what it found as the app-store-status artifact. Last, the signed availability manifest
-# (ios-testflight-available.yml) is published once a newer build is in beta testing. dry_run only reads.
+# what it found as the app-store-status artifact. An approval is also what lets a release into the iPhone app's
+# update feed: the releases that may go and are not there yet are sent to ota-release.yml (scripts/ios-ota.py).
+# Last, the signed availability manifest (ios-testflight-available.yml) is published once a newer build is in
+# beta testing. dry_run only reads.
 #
 # Event-driven: App Store Connect's webhook (a build finished processing, its beta state or an App Store
 # version's state changed)
@@ -187,6 +189,67 @@ jobs:
       - name: Remove temporary Individual API key
         if: always()
         run: rm -f "${{ runner.temp }}/mewla-asc-individual-key.p8"
+
+  # The iPhone app's updates follow Apple's approval (docs/ci-release.md#ota-updates). Reading holds the ASC key and
+  # no write token; sending (the next job) holds a token that starts workflows and no secret.
+  iphone-update:
+    name: Is the iPhone update behind
+    needs: [apps, review]
+    if: ${{ !cancelled() && contains(needs.apps.outputs.apps, 'production') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: apple-release
+    permissions:
+      contents: read
+    outputs:
+      tags: ${{ steps.pending.outputs.tags }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compare what Apple approved with the iPhone feed
+        id: pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MEWLA_ASC_APP_ID: ${{ vars.MEWLA_ASC_APP_ID }}
+          MEWLA_ASC_KEY_ID: ${{ secrets.MEWLA_ASC_KEY_ID || secrets.ZEN_ASC_KEY_ID }}
+          MEWLA_ASC_API_KEY_BASE64: ${{ secrets.MEWLA_ASC_API_KEY_BASE64 || secrets.ZEN_ASC_API_KEY_BASE64 }}
+          MEWLA_ASC_ISSUER_ID: ${{ secrets.MEWLA_ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/mewla-asc-individual-key.p8
+        run: |
+          set -euo pipefail
+          git fetch --force origin '+refs/tags/v*:refs/tags/v*'
+          (umask 077; printf '%s' "$MEWLA_ASC_API_KEY_BASE64" | base64 --decode > "$ASC_KEY_PATH")
+          test -s "$ASC_KEY_PATH"
+          python3 scripts/ios-ota.py pending \
+            --app-id "$MEWLA_ASC_APP_ID" --key-id "$MEWLA_ASC_KEY_ID" --key-path "$ASC_KEY_PATH" \
+            --issuer-id "$MEWLA_ASC_ISSUER_ID" --repo "$GITHUB_REPOSITORY" \
+            --summary "$GITHUB_STEP_SUMMARY" >> "$GITHUB_OUTPUT"
+      - name: Remove temporary Individual API key
+        if: always()
+        run: rm -f "${{ runner.temp }}/mewla-asc-individual-key.p8"
+
+  iphone-update-send:
+    name: Send the iPhone update
+    needs: iphone-update
+    if: ${{ !cancelled() && inputs.dry_run != true && needs.iphone-update.outputs.tags != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the OTA workflow for the iPhone feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAGS: ${{ needs.iphone-update.outputs.tags }}
+        run: |
+          set -euo pipefail
+          for tag in $TAGS; do
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            gh workflow run ota-release.yml --ref main -f "ref=$tag" -f platforms=ios
+            echo "ota-release.yml dispatched for $tag (iPhone)"
+          done
 
   # The signed manifest that tells each app's installed builds a newer one is installable.
   available:
