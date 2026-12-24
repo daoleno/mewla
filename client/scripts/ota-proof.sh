@@ -187,10 +187,21 @@ walk() {
   local start=$SECONDS before
   mkdir -p "$out" "$dir/feed/$feed"
   : > "$out/access.log"; : > "$out/phone.log"
-  python3 -I -m http.server --bind 127.0.0.1 --directory "$dir/feed" "$port" > /dev/null 2> "$out/access.log" &
+  # Not `python3 -m http.server`: it looks its own address up by name before it listens, which a CI Mac can take
+  # longer over than any wait here.
+  python3 -I - "$dir/feed" "$port" > /dev/null 2> "$out/access.log" <<'PY' &
+import functools, http.server, socketserver, sys
+class Feed(http.server.ThreadingHTTPServer):
+    server_name = "127.0.0.1"
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_port = self.server_address[1]
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=sys.argv[1])
+Feed(("127.0.0.1", int(sys.argv[2])), handler).serve_forever()
+PY
   server=$!
   trap 'kill "$server" 2>/dev/null || true' EXIT
-  within 10 "the feed answers" curl -s -o /dev/null "http://127.0.0.1:$port/"
+  within 60 "the feed answers" curl -s -m 5 -o /dev/null "http://127.0.0.1:$port/"
   phone_install "$1"
 
   offer one "$feed"
