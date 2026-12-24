@@ -242,13 +242,15 @@ func TestAWorkersAskReachesBrainInItsOwnWords(t *testing.T) {
 func TestASecondQuestionReachesBrainAfterTheFirst(t *testing.T) {
 	const first, second = "Which key do I use?", "Which branch do I merge into?"
 	for _, c := range []struct {
-		name  string
-		next  string // asked while Brain holds the first
-		ended bool   // Brain's turn ends without a disposition
+		name     string
+		next     string // asked while Brain holds the first
+		ended    bool   // Brain's turn ends without a disposition
+		onItsWay bool   // Brain's answer is still being sent when it disposes
 	}{
 		{name: "answered", next: second},
 		{name: "handling ended", next: second, ended: true},
 		{name: "nothing new asked", next: first},
+		{name: "answer on its way", next: second, onItsWay: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			store, err := NewStore(t.TempDir())
@@ -298,7 +300,23 @@ func TestASecondQuestionReachesBrainAfterTheFirst(t *testing.T) {
 			ask(first)
 			claimAndDeliverTestReview(t, store, "brain-host:@two")
 			ask(c.next)
-			if c.ended {
+			if c.onItsWay {
+				// Brain writes to the Worker and disposes before the prompt
+				// lands: it is answering, so nothing is opened on the old turn.
+				turnID = "turn:answer"
+				if _, created, err := store.PrepareInputAdmission(watcher.InputAdmission{
+					WorkID: item.ID, SessionID: sessionID, ProposedTurnID: turnID, Receipt: turnID,
+					PayloadSHA256: pendingSubmissionDigest("answer"), ProcessIdentity: "proc", PaneGeneration: "pane",
+					AcceptedAt: now, Mode: watcher.InputAdmissionFresh, SignalProtocol: true,
+				}); err != nil || !created {
+					t.Fatalf("prepare the answer created=%v err=%v", created, err)
+				}
+				resolveDeliveredReview(t, store, item.ID, WorkDispositionContinue)
+				if n := carried(c.next); n != 0 {
+					t.Fatalf("a question was raised over Brain's answer in flight (%d)", n)
+				}
+				// The Worker asks it again on the answer's turn: it is news.
+			} else if c.ended {
 				lease := requireReviewDelivered(t, store, item.ID)
 				if _, ended, err := store.EndReviewDelivery(item.ID, lease.HandlingID, lease.ProviderTurnID); err != nil || !ended {
 					t.Fatalf("end handling: %v %v", ended, err)
