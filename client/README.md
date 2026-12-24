@@ -94,7 +94,7 @@ Chrome extension's service worker is run against a stand-in `chrome` in `go test
 - Per release (`release-artifacts.yml`, on the exact signed APK): the launch smoke with the scanner (`release-launch.sh`), the flow replay (`release-flows.sh`: `phone.sh flow all` on the release build, paired to the release's own daemon), and the first-run + scanned-QR walk, which stays a person's.
 - Daily (`upgrade.yml`): `release-upgrade.sh`, the latest release upgraded to main.
 - On dispatch of `client.yml` with `gate`: the Expo leg (`upgrade-gate.sh`: Expo v0.3.1 → NSH, the device key, the stored computers and the draft come over) and Preview → Preview (`preview-upgrade.sh`).
-- On dispatch of `client.yml` with `ota` (iOS Simulator), or by hand on the Android emulator: `ota-proof.sh`, a Release build taking an over-the-air package, going back from a broken one and not fetching it again. After a change to the update path (`OtaLaunch`, `core/update/packageUpdate.ts`) or a new NSH.
+- On dispatch of `client.yml` with `ota` (iOS Simulator and Android emulator), or by hand on the Android emulator: `ota-proof.sh`, a Release build taking an over-the-air package, going back from a broken one and not fetching it again. After a change to the update path (`OtaLaunch`, `core/update/packageUpdate.ts`) or a new NSH.
 
 ## A call into JS has 2 s
 

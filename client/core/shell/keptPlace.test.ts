@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { KEPT_PLACE_MS, readKeptPlace, reopensWhole } from "./keptPlace";
 
-const place = { serverId: "s1", at: 1_000, routes: [{ name: "home" }, { name: "session", workerId: "mh-1" }], beside: [], tray: false, cat: true };
+const place = { serverId: "s1", at: 1_000, routes: [{ name: "home" }, { name: "session", workerId: "mh-1" }], beside: [], tray: false, cat: true, thread: "t-old" };
 const raw = JSON.stringify(place);
 
 describe("the place kept over a restart of the app's code", () => {
   test("comes back as it was, on the same computer, right after", () => {
     expect(readKeptPlace(raw, 1_900, "s1")).toEqual(place);
+    for (const thread of [undefined, "", 3]) expect(readKeptPlace(JSON.stringify({ ...place, thread }), 1_900, "s1")).toEqual({ ...place, thread: null });
   });
 
   test("is not used later, on another computer, with none, or when it is not whole", () => {

@@ -1,6 +1,6 @@
 import { Storage, untracked } from "nsh";
 import { KEPT_PLACE_KEY, readKeptPlace, type KeptPlace } from "../../core/shell/keptPlace";
-import { current } from "../session";
+import { current, openBrainThread, routedBrainThread } from "../session";
 import { asRestore, besidePages, catOpen, nav, setBesidePages, trayOpen } from "./nav";
 import type { Route } from "./routes";
 
@@ -8,7 +8,7 @@ import type { Route } from "./routes";
 export async function keepPlace(): Promise<void> {
   const place = untracked((): KeptPlace<Route> | null => {
     const server = current();
-    return server && { serverId: server.id, at: Date.now(), routes: [...nav.routes()], beside: besidePages(), tray: trayOpen(), cat: catOpen() };
+    return server && { serverId: server.id, at: Date.now(), routes: [...nav.routes()], beside: besidePages(), tray: trayOpen(), cat: catOpen(), thread: routedBrainThread() };
   });
   if (place) await Storage.setItem(KEPT_PLACE_KEY, JSON.stringify(place));
 }
@@ -19,8 +19,8 @@ export async function reopenKeptPlace(): Promise<void> {
   if (!raw) return;
   void Storage.removeItem(KEPT_PLACE_KEY).catch(() => {});
   untracked(() => {
-    // A link or a notification that came with the start has its page open already: that one stays.
-    if (nav.routes().length > 1) return;
+    // A link or a notification that came with the start has its page or thread open already: that one stays.
+    if (nav.routes().length > 1 || routedBrainThread()) return;
     const place = readKeptPlace<Route>(raw, Date.now(), current()?.id);
     if (!place) return;
     asRestore(() => {
@@ -29,5 +29,6 @@ export async function reopenKeptPlace(): Promise<void> {
       if (place.beside.length) setBesidePages(place.beside);
       if (place.routes.length > 1) nav.setRoutes(place.routes);
     });
+    if (place.thread) openBrainThread(place.thread);
   });
 }

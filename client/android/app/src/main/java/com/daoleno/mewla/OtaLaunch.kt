@@ -3,6 +3,9 @@ package com.daoleno.mewla
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import com.longbridge.nsh.NshView
 import org.json.JSONObject
 import java.io.File
@@ -28,7 +31,7 @@ class OtaLaunch(
   fun load() {
     trialStartedAt = 0L
     reloaded = false
-    if (!view.loadAssetBundle(DIR)) return
+    if (!run()) return
     // The launcher renamed the downloaded package to trying.nshpkg before it ran it.
     if (File(updates, TRYING).exists()) trialStartedAt = SystemClock.elapsedRealtime()
   }
@@ -67,6 +70,35 @@ class OtaLaunch(
     load()
   }
 
+  /**
+   * Runs the app's code, in place of the code that runs. NSH 0.11 leaves that code's views in its root, under the new
+   * ones: out of sight, but a screen reader still finds the old screen, and Back still goes through its pages. They go
+   * as the new code draws its first screen, so the old one stays on screen until then. (iOS's reload removes them.)
+   */
+  private fun run(): Boolean {
+    val root = view.getChildAt(0) as? ViewGroup
+    val old = root?.let { group -> List(group.childCount) { group.getChildAt(it) } }.orEmpty()
+    // A focused old view would tell the new code of its blur as it goes; the view itself holds the focus meanwhile.
+    if (old.isNotEmpty()) view.requestFocus()
+    if (!view.loadAssetBundle(DIR)) return false
+    if (root != null && old.isNotEmpty()) removeOnceReplaced(root, old)
+    return true
+  }
+
+  private fun removeOnceReplaced(root: ViewGroup, old: List<View>) {
+    root.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+      override fun onPreDraw(): Boolean {
+        val replaced = (0 until root.childCount).any { root.getChildAt(it) !in old }
+        if (replaced) {
+          root.viewTreeObserver.removeOnPreDrawListener(this)
+          // Not in the middle of this frame.
+          root.post { old.forEach { if (it.parent === root) root.removeView(it) } }
+        }
+        return true
+      }
+    })
+  }
+
   /** Every error the app reports (NshView's error listener): a trial that NSH just ended as failed starts again. */
   fun onAppError() {
     if (trialStartedAt == 0L || reloaded || SystemClock.elapsedRealtime() - trialStartedAt > TRIAL_MS) return
@@ -76,7 +108,7 @@ class OtaLaunch(
       reloaded = true
       Log.w(TAG, "OTA: the package on trial failed to load; starting again on the code before it")
       view.setParams(params + ("packageFailed" to true))
-      view.loadAssetBundle(DIR)
+      run()
     }, 300)
   }
 

@@ -90,6 +90,41 @@ describe("where a phone finds an update", () => {
     expect(app.shows("id:app-update-action")).toBe(false);
   }, 40_000);
 
+  test("Restart with a file attached asks first, and Cancel keeps it; typed text alone, which is kept, does not ask", async () => {
+    const pressed = (app: Awaited<ReturnType<typeof open>>) => app.host.posts().filter((post) => post.name === "app.appUpdatePressed").length;
+    const brain = { chat_thread_id: "t-now", host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: 1_762_840_800_000, process_id: 4242 } };
+    for (const attached of [true, false]) {
+      const made = setup({ appUpdate: { kind: "packageReady", update: { version: "0.4.5" } } });
+      const shared = [{ id: "b1", text: "", problem: null, assets: [{ uri: "file:///cache/share-in/b1/a.pdf", name: "a.pdf", mimeType: "application/pdf", size: 4096 }] }];
+      const host = phoneHost({ brain }, {
+        "app.appUpdatePressed": () => undefined, "share.take": () => (attached ? shared : []), "share.ack": () => undefined, "share.release": () => undefined,
+        "files.upload": () => ({ status: 200, body: JSON.stringify({ path: "/state/uploads/a.pdf", name: "a.pdf" }) }), "files.thumbnail": () => null, "files.cancel": () => null,
+      });
+      const app = await open(APP, { ...made, host: { ...host, params: { ...host.params, appUpdate: { kind: "packageReady", update: { version: "0.4.5" } } } } });
+      await app.waitFor("id:composer", { timeout: 15_000 });
+      if (attached) await app.waitFor("id:attachment-upload-1", { timeout: 10_000 });
+      else await app.type("id:composer", "half a thought");
+      const asked: string[] = [];
+      let answer = "Cancel";
+      app.onDialog((dialog) => { asked.push(dialog.title ?? ""); return answer; });
+      await app.press("id:home-cat");
+      await app.waitFor("id:app-update-action", { timeout: 10_000 });
+      await app.press("id:app-update-action");
+      if (!attached) {
+        await app.waitUntil(() => pressed(app) === 1);
+        expect(asked).toEqual([]);
+        continue;
+      }
+      await app.waitUntil(() => asked.length === 1);
+      await app.wait(200);
+      expect(pressed(app)).toBe(0);
+      answer = "Restart";
+      await app.press("id:app-update-action");
+      await app.waitUntil(() => pressed(app) === 1);
+      expect(asked).toEqual(["Restart Mewla now?", "Restart Mewla now?"]);
+    }
+  }, 60_000);
+
   test("the computer's update: its page has the update row; the cat has no dot and Settings' row none", async () => {
     const app = await open(APP, setup({ computer: { version: "0.4.3", supported: true, latest: "0.4.4" } }));
     await app.waitFor("id:home-cat", { timeout: 10_000 });

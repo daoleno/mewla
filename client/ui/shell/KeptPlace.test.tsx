@@ -21,6 +21,17 @@ describe("the place kept over a restart of the app's code", () => {
     await app.waitFor("id:home-cat");
   }, 30_000);
 
+  test("an earlier Brain thread open for reading is open after, and Current chat leads back", async () => {
+    const kept = { serverId: "s1", at: Date.now() - 1_500, routes: [{ name: "home" }], beside: [], tray: false, cat: false, thread: "t-old" };
+    const brain = { chat_thread_id: "t-now", host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: "2026-11-11T07:00:00.000Z" } };
+    const app = await open(APP, { platform: "android", storage: { ...paired, "mewla:v1:kept_place": JSON.stringify(kept) }, network: expoTokenService, host: phoneHost({ brain }) });
+    await app.waitFor("id:brain-past-thread", { timeout: 10_000 });
+    expect(app.shows("id:composer")).toBe(false);
+    await app.press("id:brain-current-thread");
+    await app.waitFor("id:composer");
+    expect(app.shows("id:brain-past-thread")).toBe(false);
+  }, 30_000);
+
   test("one kept longer ago, or on another computer, is not: Brain opens", async () => {
     for (const app of [await start(60_000), await start(1_500, "s2")]) {
       await app.waitFor("id:home-cat", { timeout: 10_000 });

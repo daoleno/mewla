@@ -155,11 +155,16 @@ export class PackageUpdates {
 
   /** The person's "Check for updates". */
   async checkNow(): Promise<void> {
+    // Unanswered from now on, not from when the look begins: `newestCode` right after this waits for its answer.
+    let answer = () => {};
+    this.answered = new Promise((resolve) => (answer = resolve));
     // One under way may have started before what the person just changed (Early updates).
     await this.running;
     if (this.current.kind === "none" || this.current.kind === "failed") this.set({ kind: "checking" });
     this.asked = true;
-    await this.look();
+    const looked = this.look();
+    void this.answered.then(answer);
+    await looked;
   }
 
   /** The newest code this phone has or is getting: what a whole-app update must be newer than. Waits for a look under way. */
@@ -180,54 +185,65 @@ export class PackageUpdates {
     await this.foreground();
   }
 
-  /** The person's Restart: now, whatever is open. */
-  async restart(): Promise<void> {
+  /** The person's Restart: now. `agree` asks them first when something would be lost, and answers for the whole press. */
+  async restart(agree: () => Promise<boolean> = async () => true): Promise<void> {
+    if (this.current.kind !== "waiting" || !(await agree())) return;
+    // A newer one may have come in its place while they were asked.
     const waiting = this.current;
     if (waiting.kind !== "waiting") return;
     this.set({ ...waiting, kind: "restarting" });
-    if (!(await this.patiently(() => this.updater.restart()))) this.set(waiting);
+    if ((await this.patiently(() => this.updater.restart(), agree)) !== "started") this.set(waiting);
   }
 
   /**
    * Early updates turned off: back to the released line now. A phone keeps an early build's data; only its code goes.
    * NSH never runs a build older than one it accepted, so the host drops the packages and the app's own code starts,
-   * which then looks at the released feed. Nothing to do where no early build runs or waits. False when it could not.
+   * which then looks at the released feed. Nothing to do where no early build runs or waits. `agree` as in `restart`;
+   * declined or refused, everything stays as it was.
    */
-  async leaveEarly(): Promise<boolean> {
+  async leaveEarly(agree: () => Promise<boolean> = async () => true): Promise<"left" | "declined" | "refused"> {
     // A look under way may still bring an early build in.
     await this.running;
-    if (!isEarlyVersion(this.updater.running.version) && !isEarlyVersion(this.newest().version)) return true;
+    const leaves = () => isEarlyVersion(this.updater.running.version) || isEarlyVersion(this.newest().version);
+    if (!leaves()) return "left";
+    if (!(await agree())) return "declined";
     const before = this.current;
     this.set({ ...this.newest(), kind: "restarting" });
     // A release that waits is the way back.
     if (before.kind === "waiting" && !isEarlyVersion(before.version)) {
-      if (await this.patiently(() => this.updater.restart())) return true;
+      const went = await this.patiently(() => this.updater.restart(), agree);
+      if (went === "started") return "left";
       this.set(before);
-      return false;
+      return went;
     }
     const memory = this.memory;
     // What was downloaded is dropped, not a trial that failed (`settle`).
     this.memory = {};
     await this.save(this.memory);
-    if (await this.patiently(async () => this.updater.release?.())) return true;
+    const went = await this.patiently(async () => this.updater.release?.(), agree);
+    if (went === "started") return "left";
     this.memory = memory;
     if (memory) await this.save(memory);
     this.set(before);
-    return false;
+    return went;
   }
 
-  /** The host refuses while the running package is on its own trial: tried until that is over. */
-  private async patiently(start: () => Promise<void>): Promise<boolean> {
+  /**
+   * The host refuses while the running package is on its own trial: tried until that is over. Asked before each try:
+   * the person may have attached something meanwhile.
+   */
+  private async patiently(start: () => Promise<void>, agree: () => Promise<boolean>): Promise<"started" | "declined" | "refused"> {
     for (let left = RESTART_TRIES; left > 0; left -= 1) {
+      if (!(await agree())) return "declined";
       try {
         await start();
-        return true;
+        return "started";
       } catch (error) {
         this.updater.log(`[ota] cannot restart yet: ${messageOf(error)}`);
       }
       await this.updater.sleep(RESTART_AGAIN_MS);
     }
-    return false;
+    return "refused";
   }
 
   private newest(): PackageBuild {

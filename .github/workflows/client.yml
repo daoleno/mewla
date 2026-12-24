@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
       ota:
-        description: "Also walk OTA updates on the iOS Simulator (client/scripts/ota-proof.sh): the update path or NSH changed"
+        description: "Also walk OTA updates on the iOS Simulator and an Android emulator (client/scripts/ota-proof.sh): the update path or NSH changed"
         type: boolean
         default: false
 
@@ -276,6 +276,50 @@ jobs:
           retention-days: 14
 
   # A Release app with throwaway keys and a feed on the runner's loopback; no secret is read.
+  android-ota:
+    name: Android OTA updates (emulator)
+    if: github.event_name == 'workflow_dispatch' && inputs.ota
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PLATFORM: android
+      # The library the android-native action has; the emulator translates it, as for the upgrade gate.
+      PROOF_ABI: arm64-v8a
+    steps:
+      - uses: actions/checkout@v4
+      - name: Android SDK, arm64 Ghostty and Gradle home
+        uses: ./.github/actions/android-native
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.nsh
+          key: nsh-${{ runner.os }}-${{ hashFiles('client/scripts/fetch-nsh.sh') }}
+      - name: Install NSH
+        run: client/scripts/fetch-nsh.sh
+      - name: The keys and the packages
+        run: client/scripts/ota-proof.sh make "$RUNNER_TEMP/ota"
+      - name: Build the app
+        run: echo "OTA_APK=$(client/scripts/ota-proof.sh build "$RUNNER_TEMP/ota" | tail -1)" >> "$GITHUB_ENV"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Walk every case
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
+          script: client/scripts/ota-proof.sh walk "$RUNNER_TEMP/ota" "$OTA_APK"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mewla-android-ota
+          path: ${{ runner.temp }}/ota/out
+          retention-days: 14
+
   ios-ota:
     name: iOS OTA updates (Simulator)
     if: github.event_name == 'workflow_dispatch' && inputs.ota && !inputs.android_only

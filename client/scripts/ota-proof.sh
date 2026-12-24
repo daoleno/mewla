@@ -5,7 +5,7 @@
 # back from the background (and goes back in place from one that throws), and refuses a package signed by another root. Run it after a change to the update path or a new NSH.
 #
 #   ota-proof.sh make DIR                 the keys, the app's nsh-updater.json (DIR/nsh-updater.json) and the packages (PLATFORM=android|ios)
-#   ota-proof.sh build DIR                the app with that nsh-updater.json; prints its path (PLATFORM; ios: SIM)
+#   ota-proof.sh build DIR                the app with that nsh-updater.json; prints its path (PLATFORM; ios: SIM; android: PROOF_ABI, x86_64)
 #   ota-proof.sh walk DIR APP             install it and walk every case; pictures and logs in DIR/out (ios: SIM; android: ANDROID_SERIAL)
 #
 # Which code runs is what it says itself: each proof package asks the loopback server for /ran/<name> as it loads. What was
@@ -138,7 +138,7 @@ build() {
       grep -E -A3 "error:|Undefined symbols|ld: " "$dir/build.log" | head -60 >&2; die "xcodebuild (see $dir/build.log)"; }
     echo "$dir/dd/Build/Products/Release-iphonesimulator/Mewla.app"
   else
-    (cd "$repo/client/android" && ./gradlew --no-daemon --console=plain assemblePreviewRelease -Pmewla.abis=x86_64 -Pmewla.otaConfig="$dir/nsh-updater.json") \
+    (cd "$repo/client/android" && ./gradlew --no-daemon --console=plain assemblePreviewRelease -Pmewla.abis="${PROOF_ABI:-x86_64}" -Pmewla.otaConfig="$dir/nsh-updater.json") \
       > "$dir/build.log" 2>&1 || { tail -40 "$dir/build.log" >&2; die "gradle (see $dir/build.log)"; }
     ls "$repo"/client/android/app/build/outputs/apk/preview/release/*.apk
   fi
@@ -155,6 +155,8 @@ if [[ "$platform" == ios ]]; then
   phone_leave() { xcrun simctl launch "$SIM" com.apple.Preferences > /dev/null; }
   phone_back() { xcrun simctl launch "$SIM" "$app" > /dev/null; }
   phone_pid() { xcrun simctl spawn "$SIM" launchctl list | awk -v app="UIKitApplication:$app[" 'index($3, app) == 1 { print $1 }'; }
+  # NSH's reload removes every old view on iOS, and simctl reads no accessibility tree.
+  phone_nodes() { echo 0; }
   phone_shot() { sleep 2; xcrun simctl io "$SIM" screenshot "$out/$1.png" > /dev/null 2>&1; }
   packages() { ls "$(xcrun simctl get_app_container "$SIM" "$app" data)/Library/Application Support/nsh/com.daoleno.mewla/updates" 2>/dev/null || true; }
   phone_log() { xcrun simctl spawn "$SIM" log show --last 5m --style compact --predicate 'process == "Mewla" AND (eventMessage CONTAINS "Mewla:" OR eventMessage CONTAINS "updates:" OR eventMessage CONTAINS "[ota]")' > "$out/phone.log" 2>/dev/null || true; }
@@ -166,6 +168,8 @@ else
   phone_leave() { adb shell input keyevent HOME; }
   phone_back() { adb shell am start -W -n "$app/com.daoleno.mewla.MainActivity" > /dev/null; }
   phone_pid() { adb shell pidof "$app" | tr -d '\r'; }
+  # What a screen reader finds: the old screen must be gone from it after a restart in place, though it shows either way.
+  phone_nodes() { adb shell uiautomator dump /data/local/tmp/ota-proof.xml > /dev/null; adb shell cat /data/local/tmp/ota-proof.xml | grep -o "<node " | wc -l; }
   phone_shot() { adb exec-out screencap -p > "$out/$1.png"; }
   packages() { adb shell ls "/data/data/$app/files/nsh/com.daoleno.mewla/updates" 2>/dev/null | tr -d '\r' || true; }
   phone_log() { adb logcat -d | grep -iE "mewla|updates:|\[ota\]|nsh" > "$out/phone.log" || true; }
@@ -311,14 +315,22 @@ PY
   within 40 "installed after its trial" gone trying.nshpkg
   [[ "$(phone_pid)" == "$pid" ]] || die "the app was started anew ($pid, now $(phone_pid))"
   say "ok: both in the same process, $pid"
+  local nodes cold; nodes="$(phone_nodes)"
 
   offer torn "$feed"
   start_and_look "a package that does not load is offered"
   within 40 "and waits" has next.nshpkg
+  # The same screen of the same package, from a cold start.
+  cold="$(phone_nodes)"
+  [[ "$nodes" == "$cold" ]] || die "after two restarts in place a screen reader finds $nodes views, after a cold start $cold"
+  say "ok: a screen reader finds the same $cold views after two restarts in place as after a cold start"
   pid="$(phone_pid)"; before=$(asked /ran/five)
   phone_leave; sleep "$((away_s + 1))"; phone_back
   within 20 "back from another app, it does not load and package five is back" more_than /ran/five "$before"
   [[ "$(phone_pid)" == "$pid" ]] || die "the app was started anew"
+  sleep 1
+  nodes="$(phone_nodes)"
+  [[ "$nodes" == "$cold" ]] || die "after going back in place a screen reader finds $nodes views, not $cold"
   phone_shot 6-back-on-five
 
   offer forged "$feed"

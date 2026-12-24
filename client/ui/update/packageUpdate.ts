@@ -8,7 +8,8 @@ import { earlyUpdates, loadEarlyUpdates, chosenEarlyFeed } from "./early";
 import { computerUpdate } from "../computer/state";
 import { pairingBusy } from "../pairing";
 import { sheetsOpen } from "../shell/AppSheet";
-import { appHeld, cameForSomethingWithin } from "../shell/held";
+import { showAlert } from "../shell/alert";
+import { appHeld, cameForSomethingWithin, restartLoses } from "../shell/held";
 import { besidePages, nav } from "../shell/nav";
 import { keepPlace } from "../shell/place";
 
@@ -97,16 +98,39 @@ export async function checkPackages(): Promise<void> {
   await updates?.checkNow();
 }
 
-/** Early updates turned on: looks now. Off: back to the released line; false when it could not go back now. */
+/** Early updates turned on: looks now. Off: back to the released line; false when the person kept it, or it could not. */
 export async function earlyUpdatesChanged(on: boolean): Promise<boolean> {
-  if (!on) return (await updates?.leaveEarly()) ?? true;
-  void updates?.checkNow();
-  return true;
+  if (on) {
+    void updates?.checkNow();
+    return true;
+  }
+  const went = (await updates?.leaveEarly(askWhenItLoses())) ?? "left";
+  if (went === "refused") {
+    void showAlert({ title: "Early updates are still on", description: "Mewla could not go back to the released version now. Try again.", actions: [{ id: "ok", label: "OK", role: "cancel" }] });
+  }
+  return went === "left";
 }
 
 /** The person's Restart. */
 export function restartIntoPackage(): void {
-  void updates?.restart();
+  void updates?.restart(askWhenItLoses());
+}
+
+/** Before a restart the person set off: what it would lose is theirs to give up, asked once for the press. */
+export function askWhenItLoses(): () => Promise<boolean> {
+  let agreed = false;
+  return async () => {
+    if (agreed || !restartLoses()) return true;
+    const answer = await showAlert({
+      title: "Restart Mewla now?",
+      description: "Attached files you have not sent and changes you have not saved are lost.",
+      actions: [
+        { id: "cancel", label: "Cancel", role: "cancel" },
+        { id: "restart", label: "Restart", role: "destructive" },
+      ],
+    });
+    return (agreed = answer.action === "restart");
+  };
 }
 
 /** Settings → About's line under the version: this run's build, and whether it came over the air. */

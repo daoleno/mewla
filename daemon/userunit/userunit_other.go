@@ -24,3 +24,9 @@ func RaiseChildrenOOMScore() (int, error) { return 0, nil }
 
 // StopSession: no user manager outside Linux.
 func StopSession(string, time.Duration) ([]string, error) { return nil, ErrUnsupported }
+
+// PlaceApart: no user manager outside Linux.
+func PlaceApart([]int, string, string) (string, error) { return "", ErrUnsupported }
+
+// InMewlaUnit: no units outside Linux.
+func InMewlaUnit(int) bool { return false }
