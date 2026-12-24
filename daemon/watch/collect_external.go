@@ -34,6 +34,14 @@ const (
 	// runsRecheck is how long the count of completed runs may stand in for the
 	// runs themselves; see runsChanged.
 	runsRecheck = time.Hour
+	// GitHub stops counting filtered runs here, so on a busy repository the
+	// count never changes and says nothing: the newest runs are read instead.
+	runsCountCap = 2500
+	allRuns      = 100
+	newestRuns   = 30
+	// extraPulls is the room left for pull requests updated between counting
+	// the changed ones and reading them.
+	extraPulls = 5
 )
 
 // ExternalReader is the Plugin boundary Watch reads through. Reads honor the
@@ -77,6 +85,9 @@ type githubCursor struct {
 	AlertsOff map[string]time.Time `json:"alerts_off,omitempty"`
 	// AlertsAsked is when each endpoint in AlertsOff was last asked.
 	AlertsAsked map[string]time.Time `json:"alerts_asked,omitempty"`
+	// AlertsAccount is the account they were asked through; another one may be
+	// allowed what it was not, and asks at once.
+	AlertsAccount string `json:"alerts_account,omitempty"`
 }
 
 // ciKind says what a completed run is to Watch. Every failure is a signal,
@@ -597,23 +608,30 @@ func refusedForGood(reason string) bool {
 	return strings.Contains(reason, ": 403 ") || strings.Contains(reason, ": 404 ") || strings.Contains(reason, "may not have access")
 }
 
-// runsChanged reports whether a run completed since the runs were last read,
-// from the count of completed runs that a page of one carries: a full page is
-// 130 KB, and most passes find nothing new. A run that was started again and
-// finished between two passes leaves the count as it was, so the runs are read
-// anyway once runsRecheck has passed, and always while the count is unknown.
-func (c *Collector) runsChanged(ctx context.Context, link *GitHub, reads map[string]bool, query map[string]any, cursor githubCursor, now time.Time) bool {
+// runsToRead says how many of the latest completed runs this pass reads, 0 for
+// none. A full page is 130 KB and most passes find nothing new, so a page of
+// one is asked first, for the count of completed runs it carries. A run that
+// was started again and finished between two passes leaves the count as it was,
+// so the full page is read anyway once runsRecheck has passed. At runsCountCap
+// the count is no help, and every pass reads the newest runs; a long run that
+// ends behind them is found by the next full page.
+func (c *Collector) runsToRead(ctx context.Context, link *GitHub, reads map[string]bool, query map[string]any, cursor githubCursor, now time.Time) int {
 	if !cursor.CIChecked || now.Sub(cursor.RunsRead) >= runsRecheck {
-		return true
+		return allRuns
+	}
+	if cursor.RunsTotal >= runsCountCap {
+		return newestRuns
 	}
 	probe := maps.Clone(query)
 	probe["perPage"] = 1
 	body, _ := c.readGitHub(ctx, link, reads, "actions", "actions_list", probe)
 	if body == nil {
-		return false
+		return 0
 	}
-	total := totalCount(body)
-	return total == 0 || total != cursor.RunsTotal
+	if total := totalCount(body); total > 0 && total == cursor.RunsTotal {
+		return 0
+	}
+	return allRuns
 }
 
 // totalCount is a list answer's total_count, 0 when it has none.
@@ -625,20 +643,20 @@ func totalCount(body []byte) int {
 	return answer.Total
 }
 
-// changedPullRequests counts the open pull requests updated since the cursor,
-// newest first, without their bodies.
-func (c *Collector) changedPullRequests(ctx context.Context, link *GitHub, reads map[string]bool, query map[string]any, since time.Time) (int, bool) {
+// changedPullRequests numbers the open pull requests updated since the cursor,
+// read without their bodies.
+func (c *Collector) changedPullRequests(ctx context.Context, link *GitHub, reads map[string]bool, query map[string]any, since time.Time) (map[int]bool, bool) {
 	probe := maps.Clone(query)
 	probe["fields"] = []string{"number", "updated_at"}
 	body, _ := c.readGitHub(ctx, link, reads, "pull-requests", "list_pull_requests", probe)
 	var listed []githubIssue
 	if body == nil || !c.decodeList("github pull-requests", body, "pull-requests", &listed) {
-		return 0, false
+		return nil, false
 	}
-	changed := 0
+	changed := map[int]bool{}
 	for _, pull := range listed {
 		if !pull.UpdatedAt.Before(since) {
-			changed++
+			changed[pull.Number] = true
 		}
 	}
 	return changed, true
@@ -694,17 +712,26 @@ func (c *Collector) collectGitHubProject(ctx context.Context, projectID string, 
 			Runs []githubRun
 		}
 		runsQuery := map[string]any{
-			"method": "list_workflow_runs", "perPage": 100,
+			"method": "list_workflow_runs", "perPage": allRuns,
 			"workflow_runs_filter": map[string]any{"branch": link.Branch, "status": "completed"}}
 		body = nil
-		if c.runsChanged(ctx, link, reads, runsQuery, cursor, pollStarted) {
+		size := c.runsToRead(ctx, link, reads, runsQuery, cursor, pollStarted)
+		if size > 0 {
+			runsQuery["perPage"] = size
 			body, _ = c.readGitHub(ctx, link, reads, "actions", "actions_list", runsQuery)
 		}
-		if body != nil {
-			cursor.RunsTotal, cursor.RunsRead = totalCount(body), pollStarted
-			c.decodeList("github workflow runs", body, "workflow_runs", &page.Runs)
+		if body != nil && c.decodeList("github workflow runs", body, "workflow_runs", &page.Runs) {
 			sort.Slice(page.Runs, func(i, j int) bool { return page.Runs[i].UpdatedAt.Before(page.Runs[j].UpdatedAt) })
-			readFrom := cursor.RunsSince.Add(-runOverlap)
+			readFrom := cursor.RunsSince
+			if size == allRuns {
+				// Pages of the newest runs moved the cursor past a long run
+				// that ended behind them: look back to the last full page.
+				if cursor.RunsRead.Before(readFrom) {
+					readFrom = cursor.RunsRead
+				}
+				cursor.RunsTotal, cursor.RunsRead = totalCount(body), pollStarted
+			}
+			readFrom = readFrom.Add(-runOverlap)
 			if !cursor.CIChecked {
 				readFrom = horizon
 				cursor.CIChecked = true
@@ -763,18 +790,20 @@ func (c *Collector) collectGitHubProject(ctx context.Context, projectID string, 
 		{"pull-requests", "list_pull_requests", kindPRActivity, "pull", map[string]any{
 			"state": "open", "sort": "updated", "direction": "desc", "perPage": 50}},
 	} {
+		var changed map[int]bool
 		if source.endpoint == "pull-requests" {
 			// The tool has no "since" and its answer is mostly bodies, so ask
 			// first which changed, then read only those.
-			changed, ok := c.changedPullRequests(ctx, link, reads, source.query, cursor.Since)
+			var ok bool
+			changed, ok = c.changedPullRequests(ctx, link, reads, source.query, cursor.Since)
 			if !ok {
 				issuesRead = false
 				continue
 			}
-			if changed == 0 {
+			if len(changed) == 0 {
 				continue
 			}
-			source.query["perPage"] = changed
+			source.query["perPage"] = min(len(changed)+extraPulls, 50)
 			source.query["fields"] = []string{"number", "title", "body", "html_url", "user", "updated_at"}
 		}
 		body, _ = c.readGitHub(ctx, link, reads, source.endpoint, source.tool, source.query)
@@ -790,6 +819,7 @@ func (c *Collector) collectGitHubProject(ctx context.Context, projectID string, 
 			continue
 		}
 		for _, issue := range issues {
+			delete(changed, issue.Number)
 			if issue.UpdatedAt.Before(cursor.Since) {
 				continue
 			}
@@ -806,10 +836,18 @@ func (c *Collector) collectGitHubProject(ctx context.Context, projectID string, 
 				Pointer: url,
 			})
 		}
+		if len(changed) > 0 {
+			// One that changed was pushed off the page or closed meanwhile;
+			// the next pass looks from the same time again.
+			issuesRead = false
+		}
 	}
 
 	// Security alerts, where the account's grant allows reading them.
 	alertsRead := true
+	if cursor.AlertsAccount != link.AccountID {
+		cursor.AlertsAccount, cursor.AlertsAsked = link.AccountID, nil
+	}
 	for _, alertKind := range []struct{ endpoint, tool string }{
 		{"dependabot", "list_dependabot_alerts"}, {"code-scanning", "list_code_scanning_alerts"},
 	} {

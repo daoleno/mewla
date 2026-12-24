@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/connections"
 )
 
 // trafficRig is one repository with a running clock and GitHub's answers.
@@ -144,7 +146,7 @@ func TestPullRequestBodiesAreReadOnlyWhenOneChanged(t *testing.T) {
 	}
 	set(pull(4, r.now.Add(5*time.Minute)), old)
 	n := r.pass(7 * time.Minute)
-	if args := r.args["list_pull_requests"]; n["list_pull_requests"] != 2 || args["perPage"] != 1 || !strings.Contains(fmt.Sprint(args["fields"]), "body") {
+	if args := r.args["list_pull_requests"]; n["list_pull_requests"] != 2 || args["perPage"] != 1+extraPulls || !strings.Contains(fmt.Sprint(args["fields"]), "body") {
 		t.Fatalf("one changed: %v, %v", n, args)
 	}
 	if r.kinds()[kindPRActivity] != 1 {
@@ -181,5 +183,130 @@ func TestRefusedAlertsRestAndMissNothing(t *testing.T) {
 	}
 	if n := r.pass(7 * time.Minute); n[scanning] != 1 {
 		t.Fatalf("back to every pass: %v", n)
+	}
+}
+
+// GitHub stops counting at 2500, so a busy repository's count never changes.
+func TestBusyRepositoryDoesNotTrustTheCount(t *testing.T) {
+	r := newTrafficRig(t, "perpetuo")
+	newest := func(ago time.Duration) (runs []map[string]any) {
+		for id := 200; id > 170; id-- {
+			runs = append(runs, r.run(id, "success", r.now.Add(-ago)))
+		}
+		return runs
+	}
+	r.runs(runsCountCap, newest(time.Hour)...)
+	r.pass(0)
+	// A failure is seen by the next pass, on a page smaller than the full one.
+	failed := r.run(201, "failure", r.now.Add(5*time.Minute))
+	r.runs(runsCountCap, append([]map[string]any{failed}, newest(time.Hour)...)...)
+	if n := r.pass(7 * time.Minute); n["actions_list"] != 1 || r.args["actions_list"]["perPage"] != newestRuns || r.kinds()[kindCIFailed] != 1 {
+		t.Fatalf("busy: %v, %v runs, signals %v", n, r.args["actions_list"]["perPage"], r.kinds())
+	}
+	// A long run failed behind the newest ones, which go on moving the cursor.
+	late := r.run(100, "failure", r.now.Add(5*time.Minute))
+	for range 7 {
+		r.runs(runsCountCap, append(newest(-6*time.Minute), failed)...)
+		r.pass(7 * time.Minute)
+	}
+	if r.kinds()[kindCIFailed] != 1 {
+		t.Fatalf("the late run was on no page yet: %v", r.kinds())
+	}
+	r.runs(runsCountCap, append(newest(-6*time.Minute), failed, late)...)
+	if r.pass(7 * time.Minute); r.args["actions_list"]["perPage"] != allRuns || r.kinds()[kindCIFailed] != 2 {
+		t.Fatalf("the full page: %v runs, signals %v", r.args["actions_list"]["perPage"], r.kinds())
+	}
+}
+
+// movingPulls answers the pull request list as GitHub does while another one
+// is updated between the count and the read.
+type movingPulls struct {
+	*fakeExternal
+	between func()
+}
+
+func (m *movingPulls) ReadTool(ctx context.Context, accountID, tool string, args map[string]any) (connections.ReadResult, error) {
+	result, err := m.fakeExternal.ReadTool(ctx, accountID, tool, args)
+	if tool != "list_pull_requests" || err != nil {
+		return result, err
+	}
+	var all []json.RawMessage
+	if err := json.Unmarshal(m.responses["list_pull_requests acme/perpetuo"].Body, &all); err != nil {
+		return result, err
+	}
+	page, _ := json.Marshal(all[:min(len(all), args["perPage"].(int))])
+	if m.between != nil {
+		m.between()
+		m.between = nil
+	}
+	return connections.ReadResult{Body: mcpText(string(page))}, nil
+}
+
+func TestPullRequestPushedOffThePageIsNotLost(t *testing.T) {
+	r := newTrafficRig(t, "perpetuo")
+	moving := &movingPulls{fakeExternal: r.fakeExternal}
+	r.collector.external = moving
+	r.pass(0)
+	pull := func(number int, at time.Time) string {
+		return fmt.Sprintf(`{"number":%d,"title":"Add","body":"why","updated_at":%q,"user":{"login":"mate"}}`, number, at.Format(time.RFC3339))
+	}
+	set := func(pulls ...string) {
+		r.responses["list_pull_requests acme/perpetuo"] = fakeResponse{Status: 200, Body: []byte("[" + strings.Join(pulls, ",") + "]")}
+	}
+	seen := func(number int) bool {
+		for _, signal := range r.store.Signals(Filter{Source: SourceExternal}) {
+			if signal.Kind == kindPRActivity && signal.Refs["number"] == fmt.Sprint(number) {
+				return true
+			}
+		}
+		return false
+	}
+	four := pull(4, r.now.Add(5*time.Minute))
+	// One update in between fits in the room left.
+	set(four)
+	moving.between = func() { set(pull(5, r.now), four) }
+	if r.pass(7 * time.Minute); !seen(4) || !seen(5) {
+		t.Fatalf("one in between: #4 %v, #5 %v", seen(4), seen(5))
+	}
+	// More than that push #6 off the page: the next pass still finds it.
+	six := pull(6, r.now.Add(5*time.Minute))
+	set(six)
+	moving.between = func() {
+		pulls := []string{}
+		for number := 10; number < 10+extraPulls+1; number++ {
+			pulls = append(pulls, pull(number, r.now))
+		}
+		set(append(pulls, six)...)
+	}
+	if r.pass(7 * time.Minute); seen(6) {
+		t.Fatal("#6 was on the page")
+	}
+	if r.pass(7 * time.Minute); !seen(6) {
+		t.Fatal("#6 is lost")
+	}
+}
+
+func TestAnotherAccountAsksForRefusedAlertsAtOnce(t *testing.T) {
+	r := newTrafficRig(t, "perpetuo")
+	const scanning = "list_code_scanning_alerts"
+	r.refusals = map[string]string{scanning + " acme/perpetuo": "failed to list alerts: GET https://api.github.com/x: 404 no analysis found"}
+	r.pass(0)
+	if n := r.pass(7 * time.Minute); n[scanning] != 0 {
+		t.Fatalf("resting: %v", n)
+	}
+	r.accounts = map[string][]connections.ReadAccount{"github": {{ID: "github-2", Name: "other", Integration: "github", Enabled: true, Reads: allReads(githubReads...)}}}
+	if n := r.pass(7 * time.Minute); n[scanning] != 1 {
+		t.Fatalf("through another account: %v", n)
+	}
+}
+
+func TestUnreadableRunsAreReadAgain(t *testing.T) {
+	r := newTrafficRig(t, "perpetuo")
+	r.pass(0)
+	r.responses["actions_list acme/perpetuo"] = fakeResponse{Status: 200, Body: []byte(`{"total_count":2,"workflow_runs":"soon"}`)}
+	r.pass(7 * time.Minute)
+	r.runs(2, r.run(2, "failure", r.now.Add(-time.Minute)))
+	if r.pass(7 * time.Minute); r.kinds()[kindCIFailed] != 1 {
+		t.Fatalf("signals %v", r.kinds())
 	}
 }
