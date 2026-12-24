@@ -153,3 +153,12 @@ func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
 	}
 	return body, err
 }
+
+func pause(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}

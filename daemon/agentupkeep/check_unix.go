@@ -267,15 +267,6 @@ func codexTurn(ctx context.Context, socket string, model *standInModel) error {
 	}
 }
 
-func pause(ctx context.Context, d time.Duration) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(d):
-		return nil
-	}
-}
-
 // screenProgram is a program in a terminal of its own, read as a Session's is.
 type screenProgram struct {
 	cmd  *exec.Cmd
