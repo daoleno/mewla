@@ -31,6 +31,9 @@ type standInModel struct {
 	URL    string
 	server *http.Server
 
+	// command is what a turn runs.
+	command string
+
 	mu       sync.Mutex
 	requests int
 	turns    int
@@ -43,7 +46,7 @@ func newStandInModel() (*standInModel, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &standInModel{URL: "http://" + listener.Addr().String()}
+	m := &standInModel{URL: "http://" + listener.Addr().String(), command: checkCommand}
 	m.server = &http.Server{Handler: http.HandlerFunc(m.serve), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = m.server.Serve(listener) }()
 	return m, nil
@@ -82,7 +85,7 @@ func (m *standInModel) answer(last string, result bool, tools []string) (id int,
 	}
 	for _, name := range tools {
 		if argument := standInTools[name]; argument != "" {
-			arguments = map[string]string{argument: checkCommand}
+			arguments = map[string]string{argument: m.command}
 			if name != "exec_command" {
 				arguments["description"] = "check"
 			}

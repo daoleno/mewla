@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"runtime"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/agentupkeep"
 	"github.com/daoleno/mewla/daemon/applog"
@@ -35,7 +36,7 @@ func agentUpkeepOff(stateDir string, beside bool) string {
 	return ""
 }
 
-func newAgentKeeper(stateDir string, beside bool, w *watcher.Watcher) *agentupkeep.Keeper {
+func newAgentKeeper(stateDir string, beside bool, w *watcher.Watcher, brainService *brain.Service) *agentupkeep.Keeper {
 	off := agentUpkeepOff(stateDir, beside)
 	if off != "" {
 		logger.Info("the agents on this computer are not kept up to date", "reason", off)
@@ -47,6 +48,13 @@ func newAgentKeeper(stateDir string, beside bool, w *watcher.Watcher) *agentupke
 		AtWork: func(agent string) bool {
 			return agentAtWork(agent, w.Workers(), w.SessionIdleAtPrompt)
 		},
+		Brain: func() (agentupkeep.Brain, bool) { return brainSession(brainService, w, time.Now()) },
+		MoveBrain: func(session, why string) {
+			// At work since it was asked: later, then.
+			if brain, ok := brainSession(brainService, w, time.Now()); ok && brain.Session == session && !brain.RestingSince.IsZero() {
+				brainService.RestartHost(session, why)
+			}
+		},
 	})
 	catalog := modelprofiles.InstalledCodexCatalog()
 	keeper.SetModels(func() []string {
@@ -57,6 +65,33 @@ func newAgentKeeper(stateDir string, beside bool, w *watcher.Watcher) *agentupke
 		return models.IDs
 	})
 	return keeper
+}
+
+type brainHost interface {
+	CurrentHostSessionID() string
+	HostResumable(session, provider string) bool
+}
+
+type sessionLooker interface {
+	GetWorker(id string) *classifier.Worker
+	SessionRestingSince(id string, now time.Time) (time.Time, bool)
+}
+
+// brainSession is Brain's own Session on this computer, for its updates.
+func brainSession(host brainHost, sessions sessionLooker, now time.Time) (agentupkeep.Brain, bool) {
+	worker := sessions.GetWorker(host.CurrentHostSessionID())
+	if worker == nil || worker.Computer != "" {
+		return agentupkeep.Brain{}, false
+	}
+	provider := work.InferWorkerProvider(worker.Command)
+	brain := agentupkeep.Brain{
+		Session: worker.ID, Agent: provider, Command: worker.Command, StartedAt: worker.StartedAt,
+		Resumable: host.HostResumable(worker.ID, provider),
+	}
+	if since, resting := sessions.SessionRestingSince(worker.ID, now); resting {
+		brain.RestingSince = since
+	}
+	return brain, true
 }
 
 // agentAtWork reports whether a Session of agent on this computer has a turn
@@ -76,19 +111,20 @@ func agentAtWork(agent string, workers []*classifier.Worker, idle func(id string
 	return false
 }
 
-type codexKeeper interface {
-	Launching()
+type agentLaunches interface {
+	Launching(agent string)
 	Wanted(model string)
 }
 
-// launchingCodex is called before a Session starts command: a Codex one waits
-// for the end of an install that replaces Codex (there is none to start
-// meanwhile), and the keeper hears its model.
-func launchingCodex(keeper codexKeeper, command string) {
-	if work.InferWorkerProvider(command) != work.WorkerProviderCodex {
+// launchingAgent is called before a Session starts command: it waits for the
+// end of an install that replaces its agent (there is none to start
+// meanwhile), and the keeper hears the model of a Codex one.
+func launchingAgent(keeper agentLaunches, command string) {
+	provider := work.InferWorkerProvider(command)
+	keeper.Launching(provider)
+	if provider != work.WorkerProviderCodex {
 		return
 	}
-	keeper.Launching()
 	if model := work.LaunchModelFlag(command); model != "" {
 		go keeper.Wanted(model)
 	}

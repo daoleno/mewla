@@ -9,8 +9,10 @@ import (
 	"github.com/daoleno/mewla/daemon/workerproc"
 )
 
-// processes are this user's whose arguments match.
-func processes(match func(args []string) bool) []process {
+// processes are this user's whose arguments match; tests replace it.
+var processes = running
+
+func running(match func(args []string) bool) []process {
 	records, err := workerproc.Processes(false)
 	if err != nil {
 		logger.Info("cannot list processes", applog.Err(err))

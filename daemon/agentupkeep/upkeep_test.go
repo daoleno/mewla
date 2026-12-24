@@ -324,3 +324,52 @@ func TestNewer(t *testing.T) {
 		}
 	}
 }
+
+// A Codex that is only slow is not installed over under a turn, also when the
+// person asks; one that does not start is, for nothing can be lost.
+func TestTryAgainUnderATurnWaitsForASlowCodexAndNotForADeadOne(t *testing.T) {
+	for name, test := range map[string]struct {
+		err    error
+		atWork bool
+		want   bool
+	}{
+		"slow under a turn": {errCheckLate, true, false},
+		"slow":              {errCheckLate, false, true},
+		"dead under a turn": {errors.New("it does not say its version: exit status 1"), true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := &computer{t: t, installed: "0.180.0", latest: "0.180.0", atWork: test.atWork}
+			state := t.TempDir()
+			k := c.keeper(state)
+			answers := k.version
+			trouble := test.err
+			ask := func(ctx context.Context, program string, env []string) (string, error) {
+				if trouble != nil && len(c.installs) == 0 {
+					return "", trouble
+				}
+				return answers(ctx, program, env)
+			}
+			k.version = ask
+			k.Retry()
+			k.Pass(context.Background())
+			if got := len(c.installs) > 0; got != test.want {
+				t.Fatalf("installed %v, the page shows %+v", c.installs, k.status())
+			}
+			if test.want {
+				return
+			}
+			if got := k.status(); !got.Waiting || k.due() {
+				t.Fatalf("does not wait: %+v", got)
+			}
+			// The wish outlives the daemon, and is granted when the turn ends.
+			c.atWork = false
+			k = c.keeper(state)
+			k.version = ask
+			if !k.due() {
+				t.Fatal("not due once the turn has ended")
+			}
+			k.Pass(context.Background())
+			same(t, "installed", c.installs, []string{"0.180.0"})
+		})
+	}
+}

@@ -28,16 +28,16 @@ const (
 	grokPackage     = "@xai-official/grok"
 	opencodePackage = "@opencode/cli"
 	piPackage       = "@earendil-works/pi-coding-agent"
+)
 
+// Where the releases are: Grok's second address where the first cannot be
+// reached, as its installer has them. Tests replace them.
+var (
 	opencodeInstallerURL = "https://opencode.ai/v2/install"
 	opencodeLatestURL    = "https://opencode.ai/update/api/latest/cli/npm"
 	piLatestURL          = "https://pi.dev/api/latest-version"
 	piReleaseURL         = "https://pi.dev/api/installer/releases/%s/%s"
-)
 
-// Grok's downloads, the second where the first cannot be reached, as its
-// installer has them; tests replace them.
-var (
 	grokInstallerURL = "https://x.ai/cli/install.sh"
 	grokChannelURLs  = []string{"https://x.ai/cli/%s", "https://storage.googleapis.com/grok-build-public-artifacts/cli/%s"}
 )
