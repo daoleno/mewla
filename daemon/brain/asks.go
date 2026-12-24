@@ -75,24 +75,32 @@ func (s *Store) readAsks() {
 }
 
 func scanAskReplies(rows *sql.Rows) ([]asks.Reply, error) {
-	defer rows.Close()
 	var out []asks.Reply
+	err := eachReply(rows, func(row int64, item TimelineItem) {
+		out = append(out, asks.Reply{Row: row, MessageID: item.ID, ThreadID: item.ThreadID, At: item.CreatedAt.UTC(), Blocks: asks.Blocks(item.Body)})
+	})
+	return out, err
+}
+
+// eachReply reads Brain's own replies among timeline rows (seq, body).
+func eachReply(rows *sql.Rows, read func(row int64, item TimelineItem)) error {
+	defer rows.Close()
 	for rows.Next() {
 		var row int64
 		var body string
 		if err := rows.Scan(&row, &body); err != nil {
-			return nil, err
+			return err
 		}
 		var item TimelineItem
 		if err := json.Unmarshal([]byte(body), &item); err != nil {
-			return nil, fmt.Errorf("decode timeline item: %w", err)
+			return fmt.Errorf("decode timeline item: %w", err)
 		}
 		if item.Kind != timelineKindAssistantMessage || item.Role != "assistant" {
 			continue
 		}
-		out = append(out, asks.Reply{Row: row, MessageID: item.ID, ThreadID: item.ThreadID, At: item.CreatedAt.UTC(), Blocks: asks.Blocks(item.Body)})
+		read(row, item)
 	}
-	return out, rows.Err()
+	return rows.Err()
 }
 
 // settleWorkQuestion ends a Work's own question (work update -question) that

@@ -532,7 +532,11 @@ func New(authManager *auth.Manager, w *watcher.Watcher, pusher *push.Client, sc 
 
 type clientMessage struct {
 	// SessionIDs on brain_session_works: the Sessions whose Work to name.
-	SessionIDs        []string             `json:"session_ids"`
+	SessionIDs []string `json:"session_ids"`
+	// WorkIDs and MessageID on brain_told_seen: the Works whose news the person
+	// saw, and the reply they saw it in; without one, all news of them.
+	WorkIDs           []string             `json:"work_ids"`
+	MessageID         string               `json:"message_id"`
 	ConnectionRequest *connections.Request `json:"connection_request"`
 	DSHAnswer         json.RawMessage      `json:"dsh_answer"`
 	DSHAfterRev       *int64               `json:"dsh_after_rev"`
@@ -1591,6 +1595,8 @@ func (s *Server) handleClientMessage(conn *websocket.Conn, msg []byte) {
 		s.handleBrainGC(conn, raw)
 	case "brain_work_read":
 		s.handleBrainWorkRead(conn, raw)
+	case "brain_told_seen":
+		s.handleBrainToldSeen(conn, raw)
 	case "brain_work_detail":
 		s.handleBrainWorkDetail(conn, raw)
 	case "brain_session_works":
@@ -4033,6 +4039,24 @@ func (s *Server) handleBrainWorkRead(conn *websocket.Conn, raw clientMessage) {
 	})
 	// Read is one state for the person: every other app drops its unread
 	// mark now, not at Brain's next unrelated change.
+	if changed {
+		s.broadcastBrainSnapshot()
+	}
+}
+
+// handleBrainToldSeen records that the person saw what Brain told them of
+// Works, on whichever app; every other app takes them out of New.
+func (s *Server) handleBrainToldSeen(conn *websocket.Conn, raw clientMessage) {
+	if s.brain == nil {
+		s.sendErrorWithRequestID(conn, raw.RequestID, "brain_unavailable", "Brain is not configured")
+		return
+	}
+	changed, err := s.brain.SeenTold(raw.WorkIDs, strings.TrimSpace(raw.MessageID))
+	if err != nil {
+		s.sendErrorWithRequestID(conn, raw.RequestID, "brain_told_seen_failed", err.Error())
+		return
+	}
+	s.sendJSON(conn, map[string]any{"type": "brain_told_seen", "request_id": raw.RequestID})
 	if changed {
 		s.broadcastBrainSnapshot()
 	}
