@@ -15,6 +15,13 @@ fetch_artifact() {
   done
   [[ -n "$id" ]] || fail "no $name after 40 min"
   mkdir -p "$dir"
-  timeout 600 gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$dir/artifact.zip" || fail "downloading artifact $id failed"
+  # GitHub can list an artifact and still answer 404 to its download for a moment (0.5.15: two walks red before they began).
+  local got=""
+  for _ in $(seq 1 12); do
+    if timeout 600 gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$dir/artifact.zip"; then got=1; break; fi
+    log "artifact $id did not download; trying again"
+    sleep "${ARTIFACT_RETRY_SECONDS:-10}"
+  done
+  [[ -n "$got" ]] || fail "downloading artifact $id failed"
   (cd "$dir" && unzip -q artifact.zip && rm artifact.zip) || fail "artifact $id is not a zip"
 }
