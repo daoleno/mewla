@@ -68,6 +68,7 @@ type controlWatcher interface {
 	KillCompletedSession(sessionID, turnID string) error
 	CapturePaneContent(sessionID string) (string, error)
 	ProbeProviderEvidence(sessionID string) (watcher.ProviderActivityObservation, bool, error)
+	ProbeProviderTranscript(sessionID string) (watcher.ProviderActivityObservation, bool)
 	ResolveOwnedGeneration(sessionID string) (watcher.OwnedGeneration, error)
 	ResolveBrainHostGeneration(sessionID string) (watcher.OwnedGeneration, error)
 	ResolveDelegatedControl(sessionID string) (watcher.OwnedGeneration, error)
@@ -77,6 +78,9 @@ type controlApp struct {
 	// cardsEveryTurn says whether a Worker's launch tells its agent of UI
 	// cards on every turn (everyTurnTellerFor); nil: none does.
 	cardsEveryTurn func(executorID, command string) bool
+	// executorOffers fills in the models and reasoning levels each executor's
+	// installed agent takes; nil leaves them out.
+	executorOffers func([]control.Executor)
 	// settleModels makes a model pick held during a Worker's turn before
 	// Brain's next message to it is sent.
 	settleModels    func(workerID string)
@@ -368,7 +372,11 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 	case "service_unregister":
 		return a.handleServiceUnregister(req)
 	case "brain_executors":
-		return a.handleBrainExecutors()
+		resp := a.handleBrainExecutors()
+		if a.executorOffers != nil {
+			a.executorOffers(resp.Executors)
+		}
+		return resp
 	case "brain_host":
 		if a == nil || a.brainService == nil {
 			return control.ErrorResponse("brain_unavailable", "Brain is not running.")
@@ -2315,6 +2323,7 @@ func controlWorker(worker *classifier.Worker) control.Worker {
 		NeedsAttention:      worker.NeedsAttention,
 		LastProgressAt:      worker.LastProgressAt,
 		ExpectedNextCheckAt: worker.ExpectedNextCheckAt,
+		AsleepUntil:         worker.AsleepUntil,
 		LeaseSeconds:        worker.LeaseSeconds,
 		Cwd:                 worker.Cwd,
 		Command:             work.ShownCommand(worker.Command),
@@ -2362,6 +2371,9 @@ func spawnPrompt(req control.Request) (string, error) {
 		}
 	}
 	protocol := lifecycleProtocol(req.Profile)
+	if strings.TrimSpace(req.ReasoningEffort) == codexPersistentEffort {
+		protocol += "\n" + persistentProtocol
+	}
 	if prompt == "" {
 		return protocol, nil
 	}
@@ -2409,6 +2421,11 @@ func canonicalCloseAdmission(turn watcher.TurnSnapshot, hasTurn bool) bool {
 		return true
 	}
 }
+
+// persistentProtocol is what a Worker in Codex's Persistent mode is told
+// beside the lifecycle: nobody starts its next step, so where it stops is the
+// brief's to say and its own to keep.
+const persistentProtocol = `Persistent mode: you go on by yourself, sleeping between looks, until the brief's end condition is met or one of its limits is reached; without either in the brief, ask Brain for them first. Do nothing beyond the brief without a word to Brain. Report progress when something really changed, not at every look; sleep as long as you need, a quiet Worker is healthy. When the end condition is met, report done and end the turn: Mewla takes you out of Persistent mode then.`
 
 func lifecycleProtocol(profile string) string {
 	return strings.TrimSpace(fmt.Sprintf(brain.WorkerProtocolHeading+`

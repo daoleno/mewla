@@ -86,6 +86,8 @@ export interface Worker {
   updated_at?: number;
   /** While `running` by the terminal: when this run began (WIRE §9); absent on a delegated Worker. */
   running_since?: number;
+  /** Until when its agent sleeps within its running turn, by its own choice (Codex's Persistent mode). */
+  asleep_until?: number;
   /** While `running`: the tool call the agent started last ("Bash curl -sI https://example.org"), from its hook. */
   activity?: string;
   /** That call's tool ("Bash") and what it works on ("curl -sI https://example.org"), to word it as its tool row. */
@@ -190,6 +192,7 @@ export type RawWorker = {
   started_at?: string | number | Date;
   updated_at?: string | number | Date;
   running_since?: string | number | Date;
+  asleep_until?: string | number | Date;
   activity?: string;
   activity_tool?: string;
   activity_summary?: string;
@@ -502,6 +505,7 @@ function agentsEqual(left: Worker, right: Worker): boolean {
       left.started_at === right.started_at &&
       left.updated_at === right.updated_at &&
       left.running_since === right.running_since &&
+      left.asleep_until === right.asleep_until &&
       left.activity === right.activity &&
       left.activity_tool === right.activity_tool &&
       left.activity_summary === right.activity_summary &&
@@ -580,6 +584,7 @@ export function normalizeWorker(
     started_at: normalizeTimestamp(agent.started_at),
     updated_at: normalizeTimestamp(agent.updated_at),
     running_since: agent.status === 'running' ? normalizeTimestamp(agent.running_since) : undefined,
+    asleep_until: agent.status === 'running' && agent.asleep_until ? normalizeTimestamp(agent.asleep_until) : undefined,
     activity: agent.status === 'running' && typeof agent.activity === 'string' && agent.activity.trim() ? agent.activity.trim() : undefined,
     activity_tool: agent.status === 'running' && typeof agent.activity_tool === 'string' && agent.activity_tool.trim() ? agent.activity_tool.trim() : undefined,
     activity_summary: agent.status === 'running' && typeof agent.activity_summary === 'string' && agent.activity_summary.trim() ? agent.activity_summary.trim() : undefined,

@@ -21,6 +21,7 @@ import { followAppDaily } from "./more/settings/usage";
 import { followComicsSwitch } from "./chat/comic/state";
 import { followCardsSwitch } from "./chat/genui/state";
 import { thisMacChosen } from "./mac/local";
+import { reopenKeptPlace } from "./shell/place";
 // Registers the monospaced face theme.json's `font-mono` names, before the first frame.
 import "./kit/monoFont";
 
@@ -28,6 +29,7 @@ async function start(): Promise<void> {
   // Where chats were read to before this start (a reload while reading), before any chat opens.
   await loadReadingPlaces();
   await loadSession();
+  await reopenKeptPlace();
   void loadCrashReports();
   // A browser opened with `mewla pair`'s link (`<origin>/#pair=<link>`): pair with it, once.
   if (platform.os === "web" && host.available()) {

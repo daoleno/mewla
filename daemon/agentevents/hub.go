@@ -18,6 +18,11 @@ type Turn struct {
 	SettledAt  time.Time
 	ProgressAt time.Time
 	Error      *TurnError
+	// Sleep is set while the running turn sleeps.
+	Sleep *Sleep
+	// Midway marks a turn already running when its agent was first reached
+	// (a daemon restart): its start and its prompt were not seen.
+	Midway bool
 }
 
 // Admission is the last user message the agent accepted.
@@ -132,7 +137,7 @@ func (h *Hub) Publish(e Event) {
 	if resolved != nil && onResolved != nil {
 		onResolved(e.WorkerID, *resolved, e)
 	}
-	if e.Kind == KindCommandsStopped && onStopped != nil {
+	if (e.Kind == KindCommandsStopped || e.Kind == KindMewlaFailed) && onStopped != nil {
 		onStopped(e)
 	}
 	for _, ch := range subs {
@@ -143,9 +148,10 @@ func (h *Hub) Publish(e Event) {
 	}
 }
 
-// OnCommandsStopped calls notify, outside the Hub's lock, with each
-// KindCommandsStopped event.
-func (h *Hub) OnCommandsStopped(notify func(e Event)) {
+// OnMewlaLine calls notify, outside the Hub's lock, with each event Mewla
+// itself reports for the Session's thread (KindCommandsStopped,
+// KindMewlaFailed).
+func (h *Hub) OnMewlaLine(notify func(e Event)) {
 	h.mu.Lock()
 	h.onStopped = notify
 	h.mu.Unlock()
@@ -187,7 +193,7 @@ func approvalIDs(approvals []Approval) string {
 }
 
 func (w *workerState) apply(e Event) {
-	if e.Kind == KindCommandsStopped {
+	if e.Kind == KindCommandsStopped || e.Kind == KindMewlaFailed {
 		// Mewla's own report, not the agent moving: it settles nothing.
 		return
 	}
@@ -232,10 +238,14 @@ func (w *workerState) apply(e Event) {
 		}
 	case KindTurnStarted:
 		w.Activity, w.ActivityTool, w.ActivitySummary = "", "", ""
-		w.Current = &Turn{ID: e.TurnID, Status: TurnRunning, StartedAt: e.At, ProgressAt: e.At}
+		w.Current = &Turn{ID: e.TurnID, Status: TurnRunning, StartedAt: e.At, ProgressAt: e.At, Midway: e.Midway}
 	case KindProgress:
 		if w.Current != nil && !w.Current.Status.Terminal() && e.At.After(w.Current.ProgressAt) {
 			w.Current.ProgressAt = e.At
+		}
+	case KindSleep:
+		if w.Current != nil && w.Current.ID == e.TurnID && !w.Current.Status.Terminal() {
+			w.Current.Sleep = e.Sleep
 		}
 	case KindTurnFinished:
 		w.Activity, w.ActivityTool, w.ActivitySummary = "", "", ""

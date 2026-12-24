@@ -8,7 +8,7 @@ import (
 )
 
 // The installed Codex's own catalog says gpt-6.3-astra has a 111111-token
-// window here; the pinned list says 272000 and models_cache.json 99999.
+// window here; models_cache.json says 99999.
 const officialContextCatalog = `{"models":[
  {"slug":"gpt-6.3-astra","display_name":"GPT-6.3-Astra","visibility":"list","default_reasoning_level":"low","context_window":111111,
   "supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]}]}`
@@ -87,13 +87,13 @@ func TestRoutedCodexContextFollowsTheInstalledCodexCatalog(t *testing.T) {
 	}
 }
 
-func TestRoutedCodexContextWithoutTheInstalledCatalogStaysOnCacheThenPinned(t *testing.T) {
+func TestRoutedCodexContextWithoutTheInstalledCatalogStaysOnTheCache(t *testing.T) {
 	windows, _ := routedCatalogWindows(t, "", "gpt-6.3-astra", "openai/gpt-6.3-astra", "vendor/private-alpha")
 	if windows["gpt-6.3-astra"] != 99999 {
 		t.Fatalf("with no installed catalog the cache answers: window=%d", windows["gpt-6.3-astra"])
 	}
-	if windows["openai/gpt-6.3-astra"] != 272000 {
-		t.Fatalf("the pinned alias answers last: window=%d", windows["openai/gpt-6.3-astra"])
+	if windows["openai/gpt-6.3-astra"] != 0 {
+		t.Fatalf("a window was made up for the alias: %d", windows["openai/gpt-6.3-astra"])
 	}
 	if windows["vendor/private-alpha"] != 0 {
 		t.Fatalf("an unknown model carries window %d", windows["vendor/private-alpha"])

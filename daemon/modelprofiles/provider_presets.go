@@ -9,6 +9,11 @@ import (
 	"time"
 )
 
+// AgentDefaultModel stands where a binding needs a model and none was chosen:
+// the agent starts on its own default and each request names its model. It is
+// never sent to an agent or a provider, and never shown.
+const AgentDefaultModel = "agent-default"
+
 // Curated Provider presets. Auth mode / credential env / protocol / client
 // contract are compiled internally and never appear on the public preset DTO.
 
@@ -19,8 +24,6 @@ type presetSpec struct {
 	Protocol       string
 	AuthMode       string
 	CredentialEnv  string
-	ClientModel    map[string]string // executor -> default client contract id
-	BuiltinModels  map[string]string // executor -> bundled catalog model id
 	// Variants says, per executor, where the preset differs from the shape
 	// above (one provider serving two protocols at two paths).
 	Variants map[string]presetVariant
@@ -56,8 +59,6 @@ var curatedPresets = []presetSpec{
 		Protocol:       ProtocolOpenAIResponses,
 		AuthMode:       AuthModeBearerEnv,
 		CredentialEnv:  "OPENAI_API_KEY",
-		ClientModel:    map[string]string{ExecutorCodex: "gpt-6.3-astra"},
-		BuiltinModels:  map[string]string{ExecutorCodex: "gpt-6.3-astra"},
 	},
 	{
 		Public: ProviderPreset{
@@ -69,8 +70,6 @@ var curatedPresets = []presetSpec{
 		Protocol:       ProtocolOpenAIResponses,
 		AuthMode:       AuthModeBearerEnv,
 		CredentialEnv:  "OPENROUTER_API_KEY",
-		ClientModel:    map[string]string{ExecutorCodex: "openai/gpt-6.3-astra", ExecutorClaude: "claude-sonnet-5-6"},
-		BuiltinModels:  map[string]string{ExecutorCodex: "openai/gpt-6.3-astra"},
 		// Claude Code goes to OpenRouter's Anthropic API, one level up
 		// (Magpie: internal/provider/presets.go:602-603).
 		Variants: map[string]presetVariant{
@@ -87,8 +86,6 @@ var curatedPresets = []presetSpec{
 		Protocol:       ProtocolAnthropicMessages,
 		AuthMode:       AuthModeXAPIKeyEnv,
 		CredentialEnv:  "ANTHROPIC_API_KEY",
-		ClientModel:    map[string]string{ExecutorClaude: "claude-sonnet-5-6"},
-		BuiltinModels:  map[string]string{ExecutorClaude: "claude-sonnet-5-6"},
 	},
 	{
 		Public: ProviderPreset{
@@ -100,14 +97,6 @@ var curatedPresets = []presetSpec{
 		Protocol:       ProtocolOpenAIResponses,
 		AuthMode:       AuthModeBearerEnv,
 		CredentialEnv:  "DEEPSEEK_API_KEY",
-		ClientModel: map[string]string{
-			ExecutorCodex:  "gpt-5",
-			ExecutorClaude: "claude-sonnet-4-6",
-		},
-		BuiltinModels: map[string]string{
-			ExecutorCodex:  "deepseek-v4-flash",
-			ExecutorClaude: "deepseek-v4-flash",
-		},
 		// Claude Code speaks Anthropic Messages, which DeepSeek serves under
 		// /anthropic; Codex uses the Responses shape above.
 		Variants: map[string]presetVariant{
@@ -134,11 +123,6 @@ var curatedPresets = []presetSpec{
 		Protocol:       "",
 		AuthMode:       AuthModeBearerEnv,
 		CredentialEnv:  "MEWLA_PROVIDER_API_KEY",
-		ClientModel: map[string]string{
-			ExecutorCodex:  "gpt-5",
-			ExecutorClaude: "claude-sonnet-4-6",
-		},
-		BuiltinModels: map[string]string{},
 	},
 }
 
@@ -155,8 +139,6 @@ func anthropicVendor(id, label, providerID, catalogKey, baseURL, modelsURL, env 
 		Protocol:       ProtocolAnthropicMessages,
 		AuthMode:       AuthModeXAPIKeyEnv,
 		CredentialEnv:  env,
-		ClientModel:    map[string]string{ExecutorCodex: "gpt-5", ExecutorClaude: "claude-sonnet-4-6"},
-		BuiltinModels:  map[string]string{},
 		CatalogKey:     catalogKey,
 		ModelsURL:      modelsURL,
 	}
@@ -171,8 +153,6 @@ func localServer(id, label, baseURL string) presetSpec {
 		ProviderID:     id,
 		DefaultBaseURL: baseURL,
 		AuthMode:       AuthModeNone,
-		ClientModel:    map[string]string{ExecutorCodex: "gpt-5", ExecutorClaude: "claude-sonnet-4-6"},
-		BuiltinModels:  map[string]string{},
 		Local:          true,
 	}
 }
@@ -383,15 +363,11 @@ func compileProviderConnectionForClient(in ProviderConnectionInput, executor str
 		}
 	}
 
-	clientModel := spec.ClientModel[executor]
-	if clientModel == "" {
-		return Profile{}, fmt.Errorf("%w: preset missing client contract for %s", ErrInvalid, executor)
-	}
 	// Unified identity for managed Codex: the selected model slug IS the Codex
 	// session model (client_model) and the routed upstream model — no hidden
-	// compatibility model. The daemon-owned model catalog supplies suggestions
-	// and metadata but never fabricates a route target. An omitted model stays a
-	// compile-only placeholder until the Agent selects one explicitly.
+	// compatibility model. No model chosen is the agent's or the provider's own
+	// default: AgentDefaultModel marks it, until the agent selects one.
+	clientModel := AgentDefaultModel
 	modelID := in.ModelID
 	modelPlaceholder := false
 	if executor == ExecutorCodex {

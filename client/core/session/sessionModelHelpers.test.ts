@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  reasoningEffortLabel,
   effectRowsForRuntime,
   resolveComposerModelControl,
   runtimeChoiceForRow,
@@ -215,5 +216,9 @@ describe("an agent's own models", () => {
     const rows = threadRuntimeRows({ snapshot: claudeSnapshot, selection: claudeProvider });
     expect(rows[0]?.current).toBe(true);
     expect(rows[0]?.effects).toEqual([]);
+  });
+
+  test("a level the app never heard of is offered and named as the agent names it", () => {
+    expect(reasoningEffortLabel("persistent")).toBe("Persistent");
   });
 });

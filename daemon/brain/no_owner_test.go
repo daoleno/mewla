@@ -569,7 +569,7 @@ func TestTheProgressJudgeReadsTheLastResultWholeAndItsResultFile(t *testing.T) {
 	if _, _, err := store.AppendWorkEvent(WorkEvent{WorkID: item.ID, Kind: "turn_lost", DedupeKey: "lost:1", SourceName: "worker", Summary: summary}); err != nil {
 		t.Fatal(err)
 	}
-	brief, _, _, _ := service.progressBrief(item)
+	brief, _, _, _ := service.progressBrief(item, nil)
 	if !strings.Contains(brief, "the chip read Second") {
 		t.Fatalf("the brief cuts the last result:\n%s", brief)
 	}
@@ -620,7 +620,7 @@ func TestBrainsCloseReasonAddsToTheWorkersResultAndItsFile(t *testing.T) {
 		t.Fatalf("the last result lost one part: %q", got)
 	}
 	closed, _ := store.Work(item.ID)
-	brief, _, _, _ := service.progressBrief(closed)
+	brief, _, _, _ := service.progressBrief(closed, nil)
 	for _, want := range []string{"What's New lines written", "until_done keeps its Worker 48 h", "Reviewed; no revision needed."} {
 		if !strings.Contains(brief, want) {
 			t.Fatalf("the brief lacks %q:\n%s", want, brief)
@@ -757,7 +757,7 @@ func TestAPartBriefAndItsResultFileReachTheJudgeByBareName(t *testing.T) {
 		t.Fatal(err)
 	}
 	closed, _ := store.Work(item.ID)
-	brief, _, _, _ := service.progressBrief(closed)
+	brief, _, _, _ := service.progressBrief(closed, nil)
 	for _, want := range []string{"six requirements across parts A, B and C", "part A: only R1 and R2", "migration proven on a fresh database"} {
 		if !strings.Contains(brief, want) {
 			t.Fatalf("the brief lacks %q:\n%s", want, brief)
@@ -789,7 +789,7 @@ func TestACompactionWorkIsJudgedOnItsOwnBudgetNotTheArchivedNote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	brief, _, _, _ := service.progressBrief(item)
+	brief, _, _, _ := service.progressBrief(item, nil)
 	if strings.Contains(brief, "history goes to the item's worklog folder") {
 		t.Fatalf("the archived note was read as a brief file:\n%s", brief)
 	}
@@ -800,7 +800,7 @@ func TestACompactionWorkIsJudgedOnItsOwnBudgetNotTheArchivedNote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if brief, _, _, _ := service.progressBrief(other); strings.Contains(brief, "A note compaction") {
+	if brief, _, _, _ := service.progressBrief(other, nil); strings.Contains(brief, "A note compaction") {
 		t.Fatalf("an ordinary Work got the compaction text:\n%s", brief)
 	}
 }

@@ -10,6 +10,7 @@ separate runners, not as processes side by side on one, to keep each file's timi
   ui-test-shard.py --shard 2/4      run shard 2 of 4: `nsh test <file>` for each of its files
   ui-test-shard.py --list 2/4       print shard 2's files and their expected seconds, run nothing
   ui-test-shard.py --plan 4         print every shard of 4
+  --phone, with any of them         without the tests of screens only Mewla for Mac has (MAC_ONLY)
 
 The files are the ones `nsh test` itself runs: `*.test.tsx` and `*.test.ts` under client/ui that
 import `nsh/test` (node_modules aside). Every file goes to exactly one shard: the longest first,
@@ -34,6 +35,9 @@ from pathlib import Path
 CLIENT_UI = Path(__file__).resolve().parents[1] / "ui"
 WEIGHTS = Path(__file__).resolve().with_name("ui-test-seconds.json")
 DEFAULT_SECONDS = 10
+# Every test here opens the app as Mewla for Mac. An early package (ota-early.yml) runs on Android phones only and must
+# be there in minutes, and these are a third of the suite's time; ci.yml runs them for the same commit.
+MAC_ONLY = ("mac/Mac.test.tsx", "permissions/regress/MacGuide.test.tsx")
 IMPORTS_NSH_TEST = re.compile(r"""from\s+["']nsh/test["']""")
 
 
@@ -105,9 +109,12 @@ def main():
     group.add_argument("--shard", type=parse_shard, help="run shard i of n (i/n)")
     group.add_argument("--list", type=parse_shard, help="print shard i of n's files")
     group.add_argument("--plan", type=int, help="print every shard of n")
+    parser.add_argument("--phone", action="store_true", help="without the tests of screens only Mewla for Mac has")
     args = parser.parse_args()
 
     files, weights = test_files(), load_weights()
+    if args.phone:
+        files = [name for name in files if name not in MAC_ONLY]
     if not files:
         sys.exit(f"error: no test files under {CLIENT_UI}")
     if args.plan:

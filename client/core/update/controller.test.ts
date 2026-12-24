@@ -81,7 +81,7 @@ class FakeInstaller implements AppInstaller {
   }
 }
 
-function setup(options: { platform?: string; info?: UpdateHostInfo | null; latest?: string; installer?: FakeInstaller | null; testflight?: string } = {}) {
+function setup(options: { platform?: string; info?: UpdateHostInfo | null; latest?: string; installer?: FakeInstaller | null; testflight?: string; code?: { version: string; build: number } } = {}) {
   let now = 1_000_000;
   const files: Record<string, Uint8Array | Error> = {};
   const publish = (manifestUrl: string, signatureUrl: string, text: string) => {
@@ -111,6 +111,7 @@ function setup(options: { platform?: string; info?: UpdateHostInfo | null; lates
       opened.push(url);
       return openable.has(url);
     },
+    code: async () => options.code ?? null,
     now: () => now,
     publicKey: keys.publicKey,
   });
@@ -152,7 +153,7 @@ describe("checks", () => {
     }
   });
 
-  test("the foreground checks at most every six hours; a tap after a three second cooldown", async () => {
+  test("the foreground checks at most once an hour; a tap after a three second cooldown", async () => {
     const s = setup({ latest: "0.3.0" });
     await s.controller.start();
     expect(s.fetched).toHaveLength(2);
@@ -168,6 +169,27 @@ describe("checks", () => {
     s.advance(1);
     await s.controller.press();
     expect(s.fetched).toHaveLength(6);
+  });
+
+  test("a release whose code already runs or waits here over the air is no update; a newer one is", async () => {
+    expect((await started(setup({ latest: "0.3.2", code: { version: "0.3.2", build: 30299 } }))).state).toEqual({ kind: "current" });
+    expect((await started(setup({ latest: "0.3.3", code: { version: "0.3.2", build: 30299 } }))).state).toMatchObject({ kind: "available", update: { version: "0.3.3" } });
+  });
+
+  test("a newer release takes the place of one on offer, which stays while it is looked for and when that fails", async () => {
+    const s = setup({ latest: "0.3.1" });
+    await s.controller.start();
+    const seen: string[] = [];
+    s.controller.subscribe((state) => seen.push(state.kind));
+    s.files[LATEST_MANIFEST_URL] = new Error("offline");
+    s.advance(AUTO_CHECK_INTERVAL_MS);
+    await s.controller.foreground();
+    expect(s.controller.state).toMatchObject({ kind: "available", update: { version: "0.3.1" } });
+    s.publish(LATEST_MANIFEST_URL, LATEST_SIGNATURE_URL, release("0.3.2"));
+    s.advance(AUTO_CHECK_INTERVAL_MS);
+    await s.controller.foreground();
+    expect(s.controller.state).toMatchObject({ kind: "available", update: { version: "0.3.2" } });
+    expect(new Set(seen)).toEqual(new Set(["available"]));
   });
 
   test("a failed check is retried by a tap", async () => {
@@ -466,7 +488,7 @@ describe("Play build", () => {
     expect(controller.state.kind).toBe("playDownloaded");
   });
 
-  test("with nothing waiting a return checks at most every six hours", async () => {
+  test("with nothing waiting a return checks at most once an hour", async () => {
     const play = new FakePlay();
     play.status = { status: "none" };
     const { controller, advance } = playSetup({ play });

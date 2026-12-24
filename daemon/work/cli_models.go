@@ -25,7 +25,7 @@ var ansiEscape = lazyre.New("\x1b\\[[0-9;?]*[A-Za-z]")
 // ReadCLIModels runs the `models` command of the agent a launch command runs
 // (Grok) and reads its list. A refusal is the agent's own words.
 func ReadCLIModels(ctx context.Context, provider, command, cwd string) ([]CLIModel, error) {
-	program := launchProgram(command)
+	program := LaunchProgram(command)
 	if program == "" {
 		return nil, fmt.Errorf("no program in the Session's command")
 	}

@@ -45,6 +45,7 @@ func TestAntigravityProviderIsExactAgyOnly(t *testing.T) {
 }
 
 func TestAntigravityWorkerLaunchIsUnattendedAndSelectsModelById(t *testing.T) {
+	fakeAgents(t)
 	cfg := NewExecutorConfig(map[string]Executor{"agy": {Name: "agy", Command: "agy", Kind: "antigravity"}})
 	got, err := cfg.ResolveWorkerCommand("agy", "", "gemini-4-neon-high", "", true)
 	if err != nil {
@@ -61,7 +62,7 @@ func TestAntigravityWorkerLaunchIsUnattendedAndSelectsModelById(t *testing.T) {
 	if err != nil || family != "agy --model gemini-4-neon --effort low --dangerously-skip-permissions" {
 		t.Fatalf("family + thinking level = %q, %v", family, err)
 	}
-	if _, err := cfg.ResolveWorkerCommand("agy", "", "", "max", true); err == nil || !strings.Contains(err.Error(), "accepted: low, medium, high, xhigh") {
+	if _, err := cfg.ResolveWorkerCommand("agy", "", "", "max", true); err == nil || !strings.Contains(err.Error(), "it has: none, low, high") {
 		t.Fatalf("a level agy does not offer must be refused, got %v", err)
 	}
 	for _, command := range []string{

@@ -229,15 +229,21 @@ become each client's flags:
 
 | Executor | `-model` becomes | `-reasoning` becomes |
 | --- | --- | --- |
-| `codex` | `--model` | `-c model_reasoning_effort=…`: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` |
-| `claude` | `--model` | `--effort`: `low`, `medium`, `high`, `xhigh`, `max` |
-| `pi` | `--model provider/id` | `--thinking`: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
-| `grok` | `--model` | Not supported |
-| `agy` | `--model` (an id from `agy models`) | `--effort`: `low`, `medium`, `high`, `xhigh` |
+| `codex` | `--model` | `-c model_reasoning_effort=…` |
+| `claude` | `--model` | `--effort` |
+| `pi` | `--model provider/id` | `--thinking` |
+| `grok` | `--model` | `--reasoning-effort` |
+| `agy` | `--model` (an id from `agy models`) | `--effort` |
 | `opencode` | Not supported; uses the model saved in OpenCode | Not supported |
 
 A launch value replaces the same flag in the configured command; an option the
 executor cannot take fails the launch rather than being dropped.
+
+Models and levels are the installed agent's own: `mewla brain executors` lists
+them as that version has them. A level the agent does not list is refused with
+the ones it has; when an agent does not say (Grok) or cannot be asked, its row
+gives the reason in `offers_error`, your word is passed on and the agent answers
+for itself.
 
 ## Watch and steer Workers
 

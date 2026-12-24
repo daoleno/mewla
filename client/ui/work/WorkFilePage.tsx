@@ -10,6 +10,7 @@ import { brainFiles, openChatLink } from "../chat/links";
 import { linkFilePaths } from "../../core/files/chatPaths";
 import { showAlert } from "../shell/alert";
 import { arrivedVersion } from "./workFileVersion";
+import { holdsApp } from "../shell/held";
 
 const AUTOSAVE_MS = 600;
 
@@ -28,6 +29,7 @@ export function WorkFilePage(props: { id: string; onClose: () => void; openCalen
   const gone = computed(() => !item() && !removing());
   const shown = computed<WorkItem | undefined>((last?: WorkItem) => item() ?? last);
   const editingBody = signal(false);
+  holdsApp(editingBody);
   const text = signal("");
   /** The version the text was loaded from. */
   const base = signal<WorkItem | null>(null);

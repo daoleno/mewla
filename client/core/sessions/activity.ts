@@ -4,6 +4,7 @@
  * prompt Brain pasted in), so it is never read here.
  */
 import { collapsedToolLabel } from "../timeline/toolCallSemantics";
+import { DateStyle, formatDate } from "../timeline/dates";
 import type { Worker, WorkerApproval, WorkerPrompt } from "./workers";
 
 /**
@@ -134,6 +135,15 @@ export function approvalTitle(approval: WorkerApproval): string {
   return approval.summary?.split(/\r?\n/)[0]?.trim() || approval.tool || "Waiting for confirmation";
 }
 
+/**
+ * An agent asleep within its turn until a time it named (Codex's Persistent mode, whose own footer says "∞ Sleeping"):
+ * it is at work, a message wakes it. Empty while it is awake.
+ */
+export function sleepingLine(worker: Pick<Worker, "status" | "asleep_until"> | undefined): string {
+  if (!worker?.asleep_until || worker.status !== "running") return "";
+  return `∞ Sleeping until ${formatDate(new Date(worker.asleep_until), DateStyle.time)}`;
+}
+
 /** A reported phase as the line says it while nothing else is reported. */
 const PHASE_WORDS: Record<string, string> = {
   starting: "Starting",
@@ -151,7 +161,7 @@ const PHASE_WORDS: Record<string, string> = {
  * report is the daemon reading the terminal, and a blocked, failed or idle Session's summary is the screen's
  * last line even after a report, so those fall to the word.
  */
-export function sessionActivity(worker: Pick<Worker, "status" | "summary" | "phase" | "event_kind" | "needs_attention" | "prompt" | "approvals" | "asking" | "activity" | "activity_tool" | "activity_summary" | "progress_refused" | "relaunch">): string {
+export function sessionActivity(worker: Pick<Worker, "status" | "summary" | "phase" | "event_kind" | "needs_attention" | "prompt" | "approvals" | "asking" | "activity" | "activity_tool" | "activity_summary" | "progress_refused" | "relaunch" | "asleep_until">): string {
   if (worker.asking) return worker.asking;
   const decision = (worker.approvals ?? []).find((approval) => !isQuestionApproval(approval));
   if (decision) return approvalTitle(decision);
@@ -161,6 +171,8 @@ export function sessionActivity(worker: Pick<Worker, "status" | "summary" | "pha
   if (worker.progress_refused) return `Report not recorded: ${worker.progress_refused.replace(/^progress report refused:\s*/i, "")}`;
   // Its agent's program ended and Mewla started it again, or would not: the computer's words, until the agent shows more.
   if (worker.relaunch) return worker.relaunch.line;
+  const sleeping = sleepingLine(worker);
+  if (sleeping) return sleeping;
   // The tool call it started last, from its hook (WIRE §9): data, not terminal text, so no footer gate. With its
   // parts it reads as its tool row does ("Run ping …"); a daemon from before them sends the line alone.
   if (worker.status === "running" && worker.activity_tool) return toolWords(worker.activity_tool, worker.activity_summary) || worker.activity || "";

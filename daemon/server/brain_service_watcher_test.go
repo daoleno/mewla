@@ -192,3 +192,7 @@ func (w *killTrackingWatcher) KillSession(sessionID string) error {
 	delete(w.sessions, sessionID)
 	return nil
 }
+
+func (w *brainServiceTestWatcher) ProbeProviderTranscript(string) (watcher.ProviderActivityObservation, bool) {
+	return watcher.ProviderActivityObservation{}, false
+}

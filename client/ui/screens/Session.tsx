@@ -14,7 +14,7 @@ import { Chat } from "../../core/conversation/chat";
 import { chatCacheKey, Draft } from "../../core/conversation/draft";
 import { offeredSuggestion } from "../../core/conversation/suggestion";
 import { createChatTimeline, isWorkingRow } from "../../core/conversation/timeline";
-import { workingLineShown, workingSince } from "../../core/sessions/activity";
+import { sleepingLine, workingLineShown, workingSince } from "../../core/sessions/activity";
 import { rewindMessage, stopTurn } from "../../core/conversation/turn";
 import { createMessageEdit, EditChip, editOnTap } from "../chat/messageEdit";
 import { resolveBlockedTerminal } from "../../core/session/blockedTerminalSurface";
@@ -76,6 +76,7 @@ import { FileDrop } from "../chat/FileDrop";
 import type { ComposerAttach } from "../chat/Attach";
 import { attachIncoming, type IncomingFiles } from "../more/files/incoming";
 import { markNewestUploads } from "../more/files/newestUploads";
+import { holdsApp } from "../shell/held";
 
 const MISSING_SESSION_GRACE_MS = 2_500;
 
@@ -192,6 +193,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     onUserMessage: (item: Parameters<typeof editOnTap>[0]) =>
       editOnTap(item, { editor, connected: untracked(connection) === "connected", running: untracked(activity)?.status === "running" }),
     workingSince: () => workingSince(worker(), activity()?.started_at),
+    sleeping: () => sleepingLine(worker()),
     onLink: (url: string) => openLink(url),
     onFile: (path: string) => openPath(path),
     fileIdentity: () => (worker(), sessionFiles.identity()),
@@ -286,6 +288,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   void getWorkerAliases(Storage).then((a) => aliases.set(a)).catch(() => {});
   const renaming = signal(false);
   const renameValue = signal("");
+  holdsApp(renaming);
   // The Work this Session runs, and the Calendar run that started it.
   const link = computed(() => (worker() ? workLinkOf(worker()!) : null));
   const title = computed(() => {

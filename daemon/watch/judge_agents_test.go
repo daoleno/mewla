@@ -166,12 +166,13 @@ func TestRoutingRowArgumentsReachTheCLI(t *testing.T) {
 }
 
 func TestRoutingFallsBackAndSaysWhy(t *testing.T) {
-	installed := map[string]string{"claude": claudeOK}
+	// Its own help says which levels it takes; nothing else does.
+	installed := map[string]string{"claude": `[ "$1" = --help ] && { echo "  --effort <level>  Effort level (low, medium, brisk)"; exit 0; }; ` + claudeOK}
 	for name, c := range map[string]struct{ routing, reason string }{
 		"missing row":       {routingTable, "no Watch judgment row"},
 		"not installed":     {routingTable + "| Watch judgment | pi | m | low |\n", `"pi" is not installed`},
 		"cannot judge":      {routingTable + "| Watch judgment | opencode | m | low |\n", "cannot judge"},
-		"bad reasoning":     {routingTable + "| Watch judgment | claude | sonnet | off |\n", `reasoning "off"`},
+		"bad reasoning":     {routingTable + "| Watch judgment | claude | sonnet | off |\n", `it has: low, medium, brisk`},
 		"wrong cell count":  {routingTable + "| Watch judgment | claude | sonnet |\n", "four cells"},
 		"model with spaces": {routingTable + "| Watch judgment | claude | some model | low |\n", "not a model id"},
 		"model like a flag": {routingTable + "| Watch judgment | claude | --dangerous | low |\n", "not a model id"},
@@ -229,7 +230,7 @@ func TestRoutingIsReadAgainWhenTheFileChanges(t *testing.T) {
 }
 
 func TestDefaultRoutingGuideCarriesAValidWorkProgressRow(t *testing.T) {
-	route, found, err := parseRoutingRow(brain.DefaultRoutingGuide(), "Work progress", func(string) bool { return true })
+	route, found, err := parseRoutingRow(brain.DefaultRoutingGuide(), "Work progress", func(name string) (string, error) { return filepath.Join(t.TempDir(), name), nil })
 	if err != nil || !found || route != (judgeRoute{Executor: "claude", Model: "sonnet", Effort: "low"}) {
 		t.Fatalf("default row = %#v found=%v err=%v", route, found, err)
 	}
@@ -253,7 +254,7 @@ func TestAnAskerReadsItsOwnRow(t *testing.T) {
 }
 
 func TestDefaultRoutingGuideCarriesAValidWatchJudgmentRow(t *testing.T) {
-	route, found, err := parseRoutingRow(brain.DefaultRoutingGuide(), routingTask, func(string) bool { return true })
+	route, found, err := parseRoutingRow(brain.DefaultRoutingGuide(), routingTask, func(name string) (string, error) { return filepath.Join(t.TempDir(), name), nil })
 	if err != nil || !found || route.Executor != "claude" || route.Model != "sonnet" {
 		t.Fatalf("default row = %#v found=%v err=%v", route, found, err)
 	}

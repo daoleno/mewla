@@ -93,6 +93,7 @@ type Manager struct {
 	githubToken    func(context.Context) (string, error)
 	webOrigin      func(origin string) bool
 	toolsSeen      map[string]time.Time // when each MCP account's tool list was last read
+	mcpTransports  mcpTransports        // one connection pool per MCP account
 	outages        *outages             // remote MCP services that cannot be reached; see outage.go
 	signInLost     func(SignInLost)     // tells Chat a refresh was refused; see SetSignInLost
 	accountService AccountService       // the Mewla account service as this computer; see SetAccountService

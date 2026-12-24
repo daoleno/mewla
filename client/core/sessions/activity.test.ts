@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { elapsedShort, promptAsk, promptTitle, sessionActivity, workingLineShown, workingSince } from "./activity";
+import { elapsedShort, promptAsk, promptTitle, sessionActivity, sleepingLine, workingLineShown, workingSince } from "./activity";
 import type { Worker } from "./workers";
 
 const FOOTER = ["⏸ manual mode on · ? for shortcuts"];
@@ -14,6 +14,15 @@ describe("a Session's line says what it is doing in words", () => {
     expect(sessionActivity(worker({ status: "running", summary: PASTED[0]!, last_output_lines: PASTED, delegated: true }))).toBe("Working");
     expect(sessionActivity(worker({ status: "done", last_output_lines: FOOTER }))).toBe("Done");
     expect(sessionActivity(worker({ status: "failed", summary: "Error: exit 1" }))).toBe("Failed");
+  });
+
+  test("a turn that sleeps by its own choice says until when, before anything older", () => {
+    const at = new Date(2026, 11, 24, 15, 40).getTime();
+    const asleep = worker({ status: "running", delegated: true, phase: "working", summary: "Watching the release", asleep_until: at });
+    expect(sessionActivity(asleep)).toMatch(/^∞ Sleeping until (15:40|3:40.PM)$/);
+    expect(sessionActivity({ ...asleep, needs_attention: true })).toBe("Waiting for you");
+    expect(sleepingLine({ status: "done", asleep_until: at })).toBe("");
+    expect(sleepingLine(worker({}))).toBe("");
   });
 
   test("what it reported, while it runs and once it is done", () => {

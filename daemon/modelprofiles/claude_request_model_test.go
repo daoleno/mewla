@@ -25,6 +25,7 @@ func TestClaudeConnectionWithoutModelLaunchesAndRoutesRequestModel(t *testing.T)
 
 	owner, _ := newDurableOwner(t, t.TempDir())
 	defer owner.Close()
+	owner.modelsDev = vendorModels("anthropic", "claude-from-models-dev")
 	projection, err := owner.UpsertProviderConnection(ProviderConnectionInput{
 		Name: "Claude account", Client: ClientClaude, PresetID: ProviderPresetCustom,
 		BaseURL: upstream.URL, Advanced: true,
@@ -238,6 +239,7 @@ func TestCodexConnectionWithoutModelUsesRequestRouting(t *testing.T) {
 	defer upstream.Close()
 
 	owner, _ := newDurableOwner(t, t.TempDir())
+	owner.modelsDev = vendorModels("openai", "gpt-listed")
 	t.Cleanup(func() { _ = owner.Close() })
 	projection, err := owner.UpsertProviderConnection(ProviderConnectionInput{
 		Name: "Codex account", Client: ClientCodex, PresetID: ProviderPresetCustom,
@@ -248,7 +250,7 @@ func TestCodexConnectionWithoutModelUsesRequestRouting(t *testing.T) {
 	}
 	connection := projection.Connections[0]
 	if len(projection.Models[connection.ID]) == 0 {
-		t.Fatal("local fallback catalog should remain available without live discovery")
+		t.Fatal("the vendor's models should remain available without live discovery")
 	}
 	plan, err := owner.PrepareLaunch(ExecutorCodex, connection.ID, "codex")
 	if err != nil {

@@ -46,6 +46,9 @@ class JsWatchdog(private val activity: Activity, nsh: NshView) {
     main.postDelayed(check, WatchdogRules.BEAT_MS)
   }
 
+  /** The app's code starts again (OtaLaunch.restart): armed by the new code's first beat, as at a cold start. */
+  fun restarted() = stall.restarted()
+
   fun paused() {
     running = false
     main.removeCallbacks(check)
@@ -97,6 +100,7 @@ object WatchdogRules {
 
     fun beat(now: Long) { lastBeat = now }
     fun resumed(now: Long) { since = now }
+    fun restarted() { lastBeat = 0L }
 
     /** The silence in ms when it is a stall, else null. */
     fun silentFor(now: Long): Long? {

@@ -1134,3 +1134,7 @@ func TestBrainInputUnderAnOpenQuestionSaysPromptOpen(t *testing.T) {
 		t.Fatalf("admission found=%v %+v err=%v", found, admission, err)
 	}
 }
+
+func (w *changingProxyGenerationWatcher) ProbeProviderTranscript(string) (watcher.ProviderActivityObservation, bool) {
+	return watcher.ProviderActivityObservation{}, false
+}

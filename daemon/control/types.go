@@ -328,14 +328,17 @@ type Worker struct {
 	NeedsAttention      bool       `json:"needs_attention,omitempty"`
 	LastProgressAt      *time.Time `json:"last_progress_at,omitempty"`
 	ExpectedNextCheckAt *time.Time `json:"expected_next_check_at,omitempty"`
-	LeaseSeconds        int        `json:"lease_seconds,omitempty"`
-	Cwd                 string     `json:"cwd,omitempty"`
-	Command             string     `json:"command,omitempty"`
-	ExecutorID          string     `json:"executor_id,omitempty"`
-	UpdatedAt           time.Time  `json:"updated_at,omitempty"`
-	LastSeenAt          *time.Time `json:"last_seen_at,omitempty"`
-	Hidden              bool       `json:"hidden,omitempty"`
-	Delegated           bool       `json:"delegated,omitempty"`
+	// AsleepUntil is set while the agent sleeps within its running turn by its
+	// own choice (Codex's Persistent mode): at work, only quiet.
+	AsleepUntil  *time.Time `json:"asleep_until,omitempty"`
+	LeaseSeconds int        `json:"lease_seconds,omitempty"`
+	Cwd          string     `json:"cwd,omitempty"`
+	Command      string     `json:"command,omitempty"`
+	ExecutorID   string     `json:"executor_id,omitempty"`
+	UpdatedAt    time.Time  `json:"updated_at,omitempty"`
+	LastSeenAt   *time.Time `json:"last_seen_at,omitempty"`
+	Hidden       bool       `json:"hidden,omitempty"`
+	Delegated    bool       `json:"delegated,omitempty"`
 	// Computer is the other computer this Worker runs on; LentTo the computer
 	// whose Brain owns this Worker running here.
 	Computer   string `json:"computer,omitempty"`
@@ -387,6 +390,20 @@ type Executor struct {
 	Command      string               `json:"command,omitempty"`
 	Capabilities ExecutorCapabilities `json:"capabilities"`
 	Host         bool                 `json:"host,omitempty"`
+	// Models and ReasoningLevels are what the installed agent says it takes,
+	// only in the answer to "brain_executors". Missing when it does not say;
+	// OffersError is why.
+	Models          []ExecutorModel `json:"models,omitempty"`
+	ReasoningLevels []string        `json:"reasoning_levels,omitempty"`
+	OffersError     string          `json:"offers_error,omitempty"`
+}
+
+// ExecutorModel is one model an agent lists: the id to pass as -model, and the
+// levels to pass as -reasoning.
+type ExecutorModel struct {
+	ID              string   `json:"id"`
+	Name            string   `json:"name,omitempty"`
+	ReasoningLevels []string `json:"reasoning_levels,omitempty"`
 }
 
 type Handler interface {

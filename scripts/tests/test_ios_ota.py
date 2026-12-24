@@ -2,6 +2,7 @@
 or as a declared fix on top of an approved one, and the feed only moves forward."""
 
 from pathlib import Path
+import hashlib
 import importlib.util
 import json
 import os
@@ -273,15 +274,17 @@ class FeedDryRun(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def publish(self, release: str, platform: str = "ios", dry_run: bool = False) -> str:
+    def publish(self, release: str, platform: str = "ios", dry_run: bool = False, apk: str = "") -> str:
         work = Path(tempfile.mkdtemp(dir=self.root))
         out = work / "ota" / platform
         out.mkdir(parents=True)
         package = f"com.daoleno.mewla-{build(release)}.nshpkg"
         (out / package).write_text(release)
         url = f"https://github.com/o/r/releases/download/ota-{platform}-0123456789ab/{package}"
-        (out / "latest.json").write_text(json.dumps({"version": release, "package": {"url": url}}))
+        (out / "latest.json").write_text(json.dumps({"version": release, "package": {"url": url, "sha256": hashlib.sha256(release.encode()).hexdigest()}}))
         (out / "latest.json.sig").write_text(f"signature of {release}")
+        if apk:
+            (out / f"mewla-android-arm64-v{release}.apk").write_text(apk)
         done = subprocess.run(
             ["bash", "-c", step_script(OTA, "Upload to the feed and check it is live")], cwd=work, check=True,
             capture_output=True, text=True,
@@ -318,10 +321,28 @@ class FeedDryRun(unittest.TestCase):
         self.publish("0.5.11")
         self.assertEqual(self.live(), "0.5.11")
 
-    def test_android_stays_as_it_was(self):
+    def test_the_android_feed_only_moves_forward_too(self):
+        # A release that waited for its Mac files can be published after the next one went out ahead.
         self.publish("0.5.11", "android")
-        self.publish("0.5.10", "android")
-        self.assertEqual(self.live("android"), "0.5.10")
+        self.assertIn("left as it is", self.publish("0.5.10", "android"))
+        self.assertEqual(self.live("android"), "0.5.11")
+
+    def test_what_android_got_ahead_of_the_release_is_not_replaced_and_a_broken_feed_is(self):
+        feed = self.root / "feeds/ota-android-0123456789ab"
+        self.publish("0.5.10", "android", apk="signed 0.5.10")
+        said = self.publish("0.5.11", "android", apk="signed 0.5.11")
+        self.assertIn("releases/download/ota-android-0123456789ab/mewla-android-arm64-v0.5.11.apk", said)
+        self.assertEqual([p.name for p in feed.glob("*.apk")], ["mewla-android-arm64-v0.5.11.apk"])
+        before = {p.name: p.stat().st_mtime_ns for p in feed.iterdir()}
+        self.assertIn("is on the Android feed already", self.publish("0.5.11", "android"))
+        self.assertEqual({p.name: p.stat().st_mtime_ns for p in feed.iterdir()}, before)
+        package = f"com.daoleno.mewla-{build('0.5.11')}.nshpkg"
+        for broken in (lambda: (feed / package).write_text("half"), lambda: (feed / "latest.json").unlink(), lambda: (feed / "latest.json.sig").write_text("")):
+            broken()
+            self.publish("0.5.11", "android")
+            self.assertEqual((feed / package).read_text(), "0.5.11")
+            self.assertEqual(self.live("android"), "0.5.11")
+            self.assertEqual((feed / "latest.json.sig").read_text(), "signature of 0.5.11")
 
 
 def run_step(workflow: str, name: str, **env: str) -> subprocess.CompletedProcess:
@@ -376,7 +397,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("!cancelled() && needs.validate.result == 'success' && "
                       "(inputs.platforms != 'ios' || needs.ios-gate.outputs.publish == 'true' || inputs.dry_run)", package)
         self.assertIn('if [[ "$IOS" == true ]]; then PLATFORMS+=(ios); fi', package)
-        self.assertIn("IOS: ${{ needs.ios-gate.outputs.publish == 'true' || inputs.dry_run }}", package)
+        self.assertIn("IOS: ${{ inputs.platforms != 'android' && (needs.ios-gate.outputs.publish == 'true' || inputs.dry_run) }}", package)
         self.assertIn("!cancelled() && needs.ota-package.result == 'success'", job(OTA, "ota-publish"))
         self.assertIn("queue: max", OTA)
 

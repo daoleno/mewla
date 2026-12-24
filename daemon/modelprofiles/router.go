@@ -435,7 +435,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 				return
 			}
 			completed = true
-			if err := r.modelSwitch(binding.RouteID, requestModel, requestEffort, requestEffortPresent); err != nil {
+			if err := r.modelSwitch(binding.RouteID, requestModel, codexEffortOfWire(requestEffort), requestEffortPresent); err != nil {
 				writeRouteError(w, http.StatusBadRequest, fmt.Errorf("%w: terminal model switch: %v", ErrInvalid, err))
 				return
 			}

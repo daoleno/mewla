@@ -57,20 +57,6 @@ func TestWireCatalogContextWindowPrefersInstalledCodexCache(t *testing.T) {
 	}
 }
 
-func TestWireCatalogContextWindowFallsBackToDaemonOwnedCatalog(t *testing.T) {
-	// No installed cache: the daemon-owned pinned catalog still resolves the
-	// evidence-based window for known models.
-	t.Setenv("CODEX_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
-	resp := CodexModelsResponseForModels([]string{"gpt-5.6-sol"})
-	if len(resp.Models) != 1 {
-		t.Fatalf("models=%d want 1", len(resp.Models))
-	}
-	if got := resp.Models[0].ContextWindow; got != 272000 {
-		t.Fatalf("context_window=%d want daemon-owned 272000", got)
-	}
-}
-
 func TestWireCatalogOmitsContextWindowForUnknownModel(t *testing.T) {
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
@@ -92,8 +78,8 @@ func TestWireCatalogOmitsContextWindowForUnknownModel(t *testing.T) {
 
 func TestProviderProjectionWithoutInstalledOrDiscoveredMetadata(t *testing.T) {
 	// A clean CI host can have neither an installed Codex catalog nor discovery
-	// metadata. The daemon-pinned metadata must still project required models
-	// without mutating a nil clone.
+	// metadata. A required model must still be projected, and nothing is made up
+	// about it.
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	owner := &Owner{}
@@ -107,11 +93,11 @@ func TestProviderProjectionWithoutInstalledOrDiscoveredMetadata(t *testing.T) {
 		byID[entry.ID] = entry
 	}
 	entry, ok := byID["gpt-5.6-sol"]
-	if !ok || entry.Source != ModelSourceBundled || !entry.Available || !entry.Known {
+	if !ok || entry.Source != ModelSourceManual || !entry.Available || entry.Known || len(entries) != 1 {
 		t.Fatalf("required local entry=%#v all=%#v", entry, entries)
 	}
-	if entry.DisplayName == "" || entry.ReasoningEffortDefault == "" || len(entry.ReasoningEfforts) == 0 {
-		t.Fatalf("pinned metadata missing: %#v", entry)
+	if entry.DisplayName != "" || entry.ReasoningEffortDefault != "" || len(entry.ReasoningEfforts) != 0 {
+		t.Fatalf("metadata made up: %#v", entry)
 	}
 }
 

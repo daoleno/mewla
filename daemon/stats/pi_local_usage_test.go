@@ -167,7 +167,7 @@ func TestPiOwnedDeepSeekUsageFlowsIntoEveryCurrentRange(t *testing.T) {
 		if rangeData == nil {
 			t.Fatalf("missing %q range", rangeName)
 		}
-		model := piModelByName(t, rangeData.Models, "deepseek-v4-flash")
+		model := piModelByName(t, rangeData.Models, "DeepSeek V4 Flash")
 		if model.TotalTokens != 1050 || model.InputTokens != 300 || model.OutputTokens != 150 ||
 			model.ReasoningTokens != 75 || model.CacheRead != 600 || model.CacheCreate != 0 {
 			t.Fatalf("%s DeepSeek tokens = %+v, want installed owned-session metadata totals", rangeName, model)
@@ -218,7 +218,7 @@ func TestPiWholeLedgerCountsBranchesRetriesAndDuplicatesOnce(t *testing.T) {
 	}
 
 	stats := buildModelStats(aggregateModelsByDate(byDate, "0000-00-00", "9999-99-99"))
-	got := piModelByName(t, stats, "deepseek-v4-flash")
+	got := piModelByName(t, stats, "DeepSeek V4 Flash")
 	if got.TotalTokens != 450 || !piClose(got.Cost, 0.0012) || !got.CostKnown {
 		t.Fatalf("deepseek stats = %+v, want 450 tokens, 0.0012 known cost", got)
 	}
@@ -365,7 +365,7 @@ func TestPiCostUnknownWhenNotPriced(t *testing.T) {
 
 	stats := buildModelStats(aggregateModelsByDate((&Collector{}).collectPiStats(home), "0000-00-00", "9999-99-99"))
 
-	mixed := piModelByName(t, stats, "deepseek-v4-flash")
+	mixed := piModelByName(t, stats, "DeepSeek V4 Flash")
 	if mixed.TotalTokens != 4500 || !piClose(mixed.Cost, 0.004) || mixed.CostKnown {
 		t.Fatalf("mixed-cost model = %+v, want 4500 tokens, 0.004 observed cost, unknown overall", mixed)
 	}
@@ -409,7 +409,7 @@ func TestPiMultipleSessionsDaysProjectsAndIdempotentRefresh(t *testing.T) {
 	c.refresh()
 	second := c.Stats()
 	all := second.Ranges["all"]
-	deepseek := piModelByName(t, all.Models, "deepseek-v4-flash")
+	deepseek := piModelByName(t, all.Models, "DeepSeek V4 Flash")
 	if deepseek.TotalTokens != 1000 || deepseek.Sessions != 3 {
 		t.Fatalf("deepseek after refresh = %+v, want 1000 tokens and 3 (file,date) sessions", deepseek)
 	}
@@ -449,7 +449,7 @@ func TestPiMultipleSessionsDaysProjectsAndIdempotentRefresh(t *testing.T) {
 	c.refresh()
 	third := c.Stats()
 	all = third.Ranges["all"]
-	deepseek = piModelByName(t, all.Models, "deepseek-v4-flash")
+	deepseek = piModelByName(t, all.Models, "DeepSeek V4 Flash")
 	if deepseek.TotalTokens != 1600 || deepseek.Sessions != 3 {
 		t.Fatalf("deepseek after append = %+v, want exactly 1600 tokens (old 1000 + 600) and 3 sessions", deepseek)
 	}
@@ -497,7 +497,7 @@ func TestPiSameModelMixedSourcesMergeCost(t *testing.T) {
 	if len(stats) != 2 {
 		t.Fatalf("model stats = %+v, want provider-specific deepseek rows", stats)
 	}
-	model := piModelByProvider(t, stats, "opencode-go", "deepseek-v4-flash")
+	model := piModelByProvider(t, stats, "opencode-go", "DeepSeek V4 Flash")
 	if model.TotalTokens != 1500 || !piClose(model.Cost, 0.005) || !model.CostKnown || model.CostProvenance != "reported" {
 		t.Fatalf("provider-reported row = %+v", model)
 	}

@@ -25,7 +25,7 @@ func LeftoversForEval(ctx context.Context, ask ProgressAskFunc, title, objective
 	for index := range events {
 		events[index].CreatedAt = now.Add(-time.Duration(len(events)-index) * time.Minute)
 	}
-	brief, _ := buildProgressBrief(item, work.CodexConversation{}, events, files, now)
+	brief, _ := buildProgressBrief(item, work.CodexConversation{}, nil, events, files, now)
 	var others []Work
 	for index, title := range open {
 		others = append(others, Work{ID: fmt.Sprintf("open-%d", index), Title: title, Status: WorkRunning})

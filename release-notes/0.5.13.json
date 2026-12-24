@@ -13,6 +13,37 @@
         "kind": "open",
         "target": "sessions"
       }
+    },
+    {
+      "id": "0.5.13-update-on-return",
+      "title": "Updates run when you return",
+      "line": "Look away for a minute: Mewla comes back on the new version, on the page you left.",
+      "media": {
+        "scene": "update-restart"
+      },
+      "try": {
+        "kind": "open",
+        "target": "settings"
+      },
+      "platforms": [
+        "android",
+        "ios"
+      ]
+    },
+    {
+      "id": "0.5.13-early-updates",
+      "title": "Early updates on Android",
+      "line": "Settings › Labs › Early updates brings finished changes before their release.",
+      "media": {
+        "scene": "update-restart"
+      },
+      "try": {
+        "kind": "open",
+        "target": "settings"
+      },
+      "platforms": [
+        "android"
+      ]
     }
   ],
   "fixes": [

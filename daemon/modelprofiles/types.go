@@ -634,11 +634,9 @@ func BindingDraftFromProfile(profile Profile, catalogRevision int64, activation 
 }
 
 // ToWire projects an internal binding to the App/control Provider-first DTO.
-// Reasoning Effort projects the daemon-owned override plus the client model's
-// effort contract (absent for unsupported clients/models).
+// The levels its model takes are the connection's to say (Owner.ThreadRuntime).
 func (b RouteBinding) ToWire() WireBinding {
-	entry, known := lookupCodexModelMetadata(b.ClientModel)
-	wire := WireBinding{
+	return WireBinding{
 		SessionID:       b.SessionID,
 		Client:          clientFromExecutor(b.ExecutorID),
 		ConnectionID:    b.ProfileID,
@@ -649,11 +647,6 @@ func (b RouteBinding) ToWire() WireBinding {
 		CredentialReady: b.CredentialReady,
 		HotSwitchable:   b.RouteID != "" && b.RouteProtocol != "" && bindingHotSwitchable(b),
 	}
-	if known && entry.Effort != nil {
-		wire.ReasoningEffortDefault = entry.Effort.defaultEffort
-		wire.ReasoningEfforts = append([]string(nil), entry.Effort.supported...)
-	}
-	return wire
 }
 
 // ToWire projects SessionRouteState to App/control DTO.

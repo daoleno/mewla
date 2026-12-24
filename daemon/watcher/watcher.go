@@ -595,6 +595,8 @@ type probedPollWorker struct {
 	hasTurn  bool
 	turnErr  error
 	pending  []InputAdmission
+	// asleepUntil is set while the agent's running turn sleeps by its choice.
+	asleepUntil time.Time
 }
 
 func observePanes(
@@ -1938,6 +1940,9 @@ func (w *Watcher) ProbeProviderEvidence(sessionID string) (ProviderActivityObser
 	}
 	observation := probe.ObserveProviderActivity(*worker, time.Now().UTC())
 	w.noteProviderObservation(worker.Command, observation)
+	// The agent's words travel only with a transcript read: this one is asked
+	// often, also across computers.
+	observation.LastMessage = AgentMessage{}
 	return observation, providerFactRelevant(observation), nil
 }
 
@@ -2272,6 +2277,13 @@ func (w *Watcher) projectPollResultsLocked(results []probedPollWorker) []Session
 		default:
 			worker.RunningSince = nil
 		}
+		if newState == classifier.StateRunning && !r.asleepUntil.IsZero() {
+			until := r.asleepUntil
+			worker.AsleepUntil = &until
+		} else if worker.AsleepUntil != nil {
+			awake := r.now
+			worker.AsleepUntil, worker.AwakeSince = nil, &awake
+		}
 		worker.Prompt, worker.PromptUnidentified = nil, ""
 		if newState == classifier.StateBlocked && activity.State == classifier.StateBlocked {
 			worker.Prompt = activity.Prompt
@@ -2481,7 +2493,11 @@ func (w *Watcher) collectPollEvidence(prepared []preparedPollWorker, processes m
 		if providerProbe != nil && !item.workerSnap.Hidden && !hasPending && (!hasTurn || turnErr != nil || TurnImmutable(turn.Status)) {
 			providerProbe.ForgetProviderActivity(item.id)
 		}
-		results = append(results, probedPollWorker{preparedPollWorker: item, activity: activity, provider: provider, turn: turn, hasTurn: hasTurn, turnErr: turnErr, pending: pendingList})
+		asleepUntil := time.Time{}
+		if asleep, ok := providerProbe.(ProviderSleepProbe); ok {
+			asleepUntil = asleep.AsleepUntil(item.id)
+		}
+		results = append(results, probedPollWorker{preparedPollWorker: item, activity: activity, provider: provider, turn: turn, hasTurn: hasTurn, turnErr: turnErr, pending: pendingList, asleepUntil: asleepUntil})
 	}
 	return results
 }
@@ -3233,6 +3249,10 @@ func cloneWorker(worker *classifier.Worker) *classifier.Worker {
 		at := *worker.RunningSince
 		cp.RunningSince = &at
 	}
+	if worker.AsleepUntil != nil {
+		at := *worker.AsleepUntil
+		cp.AsleepUntil = &at
+	}
 	if worker.ProgressRefusedAt != nil {
 		at := *worker.ProgressRefusedAt
 		cp.ProgressRefusedAt = &at
@@ -3260,6 +3280,7 @@ type workerMetadataSnapshot struct {
 	lastProgressAt      int64
 	expectedNextCheckAt int64
 	leaseSeconds        int
+	asleepUntil         int64
 	delegated           bool
 	// prompt is the prompt's Shape: its ID, its showing, and what the
 	// transcript completed it with since.
@@ -3286,6 +3307,7 @@ func workerMetadataSnapshotFor(worker *classifier.Worker) workerMetadataSnapshot
 		needsAttention:      worker.NeedsAttention,
 		leaseSeconds:        worker.LeaseSeconds,
 		delegated:           worker.Delegated,
+		asleepUntil:         unixNanoOrZero(worker.AsleepUntil),
 		lastProgressAt:      unixNanoOrZero(worker.LastProgressAt),
 		expectedNextCheckAt: unixNanoOrZero(worker.ExpectedNextCheckAt),
 	}

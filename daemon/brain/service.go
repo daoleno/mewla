@@ -66,6 +66,9 @@ type Watcher interface {
 	// for a session; the Host foreground gate and delegated admission window
 	// consume it.
 	ProbeProviderEvidence(sessionID string) (watcher.ProviderActivityObservation, bool, error)
+	// ProbeProviderTranscript returns what the agent's own transcript
+	// records, with its last message; the progress judge reads that.
+	ProbeProviderTranscript(sessionID string) (watcher.ProviderActivityObservation, bool)
 	ResolveOwnedGeneration(sessionID string) (watcher.OwnedGeneration, error)
 	ResolveBrainHostGeneration(sessionID string) (watcher.OwnedGeneration, error)
 }
@@ -2583,7 +2586,7 @@ func (s *Service) ReconcileDelegatedSessions(workers []*classifier.Worker) {
 						At: now, Summary: "Delegated turn running",
 					})
 					if applyErr == nil && providerObservationOwnsTurn(snapshot, observation) &&
-						!observation.ProgressAt.After(now) && !observation.ProgressAt.Before(now.Add(-lifecycle.LeaseGrace)) {
+						observation.Lively(now, lifecycle.LeaseGrace) {
 						if _, _, ownerErr := s.store.ReassertLiveTurnOwnership(item.ID, item.AttemptSessionID, turn.TurnID); ownerErr != nil {
 							passChanges.Err(logger, slog.LevelWarn, "live owner "+item.ID, "live Work ownership repair failed", ownerErr, applog.Work(item.ID))
 						}

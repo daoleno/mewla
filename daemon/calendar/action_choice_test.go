@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -86,6 +87,14 @@ func TestScheduledActionWhoseRoutingRowNamesAnUnknownExecutorFailsVisibly(t *tes
 }
 
 func TestStoreRefusesAnInvalidActionChoiceAtCreateAndUpdate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the agent here is a shell script")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho '  --effort <level>  Effort level (low, high)'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	runner, _, _ := choiceRunner(t, "")
 	store, err := NewStore(t.TempDir())
 	if err != nil {
@@ -97,7 +106,7 @@ func TestStoreRefusesAnInvalidActionChoiceAtCreateAndUpdate(t *testing.T) {
 
 	bad := base
 	bad.ActionReasoning = "turbo"
-	if _, err := store.Create(bad); err == nil || !strings.Contains(err.Error(), `unsupported claude reasoning level "turbo"`) {
+	if _, err := store.Create(bad); err == nil || !strings.Contains(err.Error(), `Claude Code has no reasoning level "turbo"; it has: low, high`) {
 		t.Fatalf("create error = %v", err)
 	}
 	unknown := base

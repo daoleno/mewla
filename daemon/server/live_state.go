@@ -184,8 +184,15 @@ func (s *Server) liveInput(snapshot brain.Snapshot) live.Input {
 		if worker.LastProgressAt != nil {
 			session.ProgressAt = *worker.LastProgressAt
 		}
+		if worker.AwakeSince != nil && worker.AwakeSince.After(session.ProgressAt) {
+			session.ProgressAt = *worker.AwakeSince
+		}
 		if worker.ExpectedNextCheckAt != nil {
 			session.CheckBy = *worker.ExpectedNextCheckAt
+		}
+		// Asleep by its own choice until then: not quiet for want of a report.
+		if worker.AsleepUntil != nil && worker.AsleepUntil.After(session.CheckBy) {
+			session.CheckBy = *worker.AsleepUntil
 		}
 		approvals := s.pendingApprovals(worker.ID)
 		if s.asksPerson(worker, len(approvals)) {

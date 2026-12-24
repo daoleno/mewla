@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/daoleno/mewla/daemon/agentmodels"
 	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/shellquote"
 )
@@ -148,12 +149,9 @@ func codexWorkerCommand(command, model, reasoning string, autonomous bool) (stri
 	if strings.ContainsAny(model, "\x00\r\n") {
 		return "", fmt.Errorf("invalid model id")
 	}
-	if reasoning != "" {
-		switch reasoning {
-		case "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra":
-		default:
-			return "", fmt.Errorf("unsupported Codex reasoning level %q", reasoning)
-		}
+	// The levels are the installed Codex's, per model (agentmodels).
+	if err := agentmodels.CheckLevel(WorkerProviderCodex, LaunchProgram(command), model, reasoning); err != nil {
+		return "", err
 	}
 	if model != "" {
 		args = append(args, "--model", model)

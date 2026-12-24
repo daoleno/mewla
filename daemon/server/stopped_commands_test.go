@@ -45,6 +45,10 @@ func TestStoppedCommandsJoinOnlyTheirSessionsThread(t *testing.T) {
 	if row.Kind != "status" || row.Source != "commands_stopped" || row.Status != "stopped" || row.Title != "Stopped 1 command this turn started: seq 1 30" || row.Timestamp != "2026-11-19T04:00:11Z" {
 		t.Fatalf("row = %+v", row)
 	}
+	s.RecordStoppedCommands(StoppedCommands{SessionID: "%3", At: at, Failure: "Persistent mode is still on: no answer"})
+	if failed := s.withStoppedCommands("%3", work.CodexConversation{}); len(failed.Events) != 1 || failed.Events[0].Status != "failed" || failed.Events[0].Source != "mewla_failed" || failed.Events[0].Title != "Persistent mode is still on: no answer" {
+		t.Fatalf("%%3 rows = %+v", failed.Events)
+	}
 	if other := s.withStoppedCommands("%2", work.CodexConversation{}); len(other.Events) != 1 || other.Events[0].Status != "failed" {
 		t.Fatalf("%%2 rows = %+v", other.Events)
 	}

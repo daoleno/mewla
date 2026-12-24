@@ -267,7 +267,7 @@ func TestRouteCalendarEventResultIsTheWorksLastResultForTheJudge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	brief, _ := buildProgressBrief(item, work.CodexConversation{}, events, nil, time.Now().UTC())
+	brief, _ := buildProgressBrief(item, work.CodexConversation{}, nil, events, nil, time.Now().UTC())
 	if !strings.Contains(brief, "## The Worker's last result, as Brain received it") || !strings.Contains(brief, "commit e609d3a") {
 		t.Fatalf("the judge must see the run's result:\n%s", brief)
 	}
@@ -369,7 +369,7 @@ func TestBrainsCloseReasonIsTheWorksLastResultForTheJudge(t *testing.T) {
 		t.Fatalf("Brain's close reason must be the last result: %q", got)
 	}
 	closed, _ := store.Work(item.ID)
-	brief, _ := buildProgressBrief(closed, work.CodexConversation{}, events, nil, time.Now().UTC())
+	brief, _ := buildProgressBrief(closed, work.CodexConversation{}, nil, events, nil, time.Now().UTC())
 	if !strings.Contains(brief, "AWS fully covered by credits") {
 		t.Fatalf("the judge must see what Brain checked:\n%s", brief)
 	}

@@ -112,7 +112,7 @@ func AgentProductName(provider, command string) string {
 	if name, ok := agentProductNames[normalizeResumeProvider(provider, command)]; ok {
 		return name
 	}
-	if program := filepath.Base(launchProgram(command)); program != "" && program != "." {
+	if program := filepath.Base(LaunchProgram(command)); program != "" && program != "." {
 		return program
 	}
 	return "The agent"
@@ -128,7 +128,7 @@ func ProgramUpdatedBetween(command string, start, end time.Time) bool {
 		return false
 	}
 	within := func(at time.Time) bool { return at.After(start) && !at.After(end) }
-	program := launchProgram(command)
+	program := LaunchProgram(command)
 	if program == "" {
 		return false
 	}

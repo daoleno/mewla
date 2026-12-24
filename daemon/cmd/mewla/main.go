@@ -686,6 +686,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 			}
 			return codexTurnContext(authManager.StorageDir(), brainService.AskNote())
 		}
+		codexFollow.doneAt = delegatedDoneAt(brainStore.Turn)
 		codexFollow.stated = func(sessionID string) bool { return sessionID == brainService.CurrentHostSessionID() }
 		w.ObserveSessions(codexFollow.Observe)
 	}
@@ -760,6 +761,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	w.SetUnaskedPrompts(agentEvents.unaskedPrompts(recordedPermissionMode(execs)))
 	controlHandler := &controlApp{
 		cardsEveryTurn:  everyTurnTellerFor(execs, adapters),
+		executorOffers:  fillExecutorOffers,
 		agentEvents:     agentEvents,
 		resourceSampler: resourceSampler,
 		auth:            authManager,
@@ -983,7 +985,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 		recordAgentResolution(answeredRequests, workerID, approval, e, srv.SettleTerminalAnswer)
 	})
 	eventHub.OnApprovalsChanged(srv.WorkerApprovalsChanged)
-	eventHub.OnCommandsStopped(func(e agentevents.Event) { srv.RecordStoppedCommands(stoppedCommandsRecord(e)) })
+	eventHub.OnMewlaLine(func(e agentevents.Event) { srv.RecordStoppedCommands(stoppedCommandsRecord(e)) })
 	agentEvents.gate = permissionGateHooks(w, brainStore, brainService, srv.WorkerApprovalsChanged)
 	agentEvents.gate.noteAsk, agentEvents.gate.brainAnswering, agentEvents.gate.handOver = srv.NotePromptAsk, srv.BrainAnswering, srv.HandOverPrompt
 	w.SetApprovalHold(agentEvents.holdsApproval)
@@ -2375,7 +2377,7 @@ func runCalendarWrite(update bool, args []string, stderr io.Writer) error {
 	fs.StringVar(&cwd, "cwd", "", "scheduled action working directory")
 	fs.StringVar(&executor, "executor", "", "scheduled action: configured executor name (default: the Brain host executor). With none of -executor, -model and -reasoning the action runs on the \"Scheduled action\" row of routing.md, else on the Brain host executor")
 	fs.StringVar(&model, "model", "", "scheduled action: model for each run (codex, claude, pi, grok, agent, agy); empty keeps the client default")
-	fs.StringVar(&reasoning, "reasoning", "", "scheduled action: reasoning level for each run (codex, claude, pi, agy); empty keeps the client default")
+	fs.StringVar(&reasoning, "reasoning", "", "scheduled action: reasoning level for each run, one that `mewla brain executors` lists for the agent; empty keeps the client default")
 	fs.StringVar(&sourceThread, "source-thread", "", "required for scheduled_action: source_thread_id for canonical Calendar result projection")
 	fs.Int64Var(&revision, "revision", 0, "expected revision")
 	if err := fs.Parse(args); err != nil {
@@ -2466,7 +2468,7 @@ func printWorkerUsage(w io.Writer) {
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Examples:")
 	fmt.Fprintln(w, "  mewla worker list --json")
-	fmt.Fprintln(w, "  mewla worker spawn -name \"Review docs\" -executor codex -model gpt-6.3-astra -reasoning high -cwd /repo -prompt \"Inspect docs\"")
+	fmt.Fprintln(w, "  mewla worker spawn -name \"Review docs\" -executor codex -reasoning high -cwd /repo -prompt \"Inspect docs\"")
 	fmt.Fprintln(w, "  mewla worker capture -id mewla-worker-review-docs:@1 --json")
 	fmt.Fprintln(w, "  mewla worker status -id mewla-worker-review-docs:@1 --json")
 	fmt.Fprintln(w, "  mewla worker progress --status running --phase working --attention none --summary \"Reading files\" --task-class lasting_design --event-kind invariant --lease 300")
@@ -2597,7 +2599,7 @@ func parseWorkerSpawnArgs(args []string, stderr io.Writer) (cliConfig, control.R
 	fs.StringVar(&req.Executor, "executor", "", "configured executor name (default: the Brain host executor)")
 	fs.StringVar(&req.Command, "command", "", "explicit command override (delegated client policy still applies)")
 	fs.StringVar(&req.ModelID, "model", "", "model for this launch (codex, claude, pi, grok, agent, agy); empty keeps the client default")
-	fs.StringVar(&req.ReasoningEffort, "reasoning", "", "reasoning level for this launch (codex, claude, pi, agy); empty keeps the client default")
+	fs.StringVar(&req.ReasoningEffort, "reasoning", "", "reasoning level for this launch, one that `mewla brain executors` lists for the agent; empty keeps the client default")
 	fs.StringVar(&req.Cwd, "cwd", "", "Worker working directory")
 	fs.StringVar(&req.Prompt, "prompt", "", "initial prompt text")
 	fs.StringVar(&req.PromptFile, "prompt-file", "", "file containing the initial prompt")
@@ -3543,6 +3545,15 @@ func writeControlResponse(w io.Writer, resp control.Response, asJSON bool) error
 				marker = "H "
 			}
 			fmt.Fprintf(w, "%s%s\t%s\t%s\n", marker, executor.ID, executor.Provider, executor.Command)
+			for _, model := range executor.Models {
+				fmt.Fprintf(w, "    %s\t%s\n", model.ID, strings.Join(model.ReasoningLevels, ", "))
+			}
+			if len(executor.ReasoningLevels) > 0 {
+				fmt.Fprintf(w, "    levels: %s\n", strings.Join(executor.ReasoningLevels, ", "))
+			}
+			if executor.OffersError != "" {
+				fmt.Fprintf(w, "    not known: %s\n", executor.OffersError)
+			}
 		}
 		return nil
 	}

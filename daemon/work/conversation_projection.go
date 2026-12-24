@@ -74,3 +74,23 @@ func ProjectUserAttachments(event CodexConversationEvent) CodexConversationEvent
 	event.Attachments = message.Files
 	return event
 }
+
+// LastAgentMessage is the newest thing the agent said since the newest message
+// sent to it, with when it said it; empty when it has said nothing since.
+func LastAgentMessage(conversation CodexConversation) (text, at string) {
+	for index := len(conversation.Events) - 1; index >= 0; index-- {
+		event := conversation.Events[index]
+		if event.Kind != "user_message" && event.Kind != "assistant_message" {
+			continue
+		}
+		shown := SanitizeConversationProjection(CodexConversation{Events: []CodexConversationEvent{event}}).Events
+		if len(shown) == 0 || strings.TrimSpace(shown[0].Body) == "" && event.Kind == "assistant_message" {
+			continue
+		}
+		if event.Kind == "user_message" {
+			return "", ""
+		}
+		return strings.TrimSpace(shown[0].Body), event.Timestamp
+	}
+	return "", ""
+}

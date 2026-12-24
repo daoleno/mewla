@@ -192,7 +192,7 @@ func codexChoiceListed(models []codexctl.Model, model, effort string) error {
 			if name == "" {
 				name = listed.ID
 			}
-			return fmt.Errorf("%s takes no %s effort", name, effort)
+			return fmt.Errorf("%s takes no %s effort; it has: %s", name, effort, strings.Join(listed.Efforts, ", "))
 		}
 		return nil
 	}

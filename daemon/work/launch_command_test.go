@@ -44,18 +44,21 @@ func TestResolveWorkerCommandAppliesPerLaunchModelAndReasoning(t *testing.T) {
 }
 
 func TestResolveWorkerCommandRejectsUnsupportedSelection(t *testing.T) {
+	fakeAgents(t)
 	cfg := NewExecutorConfig(map[string]Executor{
 		"claude":   {Name: "claude", Command: "claude"},
+		"codex":    {Name: "codex", Command: "codex"},
 		"pi":       {Name: "pi", Command: "pi", Kind: "pi"},
 		"grok":     {Name: "grok", Command: "grok"},
 		"dsh":      {Name: "dsh", Command: "dsh", Kind: "dsh"},
 		"opencode": {Name: "opencode", Command: "opencode", Kind: "opencode"},
 	})
 	for _, tc := range []struct{ executor, model, reasoning, want string }{
-		{"claude", "", "ultra", "accepted: low, medium, high, xhigh, max"},
-		{"pi", "", "extreme", "accepted: off, minimal"},
+		{"claude", "", "ultra", `Claude Code has no reasoning level "ultra"; it has: low, brisk, max`},
+		{"pi", "", "extreme", "it has: off, low, high"},
 		{"pi", "sonnet:high", "low", "already carries a thinking level"},
-		{"grok", "", "high", "no per-launch reasoning option"},
+		{"codex", "gpt-y", "persistent", `Codex with gpt-y has no reasoning level "persistent"; it has: low`},
+		{"codex", "", "high; rm", "is not a reasoning level"},
 		{"dsh", "x", "", "no per-launch model/reasoning option"},
 		// OpenCode 2's client rejects --model; it uses its saved model.
 		{"opencode", "openai/gpt-6", "", "no per-launch model/reasoning option"},
@@ -67,5 +70,27 @@ func TestResolveWorkerCommandRejectsUnsupportedSelection(t *testing.T) {
 	}
 	if _, err := cfg.ResolveWorkerCommand("", "", "", "", true); !errors.Is(err, ErrUnknownExecutor) {
 		t.Fatalf("empty executor err = %v, want ErrUnknownExecutor", err)
+	}
+}
+
+// What the agent itself lists goes through, and so does a word for an agent
+// that does not say what it takes.
+func TestResolveWorkerCommandPassesTheLevelsTheAgentHas(t *testing.T) {
+	fakeAgents(t)
+	cfg := NewExecutorConfig(map[string]Executor{
+		"claude": {Name: "claude", Command: "claude"},
+		"codex":  {Name: "codex", Command: "codex"},
+		"grok":   {Name: "grok", Command: "grok"},
+	})
+	for _, tc := range []struct{ executor, model, reasoning, want string }{
+		{"claude", "", "brisk", "--effort brisk"},
+		{"codex", "gpt-x", "persistent", `model_reasoning_effort="persistent"`},
+		{"codex", "gpt-unlisted", "persistent", `model_reasoning_effort="persistent"`},
+		{"grok", "", "anything", "--reasoning-effort anything"},
+	} {
+		got, err := cfg.ResolveWorkerCommand(tc.executor, "", tc.model, tc.reasoning, true)
+		if err != nil || !strings.Contains(got, tc.want) {
+			t.Fatalf("%s %q/%q = %q, %v; want %q", tc.executor, tc.model, tc.reasoning, got, err, tc.want)
+		}
 	}
 }

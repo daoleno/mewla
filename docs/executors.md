@@ -63,6 +63,31 @@ A Session's own **⋯ › Model & Effort**, or the model beside **Send** in its
 composer, changes that Session only. Brain picks each Worker's agent and model
 itself; see [Worker routing](brain-and-work.md#worker-routing).
 
+### Codex's Persistent mode
+
+Some Codex models offer `persistent` as their last reasoning level (`mewla
+brain executors` lists which). In it one turn goes on by itself for up to a
+day: Codex works, sleeps for minutes or hours, looks again, and stops when the
+goal is met. Use it for a long goal that can be checked, such as watching a
+release to its end, making a test suite green or long research. Every wake-up
+is a paid model turn.
+
+- **Start it.** Tell Brain ("run this as persistent"), or pick **Persistent**
+  under **Model & Effort** in a Codex Session. Give a goal with an end
+  condition and limits: what not to touch, how much to spend, when to ask.
+- **While it sleeps** the Session says **∞ Sleeping until 3:40 PM**, and
+  so does its row on the Work. A sleeping Worker is at work: Mewla does not
+  report it as stalled, close it as idle or give its Work to another. A
+  restart of Mewla does not wake or cut it.
+- **Send a message** and it wakes at once, in the same turn. **Stop** ends the
+  turn and what it runs.
+- **It ends with the work.** Once a Worker reports its work done, Mewla puts
+  the Session back on the level set in Codex's own configuration, or without
+  one on the model's default, so a later message starts an ordinary turn. If
+  that fails, the Session says so and why. In a Session you opened yourself the
+  level stays until you change it. Another model or level picked while it runs applies after the
+  turn, which can be hours: Stop it first to switch now.
+
 ### A Session's models
 
 A Session lists the models its agent offers with your sign-in, read from the

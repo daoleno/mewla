@@ -113,9 +113,9 @@ func TestUnknownCodexModelRuntimeAndEffectPassThrough(t *testing.T) {
 	if _, _, _, err := owner.SetThreadRuntime("opaque-runtime", ThreadRuntimeChoice{
 		ConnectionID: "opaque-gateway",
 		ModelID:      "gpt-5.6",
-		Effect:       "turbo",
+		Effect:       "tur bo",
 	}); err == nil {
-		t.Fatal("invalid effect vocabulary was admitted")
+		t.Fatal("a malformed effect was admitted")
 	}
 }
 
@@ -147,9 +147,9 @@ func TestAccountCodexProjectionAddsKnownEffectMetadataWithoutGatingUnknownModels
 		byID[entry.ID] = entry
 	}
 	known := byID["gpt-5.6-sol"]
-	if !known.Known || known.DisplayName != "GPT-5.6-Sol" ||
-		known.ReasoningEffortDefault != ReasoningEffortMedium ||
-		len(known.ReasoningEfforts) != 5 {
+	if !known.Known || known.DisplayName != "volatile host label" ||
+		known.ReasoningEffortDefault != ReasoningEffortLow ||
+		len(known.ReasoningEfforts) != 2 {
 		t.Fatalf("known metadata missing: %#v", known)
 	}
 	unknown := byID["vendor/private-alpha"]

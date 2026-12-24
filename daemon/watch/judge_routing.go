@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/agentmodels"
 )
 
 // Judgment is routed like Worker work: one row of routing.md, whose Task cell
@@ -28,11 +30,11 @@ type judgeRoute struct {
 	Effort   string
 }
 
-// Reasoning levels per executor, as routing.md documents them.
-var judgeEfforts = map[string][]string{
-	"claude": {"low", "medium", "high", "xhigh", "max"},
-	"codex":  {"none", "minimal", "low", "medium", "high", "xhigh", "ultra"},
-	"pi":     {"off", "minimal", "low", "medium", "high", "xhigh", "max"},
+// canJudge says which agents Watch knows how to run without tools, hooks or a
+// session (judgeAgents). Which levels each takes is its own to say
+// (agentmodels).
+func canJudge(executor string) bool {
+	return executor == "claude" || executor == "codex" || executor == "pi"
 }
 
 func isDefaultCell(value string) bool {
@@ -45,8 +47,9 @@ func isDefaultCell(value string) bool {
 
 // parseRoutingRow finds the row whose Task cell starts with task ("Watch
 // judgment", "Work progress"). found is false when the file has none; err
-// explains a row that is there but cannot be used.
-func parseRoutingRow(text, task string, installed func(string) bool) (route judgeRoute, found bool, err error) {
+// explains a row that is there but cannot be used. find returns an executor's
+// program; an error is one that is not installed.
+func parseRoutingRow(text, task string, find func(string) (string, error)) (route judgeRoute, found bool, err error) {
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "|") {
@@ -63,11 +66,11 @@ func parseRoutingRow(text, task string, installed func(string) bool) (route judg
 			return judgeRoute{}, true, fmt.Errorf("the %s row needs four cells (Task | Executor | Model | Reasoning), found %d", task, len(cells))
 		}
 		executor := strings.ToLower(cells[1])
-		efforts, supported := judgeEfforts[executor]
-		if !supported {
+		if !canJudge(executor) {
 			return judgeRoute{}, true, fmt.Errorf("executor %q cannot judge here (claude, codex or pi)", cells[1])
 		}
-		if !installed(executor) {
+		program, findErr := find(executor)
+		if findErr != nil {
 			return judgeRoute{}, true, fmt.Errorf("executor %q is not installed", executor)
 		}
 		route = judgeRoute{Executor: executor}
@@ -79,12 +82,8 @@ func parseRoutingRow(text, task string, installed func(string) bool) (route judg
 		}
 		if !isDefaultCell(cells[3]) {
 			level := strings.ToLower(cells[3])
-			valid := false
-			for _, known := range efforts {
-				valid = valid || known == level
-			}
-			if !valid {
-				return judgeRoute{}, true, fmt.Errorf("reasoning %q is not one of %s for %s", cells[3], strings.Join(efforts, ", "), executor)
+			if err := agentmodels.CheckLevel(executor, program, route.Model, level); err != nil {
+				return judgeRoute{}, true, fmt.Errorf("reasoning %q: %w", cells[3], err)
 			}
 			route.Effort = level
 		}
@@ -124,11 +123,12 @@ func (j *judge) routed() (judgeRoute, Routing) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	cached := j.routing
-	if cached == nil || !cached.modified.Equal(info.ModTime()) || cached.size != info.Size() {
+	// A row that could not be used is read again each time: what it names may
+	// be installed or updated meanwhile, and the agent's own answers are kept.
+	if cached == nil || !cached.valid || !cached.modified.Equal(info.ModTime()) || cached.size != info.Size() {
 		cached = &routingCache{modified: info.ModTime(), size: info.Size()}
 		raw, readErr := os.ReadFile(j.routingPath)
-		installed := func(name string) bool { _, err := j.lookPath(name); return err == nil }
-		switch route, found, parseErr := parseRoutingRow(string(raw), j.task(), installed); {
+		switch route, found, parseErr := parseRoutingRow(string(raw), j.task(), j.lookPath); {
 		case readErr != nil:
 			cached.reason = "routing.md is not readable: " + readErr.Error()
 		case parseErr != nil:
