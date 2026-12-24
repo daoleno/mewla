@@ -2,6 +2,7 @@ package modelprofiles
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -36,9 +37,9 @@ type CodexCatalog struct {
 // leaves the picker on models_cache.json and models.dev.
 type CodexCatalogReader func() (CodexCatalog, error)
 
-// InstalledCodexCatalog reads the catalog of the codex executable on PATH.
+// InstalledCodexCatalog reads the catalog of the codex a Session would start.
 func InstalledCodexCatalog() CodexCatalogReader {
-	return NewCodexCatalogReader(func() (string, error) { return exec.LookPath("codex") })
+	return NewCodexCatalogReader(func() (string, error) { return "codex", nil })
 }
 
 // NewCodexCatalogReader reads the catalog of the binary find returns, once
@@ -56,6 +57,9 @@ func NewCodexCatalogReader(find func() (string, error)) CodexCatalogReader {
 			return CodexCatalog{}, err
 		}
 		raw, err := agentmodels.Ask(binary, agentmodels.Sources[ExecutorCodex].Catalog...)
+		if errors.Is(err, exec.ErrNotFound) {
+			return CodexCatalog{}, err // no Codex here (agentmodels logs a lookup that hangs)
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		if err == nil && (len(parsed) == 0 || &parsed[0] != &raw[0]) {

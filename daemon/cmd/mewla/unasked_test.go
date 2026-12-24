@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -431,6 +432,36 @@ func TestWorktreesAreKeptAcrossARestart(t *testing.T) {
 	next.keepWorktrees(file)
 	if got := next.worktreesOf("%4"); !slices.Contains(got, added) {
 		t.Fatalf("owned = %q", got)
+	}
+}
+
+// Right after a start the list can lack Sessions that are running. A record
+// lasts as long as its worktree does, not as long as its Session is listed.
+func TestAWorktreeRecordOutlivesAListWithoutItsSession(t *testing.T) {
+	r := newUnaskedRig(t)
+	file := filepath.Join(t.TempDir(), "owned-worktrees.json")
+	there := r.otherWorktree
+	gone := filepath.Join(r.wtRoot, "removed")
+	coming := filepath.Join(r.wtRoot, "not-added-yet")
+	data, err := json.Marshal(map[string][]string{"unlisted": {there, gone}, "finished": {gone}, "%4": {coming}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	r.svc.keepWorktrees(file)
+	r.svc.prune()
+
+	want := map[string][]string{"unlisted": {there}, "%4": {coming}}
+	if !reflect.DeepEqual(r.svc.ownedWorktrees, want) {
+		t.Fatalf("owned = %q", r.svc.ownedWorktrees)
+	}
+	next, _ := newTestAgentEvents(r.worker)
+	next.keepWorktrees(file)
+	if !reflect.DeepEqual(next.ownedWorktrees, want) {
+		t.Fatalf("kept = %q", next.ownedWorktrees)
 	}
 }
 

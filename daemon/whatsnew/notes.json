@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.14",
+      "date": "2026-12-24",
+      "highlights": [],
+      "fixes": [
+        "A computer you no longer allow can't see or steer the Workers it started here."
+      ]
+    },
+    {
       "version": "0.5.13",
       "date": "2026-12-24",
       "highlights": [],
