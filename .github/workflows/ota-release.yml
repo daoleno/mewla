@@ -234,6 +234,10 @@ jobs:
           if [[ "$ANDROID" == true ]]; then
             APK="$RUNNER_TEMP/apk/mewla-android-arm64-v$VERSION.apk"
             if [[ -n "$RUN" ]]; then
+              # Named by the build, not as the release names it.
+              BUILT="$(find "$RUNNER_TEMP/apk" -maxdepth 1 -type f -name '*.apk')"
+              [[ "$(wc -l <<< "$BUILT")" == 1 && -f "$BUILT" ]] || { echo "::error::run $RUN's artifact holds not one APK: ${BUILT:-none}"; exit 1; }
+              [[ "$BUILT" == "$APK" ]] || mv "$BUILT" "$APK"
               ./scripts/verify-apk-release.sh "$APK"
               # Beside its package on the feed: the release, whose download it is otherwise, is not public yet.
               mkdir -p dist/feeds/android && cp "$APK" dist/feeds/android/

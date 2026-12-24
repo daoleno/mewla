@@ -87,6 +87,8 @@ class WorkflowTests(unittest.TestCase):
         package = job(OTA, "ota-package")
         self.assertIn("IOS: ${{ inputs.platforms != 'android' && (", package)
         self.assertIn('./scripts/verify-apk-release.sh "$APK"', package)
+        # The run's artifact names the APK by its build (…-v0.5.12-<commit>-<hash>.apk), the feed as the release does.
+        self.assertIn('''mv "$BUILT" "$APK"''', package)
 
 
 if __name__ == "__main__":
