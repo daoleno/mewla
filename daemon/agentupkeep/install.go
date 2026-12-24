@@ -131,9 +131,12 @@ func otherInstall(c agentcopy.Copy, path, pkg string) (source, *left) {
 		return nil, &left{Code: ReasonOtherTool, Command: "brew upgrade --cask " + c.Package}
 	case agentcopy.App:
 		return nil, &left{Code: ReasonInApp, App: c.AppName}
-	default:
-		return nil, &left{Code: ReasonOtherTool}
+	case agentcopy.Unknown:
+		if src := newOwnWay(c, path, pkg); src != nil {
+			return src, nil
+		}
 	}
+	return nil, &left{Code: ReasonOtherTool}
 }
 
 // pinnedRelease reports that a Codex package folder was put on one release by
@@ -303,9 +306,14 @@ func (s *nodePackage) Tidy() {
 	}
 }
 
+// env holds the package manager to this install. The agent's own update command
+// runs a plain `npm install -g`, which goes where that npm keeps its packages:
+// with two Nodes on a computer that was the other copy.
 func (s *nodePackage) env() []string {
 	env := personEnv(s.path, filepath.Join(s.root, "bin"))
 	switch s.manager {
+	case agentcopy.NPM:
+		env = append(without(env, "npm_config_prefix", "NPM_CONFIG_PREFIX"), "npm_config_prefix="+s.root)
 	case agentcopy.Bun:
 		env = append(without(env, "BUN_INSTALL"), "BUN_INSTALL="+s.root)
 	case agentcopy.PNPM:
@@ -426,9 +434,12 @@ func (*brewCask) Tidy() {}
 
 func (s *brewCask) Command() string { return "brew upgrade --cask " + s.cask }
 
+func (s *brewCask) env() []string {
+	return append(personEnv(s.path, filepath.Join(s.root, "bin")), "NONINTERACTIVE=1", "HOMEBREW_NO_ENV_HINTS=1", "HOMEBREW_NO_INSTALL_CLEANUP=1")
+}
+
 func (s *brewCask) run(ctx context.Context, timeout time.Duration, args ...string) (string, error) {
-	env := append(personEnv(s.path, filepath.Join(s.root, "bin")), "NONINTERACTIVE=1", "HOMEBREW_NO_ENV_HINTS=1", "HOMEBREW_NO_INSTALL_CLEANUP=1")
-	return tool(ctx, timeout, env, filepath.Join(s.root, "bin", "brew"), args...)
+	return tool(ctx, timeout, s.env(), filepath.Join(s.root, "bin", "brew"), args...)
 }
 
 func (s *brewCask) Latest(ctx context.Context) (string, error) {

@@ -18,6 +18,9 @@ type kind struct {
 	// source is how to update a copy, or why it is left alone; nil for an
 	// agent that keeps itself up to date.
 	source func(c agentcopy.Copy, path string) (source, *left)
+	// update are the arguments of the agent's own update command. It knows
+	// ways of installing the agent that Mewla does not, so it goes first.
+	update func(version string) []string
 	// newest is the newest release, for a copy that is left alone.
 	newest func(ctx context.Context) (string, error)
 	// unfit is why a version is left alone whatever installed it.
@@ -71,6 +74,8 @@ type verdict struct {
 
 func (k kind) command() string { return hostdeps.AgentCommand(k.id) }
 
+func updates(string) []string { return []string{"update"} }
+
 func homeDir() string {
 	home, _ := os.UserHomeDir()
 	return home
@@ -90,7 +95,7 @@ func kinds(mewla string) []kind {
 	return []kind{
 		{
 			id: "codex", name: "Codex", says: codexSays,
-			source: codexSource, newest: codexChannelLatest, outside: codexOutside,
+			source: codexSource, update: updates, newest: codexChannelLatest, outside: codexOutside,
 			check: func(ctx context.Context, t trial) (verdict, error) { return checkCodex(ctx, t, mewla) },
 			service: func() backgroundService {
 				return codexService{home: providerpaths.CodexHome(homeDir())}
@@ -99,16 +104,18 @@ func kinds(mewla string) []kind {
 		},
 		{
 			id: "grok", name: "Grok", says: grokSays,
-			source: grokSource, newest: func(ctx context.Context) (string, error) { return grokLatest(ctx, "stable") },
+			source: grokSource, update: updates, newest: func(ctx context.Context) (string, error) { return grokLatest(ctx, "stable") },
 			outside: grokOutside, check: checkGrok,
 		},
 		{
 			id: "pi", name: "pi", says: piSays,
-			source: piSource, newest: piLatest, outside: piOutside, check: checkPi,
+			source: piSource, update: updates, newest: piLatest, outside: piOutside, check: checkPi,
 		},
 		{
 			id: "opencode", name: "OpenCode", says: opencodeSays,
-			source: opencodeSource, newest: opencodeLatest, unfit: opencodeOne, outside: opencodeOutside,
+			source: opencodeSource, newest: opencodeLatest,
+			update: func(version string) []string { return []string{"upgrade", version} },
+			unfit:  opencodeOne, outside: opencodeOutside,
 			align: opencodeAlign, check: checkOpenCode,
 		},
 		{

@@ -379,10 +379,15 @@ OpenCode replaces that service when a newer one starts first, which cancels the
 command of every running turn, so the keeper restarts it itself while nothing
 runs.
 
-Grok's and OpenCode's own installs are one file each: the one that was tried is
-moved into place as their updaters leave it, so a release is fetched once.
-Mewla never runs `grok update --version`: it writes `auto_update = false` into
-the person's config.
+The last step is the agent's own update command (`kind.update`), which knows ways
+of installing it that Mewla does not (`install_other.go`: Vite+, yarn). It is held
+to the copy that Sessions run: `codex update` runs a plain `npm install -g`, which
+without `npm_config_prefix` went to another Node's copy (12-24). Success is again
+what runs afterwards. When the command changes nothing, `source.Install` does it;
+for Grok and OpenCode that puts the file that was tried in place, without a
+second download. A command that does not know its install changes nothing, and
+the agent is left alone. Never `grok update --version`: it writes
+`auto_update = false` into the person's config.
 
 `brain.go` moves Brain's Session. The version it was started with is noted in
 `<state>/agent-updates.json`; one from before the note counts as behind when its

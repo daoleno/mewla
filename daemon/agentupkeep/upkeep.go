@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -584,6 +585,15 @@ func (k *keeper) passCommand(ctx context.Context, copy agentcopy.Copy, path stri
 			return
 		}
 	}
+	if !broken && k.service != nil {
+		// Its own update command restarts the background service too.
+		if service := k.service(); service.Version() != "" {
+			if busy, _ := service.AtWork(ctx); busy {
+				r.ServiceWaiting = true
+				return
+			}
+		}
+	}
 	dir, err := k.trialFolder()
 	if err != nil {
 		logger.Warn("no folder to try a new "+k.name+" in", applog.Err(err))
@@ -640,11 +650,11 @@ func (k *keeper) install(ctx context.Context, copy agentcopy.Copy, src source, v
 		failed("the update was not begun, it cannot be noted", err)
 		return
 	}
-	k.settle(ctx, src, k.put(ctx, src, trials, version), path, r)
+	k.settle(ctx, src, k.put(ctx, copy, src, trials, version, path), path, r)
 }
 
 // put runs the updater, which goes on should this daemon end.
-func (k *keeper) put(ctx context.Context, src source, trials, version string) error {
+func (k *keeper) put(ctx context.Context, copy agentcopy.Copy, src source, trials, version, path string) error {
 	wait, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
 	lock, err := takeInstallLock(wait, filepath.Join(k.opts.StateDir, "agent-install.lock"))
@@ -656,8 +666,56 @@ func (k *keeper) put(ctx context.Context, src source, trials, version string) er
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return src.Install(outliving(ctx, lock), trials, version)
+	ctx = outliving(ctx, lock)
+	done, ownErr := k.updatesItself(ctx, copy, src, version, path)
+	if done || errors.Is(ownErr, errNotKnown) {
+		return ownErr
+	}
+	src.Tidy()
+	return errors.Join(ownErr, src.Install(ctx, trials, version))
 }
+
+// updatesItself runs the agent's own update command and reports whether the
+// version is in, or nothing else is to be tried.
+func (k *keeper) updatesItself(ctx context.Context, copy agentcopy.Copy, src source, version, path string) (bool, error) {
+	if k.update == nil {
+		return false, nil
+	}
+	env := personEnv(path, filepath.Dir(copy.Program))
+	if own, ok := src.(interface{ env() []string }); ok {
+		env = own.env()
+	}
+	args := k.update(version)
+	_, err := tool(ctx, installTimeout, append(env, "CODEX_NON_INTERACTIVE=1"), copy.Program, args...)
+	if ctx.Err() != nil {
+		return true, ctx.Err()
+	}
+	now, saysErr := k.version(ctx, copy.Program, env)
+	if saysErr == nil && !newer(version, now) {
+		return true, nil
+	}
+	if err == nil && noVerdict(saysErr) {
+		return true, saysErr // slow: settle asks again
+	}
+	words := ""
+	if err != nil {
+		words = err.Error()
+	}
+	if unknownInstallRe.MatchString(words) {
+		err = fmt.Errorf("%w: %w", errNotKnown, err)
+	}
+	logger.Info(k.name+"'s own update command did not update it", applog.Err(err), slog.String("command", k.command()+" "+strings.Join(args, " ")))
+	if _, only := src.(*ownWay); !only && errors.Is(err, errNotKnown) {
+		return false, nil // Mewla knows this install
+	}
+	return false, err
+}
+
+// errNotKnown: the agent's own update command does not know how it was
+// installed, and changed nothing.
+var errNotKnown = errors.New("it does not know how it was installed")
+
+var unknownInstallRe = regexp.MustCompile(`(?i)(could not detect|cannot detect) the .*installation method|cannot self-update|update .* manually`)
 
 // settle ends an install by what runs now, not by how the updater ended: npm
 // under mise ends with an error after an install that took.
@@ -673,7 +731,7 @@ func (k *keeper) settle(ctx context.Context, src source, installErr error, path 
 	if err == nil && !newer(cut.To, now) {
 		_, r.Installing = cut.Kept.drop(), nil
 		r.Version, r.Latest, r.Reason, r.Cause = now, "", "", ""
-		logger.Info("updated "+k.name, slog.String("from", cut.From), slog.String("to", now), slog.String("by", src.Command()))
+		logger.Info("updated "+k.name, slog.String("from", cut.From), slog.String("to", now))
 		if k.opts.Updated != nil {
 			k.opts.Updated()
 		}
@@ -705,6 +763,11 @@ func (k *keeper) settle(ctx context.Context, src source, installErr error, path 
 	}
 	_, r.Installing = cut.Kept.drop(), nil
 	r.Version, r.Reason = now, ReasonFailed
+	if errors.Is(installErr, errNotKnown) {
+		// Nothing went wrong, it is the person's to update.
+		r.Reason, r.Cause = ReasonOtherTool, ""
+		return
+	}
 	k.report(k.id+" "+cut.To, "the update did not take, "+k.name+" stays on "+now, problem)
 }
 
@@ -795,7 +858,7 @@ func (k *keeper) mend(ctx context.Context, path string, r *record) bool {
 		return false
 	}
 	defer os.RemoveAll(dir)
-	k.settle(ctx, src, k.put(ctx, src, dir, cut.To), path, r)
+	k.settle(ctx, src, k.put(ctx, cut.Copy, src, dir, cut.To, path), path, r)
 	return r.Installing == nil
 }
 

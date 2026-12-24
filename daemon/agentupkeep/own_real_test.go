@@ -65,6 +65,8 @@ func TestRealOpenCodeIsUpdatedWithItsService(t *testing.T) {
 	ctx := context.Background()
 	path := "/usr/bin:/bin"
 	b := realHome(t, path)
+	// `opencode upgrade` cannot reach its release: the one that was tried goes in.
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:9")
 	program := filepath.Join(b.home, ".opencode", "bin", "opencode")
 	path = filepath.Dir(program) + ":" + path
 	if err := os.MkdirAll(filepath.Dir(program), 0o755); err != nil {
