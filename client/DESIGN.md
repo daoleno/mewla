@@ -148,7 +148,8 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   filter: names only, no numbers.
 - **The sections** (owner 2026-12-24, layout B with the project tabs). Where a
   Work stands is the computer's to say: `daemon/brain/work_list.go` puts every
-  open thing in one section, in order, and sends it as
+  open thing in one section, in order (several Works for one thing are one row that opens their list,
+  `ui/work/ThingPage.tsx`; each Work's page names the thing above its title and leads there), and sends it as
   `brain_snapshot.work_list`; the app (`core/work/list.ts`) only draws and
   counts it, and the widget counts the same list. The rules are cases in
   `core/tray/testdata/work-list.json`, which the daemon's and the app's tests
@@ -809,13 +810,6 @@ and tested):
   The cat's tail row says "Waking up" only while Brain is not hydrated; a
   Brain already known that is reconnecting keeps its state until the
   reconnect stalls, then reads "Reconnecting".
-- **Goal line.** When Brain has declared an objective
-  (`mewla brain objective set`), it heads the Work column and the Work sheet:
-  "Ship atlas-notes v1.4 this week · 2 of 5 back". It never takes header
-  space over the chat. The daemon stops sending it once it is no longer
-  current (`objectiveCurrent`): every child Work is done, everything has
-  been back for 30 minutes, or nothing in it has moved for 12 hours. Brain's
-  own context still has it, so Brain can clear or restate it.
 - A slip in the column opens its live Session, or a small detail sheet when
   the Session is gone. Calendar occurrences that have not run and Brain's
   resource telemetry are not shown; closed Work leaves as soon as the daemon

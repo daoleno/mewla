@@ -397,11 +397,12 @@ func TestItemsWhatBrainAskedInAReply(t *testing.T) {
 func TestCountsAreTheWorkPagesRows(t *testing.T) {
 	review := t0.Add(-48 * time.Hour)
 	snapshot := brain.Snapshot{
+		Things:  []brain.Thing{{ID: "t-1", Name: "One thing", Works: []brain.ThingWork{{ID: "b"}, {ID: "c"}}}},
 		Workers: []brain.WorkerRef{{ID: "s1", Status: "running", Updated: t0}},
 		CurrentWork: []brain.CurrentWork{
 			{ID: "a", Status: brain.WorkWaiting, WorkerSessions: []brain.WorkWorkerSession{{SessionID: "s1", Live: true}}},
 			{ID: "b", Status: brain.WorkRunning},
-			{ID: "c", Status: brain.WorkRunning, Shown: &brain.WorkShown{MergedInto: "b"}},
+			{ID: "c", Status: brain.WorkRunning},
 			{ID: "d", Status: brain.WorkWaiting, List: brain.WorkListFacts{ReviewSince: &review}},
 			{ID: "e", Status: brain.WorkWaiting},
 		},

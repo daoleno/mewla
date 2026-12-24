@@ -146,7 +146,7 @@ on a view of its terminal, and says once that updating Mewla there brings the ch
 From a terminal:
 
 ```sh
-mewla worker spawn -computer mac -executor claude -cwd ~/Projects/site -context ./brief "…"
+mewla worker spawn -new-thing "The site on the Mac" -computer mac -executor claude -cwd ~/Projects/site -context ./brief "…"
 ```
 
 - `worker send`, `capture`, `answer`, `status`, `close` and `release` take the

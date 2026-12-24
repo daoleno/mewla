@@ -554,7 +554,7 @@ jobs:
           # A Worker that only waits (`sleep`; the agent's own arguments are ignored): the stand-in agent is not one the
           # daemon starts a Worker on.
           printf '#!/bin/sh\nexec sleep 3000\n' > "$RUNNER_TEMP/hold.sh"; chmod 755 "$RUNNER_TEMP/hold.sh"
-          "$cli" worker spawn -name "Restart proof" -executor claude -command "$RUNNER_TEMP/hold.sh" -cwd "$RUNNER_TEMP" | tee "$RUNNER_TEMP/spawn.json" || true
+          "$cli" worker spawn -new-thing "Restart proof" -name "Restart proof" -executor claude -command "$RUNNER_TEMP/hold.sh" -cwd "$RUNNER_TEMP" | tee "$RUNNER_TEMP/spawn.json" || true
           # The Worker's id is its Session's (mh-…): the one the spawn printed.
           wid=$(grep -o '"id": "mh-[0-9a-f]*"' "$RUNNER_TEMP/spawn.json" | head -1 | grep -o 'mh-[0-9a-f]*')
           test -n "$wid"

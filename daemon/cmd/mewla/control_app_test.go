@@ -649,7 +649,7 @@ func TestControlAppWorkerSpawnCreatesVisibleDetachedSession(t *testing.T) {
 	}
 
 	resp := app.HandleControlRequest(control.Request{
-		Type:       "worker_spawn",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"},
 		Name:       "Franklin",
 		Executor:   "codex",
 		Cwd:        "/repo/mewla",
@@ -788,7 +788,7 @@ func TestPrepareSpawnWorkAllowsNamedNextAttemptOnlyDuringDeliveredHandling(t *te
 func TestControlAppWorkerSpawnRequiresExplicitWorkingDirectory(t *testing.T) {
 	app := &controlApp{watcher: newFakeControlWatcher()}
 
-	resp := app.HandleControlRequest(control.Request{Type: "worker_spawn", Name: "Franklin"})
+	resp := app.HandleControlRequest(control.Request{Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Franklin"})
 
 	if resp.OK || resp.Error == nil || resp.Error.Code != "missing_cwd" {
 		t.Fatalf("response = %#v", resp)
@@ -806,7 +806,7 @@ func TestControlAppHiddenSpawnCreatesNoWork(t *testing.T) {
 		}),
 	}
 	resp := app.HandleControlRequest(control.Request{
-		Type:   "worker_spawn",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"},
 		Name:   "Hidden host",
 		Cwd:    "/repo/mewla",
 		Prompt: "host only",
@@ -845,7 +845,7 @@ func TestControlAppWorkerSpawnUsesNamedExecutorOrBrainHost(t *testing.T) {
 
 	// Brain names executor, model and reasoning per launch.
 	routed := app.HandleControlRequest(control.Request{
-		Type:            "worker_spawn",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"},
 		WorkerID:        "mewla-worker-brain-hidden:@1",
 		Executor:        "codex",
 		ModelID:         "gpt-6-astra",
@@ -863,7 +863,7 @@ func TestControlAppWorkerSpawnUsesNamedExecutorOrBrainHost(t *testing.T) {
 
 	// Without -executor the launch uses the executor the user runs Brain on.
 	fallback := app.HandleControlRequest(control.Request{
-		Type:   "worker_spawn",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"},
 		Name:   "General",
 		Cwd:    "/repo/mewla",
 		Prompt: "general spawn",
@@ -885,7 +885,7 @@ func TestControlAppWorkerSpawnUsesNamedExecutorOrBrainHost(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	unsupported := app.HandleControlRequest(control.Request{
-		Type:            "worker_spawn",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"},
 		Executor:        "pi",
 		ReasoningEffort: "extreme",
 		Name:            "Bad",
@@ -914,7 +914,7 @@ func TestControlAppWorkerSpawnHardensDelegatedCodexAndPreservesOverrides(t *test
 	// Delegated Codex spawn is hardened so internal progress commands do not
 	// block on approval prompts.
 	codexResp := app.HandleControlRequest(control.Request{
-		Type:     "worker_spawn",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"},
 		Executor: "codex",
 		Name:     "Codex Worker",
 		Cwd:      "/repo/mewla",
@@ -930,7 +930,7 @@ func TestControlAppWorkerSpawnHardensDelegatedCodexAndPreservesOverrides(t *test
 	// Manual hidden Sessions preserve an explicit restricted command.
 	// Delegated conflicts are rejected by the adapter (covered separately).
 	overrideResp := app.HandleControlRequest(control.Request{
-		Type:    "worker_spawn",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"},
 		Command: "codex -s read-only -a on-request",
 		Hidden:  true,
 		Name:    "Pinned Codex",
@@ -947,7 +947,7 @@ func TestControlAppWorkerSpawnHardensDelegatedCodexAndPreservesOverrides(t *test
 	// Claude delegated spawn is also hardened so internal progress commands do not
 	// block on approval prompts.
 	claudeResp := app.HandleControlRequest(control.Request{
-		Type:     "worker_spawn",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"},
 		Executor: "claude",
 		Name:     "Claude Worker",
 		Cwd:      "/repo/mewla",
@@ -962,7 +962,7 @@ func TestControlAppWorkerSpawnHardensDelegatedCodexAndPreservesOverrides(t *test
 
 	// Manual hidden Claude command override is preserved.
 	claudeOverrideResp := app.HandleControlRequest(control.Request{
-		Type:    "worker_spawn",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"},
 		Command: "claude --permission-mode dontAsk",
 		Hidden:  true,
 		Name:    "Pinned Claude",
@@ -1335,7 +1335,7 @@ func TestControlAppWorkerSpawnSubmissionFailureReturnsErrorAndAttention(t *testi
 	}
 
 	resp := app.HandleControlRequest(control.Request{
-		Type:   "worker_spawn",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"},
 		Name:   "Unsubmitted",
 		Cwd:    "/repo/mewla",
 		Prompt: "must execute",
@@ -1380,7 +1380,7 @@ func TestControlAppSpawnSubmissionFailureReconcilesExactlyOnceAcrossRestart(t *t
 		}),
 	}
 	resp := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Name: "Failed admission", Cwd: "/repo/mewla",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Failed admission", Cwd: "/repo/mewla",
 		Prompt: "must execute exactly once",
 	})
 	if resp.OK || resp.Error == nil || resp.Error.Code != "send_prompt_failed" {
@@ -1458,7 +1458,7 @@ func TestControlAppAmbiguousSpawnWithVanishedOwnedSessionStillReturnsFailure(t *
 	}
 
 	resp := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Name: "Vanished", Cwd: "/repo/mewla", Prompt: "cannot remain live",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Vanished", Cwd: "/repo/mewla", Prompt: "cannot remain live",
 	})
 	if resp.OK || resp.Error == nil || resp.Error.Code != "send_prompt_failed" {
 		t.Fatalf("vanished response = %#v", resp)
@@ -1485,7 +1485,7 @@ func TestControlAppPreSubmitLaunchFailureRemainsDefinitive(t *testing.T) {
 	}
 
 	resp := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Name: "Never launched", Cwd: "/repo/mewla", Prompt: "must not submit",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Never launched", Cwd: "/repo/mewla", Prompt: "must not submit",
 	})
 	if resp.OK || resp.Error == nil || resp.Error.Code != "spawn_failed" ||
 		!strings.Contains(resp.Error.Message, fw.createErr.Error()) {
@@ -1515,7 +1515,7 @@ func TestControlAppDefinitelyNotSubmittedSpawnFailureStillProjectsFailure(t *tes
 	}
 
 	resp := app.HandleControlRequest(control.Request{
-		Type:   "worker_spawn",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"},
 		Name:   "NotSubmitted",
 		Cwd:    "/repo/mewla",
 		Prompt: "cannot be delivered",
@@ -2373,7 +2373,7 @@ func TestControlAppWorkerSpawnSaysHowTheAgentEnded(t *testing.T) {
 			"grok": {Name: "grok", Command: "grok"},
 		}),
 	}
-	resp := app.HandleControlRequest(control.Request{Type: "worker_spawn", Name: "Absent", Executor: "grok", Cwd: "/repo/mewla", Prompt: "hi"})
+	resp := app.HandleControlRequest(control.Request{Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Absent", Executor: "grok", Cwd: "/repo/mewla", Prompt: "hi"})
 	if resp.OK || resp.Error == nil || !strings.Contains(resp.Error.Message, "exit code 127") || !strings.Contains(resp.Error.Message, "executable file not found") {
 		t.Fatalf("response = %#v", resp.Error)
 	}
@@ -2402,7 +2402,7 @@ func TestControlAppWorkerSpawnReportsAnAgentThatExitedAtLaunch(t *testing.T) {
 		}),
 	}
 	resp := app.HandleControlRequest(control.Request{
-		Type: "worker_spawn", Name: "Never starts", Cwd: "/repo/mewla", Prompt: "go",
+		Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Never starts", Cwd: "/repo/mewla", Prompt: "go",
 	})
 	if resp.OK || resp.Error == nil || resp.Error.Code != "agent_exited" ||
 		!strings.Contains(resp.Error.Message, "(exit code 127). It printed: zsh:1: command not found: codex") {
@@ -2491,7 +2491,7 @@ func TestControlAppWorkerSpawnNamesWhatABlockedSessionWaitsFor(t *testing.T) {
 				tc.executor: {Name: tc.executor, Command: tc.command},
 			}),
 		}
-		resp := app.HandleControlRequest(control.Request{Type: "worker_spawn", Name: "Blocked", Executor: tc.executor, Cwd: "/repo/mewla", Prompt: "hi"})
+		resp := app.HandleControlRequest(control.Request{Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Blocked", Executor: tc.executor, Cwd: "/repo/mewla", Prompt: "hi"})
 		if resp.OK || resp.Error == nil || resp.Error.Code != "send_prompt_failed" ||
 			!strings.Contains(resp.Error.Message, "agent input not ready") ||
 			!strings.Contains(resp.Error.Message, "waiting on its screen: "+summary) {
@@ -2506,7 +2506,7 @@ func TestControlAppWorkerSpawnNamesWhatABlockedSessionWaitsFor(t *testing.T) {
 		brainStore: newControlBrainStore(t),
 		execs:      work.NewExecutorConfig(map[string]work.Executor{"codex": {Name: "codex", Command: "codex"}}),
 	}
-	resp := app.HandleControlRequest(control.Request{Type: "worker_spawn", Name: "Slow", Executor: "codex", Cwd: "/repo/mewla", Prompt: "hi"})
+	resp := app.HandleControlRequest(control.Request{Type: "worker_spawn", Thing: brain.ThingRef{Name: "A thing"}, Name: "Slow", Executor: "codex", Cwd: "/repo/mewla", Prompt: "hi"})
 	if resp.OK || resp.Error == nil || strings.Contains(resp.Error.Message, "waiting on its screen") {
 		t.Fatalf("plain screen: response = %#v", resp.Error)
 	}

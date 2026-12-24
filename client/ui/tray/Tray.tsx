@@ -37,6 +37,8 @@ import { tray } from "./state";
 export type TrayOpeners = {
   session: (workerId: string) => void;
   work: (workId: string) => void;
+  /** Several Works for one thing: the page that lists them. */
+  thing: (thing: string) => void;
   item: (itemId: string) => void;
   trigger: (triggerId: string) => void;
   calendar: () => void;
@@ -48,6 +50,7 @@ export type TrayOpeners = {
 const PUSH: TrayOpeners = {
   session: (workerId) => openSession(workerId),
   work: (workId) => openWorkDetail(workId),
+  thing: (thing) => openPage({ name: "workThing", thing }),
   item: (itemId) => openCalendarItem(itemId),
   trigger: (triggerId) => openTrigger(triggerId),
   calendar: () => openPage({ name: "calendar" }),
@@ -106,11 +109,12 @@ const WAITING_LISTED = 3;
 const FINGER_MAX = 30_000;
 
 /** A section label (caption 600, soft) with an optional link at the right ("Calendar ›", "All ›"). */
-function Label(props: { title: string; count?: number; link?: string; onLink?: () => void; testID?: string }) {
+/** A section's name and how many rows it has; `flush` on a page, whose words already start at the group's edge. */
+export function Label(props: { title: string; count?: number; flush?: boolean; link?: string; onLink?: () => void; testID?: string }) {
   const mac = MacPane();
   return (
     // Mewla for Mac (win.css `.lp .label`): 11.5/600, 10 above and 4 below, 8 in.
-    <View class={`${mac ? "mb-1 mt-[10px] min-h-[15px] px-2" : "mb-2 mt-6 min-h-[18px] px-4"} flex-row items-center justify-between`}>
+    <View class={`${mac ? "mb-1 mt-[10px] min-h-[15px] px-2" : `mb-2 mt-6 min-h-[18px] ${props.flush ? "px-1" : "px-4"}`} flex-row items-center justify-between`}>
       <Text role="header" class={`${mac ? "text-mac-small" : "text-caption"} font-semibold text-muted-foreground`}>{props.title}</Text>
       <If when={props.count !== undefined}><Text class={`${mac ? "text-mac-small" : "text-caption"} font-semibold text-muted-foreground`} style={{ fontVariant: ["tabular-nums"] }}>{String(props.count)}</Text></If>
       <If when={props.link}>{(link) => <Button style={PRESS} activeStyle={PRESSED} testID={props.testID} onPress={props.onLink} class={`min-h-[44px] ${mac ? "-my-[14.5px]" : "-my-3"} flex-row items-center justify-center pl-4 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
@@ -131,11 +135,11 @@ function Group(props: { children: JSX.Element; testID?: string }) {
  * it stands); a 28 pt tile, the end. A Work its one Worker runs has two targets: the row opens the Work, the Worker's
  * logo (with its ring) opens its Session (owner 11-19 16:10). `plain`: under a fold, no tile, its title where the others' are.
  */
-function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: TrayTarget) => void; selected?: boolean; last?: boolean; plain?: boolean }) {
+export function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: TrayTarget) => void; selected?: boolean; last?: boolean; plain?: boolean }) {
   const row = props.row;
   const mac = MacPane();
   /** A Work that says a sentence (New, Waiting). */
-  const whole = () => row().target.open === "work" && !!row().line;
+  const whole = () => (row().target.open === "work" || row().target.open === "thing") && !!row().line;
   const size = () => (mac ? `${MAC_ROW} ${row().line || row().where ? "min-h-[40px]" : "min-h-[32px]"} ${props.plain ? "pl-[33px]" : ""}` : `gap-3.5 pr-4 ${props.plain ? "pl-[58px]" : "pl-4"} ${row().line || row().where ? "min-h-[68px] py-3" : "min-h-[50px] py-2"}`);
   return (
     <Button style={PRESS} activeStyle={PRESSED} testID="tray-row" accessibilityLabel={[row().title, row().count ? `${row().count} tasks` : "", row().where?.away ? `${row().where!.name}, offline` : "", row().line, row().end, row().mark ? progressMarkLabel(row().mark!) : ""].filter(Boolean).join(", ")} selected={props.selected} onPress={props.onPress}
@@ -237,6 +241,7 @@ export function TrayBody(props: TrayBodyProps) {
   const openTarget = (target: TrayTarget) => {
     if (target.open === "session") return props.open.session(target.workerId);
     if (target.open === "work") return props.open.work(target.workId);
+    if (target.open === "thing") return props.open.thing(target.thing);
     return props.open.item(target.itemId);
   };
   const openRequest = (request: TrayRequest) => {

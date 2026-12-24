@@ -910,6 +910,28 @@ without one gets the default end from that moment (written once), so the
 upgrade raises nothing. Before 12-04 the list held only waits past their end
 (`overdue-waits:<time>`, `work.waits_overdue`).
 
+**Things** (`brain/things.go`, `state/things.json`, 12-25). A thing is what the
+person would call done on its own; its Works take one row on the Work page.
+`worker spawn` (without `-work`) and `brain work create` name it (`-thing <id>`
+or `-new-thing "<name>"`) or are refused with the open ones listed
+(`thing_required`); with `-work` the Work keeps its thing and naming one is
+refused (`thing_kept`). It is a label no lifecycle reads, in a state file of its own
+so an older daemon still starts. Mewla's own Works (a scheduled run's, a
+Trigger's, resource pressure, the read-once lists) are in none and stand alone.
+The person moves a Work (`with`, by naming another Work of the thing) or names
+the thing, and Brain's `mewla brain thing move` or `rename` of what they set is
+refused; a name they clear gives back the one before theirs (`name_before`). A
+thing of one Work (cancelled ones not counted) ends with it; one of several
+stays, under Waiting, until `mewla brain thing close`, the person's own close of
+its last open Work, or its next Work, and goes on Brain's list as
+`thing_open` an hour after its last Work closed, then once a day. Open Works in
+no thing (from before things) are Brain's to sort: one read-once Work
+`unsorted:<time>`, again a day later while any is left; what the person had
+merged became things of theirs. The progress judge reads the thing's other
+Works and writes a line and a word for the whole in the same call; they are
+shown until one of its open Works moves (`said.of`), a Work waiting for a
+scheduled run, which has no row, counted on both sides.
+
 **The acceptance read** (`brain/acceptance.go`, 12-10). Brain owns acceptance,
 and how much checking is enough differs per person and per Work, so the
 runtime dictates none of it: no checklist, no required field, no rule per kind
@@ -950,7 +972,7 @@ sealed in one go arrive as one event; a card sealed before that joins the
 unopened list (a newer Work carries the older lines and replaces it), and one
 sealed while Brain reads the list starts a list of its own. The Work closes as a
 fact (actor `runtime`, no judge call) once Brain's reading ends, like the
-no-owner list, and the stale sweep, the closure judge and Objectives skip it.
+no-owner list, and the stale sweep and the closure judge skip it.
 
 **When the judge cannot answer** (the route refuses it, it is killed, rate
 limited or times out, or its reply is not a verdict), nothing is decided: every

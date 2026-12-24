@@ -29,8 +29,11 @@ type workListCase struct {
 	} `json:"works"`
 	Workers []WorkerRef `json:"workers"`
 	Asks    []asks.Ask  `json:"asks"`
-	Pill    string      `json:"pill"`
-	List    WorkList    `json:"list"`
+	// LeftOpen: the last closed Work of a thing with none open.
+	Things   []Thing           `json:"things"`
+	LeftOpen map[string]string `json:"left_open"`
+	Pill     string            `json:"pill"`
+	List     WorkList          `json:"list"`
 }
 
 // The table the app's test reads too (client/core/tray/workList.test.ts): what
@@ -50,7 +53,7 @@ func TestWorkListTable(t *testing.T) {
 	}
 	lists := make([]WorkList, len(table.Cases))
 	for index, c := range table.Cases {
-		snapshot := Snapshot{Workers: c.Workers, Asks: c.Asks, HeardUntil: table.HeardUntil}
+		snapshot := Snapshot{Workers: c.Workers, Asks: c.Asks, Things: c.Things, LeftOpen: c.LeftOpen, HeardUntil: table.HeardUntil}
 		for _, item := range c.Works {
 			var work CurrentWork
 			if err := json.Unmarshal(item.Work, &work); err != nil {

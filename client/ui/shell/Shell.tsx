@@ -28,6 +28,7 @@ import { ComputerDetail } from "../computer/ComputerDetail";
 import { SwitcherHost } from "../computer/Switcher";
 import { proxiesRemote } from "../computer/computers";
 import { calendarRoute } from "../calendar/routes";
+import { WorkThing } from "../work/ThingPage";
 import { WorkDetail } from "../work/WorkPage";
 import { workLinks } from "../work/links";
 import { Session } from "../screens/Session";
@@ -212,6 +213,7 @@ function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.El
     case "computer": return <ComputerPage nav={pageNav} onSwitchExecutor={openBrainHost} />;
     case "peer": return <ComputerDetail computerKey={route.key} />;
     case "pair": return <PairPage onScreen={() => isTop(index())} onPaired={() => goHome()} />;
+    case "workThing": return <WorkThing thing={route.thing} nav={nav} askBrain={workLinks.askBrain} />;
     case "workDetail": return <WorkDetail workId={route.workId} process={route.process} nav={nav} links={workLinks} />;
     case "calendar":
     case "item":
@@ -249,7 +251,7 @@ function Paged<R>(props: { nav: NavStackState<R>; edge?: "main"; children: JSX.E
 const peeking = computed(() => macRail() && railPeek());
 
 /** The pages the Mac's left pane opens with its rows (a Session, a Work, Calendar and its items, All Sessions). */
-const PANE_PAGES: ReadonlySet<string> = new Set(["session", "workDetail", "calendar", "item", "triggers", "trigger", "run", "workFile", "allSessions"]);
+const PANE_PAGES: ReadonlySet<string> = new Set(["session", "workDetail", "workThing", "calendar", "item", "triggers", "trigger", "run", "workFile", "allSessions"]);
 
 function Stack() {
   return (

@@ -40,6 +40,7 @@ export function targetKey(target: TrayTarget): string {
   switch (target.open) {
     case "session": return `session:${target.workerId}`;
     case "work": return `work:${target.workId}`;
+    case "thing": return `thing:${target.thing}`;
     case "item": return `item:${target.itemId}`;
   }
 }
@@ -72,6 +73,7 @@ export function paneSelection(routes: readonly { name: string; [key: string]: un
   switch (page.name) {
     case "session": return `session:${String(page.workerId)}`;
     case "workDetail": return `work:${String(page.workId)}`;
+    case "workThing": return `thing:${String(page.thing)}`;
     case "item": return `item:${String(page.id)}`;
     case "trigger": return `trigger:${String(page.id)}`;
     case "calendar": return "calendar";

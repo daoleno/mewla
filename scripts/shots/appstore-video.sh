@@ -133,7 +133,7 @@ cleanup() {
 trap cleanup EXIT
 for _ in $(seq 1 60); do (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && break; sleep 1; done
 m() { env -i "${denv[@]}" "$mewla" "$@"; }
-for _ in $(seq 1 60); do m brain work create -state-dir "$state" -id video -title "Fix the flaky checkout test" -objective "Fix the flaky checkout test" > /dev/null 2>&1 && break; sleep 2; done
+for _ in $(seq 1 60); do m brain work create -state-dir "$state" -id video -new-thing "Fix the flaky checkout test" -title "Fix the flaky checkout test" -objective "Fix the flaky checkout test" > /dev/null 2>&1 && break; sleep 2; done
 # No computer use: this Mac's Screen recording grant is not the daemon's, and its card is not what the video shows.
 m agent-use off -state-dir "$state" > /dev/null 2>&1 || log "agent use stays on"
 m worker spawn -state-dir "$state" -work video -executor codex -name "Fix the flaky checkout test" -cwd "$home/projects/shop-web" \

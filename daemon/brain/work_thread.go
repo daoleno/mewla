@@ -100,11 +100,6 @@ func (s *Store) workThreadSourcesOf(workID string) (workThreadSources, error) {
 	item := database.BrainWork[index]
 	src := workThreadSources{work: cloneWork(item), ids: map[string]bool{item.ID: true}}
 	for _, other := range database.BrainWork {
-		if other.Shown != nil && other.Shown.MergedInto == item.ID {
-			src.ids[other.ID] = true
-		}
-	}
-	for _, other := range database.BrainWork {
 		if src.ids[other.ID] && other.Shown != nil {
 			src.soFar = append(src.soFar, other.Shown.SoFar...)
 			src.asked = append(src.asked, other.Shown.Asked...)

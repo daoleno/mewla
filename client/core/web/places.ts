@@ -95,7 +95,8 @@ export type PlacePage =
   | { name: "extensions-tools"; service: string; account?: string }
   | { name: "extensions-agent"; scope: string; project?: string }
   | { name: "workFile"; id: string }
-  | { name: "workDetail"; id: string };
+  | { name: "workDetail"; id: string }
+  | { name: "workThing"; id: string };
 
 /** A place with a URL: a named place, a Work file, or one Session of the current computer; `page`, a page under it. */
 export type WebPlace =
@@ -119,7 +120,7 @@ const FRIENDS_LISTS = ["drafts", "notifications", "bookmarks", "blocked"] as con
 
 /** The place a page belongs to. */
 function placeKeyOfPage(page: PlacePage): "settings" | "friends" | "extensions" | "work" {
-  if (page.name === "workFile" || page.name === "workDetail") return "work";
+  if (page.name === "workFile" || page.name === "workDetail" || page.name === "workThing") return "work";
   return page.name.split("-")[0] as "settings" | "friends" | "extensions";
 }
 
@@ -136,6 +137,7 @@ function pagePath(page: PlacePage): string {
     case "extensions-agent": return `/extensions/agents/${e(page.scope)}${page.project ? `?project=${e(page.project)}` : ""}`;
     case "workFile": return `/work/${e(page.id)}`;
     case "workDetail": return `/work-detail/${e(page.id)}`;
+    case "workThing": return `/work-list/${e(page.id)}`;
     default: {
       if (page.name.startsWith("friends-")) return `/friends/${page.name.slice("friends-".length)}`;
       const segment = Object.keys(SETTINGS_PAGES).find((key) => SETTINGS_PAGES[key].name === page.name);
@@ -168,6 +170,8 @@ function pageOfSegments(first: string, rest: string[], params: URLSearchParams):
       return second ? { name: "workFile", id: second } : null;
     case "work-detail":
       return second ? { name: "workDetail", id: second } : null;
+    case "work-list":
+      return second ? { name: "workThing", id: second } : null;
     case "brain":
       // The app's own link for a Work (mewla://brain/work/<id>), read as a path.
       return second === "work" && third ? { name: "workDetail", id: third } : null;

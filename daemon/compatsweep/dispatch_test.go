@@ -131,7 +131,7 @@ func TestWorkerDispatchOnEachExecutor(t *testing.T) {
 			}
 
 			// Special characters, spawned directly so nothing paraphrases them.
-			response, err := e.cli(2*time.Minute, "worker", "spawn", "@state", "-name", "SweepChars-"+executor, "-executor", executor,
+			response, err := e.cli(2*time.Minute, "worker", "spawn", "@state", "-new-thing", "Sweep", "-name", "SweepChars-"+executor, "-executor", executor,
 				"-cwd", project, "-profile", "quick", "-prompt", specialText+"\nJust reply OK.")
 			root := filepath.Join(e.home, ".claude", "projects")
 			if executor == "codex" {
@@ -170,7 +170,7 @@ func TestWorkerPromptAnsweredFromChat(t *testing.T) {
 	}
 	e.start()
 	c := e.connect(e.pair())
-	response, err := e.cli(2*time.Minute, "worker", "spawn", "@state", "-name", "SweepAsk", "-executor", "claude", "-cwd", project, "-profile", "quick",
+	response, err := e.cli(2*time.Minute, "worker", "spawn", "@state", "-new-thing", "Sweep", "-name", "SweepAsk", "-executor", "claude", "-cwd", project, "-profile", "quick",
 		"-prompt", "Use your AskUserQuestion tool now to ask me exactly one question, \"Which color?\", with the two options Red and Blue. "+
 			"Then write the color I chose, as one word, to the file color.txt in the current folder, and report done.")
 	if err != nil {

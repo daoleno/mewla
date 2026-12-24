@@ -13,8 +13,12 @@ import type { BrainCurrentWork, BrainOpenWork } from "./types";
 export type WorkListRow = {
   /** The Work the row opens. */
   id: string;
-  /** Every Work in it, when it is more than one. */
+  /** The thing it is: what the person would call done on its own (daemon brain/things.go). */
+  thing?: string;
+  /** Its open Works when it has more than one, by their ids. */
   works?: string[];
+  /** The same as rows of their own, each with the section it would be in; the row opens this list. */
+  parts?: (WorkListRow & { section?: WorkSection })[];
   title: string;
   /** Where it stands in a few words ("Drafting"), and in a sentence. */
   state?: string;
@@ -36,7 +40,8 @@ export type WorkListRow = {
 export type WorkSection = "needs" | "fresh" | "progress" | "stuck" | "waiting";
 export type WorkList = Record<WorkSection, WorkListRow[]>;
 
-const SECTIONS: readonly WorkSection[] = ["needs", "fresh", "progress", "stuck", "waiting"];
+/** The sections a Work can be in, in the page's order. */
+export const SECTIONS: readonly WorkSection[] = ["needs", "fresh", "progress", "stuck", "waiting"];
 
 /**
  * The snapshot's list. A computer before it sends each Work's own status only: that is where its row goes. There the
@@ -64,7 +69,7 @@ export function workListOf(snapshot: Record<string, unknown> | null | undefined,
     const sessions = item.worker_sessions?.filter((worker) => worker.live).map((worker) => worker.session_id) ?? [];
     const own = item.attempt_session_id;
     const row: WorkListRow = {
-      id: item.work_id, ...(parts.length ? { works: [item.work_id, ...parts.map((part) => part.work_id)] } : {}), title: workName(item), state: item.shown?.state, line: item.shown?.line, project: item.shown?.project,
+      id: item.work_id, ...(parts.length ? { works: [item, ...parts].map((part) => part.work_id) } : {}), title: workName(item), state: item.shown?.state, line: item.shown?.line, project: item.shown?.project,
       provider: item.worker_sessions?.length === 1 ? item.worker_sessions[0]!.provider : undefined,
       sessions: own && !sessions.includes(own) ? [...sessions, own] : sessions, ring: item.progress, at: item.updated_at,
     };
@@ -77,7 +82,43 @@ export function workListOf(snapshot: Record<string, unknown> | null | undefined,
 
 /** Where the list has a Work: its section, or none (it is closed, or a Trigger's at rest). */
 export function sectionOf(list: WorkList, workId: string): WorkSection | undefined {
-  return SECTIONS.find((section) => list[section].some((row) => row.id === workId || row.works?.includes(workId)));
+  for (const section of SECTIONS) {
+    for (const row of list[section]) {
+      const part = row.parts?.find((work) => work.id === workId);
+      if (part) return part.section ?? section;
+      if (row.id === workId || row.works?.includes(workId)) return section;
+    }
+  }
+  return undefined;
+}
+
+/** A thing's row, while it has a row. */
+export function thingRow(list: WorkList, thing: string): WorkListRow | undefined {
+  return SECTIONS.flatMap((section) => list[section]).find((row) => row.thing === thing);
+}
+
+/** The row a Work is in, with its section. */
+export function rowOfWork(list: WorkList, workId: string): WorkListRow | undefined {
+  return SECTIONS.flatMap((section) => list[section]).find((row) => row.id === workId || row.works?.includes(workId));
+}
+
+/** Whether this computer keeps things: one from before them cannot move a Work. */
+export function hasThings(list: WorkList): boolean {
+  return SECTIONS.some((section) => list[section].some((row) => row.thing));
+}
+
+/** The rows a Work can move into: every other one but those Mewla made itself (a Trigger's event, a Calendar run). */
+export function moveTargets(list: WorkList, workId: string): WorkListRow[] {
+  const own = rowOfWork(list, workId);
+  if (!own || own.trigger || !hasThings(list)) return [];
+  return SECTIONS.flatMap((section) => list[section]).filter((row) => row !== own && !row.trigger);
+}
+
+/** A row's Works by the section each is in, in the page's order: a thing of one Work is that Work. */
+export function rowSections(list: WorkList, row: WorkListRow): { section: WorkSection; rows: WorkListRow[] }[] {
+  const at = SECTIONS.find((section) => list[section].some((other) => other.id === row.id)) ?? "waiting";
+  const parts = row.parts ?? [row];
+  return SECTIONS.map((section) => ({ section, rows: parts.filter((part) => ("section" in part ? part.section : at) === section) })).filter((part) => part.rows.length);
 }
 
 /** The slips with a Work's page saying what the list does: a waiting Work whose Worker is on it works, one Brain has read waits. */

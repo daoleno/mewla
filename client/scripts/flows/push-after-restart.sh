@@ -33,7 +33,7 @@ grep -q 'push registered' "$log" && { echo "the app registered again: this prove
 
 # 4. Brain asks a question on a Work.
 title="Push proof $(date +%s)"
-id=$("$lane/mewla" brain work create -state-dir "$lane/state" -title "$title" -objective "Prove a closed app hears its computer" -status running |
+id=$("$lane/mewla" brain work create -state-dir "$lane/state" -new-thing "$title" -title "$title" -objective "Prove a closed app hears its computer" -status running |
   python3 -I -c 'import json,sys; d=json.load(sys.stdin); print((d.get("brain_work") or d).get("work_id") or "")')
 [[ -n "$id" ]] || { echo "no Work was created"; exit 1; }
 "$lane/mewla" brain work update -state-dir "$lane/state" -id "$id" -question "Ship it?" -choice Ship -choice Wait > /dev/null

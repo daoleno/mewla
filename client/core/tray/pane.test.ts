@@ -37,6 +37,8 @@ describe("the selected row", () => {
   test("a row's key is the page it opens", () => {
     expect(rowKey({ target: { open: "session", workerId: "w1" } })).toBe("session:w1");
     expect(rowKey({ target: { open: "work", workId: "k1" } })).toBe("work:k1");
+    expect(rowKey({ target: { open: "thing", thing: "t1" } })).toBe("thing:t1");
+    expect(paneSelection([{ name: "home" }, { name: "workThing", thing: "t1" }, { name: "workDetail", workId: "k1" }])).toBe("thing:t1");
     expect(rowKey({ target: { open: "item", itemId: "c1" } })).toBe("item:c1");
   });
 });

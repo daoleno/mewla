@@ -573,7 +573,7 @@ function ChatCopy() {
   );
 }
 
-/** A Work's ⋯: Rename, Move to project, Merge with. */
+/** A Work's ⋯: Rename, Move to project, Move to. */
 function WorkMenu() {
   const menu = loop([{ offset: 0, opacity: 0, translateY: -6 }, { offset: 0.2, opacity: 0, translateY: -6 }, { offset: 0.28, opacity: 1, translateY: 0 }, { offset: 0.92, opacity: 1, translateY: 0 }, { offset: 1, opacity: 0, translateY: 0 }]);
   const chosen = loop([{ offset: 0, opacity: 0 }, { offset: 0.5, opacity: 0 }, { offset: 0.55, opacity: 1 }, { offset: 0.92, opacity: 1 }, { offset: 1, opacity: 0 }]);
@@ -604,7 +604,7 @@ function WorkMenu() {
       <Card class="relative w-[150px] self-end gap-0.5 border border-border p-1" style={menu}>
         <Row label="Rename" />
         <Row label="Move to project" chosen={chosen} />
-        <Row label="Merge with…" />
+        <Row label="Move to…" />
         <Press at={0.46} style={{ left: 60, top: 30 }} />
       </Card>
     </View>

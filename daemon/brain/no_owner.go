@@ -43,6 +43,9 @@ const (
 	// askKeptKind is the event Brain records on a Work that waits on the
 	// person, with why they are not asked: the progress judge reads it.
 	askKeptKind = "ask.kept"
+	// thingOpenAfter is how long Brain has, after a thing's last Work closed,
+	// to close the thing or send its next Work.
+	thingOpenAfter = time.Hour
 	// unaskedMax bounds what an unasked Work waits on the person for.
 	unaskedMax = 300
 
@@ -69,6 +72,10 @@ const (
 	// nothing asks them for it, so they cannot know. Whatever owns the Work,
 	// listed once per wait.
 	NoOwnerUnasked = "unasked"
+	// NoOwnerThingOpen: every Work of a thing is closed and Brain has not said
+	// whether the thing is (things.go). Listed once a day until it is, or
+	// until its next Work.
+	NoOwnerThingOpen = "thing_open"
 	// NoOwnerTriggerClosed, NoOwnerTriggerHeld and NoOwnerTriggerUnsettled:
 	// a Trigger's firings do not reach Brain, or Brain read one and left it
 	// (trigger_watch.go).
@@ -109,6 +116,9 @@ type OwnerlessWork struct {
 	// TriggerID is the Trigger whose firings land on the Work (the
 	// trigger_closed and trigger_held reasons).
 	TriggerID string `json:"trigger_id,omitempty"`
+	// ThingID is the thing whose Works are all closed (thing_open); WorkID is
+	// the last of them.
+	ThingID string `json:"thing_id,omitempty"`
 	// Line is where it stands, as the person's list last read it.
 	Line string `json:"line,omitempty"`
 	// WaitsFor is what the ended wait or keep named.
@@ -294,6 +304,23 @@ func (s *Service) noOwnerWorks(now time.Time, carried map[string]string) (listed
 		}
 		listed = append(listed, entry)
 	}
+	left, err := s.store.OpenThings()
+	if err != nil {
+		return nil, false
+	}
+	for _, thing := range left {
+		if len(thing.Open) > 0 || now.Sub(*thing.Since) < thingOpenAfter {
+			continue
+		}
+		if carried[thing.last] != NoOwnerThingOpen {
+			if thing.listedAt != nil && now.Sub(*thing.listedAt) < noOwnerRelistAfter {
+				continue
+			}
+			fresh = true
+		}
+		listed = append(listed, OwnerlessWork{WorkID: thing.last, ThingID: thing.ID, Title: thing.Name, Status: WorkDone, Why: NoOwnerThingOpen,
+			Since: *thing.Since, Age: waitAge(now.Sub(*thing.Since))})
+	}
 	sort.Slice(listed, func(i, j int) bool { return listed[i].Since.Before(listed[j].Since) })
 	return listed, fresh
 }
@@ -423,7 +450,10 @@ func (s *Service) raiseNoOwner() error {
 	return s.deliverNoOwnerList(id)
 }
 
-const noOwnerNext = "For each Work listed, give it one owner or close it: close it if it is finished (work update -status done, or cancelled); send its Worker on, or spawn one; ask the person with -question when only they can decide; set -status waiting -wait-for \"<what>\" -until <time> when something will come; or give a leftover its own Work, calendar item or question. " + uncheckedNext + " " + unaskedNext + " " + triggerNext
+const noOwnerNext = "For each Work listed, give it one owner or close it: close it if it is finished (work update -status done, or cancelled); send its Worker on, or spawn one; ask the person with -question when only they can decide; set -status waiting -wait-for \"<what>\" -until <time> when something will come; or give a leftover its own Work, calendar item or question. " + uncheckedNext + " " + unaskedNext + " " + thingOpenNext + " " + triggerNext
+
+// thingOpenNext is what Brain does with a thing whose Works are all closed.
+const thingOpenNext = "For one listed as thing_open (every Work of the thing thing_id is closed): mewla brain thing close -id <thing_id> when it is finished, or spawn its next Work with -thing <thing_id>."
 
 // unaskedNext is what Brain does with a Work that waits on the person unasked.
 const unaskedNext = "For one listed as unasked (it waits on something only the person can do, and nothing asks them): ask them, in a mewla-ask block of your reply (todo for something to do) or with -question; or, when they already answered, declined or put it off, say so: mewla brain work event -id <id> -kind ask.kept -summary \"<why they are not asked>\"."
@@ -433,6 +463,9 @@ const uncheckedNext = "For one listed as unchecked (you closed it or relayed its
 
 // markListed records that Brain was handed the Work at its state.
 func (s *Store) markListed(entry OwnerlessWork, at time.Time) error {
+	if entry.Why == NoOwnerThingOpen {
+		return s.markThingListed(entry.ThingID, at)
+	}
 	return s.updateWorkProgressLocked(entry.WorkID, func(item *Work) (*WorkEvent, bool) {
 		next := cloneWorkUnowned(item.Unowned)
 		if next == nil {

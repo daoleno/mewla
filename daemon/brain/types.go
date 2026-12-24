@@ -85,7 +85,6 @@ type Snapshot struct {
 	// the newest closed so their cards say how they ended.
 	Asks         []asks.Ask            `json:"asks,omitempty"`
 	WorkBacklog  WorkBacklog           `json:"work_backlog"`
-	Objective    *Objective            `json:"objective,omitempty"`
 	Workers      []WorkerRef           `json:"workers"`
 	HostWorker   *WorkerRef            `json:"host_worker,omitempty"`
 	HostExecutor *work.WorkerExecutor  `json:"host_executor,omitempty"`
@@ -107,6 +106,10 @@ type Snapshot struct {
 	GeneratedAt     time.Time                `json:"generated_at"`
 	// HeardUntil is up to when Brain has read what the person said (heardUntil).
 	HeardUntil time.Time `json:"-"`
+	// Things are what the Works belong to (things.go); LeftOpen names the last
+	// closed Work of each thing with none open that is not finished.
+	Things   []Thing           `json:"-"`
+	LeftOpen map[string]string `json:"-"`
 }
 
 type BrainContext struct {
@@ -119,7 +122,7 @@ type BrainContext struct {
 	// Asks are what Brain asked of the person that is still open.
 	Asks         []asks.Ask            `json:"asks,omitempty"`
 	WorkBacklog  WorkBacklog           `json:"work_backlog"`
-	Objective    *Objective            `json:"objective,omitempty"`
+	Things       []OpenThing           `json:"things"`
 	Playbooks    []PlaybookEntry       `json:"playbooks,omitempty"`
 	HostWorker   *WorkerRef            `json:"host_worker,omitempty"`
 	HostExecutor *work.WorkerExecutor  `json:"host_executor,omitempty"`

@@ -33,6 +33,7 @@ import { STRIP, stripCorner } from "../../core/mac/strip";
 const REPLACE: TrayOpeners = {
   session: (workerId) => openPage({ name: "session", workerId }),
   work: (workId) => openPage({ name: "workDetail", workId }),
+  thing: (thing) => openPage({ name: "workThing", thing }),
   item: (id) => openPage({ name: "item", id }),
   trigger: (id) => openPage({ name: "trigger", id }),
   calendar: () => openPage({ name: "calendar" }),

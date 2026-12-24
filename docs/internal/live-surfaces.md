@@ -68,8 +68,6 @@ One projection, `live.State`, from the Brain snapshot:
   failing that, the Brain chat chips. `question` is
   `{"id", "kind": "work"|"chat", "work_id", "text", "choices"}`, at most three
   choices, shortened for a notification. `needs_count` counts every open ask.
-- `done` / `total` come from the current objective (`total` is 0 without one).
-  `Objective.Done` is exposed here and nowhere else on the wire.
 - `run_key` names the run: a new Worker starting, or a new question, is a new
   key. The phone uses it for "dismissed stays away until a new Work starts".
 - The payload stays well under 2 KB.

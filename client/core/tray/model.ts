@@ -11,7 +11,7 @@ import type { AgentKind, TerminalFlavor } from "../sessions/workerPresentation";
 import type { Worker, WorkerApproval, WorkerPrompt } from "../sessions/workers";
 import { questionTitle, type BrainAsk } from "../timeline/asks";
 import { promptRequestKey } from "../timeline/types";
-import { ringMark, stuckFor, waitDay, type WorkList, type WorkListRow } from "../work/list";
+import { ringMark, SECTIONS, stuckFor, waitDay, type WorkList, type WorkListRow, type WorkSection } from "../work/list";
 import { brainWorkSurface, workName } from "../work/surface";
 import { brainProviderLabel } from "../brainMenu";
 import type { ProgressMark } from "../work/judgedProgress";
@@ -87,6 +87,8 @@ export type TrayTile =
 export type TrayTarget =
   | { open: "session"; workerId: string }
   | { open: "work"; workId: string }
+  /** Several Works for one thing: the list of them. */
+  | { open: "thing"; thing: string }
   | { open: "item"; itemId: string; sessionId?: string };
 
 export interface TrayRow {
@@ -229,6 +231,8 @@ export interface TrayModel {
   stuck: TrayRow[];
   /** For someone, a date, or to be started; the earliest first. */
   waiting: TrayRow[];
+  /** Each Work of a thing of several, as a row of its own: the thing has the one row above. */
+  parts: TrayRow[];
   /** The projects of the open Work, most rows first; empty unless two or more have open Work. */
   projects: string[];
   today: TrayRow[];
@@ -371,23 +375,34 @@ export function sessionRow(worker: Worker, now: number, options: { alias?: strin
 }
 
 /**
- * A Work's row, as the computer placed it: its mark with the judged ring, its name, the end its section has, and the
+ * A Work's row (or a thing's of several), as the computer placed it: its mark with the judged ring, its name, the end its section has, and the
  * computer a Worker of it runs on while that one is not heard from (`where`).
  */
 function workRow(row: WorkListRow, sessions: ReadonlyMap<string, Worker>, part: Pick<TrayRow, "line" | "end"> & Partial<TrayRow>): TrayRow {
   const away = row.sessions?.map((id) => workerWhere(sessions.get(id))).find((where) => where?.away);
   return {
-    key: `work:${row.id}`,
+    // A thing keeps its row while which of its Works comes first changes.
+    key: row.thing ? `thing:${row.thing}` : `work:${row.id}`,
     title: row.title,
     tile: row.trigger ? { kind: "trigger" } : row.provider ? { kind: "agent", agent: agentKindFromProvider(row.provider), flavor: "shell" } : { kind: "brain" },
-    target: { open: "work", workId: row.id },
+    target: row.parts && row.thing ? { open: "thing", thing: row.thing } : { open: "work", workId: row.id },
     // The one Worker on it opens its Session from the mark.
-    tileTarget: row.sessions?.length === 1 && sessions.has(row.sessions[0]!) ? { open: "session", workerId: row.sessions[0]! } : undefined,
+    tileTarget: !row.works && row.sessions?.length === 1 && sessions.has(row.sessions[0]!) ? { open: "session", workerId: row.sessions[0]! } : undefined,
     count: row.works?.length,
     project: row.project,
     ...(away ? { where: away } : {}),
     ...part,
   };
+}
+
+/** A row as its section draws it: where it stands in a word in progress, how long it is stuck, its line and day while it waits, its line and time when it came back. */
+export function sectionRow(section: WorkSection, row: WorkListRow, sessions: ReadonlyMap<string, Worker>, now: number): TrayRow {
+  switch (section) {
+    case "progress": return workRow(row, sessions, { line: "", end: row.state ?? "", mark: ringMark(row) });
+    case "stuck": return workRow(row, sessions, { line: "", end: stuckFor(row.at, now) });
+    case "fresh": return workRow(row, sessions, { line: row.line ?? "", end: row.at ? listTime(Date.parse(row.at), new Date(now)) : "", tile: { kind: "result" }, unread: true });
+    default: return workRow(row, sessions, { line: row.line ?? "", end: waitDay(row.until, now) });
+  }
 }
 
 function stateOf(input: TrayInput, needs: number, running: number, waiting: number): StateControlModel {
@@ -452,11 +467,12 @@ export function trayModel(input: TrayInput): TrayModel {
   const progress = [
     ...own.filter((worker) => worker.status === "running").sort(newest((worker) => worker.running_since ?? worker.started_at))
       .map((worker) => ({ ...sessionRow(worker, input.now), line: "", end: "", live: undefined })),
-    ...work.progress.filter((row) => !row.sessions?.some((id) => asking.has(id))).map((row) => workRow(row, sessions, { line: "", end: row.state ?? "", mark: ringMark(row) })),
+    ...work.progress.filter((row) => !row.sessions?.some((id) => asking.has(id))).map((row) => sectionRow("progress", row, sessions, input.now)),
   ];
-  const stuck = work.stuck.map((row) => workRow(row, sessions, { line: "", end: stuckFor(row.at, input.now) }));
-  const waiting = work.waiting.map((row) => workRow(row, sessions, { line: row.line ?? "", end: waitDay(row.until, input.now) }));
-  const fresh = work.fresh.map((row) => workRow(row, sessions, { line: row.line ?? "", end: row.at ? listTime(Date.parse(row.at), new Date(input.now)) : "", tile: { kind: "result" }, unread: true }));
+  const stuck = work.stuck.map((row) => sectionRow("stuck", row, sessions, input.now));
+  const waiting = work.waiting.map((row) => sectionRow("waiting", row, sessions, input.now));
+  const fresh = work.fresh.map((row) => sectionRow("fresh", row, sessions, input.now));
+  const parts = SECTIONS.flatMap((section) => work[section]).flatMap((row) => row.parts ?? []).map((part) => sectionRow(part.section ?? "progress", part, sessions, input.now));
   const done = own.filter((worker) => worker.status === "done" || worker.status === "failed").sort(newest((worker) => worker.updated_at ?? worker.started_at)).map((worker) => sessionRow(worker, input.now));
 
   const todayRows: TrayRow[] = [...input.today]
@@ -491,6 +507,7 @@ export function trayModel(input: TrayInput): TrayModel {
     progress,
     stuck,
     waiting,
+    parts,
     projects: projectsOf([...needs, ...fresh, ...progress, ...stuck, ...waiting]),
     today,
     todayCount: todayRows.length,

@@ -537,7 +537,7 @@ func TestWorkerAndBrainHelpAreDiscoverable(t *testing.T) {
 	workerHelp := workerOutput.String()
 	for _, want := range []string{
 		"Usage: mewla worker <list|spawn|send|answer|approvals|approve|capture|status|receipt|progress|release|close> [flags]",
-		"mewla worker spawn -name \"Review docs\" -executor codex -reasoning high",
+		"mewla worker spawn -new-thing \"Docs ready for v2\" -name \"Review docs\" -executor codex -reasoning high",
 		"mewla worker capture -id",
 		"mewla worker status -id",
 		"mewla worker progress --status running",
@@ -573,8 +573,8 @@ func TestWorkerAndBrainHelpAreDiscoverable(t *testing.T) {
 	}
 	brainHelp := brainOutput.String()
 	for _, want := range []string{
-		"Usage: mewla brain <workspace|context|playbooks|gc|work|objective|executors|use|live-text> [flags]",
-		"mewla brain objective set",
+		"Usage: mewla brain <workspace|context|playbooks|gc|work|thing|executors|use|live-text> [flags]",
+		"mewla brain thing list",
 		"Reconcile product-owned Brain workspace blocks while preserving user content",
 		"mewla brain workspace --json",
 		"mewla brain context --json",
@@ -964,27 +964,26 @@ func TestFirstDeviceStartupPrintsQRAndLink(t *testing.T) {
 	}
 }
 
-func TestBrainObjectiveCLISendsControlRequests(t *testing.T) {
+func TestBrainThingCommands(t *testing.T) {
 	for _, tc := range []struct {
-		args     []string
-		wantType string
-		wantText string
+		args []string
+		want control.Request
 	}{
-		{args: []string{"set", "Ship", "atlas-notes v1.4"}, wantType: "brain_objective_set", wantText: "Ship atlas-notes v1.4"},
-		{args: []string{"clear"}, wantType: "brain_objective_clear"},
-		{args: nil, wantType: "brain_objective"},
+		{args: nil, want: control.Request{Type: "brain_thing_list"}},
+		{args: []string{"move", "-work", "w1", "-to", "t-1"}, want: control.Request{Type: "brain_thing_move", WorkID: "w1", Thing: brain.ThingRef{ID: "t-1"}}},
+		{args: []string{"move", "-work", "w1", "-new", "Trip to Kyoto"}, want: control.Request{Type: "brain_thing_move", WorkID: "w1", Thing: brain.ThingRef{Name: "Trip to Kyoto"}}},
+		{args: []string{"rename", "-id", "t-1", "-name", "Kyoto"}, want: control.Request{Type: "brain_thing_rename", Thing: brain.ThingRef{ID: "t-1", Name: "Kyoto"}}},
+		{args: []string{"close", "-id", "t-1"}, want: control.Request{Type: "brain_thing_close", Thing: brain.ThingRef{ID: "t-1"}}},
 	} {
 		stateDir := shortControlStateDir(t)
 		handler, done, cancel := startCLIControlServer(t, stateDir)
-		args := append([]string(nil), tc.args...)
-		if len(args) > 0 {
-			args = append([]string{args[0], "--state-dir", stateDir, "--json=false"}, args[1:]...)
-		} else {
-			args = []string{"--state-dir", stateDir, "--json=false"}
+		args := []string{"--state-dir", stateDir, "--json=false"}
+		if len(tc.args) > 0 {
+			args = append([]string{tc.args[0]}, append(args, tc.args[1:]...)...)
 		}
 		var stderr bytes.Buffer
-		if err := runBrainObjective(args, &stderr); err != nil {
-			t.Fatalf("runBrainObjective(%v) error = %v stderr=%s", tc.args, err, stderr.String())
+		if err := runBrainThing(args, &stderr); err != nil {
+			t.Fatalf("runBrainThing(%v) error = %v stderr=%s", tc.args, err, stderr.String())
 		}
 		var req control.Request
 		select {
@@ -994,13 +993,13 @@ func TestBrainObjectiveCLISendsControlRequests(t *testing.T) {
 		}
 		cancel()
 		waitForCLIControlServerShutdown(t, done)
-		if req.Type != tc.wantType || req.Text != tc.wantText {
-			t.Fatalf("%v sent %q %q, want %q %q", tc.args, req.Type, req.Text, tc.wantType, tc.wantText)
+		if req.Type != tc.want.Type || req.WorkID != tc.want.WorkID || req.Thing != tc.want.Thing {
+			t.Fatalf("%v sent %q %q %+v, want %+v", tc.args, req.Type, req.WorkID, req.Thing, tc.want)
 		}
 	}
 	var stderr bytes.Buffer
-	if err := runBrainObjective([]string{"set"}, &stderr); err == nil {
-		t.Fatal("objective set without a title was accepted")
+	if err := runBrainThing([]string{"merge"}, &stderr); err == nil {
+		t.Fatal("an unknown action was accepted")
 	}
 }
 

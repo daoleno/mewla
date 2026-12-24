@@ -107,7 +107,6 @@ func TestLiveStateGetReportsCurrentState(t *testing.T) {
 	f.set(brain.Snapshot{
 		Workers:     []brain.WorkerRef{{ID: "w1", Name: "main:7", Status: "running", Phase: "releasing", Delegated: true, StartedAt: &started}},
 		CurrentWork: []brain.CurrentWork{{ID: "work-1", Title: "perpetuo-fre17-18", AttemptSessionID: "w1"}},
-		Objective:   &brain.Objective{Title: "ship", Total: 5, Done: 2},
 	})
 	f.send(t, map[string]any{"type": "live_state_get", "request_id": "r1"})
 	message := readWebSocketType(t, f.conn, "live_state")
@@ -115,7 +114,7 @@ func TestLiveStateGetReportsCurrentState(t *testing.T) {
 		message = readWebSocketType(t, f.conn, "live_state")
 	}
 	state := message["live"].(map[string]any)
-	if state["kind"] != "running" || state["title"] != "perpetuo-fre17-18" || state["phase"] != "releasing" || state["done"] != float64(2) || state["total"] != float64(5) {
+	if state["kind"] != "running" || state["title"] != "perpetuo-fre17-18" || state["phase"] != "releasing" {
 		t.Fatalf("live = %v", state)
 	}
 	if state["seq"] == nil || state["epoch"] == nil || state["run_key"] == "" {

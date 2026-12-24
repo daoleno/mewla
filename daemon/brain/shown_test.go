@@ -592,40 +592,6 @@ func TestAskedIsThePersonsWordsAndSoFarTheLinesTheRowRead(t *testing.T) {
 	}
 }
 
-// Merging only changes where a Work's row is shown: one level, never into
-// itself, and the judge never writes it.
-func TestAMergeIsThePersonsAndOneLevelDeep(t *testing.T) {
-	f := newProgressJudgeFixture(t, answerShownZh, answerShownLater)
-	other, err := f.store.CreateWork(Work{Title: "Other", Objective: "other"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.service.SetWorkShown(f.workID, ShownMergedInto, f.workID); !errors.Is(err, ErrShownMerge) {
-		t.Fatalf("merge into itself: %v", err)
-	}
-	if _, err := f.service.SetWorkShown(f.workID, ShownMergedInto, "missing"); !errors.Is(err, ErrWorkNotFound) {
-		t.Fatalf("merge into a missing Work: %v", err)
-	}
-	merged, err := f.service.SetWorkShown(other.ID, ShownMergedInto, f.workID)
-	if err != nil || merged.Shown == nil || merged.Shown.MergedInto != f.workID {
-		t.Fatalf("merge = %#v (%v)", merged.Shown, err)
-	}
-	if _, err := f.service.SetWorkShown(f.workID, ShownMergedInto, other.ID); !errors.Is(err, ErrShownMerge) {
-		t.Fatalf("merge into a merged Work, or a Work others are under: %v", err)
-	}
-	f.judgeNow(t, "fix deployed")
-	if got, _ := f.store.Work(other.ID); got.Shown == nil || got.Shown.MergedInto != f.workID {
-		t.Fatalf("a judgment changed the merge: %#v", got.Shown)
-	}
-	if view := merged.Shown.view(); view == nil || view.MergedInto != f.workID {
-		t.Fatalf("lists do not see the merge: %#v", view)
-	}
-	unmerged, err := f.service.SetWorkShown(other.ID, ShownMergedInto, "")
-	if err != nil || unmerged.Shown.MergedInto != "" {
-		t.Fatalf("unmerge = %#v (%v)", unmerged.Shown, err)
-	}
-}
-
 // The Work's open question is shown short in one row (craft plan 12-06, V07/V02): the judge's ask is kept for the
 // question it read, goes when Brain asks nothing, and never stands for a different question.
 func TestTheShortAskFollowsItsQuestion(t *testing.T) {

@@ -2257,8 +2257,8 @@ func runBrainCommand(args []string, stderr io.Writer) error {
 		return runBrainExecutors(args[1:], stderr)
 	case "use":
 		return runBrainUse(args[1:], stderr)
-	case "objective":
-		return runBrainObjective(args[1:], stderr)
+	case "thing":
+		return runBrainThing(args[1:], stderr)
 	case "live-text":
 		return runBrainLiveText(args[1:], stderr)
 	default:
@@ -2469,7 +2469,7 @@ func printWorkerUsage(w io.Writer) {
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Examples:")
 	fmt.Fprintln(w, "  mewla worker list --json")
-	fmt.Fprintln(w, "  mewla worker spawn -name \"Review docs\" -executor codex -reasoning high -cwd /repo -prompt \"Inspect docs\"")
+	fmt.Fprintln(w, "  mewla worker spawn -new-thing \"Docs ready for v2\" -name \"Review docs\" -executor codex -reasoning high -cwd /repo -prompt \"Inspect docs\"")
 	fmt.Fprintln(w, "  mewla worker capture -id mewla-worker-review-docs:@1 --json")
 	fmt.Fprintln(w, "  mewla worker status -id mewla-worker-review-docs:@1 --json")
 	fmt.Fprintln(w, "  mewla worker progress --status running --phase working --attention none --summary \"Reading files\" --task-class lasting_design --event-kind invariant --lease 300")
@@ -2484,7 +2484,7 @@ func printWorkerUsage(w io.Writer) {
 }
 
 func printBrainUsage(w io.Writer) {
-	fmt.Fprintln(w, "Usage: mewla brain <workspace|context|playbooks|gc|work|objective|executors|use|live-text> [flags]")
+	fmt.Fprintln(w, "Usage: mewla brain <workspace|context|playbooks|gc|work|thing|executors|use|live-text> [flags]")
 	fmt.Fprintln(w, "")
 	fmt.Fprintln(w, "Subcommands:")
 	fmt.Fprintln(w, "  workspace      Print the Brain workspace path")
@@ -2505,7 +2505,7 @@ func printBrainUsage(w io.Writer) {
 	fmt.Fprintln(w, "  mewla brain playbooks --json")
 	fmt.Fprintln(w, "  mewla brain gc --json")
 	fmt.Fprintln(w, "  mewla brain work list --json [-all] [-full] [-id <work>]")
-	fmt.Fprintln(w, "  mewla brain objective set \"Ship atlas-notes v1.4 this week\"")
+	fmt.Fprintln(w, "  mewla brain thing list")
 	fmt.Fprintln(w, "  mewla brain executors --json")
 	fmt.Fprintln(w, "  mewla brain use codex")
 }
@@ -2606,7 +2606,8 @@ func parseWorkerSpawnArgs(args []string, stderr io.Writer) (cliConfig, control.R
 	fs.StringVar(&req.PromptFile, "prompt-file", "", "file containing the initial prompt")
 	fs.StringVar(&req.Profile, "profile", "implementation", "Worker lifecycle profile: quick, research, implementation, or long_running")
 	fs.StringVar(&req.ProfileID, "model-profile", "", "optional Model Profile id override; omit to use the selected executor default")
-	fs.StringVar(&req.WorkID, "work", "", "existing Brain Work id to own this delegated Session")
+	fs.StringVar(&req.WorkID, "work", "", "existing Brain Work id to own this delegated Session; it keeps its thing, so without -thing or -new-thing")
+	thingFlags(fs, &req.Thing, "thing", "new-thing")
 	fs.StringVar(&req.Computer, "computer", "", "run the Worker on another of your computers (see mewla computers list); its Work stays here")
 	var completionPolicy string
 	var doneCriteriaRef string
@@ -2616,7 +2617,7 @@ func parseWorkerSpawnArgs(args []string, stderr io.Writer) (cliConfig, control.R
 	fs.StringVar(&contextRef, "context", "", "optional Brain Worklog/context reference (relative to the configured Brain workspace)")
 	fs.BoolVar(&req.Hidden, "hidden", false, "create a hidden session")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: mewla worker spawn -name Franklin -executor codex -cwd /repo -prompt-file task.md [flags]")
+		fmt.Fprintln(stderr, "Usage: mewla worker spawn -thing <id>|-new-thing <name>|-work <id> -name Franklin -executor codex -cwd /repo -prompt-file task.md [flags]")
 		fmt.Fprintln(stderr, "")
 		fs.PrintDefaults()
 	}
@@ -2962,7 +2963,7 @@ func runBrainWorkShowSet(args []string, stderr io.Writer) error {
 	for _, field := range []struct{ name, usage string }{
 		{"title", "the person's title for the row (empty: back to the judge)"},
 		{"project", "the person's project for the row (empty: back to the judge)"},
-		{"merge-into", "show this Work under that Work id (empty: on its own again)"},
+		{"with", "show this Work in the same row as that Work id (empty: on its own)"},
 	} {
 		values[field.name] = fs.String(field.name, "", field.usage)
 	}
@@ -2979,9 +2980,9 @@ func runBrainWorkShowSet(args []string, stderr io.Writer) error {
 		}
 	})
 	if strings.TrimSpace(workID) == "" || len(set) != 1 {
-		return fmt.Errorf("a Work id and exactly one of -title, -project or -merge-into are required")
+		return fmt.Errorf("a Work id and exactly one of -title, -project or -with are required")
 	}
-	field := map[string]brain.ShownField{"title": brain.ShownTitle, "project": brain.ShownProject, "merge-into": brain.ShownMergedInto}[set[0]]
+	field := map[string]brain.ShownField{"title": brain.ShownTitle, "project": brain.ShownProject, "with": brain.ShownWith}[set[0]]
 	resp, err := callControl(cfg, control.Request{Type: "brain_work_shown_set", WorkID: workID, Name: string(field), Text: *values[set[0]]})
 	if err != nil {
 		return err
@@ -3137,13 +3138,15 @@ func runBrainWorkCreate(args []string, stderr io.Writer) error {
 	fs.StringVar(&item.NextAction, "next-action", "", "next useful action")
 	fs.StringVar(&item.WaitFor, "wait-for", "", "current wait condition")
 	fs.StringVar(&item.ContextRef, "context", "", "Brain Worklog/context reference (relative to the configured Brain workspace)")
+	var thing brain.ThingRef
+	thingFlags(fs, &thing, "thing", "new-thing")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 	}
-	resp, err := callControl(cfg, control.Request{Type: "brain_work_create", BrainWork: &item})
+	resp, err := callControl(cfg, control.Request{Type: "brain_work_create", BrainWork: &item, Thing: thing})
 	if err != nil {
 		return err
 	}
@@ -3338,47 +3341,51 @@ func runBrainExecutors(args []string, stderr io.Writer) error {
 	return writeControlResponse(os.Stdout, resp, cfg.json)
 }
 
-func runBrainObjective(args []string, stderr io.Writer) error {
-	fs := flag.NewFlagSet("mewla brain objective", flag.ContinueOnError)
+// thingFlags binds which thing a new or moved Work belongs to.
+func thingFlags(fs *flag.FlagSet, ref *brain.ThingRef, id, name string) {
+	fs.StringVar(&ref.ID, id, "", "the thing the Work belongs to, one of `mewla brain thing list`")
+	fs.StringVar(&ref.Name, name, "", "a new thing for it, named in the person's language by the outcome they want")
+}
+
+func runBrainThing(args []string, stderr io.Writer) error {
+	usage := "Usage: mewla brain thing [list | move -work <id> -to <thing>|-new <name> | rename -id <thing> -name <name> | close -id <thing>]"
+	fs := flag.NewFlagSet("mewla brain thing", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	cfg := cliConfig{json: true}
 	fs.StringVar(&cfg.stateDir, "state-dir", "", "state directory for daemon identity and control socket")
 	fs.BoolVar(&cfg.json, "json", true, "print JSON output")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: mewla brain objective [show | set <title> | clear] [flags]")
+		fmt.Fprintln(stderr, usage)
 		fmt.Fprintln(stderr, "")
-		fmt.Fprintln(stderr, "The current chat thread's objective. The App shows it under the Brain title")
-		fmt.Fprintln(stderr, "with how much Work created for it since has come back (\"… · 2 of 5 back\").")
+		fmt.Fprintln(stderr, "A thing is what the person would call done on its own: one row on their Work page,")
+		fmt.Fprintln(stderr, "with every Work of it. What the person set themselves is refused.")
 		fmt.Fprintln(stderr, "")
 		fs.PrintDefaults()
 	}
-	action := "show"
+	action := "list"
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		action, args = args[0], args[1:]
+	}
+	req := control.Request{Type: "brain_thing_" + action}
+	switch action {
+	case "list":
+	case "move":
+		fs.StringVar(&req.WorkID, "work", "", "Work id")
+		thingFlags(fs, &req.Thing, "to", "new")
+	case "rename":
+		fs.StringVar(&req.Thing.ID, "id", "", "thing id")
+		fs.StringVar(&req.Thing.Name, "name", "", "its name, in the person's language")
+	case "close":
+		fs.StringVar(&req.Thing.ID, "id", "", "thing id; every Work of it is closed")
+	default:
+		fs.Usage()
+		return fmt.Errorf("unknown thing action: %s", action)
 	}
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	req := control.Request{Type: "brain_objective"}
-	switch action {
-	case "show":
-		if fs.NArg() != 0 {
-			return fmt.Errorf("usage: mewla brain objective show")
-		}
-	case "set":
-		req.Type = "brain_objective_set"
-		req.Text = strings.Join(fs.Args(), " ")
-		if strings.TrimSpace(req.Text) == "" {
-			return fmt.Errorf("usage: mewla brain objective set <title>")
-		}
-	case "clear":
-		if fs.NArg() != 0 {
-			return fmt.Errorf("usage: mewla brain objective clear")
-		}
-		req.Type = "brain_objective_clear"
-	default:
-		fs.Usage()
-		return fmt.Errorf("unknown objective action: %s", action)
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 	}
 	resp, err := callControl(cfg, req)
 	if err != nil {
