@@ -550,7 +550,13 @@ func (c *Client) WithdrawWorker(workerID string) error {
 	for _, r := range targets {
 		data := notificationData(workerID, r.serverRef)
 		data["mewla_withdraw"] = collapseKey("worker:" + workerID)
-		body, err := json.Marshal(map[string]any{"to": r.token, "data": data, "priority": "high", "contentAvailable": true})
+		// High wakes a dozing Android phone; APNs takes a background push only
+		// at normal priority.
+		priority := "high"
+		if r.platform == "ios" {
+			priority = "normal"
+		}
+		body, err := json.Marshal(map[string]any{"to": r.token, "data": data, "priority": priority, "contentAvailable": true})
 		if err != nil {
 			return fmt.Errorf("marshal withdraw: %w", err)
 		}

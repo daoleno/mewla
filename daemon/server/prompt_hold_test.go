@@ -328,6 +328,8 @@ func TestLiveSurfacesAskOnlyForThePersonsPrompts(t *testing.T) {
 	if !own.srv.asksPerson(ev.Worker, 0) {
 		t.Fatal("the person's own Session does not ask at once")
 	}
+	// As before this change, it sends the phone no alert push.
+	wantPushes(t, own)
 }
 
 func TestPermissionSentence(t *testing.T) {

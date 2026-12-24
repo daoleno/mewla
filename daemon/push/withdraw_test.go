@@ -25,8 +25,20 @@ func TestWithdrawWorkerSendsADataOnlyPush(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := sent["data"].(map[string]any)
-	if sent["title"] != nil || sent["body"] != nil || sent["contentAvailable"] != true || data["mewla_withdraw"] != "worker:mh-1" || data["worker_id"] != "mh-1" {
+	for _, shown := range []string{"title", "body", "sound", "channelId"} {
+		if _, ok := sent[shown]; ok {
+			t.Fatalf("a withdraw carries %s: %v", shown, sent)
+		}
+	}
+	if sent["priority"] != "high" || sent["contentAvailable"] != true || data["mewla_withdraw"] != "worker:mh-1" || data["worker_id"] != "mh-1" {
 		t.Fatalf("sent = %v", sent)
+	}
+	client.SetDevice("phone", "ios", true)
+	if err := client.WithdrawWorker("mh-1"); err != nil {
+		t.Fatal(err)
+	}
+	if sent["priority"] != "normal" {
+		t.Fatalf("iOS priority = %v", sent["priority"])
 	}
 }
 
