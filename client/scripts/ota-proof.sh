@@ -169,7 +169,17 @@ else
   phone_back() { adb shell am start -W -n "$app/com.daoleno.mewla.MainActivity" > /dev/null; }
   phone_pid() { adb shell pidof "$app" | tr -d '\r'; }
   # What a screen reader finds: the old screen must be gone from it after a restart in place, though it shows either way.
-  phone_nodes() { adb shell uiautomator dump /data/local/tmp/ota-proof.xml > /dev/null; adb shell cat /data/local/tmp/ota-proof.xml | grep -o "<node " | wc -l; }
+  phone_nodes() {
+    local file=/data/local/tmp/ota-proof.xml found
+    for _ in 1 2 3 4 5; do
+      adb shell rm -f "$file" < /dev/null
+      adb shell uiautomator dump "$file" > /dev/null 2>&1 < /dev/null || true
+      found="$(adb shell cat "$file" 2>/dev/null < /dev/null | grep -o "<node " | wc -l || true)"
+      ((found > 0)) && { echo "$found"; return; }
+      sleep 1
+    done
+    echo "unreadable"
+  }
   phone_shot() { adb exec-out screencap -p > "$out/$1.png"; }
   packages() { adb shell ls "/data/data/$app/files/nsh/com.daoleno.mewla/updates" 2>/dev/null | tr -d '\r' || true; }
   phone_log() { adb logcat -d | grep -iE "mewla|updates:|\[ota\]|nsh" > "$out/phone.log" || true; }
@@ -322,7 +332,7 @@ PY
   within 40 "and waits" has next.nshpkg
   # The same screen of the same package, from a cold start.
   cold="$(phone_nodes)"
-  [[ "$nodes" == "$cold" ]] || die "after two restarts in place a screen reader finds $nodes views, after a cold start $cold"
+  [[ "$nodes" == "$cold" && "$cold" != unreadable ]] || die "after two restarts in place a screen reader finds $nodes views, after a cold start $cold"
   say "ok: a screen reader finds the same $cold views after two restarts in place as after a cold start"
   pid="$(phone_pid)"; before=$(asked /ran/five)
   phone_leave; sleep "$((away_s + 1))"; phone_back
