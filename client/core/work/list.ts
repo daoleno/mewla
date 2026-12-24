@@ -38,8 +38,12 @@ export type WorkList = Record<WorkSection, WorkListRow[]>;
 
 const SECTIONS: readonly WorkSection[] = ["needs", "fresh", "progress", "stuck", "waiting"];
 
-/** The snapshot's list. A computer before it sends each Work's own status only: that is where its row goes. */
-export function workListOf(snapshot: Record<string, unknown> | null | undefined): WorkList {
+/**
+ * The snapshot's list. A computer before it sends each Work's own status only: that is where its row goes. There the
+ * Works its Triggers fire into (`triggerWorks`) have a row only while something is done or asked about one, and a Work
+ * shown under another is in that one's row.
+ */
+export function workListOf(snapshot: Record<string, unknown> | null | undefined, triggerWorks: readonly string[] = []): WorkList {
   const sent = snapshot?.work_list as Partial<Record<WorkSection, unknown>> | undefined;
   if (sent) {
     const rows = (value: unknown) => (Array.isArray(value) ? (value as WorkListRow[]).filter((row) => row && typeof row.id === "string") : []);
@@ -47,12 +51,20 @@ export function workListOf(snapshot: Record<string, unknown> | null | undefined)
   }
   const list: WorkList = { needs: [], fresh: [], progress: [], stuck: [], waiting: [] };
   const work = workOfSnapshot(snapshot);
-  for (const item of [...work.current, ...work.open] as (BrainOpenWork & Partial<BrainCurrentWork>)[]) {
-    if (item.status === "cancelled") continue;
+  const items = ([...work.current, ...work.open] as (BrainOpenWork & Partial<BrainCurrentWork>)[]).filter((item) => item.status !== "cancelled");
+  const open = new Set(items.filter((item) => item.status !== "done").map((item) => item.work_id));
+  const under = (item: BrainOpenWork & Partial<BrainCurrentWork>) => {
+    const into = item.shown?.merged_into;
+    return into && into !== item.work_id && open.has(into) && !item.question?.trim() ? into : undefined;
+  };
+  for (const item of items) {
+    const active = item.status === "running" || item.status === "needs_input" || Boolean(item.question?.trim());
+    if (under(item) || (!active && triggerWorks.includes(item.work_id))) continue;
+    const parts = items.filter((other) => under(other) === item.work_id);
     const sessions = item.worker_sessions?.filter((worker) => worker.live).map((worker) => worker.session_id) ?? [];
     const own = item.attempt_session_id;
     const row: WorkListRow = {
-      id: item.work_id, title: workName(item), state: item.shown?.state, line: item.shown?.line, project: item.shown?.project,
+      id: item.work_id, ...(parts.length ? { works: [item.work_id, ...parts.map((part) => part.work_id)] } : {}), title: workName(item), state: item.shown?.state, line: item.shown?.line, project: item.shown?.project,
       provider: item.worker_sessions?.length === 1 ? item.worker_sessions[0]!.provider : undefined,
       sessions: own && !sessions.includes(own) ? [...sessions, own] : sessions, ring: item.progress, at: item.updated_at,
     };

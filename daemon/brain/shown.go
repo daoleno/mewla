@@ -125,13 +125,14 @@ func shownStatus(status WorkStatus) string {
 }
 
 // Limits on what the judge writes, in characters: a row has one line for the
-// title and one for the state.
+// title and two for the line.
 const (
 	// shownMinRunes is the least a title, line or next step says: fewer
 	// characters are not a reading of the Work, whatever the language.
-	shownMinRunes   = 4
-	shownTitleMax   = 60
-	shownLineMax    = 110
+	shownMinRunes = 4
+	shownTitleMax = 60
+	// shownLineMax holds the 18 words the judge may write.
+	shownLineMax    = 160
 	shownNextMax    = 200
 	shownProjectMax = 24
 	// shownStateWidth bounds State, in latin letters: a CJK character is two.

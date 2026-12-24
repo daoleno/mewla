@@ -6,7 +6,7 @@
 import type { BrainHostProblem, BrainSurface, BrainWorkerRef } from "../brain";
 import { approvalAsk, approvalTitle, promptAsk, elapsedShort, isQuestionApproval, promptTitle, readableSummary } from "../sessions/activity";
 import { listTime, sessionRowModel, withoutSessionId } from "../sessions/listRow";
-import { agentKindFromProvider, type WorkerWhere } from "../sessions/workerPresentation";
+import { agentKindFromProvider, workerWhere, type WorkerWhere } from "../sessions/workerPresentation";
 import type { AgentKind, TerminalFlavor } from "../sessions/workerPresentation";
 import type { Worker, WorkerApproval, WorkerPrompt } from "../sessions/workers";
 import { questionTitle, type BrainAsk } from "../timeline/asks";
@@ -370,8 +370,12 @@ export function sessionRow(worker: Worker, now: number, options: { alias?: strin
   };
 }
 
-/** A Work's row, as the computer placed it: its mark with the judged ring, its name, and the end its section has. */
+/**
+ * A Work's row, as the computer placed it: its mark with the judged ring, its name, the end its section has, and the
+ * computer a Worker of it runs on while that one is not heard from (`where`).
+ */
 function workRow(row: WorkListRow, sessions: ReadonlyMap<string, Worker>, part: Pick<TrayRow, "line" | "end"> & Partial<TrayRow>): TrayRow {
+  const away = row.sessions?.map((id) => workerWhere(sessions.get(id))).find((where) => where?.away);
   return {
     key: `work:${row.id}`,
     title: row.title,
@@ -381,6 +385,7 @@ function workRow(row: WorkListRow, sessions: ReadonlyMap<string, Worker>, part: 
     tileTarget: row.sessions?.length === 1 && sessions.has(row.sessions[0]!) ? { open: "session", workerId: row.sessions[0]! } : undefined,
     count: row.works?.length,
     project: row.project,
+    ...(away ? { where: away } : {}),
     ...part,
   };
 }
