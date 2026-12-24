@@ -347,13 +347,15 @@ func commandTool(command string) ConversationTool {
 // when there is none to be found; vars are the plain variables set on the way.
 //
 // A line that only writes a file from a heredoc (`cat > net.sh <<'E'`) prepares
-// too when the command goes on after it: what it does is what comes then.
+// too when the command goes on after it: what it does is what comes then. So
+// does making a folder.
 func commandMain(command string) (line string, segments []shellSegment, main int, vars map[string]string) {
 	command = strings.ReplaceAll(strings.TrimSpace(command), "\\\n", " ")
 	vars = map[string]string{}
 	first := ""
 	lines := strings.Split(command, "\n")
 	wrote := -1
+	var made func() (string, []shellSegment, int, map[string]string)
 	for index := 0; index < len(lines); index++ {
 		line = strings.TrimSpace(lines[index])
 		if index == 0 {
@@ -366,6 +368,13 @@ func commandMain(command string) (line string, segments []shellSegment, main int
 		for at, segment := range segments {
 			if segment.setsUp() {
 				segment.assign(vars)
+				continue
+			}
+			if segment.makesRoom(line) {
+				if made == nil {
+					line, segments, at := line, segments, at
+					made = func() (string, []shellSegment, int, map[string]string) { return line, segments, at, vars }
+				}
 				continue
 			}
 			end, only := heredocWrite(lines, index, segments[at:])
@@ -392,6 +401,9 @@ func commandMain(command string) (line string, segments []shellSegment, main int
 				return line, segments, at, vars
 			}
 		}
+	}
+	if made != nil {
+		return made()
 	}
 	return first, nil, -1, vars
 }
@@ -422,6 +434,22 @@ var heredocPattern = lazyre.New(`<<-?\s*["']?([A-Za-z_][A-Za-z0-9_]*)["']?`)
 // setsUp reports a part that only prepares, or only filters what another printed.
 func (s shellSegment) setsUp() bool {
 	return s.afterPipe && isPipeFilter(s.words) || isSetupSegment(s.words)
+}
+
+// makesRoom reports a part that puts a folder in place for the rest of its
+// line, or a file beside one the line then writes.
+func (s shellSegment) makesRoom(line string) bool {
+	words := commandWords(s.words)
+	if len(words) == 0 {
+		return false
+	}
+	switch words[0] {
+	case "mkdir", "touch", "chmod":
+		return true
+	case "cp":
+		return strings.Contains(line, "<<")
+	}
+	return false
 }
 
 // assign notes the plain values a setup part gives variables.

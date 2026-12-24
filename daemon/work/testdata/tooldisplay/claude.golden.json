@@ -53,11 +53,10 @@
   {
     "call": "command",
     "tool": {
-      "kind": "command",
-      "target": "mkdir -p $TMPDIR/tools \u0026\u0026 cat \u003e $TMPDIR/tools/mcp.py \u003c\u003c'EOF'",
+      "kind": "edit",
+      "target": "$TMPDIR/tools/mcp.py",
       "intent": "Probe the Mac's computer-mcp over SSH",
       "status": "failed",
-      "result": "exit 1",
       "duration_ms": 336
     }
   },

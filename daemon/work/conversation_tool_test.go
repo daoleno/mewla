@@ -226,6 +226,9 @@ func TestCommandToolPastItsSetup(t *testing.T) {
 		{"M=~/bin/mewla-dev\n# look first\n(timeout 90 $M worker list | head -3)", ConversationTool{Kind: ToolKindCommand, Target: "timeout 90 mewla-dev worker list | head -3)"}},
 		{"cat > net.sh <<'E'\nping -c 3 router\nE\nssh mini 'bash -s' < net.sh", ConversationTool{Kind: ToolKindCommand, Target: "ssh mini 'bash -s' < net.sh"}},
 		{"cat > net.sh <<'E'\nping -c 3 router\nE", ConversationTool{Kind: ToolKindEdit, Target: "net.sh"}},
+		{"M=~/bin/mewla-dev; mkdir -p notes; cp a.md notes/; cat > notes/b.md <<'E'\nHi\nE\n$M worker spawn -name b", ConversationTool{Kind: ToolKindCommand, Target: "mewla-dev worker spawn -name b"}},
+		{"mkdir -p notes && cp a.md notes/", ConversationTool{Kind: ToolKindCommand, Target: "cp a.md notes/"}},
+		{"mkdir -p notes", ConversationTool{Kind: ToolKindCommand, Target: "mkdir -p notes"}},
 		// The text of an open quote is no command.
 		{"M=x; ID=$(python3 -c \"\nimport json\nprint(1)\")", ConversationTool{Kind: ToolKindCommand, Target: "M=x; ID=$(python3 -c \""}},
 		{"$M worker list", ConversationTool{Kind: ToolKindCommand, Target: "$M worker list"}},

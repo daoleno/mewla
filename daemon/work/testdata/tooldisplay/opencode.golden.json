@@ -318,7 +318,7 @@
     "call": "bash",
     "tool": {
       "kind": "command",
-      "target": "mkdir -p -m 0700 ~/.hx-worker-backup-2026-09-11 \u0026\u0026 cp -p ~/.hx/settings.yaml ~/.hx/.credentials.yaml ~/.hx-worker-backup-2026-09-11/ \u0026\u0026 chmod 0600 ~/.hx-worker-backup-2026-09-11/settings.yaml ~/.hx-worker-backup-2026-09-11/.credentials.y...",
+      "target": "cp -p ~/.hx/settings.yaml ~/.hx/.credentials.yaml ~/.hx-worker-backup-2026-09-11/ \u0026\u0026 chmod 0600 ~/.hx-worker-backup-2026-09-11/settings.yaml ~/.hx-worker-backup-2026-09-11/.credentials.yaml \u0026\u0026 ls -l ~/.hx-worker-backup-2026-09-11/ \u0026\u0026 ls...",
       "status": "done",
       "duration_ms": 40
     }
@@ -402,7 +402,7 @@
     "call": "bash",
     "tool": {
       "kind": "command",
-      "target": "chmod 0600 ~/.hx-worker-backup-2026-09-11/apply-opencode-go.py \u0026\u0026 python3 ~/.hx-worker-backup-2026-09-11/apply-opencode-go.py; echo \"exit=$?\"; echo \"=== perms ===\"; ls -l ~/.hx/.credentials.yaml ~/.hx/settings.yaml",
+      "target": "python3 ~/.hx-worker-backup-2026-09-11/apply-opencode-go.py; echo \"exit=$?\"; echo \"=== perms ===\"; ls -l ~/.hx/.credentials.yaml ~/.hx/settings.yaml",
       "status": "done",
       "duration_ms": 60
     }
