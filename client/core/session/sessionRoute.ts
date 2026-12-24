@@ -100,6 +100,7 @@ export function resolveTerminalRouteWorker({
   workerId,
   brainHostWorker,
   brainHostServerId,
+  leftList,
 }: {
   storedWorker?: Worker;
   routeSessionHint: TerminalRouteSessionHint;
@@ -108,6 +109,8 @@ export function resolveTerminalRouteWorker({
   workerId: string;
   brainHostWorker?: BrainWorkerRef | null;
   brainHostServerId?: string | null;
+  /** The list had it and no longer does: the hint, which stood in until the list came, makes up none again. */
+  leftList?: boolean;
 }): Worker | undefined {
   const hostMatches = brainHostMatchesRoute({
     brainHostWorker,
@@ -161,6 +164,7 @@ export function resolveTerminalRouteWorker({
   }
 
   if (
+    leftList ||
     !sessionKey ||
     !serverId ||
     !workerId ||

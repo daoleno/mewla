@@ -1,6 +1,28 @@
 {
   "releases": [
     {
+      "version": "0.5.14",
+      "date": "2026-12-24",
+      "highlights": [
+        {
+          "id": "0.5.14-worker-elsewhere-chat",
+          "title": "Chat with Workers on other computers",
+          "line": "A Worker on another computer opens on its chat and real terminal, like one here.",
+          "media": {
+            "scene": "tool-ledger"
+          },
+          "try": {
+            "kind": "open",
+            "target": "sessions"
+          }
+        }
+      ],
+      "fixes": [
+        "A computer you no longer allow can't see or steer the Workers it started here.",
+        "A chat stays open with what you typed when its Session is closed."
+      ]
+    },
+    {
       "version": "0.5.13",
       "date": "2026-12-24",
       "highlights": [

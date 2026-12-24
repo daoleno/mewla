@@ -113,7 +113,10 @@ export function TerminalPane(props: { transport: Transport; targetId: string; ac
   /** Its Attach when the page owns it (Mewla for Mac's header action); otherwise the pane makes its own. */
   attach?: TerminalAttach;
   /** Closes a Session whose program ended (the ended notice's Close); absent where it is not the person's to close. */
-  onClose?: () => void }) {
+  onClose?: () => void;
+  /** Where its notices start, below what the page floats over its top. */
+  noticeTop?: () => number }) {
+  const noticeTop = () => ({ top: props.noticeTop?.() ?? 12 });
   // A program someone may be typing into: the app never starts itself again over it.
   holdsApp(() => true);
   let surface: NativeComponentRef | undefined;
@@ -122,6 +125,7 @@ export function TerminalPane(props: { transport: Transport; targetId: string; ac
   /** The view's own history viewport is above the live screen. */
   const scrolledBack = signal(false);
   const problem = signal("");
+  let problemAt = 0;
   const exited = signal<number | null | undefined>(undefined);
   const historyNotice = signal("");
   const searching = signal(false);
@@ -156,10 +160,16 @@ export function TerminalPane(props: { transport: Transport; targetId: string; ac
       nav.historyChanged(render);
     },
     historyNotice: (text) => historyNotice.set(text),
-    exit: (code) => exited.set(code),
+    exit: (code) => {
+      // A view that could not go on says why, then exits: that is the news, the program may well run on.
+      if (!code || Date.now() - problemAt > 1_000) problem.set("");
+      exited.set(code);
+    },
     error: (message) => {
       if (platform.os === "macos") console.log(`terminal: error ${message}`);
-      return session.attached ? problem.set(message) : wait.fail();
+      if (!session.attached) return wait.fail();
+      problemAt = Date.now();
+      problem.set(message);
     },
   }, { program: () => props.program?.() });
   cleanup(() => session.close());
@@ -367,15 +377,18 @@ export function TerminalPane(props: { transport: Transport; targetId: string; ac
           </View>
         </If>
         <If when={wait.dim()} else={<If when={problem() || exited() !== undefined} else={<If when={scrolledBack() && historyNotice() && !searching()}><Button testID="terminal-history-notice" disabled={historyNotice() !== HISTORY_FAILED} onPress={() => session.retryHistory()}
-            class="absolute left-3 right-3 top-3 rounded-xl border border-border bg-card px-3 py-2">
+            class="absolute left-3 right-3 rounded-xl border border-border bg-card px-3 py-2" style={noticeTop()}>
             <Text class="text-sub text-muted-foreground">{historyNotice()}</Text>
-          </Button></If>}><View class="absolute left-3 right-3 top-3 flex-row items-center gap-3 rounded-xl border border-border bg-card px-3 py-2">
-            <Text testID="terminal-notice" class="flex-1 text-sub">{exited() !== undefined ? `The program ended${exited() === null ? "" : ` (exit ${exited()})`}.` : problem()}</Text>
+          </Button></If>}><View class="absolute left-3 right-3 flex-row items-center gap-3 rounded-xl border border-border bg-card px-3 py-2" style={noticeTop()}
+            onPress={() => {
+              if (exited() === undefined) problem.set("");
+            }}>
+            <Text testID="terminal-notice" class="flex-1 text-sub">{problem() || `The program ended${typeof exited() === "number" ? ` (exit ${exited()})` : ""}.`}</Text>
             <If when={exited() !== undefined && props.onClose}><Button testID="terminal-close" onPress={() => props.onClose?.()} accessibilityLabel="Close this session"
                 class="min-h-[44px] min-w-[44px] items-center justify-center px-2 active:opacity-60">
                 <Text class="text-sub font-semibold">Close</Text>
               </Button></If>
-          </View></If>}><View class="absolute left-3 right-3 top-3 rounded-xl border border-border bg-card px-3 py-2">
+          </View></If>}><View class="absolute left-3 right-3 rounded-xl border border-border bg-card px-3 py-2" style={noticeTop()}>
             <Text testID="terminal-reconnecting" class="text-sub text-muted-foreground">Reconnecting…</Text>
           </View></If>
         <If when={scrolledBack() && rendererFailure() === null}><TerminalJumpControls onSearch={() => searching.set(true)} onPrompt={(direction) => nav.jumpPrompt(direction)}

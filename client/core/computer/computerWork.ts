@@ -24,7 +24,12 @@ export interface SessionWork {
   /** Where it stands, as its own page says it. */
   label: WorkLabel;
   updatedAt?: number;
+  /** The Session ran on this computer, whose person took back the yes of the one that started it: it may run on there. */
+  refusedBy?: string;
 }
+
+/** What is said of a Session whose computer took back the yes. */
+export const refusedLine = (computer: string) => `${computer} no longer lets this computer use it. What ran there may run on.`;
 
 /** A Work the computer named (not current): its label from the fields it sent. */
 function namedLabel(status: BrainWorkStatus, reviewing: boolean, asks: boolean, queued: boolean): WorkLabel {
@@ -52,7 +57,8 @@ export function decodeSessionWorks(frame: Record<string, unknown>): SessionWork[
     const status = STATUSES.has(r.status as BrainWorkStatus) ? (r.status as BrainWorkStatus) : "open";
     const at = typeof r.updated_at === "string" ? Date.parse(r.updated_at) : NaN;
     const reviewing = r.reviewing === true;
-    out.push({ sessionId, workId, title: typeof r.title === "string" ? r.title.trim() : "", status, reviewing, label: namedLabel(status, reviewing, r.asks === true, r.review_queued === true), ...(Number.isFinite(at) ? { updatedAt: at } : {}) });
+    out.push({ sessionId, workId, title: typeof r.title === "string" ? r.title.trim() : "", status, reviewing, label: namedLabel(status, reviewing, r.asks === true, r.review_queued === true), ...(Number.isFinite(at) ? { updatedAt: at } : {}),
+      ...(typeof r.refused_by === "string" && r.refused_by.trim() ? { refusedBy: r.refused_by.trim() } : {}) });
   }
   return out;
 }

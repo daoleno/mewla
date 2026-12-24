@@ -8,6 +8,7 @@ import { markWorkRead, setWorkShown, WORK_KINDS, WORK_MISSING, workAction, workD
 import { kindLabel } from "../../core/stats/insight";
 import type { BrainWorkDetail, BrainWorkStatus } from "../../core/work/types";
 import { sameWorkWorkerLines, workDetailWorkerRow, workProject, workWorkerLines, type WorkWorkerLine } from "../../core/work/workers";
+import { threadIsHere } from "../../core/sessions/workers";
 import { deliverablePictures } from "../../core/work/thread";
 import { closedWord, unclaimedDeliverables } from "../../core/work/outcomes";
 import { progressOutcomes } from "../../core/work/judgedProgress";
@@ -387,6 +388,8 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const reachable = (line: WorkWorkerLine) => {
     if (!line.openable) return false;
     if (!line.where && !line.sessionId.startsWith("rw-")) return true;
+    const listed = sessions().get(line.sessionId);
+    if (listed?.computer && threadIsHere(listed)) return true;
     const live = line.state === "running" || line.state === "blocked" || line.state === "waiting";
     if (live && line.where && !line.where.away && proxiesRemote()) return true;
     return Boolean(line.where?.daemonId && serverForComputer(servers(), line.where.daemonId, current()?.id ?? null));

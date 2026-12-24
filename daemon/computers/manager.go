@@ -100,6 +100,10 @@ type Manager struct {
 	handlers map[string]CallHandler
 	// approvals connect held approvals to their Workers' owners.
 	approvals ApprovalHooks
+	// sessionHooks say more of a lent Session than the watcher (lent.go).
+	sessionHooks *SessionHooks
+	// lentCalls are the calls under way per lent Worker (HandleLent).
+	lentCalls map[string]map[*lentCall]bool
 	// sess runs Workers across computers (sessions.go); nil until Bind.
 	sess *sessions
 	// snapshots is the last turn each lent Session's owner reported, for the
@@ -180,20 +184,25 @@ type servedCall struct {
 }
 
 // underWay counts the calls in both directions, and the commands among them.
+// Those that only wait for news are left out (waitsForNews).
 func (c *peerConn) underWay() (calls, commands int) {
 	c.callMu.Lock()
 	defer c.callMu.Unlock()
-	for _, pending := range c.calls {
-		if pending.call.Method == methodRun {
+	count := func(method string) {
+		if !waitsForNews[method] {
+			calls++
+		}
+		if method == methodRun {
 			commands++
 		}
+	}
+	for _, pending := range c.calls {
+		count(pending.call.Method)
 	}
 	for _, served := range c.serving {
-		if served.method == methodRun {
-			commands++
-		}
+		count(served.method)
 	}
-	return len(c.calls) + len(c.serving), commands
+	return calls, commands
 }
 
 func newPeerConn(ws *websocket.Conn, url string) *peerConn {
@@ -676,8 +685,17 @@ func (m *Manager) hello() Hello {
 		OpenRequests: m.openRequests(),
 		SpawnKeys:    true,
 		Parts:        true,
+		Shares:       m.shares(),
 		Addresses:    m.ownAddresses(),
 	}
+}
+
+// shares: this computer gives the owner of a Worker it runs the Worker's
+// thread and terminal (lent.go).
+func (m *Manager) shares() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sessionHooks != nil
 }
 
 func (m *Manager) ownAddresses() []string {
@@ -814,7 +832,7 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 				m.noteAddrTroubleLocked(key, conn.url)
 			}
 		}
-		m.lastSeen[key] = time.Now().UTC()
+		m.lastSeen[key] = time.Unix(0, conn.heard.Load()).UTC()
 		m.saveSeenLocked(key)
 		quiet := m.lastSeen[key]
 		m.mu.Unlock()
@@ -1021,6 +1039,12 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 			}
 			if quiet := conn.quiet(now); quiet != wasQuiet {
 				wasQuiet = quiet
+				// Its Workers' chats say since when, not only once the link is given up.
+				var since time.Time
+				if quiet {
+					since = time.Unix(0, conn.heard.Load()).UTC()
+				}
+				m.markRemoteQuiet(key, since)
 				m.changed()
 			}
 			if pings%2 == 0 || conn.pace.doubted(now) {
@@ -1137,7 +1161,7 @@ func (m *Manager) forgetInbound(deviceID string) {
 	}
 	// Its Workers here stop being its own, also when it paired again with a
 	// new key: whatever holds the new key starts afresh (review fix 1).
-	m.releaseLentLocked(key)
+	m.releaseLentLocked(func(of string) bool { return of == key })
 	m.dropYesLocked(strings.TrimPrefix(deviceID, "computer-"))
 	if !m.knownKeyLocked(key) {
 		// Revoked, not paired again: this computer does not dial it any more
@@ -1273,6 +1297,34 @@ func (m *Manager) fillLiveLocked(key string, view *PeerView) {
 	view.Drops = m.dropsLocked(key, time.Now())
 }
 
+// linkedBothWaysLocked is the id of the one computer that name, or the start of
+// its id, stands for when it is listed twice: it dials here and is dialed.
+func (m *Manager) linkedBothWaysLocked(name string) string {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	matches := func(match func(PeerView) bool) (id string, count int) {
+		for _, view := range m.peersLocked() {
+			if !match(view) {
+				continue
+			}
+			if count++; count > 1 && view.DaemonID != id {
+				return "", count
+			}
+			id = view.DaemonID
+		}
+		return id, count
+	}
+	id, count := matches(func(view PeerView) bool { return strings.ToLower(view.Name) == lower })
+	if count == 0 && lower != "" {
+		id, count = matches(func(view PeerView) bool {
+			return strings.HasPrefix(strings.ToLower(view.Name), lower) || len(lower) >= 6 && strings.HasPrefix(view.DaemonID, lower)
+		})
+	}
+	if count < 2 {
+		return ""
+	}
+	return id
+}
+
 // resolveLocked finds a computer by name, then by a unique name prefix, then
 // by daemon or device id prefix.
 func (m *Manager) resolveLocked(name string) (string, PeerView, error) {
@@ -1286,6 +1338,10 @@ func (m *Manager) resolveLocked(name string) (string, PeerView, error) {
 			return outboundKey(view.DaemonID)
 		}
 		return inboundKey(view.DeviceID)
+	}
+	if daemonID := m.linkedBothWaysLocked(name); daemonID != "" {
+		view, err := m.viewByDaemonIDLocked(daemonID)
+		return keyOf(view), view, err
 	}
 	lower := strings.ToLower(name)
 	// A full id names one computer whatever the names say (review fix 4).
@@ -1514,6 +1570,14 @@ func (m *Manager) remove(req Request) (Result, error) {
 		logger.Info("computer removed", applog.Computer(req.Computer), "asked_by", askerOf(req))
 	}()
 	m.mu.Lock()
+	if daemonID := m.linkedBothWaysLocked(req.Computer); daemonID != "" {
+		view, _ := m.viewByDaemonIDLocked(daemonID)
+		m.mu.Unlock()
+		// Stopping with a computer ends it both ways.
+		result, err := m.forget(daemonID, req.By)
+		result.Computer = &view
+		return result, err
+	}
 	key, view, err := m.resolveLocked(req.Computer)
 	if err != nil {
 		m.mu.Unlock()
@@ -1586,7 +1650,7 @@ func (m *Manager) removeOutboundLocked(key string, by actor.Actor) {
 		}
 	}
 	m.state.Peers = kept
-	m.releaseLentLocked(key)
+	m.releaseLentLocked(func(of string) bool { return of == key })
 	m.dropYesLocked(strings.TrimPrefix(key, "out:"))
 	m.saveLocked()
 }
@@ -1635,19 +1699,25 @@ func askerOf(req Request) string {
 	return req.Asker
 }
 
-// releaseLentLocked ends a removed computer's hold on the Workers it started
-// here: they keep running as this computer's plain Sessions, which the person
-// can use or close, and what they did that never reached it is dropped.
-func (m *Manager) releaseLentLocked(key string) {
+// releaseLentLocked ends the hold of the computer whose keys of names, one
+// that was removed or that the person lets work here no more, on the Workers
+// it started here: they keep running as this computer's plain Sessions, which
+// the person can use or close, what it reads of them now ends, and what they
+// did that never reached it is dropped.
+func (m *Manager) releaseLentLocked(of func(key string) bool) {
 	for id, record := range m.state.Lent {
-		if record.PeerKey == key {
-			logger.Info("Worker no longer belongs to the removed computer; it keeps running here", applog.Session(record.Session), "worker", id)
+		if of(record.PeerKey) {
+			logger.Info("Worker no longer belongs to the computer that started it; it keeps running here", applog.Computer(m.peerNameLocked(record.PeerKey)), applog.Session(record.Session), "worker", id)
 			delete(m.state.Lent, id)
+			for call := range m.lentCalls[id] {
+				call.end()
+			}
+			go m.afterRelease(record)
 		}
 	}
 	kept := m.state.Facts[:0]
 	for _, fact := range m.state.Facts {
-		if fact.PeerKey != key {
+		if !of(fact.PeerKey) {
 			kept = append(kept, fact)
 		}
 	}

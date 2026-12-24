@@ -14,8 +14,9 @@ import (
 // A Worker this computer's Brain runs on another computer ("rw-…") has its
 // pane there. Its Terminal view here shows that pane as the other computer
 // captures it, read again while someone looks, and types into it with the
-// same calls Brain uses (send_input, send_key): what reached the phone as
-// "pair that computer to see it" is watched from here like a local Worker.
+// same calls Brain uses (send_input, send_key). That is for a computer whose
+// Mewla is too old for more: the others give the real terminal
+// (remote_live_terminal.go).
 
 const remoteTerminalBackendName = "remote"
 
@@ -31,15 +32,15 @@ type remotePane interface {
 
 type remoteTerminalBackend struct {
 	pane remotePane
+	// live is how the computer running a Worker is asked for its terminal,
+	// nil when it cannot give it.
+	live func(id string) remoteTerminalCaller
 	seq  atomic.Uint64
 }
 
 func (b *remoteTerminalBackend) Name() string { return remoteTerminalBackendName }
 
 func (b *remoteTerminalBackend) Open(targetID string, opts terminal.OpenOptions) (terminal.Session, error) {
-	if b.pane == nil {
-		return nil, fmt.Errorf("no computers here")
-	}
 	size := terminal.Size{Cols: opts.Cols, Rows: opts.Rows}
 	if size.Cols <= 0 {
 		size.Cols = 80
@@ -47,8 +48,17 @@ func (b *remoteTerminalBackend) Open(targetID string, opts terminal.OpenOptions)
 	if size.Rows <= 0 {
 		size.Rows = 24
 	}
+	id := fmt.Sprintf("%s#r%d", targetID, b.seq.Add(1))
+	if b.live != nil {
+		if call := b.live(targetID); call != nil {
+			return newLiveRemoteTerminal(id, targetID, size, call), nil
+		}
+	}
+	if b.pane == nil {
+		return nil, fmt.Errorf("no computers here")
+	}
 	return &remoteTerminal{
-		id: fmt.Sprintf("%s#r%d", targetID, b.seq.Add(1)), target: targetID, pane: b.pane, size: size,
+		id: id, target: targetID, pane: b.pane, size: size,
 		events: make(chan terminal.Event, 8),
 	}, nil
 }

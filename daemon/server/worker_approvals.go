@@ -75,6 +75,7 @@ func (s *Server) WorkerApprovalsChanged(workerID string) {
 		return
 	}
 	s.publishWorkerSessionChange(worker)
+	s.lentChanged(worker)
 }
 
 func (s *Server) handleApprovalDecision(conn *websocket.Conn, raw clientMessage) {
@@ -84,6 +85,9 @@ func (s *Server) handleApprovalDecision(conn *websocket.Conn, raw clientMessage)
 	workerID := strings.TrimSpace(raw.WorkerID)
 	if approvals == nil || workerID == "" || strings.TrimSpace(raw.ID) == "" || strings.TrimSpace(raw.OptionID) == "" {
 		s.sendErrorWithRequestID(conn, raw.RequestID, "approval_invalid", "An approval answer needs a worker, an approval and an option.")
+		return
+	}
+	if s.decideRemote(conn, raw) {
 		return
 	}
 	var asked *ApprovalWire

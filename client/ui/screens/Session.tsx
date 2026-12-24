@@ -21,12 +21,14 @@ import { resolveBlockedTerminal } from "../../core/session/blockedTerminalSurfac
 import { shouldLeaveMissingSession } from "../../core/session/missingSession";
 import { resolveInterfaceRenderMode, resolveTerminalRouteWorker, supportsChatInterface, type TerminalRouteSessionHint } from "../../core/session/sessionRoute";
 import { endedSessionHint } from "../../core/session/endedSessions";
-import type { Worker } from "../../core/sessions/workers";
+import { threadIsHere, type Worker } from "../../core/sessions/workers";
+import { refusedLine } from "../../core/computer/computerWork";
+import { askSessionWorks, sessionRefusedBy } from "../computer/sessionWorks";
 import { getInterfaceRenderModes, getWorkerAliases, setInterfaceRenderMode, setWorkerAlias, type StoredInterfaceRenderModes } from "../../core/sessions/deviceState";
 import { sessionRowModel } from "../../core/sessions/listRow";
 import { sessionSkillsPage } from "../../core/extensions/agentExtensionsModel";
 import { makeSessionKey } from "../../core/sessions/sessionKeys";
-import { presentWorker } from "../../core/sessions/workerPresentation";
+import { presentWorker, workerComputerLabel } from "../../core/sessions/workerPresentation";
 import { sessionStateWord } from "../../core/sessions/workerStatusPresentation";
 import { resolveComposerModelControl, runtimeSwitchNote } from "../../core/session/sessionModelHelpers";
 import { canSwitchModel, getThreadRuntime } from "../../core/session/sessionRequests";
@@ -62,6 +64,7 @@ import { brain, connection, current, currentTransport, outbox, problem as connec
 import type { Route, SessionCameFrom } from "../shell/routes";
 import { openNotificationLink } from "../push/push";
 import { switchName } from "../computer/computers";
+import { createAwayLine } from "../computer/awayLine";
 import { TerminalPane } from "../terminal/TerminalPane";
 import { createTerminalAttach } from "../terminal/attach";
 import { createAttachmentUploads } from "../more/files/Pages";
@@ -99,8 +102,13 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   // A Worker that ended and left the list, opened from its Work: what the Work said of it (endedSessions.ts).
   const hint: TerminalRouteSessionHint = { ...endedSessionHint(props.workerId), ...(props.hint ?? {}) };
 
+  const stored = computed(() => workers().find((w) => w.id === props.workerId));
+  const wasListed = signal(Boolean(untracked(stored)));
+  effect(() => { if (stored()) wasListed.set(true); });
   const worker = computed(() => resolveTerminalRouteWorker({
-    storedWorker: workers().find((w) => w.id === props.workerId),
+    storedWorker: stored(),
+    // The hint of the tap that opened it knows neither its agent nor its computer: once listed, never back to that.
+    leftList: !stored() && wasListed(),
     routeSessionHint: hint,
     sessionKey,
     serverId: server.id,
@@ -116,15 +124,15 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     const w = worker();
     if (w) seen.set(w);
   });
-  const listed = computed(() => workers().some((w) => w.id === props.workerId));
+  const listed = computed(() => Boolean(stored()));
   // Ended: it was here (or its Work named it) and the computer's list no longer has it.
   const ended = computed(() => !props.brain && connection() === "connected" && workersHydrated() && !listed() && (Boolean(hint.ended) || Boolean(seen()) && !worker()));
   // Opened from its Work after it ended: its conversation is read, nothing is sent to it.
   const readOnly = computed(() => Boolean(hint.ended) && ended());
   const shownWorker = () => worker() ?? seen();
   const kind = computed(() => (shownWorker() ? presentWorker(shownWorker()!).kind : "terminal"));
-  // A Worker on another computer: its transcript is there, so its view is its pane, proxied by this computer.
-  const canChat = computed(() => !shownWorker()?.computer && supportsChatInterface(kind(), shownWorker()?.capabilities));
+  // One on another computer has its chat here too, unless that computer's Mewla is too old to give it.
+  const canChat = computed(() => threadIsHere(shownWorker()) && supportsChatInterface(kind(), shownWorker()?.capabilities));
   const chosenMode = computed(() => resolveInterfaceRenderMode({ kind: kind(), capabilities: shownWorker()?.capabilities, sessionKey, storedModes: storedModes() }));
 
   // A Session blocked on something no card can answer shows its terminal, once per block.
@@ -141,12 +149,12 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   // Before the computer's list is in (a reload, a link, a notification's cold start) a Session with a chat still reads
   // as a plain terminal, so the terminal counts as out of sight until then: this screen's width never becomes its size.
   const terminalShown = () => mode() === "terminal" && (Boolean(props.brain) || workersHydrated());
-  // A Session this computer ran for another computer's Brain (`lent_to`) whose agent ended: its pane is gone, and
-  // nothing is sent to it from here. With no conversation to show (an empty chat once read, or no chat at all) the
+  // A Session this computer ran for another computer's Brain (`lent_to`) whose agent ended: its pane is gone (no
+  // process; one that only reported "done" still has it), and nothing is sent to it from here. With no conversation to show (an empty chat once read, or no chat at all) the
   // page says so and leads back, never "Ready, send a message" nor an empty terminal (computers round 5).
   const lentEnded = computed(() => {
     const w = shownWorker();
-    return !props.brain && Boolean(w?.lent_to) && w!.status !== "running" && w!.status !== "blocked" && w!.status !== "unknown";
+    return !props.brain && Boolean(w?.lent_to) && !w!.process_id && w!.status !== "running" && w!.status !== "blocked" && w!.status !== "unknown";
   });
   const chooseMode = (next: "chat" | "terminal") => {
     if (next === "chat" && untracked(blocked).blockKey) dismissedBlock.set(untracked(blocked).blockKey);
@@ -196,7 +204,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     onLink: (url: string) => openLink(url),
     onFile: (path: string) => openPath(path),
     fileIdentity: () => (worker(), sessionFiles.identity()),
-    loadImage: (path: string, full?: boolean) => chatImage(transport, server.id, untracked(worker)?.cwd, path, full),
+    loadImage: (path: string, full?: boolean) => chatImage(transport, server.id, untracked(worker)?.cwd, path, full, untracked(shownWorker)?.computer ? props.workerId : undefined),
     // An agent's card (core/genui/card.ts): a press goes to it as the person's message, an error that it may fix it.
     onCardSend: (answer: CardAnswer) => {
       chat.send(cardActionMessage(answer));
@@ -210,6 +218,12 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const durability = signal(hint.durabilityWarning ?? "");
   const fallback = computed(() => terminalFallback(connection(), connectionProblem()));
   const notice = signal("");
+  // On another computer that is not heard from: the chat stays as last known, and says since when.
+  const awayLine = createAwayLine(shownWorker, (text) => notice.set(text));
+  // It left the list: whether its computer took back the yes is asked, for the line that says so.
+  const goneElsewhere = computed(() => ended() && Boolean(seen()?.computer));
+  effect(() => { if (goneElsewhere()) untracked(() => void askSessionWorks([props.workerId], { again: true }).catch(() => {})); });
+  const away = () => (goneElsewhere() && sessionRefusedBy(props.workerId) ? refusedLine(sessionRefusedBy(props.workerId)) : awayLine());
   // What the Session waits on: its requests, from the same model as the tray (an agent's reported
   // decisions, the prompt the daemon read off its terminal, a question its transcript fills in).
   const requests = threadRequests({ workerId: props.workerId }, () => thread().conversation?.events);
@@ -400,7 +414,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   });
   // A DSH Session's web UI, when the computer runs it.
   const dshWeb = signal<string | null>(null);
-  const dshLive = computed(() => kind() === "dsh" && connected());
+  const dshLive = computed(() => kind() === "dsh" && connected() && !worker()?.computer);
   effect(() => {
     if (!dshLive()) return dshWeb.set(null);
     untracked(() => void listSessionServices(transport).then((snapshot) => dshWeb.set(dshWebServiceURL(snapshot.services))).catch(() => dshWeb.set(null)));
@@ -605,7 +619,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const menuHeld = signal(false);
   const pageStack = PageStack();
   /** Its agent's Skills and Plugins in its folder: the project is the Session's, not a guess. */
-  const skillsPage = () => sessionSkillsPage(kind(), shownWorker()?.cwd);
+  const skillsPage = () => shownWorker()?.computer ? undefined : sessionSkillsPage(kind(), shownWorker()?.cwd);
   // Brain's Session takes what Brain's menu does there, on the same terms (only rows that can act now): it keeps
   // its name, stopping it is Switch executor's, and its workspace is Browse workspace (not a repository to review).
   // Mewla for Mac's bar shows only the view and ⋯: Attach (on the terminal) and Git come first in ⋯, Git with no colour.
@@ -667,13 +681,19 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   // The folder, unless the title already is it (a Session without a name of its own): "proj", not "proj / proj · Idle".
   const projectWord = () => {
     const folder = worker()?.cwd ? pathBasename(worker()!.cwd!) : "";
-    return folder && folder !== title() ? folder : "";
+    return [elsewhere(), folder && folder !== title() ? folder : ""].filter(Boolean).join(" · ");
   };
+  /** "on Mini": where it runs, when that is another computer. */
+  const elsewhere = () => (shownWorker()?.computer ? workerComputerLabel(shownWorker()!) : "");
 
   // The capsule header on a phone (SPEC §11, core/shell/capsule.ts): it collapses while the person reads the
   // chat, and comes back at the newest end, on a tap of its name, and when something needs them. The terminal
   // has it collapsed: a tap on the name brings it over the top rows, the next touch in the terminal folds it.
   const capsuled = onPhoneLayout();
+  // What is said over the terminal starts below the Work's bar, which floats over its first 40 on a phone; the
+  // terminal's own notices go below the Session's.
+  const notesTop = () => (capsuled && brainWork() ? 52 : 12);
+  const notesHeight = signal(0);
   const capsule = createCapsule({ collapsed: untracked(mode) === "terminal" });
   // With the side rail up Back and the actions are the rail's: the capsule keeps the mark and the name, on one line.
   const inset = () => (rail() ? capsuleRailInset(safeArea().top) : capsuleInset(safeArea().top));
@@ -722,6 +742,8 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const nameStyle = () => {
     if (capsule.collapsed()) return { ...CAPSULE.nameCompact, lines: 1 };
     if (rail()) return { ...CAPSULE.name, lines: 1 };
+    // Where it runs is the second line, so its name keeps to one.
+    if (elsewhere()) return { ...(nameIsLong() ? CAPSULE.nameLong : CAPSULE.name), lines: 1 };
     return nameIsLong() ? { ...CAPSULE.nameLong, lines: 2 } : { ...CAPSULE.name, lines: 1 };
   };
   // The Brain Work this Session works on, while it is open: one bar under the header leads back to it (owner 12-09).
@@ -759,7 +781,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   // Mewla for Mac's bar has no second line: who runs it and where are the mark's label and the ⋯ menu's title.
   const whoLine = () => props.brain
     ? `${worker() ? presentWorker(worker()!).typeLabel : "Brain"} · workspace`
-    : [shownWorker() ? presentWorker(shownWorker()!).typeLabel : "", projectWord() || (worker()?.cwd ? pathBasename(worker()!.cwd!) : "")].filter(Boolean).join(" · ");
+    : [shownWorker() ? presentWorker(shownWorker()!).typeLabel : "", worker()?.cwd ? pathBasename(worker()!.cwd!) : ""].filter(Boolean).join(" · ");
   const viewLabel = () => (mode() === "chat" ? "Show terminal" : "Show chat");
   const switchView = () => (props.brain ? goHome() : chooseMode(untracked(mode) === "chat" ? "terminal" : "chat"));
   // Mewla for Mac's bar (client/DESIGN.md "The strip"; owner 12-17): the view, then ⋯ at the far right with the menu (the
@@ -810,7 +832,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     else if (untracked(mode) === "terminal") capsule.collapse();
   };
   const capsuleHeader = () => (
-    <Capsule collapsed={capsule.collapsed} compact={Boolean(rail())} hidden={cramped} twoLines={() => !rail() && nameIsLong()} below={<><If when={brainWork()}><WorkBar /></If><If when={durability()}><DurabilityWarning /></If></>}>
+    <Capsule collapsed={capsule.collapsed} compact={Boolean(rail())} hidden={cramped} twoLines={() => !rail() && (nameIsLong() || Boolean(elsewhere()))} below={<><If when={brainWork()}><WorkBar /></If><If when={durability()}><DurabilityWarning /></If></>}>
       <If when={!rail()}><CapsuleBack /></If>
       {/* The name gets the room; a long one takes two balanced lines ending in "…" before the controls. Collapsed,
           one line of 15, ending in "…" at min(200, 52 % of the width). */}
@@ -824,6 +846,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
         <View testID="session-status" class="min-w-0 shrink" style={{ maxWidth: capsule.collapsed() ? capsuleCompactNameWidth(stackWidth()) : undefined }}>
           <Text role="header" class={`font-semibold text-foreground ${nameStyle().lines === 2 ? "line-clamp-2" : "line-clamp-1"}`}
             style={{ fontSize: nameStyle().size, lineHeight: nameStyle().line }}>{title()}</Text>
+          <If when={elsewhere() && !capsule.collapsed() && !rail()}><Text testID="session-elsewhere-line" class="text-caption text-muted-foreground line-clamp-1">{elsewhere()}</Text></If>
         </View>
       </Button>
       <If when={!capsule.collapsed() && !rail()}>{actions(false)}</If>
@@ -879,8 +902,10 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
             onTouchStartCapture={capsuled ? () => capsule.collapse() : undefined}>
             <TerminalPane transport={transport} targetId={props.workerId} active={() => props.active() && terminalShown()} onOpenPath={(path) => openPath(path)} attach={terminalAttach}
               onClose={closable() ? closeEnded : undefined}
+              noticeTop={() => notesTop() + (notesHeight() > 0 ? notesHeight() + 8 : 0)}
               program={() => (props.brain ? brain()?.host_worker?.provider || brain()?.host_executor?.provider : undefined) || (kind() === "terminal" ? undefined : kind())} />
-            <View class="absolute left-3 right-3 top-3 gap-2" style={{ pointerEvents: "box-none" }}>
+            <View testID="terminal-notes" class="absolute left-3 right-3 gap-2" style={{ pointerEvents: "box-none", top: notesTop() }}
+              onLayout={({ bounds }) => notesHeight.set(bounds.size.height)}>
             <If when={fallback()}><View testID="terminal-offline" class="gap-1.5 rounded-xl border border-border bg-card px-3 py-3">
                 <Text class="text-body font-semibold">{fallback()!.title}</Text>
                 <Text class="text-sub text-muted-foreground">{fallback()!.detail}</Text>
@@ -890,6 +915,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
                   </Button></If>
               </View></If>
             {/* The chat shows its notes above the composer; the terminal shows them here (parity #37). */}
+            <If when={away() && mode() === "terminal"}><View testID="terminal-away" class="rounded-xl border border-border bg-card px-3 py-2.5"><Text class="text-sub text-foreground">{away()}</Text></View></If>
             <If when={notice() && mode() === "terminal"}><View testID="terminal-notice" onPress={() => notice.set("")}
                 class="rounded-xl border border-border bg-card px-3 py-2.5"><Text class="text-sub text-foreground">{notice()}</Text></View></If>
             </View>
@@ -922,6 +948,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
                 }}>
                 <If when={editor.edit()}><EditChip editor={editor} /></If>
                 <Each of={dshRun() ? [dshRun()] : []} key={(run) => run}>{(run) => <DSHPanel transport={transport} run={{ workerId: props.workerId, processId: Number(run().split("|")[0]), startedAt: Number(run().split("|")[1]) }} />}</Each>
+                <If when={away()}><Text testID="session-away" class="pb-1.5 text-center text-sub text-muted-foreground">{away()}</Text></If>
                 <If when={notice()}><Text testID="session-toast" class="pb-1.5 text-center text-sub text-muted-foreground" onPress={() => notice.set("")}>{notice()}</Text></If>
               </Composer></If>
             </FileDrop></If>

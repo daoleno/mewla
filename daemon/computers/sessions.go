@@ -65,8 +65,13 @@ type remoteWorker struct {
 	// Last is its projection when its computer was last heard from, so it is
 	// still listed (as not heard from) after this daemon restarts.
 	Last *classifier.Worker `json:"last,omitempty"`
+	// View is what that computer's server last told apps of it (lent.go).
+	View json.RawMessage `json:"view,omitempty"`
 	// Gone is set once its computer said the Session ended.
 	Gone bool `json:"gone,omitempty"`
+	// Refused is set when it is gone because the person there took back the
+	// yes: it may run on, but not for this computer.
+	Refused bool `json:"refused,omitempty"`
 }
 
 // lentSession is a Session this computer runs for another computer's Brain.
@@ -161,6 +166,11 @@ type sessionEvent struct {
 	// Window and PaneAlive are the Worker's fields its JSON leaves out.
 	Window    string `json:"window,omitempty"`
 	PaneAlive bool   `json:"pane_alive,omitempty"`
+	// View is what the running computer's server tells apps of it (lent.go).
+	View json.RawMessage `json:"view,omitempty"`
+	// TakenBack is said with a worker_removed: the Worker runs on, but the
+	// person took back the yes of the computer that started it.
+	TakenBack bool `json:"taken_back,omitempty"`
 }
 
 // withHidden carries what the Worker's JSON leaves out.
@@ -232,6 +242,14 @@ func (s *sessions) drain(m *Manager, key string, queue *eventQueue) {
 		s.eventMu.Unlock()
 		if failed {
 			continue // the resync at the end says it
+		}
+		if event.Event.Type != "worker_removed" && !m.lends(event.Event.WorkerID) {
+			continue // no longer its owner's to hear of
+		}
+		if event.Event.Worker != nil {
+			// Read here, not where the event was made: that holds the
+			// watcher's lock, and this is how the Session is as it leaves.
+			event.View = m.lentView(event.Event.WorkerID)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		err := m.Call(ctx, key, methodEvent, event, nil)
@@ -354,13 +372,26 @@ func (r remoteRouter) Owns(id string) bool {
 	return ok
 }
 
+// goneLocked marks a Worker elsewhere gone. One whose computer says it lets
+// this one work there no more was not ended: its person took back the yes.
+func (m *Manager) goneLocked(record *remoteWorker, takenBack bool) {
+	hello, said := m.hellos[record.PeerKey]
+	record.Gone, record.Last = true, nil
+	record.Refused = record.Refused || takenBack || said && !hello.AllowsYou
+}
+
+// refusedBy is what is said of a Worker whose computer took back the yes.
+func refusedBy(computer string) error {
+	return CodedError(CodeNotAllowed, "%s no longer lets this computer use it; what ran there may run on", computer)
+}
+
 // Forget marks a Worker elsewhere ended, as its computer's removal event
 // would: a kill it confirmed does not wait for that event.
 func (r remoteRouter) Forget(id string) {
 	r.m.mu.Lock()
 	defer r.m.mu.Unlock()
 	if record, ok := r.m.state.Remote[strings.TrimSpace(id)]; ok && !record.Gone {
-		record.Gone, record.Last = true, nil
+		r.m.goneLocked(&record, false)
 		r.m.state.Remote[strings.TrimSpace(id)] = record
 		r.m.saveLocked()
 	}
@@ -373,6 +404,17 @@ func (r remoteRouter) Invoke(id, method string, args watcher.RemoteArgs, reply *
 	if !ok {
 		return fmt.Errorf("Worker %s is not this computer's", id)
 	}
+	if worker.Refused {
+		switch method {
+		case watcher.RemoteProbe:
+			*reply = watcher.RemoteReply{Presence: watcher.SessionPresenceAbsent}
+			return nil
+		case watcher.RemoteAbsence:
+			*reply = watcher.RemoteReply{OK: true}
+			return nil
+		}
+		return refusedBy(worker.Computer)
+	}
 	r.m.noteRemoteWork(worker.ID, args.WorkID)
 	timeout := 20 * time.Second
 	switch method {
@@ -381,13 +423,51 @@ func (r remoteRouter) Invoke(id, method string, args watcher.RemoteArgs, reply *
 		watcher.RemoteKillCompleted, watcher.RemoteKillResting, watcher.RemoteReclaimIdle:
 		timeout = 3 * time.Minute
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	err := r.m.Call(ctx, worker.PeerKey, methodSession, sessionCall{ID: worker.ID, Method: method, Args: args}, reply)
-	if err != nil && ErrorCode(err) == "" && !IsOffline(err) && errors.Is(err, context.DeadlineExceeded) {
-		return &OfflineError{Name: worker.Computer, Since: time.Now().UTC(), Sent: true, Slow: timeout}
+	ask := func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		err := r.m.Call(ctx, worker.PeerKey, methodSession, sessionCall{ID: worker.ID, Method: method, Args: args}, reply)
+		if err != nil && ErrorCode(err) == "" && !IsOffline(err) && errors.Is(err, context.DeadlineExceeded) {
+			return &OfflineError{Name: worker.Computer, Since: time.Now().UTC(), Sent: true, Slow: timeout}
+		}
+		return err
 	}
-	return err
+	if method == watcher.RemoteSendInputReceipt && strings.TrimSpace(args.Receipt) != "" {
+		return settleInput(ask)
+	}
+	return ask(context.Background())
+}
+
+// inputSettle is how long a message to a Worker elsewhere is asked for again
+// when its link drops, within what the app waits for an answer
+// (OUTBOX_ACK_STALL_MS); inputRetryWait is the pause between.
+var (
+	inputSettle    = 150 * time.Second
+	inputRetryWait = time.Second
+)
+
+// settleInput sends a message that carries a receipt, and sends it again when
+// the link drops under it: the computer it goes to answers a receipt it holds
+// with what became of it, and never gives the agent the message twice. A
+// computer that is simply away (no drop lately) fails at once. One that may
+// have it and never says stays unclear.
+func settleInput(ask func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), inputSettle)
+	defer cancel()
+	left := false
+	for {
+		err := ask(ctx)
+		var offline *OfflineError
+		if !errors.As(err, &offline) {
+			return err
+		}
+		left = left || offline.Sent
+		if (!left && offline.Drops == 0 && !offline.Busy) || !sleepCtx(ctx, inputRetryWait) {
+			last := *offline
+			last.Sent = left
+			return &last
+		}
+	}
 }
 
 // Spawn starts a Worker of this computer's Brain on another computer. Its
@@ -520,7 +600,7 @@ func (m *Manager) serveEvent(_ context.Context, peer Peer, raw json.RawMessage) 
 	m.mu.Lock()
 	if record, ok := m.state.Remote[in.Event.WorkerID]; ok {
 		if in.Event.Type == "worker_removed" {
-			record.Gone, record.Last = true, nil
+			m.goneLocked(&record, in.TakenBack)
 			m.state.Remote[in.Event.WorkerID] = record
 			m.saveLocked()
 		} else if in.Event.Worker != nil {
@@ -531,6 +611,7 @@ func (m *Manager) serveEvent(_ context.Context, peer Peer, raw json.RawMessage) 
 		}
 	}
 	m.mu.Unlock()
+	m.takeView(in.Event.WorkerID, in.View)
 	m.sess.watcher.ApplyRemoteEvent(in.Event)
 	return nil, nil
 }
@@ -681,13 +762,17 @@ func (m *Manager) serveSpawn(ctx context.Context, peer Peer, raw json.RawMessage
 }
 
 // lentFor finds the Session a caller's Worker runs in here. Anyone but its
-// owner is answered as if it did not exist.
+// owner is answered as if it did not exist; a computer without the person's
+// yes hears that, whatever it asks of.
 func (m *Manager) lentFor(peer Peer, id string) (lentSession, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.knownKeyLocked(peer.Key) && !m.holdsLocked(peer.Key) {
+		return lentSession{}, m.notAllowed(peer)
+	}
 	record, ok := m.state.Lent[strings.TrimSpace(id)]
 	if !ok || record.PeerKey != peer.Key || !m.knownKeyLocked(peer.Key) {
-		return lentSession{}, CodedError("not_found", "no such Worker on this computer")
+		return lentSession{}, errNoLent()
 	}
 	m.reclaimedLocked(&record, peer.Name)
 	return record, nil
@@ -765,11 +850,12 @@ func (m *Manager) lentBySession(session string) (lentSession, bool) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for id, record := range m.state.Lent {
+	for _, record := range m.state.Lent {
 		if record.Session == session {
 			if !m.knownKeyLocked(record.PeerKey) {
 				// Its computer is gone: the Session is this computer's own.
-				delete(m.state.Lent, id)
+				key := record.PeerKey
+				m.releaseLentLocked(func(of string) bool { return of == key })
 				m.saveLocked()
 				return lentSession{}, false
 			}
@@ -798,6 +884,10 @@ func (m *Manager) serveSession(_ context.Context, peer Peer, raw json.RawMessage
 	if err != nil {
 		// No Session here for this caller: for its owner that is a Session
 		// that ended (this computer said so, or forgot it), never "unknown".
+		// One it has here still, for which the yes has lapsed, is neither.
+		if ErrorCode(err) == CodeNotAllowed && m.lentTo(peer, in.ID) {
+			return nil, err
+		}
 		switch in.Method {
 		case watcher.RemoteProbe:
 			return watcher.RemoteReply{Presence: watcher.SessionPresenceAbsent}, nil
@@ -827,6 +917,7 @@ func (m *Manager) serveSession(_ context.Context, peer Peer, raw json.RawMessage
 	if err != nil {
 		return nil, err
 	}
+	m.beforeInput(record.Session, in.Method)
 	reply := m.sess.watcher.ServeRemote(record.Session, in.Method, rawArgs)
 	return swapIDs(reply, record.Session, record.ID), nil
 }
@@ -843,12 +934,19 @@ func (m *Manager) forwardLentEvent(event watcher.SessionEvent) {
 	event = swapIDs(event, record.Session, record.ID)
 	if event.Type == "worker_removed" {
 		m.dropLent(record.ID)
+	} else if !m.lends(record.ID) {
+		return // told how it is once the yes stands again (resumeLentLocked)
 	}
+	m.sendLentEvent(record, sessionEvent{Event: event})
+}
+
+// sendLentEvent queues an event, in the owner's ids, for the owner.
+func (m *Manager) sendLentEvent(record lentSession, event sessionEvent) {
 	m.sess.eventMu.Lock()
 	m.sess.seq[record.PeerKey]++
-	seq := m.sess.seq[record.PeerKey]
+	event.Epoch, event.Seq = m.sess.epoch, m.sess.seq[record.PeerKey]
 	m.sess.eventMu.Unlock()
-	m.sess.enqueue(m, record.PeerKey, withHidden(sessionEvent{Epoch: m.sess.epoch, Seq: seq, Event: event}))
+	m.sess.enqueue(m, record.PeerKey, withHidden(event))
 }
 
 // resyncLent tells an owner whose channel just opened what its Workers here
@@ -865,7 +963,7 @@ func (m *Manager) resyncLent(key string) {
 	m.mu.Lock()
 	var records []lentSession
 	for _, record := range m.state.Lent {
-		if record.PeerKey == key {
+		if record.PeerKey == key && m.holdsLocked(key) {
 			records = append(records, record)
 		}
 	}
@@ -883,7 +981,11 @@ func (m *Manager) resyncLent(key string) {
 			event.Worker = swapIDs(worker, record.Session, record.ID)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		err := m.Call(ctx, key, methodEvent, withHidden(sessionEvent{Event: event}), nil)
+		told := withHidden(sessionEvent{Event: event})
+		if event.Worker != nil {
+			told.View = m.lentView(record.ID)
+		}
+		err := m.Call(ctx, key, methodEvent, told, nil)
 		cancel()
 		if event.Type == "worker_removed" {
 			m.dropLent(record.ID)
@@ -911,6 +1013,24 @@ func (m *Manager) disowned(id string) {
 	m.saveLocked()
 	m.mu.Unlock()
 	logger.Info("computer has no such Worker; its Session is closed unless that computer asks for it", applog.Computer(m.PeerName(record.PeerKey)), applog.Session(record.Session), "worker", id, "within", disownGrace)
+}
+
+// lentTo reports whether peer started a Worker that is here under id, whether
+// or not it may still act on it.
+func (m *Manager) lentTo(peer Peer, id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	record, ok := m.state.Lent[strings.TrimSpace(id)]
+	return ok && record.PeerKey == peer.Key
+}
+
+// lends reports whether the computer that started a Worker here may hear of
+// it and act on it now.
+func (m *Manager) lends(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	record, ok := m.state.Lent[id]
+	return ok && m.holdsLocked(record.PeerKey)
 }
 
 func (m *Manager) dropLent(id string) {
@@ -1055,8 +1175,11 @@ func (m *Manager) markRemoteQuiet(key string, since time.Time) {
 		if worker == nil {
 			continue
 		}
-		at := since
-		worker.ComputerQuietSince = &at
+		worker.ComputerQuietSince = nil
+		if !since.IsZero() {
+			at := since
+			worker.ComputerQuietSince = &at
+		}
 		m.sess.watcher.ApplyRemoteEvent(watcher.SessionEvent{Type: "worker_metadata_change", WorkerID: id, Worker: worker})
 	}
 	m.mu.Lock()

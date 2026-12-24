@@ -316,6 +316,10 @@ func (w *Watcher) ApplyRemoteEvent(event SessionEvent) {
 	}
 	switch {
 	case event.Type == "worker_removed":
+		if event.Worker == nil {
+			// As last known: what is told to apps and Brain names it by this.
+			event.Worker = cloneWorker(w.remoteWorkers[id])
+		}
 		delete(w.remoteWorkers, id)
 	case event.Worker != nil:
 		worker := cloneWorker(event.Worker)

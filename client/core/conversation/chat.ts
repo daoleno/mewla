@@ -258,15 +258,15 @@ export class Chat {
     for (const entry of outbox.entriesFor(serverId, target.targetId, target.conversationScopeKey)) {
       if (this.rowFor(entry.id)) continue;
       const failed = entry.state === "undeliverable";
-      // One the computer may have taken (it could not prove it) is matched to its echo by when it was sent.
-      const unproven = entry.state === "uncertain" || entry.failureCode === "input_uncertain";
+      // Sent before this chat opened: it is matched to its echo by when it was sent. Without that the thread's first
+      // message was taken for it, and one still waiting (its computer away) was gone after a reload (12-24).
       const rowId = this.addPending({
         body: entry.text.trim(),
         sentText: entry.text.trim(),
         attachments: (entry.attachments ?? []).map((file) => ({ name: file.name, path: file.path, mimeType: file.content_type })),
         lifecycle: failed ? "failed" : "pending",
         dispatchRequestId: entry.id,
-        ...(unproven ? { sentAt: entry.createdAt } : {}),
+        sentAt: entry.createdAt,
         ...(entry.work ? { work: entry.work } : {}),
         ...(failed ? { failureCode: entry.failureCode, failureMessage: undeliveredSendError(entry.failureCode) } : {}),
       });

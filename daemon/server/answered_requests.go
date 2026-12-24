@@ -140,8 +140,18 @@ func (s *Server) withAnsweredRequests(sessionID string, conversation work.CodexC
 	if len(records) == 0 {
 		return conversation
 	}
+	// A Worker elsewhere brings the answers its own computer recorded; one
+	// recorded here too is shown once, as recorded here (it names the device).
+	recorded := make(map[string]bool, len(records))
+	for _, record := range records {
+		recorded["answered:"+record.ID] = true
+	}
 	events := make([]work.CodexConversationEvent, 0, len(conversation.Events)+len(records))
-	events = append(events, conversation.Events...)
+	for _, event := range conversation.Events {
+		if !recorded[event.ID] {
+			events = append(events, event)
+		}
+	}
 	for index := len(records) - 1; index >= 0; index-- {
 		events = append(events, answeredConversationEvent(records[index]))
 	}

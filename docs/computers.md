@@ -16,7 +16,9 @@ that started it.
 
 The reverse direction is its own switch, on Linux's Permissions. A computer
 that paired in and isn't allowed yet is a switch that is off. Switching it off
-takes the yes back, with no question.
+takes the yes back, with no question: that computer then neither sees nor
+types into the Workers it started here, and they keep running as this
+computer's own Sessions.
 
 The computer that uses the other dials it, so the used one must be reachable
 over Tailscale, an HTTPS address, or the address your phone uses (not Mewla
@@ -34,8 +36,10 @@ mewla computers allow linux             # on the used one: linux may use it
 
 Only you can say yes, from a terminal of your own; Brain, a Worker or another
 computer is refused. `mewla computers allow <computer> -no` takes it back:
-new Workers, reads and commands stop at once, while Workers already started
-keep running until you close them.
+new Workers, reads and commands stop at once. Workers that computer already
+started keep running here as this computer's own Sessions: it no longer reads
+their chat or terminal, or sends to them, and a new yes does not give them
+back. What it had read before, it keeps.
 
 What a connected computer may do, and how it is checked:
 [Security and privacy](security-and-privacy.md#your-other-computers).
@@ -131,6 +135,14 @@ The Work card says where its Worker runs ("on Mac"); tapping that opens the
 computer's page. The computer's page lists its Workers by their Work. Its questions and permission
 prompts come to the Brain that started it.
 
+Its Session opens here as any other does, on its chat: the same rows, history,
+questions, attached files, queue, stop and model, under a line that says where
+it runs. **Show terminal** is its real terminal, typed into as if it ran here.
+Its Git, web services and skills stay on that computer.
+
+A computer with a Mewla from before 0.5.14 has no chat to give: its Worker opens
+on a view of its terminal, and says once that updating Mewla there brings the chat.
+
 From a terminal:
 
 ```sh
@@ -223,7 +235,11 @@ computer's rules, executors and sign-ins.
 
 A Worker keeps running when the link drops, and its card says since when the
 computer was last heard from. What it reports waits there and arrives when
-the link is back; nothing that could repeat an effect is resent. Starting a
+the link is back; nothing that could repeat an effect is resent. Its chat stays
+readable here and says since when, then catches up without gaps or doubles. A
+message you sent as the link went is asked again when it is back, and reaches
+the agent once; one that still could not be proven to arrive says **Not sent**
+and leaves the choice to you. Starting a
 Worker, reading a file or running a command fails at once while the computer
 is offline.
 

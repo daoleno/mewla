@@ -11,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/computers"
+	"github.com/daoleno/mewla/daemon/watcher"
 )
 
 // slowLink stands between two computers like the relay path of 12-23: it takes
@@ -117,7 +119,12 @@ func overSlowLink(t *testing.T, ctx context.Context, rate float64) (linux, mac *
 	linux, mac = newComputer(t, ctx, "manjaro"), newComputer(t, ctx, "studio")
 	link = newSlowLink(t, mac.addr, rate)
 	mac.addr = link.addr
-	connectWithPhone(t, pairPhone(t, linux, mac), linux, mac)
+	var started []string
+	bind(linux, &started)
+	bind(mac, &started)
+	phone := pairPhone(t, linux, mac)
+	connectWithPhone(t, phone, linux, mac)
+	letUse(t, phone, linux, mac)
 	eventually(t, "online", func() bool { return linux.peer("mac").Online })
 	key, _, err := linux.manager.PeerKey("mac")
 	if err != nil {
@@ -217,17 +224,38 @@ func TestALinkThatAnswersNothingIsRenewed(t *testing.T) {
 	linux, mac, link, key := overSlowLink(t, ctx, 10<<20)
 	mac.manager.SetHandler("test.small", func(context.Context, computers.Peer, json.RawMessage) (any, error) { return "ok", nil })
 	answersWithin(t, linux, key, "before", 5*time.Second)
-	opened := link.opened.Load()
+	spawned, err := linux.manager.Spawn(ctx, mac.auth.DaemonID()[:12], computers.SpawnRequest{Executor: "claude", Cwd: "/w", Name: "w"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	quietSince := func() *time.Time {
+		if worker := linux.watcher.GetWorker(spawned.ID); worker != nil {
+			return worker.ComputerQuietSince
+		}
+		return nil
+	}
+	says := func() {
+		mac.watcher.ApplyRemoteEvent(watcher.SessionEvent{Type: "worker_metadata_change", WorkerID: lentSession, Worker: &classifier.Worker{ID: lentSession, Name: "w"}})
+	}
+	says()
+	eventually(t, "its Worker is listed", func() bool { return linux.watcher.GetWorker(spawned.ID) != nil })
+	opened, frozen := link.opened.Load(), time.Now()
 
 	link.frozen.Store(true)
 	eventually(t, "a link that answers nothing is not called online", func() bool {
 		view := linux.peer("mac")
 		return !view.Online && view.NotAnswering
 	})
+	eventually(t, "its Worker says since when", func() bool { return quietSince() != nil })
+	if since := *quietSince(); since.After(frozen.Add(200 * time.Millisecond)) {
+		t.Fatalf("not heard from since %s, frozen at %s", since, frozen)
+	}
 	time.Sleep(200 * time.Millisecond)
 	link.frozen.Store(false) // for new connections; the old one stays dead
 	eventually(t, "the link is opened anew", func() bool { return linux.peer("mac").Online && link.opened.Load() > opened })
 	answersWithin(t, linux, key, "after", 5*time.Second)
+	says()
+	eventually(t, "its Worker is heard from again", func() bool { return quietSince() == nil })
 }
 
 // Calls that fill every slot of a channel do not keep it from hearing the

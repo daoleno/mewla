@@ -64,6 +64,8 @@ export function conversationUnavailableReason(reason?: string): string {
       return "Chat could not read this session transcript. Open the terminal view.";
     case "worker_not_found":
       return "This Worker session is no longer available.";
+    case "computer_away":
+      return "Its computer isn't connected, and nothing of this chat has reached here yet. It opens once that computer is back.";
     case "session_not_ready":
       return "This chat is getting ready.";
     default:

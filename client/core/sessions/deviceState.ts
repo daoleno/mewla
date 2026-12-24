@@ -10,6 +10,7 @@
  * | `mewla:codex_render_modes` | JSON object, Session key → `"chat"` or `"terminal"`. |
  * | `mewla:recent_agent_opens` | JSON object, Session key → open time in ms; the newest 100. |
  * | `mewla:terminal_font_size` | The phones' terminal text size in points, a whole number 8–14, set by a pinch (new in the NSH app). |
+ * | `mewla:remote_chat_update_told` | JSON array of computer ids whose "update Mewla there" was said here (new in 0.5.14). |
  *
  * A Session key is `makeSessionKey(serverId, workerId)`, the JSON text
  * `["<serverId>","<workerId>"]` (sessionKeys.ts). A value that does not parse
@@ -23,6 +24,7 @@ export const DEVICE_STATE_KEYS = {
   collapsedSessionSections: "mewla:v1:collapsed_session_sections",
   interfaceRenderModes: "mewla:codex_render_modes",
   terminalFontSize: "mewla:terminal_font_size",
+  remoteChatUpdateTold: "mewla:remote_chat_update_told",
 } as const;
 
 const KEYS = DEVICE_STATE_KEYS;
@@ -199,4 +201,18 @@ export async function setTerminalFontSize(storage: KeyValueStore, size: number, 
   const next = terminalFontSize(size, range);
   await storage.setItem(KEYS.terminalFontSize, String(next));
   return next;
+}
+
+/** True the first time it is asked about a computer on this device: a hint about it is said once. */
+export async function firstTimeForComputer(storage: KeyValueStore, computerId: string): Promise<boolean> {
+  let told: unknown = [];
+  try {
+    told = JSON.parse((await storage.getItem(KEYS.remoteChatUpdateTold)) || "[]");
+  } catch {
+    // A value that does not parse reads as empty.
+  }
+  const ids = Array.isArray(told) ? told.filter((id): id is string => typeof id === "string") : [];
+  if (ids.includes(computerId)) return false;
+  await storage.setItem(KEYS.remoteChatUpdateTold, JSON.stringify([...ids, computerId]));
+  return true;
 }

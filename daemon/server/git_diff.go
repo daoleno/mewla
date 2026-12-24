@@ -356,6 +356,10 @@ func indexContentSnapshot(repoRoot string, file gitDiffFileInfo) (gitDiffContent
 }
 
 func (s *Server) resolveGitRepoRoot(targetID, cwd string) (repoRoot string, reason string, err error) {
+	if s.remoteWorkerComputer(targetID) != "" {
+		// Its folder is on another computer; one here of the same name is not it.
+		return "", gitDiffReasonNoCwd, nil
+	}
 	resolvedCwd := cwd
 	if resolvedCwd == "" && targetID != "" {
 		if worker := s.watcher.GetWorker(targetID); worker != nil {

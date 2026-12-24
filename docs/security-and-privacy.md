@@ -76,7 +76,11 @@ the used computer nothing on the user.
   page, file or message never becomes one.
 - **Workers belong to whoever started them.** This computer's Brain and
   Workers can see a Worker another computer started here but not send to,
-  answer, approve, release or close it.
+  answer, approve, release or close it. The computer that started one, and no
+  other, reads its conversation and types in its terminal, and keeps a copy of
+  the conversation in its state directory until 30 days after it last changed.
+  Pictures and files it names are read under the standing yes, like
+  `mewla computers read`.
 - **Commands from another computer** get a plain login environment and
   `MEWLA_CALLER=computer:<name>`, under which `mewla` refuses `-force`,
   pairing, device approval or removal, outside-agent approval, joining or
@@ -86,6 +90,9 @@ the used computer nothing on the user.
 - **Rules** are written only by you; each Worker's brief says who wrote them.
 - **Ending it:** **Remove computer**, `mewla computers remove`,
   `mewla computers allow <computer> -no` or `mewla devices revoke`, at once.
+  That holds for Workers it already started here too: an open chat or terminal
+  of one closes there, and nothing it sends reaches one. They keep running,
+  as this computer's own Sessions; nothing is stopped for you.
 - `MEWLA_NO_COMPUTERS=1` (set by Mewla's test scripts) never pairs with,
   dials or admits a computer.
 

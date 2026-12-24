@@ -125,6 +125,14 @@ describe("A Session run here for another computer's Brain, after its agent ended
     await app.waitFor("id:sessions", { timeout: 10_000 });
   }, 30_000);
 
+  test("one that only reported its work done still has its terminal", async () => {
+    const app = await open(APP, { host: phoneHost({ brain: {}, worker_sessions: [lent({ command: "bash", process_id: 77 })] }), storage: paired, platform: "android", network: expoTokenService });
+    await app.waitFor("id:home-cat", { timeout: 15_000 });
+    await app.host.send("links.open", { url: "mewla://sessions/rw-3ba3" });
+    await app.waitFor("id:session-status", { timeout: 10_000 });
+    expect(app.shows("id:session-nothing-here")).toBe(false);
+  }, 30_000);
+
   test("with its conversation: the conversation, as any Session's; nothing said over it", async () => {
     const app = await open(APP, { host: phoneHost({ brain: {}, worker_sessions: [lent({ provider: "claude" })], conversations: { "mh-caad": [say(0, "Run the gate."), say(1, "H-1 the gate ran green.")] } }), storage: paired, platform: "android", network: expoTokenService });
     await app.waitFor("id:home-cat", { timeout: 15_000 });

@@ -1,28 +1,31 @@
 import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
+import { refusedLine } from "../../core/computer/computerWork";
 import { serverForComputer } from "../../core/settings/computerTeam";
 import { workerComputerLabel } from "../../core/sessions/workerPresentation";
 import { listTime } from "../../core/sessions/listRow";
-import type { Worker } from "../../core/sessions/workers";
+import { threadIsHere, type Worker } from "../../core/sessions/workers";
 import { endedSessionHint } from "../../core/session/endedSessions";
 import { connection, current, resumeConnection, servers } from "../session";
 import { BusyPlace, StateView } from "../kit/wait";
 import { openNotificationLink } from "../push/push";
 import { NavPage } from "../shell/NavPage";
 import { nav, openWorkDetail } from "../shell/nav";
-import { answeredNow, askSessionWorks, connectCount, sessionWorkOf } from "../computer/sessionWorks";
+import { answeredNow, askSessionWorks, connectCount, sessionRefusedBy, sessionWorkOf } from "../computer/sessionWorks";
 import { daemon } from "../more/daemon";
 import { pairsHere, switchName } from "../computer/computers";
 
 /** How long Switch to waits for the Worker's Work before it switches without it. */
 const OPEN_WAIT_MS = 4_000;
 
-const live = (worker: Worker) => worker.status === "running" || worker.status === "blocked" || worker.status === "unknown";
+/** Its agent is there: one that only reported "done" still has its process. */
+const live = (worker: Worker) => Boolean(worker.process_id) || worker.status === "running" || worker.status === "blocked" || worker.status === "unknown";
 
 /**
  * Whether a Session route must show this page instead of a terminal: a Worker of this computer's Brain that runs on
  * another computer, when the terminal here would be empty. The computer in use cannot show that computer's panes
- * (too old to), or the Worker's agent ended there (its pane is gone), or that computer is not heard from.
+ * (too old to), or the Worker's agent ended there (its pane is gone), or that computer is not heard from. One whose
+ * thread the computer in use holds opens as any Session: its chat is read here whatever became of its pane.
  *
  * A "rw-…" id the list does not have is said to have ended elsewhere only when it is known to be this computer's
  * Brain's Worker (`ours`: its Work, or the Work page that opened it, names it) and the list is in: a "rw-…" id is
@@ -32,6 +35,7 @@ const live = (worker: Worker) => worker.status === "running" || worker.status ==
 export function elsewhereOf(found: Worker | undefined, routeId: string, proxies: boolean, known: { hydrated: boolean; ours: boolean }): boolean {
   if (!found) return routeId.startsWith("rw-") && known.hydrated && known.ours;
   if (!found.computer) return false;
+  if (threadIsHere(found)) return false;
   return !proxies || !live(found) || Boolean(found.computer_quiet_since);
 }
 
@@ -48,6 +52,7 @@ export function ElsewhereSession(props: { id: string; worker: () => Worker | und
   const ended = () => !w() || !live(w()!);
   const where = () => {
     const worker = w();
+    if (!worker && sessionRefusedBy(props.id)) return refusedLine(sessionRefusedBy(props.id));
     // Not listed any more: where it ran is known (its id is another computer's), why it went is not.
     if (!worker) return `It ran on another computer and ${current()?.name || "the computer in use"} no longer lists it.`;
     if (ended()) return `It ended ${workerComputerLabel(worker)}${worker.updated_at ? ` · ${listTime(worker.updated_at, new Date())}` : ""}.`;

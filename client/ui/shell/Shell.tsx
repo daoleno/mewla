@@ -32,7 +32,7 @@ import { WorkDetail } from "../work/WorkPage";
 import { workLinks } from "../work/links";
 import { Session } from "../screens/Session";
 import { ElsewhereSession, elsewhereOf, SessionLooking, SessionNotListed } from "../screens/ElsewhereSession";
-import { workerForRoute } from "../../core/sessions/workers";
+import { threadIsHere, workerForRoute } from "../../core/sessions/workers";
 import { AllSessions } from "../sessions/AllSessions";
 import { NewSession } from "../screens/NewSession";
 import { WhatsNewSheet } from "../whatsnew/WhatsNewSheet";
@@ -171,14 +171,18 @@ function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.El
       const found = () => workerForRoute(workers(), route.workerId);
       // Its Work names it (the computer said, or the Work page that opened it noted it): this computer's Brain's Worker.
       const ours = () => Boolean(sessionWorkOf(route.workerId)) || Boolean(endedSessionHint(route.workerId));
-      const elsewhere = () => elsewhereOf(found(), route.workerId, proxiesRemote(), { hydrated: workersHydrated(), ours: ours() });
+      // Open on its chat, it stays that when the Worker leaves the list (it ended, or its computer took back the yes):
+      // what was said and what is half typed stay in front of the person.
+      let chatOpen = false;
+      effect(() => { const w = found(); if (w) chatOpen = Boolean(w.computer) && threadIsHere(w); });
+      const elsewhere = () => (found() || !chatOpen) && elsewhereOf(found(), route.workerId, proxiesRemote(), { hydrated: workersHydrated(), ours: ours() });
       // A "rw-…" id is resolved once the list is in, so its page is the one it names (a Session this computer runs for
       // another's Brain is listed by its own id); after that a reconnect never redraws the page.
       const resolved = signal(!route.workerId.startsWith("rw-") || Boolean(untracked(found)) || untracked(workersHydrated));
       effect(() => { if (!untracked(resolved) && (workersHydrated() || found())) resolved.set(true); });
       // A "rw-…" id the list does not have and no Work here names: the computer's Brain is asked once whether one of
       // its Works did (a Worker that left the list); a Work makes it `ours` (its page above), none says it is not here.
-      const unlisted = () => route.workerId.startsWith("rw-") && !found() && !ours();
+      const unlisted = () => route.workerId.startsWith("rw-") && !found() && !chatOpen && !ours();
       const asked = signal<"" | "asking" | "none" | "failed">("");
       const ask = () => {
         asked.set("asking");

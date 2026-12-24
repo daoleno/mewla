@@ -16,6 +16,9 @@ type workerSessionWireCapabilities struct {
 	// back to an earlier prompt, so editing a message can rewind instead of
 	// sending an edited copy as a new message.
 	MessageRewind bool `json:"message_rewind"`
+	// RemoteChat: the Session runs on another computer and its thread is
+	// served here like a local one's (remote_sessions.go).
+	RemoteChat bool `json:"remote_chat,omitempty"`
 	// Levels says how Mewla performs each thing for this Worker: binding,
 	// events, send, approve and interrupt, each one of structured, hook, file,
 	// keystroke or none. The app offers an action by its level, not by
@@ -48,11 +51,17 @@ type workerSessionWire struct {
 	// FileRun is the run the Session's files open through: its live run, or once that ended, its last one
 	// (session_runs.go), so a Done Session's chat still opens what its agent wrote.
 	FileRun *sessionFileRunWire `json:"file_run,omitempty"`
+	// ComputerOutdated: the computer it runs on has a Mewla too old to give
+	// its thread and terminal; updating it there brings them.
+	ComputerOutdated bool `json:"computer_outdated,omitempty"`
 }
 
 func (s *Server) workerSessionWire(worker *classifier.Worker) *workerSessionWire {
 	if worker == nil {
 		return nil
+	}
+	if wire := s.remoteSessionWire(worker); wire != nil {
+		return wire
 	}
 	managed, activeSwitch := s.modelProfileSessionCapabilities(worker.ID)
 	if _, own := s.sessionModelsProvider(worker); own != nil {

@@ -386,12 +386,18 @@ func (s *Server) handleTestProviderConnection(conn *websocket.Conn, raw clientMe
 }
 
 func (s *Server) handleGetThreadRuntime(conn *websocket.Conn, raw clientMessage) {
-	if s.handleSessionModels(conn, raw, false) {
+	s.getThreadRuntime(raw, func(v any) { s.sendJSON(conn, v) })
+}
+
+// getThreadRuntime answers with one message, whoever asked: an app here, or
+// the computer whose Worker this is.
+func (s *Server) getThreadRuntime(raw clientMessage, answer func(any)) {
+	if s.remoteModels(raw, false, answer) || s.handleSessionModels(raw, false, answer) {
 		return
 	}
 	owner := s.modelProfiles()
 	if owner == nil {
-		s.sendErrorWithRequestID(conn, raw.RequestID, modelprofiles.CodeProfilesUnavailable, "Providers are not available.")
+		answer(errorMessage(raw.RequestID, modelprofiles.CodeProfilesUnavailable, "Providers are not available."))
 		return
 	}
 	sessionID := strings.TrimSpace(raw.WorkerID)
@@ -400,7 +406,7 @@ func (s *Server) handleGetThreadRuntime(conn *websocket.Conn, raw clientMessage)
 	}
 	sel, ok := owner.ThreadRuntime(sessionID)
 	if !ok {
-		s.sendErrorWithRequestID(conn, raw.RequestID, modelprofiles.CodeBindingNotFound, "thread runtime not found")
+		answer(errorMessage(raw.RequestID, modelprofiles.CodeBindingNotFound, "thread runtime not found"))
 		return
 	}
 	snap, _ := owner.SessionSnapshot(sessionID)
@@ -413,16 +419,20 @@ func (s *Server) handleGetThreadRuntime(conn *websocket.Conn, raw clientMessage)
 	if snap.Launched != nil {
 		payload["launched"] = snap.Launched
 	}
-	s.sendJSON(conn, payload)
+	answer(payload)
 }
 
 func (s *Server) handleSetThreadRuntime(conn *websocket.Conn, raw clientMessage) {
-	if s.handleSessionModels(conn, raw, true) {
+	s.setThreadRuntime(raw, func(v any) { s.sendJSON(conn, v) })
+}
+
+func (s *Server) setThreadRuntime(raw clientMessage, answer func(any)) {
+	if s.remoteModels(raw, true, answer) || s.handleSessionModels(raw, true, answer) {
 		return
 	}
 	owner := s.modelProfiles()
 	if owner == nil {
-		s.sendErrorWithRequestID(conn, raw.RequestID, modelprofiles.CodeProfilesUnavailable, "Providers are not available.")
+		answer(errorMessage(raw.RequestID, modelprofiles.CodeProfilesUnavailable, "Providers are not available."))
 		return
 	}
 	sessionID := strings.TrimSpace(raw.WorkerID)
@@ -430,16 +440,16 @@ func (s *Server) handleSetThreadRuntime(conn *websocket.Conn, raw clientMessage)
 		sessionID = strings.TrimSpace(raw.SessionID)
 	}
 	if raw.Runtime == nil {
-		s.sendErrorWithRequestID(conn, raw.RequestID, modelprofiles.CodeProfileInvalid, "runtime is required")
+		answer(errorMessage(raw.RequestID, modelprofiles.CodeProfileInvalid, "runtime is required"))
 		return
 	}
 	snap, persist, err := s.SetThreadRuntime(sessionID, *raw.Runtime)
 	if !persist.Applied {
-		s.sendModelProfileError(conn, raw.RequestID, err)
+		answer(modelProfileError(raw.RequestID, err))
 		return
 	}
 	if snap.Current == nil {
-		s.sendErrorWithRequestID(conn, raw.RequestID, modelprofiles.CodeBindingNotFound, "thread runtime not found after switch")
+		answer(errorMessage(raw.RequestID, modelprofiles.CodeBindingNotFound, "thread runtime not found after switch"))
 		return
 	}
 	outcome, durable := modelprofiles.WirePersistFields(persist)
@@ -469,7 +479,7 @@ func (s *Server) handleSetThreadRuntime(conn *websocket.Conn, raw clientMessage)
 	if err != nil {
 		payload["persistence_warning"] = err.Error()
 	}
-	s.sendJSON(conn, payload)
+	answer(payload)
 }
 
 // SetThreadRuntime is the single daemon transaction for an acknowledged
@@ -737,11 +747,15 @@ func providerInputFromMessage(raw clientMessage) (modelprofiles.ProviderConnecti
 }
 
 func (s *Server) sendModelProfileError(conn *websocket.Conn, requestID string, err error) {
+	s.sendJSON(conn, modelProfileError(requestID, err))
+}
+
+func modelProfileError(requestID string, err error) map[string]any {
 	code := modelprofiles.ControlErrorCode(err)
 	if code == "" {
 		code = modelprofiles.CodeProfilesUnavailable
 	}
-	s.sendErrorWithRequestID(conn, requestID, code, err.Error())
+	return errorMessage(requestID, code, err.Error())
 }
 
 // workerIdentityForScreen says whether a Session the app starts carries its

@@ -56,6 +56,12 @@ func (s *Store) Usage() (int, int64) {
 // Save streams with an up-front reservation. Unknown lengths reserve the
 // remaining file budget; body IO does not hold the store lock.
 func (s *Store) Save(ctx context.Context, body io.Reader, file File, limits Limits) (File, error) {
+	return s.SaveAs(ctx, body, file, limits, uuid.NewString())
+}
+
+// SaveAs is Save with the stored file's name, without its extension: the same
+// content sent again under the same name is the same file.
+func (s *Store) SaveAs(ctx context.Context, body io.Reader, file File, limits Limits, base string) (File, error) {
 	if s == nil || s.Dir == "" {
 		return File{}, errors.New("upload storage unavailable")
 	}
@@ -131,7 +137,7 @@ func (s *Store) Save(ctx context.Context, body io.Reader, file File, limits Limi
 	if err := dst.Close(); err != nil {
 		return File{}, err
 	}
-	file.Path = filepath.Join(s.Dir, uuid.NewString()+SafeExtension(file.Name))
+	file.Path = s.PathAs(base, file.Name)
 	file.Size = written
 	s.mu.Lock()
 	err = os.Rename(dst.Name(), file.Path)
@@ -145,6 +151,11 @@ func (s *Store) Save(ctx context.Context, body io.Reader, file File, limits Limi
 		return File{}, err
 	}
 	return file, nil
+}
+
+// PathAs is where SaveAs puts a file.
+func (s *Store) PathAs(base, name string) string {
+	return filepath.Join(s.Dir, base+SafeExtension(name))
 }
 
 // ErrOutsideStore reports an attachment that is not a plain file this store

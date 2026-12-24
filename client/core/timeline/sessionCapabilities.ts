@@ -9,6 +9,8 @@ export type WorkerSessionCapabilities = {
   model_profile_active_switch: boolean;
   /** The Session's own CLI can step the conversation back to an earlier prompt. */
   message_rewind?: boolean;
+  /** It runs on another computer, and the computer in use serves its thread and its real terminal. */
+  remote_chat?: boolean;
 };
 
 export function normalizeWorkerSessionCapabilities(
@@ -21,6 +23,7 @@ export function normalizeWorkerSessionCapabilities(
     model_profile_managed: record.model_profile_managed === true,
     model_profile_active_switch: record.model_profile_active_switch === true,
     ...(record.message_rewind === true ? { message_rewind: true } : {}),
+    ...(record.remote_chat === true ? { remote_chat: true } : {}),
   };
 }
 

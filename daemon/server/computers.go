@@ -21,7 +21,10 @@ import (
 // time-of-day and language features follow the person and not the computer.
 func (s *Server) SetDeviceHook(hook func(timeZone, locale string)) { s.deviceHook = hook }
 
-func (s *Server) SetComputers(manager *computers.Manager) { s.computers = manager }
+func (s *Server) SetComputers(manager *computers.Manager) {
+	s.computers = manager
+	s.shareSessions(manager)
+}
 
 // SetComputerName is what people call this computer; a paired device reads
 // it from /auth-check and shows it instead of an address.

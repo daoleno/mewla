@@ -87,6 +87,10 @@ type Hello struct {
 	SpawnKeys bool `json:"spawn_keys,omitempty"`
 	// Parts: this computer takes a large call or answer in parts (bulk.go).
 	Parts bool `json:"parts,omitempty"`
+	// Shares: this computer gives the owner of a Worker it runs that
+	// Worker's thread and its real terminal (lent.go). An owner shows the
+	// captured screen of one on a computer that does not say so.
+	Shares bool `json:"shares,omitempty"`
 	// Direct is where the sender listens on its local network, signed for the
 	// receiver (direct.go).
 	Direct *Direct `json:"direct,omitempty"`

@@ -198,3 +198,23 @@ var LaneChallenge = laneChallenge
 
 // InboundKeyOf is the key of the channel the computer daemonID dials in on.
 func InboundKeyOf(daemonID string) string { return inboundKey("computer-" + daemonID[:16]) }
+
+// PredatesSharing makes m a computer whose Mewla is from before it gave the
+// owners of the Workers it runs their threads and terminals.
+func PredatesSharing(m *Manager) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sessionHooks = nil
+	for _, method := range []string{MethodThread, MethodTerminal, MethodTerminalRead, MethodModels, MethodAttach} {
+		delete(m.handlers, method)
+	}
+}
+
+// LapseYes makes the yes for a computer one said for links there are no more.
+func LapseYes(m *Manager, daemonID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	record := m.state.Allowed[daemonID]
+	record.Pairing, record.Links = "other", map[string]string{"out:" + daemonID: "out:gone"}
+	m.state.Allowed[daemonID] = record
+}

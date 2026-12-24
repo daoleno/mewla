@@ -8,7 +8,6 @@ import (
 
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/work"
-	"github.com/gorilla/websocket"
 )
 
 // AgentModel is one model an agent offers a Session, in the agent's own
@@ -137,12 +136,14 @@ func (s *Server) SessionModelsAvailabilityChanged(workerID string) {
 		return
 	}
 	s.publishWorkerSessionChange(worker)
+	s.lentChanged(worker)
 }
 
 // sessionModelsProvider is the agent whose own model menu serves a Session:
 // "" when its agent has none, or when the Session runs on a Provider route.
 func (s *Server) sessionModelsProvider(worker *classifier.Worker) (string, SessionModels) {
-	if worker == nil {
+	// One on another computer is asked there (remoteModels).
+	if worker == nil || worker.Computer != "" {
 		return "", nil
 	}
 	provider := ""
@@ -186,7 +187,7 @@ const (
 // handleSessionModels answers the Model sheet of a Session from its agent:
 // the models the agent offers, each with its reasoning levels, the current
 // one checked. It reports false when the Session is not served this way.
-func (s *Server) handleSessionModels(conn *websocket.Conn, raw clientMessage, mutation bool) bool {
+func (s *Server) handleSessionModels(raw clientMessage, mutation bool, answer func(any)) bool {
 	workerID := raw.WorkerID
 	if workerID == "" {
 		workerID = raw.SessionID
@@ -211,7 +212,7 @@ func (s *Server) handleSessionModels(conn *websocket.Conn, raw clientMessage, mu
 	)
 	if mutation {
 		if raw.Runtime == nil || strings.TrimSpace(raw.Runtime.ModelID) == "" {
-			s.sendErrorWithRequestID(conn, raw.RequestID, "profile_invalid", "runtime is required")
+			answer(errorMessage(raw.RequestID, "profile_invalid", "runtime is required"))
 			return true
 		}
 		effort := ""
@@ -220,15 +221,15 @@ func (s *Server) handleSessionModels(conn *websocket.Conn, raw clientMessage, mu
 		}
 		models, err = source.SetModel(ctx, worker, strings.TrimSpace(raw.Runtime.ModelID), effort)
 		if err != nil {
-			s.sendErrorWithRequestID(conn, raw.RequestID, "runtime_switch_failed", err.Error())
+			answer(errorMessage(raw.RequestID, "runtime_switch_failed", err.Error()))
 			return true
 		}
 	} else if models, err = source.Models(ctx, worker); err != nil {
-		s.sendErrorWithRequestID(conn, raw.RequestID, "binding_not_found", err.Error())
+		answer(errorMessage(raw.RequestID, "binding_not_found", err.Error()))
 		return true
 	}
 	if strings.TrimSpace(models.Current) == "" {
-		s.sendErrorWithRequestID(conn, raw.RequestID, "binding_not_found", errNoCurrentModel.Error())
+		answer(errorMessage(raw.RequestID, "binding_not_found", errNoCurrentModel.Error()))
 		return true
 	}
 	messageType := "thread_runtime"
@@ -242,7 +243,7 @@ func (s *Server) handleSessionModels(conn *websocket.Conn, raw clientMessage, mu
 		payload["persistence_outcome"] = "applied"
 		payload["persistence_durable"] = true
 	}
-	s.sendJSON(conn, payload)
+	answer(payload)
 	return true
 }
 
