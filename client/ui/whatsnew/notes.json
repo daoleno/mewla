@@ -3,7 +3,39 @@
     {
       "version": "0.5.13",
       "date": "2026-12-24",
-      "highlights": [],
+      "highlights": [
+        {
+          "id": "0.5.13-update-on-return",
+          "title": "Updates run when you return",
+          "line": "Look away for a minute: Mewla comes back on the new version, on the page you left.",
+          "media": {
+            "scene": "update-restart"
+          },
+          "try": {
+            "kind": "open",
+            "target": "settings"
+          },
+          "platforms": [
+            "android",
+            "ios"
+          ]
+        },
+        {
+          "id": "0.5.13-early-updates",
+          "title": "Early updates on Android",
+          "line": "Settings › Labs › Early updates brings finished changes before their release.",
+          "media": {
+            "scene": "update-restart"
+          },
+          "try": {
+            "kind": "open",
+            "target": "settings"
+          },
+          "platforms": [
+            "android"
+          ]
+        }
+      ],
       "fixes": [
         "Codex and its models stay up to date by themselves; a computer's page shows each agent's version.",
         "No more “Do you want to proceed?” cards from Sessions that run without permission prompts.",
