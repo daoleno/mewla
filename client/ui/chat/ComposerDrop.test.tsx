@@ -7,7 +7,8 @@ const local = (path: string) => `file://${new URL(path, import.meta.url).pathnam
 const PICTURE = local("../assets/pets/p13/working.webp");
 const FOLDER = local("../assets/pets/p13/");
 /** A chip's name, drawn breakable (word joiners between its letters). */
-const shows = (app: { texts(): string[] }, name: string) => app.texts().some((text) => text.replace(/\u2060/g, "") === name);
+/** A ready tile of `name`: what a screen reader hears, since a picture shows no words. */
+const shows = (app: { shows(target: string): boolean }, name: string) => app.shows(`label:${name}, Ready`);
 
 function secureStore() {
   const secure = new Map<string, string>();
@@ -32,7 +33,7 @@ describe("dropping files on a conversation (Mewla for Mac)", () => {
   test("a file dropped on the conversation becomes a chip under its own name, and Send sends it", async () => {
     const app = await open(COMPOSER, { ...computer(), platform: "macos" });
     await app.dropFiles("id:composer", [PICTURE]);
-    await app.waitFor("text:Ready");
+    await app.waitFor("id:attachment-state-ready");
     await app.waitUntil(() => shows(app, "working.webp"));
     await app.type("id:composer", "what is this?");
     await app.press("id:send");
@@ -42,14 +43,14 @@ describe("dropping files on a conversation (Mewla for Mac)", () => {
   test("several files dropped at once on the conversation above are several chips", async () => {
     const app = await open(COMPOSER, { ...computer(), platform: "macos" });
     await app.dropFiles("id:sent", [PICTURE, PICTURE]);
-    await app.waitUntil(() => app.count("text:Ready") === 2);
+    await app.waitUntil(() => app.count("id:attachment-state-ready") === 2);
   });
 
   test("a folder is not attached, and says so", async () => {
     const app = await open(COMPOSER, { ...computer(), platform: "macos" });
     await app.dropFiles("id:file-drop-chat", [FOLDER]);
     await app.waitFor("text:Folders can't be attached.");
-    expect(app.shows("text:Ready")).toBe(false);
+    expect(app.shows("id:attachment-state-ready")).toBe(false);
   });
 
   // The screenshot thumbnail dragged out after ⌘⇧4 (owner 11-27) is read with `fs/promises` by its path (NSH 0.8,
@@ -57,15 +58,18 @@ describe("dropping files on a conversation (Mewla for Mac)", () => {
   test("a dropped file is read by the app itself, not through the Mac's host", async () => {
     const app = await open(COMPOSER, { ...computer(), platform: "macos" });
     await app.dropFiles("id:composer", [PICTURE]);
-    await app.waitFor("text:Ready");
+    await app.waitFor("id:attachment-state-ready");
     expect(app.host.calls().some((call) => call.name.startsWith("files."))).toBe(false);
   });
 
   test("a dropped file that is gone before it is read is a chip that says so", async () => {
     const app = await open(COMPOSER, { ...computer(), platform: "macos" });
     await app.dropFiles("id:composer", [local("../assets/pets/p13/gone-before-the-drop.webp")]);
+    // The failed tile says why once it is tapped.
+    await app.waitFor("id:attachment-state-failed");
+    await app.press("id:attachment-upload-1-why");
     await app.waitFor("text:Mewla can't find this file.");
-    expect(app.shows("text:Ready")).toBe(false);
+    expect(app.shows("id:attachment-state-ready")).toBe(false);
   });
 
   test("offline, a dropped file says why it was not attached", async () => {
@@ -80,7 +84,7 @@ describe("pasting files into the composer (Mewla for Mac)", () => {
     const app = await open(COMPOSER, { ...computer(), platform: "macos" });
     await app.type("id:composer", "look at ");
     await app.paste("id:composer", { text: "working.webp", files: ["assets/pets/p13/working.webp"], uris: [PICTURE] });
-    await app.waitFor("text:Ready");
+    await app.waitFor("id:attachment-state-ready");
     await app.waitUntil(() => shows(app, "working.webp"));
     await app.waitUntil(() => app.value("id:composer") === "look at ");
     await app.press("id:send");
@@ -91,7 +95,7 @@ describe("pasting files into the composer (Mewla for Mac)", () => {
     const app = await open(COMPOSER, { ...computer(), platform: "macos" });
     await app.type("id:composer", "look at ");
     await app.paste("id:composer", { text: "working.webp", uris: [PICTURE] });
-    await app.waitFor("text:Ready");
+    await app.waitFor("id:attachment-state-ready");
     await app.waitUntil(() => shows(app, "working.webp"));
     await app.waitUntil(() => app.value("id:composer") === "look at ");
   });
@@ -101,8 +105,10 @@ describe("pasting files into the composer (Mewla for Mac)", () => {
     const app = await open(COMPOSER, { ...computer(), platform: "macos" });
     await app.type("id:composer", "look at ");
     await app.paste("id:composer", { text: "gone.png", uris: ["file:///.file/id=6571367.8601"] });
+    await app.waitFor("id:attachment-state-failed");
+    expect(app.texts()).toContain("File");
+    await app.press("id:attachment-upload-1-why");
     await app.waitFor("text:Mewla can't find this file.");
-    await app.waitUntil(() => shows(app, "File"));
     await app.waitUntil(() => app.value("id:composer") === "look at ");
   });
 
@@ -111,7 +117,7 @@ describe("pasting files into the composer (Mewla for Mac)", () => {
     await app.paste("id:composer", { text: "Q3 revenue 4,210", html: "<table><tr><td>Q3 revenue 4,210</td></tr></table>", files: ["assets/pets/p13/working.webp"] });
     await app.waitUntil(() => app.value("id:composer") === "Q3 revenue 4,210");
     await app.wait(300);
-    expect(app.shows("text:Ready")).toBe(false);
+    expect(app.shows("id:attachment-state-ready")).toBe(false);
   });
 });
 
@@ -119,7 +125,7 @@ describe("pasting files into the composer in a browser", () => {
   test("a file copied in a file manager, its bytes and its path both on the clipboard, is a chip", async () => {
     const app = await open(COMPOSER, { ...computer(), platform: "web" });
     await app.paste("id:composer", { text: "working.webp", files: ["assets/pets/p13/working.webp"], uris: [PICTURE] });
-    await app.waitFor("text:Ready");
+    await app.waitFor("id:attachment-state-ready");
   });
 });
 
@@ -138,7 +144,7 @@ describe("dropping files on a conversation in a browser", () => {
     await app.host.send("files.dragOver", { target: null });
     await app.waitFor("text:Drop to attach", { state: "gone" });
     await app.host.send("files.dropped", { target: "file-drop-chat", files: [{ uri: "web-file:1", name: "shot.png", mimeType: "image/png", size: 2048 }] });
-    await app.waitFor("text:Ready");
+    await app.waitFor("id:attachment-state-ready");
     await app.waitUntil(() => shows(app, "shot.png"));
     await app.press("id:send");
     await app.waitUntil(() => app.texts().includes(" /state/uploads/dropped.png"));

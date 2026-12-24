@@ -6,7 +6,6 @@ import { installPlatform } from "../../../core/platform";
 import { nshPlatform } from "../../platform";
 import { connection, current, servers } from "../../session";
 import { Composer, createComposerText } from "../../chat/Composer";
-import { AttachmentTray } from "../../more/files/Pages";
 import { FakeDaemon, testServer } from "../../more/testing/fakeDaemon";
 import { BrainHostSheet } from "../BrainHostSheet";
 import { BrainMenu } from "../BrainMenu";
@@ -101,9 +100,7 @@ function ComposerHarness(props: { source: BrainSource }) {
       <Composer text={text} placeholder="Tell Brain" canSend={composer.canSend} onSend={composer.send}
         running={() => false} stopping={() => false} canStop={() => true} onStop={() => {}} pickerOpen={composer.pickerOpen}
         disabled={() => Boolean(params.blocked)} disabledReason={() => params.blocked ?? ""}
-        attach={composer.attach}>
-        <If when={composer.uploads.items().length > 0}><AttachmentTray uploads={composer.uploads} /></If>
-      </Composer>
+        attach={composer.attach} />
     </View>
   );
 }

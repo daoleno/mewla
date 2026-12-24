@@ -72,7 +72,6 @@ import { ProviderOutageRow, providerOutage } from "./ProviderOutageRow";
 import { HOME_HEADER_HEIGHT, homeHeaderInset, openTraySideways, Tray } from "../tray/Tray";
 import { BrainCantStart, BrainCantStartNotice, BrainChatFailed, BrainChatUnavailable, BrainHostSheet, BrainMenu, brainChatState, brainChatUnavailable, brainComposerBlock, createBrainComposer, currentBrain, MentionPanel } from "../brain";
 import { newSessionOpen } from "../screens/NewSession";
-import { AttachmentTray } from "../more/files/Pages";
 import { tray } from "../tray/state";
 import { inspectorFloats, leftShown, MAC_RAIL_WIDTH, macRail, onPhoneLayout, previewWidths, rail, stackWidth, wide } from "../shell/layout";
 import { createMenuAnchor } from "../kit/Menu";
@@ -667,7 +666,6 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
         }}>
         <MentionPanel text={props.text.text} executors={tools.executors} onPick={(draft) => props.text.set(draft)} />
         <If when={props.perch}><GlanceChipRow /></If>
-        <If when={tools.uploads.items().length > 0}><AttachmentTray uploads={tools.uploads} /></If>
         <If when={editor.edit()}><EditChip editor={editor} /></If>
         <If when={changingComic() && !editor.edit()}><ChangeComicChip load={props.loadImage} /></If>
         <If when={brainAboutWork() && !editor.edit() && !changingComic()}><AboutWorkChip work={() => brainAboutWork()!} onRemove={() => brainAboutWork.set(null)} /></If>

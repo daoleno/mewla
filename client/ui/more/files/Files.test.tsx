@@ -783,7 +783,7 @@ describe("Files on the web", () => {
     const u = uploads([{ uri: "browser-file:1", name: "big.zip", mimeType: "application/zip", size: 4096 }], () => done("/state/uploads/big.zip", "big.zip"));
     const app = await open(UPLOADS, { ...u.options, platform: "web" });
     await app.press("id:attach");
-    await app.waitFor("text:Ready");
+    await app.waitFor("id:attachment-state-ready");
     expect(u.started[0]).toMatchObject({ url: `${BASE}/upload`, fileUri: "browser-file:1", expectedSize: 4096 });
     expect(app.texts()).toContain("/state/uploads/big.zip");
   });
@@ -843,7 +843,7 @@ describe("Attachments", () => {
     const u = uploads([asset("報告 1.pdf")], () => done("/state/uploads/abc.pdf", "報告 1.pdf"));
     const app = await open(UPLOADS, u.options);
     await app.press("id:attach");
-    await app.waitFor("text:Ready");
+    await app.waitFor("id:attachment-state-ready");
     expect(app.host.calls().find((m) => m.name === "files.pick")!.data).toEqual({ maxCount: 8 });
     const call = u.started[0]!;
     expect(call).toMatchObject({ url: `${BASE}/upload`, fileUri: "content://picker/報告 1.pdf", expectedSize: 1024 });
@@ -854,16 +854,19 @@ describe("Attachments", () => {
   });
 
   test("only one upload runs at a time; the next starts when it ends, and a refusal says the computer's words", async () => {
-    const u = uploads([asset("a.pdf"), asset("b.pdf")], (_, index) => (index ? done("/state/uploads/b.pdf", "b.pdf") : { status: 507, body: "upload storage capacity reached\n" }));
+    const u = uploads([asset("a.pdf"), asset("b.pdf")], (request) => (request.fileUri.endsWith("b.pdf") ? done("/state/uploads/b.pdf", "b.pdf") : { status: 507, body: "upload storage capacity reached\n" }));
     const app = await open(UPLOADS, u.options);
     await app.press("id:attach");
-    await app.waitFor("text:Ready");
+    await app.waitFor("id:attachment-state-ready");
     // b.pdf waited for a.pdf's answer: never two in flight.
     expect(u.flight.most).toBe(1);
     expect(u.started.map((request) => request.fileUri)).toEqual(["content://picker/a.pdf", "content://picker/b.pdf"]);
-    expect(app.texts()).toContain("upload storage capacity reached");
     expect(app.texts()).toContain("/state/uploads/b.pdf");
-    expect(app.shows("label:Retry upload of a.pdf")).toBe(true);
+    // The failed tile says nothing until it is tapped: then it is tried again, and the computer's words are under the row.
+    expect(app.texts()).not.toContain("upload storage capacity reached");
+    await app.press("label:Retry upload of a.pdf");
+    await app.waitFor("text:upload storage capacity reached");
+    expect(u.started).toHaveLength(3);
   });
 
   test("a picture shows itself on its chip, read by the host from the picked file, and a tap opens it whole", async () => {
@@ -872,10 +875,13 @@ describe("Attachments", () => {
     (u.options.host.handlers as Record<string, unknown>)["files.thumbnail"] = () => ({ dataUrl: pixel });
     const app = await open(UPLOADS, u.options);
     await app.press("id:attach");
-    await app.waitFor("text:Ready");
+    await app.waitFor("id:attachment-state-ready");
     await app.waitFor("id:attachment-upload-1-thumbnail");
+    // A ready picture is only itself: no name, no state word (the screen reader hears both).
+    expect(app.texts()).not.toContain("cat.png");
+    expect(app.texts()).not.toContain("Ready");
     const asked = app.host.calls().filter((m) => m.name === "files.thumbnail").map((m) => m.data);
-    expect(asked[0]).toEqual({ uri: "content://picker/cat.png", maxPixels: 120 });
+    expect(asked[0]).toEqual({ uri: "content://picker/cat.png", maxPixels: 192 });
     await app.press("label:Open cat.png");
     await app.waitFor("id:attachment-viewer-image");
     expect(app.host.calls().some((m) => m.name === "files.thumbnail" && (m.data as { maxPixels: number }).maxPixels === 2048)).toBe(true);
@@ -899,7 +905,7 @@ describe("Attachments", () => {
       },
     });
     await app.paste("id:composer", { files: [PASTED] });
-    await app.waitFor("text:Ready");
+    await app.waitFor("id:attachment-state-ready");
     expect(app.texts()).toContain("/state/uploads/working.webp");
     expect(u.started).toHaveLength(0);
     expect(sent!.headers["X-Mewla-Upload-Name"] ?? sent!.headers["x-mewla-upload-name"]).toBe("working.webp");
