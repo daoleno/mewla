@@ -42,8 +42,17 @@ var (
 	grokChannelURLs  = []string{"https://x.ai/cli/%s", "https://storage.googleapis.com/grok-build-public-artifacts/cli/%s"}
 )
 
+// personSets is what a person sets a variable to, in the environment of this
+// daemon or in their shell's profile.
+func personSets(name string) string {
+	if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+		return value
+	}
+	return hostdeps.LoginShellEnv(name)
+}
+
 func switchedOff(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
+	switch strings.ToLower(personSets(name)) {
 	case "", "0", "false", "off", "no":
 		return false
 	}
@@ -265,16 +274,18 @@ func trialEnv(home, path string, more ...string) []string {
 	return append(env, more...)
 }
 
-// opencodeUpdatesOff reads what OpenCode's own updater reads, in its order.
-func opencodeUpdatesOff() bool {
-	if value := strings.ToLower(os.Getenv("OPENCODE_DISABLE_AUTOUPDATE")); value == "1" || value == "true" {
-		return true
+// opencodeUpdates is why OpenCode is left alone, "" when it is not: what its
+// own updater reads, in its order. "notify" is its default too, but a person who
+// wrote it down asked to be told and to decide.
+func opencodeUpdates() string {
+	if value := strings.ToLower(personSets("OPENCODE_DISABLE_AUTOUPDATE")); value == "1" || value == "true" {
+		return ReasonTurnedOff
 	}
 	config := os.Getenv("XDG_CONFIG_HOME")
 	if config == "" {
 		config = filepath.Join(homeDir(), ".config")
 	}
-	off := false
+	reason := ""
 	for _, name := range []string{"config.json", "opencode.json", "opencode.jsonc"} {
 		raw, err := os.ReadFile(filepath.Join(config, "opencode", name))
 		if err != nil {
@@ -288,12 +299,12 @@ func opencodeUpdatesOff() bool {
 			continue
 		}
 		if settings.Update != nil {
-			off = *settings.Update == "disable"
+			reason = map[string]string{"disable": ReasonTurnedOff, "notify": ReasonNotify}[*settings.Update]
 		} else if settings.AutoUpdate != nil {
-			off = string(*settings.AutoUpdate) == "false"
+			reason = map[string]string{"false": ReasonTurnedOff, `"notify"`: ReasonNotify}[string(*settings.AutoUpdate)]
 		}
 	}
-	return off
+	return reason
 }
 
 // plainJSON takes the comments and trailing commas out of a JSONC file.
@@ -329,10 +340,13 @@ func plainJSON(raw []byte) []byte {
 
 func opencodeSource(c agentcopy.Copy, path string) (source, *left) {
 	src, leave := opencodeInstall(c, path)
-	if leave == nil && opencodeUpdatesOff() {
-		return nil, &left{Code: ReasonTurnedOff, Command: src.Command()}
+	if leave != nil {
+		return nil, leave
 	}
-	return src, leave
+	if reason := opencodeUpdates(); reason != "" {
+		return nil, &left{Code: reason, Command: src.Command()}
+	}
+	return src, nil
 }
 
 func opencodeInstall(c agentcopy.Copy, path string) (source, *left) {
@@ -410,7 +424,7 @@ func piSource(c agentcopy.Copy, path string) (source, *left) {
 	if raw, err := os.ReadFile(filepath.Join(providerpaths.PiAgentDir(homeDir()), "settings.json")); err == nil {
 		_ = json.Unmarshal(raw, &settings)
 	}
-	if len(settings.Command) > 0 || strings.TrimSpace(os.Getenv("PI_SELF_UPDATE_COMMAND")) != "" {
+	if len(settings.Command) > 0 || personSets("PI_SELF_UPDATE_COMMAND") != "" {
 		return nil, &left{Code: ReasonOtherTool, Command: "pi update"}
 	}
 	return src, nil

@@ -4,6 +4,7 @@ package agentupkeep
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,23 +29,33 @@ func asked(home string) string {
 	return strings.TrimSpace(string(raw))
 }
 
-func TestTheAgentsOwnUpdateCommandGoesFirst(t *testing.T) {
+// The file that was tried is what goes in, so that a release is fetched once.
+func TestTheFileThatWasTriedGoesInAndIsFetchedOnce(t *testing.T) {
 	k, program, fetched := opencodeHome(t)
 	put(t, program, selfUpdating("", "2.0.32", becomes("", "2.6.7")), 0o755)
 	k.align = nil
-	before, _ := os.Stat(program)
 	k.Pass(context.Background())
-	after, _ := os.Stat(program)
-	if got := k.status(); got != (Status{ID: "opencode", Version: "2.6.7"}) || asked(homeDir()) != "upgrade 2.6.7" || *fetched != 1 {
-		t.Fatalf("the page shows %+v, asked %q, %d downloads of Mewla's", got, asked(homeDir()), *fetched)
+	if got := k.status(); got != (Status{ID: "opencode", Version: "2.6.7"}) || asked(homeDir()) != "" || *fetched != 1 {
+		t.Fatalf("the page shows %+v, its own command was asked %q, %d downloads", got, asked(homeDir()), *fetched)
 	}
-	// The one that was tried was not put over it.
-	if os.SameFile(before, after) || saysNow(program) != "2.6.7" {
-		t.Fatalf("now %s", saysNow(program))
+
+	// It cannot be put there: its own command may know how, and is told which.
+	k, program, _ = opencodeHome(t)
+	put(t, program, selfUpdating("", "2.0.32", becomes("", "2.6.7")), 0o755)
+	put(t, filepath.Join(program+".mewla-new", "in", "the way"), "", 0o600)
+	k.align = nil
+	k.Pass(context.Background())
+	if got := k.status(); got != (Status{ID: "opencode", Version: "2.6.7"}) || asked(homeDir()) != "upgrade 2.6.7" {
+		t.Fatalf("the page shows %+v, asked %q", got, asked(homeDir()))
 	}
-	if raw, _ := os.ReadFile(program); !strings.Contains(string(raw), `echo "2.6.7"`) {
-		t.Fatalf("the program is not its own update's: %s", raw)
-	}
+}
+
+// codexThatUpdates is an npm Codex whose own update command does what words say.
+func codexThatUpdates(t *testing.T, words string) (*npmHome, *keeper, string) {
+	h := newNPMHome(t, "0.177.4", "0.180.0")
+	program := filepath.Join(h.packages, "codex", "bin", "codex.js")
+	put(t, program, "#!/bin/sh\n[ \"$1\" = update ] && { echo x >> '"+filepath.Join(h.state, "asked")+"'; "+strings.ReplaceAll(words, "$0", program)+"; }\necho codex-cli 0.177.4\n", 0o755)
+	return h, h.keeper(), program
 }
 
 func TestMewlaPutsItInWhenTheAgentsOwnCommandDoesNot(t *testing.T) {
@@ -55,12 +66,50 @@ func TestMewlaPutsItInWhenTheAgentsOwnCommandDoesNot(t *testing.T) {
 		"it leaves it in pieces": ": > \"$0\"; exit 1",
 	} {
 		t.Run(name, func(t *testing.T) {
-			k, program, _ := opencodeHome(t)
-			put(t, program, selfUpdating("", "2.0.32", words), 0o755)
-			k.align = nil
+			h, k, _ := codexThatUpdates(t, words)
 			k.Pass(context.Background())
-			if got := k.status(); got != (Status{ID: "opencode", Version: "2.6.7"}) || saysNow(program) != "2.6.7" || asked(homeDir()) == "" {
+			if got := k.status(); got.Version != "0.180.0" || got.Reason != "" || h.says() != "0.180.0" || h.installs() != "0.180.0" || !exists(filepath.Join(h.state, "asked")) {
+				t.Fatalf("the page shows %+v, now %s", got, h.says())
+			}
+		})
+	}
+}
+
+// The agent's own command is told no version: it takes the newest by then.
+func TestAReleaseThatCameSinceIsTriedBeforeItStays(t *testing.T) {
+	for name, test := range map[string]struct {
+		err    error
+		now    string
+		reason string
+	}{
+		"it works":     {nil, "0.181.0", ""},
+		"it does not":  {errors.New("Mewla does not read its screen"), "0.177.4", ReasonSkipped},
+		"it is unsure": {errCheckLate, "0.177.4", ReasonFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, k, program := codexThatUpdates(t, becomes("codex-cli ", "0.181.0"))
+			var tried []string
+			k.check = func(_ context.Context, trial trial) (verdict, error) {
+				if saysNow(trial.Program) == "codex-cli 0.181.0" {
+					tried = append(tried, "0.181.0")
+					return verdict{Version: "0.181.0"}, test.err
+				}
+				tried = append(tried, "0.180.0")
+				return verdict{Version: "0.180.0"}, nil
+			}
+			k.Pass(context.Background())
+			same(t, "tried", tried, []string{"0.180.0", "0.181.0"})
+			if got := k.status(); got.Version != test.now || got.Reason != test.reason || saysNow(program) != "codex-cli "+test.now {
 				t.Fatalf("the page shows %+v, now %s", got, saysNow(program))
+			}
+			h.nothingLeft()
+			if test.reason != ReasonSkipped {
+				return
+			}
+			// Its own command would bring that one again: Mewla's names the one that works.
+			k.Pass(context.Background())
+			if h.says() != "0.180.0" || len(tried) != 2 {
+				t.Fatalf("now %s, tried %v", h.says(), tried)
 			}
 		})
 	}
@@ -117,18 +166,39 @@ func TestASystemPackageIsNobodysToUpdateHere(t *testing.T) {
 	}
 }
 
-// Codex's own update command restarts its background service.
-func TestTheCommandWaitsForATurnInCodexsService(t *testing.T) {
-	c := &computer{t: t, installed: "0.177.4", latest: "0.180.0", service: "0.180.0", serviceBusy: true}
-	k := c.keeper(t.TempDir())
+// Codex's own update command restarts its background service, whatever that
+// does. It is asked only where nothing else can update Codex, and not under a turn.
+func TestCodexsOwnCommandIsKeptAwayFromItsService(t *testing.T) {
+	h, k, _ := codexThatUpdates(t, "exit 0")
+	service := &computer{service: "0.180.0", serviceBusy: true}
+	k.service = func() backgroundService { return fakeService{service} }
+	k.serviceSource = service
+	service.latest = "0.180.0"
 	k.Pass(context.Background())
-	if got := k.status(); !got.Waiting || len(c.installs)+len(c.staged) != 0 {
-		t.Fatalf("under a turn of the service: %+v", got)
+	if h.says() != "0.180.0" || exists(filepath.Join(h.state, "asked")) {
+		t.Fatalf("now %s; its own command was asked: %v", h.says(), exists(filepath.Join(h.state, "asked")))
 	}
-	c.serviceBusy = false
+
+	// Vite+: its own command alone, once the service rests.
+	c := &computer{t: t, installed: "0.177.4", latest: "0.180.0", service: "0.180.0", serviceBusy: true}
+	k = c.keeper(t.TempDir())
+	k.source = func(agentcopy.Copy, string) (source, *left) {
+		return &ownWay{source: c, dir: c.kept, paths: []string{c.file()}}, nil
+	}
 	k.Pass(context.Background())
-	if c.installed != "0.180.0" {
-		t.Fatalf("still %s", c.installed)
+	if got := k.status(); !got.Waiting || len(c.staged) != 0 || k.due() {
+		t.Fatalf("under a turn of the service: %+v, tried %v", got, c.staged)
+	}
+	// One that begins while the new version is tried.
+	c.serviceBusy = false
+	check := k.check
+	k.check = func(ctx context.Context, trial trial) (verdict, error) {
+		c.serviceBusy = true
+		return check(ctx, trial)
+	}
+	k.Pass(context.Background())
+	if got := k.status(); !got.Waiting || c.installed != "0.177.4" || len(c.staged) != 1 || k.due() || k.Installing() {
+		t.Fatalf("under a turn that began during the trial: %+v", got)
 	}
 }
 

@@ -21,4 +21,4 @@ func takeInstallLock(context.Context, string) (*os.File, error) {
 	return nil, errors.New("no install on Windows")
 }
 
-func processes(func(args []string) bool) []process { return nil }
+func processes(func(args []string) bool) ([]process, bool) { return nil, true }

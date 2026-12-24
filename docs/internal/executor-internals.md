@@ -379,19 +379,36 @@ OpenCode replaces that service when a newer one starts first, which cancels the
 command of every running turn, so the keeper restarts it itself while nothing
 runs.
 
-The last step is the agent's own update command (`kind.update`), which knows ways
-of installing it that Mewla does not (`install_other.go`: Vite+, yarn). It is held
+What puts it in (`put`) is one of two. Grok's and OpenCode's own installers hold
+one file: the one that was tried goes in, and their update command, which would
+download it again, is the second try. For every other install the agent's own
+update command (`kind.update`) goes first, for it knows ways of installing it that
+Mewla does not (`install_other.go`: Vite+, yarn), and `source.Install` second. It is held
 to the copy that Sessions run: `codex update` runs a plain `npm install -g`, which
 without `npm_config_prefix` went to another Node's copy (12-24). Success is again
-what runs afterwards. When the command changes nothing, `source.Install` does it;
-for Grok and OpenCode that puts the file that was tried in place, without a
-second download. A command that does not know its install changes nothing, and
-the agent is left alone. Never `grok update --version`: it writes
+what runs afterwards. A command that does not know its install changes nothing, and
+the agent is left alone. `codex update` restarts Codex's background service under
+whatever turn, so an install with that service gets `source.Install` alone, and
+Vite+ and yarn wait for the service. Never `grok update --version`: it writes
 `auto_update = false` into the person's config.
+
+Only `opencode upgrade` is told the version. When another one than the
+tried is there afterwards, it is tried where it is (`passesInPlace`), with launches
+still held, and the working copy comes back if it fails.
+
+Whether something is at work is asked before the trial, before the install and,
+where the agent has a background service of its version (`stale`), after it
+(`stays`). If a turn began in between, the version of before is put back at once,
+because the next screen of the new one would restart the service under that turn;
+the update waits for its end. What is left is the third of a second that the
+service's own restart takes. Not knowing (no process list, a service that does not
+answer) counts as at work.
 
 `brain.go` moves Brain's Session. The version it was started with is noted in
 `<state>/agent-updates.json`; one from before the note counts as behind when its
-program has changed on disk since it started. It is started again by
+program has changed on disk since it started. A move may be declined, for Brain
+may be at work by then: it counts as moved once its new Session is seen, and until
+then the next look asks again. It is started again by
 `brain.Service.RestartHost`, the native resume a lost Session takes too. A pi
 from a package manager that is Brain's own ends before the install and starts
 after it.

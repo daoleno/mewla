@@ -17,6 +17,7 @@ describe("an agent that stays behind", () => {
     expect(behindNote({ ...codex, reason: "not_writable" })).toEqual({ text: "It needs an administrator to update to 0.180.0", action: "copy" });
     expect(behindNote({ ...codex, command: undefined, reason: "in_app", app: "ChatGPT" })).toEqual({ text: "0.180.0 comes with an update of ChatGPT" });
     expect(behindNote({ ...codex, service: true, reason: "turned_off" })).toEqual({ text: "Its background service has updates turned off · 0.180.0 is out", action: "copy" });
+    expect(behindNote({ ...codex, reason: "notify" })).toEqual({ text: "0.180.0 is out", action: "copy" });
     // A reason this app does not know still says what is so.
     expect(behindNote({ ...codex, command: undefined, reason: "new_one" })).toEqual({ text: "0.180.0 is out · Update it the way it was installed", action: undefined });
   });

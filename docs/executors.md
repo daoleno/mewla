@@ -33,21 +33,24 @@ itself, and with them the background services Codex and OpenCode run, so a new
 model does not wait for you to update. It looks once a day, and when a Session
 asks for a model the installed Codex does not list. A new version is first tried
 in a folder of its own, the way Mewla uses it: one turn from the start, and one
-in a conversation of the version you have. Only one that works is installed, with
-the agent's own command: `codex update`, `grok update`, `opencode upgrade` or
-`pi update`, which know how yours was installed, Vite+ and yarn included. If that
-command does not do it, Mewla uses the installer or package manager yours came
-from. It never uses `sudo` and never adds a second copy. The version that
-worked is kept until the new one has started, and comes back if it does not.
+in a conversation of the version you have. Only one that works stays. Grok and
+OpenCode from their own installers get the very file that was tried, so a release
+is downloaded once. Otherwise the agent's own command updates it (`codex update`,
+`grok update`, `opencode upgrade`, `pi update`), which knows how yours was
+installed, Vite+ and yarn included; if that does not do it, or would restart
+Codex's background service, Mewla uses the installer or package manager yours
+came from. When a newer release came out in between, that one is tried too before
+it stays. Mewla never uses `sudo` and never adds a second copy. The version that
+worked is kept until then, and comes back if the new one does not work.
 
 It waits while a Session of that agent works, and also while one you started
 yourself does, as far as that can be seen:
 
 | Agent | Waits for |
 | --- | --- |
-| Codex | A Session's turn, `codex exec`, a turn in its background service, which the update restarts. A Codex at work in a terminal of your own is not seen |
+| Codex | A Session's turn, `codex exec`. Its background service is updated by itself, while it has no turn. A Codex at work in a terminal of your own is not seen |
 | Grok | A Session's turn, `grok -p`. An open Grok keeps the version it started with |
-| OpenCode | Any turn on this computer: its background service says so. Then the service moves to the new version, and open screens go on |
+| OpenCode | Any turn on this computer: its background service says so. Then the service moves to the new version, and open screens go on. When a turn begins during the install, the version of before stays until its end |
 | pi | From npm, pnpm or bun: until no pi is open, because an open one stops working when its files are replaced. From its own installer: nothing |
 
 Sessions already open keep the version they started with, and one you start
@@ -65,7 +68,10 @@ update command does not know how it was installed, one from a
 Homebrew formula, one you put on a release by name or back on an older one, and
 one whose own updates you or your organization turned off:
 `check_for_update_on_startup = false` in Codex's config, `auto_update = false`
-in Grok's, `"update": "disable"` in OpenCode's, or a `selfUpdateCommand` in pi's.
+in Grok's, `"update": "disable"` in OpenCode's, a `selfUpdateCommand` in pi's, or
+the variable each reads for that, also from your shell's profile. With
+`"update": "notify"` written in OpenCode's settings, a computer's page only shows that a new
+version is out.
 OpenCode 1 is not moved to 2. Windows shows versions only for now.
 `MEWLA_NO_AUTOUPDATE=1` turns this off along with
 [Mewla's own updates](install-daemon.md#automatic-updates).

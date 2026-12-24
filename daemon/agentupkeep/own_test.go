@@ -115,7 +115,7 @@ ln -s "../downloads/grok-$1-linux-x86_64" "$HOME/.grok/bin/grok"
 	t.Setenv("XAI_API_KEY", "secret")
 	swap(t, &grokInstallerURL, site+"/install")
 	swap(t, &grokChannelURLs, []string{"http://127.0.0.1:1/%s", site + "/%s"})
-	swap(t, &processes, func(func([]string) bool) []process { return nil })
+	swap(t, &processes, func(func([]string) bool) ([]process, bool) { return nil, true })
 	bin := filepath.Join(grok, "bin")
 	k := ownKeeper(t, "grok", home, bin)
 	k.Pass(context.Background())
@@ -173,7 +173,7 @@ mkdir -p "$HOME/.opencode/bin"; printf '#!/bin/sh\necho '$2'\n' > "$HOME/.openco
 `)
 	swap(t, &opencodeInstallerURL, site+"/install")
 	swap(t, &opencodeLatestURL, site+"/latest")
-	swap(t, &processes, func(func([]string) bool) []process { return nil })
+	swap(t, &processes, func(func([]string) bool) ([]process, bool) { return nil, true })
 	return ownKeeper(t, "opencode", home, filepath.Dir(program)), program, fetched
 }
 
@@ -186,6 +186,7 @@ func TestOpenCodeIsUpdatedUnderTheOneThatRuns(t *testing.T) {
 	defer open.Close()
 	was, _ := open.Stat()
 	aligned := ""
+	k.stale = func(version string) bool { return aligned == "" }
 	k.align = func(_ context.Context, _ agentcopy.Copy, version string, _ []string) error {
 		aligned = version
 		return nil
@@ -197,23 +198,34 @@ func TestOpenCodeIsUpdatedUnderTheOneThatRuns(t *testing.T) {
 	}
 }
 
-func TestOpenCodeWhosePersonTurnedUpdatesOffIsLeft(t *testing.T) {
-	k, program, _ := opencodeHome(t)
+func TestOpenCodeWhosePersonDecidesItselfIsLeft(t *testing.T) {
+	k, program, fetched := opencodeHome(t)
+	k.align = nil
 	config := filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(program))), ".config", "opencode", "opencode.jsonc")
-	for text, want := range map[string]bool{
-		"{\n  // no updates\n  \"update\": \"disable\", /* really */\n}": true,
-		`{"autoupdate": false}`:                   true,
-		`{"autoupdate": "notify"}`:                false,
-		`{"update": "auto", "autoupdate": false}`: false,
-		"{\"provider\": {\"url\": \"http://x//y\", \"a\": [1, 2, ],}, \"update\": \"disable\",}": true,
+	for text, want := range map[string]string{
+		"{\n  // no updates\n  \"update\": \"disable\", /* really */\n}": ReasonTurnedOff,
+		`{"autoupdate": false}`:                   ReasonTurnedOff,
+		`{"autoupdate": "notify"}`:                ReasonNotify,
+		`{"update": "notify"}`:                    ReasonNotify,
+		`{"update": "auto", "autoupdate": false}`: "",
+		`{"theme": "x"}`:                          "",
+		"{\"provider\": {\"url\": \"http://x//y\", \"a\": [1, 2, ],}, \"update\": \"disable\",}": ReasonTurnedOff,
 	} {
 		put(t, config, text, 0o600)
-		if got := opencodeUpdatesOff(); got != want {
-			t.Errorf("%s: off %v", text, got)
+		if got := opencodeUpdates(); got != want {
+			t.Errorf("%s: left alone for %q, want %q", text, got, want)
 		}
 	}
+	// Asked to be told: told, and nothing is fetched or installed.
+	put(t, config, `{"update": "notify"}`, 0o600)
 	k.Pass(context.Background())
-	if got := k.status(); (got.Reason != ReasonTurnedOff || got.Latest != "2.6.7") && opencodeUpdatesOff() || saysNow(program) == "" {
+	if got := k.status(); got != (Status{ID: "opencode", Version: "2.0.32", Latest: "2.6.7", Reason: ReasonNotify, Command: "opencode upgrade"}) || saysNow(program) != "2.0.32" || *fetched != 0 {
+		t.Fatalf("the page shows %+v after %d downloads", got, *fetched)
+	}
+	// Nothing written: updated.
+	put(t, config, `{}`, 0o600)
+	k.Pass(context.Background())
+	if got := k.status(); got != (Status{ID: "opencode", Version: "2.6.7"}) {
 		t.Fatalf("the page shows %+v", got)
 	}
 }
@@ -237,13 +249,13 @@ func TestAVersionThatOpenOnesDoNotSurviveWaitsUntilTheyAreClosed(t *testing.T) {
 		return passed, err
 	}
 	screens := []process{{args: []string{"opencode", "--session", "ses_x"}}}
-	processes = func(match func([]string) bool) (found []process) {
+	processes = func(match func([]string) bool) (found []process, known bool) {
 		for _, p := range screens {
 			if match(p.args) {
 				found = append(found, p)
 			}
 		}
-		return found
+		return found, true
 	}
 	k.Pass(context.Background())
 	if got := k.status(); !got.Waiting || !got.Open || got.Version != "2.0.32" || k.due() {
@@ -283,14 +295,24 @@ func TestWhatOutsideMewlaKeepsAnAgent(t *testing.T) {
 		{piOutside, copy, "node /h/bin/pip", "", free},
 	} {
 		p := process{args: strings.Fields(test.args), session: test.session}
-		processes = func(match func([]string) bool) []process {
+		processes = func(match func([]string) bool) ([]process, bool) {
 			if match(p.args) {
-				return []process{p}
+				return []process{p}, true
 			}
-			return nil
+			return nil, true
 		}
 		if got := test.outside(test.copy, false, "brain"); got != test.want {
 			t.Errorf("%s: %v, want %v", test.args, got, test.want)
+		}
+	}
+	// Not to know what runs is no reason to go ahead.
+	processes = func(func([]string) bool) ([]process, bool) { return nil, false }
+	for name, got := range map[string]hold{
+		"codex": codexOutside(copy, false, "brain"), "grok": grokOutside(copy, false, "brain"),
+		"pi": piOutside(copy, false, "brain"), "opencode": opencodeOutside(copy, true, "brain"),
+	} {
+		if got == free {
+			t.Errorf("%s is replaced though its processes cannot be listed", name)
 		}
 	}
 	processes = running

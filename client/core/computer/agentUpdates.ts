@@ -73,6 +73,8 @@ export function behindNote(agent: AgentVersion): { text: string; action?: "retry
       return { text: `${which || "It"} is pinned · ${to} is out`, action: copy };
     case "turned_off":
       return { text: `${which || "It"} has updates turned off · ${to} is out`, action: copy };
+    case "notify":
+      return { text: `${to} is out`, action: copy };
     default:
       return { text: `${to} is out · Update it the way it was installed`, action: copy };
   }

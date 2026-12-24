@@ -18,8 +18,8 @@ type kind struct {
 	// source is how to update a copy, or why it is left alone; nil for an
 	// agent that keeps itself up to date.
 	source func(c agentcopy.Copy, path string) (source, *left)
-	// update are the arguments of the agent's own update command. It knows
-	// ways of installing the agent that Mewla does not, so it goes first.
+	// update are the arguments of the agent's own update command (mewlaFirst
+	// says when it is asked).
 	update func(version string) []string
 	// newest is the newest release, for a copy that is left alone.
 	newest func(ctx context.Context) (string, error)
@@ -35,8 +35,9 @@ type kind struct {
 	// ends before the install and comes back after it, and holds nothing back.
 	outside func(c agentcopy.Copy, closed bool, brain string) hold
 	// align brings the agent's background service onto the installed version,
-	// while nothing runs in it.
+	// while nothing runs in it, and stale reports whether one runs that is older.
 	align func(ctx context.Context, c agentcopy.Copy, version string, env []string) error
+	stale func(version string) bool
 	// service is a background service with releases of its own (Codex's), and
 	// serviceSource where they come from, whatever installed the command.
 	service       func() backgroundService
@@ -52,6 +53,9 @@ const (
 	turn
 	// open: some of it is open, and would not go on working.
 	open
+	// serviceTurn: Codex's background service is at work, which the agent's own
+	// update command would restart.
+	serviceTurn
 )
 
 // trial is a new version in a folder of its own.
@@ -116,7 +120,7 @@ func kinds(mewla string) []kind {
 			source: opencodeSource, newest: opencodeLatest,
 			update: func(version string) []string { return []string{"upgrade", version} },
 			unfit:  opencodeOne, outside: opencodeOutside,
-			align: opencodeAlign, check: checkOpenCode,
+			align: opencodeAlign, stale: opencodeStale, check: checkOpenCode,
 		},
 		{
 			// Claude Code keeps itself up to date; Brain's Session on it does not.

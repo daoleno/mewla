@@ -65,8 +65,7 @@ func TestRealOpenCodeIsUpdatedWithItsService(t *testing.T) {
 	ctx := context.Background()
 	path := "/usr/bin:/bin"
 	b := realHome(t, path)
-	// `opencode upgrade` cannot reach its release: the one that was tried goes in.
-	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:9") // no way out, also for `opencode upgrade`
 	program := filepath.Join(b.home, ".opencode", "bin", "opencode")
 	path = filepath.Dir(program) + ":" + path
 	if err := os.MkdirAll(filepath.Dir(program), 0o755); err != nil {
@@ -101,7 +100,7 @@ func TestRealOpenCodeIsUpdatedWithItsService(t *testing.T) {
 	}
 	settings := filepath.Join(b.home, ".config", "opencode", "opencode.json")
 	raw, _ := os.ReadFile(settings)
-	settingsWere := strings.Replace(string(raw), `"disable"`, `"notify"`, 1)
+	settingsWere := strings.Replace(string(raw), `"disable"`, `"auto"`, 1)
 	if err := os.WriteFile(settings, []byte(settingsWere), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -139,13 +138,52 @@ func TestRealOpenCodeIsUpdatedWithItsService(t *testing.T) {
 		t.Fatal("the turn's command was cancelled")
 	}
 
-	for deadline := time.Now().Add(5 * time.Second); !k.due() && time.Now().Before(deadline); {
-		time.Sleep(100 * time.Millisecond)
+	rested := func() {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); !k.due() && time.Now().Before(deadline); {
+			time.Sleep(100 * time.Millisecond)
+		}
 	}
+	rested()
+
+	// A turn that begins in the open screen just as the new file is in place:
+	// it runs to its end, once.
+	runs := filepath.Join(b.home, "runs")
+	b.model.command = "echo x >> '" + runs + "'; sleep 4; " + checkCommand
+	asks, began := k.version, false
+	k.version = func(ctx context.Context, path string, env []string) (string, error) {
+		says, err := asks(ctx, path, env)
+		if path == program && says == version && !began {
+			began, word = true, b.model.begin()
+			if err := opencodeSends(opencodeapi.WithBinary(ctx, old, b.env), id); err != nil {
+				t.Error(err)
+			}
+			for deadline := time.Now().Add(5 * time.Second); !exists(runs) && time.Now().Before(deadline); {
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
+		return says, err
+	}
+	k.Pass(ctx)
+	if got := k.status(); !began || !got.Waiting || got.Version != was || now(program) != was {
+		t.Fatalf("a turn began (%t) during the install: %+v", began, got)
+	}
+	if done, err := screen.waitFor(ctx, 15*time.Second, func(text string) bool { return strings.Contains(text, word) }); !done {
+		t.Fatalf("the turn did not end: %v\n%s", err, screen.text())
+	}
+	raw, _ = os.ReadFile(runs)
+	if _, ran := b.model.state(); !ran || string(raw) != "x\n" {
+		t.Fatalf("the turn's command ended: %t; it ran %d times", ran, strings.Count(string(raw), "x"))
+	}
+	if after, running := opencodeService(); !running || after != service {
+		t.Fatalf("the service is %+v, was %+v", after, service)
+	}
+	rested()
+
 	started := time.Now()
 	k.Pass(ctx)
 	took := time.Since(started)
-	if got := k.status(); got != (Status{ID: "opencode", Version: version}) || now(program) != version || fetched != 1 {
+	if got := k.status(); got != (Status{ID: "opencode", Version: version}) || now(program) != version || fetched != 2 {
 		t.Fatalf("%+v after %d downloads", got, fetched)
 	}
 	if after, running := opencodeService(); !running || after.Version != version || after.PID == service.PID {
@@ -204,13 +242,13 @@ func TestRealPiIsUpdatedOnceNoneIsOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Other pi of this computer are not this test's.
-	swap(t, &processes, func(match func([]string) bool) (mine []process) {
+	swap(t, &processes, func(match func([]string) bool) (mine []process, known bool) {
 		select {
 		case <-screen.done:
 		default:
 			mine = append(mine, process{args: []string{"pi"}})
 		}
-		return mine
+		return mine, true
 	})
 	k := realKeeper(t, "pi", New(Options{StateDir: t.TempDir()}), path)
 	k.Pass(ctx)

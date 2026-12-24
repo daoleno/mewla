@@ -43,19 +43,26 @@ func anyOf(args []string, words ...string) bool {
 	})
 }
 
+// atLeastOne reports whether a process that match knows runs, other than those
+// of Brain's own Session (""). Not to know is no reason to go ahead.
+func atLeastOne(brain string, match func(args []string) bool) bool {
+	found, known := processes(match)
+	return !known || slices.ContainsFunc(found, func(p process) bool { return brain == "" || p.session != brain })
+}
+
 func codexOutside(c agentcopy.Copy, _ bool, _ string) hold {
-	if len(processes(func(args []string) bool {
+	if atLeastOne("", func(args []string) bool {
 		return len(args) > 1 && runs(args, "codex") && startedFrom(c, args) && (slices.Contains(args[1:], "exec") || args[1] == "e")
-	})) > 0 {
+	}) {
 		return turn
 	}
 	return free
 }
 
 func grokOutside(c agentcopy.Copy, _ bool, _ string) hold {
-	if len(processes(func(args []string) bool {
+	if atLeastOne("", func(args []string) bool {
 		return runs(args, "grok") && startedFrom(c, args) && anyOf(args, "-p", "--print", "--single", "--prompt-json", "--prompt-file")
-	})) > 0 {
+	}) {
 		return turn
 	}
 	return free
@@ -68,10 +75,8 @@ func piOutside(c agentcopy.Copy, _ bool, brain string) hold {
 	if c.Manager == agentcopy.Installer {
 		return free
 	}
-	for _, p := range processes(isPi) {
-		if brain == "" || p.session != brain {
-			return open
-		}
+	if atLeastOne(brain, isPi) {
+		return open
 	}
 	return free
 }
@@ -118,15 +123,17 @@ func opencodeOutside(c agentcopy.Copy, closed bool, brain string) hold {
 			return turn
 		}
 	}
-	if !closed {
-		return free
-	}
-	for _, p := range processes(func(args []string) bool { return runs(args, "opencode") && !anyOf(args, "serve", "service", "api") }) {
-		if brain == "" || p.session != brain {
-			return open
-		}
+	if closed && atLeastOne(brain, func(args []string) bool { return runs(args, "opencode") && !anyOf(args, "serve", "service", "api") }) {
+		return open
 	}
 	return free
+}
+
+// opencodeStale reports whether the background service that runs is older than
+// version: the first screen of version would replace it, under whatever turn.
+func opencodeStale(version string) bool {
+	service, running := opencodeService()
+	return running && service.Version != "" && newer(version, service.Version)
 }
 
 // opencodeAlign restarts OpenCode's background service on the installed
@@ -134,14 +141,13 @@ func opencodeOutside(c agentcopy.Copy, closed bool, brain string) hold {
 // do the same, under whatever turn runs then, and cancel its command. One that
 // is stopped stays stopped.
 func opencodeAlign(ctx context.Context, c agentcopy.Copy, version string, env []string) error {
-	service, running := opencodeService()
-	if !running || service.Version == "" || !newer(version, service.Version) {
+	if !opencodeStale(version) {
 		return nil
 	}
 	if _, err := tool(ctx, askTimeout, env, c.Program, "service", "restart"); err != nil {
 		return err
 	}
-	service, running = opencodeService()
+	service, running := opencodeService()
 	if !running || newer(version, service.Version) {
 		return errors.New("OpenCode's background service is not on " + version)
 	}

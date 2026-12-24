@@ -43,6 +43,8 @@ const (
 	ReasonPinned = "pinned"
 	// ReasonTurnedOff: its own updates are turned off.
 	ReasonTurnedOff = "turned_off"
+	// ReasonNotify: the person asked to be told, and to update it themselves.
+	ReasonNotify = "notify"
 	// ReasonFailed: the update did not take; Mewla tries again by itself.
 	ReasonFailed = "failed"
 	// ReasonSkipped: the newer version does not work with Mewla.
@@ -151,6 +153,8 @@ type installing struct {
 	To   string         `json:"to"`
 	Copy agentcopy.Copy `json:"copy"`
 	Kept aside          `json:"kept"`
+	// Broken: From does not start, so there is nothing to go back to.
+	Broken bool `json:"broken,omitempty"`
 	// Unasked counts how often in a row the new one could not be asked
 	// whether it starts (noVerdict).
 	Unasked int `json:"unasked,omitempty"`
@@ -260,17 +264,32 @@ func (k *keeper) Installing() bool {
 }
 
 // beginInstall holds back Sessions that start the agent until endInstall. Without
-// force it gives way to one that has just started, or that is at work.
-func (k *keeper) beginInstall(copy agentcopy.Copy, force bool) bool {
+// force it gives way to one that has just started, or that is at work, and
+// says to which.
+func (k *keeper) beginInstall(copy agentcopy.Copy, force bool) hold {
 	k.gateMu.Lock()
 	k.installing = make(chan struct{})
 	since := k.now().Sub(k.launchedAt)
 	k.gateMu.Unlock()
-	if !force && ((since >= 0 && since < launchGrace) || k.atWork(copy)) {
-		k.endInstall()
-		return false
+	held := free
+	if !force {
+		if held = k.holding(copy); held == free && since >= 0 && since < launchGrace {
+			held = turn
+		}
 	}
-	return true
+	if held != free {
+		k.endInstall()
+	}
+	return held
+}
+
+// waits notes what an update waits for.
+func (r *record) waits(held hold) {
+	if held == serviceTurn {
+		r.ServiceWaiting = true
+		return
+	}
+	r.Waiting, r.Open = true, held == open
 }
 
 func (k *keeper) endInstall() {
@@ -517,8 +536,9 @@ func (k *keeper) pass(ctx context.Context, asked bool, r *record) {
 	if k.service != nil {
 		k.passService(ctx, copy, path, r)
 	}
-	if k.align != nil && !k.atWork(copy) {
+	if k.align != nil && k.stale(r.Version) && k.beginInstall(copy, false) == free {
 		k.alignService(ctx, copy, path, r.Version)
+		k.endInstall()
 	}
 }
 
@@ -580,18 +600,13 @@ func (k *keeper) passCommand(ctx context.Context, copy agentcopy.Copy, path stri
 		return
 	}
 	if !broken {
-		if held := k.holding(copy); held != free {
-			r.Waiting, r.Open = true, held == open
-			return
+		held := k.holding(copy)
+		if held == free && k.cutsService(ctx, src) {
+			held = serviceTurn
 		}
-	}
-	if !broken && k.service != nil {
-		// Its own update command restarts the background service too.
-		if service := k.service(); service.Version() != "" {
-			if busy, _ := service.AtWork(ctx); busy {
-				r.ServiceWaiting = true
-				return
-			}
+		if held != free {
+			r.waits(held)
+			return
 		}
 	}
 	dir, err := k.trialFolder()
@@ -616,14 +631,18 @@ func (k *keeper) passCommand(ctx context.Context, copy agentcopy.Copy, path stri
 	if ctx.Err() != nil || (!broken && !newer(version, r.Version)) {
 		return
 	}
-	if !k.beginInstall(copy, broken && !slow) {
-		r.Waiting, r.Asked = true, slow
-		r.Open = k.holding(copy) == open
+	if held := k.beginInstall(copy, broken && !slow); held != free {
+		r.waits(held)
+		r.Asked = slow
 		return
 	}
 	defer k.endInstall()
+	if !broken && k.cutsService(ctx, src) {
+		r.waits(serviceTurn)
+		return
+	}
 	if !broken && !k.brainEnds(ctx, copy, version, r) {
-		r.Waiting, r.Open = true, true
+		r.waits(open)
 		return
 	}
 	k.install(ctx, copy, src, version, dir, path, broken, r)
@@ -644,7 +663,7 @@ func (k *keeper) install(ctx context.Context, copy agentcopy.Copy, src source, v
 		failed("the update was not begun, the working copy cannot be set aside", err)
 		return
 	}
-	r.Installing = &installing{From: r.Version, To: version, Copy: copy, Kept: kept}
+	r.Installing = &installing{From: r.Version, To: version, Copy: copy, Kept: kept, Broken: broken}
 	if err := k.keepRecord(*r); err != nil {
 		_, r.Installing = kept.drop(), nil
 		failed("the update was not begun, it cannot be noted", err)
@@ -667,19 +686,74 @@ func (k *keeper) put(ctx context.Context, copy agentcopy.Copy, src source, trial
 		return ctx.Err()
 	}
 	ctx = outliving(ctx, lock)
+	if !k.mewlaFirst(src) {
+		done, ownErr := k.updatesItself(ctx, copy, src, version, path)
+		if done || errors.Is(ownErr, errNotKnown) {
+			return ownErr
+		}
+		src.Tidy()
+		return errors.Join(ownErr, src.Install(ctx, trials, version))
+	}
+	err = src.Install(ctx, trials, version)
+	if err == nil || ctx.Err() != nil || !holdsTried(src) {
+		return err
+	}
 	done, ownErr := k.updatesItself(ctx, copy, src, version, path)
-	if done || errors.Is(ownErr, errNotKnown) {
+	if done {
 		return ownErr
 	}
-	src.Tidy()
-	return errors.Join(ownErr, src.Install(ctx, trials, version))
+	return errors.Join(err, ownErr)
+}
+
+// mewlaFirst: the agent's own update command knows ways of installing it that
+// Mewla does not, so it goes first, but where the file that was tried is there
+// already, and where it would restart Codex's background service.
+func (k *keeper) mewlaFirst(src source) bool {
+	if _, only := src.(*ownWay); only {
+		return false
+	}
+	return holdsTried(src) || (k.service != nil && k.service().Version() != "")
+}
+
+// holdsTried: what src stages is the one file that is installed. The agent's
+// own command would download it again.
+func holdsTried(src source) bool {
+	switch src.(type) {
+	case *grokInstaller, *opencodeInstaller:
+		return true
+	}
+	return false
+}
+
+// cutsService: the update of this install is left to Codex's own command, which
+// restarts the background service too, and that one has a turn.
+func (k *keeper) cutsService(ctx context.Context, src source) bool {
+	if _, only := src.(*ownWay); !only || k.service == nil {
+		return false
+	}
+	service := k.service()
+	return service.Version() != "" && serviceAtWork(ctx, service)
+}
+
+func serviceAtWork(ctx context.Context, service backgroundService) bool {
+	busy, err := service.AtWork(ctx)
+	if err != nil {
+		logger.Info("cannot ask Codex's background service whether it is at work", applog.Err(err))
+	}
+	return busy
 }
 
 // updatesItself runs the agent's own update command and reports whether the
 // version is in, or nothing else is to be tried.
 func (k *keeper) updatesItself(ctx context.Context, copy agentcopy.Copy, src source, version, path string) (bool, error) {
-	if k.update == nil {
-		return false, nil
+	k.mu.Lock()
+	skipped := k.rec.Skipped
+	k.mu.Unlock()
+	if k.update == nil || newer(skipped, version) {
+		return false, nil // it would bring the one that does not work
+	}
+	if k.cutsService(ctx, src) {
+		return false, errors.New("Codex's background service is at work")
 	}
 	env := personEnv(path, filepath.Dir(copy.Program))
 	if own, ok := src.(interface{ env() []string }); ok {
@@ -729,14 +803,14 @@ func (k *keeper) settle(ctx context.Context, src source, installErr error, path 
 		return
 	}
 	if err == nil && !newer(cut.To, now) {
+		if !k.stays(ctx, path, now, r) {
+			return
+		}
 		_, r.Installing = cut.Kept.drop(), nil
 		r.Version, r.Latest, r.Reason, r.Cause = now, "", "", ""
 		logger.Info("updated "+k.name, slog.String("from", cut.From), slog.String("to", now))
 		if k.opts.Updated != nil {
 			k.opts.Updated()
-		}
-		if k.align != nil {
-			k.alignService(ctx, cut.Copy, path, now)
 		}
 		return
 	}
@@ -769,6 +843,99 @@ func (k *keeper) settle(ctx context.Context, src source, installErr error, path 
 		return
 	}
 	k.report(k.id+" "+cut.To, "the update did not take, "+k.name+" stays on "+now, problem)
+}
+
+// stays reports whether version, which an install put in and which starts, stays
+// there. If not, the working copy is back in its place.
+func (k *keeper) stays(ctx context.Context, path, version string, r *record) bool {
+	cut := r.Installing
+	replaced := !cut.Broken && version != cut.From
+	// The agent's own command takes the newest there is by then.
+	if version != cut.From && version != cut.To && version != r.Passed && !k.passesInPlace(ctx, path, version, r) {
+		return false
+	}
+	if k.align == nil || !k.stale(version) {
+		return true
+	}
+	held := k.holding(cut.Copy)
+	if held == free {
+		k.alignService(ctx, cut.Copy, path, version)
+		return ctx.Err() == nil
+	}
+	if !replaced {
+		return true
+	}
+	// Something began while the new one was put in. The next screen of the new
+	// version would restart the background service under it, so there is to be
+	// none until the end of it.
+	logger.Info("a turn began during the update of "+k.name+", which waits for the end of it", slog.String("version", version))
+	if k.goesBack(ctx, path, r) {
+		r.Latest = cut.To
+		r.waits(held)
+	}
+	return false
+}
+
+// passesInPlace tries a version that this computer has not tried where it is
+// installed, and goes back when it does not work.
+func (k *keeper) passesInPlace(ctx context.Context, path, version string, r *record) bool {
+	err := errCheckLate
+	if copy, gone := k.resolve(k.command()); gone == nil {
+		dir, noFolder := k.trialFolder()
+		if noFolder == nil {
+			defer os.RemoveAll(dir)
+			_, err = k.check(ctx, trial{Program: copy.Program, Dir: dir, PATH: joinPath(append([]string{filepath.Dir(copy.Program)}, filepath.SplitList(path)...)...)})
+		}
+	}
+	if ctx.Err() != nil {
+		return false
+	}
+	if err == nil {
+		r.Passed = version
+		return true
+	}
+	if cut := r.Installing; cut.Broken {
+		k.report(k.id+" "+version, "a version that does not work with Mewla is in, for the one before did not start", err)
+		return true
+	}
+	if !k.goesBack(ctx, path, r) {
+		return false
+	}
+	r.Latest = version
+	if errors.Is(err, errCheckLate) {
+		logger.Warn("the new "+k.name+" was not checked, it is tried again tomorrow", applog.Err(err), slog.String("version", version))
+		r.Reason, r.Cause = ReasonFailed, checkLateCause
+		return false
+	}
+	r.Reason, r.Skipped = ReasonSkipped, version
+	k.report(k.id+" "+version, "a new version does not work with Mewla and is skipped, "+k.name+" stays on "+r.Version, err)
+	return false
+}
+
+const checkLateCause = "Trying it out did not finish"
+
+// goesBack ends an install of a version that starts with the one of before.
+func (k *keeper) goesBack(ctx context.Context, path string, r *record) bool {
+	cut := r.Installing
+	backErr := cut.Kept.putBack()
+	now, err := k.runs(ctx, path, cut.Copy)
+	switch {
+	case ctx.Err() != nil:
+		return false
+	case err != nil && noVerdict(err):
+		k.unsure(err, r)
+		return false
+	case err != nil:
+		// Still noted as begun: the next pass goes on from here.
+		r.Latest, r.Reason, r.Cause, r.RetryAt = cut.To, ReasonBroken, cause(err), k.now().Add(soon)
+		k.report(k.id+" "+cut.To, "no "+k.name+" starts, also not the "+cut.From+" that was put back", errors.Join(backErr, err))
+		return false
+	case backErr != nil:
+		logger.Warn("the "+k.name+" of before was not put back", applog.Err(backErr), slog.String("version", now))
+	}
+	_, r.Installing = cut.Kept.drop(), nil
+	r.Copy, r.Version, r.Latest, r.Reason, r.Cause = cut.Copy, now, "", "", ""
+	return true
 }
 
 // askLater reports that err says nothing about the new version yet, and has it
@@ -818,6 +985,10 @@ func (k *keeper) mend(ctx context.Context, path string, r *record) bool {
 	}
 	if err == nil {
 		// It had ended well, or had changed nothing yet.
+		if !k.stays(ctx, path, now, r) {
+			r.Waiting, r.Open = false, false // this pass asks anew
+			return r.Installing == nil && r.Reason == ""
+		}
 		_, r.Installing = cut.Kept.drop(), nil
 		r.Copy, r.Version, r.Latest, r.Reason, r.Cause = cut.Copy, now, "", "", ""
 		return true
@@ -900,7 +1071,7 @@ type trouble struct {
 // program that runs now ("" when none does), unless latest has passed before.
 // It returns the version that passed.
 func (k *keeper) tried(ctx context.Context, src source, latest, old, dir, path string, r *record) (string, *trouble) {
-	if latest == r.Passed {
+	if latest == r.Passed && !holdsTried(src) {
 		return latest, nil
 	}
 	program, err := src.Stage(ctx, dir, latest)
@@ -915,6 +1086,9 @@ func (k *keeper) tried(ctx context.Context, src source, latest, old, dir, path s
 			t.retryAt = k.now().Add(soon)
 		}
 		return "", t
+	}
+	if latest == r.Passed {
+		return latest, nil // fetched here, not while Sessions are held back
 	}
 	passed, err := k.check(ctx, trial{Program: program, Old: old, Dir: dir, PATH: joinPath(append([]string{filepath.Dir(program)}, filepath.SplitList(path)...)...)})
 	switch {
@@ -932,7 +1106,7 @@ func (k *keeper) tried(ctx context.Context, src source, latest, old, dir, path s
 		return "", &trouble{}
 	case errors.Is(err, errCheckLate):
 		logger.Warn("the new "+k.name+" was not checked, it is tried again tomorrow", applog.Err(err), slog.String("version", latest))
-		return "", &trouble{reason: ReasonFailed, cause: "Trying it out did not finish"}
+		return "", &trouble{reason: ReasonFailed, cause: checkLateCause}
 	}
 	r.Skipped = latest
 	k.report(k.id+" "+latest, "a new version does not work with Mewla and is skipped, "+k.name+" stays on "+r.Version, err)
@@ -977,13 +1151,7 @@ func (k *keeper) passService(ctx context.Context, copy agentcopy.Copy, path stri
 		r.ServiceLatest, r.ServiceReason = latest, ReasonSkipped
 		return
 	}
-	atWork := func() bool {
-		busy, err := service.AtWork(ctx)
-		if err != nil {
-			logger.Info("cannot ask Codex's background service whether it is at work", applog.Err(err))
-		}
-		return busy || k.atWork(copy)
-	}
+	atWork := func() bool { return serviceAtWork(ctx, service) || k.atWork(copy) }
 	if atWork() {
 		r.ServiceWaiting = true
 		return
