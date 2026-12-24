@@ -64,8 +64,8 @@ on:
         required: false
         type: string
         default: ""
-      mac_hosted_latest:
-        description: "Recovery of an existing tag only: the Mac app builds on GitHub's macos-latest label (checked to be the macOS 26 arm64 image macos-26 names) when the macos-26 pool has no runner"
+      mac_macos_26:
+        description: "Recovery of an existing tag only: the Mac app builds on the macos-26 label when macos-latest has no runner or names a newer macOS (both are checked to be GitHub's macOS 26 arm64 image)"
         required: false
         type: boolean
         default: false
@@ -366,9 +366,16 @@ jobs:
     name: Build and run the macOS daemon
     needs: [validate, web-ui]
     if: needs.validate.outputs.mode == 'release' && contains(needs.validate.outputs.tag, '-beta.')
-    runs-on: macos-26
+    runs-on: macos-latest
     timeout-minutes: 60
     steps:
+      # macos-latest moves to the next macOS some day; a release changes its image, and so its SDK, only on purpose.
+      - name: GitHub's macOS 26 image on Apple silicon
+        run: |
+          set -euo pipefail
+          echo "image ${ImageOS:-?} ${ImageVersion:-?}, macOS $(sw_vers -productVersion) $(uname -m), runner ${RUNNER_NAME:-?} (${RUNNER_ENVIRONMENT:-?})"
+          [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(uname -m)" == arm64 && "$(sw_vers -productVersion)" == 26.* && -n "${ImageVersion:-}" ]] ||
+            { echo "::error::a release builds only on GitHub's macOS 26 arm64 image; this runner is not it (docs/ci-release.md#recover-artifact-publication: mac_macos_26)"; exit 1; }
       - name: Checkout exact tag
         uses: actions/checkout@v4
         with:
@@ -686,8 +693,8 @@ jobs:
       checkout: ${{ needs.validate.outputs.mode == 'candidate' && needs.validate.outputs.checkout || '' }}
       # The app's own daemon is this release's darwin archive (mewla-daemon-binaries-darwin-<tag>).
       release_track: true
-      # Only a reviewed dispatch at an existing tag may move the Mac jobs off macos-26, and only to macos-latest.
-      hosted_latest: ${{ github.event_name == 'workflow_dispatch' && inputs.mac_hosted_latest == true && needs.validate.outputs.mode == 'release' }}
+      # Only a reviewed dispatch at an existing tag may move the Mac jobs off macos-latest, and only to macos-26.
+      macos_26: ${{ github.event_name == 'workflow_dispatch' && inputs.mac_macos_26 == true && needs.validate.outputs.mode == 'release' }}
 
   stage:
     name: Stage, sign, and verify the release

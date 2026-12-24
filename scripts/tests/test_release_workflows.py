@@ -326,7 +326,7 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
             "./scripts/tests/release_smoke_windows.ps1",
             "grep -Eq 'PE32\\+ executable.*x86-64'",
             "--targets darwin-arm64",
-            "runs-on: macos-26",
+            "runs-on: macos-latest",
             "runs-on: ubuntu-24.04-arm",
             ".*statically linked",
             "name: mewla-daemon-binaries-linux-${{ needs.validate.outputs.tag }}\n          path: dist-download/staging/bin",
@@ -760,33 +760,35 @@ class CIWorkflowTests(unittest.TestCase):
         self.assertNotRegex(CI, r"python3 <<'PY'[\s\S]*?zig")
 
 
-class MacRecoveryPoolTests(unittest.TestCase):
-    """A tag's Mac build may leave macos-26 only for GitHub's macos-latest, only in a reviewed recovery, and only onto
-    the same macOS 26 arm64 image (v0.4.84: the macos-26 pool gave no runner five times)."""
+class MacPoolTests(unittest.TestCase):
+    """The release's Mac jobs run on macos-latest (2026-12-24: macos-26 gave no runner for hours), only while it is the
+    macOS 26 arm64 image; a reviewed recovery may take macos-26 instead."""
 
     MAC = read(".github/workflows/macos-release.yml")
     ARTIFACTS = read(".github/workflows/release-artifacts.yml")
+    POOL = "${{ inputs.macos_26 && 'macos-26' || 'macos-latest' }}"
 
-    def test_runs_on_is_macos_26_or_the_fixed_latest_label(self):
-        labels = re.findall(r"runs-on: (.+)", self.MAC)
-        for label in labels:
-            self.assertIn(label.strip(), {
-                "ubuntu-latest", "macos-26", "${{ inputs.hosted_latest && 'macos-latest' || 'macos-26' }}",
-            })
-        self.assertEqual(labels.count("${{ inputs.hosted_latest && 'macos-latest' || 'macos-26' }}"), 2)
+    def test_every_mac_job_of_the_release_path_is_on_macos_latest(self):
+        labels = [label.strip() for label in re.findall(r"runs-on: (.+)", self.MAC)]
+        self.assertLessEqual(set(labels), {"ubuntu-latest", "macos-latest", self.POOL})
+        self.assertEqual(labels.count(self.POOL), 2)
+        for workflow in (self.ARTIFACTS, NATIVE_CACHE, read(".github/workflows/ios-testflight-postprocess.yml")):
+            self.assertEqual(re.findall(r"runs-on: (macos-.+)", workflow), ["macos-latest"])
 
-    def test_only_a_release_dispatch_turns_it_on(self):
+    def test_only_a_release_dispatch_turns_macos_26_on(self):
         self.assertIn(
-            "hosted_latest: ${{ github.event_name == 'workflow_dispatch' && inputs.mac_hosted_latest == true "
+            "macos_26: ${{ github.event_name == 'workflow_dispatch' && inputs.mac_macos_26 == true "
             "&& needs.validate.outputs.mode == 'release' }}", self.ARTIFACTS)
-        self.assertRegex(self.ARTIFACTS, r"mac_hosted_latest:\n(?:.*\n)*?\s+type: boolean\n\s+default: false")
-        self.assertRegex(self.MAC, r"hosted_latest:\n(?:.*\n)*?\s+type: boolean\n\s+default: false")
+        self.assertRegex(self.ARTIFACTS, r"mac_macos_26:\n(?:.*\n)*?\s+type: boolean\n\s+default: false")
+        self.assertRegex(self.MAC, r"macos_26:\n(?:.*\n)*?\s+type: boolean\n\s+default: false")
 
-    def test_the_latest_label_is_checked_to_be_macos_26_arm64(self):
-        guards = self.MAC.count("if: inputs.hosted_latest")
-        self.assertEqual(guards, 2)
-        self.assertEqual(self.MAC.count('"${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(uname -m)" == arm64 && '
-                                        '"$(sw_vers -productVersion)" == 26.*'), 2)
+    def test_what_builds_or_proves_a_release_is_checked_to_be_macos_26_arm64(self):
+        guard = '"${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(uname -m)" == arm64 && "$(sw_vers -productVersion)" == 26.*'
+        for job, workflow in (("sign", self.MAC), ("verify", self.MAC), ("daemon-darwin", self.ARTIFACTS)):
+            steps = re.search(rf"^  {job}:\n((?:(?:    .*|\s*)\n)+)", workflow, re.M).group(1).split("    steps:\n", 1)[1]
+            first = steps.split("\n      - ", 2)[1] if steps.lstrip().startswith("#") else steps.split("\n      - ", 1)[0]
+            self.assertIn(guard, first, job)
+            self.assertNotIn("if:", first, job)
 
 
 if __name__ == "__main__":
