@@ -105,6 +105,8 @@ type Snapshot struct {
 	Workspace       string                   `json:"workspace,omitempty"`
 	WorklogPath     string                   `json:"worklog_path,omitempty"`
 	GeneratedAt     time.Time                `json:"generated_at"`
+	// HeardUntil is up to when Brain has read what the person said (heardUntil).
+	HeardUntil time.Time `json:"-"`
 }
 
 type BrainContext struct {

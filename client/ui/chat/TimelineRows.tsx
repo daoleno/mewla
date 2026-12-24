@@ -541,7 +541,7 @@ function MacGrantCard(props: { item: () => GrantRequestTimelineItem; view: () =>
 export function WorkHeader(props: { id: string; label: string; onOpen?: (workId: string) => void }) {
   const row = computed(() => {
     const t = tray();
-    return workHeaderRow([...t.running, ...t.fresh, ...t.idle, ...t.done], t.needs, props.id, props.label);
+    return workHeaderRow([...t.fresh, ...t.progress, ...t.stuck, ...t.waiting, ...t.today, ...t.done], t.needs, props.id, props.label);
   });
   return (
     <Button testID="work-header" accessibilityLabel={[row().title, row().line, row().end].filter(Boolean).join(", ")} disabled={!props.onOpen} onPress={() => props.onOpen?.(props.id)}

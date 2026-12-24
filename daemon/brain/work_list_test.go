@@ -1,0 +1,177 @@
+package brain
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/daoleno/mewla/daemon/asks"
+)
+
+var updateWorkList = flag.Bool("update", false, "write the lists of work-list.json anew")
+
+const workListTable = "../../client/core/tray/testdata/work-list.json"
+
+type workListCase struct {
+	Name  string `json:"name"`
+	Works []struct {
+		Work  json.RawMessage `json:"work"`
+		Facts struct {
+			Created     time.Time  `json:"created"`
+			Mentioned   time.Time  `json:"mentioned,omitzero"`
+			ReviewSince *time.Time `json:"review_since,omitempty"`
+			Trigger     bool       `json:"trigger,omitempty"`
+		} `json:"facts"`
+	} `json:"works"`
+	Workers []WorkerRef `json:"workers"`
+	Asks    []asks.Ask  `json:"asks"`
+	Pill    string      `json:"pill"`
+	List    WorkList    `json:"list"`
+}
+
+// The table the app's test reads too (client/core/tray/workList.test.ts): what
+// the daemon sends for each case is what the app is shown to draw and count.
+func TestWorkListTable(t *testing.T) {
+	raw, err := os.ReadFile(workListTable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table struct {
+		Now        time.Time      `json:"now"`
+		HeardUntil time.Time      `json:"heard_until"`
+		Cases      []workListCase `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &table); err != nil {
+		t.Fatal(err)
+	}
+	lists := make([]WorkList, len(table.Cases))
+	for index, c := range table.Cases {
+		snapshot := Snapshot{Workers: c.Workers, Asks: c.Asks, HeardUntil: table.HeardUntil}
+		for _, item := range c.Works {
+			var work CurrentWork
+			if err := json.Unmarshal(item.Work, &work); err != nil {
+				t.Fatalf("%s: %v", c.Name, err)
+			}
+			f := item.Facts
+			work.List = WorkListFacts{CreatedAt: f.Created, MentionedAt: f.Mentioned, ReviewSince: f.ReviewSince, Trigger: f.Trigger}
+			snapshot.CurrentWork = append(snapshot.CurrentWork, work)
+		}
+		lists[index] = NewWorkList(snapshot, table.Now)
+		got, _ := json.Marshal(lists[index])
+		want, _ := json.Marshal(c.List)
+		if !*updateWorkList && !bytes.Equal(got, want) {
+			t.Errorf("%s:\n got %s\nwant %s", c.Name, got, want)
+		}
+	}
+	if !*updateWorkList {
+		return
+	}
+	// Only `list` is written; the cases stay as a person wrote them.
+	var file map[string]any
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	for index, item := range file["cases"].([]any) {
+		item.(map[string]any)["list"] = lists[index]
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", " ")
+	if err := enc.Encode(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(workListTable, out.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHeardUntil(t *testing.T) {
+	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	began := now.Add(-10 * time.Minute)
+	if got := heardUntil(false, nil, now); !got.Equal(now.Add(-time.Minute)) {
+		t.Errorf("an idle Host has read everything but the last minute: %s", got)
+	}
+	if got := heardUntil(true, &began, now); !got.Equal(began.Add(-time.Minute)) {
+		t.Errorf("a working one what came before its turn: %s", got)
+	}
+	if got := heardUntil(true, nil, now); !got.IsZero() {
+		t.Errorf("one that began nobody knows when has read nothing for sure: %s", got)
+	}
+}
+
+func TestStateWord(t *testing.T) {
+	for in, want := range map[string]string{
+		"等审核": "等审核", " In  review. ": "In review", "Brain 在审": "Brain 在审", "": "",
+		"Waiting for the second reviewer": "", "等第二位评审者把意见写完": "",
+	} {
+		if got := stateWord(in); got != want {
+			t.Errorf("stateWord(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A row written before rows had a state word is written once more, with no new
+// evidence, and then left alone.
+func TestARowInAnOlderFormatIsWrittenOnceMore(t *testing.T) {
+	f := newProgressJudgeFixture(t, answerShownZh)
+	f.reportVia(t, "running", "working", "fix deployed")
+	f.advance(progressQuietGap + time.Second)
+	if !f.judgeDue(t) || len(f.model.prompts) != 1 {
+		t.Fatal("not judged")
+	}
+	if got := f.work(t).Shown.Format; got != shownFormat {
+		t.Fatalf("format = %d", got)
+	}
+	// The sweep reads Brain's own state once; from then on nothing is new.
+	f.service.requestChanged()
+	f.advance(progressMinGap + time.Hour)
+	f.judgeDue(t)
+	judged := len(f.model.prompts)
+	f.service.requestChanged()
+	f.advance(progressMinGap + time.Hour)
+	if f.judgeDue(t) {
+		t.Fatal("a row in the present format was written again")
+	}
+	if err := f.store.updateWorkProgressLocked(f.workID, func(work *Work) (*WorkEvent, bool) {
+		work.Shown = cloneWorkShown(work.Shown)
+		work.Shown.Format = 0
+		return nil, true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.service.requestChanged()
+	f.advance(progressMinGap + time.Second)
+	if !f.judgeDue(t) || len(f.model.prompts) != judged+1 {
+		t.Fatal("an older row was not written again")
+	}
+	f.service.requestChanged()
+	f.advance(progressMinGap + time.Hour)
+	if f.judgeDue(t) {
+		t.Fatal("written more than once")
+	}
+}
+
+// What Brain asks in a reply is the Work's question for its row's short words.
+func TestAnAskInAReplyIsItsWorksQuestion(t *testing.T) {
+	store, _, _, threadID := newUserActionService(t)
+	item, err := store.CreateWork(Work{Title: "clip", Objective: "make it", CompletionPolicy: CompletionBounded})
+	if err != nil {
+		t.Fatal(err)
+	}
+	brainSays(t, store, threadID, "r1", strings.Replace(nemoAsk, "mewla-ask", "mewla-ask work="+item.ID, 1))
+	if ask := openAsk(t, store); ask.WorkID != item.ID {
+		t.Fatalf("ask = %+v", ask)
+	}
+	if got := store.withAsk(item).Question; got != "Post the Little Nemo clip to X?" {
+		t.Errorf("question = %q", got)
+	}
+	item.Question = "Which cut?"
+	if got := store.withAsk(item).Question; got != "Which cut?" {
+		t.Errorf("the Work's own question comes first: %q", got)
+	}
+}

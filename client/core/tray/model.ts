@@ -1,22 +1,21 @@
 /**
- * Home's state control and tray (soft-final SPEC §1.1–§1.3, §3.2): what waits for you, what runs,
- * today, what is idle and what is done, all from one pure model so the pill, the tray's title and
- * its rows always agree. The count counts the rows you can open, not Workers (§1.2 "The count").
+ * Home's state control and tray (soft-final SPEC §1.1–§1.3, §3.2): what needs you, what came back, what is in
+ * progress, stuck or waiting, today and what is done, all from one pure model so the pill and its rows always agree.
+ * Where a Work stands is the computer's to say (core/work/list.ts); a number is how many rows a section has.
  */
 import type { BrainHostProblem, BrainSurface, BrainWorkerRef } from "../brain";
-import { approvalAsk, approvalTitle, BARE_STATE_WORDS, promptAsk, elapsedShort, isQuestionApproval, promptTitle, readableSummary, sessionActivity } from "../sessions/activity";
+import { approvalAsk, approvalTitle, promptAsk, elapsedShort, isQuestionApproval, promptTitle, readableSummary } from "../sessions/activity";
 import { listTime, sessionRowModel, withoutSessionId } from "../sessions/listRow";
-import { agentKindFromProvider, typeLabel, workerWhere, type WorkerWhere } from "../sessions/workerPresentation";
+import { agentKindFromProvider, type WorkerWhere } from "../sessions/workerPresentation";
 import type { AgentKind, TerminalFlavor } from "../sessions/workerPresentation";
 import type { Worker, WorkerApproval, WorkerPrompt } from "../sessions/workers";
-import type { WorkWorkerSession } from "../work/types";
 import { questionTitle, type BrainAsk } from "../timeline/asks";
 import { promptRequestKey } from "../timeline/types";
-import { liveWorkerIds } from "../work/workers";
-import { brainWorkSurface, foldMergedSlips, workName, type BrainWorkSlip } from "../work/surface";
+import { ringMark, stuckFor, waitDay, type WorkList, type WorkListRow } from "../work/list";
+import { brainWorkSurface, workName } from "../work/surface";
 import { brainProviderLabel } from "../brainMenu";
 import type { ProgressMark } from "../work/judgedProgress";
-import type { BrainCurrentWork, BrainOpenWork } from "../work/types";
+import type { BrainCurrentWork } from "../work/types";
 
 /** The app's connection to the current computer (ui/session `connection`). */
 export type TrayConnection = "connected" | "connecting" | "waiting" | "idle";
@@ -68,6 +67,8 @@ export interface TrayRequest {
   oneTap?: OneTap;
   /** A Work's project (`shown.project`), for the tray's project filter. */
   project?: string;
+  /** Something only the person can do, not a question: a hand, and "Open". */
+  todo?: true;
   /** Nothing to answer in the row (a failed Session, a Trigger, an alert, a grant): its tag is "Open" and opens it (Brain 11-14). */
   opens?: true;
 }
@@ -77,6 +78,8 @@ export type TrayTile =
   /** Brain's mark: a Work with several Workers or none. */
   | { kind: "brain" }
   | { kind: "calendar" }
+  /** A result that came back; what waits; something only the person can do. */
+  | { kind: "result" | "waiting" | "todo" }
   /** A Trigger's eye, as on the Calendar's Triggers row and page. */
   | { kind: "trigger" };
 
@@ -89,11 +92,16 @@ export type TrayTarget =
 export interface TrayRow {
   key: string;
   title: string;
-  /** What it is doing, in words (core/sessions/activity), never the terminal's text. */
+  /** What it is doing, in words (core/sessions/activity), never the terminal's text; "" for a one-line row. */
   line: string;
-  /** The end's soft text: how long it has run while live, else when it last changed; "" when nothing. */
+  /**
+   * The end's soft text. The Work page: where it stands in a few words, or a wait's day. Elsewhere how long it has run
+   * while live, else when it last changed; "" when nothing.
+   */
   end: string;
-  /** Running: a live 8 pt ink dot before the end. */
+  /** How many Works it is, after its title; absent for one. */
+  count?: number;
+  /** A live 8 pt ink dot before the end (All Sessions, Today). */
   live?: boolean;
   /** Waits for you (All Sessions; the tray lists it under Needs you instead): an 8 pt red dot. */
   needs?: boolean;
@@ -103,13 +111,11 @@ export interface TrayRow {
   unread?: boolean;
   /** Done rows: 400-weight title, the time and a check. */
   done?: boolean;
-  /** Queued and waiting Work: a quiet row under Running. */
-  quiet?: boolean;
   /** Today: already past (dimmed above the now line). */
   past?: boolean;
   /** Today: its wall-clock time, also while it runs (the Mac's time-first rows). */
   time?: string;
-  /** A Work's judged progress (§11 Progress, `workProgressMark`): Running's and Waiting's Work rows only; absent: none. */
+  /** A Work's judged progress (§11 Progress): In progress only; absent: none. */
   mark?: ProgressMark;
   /**
    * What a tap on the tile opens when it is not what the row opens: a Work its one Worker runs opens Work detail
@@ -120,12 +126,6 @@ export interface TrayRow {
   project?: string;
   /** The other computer its Worker runs on: the row's computer mark; absent for local Work. */
   where?: WorkerWhere;
-}
-
-/** A project the open Work is under, with how many of the tray's open rows are (the tray's chips). */
-export interface TrayProject {
-  name: string;
-  count: number;
 }
 
 /** A Calendar item of today, as the caller reads it with the phone's clock. */
@@ -173,8 +173,6 @@ export interface TrayNotice {
   actions: { id: TrayNoticeAction; label: string; executor?: string; worker?: string }[];
 }
 
-export type TraySort = "opened" | "activity";
-
 export interface TrayInput {
   hasServer: boolean;
   computerName: string;
@@ -203,7 +201,8 @@ export interface TrayInput {
   currentWork?: readonly BrainCurrentWork[];
   /** What Brain asked in its replies (`brain_snapshot.asks`). */
   asks?: readonly BrainAsk[];
-  openWork?: readonly BrainOpenWork[];
+  /** Where every Work stands (`workListOf`). */
+  work?: WorkList;
   today: readonly TrayTodayInput[];
   /** Calendar alerts nobody answered (core/calendar/alerts `openAlerts`). */
   alerts: readonly { id: string; title: string }[];
@@ -211,40 +210,31 @@ export interface TrayInput {
   grants?: readonly { id: string; title: string; reason: string; permission?: string }[];
   /** Triggers that need the person (core/triggers `triggersNeedingYou`): failing, or paused themselves. */
   triggers?: readonly { id: string; title: string; ask: string }[];
-  /** The Works the computer's Triggers fire into: their Trigger row is where they live, so the tray lists one only
-   *  while Brain is handling a firing (or it asks you something). */
-  triggerWorkIds?: readonly string[];
   /** Requests answered here that the computer has not cleared yet: sealed everywhere at once (§1.1). */
   answered?: ReadonlySet<string>;
-  /** When each Session was last opened here (core/sessions/deviceState `getRecentWorkerOpens`). */
-  opened: Readonly<Record<string, number>>;
-  sort?: TraySort;
   now: number;
 }
 
 export interface TrayModel {
   state: StateControlModel;
-  /** The tray's title: the same words as the state control. */
-  title: string;
   notice: TrayNotice | null;
-  /**
-   * "N running": the Running rows that count (§1.2 "The count"), queued and waiting Work left out. The
-   * state control, the tray's title and the cat all read this one number, so they never disagree.
-   */
-  runningCount: number;
   /** The lists are last known: dimmed under the notice (offline, connecting, pair again). */
   dimmed: boolean;
   needs: TrayRequest[];
   /** New: a Work's result is back and nobody has opened it yet (ink dot), newest first. */
   fresh: TrayRow[];
-  running: TrayRow[];
+  /** In progress: the person's own running Sessions, then the Work a Worker or Brain is on. The pill counts these. */
+  progress: TrayRow[];
+  /** Nobody took it up for a day. */
+  stuck: TrayRow[];
+  /** For someone, a date, or to be started; the earliest first. */
+  waiting: TrayRow[];
   /** The projects of the open Work, most rows first; empty unless two or more have open Work. */
-  projects: TrayProject[];
+  projects: string[];
   today: TrayRow[];
   /** More of today than the three shown: the "Calendar ›" link says so. */
   todayCount: number;
-  idle: TrayRow[];
-  /** Done: results read and ended Sessions, newest first; one collapsed row that opens in place. */
+  /** Done: ended Sessions, newest first; one collapsed row that opens in place. */
   done: TrayRow[];
 }
 
@@ -322,12 +312,14 @@ export function requestsOf(input: Pick<TrayInput, "workers" | "brainHost" | "bra
   for (const slip of brainWorkSurface(input.currentWork, workerRefs(input.workers), input.now).slips) {
     // Only Brain's question puts a Work here (owner 2026-11-19): never a row with nothing to answer.
     if (slip.group !== "needs" || !slip.question) continue;
-    out.push({ key: `work:${slip.workId}`, kind: "work", where: "work", title: slip.question, ask: slip.ask ?? slip.question, question: questionTitle(slip.question), source: slip.title, workId: slip.workId, project: slip.shownProject });
+    out.push({ key: `work:${slip.workId}`, kind: "work", where: "work", title: slip.question, ask: slip.ask ?? slip.question, question: slip.ask ?? questionTitle(slip.question), source: slip.title, workId: slip.workId, project: slip.shownProject });
   }
   for (const ask of input.asks ?? []) {
     if (ask.state !== "open") continue;
     const work = ask.work_id ? input.currentWork?.find((item) => item.work_id === ask.work_id) : undefined;
-    out.push({ key: `ask:${ask.id}`, kind: "ask", where: "brain", title: ask.question, ask: ask.question, question: questionTitle(ask.question), source: (work && workName(work)) || "Brain", askId: ask.id, project: work?.shown?.project });
+    // The judge's few words for it, while they are of this very ask.
+    const short = work?.shown?.ask_of?.trim() === ask.question.trim() ? work.shown.ask?.trim() : undefined;
+    out.push({ key: `ask:${ask.id}`, kind: "ask", where: "brain", title: ask.question, ask: ask.question, question: short || questionTitle(ask.question), source: (work && workName(work)) || "Brain", askId: ask.id, project: work?.shown?.project, ...(ask.todo ? { todo: true as const } : {}) });
   }
   for (const alert of input.alerts) out.push({ key: `alert:${alert.id}`, kind: "alert", where: "alert", title: alert.title, source: "Calendar", itemId: alert.id, opens: true });
   for (const trigger of input.triggers ?? []) out.push({ key: `trigger:${trigger.id}:${trigger.ask}`, kind: "trigger", where: "trigger", title: trigger.title, ask: trigger.ask, source: trigger.title, triggerId: trigger.id, opens: true });
@@ -378,89 +370,22 @@ export function sessionRow(worker: Worker, now: number, options: { alias?: strin
   };
 }
 
-/**
- * What a Work's Worker does, in words: what it reported (never the terminal's footer), else its phase's word
- * ("Verifying"), else which agent it is ("Claude Code"); never the bare "Working".
- */
-function workerLine(row: WorkWorkerSession | undefined): string {
-  if (!row) return "";
-  const reported = readableSummary(row.summary);
-  if (reported) return reported;
-  const phase = row.phase ? sessionActivity({ status: "running", summary: "", phase: row.phase }) : "";
-  if (phase && !BARE_STATE_WORDS.has(phase)) return phase;
-  return row.provider ? typeLabel(agentKindFromProvider(row.provider), "shell") : "";
-}
-
-/** A Work's own word that says something (§11 Tray row): not one that only repeats its section ("Working", "Queued"). */
-function telling(word: string | undefined): string {
-  return word && !BARE_STATE_WORDS.has(word) && word !== "Queued" && word !== "Running" ? word : "";
-}
-
-function workRow(slip: BrainWorkSlip, sessions: ReadonlyMap<string, Worker>, now: number): TrayRow {
-  const joined = slip.workerSessions ?? [];
-  // A Work with several Workers is one row with Brain's mark, "N Workers", opening Work detail (§1.3).
-  const several = joined.length > 1;
-  const sessionId = several ? undefined : joined[0]?.session_id ?? slip.sessionId;
-  const session = sessionId ? sessions.get(sessionId) : undefined;
-  const model = session ? sessionRowModel(session) : null;
-  const done = slip.group === "back";
-  const running = slip.group === "running";
-  const lead = joined.find((row) => row.live) ?? (several ? undefined : joined[0]);
-  // What its Worker does (the first live one of several), as the Session's own row says it.
-  const doing = several ? workerLine(lead) : model ? model.line : workerLine(lead);
-  // What the judge wrote in the person's language says where the thing stands; until it has, the Worker's words.
-  const judged = slip.shownLine ?? "";
-  const since = lead ? Date.parse(lead.joined_at) : session?.started_at;
-  // The line never repeats the section (§11 Tray row): a running Work says what its Worker does; a result,
-  // what came back; a queued or waiting one, what it waits for, else what its Worker is (the live case: a
-  // Claude Session reports neither status nor progress), else the Work's own context (Brain's summary, its
-  // Session's agent and project), and only then why it sits quiet ("Not started yet"), never "Queued".
-  // Brain's wait note (`waitFor`) is Brain's shorthand, never the row's words (owner 2026-11-19): a parked Work
-  // asks nothing of the person, and says so until the judge has said what it waits for.
-  const quietLine = () =>
-    (slip.group === "waiting" ? telling(slip.statusLabel) : "")
-    || doing || slip.summary || slip.who
-    || (slip.group === "queued" ? "Not started yet" : "Nothing needed from you");
-  // A result's line is the judge's once it read how the Work ended; until then what came back.
-  const ended = done && slip.shownStatus === "done" ? judged : "";
-  const line = several
-    ? [`${joined.length} Workers`, judged || (running || !done ? doing : "")].filter(Boolean).join(" · ")
-    : done ? ended || slip.summary || judged || doing || slip.who || ""
-    : judged || (running ? doing || telling(slip.statusLabel) || slip.summary || slip.who || ""
-    : quietLine());
-  const changed = slip.changedAt ? Date.parse(slip.changedAt) : NaN;
+/** A Work's row, as the computer placed it: its mark with the judged ring, its name, and the end its section has. */
+function workRow(row: WorkListRow, sessions: ReadonlyMap<string, Worker>, part: Pick<TrayRow, "line" | "end"> & Partial<TrayRow>): TrayRow {
   return {
-    key: `work:${slip.workId}`,
-    title: slip.title,
-    line,
-    // Running: how long; queued or waiting: that word, never a date (§1.2, §11 Tray row end); a result: when it
-    // came back ("11:20", as a Session's row).
-    // Running: how long since it last changed once the judge says where it stands, else how long it has run.
-    end: running ? elapsedShort(judged && Number.isFinite(changed) ? changed : since, now)
-      : slip.group === "queued" ? "Queued"
-      : slip.group === "waiting" ? "Waiting"
-      : slip.updatedAt ? listTime(Date.parse(slip.updatedAt), new Date(now)) : "",
-    live: running || undefined,
-    // The row opens the Work; the logo of the one Worker that runs it opens its Session (owner 11-19 16:10).
-    tile: model ? { kind: "agent", agent: model.kind, flavor: model.flavor } : { kind: "brain" },
-    target: { open: "work", workId: slip.workId },
-    tileTarget: session ? { open: "session", workerId: session.id } : undefined,
-    project: slip.shownProject,
-    unread: done && slip.unread ? true : undefined,
-    done: done || undefined,
-    quiet: slip.group === "waiting" || slip.group === "queued" || undefined,
-    // Its judged progress while it runs or waits on Brain; a result back, queued or needing you has none.
-    mark: slip.group === "running" || slip.group === "waiting" ? slip.mark : undefined,
-    where: workerWhere(session ?? (lead ? sessions.get(lead.session_id) : undefined)),
+    key: `work:${row.id}`,
+    title: row.title,
+    tile: row.trigger ? { kind: "trigger" } : row.provider ? { kind: "agent", agent: agentKindFromProvider(row.provider), flavor: "shell" } : { kind: "brain" },
+    target: { open: "work", workId: row.id },
+    // The one Worker on it opens its Session from the mark.
+    tileTarget: row.sessions?.length === 1 && sessions.has(row.sessions[0]!) ? { open: "session", workerId: row.sessions[0]! } : undefined,
+    count: row.works?.length,
+    project: row.project,
+    ...part,
   };
 }
 
-/** Queued and waiting Work under Running, as the quiet state's words ("1 queued", "2 queued, 1 waiting"). */
-function quietWords(queued: number, waiting: number): string {
-  return [queued ? `${queued} queued` : "", waiting ? `${waiting} waiting` : ""].filter(Boolean).join(", ");
-}
-
-function stateOf(input: TrayInput, needs: number, running: number, quiet = ""): StateControlModel {
+function stateOf(input: TrayInput, needs: number, running: number, waiting: number): StateControlModel {
   const s = (kind: StateKind, words: string, dot: StateDot, ink: boolean, chevron = true): StateControlModel => ({ kind, words, dot, ink, chevron });
   if (!input.hasServer) return s("none", "", null, false, false);
   if (input.pairAgain) return s("pair", "Pair again", "seal", true, false);
@@ -474,21 +399,11 @@ function stateOf(input: TrayInput, needs: number, running: number, quiet = ""): 
   // What waits on you outranks Brain still starting: a Session's request can be answered meanwhile.
   if (needs > 0) return { ...s("needs", needs === 1 ? "1 needs you" : `${needs} need you`, "seal", true), count: needs };
   if (input.surface === "waking") return s("starting", "Starting…", "ring", false);
-  if (running > 0) return { ...s("running", `${running} running`, "ink", true), count: running };
+  if (running > 0) return { ...s("running", `${running} in progress`, "ink", true), count: running };
   // Nothing else runs, but Brain is answering: it says so, with the ink mark, until the turn ends.
   if (input.brainTurn) return s("working", "Working", "ink", true);
-  // SPEC §1.2 The count: "All quiet" only when Running is empty; queued or waiting rows say so, soft, no dot.
-  return s("quiet", quiet || "All quiet", null, false);
-}
-
-/**
- * The tray's headline (the mock's "12 running, 3 need you"): both counts, the running one being the rows the
- * Running group shows, so the headline and the group never disagree. Other states keep the control's words.
- */
-function headlineOf(state: StateControlModel, running: number, needs: number): string {
-  if (state.kind !== "needs" && state.kind !== "running" && state.kind !== "quiet") return state.words || "Mewla";
-  const counts = [running > 0 ? `${running} running` : "", needs > 0 ? (needs === 1 ? "1 needs you" : `${needs} need you`) : ""].filter(Boolean);
-  return counts.join(", ") || state.words || "Mewla";
+  // Nothing moves: what waits is said, soft, no dot.
+  return s("quiet", waiting > 0 ? `${waiting} waiting` : "All quiet", null, false);
 }
 
 function noticeOf(input: TrayInput): TrayNotice | null {
@@ -522,33 +437,22 @@ function noticeOf(input: TrayInput): TrayNotice | null {
 export function trayModel(input: TrayInput): TrayModel {
   const needs = requestsOf(input);
   const sessions = new Map(input.workers.map((worker) => [worker.id, worker] as const));
-  // A Session that runs a listed Work is that Work's row; asking you, it is a Needs you row only, and
-  // the Work has no row of its own until it is answered.
+  const work = input.work ?? { needs: [], fresh: [], progress: [], stuck: [], waiting: [] };
+  // A Session that runs a listed Work is that Work's row; asking you, it is a Needs you row only, and the Work has no
+  // row of its own until it is answered.
   const asking = new Set(input.workers.filter(hasRequest).map((worker) => worker.id));
-  const triggerWork = new Set(input.triggerWorkIds ?? []);
-  const slips = foldMergedSlips(brainWorkSurface(input.currentWork, workerRefs(input.workers), input.now, input.openWork).slips)
-    .filter((slip) => !triggerWork.has(slip.workId) || slip.group === "running" || slip.group === "needs")
-    .filter((slip) => slip.group === "needs" || ![slip.sessionId, ...liveWorkerIds(slip.workerSessions)].some((id) => id && asking.has(id)));
-  const folded = new Set(slips.flatMap((slip) => [slip.sessionId, ...liveWorkerIds(slip.workerSessions)]).filter((id): id is string => Boolean(id)));
-  const opened = (id: string) => input.opened[id] ?? 0;
-  const activity = (worker: Worker) => worker.updated_at ?? worker.started_at ?? 0;
-  const order = (a: Worker, b: Worker) =>
-    input.sort === "activity" ? activity(b) - activity(a) : opened(b.id) - opened(a.id) || activity(b) - activity(a);
-
-  const live = input.workers.filter((worker) => !folded.has(worker.id) && !hasRequest(worker));
-  const row = (worker: Worker) => sessionRow(worker, input.now);
-  const work = (slip: BrainWorkSlip) => workRow(slip, sessions, input.now);
-  const runningSessions = live.filter((worker) => worker.status === "running").sort(order).map(row);
-  // Running Work moves to the top as it changes, so where things stand reads top down; quiet rows keep the end.
-  const runningWork = slips.filter((slip) => slip.group === "running").sort(byChange).map(work);
-  const quietWork = slips.filter((slip) => slip.group === "waiting" || slip.group === "queued").sort(byChange).map(work);
-  const running = [...runningSessions, ...runningWork, ...quietWork];
-
-  const idle = live.filter((worker) => worker.status === "blocked" || worker.status === "unknown").sort(order).map(row);
-  const doneWork = slips.filter((slip) => slip.group === "back").sort(byChange).map(work);
-  const ended = live.filter((worker) => worker.status === "done" || worker.status === "failed").sort((a, b) => activity(b) - activity(a)).map(row);
-  const fresh = doneWork.filter((row) => row.unread);
-  const done = [...doneWork.filter((row) => !row.unread), ...ended];
+  const onWork = new Set(Object.values(work).flat().flatMap((row) => row.sessions ?? []));
+  const own = input.workers.filter((worker) => !onWork.has(worker.id) && !asking.has(worker.id));
+  const newest = (at: (worker: Worker) => number | undefined) => (a: Worker, b: Worker) => (at(b) ?? 0) - (at(a) ?? 0);
+  const progress = [
+    ...own.filter((worker) => worker.status === "running").sort(newest((worker) => worker.running_since ?? worker.started_at))
+      .map((worker) => ({ ...sessionRow(worker, input.now), line: "", end: "", live: undefined })),
+    ...work.progress.filter((row) => !row.sessions?.some((id) => asking.has(id))).map((row) => workRow(row, sessions, { line: "", end: row.state ?? "", mark: ringMark(row) })),
+  ];
+  const stuck = work.stuck.map((row) => workRow(row, sessions, { line: "", end: stuckFor(row.at, input.now) }));
+  const waiting = work.waiting.map((row) => workRow(row, sessions, { line: row.line ?? "", end: waitDay(row.until, input.now) }));
+  const fresh = work.fresh.map((row) => workRow(row, sessions, { line: row.line ?? "", end: row.at ? listTime(Date.parse(row.at), new Date(input.now)) : "", tile: { kind: "result" }, unread: true }));
+  const done = own.filter((worker) => worker.status === "done" || worker.status === "failed").sort(newest((worker) => worker.updated_at ?? worker.started_at)).map((worker) => sessionRow(worker, input.now));
 
   const todayRows: TrayRow[] = [...input.today]
     .sort((a, b) => a.at - b.at)
@@ -572,41 +476,29 @@ export function trayModel(input: TrayInput): TrayModel {
   const upcoming = todayRows.filter((row) => !row.past);
   const today = (upcoming.length ? upcoming : todayRows).slice(0, TODAY_SHOWN);
 
-  const runningCount = running.filter((row) => !row.quiet).length;
-  const quiet = quietWords(slips.filter((slip) => slip.group === "queued").length, slips.filter((slip) => slip.group === "waiting").length);
-  const state = stateOf(input, needs.length, runningCount, quiet);
+  const state = stateOf(input, needs.length, progress.length, waiting.length);
   return {
     state,
-    title: headlineOf(state, runningCount, needs.length),
     notice: noticeOf(input),
-    runningCount,
     dimmed: input.hasServer && (input.pairAgain || input.connection !== "connected"),
     needs,
     fresh,
-    running,
-    projects: projectsOf([...needs, ...fresh, ...running]),
+    progress,
+    stuck,
+    waiting,
+    projects: projectsOf([...needs, ...fresh, ...progress, ...stuck, ...waiting]),
     today,
     todayCount: todayRows.length,
-    idle,
     done,
   };
 }
 
-/** Newest change first; a Work with no time keeps its place after those with one. */
-function byChange(a: BrainWorkSlip, b: BrainWorkSlip): number {
-  const at = (slip: BrainWorkSlip) => {
-    const value = slip.changedAt ? Date.parse(slip.changedAt) : NaN;
-    return Number.isFinite(value) ? value : 0;
-  };
-  return at(b) - at(a);
-}
-
 /** The projects of the open rows, most rows first, only when there are two or more (one project is no filter). */
-export function projectsOf(rows: readonly { project?: string }[]): TrayProject[] {
+export function projectsOf(rows: readonly { project?: string }[]): string[] {
   const count = new Map<string, number>();
   for (const row of rows) if (row.project) count.set(row.project, (count.get(row.project) ?? 0) + 1);
   if (count.size < 2) return [];
-  return [...count].map(([name, n]) => ({ name, count: n })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  return [...count].sort(([a, m], [b, n]) => n - m || a.localeCompare(b)).map(([name]) => name);
 }
 
 /** What the tray lists under its filter: one project (the chips under the title). The counts are section labels, not filters. */
@@ -618,23 +510,24 @@ export type TrayFilter = { project?: string };
  * same object when nothing lapsed.
  */
 export function liveFilter(m: TrayModel, filter: TrayFilter): TrayFilter {
-  return filter.project !== undefined && !m.projects.some((project) => project.name === filter.project) ? {} : filter;
+  return filter.project !== undefined && !m.projects.includes(filter.project) ? {} : filter;
 }
 
 /**
- * The tray's lists under a filter (as `liveFilter` leaves it). A project keeps only its Work, so Sessions, Today and
- * Idle (which belong to no project) step aside while one is picked.
+ * The tray's lists under a filter (as `liveFilter` leaves it). A project keeps only its Work, so Sessions and Today
+ * (which belong to no project) step aside while one is picked.
  */
-export function filterTray(m: TrayModel, picked: TrayFilter): Pick<TrayModel, "needs" | "fresh" | "running" | "today" | "idle" | "done"> {
+export function filterTray(m: TrayModel, picked: TrayFilter): Pick<TrayModel, "needs" | "fresh" | "progress" | "stuck" | "waiting" | "today" | "done"> {
   const filter = liveFilter(m, picked);
   const inProject = <T extends { project?: string }>(rows: readonly T[]) => (filter.project ? rows.filter((row) => row.project === filter.project) : [...rows]);
   const other = !filter.project;
   return {
     needs: inProject(m.needs),
     fresh: inProject(m.fresh),
-    running: inProject(m.running),
+    progress: inProject(m.progress),
+    stuck: inProject(m.stuck),
+    waiting: inProject(m.waiting),
     today: other ? m.today : [],
-    idle: other ? m.idle : [],
     done: inProject(m.done),
   };
 }

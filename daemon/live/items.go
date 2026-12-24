@@ -11,8 +11,8 @@ import (
 
 // The live surfaces (the phone's live update, Dynamic Island, widgets) show
 // what the app's header and tray show (soft-final SPEC §1.2): the requests
-// that wait for the person, the Works and Sessions that run, and the queued
-// and waiting Work, counted the same way. Items are the rows a surface draws.
+// that wait for the person, what is in progress and what waits, read from the
+// Work page's own list (brain.NewWorkList). Items are the rows a surface draws.
 
 // Item opens.
 const (
@@ -115,42 +115,6 @@ type Input struct {
 	HostAskSince time.Time
 }
 
-type workGroup int
-
-const (
-	groupNone workGroup = iota
-	groupNeeds
-	groupRunning
-	groupWaiting
-	groupQueued
-)
-
-// groupOf is the tray's grouping of a current Work (client core/work/surface.ts).
-func groupOf(work brain.CurrentWork, now time.Time) workGroup {
-	if work.Status == brain.WorkDone || work.Status == brain.WorkCancelled {
-		return groupNone
-	}
-	snoozed := work.SnoozedUntil != nil && work.SnoozedUntil.After(now)
-	// Only Brain's question asks the person (owner 2026-11-19): a user_input
-	// wake with nothing asked is Brain's own wait, quiet like any other.
-	if strings.TrimSpace(work.Question) != "" {
-		if snoozed {
-			return groupWaiting
-		}
-		return groupNeeds
-	}
-	switch {
-	case work.AttentionState == brain.WorkAttentionReviewing, work.Status == brain.WorkNeedsInput:
-		return groupRunning
-	case work.AttentionState == brain.WorkAttentionQueued, work.AttentionState == "reserved", work.ProgressMode == brain.WorkProgressReady:
-		// A result back for Brain to read: not on the live surfaces.
-		return groupNone
-	case work.Status == brain.WorkWaiting, work.ProgressMode == brain.WorkProgressWaiting:
-		return groupWaiting
-	}
-	return groupRunning
-}
-
 // ringOf is the ring a Work's row carries (client workProgressMark), or nil.
 func ringOf(work brain.CurrentWork) *Ring {
 	progress := work.Progress
@@ -182,7 +146,6 @@ func ringOf(work brain.CurrentWork) *Ring {
 type surface struct {
 	needs   []Item
 	running []Item
-	queued  int
 	waiting int
 	// requests counts what waits for the person (a Session's approvals count one each).
 	requests int
@@ -211,60 +174,51 @@ func project(in Input, now time.Time) surface {
 		}
 	}
 
+	works := map[string]brain.CurrentWork{}
+	for _, work := range in.Snapshot.CurrentWork {
+		works[work.ID] = work
+		if strings.TrimSpace(work.Question) == "" || work.Status == brain.WorkDone || work.Status == brain.WorkCancelled ||
+			work.SnoozedUntil != nil && work.SnoozedUntil.After(now) {
+			continue
+		}
+		out.requests++
+		item := workItem(work, liveSessions(work), workers, sessions, now)
+		item.Needs = NeedsAnswer
+		item.Ring = nil
+		item.StartedAt = 0
+		item.QuietSince = 0
+		item.brains = true
+		item.Line = clip(oneLine(work.Question), maxAskRunes)
+		item.since = work.UpdatedAt
+		if work.AttentionSince != nil {
+			item.since = *work.AttentionSince
+		}
+		out.needs = append(out.needs, item)
+	}
+	// The Work page's own rows (brain.NewWorkList): the count here is the one
+	// the app's header says.
+	list := brain.NewWorkList(in.Snapshot, now)
 	folded := map[string]bool{}
-	for _, work := range in.Snapshot.CurrentWork {
-		group := groupOf(work, now)
-		if group == groupNone {
+	for _, rows := range [][]brain.WorkRow{list.Needs, list.Progress, list.Stuck, list.Waiting} {
+		for _, row := range rows {
+			for _, id := range row.Sessions {
+				folded[id] = true
+			}
+		}
+	}
+	for _, row := range list.Progress {
+		if asking(row.Sessions, sessions) {
+			// Its Session asks: that request is its row until it is answered.
 			continue
 		}
-		live := liveSessions(work)
-		for _, id := range live {
-			folded[id] = true
+		item := workItem(works[row.ID], row.Sessions, workers, sessions, now)
+		item.Key, item.ID, item.Title = "work:"+row.ID, firstNonEmpty(item.ID, row.ID), clip(row.Title, maxRowRunes)
+		if len(row.Works) > 1 {
+			item.Open, item.ID, item.Agent = OpenWork, row.ID, AgentBrain
 		}
-		if work.AttemptSessionID != "" {
-			folded[work.AttemptSessionID] = true
-		}
-		item := workItem(work, live, workers, sessions, now)
-		switch group {
-		case groupNeeds:
-			out.requests++
-			item.Needs = NeedsAnswer
-			item.Ring = nil
-			item.StartedAt = 0
-			item.QuietSince = 0
-			item.brains = true
-			item.Line = clip(oneLine(work.Question), maxAskRunes)
-			item.since = work.UpdatedAt
-			if work.AttentionSince != nil {
-				item.since = *work.AttentionSince
-			}
-			out.needs = append(out.needs, item)
-		case groupRunning:
-			if asking(live, sessions) {
-				// Its Session asks: that request is its row until it is answered.
-				continue
-			}
-			out.running = append(out.running, item)
-		case groupWaiting:
-			out.waiting++
-		case groupQueued:
-			out.queued++
-		}
+		out.running = append(out.running, item)
 	}
-	listed := map[string]bool{}
-	for _, work := range in.Snapshot.CurrentWork {
-		listed[work.ID] = true
-	}
-	for _, work := range in.Snapshot.OpenWork {
-		if listed[work.ID] || work.Status == brain.WorkDone || work.Status == brain.WorkCancelled {
-			continue
-		}
-		if work.ProgressMode == brain.WorkProgressWaiting || work.Status == brain.WorkWaiting || work.Status == brain.WorkNeedsInput {
-			out.waiting++
-		} else {
-			out.queued++
-		}
-	}
+	out.waiting = len(list.Waiting)
 
 	for _, session := range in.Sessions {
 		if session.Asks != "" {

@@ -8,7 +8,7 @@ import { trayOpen } from "../shell/nav";
 import { onPhoneLayout, wide } from "../shell/layout";
 import { platform } from "nsh";
 import { openTraySideways } from "./Tray";
-import { refreshOpened, tray } from "./state";
+import { tray } from "./state";
 
 /**
  * The state's 8 pt mark: red waits for you, ink runs, a soft ring is on its way or away (SPEC §11 State control).
@@ -22,7 +22,7 @@ export function StateDotMark(props: { dot: StateDot; /** 7 on a Mac's header (RE
 
 /**
  * The header's state control: one pill saying how the computer and its work stand ("All quiet",
- * "3 running", "2 need you", "Offline"…). A tap opens or closes the tray; "Pair again" goes
+ * "3 in progress", "2 need you", "Offline"…). A tap opens or closes the tray; "Pair again" goes
  * straight to pairing. 36 high, its hit area 44.
  */
 export function StateControl(props: {
@@ -41,7 +41,6 @@ export function StateControl(props: {
     if (state().kind === "pair") return props.onPairAgain();
     // On a phone its page comes in from the right, where this control is (and a finger moving right sends it back).
     if (!opened() && !props.opened && props.capsule && onPhoneLayout() && !wide() && platform.os !== "web") return openTraySideways();
-    if (!opened()) refreshOpened();
     opened.set(!opened());
   };
   // No computer, no state control. Read in the JSX (a component runs once); a computed so the pill is made once.

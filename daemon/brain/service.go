@@ -1094,6 +1094,7 @@ func (s *Service) EnsureHostSnapshot() (Snapshot, error) {
 	snapshot.CurrentWork = inventory.Current
 	snapshot.OpenWork = inventory.Open
 	snapshot.WorkBacklog = inventory.Backlog
+	s.noteListFacts(&snapshot)
 	objective, err := s.store.DisplayedObjective()
 	if err != nil {
 		return Snapshot{}, err
@@ -1145,6 +1146,7 @@ func (s *Service) ProjectionSnapshot() (Snapshot, error) {
 	snapshot.CurrentWork = inventory.Current
 	snapshot.OpenWork = inventory.Open
 	snapshot.WorkBacklog = inventory.Backlog
+	s.noteListFacts(&snapshot)
 	objective, err := s.store.DisplayedObjective()
 	if err != nil {
 		return Snapshot{}, err

@@ -83,8 +83,8 @@ func TestItemsNeedsFirstAndCountsAsTheHeader(t *testing.T) {
 		},
 	}
 	state := ProjectInput(in, t0)
-	if state.Kind != KindNeedsYou || state.NeedsCount != 3 || state.Running != 2 || state.Waiting != 1 || state.Queued != 1 {
-		t.Fatalf("counts: kind=%s needs=%d running=%d waiting=%d queued=%d", state.Kind, state.NeedsCount, state.Running, state.Waiting, state.Queued)
+	if state.Kind != KindNeedsYou || state.NeedsCount != 3 || state.Running != 2 || state.Waiting != 2 {
+		t.Fatalf("counts: kind=%s needs=%d running=%d waiting=%d", state.Kind, state.NeedsCount, state.Running, state.Waiting)
 	}
 	if len(state.Items) != 4 {
 		t.Fatalf("every request and running row up to maxItems, got %d", len(state.Items))
@@ -154,7 +154,7 @@ func TestItemsQuietIsIdleWithCounts(t *testing.T) {
 		{ID: "b", Status: brain.WorkWaiting},
 	}}}
 	state := ProjectInput(in, t0)
-	if state.Kind != KindIdle || state.Queued != 1 || state.Waiting != 1 || len(state.Items) != 0 {
+	if state.Kind != KindIdle || state.Waiting != 2 || len(state.Items) != 0 {
 		t.Fatalf("state = %+v", state)
 	}
 }
@@ -390,5 +390,25 @@ func TestItemsWhatBrainAskedInAReply(t *testing.T) {
 	snapshot.Asks = []asks.Ask{ask("a3", "Sign in to the test account", now.Add(time.Minute), asks.Open)}
 	if got := Project(snapshot, now).Question; got.AskID != "a3" || len(got.Choices) != 1 || got.Choices[0] != asks.Done {
 		t.Fatalf("something to do: %+v", got)
+	}
+}
+
+// The widget's counts are the Work page's rows, whatever the Works are.
+func TestCountsAreTheWorkPagesRows(t *testing.T) {
+	review := t0.Add(-48 * time.Hour)
+	snapshot := brain.Snapshot{
+		Workers: []brain.WorkerRef{{ID: "s1", Status: "running", Updated: t0}},
+		CurrentWork: []brain.CurrentWork{
+			{ID: "a", Status: brain.WorkWaiting, WorkerSessions: []brain.WorkWorkerSession{{SessionID: "s1", Live: true}}},
+			{ID: "b", Status: brain.WorkRunning},
+			{ID: "c", Status: brain.WorkRunning, Shown: &brain.WorkShown{MergedInto: "b"}},
+			{ID: "d", Status: brain.WorkWaiting, List: brain.WorkListFacts{ReviewSince: &review}},
+			{ID: "e", Status: brain.WorkWaiting},
+		},
+	}
+	list := brain.NewWorkList(snapshot, t0)
+	state := ProjectInput(Input{Snapshot: snapshot, Sessions: []Session{{ID: "s1", Running: true, Delegated: true}}}, t0)
+	if state.Running != 2 || state.Running != len(list.Progress) || state.Waiting != 1 || state.Waiting != len(list.Waiting) || len(list.Stuck) != 1 {
+		t.Fatalf("running=%d waiting=%d list=%+v", state.Running, state.Waiting, list)
 	}
 }

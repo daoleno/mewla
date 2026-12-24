@@ -71,6 +71,8 @@ export type ResultAction =
 export type BrainWorkShown = {
   title?: string;
   line?: string;
+  /** The same in a few words, for the end of a row ("Drafting"). */
+  state?: string;
   next?: string;
   project?: string;
   /** What sort of work it is, for Stats (daemon brain/kind_judge.go WorkKinds): named once by the model, or by the person. */

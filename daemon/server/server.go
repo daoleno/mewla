@@ -4250,6 +4250,7 @@ func (s *Server) brainSnapshotWire(snapshot brain.Snapshot) (map[string]any, err
 	if _, ok := payload["adapters"]; !ok && snapshot.Executors != nil {
 		payload["adapters"] = snapshot.Executors
 	}
+	payload["work_list"] = brain.NewWorkList(snapshot, time.Now())
 	s.enrichBrainSnapshotHostWorkerCapabilities(payload, snapshot)
 	return payload, nil
 }
@@ -4562,6 +4563,7 @@ func (s *Server) broadcastBrainHostCapabilityRefresh() {
 
 func (s *Server) emitBrainSnapshotBroadcast(snapshot brain.Snapshot) {
 	s.observeLive(snapshot) // live state
+	s.liveRuntime().listMoved(snapshot, time.Now())
 	payload, err := s.brainSnapshotWire(snapshot)
 	if err != nil {
 		s.logChanges.Err(logger, slog.LevelWarn, "snapshot projection", "Brain snapshot projection failed", err)

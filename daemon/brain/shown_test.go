@@ -323,7 +323,7 @@ func TestBrainParkingAWorkIsEvidenceButARestartIsNot(t *testing.T) {
 		"Brain asks the person nothing.\n",
 		"Brain's own note on what it waits for (Brain's shorthand, never words for the person): " + note,
 		"The person's local time now: ",
-		"begin the line by saying nothing is needed from the person",
+		"never say that nothing is needed from the person",
 		"never UTC",
 	} {
 		if !strings.Contains(prompt, want) {
@@ -423,7 +423,7 @@ func TestThePersonsLanguageIsReadFromTheirMessages(t *testing.T) {
 			t.Errorf("%v: got %q, want %q", c.messages, got, c.want)
 		}
 	}
-	if !strings.Contains(buildShownContext(Work{}, say("这个看不懂", "你需要我干啥"), nil, time.Now(), personLanguage(say("这个看不懂", "你需要我干啥"))), "The person writes in Chinese: write title, line and next in Chinese.") {
+	if !strings.Contains(buildShownContext(Work{}, say("这个看不懂", "你需要我干啥"), nil, time.Now(), personLanguage(say("这个看不懂", "你需要我干啥"))), "The person writes in Chinese: write title, line, word and next in Chinese.") {
 		t.Fatal("the judge is not told the person's language")
 	}
 }
@@ -474,7 +474,7 @@ func TestTheLanguageIsThePersonsNotTheWorks(t *testing.T) {
 	}
 	f.advance(11 * time.Hour)
 	f.scan()
-	if prompt := f.model.prompts[len(f.model.prompts)-1]; !strings.Contains(prompt, "The person writes in Chinese: write title, line and next in Chinese.") {
+	if prompt := f.model.prompts[len(f.model.prompts)-1]; !strings.Contains(prompt, "The person writes in Chinese: write title, line, word and next in Chinese.") {
 		t.Fatalf("the judge was not told the person's language:\n%s", prompt[strings.Index(prompt, "<<<PERSON"):])
 	}
 }

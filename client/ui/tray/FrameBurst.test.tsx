@@ -28,7 +28,7 @@ describe("news that comes in together", () => {
   test("a burst of 36 Session updates in one call reruns the tray once, on the next tick", async () => {
     const host = phoneHost({ worker_sessions: sessions, brain });
     const app = await open("./testing/BurstApp.tsx", { platform: "android", storage: paired, host: { ...host, handlers: { ...host.handlers, "app.trayRuns": null } } });
-    await app.waitFor("text:36 running", { timeout: 10_000 });
+    await app.waitFor("text:36 in progress", { timeout: 10_000 });
     // The list came as seq 1; the burst is the next 36.
     await app.host.send("app.burst", { sessions, seq: 2 });
     await app.waitUntil(() => app.host.posts().some((post) => post.name === "app.trayRuns"), { timeout: 10_000 });

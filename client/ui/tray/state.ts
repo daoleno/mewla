@@ -1,17 +1,17 @@
 import { elapsedNow } from "../kit/elapsedClock";
-import { computed, signal, Storage, untracked } from "nsh";
+import { computed, signal, untracked } from "nsh";
 import { asksOfSnapshot } from "../../core/timeline/asks";
 import { answeredKeys, parseAnsweredRequest, sealedOfAnswered, type AnsweredRequest } from "../../core/timeline/answered";
 import { brainAgentInstalls, brainSurface } from "../../core/brain";
 import { openAlerts } from "../../core/calendar/alerts";
 import { dayKey, dayRows } from "../../core/calendar/agenda";
-import { getRecentWorkerOpens } from "../../core/sessions/deviceState";
 import { normalizePrompt } from "../../core/sessions/workers";
 import { latestPendingChoice } from "../../core/timeline/claudeChoiceModel";
 import type { SealedRequest } from "../../core/timeline/requestCards";
-import { trayModel, type TraySort, type TrayTodayInput } from "../../core/tray/model";
-import type { BrainCurrentWork, BrainOpenWork } from "../../core/work/types";
+import { trayModel, type TrayTodayInput } from "../../core/tray/model";
+import type { BrainCurrentWork } from "../../core/work/types";
 import { clock } from "../calendar/clock";
+import { workList } from "../work/state";
 import { calendarItems } from "../calendar/state";
 import { triggers } from "../calendar/triggerState";
 import { triggersNeedingYou } from "../../core/triggers/model";
@@ -19,26 +19,6 @@ import { currentIssue } from "../more/settings/computers";
 import { currentDiagnosis, offlineSince } from "../computer/computers";
 import { brain, brainThread, connection, current, onTransport, shownConnection, workers } from "../session";
 import { grantRequestTimelineItem, grantTitle } from "../../core/timeline/grantRequestModel";
-
-const SORT_KEY = "mewla:tray:sort";
-
-/** Running's order (the tray's ⋯ › Sort): last opened here, or last active. */
-export const traySort = signal<TraySort>("opened");
-void Storage.getItem(SORT_KEY).then((value) => {
-  if (value === "activity" || value === "opened") traySort.set(value);
-}).catch(() => {});
-
-export function setTraySort(sort: TraySort): void {
-  traySort.set(sort);
-  void Storage.setItem(SORT_KEY, sort).catch(() => {});
-}
-
-/** When each Session was last opened here: read again whenever the tray opens. */
-const opened = signal<Record<string, number>>({});
-export function refreshOpened(): void {
-  void getRecentWorkerOpens(Storage).then((value) => opened.set(value)).catch(() => {});
-}
-refreshOpened();
 
 /**
  * Requests answered (or found passed) here, newest last: their cards seal to a quiet line in every
@@ -165,15 +145,12 @@ export const tray = computed(() => {
     answered: answered(),
     currentWork: snapshot?.current_work as BrainCurrentWork[] | undefined,
     asks: asksOfSnapshot(snapshot),
-    openWork: snapshot?.open_work as BrainOpenWork[] | undefined,
+    work: workList(),
     today: today(),
     alerts: openAlerts(calendarItems(), clock().now).map((item) => ({ id: item.id, title: item.title })),
     triggers: triggersNeedingYou(triggers(), clock().now),
-    triggerWorkIds: triggers().map((trigger) => trigger.work_id),
     grants: openGrants(),
-    opened: opened(),
-    sort: traySort(),
-    // The elapsed-time clock (every second), so a row's "● 16s" and the Working line agree.
+    // The elapsed-time clock (every second), for a run of today's.
     now: elapsedNow(),
   });
 });

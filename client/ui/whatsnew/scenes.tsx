@@ -1785,6 +1785,40 @@ function LongSleep() {
 }
 
 /** Needs you: a tap opens the question in its row, a tap answers it, it says so, and the next one is right under it. */
+/** The Work page: one line each, where a thing stands in a word that moves on, and what waits in one row. */
+function WorkPage() {
+  const before = loop([{ offset: 0, opacity: 1 }, { offset: 0.4, opacity: 1 }, { offset: 0.46, opacity: 0 }, { offset: 0.95, opacity: 0 }, { offset: 1, opacity: 1 }]);
+  const after = loop([{ offset: 0, opacity: 0 }, { offset: 0.46, opacity: 0 }, { offset: 0.52, opacity: 1 }, { offset: 0.95, opacity: 1 }, { offset: 1, opacity: 0 }]);
+  const row = (title: string, percent: number, state: JSX.Element) => (
+    <View class="h-[36px] flex-row items-center gap-2.5 px-3">
+      <View class="relative size-[24px] items-center justify-center">
+        <View class="absolute inset-0"><ProgressHalo mark={() => ({ kind: "percent", percent, tone: "moving" })} size={24} /></View>
+        <Icon name="terminal" size={11} tone="ink" />
+      </View>
+      <Text class="flex-1 text-[12px] font-semibold text-foreground">{title}</Text>
+      {state}
+    </View>
+  );
+  const word = (text: string) => <Text class="text-[10px] text-muted-foreground">{text}</Text>;
+  return (
+    <View class="w-[244px] gap-1.5">
+      <View class="flex-row px-3"><Text class="flex-1 text-[10px] font-semibold text-muted-foreground">In progress</Text>{word("2")}</View>
+      <Card class="border border-border">
+        {row("Pricing page", 60, <View class="relative h-[13px] w-[60px]"><View class="absolute right-0" style={before}>{word("Drafting")}</View><View class="absolute right-0" style={after}>{word("In review")}</View></View>)}
+        <View class="border-t border-border">{row("Fix the loader", 35, word("Testing"))}</View>
+      </Card>
+      <Card class="mt-1.5 border border-border">
+        <View class="h-[34px] flex-row items-center gap-2.5 px-3">
+          <View class="size-[24px] items-center justify-center"><Icon name="waiting" size={14} tone="soft" /></View>
+          <Text class="flex-1 text-[12px] text-foreground">Waiting</Text>
+          {word("5")}
+          <Icon name="chevron-down" size={12} tone="faint" />
+        </View>
+      </Card>
+    </View>
+  );
+}
+
 function AnswerInRow() {
   const listed = loop([{ offset: 0, opacity: 1 }, { offset: 0.24, opacity: 1 }, { offset: 0.29, opacity: 0 }, { offset: 0.95, opacity: 0 }, { offset: 1, opacity: 1 }]);
   const opened = loop(between(0.25, 0.62));
@@ -2065,6 +2099,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "mail-code": MailCode,
   "computers-yes": ComputersYes,
   "answer-in-row": AnswerInRow,
+  "work-page": WorkPage,
   "long-sleep": LongSleep,
   "find-brain": FindBrain,
   "live-widget": LiveWidget,

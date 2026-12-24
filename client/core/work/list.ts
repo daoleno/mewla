@@ -1,0 +1,109 @@
+/**
+ * The Work page as the computer sends it (`brain_snapshot.work_list`, daemon brain/work_list.go): every open thing in
+ * one section, in order, one row each. The app draws these rows and counts them; it decides nothing about where a Work
+ * stands, so the phone, the Mac, the web and the widget say the same.
+ */
+import { DateStyle, formatDate } from "../timeline/dates";
+import { listTime } from "../sessions/listRow";
+import { progressMark, type JudgedProgressStage, type ProgressMark } from "./judgedProgress";
+import { workOfSnapshot } from "./brainWork";
+import { workName, type BrainWorkSlip, type BrainWorkSurface } from "./surface";
+import type { BrainCurrentWork, BrainOpenWork } from "./types";
+
+export type WorkListRow = {
+  /** The Work the row opens. */
+  id: string;
+  /** Every Work in it, when it is more than one. */
+  works?: string[];
+  title: string;
+  /** Where it stands in a few words ("Drafting"), and in a sentence. */
+  state?: string;
+  line?: string;
+  project?: string;
+  /** The agent whose mark it carries; absent for several Works, or one no Worker joined. */
+  provider?: string;
+  /** The live Worker Sessions it stands for. */
+  sessions?: string[];
+  ring?: { stage: JudgedProgressStage; percent: number };
+  /** A Trigger's own Work: its eye. */
+  trigger?: boolean;
+  /** When a result came back; since when it is stuck. */
+  at?: string;
+  /** When a wait is looked at again at the latest. */
+  until?: string;
+};
+
+export type WorkSection = "needs" | "fresh" | "progress" | "stuck" | "waiting";
+export type WorkList = Record<WorkSection, WorkListRow[]>;
+
+const SECTIONS: readonly WorkSection[] = ["needs", "fresh", "progress", "stuck", "waiting"];
+
+/** The snapshot's list. A computer before it sends each Work's own status only: that is where its row goes. */
+export function workListOf(snapshot: Record<string, unknown> | null | undefined): WorkList {
+  const sent = snapshot?.work_list as Partial<Record<WorkSection, unknown>> | undefined;
+  if (sent) {
+    const rows = (value: unknown) => (Array.isArray(value) ? (value as WorkListRow[]).filter((row) => row && typeof row.id === "string") : []);
+    return Object.fromEntries(SECTIONS.map((section) => [section, rows(sent[section])])) as WorkList;
+  }
+  const list: WorkList = { needs: [], fresh: [], progress: [], stuck: [], waiting: [] };
+  const work = workOfSnapshot(snapshot);
+  for (const item of [...work.current, ...work.open] as (BrainOpenWork & Partial<BrainCurrentWork>)[]) {
+    if (item.status === "cancelled") continue;
+    const sessions = item.worker_sessions?.filter((worker) => worker.live).map((worker) => worker.session_id) ?? [];
+    const own = item.attempt_session_id;
+    const row: WorkListRow = {
+      id: item.work_id, title: workName(item), state: item.shown?.state, line: item.shown?.line, project: item.shown?.project,
+      provider: item.worker_sessions?.length === 1 ? item.worker_sessions[0]!.provider : undefined,
+      sessions: own && !sessions.includes(own) ? [...sessions, own] : sessions, ring: item.progress, at: item.updated_at,
+    };
+    if (item.status !== "done" && item.question?.trim()) list.needs.push(row);
+    else if (item.status !== "done") list[item.status === "running" || item.status === "needs_input" ? "progress" : "waiting"].push(row);
+    else if (item.unread_result) list.fresh.push(row);
+  }
+  return list;
+}
+
+/** Where the list has a Work: its section, or none (it is closed, or a Trigger's at rest). */
+export function sectionOf(list: WorkList, workId: string): WorkSection | undefined {
+  return SECTIONS.find((section) => list[section].some((row) => row.id === workId || row.works?.includes(workId)));
+}
+
+/** The slips with a Work's page saying what the list does: a waiting Work whose Worker is on it works, one Brain has read waits. */
+export function placedSurface(surface: BrainWorkSurface, list: WorkList): BrainWorkSurface {
+  const place = (slip: BrainWorkSlip): BrainWorkSlip => {
+    const section = sectionOf(list, slip.workId);
+    if (section === "progress" && (slip.group === "waiting" || slip.group === "queued")) return { ...slip, group: "running", status: "running", statusLabel: "Working" };
+    if (section === "waiting" && slip.group === "running") return { ...slip, group: "waiting", status: "blocked", statusLabel: "Waiting" };
+    if (section === "stuck") return { ...slip, ...(slip.group === "running" ? { group: "waiting" as const, status: "blocked" as const } : {}), statusLabel: "Stuck" };
+    return slip;
+  };
+  const slips = surface.slips.map(place);
+  const counts = { ...surface.counts };
+  for (const group of Object.keys(counts) as (keyof typeof counts)[]) counts[group] = slips.filter((slip) => slip.group === group).length;
+  return { slips, counts };
+}
+
+/** The ring round a row's mark. */
+export function ringMark(row: WorkListRow): ProgressMark | undefined {
+  return progressMark(row.ring, { running: true });
+}
+
+/** When a wait is looked at again: "7:00 PM" today, "Tomorrow", "Sat" this week, else "Dec 30". */
+export function waitDay(until: string | undefined, now: number): string {
+  const at = until ? new Date(until) : undefined;
+  if (!at || !Number.isFinite(at.getTime())) return "";
+  if (at.getTime() < now) return listTime(at.getTime(), new Date(now));
+  const day = new Date(now);
+  if (at.toDateString() === day.toDateString()) return formatDate(at, DateStyle.time);
+  day.setDate(day.getDate() + 1);
+  if (at.toDateString() === day.toDateString()) return "Tomorrow";
+  if (at.getTime() - now < 6 * 86_400_000) return formatDate(at, DateStyle.weekday);
+  // "Jan 7" can only be the coming one; the year is said when it is most of a year away.
+  return formatDate(at, DateStyle.shortDate, at.getTime() - now < 300 * 86_400_000 ? undefined : { year: "numeric" });
+}
+
+/** How long a row has been stuck, in whole days: "18d". */
+export function stuckFor(since: string | undefined, now: number): string {
+  const ms = since ? now - Date.parse(since) : NaN;
+  return Number.isFinite(ms) ? `${Math.max(1, Math.floor(ms / 86_400_000))}d` : "";
+}

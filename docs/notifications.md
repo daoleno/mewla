@@ -88,7 +88,8 @@ app:
 
 They show:
 
-- **The summary**, such as "1 needs you · 6 running".
+- **The summary**, such as "1 needs you · 6 running": the counts of **Needs
+  you** and **In progress** on the [Work page](brain-and-work.md#follow-the-work).
 - **Needs you** first. Brain's question shows with up to three choices; tapping
   one opens the app and sends that answer once, if the question is still open.
 - **Running**: up to five Work or Session rows. A row shows "No progress since

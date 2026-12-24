@@ -137,27 +137,37 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
 - **Home's tray** (SPEC §1.2, §3.2, §11; `ui/tray/Tray.tsx`, `core/tray/model.ts`)
   rises from the bottom, its top hanging just under home's header and filling
   to the screen's bottom whatever it lists; the header and the page dim under
-  it. Its title row is "Work", then the options glyph (Sort, Services) and +,
+  it. Its title row is "Work", then the options glyph (Services) and +,
   on the phone, the wide pane and the Mac's pane alike. The counts are on the
   section labels, a quiet number at the right ("Needs you 1", "New 1",
-  "Running 22"); the state control above keeps "1 needs you". Owner
+  "In progress 22"); the state control above keeps "1 needs you". Owner
   2026-12-11: the title used to be the sentence "22 running, 1 needs you",
   which wrapped at large text and only repeated the sections and the state
   control, and before that a measured form of it (`core/tray/counts.ts`,
   gone). A count is not a filter; the project chips are the tray's one
-  filter. A long project chip is cut before its number is. "N
-  running" counts the Running rows that are not quiet (`runningCount`): the
-  state control and the cat read that one number, so quiet
-  queued or waiting Work leaves "All quiet" and the napping cat. A row's line
-  says what the thing does: never its section's word ("Working", "Idle",
-  "Queued"), never the terminal's footer (`isTerminalFooter`), never a
-  Session's "(mh-…)" id; with nothing reported, the agent and project
-  ("Claude Code · mewla"), and a queued Work with no Worker "Not started
-  yet". Live rows end in "● 12m". Work detail's Workers are the same rows
-  (`workerRow`).
+  filter: names only, no numbers.
+- **The sections** (owner 2026-12-24, layout B with the project tabs). Where a
+  Work stands is the computer's to say: `daemon/brain/work_list.go` puts every
+  open thing in one section, in order, and sends it as
+  `brain_snapshot.work_list`; the app (`core/work/list.ts`) only draws and
+  counts it, and the widget counts the same list. The rules are cases in
+  `core/tray/testdata/work-list.json`, which the daemon's and the app's tests
+  both read. In order: Needs you, New, In progress, Waiting while it is three
+  or fewer, Today, then one group of folded rows: Stuck, a longer Waiting,
+  Done, All Sessions. "N in progress" is that section's rows: the state
+  control and the cat read it, so what waits or is stuck leaves the cat
+  napping, and the control says "N waiting", soft. An In progress row is one
+  line, its end where it stands in a word or two ("Drafting", "等审核"), which
+  the progress judge writes (`WorkShown.State`); no clock and no live dot, as
+  its section says it runs. Several Works in one are a row with how many after
+  the name. Session rows elsewhere say what the Session does: never the
+  terminal's footer (`isTerminalFooter`), never its "(mh-…)" id; with nothing
+  reported, the agent and project ("Claude Code · mewla"), and end in "● 12m"
+  while live. Work detail's Workers are the same rows (`workerRow`).
 - **A question is answered in its Needs you row** (owner 2026-12-24;
   `ui/tray/NeedsYou.tsx`, `core/tray/leaving.ts`). A row's title is the
-  question, two lines at most, over whose it is; a tap or Answer opens it in
+  question, two lines at most, with a hand for something only the person can
+  do; whose it is is on the opened question. A tap or Answer opens it in
   place, one at a time, with the card Chat has: Brain's ask and a Work's
   question are `QuestionBody` (`ui/chat/AskCard.tsx`), a Worker's question,
   approval, plan or sign-in its request card (`OpenCard`). Answered, the row
@@ -456,7 +466,7 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
    again", "Brain is starting", "Brain can't start"); "Search or run" with the
    palette's key cap; the Brain row (the last thing Brain said, a live dot
    while its turn runs); then the tray itself (`TrayBody`, the phone's overlay
-   shows the same), its title "Work" and its counts on the section labels ("Running 12").
+   shows the same), its title "Work" and its counts on the section labels ("In progress 12").
    The row whose page is in the right pane has the pressed well. The pure
    parts (state line, title, selected row, Brain's line) are
    `core/tray/pane.ts`. Its width, until the person drags its handle, follows
@@ -670,17 +680,17 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
       the lights' strip above it is the Mac window's alone: a browser's cat row is the pane's top,
       the toggle at its end) has the cat and the state line, Search or run, then the
       tray at the Mac's rules: no Brain row (Brain is the dock's), Needs you and
-      New as on the phone, Running with every row that runs (never "N more"),
-      then one Waiting row (`waiting`, its count) for the queued and waiting Work
-      that opens in place and is not kept open, then Today. Idle, Done and All
-      Sessions leave the pane: All Sessions is the dock's and lists them. A row
+      New as on the phone, In progress with every row (never "N more"), Today,
+      then Stuck and Waiting folded as on the phone (what opens is not kept
+      open). Done and All Sessions leave the pane: All Sessions is the dock's
+      and lists them. A row
       has one target: it opens its Work or Session in the inspector; a Work's
       Sessions are its Workers there. The dock (44 tall) is at its foot.
     - **The rail** (`MacRail`, 52 wide, the sidebar material) stands where the
       pane would when the person hides it or the window is under 1024 (720 to
       1024 keeps the frame; under 720 is the one column). It keeps Needs you
-      (seal, only while something does), Running (`running`, turning while
-      something runs) and Waiting with their counts at its top, and the places
+      (seal, only while something does), In progress (`running`, turning while
+      something is) and Waiting with their counts at its top, and the places
       at its foot. A count opens the pane over the page (the float shadow, a
       scrim behind it); opening anything from it, a press outside or Esc
       closes it. The window too narrow for the pane never writes the person's
@@ -921,7 +931,7 @@ follows it, and a drawn tick is whole at once).
   to 92 % pressed over 150 ms (`ICON_LIFT`): the dock and rail, the page
   header's buttons, the pane toggles, the Waiting row.
 - `spin`: one turn every 2.4 s, linear, the one loop there is, and only for
-  work in flight (the rail's Running while something runs); `spin-slow`
+  work in flight (the rail's In progress while something is); `spin-slow`
   (3.2 s) turns an outcome's inner arc.
 - `breathe`: once, as it appears (Waiting): 1 → 1.07 → 1, 0.65 → 1, 400 ms.
 - `draw`: a `check-circle` or `check` that has just come true draws its ring

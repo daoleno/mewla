@@ -12,17 +12,17 @@ const permission = (id: string) => ({ id, kind: "permission", provider: "claude"
 
 describe("the tray", () => {
   test("a touch holds the order: rows that change place wait for the finger to lift and list.settle after, then move once (craft S11)", async () => {
-    const at = (id: string, updated: number) => worker(id, { cwd: `/home/me/${id}`, updated_at: updated });
+    const at = (id: string, updated: number) => worker(id, { cwd: `/home/me/${id}`, running_since: updated });
     const app = await open(HARNESS, { host: { params: { workers: [at("alpha", NOW - 60_000), at("beta", NOW - 30_000)] } }, platform: "android" });
-    await app.waitFor("text:2 running");
+    await app.waitFor("text:2 in progress");
     await app.press("id:state-control");
     await app.waitFor("id:tray");
     const order = () => app.texts().filter((t) => t === "alpha" || t === "beta");
     const before = order();
-    await app.dragAndHold("id:tray-running >> id:tray-row >> nth=0", { x: 0, y: 20 });
+    await app.dragAndHold("id:tray-progress >> id:tray-row >> nth=0", { x: 0, y: 20 });
     // The other one becomes the newest: its own order would swap them.
     const [first, second] = before;
-    await app.host.send("app.workers", [at(first!, NOW - 90_000), at(second!, NOW)]);
+    await app.host.send("app.workers", [at(first!, NOW - 90_000), at(second!, NOW - 1_000)]);
     await app.wait(300);
     expect(order()).toEqual(before);
     // A finger resting longer than list.settle still holds it (wave-4 designer veto).
@@ -35,37 +35,37 @@ describe("the tray", () => {
     expect(order()).toEqual([second, first]);
   }, 20_000);
 
-  test("the state control and the Running section say the same count", async () => {
+  test("the state control and In progress say the same count", async () => {
     const app = await open(HARNESS, { host: { params: { workers: [worker("alpha"), worker("beta"), worker("gamma", { status: "done" })] } }, platform: "android" });
-    await app.waitFor("text:2 running");
+    await app.waitFor("text:2 in progress");
     await app.press("id:state-control");
     await app.waitFor("id:tray");
-    // The state control says it in words; the tray's title is "Work" and the Running section carries the same number.
-    expect(app.texts().filter((t) => t === "2 running").length).toBe(1);
+    // The state control says it in words; the tray's title is "Work" and In progress carries the same number.
+    expect(app.texts().filter((t) => t === "2 in progress").length).toBe(1);
     expect(app.texts()).toContain("Work");
-    expect(app.shows("id:tray-running >> text:2")).toBe(true);
-    expect(app.count("id:tray-running >> id:tray-row")).toBe(2);
+    expect(app.shows("id:tray-progress >> text:2")).toBe(true);
+    expect(app.count("id:tray-progress >> id:tray-row")).toBe(2);
     expect(app.shows("id:tray-done")).toBe(true);
   }, 20_000);
 
-  test("the header's options glyph opens Sort and Services; + is New session", async () => {
+  test("the header's options glyph opens Services; + is New session", async () => {
     const app = await open(HARNESS, { host: { params: { workers: [worker("alpha")] } }, platform: "android" });
-    await app.waitFor("text:1 running");
+    await app.waitFor("text:1 in progress");
     await app.press("id:state-control");
     await app.waitFor("id:tray");
     expect(app.shows("label:Options")).toBe(true);
     expect(app.shows("label:New session")).toBe(true);
     app.onDialog(() => null);
     await app.press("id:tray-menu");
-    await app.waitUntil(() => app.dialogs().some((dialog) => dialog.buttons.includes("Sort") && dialog.buttons.includes("Services")));
+    await app.waitUntil(() => app.dialogs().some((dialog) => dialog.buttons.includes("Services") && !dialog.buttons.includes("Sort")));
   }, 20_000);
 
-  test("running is an ink dot, connecting and offline a ring: the dot follows the state it opened in", async () => {
+  test("in progress is an ink dot, connecting and offline a ring: the dot follows the state it opened in", async () => {
     const app = await open(HARNESS, { host: { params: { workers: [worker("alpha")], connection: "connecting" } }, platform: "android" });
     await app.waitFor("text:Connecting…");
     expect(app.shows("id:state-dot-ring")).toBe(true);
     await app.host.send("app.connection", "connected");
-    await app.waitFor("text:1 running");
+    await app.waitFor("text:1 in progress");
     expect(app.shows("id:state-dot-ink")).toBe(true);
     expect(app.shows("id:state-dot-ring")).toBe(false);
     await app.host.send("app.connection", "waiting");
@@ -74,29 +74,49 @@ describe("the tray", () => {
     expect(app.shows("id:state-dot-ink")).toBe(false);
   }, 20_000);
 
-  test("a running row ends in a live dot and how long it has run; its line is words, never the terminal's footer nor its section's word", async () => {
+  test("an In progress row is one line: its name and where it stands in a word, no line, dot, clock or terminal text", async () => {
     const footer = "⏸ manual mode on · ? for shortcuts";
-    const app = await open(HARNESS, { host: { params: { workers: [
-      worker("alpha", { running_since: NOW - 12 * 60_000, summary: footer, last_output_lines: [footer] }),
-      worker("beta", { status: "unknown", summary: footer, last_output_lines: [footer] }),
-    ] } }, platform: "android" });
-    await app.waitFor("text:1 running");
+    const brain = { host_worker: { id: "host", name: "brain", status: "running" }, chat_thread_id: "t1", current_work: [], work_list: {
+      progress: [{ id: "w1", works: ["w1", "w2", "w3"], title: "Move to the new host", state: "Copying", line: "Half of it is over", sessions: [] }],
+    } };
+    const app = await open(HARNESS, { host: { params: { brain, workers: [worker("alpha", { cwd: "/home/me/alpha", running_since: NOW - 12 * 60_000, summary: footer, last_output_lines: [footer] })] } }, platform: "android" });
+    await app.waitFor("text:2 in progress");
     await app.press("id:state-control");
     await app.waitFor("id:tray");
-    expect(app.texts()).toContain("12m");
-    // Nothing reported but the footer: each row names its agent and project, not "Working" or "Idle" again.
-    expect(app.texts().filter((t) => t === "Claude Code · mewla").length).toBe(2);
-    expect(app.texts()).not.toContain("Working");
-    expect(app.count("id:tray-running >> id:row-live")).toBe(1);
-    expect(app.texts()).not.toContain("live");
+    for (const said of ["alpha", "Move to the new host", "3", "Copying"]) expect(app.shows(`id:tray-progress >> text:${said}`)).toBe(true);
+    expect(app.count("id:tray-progress >> id:row-line")).toBe(0);
+    expect(app.count("id:tray-progress >> id:row-live")).toBe(0);
+    expect(app.texts()).not.toContain("12m");
     expect(app.texts().some((t) => t.includes("manual mode"))).toBe(false);
   }, 20_000);
 
-  test("a running Work has its judged progress as a ring round its tile, spoken rounded to 5, never written; a Session on its own has none", async () => {
+  test("Stuck, and Waiting past three, fold into rows that open in place; three or fewer that wait are listed", async () => {
+    const waits = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `w${i}`, title: `Thing ${i}`, line: "For the reply" }));
+    const brainWith = (n: number) => ({ host_worker: { id: "host", name: "brain", status: "running" }, chat_thread_id: "t1", work_list: {
+      stuck: [{ id: "s1", title: "Reply upstream", at: new Date(NOW - 18.5 * 86_400_000).toISOString() }], waiting: waits(n),
+    } });
+    const app = await open(HARNESS, { host: { params: { brain: brainWith(3) } }, platform: "android" });
+    await app.waitFor("text:3 waiting");
+    await app.press("id:state-control");
+    await app.waitFor("id:tray-waiting");
+    expect(app.count("id:tray-waiting >> id:tray-row")).toBe(3);
+    expect(app.shows("id:tray-waiting-toggle")).toBe(false);
+    expect(app.shows("text:Reply upstream")).toBe(false);
+    await app.press("id:tray-stuck-toggle");
+    await app.waitFor("id:tray-stuck >> text:Reply upstream");
+    expect(app.shows("id:tray-stuck >> text:18d")).toBe(true);
+    await app.host.send("app.brain", brainWith(4));
+    await app.waitFor("id:tray-waiting-toggle");
+    expect(app.count("id:tray-waiting >> id:tray-row")).toBe(0);
+    await app.press("id:tray-waiting-toggle");
+    await app.waitUntil(() => app.count("id:tray-waiting >> id:tray-row") === 4);
+  }, 20_000);
+
+  test("a Work in progress has its judged progress as a ring round its tile, spoken rounded to 5, never written; a Session on its own has none", async () => {
     const brain = { host_worker: { id: "host", name: "brain", status: "running" }, chat_thread_id: "t1", current_work: [
       { work_id: "w1", revision: 1, title: "Ship the docs", status: "running", unread_result: false, attempt_session_id: "alpha", attempt_delegated: true, progress: { stage: "moving", percent: 43 } },
       { work_id: "w2", revision: 1, title: "Fix sync", status: "running", unread_result: false, progress: { stage: "back", percent: 58, back: "More was asked" } },
-      { work_id: "w3", revision: 1, title: "Write the brief", status: "waiting", unread_result: false, progress: { stage: "last", percent: 99 } },
+      { work_id: "w3", revision: 1, title: "Write the brief", status: "running", unread_result: false, progress: { stage: "last", percent: 99 } },
     ] };
     const app = await open(HARNESS, { host: { params: { brain, workers: [worker("alpha", { phase: "verifying" }), worker("beta", { phase: "verifying" })] } }, platform: "android" });
     await app.press("id:state-control");
@@ -107,29 +127,29 @@ describe("the tray", () => {
     expect(app.shows("label:Last stretch")).toBe(true);
     // The ring is the only sign: no percentage is written anywhere (the label speaks it).
     expect(app.texts().some((text) => /\d+ ?%/.test(text))).toBe(false);
-    // The sent-back reason is Work detail's; the row's line stays what the Worker does.
+    // The sent-back reason is Work detail's.
     expect(app.texts()).not.toContain("More was asked");
   }, 20_000);
 
-  test("a request is counted, needs you outranks running, and a plain yes/no gets Approve", async () => {
+  test("a request is counted, needs you outranks what is in progress, and a plain yes/no gets Approve", async () => {
     const app = await open(HARNESS, { host: { params: { workers: [worker("alpha"), worker("beta", { status: "blocked", prompt: permission("p1") })] } }, platform: "android" });
     await app.waitFor("text:1 needs you");
     await app.press("id:state-control");
     await app.waitFor("id:tray-needs");
     expect(app.shows("id:tray-approve")).toBe(true);
     expect(app.texts()).toContain("git push");
-    expect(app.count("id:tray-running >> id:tray-row")).toBe(1);
+    expect(app.count("id:tray-progress >> id:tray-row")).toBe(1);
   }, 20_000);
 
   test("a row is kept while the tray is made again (each second, each update): a tap spanning one still opens the Session", async () => {
     const app = await open(HARNESS, { host: { params: { workers: [worker("alpha")] } }, platform: "android" });
-    await app.waitFor("text:1 running");
+    await app.waitFor("text:1 in progress");
     await app.press("id:state-control");
-    await app.waitFor("text:Claude Code · mewla");
-    await app.dragAndHold("id:tray-running >> id:tray-row", { x: 0, y: 0 });
-    // A new list (new objects, the same Session): the row under the finger takes the new line and stays.
+    await app.waitFor("id:tray-progress >> text:mewla");
+    await app.dragAndHold("id:tray-progress >> id:tray-row", { x: 0, y: 0 });
+    // A new list (new objects, the same Session): the row under the finger takes the new name and stays.
     await app.host.send("app.workers", [worker("alpha", { cwd: "/home/me/site" })]);
-    await app.waitFor("text:Claude Code · site");
+    await app.waitFor("id:tray-progress >> text:site");
     await app.drop();
     await app.waitFor("id:session-page");
   }, 20_000);
@@ -152,10 +172,10 @@ describe("the tray", () => {
 
   test("Back closes the tray on home; on a page pushed from it, Back returns to the open tray", async () => {
     const app = await open(HARNESS, { host: { params: { workers: [worker("alpha")] } }, platform: "android" });
-    await app.waitFor("text:1 running");
+    await app.waitFor("text:1 in progress");
     await app.press("id:state-control");
     await app.waitFor("id:tray");
-    await app.press("id:tray-running >> id:tray-row");
+    await app.press("id:tray-progress >> id:tray-row");
     await app.waitFor("id:session-page");
     await app.back();
     await app.waitUntil(() => !app.shows("id:session-page"));
@@ -224,21 +244,21 @@ describe("the tray", () => {
     await app.waitFor("id:tray");
     await app.waitFor("text:Ship the docs");
     expect(app.count("id:tray-project")).toBe(2);
-    await app.press("label:Sync, 2");
+    await app.press("label:Sync");
     await app.waitUntil(() => !app.texts().includes("Ship the docs"));
     expect(app.texts()).toContain("Fix sync");
     expect(app.texts()).toContain("Sync on resume");
-    // The sections carry their counts, of what the project leaves: New 1 and Running 1 under Sync.
+    // The sections carry their counts, of what the project leaves: New 1 and In progress 1 under Sync.
     expect(app.texts()).toContain("New");
-    expect(app.shows("id:tray-running >> text:1")).toBe(true);
-    await app.press("label:All, 3");
+    expect(app.shows("id:tray-progress >> text:1")).toBe(true);
+    await app.press("label:All");
     await app.waitFor("text:Ship the docs");
-    expect(app.shows("id:tray-running >> text:2")).toBe(true);
+    expect(app.shows("id:tray-progress >> text:2")).toBe(true);
   }, 20_000);
 
-  // Owner 12-03: the Mac's pane said "Nothing here" under "22 running" until the app was quit (a picked count stayed on
+  // Owner 12-03: the Mac's pane said "Nothing here" under "22 in progress" until the app was quit (a picked count stayed on
   // after its number went to 0). The counts are section labels now: a section goes with its Work, and nothing is picked.
-  test("New and its count go when its one result is read; Running stays whole", async () => {
+  test("New and its count go when its one result is read; In progress stays whole", async () => {
     const work = (id: string, patch: Record<string, unknown>) => ({ work_id: id, revision: 1, title: id, status: "running", unread_result: false, ...patch });
     const brainWith = (unread: boolean) => ({ host_worker: { id: "host", name: "brain", status: "running" }, chat_thread_id: "t1", current_work: [
       work("w1", { attempt_session_id: "alpha", attempt_delegated: true, shown: { title: "Ship the docs", line: "Two pages left", project: "Docs", changed_at: new Date(NOW - 60_000).toISOString() } }),
@@ -251,7 +271,7 @@ describe("the tray", () => {
     // The one new result is read (opened here, on another device, or by Brain): New and its count go.
     await app.host.send("app.brain", brainWith(false));
     await app.waitUntil(() => !app.texts().includes("New"));
-    expect(app.shows("id:tray-running >> text:2")).toBe(true);
+    expect(app.shows("id:tray-progress >> text:2")).toBe(true);
     expect(app.texts()).toContain("Ship the docs");
     // A new result later shows as New again, among the rest.
     await app.host.send("app.brain", brainWith(true));

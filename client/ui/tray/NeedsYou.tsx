@@ -212,7 +212,7 @@ export function NeedsYou(props: {
               <OpenRow last={last}><OpenRequest request={request} links={props.links} open={props.open} say={props.say} onClose={() => press(untracked(request))} sending={(run) => sending(key, run)}
                 onLeave={(mark, answer) => leave(untracked(request), mark, answer)} onShowAsk={props.onShowAsk} onShowCard={props.onShowCard} /></OpenRow>
             </If>}>
-            {(item) => <View testID="tray-answered" class={mac ? "px-2 py-1" : "min-h-[68px] justify-center px-4 py-2"}>
+            {(item) => <View testID="tray-answered" class={mac ? "px-2 py-1" : "min-h-[56px] justify-center px-4 py-2"}>
               <AskLine line={() => ({ mark: item().mark, question: request().question ?? request().title, answer: item().answer })} />
               <If when={!mac && !last()}><RowHair left={() => 16} /></If>
             </View>}
@@ -350,25 +350,27 @@ function RowHead(props: { source: () => string; onOpen?: () => void; end: () => 
 }
 
 /**
- * A Needs you row: what is asked is its title, two lines at most, over whose it is; it ends in a red tag. Approve
- * answers a plain yes or no there; Answer, as the row, opens the question in place; Open leads to what has no answer
- * here (a failed Session, a Trigger, a permission), which is named by what it is.
+ * A Needs you row: what is asked, two lines at most, and a red tag. Whose it is is on the opened question; a row with
+ * Approve keeps it as a second line, as that answers right there. Answer, as the row, opens the question in place; Open
+ * leads to what has no answer here (a failed Session, a Trigger, a permission), named by what it is.
  */
 function RequestRow(props: { request: () => TrayRequest; busy: boolean; selected?: boolean; last?: boolean; onApprove: () => void; onOpen: () => void }) {
   const r = props.request;
   const title = () => r().question ?? (r().ask !== undefined ? r().source : r().title);
-  const line = () => (r().question === undefined && r().ask !== undefined ? r().ask! : r().source);
-  const tag = () => (r().oneTap ? "Approve" : r().opens ? "Open" : "Answer");
+  const whose = () => (r().question === undefined && r().ask !== undefined ? r().ask! : r().source);
+  const line = () => (r().oneTap || r().question === undefined ? whose() : "");
+  const tag = () => (r().oneTap ? "Approve" : r().opens || r().todo ? "Open" : "Answer");
   const mac = MacPane();
+  const size = () => (mac ? `gap-[9px] overflow-hidden rounded-lg px-2 py-1 ${line() ? "min-h-[40px]" : "min-h-[34px]"}` : `gap-3.5 px-4 ${line() ? "min-h-[68px] py-3" : "min-h-[56px] py-2"}`);
   return (
-    <Button style={PRESS} activeStyle={PRESSED} testID="tray-request" accessibilityLabel={`${title()}, ${line()}`} selected={props.selected} onPress={props.onOpen} class={`${mac ? "min-h-[40px] gap-[9px] overflow-hidden rounded-lg px-2 py-1" : "min-h-[68px] gap-3.5 px-4 py-3"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
+    <Button style={PRESS} activeStyle={PRESSED} testID="tray-request" accessibilityLabel={`${title()}, ${whose()}`} selected={props.selected} onPress={props.onOpen} class={`${size()} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
       <If when={props.selected}><SelectedWell /></If>
-      <RowTile tile={(): TrayTile => (r().agent ? { kind: "agent", agent: r().agent!, flavor: r().flavor ?? "shell" } : r().kind === "trigger" ? { kind: "trigger" } : r().kind === "alert" ? { kind: "calendar" } : { kind: "brain" })} />
+      <RowTile tile={(): TrayTile => (r().agent ? { kind: "agent", agent: r().agent!, flavor: r().flavor ?? "shell" } : r().todo ? { kind: "todo" } : r().kind === "trigger" ? { kind: "trigger" } : r().kind === "alert" ? { kind: "calendar" } : { kind: "brain" })} />
       <View class="min-w-0 flex-1">
         <Text testID="tray-request-title" class={`${mac ? "text-mac-row" : "text-body"} font-semibold line-clamp-2`}>{title()}</Text>
-        <Text testID="tray-request-line" class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground line-clamp-1`}>{line()}</Text>
+        <If when={line()}><Text testID="tray-request-line" class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground line-clamp-1`}>{line()}</Text></If>
       </View>
-      <Button style={PRESS} activeStyle={PRESSED} testID={r().oneTap ? "tray-approve" : r().opens ? "tray-open" : "tray-answer"} disabled={props.busy} hitSlop={mac ? 11 : 7} onPress={() => (r().oneTap ? props.onApprove() : props.onOpen())}
+      <Button style={PRESS} activeStyle={PRESSED} testID={r().oneTap ? "tray-approve" : tag() === "Open" ? "tray-open" : "tray-answer"} disabled={props.busy} hitSlop={mac ? 11 : 7} onPress={() => (r().oneTap ? props.onApprove() : props.onOpen())}
         class={`${mac ? "h-[22px] px-[9px]" : "h-[30px] px-3"} items-center justify-center rounded-full bg-seal active:opacity-70 ${props.busy ? "" : "disabled:opacity-40"} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
         {/* SPEC §16.2 pattern 5, in a 30 pt pill: the 16 pt ring. The Mac's pane: 22 pt at 11.5 (win.css `.lp .pill`). */}
         <BusyLabel busy={props.busy} small label={tag()} tone="onSeal" testID="tray-request-ring">

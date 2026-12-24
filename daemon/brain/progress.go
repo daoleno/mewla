@@ -181,6 +181,7 @@ type progressVerdict struct {
 	// How the Work reads in the person's list (shown.go).
 	Title   string `json:"title"`
 	Line    string `json:"line"`
+	State   string `json:"word"`
 	Next    string `json:"next"`
 	Project string `json:"project"`
 	// Ask is Brain's question to the person, short enough for one row (a
@@ -251,7 +252,7 @@ func (v progressVerdict) marks() (map[string]ProgressOutcome, []string) {
 // shown is how the Work reads, given the person's messages as the judge saw
 // them numbered.
 func (v progressVerdict) shown(person []personMessage, question, session string) shownVerdict {
-	out := shownVerdict{Title: v.Title, Line: v.Line, Next: v.Next, Project: v.Project, Ask: v.Ask, AskOf: strings.TrimSpace(question), Step: v.Step, Session: session}
+	out := shownVerdict{Title: v.Title, Line: v.Line, State: v.State, Next: v.Next, Project: v.Project, Ask: v.Ask, AskOf: strings.TrimSpace(question), Step: v.Step, Session: session}
 	for _, number := range v.Asked {
 		if number >= 1 && number <= len(person) {
 			out.Asked = append(out.Asked, person[number-1])
