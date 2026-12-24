@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/classifier"
@@ -58,17 +59,20 @@ func ReadClaudeModels(ctx context.Context, command, cwd string, env []string) ([
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
+	cmd.WaitDelay = time.Second // a child that keeps stderr must not hold the answer
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	defer func() {
+	// Wait also ends the copy of stderr: it is read only after this.
+	end := sync.OnceFunc(func() {
 		_ = stdin.Close()
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-	}()
-	if _, err := io.WriteString(stdin, `{"type":"control_request","request_id":"mewla-models","request":{"subtype":"initialize"}}`+"\n"); err != nil {
-		return nil, err
-	}
+	})
+	defer end()
+	// One that exits at once breaks this pipe; what it said on the way out is
+	// the reason, not the pipe.
+	_, unsent := io.WriteString(stdin, `{"type":"control_request","request_id":"mewla-models","request":{"subtype":"initialize"}}`+"\n")
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 0, 1<<20), 16<<20)
 	for scanner.Scan() {
@@ -76,8 +80,12 @@ func ReadClaudeModels(ctx context.Context, command, cwd string, env []string) ([
 			return models, err
 		}
 	}
+	end()
 	if reason := strings.TrimSpace(stderr.String()); reason != "" {
 		return nil, fmt.Errorf("Claude Code: %s", reason)
+	}
+	if unsent != nil {
+		return nil, fmt.Errorf("Claude Code could not be asked for its models: %w", unsent)
 	}
 	return nil, errors.New("Claude Code did not answer with its models")
 }
