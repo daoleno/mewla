@@ -242,7 +242,7 @@ func (s *agentEventService) hookStateOf(workerID string) hookState {
 // recorded is the mode the Session's transcript last names, for a Session no
 // hook has spoken of since the daemon started.
 func (s *agentEventService) unaskedPrompts(recorded func(classifier.Worker) string) watcher.UnaskedPrompts {
-	return func(sessionID string, prompt classifier.Prompt) (bool, bool) {
+	return func(sessionID string, prompt classifier.Prompt) *watcher.UnaskedAnswer {
 		var worker *classifier.Worker
 		for _, candidate := range s.workers() {
 			if candidate != nil && candidate.ID == sessionID {
@@ -250,14 +250,14 @@ func (s *agentEventService) unaskedPrompts(recorded func(classifier.Worker) stri
 			}
 		}
 		if worker == nil {
-			return false, false
+			return nil
 		}
 		state := s.hookStateOf(sessionID)
 		if state.mode == "" {
 			state.mode = recorded(*worker)
 		}
 		if state.mode != bypassMode {
-			return false, false
+			return nil
 		}
 		command := prompt.Request
 		if prompt.Tool == "Bash" && prompt.Summary != "" {
@@ -268,8 +268,15 @@ func (s *agentEventService) unaskedPrompts(recorded func(classifier.Worker) stri
 			// Which scratch is its own is not known, so none is judged.
 			places.ScratchRoots = nil
 		}
-		_, refuse := deletecheck.Refused(command, places)
-		return true, refuse
+		reason, refuse := deletecheck.Refused(command, places)
+		return &watcher.UnaskedAnswer{Refuse: refuse, Answered: func() {
+			outcome, what := "auto_allowed", "Allowed without asking, on its screen"
+			if refuse {
+				outcome, what = "refused", "Refused a delete of a protected place, on its screen"
+			}
+			a := agentevents.Approval{ID: prompt.ID, Kind: "permission", Tool: firstNonEmptyString(prompt.Tool, "Bash"), Summary: command}
+			s.recordUnasked(sessionID, a, outcome, what, command, reason)
+		}}
 	}
 }
 

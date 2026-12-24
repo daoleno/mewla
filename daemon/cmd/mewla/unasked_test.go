@@ -231,3 +231,34 @@ func TestOtherAgentsLaunchedWithoutPromptsAreAnswered(t *testing.T) {
 		t.Fatalf("audits = %q", audits)
 	}
 }
+
+// The screen reader asks about a dialog it finds: the mode is the hook's last,
+// else the transcript's, and the answer it gives leaves the same line.
+func TestADialogOnTheScreenIsJudgedByTheSessionsMode(t *testing.T) {
+	r := newUnaskedRig(t)
+	recorded := ""
+	decide := r.svc.unaskedPrompts(func(classifier.Worker) string { return recorded })
+	prompt := classifier.Prompt{ID: "p", Kind: classifier.PromptPermission, Request: "rm -rf build"}
+	if decide("%4", prompt) != nil {
+		t.Fatal("a Session of unknown mode was answered")
+	}
+	recorded = bypassMode
+	answer := decide("%4", prompt)
+	if answer == nil || answer.Refuse {
+		t.Fatalf("answer = %+v", answer)
+	}
+	answer.Answered()
+	prompt.Tool, prompt.Summary = "Bash", "rm -rf ~"
+	if answer := decide("%4", prompt); answer == nil || !answer.Refuse {
+		t.Fatalf("answer = %+v", answer)
+	}
+	// Shift+Tab out of bypass: the hook says so, and the person is asked.
+	r.svc.noteHook("%4", "default", nil)
+	if decide("%4", prompt) != nil {
+		t.Fatal("a Session that asks was answered")
+	}
+	_, audits, _, _ := r.rec.snapshot()
+	if len(audits) != 1 || audits[0] != "auto_allowed: Allowed without asking, on its screen: Bash rm -rf build" {
+		t.Fatalf("audits = %q", audits)
+	}
+}

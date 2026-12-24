@@ -19,9 +19,16 @@ import (
 // Session waits at a prompt nobody can see.
 
 // UnaskedPrompts says what Mewla does with a permission dialog in a Session's
-// pane: unasked is a Session that runs without permission prompts, and refuse
-// that the dialog's command is one Mewla says no to.
-type UnaskedPrompts func(sessionID string, prompt classifier.Prompt) (unasked, refuse bool)
+// pane: nil for a Session that is asked, else its answer.
+type UnaskedPrompts func(sessionID string, prompt classifier.Prompt) *UnaskedAnswer
+
+// UnaskedAnswer is Mewla's answer to a dialog nobody is asked about.
+type UnaskedAnswer struct {
+	// Refuse: the dialog's command is one Mewla says no to.
+	Refuse bool
+	// Answered records the answer once its key is in the pane.
+	Answered func()
+}
 
 const (
 	// unaskedHookWait is how long the hook has to answer before a key is pressed.
@@ -86,10 +93,11 @@ func (w *Watcher) standDownUnasked(sessionID string, activity classifier.Activit
 	if activity.Prompt != nil {
 		prompt = *activity.Prompt
 	}
-	unasked, refuse := decide(sessionID, prompt)
-	if !unasked {
+	answer := decide(sessionID, prompt)
+	if answer == nil {
 		return activity
 	}
+	refuse := answer.Refuse
 	state.mu.Lock()
 	if state.seen == nil {
 		state.seen = map[string]unaskedDialog{}
@@ -111,6 +119,9 @@ func (w *Watcher) standDownUnasked(sessionID string, activity classifier.Activit
 				logger.Warn("a permission dialog nobody is asked about could not be answered", applog.Err(err), applog.Session(sessionID))
 			} else {
 				logger.Info("answered a permission dialog no hook had answered", applog.Session(sessionID), slog.Bool("refused", refuse))
+				if answer.Answered != nil {
+					answer.Answered()
+				}
 			}
 			if done != nil {
 				done()

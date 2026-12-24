@@ -19,7 +19,12 @@ func permissionDialog(id string) classifier.ActivitySignal {
 // Sessions are untouched.
 func TestAnUnaskedDialogStandsDown(t *testing.T) {
 	w := &Watcher{}
-	w.SetUnaskedPrompts(func(session string, _ classifier.Prompt) (bool, bool) { return session == "free", false })
+	w.SetUnaskedPrompts(func(session string, _ classifier.Prompt) *UnaskedAnswer {
+		if session != "free" {
+			return nil
+		}
+		return &UnaskedAnswer{}
+	})
 	start := time.Now()
 	for _, age := range []time.Duration{0, time.Second} {
 		got := w.standDownUnasked("free", permissionDialog("p1"), start.Add(age))
