@@ -46,6 +46,16 @@ IOS_PROJECT = "client/ios/project.yml"
 # project.yml lines a release moves (scripts/prepare-release.py), not native changes.
 IOS_VERSION_LINE = re.compile(r"(?m)^\s+(MARKETING_VERSION|CURRENT_PROJECT_VERSION|MEWLA_APP_VERSION|MEWLA_TESTFLIGHT_VERSION): .*$\n?")
 KEY_LEN = 12
+# The line release-next-beta.yml writes into a release's annotated tag when its dispatcher declared it fix-only:
+# iPhones may then take its package before Apple has approved that version (scripts/ios-ota.py).
+FIX_ONLY_LINE = "iPhone-update: fix-only"
+
+
+def declared_fix_only(tag: str, root: Path = ROOT) -> bool:
+    """Whether the tag is annotated and says fix-only; a commit message never counts."""
+    out = subprocess.run(["git", "-C", str(root), "for-each-ref", "--format=%(objecttype)%0a%(contents)",
+                          f"refs/tags/{tag}"], check=True, capture_output=True, text=True).stdout.splitlines()
+    return out[:1] == ["tag"] and FIX_ONLY_LINE in out[1:]
 
 
 def tracked(root: Path, paths: tuple[str, ...]) -> list[str]:

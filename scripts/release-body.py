@@ -20,6 +20,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts/lib"))
+import ota  # noqa: E402
+
+IPHONE_FIX_ONLY = ("Released as fix-only: installed iPhone apps may take its interface over the air "
+                   "before App Store review.")
 REPOSITORY_URL = "https://github.com/daoleno/mewla"
 INSTALL_SCRIPT_URL = "https://mewla.ai/install.sh"
 INSTALL_DOCS_URL = "https://mewla.ai/docs/install/"
@@ -58,7 +63,7 @@ def changes(previous: str, tag: str) -> list[str]:
     return [s.strip() for s in subjects if s.strip() and not PREPARE.match(s.strip())]
 
 
-def body(tag: str, previous: str, subjects: list[str], cert: str) -> str:
+def body(tag: str, previous: str, subjects: list[str], cert: str, fix_only: bool = False) -> str:
     version = tag.removeprefix("v")
     fixed = [s for s in subjects if is_fix(s)]
     changed = [s for s in subjects if not is_fix(s)]
@@ -67,9 +72,10 @@ def body(tag: str, previous: str, subjects: list[str], cert: str) -> str:
         for title, items in (("Fixed", fixed), ("Changes", changed))
         if items
     ) or "## Changes\n\n- Maintenance release.\n\n"
+    record = f"{IPHONE_FIX_ONLY}\n\n" if fix_only else ""
     return f"""# Mewla {version}
 
-{sections}## Get it
+{record}{sections}## Get it
 
 - **Already installed?** Run `mewla update` on your computer, and install the new APK on Android.
 - **New here?** `curl -fsSL {INSTALL_SCRIPT_URL} | sh` picks the right file for you. See [Install]({INSTALL_DOCS_URL}).
@@ -115,7 +121,8 @@ def main(argv: list[str] | None = None) -> int:
     if not TAG.match(args.tag):
         raise SystemExit(f"error: not a release tag: {args.tag}")
     previous = args.previous or previous_tag(args.tag)
-    sys.stdout.write(body(args.tag, previous, changes(previous, args.tag), certificate()))
+    sys.stdout.write(body(args.tag, previous, changes(previous, args.tag), certificate(),
+                          ota.declared_fix_only(args.tag, ROOT)))
     return 0
 
 

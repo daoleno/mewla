@@ -126,9 +126,10 @@ class RepositoryTests(unittest.TestCase):
         self.assertIn('[[ "$state" == "false false" ]]', OTA)
 
     def test_both_phones_get_a_feed_and_each_release_app_is_checked_against_its_own(self):
-        self.assertIn("for platform in android ios; do", OTA)
-        self.assertIn("{ platform: android, name: Android }", OTA)
-        self.assertIn("{ platform: ios, name: iPhone }", OTA)
+        self.assertIn("PLATFORMS+=(android)", OTA)
+        self.assertIn("PLATFORMS+=(ios)", OTA)
+        self.assertIn('for platform in "${PLATFORMS[@]}"; do', OTA)
+        self.assertIn("feed: ${{ fromJSON(needs.ota-package.outputs.feeds) }}", OTA)
         self.assertIn("fail-fast: false", OTA)
         # The APK out of the release; the IPA where it is built (verify-ios-artifact.sh, run by ios-release.yml).
         self.assertIn('assets/nsh/assets/nsh-updater.json', OTA)

@@ -1,6 +1,7 @@
 name: Release reviewed version
 
-# The one release trigger (docs/ci-release.md): `gh workflow run release-next-beta.yml --ref main`, nothing else. It takes
+# The one release trigger (docs/ci-release.md): `gh workflow run release-next-beta.yml --ref main`, nothing else (but
+# `-f iphone_fix_only=true` for a release that only fixes things, docs/ci-release.md#ota-updates). It takes
 # main as it is now, checks in seconds that CI passed on it (scripts/release-green.py), writes the version (the next patch
 # after the tracked one unless `version` names another) as one "Prepare vX.Y.Z" commit on it, tags that, puts it on main
 # (a fast-forward, or a "Merge vX.Y.Z into main" when main moved meanwhile, so the release is still the commit CI passed),
@@ -16,6 +17,11 @@ on:
         required: false
         default: ""
         type: string
+      iphone_fix_only:
+        description: "No new feature since the version on the App Store: iPhones may take this release over the air before Apple approves it (App Review 2.5.2)"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: release-reviewed-version
@@ -117,6 +123,7 @@ jobs:
       - name: Commit and annotate exact prepared release
         env:
           NEXT_TAG: ${{ steps.release.outputs.next_tag }}
+          IPHONE_FIX_ONLY: ${{ inputs.iphone_fix_only }}
         run: |
           set -euo pipefail
           # Release commits and tags are daoleno's.
@@ -142,7 +149,13 @@ jobs:
           }
 
           git commit -m "Prepare $NEXT_TAG"
-          git tag -a "$NEXT_TAG" HEAD -m "Mewla $NEXT_TAG"
+          # The annotated tag is the release's record: scripts/ios-ota.py reads the fix-only line from it.
+          MESSAGE=(-m "Mewla $NEXT_TAG")
+          if [[ "$IPHONE_FIX_ONLY" == true ]]; then
+            MESSAGE+=(-m "iPhone-update: fix-only")
+            echo "$NEXT_TAG is released as fix-only for iPhones" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          git tag -a "$NEXT_TAG" HEAD "${MESSAGE[@]}"
 
       # The tag is the Prepare commit, whose parent is the commit CI passed. Main gets it as a fast-forward when it has
       # not moved; when it has (someone merged meanwhile), as a merge commit "Merge vX.Y.Z into main", so the release
