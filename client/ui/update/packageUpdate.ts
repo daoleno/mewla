@@ -3,7 +3,8 @@ import { checkForPackage, downloadPackage, runningPackage, shellInfo } from "nsh
 import manifest from "../nsh.json";
 import { reopensWhole } from "../../core/shell/keptPlace";
 import { keepReadingPlaces } from "../../core/timeline/readingPlace";
-import { PACKAGE_CHECK_EVERY_MS, type PackageState, PackageUpdates, runningBuildLine } from "../../core/update/packageUpdate";
+import { EARLY_CHECK_EVERY_MS, newestOffer, PACKAGE_CHECK_EVERY_MS, type PackageState, PackageUpdates, runningBuildLine } from "../../core/update/packageUpdate";
+import { earlyUpdates, loadEarlyUpdates, chosenEarlyFeed } from "./early";
 import { computerUpdate } from "../computer/state";
 import { pairingBusy } from "../pairing";
 import { sheetsOpen } from "../shell/AppSheet";
@@ -32,10 +33,10 @@ function held(): boolean {
 }
 
 /** Starts the app's code again in place, as the package that waits (the hosts' OtaLaunch), where the person is now. */
-async function restart(): Promise<void> {
+async function restart(call: "update.restart" | "update.release"): Promise<void> {
   keepReadingPlaces();
   await keepPlace().catch((error) => console.warn("[ota] the place is not kept:", error));
-  await host.call("update.restart");
+  await host.call(call);
   // The host has said yes: this code ends in a moment.
   await new Promise(() => {});
 }
@@ -55,9 +56,14 @@ export function startPackageUpdates(): void {
     // Set by the hosts' OtaLaunch when it starts this code in place of a package that failed to load.
     trialFailed: (host.params as { packageFailed?: boolean } | undefined)?.packageFailed === true,
     storage: Storage,
-    check: () => checkForPackage(),
+    check: async () => {
+      await loadEarlyUpdates();
+      return newestOffer((url) => checkForPackage(url ? { url } : undefined), chosenEarlyFeed(), (message) => console.log(message));
+    },
     download: (onProgress) => downloadPackage(({ received, total }) => total && onProgress(received / total)),
-    restart,
+    restart: () => restart("update.restart"),
+    release: () => restart("update.release"),
+    every: () => (untracked(earlyUpdates) ? EARLY_CHECK_EVERY_MS : PACKAGE_CHECK_EVERY_MS),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     now: () => Date.now(),
     log: (message) => console.log(message),
@@ -74,7 +80,7 @@ export function startPackageUpdates(): void {
       if (untracked(lifecycle) === "active") void made.returned({ awayMs, held: held(), openedFor: cameForSomethingWithin(CAME_FOR_MS) });
     }, SETTLE_MS);
   });
-  setInterval(() => untracked(lifecycle) === "active" && void made.foreground(), PACKAGE_CHECK_EVERY_MS);
+  setInterval(() => untracked(lifecycle) === "active" && void made.foreground(), EARLY_CHECK_EVERY_MS);
   effect(() => {
     const version = computerUpdate()?.version;
     if (version) void made.computerIs(version);
@@ -89,6 +95,13 @@ export async function newestCode(): Promise<{ version: string; build: number } |
 /** The person's "Check for updates"; settles once the look is over. */
 export async function checkPackages(): Promise<void> {
   await updates?.checkNow();
+}
+
+/** Early updates turned on: looks now. Off: back to the released line; false when it could not go back now. */
+export async function earlyUpdatesChanged(on: boolean): Promise<boolean> {
+  if (!on) return (await updates?.leaveEarly()) ?? true;
+  void updates?.checkNow();
+  return true;
 }
 
 /** The person's Restart. */

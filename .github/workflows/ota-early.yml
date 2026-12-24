@@ -1,0 +1,229 @@
+name: OTA early
+
+# Early updates (docs/ci-release.md#early-updates): each change on main that can reach a released Android app over the
+# air, as a signed package minutes after its merge, for phones that turned on Settings > Labs > Early updates. Its own
+# run, not a job of ci.yml: that workflow runs one push of main at a time, macOS and Windows machines included, which are
+# often not free. A package holds client/ui and client/core only and reaches only apps with this commit's native code
+# (scripts/lib/ota.py early), so what must pass is what can break in it: ci.yml's own `client` and `client-ui` checks
+# (scripts/tests/test_ota.py keeps the two lists the same). ci.yml still runs all of them before a release.
+#
+# plan: is there a package for this commit, and which. early-package holds the OTA keys and no write token, and builds
+# beside the checks. early-publish holds the write token and no key, waits for everything, and writes the early feed.
+# iPhones have no early feed (Apple's guideline 2.5.2).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "client/ui/**"
+      - "client/core/**"
+      - "package.json"
+      - "bun.lock"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Check, build and sign, and write to no feed (how a branch proves a change to this workflow)"
+        required: false
+        default: true
+        type: boolean
+
+# One at a time; of those waiting only the newest runs, and its package has the others' changes.
+concurrency:
+  group: ota-early-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Which package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.early.outputs.version }}
+      build: ${{ steps.early.outputs.build }}
+      feed: ${{ steps.early.outputs.feed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: early
+        run: |
+          set -euo pipefail
+          python3 scripts/lib/ota.py early | tee early.txt
+          sed -n 's/^skip=/No early package: /p' early.txt >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^(version|build|feed)=' early.txt >> "$GITHUB_OUTPUT" || true
+
+  checks:
+    name: Core and typecheck
+    needs: plan
+    if: ${{ needs.plan.outputs.version != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.5"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.nsh
+          key: nsh-${{ runner.os }}-${{ hashFiles('client/scripts/fetch-nsh.sh') }}
+      - run: client/scripts/fetch-nsh.sh
+      - run: bun install --frozen-lockfile
+      - run: bun test core
+        working-directory: client
+      - run: ${NSH_HOME:-$HOME/.nsh}/bin/nsh check
+        working-directory: client/ui
+      - run: python3 client/ui/more/settings/licenses/generate.py --check
+      - run: bun client/ui/more/screen/runtime/generate.mjs --check
+      - run: bun client/core/mermaid/vendor-pele.mjs --check
+
+  checks-ui:
+    name: UI tests (${{ matrix.shard }}/4)
+    needs: plan
+    if: ${{ needs.plan.outputs.version != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.nsh
+          key: nsh-${{ runner.os }}-${{ hashFiles('client/scripts/fetch-nsh.sh') }}
+      - run: client/scripts/fetch-nsh.sh
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.5"
+      - run: bun install --frozen-lockfile
+      - run: python3 client/scripts/ui-test-shard.py --shard ${{ matrix.shard }}/4
+
+  early-package:
+    name: Early package (signed)
+    needs: plan
+    if: ${{ needs.plan.outputs.version != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.nsh
+          key: nsh-${{ runner.os }}-${{ hashFiles('client/scripts/fetch-nsh.sh') }}
+      - run: client/scripts/fetch-nsh.sh
+      - name: Build, sign and verify the package and its manifest
+        env:
+          RELEASE_KEY: ${{ secrets.MEWLA_OTA_RELEASE_KEY }}
+          RELEASE_CERT: ${{ secrets.MEWLA_OTA_RELEASE_CERT }}
+          UPDATE_KEY: ${{ secrets.MEWLA_OTA_UPDATE_KEY }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          BUILD: ${{ needs.plan.outputs.build }}
+          FEED: ${{ needs.plan.outputs.feed }}
+        run: |
+          set -euo pipefail
+          for v in RELEASE_KEY RELEASE_CERT UPDATE_KEY; do
+            [[ -n "${!v:-}" ]] || { echo "error: the OTA secret behind $v is not set" >&2; exit 1; }
+          done
+          keys="$RUNNER_TEMP/ota-keys"; (umask 077; mkdir -p "$keys")
+          trap 'rm -rf "${keys:?}"' EXIT
+          printf '%s\n' "$RELEASE_KEY" > "$keys/release.secret"
+          printf '%s\n' "$RELEASE_CERT" > "$keys/release.cert"
+          printf '%s\n' "$UPDATE_KEY" > "$keys/update.secret"
+          # The version the app says it is (Settings, the computer's record of this phone).
+          python3 -I - "$VERSION" <<'PY'
+          import json, sys
+          path = "client/ui/nsh.json"
+          manifest = json.load(open(path, encoding="utf-8"))
+          manifest["version"] = sys.argv[1]
+          json.dump(manifest, open(path, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+          PY
+          ID="$(python3 -I -c 'import json; print(json.load(open("client/ui/nsh.json"))["id"])')"
+          PACKAGE="$ID-$BUILD.nshpkg"
+          mkdir -p early
+          "$HOME/.nsh/bin/nsh" publish --key "$keys/release.secret" --cert "$keys/release.cert" \
+            --app-version "$VERSION" --build "$BUILD" --source-map file -o "$RUNNER_TEMP/out/$PACKAGE" client/ui
+          python3 -I -c 'import json; [print(r) for r in json.load(open("client/ota/keys.json"))["roots"]]' |
+            while read -r root; do printf '%s\n' "$root" > "$RUNNER_TEMP/root.pub"; "$HOME/.nsh/bin/nsh" verify "$RUNNER_TEMP/out/$PACKAGE" --root "$RUNNER_TEMP/root.pub"; done
+          cp "$RUNNER_TEMP/out/$PACKAGE" early/
+          python3 scripts/lib/ota.py entry android --version "$VERSION" --out "$RUNNER_TEMP/entry"
+          "$HOME/.nsh/bin/nsh" update-manifest --entry "$RUNNER_TEMP/entry" --package "early/$PACKAGE" \
+            --key "$keys/update.secret" --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/$FEED" --out early
+          cat early/latest.json
+          test "$(python3 -I -c 'import json; print(json.load(open("early/latest.json"))["package"]["build"])')" = "$BUILD"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: early-package
+          path: early
+          if-no-files-found: error
+          retention-days: 7
+      # For `nsh symbolicate`.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: early-symbols
+          path: |
+            ${{ runner.temp }}/out/*
+            !${{ runner.temp }}/out/*.nshpkg
+          retention-days: 30
+
+  early-publish:
+    name: Publish the early feed
+    needs: [plan, checks, checks-ui, early-package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: early-package
+          path: early
+      - name: Upload to the feed and check it is live
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FEED: ${{ needs.plan.outputs.feed }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          BUILD: ${{ needs.plan.outputs.build }}
+          MERGED_AT: ${{ github.event.head_commit.timestamp }}
+          WRITE: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || !inputs.dry_run) }}
+        run: |
+          set -euo pipefail
+          cd early
+          [[ "$FEED" =~ ^ota-android-[0-9a-f]{12}-early$ && "$BUILD" =~ ^[0-9]+$ ]] || { echo "::error::The feed's name or the build did not arrive from the plan job, so nothing was published."; exit 1; }
+          url="$(python3 -I -c 'import json; print(json.load(open("latest.json"))["package"]["url"])')"
+          PACKAGE="${url##*/}"
+          [[ "$url" == "https://github.com/$GH_REPO/releases/download/$FEED/$PACKAGE" && "$PACKAGE" == *"-$BUILD.nshpkg" ]]
+          test -s "$PACKAGE" && test -s latest.json.sig
+          if [[ "$WRITE" != true ]]; then
+            echo "Dry run: $VERSION (build $BUILD) would go to $FEED. Nothing was written." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh release view "$FEED" >/dev/null 2>&1 || gh release create "$FEED" \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "OTA feed: Android, early, native ${FEED:12:12}" \
+            --notes "The signed packages of each change on main, for Android phones with Early updates on (docs/ci-release.md#early-updates). Rewritten by each change; not a product release."
+          # Forward only: a run started again by hand never puts an older package back.
+          names="$(gh release view "$FEED" --json assets --jq '.assets[].name')"
+          newest="$(sed -n 's/.*-\([0-9][0-9]*\)\.nshpkg$/\1/p' <<<"$names" | sort -n | tail -n 1)"
+          if (( ${newest:-0} > BUILD )); then
+            echo "The feed already has build $newest, newer than $BUILD: left as it is." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # The package before the manifest that names it.
+          gh release upload "$FEED" "$PACKAGE" --clobber
+          gh release upload "$FEED" latest.json latest.json.sig --clobber
+          base="https://github.com/$GH_REPO/releases/download/$FEED"
+          for f in latest.json latest.json.sig "$PACKAGE"; do
+            for i in 1 2 3 4 5 6; do curl -fsSL "$base/$f" -o "live-$f" && cmp -s "live-$f" "$f" && break; sleep 10; done
+            cmp "live-$f" "$f"
+          done
+          took=""; if [[ -n "$MERGED_AT" ]]; then took=", $(( ($(date +%s) - $(date -d "$MERGED_AT" +%s)) / 60 )) min after its commit"; fi
+          echo "$VERSION (build $BUILD) is live$took: $base/latest.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          # This package and the one before it stay (an app mid-download finishes).
+          gh release view "$FEED" --json assets --jq '.assets[].name' | grep -E '\.nshpkg$' | sort -t- -k2 -n -r | tail -n +3 |
+            while read -r old; do gh release delete-asset "$FEED" "$old" --yes; done

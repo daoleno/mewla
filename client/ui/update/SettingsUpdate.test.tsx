@@ -101,6 +101,31 @@ describe("where a phone finds an update", () => {
     expect(app.shows("id:computer-settings-update")).toBe(false);
   }, 30_000);
 
+  test("Early updates: a switch in Labs where the host names the feed, kept on the phone; none on another build or an iPhone", async () => {
+    const feed = "https://example.invalid/ota-android-0-early/latest.json";
+    const phone = (platform: "android" | "ios", earlyFeed?: string) => {
+      const made = setup({ appUpdate: { kind: "current" } });
+      return { ...made, platform, host: { ...made.host, params: { ...made.host.params, ...(earlyFeed ? { earlyFeed } : {}) } } };
+    };
+    const settings = async (options: ReturnType<typeof phone>) => {
+      const app = await open(APP, options);
+      await app.waitFor("id:home-cat", { timeout: 10_000 });
+      await app.press("id:home-cat");
+      await app.press("id:computer-settings");
+      await app.waitFor("id:settings-about");
+      return app;
+    };
+    const app = await settings(phone("android", feed));
+    expect(app.shows("text:Early updates")).toBe(true);
+    expect(app.storage()["mewla:v1:early_updates"]).toBeUndefined();
+    await app.press("id:labs-early");
+    await app.waitUntil(() => app.storage()["mewla:v1:early_updates"] === "on");
+    await app.press("id:labs-early");
+    await app.waitUntil(() => app.storage()["mewla:v1:early_updates"] === undefined);
+    expect((await settings(phone("android"))).shows("text:Early updates")).toBe(false);
+    expect((await settings(phone("ios", feed))).shows("text:Early updates")).toBe(false);
+  }, 60_000);
+
   test("a required update is the red dot alone", async () => {
     const app = await open(APP, setup({ appUpdate: { kind: "available", update: apk }, computer: { version: "0.0.1", supported: true, latest: "0.4.4" } }));
     await app.waitFor("id:home-cat-dot", { timeout: 10_000 });

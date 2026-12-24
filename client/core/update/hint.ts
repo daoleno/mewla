@@ -1,4 +1,4 @@
-import type { AppUpdateState } from "./appUpdate";
+import { appUpdatePending, type AppUpdateState } from "./appUpdate";
 
 /**
  * The phone's hint that this app has an update (owner, 2026-11-14, again 2026-12-01: 「头像上提示点击引导去更新」): an
@@ -21,7 +21,7 @@ export interface SeenUpdates {
 /** Which waiting update of this app it is (TestFlight: version and build); null while none waits. */
 export function appUpdateMark(state: AppUpdateState): string | null {
   if (state.kind === "testflightAvailable") return `${state.update.version}+${state.update.buildNumber}`;
-  return "update" in state ? state.update.version : null;
+  return "update" in state && appUpdatePending(state) ? state.update.version : null;
 }
 
 /** Whether home's cat carries the ink dot: an update of this app waits that the person has not seen. */

@@ -114,6 +114,7 @@ app its messages passes 100 ms. What a thread or a Session list shows is made on
 | Call / event / component | |
 |---|---|
 | `update.restart` | Starts the app's code again in place, as the over-the-air package it downloaded (both phones, `OtaLaunch.restart`); rejects with why when none waits or the running one is still on trial. |
+| `update.release` | Android, Early updates turned off: drops every over-the-air package and starts the app's own code in place; rejects while one is on trial. The feed's address is `host.params.earlyFeed`. |
 | `secure.get` / `secure.set` / `secure.remove` `{key, value}` | The device key and other secrets, Android: in `SecureStore` prefs under a Keystore key (expo-secure-store's format, kept so existing installs keep their key); iOS: Keychain service `app:no-auth`. A stored item that can't be read is an error, never `null`. |
 | `links.open` `{url}` (event) | A `mewla://` link the system opened the app with; held until the app listens. |
 | `mewla.qrScanner` `{active}` → `scan {value}`, `unavailable {reason}` | The camera's QR reader. |

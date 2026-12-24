@@ -1,5 +1,5 @@
 import { ED25519_SIGNATURE_BYTES, ed25519Verify } from "../ed25519";
-import type { PackageState } from "./packageUpdate";
+import { isEarlyVersion, type PackageState } from "./packageUpdate";
 import { parseVersion, versionOfCode } from "./version";
 
 /**
@@ -388,9 +388,9 @@ export function initialUpdateState(platform: string, info: UpdateHostInfo | null
   return { kind: "idle" };
 }
 
-/** A newer signed release is waiting for the user: Settings carries the dot. */
+/** A newer signed release is waiting for the user: Settings carries the dot. Early updates come many times a day: none. */
 export function appUpdatePending(state: AppUpdateState): boolean {
-  return "update" in state;
+  return "update" in state && !(state.kind === "packageReady" && isEarlyVersion(state.update.version));
 }
 
 // Automatic checks (launch, return to foreground) run at most this often.

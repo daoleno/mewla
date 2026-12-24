@@ -50,11 +50,19 @@ text, n = re.subn(r"(AWAY_BEFORE_RESTART_MS = )[^;]+;", rf"\g<1>{int(away) * 100
 assert n == 1, "no AWAY_BEFORE_RESTART_MS"
 open(path, "w", encoding="utf-8").write(text)
 PY
+  # The app reads its version from its nsh.json; the early feed's say so in it.
+  local version="0.0.$build"; [[ "$at" != *-early ]] || version="0.0.1-early.$((build % 100))"
+  python3 - "$src/client/ui/nsh.json" "$version" <<'PY'
+import json, sys
+path, version = sys.argv[1:]
+manifest = json.load(open(path, encoding="utf-8"))
+json.dump({**manifest, "version": version}, open(path, "w", encoding="utf-8"))
+PY
   printf '\nvoid fetch("http://127.0.0.1:%s/ran/%s").catch(() => {});\n%s\n' "$port" "$name" "$code" >> "$src/client/ui/App.tsx"
-  "$nsh" publish --key "$keys/$signer.secret" --cert "$keys/$signer.cert" --app-version "0.0.$build" --build "$build" \
+  "$nsh" publish --key "$keys/$signer.secret" --cert "$keys/$signer.cert" --app-version "$version" --build "$build" \
     --source-map none -o "$offer/$name.nshpkg" "$src/client/ui"
   # `nsh update-manifest` checks the package against the roots it is given, so a forged one is given its own.
-  updater "$at" "0.0.$build" "$build" "$root" > "$dir/entry/$name/config.json"
+  updater "$at" "$version" "$build" "$root" > "$dir/entry/$name/config.json"
   python3 - "$dir/entry/$name" <<'PY'
 import json, pathlib, sys
 entry = pathlib.Path(sys.argv[1])
@@ -77,7 +85,7 @@ import ota
 config = ota.config(platform, root=pathlib.Path(repo))
 config["url"] = url
 config["publicKey"] = pathlib.Path(update).read_text().strip()
-config["packages"] = {"roots": [pathlib.Path(root).read_text().strip()]}
+config["packages"]["roots"] = [pathlib.Path(root).read_text().strip()]
 if version:
     config.update(version=version, build=int(build))
 print(json.dumps(config))
@@ -108,6 +116,12 @@ make_all() {
   package five $((shipped + 6)) "$feed" "" > "$dir/five.log" 2>&1 & pids+=($!)
   package torn $((shipped + 7)) "$feed" 'throw new Error("ota-proof: this package does not load");' > "$dir/torn.log" 2>&1 & pids+=($!)
   package forged $((shipped + 8)) "$feed" "" other otherroot > "$dir/forged.log" 2>&1 & pids+=($!)
+  if [[ "$platform" == android ]]; then
+    # Settings > Labs > Early updates, on and off, as the switch does it (client/ui/more/settings/Settings.tsx).
+    local use='import { keepEarlyUpdates as proofKeep } from "./update/early"; import { earlyUpdatesChanged as proofChanged } from "./update/packageUpdate";'
+    package six $((shipped + 9)) "$feed" "$use void proofKeep(true).then(() => proofChanged(true));" > "$dir/six.log" 2>&1 & pids+=($!)
+    package ahead $((shipped + 10)) "$feed-early" "$use setTimeout(() => void proofKeep(false).then(() => proofChanged(false)), 13_000);" > "$dir/ahead.log" 2>&1 & pids+=($!)
+  fi
   local pid failed=0
   for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
   ((failed == 0)) || { tail -n 5 "$dir"/*.log >&2; die "a package was not made"; }
@@ -182,6 +196,34 @@ start_and_look() {
 }
 # NAME's code ran in this start and nothing after it.
 last_ran() { [[ "$(grep -oE "GET /ran/[a-z]+" "$out/access.log" | tail -1)" == "GET /ran/$1" ]]; }
+
+# Early updates turned on by package six and off again by the early package itself, 13 s after it started.
+early_walk() {
+  local pid before
+  [[ "$(grep -c "$feed-early" "$out/access.log" || true)" == 0 ]] || die "the early feed was read before it was chosen"
+  offer ahead "$feed-early"
+  offer six "$feed"
+  start_and_look "a package that turns early updates on"
+  within 40 "waits" has next.nshpkg
+  phone_start
+  within 30 "and runs" more_than /ran/six 0
+  within 40 "the early feed is read and its package waits" more_than "/$feed-early/ahead.nshpkg" 0
+  within 40 "after the running one's trial" gone trying.nshpkg
+  within 40 "early package on disk" has next.nshpkg
+  pid="$(phone_pid)"
+  phone_leave; sleep "$((away_s + 1))"; phone_back
+  within 20 "back from another app, the early package runs" more_than /ran/ahead 0
+  sleep 4; phone_shot 7-early
+  before=$(asked "/$feed/latest.json")
+  within 40 "early updates off: every package goes" gone current.nshpkg
+  within 40 "the app's own code looks at the released feed" more_than "/$feed/latest.json" "$before"
+  phone_shot 8-released-line
+  [[ "$(phone_pid)" == "$pid" ]] || die "the app was started anew"
+  before="$(asked "/$feed-early/latest.json")"
+  within 40 "and takes the released package" has next.nshpkg
+  [[ "$(asked "/$feed-early/latest.json")" == "$before" ]] || die "the early feed was still read"
+  say "ok: back on the released line in the same process"
+}
 
 walk() {
   local start=$SECONDS before
@@ -276,6 +318,8 @@ walk() {
   start_and_look "the next start"
   last_ran five || die "it runs something else"
   say "ok: it is refused, and package five runs"
+
+  if [[ "$platform" == android ]]; then early_walk; fi
 
   phone_stop
   phone_log

@@ -32,7 +32,11 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(state: Bundle?) {
     super.onCreate(state)
     nsh = NshView(this)
-    val params = mapOf("deviceName" to deviceName(), "googleLoopback" to true)
+    val params = buildMap<String, Any> {
+      put("deviceName", deviceName())
+      put("googleLoopback", true)
+      OtaLaunch.earlyFeed(this@MainActivity)?.let { put("earlyFeed", it) }
+    }
     val launch = OtaLaunch(this, nsh, params)
     nsh.setErrorListener { Log.e(TAG, it); CrashLog.js(this, it); launch.onAppError() }
     CrashLog.register(this, nsh)
@@ -67,6 +71,17 @@ class MainActivity : ComponentActivity() {
         mainHandler.post {
           watchdog.restarted()
           launch.restart()
+        }
+      }
+    }
+    nsh.handle("update.release") { _, reply ->
+      mainHandler.post {
+        val why = launch.cannotRelease()
+        if (why != null) return@post reply.reject(why)
+        reply.resolve(null)
+        mainHandler.post {
+          watchdog.restarted()
+          launch.release()
         }
       }
     }
