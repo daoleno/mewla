@@ -16,6 +16,7 @@
     }
   ],
   "fixes": [
-    "A computer you no longer allow can't see or steer the Workers it started here."
+    "A computer you no longer allow can't see or steer the Workers it started here.",
+    "A chat stays open with what you typed when its Session is closed."
   ]
 }
