@@ -1,5 +1,6 @@
 import { awaitingChoiceAnswer } from "../timeline/claudeChoiceModel";
 import { createToolRunFolder, gatherTurnTools } from "../timeline/foldToolRuns";
+import { withoutClosingLines } from "../timeline/quietTurns";
 import type { BrainWorkResultEvent } from "../timeline/brainWorkEvent";
 import {
   attachBrainWorkEventActions,
@@ -28,7 +29,7 @@ const NO_EVENTS: CodexConversationEvent[] = [];
 /**
  * A chat's rows, from its thread state: the projected events (messages, tools,
  * plans, task and Work cards), finished tool runs folded into one summary row
- * ("Ran 1 command, edited 1 file", Brain and a Session alike), "Working" while a
+ * ("Ran 1 command, edited 1 file", Brain and a Session alike; turns without words share one), "Working" while a
  * reply runs (not while a question waits: its card says what is needed), and
  * what the person sent that the computer has not shown yet.
  *
@@ -53,8 +54,9 @@ export function createChatTimeline(_kind: "brain" | "session") {
       projected = { events, items: result.items, cache: result.cache };
     }
     let items = attachBrainWorkEventActions(projected.items, options.onWorkEvent, options.openSessionIds, options.currentWork);
+    items = withoutClosingLines(items);
     if (options.turnEnd) items = gatherTurnTools(items);
-    items = fold(items);
+    items = fold(items, { running: state.conversation?.activity?.status === "running" });
     if (!awaitingChoiceAnswer(events)) items = mergeRunningActivityIntoTimeline(items, state.conversation?.activity);
     items = mergePendingUserMessagesIntoTimeline(items, state.pendingUserMessages, options.onPendingAction);
 

@@ -328,7 +328,7 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
             "./scripts/tests/release_smoke_windows.ps1",
             "grep -Eq 'PE32\\+ executable.*x86-64'",
             "--targets darwin-arm64",
-            "runs-on: macos-26",
+            "runs-on: macos-latest",
             "runs-on: ubuntu-24.04-arm",
             ".*statically linked",
             "name: mewla-daemon-binaries-linux-${{ needs.validate.outputs.tag }}\n          path: dist-download/staging/bin",
@@ -762,33 +762,35 @@ class CIWorkflowTests(unittest.TestCase):
         self.assertNotRegex(CI, r"python3 <<'PY'[\s\S]*?zig")
 
 
-class MacRecoveryPoolTests(unittest.TestCase):
-    """A tag's Mac build may leave macos-26 only for GitHub's macos-latest, only in a reviewed recovery, and only onto
-    the same macOS 26 arm64 image (v0.4.84: the macos-26 pool gave no runner five times)."""
+class MacPoolTests(unittest.TestCase):
+    """The release's Mac jobs run on macos-latest (2026-12-24: macos-26 gave no runner for hours), only while it is the
+    macOS 26 arm64 image; a reviewed recovery may take macos-26 instead."""
 
     MAC = read(".github/workflows/macos-release.yml")
     ARTIFACTS = read(".github/workflows/release-artifacts.yml")
+    POOL = "${{ inputs.macos_26 && 'macos-26' || 'macos-latest' }}"
 
-    def test_runs_on_is_macos_26_or_the_fixed_latest_label(self):
-        labels = re.findall(r"runs-on: (.+)", self.MAC)
-        for label in labels:
-            self.assertIn(label.strip(), {
-                "ubuntu-latest", "macos-26", "${{ inputs.hosted_latest && 'macos-latest' || 'macos-26' }}",
-            })
-        self.assertEqual(labels.count("${{ inputs.hosted_latest && 'macos-latest' || 'macos-26' }}"), 2)
+    def test_every_mac_job_of_the_release_path_is_on_macos_latest(self):
+        labels = [label.strip() for label in re.findall(r"runs-on: (.+)", self.MAC)]
+        self.assertLessEqual(set(labels), {"ubuntu-latest", "macos-latest", self.POOL})
+        self.assertEqual(labels.count(self.POOL), 2)
+        for workflow in (self.ARTIFACTS, NATIVE_CACHE, read(".github/workflows/ios-testflight-postprocess.yml")):
+            self.assertEqual(re.findall(r"runs-on: (macos-.+)", workflow), ["macos-latest"])
 
-    def test_only_a_release_dispatch_turns_it_on(self):
+    def test_only_a_release_dispatch_turns_macos_26_on(self):
         self.assertIn(
-            "hosted_latest: ${{ github.event_name == 'workflow_dispatch' && inputs.mac_hosted_latest == true "
+            "macos_26: ${{ github.event_name == 'workflow_dispatch' && inputs.mac_macos_26 == true "
             "&& needs.validate.outputs.mode == 'release' }}", self.ARTIFACTS)
-        self.assertRegex(self.ARTIFACTS, r"mac_hosted_latest:\n(?:.*\n)*?\s+type: boolean\n\s+default: false")
-        self.assertRegex(self.MAC, r"hosted_latest:\n(?:.*\n)*?\s+type: boolean\n\s+default: false")
+        self.assertRegex(self.ARTIFACTS, r"mac_macos_26:\n(?:.*\n)*?\s+type: boolean\n\s+default: false")
+        self.assertRegex(self.MAC, r"macos_26:\n(?:.*\n)*?\s+type: boolean\n\s+default: false")
 
-    def test_the_latest_label_is_checked_to_be_macos_26_arm64(self):
-        guards = self.MAC.count("if: inputs.hosted_latest")
-        self.assertEqual(guards, 2)
-        self.assertEqual(self.MAC.count('"${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(uname -m)" == arm64 && '
-                                        '"$(sw_vers -productVersion)" == 26.*'), 2)
+    def test_what_builds_or_proves_a_release_is_checked_to_be_macos_26_arm64(self):
+        guard = '"${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(uname -m)" == arm64 && "$(sw_vers -productVersion)" == 26.*'
+        for job, workflow in (("sign", self.MAC), ("verify", self.MAC), ("daemon-darwin", self.ARTIFACTS)):
+            steps = re.search(rf"^  {job}:\n((?:(?:    .*|\s*)\n)+)", workflow, re.M).group(1).split("    steps:\n", 1)[1]
+            first = steps.split("\n      - ", 2)[1] if steps.lstrip().startswith("#") else steps.split("\n      - ", 1)[0]
+            self.assertIn(guard, first, job)
+            self.assertNotIn("if:", first, job)
 
 
 
@@ -814,6 +816,20 @@ class OldUpdateReaderTests(unittest.TestCase):
                 self.assertTrue(found.is_relative_to(core), f"{path.relative_to(ROOT)} imports {name} from outside client/core")
                 todo.append(found)
         self.assertGreater(len(seen), 3)
+
+
+
+class MacWalkNamesTests(unittest.TestCase):
+    """The clean-Mac proof looks for the app under the names it has (it kept com.daoleno.mewla after the move, 12-13 to 12-25)."""
+
+    def test_the_proof_names_the_apps_own_id_and_job(self):
+        verify = read(".github/workflows/macos-release.yml").split("\n  verify:\n", 1)[1]
+        label = re.search(r'pub const LABEL: &str = "([^"]+)"', read("client/macos/src/agent.rs")).group(1)
+        app = re.search(r'name="Mewla"; id="([^"]+)"', read("client/macos/package.sh")).group(1)
+        self.assertNotIn("com.daoleno", verify)
+        self.assertEqual(set(re.findall(r'launchctl (?:print|kickstart -k) "gui/\$\(id -u\)/([^"]+)"', verify)), {label})
+        self.assertEqual(set(re.findall(r"find-generic-password -s (\S+)", verify)), {app})
+        self.assertIn(f'"Identifier: 8.{label}"', verify)
 
 
 if __name__ == "__main__":

@@ -868,7 +868,12 @@ into one row that says what they did ("Ran 1 command, edited 1 file") with
 its kind's icon, and opens onto the real rows; Brain and
 a Session fold alike (`core/timeline/foldToolRuns.ts`). Calls at work fold
 too (owner 12-24): the row names the newest one, with the spinner and how many
-run ("Compare loss… · 4 running"), and is the same row when they are done. On Mewla for Mac
+run ("Compare loss… · 4 running"), and is the same row when they are done. Turns that
+ended without words share that row (owner 12-25: Brain's background events each
+left a row a message's gap apart): such a turn is a reply that is only Brain's
+`<!--needs nothing-->`, which the app never draws (`core/timeline/quietTurns.ts`).
+The person's message, words, an ask, a card or a new day ends the row, and a
+turn at work stands apart until it ends without words. On Mewla for Mac
 Brain's turn keeps its tool rows at its end (owner 12-16: "Ran 2 commands"
 sat between almost every paragraph): `gatherTurnTools` moves a turn's
 calls and the thoughts between them after its words and cards, so
