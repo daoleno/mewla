@@ -93,4 +93,10 @@ describe("resolveTerminalRouteWorker", () => {
     expect(worker?.provider).toBe("claude");
     expect(presentWorker(worker).typeLabel).toBe("Claude Code");
   });
+
+  test("the tap's hint stands in until the list has the Session, and not again once it left it", () => {
+    const route = { routeSessionHint: { name: "deploy", cwd: "/home/me/mewla", command: "claude" }, sessionKey: "s1:w1", serverId: "s1", workerId: "w1" };
+    expect(resolveTerminalRouteWorker(route)?.name).toBe("deploy");
+    expect(resolveTerminalRouteWorker({ ...route, leftList: true })).toBeUndefined();
+  });
 });

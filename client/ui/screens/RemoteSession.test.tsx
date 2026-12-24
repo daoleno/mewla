@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { framesOf, paired, phoneHost } from "../testing/fixtures";
+import { framesOf, paired, phoneHost, pressUntil } from "../testing/fixtures";
 
 /**
  * The owner, 12-24: a Worker on another computer had no chat, only a picture of its terminal, "why not the same as
@@ -19,13 +19,23 @@ const transcript = [
   { id: "a1", seq: 2, kind: "assistant_message", timestamp: "2026-12-24T03:00:05.000Z", body: "They agree, row for row. ![plot](out/plot.png)" },
 ];
 
-async function session(worker: Record<string, unknown>, more: Record<string, unknown> = {}) {
+async function session(worker: Record<string, unknown>, more: Record<string, unknown> = {}, from: "link" | "allSessions" = "link") {
   const app = await open(APP, { platform: "android", storage: paired, host: phoneHost({ brain: {}, worker_sessions: [worker], conversations: { [String(worker.id)]: transcript },
     replies: { computers: { type: "computers", open_requests: 0, remote_terminal: true, computers: [{ daemon_id: "ab".repeat(32), name: "Mini", online: true }] } }, ...more }) });
   await app.waitFor("id:home-cat", { timeout: 15_000 });
-  await app.host.send("links.open", { url: `mewla://sessions/${String(worker.id)}` });
+  if (from === "allSessions") {
+    // A tap there opens it with what the row knew (its hint), as most are opened.
+    await app.host.send("links.open", { url: "mewla://sessions" });
+    await pressUntil(app, "id:tray-all-sessions", "id:session-row");
+    await pressUntil(app, "id:session-row", "id:session-chat");
+  } else await app.host.send("links.open", { url: `mewla://sessions/${String(worker.id)}` });
   return app;
 }
+
+/** Brain's Work it serves; a computer that took back its yes is named with it. */
+const work = { work_id: "w-ledger", revision: 1, title: "check-the-ledger", status: "running", progress_mode: "owned", attempt_session_id: remote().id, attempt_delegated: true, updated_at: new Date().toISOString() };
+const taken = { brain: { workers: [], open_work: [], current_work: [work] }, refused_by: { [remote().id]: "Mini" } };
+const refusedLine = "Mini no longer lets this computer use it. What ran there may run on.";
 
 describe("a Worker on another computer", () => {
   test("opens on its chat, and what is typed goes to it as to any Session", async () => {
@@ -95,14 +105,12 @@ describe("a Worker on another computer", () => {
   // The second review of #175: the open chat stayed as it was, a message to it waited with a clock, and its page said
   // only that it is not listed.
   test("says so when its computer took back the yes: in the open chat, to a message, and on its page", async () => {
-    const said = "Mini no longer lets this computer use it. What ran there may run on.";
-    const work = { work_id: "w-ledger", revision: 1, title: "check-the-ledger", status: "running", progress_mode: "owned", attempt_session_id: remote().id, attempt_delegated: true, updated_at: new Date().toISOString() };
-    const app = await session(remote(), { brain: { workers: [], open_work: [], current_work: [work] }, refused_by: { [remote().id]: "Mini" }, replies: { send_input: { type: "input_failed", code: "computer_refused", message: "Mini no longer lets this computer use it; what ran there may run on" } } });
+    const app = await session(remote(), { ...taken, replies: { send_input: { type: "input_failed", code: "computer_refused", message: "Mini no longer lets this computer use it; what ran there may run on" } } });
     await app.waitUntil(() => app.texts().some((t) => t.includes("They agree, row for row.")), { timeout: 10_000 });
-    expect(app.texts()).not.toContain(said);
+    expect(app.texts()).not.toContain(refusedLine);
     await app.type("id:composer", "half typed");
     await app.host.send("app.daemonPush", { type: "worker_session_list", worker_sessions: [] });
-    await app.waitUntil(() => app.texts().includes(said), { timeout: 5_000 });
+    await app.waitUntil(() => app.texts().includes(refusedLine), { timeout: 5_000 });
     expect(app.texts().some((t) => t.includes("They agree, row for row."))).toBe(true);
     // At once, not after the resends of a computer that could not take it.
     await app.press("id:send");
@@ -111,8 +119,25 @@ describe("a Worker on another computer", () => {
     await app.host.send("links.open", { url: "mewla://brain" });
     await app.waitFor("id:composer", { timeout: 10_000 });
     await app.host.send("links.open", { url: `mewla://sessions/${remote().id}` });
-    await app.waitUntil(() => app.texts().includes("Open its Work") && app.texts().includes(said), { timeout: 10_000 });
+    await app.waitUntil(() => app.texts().includes("Open its Work") && app.texts().includes(refusedLine), { timeout: 10_000 });
   }, 30_000);
+
+  // The reviewer of #175: opened by a tap in All Sessions, both became an empty terminal and the typed text was gone.
+  for (const [how, refused] of [["its computer took back the yes", true], ["it was closed", false]] as const) {
+    test(`opened from All Sessions, its chat and what is typed stay when ${how}`, async () => {
+      const app = await session(remote(), refused ? taken : {}, "allSessions");
+      await app.waitUntil(() => app.texts().some((t) => t.includes("They agree, row for row.")), { timeout: 10_000 });
+      await app.type("id:composer", "half typed");
+      await app.host.send("app.daemonPush", { type: "worker_session_list", worker_sessions: [] });
+      if (refused) await app.waitUntil(() => app.texts().includes(refusedLine), { timeout: 5_000 });
+      else await app.wait(3_000);
+      expect(app.shows("id:session-chat")).toBe(true);
+      expect(app.shows("id:terminal-group")).toBe(false);
+      expect(app.texts().some((t) => t.includes("They agree, row for row."))).toBe(true);
+      expect(app.value("id:composer")).toBe("half typed");
+      expect(framesOf(app.host.posts(), "terminal_open").some((f) => f.target_id === remote().id)).toBe(false);
+    }, 30_000);
+  }
 
   test("is still read here once its agent ended", async () => {
     const app = await session(remote({ status: "done" }));

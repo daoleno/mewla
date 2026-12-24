@@ -1,5 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
-import { framesOf, paired, phoneHost } from "../testing/fixtures";
+import { framesOf, paired, phoneHost, pressUntil } from "../testing/fixtures";
 
 /**
  * Adam (12-04): he typed a long background into a delegated Worker's Session; its Work closed, the Session was
@@ -17,10 +17,15 @@ const transcript = [
 ];
 const background = "Background: staging needs the new build too, and keep the old preview up until Friday.";
 
-async function workerSession() {
+async function workerSession(from: "link" | "allSessions" = "link") {
   const app = await open(APP, { platform: "android", storage: paired, host: phoneHost({ brain, worker_sessions: [worker], conversations: { w1: transcript } }) });
   await app.waitFor("id:composer", { timeout: 10_000 });
-  await app.host.send("links.open", { url: "mewla://sessions/w1" });
+  if (from === "allSessions") {
+    // A tap there opens it with what the row knew (its hint), as most are opened.
+    await app.host.send("links.open", { url: "mewla://sessions" });
+    await pressUntil(app, "id:tray-all-sessions", "id:session-row");
+    await pressUntil(app, "id:session-row", "id:session-chat");
+  } else await app.host.send("links.open", { url: "mewla://sessions/w1" });
   await app.waitFor("text:Deployed the preview build.", { timeout: 10_000 });
   return app;
 }
@@ -38,8 +43,8 @@ describe("a person typing in a Worker's Session is never closed on (Adam 12-04)"
     expect(framesOf(app.host.posts(), "send_input").some((f) => f.worker_id === "w1" && f.text === background)).toBe(true);
   }, 25_000);
 
-  test("its Session ends under the text: its name, its chat and the text stay", async () => {
-    const app = await workerSession();
+  for (const from of ["link", "allSessions"] as const) test(`its Session (opened by ${from === "link" ? "its link" : "a tap in All Sessions"}) ends under the text: its name, its chat and the text stay`, async () => {
+    const app = await workerSession(from);
     await app.type("id:composer", background);
     await app.waitUntil(() => app.value("id:composer") === background);
     await app.host.send("app.daemonPush", { type: "worker_session_archived", worker_session: { id: "w1" } });
@@ -48,5 +53,6 @@ describe("a person typing in a Worker's Session is never closed on (Adam 12-04)"
     expect(app.texts()).toContain("deploy");
     expect(app.texts()).toContain("Deployed the preview build.");
     expect(app.value("id:composer")).toBe(background);
+    expect(app.shows("id:terminal-group")).toBe(false);
   }, 25_000);
 });

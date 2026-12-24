@@ -102,8 +102,13 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   // A Worker that ended and left the list, opened from its Work: what the Work said of it (endedSessions.ts).
   const hint: TerminalRouteSessionHint = { ...endedSessionHint(props.workerId), ...(props.hint ?? {}) };
 
+  const stored = computed(() => workers().find((w) => w.id === props.workerId));
+  const wasListed = signal(Boolean(untracked(stored)));
+  effect(() => { if (stored()) wasListed.set(true); });
   const worker = computed(() => resolveTerminalRouteWorker({
-    storedWorker: workers().find((w) => w.id === props.workerId),
+    storedWorker: stored(),
+    // The hint of the tap that opened it knows neither its agent nor its computer: once listed, never back to that.
+    leftList: !stored() && wasListed(),
     routeSessionHint: hint,
     sessionKey,
     serverId: server.id,
@@ -119,7 +124,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     const w = worker();
     if (w) seen.set(w);
   });
-  const listed = computed(() => workers().some((w) => w.id === props.workerId));
+  const listed = computed(() => Boolean(stored()));
   // Ended: it was here (or its Work named it) and the computer's list no longer has it.
   const ended = computed(() => !props.brain && connection() === "connected" && workersHydrated() && !listed() && (Boolean(hint.ended) || Boolean(seen()) && !worker()));
   // Opened from its Work after it ended: its conversation is read, nothing is sent to it.
