@@ -33,13 +33,20 @@ type Payload struct {
 	HookEvent string `json:"hook_event_name"`
 	PromptID  string `json:"prompt_id"`
 	// AgentID names the sub-agent a hook fired for; the Worker's own agent has none.
-	AgentID      string          `json:"agent_id"`
-	Prompt       string          `json:"prompt"`
-	Source       string          `json:"source"`
-	ToolName     string          `json:"tool_name"`
-	ToolInput    json.RawMessage `json:"tool_input"`
-	Error        string          `json:"error"`
-	ErrorDetails string          `json:"error_details"`
+	AgentID   string          `json:"agent_id"`
+	Prompt    string          `json:"prompt"`
+	Source    string          `json:"source"`
+	ToolName  string          `json:"tool_name"`
+	ToolInput json.RawMessage `json:"tool_input"`
+	// PermissionMode is the mode the Session is in when the hook fires
+	// ("bypassPermissions", "default", "plan"…); not every event has it.
+	PermissionMode string `json:"permission_mode"`
+	// Suggestions is a PermissionRequest's permission_suggestions. Claude
+	// sends it, empty or not, with a prompt of its own checks, and leaves it
+	// out of one an ask rule or a hook's "ask" raised (seen on 2.1.358).
+	Suggestions  []json.RawMessage `json:"permission_suggestions"`
+	Error        string            `json:"error"`
+	ErrorDetails string            `json:"error_details"`
 }
 
 // Parse decodes a hook payload.
@@ -151,6 +158,17 @@ func Approval(id string, p Payload) agentevents.Approval {
 			{ID: "deny", Label: "Deny", Scope: "deny"},
 		},
 	}
+}
+
+// BashCommand is the command of a Bash tool call's input, "" when it has none.
+func BashCommand(input json.RawMessage) string {
+	var in struct {
+		Command string `json:"command"`
+	}
+	if json.Unmarshal(input, &in) != nil || strings.TrimSpace(in.Command) == "" {
+		return ""
+	}
+	return in.Command
 }
 
 // describedAs is the line Claude gives a tool call to say what it is for

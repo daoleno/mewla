@@ -46,11 +46,20 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   themes, ×, "2 of 3", previous and next, arrow keys and swipe, double tap
   and pinch to zoom, through every picture of the thread in order
   (`core/timeline/threadPictures.ts`).
-- **Composer**: a pasted picture or file becomes a chip (`onFiles`); Esc
+- **Composer's files** (`AttachmentTray`, owner 12-24: show, don't write):
+  one row that scrolls sideways inside the composer's card, over the text. A
+  picture or video is only its 64 pt thumbnail (radius 16; a video has a play
+  mark); any other file is a tile of the same height, its kind's glyph and its
+  name on one line. No state word, no size. Uploading: the picture dimmed
+  under a ring that fills (it turns where no fraction is known); ready:
+  nothing; failed: a retry mark, a tap tries again and says why under the
+  row. A 20 pt × sits in the corner, 44 pt to the finger. A screen reader
+  hears the name and the state. The terminal's Attach uses the same tiles.
+- **Composer**: a pasted picture or file is attached (`onFiles`); Esc
   leaves an open message edit on every hardware keyboard; text written into
   a draft from elsewhere (Ask Brain about this) joins what is typed, below
   it (`writeIntoDraft`). What another app shares to Mewla (Android) comes
-  into Brain's composer the same way: files as chips that upload at once,
+  into Brain's composer the same way: files that upload at once,
   text below the draft, nothing sent by itself (`ui/more/files/shareIn.ts`).
 
 ## Navigation

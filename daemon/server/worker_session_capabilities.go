@@ -31,8 +31,8 @@ type workerSessionWire struct {
 	Provider string `json:"provider,omitempty"`
 	// Approvals are the decisions the agent is waiting on right now.
 	Approvals []ApprovalWire `json:"approvals,omitempty"`
-	// Asking is one plain sentence of what a delegated Session's permission
-	// prompt is for; the command itself stays on the prompt or approval.
+	// Asking is one plain sentence of what the Session's permission prompt or
+	// approval is for; the command itself stays on the prompt or approval.
 	Asking string `json:"asking,omitempty"`
 	// Activity is what the agent is doing right now, in its own words (the
 	// tool call it started last: "Bash curl -sI https://example.org"), while

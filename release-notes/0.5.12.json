@@ -3,6 +3,7 @@
   "date": "2026-12-24",
   "highlights": [],
   "fixes": [
+    "Attached pictures and files are small tiles in the composer: a ring while they upload, no words.",
     "Codex's Persistent mode: ask Brain for it; the Worker can sleep for hours, and a message wakes it."
   ]
 }

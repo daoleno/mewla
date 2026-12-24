@@ -84,3 +84,22 @@ func promptWithTranscriptChoice(prompt classifier.Prompt, conversation work.Code
 	prompt.CallID = event.CallID
 	return prompt
 }
+
+// recordedPermissionMode is the permission mode a Claude Session's transcript
+// last names, "" when there is none to read.
+func recordedPermissionMode(execs *work.ExecutorConfig) func(classifier.Worker) string {
+	var mu sync.Mutex
+	reader := work.NewProviderConversationReader()
+	return func(worker classifier.Worker) string {
+		if providerOf(execs, worker.ExecutorID, worker.Command) != work.WorkerProviderClaude {
+			return ""
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		conversation, err := reader.Load(worker, work.WorkerProviderClaude, time.Now())
+		if err != nil {
+			return ""
+		}
+		return work.ClaudePermissionMode(conversation.Path)
+	}
+}

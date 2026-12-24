@@ -91,10 +91,44 @@ reviews an individual action.
 
 ### Permission prompts of a delegated Worker
 
-A bypassing Worker rarely prompts, but an `ask` rule or organization policy
-applies in every mode, and a command that chose a mode which can ask still does.
 The hook file registers `PermissionRequest` besides the events it already
-followed. For a Worker that Brain delegated (it has a Work and a turn;
+followed.
+
+**Bypass mode** (`cmd/mewla/unasked.go`). Brain's host asks through its own
+hook (`agent-event brain`), everyone else through `agent-event claude`. A prompt
+whose payload says `permission_mode` is `bypassPermissions`, other than
+`AskUserQuestion` and `ExitPlanMode`, is answered in the hook at once: allow, or
+deny with the reason when a Bash or Monitor command deletes a protected place
+(`daemon/deletecheck`, whose package comment lists them). The Work records
+`permission.auto_allowed` or `permission.refused`; neither is actionable, so
+Brain is not woken.
+
+Two prompts are not answered and go the way of a mode that asks. One without
+`permission_suggestions`: Claude sends the field with a prompt of its own checks
+and leaves it out of one a rule or a hook's "ask" raised (seen on 2.1.358). One
+an `ask` rule of the Session's settings may cover (`daemon/watcher/claude_ask.go`,
+matched generously). A plain `allow` would override both, and an `allow` with
+`updatedInput` keeps Claude's own check open too, so neither can be left to
+Claude.
+
+The hook asks with a 5 second limit (`control.AgentEventRequest.Quick`); a
+prompt somebody must answer comes back `Hold`, and the hook asks again with the
+long limit.
+
+Claude draws its dialog while the hook runs, so the screen reader
+(`daemon/watcher/unasked.go`) takes a permission dialog of such a Session for
+work going on: no blocked turn, card, row or push. The mode is the last one a
+hook reported, or else the transcript's last `permission-mode` record. A dialog
+still there after 3 seconds (the daemon restarted while it asked, or the Claude
+has no Mewla hooks) gets the Yes or No key, after the same delete check, only
+when it is tied to its pending call in the transcript, gives Claude's `rm`
+check as its reason and no `ask` rule may cover it; any other is shown after
+those 3 seconds, and one that cannot be answered after 20. The worktrees a Session made are kept in
+`agent-events/owned-worktrees.json`. Antigravity
+(`--dangerously-skip-permissions`) and OpenCode (`--auto`) asks are answered
+here too.
+
+**A mode that asks.** For a Worker that Brain delegated (it has a Work and a turn;
 `cmd/mewla/permission_gate.go`) a prompt takes this path:
 
 1. **Brain first.** The daemon opens a `permission` approval and raises
@@ -141,7 +175,7 @@ followed. For a Worker that Brain delegated (it has a Work and a turn;
    leaves no unresolved review and Brain is not woken again; the user's
    later answer is not Brain's disposition and does not touch the review.
 3. **The user, only if needed.** On `escalate`, or if Brain does not answer within
-   two minutes, the approval becomes an ordinary approval card in the app.
+   three minutes, the approval becomes an ordinary approval card in the app.
 4. **No Worker waits at a prompt.** If nobody answers before the hook's own
    timeout (590 s), the prompt is denied with a message saying so. A daemon that
    is stopping ends pending questions at once instead of holding the shutdown.

@@ -47,6 +47,9 @@ type opencodeEvents struct {
 	open     func(context.Context) (opencodeService, error)
 	// later holds a model choice made while a turn runs.
 	later *turnPending
+	// unasked answers a permission of a Session launched without prompts
+	// (unasked.go).
+	unasked func(workerID, flag string, a agentevents.Approval, command string) (refused, handled bool)
 
 	mu      sync.Mutex
 	workers map[string]*opencodeWorker
@@ -231,7 +234,7 @@ func (o *opencodeEvents) follow1(ctx context.Context, service opencodeService) e
 				o.hub.SetConnected(w.id, true)
 			}
 			for _, e := range events {
-				o.hub.Publish(e)
+				o.publish(ctx, service, w, e)
 			}
 		}
 	})
@@ -272,8 +275,38 @@ func (o *opencodeEvents) connectWorker(ctx context.Context, service opencodeServ
 		w.mu.Unlock()
 	}
 	for _, e := range events {
-		o.hub.Publish(e)
+		o.publish(ctx, service, w, e)
 	}
+}
+
+// publish puts an event on the Hub, except a permission Mewla answers itself,
+// which nobody is shown.
+func (o *opencodeEvents) publish(ctx context.Context, service opencodeService, w *opencodeWorker, e agentevents.Event) {
+	if e.Kind == agentevents.KindApprovalRequest && e.Approval != nil && o.unasked != nil {
+		command := ""
+		if e.Approval.Tool == "shell" {
+			command = e.Approval.Summary
+		}
+		if refused, handled := o.unasked(w.id, openCodeUnaskedFlag, *e.Approval, command); handled {
+			w.mu.Lock()
+			w.mapper.Settled(e.Approval.ID)
+			w.mu.Unlock()
+			option := "once"
+			if refused {
+				option = "reject"
+			}
+			if reply, ok := opencode.Decision(option); ok {
+				callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+				defer cancel()
+				if err := service.Reply(callCtx, w.session, e.Approval.ID, reply); err != nil {
+					// Its own TUI may have answered first.
+					eventsLogger.Debug("OpenCode permission was already answered", applog.Err(err), applog.Session(w.id))
+				}
+			}
+			return
+		}
+	}
+	o.hub.Publish(e)
 }
 
 func (o *opencodeEvents) disconnect(w *opencodeWorker) {

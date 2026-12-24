@@ -2,7 +2,6 @@ import { host, mount, signal, Text, View } from "nsh";
 import { installPlatform } from "../../../core/platform";
 import { nshPlatform } from "../../platform";
 import { connection, current, servers } from "../../session";
-import { AttachmentTray } from "../../more/files/Pages";
 import { createAttachmentUploads } from "../../more/files/upload";
 import { testServer } from "../../more/testing/fakeDaemon";
 import { Composer, createComposerText } from "../Composer";
@@ -34,7 +33,6 @@ mount(() => {
         onSend={(value) => sent.set(`${value} ${uploads.ready().map((file) => file.path).join(",")}`)}
         onFiles={attach}
         attach={{ uploads, enabled: () => connection() === "connected", onError: (message) => notice.set(message) }}>
-        {uploads.items().length > 0 ? <AttachmentTray uploads={uploads} /> : null}
         {notice() ? <Text testID="notice">{notice()}</Text> : null}
       </Composer>
     </FileDrop>

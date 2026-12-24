@@ -168,24 +168,52 @@ passes, without editing your `~/.claude`. A command that names its own
 true` in that file yourself. Claude refuses bypass mode for root outside a
 container; do not run the daemon as root.
 
-Even in bypass mode, Claude Code asks before an `rm` whose target comes from a
-command substitution or a variable that may be empty. For a delegated Worker,
-Mewla answers yes without asking Brain only when every statement is a plain
-`rm`, `rmdir`, `unlink` or `git worktree remove` (joined by `&&`, `||`, `;` or
-newlines) and every target, after expanding `$TMPDIR` and `$(cat file)` and
-following symlinks, lies inside that Worker's own scratch (not the scratch
-folder itself) or a git worktree it started in or created. The Work records
-`permission.auto_allowed` with the paths. Anything else (a relative or `..`
-path, an unset variable, a glob or symlink that reaches outside, another
-Worker's folders, the main checkout, any other command) goes to Brain. After a
-daemon restart, a delete in a worktree goes to Brain again.
+Even in bypass mode, Claude Code still shows a few permission prompts, mostly
+about an `rm` whose target it cannot read. Mewla answers them itself, at once,
+with yes, for every Session in that mode: Workers, Brain's own, and one you
+started. Nobody is asked and nothing is shown. A Worker's Work keeps one line
+with the command (`permission.auto_allowed`); a Session with no Work gets the
+line in the daemon log.
+
+The one no is a delete of a whole place nobody means to delete: `/`, a home
+folder or any folder directly in it, `~/.mewla` or its state, the root or `.git`
+of a git checkout that is not the Session's own worktree, a folder that holds git
+repositories one or two levels down, or another Worker's scratch. Such a prompt
+is refused with the reason, so the agent goes on another way
+(`permission.refused`). Mewla reads Bash and Monitor commands through `~`,
+variables set in them, `cd`, `..`, globs and symlinks. What it cannot read (an
+unknown variable, a command substitution, a script) is allowed: the same agent
+could run that delete from a script without any prompt.
+
+Not covered: `git clean`, `mv`, `rsync --delete` and commands it cannot read.
+The check runs only on prompts Claude shows, and Claude shows none for a plain
+`rm -rf ~/projects`, so bypass mode is not a sandbox. On Windows the delete
+check does not run.
+
+An `ask` rule in Claude's settings, yours or your organisation's, still asks:
+Mewla answers only the prompts of Claude's own checks, and leaves any a rule in
+the managed, `--settings`, project or user settings may have raised (a macOS
+profile or a settings file it cannot parse counts as a rule). A `PreToolUse`
+hook of yours that says "ask" still asks too, except for a command that also
+trips Claude's `rm` check, which Mewla answers. `deny` rules still hold. A
+question, a plan and a sign-in still reach you, and so does every prompt of a
+Session in a mode that asks (Shift+Tab out of bypass, for instance).
+
+The other agents, launched without prompts: **Codex**
+(`--dangerously-bypass-approvals-and-sandbox`) never asks; by its source it
+refuses a forced `rm` itself instead. **Antigravity**
+(`--dangerously-skip-permissions`) and **OpenCode** (`--auto`) are answered where
+they still ask, with the same refused places except another Worker's scratch.
+Antigravity's request is checked as it titles it, and OpenCode's own screen may
+approve before Mewla's check. **Grok** in always-approve asks only for your own
+rules, on its screen, and **Pi** has no permission prompts.
 
 What still holds: Mewla's own boundaries (pairing, device signatures, file and
 upload limits); Brain never treats a message relayed from another computer as
-your consent; and prompts the agent raises on its own, such as an `ask` rule in
-your Claude settings or an organization policy. A delegated Worker's prompt
-goes to Brain first, then to your phone, and is refused with a reason if nobody
-answers. Nothing else checks an action before it runs.
+your consent; `ask` and `deny` rules in your Claude settings; and the refused deletes
+above. A prompt of a Worker in a mode that asks goes to Brain first, then to
+your phone, and is refused with a reason if nobody answers. Nothing else checks
+an action before it runs.
 
 So:
 

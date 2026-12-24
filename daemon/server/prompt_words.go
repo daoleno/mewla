@@ -63,7 +63,7 @@ func (s *Server) permissionAsk(worker *classifier.Worker, noted PromptAsk) (Prom
 		}
 	case prompt == nil && len(approvals) > 0 && !isQuestionApprovalWire(approvals[0]):
 		if ask.Tool == "" {
-			ask.Tool, ask.Target = approvals[0].Tool, approvals[0].Summary
+			ask.Tool, ask.Target, ask.Does = approvals[0].Tool, approvals[0].Summary, approvals[0].Does
 		}
 	default:
 		return PromptAsk{}, false
@@ -196,10 +196,10 @@ func (s *Server) promptWords(worker *classifier.Worker) (heading, sentence strin
 	return "needs your answer", "Stopped before going on, at a question on " + computer + "." + why
 }
 
-// askingLine is the sentence an app's card shows for a delegated Session's
-// permission prompt, "" for any other.
+// askingLine is the sentence an app's card shows for a Session's permission
+// prompt or approval, "" for a Session that waits at neither.
 func (s *Server) askingLine(worker *classifier.Worker) string {
-	if worker == nil || !worker.Delegated || worker.State != classifier.StateBlocked {
+	if worker == nil || (worker.State != classifier.StateBlocked && len(s.pendingApprovals(worker.ID)) == 0) {
 		return ""
 	}
 	hold := s.promptHoldOf(worker.ID)

@@ -394,6 +394,7 @@ func providerActivitySignalFor(observation ProviderActivityObservation) provider
 type Watcher struct {
 	idle              idleTracker
 	promptEnrich      promptEnrichment
+	unasked           unaskedDialogs
 	showings          promptShowings
 	quickTunnels      *serviceTunnels
 	tunnelResolveHost func(context.Context, string) ([]net.IPAddr, error)
@@ -2447,6 +2448,7 @@ func (w *Watcher) collectPollEvidence(prepared []preparedPollWorker, processes m
 			activity = probe.Infer(classifier.ActivityInput{Worker: item.workerSnap, PaneContent: item.content})
 			activity = w.withDialogCapture(item.id, item.workerSnap, activity)
 			activity = w.enrichPrompt(item.id, withChoicePrompt(activity, item.content))
+			activity = w.standDownUnasked(item.id, activity, item.now)
 		}
 		turn, hasTurn, turnErr := w.ledgerTurnFor(item.id, item.now)
 		pendingList, pendingErr := w.pendingInputAdmissions(item.id)
