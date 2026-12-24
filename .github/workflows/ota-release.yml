@@ -13,7 +13,11 @@ name: OTA release
 # validate: the tag is a published stable release on main. ios-gate holds the App Store Connect key, no OTA key and no
 # write token: it says whether iPhones may take it. ota-package holds the OTA keys and no write token: it builds, signs
 # and verifies the package and each feed's manifest. ota-publish holds the write token and no key: it uploads them to
-# each feed and reads them back as the apps do.
+# each feed and reads them back as the apps do. dry_run builds both feeds, whatever Apple says, and writes to neither.
+#
+# Job outputs carry plain words only (tag, version, true, `android ios`). GitHub drops an output that holds part of a
+# secret, each line of a multi-line one on its own: the release certificate is JSON, so a `{` in an output is enough.
+# What the publish job needs besides, it reads from the signed manifest in the artifact.
 #
 # Secrets (repository secrets only; their public halves are client/ota/keys.json):
 #   MEWLA_OTA_RELEASE_KEY   the release key that signs packages (`nsh keygen`)
@@ -34,6 +38,11 @@ on:
         default: all
         type: choice
         options: [all, ios]
+      dry_run:
+        description: "Build and sign for both phones, whatever Apple says, and write to no feed"
+        required: false
+        default: false
+        type: boolean
 
 # One at a time, and none dropped: a run waiting behind another is not replaced by a newer one.
 concurrency:
@@ -116,19 +125,38 @@ jobs:
         if: always()
         run: rm -f "${{ runner.temp }}/mewla-asc-individual-key.p8"
 
+  # A dropped answer reads like "no": say so instead. On its own, so that Android is not held back.
+  ios-gate-answer:
+    name: The iPhone answer arrived
+    needs: ios-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: The gate's answer arrived
+        env:
+          PUBLISH: ${{ needs.ios-gate.outputs.publish }}
+        run: |
+          [[ "$PUBLISH" == true || "$PUBLISH" == false ]] || { echo "::error::The iPhone gate's answer did not arrive from that job, so nothing was sent to iPhones."; exit 1; }
+
   ota-package:
     name: OTA package (signed)
     needs: [validate, ios-gate]
     # A gate that failed or said no stops the iPhone feed only: Android's package is built all the same.
-    if: ${{ !cancelled() && needs.validate.result == 'success' && (inputs.platforms != 'ios' || needs.ios-gate.outputs.publish == 'true') }}
+    if: ${{ !cancelled() && needs.validate.result == 'success' && (inputs.platforms != 'ios' || needs.ios-gate.outputs.publish == 'true' || inputs.dry_run) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
     outputs:
-      feeds: ${{ steps.build.outputs.feeds }}
-      package: ${{ steps.build.outputs.package }}
+      platforms: ${{ steps.build.outputs.platforms }}
     steps:
+      - name: The release was named
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          [[ -n "$TAG" && -n "$VERSION" ]] || { echo "::error::The release's tag or version did not arrive from the validate job, so nothing was built."; exit 1; }
       - name: Checkout exact tag
         uses: actions/checkout@v4
         with:
@@ -145,7 +173,7 @@ jobs:
           UPDATE_KEY: ${{ secrets.MEWLA_OTA_UPDATE_KEY }}
           VERSION: ${{ needs.validate.outputs.version }}
           ANDROID: ${{ inputs.platforms != 'ios' }}
-          IOS: ${{ needs.ios-gate.outputs.publish }}
+          IOS: ${{ needs.ios-gate.outputs.publish == 'true' || inputs.dry_run }}
         run: |
           set -euo pipefail
           PLATFORMS=()
@@ -176,7 +204,6 @@ jobs:
           # As the apps will: the roots they pin (client/ota/keys.json).
           python3 -I -c 'import json; [print(r) for r in json.load(open("client/ota/keys.json"))["roots"]]' |
             while read -r root; do printf '%s\n' "$root" > "$RUNNER_TEMP/root.pub"; "$HOME/.nsh/bin/nsh" verify "dist/ota/$PACKAGE" --root "$RUNNER_TEMP/root.pub"; done
-          feeds=()
           for platform in "${PLATFORMS[@]}"; do
             FEED="$(python3 scripts/lib/ota.py feed "$platform")"
             mkdir -p "dist/feeds/$platform"
@@ -187,11 +214,8 @@ jobs:
             cat "dist/feeds/$platform/latest.json"
             test "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["package"]["build"])' "dist/feeds/$platform/latest.json")" = "$BUILD"
             (cd "dist/feeds/$platform" && sha256sum "$PACKAGE" latest.json latest.json.sig)
-            name=Android; if [[ "$platform" == ios ]]; then name=iPhone; fi
-            feeds+=("{\"platform\":\"$platform\",\"name\":\"$name\",\"feed\":\"$FEED\"}")
           done
-          echo "feeds=[$(IFS=,; echo "${feeds[*]}")]" >> "$GITHUB_OUTPUT"
-          echo "package=$PACKAGE" >> "$GITHUB_OUTPUT"
+          echo "platforms=${PLATFORMS[*]}" >> "$GITHUB_OUTPUT"
       - name: Upload the signed package and manifests
         uses: actions/upload-artifact@v4
         with:
@@ -213,7 +237,7 @@ jobs:
   # first, then the manifest and its signature, so no app finds a manifest whose package is not there yet; then read
   # back from GitHub as the apps read it.
   ota-publish:
-    name: Publish the ${{ matrix.feed.name }} OTA feed
+    name: Publish the ${{ matrix.platform == 'ios' && 'iPhone' || matrix.platform == 'android' && 'Android' || 'missing' }} OTA feed
     needs: [validate, ota-package]
     # A failed gate above must not skip this: Android's package is built.
     if: ${{ !cancelled() && needs.ota-package.result == 'success' }}
@@ -221,12 +245,18 @@ jobs:
       # One feed's failure leaves the other's update alone.
       fail-fast: false
       matrix:
-        feed: ${{ fromJSON(needs.ota-package.outputs.feeds) }}
+        # The lists are written here; the output only picks one. No list arriving is a job that says so and fails.
+        platform: ${{ fromJSON(needs.ota-package.outputs.platforms == 'android ios' && '["android","ios"]' || needs.ota-package.outputs.platforms == 'android' && '["android"]' || needs.ota-package.outputs.platforms == 'ios' && '["ios"]' || '["none"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - name: The package job named its feeds
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          [[ "$PLATFORM" != none ]] || { echo "::error::The package was built but its list of feeds did not arrive from that job, so nothing was published."; exit 1; }
       - name: Download the signed package and manifests
         uses: actions/download-artifact@v4
         with:
@@ -236,22 +266,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PLATFORM: ${{ matrix.feed.platform }}
-          NAME: ${{ matrix.feed.name }}
-          FEED: ${{ matrix.feed.feed }}
-          PACKAGE: ${{ needs.ota-package.outputs.package }}
+          PLATFORM: ${{ matrix.platform }}
           SHA: ${{ needs.validate.outputs.sha }}
           TAG: ${{ needs.validate.outputs.tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
+          [[ -n "$TAG" && "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::The release's tag or commit did not arrive from the validate job, so nothing was published."; exit 1; }
+          name=Android; if [[ "$PLATFORM" == ios ]]; then name=iPhone; fi
+          cd "ota/$PLATFORM"
+          test -s latest.json && test -s latest.json.sig
+          # What goes where, from the signed manifest itself.
+          url="$(python3 -I -c 'import json; print(json.load(open("latest.json"))["package"]["url"])')"
+          PACKAGE="${url##*/}"; FEED="${url%/*}"; FEED="${FEED##*/}"
+          [[ "$url" == "https://github.com/$GH_REPO/releases/download/$FEED/$PACKAGE" ]]
           [[ "$FEED" =~ ^ota-$PLATFORM-[0-9a-f]{12}$ ]]
           [[ "$PACKAGE" =~ ^[A-Za-z0-9.]+-[0-9]+\.nshpkg$ ]]
-          cd "ota/$PLATFORM"
-          test -s "$PACKAGE" && test -s latest.json && test -s latest.json.sig
+          test -s "$PACKAGE"
+          if [[ "$DRY_RUN" == true ]]; then
+            echo "Dry run: $TAG's $PACKAGE and its manifest would go to $FEED for $name. Nothing was written." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           gh release view "$FEED" >/dev/null 2>&1 || gh release create "$FEED" \
             --target "$SHA" --prerelease --latest=false \
-            --title "OTA feed: $NAME, native ${FEED##*-}" \
-            --notes "The signed OTA packages of Mewla's client/ui for the $NAME apps built from native code ${FEED##*-} (docs/ci-release.md#ota-updates). Rewritten by each release; not a product release."
+            --title "OTA feed: $name, native ${FEED##*-}" \
+            --notes "The signed OTA packages of Mewla's client/ui for the $name apps built from native code ${FEED##*-} (docs/ci-release.md#ota-updates). Rewritten by each release; not a product release."
           # The iPhone feed only moves forward: approvals and fix-only releases can arrive out of order. The package is
           # uploaded before the manifest, so the newest package file is the newest build the feed was ever given.
           if [[ "$PLATFORM" == ios ]]; then

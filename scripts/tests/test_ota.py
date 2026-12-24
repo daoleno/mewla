@@ -129,7 +129,7 @@ class RepositoryTests(unittest.TestCase):
         self.assertIn("PLATFORMS+=(android)", OTA)
         self.assertIn("PLATFORMS+=(ios)", OTA)
         self.assertIn('for platform in "${PLATFORMS[@]}"; do', OTA)
-        self.assertIn("feed: ${{ fromJSON(needs.ota-package.outputs.feeds) }}", OTA)
+        self.assertIn("platform: ${{ fromJSON(needs.ota-package.outputs.platforms == 'android ios'", OTA)
         self.assertIn("fail-fast: false", OTA)
         # The APK out of the release; the IPA where it is built (verify-ios-artifact.sh, run by ios-release.yml).
         self.assertIn('assets/nsh/assets/nsh-updater.json', OTA)
