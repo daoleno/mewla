@@ -147,7 +147,7 @@ function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: 
             <RowTile tile={() => row().tile} mark={() => row().mark} />
           </Button>}
         </If>
-        <RowText row={row} />
+        <RowText row={row} whole={row().target.open === "work"} />
         <RowEnd row={row} />
       </>}>
         <Text testID="tray-today-time" class="text-mac-small text-muted-foreground line-clamp-1" style={{ width: /[AP]M/i.test(row().time ?? row().end) ? 58 : 40, fontVariant: ["tabular-nums"] }}>{row().time ?? row().end}</Text>

@@ -15,5 +15,8 @@
       }
     }
   ],
-  "fixes": []
+  "fixes": [
+    "A task's line on the Work page changes only when something moved, and is shown whole.",
+    "Brain is told when a task waits on you and nobody asked you."
+  ]
 }

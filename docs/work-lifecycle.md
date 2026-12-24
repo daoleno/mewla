@@ -868,7 +868,7 @@ named wait and the judge's keep have no producer, so each has an end
 Works with none of these: a wait or keep past its end (`wait_ended`,
 `keep_ended`), an unfinished result Brain has read (`not_finished`, after
 the 3-minute quiet), and a complete result the closure judge has not closed or
-kept for a day (`unsettled`: the judge keeps failing, or the Host has none). A Trigger whose firings do not reach Brain is listed too, with its `trigger_id` and once a day until resolved: its Work is closed (`trigger_closed`, whatever the status) or has refused its oldest firing for an hour (`trigger_held`: another event of it is with Brain, or a Worker owns it; `brain/trigger_watch.go`). A Work closed done whose last result names something left
+kept for a day (`unsettled`: the judge keeps failing, or the Host has none). A Trigger whose firings do not reach Brain is listed too, with its `trigger_id` and once a day until resolved: its Work is closed (`trigger_closed`, whatever the status) or has refused its oldest firing for an hour (`trigger_held`: another event of it is with Brain, or a Worker owns it; `brain/trigger_watch.go`). A firing Brain read and left with no conclusion for 24 hours is listed the same way (`trigger_unsettled`): it is what the Work page has under Stuck. An open Work that waits on something only the person can do while nothing asks them is listed once per wait, whatever owns it (`unasked`): the progress judge reads it (`waiting_on_person`), and Brain asks, or records why not: `mewla brain work event -id X -kind ask.kept -summary "<why>"`, which the judge reads from then on. It is not listed while Brain is still on the Work's result or has moved the Work since the judge read it. A Work closed done whose last result names something left
 undone is listed too (`leftovers`): the progress judge, which reads a closed
 Work once more for how it ended, returns them in `leftovers` (a setting not
 changed, a check still to run live, a step the person must take, a change not
@@ -896,7 +896,8 @@ carries it as `no_owner`. A Work is listed when it loses its owner and, while
 Brain leaves it with none, again once a day on the next list until it has an
 owner or is closed (the mark is `unowned.listed`/`listed_at` on the Work, the
 lifecycle revision and time it was listed); leftovers are listed once
-(`unowned.leftovers_listed`). While Brain has a list (delivered or being read)
+(`unowned.leftovers_listed`), and so is an unasked wait
+(`unowned.unasked_listed`). While Brain has a list (delivered or being read)
 nothing new is raised, unless Brain was handed it over a day ago and still
 holds it (a quarantined delivery): then the next list carries its Works. A
 list Brain has not been handed yet is replaced by a newer one carrying its

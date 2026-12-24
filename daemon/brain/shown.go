@@ -239,9 +239,12 @@ func (s *WorkShown) setByPerson(field string) bool {
 
 // shownVerdict is the judge's answer about how the Work reads.
 type shownVerdict struct {
-	Title   string
-	Line    string
-	State   string
+	Title string
+	Line  string
+	State string
+	// Same: the line and word already shown still hold, so they are kept
+	// (stillHolds).
+	Same    bool
 	Next    string
 	Project string
 	// Ask is the short question, AskOf the question the judge read (empty: it asks nothing).
@@ -253,6 +256,12 @@ type shownVerdict struct {
 	// the Worker's Session then.
 	Step    shownStepVerdict
 	Session string
+}
+
+// stillHolds says a judge may keep the line shown: one written in the present
+// format while the Work stood as it does now.
+func stillHolds(shown *WorkShown, status string) bool {
+	return shown != nil && shown.Line != "" && shown.State != "" && shown.Format == shownFormat && shown.Status == status
 }
 
 // applyShownVerdict folds the judge's answer into what is shown. An empty
@@ -291,7 +300,9 @@ func applyShownVerdict(prior *WorkShown, verdict shownVerdict, now time.Time) (W
 	}
 	set("title", &next.Title, verdict.Title, shownTitleMax)
 	line := next.Line
-	set("line", &next.Line, verdict.Line, shownLineMax)
+	if !verdict.Same {
+		set("line", &next.Line, verdict.Line, shownLineMax)
+	}
 	if next.Line != line {
 		next.SoFar = append(next.SoFar, ShownMoment{At: now, Text: next.Line})
 		if len(next.SoFar) > shownSoFarMax {
@@ -313,7 +324,7 @@ func applyShownVerdict(prior *WorkShown, verdict shownVerdict, now time.Time) (W
 			stepped = true
 		}
 	}
-	if state := stateWord(verdict.State); state != next.State {
+	if state := stateWord(verdict.State); state != next.State && !verdict.Same {
 		// Never the word of an earlier moment: one that says nothing leaves none.
 		next.State, changed = state, true
 	}
@@ -513,6 +524,7 @@ func (s *Store) applyWorkShown(workID string, verdict shownVerdict, now time.Tim
 		if item.Status == WorkCancelled {
 			return nil, false
 		}
+		verdict.Same = verdict.Same && stillHolds(item.Shown, shownStatus(item.Status))
 		next, changed := applyShownVerdict(item.Shown, verdict, now)
 		next.Status = shownStatus(item.Status)
 		item.Shown = &next
@@ -667,7 +679,7 @@ func buildShownContext(item Work, messages []personMessage, projects []string, n
 		b.WriteString(strings.Join(projects, ", ") + "\n")
 	}
 	if item.Shown != nil && (item.Shown.Title != "" || item.Shown.Line != "") {
-		fmt.Fprintf(&b, "\n## Shown so far (keep the title and project unless wrong; write the line anew from the evidence above, never from this one)\ntitle: %s\nline: %s\nproject: %s\n", item.Shown.Title, item.Shown.Line, item.Shown.Project)
+		fmt.Fprintf(&b, "\n## Shown so far (keep the title and project unless wrong)\ntitle: %s\nline: %s\nword: %s\nproject: %s\n", item.Shown.Title, item.Shown.Line, item.Shown.State, item.Shown.Project)
 		if n := len(item.Shown.Steps); n > 0 {
 			b.WriteString("Steps written so far (newest last; do not write one of these again):\n")
 			for _, step := range item.Shown.Steps[max(0, n-5):] {
@@ -756,7 +768,7 @@ func workStanding(item Work, now time.Time) string {
 		case WorkWakeCalendarResult:
 			b.WriteString("It goes on when a scheduled run reports.\n")
 		case WorkWakeNamed:
-			b.WriteString("It waits on something Brain named, not on the person.\n")
+			b.WriteString("Brain named what it waits for (its note below).\n")
 		}
 	}
 	if wait := strings.TrimSpace(item.WaitFor); wait != "" {

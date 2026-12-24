@@ -401,6 +401,21 @@ func TestNoOwnerListFitsTheEventInput(t *testing.T) {
 	}
 }
 
+// Eight unasked waits at their longest fit too: each is read whole.
+func TestEightUnaskedWaitsFitTheEventInput(t *testing.T) {
+	var listed []OwnerlessWork
+	for i := 0; i < noOwnerListLimit; i++ {
+		listed = append(listed, OwnerlessWork{WorkID: strings.Repeat("a", 36), Title: judgeClip(strings.Repeat("测", 600), 80), Status: WorkWaiting,
+			Why: NoOwnerUnasked, Line: judgeClip(strings.Repeat("测", 600), 80), Unmet: []string{judgeClip(strings.Repeat("测", 600), unaskedMax)}, Since: time.Now(), Age: "1h"})
+	}
+	details, _ := json.Marshal(noOwnerBrief{Works: listed, More: 30})
+	action := WorkReviewAction{EventID: "e", WorkID: "w", HandlingID: "h", ProviderTurnID: "p", DeliveryWorkRevision: 1,
+		Kind: noOwnerEventKind, Summary: noOwnerSummary(listed, 30), DetailsJSON: string(details)}
+	if _, err := marshalDirectWorkEventInput(action, Work{Title: "Works with no owner", NextAction: noOwnerNext}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Eight acceptance gaps at their longest, in Chinese (the read has answered
 // in the person's language), still fit Brain's event input: a gap is listed
 // whole, unlike the other reasons' unmet lines.

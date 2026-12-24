@@ -54,8 +54,11 @@ export function RowTile(props: { tile: () => TrayTile; mark?: () => ProgressMark
 }
 
 /** The title 17/600 (400 when done), with how many Works it is after it, and the line 15/20 soft: each one line with an ellipsis. */
-/** `unselectable`: inside selectable text (a reply's Work header), a press on its words is the row's, never a selection. */
-export function RowText(props: { row: () => TrayRow; unselectable?: boolean }) {
+/**
+ * `unselectable`: inside selectable text (a reply's Work header), a press on its words is the row's, never a selection.
+ * `whole`: the line may take a second row (the Work page: a sentence cut in the middle says neither where it is nor what comes next).
+ */
+export function RowText(props: { row: () => TrayRow; unselectable?: boolean; whole?: boolean }) {
   const row = props.row;
   const mac = MacPane();
   const none = props.unselectable ? " select-none" : "";
@@ -70,7 +73,11 @@ export function RowText(props: { row: () => TrayRow; unselectable?: boolean }) {
         </View>
       </If>
       {/* A Work whose Worker runs on another computer: that computer first, its mark and name; red "offline" when it is not heard from. */}
-      <If when={row().where} else={<If when={row().line}><OneLine testID="row-line" size={mac ? "small" : "sub"} class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground${none}`} text={() => oneLine(row().line ?? "")} /></If>}>
+      <If when={row().where} else={<If when={row().line}>
+        <If when={props.whole} else={<OneLine testID="row-line" size={mac ? "small" : "sub"} class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground${none}`} text={() => oneLine(row().line ?? "")} />}>
+          <Text testID="row-line" class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground line-clamp-2${none}`}>{oneLine(row().line ?? "")}</Text>
+        </If>
+      </If>}>
         {(where) => <View testID="row-where" class="min-w-0 flex-row items-center gap-1" accessible accessibilityLabel={[where().away ? `${where().name}, offline` : where().name, row().line].filter(Boolean).join(", ")}>
           <Icon name="desktop" size={mac ? 12 : 14} {...(where().away ? { color: "seal" as const } : { tone: "soft" as const })} />
           <Text testID="row-where-name" class={`${mac ? "text-mac-small" : "text-sub"} shrink-0 max-w-[60%] line-clamp-1${where().away ? " text-seal" : " text-muted-foreground"}${none}`}>{where().away ? `${where().name} offline` : where().name}</Text>
