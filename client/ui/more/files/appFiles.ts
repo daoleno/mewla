@@ -34,13 +34,22 @@ export function keepAppFiles(list: readonly File[], now: Date = new Date()): Upl
 
 const urls = new Map<string, string>();
 
-/** A kept picture's own URL, for a chip or the viewer; null for a file that is not one or was dropped. */
-export function appFileImageUrl(uri: string): string | null {
+function urlOf(uri: string, kind: "image/" | "video/"): string | null {
   const file = files.get(uri);
-  if (!file || !file.type.startsWith("image/")) return null;
+  if (!file || !file.type.startsWith(kind)) return null;
   let url = urls.get(uri);
   if (!url) urls.set(uri, (url = URL.createObjectURL(file)));
   return url;
+}
+
+/** A kept picture's own URL, for a chip or the viewer; null for a file that is not one or was dropped. */
+export function appFileImageUrl(uri: string): string | null {
+  return urlOf(uri, "image/");
+}
+
+/** A kept video's own URL, for its first frame on a desktop's chip; null as above. */
+export function appFileVideoUrl(uri: string): string | null {
+  return urlOf(uri, "video/");
 }
 
 /**

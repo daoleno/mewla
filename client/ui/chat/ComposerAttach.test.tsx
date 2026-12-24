@@ -63,7 +63,7 @@ describe("the composer's +", () => {
     app.onPick(() => [PHOTO]);
     await plus(app);
     await app.press("id:attach-photos");
-    await app.waitFor("text:Ready");
+    await app.waitFor("id:attachment-state-ready");
     // The sheet goes once the pick is done (Composer.tsx `pick`), a moment after its chip can show.
     await app.waitUntil(() => !app.shows("id:attach-sheet"));
     const pick = app.picks()[0]!;
@@ -79,7 +79,7 @@ describe("the composer's +", () => {
     });
     await plus(app);
     await app.press("id:attach-photos");
-    await app.waitFor("text:Ready");
+    await app.waitFor("id:attachment-state-ready");
     expect(sheetAtPick).toEqual([true]);
     await app.waitUntil(() => !app.shows("id:attach-sheet"));
   });
@@ -101,7 +101,7 @@ describe("the composer's +", () => {
     await app.waitUntil(() => app.picks().length === 1);
     await plus(app);
     await app.press("id:attach-photos");
-    await app.waitFor("text:Ready");
+    await app.waitFor("id:attachment-state-ready");
     expect(app.picks()).toHaveLength(2);
   });
 
@@ -121,15 +121,15 @@ describe("the composer's +", () => {
     app.onPick(() => [PHOTO]);
     await plus(app);
     await app.press("id:attach-photos");
-    await app.waitFor("text:Ready");
+    await app.waitFor("id:attachment-state-ready");
     await plus(app);
     await app.press("id:attach-camera");
-    await app.waitUntil(() => app.texts().filter((text) => text === "Ready").length === 2);
+    await app.waitUntil(() => app.count("id:attachment-state-ready") === 2);
     await plus(app);
     await app.press("id:attach-files");
-    await app.waitUntil(() => app.texts().filter((text) => text === "Ready").length === 3);
+    await app.waitUntil(() => app.count("id:attachment-state-ready") === 3);
     await app.press("id:attachment-upload-2-remove");
-    await app.waitUntil(() => app.texts().filter((text) => text === "Ready").length === 2);
+    await app.waitUntil(() => app.count("id:attachment-state-ready") === 2);
     await app.type("id:composer", "look");
     await app.press("id:send");
     await app.waitUntil(() => app.texts().includes("look /state/uploads/photo.png,/state/uploads/plan.pdf"));
@@ -140,7 +140,7 @@ describe("the composer's +", () => {
     app.onPick((pick) => Array.from({ length: pick.limit }, (_, i) => ({ ...PHOTO, name: `p${i}.png` })));
     await plus(app);
     await app.press("id:attach-photos");
-    await app.waitUntil(() => app.texts().filter((text) => text === "Ready").length === 8);
+    await app.waitUntil(() => app.count("id:attachment-state-ready") === 8);
     await plus(app);
     await app.press("id:attach-photos");
     await app.waitFor("text:Remove an attachment before selecting more files.");
@@ -163,7 +163,7 @@ describe("the composer's +", () => {
     for (const platform of ["web", "linux"] as const) {
       const app = await open(COMPOSER, { ...phone(), platform });
       await plus(app);
-      await app.waitFor("text:Ready");
+      await app.waitFor("id:attachment-state-ready");
       expect(app.shows("id:attach-sheet")).toBe(false);
     }
   });

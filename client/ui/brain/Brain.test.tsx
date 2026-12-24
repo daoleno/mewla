@@ -281,7 +281,7 @@ describe("Brain's composer (§1.4)", () => {
     const app = await open(HARNESS, { platform: "android", host: c.host });
     await pressUntil(app, "id:composer-plus", "id:attach-files");
     // Under a full suite's load a press or the first keys after a sheet closes can be lost: each step waits for what it does.
-    await pressUntil(app, "id:attach-files", "text:Ready");
+    await pressUntil(app, "id:attach-files", "id:attachment-state-ready");
     await typeUntil(app, "id:composer", "What is on this screen?", "id:send");
     await pressWhenEnabled(app, "id:send");
     await app.waitUntil(() => said(app) === "send:What is on this screen? +/state/uploads/shot.png");

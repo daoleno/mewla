@@ -13,6 +13,7 @@ import { RING } from "../../core/motion/tokens";
 import { pasteAttaches, withoutInserted } from "../../core/files/pastedFiles";
 import { attachOffer, type AttachOffer, type AttachSource } from "../../core/files/attachSources";
 import type { IncomingFiles } from "../more/files/incoming";
+import { AttachmentTray } from "../more/files/Attachments";
 import { canCapture } from "../more/files/host";
 import { AttachButton, AttachSheet, type ComposerAttach } from "./Attach";
 
@@ -110,7 +111,8 @@ export const composerEdits = new WeakMap<ComposerText, { open: () => boolean; ca
  * "+" (`attach`) puts something from the device into the message: on a phone or a tablet a sheet of Photos, Camera
  * (when the host can take one) and Files, the keyboard going down for it and the field's focus coming back after;
  * on a desktop or in a browser the file dialog at once. A picture or file pasted into the field becomes a chip
- * (`onFiles`); files dropped on the conversation do too (`FileDrop` around it and the composer).
+ * (`onFiles`); files dropped on the conversation do too (`FileDrop` around it and the composer). The chips
+ * (`AttachmentTray`) stand inside the field's card, over the text: one message being written.
  *
  * Text put in from outside (a picked `@agent` or skill, a recalled message) leaves
  * the caret at its end. `disabled` (soft-final/SPEC.md §11): the field and Send at
@@ -341,6 +343,7 @@ export function Composer(props: {
           Send). The field stays where it is in the tree, so it keeps the focus (and an input method's composition) as
           the composer opens. */}
       <View testID="composer-field" class={`bg-card ${size.field} ${disabled() ? "opacity-40" : ""}`}>
+        <If when={props.attach && props.attach.uploads.items().length > 0}><AttachmentTray uploads={props.attach!.uploads} /></If>
         <View class="flex-row items-end">
           <If when={!expanded()}>{leading() as never}</If>
           <View class="min-w-0 flex-1">

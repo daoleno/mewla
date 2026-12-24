@@ -48,7 +48,7 @@ describe("sending a message", () => {
     await app.waitFor("id:composer", { timeout: 10_000 });
     await app.wait(500);
     await app.paste("id:composer", { files: ["assets/pets/p13/working.webp"] });
-    await app.waitFor("text:Ready", { timeout: 10_000 });
+    await app.waitFor("id:attachment-state-ready", { timeout: 10_000 });
     await typeUntil(app, "id:composer", "Why does it crash?", "id:send");
     await pressWhenEnabled(app, "id:send");
     const sends = () => framesOf(app.host.posts(), "send_input");

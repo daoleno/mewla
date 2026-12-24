@@ -581,12 +581,12 @@ describe("a Session", () => {
     await app.waitFor("id:composer");
     // Under a full suite's load a press or the first keys after a sheet closes can be lost: each step waits for what it does.
     await pressUntil(app, "id:composer-plus", "id:attach-files");
-    await pressUntil(app, "id:attach-files", "text:Ready");
+    await pressUntil(app, "id:attach-files", "id:attachment-state-ready");
     await typeUntil(app, "id:composer", "Read this", "id:send");
     await pressWhenEnabled(app, "id:send");
     await app.waitUntil(() => framesOf(app.host.posts(), "send_input").length === 1);
     expect(framesOf(app.host.posts(), "send_input")[0]).toMatchObject({ worker_id: "w6", text: "Read this", attachments: [{ name: "plan.pdf", path: "/state/uploads/plan.pdf", content_type: "application/pdf" }] });
-    await app.waitFor("text:Ready", { state: "gone" });
+    await app.waitFor("id:attachment-state-ready", { state: "gone" });
   }, 20_000);
 
   test("in a browser, a file dropped on a Session's chat is a chip and goes with the message", async () => {
@@ -604,7 +604,7 @@ describe("a Session", () => {
     await app.host.send("files.dragOver", { target: "file-drop-session-w6" });
     await app.waitFor("text:Drop to attach");
     await app.host.send("files.dropped", { target: "file-drop-session-w6", files: [{ uri: "web-file:1", name: "shot.png", mimeType: "image/png", size: 2048 }] });
-    await app.waitFor("text:Ready");
+    await app.waitFor("id:attachment-state-ready");
     await typeUntil(app, "id:composer", "Look", "id:send");
     await pressWhenEnabled(app, "id:send");
     await app.waitUntil(() => framesOf(app.host.posts(), "send_input").length === 1 || framesOf(app.host.calls(), "send_input").length === 1);

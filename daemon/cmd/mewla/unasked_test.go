@@ -456,3 +456,23 @@ func TestTheRemovalCheckIsReadOffTheScreen(t *testing.T) {
 		}
 	}
 }
+
+// An ask rule holds on the screen too: the hook left the prompt, and no key is
+// pressed for it however the dialog gives its reason.
+func TestTheScreenLeavesAPromptAnAskRuleMayHaveRaised(t *testing.T) {
+	r := newUnaskedRig(t)
+	settings := filepath.Join(r.mainCheckout, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settings), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, []byte(`{"permissions":{"ask":["Bash(git push:*)"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	decide := r.svc.unaskedPrompts(func(classifier.Worker) string { return bypassMode })
+	if answer := decide("%4", removalDialog("Bash", `git push origin main; rm -rf "$D"/*`)); answer == nil || !answer.Leave {
+		t.Fatalf("answer = %+v", answer)
+	}
+	if answer := decide("%4", removalDialog("Bash", `rm -rf "$D"/*`)); answer == nil || answer.Leave || answer.Refuse {
+		t.Fatalf("a command no rule covers: %+v", answer)
+	}
+}

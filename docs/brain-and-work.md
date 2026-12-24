@@ -38,7 +38,7 @@ the agent, not a Mewla command.
 
 **Share to Brain (Android).** Pick Mewla in the phone's share sheet or **Open
 with** to bring files, text or links into Brain's composer. Files upload at
-once as chips; nothing is sent until you press Send. A share goes to the
+once; nothing is sent until you press Send. A share goes to the
 computer you are using and waits while it cannot be reached. iOS, Mewla for Mac
 and the web do not receive shares yet.
 
