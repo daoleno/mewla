@@ -4,6 +4,7 @@ package agentupkeep
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -64,7 +65,7 @@ func TestRealCodexIsUpdatedItsOwnWay(t *testing.T) {
 		t.Setenv(name, "")
 		_ = os.Unsetenv(name)
 	}
-	t.Cleanup(func() { endProcessesOf(codexHome) })
+	t.Cleanup(func() { (&bench{home: home, model: &standInModel{server: &http.Server{}}}).Close() })
 	run := func(name string, args ...string) string {
 		t.Helper()
 		cmd := exec.Command(name, args...)
@@ -140,7 +141,7 @@ func TestRealCodexIsUpdatedItsOwnWay(t *testing.T) {
 	after, err := agentcopy.Resolve("codex")
 	t.Logf("cut off: a Session would find %q (%v), noted %v", after.Launcher, err, noted(state))
 	seen := diag.Last()
-	k := New(Options{StateDir: state, Mewla: wait})
+	k := New(Options{StateDir: state, Mewla: wait}).agent("codex")
 	started := time.Now()
 	k.Pass(context.Background())
 	took := time.Since(started)
@@ -152,12 +153,12 @@ func TestRealCodexIsUpdatedItsOwnWay(t *testing.T) {
 	if err != nil || after.Launcher != before.Launcher || after.Manager != before.Manager || after.Root != before.Root {
 		t.Fatalf("the install moved from %+v to %+v, %v", before, after, err)
 	}
-	status := k.Codex()
+	status := k.status()
 	if out := run("codex", "--version"); !strings.Contains(out, status.Version) || !newer(status.Version, oldCodex) || status.Reason != "" {
 		t.Fatalf("now %s, shown as %+v", out, status)
 	}
-	if got := service.Version(); got != k.codex.Passed {
-		t.Fatalf("background service %s, checked %s", got, k.codex.Passed)
+	if got := service.Version(); got != k.rec.Passed {
+		t.Fatalf("background service %s, checked %s", got, k.rec.Passed)
 	}
 	if pid := service.running(); pid == 0 || pid == oldPID {
 		t.Fatalf("background service pid %d, was %d", pid, oldPID)
@@ -175,7 +176,7 @@ func TestRealCodexIsUpdatedItsOwnWay(t *testing.T) {
 		t.Fatal(err)
 	}
 	if manager != agentcopy.Homebrew && manager != agentcopy.Installer {
-		if err := src.Install(context.Background(), oldCodex); err != nil {
+		if err := src.Install(context.Background(), t.TempDir(), oldCodex); err != nil {
 			t.Log(err)
 		}
 		if out := run("codex", "--version"); !strings.Contains(out, oldCodex) {
@@ -213,7 +214,7 @@ func TestRealDaemonThatIsCutOff(t *testing.T) {
 	if state == "" || os.Getenv("MEWLA_TEST_AGENT_UPDATE") == "" {
 		t.Skip("run by another test")
 	}
-	New(Options{StateDir: state, Mewla: os.Getenv("MEWLA_TEST_CUT_WAIT")}).Pass(context.Background())
+	New(Options{StateDir: state, Mewla: os.Getenv("MEWLA_TEST_CUT_WAIT")}).agent("codex").Pass(context.Background())
 }
 
 // cutOffRealInstall runs a daemon's pass in a process of its own and ends it

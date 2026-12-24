@@ -332,15 +332,27 @@ keep their existing handling rules. A final presence check prevents spawn from
 
 ## Keeping agents up to date
 
-`daemon/agentupkeep` does it, for Codex so far (`agentupkeep.Keeper`; it runs
+`daemon/agentupkeep` does it (`agentupkeep.Keeper`; it runs
 only in the daemon on the default state folder, never in one beside it or with
 `MEWLA_BRAIN_HOST_EXECUTOR=none`). `agentcopy.Resolve` finds the copy a Session
 starts and what installed it, through mise shims.
 
-A pass stages the release in a temporary folder and runs `codexCheck` on it:
-its version, its model list, Mewla's launch line, `watcher.InputReady` on its
-screen, and one turn with a command through `codexctl` against a stand-in
-model. No account and no tokens. One that fails is remembered as skipped in
+What differs from one agent to the next is a `kind` (`kinds.go`): where it is
+installed from (`install.go`, `install_own.go`), what holds an install back
+beside Mewla's own Sessions (`outside.go`), and how it is tried
+(`check_agents_unix.go`).
+
+A pass stages the release in a temporary folder and tries it on a bench: a home
+of its own, a stand-in model on this computer, no account, no tokens and no way
+to the network. Mewla's launch line starts it, `watcher.InputReady` reads its
+screen, the message goes the way Mewla sends it (typed, `codexctl`, pi's
+extension, OpenCode's service), its command has to run, and Mewla's conversation
+reader has to find the turn. Then the version that runs now does a turn, and the
+new one goes on with that conversation. For OpenCode the old screen stays open
+meanwhile and has to show a turn made on the new service; if it does not, that
+version waits until no OpenCode is open. When the new one fails, the old one is
+asked for the same turn first: if that fails too, the check is at fault and
+nothing is condemned. One that fails is remembered as skipped in
 `<state>/agent-updates.json` and reported as `agent_update`, which Brain's Watch
 reads. Running out of time is never a failure (`errCheckLate`): a screen is
 unreadable only when it shows the whole turn and still does not read as ready.
@@ -353,7 +365,7 @@ aside on the same disk (`.mewla-kept`, `keep.go`) and dropped once the new
 version has started; if it does not start, it is put back without network. The
 updater outlives the daemon and holds `agent-install.lock`, so a restart does
 not cut it off. A daemon that finds the note waits for that lock and mends what
-is left at once. `Keeper.Launching` holds a Codex launch until the install is
+is left at once. `Keeper.Launching` holds a launch of that agent until the install is
 over (at most a minute), and Mewla's own update waits for it too. Success is
 read from the version, not the exit code: npm under mise ends with an error
 after an install that took.
@@ -362,15 +374,56 @@ Codex's background service updates itself hourly while its detached updater
 lives. The first Session to run `codex` starts both, so they carry that
 Session's marker and unit. `workerproc.SharedServices` keeps them out of what a
 Session's end stops, and `watcher.KeepSharedServicesApart` moves them to a unit
-of their own on Linux.
+of their own on Linux. OpenCode's `serve --service` is kept apart the same way.
+OpenCode replaces that service when a newer one starts first, which cancels the
+command of every running turn, so the keeper restarts it itself while nothing
+runs.
 
-The real thing, in throwaway homes (about 30 s each, and the `ghosttyvt`
-flags of `scripts/test-ghosttyvt.sh`); the second also kills a daemon and its
-updater in the middle of the install:
+What puts it in (`put`) is one of two. Grok's and OpenCode's own installers hold
+one file: the one that was tried goes in, and their update command, which would
+download it again, is the second try. For every other install the agent's own
+update command (`kind.update`) goes first, for it knows ways of installing it that
+Mewla does not (`install_other.go`: Vite+, yarn), and `source.Install` second. It is held
+to the copy that Sessions run: `codex update` runs a plain `npm install -g`, which
+without `npm_config_prefix` went to another Node's copy (12-24). Success is again
+what runs afterwards. A command that does not know its install changes nothing, and
+the agent is left alone. `codex update` restarts Codex's background service under
+whatever turn, so an install with that service gets `source.Install` alone, and
+Vite+ and yarn wait for the service. Never `grok update --version`: it writes
+`auto_update = false` into the person's config.
+
+Only `opencode upgrade` is told the version. When another one than the
+tried is there afterwards, it is tried where it is (`passesInPlace`), with launches
+still held, and the working copy comes back if it fails.
+
+Whether something is at work is asked before the trial, before the install and,
+where the agent has a background service of its version (`stale`), after it
+(`stays`). If a turn began in between, the version of before is put back at once,
+because the next screen of the new one would restart the service under that turn;
+the update waits for its end. What is left is the third of a second that the
+service's own restart takes. Not knowing (no process list, a service that does not
+answer) counts as at work.
+
+`brain.go` moves Brain's Session. The version it was started with is noted in
+`<state>/agent-updates.json`; one from before the note counts as behind when its
+program has changed on disk since it started. A move may be declined, for Brain
+may be at work by then: it counts as moved once its new Session is seen, and until
+then the next look asks again. It is started again by
+`brain.Service.RestartHost`, the native resume a lost Session takes too. A pi
+from a package manager that is Brain's own ends before the install and starts
+after it.
+
+The real thing, in throwaway homes (the `ghosttyvt` flags of
+`scripts/test-ghosttyvt.sh`). The first takes `MEWLA_TEST_CODEX`, `_GROK`, `_PI`,
+`_OPENCODE` and `_CLAUDE`, each with an older one in `…_OLD` to go on from; the
+second kills a daemon and its updater in the middle of the install; the third
+has a screen open and a turn at work:
 
 ```sh
-MEWLA_TEST_CODEX=/path/to/codex go test -tags ghosttyvt ./agentupkeep -run TestRealCodexPassesTheCheck
+MEWLA_TEST_CODEX=/path/to/codex go test -tags ghosttyvt ./agentupkeep -run TestRealAgentsPassTheCheck
 MEWLA_TEST_AGENT_UPDATE=npm go test -tags ghosttyvt ./agentupkeep -run TestRealCodexIsUpdated
+MEWLA_TEST_OPENCODE=/newer/opencode MEWLA_TEST_OPENCODE_OLD=/older/opencode go test -tags ghosttyvt ./agentupkeep -run TestRealOpenCode
+MEWLA_TEST_PI_FROM=1.8.0 go test -tags ghosttyvt ./agentupkeep -run TestRealPiIsUpdated
 ```
 
 ## Credentials and gateway routing

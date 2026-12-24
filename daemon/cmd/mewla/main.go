@@ -717,9 +717,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 		w.ObserveSessions(piFollow.Observe)
 		senders, stops = append(senders, piFollow.send), append(stops, piFollow.interrupt)
 	}
-	agentKeeper := newAgentKeeper(authManager.StorageDir(), besideInstalledMewla(), w)
+	agentKeeper := newAgentKeeper(authManager.StorageDir(), besideInstalledMewla(), w, brainService)
 	w.SetHiddenLaunchAdapter(func(executorID, command string) (agentevents.Launch, error) {
-		launchingCodex(agentKeeper, command) // Brain's own, before anything wraps the command
+		launchingAgent(agentKeeper, command) // Brain's own, before anything wraps the command
 		switch providerOf(execs, executorID, command) {
 		case claudeadapter.Provider:
 			return agentevents.Launch{Command: claudeadapter.WithTurnHooks(command, hostHook)}, nil
@@ -1057,7 +1057,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	phoneManager := phone.NewManager(phone.Options{})
 	agentUse.SetPhone(phoneManager.Status)
 	w.SetAgentTools(func(command string, worker bool) string {
-		launchingCodex(agentKeeper, command)
+		launchingAgent(agentKeeper, command)
 		// The screen and the phone act for a named Worker, so only sessions that
 		// carry their Worker identity get them.
 		computer := worker && agentUse.ComputerReady()

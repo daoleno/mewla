@@ -23,6 +23,8 @@ export interface AgentVersion {
   updating?: boolean;
   /** A newer version waits for a turn to end. */
   waiting?: boolean;
+  /** With `waiting`: it waits until none of the agent is open, which the end of a turn is not enough for. */
+  open?: boolean;
 }
 
 /** null: this computer's Mewla does not say (an older one). */
@@ -41,6 +43,12 @@ export async function retryAgentUpdates(server: StoredServer): Promise<AgentVers
 /** The agent an executor id is (`agy` is Antigravity's command). */
 export function agentKindOf(id: string): AgentKind {
   return (id === "agy" ? "antigravity" : id) as AgentKind;
+}
+
+/** What an update that is on its way waits for. */
+export function waitNote(agent: AgentVersion): string | null {
+  if (!agent.waiting) return null;
+  return agent.open ? "Updates once it is closed" : "Updates once its turn ends";
 }
 
 /** The one line under an agent that stays behind, and the one thing to do about it. */
@@ -65,6 +73,8 @@ export function behindNote(agent: AgentVersion): { text: string; action?: "retry
       return { text: `${which || "It"} is pinned · ${to} is out`, action: copy };
     case "turned_off":
       return { text: `${which || "It"} has updates turned off · ${to} is out`, action: copy };
+    case "notify":
+      return { text: `${to} is out`, action: copy };
     default:
       return { text: `${to} is out · Update it the way it was installed`, action: copy };
   }

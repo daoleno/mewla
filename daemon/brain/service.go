@@ -5153,6 +5153,37 @@ func (s *Service) relaunchHost(id, why string) {
 	}
 }
 
+// HostResumable reports whether the Host's Session, on the agent provider, can
+// be started again in its conversation.
+func (s *Service) HostResumable(session, provider string) bool {
+	if s == nil || s.store == nil {
+		return false
+	}
+	host, err := s.store.HostSession()
+	if err != nil || strings.TrimSpace(host.ID) != session {
+		return false
+	}
+	_, known, resumable := s.hostProviderResumeToken(host, work.WorkerExecutor{ID: host.ExecutorID, Provider: provider})
+	return known && resumable
+}
+
+// RestartHost starts the Host again in its conversation if it still runs in
+// session and no turn of it does.
+func (s *Service) RestartHost(session, why string) {
+	if s == nil || s.store == nil || s.watcher == nil || !s.hostRelaunching.CompareAndSwap(false, true) {
+		return
+	}
+	defer s.hostRelaunching.Store(false)
+	if turn, err := s.CurrentHostForegroundTurn(); err != nil || turn != nil {
+		return
+	}
+	// A message on its way in is not a turn yet.
+	if pending, err := s.store.PendingBrainInputAdmissions(); err != nil || len(pending) != 0 {
+		return
+	}
+	s.relaunchHost(session, why)
+}
+
 func (s *Service) hostCommand(executor work.WorkerExecutor) (string, error) {
 	return s.hostLaunchCommand(executor, "")
 }

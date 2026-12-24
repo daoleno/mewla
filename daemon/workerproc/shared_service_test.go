@@ -3,6 +3,7 @@
 package workerproc
 
 import (
+	"os"
 	"slices"
 	"testing"
 )
@@ -45,5 +46,43 @@ func TestASharedAgentServiceIsNoSessions(t *testing.T) {
 	}
 	if got := pids(SharedServices(records)); !slices.Equal(got, []int{20, 21, 30}) {
 		t.Fatalf("shared services = %v", got)
+	}
+}
+
+func TestOpenCodesServiceIsTheComputersUnlessItHasAHomeOfItsOwn(t *testing.T) {
+	const unit = "mewla-worker-a-b.scope"
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Setenv("XDG_STATE_HOME", "")
+	argv := map[int][]string{
+		10: {"/bin/opencode", "--session", "ses_x"},
+		20: {"/h/.opencode/bin/opencode", "serve", "--service"},
+		30: {"opencode", "serve", "--service"},
+		40: {"opencode", "serve", "--port", "4096"},
+	}
+	args, environ := processArgs, processEnviron
+	processArgs = func(pid int) []string { return argv[pid] }
+	processEnviron = func(pid int) []string {
+		if pid == 30 {
+			return []string{"HOME=/tmp/trial"}
+		}
+		if pid == 20 { // a shell that says where the state is by default
+			return []string{"HOME=" + home, "XDG_STATE_HOME=" + home + "/.local/state"}
+		}
+		return []string{"HOME=" + home}
+	}
+	t.Cleanup(func() { processArgs, processEnviron = args, environ })
+	records := map[int]Process{1: {PID: 1}}
+	for pid := range argv {
+		records[pid] = Process{PID: pid, PPID: 1, Args: "opencode", ResourceID: unit}
+	}
+	records[21] = Process{PID: 21, PPID: 20, Args: "bash", ResourceID: unit}
+	owned := Owned(records, Lease{ResourceID: unit})
+	for pid, want := range map[int]bool{10: true, 20: false, 21: false, 30: true, 40: true} {
+		if _, got := owned[pid]; got != want {
+			t.Errorf("%v: the Session's %v, want %v", argv[pid], got, want)
+		}
 	}
 }

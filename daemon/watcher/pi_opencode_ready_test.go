@@ -44,6 +44,9 @@ func TestPiAndOpenCodeInputReadyPredicates(t *testing.T) {
 	if !isPiInputReady(piReady) {
 		t.Fatal("expected pi ready pane")
 	}
+	if used := strings.Replace(piReady, "\n0.0%/", "\n↑2.1k ↓34 $0.012 0.8%/", 1); used == piReady || !isPiInputReady(used) {
+		t.Fatal("a pi that has done a turn is not read as ready")
+	}
 	separatorOnly := "pi v0.85.1\nescape interrupt · / commands · ! bash\n" +
 		"────────────────────────────────────────────────────────────────\n\n" +
 		"────────────────────────────────────────────────────────────────\n"

@@ -37,6 +37,7 @@ func TestResolveNamesWhatInstalledTheCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CODEX_HOME", "")
+	t.Setenv("GROK_HOME", "")
 	in := func(parts ...string) string { return filepath.Join(append([]string{home}, parts...)...) }
 	const js = "node_modules/@openai/codex/bin/codex.js"
 	pnpm := in("pnpm", "codex")
@@ -48,10 +49,13 @@ func TestResolveNamesWhatInstalledTheCopy(t *testing.T) {
 	if err := os.WriteFile(pnpm11, []byte("#!/bin/sh\nexec node \"$basedir/../global/v11/3eece6eb/node_modules/@openai/codex/bin/codex.js\" \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range []string{in("pnpm", "global"), in("pnpm11", "global")} {
+	for _, dir := range []string{in("pnpm", "global"), in("pnpm11", "global"), in(".pi/agent/install")} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.WriteFile(in(".pi/agent/install/managed-install.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	for name, test := range map[string]struct {
 		launcher string
@@ -59,6 +63,11 @@ func TestResolveNamesWhatInstalledTheCopy(t *testing.T) {
 	}{
 		"its own installer": {link(t, program(t, in(".codex/packages/standalone/releases/0.180.0-x/bin/codex")), in("a/codex")),
 			Copy{Manager: Installer, Root: in(".codex/packages/standalone")}},
+		"Grok's own installer": {link(t, program(t, in(".grok/downloads/grok-1.0.92-linux-x86_64")), in(".grok/bin/grok")),
+			Copy{Manager: Installer, Root: in(".grok")}},
+		"OpenCode's own installer": {program(t, in(".opencode/bin/opencode")), Copy{Manager: Installer, Root: in(".opencode")}},
+		"pi's own installer":       {link(t, program(t, in(".pi/agent/bin/pi")), in("i/pi")), Copy{Manager: Installer, Root: in(".pi/agent/install")}},
+		"another pi":               {program(t, in("j/bin/pi")), Copy{Manager: Unknown}},
 		"npm under fnm": {link(t, program(t, in(".local/share/fnm/node-versions/v22/installation/lib", js)), in("b/codex")),
 			Copy{Manager: NPM, Root: in(".local/share/fnm/node-versions/v22/installation"), Package: "@openai/codex"}},
 		"npm under mise's node": {link(t, program(t, in(".local/share/mise/installs/node/24.18.0/lib", js)), in("c/codex")),

@@ -706,6 +706,11 @@ type openCodeConversationBuilder struct {
 	activityLifecycle providerActivityLifecycle
 }
 
+// OpenCodeConversation is Mewla's reading of a session's messages.
+func OpenCodeConversation(sessionID string, messages []opencodeapi.Message) CodexConversation {
+	return buildOpenCodeConversation(sessionID, messages)
+}
+
 // buildOpenCodeConversation projects one session's messages. OpenCode 2
 // closes every turn with an idle message carrying its outcome; that is the
 // only turn-terminal fact.
