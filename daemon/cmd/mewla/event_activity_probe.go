@@ -15,9 +15,9 @@ import (
 // only for a Worker the agent has not described.
 //
 // The two sources name activities differently, so a turn must be seen by one
-// of them from start to end. The Hub answers only for a Worker whose current
-// turn it watched begin; a Worker the daemon met mid-turn (after a restart)
-// stays on the fallback until its next turn starts.
+// of them from start to end. The Hub answers for a Worker whose current turn it
+// watched begin, or was told of by the agent when the daemon met it mid-turn
+// (after a restart); only that turn's prompt then comes from the transcript.
 type eventActivityProbe struct {
 	hub      *agentevents.Hub
 	fallback watcher.ProviderActivityProbe
@@ -29,6 +29,15 @@ func newEventActivityProbe(hub *agentevents.Hub, fallback watcher.ProviderActivi
 
 func (p *eventActivityProbe) ObserveProviderActivity(worker classifier.Worker, now time.Time) watcher.ProviderActivityObservation {
 	if observation, ok := observationFromEvents(p.hub, worker.ID); ok {
+		if state, _ := p.hub.State(worker.ID); state.Admission == nil && state.Current != nil && state.Current.Midway && !state.Current.Status.Terminal() {
+			// Met mid-turn: its prompt, which the Hub never saw, is in the
+			// transcript.
+			if read := p.fallback.ObserveProviderActivity(worker, now); read.ProbeState == watcher.ProbeStateOK {
+				observation.AdmissionStream, observation.AdmissionID = read.AdmissionStream, read.AdmissionID
+				observation.AdmissionCursor, observation.AdmissionAt = read.AdmissionCursor, read.AdmissionAt
+				observation.InputSHA256, observation.InputUnwrappedSHA256 = read.InputSHA256, read.InputUnwrappedSHA256
+			}
+		}
 		return observation
 	}
 	if awaitingThread(p.hub, worker, now) {
@@ -69,6 +78,15 @@ func (p *eventActivityProbe) ForgetProviderActivity(workerID string) {
 	p.fallback.ForgetProviderActivity(workerID)
 }
 
+// AsleepUntil answers from the Hub alone (watcher.ProviderSleepProbe).
+func (p *eventActivityProbe) AsleepUntil(workerID string) time.Time {
+	state, ok := p.hub.State(workerID)
+	if !ok || state.Exited || state.Current == nil || state.Current.Status.Terminal() || state.Current.Sleep == nil {
+		return time.Time{}
+	}
+	return state.Current.Sleep.Until.UTC()
+}
+
 func observationFromEvents(hub *agentevents.Hub, workerID string) (watcher.ProviderActivityObservation, bool) {
 	state, ok := hub.State(workerID)
 	if !ok || state.Exited || state.Current == nil || state.Current.StartedAt.IsZero() {
@@ -84,6 +102,9 @@ func observationFromEvents(hub *agentevents.Hub, workerID string) (watcher.Provi
 		FallbackAllowed: true,
 		AgentReported:   true,
 		ProbeState:      watcher.ProbeStateOK,
+	}
+	if sleep := state.Current.Sleep; sleep != nil {
+		observation.AsleepUntil = sleep.Until.UTC()
 	}
 	if state.Current.Status.Terminal() {
 		observation.SettledAt = state.Current.SettledAt.UTC()

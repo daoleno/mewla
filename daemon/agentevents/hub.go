@@ -18,6 +18,11 @@ type Turn struct {
 	SettledAt  time.Time
 	ProgressAt time.Time
 	Error      *TurnError
+	// Sleep is set while the running turn sleeps.
+	Sleep *Sleep
+	// Midway marks a turn already running when its agent was first reached
+	// (a daemon restart): its start and its prompt were not seen.
+	Midway bool
 }
 
 // Admission is the last user message the agent accepted.
@@ -232,10 +237,14 @@ func (w *workerState) apply(e Event) {
 		}
 	case KindTurnStarted:
 		w.Activity, w.ActivityTool, w.ActivitySummary = "", "", ""
-		w.Current = &Turn{ID: e.TurnID, Status: TurnRunning, StartedAt: e.At, ProgressAt: e.At}
+		w.Current = &Turn{ID: e.TurnID, Status: TurnRunning, StartedAt: e.At, ProgressAt: e.At, Midway: e.Midway}
 	case KindProgress:
 		if w.Current != nil && !w.Current.Status.Terminal() && e.At.After(w.Current.ProgressAt) {
 			w.Current.ProgressAt = e.At
+		}
+	case KindSleep:
+		if w.Current != nil && w.Current.ID == e.TurnID && !w.Current.Status.Terminal() {
+			w.Current.Sleep = e.Sleep
 		}
 	case KindTurnFinished:
 		w.Activity, w.ActivityTool, w.ActivitySummary = "", "", ""

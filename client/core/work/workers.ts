@@ -3,7 +3,7 @@
  * joined it, oldest first. A live one reads its Session as the list has it now (state, what it does,
  * its phase); a finished one, the snapshot's row.
  */
-import { elapsedShort, readableSummary } from "../sessions/activity";
+import { elapsedShort, readableSummary, sleepingLine } from "../sessions/activity";
 import type { TrayRow } from "../tray/model";
 import { listTime, sessionRowModel, withoutSessionId } from "../sessions/listRow";
 import type { TerminalFlavor } from "../sessions/terminalFlavor";
@@ -93,7 +93,7 @@ export function workWorkerLines(rows: readonly WorkWorkerSession[] | undefined, 
     const reported = following && Boolean(session.phase?.trim() || session.event_kind?.trim());
     // Its agent ended and was started again, or not: that, while it is the news.
     const relaunch = following ? session.relaunch : undefined;
-    const summary = relaunch?.line || (reported ? readableSummary(session.summary) : "") || readableSummary(row.summary);
+    const summary = relaunch?.line || (following ? sleepingLine(session) : "") || (reported ? readableSummary(session.summary) : "") || readableSummary(row.summary);
     const joined = Date.parse(row.joined_at);
     // A working Session's time counts from its current turn (SPEC §11 Elapsed time), as its tray row and Working line do.
     const turn = following && working && session.running_since ? session.running_since : NaN;

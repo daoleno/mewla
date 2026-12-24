@@ -180,7 +180,8 @@ func (m *Mapper) Notification(method string, params json.RawMessage, at time.Tim
 				Type     string `json:"type"`
 				ID       string `json:"id"`
 				ClientID string `json:"clientId"`
-				Content  []struct {
+				sleepItem
+				Content []struct {
 					Type string `json:"type"`
 					Text string `json:"text"`
 				} `json:"content"`
@@ -214,9 +215,82 @@ func (m *Mapper) Notification(method string, params json.RawMessage, at time.Tim
 		}
 		progress := ev(agentevents.KindProgress)
 		progress.TurnID = p.TurnID
-		return append(events, progress)
+		events = append(events, progress)
+		if p.Item.Type == "sleep" && p.TurnID == m.turn && (method == "item/started" || method == "item/completed") {
+			sleep := ev(agentevents.KindSleep)
+			sleep.TurnID = p.TurnID
+			if method == "item/started" {
+				sleep.Sleep = p.Item.sleep(at)
+			}
+			events = append(events, sleep)
+		}
+		return events
 	}
 	return nil
+}
+
+// sleepItem is what a "sleep" item says beside its id: Codex put the turn to
+// sleep (its clock tool, which Persistent mode lives on) and says nothing more
+// until it wakes, by itself or by a message.
+type sleepItem struct {
+	DurationMs    int64  `json:"durationMs"`
+	StartedAtMs   int64  `json:"startedAtMs"`
+	CompletedAtMs *int64 `json:"completedAtMs"`
+}
+
+func (i sleepItem) sleep(at time.Time) *agentevents.Sleep {
+	since := at
+	if i.StartedAtMs > 0 {
+		since = time.UnixMilli(i.StartedAtMs).UTC()
+	}
+	return &agentevents.Sleep{Since: since, Until: since.Add(time.Duration(i.DurationMs) * time.Millisecond)}
+}
+
+// Resumed reads the thread an attach returned: the turn it is running, which
+// no message may name for hours when it sleeps, and the sleep it is in. Without
+// it a Stop found no turn to stop after a daemon restart.
+func (m *Mapper) Resumed(threadJSON json.RawMessage, at time.Time) []agentevents.Event {
+	var p struct {
+		Thread struct {
+			ID    string `json:"id"`
+			Turns []struct {
+				ID        string `json:"id"`
+				Status    string `json:"status"`
+				StartedAt int64  `json:"startedAt"`
+				Items     []struct {
+					Type string `json:"type"`
+					sleepItem
+				} `json:"items"`
+			} `json:"turns"`
+		} `json:"thread"`
+	}
+	if json.Unmarshal(threadJSON, &p) != nil || p.Thread.ID == "" || p.Thread.ID != m.thread || len(p.Thread.Turns) == 0 {
+		return nil
+	}
+	turn := p.Thread.Turns[len(p.Thread.Turns)-1]
+	if turn.Status != "inProgress" {
+		return nil
+	}
+	midway := m.activeSince.IsZero()
+	if midway && turn.StartedAt > 0 && time.Unix(turn.StartedAt, 0).Before(at) {
+		m.activeSince = time.Unix(turn.StartedAt, 0).UTC()
+	}
+	events := m.begin(turn.ID, at)
+	for i := range events {
+		events[i].Midway = midway
+	}
+	if turn.ID != m.turn {
+		return events
+	}
+	for i := len(turn.Items) - 1; i >= 0; i-- {
+		if item := turn.Items[i]; item.Type == "sleep" {
+			if item.CompletedAtMs == nil {
+				events = append(events, agentevents.Event{WorkerID: m.workerID, Kind: agentevents.KindSleep, At: at, TurnID: turn.ID, Sleep: item.sleep(at)})
+			}
+			break
+		}
+	}
+	return events
 }
 
 // begin starts the turn id names, once, at the time the thread went active if

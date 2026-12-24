@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -1877,5 +1878,43 @@ func TestParseCodexConversation_ATurnThatEndsWithAnErrorSaysIt(t *testing.T) {
 	}
 	if got.Activity == nil || got.Activity.Status != ProviderActivityFailed {
 		t.Fatalf("a refused turn is a failed turn: %#v", got.Activity)
+	}
+}
+
+// Codex's clock tool puts a running turn to sleep; its record has the call at
+// the start and nothing more until the turn wakes.
+func TestCodexSleepIsPartOfTheRunningActivity(t *testing.T) {
+	lines := []string{
+		`{"timestamp":"2026-12-24T06:06:11.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}`,
+		`{"timestamp":"2026-12-24T06:06:11.100Z","type":"event_msg","payload":{"type":"user_message","message":"Watch it"}}`,
+		`{"timestamp":"2026-12-24T06:06:34.000Z","type":"response_item","payload":{"type":"function_call","name":"sleep","namespace":"clock","arguments":"{\"duration_ms\":600000}","call_id":"call_1"}}`,
+		`{"timestamp":"2026-12-24T06:09:00.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_1","output":"Wall time: 146 seconds\nSleep interrupted by new input."}}`,
+		`{"timestamp":"2026-12-24T06:09:10.000Z","type":"response_item","payload":{"type":"function_call","name":"sleep","namespace":"clock","arguments":"{\"duration_ms\":600000}","call_id":"call_2"}}`,
+		`{"timestamp":"2026-12-24T06:09:20.000Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"turn-1","reason":"interrupted"}}`,
+	}
+	for count, until := range map[int]string{2: "", 3: "2026-12-24T06:16:34Z", 4: "", 5: "2026-12-24T06:19:10Z", 6: ""} {
+		path := filepath.Join(t.TempDir(), "rollout.jsonl")
+		if err := os.WriteFile(path, []byte(strings.Join(lines[:count], "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		conversation, err := parseCodexConversation(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if conversation.Activity == nil {
+			t.Fatalf("%d lines: no activity", count)
+		}
+		got := ""
+		if conversation.Activity.Sleep != nil {
+			got = conversation.Activity.Sleep.Until
+		}
+		if got != until {
+			t.Errorf("%d lines: asleep until %q, want %q", count, got, until)
+		}
+		for _, event := range conversation.Events {
+			if event.Kind == "tool" {
+				t.Errorf("%d lines: a sleep has a row: %+v", count, event)
+			}
+		}
 	}
 }

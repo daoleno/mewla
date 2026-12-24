@@ -1,0 +1,9 @@
+{
+  "version": "0.5.11",
+  "date": "2026-12-24",
+  "highlights": [],
+  "fixes": [
+    "Codex's Persistent mode: ask Brain for it; the Worker can sleep for hours, and a message wakes it.",
+    "Every reasoning level your agents offer can be picked: Mewla asks them instead of keeping a list."
+  ]
+}

@@ -93,7 +93,9 @@ func (f *fakeCodexThread) serve(ws *websocket.Conn) {
 			result = map[string]any{"thread": map[string]any{"id": "t-1", "cwd": "/work", "model": f.model, "reasoningEffort": f.effort, "status": map[string]any{"type": "idle"}}}
 			f.mu.Unlock()
 		case "thread/resume":
-			result = map[string]any{"thread": map[string]any{"id": "t-1"}}
+			f.mu.Lock()
+			result = map[string]any{"thread": map[string]any{"id": "t-1"}, "model": f.model, "reasoningEffort": f.effort}
+			f.mu.Unlock()
 		case "thread/settings/update":
 			model, _ := call.Params["model"].(string)
 			effort, _ := call.Params["effort"].(string)

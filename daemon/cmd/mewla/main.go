@@ -684,6 +684,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 			}
 			return codexTurnContext(authManager.StorageDir(), brainService.AskNote())
 		}
+		codexFollow.doneAt = delegatedDoneAt(brainStore.Turn)
 		codexFollow.stated = func(sessionID string) bool { return sessionID == brainService.CurrentHostSessionID() }
 		w.ObserveSessions(codexFollow.Observe)
 	}

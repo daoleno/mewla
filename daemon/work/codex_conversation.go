@@ -74,6 +74,15 @@ type ProviderActivity struct {
 	// Activity (a Claude API error message, a Codex error event). A transport
 	// drop can end an Activity as completed; Error keeps that distinguishable.
 	Error *ProviderActivityError `json:"error,omitempty"`
+	// Sleep is set while the running Activity sleeps by the agent's own
+	// choice (Codex's clock tool).
+	Sleep *ProviderSleep `json:"sleep,omitempty"`
+}
+
+// ProviderSleep is a wait the agent chose within its turn.
+type ProviderSleep struct {
+	Since string `json:"since"`
+	Until string `json:"until"`
 }
 
 // ProviderActivityError is the provider-native error that settled an
@@ -138,6 +147,7 @@ func (l *providerActivityLifecycle) settle(id string, status ProviderActivitySta
 	}
 	l.activity.Status = status
 	l.activity.SettledAt = settledAt
+	l.activity.Sleep = nil
 }
 
 // recordError attaches the provider error record that settled the current
@@ -551,6 +561,8 @@ type codexConversationBuilder struct {
 	commandCallBySession map[string]string
 	eventByCall          map[string]int
 	sessionByCall        map[string]string
+	// sleepCall is the call the running turn sleeps in.
+	sleepCall string
 	// assistantMirror is the assistant message the previous record showed,
 	// waiting for its other form (see codexAssistantForm).
 	assistantMirror *codexAssistantForm
@@ -1014,6 +1026,7 @@ func (b *codexConversationBuilder) consumeResponseItem(lineNumber int, timestamp
 		Role      string          `json:"role"`
 		Content   json.RawMessage `json:"content"`
 		Name      string          `json:"name"`
+		Namespace string          `json:"namespace"`
 		Arguments string          `json:"arguments"`
 		CallID    string          `json:"call_id"`
 		Status    string          `json:"status"`
@@ -1049,7 +1062,10 @@ func (b *codexConversationBuilder) consumeResponseItem(lineNumber int, timestamp
 		callID := firstNonEmpty(payload.CallID, payload.ID)
 		b.upsertWebSearchEnd(lineNumber, timestamp, callID, "", payload.Action, codexWebSearchStatus(payload.Status))
 	case "function_call":
-		if isCodexPlanTool(payload.Name) {
+		if payload.Namespace == codexClockNamespace && payload.Name == "sleep" {
+			// The Activity says it sleeps, and until when: no row of its own.
+			b.startSleep(timestamp, payload.CallID, payload.Arguments)
+		} else if isCodexPlanTool(payload.Name) {
 			explanation, plan := codexPlanToolArguments(payload.Arguments)
 			b.addPlanUpdate(lineNumber, timestamp, payload.CallID, explanation, plan)
 		} else if isCodexExecWrapperTool(payload.Name) {
@@ -1074,6 +1090,9 @@ func (b *codexConversationBuilder) consumeResponseItem(lineNumber int, timestamp
 			b.addToolStart(lineNumber, timestamp, payload.CallID, payload.Name, payload.Arguments, "running", command)
 		}
 	case "function_call_output":
+		if b.endSleep(payload.CallID) {
+			return
+		}
 		output := codexFunctionOutputText(payload.Output, payload.Content)
 		if b.codeOutput(lineNumber, timestamp, payload.CallID, output) {
 			return
@@ -1103,6 +1122,38 @@ func (b *codexConversationBuilder) consumeResponseItem(lineNumber int, timestamp
 	case "reasoning":
 		b.upsertReasoning(lineNumber, timestamp, codexConversationContentText(payload.Summary), true)
 	}
+}
+
+// codexClockNamespace is the namespace of Codex's clock tools: "sleep" is how a
+// turn waits, in Persistent mode for up to twelve hours at a time. The record
+// has its call when it begins and nothing more until it ends.
+const codexClockNamespace = "clock"
+
+func (b *codexConversationBuilder) startSleep(timestamp, callID, arguments string) {
+	b.sleepCall = strings.TrimSpace(callID)
+	var input struct {
+		DurationMs int64 `json:"duration_ms"`
+	}
+	since := parseNormalizedCodexTimestamp(normalizeCodexTimestamp(timestamp))
+	if !b.activityLifecycle.running() || since.IsZero() || json.Unmarshal([]byte(arguments), &input) != nil || input.DurationMs <= 0 {
+		return
+	}
+	b.activityLifecycle.activity.Sleep = &ProviderSleep{
+		Since: since.Format(time.RFC3339Nano),
+		Until: since.Add(time.Duration(input.DurationMs) * time.Millisecond).Format(time.RFC3339Nano),
+	}
+}
+
+// endSleep wakes the turn if callID is the call it sleeps in.
+func (b *codexConversationBuilder) endSleep(callID string) bool {
+	if b.sleepCall == "" || b.sleepCall != strings.TrimSpace(callID) {
+		return false
+	}
+	b.sleepCall = ""
+	if activity := b.activityLifecycle.activity; activity != nil {
+		activity.Sleep = nil
+	}
+	return true
 }
 
 func shouldFinishPendingReasoningForEvent(eventType string) bool {

@@ -79,7 +79,7 @@ func TestActiveReviewWaitPreservesOwnerAndFailedHandlingDoesNotLoop(t *testing.T
 }
 
 func TestSupervisorFreshProgressVersusCachedRunningAndDeadProducer(t *testing.T) {
-	for _, mode := range []string{"fresh", "cached", "dead"} {
+	for _, mode := range []string{"fresh", "asleep", "cached", "dead"} {
 		t.Run(mode, func(t *testing.T) {
 			store, err := NewStore(t.TempDir())
 			if err != nil {
@@ -96,6 +96,10 @@ func TestSupervisorFreshProgressVersusCachedRunningAndDeadProducer(t *testing.T)
 			observation := watcher.ProviderActivityObservation{ID: "activity", Status: "running", StartedAt: base, ProgressAt: base}
 			if mode == "fresh" {
 				observation.ProgressAt = now
+			}
+			if mode == "asleep" {
+				// Silent since it began, by its own choice, for hours.
+				observation.AsleepUntil = base.Add(3 * time.Hour)
 			}
 			fw := &fakeWatcher{providerEvidence: map[string]watcher.ProviderActivityObservation{"worker": observation}}
 			service := newTestService(t, store, fw, nil)
@@ -117,6 +121,14 @@ func TestSupervisorFreshProgressVersusCachedRunningAndDeadProducer(t *testing.T)
 			}
 			if mode == "fresh" && !st.Attempt.LeaseDeadline.After(now) {
 				t.Fatal("fresh source progress did not renew")
+			}
+			if mode == "asleep" {
+				for ; now.Before(observation.AsleepUntil); now = now.Add(5 * time.Minute) {
+					service.ReconcileDelegatedSessions(workers)
+					if st, _ = store.FSM().State(lifecycle.WorkID(item.ID)); st.Attempt == nil || st.Review != nil || !st.Attempt.LeaseDeadline.After(now) {
+						t.Fatalf("a sleeping turn lost its Work at %v: %+v", now.Sub(base), st)
+					}
+				}
 			}
 			// No new provider facts: the old running status must eventually lose ownership.
 			now = st.Attempt.LeaseDeadline.Add(lifecycle.LostGrace + time.Second)

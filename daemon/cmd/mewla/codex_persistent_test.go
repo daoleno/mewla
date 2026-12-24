@@ -1,0 +1,183 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/daoleno/mewla/daemon/agentevents"
+	"github.com/daoleno/mewla/daemon/agentevents/codex"
+	"github.com/daoleno/mewla/daemon/classifier"
+	"github.com/daoleno/mewla/daemon/codexctl"
+	"github.com/daoleno/mewla/daemon/watcher"
+)
+
+// persistentWorker is a delegated Worker whose turn runs in Persistent mode.
+func persistentWorker(t *testing.T, socket string, reportedDone *time.Time) (*codexEvents, *codexSession) {
+	t.Helper()
+	events := newCodexEvents(context.Background(), agentevents.NewHub())
+	events.doneAt = func(string) (time.Time, bool) {
+		if reportedDone == nil {
+			return time.Time{}, false
+		}
+		return *reportedDone, true
+	}
+	client, err := codexctl.Open(context.Background(), socket, codexctl.DialOptions{ClientName: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	s := &codexSession{owner: events, workerID: "w", socket: socket, cancel: func() {}, mapper: codex.NewMapper("w"), client: client, thread: "t-1"}
+	events.sessions["w"] = s
+	return events, s
+}
+
+func (s *codexSession) feed(t *testing.T, at time.Time, method string, params any) {
+	t.Helper()
+	raw, err := json.Marshal(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.publish(s.mapper.Notification(method, raw, at)...)
+	s.persistentStep(context.Background(), method, raw)
+}
+
+type m = map[string]any
+
+func prompt(turn string) m {
+	return m{"threadId": "t-1", "turnId": turn, "item": m{"type": "userMessage", "id": "u-" + turn, "content": []m{{"type": "text", "text": "go"}}}}
+}
+
+func sleepItem(at time.Time) m {
+	return m{"threadId": "t-1", "turnId": "turn-1", "item": m{"type": "sleep", "id": "s1", "durationMs": 3600000, "startedAtMs": at.UnixMilli(), "completedAtMs": nil}}
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatal(what)
+}
+
+func TestPersistentModeEndsWithTheWork(t *testing.T) {
+	thread := startFakeCodexThread(t)
+	thread.effort = "persistent"
+	at := time.Now().UTC().Add(-time.Minute)
+	done := at.Add(30 * time.Second)
+	_, s := persistentWorker(t, thread.socket, &done)
+	s.feed(t, at, "thread/started", m{"thread": m{"id": "t-1"}})
+	s.feed(t, at, "turn/started", m{"threadId": "t-1", "turn": m{"id": "turn-1"}})
+	s.feed(t, at, "item/started", prompt("turn-1"))
+	s.feed(t, done.Add(time.Second), "turn/completed", m{"threadId": "t-1", "turn": m{"id": "turn-1", "status": "completed"}})
+	eventually(t, "the thread stayed in Persistent mode", func() bool {
+		got := thread.applied()
+		return len(got) == 1 && got[0] == "gpt-6-luna/medium"
+	})
+}
+
+func TestPersistentModeStaysWhileTheWorkIsNotDone(t *testing.T) {
+	thread := startFakeCodexThread(t)
+	thread.effort = "persistent"
+	at := time.Now().UTC().Add(-time.Minute)
+	before := at.Add(-time.Second)
+	for name, done := range map[string]*time.Time{"no report": nil, "told more since": &before} {
+		_, s := persistentWorker(t, thread.socket, done)
+		s.feed(t, at, "thread/started", m{"thread": m{"id": "t-1"}})
+		s.feed(t, at, "turn/started", m{"threadId": "t-1", "turn": m{"id": "turn-1"}})
+		s.feed(t, at, "item/started", prompt("turn-1"))
+		s.feed(t, at, "item/started", sleepItem(at))
+		s.feed(t, at.Add(time.Second), "turn/completed", m{"threadId": "t-1", "turn": m{"id": "turn-1", "status": "completed"}})
+		time.Sleep(100 * time.Millisecond)
+		if got := thread.applied(); len(got) != 0 {
+			t.Fatalf("%s: settings changed: %v", name, got)
+		}
+	}
+}
+
+// An agent that reported its work done and then sleeps would go on beyond its
+// brief.
+func TestASleepAfterTheWorkIsDoneEndsTheTurn(t *testing.T) {
+	server, socket := startStopAppServer(t, nil, 0)
+	at := time.Now().UTC().Add(-time.Minute)
+	done := at.Add(30 * time.Second)
+	_, s := persistentWorker(t, socket, &done)
+	s.feed(t, at, "thread/started", m{"thread": m{"id": "t-1"}})
+	s.feed(t, at, "turn/started", m{"threadId": "t-1", "turn": m{"id": "turn-1"}})
+	s.feed(t, at, "item/started", prompt("turn-1"))
+	s.feed(t, done.Add(time.Second), "item/started", sleepItem(done))
+	eventually(t, "the turn was not ended", func() bool {
+		methods, params := server.calls()
+		for i, method := range methods {
+			if method == "turn/interrupt" && params[i]["turnId"] == "turn-1" {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// After a daemon restart nothing names a sleeping turn but the thread the
+// attach returns: a Stop must still reach it, and the Session still says until
+// when it sleeps.
+func TestAStopReachesATurnThatSleepsThroughARestart(t *testing.T) {
+	server, socket := startStopAppServer(t, []codexctl.BackgroundTerminal{{ItemID: "c1", ProcessID: "7", Command: "serve"}}, 0)
+	events, s := persistentWorker(t, socket, nil)
+	now := time.Now().UTC().Truncate(time.Second)
+	s.feed(t, now, "thread/started", m{"thread": m{"id": "t-1"}})
+	resumed, _ := json.Marshal(m{"thread": m{"id": "t-1", "turns": []m{
+		{"id": "old", "status": "completed", "items": []m{}},
+		{"id": "turn-1", "status": "inProgress", "startedAt": now.Add(-time.Hour).Unix(), "items": []m{
+			{"type": "userMessage", "id": "u1"},
+			{"type": "commandExecution", "id": "c1", "status": "inProgress", "command": "serve"},
+			{"type": "sleep", "id": "s0", "durationMs": 1000, "startedAtMs": now.Add(-time.Hour).UnixMilli(), "completedAtMs": now.Add(-59 * time.Minute).UnixMilli()},
+			{"type": "sleep", "id": "s1", "durationMs": 3600000, "startedAtMs": now.Add(-10 * time.Minute).UnixMilli(), "completedAtMs": nil},
+		}}}}})
+	s.publish(s.mapper.Resumed(resumed, now)...)
+	s.noteResumedCommands(resumed, s.mapper.Turn())
+
+	probe := newEventActivityProbe(events.hub, transcriptProbe{watcher.ProviderActivityObservation{
+		ProbeState: watcher.ProbeStateOK, Status: "running", ID: "rollout:activity:turn-1", AdmissionID: "e1", InputSHA256: "digest"}})
+	got := probe.ObserveProviderActivity(classifier.Worker{ID: "w"}, now)
+	until := now.Add(50 * time.Minute)
+	if got.ID != "turn-1" || got.Status != "running" || !got.StartedAt.Equal(now.Add(-time.Hour)) || !got.AsleepUntil.Equal(until) || got.InputSHA256 != "digest" {
+		t.Fatalf("observation = %+v", got)
+	}
+	if !got.Lively(now.Add(45*time.Minute), 10*time.Minute) || got.Lively(now.Add(61*time.Minute), 10*time.Minute) {
+		t.Fatal("a sleeping turn is alive until its sleep is well over")
+	}
+	if at := probe.AsleepUntil("w"); !at.Equal(until) {
+		t.Fatalf("asleep until %v", at)
+	}
+
+	if handled, err := events.interrupt("w"); !handled || err != nil {
+		t.Fatalf("interrupt = %v, %v", handled, err)
+	}
+	methods, params := server.calls()
+	interrupted, ended := false, false
+	for i, method := range methods {
+		interrupted = interrupted || method == "turn/interrupt" && params[i]["turnId"] == "turn-1"
+		ended = ended || method == "thread/backgroundTerminals/terminate" && params[i]["processId"] == "7"
+	}
+	if !interrupted || !ended {
+		t.Fatalf("calls = %v", methods)
+	}
+
+	// A message wakes it; the same turn goes on.
+	s.feed(t, now, "item/completed", m{"threadId": "t-1", "turnId": "turn-1", "item": m{"type": "sleep", "id": "s1", "durationMs": 3600000, "startedAtMs": now.UnixMilli(), "completedAtMs": now.UnixMilli()}})
+	if at := probe.AsleepUntil("w"); !at.IsZero() {
+		t.Fatalf("still asleep until %v", at)
+	}
+}
+
+type transcriptProbe struct {
+	observation watcher.ProviderActivityObservation
+}
+
+func (p transcriptProbe) ObserveProviderActivity(classifier.Worker, time.Time) watcher.ProviderActivityObservation {
+	return p.observation
+}
+func (transcriptProbe) ForgetProviderActivity(string) {}

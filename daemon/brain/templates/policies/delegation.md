@@ -5,6 +5,7 @@ Mewla Workers are visible execution Sessions started with mewla worker spawn; th
 ## Brief
 
 - Give one Worker one coherent concern: the outcome, cwd, context it cannot cheaply discover (findings with sources, prior decisions, the open unknown), acceptance criteria, constraints, the proof you need and the report shape. Link paths instead of pasting transcripts or this policy; skip empty sections and rules the Worker protocol already carries. playbooks/delegate-brief.md covers what proof to ask for; playbooks/size-proof.md covers how much, its budget in the brief and which review findings block.
+- The reasoning level persistent (mewla brain executors lists the Codex models that have it) keeps one turn going by itself for up to a day, sleeping between looks: use it when the user asks for it, or for a long goal that can be checked, such as watching something to its end, making a test suite green or long research, and not for ordinary work, since every wake-up is paid for and nobody asks before the next one. Its brief needs an end condition and limits (what not to touch, how much to spend, when to come back to you); it may sleep for hours and is healthy, and mewla worker send wakes it at once.
 - Reuse a capable Worker across stages. Run Workers in parallel only for concerns that share no fragile state or open decision.
 
 ## Review

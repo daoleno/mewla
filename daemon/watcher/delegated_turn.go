@@ -44,7 +44,10 @@ type ProviderActivityObservation struct {
 	StartedAt time.Time
 	SettledAt time.Time
 	// ProgressAt is source event time, never the time a cached status was read.
-	ProgressAt           time.Time
+	ProgressAt time.Time
+	// AsleepUntil is set while the turn sleeps by its own choice: it writes
+	// nothing until then, and is as alive as a turn that writes (Lively).
+	AsleepUntil          time.Time
 	AdmissionStream      string
 	AdmissionID          string
 	AdmissionCursor      uint64
@@ -76,6 +79,16 @@ type ProviderActivityObservation struct {
 	// failed, and CompactFailure what it said.
 	CompactFailedAt time.Time
 	CompactFailure  string
+}
+
+// Lively says a running turn moved within grace, or sleeps until a time not
+// yet passed by that long.
+func (o ProviderActivityObservation) Lively(now time.Time, grace time.Duration) bool {
+	if o.ProgressAt.After(now) {
+		return false
+	}
+	oldest := now.Add(-grace)
+	return !o.ProgressAt.Before(oldest) || !o.AsleepUntil.IsZero() && !o.AsleepUntil.Before(oldest)
 }
 
 // ProviderActivityError mirrors the provider-native error record: category
@@ -150,6 +163,13 @@ func bareProcessCommand(command string) string {
 		return ""
 	}
 	return fields[0]
+}
+
+// ProviderSleepProbe also says, from what the agent pushed and without reading
+// anything, until when a Session's running turn sleeps: every Session's list
+// row shows it, not only a delegated Worker's.
+type ProviderSleepProbe interface {
+	AsleepUntil(sessionID string) time.Time
 }
 
 // ProviderFactSourceID derives the stable provider source identity for the

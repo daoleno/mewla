@@ -35,76 +35,12 @@
     }
   },
   {
-    "call": "sleep",
-    "tool": {
-      "kind": "wait",
-      "status": "done",
-      "duration_ms": 60005
-    }
-  },
-  {
-    "call": "sleep",
-    "tool": {
-      "kind": "wait",
-      "status": "done",
-      "duration_ms": 60006
-    }
-  },
-  {
-    "call": "sleep",
-    "tool": {
-      "kind": "wait",
-      "status": "done",
-      "duration_ms": 60005
-    }
-  },
-  {
     "call": "exec_command",
     "tool": {
       "kind": "command",
       "target": "/home/me/workspace/mewla/daemon/tmp/mewla-dev brain work get -id 718c7e02-8140-491f-a8c4-91e132426503 --json | jq '{work:(.brain_work|{status}),last:[.brain_work_events[]|{kind,summary,created_at}]|.[-2:]}'",
       "status": "done",
       "duration_ms": 67
-    }
-  },
-  {
-    "call": "sleep",
-    "tool": {
-      "kind": "wait",
-      "status": "done",
-      "duration_ms": 60005
-    }
-  },
-  {
-    "call": "sleep",
-    "tool": {
-      "kind": "wait",
-      "status": "done",
-      "duration_ms": 60007
-    }
-  },
-  {
-    "call": "sleep",
-    "tool": {
-      "kind": "wait",
-      "status": "done",
-      "duration_ms": 60007
-    }
-  },
-  {
-    "call": "sleep",
-    "tool": {
-      "kind": "wait",
-      "status": "done",
-      "duration_ms": 60006
-    }
-  },
-  {
-    "call": "sleep",
-    "tool": {
-      "kind": "wait",
-      "status": "done",
-      "duration_ms": 60007
     }
   },
   {
@@ -139,38 +75,6 @@
       "kind": "image",
       "target": "/tmp/skytrip-brain-review.MXLBd2n2/first.jpg",
       "status": "done"
-    }
-  },
-  {
-    "call": "sleep",
-    "tool": {
-      "kind": "wait",
-      "status": "done",
-      "duration_ms": 60006
-    }
-  },
-  {
-    "call": "sleep",
-    "tool": {
-      "kind": "wait",
-      "status": "done",
-      "duration_ms": 60016
-    }
-  },
-  {
-    "call": "sleep",
-    "tool": {
-      "kind": "wait",
-      "status": "done",
-      "duration_ms": 60007
-    }
-  },
-  {
-    "call": "sleep",
-    "tool": {
-      "kind": "wait",
-      "status": "done",
-      "duration_ms": 60007
     }
   },
   {
@@ -216,14 +120,6 @@
     }
   },
   {
-    "call": "sleep",
-    "tool": {
-      "kind": "wait",
-      "status": "done",
-      "duration_ms": 60006
-    }
-  },
-  {
     "call": "exec_command",
     "tool": {
       "kind": "command",
@@ -238,22 +134,6 @@
       "kind": "image",
       "target": "/tmp/skytrip-brain-review.MXLBd2n2/second.jpg",
       "status": "done"
-    }
-  },
-  {
-    "call": "sleep",
-    "tool": {
-      "kind": "wait",
-      "status": "done",
-      "duration_ms": 60007
-    }
-  },
-  {
-    "call": "sleep",
-    "tool": {
-      "kind": "wait",
-      "status": "done",
-      "duration_ms": 60007
     }
   }
 ]

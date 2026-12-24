@@ -26,9 +26,10 @@ export function workerStatusLabel(status: WorkerStatus): string {
 
 const RELAUNCH_WORD = { restarting: 'Restarting', waiting: 'Waiting', restarted: 'Restarted', stopped: 'Stopped' } as const;
 
-/** The Session header's state word: its agent's restart while that is the news, else its status. */
-export function sessionStateWord(worker: Pick<Worker, 'status' | 'relaunch'>): string {
-  return worker.relaunch ? RELAUNCH_WORD[worker.relaunch.state] : workerStatusLabel(worker.status);
+/** The Session header's state word: its agent's restart while that is the news, that it sleeps, else its status. */
+export function sessionStateWord(worker: Pick<Worker, 'status' | 'relaunch' | 'asleep_until'>): string {
+  if (worker.relaunch) return RELAUNCH_WORD[worker.relaunch.state];
+  return worker.status === 'running' && worker.asleep_until ? 'Sleeping' : workerStatusLabel(worker.status);
 }
 
 export function buildWorkerSessionAccessibilityLabel({
