@@ -38,6 +38,9 @@ type Payload struct {
 	Source       string          `json:"source"`
 	ToolName     string          `json:"tool_name"`
 	ToolInput    json.RawMessage `json:"tool_input"`
+	// PermissionMode is the mode the Session is in when the hook fires
+	// ("bypassPermissions", "default", "plan"…); not every event has it.
+	PermissionMode string `json:"permission_mode"`
 	Error        string          `json:"error"`
 	ErrorDetails string          `json:"error_details"`
 }
@@ -151,6 +154,17 @@ func Approval(id string, p Payload) agentevents.Approval {
 			{ID: "deny", Label: "Deny", Scope: "deny"},
 		},
 	}
+}
+
+// BashCommand is the command of a Bash tool call's input, "" when it has none.
+func BashCommand(input json.RawMessage) string {
+	var in struct {
+		Command string `json:"command"`
+	}
+	if json.Unmarshal(input, &in) != nil || strings.TrimSpace(in.Command) == "" {
+		return ""
+	}
+	return in.Command
 }
 
 // describedAs is the line Claude gives a tool call to say what it is for

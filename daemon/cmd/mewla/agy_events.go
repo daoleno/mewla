@@ -354,6 +354,9 @@ func (c *agyConn) request(ctx context.Context, message map[string]any) (work.Ant
 // to the Session. A permission nobody answered for a delegated Worker is
 // refused with the reason, so agy is never left waiting.
 func (c *agyConn) ask(ask work.AntigravityAsk) {
+	if ask.Kind == "permission" && c.answerUnasked(ask) {
+		return
+	}
 	c.mu.Lock()
 	if _, known := c.asking[ask.ID]; known {
 		c.mu.Unlock()
@@ -388,6 +391,26 @@ func (c *agyConn) ask(ask work.AntigravityAsk) {
 		}
 		_ = c.write(map[string]any{"t": "decide", "id": ask.ID, "option": decision.OptionID, "by": "mewla"})
 	}()
+}
+
+// answerUnasked answers a permission agy asks in a Session launched without
+// them (unasked.go).
+func (c *agyConn) answerUnasked(ask work.AntigravityAsk) bool {
+	a := agentevents.Approval{ID: ask.ID, ConversationID: c.conversation, Kind: ask.Kind, Tool: ask.Tool, Summary: ask.Summary}
+	command := ""
+	if ask.Tool == "Command" {
+		command = ask.Summary
+	}
+	refused, handled := c.owner.service.unaskedRequest(c.workerID, antigravityUnaskedFlag, a, command)
+	if !handled {
+		return false
+	}
+	option := "allow"
+	if refused {
+		option = agyDenyOption(ask)
+	}
+	_ = c.write(map[string]any{"t": "decide", "id": ask.ID, "option": option, "by": "mewla"})
+	return true
 }
 
 func agyDenyOption(ask work.AntigravityAsk) string {

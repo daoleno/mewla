@@ -67,15 +67,19 @@ type agentEventService struct {
 	// so an answer from here names the same showing as the app's would.
 	askedAt func(sessionID, promptID string) *time.Time
 
-	// scratchRoot is the directory the daemon makes every delegated Worker's
-	// scratch under, and worktreeRoot where Workers keep git worktrees; both
-	// are empty (nothing is answered automatically) until main sets them.
+	// home, stateRoot (~/.mewla), scratchRoot (where every delegated Worker's
+	// scratch is made) and worktreeRoot (where Workers keep git worktrees) are
+	// what an unasked delete is checked against; main sets them.
+	home         string
+	stateRoot    string
 	scratchRoot  string
 	worktreeRoot string
-	// ownedWorktrees are the worktrees each Worker made, seen in its own
+	// ownedWorktrees are the worktrees each Session made, seen in its own
 	// `git worktree add` commands. No record says more, so the list is lost
-	// with the daemon and a delete in a worktree then goes to Brain.
+	// with the daemon.
 	ownedWorktrees map[string][]string // guarded by mu
+	// hooked is what each Session's last hooks reported (unasked.go).
+	hooked map[string]hookState // guarded by mu
 }
 
 func (s *agentEventService) promptAskedAt(sessionID, promptID string) *time.Time {
@@ -89,7 +93,7 @@ func newAgentEventService(hub *agentevents.Hub, workers func() []*classifier.Wor
 	return &agentEventService{
 		hub: hub, workers: workers, approvalWait: agentApprovalWait, brainWait: agentBrainWait, now: time.Now,
 		routes: map[string]string{}, raised: map[string]bool{}, told: map[string]chan struct{}{}, notes: map[string]string{},
-		ownedWorktrees: map[string][]string{},
+		ownedWorktrees: map[string][]string{}, hooked: map[string]hookState{},
 	}
 }
 
@@ -116,14 +120,12 @@ func (s *agentEventService) handleClaude(ctx context.Context, req control.AgentE
 		// let Claude proceed.
 		return control.Response{OK: true}
 	}
+	s.noteHook(workerID, payload.PermissionMode, req.Env)
 	if payload.HookEvent == "PermissionRequest" {
 		return s.askPrompt(ctx, workerID, payload, req.Env)
 	}
-	switch payload.HookEvent {
-	case "PreToolUse":
+	if payload.HookEvent == "PreToolUse" {
 		s.noteWorktreeAdds(workerID, payload, req.Env)
-	case "SessionStart":
-		s.noteLaunchWorktree(workerID, payload)
 	}
 	now := s.now().UTC()
 	if event, ok := s.rebind(workerID, payload, now); ok {
@@ -229,6 +231,11 @@ func (s *agentEventService) prune() {
 			delete(s.ownedWorktrees, id)
 		}
 	}
+	for id := range s.hooked {
+		if !live[id] {
+			delete(s.hooked, id)
+		}
+	}
 	s.mu.Unlock()
 }
 
@@ -324,7 +331,7 @@ func runAgentEvent(args []string, stderr io.Writer) error {
 		AgentEvent: &control.AgentEventRequest{
 			Source:   fs.Arg(0),
 			WorkerID: strings.TrimSpace(os.Getenv("MEWLA_WORKER_ID")),
-			Env:      scratchHookEnv(os.Getenv),
+			Env:      hookEnv(os.Getenv),
 			Payload:  payload,
 		},
 	}, 595*time.Second)
@@ -372,7 +379,7 @@ func (s *agentEventService) approvals(workerID string, forApp bool) []control.Ap
 			if forApp && route == routeBrain {
 				continue
 			}
-			item := control.Approval{ID: a.ID, WorkerID: id, Kind: a.Kind, Tool: a.Tool, Summary: a.Summary, Route: route, Options: []control.ApprovalOption{}}
+			item := control.Approval{ID: a.ID, WorkerID: id, Kind: a.Kind, Tool: a.Tool, Summary: a.Summary, Does: a.Does, Route: route, Options: []control.ApprovalOption{}}
 			for _, o := range a.Options {
 				item.Options = append(item.Options, control.ApprovalOption{ID: o.ID, Label: o.Label, Scope: o.Scope})
 			}
@@ -569,7 +576,7 @@ func (a appApprovals) Pending(workerID string) []server.ApprovalWire {
 	}
 	out := make([]server.ApprovalWire, 0, len(pending))
 	for _, item := range pending {
-		wire := server.ApprovalWire{ID: item.ID, Kind: item.Kind, Tool: item.Tool, Summary: item.Summary, Options: []server.ApprovalOptionWire{}}
+		wire := server.ApprovalWire{ID: item.ID, Kind: item.Kind, Tool: item.Tool, Summary: item.Summary, Does: item.Does, Options: []server.ApprovalOptionWire{}}
 		for _, o := range item.Options {
 			wire.Options = append(wire.Options, server.ApprovalOptionWire{ID: o.ID, Label: o.Label, Scope: o.Scope})
 		}

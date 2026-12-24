@@ -66,7 +66,9 @@ them in three places:
 The first explicit answer stands. A terminal answer, which is inferred, gives
 way to the app's or Brain's answer if that is recorded a moment later.
 
-**One request, one record.** A delegated Worker's Claude permission is asked
+**One request, one record.** (A prompt answered unasked in bypass mode is not a
+request and is not in this record.) A delegated Worker's Claude permission in a
+mode that asks is asked
 twice at once: the dialog on its screen, and the PermissionRequest hook, whose
 decision is routed to Brain and is not in the app's list. When the dialog is
 answered by its key (from a device, or `mewla worker answer` with an option the

@@ -370,3 +370,17 @@ func TestWorkerWireCarriesThePlainAsk(t *testing.T) {
 		t.Fatalf("asking = %q (%v)", wire.Asking, err)
 	}
 }
+
+// A Session the person started, asking through its agent: the card gets the
+// sentence too, in the agent's own words for the call.
+func TestAPersonsOwnApprovalIsAskedInWords(t *testing.T) {
+	rig := newHeldRig(t)
+	rig.srv.SetAgentApprovals(fakeApprovals{"own": {{ID: "a", Tool: "Bash", Summary: "git push origin main", Does: "Push the release branch"}}})
+	own := &classifier.Worker{ID: "own", State: classifier.StateRunning}
+	if got := rig.srv.askingLine(own); got != "Asks permission to run a command: Push the release branch." {
+		t.Fatalf("asking = %q", got)
+	}
+	if got := rig.srv.askingLine(&classifier.Worker{ID: "other", State: classifier.StateRunning}); got != "" {
+		t.Fatalf("asking = %q", got)
+	}
+}

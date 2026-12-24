@@ -356,6 +356,8 @@ type Approval struct {
 	Kind     string `json:"kind,omitempty"`
 	Tool     string `json:"tool,omitempty"`
 	Summary  string `json:"summary,omitempty"`
+	// Does is the agent's own line for what the call is for.
+	Does string `json:"does,omitempty"`
 	// Route says who answers now: "brain" first for a delegated Worker's
 	// blocked action, "user" once Brain escalated or did not answer.
 	Route   string           `json:"route,omitempty"`

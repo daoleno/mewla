@@ -509,6 +509,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	agentEvents := newAgentEventService(eventHub, w.Workers)
 	agentEvents.stop = ctx.Done()
 	agentEvents.stateDir = stateDir
+	agentEvents.home, agentEvents.stateRoot = home, statedir.Default(home)
 	agentEvents.scratchRoot = filepath.Join(statedir.Default(home), "t")
 	if root, err := work.DefaultWorktreeRoot(); err == nil {
 		agentEvents.worktreeRoot = root
@@ -691,6 +692,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	opencodeFollow := newOpencodeEvents(ctx, eventHub, func(worker *classifier.Worker) string {
 		return providerOf(execs, worker.ExecutorID, worker.Command)
 	})
+	opencodeFollow.unasked = agentEvents.unaskedRequest
 	w.ObserveSessions(opencodeFollow.Observe)
 	senders, stops := []watcher.StructuredSender{opencodeFollow.send}, []func(string) (bool, error){opencodeFollow.interrupt}
 	piFollow := newPiEvents(ctx, eventHub, w.Workers)
@@ -752,6 +754,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	w.SetStructuredInterrupt(firstHandledStop(stops...))
 	w.SetTurnCommandStop(turnCommandScope(w, execs, adapters, eventHub))
 	w.SetPromptEnricher(choicePromptEnricher(w, execs))
+	w.SetUnaskedPrompts(agentEvents.unaskedPrompts(recordedPermissionMode(execs)))
 	controlHandler := &controlApp{
 		cardsEveryTurn:  everyTurnTellerFor(execs, adapters),
 		agentEvents:     agentEvents,

@@ -91,10 +91,26 @@ reviews an individual action.
 
 ### Permission prompts of a delegated Worker
 
-A bypassing Worker rarely prompts, but an `ask` rule or organization policy
-applies in every mode, and a command that chose a mode which can ask still does.
 The hook file registers `PermissionRequest` besides the events it already
-followed. For a Worker that Brain delegated (it has a Work and a turn;
+followed.
+
+**Bypass mode** (`cmd/mewla/unasked.go`). A prompt whose payload says
+`permission_mode` is `bypassPermissions`, other than `AskUserQuestion` and
+`ExitPlanMode`, is answered in the hook at once: allow, or deny with the reason
+when the Bash command deletes a protected place (`daemon/deletecheck`, whose
+package comment lists them). The Work records `permission.auto_allowed` or
+`permission.refused`; neither is actionable, so Brain is not woken. Claude draws
+its dialog while the hook runs, so the screen reader
+(`daemon/watcher/unasked.go`) takes a permission dialog of such a Session for
+work going on: no blocked turn, card, row or push. The mode is the last one a
+hook reported, or else the transcript's last `permission-mode` record. A dialog
+still there after 3 seconds (the daemon restarted while it asked, or the Claude
+has no Mewla hooks) gets the Yes or No key after the same delete check; one that
+cannot be answered is shown after 20 seconds like any other. Antigravity
+(`--dangerously-skip-permissions`) and OpenCode (`--auto`) asks are answered by
+the same rule.
+
+**A mode that asks.** For a Worker that Brain delegated (it has a Work and a turn;
 `cmd/mewla/permission_gate.go`) a prompt takes this path:
 
 1. **Brain first.** The daemon opens a `permission` approval and raises
@@ -141,7 +157,7 @@ followed. For a Worker that Brain delegated (it has a Work and a turn;
    leaves no unresolved review and Brain is not woken again; the user's
    later answer is not Brain's disposition and does not touch the review.
 3. **The user, only if needed.** On `escalate`, or if Brain does not answer within
-   two minutes, the approval becomes an ordinary approval card in the app.
+   three minutes, the approval becomes an ordinary approval card in the app.
 4. **No Worker waits at a prompt.** If nobody answers before the hook's own
    timeout (590 s), the prompt is denied with a message saying so. A daemon that
    is stopping ends pending questions at once instead of holding the shutdown.
