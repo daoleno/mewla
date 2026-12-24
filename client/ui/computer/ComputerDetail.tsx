@@ -16,6 +16,7 @@ import { connection, current, servers, switchTo, workers } from "../session";
 import { goHome, nav, openSession, openWorkDetail } from "../shell/nav";
 import { clock } from "../calendar/clock";
 import { openNotificationLink } from "../push/push";
+import { AgentVersions } from "./AgentVersions";
 import { computersView, computerTwins, otherState, pairsHere, switchName, when } from "./computers";
 import { daemon } from "../more/daemon";
 import { answeredNow, askFailedNow, askSessionWorks, connectCount, destinationOf, sessionWorkOf, sessionWorks, sessionWorksGeneration } from "./sessionWorks";
@@ -322,6 +323,9 @@ export function ComputerDetail(props: { computerKey: string }) {
             <Row testID="computer-detail-pair" lead={tile("qr-code")} title="Pair with this app" subtitle="To use it directly: its terminals and screen" chevron onPress={() => nav.push({ name: "pair" })} />
           </If></If>
         </Section></If>
+
+        {/* Only a computer paired with this app answers for its agents. */}
+        <If when={e().server}>{(s) => <AgentVersions server={s()} up={e().reach === "current" ? connection() === "connected" : !otherState(s()).dim} />}</If>
 
         {/* Its load: one line, the tiles under it. Only what it said while online; nothing from before. */}
         <If when={load()}>{(l) => <Section testID="computer-detail-resources">

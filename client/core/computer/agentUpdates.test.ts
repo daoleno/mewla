@@ -1,0 +1,28 @@
+import { describe, expect, test } from "bun:test";
+import { agentKindOf, behindNote } from "./agentUpdates";
+
+describe("an agent that stays behind", () => {
+  test("one that is current, or on its way, says nothing", () => {
+    expect(behindNote({ id: "codex", version: "0.180.0" })).toBeNull();
+    expect(behindNote({ id: "codex", version: "0.177.4", waiting: true, updating: true })).toBeNull();
+  });
+
+  test("the reason and the one action", () => {
+    const codex = { id: "codex", version: "0.177.4", latest: "0.180.0", command: "codex update" };
+    expect(behindNote({ ...codex, reason: "failed" })).toEqual({ text: "Couldn't update to 0.180.0", action: "retry" });
+    expect(behindNote({ ...codex, reason: "failed", cause: "No network" })).toEqual({ text: "Couldn't update to 0.180.0 · No network", action: "retry" });
+    expect(behindNote({ ...codex, reason: "skipped" })).toEqual({ text: "It stays here · 0.180.0 doesn't work with Mewla", action: "retry" });
+    expect(behindNote({ id: "codex", reason: "broken", cause: "cannot find its program" })).toEqual({ text: "It doesn't start · cannot find its program", action: "retry" });
+    expect(behindNote({ ...codex, reason: "pinned" })).toEqual({ text: "It is pinned · 0.180.0 is out", action: "copy" });
+    expect(behindNote({ ...codex, reason: "not_writable" })).toEqual({ text: "It needs an administrator to update to 0.180.0", action: "copy" });
+    expect(behindNote({ ...codex, command: undefined, reason: "in_app", app: "ChatGPT" })).toEqual({ text: "0.180.0 comes with an update of ChatGPT" });
+    expect(behindNote({ ...codex, service: true, reason: "turned_off" })).toEqual({ text: "Its background service has updates turned off · 0.180.0 is out", action: "copy" });
+    // A reason this app does not know still says what is so.
+    expect(behindNote({ ...codex, command: undefined, reason: "new_one" })).toEqual({ text: "0.180.0 is out · Update it the way it was installed", action: undefined });
+  });
+
+  test("Antigravity's command is agy", () => {
+    expect(agentKindOf("agy")).toBe("antigravity");
+    expect(agentKindOf("codex")).toBe("codex");
+  });
+});

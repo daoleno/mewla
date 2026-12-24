@@ -131,6 +131,7 @@ func processesWithin(maxAge time.Duration, wholeList bool) (map[int]Process, err
 
 // Owned follows marked processes, recorded exact identities, and their children.
 // It never adopts an unverified numeric process group or command-line substring.
+// A shared agent service first started in a Session is nobody's (shared_service.go).
 func Owned(records map[int]Process, lease Lease) map[int]Process {
 	result := map[int]Process{}
 	if lease.BootID != "" && lease.BootID != bootID() {
@@ -158,7 +159,7 @@ func Owned(records map[int]Process, lease Lease) map[int]Process {
 			}
 		}
 	}
-	return result
+	return withoutSharedServices(records, result)
 }
 func ObserveLeases(dir string) error {
 	leases, err := ListLeases(dir)

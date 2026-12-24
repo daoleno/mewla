@@ -8,6 +8,7 @@ import "../App";
 import { installPlatform, platform } from "../../core/platform";
 import { FakeDaemon } from "../testing/fakeDaemon";
 import { scenario, storage } from "./scenario";
+import { agentVersions } from "./agentVersionsScene";
 import { minisAgentUse, minisDaemon, minisDevices, minisUpdate } from "./minisScene";
 
 // On the Mac (platform macos) the computer in use is this Mac's own daemon: `app.pairing` answers with its key (as
@@ -31,6 +32,7 @@ installPlatform({
     const path = new URL(input).pathname;
     if (path === "/devices") return Promise.resolve(json(minisDevices()));
     if (path === "/daemon-update") return Promise.resolve(json(minisUpdate));
+    if (path === "/agent-updates") return Promise.resolve(json({ agents: agentVersions }));
     if (path === "/agent-use" && (init?.method ?? "GET") === "GET") return Promise.resolve(json(minisAgentUse));
     return fetchBase(input, init);
   },

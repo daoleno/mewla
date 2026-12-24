@@ -134,6 +134,10 @@ func isPiProjectTrustPrompt(command, content string) bool {
 	return !piVersionRe.MatchString(current) && !piChromeRe.MatchString(current)
 }
 
+// InputReady reports whether Mewla reads content, the screen of an agent
+// started with command, as ready for a message.
+func InputReady(command, content string) bool { return isWorkerInputReady(command, content) }
+
 func isWorkerInputReady(command, content string) bool {
 	if workerCommandName(command) == "dsh" {
 		return strings.Contains(content, "DSH ready.")

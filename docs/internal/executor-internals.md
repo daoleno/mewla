@@ -330,6 +330,49 @@ definite non-submission. The normal inventory pass and explicit Session close
 use the same retirement boundary. Accepted/ambiguous and Host/review admissions
 keep their existing handling rules. A final presence check prevents spawn from
 
+## Keeping agents up to date
+
+`daemon/agentupkeep` does it, for Codex so far (`agentupkeep.Keeper`; it runs
+only in the daemon on the default state folder, never in one beside it or with
+`MEWLA_BRAIN_HOST_EXECUTOR=none`). `agentcopy.Resolve` finds the copy a Session
+starts and what installed it, through mise shims.
+
+A pass stages the release in a temporary folder and runs `codexCheck` on it:
+its version, its model list, Mewla's launch line, `watcher.InputReady` on its
+screen, and one turn with a command through `codexctl` against a stand-in
+model. No account and no tokens. One that fails is remembered as skipped in
+`<state>/agent-updates.json` and reported as `agent_update`, which Brain's Watch
+reads. Running out of time is never a failure (`errCheckLate`): a screen is
+unreadable only when it shows the whole turn and still does not read as ready.
+A crash is a failure: a program cut in half ends that way. Being killed is one
+only when it happens three times in a row (macOS kills a program with a broken
+signature each time).
+
+An install is noted in the state file before it begins. What it replaces is set
+aside on the same disk (`.mewla-kept`, `keep.go`) and dropped once the new
+version has started; if it does not start, it is put back without network. The
+updater outlives the daemon and holds `agent-install.lock`, so a restart does
+not cut it off. A daemon that finds the note waits for that lock and mends what
+is left at once. `Keeper.Launching` holds a Codex launch until the install is
+over (at most a minute), and Mewla's own update waits for it too. Success is
+read from the version, not the exit code: npm under mise ends with an error
+after an install that took.
+
+Codex's background service updates itself hourly while its detached updater
+lives. The first Session to run `codex` starts both, so they carry that
+Session's marker and unit. `workerproc.SharedServices` keeps them out of what a
+Session's end stops, and `watcher.KeepSharedServicesApart` moves them to a unit
+of their own on Linux.
+
+The real thing, in throwaway homes (about 30 s each, and the `ghosttyvt`
+flags of `scripts/test-ghosttyvt.sh`); the second also kills a daemon and its
+updater in the middle of the install:
+
+```sh
+MEWLA_TEST_CODEX=/path/to/codex go test -tags ghosttyvt ./agentupkeep -run TestRealCodexPassesTheCheck
+MEWLA_TEST_AGENT_UPDATE=npm go test -tags ghosttyvt ./agentupkeep -run TestRealCodexIsUpdated
+```
+
 ## Credentials and gateway routing
 
 ### Machine-level gateway
