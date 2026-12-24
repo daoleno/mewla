@@ -69,13 +69,22 @@ func personsOpenCode(environ []string) bool {
 	if err != nil {
 		return false
 	}
-	theirs := map[string]string{"HOME": "", "XDG_STATE_HOME": ""}
+	noted := func(home, state string) string {
+		if state == "" {
+			state = filepath.Join(home, ".local", "state")
+		}
+		return filepath.Clean(state)
+	}
+	var theirHome, theirState string
 	for _, entry := range environ {
-		if name, value, _ := strings.Cut(entry, "="); name == "HOME" || name == "XDG_STATE_HOME" {
-			theirs[name] = value
+		switch name, value, _ := strings.Cut(entry, "="); name {
+		case "HOME":
+			theirHome = value
+		case "XDG_STATE_HOME":
+			theirState = value
 		}
 	}
-	return theirs["HOME"] == home && theirs["XDG_STATE_HOME"] == os.Getenv("XDG_STATE_HOME")
+	return theirHome != "" && noted(theirHome, theirState) == noted(home, os.Getenv("XDG_STATE_HOME"))
 }
 
 func isSharedService(p Process) bool {

@@ -46,3 +46,18 @@ func TestInstalledAgentsSayTheVersionThatRuns(t *testing.T) {
 		t.Fatalf("behind: %+v", got)
 	}
 }
+
+// Every kind goes through a pass and what follows it, also one that is only
+// watched.
+func TestAPassOfEveryAgent(t *testing.T) {
+	k := New(Options{StateDir: t.TempDir(), Brain: func() (Brain, bool) { return Brain{}, false }, MoveBrain: func(string, string) {}})
+	for _, agent := range k.agents {
+		agent.resolve = func(string) (agentcopy.Copy, error) {
+			return agentcopy.Copy{Launcher: "/x/agent", Program: "/x/agent", Real: "/x/agent", Manager: agentcopy.Unknown}, nil
+		}
+		agent.version = func(context.Context, string, []string) (string, error) { return "9.9.9", nil }
+		agent.newest = func(context.Context) (string, error) { return "9.9.9", nil }
+		agent.service, agent.align = nil, nil
+		agent.look(context.Background())
+	}
+}

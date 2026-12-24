@@ -68,6 +68,9 @@ func TestOpenCodesServiceIsTheComputersUnlessItHasAHomeOfItsOwn(t *testing.T) {
 		if pid == 30 {
 			return []string{"HOME=/tmp/trial"}
 		}
+		if pid == 20 { // a shell that says where the state is by default
+			return []string{"HOME=" + home, "XDG_STATE_HOME=" + home + "/.local/state"}
+		}
 		return []string{"HOME=" + home}
 	}
 	t.Cleanup(func() { processArgs, processEnviron = args, environ })

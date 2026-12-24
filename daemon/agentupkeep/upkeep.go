@@ -305,12 +305,18 @@ func (k *keeper) Run(ctx context.Context) {
 		case <-timer.C:
 		case <-k.wake:
 		}
-		if k.due() {
-			k.Pass(ctx)
-		}
-		k.followBrain(ctx)
+		k.look(ctx)
 		timer.Reset(pollEvery)
 	}
+}
+
+// look is one look at the agent. One without a source updates itself: it is
+// only watched, for Brain.
+func (k *keeper) look(ctx context.Context) {
+	if k.source != nil && k.due() {
+		k.Pass(ctx)
+	}
+	k.followBrain(ctx)
 }
 
 func (k *keeper) due() bool {
@@ -424,7 +430,7 @@ func (k *keeper) status() Status {
 
 // Pass looks after the agent once.
 func (k *keeper) Pass(ctx context.Context) {
-	if k.off() {
+	if k.off() || k.source == nil {
 		return
 	}
 	k.passMu.Lock()
