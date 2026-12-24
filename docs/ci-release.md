@@ -445,7 +445,7 @@ What a package can change: client/ui and client/core (screens, logic, styles, im
 - **Native changes.** After a change to native code main's packages cannot run on the released apps, so there are none until the next release's app is out; phones then need that app once, as for any release.
 - **Off again.** The host drops every package (`update.release`) and the app's own code starts at once, on the same page, then takes the released package. The app's data is not touched. A release that already waits is simply started.
 
-`ota-early.yml` by hand on a branch builds and signs, and writes to no feed.
+`ota-early.yml` on a branch (`ota-early/**`, or by hand) checks, builds and signs, and writes to no feed.
 
 ## Mewla for Mac
 

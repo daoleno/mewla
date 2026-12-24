@@ -12,7 +12,8 @@ name: OTA early
 # iPhones have no early feed (Apple's guideline 2.5.2).
 on:
   push:
-    branches: [main]
+    # ota-early/**: a change to this workflow, proven with the real keys; only main writes to a feed.
+    branches: [main, "ota-early/**"]
     paths:
       - "client/ui/**"
       - "client/core/**"
