@@ -18,9 +18,15 @@ import (
 //   - NoOwnerTriggerHeld: the Work is open but has refused the firing for
 //     triggerHeldAfter (Brain has another event it never finished, or a Worker
 //     owns the Work).
+//
+// A third is a firing Brain read and left:
+//
+//   - NoOwnerTriggerUnsettled: Brain read the firing and a day later has said
+//     nothing of what came of it. The Work page has it under Stuck by then.
 const (
-	NoOwnerTriggerClosed = "trigger_closed"
-	NoOwnerTriggerHeld   = "trigger_held"
+	NoOwnerTriggerClosed    = "trigger_closed"
+	NoOwnerTriggerHeld      = "trigger_held"
+	NoOwnerTriggerUnsettled = "trigger_unsettled"
 
 	triggerHeldAfter = time.Hour
 )
@@ -87,7 +93,12 @@ func (s *Service) triggerEntry(item Work, now time.Time) (OwnerlessWork, bool) {
 		entry.Since = watch.HeldSince
 		entry.Unmet = []string{fmt.Sprintf("Trigger %q: %s; the Work cannot take it: %s", watch.Title, held, s.workRefusalReason(item.ID))}
 	default:
-		return OwnerlessWork{}, false
+		since := s.store.workListFacts(item).ReviewSince
+		if watch.Paused || since == nil || now.Sub(*since) < StuckAfter {
+			return OwnerlessWork{}, false
+		}
+		entry.Why, entry.Since = NoOwnerTriggerUnsettled, *since
+		entry.Unmet = []string{fmt.Sprintf("Trigger %q fired %s and nothing says what came of it", watch.Title, since.UTC().Format("01-02 15:04Z"))}
 	}
 	return entry, true
 }
@@ -120,4 +131,4 @@ func (s *Service) workRefusalReason(workID string) string {
 }
 
 // triggerNext is what Brain does with a Trigger on the list.
-const triggerNext = "For one listed as trigger_closed or trigger_held (a Trigger's firings do not reach you): a closed Work cannot be reopened, so run `mewla trigger delete -id <trigger_id>` and, if it should keep watching, `mewla trigger create` it again (same -check, -every and -instruction); for trigger_held resolve the earlier event of the Work with continue, or end the Worker's turn on it. Handle a firing with continue, never complete: " + "completing the Work ends the Trigger's delivery."
+const triggerNext = "For one listed as trigger_closed or trigger_held (a Trigger's firings do not reach you): a closed Work cannot be reopened, so run `mewla trigger delete -id <trigger_id>` and, if it should keep watching, `mewla trigger create` it again (same -check, -every and -instruction); for trigger_held resolve the earlier event of the Work with continue, or end the Worker's turn on it. Handle a firing with continue, never complete: " + "completing the Work ends the Trigger's delivery. For one listed as trigger_unsettled (you read a firing and left it): act on it if it still needs that, then say what came of it: mewla brain work update -id <id> -status waiting -wait-for \"the next firing\" -next-action \"<what came of it>\"."

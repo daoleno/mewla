@@ -54,14 +54,20 @@ export function RowTile(props: { tile: () => TrayTile; mark?: () => ProgressMark
 }
 
 /** The title 17/600 (400 when done), with how many Works it is after it, and the line 15/20 soft: each one line with an ellipsis. */
-/** `unselectable`: inside selectable text (a reply's Work header), a press on its words is the row's, never a selection. */
-export function RowText(props: { row: () => TrayRow; unselectable?: boolean }) {
+/**
+ * `unselectable`: inside selectable text (a reply's Work header), a press on its words is the row's, never a selection.
+ * `whole`: the Work page's row of a sentence: the line takes a second row rather than a cut, over the row's whole width,
+ * and the end sits on the title's row.
+ */
+export function RowText(props: { row: () => TrayRow; unselectable?: boolean; whole?: boolean }) {
   const row = props.row;
   const mac = MacPane();
   const none = props.unselectable ? " select-none" : "";
   const title = () => `${mac ? "text-mac-row" : "text-body"} ${row().done ? "" : "font-semibold"}${none}`;
   return (
     <View class="min-w-0 flex-1">
+      <View class={props.whole ? `flex-row items-center ${mac ? "gap-[9px]" : "gap-3.5"}` : ""}>
+      <View class={props.whole ? "min-w-0 flex-1" : ""}>
       {/* OneLine takes its width from the row, so a title with a count after it is cut by the platform instead. */}
       <If when={row().count} else={<OneLine testID="row-title" size={mac ? "sub" : "body"} class={title()} text={() => row().title} />}>
         <View class="min-w-0 flex-row items-center">
@@ -69,8 +75,15 @@ export function RowText(props: { row: () => TrayRow; unselectable?: boolean }) {
           <Text testID="row-count" class={`shrink-0 ${mac ? "ml-[5px] text-mac-small" : "ml-[7px] text-sub"} text-muted-foreground${none}`} style={{ fontVariant: ["tabular-nums"] }}>{String(row().count)}</Text>
         </View>
       </If>
+      </View>
+      <If when={props.whole}><RowEnd row={row} /></If>
+      </View>
       {/* A Work whose Worker runs on another computer: that computer first, its mark and name; red "offline" when it is not heard from. */}
-      <If when={row().where} else={<If when={row().line}><OneLine testID="row-line" size={mac ? "small" : "sub"} class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground${none}`} text={() => oneLine(row().line ?? "")} /></If>}>
+      <If when={row().where} else={<If when={row().line}>
+        <If when={props.whole} else={<OneLine testID="row-line" size={mac ? "small" : "sub"} class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground${none}`} text={() => oneLine(row().line ?? "")} />}>
+          <Text testID="row-line" class={`${mac ? "text-mac-small" : "text-sub"} text-muted-foreground line-clamp-2${none}`}>{oneLine(row().line ?? "")}</Text>
+        </If>
+      </If>}>
         {(where) => <View testID="row-where" class="min-w-0 flex-row items-center gap-1" accessible accessibilityLabel={[where().away ? `${where().name}, offline` : where().name, row().line].filter(Boolean).join(", ")}>
           <Icon name="desktop" size={mac ? 12 : 14} {...(where().away ? { color: "seal" as const } : { tone: "soft" as const })} />
           <Text testID="row-where-name" class={`${mac ? "text-mac-small" : "text-sub"} shrink-0 max-w-[60%] line-clamp-1${where().away ? " text-seal" : " text-muted-foreground"}${none}`}>{where().away ? `${where().name} offline` : where().name}</Text>

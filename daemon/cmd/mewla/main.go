@@ -3236,7 +3236,7 @@ func runBrainWorkEvent(args []string, stderr io.Writer) error {
 	fs.StringVar(&event.Kind, "kind", "", "event kind")
 	fs.StringVar(&event.DedupeKey, "dedupe", "", "stable dedupe key")
 	fs.StringVar(&event.PayloadRef, "payload", "", "optional payload/evidence reference")
-	fs.StringVar(&event.Summary, "summary", "", "what the event says, in one line (acceptance.kept: why what was checked is enough)")
+	fs.StringVar(&event.Summary, "summary", "", "what the event says, in one line (acceptance.kept: why what was checked is enough; ask.kept: why the person is not asked)")
 	fs.BoolVar(&event.Actionable, "actionable", false, "deliver this event to Brain now: it opens the Work's Review and wakes Brain once, or the command fails and says why")
 	if err := fs.Parse(args); err != nil {
 		return err

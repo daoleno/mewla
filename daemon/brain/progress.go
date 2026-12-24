@@ -179,9 +179,11 @@ type progressVerdict struct {
 	} `json:"dropped"`
 	Reason string `json:"reason"`
 	// How the Work reads in the person's list (shown.go).
-	Title   string `json:"title"`
-	Line    string `json:"line"`
-	State   string `json:"word"`
+	Title string `json:"title"`
+	Line  string `json:"line"`
+	State string `json:"word"`
+	// Same says the line and word shown so far still say where it stands.
+	Same    bool   `json:"same"`
 	Next    string `json:"next"`
 	Project string `json:"project"`
 	// Ask is Brain's question to the person, short enough for one row (a
@@ -197,6 +199,9 @@ type progressVerdict struct {
 	// WaitingOnBrain is what the last message of the Worker's turn leaves for
 	// Brain to answer (worker_idle_notice.go); empty when it asks nothing.
 	WaitingOnBrain string `json:"waiting_on_brain"`
+	// WaitingOnPerson is what only the person can do or decide before an open
+	// Work goes on, when nothing asks them for it (no_owner.go NoOwnerUnasked).
+	WaitingOnPerson string `json:"waiting_on_person"`
 	// language is the person's (personLanguage): an outcome written in
 	// another is said again in theirs, once.
 	language string
@@ -252,7 +257,7 @@ func (v progressVerdict) marks() (map[string]ProgressOutcome, []string) {
 // shown is how the Work reads, given the person's messages as the judge saw
 // them numbered.
 func (v progressVerdict) shown(person []personMessage, question, session string) shownVerdict {
-	out := shownVerdict{Title: v.Title, Line: v.Line, State: v.State, Next: v.Next, Project: v.Project, Ask: v.Ask, AskOf: strings.TrimSpace(question), Step: v.Step, Session: session}
+	out := shownVerdict{Title: v.Title, Line: v.Line, State: v.State, Same: v.Same, Next: v.Next, Project: v.Project, Ask: v.Ask, AskOf: strings.TrimSpace(question), Step: v.Step, Session: session}
 	for _, number := range v.Asked {
 		if number >= 1 && number <= len(person) {
 			out.Asked = append(out.Asked, person[number-1])

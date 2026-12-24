@@ -40,6 +40,12 @@ const (
 	// off the list before it comes back.
 	noOwnerRelistAfter = 24 * time.Hour
 
+	// askKeptKind is the event Brain records on a Work that waits on the
+	// person, with why they are not asked: the progress judge reads it.
+	askKeptKind = "ask.kept"
+	// unaskedMax bounds what an unasked Work waits on the person for.
+	unaskedMax = 300
+
 	noOwnerWorkPrefix = "no-owner:"
 	noOwnerEventKind  = "work.no_owner"
 	// overdueWorkPrefix and overdueEventKind are the lists before 12-04
@@ -59,8 +65,13 @@ const (
 	// on less than a bar asks for (acceptance.go). Whatever owns the Work,
 	// the gap is Brain's to answer: listed once per claim.
 	NoOwnerUnchecked = "unchecked"
-	// NoOwnerTriggerClosed and NoOwnerTriggerHeld: a Trigger's firings do
-	// not reach Brain (trigger_watch.go).
+	// NoOwnerUnasked: the Work waits on something only the person can do and
+	// nothing asks them for it, so they cannot know. Whatever owns the Work,
+	// listed once per wait.
+	NoOwnerUnasked = "unasked"
+	// NoOwnerTriggerClosed, NoOwnerTriggerHeld and NoOwnerTriggerUnsettled:
+	// a Trigger's firings do not reach Brain, or Brain read one and left it
+	// (trigger_watch.go).
 )
 
 // WorkUnowned is what the no-owner list knows of one Work.
@@ -73,6 +84,10 @@ type WorkUnowned struct {
 	// closed done; LeftoversListed says Brain has been handed them.
 	Leftovers       []string `json:"leftovers,omitempty"`
 	LeftoversListed bool     `json:"leftovers_listed,omitempty"`
+	// Unasked is what the progress judge read the open Work to wait on the
+	// person for with nothing asked; UnaskedListed says Brain has been told.
+	Unasked       string `json:"unasked,omitempty"`
+	UnaskedListed bool   `json:"unasked_listed,omitempty"`
 }
 
 func cloneWorkUnowned(unowned *WorkUnowned) *WorkUnowned {
@@ -155,6 +170,14 @@ func (s *Service) ownerless(item Work, now time.Time) (OwnerlessWork, bool) {
 		return entry, true
 	}
 	st, err := s.store.fsmState(item.ID)
+	// Not while Brain is on its result (it may be about to ask), nor once Brain
+	// has moved the Work since the judge read it.
+	reading := err == nil && st != nil && st.Review != nil && (st.Review.Handler == nil || st.Review.Handler.EndedAt == nil)
+	if u := item.Unowned; u != nil && u.Unasked != "" && !u.UnaskedListed && !reading && !movedSinceJudged(item) &&
+		strings.TrimSpace(s.store.withAsk(item).Question) == "" {
+		entry.Why, entry.Unmet, entry.Since = NoOwnerUnasked, []string{u.Unasked}, item.UpdatedAt
+		return entry, true
+	}
 	if err != nil || st == nil || st.Status.Terminal() || st.Attempt != nil || st.ActiveAdmission() != nil ||
 		strings.TrimSpace(item.Question) != "" {
 		return OwnerlessWork{}, false
@@ -216,6 +239,9 @@ func listedBefore(item Work, entry OwnerlessWork, now time.Time) bool {
 	if entry.Why == NoOwnerLeftovers {
 		return unowned != nil && unowned.LeftoversListed
 	}
+	if entry.Why == NoOwnerUnasked {
+		return unowned != nil && unowned.UnaskedListed
+	}
 	return unowned != nil && unowned.ListedAt != nil && unowned.Listed == entry.revision &&
 		now.Sub(*unowned.ListedAt) < noOwnerRelistAfter
 }
@@ -233,21 +259,25 @@ func (s *Service) listedWithNoOwner(workID string) bool {
 
 // noOwnerWorks lists, oldest first, every Work the next list would carry:
 // those not listed at their state yet, and those the unread list carried.
-func (s *Service) noOwnerWorks(now time.Time, carried map[string]bool) (listed []OwnerlessWork, fresh bool) {
+func (s *Service) noOwnerWorks(now time.Time, carried map[string]string) (listed []OwnerlessWork, fresh bool) {
 	items, err := s.store.ListWork()
 	if err != nil {
 		return nil, false
 	}
 	for _, item := range items {
+		why, onUnread := carried[item.ID]
+		if onUnread {
+			item = unlisted(item, why)
+		}
 		entry, ok := s.ownerless(item, now)
 		if !ok {
 			continue
 		}
-		switch {
-		case !listedBefore(item, entry, now):
+		if !onUnread {
+			if listedBefore(item, entry, now) {
+				continue
+			}
 			fresh = true
-		case !carried[item.ID]:
-			continue
 		}
 		entry.Line = s.lastLine(item)
 		entry.Age = waitAge(now.Sub(entry.Since))
@@ -258,7 +288,7 @@ func (s *Service) noOwnerWorks(now time.Time, carried map[string]bool) (listed [
 		// An acceptance gap is one sentence that says what is missing: it is
 		// read whole.
 		for index := range entry.Unmet {
-			if entry.Why != NoOwnerUnchecked && entry.TriggerID == "" {
+			if entry.Why != NoOwnerUnchecked && entry.Why != NoOwnerUnasked && entry.TriggerID == "" {
 				entry.Unmet[index] = judgeClip(entry.Unmet[index], 60)
 			}
 		}
@@ -266,6 +296,23 @@ func (s *Service) noOwnerWorks(now time.Time, carried map[string]bool) (listed [
 	}
 	sort.Slice(listed, func(i, j int) bool { return listed[i].Since.Before(listed[j].Since) })
 	return listed, fresh
+}
+
+// unlisted is the Work as before the unread list took it for why: what is
+// listed once goes on the list that replaces an unread one.
+func unlisted(item Work, why string) Work {
+	switch {
+	case why == NoOwnerUnchecked && item.Acceptance != nil:
+		item.Acceptance = cloneWorkAcceptance(item.Acceptance)
+		item.Acceptance.Listed = false
+	case why == NoOwnerLeftovers && item.Unowned != nil:
+		item.Unowned = cloneWorkUnowned(item.Unowned)
+		item.Unowned.LeftoversListed = false
+	case why == NoOwnerUnasked && item.Unowned != nil:
+		item.Unowned = cloneWorkUnowned(item.Unowned)
+		item.Unowned.UnaskedListed = false
+	}
+	return item
 }
 
 // lastLine is where the Work stands in the person's list, else its newest
@@ -313,14 +360,14 @@ func (s *Service) raiseNoOwner() error {
 	if handled && !stuck {
 		return nil // Brain has it; what is new waits for the next list
 	}
-	carried := map[string]bool{}
+	carried := map[string]string{} // Work id -> why the unread list has it
 	if open {
 		brief, err := s.noOwnerBriefOf(last.ID)
 		if err != nil {
 			return err
 		}
 		for _, entry := range brief.Works {
-			carried[entry.WorkID] = true
+			carried[entry.WorkID] = entry.Why
 		}
 		if !handled && len(brief.Works) >= noOwnerListLimit {
 			return s.deliverNoOwnerList(last.ID) // full: the rest wait for the next list
@@ -344,7 +391,7 @@ func (s *Service) raiseNoOwner() error {
 	}
 	// What the older list carried comes first: those Works are marked listed,
 	// so one cut off here would never be listed again.
-	sort.SliceStable(listed, func(i, j int) bool { return carried[listed[i].WorkID] && !carried[listed[j].WorkID] })
+	sort.SliceStable(listed, func(i, j int) bool { return carried[listed[i].WorkID] != "" && carried[listed[j].WorkID] == "" })
 	more := 0
 	if len(listed) > noOwnerListLimit {
 		listed, more = listed[:noOwnerListLimit], len(listed)-noOwnerListLimit
@@ -376,7 +423,10 @@ func (s *Service) raiseNoOwner() error {
 	return s.deliverNoOwnerList(id)
 }
 
-const noOwnerNext = "For each Work listed, give it one owner or close it: close it if it is finished (work update -status done, or cancelled); send its Worker on, or spawn one; ask the person with -question when only they can decide; set -status waiting -wait-for \"<what>\" -until <time> when something will come; or give a leftover its own Work, calendar item or question. " + uncheckedNext + " " + triggerNext
+const noOwnerNext = "For each Work listed, give it one owner or close it: close it if it is finished (work update -status done, or cancelled); send its Worker on, or spawn one; ask the person with -question when only they can decide; set -status waiting -wait-for \"<what>\" -until <time> when something will come; or give a leftover its own Work, calendar item or question. " + uncheckedNext + " " + unaskedNext + " " + triggerNext
+
+// unaskedNext is what Brain does with a Work that waits on the person unasked.
+const unaskedNext = "For one listed as unasked (it waits on something only the person can do, and nothing asks them): ask them, in a mewla-ask block of your reply (todo for something to do) or with -question; or, when they already answered, declined or put it off, say so: mewla brain work event -id <id> -kind ask.kept -summary \"<why they are not asked>\"."
 
 // uncheckedNext is what Brain does with an acceptance gap (why unchecked).
 const uncheckedNext = "For one listed as unchecked (you closed it or relayed its result on less than the Review policy, the person's own bar or the Work's acceptance asks for): reopen it and send its Worker to check what is missing (an independent Worker only for a specific risk), or, when what you checked is enough, keep it and say why: mewla brain work event -id <id> -kind acceptance.kept -summary \"<why it is enough>\"."
@@ -395,9 +445,12 @@ func (s *Store) markListed(entry OwnerlessWork, at time.Time) error {
 			}
 			return nil, false
 		}
-		if entry.Why == NoOwnerLeftovers {
+		switch entry.Why {
+		case NoOwnerLeftovers:
 			next.LeftoversListed = true
-		} else {
+		case NoOwnerUnasked:
+			next.UnaskedListed = true
+		default:
 			listedAt := at
 			next.Listed, next.ListedAt = entry.revision, &listedAt
 		}
@@ -427,6 +480,33 @@ func noteLeftovers(item *Work, leftovers []string) {
 	}
 	next.Leftovers = kept
 	item.Unowned = next
+}
+
+// noteUnasked keeps what the progress judge read an open Work to wait on the
+// person for. Said in other words it is the same wait, listed once; when the
+// judge no longer reads one, the next is a new one.
+func noteUnasked(item *Work, unasked string) {
+	unasked = judgeClip(judgedAsk(unasked), unaskedMax)
+	if item.Status == WorkDone {
+		unasked = "" // what is left of a closed Work is a leftover
+	}
+	had := item.Unowned != nil && item.Unowned.Unasked != ""
+	if unasked == "" && !had || had && unasked != "" && item.Unowned.UnaskedListed {
+		return
+	}
+	next := cloneWorkUnowned(item.Unowned)
+	if next == nil {
+		next = &WorkUnowned{}
+	}
+	next.Unasked, next.UnaskedListed = unasked, false
+	item.Unowned = next
+}
+
+// movedSinceJudged says Brain has put the Work elsewhere (asked, parked,
+// answered) since the progress judge last read it.
+func movedSinceJudged(item Work) bool {
+	p := item.Progress
+	return p != nil && p.Seen != nil && p.Judged != nil && p.Seen.Brain != p.Judged.Brain
 }
 
 // deliverNoOwnerList opens the list's Review once its event is recorded. A
