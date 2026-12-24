@@ -37,9 +37,9 @@ import { FOLDED_TEXT_HEIGHT, messageFolds } from "../../core/timeline/messageFol
 import { readingPlace, readingPlaceIndex, readingPlaceOf, rememberReadingPlace } from "../../core/timeline/readingPlace";
 import { rowSteps } from "../../core/timeline/rowFeed";
 import { keyedSplice, scrollTraceOn, traceScroll } from "../../core/timeline/scrollTrace";
-import { Icon, type IconName } from "../icons/Icon";
+import { Icon } from "../icons/Icon";
 import { ICON_ASSETS } from "../icons/assets";
-import { sentFileKind } from "../../core/files/sentFile";
+import { fileGlyph } from "../kit/fileGlyph";
 import { ChatImage } from "./ChatImage";
 import { PictureViewer } from "./PictureViewer";
 import { PictureNote } from "./pictureActions";
@@ -249,27 +249,18 @@ function FoundRun(props: { text: string; hit: boolean; lit: () => boolean }) {
   );
 }
 
-/** A sent file's glyph, by its kind (`sentFileKind`). */
-const FILE_GLYPH: Record<string, IconName> = {
-  Spreadsheet: "stats", PDF: "reader", Slides: "layers", Archive: "cube", Audio: "volume", Video: "play", Code: "code",
-  Markdown: "document-text", Text: "document-text", Document: "document-text",
-};
-
 /**
- * A file the person sent (SPEC §1.7): a card of its own above the words, as the composer's chip was, 240 wide
- * whatever its name (a long name gives way at its start, never widens anything: a name laid out at its own width
- * made the List size the row for fewer lines of text than it drew, owner 12-05). A tap opens it in Mewla.
+ * A file the person sent (SPEC §1.7): the composer's tile (`AttachmentTile`), its kind's glyph and its name on one
+ * line, on the surface the words are on. 240 wide whatever its name (a long name gives way, never widens anything: a
+ * name laid out at its own width made the List size the row for fewer lines of text than it drew, owner 12-05).
+ * A tap opens it in Mewla.
  */
 function SentFile(props: { file: DisplayAttachment; onOpen: () => void }) {
-  const kind = sentFileKind(props.file);
   return (
     <Button testID="user-message-file" accessibilityLabel={`Open ${props.file.name}`} onPress={props.onOpen}
-      class="w-[240px] flex-row items-center gap-3 rounded-2xl bg-card py-2.5 pl-2.5 pr-3 active:opacity-70">
-      <View class="size-10 items-center justify-center rounded-xl bg-background"><Icon name={FILE_GLYPH[kind] ?? "document"} size={20} color="foreground" /></View>
-      <View class="w-0 grow gap-0.5">
-        <FileName name={props.file.name} class="text-sub font-medium text-foreground" />
-        <Text testID="user-message-file-kind" class="text-caption text-muted-foreground line-clamp-1">{kind}</Text>
-      </View>
+      class="h-16 w-[240px] flex-row items-center gap-2 rounded-2xl bg-card pl-2 pr-4 active:opacity-70">
+      <View class="size-10 items-center justify-center"><Icon name={fileGlyph(props.file)} size={22} color="foreground" /></View>
+      <View class="w-0 grow"><FileName name={props.file.name} class="text-sub font-medium text-foreground" /></View>
     </Button>
   );
 }

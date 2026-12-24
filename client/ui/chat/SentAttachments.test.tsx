@@ -109,10 +109,11 @@ describe("what a sent message carries", () => {
     return app;
   }
 
-  test("a file is a card of its own above the words: its name and kind; a tap opens it in Mewla, not an edit", async () => {
+  test("a file is a tile of its own above the words: its glyph and its name, no second line; a tap opens it in Mewla, not an edit", async () => {
     const app = await sent([file(LONG)]);
     expect(app.count("id:user-message >> id:user-message-file")).toBe(0);
-    expect(app.texts()).toContain("Spreadsheet");
+    expect(app.texts()).not.toContain("Spreadsheet");
+    expect(app.layout("id:user-message-file")!.height).toBe(64);
     expect(app.count(`label:Open ${LONG}`)).toBe(1);
     expect(app.layout("id:user-message-file")!.y).toBeLessThan(app.layout("id:user-message")!.y);
     await app.press("id:user-message-file");
