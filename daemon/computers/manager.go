@@ -830,7 +830,7 @@ func (m *Manager) serve(ctx context.Context, key string, conn *peerConn, remote 
 				m.noteAddrTroubleLocked(key, conn.url)
 			}
 		}
-		m.lastSeen[key] = time.Now().UTC()
+		m.lastSeen[key] = time.Unix(0, conn.heard.Load()).UTC()
 		m.saveSeenLocked(key)
 		quiet := m.lastSeen[key]
 		m.mu.Unlock()
@@ -1037,6 +1037,12 @@ func (m *Manager) sendLoop(ctx context.Context, key string, conn *peerConn) {
 			}
 			if quiet := conn.quiet(now); quiet != wasQuiet {
 				wasQuiet = quiet
+				// Its Workers' chats say since when, not only once the link is given up.
+				var since time.Time
+				if quiet {
+					since = time.Unix(0, conn.heard.Load()).UTC()
+				}
+				m.markRemoteQuiet(key, since)
 				m.changed()
 			}
 			if pings%2 == 0 || conn.pace.doubted(now) {

@@ -1108,8 +1108,11 @@ func (m *Manager) markRemoteQuiet(key string, since time.Time) {
 		if worker == nil {
 			continue
 		}
-		at := since
-		worker.ComputerQuietSince = &at
+		worker.ComputerQuietSince = nil
+		if !since.IsZero() {
+			at := since
+			worker.ComputerQuietSince = &at
+		}
 		m.sess.watcher.ApplyRemoteEvent(watcher.SessionEvent{Type: "worker_metadata_change", WorkerID: id, Worker: worker})
 	}
 	m.mu.Lock()

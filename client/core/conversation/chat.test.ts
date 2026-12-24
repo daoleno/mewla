@@ -287,6 +287,21 @@ describe("Chat", () => {
     again.transport.close();
   });
 
+  test("a message still waiting keeps its row when the chat opens again on a thread with older messages", async () => {
+    const storage = memoryStore({
+      "mewla:v1:send_outbox": JSON.stringify([
+        { id: "q-waiting", serverId: "s1", workerId: "brain-host", conversationScopeKey: "brain-thread:t1", text: "在吗", createdAt: Date.now(), state: "queued", attempts: 0 },
+      ]),
+    });
+    const { chat, socket, transport, outbox } = await open(storage);
+    snapshot(socket, 1, [event("u1", 1, "user_message", "before it", { role: "user" }), event("a1", 2, "assistant_message", "好的", { role: "assistant" })]);
+    await wait(20);
+    expect(chat.current.pendingUserMessages.map((m) => [m.body, m.lifecycle])).toEqual([["在吗", "pending"]]);
+    expect(outbox.get("q-waiting")).toBeDefined();
+    chat.close();
+    transport.close();
+  });
+
   test("a message left uncertain before this fix is matched to its echo by when it was sent, not left Not sent", async () => {
     const sentAt = 1_700_000_000_000 + 1500;
     const storage = memoryStore({

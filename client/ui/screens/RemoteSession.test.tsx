@@ -42,6 +42,15 @@ describe("a Worker on another computer", () => {
     await app.waitUntil(() => framesOf(app.host.posts(), "send_input").some((f) => f.worker_id === remote().id && f.text === "就在这里"), { timeout: 5_000 });
   }, 30_000);
 
+  test("in the Mac's window its title says where it runs", async () => {
+    const worker = remote();
+    const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: paired, host: phoneHost({ brain: {}, worker_sessions: [worker], conversations: { [String(worker.id)]: transcript } }) });
+    await app.waitFor("id:composer", { timeout: 15_000 });
+    await app.host.send("links.open", { url: `mewla://sessions/${worker.id}` });
+    await app.waitFor("id:session-chat", { timeout: 10_000 });
+    expect(JSON.stringify(app.accessibility("id:session-title"))).toContain("Claude Code · on Mini · ledger");
+  }, 30_000);
+
   test("stays readable while its computer is away, and says since when", async () => {
     const app = await session(remote({ computer_quiet_since: "2026-12-20T07:02:00.000Z" }));
     await app.waitFor("id:session-away", { timeout: 10_000 });

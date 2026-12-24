@@ -667,7 +667,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   // The folder, unless the title already is it (a Session without a name of its own): "proj", not "proj / proj · Idle".
   const projectWord = () => {
     const folder = worker()?.cwd ? pathBasename(worker()!.cwd!) : "";
-    return [folder && folder !== title() ? folder : "", elsewhere()].filter(Boolean).join(" · ");
+    return [elsewhere(), folder && folder !== title() ? folder : ""].filter(Boolean).join(" · ");
   };
   /** "on Mini": where it runs, when that is another computer. */
   const elsewhere = () => (shownWorker()?.computer ? workerComputerLabel(shownWorker()!) : "");
@@ -763,7 +763,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   // Mewla for Mac's bar has no second line: who runs it and where are the mark's label and the ⋯ menu's title.
   const whoLine = () => props.brain
     ? `${worker() ? presentWorker(worker()!).typeLabel : "Brain"} · workspace`
-    : [shownWorker() ? presentWorker(shownWorker()!).typeLabel : "", ...(worker()?.cwd ? [pathBasename(worker()!.cwd!), elsewhere()] : [projectWord()])].filter(Boolean).join(" · ");
+    : [shownWorker() ? presentWorker(shownWorker()!).typeLabel : "", worker()?.cwd ? pathBasename(worker()!.cwd!) : ""].filter(Boolean).join(" · ");
   const viewLabel = () => (mode() === "chat" ? "Show terminal" : "Show chat");
   const switchView = () => (props.brain ? goHome() : chooseMode(untracked(mode) === "chat" ? "terminal" : "chat"));
   // Mewla for Mac's bar (client/DESIGN.md "The strip"; owner 12-17): the view, then ⋯ at the far right with the menu (the
