@@ -284,7 +284,11 @@ func sortPresentation(database *presentationDatabase) {
 // decode of what was stored, so the resident image never differs from the
 // durable one in representation (nil against empty, omitted fields).
 func commitPresentation(db *sql.DB, generation int64, prev, next presentationDatabase) (presentationDatabase, error) {
-	committed := shallowClonePresentation(next)
+	committed := next
+	if next.HostForegroundTurn != nil {
+		foreground := *next.HostForegroundTurn
+		committed.HostForegroundTurn = &foreground
+	}
 	err := sqlitedb.Tx(db, func(tx *sql.Tx) error {
 		res, err := tx.Exec(
 			`UPDATE pres_meta SET value = ? WHERE key = ? AND value = ?`,
@@ -298,7 +302,7 @@ func commitPresentation(db *sql.DB, generation int64, prev, next presentationDat
 		} else if n != 1 {
 			return errConcurrentWriter
 		}
-		if err := diffTable(tx, prev.BrainWork, committed.BrainWork,
+		if committed.BrainWork, err = diffTable(tx, prev.BrainWork, next.BrainWork,
 			func(item Work) string { return item.ID },
 			func(body []byte) (Work, error) {
 				var record workRecord
@@ -314,7 +318,7 @@ func commitPresentation(db *sql.DB, generation int64, prev, next presentationDat
 		); err != nil {
 			return fmt.Errorf("write Brain Work: %w", err)
 		}
-		if err := diffTable(tx, prev.BrainWorkEvents, committed.BrainWorkEvents,
+		if committed.BrainWorkEvents, err = diffTable(tx, prev.BrainWorkEvents, next.BrainWorkEvents,
 			func(event WorkEvent) string { return event.ID },
 			decodeRow[WorkEvent],
 			`INSERT INTO pres_event(id, work_id, body) VALUES(?, ?, ?) ON CONFLICT(id) DO UPDATE SET work_id = excluded.work_id, body = excluded.body`,
@@ -324,7 +328,7 @@ func commitPresentation(db *sql.DB, generation int64, prev, next presentationDat
 		); err != nil {
 			return fmt.Errorf("write Brain Work events: %w", err)
 		}
-		if err := diffTable(tx, prev.BrainTurns, committed.BrainTurns,
+		if committed.BrainTurns, err = diffTable(tx, prev.BrainTurns, next.BrainTurns,
 			func(turn TurnRecord) string { return turnRecordKey(turn.SessionID, turn.TurnID) },
 			decodeRow[TurnRecord],
 			`INSERT INTO pres_turn(session_id, turn_id, body) VALUES(?, ?, ?) ON CONFLICT(session_id, turn_id) DO UPDATE SET body = excluded.body`,
@@ -334,7 +338,7 @@ func commitPresentation(db *sql.DB, generation int64, prev, next presentationDat
 		); err != nil {
 			return fmt.Errorf("write Brain turns: %w", err)
 		}
-		if err := diffTable(tx, prev.BrainInputAdmissions, committed.BrainInputAdmissions,
+		if committed.BrainInputAdmissions, err = diffTable(tx, prev.BrainInputAdmissions, next.BrainInputAdmissions,
 			func(admission BrainInputAdmission) string { return admission.RequestID + "\x00" + admission.ThreadID },
 			decodeRow[BrainInputAdmission],
 			`INSERT INTO pres_admission(request_id, thread_id, body) VALUES(?, ?, ?) ON CONFLICT(request_id, thread_id) DO UPDATE SET body = excluded.body`,
@@ -394,49 +398,90 @@ func splitTurnRecordKey(key string) (string, string) {
 	return key, ""
 }
 
-// diffTable upserts the rows of next that are new or changed against prev and
-// deletes the rows prev has that next lacks. Rows are compared as values, so
-// an untouched row costs no write. Each written row of next is replaced by the
-// decode of the JSON that was stored.
+// diffTable upserts the rows of next that are new or changed against prev,
+// deletes the rows prev has that next lacks, and returns the table as now
+// committed. Rows are compared as values, so an untouched row costs no write.
+// Each written row is the decode of the JSON that was stored.
+//
+// A write touches a few rows of tables that hold the whole history, so what
+// did not change costs nothing here either: an unchanged table is prev itself
+// (a committed image is never changed in place), and only the span between the
+// first and the last row that differ is looked at by key.
 func diffTable[T any](
 	tx *sql.Tx, prev, next []T,
 	key func(T) string,
 	decode func([]byte) (T, error),
 	upsert string, upsertArgs func(T, string) []any,
 	remove string, removeArgs func(string) []any,
-) error {
-	old := make(map[string]*T, len(prev))
-	for index := range prev {
+) ([]T, error) {
+	from, prevEnd, nextEnd := 0, len(prev), len(next)
+	for from < prevEnd && from < nextEnd && sameBytes(&prev[from], &next[from]) {
+		from++
+	}
+	for prevEnd > from && nextEnd > from && sameBytes(&prev[prevEnd-1], &next[nextEnd-1]) {
+		prevEnd--
+		nextEnd--
+	}
+	if from == prevEnd && from == nextEnd {
+		if prev == nil {
+			return next, nil
+		}
+		return prev, nil
+	}
+	old := make(map[string]*T, prevEnd-from)
+	for index := from; index < prevEnd; index++ {
 		old[key(prev[index])] = &prev[index]
 	}
-	for index := range next {
+	// The writer keeps next, so a changed table is committed as a copy of it.
+	var committed []T
+	changed := func() {
+		if committed == nil {
+			committed = append(make([]T, 0, len(next)), next...)
+		}
+	}
+	if len(prev) != len(next) {
+		changed()
+	}
+	for index := from; index < nextEnd; index++ {
 		row := next[index]
 		k := key(row)
 		if before, ok := old[k]; ok {
 			delete(old, k)
 			if sameBytes(before, &next[index]) || reflect.DeepEqual(*before, row) {
+				if index >= len(prev) || before != &prev[index] {
+					changed()
+				}
 				continue
 			}
 		}
 		body, err := json.Marshal(row)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if _, err := tx.Exec(upsert, upsertArgs(row, string(body))...); err != nil {
-			return err
+			return nil, err
 		}
 		stored, err := decode(body)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		next[index] = stored
+		changed()
+		committed[index] = stored
 	}
 	for k := range old {
 		if _, err := tx.Exec(remove, removeArgs(k)...); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	if committed == nil {
+		return prev, nil
+	}
+	return committed, nil
+}
+
+// sameTable: the two committed tables are one and the same slice.
+func sameTable[T any](a, b []T) bool {
+	return len(a) == len(b) && unsafe.SliceData(a) == unsafe.SliceData(b)
 }
 
 // sameBytes: the two rows are the same bytes, pointers and slice headers

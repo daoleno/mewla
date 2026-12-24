@@ -1420,11 +1420,13 @@ func (s *Store) persistPresentationLocked(database presentationDatabase) error {
 		}
 		return err
 	}
+	if !sameTable(s.presentation.BrainTurns, committed.BrainTurns) {
+		s.turnCache = turnReadCache{}
+	}
 	s.presentation = committed
 	s.aliasSnapshotSet = false
 	s.presentationSeq++
 	s.presentationGen++
-	s.turnCache = turnReadCache{}
 	s.rev.Add(1)
 	return nil
 }
