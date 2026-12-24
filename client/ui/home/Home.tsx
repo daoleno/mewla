@@ -33,6 +33,7 @@ import type { BrainWorkResultEvent } from "../../core/timeline/brainWorkEvent";
 import type { BrainCurrentWork } from "../../core/timeline/types";
 import { workForCards } from "../../core/timeline/model";
 import { markWorkRead, workDetail } from "../../core/work/brainWork";
+import { sheetsOpen } from "../shell/AppSheet";
 import { besideShown, goHome, homeShown, openBrainTerminal, openPage, openSession, openWorkDetail, catOpen, trayOpen } from "../shell/nav";
 import { pageVisible } from "../web/pageVisible";
 import { lastEditablePrompt } from "../../core/web/composer";
@@ -73,6 +74,8 @@ import { HOME_HEADER_HEIGHT, homeHeaderInset, openTraySideways, Tray } from "../
 import { BrainCantStart, BrainCantStartNotice, BrainChatFailed, BrainChatUnavailable, BrainHostSheet, BrainMenu, brainChatState, brainChatUnavailable, brainComposerBlock, createBrainComposer, currentBrain, MentionPanel } from "../brain";
 import { newSessionOpen } from "../screens/NewSession";
 import { tray } from "../tray/state";
+import { sawNews } from "../tray/news";
+import { workList } from "../work/state";
 import { inspectorFloats, leftShown, MAC_RAIL_WIDTH, macRail, onPhoneLayout, previewWidths, rail, stackWidth, wide } from "../shell/layout";
 import { createMenuAnchor } from "../kit/Menu";
 import type { UpdateLineItem } from "../../core/timeline/updateLines";
@@ -166,7 +169,9 @@ function readSeenWork(workId: string): void {
 const workHandlers: WorkCardHandlers = {
   // Brain's thread in front of the person, nothing over it: a new result's card on screen there is read (owner 12-06).
   onSeen: readSeenWork,
-  seeing: () => homeShown() && !trayOpen() && !catOpen() && pageVisible(),
+  told: () => workList().told ?? {},
+  onTold: sawNews,
+  seeing: () => homeShown() && !trayOpen() && !catOpen() && !sheetsOpen() && pageVisible(),
   agentOf: (sessionId) => {
     const worker = sessionId ? workers().find((w) => w.id === sessionId) : undefined;
     if (!worker) return null;

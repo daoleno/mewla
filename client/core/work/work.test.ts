@@ -50,7 +50,7 @@ describe("Brain's Work in the snapshot", () => {
     transport.answer = () => new Error("This Work just changed. Look again and retry.");
     await expect(workAction(transport, "w1", "close")).rejects.toThrow("This Work just changed. Look again and retry.");
     markWorkRead(transport, "w1");
-    expect(transport.sent).toEqual([{ type: "brain_work_read", id: "w1" }]);
+    expect(transport.sent).toEqual([{ type: "brain_work_read", id: "w1", says_news: true }]);
   });
 });
 

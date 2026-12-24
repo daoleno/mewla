@@ -8,7 +8,8 @@
     "fresh": [],
     "progress": [],
     "stuck": [],
-    "waiting": []
+    "waiting": [],
+    "done": []
    },
    "name": "nothing asked yet",
    "pill": "All quiet",
@@ -62,7 +63,8 @@
       "line": "Tickets go on sale on Saturday",
       "until": "2026-06-13T12:00:00Z"
      }
-    ]
+    ],
+    "done": []
    },
    "name": "three things, one of each",
    "pill": "1 needs you",
@@ -176,7 +178,8 @@
        "s2"
       ]
      }
-    ]
+    ],
+    "done": []
    },
    "name": "a Worker on it is progress, whatever the Work's record says; one whose agent is only open is not",
    "pill": "1 in progress",
@@ -263,7 +266,8 @@
       "at": "2026-06-06T12:00:00Z"
      }
     ],
-    "waiting": []
+    "waiting": [],
+    "done": []
    },
    "name": "a result Brain has not settled is progress for a day, then stuck",
    "pill": "1 in progress",
@@ -316,7 +320,8 @@
       "at": "2026-06-08T12:00:00Z"
      }
     ],
-    "waiting": []
+    "waiting": [],
+    "done": []
    },
    "name": "a Worker nobody heard from for a day is stuck",
    "pill": "All quiet",
@@ -391,7 +396,8 @@
       "id": "read",
       "title": "read"
      }
-    ]
+    ],
+    "done": []
    },
    "name": "an answer Brain has not read yet is progress; one it read and parked again waits",
    "pill": "1 in progress",
@@ -438,7 +444,8 @@
       "title": "later",
       "until": "2026-06-11T09:00:00Z"
      }
-    ]
+    ],
+    "done": []
    },
    "name": "a snoozed question waits until its time",
    "pill": "1 waiting",
@@ -474,7 +481,8 @@
      }
     ],
     "stuck": [],
-    "waiting": []
+    "waiting": [],
+    "done": []
    },
    "name": "a Trigger's own Work shows only while a firing is open",
    "pill": "1 in progress",
@@ -514,23 +522,142 @@
    ]
   },
   {
-   "asks": [],
+   "asks": [
+    {
+     "asked_at": "2026-06-10T08:30:00Z",
+     "closed_at": "2026-06-10T10:30:00Z",
+     "id": "a1",
+     "places": [],
+     "question": "Which one?",
+     "state": "answered",
+     "work_id": "told"
+    }
+   ],
+   "closed": [
+    {
+     "at": "2026-06-10T10:59:00Z",
+     "done": true,
+     "id": "came",
+     "shown": {
+      "title": "Compare the plans"
+     },
+     "title": "came"
+    },
+    {
+     "at": "2026-06-09T10:00:00Z",
+     "done": true,
+     "id": "seen",
+     "shown": {
+      "title": "Measure the door"
+     },
+     "title": "seen"
+    },
+    {
+     "at": "2026-06-10T09:00:00Z",
+     "done": true,
+     "id": "quiet",
+     "shown": {
+      "title": "Oil the hinges"
+     },
+     "title": "quiet"
+    },
+    {
+     "at": "2026-06-10T09:00:00Z",
+     "done": false,
+     "id": "dropped",
+     "shown": {
+      "title": "Buy a ladder"
+     },
+     "title": "dropped"
+    },
+    {
+     "at": "2026-06-10T09:00:00Z",
+     "done": true,
+     "id": "own",
+     "own": true,
+     "shown": {
+      "title": "List of open Works"
+     },
+     "title": "own"
+    },
+    {
+     "at": "2026-06-02T09:00:00Z",
+     "done": true,
+     "id": "old",
+     "shown": {
+      "title": "Clear the attic"
+     },
+     "title": "old"
+    }
+   ],
    "list": {
     "needs": [],
     "fresh": [
      {
       "id": "came",
       "title": "Compare the plans",
-      "line": "Plan B is cheaper by a third",
       "at": "2026-06-10T11:00:00Z"
+     },
+     {
+      "id": "told",
+      "section": "waiting",
+      "title": "Book the hall",
+      "line": "Offered for the 14th; waits for the deposit",
+      "at": "2026-06-10T10:00:00Z"
      }
     ],
-    "progress": [],
+    "progress": [
+     {
+      "id": "going",
+      "title": "Paint the hall",
+      "state": "Painting",
+      "line": "Two walls done"
+     }
+    ],
     "stuck": [],
-    "waiting": []
+    "waiting": [],
+    "done": [
+     {
+      "id": "quiet",
+      "title": "Oil the hinges",
+      "at": "2026-06-10T09:00:00Z"
+     },
+     {
+      "id": "seen",
+      "title": "Measure the door",
+      "at": "2026-06-09T10:00:00Z"
+     }
+    ],
+    "told": {
+     "came": [
+      "m2"
+     ],
+     "told": [
+      "m0",
+      "m1"
+     ]
+    }
    },
-   "name": "closed: a result nobody opened is new, one opened is gone, a cancelled one never shows",
-   "pill": "All quiet",
+   "name": "new is what Brain told and nobody has seen, every reply of it, ended or not, the latest first; an answer on it since does not say it was read; ended without a word, or seen, is done; a cancelled one is gone",
+   "pill": "1 in progress",
+   "told": {
+    "came": [
+     {
+      "at": "2026-06-10T11:00:00Z",
+      "message_id": "m2"
+     }
+    ],
+    "told": [
+     {
+      "at": "2026-06-10T09:00:00Z",
+      "message_id": "m0"
+     },
+     {
+      "at": "2026-06-10T10:00:00Z",
+      "message_id": "m1"
+     }
+    ]
+   },
    "workers": [],
    "works": [
     {
@@ -540,14 +667,15 @@
      "work": {
       "revision": 1,
       "shown": {
-       "line": "Plan B is cheaper by a third",
-       "title": "Compare the plans"
+       "line": "Two walls done",
+       "state": "Painting",
+       "title": "Paint the hall"
       },
-      "status": "done",
-      "title": "came",
-      "unread_result": true,
-      "updated_at": "2026-06-10T11:00:00Z",
-      "work_id": "came"
+      "status": "running",
+      "title": "going",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "going"
      }
     },
     {
@@ -556,11 +684,198 @@
      },
      "work": {
       "revision": 1,
-      "status": "done",
-      "title": "opened",
+      "shown": {
+       "line": "Offered for the 14th; waits for the deposit",
+       "state": "",
+       "title": "Book the hall"
+      },
+      "status": "waiting",
+      "title": "told",
       "unread_result": false,
       "updated_at": "2026-06-10T08:00:00Z",
-      "work_id": "opened"
+      "wake": {
+       "kind": "named",
+       "ref": "the deposit",
+       "until": "2026-06-14T12:00:00Z"
+      },
+      "work_id": "told"
+     }
+    }
+   ]
+  },
+  {
+   "asks": [],
+   "closed": [
+    {
+     "at": "2026-06-10T08:30:00Z",
+     "done": true,
+     "id": "draft",
+     "shown": {
+      "title": "Draft the leaflet"
+     },
+     "title": "draft"
+    },
+    {
+     "at": "2026-06-10T09:30:00Z",
+     "done": true,
+     "id": "hinge",
+     "shown": {
+      "title": "Fit the hinge"
+     },
+     "title": "hinge"
+    }
+   ],
+   "list": {
+    "needs": [
+     {
+      "id": "ask",
+      "thing": "t-2",
+      "works": [
+       "ask",
+       "hinge"
+      ],
+      "parts": [
+       {
+        "id": "ask",
+        "section": "needs",
+        "title": "Pick the colour"
+       },
+       {
+        "id": "hinge",
+        "section": "fresh",
+        "title": "Fit the hinge",
+        "at": "2026-06-10T10:00:00Z"
+       }
+      ],
+      "title": "The door"
+     }
+    ],
+    "fresh": [
+     {
+      "id": "print",
+      "thing": "t-1",
+      "works": [
+       "print",
+       "draft",
+       "post"
+      ],
+      "parts": [
+       {
+        "id": "print",
+        "section": "fresh",
+        "title": "Print the leaflet",
+        "state": "Printing",
+        "line": "At the printer",
+        "at": "2026-06-10T10:00:00Z"
+       },
+       {
+        "id": "draft",
+        "section": "fresh",
+        "title": "Draft the leaflet",
+        "at": "2026-06-10T09:00:00Z"
+       },
+       {
+        "id": "post",
+        "section": "progress",
+        "title": "Post it",
+        "state": "Posting",
+        "line": "Half the street"
+       }
+      ],
+      "section": "progress",
+      "title": "The leaflet",
+      "state": "Printing",
+      "line": "At the printer",
+      "at": "2026-06-10T10:00:00Z"
+     }
+    ],
+    "progress": [],
+    "stuck": [],
+    "waiting": [],
+    "done": [],
+    "told": {
+     "draft": [
+      "m1"
+     ],
+     "hinge": [
+      "m2"
+     ],
+     "print": [
+      "m1"
+     ]
+    }
+   },
+   "name": "news of one Work of a thing brings the whole thing to new, under its name; a question of it goes first",
+   "pill": "1 needs you",
+   "things": [
+    {
+     "created_at": "2026-06-10T08:00:00Z",
+     "id": "t-1",
+     "name": "The leaflet",
+     "works": [
+      {
+       "id": "draft"
+      },
+      {
+       "id": "print"
+      },
+      {
+       "id": "post"
+      }
+     ]
+    },
+    {
+     "created_at": "2026-06-10T08:00:00Z",
+     "id": "t-2",
+     "name": "The door",
+     "works": [
+      {
+       "id": "ask"
+      },
+      {
+       "id": "hinge"
+      }
+     ]
+    }
+   ],
+   "told": {
+    "draft": [
+     {
+      "at": "2026-06-10T09:00:00Z",
+      "message_id": "m1"
+     }
+    ],
+    "hinge": [
+     {
+      "at": "2026-06-10T10:00:00Z",
+      "message_id": "m2"
+     }
+    ],
+    "print": [
+     {
+      "at": "2026-06-10T10:00:00Z",
+      "message_id": "m1"
+     }
+    ]
+   },
+   "workers": [],
+   "works": [
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "revision": 1,
+      "shown": {
+       "line": "At the printer",
+       "state": "Printing",
+       "title": "Print the leaflet"
+      },
+      "status": "waiting",
+      "title": "print",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "print"
      }
     },
     {
@@ -569,11 +884,35 @@
      },
      "work": {
       "revision": 1,
-      "status": "cancelled",
-      "title": "dropped",
+      "shown": {
+       "line": "Half the street",
+       "state": "Posting",
+       "title": "Post it"
+      },
+      "status": "running",
+      "title": "post",
       "unread_result": false,
       "updated_at": "2026-06-10T08:00:00Z",
-      "work_id": "dropped"
+      "work_id": "post"
+     }
+    },
+    {
+     "facts": {
+      "created": "2026-06-10T08:00:00Z"
+     },
+     "work": {
+      "question": "Red or blue?",
+      "revision": 1,
+      "shown": {
+       "line": "",
+       "state": "",
+       "title": "Pick the colour"
+      },
+      "status": "waiting",
+      "title": "ask",
+      "unread_result": false,
+      "updated_at": "2026-06-10T08:00:00Z",
+      "work_id": "ask"
      }
     }
    ]
@@ -641,7 +980,8 @@
       "id": "alone",
       "title": "In no thing"
      }
-    ]
+    ],
+    "done": []
    },
    "name": "one thing of several Works: one row under its name, where the first of them stands, in its words",
    "pill": "1 in progress",
@@ -764,6 +1104,53 @@
   },
   {
    "asks": [],
+   "closed": [
+    {
+     "at": "2026-06-10T08:00:00Z",
+     "done": true,
+     "id": "draft",
+     "shown": {
+      "title": "Draft the leaflet"
+     },
+     "title": "draft"
+    },
+    {
+     "at": "2026-06-10T08:00:00Z",
+     "done": true,
+     "id": "old-1",
+     "shown": {
+      "title": "Saw the wood"
+     },
+     "title": "old-1"
+    },
+    {
+     "at": "2026-06-10T09:00:00Z",
+     "done": true,
+     "id": "old-2",
+     "shown": {
+      "title": "Glue it"
+     },
+     "title": "old-2"
+    },
+    {
+     "at": "2026-06-10T08:00:00Z",
+     "done": true,
+     "id": "old-3",
+     "shown": {
+      "title": "Ask the shop"
+     },
+     "title": "old-3"
+    },
+    {
+     "at": "2026-06-10T09:00:00Z",
+     "done": true,
+     "id": "old-4",
+     "shown": {
+      "title": "Fetch it"
+     },
+     "title": "old-4"
+    }
+   ],
    "left_open": {
     "t-2": "old-2"
    },
@@ -785,6 +1172,14 @@
       "id": "old-2",
       "thing": "t-2",
       "title": "The stand"
+     }
+    ],
+    "done": [
+     {
+      "id": "old-4",
+      "thing": "t-3",
+      "title": "Finished",
+      "at": "2026-06-10T09:00:00Z"
      }
     ]
    },
@@ -847,7 +1242,7 @@
       },
       "status": "done",
       "title": "draft",
-      "unread_result": true,
+      "unread_result": false,
       "updated_at": "2026-06-10T08:00:00Z",
       "work_id": "draft"
      }
@@ -914,7 +1309,8 @@
       "id": "w0",
       "title": "w0"
      }
-    ]
+    ],
+    "done": []
    },
    "name": "order: progress by the person's last word on it, stuck the longest first, waits by date and undated last",
    "pill": "2 in progress",

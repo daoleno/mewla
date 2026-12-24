@@ -109,8 +109,10 @@ export interface TrayRow {
   needs?: boolean;
   tile: TrayTile;
   target: TrayTarget;
-  /** An unread result (an ink dot before the end). */
+  /** News nobody has seen yet (an ink dot before the end). */
   unread?: boolean;
+  /** A row in New: where it goes once seen, drawn as it is there; none when it is done. */
+  once?: { section: "progress" | "stuck" | "waiting"; row: TrayRow };
   /** Done rows: 400-weight title, the time and a check. */
   done?: boolean;
   /** Today: already past (dimmed above the now line). */
@@ -223,7 +225,7 @@ export interface TrayModel {
   /** The lists are last known: dimmed under the notice (offline, connecting, pair again). */
   dimmed: boolean;
   needs: TrayRequest[];
-  /** New: a Work's result is back and nobody has opened it yet (ink dot), newest first. */
+  /** New: what Brain told the person in Chat and they have not seen (ink dot), newest first. */
   fresh: TrayRow[];
   /** In progress: the person's own running Sessions, then the Work a Worker or Brain is on. The pill counts these. */
   progress: TrayRow[];
@@ -238,7 +240,7 @@ export interface TrayModel {
   today: TrayRow[];
   /** More of today than the three shown: the "Calendar ›" link says so. */
   todayCount: number;
-  /** Done: ended Sessions, newest first; one collapsed row that opens in place. */
+  /** Done: what ended in the last week and the person's own ended Sessions, newest first; one collapsed row that opens in place. */
   done: TrayRow[];
 }
 
@@ -405,6 +407,11 @@ export function sectionRow(section: WorkSection, row: WorkListRow, sessions: Rea
   }
 }
 
+/** What ended: its name and when, one line; it opens its page. */
+function doneRow(row: WorkListRow, sessions: ReadonlyMap<string, Worker>, now: number): TrayRow {
+  return workRow(row, sessions, { line: "", end: row.at ? listTime(Date.parse(row.at), new Date(now)) : "", done: true });
+}
+
 function stateOf(input: TrayInput, needs: number, running: number, waiting: number): StateControlModel {
   const s = (kind: StateKind, words: string, dot: StateDot, ink: boolean, chevron = true): StateControlModel => ({ kind, words, dot, ink, chevron });
   if (!input.hasServer) return s("none", "", null, false, false);
@@ -461,7 +468,7 @@ export function trayModel(input: TrayInput): TrayModel {
   // A Session that runs a listed Work is that Work's row; asking you, it is a Needs you row only, and the Work has no
   // row of its own until it is answered.
   const asking = new Set(input.workers.filter(hasRequest).map((worker) => worker.id));
-  const onWork = new Set(Object.values(work).flat().flatMap((row) => row.sessions ?? []));
+  const onWork = new Set(SECTIONS.flatMap((section) => work[section]).flatMap((row) => row.sessions ?? []));
   const own = input.workers.filter((worker) => !onWork.has(worker.id) && !asking.has(worker.id));
   const newest = (at: (worker: Worker) => number | undefined) => (a: Worker, b: Worker) => (at(b) ?? 0) - (at(a) ?? 0);
   const progress = [
@@ -471,9 +478,17 @@ export function trayModel(input: TrayInput): TrayModel {
   ];
   const stuck = work.stuck.map((row) => sectionRow("stuck", row, sessions, input.now));
   const waiting = work.waiting.map((row) => sectionRow("waiting", row, sessions, input.now));
-  const fresh = work.fresh.map((row) => sectionRow("fresh", row, sessions, input.now));
+  const fresh = work.fresh.map((row) => {
+    const section = row.section;
+    const once = section === "progress" || section === "stuck" || section === "waiting" ? { section, row: sectionRow(section, row, sessions, input.now) } : undefined;
+    return { ...sectionRow("fresh", row, sessions, input.now), once };
+  });
   const parts = SECTIONS.flatMap((section) => work[section]).flatMap((row) => row.parts ?? []).map((part) => sectionRow(part.section ?? "progress", part, sessions, input.now));
-  const done = own.filter((worker) => worker.status === "done" || worker.status === "failed").sort(newest((worker) => worker.updated_at ?? worker.started_at)).map((worker) => sessionRow(worker, input.now));
+  const ended: { at: number; row: TrayRow }[] = [
+    ...own.filter((worker) => worker.status === "done" || worker.status === "failed").map((worker) => ({ at: worker.updated_at ?? worker.started_at ?? 0, row: sessionRow(worker, input.now) })),
+    ...(work.done ?? []).map((row) => ({ at: Date.parse(row.at ?? "") || 0, row: doneRow(row, sessions, input.now) })),
+  ];
+  const done = ended.sort((a, b) => b.at - a.at).map((entry) => entry.row);
 
   const todayRows: TrayRow[] = [...input.today]
     .sort((a, b) => a.at - b.at)

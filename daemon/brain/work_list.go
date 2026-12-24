@@ -1,6 +1,7 @@
 package brain
 
 import (
+	"cmp"
 	"slices"
 	"sort"
 	"strings"
@@ -18,7 +19,8 @@ type WorkList struct {
 	// (with those of Sessions, Triggers and Calendar), not this row: it says
 	// which Work and Sessions are the question's until it is answered.
 	Needs []WorkRow `json:"needs"`
-	// Fresh is what came back and the person has not opened, newest first.
+	// Fresh is what Brain told the person in Chat and they have not seen
+	// (told.go), newest first.
 	Fresh []WorkRow `json:"fresh"`
 	// Progress is what a Worker is on, or Brain is about to settle.
 	Progress []WorkRow `json:"progress"`
@@ -27,13 +29,19 @@ type WorkList struct {
 	// Waiting is the rest: for a person, a date, or to be started. The
 	// earliest date first.
 	Waiting []WorkRow `json:"waiting"`
+	// Done is what ended in the last week, newest first.
+	Done []WorkRow `json:"done"`
+	// Told names, for each Work told of, the replies the person has not seen:
+	// one on screen in Chat is seen.
+	Told map[string][]string `json:"told,omitempty"`
 }
 
 // WorkRow is one thing on the Work page.
 type WorkRow struct {
 	// ID is the Work the row opens. Thing is the thing it is (things.go), when
 	// it is one; Works are its open Works when it has more than one, and Parts
-	// each of them as a row of its own with the Section it would be in.
+	// each of them as a row of its own with the Section it would be in. A fresh
+	// row's Section is where it goes once seen; none when it is done.
 	ID      string    `json:"id"`
 	Thing   string    `json:"thing,omitempty"`
 	Works   []string  `json:"works,omitempty"`
@@ -50,7 +58,8 @@ type WorkRow struct {
 	// Sessions are the live Worker Sessions on it: the row stands for them.
 	Sessions []string  `json:"sessions,omitempty"`
 	Ring     *WorkRing `json:"ring,omitempty"`
-	// At is when a fresh result came back, or since when a row is stuck.
+	// At is when Brain told of a fresh row, when a done one ended, or since
+	// when a row is stuck.
 	At *time.Time `json:"at,omitempty"`
 	// Until is when a wait is looked at again at the latest.
 	Until *time.Time `json:"until,omitempty"`
@@ -141,6 +150,10 @@ func (s *Service) noteListFacts(snapshot *Snapshot) {
 			}
 		}
 	}
+	if told, err := s.store.Told(); err == nil {
+		snapshot.Told = told
+		snapshot.Closed = s.store.endedWorks(s.nowUTC().Add(-doneKept), told)
+	}
 	if s.watcher == nil || snapshot.HostWorker == nil {
 		return
 	}
@@ -172,7 +185,9 @@ var sectionNames = map[workPlace]string{placeNeeds: "needs", placeFresh: "fresh"
 // listedWork is one Work as the list reads it, from either projection.
 type listedWork struct {
 	CurrentWork
-	place     workPlace
+	place workPlace
+	// under is its place once its news is seen.
+	under     workPlace
 	at        *time.Time
 	until     *time.Time
 	mentioned time.Time
@@ -208,7 +223,13 @@ func NewWorkList(snapshot Snapshot, now time.Time) WorkList {
 		if action := work.UserAction; action != nil && action.Kind == WorkUserReply && action.At.After(said[work.ID]) {
 			said[work.ID] = action.At
 		}
-		works = append(works, placeWork(work, workers, asked[work.ID], said[work.ID], snapshot.HeardUntil, now))
+		listed := placeWork(work, workers, asked[work.ID], said[work.ID], snapshot.HeardUntil, now)
+		listed.under = listed.place
+		// Their answer or word on it since then does not say they read this.
+		if told := snapshot.Told[work.ID]; len(told) > 0 && listed.place != placeNeeds {
+			listed.place, listed.at = placeFresh, &told[len(told)-1].At
+		}
+		works = append(works, listed)
 	}
 	for _, work := range snapshot.CurrentWork {
 		add(work)
@@ -218,6 +239,16 @@ func NewWorkList(snapshot Snapshot, now time.Time) WorkList {
 			ID: work.ID, Title: work.Title, Status: work.Status, ProgressMode: work.ProgressMode, WaitFor: work.WaitFor, Wake: work.Wake,
 			UpdatedAt: work.UpdatedAt, Calendar: work.Calendar, WorkerSessions: work.WorkerSessions, Progress: work.Progress, Shown: work.Shown, List: work.List,
 		})
+	}
+
+	for _, work := range snapshot.Closed {
+		if _, told := snapshot.Told[work.ID]; told {
+			status := WorkDone
+			if !work.Done {
+				status = WorkCancelled
+			}
+			add(CurrentWork{ID: work.ID, Title: work.Title, Status: status, UpdatedAt: work.At, Shown: work.Shown})
+		}
 	}
 
 	// One row for each thing, in the order its first Work came; a Work in no
@@ -242,13 +273,6 @@ func NewWorkList(snapshot Snapshot, now time.Time) WorkList {
 			order = append(order, id)
 		}
 		things[id] = append(things[id], work)
-	}
-	for id, members := range things {
-		// One Work of it came back while others go on: the thing goes on.
-		open := slices.DeleteFunc(slices.Clone(members), func(work listedWork) bool { return work.place == placeFresh })
-		if len(open) > 0 {
-			things[id] = open
-		}
 	}
 
 	// Where all of a thing's open Works stand, as the judge read them for its
@@ -275,13 +299,61 @@ func NewWorkList(snapshot Snapshot, now time.Time) WorkList {
 			sections[placeWaiting] = append(sections[placeWaiting], sortedRow{WorkRow: WorkRow{ID: last, Thing: thing.ID, Title: thing.Name}, mentioned: thing.CreatedAt})
 		}
 	}
-	return WorkList{
+	list := WorkList{
 		Needs:    sorted(sections, placeNeeds),
 		Fresh:    sorted(sections, placeFresh),
 		Progress: sorted(sections, placeProgress),
 		Stuck:    sorted(sections, placeStuck),
 		Waiting:  sorted(sections, placeWaiting),
+		Done:     doneRows(snapshot, named, things, now),
 	}
+	for id, told := range snapshot.Told {
+		if list.Told == nil {
+			list.Told = map[string][]string{}
+		}
+		for _, reply := range told {
+			list.Told[id] = append(list.Told[id], reply.MessageID)
+		}
+	}
+	return list
+}
+
+// doneListed is how many ended things the page keeps at most.
+const doneListed = 100
+
+// doneRows are the things that ended in the last week and have no row: one of
+// a single Work with that Work, one of several once Brain has called it done.
+func doneRows(snapshot Snapshot, named map[string]Thing, listed map[string][]listedWork, now time.Time) []WorkRow {
+	latest := map[string]endedWork{}
+	for _, work := range snapshot.Closed {
+		if !work.Done || work.Own || now.Sub(work.At) > doneKept {
+			continue
+		}
+		id := work.ID
+		if thing, ok := named[work.ID]; ok {
+			if id = thing.ID; snapshot.LeftOpen[id] != "" {
+				continue
+			}
+		}
+		if work.At.After(latest[id].At) {
+			latest[id] = work
+		}
+	}
+	rows := []WorkRow{}
+	for id, work := range latest {
+		if len(listed[id]) > 0 {
+			continue
+		}
+		thing := named[work.ID]
+		row := WorkRow{ID: work.ID, Thing: thing.ID, Title: strings.TrimSpace(work.Title), At: &work.At}
+		if work.Shown != nil {
+			row.Title, row.Project = firstNonEmpty(work.Shown.Title, row.Title), work.Shown.Project
+		}
+		row.Title = firstNonEmpty(thing.Name, row.Title)
+		rows = append(rows, row)
+	}
+	slices.SortFunc(rows, func(a, b WorkRow) int { return cmp.Or(b.At.Compare(*a.At), cmp.Compare(a.ID, b.ID)) })
+	return rows[:min(len(rows), doneListed)]
 }
 
 // placeWork is the section one Work belongs to: the first rule that holds.
@@ -326,11 +398,6 @@ func placeWork(work CurrentWork, workers map[string]WorkerRef, asked bool, said,
 	switch {
 	case work.Status == WorkCancelled:
 	case work.Status == WorkDone:
-		if work.UnreadResult {
-			out.place = placeFresh
-			came := work.UpdatedAt
-			out.at = &came
-		}
 	case (asked || strings.TrimSpace(work.Question) != "") && !snoozed:
 		out.place = placeNeeds
 	case strings.HasPrefix(work.ID, resourcePressureWorkPrefix),
@@ -369,9 +436,11 @@ type sortedRow struct {
 func rowOf(thing Thing, members []listedWork, standing string) (sortedRow, workPlace) {
 	first := members[0]
 	var row sortedRow
+	under := placeNone
 	parts := map[workPlace][]sortedRow{}
 	for _, work := range members {
-		if work.place < first.place || work.place == first.place && work.place == placeWaiting && work.until != nil && (first.until == nil || work.until.Before(*first.until)) {
+		sooner := work.place == placeWaiting && work.until != nil && (first.until == nil || work.until.Before(*first.until))
+		if work.place < first.place || work.place == first.place && (sooner || work.place == placeFresh && later(work.at, first.at)) {
 			first = work
 		}
 		if work.mentioned.After(row.mentioned) {
@@ -384,6 +453,7 @@ func rowOf(thing Thing, members []listedWork, standing string) (sortedRow, workP
 			part.Section = sectionNames[place]
 			parts[place] = append(parts[place], part)
 		}
+		under = min(under, work.under)
 	}
 	for _, place := range []workPlace{placeNeeds, placeFresh, placeProgress, placeStuck, placeWaiting} {
 		for _, part := range sorted(parts, place) {
@@ -413,6 +483,9 @@ func rowOf(thing Thing, members []listedWork, standing string) (sortedRow, workP
 	}
 	if first.Progress != nil && first.place != placeFresh && first.Status != WorkNeedsInput {
 		row.Ring = &WorkRing{Stage: first.Progress.Stage, Percent: first.Progress.Percent}
+	}
+	if first.place == placeFresh {
+		row.Section = sectionNames[under]
 	}
 	return row, first.place
 }

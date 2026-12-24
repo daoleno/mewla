@@ -18,7 +18,9 @@ export type WorkListRow = {
   /** Its open Works when it has more than one, by their ids. */
   works?: string[];
   /** The same as rows of their own, each with the section it would be in; the row opens this list. */
-  parts?: (WorkListRow & { section?: WorkSection })[];
+  parts?: WorkListRow[];
+  /** A part's own section; for a row in New, the one it goes to once it is seen (none: it is done). */
+  section?: WorkSection;
   title: string;
   /** Where it stands in a few words ("Drafting"), and in a sentence. */
   state?: string;
@@ -31,14 +33,22 @@ export type WorkListRow = {
   ring?: { stage: JudgedProgressStage; percent: number };
   /** A Trigger's own Work: its eye. */
   trigger?: boolean;
-  /** When a result came back; since when it is stuck. */
+  /** When Brain told of it; when it ended; since when it is stuck. */
   at?: string;
   /** When a wait is looked at again at the latest. */
   until?: string;
 };
 
 export type WorkSection = "needs" | "fresh" | "progress" | "stuck" | "waiting";
-export type WorkList = Record<WorkSection, WorkListRow[]>;
+export type WorkList = Record<WorkSection, WorkListRow[]> & {
+  /** What ended in the last week, newest first. */
+  done?: WorkListRow[];
+  /** The Works Brain told of that the person has not seen, each with the replies that did (their message ids). */
+  told?: News;
+};
+
+/** Replies of Brain's about Works, by Work: a Work is new until every one of its replies is seen. */
+export type News = Readonly<Record<string, readonly string[]>>;
 
 /** The sections a Work can be in, in the page's order. */
 export const SECTIONS: readonly WorkSection[] = ["needs", "fresh", "progress", "stuck", "waiting"];
@@ -52,7 +62,8 @@ export function workListOf(snapshot: Record<string, unknown> | null | undefined,
   const sent = snapshot?.work_list as Partial<Record<WorkSection, unknown>> | undefined;
   if (sent) {
     const rows = (value: unknown) => (Array.isArray(value) ? (value as WorkListRow[]).filter((row) => row && typeof row.id === "string") : []);
-    return Object.fromEntries(SECTIONS.map((section) => [section, rows(sent[section])])) as WorkList;
+    const { done, told } = sent as { done?: unknown; told?: WorkList["told"] };
+    return { ...(Object.fromEntries(SECTIONS.map((section) => [section, rows(sent[section])])) as Record<WorkSection, WorkListRow[]>), done: rows(done), told: told ?? {} };
   }
   const list: WorkList = { needs: [], fresh: [], progress: [], stuck: [], waiting: [] };
   const work = workOfSnapshot(snapshot);
@@ -118,7 +129,28 @@ export function moveTargets(list: WorkList, workId: string): WorkListRow[] {
 export function rowSections(list: WorkList, row: WorkListRow): { section: WorkSection; rows: WorkListRow[] }[] {
   const at = SECTIONS.find((section) => list[section].some((other) => other.id === row.id)) ?? "waiting";
   const parts = row.parts ?? [row];
-  return SECTIONS.map((section) => ({ section, rows: parts.filter((part) => ("section" in part ? part.section : at) === section) })).filter((part) => part.rows.length);
+  return SECTIONS.map((section) => ({ section, rows: parts.filter((part) => (row.parts ? part.section : at) === section) })).filter((part) => part.rows.length);
+}
+
+/** The news of what a page shows: the given Works among those Brain told of, each with its replies nobody has seen. */
+export function newsOf(list: WorkList, workIds: readonly string[]): News {
+  return Object.fromEntries(workIds.flatMap((id) => (list.told?.[id]?.length ? [[id, list.told[id]!] as const] : [])));
+}
+
+/**
+ * A thing's sections while its page is open: a Work that was new there stays under New once it is seen (`read`), and has
+ * no second row below. One that asks the person now is where it asks.
+ */
+export function holdNew(sections: readonly { section: WorkSection; rows: WorkListRow[] }[], held: ReadonlyMap<string, WorkListRow>): { section: WorkSection; rows: (WorkListRow & { read?: boolean })[] }[] {
+  const rowsOf = (section: WorkSection) => sections.find((part) => part.section === section)?.rows ?? [];
+  const now = new Map(rowsOf("fresh").map((row) => [row.id, row] as const));
+  const asks = new Set(rowsOf("needs").map((row) => row.id));
+  const stays = [...held].filter(([id]) => !asks.has(id)).map(([id, row]) => now.get(id) ?? { ...row, read: true });
+  const staying = new Set(stays.map((row) => row.id));
+  return SECTIONS.map((section) => ({
+    section,
+    rows: section === "fresh" ? [...rowsOf("fresh").filter((row) => !staying.has(row.id)), ...stays] : rowsOf(section).filter((row) => !staying.has(row.id)),
+  })).filter((part) => part.rows.length);
 }
 
 /** The slips with a Work's page saying what the list does: a waiting Work whose Worker is on it works, one Brain has read waits. */

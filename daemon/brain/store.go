@@ -51,6 +51,8 @@ type Store struct {
 	// things is state/things.json once read (things.go), under its own lock.
 	thingsMu sync.Mutex
 	things   *thingsFile
+	toldMu   sync.Mutex
+	told     *toldFile
 
 	// db is state/brain.db: the lifecycle engine's tables, the presentation
 	// rows and the timeline (presentation_store.go). presentation is the last
@@ -181,6 +183,7 @@ func NewStore(root string) (*Store, error) {
 		return nil, err
 	}
 	store.readAsks()
+	store.readTold()
 	if err := store.rebuildFSMProjections(timing); err != nil {
 		// Lifecycle already recovered. Derived read-model repair must not
 		// prevent the daemon from starting: a stale or historical projection

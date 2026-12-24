@@ -83,9 +83,9 @@ describe("the Mac fixture", () => {
     expect(app.texts().join("\n")).toContain("Cache layer for the catalogue API");
     expect(app.shows("id:composer")).toBe(true);
     // The pane (owner 12-16, option 1): In progress lists every row, never "N more"; what is stuck and a long
-    // Waiting are rows that open in place; no Done, no All Sessions row (the dock has it); Today under them.
+    // Waiting are rows that open in place, Done too (owner 12-24); no All Sessions row (the dock has it); Today under them.
     await app.waitFor("id:tray-progress >> id:tray-row", { timeout: 10_000 });
-    expect(app.shows("id:tray-done")).toBe(false);
+    expect(app.shows("id:tray-done")).toBe(true);
     expect(app.shows("id:tray-all-sessions")).toBe(false);
     expect(app.shows("id:pane-brain")).toBe(false);
     expect(app.shows("id:tray-today")).toBe(true);

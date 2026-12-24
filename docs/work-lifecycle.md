@@ -932,6 +932,22 @@ Works and writes a line and a word for the whole in the same call; they are
 shown until one of its open Works moves (`said.of`), a Work waiting for a
 scheduled run, which has no row, counted on both sides.
 
+**What is new** (`brain/told.go`, `state/told.json`, 12-25). A Work is under New
+while a reply of Brain's in Chat told of it and the person has not seen that
+reply; with several, until every one is seen. A reply tells of a Work when it
+links it (`mewla://brain/work/<id>`) and its part about it says more than an
+ask; the turn it was written in is no evidence, as one turn answers several
+things. A Work just handed out with nothing back is not news. When it is
+unsure whether the person saw something, it stays New: an answer of theirs
+since is no evidence, and an app reports only what was really in front of them.
+Seen is one state for all apps, kept per reply: `brain_told_seen` names the
+replies (`told`, by Work) that were on screen in Chat, whose row was wholly on
+screen under New, or whose Work's page was open on top. `brain_work_read` from
+an app that does not say news itself (`says_news`) settles all of that Work's.
+An unseen reply lasts 30 days, and one seen is remembered as long, so a
+timeline read again never brings it back. The list's `done` is the Works that ended in the last 7 days,
+100 at most; a thing is there once, and only when it is finished.
+
 **The acceptance read** (`brain/acceptance.go`, 12-10). Brain owns acceptance,
 and how much checking is enough differs per person and per Work, so the
 runtime dictates none of it: no checklist, no required field, no rule per kind

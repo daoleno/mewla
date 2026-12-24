@@ -23,6 +23,7 @@ import { brain, brainThread, connection, current, currentTransport, onTransport,
 import type { AboutWork } from "../../core/timeline/types";
 import { workFileOfWork, workList, workSurface } from "./state";
 import { hasThings, moveTargets, rowOfWork } from "../../core/work/list";
+import { readsNews } from "../tray/news";
 import { Icon } from "../kit/Icon";
 import { headerSize } from "../kit/density";
 import { MoreAction, runShellMenuItem, shellMenuItems } from "../shell/HeaderAction";
@@ -344,7 +345,7 @@ function workspaceTrail(path: string): string[] {
  * tap away. It has no composer (owner 12-09): Ask Brain at its foot opens Brain's chat with this Work attached, and a
  * Worker is talked to in its Session, one tap from its round. `process` is the Full log: the Work's whole thread as it was (its Workers, what it produced, every report and note).
  */
-export function WorkDetail(props: { workId: string; nav: NavStackState<any>; links: WorkLinks; process?: boolean }) {
+export function WorkDetail(props: { workId: string; nav: NavStackState<any>; links: WorkLinks; process?: boolean; /** The page in front of the person: none is pushed over it. */ onTop: () => boolean }) {
   const slip = () => workSurface().slips.find((s) => s.workId === props.workId);
   // The Work as the computer has it: its thread and deliverables, open or closed. Read when the page opens, again
   // when its slip moves on, when Brain ends a turn (its reply about this Work), and after each action here.
@@ -407,10 +408,13 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   effect(() => {
     const shown = slip();
     const transport = connection() === "connected" ? currentTransport() : null;
-    if (markedRead || !shown?.unread || !transport) return;
+    if (markedRead || !props.onTop() || !shown?.unread || !transport) return;
     markedRead = true;
     markWorkRead(transport, shown.workId);
   });
+
+  // What Brain told of it is seen by opening it: this Work's, once the page has it to show.
+  readsNews(props.workId, () => props.onTop() && Boolean(slip() || closed()));
 
   // A closed Work's title as its row read it: the person's or the judge's, else Brain's.
   const title = () => slip()?.title ?? (closed()?.shown?.title?.trim() || closed()?.title) ?? "";

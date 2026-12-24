@@ -23,6 +23,13 @@ describe("one line cut at a word", () => {
     expect(wordCut([line("Ships tonight. ", 120), line("Then the docs", 80)], 220, 15)).toBe("Ships tonight…");
   });
 
+  test("Chinese and Japanese cut after a character: what fits stays, not only the latin word before it", () => {
+    expect(wordCut([line("Mewla 每周报告核对", 214), line("清单", 34)], 220, 15)).toBe("Mewla 每周报告…");
+    expect(wordCut([line("Atlas 每周报告", 150), line("weekly-digest", 90)], 220, 15)).toBe("Atlas 每周报告…");
+    // What follows a latin word goes with its space.
+    expect(wordCut([line("每周报告 PDF ", 214), line("清单", 34)], 220, 15)).toBe("每周报告…");
+  });
+
   test("one word broken inside (a path) keeps the native cut", () => {
     expect(wordCut([line("/home/me/work/a-very-long-", 210), line("path", 30)], 220, 15)).toBeNull();
     // One hyphenated word with room: its first part, never "landing-…".
