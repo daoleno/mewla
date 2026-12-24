@@ -1,12 +1,16 @@
 package agentmodels
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/agentcopy"
 	"github.com/daoleno/mewla/daemon/applog/applogtest"
 )
 
@@ -142,6 +146,132 @@ func TestAnAnswerIsKeptPerVersionAndNotForever(t *testing.T) {
 	}
 	if n := ran(t, runs); n != before+1 {
 		t.Fatalf("a refusal asked %d times", n-before)
+	}
+}
+
+// Behind a version manager's shim the answer is the copy's that runs, and
+// another active version brings its own; asking the manager is not done for
+// every question.
+func TestAShimIsAskedForTheCopyItStarts(t *testing.T) {
+	clock := time.Now()
+	now = func() time.Time { return clock }
+	t.Cleanup(func() { now = time.Now })
+	home := t.TempDir()
+	at := func(parts ...string) string { return filepath.Join(append([]string{home}, parts...)...) }
+	put := func(path, script string) {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, path, path+".runs", script)
+	}
+	put(at("v1", "claude"), "echo '  --effort <level>  (low, high)'")
+	put(at("v2", "claude"), "echo '  --effort <level>  (low, high, higher)'")
+	put(at("mise", "shims", "claude"), "exit 9")
+	put(at("bin", "mise"), "cat '"+at("active")+"'")
+	use := func(version string) {
+		if err := os.WriteFile(at("active"), []byte(at(version, "claude")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", at("mise", "shims")+":"+at("bin")+":/usr/bin:/bin")
+	// By its name, and by the shim's own path as a launch command may have it.
+	for _, name := range []string{"claude", at("mise", "shims", "claude")} {
+		use("v1")
+		for range 3 {
+			if levels, err := Levels("claude", name, ""); err != nil || len(levels) != 2 {
+				t.Fatalf("%s: levels = %v, %v", name, levels, err)
+			}
+		}
+		use("v2")
+		clock = clock.Add(copyAge)
+		if levels, err := Levels("claude", name, ""); err != nil || len(levels) != 3 {
+			t.Fatalf("%s: after the switch levels = %v, %v", name, levels, err)
+		}
+		clock = clock.Add(copyAge)
+	}
+	if asked := ran(t, at("bin", "mise.runs")); asked != 4 {
+		t.Fatalf("the manager was asked %d times", asked)
+	}
+}
+
+// A version manager that hangs is met once, by whoever asks first: the others
+// get that answer, found or not, and the log says it once.
+func TestAVersionManagerThatHangsIsMetOnce(t *testing.T) {
+	claude, _ := program(t, "claude", "echo '  --effort <level>  (low, high)'")
+	for name, tc := range map[string]struct {
+		copy agentcopy.Copy
+		err  error
+	}{
+		"none found":         {err: exec.ErrNotFound},
+		"another copy found": {copy: agentcopy.Copy{Launcher: claude, Program: claude, Real: claude}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			log := applogtest.Capture(t)
+			var mu sync.Mutex
+			clock, lookups := time.Now(), 0
+			now = func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }
+			pass := func(d time.Duration) { mu.Lock(); clock = clock.Add(d); mu.Unlock() }
+			asking := make(chan struct{})
+			resolveCopy = func(string) (agentcopy.Copy, error) {
+				mu.Lock()
+				lookups++
+				mu.Unlock()
+				<-asking
+				pass(10 * time.Second)
+				return tc.copy, tc.err
+			}
+			t.Cleanup(func() { now, resolveCopy = time.Now, agentcopy.Resolve })
+			agent := claude + ", " + name
+			var callers sync.WaitGroup
+			for range 4 {
+				callers.Go(func() {
+					if _, _, err := Resolve(agent); !errors.Is(err, tc.err) {
+						t.Errorf("err = %v", err)
+					}
+				})
+			}
+			close(asking)
+			callers.Wait()
+			pass(failureAge - time.Second)
+			if err := CheckLevel("claude", agent, "", "high"); err != nil {
+				t.Fatalf("the level was refused: %v", err)
+			}
+			if lookups != 1 {
+				t.Fatalf("looked %d times", lookups)
+			}
+			pass(2 * time.Second)
+			_, _, _ = Resolve(agent)
+			if got := log.String(); lookups != 2 || strings.Count(got, "WARN") != 1 || !strings.Contains(got, "version manager") {
+				t.Fatalf("looked %d times, log = %s", lookups, got)
+			}
+		})
+	}
+}
+
+// An agent that is not installed is no fault: nothing is logged, and a fresh
+// install shows within seconds.
+func TestAnAgentThatIsNotInstalledIsLookedForAgainSoon(t *testing.T) {
+	log := applogtest.Capture(t)
+	claude, _ := program(t, "claude", "echo '  --effort <level>  (low, high)'")
+	agent := claude + " soon"
+	clock := time.Now()
+	now = func() time.Time { return clock }
+	t.Cleanup(func() { now, resolveCopy = time.Now, agentcopy.Resolve })
+	resolveCopy = func(string) (agentcopy.Copy, error) { return agentcopy.Copy{}, exec.ErrNotFound }
+	for range 3 {
+		if _, err := Levels("claude", agent, ""); !errors.Is(err, exec.ErrNotFound) {
+			t.Fatalf("err = %v", err)
+		}
+	}
+	resolveCopy = func(string) (agentcopy.Copy, error) {
+		return agentcopy.Copy{Launcher: claude, Program: claude, Real: claude}, nil
+	}
+	clock = clock.Add(copyAge)
+	if levels, err := Levels("claude", agent, ""); err != nil || len(levels) != 2 {
+		t.Fatalf("levels = %v, %v", levels, err)
+	}
+	if log.String() != "" {
+		t.Fatalf("log = %s", log.String())
 	}
 }
 

@@ -90,6 +90,7 @@ func (r Resolver) Resolve(name string) (Copy, error) {
 		return Copy{}, err
 	}
 	if manager := shimManager(launcher); manager != "" {
+		name := filepath.Base(name) // a launch command may name the shim by its path
 		program, err := r.which(manager, name)
 		if err != nil {
 			// The shim passes to the next one on PATH when its manager has no
