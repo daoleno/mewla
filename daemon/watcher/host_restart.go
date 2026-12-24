@@ -69,6 +69,8 @@ func (b *hostBackend) restart(allowed func(SessionHostState) bool) (bool, error)
 	if err != nil {
 		return false, err
 	}
+	// Its unit ends with it, and with the unit whatever was started in it.
+	KeepSharedServicesApart()
 	ctx, cancel := hostCtx()
 	err = client.Shutdown(ctx, true)
 	cancel()
