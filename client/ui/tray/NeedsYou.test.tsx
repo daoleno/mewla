@@ -123,7 +123,7 @@ describe("a question is answered in its Needs you row", () => {
     const app = await start((state) => { brainOf(state).asks = []; });
     await needs(app);
     await app.press(PUSH);
-    await app.waitFor("id:tray-open-request >> id:request-command");
+    await app.waitFor("id:tray-open-request >> id:request-show-command");
     expect(words(app, "id:tray-open-request")).toContain("Deny");
     await app.press(PLAN);
     await app.waitFor("id:tray-open-request >> id:request-plan");

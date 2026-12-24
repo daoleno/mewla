@@ -117,9 +117,11 @@ chat, however far back it is.
 A request that passed unanswered reads **Not answered**; an answer you typed too late reads
 **Not sent** and waits in the message box.
 
-On a Worker's permission prompt the card and its row say in words what the
-Worker wants to do, with the command on the card. The row has no **Approve**:
-read the card first. Brain answers such prompts before they
+A permission reaches you only from a Session in a mode that asks, or under an
+`ask` rule of yours ([bypass mode answers the rest](executors.md)). Its card
+says in words what the Session wants to do, with the command behind
+**Show command**. A Worker's row
+has no **Approve**: open the card. Brain answers a Worker's prompts before they
 [reach your phone](notifications.md#a-workers-prompt-goes-to-brain-first).
 
 **What reaches you.** Needs you holds only what you can act on: a question

@@ -7,6 +7,12 @@ const SIGN_IN = { id: "p-1", kind: "permission", provider: "claude", title: "Sig
 const session = (id: string, patch: Record<string, unknown> = {}) => ({ id, name: id, status: "blocked", cwd: "/home/me/mewla", command: "claude", provider: "claude", updated_at: Date.now(), ...patch });
 const approval = (id: string, summary: string) => ({ id, tool: "Bash", summary, options: [{ id: "allow", label: "Allow", scope: "once" }, { id: "deny", label: "Deny", scope: "deny" }] });
 
+// A permission's command is folded on its card: one tap shows it.
+const unfolded = async (app: Awaited<ReturnType<typeof open>>, command: string) => {
+  if (!app.texts().includes(command)) await app.press("id:request-show-command");
+  await app.waitFor(`text:${command}`);
+};
+
 describe("requests in Brain's thread", () => {
   test("a delegated Session's approval is a card in Brain's thread; answering it seals it and the count drops", async () => {
     const app = await open(APP, {
@@ -15,8 +21,8 @@ describe("requests in Brain's thread", () => {
     });
     await app.waitFor("id:request-card", { timeout: 10_000 });
     expect(app.texts()).toContain("Approve");
-    expect(app.texts()).toContain("git push origin main");
     expect(app.texts()).toContain("1 needs you");
+    await unfolded(app, "git push origin main");
     // A tap while the list still settles at its end only stops that scroll, as on a phone.
     await app.wait(500);
     await app.press("id:prompt-option-allow");
@@ -27,7 +33,7 @@ describe("requests in Brain's thread", () => {
     expect(app.texts()).not.toContain("1 needs you");
   }, 20_000);
 
-  test("a delegated permission's card leads with the daemon's sentence and keeps the command; its row has no command and no one-tap", async () => {
+  test("a delegated permission's card says the daemon's sentence with the command folded behind Show command; its row has no command and no one-tap", async () => {
     const asking = "Asks permission to run a command: Push the release branch.";
     const app = await open(APP, {
       platform: "android", storage: paired,
@@ -35,6 +41,9 @@ describe("requests in Brain's thread", () => {
     });
     await app.waitFor("id:request-card", { timeout: 10_000 });
     expect(app.texts()).toContain(asking);
+    expect(app.texts()).not.toContain("git push origin main");
+    await app.press("id:request-show-command");
+    await app.waitFor("id:request-command");
     expect(app.texts()).toContain("git push origin main");
     await app.press("id:state-control");
     await app.waitFor("id:tray-needs");
@@ -68,11 +77,11 @@ describe("requests in Brain's thread", () => {
     await app.waitFor("id:request-card", { timeout: 10_000 });
     expect(app.count("id:request-card")).toBe(1);
     expect(app.count("id:request-stacked")).toBe(1);
-    expect(app.texts()).toContain("git push origin main");
+    await unfolded(app, "git push origin main");
     // The stacked row reads the ask as its tool row does; opening it swaps it with the open card.
     expect(app.texts()).toContain("Run npm publish");
     await pressUntil(app, "id:request-stacked", "text:Run git push origin main");
-    expect(app.texts()).toContain("npm publish");
+    await unfolded(app, "npm publish");
     expect(app.count("id:request-stacked")).toBe(1);
     // The tray's row of the other is answered there; the thread then holds the one left.
     await app.press("id:state-control");
@@ -85,7 +94,7 @@ describe("requests in Brain's thread", () => {
     await app.back();
     await app.waitUntil(() => !app.shows("id:tray"));
     await app.waitFor("id:request-card");
-    expect(app.texts()).toContain("npm publish");
+    await unfolded(app, "npm publish");
     expect(app.count("id:request-card")).toBe(1);
     expect(app.count("id:request-stacked")).toBe(0);
   }, 20_000);
@@ -99,9 +108,9 @@ describe("requests in Brain's thread", () => {
     await app.host.send("app.daemonPush", { type: "worker_session_updated", worker_session: { ...docs, updated_at: Date.now() + 1000, summary: "still waiting" } });
     await app.wait(400);
     await app.drop();
-    await app.waitFor("text:npm publish");
+    await app.waitFor("id:request-card");
+    await unfolded(app, "npm publish");
     expect(app.count("id:request-card")).toBe(1);
-    expect(app.shows("id:request-command")).toBe(true);
     expect(app.texts().filter((t) => t === "npm publish")).toHaveLength(1);
   }, 20_000);
 
@@ -123,10 +132,10 @@ describe("requests in Brain's thread", () => {
       host: phoneHost({ brain, worker_sessions: [session("docs", { delegated: true, approvals: [approval("a1", "git push origin main")] })] }),
     });
     await app.waitFor("id:request-card", { timeout: 10_000 });
-    // A hook approval asks nothing but its command: it shows once, in mono, with no question repeating it.
-    expect(app.texts().filter((text) => text === "git push origin main")).toHaveLength(1);
-    expect(app.shows("id:request-command")).toBe(true);
-    expect(app.shows("id:request-question")).toBe(false);
+    // With no sentence from the computer, the card still does not show the command in its place.
+    expect(app.texts()).toContain("Asks for your OK.");
+    expect(app.shows("id:request-command")).toBe(false);
+    expect(app.shows("id:request-show-command")).toBe(true);
     await app.host.send("app.daemonPush", { type: "request_answered", request: {
       id: "approval:docs:a1", kind: "approval", session_id: "docs", work_id: "w1", asked: "git push origin main", answer: "Allow", outcome: "approved",
       by: { kind: "device", device_name: "Pixel 8" }, answered_at: new Date().toISOString(), anchor: { approval_id: "a1" },
@@ -155,7 +164,7 @@ describe("requests in Brain's thread", () => {
     await app.wait(300);
     await app.host.send("app.daemonPush", { type: "worker_session_updated", worker_session: { ...asking(again), updated_at: Date.now() + 2000 } });
     await app.waitFor("id:request-card", { timeout: 5_000 });
-    expect(app.texts()).toContain("gh auth login");
+    await unfolded(app, "gh auth login");
     await app.waitFor("text:1 needs you");
   }, 20_000);
 
@@ -636,7 +645,8 @@ describe("a real question, as the owner meets it (owner 2026-11-13, shot 11)", (
     await app.press("id:tray-needs >> id:tray-request >> nth=0");
     await app.waitFor("id:tray-open-request >> id:prompt-option-allow");
     expect(app.shows("id:tray")).toBe(true);
-    expect(app.texts()).toContain("git push origin main");
+    await app.press("id:tray-open-request >> id:request-show-command");
+    await app.waitFor("text:git push origin main");
   }, 20_000);
 });
 

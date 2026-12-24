@@ -315,6 +315,7 @@ describe("a Session", () => {
     await app.waitFor("id:request-card");
     // The terminal's permission menu: what it runs, then No and Yes (the default).
     expect(app.texts()).toContain("Approve");
+    await app.press("id:request-show-command");
     expect(app.texts()).toContain("rm -rf build");
     expect(app.texts()).toContain("Delete the build folder");
     await app.wait(500);
