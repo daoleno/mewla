@@ -8,9 +8,9 @@
       "host": "NSH web host (nsh test --target web)",
       "scene": "brain",
       "scheme": "dark",
-      "commit": "3d0f5017c995",
-      "taken": "2026-12-12",
-      "sha256": "edcb5bd7f64ec99b9fe9a5060c7f8a4b2408a725a4f5c329573feaa9ce91d4ae"
+      "commit": "d25d3bd53a84+dirty",
+      "taken": "2026-12-24",
+      "sha256": "1166fde01d5d2f8f6fb378cae87f94c7b5e8d94005dbee13d9d9af2f3bc836c9"
     },
     "docs/assets/mewla-brain-wide-light.png": {
       "lane": "web",
@@ -19,9 +19,9 @@
       "host": "NSH web host (nsh test --target web)",
       "scene": "brain",
       "scheme": "light",
-      "commit": "3d0f5017c995",
-      "taken": "2026-12-12",
-      "sha256": "9dc3dfb33900ef61e44af6ab6135575988430e184e3d634d59dd826c2878dd30"
+      "commit": "d25d3bd53a84+dirty",
+      "taken": "2026-12-24",
+      "sha256": "d2e04221b0813e84a2dc84454b0c05bc5a42d5ab6fe05c4dab02b763c132cc2b"
     },
     "docs/assets/mewla-phone-dark.png": {
       "lane": "android",
@@ -30,11 +30,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "brain",
       "scheme": "dark",
-      "commit": "2115ea4d2c14",
+      "commit": "d25d3bd53a84+dirty",
       "taken": "2026-12-24",
-      "sha256": "564940e7b1c0bb81a57e931c5c0d7b43f15d5d56496a9fc358c0e1150fe917d0",
+      "sha256": "32b5b65c899efb8d9a42c3ea02027854aa777cc00a55b41681204d3c47568664",
       "render": "android-phone-brain-dark",
-      "render_print": "de96e46a6bb4ec31"
+      "render_print": "25975d7cbd7c5ea7"
     },
     "docs/assets/mewla-phone-light.png": {
       "lane": "android",
@@ -43,11 +43,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "brain",
       "scheme": "light",
-      "commit": "2115ea4d2c14",
+      "commit": "d25d3bd53a84+dirty",
       "taken": "2026-12-24",
-      "sha256": "ce05c89a1402250b2ebd834543158ede584826e231b3a73a5c28c28d75afd4d1",
+      "sha256": "5927264061d019ba0e9378bbf67a4f1ba017ecd700d2cb5f44949b9cc231ffec",
       "render": "android-phone-brain-light",
-      "render_print": "c6b5c29bed25df26"
+      "render_print": "a029ce0fd7d67904"
     },
     "site/get/android/confirm-dark.webp": {
       "lane": "android",
@@ -56,7 +56,7 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "pair-ask",
       "scheme": "dark",
-      "commit": "2115ea4d2c14",
+      "commit": "d25d3bd53a84+dirty",
       "taken": "2026-12-24",
       "sha256": "6b2f0be6f840c2e40e389de691321beccc0760fc0a2fc1c769d18ded1150f84c",
       "render": "android-pair-ask-dark",
@@ -69,7 +69,7 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "pair-ask",
       "scheme": "light",
-      "commit": "2115ea4d2c14",
+      "commit": "d25d3bd53a84+dirty",
       "taken": "2026-12-24",
       "sha256": "6152ef442cd78cc5891585abf6f3854880ed8f7ba23144bee7f9bd6e8ef432bb",
       "render": "android-pair-ask-light",
@@ -82,7 +82,7 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "first-run",
       "scheme": "dark",
-      "commit": "2115ea4d2c14",
+      "commit": "d25d3bd53a84+dirty",
       "taken": "2026-12-24",
       "sha256": "381e5f8de462d66bc79815b7338d146e393cc9b78159ad785ca19bf9001a7f8c",
       "render": "android-first-run-dark",
@@ -95,7 +95,7 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "first-run",
       "scheme": "light",
-      "commit": "2115ea4d2c14",
+      "commit": "d25d3bd53a84+dirty",
       "taken": "2026-12-24",
       "sha256": "52aa9ff8425c03bd5f5a5b280a0e31bceb05655081b867af0f285955f66df1a1",
       "render": "android-first-run-light",
@@ -108,11 +108,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "work",
       "scheme": "dark",
-      "commit": "2115ea4d2c14",
+      "commit": "d25d3bd53a84+dirty",
       "taken": "2026-12-24",
-      "sha256": "4999f375ec476d8ce05a966ab425522b3cc0fdeee3471e1dc2cf36cc64061f0a",
+      "sha256": "e6b0ff45b2b6ff34a5b8bf9ac6c3262fbf50035442a329131f44d1db8cb0db32",
       "render": "android-phone-work-dark",
-      "render_print": "ce3fba4addbc9ead"
+      "render_print": "f08f748bed523838"
     },
     "site/shots/gallery/android-light.webp": {
       "lane": "android",
@@ -121,11 +121,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "work",
       "scheme": "light",
-      "commit": "2115ea4d2c14",
+      "commit": "d25d3bd53a84+dirty",
       "taken": "2026-12-24",
-      "sha256": "b842ebefd09eddbc56a35a6e4a40d46617b3f15e9a3877008409a039eda84dcf",
+      "sha256": "2526ace795fa205acd92773e70476e01cbf3f91c8abb3a7a0f14a1a3d9a4d371",
       "render": "android-phone-work-light",
-      "render_print": "3bd9d29822d09e87"
+      "render_print": "f2072815718970fc"
     },
     "site/shots/gallery/fold-dark.webp": {
       "lane": "android",
@@ -134,11 +134,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "brain",
       "scheme": "dark",
-      "commit": "2115ea4d2c14",
+      "commit": "d25d3bd53a84+dirty",
       "taken": "2026-12-24",
-      "sha256": "a0e1d911d544228cd1c21dcef9c51c0a7eab93520fbb6976a87b5ba21e371680",
+      "sha256": "5f4e3205388043a2a1a3322fbb02c4717f313bbaebb8976cd4e7ad6703e2a947",
       "render": "android-fold-brain-dark",
-      "render_print": "40e9262de4e7e866"
+      "render_print": "7b7a85ed199fa6ae"
     },
     "site/shots/gallery/fold-light.webp": {
       "lane": "android",
@@ -147,11 +147,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "brain",
       "scheme": "light",
-      "commit": "2115ea4d2c14",
+      "commit": "d25d3bd53a84+dirty",
       "taken": "2026-12-24",
-      "sha256": "0dc78834b1ad23ce8641e7bdf65647fadebd8c2810d95db09503b0e3ec1c8563",
+      "sha256": "6a96c5bb2ef8724a6e86e723333d2e074700e5c26446bbc21cb0f12a64aac131",
       "render": "android-fold-brain-light",
-      "render_print": "5a4da8ff24c287e2"
+      "render_print": "51fbb411e703ddc0"
     },
     "site/shots/gallery/iphone-dark.webp": {
       "lane": "web-phone",
@@ -160,11 +160,11 @@
       "host": "Mewla web (NSH web runtime, phone idiom)",
       "scene": "brain",
       "scheme": "dark",
-      "commit": "2115ea4d2c14",
+      "commit": "d25d3bd53a84+dirty",
       "taken": "2026-12-24",
-      "sha256": "5b3a83f468d9639feeb7885b1421b9f9f13072cb1f38d7ca0c98a445d474d2d7",
+      "sha256": "c734c8196d0fd857b14bf28f4ad92728b80f0ac4e36dd3eb68aeb6a4949afebe",
       "render": "web-phone-brain-dark",
-      "render_print": "41283daa0a1f0293"
+      "render_print": "b892508839eabeeb"
     },
     "site/shots/gallery/iphone-light.webp": {
       "lane": "web-phone",
@@ -173,11 +173,11 @@
       "host": "Mewla web (NSH web runtime, phone idiom)",
       "scene": "brain",
       "scheme": "light",
-      "commit": "2115ea4d2c14",
+      "commit": "d25d3bd53a84+dirty",
       "taken": "2026-12-24",
-      "sha256": "8bfb555f1516a6b5f2c300e194b306da298d22dbe46cb7c80e4d2097a404357c",
+      "sha256": "f8301b7f4ee2bd86a10564440ee2e0462096e5e96fa1f6fc89dfa6e63cfb78de",
       "render": "web-phone-brain-light",
-      "render_print": "6980d719e36924d0"
+      "render_print": "9584a29942595e24"
     },
     "site/shots/gallery/mac-dark.webp": {
       "lane": "mac-manual",
@@ -208,9 +208,9 @@
       "host": "NSH web host (nsh test --target web)",
       "scene": "brain",
       "scheme": "dark",
-      "commit": "3d0f5017c995",
-      "taken": "2026-12-12",
-      "sha256": "d01d6fdb341948f688a03f072c0129100254129f740f39039c97e0a2a8ea3521"
+      "commit": "d25d3bd53a84+dirty",
+      "taken": "2026-12-24",
+      "sha256": "4a0405f93260229f0e587721f5a89573765a2f3cc35e1e1f5ab6d21a8c27b26b"
     },
     "site/shots/gallery/web-light.webp": {
       "lane": "web",
@@ -219,9 +219,9 @@
       "host": "NSH web host (nsh test --target web)",
       "scene": "brain",
       "scheme": "light",
-      "commit": "3d0f5017c995",
-      "taken": "2026-12-12",
-      "sha256": "c388d8200c81fd556b64de2f3ea164a22981e78cb3a4aa67c25950bbe92b66a4"
+      "commit": "d25d3bd53a84+dirty",
+      "taken": "2026-12-24",
+      "sha256": "69b1993f0061eebb4ff62a52e565f9dc9879073caed075aa9c0dae21d3ad0669"
     },
     "site/shots/widget-needs-dark.webp": {
       "lane": "android-widget-manual",
