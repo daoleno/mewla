@@ -30,11 +30,13 @@ export function createToldSeen(props: {
     for (const [message, works] of untracked(pending)) {
       const places = await Promise.all([...headers].filter(([, header]) => header.message === message).map(async ([node, header]) => {
         const place = await node.measure();
-        // Not placed: its part is taken as below the list, so it is not seen.
-        return { work: header.work, top: place ? place.pagePosition.y - box.pagePosition.y : Infinity };
+        return place && { work: header.work, top: place.pagePosition.y - box.pagePosition.y };
       }));
       if (!untracked(props.looking)) return;
-      const shown = worksOnScreen(works, places, box.bounds.size.height);
+      const placed = places.filter((place) => place !== null && place !== undefined);
+      // Without every part's place none of them has an end: nothing is said to be seen.
+      if (placed.length < places.length) continue;
+      const shown = worksOnScreen(works, placed, box.bounds.size.height);
       if (shown.length) props.seen(Object.fromEntries(shown.map((work) => [work, [message]])));
     }
   };

@@ -147,9 +147,13 @@ describe("a thing of several Works", () => {
     await app.wait(900);
     expect(told(app)).toEqual([]);
     // News of the Work whose page is open is seen there; of another it is not.
-    await app.host.send("app.daemonPush", { type: "brain_snapshot", brain: brain({ ...NEWS, told: { ...NEWS.told, "w-shed": ["m4"] } }, WORKS) });
+    await app.host.send("app.daemonPush", { type: "brain_snapshot", brain: brain({ ...NEWS, told: { ...NEWS.told, "w-paint": ["m3", "m5"], "w-shed": ["m4"] } }, WORKS) });
     await app.waitUntil(() => told(app).length > 0);
     await app.wait(600);
     expect(told(app)).toEqual([{ "w-shed": ["m4"] }]);
+    // Put away: the thing's page says what it showed before it was covered, not what came under the Work's page.
+    await app.setLifecycle("background");
+    await app.wait(300);
+    expect(JSON.stringify(told(app))).not.toContain("m5");
   }, 20_000);
 });
