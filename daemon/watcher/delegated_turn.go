@@ -79,6 +79,18 @@ type ProviderActivityObservation struct {
 	// failed, and CompactFailure what it said.
 	CompactFailedAt time.Time
 	CompactFailure  string
+	// LastMessage is what the agent last said in the turn it is in or just
+	// ended: zero when the newest message of its conversation was sent to it.
+	// Only a transcript read fills it (ProbeProviderTranscript); a Session on
+	// another computer is read there and answers with it.
+	LastMessage AgentMessage
+}
+
+// AgentMessage is one message of an agent's own conversation. ID names it, so
+// the same message read twice is told from a later one with the same words.
+type AgentMessage struct {
+	ID   string
+	Text string
 }
 
 // Lively says a running turn moved within grace, or sleeps until a time not

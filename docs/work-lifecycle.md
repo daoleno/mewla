@@ -230,14 +230,27 @@ Kept is not silent. A Worker's provider turn can end many times inside one
 delegated Turn (a `/loop` wakeup, a background task's notification), and the
 provider's "reported done" row is one per Turn and never reaches Brain. Two
 notices make such an end reach Brain without releasing the Worker; each opens a
-`session.needs_input` review, keeps the Attempt, and is raised once per provider
-turn end, so Brain's `continue` is not answered by the same notice again:
+`session.needs_input` review and keeps the Attempt. Neither is raised twice for
+the same thing, so Brain's `continue` is not answered by the same notice again:
+an ask once per message of the Worker, an idle notice once per provider turn end.
 
 - **The Worker's last message asks Brain something.** The progress judge reads the
-  whole last message of the transcript (the tail clips each line to its start, and
+  whole last message of the turn (the tail clips each line to its start, and
   "Still waiting on Brain: …" sits at the end) and names in `waiting_on_brain` what
   it leaves Brain to answer. When the provider's turn has ended and the Worker did
-  not raise it itself (`--attention user_input`), Brain gets that ask at once.
+  not raise it itself (`--attention user_input`), Brain gets that ask at once. The
+  computer the Session runs on reads that message from the agent's transcript, so
+  a Worker on another computer is read the same way. An ask needs that message:
+  with none since the Worker was last written to, or from a computer whose Mewla
+  does not send it yet, none is read from reports, events or what was shown
+  before. It is also dropped when the Worker has been written to since the
+  judgment began; a Worker that merely said more after its turn ended (a
+  background task woke it) still asked. When the read itself fails, the judgment
+  goes on without the message and the Worker is read again, after a minute and
+  then less often (at most every 10 minutes), with no model call until it
+  answers. The judge is told what Brain was asked before and
+  what Brain noted when handling it, and the runtime's own notices are never
+  given to it as the Worker's result.
 - **Its own check-in ran out while background work keeps it.** Once the provider's
   turn ended and the lease the Worker itself declared, plus 10 minutes, has passed,
   the sweep tells Brain (a `session.stale` row) when the turn ended, when the
@@ -247,6 +260,10 @@ turn end, so Brain's `continue` is not answered by the same notice again:
 Case 12-10: a Worker checked in `running` with a 30-minute lease, then ended its
 turn with three questions for Brain; a leftover shell kept it "waiting" and Brain
 heard nothing for four hours.
+
+Case 12-24: a Worker on another computer, whose last message never reached the
+judge, "asked" Brain to review two merged PRs at the end of nearly every turn:
+the judge read the question back from the earlier notice and the Work's line.
 
 A Worker at work is never released as lost. Besides its own check-ins and its
 background work, the sweep renews the lease when:

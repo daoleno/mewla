@@ -1940,6 +1940,9 @@ func (w *Watcher) ProbeProviderEvidence(sessionID string) (ProviderActivityObser
 	}
 	observation := probe.ObserveProviderActivity(*worker, time.Now().UTC())
 	w.noteProviderObservation(worker.Command, observation)
+	// The agent's words travel only with a transcript read: this one is asked
+	// often, also across computers.
+	observation.LastMessage = AgentMessage{}
 	return observation, providerFactRelevant(observation), nil
 }
 

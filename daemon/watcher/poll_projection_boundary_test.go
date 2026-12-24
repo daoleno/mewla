@@ -217,3 +217,24 @@ func TestNewWatchersOwnDistinctInputAndPollSources(t *testing.T) {
 		}
 	}
 }
+
+// The agent's words are for who reads its transcript; the activity probe, asked
+// often and across computers, carries none.
+func TestOnlyATranscriptReadCarriesTheAgentsLastMessage(t *testing.T) {
+	w, _ := missingWorkerFixture(t)
+	said := AgentMessage{ID: "message-1", Text: "Which key?"}
+	w.SetProviderActivityProbe(saidProbe{said})
+	if observation, _, err := w.ProbeProviderEvidence("missing:@1"); err != nil || observation.LastMessage != (AgentMessage{}) {
+		t.Fatalf("evidence probe = %+v, %v", observation.LastMessage, err)
+	}
+	if observation, ok := w.ProbeProviderTranscript("missing:@1"); !ok || observation.LastMessage != said {
+		t.Fatalf("transcript probe = %+v, %v", observation.LastMessage, ok)
+	}
+}
+
+type saidProbe struct{ said AgentMessage }
+
+func (p saidProbe) ObserveProviderActivity(classifier.Worker, time.Time) ProviderActivityObservation {
+	return ProviderActivityObservation{Status: "completed", ProbeState: ProbeStateOK, LastMessage: p.said}
+}
+func (saidProbe) ForgetProviderActivity(string) {}

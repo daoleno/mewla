@@ -459,7 +459,7 @@ func (s *Service) acceptanceInput(item Work, claim acceptanceClaim, now time.Tim
 		progress.Reports = reports
 		pinned.Progress = &progress
 	}
-	workText, _ := buildProgressBrief(pinned, s.progressConversation(item), events, files, now)
+	workText, _ := buildProgressBrief(pinned, s.progressConversation(item), nil, events, files, now)
 	if cut := strings.Index(workText, "<<<WORK\n"); cut >= 0 {
 		workText = workText[cut:]
 	}

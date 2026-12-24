@@ -38,3 +38,18 @@ func TestSanitizeMovesRenderedAttachmentsIntoTypedFields(t *testing.T) {
 		t.Fatalf("only user messages carry attachments: %+v", got)
 	}
 }
+
+func TestLastAgentMessageEndsAtTheNewestMessageSentToTheAgent(t *testing.T) {
+	events := []CodexConversationEvent{
+		{Kind: "user_message", Body: "Do it."},
+		{Kind: "assistant_message", Body: "Which key?", Timestamp: "2026-01-02T03:04:05Z"},
+		{Kind: "command", Command: "ls"},
+	}
+	if text, at := LastAgentMessage(CodexConversation{Events: events}); text != "Which key?" || at != "2026-01-02T03:04:05Z" {
+		t.Fatalf("last message = %q at %q", text, at)
+	}
+	events = append(events, CodexConversationEvent{Kind: "user_message", Body: "The staging one."})
+	if text, _ := LastAgentMessage(CodexConversation{Events: events}); text != "" {
+		t.Fatalf("an answered message is still the last one: %q", text)
+	}
+}
