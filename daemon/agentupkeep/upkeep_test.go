@@ -128,7 +128,12 @@ func same(t *testing.T, what string, got, want []string) {
 func TestANewCodexIsTriedOnceThenInstalled(t *testing.T) {
 	c := &computer{t: t, installed: "0.177.4", latest: "0.180.0", service: "0.174.0", installErr: errors.New("exit status 127")}
 	k := c.keeper(t.TempDir())
+	told := 0
+	k.opts.Updated = func() { told++ }
 	k.Pass(context.Background())
+	if told != 1 {
+		t.Fatalf("told of the update %d times", told)
+	}
 	if c.installed != "0.180.0" || c.service != "0.180.0" {
 		t.Fatalf("command %s, service %s", c.installed, c.service)
 	}

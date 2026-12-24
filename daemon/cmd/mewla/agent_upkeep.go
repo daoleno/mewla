@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/agentmodels"
 	"github.com/daoleno/mewla/daemon/agentupkeep"
 	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/brain"
@@ -45,6 +46,7 @@ func newAgentKeeper(stateDir string, beside bool, w *watcher.Watcher, brainServi
 		StateDir: stateDir,
 		Mewla:    watcher.ExecutablePath(),
 		Off:      off != "",
+		Updated:  agentmodels.Forget,
 		AtWork: func(agent string) bool {
 			return agentAtWork(agent, w.Workers(), w.SessionIdleAtPrompt)
 		},

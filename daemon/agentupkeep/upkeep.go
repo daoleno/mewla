@@ -167,6 +167,8 @@ type Options struct {
 	// MoveBrain ends it and starts it again in the same conversation.
 	Brain     func() (Brain, bool)
 	MoveBrain func(session, why string)
+	// Updated is told when a new version of an agent is in.
+	Updated func()
 	// Off: this Mewla shows the agents' versions and updates none of them.
 	Off bool
 }
@@ -672,6 +674,9 @@ func (k *keeper) settle(ctx context.Context, src source, installErr error, path 
 		_, r.Installing = cut.Kept.drop(), nil
 		r.Version, r.Latest, r.Reason, r.Cause = now, "", "", ""
 		logger.Info("updated "+k.name, slog.String("from", cut.From), slog.String("to", now), slog.String("by", src.Command()))
+		if k.opts.Updated != nil {
+			k.opts.Updated()
+		}
 		if k.align != nil {
 			k.alignService(ctx, cut.Copy, path, now)
 		}
