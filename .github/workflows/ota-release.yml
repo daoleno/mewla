@@ -3,14 +3,17 @@ name: OTA release
 # OTA updates (docs/ci-release.md#ota-updates): a published stable release's client/ui as a signed NSH package, which
 # the Android and iPhone apps built from the same native code (scripts/lib/ota.py's native key) download and run from
 # their next start, without a new app. One package serves both; each platform has its own native key, so its own feed.
-# Dispatched by release-artifacts.yml once the release is public (job `ota`); a dispatch by hand at a published stable
-# tag sends it again (the same package, clobbered in place).
+# Dispatched by release-artifacts.yml twice: for Android as soon as the APK is signed and walked (job `android-ahead`,
+# platforms=android with that run's id; it does not wait for the Mac jobs, docs/ci-release.md#android-first), and once the
+# release is public (job `ota`). By hand it sends a published stable tag again. A feed that already has this build whole
+# is left as it is, so the second dispatch changes nothing for Android.
 #
 # The iPhone feed waits for Apple (scripts/ios-ota.py): a release goes there only once Apple approved its build for the
 # App Store, or when it was released as fix-only on top of an approved one. ios-testflight-review.yml dispatches this
 # with platforms=ios when an approval arrives. Android takes every release at once.
 #
-# validate: the tag is a published stable release on main. ios-gate holds the App Store Connect key, no OTA key and no
+# validate: the tag is a stable release on main, published, or (with `run`) its own release run has validated it, built
+# and signed its APK and walked it (scripts/android-ahead.py). ios-gate holds the App Store Connect key, no OTA key and no
 # write token: it says whether iPhones may take it. ota-package holds the OTA keys and no write token: it builds, signs
 # and verifies the package and each feed's manifest. ota-publish holds the write token and no key: it uploads them to
 # each feed and reads them back as the apps do. dry_run builds both feeds, whatever Apple says, and writes to neither.
@@ -29,15 +32,20 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "A published stable vX.Y.Z tag"
+        description: "A published stable vX.Y.Z tag (or, with run, one whose release run is still going)"
         required: true
         type: string
       platforms:
-        description: "all: Android, and iPhones if they may; ios: the iPhone feed only"
+        description: "all: Android, and iPhones if they may; ios or android: that feed only"
         required: false
         default: all
         type: choice
-        options: [all, ios]
+        options: [all, ios, android]
+      run:
+        description: "Android before the release is public: the release-artifacts.yml run that built and walked this tag's APK"
+        required: false
+        default: ""
+        type: string
       dry_run:
         description: "Build and sign for both phones, whatever Apple says, and write to no feed"
         required: false
@@ -55,9 +63,13 @@ permissions:
 
 jobs:
   validate:
-    name: A published stable release on main
+    name: A stable release on main, published or walked
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      # android-ahead.py reads the release run's jobs.
+      actions: read
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
@@ -68,18 +80,33 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
+      # Of the workflow's own commit: a tag cut before the script existed is sent by today's.
+      - name: Checkout reviewed release automation
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-automation
+          sparse-checkout: scripts/android-ahead.py
+          sparse-checkout-cone-mode: false
       - name: Validate
         id: meta
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.ref }}
+          PLATFORMS: ${{ inputs.platforms }}
+          RUN: ${{ inputs.run }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "error: $TAG is not a stable vX.Y.Z tag" >&2; exit 1; }
           git fetch --no-tags origin main
           ./scripts/verify-release-identity.sh --tag "$TAG"
-          state="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '"\(.isDraft) \(.isPrerelease)"')"
-          [[ "$state" == "false false" ]] || { echo "error: $TAG is not a published stable release ($state)" >&2; exit 1; }
+          if [[ -n "$RUN" ]]; then
+            [[ "$PLATFORMS" == android ]] || { echo "error: only Android may go out before the release is public" >&2; exit 1; }
+            python3 .release-automation/scripts/android-ahead.py run --tag "$TAG" --run "$RUN" --root "$GITHUB_WORKSPACE"
+          else
+            state="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '"\(.isDraft) \(.isPrerelease)"')"
+            [[ "$state" == "false false" ]] || { echo "error: $TAG is not a published stable release ($state)" >&2; exit 1; }
+          fi
           {
             echo "version=${TAG#v}"
             echo "tag=$TAG"
@@ -90,6 +117,7 @@ jobs:
   ios-gate:
     name: May iPhones take it
     needs: validate
+    if: ${{ inputs.platforms != 'android' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: apple-release
@@ -148,6 +176,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      # The APK out of the release run, while the release is not public.
+      actions: read
     outputs:
       platforms: ${{ steps.build.outputs.platforms }}
     steps:
@@ -164,6 +194,14 @@ jobs:
       # The pinned NSH: the runtime the apps carry, so the package's minRuntime is theirs.
       - name: Install NSH
         run: client/scripts/fetch-nsh.sh
+      - name: The APK the release run built and walked
+        if: ${{ inputs.run != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: mewla-android-apk-${{ needs.validate.outputs.tag }}
+          path: ${{ runner.temp }}/apk
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
       - name: Build, sign and verify the package and the feeds' manifests
         id: build
         env:
@@ -173,7 +211,8 @@ jobs:
           UPDATE_KEY: ${{ secrets.MEWLA_OTA_UPDATE_KEY }}
           VERSION: ${{ needs.validate.outputs.version }}
           ANDROID: ${{ inputs.platforms != 'ios' }}
-          IOS: ${{ needs.ios-gate.outputs.publish == 'true' || inputs.dry_run }}
+          IOS: ${{ inputs.platforms != 'android' && (needs.ios-gate.outputs.publish == 'true' || inputs.dry_run) }}
+          RUN: ${{ inputs.run }}
         run: |
           set -euo pipefail
           PLATFORMS=()
@@ -193,8 +232,15 @@ jobs:
           # The release's own APK reads the feed this job publishes: the key its Gradle build baked in is the one computed
           # here. The IPA is checked the same way where it is built (scripts/verify-ios-artifact.sh, ios-release.yml).
           if [[ "$ANDROID" == true ]]; then
-            gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "mewla-android-arm64-v$VERSION.apk" --dir "$RUNNER_TEMP/apk"
-            unzip -p "$RUNNER_TEMP/apk/mewla-android-arm64-v$VERSION.apk" assets/nsh/assets/nsh-updater.json > "$RUNNER_TEMP/apk/nsh-updater.json"
+            APK="$RUNNER_TEMP/apk/mewla-android-arm64-v$VERSION.apk"
+            if [[ -n "$RUN" ]]; then
+              ./scripts/verify-apk-release.sh "$APK"
+              # Beside its package on the feed: the release, whose download it is otherwise, is not public yet.
+              mkdir -p dist/feeds/android && cp "$APK" dist/feeds/android/
+            else
+              gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "mewla-android-arm64-v$VERSION.apk" --dir "$RUNNER_TEMP/apk"
+            fi
+            unzip -p "$APK" assets/nsh/assets/nsh-updater.json > "$RUNNER_TEMP/apk/nsh-updater.json"
             python3 scripts/lib/ota.py check android "$RUNNER_TEMP/apk/nsh-updater.json"
           fi
           PACKAGE="$ID-$BUILD.nshpkg"
@@ -291,25 +337,42 @@ jobs:
             --target "$SHA" --prerelease --latest=false \
             --title "OTA feed: $name, native ${FEED##*-}" \
             --notes "The signed OTA packages of Mewla's client/ui for the $name apps built from native code ${FEED##*-} (docs/ci-release.md#ota-updates). Rewritten by each release; not a product release."
-          # The iPhone feed only moves forward: approvals and fix-only releases can arrive out of order. The package is
-          # uploaded before the manifest, so the newest package file is the newest build the feed was ever given.
-          if [[ "$PLATFORM" == ios ]]; then
-            build="${PACKAGE##*-}"; build="${build%.nshpkg}"
-            names="$(gh release view "$FEED" --json assets --jq '.assets[].name')"
-            newest="$(sed -n 's/.*-\([0-9][0-9]*\)\.nshpkg$/\1/p' <<<"$names" | sort -n | tail -n 1)"
-            if (( ${newest:-0} > build )); then
-              echo "The iPhone feed already has build $newest, newer than $TAG's $build: left as it is." | tee -a "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
+          # A feed only moves forward: approvals, fix-only releases and a release still waiting for its Mac files can
+          # arrive out of order. The package is uploaded before the manifest, so the newest package file is the newest
+          # build the feed was ever given.
+          build="${PACKAGE##*-}"; build="${build%.nshpkg}"
+          names="$(gh release view "$FEED" --json assets --jq '.assets[].name')"
+          newest="$(sed -n 's/.*-\([0-9][0-9]*\)\.nshpkg$/\1/p' <<<"$names" | sort -n | tail -n 1)"
+          if (( ${newest:-0} > build )); then
+            echo "The $name feed already has build $newest, newer than $TAG's $build: left as it is." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          base="https://github.com/$GH_REPO/releases/download/$FEED"
+          # Already there and whole (Android went out ahead of the release): replacing it would only take it from a phone
+          # that is fetching it now.
+          if (( ${newest:-0} == build )) && mkdir -p there && (cd there && curl -fsSL "$base/latest.json" -o latest.json && curl -fsSL "$base/latest.json.sig" -o latest.json.sig &&
+            curl -fsSL "$base/$PACKAGE" -o package && test -s latest.json.sig &&
+            python3 -I -c 'import hashlib,json,sys; p=json.load(open("latest.json"))["package"]; sys.exit(p["url"] != sys.argv[1] or p["sha256"] != hashlib.sha256(open("package","rb").read()).hexdigest())' "$url"); then
+            echo "$TAG's package is on the $name feed already: left as it is." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          APK="mewla-android-arm64-$TAG.apk"
+          if [[ -s "$APK" ]]; then
+            gh release upload "$FEED" "$APK" --clobber
+            for i in 1 2 3 4 5 6; do curl -fsSL "$base/$APK" -o live.apk && cmp -s live.apk "$APK" && break; sleep 10; done
+            cmp live.apk "$APK"
+            echo "$TAG's signed APK: $base/$APK" | tee -a "$GITHUB_STEP_SUMMARY"
+            # The one before it is in its own release by now.
+            { grep -E '^mewla-android-arm64-v[0-9.]+\.apk$' <<<"$names" || true; } | { grep -vxF "$APK" || true; } |
+              while read -r old; do gh release delete-asset "$FEED" "$old" --yes; done
           fi
           gh release upload "$FEED" "$PACKAGE" --clobber
           gh release upload "$FEED" latest.json latest.json.sig --clobber
-          base="https://github.com/$GH_REPO/releases/download/$FEED"
           for f in latest.json latest.json.sig "$PACKAGE"; do
             for i in 1 2 3 4 5 6; do curl -fsSL "$base/$f" -o "live-$f" && cmp -s "live-$f" "$f" && break; sleep 10; done
             cmp "live-$f" "$f"
           done
-          echo "$TAG's package is live: $base/latest.json"
+          echo "$TAG's package is live: $base/latest.json" | tee -a "$GITHUB_STEP_SUMMARY"
           # Keep this package and the one before it (an app mid-download finishes); older ones go.
           gh release view "$FEED" --json assets --jq '.assets[].name' | grep -E '\.nshpkg$' | sort -t- -k2 -n -r | tail -n +3 |
             while read -r old; do gh release delete-asset "$FEED" "$old" --yes; done

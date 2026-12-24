@@ -41,7 +41,7 @@ Every distribution channel follows each release by itself; none needs a manual d
 | GitHub release (daemon archives, signed APK, update manifest) | `publish` in `release-artifacts.yml` | checks 3 and 4 |
 | Mewla for Mac (signed, notarized, update zip, `.dmg`) | `mac-app` in `release-artifacts.yml` (stable tags), published in the same release | check 3: its five files |
 | iPhone: TestFlight, group "Mewla Preview", submitted for beta review | `ios-testflight` dispatches `ios-release.yml` at the tag (every tag, beta too) | check 5; the upload step waits for the build to be processed (`VALID`) and the review submission |
-| Android: Google Play testing track `alpha` | `play-testing` dispatches `android-play.yml` at the tag (stable tags only) | check 5; the upload reads the track back and fails unless it shows the `versionCode` |
+| Android: Google Play testing track `alpha` | `android-ahead` dispatches `android-play.yml` at the tag once the APK is walked (stable tags only) | check 5; the upload reads the track back and fails unless it shows the `versionCode` |
 | Website (`mewla.ai`, its download links read `releases/latest`) | `pages.yml` on `main`; after publication `site` dispatches it, because the "Prepare vX.Y.Z" push (GITHUB_TOKEN) starts no workflow and the docs name the new version | not release-bound |
 
 A failed release is reported as failed. It is never silently covered by the next tag.
@@ -101,9 +101,20 @@ GitHub suppresses recursive workflow triggers for pushes made with `GITHUB_TOKEN
 2. Once the daemons have run on their platforms and the APK is verified, a signing job stages the complete set: the four archives, the APK, `SHA256SUMS`, and the signed updater manifest; then the previous release's Android update reader is run on it.
 3. `release-ready` passes only if every one of those jobs succeeded, `mac-app` among them (its update manifest checked against the previous release's key, its `.dmg` installed and opened). Cancelled or skipped counts as not passed; the skips allowed are the stage of a build-only candidate, which is never signed, and the Mac app of a beta tag, which has none.
 4. A write-scoped job then writes the notes from the commits since the previous tag, creates the draft, waits up to a minute until GitHub shows it, uploads every asset (a stable tag's thirteen: the eight and Mewla for Mac's five, which it checks are there first), verifies the exact set, and makes it public: a stable tag as Latest, a beta tag as a prerelease. A rerun before publication uses the draft that is already there, never a second one. A rerun after publication passes only if the release already carries the same `SHA256SUMS`, and never replaces public bytes.
-5. `released` checks the [definition](#released). Then `ios-testflight` dispatches `ios-release.yml` at the tag (`app_identity=preview`, `destination=testflight`, the build number `release_identity.py` derives). That workflow uploads the Preview to TestFlight and submits it for beta review. It then expires the older Preview builds still waiting for beta review, so only the newest one waits ([iOS CI](ios-ci-release.md#signed-release-and-testflight)). A bare tag push no longer starts `ios-release.yml`. For a stable tag `play-testing` dispatches `android-play.yml` the same way ([Google Play](#google-play)).
+5. `released` checks the [definition](#released). Then `ios-testflight` dispatches `ios-release.yml` at the tag (`app_identity=preview`, `destination=testflight`, the build number `release_identity.py` derives). That workflow uploads the Preview to TestFlight and submits it for beta review. It then expires the older Preview builds still waiting for beta review, so only the newest one waits ([iOS CI](ios-ci-release.md#signed-release-and-testflight)). A bare tag push no longer starts `ios-release.yml`. `ota` sends the package to the iPhone feed when Apple allows it ([OTA updates](#ota-updates)), and `play-testing` the Play build only if `android-ahead` had to leave it.
 
-A red job publishes nothing: no draft, no assets, and `report` opens or comments on "Release blocked: vX.Y.Z". Fix the cause and **Re-run failed jobs**; GitHub reruns the failed jobs and every job that depends on them, so `release-ready`, publish and the iPhone dispatch follow. A flaky emulator in `android-launch` is the expected reason for such a rerun. A job GitHub gave no machine is [rerun by itself](#a-job-that-got-no-machine).
+<a id="android-first"></a>**Android does not wait for the Macs.** Android needs the reviewed tag with its green CI, the signed APK, and the APK's first run and flows (`validate`, `android`, `android-launch`). When those passed, `android-ahead` sends a stable release out: `ota-release.yml` puts the package on the phones' feed (`platforms=android`, with this run's id, whose jobs `scripts/android-ahead.py` checks again), and `android-play.yml` puts the build on the Play testing track. The Mac app, the computers' daemons and the iPhone build follow with the whole release.
+
+In between:
+
+- **GitHub release and site:** there is no release of this version yet. Latest, the site's buttons and the docs' links keep naming the version before, whose files are all there.
+- **The APK** is public beside its package, at `releases/download/ota-android-<key>/mewla-android-arm64-vX.Y.Z.apk`. The app itself offers a whole new APK only from the Latest release, whose one signed manifest names every file. So a phone whose installed app has older native code gets no offer until the release is public.
+- **Phones run a newer Mewla than computers are offered.** A release that raises `MIN_COMPUTER_VERSION` past Latest is the exception: its app would ask for a computer update nobody can install yet, so its Android waits for the whole release (`ota` and `play-testing` send it then).
+- **A Mac job that fails or gets no machine** is reported as before, in "Release blocked: vX.Y.Z", which then says that Android was sent.
+
+What Android got stays out even if the release is given up; the next version replaces it. To send a release's Android by hand, from a run whose Android jobs passed: `gh workflow run ota-release.yml --ref main -f ref=vX.Y.Z -f platforms=android -f run=<run id>`.
+
+A red job publishes no release: no draft, no assets, and `report` opens or comments on "Release blocked: vX.Y.Z". Fix the cause and **Re-run failed jobs**; GitHub reruns the failed jobs and every job that depends on them, so `release-ready`, publish and the iPhone dispatch follow. A flaky emulator in `android-launch` is the expected reason for such a rerun. A job GitHub gave no machine is [rerun by itself](#a-job-that-got-no-machine).
 
 Until v0.4.4 the desktop archives were public a few minutes before the APK, the release could be held as a prerelease (`MEWLA_RELEASE_HOLD`) while a Worker replayed the real APK on an emulator, and Brain promoted it by hand before dispatching TestFlight. The replay's upgrade from the previous release became `android-upgrade` in v0.4.5, and on 11-16 moved off the release path to [`upgrade.yml`](../.github/workflows/upgrade.yml) on main's schedule. The replay's other two checks are gone from releases:
 
@@ -122,7 +133,7 @@ GitHub sometimes gives a job no runner and cancels it after 15 min: "The job was
 - a job that only waited for such a job's artifact ("… ended without … (completed cancelled)");
 - the release's gate, `Every check passed`.
 
-Such a job ran nothing, and in a release everything that publishes or uploads comes after it, so nothing goes out twice. The run is left alone when any job failed for itself or was cancelled by a person or a newer push, and when a newer run has taken its place (a newer push on the branch, a newer release run, a newer iPhone release of the same app). It stops after six attempts of the run; then the watching run fails and names it. A release still reports each blocked attempt in its "Release blocked" issue, which closes when a later attempt publishes.
+Such a job ran nothing, and in a release everything that publishes comes after it; what Android sent ahead is a job that succeeded, which a rerun of failed jobs leaves alone. So nothing goes out twice. The run is left alone when any job failed for itself or was cancelled by a person or a newer push, and when a newer run has taken its place (a newer push on the branch, a newer release run, a newer iPhone release of the same app). It stops after six attempts of the run; then the watching run fails and names it. A release still reports each blocked attempt in its "Release blocked" issue, which closes when a later attempt publishes.
 
 To ask what it would do with a run, sending nothing: `gh workflow run rerun-unacquired.yml -f run_id=<id>`, or `GH_TOKEN=… python3 scripts/rerun-unacquired.py --run <id> --dry-run [--attempt N]`.
 
@@ -273,7 +284,7 @@ Mewla for Mac moved from the friend's Apple team (`com.daoleno.mewla`, HD84J3DJ2
 
 [`.github/workflows/android-play.yml`](../.github/workflows/android-play.yml) builds the Play App Bundle. It is separate from the GitHub release: `release-artifacts.yml` and its sideload APK do not change.
 
-**Every stable release reaches the Play testing track by itself.** After `publish`, the `play-testing` job of `release-artifacts.yml` dispatches `android-play.yml` at the tag (`destination=alpha`, `release_status=completed`), like `ios-testflight` does for the iPhone. It never runs for a beta (a beta tag skips the job) or a candidate (nothing is published). The testers' track is `alpha` (Closed testing – Alpha, the Google Group `mewla-testers`); Play delivers the build to them once it clears Play's review. The upload job:
+**Every stable release reaches the Play testing track by itself.** Once the release's APK is signed and walked, the `android-ahead` job of `release-artifacts.yml` dispatches `android-play.yml` at the tag (`destination=alpha`, `release_status=completed`), before the release is public ([Android first](#android-first)); `play-testing` does it after `publish` for a release whose Android had to wait. It never runs for a beta (a beta tag skips the job) or a candidate (nothing is published). The testers' track is `alpha` (Closed testing – Alpha, the Google Group `mewla-testers`); Play delivers the build to them once it clears Play's review. The upload job:
 
 - takes the AAB of that exact tag, built and verified in the build job (the only one that holds the upload key);
 - checks `versionCode` is above every code on every track, so it only goes up; a code the track already carries is a finished upload and the run passes without uploading (a re-run, or `play-testing` re-run, is harmless);
@@ -296,7 +307,7 @@ The bundle is built with `MEWLA_ANDROID_DISTRIBUTION=play-store` (`./scripts/and
 # Build and verify only; the AAB is a 14-day workflow artifact.
 gh workflow run android-play.yml --ref main -f ref=main -f destination=artifact-only
 
-# Recovery: upload a release tag to closed testing (what play-testing dispatches for every stable release).
+# Recovery: upload a release tag to closed testing (what android-ahead dispatches for every stable release).
 gh workflow run android-play.yml --ref main -f ref=vX.Y.Z -f destination=alpha -f release_status=completed
 ```
 
