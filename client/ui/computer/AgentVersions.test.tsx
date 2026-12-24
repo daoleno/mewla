@@ -1,0 +1,75 @@
+import { describe, expect, open, test } from "nsh/test";
+
+// An old agent met the person as a missing model (owner 12-24): the computer's page says each agent's version, and only
+// one that could not be updated says more.
+const HARNESS = "./testing/Harness.tsx";
+const desk = { id: "s1", name: "Desk", url: "ws://desk.test:9877/ws", daemonId: "a".repeat(64), daemonPublicKey: "b".repeat(64), transportKind: "manual" };
+const URL = "http://desk.test:9877/agent-updates";
+const json = (body: unknown) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const CLAUDE = { id: "claude", version: "2.1.351" };
+const FAILED = { id: "codex", version: "0.177.4", latest: "0.180.0", reason: "failed", command: "npm install -g @openai/codex@latest" };
+
+async function page(network: Record<string, unknown>) {
+  const secure = new Map<string, string>();
+  const app = await open(HARNESS, {
+    host: {
+      params: { servers: [] },
+      handlers: {
+        "secure.get": ({ key }: { key: string }) => secure.get(key) ?? null,
+        "secure.set": ({ key, value }: { key: string; value: string }) => void secure.set(key, value),
+        "secure.remove": ({ key }: { key: string }) => void secure.delete(key),
+        "app.daemon": ({ type }: { type: string }) => (type === "computers" ? { type: "computers", open_requests: 0, computers: [] } : type === "brain_session_works" ? { works: [] } : { error: "unexpected" }),
+      },
+    },
+    storage: { "mewla:v3:servers": JSON.stringify([desk]) },
+    network: { "GET http://desk.test:9877/auth-check": { status: 200 }, ...network } as never,
+  });
+  await app.waitFor("id:computer-page", { timeout: 10_000 });
+  await app.press("id:computer-s1");
+  await app.waitFor("id:computer-detail");
+  return app;
+}
+
+describe("The agents on a computer's page", () => {
+  test("each says its version, and nothing more while none is behind", async () => {
+    const app = await page({ [`GET ${URL}`]: json({ agents: [CLAUDE, { id: "agy", version: "1.9.4" }, { id: "codex", version: "0.177.4", waiting: true, updating: true }] }) });
+    await app.waitFor("id:computer-agent-codex");
+    for (const text of ["Claude Code", "2.1.351", "Antigravity", "1.9.4", "Codex", "0.177.4"]) expect(app.texts()).toContain(text);
+    expect(app.shows("id:computer-agent-codex-note")).toBe(false);
+    expect(app.shows("id:computer-agent-codex-retry")).toBe(false);
+  });
+
+  test("one that could not be updated says so with Try again, and is current once that took", async () => {
+    let asked = 0;
+    const app = await page({
+      [`GET ${URL}`]: () => json({ agents: [CLAUDE, asked ? { id: "codex", version: "0.180.0" } : FAILED] }),
+      [`POST ${URL}`]: () => { asked++; return json({ agents: [CLAUDE, { ...FAILED, updating: true }] }); },
+    });
+    await app.waitFor("text:Couldn't update to 0.180.0");
+    await app.press("id:computer-agent-codex-retry");
+    await app.waitFor("text:0.180.0", { timeout: 8_000 });
+    expect(app.shows("id:computer-agent-codex-note")).toBe(false);
+    expect(asked).toBe(1);
+  }, 15_000);
+
+  test("Try again while Codex works says when the update comes", async () => {
+    const app = await page({ [`GET ${URL}`]: json({ agents: [FAILED] }), [`POST ${URL}`]: json({ agents: [{ id: "codex", version: "0.177.4", waiting: true }] }) });
+    await app.waitFor("id:computer-agent-codex-retry");
+    await app.press("id:computer-agent-codex-retry");
+    await app.waitFor("text:Updates once its turn ends");
+  });
+
+  test("one Mewla may not update gives its command to copy", async () => {
+    const app = await page({ [`GET ${URL}`]: json({ agents: [{ ...FAILED, reason: "not_writable" }] }) });
+    await app.waitFor("text:It needs an administrator to update to 0.180.0");
+    await app.press("id:computer-agent-codex-copy");
+    await app.waitFor("text:Copied");
+  });
+
+  test("a computer whose Mewla does not say has no such group", async () => {
+    const app = await page({ [`GET ${URL}`]: { status: 404 } });
+    await app.waitUntil(() => app.requests().some((r) => r.url === URL));
+    await app.wait(50);
+    expect(app.shows("id:computer-detail-agents")).toBe(false);
+  });
+});

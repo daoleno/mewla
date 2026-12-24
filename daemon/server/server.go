@@ -207,6 +207,7 @@ type Server struct {
 	grantRequests              GrantRequests
 	whatsNew                   *whatsnew.Store
 	daemonUpdater              DaemonUpdater
+	agentKeeper                AgentKeeper
 	version                    string
 	providerConversationLoader func(reader *work.ProviderConversationReader, workerID string) (work.CodexConversation, error)
 	// brainTickObserve, when set by a test, hears what each Brain-scoped
@@ -698,6 +699,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/quick-screen", s.handleQuickScreen)
 	mux.HandleFunc("/quick-screen/read", s.handleQuickScreenRead)
 	mux.HandleFunc("/brain/grant-request", s.handleGrantRequest)
+	mux.HandleFunc("/agent-updates", s.handleAgentUpdates)
 	mux.HandleFunc("/daemon-update", s.handleDaemonUpdate)
 	mux.HandleFunc("/daemon-update/terminals", s.handleRestartTerminals)
 	mux.HandleFunc("/phone", s.handlePhone)

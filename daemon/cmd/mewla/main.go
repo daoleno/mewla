@@ -1051,7 +1051,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// person has turned Phone use on.
 	phoneManager := phone.NewManager(phone.Options{})
 	agentUse.SetPhone(phoneManager.Status)
+	agentKeeper := newAgentKeeper(authManager.StorageDir(), besideInstalled, w)
 	w.SetAgentTools(func(command string, worker bool) string {
+		noteLaunchedModel(agentKeeper, command)
 		// The screen and the phone act for a named Worker, so only sessions that
 		// carry their Worker identity get them.
 		computer := worker && agentUse.ComputerReady()
@@ -1108,6 +1110,8 @@ func runDaemon(args []string, stderr io.Writer) error {
 	controlHandler.restarter = newInPlaceRestarter(authManager.StorageDir(), updater.Updating,
 		func(r *daemonReexec) { restartDaemon(r) })
 	go updater.Run(ctx)
+	srv.SetAgentKeeper(agentKeeper)
+	go agentKeeper.Run(ctx)
 	srv.SetPhone(phoneManager)
 	go srv.RunFriendsNotifier(ctx)
 	go reportOutage(ctx, stateDir, outages, brainService)

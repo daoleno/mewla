@@ -42,6 +42,8 @@ type left struct {
 	Code string
 	// App is the application a copy is inside.
 	App string
+	// Command is what a person would type to update it all the same.
+	Command string
 }
 
 // codexSource is how to update a copy of Codex, or why it is left alone.
@@ -49,10 +51,10 @@ func codexSource(c agentcopy.Copy, path string) (source, *left) {
 	switch c.Manager {
 	case agentcopy.Installer:
 		if pinnedRelease(c.Root) {
-			return nil, &left{Code: ReasonPinned}
+			return nil, &left{Code: ReasonPinned, Command: (*codexInstaller)(nil).Command()}
 		}
 		if !writable(c.Root) || !writable(filepath.Dir(c.Launcher)) {
-			return nil, &left{Code: ReasonNotWritable}
+			return nil, &left{Code: ReasonNotWritable, Command: (*codexInstaller)(nil).Command()}
 		}
 		return &codexInstaller{home: filepath.Dir(filepath.Dir(c.Root)), bin: filepath.Dir(c.Launcher), path: path}, nil
 	case agentcopy.NPM, agentcopy.Bun, agentcopy.PNPM:
@@ -63,18 +65,20 @@ func codexSource(c agentcopy.Copy, path string) (source, *left) {
 		if c.Manager == agentcopy.PNPM {
 			packages = c.Root
 		}
+		src := &nodePackage{manager: c.Manager, root: c.Root, name: c.Package, path: path}
 		if !writable(packages) {
-			return nil, &left{Code: ReasonNotWritable}
+			return nil, &left{Code: ReasonNotWritable, Command: src.Command()}
 		}
-		return &nodePackage{manager: c.Manager, root: c.Root, name: c.Package, path: path}, nil
+		return src, nil
 	case agentcopy.Homebrew:
 		if !strings.HasPrefix(c.Package, "codex") {
 			return nil, &left{Code: ReasonOtherTool}
 		}
+		src := &brewCask{root: c.Root, cask: c.Package, path: path}
 		if !writable(filepath.Join(c.Root, "Caskroom", c.Package)) {
-			return nil, &left{Code: ReasonNotWritable}
+			return nil, &left{Code: ReasonNotWritable, Command: src.Command()}
 		}
-		return &brewCask{root: c.Root, cask: c.Package, path: path}, nil
+		return src, nil
 	case agentcopy.App:
 		return nil, &left{Code: ReasonInApp, App: c.AppName}
 	default:

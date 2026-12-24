@@ -23,6 +23,7 @@ import (
 	"github.com/daoleno/mewla/daemon/diag"
 	"github.com/daoleno/mewla/daemon/hostdeps"
 	"github.com/daoleno/mewla/daemon/providerpaths"
+	"github.com/daoleno/mewla/daemon/watcher"
 )
 
 var logger = applog.Component("agent_upkeep")
@@ -73,6 +74,10 @@ type Status struct {
 	Command string `json:"command,omitempty"`
 	// Service is that the reason is about Codex's background service.
 	Service bool `json:"service,omitempty"`
+	// Updating: a pass is under way or about to be.
+	Updating bool `json:"updating,omitempty"`
+	// Waiting: a newer version waits for a turn to end.
+	Waiting bool `json:"waiting,omitempty"`
 }
 
 // record is what is kept between passes and restarts.
@@ -104,8 +109,8 @@ type Options struct {
 	// AtWork reports whether a Session of the agent has a turn under way on
 	// this computer, however quiet.
 	AtWork func(agent string) bool
-	// ServiceUpdated hears that Codex's background service was updated.
-	ServiceUpdated func()
+	// Off: this Mewla shows the agents' versions and updates none of them.
+	Off bool
 }
 
 // Keeper keeps this computer's agents up to date.
@@ -129,6 +134,7 @@ type Keeper struct {
 	mu       sync.Mutex
 	codex    record
 	wanted   bool
+	passing  bool
 	wantedAt time.Time
 	models   func() []string
 	wake     chan struct{}
@@ -176,6 +182,9 @@ func (k *Keeper) SetModels(models func() []string) {
 
 // Run keeps the agents up to date until ctx ends.
 func (k *Keeper) Run(ctx context.Context) {
+	if k.opts.Off {
+		return
+	}
 	timer := time.NewTimer(firstPass)
 	defer timer.Stop()
 	for {
@@ -241,6 +250,9 @@ func (k *Keeper) Wanted(model string) {
 
 // Retry looks again now, for the page's Try again.
 func (k *Keeper) Retry() {
+	if k.opts.Off {
+		return
+	}
 	k.mu.Lock()
 	k.wanted = true
 	k.mu.Unlock()
@@ -257,9 +269,9 @@ func (k *Keeper) poke() {
 // Codex is Codex as the computer's page shows it.
 func (k *Keeper) Codex() Status {
 	k.mu.Lock()
-	r := k.codex
+	r, updating := k.codex, k.wanted || k.passing
 	k.mu.Unlock()
-	status := Status{ID: "codex", Version: r.Version}
+	status := Status{ID: "codex", Version: r.Version, Updating: updating, Waiting: r.Waiting || r.ServiceWaiting}
 	switch {
 	case r.Reason != "":
 		status.Latest, status.Reason, status.App, status.Command = r.Latest, r.Reason, r.App, r.Command
@@ -274,10 +286,17 @@ func (k *Keeper) Codex() Status {
 func (k *Keeper) Pass(ctx context.Context) {
 	k.passMu.Lock()
 	defer k.passMu.Unlock()
+	// A Session may have started Codex's background service since.
+	watcher.KeepSharedServicesApart()
 	k.mu.Lock()
 	r := k.codex
-	k.wanted = false
+	k.wanted, k.passing = false, true
 	k.mu.Unlock()
+	defer func() {
+		k.mu.Lock()
+		k.passing = false
+		k.mu.Unlock()
+	}()
 	copy, err := k.resolve("codex")
 	if err != nil {
 		// Not installed: nothing to keep, nothing to show.
@@ -321,7 +340,7 @@ func (k *Keeper) passCommand(ctx context.Context, copy agentcopy.Copy, path stri
 		// Said only when it is behind.
 		latest, err := k.serviceSource.Latest(ctx)
 		if err == nil && newer(latest, r.Version) {
-			r.Latest, r.Reason, r.App = latest, leave.Code, leave.App
+			r.Latest, r.Reason, r.App, r.Command = latest, leave.Code, leave.App, leave.Command
 		}
 		return
 	}
@@ -460,9 +479,6 @@ func (k *Keeper) passService(ctx context.Context, copy agentcopy.Copy, path stri
 	err = service.Update(ctx, copy.Program, personEnv(path, filepath.Dir(copy.Program)))
 	if ctx.Err() != nil {
 		return
-	}
-	if k.opts.ServiceUpdated != nil {
-		k.opts.ServiceUpdated()
 	}
 	if now := service.Version(); newer(now, version) {
 		logger.Info("updated Codex's background service", slog.String("from", version), slog.String("to", now))
