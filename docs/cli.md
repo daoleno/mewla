@@ -69,7 +69,7 @@ update details: [Install and update](install-daemon.md).
 | `mewla brain executors add <name> -like claude / codex` | A second sign-in as its own executor |
 | `mewla brain executors login <name>` | Sign in to that executor's account |
 | `mewla brain workspace` | Path to Brain's notes |
-| `mewla brain thing list / move / rename / close` | What each Work belongs to: one row on the Work page. `worker spawn` and `brain work create` need `-thing <id>` or `-new-thing "<name>"` |
+| `mewla brain thing list / move / rename / close` | What each Work belongs to: one row on the Work page. `worker spawn` and `brain work create` need `-thing <id>` or `-new-thing "<name>"`; `worker spawn -work <id>` takes neither |
 | `mewla brain live-text on / off / status` | Show replies while they are written (Brain, Codex and Pi Sessions, and Claude Sessions while Interactive cards are on) |
 | `mewla ui --help` / `check <file>` / `build <file>` | Interactive cards: whether they're on, the format, and checking a card ([Sessions](sessions.md#interactive-cards-labs)) |
 | `mewla comic make --text-file <file>` / `--picture <file>` | A comic of a moment, drawn in Brain's chat while Comics is on; `mewla comic --help` says whether it is ([Sessions](sessions.md#comics-labs)) |

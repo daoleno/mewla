@@ -2606,7 +2606,7 @@ func parseWorkerSpawnArgs(args []string, stderr io.Writer) (cliConfig, control.R
 	fs.StringVar(&req.PromptFile, "prompt-file", "", "file containing the initial prompt")
 	fs.StringVar(&req.Profile, "profile", "implementation", "Worker lifecycle profile: quick, research, implementation, or long_running")
 	fs.StringVar(&req.ProfileID, "model-profile", "", "optional Model Profile id override; omit to use the selected executor default")
-	fs.StringVar(&req.WorkID, "work", "", "existing Brain Work id to own this delegated Session")
+	fs.StringVar(&req.WorkID, "work", "", "existing Brain Work id to own this delegated Session; it keeps its thing, so without -thing or -new-thing")
 	thingFlags(fs, &req.Thing, "thing", "new-thing")
 	fs.StringVar(&req.Computer, "computer", "", "run the Worker on another of your computers (see mewla computers list); its Work stays here")
 	var completionPolicy string
@@ -2617,7 +2617,7 @@ func parseWorkerSpawnArgs(args []string, stderr io.Writer) (cliConfig, control.R
 	fs.StringVar(&contextRef, "context", "", "optional Brain Worklog/context reference (relative to the configured Brain workspace)")
 	fs.BoolVar(&req.Hidden, "hidden", false, "create a hidden session")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: mewla worker spawn -thing <id>|-new-thing <name> -name Franklin -executor codex -cwd /repo -prompt-file task.md [flags]")
+		fmt.Fprintln(stderr, "Usage: mewla worker spawn -thing <id>|-new-thing <name>|-work <id> -name Franklin -executor codex -cwd /repo -prompt-file task.md [flags]")
 		fmt.Fprintln(stderr, "")
 		fs.PrintDefaults()
 	}

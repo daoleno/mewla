@@ -69,7 +69,7 @@ var (
 	// ErrThingKept: a Worker was sent on a Work there already is, with a thing
 	// named too. Moving a Work is its own command.
 	ErrThingKept = errors.New("the Work keeps the thing it is in")
-	ErrThingOpen     = errors.New("the thing still has open Works")
+	ErrThingOpen = errors.New("the thing still has open Works")
 )
 
 const (
