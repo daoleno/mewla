@@ -367,6 +367,10 @@ func (s *codexSession) run(ctx context.Context) {
 			s.mapper.SetEffort(outcome.effort)
 			s.publish(s.mapper.Resumed(outcome.threadJSON, s.owner.now().UTC())...)
 			s.noteResumedCommands(outcome.threadJSON, s.mapper.Turn())
+			if outcome.effort == codexPersistentEffort && !outcome.active {
+				// Its last turn may have ended while no daemon ran.
+				s.endPersistentIfDone(ctx)
+			}
 			replies.Resumed(outcome.threadJSON, s.mapper.Thread())
 			if outcome.active {
 				s.publish(s.mapper.Notification("thread/status/changed", outcome.statusJSON, s.owner.now().UTC())...)

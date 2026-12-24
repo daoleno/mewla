@@ -114,6 +114,10 @@ const (
 	// turn (TurnID) had started, or found some it could not end (Stopped).
 	// It changes no state: the turn's own end arrives as KindTurnFinished.
 	KindCommandsStopped EventKind = "commands_stopped"
+	// KindMewlaFailed: something Mewla does for the Session by itself did not
+	// work (Failure says what, and why), and the person must know. It changes
+	// no state.
+	KindMewlaFailed EventKind = "mewla_failed"
 )
 
 // TurnStatus is how a turn stands.
@@ -269,4 +273,6 @@ type Event struct {
 	// Stopped is what a KindCommandsStopped event says the Stop did to each
 	// command the turn had started.
 	Stopped []StoppedCommand
+	// Failure is the line of a KindMewlaFailed event.
+	Failure string
 }

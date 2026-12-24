@@ -137,7 +137,7 @@ func (h *Hub) Publish(e Event) {
 	if resolved != nil && onResolved != nil {
 		onResolved(e.WorkerID, *resolved, e)
 	}
-	if e.Kind == KindCommandsStopped && onStopped != nil {
+	if (e.Kind == KindCommandsStopped || e.Kind == KindMewlaFailed) && onStopped != nil {
 		onStopped(e)
 	}
 	for _, ch := range subs {
@@ -148,9 +148,10 @@ func (h *Hub) Publish(e Event) {
 	}
 }
 
-// OnCommandsStopped calls notify, outside the Hub's lock, with each
-// KindCommandsStopped event.
-func (h *Hub) OnCommandsStopped(notify func(e Event)) {
+// OnMewlaLine calls notify, outside the Hub's lock, with each event Mewla
+// itself reports for the Session's thread (KindCommandsStopped,
+// KindMewlaFailed).
+func (h *Hub) OnMewlaLine(notify func(e Event)) {
 	h.mu.Lock()
 	h.onStopped = notify
 	h.mu.Unlock()
@@ -192,7 +193,7 @@ func approvalIDs(approvals []Approval) string {
 }
 
 func (w *workerState) apply(e Event) {
-	if e.Kind == KindCommandsStopped {
+	if e.Kind == KindCommandsStopped || e.Kind == KindMewlaFailed {
 		// Mewla's own report, not the agent moving: it settles nothing.
 		return
 	}

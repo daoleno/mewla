@@ -11,11 +11,13 @@ import (
 )
 
 // A Stop that ended the commands its turn had started says so in one line of
-// the Session's thread, under the interrupted turn (source commands_stopped).
-// The lines are kept in memory: a daemon restart drops them.
+// the Session's thread, under the interrupted turn (source commands_stopped);
+// so does something Mewla could not do for the Session by itself (source
+// mewla_failed). The lines are kept in memory: a daemon restart drops them.
 
 const (
 	stoppedCommandsSource = "commands_stopped"
+	mewlaFailedSource     = "mewla_failed"
 	// stoppedCommandsKept bounds the lines kept across every Session.
 	stoppedCommandsKept = 512
 	// stoppedCommandShown bounds how much of one command the line shows.
@@ -33,12 +35,14 @@ type StoppedCommand struct {
 	Unrecognized bool
 }
 
-// StoppedCommands is what one Stop did to the commands its turn started.
+// StoppedCommands is what one Stop did to the commands its turn started, or,
+// with Failure, what Mewla could not do for the Session, and why.
 type StoppedCommands struct {
 	SessionID string
 	TurnID    string
 	At        time.Time
 	Commands  []StoppedCommand
+	Failure   string
 }
 
 type stoppedCommandsLog struct {
@@ -79,7 +83,7 @@ func (l *stoppedCommandsLog) Version() uint64 {
 // Session's thread. A Stop that found none is not a line.
 func (s *Server) RecordStoppedCommands(record StoppedCommands) {
 	record.SessionID = strings.TrimSpace(record.SessionID)
-	if record.SessionID == "" || len(record.Commands) == 0 {
+	if record.SessionID == "" || len(record.Commands) == 0 && record.Failure == "" {
 		return
 	}
 	if record.At.IsZero() {
@@ -109,6 +113,17 @@ func stoppedCommandsEvent(record StoppedCommands) work.CodexConversationEvent {
 	for _, command := range record.Commands {
 		if !command.Ended {
 			status = "failed"
+		}
+	}
+	if record.Failure != "" {
+		return work.CodexConversationEvent{
+			ID:        "failed:" + record.SessionID + ":" + record.TurnID + ":" + strconv.FormatInt(record.At.UnixMilli(), 10),
+			Timestamp: record.At.UTC().Format(time.RFC3339Nano),
+			Kind:      "status",
+			Role:      "system",
+			Title:     record.Failure,
+			Status:    "failed",
+			Source:    mewlaFailedSource,
 		}
 	}
 	return work.CodexConversationEvent{

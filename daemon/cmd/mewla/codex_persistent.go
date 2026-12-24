@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"slices"
 	"time"
@@ -55,9 +56,7 @@ func delegatedDoneAt(turn func(sessionID string) (watcher.TurnSnapshot, bool, er
 func (s *codexSession) persistentStep(ctx context.Context, method string, params json.RawMessage) {
 	switch method {
 	case "turn/completed":
-		if s.mapper.Turn() == "" && s.owner.reportedDone(s.workerID) {
-			go s.endPersistent(ctx)
-		}
+		s.endPersistentIfDone(ctx)
 	case "item/started":
 		var p struct {
 			Item struct {
@@ -67,14 +66,42 @@ func (s *codexSession) persistentStep(ctx context.Context, method string, params
 		if json.Unmarshal(params, &p) != nil || p.Item.Type != "sleep" {
 			return
 		}
-		if state, ok := s.owner.hub.State(s.workerID); !ok || state.Current == nil || state.Current.Status != agentevents.TurnRunning || state.Current.Sleep == nil || !state.Current.Sleep.Persistent {
+		state, ok := s.owner.hub.State(s.workerID)
+		if !ok || state.Current == nil || state.Current.Status != agentevents.TurnRunning || state.Current.Sleep == nil || !state.Current.Sleep.Persistent {
 			return // another thread's, or a short wait in ordinary work
 		}
 		if s.owner.reportedDone(s.workerID) {
-			eventsLogger.Info("a Codex Worker went to sleep after reporting its work done; its turn is ended", applog.Session(s.workerID))
-			go func() { _, _ = s.owner.interrupt(s.workerID) }()
+			go s.endTurnAfterDone(state.Current.ID)
 		}
 	}
+}
+
+// endPersistentIfDone ends the mode of a thread between turns whose work is
+// reported done.
+func (s *codexSession) endPersistentIfDone(ctx context.Context) {
+	if s.mapper.Turn() == "" && s.owner.reportedDone(s.workerID) {
+		go s.endPersistent(ctx)
+	}
+}
+
+// endTurnAfterDone stops a turn that went to sleep after its work was reported
+// done. When it cannot, the agent goes on beyond its brief: the Session says so.
+func (s *codexSession) endTurnAfterDone(turnID string) {
+	handled, err := s.owner.interrupt(s.workerID)
+	if err == nil && !handled {
+		err = errors.New("Mewla is not connected to this Codex")
+	}
+	if err != nil {
+		eventsLogger.Warn("a Codex Worker went to sleep after reporting its work done, and its turn could not be ended", applog.Err(err), applog.Session(s.workerID))
+		s.fail(turnID, "The work is done, but its Persistent turn could not be ended and goes on: "+err.Error())
+		return
+	}
+	eventsLogger.Info("a Codex Worker went to sleep after reporting its work done; its turn was ended", applog.Session(s.workerID))
+}
+
+// fail says in the Session's thread what Mewla could not do.
+func (s *codexSession) fail(turnID, line string) {
+	s.publish(agentevents.Event{WorkerID: s.workerID, Kind: agentevents.KindMewlaFailed, At: s.owner.now().UTC(), TurnID: turnID, Failure: line})
 }
 
 // endPersistent puts a thread in Persistent mode back on the level an ordinary
@@ -86,6 +113,9 @@ func (s *codexSession) endPersistent(ctx context.Context) {
 	_, thread := s.connection()
 	if thread == "" {
 		return
+	}
+	if s.owner.later.of(s.workerID) != nil {
+		return // the person picked a model or level during the turn: theirs stands
 	}
 	err := func() error {
 		client, err := codexctl.Open(ctx, s.socket, codexctl.DialOptions{ClientName: "mewla-persistent"})
@@ -125,5 +155,6 @@ func (s *codexSession) endPersistent(ctx context.Context) {
 	}()
 	if err != nil {
 		eventsLogger.Warn("Persistent mode could not be ended", applog.Err(err), applog.Session(s.workerID))
+		s.fail("", "Persistent mode is still on, so the next message starts another long turn: "+err.Error())
 	}
 }

@@ -84,6 +84,8 @@ func (f *fakeCodexThread) serve(ws *websocket.Conn) {
 		}
 		var result any = map[string]any{}
 		switch call.Method {
+		case "thread/loaded/list":
+			result = map[string]any{"data": []string{"t-1"}}
 		case "model/list":
 			efforts := []map[string]any{{"reasoningEffort": "low"}, {"reasoningEffort": "medium"}, {"reasoningEffort": "high"}}
 			result = map[string]any{"data": []map[string]any{

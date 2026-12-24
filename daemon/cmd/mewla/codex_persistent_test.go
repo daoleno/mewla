@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
 	"github.com/daoleno/mewla/daemon/agentevents/codex"
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/codexctl"
+	"github.com/daoleno/mewla/daemon/server"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
 
@@ -111,7 +114,7 @@ func TestPersistentModeStaysWhileTheWorkIsNotDone(t *testing.T) {
 // An agent that reported its work done and then sleeps would go on beyond its
 // brief.
 func TestASleepAfterTheWorkIsDoneEndsTheTurn(t *testing.T) {
-	server, socket := startStopAppServer(t, nil, 0)
+	app, socket := startStopAppServer(t, nil, 0)
 	at := time.Now().UTC().Add(-time.Minute)
 	done := at.Add(30 * time.Second)
 	_, s := persistentWorker(t, socket, &done)
@@ -121,13 +124,13 @@ func TestASleepAfterTheWorkIsDoneEndsTheTurn(t *testing.T) {
 	// A short wait in ordinary work is left alone.
 	s.feed(t, done.Add(time.Second), "item/started", sleepItem(done))
 	time.Sleep(100 * time.Millisecond)
-	if methods, _ := server.calls(); slices.Contains(methods, "turn/interrupt") {
+	if methods, _ := app.calls(); slices.Contains(methods, "turn/interrupt") {
 		t.Fatal("an ordinary turn's wait was ended")
 	}
 	s.feed(t, done.Add(time.Second), "thread/settings/updated", m{"threadId": "t-1", "threadSettings": m{"effort": "persistent"}})
 	s.feed(t, done.Add(2*time.Second), "item/started", sleepItem(done))
 	eventually(t, "the turn was not ended", func() bool {
-		methods, params := server.calls()
+		methods, params := app.calls()
 		for i, method := range methods {
 			if method == "turn/interrupt" && params[i]["turnId"] == "turn-1" {
 				return true
@@ -141,7 +144,7 @@ func TestASleepAfterTheWorkIsDoneEndsTheTurn(t *testing.T) {
 // attach returns: a Stop must still reach it, and the Session still says until
 // when it sleeps.
 func TestAStopReachesATurnThatSleepsThroughARestart(t *testing.T) {
-	server, socket := startStopAppServer(t, []codexctl.BackgroundTerminal{{ItemID: "c1", ProcessID: "7", Command: "serve"}}, 0)
+	app, socket := startStopAppServer(t, []codexctl.BackgroundTerminal{{ItemID: "c1", ProcessID: "7", Command: "serve"}}, 0)
 	events, s := persistentWorker(t, socket, nil)
 	now := time.Now().UTC().Truncate(time.Second)
 	s.feed(t, now, "thread/started", m{"thread": m{"id": "t-1"}})
@@ -174,7 +177,7 @@ func TestAStopReachesATurnThatSleepsThroughARestart(t *testing.T) {
 	if handled, err := events.interrupt("w"); !handled || err != nil {
 		t.Fatalf("interrupt = %v, %v", handled, err)
 	}
-	methods, params := server.calls()
+	methods, params := app.calls()
 	interrupted, ended := false, false
 	for i, method := range methods {
 		interrupted = interrupted || method == "turn/interrupt" && params[i]["turnId"] == "turn-1"
@@ -188,6 +191,78 @@ func TestAStopReachesATurnThatSleepsThroughARestart(t *testing.T) {
 	s.feed(t, now, "item/completed", m{"threadId": "t-1", "turnId": "turn-1", "item": m{"type": "sleep", "id": "s1", "durationMs": 3600000, "startedAtMs": now.UnixMilli(), "completedAtMs": now.UnixMilli()}})
 	if at := probe.AsleepUntil("w"); !at.IsZero() {
 		t.Fatalf("still asleep until %v", at)
+	}
+}
+
+// failures collects what Mewla says in the Session's thread.
+func failures(events *codexEvents) func() string {
+	lines := make(chan string, 8)
+	events.hub.OnMewlaLine(func(e agentevents.Event) { lines <- e.Failure })
+	return func() string {
+		select {
+		case line := <-lines:
+			return line
+		case <-time.After(5 * time.Second):
+			return ""
+		}
+	}
+}
+
+// When Mewla cannot end the turn or the mode, the Session says so and why: the
+// agent goes on, or the next message starts another day-long turn.
+func TestWhatCannotBeEndedIsSaidOnTheSession(t *testing.T) {
+	app, socket := startStopAppServer(t, nil, 0)
+	at := time.Now().UTC().Add(-time.Minute)
+	done := at.Add(30 * time.Second)
+	events, s := persistentWorker(t, socket, &done)
+	said := failures(events)
+	log := applogtest.Capture(t)
+	app.mu.Lock()
+	app.refuse = map[string]string{"turn/interrupt": "no such turn", "thread/resume": "rollout is gone"}
+	app.mu.Unlock()
+	s.feed(t, at, "thread/started", m{"thread": m{"id": "t-1"}})
+	s.feed(t, at, "thread/settings/updated", m{"threadId": "t-1", "threadSettings": m{"effort": "persistent"}})
+	s.feed(t, at, "turn/started", m{"threadId": "t-1", "turn": m{"id": "turn-1"}})
+	s.feed(t, at, "item/started", prompt("turn-1"))
+	s.feed(t, done.Add(time.Second), "item/started", sleepItem(done))
+	if line := said(); !strings.Contains(line, "could not be ended and goes on") || !strings.Contains(line, "no such turn") {
+		t.Fatalf("said %q", line)
+	}
+	if strings.Contains(log.String(), "its turn was ended") {
+		t.Fatalf("the log says it ended: %s", log.String())
+	}
+	s.feed(t, done.Add(2*time.Second), "turn/completed", m{"threadId": "t-1", "turn": m{"id": "turn-1", "status": "completed"}})
+	if line := said(); !strings.Contains(line, "Persistent mode is still on") || !strings.Contains(line, "rollout is gone") {
+		t.Fatalf("said %q", line)
+	}
+}
+
+// The turn may end while no daemon runs: the mode ends when one is back.
+func TestPersistentModeEndsAfterATurnNobodySawEnd(t *testing.T) {
+	thread := startFakeCodexThread(t)
+	thread.effort, thread.config = "persistent", "high"
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	events := newCodexEvents(ctx, agentevents.NewHub())
+	events.doneAt = func(string) (time.Time, bool) { return time.Now().Add(-time.Minute), true }
+	events.start("w", thread.socket, "/work")
+	eventually(t, "the thread stayed in Persistent mode", func() bool { return slices.Equal(thread.applied(), []string{"gpt-6-luna/high"}) })
+}
+
+// A model or level the person picked during the turn is theirs: ending the
+// mode does not undo it.
+func TestEndingTheModeLeavesThePersonsPick(t *testing.T) {
+	thread := startFakeCodexThread(t)
+	thread.effort = "persistent"
+	at := time.Now().UTC().Add(-time.Minute)
+	events, s := persistentWorker(t, thread.socket, &at)
+	events.later.poll = time.Hour
+	s.feed(t, at, "thread/started", m{"thread": m{"id": "t-1"}})
+	s.feed(t, at, "turn/started", m{"threadId": "t-1", "turn": m{"id": "turn-1"}})
+	events.later.hold("w", server.AgentChoice{Model: "gpt-6-sol", Effort: "low"}, func(context.Context) error { return nil })
+	s.endPersistent(context.Background())
+	if got := thread.applied(); len(got) != 0 {
+		t.Fatalf("settings changed: %v", got)
 	}
 }
 

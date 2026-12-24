@@ -59,8 +59,9 @@ is a paid model turn.
   turn and what it runs.
 - **It ends with the work.** Once a Worker reports its work done, Mewla puts
   the Session back on the level set in Codex's own configuration, or without
-  one on the model's default, so a later message starts an ordinary turn. In a Session you opened yourself the level stays until you
-  change it. Another model or level picked while it runs applies after the
+  one on the model's default, so a later message starts an ordinary turn. If
+  that fails, the Session says so and why. In a Session you opened yourself the
+  level stays until you change it. Another model or level picked while it runs applies after the
   turn, which can be hours: Stop it first to switch now.
 
 ### A Session's models

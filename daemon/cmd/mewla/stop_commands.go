@@ -52,10 +52,10 @@ func turnCommandScope(w *watcher.Watcher, execs *work.ExecutorConfig, adapters *
 	}
 }
 
-// stoppedCommandsRecord is a KindCommandsStopped event as the line the
-// Session's thread shows.
+// stoppedCommandsRecord is an event Mewla itself reports (Hub.OnMewlaLine) as
+// the line the Session's thread shows.
 func stoppedCommandsRecord(e agentevents.Event) server.StoppedCommands {
-	record := server.StoppedCommands{SessionID: e.WorkerID, TurnID: e.TurnID, At: e.At}
+	record := server.StoppedCommands{SessionID: e.WorkerID, TurnID: e.TurnID, At: e.At, Failure: e.Failure}
 	for _, command := range e.Stopped {
 		record.Commands = append(record.Commands, server.StoppedCommand{Command: command.Command, Ended: command.Ended, Reason: command.Reason, Unrecognized: command.Unrecognized})
 	}

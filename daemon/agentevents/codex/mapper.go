@@ -34,8 +34,15 @@ type Mapper struct {
 	// finished is the turn that ended last: a notification of it that comes
 	// after its end (or again, on an attach) never starts it anew.
 	finished string
-	// effort is the reasoning level the thread is set to, as far as told.
-	effort string
+	// effort is the reasoning level the thread is set to, as far as told;
+	// effortTold says a notification told it.
+	effort     string
+	effortTold bool
+	// slept is when the latest sleep a notification told of began. The answer
+	// of an attach is older than every notification, and may be read after one
+	// (they come on two channels): a sleep it calls open that is not later
+	// than this one is over, or already known.
+	slept time.Time
 	// decisions remembers, per pending approval, the exact value each offered
 	// option stands for.
 	decisions map[string]map[string]any
@@ -51,8 +58,12 @@ func NewMapper(workerID string) *Mapper {
 const PersistentEffort = "persistent"
 
 // SetEffort says which reasoning level the thread is set to, as an attach
-// returns it; a later change arrives as a notification.
-func (m *Mapper) SetEffort(effort string) { m.effort = strings.TrimSpace(effort) }
+// returns it; a change after that arrives as a notification, and stands.
+func (m *Mapper) SetEffort(effort string) {
+	if !m.effortTold {
+		m.effort = strings.TrimSpace(effort)
+	}
+}
 
 // Thread is the Worker's thread id, empty until the server announced it.
 func (m *Mapper) Thread() string { return m.thread }
@@ -92,7 +103,8 @@ func (m *Mapper) Notification(method string, params json.RawMessage, at time.Tim
 		if p.Thread.ID == m.thread {
 			return nil
 		}
-		m.thread, m.turn, m.activeSince, m.effort = p.Thread.ID, "", time.Time{}, ""
+		m.thread, m.turn, m.activeSince = p.Thread.ID, "", time.Time{}
+		m.effort, m.effortTold, m.slept = "", false, time.Time{}
 		bound := ev(agentevents.KindBound)
 		bound.Binding = &agentevents.Binding{ConversationID: p.Thread.ID, Ref: p.Thread.Path, By: "agent"}
 		return []agentevents.Event{bound}
@@ -123,7 +135,7 @@ func (m *Mapper) Notification(method string, params json.RawMessage, at time.Tim
 			} `json:"threadSettings"`
 		}
 		if json.Unmarshal(params, &p) == nil && p.ThreadID == m.thread && p.Settings.Effort != nil {
-			m.SetEffort(*p.Settings.Effort)
+			m.effort, m.effortTold = strings.TrimSpace(*p.Settings.Effort), true
 		}
 		return nil
 	case "turn/started":
@@ -240,8 +252,12 @@ func (m *Mapper) Notification(method string, params json.RawMessage, at time.Tim
 		if p.Item.Type == "sleep" && p.TurnID == m.turn && (method == "item/started" || method == "item/completed") {
 			sleep := ev(agentevents.KindSleep)
 			sleep.TurnID = p.TurnID
+			told := m.sleep(p.Item.sleepItem, at)
+			if told.Since.After(m.slept) {
+				m.slept = told.Since
+			}
 			if method == "item/started" {
-				sleep.Sleep = m.sleep(p.Item.sleepItem, at)
+				sleep.Sleep = told
 			}
 			events = append(events, sleep)
 		}
@@ -305,8 +321,8 @@ func (m *Mapper) Resumed(threadJSON json.RawMessage, at time.Time) []agentevents
 	}
 	for i := len(turn.Items) - 1; i >= 0; i-- {
 		if item := turn.Items[i]; item.Type == "sleep" {
-			if item.CompletedAtMs == nil {
-				events = append(events, agentevents.Event{WorkerID: m.workerID, Kind: agentevents.KindSleep, At: at, TurnID: turn.ID, Sleep: m.sleep(item.sleepItem, at)})
+			if sleep := m.sleep(item.sleepItem, at); item.CompletedAtMs == nil && sleep.Since.After(m.slept) {
+				events = append(events, agentevents.Event{WorkerID: m.workerID, Kind: agentevents.KindSleep, At: at, TurnID: turn.ID, Sleep: sleep})
 			}
 			break
 		}
