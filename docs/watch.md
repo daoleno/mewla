@@ -36,7 +36,10 @@ mewla watch project rename --project <id> --name "Billing"
 | External | Read-only, from [Extensions](extensions.md). GitHub: failed CI on the default branch, issues and pull requests with new activity, Dependabot and code scanning alerts. Linear: issues and comments of the team you linked. |
 
 Local sources are read about once a minute, runtime problems every 30 seconds,
-GitHub and Linear every 7 minutes. The first run reads the last three weeks.
+GitHub and Linear every 7 minutes. A pass that finds nothing new
+on GitHub downloads almost nothing: a repository with several checkouts is read
+once, and alerts GitHub refuses (not switched on, or not granted) are asked for
+again every six hours. The first run reads the last three weeks.
 Keys, tokens and passwords are removed before anything is stored, and text from
 GitHub or Linear is kept as data only.
 

@@ -28,7 +28,7 @@ test("the App Store scenes open on a phone: Brain, the Sessions tray, a Session,
 
   await app.host.send("links.open", { url: `mewla://sessions/${IDS.ratelimit}` });
   await app.waitFor("id:request-card", { timeout: 10_000 });
-  expect(app.texts()).toContain("git push origin fix/rate-limit-window");
+  expect(app.texts()).toContain("Asks permission to run a command: Push the fix branch.");
   await shoot("appstore-3-session");
 
   await app.host.send("links.open", { url: `mewla://brain/work/${IDS.docsWork}` });

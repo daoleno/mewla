@@ -44,7 +44,9 @@ describe("the mock's scenario on the app (the fidelity sheet's fixture)", () => 
     const app = await fixture();
     await app.host.send("links.open", { url: `mewla://sessions/${IDS.ratelimit}` });
     await app.waitFor("id:request-card", { timeout: 10_000 });
-    expect(app.texts()).toContain("git push origin fix/rate-limit-window");
+    expect(app.texts()).toContain("Asks permission to run a command: Push the fix branch.");
+    await app.press("id:request-show-command");
+    await app.waitFor("text:git push origin fix/rate-limit-window");
     expect(app.texts().join(" ")).toContain("Ready to push.");
   }, 30_000);
 

@@ -15,6 +15,18 @@ import (
 // leaves the account's status and history alone, so a routine poll never
 // crowds out or misreports the person's own calls, and the network call runs
 // outside the manager lock.
+//
+// A person's or Brain's call reads an MCP service's tool list first, every
+// time. A routine read does so only when the list is older than readToolsFresh:
+// GitHub's is 159 KB, and Watch reads a hundred things every few minutes. What
+// the check protects against, a tool whose new description or arguments nobody
+// has seen, cannot reach a routine read: no model reads the description, Mewla
+// writes the arguments, and only reviewed read tools qualify.
+
+// readToolsFresh is how long a listed tool list serves routine reads. A
+// service that announces new tools, or refuses a request as malformed, is
+// listed again at once.
+const readToolsFresh = time.Hour
 
 // ReadAccount is one account as a background reader sees it.
 type ReadAccount struct {
@@ -119,6 +131,7 @@ func (m *Manager) ReadTool(ctx context.Context, accountID, tool string, args map
 		err = errAuth
 	}
 	snapshot := r.detached()
+	listed := time.Since(m.toolsSeen[accountID]) < readToolsFresh
 	var sensitive []string
 	if err == nil {
 		sensitive = m.sensitiveValues(r, secret)
@@ -133,11 +146,14 @@ func (m *Manager) ReadTool(ctx context.Context, accountID, tool string, args map
 	if usesMCP(&snapshot) {
 		timeout := mcpTimeout(t, checked)
 		call, cancel := context.WithTimeout(ctx, timeout)
-		outcome := m.callMCP(call, &snapshot, secret, t, checked, timeout)
+		outcome := m.callMCP(call, &snapshot, secret, t, checked, timeout, listed)
 		cancel()
 		// A routine read leaves status and history alone, but a tool list it
 		// brought back is adopted like any other.
 		m.mu.Lock()
+		if outcome.Relist {
+			delete(m.toolsSeen, accountID)
+		}
 		body, err = m.finishMCP(accountID, tool, sensitive, outcome, false)
 		m.mu.Unlock()
 	} else {

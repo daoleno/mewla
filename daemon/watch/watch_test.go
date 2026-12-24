@@ -468,6 +468,8 @@ type fakeExternal struct {
 	// args records the arguments each GitHub call was sent, by tool.
 	args  map[string]map[string]any
 	calls []string
+	// refusals are the service's own words for a refused call, by key.
+	refusals map[string]string
 }
 
 func allReads(tools ...string) map[string]bool {
@@ -527,6 +529,9 @@ func (f *fakeExternal) ReadTool(_ context.Context, accountID, tool string, args 
 	f.calls = append(f.calls, key)
 	if f.down[accountID] {
 		return connections.ReadResult{}, errors.New("connection timed out")
+	}
+	if detail, refused := f.refusals[key]; refused {
+		return connections.ReadResult{}, connections.ServiceError{Service: "GitHub", Detail: detail}
 	}
 	response, ok := f.responses[key]
 	if own, found := f.byAccount[accountID+" "+key]; found {
