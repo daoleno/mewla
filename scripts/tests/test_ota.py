@@ -196,6 +196,12 @@ class EarlyWorkflowTests(unittest.TestCase):
         self.assertNotIn("contents: write", package)
         self.assertEqual(self.EARLY.count("contents: write"), 1)
 
+    def test_only_mains_code_gets_the_real_keys(self):
+        secrets = re.findall(r"\$\{\{([^}]*secrets\.[^}]*)\}\}", self.EARLY)
+        self.assertEqual(len(secrets), 3)
+        for expression in secrets:
+            self.assertRegex(expression, r"^ github\.ref == 'refs/heads/main' && secrets\.\w+ \|\| '' $")
+
 
 class RepositoryTests(unittest.TestCase):
     def test_the_pinned_keys_are_public_halves(self):

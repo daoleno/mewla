@@ -2,6 +2,7 @@ import { computed, effect, keyboardFrame, lifecycle, platform, signal, Storage, 
 import manifest from "../nsh.json";
 import bundled from "./notes.json";
 import {
+  cameToRelease,
   latestRelease,
   mayOffer,
   mergeReleases,
@@ -21,7 +22,6 @@ import {
   type WhatsNewRelease,
   type WhatsNewTry,
 } from "../../core/whatsnew/whatsNew";
-import { compareVersions } from "../../core/update/version";
 import { derived } from "../kit/derived";
 import { computerUpdate } from "../computer/state";
 import { inFront } from "../kit/inFront";
@@ -79,7 +79,7 @@ effect(() => {
       // unreadable: as never kept
     }
     const fresh = !saved.app && untracked(servers).length === 0;
-    if (!fresh && (!saved.app || (compareVersions(APP_VERSION, saved.app) ?? 0) > 0)) noteApp = true;
+    if (!fresh && cameToRelease(APP_VERSION, saved.app)) noteApp = true;
     const next: Local = { app: APP_VERSION, since: fresh ? APP_VERSION : saved.since };
     local.set(next);
     if (next.app !== saved.app || next.since !== saved.since) void Storage.setItem(LOCAL_KEY, JSON.stringify(next)).catch(() => {});

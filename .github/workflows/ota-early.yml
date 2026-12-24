@@ -12,7 +12,7 @@ name: OTA early
 # iPhones have no early feed (Apple's guideline 2.5.2).
 on:
   push:
-    # ota-early/**: a change to this workflow, proven with the real keys; only main writes to a feed.
+    # ota-early/**: a change to this workflow, proven with keys made in the run; only main has the real ones and a feed.
     branches: [main, "ota-early/**"]
     paths:
       - "client/ui/**"
@@ -119,22 +119,32 @@ jobs:
       - run: client/scripts/fetch-nsh.sh
       - name: Build, sign and verify the package and its manifest
         env:
-          RELEASE_KEY: ${{ secrets.MEWLA_OTA_RELEASE_KEY }}
-          RELEASE_CERT: ${{ secrets.MEWLA_OTA_RELEASE_CERT }}
-          UPDATE_KEY: ${{ secrets.MEWLA_OTA_UPDATE_KEY }}
+          # Only main's code is signed with the real keys: no app takes what a branch builds.
+          RELEASE_KEY: ${{ github.ref == 'refs/heads/main' && secrets.MEWLA_OTA_RELEASE_KEY || '' }}
+          RELEASE_CERT: ${{ github.ref == 'refs/heads/main' && secrets.MEWLA_OTA_RELEASE_CERT || '' }}
+          UPDATE_KEY: ${{ github.ref == 'refs/heads/main' && secrets.MEWLA_OTA_UPDATE_KEY || '' }}
           VERSION: ${{ needs.plan.outputs.version }}
           BUILD: ${{ needs.plan.outputs.build }}
           FEED: ${{ needs.plan.outputs.feed }}
         run: |
           set -euo pipefail
-          for v in RELEASE_KEY RELEASE_CERT UPDATE_KEY; do
-            [[ -n "${!v:-}" ]] || { echo "error: the OTA secret behind $v is not set" >&2; exit 1; }
-          done
+          ID="$(python3 -I -c 'import json; print(json.load(open("client/ui/nsh.json"))["id"])')"
           keys="$RUNNER_TEMP/ota-keys"; (umask 077; mkdir -p "$keys")
           trap 'rm -rf "${keys:?}"' EXIT
-          printf '%s\n' "$RELEASE_KEY" > "$keys/release.secret"
-          printf '%s\n' "$RELEASE_CERT" > "$keys/release.cert"
-          printf '%s\n' "$UPDATE_KEY" > "$keys/update.secret"
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            for v in RELEASE_KEY RELEASE_CERT UPDATE_KEY; do
+              [[ -n "${!v:-}" ]] || { echo "error: the OTA secret behind $v is not set" >&2; exit 1; }
+            done
+            printf '%s\n' "$RELEASE_KEY" > "$keys/release.secret"
+            printf '%s\n' "$RELEASE_CERT" > "$keys/release.cert"
+            printf '%s\n' "$UPDATE_KEY" > "$keys/update.secret"
+            python3 -I -c 'import json; [print(r) for r in json.load(open("client/ota/keys.json"))["roots"]]' > "$keys/roots"
+          else
+            (cd "$keys"; umask 077
+              for name in root release update; do "$HOME/.nsh/bin/nsh" keygen "$name" > /dev/null; done
+              "$HOME/.nsh/bin/nsh" certify --root root.secret --key release.pub --apps "$ID" --days 2 -o release.cert > /dev/null
+              cp root.pub roots)
+          fi
           # The version the app says it is (Settings, the computer's record of this phone).
           python3 -I - "$VERSION" <<'PY'
           import json, sys
@@ -143,15 +153,23 @@ jobs:
           manifest["version"] = sys.argv[1]
           json.dump(manifest, open(path, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
           PY
-          ID="$(python3 -I -c 'import json; print(json.load(open("client/ui/nsh.json"))["id"])')"
           PACKAGE="$ID-$BUILD.nshpkg"
           mkdir -p early
           "$HOME/.nsh/bin/nsh" publish --key "$keys/release.secret" --cert "$keys/release.cert" \
             --app-version "$VERSION" --build "$BUILD" --source-map file -o "$RUNNER_TEMP/out/$PACKAGE" client/ui
-          python3 -I -c 'import json; [print(r) for r in json.load(open("client/ota/keys.json"))["roots"]]' |
-            while read -r root; do printf '%s\n' "$root" > "$RUNNER_TEMP/root.pub"; "$HOME/.nsh/bin/nsh" verify "$RUNNER_TEMP/out/$PACKAGE" --root "$RUNNER_TEMP/root.pub"; done
+          while read -r root; do printf '%s\n' "$root" > "$RUNNER_TEMP/root.pub"; "$HOME/.nsh/bin/nsh" verify "$RUNNER_TEMP/out/$PACKAGE" --root "$RUNNER_TEMP/root.pub"; done < "$keys/roots"
           cp "$RUNNER_TEMP/out/$PACKAGE" early/
           python3 scripts/lib/ota.py entry android --version "$VERSION" --out "$RUNNER_TEMP/entry"
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            python3 -I - "$RUNNER_TEMP/entry/nsh.json" "$keys" <<'PY'
+          import json, pathlib, sys
+          path, keys = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+          config = json.loads(path.read_text())
+          config["updater"]["publicKey"] = (keys / "update.pub").read_text().strip()
+          config["updater"]["packages"]["roots"] = [(keys / "roots").read_text().strip()]
+          path.write_text(json.dumps(config))
+          PY
+          fi
           "$HOME/.nsh/bin/nsh" update-manifest --entry "$RUNNER_TEMP/entry" --package "early/$PACKAGE" \
             --key "$keys/update.secret" --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/$FEED" --out early
           cat early/latest.json
@@ -161,7 +179,7 @@ jobs:
           name: early-package
           path: early
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
       # For `nsh symbolicate`.
       - uses: actions/upload-artifact@v4
         with:
