@@ -135,10 +135,14 @@ func (a *controlApp) handleWorkerAnswer(req control.Request) control.Response {
 		if a.agentEvents != nil {
 			held = a.agentEvents.approvals(workerID, false)
 		}
-		if open != nil && open.ID == strings.TrimSpace(req.PromptID) && open.Kind == classifier.PromptPermission && len(held) == 1 {
-			return a.answerHeldApproval(workerID, held[0].ID, req)
+		if open != nil && open.ID == strings.TrimSpace(req.PromptID) {
+			if open.Kind == classifier.PromptPermission && len(held) == 1 {
+				return a.answerHeldApproval(workerID, held[0].ID, req)
+			}
+			a.handOverPrompt(workerID, req.ApprovalBasis)
+			return control.Response{OK: true, Confirmation: "answered"}
 		}
-		return control.ErrorResponse("prompt_gone", "No blocked action is held for that prompt; only a blocked action Brain holds can be escalated.")
+		return control.ErrorResponse("prompt_gone", "That prompt is no longer open, so there is nothing to escalate.")
 	}
 	answer := server.PromptAnswer{PromptID: strings.TrimSpace(req.PromptID), Number: req.PromptChoice}
 	if len(req.PromptAnswers) > 0 {
@@ -178,6 +182,15 @@ func (a *controlApp) handleWorkerAnswer(req control.Request) control.Response {
 		resp.Context = map[string]any{"answers": recorded}
 	}
 	return resp
+}
+
+// handOverPrompt gives the user a prompt no hook holds: their phone is told
+// now, with Brain's reason.
+func (a *controlApp) handOverPrompt(workerID, basis string) {
+	if a.agentEvents == nil || a.agentEvents.gate.handOver == nil {
+		return
+	}
+	a.agentEvents.gate.handOver(workerID, strings.TrimSpace(basis))
 }
 
 // heldApprovalFor finds the decision a permission hook holds for the Worker

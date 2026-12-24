@@ -152,7 +152,7 @@ func (s *Server) noteSuppressedNotification(ev watcher.SessionEvent, reason stri
 	if !ok {
 		return
 	}
-	title, body := push.WorkerMessageText(kind, workerNotice(ev))
+	title, body := push.WorkerMessageText(kind, s.workerNotice(ev))
 	recorder.NotificationSuppressed(kind, ev.WorkerID, title, body, reason)
 }
 
@@ -211,9 +211,14 @@ func workerNotificationKind(state string) (string, bool) {
 }
 
 // workerNotice is what a Worker notification says about the Worker of a
-// session event.
-func workerNotice(ev watcher.SessionEvent) push.WorkerNotice {
-	return push.WorkerNotice{WorkerID: ev.WorkerID, Window: ev.Worker.Window, Summary: ev.Worker.Summary}
+// session event. A Worker stopped at a prompt is told in plain words, never
+// by its summary, which carries the command.
+func (s *Server) workerNotice(ev watcher.SessionEvent) push.WorkerNotice {
+	notice := push.WorkerNotice{WorkerID: ev.WorkerID, Window: ev.Worker.Window, Summary: ev.Worker.Summary}
+	if ev.NewState == string(classifier.StateBlocked) {
+		notice.Heading, notice.Sentence = s.promptWords(ev.Worker)
+	}
+	return notice
 }
 
 // workerPushPath is where the last blocked or failed push of each Worker is

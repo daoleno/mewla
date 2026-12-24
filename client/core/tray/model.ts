@@ -44,6 +44,8 @@ export interface TrayRequest {
    * a stacked row. A call reads as its tool row ("Run git push origin…"); a folder trust as "Trust this folder?".
    */
   ask?: string;
+  /** A delegated Session's permission ask in words (`Worker.asking`): its card's heading. */
+  says?: string;
   /** The Session that asks (the Brain host for Brain's own prompts). */
   workerId?: string;
   workId?: string;
@@ -293,10 +295,14 @@ export function requestsOf(input: Pick<TrayInput, "workers" | "brainHost" | "bra
     const model = sessionRowModel(worker);
     const base = { where, source: titleOf(worker), workerId: worker.id, agent: model.kind, flavor: model.flavor };
     const decisions = (worker.approvals ?? []).filter((approval) => !isQuestionApproval(approval));
+    // A delegated Session's permission reaches the person in words, not as its command: with the command off the
+    // row there is no one-tap either, so it is read on the card before it is allowed.
+    const says = worker.asking;
+    const words = says ? { title: says, ask: says, says } : undefined;
     if (decisions.length > 0) {
-      for (const approval of decisions) out.push({ ...base, key: `approval:${worker.id}:${approval.id}`, kind: "approval", title: approvalTitle(approval), ask: approvalAsk(approval), oneTap: approvalOneTap(worker.id, approval) });
+      for (const approval of decisions) out.push({ ...base, key: `approval:${worker.id}:${approval.id}`, kind: "approval", ...(words ?? { title: approvalTitle(approval), ask: approvalAsk(approval), oneTap: approvalOneTap(worker.id, approval) }) });
     } else if (worker.prompt) {
-      out.push({ ...base, key: promptRequestKey(worker.id, worker.prompt), kind: "prompt", title: promptTitle(worker.prompt), ask: promptAsk(worker.prompt), oneTap: promptOneTap(worker.id, worker.prompt) });
+      out.push({ ...base, key: promptRequestKey(worker.id, worker.prompt), kind: "prompt", ...(words ?? { title: promptTitle(worker.prompt), ask: promptAsk(worker.prompt), oneTap: promptOneTap(worker.id, worker.prompt) }) });
     } else if (worker.needs_attention) {
       // Blocked on something the computer could not read: its card says "Open terminal".
       const said = readableSummary(worker.summary) || "Waiting for you";

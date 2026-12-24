@@ -145,11 +145,22 @@ func Approval(id string, p Payload) agentevents.Approval {
 		Kind:           "permission",
 		Tool:           p.ToolName,
 		Summary:        summarizeToolInput(p.ToolName, p.ToolInput),
+		Does:           describedAs(p.ToolInput),
 		Options: []agentevents.ApprovalOption{
 			{ID: "allow", Label: "Allow", Scope: "once"},
 			{ID: "deny", Label: "Deny", Scope: "deny"},
 		},
 	}
+}
+
+// describedAs is the line Claude gives a tool call to say what it is for
+// (Bash's and Task's description), "" when the call has none.
+func describedAs(input json.RawMessage) string {
+	var in struct {
+		Description string `json:"description"`
+	}
+	_ = json.Unmarshal(input, &in)
+	return strings.TrimSpace(in.Description)
 }
 
 // PromptContext is the UserPromptSubmit hook output that adds text to the

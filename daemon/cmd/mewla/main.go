@@ -979,6 +979,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	eventHub.OnApprovalsChanged(srv.WorkerApprovalsChanged)
 	eventHub.OnCommandsStopped(func(e agentevents.Event) { srv.RecordStoppedCommands(stoppedCommandsRecord(e)) })
 	agentEvents.gate = permissionGateHooks(w, brainStore, brainService, srv.WorkerApprovalsChanged)
+	agentEvents.gate.noteAsk, agentEvents.gate.brainAnswering, agentEvents.gate.handOver = srv.NotePromptAsk, srv.BrainAnswering, srv.HandOverPrompt
 	w.SetApprovalHold(agentEvents.holdsApproval)
 	book, err := addressbook.New(authManager.StorageDir())
 	if err != nil {

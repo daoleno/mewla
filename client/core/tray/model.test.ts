@@ -157,6 +157,18 @@ describe("tray model", () => {
     expect(choice[0]!.oneTap).toBeUndefined();
   });
 
+  // A delegated Session's prompt reaches the person in words: no command on the row, and no one-tap there either.
+  test("a delegated permission reads as its sentence and is answered on the card", () => {
+    const asking = "Asks permission to run a command: Push the release branch.";
+    const options = [{ id: "y", label: "Allow", scope: "once" }, { id: "n", label: "Deny", scope: "deny" }];
+    const [approval] = requestsOf({ workers: [worker("a", { delegated: true, asking, approvals: [{ id: "x", tool: "Bash", summary: "git push origin main", options }] })], alerts: [], now: NOW });
+    expect(approval).toMatchObject({ title: asking, ask: asking, says: asking });
+    expect(approval!.oneTap).toBeUndefined();
+    const [prompt] = requestsOf({ workers: [worker("b", { delegated: true, asking, prompt: { id: "p", kind: "permission", provider: "claude", title: "Bash command", summary: "git push origin main", options: [{ number: 1, label: "Yes" }, { number: 2, label: "No" }] } })], alerts: [], now: NOW });
+    expect(prompt).toMatchObject({ title: asking, ask: asking });
+    expect(prompt!.oneTap).toBeUndefined();
+  });
+
   test("a Work with several Workers is one row: Brain's mark, \"N Workers\", Work detail; its live Workers are not rows of their own", () => {
     const joined = (id: string, live: boolean) => ({ session_id: id, name: id, provider: "claude", state: live ? "running" as const : "done" as const, live, joined_at: "2026-11-12T09:00:00Z", updated_at: "2026-11-12T09:00:00Z" });
     const m = trayModel(input({

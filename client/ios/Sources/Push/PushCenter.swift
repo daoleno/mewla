@@ -60,6 +60,15 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
     token.map { String(format: "%02x", $0) }.joined()
   }
 
+  /// Takes back a delivered notification whose question was answered. A force-quit app is not woken for it.
+  static func withdraw(tag: String, workerId: String) async {
+    let center = UNUserNotificationCenter.current()
+    let shown = await center.deliveredNotifications()
+      .filter { PushData.withdraws(identifier: $0.request.identifier, data: PushData.of($0.request.content.userInfo), tag: tag, workerId: workerId) }
+      .map(\.request.identifier)
+    center.removeDeliveredNotifications(withIdentifiers: shown)
+  }
+
   // MARK: UNUserNotificationCenterDelegate
 
   /// In front: a banner, its sound and a place in the list, except a calendar alert this phone

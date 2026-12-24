@@ -415,7 +415,7 @@ func (s *agentEventService) decide(workerID, approvalID, optionID, by, basis str
 		if by != answeredByOperator || route != routeBrain {
 			return control.ErrorResponse("invalid_approval_option", "Only Brain can hand a blocked action to the user, and only while it holds it.")
 		}
-		s.escalate(workerID, *chosen, firstNonEmptyString(basis, "Brain escalated it"))
+		s.escalate(workerID, *chosen, firstNonEmptyString(basis, "Brain escalated it"), basis)
 		s.brainAnswered(workerID)
 		return control.Response{OK: true}
 	}

@@ -439,6 +439,10 @@ type WorkerNotice struct {
 	Window string
 	// Summary is the Worker's one-line state.
 	Summary string
+	// Heading and Sentence word a Worker stopped at a prompt: what follows its
+	// name in the title, and the body, shown whole instead of Summary.
+	Heading  string
+	Sentence string
 }
 
 // label is the short name a title carries: the window name's last path
@@ -497,6 +501,12 @@ func workerMessage(kind string, notice WorkerNotice, serverRef string) Message {
 		if label == "" {
 			message.Title = "Agent needs input"
 		}
+		if notice.Sentence != "" {
+			if label == "" {
+				label = "Agent"
+			}
+			message.Title, message.Body = label+" "+notice.Heading, notice.Sentence
+		}
 	case KindWorkerFailed:
 		message.Title, message.Body, message.Priority = label+" failed", buildNotificationBody(notice.Summary, "Check the terminal for details."), "high"
 		if label == "" {
@@ -525,6 +535,34 @@ func (c *Client) NotifyWorker(kind string, notice WorkerNotice) error {
 	return c.dispatch(kind, func(r registration) Message {
 		return workerMessage(kind, notice, r.serverRef)
 	})
+}
+
+// WithdrawWorker takes a Worker's blocked notification off every phone: its
+// question was answered. The data-only push shows nothing; the app removes the
+// notification filed under mewla_withdraw (on iOS best effort: a force-quit
+// app is not woken).
+func (c *Client) WithdrawWorker(workerID string) error {
+	targets := c.snapshot()
+	if len(targets) == 0 {
+		return ErrNoRegistration
+	}
+	var failures []error
+	for _, r := range targets {
+		data := notificationData(workerID, r.serverRef)
+		data["mewla_withdraw"] = collapseKey("worker:" + workerID)
+		body, err := json.Marshal(map[string]any{"to": r.token, "data": data, "priority": "high", "contentAvailable": true})
+		if err != nil {
+			return fmt.Errorf("marshal withdraw: %w", err)
+		}
+		_, status, err := c.post(expoPushURL, body)
+		if err == nil && status != http.StatusOK {
+			err = fmt.Errorf("push API returned %d", status)
+		}
+		if err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
 }
 
 // NotifyWorkerNote tells the person something about one Worker; a tap opens its

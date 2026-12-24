@@ -12,7 +12,8 @@ import com.google.firebase.messaging.RemoteMessage
 /**
  * Every FCM message. The daemon's data-only pushes wake this with the app closed: a
  * calendar alert is posted by the phone's own alert code (once, even when its local alarm
- * already fired) and a live state goes to the live notification and widgets. A notification
+ * already fired), a live state goes to the live notification and widgets, and a withdraw
+ * takes back a notification whose question was answered. A notification
  * push reaches here only while the app is in front (otherwise the system draws it), and is
  * drawn as the system would.
  */
@@ -22,6 +23,10 @@ class MewlaFirebaseMessagingService : FirebaseMessagingService() {
     calendarAlert(data)?.let { alert ->
       val shown = CalendarAlerts.fire(this, alert, "push")
       Log.d(TAG, "calendar alert push key=${alert.key} shown=$shown")
+      return
+    }
+    data["mewla_withdraw"]?.let { tag ->
+      Notifications.withdraw(this, tag)
       return
     }
     if (data["mewla_live"] == "1") {

@@ -188,7 +188,7 @@ func (s *Server) liveInput(snapshot brain.Snapshot) live.Input {
 			session.CheckBy = *worker.ExpectedNextCheckAt
 		}
 		approvals := s.pendingApprovals(worker.ID)
-		if asksOwner(worker, len(approvals)) {
+		if s.asksPerson(worker, len(approvals)) {
 			session.AskSince = worker.UpdatedAt
 			session.Requests = len(approvals)
 			switch {
@@ -205,6 +205,9 @@ func (s *Server) liveInput(snapshot brain.Snapshot) live.Input {
 				session.Asks = live.NeedsAnswer
 				session.Ask = firstLiveText(worker.Summary, "Waiting for you")
 			}
+		}
+		if line := s.askingLine(worker); line != "" && session.Asks != "" {
+			session.Ask = line
 		}
 		in.Sessions = append(in.Sessions, session)
 	}

@@ -504,7 +504,7 @@ func unidentifiedNext(sessionID string) string {
 	return fmt.Sprintf("The screen gives this dialog no prompt id, so no key is sent for it. If a permission hook holds the decision, `mewla worker approvals -id %[1]s` lists it with the exact request, and `mewla worker answer -id %[1]s -prompt <its approval id> -choice <option number> -basis \"<the sentence of the brief that authorizes it>\"` answers it through the hook. Otherwise ask the user to answer it in the app, or have the Worker stop and run a shorter command.", strings.TrimSpace(sessionID))
 }
 
-const permissionPolicy = "Choose Allow only for what the Work's brief already authorizes, and quote that sentence as -basis. Use -escalate for anything the brief does not cover (other people's data, money, accounts or credentials, outside messages, irreversible deletion): the user then gets a card. Choose Deny to refuse it, with -basis saying why. If you do not answer, the user is asked."
+const permissionPolicy = "Choose Allow only for what the Work's brief already authorizes, and quote that sentence as -basis. Use -escalate for anything the brief does not cover (other people's data, money, accounts or credentials, outside messages, irreversible deletion): the user is then told at once, and reads your -basis on their phone, so write it as one plain sentence with no command. Choose Deny to refuse it, with -basis saying why. If you do not answer within 3 minutes, the user is told."
 
 // answerWith is the command Brain answers a prompt with.
 func answerWith(sessionID string, prompt *classifier.Prompt) string {
@@ -512,7 +512,7 @@ func answerWith(sessionID string, prompt *classifier.Prompt) string {
 	case classifier.PromptChoice:
 		return fmt.Sprintf(`mewla worker answer -id %s -prompt %s -answers '<one {"selected":[<option number>],"other":"<text>"} per question, as a JSON array>'`, sessionID, prompt.ID)
 	case classifier.PromptPermission:
-		return fmt.Sprintf(`mewla worker answer -id %s -prompt %s -choice <option number> -basis "<the sentence of the brief that authorizes it>"  (or -escalate -basis "<why>" to hand it to the user)`, sessionID, prompt.ID)
+		return fmt.Sprintf(`mewla worker answer -id %s -prompt %s -choice <option number> -basis "<the sentence of the brief that authorizes it>"  (or -escalate -basis "<why, one plain sentence>" to hand it to the user)`, sessionID, prompt.ID)
 	case classifier.PromptSignIn:
 		return "Signing in is the user's: it needs their account. Ask the user to answer it in the app."
 	default:

@@ -18,12 +18,21 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     PushCenter.shared.failed(error)
   }
 
-  /// A content-available push: a live_state one updates the Live Activity and widgets with the app closed.
+  /// A content-available push: a live_state one updates the Live Activity and widgets with the app closed, a
+  /// withdraw one takes back a notification whose question was answered.
   func application(
     _ application: UIApplication,
     didReceiveRemoteNotification userInfo: [AnyHashable: Any],
     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
   ) {
+    let data = PushData.of(userInfo)
+    if let tag = data["mewla_withdraw"] {
+      Task { @MainActor in
+        await PushCenter.withdraw(tag: tag, workerId: data["worker_id"] ?? "")
+        completionHandler(.newData)
+      }
+      return
+    }
     LivePush.receive(userInfo, state: application.applicationState, done: completionHandler)
   }
 }

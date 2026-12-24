@@ -106,6 +106,11 @@ at once; the card shrinks to one line with your answer. A plain yes/no has
 passed unanswered reads **Not answered**; an answer you typed too late reads
 **Not sent** and waits in the message box.
 
+On a Worker's permission prompt the card and its row say in words what the
+Worker wants to do, with the command on the card. The row has no **Approve**:
+read the card first. Brain answers such prompts before they
+[reach your phone](notifications.md#a-workers-prompt-goes-to-brain-first).
+
 **What reaches you.** Needs you holds only what you can act on: a question
 Brain asks you, a sign-in or approval only you can give, and a Trigger whose
 check keeps failing or that paused itself. A Worker's own decisions go to

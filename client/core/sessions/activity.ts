@@ -151,7 +151,8 @@ const PHASE_WORDS: Record<string, string> = {
  * report is the daemon reading the terminal, and a blocked, failed or idle Session's summary is the screen's
  * last line even after a report, so those fall to the word.
  */
-export function sessionActivity(worker: Pick<Worker, "status" | "summary" | "phase" | "event_kind" | "needs_attention" | "prompt" | "approvals" | "activity" | "activity_tool" | "activity_summary" | "progress_refused" | "relaunch">): string {
+export function sessionActivity(worker: Pick<Worker, "status" | "summary" | "phase" | "event_kind" | "needs_attention" | "prompt" | "approvals" | "asking" | "activity" | "activity_tool" | "activity_summary" | "progress_refused" | "relaunch">): string {
+  if (worker.asking) return worker.asking;
   const decision = (worker.approvals ?? []).find((approval) => !isQuestionApproval(approval));
   if (decision) return approvalTitle(decision);
   if (worker.prompt) return promptTitle(worker.prompt);
