@@ -1,5 +1,6 @@
 // The app on the fixture's computer with a newer release of itself waiting, for the update-hint shots
-// (client/scripts/shots/app-update-hint.js, with --entry): the cat's ink dot, and the Settings it opens.
+// (client/scripts/shots/app-update-hint.js and app-update-ready.js, with --entry): the cat's ink dot, and the Settings
+// it opens. The event `app.fixtureUpdate` replaces the state.
 // Never bundled: App.tsx is the app's entry and does not import this.
 import "./seed";
 import { host, signal } from "nsh";
@@ -16,4 +17,5 @@ host.on<Record<string, unknown>>("app.daemonPush", (frame) => daemon.push(frame 
 
 const update = { version: "0.4.41", versionCode: 41099, fileName: "mewla-android-arm64-v0.4.41.apk", url: "https://example.invalid/x.apk", sha256: "c".repeat(64), size: 1 };
 const state = signal<AppUpdateState>({ kind: "available", update });
+host.on<AppUpdateState>("app.fixtureUpdate", (next) => state.set(next));
 bindAppUpdate({ state, pending: () => "update" in state(), start: () => {}, press: () => {} });

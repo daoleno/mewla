@@ -1,4 +1,5 @@
 import {
+  AUTO_CHECK_INTERVAL_MS,
   type AndroidUpdateArtifact,
   type AppUpdateState,
   initialUpdateState,
@@ -11,6 +12,7 @@ import {
   releaseChannel,
   resolveDistributionChannel,
   shouldCheckForUpdate,
+  updateOnOffer,
   type TestFlightBuild,
   testFlightManifestUrl,
   testFlightUrls,
@@ -68,6 +70,8 @@ export interface AppUpdateDeps {
   /** Opens a URL outside the app: whether something opened it. */
   openUrl(url: string): Promise<boolean>;
   now(): number;
+  /** The newest code of the app here, running or waiting (OTA, packageUpdate.ts): an app update that is no newer brings nothing. */
+  code?(): Promise<{ version: string; build: number } | null>;
   /** The release key; the real one unless a test signs its own manifests. */
   publicKey?: Uint8Array;
   warn?(message: string, error?: unknown): void;
@@ -75,12 +79,13 @@ export interface AppUpdateDeps {
 
 /**
  * The app's one update owner, so a download keeps going while Settings is closed.
- * Checks run on their own (launch, return to the foreground, at most every six
- * hours) and on a tap of the About row; only a newer release makes it pending.
+ * Checks run on their own (launch, return to the foreground, at most once an
+ * hour) and on a tap of the About row; only a newer release makes it pending.
  */
 export class AppUpdateController {
   private current: AppUpdateState = { kind: "hidden" };
   private info: UpdateHostInfo | null = null;
+  private code: { version: string; build: number } | null = null;
   private lastCheckAt = 0;
   /** Play's own dialog is open (`update.play.start` has not answered): what Play says now is not the person's answer yet. */
   private starting = false;
@@ -118,7 +123,7 @@ export class AppUpdateController {
   async foreground(): Promise<void> {
     await this.started;
     const state = this.current;
-    // Play's download goes on while the app is away: what it says now, whatever the six hours say.
+    // Play's download goes on while the app is away: what it says now, whatever the hour says.
     if (this.playing(state)) return this.starting ? undefined : this.refreshPlay();
     if (state.kind === "needsPermission") {
       if (await this.canInstall()) await this.install(state.update, state.fileName);
@@ -152,25 +157,34 @@ export class AppUpdateController {
 
   async check(manual = false): Promise<void> {
     // A failed automatic check waits for the next scheduled one, like a successful one.
-    if (!shouldCheckForUpdate(this.current, this.lastCheckAt, this.deps.now(), manual)) return;
+    // What is on offer stays in sight while a newer one is looked for, and when that look fails.
+    const offered = updateOnOffer(this.current) ? this.current : null;
+    const due = offered ? !manual && this.deps.now() - this.lastCheckAt >= AUTO_CHECK_INTERVAL_MS : shouldCheckForUpdate(this.current, this.lastCheckAt, this.deps.now(), manual);
+    if (!due) return;
     this.lastCheckAt = this.deps.now();
-    this.set({ kind: "checking" });
+    if (!offered) this.set({ kind: "checking" });
     try {
+      this.code = (await this.deps.code?.()) ?? null;
+      // The person started the update on offer meanwhile: that goes on.
+      const taken = () => offered !== null && this.current !== offered;
       if (this.channel() === "play-store") {
         this.playStatus(await this.play().check());
         return;
       }
       if (this.channel() === "testflight") {
         const build = await this.newerTestFlightBuild();
+        if (taken()) return;
         this.set(build ? { kind: "testflightAvailable", update: build } : { kind: "current" });
         return;
       }
       const update = await this.latestAndroidUpdate();
+      if (taken()) return;
       const installed = this.info?.version ?? "";
-      this.set(update && isNewerVersion(update.version, installed) ? { kind: "available", update } : { kind: "current" });
+      const newer = update && isNewerVersion(update.version, installed) && !(this.code && !isNewerVersion(update.version, this.code.version));
+      this.set(newer ? { kind: "available", update } : { kind: "current" });
     } catch (error) {
       this.warn("check failed", error);
-      this.set({ kind: "checkFailed" });
+      if (!offered) this.set({ kind: "checkFailed" });
     }
   }
 
@@ -186,6 +200,8 @@ export class AppUpdateController {
   }
 
   private playStatus(status: PlayStatus): void {
+    // A release whose code already runs here, or waits, over the air: Play has nothing new.
+    if (status.status === "available" && this.code && typeof status.versionCode === "number" && status.versionCode <= this.code.build) return this.set({ kind: "current" });
     this.set(playStateOf(status, this.current));
   }
 
@@ -245,7 +261,7 @@ export class AppUpdateController {
     const manifestUrl = testFlightManifestUrl(this.info?.appId ?? "");
     const [manifest, signature] = await Promise.all([this.deps.fetchBytes(manifestUrl), this.deps.fetchBytes(`${manifestUrl}.sig`)]);
     const build = await verifyTestFlightManifest(manifest, signature, this.info?.appId ?? "", this.publicKey);
-    return isNewerTestFlightBuild(build, installed) ? build : null;
+    return isNewerTestFlightBuild(build, installed) && build.buildNumber > (this.code?.build ?? 0) ? build : null;
   }
 
   private async openTestFlight(build: TestFlightBuild): Promise<void> {

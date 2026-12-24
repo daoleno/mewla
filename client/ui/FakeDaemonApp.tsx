@@ -5,6 +5,7 @@ import type { AppUpdateState } from "../core/update/appUpdate";
 import { startApp } from "./App";
 import { bindAppUpdate } from "./update/update";
 import { newAppLink } from "./update/moved";
+import { askWhenItLoses } from "./update/packageUpdate";
 import { installPlatform, platform } from "../core/platform";
 import { FakeDaemon, type FakeDaemonState } from "./testing/fakeDaemon";
 import { setScrollTraceSink } from "../core/timeline/scrollTrace";
@@ -37,7 +38,11 @@ const appUpdateParam = (host.params as { appUpdate?: AppUpdateState }).appUpdate
 if (appUpdateParam) {
   const state = signal<AppUpdateState>(appUpdateParam);
   host.on<AppUpdateState>("app.appUpdate", (next) => state.set(next));
-  bindAppUpdate({ state, pending: () => "update" in state(), start: () => {}, press: () => host.post("app.appUpdatePressed") });
+  bindAppUpdate({ state, pending: () => "update" in state(), start: () => {}, press: () => {
+    // As update/update.ts: Restart asks first when it would lose something.
+    if (state().kind === "packageReady") void askWhenItLoses()().then((yes) => yes && host.post("app.appUpdatePressed"));
+    else host.post("app.appUpdatePressed");
+  } });
 }
 // `params: { newApp: "https://…" }`: this is the old app and its new app is real (update/moved.ts).
 const newAppParam = (host.params as { newApp?: string }).newApp;

@@ -11,6 +11,7 @@ import type { PageNav } from "../routes";
 import { Avatar, FriendsPageFrame } from "./parts";
 import { currentServerId, followFriends, followPage, friends, refreshFriends, serverFor } from "./state";
 import { showAlert } from "../../shell/alert";
+import { holdsApp } from "../../shell/held";
 
 /** One picture (or a video's poster frame) of a draft, read from the computer, with a way to take it off. */
 function DraftMediaTile(props: { draftId: string; item: FriendsDraftMedia; busy: boolean; onRemove: () => void }) {
@@ -76,6 +77,7 @@ function DraftCard(props: { id: string; nav: PageNav; edits: Edits; onFocus: (in
   const length = () => text().trim().length;
   const ok = () => !problem() && length() > 0 && length() <= FRIENDS_POST_LIMIT;
   let input: InputRef | null = null;
+  holdsApp(() => text() !== original());
 
   // The scrub runs on the computer as the owner edits, so a refusal shows before Post is pressed.
   effect(() => {

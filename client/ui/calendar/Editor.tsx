@@ -8,6 +8,7 @@ import { brain } from "../session";
 import { clock, ensureZones } from "./clock";
 import { Choices } from "./parts";
 import { calendar } from "./state";
+import { holdsApp } from "../shell/held";
 
 /**
  * An agent's Calendar item, edited in a sheet: Cancel · Edit item · Save. Nothing here makes one: agents do
@@ -194,6 +195,7 @@ function Resolved() {
 const KINDS: CalendarKind[] = ["event", "reminder", "deadline", "scheduled_action"];
 
 export function CalendarEditor() {
+  holdsApp(open);
   const whenLabel = () => (kind() === "event" ? "Starts" : kind() === "reminder" ? "Notify at" : "Due at");
   return (
     <Dialog testID="calendar-editor" open={open()} presentation="pageSheet" onOpenChange={({ open: next }) => open.set(next)} class="flex-1 bg-background">

@@ -174,6 +174,9 @@ describe("About update row states", () => {
       [{ kind: "needsPermission", update: artifact, fileName: APK }, ["Allow app installs"], "Continue"],
       [{ kind: "ready", update: artifact, fileName: APK }, ["Ready to install", "v0.3.1"], "Install"],
       [{ kind: "failed", update: artifact, message: "x" }, ["Update failed"], "Retry"],
+      [{ kind: "packageDownloading", version: "0.3.2", progress: 0.426 }, ["Downloading", "42%"], null],
+      [{ kind: "packageReady", update: { version: "0.3.2" } }, ["Update ready", "v0.3.2"], "Restart"],
+      [{ kind: "packageRestarting", version: "0.3.2" }, ["Restarting", "v0.3.2"], null],
     ];
     for (const [state, texts, action] of rows) {
       const app = await shows(state);

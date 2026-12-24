@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  cameToRelease,
   highlightIdsUpTo,
   newsIds,
   latestRelease,
@@ -17,6 +18,17 @@ import {
   type WhatsNewRecord,
   type WhatsNewRelease,
 } from "./whatsNew";
+
+test("only a new release leaves a line, not each early package", () => {
+  expect(cameToRelease("0.5.12", "0.5.11")).toBe(true);
+  expect(cameToRelease("0.5.12", undefined)).toBe(true);
+  expect(cameToRelease("0.5.12", "0.5.12")).toBe(false);
+  expect(cameToRelease("0.5.12-early.3", "0.5.11")).toBe(false);
+  expect(cameToRelease("0.5.12-early.3", undefined)).toBe(false);
+  // The release after the early packages, and the released app again after turning them off.
+  expect(cameToRelease("0.5.12", "0.5.12-early.3")).toBe(true);
+  expect(cameToRelease("0.5.11", "0.5.12-early.3")).toBe(false);
+});
 
 function release(version: string, names: string[], fixes: string[] = []): WhatsNewRelease {
   return {

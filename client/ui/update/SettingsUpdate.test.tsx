@@ -74,6 +74,57 @@ describe("where a phone finds an update", () => {
     await app.waitFor("id:computer-settings-update");
   }, 30_000);
 
+  test("the app's code that waits, over the air: the same dot, its version and Restart; never up to date", async () => {
+    const app = await open(APP, setup({ appUpdate: { kind: "packageReady", update: { version: "0.4.5" } } }));
+    await app.waitFor("id:home-cat-update", { timeout: 10_000 });
+    await app.press("id:home-cat");
+    await app.waitFor("id:settings-about >> id:app-update");
+    expect(app.shows("text:Update ready")).toBe(true);
+    expect(app.shows("text:v0.4.5")).toBe(true);
+    expect(app.shows("text:Restart")).toBe(true);
+    expect(app.shows("text:Up to date")).toBe(false);
+    await app.press("id:app-update-action");
+    await app.waitUntil(() => app.host.posts().some((post) => post.name === "app.appUpdatePressed"));
+    await app.host.send("app.appUpdate", { kind: "packageRestarting", version: "0.4.5" });
+    await app.waitFor("text:Restarting");
+    expect(app.shows("id:app-update-action")).toBe(false);
+  }, 40_000);
+
+  test("Restart with a file attached asks first, and Cancel keeps it; typed text alone, which is kept, does not ask", async () => {
+    const pressed = (app: Awaited<ReturnType<typeof open>>) => app.host.posts().filter((post) => post.name === "app.appUpdatePressed").length;
+    const brain = { chat_thread_id: "t-now", host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: 1_762_840_800_000, process_id: 4242 } };
+    for (const attached of [true, false]) {
+      const made = setup({ appUpdate: { kind: "packageReady", update: { version: "0.4.5" } } });
+      const shared = [{ id: "b1", text: "", problem: null, assets: [{ uri: "file:///cache/share-in/b1/a.pdf", name: "a.pdf", mimeType: "application/pdf", size: 4096 }] }];
+      const host = phoneHost({ brain }, {
+        "app.appUpdatePressed": () => undefined, "share.take": () => (attached ? shared : []), "share.ack": () => undefined, "share.release": () => undefined,
+        "files.upload": () => ({ status: 200, body: JSON.stringify({ path: "/state/uploads/a.pdf", name: "a.pdf" }) }), "files.thumbnail": () => null, "files.cancel": () => null,
+      });
+      const app = await open(APP, { ...made, host: { ...host, params: { ...host.params, appUpdate: { kind: "packageReady", update: { version: "0.4.5" } } } } });
+      await app.waitFor("id:composer", { timeout: 15_000 });
+      if (attached) await app.waitFor("id:attachment-upload-1", { timeout: 10_000 });
+      else await app.type("id:composer", "half a thought");
+      const asked: string[] = [];
+      let answer = "Cancel";
+      app.onDialog((dialog) => { asked.push(dialog.title ?? ""); return answer; });
+      await app.press("id:home-cat");
+      await app.waitFor("id:app-update-action", { timeout: 10_000 });
+      await app.press("id:app-update-action");
+      if (!attached) {
+        await app.waitUntil(() => pressed(app) === 1);
+        expect(asked).toEqual([]);
+        continue;
+      }
+      await app.waitUntil(() => asked.length === 1);
+      await app.wait(200);
+      expect(pressed(app)).toBe(0);
+      answer = "Restart";
+      await app.press("id:app-update-action");
+      await app.waitUntil(() => pressed(app) === 1);
+      expect(asked).toEqual(["Restart Mewla now?", "Restart Mewla now?"]);
+    }
+  }, 60_000);
+
   test("the computer's update: its page has the update row; the cat has no dot and Settings' row none", async () => {
     const app = await open(APP, setup({ computer: { version: "0.4.3", supported: true, latest: "0.4.4" } }));
     await app.waitFor("id:home-cat", { timeout: 10_000 });
@@ -84,6 +135,31 @@ describe("where a phone finds an update", () => {
     expect(app.shows("id:fix-update-optional-button")).toBe(true);
     expect(app.shows("id:computer-settings-update")).toBe(false);
   }, 30_000);
+
+  test("Early updates: a switch in Labs where the host names the feed, kept on the phone; none on another build or an iPhone", async () => {
+    const feed = "https://example.invalid/ota-android-0-early/latest.json";
+    const phone = (platform: "android" | "ios", earlyFeed?: string) => {
+      const made = setup({ appUpdate: { kind: "current" } });
+      return { ...made, platform, host: { ...made.host, params: { ...made.host.params, ...(earlyFeed ? { earlyFeed } : {}) } } };
+    };
+    const settings = async (options: ReturnType<typeof phone>) => {
+      const app = await open(APP, options);
+      await app.waitFor("id:home-cat", { timeout: 10_000 });
+      await app.press("id:home-cat");
+      await app.press("id:computer-settings");
+      await app.waitFor("id:settings-about");
+      return app;
+    };
+    const app = await settings(phone("android", feed));
+    expect(app.shows("text:Early updates")).toBe(true);
+    expect(app.storage()["mewla:v1:early_updates"]).toBeUndefined();
+    await app.press("id:labs-early");
+    await app.waitUntil(() => app.storage()["mewla:v1:early_updates"] === "on");
+    await app.press("id:labs-early");
+    await app.waitUntil(() => app.storage()["mewla:v1:early_updates"] === undefined);
+    expect((await settings(phone("android"))).shows("text:Early updates")).toBe(false);
+    expect((await settings(phone("ios", feed))).shows("text:Early updates")).toBe(false);
+  }, 60_000);
 
   test("a required update is the red dot alone", async () => {
     const app = await open(APP, setup({ appUpdate: { kind: "available", update: apk }, computer: { version: "0.0.1", supported: true, latest: "0.4.4" } }));

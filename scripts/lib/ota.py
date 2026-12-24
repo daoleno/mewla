@@ -13,22 +13,30 @@ built for its own native code:
 feed needs a directory of its own). A release that changes native code writes a new key: the apps built before it are
 offered nothing until they install the new app.
 
+Early updates (Android, Settings -> Labs; .github/workflows/ota-early.yml) have a feed of their own beside it,
+`ota-android-<key>-early`, with the package of each change on main that passed the app's checks. Its version is
+X.Y.Z-early.N: X.Y.Z the release after the last one, N the first-parent commits since it. Its build is the one
+X.Y.Z-beta.N would have, between the two releases', so the release itself replaces it.
+
 Usage:
   scripts/lib/ota.py key android                 # the native key of this checkout
   scripts/lib/ota.py feed android                # the feed's release tag (ota-android-<key>)
   scripts/lib/ota.py config android --out F      # nsh-updater.json for a release build of the app
   scripts/lib/ota.py entry android --out DIR     # nsh.json for `nsh update-manifest` (and an App.tsx stub)
   scripts/lib/ota.py check android FILE          # FILE, the nsh-updater.json of a built app, is this checkout's
+  scripts/lib/ota.py early                       # version=, build=, feed= of this commit's early package, or skip=WHY
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import re
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -38,6 +46,10 @@ ROOT = Path(__file__).resolve().parents[2]
 REPO = "daoleno/mewla"
 KEYS = "client/ota/keys.json"
 PLATFORMS = ("android", "ios")
+# The one phone whose app may take a feature its store has not reviewed (docs/ci-release.md#ota-updates).
+EARLY_PLATFORM = "android"
+EARLY_RE = re.compile(r"^(\d+\.\d+\.\d+)-early\.([1-9]\d*)$")
+STABLE_TAG = re.compile(r"^v\d+\.\d+\.\d+$")
 # What a package cannot change, per platform; paths are git-tracked files under these.
 SHARED = ("client/native", "native/terminal-vt", "client/scripts/fetch-nsh.sh", KEYS)
 HOSTS = {"android": ("client/android",), "ios": ("client/ios",)}
@@ -63,8 +75,15 @@ def tracked(root: Path, paths: tuple[str, ...]) -> list[str]:
     return sorted(p for p in out.decode().split("\0") if p)
 
 
-def content(root: Path, path: str) -> bytes:
-    data = (root / path).read_bytes()
+def files_at(root: Path, ref: str, paths: tuple[str, ...]) -> dict[str, bytes]:
+    """The files under `paths` in a commit or tag."""
+    there = [path for path in paths if git(root, "ls-tree", "--name-only", ref, "--", path)]
+    raw = subprocess.run(["git", "-C", str(root), "archive", "--format=tar", ref, "--", *there], check=True, capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+        return {member.name: archive.extractfile(member).read() for member in archive if member.isfile()}
+
+
+def content(path: str, data: bytes) -> bytes:
     if path == MANIFEST:
         manifest = json.loads(data)
         manifest.pop("version", None)
@@ -75,17 +94,18 @@ def content(root: Path, path: str) -> bytes:
     return data
 
 
-def native_key(platform: str, root: Path = ROOT) -> str:
+def native_key(platform: str, root: Path = ROOT, ref: str | None = None) -> str:
+    """The key of the working tree, or of a commit or tag."""
     if platform not in PLATFORMS:
         raise ValueError(f"platform must be one of {', '.join(PLATFORMS)}, not {platform!r}")
-    files = tracked(root, HOSTS[platform] + SHARED + (MANIFEST,))
+    paths = HOSTS[platform] + SHARED + (MANIFEST,)
+    # A file deleted in the working tree is not part of what is built.
+    files = files_at(root, ref, paths) if ref else {p: (root / p).read_bytes() for p in tracked(root, paths) if (root / p).is_file()}
     if KEYS not in files or MANIFEST not in files:
         raise ValueError(f"{KEYS} and {MANIFEST} must be tracked")
     digest = hashlib.sha256()
-    for path in files:
-        if not (root / path).is_file():
-            continue  # deleted in the working tree: not part of what is built
-        body = content(root, path)
+    for path in sorted(files):
+        body = content(path, files[path])
         digest.update(f"{path}\0{len(body)}\0".encode())
         digest.update(body)
     return digest.hexdigest()[:KEY_LEN]
@@ -109,7 +129,37 @@ def keys(root: Path = ROOT) -> dict:
 def updater(platform: str, root: Path = ROOT) -> dict:
     """nsh.json's "updater" for the phone app: its feed, the manifest key, the package roots."""
     pinned = keys(root)
-    return {"url": feed_url(platform, root), "publicKey": pinned["publicKey"], "packages": {"roots": pinned["roots"]}}
+    packages: dict = {"roots": pinned["roots"]}
+    if platform == EARLY_PLATFORM:
+        # The app may name another feed (the early one); NSH holds it to the same keys.
+        packages["source"] = "runtime"
+    return {"url": feed_url(platform, root), "publicKey": pinned["publicKey"], "packages": packages}
+
+
+def build_code(version: str) -> int:
+    """The build of a release or, for X.Y.Z-early.N, the one X.Y.Z-beta.N has."""
+    return release_identity.build_code(EARLY_RE.sub(r"\1-beta.\2", version))
+
+
+def git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def early(root: Path = ROOT) -> dict:
+    """This commit's early package, or why there is none. Needs the whole history and its tags."""
+    tags = git(root, "tag", "--merged", "HEAD", "--list", "v*", "--sort=-v:refname").splitlines()
+    released = next((tag for tag in tags if STABLE_TAG.match(tag)), None)
+    if released is None:
+        raise ValueError("no stable release in this commit's history (fetch the tags and the whole history)")
+    count = int(git(root, "rev-list", "--count", "--first-parent", f"{released}..HEAD"))
+    if count == 0:
+        return {"skip": f"this commit is in {released}"}
+    if count > release_identity.MAX_BETA:
+        return {"skip": f"{count} changes since {released}, and a build number holds {release_identity.MAX_BETA}: the next release starts the count again"}
+    if native_key(EARLY_PLATFORM, root, "HEAD") != native_key(EARLY_PLATFORM, root, released):
+        return {"skip": f"native code changed since {released}, whose apps cannot run it; the next release's can"}
+    version = f"{release_identity.next_release(released[1:])}-early.{count}"
+    return {"version": version, "build": build_code(version), "feed": f"{feed_tag(EARLY_PLATFORM, root)}-early"}
 
 
 def config(platform: str, version: str | None = None, root: Path = ROOT) -> dict:
@@ -117,7 +167,7 @@ def config(platform: str, version: str | None = None, root: Path = ROOT) -> dict
     manifest = release_identity.read_manifest(root)
     version = version or release_identity.read_version(root)
     return {"id": manifest["id"], "name": manifest.get("name"), "version": version,
-            "build": release_identity.build_code(version), **updater(platform, root)}
+            "build": build_code(version), **updater(platform, root)}
 
 
 def entry(platform: str, version: str | None = None, root: Path = ROOT) -> dict:
@@ -137,15 +187,19 @@ def check(platform: str, built: dict, root: Path = ROOT) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Mewla's OTA feed and app configuration")
-    parser.add_argument("what", choices=("key", "feed", "url", "config", "entry", "check"))
-    parser.add_argument("platform", choices=PLATFORMS)
+    parser.add_argument("what", choices=("key", "feed", "url", "config", "entry", "check", "early"))
+    parser.add_argument("platform", choices=PLATFORMS, nargs="?")
     parser.add_argument("file", type=Path, nargs="?", help="check: the built app's nsh-updater.json")
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--version", help="the release's version (default: client/ui/nsh.json's)")
     parser.add_argument("--out", type=Path, help="config: the file; entry: the directory")
     args = parser.parse_args(argv)
+    if (args.platform is None) != (args.what == "early"):
+        parser.error("early takes no platform" if args.platform else f"{args.what} needs a platform")
     try:
-        if args.what == "key":
+        if args.what == "early":
+            print("\n".join(f"{name}={value}" for name, value in early(args.root).items()))
+        elif args.what == "key":
             print(native_key(args.platform, args.root))
         elif args.what == "feed":
             print(feed_tag(args.platform, args.root))

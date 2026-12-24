@@ -20,7 +20,9 @@ def git(root, *args):
     subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
 
 
-class NativeKeyTests(unittest.TestCase):
+class Fixture:
+    """A small repository with one file of each kind the key reads."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
@@ -47,6 +49,9 @@ class NativeKeyTests(unittest.TestCase):
         p = self.root / path
         p.write_text(p.read_text().replace(old, new))
 
+
+
+class NativeKeyTests(Fixture, unittest.TestCase):
     def test_a_release_version_bump_keeps_the_key(self):
         android, ios = ota.native_key("android", self.root), ota.native_key("ios", self.root)
         self.edit("client/ui/nsh.json", "0.4.90", "0.4.91")
@@ -88,7 +93,9 @@ class NativeKeyTests(unittest.TestCase):
         self.assertEqual(config["build"], 40000 + 9100 + 99)
         self.assertEqual(config["url"], f"https://github.com/daoleno/mewla/releases/download/ota-android-{key}/latest.json")
         self.assertEqual(config["publicKey"], "p")
-        self.assertEqual(config["packages"], {"roots": ["r"]})
+        # Android's app may read the early feed too, by the same keys; an iPhone only the released one.
+        self.assertEqual(config["packages"], {"roots": ["r"], "source": "runtime"})
+        self.assertEqual(ota.config("ios", "0.4.91", self.root)["packages"], {"roots": ["r"]})
 
     def test_a_built_app_is_checked_against_its_own_feed_and_keys(self):
         for platform in ota.PLATFORMS:
@@ -104,6 +111,99 @@ class NativeKeyTests(unittest.TestCase):
             ):
                 with self.subTest(platform=platform, wrong=wrong), self.assertRaises(ValueError):
                     ota.check(platform, wrong, self.root)
+
+
+class EarlyTests(Fixture, unittest.TestCase):
+    """X.Y.Z-early.N of a commit on main: a build between the last release's and the next one's."""
+
+    def commit(self, subject, *args):
+        git(self.root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-am", subject, *args)
+
+    def setUp(self):
+        super().setUp()
+        git(self.root, "checkout", "-q", "-b", "main")
+        self.commit("Prepare v0.4.90")
+        git(self.root, "tag", "v0.4.90")
+
+    def test_each_change_since_the_release_is_one_build_on(self):
+        self.assertEqual(list(ota.early(self.root)), ["skip"])
+        self.edit("client/ui/App.tsx", "1", "2")
+        self.commit("one")
+        first = ota.early(self.root)
+        self.assertEqual(first, {"version": "0.4.91-early.1", "build": 49101, "feed": ota.feed_tag("android", self.root) + "-early"})
+        # A branch of several commits, merged, is one change.
+        git(self.root, "checkout", "-q", "-b", "work")
+        self.commit("a")
+        self.commit("b")
+        git(self.root, "checkout", "-q", "main")
+        git(self.root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "merge", "-q", "--no-ff", "-m", "merge", "work")
+        self.assertEqual(ota.early(self.root)["version"], "0.4.91-early.2")
+        self.assertLess(ota.build_code("0.4.90"), first["build"])
+        self.assertLess(ota.early(self.root)["build"], ota.build_code("0.4.91"))
+
+    def test_a_release_starts_the_count_again_and_a_beta_does_not(self):
+        self.commit("one")
+        git(self.root, "tag", "v0.4.91-beta.1")
+        self.commit("two")
+        self.assertEqual(ota.early(self.root)["version"], "0.4.91-early.2")
+        self.edit("client/ui/nsh.json", "0.4.90", "0.4.91")
+        self.commit("Prepare v0.4.91")
+        git(self.root, "tag", "v0.4.91")
+        self.commit("three")
+        self.assertEqual(ota.early(self.root)["version"], "0.4.92-early.1")
+
+    def test_native_code_changed_since_the_release_has_none(self):
+        self.edit("client/android/app/Main.kt", "main", "main2")
+        self.commit("native")
+        self.assertIn("native code changed since v0.4.90", ota.early(self.root)["skip"])
+
+    def test_more_changes_than_build_numbers_have_none(self):
+        for n in range(ota.release_identity.MAX_BETA):
+            self.commit(str(n))
+        self.assertEqual(ota.early(self.root)["build"], 49198)
+        self.commit("one more")
+        self.assertIn("99 changes since v0.4.90", ota.early(self.root)["skip"])
+
+    def test_the_key_of_a_commit_is_that_of_its_checkout(self):
+        self.assertEqual(ota.native_key("android", self.root, "HEAD"), ota.native_key("android", self.root))
+        self.assertEqual(ota.native_key("ios", self.root, "HEAD"), ota.native_key("ios", self.root))
+
+
+class EarlyWorkflowTests(unittest.TestCase):
+    CI = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    EARLY = (ROOT / ".github/workflows/ota-early.yml").read_text(encoding="utf-8")
+
+    @staticmethod
+    def job(workflow, name):
+        return re.search(rf"(?ms)^  {re.escape(name)}:\n(.*?)(?=^  [a-z][\w-]*:\n|\Z)", workflow).group(1)
+
+    def runs(self, workflow, name):
+        return re.findall(r"(?m)^ +(?:- )?run: (.+)$", self.job(workflow, name))
+
+    def test_what_must_pass_is_what_ci_asks_of_client_ui(self):
+        for ci, early in (("client", "checks"), ("client-ui", "checks-ui")):
+            self.assertTrue(self.runs(self.CI, ci))
+            # On more machines, and without the tests of Mewla for Mac's own screens.
+            self.assertEqual([run.replace("--phone ", "").replace("}}/6", "}}/4") for run in self.runs(self.EARLY, early)], self.runs(self.CI, ci))
+        shards = [int(n) for n in re.search(r"shard: \[([\d, ]+)\]", self.EARLY).group(1).split(",")]
+        self.assertEqual(shards, list(range(1, 7)))
+
+    def test_nothing_is_published_before_every_check(self):
+        self.assertIn("needs: [plan, checks, checks-ui, early-package]", self.job(self.EARLY, "early-publish"))
+        self.assertIn("github.ref == 'refs/heads/main'", self.job(self.EARLY, "early-publish"))
+
+    def test_the_keys_and_the_write_token_are_apart(self):
+        self.assertNotIn("secrets.", self.job(self.EARLY, "early-publish"))
+        package = self.job(self.EARLY, "early-package")
+        self.assertIn("contents: read", package)
+        self.assertNotIn("contents: write", package)
+        self.assertEqual(self.EARLY.count("contents: write"), 1)
+
+    def test_only_mains_code_gets_the_real_keys(self):
+        secrets = re.findall(r"\$\{\{([^}]*secrets\.[^}]*)\}\}", self.EARLY)
+        self.assertEqual(len(secrets), 3)
+        for expression in secrets:
+            self.assertRegex(expression, r"^ github\.ref == 'refs/heads/main' && secrets\.\w+ \|\| '' $")
 
 
 class RepositoryTests(unittest.TestCase):

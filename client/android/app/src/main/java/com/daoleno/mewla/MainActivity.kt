@@ -32,7 +32,11 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(state: Bundle?) {
     super.onCreate(state)
     nsh = NshView(this)
-    val params = mapOf("deviceName" to deviceName(), "googleLoopback" to true)
+    val params = buildMap<String, Any> {
+      put("deviceName", deviceName())
+      put("googleLoopback", true)
+      OtaLaunch.earlyFeed(this@MainActivity)?.let { put("earlyFeed", it) }
+    }
     val launch = OtaLaunch(this, nsh, params)
     nsh.setErrorListener { Log.e(TAG, it); CrashLog.js(this, it); launch.onAppError() }
     CrashLog.register(this, nsh)
@@ -55,6 +59,30 @@ class MainActivity : ComponentActivity() {
         val dark = (data as? Map<*, *>)?.get("dark") == true
         runOnUiThread { WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !dark }
         null
+      }
+    }
+    // The app's code again, as the package it downloaded (OtaLaunch.restart, client/ui/update/packageUpdate.ts). Answered
+    // first: the code that asked ends with the restart.
+    nsh.handle("update.restart") { _, reply ->
+      mainHandler.post {
+        val why = launch.cannotRestart()
+        if (why != null) return@post reply.reject(why)
+        reply.resolve(null)
+        mainHandler.post {
+          watchdog.restarted()
+          launch.restart()
+        }
+      }
+    }
+    nsh.handle("update.release") { _, reply ->
+      mainHandler.post {
+        val why = launch.cannotRelease()
+        if (why != null) return@post reply.reject(why)
+        reply.resolve(null)
+        mainHandler.post {
+          watchdog.restarted()
+          launch.release()
+        }
       }
     }
     push = PushHost(this, nsh)

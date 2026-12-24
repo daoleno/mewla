@@ -9,6 +9,7 @@ import { keepAppFiles, releaseAppFiles } from "./appFiles";
 import { capturePhoto, pickFiles, pickPhotos, uploadHost } from "./host";
 import type { AttachSource } from "../../../core/files/attachSources";
 import { markShared, releaseShared } from "./shareIn";
+import { holdsApp } from "../../shell/held";
 
 /** Chips that went: what the host or the app kept of their files goes too. */
 function letGo(uris: readonly string[]): void {
@@ -88,6 +89,7 @@ export function createAttachmentUploads(options: { server?: () => StoredServer |
   const server = options.server ?? (() => current());
   const items = signal<readonly AttachmentQueueItem[]>([]);
   const picking = signal(false);
+  holdsApp(() => items().length > 0 || picking());
   let owner = server()?.id ?? "";
   const makeQueue = (target: StoredServer | null) =>
     new AttachmentUploadQueue(

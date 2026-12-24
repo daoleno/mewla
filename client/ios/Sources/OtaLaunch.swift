@@ -5,11 +5,14 @@ import NativeShell
 /// the bundled code. A package on its first run is on trial: when its code fails to load, NSH deletes it and the next
 /// launch goes back to the code before it. That next launch is now, once, so the person never sits in front of an empty
 /// screen until they close the app. The app is told (`host.params.packageFailed`), and does not fetch that build again
-/// (client/core/update/packageUpdate.ts). Android's twin is OtaLaunch.kt.
+/// (client/core/update/packageUpdate.ts). `restart` starts a package downloaded meanwhile without a cold start: the app
+/// asks for it (`update.restart`) when the person does, or when it costs them nothing. Android's twin is OtaLaunch.kt.
 @MainActor
 final class OtaLaunch {
   /// The launcher renamed the downloaded package to this before it ran it; it is gone once NSH ended the trial.
   private static let trying = "trying.nshpkg"
+  /// A downloaded package, for the next launch.
+  private static let next = "next.nshpkg"
   /// NSH's trial: healthy 10 s past the first frame.
   private static let trial: TimeInterval = 10
 
@@ -43,8 +46,24 @@ final class OtaLaunch {
   }
 
   func load() throws {
+    trialStartedAt = nil
+    reloaded = false
     try run([:])
     if onTrial { trialStartedAt = now() }
+  }
+
+  /// Why the downloaded package cannot start now, or nil. Not while the running one is on its own trial: the launcher
+  /// picks the next package before NSH stops the app, and a trial it finds unfinished then counts as a crash.
+  var cannotRestart: String? {
+    if onTrial { return "the running package is on trial" }
+    return exists(Self.next) ? nil : "no package waits"
+  }
+
+  /// Starts the app's code again in this process, as the downloaded package.
+  func restart() {
+    guard cannotRestart == nil else { return }
+    NSLog("Mewla: OTA: starting the downloaded package")
+    do { try load() } catch { NSLog("Mewla: cannot load: %@", String(describing: error)) }
   }
 
   /// Every error the app reports (`NshAppView.onError`): a trial that NSH just ended as failed starts again.
@@ -59,5 +78,6 @@ final class OtaLaunch {
     }
   }
 
-  private var onTrial: Bool { FileManager.default.fileExists(atPath: updates.appendingPathComponent(Self.trying).path) }
+  private var onTrial: Bool { exists(Self.trying) }
+  private func exists(_ name: String) -> Bool { FileManager.default.fileExists(atPath: updates.appendingPathComponent(name).path) }
 }
