@@ -661,6 +661,9 @@ type quietCounts struct {
 	// HeldApprovals: permission decisions a hook holds open (Brain's or the
 	// person's answer would find no question).
 	HeldApprovals func() int
+	// AgentInstall: an agent is being replaced by its newer version (cut off,
+	// the person is without it until the next daemon has mended it).
+	AgentInstall func() bool
 	// BrainInputs: messages being typed into Brain (their delivery would
 	// become uncertain).
 	BrainInputs func() int
@@ -681,6 +684,8 @@ type quietCounts struct {
 func updateQuietPoint(c quietCounts) quietReason {
 	busy := func(count func() int) bool { return count != nil && count() > 0 }
 	switch {
+	case c.AgentInstall != nil && c.AgentInstall():
+		return quietReason{What: "an update of an agent", Always: true}
 	case busy(c.HeldApprovals):
 		return quietReason{What: "a permission answer", Always: true}
 	case busy(c.BrainInputs):

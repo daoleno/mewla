@@ -50,6 +50,8 @@ type Copy struct {
 	Manager Manager
 	// Package is the package's name (npm, pnpm, bun) or cask (Homebrew).
 	Package string
+	// Formula: a Homebrew copy that is a formula, not a cask.
+	Formula bool
 	// Root is where Manager keeps it: npm's prefix, bun's and pnpm's home,
 	// Homebrew's prefix, the installer's package folder.
 	Root string
@@ -215,7 +217,7 @@ func (r Resolver) describe(launcher, program string) Copy {
 		return c
 	}
 	if m := formulaRe.FindStringSubmatch(path); m != nil && !strings.Contains(path, "/node_modules/") {
-		c.Manager, c.Root, c.Package = Homebrew, m[1], m[2]
+		c.Manager, c.Root, c.Package, c.Formula = Homebrew, m[1], m[2], true
 		return c
 	}
 	if m := appRe.FindStringSubmatch(path); m != nil {

@@ -59,24 +59,46 @@ func TestAnAgentIsAtWorkOnlyWhileOneOfItsTurnsRunsHere(t *testing.T) {
 	}
 }
 
-type wantedModels chan string
+type launchedKeeper struct {
+	waited int
+	models chan string
+}
 
-func (w wantedModels) Wanted(model string) { w <- model }
+func (k *launchedKeeper) Launching()          { k.waited++ }
+func (k *launchedKeeper) Wanted(model string) { k.models <- model }
 
-func TestTheModelACodexSessionStartsWithIsNoted(t *testing.T) {
-	heard := make(wantedModels, 4)
-	noteLaunchedModel(heard, "claude --model opus")
-	noteLaunchedModel(heard, "codex --dangerously-bypass-approvals-and-sandbox")
-	noteLaunchedModel(heard, "codex -c check_for_update_on_startup=false --model gpt-6.3")
+func TestACodexSessionWaitsForAnInstallAndItsModelIsNoted(t *testing.T) {
+	k := &launchedKeeper{models: make(chan string, 4)}
+	launchingCodex(k, "claude --model opus")
+	if k.waited != 0 {
+		t.Fatal("another agent waits for Codex's install")
+	}
+	launchingCodex(k, "codex --dangerously-bypass-approvals-and-sandbox")
+	launchingCodex(k, "codex -c check_for_update_on_startup=false --model gpt-6.3")
+	if k.waited != 2 {
+		t.Fatalf("%d of 2 Codex Sessions wait for an install", k.waited)
+	}
 	select {
-	case model := <-heard:
+	case model := <-k.models:
 		if model != "gpt-6.3" {
 			t.Fatalf("heard %q", model)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the model was not noted")
 	}
-	if len(heard) != 0 {
-		t.Fatalf("also heard %q", <-heard)
+	if len(k.models) != 0 {
+		t.Fatalf("also heard %q", <-k.models)
+	}
+}
+
+func TestMewlasOwnUpdateWaitsForAnAgentsInstall(t *testing.T) {
+	installing := true
+	counts := quietCounts{AgentInstall: func() bool { return installing }}
+	if got := updateQuietPoint(counts); got.What == "" || !got.Always {
+		t.Fatalf("Mewla would restart during the install: %+v", got)
+	}
+	installing = false
+	if got := updateQuietPoint(counts); got.What != "" {
+		t.Fatalf("still waits: %+v", got)
 	}
 }

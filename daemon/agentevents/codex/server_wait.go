@@ -8,10 +8,10 @@ import (
 	"time"
 )
 
-// serverWaitTimeout bounds how long a launch waits for its app-server. A
+// ServerWaitTimeout bounds how long a launch waits for its app-server. A
 // warm app-server listens within about 50 ms; a first start after login, or
 // one a virus scanner holds, takes longer.
-const serverWaitTimeout = 15 * time.Second
+const ServerWaitTimeout = 15 * time.Second
 
 // WaitForServer returns once the app-server at socket accepts a connection,
 // or with an error after timeout. The connection is closed at once; the
@@ -48,7 +48,7 @@ func WaitMain(args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage: mewla codex-server-wait SOCKET")
 		return 2
 	}
-	if err := WaitForServer(context.Background(), args[0], serverWaitTimeout); err != nil {
+	if err := WaitForServer(context.Background(), args[0], ServerWaitTimeout); err != nil {
 		fmt.Fprintf(stderr, "mewla: %v; its log is %s\n", err, ControlLogPath(args[0]))
 		return 1
 	}

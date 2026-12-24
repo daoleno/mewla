@@ -11,6 +11,8 @@ export interface AgentVersion {
   latest?: string;
   /** Why it stays behind; absent when it does not. */
   reason?: string;
+  /** In a few words, why the update failed ("No network"). */
+  cause?: string;
   /** The application a copy with `in_app` is inside. */
   app?: string;
   /** Updates it by hand. */
@@ -47,9 +49,14 @@ export function behindNote(agent: AgentVersion): { text: string; action?: "retry
   const to = agent.latest || "the newest version";
   const which = agent.service ? "Its background service" : "";
   const copy = agent.command ? ("copy" as const) : undefined;
+  const why = agent.cause ? ` · ${agent.cause}` : "";
   switch (agent.reason) {
     case "failed":
-      return { text: which ? `${which} couldn't update to ${to}` : `Couldn't update to ${to}`, action: "retry" };
+      return { text: `${which ? `${which} couldn't update to ${to}` : `Couldn't update to ${to}`}${why}`, action: "retry" };
+    case "skipped":
+      return { text: `${which || "It"} stays here · ${to} doesn't work with Mewla`, action: "retry" };
+    case "broken":
+      return { text: `It doesn't start${why}`, action: "retry" };
     case "in_app":
       return { text: `${to} comes with an update of ${agent.app || "the app it is part of"}` };
     case "not_writable":

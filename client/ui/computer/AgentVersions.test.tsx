@@ -52,6 +52,21 @@ describe("The agents on a computer's page", () => {
     expect(asked).toBe(1);
   }, 15_000);
 
+  test("a press the computer does not answer says so, and the reason stays", async () => {
+    const app = await page({ [`GET ${URL}`]: json({ agents: [{ ...FAILED, cause: "No network" }] }), [`POST ${URL}`]: { status: 502, body: "" } });
+    await app.waitFor("text:Couldn't update to 0.180.0 · No network");
+    await app.press("id:computer-agent-codex-retry");
+    await app.waitFor("text:Desk didn't answer");
+    expect(app.shows("id:computer-agent-codex-retry")).toBe(true);
+    expect(app.texts()).toContain("Couldn't update to 0.180.0 · No network");
+  });
+
+  test("a Codex that does not start is there, without a version", async () => {
+    const app = await page({ [`GET ${URL}`]: json({ agents: [CLAUDE, { id: "codex", latest: "0.180.0", reason: "broken" }] }) });
+    await app.waitFor("text:It doesn't start");
+    expect(app.shows("id:computer-agent-codex-retry")).toBe(true);
+  });
+
   test("Try again while Codex works says when the update comes", async () => {
     const app = await page({ [`GET ${URL}`]: json({ agents: [FAILED] }), [`POST ${URL}`]: json({ agents: [{ id: "codex", version: "0.177.4", waiting: true }] }) });
     await app.waitFor("id:computer-agent-codex-retry");

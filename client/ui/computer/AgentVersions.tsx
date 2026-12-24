@@ -1,6 +1,7 @@
 import { cleanup, effect, lifecycle, signal, Text, untracked, View } from "nsh";
 import { agentKindOf, behindNote, getAgentVersions, retryAgentUpdates, type AgentVersion } from "../../core/computer/agentUpdates";
 import { brainProviderLabel } from "../../core/brainMenu";
+import { bounded } from "../../core/motion/wait";
 import type { StoredServer } from "../../core/servers";
 import { AgentIcon } from "../icons/AgentIcon";
 import { writeClipboard } from "../kit/clipboard";
@@ -16,6 +17,8 @@ export function AgentVersions(props: { server: StoredServer; up: boolean }) {
   const asked = signal(false);
   const sending = signal(false);
   const copied = signal("");
+  /** The press itself got no answer. */
+  const unanswered = signal(false);
   let alive = true;
   let follow: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => { alive = false; clearTimeout(follow); });
@@ -35,8 +38,11 @@ export function AgentVersions(props: { server: StoredServer; up: boolean }) {
     if (untracked(sending)) return;
     sending.set(true);
     asked.set(true);
-    await retryAgentUpdates(untracked(() => props.server)).then(took).catch(() => {});
-    if (alive) sending.set(false);
+    unanswered.set(false);
+    const answered = await bounded(retryAgentUpdates(untracked(() => props.server))).then((list) => { took(list); return true; }, () => false);
+    if (!alive) return;
+    unanswered.set(!answered);
+    sending.set(false);
   }
   async function copy(agent: AgentVersion): Promise<void> {
     if (await writeClipboard(agent.command!).then(() => true, () => false)) if (alive) copied.set(agent.id);
@@ -54,6 +60,7 @@ export function AgentVersions(props: { server: StoredServer; up: boolean }) {
             <Icon name="alert-circle" size={16} tone="soft" />
             <Text testID={`${id()}-note`} class="min-w-0 flex-1 text-sub text-muted-foreground">{n().text}</Text>
           </View>
+          <If when={unanswered() && n().action === "retry"}><Text testID={`${id()}-unanswered`} class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{`${props.server.name || "Your computer"} didn't answer`}</Text></If>
           <If when={n().action === "retry"}><View class="flex-row"><RowButton testID={`${id()}-retry`} label="Try again" busy={busy()} onPress={() => void retry()} /></View></If>
           <If when={n().action === "copy"}><View class="flex-row"><RowButton testID={`${id()}-copy`} label={copied() === p.agent.id ? "Copied" : "Copy command"} onPress={() => void copy(p.agent)} /></View></If>
         </View>}</If>} />

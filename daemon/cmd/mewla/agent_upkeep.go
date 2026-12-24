@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"runtime"
 
 	"github.com/daoleno/mewla/daemon/agentupkeep"
 	"github.com/daoleno/mewla/daemon/applog"
@@ -20,6 +21,8 @@ import (
 func agentUpkeepOff(stateDir string, beside bool) string {
 	home, _ := os.UserHomeDir()
 	switch {
+	case runtime.GOOS == "windows":
+		return "Windows is not covered yet"
 	case os.Getenv("MEWLA_NO_AUTOUPDATE") != "" && !inMacApp():
 		return "MEWLA_NO_AUTOUPDATE is set"
 	case beside:
@@ -73,12 +76,19 @@ func agentAtWork(agent string, workers []*classifier.Worker, idle func(id string
 	return false
 }
 
-// noteLaunchedModel tells the keeper which model a Codex Session is started
-// with. It never holds up the launch.
-func noteLaunchedModel(keeper interface{ Wanted(model string) }, command string) {
+type codexKeeper interface {
+	Launching()
+	Wanted(model string)
+}
+
+// launchingCodex is called before a Session starts command: a Codex one waits
+// for the end of an install that replaces Codex (there is none to start
+// meanwhile), and the keeper hears its model.
+func launchingCodex(keeper codexKeeper, command string) {
 	if work.InferWorkerProvider(command) != work.WorkerProviderCodex {
 		return
 	}
+	keeper.Launching()
 	if model := work.LaunchModelFlag(command); model != "" {
 		go keeper.Wanted(model)
 	}

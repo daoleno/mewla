@@ -35,6 +35,23 @@ type computer struct {
 	serviceStuck bool
 
 	staged, installs, serviceUpdates []string
+
+	// kept is a folder with the one file that holds the installed version.
+	kept string
+}
+
+func (c *computer) file() string { return filepath.Join(c.kept, "codex") }
+
+func (c *computer) Keeps() (string, []string) { return c.kept, []string{c.file()} }
+func (c *computer) Tidy()                     {}
+
+// put is what an updater does: it replaces the file.
+func (c *computer) put(version string) {
+	c.installed = version
+	_ = os.Remove(c.file())
+	if err := os.WriteFile(c.file(), []byte(version), 0o600); err != nil {
+		c.t.Fatal(err)
+	}
 }
 
 func (c *computer) Latest(context.Context) (string, error) {
@@ -52,9 +69,9 @@ func (c *computer) Install(_ context.Context, version string) error {
 	switch {
 	case c.stuck:
 	case version == c.breaks:
-		c.installed = ""
+		c.put("")
 	default:
-		c.installed = version
+		c.put(version)
 	}
 	return c.installErr
 }
@@ -74,12 +91,21 @@ func (s fakeService) Update(context.Context, string, []string) error {
 }
 
 func (c *computer) keeper(state string) *Keeper {
+	if c.kept == "" {
+		c.kept = c.t.TempDir()
+		c.put(c.installed)
+	}
 	k := New(Options{StateDir: state, AtWork: func(string) bool { return c.atWork }})
 	k.resolve = func(string) (agentcopy.Copy, error) { return agentcopy.Copy{Program: "/x/codex"}, nil }
 	k.version = func(context.Context, string, []string) (string, error) {
-		if c.installed == "" {
+		if c.installed != "" { // a test may set it by hand
+			c.put(c.installed)
+		}
+		raw, _ := os.ReadFile(c.file())
+		if len(raw) == 0 {
 			return "", errors.New("it does not start")
 		}
+		c.installed = string(raw)
 		return c.installed, nil
 	}
 	k.source = func(agentcopy.Copy, string) (source, *left) { return c, nil }
@@ -87,6 +113,8 @@ func (c *computer) keeper(state string) *Keeper {
 	k.service = func() backgroundService { return fakeService{c} }
 	k.check = func(context.Context, string, string, string) (string, error) { return c.latest, c.broken[c.latest] }
 	k.path = func() string { return "/usr/bin" }
+	k.execAtWork = func(agentcopy.Copy) bool { return false }
+	k.trials = filepath.Join(state, "trials")
 	return k
 }
 
@@ -123,13 +151,17 @@ func TestAVersionThatDoesNotWorkIsSkippedAndTheNextTried(t *testing.T) {
 	if len(events) != 1 || events[0].Kind != "agent_update" || !strings.Contains(events[0].Detail, "screen") {
 		t.Fatalf("Watch heard %+v, want the one skipped version", events)
 	}
-	// Remembered across a restart, and nothing is said to the person.
+	// Remembered across a restart, and on the page.
 	k := c.keeper(state)
 	k.Pass(context.Background())
 	same(t, "tried", c.staged, []string{"0.178.0"})
-	if got := k.Codex(); got.Reason != "" || got.Latest != "" || got.Version != "0.177.4" {
+	if got := k.Codex(); got.Reason != ReasonSkipped || got.Latest != "0.178.0" || got.Version != "0.177.4" {
 		t.Fatalf("the page shows %+v", got)
 	}
+	// Try again gives it another try.
+	k.Retry()
+	k.Pass(context.Background())
+	same(t, "tried", c.staged, []string{"0.178.0", "0.178.0"})
 	c.latest = "0.179.0"
 	k.Pass(context.Background())
 	if c.installed != "0.179.0" || c.service != "0.179.0" {
@@ -142,6 +174,9 @@ func TestACheckThatDidNotFinishCondemnsNothing(t *testing.T) {
 	k := c.keeper(t.TempDir())
 	k.Pass(context.Background())
 	same(t, "installed", c.installs, nil)
+	if got := k.Codex(); got.Reason != ReasonFailed || got.Cause == "" {
+		t.Fatalf("the page shows %+v", got)
+	}
 	c.broken = nil
 	k.Pass(context.Background())
 	same(t, "installed", c.installs, []string{"0.180.0"})
@@ -189,8 +224,8 @@ func TestABrokenInstallGoesBack(t *testing.T) {
 	c := &computer{t: t, installed: "0.177.4", latest: "0.180.0", breaks: "0.180.0"}
 	k := c.keeper(t.TempDir())
 	k.Pass(context.Background())
-	same(t, "installed", c.installs, []string{"0.180.0", "0.177.4"})
-	want := Status{ID: "codex", Version: "0.177.4", Latest: "0.180.0", Reason: ReasonFailed, Command: c.Command()}
+	same(t, "installed", c.installs, []string{"0.180.0"}) // back without the updater
+	want := Status{Cause: "it does not start", ID: "codex", Version: "0.177.4", Latest: "0.180.0", Reason: ReasonFailed, Command: c.Command()}
 	if got := k.Codex(); got != want {
 		t.Fatalf("the page shows %+v, want %+v", got, want)
 	}

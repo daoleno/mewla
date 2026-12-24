@@ -1,7 +1,6 @@
 package agentupkeep
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -57,9 +56,20 @@ func tool(ctx context.Context, timeout time.Duration, env []string, name string,
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir, cmd.Env, cmd.WaitDelay = "/", env, 5*time.Second
 	ownGroup(cmd)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
+	// To files, not pipes: an install goes on when this daemon ends under it
+	// (outliving), and a pipe nobody reads would end it at its next word.
+	var stdout, stderr output
+	defer stdout.close()
+	defer stderr.close()
+	err := errors.Join(stdout.open(), stderr.open())
+	if err != nil {
+		return "", err
+	}
+	cmd.Stdout, cmd.Stderr = stdout.file, stderr.file
+	if lock, ok := ctx.Value(installLockKey{}).(*os.File); ok {
+		cmd.ExtraFiles = []*os.File{lock}
+	}
+	err = cmd.Run()
 	if err != nil {
 		if ctx.Err() != nil {
 			err = ctx.Err()
@@ -68,9 +78,51 @@ func tool(ctx context.Context, timeout time.Duration, env []string, name string,
 		if words == "" {
 			words = strings.TrimSpace(stdout.String())
 		}
-		return stdout.String(), fmt.Errorf("%s %s: %w: %s", filepath.Base(name), strings.Join(args, " "), err, lastWords(words))
+		return stdout.String(), &toolError{command: filepath.Base(name) + " " + strings.Join(args, " "), err: err, words: lastWords(words)}
 	}
 	return stdout.String(), nil
+}
+
+type installLockKey struct{}
+
+// outliving is the context an install runs under: the end of this daemon does
+// not end it, and it holds lock until it ends, so that the next daemon knows.
+func outliving(ctx context.Context, lock *os.File) context.Context {
+	ctx = context.WithoutCancel(ctx)
+	if lock != nil {
+		ctx = context.WithValue(ctx, installLockKey{}, lock)
+	}
+	return ctx
+}
+
+// output is what a command prints, in a file without a name.
+type output struct{ file *os.File }
+
+func (o *output) open() (err error) {
+	if o.file, err = os.CreateTemp("", "mewla-agent-out-"); err == nil {
+		removeOpen(o.file)
+	}
+	return err
+}
+
+func (o *output) String() string {
+	const limit = 1 << 20
+	if o.file == nil {
+		return ""
+	}
+	info, err := o.file.Stat()
+	if err != nil {
+		return ""
+	}
+	raw, _ := io.ReadAll(io.NewSectionReader(o.file, max(0, info.Size()-limit), limit))
+	return string(raw)
+}
+
+func (o *output) close() {
+	if o.file != nil {
+		_ = o.file.Close()
+		_ = os.Remove(o.file.Name())
+	}
 }
 
 func lastWords(text string) string {

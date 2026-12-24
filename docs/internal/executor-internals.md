@@ -342,8 +342,18 @@ its version, its model list, Mewla's launch line, `watcher.InputReady` on its
 screen, and one turn with a command through `codexctl` against a stand-in
 model. No account and no tokens. One that fails is remembered as skipped in
 `<state>/agent-updates.json` and reported as `agent_update`, which Brain's Watch
-reads. Success of an install is read from the version, not the exit code: npm
-under mise ends with an error after an install that took.
+reads. Running out of time is never a failure (`errCheckLate`): a screen is
+unreadable only when it shows the whole turn and still does not read as ready.
+
+An install is noted in the state file before it begins. What it replaces is set
+aside on the same disk (`.mewla-kept`, `keep.go`) and dropped once the new
+version has started; if it does not start, it is put back without network. The
+updater outlives the daemon and holds `agent-install.lock`, so a restart does
+not cut it off. A daemon that finds the note waits for that lock and mends what
+is left at once. `Keeper.Launching` holds a Codex launch until the install is
+over (at most a minute), and Mewla's own update waits for it too. Success is
+read from the version, not the exit code: npm under mise ends with an error
+after an install that took.
 
 Codex's background service updates itself hourly while its detached updater
 lives. The first Session to run `codex` starts both, so they carry that
@@ -352,7 +362,8 @@ Session's end stops, and `watcher.KeepSharedServicesApart` moves them to a unit
 of their own on Linux.
 
 The real thing, in throwaway homes (about 30 s each, and the `ghosttyvt`
-flags of `scripts/test-ghosttyvt.sh`):
+flags of `scripts/test-ghosttyvt.sh`); the second also kills a daemon and its
+updater in the middle of the install:
 
 ```sh
 MEWLA_TEST_CODEX=/path/to/codex go test -tags ghosttyvt ./agentupkeep -run TestRealCodexPassesTheCheck

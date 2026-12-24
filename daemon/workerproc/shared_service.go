@@ -68,13 +68,18 @@ func isSharedService(p Process) bool {
 // SharedServices returns the computer's shared agent services in records and
 // everything they run.
 func SharedServices(records map[int]Process) map[int]Process {
+	return withDescendants(records, SharedServiceRoots(records))
+}
+
+// SharedServiceRoots returns those services alone.
+func SharedServiceRoots(records map[int]Process) map[int]Process {
 	found := map[int]Process{}
 	for pid, p := range records {
 		if isSharedService(p) {
 			found[pid] = p
 		}
 	}
-	return withDescendants(records, found)
+	return found
 }
 
 func withDescendants(records, found map[int]Process) map[int]Process {

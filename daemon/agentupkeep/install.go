@@ -10,7 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BurntSushi/toml"
+
 	"github.com/daoleno/mewla/daemon/agentcopy"
+	"github.com/daoleno/mewla/daemon/providerpaths"
 )
 
 const (
@@ -22,6 +25,7 @@ const (
 
 	askTimeout     = 60 * time.Second
 	installTimeout = 15 * time.Minute
+	installPoll    = 250 * time.Millisecond
 )
 
 // source is one way Codex is installed: what its newest version is, how to
@@ -33,6 +37,11 @@ type source interface {
 	Stage(ctx context.Context, dir string) (string, error)
 	// Install makes version the installed one.
 	Install(ctx context.Context, version string) error
+	// Keeps is what Install replaces, and a folder on the same disk to set
+	// it aside in.
+	Keeps() (dir string, paths []string)
+	// Tidy removes what an Install that was cut off left in its way.
+	Tidy()
 	// Command is what a person would type for it.
 	Command() string
 }
@@ -48,35 +57,63 @@ type left struct {
 
 // codexSource is how to update a copy of Codex, or why it is left alone.
 func codexSource(c agentcopy.Copy, path string) (source, *left) {
+	src, leave := codexInstall(c, path)
+	if leave == nil && startupCheckOff(codexHomeDir()) {
+		return nil, &left{Code: ReasonTurnedOff, Command: src.Command()}
+	}
+	return src, leave
+}
+
+func codexHomeDir() string {
+	home, _ := os.UserHomeDir()
+	return providerpaths.CodexHome(home)
+}
+
+// startupCheckOff reads check_for_update_on_startup = false in the person's
+// own Codex config: their word, or their organisation's, for no updates.
+// (Mewla passes the same on its launch lines, to keep Codex's prompt away.)
+func startupCheckOff(codexHome string) bool {
+	var config struct {
+		Check *bool `toml:"check_for_update_on_startup"`
+	}
+	_, err := toml.DecodeFile(filepath.Join(codexHome, "config.toml"), &config)
+	return err == nil && config.Check != nil && !*config.Check
+}
+
+func codexInstall(c agentcopy.Copy, path string) (source, *left) {
 	switch c.Manager {
 	case agentcopy.Installer:
 		if pinnedRelease(c.Root) {
 			return nil, &left{Code: ReasonPinned, Command: (*codexInstaller)(nil).Command()}
 		}
 		if !writable(c.Root) || !writable(filepath.Dir(c.Launcher)) {
-			return nil, &left{Code: ReasonNotWritable, Command: (*codexInstaller)(nil).Command()}
+			return nil, &left{Code: ReasonNotWritable}
 		}
-		return &codexInstaller{home: filepath.Dir(filepath.Dir(c.Root)), bin: filepath.Dir(c.Launcher), path: path}, nil
+		return &codexInstaller{launcher: c.Launcher, home: filepath.Dir(filepath.Dir(c.Root)), bin: filepath.Dir(c.Launcher), path: path}, nil
 	case agentcopy.NPM, agentcopy.Bun, agentcopy.PNPM:
 		if c.Package != codexPackage {
 			return nil, &left{Code: ReasonOtherTool}
 		}
-		packages := filepath.Dir(filepath.Dir(filepath.Dir(c.Real))) // the @openai folder
-		if c.Manager == agentcopy.PNPM {
-			packages = c.Root
-		}
-		src := &nodePackage{manager: c.Manager, root: c.Root, name: c.Package, path: path}
-		if !writable(packages) {
-			return nil, &left{Code: ReasonNotWritable, Command: src.Command()}
+		src := &nodePackage{manager: c.Manager, root: c.Root, name: c.Package, path: path, launcher: c.Launcher}
+		if packages := src.packages(); !writable(packages) {
+			// The same command fails for this user as it does for Mewla.
+			if c.Manager == agentcopy.NPM && ownedByRoot(packages) {
+				return nil, &left{Code: ReasonNotWritable, Command: "sudo " + src.Command()}
+			}
+			return nil, &left{Code: ReasonNotWritable}
 		}
 		return src, nil
 	case agentcopy.Homebrew:
+		if c.Formula {
+			// From a tap or of old; Homebrew itself has only the cask now.
+			return nil, &left{Code: ReasonOtherTool, Command: "brew upgrade " + c.Package}
+		}
 		if !strings.HasPrefix(c.Package, "codex") {
 			return nil, &left{Code: ReasonOtherTool}
 		}
-		src := &brewCask{root: c.Root, cask: c.Package, path: path}
+		src := &brewCask{root: c.Root, cask: c.Package, path: path, launcher: c.Launcher}
 		if !writable(filepath.Join(c.Root, "Caskroom", c.Package)) {
-			return nil, &left{Code: ReasonNotWritable, Command: src.Command()}
+			return nil, &left{Code: ReasonNotWritable} // another user's Homebrew; it refuses sudo
 		}
 		return src, nil
 	case agentcopy.App:
@@ -107,9 +144,20 @@ func pinnedRelease(root string) bool {
 
 // codexInstaller is Codex's own per-user install.
 type codexInstaller struct {
-	home, bin, path string
-	script          []byte
+	home, bin, path, launcher string
+	script                    []byte
 }
+
+func (s *codexInstaller) Keeps() (string, []string) {
+	root := filepath.Join(s.home, "packages", "standalone")
+	paths := []string{s.launcher, filepath.Join(root, "current"), filepath.Join(root, "auto-update-version"), filepath.Join(root, "selection-history")}
+	if release, err := filepath.EvalSymlinks(filepath.Join(root, "current")); err == nil {
+		paths = append(paths, release)
+	}
+	return root, paths
+}
+
+func (*codexInstaller) Tidy() {}
 
 func (*codexInstaller) Command() string { return "codex update" }
 
@@ -190,8 +238,52 @@ next:
 
 // nodePackage is a global package of npm, bun or pnpm.
 type nodePackage struct {
-	manager          agentcopy.Manager
-	root, name, path string
+	manager                    agentcopy.Manager
+	root, name, path, launcher string
+}
+
+// packages is the folder the package's own folder is replaced in.
+func (s *nodePackage) packages() string {
+	switch s.manager {
+	case agentcopy.PNPM:
+		return s.root
+	case agentcopy.Bun:
+		return filepath.Join(s.root, "install", "global", "node_modules", filepath.Dir(s.name))
+	default:
+		return filepath.Join(s.root, "lib", "node_modules", filepath.Dir(s.name))
+	}
+}
+
+func (s *nodePackage) Keeps() (string, []string) {
+	paths := []string{s.launcher}
+	switch s.manager {
+	case agentcopy.PNPM:
+		return s.root, append(paths, filepath.Join(s.root, "global"))
+	case agentcopy.Bun:
+		global := filepath.Join(s.root, "install", "global")
+		for _, name := range []string{"package.json", "bun.lock", "bun.lockb"} {
+			paths = append(paths, filepath.Join(global, name))
+		}
+		// Its program is a package of its own beside it (codex-linux-x64).
+		beside, _ := filepath.Glob(filepath.Join(s.packages(), filepath.Base(s.name)+"*"))
+		return s.root, append(paths, beside...)
+	default:
+		return s.packages(), append(paths, filepath.Join(s.packages(), filepath.Base(s.name)))
+	}
+}
+
+// Tidy: npm moves the old package to .codex-XXXXXXXX, always the same name,
+// and refuses to start over one that a cut-off install left.
+func (s *nodePackage) Tidy() {
+	if s.manager != agentcopy.NPM {
+		return
+	}
+	for _, folder := range []string{s.packages(), filepath.Dir(s.launcher)} {
+		left, _ := filepath.Glob(filepath.Join(folder, "."+filepath.Base(s.name)+"-????????"))
+		for _, path := range left {
+			_ = os.RemoveAll(path)
+		}
+	}
 }
 
 func (s *nodePackage) env() []string {
@@ -292,7 +384,14 @@ func (s *nodePackage) Install(ctx context.Context, version string) error {
 }
 
 // brewCask is Homebrew's cask.
-type brewCask struct{ root, cask, path string }
+type brewCask struct{ root, cask, path, launcher string }
+
+// Outside Caskroom: Homebrew takes every folder in there for a cask.
+func (s *brewCask) Keeps() (string, []string) {
+	return filepath.Join(s.root, "var"), []string{s.launcher, filepath.Join(s.root, "Caskroom", s.cask)}
+}
+
+func (*brewCask) Tidy() {}
 
 func (s *brewCask) Command() string { return "brew upgrade --cask " + s.cask }
 

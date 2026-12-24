@@ -34,14 +34,19 @@ It looks once a day, and when a Session asks for a model the installed Codex
 does not list. A new version is first tried in a folder of its own, the way
 Mewla uses it. Only one that works is installed, the way yours was: with
 Codex's installer, npm, pnpm, bun or Homebrew. It never uses `sudo`, never adds
-a second copy, and waits while a Codex Session has a turn running. Sessions
-already open keep the version they started with.
+a second copy, and waits while a Codex Session or a `codex exec` works; a Codex
+at work in a terminal of your own is not seen. Sessions already open keep the
+version they started with, and one you start during an install waits for it.
+The version that worked is kept until the new one has started, and comes back
+if it does not.
 
 A computer's page shows the version of each agent on it. One that could not be
 updated says why there, with what to do.
 
 Mewla leaves alone a Codex that belongs to another app or tool, one you put on
-a release by name, and one whose own updates you turned off.
+a release by name or back on an older one, and one whose own updates you turned
+off (`check_for_update_on_startup = false` in Codex's config). Windows shows
+versions only for now.
 `MEWLA_NO_AUTOUPDATE=1` turns this off along with
 [Mewla's own updates](install-daemon.md#automatic-updates).
 

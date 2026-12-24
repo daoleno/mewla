@@ -35,9 +35,19 @@ import (
 // about the version (errCheckLate).
 const checkTimeout = 2 * time.Minute
 
+const (
+	// readyWait is how long the screen is waited for before the turn, and
+	// settleWait how long one that shows the whole turn has to read as ready.
+	readyWait  = 45 * time.Second
+	settleWait = 10 * time.Second
+)
+
 // errCheckLate: the check did not finish in time, or could not run here. The
 // version is not condemned; it is tried again another day.
 var errCheckLate = errors.New("the check did not finish")
+
+// inputReady is how Mewla reads an agent's screen; tests replace it.
+var inputReady = watcher.InputReady
 
 // A codexCheck starts one copy of Codex as Mewla starts a Worker's and has it
 // do one turn, in a home of its own: it never sees the person's config,
@@ -54,8 +64,11 @@ type codexCheck struct {
 }
 
 // checkWord is what the turn's command prints; the stand-in model passes the
-// turn only when it comes back.
-const checkWord = "mewla-check-ok"
+// turn only when it comes back. endWord is the message that ends the turn.
+const (
+	checkWord = "mewla-check-ok"
+	endWord   = "mewla-check-end"
+)
 
 // Run returns the version that passed.
 func (c codexCheck) Run(ctx context.Context) (string, error) {
@@ -125,13 +138,49 @@ func (c codexCheck) run(ctx context.Context) (string, error) {
 		return version, fmt.Errorf("%w: %v", errCheckLate, err)
 	}
 	defer screen.Close()
-	if err := screen.waitReady(ctx, command); err != nil {
-		return version, err
+	started := time.Now()
+	ends := func(err error) error {
+		// Its launch waits this long for its server, and it ends without. A
+		// server that has no such option is a verdict, one that is slow is not.
+		if time.Since(started) >= codex.ServerWaitTimeout && c.serves(ctx, env) == nil {
+			return fmt.Errorf("%w: its server did not come up in time: %w", errCheckLate, err)
+		}
+		return fmt.Errorf("%w\n%s", err, tailOf(codex.ControlLogPath(launch.Control)))
+	}
+	// Time alone is no verdict: a busy computer draws late. A screen that
+	// Mewla cannot read is one that shows the whole turn and still does not
+	// read as ready.
+	ready, err := screen.waitFor(ctx, readyWait, func(text string) bool { return inputReady(command, text) })
+	if err != nil {
+		return version, ends(err)
 	}
 	if err := codexTurn(ctx, launch.Control, model); err != nil {
 		return version, fmt.Errorf("%w\n%s", err, tailOf(codex.ControlLogPath(launch.Control)))
 	}
-	return version, nil
+	if ready {
+		return version, nil
+	}
+	if shown, err := screen.waitFor(ctx, checkTimeout, func(text string) bool { return strings.Contains(text, endWord) }); err != nil {
+		return version, err
+	} else if !shown {
+		return version, fmt.Errorf("%w: its screen does not show the turn", errCheckLate)
+	}
+	ready, err = screen.waitFor(ctx, settleWait, func(text string) bool { return inputReady(command, text) })
+	if err == nil && !ready {
+		err = fmt.Errorf("Mewla does not read its screen as ready:\n%s", screen.text())
+	}
+	return version, err
+}
+
+// serves asks for the option of Codex's server that Mewla's launch needs.
+func (c codexCheck) serves(ctx context.Context, env []string) error {
+	cmd := exec.CommandContext(ctx, c.Program, "app-server", "--listen", "stdio://", "--help")
+	cmd.Env, cmd.WaitDelay = env, 2*time.Second
+	err := cmd.Run()
+	if noVerdict(err) {
+		return nil
+	}
+	return err
 }
 
 func tailOf(path string) string {
@@ -148,6 +197,9 @@ func codexListsModels(ctx context.Context, program string, env []string) error {
 	cmd.Env, cmd.WaitDelay = env, 2*time.Second
 	out, err := cmd.Output()
 	if err != nil {
+		if noVerdict(err) {
+			err = fmt.Errorf("%w: %w", errCheckLate, err)
+		}
 		return fmt.Errorf("it does not list its models: %w", err)
 	}
 	var list struct {
@@ -164,9 +216,17 @@ func codexListsModels(ctx context.Context, program string, env []string) error {
 // codexTurn sends one message the way Mewla does and waits for the turn to
 // end with its command having run.
 func codexTurn(ctx context.Context, socket string, model *standInModel) error {
-	client, err := codexctl.Open(ctx, socket, codexctl.DialOptions{ResolveRetryWindow: 6 * time.Second})
-	if err != nil {
-		return fmt.Errorf("its control connection does not answer: %w", err)
+	var client *codexctl.Client
+	for client == nil {
+		var err error
+		client, err = codexctl.Open(ctx, socket, codexctl.DialOptions{})
+		// Not there yet: until the whole check is late.
+		if errors.Is(err, codexctl.ErrConnect) && pause(ctx, 250*time.Millisecond) == nil {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("its control connection does not answer: %w", err)
+		}
 	}
 	defer client.Close()
 	var thread string
@@ -261,21 +321,22 @@ func (s *screenProgram) text() string {
 	return text
 }
 
-// waitReady waits until Mewla reads the screen as ready for a message.
-func (s *screenProgram) waitReady(ctx context.Context, command string) error {
-	limit, cancel := context.WithTimeout(ctx, 45*time.Second)
+// waitFor reports whether the screen comes to look like what is wanted within
+// limit. It is an error when the program ends.
+func (s *screenProgram) waitFor(ctx context.Context, limit time.Duration, wanted func(text string) bool) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	for {
-		if watcher.InputReady(command, s.text()) {
-			return nil
+		if wanted(s.text()) {
+			return true, nil
 		}
 		select {
 		case <-s.done:
-			return fmt.Errorf("it ends at start:\n%s", s.text())
+			return false, fmt.Errorf("it ends at start:\n%s", s.text())
 		default:
 		}
-		if err := pause(limit, 150*time.Millisecond); err != nil {
-			return fmt.Errorf("Mewla does not read its screen as ready:\n%s", s.text())
+		if pause(ctx, 150*time.Millisecond) != nil {
+			return false, nil
 		}
 	}
 }
@@ -361,7 +422,7 @@ func (m *standInModel) serve(w http.ResponseWriter, r *http.Request) {
 	m.requests++
 	id := m.requests
 	item := map[string]any{"type": "message", "id": fmt.Sprintf("msg_%d", id), "role": "assistant", "status": "completed",
-		"content": []any{map[string]any{"type": "output_text", "text": "Done.", "annotations": []any{}}}}
+		"content": []any{map[string]any{"type": "output_text", "text": endWord, "annotations": []any{}}}}
 	switch {
 	case strings.Contains(last, `"function_call_output"`):
 		m.ran, m.answered = strings.Contains(last, checkWord), true

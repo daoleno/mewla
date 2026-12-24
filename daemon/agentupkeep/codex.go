@@ -16,9 +16,15 @@ func codexVersion(ctx context.Context, program string, env []string) (string, er
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, program, "--version")
-	cmd.Env, cmd.WaitDelay = env, 2*time.Second
+	cmd.Dir, cmd.Env, cmd.WaitDelay = "/", env, 2*time.Second
 	out, err := cmd.Output()
 	if err != nil {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		if noVerdict(err) {
+			err = fmt.Errorf("%w: %w", errCheckLate, err)
+		}
 		return "", fmt.Errorf("it does not say its version: %w", err)
 	}
 	m := codexVersionRe.FindStringSubmatch(strings.TrimSpace(string(out)))

@@ -23,6 +23,12 @@ func (k *Keeper) Agents(ctx context.Context) []Status {
 	for i, id := range ids {
 		copy, err := k.resolve(hostdeps.AgentCommand(id))
 		if err != nil {
+			// Gone from its place by an install that was cut off, or is under
+			// way: it is still the person's, and the page says so.
+			if id == "codex" && k.owesCodex() {
+				status := k.Codex()
+				found[i] = &status
+			}
 			continue
 		}
 		wait.Go(func() {
@@ -63,4 +69,11 @@ func sayVersion(ctx context.Context, program string, env []string) string {
 		return ""
 	}
 	return anyVersionRe.FindString(string(out))
+}
+
+// owesCodex: an install of Codex has begun and is not known to have ended.
+func (k *Keeper) owesCodex() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.codex.Installing != nil
 }
