@@ -203,7 +203,10 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
 
     def test_a_blocked_release_is_reported_and_a_released_one_closes_it(self):
         report = between(RELEASE, "  report:\n")
-        self.assertIn("needs: [validate, release-ready, publish, released]", report)
+        self.assertIn("needs: [validate, android-ahead, release-ready, publish, released]", report)
+        # A Mac failure does not hide that Android is out.
+        self.assertIn("ANDROID: ${{ needs.android-ahead.outputs.sent }}", report)
+        self.assertIn('"${ANDROID:+android}"', report)
         self.assertIn("issues: write", report)
         self.assertNotIn("secrets.", report)
         self.assertIn("./scripts/release-blocked.sh released", report)
@@ -279,7 +282,7 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
             self.assertIn(needle, ios)
         # Only the publish job can write the repository, and only this one can dispatch.
         self.assertEqual(RELEASE.count("contents: write"), 1)
-        self.assertEqual(RELEASE.count("actions: write"), 5)  # the iPhone, the site, the Play, the OTA and the rerun dispatch
+        self.assertEqual(RELEASE.count("actions: write"), 6)  # Android ahead, the iPhone, the site, the Play, the OTA and the rerun dispatch
         self.assertNotIn("ios-release.yml", PREPARATION)
 
     def test_the_site_follows_publication(self):
@@ -295,8 +298,9 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
 
     def test_the_play_testing_track_follows_every_stable_release(self):
         play = between(RELEASE, "  play-testing:\n", "  # A release that did not reach Latest")
-        self.assertIn("needs: [validate, publish]", play)
-        self.assertIn("if: ${{ !contains(needs.validate.outputs.tag, '-beta.') }}", play)
+        # android-ahead sends it with the walked APK; this job only what had to wait for the whole release.
+        self.assertIn("needs: [validate, publish, android-ahead]", play)
+        self.assertIn("if: ${{ !contains(needs.validate.outputs.tag, '-beta.') && needs.android-ahead.outputs.sent != 'true' }}", play)
         self.assertIn("actions: write", play)
         for needle in ("gh workflow run android-play.yml", '-f "ref=$TAG"', '-f "destination=alpha"', '-f "release_status=completed"'):
             self.assertIn(needle, play)
