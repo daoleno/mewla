@@ -22,6 +22,7 @@ import { showAlert } from "../shell/alert";
 import { bottomBarInset } from "../shell/below";
 import { writeClipboard } from "./clipboard";
 import { keptScroll } from "./keptScroll";
+import { holdsText } from "../shell/held";
 
 /**
  * The building blocks of the pages: a page with the system header, groups of rows
@@ -180,6 +181,7 @@ export function SectionLabel(props: { title: string; icon?: IconName; count?: nu
 
 /** The search field under a collection's title (SPEC §15): 44 pt on the surface, radius 14, a clear button once it holds text. */
 export function SearchField(props: { value: string; placeholder: string; onChange: (value: string) => void; accessibilityLabel?: string; testID?: string; autoFocus?: boolean }) {
+  holdsText(() => props.value);
   return (
     <View class="min-h-[44px] flex-row items-center gap-2 rounded-(--radius-control) bg-card px-3">
       <Icon name="search" size={16} tone="soft" />
@@ -647,6 +649,7 @@ export function Field(props: {
   /** Read only for now (while what it holds is being sent). */
   disabled?: boolean;
 }) {
+  holdsText(() => props.value);
   return (
     <View class="gap-1.5 px-4 py-3">
       <If when={props.label}>{(label) => <Caption text={label()} />}</If>

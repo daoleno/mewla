@@ -12,7 +12,8 @@ import java.io.File
  * else the bundled code. A package on its first run is on trial: when its code fails to load, NSH deletes it and the
  * next launch goes back to the code before it. That next launch is now, once, so the person never sits in front of an
  * empty screen until they kill the app. The app is told (`host.params.packageFailed`), and does not fetch that build
- * again (client/core/update/packageUpdate.ts). The iPhone's twin is client/ios/Sources/OtaLaunch.swift.
+ * again (client/core/update/packageUpdate.ts). [restart] starts a package downloaded meanwhile without a cold start: the
+ * app asks for it (`update.restart`) when the person does, or when it costs them nothing. The iPhone's twin is client/ios/Sources/OtaLaunch.swift.
  */
 class OtaLaunch(
   context: Context,
@@ -25,9 +26,29 @@ class OtaLaunch(
   private var reloaded = false
 
   fun load() {
+    trialStartedAt = 0L
+    reloaded = false
     if (!view.loadAssetBundle(DIR)) return
     // The launcher renamed the downloaded package to trying.nshpkg before it ran it.
     if (File(updates, TRYING).exists()) trialStartedAt = SystemClock.elapsedRealtime()
+  }
+
+  /**
+   * Why the downloaded package cannot start now, or null. Not while the running one is on its own trial: the launcher
+   * picks the next package before NSH stops the app, and a trial it finds unfinished then counts as a crash.
+   */
+  fun cannotRestart(): String? = when {
+    File(updates, TRYING).exists() -> "the running package is on trial"
+    !File(updates, NEXT).exists() -> "no package waits"
+    else -> null
+  }
+
+  /** Starts the app's code again in this process, as the downloaded package; the old screen stays until the new one draws. */
+  fun restart() {
+    if (cannotRestart() != null) return
+    Log.i(TAG, "OTA: starting the downloaded package")
+    view.setParams(params)
+    load()
   }
 
   /** Every error the app reports (NshView's error listener): a trial that NSH just ended as failed starts again. */
@@ -47,6 +68,7 @@ class OtaLaunch(
     const val TAG = "mewla"
     const val DIR = "nsh"
     const val TRYING = "trying.nshpkg"
+    const val NEXT = "next.nshpkg"
     // NSH's trial: healthy 10 s past the first frame.
     const val TRIAL_MS = 10_000L
 

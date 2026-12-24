@@ -74,6 +74,22 @@ describe("where a phone finds an update", () => {
     await app.waitFor("id:computer-settings-update");
   }, 30_000);
 
+  test("the app's code that waits, over the air: the same dot, its version and Restart; never up to date", async () => {
+    const app = await open(APP, setup({ appUpdate: { kind: "packageReady", update: { version: "0.4.5" } } }));
+    await app.waitFor("id:home-cat-update", { timeout: 10_000 });
+    await app.press("id:home-cat");
+    await app.waitFor("id:settings-about >> id:app-update");
+    expect(app.shows("text:Update ready")).toBe(true);
+    expect(app.shows("text:v0.4.5")).toBe(true);
+    expect(app.shows("text:Restart")).toBe(true);
+    expect(app.shows("text:Up to date")).toBe(false);
+    await app.press("id:app-update-action");
+    await app.waitUntil(() => app.host.posts().some((post) => post.name === "app.appUpdatePressed"));
+    await app.host.send("app.appUpdate", { kind: "packageRestarting", version: "0.4.5" });
+    await app.waitFor("text:Restarting");
+    expect(app.shows("id:app-update-action")).toBe(false);
+  }, 40_000);
+
   test("the computer's update: its page has the update row; the cat has no dot and Settings' row none", async () => {
     const app = await open(APP, setup({ computer: { version: "0.4.3", supported: true, latest: "0.4.4" } }));
     await app.waitFor("id:home-cat", { timeout: 10_000 });

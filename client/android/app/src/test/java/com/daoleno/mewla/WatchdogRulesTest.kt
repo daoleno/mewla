@@ -32,6 +32,16 @@ class WatchdogRulesTest {
     assertNull(stall.silentFor(3_610_001))
   }
 
+  @Test fun codeStartedAgainIsArmedByItsOwnFirstBeat() {
+    val stall = WatchdogRules.Stall()
+    stall.resumed(0)
+    stall.beat(1_000)
+    stall.restarted()
+    assertNull(stall.silentFor(60_000))
+    stall.beat(60_000)
+    assertEquals(10_001L, stall.silentFor(70_001))
+  }
+
   @Test fun atMostTwoRestartsInFiveMinutes() {
     val now = 10 * WatchdogRules.WINDOW_MS
     assertTrue(WatchdogRules.mayRestart(emptyList(), now))

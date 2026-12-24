@@ -75,6 +75,15 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         "build": info["CFBundleVersion"] as? String ?? "",
       ] as [String: Any]
     }
+    // The app's code again, as the package it downloaded (OtaLaunch.restart, client/ui/update/packageUpdate.ts). After
+    // the answer: the code that asked ends with the restart.
+    app.handle("update.restart") { [weak self] _ -> Any? in
+      if let why = self?.launch == nil ? "this app takes no packages" : self?.launch?.cannotRestart {
+        throw NSError(domain: "Mewla", code: 3, userInfo: [NSLocalizedDescriptionKey: why])
+      }
+      DispatchQueue.main.async { self?.launch?.restart() }
+      return nil
+    }
     _ = FilesHost(app)
 
     let window = UIWindow(windowScene: scene)

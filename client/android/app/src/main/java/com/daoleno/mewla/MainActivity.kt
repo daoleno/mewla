@@ -57,6 +57,19 @@ class MainActivity : ComponentActivity() {
         null
       }
     }
+    // The app's code again, as the package it downloaded (OtaLaunch.restart, client/ui/update/packageUpdate.ts). Answered
+    // first: the code that asked ends with the restart.
+    nsh.handle("update.restart") { _, reply ->
+      mainHandler.post {
+        val why = launch.cannotRestart()
+        if (why != null) return@post reply.reject(why)
+        reply.resolve(null)
+        mainHandler.post {
+          watchdog.restarted()
+          launch.restart()
+        }
+      }
+    }
     push = PushHost(this, nsh)
     LiveHost(this, nsh)
     com.daoleno.mewla.files.FilesHost(this, nsh)

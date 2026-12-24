@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # OTA updates on a phone, end to end (docs/ci-release.md#ota-updates): a Release build with throwaway keys and a feed on
 # this computer's loopback takes a newer package, goes back from one that throws at load and does not fetch it again,
-# never asks for another native key's feed, gives a trial cut short one more try, and refuses a package signed by
-# another root. Run it after a change to the update path or a new NSH.
+# never asks for another native key's feed, gives a trial cut short one more try, takes over in place when the app comes
+# back from the background (and goes back in place from one that throws), and refuses a package signed by another root. Run it after a change to the update path or a new NSH.
 #
 #   ota-proof.sh make DIR                 the keys, the app's nsh-updater.json (DIR/nsh-updater.json) and the packages (PLATFORM=android|ios)
 #   ota-proof.sh build DIR                the app with that nsh-updater.json; prints its path (PLATFORM; ios: SIM)
@@ -14,6 +14,7 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 nsh="${NSH:-${NSH_HOME:-$HOME/.nsh}/bin/nsh}"
 port="${PROOF_PORT:-8797}"
+away_s="${AWAY_S:-4}"
 platform="${PLATFORM:?PLATFORM=android or ios}"
 verb="${1:?make, build or walk}"
 dir="$(mkdir -p "${2:?a directory}" && cd "$2" && pwd)"
@@ -38,6 +39,15 @@ path, name = sys.argv[1:]
 text = open(path, encoding="utf-8").read()
 text, n = re.subn(r'(WELCOME_TITLE = )"[^"]*"', rf'\1"Updated over the air: {name}"', text)
 assert n == 1, "no WELCOME_TITLE"
+open(path, "w", encoding="utf-8").write(text)
+PY
+  # A look elsewhere of a minute is `AWAY_S` here.
+  python3 - "$src/client/core/update/packageUpdate.ts" "$away_s" <<'PY'
+import re, sys
+path, away = sys.argv[1:]
+text = open(path, encoding="utf-8").read()
+text, n = re.subn(r"(AWAY_BEFORE_RESTART_MS = )[^;]+;", rf"\g<1>{int(away) * 1000};", text)
+assert n == 1, "no AWAY_BEFORE_RESTART_MS"
 open(path, "w", encoding="utf-8").write(text)
 PY
   printf '\nvoid fetch("http://127.0.0.1:%s/ran/%s").catch(() => {});\n%s\n' "$port" "$name" "$code" >> "$src/client/ui/App.tsx"
@@ -94,7 +104,10 @@ make_all() {
   package broken $((shipped + 2)) "$feed" 'throw new Error("ota-proof: this package does not load");' > "$dir/broken.log" 2>&1 & pids+=($!)
   package elsewhere $((shipped + 3)) "$other" "" > "$dir/elsewhere.log" 2>&1 & pids+=($!)
   package three $((shipped + 4)) "$feed" "" > "$dir/three.log" 2>&1 & pids+=($!)
-  package forged $((shipped + 5)) "$feed" "" other otherroot > "$dir/forged.log" 2>&1 & pids+=($!)
+  package four $((shipped + 5)) "$feed" "" > "$dir/four.log" 2>&1 & pids+=($!)
+  package five $((shipped + 6)) "$feed" "" > "$dir/five.log" 2>&1 & pids+=($!)
+  package torn $((shipped + 7)) "$feed" 'throw new Error("ota-proof: this package does not load");' > "$dir/torn.log" 2>&1 & pids+=($!)
+  package forged $((shipped + 8)) "$feed" "" other otherroot > "$dir/forged.log" 2>&1 & pids+=($!)
   local pid failed=0
   for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
   ((failed == 0)) || { tail -n 5 "$dir"/*.log >&2; die "a package was not made"; }
@@ -124,6 +137,10 @@ if [[ "$platform" == ios ]]; then
   phone_install() { xcrun simctl uninstall "$SIM" "$app" 2>/dev/null || true; xcrun simctl install "$SIM" "$1"; }
   phone_start() { xcrun simctl launch --terminate-running-process "$SIM" "$app" > /dev/null; }
   phone_stop() { xcrun simctl terminate "$SIM" "$app" 2>/dev/null || true; }
+  # Another app in front, then this one again, as a person looks elsewhere and comes back.
+  phone_leave() { xcrun simctl launch "$SIM" com.apple.Preferences > /dev/null; }
+  phone_back() { xcrun simctl launch "$SIM" "$app" > /dev/null; }
+  phone_pid() { xcrun simctl spawn "$SIM" launchctl list | awk -v app="UIKitApplication:$app[" 'index($3, app) == 1 { print $1 }'; }
   phone_shot() { sleep 2; xcrun simctl io "$SIM" screenshot "$out/$1.png" > /dev/null 2>&1; }
   packages() { ls "$(xcrun simctl get_app_container "$SIM" "$app" data)/Library/Application Support/nsh/com.daoleno.mewla/updates" 2>/dev/null || true; }
   phone_log() { xcrun simctl spawn "$SIM" log show --last 5m --style compact --predicate 'process == "Mewla" AND (eventMessage CONTAINS "Mewla:" OR eventMessage CONTAINS "updates:" OR eventMessage CONTAINS "[ota]")' > "$out/phone.log" 2>/dev/null || true; }
@@ -132,6 +149,9 @@ else
   phone_install() { adb root > /dev/null; adb wait-for-device; adb reverse "tcp:$port" "tcp:$port" > /dev/null; adb uninstall "$app" > /dev/null 2>&1 || true; adb install "$1" > /dev/null; adb logcat -c; }
   phone_start() { phone_stop; adb shell am start -W -n "$app/com.daoleno.mewla.MainActivity" > /dev/null; }
   phone_stop() { adb shell am force-stop "$app"; }
+  phone_leave() { adb shell input keyevent HOME; }
+  phone_back() { adb shell am start -W -n "$app/com.daoleno.mewla.MainActivity" > /dev/null; }
+  phone_pid() { adb shell pidof "$app" | tr -d '\r'; }
   phone_shot() { adb exec-out screencap -p > "$out/$1.png"; }
   packages() { adb shell ls "/data/data/$app/files/nsh/com.daoleno.mewla/updates" 2>/dev/null | tr -d '\r' || true; }
   phone_log() { adb logcat -d | grep -iE "mewla|updates:|\[ota\]|nsh" > "$out/phone.log" || true; }
@@ -218,14 +238,44 @@ walk() {
   within 40 "installed after its trial" gone trying.nshpkg
   phone_shot 4-three
 
+  offer four "$feed"
+  start_and_look "a newer package is offered while package three runs"
+  within 40 "and waits" has next.nshpkg
+  local pid; pid="$(phone_pid)"
+  [[ -n "$pid" ]] || die "no process of the app"
+  # Offered while the person is away: what waits runs on their return, and finds this one itself.
+  phone_leave
+  offer five "$feed"
+  sleep "$((away_s + 1))"
+  phone_back
+  within 20 "back from another app, package four runs" more_than /ran/four 0
+  within 40 "finds package five while on its own trial" has next.nshpkg
+  [[ "$(asked /ran/five)" == 0 ]] || die "package five ran over the trial"
+  within 40 "and is installed after it" gone trying.nshpkg
+  phone_shot 5-four
+  phone_leave; sleep "$((away_s + 1))"; phone_back
+  within 20 "back again, package five runs" more_than /ran/five 0
+  within 40 "installed after its trial" gone trying.nshpkg
+  [[ "$(phone_pid)" == "$pid" ]] || die "the app was started anew ($pid, now $(phone_pid))"
+  say "ok: both in the same process, $pid"
+
+  offer torn "$feed"
+  start_and_look "a package that does not load is offered"
+  within 40 "and waits" has next.nshpkg
+  pid="$(phone_pid)"; before=$(asked /ran/five)
+  phone_leave; sleep "$((away_s + 1))"; phone_back
+  within 20 "back from another app, it does not load and package five is back" more_than /ran/five "$before"
+  [[ "$(phone_pid)" == "$pid" ]] || die "the app was started anew"
+  phone_shot 6-back-on-five
+
   offer forged "$feed"
   start_and_look "a package signed by another root is offered"
   within 40 "it is fetched" more_than "/$feed/forged.nshpkg" 0
   sleep 2
   gone next.nshpkg || die "it was accepted"
   start_and_look "the next start"
-  last_ran three || die "it runs something else"
-  say "ok: it is refused, and package three runs"
+  last_ran five || die "it runs something else"
+  say "ok: it is refused, and package five runs"
 
   phone_stop
   phone_log

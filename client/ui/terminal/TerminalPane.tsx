@@ -22,6 +22,7 @@ import { SlowLine, StateView, states, useWait } from "../kit/wait";
 import { current, resumeConnection } from "../session";
 import { writeClipboard } from "../kit/clipboard";
 import { registerTerminal, terminalUp, type TerminalHandle } from "../shell/desktop/keys";
+import { holdsApp } from "../shell/held";
 
 /**
  * The native view on the phones and the Mac (client/macos/src/terminal); the web's is libghostty-vt (WebAssembly) on a
@@ -113,6 +114,8 @@ export function TerminalPane(props: { transport: Transport; targetId: string; ac
   attach?: TerminalAttach;
   /** Closes a Session whose program ended (the ended notice's Close); absent where it is not the person's to close. */
   onClose?: () => void }) {
+  // A program someone may be typing into: the app never starts itself again over it.
+  holdsApp(() => true);
   let surface: NativeComponentRef | undefined;
   const ctrl = signal(false);
   const keyboard = signal(false);

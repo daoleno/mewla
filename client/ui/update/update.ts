@@ -1,14 +1,14 @@
-import { type Accessor, computed, effect, host, openUrl, platform, signal, lifecycle, Storage } from "nsh";
+import { type Accessor, computed, effect, host, openUrl, platform, signal, lifecycle, Storage, untracked } from "nsh";
 import { Application, Window } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
-import { appUpdatePending, type AppUpdateState, type PlayStatus, type UpdateHostInfo } from "../../core/update/appUpdate";
+import { appUpdatePending, updateStateWith, type AppUpdateState, type PlayStatus, type UpdateHostInfo } from "../../core/update/appUpdate";
 import { DesktopUpdateController, desktopUpdateButton, type DesktopUpdater } from "../../core/update/desktopUpdate";
 import { getDaemonUpdate, installDaemonUpdate } from "../../core/settings/computer";
 import { isMacApp } from "../mac/app";
 import { isThisMac } from "../mac/local";
 import { servers } from "../session";
 import { checkMoved } from "./moved";
-import { startPackageUpdates } from "./packageUpdate";
+import { checkPackages, newestCode, packageState, restartIntoPackage, startPackageUpdates } from "./packageUpdate";
 import { AppUpdateController, type AppInstaller, type AppUpdateDeps, type DownloadProgress, type DownloadRequest, type PlayUpdater } from "../../core/update/controller";
 
 /**
@@ -106,6 +106,7 @@ function hostDeps(): AppUpdateDeps {
     play: hosted && platform.os === "android" ? playUpdater : null,
     fetchBytes,
     openUrl: async (url) => (await openUrl(url)).opened,
+    code: newestCode,
     now: () => Date.now(),
     warn: (message, error) => console.warn(message, error instanceof Error ? error.message : error),
   };
@@ -202,8 +203,10 @@ const WOKE_AFTER_MS = 3 * 60_000;
 /** An update owner; the app has one (`appUpdate`), tests make their own with a key and fetch of theirs. */
 export function createAppUpdate(overrides: Partial<AppUpdateDeps> = {}, desktop: DesktopUpdater | null = platform.os === "macos" ? nshUpdater : null): AppUpdate {
   const controller: AppUpdateOwner = desktop ? new DesktopUpdateController(desktop) : new AppUpdateController({ ...hostDeps(), ...overrides });
-  const state = signal<AppUpdateState>(controller.state);
-  controller.subscribe((next) => state.set(next));
+  const own = signal<AppUpdateState>(controller.state);
+  controller.subscribe((next) => own.set(next));
+  // A phone's code updates on its own too, over the air (packageUpdate.ts): one row says both.
+  const state = desktop ? own : computed(() => updateStateWith(own(), packageState()));
   const pending = computed(() => appUpdatePending(state()));
   let started = false;
   return {
@@ -234,6 +237,10 @@ export function createAppUpdate(overrides: Partial<AppUpdateDeps> = {}, desktop:
       }
     },
     press() {
+      const shown = untracked(state);
+      if (shown.kind === "packageReady") return restartIntoPackage();
+      // A look: the code's package first, so an app update that is no newer than it is not offered.
+      if (!desktop && (shown.kind === "current" || shown.kind === "checkFailed")) void checkPackages();
       void controller.press();
     },
   };
@@ -254,9 +261,10 @@ export const appUpdateWaiting = computed(() => appUpdateOwner().pending());
 /** The header's Update button shows (Mewla for Mac): the update waits downloaded, and a press restarts into it. */
 export const appUpdateButton = computed(() => isMacApp() && desktopUpdateButton(appUpdateOwner().state()));
 
-/** Once, at start (App.tsx): checks at launch and when the app comes back (the phone: at most every six hours; the Mac: DesktopUpdateController). */
+/** Once, at start (App.tsx): checks at launch and when the app comes back (the phone: at most once an hour; the Mac: DesktopUpdateController). */
 export function startAppUpdate(): void {
-  appUpdate.start();
+  // First, so the app's own check knows the code that waits.
   startPackageUpdates();
+  appUpdate.start();
   void checkMoved();
 }

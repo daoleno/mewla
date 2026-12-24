@@ -31,6 +31,7 @@ import { sheetsOpen } from "../shell/AppSheet";
 import { goHome, homeShown, openPage, trayOpen } from "../shell/nav";
 import { writeIntoDraft } from "../chat/Composer";
 import { newSessionOpen } from "../screens/NewSession";
+import { cameForSomething } from "../shell/held";
 
 /**
  * What's New (core/whatsnew/whatsNew.ts has the rules): the record the current computer keeps of what is
@@ -179,6 +180,7 @@ export const brainComposing = signal(false);
 const openedFor = signal(false);
 export function openedForSomething(): void {
   openedFor.set(true);
+  cameForSomething();
 }
 let wasHome = untracked(homeShown);
 let wasFront = untracked(inFront);

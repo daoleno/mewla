@@ -1,4 +1,5 @@
 import { ED25519_SIGNATURE_BYTES, ed25519Verify } from "../ed25519";
+import type { PackageState } from "./packageUpdate";
 import { parseVersion, versionOfCode } from "./version";
 
 /**
@@ -295,7 +296,34 @@ export type AppUpdateState =
   | { kind: "playAvailable"; update: PlayUpdate }
   | { kind: "playDownloading"; update: PlayUpdate; progress: number }
   | { kind: "playDownloaded"; update: PlayUpdate }
-  | { kind: "playFailed"; update: PlayUpdate; message: string };
+  | { kind: "playFailed"; update: PlayUpdate; message: string }
+  /** The app's code alone, over the air (packageUpdate.ts): coming in, then waiting for a restart of the app. */
+  | { kind: "packageDownloading"; version: string; progress: number }
+  | { kind: "packageReady"; update: { version: string } }
+  | { kind: "packageRestarting"; version: string };
+
+/**
+ * What the update row says, the app's own update (`app`) and its code's package together: a package that waits for a
+ * restart is never "Up to date". A whole-app update already under way stays in front; one only on offer gives way to
+ * the package, which needs no install (the controller offers none that is not newer than it).
+ */
+export function updateStateWith(app: AppUpdateState, code: PackageState): AppUpdateState {
+  if (app.kind === "downloading" || app.kind === "needsPermission" || app.kind === "ready" || app.kind === "installing" || app.kind === "playDownloading" || app.kind === "playDownloaded") return app;
+  switch (code.kind) {
+    case "waiting":
+      return { kind: "packageReady", update: { version: code.version } };
+    case "restarting":
+      return { kind: "packageRestarting", version: code.version };
+    case "downloading":
+      return { kind: "packageDownloading", version: code.version, progress: code.progress };
+    case "checking":
+      return app.kind === "current" || app.kind === "checkFailed" ? { kind: "checking" } : app;
+    case "failed":
+      return app.kind === "current" ? { kind: "checkFailed" } : app;
+    default:
+      return app;
+  }
+}
 
 /**
  * A newer build Google Play offers (In-App Updates): Play names only its versionCode, the release is what the code
@@ -366,13 +394,13 @@ export function appUpdatePending(state: AppUpdateState): boolean {
 }
 
 // Automatic checks (launch, return to foreground) run at most this often.
-export const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+export const AUTO_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 // A tap checks right away, but not again within this window.
 export const MANUAL_CHECK_COOLDOWN_MS = 3 * 1000;
 
 /**
  * Whether a check may start now. Only a settled, update-free state checks;
- * automatic checks keep the six-hour rhythm, a tap only waits out the cooldown.
+ * automatic checks keep the hourly rhythm, a tap only waits out the cooldown.
  */
 export function shouldCheckForUpdate(
   state: AppUpdateState,
@@ -384,6 +412,11 @@ export function shouldCheckForUpdate(
   if (state.kind === "idle") return true;
   if (state.kind !== "current" && state.kind !== "checkFailed") return false;
   return now - lastCheckAt >= (manual ? MANUAL_CHECK_COOLDOWN_MS : interval);
+}
+
+/** An update the person has not started. A newer release takes its place (controller.ts), so nobody installs the one before the last. */
+export function updateOnOffer(state: AppUpdateState): boolean {
+  return state.kind === "available" || state.kind === "testflightAvailable";
 }
 
 /** What the About section's update row shows: a short state, and the one action when there is one. */
@@ -445,5 +478,11 @@ export function appUpdateRow(state: AppUpdateState): AppUpdateRowModel | null {
       return { title: "Downloading", value: `${Math.floor(state.progress * 100)}%`, progress: state.progress, actionable: false };
     case "playDownloaded":
       return { title: "Ready to update", subtitle: `v${state.update.version}`, action: "Restart to update", actionable: true };
+    case "packageDownloading":
+      return { title: "Downloading", value: `${Math.floor(state.progress * 100)}%`, progress: state.progress, actionable: false };
+    case "packageReady":
+      return { title: "Update ready", value: `v${state.update.version}`, action: "Restart", actionable: true };
+    case "packageRestarting":
+      return { title: "Restarting", value: `v${state.version}`, busy: true, actionable: false };
   }
 }
