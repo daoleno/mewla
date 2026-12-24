@@ -85,6 +85,19 @@ export async function workDetail(transport: CalendarTransport, workId: string): 
   };
 }
 
+/**
+ * The person saw what Brain told them of these Works: in the reply `messageId` on screen in Chat, else on their page or
+ * under New (then all of the thing they are in).
+ */
+export function toldSeen(transport: CalendarTransport, workIds: readonly string[], messageId?: string): void {
+  if (!workIds.length) return;
+  try {
+    transport.send({ type: "brain_told_seen", work_ids: [...workIds], ...(messageId ? { message_id: messageId } : {}) });
+  } catch {
+    // Said again the next time it shows.
+  }
+}
+
 /** Marks a Work's result read, so a closed Work leaves the list. */
 export function markWorkRead(transport: CalendarTransport, workId: string): void {
   try {

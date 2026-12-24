@@ -31,6 +31,7 @@ import { createSideDismiss, type SideDismiss } from "../home/SideDismiss";
 import { MacPane, RowEnd, RowHair, RowText, RowTile } from "./rowParts";
 import { denseSidebar } from "../shell/layout";
 import { progressMarkLabel } from "../../core/work/judgedProgress";
+import { createNews, shownNews } from "./news";
 import { tray } from "./state";
 
 /** Where the tray's rows open their pages: pushed over home (the phone's overlay) or in place of the page above Brain (the left pane). */
@@ -292,7 +293,9 @@ export function TrayBody(props: TrayBodyProps) {
     const action = await showMenu({ title: "Tray", anchor: menuAnchor.node(), testID: "tray-menu-popover", items: [{ id: "services", label: "Services" }] });
     if (action === "services") servicesOpen.set(true);
   };
-  const m = () => tray();
+  // New stays as it is while the person looks (ui/tray/news.ts); beside Brain's thread its replies may be on screen.
+  const news = createNews(() => Boolean(props.pane) && homeShown());
+  const m = news.model;
   // The filter as the screen shows it: a picked count or project whose button has gone no longer filters
   // (core/tray/model `liveFilter`), and it is let go, so it does not come back on by itself when its count returns.
   const shown = () => liveFilter(m(), filter());
@@ -358,8 +361,9 @@ export function TrayBody(props: TrayBodyProps) {
   };
   const listed = () => m().needs.length + m().fresh.length + m().progress.length + m().stuck.length + m().waiting.length + m().today.length + m().done.length > 0;
   const folded = () => f().waiting.length > WAITING_LISTED;
+  const moreNews = () => f().fresh.length - shownNews(f().fresh, news.all()).length;
   // The Mac's pane has the last group only while something is folded into it.
-  const foot = () => !mac || f().stuck.length > 0 || folded();
+  const foot = () => !mac || f().stuck.length > 0 || folded() || f().done.length > 0;
   const firstRead = delayed(() => !workersHydrated() && !m().notice && !listed());
   const selected = (key: string) => props.selected?.() === key;
   // The last row of its group has no hair under it. Rows are kept by their key:
@@ -395,7 +399,13 @@ export function TrayBody(props: TrayBodyProps) {
             onShowAsk={(id) => { props.onLeave?.(); props.onShowAsk(id); }} onShowCard={(key) => { props.onLeave?.(); props.onShowCard(key); }} />
           <If when={f().fresh.length}><View testID="tray-new">
               <Label title="New" count={f().fresh.length} />
-              <Group>{rows(() => f().fresh)}</Group>
+              <Group>
+                {rows(() => shownNews(f().fresh, news.all()), { more: moreNews() > 0 })}
+                <If when={moreNews() > 0}><Button style={PRESS} activeStyle={PRESSED} testID="tray-new-more" onPress={() => { animateLayout(); news.all.set(true); }}
+                  class={`${mac ? `${MAC_ROW} min-h-[32px] pl-[33px]` : "min-h-[50px] pl-[58px] pr-4"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
+                  <Text class={`${mac ? "text-mac-row" : "text-body"} text-muted-foreground`}>{`${moreNews()} more`}</Text>
+                </Button></If>
+              </Group>
             </View></If>
           <If when={f().progress.length}><View testID="tray-progress">
               <Label title="In progress" count={f().progress.length} />
@@ -412,7 +422,7 @@ export function TrayBody(props: TrayBodyProps) {
           <If when={foot()}><View class={mac ? "mt-1" : "mt-6"}><Group>
               <If when={f().stuck.length}><Fold name="stuck" label="Stuck" icon="alert-circle" warn count={() => f().stuck.length} open={stuckOpen}>{rows(() => f().stuck, { more: true })}</Fold></If>
               <If when={folded()}><Fold name="waiting" label="Waiting" icon="waiting" count={() => f().waiting.length} open={waitingOpen}>{rows(() => f().waiting, { more: true, plain: true })}</Fold></If>
-              <If when={!mac && f().done.length}><Fold name="done" label="Done" icon="check-circle" count={() => f().done.length} open={doneOpen}>{rows(() => f().done, { more: true })}</Fold></If>
+              <If when={f().done.length}><Fold name="done" label="Done" icon="check-circle" count={() => f().done.length} open={doneOpen}>{rows(() => f().done, { more: true })}</Fold></If>
               <If when={!mac}><Button style={PRESS} activeStyle={PRESSED} testID="tray-all-sessions" selected={selected("all")} onPress={props.open.allSessions}
                 class="min-h-[52px] flex-row items-center gap-3.5 px-4 hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                 <If when={selected("all")}><SelectedWell /></If>
