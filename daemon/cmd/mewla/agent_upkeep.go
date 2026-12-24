@@ -75,7 +75,7 @@ func agentAtWork(agent string, workers []*classifier.Worker, idle func(id string
 
 // noteLaunchedModel tells the keeper which model a Codex Session is started
 // with. It never holds up the launch.
-func noteLaunchedModel(keeper *agentupkeep.Keeper, command string) {
+func noteLaunchedModel(keeper interface{ Wanted(model string) }, command string) {
 	if work.InferWorkerProvider(command) != work.WorkerProviderCodex {
 		return
 	}

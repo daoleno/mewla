@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/statedir"
@@ -55,5 +56,27 @@ func TestAnAgentIsAtWorkOnlyWhileOneOfItsTurnsRunsHere(t *testing.T) {
 		if got := agentAtWork("codex", []*classifier.Worker{nil, &c.worker}, func(string) bool { return c.idle }); got != c.want {
 			t.Errorf("%s: at work = %v", c.name, got)
 		}
+	}
+}
+
+type wantedModels chan string
+
+func (w wantedModels) Wanted(model string) { w <- model }
+
+func TestTheModelACodexSessionStartsWithIsNoted(t *testing.T) {
+	heard := make(wantedModels, 4)
+	noteLaunchedModel(heard, "claude --model opus")
+	noteLaunchedModel(heard, "codex --dangerously-bypass-approvals-and-sandbox")
+	noteLaunchedModel(heard, "codex -c check_for_update_on_startup=false --model gpt-6.3")
+	select {
+	case model := <-heard:
+		if model != "gpt-6.3" {
+			t.Fatalf("heard %q", model)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the model was not noted")
+	}
+	if len(heard) != 0 {
+		t.Fatalf("also heard %q", <-heard)
 	}
 }
