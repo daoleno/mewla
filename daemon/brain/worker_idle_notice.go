@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -86,8 +87,9 @@ func providerTurnEnded(end watcher.ProviderActivityObservation) bool {
 
 // raiseIdleWorker tells Brain once per provider turn end about a Worker that
 // keeps its Work after its turn ended. Nothing is raised while another review
-// of the Work is open (the next pass raises it once that one is answered), or
-// when the Attempt is no longer exactly this Turn.
+// of the Work is open (the sweep raises an idle notice once that one is
+// answered; an asked one waits for the next judgment), or when the Attempt is
+// no longer exactly this Turn.
 func (s *Store) raiseIdleWorker(notice idleWorkerNotice) (bool, error) {
 	if s == nil || s.fsm == nil {
 		return false, fmt.Errorf("brain store is not configured")
@@ -166,28 +168,49 @@ func (s *Service) noteIdleBehindBackgroundWork(item Work, turn watcher.TurnSnaps
 	}
 }
 
-// workerSaid is the last message of the turn the live Worker of an open Work is
-// in or just ended, read where its Session runs. It is nil for a Work with no
-// such Worker, and zero when the Worker has said nothing since it was last
-// written to or its computer does not send it.
-func (s *Service) workerSaid(item Work) *watcher.AgentMessage {
+// workerWords is one read of what a live Worker's Session last said.
+type workerWords struct {
+	// message is the last message of the turn it is in or just ended: zero
+	// when it has said nothing since it was last written to, or its computer
+	// does not send it.
+	message watcher.AgentMessage
+	// sent names the newest message sent to it, as its transcript does.
+	sent string
+	// final says the turn had ended when message was read, so it is what a
+	// turn ended with and not a line said on the way.
+	final bool
+}
+
+// workerSaid reads the words of the live Worker of an open Work, where its
+// Session runs. asked is false for a Work with no such Worker; read is false
+// when the read failed (its computer is not reachable, its transcript cannot be
+// read, the Session is not listed yet), which says nothing about what it said.
+func (s *Service) workerSaid(item Work) (words workerWords, asked, read bool) {
 	sessionID := strings.TrimSpace(item.AttemptSessionID)
 	if item.Status == WorkDone || !item.AttemptDelegated || sessionID == "" || s.watcher == nil {
-		return nil
+		return workerWords{}, false, false
 	}
-	observation, _ := s.watcher.ProbeProviderTranscript(sessionID)
-	return &observation.LastMessage
+	observation, ok := s.watcher.ProbeProviderTranscript(sessionID)
+	if !ok {
+		return workerWords{}, true, false
+	}
+	return workerWords{
+		message: observation.LastMessage,
+		sent:    observation.AdmissionID + "\x00" + observation.AdmissionAt.UTC().Format(time.RFC3339Nano),
+		final:   providerTurnEnded(observation),
+	}, true, true
 }
 
 // noteJudgedAsk raises what the progress judge read in said, the last message
 // of the Worker's turn, as left for Brain to answer. Only a live signal Turn
-// whose provider has ended counts, and only while said is still its last
-// message: a judgment takes long enough for the Worker to be written to or to
-// say more. A Worker that asked through its own report (a blocked Turn) already
-// reached Brain.
-func (s *Service) noteJudgedAsk(item Work, asks string, said *watcher.AgentMessage) {
+// whose provider has ended counts, and only while nothing was sent to the
+// Worker since: a judgment takes long enough for that. A Worker that merely
+// said more after its turn ended (a background task woke it) still asked. A
+// Worker that asked through its own report (a blocked Turn) already reached
+// Brain.
+func (s *Service) noteJudgedAsk(item Work, asks string, said workerWords) {
 	asks = judgedAsk(asks)
-	if asks == "" || said == nil || said.ID == "" {
+	if asks == "" || said.message.ID == "" {
 		return
 	}
 	turn, found, err := s.store.Turn(item.AttemptSessionID)
@@ -195,10 +218,20 @@ func (s *Service) noteJudgedAsk(item Work, asks string, said *watcher.AgentMessa
 		return
 	}
 	end, found, err := s.watcher.ProbeProviderEvidence(item.AttemptSessionID)
-	if err != nil || !found || !providerTurnEnded(end) {
+	if err != nil {
+		s.noteUnread(item.ID)
 		return
 	}
-	if now := s.workerSaid(item); now == nil || now.ID != said.ID {
+	if !found || !providerTurnEnded(end) {
+		return
+	}
+	now, asked, read := s.workerSaid(item)
+	if asked && !read {
+		s.noteUnread(item.ID)
+		return
+	}
+	// A line said on the way is an ask only if the turn ended with it.
+	if !asked || now.sent != said.sent || !said.final && now.message.ID != said.message.ID {
 		return
 	}
 	summary := "The Worker's turn ended at " + end.SettledAt.UTC().Format("15:04 UTC") +
@@ -206,12 +239,71 @@ func (s *Service) noteJudgedAsk(item Work, asks string, said *watcher.AgentMessa
 		" It did not raise it in a report and keeps the Work. Answer it with worker send, or let it continue."
 	raised, err := s.store.raiseIdleWorker(idleWorkerNotice{
 		WorkID: item.ID, SessionID: item.AttemptSessionID, TurnID: turn.TurnID,
-		What: idleNoticeAsked, End: end, Said: said.ID, Asks: asks, Kind: "session.needs_input", Summary: summary, At: s.nowUTC(),
+		What: idleNoticeAsked, End: end, Said: said.message.ID, Asks: asks, Kind: "session.needs_input", Summary: summary, At: s.nowUTC(),
 	})
 	if err != nil {
 		logger.Warn("judged Worker ask not raised", applog.Work(item.ID), applog.Err(err))
 	} else if raised {
 		logger.Info("Worker's ended turn asks Brain", applog.Work(item.ID), applog.Session(item.AttemptSessionID))
+	}
+}
+
+// noteUnread keeps a Work whose Worker's words could not be read: without
+// them no ask is raised, and its turn end is otherwise judged once.
+func (s *Service) noteUnread(workID string) {
+	p := &s.progress
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.unread == nil {
+		p.unread = judgeFailures{}
+	}
+	p.unread = p.unread.note(workID, s.nowUTC())
+}
+
+// unreadRetryMax is the longest wait between two reads of a Worker that could
+// not be read.
+const unreadRetryMax = 10 * time.Minute
+
+// unreadRetryWait is the wait after failures failed reads in a row: a minute,
+// doubling.
+func unreadRetryWait(failures int) time.Duration {
+	wait := time.Minute
+	for i := 1; i < failures && wait < unreadRetryMax; i++ {
+		wait *= 2
+	}
+	return min(wait, unreadRetryMax)
+}
+
+// retryUnread reads again, with no model call, the Workers that could not be
+// read; one that answers is judged anew, on its words.
+func (s *Service) retryUnread(items []Work) {
+	p := &s.progress
+	now := s.nowUTC()
+	p.mu.Lock()
+	var due []string
+	for workID, failure := range p.unread {
+		if now.Sub(failure.at) >= unreadRetryWait(failure.count) {
+			due = append(due, workID)
+		}
+	}
+	p.mu.Unlock()
+	for _, workID := range due {
+		index := slices.IndexFunc(items, func(item Work) bool { return item.ID == workID })
+		var words workerWords
+		asked, read := false, false
+		if index >= 0 {
+			words, asked, read = s.workerSaid(items[index])
+		}
+		if asked && !read {
+			s.noteUnread(workID)
+			continue
+		}
+		p.mu.Lock()
+		delete(p.unread, workID)
+		p.mu.Unlock()
+		if words.message.ID != "" {
+			s.requestProgress(workID, "", true)
+		}
 	}
 }
 

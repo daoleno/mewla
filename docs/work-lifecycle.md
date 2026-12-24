@@ -243,8 +243,12 @@ an ask once per message of the Worker, an idle notice once per provider turn end
   a Worker on another computer is read the same way. An ask needs that message:
   with none since the Worker was last written to, or from a computer whose Mewla
   does not send it yet, none is read from reports, events or what was shown
-  before. It is also dropped when the Worker has been written to or has said more
-  since the judgment began. The judge is told what Brain was asked before and
+  before. It is also dropped when the Worker has been written to since the
+  judgment began; a Worker that merely said more after its turn ended (a
+  background task woke it) still asked. When the read itself fails, the judgment
+  goes on without the message and the Worker is read again, after a minute and
+  then less often (at most every 10 minutes), with no model call until it
+  answers. The judge is told what Brain was asked before and
   what Brain noted when handling it, and the runtime's own notices are never
   given to it as the Worker's result.
 - **Its own check-in ran out while background work keeps it.** Once the provider's

@@ -87,6 +87,9 @@ type progressJudge struct {
 	lastRun map[string]time.Time
 	turns   map[string]string
 	failed  judgeFailures
+	// unread are the Works whose Worker's words could not be read
+	// (worker_idle_notice.go).
+	unread judgeFailures
 	// acceptanceAsk is the model the acceptance read asks (acceptance.go);
 	// acceptanceFailed is when each claim's read last failed.
 	acceptanceAsk    ProgressAskFunc
@@ -256,6 +259,7 @@ func (s *Service) requestChanged() {
 	if err != nil {
 		return
 	}
+	s.retryUnread(items)
 	p := &s.progress
 	now := s.nowUTC()
 	for _, item := range items {
@@ -433,8 +437,22 @@ func (s *Service) judgeProgress(ctx context.Context, workID string) {
 	if !ok || item.Status == WorkCancelled || ask == nil {
 		return
 	}
-	said := s.workerSaid(item)
-	brief, scopeAdded, language, person := s.progressBrief(item, said)
+	said, asked, read := s.workerSaid(item)
+	// A live Worker's last message is the one just read; when the read failed
+	// the recorded conversation still shows how far the Work is, and no ask is
+	// raised until a read works.
+	var lastSaid *watcher.AgentMessage
+	if asked && read {
+		lastSaid = &said.message
+	}
+	if asked && !read {
+		s.noteUnread(workID)
+	} else {
+		p.mu.Lock()
+		delete(p.unread, workID)
+		p.mu.Unlock()
+	}
+	brief, scopeAdded, language, person := s.progressBrief(item, lastSaid)
 	// The deliverables the Work's page lists, read as the page reads them: an
 	// outcome's proof names them by number.
 	thread, _, deliverables := s.workThread(item.ID)
@@ -538,7 +556,7 @@ var (
 // Brain workspace, Brain's later messages to the Worker, the Worker's own
 // reports, the Work's events and a bounded tail of the Worker's transcript.
 // scopeAdded says Brain wrote to the Worker since the last judgment. said is
-// workerSaid: a live Worker's last message is that, not the recorded
+// a live Worker's last message as just read, shown instead of the recorded
 // conversation's.
 func (s *Service) progressBrief(item Work, said *watcher.AgentMessage) (string, bool, string, []personMessage) {
 	objective := strings.TrimSpace(lifecycleSuffix.ReplaceAllString(item.Objective, ""))
