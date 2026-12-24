@@ -57,7 +57,11 @@ exit 127
 
 func newNPMHome(t *testing.T, installed, latest string) *npmHome {
 	t.Helper()
-	h := &npmHome{t: t, root: filepath.Join(t.TempDir(), "node"), state: t.TempDir()}
+	home, err := filepath.EvalSymlinks(t.TempDir()) // macOS reaches its temporary folder through one
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &npmHome{t: t, root: filepath.Join(home, "node"), state: t.TempDir()}
 	h.packages = filepath.Join(h.root, "lib", "node_modules", "@openai")
 	for _, dir := range []string{filepath.Join(h.root, "bin"), h.packages} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -160,14 +164,16 @@ func TestAnInstallCutOffWithTheComputerIsMendedAtTheNextStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cut := 0
 	for pid := range records {
 		if args := workerproc.Args(pid); len(args) > 2 && args[1] == h.bin("npm") {
 			if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil {
 				t.Fatal(err)
 			}
+			cut++
 		}
 	}
-	if h.says() != "" {
+	if cut != 1 || h.says() != "" {
 		t.Fatal("the test did not cut the install off")
 	}
 
