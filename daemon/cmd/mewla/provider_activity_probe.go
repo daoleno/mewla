@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"os"
@@ -119,6 +121,7 @@ func (p *workProviderActivityProbe) ObserveProviderActivity(
 	observation.CompactedAt = parseProviderActivityTime(conversation.CompactedAt)
 	observation.CompactFailedAt = parseProviderActivityTime(conversation.CompactFailedAt)
 	observation.CompactFailure = conversation.CompactFailure
+	observation.LastMessage = lastAgentMessage(conversation)
 	if conversation.Activity != nil {
 		observation.ID = strings.TrimSpace(conversation.Activity.ID)
 		observation.Status = string(conversation.Activity.Status)
@@ -175,6 +178,24 @@ func (p *workProviderActivityProbe) ObserveProviderActivity(
 		break
 	}
 	return observation
+}
+
+// lastAgentMessageRunes bounds the message an observation carries, which may
+// cross to another computer: its start says what it is about, its end what it
+// leaves open.
+const lastAgentMessageRunes = 6000
+
+func lastAgentMessage(conversation work.CodexConversation) watcher.AgentMessage {
+	text, at := work.LastAgentMessage(conversation)
+	if text == "" {
+		return watcher.AgentMessage{}
+	}
+	sum := sha256.Sum256([]byte(at + "\x00" + text))
+	if runes := []rune(text); len(runes) > lastAgentMessageRunes {
+		head := lastAgentMessageRunes / 3
+		text = string(runes[:head]) + " … " + string(runes[len(runes)-(lastAgentMessageRunes-head):])
+	}
+	return watcher.AgentMessage{ID: hex.EncodeToString(sum[:8]), Text: text}
 }
 
 // noteLoss logs why a Worker's provider conversation could not be read, once

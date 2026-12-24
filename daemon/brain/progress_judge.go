@@ -433,7 +433,8 @@ func (s *Service) judgeProgress(ctx context.Context, workID string) {
 	if !ok || item.Status == WorkCancelled || ask == nil {
 		return
 	}
-	brief, scopeAdded, language, person := s.progressBrief(item)
+	said := s.workerSaid(item)
+	brief, scopeAdded, language, person := s.progressBrief(item, said)
 	// The deliverables the Work's page lists, read as the page reads them: an
 	// outcome's proof names them by number.
 	thread, _, deliverables := s.workThread(item.ID)
@@ -463,7 +464,7 @@ func (s *Service) judgeProgress(ctx context.Context, workID string) {
 			err = s.store.applyWorkShown(workID, shown, s.nowUTC())
 		}
 		if err == nil && item.Status != WorkDone {
-			s.noteJudgedAsk(item, verdict.WaitingOnBrain)
+			s.noteJudgedAsk(item, verdict.WaitingOnBrain, said)
 		}
 	}
 	if err != nil {
@@ -524,7 +525,7 @@ Also say how the Work reads in the person's list of everything they asked for. W
 - step: the one round that ended since the last judgment, for the person's Process list; empty kind and text when no Worker reported back and nothing was answered since (a judgment of the same news, or a Worker still working, is not a step). text: what the Worker came back with, one plain sentence, at most 24 characters in Chinese or Japanese (12 words in English), no ids, hashes or PR or run numbers (those show beside it). kind: delivered (it came back and nothing was sent back), sent_back (Brain or a reviewer sent it back), asked (it came back asking Brain or the person), accepted (Brain accepted it as done), waiting (it parked on something). note: for sent_back the reason, for asked the question, said by you in the person's language (never the Worker's words copied), at most 24 characters in Chinese or Japanese (12 words in English), like 「问 Brain：先合并还是先修」; empty for the other kinds and whenever there is nothing to add. Same language rule as the line. Steps written so far are listed below: never write one again.
 - asked: the numbers of the person's own messages listed below that asked for this Work or added to it, usually one or two. Many of those messages are about other Work: leave them out. Empty when none is about it.
 - leftovers: only when the Work is closed (see where it stands): steps someone must still do for this Work's outcome, each in a few words for Brain, such as a setting not changed, a change not released, a check still to run live, a step the person must take. A Work is judged on what its own objective assigns. When the objective points to a shared or common brief and names one part of it ("do part A"), the shared brief also lists the other Workers' parts: only the assigned part, with the common rules the shared brief states for it, is this Work's, and the other parts are other Works' even when no card for them is open. Read the Worker's last result and any result file first (Brain's reason for closing is added to the Worker's result, never in place of it: what the Worker's result shows done stays done even when Brain's reason does not repeat it): what they show done is not a leftover, even when the line says it is unconfirmed. A step the brief asked of the Worker or of Brain (a record, a tick file, a state or queue entry) that the result does not restate is not a leftover either: Brain closed the Work after reading the result, and "confirm that it was done" is never a leftover unless something in the context says it was not done. A detail nobody proved, a question nobody needs answered, or something nice to know is not a leftover. A step that already has an owner is not a leftover either: one the close reason or the result hands to another Work (the open Works below carry their titles), card, Trigger or Worker, or that belongs to a person outside Mewla who was already told (a teammate, a customer). A step the person declined or deferred with no time ("wait", "not now", "plan stays for when they restart it") is not a leftover either: nobody owes it until the person restarts it. Only a step nobody owns yet, and nobody decided to hold, is. Empty when nothing is left, and always empty while the Work is open.
-- waiting_on_brain: only when the Worker's last message (given whole under "The Worker's last message") leaves Brain or the person something to answer or decide before the Worker can go on with part of the Work: a question, a choice, a key, access or a route it needs, "waiting on Brain: …". Say each of those asks in a few words for Brain, in one sentence in English, in the order the message gives them. Brain or a person answering it later in the context, or the Worker going on to say it decided itself, empties it. Empty (the empty string, never a placeholder such as "none" or quotes) when the message asks nothing, only reports, or only says what the Worker will do next.`
+- waiting_on_brain: only what the Worker's last message (given whole under "The Worker's last message") itself leaves Brain or the person to answer or decide before the Worker can go on with part of the Work: a question, a choice, a key, access or a route it needs, "waiting on Brain: …". Say each of those asks in a few words for Brain, in one sentence in English, in the order the message gives them. Only that message puts an ask here: never the reports, the events, the checklist, what was shown before or anything Brain was asked earlier, and nothing when no last message is given. "Asked of Brain before, and handled" lists earlier asks and what Brain noted on each. An ask in the message that is also listed there is left out only when that note settles that very ask (gives the answer or what was wanted) or says who now has it (someone was asked, a reviewer was started, a check is pending). A note that only acknowledges, thanks, or speaks of something else has not answered it: when the message asks it again, list it, and always when the message says the answer missed it. Brain or a person answering it later in the context, or the Worker going on to say it decided itself, empties it. Empty (the empty string, never a placeholder such as "none" or quotes) when the message asks nothing, only reports, or only says what the Worker will do next.`
 
 const progressSchema = `{"type":"object","additionalProperties":false,"properties":{"title":{"type":"string"},"line":{"type":"string"},"next":{"type":"string"},"project":{"type":"string"},"ask":{"type":"string"},"asked":{"type":"array","items":{"type":"integer"}},"step":{"type":"object","additionalProperties":false,"properties":{"kind":{"type":"string","enum":["","delivered","sent_back","asked","accepted","waiting"]},"text":{"type":"string"},"note":{"type":"string"}},"required":["kind","text","note"]},"measurable":{"type":"boolean"},"outcomes":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"text":{"type":"string"},"weight":{"type":"integer","minimum":1,"maximum":3},"state":{"type":"string","enum":["todo","doing","done"]},"proof":{"type":"array","items":{"type":"integer"}}},"required":["id","text","weight","state","proof"]}},"reopened":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"dropped":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string"},"why":{"type":"string"}},"required":["id","why"]}},"reason":{"type":"string"},"leftovers":{"type":"array","items":{"type":"string"}},"waiting_on_brain":{"type":"string"}},"required":["title","line","next","project","ask","asked","step","measurable","outcomes","reopened","dropped","reason","leftovers","waiting_on_brain"]}`
 
@@ -536,8 +537,10 @@ var (
 // progressBrief is what the judge sees: the brief and any file it names in the
 // Brain workspace, Brain's later messages to the Worker, the Worker's own
 // reports, the Work's events and a bounded tail of the Worker's transcript.
-// scopeAdded says Brain wrote to the Worker since the last judgment.
-func (s *Service) progressBrief(item Work) (string, bool, string, []personMessage) {
+// scopeAdded says Brain wrote to the Worker since the last judgment. said is
+// workerSaid: a live Worker's last message is that, not the recorded
+// conversation's.
+func (s *Service) progressBrief(item Work, said *watcher.AgentMessage) (string, bool, string, []personMessage) {
 	objective := strings.TrimSpace(lifecycleSuffix.ReplaceAllString(item.Objective, ""))
 	events, _ := s.store.ListWorkEvents(item.ID)
 	files := map[string]string{}
@@ -547,7 +550,7 @@ func (s *Service) progressBrief(item Work) (string, bool, string, []personMessag
 			files[path] = string(raw)
 		}
 	}
-	brief, scopeAdded := buildProgressBrief(item, s.progressConversation(item), events, files, s.nowUTC())
+	brief, scopeAdded := buildProgressBrief(item, s.progressConversation(item), said, events, files, s.nowUTC())
 	all, _ := s.store.ListWork()
 	now := s.nowUTC()
 	language := personLanguage(s.store.personRecent(personLanguageRecent, now))
@@ -609,7 +612,7 @@ func openWorksContext(item Work, all []Work) string {
 // Mewla's delegated turn contract counts as Brain writing to the Worker: a
 // compaction summary, a task notification or a picture the agent saw is not.
 // The brief itself is the one whose text starts the Work's objective.
-func buildProgressBrief(item Work, conversation work.CodexConversation, events []WorkEvent, files map[string]string, now time.Time) (string, bool) {
+func buildProgressBrief(item Work, conversation work.CodexConversation, said *watcher.AgentMessage, events []WorkEvent, files map[string]string, now time.Time) (string, bool) {
 	var b strings.Builder
 	prior := item.Progress
 	if prior == nil || len(prior.Outcomes) == 0 {
@@ -710,8 +713,9 @@ func buildProgressBrief(item Work, conversation work.CodexConversation, events [
 			fmt.Fprintf(&b, "- +%s %s phase=%s: %s\n", progressDuration(report.At.Sub(item.CreatedAt)), report.Kind, report.Phase, report.Summary)
 		}
 	}
+	asked, unasked := handledAsks(item, events, now)
 	var kept []WorkEvent
-	for _, event := range events {
+	for _, event := range unasked {
 		switch {
 		case event.CreatedAt.After(now),
 			event.Kind == "session.running", event.Kind == "brain.reconcile_required", event.Kind == "brain.settle_kept",
@@ -729,6 +733,9 @@ func buildProgressBrief(item Work, conversation work.CodexConversation, events [
 			fmt.Fprintf(&b, "- +%s %s: %s\n", progressDuration(event.CreatedAt.Sub(item.CreatedAt)), event.Kind, judgeClip(event.Summary, 200))
 		}
 	}
+	if len(asked) > 0 {
+		b.WriteString("\n## Asked of Brain before, and handled (oldest first)\n" + strings.Join(asked, "\n") + "\n")
+	}
 	result, closeReason := resultParts(events)
 	if result != "" {
 		// Whole, not clipped like the events above: its end is often the
@@ -743,6 +750,9 @@ func buildProgressBrief(item Work, conversation work.CodexConversation, events [
 			b.WriteString("\n## The Work's last result: Brain's reason for closing it\n")
 		}
 		b.WriteString(judgeClip(closeReason, 1000) + "\n")
+	}
+	if said != nil {
+		lastWorkerMessage = strings.TrimSpace(said.Text)
 	}
 	if lastWorkerMessage != "" {
 		// Whole, unlike the tail's lines: a turn's last message ends with what
@@ -791,6 +801,7 @@ func judgeClipEnds(value string, limit int) string {
 // no-owner list named as unmet what it showed done); with no Worker result
 // the reason stands alone.
 func resultParts(events []WorkEvent) (worker, closeReason string) {
+	notices := runtimeNotices(events)
 	for index := len(events) - 1; index >= 0; index-- {
 		if events[index].Kind == "brain.work_closed" && events[index].SourceName != lifecycle.ActorRuntime && closeReason == "" {
 			closeReason = strings.TrimSpace(events[index].Summary)
@@ -799,7 +810,10 @@ func resultParts(events []WorkEvent) (worker, closeReason string) {
 		switch events[index].Kind {
 		case "turn_done", "turn_lost", "turn_failed", "session.needs_input", "session.stale", "session.failed",
 			"calendar.result", "calendar.failure":
-			if summary := strings.TrimSpace(events[index].Summary); summary != "" {
+			if _, notice := notices[events[index].Summary]; notice {
+				continue
+			}
+			if summary := strings.TrimSpace(events[index].Summary); summary != "" && summary != events[index].Kind {
 				return summary, closeReason
 			}
 		}

@@ -147,7 +147,7 @@ func TestTheJudgeSeesTheEndOfTheWorkersLastMessage(t *testing.T) {
 		{Kind: "assistant_message", Timestamp: created.Add(time.Hour).Format(time.RFC3339), Body: "numfix finished; scoring."},
 		{Kind: "assistant_message", Timestamp: created.Add(2 * time.Hour).Format(time.RFC3339), Body: longEndingInQuestions},
 	}}
-	brief, _ := buildProgressBrief(item, conversation, nil, nil, created.Add(3*time.Hour))
+	brief, _ := buildProgressBrief(item, conversation, nil, nil, nil, created.Add(3*time.Hour))
 	for _, want := range []string{"Still waiting on Brain", "whether to patch the diarization library"} {
 		if !strings.Contains(brief, want) {
 			t.Errorf("the judge's brief lacks the end of the Worker's last message: %q", want)
@@ -158,8 +158,8 @@ func TestTheJudgeSeesTheEndOfTheWorkersLastMessage(t *testing.T) {
 	}
 }
 
-// judgeAsks wires the idle-Worker fixture to a progress judge that reads the
-// Worker's transcript and answers with waitingOnBrain.
+// judgeAsks wires the idle-Worker fixture to a progress judge that answers
+// with waitingOnBrain about a Worker whose last message ends in questions.
 func judgeAsks(t *testing.T, f *idleWorkerFixture, waitingOnBrain string) *fakeProgressModel {
 	t.Helper()
 	answer, err := json.Marshal(map[string]any{
@@ -175,12 +175,21 @@ func judgeAsks(t *testing.T, f *idleWorkerFixture, waitingOnBrain string) *fakeP
 	}
 	model := &fakeProgressModel{answers: []string{string(answer)}}
 	f.service.SetProgressAsker(model.ask)
-	f.service.progress.loading = func(WorkTranscriptLink) (work.CodexConversation, error) {
-		return work.CodexConversation{Events: []work.CodexConversationEvent{
-			{Kind: "assistant_message", Timestamp: f.now.Format(time.RFC3339), Body: longEndingInQuestions},
-		}}, nil
-	}
+	f.says("message-1", longEndingInQuestions)
 	return model
+}
+
+// says is the Worker's last message as its Session's computer reads it.
+func (f *idleWorkerFixture) says(id, text string) {
+	f.fake.said = map[string]watcher.AgentMessage{"worker": {ID: id, Text: text}}
+}
+
+// ends is one more turn end of the Worker's provider.
+func (f *idleWorkerFixture) ends(activity string) {
+	f.now = f.now.Add(time.Minute)
+	f.fake.providerEvidence["worker"] = watcher.ProviderActivityObservation{
+		ID: activity, Status: "completed", StartedAt: f.now, ProgressAt: f.now, SettledAt: f.now.Add(10 * time.Second),
+	}
 }
 
 func TestAnEndedTurnThatAsksBrainReachesBrainAtOnce(t *testing.T) {
@@ -243,5 +252,104 @@ func TestAPlaceholderForNoAskRaisesNothing(t *testing.T) {
 	}
 	if got := judgedAsk(`"Which key: staging or prod?"`); got != "Which key: staging or prod?" {
 		t.Fatalf("a real ask was changed: %q", got)
+	}
+}
+
+// Case 12-24 (Work b9b123fd): a Worker on another computer whose last message
+// never reached the judge. The judge read the question from the runtime's own
+// earlier notice and the row's line, and Brain was asked to review two merged
+// PRs at the end of every turn, after it had said they were merged.
+func TestAnAskIsReadOnlyFromTheTurnsOwnLastMessage(t *testing.T) {
+	f := newIdleWorkerFixture(t, 1800)
+	judgeAsks(t, f, "Review PRs 11 and 12 before merge")
+	f.says("message-1", "PRs 11 and 12 are open. Waiting on Brain: review them before I merge.")
+	f.service.judgeProgress(context.Background(), f.item.ID)
+	if f.state(t).Review == nil {
+		t.Fatal("the first, real question did not reach Brain")
+	}
+	// Brain disposes of it as `mewla work disposition` does, with a note.
+	claimAndDeliverTestReview(t, f.store, "brain-host:@stale-ask")
+	lease := requireReviewDelivered(t, f.store, f.item.ID)
+	if _, _, err := f.store.ResolveWorkReview(WorkReviewDispositionRequest{
+		WorkID: f.item.ID, HandlingID: lease.HandlingID, ProviderTurnID: lease.ProviderTurnID,
+		ExpectedWorkRevision: lease.DeliveryWorkRevision, Disposition: WorkDispositionContinue,
+		Summary: "PRs 11 and 12 are merged",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The judge is told what was asked and what Brain noted, and the runtime's
+	// own notice is not handed back to it as the Worker's result or message.
+	item, err := f.store.Work(f.item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.says("", "")
+	brief, _, _, _ := f.service.progressBrief(item, f.service.workerSaid(item))
+	if !strings.Contains(brief, "Review PRs 11 and 12 before merge | handled: PRs 11 and 12 are merged") {
+		t.Errorf("the judge is not told the ask was handled:\n%s", brief)
+	}
+	for _, unwanted := range []string{"## The Worker's last message", "## The Worker's last result", "with a question for Brain in its last message"} {
+		if strings.Contains(brief, unwanted) {
+			t.Errorf("the brief of a Worker with no message holds %q:\n%s", unwanted, brief)
+		}
+	}
+
+	// Later turns end with a computer that sends no message: even a judge that
+	// still answers the old question raises nothing.
+	for _, activity := range []string{"activity-2", "activity-3"} {
+		f.ends(activity)
+		f.service.judgeProgress(context.Background(), f.item.ID)
+		if st := f.state(t); st.Review != nil {
+			t.Fatalf("an ask with no message behind it reached Brain: %+v", st.Review)
+		}
+	}
+	if got := len(idleNotices(t, f.store, f.item.ID)); got != 1 {
+		t.Fatalf("%d notices, want the first only", got)
+	}
+}
+
+// One message is one question, however often the turn around it ends; asking
+// again after an answer that did not answer is a new
+// message and reaches Brain.
+func TestOneMessageIsAskedOnceAndAskingAgainReachesBrain(t *testing.T) {
+	f := newIdleWorkerFixture(t, 1800)
+	judgeAsks(t, f, "Which key?")
+	f.service.judgeProgress(context.Background(), f.item.ID)
+	resolveContinue(t, f.store, f.item.ID)
+	f.ends("activity-2")
+	f.service.judgeProgress(context.Background(), f.item.ID)
+	if st := f.state(t); st.Review != nil {
+		t.Fatalf("the same message was asked twice: %+v", st.Review)
+	}
+	f.says("message-2", "That is not the key I meant. Which key?")
+	f.ends("activity-3")
+	f.service.judgeProgress(context.Background(), f.item.ID)
+	if st := f.state(t); st.Review == nil {
+		t.Fatal("the question asked again did not reach Brain")
+	}
+	if got := len(idleNotices(t, f.store, f.item.ID)); got != 2 {
+		t.Fatalf("%d notices, want 2", got)
+	}
+}
+
+// Case 12-23: the judgment began before the Worker had read
+// Brain's answer and ended after its next turn did, so the answered question
+// was raised against the new turn end.
+func TestAnAskReadFromAnOlderMessageIsNotRaised(t *testing.T) {
+	for name, newer := range map[string]watcher.AgentMessage{
+		"the Worker said more":      {ID: "message-2", Text: "The export is ready."},
+		"the Worker was written to": {},
+	} {
+		f := newIdleWorkerFixture(t, 1800)
+		model := judgeAsks(t, f, "Confirm the report format before the export")
+		f.service.SetProgressAsker(func(ctx context.Context, system, prompt, schema string) (json.RawMessage, float64, error) {
+			f.says(newer.ID, newer.Text)
+			return model.ask(ctx, system, prompt, schema)
+		})
+		f.service.judgeProgress(context.Background(), f.item.ID)
+		if st := f.state(t); st.Review != nil {
+			t.Fatalf("%s: a stale ask reached Brain: %+v", name, st.Review)
+		}
 	}
 }

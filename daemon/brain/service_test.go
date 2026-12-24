@@ -39,6 +39,7 @@ type fakeWatcher struct {
 	receiptErr       error
 	turnStore        *Store
 	providerEvidence map[string]watcher.ProviderActivityObservation
+	said             map[string]watcher.AgentMessage
 	providerProbeErr map[string]error
 	ownedGenerations map[string]string
 	readyInputCalls  int
@@ -708,6 +709,13 @@ func (w *fakeWatcher) ProbeProviderEvidence(sessionID string) (watcher.ProviderA
 	}
 	observation, found := w.providerEvidence[sessionID]
 	return observation, found, nil
+}
+
+// ProbeProviderTranscript reads the same record with what the agent last said.
+func (w *fakeWatcher) ProbeProviderTranscript(sessionID string) (watcher.ProviderActivityObservation, bool) {
+	observation, found := w.providerEvidence[sessionID]
+	observation.LastMessage = w.said[sessionID]
+	return observation, found
 }
 
 func (w *fakeWatcher) ResolveOwnedGeneration(sessionID string) (watcher.OwnedGeneration, error) {

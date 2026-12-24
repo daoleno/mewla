@@ -207,7 +207,7 @@ func TestTheProgressBriefCarriesThePersonsMessages(t *testing.T) {
 	now := time.Now().UTC()
 	item := Work{ID: "w", Title: "deploy", Objective: "deploy the preview build", CreatedAt: now.Add(-time.Hour)}
 	events := []WorkEvent{{WorkID: "w", Kind: personMessageKind, PayloadRef: "session:worker", SourceName: "person", Summary: adamBackground, CreatedAt: now.Add(-time.Minute)}}
-	brief, _ := buildProgressBrief(item, work.CodexConversation{}, events, nil, now)
+	brief, _ := buildProgressBrief(item, work.CodexConversation{}, nil, events, nil, now)
 	if !strings.Contains(brief, "## The person's messages to the Worker") || !strings.Contains(brief, adamBackground) {
 		t.Fatalf("progress brief lacks the person's message:\n%s", brief)
 	}

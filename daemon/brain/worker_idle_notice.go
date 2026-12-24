@@ -32,8 +32,12 @@ import (
 //   - idle: the Worker's provider turn ended, its own check-in ran out, and
 //     only its background work keeps it from being released (the sweep).
 //
-// Each is raised once per provider turn end, so a "continue" from Brain is not
-// answered by the same notice again; a later turn end is a new one.
+// An idle notice is raised once per provider turn end and an asked one once per
+// message, so a "continue" from Brain is not answered by the same notice again.
+// An ask is only what the last message of the turn itself says: without that
+// message (a computer that does not send it) none is read from reports, events
+// or what was shown before (12-24, Work b9b123fd: a Worker on another computer
+// asked Brain to review two merged PRs at the end of every turn).
 const (
 	idleNoticeAsked = "asked"
 	idleNoticeIdle  = "idle"
@@ -46,6 +50,10 @@ type idleWorkerNotice struct {
 	// What and End: the notice kind and the provider turn end it is about.
 	What string
 	End  watcher.ProviderActivityObservation
+	// Said names the message an asked notice reads its ask from, and Asks is
+	// that ask.
+	Said string
+	Asks string
 	// Kind is the evidence row's kind: session.needs_input (asked) or
 	// session.stale (idle).
 	Kind    string
@@ -59,6 +67,7 @@ type idleWorkerNoticeDetails struct {
 	Reason    string    `json:"reason"`
 	EndedAt   time.Time `json:"turn_ended_at"`
 	Kept      bool      `json:"attempt_kept"`
+	Asks      string    `json:"asks,omitempty"`
 }
 
 // providerEndKey names one provider turn end.
@@ -87,12 +96,13 @@ func (s *Store) raiseIdleWorker(notice idleWorkerNotice) (bool, error) {
 	if !found || string(st.ID) != strings.TrimSpace(notice.WorkID) || st.Review != nil {
 		return false, nil
 	}
-	// The review's Ref is the Turn and this turn end: the projected review
-	// takes its summary from the evidence row scoped to that Ref.
-	ref := notice.TurnID + "@" + notice.What + ":" + providerEndKey(notice.End)
+	// The review's Ref is the Turn and what the notice is about, the message
+	// or else the turn end: the projected review takes its summary from the
+	// evidence row scoped to that Ref.
+	ref := notice.TurnID + "@" + notice.What + ":" + firstNonEmpty(notice.Said, providerEndKey(notice.End))
 	details, err := json.Marshal(idleWorkerNoticeDetails{
 		SessionID: notice.SessionID, TurnID: notice.TurnID, Reason: notice.What,
-		EndedAt: notice.End.SettledAt.UTC(), Kept: true,
+		EndedAt: notice.End.SettledAt.UTC(), Kept: true, Asks: notice.Asks,
 	})
 	if err != nil {
 		return false, err
@@ -156,13 +166,28 @@ func (s *Service) noteIdleBehindBackgroundWork(item Work, turn watcher.TurnSnaps
 	}
 }
 
-// noteJudgedAsk raises what the progress judge read in the last message of
-// the Worker's ended turn as left for Brain to answer. Only a live signal
-// Turn whose provider has ended counts; a Worker that asked through its own
-// report (a blocked Turn) already reached Brain.
-func (s *Service) noteJudgedAsk(item Work, asks string) {
+// workerSaid is the last message of the turn the live Worker of an open Work is
+// in or just ended, read where its Session runs. It is nil for a Work with no
+// such Worker, and zero when the Worker has said nothing since it was last
+// written to or its computer does not send it.
+func (s *Service) workerSaid(item Work) *watcher.AgentMessage {
+	sessionID := strings.TrimSpace(item.AttemptSessionID)
+	if item.Status == WorkDone || !item.AttemptDelegated || sessionID == "" || s.watcher == nil {
+		return nil
+	}
+	observation, _ := s.watcher.ProbeProviderTranscript(sessionID)
+	return &observation.LastMessage
+}
+
+// noteJudgedAsk raises what the progress judge read in said, the last message
+// of the Worker's turn, as left for Brain to answer. Only a live signal Turn
+// whose provider has ended counts, and only while said is still its last
+// message: a judgment takes long enough for the Worker to be written to or to
+// say more. A Worker that asked through its own report (a blocked Turn) already
+// reached Brain.
+func (s *Service) noteJudgedAsk(item Work, asks string, said *watcher.AgentMessage) {
 	asks = judgedAsk(asks)
-	if asks == "" || !item.AttemptDelegated || strings.TrimSpace(item.AttemptSessionID) == "" || s.watcher == nil {
+	if asks == "" || said == nil || said.ID == "" {
 		return
 	}
 	turn, found, err := s.store.Turn(item.AttemptSessionID)
@@ -173,18 +198,99 @@ func (s *Service) noteJudgedAsk(item Work, asks string) {
 	if err != nil || !found || !providerTurnEnded(end) {
 		return
 	}
+	if now := s.workerSaid(item); now == nil || now.ID != said.ID {
+		return
+	}
 	summary := "The Worker's turn ended at " + end.SettledAt.UTC().Format("15:04 UTC") +
 		" with a question for Brain in its last message: " + judgeClip(asks, 600) +
 		" It did not raise it in a report and keeps the Work. Answer it with worker send, or let it continue."
 	raised, err := s.store.raiseIdleWorker(idleWorkerNotice{
 		WorkID: item.ID, SessionID: item.AttemptSessionID, TurnID: turn.TurnID,
-		What: idleNoticeAsked, End: end, Kind: "session.needs_input", Summary: summary, At: s.nowUTC(),
+		What: idleNoticeAsked, End: end, Said: said.ID, Asks: asks, Kind: "session.needs_input", Summary: summary, At: s.nowUTC(),
 	})
 	if err != nil {
 		logger.Warn("judged Worker ask not raised", applog.Work(item.ID), applog.Err(err))
 	} else if raised {
 		logger.Info("Worker's ended turn asks Brain", applog.Work(item.ID), applog.Session(item.AttemptSessionID))
 	}
+}
+
+// runtimeNotices are the summaries of the asked and idle notices among events:
+// the runtime's words about a Worker, never the Worker's own. The evidence row
+// carries the details; the review projected from it only the summary.
+func runtimeNotices(events []WorkEvent) map[string]idleWorkerNoticeDetails {
+	notices := map[string]idleWorkerNoticeDetails{}
+	for _, event := range events {
+		var details idleWorkerNoticeDetails
+		if event.DetailsJSON == "" || json.Unmarshal([]byte(event.DetailsJSON), &details) != nil || !details.Kept {
+			continue
+		}
+		if details.Reason == idleNoticeAsked || details.Reason == idleNoticeIdle {
+			notices[event.Summary] = details
+		}
+	}
+	return notices
+}
+
+// handledAsksShown bounds the asks the judge is reminded of.
+const handledAsksShown = 8
+
+// handledAsks lists what Brain was asked about this Work and has handled,
+// oldest first, each with what was noted when handling it, and returns the
+// events that are not part of that list.
+func handledAsks(item Work, events []WorkEvent, now time.Time) (lines []string, rest []WorkEvent) {
+	notices := runtimeNotices(events)
+	// A Worker's own ask is on its evidence row; the review handled later may
+	// carry only its kind.
+	reported, listed := "", map[string]bool{}
+	for _, event := range events {
+		if event.Kind != "session.needs_input" || event.CreatedAt.After(now) {
+			continue
+		}
+		ask := event.Summary
+		if ask == event.Kind {
+			ask = ""
+		}
+		if event.HandledAt == nil || event.HandledAt.After(now) {
+			// A notice's two rows share one time and may load in either order;
+			// only a Worker's own ask is waited for by a later row.
+			if _, notice := notices[ask]; ask != "" && !notice {
+				reported = ask
+			}
+			continue
+		}
+		if ask == "" {
+			ask, reported = reported, ""
+		} else if ask == reported {
+			reported = ""
+		}
+		if ask == "" {
+			continue
+		}
+		notice, runtime := notices[ask]
+		if runtime && notice.Reason == idleNoticeIdle {
+			continue
+		}
+		listed[ask] = true
+		if notice.Asks != "" {
+			ask = notice.Asks
+		}
+		answer := "no note"
+		if note := strings.TrimSpace(event.DispositionSummary); note != "" {
+			answer = judgeClip(note, 300)
+		}
+		lines = append(lines, fmt.Sprintf("- at +%s: %s | handled: %s", progressDuration(event.CreatedAt.Sub(item.CreatedAt)), judgeClip(ask, 400), answer))
+	}
+	for _, event := range events {
+		if event.Kind == "session.needs_input" && (listed[event.Summary] || event.HandledAt != nil && event.Summary == event.Kind) {
+			continue
+		}
+		rest = append(rest, event)
+	}
+	if len(lines) > handledAsksShown {
+		lines = lines[len(lines)-handledAsksShown:]
+	}
+	return lines, rest
 }
 
 // judgedAsk is the judge's waiting_on_brain with its placeholders for nothing

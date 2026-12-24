@@ -66,6 +66,9 @@ type Watcher interface {
 	// for a session; the Host foreground gate and delegated admission window
 	// consume it.
 	ProbeProviderEvidence(sessionID string) (watcher.ProviderActivityObservation, bool, error)
+	// ProbeProviderTranscript returns what the agent's own transcript
+	// records, with its last message; the progress judge reads that.
+	ProbeProviderTranscript(sessionID string) (watcher.ProviderActivityObservation, bool)
 	ResolveOwnedGeneration(sessionID string) (watcher.OwnedGeneration, error)
 	ResolveBrainHostGeneration(sessionID string) (watcher.OwnedGeneration, error)
 }

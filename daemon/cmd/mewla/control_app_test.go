@@ -2621,3 +2621,7 @@ func TestWithBlockedCauseNamesALaunchShellQuestionOnce(t *testing.T) {
 		t.Fatalf("screen named twice: %v", got)
 	}
 }
+
+func (w *fakeControlWatcher) ProbeProviderTranscript(string) (watcher.ProviderActivityObservation, bool) {
+	return watcher.ProviderActivityObservation{}, false
+}
