@@ -10,7 +10,7 @@
  * | `mewla:codex_render_modes` | JSON object, Session key → `"chat"` or `"terminal"`. |
  * | `mewla:recent_agent_opens` | JSON object, Session key → open time in ms; the newest 100. |
  * | `mewla:terminal_font_size` | The phones' terminal text size in points, a whole number 8–14, set by a pinch (new in the NSH app). |
- * | `mewla:remote_chat_update_told` | JSON array of computer ids whose "update Mewla there" was said here (new in 0.5.13). |
+ * | `mewla:remote_chat_update_told` | JSON array of computer ids whose "update Mewla there" was said here (new in 0.5.14). |
  *
  * A Session key is `makeSessionKey(serverId, workerId)`, the JSON text
  * `["<serverId>","<workerId>"]` (sessionKeys.ts). A value that does not parse

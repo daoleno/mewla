@@ -22,6 +22,8 @@ import { shouldLeaveMissingSession } from "../../core/session/missingSession";
 import { resolveInterfaceRenderMode, resolveTerminalRouteWorker, supportsChatInterface, type TerminalRouteSessionHint } from "../../core/session/sessionRoute";
 import { endedSessionHint } from "../../core/session/endedSessions";
 import { threadIsHere, type Worker } from "../../core/sessions/workers";
+import { refusedLine } from "../../core/computer/computerWork";
+import { askSessionWorks, sessionRefusedBy } from "../computer/sessionWorks";
 import { getInterfaceRenderModes, getWorkerAliases, setInterfaceRenderMode, setWorkerAlias, type StoredInterfaceRenderModes } from "../../core/sessions/deviceState";
 import { sessionRowModel } from "../../core/sessions/listRow";
 import { sessionSkillsPage } from "../../core/extensions/agentExtensionsModel";
@@ -212,7 +214,11 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const fallback = computed(() => terminalFallback(connection(), connectionProblem()));
   const notice = signal("");
   // On another computer that is not heard from: the chat stays as last known, and says since when.
-  const away = createAwayLine(shownWorker, (text) => notice.set(text));
+  const awayLine = createAwayLine(shownWorker, (text) => notice.set(text));
+  // It left the list: whether its computer took back the yes is asked, for the line that says so.
+  const goneElsewhere = computed(() => ended() && Boolean(seen()?.computer));
+  effect(() => { if (goneElsewhere()) untracked(() => void askSessionWorks([props.workerId], { again: true }).catch(() => {})); });
+  const away = () => (goneElsewhere() && sessionRefusedBy(props.workerId) ? refusedLine(sessionRefusedBy(props.workerId)) : awayLine());
   // What the Session waits on: its requests, from the same model as the tray (an agent's reported
   // decisions, the prompt the daemon read off its terminal, a question its transcript fills in).
   const requests = threadRequests({ workerId: props.workerId }, () => thread().conversation?.events);

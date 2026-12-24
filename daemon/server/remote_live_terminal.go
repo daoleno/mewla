@@ -27,7 +27,10 @@ const (
 	remoteTerminalAsk = 45 * time.Second
 	// remoteTerminalLeave is the same once the person left the terminal.
 	remoteTerminalLeave = 10 * time.Second
-	fullTerminalReset   = "\x1bc"
+	// remoteTypingPause is how long nothing may be typed, once the view
+	// answers again, before typing is taken again (pauseLocked).
+	remoteTypingPause = time.Second
+	fullTerminalReset = "\x1bc"
 )
 
 type liveRemoteTerminal struct {
@@ -47,6 +50,11 @@ type liveRemoteTerminal struct {
 	resize bool
 	wake   chan struct{}
 	away   bool // the view did not answer last: nothing is typed until it does
+	// broken is set while typing has a hole: something of it was refused or
+	// given up. lost says it was given up, so may have arrived.
+	broken bool
+	lost   bool
+	pause  *time.Timer
 	closed bool
 }
 
@@ -126,6 +134,9 @@ func (t *liveRemoteTerminal) follow(ctx context.Context) {
 	well := func() {
 		retry = 0
 		t.mu.Lock()
+		if t.away && t.broken {
+			t.pauseLocked()
+		}
 		t.away = false
 		t.mu.Unlock()
 	}
@@ -191,6 +202,8 @@ func (t *liveRemoteTerminal) draw(ctx context.Context, view string, again bool, 
 		t.mu.Lock()
 		if t.away {
 			wait = 0 // is it back? A quiet screen would say so only at the end of the wait.
+		} else if t.broken {
+			wait = 250 // what is told when typing is taken again waits for this read
 		}
 		t.mu.Unlock()
 		var reply lentTerminalReply
@@ -279,7 +292,7 @@ func (t *liveRemoteTerminal) sendTyped(ctx context.Context, view string) {
 			if args.Op != "type" {
 				break
 			}
-			if dropped := t.dropTyped(); dropped || !args.Scroll {
+			if t.dropTyped(args.Scroll) {
 				logger.Warn("what was typed for a Worker elsewhere is not known to have arrived", applog.Session(t.target), applog.Err(err))
 				t.tell(ctx, "What you typed last may not have arrived. Check what is there before typing on.")
 			}
@@ -290,9 +303,9 @@ func (t *liveRemoteTerminal) sendTyped(ctx context.Context, view string) {
 
 // dropTyped forgets what was typed behind a piece that was given up, and
 // takes no more until the view answers again: typed after the hole, the rest
-// of a line is another line. It reports whether any of it was the person's
-// text.
-func (t *liveRemoteTerminal) dropTyped() bool {
+// of a line is another line. scrolled says the piece was a scroll; it reports
+// whether any of it was the person's text.
+func (t *liveRemoteTerminal) dropTyped(scrolled bool) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	text := false
@@ -300,7 +313,37 @@ func (t *liveRemoteTerminal) dropTyped() bool {
 		text = text || !piece.scroll
 	}
 	t.typed, t.away = nil, true
+	if text = text || !scrolled; text {
+		t.broken, t.lost = true, true
+	}
 	return text
+}
+
+// pauseLocked waits for the pause after which typing is taken again: once a
+// key was refused, those after it are too, until the view answers and the
+// person stopped for a moment. Taken at once, the rest of a word or of a
+// command would arrive without its beginning.
+func (t *liveRemoteTerminal) pauseLocked() {
+	if t.pause != nil {
+		t.pause.Stop()
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(remoteTypingPause, func() {
+		t.mu.Lock()
+		if t.pause != timer || t.away || t.closed || !t.broken {
+			t.mu.Unlock()
+			return // the view's next answer starts the pause again
+		}
+		line := "Connected again. What you typed meanwhile was not typed there."
+		if t.lost {
+			line = "Connected again. What you typed last may not have arrived: check what is there before typing on."
+		}
+		t.broken, t.lost = false, false
+		ctx := t.ctx
+		t.mu.Unlock()
+		t.tell(ctx, line)
+	})
+	t.pause = timer
 }
 
 func (t *liveRemoteTerminal) Write(data string) error       { return t.write(data, false) }
@@ -315,7 +358,14 @@ func (t *liveRemoteTerminal) write(data string, scroll bool) error {
 	if t.away {
 		// Kept, it would be typed whenever the link is back, into whatever is
 		// on the screen then.
+		if !scroll {
+			t.broken = true
+		}
 		return fmt.Errorf("not connected to the computer this runs on; nothing was typed")
+	}
+	if t.broken && !scroll {
+		t.pauseLocked()
+		return fmt.Errorf("just connected again; nothing was typed. Stop for a moment, then type it again")
 	}
 	t.typed = append(t.typed, typedRemote{data: data, scroll: scroll})
 	t.wakeLocked()
@@ -349,6 +399,9 @@ func (t *liveRemoteTerminal) Close() error {
 		return nil
 	}
 	t.closed = true
+	if t.pause != nil {
+		t.pause.Stop()
+	}
 	if t.cancel != nil {
 		t.cancel()
 	}

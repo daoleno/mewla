@@ -1297,6 +1297,34 @@ func (m *Manager) fillLiveLocked(key string, view *PeerView) {
 	view.Drops = m.dropsLocked(key, time.Now())
 }
 
+// linkedBothWaysLocked is the id of the one computer that name, or the start of
+// its id, stands for when it is listed twice: it dials here and is dialed.
+func (m *Manager) linkedBothWaysLocked(name string) string {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	matches := func(match func(PeerView) bool) (id string, count int) {
+		for _, view := range m.peersLocked() {
+			if !match(view) {
+				continue
+			}
+			if count++; count > 1 && view.DaemonID != id {
+				return "", count
+			}
+			id = view.DaemonID
+		}
+		return id, count
+	}
+	id, count := matches(func(view PeerView) bool { return strings.ToLower(view.Name) == lower })
+	if count == 0 && lower != "" {
+		id, count = matches(func(view PeerView) bool {
+			return strings.HasPrefix(strings.ToLower(view.Name), lower) || len(lower) >= 6 && strings.HasPrefix(view.DaemonID, lower)
+		})
+	}
+	if count < 2 {
+		return ""
+	}
+	return id
+}
+
 // resolveLocked finds a computer by name, then by a unique name prefix, then
 // by daemon or device id prefix.
 func (m *Manager) resolveLocked(name string) (string, PeerView, error) {
@@ -1310,6 +1338,10 @@ func (m *Manager) resolveLocked(name string) (string, PeerView, error) {
 			return outboundKey(view.DaemonID)
 		}
 		return inboundKey(view.DeviceID)
+	}
+	if daemonID := m.linkedBothWaysLocked(name); daemonID != "" {
+		view, err := m.viewByDaemonIDLocked(daemonID)
+		return keyOf(view), view, err
 	}
 	lower := strings.ToLower(name)
 	// A full id names one computer whatever the names say (review fix 4).
@@ -1538,6 +1570,14 @@ func (m *Manager) remove(req Request) (Result, error) {
 		logger.Info("computer removed", applog.Computer(req.Computer), "asked_by", askerOf(req))
 	}()
 	m.mu.Lock()
+	if daemonID := m.linkedBothWaysLocked(req.Computer); daemonID != "" {
+		view, _ := m.viewByDaemonIDLocked(daemonID)
+		m.mu.Unlock()
+		// Stopping with a computer ends it both ways.
+		result, err := m.forget(daemonID, req.By)
+		result.Computer = &view
+		return result, err
+	}
 	key, view, err := m.resolveLocked(req.Computer)
 	if err != nil {
 		m.mu.Unlock()

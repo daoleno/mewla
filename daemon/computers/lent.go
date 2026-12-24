@@ -119,7 +119,7 @@ func (m *Manager) afterRelease(record lentSession) {
 		hooks.Released(record.Session)
 	}
 	if known && m.sess != nil {
-		m.sendLentEvent(record, watcher.SessionEvent{Type: "worker_removed", WorkerID: record.ID})
+		m.sendLentEvent(record, sessionEvent{Event: watcher.SessionEvent{Type: "worker_removed", WorkerID: record.ID}, TakenBack: true})
 	}
 }
 
@@ -127,10 +127,9 @@ func (m *Manager) afterRelease(record lentSession) {
 func (m *Manager) CallLent(ctx context.Context, id, method string, args, reply any) error {
 	m.mu.Lock()
 	worker, ok := m.state.Remote[strings.TrimSpace(id)]
-	hello, said := m.hellos[worker.PeerKey]
 	m.mu.Unlock()
-	if ok && worker.Gone && said && !hello.AllowsYou {
-		return CodedError("not_allowed", "%s no longer lets this computer use it; what ran there may run on", worker.Computer)
+	if worker.Refused {
+		return refusedBy(worker.Computer)
 	}
 	if !ok || worker.Gone {
 		return CodedError("not_found", "Worker %s is not this computer's", id)
@@ -214,6 +213,20 @@ type RemoteView struct {
 	Online   bool
 	// QuietSince is when it was last heard from, while it is not connected.
 	QuietSince time.Time
+}
+
+// RefusedBy names the computer a Worker of this one runs, or ran, on when its
+// person took back the yes; "" for any other Session.
+func (m *Manager) RefusedBy(id string) string {
+	if m == nil || !IsRemoteWorkerID(id) {
+		return ""
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if record := m.state.Remote[strings.TrimSpace(id)]; record.Refused {
+		return record.Computer
+	}
+	return ""
 }
 
 // RemoteView answers false for a Session that is not a Worker elsewhere.

@@ -3,15 +3,15 @@
   "date": "2026-12-24",
   "highlights": [
     {
-      "id": "0.5.13-worker-elsewhere-chat",
-      "title": "Chat with Workers on other computers",
-      "line": "A Worker on another computer opens on its chat and real terminal, like one here.",
+      "id": "0.5.13-long-sleep",
+      "title": "A Worker that waits for hours",
+      "line": "Ask Brain to run Codex as persistent: it sleeps between looks, and a message wakes it.",
       "media": {
-        "scene": "tool-ledger"
+        "scene": "long-sleep"
       },
       "try": {
-        "kind": "open",
-        "target": "sessions"
+        "kind": "prompt",
+        "target": "Start a Codex Worker as persistent. Ask me first what it should watch and when to stop."
       }
     },
     {

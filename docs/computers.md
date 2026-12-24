@@ -140,7 +140,7 @@ questions, attached files, queue, stop and model, under a line that says where
 it runs. **Show terminal** is its real terminal, typed into as if it ran here.
 Its Git, web services and skills stay on that computer.
 
-A computer with a Mewla from before 0.5.13 has no chat to give: its Worker opens
+A computer with a Mewla from before 0.5.14 has no chat to give: its Worker opens
 on a view of its terminal, and says once that updating Mewla there brings the chat.
 
 From a terminal:

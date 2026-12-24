@@ -147,8 +147,14 @@ export const PROMPT_OPEN_CODE = "prompt_open";
 export const PROMPT_OPEN_SEND_ERROR =
   "Answer the open question first, then send this again.";
 
+/** The computer this Worker runs on takes no more from this one: its person took back the yes. */
+export const COMPUTER_REFUSED_CODE = "computer_refused";
+export const COMPUTER_REFUSED_SEND_ERROR =
+  "The computer it runs on no longer lets this one use it.";
+
 /** What a message that could not be delivered tells the person, by the daemon's refusal code. */
 export function undeliveredSendError(code: string | undefined): string {
+  if (code === COMPUTER_REFUSED_CODE) return COMPUTER_REFUSED_SEND_ERROR;
   return code === PROMPT_OPEN_CODE ? PROMPT_OPEN_SEND_ERROR : UNDELIVERED_SEND_ERROR;
 }
 export const UNCERTAIN_SEND_ERROR =

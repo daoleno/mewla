@@ -83,6 +83,9 @@ export function sessionWorkOf(sessionId: string): SessionWork | null | undefined
   return currentWorkOf(current(), sessionId) ?? state.works[sessionId] ?? (state.none[sessionId] ? null : undefined);
 }
 
+/** The computer that took back the yes with this Session on it, as the computer in use said when asked; "" otherwise. */
+export const sessionRefusedBy = (sessionId: string): string => sessionWorks().works[sessionId]?.refusedBy ?? "";
+
 /** Whether asking about this Session failed since the answers last went stale, and nothing answered it since. */
 export function askFailedNow(sessionId: string): boolean {
   const generation = sessionWorksGeneration();

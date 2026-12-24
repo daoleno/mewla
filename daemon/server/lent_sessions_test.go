@@ -435,7 +435,10 @@ func TestWhatFollowsAPieceGivenUpIsNotTyped(t *testing.T) {
 	}
 	link.set(0, false)
 	pane.events <- terminal.Event{Type: terminal.EventOutput, Data: "$ "} // ends the read under way
-	within(t, "typing again", 10*time.Second, func() bool { return view.Write("ls\r") == nil })
+	within(t, "the pause after the refused key", 10*time.Second, func() bool { live.mu.Lock(); defer live.mu.Unlock(); return !live.away && !live.broken })
+	if err := view.Write("ls\r"); err != nil {
+		t.Fatal(err)
+	}
 	typed := func() string { pane.mu.Lock(); defer pane.mu.Unlock(); return pane.typed.String() }
 	within(t, "what is typed after it", 10*time.Second, func() bool { return strings.HasSuffix(typed(), "ls\r") })
 	if typed() != "ls\r" {
@@ -468,5 +471,45 @@ func TestALostSessionClosesItsViews(t *testing.T) {
 	}
 	if len(there.lentTerminals.views) != 1 {
 		t.Fatalf("%d views left, want the other Session's", len(there.lentTerminals.views))
+	}
+}
+
+// Typing while the view comes back: once a key was refused, so are the ones
+// right behind it, or a word arrives without its beginning ("AFTER" came as
+// "TER"). After a pause it is taken again, and the person is told.
+func TestTypingGoesOnAfterAPauseOnly(t *testing.T) {
+	live := newLiveRemoteTerminal("v", testRemoteID, terminal.Size{Cols: 48, Rows: 30}, nil)
+	var cancel context.CancelFunc
+	live.ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	live.away = true
+	if live.Write("A") == nil {
+		t.Fatal("typed while away")
+	}
+	live.mu.Lock() // the view answers, as well() in follow
+	live.pauseLocked()
+	live.away = false
+	live.mu.Unlock()
+	for i, key := range "FTER" {
+		if live.Write(string(key)) == nil {
+			t.Fatalf("%q was taken right behind a refused key", key)
+		}
+		if i < 3 {
+			time.Sleep(remoteTypingPause * 2 / 5) // together longer than the pause
+		}
+	}
+	if err := live.WriteScroll("\x1b[<64;1;1M"); err != nil {
+		t.Fatalf("a scroll waits for no pause: %v", err)
+	}
+	select {
+	case line := <-live.notes:
+		if !strings.HasPrefix(line, "Connected again.") {
+			t.Fatalf("told %q", line)
+		}
+	case <-time.After(5 * remoteTypingPause):
+		t.Fatal("not told that it is back")
+	}
+	if err := live.Write("ls"); err != nil {
+		t.Fatalf("after the pause: %v", err)
 	}
 }

@@ -262,7 +262,11 @@ func (l *ledgerRouter) callOrQueue(record lentSession, method string, args ledge
 	if err != nil {
 		return ledgerReply{}, false, err
 	}
-	if queueable && l.m.factsWaiting(record.PeerKey) {
+	lends := l.m.lends(record.ID)
+	if !lends && !queueable {
+		return ledgerReply{}, false, fmt.Errorf("%s: it may not work with this computer now", ledgerUnavailableSentence)
+	}
+	if queueable && (!lends || l.m.factsWaiting(record.PeerKey)) {
 		// Earlier facts are still waiting: this one goes behind them.
 		return ledgerReply{}, true, l.m.queueFact(record, method, raw)
 	}
@@ -647,6 +651,10 @@ func (m *Manager) factLoop(ctx context.Context, key string) {
 func (m *Manager) flushFacts(ctx context.Context, key string) {
 	for ctx.Err() == nil {
 		m.mu.Lock()
+		if !m.holdsLocked(key) {
+			m.mu.Unlock()
+			return // they wait for the yes as for the computer
+		}
 		index := -1
 		for i, fact := range m.state.Facts {
 			if fact.PeerKey == key {

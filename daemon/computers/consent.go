@@ -6,8 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"github.com/daoleno/mewla/daemon/actor"
+	"maps"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,6 +40,8 @@ type allowRecord struct {
 	// removed on either side and paired again is a new pairing: it waits for
 	// a new yes (re-review N1).
 	Pairing string `json:"pairing,omitempty"`
+	// Links are the links of that pairing, by channel key (linksLocked).
+	Links map[string]string `json:"links,omitempty"`
 }
 
 // gatedMethods are what a computer serves only to one the person allowed.
@@ -65,12 +68,48 @@ func (m *Manager) computersOff() bool {
 	return m.opts.NoComputers || strings.TrimSpace(os.Getenv("MEWLA_NO_COMPUTERS")) != ""
 }
 
+// allowedLocked reports whether the person's yes stands for one computer. It
+// was said for the links there were then (pairingOfLocked). A link added since,
+// the other direction, ends it no more than it ends the ones it was said for,
+// as long as one of those is up: it is the computer the person said yes to.
+// With none of them up it may be a pair that was removed over there and made
+// again, which asks anew (re-review N1), so nothing is served until one is
+// back or there is a new yes.
 func (m *Manager) allowedLocked(daemonID string) bool {
 	if daemonID == "" {
 		return false
 	}
 	record, ok := m.state.Allowed[daemonID]
-	return ok && record.Pairing != "" && record.Pairing == m.pairingOfLocked(daemonID)
+	if !ok || record.Pairing == "" {
+		return false
+	}
+	links := m.linksLocked(daemonID)
+	pairing := pairingOf(links)
+	if record.Pairing == pairing {
+		if len(record.Links) == 0 { // said before links were kept with it
+			record.Links = links
+			m.state.Allowed[daemonID] = record
+			m.saveLocked()
+		}
+		return true
+	}
+	up := false
+	for key, mark := range record.Links {
+		if links[key] != mark {
+			return false
+		}
+		if conn := m.conns[key]; conn != nil && !conn.quiet(time.Now()) {
+			up = true
+		}
+	}
+	if !up {
+		return false
+	}
+	record.Links, record.Pairing = links, pairing
+	m.state.Allowed[daemonID] = record
+	m.saveLocked()
+	logger.Info("another link to a computer the person allowed; the yes stands", "daemon", shortID(daemonID), "links", len(links))
+	return true
 }
 
 // holdsLocked reports whether the computer behind key may still act on the
@@ -80,15 +119,21 @@ func (m *Manager) holdsLocked(key string) bool {
 }
 
 // pairingOfLocked names this computer's present pairing with one computer:
-// the entry it dials (its own device there and when it was added) and that
-// computer's key here. Removing either, or pairing again (a new device key on
-// the side that made the invite, a new entry on the side that added it),
+// all its links. Removing one, adding one or pairing again (a new device key on
+// the side that made the invite, a new entry on the side that added it)
 // changes it.
 func (m *Manager) pairingOfLocked(daemonID string) string {
-	var marks []string
+	return pairingOf(m.linksLocked(daemonID))
+}
+
+// linksLocked are the links with one computer, by channel key: the entry this
+// computer dials (its own device there and when it was added) and that
+// computer's key here.
+func (m *Manager) linksLocked(daemonID string) map[string]string {
+	links := map[string]string{}
 	for _, peer := range m.state.Peers {
 		if peer.DaemonID == daemonID {
-			marks = append(marks, "out:"+peer.DeviceID+":"+peer.AddedAt.UTC().Format(time.RFC3339Nano))
+			links[outboundKey(daemonID)] = "out:" + peer.DeviceID + ":" + peer.AddedAt.UTC().Format(time.RFC3339Nano)
 		}
 	}
 	if m.opts.Auth != nil {
@@ -97,14 +142,18 @@ func (m *Manager) pairingOfLocked(daemonID string) string {
 				continue
 			}
 			if device, ok := m.opts.Auth.Device(info.ID); ok {
-				marks = append(marks, "in:"+device.ID+":"+device.PublicKeyHex)
+				links[inboundKey(device.ID)] = "in:" + device.ID + ":" + device.PublicKeyHex
 			}
 		}
 	}
-	if len(marks) == 0 {
+	return links
+}
+
+func pairingOf(links map[string]string) string {
+	if len(links) == 0 {
 		return ""
 	}
-	sort.Strings(marks)
+	marks := slices.Sorted(maps.Values(links))
 	sum := sha256.Sum256([]byte(strings.Join(marks, "\n")))
 	return hex.EncodeToString(sum[:16])
 }
@@ -125,9 +174,12 @@ func (m *Manager) dropYesLocked(prefix string) {
 	}
 }
 
+// CodeNotAllowed is the code of a call refused for want of the person's yes.
+const CodeNotAllowed = "not_allowed"
+
 // notAllowed is what a computer the person has not let use this one hears.
 func (m *Manager) notAllowed(peer Peer) error {
-	return CodedError("not_allowed", "%s may not use %s: only the person lets it, in the Mewla app (Settings › Permissions for %s)", peerNameOr(peer), m.name(), m.name())
+	return CodedError(CodeNotAllowed, "%s may not use %s: only the person lets it, in the Mewla app (Settings › Permissions for %s)", peerNameOr(peer), m.name(), m.name())
 }
 
 func peerNameOr(peer Peer) string {
@@ -135,6 +187,18 @@ func peerNameOr(peer Peer) string {
 		return peer.Name
 	}
 	return "this computer"
+}
+
+// resumeLentLocked tells a computer that may work here again of the Workers
+// it still has here: those whose yes had lapsed, not been taken back.
+func (m *Manager) resumeLentLocked(daemonID string) {
+	keys := map[string]bool{}
+	for _, record := range m.state.Lent {
+		if m.peerDaemonIDLocked(record.PeerKey) == daemonID && !keys[record.PeerKey] {
+			keys[record.PeerKey] = true
+			go m.resyncLent(record.PeerKey)
+		}
+	}
 }
 
 // allow records the person's yes (or, with allow false, takes it back) for
@@ -163,11 +227,13 @@ func (m *Manager) allow(req Request) (Result, error) {
 		m.releaseLentLocked(func(key string) bool { return m.peerDaemonIDLocked(key) == view.DaemonID })
 		logger.Info("computer no longer works with this one", applog.Computer(view.Name), "daemon", shortID(view.DaemonID), "asked_by", askerOf(req))
 	} else {
-		pairing := m.pairingOfLocked(view.DaemonID)
+		links := m.linksLocked(view.DaemonID)
+		pairing := pairingOf(links)
 		if pairing == "" {
 			return Result{}, fmt.Errorf("%s is not paired with %s", view.Name, m.name())
 		}
-		m.state.Allowed[view.DaemonID] = allowRecord{At: time.Now().UTC(), By: askerOf(req), Session: req.By, Pairing: pairing}
+		m.state.Allowed[view.DaemonID] = allowRecord{At: time.Now().UTC(), By: askerOf(req), Session: req.By, Pairing: pairing, Links: links}
+		m.resumeLentLocked(view.DaemonID)
 		logger.Info("the person allowed a computer to work with this one", applog.Computer(view.Name), "daemon", shortID(view.DaemonID), "asked_by", askerOf(req))
 	}
 	m.saveLocked()

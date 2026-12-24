@@ -57,6 +57,9 @@ func (m *Manager) TellOwner(session, summary string, details map[string]any) (bo
 	if !ok {
 		return false, nil
 	}
+	if !m.lends(record.ID) {
+		return true, CodedError(CodeNotAllowed, "the computer that started it may not work with this one now")
+	}
 	details = swapIDs(details, record.Session, record.ID)
 	ctx, cancel := context.WithTimeout(context.Background(), approvalWait)
 	defer cancel()

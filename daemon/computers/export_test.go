@@ -209,3 +209,12 @@ func PredatesSharing(m *Manager) {
 		delete(m.handlers, method)
 	}
 }
+
+// LapseYes makes the yes for a computer one said for links there are no more.
+func LapseYes(m *Manager, daemonID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	record := m.state.Allowed[daemonID]
+	record.Pairing, record.Links = "other", map[string]string{"out:" + daemonID: "out:gone"}
+	m.state.Allowed[daemonID] = record
+}

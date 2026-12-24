@@ -1,5 +1,6 @@
 import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
+import { refusedLine } from "../../core/computer/computerWork";
 import { serverForComputer } from "../../core/settings/computerTeam";
 import { workerComputerLabel } from "../../core/sessions/workerPresentation";
 import { listTime } from "../../core/sessions/listRow";
@@ -10,7 +11,7 @@ import { BusyPlace, StateView } from "../kit/wait";
 import { openNotificationLink } from "../push/push";
 import { NavPage } from "../shell/NavPage";
 import { nav, openWorkDetail } from "../shell/nav";
-import { answeredNow, askSessionWorks, connectCount, sessionWorkOf } from "../computer/sessionWorks";
+import { answeredNow, askSessionWorks, connectCount, sessionRefusedBy, sessionWorkOf } from "../computer/sessionWorks";
 import { daemon } from "../more/daemon";
 import { pairsHere, switchName } from "../computer/computers";
 
@@ -51,6 +52,7 @@ export function ElsewhereSession(props: { id: string; worker: () => Worker | und
   const ended = () => !w() || !live(w()!);
   const where = () => {
     const worker = w();
+    if (!worker && sessionRefusedBy(props.id)) return refusedLine(sessionRefusedBy(props.id));
     // Not listed any more: where it ran is known (its id is another computer's), why it went is not.
     if (!worker) return `It ran on another computer and ${current()?.name || "the computer in use"} no longer lists it.`;
     if (ended()) return `It ended ${workerComputerLabel(worker)}${worker.updated_at ? ` · ${listTime(worker.updated_at, new Date())}` : ""}.`;

@@ -92,6 +92,28 @@ describe("a Worker on another computer", () => {
     expect(app.texts().some((t) => t.startsWith("The program ended"))).toBe(false);
   }, 30_000);
 
+  // The second review of #175: the open chat stayed as it was, a message to it waited with a clock, and its page said
+  // only that it is not listed.
+  test("says so when its computer took back the yes: in the open chat, to a message, and on its page", async () => {
+    const said = "Mini no longer lets this computer use it. What ran there may run on.";
+    const work = { work_id: "w-ledger", revision: 1, title: "check-the-ledger", status: "running", progress_mode: "owned", attempt_session_id: remote().id, attempt_delegated: true, updated_at: new Date().toISOString() };
+    const app = await session(remote(), { brain: { workers: [], open_work: [], current_work: [work] }, refused_by: { [remote().id]: "Mini" }, replies: { send_input: { type: "input_failed", code: "computer_refused", message: "Mini no longer lets this computer use it; what ran there may run on" } } });
+    await app.waitUntil(() => app.texts().some((t) => t.includes("They agree, row for row.")), { timeout: 10_000 });
+    expect(app.texts()).not.toContain(said);
+    await app.type("id:composer", "half typed");
+    await app.host.send("app.daemonPush", { type: "worker_session_list", worker_sessions: [] });
+    await app.waitUntil(() => app.texts().includes(said), { timeout: 5_000 });
+    expect(app.texts().some((t) => t.includes("They agree, row for row."))).toBe(true);
+    // At once, not after the resends of a computer that could not take it.
+    await app.press("id:send");
+    await app.waitUntil(() => app.texts().some((t) => t.startsWith("Not sent")), { timeout: 5_000 });
+    // Opened again, nothing of it is listed: its page says the same.
+    await app.host.send("links.open", { url: "mewla://brain" });
+    await app.waitFor("id:composer", { timeout: 10_000 });
+    await app.host.send("links.open", { url: `mewla://sessions/${remote().id}` });
+    await app.waitUntil(() => app.texts().includes("Open its Work") && app.texts().includes(said), { timeout: 10_000 });
+  }, 30_000);
+
   test("is still read here once its agent ended", async () => {
     const app = await session(remote({ status: "done" }));
     await app.waitUntil(() => app.texts().some((t) => t.includes("They agree, row for row.")), { timeout: 10_000 });

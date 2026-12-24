@@ -18,6 +18,8 @@ export interface FakeDaemonState {
   live?: Record<string, unknown>;
   /** The Sessions `worker_session_list` sends; `create_session` and `kill_worker` change them. */
   worker_sessions?: Record<string, unknown>[];
+  /** The computer that took back the yes, by the Session that ran there. */
+  refused_by?: Record<string, string>;
   /** A connection's Session list is late: the test pushes it itself (`app.daemonPush` a `worker_session_list`). */
   holds_session_list?: boolean;
   /** Agent programs this computer does not have, each with the product name and install command `create_session`'s refusal carries (the daemon's agent_not_installed). */
@@ -356,7 +358,7 @@ export class FakeDaemon {
           const work = all.find((w) => w.attempt_session_id === id || (w.worker_sessions as { session_id?: string }[] | undefined)?.some((s) => s.session_id === id));
           if (!work) return [];
           const shown = (work.shown as { title?: string } | undefined)?.title;
-          return [{ session_id: id, work_id: work.work_id, title: shown || work.title, status: work.status, reviewing: work.attention_state === "reviewing", asks: Boolean(work.question), updated_at: work.updated_at }];
+          return [{ session_id: id, work_id: work.work_id, title: shown || work.title, status: work.status, reviewing: work.attention_state === "reviewing", asks: Boolean(work.question), updated_at: work.updated_at, ...(this.state.refused_by?.[id] ? { refused_by: this.state.refused_by[id] } : {}) }];
         });
         return reply("brain_session_works", { works });
       }

@@ -2056,6 +2056,8 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 			code := "send_input_failed"
 			if errors.Is(err, watcher.ErrPromptOpen) {
 				code = "prompt_open"
+			} else if s.computers.RefusedBy(raw.WorkerID) != "" {
+				code = "computer_refused"
 			}
 			s.sendJSON(conn, map[string]any{
 				"type":       "input_failed",
@@ -4083,9 +4085,15 @@ func (s *Server) handleBrainSessionWorks(conn *websocket.Conn, raw clientMessage
 		s.sendErrorWithRequestID(conn, raw.RequestID, "brain_unavailable", "Brain is not configured")
 		return
 	}
-	works := s.brain.SessionWorks(raw.SessionIDs)
-	if works == nil {
-		works = []brain.SessionWork{}
+	type named struct {
+		brain.SessionWork
+		// RefusedBy names the computer that took back this one's yes with the
+		// Session on it.
+		RefusedBy string `json:"refused_by,omitempty"`
+	}
+	works := []named{}
+	for _, work := range s.brain.SessionWorks(raw.SessionIDs) {
+		works = append(works, named{SessionWork: work, RefusedBy: s.computers.RefusedBy(work.SessionID)})
 	}
 	s.sendJSON(conn, map[string]any{
 		"type":       "brain_session_works",
