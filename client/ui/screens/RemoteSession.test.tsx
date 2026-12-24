@@ -57,7 +57,7 @@ describe("a Worker on another computer", () => {
   }, 30_000);
 
   test("on an older Mewla keeps its terminal, and says once what an update brings", async () => {
-    const old = remote({ capabilities: { ...caps, structured_events: false }, computer_outdated: true });
+    const old = remote({ capabilities: { ...caps, structured_events: false }, computer_outdated: true, status: "done" });
     const app = await session(old);
     await app.waitFor("id:terminal-notice", { timeout: 10_000 });
     expect(app.texts()).toContain("Update Mewla on Mini to get this Session's chat here.");

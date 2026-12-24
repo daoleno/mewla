@@ -17,7 +17,8 @@ import { pairsHere, switchName } from "../computer/computers";
 /** How long Switch to waits for the Worker's Work before it switches without it. */
 const OPEN_WAIT_MS = 4_000;
 
-const live = (worker: Worker) => worker.status === "running" || worker.status === "blocked" || worker.status === "unknown";
+/** Its agent is there: one that only reported "done" still has its process. */
+const live = (worker: Worker) => Boolean(worker.process_id) || worker.status === "running" || worker.status === "blocked" || worker.status === "unknown";
 
 /**
  * Whether a Session route must show this page instead of a terminal: a Worker of this computer's Brain that runs on

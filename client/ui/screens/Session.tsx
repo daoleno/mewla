@@ -885,7 +885,8 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
             <TerminalPane transport={transport} targetId={props.workerId} active={() => props.active() && terminalShown()} onOpenPath={(path) => openPath(path)} attach={terminalAttach}
               onClose={closable() ? closeEnded : undefined}
               program={() => (props.brain ? brain()?.host_worker?.provider || brain()?.host_executor?.provider : undefined) || (kind() === "terminal" ? undefined : kind())} />
-            <View class="absolute left-3 right-3 top-3 gap-2" style={{ pointerEvents: "box-none" }}>
+            {/* On a phone the Work's bar floats over the terminal's first 40: what is said here starts below it. */}
+            <View testID="terminal-notes" class="absolute left-3 right-3 gap-2" style={{ pointerEvents: "box-none", top: capsuled && brainWork() ? 52 : 12 }}>
             <If when={fallback()}><View testID="terminal-offline" class="gap-1.5 rounded-xl border border-border bg-card px-3 py-3">
                 <Text class="text-body font-semibold">{fallback()!.title}</Text>
                 <Text class="text-sub text-muted-foreground">{fallback()!.detail}</Text>
