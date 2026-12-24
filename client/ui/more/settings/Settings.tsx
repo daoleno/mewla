@@ -10,7 +10,8 @@ import { pet } from "../../pets/pets";
 import type { PageNav } from "../routes";
 import { current } from "../../session";
 import { AboutUpdateRow } from "../../update/AboutUpdateRow";
-import { runningBuild } from "../../update/packageUpdate";
+import { earlyUpdatesChanged, runningBuild } from "../../update/packageUpdate";
+import { earlyUpdates, earlyUpdatesOffered, keepEarlyUpdates, loadEarlyUpdates } from "../../update/early";
 import { markAppUpdateSeen, markMovedSeen, movedCard } from "../../update/hint";
 import { MovedCard, MovedRow } from "../../update/MovedRows";
 import { appUpdateWaiting } from "../../update/update";
@@ -95,6 +96,18 @@ export function Settings(props: { nav: PageNav }) {
     if (top && lifecycle() === "active" && movedCard()) untracked(markMovedSeen);
   });
   const choosingAppearance = signal(false);
+  void loadEarlyUpdates();
+  // Turning it off may start the app again as its own code, on this page (update/packageUpdate.ts).
+  const changingEarly = signal(false);
+  const chooseEarly = async (on: boolean) => {
+    changingEarly.set(true);
+    try {
+      await keepEarlyUpdates(on);
+      if (!(await earlyUpdatesChanged(on))) await keepEarlyUpdates(!on);
+    } finally {
+      changingEarly.set(false);
+    }
+  };
   followFriends();
   if (!onWeb()) void loadStrongAlerts();
   followUsage();
@@ -155,9 +168,10 @@ export function Settings(props: { nav: PageNav }) {
 
       <If when={isMacApp()}><MacConnectionsSection /></If>
 
-      {/* Labs: first-level features still being tried, off until turned on; the current computer holds each switch. */}
-      <If when={cardsSwitch().enabled !== null || comicsSwitch().enabled !== null}>
+      {/* Labs: first-level features still being tried, off until turned on; the current computer holds each switch, but for Early updates, which is this phone's. */}
+      <If when={cardsSwitch().enabled !== null || comicsSwitch().enabled !== null || earlyUpdatesOffered}>
         <Section title="Labs" testID="settings-labs">
+          <If when={earlyUpdatesOffered}><SwitchRow testID="labs-early" lead={tile("refresh")} title="Early updates" checked={earlyUpdates()} busy={changingEarly()} onChange={(on) => void chooseEarly(on)} /></If>
           <If when={cardsSwitch().enabled !== null}><SwitchRow testID="labs-cards" lead={tile("flask")} title="Interactive cards" subtitle={cardsSwitch().error || undefined}
             checked={cardsOn()} busy={cardsSwitch().busy} onChange={chooseCards} /></If>
           <If when={comicsSwitch().enabled !== null}><SwitchRow testID="labs-comics" lead={tile("paw")} title="Comics" subtitle={comicsSwitch().error || comicsSwitch().say || undefined}

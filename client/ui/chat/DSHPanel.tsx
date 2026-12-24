@@ -5,6 +5,7 @@ import { GuardedSheet as Sheet } from "../shell/AppSheet";
 import { dshInteraction, watchDSHInteractions, type DSHAnswer, type DSHInteraction, type DSHInteractionSnapshot, type DSHSessionRun } from "../../core/session/dshInteractions";
 import type { Transport } from "../../core/transport";
 import { Icon } from "../icons/Icon";
+import { holdsApp } from "../shell/held";
 
 type Values = Record<string, { selected: string[]; custom?: string }>;
 
@@ -19,6 +20,7 @@ export function DSHPanel(props: { transport: Transport; run: DSHSessionRun }) {
   const open = signal(false);
   const busy = signal(false);
   const values = signal<Values>({});
+  holdsApp(() => Object.keys(values()).length > 0);
   const stop = watchDSHInteractions(props.transport, props.run, (next, message) => {
     snapshot.set(next);
     error.set(message ?? "");

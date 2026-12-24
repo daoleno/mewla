@@ -1,3 +1,4 @@
+import { isEarlyVersion } from "../update/packageUpdate";
 import { compareVersions, parseVersion } from "../update/version";
 
 /**
@@ -146,6 +147,15 @@ export function newestOf(...versions: (string | null | undefined)[]): string | n
     if (best === null || (compareVersions(version, best) ?? 0) > 0) best = version;
   }
   return best;
+}
+
+/**
+ * Whether the app came to a new release since it last ran as `before` (unknown: before it kept this). An early
+ * package (Settings > Labs) is no release: several a day must not each leave a line in Brain's chat.
+ */
+export function cameToRelease(running: string, before?: string): boolean {
+  if (isEarlyVersion(running)) return false;
+  return !before || (compareVersions(running, before) ?? 0) > 0;
 }
 
 /** Whether a release is news: newer than the baseline and no newer than the Mewla the person runs. */

@@ -11,6 +11,7 @@ import { ActionButton, AgentPill, Avatar, deletePost, fail, FriendsPageFrame, op
 import { currentServerId, followFriends, followPage, serverFor } from "./state";
 import { showAlert } from "../../shell/alert";
 import { agreeToRules } from "./rules";
+import { holdsText } from "../../shell/held";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -51,6 +52,7 @@ export function Post(props: { id: string; nav: PageNav; top: () => boolean }) {
   const comments = signal<FriendsComment[]>([]);
   const author = signal<FriendsPerson | null>(null);
   const draft = signal("");
+  holdsText(draft);
   const sending = signal(false);
   const from = signal(currentServerId());
   const owner = videoOwner();

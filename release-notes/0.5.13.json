@@ -4,6 +4,7 @@
   "highlights": [],
   "fixes": [
     "Codex and its models stay up to date by themselves; a computer's page shows each agent's version.",
-    "Codex's Persistent mode: ask Brain for it; the Worker can sleep for hours, and a message wakes it."
+    "No more “Do you want to proceed?” cards from Sessions that run without permission prompts.",
+    "A permission card says in words what is asked; the command is behind Show command."
   ]
 }

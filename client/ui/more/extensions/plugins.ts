@@ -10,6 +10,7 @@ import { servers } from "../../session";
 import { daemon, daemonState } from "../daemon";
 import { inFront } from "../../kit/inFront";
 import { writeClipboard } from "../../kit/clipboard";
+import { holdingApp } from "../../shell/held";
 
 /**
  * The Plugins of the current computer: one connect flow per computer, made when
@@ -120,7 +121,8 @@ void webReturn.then((returned) => {
 });
 
 export const phoneGoogle: GoogleBrowser = {
-  open: async (session) => (await host.call("app.googleSignIn", session, { timeout: 610_000 })) as string | null,
+  // The person is in the browser until it answers: the app waits for them as it is.
+  open: (session) => holdingApp(host.call("app.googleSignIn", session, { timeout: 610_000 })) as Promise<string | null>,
   stop: (id) => void host.call("app.googleStop", { id }).catch(() => {}),
 };
 

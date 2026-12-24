@@ -305,14 +305,14 @@ export function requestsOf(input: Pick<TrayInput, "workers" | "brainHost" | "bra
     const model = sessionRowModel(worker);
     const base = { where, source: titleOf(worker), workerId: worker.id, agent: model.kind, flavor: model.flavor };
     const decisions = (worker.approvals ?? []).filter((approval) => !isQuestionApproval(approval));
-    // A delegated Session's permission reaches the person in words, not as its command: with the command off the
-    // row there is no one-tap either, so it is read on the card before it is allowed.
+    // A permission reaches the person in words, not as its command. A delegated Session's has no one-tap: with
+    // the command off the row, it is read on the card before it is allowed.
     const says = worker.asking;
     const words = says ? { title: says, ask: says, question: says, says } : undefined;
     if (decisions.length > 0) {
-      for (const approval of decisions) out.push({ ...base, key: `approval:${worker.id}:${approval.id}`, kind: "approval", ...(words ?? { title: approvalTitle(approval), ask: approvalAsk(approval), question: approvalAsk(approval), oneTap: approvalOneTap(worker.id, approval) }) });
+      for (const approval of decisions) out.push({ ...base, key: `approval:${worker.id}:${approval.id}`, kind: "approval", ...(words ?? { title: approvalTitle(approval), ask: approvalAsk(approval), question: approvalAsk(approval) }), oneTap: worker.delegated && words ? undefined : approvalOneTap(worker.id, approval) });
     } else if (worker.prompt) {
-      out.push({ ...base, key: promptRequestKey(worker.id, worker.prompt), kind: "prompt", ...(words ?? { title: promptTitle(worker.prompt), ask: promptAsk(worker.prompt), question: promptQuestion(worker.prompt), oneTap: promptOneTap(worker.id, worker.prompt) }) });
+      out.push({ ...base, key: promptRequestKey(worker.id, worker.prompt), kind: "prompt", ...(words ?? { title: promptTitle(worker.prompt), ask: promptAsk(worker.prompt), question: promptQuestion(worker.prompt) }), oneTap: worker.delegated && words ? undefined : promptOneTap(worker.id, worker.prompt) });
     } else if (worker.needs_attention) {
       // Blocked on something the computer could not read: its card says "Open terminal".
       const said = readableSummary(worker.summary) || "Waiting for you";

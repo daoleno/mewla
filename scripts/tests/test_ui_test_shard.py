@@ -40,6 +40,16 @@ class UITestShardTests(unittest.TestCase):
         buckets = shard.shards(["new/New.test.tsx", "a.test.tsx"], 2, {"a.test.tsx": 100})
         self.assertEqual(buckets, [["a.test.tsx"], ["new/New.test.tsx"]])
 
+    def test_what_a_phone_run_leaves_out_opens_only_mewla_for_mac(self):
+        files = shard.test_files()
+        for name in shard.MAC_ONLY:
+            self.assertIn(name, files)
+            text = (shard.CLIENT_UI / name).read_text(encoding="utf-8")
+            if name.endswith("MacGuide.test.tsx"):
+                text = (shard.CLIENT_UI / "permissions/regress/macGuide.ts").read_text(encoding="utf-8")
+            self.assertIn('platform: "macos"', text)
+            self.assertNotRegex(text, r'platform: "(android|ios|web|linux|windows)"')
+
     def test_shards_are_balanced_by_measured_seconds(self):
         weights = shard.load_weights()
         buckets = shard.shards(shard.test_files(), 4, weights)
