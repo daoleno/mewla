@@ -373,7 +373,7 @@ func TestTheBriefCountsOnlyBrainsMessagesAsLaterAsks(t *testing.T) {
 		{Kind: "user_message", Timestamp: at(62), Body: "Brain: the reviewer found #134 makes 2 unit tests fail on main." + contract},
 		{Kind: "assistant_message", Timestamp: at(90), Body: "after now"},
 	}}
-	brief, scopeAdded := buildProgressBrief(item, conversation, nil, nil, created.Add(65*time.Minute))
+	brief, scopeAdded := buildProgressBrief(item, conversation, nil, nil, nil, created.Add(65*time.Minute))
 	if !scopeAdded {
 		t.Fatal("Brain's follow-up after the last judgment did not count")
 	}
@@ -387,7 +387,7 @@ func TestTheBriefCountsOnlyBrainsMessagesAsLaterAsks(t *testing.T) {
 			t.Errorf("brief has %q", unwanted)
 		}
 	}
-	if _, again := buildProgressBrief(item, conversation, nil, nil, created.Add(61*time.Minute)); again {
+	if _, again := buildProgressBrief(item, conversation, nil, nil, nil, created.Add(61*time.Minute)); again {
 		t.Fatal("scope counted before Brain wrote")
 	}
 }

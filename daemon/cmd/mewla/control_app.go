@@ -68,6 +68,7 @@ type controlWatcher interface {
 	KillCompletedSession(sessionID, turnID string) error
 	CapturePaneContent(sessionID string) (string, error)
 	ProbeProviderEvidence(sessionID string) (watcher.ProviderActivityObservation, bool, error)
+	ProbeProviderTranscript(sessionID string) (watcher.ProviderActivityObservation, bool)
 	ResolveOwnedGeneration(sessionID string) (watcher.OwnedGeneration, error)
 	ResolveBrainHostGeneration(sessionID string) (watcher.OwnedGeneration, error)
 	ResolveDelegatedControl(sessionID string) (watcher.OwnedGeneration, error)
