@@ -1,5 +1,5 @@
 // The files of a message being written, every state (--entry ui/fixture/AttachmentsApp.tsx): one photo going up, up and
-// failed, four photos, a photo and a PDF, a video and files, and the same pictures once sent; phone light and dark, desktop.
+// failed, four photos, a photo and a PDF, a video and files, and a sent message with pictures and files; phone light and dark, desktop.
 await app.waitFor("id:composer", { timeout: 20000 });
 for (const state of ["uploading", "ready", "failed", "four", "mixed", "files"]) {
   await app.press(`id:state-${state}`);
