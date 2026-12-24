@@ -175,3 +175,52 @@ func TestAnAskInAReplyIsItsWorksQuestion(t *testing.T) {
 		t.Errorf("the Work's own question comes first: %q", got)
 	}
 }
+
+// Brain read an event and set what the Work waits for: that settles it for the
+// list, though the lifecycle keeps the event open. Eight Triggers Brain had
+// told to keep watching would have read as stuck.
+func TestAWaitBrainSetSettlesTheEventBeforeIt(t *testing.T) {
+	store, service, _, _ := newUserActionService(t)
+	item, err := store.CreateWork(Work{Title: "Watch the page", Objective: "say when it changes", CompletionPolicy: CompletionBounded})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, opened, err := service.RaiseWorkEvent(WorkEvent{WorkID: item.ID, Kind: "trigger.fired", DedupeKey: "f1", Summary: "changed", SourceName: "check", Actionable: true}); err != nil || !opened {
+		t.Fatalf("event opened = %v, %v", opened, err)
+	}
+	item, _ = store.Work(item.ID)
+	if facts := store.workListFacts(item); facts.ReviewSince == nil {
+		t.Fatal("an event nobody settled is not on the list")
+	}
+	waiting, next := WorkWaiting, "the next change"
+	if _, err := store.UpdateWork(item.ID, WorkUpdate{Status: &waiting, WaitFor: &next}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := service.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	place := func() string {
+		list := NewWorkList(snapshot, time.Now().Add(48*time.Hour))
+		for name, rows := range map[string][]WorkRow{"progress": list.Progress, "stuck": list.Stuck, "waiting": list.Waiting} {
+			for _, row := range rows {
+				if row.ID == item.ID {
+					return name
+				}
+			}
+		}
+		return ""
+	}
+	if got := place(); got != "waiting" {
+		t.Fatalf("Brain said what it waits for, yet two days on it is %q", got)
+	}
+	for index := range snapshot.CurrentWork {
+		snapshot.CurrentWork[index].List.Trigger = true
+	}
+	for index := range snapshot.OpenWork {
+		snapshot.OpenWork[index].List.Trigger = true
+	}
+	if got := place(); got != "" {
+		t.Fatalf("a Trigger back at its watch is on the page as %q", got)
+	}
+}

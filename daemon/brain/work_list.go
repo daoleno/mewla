@@ -64,8 +64,11 @@ type WorkListFacts struct {
 	CreatedAt time.Time
 	// MentionedAt is the person's last message about it; zero for none.
 	MentionedAt time.Time
-	// ReviewSince is when the result Brain has not settled came back.
+	// ReviewSince is when the result or firing Brain has not settled came back.
 	ReviewSince *time.Time
+	// Parked: Brain set what the Work waits for after its open event came, so
+	// that event asks nothing more of it (a Trigger's "keep watching").
+	Parked bool
 	// Trigger: a Trigger owns it and has its own page.
 	Trigger bool
 }
@@ -100,8 +103,12 @@ func (s *Store) workListFacts(item Work) WorkListFacts {
 		return facts
 	}
 	if st, err := s.fsmState(item.ID); err == nil && st != nil && st.Review != nil {
-		at := st.Review.OpenedAt.UTC()
-		facts.ReviewSince = &at
+		if st.Wake != nil && st.Wake.Since.After(st.Review.OpenedAt) {
+			facts.Parked = true
+		} else {
+			at := st.Review.OpenedAt.UTC()
+			facts.ReviewSince = &at
+		}
 	} else if item.Review != nil && !item.Review.RequiredAt.IsZero() {
 		at := item.Review.RequiredAt.UTC()
 		facts.ReviewSince = &at
@@ -296,7 +303,7 @@ func placeWork(work CurrentWork, workers map[string]WorkerRef, asked bool, said,
 		out.place = placeProgress
 	case work.List.ReviewSince != nil:
 		since(work.List.ReviewSince)
-	case work.Status == WorkNeedsInput, work.AttentionState != "":
+	case work.Status == WorkNeedsInput, work.AttentionState != "" && !work.List.Parked:
 		since(work.AttentionSince)
 	case said.After(heard) && !(work.AttentionSince != nil && work.AttentionSince.After(said)):
 		// Brain has not read it, nor put the Work anywhere since.
