@@ -5,10 +5,10 @@ import type { ActivityTimelineItem } from "./activityTypes";
 import type { TimelineItem } from "./types";
 import { ABOVE, BELOW, toolNeighbours } from "./toolGroups";
 
-// The thread of the owner's picture (12-25 00:01) in its shape, with made-up words: a reply, one turn of three calls,
-// five turns of one call, each turn closed on nothing but the closing line, then the person's message the next day.
+// The shape of the owner's report, every word, date and time made up: a reply, one turn of three calls, five turns
+// of one call, each turn closed on nothing but the closing line, then the person's message after midnight.
 let seq = 0;
-const at = (minutes: number) => new Date(2026, 11, 24, 23, minutes).toISOString();
+const at = (minutes: number) => new Date(2031, 2, 10, 23, minutes).toISOString();
 
 function call(minutes: number, intent: string, ms: number, extra: Partial<CodexConversationEvent> = {}): CodexConversationEvent {
   seq += 1;
@@ -42,25 +42,31 @@ const read = (items: TimelineItem[]) =>
   items.map((item) => (item.type === "message" ? `${item.role}: ${item.body}` : (item as ActivityTimelineItem).title));
 
 const picture = () => [
-  reply(56, "Two small faults remain.\n\n<!--needs nothing-->"),
-  call(56, "Send the faults on", 6000), call(56, "Look up the picker", 500, { kind: "tool", tool_name: "Read", tool: { kind: "read", target: "a.md", status: "done", duration_ms: 300 } }), call(56, "See who has it", 300), reply(56),
-  call(57, "Give the times", 16000), reply(57),
-  call(57, "Settle the first notice", 383), reply(57),
-  call(58, "Settle the second notice", 1100), reply(58),
-  call(59, "Settle the third notice", 211), reply(59),
-  call(59, "Give it a date", 292), reply(59),
+  reply(50, "Two things are left.\n\n<!--needs nothing-->"),
+  call(50, "Pass them on", 4000), call(50, "Open the list", 200, { kind: "tool", tool_name: "Read", tool: { kind: "read", target: "a.md", status: "done", duration_ms: 200 } }), call(50, "Count them", 100), reply(50),
+  call(51, "Answer the first", 9000), reply(51),
+  call(52, "Close the second", 500), reply(52),
+  call(53, "Close the third", 700), reply(53),
+  call(54, "Close the fourth", 300), reply(54),
+  call(55, "Date the fifth", 400), reply(55),
   person(61),
 ];
 
 describe("turns without words are one quiet row", () => {
   test("the picture's six rows are one, with their whole time, and open onto every step", () => {
     const items = rows(picture());
-    expect(read(items)).toEqual(["assistant: Two small faults remain.", "Ran 7 commands, read 1 file", "user: And now?"]);
+    expect(read(items)).toEqual(["assistant: Two things are left.", "Ran 7 commands, read 1 file", "user: And now?"]);
     const block = items[1] as ActivityTimelineItem;
-    expect(block.ledger?.durationMs).toBe(6000 + 300 + 300 + 16000 + 383 + 1100 + 211 + 292);
+    expect(block.ledger?.durationMs).toBe(4000 + 200 + 100 + 9000 + 500 + 700 + 300 + 400);
     expect(block.steps).toHaveLength(8);
     // Alone among its neighbours: a message's room above and below, none inside.
     expect(toolNeighbours(items).size).toBe(0);
+  });
+
+  test("where the computer has already taken the closing lines out, it is the same one row", () => {
+    const stripped = picture().flatMap((event) =>
+      event.body === "<!--needs nothing-->" ? [] : [{ ...event, body: event.body?.replace("\n\n<!--needs nothing-->", "") }]);
+    expect(read(rows(stripped))).toEqual(["assistant: Two things are left.", "Ran 7 commands, read 1 file", "user: And now?"]);
   });
 
   test("a running turn shows on its own, and joins when it ends without words", () => {
@@ -91,10 +97,16 @@ describe("turns without words are one quiet row", () => {
     expect(read(items)).toEqual(["Ran 2 commands", "Ran 2 commands", "assistant: It passed.", "Settle three"]);
   });
 
-  test("a card ends the row, and so does a failed turn's own row", () => {
+  test("a card ends the row", () => {
     const card = { id: "card", seq: 900, timestamp: at(12), kind: "status", role: "assistant", title: "Signed out", body: "Sign in again.", status: "warning", source: "browser_notice" } as CodexConversationEvent;
     const items = rows([call(10, "Settle one", 100), reply(10), call(11, "Settle two", 100), reply(11), card, call(13, "Settle three", 100), reply(13), call(14, "Settle four", 100), reply(14)]);
     expect(read(items)).toEqual(["Ran 2 commands", "Signed out", "Ran 2 commands"]);
+  });
+
+  test("a failed turn's row ends it too", () => {
+    const failed = { id: "failed", seq: 901, timestamp: at(12), kind: "status", title: "Codex error", body: "usage limit reached", status: "failed", source: "codex_rollout" } as CodexConversationEvent;
+    const items = rows([call(10, "Settle one", 100), reply(10), call(11, "Settle two", 100), reply(11), failed, call(13, "Settle three", 100), reply(13)]);
+    expect(read(items)).toEqual(["Ran 2 commands", "Codex error", "Settle three"]);
   });
 
   test("a new day starts a new row", () => {
@@ -104,7 +116,7 @@ describe("turns without words are one quiet row", () => {
 
   test("Mewla for Mac keeps a silent turn's calls in the row, after the words before them", () => {
     const items = rows(picture(), undefined, true);
-    expect(read(items)).toEqual(["assistant: Two small faults remain.", "Ran 7 commands, read 1 file", "user: And now?"]);
+    expect(read(items)).toEqual(["assistant: Two things are left.", "Ran 7 commands, read 1 file", "user: And now?"]);
     const words = rows([call(10, "Settle one", 100), reply(10), call(11, "Read it", 100), reply(11, "It passed."), call(11, "Note it", 100)], running, true);
     expect(read(words)).toEqual(["Settle one", "assistant: It passed.", "Ran 2 commands", "Working"]);
   });
