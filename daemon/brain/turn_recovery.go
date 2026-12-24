@@ -79,10 +79,7 @@ func (s *Store) TurnRecoveries(sessionID, turnID string) (string, []watcher.Turn
 	workID := string(st.ID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return "", nil, false, err
-	}
+	database := s.readPresentationLocked()
 	records := []watcher.TurnRecovery{}
 	for _, event := range database.BrainWorkEvents {
 		if event.WorkID != workID || event.Kind != workEventKindAutoResumed {

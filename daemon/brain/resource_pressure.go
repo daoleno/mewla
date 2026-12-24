@@ -18,16 +18,16 @@ func (s *Service) ResourceWorkContext(consumers []watcher.ProcessConsumer) ([]wa
 	if s == nil || s.store == nil {
 		return consumers, 0, 0, nil
 	}
+	// The committed image is never changed in place: its rows are only looked
+	// at here, and may be after the lock is let go.
 	s.store.mu.Lock()
-	database, err := s.store.loadPresentationLocked()
+	database := s.store.readPresentationLocked()
 	s.store.mu.Unlock()
-	if err != nil {
-		return consumers, 0, 0, err
-	}
-	byWorker := map[string]Work{}
-	byID := map[string]Work{}
+	byWorker := map[string]*Work{}
+	byID := map[string]*Work{}
 	queued, inflight := 0, 0
-	for _, item := range database.BrainWork {
+	for index := range database.BrainWork {
+		item := &database.BrainWork[index]
 		byID[item.ID] = item
 		if item.AttemptSessionID != "" {
 			old, ok := byWorker[item.AttemptSessionID]
@@ -44,8 +44,9 @@ func (s *Service) ResourceWorkContext(consumers []watcher.ProcessConsumer) ([]wa
 	}
 	// Finished Work can have no current Attempt; accepted Turn lineage retains
 	// its exact Session owner for orphan attribution without per-consumer reads.
-	latest := map[string]TurnRecord{}
-	for _, turn := range database.BrainTurns {
+	latest := map[string]*TurnRecord{}
+	for index := range database.BrainTurns {
+		turn := &database.BrainTurns[index]
 		old, ok := latest[turn.SessionID]
 		if !ok || turn.AcceptedAt.After(old.AcceptedAt) {
 			latest[turn.SessionID] = turn

@@ -416,10 +416,7 @@ func (s *Store) WorkDetail(workID string, workers []WorkerRef) (WorkDetail, erro
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return WorkDetail{}, err
-	}
+	database := s.readPresentationLocked()
 	index := workIndex(database.BrainWork, workID)
 	if workID == "" || index < 0 {
 		return WorkDetail{}, ErrWorkNotFound

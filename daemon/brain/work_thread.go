@@ -92,16 +92,13 @@ func (s *Store) workThreadSourcesOf(workID string) (workThreadSources, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return workThreadSources{}, err
-	}
+	database := s.readPresentationLocked()
 	index := workIndex(database.BrainWork, strings.TrimSpace(workID))
 	if index < 0 {
 		return workThreadSources{}, ErrWorkNotFound
 	}
 	item := database.BrainWork[index]
-	src := workThreadSources{work: item, ids: map[string]bool{item.ID: true}}
+	src := workThreadSources{work: cloneWork(item), ids: map[string]bool{item.ID: true}}
 	for _, other := range database.BrainWork {
 		if other.Shown != nil && other.Shown.MergedInto == item.ID {
 			src.ids[other.ID] = true
@@ -115,7 +112,7 @@ func (s *Store) workThreadSourcesOf(workID string) (workThreadSources, error) {
 	}
 	for _, event := range database.BrainWorkEvents {
 		if src.ids[event.WorkID] {
-			src.events = append(src.events, event)
+			src.events = append(src.events, cloneWorkEvent(event))
 		}
 	}
 	for _, record := range records {
