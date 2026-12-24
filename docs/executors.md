@@ -26,6 +26,25 @@ installs that agent and moves Brain onto it.
 An agent that needs a sign-in shows its own screen; for Brain, **Brain can't
 start** quotes it and **Open terminal** lets you answer there.
 
+### Kept up to date
+
+On macOS and Linux, Mewla keeps Codex up to date by itself, and with it the
+background service Codex runs, so a new model does not wait for you to update.
+It looks once a day, and when a Session asks for a model the installed Codex
+does not list. A new version is first tried in a folder of its own, the way
+Mewla uses it. Only one that works is installed, the way yours was: with
+Codex's installer, npm, pnpm, bun or Homebrew. It never uses `sudo`, never adds
+a second copy, and waits while a Codex Session has a turn running. Sessions
+already open keep the version they started with.
+
+A computer's page shows the version of each agent on it. One that could not be
+updated says why there, with what to do.
+
+Mewla leaves alone a Codex that belongs to another app or tool, one you put on
+a release by name, and one whose own updates you turned off.
+`MEWLA_NO_AUTOUPDATE=1` turns this off along with
+[Mewla's own updates](install-daemon.md#automatic-updates).
+
 ## Choose Brain's agent and model
 
 Open Brain's menu (**⋯** in Brain's header):
