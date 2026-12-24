@@ -55,19 +55,29 @@ var (
 	now       = time.Now
 )
 
-// copyAge is how long a program's copy is taken for the same: behind a
-// version manager's shim, finding it starts a process, and one page asks many
-// times.
-const copyAge = 5 * time.Second
+const (
+	// copyAge is how long a program's copy, or that there is none, is taken for
+	// the same: behind a version manager's shim, finding it starts a process,
+	// and one page asks many times.
+	copyAge = 5 * time.Second
+	// slowLookup: a lookup that took this long met a version manager that does
+	// not answer. What it found, or that it found nothing, stands as long as a
+	// program that does not answer is left alone.
+	slowLookup = 2 * time.Second
+)
 
-type foundCopy struct {
-	agentcopy.Copy
-	at time.Time
+type lookup struct {
+	mu    sync.Mutex
+	found agentcopy.Copy
+	err   error
+	until time.Time
+	notes logonce.Log
 }
 
 var (
-	copiesMu sync.Mutex
-	copies   = map[string]foundCopy{} // by program and PATH
+	lookupsMu   sync.Mutex
+	lookups     = map[string]*lookup{} // by program and PATH
+	resolveCopy = agentcopy.Resolve
 )
 
 // Resolve finds the program a launch starts ("claude", "/opt/codex/bin/codex"),
@@ -77,23 +87,50 @@ var (
 func Resolve(program string) (path, identity string, err error) {
 	program = strings.TrimSpace(program)
 	key := program + "\x00" + os.Getenv("PATH")
-	copiesMu.Lock()
-	found, ok := copies[key]
-	copiesMu.Unlock()
-	info, gone := os.Stat(found.Real)
-	if !ok || gone != nil || now().Sub(found.at) >= copyAge {
-		if found.Copy, err = agentcopy.Resolve(program); err != nil {
-			return "", "", err
-		}
-		if info, err = os.Stat(found.Real); err != nil {
-			return "", "", err
-		}
-		found.at = now()
-		copiesMu.Lock()
-		copies[key] = found
-		copiesMu.Unlock()
+	lookupsMu.Lock()
+	entry := lookups[key]
+	if entry == nil {
+		entry = &lookup{}
+		lookups[key] = entry
 	}
-	return found.Program, fmt.Sprintf("%s|%d|%d", found.Real, info.Size(), info.ModTime().UnixNano()), nil
+	lookupsMu.Unlock()
+
+	// One lookup at a time for one program; callers that wait get its answer.
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	info, gone := os.Stat(entry.found.Real)
+	if !now().Before(entry.until) || entry.err == nil && gone != nil {
+		entry.find(program)
+		info, gone = os.Stat(entry.found.Real)
+	}
+	if entry.err != nil {
+		return "", "", entry.err
+	}
+	if gone != nil {
+		return "", "", gone
+	}
+	return entry.found.Program, fmt.Sprintf("%s|%d|%d", entry.found.Real, info.Size(), info.ModTime().UnixNano()), nil
+}
+
+// find looks for program's copy and says how long the answer stands. An agent
+// that is not installed is no fault and not logged; a lookup that hangs is,
+// once.
+func (l *lookup) find(program string) {
+	started := now()
+	l.found, l.err = resolveCopy(program)
+	ended := now()
+	if ended.Sub(started) < slowLookup {
+		l.until = ended.Add(copyAge)
+		l.notes.Note("agentmodels.lookup", nil)
+		return
+	}
+	l.until = ended.Add(failureAge)
+	slow := fmt.Errorf("finding %s took over %s (does its version manager answer?); not looked for again for %s", program, slowLookup, failureAge)
+	if l.err != nil {
+		l.err = fmt.Errorf("%w: %w", slow, l.err)
+		slow = l.err
+	}
+	l.notes.Note("agentmodels.lookup", slow)
 }
 
 // Ask runs one of program's own informational commands and returns what it

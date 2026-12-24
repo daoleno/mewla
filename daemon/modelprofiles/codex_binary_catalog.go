@@ -2,7 +2,9 @@ package modelprofiles
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"sync"
 
@@ -55,6 +57,9 @@ func NewCodexCatalogReader(find func() (string, error)) CodexCatalogReader {
 			return CodexCatalog{}, err
 		}
 		raw, err := agentmodels.Ask(binary, agentmodels.Sources[ExecutorCodex].Catalog...)
+		if errors.Is(err, exec.ErrNotFound) {
+			return CodexCatalog{}, err // no Codex here (agentmodels logs a lookup that hangs)
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		if err == nil && (len(parsed) == 0 || &parsed[0] != &raw[0]) {

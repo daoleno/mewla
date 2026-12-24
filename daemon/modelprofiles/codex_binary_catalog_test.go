@@ -3,9 +3,12 @@ package modelprofiles
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 )
 
 const fakeCodexCatalog = `{"models":[
@@ -101,6 +104,18 @@ func TestAnEmptyAnswerAfterAGoodOneIsAFailedRead(t *testing.T) {
 	}
 	if catalog, err := read(); err == nil || !strings.Contains(err.Error(), "printed nothing") {
 		t.Fatalf("catalog = %v err = %v", catalog.IDs, err)
+	}
+}
+
+// A computer without Codex has nothing to report.
+func TestNoCodexIsNoWarning(t *testing.T) {
+	log := applogtest.Capture(t)
+	read := NewCodexCatalogReader(func() (string, error) { return "codex-that-is-not-installed", nil })
+	if _, err := read(); !errors.Is(err, exec.ErrNotFound) {
+		t.Fatalf("err = %v", err)
+	}
+	if log.String() != "" {
+		t.Fatalf("log = %s", log.String())
 	}
 }
 
