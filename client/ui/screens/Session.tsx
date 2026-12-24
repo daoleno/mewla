@@ -26,7 +26,7 @@ import { getInterfaceRenderModes, getWorkerAliases, setInterfaceRenderMode, setW
 import { sessionRowModel } from "../../core/sessions/listRow";
 import { sessionSkillsPage } from "../../core/extensions/agentExtensionsModel";
 import { makeSessionKey } from "../../core/sessions/sessionKeys";
-import { presentWorker } from "../../core/sessions/workerPresentation";
+import { presentWorker, workerComputerLabel } from "../../core/sessions/workerPresentation";
 import { sessionStateWord } from "../../core/sessions/workerStatusPresentation";
 import { resolveComposerModelControl, runtimeSwitchNote } from "../../core/session/sessionModelHelpers";
 import { canSwitchModel, getThreadRuntime } from "../../core/session/sessionRequests";
@@ -141,12 +141,12 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   // Before the computer's list is in (a reload, a link, a notification's cold start) a Session with a chat still reads
   // as a plain terminal, so the terminal counts as out of sight until then: this screen's width never becomes its size.
   const terminalShown = () => mode() === "terminal" && (Boolean(props.brain) || workersHydrated());
-  // A Session this computer ran for another computer's Brain (`lent_to`) whose agent ended: its pane is gone, and
-  // nothing is sent to it from here. With no conversation to show (an empty chat once read, or no chat at all) the
+  // A Session this computer ran for another computer's Brain (`lent_to`) whose agent ended: its pane is gone (no
+  // process; one that only reported "done" still has it), and nothing is sent to it from here. With no conversation to show (an empty chat once read, or no chat at all) the
   // page says so and leads back, never "Ready, send a message" nor an empty terminal (computers round 5).
   const lentEnded = computed(() => {
     const w = shownWorker();
-    return !props.brain && Boolean(w?.lent_to) && w!.status !== "running" && w!.status !== "blocked" && w!.status !== "unknown";
+    return !props.brain && Boolean(w?.lent_to) && !w!.process_id && w!.status !== "running" && w!.status !== "blocked" && w!.status !== "unknown";
   });
   const chooseMode = (next: "chat" | "terminal") => {
     if (next === "chat" && untracked(blocked).blockKey) dismissedBlock.set(untracked(blocked).blockKey);
@@ -667,8 +667,10 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   // The folder, unless the title already is it (a Session without a name of its own): "proj", not "proj / proj · Idle".
   const projectWord = () => {
     const folder = worker()?.cwd ? pathBasename(worker()!.cwd!) : "";
-    return folder && folder !== title() ? folder : "";
+    return [folder && folder !== title() ? folder : "", elsewhere()].filter(Boolean).join(" · ");
   };
+  /** "on Mini": where it runs, when that is another computer. */
+  const elsewhere = () => (shownWorker()?.computer ? workerComputerLabel(shownWorker()!) : "");
 
   // The capsule header on a phone (SPEC §11, core/shell/capsule.ts): it collapses while the person reads the
   // chat, and comes back at the newest end, on a tap of its name, and when something needs them. The terminal
@@ -722,6 +724,8 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const nameStyle = () => {
     if (capsule.collapsed()) return { ...CAPSULE.nameCompact, lines: 1 };
     if (rail()) return { ...CAPSULE.name, lines: 1 };
+    // Where it runs is the second line, so its name keeps to one.
+    if (elsewhere()) return { ...(nameIsLong() ? CAPSULE.nameLong : CAPSULE.name), lines: 1 };
     return nameIsLong() ? { ...CAPSULE.nameLong, lines: 2 } : { ...CAPSULE.name, lines: 1 };
   };
   // The Brain Work this Session works on, while it is open: one bar under the header leads back to it (owner 12-09).
@@ -759,7 +763,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   // Mewla for Mac's bar has no second line: who runs it and where are the mark's label and the ⋯ menu's title.
   const whoLine = () => props.brain
     ? `${worker() ? presentWorker(worker()!).typeLabel : "Brain"} · workspace`
-    : [shownWorker() ? presentWorker(shownWorker()!).typeLabel : "", projectWord() || (worker()?.cwd ? pathBasename(worker()!.cwd!) : "")].filter(Boolean).join(" · ");
+    : [shownWorker() ? presentWorker(shownWorker()!).typeLabel : "", ...(worker()?.cwd ? [pathBasename(worker()!.cwd!), elsewhere()] : [projectWord()])].filter(Boolean).join(" · ");
   const viewLabel = () => (mode() === "chat" ? "Show terminal" : "Show chat");
   const switchView = () => (props.brain ? goHome() : chooseMode(untracked(mode) === "chat" ? "terminal" : "chat"));
   // Mewla for Mac's bar (client/DESIGN.md "The strip"; owner 12-17): the view, then ⋯ at the far right with the menu (the
@@ -810,7 +814,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     else if (untracked(mode) === "terminal") capsule.collapse();
   };
   const capsuleHeader = () => (
-    <Capsule collapsed={capsule.collapsed} compact={Boolean(rail())} hidden={cramped} twoLines={() => !rail() && nameIsLong()} below={<><If when={brainWork()}><WorkBar /></If><If when={durability()}><DurabilityWarning /></If></>}>
+    <Capsule collapsed={capsule.collapsed} compact={Boolean(rail())} hidden={cramped} twoLines={() => !rail() && (nameIsLong() || Boolean(elsewhere()))} below={<><If when={brainWork()}><WorkBar /></If><If when={durability()}><DurabilityWarning /></If></>}>
       <If when={!rail()}><CapsuleBack /></If>
       {/* The name gets the room; a long one takes two balanced lines ending in "…" before the controls. Collapsed,
           one line of 15, ending in "…" at min(200, 52 % of the width). */}
@@ -824,6 +828,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
         <View testID="session-status" class="min-w-0 shrink" style={{ maxWidth: capsule.collapsed() ? capsuleCompactNameWidth(stackWidth()) : undefined }}>
           <Text role="header" class={`font-semibold text-foreground ${nameStyle().lines === 2 ? "line-clamp-2" : "line-clamp-1"}`}
             style={{ fontSize: nameStyle().size, lineHeight: nameStyle().line }}>{title()}</Text>
+          <If when={elsewhere() && !capsule.collapsed() && !rail()}><Text testID="session-elsewhere-line" class="text-caption text-muted-foreground line-clamp-1">{elsewhere()}</Text></If>
         </View>
       </Button>
       <If when={!capsule.collapsed() && !rail()}>{actions(false)}</If>

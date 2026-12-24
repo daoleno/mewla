@@ -390,13 +390,51 @@ func (r remoteRouter) Invoke(id, method string, args watcher.RemoteArgs, reply *
 		watcher.RemoteKillCompleted, watcher.RemoteKillResting, watcher.RemoteReclaimIdle:
 		timeout = 3 * time.Minute
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	err := r.m.Call(ctx, worker.PeerKey, methodSession, sessionCall{ID: worker.ID, Method: method, Args: args}, reply)
-	if err != nil && ErrorCode(err) == "" && !IsOffline(err) && errors.Is(err, context.DeadlineExceeded) {
-		return &OfflineError{Name: worker.Computer, Since: time.Now().UTC(), Sent: true, Slow: timeout}
+	ask := func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		err := r.m.Call(ctx, worker.PeerKey, methodSession, sessionCall{ID: worker.ID, Method: method, Args: args}, reply)
+		if err != nil && ErrorCode(err) == "" && !IsOffline(err) && errors.Is(err, context.DeadlineExceeded) {
+			return &OfflineError{Name: worker.Computer, Since: time.Now().UTC(), Sent: true, Slow: timeout}
+		}
+		return err
 	}
-	return err
+	if method == watcher.RemoteSendInputReceipt && strings.TrimSpace(args.Receipt) != "" {
+		return settleInput(ask)
+	}
+	return ask(context.Background())
+}
+
+// inputSettle is how long a message to a Worker elsewhere is asked for again
+// when its link drops, within what the app waits for an answer
+// (OUTBOX_ACK_STALL_MS); inputRetryWait is the pause between.
+var (
+	inputSettle    = 150 * time.Second
+	inputRetryWait = time.Second
+)
+
+// settleInput sends a message that carries a receipt, and sends it again when
+// the link drops under it: the computer it goes to answers a receipt it holds
+// with what became of it, and never gives the agent the message twice. A
+// computer that is simply away (no drop lately) fails at once. One that may
+// have it and never says stays unclear.
+func settleInput(ask func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), inputSettle)
+	defer cancel()
+	left := false
+	for {
+		err := ask(ctx)
+		var offline *OfflineError
+		if !errors.As(err, &offline) {
+			return err
+		}
+		left = left || offline.Sent
+		if (!left && offline.Drops == 0 && !offline.Busy) || !sleepCtx(ctx, inputRetryWait) {
+			last := *offline
+			last.Sent = left
+			return &last
+		}
+	}
 }
 
 // Spawn starts a Worker of this computer's Brain on another computer. Its

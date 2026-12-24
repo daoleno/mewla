@@ -131,6 +131,14 @@ The Work card says where its Worker runs ("on Mac"); tapping that opens the
 computer's page. The computer's page lists its Workers by their Work. Its questions and permission
 prompts come to the Brain that started it.
 
+Its Session opens here as any other does, on its chat: the same rows, history,
+questions, attached files, queue, stop and model, under a line that says where
+it runs. **Show terminal** is its real terminal, typed into as if it ran here.
+Its Git, web services and skills stay on that computer.
+
+A computer with a Mewla from before 0.5.12 has no chat to give: its Worker opens
+on a view of its terminal, and says once that updating Mewla there brings the chat.
+
 From a terminal:
 
 ```sh
@@ -223,7 +231,11 @@ computer's rules, executors and sign-ins.
 
 A Worker keeps running when the link drops, and its card says since when the
 computer was last heard from. What it reports waits there and arrives when
-the link is back; nothing that could repeat an effect is resent. Starting a
+the link is back; nothing that could repeat an effect is resent. Its chat stays
+readable here and says since when, then catches up without gaps or doubles. A
+message you sent as the link went is asked again when it is back, and reaches
+the agent once; one that still could not be proven to arrive says **Not sent**
+and leaves the choice to you. Starting a
 Worker, reading a file or running a command fails at once while the computer
 is offline.
 

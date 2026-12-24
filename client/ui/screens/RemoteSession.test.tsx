@@ -33,6 +33,7 @@ describe("a Worker on another computer", () => {
     await app.waitFor("id:session-chat", { timeout: 10_000 });
     await app.waitUntil(() => app.texts().some((t) => t.includes("They agree, row for row.")), { timeout: 10_000 });
     expect(app.shows("id:session-mode")).toBe(true);
+    expect(app.texts()).toContain("on Mini");
     expect(app.shows("id:session-away")).toBe(false);
     // A picture is read by its Session: the path is on that computer.
     await app.waitUntil(() => framesOf(app.host.posts(), "codex_asset").some((f) => f.worker_id === remote().id && f.path === "out/plot.png"), { timeout: 5_000 });
