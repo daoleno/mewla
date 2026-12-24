@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.15",
+      "date": "2026-12-25",
+      "highlights": [],
+      "fixes": [
+        "In Chat, what Brain does without a word is now one row, not a tall list of spaced ones."
+      ]
+    },
+    {
       "version": "0.5.14",
       "date": "2026-12-24",
       "highlights": [],
