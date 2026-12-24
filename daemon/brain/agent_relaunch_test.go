@@ -759,3 +759,43 @@ func TestAgentRelaunchContinuationsDoneIsTheWorksResult(t *testing.T) {
 	}
 	requireReviewDelivered(t, f.store, f.item.ID)
 }
+
+// For a Worker on another computer the owner decides from what that computer
+// says of its programs, its provider and the agent's conversation, never from
+// its own, and leaves the launch to it.
+func TestAgentRelaunchElsewhereIsPlannedFromTheRunnersFacts(t *testing.T) {
+	f := newRelaunchFixture(t)
+	// What this computer read under a process id of the other one.
+	if _, err := f.store.RecordWorkTranscript(WorkTranscriptLink{WorkID: f.item.ID, SessionID: "worker", Executor: "claude",
+		ProviderSessionID: "33333333-3333-4333-8333-333333333333", RecordedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(work.SetAgentLookPath(func(string) (string, error) { return "", errors.New("not on this computer") }))
+	plan := func(runner watcher.AgentRunner) watcher.AgentRelaunchPlan {
+		t.Helper()
+		end := killedEnd(time.Now())
+		end.Runner = &runner
+		plan, err := f.service.PlanAgentRelaunch(end)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return plan
+	}
+	if got := plan(watcher.AgentRunner{}); got.Action != watcher.AgentEndRelaunch || got.Conversation != relaunchLaunchSession || got.Command != "" || got.Env != nil {
+		t.Fatalf("plan = %+v", got)
+	}
+	if got := plan(watcher.AgentRunner{Conversation: relaunchNewerSession}); got.Conversation != relaunchNewerSession {
+		t.Fatalf("conversation = %q", got.Conversation)
+	}
+	if got := plan(watcher.AgentRunner{Missing: "Claude Code is not installed."}); got.Action != watcher.AgentEndReport || !strings.Contains(got.Words, "not installed") {
+		t.Fatalf("missing there = %+v", got)
+	}
+	if got := plan(watcher.AgentRunner{Outage: &watcher.ProviderOutage{Provider: "claude", Kind: "overloaded"}}); got.Action != watcher.AgentEndWait || got.Provider != "claude" {
+		t.Fatalf("provider down there = %+v", got)
+	}
+	again := f.service.LaunchAgain(watcher.AgentRelaunchPlan{Action: watcher.AgentEndRelaunch, Conversation: relaunchNewerSession},
+		"claude --session-id "+relaunchLaunchSession, killedEnd(time.Now()))
+	if again.Action != watcher.AgentEndRelaunch || !strings.Contains(again.Command, "--resume "+relaunchNewerSession) || again.Env["MEWLA_STATE_DIR"] != "/state" || again.PrepareWorkspace == nil {
+		t.Fatalf("launch = %+v", again)
+	}
+}

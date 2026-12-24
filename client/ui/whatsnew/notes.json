@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.16",
+      "date": "2026-12-25",
+      "highlights": [],
+      "fixes": [
+        "A Worker on another computer whose agent is killed or crashes now carries on by itself."
+      ]
+    },
+    {
       "version": "0.5.15",
       "date": "2026-12-25",
       "highlights": [
