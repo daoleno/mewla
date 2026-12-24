@@ -30,19 +30,19 @@ func TestContextTiersUseRequestInputNotDailyTotal(t *testing.T) {
 			t.Fatalf("context=%d: %+v %v", tc.context, got, known)
 		}
 	}
-	usage := codexUsage{inputTokens: 140, cacheRead: 60, outputTokens: 20, byContext: map[int64]codexUsage{
-		100: {inputTokens: 140, cacheRead: 60, outputTokens: 20},
+	usage := codexUsage{inputTokens: 140, cacheRead: 60, outputTokens: 20, byContext: map[int64]codexContextUse{
+		100: {Input: 140, Cache: 60, Output: 20},
 	}}
 	cost, known := computeCodexContextCost("context-model", usage)
 	if !known || math.Abs(cost-0.00018) > 1e-12 {
 		t.Fatalf("daily aggregate crossed request tier: %v %v", cost, known)
 	}
-	usage.byContext[101] = codexUsage{inputTokens: 81, cacheRead: 20, outputTokens: 10}
+	usage.byContext[101] = codexContextUse{Input: 81, Cache: 20, Output: 10}
 	cost, known = computeCodexContextCost("context-model", usage)
 	if !known || math.Abs(cost-0.000473) > 1e-12 {
 		t.Fatalf("high tier: %v %v", cost, known)
 	}
-	usage.byContext[-1] = codexUsage{inputTokens: 10}
+	usage.byContext[-1] = codexContextUse{Input: 10}
 	partial, known := computeCodexContextCost("context-model", usage)
 	if known || partial != cost {
 		t.Fatalf("unknown request must preserve partial estimate: %v %v", partial, known)
@@ -86,12 +86,12 @@ func TestCodexContextRequiresExactLastUsageAndDeduplicates(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := byDate["2026-09-07"]
-	if u.totalTokens != 441 || u.byContext[100].totalTokens != 110 || u.byContext[101].totalTokens != 111 || u.byContext[-1].totalTokens != 220 {
+	if u.totalTokens != 441 || u.byContext[100].Total != 110 || u.byContext[101].Total != 111 || u.byContext[-1].Total != 220 {
 		t.Fatalf("context buckets: %+v", u)
 	}
-	u.byContext[100] = codexUsage{totalTokens: 999}
+	u.byContext[100] = codexContextUse{Total: 999}
 	again, _ := c.readCodexUsageByDate(path, time.UTC)
-	if again["2026-09-07"].byContext[100].totalTokens != 110 {
+	if again["2026-09-07"].byContext[100].Total != 110 {
 		t.Fatal("caller corrupted cached contexts")
 	}
 }

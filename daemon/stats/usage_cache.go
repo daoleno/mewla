@@ -71,6 +71,16 @@ func usageMemoPut(target string, stamp usageFileStamp, raw []byte) {
 }
 
 func cachedUsageFile[T any](dir, kind, path string, parse func() (T, error)) (T, error) {
+	return readUsageFile(dir, kind, path, true, parse)
+}
+
+// storedUsageFile is cachedUsageFile for a caller that keeps the value itself
+// for as long as path does not change: the memo would only hold it twice.
+func storedUsageFile[T any](dir, kind, path string, parse func() (T, error)) (T, error) {
+	return readUsageFile(dir, kind, path, false, parse)
+}
+
+func readUsageFile[T any](dir, kind, path string, memo bool, parse func() (T, error)) (T, error) {
 	if dir == "" {
 		return parse()
 	}
@@ -81,16 +91,20 @@ func cachedUsageFile[T any](dir, kind, path string, parse func() (T, error)) (T,
 	stamp := usageStamp(info)
 	key := sha256.Sum256([]byte(kind + "\x00" + path + "\x00" + time.Local.String()))
 	target := filepath.Join(dir, fmt.Sprintf("%x.json", key))
-	if raw, ok := usageMemoGet(target, stamp); ok {
-		var e usageFileEntry[T]
-		if json.Unmarshal(raw, &e) == nil {
-			return e.Value, nil
+	if memo {
+		if raw, ok := usageMemoGet(target, stamp); ok {
+			var e usageFileEntry[T]
+			if json.Unmarshal(raw, &e) == nil {
+				return e.Value, nil
+			}
 		}
 	}
 	if raw, err := os.ReadFile(target); err == nil {
 		var e usageFileEntry[T]
 		if json.Unmarshal(raw, &e) == nil && e.Stamp.Size == stamp.Size && e.Stamp.Modified.Equal(stamp.Modified) && e.Stamp.Identity == stamp.Identity {
-			usageMemoPut(target, stamp, raw)
+			if memo {
+				usageMemoPut(target, stamp, raw)
+			}
 			return e.Value, nil
 		}
 	}
@@ -103,7 +117,9 @@ func cachedUsageFile[T any](dir, kind, path string, parse func() (T, error)) (T,
 		raw, err := json.Marshal(usageFileEntry[T]{stamp, value})
 		if err == nil {
 			_ = writeUsageCache(target, raw)
-			usageMemoPut(target, stamp, raw)
+			if memo {
+				usageMemoPut(target, stamp, raw)
+			}
 		}
 	}
 	return value, nil
@@ -118,8 +134,8 @@ func writeUsageCache(path string, raw []byte) error {
 // Explicit wire shape keeps the cache limited to numeric usage aggregates.
 type codexUsageWire struct {
 	Total, Input, Output, Reasoning, Cache int64
-	Context                                map[int64]codexUsage
-	// Hours is absent for a context bucket and a date with no hourly use.
+	Context                                map[int64]codexContextUse
+	// Hours is absent for a date with no hourly use.
 	Hours []codexHourWire `json:",omitempty"`
 }
 

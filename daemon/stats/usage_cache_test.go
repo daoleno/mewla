@@ -17,7 +17,7 @@ func TestUsageCacheSurvivesRestartAndInvalidatesSource(t *testing.T) {
 	calls := 0
 	parse := func() (map[string]codexUsage, error) {
 		calls++
-		return map[string]codexUsage{"day": {totalTokens: 123, byContext: map[int64]codexUsage{42: {inputTokens: 100}}}}, nil
+		return map[string]codexUsage{"day": {totalTokens: 123, byContext: map[int64]codexContextUse{42: {Input: 100}}}}, nil
 	}
 	first, err := cachedUsageFile(cache, "test", path, parse)
 	if err != nil {
@@ -26,7 +26,7 @@ func TestUsageCacheSurvivesRestartAndInvalidatesSource(t *testing.T) {
 	first["day"] = codexUsage{}
 	// No in-memory cache: the next call models another process/collector.
 	second, err := cachedUsageFile(cache, "test", path, parse)
-	if err != nil || calls != 1 || second["day"].byContext[42].inputTokens != 100 {
+	if err != nil || calls != 1 || second["day"].byContext[42].Input != 100 {
 		t.Fatalf("cache miss or damaged context: %d %+v %v", calls, second, err)
 	}
 	if err := os.WriteFile(path, []byte("append changes source"), 0600); err != nil {
