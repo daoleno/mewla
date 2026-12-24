@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -279,7 +280,8 @@ func mergeRuntime(current *Trigger, next Trigger) {
 	current.FireSeq = next.FireSeq
 	current.Firings = next.Firings
 	current.Pending = next.Pending
-	current.Wakes = next.Wakes
+	current.Sent, current.Unsent = next.Sent, next.Unsent
+	current.ChangedSince, current.ChangedRuns, current.NoisyTold = next.ChangedSince, next.ChangedRuns, next.NoisyTold
 	current.NoticeSeq = next.NoticeSeq
 	current.HeldNotice = next.HeldNotice
 }
@@ -317,14 +319,6 @@ func (e *Engine) apply(t *Trigger, result Result, at time.Time, held delivery) e
 		t.GapFrom, t.GapTo = &from, &at
 	}
 	t.LastCheckedAt = &at
-	var kept []time.Time
-	for _, wake := range t.Wakes {
-		if at.Sub(wake) < time.Hour {
-			kept = append(kept, wake)
-		}
-	}
-	t.Wakes = kept
-
 	if result.Failed() {
 		if t.Failures == 0 || t.FailingSince == nil {
 			since := at
@@ -360,13 +354,53 @@ func (e *Engine) apply(t *Trigger, result Result, at time.Time, held delivery) e
 		sum := sha256.Sum256([]byte(output))
 		hash = hex.EncodeToString(sum[:])
 	}
-	changed := hash != "" && hash != t.LastOutputHash
+	changed := hash != t.LastOutputHash
 	t.LastOutputHash = hash
+	// Printing nothing is a check saying so: it ends the run of changes.
+	noteChurn(t, changed && hash != "", at)
+	var recent []Sent
+	for _, sent := range t.Sent {
+		if at.Sub(sent.At) < RepeatWindow {
+			recent = append(recent, sent)
+		}
+	}
+	t.Sent = recent
 	if changed {
-		gather(t, Output{At: at, Text: output}, held)
+		t.Unsent = ""
+	}
+	if hash != "" && (changed || hash == t.Unsent) {
+		if slices.ContainsFunc(t.Sent, func(sent Sent) bool { return sent.Hash == hash }) {
+			t.Unsent = hash
+		} else {
+			t.Unsent = ""
+			t.Sent = append(t.Sent, Sent{Hash: hash, At: at})
+			gather(t, Output{At: at, Text: output}, held)
+		}
 	}
 	fx.drop = e.flush(t, at)
 	return fx
+}
+
+// noteChurn counts checks in a row with a new output each, and holds one
+// notice for Brain when that shows the check itself is wrong.
+func noteChurn(t *Trigger, changed bool, at time.Time) {
+	if !changed {
+		t.ChangedSince, t.ChangedRuns = nil, 0
+		return
+	}
+	if t.ChangedSince == nil {
+		since := at
+		t.ChangedSince = &since
+	}
+	t.ChangedRuns++
+	if t.NoisyTold || t.HeldNotice != nil || t.Interval() >= NoisyAfter ||
+		t.ChangedRuns < NoisyChecks || at.Sub(*t.ChangedSince) < NoisyAfter {
+		return
+	}
+	t.NoisyTold = true
+	t.HeldNotice = &Notice{Kind: KindNoisy, Seq: 1, Summary: fmt.Sprintf(
+		"Trigger %q printed something different on each of its last %d checks, since %s: the check is badly written (it likely prints a time, a count or an order that always changes). Its news still reaches you; replace it with a check that prints only what matters.",
+		t.Title, t.ChangedRuns, t.ChangedSince.Format("15:04 UTC"))}
 }
 
 // settle hands the Work what the committed t holds for it: the held notice,
@@ -440,12 +474,6 @@ func outputsSize(outputs []Output) int {
 // carries its dedupe key. It returns the payloads of pruned firings.
 func (e *Engine) flush(t *Trigger, at time.Time) []string {
 	if t.Pending == nil || len(t.Pending.Outputs) == 0 || t.LatestFiring().open() {
-		return nil
-	}
-	if len(t.Wakes) >= WakesPerHour {
-		// Over the hour's budget: the outputs keep merging into Pending and
-		// go out as one firing at the first check after the oldest wake ages
-		// out. Nothing is lost and nobody has to resume anything.
 		return nil
 	}
 	t.FireSeq++
@@ -522,7 +550,6 @@ func (e *Engine) deliver(t *Trigger, firing *Firing, at time.Time) delivery {
 	}
 	firing.EventID = recorded.ID
 	firing.Held, firing.Cut = nil, false // the payload file is the record now
-	t.Wakes = append(t.Wakes, at)
 	return deliveryOpened
 }
 
@@ -623,14 +650,14 @@ func (e *Engine) Pause(id string) (Trigger, error) {
 	})
 }
 
-// Resume checks again at once; the hour's wake budget starts over.
+// Resume checks again at once.
 func (e *Engine) Resume(id string) (Trigger, error) {
 	return e.store.Update(id, func(t *Trigger) (bool, bool, error) {
 		if !t.Paused {
 			return false, false, nil
 		}
 		now := e.now().UTC()
-		t.Paused, t.ResumedAt, t.Wakes = false, &now, nil
+		t.Paused, t.ResumedAt = false, &now
 		return true, true, nil
 	})
 }

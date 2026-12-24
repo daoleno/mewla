@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -18,10 +19,9 @@ type propSink struct {
 	mu      sync.Mutex
 	events  []Event
 	ids     []string
-	wakeAt  []time.Time
+	fired   int // firings that opened a Review
 	handled map[string]bool
 	open    string
-	now     func() time.Time
 }
 
 func (s *propSink) Append(event Event) (Recorded, error) {
@@ -33,19 +33,21 @@ func (s *propSink) Append(event Event) (Recorded, error) {
 		}
 	}
 	id := fmt.Sprintf("ev-%d", len(s.events)+1)
-	if event.Actionable && s.open != "" && !s.handled[s.open] {
+	if event.Actionable && !s.freeLocked() {
 		event.Actionable = false
 	}
 	if event.Actionable {
 		s.open = id
 		if event.Kind == KindFired {
-			s.wakeAt = append(s.wakeAt, s.now())
+			s.fired++
 		}
 	}
 	s.events = append(s.events, event)
 	s.ids = append(s.ids, id)
 	return Recorded{ID: id, Actionable: event.Actionable}, nil
 }
+
+func (s *propSink) freeLocked() bool { return s.open == "" || s.handled[s.open] }
 
 func (s *propSink) EventHandled(_, id string) (bool, bool, error) {
 	s.mu.Lock()
@@ -61,13 +63,14 @@ func (s *propSink) handleAll() {
 	}
 }
 
-// Bug b4ddf3125: a Trigger that woke Brain WakesPerHour times within an hour
-// paused itself, and everything it saw after that waited until someone
-// resumed it. Property: for any run of checks (any outputs, any spacing, Brain
-// handling firings or not), the Trigger never pauses itself, never wakes Brain
-// more than WakesPerHour times in any hour, and every output it saw change
-// reaches Brain in a firing once Brain keeps handling them.
-func TestPropTriggerWakeBudgetDelaysInsteadOfPausing(t *testing.T) {
+// A Trigger once held news for most of an hour, having woken Brain its six
+// times (12-24), and before that paused itself (b4ddf3125). Property: for any
+// run of checks (new outputs, earlier ones coming back, any spacing, Brain
+// handling firings or not), an output not sent on within RepeatWindow wakes a
+// free Brain at its own check, no output goes on twice within that window,
+// every one reaches Brain once Brain keeps handling, and the Trigger never
+// pauses itself.
+func TestPropTriggerSendsNewOutputAtItsCheck(t *testing.T) {
 	store, err := OpenStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -75,11 +78,10 @@ func TestPropTriggerWakeBudgetDelaysInsteadOfPausing(t *testing.T) {
 	defer store.Close()
 	rapid.Check(t, func(t *rapid.T) {
 		now := time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC)
-		clock := func() time.Time { return now }
-		sink := &propSink{handled: map[string]bool{}, now: clock}
+		sink := &propSink{handled: map[string]bool{}}
 		output := ""
 		engine := NewEngine(store, sink, func(context.Context, Trigger) Result { return Result{Stdout: output} })
-		engine.SetClock(clock)
+		engine.SetClock(func() time.Time { return now })
 		item, err := store.Create(Trigger{Title: "watch", Check: "./poll.sh", IntervalSeconds: 60, WorkID: "work-1"})
 		if err != nil {
 			t.Fatal(err)
@@ -90,38 +92,58 @@ func TestPropTriggerWakeBudgetDelaysInsteadOfPausing(t *testing.T) {
 				t.Fatalf("check at %s: %v", now.Format("15:04"), err)
 			}
 			if got.Paused {
-				t.Fatalf("the Trigger paused itself at %s after %d wakes", now.Format("15:04"), len(sink.wakeAt))
+				t.Fatalf("the Trigger paused itself at %s", now.Format("15:04"))
 			}
 		}
 		var seen []string
-		steps := rapid.IntRange(1, 25).Draw(t, "checks")
+		sent := map[string]time.Time{}
+		unsent := ""
+		steps := rapid.IntRange(1, 40).Draw(t, "checks")
 		for step := 0; step < steps; step++ {
 			now = now.Add(time.Duration(rapid.IntRange(1, 8).Draw(t, "minutes")) * time.Minute)
-			if rapid.IntRange(0, 3).Draw(t, "output") > 0 {
+			previous := output
+			switch rapid.IntRange(0, 3).Draw(t, "output") {
+			case 0:
+			case 1:
+				if len(seen) > 0 {
+					output = rapid.SampledFrom(seen).Draw(t, "earlier")
+				}
+			default:
 				output = fmt.Sprintf("change-%d", step)
 				seen = append(seen, output)
 			}
 			if rapid.Bool().Draw(t, "brain handles") {
 				sink.handleAll()
 			}
+			// Due: an output unlike the last, or one still held back as a
+			// repeat.
+			if output != previous {
+				unsent = ""
+			}
+			due := output != "" && (output != previous || output == unsent)
+			last, before := sent[output]
+			fresh := due && (!before || now.Sub(last) >= RepeatWindow)
+			if due && !fresh {
+				unsent = output
+			}
+			sink.mu.Lock()
+			free, fired, events := sink.freeLocked(), sink.fired, len(sink.events)
+			sink.mu.Unlock()
 			check()
+			if fresh {
+				sent[output], unsent = now, ""
+				// A notice raised in this check takes the Work first.
+				noticed := slices.ContainsFunc(sink.events[events:], func(e Event) bool { return e.Kind == KindNoisy })
+				if free && !noticed && sink.fired != fired+1 {
+					t.Fatalf("new output %q did not wake Brain at %s", output, now.Format("15:04"))
+				}
+			}
 		}
 		// Brain keeps handling; time passes; the same output repeats.
 		for round := 0; round < 3; round++ {
 			sink.handleAll()
 			now = now.Add(61 * time.Minute)
 			check()
-		}
-		for index, at := range sink.wakeAt {
-			inHour := 0
-			for _, other := range sink.wakeAt[index:] {
-				if other.Sub(at) < time.Hour {
-					inHour++
-				}
-			}
-			if inHour > WakesPerHour {
-				t.Fatalf("%d wakes in the hour from %s", inHour, at.Format("15:04"))
-			}
 		}
 		var delivered strings.Builder
 		for _, event := range sink.events {
