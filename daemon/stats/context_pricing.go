@@ -126,7 +126,7 @@ func computeCodexContextCost(modelID string, usage codexUsage) (float64, bool) {
 			known = false
 			continue
 		}
-		cost, complete := computeTariffCost(p, bucket.inputTokens, bucket.outputTokens, bucket.cacheRead, 0)
+		cost, complete := computeTariffCost(p, bucket.Input, bucket.Output, bucket.Cache, 0)
 		if !complete {
 			known = false
 			continue

@@ -66,11 +66,13 @@ type TurnRecord struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 }
 
+// turnReadCache finds a Turn of one committed turn table. It holds for as long
+// as that table is the committed one: most writes change no Turn and keep it.
 type turnReadCache struct {
 	valid   bool
-	rev     uint64
+	turns   []TurnRecord
 	current map[string]TurnRecord
-	exact   map[string]TurnRecord
+	exact   map[string]*TurnRecord // into turns, which is never changed in place
 }
 
 // TurnFactRecord is one durable applied observation on a turn. FactID is the
@@ -942,16 +944,17 @@ func (s *Store) TurnByID(sessionID, turnID string) (watcher.TurnSnapshot, bool, 
 }
 
 func (s *Store) turnRecordsLocked() (*turnReadCache, error) {
-	if s.turnCache.valid && s.turnCache.rev == s.rev.Load() {
+	turns := s.presentation.BrainTurns
+	if s.turnCache.valid && sameTable(s.turnCache.turns, turns) {
 		return &s.turnCache, nil
 	}
-	database := s.presentation
 	next := turnReadCache{
-		valid: true, rev: s.rev.Load(),
-		current: make(map[string]TurnRecord), exact: make(map[string]TurnRecord, len(database.BrainTurns)),
+		valid: true, turns: turns,
+		current: make(map[string]TurnRecord), exact: make(map[string]*TurnRecord, len(turns)),
 	}
-	for _, turn := range database.BrainTurns {
-		next.exact[turnRecordKey(turn.SessionID, turn.TurnID)] = turn
+	for index := range turns {
+		turn := turns[index]
+		next.exact[turnRecordKey(turn.SessionID, turn.TurnID)] = &turns[index]
 		current, found := next.current[turn.SessionID]
 		if !found || turn.AcceptedAt.After(current.AcceptedAt) ||
 			(turn.AcceptedAt.Equal(current.AcceptedAt) && turn.TurnID > current.TurnID) {

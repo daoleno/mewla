@@ -476,6 +476,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	eventHub := agentevents.NewHub()
 	registerDebugHandler("/debug/agent-events", jsonDebugHandler(func() any { return eventHub.Snapshot() }))
 	startup.mark("hub")
+	applyHeapTarget()
 	if err := startPprof(ctx); err != nil {
 		return err
 	}

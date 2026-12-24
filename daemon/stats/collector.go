@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
@@ -1610,9 +1611,26 @@ type codexUsage struct {
 	outputTokens    int64
 	reasoningTokens int64
 	cacheRead       int64
-	byContext       map[int64]codexUsage
+	byContext       map[int64]codexContextUse
 	// hours is the date's tokens and working minutes by local hour.
 	hours [24]codexHour
+}
+
+// codexContextUse is the tokens of the requests of one input context. There is
+// one for nearly every request a session made, for every session on the
+// machine, all kept in memory: it holds the counts pricing reads and nothing
+// else. Its field names are the on-disk usage cache's.
+type codexContextUse struct {
+	Total, Input, Output, Reasoning, Cache int64
+}
+
+func (u codexContextUse) add(delta codexUsage) codexContextUse {
+	u.Total += delta.totalTokens
+	u.Input += delta.inputTokens
+	u.Output += delta.outputTokens
+	u.Reasoning += delta.reasoningTokens
+	u.Cache += delta.cacheRead
+	return u
 }
 
 type codexHour struct {
@@ -1673,7 +1691,7 @@ func (c *Collector) readCodexUsageByDate(path string, loc *time.Location) (map[s
 	}
 	c.codexRolloutCacheMu.Unlock()
 
-	byDate, readErr := cachedUsageFile(c.usageCacheDir, "codex-hours:"+timezone, path, func() (map[string]codexUsage, error) { return readCodexUsageByDate(path, loc) })
+	byDate, readErr := storedUsageFile(c.usageCacheDir, "codex-hours:"+timezone, path, func() (map[string]codexUsage, error) { return readCodexUsageByDate(path, loc) })
 	c.codexRolloutCacheMu.Lock()
 	if c.codexRolloutCache == nil {
 		c.codexRolloutCache = make(map[string]codexRolloutCacheEntry)
@@ -1692,11 +1710,7 @@ func cloneCodexUsageByDate(source map[string]codexUsage) map[string]codexUsage {
 	clone := make(map[string]codexUsage, len(source))
 	for date, usage := range source {
 		if usage.byContext != nil {
-			buckets := make(map[int64]codexUsage, len(usage.byContext))
-			for context, bucket := range usage.byContext {
-				buckets[context] = bucket
-			}
-			usage.byContext = buckets
+			usage.byContext = maps.Clone(usage.byContext)
 		}
 		clone[date] = usage
 	}
@@ -1794,7 +1808,7 @@ func readCodexUsageByDate(path string, loc *time.Location) (map[string]codexUsag
 		bucket := addCodexUsage(byDate[date], delta)
 		bucket.hours[hour].tokens += delta.totalTokens
 		if bucket.byContext == nil {
-			bucket.byContext = make(map[int64]codexUsage)
+			bucket.byContext = make(map[int64]codexContextUse)
 		}
 		inputContext := int64(-1)
 		if last := line.Payload.Info.LastTokenUsage; last != nil {
@@ -1807,7 +1821,7 @@ func readCodexUsageByDate(path string, loc *time.Location) (map[string]codexUsag
 				inputContext = last.InputTokens
 			}
 		}
-		bucket.byContext[inputContext] = addCodexUsage(bucket.byContext[inputContext], delta)
+		bucket.byContext[inputContext] = bucket.byContext[inputContext].add(delta)
 		byDate[date] = bucket
 		previous = &current
 	}
