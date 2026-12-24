@@ -1755,6 +1755,35 @@ function FriendsAuto() {
   );
 }
 
+/** Codex's Persistent mode: a Worker sleeps between looks; a message wakes it in the same turn, and it sleeps on. */
+function LongSleep() {
+  const asked = loop(appear(0.2));
+  const answered = loop(appear(0.42));
+  const first = loop([{ offset: 0, opacity: 1 }, { offset: 0.28, opacity: 1 }, { offset: 0.33, opacity: 0 }, { offset: 0.94, opacity: 0 }, { offset: 1, opacity: 1 }]);
+  const awake = loop(between(0.31, 0.56));
+  const again = loop([{ offset: 0, opacity: 0 }, { offset: 0.6, opacity: 0 }, { offset: 0.66, opacity: 1 }, { offset: 0.9, opacity: 1 }, { offset: 0.94, opacity: 0 }, { offset: 1, opacity: 0 }]);
+  const state = (words: string, style: Record<string, unknown>) => (
+    <View class="absolute inset-0" style={style}><Text class="text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{words}</Text></View>
+  );
+  return (
+    <View class="w-[256px] gap-2">
+      <Card class="gap-1 border border-border px-3 py-2.5">
+        <View class="flex-row items-center gap-1.5">
+          <Icon name="terminal" size={13} tone="ink" />
+          <Text class="flex-1 text-[12px] font-semibold text-foreground">Watch the release</Text>
+        </View>
+        <View class="relative h-[16px]">
+          {state("∞ Sleeping until 9:40 PM", first)}
+          {state("Working…", awake)}
+          {state("∞ Sleeping until 11:40 PM", again)}
+        </View>
+      </Card>
+      <View class="self-end rounded-[14px] bg-accent px-3 py-1.5" style={asked}><Text class="text-[12px] text-foreground">Is it out yet?</Text></View>
+      <View class="self-start" style={answered}><Text class="text-[12px] text-foreground">Two of three are. I look again at 11:40.</Text></View>
+    </View>
+  );
+}
+
 /** Needs you: a tap opens the question in its row, a tap answers it, it says so, and the next one is right under it. */
 function AnswerInRow() {
   const listed = loop([{ offset: 0, opacity: 1 }, { offset: 0.24, opacity: 1 }, { offset: 0.29, opacity: 0 }, { offset: 0.95, opacity: 0 }, { offset: 1, opacity: 1 }]);
@@ -2036,6 +2065,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "mail-code": MailCode,
   "computers-yes": ComputersYes,
   "answer-in-row": AnswerInRow,
+  "long-sleep": LongSleep,
   "find-brain": FindBrain,
   "live-widget": LiveWidget,
   "friends-auto": FriendsAuto,
