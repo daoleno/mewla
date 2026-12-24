@@ -732,13 +732,16 @@ func (m *Manager) serveSpawn(ctx context.Context, peer Peer, raw json.RawMessage
 }
 
 // lentFor finds the Session a caller's Worker runs in here. Anyone but its
-// owner, with the person's yes still standing, is answered as if it did not
-// exist.
+// owner is answered as if it did not exist; a computer without the person's
+// yes hears that, whatever it asks of.
 func (m *Manager) lentFor(peer Peer, id string) (lentSession, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.knownKeyLocked(peer.Key) && !m.holdsLocked(peer.Key) {
+		return lentSession{}, m.notAllowed(peer)
+	}
 	record, ok := m.state.Lent[strings.TrimSpace(id)]
-	if !ok || record.PeerKey != peer.Key || !m.holdsLocked(peer.Key) {
+	if !ok || record.PeerKey != peer.Key || !m.knownKeyLocked(peer.Key) {
 		return lentSession{}, errNoLent()
 	}
 	m.reclaimedLocked(&record, peer.Name)

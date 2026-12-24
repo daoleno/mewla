@@ -127,7 +127,11 @@ func (m *Manager) afterRelease(record lentSession) {
 func (m *Manager) CallLent(ctx context.Context, id, method string, args, reply any) error {
 	m.mu.Lock()
 	worker, ok := m.state.Remote[strings.TrimSpace(id)]
+	hello, said := m.hellos[worker.PeerKey]
 	m.mu.Unlock()
+	if ok && worker.Gone && said && !hello.AllowsYou {
+		return CodedError("not_allowed", "%s no longer lets this computer use it; what ran there may run on", worker.Computer)
+	}
 	if !ok || worker.Gone {
 		return CodedError("not_found", "Worker %s is not this computer's", id)
 	}

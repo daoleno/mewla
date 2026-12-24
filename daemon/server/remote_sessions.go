@@ -193,9 +193,9 @@ func (t *remoteThread) follow() {
 		ctx, cancel := context.WithTimeout(context.Background(), remoteThreadCall+time.Duration(args.WaitMS)*time.Millisecond)
 		err := t.owner.ask(ctx, t.id, args, &reply)
 		cancel()
-		if code := computers.ErrorCode(err); code == "not_found" || code == "unknown_method" || code == "not_paired" {
-			// It ended there, or that computer does not serve it: what is
-			// held is what there is.
+		if code := computers.ErrorCode(err); code == "not_found" || code == "unknown_method" || code == "not_paired" || code == "not_allowed" {
+			// It ended there, or that computer does not serve it, or not to
+			// this one any more: what is held is what there is.
 			t.mu.Lock()
 			t.following = false
 			t.saveLocked()

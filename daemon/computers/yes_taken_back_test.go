@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,20 +89,22 @@ func TestAYesTakenBackEndsTheHoldOnWorkersAlreadyStarted(t *testing.T) {
 	if owner := mac.manager.LentOwner(lentSession); owner != "" {
 		t.Fatalf("the Worker is still %s's", owner)
 	}
-	eventually(t, "linux hears that its Worker is gone", func() bool {
-		return computers.ErrorCode(linux.manager.CallLent(callCtx, spawned.ID, computers.MethodTerminal, nil, nil)) == "not_found"
+	eventually(t, "linux hears that its Worker is gone, and why", func() bool {
+		err := linux.manager.CallLent(callCtx, spawned.ID, computers.MethodTerminal, nil, nil)
+		return computers.ErrorCode(err) == "not_allowed" && strings.Contains(err.Error(), "no longer lets this computer use it")
 	})
 
-	refused := func(when string) {
+	refused := func(when, code string) {
 		t.Helper()
 		for _, method := range []string{computers.MethodTerminalRead, computers.MethodTerminal} {
-			if err := linux.manager.CallComputer(callCtx, "mac", method, map[string]any{"id": spawned.ID}, nil); computers.ErrorCode(err) != "not_found" {
+			if err := linux.manager.CallComputer(callCtx, "mac", method, map[string]any{"id": spawned.ID}, nil); computers.ErrorCode(err) != code {
 				t.Fatalf("%s: %s was answered %v", when, method, err)
 			}
 		}
 		for _, method := range []string{watcher.RemoteSendInput, watcher.RemoteSendKey, watcher.RemoteCapture, watcher.RemoteKill} {
 			var reply watcher.RemoteReply
-			if err := linux.manager.CallComputer(callCtx, "mac", "worker.session", map[string]any{"id": spawned.ID, "method": method}, &reply); err != nil || !errors.Is(reply.Fault.Err(), watcher.ErrSessionEnded) {
+			err := linux.manager.CallComputer(callCtx, "mac", "worker.session", map[string]any{"id": spawned.ID, "method": method}, &reply)
+			if err != nil || !errors.Is(reply.Fault.Err(), watcher.ErrSessionEnded) {
 				t.Fatalf("%s: %s was answered %v, %v", when, method, err, reply.Fault.Err())
 			}
 		}
@@ -113,7 +116,7 @@ func TestAYesTakenBackEndsTheHoldOnWorkersAlreadyStarted(t *testing.T) {
 		default:
 		}
 	}
-	refused("without a yes")
+	refused("without a yes", "not_allowed")
 	letUse(t, p, linux, mac)
-	refused("after a new yes")
+	refused("after a new yes", "not_found")
 }

@@ -83,6 +83,13 @@ describe("a Worker on another computer", () => {
     // Read, it goes on a tap, as the Session's own notes do.
     await app.press("id:terminal-notice");
     await app.waitUntil(() => !app.shows("id:terminal-notice"), { timeout: 3_000 });
+    // Taken off this computer, it runs on there: the notice says why it closed, not that the program ended.
+    const why = "Desk may not use Mini: only the person lets it, in the Mewla app";
+    await app.host.send("app.daemonPush", { type: "terminal_error", session_id: "t1", message: why });
+    await app.host.send("app.daemonPush", { type: "terminal_exit", session_id: "t1", exit_code: 1 });
+    await app.wait(300);
+    expect(app.texts()).toContain(why);
+    expect(app.texts().some((t) => t.startsWith("The program ended"))).toBe(false);
   }, 30_000);
 
   test("is still read here once its agent ended", async () => {
