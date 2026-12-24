@@ -763,7 +763,10 @@ jobs:
           # Pick the highest published stable release below VERSION (not raw git tags: a blocked tag has no release).
           OLD="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' | python3 -I -c 'import re,sys; v=sys.argv[1]; k=lambda t: tuple(map(int, t[1:].split("."))); w=tuple(map(int, re.match(r"(\d+)\.(\d+)\.(\d+)", v).groups())); s=[t for t in sys.stdin.read().split() if re.fullmatch(r"v\d+\.\d+\.\d+", t) and k(t) < w]; print(max(s, key=k) if s else "")' "$VERSION")"
           test -n "$OLD"
-          ./scripts/old-updater-reaches.sh "$OLD" "$VERSION" "dist-download/${{ needs.validate.outputs.tag }}"
+          # This workflow's own copy, not the tag's: a recovery from main brings a repaired check to a tag cut before the repair.
+          git cat-file -e "$GITHUB_SHA^{commit}" 2> /dev/null || git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:scripts/old-updater-reaches.sh" > "$RUNNER_TEMP/old-updater-reaches.sh"
+          bash "$RUNNER_TEMP/old-updater-reaches.sh" "$OLD" "$VERSION" "dist-download/${{ needs.validate.outputs.tag }}"
       - name: Upload complete verified stage
         uses: actions/upload-artifact@v4
         with:
