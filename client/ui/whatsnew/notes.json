@@ -3,7 +3,20 @@
     {
       "version": "0.5.13",
       "date": "2026-12-24",
-      "highlights": [],
+      "highlights": [
+        {
+          "id": "0.5.13-worker-elsewhere-chat",
+          "title": "Chat with Workers on other computers",
+          "line": "A Worker on another computer opens on its chat and real terminal, like one here.",
+          "media": {
+            "scene": "tool-ledger"
+          },
+          "try": {
+            "kind": "open",
+            "target": "sessions"
+          }
+        }
+      ],
       "fixes": [
         "Codex and its models stay up to date by themselves; a computer's page shows each agent's version.",
         "No more “Do you want to proceed?” cards from Sessions that run without permission prompts.",
@@ -15,8 +28,7 @@
       "date": "2026-12-24",
       "highlights": [],
       "fixes": [
-        "Attached pictures and files are small tiles with no extra words, before and after you send.",
-        "A Worker on another computer opens on its chat, with its real terminal, like one here."
+        "Attached pictures and files are small tiles with no extra words, before and after you send."
       ]
     },
     {
