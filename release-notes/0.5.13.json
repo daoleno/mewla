@@ -4,7 +4,7 @@
   "highlights": [],
   "fixes": [
     "Codex and its models stay up to date by themselves; a computer's page shows each agent's version.",
-    "A phone update runs when you come back to Mewla; Settings shows one that waits, with Restart.",
-    "Android: Early updates in Settings, Labs, brings each finished change to your phone in minutes."
+    "No more “Do you want to proceed?” cards from Sessions that run without permission prompts.",
+    "A permission card says in words what is asked; the command is behind Show command."
   ]
 }

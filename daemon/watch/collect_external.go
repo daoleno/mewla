@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,6 +29,19 @@ const (
 	kindLinearComment = "linear_comment"
 
 	githubRecheck = 24 * time.Hour
+	alertsRecheck = 6 * time.Hour
+
+	// runsRecheck is how long the count of completed runs may stand in for the
+	// runs themselves; see runsChanged.
+	runsRecheck = time.Hour
+	// GitHub stops counting filtered runs here, so on a busy repository the
+	// count never changes and says nothing: the newest runs are read instead.
+	runsCountCap = 2500
+	allRuns      = 100
+	newestRuns   = 30
+	// extraPulls is the room left for pull requests updated between counting
+	// the changed ones and reading them.
+	extraPulls = 5
 )
 
 // ExternalReader is the Plugin boundary Watch reads through. Reads honor the
@@ -58,9 +72,22 @@ type githubCursor struct {
 	// store, not against this cursor's memory; older cursors re-read the
 	// whole window once, so a pass that was missed still clears its failure.
 	CIChecked bool `json:"ci_checked,omitempty"`
+	// RunsTotal is how many completed runs GitHub counted when the runs were
+	// last read, and RunsRead is when that was.
+	RunsTotal int       `json:"runs_total,omitempty"`
+	RunsRead  time.Time `json:"runs_read,omitzero"`
 	// JobsChecked marks that failures recorded before Watch read a run's jobs
 	// were looked at once more: one that never got a runner is a wait.
 	JobsChecked bool `json:"jobs_checked,omitempty"`
+	// AlertsOff is when GitHub first refused an alert endpoint (switched off
+	// for the repository, or not granted). It is asked again after
+	// alertsRecheck, and then from that time on, so nothing is missed.
+	AlertsOff map[string]time.Time `json:"alerts_off,omitempty"`
+	// AlertsAsked is when each endpoint in AlertsOff was last asked.
+	AlertsAsked map[string]time.Time `json:"alerts_asked,omitempty"`
+	// AlertsAccount is the account they were asked through; another one may be
+	// allowed what it was not, and asks at once.
+	AlertsAccount string `json:"alerts_account,omitempty"`
 }
 
 // ciKind says what a completed run is to Watch. Every failure is a signal,
@@ -305,6 +332,9 @@ func (c *Collector) collectGitHub(ctx context.Context) (int, error) {
 	since := c.horizon()
 	hostName := sshHostNames(c.home)
 	total := 0
+	// Two checkouts of one repository are read once a pass: a signal's ID
+	// names the repository, so the second reading never added anything.
+	links := map[string]GitHub{}
 	for _, project := range c.store.Projects() {
 		if ctx.Err() != nil {
 			break
@@ -313,12 +343,19 @@ func (c *Collector) collectGitHub(ctx context.Context) (int, error) {
 		if !ok || project.LastSeen.Before(since) {
 			continue
 		}
-		link, reads := c.githubLink(ctx, project, owner, repo, accounts)
-		if link.Coverage == CoverageCollecting {
+		slug := strings.ToLower(owner + "/" + repo)
+		link, done := links[slug]
+		var reads map[string]bool
+		if !done {
+			link, reads = c.githubLink(ctx, project, owner, repo, accounts)
+		}
+		if !done && link.Coverage == CoverageCollecting {
 			added, err := c.collectGitHubProject(ctx, project.ID, &link, reads)
 			total += added
 			c.noteError("external:github:"+project.Name, err)
 		}
+		links[slug] = link
+		link.Endpoints = maps.Clone(link.Endpoints)
 		if _, err := c.store.UpdateProject(project.ID, func(p *Project) error {
 			p.GitHub = &link
 			return nil
@@ -558,6 +595,73 @@ func (c *Collector) readGitHub(ctx context.Context, link *GitHub, reads map[stri
 	return toolPayload(result.Body), true
 }
 
+// alertsOff is the state of an alert endpoint GitHub refused a while ago.
+const alertsOff = "not available for this repository; asked again every few hours"
+
+// refusedForGood tells a refusal about the repository (alerts are switched
+// off, or the token may not read them) from GitHub failing or limiting for now.
+func refusedForGood(reason string) bool {
+	reason = strings.ToLower(reason)
+	if strings.Contains(reason, "rate limit") {
+		return false
+	}
+	return strings.Contains(reason, ": 403 ") || strings.Contains(reason, ": 404 ") || strings.Contains(reason, "may not have access")
+}
+
+// runsToRead says how many of the latest completed runs this pass reads, 0 for
+// none. A full page is 130 KB and most passes find nothing new, so a page of
+// one is asked first, for the count of completed runs it carries. A run that
+// was started again and finished between two passes leaves the count as it was,
+// so the full page is read anyway once runsRecheck has passed. At runsCountCap
+// the count is no help, and every pass reads the newest runs; a long run that
+// ends behind them is found by the next full page.
+func (c *Collector) runsToRead(ctx context.Context, link *GitHub, reads map[string]bool, query map[string]any, cursor githubCursor, now time.Time) int {
+	if !cursor.CIChecked || now.Sub(cursor.RunsRead) >= runsRecheck {
+		return allRuns
+	}
+	if cursor.RunsTotal >= runsCountCap {
+		return newestRuns
+	}
+	probe := maps.Clone(query)
+	probe["perPage"] = 1
+	body, _ := c.readGitHub(ctx, link, reads, "actions", "actions_list", probe)
+	if body == nil {
+		return 0
+	}
+	if total := totalCount(body); total > 0 && total == cursor.RunsTotal {
+		return 0
+	}
+	return allRuns
+}
+
+// totalCount is a list answer's total_count, 0 when it has none.
+func totalCount(body []byte) int {
+	var answer struct {
+		Total int `json:"total_count"`
+	}
+	_ = json.Unmarshal(body, &answer)
+	return answer.Total
+}
+
+// changedPullRequests numbers the open pull requests updated since the cursor,
+// read without their bodies.
+func (c *Collector) changedPullRequests(ctx context.Context, link *GitHub, reads map[string]bool, query map[string]any, since time.Time) (map[int]bool, bool) {
+	probe := maps.Clone(query)
+	probe["fields"] = []string{"number", "updated_at"}
+	body, _ := c.readGitHub(ctx, link, reads, "pull-requests", "list_pull_requests", probe)
+	var listed []githubIssue
+	if body == nil || !c.decodeList("github pull-requests", body, "pull-requests", &listed) {
+		return nil, false
+	}
+	changed := map[int]bool{}
+	for _, pull := range listed {
+		if !pull.UpdatedAt.Before(since) {
+			changed[pull.Number] = true
+		}
+	}
+	return changed, true
+}
+
 func (c *Collector) collectGitHubProject(ctx context.Context, projectID string, link *GitHub, reads map[string]bool) (int, error) {
 	key := "external:github:" + projectID
 	var cursor githubCursor
@@ -604,16 +708,30 @@ func (c *Collector) collectGitHubProject(ctx context.Context, projectID string, 
 				}
 			}
 		}
-		body, _ = c.readGitHub(ctx, link, reads, "actions", "actions_list", map[string]any{
-			"method": "list_workflow_runs", "perPage": 100,
-			"workflow_runs_filter": map[string]any{"branch": link.Branch, "status": "completed"}})
-		if body != nil {
-			var page struct {
-				Runs []githubRun
-			}
-			c.decodeList("github workflow runs", body, "workflow_runs", &page.Runs)
+		var page struct {
+			Runs []githubRun
+		}
+		runsQuery := map[string]any{
+			"method": "list_workflow_runs", "perPage": allRuns,
+			"workflow_runs_filter": map[string]any{"branch": link.Branch, "status": "completed"}}
+		body = nil
+		size := c.runsToRead(ctx, link, reads, runsQuery, cursor, pollStarted)
+		if size > 0 {
+			runsQuery["perPage"] = size
+			body, _ = c.readGitHub(ctx, link, reads, "actions", "actions_list", runsQuery)
+		}
+		if body != nil && c.decodeList("github workflow runs", body, "workflow_runs", &page.Runs) {
 			sort.Slice(page.Runs, func(i, j int) bool { return page.Runs[i].UpdatedAt.Before(page.Runs[j].UpdatedAt) })
-			readFrom := cursor.RunsSince.Add(-runOverlap)
+			readFrom := cursor.RunsSince
+			if size == allRuns {
+				// Pages of the newest runs moved the cursor past a long run
+				// that ended behind them: look back to the last full page.
+				if cursor.RunsRead.Before(readFrom) {
+					readFrom = cursor.RunsRead
+				}
+				cursor.RunsTotal, cursor.RunsRead = totalCount(body), pollStarted
+			}
+			readFrom = readFrom.Add(-runOverlap)
 			if !cursor.CIChecked {
 				readFrom = horizon
 				cursor.CIChecked = true
@@ -672,6 +790,22 @@ func (c *Collector) collectGitHubProject(ctx context.Context, projectID string, 
 		{"pull-requests", "list_pull_requests", kindPRActivity, "pull", map[string]any{
 			"state": "open", "sort": "updated", "direction": "desc", "perPage": 50}},
 	} {
+		var changed map[int]bool
+		if source.endpoint == "pull-requests" {
+			// The tool has no "since" and its answer is mostly bodies, so ask
+			// first which changed, then read only those.
+			var ok bool
+			changed, ok = c.changedPullRequests(ctx, link, reads, source.query, cursor.Since)
+			if !ok {
+				issuesRead = false
+				continue
+			}
+			if len(changed) == 0 {
+				continue
+			}
+			source.query["perPage"] = min(len(changed)+extraPulls, 50)
+			source.query["fields"] = []string{"number", "title", "body", "html_url", "user", "updated_at"}
+		}
 		body, _ = c.readGitHub(ctx, link, reads, source.endpoint, source.tool, source.query)
 		if body == nil {
 			issuesRead = false
@@ -685,6 +819,7 @@ func (c *Collector) collectGitHubProject(ctx context.Context, projectID string, 
 			continue
 		}
 		for _, issue := range issues {
+			delete(changed, issue.Number)
 			if issue.UpdatedAt.Before(cursor.Since) {
 				continue
 			}
@@ -701,28 +836,59 @@ func (c *Collector) collectGitHubProject(ctx context.Context, projectID string, 
 				Pointer: url,
 			})
 		}
+		if len(changed) > 0 {
+			// One that changed was pushed off the page or closed meanwhile;
+			// the next pass looks from the same time again.
+			issuesRead = false
+		}
 	}
 
 	// Security alerts, where the account's grant allows reading them.
 	alertsRead := true
+	if cursor.AlertsAccount != link.AccountID {
+		cursor.AlertsAccount, cursor.AlertsAsked = link.AccountID, nil
+	}
 	for _, alertKind := range []struct{ endpoint, tool string }{
 		{"dependabot", "list_dependabot_alerts"}, {"code-scanning", "list_code_scanning_alerts"},
 	} {
 		if !responsible {
 			continue
 		}
+		offSince, off := cursor.AlertsOff[alertKind.endpoint]
+		if off && reads[alertKind.tool] && pollStarted.Sub(cursor.AlertsAsked[alertKind.endpoint]) < alertsRecheck {
+			link.Endpoints[alertKind.endpoint] = alertsOff
+			continue
+		}
 		body, answered := c.readGitHub(ctx, link, reads, alertKind.endpoint, alertKind.tool, map[string]any{"state": "open", "perPage": 50})
 		alertsRead = alertsRead && answered
 		if body == nil {
+			if answered && refusedForGood(link.Endpoints[alertKind.endpoint]) {
+				if cursor.AlertsOff == nil {
+					cursor.AlertsOff = map[string]time.Time{}
+				}
+				if cursor.AlertsAsked == nil {
+					cursor.AlertsAsked = map[string]time.Time{}
+				}
+				if !off {
+					cursor.AlertsOff[alertKind.endpoint] = pollStarted
+				}
+				cursor.AlertsAsked[alertKind.endpoint] = pollStarted
+			}
 			continue
+		}
+		since := cursor.AlertsSince
+		if off && offSince.Before(since) {
+			since = offSince
 		}
 		var alerts []githubAlert
 		if !c.decodeList("github "+alertKind.endpoint+" alerts", body, "alerts", &alerts) {
 			alertsRead = false
 			continue
 		}
+		delete(cursor.AlertsOff, alertKind.endpoint)
+		delete(cursor.AlertsAsked, alertKind.endpoint)
 		for _, alert := range alerts {
-			if alert.UpdatedAt.Before(cursor.AlertsSince) {
+			if alert.UpdatedAt.Before(since) {
 				continue
 			}
 			summary := firstNonEmpty(alert.SecurityAdvisory.Summary, alert.Rule.Description)

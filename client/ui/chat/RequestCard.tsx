@@ -23,7 +23,7 @@ import type { CodexConversationEvent } from "../../core/conversation/conversatio
 import type { TrayRequest } from "../../core/tray/model";
 import type { TerminalActionPromptOption } from "../../core/session/terminalActionPrompt";
 import {
-  footSealed, newestRowAt, openCardKey, optionParts, promptParts, requestCardOf, requestCardsOf, sealAction, stackedSourceFits, type RequestCard as Card, type RequestThread, type SealedRequest,
+  footSealed, looksLikeCommand, newestRowAt, openCardKey, optionParts, promptParts, requestCardOf, requestCardsOf, sealAction, stackedSourceFits, type RequestCard as Card, type RequestThread, type SealedRequest,
 } from "../../core/timeline/requestCards";
 import { AgentIcon } from "../icons/AgentIcon";
 import { Icon } from "../kit/Icon";
@@ -310,11 +310,17 @@ function ActionBody(props: { card: Card; connected: () => boolean; onDone: (opti
     }
   };
   const asked = () => promptParts(prompt.requestText ?? "", prompt.commandText);
+  // A permission's command is folded: the card says in words what is asked, and the command is one tap away.
+  const folds = props.card.label === "Approve" && !body.plan;
+  const unfolded = signal(false);
+  const open = () => !folds || unfolded();
   const question = () => {
     if (props.card.says) return props.card.says;
     if (body.plan) return "";
-    const text = asked().question || props.card.title;
-    return text.trim() === asked().command ? "" : text;
+    const text = (asked().question || props.card.title).trim();
+    if (!folds) return text === asked().command ? "" : text;
+    // The computer says no sentence (an older one): never the command in its place.
+    return text && text !== asked().command && !looksLikeCommand(text) ? text : "Asks for your OK.";
   };
   const allow = prompt.options.find((option) => option.primary);
   const deny = prompt.options.find((option) => option.destructive);
@@ -328,9 +334,10 @@ function ActionBody(props: { card: Card; connected: () => boolean; onDone: (opti
       <If when={question()}><Text testID="request-question" class={`${type.question} font-semibold`}>{question()}</Text></If>
       {/* A plan is read before it is approved: all of it, line by line. */}
       <If when={body.plan}><View selectable><Text testID="request-plan" class={`${type.question} ${SELECTION}`}>{body.plan}</Text></View></If>
-      <If when={!body.plan && asked().command}><View selectable><Text testID="request-command" class={`font-mono ${type.mono} ${SELECTION}`}>{asked().command}</Text></View></If>
+      <If when={!body.plan && asked().command && open()}><View selectable><Text testID="request-command" class={`font-mono ${type.mono} ${SELECTION}`}>{asked().command}</Text></View></If>
+      <If when={folds && asked().command}><Button activeStyle={PRESSED} testID="request-show-command" onPress={() => unfolded.set(!untracked(unfolded))} class="self-start active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"><Text class="text-sub text-muted-foreground">{unfolded() ? "Hide command" : "Show command"}</Text></Button></If>
       {/* The sentence already says what the agent's own description does. */}
-      <If when={!body.plan && asked().notes && !props.card.says?.includes(asked().notes)}><Text class={`${type.line} text-muted-foreground line-clamp-3`}>{asked().notes}</Text></If>
+      <If when={!body.plan && open() && asked().notes && !props.card.says?.includes(asked().notes)}><Text class={`${type.line} text-muted-foreground line-clamp-3`}>{asked().notes}</Text></If>
       <If when={yesNo} else={<View class="-mx-4">
           {prompt.options.map((option) => (
             <ChoiceRow list={list} testID={`prompt-option-${option.id}`} disabled={Boolean(sending()) || !props.connected()} busy={sending() === option.id} onPress={() => void choose(option)} class={S.option}>
