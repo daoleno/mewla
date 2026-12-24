@@ -834,6 +834,7 @@ func isTranscriptBoilerplate(value string) bool {
 		strings.HasPrefix(trimmed, "<local-command-caveat>") ||
 		strings.HasPrefix(trimmed, "<command-name>") ||
 		strings.HasPrefix(trimmed, "<local-command-stdout>") ||
+		strings.HasPrefix(trimmed, "<local-command-stderr>") ||
 		strings.Contains(lower, "base directory for this skill") ||
 		strings.Contains(lower, "you are codex")
 }

@@ -588,9 +588,13 @@ type claudeConversationBuilder struct {
 	// the user rewound to an earlier prompt. They stay in the file but are no
 	// longer part of the conversation.
 	abandoned map[string]struct{}
-	// seenTaskNotifications drops the rare second copy when Claude records one
-	// notification both as a mid-turn attachment and as a later prompt.
-	seenTaskNotifications map[string]bool
+	// backgroundCalls are the calls whose work goes on after their result, by
+	// task id (claude_background.go).
+	backgroundCalls map[string]claudeBackgroundCall
+	// silentCalls are the calls that make no row (claudeSilentTools).
+	silentCalls map[string]bool
+	// personCommand is the event of the last command the person ran with "!".
+	personCommand string
 	// sidechain reads a subagent's own transcript, whose every record is marked
 	// isSidechain; the main conversation leaves those records out.
 	sidechain bool
@@ -636,6 +640,7 @@ func (b *claudeConversationBuilder) consumeLine(lineNumber int, line []byte) {
 	var envelope struct {
 		Type        string `json:"type"`
 		Subtype     string `json:"subtype"`
+		Operation   string `json:"operation"`
 		UUID        string `json:"uuid"`
 		Timestamp   string `json:"timestamp"`
 		SessionID   string `json:"sessionId"`
@@ -681,6 +686,7 @@ func (b *claudeConversationBuilder) consumeLine(lineNumber int, line []byte) {
 		Message struct {
 			ID         string          `json:"id"`
 			Role       string          `json:"role"`
+			Model      string          `json:"model"`
 			Content    json.RawMessage `json:"content"`
 			StopReason string          `json:"stop_reason"`
 		} `json:"message"`
@@ -729,8 +735,11 @@ func (b *claudeConversationBuilder) consumeLine(lineNumber int, line []byte) {
 			b.activityLifecycle.settle("", ProviderActivityInterrupted, timestamp)
 			return
 		}
+		if b.consumePersonCommand(lineNumber, recordID, timestamp, envelope.Message.Content) {
+			return
+		}
 		activityID := providerActivityID(firstNonEmpty(b.sessionID, b.sourceID), recordID, lineNumber)
-		if b.consumeTaskNotification(lineNumber, recordID, timestamp, envelope.Origin.Kind, envelope.TurnOrigin, envelope.Message.Content) {
+		if b.consumeTaskNotification(timestamp, envelope.Origin.Kind, envelope.TurnOrigin, envelope.Message.Content) {
 			if !b.activityLifecycle.running() {
 				b.pendingTaskTurn = claudePendingTaskTurn{id: activityID, startedAt: timestamp}
 			}
@@ -770,7 +779,9 @@ func (b *claudeConversationBuilder) consumeLine(lineNumber int, line []byte) {
 				Message:    claudeAPIErrorText(envelope.Message.Content),
 			}
 		}
-		b.consumeAssistantContent(lineNumber, recordID, timestamp, envelope.ThinkingDisplay, envelope.Message.ID, envelope.Message.Content)
+		if !claudeFillerReply(envelope.Message.Model, envelope.Message.Content) {
+			b.consumeAssistantContent(lineNumber, recordID, timestamp, envelope.ThinkingDisplay, envelope.Message.ID, envelope.Message.Content)
+		}
 		if apiError := b.apiError; apiError != nil {
 			b.apiError = nil
 			// The error record ends Claude's turn whatever its stop reason.
@@ -781,6 +792,12 @@ func (b *claudeConversationBuilder) consumeLine(lineNumber int, line []byte) {
 			envelope.Message.Content,
 		) {
 			b.activityLifecycle.settle("", ProviderActivityCompleted, timestamp)
+		}
+	case "queue-operation":
+		// A background task's end is queued the moment it comes, however long
+		// Claude is busy before it is told.
+		if envelope.Operation == "enqueue" {
+			b.consumeTaskNotification(timestamp, "", "", envelope.Content)
 		}
 	case "attachment":
 		// A notification delivered mid-turn rides along with the running turn;
@@ -801,6 +818,16 @@ func (b *claudeConversationBuilder) consumeLine(lineNumber int, line []byte) {
 		// Skip permission-mode/file-history-snapshot and other
 		// provider-internal records from the shared conversation surface.
 	}
+}
+
+// claudeFillerReply reports the words Claude Code writes as the model's when a
+// turn needed none ("No response requested." after a resume).
+func claudeFillerReply(model string, raw json.RawMessage) bool {
+	if model != "<synthetic>" {
+		return false
+	}
+	text, ok := claudeUserPlainText(raw)
+	return ok && strings.TrimSpace(text) == "No response requested."
 }
 
 // claudeAPIErrorText is the first line of the error record's own text.
@@ -863,7 +890,16 @@ func (b *claudeConversationBuilder) consumeUserContent(lineNumber int, recordID,
 			hasUserText = hasUserText || claudeVisibleUserText(item.Text)
 		case "tool_result":
 			b.settleChoice(item.ToolUseID, toolUseResults[strings.TrimSpace(item.ToolUseID)], item.IsError)
+			if b.silentCalls[strings.TrimSpace(item.ToolUseID)] {
+				continue
+			}
+			if !item.IsError && b.leaveRunning(item.ToolUseID, timestamp, toolUseResults[strings.TrimSpace(item.ToolUseID)]) {
+				continue
+			}
 			output := claudeContentText(item.Content)
+			if !item.IsError && b.modelResult(item.ToolUseID, toolUseResults[strings.TrimSpace(item.ToolUseID)]) {
+				output = ""
+			}
 			if item.IsError {
 				if output == "" {
 					output = "Tool failed"
@@ -878,12 +914,12 @@ func (b *claudeConversationBuilder) consumeUserContent(lineNumber int, recordID,
 	return hasUserText
 }
 
-// consumeTaskNotification projects a provider background-task notification as
-// a system card. Claude marks these records with origin.kind
-// "task-notification"; records without origin fall back to the strict block
-// parser. Human-origin input (including a pasted notification) stays a user
-// message.
-func (b *claudeConversationBuilder) consumeTaskNotification(lineNumber int, recordID, timestamp, originKind, turnOrigin string, raw json.RawMessage) bool {
+// consumeTaskNotification reads a provider background-task notification: it
+// settles the call that started the task and makes no event of its own. Claude
+// marks these records with origin.kind "task-notification"; records without
+// origin fall back to the strict block parser. Human-origin input (including a
+// pasted notification) stays a user message.
+func (b *claudeConversationBuilder) consumeTaskNotification(timestamp, originKind, turnOrigin string, raw json.RawMessage) bool {
 	originKind = strings.ToLower(strings.TrimSpace(originKind))
 	if originKind == "human" {
 		return false
@@ -894,34 +930,12 @@ func (b *claudeConversationBuilder) consumeTaskNotification(lineNumber int, reco
 	}
 	notifications, parsed := ParseTaskNotifications(text)
 	if !parsed {
-		if originKind != "task-notification" && strings.TrimSpace(turnOrigin) != "task_notification" {
-			return false
-		}
 		// A structurally marked notification in an unknown shape still is not
-		// user input; show its cleaned text on a neutral card.
-		body := CleanCodexDisplayText(text)
-		if body == "" {
-			return true
-		}
-		notifications = []TaskNotification{{Body: body}}
+		// user input.
+		return originKind == "task-notification" || strings.TrimSpace(turnOrigin) == "task_notification"
 	}
-	baseID := b.messageEventID(recordID, "user", 0)
-	for index, notification := range notifications {
-		if notification.TaskID != "" {
-			key := notification.TaskID + "\x00" + notification.Summary + "\x00" + notification.Body
-			if b.seenTaskNotifications[key] {
-				continue
-			}
-			if b.seenTaskNotifications == nil {
-				b.seenTaskNotifications = map[string]bool{}
-			}
-			b.seenTaskNotifications[key] = true
-		}
-		b.addEvent(notification.ConversationEvent(
-			TaskNotificationEventID(baseID, index),
-			claudeEventSeq(lineNumber, index),
-			timestamp,
-		))
+	for _, notification := range notifications {
+		b.settleNotification(notification, timestamp)
 	}
 	return true
 }
@@ -944,7 +958,7 @@ func (b *claudeConversationBuilder) consumeTaskNotificationAttachment(lineNumber
 		return
 	}
 	if attachment.CommandMode == "task-notification" || attachment.Origin.Kind == "task-notification" {
-		b.consumeTaskNotification(lineNumber, recordID, timestamp, "task-notification", "", attachment.Prompt)
+		b.consumeTaskNotification(timestamp, "task-notification", "", attachment.Prompt)
 		return
 	}
 	if attachment.Origin.Kind != "human" || attachment.CommandMode != "prompt" {
@@ -1152,6 +1166,13 @@ func (b *claudeConversationBuilder) addToolUse(lineNumber int, recordID string, 
 		name = "tool"
 	}
 	callID := strings.TrimSpace(item.ID)
+	if claudeSilentTools[name] {
+		if b.silentCalls == nil {
+			b.silentCalls = map[string]bool{}
+		}
+		b.silentCalls[callID] = true
+		return
+	}
 	inputText := claudeToolInputJSON(item.Input)
 	if strings.EqualFold(name, "Bash") {
 		command := claudeToolInputString(item.Input, "command")
@@ -1270,11 +1291,22 @@ func claudeFileChange(toolName string, toolUseResult json.RawMessage) (CodexConv
 	return change, true
 }
 
+// claudeDenialInterrupted is the toolDenialKind of a call whose result was
+// never recorded because the session ended under it.
+const claudeDenialInterrupted = "interrupted"
+
 func (b *claudeConversationBuilder) updateToolResult(lineNumber int, recordID string, index int, timestamp, callID, output string, isError bool) {
 	callID = strings.TrimSpace(callID)
 	output = truncateConversationBody(codexToolPayloadText(output))
 	status := "done"
-	if isError {
+	// interrupted: Claude lost the call when its process ended; it was not refused.
+	interrupted := b.denialKind == claudeDenialInterrupted
+	if b.denialKind != "" {
+		output = claudeRefusal(b.denialKind, output)
+	}
+	if interrupted {
+		status = "interrupted"
+	} else if isError {
 		status = "failed"
 	} else if output != "" {
 		status = codexToolOutputStatus(output)
@@ -1283,8 +1315,10 @@ func (b *claudeConversationBuilder) updateToolResult(lineNumber int, recordID st
 		if eventIndex, exists := b.eventByCall[callID]; exists && eventIndex >= 0 && eventIndex < len(b.events) {
 			b.events[eventIndex].Output = output
 			b.events[eventIndex].Status = status
-			b.events[eventIndex].Rejected = b.denialKind != ""
-			if isError {
+			b.events[eventIndex].Rejected = b.denialKind != "" && !interrupted
+			if interrupted {
+				b.events[eventIndex].ExitCode = nil
+			} else if isError {
 				code := 1
 				b.events[eventIndex].ExitCode = &code
 			} else if b.events[eventIndex].ExitCode == nil && b.events[eventIndex].Kind == "command" {
@@ -1292,7 +1326,7 @@ func (b *claudeConversationBuilder) updateToolResult(lineNumber int, recordID st
 				b.events[eventIndex].ExitCode = &code
 			}
 			if timestamp != "" {
-				b.events[eventIndex].settleTool(timestamp)
+				b.events[eventIndex].endTool(timestamp)
 			}
 			return
 		}
@@ -1324,7 +1358,7 @@ func (b *claudeConversationBuilder) addEvent(event CodexConversationEvent) bool 
 	event.ToolName = truncateRunes(cleanToolName(event.ToolName), 120)
 	event.Input = truncateConversationBody(event.Input)
 	event.Output = truncateConversationBody(event.Output)
-	event.Command = truncateConversationBody(event.Command)
+	event.Command = truncateRunes(cleanConversationText(event.Command), maxConversationCommand)
 	if event.Kind == "" || (event.Body == "" && event.Title == "" && event.Command == "" && event.ToolName == "" && event.Input == "" && event.Output == "") {
 		return false
 	}

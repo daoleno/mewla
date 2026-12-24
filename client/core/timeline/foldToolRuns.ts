@@ -54,10 +54,10 @@ function bucketOf(kind: SemanticActionKind, providerToolId?: string): RunBucket 
 }
 
 /**
- * A finished tool row that carries its kind, failed or not. Anything the person
- * has to look at stays on its own: a subagent, a running or streaming row, a
- * block or any row that opens itself, the agent's own words, the choice card
- * and the provider's live row.
+ * A tool row that carries its kind, in progress, finished or failed (owner 12-24: calls at work stood apart like
+ * messages, then collapsed, which made the chat jump; one row from the first call on). Anything the person has to look
+ * at stays on its own: a subagent, a streaming row, a block or any row that opens itself, the agent's own words, the
+ * choice card and the provider's live row.
  */
 export function isFoldableToolRow(
   item: TimelineItem,
@@ -65,13 +65,13 @@ export function isFoldableToolRow(
   if (item.type !== "activity" || !item.semanticKind) return false;
   // A subagent is a piece of work in its own right, not a step to summarise.
   if (item.semanticKind === "delegate_agent") return false;
-  if (item.tone === "running" || item.streaming) return false;
+  if (item.streaming) return false;
   if (item.activityKind) return false;
   if (item.id.startsWith(PROVIDER_ACTIVITY_ITEM_PREFIX)) return false;
   if (item.statusKey?.startsWith("choice:")) return false;
   if (shouldAutoExpandActivity(item)) return false;
   const mark = splitActivityStatusDetail(item.detail, item.tone).mark;
-  return mark === null || mark === "ready" || mark === "failed";
+  return item.tone === "running" || mark === null || mark === "ready" || mark === "failed";
 }
 
 /** What each kind of call in a run counts: its distinct files for edits and reads, its calls otherwise. */
@@ -166,6 +166,8 @@ function phraseFor(bucket: RunBucket, count: number): string {
 export function foldedToolRun(
   steps: ActivityTimelineItem[],
 ): ActivityTimelineItem {
+  const running = steps.filter((step) => step.tone === "running" && step.activityKind !== "reasoning");
+  if (running.length) return runInProgress(steps, running);
   const title = summarizeToolRun(steps);
   const last = steps[steps.length - 1];
   const failed = steps.filter((step) => step.tone === "failed").length;
@@ -188,6 +190,29 @@ export function foldedToolRun(
     icon: RUN_ICONS[SUMMARY_PRIORITY.find((bucket) => runCounts(steps).has(bucket)) ?? "other"],
     defaultExpanded: false,
     accessibilityLabel: title,
+    steps: withRepeatsFolded(steps),
+  };
+}
+
+/**
+ * A run with calls at work: the newest of them, and how many run beside it. The same row, by its id, says what the run
+ * did once they are done.
+ */
+function runInProgress(steps: ActivityTimelineItem[], running: ActivityTimelineItem[]): ActivityTimelineItem {
+  const current = running[running.length - 1];
+  const count = running.length > 1 ? running.length : undefined;
+  return {
+    type: "activity",
+    id: steps[0].id,
+    timestamp: steps[steps.length - 1].timestamp ?? steps[0].timestamp,
+    statusKey: "running",
+    title: current.title,
+    tone: "running",
+    icon: current.icon,
+    // An older daemon's calls carry no facts; the run at work is the same row for them.
+    ledger: { running: count },
+    defaultExpanded: false,
+    accessibilityLabel: count ? `${current.title}, ${count} running` : `${current.title}, running`,
     steps: withRepeatsFolded(steps),
   };
 }
@@ -244,9 +269,10 @@ function repeatedStep(same: ActivityTimelineItem[]): ActivityTimelineItem {
 export type ToolRunFolder = (items: TimelineItem[]) => TimelineItem[];
 
 /**
- * Folds each turn's finished tool rows into one summary row that opens onto
- * the real rows. Runs end at anything else (words, plans, a running or blocked
- * call), so a run never crosses a turn. One row stays as it is.
+ * Folds each turn's tool rows into one row that opens onto the real rows: what
+ * it does while calls are at work, what it did once they are done. Runs end at
+ * anything else (words, plans, a blocked call), so a run never crosses a turn.
+ * One row stays as it is.
  *
  * The folder keeps the group it built for a run while that run's rows are the
  * same objects, so a streaming chunk elsewhere in a long history re-renders
@@ -334,9 +360,9 @@ export function createToolRunFolder(): ToolRunFolder {
 
 /**
  * Mewla for Mac's Brain (owner 12-16, the Mac redesign: "Ran 2 commands" sat between almost every paragraph): a turn's
- * finished tool rows, and the thoughts between them, move to the end of the turn (before the person's next message),
- * after its words and cards, so the folder makes them one row there. A row that is not foldable (running, a subagent,
- * a card) stays where it was, and so does everything else; a turn with no foldable call is left as it is.
+ * tool rows, and the thoughts between them, move to the end of the turn (before the person's next message),
+ * after its words and cards, so the folder makes them one row there. A row that is not foldable (a subagent, a card)
+ * stays where it was, and so does everything else; a turn with no foldable call is left as it is.
  */
 export function gatherTurnTools(items: TimelineItem[]): TimelineItem[] {
   const out: TimelineItem[] = [];

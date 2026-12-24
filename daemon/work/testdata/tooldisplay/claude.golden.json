@@ -82,16 +82,6 @@
     }
   },
   {
-    "call": "ToolSearch",
-    "tool": {
-      "kind": "other",
-      "name": "Tool search",
-      "target": "select:mcp__mewla_computer__computer,mcp__mewla_computer__apps,mcp__mewla_computer__open_app",
-      "status": "done",
-      "duration_ms": 37
-    }
-  },
-  {
     "call": "command",
     "tool": {
       "kind": "command",

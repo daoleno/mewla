@@ -48,7 +48,7 @@ func conversationToolCall(event CodexConversationEvent) (ConversationToolCall, b
 	if callID == "" || event.Choice != nil {
 		return ConversationToolCall{}, false
 	}
-	call := ConversationToolCall{CallID: callID, Done: event.Status != "running"}
+	call := ConversationToolCall{CallID: callID, Done: event.Status != "running" || event.Background}
 	switch event.Kind {
 	case "command":
 		call.Tool = "Bash"

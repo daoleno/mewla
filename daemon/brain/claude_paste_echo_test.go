@@ -12,7 +12,7 @@ import (
 	"github.com/daoleno/mewla/daemon/work"
 )
 
-func TestDurableRowsProjectTaskNotificationsAndUnwrapPastes(t *testing.T) {
+func TestDurableRowsLeaveOutTaskNotificationsAndUnwrapPastes(t *testing.T) {
 	at := time.Date(2026, 10, 7, 1, 39, 13, 353000000, time.UTC)
 	notification := "<task-notification>\n<task-id>a3e33bf1f19bac0f0</task-id>\n<status>completed</status>\n" +
 		"<summary>Agent \"Check name conflicts\" finished</summary>\n<result>**Verdict:** weak.</result>\n</task-notification>"
@@ -22,18 +22,14 @@ func TestDurableRowsProjectTaskNotificationsAndUnwrapPastes(t *testing.T) {
 		{ID: "admission", SessionID: "s", Role: "user", Body: notification, CreatedAt: at, Kind: timelineKindUserMessage, BrainAdmission: true, AdmissionSHA256: AdmissionDigest(notification)},
 	}
 	events := TimelineItemsToConversationEvents(items)
-	if len(events) != 3 {
+	if len(events) != 2 {
 		t.Fatalf("events=%+v", events)
 	}
-	if events[0].ID != "s:n:user" || events[0].Kind != "status" || events[0].Source != work.TaskNotificationConversationSource ||
-		events[0].Title != `Agent "Check name conflicts" finished` || events[0].Body != "**Verdict:** weak." || events[0].Status != "done" {
-		t.Fatalf("legacy notification row must project as a card: %+v", events[0])
+	if events[0].Kind != timelineKindUserMessage || events[0].Body != "hello <b>" {
+		t.Fatalf("legacy paste row must show without envelope: %+v", events[0])
 	}
-	if events[1].Kind != timelineKindUserMessage || events[1].Body != "hello <b>" {
-		t.Fatalf("legacy paste row must show without envelope: %+v", events[1])
-	}
-	if events[2].Kind != timelineKindUserMessage || events[2].Body != notification {
-		t.Fatalf("the user's own admitted words never become a card: %+v", events[2])
+	if events[1].Kind != timelineKindUserMessage || events[1].Body != notification {
+		t.Fatalf("the user's own admitted words are never taken for a note: %+v", events[1])
 	}
 }
 

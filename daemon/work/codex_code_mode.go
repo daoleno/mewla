@@ -186,7 +186,7 @@ func (b *codexConversationBuilder) codeOutput(lineNumber int, timestamp, callID,
 				ID: b.eventID(cell.lineNumber), Timestamp: cell.timestamp, Kind: "tool", Title: "Tool", ToolName: codexCodeCellName,
 				Output: truncateConversationBody(body), CallID: cellCall, Status: "failed", Source: "codex_rollout",
 			}) {
-				b.events[len(b.events)-1].settleTool(timestamp)
+				b.events[len(b.events)-1].endTool(timestamp)
 			}
 		}
 	default:
@@ -207,12 +207,12 @@ func (b *codexConversationBuilder) codeOutput(lineNumber int, timestamp, callID,
 			} else if codexToolOutputStatus(body) == "failed" && event.ToolName != codexCodeCellName {
 				event.Status = "failed"
 			}
-			event.settleTool(timestamp)
+			event.endTool(timestamp)
 		default:
 			if failed {
 				event.Status = "failed"
 			}
-			event.settleTool(timestamp)
+			event.endTool(timestamp)
 		}
 	}
 	return true
@@ -381,7 +381,7 @@ func (b *codexConversationBuilder) addCodeItem(lineNumber int, timestamp, turnID
 				event.StartedAt = existing.StartedAt
 				event.CallID = cellCall
 				*existing = event
-				existing.settleTool(timestamp)
+				existing.endTool(timestamp)
 				return
 			}
 		} else {
@@ -389,7 +389,7 @@ func (b *codexConversationBuilder) addCodeItem(lineNumber int, timestamp, turnID
 			event.Timestamp = cell.timestamp
 			event.CallID = cellCall
 			if b.addEvent(event) {
-				b.events[len(b.events)-1].settleTool(timestamp)
+				b.events[len(b.events)-1].endTool(timestamp)
 			}
 			return
 		}

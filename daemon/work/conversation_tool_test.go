@@ -187,14 +187,14 @@ func TestNamedToolReadsEveryAgentsSpelling(t *testing.T) {
 func TestConversationToolResultStatusAndTime(t *testing.T) {
 	one := 1
 	event := CodexConversationEvent{Kind: "command", Command: "go test ./x", ExitCode: &one, Status: "failed", Timestamp: "2026-11-26T12:00:00Z", Source: claudeConversationSource, Body: "Run the tests"}
-	event.settleTool("2026-11-26T12:00:02.5Z")
+	event.endTool("2026-11-26T12:00:02.5Z")
 	AnnotateConversationTool(&event)
 	want := ConversationTool{Kind: ToolKindCommand, Target: "go test ./x", Intent: "Run the tests", Status: ToolStatusFailed, Result: "exit 1", DurationMS: 2500}
 	if event.Tool == nil || *event.Tool != want {
 		t.Fatalf("tool = %+v, want %+v", event.Tool, want)
 	}
-	if event.Timestamp != "2026-11-26T12:00:02.5Z" {
-		t.Fatalf("a settled call is placed at its result, as before: %s", event.Timestamp)
+	if event.Timestamp != "2026-11-26T12:00:00Z" {
+		t.Fatalf("an ended call stays where it started: %s", event.Timestamp)
 	}
 	edit := CodexConversationEvent{Kind: "tool", ToolName: "Edit", Input: `{"file_path":"a.go","old_string":"a\nb","new_string":"c\nd\ne"}`, Status: "done"}
 	AnnotateConversationTool(&edit)
@@ -212,5 +212,26 @@ func TestConversationToolResultStatusAndTime(t *testing.T) {
 	AnnotateConversationTool(&orphan)
 	if orphan.Tool != nil {
 		t.Fatalf("orphan result got a tool: %+v", orphan.Tool)
+	}
+}
+
+// A command's first lines often only set it up; what it does is what comes then.
+func TestCommandToolPastItsSetup(t *testing.T) {
+	for _, test := range []struct {
+		command string
+		want    ConversationTool
+	}{
+		{"M=~/bin/mewla-dev\n$M worker send -id w1 -stdin <<'E'\nHello\nE", ConversationTool{Kind: ToolKindCommand, Target: "mewla-dev worker send -id w1 -stdin <<'E'"}},
+		{"cd ~/w; M=~/bin/mewla-dev; for i in 1 2; do $M worker list; done", ConversationTool{Kind: ToolKindCommand, Target: "for i in 1 2; do $M worker list; done"}},
+		{"M=~/bin/mewla-dev\n# look first\n(timeout 90 $M worker list | head -3)", ConversationTool{Kind: ToolKindCommand, Target: "timeout 90 mewla-dev worker list | head -3)"}},
+		{"cat > net.sh <<'E'\nping -c 3 router\nE\nssh mini 'bash -s' < net.sh", ConversationTool{Kind: ToolKindCommand, Target: "ssh mini 'bash -s' < net.sh"}},
+		{"cat > net.sh <<'E'\nping -c 3 router\nE", ConversationTool{Kind: ToolKindEdit, Target: "net.sh"}},
+		// The text of an open quote is no command.
+		{"M=x; ID=$(python3 -c \"\nimport json\nprint(1)\")", ConversationTool{Kind: ToolKindCommand, Target: "M=x; ID=$(python3 -c \""}},
+		{"$M worker list", ConversationTool{Kind: ToolKindCommand, Target: "$M worker list"}},
+	} {
+		if got := commandTool(test.command); got != test.want {
+			t.Errorf("commandTool(%q)\n got  %+v\n want %+v", test.command, got, test.want)
+		}
 	}
 }

@@ -44,7 +44,7 @@ describe("a Codex turn of helper cells", () => {
     // The secret in the GitHub call's command line is masked in its row, and in its command once opened.
     expect(app.shows("text:/abcdefghijklmnopqrstu/")).toBe(false);
     await app.press("text:/^Call the GitHub API/");
-    await app.waitFor("text:/^\\$ gh api/", { timeout: 5_000 });
+    await app.waitFor("text:/^gh api/", { timeout: 5_000 });
     expect(app.shows("text:/abcdefghijklmnopqrstu/")).toBe(false);
     // One "Run code ×2" step, not two identical rows; a failed "Run code" stands alone.
     expect(app.shows("text:/^Run code  ×2$/")).toBe(true);

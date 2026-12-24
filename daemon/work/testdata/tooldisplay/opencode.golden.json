@@ -363,7 +363,7 @@
     "call": "skill",
     "tool": {
       "kind": "other",
-      "name": "Skill",
+      "name": "Use skill",
       "target": "agent-browser",
       "status": "done",
       "duration_ms": 18
