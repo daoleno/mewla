@@ -24,7 +24,7 @@ func recordAnswered(ledger *answered.Ledger, record answered.Request) {
 
 // approvalWire is a pending approval as the app sees it.
 func approvalWire(a agentevents.Approval) server.ApprovalWire {
-	wire := server.ApprovalWire{ID: a.ID, Kind: a.Kind, Tool: a.Tool, Summary: a.Summary}
+	wire := server.ApprovalWire{ID: a.ID, Kind: a.Kind, Tool: a.Tool, Summary: a.Summary, Does: a.Does}
 	for _, option := range a.Options {
 		wire.Options = append(wire.Options, server.ApprovalOptionWire{ID: option.ID, Label: option.Label, Scope: option.Scope})
 	}

@@ -114,8 +114,9 @@ func (a Adapter) withInlineHooks(command string) (string, bool) {
 }
 
 // WithTurnHooks gives a launch one hook alone, run with every prompt, where what
-// it prints (PromptContext) Claude reads with that prompt, and at the end of
-// every turn, where it may send the turn back (SendTurnBack). It is for Brain's host,
+// it prints (PromptContext) Claude reads with that prompt, at the end of every
+// turn, where it may send the turn back (SendTurnBack), and at a permission
+// prompt, which it may answer (Decision, DenyPrompt). It is for Brain's host,
 // which is followed from its transcript and carries none of the other hooks. Of
 // several --settings Claude reads the last, so that one gets it (a routed host
 // has two). A launch whose settings are a file, bring hooks of their own or
@@ -126,8 +127,9 @@ func WithTurnHooks(command string, hook Hook) string {
 		entry["args"] = hook.Args
 	}
 	file, err := json.Marshal(map[string]any{"hooks": map[string]any{
-		"UserPromptSubmit": []any{map[string]any{"hooks": []any{entry}}},
-		"Stop":             []any{map[string]any{"hooks": []any{entry}}},
+		"UserPromptSubmit":  []any{map[string]any{"hooks": []any{entry}}},
+		"Stop":              []any{map[string]any{"hooks": []any{entry}}},
+		"PermissionRequest": []any{map[string]any{"hooks": []any{entry}}},
 	}})
 	if err != nil || hook.Command == "" {
 		return command

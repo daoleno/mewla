@@ -18,11 +18,10 @@ import (
 	"github.com/google/uuid"
 )
 
-// A delegated Worker starts in bypassPermissions, so it rarely stops at a
-// permission prompt. One still opens when an `ask` rule or organization policy
-// requires it, or when the executor command chose a mode that can ask (an
-// explicit `auto` that fell back to a prompt). Nobody sits at a delegated
-// Worker's terminal, so this file is the path those prompts take: Brain is told
+// A delegated Worker starts in bypassPermissions, where Mewla answers the few
+// prompts left (unasked.go). One whose executor command chose a mode that asks
+// (an explicit `auto` that fell back to a prompt) is different. Nobody sits at
+// a delegated Worker's terminal, so this file is the path those prompts take: Brain is told
 // first, as the same prompt_blocked needs_input a dialog in the terminal
 // raises, and answers through `mewla worker answer` with the sentence of the
 // brief that authorizes it. Brain can hand the question to the user (an approval card in
@@ -321,15 +320,21 @@ func truncateRunes(text string, limit int) string {
 }
 
 // askPrompt answers a PermissionRequest hook: a prompt Claude is about to show.
-func (s *agentEventService) askPrompt(ctx context.Context, workerID string, payload claude.Payload, env map[string]string) control.Response {
+func (s *agentEventService) askPrompt(ctx context.Context, workerID string, payload claude.Payload, req control.AgentEventRequest) control.Response {
 	a := claude.Approval(uuid.NewString(), payload)
-	if output, ok := s.allowScratchDelete(workerID, payload, a, env); ok {
-		return control.Response{OK: true, HookOutput: output}
+	if payload.PermissionMode == bypassMode && !needsThePerson(a.Tool) {
+		if resp, ok := s.answerUnasked(workerID, payload, a, req.Env); ok {
+			return resp
+		}
 	}
 	if strings.EqualFold(strings.TrimSpace(a.Tool), "AskUserQuestion") {
 		// Allowing the tool answers nothing: the question is answered in the
 		// prompt itself, which the pane prompt path reports with its options.
 		return control.Response{OK: true}
+	}
+	if req.Quick {
+		// Somebody is asked, and the hook waits for them on another call.
+		return control.Response{OK: true, Hold: true}
 	}
 	decision, answered, delegated := s.ask(ctx, workerID, a)
 	if !answered {

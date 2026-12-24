@@ -13,7 +13,8 @@
       "date": "2026-12-24",
       "highlights": [],
       "fixes": [
-        "A Work's page shows its own files and links, not those of every Work a reply spoke about."
+        "A Work's page shows its own files and links, not those of every Work a reply spoke about.",
+        "No more “Do you want to proceed?” cards from Sessions that run without permission prompts."
       ]
     },
     {

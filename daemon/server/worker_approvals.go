@@ -16,6 +16,9 @@ type ApprovalWire struct {
 	Tool    string               `json:"tool,omitempty"`
 	Summary string               `json:"summary,omitempty"`
 	Options []ApprovalOptionWire `json:"options"`
+	// Does is the agent's own line for what the call is for, which the
+	// computer words the ask with; apps are sent the sentence, not this.
+	Does string `json:"-"`
 }
 
 // ApprovalOptionWire is one answer the agent offers.

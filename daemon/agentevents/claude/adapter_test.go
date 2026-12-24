@@ -230,9 +230,9 @@ func TestPrepareLaunchLeavesSettingsThatChoseTheirOwnHooksAlone(t *testing.T) {
 	}
 }
 
-// Brain's host gets the two hooks of a turn alone, in the --settings Claude
-// reads: the last, as a routed host's launch has two.
-func TestWithTurnHooksAddsThoseTwoAlone(t *testing.T) {
+// Brain's host gets the two hooks of a turn and the permission one, in the
+// --settings Claude reads: the last, as a routed host's launch has two.
+func TestWithTurnHooksAddsThoseThreeAlone(t *testing.T) {
 	hook := Hook{Command: "/bin/mewla agent-event -state-dir /state brain"}
 	read := func(command string) (last map[string]any, options []settingsOption) {
 		t.Helper()
@@ -251,7 +251,7 @@ func TestWithTurnHooksAddsThoseTwoAlone(t *testing.T) {
 		got := WithTurnHooks(command, hook)
 		settings, options := read(got)
 		hooks, _ := settings["hooks"].(map[string]any)
-		if len(hooks) != 2 || hooks["UserPromptSubmit"] == nil || hooks["Stop"] == nil || !strings.Contains(options[len(options)-1].value, hook.Command) {
+		if len(hooks) != 3 || hooks["UserPromptSubmit"] == nil || hooks["Stop"] == nil || hooks["PermissionRequest"] == nil || !strings.Contains(options[len(options)-1].value, hook.Command) {
 			t.Errorf("%s\n-> %s", command, got)
 		}
 		if before := inlineSettings(command); len(before) > 1 && (options[0].value != before[0].value || settings["env"] == nil) {
