@@ -1,28 +1,6 @@
 {
   "releases": [
     {
-      "version": "0.5.15",
-      "date": "2026-12-25",
-      "highlights": [
-        {
-          "id": "0.5.15-work-page",
-          "title": "Work, readable at a glance",
-          "line": "One line for each thing, with where it stands in a word.",
-          "media": {
-            "scene": "work-page"
-          },
-          "try": {
-            "kind": "open",
-            "target": "sessions"
-          }
-        }
-      ],
-      "fixes": [
-        "A task's line on the Work page changes only when something moved, and is shown whole.",
-        "Brain is told when a task waits on you and nobody asked you."
-      ]
-    },
-    {
       "version": "0.5.14",
       "date": "2026-12-24",
       "highlights": [
