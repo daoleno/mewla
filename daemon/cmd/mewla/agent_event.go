@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"github.com/daoleno/mewla/daemon/answered"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -227,12 +229,28 @@ func (s *agentEventService) prune() {
 		}
 	}
 	s.mu.Lock()
-	// A daemon that lists no Session yet has not found them again.
+	// A worktree record goes when the worktree has gone, never only because
+	// its Session is not listed: right after a start the list lacks running
+	// Sessions. Ids are never reused, so an ended Session's record lets no one
+	// else delete anything. A listed Session's `git worktree add` may not have
+	// run yet.
 	forgot := false
-	for id := range s.ownedWorktrees {
-		if !live[id] && len(live) > 0 {
+	for id, paths := range s.ownedWorktrees {
+		if live[id] {
+			continue
+		}
+		there := slices.DeleteFunc(slices.Clone(paths), func(path string) bool {
+			_, err := os.Lstat(path)
+			return errors.Is(err, os.ErrNotExist)
+		})
+		if len(there) == len(paths) {
+			continue
+		}
+		forgot = true
+		if len(there) == 0 {
 			delete(s.ownedWorktrees, id)
-			forgot = true
+		} else {
+			s.ownedWorktrees[id] = there
 		}
 	}
 	if forgot {
