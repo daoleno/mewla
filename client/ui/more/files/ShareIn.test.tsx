@@ -32,7 +32,7 @@ describe("a share from another app", () => {
     const app = await open(APP, { host: p.host, storage: paired, platform: "android" });
     await app.waitFor("id:attachment-upload-1", { timeout: 15_000 });
     await app.waitFor("id:attachment-upload-2");
-    await app.waitUntil(() => app.texts().filter((text) => text === "Ready").length === 2, { timeout: 10_000 });
+    await app.waitUntil(() => app.count("id:attachment-state-ready") === 2, { timeout: 10_000 });
     expect(p.state.uploaded).toEqual(["file:///cache/share-in/b1/report.pdf", "file:///cache/share-in/b1/slides.pdf"]);
     expect(p.state.acked).toEqual(["b1"]);
     // Nothing is sent by itself.
@@ -82,12 +82,15 @@ describe("a share from another app", () => {
     expect(p.state.released).toEqual(["file:///cache/share-in/b1/report.pdf"]);
   }, 30_000);
 
-  test("a file the host could not read is a failed chip that says why, with no Retry", async () => {
+  test("a file the host could not read is a failed tile that says why when tapped, with no Retry", async () => {
     const bad = file("gone.pdf", { selectionError: "Cannot read this file. Access was denied or it is gone.", selectionRetryable: false });
     const p = phone([{ id: "b1", text: "", problem: null, assets: [bad] }]);
     const app = await open(APP, { host: p.host, storage: paired, platform: "android" });
-    await app.waitFor("text:Cannot read this file. Access was denied or it is gone.", { timeout: 15_000 });
+    await app.waitFor("id:attachment-upload-1-why", { timeout: 15_000 });
     expect(app.shows("id:attachment-upload-1-retry")).toBe(false);
+    expect(app.shows("text:Cannot read this file. Access was denied or it is gone.")).toBe(false);
+    await app.press("id:attachment-upload-1-why");
+    await app.waitFor("text:Cannot read this file. Access was denied or it is gone.");
     expect(p.state.uploaded).toEqual([]);
   }, 30_000);
 
@@ -95,7 +98,9 @@ describe("a share from another app", () => {
     const huge = file("movie.mkv", { size: 3 * 1024 * 1024 * 1024 });
     const p = phone([{ id: "b1", text: "", problem: null, assets: [huge] }]);
     const app = await open(APP, { host: p.host, storage: paired, platform: "android" });
-    await app.waitFor("text:File exceeds the 2 GiB upload limit.", { timeout: 15_000 });
+    await app.waitFor("id:attachment-upload-1-retry", { timeout: 15_000 });
+    await app.press("id:attachment-upload-1-retry");
+    await app.waitFor("text:File exceeds the 2 GiB upload limit.");
     expect(p.state.uploaded).toEqual([]);
   }, 30_000);
 

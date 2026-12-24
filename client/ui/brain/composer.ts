@@ -20,7 +20,7 @@ import { brainAboutWork } from "../work/AboutWork";
  * computer's Brain (`source`, `currentBrain` by default).
  *
  * The host renders: the Composer with `send` as `onSend`, `pickerOpen`, `canSend`
- * and `attach`; AttachmentTray (`uploads`); MentionPanel (`executors`).
+ * and `attach` (its files stand in the composer); MentionPanel (`executors`).
  */
 export function createBrainComposer(options: {
   text: ComposerText;

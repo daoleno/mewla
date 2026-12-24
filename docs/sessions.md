@@ -307,13 +307,16 @@ reply) adds files to the message:
 Pasting a screenshot or copied picture into the composer, from a keyboard or
 the phone's keyboard, attaches it too.
 
-Picks show as chips above the field with upload progress; Send works once they
-are uploaded. A message carries at most eight files.
+Picks stand in one row inside the composer, above the text: a picture or video
+as its thumbnail, any other file as a tile with its name. A ring fills while a
+file uploads; when it is gone the file is up. A retry mark means it failed: tap
+it to try again and to read why. **×** takes a file out, and a tap on a picture
+opens it. A message carries at most eight files.
 
 In the Terminal, **Attach** uploads a file and types its quoted path at the
 prompt. On the phone it is the first key of the key bar; on Mewla for Mac it is
-**Attach File…** at the top of the Session's menu (**⋯**, or a right-click on its header). A failed upload stays as a chip with the reason
-and **Retry**.
+**Attach File…** at the top of the Session's menu (**⋯**, or a right-click on its header). A failed upload stays as a tile with its
+retry mark.
 
 ## The Session's menu
 

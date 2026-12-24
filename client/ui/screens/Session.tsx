@@ -64,7 +64,7 @@ import { openNotificationLink } from "../push/push";
 import { switchName } from "../computer/computers";
 import { TerminalPane } from "../terminal/TerminalPane";
 import { createTerminalAttach } from "../terminal/attach";
-import { AttachmentTray, createAttachmentUploads } from "../more/files/Pages";
+import { createAttachmentUploads } from "../more/files/Pages";
 import { newSessionOpen, newSessionTarget } from "./NewSession";
 import { reloadAliases } from "../sessions/AllSessions";
 import { showAlert } from "../shell/alert";
@@ -917,7 +917,6 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
                       <Icon name="chevron-down" size={14} color="muted-foreground" />
                     </Button></If>,
                 }}>
-                <If when={uploads.items().length > 0}><AttachmentTray uploads={uploads} /></If>
                 <If when={editor.edit()}><EditChip editor={editor} /></If>
                 <Each of={dshRun() ? [dshRun()] : []} key={(run) => run}>{(run) => <DSHPanel transport={transport} run={{ workerId: props.workerId, processId: Number(run().split("|")[0]), startedAt: Number(run().split("|")[1]) }} />}</Each>
                 <If when={notice()}><Text testID="session-toast" class="pb-1.5 text-center text-sub text-muted-foreground" onPress={() => notice.set("")}>{notice()}</Text></If>

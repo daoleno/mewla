@@ -39,25 +39,25 @@ describe("Mewla for Mac's terminal Attach", () => {
     await app.waitUntil(() => uploads(app).length === 1, { timeout: 10_000 });
     expect(app.picks().at(-1)).toMatchObject({ kind: "files", multiple: true });
     expect(Object.entries(uploads(app)[0]!.headers).find(([key]) => key.toLowerCase() === "x-mewla-upload-name")?.[1]).toContain("plan");
-    await app.waitFor("text:plan notes", { state: "gone" });
+    await app.waitFor("id:attachment-upload-1", { state: "gone" });
   }, 30_000);
 
-  test("a failed upload stays as a chip over the grid with its error and Retry, and Retry sends it again", async () => {
+  test("a failed upload stays as a tile over the grid with its retry mark, and a tap says why and sends it again", async () => {
     let calls = 0;
     const app = await terminal(() => (++calls === 1 ? { status: 500, body: "disk full" } : done));
     await attach(app);
-    await app.waitFor("id:terminal-attach-chips >> text:Retry", { timeout: 10_000 });
-    await app.press("text:Retry");
+    await app.waitFor("id:terminal-attach-chips >> id:attachment-upload-1-retry", { timeout: 10_000 });
+    await app.press("id:attachment-upload-1-retry");
     await app.waitUntil(() => calls === 2, { timeout: 10_000 });
-    await app.waitFor("text:plan notes", { state: "gone" });
+    await app.waitFor("id:attachment-upload-1", { state: "gone" });
   }, 30_000);
 
   test("Cancel while it uploads drops the chip", async () => {
     const app = await terminal(() => ({ ...done, delay: 8000 }));
     await attach(app);
-    await app.waitFor("id:terminal-attach-chips >> text:Cancel", { timeout: 10_000 });
-    await app.press("text:Cancel");
-    await app.waitFor("text:plan notes", { state: "gone" });
+    await app.waitFor("id:terminal-attach-chips >> id:attachment-state-uploading", { timeout: 10_000 });
+    await app.press("label:Cancel upload of plan notes.pdf");
+    await app.waitFor("id:attachment-upload-1", { state: "gone" });
   }, 30_000);
 
   test("the chat composer's + is the Mac's open panel at once (the same pick, no host files.*)", async () => {
@@ -68,7 +68,7 @@ describe("Mewla for Mac's terminal Attach", () => {
     // The Session opens in the inspector, beside Brain's thread and its own composer.
     await app.waitFor("id:beside-pane >> id:composer-plus", { timeout: 10_000 });
     app.onPick(() => [file]);
-    await pressUntil(app, "id:beside-pane >> id:composer-plus", "text:Ready");
+    await pressUntil(app, "id:beside-pane >> id:composer-plus", "id:attachment-state-ready");
     expect(app.count("id:attach-sheet")).toBe(0);
     expect(uploads(app).length).toBe(1);
   }, 30_000);
