@@ -18,7 +18,7 @@ const ALLOWED: { where: RegExp; why: string }[] = [
   { where: /^terminal\/MacAttachChips\.tsx:/, why: "the Mac window's attach chips, pointer only" },
   { where: /^tray\/Tray\.tsx:.*tray-running-more/, why: "the Mac tray's 'N more running', drawn only in the Mac window" },
   { where: /^shell\/LeftPane\.tsx:.*pane-handle/, why: "the wide layout's splitter: a pointer's, and a finger drags the whole pane edge" },
-  { where: /^chat\/TimelineRows\.tsx:.*ledger-thought/, why: "a ledger's dense 36 pt rows stacked edge to edge: a slop would take the next row's tap" },
+  { where: /^chat\/TimelineRows\.tsx:.*(ledger-thought|ledger-step)/, why: "an opened run's dense 30 pt rows stacked edge to edge: a slop would take the next row's tap (a row of its own has 7)" },
 ];
 
 const STEP = 4;

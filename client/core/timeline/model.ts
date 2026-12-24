@@ -48,7 +48,6 @@ import { delegatedTask } from "./delegatedBrief";
 import type { TimelineItem } from "./types";
 import { compareConversationEvents } from "../conversation/reconciliation";
 import { isImageAttachment } from "../files/imageSource";
-import { taskNotificationTimelineItem } from "./taskNotificationCardModel";
 import { comicTimelineItem } from "../comics/comic";
 import { grantRequestTimelineItem } from "./grantRequestModel";
 import { pluginNoticeTimelineItem } from "./pluginNoticeModel";
@@ -147,6 +146,10 @@ export function buildTimelineFromSortedEvents(
   };
 
   for (const event of sortedEvents) {
+    // A note to the agent that its background work ended, which a daemon before 0.5.10 sends as a row of its own: the
+    // call that started the work says it.
+    if (event.source === "task_notification") continue;
+
     if (event.kind === "user_message" && event.origin === PROVIDER_ORIGIN) {
       // The summary the provider writes to open a compacted conversation is its own context, not
       // something said in Chat: one status row, like the terminal's "Conversation compacted".
@@ -212,11 +215,6 @@ export function buildTimelineFromSortedEvents(
 
     if (event.kind === "status") {
       flushExploration();
-      const taskCard = taskNotificationTimelineItem(event);
-      if (taskCard) {
-        items.push(taskCard);
-        continue;
-      }
       const pluginNotice = pluginNoticeTimelineItem(event);
       if (pluginNotice) {
         items.push(pluginNotice);

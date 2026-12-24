@@ -151,11 +151,6 @@ export interface CodexConversationEvent {
   /** A comic row (source `comic`): the comic as the app draws it, JSON (core/comics/comic.ts). */
   comic_json?: string;
   work_wait_for?: string;
-  /** Task fields are set only for source "task_notification" status events. */
-  task_id?: string;
-  task_tokens?: number;
-  task_tool_uses?: number;
-  task_duration_ms?: number;
   /** The work a delegating call's subagent did, set on the call that started it. */
   subagent?: ConversationSubagent;
   /** What a tool call did, in the same words for every agent (daemon/work/conversation_tool.go). Older daemons omit it. */
@@ -437,10 +432,6 @@ function normalizeCodexConversationEvent(
       typeof event.work_wait_for === "string"
         ? event.work_wait_for
         : undefined,
-    task_id: typeof event.task_id === "string" ? event.task_id : undefined,
-    task_tokens: finiteCount(event.task_tokens),
-    task_tool_uses: finiteCount(event.task_tool_uses),
-    task_duration_ms: finiteCount(event.task_duration_ms),
     subagent: normalizeSubagent(event.subagent),
     tool: normalizeTool(event.tool),
   };

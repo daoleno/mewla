@@ -40,6 +40,10 @@ const (
 	ToolStatusInterrupted = "interrupted"
 )
 
+// maxConversationCommand bounds the command a row opens to: a script written
+// into one (a heredoc) runs to several thousand characters, and is shown whole.
+const maxConversationCommand = 32000
+
 // ConversationTool is one tool call as the apps show it, the same for every
 // agent: what kind of thing it did, on what, how it ended, what it found and
 // how long it took. It is read from the event the agent's reader made; the
@@ -74,17 +78,10 @@ type ConversationTool struct {
 	DurationMS int64 `json:"duration_ms,omitempty"`
 }
 
-// settleTool records that a tool call's result came at timestamp: the call
-// keeps when it started, and its row's time becomes the result's, as the
-// readers have always placed a finished call.
-func (event *CodexConversationEvent) settleTool(timestamp string) {
-	event.endTool(timestamp)
-	if timestamp != "" {
-		event.Timestamp = timestamp
-	}
-}
-
-// endTool records when a tool call's result came, without moving the row.
+// endTool records when a tool call's result came. The row stays where the call
+// started, whatever was said meanwhile: moved to its end, each call that ran
+// beside others left them as it finished, and landed under the messages the
+// person sent while it ran (owner 12-24).
 func (event *CodexConversationEvent) endTool(timestamp string) {
 	if timestamp == "" {
 		return
@@ -203,6 +200,14 @@ func namedTool(rawName string, event CodexConversationEvent) ConversationTool {
 		return ConversationTool{Kind: ToolKindWait}
 	case "todowrite", "updateplan", "todoread", "todo", "plan", "updatetodos":
 		return ConversationTool{Kind: ToolKindPlan}
+	case "skill":
+		return ConversationTool{Kind: ToolKindOther, Name: "Use skill", Target: inputString(input, "skill", "name")}
+	case "taskstop", "killshell":
+		return ConversationTool{Kind: ToolKindOther, Name: "Stop background work"}
+	case "schedulewakeup":
+		return ConversationTool{Kind: ToolKindOther, Name: "Schedule a wake-up", Target: toolLine(inputString(input, "reason"))}
+	case "sendmessage":
+		return ConversationTool{Kind: ToolKindOther, Name: "Message an agent", Target: toolLine(inputString(input, "summary"))}
 	case "viewimage", "image", "readimage":
 		return ConversationTool{Kind: ToolKindImage, Target: firstNonEmpty(inputPath(input), pathsTarget(event.Files))}
 	}
@@ -311,42 +316,163 @@ func humanToolName(name string) string {
 // searches (`sed -n 1,80p a.go`, `rg -n foo daemon/`) is that act, as the
 // agents' own apps show it; one that does more is a command.
 func commandTool(command string) ConversationTool {
-	line := commandFirstLine(command)
-	segments := shellSegments(line)
-	main := -1
-	var mains []int
-	for index, segment := range segments {
-		if segment.afterPipe && isPipeFilter(segment.words) {
-			continue
-		}
-		if isSetupSegment(segment.words) {
-			continue
-		}
-		if main < 0 {
-			main = index
-		}
-		mains = append(mains, index)
-	}
+	line, segments, main, vars := commandMain(command)
 	if main < 0 {
-		return ConversationTool{Kind: ToolKindCommand, Target: strings.TrimSpace(line)}
+		return ConversationTool{Kind: ToolKindCommand, Target: line}
 	}
-	target := strings.TrimSpace(line[segments[main].start:])
-	if len(mains) == 1 {
+	mains := 0
+	for _, segment := range segments[main:] {
+		if !segment.setsUp() {
+			mains++
+		}
+	}
+	if mains == 1 {
 		if tool, ok := commandAct(segments[main].words); ok {
 			return tool
 		}
 	}
-	return ConversationTool{Kind: ToolKindCommand, Target: target}
+	target := strings.TrimSpace(line[segments[main].start:])
+	words := segments[main].words
+	if strings.HasPrefix(target, "(") {
+		// A subshell: what runs in it.
+		target = strings.TrimLeft(target, "( ")
+		words = append([]string{strings.TrimLeft(words[0], "(")}, words[1:]...)
+	}
+	return ConversationTool{Kind: ToolKindCommand, Target: namedProgram(target, words, vars)}
 }
 
-// commandFirstLine is the command's first line, with line continuations
-// joined: a heredoc's body or a script's later lines are not its name.
-func commandFirstLine(command string) string {
+// commandMain finds the part of a command that says what it does: the first
+// that is no setup, on the first line that has one (`M=~/bin/tool; cd x` on a
+// line of its own only prepares the next). main is -1, and line the first one,
+// when there is none to be found; vars are the plain variables set on the way.
+//
+// A line that only writes a file from a heredoc (`cat > net.sh <<'E'`) prepares
+// too when the command goes on after it: what it does is what comes then. So
+// does making a folder.
+func commandMain(command string) (line string, segments []shellSegment, main int, vars map[string]string) {
 	command = strings.ReplaceAll(strings.TrimSpace(command), "\\\n", " ")
-	if index := strings.IndexByte(command, '\n'); index >= 0 {
-		command = command[:index]
+	vars = map[string]string{}
+	first := ""
+	lines := strings.Split(command, "\n")
+	wrote := -1
+	var made func() (string, []shellSegment, int, map[string]string)
+	for index := 0; index < len(lines); index++ {
+		line = strings.TrimSpace(lines[index])
+		if index == 0 {
+			first = line
+		} else if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		var open bool
+		segments, open = shellSegments(line)
+		for at, segment := range segments {
+			if segment.setsUp() {
+				segment.assign(vars)
+				continue
+			}
+			if segment.makesRoom(line) {
+				if made == nil {
+					line, segments, at := line, segments, at
+					made = func() (string, []shellSegment, int, map[string]string) { return line, segments, at, vars }
+				}
+				continue
+			}
+			end, only := heredocWrite(lines, index, segments[at:])
+			if !only {
+				return line, segments, at, vars
+			}
+			if wrote < 0 {
+				wrote = index
+			}
+			index, open = end, false
+			break
+		}
+		if open {
+			// The line ends inside a quote or a $( ): what follows is its text.
+			break
+		}
 	}
-	return strings.TrimSpace(command)
+	if wrote >= 0 {
+		// Nothing comes after: writing the file is what it did.
+		line = strings.TrimSpace(lines[wrote])
+		segments, _ = shellSegments(line)
+		for at, segment := range segments {
+			if !segment.setsUp() {
+				return line, segments, at, vars
+			}
+		}
+	}
+	if made != nil {
+		return made()
+	}
+	return first, nil, -1, vars
+}
+
+// heredocWrite reports a line whose one act writes a file from a heredoc, and
+// where the heredoc's text ends.
+func heredocWrite(lines []string, at int, acts []shellSegment) (end int, only bool) {
+	if len(acts) != 1 {
+		return at, false
+	}
+	if tool, ok := commandAct(acts[0].words); !ok || tool.Kind != ToolKindEdit {
+		return at, false
+	}
+	match := heredocPattern.FindStringSubmatch(lines[at])
+	if match == nil {
+		return at, false
+	}
+	for end = at + 1; end < len(lines); end++ {
+		if strings.TrimLeft(lines[end], "\t") == match[1] {
+			return end, true
+		}
+	}
+	return at, false
+}
+
+var heredocPattern = lazyre.New(`<<-?\s*["']?([A-Za-z_][A-Za-z0-9_]*)["']?`)
+
+// setsUp reports a part that only prepares, or only filters what another printed.
+func (s shellSegment) setsUp() bool {
+	return s.afterPipe && isPipeFilter(s.words) || isSetupSegment(s.words)
+}
+
+// makesRoom reports a part that puts a folder in place for the rest of its
+// line, or a file beside one the line then writes.
+func (s shellSegment) makesRoom(line string) bool {
+	words := commandWords(s.words)
+	if len(words) == 0 {
+		return false
+	}
+	switch words[0] {
+	case "mkdir", "touch", "chmod":
+		return true
+	case "cp":
+		return strings.Contains(line, "<<")
+	}
+	return false
+}
+
+// assign notes the plain values a setup part gives variables.
+func (s shellSegment) assign(vars map[string]string) {
+	for _, word := range s.words {
+		if name, value, ok := strings.Cut(word, "="); ok && shellAssignment.MatchString(word) && !strings.ContainsAny(value, "$` ") {
+			vars[name] = value
+		}
+	}
+}
+
+// namedProgram gives a command that runs a variable (`$M worker send`) the
+// name of the program the command set it to.
+func namedProgram(target string, words []string, vars map[string]string) string {
+	words = commandWords(words)
+	if len(words) == 0 || !strings.HasPrefix(words[0], "$") {
+		return target
+	}
+	value := vars[strings.Trim(words[0], "${}")]
+	if value = value[strings.LastIndexByte(value, '/')+1:]; value == "" {
+		return target
+	}
+	return strings.Replace(target, words[0], value, 1)
 }
 
 type shellSegment struct {
@@ -357,9 +483,8 @@ type shellSegment struct {
 
 // shellSegments splits one command line at its top-level ;, &&, || and |,
 // respecting quotes and $( ) or ` ` substitutions, into each part's words
-// (quotes removed).
-func shellSegments(line string) []shellSegment {
-	var segments []shellSegment
+// (quotes removed). open reports a line that ends inside one of them.
+func shellSegments(line string) (segments []shellSegment, open bool) {
 	current := shellSegment{}
 	var word strings.Builder
 	inWord := false
@@ -438,7 +563,7 @@ func shellSegments(line string) []shellSegment {
 		}
 	}
 	flushSegment(len(line), false)
-	return segments
+	return segments, quote != 0 || depth > 0
 }
 
 var shellAssignment = lazyre.New(`^[A-Za-z_][A-Za-z0-9_]*=`)
@@ -964,10 +1089,8 @@ func toolResult(tool *ConversationTool, event CodexConversationEvent) {
 			tool.Result = fmt.Sprintf("from line %d", offset)
 		}
 	case ToolKindSearch:
-		if tool.Status != ToolStatusDone || output == "" && event.Status == "" {
-			return
-		}
 		switch {
+		case tool.Status != ToolStatusDone:
 		case noMatchPattern.MatchString(output):
 			tool.Result = "no results"
 		case foundCountPattern.MatchString(output):

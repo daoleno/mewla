@@ -49,7 +49,7 @@ export interface ActivityTimelineItem {
    * may fold into a run summary; rows without it always stay on their own.
    */
   semanticKind?: SemanticActionKind;
-  /** A folded run: the finished rows it stands for, in order. */
+  /** A folded run: the rows it stands for, in order, finished or in progress. */
   steps?: ActivityTimelineItem[];
   /**
    * A step inside a run that stands for several calls next to it that read the same (the same words, target and
@@ -73,6 +73,8 @@ export type LedgerFacts = {
   more?: number;
   /** A folded run's failed steps. */
   failed?: number;
+  /** How many of a folded run's steps are in progress; its title is then the newest of them. */
+  running?: number;
 };
 
 export type ActivityChild = {

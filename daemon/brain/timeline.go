@@ -1185,14 +1185,7 @@ func (s *Store) rewriteTimelineLocked(items []TimelineItem) error {
 func timelineItemsToConversationEvents(items []TimelineItem) []work.CodexConversationEvent {
 	out := make([]work.CodexConversationEvent, 0, len(items))
 	for index, item := range items {
-		if notifications, ok := durableTaskNotifications(item); ok {
-			for offset, notification := range notifications {
-				out = append(out, notification.ConversationEvent(
-					work.TaskNotificationEventID(item.ID, offset),
-					index+1,
-					item.CreatedAt.Format(time.RFC3339Nano),
-				))
-			}
+		if durableTaskNotification(item) {
 			continue
 		}
 		event, ok := timelineItemToConversationEvent(item, index+1)
@@ -1204,14 +1197,15 @@ func timelineItemsToConversationEvents(items []TimelineItem) []work.CodexConvers
 	return out
 }
 
-// durableTaskNotifications re-projects provider user rows materialized before
-// task notifications had their own card. Brain admissions are always the
-// user's own words and never become cards.
-func durableTaskNotifications(item TimelineItem) ([]work.TaskNotification, bool) {
+// durableTaskNotification reports a provider user row materialized before task
+// notifications were told from the person's words: a note to the model, which
+// Chat never shows. Brain admissions are always the user's own words.
+func durableTaskNotification(item TimelineItem) bool {
 	if item.Kind != timelineKindUserMessage || IsBrainInputAdmission(item) {
-		return nil, false
+		return false
 	}
-	return work.ParseTaskNotifications(item.Body)
+	_, notification := work.ParseTaskNotifications(item.Body)
+	return notification
 }
 
 // TimelineItemsToConversationEvents projects durable timeline rows into the

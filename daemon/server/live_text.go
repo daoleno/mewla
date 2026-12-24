@@ -271,7 +271,7 @@ func continuesTranscript(last livetext.LastUser, provider []work.CodexConversati
 				}
 			}
 			return false
-		case event.CallID != "" && event.Status != "" && event.Status != "running" && event.Status != "pending":
+		case event.CallID != "" && event.Status != "" && (event.Status != "running" || event.Background) && event.Status != "pending":
 			for _, id := range last.ToolResultIDs {
 				if id == event.CallID {
 					return true

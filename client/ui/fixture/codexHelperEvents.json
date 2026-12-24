@@ -12,7 +12,7 @@
   {
     "id": "019c0000-0000-7000-8000-0000000thread:1115",
     "seq": 1115,
-    "timestamp": "2026-03-02T09:00:00.09Z",
+    "timestamp": "2026-03-02T09:00:00.05Z",
     "kind": "command",
     "title": "Command finished",
     "body": "Shop web\n\nThe storefront.",
@@ -33,7 +33,7 @@
   {
     "id": "019c0000-0000-7000-8000-0000000thread:2407",
     "seq": 2407,
-    "timestamp": "2026-03-02T09:00:00.15Z",
+    "timestamp": "2026-03-02T09:00:00.11Z",
     "kind": "command",
     "title": "Command finished",
     "body": "M src/cart.ts\na1b2c3d Wait for the payment frame",
@@ -54,7 +54,7 @@
   {
     "id": "019c0000-0000-7000-8000-0000000thread:3867",
     "seq": 3867,
-    "timestamp": "2026-03-02T09:00:01.07Z",
+    "timestamp": "2026-03-02T09:00:00.17Z",
     "kind": "command",
     "title": "Command finished",
     "body": "{\"conclusion\":\"success\",\"status\":\"completed\"}",
@@ -96,7 +96,7 @@
   {
     "id": "019c0000-0000-7000-8000-0000000thread:6076",
     "seq": 6076,
-    "timestamp": "2026-03-02T09:00:02.23Z",
+    "timestamp": "2026-03-02T09:00:02.19Z",
     "kind": "command",
     "title": "Command finished",
     "body": "src/cart.ts:41:  retryPayment()\nsrc/pay.ts:12:export function retryPayment() {",
@@ -119,7 +119,7 @@
   {
     "id": "019c0000-0000-7000-8000-0000000thread:7501",
     "seq": 7501,
-    "timestamp": "2026-03-02T09:00:02.255Z",
+    "timestamp": "2026-03-02T09:00:02.25Z",
     "kind": "patch",
     "title": "Patch 1 file",
     "call_id": "call_000000000006",
@@ -149,7 +149,7 @@
   {
     "id": "019c0000-0000-7000-8000-0000000thread:8787",
     "seq": 8787,
-    "timestamp": "2026-03-02T09:00:10.675Z",
+    "timestamp": "2026-03-02T09:00:02.275Z",
     "kind": "command",
     "title": "Command failed",
     "body": "FAIL src/cart.test.ts\n  checkout waits for the payment frame\nTests: 1 failed, 23 passed",
@@ -171,7 +171,7 @@
   {
     "id": "019c0000-0000-7000-8000-0000000thread:10172",
     "seq": 10172,
-    "timestamp": "2026-03-02T09:00:30.715Z",
+    "timestamp": "2026-03-02T09:00:10.695Z",
     "kind": "command",
     "title": "Command finished",
     "body": "built in 21.4s",
@@ -192,7 +192,7 @@
   {
     "id": "019c0000-0000-7000-8000-0000000thread:11894",
     "seq": 11894,
-    "timestamp": "2026-03-02T09:00:33.755Z",
+    "timestamp": "2026-03-02T09:00:30.735Z",
     "kind": "command",
     "title": "Command finished",
     "body": "ready on :4173",
@@ -213,7 +213,7 @@
   {
     "id": "019c0000-0000-7000-8000-0000000thread:12527",
     "seq": 12527,
-    "timestamp": "2026-03-02T09:00:33.765Z",
+    "timestamp": "2026-03-02T09:00:30.755Z",
     "kind": "tool",
     "title": "Tool",
     "tool_name": "write_stdin",
@@ -232,7 +232,7 @@
   {
     "id": "019c0000-0000-7000-8000-0000000thread:13909",
     "seq": 13909,
-    "timestamp": "2026-03-02T09:00:34.375Z",
+    "timestamp": "2026-03-02T09:00:33.775Z",
     "kind": "tool",
     "title": "Tool",
     "tool_name": "mcp__browser__browser_navigate",
@@ -254,7 +254,7 @@
   {
     "id": "019c0000-0000-7000-8000-0000000thread:15669",
     "seq": 15669,
-    "timestamp": "2026-03-02T09:00:34.455Z",
+    "timestamp": "2026-03-02T09:00:34.415Z",
     "kind": "command",
     "title": "Command finished",
     "body": "src/cart.ts | 3 ++-",
@@ -293,7 +293,7 @@
   {
     "id": "019c0000-0000-7000-8000-0000000thread:17001",
     "seq": 17001,
-    "timestamp": "2026-03-02T09:00:34.485Z",
+    "timestamp": "2026-03-02T09:00:34.475Z",
     "kind": "tool",
     "title": "Tool",
     "tool_name": "exec",
@@ -312,7 +312,7 @@
   {
     "id": "019c0000-0000-7000-8000-0000000thread:17534",
     "seq": 17534,
-    "timestamp": "2026-03-02T09:00:34.505Z",
+    "timestamp": "2026-03-02T09:00:34.495Z",
     "kind": "tool",
     "title": "Tool",
     "tool_name": "exec",
@@ -331,7 +331,7 @@
   {
     "id": "019c0000-0000-7000-8000-0000000thread:18067",
     "seq": 18067,
-    "timestamp": "2026-03-02T09:00:34.525Z",
+    "timestamp": "2026-03-02T09:00:34.515Z",
     "kind": "tool",
     "title": "Tool",
     "tool_name": "wait",
@@ -350,7 +350,7 @@
   {
     "id": "019c0000-0000-7000-8000-0000000thread:18618",
     "seq": 18618,
-    "timestamp": "2026-03-02T09:00:34.585Z",
+    "timestamp": "2026-03-02T09:00:34.535Z",
     "kind": "command",
     "title": "Command finished",
     "body": "{\"name\":\"shop-web\"}",
@@ -370,7 +370,7 @@
   {
     "id": "019c0000-0000-7000-8000-0000000thread:19864",
     "seq": 19864,
-    "timestamp": "2026-03-02T09:00:34.635Z",
+    "timestamp": "2026-03-02T09:00:34.595Z",
     "kind": "command",
     "title": "Command finished",
     "body": "{\"total_count\":2}",

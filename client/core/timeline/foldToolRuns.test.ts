@@ -149,12 +149,11 @@ describe("folding a turn's finished tool rows", () => {
     expect((out[0] as ActivityTimelineItem).detail).toBe("AGENTS.md, docs");
   });
 
-  test("a running, blocked, streaming or self-opening row stays visible and splits the run", () => {
+  test("a blocked, streaming or self-opening row stays visible and splits the run", () => {
     const kept = [
-      row("running", "run_command", { tone: "running" }),
+      row("streaming", "run_command", { streaming: true }),
       row("failed", "run_command", { tone: "failed", defaultExpanded: true }),
       row("blocked", "run_command", { detail: "Blocked · needs approval" }),
-      row("streaming", "run_command", { streaming: true }),
       row("open", "run_command", { defaultExpanded: true }),
     ];
     expect(
@@ -175,8 +174,26 @@ describe("folding a turn's finished tool rows", () => {
       "a",
       "failed",
       "c",
-      "running",
+      "streaming",
     ]);
+  });
+
+  // Owner 12-24: four calls at once stood like four messages, then collapsed.
+  test("calls at work are one row from the second on, the same row once they are done", () => {
+    const fold = createToolRunFolder();
+    const at = (id: string, title: string) => row(id, "run_command", { title, tone: "running", statusKey: "running", ledger: {} });
+    const done = (id: string, title: string, durationMs: number) => row(id, "run_command", { title, ledger: { durationMs } });
+    const one = [say("a"), at("c1", "Measure loss")];
+    expect(fold(one)).toBe(one);
+    const work = fold([say("a"), at("c1", "Measure loss"), at("c2", "Read the report"), done("c3", "Look at the logs", 900), at("c4", "Compare loss")])[1] as ActivityTimelineItem;
+    expect(work).toMatchObject({ id: "c1", title: "Compare loss", tone: "running", ledger: { running: 3 } });
+    expect(work.steps?.map((step) => step.id)).toEqual(["c1", "c2", "c3", "c4"]);
+    const last = fold([say("a"), at("c1", "Measure loss"), done("c2", "Read the report", 1), done("c3", "Look at the logs", 900), done("c4", "Compare loss", 2)])[1] as ActivityTimelineItem;
+    // One left: its name says it, no count.
+    expect(last).toMatchObject({ id: "c1", title: "Measure loss", tone: "running" });
+    expect(last.ledger?.running).toBeUndefined();
+    const ended = fold([say("a"), done("c1", "Measure loss", 30_000), done("c2", "Read the report", 1000), done("c3", "Look at the logs", 900), done("c4", "Compare loss", 100)])[1] as ActivityTimelineItem;
+    expect(ended).toMatchObject({ id: "c1", title: "Ran 4 commands", tone: "neutral", ledger: { durationMs: 32_000 } });
   });
 
   test("a subagent row stays on its own and splits the run", () => {
@@ -328,10 +345,10 @@ describe("Mewla for Mac's Brain: a turn's tool rows at its end (gatherTurnTools)
     expect((folded[3] as ActivityTimelineItem).steps?.length).toBe(3);
   });
 
-  test("a running call stays where it is, and a turn without calls is left as it was", () => {
+  test("a call at work joins them, and a turn without calls is left as it was", () => {
     const running = row("live", "run_command", { tone: "running", statusKey: "running" });
     const items = [ask("q"), row("r1", "run_command"), say("a"), running];
-    expect(gatherTurnTools(items).map((item) => item.id)).toEqual(["q", "a", "live", "r1"]);
+    expect(gatherTurnTools(items).map((item) => item.id)).toEqual(["q", "a", "r1", "live"]);
     const plain = [ask("q"), say("a"), say("b")];
     expect(gatherTurnTools(plain)).toBe(plain);
   });

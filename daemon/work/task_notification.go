@@ -1,17 +1,12 @@
 package work
 
 import (
-	"fmt"
 	"html"
 	"strconv"
 	"strings"
-)
 
-// TaskNotificationConversationSource marks a status event projected from a
-// provider background-task notification (a finished subagent, background
-// command or monitor event). The provider delivers it as prompt-side input,
-// but it is neither user input nor a user message.
-const TaskNotificationConversationSource = "task_notification"
+	"github.com/daoleno/mewla/daemon/lazyre"
+)
 
 const (
 	taskNotificationOpen        = "<task-notification>"
@@ -21,17 +16,18 @@ const (
 	taskNotificationPreamble    = "[SYSTEM NOTIFICATION - NOT USER INPUT]"
 )
 
-// TaskNotification is the display-relevant part of one provider task
-// notification. Host-local paths and model-directed notes are not retained.
+// TaskNotification is the note Claude Code gives its model when something that
+// ran in the background ended or had news: a command, a subagent, a monitor. It
+// is addressed to the model and never shown; it settles the call that started
+// the task (claude_background.go).
 type TaskNotification struct {
-	TaskID     string
-	ToolUseID  string
-	Status     string
-	Summary    string
-	Body       string
-	Tokens     *int
-	ToolUses   *int
-	DurationMS *int
+	// TaskIDs is usually one; Claude names several commands a restart lost in
+	// a single note.
+	TaskIDs   []string
+	ToolUseID string
+	Status    string
+	Summary   string
+	Body      string
 }
 
 // ParseTaskNotifications decodes text consisting only of one or more
@@ -78,13 +74,21 @@ func unwrapTaskNotificationReminder(value string) string {
 }
 
 func parseTaskNotificationBlock(block string) (TaskNotification, bool) {
+	// The ids, the status and the summary come before the free-form result or
+	// event, whose text may hold look-alike tags.
+	head := block
+	for _, open := range []string{"<result>", "<event>"} {
+		if index := strings.Index(head, open); index >= 0 {
+			head = head[:index]
+		}
+	}
 	notification := TaskNotification{
-		TaskID:    taskNotificationField(block, "task-id", false),
-		ToolUseID: taskNotificationField(block, "tool-use-id", false),
-		Status:    normalizeTaskNotificationStatus(taskNotificationField(block, "status", false)),
+		TaskIDs:   taskNotificationIDs(head),
+		ToolUseID: taskNotificationField(head, "tool-use-id", false),
+		Status:    normalizeTaskNotificationStatus(taskNotificationField(head, "status", false)),
 		// Claude XML-escapes summaries and events (a command's "&&" arrives
 		// as "&amp;&amp;"). Results are Markdown, where entities already render.
-		Summary: html.UnescapeString(taskNotificationField(block, "summary", false)),
+		Summary: html.UnescapeString(taskNotificationField(head, "summary", false)),
 		// Result and event payloads are free-form provider text; their close tag
 		// is the last one so nested look-alike tags stay inside the body.
 		Body: firstNonEmpty(
@@ -92,12 +96,30 @@ func parseTaskNotificationBlock(block string) (TaskNotification, bool) {
 			html.UnescapeString(taskNotificationField(block, "event", true)),
 		),
 	}
-	if usage := taskNotificationField(block, "usage", false); usage != "" {
-		notification.Tokens = taskNotificationInt(usage, "subagent_tokens")
-		notification.ToolUses = taskNotificationInt(usage, "tool_uses")
-		notification.DurationMS = taskNotificationInt(usage, "duration_ms")
+	// A monitor whose time is up says so in an event of its own, to the model.
+	if start := monitorExpiredPattern.FindStringIndex(notification.Body); start != nil && notification.Status == "" {
+		notification.Status = "done"
+		notification.Body = strings.TrimSpace(notification.Body[:start[0]])
 	}
 	return notification, notification.Summary != "" || notification.Body != ""
+}
+
+func taskNotificationIDs(head string) []string {
+	var ids []string
+	for {
+		_, rest, found := strings.Cut(head, "<task-id>")
+		if !found {
+			return ids
+		}
+		id, after, closed := strings.Cut(rest, "</task-id>")
+		if !closed {
+			return ids
+		}
+		if id = strings.TrimSpace(id); id != "" {
+			ids = append(ids, id)
+		}
+		head = after
+	}
 }
 
 func taskNotificationField(block, tag string, lastClose bool) string {
@@ -119,16 +141,9 @@ func taskNotificationField(block, tag string, lastClose bool) string {
 	return strings.TrimSpace(block[start:end])
 }
 
-func taskNotificationInt(block, tag string) *int {
-	value, err := strconv.Atoi(taskNotificationField(block, tag, false))
-	if err != nil || value < 0 {
-		return nil
-	}
-	return &value
-}
-
-// normalizeTaskNotificationStatus keeps the card vocabulary small. An absent
-// status (monitor events) stays empty and renders as a neutral event.
+// normalizeTaskNotificationStatus gives a note's status in the words of a tool
+// call's (Event.Status). An absent one (a monitor's event) stays empty: the
+// task goes on.
 func normalizeTaskNotificationStatus(status string) string {
 	switch status = strings.ToLower(strings.TrimSpace(status)); status {
 	case "completed", "complete", "success", "succeeded", "done":
@@ -136,41 +151,46 @@ func normalizeTaskNotificationStatus(status string) string {
 	case "failed", "failure", "error":
 		return "failed"
 	case "killed", "stopped", "cancelled", "canceled", "interrupted":
-		return "killed"
+		return "interrupted"
 	default:
 		return status
 	}
 }
 
-// TaskNotificationEventID keeps the first notification on the ID the record
-// previously had as a user message, so earlier durable rows are replaced in
-// place. Additional notifications in the same record get stable suffixes.
-func TaskNotificationEventID(baseID string, index int) string {
-	if index == 0 {
-		return baseID
+var (
+	monitorExpiredPattern = lazyre.New(`\[Monitor expired after [^\]]*\]$`)
+	taskExitCodePattern   = lazyre.New(`(?:exit code |\(exit )(\d+)\)?$`)
+	taskStopReasonPattern = lazyre.New(`(?s)" was stopped (because .+)$`)
+)
+
+// exitCode is the exit code a failed task's summary ends on, 1 when it names
+// none.
+func (n TaskNotification) exitCode() int {
+	if match := taskExitCodePattern.FindStringSubmatch(n.Summary); match != nil {
+		if code, err := strconv.Atoi(match[1]); err == nil && code != 0 {
+			return code
+		}
 	}
-	return fmt.Sprintf("%s:task-notification:%d", baseID, index)
+	return 1
 }
 
-// ConversationEvent projects the notification into the shared wire contract.
-func (n TaskNotification) ConversationEvent(id string, seq int, timestamp string) CodexConversationEvent {
-	title := n.Summary
-	if title == "" {
-		title = "Background task"
+// stopReason is why Claude stopped a task by itself ("because the system is
+// running low on memory"), empty when the summary gives no reason.
+func (n TaskNotification) stopReason() string {
+	if match := taskStopReasonPattern.FindStringSubmatch(n.Summary); match != nil {
+		return "Stopped " + strings.TrimSpace(match[1])
 	}
-	return CodexConversationEvent{
-		ID:             id,
-		Seq:            seq,
-		Timestamp:      timestamp,
-		Kind:           "status",
-		Title:          title,
-		Body:           n.Body,
-		Status:         n.Status,
-		CallID:         n.ToolUseID,
-		Source:         TaskNotificationConversationSource,
-		TaskID:         n.TaskID,
-		TaskTokens:     n.Tokens,
-		TaskToolUses:   n.ToolUses,
-		TaskDurationMS: n.DurationMS,
-	}
+	return ""
+}
+
+// goesOn reports a note that is news of a task still at work: a monitor's
+// event, or a subagent waiting for background work of its own.
+func (n TaskNotification) goesOn() bool {
+	return n.Status == "" || strings.HasSuffix(n.Summary, "is waiting on its own background work")
+}
+
+// lost reports a task whose end Claude never saw: it was gone when the next
+// process looked, so when it ended is unknown.
+func (n TaskNotification) lost() bool {
+	return strings.HasSuffix(n.Summary, "before the previous session ended")
 }
