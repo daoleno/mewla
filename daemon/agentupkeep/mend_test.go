@@ -247,6 +247,33 @@ func TestACodexThatDoesNotStartIsSaidAndThenInstalledOver(t *testing.T) {
 	}
 }
 
+func TestADaemonThatStartsMendsAtOnceWhateverWasPlanned(t *testing.T) {
+	h := newNPMHome(t, "0.177.4", "0.180.0")
+	first := h.keeper()
+	copy, err := first.resolve("codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, _ := codexInstall(copy, first.path())
+	kept, err := keep(src.Keeps())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An earlier daemon could not mend it, and meant to try within the hour.
+	if err := errors.Join(os.RemoveAll(filepath.Join(h.packages, "codex")), os.Remove(h.bin("codex")), first.keepRecord(record{
+		CheckedAt: time.Now(), RetryAt: time.Now().Add(soon), Version: "0.177.4", Latest: "0.180.0", Reason: ReasonBroken,
+		Installing: &installing{From: "0.177.4", To: "0.180.0", Copy: copy, Kept: kept},
+	})); err != nil {
+		t.Fatal(err)
+	}
+	h.set("mode", "offline")
+	k := h.keeper()
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go k.Run(ctx)
+	h.until("Codex is back", func() bool { return h.says() == "0.177.4" })
+}
+
 func TestAnOlderCodexPutBackByHandIsLeftThere(t *testing.T) {
 	h := newNPMHome(t, "0.177.4", "0.180.0")
 	k := h.keeper()

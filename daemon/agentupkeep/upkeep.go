@@ -309,7 +309,8 @@ func (k *Keeper) Run(ctx context.Context) {
 	first := firstPass
 	k.mu.Lock()
 	if k.codex.Installing != nil {
-		first = 0 // cut off with the last daemon: there may be no Codex now
+		// Cut off with the last daemon: there may be no Codex now.
+		first, k.wanted = 0, true
 	}
 	k.mu.Unlock()
 	timer := time.NewTimer(first)
@@ -331,7 +332,7 @@ func (k *Keeper) Run(ctx context.Context) {
 func (k *Keeper) due() bool {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if k.wanted || k.codex.Installing != nil && k.codex.RetryAt.IsZero() {
+	if k.wanted {
 		return true
 	}
 	if k.codex.Waiting && !k.atWork(k.codex.Copy) {

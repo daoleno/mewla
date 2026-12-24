@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/agentcopy"
 	"github.com/daoleno/mewla/daemon/hostdeps"
 )
 
@@ -22,13 +23,12 @@ func (k *Keeper) Agents(ctx context.Context) []Status {
 	var wait sync.WaitGroup
 	for i, id := range ids {
 		copy, err := k.resolve(hostdeps.AgentCommand(id))
+		if id == "codex" && k.goneInInstall(copy) {
+			status := k.Codex()
+			found[i] = &status
+			continue
+		}
 		if err != nil {
-			// Gone from its place by an install that was cut off, or is under
-			// way: it is still the person's, and the page says so.
-			if id == "codex" && k.owesCodex() {
-				status := k.Codex()
-				found[i] = &status
-			}
 			continue
 		}
 		wait.Go(func() {
@@ -41,7 +41,7 @@ func (k *Keeper) Agents(ctx context.Context) []Status {
 		if status == nil {
 			continue
 		}
-		if status.ID == "codex" {
+		if status.ID == "codex" && status.Reason == "" {
 			version := status.Version
 			*status = k.Codex()
 			// Updated by hand since the last pass: its reason is over.
@@ -71,9 +71,10 @@ func sayVersion(ctx context.Context, program string, env []string) string {
 	return anyVersionRe.FindString(string(out))
 }
 
-// owesCodex: an install of Codex has begun and is not known to have ended.
-func (k *Keeper) owesCodex() bool {
+// goneInInstall: the Codex of an install that is under way or was cut off is
+// not in its place. It is still the person's, whatever other copy is found.
+func (k *Keeper) goneInInstall(found agentcopy.Copy) bool {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return k.codex.Installing != nil
+	return k.codex.Installing != nil && !samePlace(found, k.codex.Installing.Copy)
 }
