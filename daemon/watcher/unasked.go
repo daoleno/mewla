@@ -26,6 +26,9 @@ type UnaskedPrompts func(sessionID string, prompt classifier.Prompt) *UnaskedAns
 type UnaskedAnswer struct {
 	// Refuse: the dialog's command is one Mewla says no to.
 	Refuse bool
+	// Leave: the hook may answer this dialog and Mewla may not on the screen:
+	// after the hook's wait it is shown.
+	Leave bool
 	// Answered records the answer once its key is in the pane.
 	Answered func()
 }
@@ -97,6 +100,10 @@ func (w *Watcher) standDownUnasked(sessionID string, activity classifier.Activit
 	if answer == nil {
 		return activity
 	}
+	showAfter := unaskedShowAfter
+	if answer.Leave {
+		showAfter = unaskedHookWait
+	}
 	refuse := answer.Refuse
 	state.mu.Lock()
 	if state.seen == nil {
@@ -108,7 +115,7 @@ func (w *Watcher) standDownUnasked(sessionID string, activity classifier.Activit
 	}
 	age := now.Sub(dialog.since)
 	option := unaskedOption(prompt, refuse)
-	press := !dialog.answered && option > 0 && age >= unaskedHookWait && age < unaskedShowAfter
+	press := !answer.Leave && !dialog.answered && option > 0 && age >= unaskedHookWait && age < unaskedShowAfter
 	dialog.answered = dialog.answered || press
 	state.seen[sessionID] = dialog
 	done := state.pressed
@@ -128,7 +135,7 @@ func (w *Watcher) standDownUnasked(sessionID string, activity classifier.Activit
 			}
 		}()
 	}
-	if age >= unaskedShowAfter {
+	if age >= showAfter {
 		return activity
 	}
 	return classifier.ActivitySignal{State: classifier.StateRunning, Summary: "Claude working", Source: "claude_pane_working", Provider: activity.Provider}

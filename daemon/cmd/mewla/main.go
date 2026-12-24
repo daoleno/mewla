@@ -511,6 +511,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	agentEvents.stateDir = stateDir
 	agentEvents.home, agentEvents.stateRoot = home, statedir.Default(home)
 	agentEvents.scratchRoot = filepath.Join(statedir.Default(home), "t")
+	agentEvents.keepWorktrees(filepath.Join(stateDir, "agent-events", "owned-worktrees.json"))
 	if root, err := work.DefaultWorktreeRoot(); err == nil {
 		agentEvents.worktreeRoot = root
 	}

@@ -180,6 +180,9 @@ type AgentEventRequest struct {
 	// checks it against the scratch directory's ownership marker.
 	Env     map[string]string `json:"env,omitempty"`
 	Payload json.RawMessage   `json:"payload"`
+	// Quick asks for an answer that waits for nobody: one that would is
+	// answered Hold, and the hook asks again without it.
+	Quick bool `json:"quick,omitempty"`
 }
 
 // MemoryRequest is a memory_search (Query, From, Since, Until, Limit) or
@@ -230,6 +233,7 @@ type Response struct {
 	Daemon            *DaemonStatus                    `json:"daemon,omitempty"`
 	OK                bool                             `json:"ok"`
 	HookOutput        string                           `json:"hook_output,omitempty"`
+	Hold              bool                             `json:"hold,omitempty"`
 	Approvals         []Approval                       `json:"approvals,omitempty"`
 	Error             *Error                           `json:"error,omitempty"`
 	Worker            *Worker                          `json:"worker,omitempty"`

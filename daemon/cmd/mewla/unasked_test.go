@@ -6,8 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
 	"github.com/daoleno/mewla/daemon/classifier"
@@ -35,6 +37,8 @@ func newUnaskedRig(t *testing.T) *unaskedRig {
 		t.Fatal(err)
 	}
 	r := &unaskedRig{home: home}
+	// Never this machine's own Claude settings.
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
 	state := filepath.Join(home, ".mewla")
 	r.scratch = filepath.Join(state, "t", "Mine01")
 	r.otherScratch = filepath.Join(state, "t", "Other2")
@@ -70,7 +74,7 @@ func (r *unaskedRig) request(event, mode, tool, command string) control.AgentEve
 	input, _ := json.Marshal(map[string]string{"command": command})
 	raw, _ := json.Marshal(map[string]any{
 		"hook_event_name": event, "session_id": "s-1", "tool_name": tool, "tool_input": json.RawMessage(input),
-		"permission_mode": mode, "cwd": r.mainCheckout,
+		"permission_mode": mode, "cwd": r.mainCheckout, "permission_suggestions": []any{},
 	})
 	req := hook("claude", "%4", string(raw))
 	req.Env = r.env
@@ -232,25 +236,46 @@ func TestOtherAgentsLaunchedWithoutPromptsAreAnswered(t *testing.T) {
 	}
 }
 
+// removalDialog is a dialog of Claude's own removal check as the screen reader
+// reports it, the reason wrapped as a pane wraps it.
+func removalDialog(tool, command string) classifier.Prompt {
+	return classifier.Prompt{
+		ID: "p", Kind: classifier.PromptPermission, CallID: "toolu_1", Tool: tool, Summary: command,
+		Request: command + "\n │ Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous\n │ removal. Read the command, and don't go ahead if you can't tell what it does.",
+	}
+}
+
 // The screen reader asks about a dialog it finds: the mode is the hook's last,
 // else the transcript's, and the answer it gives leaves the same line.
 func TestADialogOnTheScreenIsJudgedByTheSessionsMode(t *testing.T) {
 	r := newUnaskedRig(t)
 	recorded := ""
 	decide := r.svc.unaskedPrompts(func(classifier.Worker) string { return recorded })
-	prompt := classifier.Prompt{ID: "p", Kind: classifier.PromptPermission, Request: "rm -rf build"}
+	prompt := removalDialog("Bash", "rm -rf build")
 	if decide("%4", prompt) != nil {
 		t.Fatal("a Session of unknown mode was answered")
 	}
 	recorded = bypassMode
 	answer := decide("%4", prompt)
-	if answer == nil || answer.Refuse {
+	if answer == nil || answer.Refuse || answer.Leave {
 		t.Fatalf("answer = %+v", answer)
 	}
 	answer.Answered()
-	prompt.Tool, prompt.Summary = "Bash", "rm -rf ~"
-	if answer := decide("%4", prompt); answer == nil || !answer.Refuse {
+	if answer := decide("%4", removalDialog("Monitor", "rm -rf ~")); answer == nil || !answer.Refuse {
 		t.Fatalf("answer = %+v", answer)
+	}
+	// No key for a dialog the transcript holds no call for, nor for one that
+	// gives another reason, whatever its command says.
+	unmatched := removalDialog("Bash", "rm -rf build")
+	unmatched.CallID = ""
+	rule := removalDialog("Bash", "echo 'dangerous removal'")
+	rule.Request = rule.Summary + "\n Rule Bash(echo:*) from shared project settings says to ask."
+	hooked := removalDialog("Bash", "git push")
+	hooked.Request = "git push\n │ Hook PreToolUse:Bash requires confirmation for this command:\n │ own hook"
+	for _, other := range []classifier.Prompt{unmatched, rule, hooked, removalDialog("Edit", "a.go")} {
+		if answer := decide("%4", other); answer == nil || !answer.Leave {
+			t.Fatalf("%q: answer = %+v", other.Request, answer)
+		}
 	}
 	// Shift+Tab out of bypass: the hook says so, and the person is asked.
 	r.svc.noteHook("%4", "default", nil)
@@ -289,5 +314,145 @@ func TestAPromptOfBrainsHostIsAnsweredThroughItsOwnHook(t *testing.T) {
 	}
 	if _, audits, _, _ := r.rec.snapshot(); len(audits) != 2 {
 		t.Fatalf("audits = %q", audits)
+	}
+}
+
+// An ask rule is the person's own wish: the prompt it may have raised goes the
+// way it did before, and the refusal of a protected delete stays.
+func TestAPromptAnAskRuleMayHaveRaisedIsLeftAlone(t *testing.T) {
+	r := newUnaskedRig(t)
+	settings := filepath.Join(r.mainCheckout, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settings), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, []byte(`{"permissions":{"ask":["Bash(git push:*)"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	answer := func(command string) (string, bool) {
+		t.Helper()
+		req := r.request("PermissionRequest", bypassMode, "Bash", command)
+		req.Source = brainPromptSource
+		resp := r.svc.Handle(context.Background(), req)
+		return resp.HookOutput, resp.OK
+	}
+	if output, ok := answer("git push origin main"); !ok || output != "" {
+		t.Fatalf("an asked command was answered: %q", output)
+	}
+	if output, _ := answer("echo done"); !allowed(output) {
+		t.Fatalf("another command: %q", output)
+	}
+	if output, _ := answer("git push; rm -rf " + r.mainCheckout); !refused(output) {
+		t.Fatalf("a protected delete: %q", output)
+	}
+	if _, audits, _, _ := r.rec.snapshot(); len(audits) != 2 {
+		t.Fatalf("audits = %q", audits)
+	}
+}
+
+// A delegated Worker's prompt under an ask rule goes to Brain, as before.
+func TestAnAskedPromptOfAWorkerGoesToBrain(t *testing.T) {
+	r := newUnaskedRig(t)
+	settings := filepath.Join(r.mainCheckout, ".claude", "settings.local.json")
+	if err := os.MkdirAll(filepath.Dir(settings), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, []byte(`{"permissions":{"ask":["Bash"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan control.Response, 1)
+	go func() {
+		done <- r.svc.Handle(ctx, r.request("PermissionRequest", bypassMode, "Bash", "echo done"))
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for len(r.svc.approvals("%4", false)) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("no approval was opened")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+}
+
+// A prompt Claude sends without suggestions is one a rule or a hook of the
+// person's raised: it is not answered. A Monitor command is judged like Bash's.
+func TestOnlyAPromptOfClaudesOwnCheckIsAnswered(t *testing.T) {
+	r := newUnaskedRig(t)
+	send := func(tool, command string, suggested bool) string {
+		t.Helper()
+		req := r.request("PermissionRequest", bypassMode, tool, command)
+		req.Source = brainPromptSource
+		if !suggested {
+			req.Payload = []byte(strings.Replace(string(req.Payload), `"permission_suggestions":[],`, "", 1))
+		}
+		return r.svc.Handle(context.Background(), req).HookOutput
+	}
+	if output := send("Bash", "echo done", false); output != "" {
+		t.Fatalf("an asked command was answered: %q", output)
+	}
+	if output := send("Bash", "echo done", true); !allowed(output) {
+		t.Fatalf("a leftover: %q", output)
+	}
+	if output := send("Monitor", "rm -rf "+r.mainCheckout, true); !refused(output) {
+		t.Fatalf("a Monitor delete: %q", output)
+	}
+}
+
+// The hook of a Session without prompts asks first for an answer that waits for
+// nobody; one somebody must give is held for a second call.
+func TestAQuickCallIsNeverHeldOpen(t *testing.T) {
+	r := newUnaskedRig(t)
+	req := r.request("PermissionRequest", bypassMode, "ExitPlanMode", "")
+	req.Quick = true
+	if resp := r.svc.Handle(context.Background(), req); !resp.OK || !resp.Hold || resp.HookOutput != "" {
+		t.Fatalf("resp = %+v", resp)
+	}
+	req = r.request("PermissionRequest", bypassMode, "Bash", "echo done")
+	req.Quick = true
+	if resp := r.svc.Handle(context.Background(), req); resp.Hold || !allowed(resp.HookOutput) {
+		t.Fatalf("resp = %+v", resp)
+	}
+	if len(r.svc.approvals("%4", false)) != 0 {
+		t.Fatal("an approval was opened")
+	}
+}
+
+// The worktrees a Session made stay its own when the daemon starts again.
+func TestWorktreesAreKeptAcrossARestart(t *testing.T) {
+	r := newUnaskedRig(t)
+	file := filepath.Join(t.TempDir(), "agent-events", "owned-worktrees.json")
+	r.svc.keepWorktrees(file)
+	added := filepath.Join(r.wtRoot, "new")
+	req := r.request("PreToolUse", bypassMode, "Bash", "git worktree add "+added)
+	r.svc.Handle(context.Background(), req)
+
+	next, _ := newTestAgentEvents(r.worker)
+	next.keepWorktrees(file)
+	if got := next.worktreesOf("%4"); !slices.Contains(got, added) {
+		t.Fatalf("owned = %q", got)
+	}
+}
+
+// The dialogs as Claude Code 2.1.358 draws them: what the screen reader takes
+// from one says whether Claude's removal check raised it.
+func TestTheRemovalCheckIsReadOffTheScreen(t *testing.T) {
+	for file, want := range map[string]bool{"claude-removal-check.txt": true, "claude-ask-rule.txt": false} {
+		pane, err := os.ReadFile(filepath.Join("testdata", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		activity := (&classifier.ClaudeActivityAdapter{}).Infer(classifier.ActivityInput{
+			Worker: classifier.Worker{ID: "%4", Command: "claude"}, PaneContent: string(pane),
+			Capture: &classifier.CaptureInfo{Exact: true},
+		})
+		if activity.Prompt == nil || activity.Prompt.Kind != classifier.PromptPermission {
+			t.Fatalf("%s: %+v", file, activity)
+		}
+		prompt := *activity.Prompt
+		prompt.Summary = "echo =ls fixture ${(U)HOME} *(N)"
+		if got := raisedByRemovalCheck(prompt); got != want {
+			t.Errorf("%s: %v\n%s", file, got, prompt.Request)
+		}
 	}
 }

@@ -128,10 +128,13 @@ func (s *agentEventService) handleBrain(req control.AgentEventRequest) control.R
 	if payload, err := claude.Parse(req.Payload); err == nil && payload.HookEvent == "PermissionRequest" {
 		s.noteHook(req.WorkerID, payload.PermissionMode, req.Env)
 		a := claude.Approval(uuid.NewString(), payload)
-		if req.WorkerID == "" || payload.PermissionMode != bypassMode || needsThePerson(a.Tool) {
-			return control.Response{OK: true}
+		if req.WorkerID != "" && payload.PermissionMode == bypassMode && !needsThePerson(a.Tool) {
+			if resp, ok := s.answerUnasked(req.WorkerID, payload, a, req.Env); ok {
+				return resp
+			}
 		}
-		return s.answerUnasked(req.WorkerID, payload, a, req.Env)
+		// The host's prompt stays on its screen.
+		return control.Response{OK: true}
 	}
 	var said struct {
 		Unstated bool `json:"unstated"`

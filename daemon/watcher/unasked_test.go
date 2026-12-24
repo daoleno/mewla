@@ -67,3 +67,20 @@ func TestAnUnaskedDialogIsAnsweredWithYesOrNo(t *testing.T) {
 		t.Fatalf("option = %d", got)
 	}
 }
+
+// Of a dialog the screen may not answer, the hook has its moment, and then the dialog is shown: no key
+// is pressed on it.
+func TestADialogTheScreenMayNotAnswerIsShownAfterTheHooksWait(t *testing.T) {
+	w := &Watcher{}
+	w.SetUnaskedPrompts(func(string, classifier.Prompt) *UnaskedAnswer { return &UnaskedAnswer{Leave: true} })
+	start := time.Now()
+	if got := w.standDownUnasked("s", permissionDialog("p1"), start); got.State != classifier.StateRunning {
+		t.Fatalf("at once: %+v", got)
+	}
+	if got := w.standDownUnasked("s", permissionDialog("p1"), start.Add(unaskedHookWait)); got.State != classifier.StateBlocked || got.Prompt == nil {
+		t.Fatalf("after the hook's wait: %+v", got)
+	}
+	if w.unasked.seen["s"].answered {
+		t.Fatal("a key was pressed")
+	}
+}

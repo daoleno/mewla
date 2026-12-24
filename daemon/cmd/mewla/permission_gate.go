@@ -320,15 +320,21 @@ func truncateRunes(text string, limit int) string {
 }
 
 // askPrompt answers a PermissionRequest hook: a prompt Claude is about to show.
-func (s *agentEventService) askPrompt(ctx context.Context, workerID string, payload claude.Payload, env map[string]string) control.Response {
+func (s *agentEventService) askPrompt(ctx context.Context, workerID string, payload claude.Payload, req control.AgentEventRequest) control.Response {
 	a := claude.Approval(uuid.NewString(), payload)
 	if payload.PermissionMode == bypassMode && !needsThePerson(a.Tool) {
-		return s.answerUnasked(workerID, payload, a, env)
+		if resp, ok := s.answerUnasked(workerID, payload, a, req.Env); ok {
+			return resp
+		}
 	}
 	if strings.EqualFold(strings.TrimSpace(a.Tool), "AskUserQuestion") {
 		// Allowing the tool answers nothing: the question is answered in the
 		// prompt itself, which the pane prompt path reports with its options.
 		return control.Response{OK: true}
+	}
+	if req.Quick {
+		// Somebody is asked, and the hook waits for them on another call.
+		return control.Response{OK: true, Hold: true}
 	}
 	decision, answered, delegated := s.ask(ctx, workerID, a)
 	if !answered {

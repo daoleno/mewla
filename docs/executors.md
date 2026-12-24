@@ -152,33 +152,41 @@ with the command (`permission.auto_allowed`); a Session with no Work gets the
 line in the daemon log.
 
 The one no is a delete of a whole place nobody means to delete: `/`, a home
-folder, `~/.mewla` or its state, `~/workspace`, the root or `.git` of a git
-checkout that is not the Session's own worktree, or another Worker's scratch.
-Such a prompt is refused with the reason, so the agent goes on another way
-(`permission.refused`). Mewla reads the command through `~`, variables set in it,
-`cd`, `..`, globs and symlinks. What it cannot read (an unknown variable, a
-command substitution, a script) is allowed: the same agent could run that delete
-from a script without any prompt.
+folder or any folder directly in it, `~/.mewla` or its state, the root or `.git`
+of a git checkout that is not the Session's own worktree, a folder that holds git
+repositories one or two levels down, or another Worker's scratch. Such a prompt
+is refused with the reason, so the agent goes on another way
+(`permission.refused`). Mewla reads Bash and Monitor commands through `~`,
+variables set in them, `cd`, `..`, globs and symlinks. What it cannot read (an
+unknown variable, a command substitution, a script) is allowed: the same agent
+could run that delete from a script without any prompt.
 
-This check runs only on prompts Claude shows. Claude shows none for a plain
-`rm -rf ~/workspace`, so bypass mode is not a sandbox. On Windows the delete
+Not covered: `git clean`, `mv`, `rsync --delete` and commands it cannot read.
+The check runs only on prompts Claude shows, and Claude shows none for a plain
+`rm -rf ~/projects`, so bypass mode is not a sandbox. On Windows the delete
 check does not run.
 
-Your `ask` rules are answered yes too in a bypass Session; `deny` rules still
-hold. A question, a plan and a sign-in still reach you, and so does every prompt
-of a Session in a mode that asks (Shift+Tab out of bypass, for instance).
+An `ask` rule in Claude's settings, yours or your organisation's, still asks:
+Mewla answers only the prompts of Claude's own checks, and leaves any a rule in
+the managed, `--settings`, project or user settings may have raised (a macOS
+profile or a settings file it cannot parse counts as a rule). A `PreToolUse`
+hook of yours that says "ask" still asks too, except for a command that also
+trips Claude's `rm` check, which Mewla answers. `deny` rules still hold. A
+question, a plan and a sign-in still reach you, and so does every prompt of a
+Session in a mode that asks (Shift+Tab out of bypass, for instance).
 
 The other agents, launched without prompts: **Codex**
 (`--dangerously-bypass-approvals-and-sandbox`) never asks; by its source it
 refuses a forced `rm` itself instead. **Antigravity**
-(`--dangerously-skip-permissions`) and **OpenCode** (`--auto`) are answered the
-same way where they still ask; OpenCode's own screen may approve before Mewla's
-check. **Grok** in always-approve asks only for your own rules, on its screen,
-and **Pi** has no permission prompts.
+(`--dangerously-skip-permissions`) and **OpenCode** (`--auto`) are answered where
+they still ask, with the same refused places except another Worker's scratch.
+Antigravity's request is checked as it titles it, and OpenCode's own screen may
+approve before Mewla's check. **Grok** in always-approve asks only for your own
+rules, on its screen, and **Pi** has no permission prompts.
 
 What still holds: Mewla's own boundaries (pairing, device signatures, file and
 upload limits); Brain never treats a message relayed from another computer as
-your consent; `deny` rules in your Claude settings; and the refused deletes
+your consent; `ask` and `deny` rules in your Claude settings; and the refused deletes
 above. A prompt of a Worker in a mode that asks goes to Brain first, then to
 your phone, and is refused with a reason if nobody answers. Nothing else checks
 an action before it runs.

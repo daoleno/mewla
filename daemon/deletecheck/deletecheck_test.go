@@ -61,7 +61,7 @@ func newLayout(t *testing.T) layout {
 
 func (l layout) places() Places {
 	return Places{
-		Home: l.home, State: []string{l.state}, Workspace: []string{l.workspace},
+		Home: l.home, State: []string{l.state},
 		ScratchRoots: []string{l.state + "/t"}, Own: []string{l.mine, l.worktree}, Cwd: l.worktree,
 		Env: map[string]string{"TMPDIR": l.mine, "MEWLA_WORKTREE_ROOT": l.state + "/worktrees"},
 	}
@@ -155,5 +155,56 @@ func TestWorktreeAdds(t *testing.T) {
 	got := WorktreeAdds(l.fill(`cd {checkout} && git worktree add -b fix "$MEWLA_WORKTREE_ROOT/fix" origin/main && git -C {checkout} worktree add {wt} HEAD && git worktree add /tmp/elsewhere`), l.places(), root)
 	if len(got) != 1 || got[0] != root+"/fix" {
 		t.Fatalf("adds = %v", got)
+	}
+}
+
+// The person's projects need no fixed name: each folder of the home directory,
+// and any folder that holds repositories, is kept.
+func TestFoldersOfProjectsAreRefused(t *testing.T) {
+	l := newLayout(t)
+	for _, dir := range []string{
+		l.home + "/.ssh", l.home + "/acme/api/.git", l.home + "/code/acme/web/.git", l.home + "/code/notes",
+		l.home + "/.cache/copies/clone/.git", l.mine + "/group/repo/.git",
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, command := range []string{
+		`rm -rf ~/.ssh`, `rm -rf ~/.cache`, `rm -rf ~/acme`, `rm -rf ~/code`, `rm -rf ~/code/acme`, `rm -rf ~/code/acme/`,
+		`rm -rf ~/.cache/copies`, `cd ~/code && rm -rf acme`,
+		// find with a filter that still takes everything.
+		`find ~/acme -type f -delete`, `find ~/code -maxdepth 1 -type d -exec rm -rf {} +`, `find ~/acme -name '*' -delete`,
+		`find ~/acme ! -name keep -delete`, `find ~/acme -not \( -name a -o -name b \) -delete`,
+		// Long options that take the next word.
+		`sudo --user root rm -rf ~/acme`, `env --unset X rm -rf ~/acme`, `timeout --signal KILL 10 rm -rf ~/acme`,
+		`sudo -nu root rm -rf ~/acme`, `nice --adjustment 5 rm -rf ~/acme`,
+	} {
+		if _, refused := Refused(l.fill(command), l.places()); !refused {
+			t.Errorf("allowed: %s", command)
+		}
+	}
+	for _, command := range []string{
+		`rm -rf ~/code/notes`, `rm -rf {mine}/group`, `rm ~/missing`, `rm -rf ~/acme/api/dist`,
+		`find ~/acme -name '*.log' -delete`, `find ~/acme -type f -name '*.tmp' -delete`, `find ~/acme ! -name keep -newer x -delete`,
+		`find ~/acme ! -type d -name '*.log' -delete`, `sudo --user=root ls`, `sudo -uroot rm -rf {mine}`,
+	} {
+		if reason, refused := Refused(l.fill(command), l.places()); refused {
+			t.Errorf("refused: %s\n  %s", command, reason)
+		}
+	}
+}
+
+// A glob that takes too long to expand counts as one that cannot be read.
+func TestAGlobHasATimeLimit(t *testing.T) {
+	l := newLayout(t)
+	previous := lookTime
+	lookTime = 0
+	t.Cleanup(func() { lookTime = previous })
+	if reason, refused := Refused(l.fill(`rm -rf {home}/work*`), l.places()); refused {
+		t.Fatalf("refused: %s", reason)
+	}
+	if _, refused := Refused(l.fill(`rm -rf {ws}`), l.places()); !refused {
+		t.Fatal("a path named outright needs no time")
 	}
 }

@@ -41,8 +41,12 @@ type Payload struct {
 	// PermissionMode is the mode the Session is in when the hook fires
 	// ("bypassPermissions", "default", "plan"…); not every event has it.
 	PermissionMode string `json:"permission_mode"`
-	Error          string `json:"error"`
-	ErrorDetails   string `json:"error_details"`
+	// Suggestions is a PermissionRequest's permission_suggestions. Claude
+	// sends it, empty or not, with a prompt of its own checks, and leaves it
+	// out of one an ask rule or a hook's "ask" raised (seen on 2.1.358).
+	Suggestions  []json.RawMessage `json:"permission_suggestions"`
+	Error        string            `json:"error"`
+	ErrorDetails string            `json:"error_details"`
 }
 
 // Parse decodes a hook payload.

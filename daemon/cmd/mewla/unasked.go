@@ -1,12 +1,16 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
 	"github.com/daoleno/mewla/daemon/agentevents/claude"
@@ -26,7 +30,8 @@ import (
 // delete (package deletecheck). The Work keeps one line of each.
 //
 // A question and a plan are not permission prompts and still reach the person,
-// as do the prompts of a Session in a mode that asks.
+// as do the prompts of a Session in a mode that asks, and any prompt an `ask`
+// rule of the person's or their organisation's settings may have raised.
 
 const bypassMode = "bypassPermissions"
 
@@ -36,6 +41,10 @@ const (
 	scratchMarkerName = ".mewla-worker-unit"
 	worktreeRootEnv   = "MEWLA_WORKTREE_ROOT"
 
+	// What Claude Code tells a hook of where its settings are.
+	claudeProjectEnv = "CLAUDE_PROJECT_DIR"
+	claudeConfigEnv  = "CLAUDE_CONFIG_DIR"
+
 	// maxOwnedWorktrees bounds what one Session can have recorded.
 	maxOwnedWorktrees = 64
 )
@@ -43,7 +52,7 @@ const (
 // hookEnv is what the hook forwards of its environment.
 func hookEnv(getenv func(string) string) map[string]string {
 	env := map[string]string{}
-	for _, name := range []string{scratchUnitEnv, scratchDirEnv, worktreeRootEnv, "TMPDIR"} {
+	for _, name := range []string{scratchUnitEnv, scratchDirEnv, worktreeRootEnv, "TMPDIR", claudeProjectEnv, claudeConfigEnv} {
 		if value := strings.TrimSpace(getenv(name)); value != "" {
 			env[name] = value
 		}
@@ -61,28 +70,59 @@ func needsThePerson(tool string) bool {
 	return false
 }
 
-// bashCommand is the command of a Bash tool call.
-func bashCommand(payload claude.Payload) (string, bool) {
-	if strings.TrimSpace(payload.ToolName) != "Bash" {
+// shellTool reports a Claude tool that runs a shell command.
+func shellTool(tool string) bool {
+	tool = strings.TrimSpace(tool)
+	return tool == "Bash" || tool == "Monitor"
+}
+
+// shellCommand is the command of a tool call that runs one.
+func shellCommand(payload claude.Payload) (string, bool) {
+	if !shellTool(payload.ToolName) {
 		return "", false
 	}
 	command := claude.BashCommand(payload.ToolInput)
 	return command, command != ""
 }
 
-// answerUnasked answers a prompt of a Session that runs without them.
-func (s *agentEventService) answerUnasked(workerID string, payload claude.Payload, a agentevents.Approval, env map[string]string) control.Response {
-	if command, ok := bashCommand(payload); ok {
+// answerUnasked answers a prompt of a Session that runs without them. ok is
+// false for one to leave alone, which an ask rule or a hook of the person's may
+// have raised.
+func (s *agentEventService) answerUnasked(workerID string, payload claude.Payload, a agentevents.Approval, env map[string]string) (resp control.Response, ok bool) {
+	command, isShell := shellCommand(payload)
+	if isShell {
 		if reason, refused := deletecheck.Refused(command, s.places(workerID, payload.Cwd, env)); refused {
 			s.recordUnasked(workerID, a, "refused", "Refused a delete of a protected place", command, reason)
-			return control.Response{OK: true, HookOutput: claude.DenyPrompt(reason)}
+			return control.Response{OK: true, HookOutput: claude.DenyPrompt(reason)}, true
 		}
-		s.recordUnasked(workerID, a, "auto_allowed", "Allowed without asking", command, "")
-	} else {
-		s.recordUnasked(workerID, a, "auto_allowed", "Allowed without asking", a.Summary, "")
 	}
+	if payload.Suggestions == nil || watcher.ClaudeRulesMayCover(s.askRules(workerID, payload.Cwd, env), strings.TrimSpace(payload.ToolName), command) {
+		return control.Response{}, false
+	}
+	if !isShell {
+		command = a.Summary
+	}
+	s.recordUnasked(workerID, a, "auto_allowed", "Allowed without asking", command, "")
 	output, _ := claude.Decision("allow")
-	return control.Response{OK: true, HookOutput: output}
+	return control.Response{OK: true, HookOutput: output}, true
+}
+
+// askRules are the ask rules of the settings that apply to a Session.
+func (s *agentEventService) askRules(workerID, cwd string, env map[string]string) []string {
+	of := watcher.ClaudeRulesOf{ConfigDir: env[claudeConfigEnv]}
+	dirs := []string{env[claudeProjectEnv], cwd}
+	for _, worker := range s.workers() {
+		if worker != nil && worker.ID == workerID {
+			of.Command, of.Args = worker.Command, workerProcessArgs(worker)
+			dirs = append(dirs, worker.Cwd)
+		}
+	}
+	for _, dir := range dirs {
+		if dir != "" && !slices.Contains(of.Dirs, dir) {
+			of.Dirs = append(of.Dirs, dir)
+		}
+	}
+	return watcher.ClaudeAskRules(of)
 }
 
 // recordUnasked writes the trail of an answer nobody was asked about: one line
@@ -109,9 +149,6 @@ func (s *agentEventService) places(workerID, cwd string, env map[string]string) 
 		if dir != "" {
 			places.State = append(places.State, dir)
 		}
-	}
-	if s.home != "" {
-		places.Workspace = []string{filepath.Join(s.home, "workspace")}
 	}
 	if s.scratchRoot != "" {
 		places.ScratchRoots = []string{s.scratchRoot}
@@ -152,9 +189,46 @@ func (s *agentEventService) scratchOf(env map[string]string) (string, bool) {
 	return scratch, true
 }
 
+// keepWorktrees reads what Sessions made before this daemon, and records in
+// file what they make.
+func (s *agentEventService) keepWorktrees(file string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.worktreesFile = file
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return
+	}
+	kept := map[string][]string{}
+	if err := json.Unmarshal(data, &kept); err != nil {
+		permissionLogger.Warn("cannot read which worktrees Sessions made", applog.Err(err), slog.String("path", file))
+		return
+	}
+	maps.Copy(s.ownedWorktrees, kept)
+}
+
+// saveWorktrees writes the record; s.mu is held.
+func (s *agentEventService) saveWorktrees() {
+	if s.worktreesFile == "" {
+		return
+	}
+	data, err := json.Marshal(s.ownedWorktrees)
+	if err == nil {
+		err = os.MkdirAll(filepath.Dir(s.worktreesFile), 0o700)
+	}
+	if err == nil {
+		err = os.WriteFile(s.worktreesFile+".tmp", data, 0o600)
+	}
+	if err == nil {
+		err = os.Rename(s.worktreesFile+".tmp", s.worktreesFile)
+	}
+	if err != nil {
+		permissionLogger.Warn("cannot record which worktrees Sessions made", applog.Err(err), slog.String("path", s.worktreesFile))
+	}
+}
+
 // worktreesOf are the Session's own worktrees: the linked worktree it was
-// started in, and the ones its own `git worktree add` commands made (kept in
-// memory; a restarted daemon knows only the first).
+// started in, and the ones its own `git worktree add` commands made.
 func (s *agentEventService) worktreesOf(workerID string) []string {
 	var owned []string
 	for _, worker := range s.workers() {
@@ -192,7 +266,7 @@ func (s *agentEventService) linkedWorktree(cwd string) (string, bool) {
 // noteWorktreeAdds records the worktrees a Session's Bash command is about to
 // make, so deleting them later counts as deleting its own.
 func (s *agentEventService) noteWorktreeAdds(workerID string, payload claude.Payload, env map[string]string) {
-	command, ok := bashCommand(payload)
+	command, ok := shellCommand(payload)
 	if !ok || s.worktreeRoot == "" || !strings.Contains(command, "worktree") {
 		return
 	}
@@ -209,6 +283,7 @@ func (s *agentEventService) noteWorktreeAdds(workerID string, payload claude.Pay
 		}
 	}
 	s.ownedWorktrees[workerID] = owned
+	s.saveWorktrees()
 }
 
 // hookState is what a Session's last hooks reported that the screen reader
@@ -259,10 +334,13 @@ func (s *agentEventService) unaskedPrompts(recorded func(classifier.Worker) stri
 		if state.mode != bypassMode {
 			return nil
 		}
-		command := prompt.Request
-		if prompt.Tool == "Bash" && prompt.Summary != "" {
-			command = prompt.Summary
+		// A key is pressed only on the dialog of Claude's own removal check,
+		// for the pending call the transcript holds: the command is then whole,
+		// and a rule's or a hook's dialog gives its own reason instead.
+		if prompt.CallID == "" || !shellTool(prompt.Tool) || !raisedByRemovalCheck(prompt) {
+			return &watcher.UnaskedAnswer{Leave: true}
 		}
+		command := prompt.Summary
 		places := s.places(sessionID, worker.Cwd, state.env)
 		if state.env == nil {
 			// Which scratch is its own is not known, so none is judged.
@@ -274,10 +352,28 @@ func (s *agentEventService) unaskedPrompts(recorded func(classifier.Worker) stri
 			if refuse {
 				outcome, what = "refused", "Refused a delete of a protected place, on its screen"
 			}
-			a := agentevents.Approval{ID: prompt.ID, Kind: "permission", Tool: firstNonEmptyString(prompt.Tool, "Bash"), Summary: command}
+			a := agentevents.Approval{ID: prompt.ID, Kind: "permission", Tool: prompt.Tool, Summary: command}
 			s.recordUnasked(sessionID, a, outcome, what, command, reason)
 		}}
 	}
+}
+
+// removalCheck is Claude's wording for its own check on rm, letters alone, so a
+// dialog's wrapping and borders do not matter.
+var removalCheck = regexp.MustCompile(`dangerous(removal|rm(dir)?operation)`)
+
+// raisedByRemovalCheck reports a dialog whose reason, not its command, is that
+// check.
+func raisedByRemovalCheck(prompt classifier.Prompt) bool {
+	letters := func(text string) string {
+		return strings.Map(func(r rune) rune {
+			if unicode.IsLetter(r) {
+				return unicode.ToLower(r)
+			}
+			return -1
+		}, text)
+	}
+	return removalCheck.MatchString(strings.Replace(letters(prompt.Request), letters(prompt.Summary), " ", 1))
 }
 
 // The flags that start the other agents without prompts. Codex's

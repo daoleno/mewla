@@ -5,11 +5,12 @@
 // The places:
 //
 //   - /, the directory homes live in, and any home folder
+//   - each folder directly in the home folder
 //   - ~/.mewla and the daemon's state directory, each thing directly under
 //     them, and anything under brain/state, secrets, keys and work/calendar
-//   - the workspace (~/workspace)
 //   - the root of a git checkout, or its .git, unless it is the Session's own
 //     worktree
+//   - a folder that holds git checkouts, one or two levels down
 //   - another Session's scratch directory
 //
 // A target is refused when it is one of them, is everything in one of them
@@ -17,7 +18,8 @@
 // worktrees, is its to delete.
 //
 // What cannot be read (an unknown variable, a command substitution, a script)
-// is not refused: the same agent can delete from a script without a prompt, so
+// is not refused, nor is what deletes by other means (git clean, mv, rsync
+// --delete): the same agent can delete from a script without a prompt, so
 // asking about it protects nothing.
 package deletecheck
 
@@ -27,7 +29,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"time"
 
 	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/syntax"
@@ -38,7 +42,13 @@ const (
 	maxMatches = 2000
 	// maxDepth bounds scripts inside scripts.
 	maxDepth = 4
+	// maxListed bounds the folders looked into for checkouts.
+	maxListed = 4000
 )
+
+// lookTime bounds what one command is looked up on disk: a glob that takes
+// longer counts as one that cannot be read.
+var lookTime = 500 * time.Millisecond
 
 // Places is what a command is checked against.
 type Places struct {
@@ -46,8 +56,6 @@ type Places struct {
 	Home string
 	// State are Mewla's state directories (~/.mewla and the daemon's).
 	State []string
-	// Workspace are the folders that hold the person's projects.
-	Workspace []string
 	// ScratchRoots are the directories Sessions' scratch folders sit in.
 	ScratchRoots []string
 	// Own is what this Session made or was given: its scratch and worktrees.
@@ -88,7 +96,7 @@ func WorktreeAdds(command string, places Places, root string) []string {
 }
 
 func run(command string, places Places) *checker {
-	c := &checker{places: places}
+	c := &checker{places: places, deadline: time.Now().Add(lookTime)}
 	vars := map[string]string{}
 	for name, value := range places.Env {
 		vars[name] = value
@@ -101,8 +109,9 @@ func run(command string, places Places) *checker {
 }
 
 type checker struct {
-	places Places
-	reason string
+	places   Places
+	deadline time.Time
+	reason   string
 	// added are the paths given to `git worktree add`.
 	added []string
 }
@@ -388,6 +397,29 @@ var wrappers = map[string]string{
 	"time": "fo", "xargs": "adEILnPs",
 }
 
+// longValued are their long options that take the next word as a value.
+var longValued = map[string][]string{
+	"sudo":    {"--user", "--group", "--prompt", "--host", "--chroot", "--chdir", "--role", "--type", "--other-user", "--close-from", "--command-timeout"},
+	"env":     {"--unset", "--chdir"},
+	"timeout": {"--signal", "--kill-after"},
+	"nice":    {"--adjustment"},
+	"ionice":  {"--class", "--classdata", "--pid"},
+	"stdbuf":  {"--input", "--output", "--error"},
+	"time":    {"--output", "--format"},
+	"xargs":   {"--arg-file", "--delimiter", "--max-args", "--max-procs", "--max-chars", "--max-lines"},
+}
+
+// takesNext reports whether an option's value is the next word.
+func takesNext(wrapper, option, valued string) bool {
+	if strings.HasPrefix(option, "--") {
+		return slices.Contains(longValued[wrapper], option)
+	}
+	// Of options written together, the first that takes a value takes the
+	// rest of the word, or the next one when it ends it.
+	at := strings.IndexAny(option[1:], valued)
+	return at >= 0 && at == len(option)-2
+}
+
 // unwrap is the command a wrapper runs.
 func unwrap(name string, args []arg, valued string) []arg {
 	skipDuration := name == "timeout"
@@ -400,7 +432,7 @@ func unwrap(name string, args []arg, valued string) []arg {
 		case a.text == "--":
 			return args[i+1:]
 		case strings.HasPrefix(a.text, "-") && len(a.text) > 1:
-			if !strings.HasPrefix(a.text, "--") && len(a.text) == 2 && strings.ContainsRune(valued, rune(a.text[1])) {
+			if takesNext(name, a.text, valued) {
 				i++
 			}
 		case name == "env" && strings.Contains(a.text, "="):
@@ -445,9 +477,9 @@ func (c *checker) chdir(args []arg, s *state) {
 }
 
 // narrowing are find's tests: with one, it deletes what matches and not the
-// whole of where it starts.
+// whole of where it starts. -type is none: every file, or every folder.
 var narrowing = []string{
-	"-name", "-iname", "-path", "-ipath", "-wholename", "-regex", "-iregex", "-type", "-newer", "-mtime",
+	"-name", "-iname", "-path", "-ipath", "-wholename", "-regex", "-iregex", "-newer", "-mtime",
 	"-mmin", "-atime", "-amin", "-ctime", "-cmin", "-size", "-user", "-group", "-perm", "-empty", "-inum",
 	"-samefile", "-links", "-lname", "-ilname", "-anewer", "-cnewer",
 }
@@ -466,15 +498,34 @@ func (c *checker) find(args []arg, s *state) {
 		starts = append(starts, a)
 	}
 	deletes := false
+	// A test after "!" takes all but what it names.
+	not, negated := false, 0
 	for ; i < len(args); i++ {
 		a := args[i]
 		if !a.known {
 			continue
 		}
+		switch {
+		case a.text == "!" || a.text == "-not":
+			not = true
+			continue
+		case a.text == "(" && (not || negated > 0):
+			not, negated = false, negated+1
+			continue
+		case a.text == ")" && negated > 0:
+			negated--
+			continue
+		}
 		for _, test := range narrowing {
 			if a.text == test || (test == "-newer" && strings.HasPrefix(a.text, test)) {
-				return
+				if !not && negated == 0 && !matchesAll(a.text, args[i+1:]) {
+					return
+				}
 			}
+		}
+		if strings.HasPrefix(a.text, "-") {
+			// The "!" went with this test.
+			not = false
 		}
 		if a.text == "-delete" {
 			deletes = true
@@ -493,6 +544,20 @@ func (c *checker) find(args []arg, s *state) {
 		}
 		c.target(start, s)
 	}
+}
+
+// matchesAll reports a find test that every name passes, like -name '*'.
+func matchesAll(test string, rest []arg) bool {
+	if len(rest) == 0 || !rest[0].known {
+		return false
+	}
+	switch test {
+	case "-name", "-iname", "-path", "-ipath", "-wholename":
+		return rest[0].text == "*" || rest[0].text == "**"
+	case "-regex", "-iregex":
+		return rest[0].text == ".*"
+	}
+	return false
 }
 
 // git checks `git worktree remove`, which deletes a checkout, and notes `git
@@ -579,20 +644,58 @@ func (c *checker) target(a arg, s *state) {
 			pattern = "/"
 		}
 	}
-	matches, err := filepath.Glob(pattern)
-	if err != nil || len(matches) == 0 {
+	matches := c.glob(pattern)
+	if len(matches) == 0 {
 		// Nothing there to match; the directory it names all of still counts.
 		if whole {
 			c.check(unescape(pattern, ""), true)
 		}
 		return
 	}
-	for index, match := range matches {
-		if index >= maxMatches {
-			return
-		}
+	for _, match := range matches {
 		c.check(match, whole || strings.HasSuffix(a.pattern, "/"))
 	}
+}
+
+// glob is filepath.Glob that gives up: at most maxMatches names, none once the
+// command's time on disk is over.
+func (c *checker) glob(pattern string) []string {
+	found := []string{""}
+	for _, part := range strings.Split(strings.Trim(pattern, "/"), "/") {
+		var next []string
+		for _, dir := range found {
+			if time.Now().After(c.deadline) {
+				return nil
+			}
+			if !strings.ContainsAny(part, `*?[\`) {
+				next = append(next, dir+"/"+part)
+				continue
+			}
+			for _, name := range names(dir + "/") {
+				if ok, _ := filepath.Match(part, name); ok && len(next) < maxMatches {
+					next = append(next, dir+"/"+name)
+				}
+			}
+		}
+		found = next
+	}
+	return slices.DeleteFunc(found, func(path string) bool {
+		_, err := os.Lstat(path)
+		return err != nil
+	})
+}
+
+// names are the names in a directory, in order.
+func names(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, len(entries))
+	for index, entry := range entries {
+		out[index] = entry.Name()
+	}
+	return out
 }
 
 // absolute is path under cwd, "" when that cannot be said. It keeps "..",
@@ -679,12 +782,14 @@ func (c *checker) check(path string, follow bool) {
 	}
 	real := resolve(path, follow)
 	what := c.protected(real)
-	// A protected place that is itself a link is not to be unlinked either.
-	if clean := filepath.Clean(path); what == "" && !follow && !strings.Contains(path, "/..") && clean != real {
-		for _, place := range append(forms(c.places.Workspace...), forms(c.places.State...)...) {
-			if same(clean, place) {
-				what, real = "Mewla's state or the workspace", clean
-			}
+	if clean := filepath.Clean(path); what == "" && !strings.Contains(path, "/..") && clean != real {
+		// A link at home that the delete goes through, and Mewla's own state
+		// when it is a link, which is not to be unlinked either.
+		switch {
+		case follow && c.homeFolder(clean, os.Stat):
+			what, real = "a folder of the home directory", clean
+		case !follow && slices.ContainsFunc(forms(c.places.State...), func(place string) bool { return same(clean, place) }):
+			what, real = "Mewla's state", clean
 		}
 	}
 	if what == "" {
@@ -702,19 +807,20 @@ func (c *checker) protected(path string) string {
 	if path == "/" {
 		return "the whole file system"
 	}
-	for _, root := range []string{"/home", "/Users", "/root"} {
-		if same(path, root) || (root != "/root" && same(filepath.Dir(path), root)) {
+	// As written and as they resolve: macOS's /home is a link.
+	for _, root := range forms("/home", "/Users") {
+		if same(path, root) || same(filepath.Dir(path), root) {
+			return "a home folder"
+		}
+	}
+	for _, root := range forms("/root") {
+		if same(path, root) {
 			return "a home folder"
 		}
 	}
 	for _, home := range homes {
 		if holds(home) {
 			return "the home folder"
-		}
-	}
-	for _, workspace := range forms(c.places.Workspace...) {
-		if holds(workspace) {
-			return "the workspace"
 		}
 	}
 	own := forms(c.places.Own...)
@@ -745,7 +851,55 @@ func (c *checker) protected(path string) string {
 	if filepath.Base(path) == ".git" && isCheckout(filepath.Dir(path)) {
 		return "a checkout's .git"
 	}
+	if c.homeFolder(path, os.Lstat) {
+		return "a folder of the home directory"
+	}
+	if c.holdsCheckouts(path) {
+		return "a folder that holds git repositories"
+	}
 	return ""
+}
+
+// homeFolder reports a folder directly in the home folder. With os.Lstat a
+// link there is not one: deleting it leaves what it points to.
+func (c *checker) homeFolder(path string, stat func(string) (os.FileInfo, error)) bool {
+	if !slices.ContainsFunc(forms(c.places.Home), func(home string) bool { return same(filepath.Dir(path), home) }) {
+		return false
+	}
+	info, err := stat(path)
+	return err == nil && info.IsDir()
+}
+
+// holdsCheckouts reports a git checkout one or two folders down from dir.
+func (c *checker) holdsCheckouts(dir string) bool {
+	if time.Now().After(c.deadline) {
+		return false
+	}
+	listed := 0
+	folders := func(dir string) []string {
+		var out []string
+		entries, _ := os.ReadDir(dir)
+		for _, entry := range entries {
+			if entry.IsDir() && entry.Name() != ".git" && listed < maxListed {
+				listed++
+				out = append(out, filepath.Join(dir, entry.Name()))
+			}
+		}
+		return out
+	}
+	children := folders(dir)
+	if slices.ContainsFunc(children, isCheckout) {
+		return true
+	}
+	for _, child := range children {
+		if time.Now().After(c.deadline) {
+			return false
+		}
+		if slices.ContainsFunc(folders(child), isCheckout) {
+			return true
+		}
+	}
+	return false
 }
 
 func isCheckout(dir string) bool {

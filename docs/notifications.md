@@ -29,7 +29,7 @@ computer. It never carries the command; open the request to read it.
 
 Workers run without permission prompts, and Mewla answers the few Claude still
 shows itself ([which and how](executors.md)). What is left, a question, a plan or
-a prompt from a Worker in a mode that asks, is Brain's to answer within what the
+a prompt from a Worker in a mode that asks or under an `ask` rule of yours, is Brain's to answer within what the
 Work's brief allows. Your phone stays quiet, including the live notification and
 widgets. You get the push:
 

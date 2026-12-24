@@ -75,9 +75,10 @@ type agentEventService struct {
 	scratchRoot  string
 	worktreeRoot string
 	// ownedWorktrees are the worktrees each Session made, seen in its own
-	// `git worktree add` commands. No record says more, so the list is lost
-	// with the daemon.
+	// `git worktree add` commands, and worktreesFile where they are kept
+	// across restarts.
 	ownedWorktrees map[string][]string // guarded by mu
+	worktreesFile  string              // guarded by mu
 	// hooked is what each Session's last hooks reported (unasked.go).
 	hooked map[string]hookState // guarded by mu
 }
@@ -122,7 +123,7 @@ func (s *agentEventService) handleClaude(ctx context.Context, req control.AgentE
 	}
 	s.noteHook(workerID, payload.PermissionMode, req.Env)
 	if payload.HookEvent == "PermissionRequest" {
-		return s.askPrompt(ctx, workerID, payload, req.Env)
+		return s.askPrompt(ctx, workerID, payload, req)
 	}
 	if payload.HookEvent == "PreToolUse" {
 		s.noteWorktreeAdds(workerID, payload, req.Env)
@@ -226,10 +227,16 @@ func (s *agentEventService) prune() {
 		}
 	}
 	s.mu.Lock()
+	// A daemon that lists no Session yet has not found them again.
+	forgot := false
 	for id := range s.ownedWorktrees {
-		if !live[id] {
+		if !live[id] && len(live) > 0 {
 			delete(s.ownedWorktrees, id)
+			forgot = true
 		}
+	}
+	if forgot {
+		s.saveWorktrees()
 	}
 	for id := range s.hooked {
 		if !live[id] {
@@ -326,15 +333,7 @@ func runAgentEvent(args []string, stderr io.Writer) error {
 	if err != nil {
 		return nil
 	}
-	resp, err := control.CallWithTimeout(socketPath, control.Request{
-		Type: "agent_event",
-		AgentEvent: &control.AgentEventRequest{
-			Source:   fs.Arg(0),
-			WorkerID: strings.TrimSpace(os.Getenv("MEWLA_WORKER_ID")),
-			Env:      hookEnv(os.Getenv),
-			Payload:  payload,
-		},
-	}, 595*time.Second)
+	resp, err := forwardAgentEvent(socketPath, fs.Arg(0), payload, unaskedAnswerWait)
 	if err != nil || !resp.OK {
 		return nil
 	}
@@ -342,6 +341,35 @@ func runAgentEvent(args []string, stderr io.Writer) error {
 		fmt.Fprint(os.Stdout, resp.HookOutput)
 	}
 	return nil
+}
+
+const (
+	// hookWait is how long a hook waits for an answer a person may have to give.
+	hookWait = 595 * time.Second
+	// unaskedAnswerWait is how long the hook of a Session that runs without
+	// prompts waits for one: it is worked out at once, so a daemon that takes
+	// longer is stuck, and the prompt is better left on the screen.
+	unaskedAnswerWait = 5 * time.Second
+)
+
+// forwardAgentEvent hands one hook payload to the daemon and returns its answer.
+func forwardAgentEvent(socketPath, source string, payload []byte, quickWait time.Duration) (control.Response, error) {
+	event := &control.AgentEventRequest{
+		Source:   source,
+		WorkerID: strings.TrimSpace(os.Getenv("MEWLA_WORKER_ID")),
+		Env:      hookEnv(os.Getenv),
+		Payload:  payload,
+	}
+	request := control.Request{Type: "agent_event", AgentEvent: event}
+	if asked, err := claude.Parse(payload); err == nil && source == claude.Provider && asked.HookEvent == "PermissionRequest" && asked.PermissionMode == bypassMode {
+		event.Quick = true
+		resp, err := control.CallWithTimeout(socketPath, request, quickWait)
+		if err != nil || !resp.Hold {
+			return resp, err
+		}
+		event.Quick = false
+	}
+	return control.CallWithTimeout(socketPath, request, hookWait)
 }
 
 // claudeHookCommand is the command line the hook file runs for Claude.
