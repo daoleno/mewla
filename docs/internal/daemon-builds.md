@@ -78,7 +78,7 @@ keep DNS and user lookups on the same pure-Go code as the earlier
 - **Windows** (`mewla-windows-amd64.exe`) is linked statically against MinGW with the same `zig cc` (library target `windows_amd64`, Zig's `ghostty-vt-static.lib` kept as `libghostty-vt.a`); it needs only Windows' own DLLs and the Universal CRT that ships with Windows 10 and later. It builds on any Linux host and is packaged as `mewla-windows-amd64.zip`.
 - **macOS** links with Apple's clang and so builds only on a Mac (minimum
   macOS 12.0, the same floor as before). The release workflow builds it on a
-  `macos-26` runner.
+  `macos-latest` runner (GitHub's macOS 26 image, checked).
 
 ```bash
 ./scripts/build-daemon-linux.sh                           # Linux: linux-amd64, linux-arm64, windows-amd64
