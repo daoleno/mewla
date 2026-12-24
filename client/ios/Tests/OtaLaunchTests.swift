@@ -70,6 +70,44 @@ final class OtaLaunchTests: XCTestCase {
     XCTAssertEqual(runs.count, 1)
   }
 
+  func testRestartRunsADownloadedPackageWithATrialOfItsOwn() throws {
+    let launch = try started(onTrial: false)
+    XCTAssertEqual(launch.cannotRestart, "no package waits")
+    launch.restart()
+    XCTAssertEqual(runs.count, 1)
+    try Data().write(to: updates.appendingPathComponent("next.nshpkg"))
+    XCTAssertNil(launch.cannotRestart)
+    launch.restart()
+    XCTAssertEqual(runs.count, 2)
+    XCTAssertNil(runs[1]["packageFailed"])
+  }
+
+  func testRestartWaitsForTheRunningPackagesTrial() throws {
+    let launch = try started(onTrial: true)
+    try Data().write(to: updates.appendingPathComponent("next.nshpkg"))
+    XCTAssertEqual(launch.cannotRestart, "the running package is on trial")
+    launch.restart()
+    XCTAssertEqual(runs.count, 1)
+  }
+
+  func testAPackageThatFailsAfterARestartGoesBackToo() throws {
+    let launch = OtaLaunch(updates: updates, now: { self.clock }, later: { self.waiting.append($0) }, run: { params in
+      // The launcher puts a downloaded package on trial.
+      let next = self.updates.appendingPathComponent("next.nshpkg")
+      if FileManager.default.fileExists(atPath: next.path) { try FileManager.default.moveItem(at: next, to: self.trying) }
+      self.runs.append(params)
+    })
+    try launch.load()
+    try Data().write(to: updates.appendingPathComponent("next.nshpkg"))
+    clock += 3600
+    launch.restart()
+    try FileManager.default.removeItem(at: trying) // It does not load: NSH ends the trial, then reports the error.
+    launch.onAppError()
+    settle()
+    XCTAssertEqual(runs.count, 3)
+    XCTAssertEqual(runs[2]["packageFailed"] as? Bool, true)
+  }
+
   func testThePackagesAreWhereNshKeepsThem() throws {
     let bundle = try XCTUnwrap(Bundle.main.url(forResource: "bundle", withExtension: "nshc", subdirectory: "nsh"))
     let path = OtaLaunch.updates(bundle: bundle.deletingLastPathComponent()).path

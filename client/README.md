@@ -94,7 +94,7 @@ Chrome extension's service worker is run against a stand-in `chrome` in `go test
 - Per release (`release-artifacts.yml`, on the exact signed APK): the launch smoke with the scanner (`release-launch.sh`), the flow replay (`release-flows.sh`: `phone.sh flow all` on the release build, paired to the release's own daemon), and the first-run + scanned-QR walk, which stays a person's.
 - Daily (`upgrade.yml`): `release-upgrade.sh`, the latest release upgraded to main.
 - On dispatch of `client.yml` with `gate`: the Expo leg (`upgrade-gate.sh`: Expo v0.3.1 → NSH, the device key, the stored computers and the draft come over) and Preview → Preview (`preview-upgrade.sh`).
-- On dispatch of `client.yml` with `ota` (iOS Simulator), or by hand on the Android emulator: `ota-proof.sh`, a Release build taking an over-the-air package, going back from a broken one and not fetching it again. After a change to the update path (`OtaLaunch`, `core/update/packageUpdate.ts`) or a new NSH.
+- On dispatch of `client.yml` with `ota` (iOS Simulator and Android emulator), or by hand on the Android emulator: `ota-proof.sh`, a Release build taking an over-the-air package, going back from a broken one and not fetching it again. After a change to the update path (`OtaLaunch`, `core/update/packageUpdate.ts`) or a new NSH.
 
 ## A call into JS has 2 s
 
@@ -113,6 +113,7 @@ app its messages passes 100 ms. What a thread or a Session list shows is made on
 
 | Call / event / component | |
 |---|---|
+| `update.restart` | Starts the app's code again in place, as the over-the-air package it downloaded (both phones, `OtaLaunch.restart`); rejects with why when none waits or the running one is still on trial. |
 | `secure.get` / `secure.set` / `secure.remove` `{key, value}` | The device key and other secrets, Android: in `SecureStore` prefs under a Keystore key (expo-secure-store's format, kept so existing installs keep their key); iOS: Keychain service `app:no-auth`. A stored item that can't be read is an error, never `null`. |
 | `links.open` `{url}` (event) | A `mewla://` link the system opened the app with; held until the app listens. |
 | `mewla.qrScanner` `{active}` → `scan {value}`, `unavailable {reason}` | The camera's QR reader. |

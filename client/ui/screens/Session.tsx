@@ -75,6 +75,7 @@ import { FileDrop } from "../chat/FileDrop";
 import type { ComposerAttach } from "../chat/Attach";
 import { attachIncoming, type IncomingFiles } from "../more/files/incoming";
 import { markNewestUploads } from "../more/files/newestUploads";
+import { holdsApp } from "../shell/held";
 
 const MISSING_SESSION_GRACE_MS = 2_500;
 
@@ -283,6 +284,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   void getWorkerAliases(Storage).then((a) => aliases.set(a)).catch(() => {});
   const renaming = signal(false);
   const renameValue = signal("");
+  holdsApp(renaming);
   // The Work this Session runs, and the Calendar run that started it.
   const link = computed(() => (worker() ? workLinkOf(worker()!) : null));
   const title = computed(() => {

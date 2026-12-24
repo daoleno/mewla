@@ -48,6 +48,7 @@ import { computersView, proxiesRemote } from "../computer/computers";
 import { serverForComputer } from "../../core/settings/computerTeam";
 import { WorkReport, WorkResult } from "./Result";
 import { processRows, reportOf, type ProcessRow } from "../../core/work/process";
+import { holdsApp } from "../shell/held";
 
 /** Where the Work pages lead outside themselves: a Session, the Calendar, Brain's composer. */
 export interface WorkLinks {
@@ -418,6 +419,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const menuAnchor = createMenuAnchor();
   const editing = signal<"title" | "project" | null>(null);
   const editValue = signal("");
+  holdsApp(() => editing() !== null);
   const mergeTargets = () => workSurface().slips.filter((other) => other.workId !== props.workId && !other.closed && !other.mergedInto);
   const pageStack = PageStack();
   /** Mewla for Mac: the inspector's whole-window rows first (header-sheet C1), so its title is a menu wherever it is. */

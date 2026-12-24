@@ -39,6 +39,7 @@ import { brain, currentTransport } from "../session";
 import { wide } from "../shell/layout";
 import { belowSections, bottomBarInset } from "../shell/below";
 import { keyboardLift } from "../../core/shell/belowStack";
+import { holdsText } from "../shell/held";
 
 /** Find is open on Brain's page. */
 export const findOpen = signal(false);
@@ -228,6 +229,7 @@ function Steps() {
 }
 
 function Field(props: { class?: string }) {
+  holdsText(query);
   return (
     <View class={`min-h-[40px] flex-1 flex-row items-center gap-2 rounded-xl bg-card px-3 ${props.class ?? ""}`}>
       <Icon name="search" size={16} tone="soft" />

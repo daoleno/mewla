@@ -16,6 +16,7 @@ import type { IncomingFiles } from "../more/files/incoming";
 import { AttachmentTray } from "../more/files/Attachments";
 import { canCapture } from "../more/files/host";
 import { AttachButton, AttachSheet, type ComposerAttach } from "./Attach";
+import { holdsText } from "../shell/held";
 
 /** The composers that show a chat's draft now, by its cache key: text written from elsewhere goes into them. */
 const writers = new Map<string, Set<(text: string) => void>>();
@@ -40,6 +41,7 @@ export function writeIntoDraft(draft: Draft | null, text: string): void {
  */
 export function createComposerText(draft: () => Draft | null) {
   const text = signal("");
+  holdsText(text, { kept: true });
   let shownFor = "";
   // The saved draft read in: text written from elsewhere waits for it, so it is added to the draft, not lost under it.
   let loaded: Promise<unknown> = Promise.resolve();

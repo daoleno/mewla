@@ -12,6 +12,7 @@ import { connection, current, currentTransport } from "../session";
 import { haptic } from "../shell/haptics";
 import { askDraft } from "./askDraft";
 import { LinkedText, type TextLinks } from "./LinkedText";
+import { holdsText } from "../shell/held";
 
 /** What Brain's thread gives the asks in a reply. */
 export interface AskHost {
@@ -180,6 +181,7 @@ export function QuestionBody(props: {
   const failure = signal("");
   const own = computed(() => (q().id ? askDraft(q().id) : null));
   const typed = () => own()?.text() ?? null;
+  holdsText(() => typed() ?? "");
   // Nothing to press but their own words: the field is there at once.
   const fieldOnly = () => !q().todo && choices().length === 0;
   // The keyboard comes for the field the person opened, not for one that kept their words.

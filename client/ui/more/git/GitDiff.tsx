@@ -17,6 +17,7 @@ import { Counts, Current, FlashLine, IconButton, TextButton } from "./parts";
 import { copyDiff, copyText, say, type GitReview } from "./state";
 import { isMacApp } from "../../mac/app";
 import { showAlert } from "../../shell/alert";
+import { holdsText } from "../../shell/held";
 
 /** Split (old beside new) from this width; one over the other below it. */
 export const SPLIT_WIDTH = 720;
@@ -107,6 +108,7 @@ type Find = ReturnType<typeof createFind>;
 
 function FindBar(props: { find: Find; onDone: () => void }) {
   const f = props.find;
+  holdsText(f.query);
   return (
     <View testID="git-find" class="flex-row items-center gap-1 border-b border-border bg-background px-2 py-1">
       <View class="min-w-0 flex-1 flex-row items-center gap-2 rounded-(--radius-control) bg-card px-3">

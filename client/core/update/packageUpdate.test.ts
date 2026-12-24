@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { PACKAGE_CHECK_EVERY_MS, PACKAGE_MEMORY_KEY, PackageUpdates, runningBuildLine, type PackageUpdater } from "./packageUpdate";
+import { PACKAGE_CHECK_EVERY_MS, PACKAGE_MEMORY_KEY, AWAY_BEFORE_RESTART_MS, NEWER_COMPUTER_CHECK_MS, PackageUpdates, mayRestartOnReturn, runningBuildLine, type PackageUpdater } from "./packageUpdate";
 
 type Offer = { version: string; build: number };
 
@@ -10,10 +10,10 @@ function phone() {
 }
 
 function fake(offer: Offer | null | Error, run: Partial<PackageUpdater> = {}) {
-  const calls = { check: 0, download: 0, logs: [] as string[] };
+  const calls = { check: 0, download: 0, restart: 0, logs: [] as string[] };
   let now = 1_000;
   const updater: PackageUpdater = {
-    running: 49099,
+    running: { version: "0.4.90", build: 49099 },
     trialFailed: false,
     storage: phone(),
     check: async () => {
@@ -22,6 +22,8 @@ function fake(offer: Offer | null | Error, run: Partial<PackageUpdater> = {}) {
       return offer;
     },
     download: async () => void calls.download++,
+    restart: async () => void calls.restart++,
+    sleep: async (ms) => void (now += ms),
     now: () => now,
     log: (message) => calls.logs.push(message),
     ...run,
@@ -40,7 +42,7 @@ describe("PackageUpdates", () => {
     expect(calls).toMatchObject({ check: 2, download: 1 });
   });
 
-  test("the foreground looks again only after six hours", async () => {
+  test("the foreground looks again only after ten minutes", async () => {
     const { calls, updater, advance } = fake(null);
     const updates = new PackageUpdates(updater);
     await updates.start();
@@ -118,9 +120,9 @@ describe("a build that did not run here", () => {
     const storage = phone();
     await start(storage);
     // The package runs: the feed has nothing newer. Closed within the trial, twice.
-    await start(storage, { running: 49199, check: async () => null });
+    await start(storage, { running: { version: "0.4.91", build: 49199 }, check: async () => null });
     expect((await start(storage)).download).toBe(1);
-    await start(storage, { running: 49199, check: async () => null });
+    await start(storage, { running: { version: "0.4.91", build: 49199 }, check: async () => null });
     expect((await start(storage)).download).toBe(0);
   });
 
@@ -143,5 +145,137 @@ describe("runningBuildLine", () => {
   });
   test("nothing where no shell reports a build (web, development)", () => {
     expect(runningBuildLine({ version: null, build: null }, null)).toBeUndefined();
+  });
+});
+
+describe("a package that waits", () => {
+  const next: Offer = { version: "0.4.91", build: 49199 };
+  const newest: Offer = { version: "0.4.92", build: 49299 };
+  const away = { awayMs: AWAY_BEFORE_RESTART_MS, held: false, openedFor: false };
+  /** An app with `next` downloaded; `offer` changes what the feed says. */
+  const waiting = async (run: Partial<PackageUpdater> = {}) => {
+    let offered: Offer | null = next;
+    const made = fake(null, { check: async () => offered, ...run });
+    const updates = new PackageUpdates(made.updater);
+    await updates.start();
+    expect(updates.state).toEqual({ kind: "waiting", ...next });
+    return { ...made, updates, offer: (value: Offer | null) => (offered = value) };
+  };
+
+  test("a newer one takes its place, at the next look", async () => {
+    const { updates, calls, offer, advance } = await waiting();
+    offer(newest);
+    advance(PACKAGE_CHECK_EVERY_MS);
+    await updates.foreground();
+    expect(updates.state).toEqual({ kind: "waiting", ...newest });
+    expect(calls.download).toBe(2);
+  });
+
+  test("a newer one that does not come leaves it waiting", async () => {
+    let fail = false;
+    const { updates, offer, advance } = await waiting({ download: async () => { if (fail) throw new Error("offline"); } });
+    fail = true;
+    offer(newest);
+    advance(PACKAGE_CHECK_EVERY_MS);
+    await updates.foreground();
+    expect(updates.state).toEqual({ kind: "waiting", ...next });
+  });
+
+  test("runs when the app comes back after a while with nothing to lose", async () => {
+    const { updates, calls } = await waiting();
+    await updates.returned(away);
+    expect(calls.restart).toBe(1);
+  });
+
+  test.each([
+    ["a short look elsewhere", { ...away, awayMs: AWAY_BEFORE_RESTART_MS - 1 }],
+    ["typed text, an upload, a terminal", { ...away, held: true }],
+    ["opened by a notification or a link", { ...away, openedFor: true }],
+  ])("stays as it is after %s", async (_, back) => {
+    expect(mayRestartOnReturn(back)).toBe(false);
+    const { updates, calls } = await waiting();
+    await updates.returned(back);
+    expect(calls.restart).toBe(0);
+    expect(updates.state.kind).toBe("waiting");
+  });
+
+  test("with none waiting a return only looks", async () => {
+    const { calls, updater, advance } = fake(null);
+    const updates = new PackageUpdates(updater);
+    await updates.start();
+    advance(PACKAGE_CHECK_EVERY_MS);
+    await updates.returned(away);
+    expect(calls).toMatchObject({ check: 2, restart: 0 });
+  });
+
+  test("Restart waits out the running package's own trial; one that never can stays offered", async () => {
+    let refusals = 3;
+    const restart = async () => { if (refusals-- > 0) throw new Error("the running package is on trial"); };
+    const { updates } = await waiting({ restart });
+    await updates.restart();
+    expect(refusals).toBe(-1);
+    expect(updates.state.kind).toBe("restarting");
+    refusals = Infinity;
+    const stuck = await waiting({ restart });
+    await stuck.updates.restart();
+    expect(stuck.updates.state).toEqual({ kind: "waiting", ...next });
+  });
+
+  test("Restart asks before each try, and a no leaves the package waiting", async () => {
+    const no = await waiting();
+    await no.updates.restart(async () => false);
+    expect(no.calls.restart).toBe(0);
+    expect(no.updates.state).toEqual({ kind: "waiting", ...next });
+    // Attached while the trial was waited out: asked again, before anything is lost.
+    let tries = 0;
+    let asked = 0;
+    const later = await waiting({ restart: async () => { tries++; throw new Error("the running package is on trial"); } });
+    await later.updates.restart(async () => ++asked < 3);
+    expect([asked, tries]).toEqual([3, 1]);
+    expect(later.updates.state).toEqual({ kind: "waiting", ...next });
+  });
+
+  test("a newer computer has it look sooner, spaced; one no newer than what waits does not", async () => {
+    const { updates, offer, advance } = await waiting();
+    offer(newest);
+    advance(NEWER_COMPUTER_CHECK_MS - 1);
+    await updates.computerIs(newest.version);
+    expect(updates.state).toEqual({ kind: "waiting", ...next });
+    advance(1);
+    await updates.computerIs(next.version);
+    expect(updates.state).toEqual({ kind: "waiting", ...next });
+    await updates.computerIs(newest.version);
+    expect(updates.state).toEqual({ kind: "waiting", ...newest });
+  });
+
+  test("Check for updates says what it does, and that it failed only to the person who asked", async () => {
+    let share: (value: number) => void = () => {};
+    let answer: Offer | Error | null = new Error("offline");
+    const { updater, advance } = fake(null, {
+      check: async () => { if (answer instanceof Error) throw answer; return answer; },
+      download: async (progress) => { share = progress; share(0.4); },
+    });
+    const updates = new PackageUpdates(updater);
+    const seen: string[] = [];
+    updates.subscribe((state) => seen.push(state.kind === "downloading" ? `${state.kind} ${state.progress}` : state.kind));
+    await updates.start();
+    expect(updates.state.kind).toBe("none");
+    await updates.checkNow();
+    expect(updates.state.kind).toBe("failed");
+    answer = next;
+    seen.length = 0;
+    await updates.checkNow();
+    expect(seen).toEqual(["checking", "downloading 0", "downloading 0.4", "waiting"]);
+    advance(PACKAGE_CHECK_EVERY_MS);
+  });
+
+  test("the newest code is what waits, known before its download ends", async () => {
+    let done = () => {};
+    const { updater } = fake(next, { download: () => new Promise((resolve) => (done = resolve)) });
+    const updates = new PackageUpdates(updater);
+    const start = updates.start();
+    expect(await updates.newestCode()).toMatchObject(next);
+    done();
+    await start;
   });
 });

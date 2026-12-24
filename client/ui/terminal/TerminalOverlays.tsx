@@ -2,6 +2,7 @@ import { cleanup, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { searchCount, type SearchState } from "../../core/terminal/text";
 import { Icon, type IconName } from "../icons/Icon";
+import { holdsApp } from "../shell/held";
 
 /** While scrolled up: search the history, the previous and next prompt, back to the live screen. */
 export function TerminalJumpControls(props: { onSearch(): void; onPrompt(direction: -1 | 1): void; onBottom(): void }) {
@@ -27,6 +28,7 @@ const QUERY_DELAY_MS = 150;
 
 /** Search over the history of the Session on screen. Older matches are the up arrow, newer ones the down arrow. */
 export function TerminalSearchBar(props: { state: () => SearchState; onQuery(query: string): void; onStep(step: -1 | 1): void; onClose(): void }) {
+  holdsApp(() => true);
   let timer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(timer));
   const change = (value: string) => {

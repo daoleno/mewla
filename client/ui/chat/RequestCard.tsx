@@ -34,6 +34,7 @@ import { LinkedText, type TextLinks } from "./LinkedText";
 import { choiceList, ChoiceMark, ChoiceRow } from "../kit/ChoiceRow";
 import { haptic } from "../shell/haptics";
 import { density, requestCardSize, threadType } from "../kit/density";
+import { holdsText } from "../shell/held";
 
 /**
  * A thread's request cards (soft-final SPEC §1.1, §1.2, §11 Request card): the open requests of
@@ -207,6 +208,7 @@ function ChoiceBody(props: { links?: TextLinks; card: Card; choice: Conversation
   const Question = (q: { index: number }) => {
     const question = choice.questions[q.index]!;
     const answer = () => draft()[q.index]!;
+    holdsText(() => answer().other);
     return (
       <View class="gap-2">
         <If when={question.header}>{(header) => <Text class="text-caption font-semibold text-muted-foreground">{header()}</Text>}</If>
@@ -373,6 +375,7 @@ function SignInBody(props: { card: Card; connected: () => boolean; onDone: (verb
   const S = requestCardSize();
   const body = props.card.body as Extract<Card["body"], { kind: "signin" }>;
   const code = signal("");
+  holdsText(code);
   const list = choiceList();
   const sending = signal("");
   const failed = signal(false);
