@@ -1,13 +1,15 @@
 // A message being written with files (client/scripts/shots/attachments.js, with --entry): the composer with its files in
-// every state, beside the same pictures once sent, and Mewla for Mac's terminal chips. The states are pinned: nothing
+// every state, beside a sent message with pictures and files, and Mewla for Mac's terminal chips. The states are pinned: nothing
 // uploads. The pictures are drawn here and the video is a few frames of a gradient; all of it is made up.
 // Never bundled: App.tsx is the app's entry and does not import this.
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { AttachmentQueueItem } from "../../core/files/attachmentUploadQueue";
 import { installPlatform } from "../../core/platform";
+import type { MessageTimelineItem } from "../../core/timeline/types";
 import { Composer, createComposerText } from "../chat/Composer";
-import { ChatImage } from "../chat/ChatImage";
+import { TimelineRow } from "../chat/Timeline";
+import { createExpansion } from "../chat/TimelineRows";
 import { keepAppFiles } from "../more/files/appFiles";
 import type { AttachmentUploads } from "../more/files/upload";
 import { nshPlatform } from "../platform";
@@ -24,6 +26,17 @@ const file = (data: BlobPart, name: string, type: string) => keepAppFiles([new F
 const photo = (at: number) => file(PICTURES[at]!, `Photo 2026-12-24 13.32.0${at}.jpg`, "image/svg+xml");
 const pdf = () => file("%PDF-1.7", "Q4 pricing review — final draft for Nora.pdf", "application/pdf");
 const clip = () => file(Uint8Array.from(atob(CLIP), (c) => c.charCodeAt(0)), "screen.mp4", "video/mp4");
+
+/** The pictures and files as a message the person sent; a picture's name ends in its number. */
+const SENT: MessageTimelineItem = {
+  type: "message", id: "u1", role: "user", body: "The photos and the files for Nora.", pending: false,
+  attachments: [
+    { name: "p0.png", path: "/state/uploads/p0.png", mimeType: "image/png" },
+    { name: "p1.png", path: "/state/uploads/p1.png", mimeType: "image/png" },
+    { name: "Q4 pricing review — final draft for Nora.pdf", path: "/state/uploads/q4.pdf", mimeType: "application/pdf" },
+    { name: "server-errors-2026-12-24.log", path: "/state/uploads/e.log", mimeType: "text/plain" },
+  ],
+} as MessageTimelineItem;
 
 let sequence = 0;
 const chip = (asset: AttachmentQueueItem["asset"], status: AttachmentQueueItem["status"], fraction?: number, error?: string): AttachmentQueueItem => ({
@@ -56,8 +69,9 @@ mount(() => {
   const text = createComposerText(() => null);
   const mac = signal(false);
   const sent = signal(false);
+  const expansion = createExpansion();
   return (
-    <View class="flex-1 justify-end bg-background">
+    <View class="flex-1 justify-end bg-background text-foreground">
       <View class="flex-row flex-wrap gap-2 px-3 py-2">
         {Object.keys(STATES).map((state) => (
           <Button testID={`state-${state}`} onPress={() => items.set(STATES[state]!())} class="min-h-[44px] justify-center px-1"><Text class="text-caption text-faint">{state}</Text></Button>
@@ -68,12 +82,8 @@ mount(() => {
       <View class="relative flex-1">
         <If when={mac()}><MacAttachChips attach={{ uploads, problem: () => "", dismissProblem: () => {}, attach: () => {} }} /></If>
       </View>
-      <If when={sent()}><View testID="sent" class="items-end gap-1.5 px-4 pb-2">
-          <ChatImage frame="sent" src={`data:image/svg+xml;utf8,${encodeURIComponent(PICTURES[0]!)}`} />
-          <View class="flex-row gap-1.5">
-            <ChatImage frame="sent-tile" src={`data:image/svg+xml;utf8,${encodeURIComponent(PICTURES[1]!)}`} />
-            <ChatImage frame="sent-tile" src={`data:image/svg+xml;utf8,${encodeURIComponent(PICTURES[2]!)}`} />
-          </View>
+      <If when={sent()}><View testID="sent" class="px-4 pb-2">
+          <TimelineRow item={() => SENT} expansion={expansion} handlers={{ loadImage: async (path) => `data:image/svg+xml;utf8,${encodeURIComponent(PICTURES[Number(path.at(-5))]!)}` }} />
         </View></If>
       <Composer text={text} placeholder="Tell Brain" canSend={() => true} attached={() => items().some((item) => item.status === "ready")} running={() => false} stopping={() => false} canStop={() => false} onStop={() => {}}
         onSend={() => {}} attach={{ uploads, enabled: () => true, onError: () => {} }} />
