@@ -32,11 +32,12 @@ type WorkList struct {
 // WorkRow is one thing on the Work page.
 type WorkRow struct {
 	// ID is the Work the row opens. Thing is the thing it is (things.go), when
-	// it is one; Works are its open Works when it has more than one, each as a
-	// row of its own with the Section it would be in.
+	// it is one; Works are its open Works when it has more than one, and Parts
+	// each of them as a row of its own with the Section it would be in.
 	ID      string    `json:"id"`
 	Thing   string    `json:"thing,omitempty"`
-	Works   []WorkRow `json:"works,omitempty"`
+	Works   []string  `json:"works,omitempty"`
+	Parts   []WorkRow `json:"parts,omitempty"`
 	Section string    `json:"section,omitempty"`
 	Title   string    `json:"title"`
 	// State is where it stands in a few words, Line in a sentence.
@@ -378,7 +379,9 @@ func rowOf(thing Thing, members []listedWork) (sortedRow, workPlace) {
 		standing[work.ID] = work.Status
 	}
 	for _, place := range []workPlace{placeNeeds, placeFresh, placeProgress, placeStuck, placeWaiting} {
-		row.Works = append(row.Works, sorted(parts, place)...)
+		for _, part := range sorted(parts, place) {
+			row.Works, row.Parts = append(row.Works, part.ID), append(row.Parts, part)
+		}
 	}
 	row.ID, row.Thing, row.At = first.ID, thing.ID, first.at
 	row.Title = strings.TrimSpace(first.Title)

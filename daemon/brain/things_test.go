@@ -248,7 +248,7 @@ func TestGroupingLosesNoWork(t *testing.T) {
 				if len(row.Works) == 0 {
 					seen[row.ID]++
 				}
-				for _, part := range row.Works {
+				for _, part := range row.Parts {
 					seen[part.ID]++
 				}
 			}

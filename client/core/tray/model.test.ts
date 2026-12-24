@@ -165,7 +165,7 @@ describe("tray model", () => {
     const item = (work_id: string, status: string, more: Record<string, unknown> = {}) => ({ work_id, title: work_id, status, ...more });
     const out = workListOf({ current_work: [item("fix", "running"), item("check", "waiting", { shown: { merged_into: "fix" } }), item("rest", "waiting"), item("fired", "running"), item("asks", "waiting", { question: "Which one?" })] }, ["rest", "fired", "asks"]);
     expect(out.progress.map((row) => row.id)).toEqual(["fix", "fired"]);
-    expect(out.progress[0]!.works?.map((work) => work.id)).toEqual(["fix", "check"]);
+    expect(out.progress[0]!.works).toEqual(["fix", "check"]);
     expect(out.waiting).toEqual([]);
     expect(out.needs.map((row) => row.id)).toEqual(["asks"]);
   });

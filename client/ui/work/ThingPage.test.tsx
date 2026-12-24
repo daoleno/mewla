@@ -7,7 +7,7 @@ const APP = "../FakeDaemonApp.tsx";
 const list = {
   needs: [], fresh: [], stuck: [],
   progress: [
-    { id: "w-shed", thing: "t-shed", title: "The garden shed", line: "The frame stands; the roof is next.", state: "Building", works: [
+    { id: "w-shed", thing: "t-shed", title: "The garden shed", line: "The frame stands; the roof is next.", state: "Building", works: ["w-shed", "w-roof", "w-paint"], parts: [
       { id: "w-shed", title: "Raise the frame", state: "Building", line: "Two posts to go.", section: "progress" },
       { id: "w-roof", title: "Order the roof", state: "Comparing", section: "progress" },
       { id: "w-paint", title: "Paint it", line: "Waits for a dry week.", section: "waiting" },

@@ -521,7 +521,7 @@ describe("Brain's Work", () => {
     expect(offered).not.toContain("A build went red");
     expect(menu).not.toContain("Show on its own");
     // The computer sends them as one row: the Work can leave it.
-    const together = { ...list, waiting: [], progress: [{ id: "w-run", thing: "t-docs", title: "The docs", works: [{ id: "w-run", title: "ship the beta", section: "progress" }, { id: "w-docs", title: "The docs", section: "waiting" }] }] };
+    const together = { ...list, waiting: [], progress: [{ id: "w-run", thing: "t-docs", title: "The docs", works: ["w-run", "w-docs"], parts: [{ id: "w-run", title: "ship the beta", section: "progress" }, { id: "w-docs", title: "The docs", section: "waiting" }] }] };
     await app.host.send("app.daemonPush", { type: "brain_snapshot", brain: { ...brain(), work_list: together } });
     app.onDialog((dialog) => (dialog.buttons.includes("Show on its own") ? "Show on its own" : null));
     await app.press("id:work-menu");

@@ -588,6 +588,11 @@
       "id": "copy",
       "thing": "t-1",
       "works": [
+       "copy",
+       "move",
+       "check"
+      ],
+      "parts": [
        {
         "id": "copy",
         "section": "progress",

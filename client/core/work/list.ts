@@ -15,8 +15,10 @@ export type WorkListRow = {
   id: string;
   /** The thing it is: what the person would call done on its own (daemon brain/things.go). */
   thing?: string;
-  /** Its open Works when it has more than one, each a row with the section it would be in; the row opens this list. */
-  works?: (WorkListRow & { section?: WorkSection })[];
+  /** Its open Works when it has more than one, by their ids. */
+  works?: string[];
+  /** The same as rows of their own, each with the section it would be in; the row opens this list. */
+  parts?: (WorkListRow & { section?: WorkSection })[];
   title: string;
   /** Where it stands in a few words ("Drafting"), and in a sentence. */
   state?: string;
@@ -40,10 +42,6 @@ export type WorkList = Record<WorkSection, WorkListRow[]>;
 
 const SECTIONS: readonly WorkSection[] = ["needs", "fresh", "progress", "stuck", "waiting"];
 
-/** A 0.5.15 computer names a row's Works by their ids alone. */
-const rowsInside = (row: WorkListRow): WorkListRow =>
-  row.works?.some((work) => typeof work === "string") ? { ...row, works: row.works.map((work) => (typeof work === "string" ? { id: work, title: "" } : work)) } : row;
-
 /**
  * The snapshot's list. A computer before it sends each Work's own status only: that is where its row goes. There the
  * Works its Triggers fire into (`triggerWorks`) have a row only while something is done or asked about one, and a Work
@@ -52,7 +50,7 @@ const rowsInside = (row: WorkListRow): WorkListRow =>
 export function workListOf(snapshot: Record<string, unknown> | null | undefined, triggerWorks: readonly string[] = []): WorkList {
   const sent = snapshot?.work_list as Partial<Record<WorkSection, unknown>> | undefined;
   if (sent) {
-    const rows = (value: unknown) => (Array.isArray(value) ? (value as WorkListRow[]).filter((row) => row && typeof row.id === "string").map(rowsInside) : []);
+    const rows = (value: unknown) => (Array.isArray(value) ? (value as WorkListRow[]).filter((row) => row && typeof row.id === "string") : []);
     return Object.fromEntries(SECTIONS.map((section) => [section, rows(sent[section])])) as WorkList;
   }
   const list: WorkList = { needs: [], fresh: [], progress: [], stuck: [], waiting: [] };
@@ -70,7 +68,7 @@ export function workListOf(snapshot: Record<string, unknown> | null | undefined,
     const sessions = item.worker_sessions?.filter((worker) => worker.live).map((worker) => worker.session_id) ?? [];
     const own = item.attempt_session_id;
     const row: WorkListRow = {
-      id: item.work_id, ...(parts.length ? { works: [item, ...parts].map((part) => ({ id: part.work_id, title: workName(part) })) } : {}), title: workName(item), state: item.shown?.state, line: item.shown?.line, project: item.shown?.project,
+      id: item.work_id, ...(parts.length ? { works: [item, ...parts].map((part) => part.work_id) } : {}), title: workName(item), state: item.shown?.state, line: item.shown?.line, project: item.shown?.project,
       provider: item.worker_sessions?.length === 1 ? item.worker_sessions[0]!.provider : undefined,
       sessions: own && !sessions.includes(own) ? [...sessions, own] : sessions, ring: item.progress, at: item.updated_at,
     };
@@ -85,9 +83,9 @@ export function workListOf(snapshot: Record<string, unknown> | null | undefined,
 export function sectionOf(list: WorkList, workId: string): WorkSection | undefined {
   for (const section of SECTIONS) {
     for (const row of list[section]) {
-      const part = row.works?.find((work) => work.id === workId);
+      const part = row.parts?.find((work) => work.id === workId);
       if (part) return part.section ?? section;
-      if (row.id === workId) return section;
+      if (row.id === workId || row.works?.includes(workId)) return section;
     }
   }
   return undefined;
@@ -100,7 +98,7 @@ export function thingRow(list: WorkList, thing: string): WorkListRow | undefined
 
 /** The row a Work is in, with its section. */
 export function rowOfWork(list: WorkList, workId: string): WorkListRow | undefined {
-  return SECTIONS.flatMap((section) => list[section]).find((row) => row.id === workId || row.works?.some((work) => work.id === workId));
+  return SECTIONS.flatMap((section) => list[section]).find((row) => row.id === workId || row.works?.includes(workId));
 }
 
 /** The rows a Work can move into: every other one but those Mewla made itself (a Trigger's event, a Calendar run). */
@@ -113,7 +111,7 @@ export function moveTargets(list: WorkList, workId: string): WorkListRow[] {
 /** A row's Works by the section each is in, in the page's order: a thing of one Work is that Work. */
 export function rowSections(list: WorkList, row: WorkListRow): { section: WorkSection; rows: WorkListRow[] }[] {
   const at = SECTIONS.find((section) => list[section].some((other) => other.id === row.id)) ?? "waiting";
-  const parts = row.works ?? [row];
+  const parts = row.parts ?? [row];
   return SECTIONS.map((section) => ({ section, rows: parts.filter((part) => ("section" in part ? part.section : at) === section) })).filter((part) => part.rows.length);
 }
 

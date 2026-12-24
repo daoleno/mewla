@@ -383,7 +383,7 @@ function workRow(row: WorkListRow, sessions: ReadonlyMap<string, Worker>, part: 
     key: row.thing ? `thing:${row.thing}` : `work:${row.id}`,
     title: row.title,
     tile: row.trigger ? { kind: "trigger" } : row.provider ? { kind: "agent", agent: agentKindFromProvider(row.provider), flavor: "shell" } : { kind: "brain" },
-    target: row.works && row.thing ? { open: "thing", thing: row.thing } : { open: "work", workId: row.id },
+    target: row.parts && row.thing ? { open: "thing", thing: row.thing } : { open: "work", workId: row.id },
     // The one Worker on it opens its Session from the mark.
     tileTarget: !row.works && row.sessions?.length === 1 && sessions.has(row.sessions[0]!) ? { open: "session", workerId: row.sessions[0]! } : undefined,
     count: row.works?.length,
