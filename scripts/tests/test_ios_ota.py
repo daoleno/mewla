@@ -181,16 +181,16 @@ class RunTests(unittest.TestCase):
         self.assertEqual(self.output(waiting, "gate", "--tag", "v0.5.9"), "publish=false")
         # The fix on top of the waiting release waits with it.
         self.assertEqual(self.output(waiting, "gate", "--tag", "v0.5.10"), "publish=false")
-        self.assertEqual(self.output(waiting, "pending"), "tags=")
+        self.assertEqual(self.output(waiting, "pending"), "tags=none")
         rejected = Store(("READY_FOR_DISTRIBUTION", "0.5.8"), ("REJECTED", "0.5.9"))
         self.assertEqual(self.output(rejected, "gate", "--tag", "v0.5.9"), "publish=false")
-        self.assertEqual(self.output(rejected, "pending"), "tags=")
+        self.assertEqual(self.output(rejected, "pending"), "tags=none")
         approved = Store(("REPLACED_WITH_NEW_VERSION", "0.5.8"), ("READY_FOR_DISTRIBUTION", "0.5.9"))
         self.assertEqual(self.output(approved, "gate", "--tag", "v0.5.9"), "publish=true")
         # The approval releases the fix too: it is the newest, so it is what gets sent.
         self.assertEqual(self.output(approved, "pending"), "tags=v0.5.10")
         self.feeds["ota-ios-a"] = [f"com.daoleno.mewla-{build('0.5.10')}.nshpkg", "latest.json", "latest.json.sig"]
-        self.assertEqual(self.output(approved, "pending"), "tags=")
+        self.assertEqual(self.output(approved, "pending"), "tags=none")
 
     def test_only_an_annotated_tag_declares_fix_only(self):
         self.assertTrue(ota.declared_fix_only("v0.5.10", self.root))
@@ -273,25 +273,31 @@ class FeedDryRun(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def publish(self, release: str, platform: str = "ios") -> str:
+    def publish(self, release: str, platform: str = "ios", dry_run: bool = False) -> str:
         work = Path(tempfile.mkdtemp(dir=self.root))
         out = work / "ota" / platform
         out.mkdir(parents=True)
         package = f"com.daoleno.mewla-{build(release)}.nshpkg"
         (out / package).write_text(release)
-        (out / "latest.json").write_text(json.dumps({"version": release}))
+        url = f"https://github.com/o/r/releases/download/ota-{platform}-0123456789ab/{package}"
+        (out / "latest.json").write_text(json.dumps({"version": release, "package": {"url": url}}))
         (out / "latest.json.sig").write_text(f"signature of {release}")
         done = subprocess.run(
             ["bash", "-c", step_script(OTA, "Upload to the feed and check it is live")], cwd=work, check=True,
             capture_output=True, text=True,
             env={**os.environ, "PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
                  "STAND_IN": str(self.root / "feeds"), "GH_REPO": "o/r", "PLATFORM": platform,
-                 "NAME": platform, "FEED": f"ota-{platform}-0123456789ab", "PACKAGE": package, "SHA": "s",
-                 "TAG": f"v{release}", "GITHUB_STEP_SUMMARY": str(work / "summary")})
+                 "SHA": "0" * 40, "TAG": f"v{release}", "DRY_RUN": "true" if dry_run else "false",
+                 "GITHUB_STEP_SUMMARY": str(work / "summary")})
         return done.stdout
 
     def live(self, platform: str = "ios") -> str:
         return json.loads((self.root / "feeds" / f"ota-{platform}-0123456789ab" / "latest.json").read_text())["version"]
+
+    def test_a_dry_run_names_the_feed_and_writes_nothing(self):
+        for platform in ("android", "ios"):
+            self.assertIn(f"would go to ota-{platform}-0123456789ab", self.publish("0.5.9", platform, dry_run=True))
+        self.assertEqual(list((self.root / "feeds").iterdir()), [])
 
     def test_the_iphone_feed_only_moves_forward(self):
         self.publish("0.5.9")
@@ -318,6 +324,43 @@ class FeedDryRun(unittest.TestCase):
         self.assertEqual(self.live("android"), "0.5.10")
 
 
+def run_step(workflow: str, name: str, **env: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["bash", "-c", step_script(workflow, name)], capture_output=True, text=True,
+                          env={**os.environ, **env})
+
+
+class OutputTests(unittest.TestCase):
+    """GitHub drops a job output that holds part of a secret; the release certificate is JSON."""
+
+    def test_the_package_job_hands_on_feed_names_only(self):
+        package = job(OTA, "ota-package")
+        outputs = package[package.index("    outputs:\n"):package.index("    steps:\n")]
+        self.assertEqual(outputs.split(), ["outputs:", "platforms:", "${{", "steps.build.outputs.platforms", "}}"])
+        self.assertEqual([line.strip() for line in package.splitlines() if "GITHUB_OUTPUT" in line],
+                         ['echo "platforms=${PLATFORMS[*]}" >> "$GITHUB_OUTPUT"'])
+
+    def test_the_workflow_writes_each_matrix_itself(self):
+        publish = job(OTA, "ota-publish")
+        for names, matrix in (("android ios", '["android","ios"]'), ("android", '["android"]'), ("ios", '["ios"]')):
+            self.assertIn(f"needs.ota-package.outputs.platforms == '{names}' && '{matrix}'", publish)
+        self.assertIn("|| '[\"none\"]') }}", publish)
+
+    def test_an_output_that_did_not_arrive_fails_with_a_sentence(self):
+        for workflow, step, env in (
+            (OTA, "The package job named its feeds", {"PLATFORM": "none"}),
+            (OTA, "The gate's answer arrived", {"PUBLISH": ""}),
+            (OTA, "The release was named", {"TAG": "", "VERSION": ""}),
+            (REVIEW, "Dispatch the OTA workflow for the iPhone feed", {"TAGS": ""}),
+        ):
+            done = run_step(workflow, step, **env)
+            self.assertEqual(done.returncode, 1, step)
+            self.assertRegex(done.stdout, r"^::error::.+ did not arrive .+\.\n$", step)
+        for step, env in (("The package job named its feeds", {"PLATFORM": "android"}),
+                          ("The gate's answer arrived", {"PUBLISH": "false"}),
+                          ("The release was named", {"TAG": "v0.5.9", "VERSION": "0.5.9"})):
+            self.assertEqual(run_step(OTA, step, **env).returncode, 0, step)
+
+
 class WorkflowTests(unittest.TestCase):
     def test_the_gate_holds_the_store_key_and_nothing_else(self):
         gate = job(OTA, "ios-gate")
@@ -331,9 +374,9 @@ class WorkflowTests(unittest.TestCase):
         package = job(OTA, "ota-package")
         self.assertIn("needs: [validate, ios-gate]", package)
         self.assertIn("!cancelled() && needs.validate.result == 'success' && "
-                      "(inputs.platforms != 'ios' || needs.ios-gate.outputs.publish == 'true')", package)
+                      "(inputs.platforms != 'ios' || needs.ios-gate.outputs.publish == 'true' || inputs.dry_run)", package)
         self.assertIn('if [[ "$IOS" == true ]]; then PLATFORMS+=(ios); fi', package)
-        self.assertIn("IOS: ${{ needs.ios-gate.outputs.publish }}", package)
+        self.assertIn("IOS: ${{ needs.ios-gate.outputs.publish == 'true' || inputs.dry_run }}", package)
         self.assertIn("!cancelled() && needs.ota-package.result == 'success'", job(OTA, "ota-publish"))
         self.assertIn("queue: max", OTA)
 
