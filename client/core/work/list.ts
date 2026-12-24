@@ -40,7 +40,8 @@ export type WorkListRow = {
 export type WorkSection = "needs" | "fresh" | "progress" | "stuck" | "waiting";
 export type WorkList = Record<WorkSection, WorkListRow[]>;
 
-const SECTIONS: readonly WorkSection[] = ["needs", "fresh", "progress", "stuck", "waiting"];
+/** The sections a Work can be in, in the page's order. */
+export const SECTIONS: readonly WorkSection[] = ["needs", "fresh", "progress", "stuck", "waiting"];
 
 /**
  * The snapshot's list. A computer before it sends each Work's own status only: that is where its row goes. There the
