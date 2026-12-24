@@ -38,7 +38,8 @@ import { readingPlace, readingPlaceIndex, readingPlaceOf, rememberReadingPlace }
 import { rowSteps } from "../../core/timeline/rowFeed";
 import { keyedSplice, scrollTraceOn, traceScroll } from "../../core/timeline/scrollTrace";
 import { Icon } from "../icons/Icon";
-import { ICON_ASSETS } from "../icons/assets";
+import comicIcon from "../icons/menu/comic.png";
+import copyIcon from "../icons/menu/copy.png";
 import { fileGlyph } from "../kit/fileGlyph";
 import { ChatImage } from "./ChatImage";
 import { PictureViewer } from "./PictureViewer";
@@ -199,15 +200,18 @@ function BubbleFade() {
 }
 
 /** Apple's drawing of each icon a selection menu's item carries: beside the system's own in an iPhone's menu. */
-const MENU_SYMBOLS = { copy: "doc.on.doc", paw: "pawprint" } as const;
+const MENU_SYMBOLS = { comic: "pawprint", copy: "doc.on.doc" } as const;
+
+/** Mewla's own drawings for Android's menu (icons/menu, the cat of the app's icon): they stand among other apps' full-colour icons. */
+const MENU_ICONS = { comic: comicIcon, copy: copyIcon } as const;
 
 /**
- * An item's icon in a phone's selection menu, the app's own for that action (`paw` is Comics' in Labs). OPPO, Xiaomi and
- * Samsung draw one on every line behind the arrow, ours too since NSH 0.11 (longbridge/nsh#7428); stock Android draws
- * none for an app's items. An iPhone takes `symbol`. The desktops' menus stay words alone.
+ * An item's icon in a phone's selection menu. OPPO and OnePlus draw one on every line behind the arrow, an app's own only
+ * when its item is in the system's group for them, which the host sees to (MenuIcons.kt, longbridge/nsh#7865). A picture, not an SVG: NSH draws
+ * an SVG in the one colour of the menu's words. An iPhone takes `symbol`. The desktops' menus stay words alone.
  */
 export function menuIcon(name: keyof typeof MENU_SYMBOLS, os: string = platform.os): Pick<Extract<MenuItem, { label?: string }>, "icon" | "symbol"> {
-  return os === "ios" ? { symbol: MENU_SYMBOLS[name] } : os === "android" ? { icon: ICON_ASSETS[name] } : {};
+  return os === "ios" ? { symbol: MENU_SYMBOLS[name] } : os === "android" ? { icon: MENU_ICONS[name] } : {};
 }
 
 /**
@@ -232,7 +236,7 @@ export const comicLabel = (os: string = platform.os) => (os === "ios" ? "Comic" 
 export function messageMenu(body: () => string, handlers: MessageHandlers, picture?: () => string | undefined): MenuItem[] {
   const make = handlers.onComic;
   return [
-    ...(make ? [{ label: comicLabel(), ...menuIcon("paw"), onSelect: () => make({ text: untracked(body), picture: comicPicture(untracked(() => picture?.())) }) }] : []),
+    ...(make ? [{ label: comicLabel(), ...menuIcon("comic"), onSelect: () => make({ text: untracked(body), picture: comicPicture(untracked(() => picture?.())) }) }] : []),
     ...copyMessage(body),
   ];
 }
