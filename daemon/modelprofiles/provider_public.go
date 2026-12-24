@@ -94,7 +94,8 @@ type ProviderModelEntry struct {
 	ReasoningEffortDefault string   `json:"reasoning_effort_default,omitempty"`
 	ReasoningEfforts       []string `json:"reasoning_efforts,omitempty"`
 	ContextWindowTokens    int64    `json:"context_window_tokens,omitempty"`
-	// codexContext is the context window, with its limits, of the installed
+	// codexContext is the context window, with its limits, and the levels in
+	// Codex's words, of the installed
 	// Codex's own catalog for this model, set only when that catalog listed
 	// it. It is never serialized; the Codex model file written for a route
 	// prefers it.

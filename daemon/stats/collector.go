@@ -201,8 +201,8 @@ type modelPricing struct {
 // for retiredPricing.
 var staticPricing = map[string]modelPricing{
 	// DeepSeek, off-peak (deepSeekPricing)
-	"deepseek-v4-flash":            {displayName: "DeepSeek V4 Flash", input: 0.22, output: 0.66, cacheRead: 0.007, cacheCreate: 0.22},
-	"deepseek-v4-flash-vision-exp": {displayName: "DeepSeek V4 Flash", input: 0.22, output: 0.66, cacheRead: 0.007, cacheCreate: 0.22},
+	"deepseek-v4-flash":            {displayName: "DeepSeek V4 Flash", input: 0.15, output: 0.60, cacheRead: 0.003, cacheCreate: 0.15},
+	"deepseek-v4-flash-vision-exp": {displayName: "DeepSeek V4 Flash", input: 0.15, output: 0.60, cacheRead: 0.003, cacheCreate: 0.15},
 	"deepseek-v4-pro":              {displayName: "DeepSeek V4 Pro", input: 0.66, output: 1.98, cacheRead: 0.022, cacheCreate: 0.66},
 	// Anthropic current models (2026)
 	"claude-fable-5":            {displayName: "Claude Fable 5", input: 10, output: 50, cacheRead: 1, cacheCreate: 12.5},

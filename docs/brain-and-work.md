@@ -239,8 +239,9 @@ executor cannot take fails the launch rather than being dropped.
 
 Models and levels are the installed agent's own: `mewla brain executors` lists
 them as that version has them. A level the agent does not list is refused with
-the ones it has; when an agent does not say (Grok), your word is passed on and
-the agent answers for itself.
+the ones it has; when an agent does not say (Grok) or cannot be asked, its row
+gives the reason in `offers_error`, your word is passed on and the agent answers
+for itself.
 
 ## Watch and steer Workers
 

@@ -286,7 +286,7 @@ func applyOfficialCodex(entries []ProviderModelEntry, official map[string]modelP
 			}
 			entries[i].Known, entries[i].codexLevels = true, true
 		}
-		context := modelPresentationMetadata{persistent: meta.persistent}
+		context := modelPresentationMetadata{persistent: meta.persistent, SupportedReasoningLevels: meta.SupportedReasoningLevels}
 		if meta.ContextWindow > 0 {
 			entries[i].ContextWindowTokens = meta.ContextWindow
 			context.ContextWindow, context.MaxContextWindow = meta.ContextWindow, meta.MaxContextWindow

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
 )
 
 // Help texts as the agents printed them on 2026-12-24.
@@ -120,8 +122,8 @@ func TestAnAnswerIsKeptPerVersionAndNotForever(t *testing.T) {
 	t.Cleanup(func() { now = time.Now })
 	path, runs := program(t, "claude", "echo '  --effort <level>  (low, high)'")
 	for range 3 {
-		if levels, known := Levels("claude", path, ""); !known || len(levels) != 2 {
-			t.Fatalf("levels = %v %v", levels, known)
+		if levels, err := Levels("claude", path, ""); err != nil || len(levels) != 2 {
+			t.Fatalf("levels = %v %v", levels, err)
 		}
 	}
 	if n := ran(t, runs); n != 1 {
@@ -144,13 +146,33 @@ func TestAnAnswerIsKeptPerVersionAndNotForever(t *testing.T) {
 }
 
 func TestAProgramThatDoesNotAnswerIsLeftAlone(t *testing.T) {
-	path, runs := program(t, "claude", "exit 3")
+	log := applogtest.Capture(t)
+	path, runs := program(t, "claude", "echo no such option >&2; exit 3")
 	for range 3 {
-		if _, known := Levels("claude", path, ""); known {
-			t.Fatal("known")
+		if _, err := Levels("claude", path, ""); err == nil || !strings.Contains(err.Error(), "exit status 3: no such option") {
+			t.Fatalf("err = %v", err)
 		}
 	}
 	if n := ran(t, runs); n != 1 {
 		t.Fatalf("asked %d times", n)
+	}
+	if got := log.String(); strings.Count(got, "WARN") != 1 || !strings.Contains(got, "no such option") {
+		t.Fatalf("log = %s", got)
+	}
+}
+
+// Every way of not knowing says why, for `mewla brain executors`.
+func TestLevelsSayWhyTheyAreNotKnown(t *testing.T) {
+	for _, tc := range []struct{ provider, script, model, want string }{
+		{"codex", "exit 0", "", "printed nothing"},
+		{"codex", "echo not json", "", "no catalog Mewla can read"},
+		{"codex", `echo '{"models":[]}'`, "gpt-a", "lists no levels for gpt-a"},
+		{"grok", "echo '  --reasoning-effort <EFFORT>'", "", "lists no levels for --reasoning-effort"},
+		{"opencode", "exit 0", "", "does not know how to ask"},
+	} {
+		path, _ := program(t, tc.provider, tc.script)
+		if levels, err := Levels(tc.provider, path, tc.model); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s %q: levels = %v err = %v, want %q", tc.provider, tc.script, levels, err, tc.want)
+		}
 	}
 }

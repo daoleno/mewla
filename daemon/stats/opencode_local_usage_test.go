@@ -179,7 +179,7 @@ func TestCollectOpenCodeStatsKeepsProviderIdentityForSameModel(t *testing.T) {
 	}
 	direct := piModelByProvider(t, models, "deepseek", "DeepSeek V4 Flash")
 	thirdParty := piModelByProvider(t, models, "opencode-go", "DeepSeek V4 Flash")
-	if direct.CostProvenance != "estimated" || !piClose(direct.Cost, 3.094) {
+	if direct.CostProvenance != "estimated" || !piClose(direct.Cost, 2.706) {
 		t.Fatalf("direct estimate = %+v", direct)
 	}
 	if thirdParty.CostProvenance != "reported" || thirdParty.Cost != 0.25 {

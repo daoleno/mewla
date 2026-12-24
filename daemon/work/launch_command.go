@@ -126,7 +126,7 @@ func withLaunchModel(provider, command, model, reasoning string) (string, error)
 	// The levels are asked only where the model's own name may carry one.
 	levels := []string{reasoning}
 	if named := provider == WorkerProviderPi && strings.Contains(model, ":") || provider == WorkerProviderAntigravity && strings.Contains(model, "-"); named && reasoning != "" {
-		if known, ok := agentmodels.Levels(provider, LaunchProgram(command), ""); ok {
+		if known, err := agentmodels.Levels(provider, LaunchProgram(command), ""); err == nil {
 			levels = known
 		}
 	}
