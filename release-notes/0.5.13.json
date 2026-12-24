@@ -1,0 +1,8 @@
+{
+  "version": "0.5.13",
+  "date": "2026-12-24",
+  "highlights": [],
+  "fixes": [
+    "A phone update runs when you come back to Mewla; Settings shows one that waits, with Restart."
+  ]
+}
