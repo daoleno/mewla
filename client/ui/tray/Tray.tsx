@@ -169,14 +169,16 @@ export function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (t
 /** A section folded into one row that opens in place: its mark, its name, how many, a chevron. */
 function Fold(props: { name: string; label: string; icon: IconName; warn?: boolean; count: () => number; open: Signal<boolean>; children: JSX.Element }) {
   const mac = MacPane();
+  // The computer lists a hundred ended things at most: past 99 the number would only be the limit.
+  const count = () => (props.count() > 99 ? "99+" : String(props.count()));
   return (
     <View testID={`tray-${props.name}`}>
-      <Button style={PRESS} activeStyle={PRESSED} testID={`tray-${props.name}-toggle`} accessibilityLabel={`${props.label}, ${props.count()}`} accessibilityState={{ expanded: props.open() }}
+      <Button style={PRESS} activeStyle={PRESSED} testID={`tray-${props.name}-toggle`} accessibilityLabel={`${props.label}, ${count()}`} accessibilityState={{ expanded: props.open() }}
         onPress={() => { animateLayout(); props.open.set(!props.open()); }}
         class={`group ${mac ? `${MAC_ROW} min-h-[32px]` : "min-h-[52px] gap-3.5 px-4"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
         <View class={`${mac ? "size-4" : "size-7"} items-center justify-center`}><Icon name={props.icon} size={mac ? 16 : 22} tone={props.warn ? "warning" : "soft"} /></View>
         <Text class={`flex-1 ${mac ? "text-mac-row text-muted-foreground" : "text-body"}`}>{props.label}</Text>
-        <Text class={`${mac ? "text-mac-small font-semibold" : "text-sub"} text-muted-foreground`} style={{ fontVariant: ["tabular-nums"] }}>{String(props.count())}</Text>
+        <Text class={`${mac ? "text-mac-small font-semibold" : "text-sub"} text-muted-foreground`} style={{ fontVariant: ["tabular-nums"] }}>{count()}</Text>
         <Icon name={props.open() ? "chevron-up" : "chevron-down"} size={mac ? 14 : 18} tone="faint" />
         <If when={!mac}><RowHair /></If>
       </Button>
@@ -222,7 +224,7 @@ export type TrayBodyProps = TrayProps & {
 /**
  * The tray itself (SPEC §1.2, §3.2): its title ("Work"), the options glyph and +, the notice, Needs you, New, In
  * progress, Today, then one group of folded rows: Stuck, Waiting, Done and All Sessions. The phone's overlay and the
- * wide layout's left pane both show it; Mewla for Mac's has Done and All Sessions on its dock instead.
+ * wide layout's left pane both show it; Mewla for Mac's has All Sessions on its dock instead.
  */
 export function TrayBody(props: TrayBodyProps) {
   // The left pane on Mewla for Mac and on a desktop browser draws at the Mac's sizes (owner 12-17: one left pane); the phone's

@@ -161,7 +161,11 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   line, its end where it stands in a word or two ("Drafting", "等审核"), which
   the progress judge writes (`WorkShown.State`); no clock and no live dot, as
   its section says it runs. Several Works in one are a row with how many after
-  the name. Session rows elsewhere say what the Session does: never the
+  the name. New is what Brain told the person in Chat and they have not seen
+  (`daemon/brain/told.go`): five rows, then "N more"; a row holds its place
+  while the list is in front and leaves New when the person leaves it
+  (`core/tray/news.ts`, `ui/tray/news.ts`), and a reply on screen in Chat is
+  seen too (`ui/chat/toldSeen.ts`). Session rows elsewhere say what the Session does: never the
   terminal's footer (`isTerminalFooter`), never its "(mh-…)" id; with nothing
   reported, the agent and project ("Claude Code · mewla"), and end in "● 12m"
   while live. Work detail's Workers are the same rows (`workerRow`).
@@ -682,9 +686,8 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
       the toggle at its end) has the cat and the state line, Search or run, then the
       tray at the Mac's rules: no Brain row (Brain is the dock's), Needs you and
       New as on the phone, In progress with every row (never "N more"), Today,
-      then Stuck and Waiting folded as on the phone (what opens is not kept
-      open). Done and All Sessions leave the pane: All Sessions is the dock's
-      and lists them. A row
+      then Stuck, Waiting and Done folded as on the phone (what opens is not
+      kept open). All Sessions leaves the pane: it is the dock's. A row
       has one target: it opens its Work or Session in the inspector; a Work's
       Sessions are its Workers there. The dock (44 tall) is at its foot.
     - **The rail** (`MacRail`, 52 wide, the sidebar material) stands where the

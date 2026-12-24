@@ -62,12 +62,16 @@ tab, closes it; project tabs themselves swipe left and right.
 | Section | Holds |
 | --- | --- |
 | **Needs you** | Requests only you can answer ([below](#requests)) |
-| **New** | A result is back and you have not opened it |
+| **New** | What Brain told you in its chat and you have not seen yet, the newest first |
 | **In progress** | A Worker is on it, or Brain is about to read what came back. What you spoke of last is on top |
 | **Waiting** | It waits for someone, a date, or to be started; the earliest date first |
 | **Today** | Today's [Calendar](calendar.md) items |
 | **Stuck** | Nobody has taken it up for a day; the longest first |
-| **Done** | Ended Sessions |
+| **Done** | What ended in the last seven days, and ended Sessions |
+
+A reply is seen once it was on screen in Brain's chat, or its row under New was,
+on any of your devices. The row then goes to where the Work stands. While you
+look at the list nothing leaves New; it goes when you leave the list.
 
 A row In progress is one line: its name, and where it stands in a word or two,
 in your language. More than three things waiting fold into one row, as Stuck
