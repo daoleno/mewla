@@ -34,6 +34,8 @@ type Mapper struct {
 	// finished is the turn that ended last: a notification of it that comes
 	// after its end (or again, on an attach) never starts it anew.
 	finished string
+	// effort is the reasoning level the thread is set to, as far as told.
+	effort string
 	// decisions remembers, per pending approval, the exact value each offered
 	// option stands for.
 	decisions map[string]map[string]any
@@ -43,6 +45,14 @@ type Mapper struct {
 func NewMapper(workerID string) *Mapper {
 	return &Mapper{workerID: workerID, decisions: map[string]map[string]any{}}
 }
+
+// PersistentEffort is Codex's reasoning level in which a turn goes on by
+// itself for up to a day and sleeps between looks.
+const PersistentEffort = "persistent"
+
+// SetEffort says which reasoning level the thread is set to, as an attach
+// returns it; a later change arrives as a notification.
+func (m *Mapper) SetEffort(effort string) { m.effort = strings.TrimSpace(effort) }
 
 // Thread is the Worker's thread id, empty until the server announced it.
 func (m *Mapper) Thread() string { return m.thread }
@@ -82,7 +92,7 @@ func (m *Mapper) Notification(method string, params json.RawMessage, at time.Tim
 		if p.Thread.ID == m.thread {
 			return nil
 		}
-		m.thread, m.turn, m.activeSince = p.Thread.ID, "", time.Time{}
+		m.thread, m.turn, m.activeSince, m.effort = p.Thread.ID, "", time.Time{}, ""
 		bound := ev(agentevents.KindBound)
 		bound.Binding = &agentevents.Binding{ConversationID: p.Thread.ID, Ref: p.Thread.Path, By: "agent"}
 		return []agentevents.Event{bound}
@@ -103,6 +113,17 @@ func (m *Mapper) Notification(method string, params json.RawMessage, at time.Tim
 			// A turn that ended before the observer attached left no id to
 			// name it by; the fallback reads it from the transcript.
 			m.activeSince = time.Time{}
+		}
+		return nil
+	case "thread/settings/updated":
+		var p struct {
+			ThreadID string `json:"threadId"`
+			Settings struct {
+				Effort *string `json:"effort"`
+			} `json:"threadSettings"`
+		}
+		if json.Unmarshal(params, &p) == nil && p.ThreadID == m.thread && p.Settings.Effort != nil {
+			m.SetEffort(*p.Settings.Effort)
 		}
 		return nil
 	case "turn/started":
@@ -220,7 +241,7 @@ func (m *Mapper) Notification(method string, params json.RawMessage, at time.Tim
 			sleep := ev(agentevents.KindSleep)
 			sleep.TurnID = p.TurnID
 			if method == "item/started" {
-				sleep.Sleep = p.Item.sleep(at)
+				sleep.Sleep = m.sleep(p.Item.sleepItem, at)
 			}
 			events = append(events, sleep)
 		}
@@ -238,12 +259,12 @@ type sleepItem struct {
 	CompletedAtMs *int64 `json:"completedAtMs"`
 }
 
-func (i sleepItem) sleep(at time.Time) *agentevents.Sleep {
+func (m *Mapper) sleep(i sleepItem, at time.Time) *agentevents.Sleep {
 	since := at
 	if i.StartedAtMs > 0 {
 		since = time.UnixMilli(i.StartedAtMs).UTC()
 	}
-	return &agentevents.Sleep{Since: since, Until: since.Add(time.Duration(i.DurationMs) * time.Millisecond)}
+	return &agentevents.Sleep{Since: since, Until: since.Add(time.Duration(i.DurationMs) * time.Millisecond), Persistent: m.effort == PersistentEffort}
 }
 
 // Resumed reads the thread an attach returned: the turn it is running, which
@@ -285,7 +306,7 @@ func (m *Mapper) Resumed(threadJSON json.RawMessage, at time.Time) []agentevents
 	for i := len(turn.Items) - 1; i >= 0; i-- {
 		if item := turn.Items[i]; item.Type == "sleep" {
 			if item.CompletedAtMs == nil {
-				events = append(events, agentevents.Event{WorkerID: m.workerID, Kind: agentevents.KindSleep, At: at, TurnID: turn.ID, Sleep: item.sleep(at)})
+				events = append(events, agentevents.Event{WorkerID: m.workerID, Kind: agentevents.KindSleep, At: at, TurnID: turn.ID, Sleep: m.sleep(item.sleepItem, at)})
 			}
 			break
 		}

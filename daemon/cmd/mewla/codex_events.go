@@ -364,6 +364,7 @@ func (s *codexSession) run(ctx context.Context) {
 			}
 			attached[outcome.thread] = true
 			s.publish(s.mapper.Notification("thread/started", outcome.threadJSON, s.owner.now().UTC())...)
+			s.mapper.SetEffort(outcome.effort)
 			s.publish(s.mapper.Resumed(outcome.threadJSON, s.owner.now().UTC())...)
 			s.noteResumedCommands(outcome.threadJSON, s.mapper.Turn())
 			replies.Resumed(outcome.threadJSON, s.mapper.Thread())
@@ -518,6 +519,7 @@ func (s *codexSession) dial(ctx context.Context) *codexctl.Client {
 type attachOutcome struct {
 	thread     string
 	tries      int
+	effort     string
 	threadJSON json.RawMessage
 	statusJSON json.RawMessage
 	active     bool
@@ -538,7 +540,7 @@ func (s *codexSession) attach(ctx context.Context, client *codexctl.Client, thre
 			return attachOutcome{thread: thread, tries: tries, err: errAttachThreadLeft}
 		}
 		callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		raw, err := client.Attach(callCtx, thread)
+		raw, effort, err := client.Attach(callCtx, thread)
 		cancel()
 		if err == nil {
 			var described struct {
@@ -550,7 +552,7 @@ func (s *codexSession) attach(ctx context.Context, client *codexctl.Client, thre
 			_ = json.Unmarshal(raw, &described)
 			statusJSON, _ := json.Marshal(map[string]any{"threadId": thread, "status": map[string]any{"type": described.Status.Type}})
 			threadJSON, _ := json.Marshal(map[string]any{"thread": json.RawMessage(raw)})
-			return attachOutcome{thread: thread, tries: tries, threadJSON: threadJSON, statusJSON: statusJSON, active: described.Status.Type == "active"}
+			return attachOutcome{thread: thread, tries: tries, effort: effort, threadJSON: threadJSON, statusJSON: statusJSON, active: described.Status.Type == "active"}
 		}
 		lastErr = err
 		select {

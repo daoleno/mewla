@@ -166,8 +166,9 @@ func bareProcessCommand(command string) string {
 }
 
 // ProviderSleepProbe also says, from what the agent pushed and without reading
-// anything, until when a Session's running turn sleeps: every Session's list
-// row shows it, not only a delegated Worker's.
+// anything, until when a Session's running turn sleeps in a mode made for it
+// (Codex's Persistent): every Session's list row shows it, not only a
+// delegated Worker's.
 type ProviderSleepProbe interface {
 	AsleepUntil(sessionID string) time.Time
 }

@@ -78,10 +78,11 @@ func (p *eventActivityProbe) ForgetProviderActivity(workerID string) {
 	p.fallback.ForgetProviderActivity(workerID)
 }
 
-// AsleepUntil answers from the Hub alone (watcher.ProviderSleepProbe).
+// AsleepUntil answers from the Hub alone, for a mode that sleeps for hours
+// (watcher.ProviderSleepProbe): a short wait in ordinary work stays that.
 func (p *eventActivityProbe) AsleepUntil(workerID string) time.Time {
 	state, ok := p.hub.State(workerID)
-	if !ok || state.Exited || state.Current == nil || state.Current.Status.Terminal() || state.Current.Sleep == nil {
+	if !ok || state.Exited || state.Current == nil || state.Current.Status.Terminal() || state.Current.Sleep == nil || !state.Current.Sleep.Persistent {
 		return time.Time{}
 	}
 	return state.Current.Sleep.Until.UTC()

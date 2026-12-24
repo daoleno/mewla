@@ -164,6 +164,9 @@ type TurnError struct {
 type Sleep struct {
 	Since time.Time
 	Until time.Time
+	// Persistent: the agent sleeps as part of a mode that goes on by itself
+	// for hours (Codex's Persistent), not as a short wait in ordinary work.
+	Persistent bool
 }
 
 // Binding is the Worker's conversation identity.

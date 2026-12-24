@@ -92,9 +92,9 @@ type Worker struct {
 	// (not a delegated Worker's ledger turn) began this run, as the daemon
 	// first saw it; absent otherwise.
 	RunningSince *time.Time `json:"running_since,omitempty"`
-	// AsleepUntil is set while a working Session's agent sleeps within its
-	// turn, by its own choice and until a time it named (Codex's Persistent
-	// mode): at work, only quiet.
+	// AsleepUntil is set while a working Session's agent, in a mode that goes
+	// on by itself for hours (Codex's Persistent), sleeps within its turn
+	// until a time it named: at work, only quiet.
 	AsleepUntil *time.Time `json:"asleep_until,omitempty"`
 	// AwakeSince is when it last woke from such a sleep: a sign of life of a
 	// Worker that has had nothing to report.

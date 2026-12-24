@@ -29,6 +29,8 @@ type fakeCodexThread struct {
 	model   string
 	effort  string
 	updates []string
+	// config is the level Codex's own configuration names.
+	config string
 }
 
 func startFakeCodexThread(t *testing.T) *fakeCodexThread {
@@ -92,6 +94,8 @@ func (f *fakeCodexThread) serve(ws *websocket.Conn) {
 			f.mu.Lock()
 			result = map[string]any{"thread": map[string]any{"id": "t-1", "cwd": "/work", "model": f.model, "reasoningEffort": f.effort, "status": map[string]any{"type": "idle"}}}
 			f.mu.Unlock()
+		case "config/read":
+			result = map[string]any{"config": map[string]any{"model": f.model, "model_reasoning_effort": f.config}}
 		case "thread/resume":
 			f.mu.Lock()
 			result = map[string]any{"thread": map[string]any{"id": "t-1"}, "model": f.model, "reasoningEffort": f.effort}

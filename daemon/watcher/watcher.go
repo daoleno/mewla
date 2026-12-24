@@ -2488,8 +2488,8 @@ func (w *Watcher) collectPollEvidence(prepared []preparedPollWorker, processes m
 		if providerProbe != nil && !item.workerSnap.Hidden && !hasPending && (!hasTurn || turnErr != nil || TurnImmutable(turn.Status)) {
 			providerProbe.ForgetProviderActivity(item.id)
 		}
-		asleepUntil := provider.AsleepUntil
-		if asleep, ok := providerProbe.(ProviderSleepProbe); ok && asleepUntil.IsZero() {
+		asleepUntil := time.Time{}
+		if asleep, ok := providerProbe.(ProviderSleepProbe); ok {
 			asleepUntil = asleep.AsleepUntil(item.id)
 		}
 		results = append(results, probedPollWorker{preparedPollWorker: item, activity: activity, provider: provider, turn: turn, hasTurn: hasTurn, turnErr: turnErr, pending: pendingList, asleepUntil: asleepUntil})

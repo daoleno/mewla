@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -28,7 +29,8 @@ func persistentWorker(t *testing.T, socket string, reportedDone *time.Time) (*co
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = client.Close() })
-	s := &codexSession{owner: events, workerID: "w", socket: socket, cancel: func() {}, mapper: codex.NewMapper("w"), client: client, thread: "t-1"}
+	mapper := codex.NewMapper("w")
+	s := &codexSession{owner: events, workerID: "w", socket: socket, cancel: func() {}, mapper: mapper, client: client, thread: "t-1"}
 	events.sessions["w"] = s
 	return events, s
 }
@@ -64,8 +66,16 @@ func eventually(t *testing.T, what string, ok func() bool) {
 }
 
 func TestPersistentModeEndsWithTheWork(t *testing.T) {
+	// On the level an ordinary launch gets: the configured one, else the
+	// model's default (also when the configuration names one it has not).
+	for configured, want := range map[string]string{"high": "gpt-6-luna/high", "": "gpt-6-luna/medium", "persistent": "gpt-6-luna/medium", "retired": "gpt-6-luna/medium"} {
+		t.Run("configured "+configured, func(t *testing.T) { testPersistentModeEnds(t, configured, want) })
+	}
+}
+
+func testPersistentModeEnds(t *testing.T, configured, want string) {
 	thread := startFakeCodexThread(t)
-	thread.effort = "persistent"
+	thread.effort, thread.config = "persistent", configured
 	at := time.Now().UTC().Add(-time.Minute)
 	done := at.Add(30 * time.Second)
 	_, s := persistentWorker(t, thread.socket, &done)
@@ -75,7 +85,7 @@ func TestPersistentModeEndsWithTheWork(t *testing.T) {
 	s.feed(t, done.Add(time.Second), "turn/completed", m{"threadId": "t-1", "turn": m{"id": "turn-1", "status": "completed"}})
 	eventually(t, "the thread stayed in Persistent mode", func() bool {
 		got := thread.applied()
-		return len(got) == 1 && got[0] == "gpt-6-luna/medium"
+		return len(got) == 1 && got[0] == want
 	})
 }
 
@@ -108,7 +118,14 @@ func TestASleepAfterTheWorkIsDoneEndsTheTurn(t *testing.T) {
 	s.feed(t, at, "thread/started", m{"thread": m{"id": "t-1"}})
 	s.feed(t, at, "turn/started", m{"threadId": "t-1", "turn": m{"id": "turn-1"}})
 	s.feed(t, at, "item/started", prompt("turn-1"))
+	// A short wait in ordinary work is left alone.
 	s.feed(t, done.Add(time.Second), "item/started", sleepItem(done))
+	time.Sleep(100 * time.Millisecond)
+	if methods, _ := server.calls(); slices.Contains(methods, "turn/interrupt") {
+		t.Fatal("an ordinary turn's wait was ended")
+	}
+	s.feed(t, done.Add(time.Second), "thread/settings/updated", m{"threadId": "t-1", "threadSettings": m{"effort": "persistent"}})
+	s.feed(t, done.Add(2*time.Second), "item/started", sleepItem(done))
 	eventually(t, "the turn was not ended", func() bool {
 		methods, params := server.calls()
 		for i, method := range methods {
@@ -136,6 +153,7 @@ func TestAStopReachesATurnThatSleepsThroughARestart(t *testing.T) {
 			{"type": "sleep", "id": "s0", "durationMs": 1000, "startedAtMs": now.Add(-time.Hour).UnixMilli(), "completedAtMs": now.Add(-59 * time.Minute).UnixMilli()},
 			{"type": "sleep", "id": "s1", "durationMs": 3600000, "startedAtMs": now.Add(-10 * time.Minute).UnixMilli(), "completedAtMs": nil},
 		}}}}})
+	s.mapper.SetEffort("persistent")
 	s.publish(s.mapper.Resumed(resumed, now)...)
 	s.noteResumedCommands(resumed, s.mapper.Turn())
 

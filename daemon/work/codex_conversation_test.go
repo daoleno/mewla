@@ -1885,7 +1885,8 @@ func TestParseCodexConversation_ATurnThatEndsWithAnErrorSaysIt(t *testing.T) {
 // the start and nothing more until the turn wakes.
 func TestCodexSleepIsPartOfTheRunningActivity(t *testing.T) {
 	lines := []string{
-		`{"timestamp":"2026-12-24T06:06:11.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}`,
+		`{"timestamp":"2026-12-24T06:06:11.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}` + "\n" +
+			`{"timestamp":"2026-12-24T06:06:11.050Z","type":"turn_context","payload":{"turn_id":"turn-1","effort":"persistent"}}`,
 		`{"timestamp":"2026-12-24T06:06:11.100Z","type":"event_msg","payload":{"type":"user_message","message":"Watch it"}}`,
 		`{"timestamp":"2026-12-24T06:06:34.000Z","type":"response_item","payload":{"type":"function_call","name":"sleep","namespace":"clock","arguments":"{\"duration_ms\":600000}","call_id":"call_1"}}`,
 		`{"timestamp":"2026-12-24T06:09:00.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_1","output":"Wall time: 146 seconds\nSleep interrupted by new input."}}`,

@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
+	"github.com/daoleno/mewla/daemon/agentevents/codex"
 	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/codexctl"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -17,7 +19,7 @@ import (
 // setting of the thread, not of a turn: it outlives the turn that met the
 // goal, and the next word to the thread would start another such turn. So a
 // delegated Worker's mode ends with its work.
-const codexPersistentEffort = "persistent"
+const codexPersistentEffort = codex.PersistentEffort
 
 // endPersistentTimeout bounds putting a thread back on its ordinary level.
 const endPersistentTimeout = 20 * time.Second
@@ -65,8 +67,8 @@ func (s *codexSession) persistentStep(ctx context.Context, method string, params
 		if json.Unmarshal(params, &p) != nil || p.Item.Type != "sleep" {
 			return
 		}
-		if state, ok := s.owner.hub.State(s.workerID); !ok || state.Current == nil || state.Current.Status != agentevents.TurnRunning || state.Current.Sleep == nil {
-			return // another thread's
+		if state, ok := s.owner.hub.State(s.workerID); !ok || state.Current == nil || state.Current.Status != agentevents.TurnRunning || state.Current.Sleep == nil || !state.Current.Sleep.Persistent {
+			return // another thread's, or a short wait in ordinary work
 		}
 		if s.owner.reportedDone(s.workerID) {
 			eventsLogger.Info("a Codex Worker went to sleep after reporting its work done; its turn is ended", applog.Session(s.workerID))
@@ -75,8 +77,9 @@ func (s *codexSession) persistentStep(ctx context.Context, method string, params
 	}
 }
 
-// endPersistent puts the thread back on its model's default level if it is in
-// Persistent mode.
+// endPersistent puts a thread in Persistent mode back on the level an ordinary
+// launch gets: the one Codex's own configuration names, else its model's
+// default.
 func (s *codexSession) endPersistent(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, endPersistentTimeout)
 	defer cancel()
@@ -98,10 +101,20 @@ func (s *codexSession) endPersistent(ctx context.Context) {
 		if err != nil {
 			return err
 		}
+		configured := ""
+		if status, err := client.ReadStatus(ctx, thread, s.cwd); err == nil && status.Config != nil {
+			configured = status.Config.Effort
+		}
 		var level *string
 		for _, model := range models {
-			if model.ID == settings.Model && model.DefaultEffort != "" && model.DefaultEffort != codexPersistentEffort {
-				level = &model.DefaultEffort
+			if model.ID != settings.Model {
+				continue
+			}
+			for _, choice := range []string{configured, model.DefaultEffort} {
+				if choice != codexPersistentEffort && slices.Contains(model.Efforts, choice) {
+					level = &choice
+					break
+				}
 			}
 		}
 		if _, err := client.ApplySettings(ctx, thread, settings.Model, level, codexctl.Settings{}, codexctl.DefaultAckTimeout); err != nil {
