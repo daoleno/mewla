@@ -5,6 +5,18 @@
       "date": "2026-12-24",
       "highlights": [
         {
+          "id": "0.5.13-long-sleep",
+          "title": "A Worker that waits for hours",
+          "line": "Ask Brain to run Codex as persistent: it sleeps between looks, and a message wakes it.",
+          "media": {
+            "scene": "long-sleep"
+          },
+          "try": {
+            "kind": "prompt",
+            "target": "Start a Codex Worker as persistent. Ask me first what it should watch and when to stop."
+          }
+        },
+        {
           "id": "0.5.13-update-on-return",
           "title": "Updates run when you return",
           "line": "Look away for a minute: Mewla comes back on the new version, on the page you left.",
