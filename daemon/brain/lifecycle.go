@@ -1577,16 +1577,39 @@ func (s *Store) Work(id string) (Work, error) {
 }
 
 func (s *Store) ListWork() ([]Work, error) {
+	return s.listWork(s.committedWorks()), nil
+}
+
+// ListOpenWork is ListWork without the Works that ended: a hundred of
+// thousands on a long-lived Brain, so a pass over open Work copies only those.
+func (s *Store) ListOpenWork() ([]Work, error) {
+	var open []Work
+	for _, item := range s.committedWorks() {
+		if item.Status != WorkDone && item.Status != WorkCancelled {
+			open = append(open, item)
+		}
+	}
+	return s.listWork(open), nil
+}
+
+// committedWorks are the Works of the committed image: only to look at, and
+// never changed in place, so they may be read after the lock is let go.
+func (s *Store) committedWorks() []Work {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := cloneWorks(s.readPresentationLocked().BrainWork)
+	return s.readPresentationLocked().BrainWork
+}
+
+// listWork copies items, most recently updated first.
+func (s *Store) listWork(items []Work) []Work {
+	out := cloneWorks(items)
 	sort.SliceStable(out, func(left, right int) bool {
 		if out[left].UpdatedAt.Equal(out[right].UpdatedAt) {
 			return out[left].ID < out[right].ID
 		}
 		return out[left].UpdatedAt.After(out[right].UpdatedAt)
 	})
-	return out, nil
+	return out
 }
 
 func (s *Store) UpdateWork(id string, update WorkUpdate) (Work, error) {
@@ -1917,13 +1940,10 @@ func (s *Store) WorkByAttemptSession(sessionID string) (Work, bool, error) {
 	sessionID = strings.TrimSpace(sessionID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return Work{}, false, err
-	}
+	database := s.readPresentationLocked()
 	for _, item := range database.BrainWork {
 		if item.AttemptSessionID == sessionID && item.Status != WorkDone && item.Status != WorkCancelled {
-			return item, true, nil
+			return cloneWork(item), true, nil
 		}
 	}
 	// A canonical attention transition relinquishes progress ownership but
@@ -1937,7 +1957,7 @@ func (s *Store) WorkByAttemptSession(sessionID string) (Work, bool, error) {
 			if strings.TrimSpace(item.AttemptSessionID) == "" &&
 				item.Status != WorkDone && item.Status != WorkCancelled &&
 				(state.Ready || state.Waiting) {
-				return item, true, nil
+				return cloneWork(item), true, nil
 			}
 		}
 	}
@@ -3079,10 +3099,7 @@ func (s *Store) LiveReviewHandlings(limit int) ([]WorkReviewAction, bool, error)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return nil, false, err
-	}
+	database := s.readPresentationLocked()
 	out := make([]WorkReviewAction, 0, limit)
 	more := false
 	for _, item := range database.BrainWork {
@@ -3098,7 +3115,7 @@ func (s *Store) LiveReviewHandlings(limit int) ([]WorkReviewAction, bool, error)
 			more = true
 			break
 		}
-		out = append(out, action)
+		out = append(out, detachReviewAction(action))
 	}
 	return out, more, nil
 }
@@ -3291,16 +3308,13 @@ func (s *Store) LiveReviewHandling(workID string) (WorkReviewAction, bool, error
 	workID = strings.TrimSpace(workID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return WorkReviewAction{}, false, err
-	}
+	database := s.readPresentationLocked()
 	index := workIndex(database.BrainWork, workID)
 	if index < 0 || !reviewDeliveredAwaitingDisposition(database.BrainWork[index].Review) {
 		return WorkReviewAction{}, false, nil
 	}
 	action, found := reviewActionFromReview(database, database.BrainWork[index].Review)
-	return action, found, nil
+	return detachReviewAction(action), found, nil
 }
 
 // followUpInFlight reports a Brain-directed submission (no review claim) that

@@ -679,10 +679,7 @@ func (s *Store) syncWorkCardLocked(workID string, trigger *WorkEvent) (TimelineI
 	if trigger == nil || strings.TrimSpace(trigger.ID) == "" || !isProjectedWorkResultEvent(trigger.Kind) {
 		return TimelineItem{}, false, nil
 	}
-	database, err := s.loadPresentationLocked()
-	if err != nil {
-		return TimelineItem{}, false, err
-	}
+	database := s.readPresentationLocked()
 	index := workIndex(database.BrainWork, workID)
 	if index < 0 {
 		return TimelineItem{}, false, ErrWorkNotFound
@@ -803,14 +800,9 @@ func (s *Store) SweepLifecycle() error {
 	if err := s.fsm.Sweep(); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	database, err := s.loadPresentationLocked()
-	s.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	revisions := make(map[string]uint64, len(database.BrainWork))
-	for _, item := range database.BrainWork {
+	works := s.committedWorks()
+	revisions := make(map[string]uint64, len(works))
+	for _, item := range works {
 		revisions[item.ID] = item.Revision
 	}
 	// A Work the engine does not run (a Trigger's Work between firings, the

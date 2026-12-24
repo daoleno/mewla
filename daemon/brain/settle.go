@@ -172,16 +172,13 @@ func (s *Service) settleWorkLocked() error {
 // settleCandidates releases dead prompt fences and lists the open Works
 // nothing live is pending on, leaving out those a keep verdict still holds.
 func (s *Service) settleCandidates() ([]settleItem, error) {
-	items, err := s.store.ListWork()
+	items, err := s.store.ListOpenWork()
 	if err != nil {
 		return nil, err
 	}
 	now := s.nowUTC()
 	var candidates []settleItem
 	for _, item := range items {
-		if item.Status == WorkDone || item.Status == WorkCancelled {
-			continue
-		}
 		if s.standing != nil && s.standing(item.ID) {
 			continue
 		}
