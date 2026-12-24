@@ -33,6 +33,7 @@ import type { BrainWorkResultEvent } from "../../core/timeline/brainWorkEvent";
 import type { BrainCurrentWork } from "../../core/timeline/types";
 import { workForCards } from "../../core/timeline/model";
 import { markWorkRead, workDetail } from "../../core/work/brainWork";
+import { sheetsOpen } from "../shell/AppSheet";
 import { besideShown, goHome, homeShown, openBrainTerminal, openPage, openSession, openWorkDetail, catOpen, trayOpen } from "../shell/nav";
 import { pageVisible } from "../web/pageVisible";
 import { lastEditablePrompt } from "../../core/web/composer";
@@ -170,7 +171,7 @@ const workHandlers: WorkCardHandlers = {
   onSeen: readSeenWork,
   told: () => workList().told ?? {},
   onTold: sawNews,
-  seeing: () => homeShown() && !trayOpen() && !catOpen() && pageVisible(),
+  seeing: () => homeShown() && !trayOpen() && !catOpen() && !sheetsOpen() && pageVisible(),
   agentOf: (sessionId) => {
     const worker = sessionId ? workers().find((w) => w.id === sessionId) : undefined;
     if (!worker) return null;

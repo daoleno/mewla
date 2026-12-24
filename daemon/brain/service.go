@@ -2889,12 +2889,18 @@ func (s *Service) SetWorkShown(workID string, field ShownField, value string) (W
 }
 
 // MarkWorkRead records that the person read a Work's result, on any app;
-// changed says whether it was unread until now.
-func (s *Service) MarkWorkRead(workID string) (changed bool, err error) {
+// changed says whether it was unread until now. saysNews: the app says itself
+// what the person saw of Brain's replies (SeenTold); for one that cannot,
+// reading the result settles the Work's news.
+func (s *Service) MarkWorkRead(workID string, saysNews bool) (changed bool, err error) {
 	if s == nil || s.store == nil {
 		return false, fmt.Errorf("brain service is not configured")
 	}
-	return s.store.MarkWorkRead(workID)
+	if changed, err = s.store.MarkWorkRead(workID); err != nil || saysNews {
+		return changed, err
+	}
+	settled, err := s.store.SeenAllTold(workID)
+	return changed || settled, err
 }
 
 func (s *Service) AppendWorkEvent(event WorkEvent) (WorkEvent, bool, error) {

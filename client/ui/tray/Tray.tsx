@@ -18,7 +18,9 @@ import { isPromptGoneError, PROMPT_GONE_NOTICE } from "../../core/timeline/claud
 import { filterTray, liveFilter, TODAY_SHOWN, type TrayFilter, type TrayNoticeAction, type TrayRequest, type TrayRow as Row, type TrayTarget } from "../../core/tray/model";
 import { Icon, type IconName } from "../kit/Icon";
 import { PillButton } from "../kit/kit";
-import { homeShown, openBrainTerminal, openCalendarItem, openPage, openSession, openTrigger, openWorkDetail, trayOpen } from "../shell/nav";
+import { sheetsOpen } from "../shell/AppSheet";
+import { workList } from "../work/state";
+import { catOpen, homeShown, openBrainTerminal, openCalendarItem, openPage, openSession, openTrigger, openWorkDetail, trayOpen } from "../shell/nav";
 import { createMenuAnchor, showMenu } from "../kit/Menu";
 import { rowKey } from "../../core/tray/pane";
 import { chatTextLinks } from "../chat/LinkedText";
@@ -31,7 +33,8 @@ import { createSideDismiss, type SideDismiss } from "../home/SideDismiss";
 import { MacPane, RowEnd, RowHair, RowText, RowTile } from "./rowParts";
 import { denseSidebar } from "../shell/layout";
 import { progressMarkLabel } from "../../core/work/judgedProgress";
-import { createNews, shownNews } from "./news";
+import { createNews, inFront, newsOfRow, shownNews } from "./news";
+import { createRowsSeen, SeenRow, type RowsSeen } from "./rowsSeen";
 import { tray } from "./state";
 
 /** Where the tray's rows open their pages: pushed over home (the phone's overlay) or in place of the page above Brain (the left pane). */
@@ -217,6 +220,10 @@ export type TrayBodyProps = TrayProps & {
   selected?: () => string | null;
   /** The pane's smaller title (17/600) and its own scroll padding. */
   pane?: boolean;
+  /** The person has it open: the pane when it is not hidden, the phone's tray until it closes. */
+  opened?: () => boolean;
+  /** Nothing lies over it: no page pushed from it, no other overlay of home's. */
+  onTop?: () => boolean;
   /** The phone's tray brought sideways: the swipe that closes it and, with project chips, moves between them. */
   swipe?: SideDismiss;
 };
@@ -296,7 +303,10 @@ export function TrayBody(props: TrayBodyProps) {
     if (action === "services") servicesOpen.set(true);
   };
   // New stays as it is while the person looks (ui/tray/news.ts); beside Brain's thread its replies may be on screen.
-  const news = createNews(() => Boolean(props.pane) && homeShown());
+  // What of it was seen is what stood on screen, not what New holds (rowsSeen.tsx).
+  let scroll: ScrollRef | null = null;
+  const open = () => props.opened?.() ?? true;
+  const news = createNews({ open, reading: () => Boolean(props.pane) && homeShown(), seen: () => rowsSeen.take() });
   const m = news.model;
   // The filter as the screen shows it: a picked count or project whose button has gone no longer filters
   // (core/tray/model `liveFilter`), and it is let go, so it does not come back on by itself when its count returns.
@@ -327,6 +337,7 @@ export function TrayBody(props: TrayBodyProps) {
     }, after);
   };
   const touch = () => {
+    rowsSeen.moved();
     touchedAt.set(Date.now());
     settleLater(motion.list.settle);
   };
@@ -347,6 +358,14 @@ export function TrayBody(props: TrayBodyProps) {
     lastOrder = orderOf(out);
     return out;
   });
+  const newRows = () => shownNews(f().fresh, news.all());
+  const rowsSeen: RowsSeen = createRowsSeen({
+    looking: () => inFront() && open() && (props.onTop?.() ?? true) && !sheetsOpen(),
+    box: () => scroll,
+    insets: () => ({ bottom: keyboard.lift() > 0 ? 0 : safeArea().bottom }),
+    news: (key) => newsOfRow(workList(), key),
+    watch: () => [newRows(), workList()],
+  });
   const pick = (next: TrayFilter) => filter.set(next);
   // A swipe on the list moves between the project chips, All first (ui/home/SideDismiss.tsx): the chips are the tabs.
   const tabs = () => [undefined, ...m().projects];
@@ -363,7 +382,7 @@ export function TrayBody(props: TrayBodyProps) {
   };
   const listed = () => m().needs.length + m().fresh.length + m().progress.length + m().stuck.length + m().waiting.length + m().today.length + m().done.length > 0;
   const folded = () => f().waiting.length > WAITING_LISTED;
-  const moreNews = () => f().fresh.length - shownNews(f().fresh, news.all()).length;
+  const moreNews = () => f().fresh.length - newRows().length;
   // The Mac's pane has the last group only while something is folded into it.
   const foot = () => !mac || f().stuck.length > 0 || folded() || f().done.length > 0;
   const firstRead = delayed(() => !workersHydrated() && !m().notice && !listed());
@@ -388,7 +407,7 @@ export function TrayBody(props: TrayBodyProps) {
       </View>
       <If when={m().projects.length}><ProjectChips filter={shown} onPick={pick} /></If>
       {/* The keyboard for an answer's own words: the list ends where it begins. */}
-      {swiped(<View class="flex-1" ref={keyboard.ref} onLayout={keyboard.onLayout}><Scroll testID="tray-scroll" onScroll={touch} onScrollEnd={fingerUp} onTouchStartCapture={fingerDown} onTouchEndCapture={fingerUp} class="flex-1" contentClass={mac ? "px-2.5" : "px-4"} style={{ marginBottom: keyboard.lift(), paddingBottom: (keyboard.lift() > 0 ? 0 : safeArea().bottom) + 16 }} keyboardShouldPersistTaps="handled">
+      {swiped(<View class="flex-1" ref={keyboard.ref} onLayout={keyboard.onLayout}><Scroll ref={(node) => { scroll = node; }} testID="tray-scroll" onLayout={() => rowsSeen.soon()} onScroll={touch} onScrollEnd={fingerUp} onTouchStartCapture={fingerDown} onTouchEndCapture={fingerUp} class="flex-1" contentClass={mac ? "px-2.5" : "px-4"} style={{ marginBottom: keyboard.lift(), paddingBottom: (keyboard.lift() > 0 ? 0 : safeArea().bottom) + 16 }} keyboardShouldPersistTaps="handled">
         <If when={m().notice}><Notice onAction={noticeAction} /></If>
         {/* The first read (SPEC §16.4 Tray): three placeholder rows from `wait.quiet` until the Workers are in. */}
         <If when={firstRead()}>
@@ -399,10 +418,12 @@ export function TrayBody(props: TrayBodyProps) {
           <NeedsYou needs={() => f().needs} open={props.open} links={links} label={(count) => <Label title="Needs you" count={count || undefined} />} group={(children) => <Group>{children}</Group>} selected={selected}
             busy={busy} onApprove={approve} onOpen={openRequest} say={(text) => said.set(text)} onUnfiltered={() => pick({})}
             onShowAsk={(id) => { props.onLeave?.(); props.onShowAsk(id); }} onShowCard={(key) => { props.onLeave?.(); props.onShowCard(key); }} />
-          <If when={f().fresh.length}><View testID="tray-new">
+          <If when={f().fresh.length}><View testID="tray-new" onLayout={() => rowsSeen.soon()}>
               <Label title="New" count={f().fresh.length} />
               <Group>
-                {rows(() => shownNews(f().fresh, news.all()), { more: moreNews() > 0 })}
+                <Each of={newRows()} key={rowKey}>
+                  {(item, index) => <SeenRow rows={rowsSeen} id={rowKey(item())}><TrayRow row={item} selected={selected(rowKey(item()))} last={!moreNews() && index() === newRows().length - 1} onPress={() => openRow(item())} onTile={openTarget} /></SeenRow>}
+                </Each>
                 <If when={moreNews() > 0}><Button style={PRESS} activeStyle={PRESSED} testID="tray-new-more" onPress={() => { animateLayout(); news.all.set(true); }}
                   class={`${mac ? `${MAC_ROW} min-h-[32px] pl-[33px]` : "min-h-[50px] pl-[58px] pr-4"} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`}>
                   <Text class={`${mac ? "text-mac-row" : "text-body"} text-muted-foreground`}>{`${moreNews()} more`}</Text>
@@ -524,7 +545,7 @@ export function Tray(props: TrayProps & { /** Its own open state (the Mac's perc
   // Read in the JSX: a component runs once.
   return <><If when={shown()}><View testID="tray-overlay" class="absolute inset-0" style={{ pointerEvents: leaving() ? "none" : "auto" }}>
       <TrayScrim leaving={leaving} onPress={close} />
-      <TrayPanel {...props} onClose={close} leaving={leaving} onGone={gone} />
+      <TrayPanel {...props} opened={() => opened()} onTop={() => Boolean(props.opened) || (homeShown() && !catOpen())} onClose={close} leaving={leaving} onGone={gone} />
     </View></If></>;
 }
 
@@ -542,7 +563,7 @@ function TrayScrim(props: { leaving: () => boolean; onPress: () => void }) {
 }
 
 /** The panel: made each time the tray opens, so it rises once per opening and not when a pushed page pops back to it. */
-function TrayPanel(props: TrayProps & { onClose: () => void; leaving: () => boolean; onGone: () => void }) {
+function TrayPanel(props: TrayProps & Pick<TrayBodyProps, "opened" | "onTop"> & { onClose: () => void; leaving: () => boolean; onGone: () => void }) {
   const top = () => props.top?.() ?? homeHeaderInset() + HOME_HEADER_HEIGHT;
   const travel = untracked(() => windowSize().height - top());
   // It rises from the bottom (`dur.move`, `ease.enter`: it travels most of the screen) and goes down the same way;

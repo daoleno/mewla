@@ -69,62 +69,113 @@ func TestAWorkJustHandedOutIsNoNews(t *testing.T) {
 	}
 }
 
-// Seen in Chat is that reply only; opened, or shown under New, is all of the
-// thing. It outlives the daemon, and an old chat is no news to a new one.
+// news is the replies about a Work that are new.
+func news(t *testing.T, store *Store, item Work) []string {
+	t.Helper()
+	told, err := store.Told()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, reply := range told[item.ID] {
+		ids = append(ids, reply.MessageID)
+	}
+	return ids
+}
+
+func wantNews(t *testing.T, store *Store, when string, item Work, want int) []string {
+	t.Helper()
+	got := news(t, store, item)
+	if len(got) != want {
+		t.Fatalf("%s: %d replies about %s are new (%v), want %d", when, len(got), item.Title, got, want)
+	}
+	return got
+}
+
+// A Work is new until every reply about it is seen, whichever is seen first,
+// and only by what was in front of the person: another Work of its thing is
+// not. It outlives the daemon, and lasts a month.
 func TestNewsIsSeenOnce(t *testing.T) {
 	store, _, _, threadID := newUserActionService(t)
 	clock := store.now()
 	store.now = func() time.Time { return clock }
 	sail := mustWorkIn(t, store, "sail", ThingRef{Name: "The boat"})
-	thing := mustThings(t, store)[0]
-	mast := mustWorkIn(t, store, "mast", ThingRef{ID: thing.ID})
-	other := mustWorkIn(t, store, "lamp", ThingRef{Name: "The lamp"})
-	say := func(id string, items ...Work) string {
+	mast := mustWorkIn(t, store, "mast", ThingRef{ID: mustThings(t, store)[0].ID})
+	say := func(id string, items ...Work) {
 		clock = clock.Add(time.Minute)
 		body := ""
 		for _, item := range items {
 			body += link(item.Title, item) + "\nIt holds.\n\n"
 		}
 		brainSays(t, store, threadID, id, body)
-		told, err := store.Told()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return told[items[0].ID].MessageID
 	}
-	seen := func(want bool, message string, items ...Work) {
+	seen := func(want bool, item Work, messages ...string) {
 		t.Helper()
-		ids := []string{}
-		for _, item := range items {
-			ids = append(ids, item.ID)
-		}
-		if changed, err := store.SeenTold(ids, message); err != nil || changed != want {
-			t.Fatalf("seen %v: changed=%v err=%v", ids, changed, err)
+		if changed, err := store.SeenTold(map[string][]string{item.ID: messages}); err != nil || changed != want {
+			t.Fatalf("%s seen in %v: changed=%v err=%v", item.Title, messages, changed, err)
 		}
 	}
-	first := say("m1", sail)
-	second := say("m2", sail, mast, other)
-	seen(false, first, sail) // a later reply is still news
-	seen(true, second, sail)
-	if got := toldIDs(t, store); len(got) != 2 {
-		t.Fatalf("after one part: %v", got)
+	say("m1", sail)
+	say("m2", sail, mast)
+	replies := wantNews(t, store, "told twice", sail, 2)
+
+	seen(true, sail, replies[1]) // the later one leaves the result before it
+	if left := wantNews(t, store, "the later one seen", sail, 1); left[0] != replies[0] {
+		t.Fatalf("left %v, want the first", left)
 	}
 	again, err := NewStore(store.Root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := toldIDs(t, again); len(got) != 2 {
-		t.Fatalf("after a restart: %v", got)
-	}
-	seen(true, "", sail) // the boat was opened: the mast's news with it
-	if got := toldIDs(t, store); !slices.Equal(got, []string{other.ID}) {
-		t.Fatalf("after opening the boat: %v", got)
-	}
-	seen(false, "", sail)
+	wantNews(t, again, "after a restart", sail, 1)
+	seen(true, sail, replies[0])
+	wantNews(t, store, "both seen", sail, 0)
+	wantNews(t, store, "the sail seen", mast, 1)
+	seen(false, sail, replies...)
 
 	clock = clock.Add(toldKept + time.Hour)
-	brainSays(t, store, threadID, "m3", "Nothing to add.")
-	if got := toldIDs(t, store); len(got) != 0 {
-		t.Fatalf("a month later: %v", got)
+	say("m3", sail)
+	wantNews(t, store, "a month later", mast, 0)
+	wantNews(t, store, "told today", sail, 1)
+}
+
+// A rewrite of the timeline gives old replies new rows. What was read for
+// news before, seen, unseen or from before the daemon knew news, stays as it is.
+func TestARewrittenTimelineBringsNoNewsBack(t *testing.T) {
+	store, _, _, threadID := newUserActionService(t)
+	clock := store.now()
+	store.now = func() time.Time { return clock }
+	lamp, kite, boat := mustWorkIn(t, store, "lamp", ThingRef{Name: "The lamp"}), mustWorkIn(t, store, "kite", ThingRef{Name: "The kite"}), mustWorkIn(t, store, "boat", ThingRef{Name: "The boat"})
+	say := func(id string, item Work) {
+		clock = clock.Add(time.Minute)
+		brainSays(t, store, threadID, id, link(item.Title, item)+"\nIt holds.")
 	}
+	say("m0", boat)
+	// The first start with news in a chat there already is.
+	store.toldMu.Lock()
+	store.told = &toldFile{ReadTo: -1, Unseen: map[string][]Told{}, Read: map[string]time.Time{}}
+	store.toldMu.Unlock()
+	store.readTold()
+	say("m1", lamp)
+	say("m2", kite)
+	if _, err := store.SeenTold(map[string][]string{lamp.ID: news(t, store, lamp)}); err != nil {
+		t.Fatal(err)
+	}
+	store.mu.Lock()
+	items, err := store.readAllTimelineItemsLocked()
+	if err == nil {
+		items = cloneTimelineItems(items)
+		items[0].ID += "-again"
+		err = store.rewriteTimelineLocked(items)
+	}
+	store.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.readTold()
+	wantNews(t, store, "rewritten", boat, 0)
+	wantNews(t, store, "rewritten", lamp, 0)
+	wantNews(t, store, "rewritten", kite, 1)
+	say("m3", lamp)
+	wantNews(t, store, "told again", lamp, 1)
 }

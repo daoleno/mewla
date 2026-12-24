@@ -69,9 +69,11 @@ tab, closes it; project tabs themselves swipe left and right.
 | **Stuck** | Nobody has taken it up for a day; the longest first |
 | **Done** | What ended in the last seven days, and ended Sessions |
 
-A reply is seen once it was on screen in Brain's chat, or its row under New was,
-on any of your devices. The row then goes to where the Work stands. While you
-look at the list nothing leaves New; it goes when you leave the list.
+A reply is seen once it was on screen in Brain's chat, all of its row under New
+was, or you opened its Work, on any of your devices; what was below the screen or
+under another page stays New. Once every reply about a Work is seen, its row goes
+to where the Work stands. While you look at the list nothing leaves New; it goes
+when you leave the list. What you have seen never comes back as new.
 
 A row In progress is one line: its name, and where it stands in a word or two,
 in your language. More than three things waiting fold into one row, as Stuck

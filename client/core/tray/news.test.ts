@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TrayRow } from "./model";
-import { holdNews, shownNews } from "./news";
+import { holdNews, rowShows, shownNews } from "./news";
 
 const row = (key: string, more: Partial<TrayRow> = {}): TrayRow => ({ key, title: key, line: "", end: "", tile: { kind: "brain" }, target: { open: "work", workId: key }, ...more });
 const lists = (more: Partial<Record<"fresh" | "progress" | "stuck" | "waiting" | "done", TrayRow[]>> = {}) => ({ fresh: [], progress: [], stuck: [], waiting: [], done: [], ...more }) as Record<"fresh" | "progress" | "stuck" | "waiting" | "done", TrayRow[]>;
@@ -38,5 +38,15 @@ describe("New while the person looks", () => {
     expect(shownNews(seven, false)).toHaveLength(5);
     expect(shownNews(seven, true)).toHaveLength(7);
     expect(shownNews(seven.slice(0, 5), false)).toHaveLength(5);
+  });
+
+  test("a row counts as shown only when all of it is, a point of rounding aside", () => {
+    const view = { top: 100, bottom: 500 };
+    expect(rowShows({ top: 100, height: 60 }, view)).toBe(true);
+    expect(rowShows({ top: 440.6, height: 60 }, view)).toBe(true);
+    expect(rowShows({ top: 460, height: 60 }, view)).toBe(false);
+    expect(rowShows({ top: 80, height: 60 }, view)).toBe(false);
+    expect(rowShows({ top: 700, height: 60 }, view)).toBe(false);
+    expect(rowShows({ top: 200, height: 0 }, view)).toBe(false);
   });
 });

@@ -968,7 +968,7 @@ export function ChatTimeline(props: {
     rows: () => rows() as readonly { id: string; type?: string; messageId?: string }[],
     onScreen,
     list: () => list,
-    seen: (works, message) => props.handlers?.work?.onTold?.(works, message),
+    seen: (news) => props.handlers?.work?.onTold?.(news),
   });
   handlers.headerPlaces = toldSeen;
   let lastTraced = Number.NaN;

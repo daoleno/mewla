@@ -184,7 +184,7 @@ export function PaneHandle() {
  * Search or run, the Brain row, then the tray unchanged. A row replaces the right pane's page
  * above Brain; the row whose page is shown has the pressed well.
  */
-export function LeftPane() {
+export function LeftPane(props: { /** On screen: not hidden, or peeking over the page from the rail. */ shown: () => boolean }) {
   return (
     // Below the status bar on a touch screen (an Android foldable, a tablet), as Brain's header beside it is; on the
     // Mac below the traffic lights' row.
@@ -201,7 +201,7 @@ export function LeftPane() {
       {/* On the Mac the thread is always in the middle: Brain is the dock's first button, not a row. */}
       <If when={!denseSidebar()}><BrainRow /></If>
       <View class="flex-1">
-        <TrayBody pane open={REPLACE} selected={selected}
+        <TrayBody pane opened={props.shown} open={REPLACE} selected={selected}
           onShowCard={showRequestCard}
           onShowAsk={showAsk}
           onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })}

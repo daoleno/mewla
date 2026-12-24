@@ -164,8 +164,11 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   the name. New is what Brain told the person in Chat and they have not seen
   (`daemon/brain/told.go`): five rows, then "N more"; a row holds its place
   while the list is in front and leaves New when the person leaves it
-  (`core/tray/news.ts`, `ui/tray/news.ts`), and a reply on screen in Chat is
-  seen too (`ui/chat/toldSeen.ts`). Session rows elsewhere say what the Session does: never the
+  (`core/tray/news.ts`, `ui/tray/news.ts`); a thing's page does the same with
+  its own New. When unsure whether the person saw something, it stays New: only
+  a row wholly on screen, at rest, with nothing over the list, counts
+  (`ui/tray/rowsSeen.tsx`), a Work's page only while it is on top, and a reply
+  in Chat only once it was on screen (`ui/chat/toldSeen.ts`). Session rows elsewhere say what the Session does: never the
   terminal's footer (`isTerminalFooter`), never its "(mh-…)" id; with nothing
   reported, the agent and project ("Claude Code · mewla"), and end in "● 12m"
   while live. Work detail's Workers are the same rows (`workerRow`).

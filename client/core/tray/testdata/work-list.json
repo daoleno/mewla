@@ -522,7 +522,17 @@
    ]
   },
   {
-   "asks": [],
+   "asks": [
+    {
+     "asked_at": "2026-06-10T08:30:00Z",
+     "closed_at": "2026-06-10T10:30:00Z",
+     "id": "a1",
+     "places": [],
+     "question": "Which one?",
+     "state": "answered",
+     "work_id": "told"
+    }
+   ],
    "closed": [
     {
      "at": "2026-06-10T10:59:00Z",
@@ -619,21 +629,34 @@
      }
     ],
     "told": {
-     "came": "m2",
-     "told": "m1"
+     "came": [
+      "m2"
+     ],
+     "told": [
+      "m0",
+      "m1"
+     ]
     }
    },
-   "name": "new is what Brain told and nobody has seen, ended or not, the latest first; ended without a word, or seen, is done; a cancelled one is gone",
+   "name": "new is what Brain told and nobody has seen, every reply of it, ended or not, the latest first; an answer on it since does not say it was read; ended without a word, or seen, is done; a cancelled one is gone",
    "pill": "1 in progress",
    "told": {
-    "came": {
-     "at": "2026-06-10T11:00:00Z",
-     "message_id": "m2"
-    },
-    "told": {
-     "at": "2026-06-10T10:00:00Z",
-     "message_id": "m1"
-    }
+    "came": [
+     {
+      "at": "2026-06-10T11:00:00Z",
+      "message_id": "m2"
+     }
+    ],
+    "told": [
+     {
+      "at": "2026-06-10T09:00:00Z",
+      "message_id": "m0"
+     },
+     {
+      "at": "2026-06-10T10:00:00Z",
+      "message_id": "m1"
+     }
+    ]
    },
    "workers": [],
    "works": [
@@ -771,9 +794,15 @@
     "waiting": [],
     "done": [],
     "told": {
-     "draft": "m1",
-     "hinge": "m2",
-     "print": "m1"
+     "draft": [
+      "m1"
+     ],
+     "hinge": [
+      "m2"
+     ],
+     "print": [
+      "m1"
+     ]
     }
    },
    "name": "news of one Work of a thing brings the whole thing to new, under its name; a question of it goes first",
@@ -810,18 +839,24 @@
     }
    ],
    "told": {
-    "draft": {
-     "at": "2026-06-10T09:00:00Z",
-     "message_id": "m1"
-    },
-    "hinge": {
-     "at": "2026-06-10T10:00:00Z",
-     "message_id": "m2"
-    },
-    "print": {
-     "at": "2026-06-10T10:00:00Z",
-     "message_id": "m1"
-    }
+    "draft": [
+     {
+      "at": "2026-06-10T09:00:00Z",
+      "message_id": "m1"
+     }
+    ],
+    "hinge": [
+     {
+      "at": "2026-06-10T10:00:00Z",
+      "message_id": "m2"
+     }
+    ],
+    "print": [
+     {
+      "at": "2026-06-10T10:00:00Z",
+      "message_id": "m1"
+     }
+    ]
    },
    "workers": [],
    "works": [

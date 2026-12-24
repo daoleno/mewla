@@ -41,6 +41,11 @@ export function holdNews<M extends Lists>(m: M, held: HeldNews, early: ReadonlyS
   return out;
 }
 
+/** Whether all of a row stands between a list's edges (a point of rounding aside): a row cut off is not read. */
+export function rowShows(row: { top: number; height: number }, view: { top: number; bottom: number }): boolean {
+  return row.height > 0 && row.top >= view.top - 1 && row.top + row.height <= view.bottom + 1;
+}
+
 /** The rows New shows: all of them once "N more" is opened. */
 export function shownNews<T>(rows: readonly T[], all: boolean): readonly T[] {
   return all || rows.length <= NEW_SHOWN ? rows : rows.slice(0, NEW_SHOWN);

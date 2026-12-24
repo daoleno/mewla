@@ -24,6 +24,7 @@ import { tray } from "../tray/state";
 import { elapsedNow } from "../kit/elapsedClock";
 import { answerPrompt, decideApproval } from "../../core/conversation/turn";
 import type { BrainCurrentWork, ResultAction, WorkWorkerSession } from "../../core/work/types";
+import type { News } from "../../core/work/list";
 import { resultActionLabel } from "../../core/work/resultActions";
 import type { AgentKind, TerminalFlavor } from "../../core/sessions/workerPresentation";
 import { AgentIcon } from "../icons/AgentIcon";
@@ -578,9 +579,9 @@ export type WorkCardHandlers = {
    * on every app (owner 12-06). None: a thread that reads nothing by being looked at (a past one).
    */
   onSeen?: (workId: string) => void;
-  /** The Works Brain told of that nobody has seen, each with the reply that told it; that reply on screen is seen. */
-  told?: () => Readonly<Record<string, string>>;
-  onTold?: (workIds: string[], messageId: string) => void;
+  /** The Works Brain told of that nobody has seen, each with the replies that did; one on screen is seen. */
+  told?: () => News;
+  onTold?: (seen: News) => void;
   seeing?: () => boolean;
 };
 

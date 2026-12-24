@@ -108,4 +108,48 @@ describe("a thing of several Works", () => {
     expect(app.texts()).toContain("The garden shed");
     expect(app.count("id:thing-progress >> id:tray-row")).toBe(0);
   }, 20_000);
+
+  /** The shed with two Works that came back: one that ended, one that goes on. */
+  const NEWS = { ...list, told: { "w-roof": ["m1", "m2"], "w-paint": ["m3"] }, progress: [list.progress[1]], fresh: [{ ...list.progress[0], section: "progress", parts: [
+    { id: "w-roof", title: "Order the roof", line: "It is ordered.", at: "2026-05-04T10:00:00Z", section: "fresh" },
+    { id: "w-paint", title: "Paint it", line: "Two coats are on.", at: "2026-05-04T09:00:00Z", section: "fresh" },
+    { id: "w-shed", title: "Raise the frame", line: "Two posts to go.", section: "progress" },
+  ] }] };
+  const WORKS = [{ work_id: "w-roof", revision: 1, title: "roof", status: "running", updated_at: "2026-05-04T10:00:00Z" }, { work_id: "w-shed", revision: 1, title: "frame", status: "running", updated_at: "2026-05-04T10:00:00Z" }];
+  const told = (app: Awaited<ReturnType<typeof page>>) => framesOf(app.host.posts(), "brain_told_seen").map((frame) => (frame as unknown as { told: unknown }).told);
+  const thingPage = async () => {
+    const app = await open(APP, { host: phoneHost({ brain: brain(NEWS, WORKS) }), storage: paired, platform: "android", network: expoTokenService });
+    await app.waitFor("id:composer");
+    await app.press("id:state-control");
+    await app.press("text:The garden shed");
+    await app.waitFor("id:thing-fresh");
+    return app;
+  };
+
+  test("what is new there stays while the page is open, and is seen when the person leaves it", async () => {
+    const app = await thingPage();
+    expect(app.count("id:thing-fresh >> id:tray-unread")).toBe(2);
+    await app.wait(600);
+    expect(told(app)).toEqual([]);
+    // Seen on another device meanwhile: the row stays, its dot goes.
+    await app.host.send("app.daemonPush", { type: "brain_snapshot", brain: brain({ ...NEWS, told: { "w-roof": ["m1", "m2"] }, fresh: [{ ...NEWS.fresh[0], works: ["w-roof", "w-shed"], parts: [NEWS.fresh[0]!.parts[0], NEWS.fresh[0]!.parts[2]] }] }, WORKS) });
+    await app.waitUntil(() => app.count("id:thing-fresh >> id:tray-unread") === 1);
+    expect(app.count("id:thing-fresh >> id:tray-row")).toBe(2);
+    await app.back();
+    await app.waitUntil(() => told(app).length > 0);
+    expect(told(app)[0]).toEqual({ "w-roof": ["m1", "m2"] });
+  }, 20_000);
+
+  test("under one Work's page it reads nothing: only that Work's news is seen", async () => {
+    const app = await thingPage();
+    await app.press("text:Raise the frame");
+    await app.waitFor("id:work-detail");
+    await app.wait(900);
+    expect(told(app)).toEqual([]);
+    // News of the Work whose page is open is seen there; of another it is not.
+    await app.host.send("app.daemonPush", { type: "brain_snapshot", brain: brain({ ...NEWS, told: { ...NEWS.told, "w-shed": ["m4"] } }, WORKS) });
+    await app.waitUntil(() => told(app).length > 0);
+    await app.wait(600);
+    expect(told(app)).toEqual([{ "w-shed": ["m4"] }]);
+  }, 20_000);
 });

@@ -43,9 +43,12 @@ export type WorkSection = "needs" | "fresh" | "progress" | "stuck" | "waiting";
 export type WorkList = Record<WorkSection, WorkListRow[]> & {
   /** What ended in the last week, newest first. */
   done?: WorkListRow[];
-  /** The Works Brain told of that the person has not seen, each with the reply that told it (its message id). */
-  told?: Readonly<Record<string, string>>;
+  /** The Works Brain told of that the person has not seen, each with the replies that did (their message ids). */
+  told?: News;
 };
+
+/** Replies of Brain's about Works, by Work: a Work is new until every one of its replies is seen. */
+export type News = Readonly<Record<string, readonly string[]>>;
 
 /** The sections a Work can be in, in the page's order. */
 export const SECTIONS: readonly WorkSection[] = ["needs", "fresh", "progress", "stuck", "waiting"];
@@ -129,9 +132,25 @@ export function rowSections(list: WorkList, row: WorkListRow): { section: WorkSe
   return SECTIONS.map((section) => ({ section, rows: parts.filter((part) => (row.parts ? part.section : at) === section) })).filter((part) => part.rows.length);
 }
 
-/** The news of what a page shows: the given Works among those Brain told of and nobody has seen. */
-export function unseenOf(list: WorkList, workIds: readonly string[]): string[] {
-  return workIds.filter((id) => list.told?.[id] !== undefined);
+/** The news of what a page shows: the given Works among those Brain told of, each with its replies nobody has seen. */
+export function newsOf(list: WorkList, workIds: readonly string[]): News {
+  return Object.fromEntries(workIds.flatMap((id) => (list.told?.[id]?.length ? [[id, list.told[id]!] as const] : [])));
+}
+
+/**
+ * A thing's sections while its page is open: a Work that was new there stays under New once it is seen (`read`), and has
+ * no second row below. One that asks the person now is where it asks.
+ */
+export function holdNew(sections: readonly { section: WorkSection; rows: WorkListRow[] }[], held: ReadonlyMap<string, WorkListRow>): { section: WorkSection; rows: (WorkListRow & { read?: boolean })[] }[] {
+  const rowsOf = (section: WorkSection) => sections.find((part) => part.section === section)?.rows ?? [];
+  const now = new Map(rowsOf("fresh").map((row) => [row.id, row] as const));
+  const asks = new Set(rowsOf("needs").map((row) => row.id));
+  const stays = [...held].filter(([id]) => !asks.has(id)).map(([id, row]) => now.get(id) ?? { ...row, read: true });
+  const staying = new Set(stays.map((row) => row.id));
+  return SECTIONS.map((section) => ({
+    section,
+    rows: section === "fresh" ? [...rowsOf("fresh").filter((row) => !staying.has(row.id)), ...stays] : rowsOf(section).filter((row) => !staying.has(row.id)),
+  })).filter((part) => part.rows.length);
 }
 
 /** The slips with a Work's page saying what the list does: a waiting Work whose Worker is on it works, one Brain has read waits. */

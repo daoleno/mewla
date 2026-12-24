@@ -32,7 +32,7 @@ type workListCase struct {
 	// LeftOpen: the last closed Work of a thing with none open.
 	Things   []Thing           `json:"things"`
 	LeftOpen map[string]string `json:"left_open"`
-	Told     map[string]Told   `json:"told"`
+	Told     map[string][]Told `json:"told"`
 	Closed   []endedWork       `json:"closed"`
 	Pill     string            `json:"pill"`
 	List     WorkList          `json:"list"`

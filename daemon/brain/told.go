@@ -21,9 +21,10 @@ import (
 // it links it (reply_parts.go), never by the turn it was written in: a turn
 // that handled one Work's event also answers whatever else came up.
 //
-// Seen is one state for the person, whichever app they looked on.
+// Seen is one state for the person, whichever app they looked on, and only
+// what an app says was in front of them is: in doubt a Work stays new.
 
-// Told is the last reply that told the person of a Work and they have not seen.
+// Told is a reply that told the person of a Work and that they have not seen.
 type Told struct {
 	At time.Time `json:"at"`
 	// MessageID is the reply's timeline row, as Chat names it.
@@ -32,12 +33,44 @@ type Told struct {
 
 // toldFile is a state file of its own, as thingsFile is.
 type toldFile struct {
-	// ReadTo is the last timeline row read for replies.
-	ReadTo int64           `json:"read_to"`
-	Unseen map[string]Told `json:"unseen"`
+	// ReadTo is a timeline row up to which replies are read.
+	ReadTo int64 `json:"read_to"`
+	// Unseen is, for each Work, every reply about it not seen yet, the latest
+	// last. It is new until none is left: a short later one says nothing of
+	// whether the result before it was read.
+	Unseen map[string][]Told `json:"unseen"`
+	// Read is when each reply read for news was written: a rewrite of the
+	// timeline gives old replies new rows, and none is news twice.
+	Read map[string]time.Time `json:"read"`
 }
 
-// toldKept is how long an unseen reply keeps its Work under New.
+func (file toldFile) clone() toldFile {
+	next := toldFile{ReadTo: file.ReadTo, Unseen: maps.Clone(file.Unseen), Read: maps.Clone(file.Read)}
+	for id, told := range next.Unseen {
+		next.Unseen[id] = slices.Clone(told)
+	}
+	return next
+}
+
+// settle takes the replies seen of a Work out of what is new.
+func (file toldFile) settle(workID string, seen func(Told) bool) {
+	left := slices.DeleteFunc(file.Unseen[workID], seen)
+	if len(left) == 0 {
+		delete(file.Unseen, workID)
+		return
+	}
+	file.Unseen[workID] = left
+}
+
+func (file toldFile) count() (n int) {
+	for _, told := range file.Unseen {
+		n += len(told)
+	}
+	return n
+}
+
+// toldKept is how long an unseen reply keeps its Work under New, and how long
+// a reply is remembered as read: an older one is not news.
 const toldKept = 30 * 24 * time.Hour
 
 func (s *Store) toldPath() string { return filepath.Join(s.statePath(), "told.json") }
@@ -50,7 +83,7 @@ func (s *Store) loadToldLocked() error {
 	}
 	raw, err := os.ReadFile(s.toldPath())
 	if errors.Is(err, os.ErrNotExist) {
-		s.told = &toldFile{ReadTo: -1, Unseen: map[string]Told{}}
+		s.told = &toldFile{ReadTo: -1, Unseen: map[string][]Told{}, Read: map[string]time.Time{}}
 		return nil
 	}
 	if err != nil {
@@ -61,7 +94,10 @@ func (s *Store) loadToldLocked() error {
 		return fmt.Errorf("decode what Brain told: %w", err)
 	}
 	if file.Unseen == nil {
-		file.Unseen = map[string]Told{}
+		file.Unseen = map[string][]Told{}
+	}
+	if file.Read == nil {
+		file.Read = map[string]time.Time{}
 	}
 	s.told = &file
 	return nil
@@ -75,14 +111,15 @@ func (s *Store) saveToldLocked(next toldFile) error {
 	return nil
 }
 
-// Told is every Work Brain told the person of that they have not seen.
-func (s *Store) Told() (map[string]Told, error) {
+// Told is every Work Brain told the person of that they have not seen, with
+// the replies that did, the latest last.
+func (s *Store) Told() (map[string][]Told, error) {
 	s.toldMu.Lock()
 	defer s.toldMu.Unlock()
 	if err := s.loadToldLocked(); err != nil {
 		return nil, err
 	}
-	return maps.Clone(s.told.Unseen), nil
+	return s.told.clone().Unseen, nil
 }
 
 // readTold reads the replies that landed since the last read.
@@ -105,27 +142,42 @@ func (s *Store) readTold() {
 	if from >= end {
 		return
 	}
-	next := toldFile{ReadTo: end, Unseen: maps.Clone(s.told.Unseen)}
+	rows, err := s.db.Query(`SELECT seq, body FROM timeline WHERE seq > ? AND seq <= ? AND body LIKE '%mewla://brain/work/%' ORDER BY seq`, from, end)
+	if err != nil {
+		logger.Warn("could not read Brain's replies for news", applog.Err(err))
+		return
+	}
+	next := s.told.clone()
+	next.ReadTo = end
+	old := s.nowUTC().Add(-toldKept)
+	var replies []TimelineItem
+	if err := eachReply(rows, func(_ int64, reply TimelineItem) {
+		if _, read := next.Read[reply.ID]; !read && !reply.CreatedAt.Before(old) {
+			next.Read[reply.ID] = reply.CreatedAt.UTC()
+			replies = append(replies, reply)
+		}
+	}); err != nil {
+		logger.Warn("could not read Brain's replies for news", applog.Err(err))
+		return
+	}
 	if from >= 0 {
-		rows, err := s.db.Query(`SELECT seq, body FROM timeline WHERE seq > ? AND seq <= ? AND body LIKE '%mewla://brain/work/%' ORDER BY seq`, from, end)
-		if err != nil {
-			logger.Warn("could not read Brain's replies for news", applog.Err(err))
-			return
-		}
-		var replies []TimelineItem
-		if err := eachReply(rows, func(_ int64, reply TimelineItem) { replies = append(replies, reply) }); err != nil {
-			logger.Warn("could not read Brain's replies for news", applog.Err(err))
-			return
-		}
 		for _, reply := range replies {
 			for _, id := range s.toldOf(reply) {
-				next.Unseen[id] = Told{At: reply.CreatedAt.UTC(), MessageID: reply.ID}
+				next.Unseen[id] = append(next.Unseen[id], Told{At: reply.CreatedAt.UTC(), MessageID: reply.ID})
 			}
 		}
 	}
-	old := s.nowUTC().Add(-toldKept)
-	maps.DeleteFunc(next.Unseen, func(_ string, told Told) bool { return told.At.Before(old) })
-	changed := !maps.Equal(next.Unseen, s.told.Unseen)
+	maps.DeleteFunc(next.Read, func(_ string, at time.Time) bool { return at.Before(old) })
+	for id, told := range next.Unseen {
+		slices.SortStableFunc(told, func(a, b Told) int { return a.At.Compare(b.At) })
+		next.settle(id, func(told Told) bool { return told.At.Before(old) })
+	}
+	changed := !maps.EqualFunc(next.Unseen, s.told.Unseen, slices.Equal)
+	if from >= 0 && len(replies) == 0 && !changed {
+		// Most rows tell nothing: read again after a restart, they still do not.
+		s.told.ReadTo = end
+		return
+	}
 	if err := s.saveToldLocked(next); err != nil {
 		// The cursor stays: the next reply reads these again.
 		logger.Error("could not keep what Brain told", applog.Err(err))
@@ -203,48 +255,42 @@ func (s *Store) lastAskedBeforeLocked(reply TimelineItem) time.Time {
 	return time.Time{}
 }
 
-// SeenTold records what the person has seen. With messageID they saw that
-// reply in Chat: news that came in a later one stays. Without it they opened
-// the Works, or saw their rows under New: all of the things they are in.
-func (s *Store) SeenTold(workIDs []string, messageID string) (changed bool, err error) {
-	seen := map[string]bool{}
-	for _, id := range workIDs {
-		seen[strings.TrimSpace(id)] = true
-	}
-	if messageID == "" {
-		things, err := s.Things()
-		if err != nil {
-			return false, err
+// SeenTold records the replies an app says the person saw, by the Work each
+// was seen for: in Chat, under New, or by opening the Work.
+func (s *Store) SeenTold(seen map[string][]string) (changed bool, err error) {
+	return s.settleTold(func(file toldFile) {
+		for id, messages := range seen {
+			file.settle(strings.TrimSpace(id), func(told Told) bool { return slices.Contains(messages, told.MessageID) })
 		}
-		for _, thing := range things {
-			if slices.ContainsFunc(thing.Works, func(work ThingWork) bool { return seen[work.ID] }) {
-				for _, work := range thing.Works {
-					seen[work.ID] = true
-				}
-			}
-		}
-	}
+	})
+}
+
+// SeenAllTold settles all news of one Work: an app from before SeenTold read
+// its result, and cannot say which replies were in front of the person.
+func (s *Store) SeenAllTold(workID string) (changed bool, err error) {
+	return s.settleTold(func(file toldFile) { delete(file.Unseen, strings.TrimSpace(workID)) })
+}
+
+func (s *Store) settleTold(settle func(file toldFile)) (changed bool, err error) {
 	s.toldMu.Lock()
 	defer s.toldMu.Unlock()
 	if err := s.loadToldLocked(); err != nil {
 		return false, err
 	}
-	next := toldFile{ReadTo: s.told.ReadTo, Unseen: maps.Clone(s.told.Unseen)}
-	maps.DeleteFunc(next.Unseen, func(id string, told Told) bool {
-		return seen[id] && (messageID == "" || told.MessageID == messageID)
-	})
-	if len(next.Unseen) == len(s.told.Unseen) {
+	next := s.told.clone()
+	settle(next)
+	if next.count() == s.told.count() {
 		return false, nil
 	}
 	return true, s.saveToldLocked(next)
 }
 
 // SeenTold records it and says whether anything was news until now.
-func (s *Service) SeenTold(workIDs []string, messageID string) (bool, error) {
+func (s *Service) SeenTold(seen map[string][]string) (bool, error) {
 	if s == nil || s.store == nil {
 		return false, fmt.Errorf("brain service is not configured")
 	}
-	return s.store.SeenTold(workIDs, messageID)
+	return s.store.SeenTold(seen)
 }
 
 // endedWork is a Work that ended, as New and Done need it.
@@ -263,7 +309,7 @@ const doneKept = 7 * 24 * time.Hour
 
 // endedWorks are the Works that ended since a time, and the ended ones among
 // ids whenever they did.
-func (s *Store) endedWorks(since time.Time, ids map[string]Told) []endedWork {
+func (s *Store) endedWorks(since time.Time, ids map[string][]Told) []endedWork {
 	s.mu.Lock()
 	var found []Work
 	database := s.readPresentationLocked()

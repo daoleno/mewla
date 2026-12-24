@@ -31,9 +31,9 @@ type WorkList struct {
 	Waiting []WorkRow `json:"waiting"`
 	// Done is what ended in the last week, newest first.
 	Done []WorkRow `json:"done"`
-	// Told names, for each Work told of and not seen, the reply that told it:
-	// that reply on screen in Chat is seen.
-	Told map[string]string `json:"told,omitempty"`
+	// Told names, for each Work told of, the replies the person has not seen:
+	// one on screen in Chat is seen.
+	Told map[string][]string `json:"told,omitempty"`
 }
 
 // WorkRow is one thing on the Work page.
@@ -225,9 +225,9 @@ func NewWorkList(snapshot Snapshot, now time.Time) WorkList {
 		}
 		listed := placeWork(work, workers, asked[work.ID], said[work.ID], snapshot.HeardUntil, now)
 		listed.under = listed.place
-		// An answer or a word of theirs on it since then says they know.
-		if told, ok := snapshot.Told[work.ID]; ok && listed.place != placeNeeds && !said[work.ID].After(told.At) {
-			listed.place, listed.at = placeFresh, &told.At
+		// Their answer or word on it since then does not say they read this.
+		if told := snapshot.Told[work.ID]; len(told) > 0 && listed.place != placeNeeds {
+			listed.place, listed.at = placeFresh, &told[len(told)-1].At
 		}
 		works = append(works, listed)
 	}
@@ -309,9 +309,11 @@ func NewWorkList(snapshot Snapshot, now time.Time) WorkList {
 	}
 	for id, told := range snapshot.Told {
 		if list.Told == nil {
-			list.Told = map[string]string{}
+			list.Told = map[string][]string{}
 		}
-		list.Told[id] = told.MessageID
+		for _, reply := range told {
+			list.Told[id] = append(list.Told[id], reply.MessageID)
+		}
 	}
 	return list
 }

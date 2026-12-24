@@ -1,5 +1,6 @@
 import type { CalendarTransport } from "../calendar/calendar";
 import type { Frame } from "../transport";
+import type { News } from "./list";
 import type { BrainCurrentWork, BrainOpenWork, BrainWorkDetail, BrainWorkUserActionKind } from "./types";
 import { parseWorkDeliverables, parseWorkThread } from "./thread";
 
@@ -85,23 +86,20 @@ export async function workDetail(transport: CalendarTransport, workId: string): 
   };
 }
 
-/**
- * The person saw what Brain told them of these Works: in the reply `messageId` on screen in Chat, else on their page or
- * under New (then all of the thing they are in).
- */
-export function toldSeen(transport: CalendarTransport, workIds: readonly string[], messageId?: string): void {
-  if (!workIds.length) return;
+/** The person saw what these replies told of these Works: in Chat, under New, or on the Work's page. */
+export function toldSeen(transport: CalendarTransport, news: News): void {
+  if (!Object.keys(news).length) return;
   try {
-    transport.send({ type: "brain_told_seen", work_ids: [...workIds], ...(messageId ? { message_id: messageId } : {}) });
+    transport.send({ type: "brain_told_seen", told: news });
   } catch {
     // Said again the next time it shows.
   }
 }
 
-/** Marks a Work's result read, so a closed Work leaves the list. */
+/** Marks a Work's result read, so a closed Work leaves the list. What Brain's replies told of it is `toldSeen`'s to say (`says_news`). */
 export function markWorkRead(transport: CalendarTransport, workId: string): void {
   try {
-    transport.send({ type: "brain_work_read", id: workId });
+    transport.send({ type: "brain_work_read", id: workId, says_news: true });
   } catch {
     // Read again next time it is opened.
   }
