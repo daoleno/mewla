@@ -134,6 +134,8 @@ function Group(props: { children: JSX.Element; testID?: string }) {
 function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: TrayTarget) => void; selected?: boolean; last?: boolean; plain?: boolean }) {
   const row = props.row;
   const mac = MacPane();
+  /** A Work that says a sentence (New, Waiting). */
+  const whole = () => row().target.open === "work" && !!row().line;
   const size = () => (mac ? `${MAC_ROW} ${row().line ? "min-h-[40px]" : "min-h-[32px]"} ${props.plain ? "pl-[33px]" : ""}` : `gap-3.5 pr-4 ${props.plain ? "pl-[58px]" : "pl-4"} ${row().line ? "min-h-[68px] py-3" : "min-h-[50px] py-2"}`);
   return (
     <Button style={PRESS} activeStyle={PRESSED} testID="tray-row" accessibilityLabel={[row().title, row().count ? `${row().count} tasks` : "", row().line, row().end, row().mark ? progressMarkLabel(row().mark!) : ""].filter(Boolean).join(", ")} selected={props.selected} onPress={props.onPress}
@@ -147,8 +149,8 @@ function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: 
             <RowTile tile={() => row().tile} mark={() => row().mark} />
           </Button>}
         </If>
-        <RowText row={row} whole={row().target.open === "work"} />
-        <RowEnd row={row} />
+        <RowText row={row} whole={whole()} />
+        <If when={!whole()}><RowEnd row={row} /></If>
       </>}>
         <Text testID="tray-today-time" class="text-mac-small text-muted-foreground line-clamp-1" style={{ width: /[AP]M/i.test(row().time ?? row().end) ? 58 : 40, fontVariant: ["tabular-nums"] }}>{row().time ?? row().end}</Text>
         <Text class="min-w-0 flex-1 text-mac-row font-semibold line-clamp-1">{row().title}</Text>

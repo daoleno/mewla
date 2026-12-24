@@ -39,7 +39,7 @@ func TestALineThatStillHoldsIsNotReworded(t *testing.T) {
 // "Still holds" is taken only for a line of the present format, written while
 // the Work stood as it does now.
 func TestOnlyALineOfThePresentStandingCanStillHold(t *testing.T) {
-	good := WorkShown{Line: "Waiting for the courier", State: "Waiting", Status: "waiting", Format: shownFormat}
+	good := WorkShown{Title: "Parcel", Line: "Waiting for the courier", State: "Waiting", Status: "waiting", Format: shownFormat}
 	if !stillHolds(&good, "waiting") {
 		t.Fatal("a line of the present standing cannot be kept")
 	}
@@ -52,6 +52,13 @@ func TestOnlyALineOfThePresentStandingCanStillHold(t *testing.T) {
 	}
 	if stillHolds(&good, "running") {
 		t.Fatal("the line of a wait was kept once the Work runs")
+	}
+	// One that may not be kept is not shown to the judge, which copies it.
+	now := time.Now()
+	kept := buildShownContext(Work{Status: WorkWaiting, Shown: &good}, nil, nil, now, "")
+	stale := buildShownContext(Work{Status: WorkWaiting, Shown: &old}, nil, nil, now, "")
+	if !strings.Contains(kept, "line: "+good.Line+"\nword: "+good.State+"\n") || strings.Contains(stale, good.Line) {
+		t.Fatalf("shown to the judge: kept %q, stale %q", kept, stale)
 	}
 }
 

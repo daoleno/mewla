@@ -152,7 +152,7 @@ const (
 
 // shownFormat is what the judge writes for a row now. Raise it when rows need
 // something the judge did not write before.
-const shownFormat = 1
+const shownFormat = 2
 
 // stateWord is the judge's few words, or none when they are not a few: a row's
 // end is never cut off mid-word.
@@ -679,7 +679,11 @@ func buildShownContext(item Work, messages []personMessage, projects []string, n
 		b.WriteString(strings.Join(projects, ", ") + "\n")
 	}
 	if item.Shown != nil && (item.Shown.Title != "" || item.Shown.Line != "") {
-		fmt.Fprintf(&b, "\n## Shown so far (keep the title and project unless wrong)\ntitle: %s\nline: %s\nword: %s\nproject: %s\n", item.Shown.Title, item.Shown.Line, item.Shown.State, item.Shown.Project)
+		fmt.Fprintf(&b, "\n## Shown so far (keep the title and project unless wrong)\ntitle: %s\nproject: %s\n", item.Shown.Title, item.Shown.Project)
+		// A line that may not be kept is not shown: the judge copies what it sees.
+		if stillHolds(item.Shown, shownStatus(item.Status)) {
+			fmt.Fprintf(&b, "line: %s\nword: %s\n", item.Shown.Line, item.Shown.State)
+		}
 		if n := len(item.Shown.Steps); n > 0 {
 			b.WriteString("Steps written so far (newest last; do not write one of these again):\n")
 			for _, step := range item.Shown.Steps[max(0, n-5):] {
