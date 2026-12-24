@@ -134,9 +134,9 @@ function Group(props: { children: JSX.Element; testID?: string }) {
 function TrayRow(props: { row: () => Row; onPress: () => void; onTile: (target: TrayTarget) => void; selected?: boolean; last?: boolean; plain?: boolean }) {
   const row = props.row;
   const mac = MacPane();
-  const size = () => (mac ? `${MAC_ROW} ${row().line ? "min-h-[40px]" : "min-h-[32px]"} ${props.plain ? "pl-[33px]" : ""}` : `gap-3.5 pr-4 ${props.plain ? "pl-[58px]" : "pl-4"} ${row().line ? "min-h-[68px] py-3" : "min-h-[50px] py-2"}`);
+  const size = () => (mac ? `${MAC_ROW} ${row().line || row().where ? "min-h-[40px]" : "min-h-[32px]"} ${props.plain ? "pl-[33px]" : ""}` : `gap-3.5 pr-4 ${props.plain ? "pl-[58px]" : "pl-4"} ${row().line || row().where ? "min-h-[68px] py-3" : "min-h-[50px] py-2"}`);
   return (
-    <Button style={PRESS} activeStyle={PRESSED} testID="tray-row" accessibilityLabel={[row().title, row().count ? `${row().count} tasks` : "", row().line, row().end, row().mark ? progressMarkLabel(row().mark!) : ""].filter(Boolean).join(", ")} selected={props.selected} onPress={props.onPress}
+    <Button style={PRESS} activeStyle={PRESSED} testID="tray-row" accessibilityLabel={[row().title, row().count ? `${row().count} tasks` : "", row().where?.away ? `${row().where!.name}, offline` : "", row().line, row().end, row().mark ? progressMarkLabel(row().mark!) : ""].filter(Boolean).join(", ")} selected={props.selected} onPress={props.onPress}
       class={`${size()} flex-row items-center hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${row().past ? "opacity-55" : ""}`}>
       <If when={props.selected}><SelectedWell /></If>
       {/* Mewla for Mac's Today (w-home, mac.js `todayRow`): the time where the tile goes, then the title; a running one ends with the ring. */}
