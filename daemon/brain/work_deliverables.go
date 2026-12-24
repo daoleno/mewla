@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"html"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -24,9 +25,13 @@ import (
 // A Work's deliverables are what it produced, pinned above its thread: the
 // files its Workers and Brain named that exist on this computer (pictures,
 // documents, pages, folders of pictures), the pull requests (a bare "#489"
-// completed from the Worker's repository) and the web pages. One card per
-// path or URL, newest first; a file updated later shows as its newest
-// version (its modification time).
+// completed from the Worker's repository) and the web pages it handed over: a
+// page a Worker's report or a scheduled run's result names, or one Brain hands
+// over (handedOver). A page Brain only cites, linking words in a sentence to
+// it, is a source (owner 12-24), and so is one inside a quote or code; an
+// address of the computer itself (localhost) is nothing to open. One card per
+// path or URL, newest first; a file updated later shows as its newest version
+// (its modification time).
 const (
 	DeliverableImage       = "image"
 	DeliverableVideo       = "video"
@@ -157,6 +162,10 @@ func (r deliverableResolver) resolve(mentions []deliverableMention, repos []stri
 			}
 		}
 		for _, text := range m.texts {
+			var given map[string]bool
+			if m.fromBrain {
+				given = handedOver(text)
+			}
 			for _, raw := range anyURL.FindAllString(text, -1) {
 				link := strings.TrimRight(raw, ".,;:!?*_")
 				if parsed, err := url.Parse(link); err != nil || parsed.Host == "" {
@@ -170,6 +179,9 @@ func (r deliverableResolver) resolve(mentions []deliverableMention, repos []stri
 					continue
 				}
 				if strings.Contains(link, "/merge_requests/") || strings.Contains(link, "slack.com/archives") {
+					continue
+				}
+				if parsed, _ := url.Parse(link); onThisComputer(parsed.Hostname()) || (m.fromBrain && !given[link]) {
 					continue
 				}
 				put(WorkDeliverable{Key: link, Kind: DeliverablePage, URL: link, Name: strings.TrimPrefix(strings.TrimPrefix(link, "https://"), "http://"), At: m.at, From: m.itemID})
@@ -242,6 +254,78 @@ func (r deliverableResolver) resolve(mentions []deliverableMention, repos []stri
 		}
 	}
 	return out
+}
+
+// handedOver are the addresses Brain's words give as such: written out, linked
+// from words that are the address, or linked from words that open a paragraph
+// ("[Release 1.2](…) is out": its subject). One linked from words inside a
+// sentence or a list is a source, and one in a quote or a code block is part of
+// what is quoted.
+func handedOver(text string) map[string]bool {
+	given := map[string]bool{}
+	fence, above := "", ""
+	for _, line := range strings.Split(text, "\n") {
+		opening := strings.TrimSpace(above) == ""
+		above = line
+		if marks := replyFence.FindStringSubmatch(strings.TrimRight(line, "\r")); marks != nil {
+			switch {
+			case fence == "":
+				fence = marks[1]
+			case strings.TrimSpace(marks[2]) == "" && marks[1][0] == fence[0] && len(marks[1]) >= len(fence):
+				fence = ""
+			}
+			continue
+		}
+		if fence != "" || strings.HasPrefix(strings.TrimSpace(line), ">") {
+			continue
+		}
+		for _, at := range anyURL.FindAllStringIndex(line, -1) {
+			link := strings.TrimRight(line[at[0]:at[1]], ".,;:!?*_")
+			words, before, linked := linkWords(line[:at[0]])
+			if !linked || sameAddress(words, link) || (opening && strings.TrimLeft(before, " #*_") == "") {
+				given[link] = true
+			}
+		}
+	}
+	return given
+}
+
+// linkWords are the words of the Markdown link whose address starts after
+// line, when one does, and what stands before the link.
+func linkWords(line string) (words, before string, linked bool) {
+	before, linked = strings.CutSuffix(strings.TrimSuffix(line, "<"), "](")
+	if !linked {
+		return "", "", false
+	}
+	depth := 0
+	for i := len(before) - 1; i >= 0; i-- {
+		switch before[i] {
+		case ']':
+			depth++
+		case '[':
+			if depth == 0 {
+				return before[i+1:], before[:i], true
+			}
+			depth--
+		}
+	}
+	return "", before, true
+}
+
+// sameAddress says a link's words are its address, scheme and last slash aside.
+func sameAddress(words, link string) bool {
+	bare := func(address string) string {
+		address = strings.Trim(address, "`*_ <>")
+		address = strings.TrimPrefix(strings.TrimPrefix(address, "https://"), "http://")
+		return strings.TrimSuffix(strings.TrimPrefix(address, "www."), "/")
+	}
+	return bare(words) == bare(link)
+}
+
+// onThisComputer is a host only this computer reaches.
+func onThisComputer(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && (ip.IsLoopback() || ip.IsUnspecified()))
 }
 
 // pathCandidates are the absolute paths a text names, and its relative ones

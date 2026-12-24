@@ -1,0 +1,446 @@
+{
+  "about": "A Brain reply cut by Work: daemon/brain/reply_parts.go counts it (go test ./brain), the chat draws its headings (core/timeline/workHeaders.ts; ui/chat/WorkHeaderCases.test.tsx). `headers` are the headings the chat draws, `counts` the text that counts for each Work (empty: none); `attributed` are Works whose Host turn wrote the reply.",
+  "cases": [
+    {
+      "name": "a reply with parts: each Work gets its own, the preamble none of them, a tagged ask only its Work",
+      "reply": [
+        "**Moving the gateway: yes, keep its sign-in on the old box**",
+        "",
+        "- [The vendor says accounts there may add a code app](https://vendor.example.com/lessons/gateway/), though some could not.",
+        "",
+        "**Sound support: nothing planned**",
+        "",
+        "Somebody asked for [this](https://github.com/someone/else/issues/12) today; no answer yet.",
+        "",
+        "```mewla-ask work=55555555-eeee-4eee-8eee-555555555555",
+        "Wait for the support, or try a paid account now?",
+        "+ Wait",
+        "- Try now",
+        "```",
+        "",
+        "**The small machines: the line to them drops packets**",
+        "",
+        "Nothing is wrong with the machines.",
+        "",
+        "```mewla-ask",
+        "Send their link through the relay and see?",
+        "+ Try it",
+        "- Leave it",
+        "```",
+        "",
+        "[Command cards show too much](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)",
+        "",
+        "Yes: four steps took half the screen. Being changed today.",
+        "",
+        "[App: hand the phone build to testing](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222)",
+        "",
+        "New builds are on the way; I will send them with a test list.",
+        "",
+        "[Research: films made with code](mewla://brain/work/33333333-cccc-4ccc-8ccc-333333333333)",
+        "",
+        "Two posts from our own films:",
+        "",
+        "1. **Sheet**: /tmp/film/sheet.mp4",
+        "2. **Crow**: /tmp/film/crow.mp4",
+        "",
+        "```mewla-ask work=33333333-cccc-4ccc-8ccc-333333333333",
+        "Post these two?",
+        "+ Both",
+        "- Neither",
+        "```",
+        "",
+        "```mewla-ask work=33333333-cccc-4ccc-8ccc-333333333333",
+        "Which character for the whole film?",
+        "+ Number 3",
+        "- Number 2",
+        "```"
+      ],
+      "headers": [
+        "11111111-aaaa-4aaa-8aaa-111111111111",
+        "22222222-bbbb-4bbb-8bbb-222222222222",
+        "33333333-cccc-4ccc-8ccc-333333333333"
+      ],
+      "counts": {
+        "11111111-aaaa-4aaa-8aaa-111111111111": [
+          "[Command cards show too much](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)",
+          "",
+          "Yes: four steps took half the screen. Being changed today."
+        ],
+        "22222222-bbbb-4bbb-8bbb-222222222222": [
+          "[App: hand the phone build to testing](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222)",
+          "",
+          "New builds are on the way; I will send them with a test list."
+        ],
+        "33333333-cccc-4ccc-8ccc-333333333333": [
+          "[Research: films made with code](mewla://brain/work/33333333-cccc-4ccc-8ccc-333333333333)",
+          "",
+          "Two posts from our own films:",
+          "",
+          "1. **Sheet**: /tmp/film/sheet.mp4",
+          "2. **Crow**: /tmp/film/crow.mp4",
+          "",
+          "```mewla-ask work=33333333-cccc-4ccc-8ccc-333333333333",
+          "Post these two?",
+          "+ Both",
+          "- Neither",
+          "```",
+          "",
+          "```mewla-ask work=33333333-cccc-4ccc-8ccc-333333333333",
+          "Which character for the whole film?",
+          "+ Number 3",
+          "- Number 2",
+          "```"
+        ],
+        "44444444-dddd-4ddd-8ddd-444444444444": [],
+        "55555555-eeee-4eee-8eee-555555555555": [
+          "```mewla-ask work=55555555-eeee-4eee-8eee-555555555555",
+          "Wait for the support, or try a paid account now?",
+          "+ Wait",
+          "- Try now",
+          "```"
+        ]
+      }
+    },
+    {
+      "name": "the Host turn gives a reply with parts to no Work it heads none for; one the opening words link takes those",
+      "reply": [
+        "The gateway stays where it is, and [the sign-in](mewla://brain/work/55555555-eeee-4eee-8eee-555555555555) waits.",
+        "",
+        "[Command cards](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)",
+        "",
+        "Changed today."
+      ],
+      "headers": [
+        "11111111-aaaa-4aaa-8aaa-111111111111"
+      ],
+      "counts": {
+        "44444444-dddd-4ddd-8ddd-444444444444": [],
+        "11111111-aaaa-4aaa-8aaa-111111111111": [
+          "[Command cards](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)",
+          "",
+          "Changed today."
+        ],
+        "55555555-eeee-4eee-8eee-555555555555": [
+          "The gateway stays where it is, and [the sign-in](mewla://brain/work/55555555-eeee-4eee-8eee-555555555555) waits."
+        ]
+      },
+      "attributed": [
+        "44444444-dddd-4ddd-8ddd-444444444444",
+        "11111111-aaaa-4aaa-8aaa-111111111111"
+      ]
+    },
+    {
+      "name": "a link alone at the end, nothing under it, heads no part: the whole reply is its Work's",
+      "reply": [
+        "The alert is the exchange dropping connections again.",
+        "",
+        "Report: /tmp/film/report.md",
+        "",
+        "[Quieter alert](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)"
+      ],
+      "headers": [
+        "11111111-aaaa-4aaa-8aaa-111111111111"
+      ],
+      "counts": {
+        "11111111-aaaa-4aaa-8aaa-111111111111": [
+          "The alert is the exchange dropping connections again.",
+          "",
+          "Report: /tmp/film/report.md",
+          "",
+          "[Quieter alert](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)"
+        ],
+        "22222222-bbbb-4bbb-8bbb-222222222222": []
+      }
+    },
+    {
+      "name": "two links at the end head no part either",
+      "reply": [
+        "Both are done; screens in /tmp/film/shot.png.",
+        "",
+        "[Release](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)",
+        "",
+        "[Sign-ins](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222)",
+        "",
+        "```mewla-ask",
+        "Ship it?",
+        "+ Yes",
+        "- No",
+        "```"
+      ],
+      "headers": [
+        "11111111-aaaa-4aaa-8aaa-111111111111",
+        "22222222-bbbb-4bbb-8bbb-222222222222"
+      ],
+      "counts": {
+        "11111111-aaaa-4aaa-8aaa-111111111111": [
+          "Both are done; screens in /tmp/film/shot.png.",
+          "",
+          "[Release](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)",
+          "",
+          "[Sign-ins](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222)",
+          "",
+          "```mewla-ask",
+          "Ship it?",
+          "+ Yes",
+          "- No",
+          "```"
+        ],
+        "22222222-bbbb-4bbb-8bbb-222222222222": [
+          "Both are done; screens in /tmp/film/shot.png.",
+          "",
+          "[Release](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)",
+          "",
+          "[Sign-ins](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222)",
+          "",
+          "```mewla-ask",
+          "Ship it?",
+          "+ Yes",
+          "- No",
+          "```"
+        ],
+        "33333333-cccc-4ccc-8ccc-333333333333": []
+      }
+    },
+    {
+      "name": "one link in running text keeps the whole reply",
+      "reply": [
+        "Waiting on [the recon](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111) to finish; see /tmp/film/shot.png."
+      ],
+      "headers": [],
+      "counts": {
+        "11111111-aaaa-4aaa-8aaa-111111111111": [
+          "Waiting on [the recon](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111) to finish; see /tmp/film/shot.png."
+        ],
+        "22222222-bbbb-4bbb-8bbb-222222222222": []
+      }
+    },
+    {
+      "name": "links heading list items are not headings: the whole reply",
+      "reply": [
+        "The plan:",
+        "",
+        "- **[Cards](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111):** one Worker fills the gaps.",
+        "- **[Finance](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222):** a new one checks first."
+      ],
+      "headers": [],
+      "counts": {
+        "11111111-aaaa-4aaa-8aaa-111111111111": [
+          "The plan:",
+          "",
+          "- **[Cards](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111):** one Worker fills the gaps.",
+          "- **[Finance](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222):** a new one checks first."
+        ],
+        "22222222-bbbb-4bbb-8bbb-222222222222": [
+          "The plan:",
+          "",
+          "- **[Cards](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111):** one Worker fills the gaps.",
+          "- **[Finance](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222):** a new one checks first."
+        ]
+      }
+    },
+    {
+      "name": "a heading, bold with a colon, and a link heading its line all head parts",
+      "reply": [
+        "### [Recon](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)",
+        "",
+        "Done.",
+        "",
+        "**[Onboarding](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222)**：",
+        "",
+        "Two steps left.",
+        "",
+        "[Deposit](mewla://brain/work/33333333-cccc-4ccc-8ccc-333333333333) 在等中介回复。",
+        "",
+        "**[Docs](mewla://brain/work/44444444-dddd-4ddd-8ddd-444444444444)**: waiting."
+      ],
+      "headers": [
+        "11111111-aaaa-4aaa-8aaa-111111111111",
+        "22222222-bbbb-4bbb-8bbb-222222222222",
+        "33333333-cccc-4ccc-8ccc-333333333333",
+        "44444444-dddd-4ddd-8ddd-444444444444"
+      ],
+      "counts": {
+        "11111111-aaaa-4aaa-8aaa-111111111111": [
+          "### [Recon](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)",
+          "",
+          "Done."
+        ],
+        "22222222-bbbb-4bbb-8bbb-222222222222": [
+          "**[Onboarding](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222)**：",
+          "",
+          "Two steps left."
+        ],
+        "33333333-cccc-4ccc-8ccc-333333333333": [
+          "[Deposit](mewla://brain/work/33333333-cccc-4ccc-8ccc-333333333333) 在等中介回复。"
+        ],
+        "44444444-dddd-4ddd-8ddd-444444444444": [
+          "**[Docs](mewla://brain/work/44444444-dddd-4ddd-8ddd-444444444444)**: waiting."
+        ]
+      }
+    },
+    {
+      "name": "a sentence, code, a quote, a table and a line inside a paragraph are no heading",
+      "reply": [
+        "[Recon](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)",
+        "",
+        "[Deposit](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222) is waiting on it.",
+        "",
+        "Run `x`:",
+        "",
+        "```",
+        "[in code](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222)",
+        "```",
+        "",
+        "> [quoted](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222)",
+        "",
+        "| [cell](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222) |",
+        "|---|",
+        "",
+        "Also:",
+        "[mid paragraph](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222)"
+      ],
+      "headers": [
+        "11111111-aaaa-4aaa-8aaa-111111111111"
+      ],
+      "counts": {
+        "11111111-aaaa-4aaa-8aaa-111111111111": [
+          "[Recon](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)",
+          "",
+          "[Deposit](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222) is waiting on it.",
+          "",
+          "Run `x`:",
+          "",
+          "```",
+          "[in code](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222)",
+          "```",
+          "",
+          "> [quoted](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222)",
+          "",
+          "| [cell](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222) |",
+          "|---|",
+          "",
+          "Also:",
+          "[mid paragraph](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222)"
+        ],
+        "22222222-bbbb-4bbb-8bbb-222222222222": []
+      }
+    },
+    {
+      "name": "a next line that carries the sentence on keeps the link a link",
+      "reply": [
+        "[Recon](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)",
+        "the bank answered.",
+        "",
+        "More."
+      ],
+      "headers": [],
+      "counts": {
+        "11111111-aaaa-4aaa-8aaa-111111111111": [
+          "[Recon](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)",
+          "the bank answered.",
+          "",
+          "More."
+        ]
+      }
+    },
+    {
+      "name": "a next line that starts its own sentence or a list stays under the heading",
+      "reply": [
+        "[Recon](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)",
+        "Bank answered.",
+        "",
+        "[Deposit](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222)",
+        "- email them",
+        "- wait"
+      ],
+      "headers": [
+        "11111111-aaaa-4aaa-8aaa-111111111111",
+        "22222222-bbbb-4bbb-8bbb-222222222222"
+      ],
+      "counts": {
+        "11111111-aaaa-4aaa-8aaa-111111111111": [
+          "[Recon](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)",
+          "Bank answered."
+        ],
+        "22222222-bbbb-4bbb-8bbb-222222222222": [
+          "[Deposit](mewla://brain/work/22222222-bbbb-4bbb-8bbb-222222222222)",
+          "- email them",
+          "- wait"
+        ]
+      }
+    },
+    {
+      "name": "a heading that says more than the link is no Work heading",
+      "reply": [
+        "### [Recon](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111) and more",
+        "",
+        "Text."
+      ],
+      "headers": [],
+      "counts": {
+        "11111111-aaaa-4aaa-8aaa-111111111111": [
+          "### [Recon](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111) and more",
+          "",
+          "Text."
+        ]
+      }
+    },
+    {
+      "name": "a tagged ask counts for its Work from wherever it stands, with no link to it",
+      "reply": [
+        "Both cost the same.",
+        "",
+        "```mewla-ask work=22222222-bbbb-4bbb-8bbb-222222222222",
+        "Which one?",
+        "+ A",
+        "- B",
+        "```",
+        "",
+        "[Recon](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)",
+        "",
+        "Done."
+      ],
+      "headers": [
+        "11111111-aaaa-4aaa-8aaa-111111111111"
+      ],
+      "counts": {
+        "11111111-aaaa-4aaa-8aaa-111111111111": [
+          "[Recon](mewla://brain/work/11111111-aaaa-4aaa-8aaa-111111111111)",
+          "",
+          "Done."
+        ],
+        "22222222-bbbb-4bbb-8bbb-222222222222": [
+          "```mewla-ask work=22222222-bbbb-4bbb-8bbb-222222222222",
+          "Which one?",
+          "+ A",
+          "- B",
+          "```"
+        ]
+      }
+    },
+    {
+      "name": "a short id in an ask names its Work too, and another Work's ask is not this one's",
+      "reply": [
+        "See /tmp/film/shot.png.",
+        "",
+        "```mewla-ask work=22222222",
+        "Which one?",
+        "```"
+      ],
+      "headers": [],
+      "counts": {
+        "11111111-aaaa-4aaa-8aaa-111111111111": [
+          "See /tmp/film/shot.png."
+        ],
+        "22222222-bbbb-4bbb-8bbb-222222222222": [
+          "```mewla-ask work=22222222",
+          "Which one?",
+          "```"
+        ]
+      },
+      "attributed": [
+        "11111111-aaaa-4aaa-8aaa-111111111111"
+      ]
+    }
+  ]
+}

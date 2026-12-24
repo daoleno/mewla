@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/google/uuid"
@@ -150,13 +151,14 @@ func linksWork(linkID, workID string) bool {
 	return linkID == workID || (len(linkID) >= 8 && strings.HasPrefix(workID, linkID))
 }
 
-// brainRowsAboutWork is the Brain thread's replies about a Work, by structure
-// only:
+// brainRowsAboutWork is the Brain thread's replies about a Work, each cut to
+// what counts for it (replyFor), by structure only:
 //   - written in a Host turn that handled one of its events (the turn record
 //     names the Work; its accepted..settled window holds the rows, the
 //     settled time being the reply's own);
 //   - written in the Host turn during which the Work was created, after it;
-//   - or linking it (mewla://brain/work/<id>).
+//   - linking it (mewla://brain/work/<id>);
+//   - or asking for it (```mewla-ask work=<id>).
 //
 // A reply to the person's chat message is not matched by being next: Brain
 // answers queued messages in its own order (12-08: the row after a reply from
@@ -180,21 +182,15 @@ func brainRowsAboutWork(rows []TimelineItem, turns []TurnRecord, item Work, ids 
 		if row.CreatedAt.Before(item.CreatedAt) || strings.TrimSpace(row.Body) == "" {
 			continue
 		}
-		about := false
+		tied := false
 		for _, window := range windows {
 			if window.holds(row.CreatedAt) && (ids[window.workID] || window.holds(item.CreatedAt)) {
-				about = true
+				tied = true
 				break
 			}
 		}
-		if !about {
-			for _, match := range mewlaWorkLink.FindAllStringSubmatch(row.Body, -1) {
-				for id := range ids {
-					about = about || linksWork(match[1], id)
-				}
-			}
-		}
-		if about {
+		if text, about := replyFor(row.Body, ids, tied, nil); about {
+			row.Body = text
 			out = append(out, row)
 		}
 	}
@@ -264,7 +260,8 @@ type replyDetails struct {
 
 // buildWorkThread lays a Work's sources out as its thread, oldest first, and
 // says how many older items were left out. mention records, per item, the
-// texts that may name deliverables.
+// texts that may name deliverables, and whether they are Brain's words to the
+// person (a Worker's report and a scheduled run's result are not).
 func buildWorkThread(src workThreadSources, mention func(itemID string, at time.Time, text, details, sessionID string, fromBrain bool)) ([]WorkThreadItem, int) {
 	workers := map[string]WorkWorkerRecord{}
 	for _, record := range src.workers {
@@ -356,13 +353,14 @@ func buildWorkThread(src workThreadSources, mention func(itemID string, at time.
 				state = "failed"
 			}
 			text := workEventText(event)
-			mention(event.ID, event.CreatedAt, text, event.DetailsJSON, "", true)
+			mention(event.ID, event.CreatedAt, text, event.DetailsJSON, "", false)
 			add(WorkThreadItem{ID: event.ID, Kind: WorkThreadWorker, At: event.CreatedAt, Text: text, State: state, Name: "Calendar"})
 		}
 	}
 
 	for _, row := range src.brain {
-		item := WorkThreadItem{ID: row.ID, Kind: WorkThreadBrain, At: row.CreatedAt, Text: row.Body}
+		// The page draws no cards: what Brain asks reads as words.
+		item := WorkThreadItem{ID: row.ID, Kind: WorkThreadBrain, At: row.CreatedAt, Text: asks.Readable(row.Body)}
 		mention(item.ID, item.At, row.Body, "", "", true)
 		add(item)
 	}
