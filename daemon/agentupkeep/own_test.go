@@ -319,7 +319,8 @@ func TestWhatOutsideMewlaKeepsAnAgent(t *testing.T) {
 	processes = running
 }
 
-// An unreadable process list holds every update back, so it has to be readable.
+// What a person runs themselves is seen, on macOS too, and an unreadable list
+// would hold every update back.
 func TestTheProcessesOfThisComputerAreListed(t *testing.T) {
 	sleep := exec.Command("sleep", "30")
 	if err := sleep.Start(); err != nil {
