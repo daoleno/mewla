@@ -121,9 +121,9 @@ work going on: no blocked turn, card, row or push. The mode is the last one a
 hook reported, or else the transcript's last `permission-mode` record. A dialog
 still there after 3 seconds (the daemon restarted while it asked, or the Claude
 has no Mewla hooks) gets the Yes or No key, after the same delete check, only
-when it is tied to its pending call in the transcript and gives Claude's `rm`
-check as its reason; any other is shown after those 3 seconds, and one that
-cannot be answered after 20. The worktrees a Session made are kept in
+when it is tied to its pending call in the transcript, gives Claude's `rm`
+check as its reason and no `ask` rule may cover it; any other is shown after
+those 3 seconds, and one that cannot be answered after 20. The worktrees a Session made are kept in
 `agent-events/owned-worktrees.json`. Antigravity
 (`--dangerously-skip-permissions`) and OpenCode (`--auto`) asks are answered
 here too.

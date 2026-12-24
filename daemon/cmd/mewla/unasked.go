@@ -341,6 +341,11 @@ func (s *agentEventService) unaskedPrompts(recorded func(classifier.Worker) stri
 			return &watcher.UnaskedAnswer{Leave: true}
 		}
 		command := prompt.Summary
+		// Where a rule and the check both apply, the dialog may give the check:
+		// the hook left it, so the screen does too.
+		if watcher.ClaudeRulesMayCover(s.askRules(sessionID, worker.Cwd, state.env), prompt.Tool, command) {
+			return &watcher.UnaskedAnswer{Leave: true}
+		}
 		places := s.places(sessionID, worker.Cwd, state.env)
 		if state.env == nil {
 			// Which scratch is its own is not known, so none is judged.
