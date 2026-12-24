@@ -70,6 +70,9 @@ const (
 	// before it is one of the daemon's Sessions.
 	launchWait  = time.Minute
 	launchGrace = 30 * time.Second
+	// unaskedTries is how often a new Codex may not answer before the one
+	// that worked is put back.
+	unaskedTries = 3
 	// wantedEvery bounds how often an unknown model asks for a pass.
 	wantedEvery = time.Hour
 )
@@ -136,6 +139,9 @@ type installing struct {
 	To   string         `json:"to"`
 	Copy agentcopy.Copy `json:"copy"`
 	Kept aside          `json:"kept"`
+	// Unasked counts how often in a row the new one could not be asked
+	// whether it starts (noVerdict).
+	Unasked int `json:"unasked,omitempty"`
 }
 
 // Options configure a Keeper.
@@ -439,7 +445,8 @@ func (k *Keeper) Pass(ctx context.Context) {
 	}
 	k.mu.Lock()
 	r := k.codex
-	if k.again {
+	asked := k.again
+	if asked {
 		r.Skipped = ""
 	}
 	k.wanted, k.again, k.passing = false, false, true
@@ -449,14 +456,14 @@ func (k *Keeper) Pass(ctx context.Context) {
 		k.passing = false
 		k.mu.Unlock()
 	}()
-	k.passCodex(ctx, &r)
+	k.passCodex(ctx, asked, &r)
 	if ctx.Err() != nil {
 		return // the daemon is stopping: nothing learned
 	}
 	_ = k.keepRecord(r)
 }
 
-func (k *Keeper) passCodex(ctx context.Context, r *record) {
+func (k *Keeper) passCodex(ctx context.Context, asked bool, r *record) {
 	path := k.path()
 	r.CheckedAt, r.RetryAt, r.Waiting, r.ServiceWaiting = k.now(), time.Time{}, false, false
 	if r.Installing != nil && !k.mend(ctx, path, r) {
@@ -474,13 +481,15 @@ func (k *Keeper) passCodex(ctx context.Context, r *record) {
 	}
 	broken := false
 	switch {
-	case err != nil && noVerdict(err):
-		logger.Info("Codex does not say its version now", applog.Err(err), slog.String("path", copy.Program))
-		r.RetryAt = k.now().Add(soon)
+	case err != nil && noVerdict(err) && !asked:
+		// Nothing to install over yet, and nothing that starts either.
+		logger.Warn("Codex could not be asked for its version", applog.Err(err), slog.String("path", copy.Program))
+		r.Latest, r.Reason, r.Cause, r.RetryAt = "", ReasonBroken, cause(err), k.now().Add(pollEvery)
 		return
 	case err != nil:
-		// Said first; the next pass installs over it.
-		broken = r.Reason == ReasonBroken
+		// Said first; the next pass installs over it, or this one when the
+		// person has read it and pressed Try again.
+		broken = r.Reason == ReasonBroken || asked
 		r.Copy, r.Latest, r.Reason, r.Cause = copy, "", ReasonBroken, cause(err)
 		if !broken {
 			r.RetryAt = k.now().Add(soon)
@@ -494,6 +503,9 @@ func (k *Keeper) passCodex(ctx context.Context, r *record) {
 			r.Held = ""
 		}
 		r.Copy, r.Version = copy, version
+		if r.Reason == ReasonBroken {
+			r.Latest, r.Reason, r.Cause = "", "", ""
+		}
 	}
 	k.passCommand(ctx, copy, path, broken, r)
 	if ctx.Err() == nil && !r.Waiting && r.Reason != ReasonBroken {
@@ -617,8 +629,7 @@ func (k *Keeper) settle(ctx context.Context, src source, installErr error, path 
 	if ctx.Err() != nil {
 		return // the next daemon goes on from the note
 	}
-	if noVerdict(err) {
-		r.Reason, r.Latest, r.Cause, r.RetryAt = ReasonFailed, cut.To, cause(err), k.now().Add(pollEvery)
+	if k.askLater(err, r) {
 		return
 	}
 	if err == nil && !newer(cut.To, now) {
@@ -627,7 +638,7 @@ func (k *Keeper) settle(ctx context.Context, src source, installErr error, path 
 		logger.Info("updated Codex", slog.String("from", cut.From), slog.String("to", now), slog.String("by", src.Command()))
 		return
 	}
-	problem := errors.Join(installErr, err)
+	problem, why := errors.Join(installErr, err), causeOf(installErr, err)
 	if err != nil {
 		// Nothing starts any more: put back what did.
 		backErr := cut.Kept.putBack()
@@ -637,7 +648,11 @@ func (k *Keeper) settle(ctx context.Context, src source, installErr error, path 
 			return
 		}
 	}
-	r.Latest, r.Cause = cut.To, cause(problem)
+	r.Latest, r.Cause = cut.To, why
+	if err != nil && noVerdict(err) {
+		k.unsure(err, r)
+		return
+	}
 	if err != nil {
 		// Still noted as begun: the next pass goes on from here.
 		r.Reason, r.RetryAt = ReasonBroken, k.now().Add(soon)
@@ -647,6 +662,30 @@ func (k *Keeper) settle(ctx context.Context, src source, installErr error, path 
 	_, r.Installing = cut.Kept.drop(), nil
 	r.Version, r.Reason = now, ReasonFailed
 	k.report("codex "+cut.To, "the update did not take, Codex stays on "+now, problem)
+}
+
+// askLater reports that err says nothing about the new Codex yet, and has it
+// asked again in a few minutes; meanwhile the page says that it does not start.
+// After a few times the answer is no: a working one lies aside.
+func (k *Keeper) askLater(err error, r *record) bool {
+	cut := r.Installing
+	if !noVerdict(err) {
+		return false
+	}
+	if cut.Unasked++; cut.Unasked >= unaskedTries {
+		return false
+	}
+	r.Latest, r.Reason, r.Cause, r.RetryAt = cut.To, ReasonBroken, cause(err), k.now().Add(pollEvery)
+	return true
+}
+
+// unsure ends an install with the working copy back in its place, on a
+// computer that does not get to say whether it starts.
+func (k *Keeper) unsure(err error, r *record) {
+	cut := r.Installing
+	_, r.Installing = cut.Kept.drop(), nil
+	r.Copy, r.Version = cut.Copy, cut.From
+	r.Latest, r.Reason, r.Cause, r.RetryAt = cut.To, ReasonBroken, cause(err), k.now().Add(pollEvery)
 }
 
 // mend ends an install that was begun and not ended: by a daemon that ended
@@ -664,7 +703,10 @@ func (k *Keeper) mend(ctx context.Context, path string, r *record) bool {
 	if leave != nil {
 		src = nil
 	}
-	if src != nil && !noVerdict(err) {
+	if k.askLater(err, r) {
+		return false
+	}
+	if src != nil {
 		src.Tidy()
 	}
 	if err == nil {
@@ -673,22 +715,30 @@ func (k *Keeper) mend(ctx context.Context, path string, r *record) bool {
 		r.Copy, r.Version, r.Latest, r.Reason, r.Cause = cut.Copy, now, "", "", ""
 		return true
 	}
-	if noVerdict(err) {
-		r.RetryAt = k.now().Add(pollEvery)
-		return false
-	}
 	logger.Warn("the update of Codex was cut off, and it does not start", applog.Err(err), slog.String("to", cut.To))
 	// The working copy first: it needs no network.
 	if backErr := cut.Kept.putBack(); backErr == nil {
-		if now, err = k.runs(ctx, path, cut.Copy); err == nil {
+		why := cause(err)
+		now, err = k.runs(ctx, path, cut.Copy)
+		if ctx.Err() != nil {
+			return false
+		}
+		if err == nil {
 			_, r.Installing = cut.Kept.drop(), nil
 			r.Copy, r.Version, r.Latest, r.Reason, r.Cause = cut.Copy, now, "", "", ""
 			logger.Info("put the working Codex back", slog.String("version", now))
+			if cut.Unasked >= unaskedTries {
+				// It was not cut off, it never answered: not again at once.
+				r.Latest, r.Reason, r.Cause = cut.To, ReasonFailed, why
+				k.report("codex "+cut.To, "the new Codex never said that it starts, Codex stays on "+now, errors.New(why))
+				return false
+			}
 			return true
 		}
-	}
-	if ctx.Err() != nil {
-		return false
+		if noVerdict(err) {
+			k.unsure(err, r)
+			return false
+		}
 	}
 	if src == nil {
 		r.Latest, r.Reason, r.Cause, r.RetryAt = cut.To, ReasonBroken, cause(err), k.now().Add(soon)

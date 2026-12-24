@@ -344,6 +344,9 @@ model. No account and no tokens. One that fails is remembered as skipped in
 `<state>/agent-updates.json` and reported as `agent_update`, which Brain's Watch
 reads. Running out of time is never a failure (`errCheckLate`): a screen is
 unreadable only when it shows the whole turn and still does not read as ready.
+A crash is a failure: a program cut in half ends that way. Being killed is one
+only when it happens three times in a row (macOS kills a program with a broken
+signature each time).
 
 An install is noted in the state file before it begins. What it replaces is set
 aside on the same disk (`.mewla-kept`, `keep.go`) and dropped once the new

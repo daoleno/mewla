@@ -31,6 +31,13 @@ func (k *Keeper) Agents(ctx context.Context) []Status {
 		if err != nil {
 			continue
 		}
+		if id == "codex" {
+			wait.Go(func() {
+				status := k.codexNow(ctx, copy, path)
+				found[i] = &status
+			})
+			continue
+		}
 		wait.Go(func() {
 			found[i] = &Status{ID: id, Version: sayVersion(ctx, copy.Program, personEnv(path, filepath.Dir(copy.Program)))}
 		})
@@ -38,23 +45,33 @@ func (k *Keeper) Agents(ctx context.Context) []Status {
 	wait.Wait()
 	list := []Status{}
 	for _, status := range found {
-		if status == nil {
-			continue
+		if status != nil {
+			list = append(list, *status)
 		}
-		if status.ID == "codex" && status.Reason == "" {
-			version := status.Version
-			*status = k.Codex()
-			// Updated by hand since the last pass: its reason is over.
-			if version != "" && version != status.Version {
-				if !status.Service {
-					*status = Status{ID: "codex", Updating: status.Updating}
-				}
-				status.Version = version
-			}
-		}
-		list = append(list, *status)
 	}
 	return list
+}
+
+// codexNow is what the last pass knows, corrected by what Codex says now.
+func (k *Keeper) codexNow(ctx context.Context, copy agentcopy.Copy, path string) Status {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	version, err := k.version(ctx, copy.Program, personEnv(path, filepath.Dir(copy.Program)))
+	status := k.Codex()
+	switch {
+	case k.Installing(), status.Reason == ReasonBroken && err != nil:
+	case err != nil && !noVerdict(err):
+		status = Status{ID: "codex", Reason: ReasonBroken, Cause: cause(err), Updating: status.Updating}
+	case err != nil:
+		status.Version = ""
+	case version != status.Version:
+		// Updated by hand since the last pass: its reason is over.
+		if !status.Service {
+			status = Status{ID: "codex", Updating: status.Updating}
+		}
+		status.Version = version
+	}
+	return status
 }
 
 // sayVersion asks each time: all of them together take half a second, and what

@@ -38,7 +38,7 @@ while [ $# -gt 0 ]; do
   esac; shift
 done
 version=${last##*@}; [ "$version" = latest ] && version=$(cat "$here/latest")
-put() { mkdir -p "$1/bin"; printf '#!/bin/sh\n[ "%s" = broken ] && { echo "cannot find its program" >&2; exit 1; }\necho codex-cli %s\n' "$3" "$2" > "$1/bin/codex.js"; chmod +x "$1/bin/codex.js"; }
+put() { mkdir -p "$1/bin"; printf '#!/bin/sh\ncase %s in broken) echo "cannot find its program" >&2; exit 1;; crash) kill -SEGV $$;; killed) kill -KILL $$;; esac\necho codex-cli %s\n' "$3" "$2" > "$1/bin/codex.js"; chmod +x "$1/bin/codex.js"; }
 if [ $global = no ]; then
   put "$prefix/node_modules/@openai/codex" "$version" ok; mkdir -p "$prefix/node_modules/.bin"
   ln -s ../@openai/codex/bin/codex.js "$prefix/node_modules/.bin/codex"; exit 0
@@ -231,6 +231,90 @@ func TestAReleaseThatDoesNotStartGivesWayToTheOneThatDidWithoutNetwork(t *testin
 		t.Fatalf("the page shows %+v", got)
 	}
 	h.nothingLeft()
+}
+
+// A program cut in half ends by a signal, not by a word.
+func TestAReleaseThatCrashesGivesWayToTheOneThatWorked(t *testing.T) {
+	for mode, want := range map[string]string{"crash": "It crashes", "killed": "It is stopped each time it starts"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			h := newNPMHome(t, "0.177.4", "0.180.0")
+			h.set("mode", mode)
+			k := h.keeper()
+			k.Pass(context.Background())
+			if got := h.says(); got != "0.177.4" {
+				t.Fatalf("now %q", got)
+			}
+			if got := k.Agents(context.Background())[0]; got.Reason != ReasonFailed || got.Version != "0.177.4" || got.Cause != want {
+				t.Fatalf("the page shows %+v", got)
+			}
+			h.nothingLeft()
+		})
+	}
+}
+
+func TestACodexThatCrashesIsSaidAtOnceAndInstalledOver(t *testing.T) {
+	h := newNPMHome(t, "0.180.0", "0.180.0")
+	k := h.keeper()
+	k.Pass(context.Background())
+	crash := func() {
+		if err := os.WriteFile(filepath.Join(h.packages, "codex", "bin", "codex.js"), []byte("#!/bin/sh\nkill -SEGV $$\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	crash()
+	want := Status{ID: "codex", Reason: ReasonBroken, Cause: "It crashes"}
+	if got := k.Agents(context.Background())[0]; got != want {
+		t.Fatalf("before any pass the page shows %+v", got)
+	}
+	k.Pass(context.Background())
+	if got := k.Agents(context.Background())[0]; got.Reason != ReasonBroken || got.Version != "" {
+		t.Fatalf("the page shows %+v", got)
+	}
+	k.Pass(context.Background())
+	if got := h.says(); got != "0.180.0" {
+		t.Fatalf("now %q", got)
+	}
+	// The person presses Try again: no second pass.
+	crash()
+	k.Retry()
+	k.Pass(context.Background())
+	if got := k.Agents(context.Background())[0]; got != (Status{ID: "codex", Version: "0.180.0"}) {
+		t.Fatalf("the page shows %+v", got)
+	}
+}
+
+func TestANewCodexThatNeverAnswersGivesWayAfterAFewTries(t *testing.T) {
+	h := newNPMHome(t, "0.177.4", "0.180.0")
+	k := h.keeper()
+	k.version = func(ctx context.Context, program string, env []string) (string, error) {
+		version, err := codexVersion(ctx, program, env)
+		if version == "0.180.0" {
+			return "", errCheckLate
+		}
+		return version, err
+	}
+	for range unaskedTries - 1 {
+		k.Pass(context.Background())
+		if got := k.Agents(context.Background())[0]; got.Reason != ReasonBroken || got.Version != "" || got.Cause != "It took too long" {
+			t.Fatalf("the page shows %+v", got)
+		}
+	}
+	k.Pass(context.Background())
+	if got := k.Agents(context.Background())[0]; h.says() != "0.177.4" || got.Reason != ReasonFailed || got.Version != "0.177.4" || h.installs() != "0.180.0" {
+		t.Fatalf("now %q after installs of %q, the page shows %+v", h.says(), h.installs(), got)
+	}
+	h.nothingLeft()
+}
+
+func TestStoppedOnceIsNoVerdict(t *testing.T) {
+	program := filepath.Join(t.TempDir(), "codex")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\n[ -e \"$0.once\" ] || { : > \"$0.once\"; kill -KILL $$; }\necho codex-cli 0.180.0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if version, err := codexVersion(context.Background(), program, os.Environ()); version != "0.180.0" {
+		t.Fatalf("%q %v", version, err)
+	}
 }
 
 func TestACodexThatDoesNotStartIsSaidAndThenInstalledOver(t *testing.T) {

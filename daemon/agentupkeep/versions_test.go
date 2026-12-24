@@ -16,7 +16,7 @@ import (
 func TestInstalledAgentsSayTheVersionThatRuns(t *testing.T) {
 	dir := t.TempDir()
 	say := func(name, version string) {
-		script := "#!/bin/sh\necho '" + name + " v" + version + " (build 9)'\n"
+		script := "#!/bin/sh\necho '" + name + "-cli " + version + " (build 9)'\n"
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}

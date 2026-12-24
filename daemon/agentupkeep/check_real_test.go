@@ -74,6 +74,7 @@ func TestRealCodexCheckTellsSlowFromBroken(t *testing.T) {
 		"draws after 50 s":            {tui + "sleep 50;; esac", 0o755, "passes"},
 		"its server comes after 30 s": {`case " $* " in *" --help "*) ;; *" app-server "*) sleep 30;; esac`, 0o755, "late"},
 		"may not be started here":     {"", 0o644, "late"},
+		"crashes":                     {`[ "$1" = --version ] && kill -SEGV $$`, 0o755, "refused"},
 		"lists no models":             {`[ "$1" = debug ] && { echo '{}'; exit 0; }`, 0o755, "refused"},
 		"has no such server":          {`case " $* " in *" app-server "*) echo "error: unexpected argument '--listen' found" >&2; exit 2;; esac`, 0o755, "refused"},
 		"ends at start":               {tui + "echo boom; exit 1;; esac", 0o755, "refused"},
