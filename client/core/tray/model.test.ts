@@ -152,6 +152,13 @@ describe("tray model", () => {
     expect(m.done.map((r) => r.key)).toEqual(["session:c"]);
   });
 
+  test("a Work of a thing keeps a row of its own for the reply in Chat that is about it", () => {
+    const m = trayModel(input({ work: list({ progress: [{ id: "w1", thing: "t1", title: "The shed", state: "Roof next", works: ["w1", "w2"], parts: [
+      { id: "w1", title: "Raise the frame", state: "Bolting", section: "progress" }, { id: "w2", title: "Order the roof", line: "For the quote", section: "waiting" }] }] }) }));
+    expect(m.progress.map((row) => [row.title, row.target.open, row.count])).toEqual([["The shed", "thing", 2]]);
+    expect(m.parts.map((row) => [row.title, row.line || row.end, row.target])).toEqual([["Raise the frame", "Bolting", { open: "work", workId: "w1" }], ["Order the roof", "For the quote", { open: "work", workId: "w2" }]]);
+  });
+
   test("a Work whose Worker's computer is not heard from says so; one that is there keeps its one line", () => {
     const m = trayModel(input({
       workers: [worker("a", { computer: "Attic", computer_id: "D1", computer_quiet_since: "2026-11-01T10:00:00Z" }), worker("b", { computer: "Attic" })],

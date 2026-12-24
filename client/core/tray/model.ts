@@ -11,7 +11,7 @@ import type { AgentKind, TerminalFlavor } from "../sessions/workerPresentation";
 import type { Worker, WorkerApproval, WorkerPrompt } from "../sessions/workers";
 import { questionTitle, type BrainAsk } from "../timeline/asks";
 import { promptRequestKey } from "../timeline/types";
-import { ringMark, stuckFor, waitDay, type WorkList, type WorkListRow, type WorkSection } from "../work/list";
+import { ringMark, SECTIONS, stuckFor, waitDay, type WorkList, type WorkListRow, type WorkSection } from "../work/list";
 import { brainWorkSurface, workName } from "../work/surface";
 import { brainProviderLabel } from "../brainMenu";
 import type { ProgressMark } from "../work/judgedProgress";
@@ -231,6 +231,8 @@ export interface TrayModel {
   stuck: TrayRow[];
   /** For someone, a date, or to be started; the earliest first. */
   waiting: TrayRow[];
+  /** Each Work of a thing of several, as a row of its own: the thing has the one row above. */
+  parts: TrayRow[];
   /** The projects of the open Work, most rows first; empty unless two or more have open Work. */
   projects: string[];
   today: TrayRow[];
@@ -470,6 +472,7 @@ export function trayModel(input: TrayInput): TrayModel {
   const stuck = work.stuck.map((row) => sectionRow("stuck", row, sessions, input.now));
   const waiting = work.waiting.map((row) => sectionRow("waiting", row, sessions, input.now));
   const fresh = work.fresh.map((row) => sectionRow("fresh", row, sessions, input.now));
+  const parts = SECTIONS.flatMap((section) => work[section]).flatMap((row) => row.parts ?? []).map((part) => sectionRow(part.section ?? "progress", part, sessions, input.now));
   const done = own.filter((worker) => worker.status === "done" || worker.status === "failed").sort(newest((worker) => worker.updated_at ?? worker.started_at)).map((worker) => sessionRow(worker, input.now));
 
   const todayRows: TrayRow[] = [...input.today]
@@ -504,6 +507,7 @@ export function trayModel(input: TrayInput): TrayModel {
     progress,
     stuck,
     waiting,
+    parts,
     projects: projectsOf([...needs, ...fresh, ...progress, ...stuck, ...waiting]),
     today,
     todayCount: todayRows.length,
