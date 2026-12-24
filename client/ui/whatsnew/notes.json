@@ -5,6 +5,7 @@
       "date": "2026-12-24",
       "highlights": [],
       "fixes": [
+        "Codex and its models stay up to date by themselves; a computer's page shows each agent's version.",
         "Codex's Persistent mode: ask Brain for it; the Worker can sleep for hours, and a message wakes it."
       ]
     },

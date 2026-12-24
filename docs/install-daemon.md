@@ -177,7 +177,8 @@ command restarts it; `mewla restart` does so any time.
 Release builds on Linux, Windows and the macOS CLI check every hour and install
 a new stable release by themselves. [Mewla for Mac](mac-app.md#updates) updates
 as a whole app. Betas and builds from source do not update themselves, and
-`MEWLA_NO_AUTOUPDATE=1` turns it off.
+`MEWLA_NO_AUTOUPDATE=1` turns it off. Mewla also keeps
+[Codex up to date](executors.md#kept-up-to-date).
 
 An update waits for a moment that cuts nothing: no permission question
 waiting, no message being typed to Brain, no Screen view open, no agent using

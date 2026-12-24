@@ -200,6 +200,8 @@ func (m *portableDelegatedResourceManager) stopLease(unit, reason string) error 
 	if err != nil {
 		return err
 	}
+	// A service of the whole computer that was first started here stays.
+	KeepSharedServicesApart()
 	// First the Session's slice: it holds what the owned-process match cannot
 	// find (setsid plus env -i, tmux panes, a nested Mewla's host).
 	if slices, err := stopSessionSlice(unit); err != nil && !errors.Is(err, userunit.ErrUnsupported) {

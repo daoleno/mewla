@@ -716,7 +716,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 		w.ObserveSessions(piFollow.Observe)
 		senders, stops = append(senders, piFollow.send), append(stops, piFollow.interrupt)
 	}
+	agentKeeper := newAgentKeeper(authManager.StorageDir(), besideInstalledMewla(), w)
 	w.SetHiddenLaunchAdapter(func(executorID, command string) (agentevents.Launch, error) {
+		launchingCodex(agentKeeper, command) // Brain's own, before anything wraps the command
 		switch providerOf(execs, executorID, command) {
 		case claudeadapter.Provider:
 			return agentevents.Launch{Command: claudeadapter.WithTurnHooks(command, hostHook)}, nil
@@ -1054,6 +1056,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	phoneManager := phone.NewManager(phone.Options{})
 	agentUse.SetPhone(phoneManager.Status)
 	w.SetAgentTools(func(command string, worker bool) string {
+		launchingCodex(agentKeeper, command)
 		// The screen and the phone act for a named Worker, so only sessions that
 		// carry their Worker identity get them.
 		computer := worker && agentUse.ComputerReady()
@@ -1087,6 +1090,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 				return 0
 			},
 			ModelRequests: profileOwner.ModelRequestsInFlight,
+			AgentInstall:  agentKeeper.Installing,
 		})
 	}
 	updater := newDaemonUpdater(Version, authManager.StorageDir(), cfg.addr, authManager.DaemonID(),
@@ -1110,6 +1114,8 @@ func runDaemon(args []string, stderr io.Writer) error {
 	controlHandler.restarter = newInPlaceRestarter(authManager.StorageDir(), updater.Updating,
 		func(r *daemonReexec) { restartDaemon(r) })
 	go updater.Run(ctx)
+	srv.SetAgentKeeper(agentKeeper)
+	go agentKeeper.Run(ctx)
 	srv.SetPhone(phoneManager)
 	go srv.RunFriendsNotifier(ctx)
 	go reportOutage(ctx, stateDir, outages, brainService)

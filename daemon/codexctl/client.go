@@ -868,3 +868,27 @@ func (c *Client) Attach(ctx context.Context, threadID string) (thread json.RawMe
 	}
 	return parsed.Thread, strings.TrimSpace(parsed.ReasoningEffort), nil
 }
+
+// ActiveThreads counts the loaded threads with a turn under way, one that
+// waits on an approval or sleeps included: a server that restarts ends them.
+func (c *Client) ActiveThreads(ctx context.Context) (int, error) {
+	ids, err := c.LoadedThreadIDs(ctx)
+	if err != nil {
+		return 0, err
+	}
+	active := 0
+	for _, id := range ids {
+		raw, err := c.call(ctx, "thread/read", map[string]any{"threadId": id, "includeTurns": false})
+		if err != nil {
+			return 0, err
+		}
+		thread, err := parseThread(raw)
+		if err != nil {
+			return 0, err
+		}
+		if threadRank(ThreadInfo{Status: ThreadStatus(thread.State)}) == 3 {
+			active++
+		}
+	}
+	return active, nil
+}
