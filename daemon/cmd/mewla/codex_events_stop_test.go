@@ -29,6 +29,8 @@ type stopAppServer struct {
 	pageSize int
 	// keep names processes terminate answers terminated=false for.
 	keep map[string]bool
+	// refuse names the methods answered with an error, and its words.
+	refuse map[string]string
 }
 
 func startStopAppServer(t *testing.T, terminals []codexctl.BackgroundTerminal, pageSize int) (*stopAppServer, string) {
@@ -64,6 +66,13 @@ func startStopAppServer(t *testing.T, terminals []codexctl.BackgroundTerminal, p
 				continue
 			}
 			result := f.answer(req.Method, req.Params)
+			f.mu.Lock()
+			refusal := f.refuse[req.Method]
+			f.mu.Unlock()
+			if refusal != "" {
+				_ = ws.WriteJSON(map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": map[string]any{"code": -32000, "message": refusal}})
+				continue
+			}
 			_ = ws.WriteJSON(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
 		}
 	})}
@@ -141,7 +150,7 @@ func TestCodexStopTerminatesOnlyTheInterruptedTurnsBackgroundTerminal(t *testing
 
 	hub := agentevents.NewHub()
 	var reports []agentevents.Event
-	hub.OnCommandsStopped(func(e agentevents.Event) { reports = append(reports, e) })
+	hub.OnMewlaLine(func(e agentevents.Event) { reports = append(reports, e) })
 	events := newCodexEvents(ctx, hub)
 	session := &codexSession{workerID: "%1", client: client, thread: "t-1"}
 	events.sessions["%1"] = session
@@ -192,7 +201,7 @@ func TestCodexStopOfATurnWithNoOpenCommandListsNothing(t *testing.T) {
 	defer client.Close()
 	hub := agentevents.NewHub()
 	reported := false
-	hub.OnCommandsStopped(func(agentevents.Event) { reported = true })
+	hub.OnMewlaLine(func(agentevents.Event) { reported = true })
 	events := newCodexEvents(ctx, hub)
 	session := &codexSession{workerID: "%1", client: client, thread: "t-1"}
 	events.sessions["%1"] = session

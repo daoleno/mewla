@@ -686,6 +686,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 			}
 			return codexTurnContext(authManager.StorageDir(), brainService.AskNote())
 		}
+		codexFollow.doneAt = delegatedDoneAt(brainStore.Turn)
 		codexFollow.stated = func(sessionID string) bool { return sessionID == brainService.CurrentHostSessionID() }
 		w.ObserveSessions(codexFollow.Observe)
 	}
@@ -984,7 +985,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 		recordAgentResolution(answeredRequests, workerID, approval, e, srv.SettleTerminalAnswer)
 	})
 	eventHub.OnApprovalsChanged(srv.WorkerApprovalsChanged)
-	eventHub.OnCommandsStopped(func(e agentevents.Event) { srv.RecordStoppedCommands(stoppedCommandsRecord(e)) })
+	eventHub.OnMewlaLine(func(e agentevents.Event) { srv.RecordStoppedCommands(stoppedCommandsRecord(e)) })
 	agentEvents.gate = permissionGateHooks(w, brainStore, brainService, srv.WorkerApprovalsChanged)
 	agentEvents.gate.noteAsk, agentEvents.gate.brainAnswering, agentEvents.gate.handOver = srv.NotePromptAsk, srv.BrainAnswering, srv.HandOverPrompt
 	w.SetApprovalHold(agentEvents.holdsApproval)
@@ -3549,6 +3550,9 @@ func writeControlResponse(w io.Writer, resp control.Response, asJSON bool) error
 			}
 			if len(executor.ReasoningLevels) > 0 {
 				fmt.Fprintf(w, "    levels: %s\n", strings.Join(executor.ReasoningLevels, ", "))
+			}
+			if executor.OffersError != "" {
+				fmt.Fprintf(w, "    not known: %s\n", executor.OffersError)
 			}
 		}
 		return nil

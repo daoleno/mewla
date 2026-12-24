@@ -50,6 +50,9 @@ type codexEvents struct {
 	// stated says whether a Session's replies must say what they need from the
 	// person (Brain's host; codexStatement). Set before the first Session.
 	stated func(sessionID string) bool
+	// doneAt says when a delegated Worker reported its work done, false while
+	// it has not (delegatedDoneAt). Set before the first Session.
+	doneAt func(sessionID string) (time.Time, bool)
 	// gatewayServes says whether Mewla's machine gateway answers a model, for
 	// a Session whose Codex sends its turns there.
 	gatewayServes func(model string) bool
@@ -314,6 +317,7 @@ func (s *codexSession) run(ctx context.Context) {
 				s.noteCommand(notification.Method, notification.Params)
 			}
 			s.publish(s.mapper.Notification(notification.Method, notification.Params, s.owner.now().UTC())...)
+			s.persistentStep(ctx, notification.Method, notification.Params)
 			replies.Notification(notification.Method, notification.Params, s.mapper.Thread())
 			s.checkStatement(ctx, client, notification.Method, notification.Params, s.mapper.Thread())
 			if thread := s.mapper.Thread(); thread != "" {
@@ -360,6 +364,13 @@ func (s *codexSession) run(ctx context.Context) {
 			}
 			attached[outcome.thread] = true
 			s.publish(s.mapper.Notification("thread/started", outcome.threadJSON, s.owner.now().UTC())...)
+			s.mapper.SetEffort(outcome.effort)
+			s.publish(s.mapper.Resumed(outcome.threadJSON, s.owner.now().UTC())...)
+			s.noteResumedCommands(outcome.threadJSON, s.mapper.Turn())
+			if outcome.effort == codexPersistentEffort && !outcome.active {
+				// Its last turn may have ended while no daemon ran.
+				s.endPersistentIfDone(ctx)
+			}
 			replies.Resumed(outcome.threadJSON, s.mapper.Thread())
 			if outcome.active {
 				s.publish(s.mapper.Notification("thread/status/changed", outcome.statusJSON, s.owner.now().UTC())...)
@@ -427,6 +438,37 @@ func (s *codexSession) noteCommand(method string, params json.RawMessage) {
 	s.commands[p.TurnID] = append(s.commands[p.TurnID], codexCommand{itemID: p.Item.ID, command: p.Item.Command})
 }
 
+// noteResumedCommands keeps the commands turnID already had open when its
+// thread was attached, so a Stop after a daemon restart ends them too.
+func (s *codexSession) noteResumedCommands(threadJSON json.RawMessage, turnID string) {
+	var p struct {
+		Thread struct {
+			Turns []struct {
+				ID    string            `json:"id"`
+				Items []json.RawMessage `json:"items"`
+			} `json:"turns"`
+		} `json:"thread"`
+	}
+	if turnID == "" || len(s.openCommands(turnID)) > 0 || json.Unmarshal(threadJSON, &p) != nil {
+		return
+	}
+	for _, turn := range p.Thread.Turns {
+		if turn.ID != turnID {
+			continue
+		}
+		for _, item := range turn.Items {
+			var state struct {
+				Status string `json:"status"`
+			}
+			if json.Unmarshal(item, &state) != nil || state.Status != "inProgress" {
+				continue
+			}
+			started, _ := json.Marshal(map[string]any{"turnId": turnID, "item": item})
+			s.noteCommand("item/started", started)
+		}
+	}
+}
+
 // openCommands are the commandExecution items turnID started that have not
 // completed.
 func (s *codexSession) openCommands(turnID string) []codexCommand {
@@ -481,6 +523,7 @@ func (s *codexSession) dial(ctx context.Context) *codexctl.Client {
 type attachOutcome struct {
 	thread     string
 	tries      int
+	effort     string
 	threadJSON json.RawMessage
 	statusJSON json.RawMessage
 	active     bool
@@ -501,7 +544,7 @@ func (s *codexSession) attach(ctx context.Context, client *codexctl.Client, thre
 			return attachOutcome{thread: thread, tries: tries, err: errAttachThreadLeft}
 		}
 		callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		raw, err := client.Attach(callCtx, thread)
+		raw, effort, err := client.Attach(callCtx, thread)
 		cancel()
 		if err == nil {
 			var described struct {
@@ -513,7 +556,7 @@ func (s *codexSession) attach(ctx context.Context, client *codexctl.Client, thre
 			_ = json.Unmarshal(raw, &described)
 			statusJSON, _ := json.Marshal(map[string]any{"threadId": thread, "status": map[string]any{"type": described.Status.Type}})
 			threadJSON, _ := json.Marshal(map[string]any{"thread": json.RawMessage(raw)})
-			return attachOutcome{thread: thread, tries: tries, threadJSON: threadJSON, statusJSON: statusJSON, active: described.Status.Type == "active"}
+			return attachOutcome{thread: thread, tries: tries, effort: effort, threadJSON: threadJSON, statusJSON: statusJSON, active: described.Status.Type == "active"}
 		}
 		lastErr = err
 		select {

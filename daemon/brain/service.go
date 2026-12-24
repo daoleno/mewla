@@ -2583,7 +2583,7 @@ func (s *Service) ReconcileDelegatedSessions(workers []*classifier.Worker) {
 						At: now, Summary: "Delegated turn running",
 					})
 					if applyErr == nil && providerObservationOwnsTurn(snapshot, observation) &&
-						!observation.ProgressAt.After(now) && !observation.ProgressAt.Before(now.Add(-lifecycle.LeaseGrace)) {
+						observation.Lively(now, lifecycle.LeaseGrace) {
 						if _, _, ownerErr := s.store.ReassertLiveTurnOwnership(item.ID, item.AttemptSessionID, turn.TurnID); ownerErr != nil {
 							passChanges.Err(logger, slog.LevelWarn, "live owner "+item.ID, "live Work ownership repair failed", ownerErr, applog.Work(item.ID))
 						}

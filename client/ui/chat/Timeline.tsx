@@ -134,6 +134,8 @@ export type MessageHandlers = {
   onUserMessage?: (item: MessageTimelineItem) => void;
   /** When the running turn started (the provider's own clock): "Working · 1:05". */
   workingSince?: () => string | undefined;
+  /** "∞ Sleeping until 15:40" while the running turn sleeps, instead of "Working". */
+  sleeping?: () => string;
   /** A link pressed in a reply: a web page, or a file the Session wrote. None: the chat's own (`openChatLink` on Brain's files). */
   onLink?: (url: string) => void;
   /** A file a tool call names, pressed. None: the chat's own (`openChatPath` on Brain's files). */
@@ -180,10 +182,10 @@ function FindWell() {
   return <View class="absolute bottom-0 left-2 right-2 top-0 rounded-(--radius-menu) bg-foreground/[0.06]" style={{ pointerEvents: "none" }} />;
 }
 
-/** "Working" with the turn's elapsed time, on the clock the tray and Work rows read, a light running through the words (kit/Shimmer). */
-function WorkingRow(props: { since: () => string | undefined }) {
+/** A sleeping turn says so, still; else "Working" with the turn's elapsed time, on the clock the tray and Work rows read, a light running through the words (kit/Shimmer). */
+function WorkingRow(props: { since: () => string | undefined; sleeping: () => string }) {
   const label = () => elapsedShort(Date.parse(props.since() ?? ""), elapsedNow());
-  return <View class="px-4"><Shimmer testID="working" class="text-sub" style={{ fontVariant: ["tabular-nums"] }} text={() => (label() ? `Working · ${label()}` : "Working…")} /></View>;
+  return <View class="px-4"><If when={!props.sleeping()} else={<Text testID="sleeping" class="text-sub text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{props.sleeping()}</Text>}><Shimmer testID="working" class="text-sub" style={{ fontVariant: ["tabular-nums"] }} text={() => (label() ? `Working · ${label()}` : "Working…")} /></If></View>;
 }
 
 /** The fade at a folded bubble's foot: its text going out into the bubble (the bubble's surface, stepping up). */
@@ -502,7 +504,7 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
     <View testID={lit() ? "find-lit-row" : undefined} class={room()}>
       <If when={lit()}><FindWell /></If>
       <If when={kind() === "update-line"} else={<><If when={kind() === "divider"} else={<If when={kind() === "brief"} else={<If when={kind() === "user"} else={<If when={kind() === "reply"} else={<If when={kind() === "working"} else={<If when={kind() === "activity"} else={<If when={kind() === "plan"} else={<If when={kind() === "plugin-notice"} else={<If when={kind() === "grant-request"} else={<If when={kind() === "comic"} else={<If when={kind() === "answered"} else={<If when={kind() === "brain-work-event"}><WorkCard item={work} handlers={props.handlers.work} /></If>}><AnsweredRow item={answered} /></If>}><ComicRow item={comic} handlers={comicHandlers} /></If>}><GrantRequestCard item={grantRequest} /></If>}><PluginNoticeCard item={pluginNotice} /></If>}><PlanRow item={plan} /></If>}><ActivityRow item={activity} expansion={props.expansion} onFile={props.handlers.onFile}
-          pictures={{ load: props.handlers.loadImage, open: (src) => props.handlers.openPicture?.(pictureKey(it().id, src)) }} /></If>}><WorkingRow since={() => props.handlers.workingSince?.()} /></If>}><View class="px-4">
+          pictures={{ load: props.handlers.loadImage, open: (src) => props.handlers.openPicture?.(pictureKey(it().id, src)) }} /></If>}><WorkingRow since={() => props.handlers.workingSince?.()} sleeping={() => props.handlers.sleeping?.() ?? ""} /></If>}><View class="px-4">
           {/* A reply is its text alone (soft-final SPEC §11 Message): a long press selects it, code and table cells too,
               with the system's handles and menu (Copy, Select all, Share, then Copy message: all of it, as its Markdown).
               One selection runs across the whole reply. */}

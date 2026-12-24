@@ -99,6 +99,10 @@ const (
 	// decision the agent is waiting on: a call started in parallel with one
 	// that asks is not the person's answer.
 	KindActivity EventKind = "activity"
+	// KindSleep: the agent put its running turn to sleep until a time it named
+	// (Event.Sleep), or, without one, is awake again. A turn may sleep for
+	// hours with nothing written meanwhile, and is running all the same.
+	KindSleep EventKind = "sleep"
 	// KindApprovalRequest: the agent is waiting on a decision.
 	KindApprovalRequest EventKind = "approval_request"
 	// KindApprovalResolved: a pending decision was made (by Mewla, by the
@@ -110,6 +114,10 @@ const (
 	// turn (TurnID) had started, or found some it could not end (Stopped).
 	// It changes no state: the turn's own end arrives as KindTurnFinished.
 	KindCommandsStopped EventKind = "commands_stopped"
+	// KindMewlaFailed: something Mewla does for the Session by itself did not
+	// work (Failure says what, and why), and the person must know. It changes
+	// no state.
+	KindMewlaFailed EventKind = "mewla_failed"
 )
 
 // TurnStatus is how a turn stands.
@@ -154,6 +162,15 @@ type TurnError struct {
 	// WillRetry is true while the agent is still retrying the same turn, so
 	// the failure is not final.
 	WillRetry bool
+}
+
+// Sleep is a wait the agent chose within its turn.
+type Sleep struct {
+	Since time.Time
+	Until time.Time
+	// Persistent: the agent sleeps as part of a mode that goes on by itself
+	// for hours (Codex's Persistent), not as a short wait in ordinary work.
+	Persistent bool
 }
 
 // Binding is the Worker's conversation identity.
@@ -221,6 +238,10 @@ type Event struct {
 	TurnID string
 	Status TurnStatus
 	Error  *TurnError
+	// Midway: a turn_started event of a turn found running (Turn.Midway).
+	Midway bool
+	// Sleep is a KindSleep event's sleep, nil when it ended.
+	Sleep *Sleep
 
 	// ID identifies a user message; InputSHA256 and InputUnwrappedSHA256 are
 	// the digests of its exact text, the same way the transcript readers
@@ -252,4 +273,6 @@ type Event struct {
 	// Stopped is what a KindCommandsStopped event says the Stop did to each
 	// command the turn had started.
 	Stopped []StoppedCommand
+	// Failure is the line of a KindMewlaFailed event.
+	Failure string
 }

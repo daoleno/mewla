@@ -260,9 +260,10 @@ func TestCommandsStoppedIsReportedAndMovesNothing(t *testing.T) {
 	h.Publish(Event{WorkerID: "w", Kind: KindTurnStarted, TurnID: "t1", At: at})
 	h.Publish(Event{WorkerID: "w", Kind: KindApprovalRequest, At: at, Approval: &Approval{ID: "a1"}})
 	var got []Event
-	h.OnCommandsStopped(func(e Event) { got = append(got, e) })
+	h.OnMewlaLine(func(e Event) { got = append(got, e) })
 	h.Publish(Event{WorkerID: "w", Kind: KindCommandsStopped, TurnID: "t1", At: at.Add(time.Minute), Stopped: []StoppedCommand{{Command: "seq 1 30", Ended: true}}})
-	if len(got) != 1 || got[0].TurnID != "t1" || len(got[0].Stopped) != 1 || !got[0].Stopped[0].Ended {
+	h.Publish(Event{WorkerID: "w", Kind: KindMewlaFailed, At: at.Add(time.Minute), Failure: "it did not work"})
+	if len(got) != 2 || got[0].TurnID != "t1" || len(got[0].Stopped) != 1 || !got[0].Stopped[0].Ended || got[1].Failure != "it did not work" {
 		t.Fatalf("reported %+v", got)
 	}
 	state, _ := h.State("w")

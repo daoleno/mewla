@@ -2322,6 +2322,7 @@ func controlWorker(worker *classifier.Worker) control.Worker {
 		NeedsAttention:      worker.NeedsAttention,
 		LastProgressAt:      worker.LastProgressAt,
 		ExpectedNextCheckAt: worker.ExpectedNextCheckAt,
+		AsleepUntil:         worker.AsleepUntil,
 		LeaseSeconds:        worker.LeaseSeconds,
 		Cwd:                 worker.Cwd,
 		Command:             work.ShownCommand(worker.Command),
@@ -2369,6 +2370,9 @@ func spawnPrompt(req control.Request) (string, error) {
 		}
 	}
 	protocol := lifecycleProtocol(req.Profile)
+	if strings.TrimSpace(req.ReasoningEffort) == codexPersistentEffort {
+		protocol += "\n" + persistentProtocol
+	}
 	if prompt == "" {
 		return protocol, nil
 	}
@@ -2416,6 +2420,11 @@ func canonicalCloseAdmission(turn watcher.TurnSnapshot, hasTurn bool) bool {
 		return true
 	}
 }
+
+// persistentProtocol is what a Worker in Codex's Persistent mode is told
+// beside the lifecycle: nobody starts its next step, so where it stops is the
+// brief's to say and its own to keep.
+const persistentProtocol = `Persistent mode: you go on by yourself, sleeping between looks, until the brief's end condition is met or one of its limits is reached; without either in the brief, ask Brain for them first. Do nothing beyond the brief without a word to Brain. Report progress when something really changed, not at every look; sleep as long as you need, a quiet Worker is healthy. When the end condition is met, report done and end the turn: Mewla takes you out of Persistent mode then.`
 
 func lifecycleProtocol(profile string) string {
 	return strings.TrimSpace(fmt.Sprintf(brain.WorkerProtocolHeading+`
