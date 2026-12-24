@@ -466,7 +466,7 @@ func (s *Server) decideRemote(conn *websocket.Conn, raw clientMessage) bool {
 
 // asksElsewhere reports a request about a Worker elsewhere that waits for its
 // computer. What must keep its order (messages, keys, the terminal's input)
-// has lanes of its own.
+// has lanes of its own (input_queue.go, remote_live_terminal.go).
 func (s *Server) asksElsewhere(raw clientMessage) bool {
 	switch raw.Type {
 	case "get_thread_runtime", "set_thread_runtime", "codex_asset", "approval_decision":
@@ -475,6 +475,8 @@ func (s *Server) asksElsewhere(raw clientMessage) bool {
 			id = raw.SessionID
 		}
 		return s.remoteWorkerComputer(id) != ""
+	case "kill_worker":
+		return computers.IsRemoteWorkerID(raw.WorkerID)
 	case "terminal_history":
 		return computers.IsRemoteWorkerID(strings.SplitN(raw.SessionID, "#", 2)[0])
 	}
@@ -491,6 +493,8 @@ func (s *Server) handleElsewhere(conn *websocket.Conn, raw clientMessage) {
 		s.handleCodexAsset(conn, raw)
 	case "approval_decision":
 		s.handleApprovalDecision(conn, raw)
+	case "kill_worker":
+		s.handleSessionLifecycleMessage(conn, raw)
 	case "terminal_history":
 		s.handleTerminalMessage(conn, raw)
 	}

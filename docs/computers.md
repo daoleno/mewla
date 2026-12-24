@@ -16,7 +16,9 @@ that started it.
 
 The reverse direction is its own switch, on Linux's Permissions. A computer
 that paired in and isn't allowed yet is a switch that is off. Switching it off
-takes the yes back, with no question.
+takes the yes back, with no question: that computer then neither sees nor
+types into the Workers it started here, and they keep running as this
+computer's own Sessions.
 
 The computer that uses the other dials it, so the used one must be reachable
 over Tailscale, an HTTPS address, or the address your phone uses (not Mewla
@@ -34,8 +36,10 @@ mewla computers allow linux             # on the used one: linux may use it
 
 Only you can say yes, from a terminal of your own; Brain, a Worker or another
 computer is refused. `mewla computers allow <computer> -no` takes it back:
-new Workers, reads and commands stop at once, while Workers already started
-keep running until you close them.
+new Workers, reads and commands stop at once. Workers that computer already
+started keep running here as this computer's own Sessions: it no longer reads
+their chat or terminal, or sends to them, and a new yes does not give them
+back. What it had read before, it keeps.
 
 What a connected computer may do, and how it is checked:
 [Security and privacy](security-and-privacy.md#your-other-computers).

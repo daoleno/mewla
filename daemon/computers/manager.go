@@ -102,6 +102,8 @@ type Manager struct {
 	approvals ApprovalHooks
 	// sessionHooks say more of a lent Session than the watcher (lent.go).
 	sessionHooks *SessionHooks
+	// lentCalls are the calls under way per lent Worker (HandleLent).
+	lentCalls map[string]map[*lentCall]bool
 	// sess runs Workers across computers (sessions.go); nil until Bind.
 	sess *sessions
 	// snapshots is the last turn each lent Session's owner reported, for the
@@ -1159,7 +1161,7 @@ func (m *Manager) forgetInbound(deviceID string) {
 	}
 	// Its Workers here stop being its own, also when it paired again with a
 	// new key: whatever holds the new key starts afresh (review fix 1).
-	m.releaseLentLocked(key)
+	m.releaseLentLocked(func(of string) bool { return of == key })
 	m.dropYesLocked(strings.TrimPrefix(deviceID, "computer-"))
 	if !m.knownKeyLocked(key) {
 		// Revoked, not paired again: this computer does not dial it any more
@@ -1608,7 +1610,7 @@ func (m *Manager) removeOutboundLocked(key string, by actor.Actor) {
 		}
 	}
 	m.state.Peers = kept
-	m.releaseLentLocked(key)
+	m.releaseLentLocked(func(of string) bool { return of == key })
 	m.dropYesLocked(strings.TrimPrefix(key, "out:"))
 	m.saveLocked()
 }
@@ -1657,19 +1659,25 @@ func askerOf(req Request) string {
 	return req.Asker
 }
 
-// releaseLentLocked ends a removed computer's hold on the Workers it started
-// here: they keep running as this computer's plain Sessions, which the person
-// can use or close, and what they did that never reached it is dropped.
-func (m *Manager) releaseLentLocked(key string) {
+// releaseLentLocked ends the hold of the computer whose keys of names, one
+// that was removed or that the person lets work here no more, on the Workers
+// it started here: they keep running as this computer's plain Sessions, which
+// the person can use or close, what it reads of them now ends, and what they
+// did that never reached it is dropped.
+func (m *Manager) releaseLentLocked(of func(key string) bool) {
 	for id, record := range m.state.Lent {
-		if record.PeerKey == key {
-			logger.Info("Worker no longer belongs to the removed computer; it keeps running here", applog.Session(record.Session), "worker", id)
+		if of(record.PeerKey) {
+			logger.Info("Worker no longer belongs to the computer that started it; it keeps running here", applog.Computer(m.peerNameLocked(record.PeerKey)), applog.Session(record.Session), "worker", id)
 			delete(m.state.Lent, id)
+			for call := range m.lentCalls[id] {
+				call.end()
+			}
+			go m.afterRelease(record)
 		}
 	}
 	kept := m.state.Facts[:0]
 	for _, fact := range m.state.Facts {
-		if fact.PeerKey != key {
+		if !of(fact.PeerKey) {
 			kept = append(kept, fact)
 		}
 	}

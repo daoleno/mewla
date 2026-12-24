@@ -90,6 +90,9 @@ the used computer nothing on the user.
 - **Rules** are written only by you; each Worker's brief says who wrote them.
 - **Ending it:** **Remove computer**, `mewla computers remove`,
   `mewla computers allow <computer> -no` or `mewla devices revoke`, at once.
+  That holds for Workers it already started here too: an open chat or terminal
+  of one closes there, and nothing it sends reaches one. They keep running,
+  as this computer's own Sessions; nothing is stopped for you.
 - `MEWLA_NO_COMPUTERS=1` (set by Mewla's test scripts) never pairs with,
   dials or admits a computer.
 

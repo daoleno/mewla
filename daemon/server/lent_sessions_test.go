@@ -376,3 +376,97 @@ func TestAFileForALentSessionArrivesOnce(t *testing.T) {
 		t.Fatal("a file that is not what its hash says was kept")
 	}
 }
+
+// What was typed for a Worker while its link is cut: a piece that is given up
+// takes with it what was typed behind it, or half a line would be typed later
+// (#175's review: "FIRST SECOND THIRD" arrived as "IRST SECOND THIRD"). Once
+// the view answers, typing goes on, and the person was told.
+func TestWhatFollowsAPieceGivenUpIsNotTyped(t *testing.T) {
+	pane := &flowing{events: make(chan terminal.Event)}
+	there := &Server{lentTerminalBackend: pane, terminalTarget: func(string) (watcher.TerminalTarget, error) { return watcher.TerminalTarget{}, nil }}
+	link := &lossyLink{r: rand.New(rand.NewSource(5))}
+	asked := make(chan string, 100)
+	backend := &remoteTerminalBackend{live: func(string) remoteTerminalCaller {
+		return func(ctx context.Context, method string, args, reply any) error {
+			if method == computers.MethodTerminalRead {
+				return link.call(ctx, there.serveLentTerminalRead, args, reply)
+			}
+			if in := args.(lentTerminalArgs); in.Op == "type" {
+				asked <- in.Data
+			}
+			var into any
+			if out, ok := reply.(*lentTerminalReply); ok && out != nil {
+				into = out
+			}
+			return link.call(ctx, there.serveLentTerminal, args, into)
+		}
+	}}
+	view, _ := backend.Open(testRemoteID, terminal.OpenOptions{Cols: 48, Rows: 30})
+	live := view.(*liveRemoteTerminal)
+	live.asks = 900 * time.Millisecond
+	if err := view.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer view.Close()
+	within(t, "open", 5*time.Second, func() bool { live.mu.Lock(); defer live.mu.Unlock(); return live.view != "" })
+	var said sync.Map
+	go func() {
+		for event := range view.Events() {
+			if event.Err != nil {
+				said.Store(event.Err.Error(), true)
+			}
+		}
+	}()
+
+	// The read under way does not notice the cut: only typing does.
+	link.set(0, true)
+	if err := view.Write("echo do not run this: "); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-asked; got != "echo do not run this: " {
+		t.Fatalf("asked %q", got)
+	}
+	if err := view.Write("rm -r build\r"); err != nil {
+		t.Fatal(err)
+	}
+	within(t, "given up", 10*time.Second, func() bool { live.mu.Lock(); defer live.mu.Unlock(); return len(live.typed) == 0 && live.away })
+	if view.Write("more of the line\r") == nil {
+		t.Fatal("typing went on behind the hole")
+	}
+	link.set(0, false)
+	pane.events <- terminal.Event{Type: terminal.EventOutput, Data: "$ "} // ends the read under way
+	within(t, "typing again", 10*time.Second, func() bool { return view.Write("ls\r") == nil })
+	typed := func() string { pane.mu.Lock(); defer pane.mu.Unlock(); return pane.typed.String() }
+	within(t, "what is typed after it", 10*time.Second, func() bool { return strings.HasSuffix(typed(), "ls\r") })
+	if typed() != "ls\r" {
+		t.Fatalf("typed %q", typed())
+	}
+	within(t, "the person is told", 10*time.Second, func() bool {
+		_, ok := said.Load("What you typed last may not have arrived. Check what is there before typing on.")
+		return ok
+	})
+}
+
+// A Session its owner lost closes the terminal views held for it, and only
+// those.
+func TestALostSessionClosesItsViews(t *testing.T) {
+	there := &Server{terminalTarget: func(string) (watcher.TerminalTarget, error) { return watcher.TerminalTarget{}, nil }}
+	open := func(session string) *flowing {
+		pane := &flowing{events: make(chan terminal.Event)}
+		there.lentTerminalBackend = pane
+		raw, _ := json.Marshal(lentTerminalArgs{Op: "open", Cols: 80, Rows: 24})
+		if _, err := there.serveLentTerminal(context.Background(), computers.LentCall{Peer: computers.Peer{Key: "in:owner"}, Session: session, ID: testRemoteID, Args: raw}); err != nil {
+			t.Fatal(err)
+		}
+		return pane
+	}
+	lost, kept := open(testLentID), open("mh-other")
+	defer kept.Close()
+	there.lentTerminals.closeSession(testLentID)
+	if _, on := <-lost.events; on {
+		t.Fatal("the lost Session's view stays open")
+	}
+	if len(there.lentTerminals.views) != 1 {
+		t.Fatalf("%d views left, want the other Session's", len(there.lentTerminals.views))
+	}
+}

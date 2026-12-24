@@ -303,6 +303,7 @@ type Server struct {
 	active     map[*websocket.Conn]string
 	outboxes   map[*websocket.Conn]*clientOutbox
 	inputLanes sessionInputLanes
+	keyLanes   sessionInputLanes
 	codexSubs  map[*websocket.Conn]map[string]codexConversationSubscription
 	// conversationHolds keeps what ended subscriptions sent, for their device to resume.
 	conversationHolds conversationHolds
@@ -1529,6 +1530,10 @@ func (s *Server) handleClientMessage(conn *websocket.Conn, msg []byte) {
 	case "send_input":
 		s.handleQueuedSessionInput(conn, raw)
 	case "send_key", "send_action":
+		if computers.IsRemoteWorkerID(raw.WorkerID) {
+			s.queueRemoteKey(conn, raw)
+			return
+		}
 		s.handleSessionInputMessage(conn, raw)
 	case "approval_decision":
 		s.handleApprovalDecision(conn, raw)
@@ -2087,34 +2092,8 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 				"request_id": raw.RequestID,
 			})
 		}
-	case "send_key":
-		if err := s.watcher.SendKey(raw.WorkerID, raw.Key); err != nil {
-			logger.Error("send_key failed", applog.Err(err), applog.Session(raw.WorkerID), slog.String("request", raw.RequestID), slog.String("key", raw.Key))
-			s.sendErrorWithRequestID(conn, raw.RequestID, "send_key_failed", err.Error())
-		} else if raw.RequestID != "" {
-			s.sendJSON(conn, map[string]any{
-				"type":       "key_sent",
-				"request_id": raw.RequestID,
-				"worker_id":  raw.WorkerID,
-				"key":        raw.Key,
-			})
-		}
-	case "send_action":
-		err := s.sendAction(raw.WorkerID, raw.Action)
-		if err != nil {
-			logger.Error("send_action failed", applog.Err(err), applog.Session(raw.WorkerID), slog.String("request", raw.RequestID), slog.String("action", raw.Action))
-			s.sendJSON(conn, map[string]any{
-				"type":       "action_failed",
-				"request_id": raw.RequestID,
-				"code":       "send_action_failed",
-				"message":    err.Error(),
-			})
-		} else {
-			s.sendJSON(conn, map[string]any{
-				"type":       "action_sent",
-				"request_id": raw.RequestID,
-			})
-		}
+	case "send_key", "send_action":
+		s.answerSessionKey(conn, raw, s.pressSessionKey(raw))
 	}
 }
 

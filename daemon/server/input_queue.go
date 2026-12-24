@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -79,4 +80,60 @@ func (s *Server) handleQueuedSessionInput(conn *websocket.Conn, raw clientMessag
 				slog.Duration("waited", started.Sub(queuedAt).Round(time.Millisecond)), slog.Duration("took", took.Round(time.Millisecond)))
 		}
 	})
+}
+
+// remoteKeyWait is how long a key for a Worker elsewhere may wait behind the
+// ones before it. The app says after 15 s that a Stop did not go; one pressed
+// after that would stop whatever the agent does by then.
+var remoteKeyWait = 10 * time.Second
+
+// queueRemoteKey presses a key, or Stop, in a Worker elsewhere. Its computer
+// may not answer for a while, so it is off the connection's read loop, on a
+// lane of keys only: in the order they were pressed, and never behind a
+// message, which may be what Stop is for.
+func (s *Server) queueRemoteKey(conn *websocket.Conn, raw clientMessage) {
+	queuedAt := time.Now()
+	s.keyLanes.submit(raw.WorkerID, func() {
+		if time.Since(queuedAt) > remoteKeyWait {
+			s.answerSessionKey(conn, raw, errors.New("its computer did not answer in time; this was not sent"))
+			return
+		}
+		s.answerSessionKey(conn, raw, s.pressSessionKey(raw))
+	})
+}
+
+func (s *Server) pressSessionKey(raw clientMessage) error {
+	if raw.Type == "send_action" {
+		return s.sendAction(raw.WorkerID, raw.Action)
+	}
+	return s.watcher.SendKey(raw.WorkerID, raw.Key)
+}
+
+func (s *Server) answerSessionKey(conn *websocket.Conn, raw clientMessage, err error) {
+	if err != nil {
+		logger.Error(raw.Type+" failed", applog.Err(err), applog.Session(raw.WorkerID), slog.String("request", raw.RequestID), slog.String("key", raw.Key), slog.String("action", raw.Action))
+	}
+	switch {
+	case raw.Type == "send_action" && err != nil:
+		s.sendJSON(conn, map[string]any{
+			"type":       "action_failed",
+			"request_id": raw.RequestID,
+			"code":       "send_action_failed",
+			"message":    err.Error(),
+		})
+	case raw.Type == "send_action":
+		s.sendJSON(conn, map[string]any{
+			"type":       "action_sent",
+			"request_id": raw.RequestID,
+		})
+	case err != nil:
+		s.sendErrorWithRequestID(conn, raw.RequestID, "send_key_failed", err.Error())
+	case raw.RequestID != "":
+		s.sendJSON(conn, map[string]any{
+			"type":       "key_sent",
+			"request_id": raw.RequestID,
+			"worker_id":  raw.WorkerID,
+			"key":        raw.Key,
+		})
+	}
 }

@@ -676,6 +676,10 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   // chat, and comes back at the newest end, on a tap of its name, and when something needs them. The terminal
   // has it collapsed: a tap on the name brings it over the top rows, the next touch in the terminal folds it.
   const capsuled = onPhoneLayout();
+  // What is said over the terminal starts below the Work's bar, which floats over its first 40 on a phone; the
+  // terminal's own notices go below the Session's.
+  const notesTop = () => (capsuled && brainWork() ? 52 : 12);
+  const notesHeight = signal(0);
   const capsule = createCapsule({ collapsed: untracked(mode) === "terminal" });
   // With the side rail up Back and the actions are the rail's: the capsule keeps the mark and the name, on one line.
   const inset = () => (rail() ? capsuleRailInset(safeArea().top) : capsuleInset(safeArea().top));
@@ -884,9 +888,10 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
             onTouchStartCapture={capsuled ? () => capsule.collapse() : undefined}>
             <TerminalPane transport={transport} targetId={props.workerId} active={() => props.active() && terminalShown()} onOpenPath={(path) => openPath(path)} attach={terminalAttach}
               onClose={closable() ? closeEnded : undefined}
+              noticeTop={() => notesTop() + (notesHeight() > 0 ? notesHeight() + 8 : 0)}
               program={() => (props.brain ? brain()?.host_worker?.provider || brain()?.host_executor?.provider : undefined) || (kind() === "terminal" ? undefined : kind())} />
-            {/* On a phone the Work's bar floats over the terminal's first 40: what is said here starts below it. */}
-            <View testID="terminal-notes" class="absolute left-3 right-3 gap-2" style={{ pointerEvents: "box-none", top: capsuled && brainWork() ? 52 : 12 }}>
+            <View testID="terminal-notes" class="absolute left-3 right-3 gap-2" style={{ pointerEvents: "box-none", top: notesTop() }}
+              onLayout={({ bounds }) => notesHeight.set(bounds.size.height)}>
             <If when={fallback()}><View testID="terminal-offline" class="gap-1.5 rounded-xl border border-border bg-card px-3 py-3">
                 <Text class="text-body font-semibold">{fallback()!.title}</Text>
                 <Text class="text-sub text-muted-foreground">{fallback()!.detail}</Text>

@@ -19,9 +19,9 @@ const transcript = [
   { id: "a1", seq: 2, kind: "assistant_message", timestamp: "2026-12-24T03:00:05.000Z", body: "They agree, row for row. ![plot](out/plot.png)" },
 ];
 
-async function session(worker: Record<string, unknown>) {
+async function session(worker: Record<string, unknown>, more: Record<string, unknown> = {}) {
   const app = await open(APP, { platform: "android", storage: paired, host: phoneHost({ brain: {}, worker_sessions: [worker], conversations: { [String(worker.id)]: transcript },
-    replies: { computers: { type: "computers", open_requests: 0, remote_terminal: true, computers: [{ daemon_id: "ab".repeat(32), name: "Mini", online: true }] } } }) });
+    replies: { computers: { type: "computers", open_requests: 0, remote_terminal: true, computers: [{ daemon_id: "ab".repeat(32), name: "Mini", online: true }] } }, ...more }) });
   await app.waitFor("id:home-cat", { timeout: 15_000 });
   await app.host.send("links.open", { url: `mewla://sessions/${String(worker.id)}` });
   return app;
@@ -57,6 +57,32 @@ describe("a Worker on another computer", () => {
     expect(app.texts().some((t) => t.startsWith("Not heard from Mini since "))).toBe(true);
     expect(app.texts().some((t) => t.includes("They agree, row for row."))).toBe(true);
     expect(app.shows("id:session-elsewhere")).toBe(false);
+  }, 30_000);
+
+  // The reviewer of #175: "nothing was typed" was said under the Work's bar, where nobody saw it.
+  test("what its terminal says about the link is below the Work's bar, and below the line that it is away", async () => {
+    const brain = { workers: [], open_work: [], current_work: [{ work_id: "w-ledger", revision: 1, title: "check-the-ledger", status: "running", progress_mode: "owned", attempt_session_id: remote().id, attempt_delegated: true, updated_at: new Date().toISOString(),
+      worker_sessions: [{ session_id: remote().id, name: "Ledger drill", provider: "claude", state: "running", live: true, joined_at: new Date(started).toISOString(), updated_at: new Date().toISOString() }] }] };
+    const app = await session(remote(), { brain });
+    await app.waitFor("id:session-work-bar", { timeout: 10_000 });
+    await app.press("id:session-mode");
+    await app.waitFor("id:terminal-group", { timeout: 10_000 });
+    await app.nativeEvent("id:terminal-surface", "size", { cols: 43, rows: 38, keys: true });
+    await app.waitUntil(() => framesOf(app.host.posts(), "terminal_open").length > 0, { timeout: 5_000 });
+    await app.host.send("app.daemonPush", { type: "terminal_opened", session_id: "t1", target_id: remote().id, cols: 43, rows: 38 });
+    const said = "not connected to the computer this runs on; nothing was typed";
+    await app.host.send("app.daemonPush", { type: "terminal_error", session_id: "t1", message: said });
+    await app.waitFor("id:terminal-notice", { timeout: 5_000 });
+    expect(app.texts()).toContain(said);
+    const under = (id: string) => { const box = app.layout(id)!; return box.y + box.height; };
+    expect(app.layout("id:terminal-notice")!.y).toBeGreaterThan(under("id:session-work-bar"));
+    await app.host.send("app.daemonPush", { type: "worker_session_list", worker_sessions: [remote({ computer_quiet_since: "2026-12-20T07:02:00.000Z" })] });
+    await app.waitFor("id:terminal-away", { timeout: 5_000 });
+    expect(app.layout("id:terminal-away")!.y).toBeGreaterThan(under("id:session-work-bar"));
+    await app.waitUntil(() => app.layout("id:terminal-notice")!.y > under("id:terminal-away"), { timeout: 3_000 });
+    // Read, it goes on a tap, as the Session's own notes do.
+    await app.press("id:terminal-notice");
+    await app.waitUntil(() => !app.shows("id:terminal-notice"), { timeout: 3_000 });
   }, 30_000);
 
   test("is still read here once its agent ended", async () => {

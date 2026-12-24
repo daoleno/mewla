@@ -209,6 +209,21 @@ func (l *lentTerminals) close(view *lentView) {
 	_ = view.view.Close()
 }
 
+// closeSession closes every view of a Session whose owner lost it.
+func (l *lentTerminals) closeSession(session string) {
+	l.mu.Lock()
+	var held []*lentView
+	for _, view := range l.views {
+		if view.session == session {
+			held = append(held, view)
+		}
+	}
+	l.mu.Unlock()
+	for _, view := range held {
+		l.close(view)
+	}
+}
+
 // pump takes the view's events, and waits while too much is unread.
 func (v *lentView) pump(ctx context.Context) {
 	defer func() {

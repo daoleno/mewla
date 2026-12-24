@@ -23,7 +23,9 @@ import (
 // the channel stays up for presence (online, last seen) and the result flow of
 // Workers the other side already runs for this one (worker.event, .ledger,
 // .approval, each checked against that Worker's owner); the hello it gets
-// says who this is and nothing of what it offers (helloFor). Every pair
+// says who this is and nothing of what it offers (helloFor). Taken back, it
+// ends that computer's hold on the Workers it started here too
+// (releaseLentLocked): they run on as this computer's own. Every pair
 // starts without a yes either way, including every pair carried over from
 // before; the app asks once per pair, on the phone, naming one direction.
 
@@ -40,8 +42,10 @@ type allowRecord struct {
 }
 
 // gatedMethods are what a computer serves only to one the person allowed.
-// worker.session, worker.event and worker.ledger act only on Workers the
-// caller already started here (or here for it), so they need no new yes.
+// What acts on a Worker the caller started here (worker.session, .thread,
+// .terminal and the rest) needs the same yes and is checked with its owner
+// (lentFor); worker.event, .ledger and .approval are about Workers this
+// computer has there.
 var gatedMethods = map[string]bool{
 	methodSpawn:      true,
 	methodRead:       true,
@@ -67,6 +71,12 @@ func (m *Manager) allowedLocked(daemonID string) bool {
 	}
 	record, ok := m.state.Allowed[daemonID]
 	return ok && record.Pairing != "" && record.Pairing == m.pairingOfLocked(daemonID)
+}
+
+// holdsLocked reports whether the computer behind key may still act on the
+// Workers it started here: it is paired, and the person's yes stands.
+func (m *Manager) holdsLocked(key string) bool {
+	return m.knownKeyLocked(key) && m.allowedLocked(m.peerDaemonIDLocked(key))
 }
 
 // pairingOfLocked names this computer's present pairing with one computer:
@@ -150,6 +160,7 @@ func (m *Manager) allow(req Request) (Result, error) {
 	}
 	if req.Deny {
 		delete(m.state.Allowed, view.DaemonID)
+		m.releaseLentLocked(func(key string) bool { return m.peerDaemonIDLocked(key) == view.DaemonID })
 		logger.Info("computer no longer works with this one", applog.Computer(view.Name), "daemon", shortID(view.DaemonID), "asked_by", askerOf(req))
 	} else {
 		pairing := m.pairingOfLocked(view.DaemonID)

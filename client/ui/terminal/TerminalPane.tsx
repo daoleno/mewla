@@ -112,7 +112,10 @@ export function TerminalPane(props: { transport: Transport; targetId: string; ac
   /** Its Attach when the page owns it (Mewla for Mac's header action); otherwise the pane makes its own. */
   attach?: TerminalAttach;
   /** Closes a Session whose program ended (the ended notice's Close); absent where it is not the person's to close. */
-  onClose?: () => void }) {
+  onClose?: () => void;
+  /** Where its notices start, below what the page floats over its top. */
+  noticeTop?: () => number }) {
+  const noticeTop = () => ({ top: props.noticeTop?.() ?? 12 });
   let surface: NativeComponentRef | undefined;
   const ctrl = signal(false);
   const keyboard = signal(false);
@@ -364,15 +367,16 @@ export function TerminalPane(props: { transport: Transport; targetId: string; ac
           </View>
         </If>
         <If when={wait.dim()} else={<If when={problem() || exited() !== undefined} else={<If when={scrolledBack() && historyNotice() && !searching()}><Button testID="terminal-history-notice" disabled={historyNotice() !== HISTORY_FAILED} onPress={() => session.retryHistory()}
-            class="absolute left-3 right-3 top-3 rounded-xl border border-border bg-card px-3 py-2">
+            class="absolute left-3 right-3 rounded-xl border border-border bg-card px-3 py-2" style={noticeTop()}>
             <Text class="text-sub text-muted-foreground">{historyNotice()}</Text>
-          </Button></If>}><View class="absolute left-3 right-3 top-3 flex-row items-center gap-3 rounded-xl border border-border bg-card px-3 py-2">
+          </Button></If>}><View class="absolute left-3 right-3 flex-row items-center gap-3 rounded-xl border border-border bg-card px-3 py-2" style={noticeTop()}
+            onPress={() => problem.set("")}>
             <Text testID="terminal-notice" class="flex-1 text-sub">{exited() !== undefined ? `The program ended${exited() === null ? "" : ` (exit ${exited()})`}.` : problem()}</Text>
             <If when={exited() !== undefined && props.onClose}><Button testID="terminal-close" onPress={() => props.onClose?.()} accessibilityLabel="Close this session"
                 class="min-h-[44px] min-w-[44px] items-center justify-center px-2 active:opacity-60">
                 <Text class="text-sub font-semibold">Close</Text>
               </Button></If>
-          </View></If>}><View class="absolute left-3 right-3 top-3 rounded-xl border border-border bg-card px-3 py-2">
+          </View></If>}><View class="absolute left-3 right-3 rounded-xl border border-border bg-card px-3 py-2" style={noticeTop()}>
             <Text testID="terminal-reconnecting" class="text-sub text-muted-foreground">Reconnecting…</Text>
           </View></If>
         <If when={scrolledBack() && rendererFailure() === null}><TerminalJumpControls onSearch={() => searching.set(true)} onPrompt={(direction) => nav.jumpPrompt(direction)}

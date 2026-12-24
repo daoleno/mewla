@@ -22,8 +22,8 @@ type remoteTerminalCaller func(ctx context.Context, method string, args, reply a
 
 const (
 	remoteTerminalCall = 30 * time.Second
-	// remoteTerminalAsk is how long a keystroke is asked again before the
-	// person is told.
+	// remoteTerminalAsk is how long a keystroke is asked again before it is
+	// given up, with what was typed behind it, and the person is told.
 	remoteTerminalAsk = 45 * time.Second
 	// remoteTerminalLeave is the same once the person left the terminal.
 	remoteTerminalLeave = 10 * time.Second
@@ -36,6 +36,7 @@ type liveRemoteTerminal struct {
 	call   remoteTerminalCaller
 	events chan terminal.Event
 	notes  chan string
+	asks   time.Duration // remoteTerminalAsk; a test gives its own
 
 	mu     sync.Mutex
 	ctx    context.Context
@@ -45,7 +46,7 @@ type liveRemoteTerminal struct {
 	typed  []typedRemote
 	resize bool
 	wake   chan struct{}
-	away   bool
+	away   bool // the view did not answer last: nothing is typed until it does
 	closed bool
 }
 
@@ -55,7 +56,7 @@ type typedRemote struct {
 }
 
 func newLiveRemoteTerminal(id, target string, size terminal.Size, call remoteTerminalCaller) *liveRemoteTerminal {
-	return &liveRemoteTerminal{id: id, target: target, call: call, size: size, events: make(chan terminal.Event, 64), notes: make(chan string, 4), wake: make(chan struct{}, 1)}
+	return &liveRemoteTerminal{id: id, target: target, call: call, size: size, events: make(chan terminal.Event, 64), notes: make(chan string, 4), asks: remoteTerminalAsk, wake: make(chan struct{}, 1)}
 }
 
 func (t *liveRemoteTerminal) ID() string                    { return t.id }
@@ -186,8 +187,14 @@ func (t *liveRemoteTerminal) draw(ctx context.Context, view string, again bool, 
 			}
 		default:
 		}
+		wait := int(lentThreadWait / time.Millisecond)
+		t.mu.Lock()
+		if t.away {
+			wait = 0 // is it back? A quiet screen would say so only at the end of the wait.
+		}
+		t.mu.Unlock()
 		var reply lentTerminalReply
-		err := t.ask(ctx, computers.MethodTerminalRead, lentTerminalArgs{View: view, After: after, WaitMS: int(lentThreadWait / time.Millisecond)}, &reply)
+		err := t.ask(ctx, computers.MethodTerminalRead, lentTerminalArgs{View: view, After: after, WaitMS: wait}, &reply)
 		if ctx.Err() != nil {
 			return true
 		}
@@ -261,7 +268,7 @@ func (t *liveRemoteTerminal) sendTyped(ctx context.Context, view string) {
 			if err == nil {
 				break
 			}
-			limit := remoteTerminalAsk
+			limit := t.asks
 			if ctx.Err() != nil {
 				limit = remoteTerminalLeave
 			}
@@ -269,13 +276,31 @@ func (t *liveRemoteTerminal) sendTyped(ctx context.Context, view string) {
 				time.Sleep(300 * time.Millisecond)
 				continue
 			}
-			if args.Op == "type" && !args.Scroll {
+			if args.Op != "type" {
+				break
+			}
+			if dropped := t.dropTyped(); dropped || !args.Scroll {
 				logger.Warn("what was typed for a Worker elsewhere is not known to have arrived", applog.Session(t.target), applog.Err(err))
-				t.tell(ctx, "What you typed last may not have arrived. Check before typing it again.")
+				t.tell(ctx, "What you typed last may not have arrived. Check what is there before typing on.")
 			}
 			break
 		}
 	}
+}
+
+// dropTyped forgets what was typed behind a piece that was given up, and
+// takes no more until the view answers again: typed after the hole, the rest
+// of a line is another line. It reports whether any of it was the person's
+// text.
+func (t *liveRemoteTerminal) dropTyped() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	text := false
+	for _, piece := range t.typed {
+		text = text || !piece.scroll
+	}
+	t.typed, t.away = nil, true
+	return text
 }
 
 func (t *liveRemoteTerminal) Write(data string) error       { return t.write(data, false) }

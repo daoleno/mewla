@@ -237,6 +237,9 @@ func (s *sessions) drain(m *Manager, key string, queue *eventQueue) {
 		if failed {
 			continue // the resync at the end says it
 		}
+		if event.Event.Type != "worker_removed" && !m.lends(event.Event.WorkerID) {
+			continue // no longer its owner's to hear of
+		}
 		if event.Event.Worker != nil {
 			// Read here, not where the event was made: that holds the
 			// watcher's lock, and this is how the Session is as it leaves.
@@ -729,13 +732,14 @@ func (m *Manager) serveSpawn(ctx context.Context, peer Peer, raw json.RawMessage
 }
 
 // lentFor finds the Session a caller's Worker runs in here. Anyone but its
-// owner is answered as if it did not exist.
+// owner, with the person's yes still standing, is answered as if it did not
+// exist.
 func (m *Manager) lentFor(peer Peer, id string) (lentSession, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	record, ok := m.state.Lent[strings.TrimSpace(id)]
-	if !ok || record.PeerKey != peer.Key || !m.knownKeyLocked(peer.Key) {
-		return lentSession{}, CodedError("not_found", "no such Worker on this computer")
+	if !ok || record.PeerKey != peer.Key || !m.holdsLocked(peer.Key) {
+		return lentSession{}, errNoLent()
 	}
 	m.reclaimedLocked(&record, peer.Name)
 	return record, nil
@@ -813,11 +817,13 @@ func (m *Manager) lentBySession(session string) (lentSession, bool) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for id, record := range m.state.Lent {
+	for _, record := range m.state.Lent {
 		if record.Session == session {
-			if !m.knownKeyLocked(record.PeerKey) {
-				// Its computer is gone: the Session is this computer's own.
-				delete(m.state.Lent, id)
+			if !m.holdsLocked(record.PeerKey) {
+				// Its computer is gone, or may work here no more: the
+				// Session is this computer's own.
+				key := record.PeerKey
+				m.releaseLentLocked(func(of string) bool { return of == key })
 				m.saveLocked()
 				return lentSession{}, false
 			}
@@ -893,6 +899,11 @@ func (m *Manager) forwardLentEvent(event watcher.SessionEvent) {
 	if event.Type == "worker_removed" {
 		m.dropLent(record.ID)
 	}
+	m.sendLentEvent(record, event)
+}
+
+// sendLentEvent queues an event, in the owner's ids, for the owner.
+func (m *Manager) sendLentEvent(record lentSession, event watcher.SessionEvent) {
 	m.sess.eventMu.Lock()
 	m.sess.seq[record.PeerKey]++
 	seq := m.sess.seq[record.PeerKey]
@@ -914,7 +925,7 @@ func (m *Manager) resyncLent(key string) {
 	m.mu.Lock()
 	var records []lentSession
 	for _, record := range m.state.Lent {
-		if record.PeerKey == key {
+		if record.PeerKey == key && m.holdsLocked(key) {
 			records = append(records, record)
 		}
 	}
@@ -964,6 +975,15 @@ func (m *Manager) disowned(id string) {
 	m.saveLocked()
 	m.mu.Unlock()
 	logger.Info("computer has no such Worker; its Session is closed unless that computer asks for it", applog.Computer(m.PeerName(record.PeerKey)), applog.Session(record.Session), "worker", id, "within", disownGrace)
+}
+
+// lends reports whether a Worker started here for another computer is still
+// that computer's.
+func (m *Manager) lends(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	record, ok := m.state.Lent[id]
+	return ok && m.holdsLocked(record.PeerKey)
 }
 
 func (m *Manager) dropLent(id string) {

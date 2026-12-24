@@ -67,6 +67,10 @@ func (s *Server) serveLent(manager *computers.Manager) {
 		// A model picked during the turn that just ended is made before the
 		// message, as for one sent here.
 		BeforeInput: s.SettleSessionModels,
+		Released: func(session string) {
+			s.lentTerminals.closeSession(session)
+			s.lentThreads.drop(session)
+		},
 	})
 }
 
@@ -113,6 +117,12 @@ func (l *lentThreads) of(session string, now time.Time) *lentThread {
 	}
 	thread.asked = now
 	return thread
+}
+
+func (l *lentThreads) drop(session string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.held, session)
 }
 
 type lentThreadArgs struct {
