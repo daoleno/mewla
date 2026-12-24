@@ -364,6 +364,13 @@ func (s *Service) ActOnWork(request WorkUserActionRequest) (WorkUserActionResult
 				err = errors.Join(err, fmt.Errorf("%w: %s: %w", ErrWorkCleanupPending, item.ID, teardownErr))
 			}
 		}
+		// The last open Work of a thing, closed by the person: the thing is done
+		// with it, as nothing on their page could end it.
+		if thing, left := s.store.ThingLeftOpenBy(closed.ID); left {
+			if _, thingErr := s.store.CloseThing(thing.ID); thingErr != nil {
+				err = errors.Join(err, thingErr)
+			}
+		}
 		event, _ := s.store.latestWorkEvent(closed.ID, "brain.work_closed")
 		return WorkUserActionResult{Work: closed, Event: event}, err
 	default:

@@ -65,7 +65,7 @@ export function WorkThing(props: { thing: string; nav: NavStackState<any>; askBr
     const value = untracked(name).trim();
     renaming.set(false);
     const work = untracked(row)?.id;
-    if (!value || !work) return;
+    if (!work) return;
     const transport = untracked(connection) === "connected" ? currentTransport() : null;
     try {
       if (!transport) throw new Error("Offline");
@@ -119,7 +119,7 @@ export function WorkThing(props: { thing: string; nav: NavStackState<any>; askBr
             </Button>
           </View></If>
       </View>
-      <EditSheet copy={() => (renaming() ? { heading: "Rename", button: "Rename" } : null)} value={name} placeholder={title} onCancel={() => renaming.set(false)} onSave={() => void rename()} />
+      <EditSheet copy={() => (renaming() ? { heading: "Rename", note: "Your name for this. It stays as you write it; empty lets Mewla name it again.", button: "Rename" } : null)} value={name} placeholder={title} onCancel={() => renaming.set(false)} onSave={() => void rename()} />
     </NavPage>
   );
 }

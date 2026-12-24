@@ -1221,6 +1221,9 @@ func (a *controlApp) prepareSpawnWork(req control.Request, name, prompt string) 
 		return brain.Work{}, fmt.Errorf("Brain Work store is not configured")
 	}
 	if workID := strings.TrimSpace(req.WorkID); workID != "" {
+		if req.Thing != (brain.ThingRef{}) {
+			return brain.Work{}, fmt.Errorf("%w: leave out -thing and -new-thing, or move it first: mewla brain thing move -work %s -to <thing id>", brain.ErrThingKept, workID)
+		}
 		if a.watcher != nil {
 			if _, err := a.brainStore.ReconcileAbsentPreparedAdmissions(workID, a.watcher.ResolveDelegatedAbsence); err != nil {
 				return brain.Work{}, err
@@ -1598,6 +1601,8 @@ func brainWorkControlError(err error) control.Response {
 		code = "conflict"
 	case errors.Is(err, brain.ErrThingRequired):
 		code = "thing_required"
+	case errors.Is(err, brain.ErrThingKept):
+		code = "thing_kept"
 	case errors.Is(err, brain.ErrThingNotFound):
 		code = "thing_not_found"
 	case errors.Is(err, brain.ErrThingByPerson):

@@ -110,10 +110,15 @@ export function rowOfWork(list: WorkList, workId: string): WorkListRow | undefin
   return SECTIONS.flatMap((section) => list[section]).find((row) => row.id === workId || row.works?.includes(workId));
 }
 
+/** Whether this computer keeps things: one from before them cannot move a Work. */
+export function hasThings(list: WorkList): boolean {
+  return SECTIONS.some((section) => list[section].some((row) => row.thing));
+}
+
 /** The rows a Work can move into: every other one but those Mewla made itself (a Trigger's event, a Calendar run). */
 export function moveTargets(list: WorkList, workId: string): WorkListRow[] {
   const own = rowOfWork(list, workId);
-  if (!own || own.trigger) return [];
+  if (!own || own.trigger || !hasThings(list)) return [];
   return SECTIONS.flatMap((section) => list[section]).filter((row) => row !== own && !row.trigger);
 }
 

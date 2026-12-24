@@ -529,6 +529,20 @@ describe("Brain's Work", () => {
     expect(framesOf(app.host.posts(), "brain_work_shown_set")[2]).toMatchObject({ id: "w-run", name: "with", text: "" });
   }, 20_000);
 
+  test("a computer from before things is not offered what it cannot do: no Move to…, no Show on its own", async () => {
+    const list = { needs: [], fresh: [], stuck: [], waiting: [{ id: "w-docs", title: "The docs" }], progress: [{ id: "w-run", title: "ship the beta", works: ["w-run", "w-other"] }] };
+    const app = await workApp({ brain: { ...brain(), work_list: list } });
+    await openWork(app, "w-run");
+    let menu: string[] = [];
+    app.onDialog((dialog) => ((menu = dialog.buttons), null));
+    await answering(app, () => app.press("id:work-menu"));
+    await app.waitUntil(() => menu.length > 0);
+    expect(menu).toContain("Rename");
+    expect(menu).not.toContain("Move to…");
+    expect(menu).not.toContain("Show on its own");
+    expect(app.shows("id:work-thing-link")).toBe(false);
+  }, 20_000);
+
   test("⋯ › Kind sends the kind the person counts the Work under", async () => {
     const app = await workApp({ brain: brain(), replies: { brain_work_shown_set: { type: "brain_work_shown_set", work_id: "w-run" } } });
     await openWork(app, "w-run");

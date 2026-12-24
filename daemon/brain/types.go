@@ -113,7 +113,7 @@ type Snapshot struct {
 	// Told is what Brain told the person that they have not seen, by Work
 	// (told.go); Closed the Works that ended lately, and those told of.
 	Told   map[string]Told `json:"-"`
-	Closed []endedWork    `json:"-"`
+	Closed []endedWork     `json:"-"`
 }
 
 type BrainContext struct {

@@ -21,12 +21,15 @@ import (
 type Thing struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// NameByPerson: the person named it.
+	// NameByPerson: the person named it. Before is the name it had then, which
+	// it has again once they clear theirs.
 	NameByPerson bool        `json:"name_by_person,omitempty"`
+	Before       string      `json:"name_before,omitempty"`
 	Works        []ThingWork `json:"works"`
 	CreatedAt    time.Time   `json:"created_at"`
-	// ClosedAt is when Brain called it done. A thing of one Work ends with
-	// that Work; one of several stays until it is closed, or its next Work.
+	// ClosedAt is when Brain called it done, or the person closed its last
+	// open Work. A thing of one Work ends with that Work; one of several stays
+	// until it is closed, or its next Work.
 	ClosedAt *time.Time `json:"closed_at,omitempty"`
 	// ListedAt is when Brain was last told that every Work of it is closed.
 	ListedAt *time.Time `json:"listed_at,omitempty"`
@@ -63,7 +66,10 @@ var (
 	// ErrThingByPerson: the person set it, so Brain does not change it.
 	ErrThingByPerson = errors.New("the person set this themselves")
 	ErrThingNotFound = errors.New("no such thing")
-	ErrThingOpen     = errors.New("the thing still has open Works")
+	// ErrThingKept: a Worker was sent on a Work there already is, with a thing
+	// named too. Moving a Work is its own command.
+	ErrThingKept = errors.New("the Work keeps the thing it is in")
+	ErrThingOpen = errors.New("the thing still has open Works")
 )
 
 const (
@@ -170,6 +176,19 @@ func (t Thing) has(workID string) int {
 }
 
 func thingName(name string) string { return clipShown(name, thingNameMax) }
+
+// nameByPerson gives the thing the person's name, and with none the one it had
+// before theirs, which Brain may change again.
+func (t *Thing) nameByPerson(name string) {
+	if name = thingName(name); name == "" {
+		t.Name, t.NameByPerson, t.Before = firstNonEmpty(t.Before, t.Name), false, ""
+		return
+	}
+	if !t.NameByPerson {
+		t.Before = t.Name
+	}
+	t.Name, t.NameByPerson = name, true
+}
 
 // put places a Work in a thing, out of any other.
 func (file *thingsFile) put(workID string, ref ThingRef, byPerson bool, now time.Time) (Thing, error) {
@@ -327,10 +346,11 @@ func shownName(item Work) string {
 	return item.Title
 }
 
-// RenameThing names a thing; Brain leaves a name of the person's.
+// RenameThing names a thing; Brain leaves a name of the person's, and no name
+// from the person hands it back.
 func (s *Store) RenameThing(id, name string, byPerson bool) (Thing, error) {
 	name = thingName(name)
-	if name == "" {
+	if name == "" && !byPerson {
 		return Thing{}, fmt.Errorf("%w: a thing needs a name", ErrThingRequired)
 	}
 	var out Thing
@@ -343,19 +363,23 @@ func (s *Store) RenameThing(id, name string, byPerson bool) (Thing, error) {
 		if thing.NameByPerson && !byPerson {
 			return false, fmt.Errorf("%w: its name is %q", ErrThingByPerson, thing.Name)
 		}
-		thing.Name, thing.NameByPerson = name, thing.NameByPerson || byPerson
+		if byPerson {
+			thing.nameByPerson(name)
+		} else {
+			thing.Name = name
+		}
 		out = *thing
 		return true, nil
 	})
 	return out, err
 }
 
-// nameOnlyWork gives a thing of one Work the title the person gave that Work:
-// to them the two are the same row.
+// nameOnlyWork gives a thing of one Work the title the person gave that Work,
+// or takes it back with it: to them the two are the same row.
 func (s *Store) nameOnlyWork(workID, name string) error {
 	return s.changeThings(func(file *thingsFile) (bool, error) {
 		if at := thingOf(file.Things, workID); at >= 0 && len(file.Things[at].Works) == 1 {
-			file.Things[at].Name, file.Things[at].NameByPerson = thingName(name), true
+			file.Things[at].nameByPerson(name)
 		}
 		return true, nil
 	})
@@ -431,8 +455,13 @@ func (s *Store) OpenThings() ([]OpenThing, error) {
 	for _, thing := range things {
 		open := OpenThing{ID: thing.ID, Name: thing.Name, Open: []string{}, listedAt: thing.ListedAt}
 		var closed time.Time
+		several := 0
 		for _, work := range thing.Works {
 			item := byID[work.ID]
+			if item.status != WorkCancelled {
+				// One that never started (its spawn failed) makes no list of it.
+				several++
+			}
 			switch {
 			case item.status == "":
 			case item.status != WorkDone && item.status != WorkCancelled:
@@ -442,7 +471,9 @@ func (s *Store) OpenThings() ([]OpenThing, error) {
 			}
 		}
 		if len(open.Open) == 0 {
-			if !thing.leftOpen() || open.last == "" {
+			// Its Works are all closed: one Work's thing ends with it, one of
+			// several when Brain or the person's own last close says so.
+			if thing.ClosedAt != nil || several < 2 || open.last == "" {
 				continue
 			}
 			open.Since = &closed
@@ -506,10 +537,6 @@ func (s *Store) ThingLeftOpenBy(workID string) (OpenThing, bool) {
 	}
 	return OpenThing{}, false
 }
-
-// leftOpen says a thing whose Works are all closed is not finished: it had
-// several, and Brain has not called it done.
-func (t Thing) leftOpen() bool { return t.ClosedAt == nil && len(t.Works) > 1 }
 
 // programWork says Mewla made the Work itself: Brain puts it in no thing.
 func (s *Store) programWork(item Work) bool {

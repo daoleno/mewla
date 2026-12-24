@@ -154,9 +154,76 @@ func TestWhatThePersonSetBrainLeaves(t *testing.T) {
 	if _, err := service.SetWorkShown(a.ID, ShownTitle, "Blue door"); err != nil {
 		t.Fatal(err)
 	}
-	things = mustThings(t, store)
-	if thing := things[thingOf(things, a.ID)]; thing.Name != "Blue door" || !thing.NameByPerson {
+	of := func(id string) Thing {
+		things := mustThings(t, store)
+		return things[thingOf(things, id)]
+	}
+	if thing := of(a.ID); thing.Name != "Blue door" || !thing.NameByPerson {
 		t.Fatalf("thing = %+v", thing)
+	}
+	// Cleared, it is Brain's again: the name it had before theirs, and Brain
+	// may rename it. Two names of theirs in a row keep Brain's, not the first.
+	for _, title := range []string{"The blue door", ""} {
+		if _, err := service.SetWorkShown(a.ID, ShownTitle, title); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if thing := of(a.ID); thing.Name != "Paint" || thing.NameByPerson {
+		t.Fatalf("cleared: %+v", thing)
+	}
+	if thing, err := store.RenameThing(of(a.ID).ID, "Door paint", false); err != nil || thing.Name != "Door paint" {
+		t.Fatalf("Brain renames what it was given back: %+v %v", thing, err)
+	}
+	// The same from the thing's own page.
+	if _, err := service.SetWorkShown(a.ID, ShownThingName, "Ours"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SetWorkShown(a.ID, ShownThingName, " "); err != nil {
+		t.Fatal(err)
+	}
+	if thing := of(a.ID); thing.Name != "Door paint" || thing.NameByPerson {
+		t.Fatalf("cleared: %+v", thing)
+	}
+	if _, err := store.RenameThing(of(a.ID).ID, "", false); !errors.Is(err, ErrThingRequired) {
+		t.Fatalf("Brain gave no name: %v", err)
+	}
+}
+
+// Who closes the last open Work decides: the person's close ends the thing,
+// Brain's leaves it for Brain to finish. A Work that was called off never
+// made a thing one of several.
+func TestThePersonsLastCloseEndsTheThing(t *testing.T) {
+	for _, kind := range []WorkUserActionKind{WorkUserClose, WorkUserDismiss} {
+		store, service, _ := waitEndFixture(t)
+		one := mustWorkIn(t, store, "Draft", ThingRef{Name: "The leaflet"})
+		id := mustThings(t, store)[0].ID
+		two := mustWorkIn(t, store, "Proofread", ThingRef{ID: id})
+		three := mustWorkIn(t, store, "Print", ThingRef{ID: id})
+		done := WorkDone
+		if _, err := service.BrainUpdateWork(one.ID, WorkUpdate{Status: &done}); err != nil {
+			t.Fatal(err)
+		}
+		for index, item := range []Work{two, three} {
+			if _, err := service.ActOnWork(WorkUserActionRequest{WorkID: item.ID, Kind: kind}); err != nil {
+				t.Fatal(err)
+			}
+			if open, _ := store.OpenThings(); len(open) != 1-index {
+				t.Fatalf("%s: after close %d: %+v", kind, index, open)
+			}
+		}
+	}
+	store, service, _ := waitEndFixture(t)
+	mustWorkIn(t, store, "Draft", ThingRef{Name: "The leaflet"})
+	failed := mustWorkIn(t, store, "Draft again", ThingRef{ID: mustThings(t, store)[0].ID})
+	cancelled, done := WorkCancelled, WorkDone
+	if _, err := service.BrainUpdateWork(failed.ID, WorkUpdate{Status: &cancelled}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.BrainUpdateWork(mustThings(t, store)[0].Works[0].ID, WorkUpdate{Status: &done}); err != nil {
+		t.Fatal(err)
+	}
+	if open, _ := store.OpenThings(); len(open) != 0 {
+		t.Fatalf("one Work and one that never started: %+v", open)
 	}
 }
 
@@ -279,6 +346,13 @@ func TestAThingsWordsAreOfItsStanding(t *testing.T) {
 	if row := NewWorkList(snapshot, now).Progress[0]; row.Title != "The flat" || row.Line != said.Line || row.Thing != "t-1" || len(row.Works) != 2 {
 		t.Fatalf("row = %+v", row)
 	}
+	// A Work waiting for a scheduled run has no row of its own, and still counts:
+	// the judge read it too.
+	snapshot.CurrentWork[1].Wake = &WorkWake{Kind: WorkWakeCalendarResult}
+	if row := NewWorkList(snapshot, now).Progress[0]; row.Line != said.Line || len(row.Works) != 0 {
+		t.Fatalf("beside a scheduled run: %+v", row)
+	}
+	snapshot.CurrentWork[1].Wake = nil
 	snapshot.CurrentWork[1].Status = WorkRunning
 	if row := NewWorkList(snapshot, now).Progress[0]; row.Line != "Painting the hall" {
 		t.Fatalf("words of an earlier standing: %+v", row)
