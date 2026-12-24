@@ -1,4 +1,4 @@
-import { computed, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
+import { cleanup, computed, reduceMotion, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { sidewaysScroller } from "../kit/sideways";
 import { bezier, motion } from "../../core/motion/tokens";
 import { animateLayout } from "../kit/moves";
@@ -538,13 +538,15 @@ function MacGrantCard(props: { item: () => GrantRequestTimelineItem; view: () =>
  * owner 12-04: two Works' answers read as one): that Work as its tray row shows it, its tile, title, what it is doing
  * and its state, in a card that opens Work detail. A past thread's (no `onOpen`) is only read.
  */
-export function WorkHeader(props: { id: string; label: string; onOpen?: (workId: string) => void }) {
+export function WorkHeader(props: { id: string; label: string; onOpen?: (workId: string) => void; /** Where it stands, for the thread to know what is on screen. */ place?: HeaderPlaces; message?: () => string }) {
+  let node: ViewRef | null = null;
+  cleanup(() => node && props.place?.gone(node));
   const row = computed(() => {
     const t = tray();
     return workHeaderRow([...t.fresh, ...t.progress, ...t.stuck, ...t.waiting, ...t.parts, ...t.today, ...t.done], t.needs, props.id, props.label);
   });
   return (
-    <Button testID="work-header" accessibilityLabel={[row().title, row().line, row().end].filter(Boolean).join(", ")} disabled={!props.onOpen} onPress={() => props.onOpen?.(props.id)}
+    <Button ref={(view) => { node = view; if (view) props.place?.header(view, untracked(() => props.message?.() ?? ""), props.id); }} testID="work-header" accessibilityLabel={[row().title, row().line, row().end].filter(Boolean).join(", ")} disabled={!props.onOpen} onPress={() => props.onOpen?.(props.id)}
       class="mb-1 mt-3 min-h-[60px] flex-row items-center gap-3 rounded-(--radius-group) bg-card px-3.5 py-2.5 active:opacity-70">
       <RowTile tile={() => row().tile} mark={() => row().mark} />
       <RowText row={row} unselectable />
@@ -553,6 +555,9 @@ export function WorkHeader(props: { id: string; label: string; onOpen?: (workId:
     </Button>
   );
 }
+
+/** Where a reply's Work headers are (toldSeen.ts). */
+export type HeaderPlaces = { header: (node: ViewRef, message: string, work: string) => void; gone: (node: ViewRef) => void };
 
 /** Where a Work card leads outside the thread; none (a past thread) leaves it to read. */
 export type WorkCardHandlers = {
@@ -573,6 +578,9 @@ export type WorkCardHandlers = {
    * on every app (owner 12-06). None: a thread that reads nothing by being looked at (a past one).
    */
   onSeen?: (workId: string) => void;
+  /** The Works Brain told of that nobody has seen, each with the reply that told it; that reply on screen is seen. */
+  told?: () => Readonly<Record<string, string>>;
+  onTold?: (workIds: string[], messageId: string) => void;
   seeing?: () => boolean;
 };
 

@@ -124,3 +124,21 @@ export function workHeaderRow(rows: readonly TrayRow[], needs: readonly TrayRequ
   if (row) return row;
   return { key: `work:${id}`, title: label || "Work", line: "", end: "", tile: { kind: "brain" }, target };
 }
+
+/** A header of a reply on screen: the Work it names (its whole id or the short form Brain also writes) and its top in the list. */
+export type HeaderPlace = { work: string; top: number };
+
+/** The least of a part that must show, in points, to count as on screen. */
+const PART_SHOWN = 48;
+
+/**
+ * Which of `works` a reply shows in a list `viewport` tall: a Work with a part of its own when that part is on screen,
+ * one the reply only links when the reply is. A part ends where the next begins, the last with the reply.
+ */
+export function worksOnScreen(works: readonly string[], headers: readonly HeaderPlace[], viewport: number): string[] {
+  const parts = [...headers].sort((a, b) => a.top - b.top).map((header, index, all) => ({ ...header, end: all[index + 1]?.top ?? Infinity }));
+  return works.filter((work) => {
+    const own = parts.filter((part) => part.work === work || (part.work.length >= 8 && work.startsWith(part.work)));
+    return !own.length || own.some((part) => part.top <= viewport - PART_SHOWN && part.end >= PART_SHOWN);
+  });
+}

@@ -1,6 +1,7 @@
 import { describe, expect, open, test } from "nsh/test";
 import { comicLabel, menuIcon, messageMenu } from "../chat/Timeline";
-import { ICON_ASSETS } from "../icons/assets";
+import comicIcon from "../icons/menu/comic.png";
+import copyIcon from "../icons/menu/copy.png";
 import { answering, phoneHost } from "../testing/fixtures";
 
 // The comics scene (ComicsApp.tsx) as a person uses it: what the app asks the computer for, and never asks by itself.
@@ -39,9 +40,11 @@ describe("comics", () => {
 
   test("each of the app's items in a message's menu has an icon: its own on Android, Apple's on an iPhone, none on a desktop", () => {
     const menu = messageMenu(() => MOMENT, { onComic: () => {} } as never) as ReturnType<typeof menuIcon>[];
-    expect(menu.map((item) => item.icon)).toEqual([menuIcon("paw").icon, menuIcon("copy").icon]);
-    expect(menuIcon("copy", "android").icon).toBe(ICON_ASSETS.copy);
-    expect([menuIcon("paw", "ios"), menuIcon("copy", "ios")]).toEqual([{ symbol: "pawprint" }, { symbol: "doc.on.doc" }]);
+    expect(menu.map((item) => item.icon)).toEqual([menuIcon("comic").icon, menuIcon("copy").icon]);
+    // Full-colour pictures (core/menuIcons.test.ts looks at them): NSH would draw an SVG in the menu's one ink.
+    expect([menuIcon("comic", "android"), menuIcon("copy", "android")]).toEqual([{ icon: comicIcon }, { icon: copyIcon }]);
+    expect([comicIcon, copyIcon].map((icon) => icon.url)).toEqual(["asset:/icons/menu/comic.png", "asset:/icons/menu/copy.png"]);
+    expect([menuIcon("comic", "ios"), menuIcon("copy", "ios")]).toEqual([{ symbol: "pawprint" }, { symbol: "doc.on.doc" }]);
     expect(menuIcon("copy", "macos")).toEqual({});
   });
 

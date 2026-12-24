@@ -18,6 +18,7 @@ import { haptic } from "../shell/haptics";
 import { capsuleScrollTop, NavPage, PageStack } from "../shell/NavPage";
 import { openSession } from "../shell/nav";
 import { Label, TrayRow } from "../tray/Tray";
+import { readsNews } from "../tray/news";
 import { EditSheet } from "./EditSheet";
 import { workList } from "./state";
 import { SELECTION } from "../chat/TimelineRows";
@@ -40,6 +41,7 @@ export function WorkThing(props: { thing: string; nav: NavStackState<any>; askBr
     const out = sectionRow(section, work, sessions(), clock().now);
     return section === "progress" && work.line ? { ...out, line: work.line, end: "" } : section === "stuck" ? { ...out, line: work.line ?? "" } : out;
   };
+  readsNews(() => row()?.works ?? (row() ? [row()!.id] : []));
   const title = () => row()?.title ?? "";
   const state = () => (sections().length ? SECTION[sections()[0]!.section] : "Closed");
   const dot = () => ({ "Needs you": "bg-seal", "In progress": "bg-foreground" } as Record<string, string>)[state()];

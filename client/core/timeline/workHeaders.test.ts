@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { MarkDocument } from "../history/mark";
 import type { TrayRequest, TrayRow } from "../tray/model";
-import { markWorkHeaders, mayNameWork, WORK_HEADER, workHeaderRow, workLinkId } from "./workHeaders";
+import { markWorkHeaders, mayNameWork, WORK_HEADER, workHeaderRow, workLinkId, worksOnScreen } from "./workHeaders";
 
 const A = "2b0c122b-2406-479f-afcf-55643ed2a68f";
 const B = "9d41f7a0-11aa-4c3e-8f0e-7b2d5c6e9a10";
@@ -108,4 +108,12 @@ describe("a header shows its Work", () => {
     const asks = { key: "work:a", kind: "work", where: "brain", title: "Approve the production redirect?", source: "Sign-up check", ask: "Approve the redirect", workId: A } as unknown as TrayRequest;
     expect(workHeaderRow([row(A, "Sign-up check")], [asks], A, "Sign-up")).toEqual({ key: `work:${A}`, title: "Sign-up check", line: "Approve the redirect", end: "Needs you", needs: true, tile: { kind: "brain" }, target: { open: "work", workId: A } });
   });
+});
+
+test("a long reply tells of the Works whose parts are on screen, and of one it only links while it is", () => {
+  const places = [{ work: "0467588c", top: -900 }, { work: "w-two", top: -300 }, { work: "w-three", top: 500 }, { work: "w-four", top: 690 }];
+  const works = ["0467588c-52f1-4c58", "w-two", "w-three", "w-four", "w-linked"];
+  expect(worksOnScreen(works, places, 700)).toEqual(["w-two", "w-three", "w-linked"]);
+  expect(worksOnScreen(works, places.map((place) => ({ ...place, top: place.top + 900 })), 700)).toEqual(["0467588c-52f1-4c58", "w-two", "w-linked"]);
+  expect(worksOnScreen(["w-four"], [{ work: "w-four", top: -4000 }], 700)).toEqual(["w-four"]);
 });

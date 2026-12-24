@@ -14,10 +14,27 @@ const EARLY_MS = 1500;
 /** The app is in front of the person. */
 export const inFront = () => lifecycle() === "active" && pageVisible();
 
+/** When each Work's news was said to be seen: once, again only if the computer still calls it unseen a while later. */
+const said = new Map<string, number>();
+const SAID_AGAIN_MS = 10_000;
+
 /** Tells the computer the person saw the news of these Works (core/work/brainWork.ts `toldSeen`), if there is any. */
 export function sawNews(workIds: readonly string[], messageId?: string): void {
+  const list = untracked(workList);
+  const now = Date.now();
+  const news = unseenOf(list, workIds).filter((id) => now - (said.get(`${id} ${list.told![id]}`) ?? 0) >= SAID_AGAIN_MS);
   const transport = untracked(connection) === "connected" ? currentTransport() : null;
-  if (transport) toldSeen(transport, unseenOf(untracked(workList), workIds), messageId);
+  if (!transport || !news.length) return;
+  for (const id of news) said.set(`${id} ${list.told![id]}`, now);
+  toldSeen(transport, news, messageId);
+}
+
+/** A page in front of the person that shows these Works: their news is seen. */
+export function readsNews(workIds: () => readonly string[]): void {
+  effect(() => {
+    if (!inFront() || !unseenOf(workList(), workIds()).length) return;
+    sawNews(untracked(workIds));
+  });
 }
 
 /** Every Work a row of the list stands for. */

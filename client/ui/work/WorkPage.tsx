@@ -23,6 +23,7 @@ import { brain, brainThread, connection, current, currentTransport, onTransport,
 import type { AboutWork } from "../../core/timeline/types";
 import { workFileOfWork, workList, workSurface } from "./state";
 import { moveTargets, rowOfWork } from "../../core/work/list";
+import { readsNews } from "../tray/news";
 import { Icon } from "../kit/Icon";
 import { headerSize } from "../kit/density";
 import { MoreAction, runShellMenuItem, shellMenuItems } from "../shell/HeaderAction";
@@ -406,6 +407,9 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     markedRead = true;
     markWorkRead(transport, shown.workId);
   });
+
+  // What Brain told of it, and of the thing it is in, is seen by opening it.
+  readsNews(() => [props.workId]);
 
   // A closed Work's title as its row read it: the person's or the judge's, else Brain's.
   const title = () => slip()?.title ?? (closed()?.shown?.title?.trim() || closed()?.title) ?? "";
