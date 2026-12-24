@@ -3,7 +3,6 @@
   "date": "2026-12-24",
   "highlights": [],
   "fixes": [
-    "A Work's page shows its own files and links, not those of every Work a reply spoke about.",
-    "Attached pictures and files are small tiles in the composer: a ring while they upload, no words."
+    "A Work's page shows its own files and links, not those of every Work a reply spoke about."
   ]
 }
