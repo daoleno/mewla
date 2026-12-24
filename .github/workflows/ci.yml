@@ -164,9 +164,11 @@ jobs:
   # The daemon as it runs on a Mac: every package built for darwin and its tests, which include the
   # Mac's own code (screen, agent display, keychain, Live Activity). Tests that need a person's
   # screen, permissions or apps skip themselves unless asked for (MEWLA_ACCEPT and the like).
+  # On Intel, whose runners come within minutes when the Apple silicon pools give none for hours (2026-12-24): the same
+  # files are built for both. The release's own Mac job tests and opens the Apple silicon build that ships.
   daemon-macos:
     name: Daemon (Go, macOS)
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 30
     permissions:
       contents: read
