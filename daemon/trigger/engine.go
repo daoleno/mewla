@@ -91,7 +91,7 @@ func (e *Engine) retryPausedNotice(id string, now time.Time) {
 	next := item
 	e.retryNotice(&next)
 	_, _ = e.store.Update(id, func(current *Trigger) (bool, bool, error) {
-		current.HeldNotice = next.HeldNotice
+		current.HeldNotice, current.NoisyTold = next.HeldNotice, next.NoisyTold
 		return true, false, nil
 	})
 }
@@ -280,7 +280,7 @@ func mergeRuntime(current *Trigger, next Trigger) {
 	current.FireSeq = next.FireSeq
 	current.Firings = next.Firings
 	current.Pending = next.Pending
-	current.Sent, current.Unsent = next.Sent, next.Unsent
+	current.Sent, current.Repeats = next.Sent, next.Repeats
 	current.ChangedSince, current.ChangedRuns, current.NoisyTold = next.ChangedSince, next.ChangedRuns, next.NoisyTold
 	current.NoticeSeq = next.NoticeSeq
 	current.HeldNotice = next.HeldNotice
@@ -336,6 +336,7 @@ func (e *Engine) apply(t *Trigger, result Result, at time.Time, held delivery) e
 			t.HeldNotice = &Notice{Kind: KindFailing, Seq: t.NoticeSeq, Payload: payload,
 				Summary: fmt.Sprintf("Trigger %q keeps failing (%d checks in a row): %s", t.Title, t.Failures, failureLine(t.LastFailure))}
 		}
+		releaseRepeats(t, at, false, held)
 		fx.drop = e.flush(t, at)
 		return fx
 	}
@@ -351,34 +352,75 @@ func (e *Engine) apply(t *Trigger, result Result, at time.Time, held delivery) e
 	}
 	hash := ""
 	if output != "" {
-		sum := sha256.Sum256([]byte(output))
-		hash = hex.EncodeToString(sum[:])
+		hash = outputHash(output)
 	}
 	changed := hash != t.LastOutputHash
 	t.LastOutputHash = hash
 	// Printing nothing is a check saying so: it ends the run of changes.
 	noteChurn(t, changed && hash != "", at)
-	var recent []Sent
-	for _, sent := range t.Sent {
-		if at.Sub(sent.At) < RepeatWindow {
-			recent = append(recent, sent)
-		}
-	}
-	t.Sent = recent
-	if changed {
-		t.Unsent = ""
-	}
-	if hash != "" && (changed || hash == t.Unsent) {
-		if slices.ContainsFunc(t.Sent, func(sent Sent) bool { return sent.Hash == hash }) {
-			t.Unsent = hash
+	// What this check brings that Brain has not just been sent.
+	var news *Output
+	if changed && hash != "" {
+		if wentRecently(t, hash, at) {
+			keepRepeat(t, Output{At: at, Text: output})
 		} else {
-			t.Unsent = ""
-			t.Sent = append(t.Sent, Sent{Hash: hash, At: at})
-			gather(t, Output{At: at, Text: output}, held)
+			news = &Output{At: at, Text: output}
 		}
+	}
+	// Repeats go first, so what Brain reads ends with what is printed now.
+	releaseRepeats(t, at, news != nil, held)
+	if news != nil {
+		noteSent(t, hash, at)
+		gather(t, *news, held)
 	}
 	fx.drop = e.flush(t, at)
 	return fx
+}
+
+// wentRecently says an output went on to Brain within RepeatWindow of at.
+func wentRecently(t *Trigger, hash string, at time.Time) bool {
+	return slices.ContainsFunc(t.Sent, func(sent Sent) bool { return sent.Hash == hash && at.Sub(sent.At) < RepeatWindow })
+}
+
+// noteSent records that an output goes on to Brain now, and drops the records
+// whose window is over.
+func noteSent(t *Trigger, hash string, at time.Time) {
+	var kept []Sent
+	for _, sent := range t.Sent {
+		if sent.Hash != hash && at.Sub(sent.At) < RepeatWindow {
+			kept = append(kept, sent)
+		}
+	}
+	t.Sent = append(kept, Sent{Hash: hash, At: at})
+}
+
+func outputHash(output string) string {
+	sum := sha256.Sum256([]byte(output))
+	return hex.EncodeToString(sum[:])
+}
+
+func keepRepeat(t *Trigger, output Output) {
+	t.Repeats = append(t.Repeats, output)
+	for size := outputsSize(t.Repeats); size > MaxPayloadBytes && len(t.Repeats) > 1; size = outputsSize(t.Repeats) {
+		t.Repeats = t.Repeats[1:]
+	}
+}
+
+// releaseRepeats sends the kept repeats on with whatever goes anyway (news, a
+// gathered change, a firing not yet with Brain), or on their own once one's
+// window is over, whatever the check prints by then.
+func releaseRepeats(t *Trigger, at time.Time, news bool, held delivery) {
+	latest := t.LatestFiring()
+	going := news || t.Pending != nil || latest.open() && latest.EventID == "" && held == deliveryRefused && len(latest.Held) > 0
+	due := slices.ContainsFunc(t.Repeats, func(o Output) bool { return !wentRecently(t, outputHash(o.Text), at) })
+	if !going && !due {
+		return
+	}
+	for _, output := range t.Repeats {
+		noteSent(t, outputHash(output.Text), at)
+		gather(t, output, held)
+	}
+	t.Repeats = nil
 }
 
 // noteChurn counts checks in a row with a new output each, and holds one
@@ -397,7 +439,6 @@ func noteChurn(t *Trigger, changed bool, at time.Time) {
 		t.ChangedRuns < NoisyChecks || at.Sub(*t.ChangedSince) < NoisyAfter {
 		return
 	}
-	t.NoisyTold = true
 	t.HeldNotice = &Notice{Kind: KindNoisy, Seq: 1, Summary: fmt.Sprintf(
 		"Trigger %q printed something different on each of its last %d checks, since %s: the check is badly written (it likely prints a time, a count or an order that always changes). Its news still reaches you; replace it with a check that prints only what matters.",
 		t.Title, t.ChangedRuns, t.ChangedSince.Format("15:04 UTC"))}
@@ -562,6 +603,9 @@ func (e *Engine) retryNotice(t *Trigger) {
 	}
 	switch e.sendNotice(t, *t.HeldNotice, true) {
 	case deliveryOpened:
+		// Told only once it is with Brain: a failing notice can take the
+		// held one's place.
+		t.NoisyTold = t.NoisyTold || t.HeldNotice.Kind == KindNoisy
 		t.HeldNotice = nil
 	case deliveryRefused:
 		t.HeldNotice.Tries++

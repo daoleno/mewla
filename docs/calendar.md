@@ -115,9 +115,10 @@ to 24 hours):
 - It prints something new: the Trigger fires at that check, however often that
   is, and Brain handles it. The same output again is silent; changes while
   Brain is busy join the next firing.
-- It goes back to something it printed in the last 30 minutes: Brain is not
-  woken again, so a check that flips between outputs stays quiet. If it is
-  still printing that when the 30 minutes end, Brain is told then.
+- It goes back to something it printed in the last 30 minutes: that does not
+  wake Brain by itself, so a check that flips between outputs stays quiet. It
+  is kept and goes with whatever Brain hears next, or on its own when the 30
+  minutes end, so Brain hears late but always.
 
 Triggers survive restarts and reboots; missed checks are not replayed.
 

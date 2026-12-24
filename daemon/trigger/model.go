@@ -46,8 +46,8 @@ const (
 
 	// New output reaches Brain at the next check, however often that is. An
 	// output that went on within RepeatWindow does not wake it again (a check
-	// that flips between the same outputs); one still printed when the window
-	// ends goes then, so a state that came back and stayed is told.
+	// that flips between the same outputs): it is kept, goes with whatever
+	// goes next, or on its own once the window is over.
 	RepeatWindow = 30 * time.Minute
 
 	// A check whose output differs on every one of NoisyChecks runs in a row,
@@ -126,10 +126,10 @@ type Trigger struct {
 	// Pending gathers outputs that changed while the latest firing was with
 	// Brain but not handled yet; it fires once that one is handled.
 	Pending *Pending `json:"pending,omitempty"`
-	// Sent are the outputs that went on to Brain within the last RepeatWindow,
-	// and Unsent is the current output while it is held back as one of them.
-	Sent   []Sent `json:"sent,omitempty"`
-	Unsent string `json:"unsent,omitempty"`
+	// Sent are the outputs that went on to Brain within the last RepeatWindow.
+	// Repeats are those of them that came up again and have not gone yet.
+	Sent    []Sent   `json:"sent,omitempty"`
+	Repeats []Output `json:"repeats,omitempty"`
 	// ChangedRuns counts the checks in a row, since ChangedSince, that printed
 	// something unlike the one before. NoisyTold says Brain heard the check is
 	// badly written.

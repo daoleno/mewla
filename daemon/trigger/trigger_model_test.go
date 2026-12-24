@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -33,10 +32,6 @@ import (
 //   - TRIG-ONCE: no episode of an output (successive checks printing the same
 //     thing) reaches Brain in two wakes; nothing Brain was woken with changes
 //     under it (the payload file at wake time is the payload for good).
-//   - TRIG-REPEAT: no output reaches Brain twice from checks less than
-//     RepeatWindow apart, across restarts, crashes and failures; a change is
-//     an output unlike the last one that did not go on within that window, or
-//     one held back so that the check still prints once it is over.
 //   - TRIG-NOISY: Brain hears at most once that the check is badly written.
 //   - TRIG-FAIL: Failures/FailingSince/Failing/FailingNotifiedAt/NoticeSeq
 //     follow the rule exactly: a failing check counts one more in a row; at
@@ -185,8 +180,6 @@ type trgModel struct {
 	changes   []time.Time // committed changes, in order
 	paused    bool
 	broken    bool
-	sent      map[string]time.Time // the check that last sent each output on
-	unsent    string               // the current output, held back as a repeat
 
 	failures   int
 	failSince  *time.Time
@@ -201,7 +194,7 @@ type trgModel struct {
 var trgStart = time.Date(2026, 6, 1, 8, 0, 0, 0, time.UTC)
 
 func newTrgModel(t *testing.T, rt *rapid.T) *trgModel {
-	m := &trgModel{t: t, rt: rt, root: t.TempDir(), now: trgStart, checks: map[time.Time]trgCheck{}, recovered: map[int]time.Time{}, sent: map[string]time.Time{}}
+	m := &trgModel{t: t, rt: rt, root: t.TempDir(), now: trgStart, checks: map[time.Time]trgCheck{}, recovered: map[int]time.Time{}}
 	m.sink = &trgSink{now: func() time.Time { return m.now }}
 	m.open()
 	item, err := m.store.Create(Trigger{Title: "watch", Check: "./poll.sh", IntervalSeconds: 60, WorkID: "work-1"})
@@ -275,18 +268,8 @@ func (m *trgModel) saw(at time.Time, out string, committed bool) {
 	m.lastOut = out
 	c := trgCheck{text: out, episode: m.episode, committed: committed}
 	if committed {
-		differs := out != m.committed
+		c.change = out != "" && out != m.committed
 		m.committed = out
-		if differs {
-			m.unsent = ""
-		}
-		if out != "" && (differs || out == m.unsent) {
-			if last, ok := m.sent[out]; ok && at.Sub(last) < RepeatWindow {
-				m.unsent = out
-			} else {
-				c.change, m.sent[out], m.unsent = true, at, ""
-			}
-		}
 		if c.change {
 			m.changes = append(m.changes, at)
 		}
@@ -382,6 +365,11 @@ func (m *trgModel) checkEdge(rt *rapid.T, at time.Time) {
 			if output.At.UTC().Equal(at) {
 				count++
 			}
+		}
+	}
+	for _, output := range item.Repeats {
+		if output.At.UTC().Equal(at) {
+			count++
 		}
 	}
 	want := 0
@@ -566,22 +554,7 @@ func (m *trgModel) invariants(rt *rapid.T) {
 			rt.Fatalf("TRIG-FAIL: notice %s reached Brain %d times\n%s", key, n, m.trace())
 		}
 	}
-	// TRIG-REPEAT and TRIG-NOISY.
-	sent := map[string][]time.Time{}
-	for _, ev := range m.sink.wakes() {
-		for _, block := range blocks(ev.snapshot) {
-			sent[block.text] = append(sent[block.text], block.at)
-		}
-	}
-	for text, times := range sent {
-		slices.SortFunc(times, time.Time.Compare)
-		for i := 1; i < len(times); i++ {
-			if times[i].Sub(times[i-1]) < RepeatWindow {
-				rt.Fatalf("TRIG-REPEAT: %q went to Brain from checks at %s and %s\n%s",
-					text, times[i-1].Format(time.RFC3339), times[i].Format(time.RFC3339), m.trace())
-			}
-		}
-	}
+	// TRIG-NOISY.
 	noisy := 0
 	m.sink.mu.Lock()
 	for _, ev := range m.sink.events {
@@ -694,8 +667,8 @@ func (m *trgModel) drain() {
 		}
 	}
 	item := m.get()
-	if m.unsent != "" || item.Unsent != "" {
-		rt.Fatalf("TRIG-NO-LOSS: %q is still held back after the drain\n%s", m.unsent, m.trace())
+	if len(item.Repeats) != 0 {
+		rt.Fatalf("TRIG-NO-LOSS: %d repeats are still held back after the drain\n%s", len(item.Repeats), m.trace())
 	}
 	if item.Pending != nil || item.HeldNotice != nil {
 		rt.Fatalf("TRIG-NO-LOSS: after the drain pending=%+v held notice=%+v", item.Pending, item.HeldNotice)

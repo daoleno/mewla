@@ -39,7 +39,7 @@ func triggerWire(view trigger.View) trigger.View {
 		// A held firing's outputs are its payload: clients get none.
 		view.Firings[index].Held = nil
 	}
-	view.LastOutputHash, view.Sent, view.Unsent = "", nil, ""
+	view.LastOutputHash, view.Sent, view.Repeats = "", nil, nil
 	view.ChangedSince, view.ChangedRuns, view.NoisyTold = nil, 0, false
 	return view
 }

@@ -66,10 +66,9 @@ func (s *propSink) handleAll() {
 // A Trigger once held news for most of an hour, having woken Brain its six
 // times (12-24), and before that paused itself (b4ddf3125). Property: for any
 // run of checks (new outputs, earlier ones coming back, any spacing, Brain
-// handling firings or not), an output not sent on within RepeatWindow wakes a
-// free Brain at its own check, no output goes on twice within that window,
-// every one reaches Brain once Brain keeps handling, and the Trigger never
-// pauses itself.
+// handling firings or not), an output never printed before wakes a free Brain
+// at its own check, every change reaches Brain once Brain keeps handling,
+// repeats too, and the Trigger never pauses itself.
 func TestPropTriggerSendsNewOutputAtItsCheck(t *testing.T) {
 	store, err := OpenStore(t.TempDir())
 	if err != nil {
@@ -95,48 +94,38 @@ func TestPropTriggerSendsNewOutputAtItsCheck(t *testing.T) {
 				t.Fatalf("the Trigger paused itself at %s", now.Format("15:04"))
 			}
 		}
-		var seen []string
-		sent := map[string]time.Time{}
-		unsent := ""
+		var seen []string // the new outputs
+		changes := map[string]int{}
 		steps := rapid.IntRange(1, 40).Draw(t, "checks")
 		for step := 0; step < steps; step++ {
 			now = now.Add(time.Duration(rapid.IntRange(1, 8).Draw(t, "minutes")) * time.Minute)
-			previous := output
-			switch rapid.IntRange(0, 3).Draw(t, "output") {
+			previous, fresh := output, false
+			switch rapid.IntRange(0, 4).Draw(t, "output") {
 			case 0:
 			case 1:
+				output = ""
+			case 2:
 				if len(seen) > 0 {
 					output = rapid.SampledFrom(seen).Draw(t, "earlier")
 				}
 			default:
-				output = fmt.Sprintf("change-%d", step)
+				output, fresh = fmt.Sprintf("change-%d", step), true
 				seen = append(seen, output)
+			}
+			if output != "" && output != previous {
+				changes[output]++
 			}
 			if rapid.Bool().Draw(t, "brain handles") {
 				sink.handleAll()
-			}
-			// Due: an output unlike the last, or one still held back as a
-			// repeat.
-			if output != previous {
-				unsent = ""
-			}
-			due := output != "" && (output != previous || output == unsent)
-			last, before := sent[output]
-			fresh := due && (!before || now.Sub(last) >= RepeatWindow)
-			if due && !fresh {
-				unsent = output
 			}
 			sink.mu.Lock()
 			free, fired, events := sink.freeLocked(), sink.fired, len(sink.events)
 			sink.mu.Unlock()
 			check()
-			if fresh {
-				sent[output], unsent = now, ""
-				// A notice raised in this check takes the Work first.
-				noticed := slices.ContainsFunc(sink.events[events:], func(e Event) bool { return e.Kind == KindNoisy })
-				if free && !noticed && sink.fired != fired+1 {
-					t.Fatalf("new output %q did not wake Brain at %s", output, now.Format("15:04"))
-				}
+			// A notice raised in this check takes the Work first.
+			noticed := slices.ContainsFunc(sink.events[events:], func(e Event) bool { return e.Kind == KindNoisy })
+			if fresh && free && !noticed && sink.fired != fired+1 {
+				t.Fatalf("new output %q did not wake Brain at %s", output, now.Format("15:04"))
 			}
 		}
 		// Brain keeps handling; time passes; the same output repeats.
@@ -153,9 +142,9 @@ func TestPropTriggerSendsNewOutputAtItsCheck(t *testing.T) {
 				delivered.WriteByte('\n')
 			}
 		}
-		for _, change := range seen {
-			if !strings.Contains(delivered.String(), change+"\n") {
-				t.Fatalf("output %q never reached Brain", change)
+		for change, times := range changes {
+			if got := strings.Count(delivered.String(), "\n"+change+"\n"); got < times {
+				t.Fatalf("%q changed %d times and reached Brain %d times", change, times, got)
 			}
 		}
 	})

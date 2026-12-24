@@ -415,8 +415,92 @@ func TestARepeatedOutputDoesNotWakeBrainAgain(t *testing.T) {
 	if len(wakes) != 3 || !strings.Contains(h.payload(wakes[2]), "CI red\n") {
 		t.Fatalf("a state that came back and stayed: %v", h.sink.kinds())
 	}
-	if item, _ := h.store.Get(h.id); item.Unsent != "" || item.Pending != nil {
+	if item, _ := h.store.Get(h.id); len(item.Repeats) != 0 || item.Pending != nil {
 		t.Fatalf("still held back: %+v", item)
+	}
+}
+
+// checked runs one check a minute after the last, Brain not handling anything.
+func (h *harness) checked(out string) Trigger {
+	h.t.Helper()
+	h.now = h.now.Add(-9 * time.Minute)
+	return h.check(out)
+}
+
+// Brain is busy with "red" while the check goes green and back: the firing
+// that goes out anyway ends with what the check prints (#190 review: Brain was
+// woken with "green" and heard "red" 27 minutes later).
+func TestARepeatGoesWithWhatGoesAnyway(t *testing.T) {
+	h := newHarness(t)
+	h.checked("red")
+	h.checked("green")
+	h.checked("red")
+	if got := len(h.sink.wakes()); got != 1 {
+		t.Fatalf("%d wakes while Brain is busy", got)
+	}
+	h.sink.handleAll()
+	h.checked("red")
+	wakes := h.sink.wakes()
+	if len(wakes) != 2 {
+		t.Fatalf("%d wakes once Brain is free: %v", len(wakes), h.sink.kinds())
+	}
+	payload := h.payload(wakes[1])
+	if green, red := strings.Index(payload, "green\n"), strings.LastIndex(payload, "red\n"); green < 0 || red < green {
+		t.Fatalf("Brain is left with the old state:\n%s", payload)
+	}
+}
+
+// A second outage that clears within the window still reaches Brain, on its
+// own when the window ends (#190 review: it never did).
+func TestASecondAlertThatClearsIsStillTold(t *testing.T) {
+	h := newHarness(t)
+	h.nextMinute("ALERT db down")
+	h.nextMinute("")
+	for range 10 {
+		h.nextMinute("ALERT db down")
+	}
+	for range 10 {
+		h.nextMinute("")
+	}
+	if got := len(h.sink.wakes()); got != 1 {
+		t.Fatalf("a repeat woke Brain within the window: %v", h.sink.kinds())
+	}
+	for range 15 {
+		h.nextMinute("")
+	}
+	wakes := h.sink.wakes()
+	if len(wakes) != 2 || strings.Count(h.payload(wakes[1]), "ALERT db down\n") != 1 {
+		t.Fatalf("the second alert: %v", h.sink.kinds())
+	}
+}
+
+// The noisy notice waits while Brain is busy; a failing notice takes its
+// place; it is raised again until it is with Brain (#190 review).
+func TestTheNoisyNoticeSurvivesAFailingNotice(t *testing.T) {
+	h := newHarness(t)
+	for index := range 70 {
+		h.checked(fmt.Sprintf("at %d", index))
+	}
+	if item, _ := h.store.Get(h.id); item.HeldNotice == nil || item.HeldNotice.Kind != KindNoisy || item.NoisyTold {
+		t.Fatalf("no noisy notice waiting: %+v", item.HeldNotice)
+	}
+	for range 5 {
+		h.result(Result{Exit: 1, StderrTail: "boom"})
+	}
+	if item, _ := h.store.Get(h.id); item.HeldNotice == nil || item.HeldNotice.Kind != KindFailing {
+		t.Fatalf("no failing notice waiting: %+v", item.HeldNotice)
+	}
+	for index := range 20 {
+		h.nextMinute(fmt.Sprintf("later %d", index))
+	}
+	noisy := 0
+	for _, kind := range h.sink.kinds() {
+		if kind == KindNoisy+"!" {
+			noisy++
+		}
+	}
+	if item, _ := h.store.Get(h.id); noisy != 1 || !item.NoisyTold {
+		t.Fatalf("noisy told %d times: %v", noisy, h.sink.kinds())
 	}
 }
 
