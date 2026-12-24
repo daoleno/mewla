@@ -49,6 +49,8 @@ type brainNote struct {
 	Version string `json:"version,omitempty"`
 	// Behind is since when its agent has another version.
 	Behind time.Time `json:"behind,omitzero"`
+	// Goes is the version that goes on with a conversation of this one.
+	Goes string `json:"goes,omitempty"`
 	// Refused is a version it is not moved to, RetryAt when one that could not
 	// be tried is tried again.
 	Refused string    `json:"refused,omitempty"`
@@ -102,7 +104,6 @@ func (k *keeper) brainEnds(ctx context.Context, copy agentcopy.Copy, version str
 	if session == "" || r.Resumed != version {
 		return false
 	}
-	r.Brain = &brainNote{Session: session, Version: version}
 	k.move(session, version)
 	ctx, cancel := context.WithTimeout(ctx, brainEnd)
 	defer cancel()
@@ -114,6 +115,9 @@ func (k *keeper) brainEnds(ctx context.Context, copy agentcopy.Copy, version str
 	return true
 }
 
+// move asks for Brain's Session to be started again. It may be declined, when
+// Brain is at work by then, or fail: Brain is on the new version once its new
+// Session is seen (followBrain).
 func (k *keeper) move(session, version string) {
 	logger.Info("starting Brain again on the new "+k.name, slog.String("version", version))
 	go k.opts.MoveBrain(session, k.name+" is updated to "+version)
@@ -148,13 +152,12 @@ func (k *keeper) followBrain(ctx context.Context) {
 	} else if work.ProgramUpdatedBetween(brain.Command, brain.StartedAt, k.now()) {
 		note.Version = ""
 	}
-	keep := func() {
+	defer func() {
 		if r.Brain == nil || *r.Brain != note {
 			r.Brain = &note
 			_ = k.keepRecord(r)
 		}
-	}
-	defer func() { keep() }()
+	}()
 	if note.Version == version {
 		note.Behind = time.Time{}
 		return
@@ -166,21 +169,19 @@ func (k *keeper) followBrain(ctx context.Context) {
 	if note.Refused == version || now.Before(note.RetryAt) || !brain.movable(now, note.Behind) {
 		return
 	}
-	if r.Resumed != version && !k.resumes(ctx, copy, path, version, &note, &r) {
+	if r.Resumed != version && note.Goes != version && !k.resumes(ctx, copy, path, version, &note) {
 		return
 	}
 	// The trial takes a while: Brain may be at work by now.
 	if again, ok := k.brain(); !ok || again.Session != brain.Session || !again.movable(k.now(), note.Behind) {
 		return
 	}
-	note = brainNote{Session: brain.Session, Version: version}
-	keep()
 	k.move(brain.Session, version)
 }
 
 // resumes tries whether the installed version goes on with a conversation of
 // the one Brain runs on.
-func (k *keeper) resumes(ctx context.Context, copy agentcopy.Copy, path, version string, note *brainNote, r *record) bool {
+func (k *keeper) resumes(ctx context.Context, copy agentcopy.Copy, path, version string, note *brainNote) bool {
 	old := copy.Program
 	if k.older != nil && note.Version != "" {
 		if program := k.older(note.Version); program != "" {
@@ -199,7 +200,7 @@ func (k *keeper) resumes(ctx context.Context, copy agentcopy.Copy, path, version
 	}
 	switch {
 	case err == nil && passed.Resumes:
-		r.Resumed = version
+		note.Goes = version
 		return true
 	case err == nil || errors.Is(err, errCheckLate):
 		note.RetryAt = k.now().Add(passEvery)

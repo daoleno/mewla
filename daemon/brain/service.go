@@ -5177,6 +5177,10 @@ func (s *Service) RestartHost(session, why string) {
 	if turn, err := s.CurrentHostForegroundTurn(); err != nil || turn != nil {
 		return
 	}
+	// A message on its way in is not a turn yet.
+	if pending, err := s.store.PendingBrainInputAdmissions(); err != nil || len(pending) != 0 {
+		return
+	}
 	s.relaunchHost(session, why)
 }
 

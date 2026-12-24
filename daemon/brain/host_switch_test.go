@@ -228,6 +228,17 @@ func TestRestartHostKeepsTheConversation(t *testing.T) {
 	if len(fw.killed) != 0 {
 		t.Fatalf("killed %v", fw.killed)
 	}
+	// A message that arrives in the moment before the end of the Session.
+	coming := BrainInputAdmission{RequestID: "r1", ThreadID: "thread-main", HostSessionID: hostID, SessionID: "s1", DisplayBody: "one more thing"}
+	if _, _, err := store.PrepareBrainInputAdmission(coming); err != nil {
+		t.Fatal(err)
+	}
+	if service.RestartHost(hostID, "test"); len(fw.killed) != 0 {
+		t.Fatalf("killed %v under a message on its way in", fw.killed)
+	}
+	if err := store.AbortBrainInputAdmission("r1", "thread-main"); err != nil {
+		t.Fatal(err)
+	}
 	service.RestartHost(hostID, "test")
 	if len(fw.killed) != 1 || fw.killed[0] != hostID {
 		t.Fatalf("killed %v", fw.killed)
