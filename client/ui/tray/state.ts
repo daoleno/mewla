@@ -74,6 +74,9 @@ onTransport((transport) => transport.on("request_answered", (frame) => {
   if (record) sealAnswered(record);
 }));
 
+/** The question a notification named (core/tray/model `requestNamed`), until its Needs you row opened it (NeedsYou.tsx). */
+export const wantedRequest = signal("");
+
 /** Brain's own host Session, with the prompt it is blocked on. */
 export const brainHost = computed(() => {
   const host = brain()?.host_worker;

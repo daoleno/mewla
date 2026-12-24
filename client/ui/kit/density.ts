@@ -101,7 +101,7 @@ export function headerSize() {
  */
 export function requestCardSize() {
   return dense({
-    phone: { card: "gap-3 rounded-(--radius-group) bg-card p-4", button: "h-[48px] rounded-(--radius-control)", label: "text-body", check: 18, option: "min-h-[54px]", field: "min-h-[44px] text-body", later: "-mb-2 -mt-1 h-[44px]", laterText: "text-sub" },
-    window: { card: "gap-2.5 rounded-2xl bg-card px-3.5 py-3", button: "h-[30px] rounded-[9px]", label: "text-[13px] leading-[17px]", check: 14, option: "min-h-[40px]", field: "min-h-[32px] text-[13px]", later: "-mb-1 -mt-1 h-[24px]", laterText: "text-[12px]" },
+    phone: { card: "gap-3 rounded-(--radius-group) bg-card p-4", /** The same in a Needs you row, whose group is its card. */ inRow: "gap-3 p-4", button: "h-[48px] rounded-(--radius-control)", label: "text-body", check: 18, option: "min-h-[54px]", field: "min-h-[44px] text-body", later: "-mb-2 -mt-1 h-[44px]", laterText: "text-sub" },
+    window: { card: "gap-2.5 rounded-2xl bg-card px-3.5 py-3", inRow: "gap-2.5 px-4 py-3", button: "h-[30px] rounded-[9px]", label: "text-[13px] leading-[17px]", check: 14, option: "min-h-[40px]", field: "min-h-[32px] text-[13px]", later: "-mb-1 -mt-1 h-[24px]", laterText: "text-[12px]" },
   });
 }

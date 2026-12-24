@@ -30,9 +30,9 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "brain",
       "scheme": "dark",
-      "commit": "4cb01bf76d93+dirty",
-      "taken": "2026-12-17",
-      "sha256": "4eeeca50e8729df37e2fd4ee609baca53e8bc35ffc33b34cd0f5258f7c452b44",
+      "commit": "8adb81624566+dirty",
+      "taken": "2026-12-24",
+      "sha256": "4d08daec4a156724dd58de4de783591c716c77779cac95b2de20ece7cd28bd4f",
       "render": "android-phone-brain-dark",
       "render_print": "ef2c69f2942fefbf"
     },
@@ -43,9 +43,9 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "brain",
       "scheme": "light",
-      "commit": "4cb01bf76d93+dirty",
-      "taken": "2026-12-17",
-      "sha256": "10fbc1f67cf275b4f3c4e5fae5acf87fa1fb3481143688c64e7b8040a36e229a",
+      "commit": "8adb81624566+dirty",
+      "taken": "2026-12-24",
+      "sha256": "0c7ba43e985c685feb690a155ba7cc32ce2fc760538538eed8c2fcaf46598cd9",
       "render": "android-phone-brain-light",
       "render_print": "8af19e47869ea438"
     },
@@ -56,8 +56,8 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "pair-ask",
       "scheme": "dark",
-      "commit": "a1890aaa36ba",
-      "taken": "2026-12-23",
+      "commit": "8adb81624566+dirty",
+      "taken": "2026-12-24",
       "sha256": "6b2f0be6f840c2e40e389de691321beccc0760fc0a2fc1c769d18ded1150f84c",
       "render": "android-pair-ask-dark",
       "render_print": "bbbffaa3b1168580"
@@ -69,8 +69,8 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "pair-ask",
       "scheme": "light",
-      "commit": "a1890aaa36ba",
-      "taken": "2026-12-23",
+      "commit": "8adb81624566+dirty",
+      "taken": "2026-12-24",
       "sha256": "6152ef442cd78cc5891585abf6f3854880ed8f7ba23144bee7f9bd6e8ef432bb",
       "render": "android-pair-ask-light",
       "render_print": "3fa2b0d063df3563"
@@ -82,8 +82,8 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "first-run",
       "scheme": "dark",
-      "commit": "a1890aaa36ba",
-      "taken": "2026-12-23",
+      "commit": "8adb81624566+dirty",
+      "taken": "2026-12-24",
       "sha256": "381e5f8de462d66bc79815b7338d146e393cc9b78159ad785ca19bf9001a7f8c",
       "render": "android-first-run-dark",
       "render_print": "daafbba99d546e56"
@@ -95,9 +95,9 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "first-run",
       "scheme": "light",
-      "commit": "a1890aaa36ba",
-      "taken": "2026-12-23",
-      "sha256": "99b822d3432474747890ec1737b7a92622899c0da5e8f4c1f5c34a2b65a776c4",
+      "commit": "8adb81624566+dirty",
+      "taken": "2026-12-24",
+      "sha256": "44b7c1333030574ff698e9c4d6705e752104540c75f856e5d1a023529843a38b",
       "render": "android-first-run-light",
       "render_print": "c1f6a51a3ee207b5"
     },
@@ -108,11 +108,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "work",
       "scheme": "dark",
-      "commit": "4cb01bf76d93+dirty",
-      "taken": "2026-12-17",
-      "sha256": "c0d79d6cd3c3d6a885162f4f4cbf76cb41c58384b19c788d740412c5dd642ff9",
+      "commit": "8adb81624566+dirty",
+      "taken": "2026-12-24",
+      "sha256": "4999f375ec476d8ce05a966ab425522b3cc0fdeee3471e1dc2cf36cc64061f0a",
       "render": "android-phone-work-dark",
-      "render_print": "fd889d2bfd1fa648"
+      "render_print": "55ba270b74ebbe6e"
     },
     "site/shots/gallery/android-light.webp": {
       "lane": "android",
@@ -121,11 +121,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "work",
       "scheme": "light",
-      "commit": "4cb01bf76d93+dirty",
-      "taken": "2026-12-17",
-      "sha256": "d5f27e23ced9aca55f38a353ed12334cf6536d6469568f6f19e335d2c0590f6a",
+      "commit": "8adb81624566+dirty",
+      "taken": "2026-12-24",
+      "sha256": "b842ebefd09eddbc56a35a6e4a40d46617b3f15e9a3877008409a039eda84dcf",
       "render": "android-phone-work-light",
-      "render_print": "bac4662fe0ef52fe"
+      "render_print": "e782c28900ddbce4"
     },
     "site/shots/gallery/fold-dark.webp": {
       "lane": "android",
@@ -134,11 +134,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "brain",
       "scheme": "dark",
-      "commit": "6c83126a721b",
-      "taken": "2026-12-23",
-      "sha256": "a63cda927f485bfb5707c513d1dccea75d56998b38b70964ae632cd133eef33f",
+      "commit": "8adb81624566+dirty",
+      "taken": "2026-12-24",
+      "sha256": "ee9f763bf33825e836a1aacfbbd388ec521c38ec45e6ffcc6647b4a9df5997dd",
       "render": "android-fold-brain-dark",
-      "render_print": "f0665441f404852c"
+      "render_print": "12416b84f06a90b9"
     },
     "site/shots/gallery/fold-light.webp": {
       "lane": "android",
@@ -147,11 +147,11 @@
       "host": "Mewla Dev app (ai.mewla.preview.debug)",
       "scene": "brain",
       "scheme": "light",
-      "commit": "6c83126a721b",
-      "taken": "2026-12-23",
-      "sha256": "864fcb38a08ff2c167d339ac3b518047128321266249b81df7f11e4140ee421c",
+      "commit": "8adb81624566+dirty",
+      "taken": "2026-12-24",
+      "sha256": "a7a28a9264b76c4cb0597bfb1a543bd65eaa836163e493eb40d82876185cbaf0",
       "render": "android-fold-brain-light",
-      "render_print": "e642c419b6d53b94"
+      "render_print": "61d69b36ae7b1b9d"
     },
     "site/shots/gallery/iphone-dark.webp": {
       "lane": "web-phone",

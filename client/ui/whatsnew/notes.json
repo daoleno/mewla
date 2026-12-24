@@ -1,6 +1,29 @@
 {
   "releases": [
     {
+      "version": "0.5.9",
+      "date": "2026-12-24",
+      "highlights": [
+        {
+          "id": "0.5.9-answer-in-row",
+          "title": "Answer right in the list",
+          "line": "Needs you: tap a question, answer it there, and the next one is right under it.",
+          "media": {
+            "scene": "answer-in-row"
+          },
+          "try": {
+            "kind": "open",
+            "target": "brain"
+          }
+        }
+      ],
+      "fixes": [
+        "A Worker's permission prompt goes to Brain first, and reaches your phone in plain words.",
+        "A question's notification opens that question, ready to answer.",
+        "In the browser, a reply's text can be selected with the mouse again."
+      ]
+    },
+    {
       "version": "0.5.8",
       "date": "2026-12-24",
       "highlights": [],

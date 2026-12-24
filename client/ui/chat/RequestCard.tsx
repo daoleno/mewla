@@ -3,7 +3,7 @@ import { oneLine } from "../../core/timeline/oneLine";
 import { cardWaitWords } from "../../core/timeline/cardWait";
 import { animateLayout } from "../kit/moves";
 import { SELECTION } from "./TimelineRows";
-import type { Signal, ViewRef } from "nsh";
+import type { JSX, Signal, ViewRef } from "nsh";
 import { clock } from "../calendar/clock";
 import { sealedOfAnswered } from "../../core/timeline/answered";
 import { promptBaseKey, type AnsweredTimelineItem } from "../../core/timeline/types";
@@ -20,9 +20,10 @@ import {
   type ChoiceAnswer,
 } from "../../core/timeline/claudeChoiceModel";
 import type { CodexConversationEvent } from "../../core/conversation/conversation";
+import type { TrayRequest } from "../../core/tray/model";
 import type { TerminalActionPromptOption } from "../../core/session/terminalActionPrompt";
 import {
-  footSealed, newestRowAt, openCardKey, optionParts, promptParts, requestCardsOf, sealAction, stackedSourceFits, type RequestCard as Card, type RequestThread, type SealedRequest,
+  footSealed, newestRowAt, openCardKey, optionParts, promptParts, requestCardOf, requestCardsOf, sealAction, stackedSourceFits, type RequestCard as Card, type RequestThread, type SealedRequest,
 } from "../../core/timeline/requestCards";
 import { AgentIcon } from "../icons/AgentIcon";
 import { Icon } from "../kit/Icon";
@@ -118,7 +119,7 @@ function sealedOf(card: Card, verb: string, answer: string, mono?: boolean): Sea
 }
 
 /** The top line: a red dot and the kind, the source at the right (it opens the Session, or Brain's terminal). */
-function TopLine(props: { card: () => Card; onSource?: (card: Card) => void }) {
+function TopLine(props: { card: () => Card; onSource?: (card: Card) => void; end?: () => JSX.Element }) {
   const card = props.card;
   return (
     <View class="min-h-[24px] flex-row items-center gap-2">
@@ -130,6 +131,7 @@ function TopLine(props: { card: () => Card; onSource?: (card: Card) => void }) {
           <Text class="shrink text-caption text-muted-foreground line-clamp-1">{card().terminal ? "Terminal" : card().source}</Text>
           <Icon name="chevron-right" size={14} tone="faint" />
         </Button></If>
+      {props.end?.()}
     </View>
   );
 }
@@ -308,6 +310,7 @@ function ActionBody(props: { card: Card; connected: () => boolean; onDone: (opti
   const asked = () => promptParts(prompt.requestText ?? "", prompt.commandText);
   const question = () => {
     if (props.card.says) return props.card.says;
+    if (body.plan) return "";
     const text = asked().question || props.card.title;
     return text.trim() === asked().command ? "" : text;
   };
@@ -321,9 +324,11 @@ function ActionBody(props: { card: Card; connected: () => boolean; onDone: (opti
       {/* The question at 17/600, the command in mono, what else the agent said in soft (SPEC §11 Request card). */}
       {/* A hook approval asks nothing but its command: then the command stands alone, not said twice. */}
       <If when={question()}><Text testID="request-question" class={`${type.question} font-semibold`}>{question()}</Text></If>
-      <If when={asked().command}><View selectable><Text testID="request-command" class={`font-mono ${type.mono} ${SELECTION}`}>{asked().command}</Text></View></If>
+      {/* A plan is read before it is approved: all of it, line by line. */}
+      <If when={body.plan}><View selectable><Text testID="request-plan" class={`${type.question} ${SELECTION}`}>{body.plan}</Text></View></If>
+      <If when={!body.plan && asked().command}><View selectable><Text testID="request-command" class={`font-mono ${type.mono} ${SELECTION}`}>{asked().command}</Text></View></If>
       {/* The sentence already says what the agent's own description does. */}
-      <If when={asked().notes && !props.card.says?.includes(asked().notes)}><Text class={`${type.line} text-muted-foreground line-clamp-3`}>{asked().notes}</Text></If>
+      <If when={!body.plan && asked().notes && !props.card.says?.includes(asked().notes)}><Text class={`${type.line} text-muted-foreground line-clamp-3`}>{asked().notes}</Text></If>
       <If when={yesNo} else={<View class="-mx-4">
           {prompt.options.map((option) => (
             <ChoiceRow list={list} testID={`prompt-option-${option.id}`} disabled={Boolean(sending()) || !props.connected()} busy={sending() === option.id} onPress={() => void choose(option)} class={S.option}>
@@ -420,13 +425,25 @@ function SignInBody(props: { card: Card; connected: () => boolean; onDone: (verb
   );
 }
 
-/** One open request: the card the person answers here. */
-function OpenCard(props: { links?: TextLinks; card: Card; connected: () => boolean; onSource?: (card: Card) => void; onOpenTerminal: (workerId: string) => void; openLabel: string; notice: RequestNotice; draft?: () => Draft | null; anchor?: (node: ViewRef) => void; onLater: () => void }) {
+/** What the cards are made from beside their requests: the Sessions, Brain's own prompt and its pending question. */
+const cardInputs = () => ({ workers: workers(), brainHost: brainHost(), brainChoice: brainChoice() });
+
+/** The card of one request, to answer it in its Needs you row; null for one with no card. */
+export function cardOfRequest(request: TrayRequest): Card | null {
+  return requestCardOf(request, { requests: [request], ...cardInputs() });
+}
+
+/**
+ * One open request: the card the person answers here, in its thread's foot or, with `row`, in its Needs you row (no
+ * card of its own there: the row's group is; `row.end` closes it, `row.onSealed` is told what was answered).
+ */
+export function OpenCard(props: { row?: { end: () => JSX.Element; onSealed: (sealed: SealedRequest) => void }; links?: TextLinks; card: Card; connected: () => boolean; onSource?: (card: Card) => void; onOpenTerminal: (workerId: string) => void; openLabel: string; notice: RequestNotice; draft?: () => Draft | null; anchor?: (node: ViewRef) => void; onLater?: () => void }) {
   const S = requestCardSize();
   const card = props.card;
   // Answered: the card closes into its line (SPEC §16.3 "A card into its line", craft S05), not a cut.
   const seal = (sealed: SealedRequest) => {
     animateLayout();
+    props.row?.onSealed(sealed);
     sealRequest(sealed);
   };
   const gone = () => {
@@ -450,8 +467,8 @@ function OpenCard(props: { links?: TextLinks; card: Card; connected: () => boole
     return route.via === "choice" ? answerChoice(transport, route.workerId, route.callId, answers) : answerPrompt(transport, route.workerId, route.promptId, { answers });
   };
   return (
-    <View testID="request-card" ref={props.anchor} class={S.card}>
-      <TopLine card={() => card} onSource={props.onSource} />
+    <View testID="request-card" ref={props.anchor} class={props.row ? S.inRow : S.card}>
+      <TopLine card={() => card} onSource={props.onSource} end={props.row?.end} />
       <If when={card.body.kind === "choice" ? card.body : undefined} else={<If when={card.body.kind === "action"} else={<If when={card.body.kind === "signin"} else={<View class="gap-3">
           {/* What it waits for, whole, then one quiet button: in Brain's thread "Open", the Session (its chat when it
               has one, owner 11-13 19:4x); in the Session's own chat, its terminal, the last resort. */}
@@ -468,9 +485,9 @@ function OpenCard(props: { links?: TextLinks; card: Card; connected: () => boole
           onDone={(answer) => seal(sealedOf(card, "You chose", answer))} onGone={goneWithAnswer}
           onOpen={() => props.onOpenTerminal(body().route.workerId)} openLabel={props.openLabel} />}</If>
       {/* Put aside: it leaves the thread's foot, the tray keeps it. */}
-      <Button style={PRESS} activeStyle={PRESSED} testID="request-later" onPress={props.onLater} class={`${S.later} items-center justify-center self-end px-2 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
-        <Text class={`${S.laterText} text-muted-foreground`}>Later</Text>
-      </Button>
+      <If when={props.onLater}><Button style={PRESS} activeStyle={PRESSED} testID="request-later" onPress={() => props.onLater?.()} class={`${S.later} items-center justify-center self-end px-2 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>
+          <Text class={`${S.laterText} text-muted-foreground`}>Later</Text>
+        </Button></If>
     </View>
   );
 }

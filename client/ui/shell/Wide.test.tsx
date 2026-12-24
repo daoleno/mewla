@@ -91,7 +91,7 @@ describe("the wide layout (SPEC §14)", () => {
     expect(app.shows(`id:mac-place-brain >> id:selected-well`)).toBe(true);
   }, 20_000);
 
-  test("a request row whose card is in Brain's thread returns the right pane to Brain; the pane stays", async () => {
+  test("a request opens in its row and the page stays; its Show in chat returns the right pane to Brain", async () => {
     const prompt = { id: "p1", kind: "permission", provider: "claude", title: "Run this command?", request: "rm -rf build", options: [{ number: 1, label: "Yes" }, { number: 2, label: "No" }, { number: 3, label: "Tell Claude" }] };
     const brain = { host_worker: { id: "host", name: "brain", status: "blocked", prompt }, chat_thread_id: "t1" };
     const app = await open(APP, { ...desk, host: webHost({ brain, worker_sessions: [running("w1", "api")], conversations: { w1: [] } }) });
@@ -99,7 +99,10 @@ describe("the wide layout (SPEC §14)", () => {
     await settle(app);
     await app.press("id:tray-running >> text:api");
     await app.waitUntil(() => routes(app).join(" ") === "home session:w1");
-    await app.press("id:tray-needs >> text:Brain");
+    await app.press("id:tray-needs >> id:tray-request");
+    await app.waitFor("id:tray-open-request >> text:rm -rf build");
+    expect(routes(app).join(" ")).toBe("home session:w1");
+    await app.press("id:tray-open-request >> id:ask-show");
     await app.waitUntil(() => routes(app).join(" ") === "home");
     expect(app.shows("id:left-pane")).toBe(true);
     expect(app.shows("id:mac-place-brain >> id:selected-well")).toBe(true);
@@ -179,7 +182,9 @@ describe("the wide layout (SPEC §14)", () => {
     await app.waitFor("id:tray-request", { timeout: 10_000 });
     expect(app.count("id:tray-request >> id:selected-well")).toBe(0);
     await app.press("id:tray-request");
+    await app.press("id:tray-open-request >> id:request-source");
     await app.waitUntil(() => routes(app).includes("session:w1"));
+    await app.press("id:tray-close-request");
     await app.waitFor("id:tray-request >> id:selected-well");
   }, 20_000);
 

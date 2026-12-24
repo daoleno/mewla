@@ -10,10 +10,10 @@ import { agentKindFromProvider, typeLabel, workerWhere, type WorkerWhere } from 
 import type { AgentKind, TerminalFlavor } from "../sessions/workerPresentation";
 import type { Worker, WorkerApproval, WorkerPrompt } from "../sessions/workers";
 import type { WorkWorkerSession } from "../work/types";
-import type { BrainAsk } from "../timeline/asks";
+import { questionTitle, type BrainAsk } from "../timeline/asks";
 import { promptRequestKey } from "../timeline/types";
 import { liveWorkerIds } from "../work/workers";
-import { brainWorkSurface, foldMergedSlips, type BrainWorkSlip } from "../work/surface";
+import { brainWorkSurface, foldMergedSlips, workName, type BrainWorkSlip } from "../work/surface";
 import { brainProviderLabel } from "../brainMenu";
 import type { ProgressMark } from "../work/judgedProgress";
 import type { BrainCurrentWork, BrainOpenWork } from "../work/types";
@@ -46,6 +46,11 @@ export interface TrayRequest {
   ask?: string;
   /** A delegated Session's permission ask in words (`Worker.asking`): its card's heading. */
   says?: string;
+  /**
+   * What the person is asked, in full words: the title of its Needs you row, over whose it is (`source`). Absent on a
+   * row that asks nothing (a failed Session, a Trigger): that one is named by what it is.
+   */
+  question?: string;
   /** The Session that asks (the Brain host for Brain's own prompts). */
   workerId?: string;
   workId?: string;
@@ -63,7 +68,7 @@ export interface TrayRequest {
   oneTap?: OneTap;
   /** A Work's project (`shown.project`), for the tray's project filter. */
   project?: string;
-  /** A failed Session or a Trigger: nothing to answer, its tag is "Open" and opens it (Brain 11-14). */
+  /** Nothing to answer in the row (a failed Session, a Trigger, an alert, a grant): its tag is "Open" and opens it (Brain 11-14). */
   opens?: true;
 }
 
@@ -270,6 +275,11 @@ function promptOneTap(workerId: string, prompt: WorkerPrompt): OneTap | undefine
   return { kind: "prompt", workerId, promptId: prompt.id, number: yes.number };
 }
 
+/** What a prompt asks as its row's title: a question whole, a call in its tool row's words. */
+function promptQuestion(prompt: WorkerPrompt): string {
+  return prompt.kind === "choice" ? questionTitle(promptTitle(prompt)) : promptAsk(prompt);
+}
+
 function titleOf(worker: Worker): string {
   return sessionRowModel(worker).title || withoutSessionId(worker.name) || "Session";
 }
@@ -284,11 +294,11 @@ function titleOf(worker: Worker): string {
 export function requestsOf(input: Pick<TrayInput, "workers" | "brainHost" | "brainChoice" | "currentWork" | "asks" | "alerts" | "triggers" | "grants" | "answered" | "now">): TrayRequest[] {
   const out: TrayRequest[] = [];
   if (input.brainChoice) {
-    out.push({ key: `brain-choice:${input.brainChoice.callId}`, kind: "choice", where: "brain", title: input.brainChoice.question || "Brain asks", ask: input.brainChoice.question || "Brain asks", source: "Brain", workerId: input.brainHost?.id });
+    out.push({ key: `brain-choice:${input.brainChoice.callId}`, kind: "choice", where: "brain", title: input.brainChoice.question || "Brain asks", ask: input.brainChoice.question || "Brain asks", question: questionTitle(input.brainChoice.question) || "Brain asks", source: "Brain", workerId: input.brainHost?.id });
   }
   const host = input.brainHost;
   if (host?.prompt && !(host.prompt.kind === "choice" && input.brainChoice && host.prompt.call_id === input.brainChoice.callId)) {
-    out.push({ key: promptRequestKey(host.id, host.prompt), kind: "prompt", where: "brain", title: promptTitle(host.prompt), ask: promptAsk(host.prompt), source: "Brain", workerId: host.id, oneTap: promptOneTap(host.id, host.prompt) });
+    out.push({ key: promptRequestKey(host.id, host.prompt), kind: "prompt", where: "brain", title: promptTitle(host.prompt), ask: promptAsk(host.prompt), question: promptQuestion(host.prompt), source: "Brain", workerId: host.id, oneTap: promptOneTap(host.id, host.prompt) });
   }
   for (const worker of input.workers) {
     const where: RequestWhere = worker.delegated ? "brain" : "session";
@@ -298,32 +308,43 @@ export function requestsOf(input: Pick<TrayInput, "workers" | "brainHost" | "bra
     // A delegated Session's permission reaches the person in words, not as its command: with the command off the
     // row there is no one-tap either, so it is read on the card before it is allowed.
     const says = worker.asking;
-    const words = says ? { title: says, ask: says, says } : undefined;
+    const words = says ? { title: says, ask: says, question: says, says } : undefined;
     if (decisions.length > 0) {
-      for (const approval of decisions) out.push({ ...base, key: `approval:${worker.id}:${approval.id}`, kind: "approval", ...(words ?? { title: approvalTitle(approval), ask: approvalAsk(approval), oneTap: approvalOneTap(worker.id, approval) }) });
+      for (const approval of decisions) out.push({ ...base, key: `approval:${worker.id}:${approval.id}`, kind: "approval", ...(words ?? { title: approvalTitle(approval), ask: approvalAsk(approval), question: approvalAsk(approval), oneTap: approvalOneTap(worker.id, approval) }) });
     } else if (worker.prompt) {
-      out.push({ ...base, key: promptRequestKey(worker.id, worker.prompt), kind: "prompt", ...(words ?? { title: promptTitle(worker.prompt), ask: promptAsk(worker.prompt), oneTap: promptOneTap(worker.id, worker.prompt) }) });
+      out.push({ ...base, key: promptRequestKey(worker.id, worker.prompt), kind: "prompt", ...(words ?? { title: promptTitle(worker.prompt), ask: promptAsk(worker.prompt), question: promptQuestion(worker.prompt), oneTap: promptOneTap(worker.id, worker.prompt) }) });
     } else if (worker.needs_attention) {
       // Blocked on something the computer could not read: its card says "Open terminal".
       const said = readableSummary(worker.summary) || "Waiting for you";
-      out.push({ ...base, key: `attention:${worker.id}`, kind: "attention", title: said, ask: said, ...(worker.status === "failed" ? { opens: true as const } : {}) });
+      out.push({ ...base, key: `attention:${worker.id}`, kind: "attention", title: said, ask: said, ...(worker.status === "failed" ? { opens: true as const } : { question: said }) });
     }
   }
   for (const slip of brainWorkSurface(input.currentWork, workerRefs(input.workers), input.now).slips) {
     // Only Brain's question puts a Work here (owner 2026-11-19): never a row with nothing to answer.
     if (slip.group !== "needs" || !slip.question) continue;
-    out.push({ key: `work:${slip.workId}`, kind: "work", where: "work", title: slip.question, ask: slip.ask ?? slip.question, source: slip.title, workId: slip.workId, project: slip.shownProject });
+    out.push({ key: `work:${slip.workId}`, kind: "work", where: "work", title: slip.question, ask: slip.ask ?? slip.question, question: questionTitle(slip.question), source: slip.title, workId: slip.workId, project: slip.shownProject });
   }
   for (const ask of input.asks ?? []) {
     if (ask.state !== "open") continue;
     const work = ask.work_id ? input.currentWork?.find((item) => item.work_id === ask.work_id) : undefined;
-    out.push({ key: `ask:${ask.id}`, kind: "ask", where: "brain", title: ask.question, ask: ask.question, source: work?.title || "Brain", askId: ask.id, project: work?.shown?.project });
+    out.push({ key: `ask:${ask.id}`, kind: "ask", where: "brain", title: ask.question, ask: ask.question, question: questionTitle(ask.question), source: (work && workName(work)) || "Brain", askId: ask.id, project: work?.shown?.project });
   }
-  for (const alert of input.alerts) out.push({ key: `alert:${alert.id}`, kind: "alert", where: "alert", title: alert.title, source: "Calendar", itemId: alert.id });
+  for (const alert of input.alerts) out.push({ key: `alert:${alert.id}`, kind: "alert", where: "alert", title: alert.title, source: "Calendar", itemId: alert.id, opens: true });
   for (const trigger of input.triggers ?? []) out.push({ key: `trigger:${trigger.id}:${trigger.ask}`, kind: "trigger", where: "trigger", title: trigger.title, ask: trigger.ask, source: trigger.title, triggerId: trigger.id, opens: true });
-  for (const grant of input.grants ?? []) out.push({ key: `grant:${grant.id}`, kind: "grant", where: "brain", title: grant.title, ask: grant.title, source: "Brain", ...(grant.permission ? { permission: grant.permission } : {}) });
+  for (const grant of input.grants ?? []) out.push({ key: `grant:${grant.id}`, kind: "grant", where: "brain", title: grant.title, ask: grant.title, question: grant.title, source: "Brain", opens: true, ...(grant.permission ? { permission: grant.permission } : {}) });
   const answered = input.answered;
   return answered?.size ? out.filter((request) => !answered.has(request.key)) : out;
+}
+
+/**
+ * The request a live notification, a widget or a push names: by its own key, by its Session (`session:<id>`), or
+ * `brain`, the prompt Brain's own Session waits at (daemon/live items.go `Item.Key`).
+ */
+export function requestNamed(needs: readonly TrayRequest[], name: string): TrayRequest | undefined {
+  const session = /^session:(.+)$/.exec(name)?.[1];
+  return needs.find((request) => request.key === name)
+    ?? (session ? needs.find((request) => request.workerId === session) : undefined)
+    ?? (name === "brain" ? needs.find((request) => request.where === "brain" && request.source === "Brain" && (request.kind === "choice" || request.kind === "prompt")) : undefined);
 }
 
 /** The Sessions as Brain's Work names them, so a Work finds the live Session that runs it. */

@@ -1,3 +1,4 @@
+import { keyboardLift } from "../../kit/keyboardLift";
 import { computed, effect, Scroll, signal, Text, untracked, View, type InputRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { displayName, FRIENDS_COMMENT_LIMIT, relativeTime, type FriendsComment, type FriendsPerson, type FriendsPost } from "../../../core/friends/api";
@@ -6,7 +7,7 @@ import { formatDateTime } from "../../../core/more/dates";
 import { Icon } from "../../kit/Icon";
 import { EmptyState, PillButton, Spinner } from "../../kit/kit";
 import type { PageNav } from "../routes";
-import { ActionButton, AgentPill, Avatar, deletePost, fail, FriendsPageFrame, keyboardLift, openedPost, postMenu, PostMedia, report, togglePost, videoOwner, type PostHandlers } from "./parts";
+import { ActionButton, AgentPill, Avatar, deletePost, fail, FriendsPageFrame, openedPost, postMenu, PostMedia, report, togglePost, videoOwner, type PostHandlers } from "./parts";
 import { currentServerId, followFriends, followPage, serverFor } from "./state";
 import { showAlert } from "../../shell/alert";
 import { agreeToRules } from "./rules";

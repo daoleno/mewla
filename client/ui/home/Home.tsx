@@ -56,7 +56,7 @@ import { linkHooks } from "../kit/wait";
 import { openCatPage, openCatSideways } from "../update/hint";
 import { CatPanel } from "./CatPanel";
 import { HomeCat } from "./Cat";
-import { askHost, askPlace } from "./asks";
+import { askHost, askNotice, askPlace } from "./asks";
 import { ComputerName, HoldToSwitch } from "../computer/Switcher";
 import { canSwitch } from "../computer/quickSwitch";
 import { createSidePull } from "./SidePull";
@@ -103,18 +103,18 @@ export function showRequestCard(key: string): void {
   if (!homeShown()) goHome();
   revealRequests.set(revealRequests() + 1);
 }
-/** What Needs you leads to: the message where Brain asks (its row in the live thread). */
-const goToAsk = signal({ row: "", tick: 0 });
+/** "Show in chat" in a question's Needs you row: the ask's card, in the row of the live thread that asks it. */
+const goToAsk = signal({ row: "", ask: "", tick: 0 });
 
-/** A tray row of what Brain asked in a reply: that message, in the thread, or in Find's view when it is older than the thread holds. */
+/** What Brain asked in a reply, where it asked it: that card, in the thread, or in Find's view when it is older than the thread holds. */
 export function showAsk(id: string): void {
   const place = askPlace(id);
   if (!place) return;
   if (!homeShown()) goHome();
   const row = untracked(routedBrainThread) ? undefined : untracked(items).find((item) => item.type === "message" && (item.messageId ?? item.id) === place.messageId);
-  if (!row) return openFindAt(place.threadId, place.messageId);
+  if (!row) return openFindAt(place.threadId, place.messageId, id);
   closeFind();
-  goToAsk.set({ row: row.id, tick: untracked(goToAsk).tick + 1 });
+  goToAsk.set({ row: row.id, ask: id, tick: untracked(goToAsk).tick + 1 });
 }
 const activity = computed(() => brainThread().conversation?.activity);
 /** The person's sends from Brain's composer: each brings the sent message to the top of the thread (as a Session's do). */
@@ -643,6 +643,10 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
   effect(() => {
     const said = comicNotice();
     if (said) untracked(() => { notice.set(said); comicNotice.set(""); });
+  });
+  effect(() => {
+    const said = askNotice();
+    if (said) untracked(() => { notice.set(said); askNotice.set(""); });
   });
   const pairAgain = () => tray().state.kind === "pair";
   // While Brain wakes on the Mac the composer says so (`m-waking`: "Connecting…").

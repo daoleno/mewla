@@ -1,6 +1,16 @@
 {
   "releases": [
     {
+      "version": "0.5.9",
+      "date": "2026-12-24",
+      "highlights": [],
+      "fixes": [
+        "A Worker's permission prompt goes to Brain first, and reaches your phone in plain words.",
+        "A question's notification opens that question, ready to answer.",
+        "In the browser, a reply's text can be selected with the mouse again."
+      ]
+    },
+    {
       "version": "0.5.8",
       "date": "2026-12-24",
       "highlights": [],

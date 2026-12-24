@@ -57,7 +57,7 @@ describe("requests in Brain's thread", () => {
     expect(app.enabled("id:prompt-option-allow")).toBe(true);
   }, 25_000);
 
-  test("several open requests stack: the oldest open, the rest as rows; a row opens instead; a tray row brings its card", async () => {
+  test("several open requests stack: the oldest open, the rest as rows; a row opens instead; one answered in Needs you leaves the thread too", async () => {
     const app = await open(APP, {
       platform: "android", storage: paired,
       host: phoneHost({ brain, worker_sessions: [
@@ -74,18 +74,18 @@ describe("requests in Brain's thread", () => {
     await pressUntil(app, "id:request-stacked", "text:Run git push origin main");
     expect(app.texts()).toContain("npm publish");
     expect(app.count("id:request-stacked")).toBe(1);
-    // The tray's row of the other goes back to the thread, with that card open.
+    // The tray's row of the other is answered there; the thread then holds the one left.
     await app.press("id:state-control");
     await app.waitFor("id:tray-needs");
-    await app.press("id:tray-needs >> id:tray-request >> nth=0");
-    await app.waitUntil(() => !app.shows("id:tray"));
-    await app.waitFor("text:git push origin main");
-    expect(app.count("id:request-card")).toBe(1);
-    await app.press("id:prompt-option-allow");
-    await app.waitFor("id:request-sealed");
+    await app.press("id:tray-needs >> label:Run git push origin main, mewla");
+    await app.press("id:tray-open-request >> id:prompt-option-allow");
+    await app.waitUntil(() => app.texts("id:tray-answered").join().includes("Approved"));
+    expect(app.shows("id:tray")).toBe(true);
     expect(framesOf(app.host.posts(), "approval_decision").at(-1)).toMatchObject({ worker_id: "docs", id: "a1" });
-    // Answering opens the next.
-    await app.waitFor("text:npm publish");
+    await app.back();
+    await app.waitUntil(() => !app.shows("id:tray"));
+    await app.waitFor("id:request-card");
+    expect(app.texts()).toContain("npm publish");
     expect(app.count("id:request-card")).toBe(1);
     expect(app.count("id:request-stacked")).toBe(0);
   }, 20_000);
@@ -247,7 +247,8 @@ describe("requests in Brain's thread", () => {
     });
     await app.waitFor("text:1 needs you", { timeout: 10_000 });
     await app.press("id:state-control");
-    await pressUntil(app, "id:tray-request", "id:request-card");
+    await app.press("id:tray-all-sessions");
+    await pressUntil(app, "id:session-row", "id:request-card");
     await app.wait(500);
     await app.press("id:prompt-option-allow");
     await app.waitFor("id:request-sealed");
@@ -620,7 +621,7 @@ describe("a real question, as the owner meets it (owner 2026-11-13, shot 11)", (
     await app.waitFor("id:session-status");
   }, 25_000);
 
-  test("Later puts a card aside: it leaves the thread's foot, the tray keeps it, and its tray row brings it back", async () => {
+  test("Later puts a card aside: it leaves the thread's foot, Needs you keeps it, and it is answered there", async () => {
     const app = await open(APP, {
       platform: "android", storage: paired,
       host: phoneHost({ brain, worker_sessions: [session("docs", { delegated: true, approvals: [approval("a1", "git push origin main")] })] }),
@@ -633,8 +634,8 @@ describe("a real question, as the owner meets it (owner 2026-11-13, shot 11)", (
     await app.press("id:state-control");
     await app.waitFor("id:tray-needs");
     await app.press("id:tray-needs >> id:tray-request >> nth=0");
-    await app.waitUntil(() => !app.shows("id:tray"));
-    await app.waitFor("id:request-card");
+    await app.waitFor("id:tray-open-request >> id:prompt-option-allow");
+    expect(app.shows("id:tray")).toBe(true);
     expect(app.texts()).toContain("git push origin main");
   }, 20_000);
 });

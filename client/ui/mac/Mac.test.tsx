@@ -266,7 +266,7 @@ describe("Mewla for Mac", () => {
     expect(app.value("id:perch >> id:composer")).toBe("");
   }, 30_000);
 
-  test("the perch: its state control opens the tray in the perch; a Session's row there brings the window up on it", async () => {
+  test("the perch: its state control opens the tray in the perch; a Session waiting there opens from its row and brings the window up on it", async () => {
     // The window closed before (its shortcut offer was made then), the perch opened over the other apps.
     const app = await open(APP, { platform: "macos", width: 1280, height: 800, storage: { ...paired, "mewla:mac:shortcut_offered": "1" }, host: macHost({ perch: true }, { worker_sessions: [waiting] }) });
     await app.waitUntil(() => app.window("perch").state()?.visible === true, { timeout: 15_000 });
@@ -278,7 +278,8 @@ describe("Mewla for Mac", () => {
     await app.waitFor("id:perch >> id:tray", { timeout: 5_000 });
     // The window stays as it was while the tray is open in the perch.
     expect(app.window("main").state()?.visible).toBe(false);
-    await app.press("id:perch >> id:tray >> text:release notes");
+    await app.press("id:perch >> id:tray >> id:tray-request");
+    await app.press("id:perch >> id:tray-open-request >> text:Open");
     await app.waitUntil(() => app.window("main").state()?.visible === true, { timeout: 5_000 });
     await app.waitUntil(() => app.window("perch").state() === null, { timeout: 5_000 });
     // The window on that Session (its page's own actions), not on Brain.

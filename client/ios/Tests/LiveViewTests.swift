@@ -55,7 +55,8 @@ final class LiveViewTests: XCTestCase {
 
   func testLinksOpenTheItem() throws {
     let state = try parse(wire)
-    XCTAssertEqual(MewlaLiveView.link(state.items[0]).absoluteString, "mewla://brain/work/w-price")
+    // A question opens in Needs you, to answer there; what only runs opens its page.
+    XCTAssertEqual(MewlaLiveView.link(state.items[0]).absoluteString, "mewla://sessions?ask=\(state.items[0].key)")
     XCTAssertEqual(MewlaLiveView.link(state.items[2]).absoluteString, "mewla://sessions/s1")
     XCTAssertEqual(MewlaLiveView.link(nil).absoluteString, "mewla://brain")
   }

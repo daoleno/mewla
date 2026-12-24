@@ -44,7 +44,8 @@ import { ChatImage } from "./ChatImage";
 import { PictureViewer } from "./PictureViewer";
 import { PictureNote } from "./pictureActions";
 import { pictureKey, samePictures, sentPictures, threadPictures } from "../../core/timeline/threadPictures";
-import { AskCard, type AskHost } from "./AskCard";
+import { AskCard, type AskHost, type AskViews } from "./AskCard";
+import { landingStep } from "../../core/timeline/landing";
 import { INLINE_CODE, SELECTION } from "./TimelineRows";
 import { Caption } from "../kit/kit";
 import { FileName } from "../kit/FileName";
@@ -155,6 +156,8 @@ export type MessageHandlers = {
   onCardError?: (message: string) => void;
   /** Brain's thread: what it asks in its replies (AskCard.tsx). None: such a block is code. */
   asks?: AskHost;
+  /** The thread's own: its ask cards on screen, and the one the person was brought to. */
+  askViews?: AskViews;
   /** Makes a comic of a message (Brain's live thread, while comics are on). None: no such item. */
   onComic?: (source: ComicSource) => void;
   /** What the thread holds of its cards, and its newest reply's id. Set by the chat itself. */
@@ -464,7 +467,7 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   }, (code) => {
     const host = props.handlers.asks;
     if (!host) return null;
-    return <AskCard code={code} host={host} reply={{ text: () => reply().body ?? "", messageId: () => reply().messageId ?? reply().id, fresh: () => typed.streaming() || props.handlers.newestReply?.() === reply().id }} />;
+    return <AskCard code={code} host={host} views={props.handlers.askViews} reply={{ text: () => reply().body ?? "", messageId: () => reply().messageId ?? reply().id, fresh: () => typed.streaming() || props.handlers.newestReply?.() === reply().id }} />;
   });
   const comicHandlers: ComicHandlers = {
     load: (path, full) => props.handlers.loadImage?.(path, full) ?? Promise.resolve(null),
@@ -579,8 +582,8 @@ export function ChatTimeline(props: {
   requests?: () => number;
   /** Bumped to bring the foot (the open request) into view: a tray row, the cold start with a request open. */
   reveal?: () => number;
-  /** A message of the thread to go to (what Brain asks there, from Needs you): each new `tick` goes to its row. */
-  goTo?: () => { row: string; tick: number };
+  /** A card of the thread to go to (what Brain asks, "Show in chat"): each new `tick` brings the ask's card in `row` into view, marked. */
+  goTo?: () => { row: string; ask: string; tick: number };
   /**
    * Under a capsule header (`shell/Capsule.tsx`): the room above the first row, so nothing hides under the
    * capsule at rest, and the person's scrolling reported to it. The capsule draws the fade then.
@@ -593,7 +596,7 @@ export function ChatTimeline(props: {
    * goes to `row` again each time `tick` changes, and says when its first or last row comes into view (`onEdge`),
    * where Find reads more of the thread.
    */
-  focus?: { row: () => string | null; tick: () => number; onEdge?: (side: "older" | "newer") => void };
+  focus?: { row: () => string | null; tick: () => number; /** Opened at an ask: its card, not the row's top. */ ask?: () => string; onEdge?: (side: "older" | "newer") => void };
 }) {
   // A note at the foot of the chat for a moment (SPEC §11 Toast): why a link did not open.
   const notice = signal("");
@@ -625,6 +628,13 @@ export function ChatTimeline(props: {
     for (let i = items.length - 1; i >= 0; i--) if (items[i]!.type === "message" && items[i]!.role === "assistant") return items[i]!.id ?? "";
     return "";
   });
+  const askNodes = new Map<string, ViewRef>();
+  const markedAsk = signal("");
+  handlers.askViews = { place: (id, node) => {
+    // A recycled cell shows another ask with the same view.
+    for (const [other, held] of askNodes) if (held === node && other !== id) askNodes.delete(other);
+    askNodes.set(id, node);
+  }, marked: markedAsk };
   const expansion = createExpansion();
   let list: ListRef | undefined;
   const scope = props.scope ?? props.testID;
@@ -814,6 +824,41 @@ export function ChatTimeline(props: {
     centred = true;
     if (opening.centre && opening.index === undefined) untracked(() => void centreRequest(false));
   });
+  /*
+   * Brings an ask's card into view and marks it. Its row's top is not it: the ask ends the reply, and a long reply put
+   * it screens below the fold (owner 12-24: "a tap and I am lost"). And a row far from the screen is placed by its
+   * estimated height until it lays out, so one scroll misses: the card is measured where it came to be and the list
+   * corrected, until it stands still in view. The person's own drag ends it.
+   */
+  let landing = 0;
+  const landOnAsk = async (row: string, ask: string) => {
+    const run = ++landing;
+    const under = untracked(() => props.capsule?.top() ?? 0) + 12;
+    let aim = under;
+    let still = 0;
+    let was: number | undefined;
+    following = false;
+    cancelSettle();
+    markedAsk.set("");
+    for (let step = 0; step < 40 && still < 3; step += 1) {
+      const index = untracked(rows).findIndex((item) => item.id === row);
+      if (index < 0 || !list) return;
+      if (still === 0) list.scrollToIndex({ index, viewPosition: 0, viewOffset: aim, animated: false });
+      await new Promise((done) => setTimeout(done, 50));
+      if (run !== landing) return;
+      const [card, box] = await Promise.all([askNodes.get(ask)?.measure() ?? null, list?.measure() ?? null]);
+      if (run !== landing) return;
+      // Its row is not laid out yet: the list goes to the row again.
+      if (!card || !box) continue;
+      const top = card.pagePosition.y - box.pagePosition.y;
+      const next = landingStep({ top, was, height: card.bounds.size.height, under, viewport: box.bounds.size.height, aim });
+      trace("cmd", { by: "landOnAsk", step, index, top: Math.round(top), aim: Math.round(aim), next: Math.round(next.aim) });
+      was = top;
+      still = next.there ? still + 1 : 0;
+      aim = next.aim;
+      if (next.there) markedAsk.set(ask);
+    }
+  };
   // Find stepped to another hit in this view: the list goes there, the row's top at the list's.
   let seenTick = props.focus ? untracked(props.focus.tick) : 0;
   let focusPlaced = false;
@@ -834,25 +879,21 @@ export function ChatTimeline(props: {
       const under = (props.capsule?.top() ?? 0) + 12;
       if (index !== undefined) list?.scrollToIndex({ index, viewPosition: 0, viewOffset: under, animated: !first });
     });
+    const ask = untracked(() => props.focus?.ask?.() ?? "");
+    const row = untracked(props.focus.row);
+    if (ask && row) return void landOnAsk(row, ask);
     // Opened: once its rows have laid out (they open at the row, at the top under the header).
     if (!first) return go();
     const timer = setTimeout(go, 60);
     cleanup(() => clearTimeout(timer));
   });
-  // A row of Needs you leads to a message: its reply from the top, as Find's row.
+  // "Show in chat" in a Needs you row leads to its card.
   const seenGoTo = props.goTo ? untracked(props.goTo).tick : 0;
   effect(() => {
     if (!props.goTo || !mounted()) return;
-    const { row, tick } = props.goTo();
+    const { row, ask, tick } = props.goTo();
     if (tick === seenGoTo) return;
-    untracked(() => {
-      const index = rows().findIndex((item) => item.id === row);
-      if (index < 0) return;
-      following = false;
-      cancelSettle();
-      trace("cmd", { by: "goTo", cmd: "scrollToIndex", index });
-      list?.scrollToIndex({ index, viewPosition: 0, viewOffset: (props.capsule?.top() ?? 0) + 12, animated: false });
-    });
+    untracked(() => void landOnAsk(row, ask));
   });
   // The person's acts, counted by the page: each new one moves the list (a count already there when the
   // list is made is not: back in the chat from the terminal, it does not jump to the last message sent).
@@ -868,6 +909,8 @@ export function ChatTimeline(props: {
    */
   const toEnd = (by: string) => {
     following = true;
+    landing += 1;
+    markedAsk.set("");
     const animated = fromEnd <= viewport;
     trace("cmd", { by, cmd: "scrollToEnd", animated, rows: untracked(rows).length });
     list?.scrollToEnd({ animated });
@@ -926,6 +969,8 @@ export function ChatTimeline(props: {
         }}
         onScrollDragStart={() => {
           dragging = true;
+          landing += 1;
+          markedAsk.set("");
           cancelSettle();
           trace("drag", { phase: "start" });
           touched = true;

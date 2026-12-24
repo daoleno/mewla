@@ -13,12 +13,12 @@ const ask = (id: string, messageId: string, place: number, extra: Record<string,
 });
 const todo = { question: "Sign in to the test account on the desk computer", todo: true, choices: undefined, recommended: undefined };
 
-async function brainWith(events: Record<string, unknown>[], asks: Record<string, unknown>[], history?: Record<string, Record<string, unknown>[]>) {
+async function brainWith(events: Record<string, unknown>[], asks: Record<string, unknown>[]) {
   const brain = {
     chat_thread_id: "t-now", host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: at(0) },
     current_work: [{ work_id: "w-1", revision: 1, title: "Little Nemo", status: "done", unread_result: false }], asks,
   };
-  const app = await open(APP, { platform: "android", width: 390, height: 844, storage: paired, host: phoneHost({ brain, conversations: { "brain-host": events }, ...(history ? { history } : {}) }) });
+  const app = await open(APP, { platform: "android", width: 390, height: 844, storage: paired, host: phoneHost({ brain, conversations: { "brain-host": events } }) });
   await app.waitFor("id:composer", { timeout: 10_000 });
   return app;
 }
@@ -41,6 +41,7 @@ describe("what Brain asks in a reply", () => {
 
   test("something to do has Done; an ask the person does not need is dismissed; own words are an answer too", async () => {
     const app = await brainWith([reply("m1", 1, SIGN_IN), reply("m2", 2, CLIP), reply("m3", 3, CLIP)], [ask("a1", "m1", 0, todo), ask("a2", "m2", 0), ask("a3", "m3", 0)]);
+    await app.setViewport(390, 1200);
     await app.waitUntil(() => app.count("id:ask-card") === 3);
     await app.press("id:ask-done");
     await app.waitUntil(() => app.count("id:ask-card") === 2);
@@ -78,28 +79,23 @@ describe("what Brain asks in a reply", () => {
     expect(app.enabled("id:ask-choice-0")).toBe(false);
   });
 
-  test("its row in Needs you goes to that message in the thread", async () => {
-    const long = Array.from({ length: 30 }, (_, i) => reply(`l${i}`, 10 + i, "Another part merged.\n\n".repeat(6)));
-    const app = await brainWith([reply("m1", 1, `The clip is ready.\n\n${CLIP}`), ...long], [ask("a1", "m1", 0)]);
-    await app.waitUntil(() => app.texts().some((text) => text.includes("needs you")));
-    await app.press("id:state-control");
-    await app.waitFor("id:tray-needs");
-    await app.press("id:tray-request");
-    await app.waitUntil(() => app.shows("id:ask-card"));
+  test("Brain's pick stands first, whatever the order Brain wrote; the question keeps its lines and its links", async () => {
+    const text = "Which of these two should stay?\n· https://docs.example.com/a\n· https://docs.example.com/b";
+    const app = await brainWith([reply("m1", 1, block(`${text}\n- The first\n+ The second`))], [ask("a1", "m1", 0, { question: text, choices: ["The first", "The second"], recommended: "The second" })]);
+    await app.waitFor("id:ask-card");
+    expect(app.texts("id:ask-choice-0").join("")).toBe("The secondBrain's pick");
+    expect(app.texts("id:ask-question").join("")).toBe("Which of these two should stay?");
+    expect(app.texts("id:ask-question-rest").join("")).toContain("\n");
   });
 
-  test("asked further back than the thread holds, its row opens that message in Find's view, where it is answered too", async () => {
-    const old = [reply("h0", 1, "Earlier."), reply("h1", 2, `The clip is ready.\n\n${CLIP}`), reply("h2", 3, "Later.")];
-    const app = await brainWith([reply("m9", 9, "Another part merged.")], [ask("a1", "h1", 0, { thread_id: "t-now" })], { "t-now": old });
-    await app.waitUntil(() => app.texts().some((text) => text.includes("needs you")));
-    await app.press("id:state-control");
-    await app.waitFor("id:tray-request");
-    await app.press("id:tray-request");
-    await app.waitFor("id:ask-card");
-    expect(app.shows("id:find-view")).toBe(true);
-    await app.press("id:ask-choice-0");
+  test("something to do takes the person's own words too", async () => {
+    const app = await brainWith([reply("m1", 1, SIGN_IN)], [ask("a1", "m1", 0, todo)]);
+    await app.waitFor("id:ask-done");
+    await app.press("id:ask-other-open");
+    await app.type("id:ask-other", "The account is locked");
+    await app.press("id:ask-other-send");
     await app.waitFor("id:ask-line");
-    expect(sent(app)[0]).toMatchObject({ id: "a1", action: "answer", text: "Post it" });
+    expect(sent(app)[0]).toMatchObject({ id: "a1", action: "answer", text: "The account is locked" });
   });
 
   test("a refusal says so, and the card stays", async () => {

@@ -51,7 +51,10 @@ class LiveViewTest {
 
   @Test fun linksOpenTheItemOnItsComputer() {
     val state = LiveState.parse(wire)!!
-    assertEquals("mewla://brain/work/w-price?serverId=srv%201", LiveView.link(state.items[0], "srv 1"))
+    // A question opens in Needs you, to answer there; what only runs opens its page.
+    assertEquals("mewla://sessions?ask=${java.net.URLEncoder.encode(state.items[0].key, "UTF-8")}&serverId=srv%201", LiveView.link(state.items[0], "srv 1"))
+    assertEquals("mewla://brain/work/w-price?serverId=srv%201", LiveView.link(state.items[0].copy(needs = ""), "srv 1"))
+    assertEquals("mewla://sessions?ask=ask%3Aa1", LiveView.link(LiveItem("ask:a1", "brain", "", "Brain", "Post it?", "brain", "answer", null, 0), ""))
     assertEquals("mewla://sessions/s1", LiveView.link(state.items[2], ""))
     assertEquals("mewla://brain", LiveView.link(null, ""))
   }

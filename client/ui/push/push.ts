@@ -1,5 +1,5 @@
 import { effect, host, locale, platform, Storage, lifecycle, untracked } from "nsh";
-import { tray } from "../tray/state";
+import { tray, wantedRequest } from "../tray/state";
 import { openedForSomething } from "../whatsnew/state";
 import { parseLink, pushLink } from "../../core/push/links";
 import { liveAnswerOf, liveAnswerRequestId, widgetBaseUrl, type LiveAnswer } from "../../core/push/live";
@@ -207,7 +207,9 @@ export function openNotificationLink(url: string): void {
       // mewla://sessions/<id> opens that Session of the current computer; the inbox push opens the tray.
       // `from` and `work`: an "Open on …" that switched here, so a Session with nothing to read leads back.
       if (link.path[0]) return openPage({ name: "session", workerId: link.path[0], ...(link.params.from ? { from: { serverId: link.params.from, ...(link.params.work ? { workId: link.params.work } : {}) } } : {}) });
-      return goHome({ tray: true });
+      // `ask`: the question the notification is about opens in its Needs you row, ready to answer (tray/NeedsYou.tsx).
+      goHome({ tray: true });
+      return wantedRequest.set(link.params.ask ?? "");
     case "friends": {
       // Friends' own pushes: its drafts, its notifications, or a post it made by itself.
       if (link.path[0] === "post" && link.path[1]) return openPage({ name: "computer" }, { name: "friends" }, { name: "friends-post", id: link.path[1] });

@@ -56,7 +56,8 @@ check. Nothing is sent while an agent runs or for connection changes.
 
 | About | Opens |
 | --- | --- |
-| A Session | That Session, at its request card when it asks something |
+| A question or an approval | Its **Needs you** row, open and ready to answer |
+| A Session | That Session |
 | Sessions that need you | Home, with the tray open |
 | A Work | Work detail |
 | A Calendar item | The item in Calendar |

@@ -1,3 +1,8 @@
+/** The question a notification or a widget row is about, open in Needs you: `request` is the row's key (daemon/live items.go `Item.Key`). */
+export function needsLink(request: string, serverId?: string): string {
+  return `mewla://sessions?ask=${encodeURIComponent(request)}${serverId ? `&serverId=${encodeURIComponent(serverId)}` : ""}`;
+}
+
 /**
  * Where a tapped push opens the app, as the `mewla://` link the app's other entry points
  * use (a live notification, a calendar alert, a widget): one way in for all of them.
@@ -16,6 +21,9 @@ export function pushLink(data: unknown): string | null {
   if (fields.type === "friends" && (fields.screen === "drafts" || fields.screen === "notifications")) return `mewla://friends/${fields.screen}`;
   // An auto post opens on its page, where its owner can delete it.
   if (fields.type === "friends" && fields.screen === "post" && text("post_id")) return `mewla://friends/post/${encodeURIComponent(text("post_id")!)}`;
+  // A question waits (a Worker that needs input): it opens in Needs you, to answer there.
+  const request = text("request");
+  if (request && server) return needsLink(request, server);
   const worker = text("worker_id");
   if (worker && server) return `mewla://sessions/${encodeURIComponent(worker)}${query({ serverId: server })}`;
   switch (fields.screen) {

@@ -113,7 +113,27 @@ export function parseAsk(info: string, source: string): AskBlock {
     choices.push(choice);
     if (answer[1] === "+") recommended ??= choice;
   }
-  return { ...(id ? { id } : {}), settled, answer: "", question: question.join(" "), choices, ...(recommended ? { recommended } : {}), todo: choices.length === 0 };
+  return { ...(id ? { id } : {}), settled, answer: "", question: question.join("\n"), choices, ...(recommended ? { recommended } : {}), todo: choices.length === 0 };
+}
+
+/** The answers as they are listed: the one Brain recommends first, the others as Brain wrote them. */
+export function recommendedFirst(choices: readonly string[], recommended?: string): string[] {
+  return recommended && choices.includes(recommended) ? [recommended, ...choices.filter((choice) => choice !== recommended)] : [...choices];
+}
+
+const LISTED = /^(?:[·•*+-]|\d+[.)])\s/;
+const ADDRESS = /https?:\/\//i;
+
+/** A question's two parts, each with its lines: what it asks, and the list or the addresses it gives after that. */
+export function questionParts(text: string): { lead: string; rest: string } {
+  const lines = text.split("\n").map((line) => line.trim()).filter(Boolean);
+  const at = lines.findIndex((line, index) => index > 0 && (LISTED.test(line) || ADDRESS.test(line)));
+  return at < 0 ? { lead: lines.join("\n"), rest: "" } : { lead: lines.slice(0, at).join("\n"), rest: lines.slice(at).join("\n") };
+}
+
+/** A question as a title of two lines: what it asks, without its list, its addresses and their marks. */
+export function questionTitle(text: string): string {
+  return questionParts(text).lead.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\*\*|`/g, "").replace(/\s+/g, " ").trim();
 }
 
 /** The ask blocks of a reply's text, in the order the computer counts them. */
