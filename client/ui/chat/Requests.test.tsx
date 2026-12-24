@@ -27,6 +27,21 @@ describe("requests in Brain's thread", () => {
     expect(app.texts()).not.toContain("1 needs you");
   }, 20_000);
 
+  test("a delegated permission's card leads with the daemon's sentence and keeps the command; its row has no command and no one-tap", async () => {
+    const asking = "Asks permission to run a command: Push the release branch.";
+    const app = await open(APP, {
+      platform: "android", storage: paired,
+      host: phoneHost({ brain, worker_sessions: [session("docs", { delegated: true, asking, approvals: [approval("a1", "git push origin main")] })] }),
+    });
+    await app.waitFor("id:request-card", { timeout: 10_000 });
+    expect(app.texts()).toContain(asking);
+    expect(app.texts()).toContain("git push origin main");
+    await app.press("id:state-control");
+    await app.waitFor("id:tray-needs");
+    expect(app.shows("id:tray-needs >> text:Run git push origin main")).toBe(false);
+    expect(app.shows("id:tray-needs >> text:Approve")).toBe(false);
+  }, 20_000);
+
   test("answering waits in place, never optimistic: the ring in the pressed button, \"Didn't reach Desk\" at the 8 s bound, the buttons back", async () => {
     const app = await open(APP, { platform: "android", storage: paired, clock: {}, host: phoneHost({ brain, worker_sessions: [session("docs", { delegated: true, approvals: [approval("a1", "git push origin main")] })] }) });
     await app.waitFor("id:request-card", { timeout: 10_000 });

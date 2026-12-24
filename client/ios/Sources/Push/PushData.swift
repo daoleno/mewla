@@ -23,6 +23,12 @@ enum PushData {
     data["screen"] == "calendar" && !(data["alert_key"] ?? "").isEmpty
   }
 
+  /// A delivered notification a withdraw push takes back: the one filed under its collapse id (APNs makes that
+  /// the request's identifier), or one of that Session's.
+  static func withdraws(identifier: String, data: [String: String], tag: String, workerId: String) -> Bool {
+    identifier == tag || (!workerId.isEmpty && data["worker_id"] == workerId && data["screen"] == "terminal")
+  }
+
   private static func strings(_ object: [String: Any]) -> [String: String] {
     var out: [String: String] = [:]
     for (key, value) in object {

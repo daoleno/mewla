@@ -180,6 +180,8 @@ type Approval struct {
 	Kind    string // command, file_change, permission, question
 	Tool    string
 	Summary string
+	// Does is the agent's own description of what the call is for.
+	Does    string
 	Options []ApprovalOption
 }
 

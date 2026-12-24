@@ -60,6 +60,12 @@ internal object Notifications {
     }
   }
 
+  /** Takes back the notification filed under [tag], whether the system drew it or [post] did (their ids differ). */
+  fun withdraw(context: Context, tag: String) {
+    val manager = context.getSystemService(NotificationManager::class.java)
+    manager.activeNotifications.filter { it.tag == tag }.forEach { manager.cancel(it.tag, it.id) }
+  }
+
   /** The routing data of a tapped push, from the intent that opened the app; null for any other start. */
   fun tapped(intent: Intent?): Map<String, String>? {
     val extras = intent?.extras ?: return null

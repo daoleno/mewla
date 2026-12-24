@@ -2345,6 +2345,28 @@ func (s *Service) CancelUserSteering(workerID string) {
 	_, _ = s.reconcileHostLaneLocked()
 }
 
+// Answering reports that Brain can be asked something now: it is on, its
+// host Session is listed and has not failed, and nothing is known to keep it
+// from answering. It reads what was last found out and changes nothing.
+func (s *Service) Answering() bool {
+	if s == nil || s.store == nil || HostExecutorOverride() == HostExecutorNone {
+		return false
+	}
+	id := s.CurrentHostSessionID()
+	if id == "" {
+		return false
+	}
+	if s.watcher != nil {
+		host := s.watcher.GetWorker(id)
+		if host == nil || host.State == classifier.StateFailed {
+			return false
+		}
+	}
+	s.hostProblemMu.Lock()
+	defer s.hostProblemMu.Unlock()
+	return s.hostProblemKey == ""
+}
+
 // CurrentHostSessionID returns the recorded Brain host Session id, or empty
 // when unset/unavailable. Used by the server to bound Hidden-host snapshot
 // refreshes to the current Host only.

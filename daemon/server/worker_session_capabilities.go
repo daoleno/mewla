@@ -31,6 +31,9 @@ type workerSessionWire struct {
 	Provider string `json:"provider,omitempty"`
 	// Approvals are the decisions the agent is waiting on right now.
 	Approvals []ApprovalWire `json:"approvals,omitempty"`
+	// Asking is one plain sentence of what a delegated Session's permission
+	// prompt is for; the command itself stays on the prompt or approval.
+	Asking string `json:"asking,omitempty"`
 	// Activity is what the agent is doing right now, in its own words (the
 	// tool call it started last: "Bash curl -sI https://example.org"), while
 	// the Session runs and its agent reports it through its hooks. Absent
@@ -78,6 +81,7 @@ func (s *Server) workerSessionWire(worker *classifier.Worker) *workerSessionWire
 		FileRun:         s.sessionFileRun(worker),
 		Provider:        provider,
 		Approvals:       approvalsOf(worker, s),
+		Asking:          s.askingLine(worker),
 		Activity:        activity.Line,
 		ActivityTool:    activity.Tool,
 		ActivitySummary: activity.Summary,

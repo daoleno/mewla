@@ -63,6 +63,11 @@ export interface Worker {
   provider?: string;
   /** Decisions the agent is waiting on; absent when it waits on none. */
   approvals?: WorkerApproval[];
+  /**
+   * A delegated Session's permission ask in one plain sentence (why it stopped, what for); the command itself is on
+   * the card. Absent for any other request.
+   */
+  asking?: string;
   /** The blocking prompt open in the Session's terminal right now; absent when there is none. */
   prompt?: WorkerPrompt;
   summary: string;
@@ -160,6 +165,7 @@ export type RawWorker = {
   executor_id?: string;
   provider?: string;
   approvals?: unknown;
+  asking?: string;
   prompt?: unknown;
   summary?: string;
   phase?: string;
@@ -469,6 +475,7 @@ function agentsEqual(left: Worker, right: Worker): boolean {
       left.executor_id === right.executor_id &&
       left.provider === right.provider &&
       approvalsEqual(left.approvals, right.approvals) &&
+      left.asking === right.asking &&
       promptsEqual(left.prompt, right.prompt) &&
       left.summary === right.summary &&
       left.phase === right.phase &&
@@ -542,6 +549,7 @@ export function normalizeWorker(
     executor_id: typeof agent.executor_id === 'string' && agent.executor_id ? agent.executor_id : undefined,
     provider: typeof agent.provider === 'string' && agent.provider ? agent.provider : undefined,
     approvals: normalizeApprovals(agent.approvals),
+    asking: agent.delegated === true && typeof agent.asking === 'string' && agent.asking.trim() ? agent.asking.trim() : undefined,
     prompt: normalizePrompt(agent.prompt),
     summary: agent.summary || '',
     phase: typeof agent.phase === 'string' ? agent.phase : undefined,

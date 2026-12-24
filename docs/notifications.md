@@ -16,9 +16,28 @@ Mewla pushes only when an agent needs you or has stopped:
 
 | State | Title | Priority |
 | --- | --- | --- |
-| Needs input | `<name> needs input` | High |
+| Needs you | `<name> needs your OK` (or `has a question`, `needs you to sign in`) | High |
 | Failed | `<name> failed` | High |
 | Finished | `<name> finished` | Default |
+
+The body of a **Needs you** push is one plain sentence, such as "Asks
+permission to run a command: Prepare the release notes." It uses the agent's own
+description of the call, or says what kind of thing it wants and on which
+computer. It never carries the command; open the request to read it.
+
+### A Worker's prompt goes to Brain first
+
+A prompt on a Session that Brain runs is Brain's to answer, within what the
+Work's brief allows. Your phone stays quiet, including the live notification and
+widgets. You get the push:
+
+- at once, when Brain hands it to you (with Brain's reason), when Brain is not
+  running, or when it is a sign-in;
+- after 3 minutes without an answer.
+
+Answered before then, nothing is sent. Answered after, the notification is taken
+back (on iOS not while the app is force-quit). A Session you started yourself
+has no Brain in front of it: its request is yours at once.
 
 "Finished" means the Session ended, not that the task succeeded; open it to
 check. Nothing is sent while an agent runs or for connection changes.

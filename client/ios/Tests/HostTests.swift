@@ -114,6 +114,14 @@ final class PushDataTests: XCTestCase {
     XCTAssertTrue(PushData.isCalendarAlert(data))
   }
 
+  func testAWithdrawTakesBackThatSessionsNotificationOnly() {
+    let data = ["screen": "terminal", "worker_id": "mh-1"]
+    XCTAssertTrue(PushData.withdraws(identifier: "worker:mh-1", data: [:], tag: "worker:mh-1", workerId: "mh-1"))
+    XCTAssertTrue(PushData.withdraws(identifier: "x", data: data, tag: "worker:mh-1", workerId: "mh-1"))
+    XCTAssertFalse(PushData.withdraws(identifier: "x", data: data, tag: "worker:mh-2", workerId: "mh-2"))
+    XCTAssertFalse(PushData.withdraws(identifier: "x", data: ["screen": "brain"], tag: "worker:mh-1", workerId: "mh-1"))
+  }
+
   func testALiveStatePushCarriesItsStateAndServer() throws {
     let payload = #"{"kind":"running","epoch":2,"seq":7,"run_key":"r1","title":"Build","workers":[{"name":"a","phase":"b"}],"worker_count":1}"#
     let push = try XCTUnwrap(LivePush.parse(["body": ["mewla_live": "1", "payload": payload, "server_ref": "s1"]]))

@@ -13,6 +13,7 @@ import (
 	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/control"
+	"github.com/daoleno/mewla/daemon/server"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/google/uuid"
 )
@@ -40,7 +41,7 @@ const (
 
 	// agentBrainWait is how long Brain holds a blocked action before it goes
 	// to the user's phone.
-	agentBrainWait = 120 * time.Second
+	agentBrainWait = server.BrainAnswerWait
 
 	actionRunes     = 600
 	noAnswerMessage = "Nobody answered this request in time, so it was refused. Do not retry it. Carry on with what does not need it, or stop and report that you were blocked and what you needed."
@@ -67,6 +68,14 @@ type permissionGate struct {
 	audit func(workerID, outcome, summary string, details map[string]any)
 	// changed tells the app which approvals it may show have changed.
 	changed func(workerID string)
+	// noteAsk says what a question is for, in the agent's words, for what the
+	// person reads about it.
+	noteAsk func(workerID string, ask server.PromptAsk)
+	// brainAnswering reports that Brain can be asked now.
+	brainAnswering func() bool
+	// handOver tells the person about a question Brain no longer holds; basis
+	// is why Brain handed it over, "" when it did not say.
+	handOver func(workerID, basis string)
 }
 
 func (s *agentEventService) isDelegated(workerID string) bool {
@@ -112,6 +121,9 @@ func (s *agentEventService) ask(ctx context.Context, workerID string, a agenteve
 		route = routeBrain
 	}
 	s.setRoute(a.ID, route)
+	if delegated && s.gate.noteAsk != nil {
+		s.gate.noteAsk(workerID, server.PromptAsk{Tool: a.Tool, Target: truncateRunes(a.Summary, actionRunes), Does: a.Does})
+	}
 	defer func() {
 		s.mu.Lock()
 		delete(s.routes, a.ID)
@@ -140,15 +152,18 @@ func (s *agentEventService) ask(ctx context.Context, workerID string, a agenteve
 			}
 			if err := s.gate.tellBrain(workerID, summary, details); err != nil {
 				permissionLogger.Warn("Brain could not be told about the approval", applog.Err(err), slog.String("approval", a.ID), applog.Session(workerID))
-				s.escalate(workerID, a, "Brain could not be told: "+err.Error())
+				s.escalate(workerID, a, "Brain could not be told: "+err.Error(), "")
 				return
 			}
 			s.mu.Lock()
 			s.raised[a.ID] = true
 			s.mu.Unlock()
 		}()
-		timer := time.AfterFunc(s.brainWait, func() { s.escalate(workerID, a, "Brain did not answer in time") })
+		timer := time.AfterFunc(s.brainWait, func() { s.escalate(workerID, a, "Brain did not answer in time", "") })
 		defer timer.Stop()
+		if s.gate.brainAnswering != nil && !s.gate.brainAnswering() {
+			s.escalate(workerID, a, "Brain is not running", "")
+		}
 	}
 	decision, answered = s.hub.Ask(ctx, workerID, a, s.now().UTC())
 	if decision.By == agentevents.ByTerminal {
@@ -193,8 +208,9 @@ func (s *agentEventService) awaitPublished(ctx context.Context, workerID, approv
 	}
 }
 
-// escalate hands a question Brain holds to the user, once.
-func (s *agentEventService) escalate(workerID string, a agentevents.Approval, why string) {
+// escalate hands a question Brain holds to the user, once. why is for the
+// Work's record; basis is Brain's own reason, which the user reads.
+func (s *agentEventService) escalate(workerID string, a agentevents.Approval, why, basis string) {
 	s.mu.Lock()
 	if s.routes[a.ID] != routeBrain {
 		s.mu.Unlock()
@@ -207,6 +223,9 @@ func (s *agentEventService) escalate(workerID string, a agentevents.Approval, wh
 	}
 	if s.gate.changed != nil {
 		s.gate.changed(workerID)
+	}
+	if s.gate.handOver != nil {
+		s.gate.handOver(workerID, basis)
 	}
 }
 

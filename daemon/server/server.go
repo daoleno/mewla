@@ -180,8 +180,14 @@ type Server struct {
 	// sessionRuns: each Session run's folder, so an ended run's files still open (session_runs.go).
 	sessionRuns *sessionRuns
 	// drafts: the Sessions whose composer holds the person's unsent text (person_hold.go).
-	drafts                     sessionDrafts
-	workerPushNow              func() time.Time
+	drafts        sessionDrafts
+	workerPushNow func() time.Time
+	// promptHolds are delegated Sessions' open prompts, Brain's before they
+	// are the person's (prompt_hold.go). holdAfter and brainAnswers replace the
+	// clock's timer and Brain's state in tests.
+	promptHolds                map[string]*promptHold
+	holdAfter                  func(time.Duration, func())
+	brainAnswers               func() bool
 	stats                      *stats.Collector
 	work                       *work.Store
 	execs                      *work.ExecutorConfig
@@ -740,6 +746,7 @@ func (s *Server) RunWithReady(ctx context.Context, addr string, onReady func()) 
 	runtime.Add(7)
 	s.pushes = newPushSender()
 	go func() { defer runtime.Done(); s.pushes.run(runtimeCtx) }()
+	s.resumePromptHolds()
 	go func() { defer runtime.Done(); s.runResourceTelemetry(runtimeCtx) }()
 	go func() { defer runtime.Done(); s.runBrainHostContinuity(runtimeCtx) }()
 	go func() { defer runtime.Done(); s.runPrivateListeners(runtimeCtx) }()
@@ -4878,7 +4885,11 @@ func (s *Server) maybeNotifyForSessionEvent(ev watcher.SessionEvent) {
 		return
 	}
 	if ev.Type == "worker_removed" {
+		s.noteWorkerMoved(ev.WorkerID, "")
 		return
+	}
+	if ev.Type == "worker_state_change" && ev.OldState != ev.NewState && ev.NewState != string(classifier.StateBlocked) {
+		s.noteWorkerMoved(ev.WorkerID, ev.NewState)
 	}
 	// Push notifications are an actionable lifecycle projection, not a raw
 	// classifier surface. Markerless delegated Sessions (empty TurnID) and
@@ -4897,13 +4908,16 @@ func (s *Server) maybeNotifyForSessionEvent(ev watcher.SessionEvent) {
 	}
 	kind, ok := workerNotificationKind(ev.NewState)
 	if !ok {
-		s.noteWorkerMoved(ev)
 		return
 	}
 	// Blocked on its own report, the Worker asks Brain, not the owner: Brain
 	// decides, and reaches the owner only with its Work's question.
 	if kind == push.KindWorkerBlocked && !asksOwner(ev.Worker, len(s.pendingApprovals(ev.WorkerID))) {
 		s.noteSuppressedNotification(ev, "brain_decides")
+		return
+	}
+	if kind == push.KindWorkerBlocked && s.holdForBrain(ev) {
+		s.noteSuppressedNotification(ev, reasonBrainFirst)
 		return
 	}
 	if s.hasActiveViewer(ev.WorkerID) {
@@ -4926,7 +4940,7 @@ func (s *Server) maybeNotifyForSessionEvent(ev watcher.SessionEvent) {
 	}
 	// Sent off the event loop: what the notification is about (the Work's and
 	// Brain's update) goes on to every app now, not after Expo answers.
-	pusher, notice, workerID := s.pusher, workerNotice(ev), ev.WorkerID
+	pusher, notice, workerID := s.pusher, s.workerNotice(ev), ev.WorkerID
 	s.sendPush(func() error { return pusher.NotifyWorker(kind, notice) }, func(err error) {
 		logPushFailure(strings.ReplaceAll(kind, "_", "-"), "worker="+workerID, err)
 		if errors.Is(err, push.ErrNoRegistration) || errors.Is(err, errPushBacklog) {

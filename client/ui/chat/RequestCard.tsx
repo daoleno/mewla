@@ -307,6 +307,7 @@ function ActionBody(props: { card: Card; connected: () => boolean; onDone: (opti
   };
   const asked = () => promptParts(prompt.requestText ?? "", prompt.commandText);
   const question = () => {
+    if (props.card.says) return props.card.says;
     const text = asked().question || props.card.title;
     return text.trim() === asked().command ? "" : text;
   };
@@ -321,7 +322,8 @@ function ActionBody(props: { card: Card; connected: () => boolean; onDone: (opti
       {/* A hook approval asks nothing but its command: then the command stands alone, not said twice. */}
       <If when={question()}><Text testID="request-question" class={`${type.question} font-semibold`}>{question()}</Text></If>
       <If when={asked().command}><View selectable><Text testID="request-command" class={`font-mono ${type.mono} ${SELECTION}`}>{asked().command}</Text></View></If>
-      <If when={asked().notes}><Text class={`${type.line} text-muted-foreground line-clamp-3`}>{asked().notes}</Text></If>
+      {/* The sentence already says what the agent's own description does. */}
+      <If when={asked().notes && !props.card.says?.includes(asked().notes)}><Text class={`${type.line} text-muted-foreground line-clamp-3`}>{asked().notes}</Text></If>
       <If when={yesNo} else={<View class="-mx-4">
           {prompt.options.map((option) => (
             <ChoiceRow list={list} testID={`prompt-option-${option.id}`} disabled={Boolean(sending()) || !props.connected()} busy={sending() === option.id} onPress={() => void choose(option)} class={S.option}>

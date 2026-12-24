@@ -37,6 +37,8 @@ export interface RequestCard {
   source: string;
   /** What is asked, short: a stacked row's words (the tray request's `ask`). */
   ask?: string;
+  /** The plain sentence that heads the card in place of the prompt's own question (the Worker's `asking`). */
+  says?: string;
   /** Brain's thread shows it (Brain's own, or a Session working for Brain's Work); a Session's thread always does. */
   inBrain: boolean;
   /** The Session the source opens; Brain's own chat question has none (it is Brain's thread). */
@@ -91,7 +93,7 @@ function promptLabel(prompt: WorkerPrompt, brain: boolean): string {
 
 function cardOf(request: TrayRequest, input: RequestCardsInput): RequestCard | null {
   const hostId = input.brainHost?.id;
-  const base = { key: request.key, title: request.title, source: request.source, ask: request.ask, inBrain: request.where === "brain", agent: request.agent, flavor: request.flavor };
+  const base = { key: request.key, title: request.title, source: request.source, ask: request.ask, says: request.says, inBrain: request.where === "brain", agent: request.agent, flavor: request.flavor };
   if (request.kind === "choice" && request.key.startsWith("brain-choice:")) {
     const pending = input.brainChoice;
     if (!pending || !hostId || `brain-choice:${pending.callId}` !== request.key) return null;

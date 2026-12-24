@@ -298,6 +298,10 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 				if err != nil {
 					return control.ErrorResponse("approval_failed", err.Error())
 				}
+				// The Work is this computer's, so its phone is the one to tell.
+				if strings.TrimSpace(req.OptionID) == "escalate" {
+					a.handOverPrompt(strings.TrimSpace(req.WorkerID), req.ApprovalBasis)
+				}
 				return control.Response{OK: true}
 			}
 		}

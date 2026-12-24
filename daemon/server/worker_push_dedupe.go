@@ -88,15 +88,6 @@ func (s *Server) saveWorkerPushesLocked() {
 	_ = atomicfile.Write(s.workerPushPath, raw, 0o600)
 }
 
-// noteWorkerMoved hears that a Worker is no longer blocked or failed.
-func (s *Server) noteWorkerMoved(ev watcher.SessionEvent) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if record := s.workerPushesLocked()[ev.WorkerID]; record != nil && record.LeftAt.IsZero() {
-		record.LeftAt = s.workerPushTime()
-	}
-}
-
 // workerPushSuppression says why a blocked or failed push should not go out
 // because the person was already told this question, or "" when it should. A
 // push that goes out is recorded as the Worker's last.
@@ -152,11 +143,16 @@ func (s *Server) forgetWorkerPush(workerID string) {
 // answeredSince reports whether an answer for the Session was recorded after
 // at: the question asked again, word for word, after its answer is a new ask
 // however soon it comes (0.4.28 gate: Claude asked the same question again).
-// A blink or a daemon restart records no answer and stays one ask.
+// A blink or a daemon restart records no answer and stays one ask: the record
+// a stopping daemon leaves for the hook it dropped says nobody answered.
 func answeredSince(ledger *answered.Ledger, sessionID string, at time.Time) bool {
 	if ledger == nil {
 		return false
 	}
-	newest := ledger.List(answered.Filter{SessionID: sessionID, Limit: 1})
-	return len(newest) == 1 && newest[0].AnsweredAt.After(at)
+	for _, record := range ledger.List(answered.Filter{SessionID: sessionID, Limit: 10}) {
+		if record.Outcome != answered.OutcomeNotAnswered && record.AnsweredAt.After(at) {
+			return true
+		}
+	}
+	return false
 }
