@@ -94,7 +94,8 @@ reviews an individual action.
 The hook file registers `PermissionRequest` besides the events it already
 followed.
 
-**Bypass mode** (`cmd/mewla/unasked.go`). A prompt whose payload says
+**Bypass mode** (`cmd/mewla/unasked.go`). Brain's host asks through its own
+hook (`agent-event brain`), everyone else through `agent-event claude`. A prompt whose payload says
 `permission_mode` is `bypassPermissions`, other than `AskUserQuestion` and
 `ExitPlanMode`, is answered in the hook at once: allow, or deny with the reason
 when the Bash command deletes a protected place (`daemon/deletecheck`, whose

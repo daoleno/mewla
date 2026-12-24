@@ -33,16 +33,16 @@ type Payload struct {
 	HookEvent string `json:"hook_event_name"`
 	PromptID  string `json:"prompt_id"`
 	// AgentID names the sub-agent a hook fired for; the Worker's own agent has none.
-	AgentID      string          `json:"agent_id"`
-	Prompt       string          `json:"prompt"`
-	Source       string          `json:"source"`
-	ToolName     string          `json:"tool_name"`
-	ToolInput    json.RawMessage `json:"tool_input"`
+	AgentID   string          `json:"agent_id"`
+	Prompt    string          `json:"prompt"`
+	Source    string          `json:"source"`
+	ToolName  string          `json:"tool_name"`
+	ToolInput json.RawMessage `json:"tool_input"`
 	// PermissionMode is the mode the Session is in when the hook fires
 	// ("bypassPermissions", "default", "plan"…); not every event has it.
 	PermissionMode string `json:"permission_mode"`
-	Error        string          `json:"error"`
-	ErrorDetails string          `json:"error_details"`
+	Error          string `json:"error"`
+	ErrorDetails   string `json:"error_details"`
 }
 
 // Parse decodes a hook payload.

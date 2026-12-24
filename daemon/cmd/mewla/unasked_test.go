@@ -262,3 +262,32 @@ func TestADialogOnTheScreenIsJudgedByTheSessionsMode(t *testing.T) {
 		t.Fatalf("audits = %q", audits)
 	}
 }
+
+// Brain's host asks through its own hook (`agent-event brain`): in bypass it is
+// answered like any other, and in a mode that asks it keeps its prompt.
+func TestAPromptOfBrainsHostIsAnsweredThroughItsOwnHook(t *testing.T) {
+	r := newUnaskedRig(t)
+	r.worker.Hidden = true
+	ask := func(mode, command string) string {
+		t.Helper()
+		req := r.request("PermissionRequest", mode, "Bash", command)
+		req.Source = brainPromptSource
+		resp := r.svc.Handle(context.Background(), req)
+		if !resp.OK {
+			t.Fatalf("resp = %+v", resp)
+		}
+		return resp.HookOutput
+	}
+	if output := ask(bypassMode, "echo done"); !allowed(output) {
+		t.Fatalf("output = %q", output)
+	}
+	if output := ask(bypassMode, "rm -rf "+r.mainCheckout); !refused(output) {
+		t.Fatalf("output = %q", output)
+	}
+	if output := ask("default", "echo done"); output != "" {
+		t.Fatalf("a host that asks was answered: %q", output)
+	}
+	if _, audits, _, _ := r.rec.snapshot(); len(audits) != 2 {
+		t.Fatalf("audits = %q", audits)
+	}
+}

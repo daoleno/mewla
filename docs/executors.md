@@ -147,8 +147,9 @@ container; do not run the daemon as root.
 Even in bypass mode, Claude Code still shows a few permission prompts, mostly
 about an `rm` whose target it cannot read. Mewla answers them itself, at once,
 with yes, for every Session in that mode: Workers, Brain's own, and one you
-started. Nobody is asked and nothing is shown; the Work keeps one line with the
-command (`permission.auto_allowed`).
+started. Nobody is asked and nothing is shown. A Worker's Work keeps one line
+with the command (`permission.auto_allowed`); a Session with no Work gets the
+line in the daemon log.
 
 The one no is a delete of a whole place nobody means to delete: `/`, a home
 folder, `~/.mewla` or its state, `~/workspace`, the root or `.git` of a git
@@ -168,7 +169,8 @@ hold. A question, a plan and a sign-in still reach you, and so does every prompt
 of a Session in a mode that asks (Shift+Tab out of bypass, for instance).
 
 The other agents, launched without prompts: **Codex**
-(`--dangerously-bypass-approvals-and-sandbox`) never asks. **Antigravity**
+(`--dangerously-bypass-approvals-and-sandbox`) never asks; by its source it
+refuses a forced `rm` itself instead. **Antigravity**
 (`--dangerously-skip-permissions`) and **OpenCode** (`--auto`) are answered the
 same way where they still ask; OpenCode's own screen may approve before Mewla's
 check. **Grok** in always-approve asks only for your own rules, on its screen,

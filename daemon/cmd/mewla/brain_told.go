@@ -18,6 +18,7 @@ import (
 	"github.com/daoleno/mewla/daemon/comics"
 	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/work"
+	"github.com/google/uuid"
 )
 
 // Brain is told a few things beside every message, on Mewla's word and not as
@@ -31,8 +32,8 @@ import (
 // read). One without it goes back once.
 
 // brainPromptSource is `mewla agent-event brain`: what Brain's Claude runs with
-// every message and at the end of every turn. It answers while the daemon
-// restarts too, and it never fails the message.
+// every message, at the end of every turn and at a permission prompt. It answers
+// while the daemon restarts too, and it never fails the message.
 const brainPromptSource = "brain"
 
 // brainNoteTimeout is how long a message waits for the daemon's own note
@@ -42,6 +43,14 @@ const brainNoteTimeout = 2 * time.Second
 // runBrainHook reads one hook payload and prints what Claude is told.
 func runBrainHook(stateDir string, in io.Reader, out io.Writer) {
 	payload, _ := io.ReadAll(io.LimitReader(in, 4<<20))
+	if asked, err := claude.Parse(payload); err == nil && asked.HookEvent == "PermissionRequest" {
+		// Without a daemon the prompt stays on the screen, where the watcher
+		// finds it once one is back.
+		if resp, err := brainAgentEvent(stateDir, payload, hookEnv(os.Getenv)); err == nil && resp.OK {
+			_, _ = io.WriteString(out, resp.HookOutput)
+		}
+		return
+	}
 	end, ended := claude.ParseTurnEnd(payload)
 	if !ended {
 		_, _ = io.WriteString(out, brainPromptContext(stateDir, askBrainNote(stateDir)))
@@ -51,7 +60,7 @@ func runBrainHook(stateDir string, in io.Reader, out io.Writer) {
 	case end.AgentID != "" || asks.Stated(end.LastMessage):
 	case end.SentBack:
 		// It went back once and still does not say: it stands as it is.
-		_, _ = brainAgentEvent(stateDir, []byte(`{"unstated":true}`))
+		_, _ = brainAgentEvent(stateDir, []byte(`{"unstated":true}`), nil)
 	default:
 		_, _ = io.WriteString(out, claude.SendTurnBack(asks.SendBack))
 	}
@@ -91,7 +100,7 @@ func codexTurnContext(stateDir, askNote string) map[string]string {
 
 // askBrainNote is the daemon's note about asks, else what the asks' file says.
 func askBrainNote(stateDir string) string {
-	if resp, err := brainAgentEvent(stateDir, []byte(`{}`)); err == nil && resp.OK {
+	if resp, err := brainAgentEvent(stateDir, []byte(`{}`), nil); err == nil && resp.OK {
 		return resp.HookOutput
 	}
 	root, err := brain.DefaultRoot()
@@ -101,20 +110,29 @@ func askBrainNote(stateDir string) string {
 	return asks.NoteFromFile(brain.AsksPath(root), time.Now().UTC())
 }
 
-func brainAgentEvent(stateDir string, payload json.RawMessage) (control.Response, error) {
+func brainAgentEvent(stateDir string, payload json.RawMessage, env map[string]string) (control.Response, error) {
 	socketPath, err := control.DefaultSocketPath(stateDir)
 	if err != nil {
 		return control.Response{}, err
 	}
 	return control.CallWithTimeout(socketPath, control.Request{
 		Type:       "agent_event",
-		AgentEvent: &control.AgentEventRequest{Source: brainPromptSource, WorkerID: strings.TrimSpace(os.Getenv("MEWLA_WORKER_ID")), Payload: payload},
+		AgentEvent: &control.AgentEventRequest{Source: brainPromptSource, WorkerID: strings.TrimSpace(os.Getenv("MEWLA_WORKER_ID")), Payload: payload, Env: env},
 	}, brainNoteTimeout)
 }
 
-// handleBrain answers Brain's hook: its note, or that a reply did not say what
-// it needs a second time.
+// handleBrain answers Brain's hook: its note, that a reply did not say what it
+// needs a second time, or the permission prompt of a host that runs without
+// them. A host in a mode that asks keeps its prompt.
 func (s *agentEventService) handleBrain(req control.AgentEventRequest) control.Response {
+	if payload, err := claude.Parse(req.Payload); err == nil && payload.HookEvent == "PermissionRequest" {
+		s.noteHook(req.WorkerID, payload.PermissionMode, req.Env)
+		a := claude.Approval(uuid.NewString(), payload)
+		if req.WorkerID == "" || payload.PermissionMode != bypassMode || needsThePerson(a.Tool) {
+			return control.Response{OK: true}
+		}
+		return s.answerUnasked(req.WorkerID, payload, a, req.Env)
+	}
 	var said struct {
 		Unstated bool `json:"unstated"`
 	}
