@@ -3,7 +3,7 @@ import { NEW_SHOWN, holdNews, shownNews } from "../../core/tray/news";
 import type { TrayModel, TrayRow } from "../../core/tray/model";
 import { toldSeen } from "../../core/work/brainWork";
 import { unseenOf, type WorkList } from "../../core/work/list";
-import { current, currentTransport, connection } from "../session";
+import { brain, current, currentTransport, connection } from "../session";
 import { pageVisible } from "../web/pageVisible";
 import { workList } from "../work/state";
 import { tray } from "./state";
@@ -70,6 +70,7 @@ export function createNews(reading: () => boolean): { model: () => TrayModel; al
     const m = tray();
     const front = inFront();
     const id = current()?.id;
+    const read = brain() !== null;
     untracked(() => {
       if (id !== server) {
         // Another computer's page: what was held is not its news.
@@ -79,11 +80,16 @@ export function createNews(reading: () => boolean): { model: () => TrayModel; al
         looked = false;
       }
       if (!front) return looked ? leave() : undefined;
-      const arrived = m.fresh.filter((row) => !untracked(held).has(row.key) && !untracked(early).has(row.key));
+      // Before the computer's list came there was no page to look at: what it opens with is there at once.
+      if (!read) return;
+      const came = m.fresh.filter((row) => !untracked(held).has(row.key) && !untracked(early).has(row.key));
+      // Only a reply can be on screen in Chat: what no reply told of has nothing to wait for.
       const wait = looked && reading();
+      const list = untracked(workList);
+      const arrived = came.filter((row) => wait && unseenOf(list, worksOf(list, row.key)).length > 0);
       looked = true;
+      if (came.length > arrived.length) hold(came.filter((row) => !arrived.includes(row)));
       if (!arrived.length) return;
-      if (!wait) return hold(arrived);
       early.set(new Set([...untracked(early), ...arrived.map((row) => row.key)]));
       const timer = setTimeout(() => {
         timers.delete(timer);

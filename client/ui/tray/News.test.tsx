@@ -75,6 +75,16 @@ describe("New", () => {
     expect(seen(out)).toHaveLength(1);
   }, 30_000);
 
+  test("beside Chat on a wide window, what is new is there from the first frame; what comes later waits for Chat to show it", async () => {
+    const out = await open(APP, { host: phoneHost({ brain: brain({ fresh: [fresh("w1", "Fix the lamp")], told: { w1: "a0" } }) }), storage: paired, platform: "web", width: 1280, height: 800, network: expoTokenService });
+    await out.waitFor("text:Fix the lamp");
+    expect(out.shows("id:tray-new >> text:Fix the lamp")).toBe(true);
+    await push(out, { fresh: [fresh("w2", "Paint the door"), fresh("w1", "Fix the lamp")], told: { w1: "a0", w2: "a1" } });
+    await out.wait(300);
+    expect(out.count("id:tray-new >> id:tray-row")).toBe(1);
+    await out.waitUntil(() => out.count("id:tray-new >> id:tray-row") === 2, { timeout: 5_000 });
+  }, 30_000);
+
   test("a reply behind the open tray is not seen", async () => {
     const out = await app({ fresh: [], told: {} }, { conversations: { "brain-host": [reply("a1", 1, `${link("w1", "Fix the lamp")}\nIt shines.`)] } });
     await out.press("id:state-control");
