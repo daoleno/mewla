@@ -40,6 +40,8 @@ class Fixture:
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             (self.root / path).write_text(text)
         git(self.root, "init", "-q")
+        # A test of many commits set off git's own cleanup in the background, still writing while tearDown removes the folder.
+        git(self.root, "config", "maintenance.auto", "false")
         git(self.root, "add", ".")
 
     def tearDown(self):
