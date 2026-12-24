@@ -2,12 +2,13 @@ package server
 
 import (
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -122,54 +123,80 @@ func TestOutboxDropsAClientThatStopsReading(t *testing.T) {
 }
 
 // A slow link that keeps draining is not dropped, even when one message takes
-// many write timeouts to deliver: the deadline measures progress.
-func TestOutboxKeepsASlowButProgressingClient(t *testing.T) {
-	defer setWSLimits(250*time.Millisecond, 64<<20)()
+// many write timeouts to deliver: the deadline measures progress. So no
+// deadline may stand for more than one chunk, however long a chunk takes; the
+// connection says which deadline each byte was written under.
+func TestOutboxGivesEveryChunkItsOwnDeadline(t *testing.T) {
+	defer setWSLimits(time.Minute, 64<<20)()
 
-	serverConn, client := upgradedTestPair(t, stalledReaderDialer())
-	if tcp, ok := serverConn.NetConn().(*net.TCPConn); ok {
-		_ = tcp.SetWriteBuffer(4096)
-	}
+	recorded := &deadlineConn{}
+	serverConn, client := upgradedTestPairOver(t, websocket.DefaultDialer, func(conn net.Conn) net.Conn {
+		recorded.Conn = conn
+		return recorded
+	})
 	outbox := newClientOutbox(serverConn)
 	defer outbox.close()
 
-	// About 4 MB/s against a 250 ms deadline: the message takes several
-	// deadlines, each 32 KiB chunk a few milliseconds.
 	payload := []byte(strings.Repeat("s", 3<<20))
 	if err := outbox.enqueue(websocket.BinaryMessage, payload, false); err != nil {
 		t.Fatal(err)
 	}
-	started := time.Now()
 	// The 3 MB message is announced first (frame_coming); then the message itself.
 	if _, notice, err := client.ReadMessage(); err != nil || !strings.Contains(string(notice), `"frame_coming"`) {
 		t.Fatalf("want the notice first, got %q (%v)", notice, err)
 	}
-	_, reader, err := client.NextReader()
-	if err != nil {
-		t.Fatal(err)
+	if _, got, err := client.ReadMessage(); err != nil || len(got) != len(payload) {
+		t.Fatalf("received %d bytes, want %d (%v)", len(got), len(payload), err)
 	}
-	buf := make([]byte, 16<<10)
+	const frameHeaders = 64
 	total := 0
-	for {
-		n, err := reader.Read(buf)
+	for i, n := range recorded.underEach() {
 		total += n
-		if err == io.EOF {
-			break
+		if n > wsWriteChunk+frameHeaders {
+			t.Fatalf("deadline %d stood for %d bytes, more than a chunk of %d", i, n, wsWriteChunk)
 		}
-		if err != nil {
-			t.Fatalf("slow reader dropped after %d of %d bytes in %v: %v", total, len(payload), time.Since(started), err)
-		}
-		time.Sleep(4 * time.Millisecond)
 	}
-	if total != len(payload) {
-		t.Fatalf("received %d bytes, want %d", total, len(payload))
+	if total < len(payload) {
+		t.Fatalf("recorded %d bytes of %d", total, len(payload))
 	}
-	if elapsed := time.Since(started); elapsed < 2*wsWriteTimeout() {
-		t.Fatalf("delivery took %v; the reader was not slow enough to exercise the deadline", elapsed)
+}
+
+// deadlineConn counts the bytes written under each write deadline.
+type deadlineConn struct {
+	net.Conn
+	mu       sync.Mutex
+	deadline time.Time
+	written  []int
+}
+
+func (c *deadlineConn) SetWriteDeadline(at time.Time) error {
+	c.mu.Lock()
+	if !at.Equal(c.deadline) {
+		c.deadline, c.written = at, append(c.written, 0)
 	}
-	if err := outbox.enqueue(websocket.TextMessage, []byte("after"), false); err != nil {
-		t.Fatalf("slow client was dropped: %v", err)
+	c.mu.Unlock()
+	return c.Conn.SetWriteDeadline(at)
+}
+
+func (c *deadlineConn) Write(data []byte) (int, error) {
+	started := time.Now()
+	n, err := c.Conn.Write(data)
+	c.mu.Lock()
+	if len(c.written) == 0 {
+		c.written = append(c.written, 0)
 	}
+	c.written[len(c.written)-1] += n
+	c.mu.Unlock()
+	for !time.Now().After(started) { // two writes never share a reading of the clock
+		runtime.Gosched()
+	}
+	return n, err
+}
+
+func (c *deadlineConn) underEach() []int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]int(nil), c.written...)
 }
 
 // A terminal flood on a slow but live client waits for room instead of
@@ -281,14 +308,36 @@ func stalledReaderDialer() *websocket.Dialer {
 
 func upgradedTestPair(t *testing.T, dialer *websocket.Dialer) (*websocket.Conn, *websocket.Conn) {
 	t.Helper()
+	return upgradedTestPairOver(t, dialer, func(conn net.Conn) net.Conn { return conn })
+}
+
+// wrappedListener gives each connection it accepts to wrap.
+type wrappedListener struct {
+	net.Listener
+	wrap func(net.Conn) net.Conn
+}
+
+func (l wrappedListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return l.wrap(conn), nil
+}
+
+// upgradedTestPairOver is upgradedTestPair with the server's end wrapped.
+func upgradedTestPairOver(t *testing.T, dialer *websocket.Dialer, wrap func(net.Conn) net.Conn) (*websocket.Conn, *websocket.Conn) {
+	t.Helper()
 	accepted := make(chan *websocket.Conn, 1)
-	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	host := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := upgrader.Upgrade(w, r, nil)
 		if err != nil {
 			return
 		}
 		accepted <- conn
 	}))
+	host.Listener = wrappedListener{Listener: host.Listener, wrap: wrap}
+	host.Start()
 	t.Cleanup(host.Close)
 	client, _, err := dialer.Dial("ws"+strings.TrimPrefix(host.URL, "http"), http.Header{"Origin": {host.URL}})
 	if err != nil {
