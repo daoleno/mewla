@@ -337,8 +337,10 @@ jobs:
             echo "Dry run: $TAG's $PACKAGE and its manifest would go to $FEED for $name. Nothing was written." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          # The feed's tag names no release; it goes on main as it is now. GitHub refuses this token a tag on a commit whose
+          # workflow files differ from main's (403; 0.5.15's feed, after a merge during its release).
           gh release view "$FEED" >/dev/null 2>&1 || gh release create "$FEED" \
-            --target "$SHA" --prerelease --latest=false \
+            --target main --prerelease --latest=false \
             --title "OTA feed: $name, native ${FEED##*-}" \
             --notes "The signed OTA packages of Mewla's client/ui for the $name apps built from native code ${FEED##*-} (docs/ci-release.md#ota-updates). Rewritten by each release; not a product release."
           # A feed only moves forward: approvals, fix-only releases and a release still waiting for its Mac files can

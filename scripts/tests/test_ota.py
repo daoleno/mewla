@@ -209,6 +209,13 @@ class EarlyWorkflowTests(unittest.TestCase):
 
 
 class RepositoryTests(unittest.TestCase):
+    def test_a_new_feed_is_tagged_on_main(self):
+        # A workflow's token may not tag a commit whose workflow files differ from main's: a merge during a release does that.
+        for name in ("ota-release.yml", "ota-early.yml"):
+            text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+            create = text[text.index('gh release create "$FEED"'):][:160]
+            self.assertIn("--target main ", create, name)
+
     def test_the_pinned_keys_are_public_halves(self):
         keys = json.loads((ROOT / "client/ota/keys.json").read_text())
         for key in keys["roots"] + [keys["publicKey"]]:
