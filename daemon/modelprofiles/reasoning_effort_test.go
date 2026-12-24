@@ -112,86 +112,31 @@ func postEffortRequestWithEffort(t *testing.T, routerAddr, routeID, model, effor
 	}
 }
 
-// TestCodexEffortContract pins the daemon-owned effort vocabulary and the
-// per-model contracts. Unsupported clients (Claude) and unknown models must
-// never fabricate an effort surface.
-func TestCodexEffortContract(t *testing.T) {
-	for _, value := range codexReasoningEffortVocabulary {
-		if !isCodexReasoningEffortValue(value) {
-			t.Fatalf("vocabulary value %q must admit itself", value)
+// Only the form of a level is checked here: which exist is Codex's to say.
+func TestEffortForm(t *testing.T) {
+	for _, value := range []string{"low", "none", "ultra", "persistent", "Persistent", "level-of-2027"} {
+		if !validEffort(value) {
+			t.Errorf("%q refused", value)
 		}
 	}
-	for _, value := range []string{"", "none", "ultra", "turbo"} {
-		if isCodexReasoningEffortValue(value) {
-			t.Fatalf("value %q must be rejected by the daemon vocabulary", value)
+	for _, value := range []string{"", "a b", "x\ny", "\x00", "--flag", `"`} {
+		if validEffort(value) {
+			t.Errorf("%q passed", value)
 		}
 	}
+}
 
-	cases := []struct {
-		model      string
-		defaultEff string
-		supported  []string
-	}{
-		{"gpt-5", ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-		{"gpt-5-codex", ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-		{"gpt-5.1-codex", ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh}},
-		{"gpt-6.3-astra", ReasoningEffortLow, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax}},
-		{"gpt-5.6-sol", ReasoningEffortMedium, []string{ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh, ReasoningEffortMax}},
-		{"o3", ReasoningEffortMedium, []string{ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-		{"o4-mini", ReasoningEffortMedium, []string{ReasoningEffortMinimal, ReasoningEffortLow, ReasoningEffortMedium, ReasoningEffortHigh}},
-	}
-	for _, tc := range cases {
-		entry, ok := lookupCodexModelMetadata(tc.model)
-		if !ok {
-			t.Fatalf("model %s must have catalog metadata", tc.model)
-		}
-		if entry.Effort == nil {
-			t.Fatalf("model %s must have an effort contract", tc.model)
-		}
-		if entry.Effort.defaultEffort != tc.defaultEff {
-			t.Fatalf("%s default=%q want %q", tc.model, entry.Effort.defaultEffort, tc.defaultEff)
-		}
-		if len(entry.Effort.supported) != len(tc.supported) {
-			t.Fatalf("%s supported=%v want %v", tc.model, entry.Effort.supported, tc.supported)
-		}
-		for i, value := range tc.supported {
-			if entry.Effort.supported[i] != value {
-				t.Fatalf("%s supported=%v want %v", tc.model, entry.Effort.supported, tc.supported)
-			}
-		}
-		for _, value := range entry.Effort.supported {
-			if !codexEffortSupported(tc.model, value) {
-				t.Fatalf("%s must support its own effort %q", tc.model, value)
-			}
+// Codex sends its own word for a level it keeps to itself; a route leaves it.
+func TestALevelCodexTranslatesIsNeverWrittenIntoARequest(t *testing.T) {
+	for effort, wire := range map[string]string{"persistent": "disabled", "ultra": "xhigh"} {
+		body := []byte(`{"model":"gpt-x","reasoning":{"effort":"` + wire + `"}}`)
+		got, err := rewriteRequestEffort(body, effort)
+		if err != nil || !bytes.Equal(got, body) {
+			t.Errorf("%s: %s %v", effort, got, err)
 		}
 	}
-
-	// Unknown models and non-Codex clients admit nothing.
-	if _, ok := lookupCodexModelMetadata("model-a"); ok {
-		t.Fatal("unknown model must not fabricate catalog metadata")
-	}
-	if _, ok := lookupCodexModelMetadata("claude-sonnet-4-6"); ok {
-		t.Fatal("Claude client model must not have a Codex catalog entry")
-	}
-	if codexEffortSupported("model-a", ReasoningEffortHigh) {
-		t.Fatal("unknown model must not admit any effort")
-	}
-	if codexEffortSupported("claude-sonnet-4-6", ReasoningEffortHigh) {
-		t.Fatal("Claude client model must not admit any effort")
-	}
-	if codexEffortSupported("gpt-5", ReasoningEffortXHigh) {
-		t.Fatal("gpt-5 must not admit xhigh")
-	}
-	if codexEffortSupported("deepseek-v4-flash", ReasoningEffortHigh) {
-		t.Fatal("deepseek-v4-flash must not admit effort (never speculated)")
-	}
-
-	snapshots := CodexEffortContractSnapshots()
-	for _, snap := range snapshots {
-		entry, ok := lookupCodexModelMetadata(snap.ClientModel)
-		if !ok || entry.Effort == nil || entry.Effort.defaultEffort != snap.Default || len(entry.Effort.supported) != len(snap.Supported) {
-			t.Fatalf("snapshot drift for %s", snap.ClientModel)
-		}
+	if codexEffortOfWire("disabled") != "persistent" || codexEffortOfWire("high") != "high" {
+		t.Error("wire word not read back")
 	}
 }
 
@@ -242,7 +187,7 @@ func TestRewriteRequestEffort(t *testing.T) {
 	}
 
 	// Fail closed: unknown effort value, malformed body, non-object body.
-	if _, err := rewriteRequestEffort(body, "turbo"); !errors.Is(err, ErrRequestBodyMalformed) {
+	if _, err := rewriteRequestEffort(body, "tur bo"); !errors.Is(err, ErrRequestBodyMalformed) {
 		t.Fatalf("unknown effort err=%v", err)
 	}
 	if _, err := rewriteRequestEffort([]byte(`{"model":`), ReasoningEffortLow); !errors.Is(err, ErrRequestBodyMalformed) {
@@ -406,8 +351,8 @@ func TestReasoningEffortActivationE2E(t *testing.T) {
 		t.Fatalf("selection must project the new override: %#v", sel)
 	}
 
-	// Unknown vocabulary values fail closed too.
-	if _, _, _, err := owner.SetThreadRuntime("s-effort", ThreadRuntimeChoice{ConnectionID: conn.ID, ModelID: "gpt-5-codex", Effect: "turbo"}); !errors.Is(err, ErrReasoningEffortUnsupported) {
+	// A malformed level fails closed too.
+	if _, _, _, err := owner.SetThreadRuntime("s-effort", ThreadRuntimeChoice{ConnectionID: conn.ID, ModelID: "gpt-5-codex", Effect: "tur bo"}); !errors.Is(err, ErrReasoningEffortUnsupported) {
 		t.Fatalf("unknown effort err=%v", err)
 	}
 
@@ -517,7 +462,7 @@ func TestReasoningEffortPersistenceFailClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	corrupt := bytes.ReplaceAll(raw, []byte(`"reasoning_effort": "high"`), []byte(`"reasoning_effort":"turbo"`))
+	corrupt := bytes.ReplaceAll(raw, []byte(`"reasoning_effort": "high"`), []byte(`"reasoning_effort":"tur bo"`))
 	if bytes.Equal(corrupt, raw) {
 		t.Fatal("corruption did not apply; durable effort field missing")
 	}
@@ -536,7 +481,7 @@ func TestReasoningEffortPersistenceFailClosed(t *testing.T) {
 	if owner2 != nil {
 		_ = owner2.Close()
 	}
-	if err == nil || !strings.Contains(err.Error(), "unknown persisted reasoning effort") {
+	if err == nil || !strings.Contains(err.Error(), "malformed persisted reasoning effort") {
 		t.Fatalf("restore must fail closed on unknown effort, err=%v", err)
 	}
 }

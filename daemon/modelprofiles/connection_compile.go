@@ -46,7 +46,7 @@ func executorFromClient(client string) string {
 // CompileConnectionTarget builds an ephemeral internal Profile for one client
 // from a durable account connection or internal executor profile. modelOverride
 // and effortOverride are session-only and never written back to the catalog.
-// A non-empty effortOverride must be in the daemon-owned Codex vocabulary; the
+// A non-empty effortOverride must be a well-formed level; the
 // target client model's support is admitted by the runtime transaction caller.
 func CompileConnectionTarget(conn Profile, clientOrExecutor, modelOverride, effortOverride string) (Profile, error) {
 	conn = normalizeProfile(conn)
@@ -58,8 +58,8 @@ func CompileConnectionTarget(conn Profile, clientOrExecutor, modelOverride, effo
 		return Profile{}, fmt.Errorf("%w: %s", ErrUnsupportedExecutor, client)
 	}
 	effortOverride = normalizeID(effortOverride)
-	if effortOverride != "" && !isCodexReasoningEffortValue(effortOverride) {
-		return Profile{}, fmt.Errorf("%w: %q is not a known Codex reasoning effort", ErrReasoningEffortUnsupported, effortOverride)
+	if effortOverride != "" && !validEffort(effortOverride) {
+		return Profile{}, fmt.Errorf("%w: %q is not a reasoning effort", ErrReasoningEffortUnsupported, effortOverride)
 	}
 
 	if !isAccountConnection(conn) {

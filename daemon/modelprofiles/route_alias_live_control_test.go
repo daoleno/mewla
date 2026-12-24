@@ -61,6 +61,7 @@ func liveAliasRouteFor(t *testing.T, listed []string) liveAliasRoute {
 		RoutesPath:      filepath.Join(root, "route-bindings.json"),
 		ListenerPath:    filepath.Join(root, "route-listener.json"),
 		CodexControlDir: filepath.Join(root, "codex-ctl"),
+		CodexCatalog:    codexCatalogOf(t, officialWindowLimitsCatalog),
 		Lookup:          readyLookup("x"),
 		Verifier:        BuiltinEnvelopeVerifier{},
 	})

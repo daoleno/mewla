@@ -35,6 +35,7 @@ func TestResolveScheduledActionCommandAppliesModelAndReasoningLikeASpawn(t *test
 
 // The errors are the ones ResolveWorkerCommand gives for the same choice.
 func TestResolveScheduledActionCommandRefusesWhatASpawnRefuses(t *testing.T) {
+	fakeAgents(t)
 	execs := scheduledCommandConfig()
 	for _, test := range []struct{ executor, model, reasoning string }{
 		{"nope", "", ""},

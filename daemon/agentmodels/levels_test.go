@@ -1,0 +1,178 @@
+package agentmodels
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/daoleno/mewla/daemon/applog/applogtest"
+)
+
+// Help texts as the agents printed them on 2026-12-24.
+const (
+	claudeHelp = `  --disallowedTools, --disallowed-tools <tools...>  Comma or space-separated list of tool names to deny
+  --effort <level>                      Effort level for the current session
+                                        (low, medium, high, xhigh, max)
+  --environment <environment_id>        Create a new cloud session (a, b, c)
+`
+	piHelp = `  --tools <names>                Tools, comma, separated: read, bash
+  --thinking <level>             Set thinking level: off, minimal, low, medium, high, xhigh, max
+  --extension, -e <path>         Load an extension file or builtin:<name> (can be used multiple times)
+Examples:
+  pi --thinking high "Solve this complex problem"
+`
+	agyHelp = `  --effort                        Reasoning effort for the current CLI session (none|low|medium|high|xhigh|max)
+  --hub                           Serve the Web UI on a local port instead of the terminal UI
+`
+	grokHelp = `      --reasoning-effort <EFFORT>
+          Reasoning effort for reasoning models [aliases: --effort]
+      --restore-code
+          Restore the original session's repository snapshot (one, two)
+`
+)
+
+func TestHelpLevelsReadsTheOptionsOwnList(t *testing.T) {
+	for _, tc := range []struct{ help, flag, want string }{
+		{claudeHelp, "--effort", "low medium high xhigh max"},
+		{piHelp, "--thinking", "off minimal low medium high xhigh max"},
+		{agyHelp, "--effort", "none low medium high xhigh max"},
+		{grokHelp, "--reasoning-effort", ""},
+		{claudeHelp, "--thinking", ""},
+		{"", "--effort", ""},
+	} {
+		if got := strings.Join(HelpLevels(tc.help, tc.flag), " "); got != tc.want {
+			t.Errorf("%s = %q, want %q", tc.flag, got, tc.want)
+		}
+	}
+}
+
+func program(t *testing.T, name, script string) (path, runs string) {
+	t.Helper()
+	dir := t.TempDir()
+	path, runs = filepath.Join(dir, name), filepath.Join(dir, "runs")
+	write(t, path, runs, script)
+	return path, runs
+}
+
+func write(t *testing.T, path, runs, script string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte("#!/bin/sh\necho \"$*\" >> '"+runs+"'\n"+script+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func ran(t *testing.T, runs string) int {
+	t.Helper()
+	raw, _ := os.ReadFile(runs)
+	return strings.Count(string(raw), "\n")
+}
+
+const codexCatalog = `{"models":[
+ {"slug":"gpt-a","visibility":"list","supported_reasoning_levels":[{"effort":"low"},{"effort":"persistent"}]},
+ {"slug":"gpt-b","visibility":"list","supported_reasoning_levels":[{"effort":"low"},{"effort":"tomorrow"}]},
+ {"slug":"gpt-h","visibility":"hide","supported_reasoning_levels":[{"effort":"hidden"}]}]}`
+
+func TestALevelIsTheRunningAgentsToTake(t *testing.T) {
+	codex, _ := program(t, "codex", "[ \"$3\" = --bundled ] || exit 1\ncat <<'EOF'\n"+codexCatalog+"\nEOF")
+	claude, _ := program(t, "claude", "echo '  --effort <level>  Effort (low, brisk)'")
+	for _, tc := range []struct {
+		provider, program, model, level, refused string
+	}{
+		{"codex", codex, "gpt-a", "persistent", ""},
+		{"codex", codex, "gpt-b", "persistent", `Codex with gpt-b has no reasoning level "persistent"; it has: low, tomorrow`},
+		{"codex", codex, "gpt-b", "tomorrow", ""},
+		// A model Codex does not list (a provider's own) and no model at all.
+		{"codex", codex, "vendor/new", "anything", ""},
+		{"codex", codex, "", "persistent", ""},
+		{"codex", codex, "", "hidden", "it has: low, persistent, tomorrow"},
+		{"claude", claude, "opus", "brisk", ""},
+		{"claude", claude, "opus", "high", `Claude Code has no reasoning level "high"; it has: low, brisk`},
+		// Nobody to ask, or nothing said: the word is passed on.
+		{"claude", filepath.Join(t.TempDir(), "absent"), "", "high", ""},
+		{"opencode", claude, "", "high", ""},
+		{"claude", claude, "", "", ""},
+		// The form only.
+		{"claude", filepath.Join(t.TempDir(), "absent"), "", "a b", "is not a reasoning level"},
+		{"claude", filepath.Join(t.TempDir(), "absent"), "", "x\ny", "is not a reasoning level"},
+		{"claude", filepath.Join(t.TempDir(), "absent"), "", "--flag", "is not a reasoning level"},
+	} {
+		err := CheckLevel(tc.provider, tc.program, tc.model, tc.level)
+		if tc.refused == "" && err != nil || tc.refused != "" && (err == nil || !strings.Contains(err.Error(), tc.refused)) {
+			t.Errorf("%s %q %q: err = %v, want %q", tc.provider, tc.model, tc.level, err, tc.refused)
+		}
+	}
+}
+
+func TestALevelTheServerAddedIsNotRefused(t *testing.T) {
+	codex, _ := program(t, "codex", `level=low; [ "$3" = --bundled ] || level=fresh
+echo "{\"models\":[{\"slug\":\"gpt-a\",\"supported_reasoning_levels\":[{\"effort\":\"$level\"}]}]}"`)
+	if err := CheckLevel("codex", codex, "gpt-a", "fresh"); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckLevel("codex", codex, "gpt-a", "stale"); err == nil {
+		t.Fatal("a level neither list has passed")
+	}
+}
+
+func TestAnAnswerIsKeptPerVersionAndNotForever(t *testing.T) {
+	clock := time.Now()
+	now = func() time.Time { return clock }
+	t.Cleanup(func() { now = time.Now })
+	path, runs := program(t, "claude", "echo '  --effort <level>  (low, high)'")
+	for range 3 {
+		if levels, err := Levels("claude", path, ""); err != nil || len(levels) != 2 {
+			t.Fatalf("levels = %v %v", levels, err)
+		}
+	}
+	if n := ran(t, runs); n != 1 {
+		t.Fatalf("asked %d times", n)
+	}
+	// An update answers anew at once.
+	write(t, path, runs, "echo '  --effort <level>  (low, high, higher)'")
+	if err := CheckLevel("claude", path, "", "higher"); err != nil {
+		t.Fatal(err)
+	}
+	// A shim stays the same file: its answer ages, and a refusal asks again.
+	before := ran(t, runs)
+	clock = clock.Add(2 * refusalAge)
+	if err := CheckLevel("claude", path, "", "nope"); err == nil {
+		t.Fatal("nope passed")
+	}
+	if n := ran(t, runs); n != before+1 {
+		t.Fatalf("a refusal asked %d times", n-before)
+	}
+}
+
+func TestAProgramThatDoesNotAnswerIsLeftAlone(t *testing.T) {
+	log := applogtest.Capture(t)
+	path, runs := program(t, "claude", "echo no such option >&2; exit 3")
+	for range 3 {
+		if _, err := Levels("claude", path, ""); err == nil || !strings.Contains(err.Error(), "exit status 3: no such option") {
+			t.Fatalf("err = %v", err)
+		}
+	}
+	if n := ran(t, runs); n != 1 {
+		t.Fatalf("asked %d times", n)
+	}
+	if got := log.String(); strings.Count(got, "WARN") != 1 || !strings.Contains(got, "no such option") {
+		t.Fatalf("log = %s", got)
+	}
+}
+
+// Every way of not knowing says why, for `mewla brain executors`.
+func TestLevelsSayWhyTheyAreNotKnown(t *testing.T) {
+	for _, tc := range []struct{ provider, script, model, want string }{
+		{"codex", "exit 0", "", "printed nothing"},
+		{"codex", "echo not json", "", "no catalog Mewla can read"},
+		{"codex", `echo '{"models":[]}'`, "gpt-a", "lists no levels for gpt-a"},
+		{"grok", "echo '  --reasoning-effort <EFFORT>'", "", "lists no levels for --reasoning-effort"},
+		{"opencode", "exit 0", "", "does not know how to ask"},
+	} {
+		path, _ := program(t, tc.provider, tc.script)
+		if levels, err := Levels(tc.provider, path, tc.model); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s %q: levels = %v err = %v, want %q", tc.provider, tc.script, levels, err, tc.want)
+		}
+	}
+}

@@ -41,6 +41,7 @@ func TestSavedCustomClaudeLaunchRoutesSelectedModelAndKey(t *testing.T) {
 
 	root := t.TempDir()
 	owner, _ := newDurableOwner(t, root)
+	owner.modelsDev = vendorModels("anthropic", "claude-from-models-dev")
 	input := ProviderConnectionInput{
 		Name: "Custom Claude", Client: ClientClaude, PresetID: ProviderPresetCustom,
 		BaseURL: upstream.URL + "/proxy/v1/", ModelID: model, Advanced: true,
@@ -83,6 +84,7 @@ func TestSavedCustomClaudeLaunchRoutesSelectedModelAndKey(t *testing.T) {
 	}
 	owner, _ = newDurableOwner(t, root)
 	defer owner.Close()
+	owner.modelsDev = vendorModels("anthropic", "claude-from-models-dev")
 	reopened, err := owner.ProjectProviders()
 	if err != nil {
 		t.Fatal(err)

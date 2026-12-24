@@ -52,6 +52,7 @@ func aliasRouteFor(t *testing.T, preset string, listed []string) aliasRoute {
 		}
 	})
 	owner := startBuiltinVerifierOwner(t)
+	owner.codexCatalog = codexCatalogOf(t, officialWindowLimitsCatalog)
 	in := ProviderConnectionInput{ID: "alias-" + preset, Name: preset, Client: ClientCodex, PresetID: preset, BaseURL: upstream.URL + "/v1"}
 	if preset == ProviderPresetCustom {
 		in.Advanced = true
@@ -144,9 +145,9 @@ func TestOnlyTheOpenRouterPresetGetsTheAlias(t *testing.T) {
 	if got := custom.upstream(); len(got) != 0 {
 		t.Fatalf("custom: the upstream received %v", got)
 	}
-	// The OpenAI preset serves Codex's own model names (its list adds Codex's
-	// catalog), so the bare name is served as it is and never prefixed.
-	direct := aliasRouteFor(t, ProviderPresetOpenAI, []string{"openai/gpt-6.3-astra"})
+	// The OpenAI preset serves Codex's own model names: the bare name goes as
+	// it is and is never prefixed.
+	direct := aliasRouteFor(t, ProviderPresetOpenAI, []string{"gpt-6.3-astra", "openai/gpt-6.3-astra"})
 	if status, body := direct.post("gpt-6.3-astra"); status != http.StatusOK {
 		t.Fatalf("openai: status=%d %s", status, body)
 	}

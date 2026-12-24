@@ -387,6 +387,20 @@ type Executor struct {
 	Command      string               `json:"command,omitempty"`
 	Capabilities ExecutorCapabilities `json:"capabilities"`
 	Host         bool                 `json:"host,omitempty"`
+	// Models and ReasoningLevels are what the installed agent says it takes,
+	// only in the answer to "brain_executors". Missing when it does not say;
+	// OffersError is why.
+	Models          []ExecutorModel `json:"models,omitempty"`
+	ReasoningLevels []string        `json:"reasoning_levels,omitempty"`
+	OffersError     string          `json:"offers_error,omitempty"`
+}
+
+// ExecutorModel is one model an agent lists: the id to pass as -model, and the
+// levels to pass as -reasoning.
+type ExecutorModel struct {
+	ID              string   `json:"id"`
+	Name            string   `json:"name,omitempty"`
+	ReasoningLevels []string `json:"reasoning_levels,omitempty"`
 }
 
 type Handler interface {

@@ -94,11 +94,15 @@ type ProviderModelEntry struct {
 	ReasoningEffortDefault string   `json:"reasoning_effort_default,omitempty"`
 	ReasoningEfforts       []string `json:"reasoning_efforts,omitempty"`
 	ContextWindowTokens    int64    `json:"context_window_tokens,omitempty"`
-	// codexContext is the context window, with its limits, of the installed
+	// codexContext is the context window, with its limits, and the levels in
+	// Codex's words, of the installed
 	// Codex's own catalog for this model, set only when that catalog listed
 	// it. It is never serialized; the Codex model file written for a route
 	// prefers it.
 	codexContext modelPresentationMetadata
+	// codexLevels: ReasoningEfforts are the installed Codex's own word for the
+	// model, not a provider's or a cache's.
+	codexLevels bool
 	// codexHidden and codexDefault shape the entry in a route's Codex model
 	// file only: an entry Codex must know but not offer, and the entry Codex
 	// starts on when nothing names a model.

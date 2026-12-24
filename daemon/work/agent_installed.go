@@ -82,9 +82,9 @@ func (m MissingAgent) MessageWithInstall() string {
 	return m.Message() + " Install it with: " + m.Install
 }
 
-// launchProgram is the program a launch command runs: the first word, after
+// LaunchProgram is the program a launch command runs: the first word, after
 // "env" and NAME=value words.
-func launchProgram(command string) string {
+func LaunchProgram(command string) string {
 	fields := strings.Fields(command)
 	if len(fields) > 0 && fields[0] == "env" {
 		fields = fields[1:]
@@ -102,7 +102,7 @@ func launchProgram(command string) string {
 // ("claude --model haiku" is Claude; "zsh -i -l -c 'claude …'" is a shell that
 // has not started Claude yet): "" for any other program.
 func LaunchProgramProvider(command string) string {
-	program := launchProgram(command)
+	program := LaunchProgram(command)
 	if program == "" {
 		return ""
 	}
@@ -115,7 +115,7 @@ func LaunchProgramProvider(command string) string {
 // started on a missing agent only ends at "exit 127", so a launch is refused
 // before it exists, with this cause.
 func MissingAgentFor(command string) *MissingAgent {
-	program := launchProgram(command)
+	program := LaunchProgram(command)
 	if program == "" || filepath.Base(program) == "cc" {
 		return nil
 	}

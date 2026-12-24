@@ -5,53 +5,51 @@ import (
 	"testing"
 )
 
-func presetSpecFor(t *testing.T, id string) presetSpec {
-	t.Helper()
-	spec, ok := lookupPreset(id)
-	if !ok {
-		t.Fatalf("no %s preset", id)
+// A new connection names no model of Mewla's choice, whatever the preset and
+// the agent: the agent or the provider has its own default, and a name written
+// here would be last year's.
+func TestANewConnectionNamesNoModel(t *testing.T) {
+	for _, preset := range ListProviderPresets() {
+		for _, client := range preset.Clients {
+			in := ProviderConnectionInput{Name: preset.ID, PresetID: preset.ID, Client: client}
+			if preset.Advanced || preset.Local {
+				in.BaseURL, in.Advanced = "http://127.0.0.1:9", true
+			}
+			profile, err := CompileProviderConnection(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if profile.Model != "" {
+				t.Fatalf("%s: a new connection owns a model: %#v", preset.ID, profile)
+			}
+			target, err := CompileConnectionTarget(profile, client, "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if target.ClientModel != AgentDefaultModel || target.Model != AgentDefaultModel || !target.ModelPlaceholder {
+				t.Fatalf("%s/%s with no model chosen: client=%q model=%q placeholder=%v", preset.ID, client, target.ClientModel, target.Model, target.ModelPlaceholder)
+			}
+			if _, err := (BuiltinEnvelopeVerifier{}).VerifyProfileContract(target); err != nil {
+				t.Fatalf("%s/%s: %v", preset.ID, client, err)
+			}
+		}
 	}
-	return spec
 }
 
-// A new connection on a GPT-serving preset starts on gpt-6.3-astra, under the
-// name that preset's upstream answers to.
-func TestNewGPTPresetsStartOnGPT63Astra(t *testing.T) {
-	for _, tc := range []struct{ preset, client, builtin string }{
-		{ProviderPresetOpenAI, "gpt-6.3-astra", "gpt-6.3-astra"},
-		// OpenRouter answers to the vendor-prefixed id only, so its client
-		// slug is that id too.
-		{ProviderPresetOpenRouter, "openai/gpt-6.3-astra", "openai/gpt-6.3-astra"},
+// A Claude model nobody here has heard of is admitted, and a route stored for
+// a known one still equals what is admitted for it now.
+func TestClaudeEnvelopeNeedsNoList(t *testing.T) {
+	for model, want := range map[string][2]string{
+		"claude-opus-5-6":    {ReasoningClassExtended, ThinkingClassExtended},
+		"claude-opus-4-1":    {ReasoningClassExtended, ThinkingClassExtended},
+		"claude-sonnet-4-6":  {ReasoningClassStandard, ThinkingClassExtended},
+		"claude-haiku-4-5":   {ReasoningClassStandard, ThinkingClassNone},
+		"claude-next-year-9": {ReasoningClassStandard, ThinkingClassExtended},
 	} {
-		spec := presetSpecFor(t, tc.preset)
-		if got := spec.ClientModel[ExecutorCodex]; got != tc.client {
-			t.Fatalf("%s client model=%q want %q", tc.preset, got, tc.client)
+		got := claudeEnvelope(model)
+		if got.ReasoningClass != want[0] || got.ThinkingClass != want[1] || got.ContextWindowTokens != 200000 || len(got.Modalities) != 2 {
+			t.Errorf("%s = %#v", model, got)
 		}
-		if got := spec.BuiltinModels[ExecutorCodex]; got != tc.builtin {
-			t.Fatalf("%s builtin model=%q want %q", tc.preset, got, tc.builtin)
-		}
-		if _, ok := lookupCodexModelMetadata(tc.builtin); !ok {
-			t.Fatalf("%s: the pinned catalog lacks %s", tc.preset, tc.builtin)
-		}
-		profile, err := CompileProviderConnection(ProviderConnectionInput{Name: tc.preset, PresetID: tc.preset, Client: ClientCodex})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if profile.Model != "" {
-			t.Fatalf("%s: a new connection owns a model: %#v", tc.preset, profile)
-		}
-		target, err := CompileConnectionTarget(profile, ClientCodex, "", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if target.ClientModel != tc.client || !target.ModelPlaceholder {
-			t.Fatalf("%s with no model chosen: client=%q placeholder=%v", tc.preset, target.ClientModel, target.ModelPlaceholder)
-		}
-	}
-	// OpenRouter's real upstream id is the vendor-prefixed one; Claude keeps its own model.
-	or := presetSpecFor(t, ProviderPresetOpenRouter)
-	if or.ClientModel[ExecutorClaude] != "claude-sonnet-5-6" {
-		t.Fatalf("Claude default changed: %q", or.ClientModel[ExecutorClaude])
 	}
 }
 
@@ -107,45 +105,5 @@ func TestSavedConnectionsKeepTheirModelsAcrossTheDefaultChange(t *testing.T) {
 	}
 	if got.ClientModel != "openai/gpt-5" || got.Model != "openai/gpt-5" {
 		t.Fatalf("a saved connection's models changed: client=%q upstream=%q", got.ClientModel, got.Model)
-	}
-}
-
-// Presets that translate Codex onto a non-GPT upstream keep Codex's own family
-// name for the client and their own model upstream: the GPT default does not
-// reach them.
-func TestNonGPTTranslatedPresetsKeepTheirModels(t *testing.T) {
-	ds := presetSpecFor(t, ProviderPresetDeepSeek)
-	if ds.ClientModel[ExecutorCodex] != "gpt-5" || ds.BuiltinModels[ExecutorCodex] != "deepseek-v4-flash" {
-		t.Fatalf("DeepSeek client=%q upstream=%q", ds.ClientModel[ExecutorCodex], ds.BuiltinModels[ExecutorCodex])
-	}
-	for _, id := range []string{ProviderPresetKimi, ProviderPresetGLM, ProviderPresetMiniMax, ProviderPresetOllama, ProviderPresetCustom} {
-		spec := presetSpecFor(t, id)
-		if got := spec.ClientModel[ExecutorCodex]; got != "gpt-5" {
-			t.Fatalf("%s client model=%q, want its unchanged gpt-5", id, got)
-		}
-		if got := spec.BuiltinModels[ExecutorCodex]; got != "" && got != "deepseek-v4-flash" {
-			t.Fatalf("%s builtin model=%q", id, got)
-		}
-	}
-	// Anthropic and OpenRouter serve Claude itself, so Claude Code is told the
-	// current Sonnet. A vendor that maps the name keeps the 4.6 identity: a 5.6
-	// client asks for max_tokens 128000 (4.6: 32000) and sends newer anthropic-beta
-	// flags, which those vendors' Anthropic endpoints are not known to take.
-	for id, want := range map[string]string{
-		ProviderPresetAnthropic: "claude-sonnet-5-6", ProviderPresetOpenRouter: "claude-sonnet-5-6",
-		ProviderPresetDeepSeek: "claude-sonnet-4-6", ProviderPresetKimi: "claude-sonnet-4-6", ProviderPresetGLM: "claude-sonnet-4-6",
-		ProviderPresetMiniMax: "claude-sonnet-4-6", ProviderPresetCustom: "claude-sonnet-4-6",
-	} {
-		if got := presetSpecFor(t, id).ClientModel[ExecutorClaude]; got != want {
-			t.Fatalf("%s Claude model=%q, want %q", id, got, want)
-		}
-	}
-	if got := presetSpecFor(t, ProviderPresetAnthropic).BuiltinModels[ExecutorClaude]; got != "claude-sonnet-5-6" {
-		t.Fatalf("Anthropic builtin Claude model=%q", got)
-	}
-	for _, id := range []string{"claude-sonnet-5-6", "claude-opus-5-6", "claude-sonnet-4-6"} {
-		if _, ok := lookupBuiltinClient(ExecutorClaude, id); !ok {
-			t.Fatalf("builtin Claude contracts lack %s", id)
-		}
 	}
 }

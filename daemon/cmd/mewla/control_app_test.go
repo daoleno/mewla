@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -874,6 +875,15 @@ func TestControlAppWorkerSpawnUsesNamedExecutorOrBrainHost(t *testing.T) {
 		t.Fatalf("fallback command = %q", got)
 	}
 
+	// Pi itself says which levels it takes.
+	if runtime.GOOS == "windows" {
+		return
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "pi"), []byte("#!/bin/sh\necho '  --thinking <level>  Set thinking level: off, low, high'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	unsupported := app.HandleControlRequest(control.Request{
 		Type:            "worker_spawn",
 		Executor:        "pi",
@@ -882,7 +892,7 @@ func TestControlAppWorkerSpawnUsesNamedExecutorOrBrainHost(t *testing.T) {
 		Cwd:             "/repo/mewla",
 		Prompt:          "x",
 	})
-	if unsupported.OK || unsupported.Error == nil || !strings.Contains(unsupported.Error.Message, "unsupported pi reasoning level") {
+	if unsupported.OK || unsupported.Error == nil || !strings.Contains(unsupported.Error.Message, `Pi has no reasoning level "extreme"; it has: off, low, high`) {
 		t.Fatalf("unsupported response = %#v", unsupported)
 	}
 	if len(fw.created) != 2 {

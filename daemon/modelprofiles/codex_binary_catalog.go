@@ -1,15 +1,13 @@
 package modelprofiles
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"sync"
-	"time"
 
+	"github.com/daoleno/mewla/daemon/agentmodels"
 	"github.com/daoleno/mewla/daemon/logonce"
 )
 
@@ -21,17 +19,11 @@ import (
 // Codex on a gateway Provider leaves it weeks old). The list is read when the
 // binary changes (path, size or modification time) and not again. When Codex
 // is missing or does not answer, the picker falls back to models_cache.json
-// and then to the pinned catalog in model_catalog.go; an entry's Source says
-// which one it came from.
+// and then to models.dev; an entry's Source says which one it came from.
 const (
 	// ModelSourceCodexCatalog marks a model the installed Codex's own catalog
 	// lists. It says what Codex offers, not what a Provider serves.
 	ModelSourceCodexCatalog = "codex_catalog"
-
-	codexCatalogTimeout = 10 * time.Second
-	// codexCatalogRetry is how long a failed read of the same binary is left
-	// alone.
-	codexCatalogRetry = 5 * time.Minute
 )
 
 // CodexCatalog is the installed Codex's own model list.
@@ -41,7 +33,7 @@ type CodexCatalog struct {
 }
 
 // CodexCatalogReader reads the installed Codex's catalog; nil, or an error,
-// leaves the picker on models_cache.json and the pinned catalog.
+// leaves the picker on models_cache.json and models.dev.
 type CodexCatalogReader func() (CodexCatalog, error)
 
 // InstalledCodexCatalog reads the catalog of the codex executable on PATH.
@@ -50,55 +42,36 @@ func InstalledCodexCatalog() CodexCatalogReader {
 }
 
 // NewCodexCatalogReader reads the catalog of the binary find returns, once
-// per version of that binary.
+// per version of that binary (agentmodels keeps the answer).
 func NewCodexCatalogReader(find func() (string, error)) CodexCatalogReader {
 	var (
-		mu       sync.Mutex
-		notes    logonce.Log
-		identity string
-		failedAt time.Time
-		catalog  CodexCatalog
-		err      error
+		mu      sync.Mutex
+		notes   logonce.Log
+		parsed  []byte
+		catalog CodexCatalog
 	)
 	return func() (CodexCatalog, error) {
+		binary, err := find()
+		if err != nil {
+			return CodexCatalog{}, err
+		}
+		raw, err := agentmodels.Ask(binary, agentmodels.Sources[ExecutorCodex].Catalog...)
 		mu.Lock()
 		defer mu.Unlock()
-		binary, ferr := find()
-		if ferr != nil {
-			identity = ""
-			return CodexCatalog{}, ferr
+		if err == nil && (len(parsed) == 0 || &parsed[0] != &raw[0]) {
+			catalog, err = parseCodexCatalog(raw)
+			parsed = raw
+			if err != nil {
+				parsed = nil
+			}
 		}
-		info, serr := os.Stat(binary)
-		if serr != nil {
-			identity = ""
-			return CodexCatalog{}, serr
-		}
-		id := fmt.Sprintf("%s|%d|%d", binary, info.Size(), info.ModTime().UnixNano())
-		if id == identity && (err == nil || time.Since(failedAt) < codexCatalogRetry) {
-			return catalog, err
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), codexCatalogTimeout)
-		defer cancel()
-		raw, rerr := exec.CommandContext(ctx, binary, "debug", "models", "--bundled").Output()
-		identity, failedAt = id, time.Now()
-		if rerr == nil {
-			catalog, rerr = parseCodexCatalog(raw)
-		}
-		catalog, err = catalogOrEmpty(catalog, rerr), rerr
 		if err != nil {
-			notes.Note("modelprofiles.codex_catalog", fmt.Errorf("the installed Codex did not list its models (%w); the model picker uses Codex's models_cache.json, then Mewla's pinned list", err))
-		} else {
-			notes.Note("modelprofiles.codex_catalog", nil)
+			notes.Note("modelprofiles.codex_catalog", fmt.Errorf("the installed Codex did not list its models (%w); the model picker uses Codex's models_cache.json, then models.dev", err))
+			return CodexCatalog{}, err
 		}
-		return catalog, err
+		notes.Note("modelprofiles.codex_catalog", nil)
+		return catalog, nil
 	}
-}
-
-func catalogOrEmpty(catalog CodexCatalog, err error) CodexCatalog {
-	if err != nil {
-		return CodexCatalog{}
-	}
-	return catalog
 }
 
 // parseCodexCatalog reads `codex debug models` output. Models Codex hides
