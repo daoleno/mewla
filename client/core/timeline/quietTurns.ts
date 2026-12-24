@@ -1,10 +1,11 @@
 import type { TimelineItem } from "./types";
 
 /**
- * Brain closes a reply that leaves nothing with the person on `<!--needs nothing-->` (daemon/asks/form.go). Chat's live
- * overlay of Brain's transcript usually carries it as written: the daemon takes it out only while the transcript it
- * reads still holds one of Mewla's own prompts. A reply that is nothing else is a turn that ended without words.
- * It is no row, and it is how the thread knows that turn is over (foldToolRuns.ts).
+ * Brain closes a reply that leaves nothing with the person on `<!--needs nothing-->` (daemon/asks/form.go). The daemon
+ * takes that line out of Chat's live view of Brain's transcript only while the newest 240 events it reads still hold one
+ * of Mewla's own prompts, so on a Brain that has run a while it arrives as written. A reply that is nothing else is a
+ * turn that ended without words: it is no row, and it tells the thread that turn is over (foldToolRuns.ts). Without it
+ * the tool rows are next to each other anyway and fold as any do.
  */
 const CLOSING = /[ \t]*<!--\s*needs nothing\s*-->\s*$/i;
 
