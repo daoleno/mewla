@@ -513,13 +513,13 @@ jobs:
           cat "$RUNNER_TEMP/open.out" || true
           [ -n "$pressed" ] && echo "Gatekeeper's first-launch question was answered with Open" || echo "no first-launch question was shown"
           for i in $(seq 1 240); do
-            launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" 2>/dev/null | grep -q "program identifier = Contents/MacOS/Mewla" \
+            launchctl print "gui/$(id -u)/ai.mewla.daemon" 2>/dev/null | grep -q "program identifier = Contents/MacOS/Mewla" \
               && curl -fsS http://127.0.0.1:9876/health >/dev/null 2>&1 && break
             sleep 1
           done
           pgrep -fl "/Applications/Mewla.app/Contents/MacOS/Mewla"
           curl -fsS http://127.0.0.1:9876/health | tee "$RUNNER_TEMP/health-1.json"
-          launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | grep -E "program|state|pid"
+          launchctl print "gui/$(id -u)/ai.mewla.daemon" | grep -E "program|state|pid"
           # A signed build keeps its secrets in the login Keychain.
           for i in $(seq 1 60); do grep -q "secrets:" "$RUNNER_TEMP"/data/logs/* 2>/dev/null && break; sleep 1; done
           grep -h "secrets:" "$RUNNER_TEMP"/data/logs/* | sort -u
@@ -528,12 +528,12 @@ jobs:
           (cd client && bun macos/scripts/pair-proof.ts "$link")
           "$cli" devices list | tee "$RUNNER_TEMP/devices-1.txt"
           # The device key is an item of the login Keychain under the app's service (attributes only; the value is never read).
-          for i in $(seq 1 60); do security find-generic-password -s com.daoleno.mewla >/dev/null 2>&1 && break; sleep 1; done
-          security find-generic-password -s com.daoleno.mewla | grep -E '"svce"|"acct"|"cdat"|keychain:' || { echo "no Keychain item under com.daoleno.mewla"; security dump-keychain 2>/dev/null | grep -c svce || true; exit 1; }
+          for i in $(seq 1 60); do security find-generic-password -s ai.mewla >/dev/null 2>&1 && break; sleep 1; done
+          security find-generic-password -s ai.mewla | grep -E '"svce"|"acct"|"cdat"|keychain:' || { echo "no Keychain item under ai.mewla"; security dump-keychain 2>/dev/null | grep -c svce || true; exit 1; }
           # The first run's default (start at login) and what Background Task Management says about the app.
           for i in $(seq 1 60); do grep -q "start at login" "$RUNNER_TEMP"/data/logs/* 2>/dev/null && break; sleep 1; done
           grep -h "start at login" "$RUNNER_TEMP"/data/logs/* || echo "start at login: no line in the app's log"
-          sudo sfltool dumpbtm 2>/dev/null | grep -B3 -A12 -i "com.daoleno.mewla" | head -50 | tee "$RUNNER_TEMP/btm-1.txt" || true
+          sudo sfltool dumpbtm 2>/dev/null | grep -B3 -A12 -i "ai.mewla" | head -50 | tee "$RUNNER_TEMP/btm-1.txt" || true
       - name: The first window, captured
         run: |
           set -euo pipefail
@@ -571,17 +571,17 @@ jobs:
           before=$(sessions < "$RUNNER_TEMP/host-1.json")
           echo "Sessions before: $before"
           host_before=$(pgrep -f "mewla host" | sort | tr '\n' ' ')
-          daemon_before=$(launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | awk '/^\tpid = / {print $3}')
+          daemon_before=$(launchctl print "gui/$(id -u)/ai.mewla.daemon" | awk '/^\tpid = / {print $3}')
           echo "session host pid(s) $host_before, daemon pid $daemon_before"
           test -n "$host_before"
           # launchd's own restart of the LaunchAgent, as a crash or a log-out would do it.
-          launchctl kickstart -k "gui/$(id -u)/com.daoleno.mewla.daemon"
+          launchctl kickstart -k "gui/$(id -u)/ai.mewla.daemon"
           for i in $(seq 1 120); do
-            now=$(launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | awk '/^\tpid = / {print $3}')
+            now=$(launchctl print "gui/$(id -u)/ai.mewla.daemon" | awk '/^\tpid = / {print $3}')
             [ -n "$now" ] && [ "$now" != "$daemon_before" ] && curl -fsS http://127.0.0.1:9876/health >/dev/null 2>&1 && break
             sleep 1
           done
-          daemon_after=$(launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | awk '/^\tpid = / {print $3}')
+          daemon_after=$(launchctl print "gui/$(id -u)/ai.mewla.daemon" | awk '/^\tpid = / {print $3}')
           host_after=$(pgrep -f "mewla host" | sort | tr '\n' ' ')
           echo "daemon pid $daemon_before -> $daemon_after; session host pid(s) $host_before -> $host_after"
           test "$daemon_before" != "$daemon_after"
@@ -613,7 +613,7 @@ jobs:
           cli=/Applications/Mewla.app/Contents/Helpers/mewla
           echo "$("$cli" devices list | wc -l) device lines before the update"
           cp "$RUNNER_TEMP/devices-1.txt" "$RUNNER_TEMP/devices-before.txt"
-          launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | awk '/^\tpid = / {print $3}' | tee "$RUNNER_TEMP/daemon-pid-before.txt"
+          launchctl print "gui/$(id -u)/ai.mewla.daemon" | awk '/^\tpid = / {print $3}' | tee "$RUNNER_TEMP/daemon-pid-before.txt"
           open -n --env MEWLA_APP_DATA_DIR="$RUNNER_TEMP/data" --env MEWLA_APP_DEV_SCRIPT='{"settings":"general","update":true}' /Applications/Mewla.app > "$RUNNER_TEMP/open2.out" 2>&1 &
           for i in $(seq 1 120); do cat "$RUNNER_TEMP"/data/logs/* 2>/dev/null | grep -q "dev script: update found" && break; sleep 1; done
           cat "$RUNNER_TEMP"/data/logs/* | grep -E "dev script: (update|menu row)" || true
@@ -692,18 +692,18 @@ jobs:
           "$cli" devices list | tee "$RUNNER_TEMP/devices-after.txt"
           while read -r id _; do grep -q "^$id" "$RUNNER_TEMP/devices-after.txt" || { echo "device $id is gone"; exit 1; }; done < "$RUNNER_TEMP/devices-before.txt"
           # The login item is the same one: registered for the new bundle, in the same state.
-          sudo sfltool dumpbtm 2>/dev/null | grep -B3 -A12 -i "com.daoleno.mewla" | head -50 | tee "$RUNNER_TEMP/btm-3.txt" || true
+          sudo sfltool dumpbtm 2>/dev/null | grep -B3 -A12 -i "ai.mewla" | head -50 | tee "$RUNNER_TEMP/btm-3.txt" || true
           # The same login item, still enabled and allowed (the "notified" bit is only whether macOS has shown its notice by now).
           for f in btm-1 btm-3; do
-            grep -q "Identifier: 8.com.daoleno.mewla.daemon" "$RUNNER_TEMP/$f.txt"
-            grep -B4 "Identifier: 8.com.daoleno.mewla.daemon" "$RUNNER_TEMP/$f.txt" | grep -q "Disposition: \[enabled, allowed"
-            grep -q "Identifier: 2.com.daoleno.mewla" "$RUNNER_TEMP/$f.txt" || echo "no app record in $f"
+            grep -q "Identifier: 8.ai.mewla.daemon" "$RUNNER_TEMP/$f.txt"
+            grep -B4 "Identifier: 8.ai.mewla.daemon" "$RUNNER_TEMP/$f.txt" | grep -q "Disposition: \[enabled, allowed"
+            grep -q "Identifier: 2.ai.mewla" "$RUNNER_TEMP/$f.txt" || echo "no app record in $f"
           done
-          grep -E "Disposition|Identifier: [28]\.com.daoleno" "$RUNNER_TEMP/btm-1.txt" "$RUNNER_TEMP/btm-3.txt" || true
+          grep -E "Disposition|Identifier: [28]\.ai.mewla" "$RUNNER_TEMP/btm-1.txt" "$RUNNER_TEMP/btm-3.txt" || true
           echo "the login item is the same record, enabled, before and after the update"
-          launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" | grep -E "program|state|pid"
+          launchctl print "gui/$(id -u)/ai.mewla.daemon" | grep -E "program|state|pid"
           # The Keychain item the old build wrote is still there, and the new build read it without a prompt.
-          security find-generic-password -s com.daoleno.mewla | grep -E '"svce"|"acct"'
+          security find-generic-password -s ai.mewla | grep -E '"svce"|"acct"'
           grep -h "secrets:" "$RUNNER_TEMP"/data/logs/* | sort -u
           if grep -E "Keychain:" "$RUNNER_TEMP"/data/logs/*; then echo "the Keychain refused the updated build"; exit 1; fi
           [[ $(pgrep -f "mewla serve" | wc -l) -eq 1 ]] || { pgrep -fl "mewla serve"; exit 1; }
@@ -735,15 +735,15 @@ jobs:
             codesign -d --entitlements - /Applications/Mewla.app 2>&1 | head -20 || true
           fi
           ls -la "$HOME/Library/Logs" "$HOME/Library/Application Support" 2>/dev/null | head -30 || true
-          log show --last 10m --style compact --predicate 'process == "Mewla" OR process == "amfid" OR process == "syspolicyd" OR process == "CoreServicesUIAgent" OR process == "launchservicesd" OR (process == "trustd" AND eventMessage CONTAINS[c] "mewla") OR eventMessage CONTAINS[c] "com.daoleno.mewla"' 2>/dev/null | grep -v "backgroundtaskmanagement\|veertu" | tail -80 || true
+          log show --last 10m --style compact --predicate 'process == "Mewla" OR process == "amfid" OR process == "syspolicyd" OR process == "CoreServicesUIAgent" OR process == "launchservicesd" OR (process == "trustd" AND eventMessage CONTAINS[c] "mewla") OR eventMessage CONTAINS[c] "ai.mewla"' 2>/dev/null | grep -v "backgroundtaskmanagement\|veertu" | tail -80 || true
       - name: What the app, launchd and Background Task Management said
         if: always()
         run: |
           echo "== the app's logs"
           cat "$RUNNER_TEMP"/data/logs/* 2>/dev/null | tail -120 || true
-          find "$HOME/Library" -path '*com.daoleno.mewla*' \( -name '*.log*' -o -name '*.json' \) 2>/dev/null | head -20 | while read -r f; do echo "== $f"; tail -60 "$f"; done
+          find "$HOME/Library" -path '*ai.mewla*' \( -name '*.log*' -o -name '*.json' \) 2>/dev/null | head -20 | while read -r f; do echo "== $f"; tail -60 "$f"; done
           echo "== processes"; pgrep -fl "Mewla|mewla" || true
-          echo "== launchd"; launchctl print "gui/$(id -u)/com.daoleno.mewla.daemon" 2>&1 | head -40 || true
+          echo "== launchd"; launchctl print "gui/$(id -u)/ai.mewla.daemon" 2>&1 | head -40 || true
           log show --last 15m --style compact --predicate 'process == "Mewla" OR process == "smd" OR subsystem == "com.apple.backgroundtaskmanagement" OR (process == "launchd" AND eventMessage CONTAINS "mewla")' 2>/dev/null | tail -80 || true
           echo "== BTM"; sudo sfltool dumpbtm 2>/dev/null | grep -i -B2 -A14 mewla | head -80 || true
           echo "== Gatekeeper (syspolicyd)"
