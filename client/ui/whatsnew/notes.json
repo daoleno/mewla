@@ -1,12 +1,19 @@
 {
   "releases": [
     {
+      "version": "0.5.12",
+      "date": "2026-12-24",
+      "highlights": [],
+      "fixes": [
+        "Codex's Persistent mode: ask Brain for it; the Worker can sleep for hours, and a message wakes it."
+      ]
+    },
+    {
       "version": "0.5.11",
       "date": "2026-12-24",
       "highlights": [],
       "fixes": [
-        "A Work's page shows its own files and links, not those of every Work a reply spoke about.",
-        "Codex's Persistent mode: ask Brain for it; the Worker can sleep for hours, and a message wakes it."
+        "A Work's page shows its own files and links, not those of every Work a reply spoke about."
       ]
     },
     {
