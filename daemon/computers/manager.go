@@ -100,6 +100,8 @@ type Manager struct {
 	handlers map[string]CallHandler
 	// approvals connect held approvals to their Workers' owners.
 	approvals ApprovalHooks
+	// sessionHooks say more of a lent Session than the watcher (lent.go).
+	sessionHooks *SessionHooks
 	// sess runs Workers across computers (sessions.go); nil until Bind.
 	sess *sessions
 	// snapshots is the last turn each lent Session's owner reported, for the
@@ -180,20 +182,25 @@ type servedCall struct {
 }
 
 // underWay counts the calls in both directions, and the commands among them.
+// Those that only wait for news are left out (waitsForNews).
 func (c *peerConn) underWay() (calls, commands int) {
 	c.callMu.Lock()
 	defer c.callMu.Unlock()
-	for _, pending := range c.calls {
-		if pending.call.Method == methodRun {
+	count := func(method string) {
+		if !waitsForNews[method] {
+			calls++
+		}
+		if method == methodRun {
 			commands++
 		}
+	}
+	for _, pending := range c.calls {
+		count(pending.call.Method)
 	}
 	for _, served := range c.serving {
-		if served.method == methodRun {
-			commands++
-		}
+		count(served.method)
 	}
-	return len(c.calls) + len(c.serving), commands
+	return calls, commands
 }
 
 func newPeerConn(ws *websocket.Conn, url string) *peerConn {
@@ -676,8 +683,17 @@ func (m *Manager) hello() Hello {
 		OpenRequests: m.openRequests(),
 		SpawnKeys:    true,
 		Parts:        true,
+		Shares:       m.shares(),
 		Addresses:    m.ownAddresses(),
 	}
+}
+
+// shares: this computer gives the owner of a Worker it runs the Worker's
+// thread and terminal (lent.go).
+func (m *Manager) shares() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sessionHooks != nil
 }
 
 func (m *Manager) ownAddresses() []string {

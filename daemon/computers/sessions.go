@@ -65,6 +65,8 @@ type remoteWorker struct {
 	// Last is its projection when its computer was last heard from, so it is
 	// still listed (as not heard from) after this daemon restarts.
 	Last *classifier.Worker `json:"last,omitempty"`
+	// View is what that computer's server last told apps of it (lent.go).
+	View json.RawMessage `json:"view,omitempty"`
 	// Gone is set once its computer said the Session ended.
 	Gone bool `json:"gone,omitempty"`
 }
@@ -161,6 +163,8 @@ type sessionEvent struct {
 	// Window and PaneAlive are the Worker's fields its JSON leaves out.
 	Window    string `json:"window,omitempty"`
 	PaneAlive bool   `json:"pane_alive,omitempty"`
+	// View is what the running computer's server tells apps of it (lent.go).
+	View json.RawMessage `json:"view,omitempty"`
 }
 
 // withHidden carries what the Worker's JSON leaves out.
@@ -232,6 +236,11 @@ func (s *sessions) drain(m *Manager, key string, queue *eventQueue) {
 		s.eventMu.Unlock()
 		if failed {
 			continue // the resync at the end says it
+		}
+		if event.Event.Worker != nil {
+			// Read here, not where the event was made: that holds the
+			// watcher's lock, and this is how the Session is as it leaves.
+			event.View = m.lentView(event.Event.WorkerID)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		err := m.Call(ctx, key, methodEvent, event, nil)
@@ -531,6 +540,7 @@ func (m *Manager) serveEvent(_ context.Context, peer Peer, raw json.RawMessage) 
 		}
 	}
 	m.mu.Unlock()
+	m.takeView(in.Event.WorkerID, in.View)
 	m.sess.watcher.ApplyRemoteEvent(in.Event)
 	return nil, nil
 }
@@ -827,6 +837,7 @@ func (m *Manager) serveSession(_ context.Context, peer Peer, raw json.RawMessage
 	if err != nil {
 		return nil, err
 	}
+	m.beforeInput(record.Session, in.Method)
 	reply := m.sess.watcher.ServeRemote(record.Session, in.Method, rawArgs)
 	return swapIDs(reply, record.Session, record.ID), nil
 }
@@ -883,7 +894,11 @@ func (m *Manager) resyncLent(key string) {
 			event.Worker = swapIDs(worker, record.Session, record.ID)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		err := m.Call(ctx, key, methodEvent, withHidden(sessionEvent{Event: event}), nil)
+		told := withHidden(sessionEvent{Event: event})
+		if event.Worker != nil {
+			told.View = m.lentView(record.ID)
+		}
+		err := m.Call(ctx, key, methodEvent, told, nil)
 		cancel()
 		if event.Type == "worker_removed" {
 			m.dropLent(record.ID)

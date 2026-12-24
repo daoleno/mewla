@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { serverForComputer } from "../../core/settings/computerTeam";
 import { workerComputerLabel } from "../../core/sessions/workerPresentation";
 import { listTime } from "../../core/sessions/listRow";
-import type { Worker } from "../../core/sessions/workers";
+import { threadIsHere, type Worker } from "../../core/sessions/workers";
 import { endedSessionHint } from "../../core/session/endedSessions";
 import { connection, current, resumeConnection, servers } from "../session";
 import { BusyPlace, StateView } from "../kit/wait";
@@ -22,7 +22,8 @@ const live = (worker: Worker) => worker.status === "running" || worker.status ==
 /**
  * Whether a Session route must show this page instead of a terminal: a Worker of this computer's Brain that runs on
  * another computer, when the terminal here would be empty. The computer in use cannot show that computer's panes
- * (too old to), or the Worker's agent ended there (its pane is gone), or that computer is not heard from.
+ * (too old to), or the Worker's agent ended there (its pane is gone), or that computer is not heard from. One whose
+ * thread the computer in use holds opens as any Session: its chat is read here whatever became of its pane.
  *
  * A "rw-…" id the list does not have is said to have ended elsewhere only when it is known to be this computer's
  * Brain's Worker (`ours`: its Work, or the Work page that opened it, names it) and the list is in: a "rw-…" id is
@@ -32,6 +33,7 @@ const live = (worker: Worker) => worker.status === "running" || worker.status ==
 export function elsewhereOf(found: Worker | undefined, routeId: string, proxies: boolean, known: { hydrated: boolean; ours: boolean }): boolean {
   if (!found) return routeId.startsWith("rw-") && known.hydrated && known.ours;
   if (!found.computer) return false;
+  if (threadIsHere(found)) return false;
   return !proxies || !live(found) || Boolean(found.computer_quiet_since);
 }
 

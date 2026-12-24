@@ -185,20 +185,30 @@ type Server struct {
 	// promptHolds are delegated Sessions' open prompts, Brain's before they
 	// are the person's (prompt_hold.go). holdAfter and brainAnswers replace the
 	// clock's timer and Brain's state in tests.
-	promptHolds                map[string]*promptHold
-	holdAfter                  func(time.Duration, func())
-	brainAnswers               func() bool
-	stats                      *stats.Collector
-	work                       *work.Store
-	execs                      *work.ExecutorConfig
-	brain                      *brain.Service
-	holdsCache                 holdsCache
-	resourceSampler            *watcher.ResourceSampler
-	oomGuard                   bool
-	profiles                   *modelprofiles.Owner
-	calendar                   *calendar.Store
-	calendarScheduler          *calendar.Scheduler
-	computers                  *computers.Manager
+	promptHolds       map[string]*promptHold
+	holdAfter         func(time.Duration, func())
+	brainAnswers      func() bool
+	stats             *stats.Collector
+	work              *work.Store
+	execs             *work.ExecutorConfig
+	brain             *brain.Service
+	holdsCache        holdsCache
+	resourceSampler   *watcher.ResourceSampler
+	oomGuard          bool
+	profiles          *modelprofiles.Owner
+	calendar          *calendar.Store
+	calendarScheduler *calendar.Scheduler
+	computers         *computers.Manager
+	// Workers across computers: the threads kept here of this computer's
+	// Workers elsewhere (remote_sessions.go), and those given to the owners
+	// of the ones that run here (lent_sessions.go).
+	remoteThreads  *remoteThreads
+	remoteTerminal *remoteTerminalBackend
+	lentThreads    lentThreads
+	lentTerminals  lentTerminals
+	// lentTerminalBackend opens those views in a test; nil is the host's.
+	lentTerminalBackend        terminal.Backend
+	lentFiles                  lentFiles
 	openRequests               openRequestsCache
 	outsideAgents              *outsideagents.Manager
 	outsideAgentsDoor          http.Handler
@@ -466,6 +476,7 @@ func New(authManager *auth.Manager, w *watcher.Watcher, pusher *push.Client, sc 
 		auth:               authManager,
 		watcher:            w,
 		hostTerminal:       hostTerminal,
+		remoteTerminal:     remoteTerminal,
 		terminal:           terminal.NewManager(hostTerminal, remoteTerminal),
 		stats:              sc,
 		work:               workStore,
@@ -1487,6 +1498,12 @@ func (s *Server) handleClientMessage(conn *websocket.Conn, msg []byte) {
 		return
 	}
 
+	if s.asksElsewhere(raw) {
+		// Answered by another computer: never on the connection's read loop.
+		go s.handleElsewhere(conn, raw)
+		return
+	}
+
 	if s.handleModelProfileMessage(conn, raw) {
 		return
 	}
@@ -1856,6 +1873,14 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 			break
 		}
 		s.glancesSent(files)
+		// The agent reads them where it runs.
+		if files, confineErr = s.filesForWorker(raw.WorkerID, files); confineErr != nil {
+			s.sendJSON(conn, map[string]any{
+				"type": "input_failed", "request_id": raw.RequestID,
+				"code": "send_input_failed", "message": confineErr.Error(),
+			})
+			break
+		}
 		message := attachment.Message{Text: raw.Text, Files: files}.Render()
 		if message == "" {
 			s.sendJSON(conn, map[string]any{
@@ -2327,14 +2352,20 @@ type resolvedCodexConversationWorker struct {
 	worker      classifier.Worker
 	provider    string
 	fromWatcher bool
-	ready       bool
-	reason      string
+	// remote is the kept thread of a Worker on another computer.
+	remote *remoteThread
+	ready  bool
+	reason string
 }
 
 func (s *Server) resolveCodexConversationWorker(raw clientMessage) resolvedCodexConversationWorker {
 	targetID := strings.TrimSpace(raw.TargetID)
 	if targetID == "" {
 		targetID = strings.TrimSpace(raw.WorkerID)
+	}
+
+	if resolved, ok := s.resolveRemoteThread(targetID); ok {
+		return resolved
 	}
 
 	var worker classifier.Worker
@@ -2451,7 +2482,9 @@ func (s *Server) loadProviderConversation(
 ) (work.CodexConversation, error) {
 	var conversation work.CodexConversation
 	var err error
-	if s.providerConversationLoader != nil {
+	if resolved.remote != nil {
+		conversation, _ = resolved.remote.now()
+	} else if s.providerConversationLoader != nil {
 		conversation, err = s.providerConversationLoader(reader, strings.TrimSpace(resolved.targetID))
 	} else {
 		conversation, err = reader.Load(resolved.worker, resolved.provider, now)
@@ -2636,14 +2669,18 @@ func (s *Server) runCodexConversationSubscription(
 
 	ticker := time.NewTicker(codexConversationSubscriptionInterval)
 	defer ticker.Stop()
+	remoteNews, release := s.followRemoteThread(raw)
+	defer release()
 	var suggestion promptSuggestionFollower
 	for {
+		news := remoteNews()
 		s.publishCodexConversationSubscription(ctx, conn, raw, subscriptionID, generation, reader, &previous)
 		s.publishPromptSuggestion(conn, raw, subscriptionID, generation, previous, &suggestion, time.Now())
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		case <-news:
 		}
 	}
 }
@@ -2783,7 +2820,12 @@ func (s *Server) publishCodexConversationSubscription(
 		}
 	}
 	if liveBase == nil && !reusedProvider {
-		conversation = projectProviderConversation(conversation, brainScoped)
+		if resolved.remote == nil {
+			// One from another computer was projected there.
+			conversation = projectProviderConversation(conversation, brainScoped)
+		} else if !sessionLive {
+			conversation.Events = withoutLiveRows(conversation.Events)
+		}
 		conversation = conversationForProviderAttachment(conversation, resolved.fromWatcher)
 		// A Brain-scoped provider conversation with no parse stamp can only be
 		// told unchanged by its content; one with a stamp that moved is projected
@@ -3793,6 +3835,17 @@ func (s *Server) handleCodexAsset(conn *websocket.Conn, raw clientMessage) {
 		s.sendErrorWithRequestID(conn, raw.RequestID, "codex_asset_failed", "missing asset path")
 		return
 	}
+	named := path
+	if s.remoteWorkerComputer(raw.WorkerID) != "" {
+		// The path is on the computer the Worker runs on.
+		local, done, err := s.workerPicture(raw.WorkerID, path)
+		if err != nil {
+			s.sendErrorWithRequestID(conn, raw.RequestID, "codex_asset_failed", err.Error())
+			return
+		}
+		defer done()
+		path = local
+	}
 	if !filepath.IsAbs(path) {
 		if strings.TrimSpace(raw.Cwd) == "" {
 			s.sendErrorWithRequestID(conn, raw.RequestID, "codex_asset_failed", "relative asset path requires cwd")
@@ -3801,6 +3854,9 @@ func (s *Server) handleCodexAsset(conn *websocket.Conn, raw clientMessage) {
 		path = filepath.Join(raw.Cwd, path)
 	}
 	path = filepath.Clean(path)
+	if named = strings.TrimSpace(named); s.remoteWorkerComputer(raw.WorkerID) == "" {
+		named = path
+	}
 
 	info, err := os.Stat(path)
 	if err != nil {
@@ -3833,7 +3889,7 @@ func (s *Server) handleCodexAsset(conn *websocket.Conn, raw clientMessage) {
 	s.sendJSON(conn, map[string]any{
 		"type":         "codex_asset",
 		"request_id":   raw.RequestID,
-		"path":         path,
+		"path":         named,
 		"content_type": contentType,
 		"data_url":     "data:" + contentType + ";base64," + base64.StdEncoding.EncodeToString(data),
 	})
@@ -4393,12 +4449,16 @@ func (s *Server) sendJSONQueued(conn *websocket.Conn, v any, waitForRoom bool) {
 }
 
 func (s *Server) sendErrorWithRequestID(conn *websocket.Conn, requestID, code, message string) {
-	s.sendJSON(conn, map[string]any{
+	s.sendJSON(conn, errorMessage(requestID, code, message))
+}
+
+func errorMessage(requestID, code, message string) map[string]any {
+	return map[string]any{
 		"type":       "error",
 		"request_id": requestID,
 		"code":       code,
 		"message":    message,
-	})
+	}
 }
 
 func (s *Server) broadcastEvents(ctx context.Context) {

@@ -21,7 +21,7 @@ import { resolveBlockedTerminal } from "../../core/session/blockedTerminalSurfac
 import { shouldLeaveMissingSession } from "../../core/session/missingSession";
 import { resolveInterfaceRenderMode, resolveTerminalRouteWorker, supportsChatInterface, type TerminalRouteSessionHint } from "../../core/session/sessionRoute";
 import { endedSessionHint } from "../../core/session/endedSessions";
-import type { Worker } from "../../core/sessions/workers";
+import { threadIsHere, type Worker } from "../../core/sessions/workers";
 import { getInterfaceRenderModes, getWorkerAliases, setInterfaceRenderMode, setWorkerAlias, type StoredInterfaceRenderModes } from "../../core/sessions/deviceState";
 import { sessionRowModel } from "../../core/sessions/listRow";
 import { sessionSkillsPage } from "../../core/extensions/agentExtensionsModel";
@@ -62,6 +62,7 @@ import { brain, connection, current, currentTransport, outbox, problem as connec
 import type { Route, SessionCameFrom } from "../shell/routes";
 import { openNotificationLink } from "../push/push";
 import { switchName } from "../computer/computers";
+import { createAwayLine } from "../computer/awayLine";
 import { TerminalPane } from "../terminal/TerminalPane";
 import { createTerminalAttach } from "../terminal/attach";
 import { createAttachmentUploads } from "../more/files/Pages";
@@ -122,8 +123,8 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const readOnly = computed(() => Boolean(hint.ended) && ended());
   const shownWorker = () => worker() ?? seen();
   const kind = computed(() => (shownWorker() ? presentWorker(shownWorker()!).kind : "terminal"));
-  // A Worker on another computer: its transcript is there, so its view is its pane, proxied by this computer.
-  const canChat = computed(() => !shownWorker()?.computer && supportsChatInterface(kind(), shownWorker()?.capabilities));
+  // One on another computer has its chat here too, unless that computer's Mewla is too old to give it.
+  const canChat = computed(() => threadIsHere(shownWorker()) && supportsChatInterface(kind(), shownWorker()?.capabilities));
   const chosenMode = computed(() => resolveInterfaceRenderMode({ kind: kind(), capabilities: shownWorker()?.capabilities, sessionKey, storedModes: storedModes() }));
 
   // A Session blocked on something no card can answer shows its terminal, once per block.
@@ -194,7 +195,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
     onLink: (url: string) => openLink(url),
     onFile: (path: string) => openPath(path),
     fileIdentity: () => (worker(), sessionFiles.identity()),
-    loadImage: (path: string, full?: boolean) => chatImage(transport, server.id, untracked(worker)?.cwd, path, full),
+    loadImage: (path: string, full?: boolean) => chatImage(transport, server.id, untracked(worker)?.cwd, path, full, untracked(shownWorker)?.computer ? props.workerId : undefined),
     // An agent's card (core/genui/card.ts): a press goes to it as the person's message, an error that it may fix it.
     onCardSend: (answer: CardAnswer) => {
       chat.send(cardActionMessage(answer));
@@ -208,6 +209,8 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const durability = signal(hint.durabilityWarning ?? "");
   const fallback = computed(() => terminalFallback(connection(), connectionProblem()));
   const notice = signal("");
+  // On another computer that is not heard from: the chat stays as last known, and says since when.
+  const away = createAwayLine(shownWorker, (text) => notice.set(text));
   // What the Session waits on: its requests, from the same model as the tray (an agent's reported
   // decisions, the prompt the daemon read off its terminal, a question its transcript fills in).
   const requests = threadRequests({ workerId: props.workerId }, () => thread().conversation?.events);
@@ -397,7 +400,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   });
   // A DSH Session's web UI, when the computer runs it.
   const dshWeb = signal<string | null>(null);
-  const dshLive = computed(() => kind() === "dsh" && connected());
+  const dshLive = computed(() => kind() === "dsh" && connected() && !worker()?.computer);
   effect(() => {
     if (!dshLive()) return dshWeb.set(null);
     untracked(() => void listSessionServices(transport).then((snapshot) => dshWeb.set(dshWebServiceURL(snapshot.services))).catch(() => dshWeb.set(null)));
@@ -602,7 +605,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const menuHeld = signal(false);
   const pageStack = PageStack();
   /** Its agent's Skills and Plugins in its folder: the project is the Session's, not a guess. */
-  const skillsPage = () => sessionSkillsPage(kind(), shownWorker()?.cwd);
+  const skillsPage = () => shownWorker()?.computer ? undefined : sessionSkillsPage(kind(), shownWorker()?.cwd);
   // Brain's Session takes what Brain's menu does there, on the same terms (only rows that can act now): it keeps
   // its name, stopping it is Switch executor's, and its workspace is Browse workspace (not a repository to review).
   // Mewla for Mac's bar shows only the view and ⋯: Attach (on the terminal) and Git come first in ⋯, Git with no colour.
@@ -887,6 +890,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
                   </Button></If>
               </View></If>
             {/* The chat shows its notes above the composer; the terminal shows them here (parity #37). */}
+            <If when={away() && mode() === "terminal"}><View testID="terminal-away" class="rounded-xl border border-border bg-card px-3 py-2.5"><Text class="text-sub text-foreground">{away()}</Text></View></If>
             <If when={notice() && mode() === "terminal"}><View testID="terminal-notice" onPress={() => notice.set("")}
                 class="rounded-xl border border-border bg-card px-3 py-2.5"><Text class="text-sub text-foreground">{notice()}</Text></View></If>
             </View>
@@ -919,6 +923,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
                 }}>
                 <If when={editor.edit()}><EditChip editor={editor} /></If>
                 <Each of={dshRun() ? [dshRun()] : []} key={(run) => run}>{(run) => <DSHPanel transport={transport} run={{ workerId: props.workerId, processId: Number(run().split("|")[0]), startedAt: Number(run().split("|")[1]) }} />}</Each>
+                <If when={away()}><Text testID="session-away" class="pb-1.5 text-center text-sub text-muted-foreground">{away()}</Text></If>
                 <If when={notice()}><Text testID="session-toast" class="pb-1.5 text-center text-sub text-muted-foreground" onPress={() => notice.set("")}>{notice()}</Text></If>
               </Composer></If>
             </FileDrop></If>
