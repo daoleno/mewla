@@ -429,7 +429,13 @@ func (s *Store) fsmRaiseUncarriedAsk(database *presentationDatabase, workID stri
 	}
 	for _, i := range database.eventsOfWork(workID) {
 		row := database.BrainWorkEvents[i]
-		if row.ReportCopy() && row.Summary == turn.Summary && !row.CreatedAt.Before(turn.AcceptedAt) {
+		id, review := strings.CutPrefix(row.DedupeKey, "lifecycle:")
+		if !review || row.Kind != "session.needs_input" || row.CreatedAt.Before(turn.AcceptedAt) {
+			continue
+		}
+		// The review of the report the turn is still blocked by, or one that
+		// already carried these words.
+		if strings.TrimPrefix(id, reportRefPrefix) == turn.BlockedBy || row.Summary == turn.Summary {
 			return false, nil
 		}
 	}
