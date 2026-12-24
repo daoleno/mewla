@@ -1,0 +1,19 @@
+{
+  "version": "0.5.15",
+  "date": "2026-12-27",
+  "highlights": [
+    {
+      "id": "0.5.15-agents-up-to-date",
+      "title": "Every agent stays up to date",
+      "line": "Grok, OpenCode and pi update by themselves now too, and Brain moves along when it rests.",
+      "media": {
+        "scene": "update-restart"
+      },
+      "try": {
+        "kind": "open",
+        "target": "computer"
+      }
+    }
+  ],
+  "fixes": []
+}
