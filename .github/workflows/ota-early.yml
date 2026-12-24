@@ -5,7 +5,8 @@ name: OTA early
 # run, not a job of ci.yml: that workflow runs one push of main at a time, macOS and Windows machines included, which are
 # often not free. A package holds client/ui and client/core only and reaches only apps with this commit's native code
 # (scripts/lib/ota.py early), so what must pass is what can break in it: ci.yml's own `client` and `client-ui` checks
-# (scripts/tests/test_ota.py keeps the two lists the same). ci.yml still runs all of them before a release.
+# (scripts/tests/test_ota.py keeps the two lists the same), without the tests of screens only Mewla for Mac has and on
+# six machines, not four. ci.yml still runs all of them before a release.
 #
 # plan: is there a package for this commit, and which. early-package holds the OTA keys and no write token, and builds
 # beside the checks. early-publish holds the write token and no key, waits for everything, and writes the early feed.
@@ -81,14 +82,14 @@ jobs:
       - run: bun client/core/mermaid/vendor-pele.mjs --check
 
   checks-ui:
-    name: UI tests (${{ matrix.shard }}/4)
+    name: UI tests (${{ matrix.shard }}/6)
     needs: plan
     if: ${{ needs.plan.outputs.version != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
@@ -100,7 +101,7 @@ jobs:
         with:
           bun-version: "1.3.5"
       - run: bun install --frozen-lockfile
-      - run: python3 client/scripts/ui-test-shard.py --shard ${{ matrix.shard }}/4
+      - run: python3 client/scripts/ui-test-shard.py --phone --shard ${{ matrix.shard }}/6
 
   early-package:
     name: Early package (signed)

@@ -183,7 +183,10 @@ class EarlyWorkflowTests(unittest.TestCase):
     def test_what_must_pass_is_what_ci_asks_of_client_ui(self):
         for ci, early in (("client", "checks"), ("client-ui", "checks-ui")):
             self.assertTrue(self.runs(self.CI, ci))
-            self.assertEqual(self.runs(self.EARLY, early), self.runs(self.CI, ci))
+            # On more machines, and without the tests of Mewla for Mac's own screens.
+            self.assertEqual([run.replace("--phone ", "").replace("}}/6", "}}/4") for run in self.runs(self.EARLY, early)], self.runs(self.CI, ci))
+        shards = [int(n) for n in re.search(r"shard: \[([\d, ]+)\]", self.EARLY).group(1).split(",")]
+        self.assertEqual(shards, list(range(1, 7)))
 
     def test_nothing_is_published_before_every_check(self):
         self.assertIn("needs: [plan, checks, checks-ui, early-package]", self.job(self.EARLY, "early-publish"))
