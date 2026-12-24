@@ -224,7 +224,7 @@ jobs:
             exit 0
           fi
           gh release view "$FEED" >/dev/null 2>&1 || gh release create "$FEED" \
-            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --target main --prerelease --latest=false \
             --title "OTA feed: Android, early, native ${FEED:12:12}" \
             --notes "The signed packages of each change on main, for Android phones with Early updates on (docs/ci-release.md#early-updates). Rewritten by each change; not a product release."
           # Forward only: a run started again by hand never puts an older package back.
