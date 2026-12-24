@@ -47,8 +47,9 @@ type TurnRecord struct {
 	BlockedBy string `json:"blocked_by,omitempty"`
 	// Asked is the last question the Worker raised by its own report, kept
 	// after the turn goes on working (fsmRaiseOwedAsk). A prompt on its screen
-	// is not one.
+	// is not one. AskedBy is that report's id.
 	Asked   string             `json:"asked,omitempty"`
+	AskedBy string             `json:"asked_by,omitempty"`
 	AskedAt time.Time          `json:"asked_at,omitzero"`
 	Hints   []watcher.TurnHint `json:"hints,omitempty"`
 	// TranscriptBinding is the provider-native transcript identity recorded
@@ -2122,7 +2123,7 @@ func (s *Store) applyTurnFactOutcome(fact watcher.TurnFact, delegatedSignal bool
 		if mutation.status == watcher.TurnBlocked && fact.Class == watcher.EvidenceControl {
 			turn.BlockedBy = strings.TrimPrefix(fact.SourceID, "control\x00")
 			if fact.Kind == "attention" && strings.TrimSpace(fact.Summary) != "" && !promptReport(fact.DetailsJSON) {
-				turn.Asked, turn.AskedAt = mutation.summary, now
+				turn.Asked, turn.AskedBy, turn.AskedAt = mutation.summary, turn.BlockedBy, now
 			}
 		}
 	}

@@ -458,11 +458,13 @@ func (s *Store) fsmRaiseOwedAsk(database *presentationDatabase, st *lifecycle.St
 			owed = *turn
 		}
 	}
-	words := owed.Asked
+	words, report := owed.Asked, owed.AskedBy
 	if blocked {
-		words = owed.Summary
+		words, report = owed.Summary, owed.BlockedBy
 	}
-	if words == "" {
+	// A report a review was opened for has been carried, whatever row holds it.
+	const opened = "fsmreview:session.needs_input:"
+	if words == "" || s.fsm.Saw(st.ID, opened+report, opened+reportRefPrefix+report) {
 		return st, nil
 	}
 	for _, i := range database.eventsOfWork(workID) {

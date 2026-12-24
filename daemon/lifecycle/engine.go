@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1625,6 +1626,15 @@ func (e *Engine) Find(match func(*State) bool) (*State, bool) {
 		return nil, false
 	}
 	return best.cloneView(), true
+}
+
+// Saw reports whether the Work already has an Event from any of these sources.
+// Views omit SeenSources; this asks without copying it.
+func (e *Engine) Saw(id WorkID, sourceIDs ...string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	state := e.works[id]
+	return state != nil && slices.ContainsFunc(sourceIDs, func(source string) bool { return state.SeenSources[source] })
 }
 
 func (e *Engine) listStates(includeSeenSources bool) []*State {
