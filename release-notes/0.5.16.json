@@ -3,8 +3,8 @@
   "date": "2026-12-25",
   "highlights": [],
   "fixes": [
-    "New on the Work page lists what Brain told you and you have not seen yet.",
-    "Tasks for one thing share a row on the Work page; a task's ⋯ menu moves it to another.",
+    "Work page: New lists what Brain told you and you have not seen; tasks for one thing share a row.",
+    "A task's name and status no longer come from something else you said to Brain.",
     "A Worker on another computer whose agent is killed or crashes now carries on by itself."
   ]
 }
