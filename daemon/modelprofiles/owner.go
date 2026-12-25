@@ -442,7 +442,8 @@ func StartOwner(cfg OwnerConfig) (*Owner, error) {
 		o.providerTasks.Go(func() { o.detectSavedUpstreamAPIs(o.backgroundCtx) })
 	}
 	if o.gateway != nil && o.discoveryPath != "" {
-		o.providerTasks.Go(func() { o.renewProviderModels(o.backgroundCtx, 6*time.Hour) })
+		saved := o.store.Catalog().Profiles
+		o.providerTasks.Go(func() { o.renewProviderModels(o.backgroundCtx, 6*time.Hour, saved) })
 	}
 	return o, nil
 }
