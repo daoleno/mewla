@@ -10,5 +10,7 @@
       "try": {"kind": "open", "target": "computer"}
     }
   ],
-  "fixes": []
+  "fixes": [
+    "The chat runs on under the message box, without the band that was behind it."
+  ]
 }
