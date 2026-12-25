@@ -939,7 +939,7 @@ in its one call, with Brain's title and the brief in front of it, the brief a
 Work names in its context folder ("Read BRIEF.md in the context folder")
 included. It first says what the Work is about, then which messages are about
 that, each with what Brain had said before it and what is on record of it (it
-answers an ask Brain put on this Work or another). A message is put to it
+answers an ask Brain put on this Work or another, or was sent on one's page). A message is put to it
 for a Work until it is half an hour old (Brain may not have acted on it yet), then
 only if it was chosen (`asked_read`); a chosen one stays until two judgments in a
 row call it unrelated. When what is shown is about something else, the judge says so

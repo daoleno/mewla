@@ -581,6 +581,7 @@ func (s *Store) personMessagesFor(item Work, now time.Time) ([]personMessage, in
 	}
 	var out []personMessage
 	readTo := int64(0)
+	onWork := s.recordedWork(item)
 	if item.Shown != nil {
 		if item.Shown.Format >= shownFormat {
 			readTo = item.Shown.AskedRead
@@ -589,10 +590,10 @@ func (s *Store) personMessagesFor(item Work, now time.Time) ([]personMessage, in
 			if item.Shown.Format < shownFormat && s.notThePersons(word.Seq) {
 				continue
 			}
-			out = append(out, personMessage{Seq: word.Seq, At: word.At, Text: word.Text, Chosen: item.Shown.Format >= shownFormat})
+			on, _ := onWork(word.Text)
+			out = append(out, personMessage{Seq: word.Seq, At: word.At, Text: word.Text, On: on, Chosen: item.Shown.Format >= shownFormat})
 		}
 	}
-	onWork := s.recordedWork(item)
 	from, start := item.CreatedAt.Add(-personLookBack), item.CreatedAt.Add(10*time.Minute)
 	before, after, on, settled := 0, 0, 0, readTo
 	s.eachPersonMessage(readTo, now, func(message personMessage) bool {
@@ -680,6 +681,9 @@ func (s *Store) recordedWork(item Work) func(text string) (words string, this bo
 	return func(text string) (string, bool) {
 		if strings.Contains(text, item.ID) {
 			return "sent on this Work", true
+		}
+		if other, err := s.Work(workRepliedOn(text)); err == nil {
+			return "sent on another Work, " + strconv.Quote(judgeClip(other.Title, 80)), false
 		}
 		for _, head := range heads {
 			if !strings.HasPrefix(text, judgeClip(head.text, personMessageMax)) {

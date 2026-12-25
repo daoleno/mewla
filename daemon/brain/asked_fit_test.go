@@ -199,6 +199,24 @@ func TestARowInThePresentFormatStartsOverOnlyWithAWrongMessage(t *testing.T) {
 	}
 }
 
+// A doubt waits for the next judgment that has news; it never asks for one.
+func TestADoubtAsksForNoJudgment(t *testing.T) {
+	doubt := strings.Replace(billingAnswer("[]", false), `"misread"`, `"unrelated":[1],"misread"`, 1)
+	f := newParkedFixture(t, billingAnswer("[1]", false), doubt)
+	f.says("plans", f.now().Add(-5*time.Minute), "Start on the shop plans as you suggest.")
+	f.scan()
+	waiting, note := WorkWaiting, "The printer"
+	if _, err := f.store.UpdateWork(f.id, WorkUpdate{Status: &waiting, WaitFor: &note}); err != nil {
+		t.Fatal(err)
+	}
+	if ran := f.scan(); ran != 1 || len(f.work(t).Shown.Asked) != 1 || !f.work(t).Shown.Asked[0].Doubted {
+		t.Fatalf("judged %d times: %#v", ran, f.work(t).Shown.Asked)
+	}
+	if ran := f.scan() + f.scan(); ran != 0 {
+		t.Fatalf("judged %d times more with nothing new", ran)
+	}
+}
+
 func TestAMisreadKeepsWhatThePersonSet(t *testing.T) {
 	prior := &WorkShown{Title: "My name for it", Project: "Garden", Line: "No kite yet, plans come first.", ByPerson: []string{"title"}}
 	got, _ := applyShownVerdict(prior, shownVerdict{Misread: true, Same: true, Title: "Shop plans", Project: "Shop", Line: "The pages are drawn."}, time.Now())
@@ -271,6 +289,7 @@ func TestTheJudgeIsToldWhichWorkAMessageAnswers(t *testing.T) {
 	f.says("yes", at, answerHead(heads[item.ID])+"Start")
 	f.says("red", at.Add(time.Minute), answerHead(heads[other.ID])+"Red")
 	f.says("page", at.Add(2*time.Minute), "Re: Plans (work "+item.ID+")\n> The pages\nLarger type")
+	f.says("other page", at.Add(150*time.Second), workReplyHead(other)+"\n> The tail\nLonger")
 	f.says("free", at.Add(3*time.Minute), "How is the weather?")
 	messages, _ := f.store.personMessagesFor(item, at.Add(time.Hour))
 	context := buildShownContext(item, messages, nil, at.Add(time.Hour), "")
@@ -278,10 +297,22 @@ func TestTheJudgeIsToldWhichWorkAMessageAnswers(t *testing.T) {
 		"(answers what Brain asked about this Work): Re: Start on the four pages?",
 		`(answers what Brain asked about another Work, "A kite for Sunday"): Re: Red or blue?`,
 		"(sent on this Work): Re: Plans",
+		`(sent on another Work, "A kite for Sunday"): Re: A kite`,
 		": How is the weather?\n    Brain had said: ",
 	} {
 		if !strings.Contains(context, want) {
 			t.Fatalf("missing %q in\n%s", want, context)
+		}
+	}
+	// A chosen one is told so too when it comes back.
+	last := messages[len(messages)-2]
+	item.Shown = &WorkShown{Format: shownFormat, AskedRead: messages[len(messages)-1].Seq, Asked: []ShownAsked{{Seq: last.Seq, Text: last.Text}}}
+	if held, _ := f.store.personMessagesFor(item, at.Add(time.Hour)); len(held) != 1 || !held[0].Chosen || held[0].On != `sent on another Work, "A kite for Sunday"` {
+		t.Fatalf("held = %#v", held)
+	}
+	for _, text := range []string{"Re: Plans", "Look (work w-kite)", "Re: Plans (work of w-kite)", "Re: Plans\n(work w-kite)", ""} {
+		if id := workRepliedOn(text); id != "" {
+			t.Fatalf("%q was sent on %q", text, id)
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/attachment"
+	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/google/uuid"
 )
@@ -124,7 +125,7 @@ func normalizeWorkChoices(values []string) []string {
 // by title and id, then the user's words and, last, the attachment tag.
 func WorkReplyBody(item Work, text string, files []attachment.File) string {
 	text = attachment.Message{Text: text, Files: files}.Render()
-	header := "Re: " + firstNonEmpty(strings.TrimSpace(item.Title), item.ID) + " (work " + item.ID + ")"
+	header := workReplyHead(item)
 	if item.Status == WorkDone || item.Status == WorkCancelled {
 		// Asked about after it closed and not reopened (WorkInputBody reopens
 		// it first; this is when that failed).
@@ -408,3 +409,19 @@ func (s *Store) latestWorkEvent(workID, kind string) (WorkEvent, bool) {
 	}
 	return WorkEvent{}, false
 }
+
+// workReplyHead is the first line of a message the person sent on a Work's
+// page; workRepliedOn reads that Work's id from it, "" when there is none.
+func workReplyHead(item Work) string {
+	return "Re: " + firstNonEmpty(strings.TrimSpace(item.Title), item.ID) + " (work " + item.ID + ")"
+}
+
+func workRepliedOn(text string) string {
+	if match := workReplyHeadIn.FindStringSubmatch(text); match != nil {
+		return match[1]
+	}
+	return ""
+}
+
+// The line's end may have become a space.
+var workReplyHeadIn = lazyre.New(`^Re: [^\n]*? \(work ([^\s()]+)\)(?:\s|$)`)
