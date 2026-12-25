@@ -78,8 +78,21 @@ class Plan(unittest.TestCase):
         self.assertEqual("idle", decided["action"])
         self.assertEqual("50399", decided["stranded"]["build_number"])
 
-    def test_no_submission_while_an_upload_holds_a_train(self):
-        self.assertEqual("wait", self.decide(uploading=True)["action"])
+    def test_testflights_build_of_the_open_train_is_never_sold(self):
+        # One release, two builds with one number (scripts/testflight-train.py): only the store's own counts.
+        releases = RELEASES | {"0.5.17"}
+        testflight, own = build("51799", "0.9.0"), build("51799", "0.5.17")
+        for builds in ([testflight, own], [own, testflight]):
+            decided = self.decide(builds=builds + BUILDS, releases=releases)
+            self.assertEqual(("submit", "0.5.17"), (decided["action"], decided["build"]["train"]))
+        # Apple refused the store's own, or it is not there yet: the release before it goes, not TestFlight's.
+        decided = self.decide(builds=[testflight] + BUILDS, releases=releases)
+        self.assertEqual(("submit", "50399"), (decided["action"], decided["build"]["build_number"]))
+        # TestFlight's still processing holds nothing back.
+        busy = build("51799", "0.9.0", processing="PROCESSING")
+        self.assertEqual("submit", self.decide(builds=[busy] + BUILDS, releases=releases)["action"])
+        with self.assertRaisesRegex(RuntimeError, "refusing to sell"):
+            store.submit(None, "1", {"build": testflight, "current": None, "on_sale": None}, "")
 
     def test_a_rejection_is_held_until_someone_resubmits(self):
         for state in ("REJECTED", "METADATA_REJECTED", "INVALID_BINARY", "DEVELOPER_REJECTED"):
@@ -208,7 +221,7 @@ class FakeClient:
 
 def go(client, **kwargs):
     with tempfile.TemporaryDirectory() as tmp:
-        return store.run(client, APP, {"0.5.3"}, False, pathlib.Path(tmp), sleep=lambda _: None, **kwargs)
+        return store.run(client, APP, {"0.5.3"}, pathlib.Path(tmp), sleep=lambda _: None, **kwargs)
 
 
 class Submit(unittest.TestCase):
@@ -281,23 +294,6 @@ class Submit(unittest.TestCase):
 
 
 class GitHub(unittest.TestCase):
-    def api(self, title, train, upload):
-        def answer(path):
-            if "/workflows/ios-release.yml/" in path:
-                return {"workflow_runs": [{"id": 7, "display_title": title}]}
-            return {"jobs": [{"steps": [{"name": store.TRAIN_STEP, "status": train},
-                                        {"name": store.UPLOAD_STEP, "status": upload}]}]}
-        return answer
-
-    def test_an_upload_in_flight_is_a_production_run_between_train_and_upload(self):
-        production = "iOS signed release v0.5.4 production testflight"
-        self.assertTrue(store.upload_in_flight("o/r", self.api(production, "completed", "pending")))
-        self.assertTrue(store.upload_in_flight("o/r", self.api(production, "in_progress", "queued")))
-        self.assertFalse(store.upload_in_flight("o/r", self.api(production, "queued", "queued")))
-        self.assertFalse(store.upload_in_flight("o/r", self.api(production, "completed", "completed")))
-        self.assertFalse(store.upload_in_flight("o/r", self.api("iOS signed release v0.5.4 preview testflight",
-                                                                "completed", "in_progress")))
-
     def test_the_hold_variable(self):
         rows = {"variables": [{"name": store.HOLD_VARIABLE, "value": "why"}]}
         self.assertEqual("why", store.repo_variable("o/r", store.HOLD_VARIABLE, lambda _: rows))
@@ -310,10 +306,6 @@ class GitHub(unittest.TestCase):
         self.assertEqual({"0.5.3"}, store.published_releases("o/r", lambda _: rows))
 
     def test_the_workflows_still_have_the_steps_the_script_looks_for(self):
-        ios = (ROOT / ".github/workflows/ios-release.yml").read_text()
-        for step in (store.TRAIN_STEP, store.UPLOAD_STEP):
-            self.assertIn(f"- name: {step}\n", ios)
-        self.assertIn("run-name: iOS signed release ${{ inputs.ref }} ${{ inputs.app_identity }} ${{ inputs.destination }}", ios)
         review = (ROOT / ".github/workflows" / store.REVIEW_WORKFLOW).read_text()
         self.assertIn(f"- name: {store.APP_STORE_STEP}\n", review)
         self.assertIn("actions: read", review)

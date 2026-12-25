@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "The build's marketing version: its train (the release run's 'Choose the TestFlight train' summary line)"
+        description: "The build's marketing version: its train (the release run's 'Choose the TestFlight train and the App Store version' summary line; the Preview's is MEWLA_TESTFLIGHT_VERSION)"
         required: true
         type: string
       build_number:

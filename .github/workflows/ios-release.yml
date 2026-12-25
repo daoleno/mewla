@@ -62,9 +62,8 @@ jobs:
       MEWLA_IOS_DESTINATION: ${{ github.event_name == 'push' && 'testflight' || inputs.destination }}
       MEWLA_IOS_REF: ${{ github.event_name == 'push' && github.ref_name || inputs.ref }}
       # A Preview build that goes to TestFlight learns of newer TestFlight builds
-      # (ios-testflight-available.yml) and opens TestFlight. ai.mewla's TestFlight build is also the one the
-      # App Store sells, so it is an App Store build: it must never send a person to TestFlight (the store
-      # and TestFlight each update it). Every other build stays silent too.
+      # (ios-testflight-available.yml) and opens TestFlight. ai.mewla's builds, TestFlight's and the App
+      # Store's, never send a person to TestFlight. Every other build stays silent too.
       # Passed to xcodebuild as a build setting (Info.plist MewlaDistribution): an
       # environment variable does not override the project's value.
       MEWLA_IOS_DISTRIBUTION: ${{ (github.event_name == 'push' || inputs.destination == 'testflight') && ((github.event_name == 'push' || inputs.app_identity == 'preview') && 'testflight' || 'app-store') || 'none' }}
@@ -88,6 +87,7 @@ jobs:
             scripts/app-store-connect-upload.py
             scripts/testflight-review-queue.py
             scripts/testflight-train.py
+            scripts/ios-archive.sh
             scripts/lib/release_identity.py
           sparse-checkout-cone-mode: false
 
@@ -196,11 +196,10 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-path
 
       # The closed identities (scripts/lib/release_identity.py): production ai.mewla on Mewla's own team,
-      # and the friend team's Preview until its testers have moved. A TestFlight build's marketing version
-      # is its train (testflight_version, client/ios/project.yml MEWLA_TESTFLIGHT_VERSION, 0.4.9 for 0.4.x):
-      # Beta App Review fully reviews only the first build of a marketing version, so the next releases of
-      # the train reach testers in minutes. Every build
-      # carries the real release in Info.plist MewlaVersion, and the build number names it too.
+      # and the friend team's Preview until its testers have moved. The Preview's marketing version is its
+      # train (testflight_version, client/ios/project.yml MEWLA_TESTFLIGHT_VERSION); ai.mewla's two are chosen
+      # in the next step. Every build carries the real release in Info.plist MewlaVersion, and the build
+      # number names it too.
       - name: Resolve closed iOS identity contract
         run: |
           set -euo pipefail
@@ -209,11 +208,7 @@ jobs:
               BUNDLE_ID="$(python3 scripts/lib/release_identity.py ios_bundle_id)"
               ARTIFACT_NAME=mewla-ios
               BETA_GROUP="$(python3 scripts/lib/release_identity.py ios_beta_group)"
-              if [[ "$MEWLA_IOS_DESTINATION" == "testflight" ]]; then
-                MARKETING="$(python3 scripts/lib/release_identity.py testflight_version)"
-              else
-                MARKETING="$(python3 scripts/lib/release_identity.py marketing_version)"
-              fi
+              MARKETING="$(python3 scripts/lib/release_identity.py marketing_version)"
               ;;
             preview)
               BUNDLE_ID="$(python3 scripts/lib/release_identity.py ios_preview_bundle_id)"
@@ -237,13 +232,11 @@ jobs:
             echo "MEWLA_APP_VERSION=$(python3 scripts/lib/release_identity.py version)"
           } >> "$GITHUB_ENV"
 
-      # The train moves by itself once App Store review has its version: Apple refuses an upload whose
-      # marketing version is at or below one gone to App Store review (ITMS-90062/90186), so the pinned
-      # train stays only while it is above every submitted one; else the highest TestFlight version this
-      # release may carry, else this release opens one (scripts/testflight-train.py). Before the build,
-      # so the archive carries it.
-      - name: Choose the TestFlight train
-        if: ${{ env.MEWLA_IOS_DESTINATION == 'testflight' }}
+      # ai.mewla goes to Apple twice with one build number: to TestFlight under a train no App Store version
+      # reaches, so it stays open and Beta App Review passes later builds in minutes, and to the App Store under
+      # the release's own version (scripts/testflight-train.py, docs/ios-ci-release.md).
+      - name: Choose the TestFlight train and the App Store version
+        if: ${{ env.MEWLA_IOS_DESTINATION == 'testflight' && env.MEWLA_IOS_APP_VARIANT == 'production' }}
         env:
           ASC_KEY_PATH: ${{ runner.temp }}/mewla-asc-individual-key.p8
           MEWLA_ASC_KEY_ID: ${{ secrets.MEWLA_ASC_KEY_ID || secrets.ZEN_ASC_KEY_ID }}
@@ -263,7 +256,6 @@ jobs:
             --key-path "$ASC_KEY_PATH" \
             --issuer-id "$MEWLA_ASC_ISSUER_ID" \
             --release "$MEWLA_APP_VERSION" \
-            --pinned "$MEWLA_IOS_MARKETING_VERSION" \
             --github-env "$GITHUB_ENV" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Verify tracked release identity
@@ -391,88 +383,17 @@ jobs:
 
       - name: Archive and export signed IPA
         env:
-          ARCHIVE_PATH: ${{ runner.temp }}/Mewla.xcarchive
-          EXPORT_PATH: ${{ runner.temp }}/ios-export
-          EXPORT_OPTIONS: ${{ runner.temp }}/ExportOptions.plist
           PROFILE_NAME: ${{ steps.signing.outputs.profile_name }}
           LIVE_PROFILE_NAME: ${{ steps.signing.outputs.live_profile_name }}
           MEWLA_APPLE_TEAM_ID: ${{ vars.MEWLA_APPLE_TEAM_ID || secrets.ZEN_APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          set -o pipefail
-          python3 - "$EXPORT_OPTIONS" "$MEWLA_APPLE_TEAM_ID" "$PROFILE_NAME" "$LIVE_PROFILE_NAME" <<'PY'
-          import os, plistlib, sys
-          options = {
-              "method": "app-store-connect",
-              "destination": "export",
-              "signingStyle": "manual",
-              "signingCertificate": "Apple Distribution",
-              "teamID": sys.argv[2],
-              "provisioningProfiles": {
-                  os.environ["MEWLA_IOS_BUNDLE_ID"]: sys.argv[3],
-                  os.environ["MEWLA_IOS_BUNDLE_ID"] + ".live": sys.argv[4],
-              },
-              "manageAppVersionAndBuildNumber": False,
-              "stripSwiftSymbols": True,
-              "uploadSymbols": True,
-          }
-          with open(sys.argv[1], "wb") as output:
-              plistlib.dump(options, output)
-          PY
-          # Build settings on the command line apply to every target: the app and its
-          # extension share the identity, version and build. Each target takes its own
-          # profile (client/ios/project.yml: MEWLA_APP_PROFILE, MEWLA_LIVE_PROFILE).
-          xcodebuild \
-            -project client/ios/Mewla.xcodeproj \
-            -scheme Mewla \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -archivePath "$ARCHIVE_PATH" \
-            DEVELOPMENT_TEAM="$MEWLA_APPLE_TEAM_ID" \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY='Apple Distribution' \
-            MEWLA_APP_ID="$MEWLA_IOS_BUNDLE_ID" \
-            MEWLA_APP_PROFILE="$PROFILE_NAME" \
-            MEWLA_LIVE_PROFILE="$LIVE_PROFILE_NAME" \
-            MARKETING_VERSION="$MEWLA_IOS_MARKETING_VERSION" \
-            CURRENT_PROJECT_VERSION="$MEWLA_IOS_BUILD_NUMBER" \
-            MEWLA_APP_VERSION="$MEWLA_APP_VERSION" \
-            MEWLA_IOS_DISTRIBUTION="$MEWLA_IOS_DISTRIBUTION" \
-            archive
-          test -d "$ARCHIVE_PATH"
-          ARCHIVED_APP="$ARCHIVE_PATH/Products/Applications/Mewla.app"
-          DISTRIBUTION="$(/usr/libexec/PlistBuddy -c 'Print :MewlaDistribution' "$ARCHIVED_APP/Info.plist")"
-          [[ "$DISTRIBUTION" == "$MEWLA_IOS_DISTRIBUTION" ]] || {
-            echo "error: archived MewlaDistribution is $DISTRIBUTION; expected $MEWLA_IOS_DISTRIBUTION" >&2
-            exit 1
-          }
-          ARCHIVED_RELEASE="$(/usr/libexec/PlistBuddy -c 'Print :MewlaVersion' "$ARCHIVED_APP/Info.plist")"
-          [[ "$ARCHIVED_RELEASE" == "$MEWLA_APP_VERSION" ]] || {
-            echo "error: archived MewlaVersion is $ARCHIVED_RELEASE; expected $MEWLA_APP_VERSION" >&2
-            exit 1
-          }
-          xcodebuild \
-            -exportArchive \
-            -archivePath "$ARCHIVE_PATH" \
-            -exportPath "$EXPORT_PATH" \
-            -exportOptionsPlist "$EXPORT_OPTIONS"
-          mapfile_supported=false
-          if builtin help mapfile >/dev/null 2>&1; then mapfile_supported=true; fi
-          if [[ "$mapfile_supported" == true ]]; then
-            mapfile -t IPAS < <(find "$EXPORT_PATH" -maxdepth 1 -type f -name '*.ipa')
-          else
-            IPAS=()
-            while IFS= read -r ipa; do IPAS+=("$ipa"); done < <(find "$EXPORT_PATH" -maxdepth 1 -type f -name '*.ipa')
-          fi
-          [[ ${#IPAS[@]} -eq 1 ]] || {
-            echo "error: expected exactly one exported IPA, found ${#IPAS[@]}" >&2
-            exit 1
-          }
-          MEWLA_IOS_VERSION="$MEWLA_IOS_MARKETING_VERSION" ./scripts/verify-ios-artifact.sh ipa "${IPAS[0]}"
+          OUT="${{ runner.temp }}/ios-testflight-build"
+          ./.release-automation/scripts/ios-archive.sh "$MEWLA_IOS_MARKETING_VERSION" "$OUT"
           ARTIFACT_DIR="${{ runner.temp }}/ios-release-artifact"
           mkdir -p "$ARTIFACT_DIR"
           IPA="$ARTIFACT_DIR/${MEWLA_IOS_ARTIFACT_NAME}-v${MEWLA_IOS_VERSION}-build${MEWLA_IOS_BUILD_NUMBER}.ipa"
-          cp "${IPAS[0]}" "$IPA"
+          cp "$OUT/Mewla.ipa" "$IPA"
           python3 - "$IPA" "$ARTIFACT_DIR/release-manifest.json" <<'PY'
           import hashlib, json, os, pathlib, subprocess, sys
           ipa = pathlib.Path(sys.argv[1])
@@ -571,6 +492,36 @@ jobs:
             --issuer-id "$MEWLA_ASC_ISSUER_ID" \
             --beta-group-name "$MEWLA_IOS_BETA_GROUP" \
             --summary "$GITHUB_STEP_SUMMARY"
+
+      # Last, so nothing here can hold TestFlight back: a refusal fails the run, and the App Store's next version
+      # waits for the release after it (scripts/app-store-release.py never sells a TestFlight build of the open
+      # train). The build joins no beta group, so testers and the review queue never see it. The second archive
+      # reuses the first one's build products.
+      - name: Archive the App Store's own build
+        if: ${{ env.MEWLA_IOS_STORE_VERSION != '' }}
+        env:
+          PROFILE_NAME: ${{ steps.signing.outputs.profile_name }}
+          LIVE_PROFILE_NAME: ${{ steps.signing.outputs.live_profile_name }}
+          MEWLA_APPLE_TEAM_ID: ${{ vars.MEWLA_APPLE_TEAM_ID || secrets.ZEN_APPLE_TEAM_ID }}
+        run: ./.release-automation/scripts/ios-archive.sh "$MEWLA_IOS_STORE_VERSION" "${{ runner.temp }}/ios-store-build"
+
+      - name: Upload the App Store's own build
+        if: ${{ env.MEWLA_IOS_STORE_VERSION != '' }}
+        env:
+          ASC_KEY_PATH: ${{ runner.temp }}/mewla-asc-individual-key.p8
+          MEWLA_ASC_KEY_ID: ${{ secrets.MEWLA_ASC_KEY_ID || secrets.ZEN_ASC_KEY_ID }}
+          MEWLA_ASC_ISSUER_ID: ${{ secrets.MEWLA_ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          ./.release-automation/scripts/app-store-connect-upload.py \
+            --ipa "${{ runner.temp }}/ios-store-build/Mewla.ipa" \
+            --app-id "$MEWLA_ASC_APP_ID" \
+            --version "$MEWLA_IOS_STORE_VERSION" \
+            --build-number "$MEWLA_IOS_BUILD_NUMBER" \
+            --key-id "$MEWLA_ASC_KEY_ID" \
+            --key-path "$ASC_KEY_PATH" \
+            --issuer-id "$MEWLA_ASC_ISSUER_ID" \
+            --reuse-existing-build
 
       - name: Remove temporary signing material
         if: always()

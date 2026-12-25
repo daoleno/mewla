@@ -14,41 +14,38 @@ def store(version, state):
             "attributes": {"versionString": version, "appStoreState": state, "appVersionState": state}}
 
 
-# ai.mewla on 2026-12-13: Apple's default store version, never submitted, and the first train.
-TODAY = [store("1.0", "PREPARE_FOR_SUBMISSION")]
+# ai.mewla on 2026-12-25: 0.5.8 on sale, 0.5.9 waiting for review.
+TODAY = [store("0.5.8", "READY_FOR_SALE"), store("0.5.9", "WAITING_FOR_REVIEW")]
 
 
 class TrainTest(unittest.TestCase):
-    def test_nothing_submitted_keeps_the_pinned_train(self):
-        self.assertEqual(tf.choose("0.4.73", "0.4.9", TODAY, ["0.4.9"]), "0.4.9")
-        self.assertEqual(tf.choose("0.4.73", "0.4.9", [], ["0.4.9"]), "0.4.9", "the Preview has no store versions")
+    def test_testflight_stays_on_one_open_train_while_the_app_store_takes_each_release(self):
+        self.assertEqual(tf.choose("0.5.17", TODAY), ("0.9.0", "0.5.17"))
+        sent = TODAY + [store("0.5.17", "READY_FOR_SALE")]
+        self.assertEqual(tf.choose("0.5.18", sent), ("0.9.0", "0.5.18"))
+        self.assertEqual(tf.choose("0.8.99", sent), ("0.9.0", "0.8.99"))
 
-    def test_a_submitted_store_version_closes_its_train_and_the_release_opens_the_next(self):
+    def test_the_train_is_above_the_release_and_everything_the_store_has(self):
+        self.assertEqual(tf.choose("0.9.0", TODAY), ("1.9.0", "0.9.0"))
+        self.assertEqual(tf.choose("1.0.0", TODAY), ("1.9.0", "1.0.0"))
+        self.assertEqual(tf.choose("1.9.0", TODAY), ("2.9.0", "1.9.0"))
+        self.assertEqual(tf.choose("0.5.17", [store("0.9.0", "READY_FOR_SALE")]), ("1.9.0", None))
+
+    def test_a_release_at_or_below_the_store_or_a_beta_has_no_store_build(self):
+        self.assertEqual(tf.choose("0.5.9", TODAY), ("0.9.0", None))
+        self.assertEqual(tf.choose("0.5.8", TODAY), ("0.9.0", None))
+        self.assertEqual(tf.choose("0.6.0-beta.1", TODAY), ("0.9.0", None))
+
+    def test_any_state_past_the_draft_counts(self):
         for state in ("WAITING_FOR_REVIEW", "IN_REVIEW", "PENDING_DEVELOPER_RELEASE", "READY_FOR_SALE", "REJECTED"):
             with self.subTest(state=state):
-                self.assertEqual(tf.choose("0.4.73", "0.4.9", [store("0.4.9", state)], ["0.4.9"]), "0.4.73")
-
-    def test_the_opened_train_carries_the_next_releases_until_it_closes(self):
-        approved = [store("0.4.9", "READY_FOR_SALE")]
-        self.assertEqual(tf.choose("0.4.75", "0.4.9", approved, ["0.4.9", "0.4.73"]), "0.4.73")
-        self.assertEqual(tf.choose("0.4.80", "0.4.9", approved + [store("0.4.73", "IN_REVIEW")], ["0.4.9", "0.4.73"]), "0.4.80")
-
-    def test_a_train_above_this_release_is_not_reused(self):
-        # A re-run of an older release after a newer one opened a train: its own version, still above the floor.
-        self.assertEqual(tf.choose("0.4.74", "0.4.9", [store("0.4.9", "READY_FOR_SALE")], ["0.4.9", "0.4.76"]), "0.4.74")
-
-    def test_a_pinned_train_above_the_floor_wins(self):
-        # A minor bump pins its own train (prepare-release.py): above every closed 0.4.x one.
-        self.assertEqual(tf.choose("0.5.0", "0.5.0", [store("0.4.73", "READY_FOR_SALE")], ["0.4.73"]), "0.5.0")
-
-    def test_a_store_version_above_this_release_moves_the_train_one_patch_above_it(self):
-        closed = [store("1.0", "READY_FOR_SALE")]
-        self.assertEqual(tf.choose("0.4.73", "0.4.9", closed, ["0.4.9"]), "1.0.1")
-        self.assertEqual(tf.choose("0.4.74", "0.4.9", closed, ["0.4.9", "1.0.1"]), "1.0.1")
+                self.assertEqual(tf.choose("0.5.17", [store("0.5.17", state)]), ("0.9.0", None))
+        draft = [store("1.0", "PREPARE_FOR_SUBMISSION")]
+        self.assertEqual(tf.choose("0.5.17", draft), ("0.9.0", "0.5.17"))
 
     def test_unreadable_rows_are_ignored(self):
-        rows = [store("next", "READY_FOR_SALE"), {"attributes": {"versionString": "0.4.9"}}]
-        self.assertEqual(tf.choose("0.4.73", "0.4.9", rows, [None, "0.4.9"]), "0.4.9")
+        rows = [store("next", "READY_FOR_SALE"), {"attributes": {"versionString": "0.6.0"}}]
+        self.assertEqual(tf.choose("0.5.17", rows), ("0.9.0", "0.5.17"))
 
 
 if __name__ == "__main__":

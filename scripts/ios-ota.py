@@ -7,7 +7,7 @@ into the iPhone feed only when
   - the release dispatch declared it fix-only (a line in its annotated tag), and so did every release back to one
     Apple approved: a package carries everything since then, not only its own release's commits.
 A rejected release never goes. A release is matched by its build number, never by the App Store's version string
-(0.5.3 may be on sale as "0.5.0").
+(up to 0.5.16 a train: 0.5.11 is on sale as "0.5.9").
 
   ios-ota.py gate --tag vX.Y.Z    may this release go now? prints publish=true|false for ota-release.yml
   ios-ota.py pending              the releases that may go and are not in their feed yet: prints tags=... (or tags=none) for
