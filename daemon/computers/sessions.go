@@ -961,7 +961,7 @@ func (m *Manager) resyncLent(key string) {
 	// What the owner hears is the projection after this computer's first
 	// full look at its Sessions, never the blank one of a fresh start.
 	ready, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	_ = m.sess.watcher.WaitForSnapshot(ready)
+	_ = m.sess.watcher.WaitForLentSnapshot(ready, m.PeerName(key))
 	cancel()
 	m.mu.Lock()
 	var records []lentSession

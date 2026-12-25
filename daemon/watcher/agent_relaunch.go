@@ -912,6 +912,31 @@ func (w *Watcher) storeAgentEnd(sessionID string, record agentEndRecord) {
 	}
 }
 
+// KeepConversation keeps the conversation a Session's agent announced with the
+// Session, as long as it lasts: an agent that ends at once, or while this
+// daemon starts again, is still resumed in it.
+func (w *Watcher) KeepConversation(sessionID, conversation string) {
+	sessionID, conversation = strings.TrimSpace(sessionID), strings.TrimSpace(conversation)
+	if w == nil || conversation == "" || !w.sessions().validID(sessionID) {
+		return
+	}
+	if err := w.sessions().setRelaunchData(sessionID, hostDataConversation, conversation); err != nil {
+		logger.Warn("cannot keep the conversation with its Session", applog.Err(err), applog.Session(sessionID))
+	}
+}
+
+// KeptConversation is the conversation KeepConversation kept last, or "".
+func (w *Watcher) KeptConversation(sessionID string) string {
+	if w == nil || !w.sessions().validID(strings.TrimSpace(sessionID)) {
+		return ""
+	}
+	conversation, err := w.sessions().relaunchData(strings.TrimSpace(sessionID), hostDataConversation)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(conversation)
+}
+
 // relaunchAgent starts the ended agent again in its Session and conversation.
 func (w *Watcher) relaunchAgent(ledger AgentRelaunchLedger, end AgentEnd, plan AgentRelaunchPlan) {
 	supervisor := w.agentRelaunch()
