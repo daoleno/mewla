@@ -115,10 +115,12 @@ describe("the Expo push token", () => {
 
 describe("register_push", () => {
   test("tells the computer the token, the phone's zone and language, its alert style and that it shows live state", () => {
-    expect(registerPushMessage("s1", "T", { timeZone: "Asia/Shanghai", locale: "en-US", platform: "android", strongAlerts: true, liveState: true })).toEqual({
+    expect(registerPushMessage("s1", "T", { timeZone: "Asia/Shanghai", locale: "en-US", platform: "android", strongAlerts: true, liveState: true, countsRead: false })).toEqual({
       type: "register_push", push_token: "T", server_ref: "s1", time_zone: "Asia/Shanghai", locale: "en-US", platform: "android", strong_alerts: true, live_state: true,
     });
-    expect("live_state" in registerPushMessage("s1", "T", { timeZone: "UTC", locale: "en", platform: "ios", strongAlerts: false, liveState: false })).toBe(false);
+    expect("live_state" in registerPushMessage("s1", "T", { timeZone: "UTC", locale: "en", platform: "ios", strongAlerts: false, liveState: false, countsRead: true })).toBe(false);
+    const read = registerPushMessage("s1", "T", { timeZone: "UTC", locale: "en", platform: "android", strongAlerts: false, liveState: true, countsRead: true });
+    expect(read).toMatchObject({ live_state: true, live_refresh: true });
   });
 });
 

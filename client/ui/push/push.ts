@@ -77,6 +77,8 @@ async function register(transport: Transport, server: StoredServer, ask = false)
     platform: os,
     strongAlerts: strongAlerts(),
     liveState: await liveSupported(),
+    // Android only: iOS has no way for one app to read another's numbers, and its host has no such call.
+    countsRead: await host.call<boolean>("live.countsRead").then(Boolean, () => false),
   });
   try {
     transport.send(message);

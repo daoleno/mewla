@@ -2,4 +2,6 @@
   <string name="mewla_widget_small_label">Mewla</string>
   <string name="mewla_widget_medium_label">Mewla · Tray</string>
   <string name="mewla_widget_desc">What needs you and what is running</string>
+  <string name="counts_permission_label">read how many things wait for you in Mewla</string>
+  <string name="counts_permission_description">read two numbers from Mewla: how many things wait for you and how many are in progress. No titles, messages or anything else</string>
 </resources>

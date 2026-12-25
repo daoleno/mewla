@@ -21,10 +21,15 @@ object LiveController {
       val prefs = LivePrefs(app)
       val current = prefs.currentServerRef
       val fromCurrent = current.isNotEmpty() && (serverRef.isEmpty() || serverRef == current)
+      // The state it has, said again, is news to an app that reads the counts: they still hold.
+      if (fromCurrent && LiveRules.holds(state, prefs.memory())) SharedCounts.keep(app, state)
       val decision = LiveRules.decide(state, prefs.memory(), fromCurrent)
       Log.d(TAG, "live ${state.kind} epoch=${state.epoch} seq=${state.seq} -> $decision")
       when (decision) {
-        LiveDecision.Ignore -> return false
+        LiveDecision.Ignore -> {
+          if (fromCurrent && LiveRules.showsAgain(state, prefs.memory())) LiveNotifier.post(app, state)
+          return false
+        }
         LiveDecision.Cancel -> LiveNotifier.cancel(app)
         LiveDecision.Post -> LiveNotifier.post(app, state)
       }
@@ -47,6 +52,7 @@ object LiveController {
       prefs.currentServerRef = serverRef
       prefs.resetForServerSwitch()
       prefs.clearWidget()
+      SharedCounts.clear(app)
       LiveNotifier.cancel(app)
     }
     WidgetRender.renderAll(app)

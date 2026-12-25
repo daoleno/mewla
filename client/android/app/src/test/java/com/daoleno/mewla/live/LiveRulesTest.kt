@@ -1,8 +1,10 @@
 package com.daoleno.mewla.live
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LiveRulesTest {
@@ -23,6 +25,21 @@ class LiveRulesTest {
 
   @Test fun aRestartedDaemonWithLaterEpochIsAcceptedEvenWithLowSeq() {
     assertEquals(LiveDecision.Post, LiveRules.decide(state(epoch = 2, seq = 1), LiveMemory(1, 99, ""), true))
+  }
+
+  @Test fun theCountsHoldForTheSameStateAgainButNotForAnOlderOne() {
+    assertTrue(LiveRules.holds(state(seq = 1), LiveMemory(1, 1, "")))
+    assertTrue(LiveRules.holds(state(epoch = 2, seq = 1), LiveMemory(1, 99, "")))
+    assertFalse(LiveRules.holds(state(seq = 1), LiveMemory(1, 2, "")))
+    assertFalse(LiveRules.holds(state(epoch = 1, seq = 9), LiveMemory(2, 1, "")))
+    assertEquals(Counts(2, 3, 50), Counts.of(state().copy(needsCount = 2, running = 3), 50))
+  }
+
+  @Test fun aStateSaidAgainIsShownAgainUnlessItWasDismissed() {
+    assertTrue(LiveRules.showsAgain(state(), LiveMemory(1, 1, "")))
+    assertFalse(LiveRules.showsAgain(state(), LiveMemory(1, 1, "w1")))
+    assertFalse(LiveRules.showsAgain(state(kind = "idle"), LiveMemory(1, 1, "")))
+    assertFalse(LiveRules.showsAgain(state(seq = 1), LiveMemory(1, 2, "")))
   }
 
   @Test fun idleTakesTheSurfaceDown() {

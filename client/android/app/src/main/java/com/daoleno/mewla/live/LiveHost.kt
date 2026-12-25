@@ -73,6 +73,8 @@ class LiveHost(private val activity: ComponentActivity, nsh: NshView) {
         }
       }
     }
+    // Another app on this phone may read the counts (CountsProvider.kt).
+    nsh.handle("live.countsRead") { _, reply -> answer(reply) { SharedCounts.read(context) } }
     nsh.handle("live.supported") { _, reply -> reply.resolve(true) }
     nsh.handle("live.diagnostics") { _, reply ->
       answer(reply) {
