@@ -116,6 +116,9 @@ type ShownAsked struct {
 	Seq  int64     `json:"seq"`
 	At   time.Time `json:"at"`
 	Text string    `json:"text"`
+	// Doubted says the last judgment called it unrelated; the next that agrees
+	// takes it out.
+	Doubted bool `json:"doubted,omitempty"`
 }
 
 func shownStatus(status WorkStatus) string {
@@ -374,13 +377,16 @@ func applyShownVerdict(prior *WorkShown, verdict shownVerdict, now time.Time) (W
 
 // askedWords are the messages held and the ones the judge picked now, without
 // those it says are unrelated, oldest first: the first ones, which name the
-// Work, and the newest when there are too many. A message held stays when the
-// judge does not speak of it: left out by omission, the right ones wore away.
+// Work, and the newest when there are too many. A message held stays until two
+// judgments in a row call it unrelated, or one that starts the Work over: a Work
+// is judged many times, and one slip in each wore the right ones away.
 func askedWords(held []ShownAsked, verdict shownVerdict) []ShownAsked {
 	var words []ShownAsked
 	add := func(word ShownAsked) {
 		same := func(other ShownAsked) bool { return other.Seq == word.Seq }
-		out := slices.ContainsFunc(verdict.Unrelated, func(message personMessage) bool { return message.Seq == word.Seq })
+		unrelated := slices.ContainsFunc(verdict.Unrelated, func(message personMessage) bool { return message.Seq == word.Seq })
+		out := unrelated && (word.Doubted || verdict.Misread)
+		word.Doubted = unrelated
 		if word.Seq != 0 && !out && !slices.ContainsFunc(words, same) {
 			words = append(words, word)
 		}

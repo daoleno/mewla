@@ -941,8 +941,8 @@ included. It first says what the Work is about, then which messages are about
 that, each with what Brain had said before it and what is on record of it (it
 answers an ask Brain put on this Work or another). A message is put to it
 for a Work until it is half an hour old (Brain may not have acted on it yet), then
-only if it was chosen (`asked_read`); a chosen one stays until the judge names it
-as unrelated. When what is shown is about something else, the judge says so
+only if it was chosen (`asked_read`); a chosen one stays until two judgments in a
+row call it unrelated. When what is shown is about something else, the judge says so
 (`misread`), and the title, line, steps and checklist start over from the brief,
 except what the person set: only for a row from before this, or with a message
 held wrongly. An open Work written before this (`shown.format` 3), and one under

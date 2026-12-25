@@ -137,11 +137,23 @@ func TestTheWordsStayUntilTheJudgeSaysTheyAreUnrelated(t *testing.T) {
 	if !changed || !slices.Equal(words(&got), []string{"5", "8"}) || got.AskedRead != 9 {
 		t.Fatalf("words = %q, read to %d", words(&got), got.AskedRead)
 	}
-	// From then on one it does not speak of stays, and one it calls unrelated leaves.
+	// From then on one it does not speak of stays, and one it calls unrelated
+	// twice in a row, or as it starts the Work over, leaves.
 	if got, changed = applyShownVerdict(&got, shownVerdict{ReadTo: 4}, at); changed || !slices.Equal(words(&got), []string{"5", "8"}) || got.AskedRead != 9 {
 		t.Fatalf("words = %q, read to %d", words(&got), got.AskedRead)
 	}
-	if got, changed = applyShownVerdict(&got, shownVerdict{Unrelated: []personMessage{message(5), message(8)}}, at); !changed || len(got.Asked) != 0 {
+	both := shownVerdict{Unrelated: []personMessage{message(5), message(8)}}
+	for _, verdict := range []shownVerdict{both, {}, both} {
+		if got, changed = applyShownVerdict(&got, verdict, at); !changed || !slices.Equal(words(&got), []string{"5", "8"}) {
+			t.Fatalf("words = %q after one doubt", words(&got))
+		}
+	}
+	over := both
+	over.Misread = true
+	if anew, _ := applyShownVerdict(&WorkShown{Format: shownFormat, Asked: []ShownAsked{{Seq: 5, Text: "5"}, {Seq: 8, Text: "8"}}}, over, at); len(anew.Asked) != 0 {
+		t.Fatalf("words = %q", words(&anew))
+	}
+	if got, changed = applyShownVerdict(&got, both, at); !changed || len(got.Asked) != 0 {
 		t.Fatalf("words = %q", words(&got))
 	}
 	if got.Title != "Shop plans" || got.Line != "The pages are drawn." {
