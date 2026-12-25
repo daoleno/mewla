@@ -156,6 +156,11 @@ mewla worker spawn -new-thing "The site on the Mac" -computer mac -executor clau
   `mewla computers read mac:<path>`. On its Work's page, the latest report
   comes first and the files it names open from that computer, never a file at
   the same path here; offline, or with its yes taken back, the file says so.
+- One `-context` folder holds up to 32 MB in 500 files. The other computer
+  keeps a copy for 14 days after its last change, and longer while a Session
+  there uses it. Past 2 GB of copies no Session uses, or with under 1 GB of
+  disk free there, the oldest go first; one changed in the last day stays.
+  That needs Mewla 0.5.17 or later on the computer the Worker runs on.
 - Retries and continuations of a Work go to the same computer.
 - On the other computer, `worker list` shows the Worker with `lent_to`. Its
   own Brain cannot send to, answer or close it; you can still use its
