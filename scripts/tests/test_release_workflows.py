@@ -205,10 +205,11 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
 
     def test_a_blocked_release_is_reported_and_a_released_one_closes_it(self):
         report = between(RELEASE, "  report:\n")
-        self.assertIn("needs: [validate, android-ahead, release-ready, publish, released]", report)
+        self.assertIn("needs: [validate, android-ahead, ios-ahead, release-ready, publish, released]", report)
         # A Mac failure does not hide that Android is out.
         self.assertIn("ANDROID: ${{ needs.android-ahead.outputs.sent }}", report)
-        self.assertIn('"${ANDROID:+android}"', report)
+        self.assertIn("IPHONE: ${{ needs.ios-ahead.outputs.sent }}", report)
+        self.assertIn('"${ANDROID:+android}" "${IPHONE:+iphone}"', report)
         self.assertIn("issues: write", report)
         self.assertNotIn("secrets.", report)
         self.assertIn("./scripts/release-blocked.sh released", report)
@@ -272,19 +273,25 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
         self.assertIn("needs: [validate, publish]", released)
         self.assertIn('python3 scripts/released.py --tag "$TAG"', released)
 
-    def test_the_iphone_build_follows_publication(self):
-        ios = between(RELEASE, "  ios-testflight:\n")
-        self.assertIn("needs: [validate, publish]", ios)
-        self.assertIn("actions: write", ios)
-        for needle in ("gh workflow run ios-release.yml", '-f "app_identity=$identity"', '-f "destination=testflight"',
-                       "python3 scripts/lib/release_identity.py ios_build_number", "IDENTITIES=(preview)",
-                       # Mewla's own app joins once its App Store Connect record is named.
-                       "PRODUCTION_APP_ID: ${{ vars.MEWLA_ASC_APP_ID }}",
-                       'if [[ -n "$PRODUCTION_APP_ID" ]]; then IDENTITIES+=(production); fi'):
-            self.assertIn(needle, ios)
-        # Only the publish job can write the repository, and only this one can dispatch.
+    def test_signing_waits_as_long_as_the_mac_job_may_take(self):
+        limit = lambda text: int(re.search(r"\n    timeout-minutes: (\d+)\n", text).group(1))
+        build = read(".github/workflows/macos-release.yml").split("\n  sign:\n", 1)[1]
+        # GitHub cancels a job it finds no machine for after 15 minutes.
+        self.assertGreater(limit(between(RELEASE, "  stage:\n", "  release-ready:\n")), limit(build) + 15)
+
+    def test_the_iphone_builds_are_sent_at_the_tag_by_one_script(self):
+        # When each job sends, and what the script dispatches: test_android_ahead.py, IPhoneAheadTests.
+        for name, end in (("ios-ahead", "  mac-app:\n"), ("ios-testflight", "  site:\n")):
+            ios = between(RELEASE, f"  {name}:\n", end)
+            self.assertIn("actions: write", ios)
+            self.assertIn("ref: ${{ needs.validate.outputs.tag }}", ios)
+            self.assertIn('./scripts/send-testflight.sh "$TAG"', ios)
+            # Mewla's own app joins once its App Store Connect record is named.
+            self.assertIn("PRODUCTION_APP_ID: ${{ vars.MEWLA_ASC_APP_ID }}", ios)
+        self.assertNotIn("gh workflow run ios-release.yml", RELEASE)
+        # Only the publish job can write the repository, and only these can dispatch.
         self.assertEqual(RELEASE.count("contents: write"), 1)
-        self.assertEqual(RELEASE.count("actions: write"), 6)  # Android ahead, the iPhone, the site, the Play, the OTA and the rerun dispatch
+        self.assertEqual(RELEASE.count("actions: write"), 7)  # Android ahead, the iPhone ahead, the iPhone, the site, the Play, the OTA and the rerun dispatch
         self.assertNotIn("ios-release.yml", PREPARATION)
 
     def test_the_site_follows_publication(self):

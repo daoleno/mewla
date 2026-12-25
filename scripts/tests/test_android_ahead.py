@@ -1,7 +1,11 @@
 """Android of a stable release goes out once its own checks passed, without the Mac jobs, and never on less."""
 
 import importlib.util
+import os
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -89,6 +93,43 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('./scripts/verify-apk-release.sh "$APK"', package)
         # The run's artifact names the APK by its build (…-v0.5.12-<commit>-<hash>.apk), the feed as the release does.
         self.assertIn('''mv "$BUILT" "$APK"''', package)
+
+
+class IPhoneAheadTests(unittest.TestCase):
+    """The iPhone builds wait for their Mac beside the Mac app, not after the release (12-25)."""
+
+    def test_they_go_once_android_is_out(self):
+        send = job(RELEASE, "ios-ahead")
+        self.assertIn("needs: [validate, android-ahead]\n", send)
+        self.assertIn("if: ${{ needs.android-ahead.outputs.sent == 'true' }}", send)
+        self.assertLess(send.index("send-testflight.sh"), send.index('echo "sent=true"'))
+        self.assertNotIn("secrets.", send)
+        for name in ("release-ready", "publish"):
+            self.assertNotIn("ios-ahead", job(RELEASE, name))
+
+    def test_the_published_release_sends_what_did_not_go(self):
+        late = job(RELEASE, "ios-testflight")
+        self.assertIn("needs: [validate, publish, ios-ahead]\n", late)
+        self.assertIn("if: ${{ !cancelled() && needs.publish.result == 'success' && needs.ios-ahead.outputs.sent != 'true' }}", late)
+        self.assertIn('./scripts/send-testflight.sh "$TAG"', late)
+
+    def sent(self, production):
+        with tempfile.TemporaryDirectory() as tmp:
+            gh = Path(tmp) / "gh"
+            gh.write_text('#!/bin/sh\necho "$@" >> "$GH_LOG"\n', encoding="utf-8")
+            gh.chmod(0o755)
+            log = Path(tmp) / "log"
+            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "GH_LOG": str(log), "PRODUCTION_APP_ID": production}
+            subprocess.run([str(ROOT / "scripts/send-testflight.sh"), "v9.9.9"], check=True, env=env, stdout=subprocess.DEVNULL)
+            return log.read_text(encoding="utf-8").splitlines()
+
+    def test_both_apps_are_sent_with_the_builds_own_number(self):
+        build = subprocess.run([sys.executable, str(ROOT / "scripts/lib/release_identity.py"), "ios_build_number"],
+                               check=True, capture_output=True, text=True).stdout.strip()
+        line = (f"workflow run ios-release.yml --ref v9.9.9 -f ref=v9.9.9 -f build_number={build} "
+                "-f app_identity={} -f destination=testflight")
+        self.assertEqual(self.sent("123"), [line.format("preview"), line.format("production")])
+        self.assertEqual(self.sent(""), [line.format("preview")])
 
 
 if __name__ == "__main__":
