@@ -66,14 +66,17 @@ function Falling() {
   );
 }
 
-const CAT = { width: 50, height: 61, /** The nap's own height over the edge. */ ledge: 34, /** How far its feet go under the edge: the snow over the edge covers them. */ sunk: 0, right: 26 };
+/** The cat's drawing, and the room kept free for it over the field: its nap's height, or its own while it sits up. */
+const CAT = { width: 50, height: 61, nap: 41, right: 26 };
+/** The cat has sat up to sing. */
+const up = signal(false);
 /** A window this short (a small phone with its keyboard up) keeps its lines for the chat: the snow stays, the cat goes. */
 const ROOM = 440;
 const catSits = () => windowSize().height - keyboardFrame().height >= ROOM;
 
 /** What the composer wears at Christmas (`Composer`'s `trim`), or nothing. */
 export function christmasTrim(radius: number) {
-  return christmas() ? { ledge: () => (catSits() ? CAT.ledge : 4), render: () => <Rim radius={radius} /> } : undefined;
+  return christmas() ? { ledge: () => (!catSits() ? 4 : up() ? CAT.height : CAT.nap), render: () => <Rim radius={radius} /> } : undefined;
 }
 
 function Rim(props: { radius: number }) {
@@ -148,6 +151,8 @@ function SingingCat() {
   effect(() => {
     if (lifecycle() !== "active" || !homeShown()) untracked(rest);
   });
+  effect(() => up.set(voice() !== "nap"));
+  cleanup(() => up.set(false));
   /** The first report of where the song is: the bobbing starts on its next bar's beat. */
   const heard = (seconds: number, long: number) => {
     if (beat !== undefined || seconds <= 0 || untracked(voice) !== "up") return;
@@ -164,8 +169,8 @@ function SingingCat() {
   return (
     <>
       <View testID="christmas-cat" role="button" accessibilityLabel="Cat" onPress={() => (untracked(voice) === "nap" ? voice.set("up") : rest())}
-        class="absolute" style={{ right: CAT.right, top: CAT.sunk - CAT.height, width: CAT.width, height: CAT.height }}>
-        <View style={{ width: CAT.width, height: CAT.height, transformOrigin: "50% 100%", transform: [{ translateY: hop }, { rotate: sway.interpolate({ inputRange: [-10, 10], outputRange: ["-10deg", "10deg"] }) }] }}>
+        class="absolute" style={{ right: CAT.right, bottom: 0, width: CAT.width, height: voice() === "nap" ? CAT.nap : CAT.height }}>
+        <View style={{ position: "absolute", left: 0, bottom: 0, pointerEvents: "none", width: CAT.width, height: CAT.height, transformOrigin: "50% 100%", transform: [{ translateY: hop }, { rotate: sway.interpolate({ inputRange: [-10, 10], outputRange: ["-10deg", "10deg"] }) }] }}>
           <Image fadeDuration={0} src={voice() === "nap" ? nap : voice() === "singing" && !reduceMotion() ? sing : singStill} style={{ width: CAT.width, height: CAT.height }} />
         </View>
       </View>

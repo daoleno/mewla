@@ -5,8 +5,8 @@ import { expoTokenService, paired, phoneHost } from "../testing/fixtures";
 const APP = "../FakeDaemonApp.tsx";
 const SLOW = { timeout: 40_000 };
 const CHRISTMAS = "2026-12-25T02:00:00Z";
-const inSeason = () => {
-  const host = phoneHost({});
+const inSeason = (daemon: Record<string, unknown> = {}) => {
+  const host = phoneHost(daemon);
   return { ...host, params: { ...host.params, christmas: true } };
 };
 const phone = (time: string, options: Record<string, unknown> = {}) =>
@@ -91,4 +91,42 @@ describe("Christmas on the phone", () => {
     await app.wait(100);
     expect(app.count("id:christmas-cat")).toBe(1);
   }, 30_000);
+
+  test("nothing is under the cat, asleep or singing: the jump to the newest, a chip's ×, a file's ×, Send", async () => {
+    const at = (i: number) => new Date(Date.parse(CHRISTMAS) - 3_600_000 + i * 1_000).toISOString();
+    const body = "A long line of words that wraps over several rows in a phone-sized chat. ".repeat(4);
+    const thread = Array.from({ length: 16 }, (_, i) => ({ id: `m${i}`, seq: i + 1, kind: i % 2 ? "assistant_message" : "user_message", timestamp: at(i), body: `Message ${i}. ${body}` }));
+    const brain = { chat_thread_id: "t-now", host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: at(0) } };
+    const app = await phone(CHRISTMAS, { host: inSeason({ brain, conversations: { "brain-host": thread } }) });
+    await settled(app);
+    await app.waitFor("id:christmas-cat", SLOW);
+    const clear = (what: string) => {
+      const [cat, other] = [app.layout("id:christmas-cat")!, app.layout(what)!];
+      const over = Math.min(cat.x + cat.width, other.x + other.width) > Math.max(cat.x, other.x) && Math.min(cat.y + cat.height, other.y + other.height) > Math.max(cat.y, other.y) + 0.5;
+      expect([what, over]).toEqual([what, false]);
+    };
+    const all = (what: string[]) => {
+      for (const id of what) clear(id);
+    };
+    await app.scroll("id:brain-chat", -900);
+    await app.waitFor("id:jump-latest", SLOW);
+    // A full tray.
+    await app.paste("id:composer", { files: Array.from({ length: 8 }, () => "assets/pets/p13/working.webp") });
+    await app.waitFor("id:attachment-tray", SLOW);
+    const seen = ["id:jump-latest", "id:attachment-tray", "id:send"];
+    all(seen);
+    await app.press("id:christmas-cat");
+    expect(app.layout("id:christmas-cat")!.height).toBeGreaterThan(55);
+    all(seen);
+    await app.press("id:jump-latest");
+    await app.press("id:christmas-cat");
+    // A message opened to edit: its chip stands right over the ledge.
+    await app.press("id:user-message-text >> nth=3");
+    await app.waitFor("id:edit-chip", SLOW);
+    all(["id:edit-chip", "id:edit-cancel"]);
+    await app.press("id:christmas-cat");
+    all(["id:edit-chip", "id:edit-cancel"]);
+    await app.press("id:edit-cancel");
+    await app.waitFor("id:edit-chip", { state: "gone" });
+  }, 60_000);
 });
