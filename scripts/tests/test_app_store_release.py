@@ -10,6 +10,10 @@ SPEC = importlib.util.spec_from_file_location("app_store_release", ROOT / "scrip
 store = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(store)
 
+PLAY = importlib.util.spec_from_file_location("play_listing", ROOT / "scripts/google-play-listing-images.py")
+play = importlib.util.module_from_spec(PLAY)
+PLAY.loader.exec_module(play)
+
 APP = "6846463285"
 
 
@@ -352,10 +356,14 @@ class Listing(unittest.TestCase):
             go(client, listing_dir=directory)
             self.assertEqual([], [path for _, path in client.writes() if "creenshot" in path and "set65" not in path])
 
-    def test_a_version_in_review_gets_nothing(self):
+    def test_a_version_in_review_gets_only_the_promotional_text(self):
         with tempfile.TemporaryDirectory() as tmp:
             client = FakeClient([ON_SALE, version("0.5.0", "IN_REVIEW", "50099")])
             go(client, listing_dir=self.listing(tmp))
+            bodies = [body["data"]["attributes"] for method, _, body in client.calls if method != "GET"]
+            self.assertEqual([{"promotionalText": "Promo"}] * 2, bodies)  # on sale, and in review
+            client = FakeClient([ON_SALE, version("0.5.0", "IN_REVIEW", "50099")])
+            go(client, listing_dir=self.listing(tmp), dry_run=True)
             self.assertEqual([], client.writes())
 
     def test_a_text_apple_would_refuse_stops_before_the_first_write(self):
@@ -374,12 +382,29 @@ class Listing(unittest.TestCase):
             frame = next(at for at in range(len(content)) if content[at] == 0xFF and content[at + 1] in (0xC0, 0xC2))
             height, width = struct.unpack(">HH", content[frame + 5:frame + 9])
             self.assertEqual((1320, 2868), (width, height), picture.name)
-        play = (ROOT / "docs/internal/play-listing/listing.md").read_text()
-        short = play.split("Short description (80 max):\n")[1].split("\n")[0]
-        full = play.split("Full description:\n")[1].split("\nGraphics (this folder)")[0]
-        self.assertLessEqual(len(short), 80)
-        self.assertLessEqual(len(full), 4000)
-        self.assertNotRegex(short + full, r"(?i)iphone|ipad|\bios\b|app store|testflight|live activit")
+        listing = ROOT / "docs/internal/play-listing"
+        for kind, name in (("shortDescription", "short-description"), ("fullDescription", "full-description")):
+            self.assertTrue(play.read_text(kind, listing / f"{name}.txt"))
+
+    def test_play_stops_at_a_text_it_would_refuse_and_at_a_second_language(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for text in ("", "s" * 81, "On your iPhone"):
+                path = pathlib.Path(tmp) / "short.txt"
+                path.write_text(text)
+                with self.subTest(text=text), self.assertRaises(SystemExit):
+                    play.read_text("shortDescription", path)
+        play.only_language([{"language": "en-US"}], "en-US")
+        with self.assertRaisesRegex(SystemExit, "zh-CN"):
+            play.only_language([{"language": "en-US"}, {"language": "zh-CN"}], "en-US")
+
+    def test_a_promotional_text_apple_refuses_is_said_and_stops_nothing(self):
+        class Refuses:
+            def api_request(self, method, path, body=None):
+                if method == "PATCH":
+                    raise store.asc_upload.AppStoreConnectHTTPError(409, "locked")
+                return {"data": [{"id": "l", "attributes": {"locale": "en-US", "promotionalText": None}}]}
+        said = store.put_promotional(Refuses(), [ON_SALE, None], "Promo")
+        self.assertEqual(["Promotional text of 0.4.9 (READY_FOR_DISTRIBUTION) was not taken: HTTP 409"], said)
 
     def test_rows_that_take_a_moment_to_appear_are_waited_for(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -390,7 +415,7 @@ class Listing(unittest.TestCase):
             def later(seconds):
                 waits.append(seconds)
                 client.info_states = ["PREPARE_FOR_SUBMISSION"]
-            store.run(client, APP, {"0.5.3"}, False, pathlib.Path(tmp), sleep=later, listing_dir=self.listing(tmp))
+            store.run(client, APP, {"0.5.3"}, pathlib.Path(tmp), sleep=later, listing_dir=self.listing(tmp))
             self.assertEqual([15], waits)
             self.assertIn(("PATCH", "/reviewSubmissions/s1"), client.writes())
 

@@ -5,40 +5,8 @@ Default language: English (United States). App, Free.
 Category: Productivity. Contact: support@mewla.ai. Website: https://mewla.ai
 Privacy policy: https://mewla.ai/privacy/  (exists, last updated 30 Nov 2026)
 
-Short description (80 max):
-Naps all day. Ships all night. Run AI agents from your phone.
-
-Full description:
-Naps all day. Ships all night.
-
-Tell Brain the goal. It leads a team of agents on your own computer, and calls you only when it matters.
-
-ONE GOAL. MANY AGENTS.
-Brain divides the work, runs tasks in parallel and checks each result.
-
-MORE THAN CODE.
-Ask Brain to research venues, watch servers, plan your day, draw or draft a message.
-
-YOUR COMPUTERS. YOUR TOOLS.
-Brain runs tasks across your own machines and uses the apps you connect.
-
-ON TIME. OR WHEN THINGS CHANGE.
-Schedule a weekly roundup or let Brain watch quietly until something changes.
-
-ONLY WHEN BRAIN NEEDS YOU.
-Get a push when a decision is yours and answer with one tap. Widgets show what’s running at a glance.
-
-TAKE OVER FROM YOUR PHONE.
-Read a session, type in the terminal or tap directly on your computer’s screen.
-
-YOUR AGENTS, YOUR MODELS
-Works with Claude Code, Codex, Grok, Pi, OpenCode and Antigravity. Any model behind them: your own OpenAI, Anthropic, DeepSeek or OpenRouter key, a gateway, or a local model.
-
-WHAT YOU NEED
-Mewla on a computer you own. Get it at mewla.ai, then scan its code with this app to connect. Keep your computer on with an agent like Claude Code or Codex signed in.
-
-YOUR WORK STAYS YOURS
-Connects directly to your computer, or through a relay that forwards only encrypted bytes. No ads. No tracking. Agents run with your full permissions and can act without asking.
+Short description (80 max): short-description.txt. Full description (4000 max): full-description.txt.
+`android-play-listing.yml` puts both and the pictures below on Play; nothing else there is written.
 
 Graphics (this folder): icon-512.png; feature-1024x500.png; phone-1..7 (1080x1920), tablet7-1..6 and tablet10-1..6 (1920x1080; without the last picture, whose headline says "phone"). The same pictures as the App Store's (../app-store-listing), with the Android app in an Android frame. ../store-art/render.sh draws them; ../store-art/README.md says how.
 

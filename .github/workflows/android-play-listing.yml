@@ -1,9 +1,10 @@
-name: Google Play listing images
+name: Google Play listing
 
-# Replaces the en-US phone screenshots, 7-inch and 10-inch tablet screenshots and feature graphic of ai.mewla on Google Play with the ones in
+# Replaces the en-US short and full description, phone screenshots, 7-inch and 10-inch tablet screenshots and feature graphic of ai.mewla on Google Play with the ones in
 # docs/internal/play-listing/ (rendered by docs/internal/store-art/render.sh), through the Play Developer API with
 # google-api-python-client (scripts/google-play-listing-images.py): one edit deletes and uploads those image types,
-# then commits; a fresh edit lists each back and checks their sha256. Nothing else in the listing changes.
+# then commits; a fresh edit reads the words back, lists each picture and checks their sha256. Nothing else in the
+# listing changes, and no release writes to it (android-play.yml writes only its track). A second language stops the run.
 # Manual dispatch only; runs the files of the dispatched commit.
 #
 # Secret: MEWLA_PLAY_SERVICE_ACCOUNT_JSON (environment google-play). Docs: docs/ci-release.md#google-play
@@ -12,13 +13,14 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "commit replaces the images (Play sends them for review); validate-only uploads, validates and discards"
+        description: "commit replaces the images (Play sends them for review); validate-only uploads, validates and discards; read prints what Play has"
         required: true
         type: choice
         default: commit
         options:
           - commit
           - validate-only
+          - read
 
 concurrency:
   group: android-play-listing
@@ -29,7 +31,7 @@ permissions:
 
 jobs:
   images:
-    name: Replace listing images
+    name: Replace the listing
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: google-play
@@ -39,7 +41,7 @@ jobs:
       - name: Install the Google API client
         run: python3 -m pip install --quiet --user google-api-python-client==2.160.0 google-auth==2.38.0
 
-      - name: Replace phone and tablet screenshots and feature graphic
+      - name: Replace the words, screenshots and feature graphic
         env:
           MEWLA_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.MEWLA_PLAY_SERVICE_ACCOUNT_JSON }}
           KEY_PATH: ${{ runner.temp }}/mewla-play-service-account.json
@@ -51,6 +53,10 @@ jobs:
             exit 1
           fi
           (umask 077 && printf '%s' "$MEWLA_PLAY_SERVICE_ACCOUNT_JSON" > "$KEY_PATH")
+          if [[ "$MODE" == read ]]; then
+            python3 scripts/google-play-listing-images.py --package ai.mewla --service-account "$KEY_PATH" --read
+            exit 0
+          fi
           extra=()
           [[ "$MODE" == validate-only ]] && extra=(--validate-only)
           python3 scripts/google-play-listing-images.py --package ai.mewla --language en-US \
@@ -58,7 +64,9 @@ jobs:
             --feature docs/internal/play-listing/feature-1024x500.png \
             --phones docs/internal/play-listing/phone-*.png \
             --seven docs/internal/play-listing/tablet7-*.png \
-            --ten docs/internal/play-listing/tablet10-*.png
+            --ten docs/internal/play-listing/tablet10-*.png \
+            --short docs/internal/play-listing/short-description.txt \
+            --full docs/internal/play-listing/full-description.txt
 
       - name: Remove the service account key
         if: always()

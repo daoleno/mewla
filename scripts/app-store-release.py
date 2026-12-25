@@ -6,7 +6,8 @@ Decided by plan() (no I/O), then applied:
   (VALID, not expired) is the next App Store version, with English "What's New" from
   release-notes/<version>.json, released automatically once Apple approves it. Its subtitle, texts and
   pictures are the repository's (docs/internal/app-store-listing), not the last version's.
-- One version in review at a time. Nothing in review is ever withdrawn or changed: newer releases
+- One version in review at a time. Nothing in review is ever withdrawn, and only its promotional text, which
+  Apple does not review, is changed (it and the version on sale say what the repository says): newer releases
   wait, and when the review ends the newest one goes (the ones between are on sale inside it).
 - A rejected version is held for a person: nothing is sent until someone runs --resubmit.
 
@@ -389,6 +390,26 @@ def put_pictures(client: Any, localization_id: str, pictures: list[pathlib.Path]
     client.api_request("PATCH", f"/appScreenshotSets/{mine}/relationships/appScreenshots", {"data": placed})
 
 
+def put_promotional(client: Any, versions: list[dict[str, Any] | None], text: str) -> list[str]:
+    """The one text Apple lets change at any time, without a review: on the version on sale and on the one in review.
+    What was done, or why not. Never an error: the next version carries the text anyway."""
+    said = []
+    for version in versions:
+        if not version:
+            continue
+        name = f"{version['version']} ({version['state']})"
+        try:
+            rows = client.api_request("GET", f"/appStoreVersions/{version['id']}/appStoreVersionLocalizations").get("data", [])
+            mine = next((row for row in rows if row["attributes"].get("locale") == LISTING_LOCALE), None)
+            if mine and mine["attributes"].get("promotionalText") != text:
+                client.api_request("PATCH", f"/appStoreVersionLocalizations/{mine['id']}",
+                                   data("appStoreVersionLocalizations", mine["id"], {"promotionalText": text}))
+                said.append(f"Promotional text of {name} is the repository's now")
+        except asc_upload.AppStoreConnectHTTPError as exc:
+            said.append(f"Promotional text of {name} was not taken: HTTP {exc.status}")
+    return said
+
+
 def put_listing(client: Any, app_id: str, version_id: str, listing: dict[str, Any],
                 sleep: Callable[[float], None] = time.sleep) -> None:
     """The repository's words and pictures into the version being prepared, instead of the copies Apple made of the last one's.
@@ -570,6 +591,7 @@ def markdown(decided: dict[str, Any], dry_run: bool, notes: str | None) -> str:
                      f"({'held by MEWLA_APP_STORE_HOLD: ' + decided['hold'] if decided.get('hold') else decided['reason']})")
     else:
         lines.append(f"- {decided['action'].capitalize()}: {decided['reason']}")
+    lines += [f"- {line}" for line in decided.get("promotional", [])]
     if notes:
         lines += ["", "What's New:", "", notes]
     return "\n".join(lines) + "\n"
@@ -626,6 +648,9 @@ def run(client: Any, app_id: str, releases: set[str], notes_dir: pathlib.Path,
             submit(client, app_id, decided, notes, sleep, held=bool(decided["hold"]), video=video, listing=listing)
         elif decided["action"] == "send" and not decided["hold"]:
             send(client, app_id, decided["current"]["id"])
+        if decided["action"] in ("wait", "idle") and listing_dir.is_dir():
+            decided["promotional"] = put_promotional(
+                client, [decided["on_sale"], decided["current"]], read_listing(listing_dir)["texts"]["promotionalText"])
     return decided, notes, submissions
 
 
