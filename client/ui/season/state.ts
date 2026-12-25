@@ -3,6 +3,8 @@ import { isChristmas } from "../../core/season/christmas";
 import { clock, ensureZones, zoneKnown } from "../calendar/clock";
 
 const on = signal(false);
+/** False in the tests' app (FakeDaemonApp.tsx) but for those of the season: today is Christmas on their phone too. */
+export const seasonShown = signal(true);
 
 /** It is Christmas on this phone (`core/season/christmas.ts`). */
 export const christmas = (): boolean => on();
@@ -14,6 +16,6 @@ export function followChristmas(): void {
   effect(() => {
     lifecycle();
     const { zones } = clock();
-    on.set(zoneKnown() && zones.knows(zones.device) && isChristmas(Date.now(), zones));
+    on.set(seasonShown() && zoneKnown() && zones.knows(zones.device) && isChristmas(Date.now(), zones));
   });
 }

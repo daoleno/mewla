@@ -5,8 +5,12 @@ import { expoTokenService, paired, phoneHost } from "../testing/fixtures";
 const APP = "../FakeDaemonApp.tsx";
 const SLOW = { timeout: 40_000 };
 const CHRISTMAS = "2026-12-25T02:00:00Z";
+const inSeason = () => {
+  const host = phoneHost({});
+  return { ...host, params: { ...host.params, christmas: true } };
+};
 const phone = (time: string, options: Record<string, unknown> = {}) =>
-  open(APP, { host: phoneHost({}), storage: paired, platform: "android", network: expoTokenService, clock: { time: Date.parse(time) }, width: 390, height: 844, ...options });
+  open(APP, { host: inSeason(), storage: paired, platform: "android", network: expoTokenService, clock: { time: Date.parse(time) }, width: 390, height: 844, ...options });
 type Phone = Awaited<ReturnType<typeof phone>>;
 /** The rest of the page has come, and the season had its chance. */
 const settled = async (app: Phone) => {
@@ -57,6 +61,12 @@ describe("Christmas on the phone", () => {
     expect(plays()).toBe(true);
     await app.host.send("links.open", { url: "mewla://calendar" });
     await app.waitUntil(() => !plays(), SLOW);
+  }, 30_000);
+
+  test("a test that does not ask for it has none of it, whatever the day", async () => {
+    const app = await phone(CHRISTMAS, { host: phoneHost({}) });
+    await settled(app);
+    expect(app.count("id:snow-rim")).toBe(0);
   }, 30_000);
 
   test("less motion: no snow, the rim whole at once", async () => {
