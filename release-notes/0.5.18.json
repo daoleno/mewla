@@ -3,6 +3,7 @@
   "date": "2026-12-25",
   "highlights": [],
   "fixes": [
-    "On Android, parts of a page no longer stand tilted after Mewla updates itself."
+    "On Android, parts of a page no longer stand tilted after Mewla updates itself.",
+    "The live notification no longer counts questions of a Work you snoozed or finished."
   ]
 }
