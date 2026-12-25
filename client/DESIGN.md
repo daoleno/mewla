@@ -62,6 +62,14 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   into Brain's composer the same way: files that upload at once,
   text below the draft, nothing sent by itself (`ui/more/files/shareIn.ts`).
 
+- **Christmas 2026** (owner 12-25, a surprise; `ui/season`, `core/season`): on 24, 25 and 26 December by the phone's
+  own date, snow over Brain's chat as it opens (25 s, not again within 20 minutes), a rim of snow on the composer that
+  grows under it, and the cat asleep on the rim in a red hat; a tap and it sings. The rim and the cat stand on the
+  composer's `trim`: the cat's own height kept free over the field (more while it sits up to sing), nothing covered; where the keyboard leaves a small phone under 440
+  points the cat goes and the rim stays. Reduced motion: no snow. No words, no setting; the phones only, not a browser or the Mac. The song
+  plays through `Video`: `AudioPlayer` needs a capability in `nsh.json`, which is in the native key, so no installed
+  app would be offered the update. Its folders go in the release after.
+
 ## Navigation
 
 - **Phone.** The app bar has the menu (☰), the Brain · Sessions switch (text
