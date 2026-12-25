@@ -201,9 +201,8 @@ sys.exit(1)' "$name") || die "no simulator named $name"
 }
 
 # ---- appstore: the App Store's 6.9" iPhone set (a Mac) -------------------------------------------------------------------
-# Raw simulator captures of client/ui/fixture/AppStoreShots.test.tsx's five scenes (Brain, the Sessions tray, a Session,
-# a Work, the computer), light, at the simulator's own size (iPhone 17 Pro Max: 1320x2868), into $proof/appstore. Nothing
-# in the repository changes: App Store Connect takes these files as they are.
+# Raw simulator captures of client/ui/fixture/store/StoreShots.test.tsx's scenes, light, at the simulator's own size
+# (iPhone 17 Pro Max: 1320x2868), into $proof/appstore/NAME.png.
 appstore_lane() {
   [[ "$(uname -s)" == Darwin ]] || die "appstore: run it on a Mac with Xcode's iOS simulator"
   local name="${IOS_DEVICE:-iPhone 17 Pro Max}" udid
@@ -220,14 +219,14 @@ sys.exit(1)' "$name") || die "no simulator named $name"
     --batteryState discharging --batteryLevel 100
   xcrun simctl ui "$udid" appearance light
   mkdir -p "$proof/appstore"
-  rm -f "$proof"/appstore-*.ready.png
-  (cd "$proof" && "$nsh" test --target ios --device "$udid" "$client/ui/fixture/AppStoreShots.test.tsx") > "$proof/appstore-test.log" 2>&1 &
+  rm -f "$proof"/store-*.ready.png
+  (cd "$proof" && "$nsh" test --target ios --device "$udid" "$client/ui/fixture/store/StoreShots.test.tsx") > "$proof/appstore-test.log" 2>&1 &
   local test=$! scene i
-  for scene in 1-brain 2-sessions 3-session 4-work 5-computer; do
-    for i in $(seq 1 300); do [[ -f "$proof/appstore-$scene.ready.png" ]] && break; kill -0 "$test" 2>/dev/null || break; sleep 1; done
-    [[ -f "$proof/appstore-$scene.ready.png" ]] || { cat "$proof/appstore-test.log" >&2; die "appstore: scene $scene did not open"; }
-    sleep 1
-    xcrun simctl io "$udid" screenshot "$proof/appstore/iphone69-$scene.png" >/dev/null
+  for scene in morning goal work calendar ask venues; do   # StoreShots.test.tsx's order
+    for i in $(seq 1 1500); do [[ -f "$proof/store-$scene.ready.png" ]] && break; kill -0 "$test" 2>/dev/null || break; sleep 0.2; done
+    [[ -f "$proof/store-$scene.ready.png" ]] || { cat "$proof/appstore-test.log" >&2; die "appstore: scene $scene did not open"; }
+    sleep 0.5
+    xcrun simctl io "$udid" screenshot "$proof/appstore/$scene.png" >/dev/null
     log "appstore: $scene"
   done
   wait "$test" || { cat "$proof/appstore-test.log" >&2; die "appstore: the scenes test failed"; }

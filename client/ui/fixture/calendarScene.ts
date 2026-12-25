@@ -19,9 +19,14 @@ export function calendarScene(): CalendarScene | null {
  */
 export function useCalendarScene(next: CalendarScene): void {
   scene = next;
+  startClockAt(next.at);
+}
+
+/** Moves the fixture's clock to `hhmm` (local time) today, or on `day` (year, month from 0, date); it runs on from there. */
+export function startClockAt(hhmm: string, day?: [number, number, number]): void {
   const Real = Date;
-  const [h, m] = next.at.split(":").map(Number);
-  const target = new Real(Real.now());
+  const [h, m] = hhmm.split(":").map(Number);
+  const target = day ? new Real(...day) : new Real(Real.now());
   target.setHours(h, m, 0, 0);
   const offset = target.getTime() - Real.now();
   class Pinned extends Real {
