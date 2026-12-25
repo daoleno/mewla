@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"testing"
 )
 
@@ -135,5 +136,37 @@ func TestSendLiveGoesOnlyToDevicesThatAskedAndSurvivesReRegistration(t *testing.
 	client.ForgetDevice("phone")
 	if err := client.SendLive(map[string]any{"seq": "2"}); !errors.Is(err, ErrNotLiveCapable) {
 		t.Fatalf("a forgotten device keeps no live state: %v", err)
+	}
+}
+
+func TestALiveRefreshGoesOnlyWhereTheCountsAreReadAndSurvivesARestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "push.json")
+	all := func(string) bool { return true }
+	client := New()
+	if err := client.Persist(path, all); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"plain", "read", "deaf"} {
+		client.SetRegistration(id, "ExponentPushToken["+id+"]", "srv")
+		client.SetLiveCapable(id, id != "deaf")
+		client.SetLiveRefresh(id, id != "plain")
+	}
+	again := New()
+	if err := again.Persist(path, all); err != nil {
+		t.Fatal(err)
+	}
+	sent := capture(t, again, `{"data":{"status":"ok","id":"t1"}}`)
+	if !again.LiveRefresh() || len(again.refreshTargets()) != 1 {
+		t.Fatalf("targets = %d, want the one phone that shows live state and has a reader", len(again.refreshTargets()))
+	}
+	if err := again.SendLiveRefresh(map[string]any{"seq": 1}); err != nil {
+		t.Fatal(err)
+	}
+	if to := (*sent)["to"]; to != "ExponentPushToken[read]" {
+		t.Fatalf("to = %v", to)
+	}
+	again.SetLiveRefresh("read", false)
+	if again.LiveRefresh() || !errors.Is(again.SendLiveRefresh(nil), ErrNotLiveCapable) {
+		t.Fatal("taken back: nothing is said twice")
 	}
 }

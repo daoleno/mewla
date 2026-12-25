@@ -31,6 +31,17 @@ object LiveRules {
     return state.epoch == memory.epoch && state.seq <= memory.seq
   }
 
+  /** The newest state or the same one again; not an older one that came late. */
+  fun holds(state: LiveState, memory: LiveMemory): Boolean =
+    state.epoch > memory.epoch || (state.epoch == memory.epoch && state.seq >= memory.seq)
+
+  /**
+   * The state the notification already shows, said again (the daemon's refresh): shown again, silently. It heals one
+   * the system cleared, and Android delivers an app's pushes later once they show nothing for days.
+   */
+  fun showsAgain(state: LiveState, memory: LiveMemory): Boolean =
+    state.epoch == memory.epoch && state.seq == memory.seq && !state.isIdle && state.runKey != memory.dismissedKey
+
   /** (epoch, seq) order: whether [state] is older than [other]. */
   fun isOlder(state: LiveState, other: LiveState): Boolean =
     state.epoch < other.epoch || (state.epoch == other.epoch && state.seq < other.seq)

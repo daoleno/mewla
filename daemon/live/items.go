@@ -177,8 +177,7 @@ func project(in Input, now time.Time) surface {
 	works := map[string]brain.CurrentWork{}
 	for _, work := range in.Snapshot.CurrentWork {
 		works[work.ID] = work
-		if strings.TrimSpace(work.Question) == "" || work.Status == brain.WorkDone || work.Status == brain.WorkCancelled ||
-			work.SnoozedUntil != nil && work.SnoozedUntil.After(now) {
+		if !asksNow(work, now) {
 			continue
 		}
 		out.requests++

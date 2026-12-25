@@ -100,6 +100,33 @@ With nothing running or waiting, they go away. One you dismiss stays away
 until a new Worker starts or a new question arrives. They show the current
 computer only.
 
+### Share the counts with another app
+
+On Android, another app on the phone can show how many things need you and how
+many are in progress: a watch companion, a launcher, an automation app. It
+reads these two numbers and when they were last true, nothing else: no titles,
+questions or messages.
+
+The app asks once, in Android's own dialog. Take it back in Android's settings,
+under that app's permissions. No app reads anything until you allow it.
+
+For the app's author (`ai.mewla` is Mewla's package):
+
+- Declare and request `ai.mewla.permission.READ_COUNTS`, a runtime permission,
+  and list `ai.mewla` under `<queries>`.
+- Query `content://ai.mewla.counts/current`: one row of `needs_you`,
+  `in_progress` and `as_of` (Unix milliseconds), or none while Mewla knows
+  nothing. They are the current computer's.
+- To be woken, declare an exported receiver for
+  `ai.mewla.action.COUNTS_CHANGED`. The broadcast carries no numbers: query. A
+  content observer or a content-triggered job works too.
+- `as_of` moves at least every 15 minutes while something needs you or runs and
+  both the computer and the phone are online: once an app on the phone may read
+  the counts, the computer repeats an unchanged state, from the next time Mewla
+  connects. An older `as_of` means the numbers may no longer hold.
+
+iOS has no such way between apps, so it is not offered there.
+
 ### Limits
 
 - **iOS**: a Live Activity can start only while the app is open, so a run's

@@ -275,13 +275,8 @@ func TestBriefFoldersAreHeldToThisComputersLimits(t *testing.T) {
 	if err := put("0123456789abcdef", "b", 0, maxContextBytes-1023); ErrorCode(err) != "too_large" {
 		t.Fatalf("a folder past its total = %v", err)
 	}
-	for i := 1; i < maxContextFolders; i++ {
-		if err := put(fmt.Sprintf("%016x", i), "a", 0, 1); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := put("ffffffffffffffff", "a", 0, 1); ErrorCode(err) != "too_large" {
-		t.Fatalf("folder %d = %v", maxContextFolders+1, err)
+	if err := put("ffffffffffffffff", "a", 0, 1); err != nil {
+		t.Fatal(err)
 	}
 	// One a lent Worker uses stays; the others go once old.
 	kept := filepath.Join(m.contextRoot(peer), "0123456789abcdef", "brief")

@@ -1,4 +1,4 @@
-import { cleanup, effect, keyboardFrame, keymap, platform, signal, Text, untracked, View, type InputRef } from "nsh";
+import { cleanup, colorScheme, effect, keyboardFrame, keymap, platform, signal, Text, untracked, View, type InputRef, type Signal } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Icon } from "../icons/Icon";
 import type { Draft } from "../../core/conversation/draft";
@@ -7,6 +7,8 @@ import { composerKeyIntent } from "../../core/web/shortcuts";
 import { registerComposer } from "../shell/desktop/keys";
 import { belowSections, bottomBarInset } from "../shell/below";
 import { keyboardLift } from "../../core/shell/belowStack";
+import { CAPSULE } from "../../core/shell/capsule";
+import { CanvasFade } from "../kit/CanvasFade";
 import { composerSize } from "../kit/density";
 import { delayed, Spinner } from "../kit/wait";
 import { RING } from "../../core/motion/tokens";
@@ -136,6 +138,12 @@ export function Composer(props: {
   onStop: () => void;
   /** Whether the page is on screen: only then does it lift for the keyboard. */
   active?: () => boolean;
+  /**
+   * The composer floats over the thread beside it in a column (owner 12-25): nothing is drawn behind it, the thread
+   * runs under it to the bottom of the page, and its height as it now stands (chips, several lines, what sits on it)
+   * is kept here, for the thread to end above it (`ChatTimeline`'s `under`). None: it stands under what comes before it.
+   */
+  over?: Signal<number>;
   /** "+" at the left of the field, in the tools row while the composer is open: what it attaches into. */
   attach?: ComposerAttach;
   /**
@@ -331,22 +339,30 @@ export function Composer(props: {
       </SendButton></If>
   );
   const placeholder = () => (disabled() && props.disabledReason ? props.disabledReason() : suggested() || (typeof props.placeholder === "function" ? props.placeholder() : props.placeholder));
+  // Above the keyboard when it is up; else clear of the gesture bar (Android draws edge to edge), which lies under the stack.
+  const lift = () => (props.active && !props.active() ? 0 : keyboardLift(keyboardFrame().height, belowSections()));
+  const foot = () => 10 + (keyboardFrame().height > 0 ? 0 : bottomBarInset());
+  const over = props.over;
+  if (over) cleanup(() => over.set(0));
   return (
-    // The dock (soft-final SPEC §11 Composer): on the canvas, 8 above and 12 at the sides, no rule above it.
-    <View testID="composer-dock" class={`bg-background ${size.dock}`}
-      // Above the keyboard when it is up; else clear of the gesture bar (Android draws edge to edge), which lies under the stack.
-      style={{
-        marginBottom: props.active && !props.active() ? 0 : keyboardLift(keyboardFrame().height, belowSections()),
-        paddingBottom: 10 + (keyboardFrame().height > 0 ? 0 : bottomBarInset()),
-      }}>
+    <>
+    {/* Floating, the keyboard's room is still the column's: the thread ends at the keyboard, and only the composer lies over it. */}
+    <If when={over}><View style={{ height: lift() }} /></If>
+    {/* The dock (soft-final SPEC §11 Composer): 8 above and 12 at the sides, nothing painted; its own room takes no touch. */}
+    <View testID="composer-dock" class={over ? `absolute left-0 right-0 ${size.dock}` : size.dock}
+      onLayout={over ? ({ bounds }) => over.set(bounds.size.height) : undefined}
+      style={{ ...(over ? { bottom: lift() } : { marginBottom: lift() }), paddingBottom: foot(), pointerEvents: "box-none" }}>
+      {/* What passes under the field's foot goes out softly into the canvas, down to the screen's edge; none of it shows above the field. */}
+      <If when={over}><CanvasFade testID="composer-fade" edge="bottom" fade={foot() + size.fade} /></If>
       {props.children as never}
       {/* One surface pill, 52 high and growing to 128: attach inside at the left, Send inside at the right. Open (a
           control beside Send, or a draft past one line): the field across the top, a tools row below ([+] … control,
           Send). The field stays where it is in the tree, so it keeps the focus (and an input method's composition) as
           the composer opens. */}
-      <View testID="composer-field" class={`bg-card ${size.field} ${disabled() ? "opacity-40" : ""}`}>
+      {/* Disabled, what is in the field dims and its surface stays whole: the thread passes behind it. */}
+      <View testID="composer-field" class={`bg-sheet-surface ${size.field}`} style={{ boxShadow: size.ring && colorScheme() !== "dark" ? CAPSULE.lightShadow : undefined }}>
         <If when={props.attach && props.attach.uploads.items().length > 0}><AttachmentTray uploads={props.attach!.uploads} /></If>
-        <View class="flex-row items-end">
+        <View class={`flex-row items-end ${disabled() ? "opacity-40" : ""}`}>
           <If when={!expanded()}>{leading() as never}</If>
           <View class="min-w-0 flex-1">
             <Input testID="composer" multiline value={value()} autoFocus={props.autoFocus} ref={(ref) => (input = ref)}
@@ -388,11 +404,12 @@ export function Composer(props: {
           </View>
           <If when={!expanded()}>{sendOrStop()}</If>
         </View>
-        <If when={expanded()}><View testID="composer-tools" class="flex-row items-center">
+        <If when={expanded()}><View testID="composer-tools" class={`flex-row items-center ${disabled() ? "opacity-40" : ""}`}>
             {leading() as never}
             <View class="min-w-0 flex-1 flex-row justify-end pl-2">{props.beside?.render() as never}</View>
             {sendOrStop()}
           </View></If>
+        <If when={size.ring}><View class={`absolute inset-0 border border-border ${size.ring}`} style={{ pointerEvents: "none" }} /></If>
       </View>
       <If when={props.attach && offer().kind === "sheet"}><AttachSheet open={sheetOpen} sources={() => { const current = offer(); return current.kind === "sheet" ? current.sources : []; }}
           onPick={pick} onClose={() => {
@@ -400,6 +417,16 @@ export function Composer(props: {
             focusBack(refocus);
             refocus = false;
           }} /></If>
+    </View>
+    </>
+  );
+}
+
+/** A line said over the composer (why it can't send, what went wrong): on a surface of its own, as the thread passes behind it. */
+export function DockLine(props: { testID?: string; class?: string; onPress?: () => void; children: string }) {
+  return (
+    <View testID={props.testID} onPress={props.onPress} class="mb-1.5 max-w-full self-center rounded-(--radius-control) border border-border bg-sheet-surface px-3 py-1.5">
+      <Text class={`text-center text-sub ${props.class ?? "text-muted-foreground"}`}>{props.children}</Text>
     </View>
   );
 }

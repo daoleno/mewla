@@ -31,6 +31,7 @@ type storedRegistration struct {
 	Platform  string `json:"platform,omitempty"`
 	Quiet     bool   `json:"quiet,omitempty"`
 	Live      bool   `json:"live,omitempty"`
+	Refresh   bool   `json:"live_refresh,omitempty"`
 }
 
 // Persist loads the registrations kept at path, keeping only devices trusted
@@ -74,6 +75,12 @@ func (c *Client) Persist(path string, trusted func(deviceID string) bool) error 
 			}
 			c.liveDevices[device.DeviceID] = true
 		}
+		if device.Refresh {
+			if c.liveRefresh == nil {
+				c.liveRefresh = map[string]bool{}
+			}
+			c.liveRefresh[device.DeviceID] = true
+		}
 	}
 	if dropped {
 		c.saveLocked()
@@ -90,7 +97,7 @@ func (c *Client) saveLocked() {
 	stored := storedRegistrations{Version: registrationsVersion, Devices: []storedRegistration{}}
 	for id, r := range c.registrations {
 		stored.Devices = append(stored.Devices, storedRegistration{
-			DeviceID: id, Token: r.token, ServerRef: r.serverRef, Platform: r.platform, Quiet: r.quiet, Live: c.liveDevices[id],
+			DeviceID: id, Token: r.token, ServerRef: r.serverRef, Platform: r.platform, Quiet: r.quiet, Live: c.liveDevices[id], Refresh: c.liveRefresh[id],
 		})
 	}
 	sort.Slice(stored.Devices, func(i, j int) bool { return stored.Devices[i].DeviceID < stored.Devices[j].DeviceID })

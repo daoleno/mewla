@@ -20,9 +20,12 @@
 #   scripts/shots/product-shots.sh ios      on a Mac with Xcode: the fixture in NSH's iOS development host in the iOS simulator
 #                                           (`nsh test --target ios` of client/ui/fixture/ProductShots.test.tsx, IOS_DEVICE, default
 #                                           "iPhone 17"): the Gallery's iPhone.
-#   scripts/shots/product-shots.sh appstore on a Mac with Xcode: the App Store's 6.9" iPhone set, raw simulator captures of
-#                                           client/ui/fixture/AppStoreShots.test.tsx (IOS_DEVICE, default "iPhone 17 Pro Max") in
-#                                           $PROOF/appstore; nothing in the repository changes.
+#   scripts/shots/product-shots.sh appstore on a Mac with Xcode: the iPhone in the App Store's pictures, raw simulator captures
+#                                           of client/ui/fixture/store/StoreShots.test.tsx (IOS_DEVICE, default "iPhone 17 Pro
+#                                           Max") in $PROOF/appstore, for docs/internal/store-art/captures/ios.
+#   scripts/shots/product-shots.sh play     the Android phone, 7" and 10" tablets in Google Play's pictures, on the lane phone:
+#                                           the same store scenes (client/ui/fixture/store/*App.tsx) in $PROOF/play, for
+#                                           docs/internal/store-art/captures. `play goal` takes only that entry's.
 #   scripts/shots/product-shots.sh web-phone  the Gallery's iPhone without a Mac: Mewla web as a phone's browser shows it
 #                                           (scripts/shots/web-phone.mjs, Playwright Chromium as a touch phone 393x852: NSH
 #                                           measures the phone idiom, so the app takes the phone's layout). No status bar
@@ -73,7 +76,7 @@ record() { python3 -I "$here/manifest.py" record "$@"; }
 scenes() { NSH="$nsh" python3 -I "$here/manifest.py" scenes >&2; }
 
 # ---- android: the lane phone, the Mewla Dev app ---------------------------------------------------------------------
-android_lane() {
+android_up() { # the lane phone ready for pictures: its helpers, its status bar, and everything put back at exit
   local S="${SERIAL:-emulator-5584}"
   phone="$client/scripts/phone.sh" dev=""   # global: the EXIT trap reads them
   export ANDROID_SERIAL="$S"
@@ -98,19 +101,27 @@ android_lane() {
     adb shell input tap 894 1344   # "Load Mewla Dev from 10.0.2.2:PORT?" › Load (the Dev app's dialog on the 1080x2400 lane phone)
     settle 10
   }
+  statusbar() { # a product picture's: 9:41, full battery, Wi-Fi, no notifications (System UI demo mode). Again after a new screen size: the icons double.
+    adb shell 'settings put global sysui_demo_allowed 1; am broadcast -a com.android.systemui.demo -e command exit;
+      am broadcast -a com.android.systemui.demo -e command enter;
+      am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0941;
+      am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false;
+      am broadcast -a com.android.systemui.demo -e command network -e wifi show -e level 4 -e fully true -e mobile hide;
+      am broadcast -a com.android.systemui.demo -e command notifications -e visible false' >/dev/null
+  }
   both() { # both NAME: the screen as it is, light and dark
     scheme light; cap "$1-light"; scheme dark; cap "$1-dark"; scheme light
   }
   trap 'adb shell cmd uimode night no >/dev/null 2>&1; adb shell wm size reset >/dev/null 2>&1; adb shell wm density reset >/dev/null 2>&1;
+        adb shell wm set-ignore-orientation-request false >/dev/null 2>&1; adb shell wm user-rotation free >/dev/null 2>&1;
         adb shell am broadcast -a com.android.systemui.demo -e command exit >/dev/null 2>&1; [[ -n "$dev" ]] && kill "$dev" 2>/dev/null;
         "$phone" down >/dev/null 2>&1 || true' EXIT
   "$phone" up
-  # The status bar of a product picture: 9:41, full battery, Wi-Fi, no notifications (System UI demo mode).
-  adb shell 'settings put global sysui_demo_allowed 1; am broadcast -a com.android.systemui.demo -e command enter;
-    am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0941;
-    am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false;
-    am broadcast -a com.android.systemui.demo -e command network -e wifi show -e level 4 -e mobile hide;
-    am broadcast -a com.android.systemui.demo -e command notifications -e visible false' >/dev/null
+  statusbar
+}
+
+android_lane() {
+  android_up
   if [[ "${1:-}" != first-run ]]; then
   # The real app as the snapshot opens it (App.tsx on the lane's test daemon): the header the fixture's must match.
   settle 3; both real-app
@@ -162,6 +173,51 @@ for real, shot in (("real-app", "android-brain"), ("real-app-fold", "fold-brain"
 PY
 }
 
+# ---- play: the Android phone and tablets in Google Play's pictures ------------------------------------------------------
+# The store scenes (client/ui/fixture/store) on the lane phone, each at three sizes: the phone itself, and the same panel
+# made a 1920x1080 landscape tablet at 320 dpi (960x540 dp, 7") and 240 dpi (1280x720 dp, 10"), both in the wide layout.
+# Into $proof/play/{phone,tablet7,tablet10}/NAME.png, for docs/internal/store-art/captures: look at each first. About 3 minutes.
+play_lane() {
+  local only=" ${*:-morning goal ask venues session} "
+  mkdir -p "$proof/play/phone" "$proof/play/tablet7" "$proof/play/tablet10"
+  android_up
+  size() { # size phone|tablet7|tablet10
+    if [[ $1 == phone ]]; then
+      adb shell 'wm size reset; wm density reset; wm set-ignore-orientation-request false; wm user-rotation lock 0'
+    else
+      adb shell "wm size 1080x1920; wm density $([[ $1 == tablet7 ]] && echo 320 || echo 240); wm set-ignore-orientation-request true; wm user-rotation lock 1"
+    fi
+    sleep 2; statusbar; sleep 1
+  }
+  go() { adb shell am start -a android.intent.action.VIEW -d "mewla://$1" ai.mewla.preview.debug >/dev/null; sleep 2.5; }
+  three() { # three NAME [tap the cat first]
+    local at name="$1" cat=()
+    for at in phone tablet7 tablet10; do
+      size "$at"
+      if [[ -n "${2:-}" ]]; then
+        go brain
+        case "$at" in phone) cat=(84 150) ;; tablet7) cat=(65 115) ;; tablet10) cat=(50 85) ;; esac
+        adb shell input tap "${cat[@]}"; sleep 5   # a new screen size can drop the connection for a moment, and this page says so
+      fi
+      cap "play/$at/$name"
+    done
+    size phone
+  }
+  local entry
+  for entry in Morning Goal Ask Venues Session; do
+    [[ "$only" == *" ${entry,,} "* ]] || continue
+    serve "fixture/store/${entry}App.tsx" "$port"
+    case "$entry" in
+      Session) go sessions/server; three session ;;
+      Goal)
+        three goal
+        three computers cat
+        go calendar; adb shell cmd uimode night yes >/dev/null; three calendar; adb shell cmd uimode night no >/dev/null ;;
+      *) three "${entry,,}" ;;
+    esac
+  done
+}
+
 # ---- ios: NSH's iOS development host in the simulator (a Mac) ------------------------------------------------------------
 ios_lane() {
   [[ "$(uname -s)" == Darwin ]] || die "ios: run it on a Mac with Xcode's iOS simulator"
@@ -201,9 +257,8 @@ sys.exit(1)' "$name") || die "no simulator named $name"
 }
 
 # ---- appstore: the App Store's 6.9" iPhone set (a Mac) -------------------------------------------------------------------
-# Raw simulator captures of client/ui/fixture/AppStoreShots.test.tsx's five scenes (Brain, the Sessions tray, a Session,
-# a Work, the computer), light, at the simulator's own size (iPhone 17 Pro Max: 1320x2868), into $proof/appstore. Nothing
-# in the repository changes: App Store Connect takes these files as they are.
+# Raw simulator captures of client/ui/fixture/store/StoreShots.test.tsx's scenes, light, at the simulator's own size
+# (iPhone 17 Pro Max: 1320x2868), into $proof/appstore/NAME.png.
 appstore_lane() {
   [[ "$(uname -s)" == Darwin ]] || die "appstore: run it on a Mac with Xcode's iOS simulator"
   local name="${IOS_DEVICE:-iPhone 17 Pro Max}" udid
@@ -220,14 +275,18 @@ sys.exit(1)' "$name") || die "no simulator named $name"
     --batteryState discharging --batteryLevel 100
   xcrun simctl ui "$udid" appearance light
   mkdir -p "$proof/appstore"
-  rm -f "$proof"/appstore-*.ready.png
-  (cd "$proof" && "$nsh" test --target ios --device "$udid" "$client/ui/fixture/AppStoreShots.test.tsx") > "$proof/appstore-test.log" 2>&1 &
+  rm -f "$proof"/store-*.ready.png
+  # The app's zone is UTC, as the engine's own formatting has it here: the Calendar's times then agree with the 9:41 above them.
+  (cd "$proof" && SIMCTL_CHILD_TZ=UTC "$nsh" test --target ios --device "$udid" "$client/ui/fixture/store/StoreShots.test.tsx") > "$proof/appstore-test.log" 2>&1 &
   local test=$! scene i
-  for scene in 1-brain 2-sessions 3-session 4-work 5-computer; do
-    for i in $(seq 1 300); do [[ -f "$proof/appstore-$scene.ready.png" ]] && break; kill -0 "$test" 2>/dev/null || break; sleep 1; done
-    [[ -f "$proof/appstore-$scene.ready.png" ]] || { cat "$proof/appstore-test.log" >&2; die "appstore: scene $scene did not open"; }
-    sleep 1
-    xcrun simctl io "$udid" screenshot "$proof/appstore/iphone69-$scene.png" >/dev/null
+  for scene in morning goal work computers calendar session ask venues; do   # StoreShots.test.tsx's order
+    for i in $(seq 1 1500); do [[ -f "$proof/store-$scene.ready.png" ]] && break; kill -0 "$test" 2>/dev/null || break; sleep 0.2; done
+    [[ -f "$proof/store-$scene.ready.png" ]] || { cat "$proof/appstore-test.log" >&2; die "appstore: scene $scene did not open"; }
+    # The Calendar is the set's one dark picture (the cat asleep on the moon).
+    [[ "$scene" != calendar ]] || { xcrun simctl ui "$udid" appearance dark; sleep 1.5; }
+    sleep 0.5
+    xcrun simctl io "$udid" screenshot "$proof/appstore/$scene.png" >/dev/null
+    [[ "$scene" != calendar ]] || xcrun simctl ui "$udid" appearance light
     log "appstore: $scene"
   done
   wait "$test" || { cat "$proof/appstore-test.log" >&2; die "appstore: the scenes test failed"; }
@@ -302,11 +361,12 @@ case "${1:-}" in
   android) scenes; android_lane "${2:-}" ;;
   ios) scenes; ios_lane ;;
   appstore) appstore_lane ;;
+  play) shift; play_lane "$@" ;;
   web) web_lane ;;
   web-phone) scenes; web_phone_lane ;;
   scenes) scenes ;;
   check) exec python3 -I "$here/manifest.py" check ;;
-  -h|--help|"") sed -n 2,41p "$0"; exit 0 ;;
-  *) die "unknown lane $1 (android, ios, appstore, web-phone, web, scenes, check)" ;;
+  -h|--help|"") sed -n 2,44p "$0"; exit 0 ;;
+  *) die "unknown lane $1 (android, ios, appstore, play, web-phone, web, scenes, check)" ;;
 esac
 log "done; captures in $proof"

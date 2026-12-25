@@ -31,7 +31,7 @@ function WorkDot(props: { id: () => string }) {
 export function AboutWorkChip(props: { work: () => AboutWork; onRemove: () => void }) {
   return (
     <View class="mb-2">
-      <View testID="about-work-chip" class="h-11 max-w-full flex-row items-center gap-2 self-start rounded-(--radius-control) bg-card pl-3">
+      <View testID="about-work-chip" class="h-11 max-w-full flex-row items-center gap-2 self-start rounded-(--radius-control) border border-border bg-sheet-surface pl-3">
         <WorkDot id={() => props.work().id} />
         <Text class="min-w-0 shrink text-sub text-foreground line-clamp-1">{props.work().title || "Work"}</Text>
         <Button testID="about-work-remove" accessibilityLabel="Remove the Work" onPress={props.onRemove} class="size-11 items-center justify-center">

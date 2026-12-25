@@ -149,11 +149,8 @@ func ProjectInput(in Input, now time.Time) State {
 		state.RunKey = "run:" + newest.Key + "@" + itoa(newest.StartedAt)
 	}
 
-	needs, question := questionFor(snapshot)
-	state.NeedsCount = needs
-	if surface.requests > needs {
-		state.NeedsCount = surface.requests
-	}
+	question := questionFor(snapshot, now)
+	state.NeedsCount = surface.requests
 	if question != nil {
 		state.Kind = KindNeedsYou
 		state.Question = question
@@ -221,18 +218,23 @@ func workTitle(current []brain.CurrentWork, workID string) string {
 	return ""
 }
 
-// questionFor returns how many things wait on the person and the one to show.
-// Among Work questions the one that has waited the least shows.
-func questionFor(snapshot brain.Snapshot) (int, *Question) {
-	count := 0
+// asksNow says a Work's question waits for the person now: not one of a
+// finished or snoozed Work (server openWorkQuestions, the app's Needs you).
+func asksNow(work brain.CurrentWork, now time.Time) bool {
+	return strings.TrimSpace(work.Question) != "" && work.Status != brain.WorkDone && work.Status != brain.WorkCancelled &&
+		(work.SnoozedUntil == nil || !work.SnoozedUntil.After(now))
+}
+
+// questionFor returns the question to show. Among Work questions the one that
+// has waited the least shows.
+func questionFor(snapshot brain.Snapshot, now time.Time) *Question {
 	var newest *brain.CurrentWork
 	var newestAt time.Time
 	for index := range snapshot.CurrentWork {
 		item := &snapshot.CurrentWork[index]
-		if strings.TrimSpace(item.Question) == "" {
+		if !asksNow(*item, now) {
 			continue
 		}
-		count++
 		at := item.UpdatedAt
 		if item.AttentionSince != nil {
 			at = *item.AttentionSince
@@ -247,7 +249,6 @@ func questionFor(snapshot brain.Snapshot) (int, *Question) {
 		if item.State != asks.Open {
 			continue
 		}
-		count++
 		if ask == nil || item.AskedAt.After(ask.AskedAt) {
 			ask = item
 		}
@@ -258,7 +259,7 @@ func questionFor(snapshot brain.Snapshot) (int, *Question) {
 			choices = []string{asks.Done}
 		}
 		full := firstChoices(choices)
-		return count, &Question{
+		return &Question{
 			ID:      questionID(QuestionAsk, ask.ID, ask.AskedAt.UTC().Format(time.RFC3339Nano), ask.Question, strings.Join(full, "\x00")),
 			Kind:    QuestionAsk,
 			AskID:   ask.ID,
@@ -273,7 +274,7 @@ func questionFor(snapshot brain.Snapshot) (int, *Question) {
 		if newest.AttentionSince != nil {
 			since = newest.AttentionSince.UTC().Format(time.RFC3339Nano)
 		}
-		return count, &Question{
+		return &Question{
 			ID:      questionID(QuestionWork, newest.ID, since, strings.TrimSpace(newest.Question), strings.Join(full, "\x00")),
 			Kind:    QuestionWork,
 			WorkID:  newest.ID,
@@ -282,7 +283,7 @@ func questionFor(snapshot brain.Snapshot) (int, *Question) {
 			full:    full,
 		}
 	}
-	return count, nil
+	return nil
 }
 
 func firstChoices(values []string) []string {
@@ -372,6 +373,14 @@ func (p *Projector) Current() State {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.current
+}
+
+// Settled is the newest reported state, and whether it still holds: something
+// was reported and no change waits for its debounce.
+func (p *Projector) Settled() (State, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.current, p.emitted && p.pending == nil
 }
 
 // Observe projects a snapshot. A change is reported after the debounce, with

@@ -54,6 +54,10 @@ export function composerSize() {
     phone: {
       dock: "px-3 pt-2",
       field: "min-h-[52px] rounded-[26px] pl-1 pr-1",
+      /** Its hairline, drawn over its edge so it takes no room: it floats, often over a bubble (the window's is its border). */
+      ring: "rounded-[26px]",
+      /** How far up the field the thread behind it starts to go out into the canvas. */
+      fade: 26,
       input: "max-h-[128px] min-h-[52px] px-1 py-3.5 text-body leading-[22px]",
       hit: "mb-0.5 size-12",
       circle: "size-9",
@@ -67,6 +71,8 @@ export function composerSize() {
     window: {
       dock: "px-3 pt-2",
       field: "min-h-[42px] rounded-[21px] border border-border pl-[5px] pr-[5px]",
+      ring: "",
+      fade: 21,
       input: "max-h-[128px] min-h-[42px] px-1 py-[11px] text-[14.5px] leading-[20px]",
       hit: "mb-[6px] size-[30px]",
       circle: "size-[30px]",
@@ -78,6 +84,8 @@ export function composerSize() {
     perch: {
       dock: "px-2.5 pt-2",
       field: "min-h-[38px] rounded-[19px] border border-border pl-[5px] pr-[5px]",
+      ring: "",
+      fade: 19,
       input: "max-h-[128px] min-h-[38px] px-1 py-[9px] text-[14px] leading-[20px]",
       hit: "mb-[5px] size-7",
       circle: "size-7",
