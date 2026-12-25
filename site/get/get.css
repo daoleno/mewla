@@ -13,6 +13,8 @@ body { display: flex; flex-direction: column; min-height: 100vh; }
 .tab small { display: block; font-size: 13px; font-weight: normal; }
 .tab[aria-selected="true"] { color: white; background: var(--button); border-color: transparent; }
 .why { margin-top: 22px; text-align: center; text-wrap: pretty; }
+.why + .why { margin-top: 12px; }
+.why a { text-decoration: underline; text-underline-offset: 4px; }
 .instructions { margin: 30px auto; padding: 0; list-style: none; counter-reset: step; }
 .step { padding: 28px 0; border-top: 1.5px dashed var(--stitch); }
 .step:not(.note) { counter-increment: step; }

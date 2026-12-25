@@ -269,8 +269,9 @@ downloads the APK, checks it against the signed release manifest, and opens
 Android's installer for you to confirm. The first time, allow Mewla to install
 apps (**Allow app installs → Continue**).
 
-The Play build and the APK are signed differently, so Android will not update
-one with the other. To switch, uninstall first and pair again.
+The Play build leaves out [Phone use](phone.md). To get it, install the APK of
+the same or a newer version over the Play build: both carry the same signature,
+so your pairing and drafts stay.
 
 ### iOS
 
