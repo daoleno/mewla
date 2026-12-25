@@ -397,7 +397,8 @@ export function Composer(props: {
               {sendOrStop()}
             </View></If>
         </View>
-        <If when={props.trim}><View class="absolute left-0 right-0" style={{ top: props.trim!.ledge(), height: 0, overflow: "visible", pointerEvents: "box-none" }}>{props.trim!.render() as never}</View></If>
+        {/* As high as the ledge, not 0: Android leaves what stands in a box without height out of the screen reader's tree. */}
+        <If when={props.trim}><View class="absolute left-0 right-0" style={{ top: 0, height: props.trim!.ledge(), pointerEvents: "box-none" }}>{props.trim!.render() as never}</View></If>
       </View>
       <If when={props.attach && offer().kind === "sheet"}><AttachSheet open={sheetOpen} sources={() => { const current = offer(); return current.kind === "sheet" ? current.sources : []; }}
           onPick={pick} onClose={() => {

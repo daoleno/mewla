@@ -98,7 +98,7 @@ function Rim(props: { radius: number }) {
   return (
     <>
       <If when={catSits()}><SingingCat /></If>
-      <View testID="snow-rim" class="absolute left-0 right-0" style={{ top: -RIM_OVER, height: RIM_HEIGHT, pointerEvents: "none" }}
+      <View testID="snow-rim" class="absolute left-0 right-0" style={{ bottom: RIM_OVER - RIM_HEIGHT, height: RIM_HEIGHT, pointerEvents: "none" }}
         accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <Canvas class="absolute inset-0" draw={(cx, size) => {
           const dark = colorScheme() === "dark";
