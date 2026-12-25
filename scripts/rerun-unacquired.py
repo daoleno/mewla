@@ -8,12 +8,14 @@ MAX_ATTEMPTS attempts of the run, then fails. One job that failed for itself lea
 a newer run that took this one's place.
 
   rerun-unacquired.py --run ID                          # rerun, wait, look again
+  rerun-unacquired.py --run ID --ask-again              # first: an iPhone run whose Mac does not come asks anew
   rerun-unacquired.py --run ID --dry-run [--attempt N]  # say what it would do; sends GET requests only
 
 Needs gh with GH_TOKEN (actions: write, checks: read) and GITHUB_REPOSITORY.
 """
 
 import argparse
+import datetime
 import json
 import os
 import re
@@ -24,6 +26,13 @@ import time
 NOT_ACQUIRED = "was not acquired by Runner of type hosted"
 # The first try and five reruns. 2026-12-22, CI run 51095440065: four attempts in a row got no machine.
 MAX_ATTEMPTS = 6
+# A Mac comes at once or late. Of 166 requests on 2026-12-24/25, 51 had one within 1 min, 6 more within 3, none between
+# 3 and 5 min, and 66 never. A new request made while another had waited over 2 min still got one within 3 min in 39
+# of 117; the waiting ones got one in the 3 min that followed in 1 of 110. So a request 2 min old is worth less than a new
+# one, and an iPhone run, which is one Mac job and has done nothing without it, is cancelled and asked again.
+ASK_AFTER = 120
+ASK_TIMES = 5
+IOS = ".github/workflows/ios-release.yml"
 RELEASE = ".github/workflows/release-artifacts.yml"
 # Jobs that only judge the results of other jobs: red because of them, never for themselves.
 GATES = {(RELEASE, "Every check passed")}
@@ -42,6 +51,10 @@ def never_started(job: dict, notes: list[str]) -> bool:
     )
 
 
+def mac(job: dict) -> bool:
+    return any(label.startswith(("macos-", "xcode-")) for label in job["labels"])
+
+
 def waited_for(job: dict, notes: list[str], lost: set[str]) -> bool:
     """It failed only because a job that never started did not hand it an artifact."""
     own = [note for note in notes if not EXIT_CODE.match(note)]
@@ -51,6 +64,25 @@ def waited_for(job: dict, notes: list[str], lost: set[str]) -> bool:
 
 def red(jobs: list[dict]) -> list[dict]:
     return [job for job in jobs if job["conclusion"] not in ("success", "skipped", "neutral")]
+
+
+def no_mac_yet(jobs: list[dict], now: float) -> bool:
+    """All the run still waits for is a Mac it asked for over ASK_AFTER ago: nothing in it has started."""
+    left = [job for job in jobs if job["status"] != "completed"]
+    return bool(left) and all(
+        not job.get("runner_name") and job["status"] == "queued"
+        and mac(job) and now - when(job["created_at"]) >= ASK_AFTER
+        for job in left
+    )
+
+
+def when(stamp: str) -> float:
+    return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+
+
+def attempts_allowed(path: str) -> int:
+    """The quick asks of an iPhone run come on top: the six that wait their full 15 min stay."""
+    return MAX_ATTEMPTS + (ASK_TIMES if path == IOS else 0)
 
 
 def decide(path: str, attempt: int, jobs: list[dict], notes: dict[int, list[str]]) -> tuple[str, list[str]]:
@@ -77,7 +109,7 @@ def decide(path: str, attempt: int, jobs: list[dict], notes: dict[int, list[str]
         return "none", lines
     if real:
         return "leave", lines
-    return ("exhausted" if attempt >= MAX_ATTEMPTS else "rerun"), lines
+    return ("exhausted" if attempt >= attempts_allowed(path) else "rerun"), lines
 
 
 def lane(run: dict) -> tuple:
@@ -150,14 +182,54 @@ def look(github: GitHub, run: dict) -> str:
     return verdict
 
 
+def ask_again(github: GitHub, run_id: int) -> None:
+    """Up to ASK_TIMES: cancel an iPhone run that still has no Mac after ASK_AFTER, and run it again."""
+    for _ask in range(ASK_TIMES):
+        while True:
+            run = github.run(run_id)
+            if run["path"].split("@")[0] != IOS:
+                raise RuntimeError(f"only an iPhone release run is asked again, not {run['path']}")
+            jobs = github.jobs(run_id, run["run_attempt"])
+            if run["status"] == "completed" or any(job.get("runner_name") and mac(job) for job in jobs):
+                return
+            if no_mac_yet(jobs, time.time()):
+                break
+            time.sleep(10)
+        newer = github.newer_run(run)
+        if newer:
+            print(f"a newer run ({newer['id']}) has taken its place: not asked again")
+            return
+        attempt = run["run_attempt"]
+        github.call(f"actions/runs/{run_id}/cancel", "POST")
+        # From here the run must come back: a cancelled run that stays cancelled is worse than a slow one.
+        for _ in range(30):
+            time.sleep(10)
+            run = github.run(run_id)
+            if run["run_attempt"] > attempt:
+                break
+            if run["status"] == "completed":
+                if run["conclusion"] != "cancelled":
+                    return  # it ended by itself just before
+                try:
+                    github.call(f"actions/runs/{run_id}/rerun-failed-jobs", "POST")
+                except RuntimeError as exc:
+                    print(f"GitHub did not start it again yet: {exc}")
+        else:
+            raise RuntimeError(f"run {run_id} was cancelled to ask for a new Mac and did not start again: rerun it by hand")
+        print(f"no Mac within {ASK_AFTER // 60} min of attempt {attempt}: asked again")
+
+
 def main(argv: list[str] | None = None, make_github=GitHub) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--run", type=int, required=True, help="a workflow run id")
     parser.add_argument("--dry-run", action="store_true", help="only say what it would do")
+    parser.add_argument("--ask-again", action="store_true", help="an iPhone run without a Mac asks for a new one early")
     parser.add_argument("--attempt", type=int, help="with --dry-run: an earlier attempt of the run")
     args = parser.parse_args(argv)
     if args.attempt and not args.dry_run:
         parser.error("--attempt goes with --dry-run")
+    if args.ask_again and args.dry_run:
+        parser.error("--ask-again does not go with --dry-run")
     sys.stdout.reconfigure(line_buffering=True)
     github = make_github(os.environ.get("GITHUB_REPOSITORY", "daoleno/mewla"), args.dry_run)
     url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{github.repo}/actions/runs/{args.run}"
@@ -174,6 +246,8 @@ def main(argv: list[str] | None = None, make_github=GitHub) -> int:
             print("  it would ask for Re-run failed jobs")
         return 0
 
+    if args.ask_again:
+        ask_again(github, args.run)
     asked = 0  # the attempt whose failed jobs were last asked to run again
     while True:
         run = github.run(args.run)
@@ -201,7 +275,7 @@ def main(argv: list[str] | None = None, make_github=GitHub) -> int:
             if now["run_attempt"] == asked and now["status"] == "completed":
                 raise
             print("someone else has already started it again")
-        print(f"asked for Re-run failed jobs after attempt {asked} of {MAX_ATTEMPTS}")
+        print(f"asked for Re-run failed jobs after attempt {asked} of {attempts_allowed(run['path'].split('@')[0])}")
 
 
 if __name__ == "__main__":

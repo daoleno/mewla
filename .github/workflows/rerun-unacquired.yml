@@ -5,6 +5,9 @@ name: Rerun jobs that got no machine
 # scripts/rerun-unacquired.py reruns its failed jobs if that is all that happened, waits, and looks again, up to six
 # attempts; then this run fails. docs/ci-release.md#a-job-that-got-no-machine.
 #
+# An iPhone release run asks for it when it starts, with ask_again: while that run has no Mac after 2 min, it is cancelled
+# and asked again, at most five times.
+#
 # A dispatch looks at one run by id; it only says what it would do unless dry_run is off.
 
 on:
@@ -33,13 +36,17 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: "A finished workflow run's id"
+        description: "A workflow run's id (finished, unless ask_again)"
         required: true
         type: string
       dry_run:
         description: "Only say what it would do"
         type: boolean
         default: true
+      ask_again:
+        description: "An iPhone release run just started: ask for a new Mac early while none comes"
+        type: boolean
+        default: false
 
 # One watcher of a run at a time.
 concurrency:
@@ -70,10 +77,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          ASK_AGAIN: ${{ github.event_name == 'workflow_dispatch' && inputs.ask_again }}
         run: |
           set -euo pipefail
           if [[ "$DRY_RUN" == true ]]; then
             python3 scripts/rerun-unacquired.py --run "$RUN_ID" --dry-run
+          elif [[ "$ASK_AGAIN" == true ]]; then
+            python3 scripts/rerun-unacquired.py --run "$RUN_ID" --ask-again
           else
             python3 scripts/rerun-unacquired.py --run "$RUN_ID"
           fi
