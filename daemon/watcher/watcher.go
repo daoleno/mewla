@@ -219,7 +219,7 @@ func resolveTargetIdentityLaunching(
 			resolvedExecutable := commandExecutableBase(identity.Command)
 			if expectedExecutable != "" &&
 				resolvedExecutable != expectedExecutable &&
-				isTransientLaunchShell(resolvedExecutable) {
+				IsTransientLaunchShell(resolvedExecutable) {
 				previous = targetProcessIdentity{}
 				stable = 0
 				stillLaunching = true
@@ -351,7 +351,9 @@ func (w *Watcher) launchShellHolds(sessionID, command string) error {
 	return fmt.Errorf("%w: its login shell had not started %s; the shell's screen ends with %q", base, commandExecutableBase(command), line)
 }
 
-func isTransientLaunchShell(command string) bool {
+// IsTransientLaunchShell reports a command that is a shell and nothing more,
+// as a Session's is while it starts the program it was made for.
+func IsTransientLaunchShell(command string) bool {
 	switch normalizeCommand(command) {
 	case "sh", "bash", "dash", "fish", "zsh":
 		return true
@@ -2497,6 +2499,7 @@ func (w *Watcher) collectPollEvidence(prepared []preparedPollWorker, processes m
 		// An ended agent Mewla relaunches is not a lost Turn; one it does not
 		// relaunch is, with words of how it ended (agent_relaunch.go).
 		held, ended := w.observeAgentEnd(item, turn, hasTurn && turnErr == nil, pendingList, provider)
+		held = held || w.endIsStale(item)
 		if !held && hasTurn && turnErr == nil && !TurnImmutable(turn.Status) {
 			turn = w.applyPollFacts(item.id, item.alive, item.deadStatus, item.now, turn, provider, ended)
 		}

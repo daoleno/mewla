@@ -127,3 +127,42 @@ func TestASlowOwnerDoesNotHoldThePoll(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// restartedLedger holds one running Turn and what was said about it.
+type restartedLedger struct {
+	TurnLedger
+	turn  TurnSnapshot
+	facts []TurnFact
+}
+
+func (l *restartedLedger) Turn(string) (TurnSnapshot, bool, error) { return l.turn, true, nil }
+
+func (l *restartedLedger) ApplyTurnFact(fact TurnFact) (TurnSnapshot, bool, error) {
+	l.facts = append(l.facts, fact)
+	return l.turn, false, nil
+}
+
+// A slow pass saw the agent ended and comes to it only after it was started
+// again: the Turn it finds then is the new agent's, and is not lost.
+func TestAPassLateForARestartDoesNotLoseTheNewTurn(t *testing.T) {
+	const id = "mh-0123456789abcdef01234567"
+	w := New(time.Hour)
+	ledger := &restartedLedger{turn: TurnSnapshot{SessionID: id, TurnID: "turn:new", Status: TurnRunning}}
+	w.SetTurnLedger(ledger)
+	opts := CreateSessionOptions{Name: "Worker", Command: "claude", Delegated: true}
+	w.registerCreatedSession(id, "", opts, time.Now())
+	seen := preparedPollWorker{id: id, epoch: w.workerEpoch[id], workerSnap: *w.GetWorker(id), deadStatus: 137, now: time.Now()}
+
+	w.registerCreatedSession(id, "", opts, time.Now()) // started again
+	w.collectPollEvidence([]preparedPollWorker{seen}, nil, nil, nil)
+	if len(ledger.facts) != 0 {
+		t.Fatalf("the new agent's turn was told of the old one's end: %+v", ledger.facts)
+	}
+
+	// The same look with nothing changed since does end the turn.
+	seen.epoch = w.workerEpoch[id]
+	w.collectPollEvidence([]preparedPollWorker{seen}, nil, nil, nil)
+	if len(ledger.facts) != 1 || !ledger.facts[0].ProcessDead || ledger.facts[0].TurnID != "turn:new" {
+		t.Fatalf("an agent that ended = %+v", ledger.facts)
+	}
+}

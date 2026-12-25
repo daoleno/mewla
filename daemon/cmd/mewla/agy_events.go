@@ -37,6 +37,9 @@ type agyEvents struct {
 	workers         func() []*classifier.Worker
 	ackWait         time.Duration
 	providerOutcome func(watcher.ProviderActivityObservation)
+	// provider is the agent a Session was started as, "" when that is not
+	// known; by its command alone unless set.
+	provider func(*classifier.Worker) string
 
 	mu    sync.Mutex
 	conns map[string]*agyConn
@@ -106,7 +109,8 @@ func (a *agyEvents) Listen(path string) error {
 
 // workerFor is the Worker whose command runs Session id, else the one the
 // program says it runs in (host): while its shell starts, or once it has
-// ended, a Worker's command does not name the program.
+// ended, a Worker's command does not name the program. An agy started inside
+// another agent's Worker says that Worker too, and is not its conversation.
 func (a *agyEvents) workerFor(session, host string) string {
 	if session == "" {
 		return ""
@@ -120,12 +124,24 @@ func (a *agyEvents) workerFor(session, host string) string {
 		case session:
 			return w.ID
 		case "":
-			if host != "" && w.ID == host {
+			if host != "" && w.ID == host && a.startedAsAgy(w) {
 				in = w.ID
 			}
 		}
 	}
 	return in
+}
+
+// startedAsAgy reports a Session made for agy, or a shell that may be starting
+// it and that nothing says is another agent's.
+func (a *agyEvents) startedAsAgy(w *classifier.Worker) bool {
+	provider := ""
+	if a.provider != nil {
+		provider = a.provider(w)
+	} else {
+		provider = work.InferWorkerProvider(w.Command)
+	}
+	return provider == work.WorkerProviderAntigravity || provider == "" && watcher.IsTransientLaunchShell(w.Command)
 }
 
 func (a *agyEvents) serve(conn net.Conn) {

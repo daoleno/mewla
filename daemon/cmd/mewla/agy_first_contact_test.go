@@ -58,3 +58,34 @@ func TestAgyFirstContactFindsItsSessionWhileItsShellStarts(t *testing.T) {
 		t.Fatalf("found %q for another program's Session", got)
 	}
 }
+
+// An agy started inside another agent's Worker (a Claude Worker that runs one
+// in its terminal) says that Worker is its Session: its conversation is not
+// the Worker's.
+func TestAnAgyInsideAnotherAgentsWorkerIsNotItsConversation(t *testing.T) {
+	const host, session = "mh-0123456789abcdef01234567", "agy-0b6a3c1e-0000-4000-8000-00000000abcd"
+	execs, err := work.LoadExecutors(filepath.Join(t.TempDir(), "none.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := &classifier.Worker{ID: host}
+	events := newAgyEvents(context.Background(), agentevents.NewHub(), nil, func() []*classifier.Worker { return []*classifier.Worker{worker} })
+	events.provider = func(w *classifier.Worker) string { return providerOf(execs, w.ExecutorID, w.Command) }
+	for _, test := range []struct{ executor, command, want string }{
+		{"claude", "claude --session-id 1", ""},
+		{"claude", "/bin/zsh", ""}, // its shell starts Claude, or Claude ended
+		{"codex", "node", ""},
+		{"", "claude", ""},
+		{"", "vim", ""},
+		{"agy", "/bin/zsh", host},
+		{"agy", "node", host},
+		{"", "agy --model m", host},
+		{"", "/bin/zsh", host},
+		{"claude", "mewla agy-session --agy-session " + session, host}, // named by its command
+	} {
+		worker.ExecutorID, worker.Command = test.executor, test.command
+		if got := events.workerFor(session, host); got != test.want {
+			t.Errorf("executor %q, command %q: found %q, want %q", test.executor, test.command, got, test.want)
+		}
+	}
+}
