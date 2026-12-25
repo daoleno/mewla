@@ -52,6 +52,9 @@ type liveHub struct {
 	// (logged once until one registers): the phone's surfaces then keep the
 	// last state its open app saw.
 	unpushed bool
+	// saidAt is when a state last went out, unsent whether that push failed (refreshLive).
+	saidAt time.Time
+	unsent bool
 	// last is the newest Brain snapshot observed, so a Session's change
 	// re-projects without building a new snapshot.
 	last    brain.Snapshot
@@ -115,6 +118,7 @@ func (s *Server) startLive(ctx context.Context) {
 			case <-ticker.C:
 				if snapshot, err := s.liveSnapshot(); err == nil {
 					s.observeLive(snapshot)
+					s.refreshLive(time.Now())
 					// A day passed on a result, or a Worker that began or
 					// stopped with no Work event: the page's rows moved.
 					if hub.listMoved(snapshot, time.Now()) {
@@ -175,23 +179,28 @@ func (s *Server) observeLiveSessions() {
 // every visible Session and Brain's own prompt, read the way the open
 // request count reads them (computers_wire.go).
 func (s *Server) liveInput(snapshot brain.Snapshot) live.Input {
+	hostID := ""
+	var host *classifier.Worker
+	if s.brain != nil {
+		if hostID = s.brain.CurrentHostSessionID(); hostID != "" {
+			host = s.lookupWorker(hostID)
+		}
+	}
+	return s.liveInputOf(snapshot, hostID, host, s.currentVisibleWorkerSessions(), s.pendingApprovals)
+}
+
+func (s *Server) liveInputOf(snapshot brain.Snapshot, hostID string, host *classifier.Worker, workers []*classifier.Worker, pending func(workerID string) []ApprovalWire) live.Input {
 	in := live.Input{Snapshot: snapshot}
 	providers := map[string]string{}
 	for _, ref := range snapshot.Workers {
 		providers[ref.ID] = ref.Provider
 	}
-	hostID := ""
-	if s.brain != nil {
-		hostID = s.brain.CurrentHostSessionID()
-		if hostID != "" {
-			if host := s.lookupWorker(hostID); host != nil && host.State == classifier.StateBlocked && host.Prompt != nil {
-				in.HostAsk = firstLiveText(host.Prompt.Summary, host.Prompt.Title, host.Prompt.Request, "Brain asks")
-				in.HostAskSince = host.UpdatedAt
-			}
-		}
+	if host != nil && host.State == classifier.StateBlocked && host.Prompt != nil {
+		in.HostAsk = firstLiveText(host.Prompt.Summary, host.Prompt.Title, host.Prompt.Request, "Brain asks")
+		in.HostAskSince = host.UpdatedAt
 	}
-	for _, worker := range s.currentVisibleWorkerSessions() {
-		if worker == nil || worker.ID == hostID {
+	for _, worker := range workers {
+		if worker == nil || worker.Hidden || worker.ID == hostID {
 			continue
 		}
 		session := live.Session{
@@ -215,7 +224,13 @@ func (s *Server) liveInput(snapshot brain.Snapshot) live.Input {
 		if worker.AsleepUntil != nil && worker.AsleepUntil.After(session.CheckBy) {
 			session.CheckBy = *worker.AsleepUntil
 		}
-		approvals := s.pendingApprovals(worker.ID)
+		// An agent's question listed with its decisions is its prompt, not one more (openRequestsOf).
+		var approvals []ApprovalWire
+		for _, approval := range pending(worker.ID) {
+			if !isQuestionApprovalWire(approval) {
+				approvals = append(approvals, approval)
+			}
+		}
 		if s.asksPerson(worker, len(approvals)) {
 			session.AskSince = worker.UpdatedAt
 			session.Requests = len(approvals)
@@ -287,34 +302,45 @@ func firstLiveText(values ...string) string {
 	return ""
 }
 
-// onLiveChange reports one new state to connected phones and, for a phone that
-// asked for it, to its push channel. Going idle after idle is not news.
-func (s *Server) onLiveChange(state live.State) {
-	s.broadcastJSON(map[string]any{"type": "live_state", "live": state})
+// liveRefreshAfter is how long an unchanged state that is not idle goes unsaid
+// to a phone where another app reads the counts (docs/notifications.md): a
+// state is pushed only when it changes, so its age alone would not tell a quiet
+// hour from a lost connection. Under a quarter of an hour, with the ticker's delay.
+const liveRefreshAfter = 13 * time.Minute
 
-	hub := &s.live
-	hub.mu.Lock()
-	previous := hub.prevKind
-	hub.prevKind = state.Kind
-	hub.mu.Unlock()
-	if state.Kind == live.KindIdle && (previous == "" || previous == live.KindIdle) {
+// liveRefresher is the part of the push client that knows such phones.
+type liveRefresher interface {
+	SetLiveRefresh(deviceID string, wanted bool)
+	LiveRefresh() bool
+	SendLiveRefresh(data map[string]any) error
+}
+
+// refreshLive says the reported state again when it is due. The caller has just
+// observed the truth. The number is the same, so a phone draws nothing new.
+func (s *Server) refreshLive(now time.Time) {
+	pusher, ok := s.pusher.(liveRefresher)
+	if !ok || !pusher.LiveRefresh() {
 		return
 	}
-	pusher, ok := s.pusher.(livePusher)
-	capable := ok && pusher.LiveCapable()
+	hub := s.liveRuntime()
+	state, settled := hub.projector.Settled()
 	hub.mu.Lock()
-	report := !capable && !hub.unpushed && s.pusher != nil
-	hub.unpushed = !capable
-	hub.mu.Unlock()
-	if report {
-		// Without a registered phone the live notification and widgets keep
-		// whatever the app last saw while it was open (12-03: closed Workers
-		// still "running" 20 minutes later). Say so once, not per change.
-		logger.Warn("no phone takes live pushes; the live notification and widgets keep their last state until the app is open", slog.Uint64("seq", state.Seq))
+	due := settled && (state.Kind != live.KindIdle || hub.unsent) && now.Sub(hub.saidAt) >= liveRefreshAfter
+	if due {
+		hub.saidAt = now
 	}
-	if !capable {
+	hub.mu.Unlock()
+	if !due {
 		return
 	}
+	// An open app hears it on its connection.
+	s.broadcastJSON(map[string]any{"type": "live_state", "live": state})
+	s.pushLive(state, pusher.SendLiveRefresh)
+}
+
+// pushLive sends one state. One that did not go out is said again in a minute
+// to the phones that are kept fresh; the others wait for the next change.
+func (s *Server) pushLive(state live.State, send func(map[string]any) error) {
 	payload, err := json.Marshal(state)
 	if err != nil {
 		return
@@ -325,13 +351,57 @@ func (s *Server) onLiveChange(state live.State) {
 		"seq":     int64String(int64(state.Seq)),
 	}
 	go func() {
-		if err := pusher.SendLive(data); err != nil {
-			if errors.Is(err, push.ErrNotLiveCapable) {
-				return
-			}
+		err := send(data)
+		if errors.Is(err, push.ErrNotLiveCapable) {
+			return
+		}
+		hub := &s.live
+		hub.mu.Lock()
+		hub.unsent = err != nil
+		if err != nil && !errors.Is(err, push.ErrCredentials) { // that one stays wrong
+			hub.saidAt = time.Now().Add(time.Minute - liveRefreshAfter)
+		}
+		hub.mu.Unlock()
+		if err != nil {
 			logPushFailure("live-state", "seq="+int64String(int64(state.Seq)), err)
 		}
 	}()
+}
+
+// onLiveChange reports one new state to connected phones and, for a phone that
+// asked for it, to its push channel. Going idle after idle is not news.
+func (s *Server) onLiveChange(state live.State) {
+	s.broadcastJSON(map[string]any{"type": "live_state", "live": state})
+
+	hub := &s.live
+	hub.mu.Lock()
+	previous := hub.prevKind
+	hub.prevKind = state.Kind
+	if previous == "" && state.Kind == live.KindIdle {
+		// The phone may still hold what ran before this daemon started: one that is kept fresh hears it.
+		hub.unsent = true
+	}
+	hub.mu.Unlock()
+	if state.Kind == live.KindIdle && (previous == "" || previous == live.KindIdle) {
+		return
+	}
+	pusher, ok := s.pusher.(livePusher)
+	capable := ok && pusher.LiveCapable()
+	hub.mu.Lock()
+	report := !capable && !hub.unpushed && s.pusher != nil
+	hub.unpushed = !capable
+	hub.saidAt = time.Now()
+	hub.mu.Unlock()
+	if report {
+		// Without a registered phone the live notification and widgets keep
+		// whatever the app last saw while it was open (12-03: closed Workers
+		// still "running" 20 minutes later). Say so once, not per change.
+		logger.Warn("no phone takes live pushes; the live notification and widgets keep their last state until the app is open", slog.Uint64("seq", state.Seq))
+	}
+	if !capable {
+		return
+	}
+	s.pushLive(state, pusher.SendLive)
 }
 
 func int64String(value int64) string {
@@ -344,6 +414,7 @@ type liveClientMessage struct {
 	QuestionID  string `json:"question_id"`
 	ChoiceIndex *int   `json:"choice_index"`
 	LiveState   bool   `json:"live_state"`
+	LiveRefresh bool   `json:"live_refresh"`
 	PushToken   string `json:"push_token"`
 }
 
@@ -365,10 +436,13 @@ func (s *Server) handleLiveMessage(conn *websocket.Conn, msg []byte, raw clientM
 	case "register_push":
 		// Whether a phone registered at all, and for live state, is otherwise
 		// invisible: a phone that never does freezes its live surfaces (12-03).
-		pushLogger.Debug("push registered", slog.String("device", s.deviceIDOf(conn)), slog.Bool("live_state", message.LiveState), slog.Bool("has_token", message.PushToken != ""))
+		pushLogger.Debug("push registered", slog.String("device", s.deviceIDOf(conn)), slog.Bool("live_state", message.LiveState), slog.Bool("live_refresh", message.LiveRefresh), slog.Bool("has_token", message.PushToken != ""))
 		if message.PushToken != "" {
 			if pusher, ok := s.pusher.(livePusher); ok {
 				pusher.SetLiveCapable(s.deviceIDOf(conn), message.LiveState)
+			}
+			if pusher, ok := s.pusher.(liveRefresher); ok {
+				pusher.SetLiveRefresh(s.deviceIDOf(conn), message.LiveState && message.LiveRefresh)
 			}
 		}
 		return false

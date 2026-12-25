@@ -59,6 +59,8 @@ type Client struct {
 	// liveDevices are the devices that asked for live state; a re-registration
 	// does not change it, and ForgetDevice drops it.
 	liveDevices map[string]bool
+	// liveRefresh are those of them where another app reads the live counts.
+	liveRefresh map[string]bool
 	// storePath keeps the registrations across restarts (store.go); "" keeps them in memory only.
 	storePath string
 	observer  Observer
@@ -117,6 +119,7 @@ func (c *Client) ForgetDevice(deviceID string) {
 	defer c.mu.Unlock()
 	delete(c.registrations, deviceID)
 	delete(c.liveDevices, deviceID)
+	delete(c.liveRefresh, deviceID)
 	c.saveLocked()
 }
 
