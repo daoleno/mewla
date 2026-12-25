@@ -5,7 +5,7 @@ import type { AppUpdateState } from "../core/update/appUpdate";
 import { startApp } from "./App";
 import { bindAppUpdate } from "./update/update";
 import { newAppLink } from "./update/moved";
-import { askWhenItLoses } from "./update/packageUpdate";
+import { askWhenItLoses, restart } from "./update/packageUpdate";
 import { installPlatform, platform } from "../core/platform";
 import { FakeDaemon, type FakeDaemonState } from "./testing/fakeDaemon";
 import { setScrollTraceSink } from "../core/timeline/scrollTrace";
@@ -44,6 +44,8 @@ if (appUpdateParam) {
     else host.post("app.appUpdatePressed");
   } });
 }
+// `app.host.send("app.restartCode")`: this app's code starts again in place, as Restart does (the host call `update.restart`).
+host.on("app.restartCode", () => void restart("update.restart").catch(() => host.post("app.restartRefused")));
 // `params: { newApp: "https://…" }`: this is the old app and its new app is real (update/moved.ts).
 const newAppParam = (host.params as { newApp?: string }).newApp;
 if (newAppParam) newAppLink.set(newAppParam);

@@ -22,6 +22,7 @@ import { followComicsSwitch } from "./chat/comic/state";
 import { followChristmas } from "./season/state";
 import { followCardsSwitch } from "./chat/genui/state";
 import { thisMacChosen } from "./mac/local";
+import { cleared } from "./shell/cleared";
 import { reopenKeptPlace } from "./shell/place";
 // Registers the monospaced face theme.json's `font-mono` names, before the first frame.
 import "./kit/monoFont";
@@ -146,6 +147,8 @@ function LinkPairingNote() {
 mount(() => (
   // The ink every text takes unless it says its own (NSH draws a bare Text black, unreadable in Dark).
   <View class="flex-1 bg-background text-foreground">
+    {/* Nothing of it stays right before its code starts again (shell/cleared.ts). */}
+    <If when={!cleared()}><>
     {/* The app is not under the connected step: on Android the step vanished behind the app while it still
         held (after the notification prompt, after a Settings pairing), most likely the app's native views. */}
     <If when={ready()}><If when={current() && !justPaired()}><Shell /></If></If>
@@ -155,5 +158,6 @@ mount(() => (
     {/* "Pair this phone?": the app's own step over whatever asked for it (craft V18). */}
     <If when={pairingAsk()}><PairConfirm /></If>
     <CrashReportSheet />
+    </></If>
   </View>
 ));
