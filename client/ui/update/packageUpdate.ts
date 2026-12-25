@@ -37,14 +37,18 @@ function held(): boolean {
 /** NSH's trial of a package: 10 s past its first frame. The host refuses a restart meanwhile (OtaLaunch.cannotRelease). */
 const TRIAL_MS = 11_000;
 const startedAt = Date.now();
+/** The host refused one: the next clears the screen only once no trial can be running. */
+let refused = false;
 
 /** Starts the app's code again in place, as the package that waits (the hosts' OtaLaunch), where the person is now. */
 export async function restart(call: "update.restart" | "update.release"): Promise<void> {
-  // Known before the screen is cleared for it: tried again in a moment.
-  if (runningPackage() && Date.now() - startedAt < TRIAL_MS) throw new Error("the running package may be on trial");
+  if (refused && Date.now() - startedAt < TRIAL_MS) throw new Error("the running package may still be on trial");
   keepReadingPlaces();
   await keepPlace().catch((error) => console.warn("[ota] the place is not kept:", error));
-  await withNothingShown(() => host.call(call));
+  await withNothingShown(() => host.call(call)).catch((error) => {
+    refused = true;
+    throw error;
+  });
   // The host has said yes: this code ends in a moment.
   await new Promise(() => {});
 }

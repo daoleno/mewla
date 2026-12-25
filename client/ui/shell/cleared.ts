@@ -5,7 +5,7 @@ import { platform, signal } from "nsh";
  * Android (0.11) keeps what the old code's views were bound to by their ids, and the new code counts its ids from the
  * start again: a reply stood turned by the angle a spinner of the same id had stopped at (owner 12-25), and a view could
  * as well be faded or out of place. A view taken down leaves nothing, so all of them go first. Delete this file and its
- * two uses once Mewla is on an NSH whose Android forgets them itself (longbridge/nsh#0000).
+ * two uses once Mewla is on an NSH whose Android forgets them itself (longbridge/nsh#8009).
  */
 export const cleared = signal(false);
 

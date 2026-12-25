@@ -3,6 +3,6 @@
   "date": "2026-12-25",
   "highlights": [],
   "fixes": [
-    "On Android, parts of a page no longer turn up tilted, faded or out of place after Mewla updates itself."
+    "On Android, parts of a page no longer stand tilted after Mewla updates itself."
   ]
 }

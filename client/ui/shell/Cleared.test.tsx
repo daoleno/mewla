@@ -32,6 +32,10 @@ describe("the app's code starting again in place", () => {
     await app.host.send("app.restartCode");
     await app.waitFor("id:home-cat");
     expect(shown).toEqual([false]);
+    // Tried again while the package may still be on trial: the screen stays, the host is not asked.
+    await app.host.send("app.restartCode");
+    expect(app.shows("id:home-cat")).toBe(true);
+    expect(shown).toEqual([false]);
   }, 30_000);
 
   test("iPhone: nothing to clear, the old screen stays until the new code draws", async () => {
