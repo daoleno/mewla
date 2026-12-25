@@ -277,6 +277,11 @@ paired browser keeps its key in local storage, which is weaker: pair only
 browser profiles you control. Mewla for Mac reads a file only when you give it
 one (**+**, drop or paste).
 
+On Android, another app on the phone can read two numbers from Mewla, how many
+things need you and how many are in progress, once you allow it in Android's
+own dialog. It gets nothing else
+([how it works](notifications.md#share-the-counts-with-another-app)).
+
 ## Outbound connections
 
 The daemon connects out only for features you use:
