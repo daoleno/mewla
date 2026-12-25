@@ -596,6 +596,8 @@ export function ChatTimeline(props: {
    * capsule at rest, and the person's scrolling reported to it. The capsule draws the fade then.
    */
   capsule?: { top: () => number; reading: CapsuleReading };
+  /** How much of the thread's foot lies under what floats over it (the composer's `over`): the newest row ends above it. */
+  under?: () => number;
   /** Brain's: the lines updates left (core/timeline/updateLines.ts), among the rows by their time. */
   lines?: () => readonly UpdateLineItem[];
   /**
@@ -761,6 +763,15 @@ export function ChatTimeline(props: {
     settleTries = 0;
     scheduleSettle(by, 50);
   };
+  const under = () => props.under?.() ?? 0;
+  // The composer grew or shrank (a line, chips, what sits on it): the end the person was at moves with it.
+  let wasUnder = untracked(under);
+  effect(() => {
+    const now = under();
+    if (now === wasUnder) return;
+    wasUnder = now;
+    untracked(() => settleEnd("under"));
+  });
   handlers.onPictureResize = () => {
     if (following && !dragging) settleEnd("picture");
   };
@@ -812,9 +823,9 @@ export function ChatTimeline(props: {
     }
     const box = await list?.measure();
     if (!list || !card || !box) return void list?.scrollToEnd({ animated });
-    // In the band below a capsule header: the list runs under it.
-    const under = untracked(() => props.capsule?.top() ?? 0);
-    const top = under + Math.max(0, (box.bounds.size.height - under - card.bounds.size.height) / 2);
+    // In the band between a capsule header and the composer: the list runs under both.
+    const head = untracked(() => props.capsule?.top() ?? 0);
+    const top = head + Math.max(0, (box.bounds.size.height - untracked(under) - head - card.bounds.size.height) / 2);
     trace("cmd", { by: "centreRequest", cmd: "scrollToIndex", index, rows: untracked(rows).length });
     list.scrollToIndex({ index, viewPosition: 0, viewOffset: top - card.bounds.origin.y, animated });
   };
@@ -841,8 +852,8 @@ export function ChatTimeline(props: {
   let landing = 0;
   const landOnAsk = async (row: string, ask: string) => {
     const run = ++landing;
-    const under = untracked(() => props.capsule?.top() ?? 0) + 12;
-    let aim = under;
+    const head = untracked(() => props.capsule?.top() ?? 0) + 12;
+    let aim = head;
     let still = 0;
     let was: number | undefined;
     following = false;
@@ -859,7 +870,7 @@ export function ChatTimeline(props: {
       // Its row is not laid out yet: the list goes to the row again.
       if (!card || !box) continue;
       const top = card.pagePosition.y - box.pagePosition.y;
-      const next = landingStep({ top, was, height: card.bounds.size.height, under, viewport: box.bounds.size.height, aim });
+      const next = landingStep({ top, was, height: card.bounds.size.height, under: head, viewport: box.bounds.size.height - untracked(under), aim });
       trace("cmd", { by: "landOnAsk", step, index, top: Math.round(top), aim: Math.round(aim), next: Math.round(next.aim) });
       was = top;
       still = next.there ? still + 1 : 0;
@@ -884,8 +895,8 @@ export function ChatTimeline(props: {
       trace("cmd", { by: "find", cmd: "scrollToIndex", index, first });
       // The row's top just under what floats over the list: a long reply shows from its start, where a third of the
       // way down put the matched words above the screen (a real 11-20 reply, 12-03).
-      const under = (props.capsule?.top() ?? 0) + 12;
-      if (index !== undefined) list?.scrollToIndex({ index, viewPosition: 0, viewOffset: under, animated: !first });
+      const head = (props.capsule?.top() ?? 0) + 12;
+      if (index !== undefined) list?.scrollToIndex({ index, viewPosition: 0, viewOffset: head, animated: !first });
     });
     const ask = untracked(() => props.focus?.ask?.() ?? "");
     const row = untracked(props.focus.row);
@@ -968,6 +979,7 @@ export function ChatTimeline(props: {
     rows: () => rows() as readonly { id: string; type?: string; messageId?: string }[],
     onScreen,
     list: () => list,
+    under,
     seen: (news) => props.handlers?.work?.onTold?.(news),
   });
   handlers.headerPlaces = toldSeen;
@@ -979,7 +991,7 @@ export function ChatTimeline(props: {
   return (
     <View class="flex-1">
       <PictureViewer pictures={pictures} open={viewing} load={handlers.loadImage} />
-      <If when={ready()} else={<View testID={props.testID} class="flex-1">{props.empty() as never}</View>}><List keyboardShouldPersistTaps="handled" testID={props.testID} class="flex-1" scrollsToTop={!rail()} each={rows()} keyExtractor={(item) => item.id} ref={(node) => {
+      <If when={ready()} else={<View testID={props.testID} class="flex-1" style={{ paddingBottom: under() }}>{props.empty() as never}</View>}><List keyboardShouldPersistTaps="handled" testID={props.testID} class="flex-1" scrollsToTop={!rail()} each={rows()} keyExtractor={(item) => item.id} ref={(node) => {
           list = node;
           trace("ref", { set: Boolean(node) });
           mounted.set(true);
@@ -1014,7 +1026,7 @@ export function ChatTimeline(props: {
         }}
         // Following: the newest end stays in view as rows come and grow (and the keyboard takes room).
         maintainVisibleContentPosition={{ autoscrollToBottomThreshold: AT_END }} keyboardDismissMode="interactive"
-        contentStyle={{ paddingTop: (props.capsule?.top() ?? 0) + 12, paddingBottom: 12 }}
+        contentStyle={{ paddingTop: (props.capsule?.top() ?? 0) + 12, paddingBottom: under() + 12 }}
         onScroll={({ offset, contentSize, size }) => {
           // A hidden list's scroll (a browser resets it) is not where the person was.
           if (!untracked(shown)) return;
@@ -1063,6 +1075,8 @@ export function ChatTimeline(props: {
         }}
       </List></If>
       <If when={!props.capsule}><HeaderFade /></If>
+      {/* What stands at the thread's foot stands above what floats there. */}
+      <View class="absolute left-0 right-0 top-0" style={{ bottom: under(), pointerEvents: "box-none" }}>
       <If when={jumpShown()}><JumpLayer leaving={jumpLeaving}>
         <If when={(props.requests?.() ?? 0) > 0} else={<Button testID="jump-latest" accessibilityLabel="Jump to latest" onPress={() => toEnd("jump")} style={PRESS} activeStyle={PRESSED}
             class={`size-11 items-center justify-center rounded-full active:opacity-70 ${jumpFloat()}`}>
@@ -1078,6 +1092,7 @@ export function ChatTimeline(props: {
       <If when={notice()}><View class="absolute bottom-16 left-4 right-4 items-center" style={{ pointerEvents: "box-none" }}>
           <Toast testID="chat-notice" text={notice()} onPress={() => notice.set("")} />
         </View></If>
+      </View>
     </View>
   );
 }
