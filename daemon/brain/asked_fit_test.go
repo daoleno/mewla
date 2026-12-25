@@ -372,6 +372,10 @@ func TestTheAcceptanceReadTakesNoUnreadWords(t *testing.T) {
 	if !strings.Contains(input(), "Start on the shop plans.") {
 		t.Fatal("the acceptance read lost the person's words")
 	}
+	item.Shown.Asked[0].Doubted = true
+	if strings.Contains(input(), "Start on the shop plans.") || len(item.shownDetail(time.Now()).Asked) != 1 {
+		t.Fatal("a message in doubt stays on the page, and no result is held against it")
+	}
 }
 
 // A closed Work still under Done is read once more too, after all with news,

@@ -512,7 +512,8 @@ func buildAcceptanceInput(item Work, claim acceptanceClaim, bars acceptanceBars,
 	if item.Shown != nil {
 		var asked []string
 		for _, message := range item.askedWords(now) {
-			if !message.At.After(now) {
+			// One in doubt may be on another matter: a result is not held against it.
+			if !message.At.After(now) && !message.Doubted {
 				asked = append(asked, "- "+judgeClip(message.Text, 600))
 			}
 		}

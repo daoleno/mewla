@@ -946,7 +946,8 @@ not have acted on it yet), then only if it was chosen. One judgment reads the 60
 oldest unread messages, the 24 newest and those on record as about this Work;
 the rest wait for the Work's next judgment, and only what was put to it counts as
 read (`asked_read`). A chosen message stays until two judgments call it unrelated
-and none between picks it (`doubted`). When what is shown is about something
+and none between picks it (`doubted`); meanwhile the acceptance read leaves it
+out. When what is shown is about something
 else, the judge says so (`misread`), and the title, line, steps and checklist
 start over from the brief, except what the person set: only for a row from before
 this, or one whose every message was held wrongly. An answer without `asked` changes no words.
