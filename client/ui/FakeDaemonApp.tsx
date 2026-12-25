@@ -10,11 +10,7 @@ import { installPlatform, platform } from "../core/platform";
 import { FakeDaemon, type FakeDaemonState } from "./testing/fakeDaemon";
 import { setScrollTraceSink } from "../core/timeline/scrollTrace";
 import { onTransport } from "./session";
-import { seasonShown } from "./season/state";
 import { setMermaidRenderSink } from "../core/mermaid/mermaid";
-
-// `params: { christmas: true }`: the app has its Christmas on those days (ui/season); without it a test is the same on any day.
-seasonShown.set(Boolean((host.params as { christmas?: boolean }).christmas));
 
 // Each diagram drawn reaches the test as the host post `app.mermaidRender` ({source, maxWidth}).
 setMermaidRenderSink((entry) => host.post("app.mermaidRender", entry));

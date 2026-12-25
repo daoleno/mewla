@@ -66,7 +66,7 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   own date, snow over Brain's chat as it opens (25 s, not again within 20 minutes), a rim of snow on the composer that
   grows under it, and the cat asleep on the rim in a red hat; a tap and it sings. The rim and the cat stand on the
   composer's `trim`: room kept free over the field, nothing covered; where the keyboard leaves a small phone under 440
-  points the cat goes and the rim stays. Reduced motion: no snow. No words, no setting, not in a browser. The song
+  points the cat goes and the rim stays. Reduced motion: no snow. No words, no setting; the phones only, not a browser or the Mac. The song
   plays through `Video`: `AudioPlayer` needs a capability in `nsh.json`, which is in the native key, so no installed
   app would be offered the update. Its folders go in the release after.
 

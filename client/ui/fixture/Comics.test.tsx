@@ -11,7 +11,7 @@ const second = { ...first, title: "陪葬", picture: "/state/comics/2.jpg", mark
 const done = { state: "ready", more: true, left: ["林小满", "栖木公寓"], takes: [first] };
 
 async function scene(params: Record<string, unknown> = {}, onDialog: () => string = () => "Cancel", files: Parameters<typeof phoneHost>[1] = {}) {
-  const app = await open("./ComicsApp.tsx", { platform: "android", width: 390, height: 844, host: { ...phoneHost({}, { "app.comicsAsked": () => null, ...files }), params } });
+  const app = await open("./ComicsApp.tsx", { platform: "android", width: 390, height: 844, host: { ...phoneHost({}, { "app.comicsAsked": () => null, ...files }), params: { christmas: false, ...params } } });
   app.onDialog(onDialog);
   await app.waitFor("id:composer", { timeout: 10_000 });
   await app.waitFor("id:reply", { timeout: 10_000 });
