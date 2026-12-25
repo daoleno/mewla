@@ -177,7 +177,7 @@ class LoopTests(unittest.TestCase):
 
     def test_it_gives_up_visibly(self):
         # An iPhone run may spend its quick asks and still has six full waits; any other run has the six.
-        for name, attempts in (("ios-unacquired", 11), ("ci-macos-fourth-unacquired", 6)):
+        for name, attempts in (("ios-unacquired", 16), ("ci-macos-fourth-unacquired", 6)):
             github = FakeGitHub([recorded(name)])
             code, out = self.follow(github)
             self.assertEqual((code, len(github.posts)), (1, attempts - 1), name)
@@ -267,9 +267,9 @@ class AskAgainTests(unittest.TestCase):
         self.assertLess(took, 6 * 60)
         self.assertIn("no Mac within 2 min of attempt 2: asked again", out)
 
-    def test_it_asks_five_times_at_most_and_then_waits_like_any_job(self):
+    def test_it_asks_ten_times_at_most_and_then_waits_like_any_job(self):
         github, _, _ = self.ask([None])
-        self.assertEqual((rerun.ASK_TIMES, 6), (github.posts.count("cancel"), github.attempt))
+        self.assertEqual((10, 11), (github.posts.count("cancel"), github.attempt))
 
     def test_a_cancelled_run_is_brought_back_though_github_refuses_at_first(self):
         github, _, _ = self.ask([None, 0], refuse=3)
