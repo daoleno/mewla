@@ -27,9 +27,9 @@ name: Release artifacts
 # complete signed set is published in one step, a stable tag as Latest, a beta tag as a prerelease,
 # with notes written from the commits (scripts/release-body.py), and `released` checks the
 # definition (scripts/released.py). Android goes ahead of that, as soon as its own APK is walked, for it needs no Mac
-# (android-ahead). A red or cancelled job publishes no release; "Re-run failed jobs"
-# reruns it and the jobs after it. The published release then dispatches ios-release.yml (Preview
-# to TestFlight, submitted for beta review). Upgrades from the previous release are tested on
+# (android-ahead), and the iPhone builds start then, beside the Mac app (ios-ahead: ios-release.yml, to TestFlight,
+# submitted for beta review). A red or cancelled job publishes no release; "Re-run failed jobs"
+# reruns it and the jobs after it. Upgrades from the previous release are tested on
 # main's schedule (upgrade.yml), not here.
 # Jobs that hold a signing key never hold a write token, and the reverse.
 #
@@ -670,6 +670,38 @@ jobs:
           echo "sent=true" >> "$GITHUB_OUTPUT"
           echo "Android $TAG is on its way: ota-release.yml (the phones' feed, with the APK) and android-play.yml (alpha, completed)." | tee -a "$GITHUB_STEP_SUMMARY"
 
+  # The iPhone builds start once Android is out, beside the Mac app and not after it (ios-release.yml: to TestFlight,
+  # submitted for beta review). A build is 6 to 8 minutes' work, but it waits for a Mac of its own (xcode-27), and until
+  # v0.5.16 it began to wait only when the release was public: 38 min to 2 h after the tag (v0.5.13 to v0.5.15). Not
+  # sooner than Android: this run's Mac job asks for its machine minutes before, though GitHub promises no order. The App
+  # Store takes published releases only (scripts/app-store-release.py).
+  ios-ahead:
+    name: Send the iPhone build out
+    needs: [validate, android-ahead]
+    if: ${{ needs.android-ahead.outputs.sent == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      sent: ${{ steps.send.outputs.sent }}
+    steps:
+      - name: Checkout exact tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.tag }}
+      - name: Dispatch the TestFlight workflows
+        id: send
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          PRODUCTION_APP_ID: ${{ vars.MEWLA_ASC_APP_ID }}
+        run: |
+          set -euo pipefail
+          ./scripts/send-testflight.sh "$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "sent=true" >> "$GITHUB_OUTPUT"
+
   # Mewla for Mac (macos-release.yml): the app signed with Developer ID, notarized and stapled, the .dmg people
   # install from, the zip the app updates itself from and the signed manifest that tells running apps. A stable release
   # carries them (a beta does not: the apps look at the Latest release); a candidate builds them as a release does and
@@ -983,12 +1015,12 @@ jobs:
           TAG: ${{ needs.validate.outputs.tag }}
         run: python3 scripts/released.py --tag "$TAG" --skip-channels
 
-  # The iPhone build follows the published release: to TestFlight, submitted for beta review
-  # (ios-release.yml), with the build number the release identity derives. The friend team's Preview
-  # until its testers have moved, and Mewla's own app (ai.mewla) once MEWLA_ASC_APP_ID names its record.
+  # The iPhone builds of a release `ios-ahead` did not send: a beta, or one whose Android had to wait for the whole release.
   ios-testflight:
     name: Send the iPhone build to TestFlight
-    needs: [validate, publish]
+    needs: [validate, publish, ios-ahead]
+    # !cancelled(): a job below a skipped one is skipped without it, and ios-ahead is skipped for these.
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.ios-ahead.outputs.sent != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -1004,20 +1036,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.validate.outputs.tag }}
           PRODUCTION_APP_ID: ${{ vars.MEWLA_ASC_APP_ID }}
-        run: |
-          set -euo pipefail
-          IOS_BUILD_NUMBER="$(python3 scripts/lib/release_identity.py ios_build_number)"
-          IDENTITIES=(preview)
-          if [[ -n "$PRODUCTION_APP_ID" ]]; then IDENTITIES+=(production); fi
-          for identity in "${IDENTITIES[@]}"; do
-            gh workflow run ios-release.yml \
-              --ref "$TAG" \
-              -f "ref=$TAG" \
-              -f "build_number=$IOS_BUILD_NUMBER" \
-              -f "app_identity=$identity" \
-              -f "destination=testflight"
-            echo "ios-release.yml dispatched for $TAG, $identity, build $IOS_BUILD_NUMBER"
-          done
+        run: ./scripts/send-testflight.sh "$TAG"
 
   # The site follows each published release: the "Prepare vX.Y.Z" commit (its docs name the new version) reached main
   # with GITHUB_TOKEN, which starts no workflow, so pages.yml would otherwise wait for the next site change. After
@@ -1101,7 +1120,7 @@ jobs:
   # and starts the rerun watcher; it holds no key and changes nothing of the release.
   report:
     name: Report a blocked release
-    needs: [validate, android-ahead, release-ready, publish, released]
+    needs: [validate, android-ahead, ios-ahead, release-ready, publish, released]
     # A release, or a tag whose validation itself failed (a build-only candidate reports nothing).
     if: always() && (needs.validate.outputs.mode == 'release' || (needs.validate.result != 'success' && (github.event_name == 'push' || inputs.candidate_version == '')))
     runs-on: ubuntu-latest
@@ -1126,13 +1145,14 @@ jobs:
           PUBLISHED: ${{ needs.publish.result }}
           RELEASED: ${{ needs.released.result }}
           ANDROID: ${{ needs.android-ahead.outputs.sent }}
+          IPHONE: ${{ needs.ios-ahead.outputs.sent }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           if [[ "$RELEASED" == success ]]; then
             ./scripts/release-blocked.sh released "$VERSION"
           elif [[ "$PUBLISH" == true || "$READY" != success ]]; then
-            ./scripts/release-blocked.sh block "$VERSION" "$RUN" "every check passed: $READY, published: $PUBLISHED, released: $RELEASED (the run names the job)" "${ANDROID:+android}"
+            ./scripts/release-blocked.sh block "$VERSION" "$RUN" "every check passed: $READY, published: $PUBLISHED, released: $RELEASED (the run names the job)" "${ANDROID:+android}" "${IPHONE:+iphone}"
           fi
       # A release run is dispatched by a workflow's token, so workflow_run may not fire when it ends: ask the watcher by
       # name (rerun-unacquired.yml). It waits for this run to end, and reruns only what got no machine.

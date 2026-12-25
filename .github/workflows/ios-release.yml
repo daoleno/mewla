@@ -3,8 +3,8 @@ name: iOS signed release
 # The title names the tag, identity and destination: scripts/released.py finds a release's TestFlight run by it.
 run-name: iOS signed release ${{ inputs.ref }} ${{ inputs.app_identity }} ${{ inputs.destination }}
 
-# A published release ships to TestFlight: release-artifacts.yml dispatches this workflow
-# (destination testflight) once every check of the release passed and it is public, never on a bare
+# A release ships to TestFlight: release-artifacts.yml dispatches this workflow (destination testflight)
+# once its Android is out (job `ios-ahead`), or once it is public when Android had to wait, never on a bare
 # tag push: the Preview identity (com.daoleno.mewla.preview on the friend's team, environment
 # app-store-connect-preview) and, once the repository variable MEWLA_ASC_APP_ID names its App Store
 # Connect record, the production identity (ai.mewla on Mewla's own team, environment apple-release).
