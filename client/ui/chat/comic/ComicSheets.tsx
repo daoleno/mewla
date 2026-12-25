@@ -110,7 +110,7 @@ export function ChangeComicChip(props: { load?: PictureLoader }) {
   const picture = createPicture(() => take()?.picture ?? "", (path) => (path ? props.load?.(path) ?? Promise.resolve(null) : Promise.resolve(null)));
   return (
     <View class="mb-2">
-      <View testID="comic-change-chip" class="h-14 max-w-full flex-row items-center gap-2.5 self-start rounded-(--radius-control) bg-card pl-2">
+      <View testID="comic-change-chip" class="h-14 max-w-full flex-row items-center gap-2.5 self-start rounded-(--radius-control) border border-border bg-sheet-surface pl-2">
         <View class="overflow-hidden rounded" style={{ width: 28, height: 42, backgroundColor: PAPER }}>
           <If when={picture.url()}><Image src={picture.url()!} style={{ width: "100%", height: "100%", objectFit: "cover" }} /></If>
         </View>

@@ -525,13 +525,14 @@ type DropInto = ReturnType<typeof signal<{ attach: (incoming: IncomingFiles) => 
 function ThreadColumn(props: { on: boolean; children: JSX.Element }) {
   // Off the Mac the children are the page's own, untouched (no view, no branch around them).
   if (!props.on) return props.children;
-  return <View testID="mac-thread-column" class="w-full flex-1 self-center px-2" style={{ maxWidth: 700 }}>{props.children}</View>;
+  // The composer floats at the inner view's edges, 8 in as the rows are.
+  return <View testID="mac-thread-column" class="w-full flex-1 self-center px-2" style={{ maxWidth: 700 }}><View class="flex-1">{props.children}</View></View>;
 }
 
 /** Brain's Brain host sheet (the tray's Switch executor, the computer page's Switch). */
 const hostSheetOpen = signal(false);
 
-function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"]; capsule?: { top: () => number; reading: CapsuleReading } }) {
+function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"]; capsule?: { top: () => number; reading: CapsuleReading }; /** The composer's height, floating over the thread. */ under: () => number }) {
   const openTerminal = (id: string) => openBrainTerminal(id);
   // What the page shows, as one word: the branch below is made again only when the word changes. Read as
   // conditions in the JSX, every Brain snapshot (each Work and Worker change) and every chat state made the
@@ -551,8 +552,8 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
     return chatState() === "failed" ? "failed" : `chat:${routedBrainThread() ?? brain()?.chat_thread_id ?? ""}`;
   });
   return (
-    // Under a capsule the thread is padded itself; the other states start below it.
-    <View class="flex-1" style={{ paddingTop: props.capsule && !shows().startsWith("chat:") ? props.capsule.top() : 0 }}>
+    // Under a capsule, and over the composer, the thread is padded itself; the other states stand between the two.
+    <View class="flex-1" style={{ paddingTop: props.capsule && !shows().startsWith("chat:") ? props.capsule.top() : 0, paddingBottom: shows().startsWith("chat:") ? 0 : props.under() }}>
       {/* One of these at a time, by `shows`; the thread is made again for each thread it names. */}
       <If when={shows() === "unavailable"}><BrainChatUnavailable onOpenTerminal={openTerminal} onSwitchExecutor={() => hostSheetOpen.set(true)} /></If>
       <If when={shows() === "failed"}><BrainChatFailed onOpenTerminal={openTerminal} reason={brainThread().conversation?.reason} /></If>
@@ -563,7 +564,7 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
         // back) it opens where the person had read back to, or at its end. It opens on its own thread's rows: the
         // thread shown changes a moment before its chat does, and opened on the other thread's rows it stayed short
         // of its end when its own came in (FAILURES: ThreadStability's past thread, CI 11-16).
-        <ChatTimeline testID="brain-chat" items={rows} handlers={props.handlers} shown={homeShown} sent={brainSends} capsule={props.capsule} lines={updateLineRows} scope={brainThreadReadingScope(untracked(current)?.id ?? "", thread().slice("chat:".length))}
+        <ChatTimeline testID="brain-chat" items={rows} handlers={props.handlers} shown={homeShown} sent={brainSends} capsule={props.capsule} under={props.under} lines={updateLineRows} scope={brainThreadReadingScope(untracked(current)?.id ?? "", thread().slice("chat:".length))}
           empty={() => (
             // SPEC §16.4: nothing under 150 ms, the bottom-held placeholder, the slow line at 3 s, Try again at
             // 15 s; "What should Brain do?" only after a read that succeeded.
@@ -604,7 +605,7 @@ function Body(props: { handlers: Parameters<typeof ChatTimeline>[0]["handlers"];
   );
 }
 
-function Composer(props: { text: ReturnType<typeof createComposerText>; editor: ReturnType<typeof createMessageEdit>; dropInto: DropInto; perch?: boolean; loadImage?: PictureLoader }) {
+function Composer(props: { text: ReturnType<typeof createComposerText>; editor: ReturnType<typeof createMessageEdit>; dropInto: DropInto; over: Signal<number>; perch?: boolean; loadImage?: PictureLoader }) {
   const editor = props.editor;
   // A toast stays `motion.toast` (SPEC §16.1), then goes; a new one starts its own time.
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -659,7 +660,7 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
   const placeholder = () => changingComic() && !editor.edit() ? "What should change?" : brainComposerPlaceholder({ waking: isMacApp() && surface() === "waking", connection: connection(), shown: shownConnection() });
   return (
     <>
-      <ChatComposer text={props.text} placeholder={placeholder} canSend={tools.canSend} attached={() => tools.uploads.ready().length > 0}
+      <ChatComposer over={props.over} text={props.text} placeholder={placeholder} canSend={tools.canSend} attached={() => tools.uploads.ready().length > 0}
         disabled={() => Boolean(block()) || pairAgain()} disabledReason={() => (pairAgain() ? `Pair ${current()?.name || "your computer"} again` : block() ?? "")}
         onSend={(value) => (untracked(editor.edit) ? (void editor.send(value), false) : untracked(changingComic) ? sendComicChange(value) : sendWithGlance(value))}
         running={() => activity()?.status === "running"} stopping={() => stoppingFor() === activity()?.id} canStop={() => connection() === "connected"} onStop={() => void stop()}
@@ -761,6 +762,8 @@ export function Home(props: { perch?: PerchHome } = {}) {
   });
   // The composer under the thread, while there is one (a past thread has none): where dropped files go.
   const dropInto: DropInto = signal(null);
+  // The composer's height: it floats over the thread (chat/Composer `over`); 0 while there is none.
+  const composerOver = signal(0);
   // ⌘F / Ctrl F on Brain's page opens Find; its own keys while it is open. Another computer's Brain is another history.
   effect(() => {
     if (!homeShown()) return;
@@ -787,12 +790,12 @@ export function Home(props: { perch?: PerchHome } = {}) {
           <ThreadColumn on={macColumn}>
             <If when={routedBrainThread()}><View style={{ paddingTop: capsuled() ? inset() : 0 }}><PastThread /></View></If>
             <pull.Thread>
-              <Body handlers={handlers} capsule={phone ? { top: () => (capsuled() && !routedBrainThread() ? inset() : 0), reading: capsule.reading } : undefined} />
+              <Body handlers={handlers} capsule={phone ? { top: () => (capsuled() && !routedBrainThread() ? inset() : 0), reading: capsule.reading } : undefined} under={composerOver} />
               {/* Find (history/Find.tsx): a hit's thread or every hit, over the live chat, which stays where it was. */}
-              <If when={findCovers()}><FindCover /></If>
+              <If when={findCovers()}><FindCover under={composerOver} /></If>
               <If when={findOpen() && wide()}><FindFloat /></If>
             </pull.Thread>
-            <If when={findOpen() && !wide()} else={<If when={!routedBrainThread()}><Composer text={text} editor={editor} dropInto={dropInto} perch={Boolean(props.perch)} loadImage={handlers.loadImage} /></If>}><FindBar /></If>
+            <If when={findOpen() && !wide()} else={<If when={!routedBrainThread()}><Composer text={text} editor={editor} dropInto={dropInto} over={composerOver} perch={Boolean(props.perch)} loadImage={handlers.loadImage} /></If>}><FindBar /></If>
           </ThreadColumn>
         </FileDrop>
         <If when={capsuled() && !findOpen()}><BrainCapsule capsule={capsule} /></If>

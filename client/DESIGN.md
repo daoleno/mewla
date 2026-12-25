@@ -55,6 +55,12 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   nothing; failed: a retry mark, a tap tries again and says why under the
   row. A 20 pt × sits in the corner, 44 pt to the finger. A screen reader
   hears the name and the state. The terminal's Attach uses the same tiles.
+- **The composer floats** (owner 12-25): nothing is painted behind it. The
+  thread runs under it to the bottom of the page, fading into the canvas only
+  below the middle of the field, and what stands on it (chips, a line said over
+  it) has a surface of its own. The page hands one height signal to the composer
+  (`over`) and the thread (`under`): the newest row, the jump control and a card
+  brought into view all stand above the composer's real height.
 - **Composer**: a pasted picture or file is attached (`onFiles`); Esc
   leaves an open message edit on every hardware keyboard; text written into
   a draft from elsewhere (Ask Brain about this) joins what is typed, below

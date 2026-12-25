@@ -18,6 +18,8 @@ export function createToldSeen(props: {
   rows: () => readonly Row[];
   onScreen: () => ReadonlySet<string>;
   list: () => ListRef | undefined;
+  /** How much of the list's foot lies under the composer. */
+  under: () => number;
   seen: (news: News) => void;
 }) {
   const headers = new Map<ViewRef, { message: string; work: string }>();
@@ -36,7 +38,7 @@ export function createToldSeen(props: {
       const placed = places.filter((place) => place !== null && place !== undefined);
       // Without every part's place none of them has an end: nothing is said to be seen.
       if (placed.length < places.length) continue;
-      const shown = worksOnScreen(works, placed, box.bounds.size.height);
+      const shown = worksOnScreen(works, placed, box.bounds.size.height - untracked(props.under));
       if (shown.length) props.seen(Object.fromEntries(shown.map((work) => [work, [message]])));
     }
   };

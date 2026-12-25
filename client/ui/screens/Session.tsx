@@ -49,7 +49,7 @@ import { canSwitchBrainExecutor } from "../../core/brainMenu";
 import { terminalShowing } from "../shell/desktop/keys";
 import { lastEditablePrompt } from "../../core/web/composer";
 import { DSHPanel } from "../chat/DSHPanel";
-import { Composer, createComposerText } from "../chat/Composer";
+import { Composer, DockLine, createComposerText } from "../chat/Composer";
 import { ChatTimeline } from "../chat/Timeline";
 import { cardActionMessage, type CardAnswer } from "../../core/genui/card";
 import { openChatLink, openChatPath, type ChatFiles } from "../chat/links";
@@ -694,6 +694,8 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   // terminal's own notices go below the Session's.
   const notesTop = () => (capsuled && brainWork() ? 52 : 12);
   const notesHeight = signal(0);
+  /** The composer's height, floating over the chat. */
+  const composerOver = signal(0);
   const capsule = createCapsule({ collapsed: untracked(mode) === "terminal" });
   // With the side rail up Back and the actions are the rail's: the capsule keeps the mark and the name, on one line.
   const inset = () => (rail() ? capsuleRailInset(safeArea().top) : capsuleInset(safeArea().top));
@@ -929,8 +931,8 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
                   shown: () => requestsHere().length > 0 || sealedHere().length > 0,
                   render: (anchor) => <RequestStack links={requestLinks} anchor={anchor} durable={durableHere} newest={newestHere} thread={{ workerId: props.workerId }} cards={requests} picked={pickedRequest} notice={(text) => notice.set(text)} draft={() => draft} onOpenTerminal={() => chooseMode("terminal")} />,
                 }}
-                requests={() => requestsHere().length} />
-              <If when={!readOnly() && !(lentEnded() && items().length === 0)}><Composer text={text} placeholder={placeholder} autoFocus={hint.focusComposer} canSend={() => !uploading()} attached={() => uploads.ready().length > 0} onSend={sendComposer}
+                requests={() => requestsHere().length} under={composerOver} />
+              <If when={!readOnly() && !(lentEnded() && items().length === 0)}><Composer over={composerOver} text={text} placeholder={placeholder} autoFocus={hint.focusComposer} canSend={() => !uploading()} attached={() => uploads.ready().length > 0} onSend={sendComposer}
                 running={() => activity()?.status === "running"} stopping={() => stoppingFor() === activity()?.id} canStop={() => connection() === "connected"}
                 onStop={() => void stop()} active={() => props.active() && mode() === "chat"} onRecall={recall}
                 suggestion={() => offeredSuggestion(thread(), requestsHere().length > 0)}
@@ -948,8 +950,8 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
                 }}>
                 <If when={editor.edit()}><EditChip editor={editor} /></If>
                 <Each of={dshRun() ? [dshRun()] : []} key={(run) => run}>{(run) => <DSHPanel transport={transport} run={{ workerId: props.workerId, processId: Number(run().split("|")[0]), startedAt: Number(run().split("|")[1]) }} />}</Each>
-                <If when={away()}><Text testID="session-away" class="pb-1.5 text-center text-sub text-muted-foreground">{away()}</Text></If>
-                <If when={notice()}><Text testID="session-toast" class="pb-1.5 text-center text-sub text-muted-foreground" onPress={() => notice.set("")}>{notice()}</Text></If>
+                <If when={away()}><DockLine testID="session-away">{away()}</DockLine></If>
+                <If when={notice()}><DockLine testID="session-toast" onPress={() => notice.set("")}>{notice()}</DockLine></If>
               </Composer></If>
             </FileDrop></If>
         </View>
