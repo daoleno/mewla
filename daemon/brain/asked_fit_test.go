@@ -241,9 +241,20 @@ func TestADoubtAsksForNoJudgment(t *testing.T) {
 }
 
 func TestARightMessageKeepsTheStory(t *testing.T) {
-	held := []personMessage{{Seq: 1}, {Seq: 2, Held: true}, {Seq: 3, Held: true}}
-	if allHeldUnrelated(held, []int{2}) || allHeldUnrelated(held[:1], []int{1}) || !allHeldUnrelated(held, []int{3, 2}) {
-		t.Fatal("starting over takes every held message being unrelated, and at least one held")
+	f := newParkedFixture(t, billingAnswer("[1,2]", false), strings.Replace(billingAnswer("[2]", true), `"misread"`, `"unrelated":[1],"misread"`, 1))
+	f.says("kite", f.now().Add(-6*time.Minute), "Can you build a kite?")
+	f.says("plans", f.now().Add(-5*time.Minute), "Start on the shop plans as you suggest.")
+	f.scan()
+	first := f.work(t).Shown.Steps[0].At
+	waiting, note := WorkWaiting, "The printer"
+	if _, err := f.store.UpdateWork(f.id, WorkUpdate{Status: &waiting, WaitFor: &note}); err != nil {
+		t.Fatal(err)
+	}
+	if ran := f.scan(); ran != 1 || !f.work(t).Shown.Steps[0].At.Equal(first) || len(f.work(t).Shown.Asked) != 2 {
+		t.Fatalf("judged %d times; one wrong message started the Work over: %#v", ran, f.work(t).Shown)
+	}
+	if allHeldUnrelated([]personMessage{{Seq: 1}}, []int{1}) {
+		t.Fatal("a Work that holds nothing has nothing wrong to start over from")
 	}
 }
 
