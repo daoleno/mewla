@@ -4,8 +4,10 @@
 Decided by plan() (no I/O), then applied:
 - The newest published stable release whose production build App Store Connect has processed
   (VALID, not expired) is the next App Store version, with English "What's New" from
-  release-notes/<version>.json, released automatically once Apple approves it.
-- One version in review at a time. Nothing in review is ever withdrawn or changed: newer releases
+  release-notes/<version>.json, released automatically once Apple approves it. Its subtitle, texts and
+  pictures are the repository's (docs/internal/app-store-listing), not the last version's.
+- One version in review at a time. Nothing in review is ever withdrawn, and only its promotional text, which
+  Apple does not review, is changed (it and the version on sale say what the repository says): newer releases
   wait, and when the review ends the newest one goes (the ones between are on sale inside it).
 - A rejected version is held for a person: nothing is sent until someone runs --resubmit.
 
@@ -69,6 +71,13 @@ NOTES_LIMIT = 1000
 # App Review refuses a store text that names another mobile platform.
 OTHER_STORE = re.compile(r"android|google play|\bapk\b", re.IGNORECASE)
 FALLBACK_NOTES = "Bug fixes and improvements."
+# The store's words and pictures, kept in the repository: {file: (App Store Connect's field, Apple's limit)}.
+LISTING = HERE.parent / "docs/internal/app-store-listing"
+LISTING_TEXTS = {"subtitle.txt": ("subtitle", 30), "promotional.txt": ("promotionalText", 170),
+                 "keywords.txt": ("keywords", 100), "description.txt": ("description", 4000)}
+LISTING_LOCALE = "en-US"
+IPHONE_PICTURES = "APP_IPHONE_67"  # the 6.9" set, 1320x2868
+EDITABLE_INFO = HELD | {DRAFT, UNSENT}
 # The workflow and step that run this: a failed one is something a person has to see.
 REVIEW_WORKFLOW = "ios-testflight-review.yml"
 APP_STORE_STEP = "Send the newest stable release to the App Store"
@@ -310,6 +319,117 @@ def name_video_length(client: Any, version_id: str, video: pathlib.Path) -> None
                            data("appStoreReviewDetails", detail["id"], {"notes": right}))
 
 
+def read_listing(directory: pathlib.Path) -> dict[str, Any] | None:
+    """The App Store's words and pictures from the repository (docs/internal/app-store-listing), checked against Apple's
+    limits before anything is sent; None when there is no such directory."""
+    if not directory.is_dir():
+        return None
+    texts = {}
+    for name, (field, limit) in LISTING_TEXTS.items():
+        text = (directory / name).read_text(encoding="utf-8").strip()
+        if not text or len(text) > limit:
+            raise ValueError(f"{name}: {len(text)} characters, 1 to {limit} are allowed")
+        if OTHER_STORE.search(text):
+            raise ValueError(f"{name} names another mobile platform")
+        texts[field] = text
+    pictures = sorted(directory.glob("[0-9]-*.jpg"))
+    if not 1 <= len(pictures) <= 10:
+        raise ValueError(f"{len(pictures)} App Store pictures, 1 to 10 are allowed")
+    return {"texts": texts, "pictures": pictures}
+
+
+def put_subtitle(client: Any, app_id: str, subtitle: str) -> bool:
+    """The subtitle belongs to the app's information, which has one editable copy while a version is being
+    prepared. False while there is none."""
+    for info in client.api_request("GET", f"/apps/{app_id}/appInfos?limit=10").get("data", []):
+        attributes = info.get("attributes") or {}
+        if (attributes.get("state") or attributes.get("appStoreState")) not in EDITABLE_INFO:
+            continue
+        for row in client.api_request("GET", f"/appInfos/{info['id']}/appInfoLocalizations").get("data", []):
+            if row["attributes"].get("locale") == LISTING_LOCALE:
+                if row["attributes"].get("subtitle") != subtitle:
+                    client.api_request("PATCH", f"/appInfoLocalizations/{row['id']}",
+                                       data("appInfoLocalizations", row["id"], {"subtitle": subtitle}))
+                return True
+    return False
+
+
+def put_pictures(client: Any, localization_id: str, pictures: list[pathlib.Path]) -> None:
+    """The version's iPhone pictures are exactly these, in this order. Left alone when they already are. Another iPhone
+    size's set, copied from the last version, would go on showing the old ones there: Apple scales these instead."""
+    sets = client.api_request(
+        "GET", f"/appStoreVersionLocalizations/{localization_id}/appScreenshotSets?limit=50").get("data", [])
+    for other in sets:
+        kind = other["attributes"].get("screenshotDisplayType") or ""
+        if kind.startswith("APP_IPHONE_") and kind != IPHONE_PICTURES:
+            client.api_request("DELETE", f"/appScreenshotSets/{other['id']}")
+    mine = next((s["id"] for s in sets if s["attributes"].get("screenshotDisplayType") == IPHONE_PICTURES), None)
+    if mine is None:
+        mine = client.api_request("POST", "/appScreenshotSets", data(
+            "appScreenshotSets", attributes={"screenshotDisplayType": IPHONE_PICTURES},
+            appStoreVersionLocalization=("appStoreVersionLocalizations", localization_id)))["data"]["id"]
+    there = client.api_request("GET", f"/appScreenshotSets/{mine}/appScreenshots?limit=50").get("data", [])
+    wanted = [asc_upload.md5_file(p) for p in pictures]
+    arrived = [s["attributes"].get("sourceFileChecksum") for s in there
+               if ((s["attributes"].get("assetDeliveryState") or {}).get("state")) in ("UPLOAD_COMPLETE", "COMPLETE")]
+    if arrived == wanted and len(there) == len(wanted):
+        return
+    for old in there:
+        client.api_request("DELETE", f"/appScreenshots/{old['id']}")
+    placed = []
+    for picture, checksum in zip(pictures, wanted):
+        size = picture.stat().st_size
+        reserved = client.api_request("POST", "/appScreenshots", data(
+            "appScreenshots", attributes={"fileName": picture.name, "fileSize": size},
+            appScreenshotSet=("appScreenshotSets", mine)))["data"]
+        for operation in asc_upload.validate_operations(reserved["attributes"].get("uploadOperations", []), size):
+            client.upload_part(operation, picture)
+        client.api_request("PATCH", f"/appScreenshots/{reserved['id']}", data(
+            "appScreenshots", reserved["id"], {"uploaded": True, "sourceFileChecksum": checksum}))
+        placed.append({"type": "appScreenshots", "id": reserved["id"]})
+    client.api_request("PATCH", f"/appScreenshotSets/{mine}/relationships/appScreenshots", {"data": placed})
+
+
+def put_promotional(client: Any, versions: list[dict[str, Any] | None], text: str) -> list[str]:
+    """The one text Apple lets change at any time, without a review: on the version on sale and on the one in review.
+    What was done, or why not. Never an error: the next version carries the text anyway."""
+    said = []
+    for version in versions:
+        if not version:
+            continue
+        name = f"{version['version']} ({version['state']})"
+        try:
+            rows = client.api_request("GET", f"/appStoreVersions/{version['id']}/appStoreVersionLocalizations").get("data", [])
+            mine = next((row for row in rows if row["attributes"].get("locale") == LISTING_LOCALE), None)
+            if mine and mine["attributes"].get("promotionalText") != text:
+                client.api_request("PATCH", f"/appStoreVersionLocalizations/{mine['id']}",
+                                   data("appStoreVersionLocalizations", mine["id"], {"promotionalText": text}))
+                said.append(f"Promotional text of {name} is the repository's now")
+        except asc_upload.AppStoreConnectHTTPError as exc:
+            said.append(f"Promotional text of {name} was not taken: HTTP {exc.status}")
+    return said
+
+
+def put_listing(client: Any, app_id: str, version_id: str, listing: dict[str, Any],
+                sleep: Callable[[float], None] = time.sleep) -> None:
+    """The repository's words and pictures into the version being prepared, instead of the copies Apple made of the last one's.
+    A new version's own rows can take a moment to appear."""
+    texts = dict(listing["texts"])
+    subtitle = texts.pop("subtitle")
+    for attempt in range(4):
+        if attempt:
+            sleep(15)
+        rows = client.api_request("GET", f"/appStoreVersions/{version_id}/appStoreVersionLocalizations").get("data", [])
+        mine = next((row["id"] for row in rows if row["attributes"].get("locale") == LISTING_LOCALE), None)
+        if mine and put_subtitle(client, app_id, subtitle):
+            break
+    else:
+        raise RuntimeError(f"the version has no {LISTING_LOCALE} text or subtitle to edit, so its listing was not written")
+    client.api_request("PATCH", f"/appStoreVersionLocalizations/{mine}",
+                       data("appStoreVersionLocalizations", mine, texts))
+    put_pictures(client, mine, listing["pictures"])
+
+
 def missing_listing(client: Any, version_id: str, previous_id: str | None) -> list[str]:
     """What the version lacks that review needs. Apple copies these from the version before; a text or a
     picture that did not come over must not go to review empty."""
@@ -363,7 +483,7 @@ def send(client: Any, app_id: str, version_id: str) -> str:
 
 def submit(client: Any, app_id: str, decided: dict[str, Any], notes: str,
            sleep: Callable[[float], None] = time.sleep, held: bool = False,
-           video: pathlib.Path = REVIEW_VIDEO) -> str:
+           video: pathlib.Path = REVIEW_VIDEO, listing: dict[str, Any] | None = None) -> str:
     """Make the build the next App Store version and send it to review (unless held). Safe to run again
     after a failure: a draft version and an unsent submission are reused. Returns the version's id."""
     build, current, on_sale = decided["build"], decided["current"], decided["on_sale"]
@@ -387,14 +507,17 @@ def submit(client: Any, app_id: str, decided: dict[str, Any], notes: str,
             "GET", f"/appStoreVersions/{version_id}/appStoreVersionLocalizations").get("data", []):
         client.api_request("PATCH", f"/appStoreVersionLocalizations/{localization['id']}",
                            data("appStoreVersionLocalizations", localization["id"], {"whatsNew": notes}))
+    if listing:
+        put_listing(client, app_id, version_id, listing, sleep)
     attach_video(client, version_id, video)
     name_video_length(client, version_id, video)
-    # A new version's copies can take a moment to appear.
-    for attempt in range(4):
+    # A new version's copies, and pictures just sent, can take a moment to appear.
+    attempts = 12 if listing else 4
+    for attempt in range(attempts):
         missing = missing_listing(client, version_id, (on_sale or {}).get("id"))
         if not missing:
             break
-        if attempt == 3:
+        if attempt == attempts - 1:
             raise RuntimeError(f"version {build['train']} is not sent: it lacks {', '.join(missing)}")
         sleep(15)
     if not held:
@@ -468,6 +591,7 @@ def markdown(decided: dict[str, Any], dry_run: bool, notes: str | None) -> str:
                      f"({'held by MEWLA_APP_STORE_HOLD: ' + decided['hold'] if decided.get('hold') else decided['reason']})")
     else:
         lines.append(f"- {decided['action'].capitalize()}: {decided['reason']}")
+    lines += [f"- {line}" for line in decided.get("promotional", [])]
     if notes:
         lines += ["", "What's New:", "", notes]
     return "\n".join(lines) + "\n"
@@ -506,7 +630,7 @@ def watch_lines(client: Any, app_id: str, decided: dict[str, Any], submissions: 
 def run(client: Any, app_id: str, releases: set[str], notes_dir: pathlib.Path,
         dry_run: bool = False, resubmit: bool = False,
         sleep: Callable[[float], None] = time.sleep, hold: str = "",
-        video: pathlib.Path = REVIEW_VIDEO) -> tuple[dict[str, Any], str | None, list[dict[str, Any]]]:
+        video: pathlib.Path = REVIEW_VIDEO, listing_dir: pathlib.Path = LISTING) -> tuple[dict[str, Any], str | None, list[dict[str, Any]]]:
     reader = queue.ReadOnly(client) if dry_run else client
     check_app(reader, app_id)
     submissions = review_submissions(reader, app_id)
@@ -514,14 +638,19 @@ def run(client: Any, app_id: str, releases: set[str], notes_dir: pathlib.Path,
                    [s["state"] for s in submissions], resubmit)
     notes = None
     decided["hold"] = hold.strip()
+    listing = None
     if decided["action"] == "submit":
+        listing = read_listing(listing_dir)  # before the first write: a text too long stops here
         notes = whats_new(notes_dir, release_of((decided["on_sale"] or {}).get("build_number")),
                           release_of(decided["build"]["build_number"]))
     if not dry_run:
         if decided["action"] == "submit":
-            submit(client, app_id, decided, notes, sleep, held=bool(decided["hold"]), video=video)
+            submit(client, app_id, decided, notes, sleep, held=bool(decided["hold"]), video=video, listing=listing)
         elif decided["action"] == "send" and not decided["hold"]:
             send(client, app_id, decided["current"]["id"])
+        if decided["action"] in ("wait", "idle") and listing_dir.is_dir():
+            decided["promotional"] = put_promotional(
+                client, [decided["on_sale"], decided["current"]], read_listing(listing_dir)["texts"]["promotionalText"])
     return decided, notes, submissions
 
 

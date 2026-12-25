@@ -1,0 +1,1 @@
+Tell Brain the goal. It leads a team of agents on your own computer, and calls you only when it matters.
