@@ -277,7 +277,7 @@ func (v progressVerdict) shown(person []personMessage, question, session string)
 		}
 		return picked
 	}
-	out.Asked, out.Unrelated = pick(v.Asked), pick(v.Unrelated)
+	out.Asked, out.Unrelated, out.NoAsked = pick(v.Asked), pick(v.Unrelated), v.Asked == nil
 	return out
 }
 

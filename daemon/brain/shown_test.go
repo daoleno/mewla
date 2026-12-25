@@ -655,7 +655,7 @@ func TestApplyShownVerdictKeepsEachRoundOnce(t *testing.T) {
 	if (&got).view() != nil && (&got).view().Steps != nil {
 		t.Fatal("a list reads no steps; the detail does")
 	}
-	if (&got).detailView().Steps == nil {
+	if (Work{Shown: &got}).shownDetail(now).Steps == nil {
 		t.Fatal("the detail carries the steps")
 	}
 }
@@ -673,7 +673,7 @@ func TestStepNoteIsInTheRoundsLanguage(t *testing.T) {
 		t.Fatalf("a Chinese note is kept, clipped to %d: %q", shownNoteMax, got.Steps[0].Note)
 	}
 	old := &WorkShown{Steps: []ShownStep{{At: now, Kind: StepAsked, Text: "测试重跑仍红", Note: "rerun red again; Brain to decide"}}}
-	if note := old.detailView().Steps[0].Note; note != "" {
+	if note := (Work{Shown: old}).shownDetail(now).Steps[0].Note; note != "" {
 		t.Fatalf("a note stored before the rule is not shown: %q", note)
 	}
 	english, _ := applyShownVerdict(nil, shownVerdict{Step: shownStepVerdict{Kind: StepAsked, Text: "Waiting on a Brain call", Note: "Ship now or fix first?"}}, now)

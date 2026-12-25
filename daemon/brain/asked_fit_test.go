@@ -110,7 +110,7 @@ func TestAWorkHoldingWordsAboutSomethingElseBecomesRight(t *testing.T) {
 		t.Fatalf("read again %d times, want once", ran)
 	}
 	prompt := f.model.prompts[len(f.model.prompts)-1]
-	if !strings.Contains(prompt, "m: Can you build a kite?") {
+	if !strings.Contains(prompt, "(unsure): Can you build a kite?") {
 		t.Fatalf("what an earlier reading took is not put to the judge again:\n%s", prompt)
 	}
 	got := f.work(t)
@@ -131,20 +131,22 @@ func TestAWorkHoldingWordsAboutSomethingElseBecomesRight(t *testing.T) {
 func TestTheWordsStayUntilTheJudgeSaysTheyAreUnrelated(t *testing.T) {
 	at := time.Now()
 	message := func(seq int64) personMessage { return personMessage{Seq: seq, At: at, Text: fmt.Sprint(seq)} }
-	// Held from before the judge knew the Work's title and brief: only what it picks again stays.
+	// Held from before the judge knew the Work's title and brief: it checks each,
+	// and one it calls unrelated leaves at once; one it cannot tell stays.
 	old := &WorkShown{Title: "Shop plans", Line: "The pages are drawn.", Format: lineFormat, Asked: []ShownAsked{{Seq: 3, Text: "3"}, {Seq: 5, Text: "5"}}}
-	got, changed := applyShownVerdict(old, shownVerdict{Asked: []personMessage{message(8), message(5)}, ReadTo: 9}, at)
+	got, changed := applyShownVerdict(old, shownVerdict{Asked: []personMessage{message(8), message(5)}, Unrelated: []personMessage{message(3)}, ReadTo: 9}, at)
 	if !changed || !slices.Equal(words(&got), []string{"5", "8"}) || got.AskedRead != 9 {
 		t.Fatalf("words = %q, read to %d", words(&got), got.AskedRead)
 	}
 	// From then on one it does not speak of stays, and one it calls unrelated
-	// twice in a row, or as it starts the Work over, leaves.
+	// twice without picking it between, or as it starts the Work over, leaves.
 	if got, changed = applyShownVerdict(&got, shownVerdict{ReadTo: 4}, at); changed || !slices.Equal(words(&got), []string{"5", "8"}) || got.AskedRead != 9 {
 		t.Fatalf("words = %q, read to %d", words(&got), got.AskedRead)
 	}
 	both := shownVerdict{Unrelated: []personMessage{message(5), message(8)}}
-	for _, verdict := range []shownVerdict{both, {}, both} {
-		if got, changed = applyShownVerdict(&got, verdict, at); !changed || !slices.Equal(words(&got), []string{"5", "8"}) {
+	again := shownVerdict{Asked: both.Unrelated}
+	for _, verdict := range []shownVerdict{both, again, both, {}} {
+		if got, _ = applyShownVerdict(&got, verdict, at); !slices.Equal(words(&got), []string{"5", "8"}) {
 			t.Fatalf("words = %q after one doubt", words(&got))
 		}
 	}
@@ -159,8 +161,25 @@ func TestTheWordsStayUntilTheJudgeSaysTheyAreUnrelated(t *testing.T) {
 	if got.Title != "Shop plans" || got.Line != "The pages are drawn." {
 		t.Fatalf("losing a message rewrote the row: %#v", got)
 	}
-	// None is an answer.
-	if got, _ = applyShownVerdict(old, shownVerdict{}, at); len(got.Asked) != 0 {
+	if got, _ = applyShownVerdict(old, shownVerdict{ReadTo: 9}, at); !slices.Equal(words(&got), []string{"3", "5"}) || got.AskedRead != 9 {
+		t.Fatalf("words = %q, read to %d", words(&got), got.AskedRead)
+	}
+	if quiet, _ := applyShownVerdict(old, shownVerdict{NoAsked: true, Misread: true, Unrelated: both.Unrelated}, at); !slices.Equal(words(&quiet), []string{"3", "5"}) {
+		t.Fatalf("words = %q after an answer without them", words(&quiet))
+	}
+	// It is asked about that one again until it places it.
+	if !got.Asked[0].Doubted || !got.Asked[1].Doubted {
+		t.Fatalf("words nobody placed count as chosen: %#v", got.Asked)
+	}
+	if got, _ = applyShownVerdict(&got, shownVerdict{Asked: []personMessage{message(5)}, Unrelated: []personMessage{message(3)}}, at); !slices.Equal(words(&got), []string{"5"}) || got.Asked[0].Doubted {
+		t.Fatalf("words = %#v", got.Asked)
+	}
+	// When the whole row came from another matter, only what it picks again stays.
+	if got, _ = applyShownVerdict(old, shownVerdict{Asked: []personMessage{message(5)}, Misread: true}, at); !slices.Equal(words(&got), []string{"5"}) {
+		t.Fatalf("words = %q", words(&got))
+	}
+	// What the person never wrote goes, whatever the judge says.
+	if got, _ = applyShownVerdict(old, shownVerdict{NotTheirs: []int64{3}}, at); !slices.Equal(words(&got), []string{"5"}) {
 		t.Fatalf("words = %q", words(&got))
 	}
 	// Too many: the ones that name the Work and the newest.
@@ -264,7 +283,7 @@ func TestAMessageIsReadForAWorkOnce(t *testing.T) {
 	shown, _ = applyShownVerdict(&shown, shownVerdict{Asked: second[:1], ReadTo: readTo}, began)
 	item.Shown = &shown
 	third, _ := f.store.personMessagesFor(item, began.Add(4*time.Hour))
-	if !slices.Equal(texts(third), []string{"And the shop needs plans."}) || !third[0].Chosen {
+	if !slices.Equal(texts(third), []string{"And the shop needs plans."}) || !third[0].Held {
 		t.Fatalf("read %#v", third)
 	}
 }
@@ -307,7 +326,7 @@ func TestTheJudgeIsToldWhichWorkAMessageAnswers(t *testing.T) {
 	// A chosen one is told so too when it comes back.
 	last := messages[len(messages)-2]
 	item.Shown = &WorkShown{Format: shownFormat, AskedRead: messages[len(messages)-1].Seq, Asked: []ShownAsked{{Seq: last.Seq, Text: last.Text}}}
-	if held, _ := f.store.personMessagesFor(item, at.Add(time.Hour)); len(held) != 1 || !held[0].Chosen || held[0].On != `sent on another Work, "A kite for Sunday"` {
+	if held, _ := f.store.personMessagesFor(item, at.Add(time.Hour)); len(held) != 1 || !held[0].Held || held[0].On != `sent on another Work, "A kite for Sunday"` {
 		t.Fatalf("held = %#v", held)
 	}
 	for _, text := range []string{"Re: Plans", "Look (work w-kite)", "Re: Plans (work of w-kite)", "Re: Plans\n(work w-kite)", ""} {
@@ -320,7 +339,7 @@ func TestTheJudgeIsToldWhichWorkAMessageAnswers(t *testing.T) {
 // The acceptance read holds a result against words on this Work only: those an
 // earlier reading took, not yet read again, are left out.
 func TestTheAcceptanceReadTakesNoUnreadWords(t *testing.T) {
-	item := Work{ID: "w", Title: "Shop: plans", Objective: "Draw the plan pages.", Shown: &WorkShown{Format: lineFormat, Asked: []ShownAsked{{Seq: 1, Text: "Can you build a kite?"}}}}
+	item := Work{ID: "w", Title: "Shop: plans", Objective: "Draw the plan pages.", Shown: &WorkShown{Format: lineFormat, JudgedAt: time.Now(), Asked: []ShownAsked{{Seq: 1, Text: "Can you build a kite?"}}}}
 	input := func() string {
 		return buildAcceptanceInput(item, acceptanceClaim{}, acceptanceBars{}, "", nil, time.Now())
 	}
@@ -371,5 +390,99 @@ func TestAClosedWorkHoldingWordsIsReadAgainQuietly(t *testing.T) {
 	f.advance(doneKept + time.Hour)
 	if olderFormat(f.work(t), f.now()) {
 		t.Fatal("a long closed Work is read again")
+	}
+	// So its words show as they always did; one still to be read shows none.
+	if shown := f.work(t).shownDetail(f.now()); len(shown.Asked) != 1 {
+		t.Fatalf("a long closed Work lost the person's words: %#v", shown.Asked)
+	}
+	if shown := f.work(t).shownDetail(f.now().Add(-2 * time.Hour)); len(shown.Asked) != 0 {
+		t.Fatalf("words not read yet are shown: %#v", shown.Asked)
+	}
+}
+
+// A short answer is about what Brain had asked: its reply's end, and its ask
+// blocks, also when a note of Brain's own came between.
+func TestTheJudgeSeesTheQuestionAShortAnswerAnswers(t *testing.T) {
+	f := newParkedFixture(t, billingAnswer("[]", false))
+	item := f.work(t)
+	at := item.CreatedAt.Add(time.Hour)
+	long := strings.Repeat("The release went out this morning and every check on it is green. ", 9)
+	context := func() string {
+		messages, _ := f.store.personMessagesFor(item, at.Add(time.Hour))
+		return buildShownContext(item, messages, nil, at.Add(time.Hour), "")
+	}
+	replies := func(id, body string) {
+		if _, err := f.store.AppendTimelineItem(TimelineItem{ID: id, ThreadID: "t", SessionID: "s", Role: "assistant", Kind: timelineKindAssistantMessage, Body: body, CreatedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.says("first", at.Add(-time.Minute), "Is the backup fine?")
+	replies("reply", long+"Shall I draw the four plan pages of the shop?")
+	replies("note", "Looking at the pictures first.")
+	f.says("yes", at, "yes, do it")
+	if got := context(); !strings.Contains(got, "yes, do it\n    Brain had said: The release went out") || !strings.Contains(got, "draw the four plan pages of the shop? / Looking at the pictures first.\n") {
+		t.Fatalf("the judge cannot tell what the answer is about:\n%s", got)
+	}
+	replies("ask", "```mewla-ask work="+item.ID+"\nTurn the plans on?\n+ Yes\n- Wait\n```\n\n"+long)
+	f.says("go", at.Add(time.Minute), "go ahead")
+	got := context()
+	if !strings.Contains(got, "[asks about this Work: Turn the plans on?]") || strings.Count(got, "draw the four plan pages") != 1 {
+		t.Fatalf("the ask block is not quoted, or a reply is quoted twice:\n%s", got)
+	}
+}
+
+// Every message is put to the judge before it counts as read, however many
+// came; the newest and those on this Work do not wait for their turn.
+func TestAMessageIsNotMarkedReadBeforeTheJudgeSawIt(t *testing.T) {
+	f := newParkedFixture(t, billingAnswer("[]", false))
+	item := f.work(t)
+	at := item.CreatedAt.Add(time.Hour)
+	item.Shown = &WorkShown{Format: shownFormat}
+	count := 3 * personOldestMax
+	for i := range count {
+		text := fmt.Sprint("Message ", i, ".")
+		if i == 2*personOldestMax {
+			text = workReplyHead(item) + "\n" + text
+		}
+		f.says(fmt.Sprint("m", i), at.Add(time.Duration(i)*time.Second), text)
+	}
+	seen := map[int64]int{}
+	for reading := range 4 {
+		messages, readTo := f.store.personMessagesFor(item, at.Add(5*time.Hour))
+		for _, message := range messages {
+			seen[message.Seq]++
+		}
+		has := func(text string) bool {
+			return slices.ContainsFunc(messages, func(message personMessage) bool { return strings.HasSuffix(message.Text, text) })
+		}
+		if reading == 0 && (!has(fmt.Sprint("Message ", count-1, ".")) || !has(fmt.Sprint("Message ", 2*personOldestMax, ".")) || len(messages) > personOldestMax+personNewestMax+1) {
+			t.Fatalf("the first reading has %d messages, not the newest and the one on this Work", len(messages))
+		}
+		for seq := item.Shown.AskedRead + 1; seq <= readTo; seq++ {
+			if seen[seq] == 0 {
+				t.Fatalf("read up to %d, and %d was never put to the judge", readTo, seq)
+			}
+		}
+		item.Shown.AskedRead = readTo
+	}
+	if messages, _ := f.store.personMessagesFor(item, at.Add(5*time.Hour)); len(seen) != count || len(messages) != 0 {
+		t.Fatalf("%d of %d were read, %d are still put to it", len(seen), count, len(messages))
+	}
+}
+
+// An answer that leaves the messages out says nothing about them.
+func TestAnAnswerWithoutAskedLeavesTheWords(t *testing.T) {
+	f := newParkedFixture(t, billingAnswer("[1]", false), `{"title":"Shop plans","line":"The pages are drawn and wait for the owner.","word":"Waiting","outcomes":[]}`)
+	f.says("plans", f.now().Add(-5*time.Minute), "Start on the shop plans as you suggest.")
+	f.scan()
+	read := f.work(t).Shown.AskedRead
+	f.says("more", f.now(), "A yearly price too.")
+	f.edit(func(item *Work) { item.Shown.Format = lineFormat })
+	f.advance(askedSettle)
+	if ran := f.scan(); ran != 1 {
+		t.Fatalf("judged %d times", ran)
+	}
+	if got := f.work(t).Shown; len(got.Asked) != 1 || got.AskedRead != read {
+		t.Fatalf("words = %q, read to %d, was %d", words(got), got.AskedRead, read)
 	}
 }

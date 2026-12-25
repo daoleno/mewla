@@ -511,7 +511,7 @@ func buildAcceptanceInput(item Work, claim acceptanceClaim, bars acceptanceBars,
 	}
 	if item.Shown != nil {
 		var asked []string
-		for _, message := range item.Shown.words() {
+		for _, message := range item.askedWords(now) {
 			if !message.At.After(now) {
 				asked = append(asked, "- "+judgeClip(message.Text, 600))
 			}

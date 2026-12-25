@@ -65,7 +65,7 @@ func (s *Service) finishedWork(item Work, closedAt time.Time) FinishedWork {
 	work := FinishedWork{ID: item.ID, Title: item.Title, ClosedAt: closedAt.UTC()}
 	if shown := item.Shown; shown != nil {
 		work.Card = strings.TrimSpace(strings.TrimSpace(shown.Title) + ": " + strings.TrimSpace(shown.Line))
-		for _, asked := range shown.words() {
+		for _, asked := range item.askedWords(s.nowUTC()) {
 			if text := strings.TrimSpace(asked.Text); text != "" {
 				work.Asked = append(work.Asked, judgeClip(text, 600))
 			}
