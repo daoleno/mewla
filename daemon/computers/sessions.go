@@ -315,6 +315,7 @@ type sessions struct {
 func (m *Manager) Bind(w *watcher.Watcher, ledger watcher.TurnLedger, spawn SpawnFunc) {
 	m.mu.Lock()
 	m.sess = &sessions{watcher: w, ledger: ledger, spawn: spawn, epoch: newContextToken(), seq: map[string]uint64{}, applied: map[string]appliedSeq{}}
+	m.here = w
 	m.mu.Unlock()
 	w.SetRemoteSessions(remoteRouter{m: m})
 	w.ObserveSessions(m.forwardLentEvent)

@@ -1,0 +1,8 @@
+{
+  "version": "0.5.17",
+  "date": "2026-12-25",
+  "highlights": [],
+  "fixes": [
+    "A Worker with a brief folder now starts on a computer that had kept too many of them."
+  ]
+}

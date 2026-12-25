@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"sort"
@@ -104,6 +105,10 @@ type Manager struct {
 	sessionHooks *SessionHooks
 	// lentCalls are the calls under way per lent Worker (HandleLent).
 	lentCalls map[string]map[*lentCall]bool
+	// contextMu is held while brief folders here are looked over and removed.
+	contextMu sync.Mutex
+	// here is this computer's Sessions, for which brief folders they use.
+	here briefSessions
 	// sess runs Workers across computers (sessions.go); nil until Bind.
 	sess *sessions
 	// snapshots is the last turn each lent Session's owner reported, for the
@@ -1709,6 +1714,13 @@ func (m *Manager) releaseLentLocked(of func(key string) bool) {
 		if of(record.PeerKey) {
 			logger.Info("Worker no longer belongs to the computer that started it; it keeps running here", applog.Computer(m.peerNameLocked(record.PeerKey)), applog.Session(record.Session), "worker", id)
 			delete(m.state.Lent, id)
+			if record.ContextDir != "" {
+				// The Session runs on, with the folder its brief named.
+				if m.state.LeftBriefs == nil {
+					m.state.LeftBriefs = map[string]string{}
+				}
+				m.state.LeftBriefs[filepath.Dir(record.ContextDir)] = record.Session
+			}
 			for call := range m.lentCalls[id] {
 				call.end()
 			}
