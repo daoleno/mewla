@@ -319,6 +319,10 @@ progress{width:calc(100% - 55px);height:10px;accent-color:var(--button)}
 .steps>div+div:after{bottom:-11px}
 .steps .choices,.steps .apps{min-height:52px;margin-bottom:22px}
 .steps .apps{gap:10px 12px}
+.steps .apps+.store-line{margin-top:-8px}
+.steps .apps~.store-line{color:var(--muted)}
+/* A link in a line of text, 44px to a finger without moving the line. */
+.store-line a{position:relative;padding:14px 4px;margin:0 -4px}
 /* The last line of either stub sits on the inset, whichever platform is picked. */
 .steps .mac-get>p:last-child,.steps [data-for="sh ps"]>p:last-child{margin-bottom:0}
 .cmd{border:1.5px dashed var(--stitch)}

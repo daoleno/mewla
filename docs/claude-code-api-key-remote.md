@@ -27,9 +27,11 @@ mewla
 
 On a Mac you can use the [Mac app](mac-app.md) instead; on Windows, the
 PowerShell installer in [Get started](get-started.md). `mewla` asks how your
-phone reaches the computer, then shows a QR code. Install the app (iPhone on
-TestFlight, Android on the Google Play beta), scan the code and tap **Pair and
-grant access**. The whole path is in [Get started](get-started.md).
+phone reaches the computer, then shows a QR code. Install the app (iPhone from
+the [App Store](https://apps.apple.com/app/mewla/id6846463285) (not in your
+country's store? [TestFlight](https://testflight.apple.com/join/mG4MkEp3)),
+Android on the Google Play beta), scan the code and tap **Pair and grant
+access**. The whole path is in [Get started](get-started.md).
 
 ## 2. Give Claude Code your key or gateway
 
