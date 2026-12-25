@@ -27,7 +27,7 @@ func TestClaudeBundledRipgrepIsNotTheAgent(t *testing.T) {
 	// Before claude has started, the pane is in its launch shell, which is not
 	// ready for input (on Windows the launcher is mewla sh, named sh).
 	launching, ok := resolveForegroundTargetProcess(7840, processes)
-	if !ok || !isTransientLaunchShell(launching.command) {
+	if !ok || !IsTransientLaunchShell(launching.command) {
 		t.Fatalf("launching = %q, %v; want the launch shell", launching.command, ok)
 	}
 	processes[9960] = processInfo{pid: 9960, ppid: 7840, pgid: 7840, comm: "claude", args: agent, startedAt: start.Add(25 * time.Millisecond)}

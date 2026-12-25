@@ -710,6 +710,19 @@ func (s *agentRelaunchSupervisor) holds(sessionID, turnID string) bool {
 	return turnID == "" || held.turnID == turnID
 }
 
+// endIsStale reports a Session seen ended by a poll or pass that something
+// has changed since, such as its agent starting again: a slow pass can come to
+// it only then, with the new agent's Turn in hand, and that Turn is not the
+// one that ended. An agent that did end is seen again by the next one.
+func (w *Watcher) endIsStale(item preparedPollWorker) bool {
+	if item.alive {
+		return false
+	}
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.workerEpoch[item.id] != item.epoch
+}
+
 // observeAgentEnd is called for every polled delegated Session before its
 // Turn facts are applied. It returns hold=true when the ended program is being
 // relaunched, so its death must not reach the Turn ledger, and words to carry

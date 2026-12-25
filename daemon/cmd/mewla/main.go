@@ -752,6 +752,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 	go removeRetiredFiles(authManager.StorageDir())
 	work.SetAntigravityStateDir(authManager.StorageDir())
 	agyFollow := newAgyEvents(ctx, eventHub, agentEvents, w.Workers)
+	agyFollow.provider = func(worker *classifier.Worker) string {
+		return providerOf(execs, worker.ExecutorID, worker.Command)
+	}
 	agyFollow.providerOutcome = func(observation watcher.ProviderActivityObservation) {
 		w.ObserveProviderOutcome("agy", observation)
 	}
