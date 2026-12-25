@@ -187,13 +187,17 @@ func TestTheWordsStayUntilTheJudgeSaysTheyAreUnrelated(t *testing.T) {
 	for seq := int64(1); seq <= 9; seq++ {
 		many = append(many, message(seq))
 	}
+	crowded := &WorkShown{Format: shownFormat, Asked: []ShownAsked{{Seq: 1, Text: "1", Doubted: true}, {Seq: 2, Text: "2"}, {Seq: 3, Text: "3"}, {Seq: 4, Text: "4"}, {Seq: 5, Text: "5"}, {Seq: 6, Text: "6"}}}
+	if got, _ = applyShownVerdict(crowded, shownVerdict{Asked: many[6:7]}, at); !slices.Equal(words(&got), []string{"2", "3", "4", "5", "6", "7"}) {
+		t.Fatalf("words = %q", words(&got))
+	}
 	if got, _ = applyShownVerdict(nil, shownVerdict{Asked: many}, at); !slices.Equal(words(&got), []string{"1", "2", "3", "7", "8", "9"}) {
 		t.Fatalf("words = %q", words(&got))
 	}
 }
 
 // Starting over loses the Work's story, so a row the judge wrote by the Work's
-// title and brief starts over only with a message it held wrongly.
+// title and brief starts over only when every message it holds is a wrong one.
 func TestARowInThePresentFormatStartsOverOnlyWithAWrongMessage(t *testing.T) {
 	f := newParkedFixture(t, billingAnswer("[1]", false), billingAnswer("[]", true), strings.Replace(billingAnswer("[]", true), `"misread"`, `"unrelated":[1],"misread"`, 1))
 	f.says("plans", f.now().Add(-5*time.Minute), "Start on the shop plans as you suggest.")
@@ -233,6 +237,13 @@ func TestADoubtAsksForNoJudgment(t *testing.T) {
 	}
 	if ran := f.scan() + f.scan(); ran != 0 {
 		t.Fatalf("judged %d times more with nothing new", ran)
+	}
+}
+
+func TestARightMessageKeepsTheStory(t *testing.T) {
+	held := []personMessage{{Seq: 1}, {Seq: 2, Held: true}, {Seq: 3, Held: true}}
+	if allHeldUnrelated(held, []int{2}) || allHeldUnrelated(held[:1], []int{1}) || !allHeldUnrelated(held, []int{3, 2}) {
+		t.Fatal("starting over takes every held message being unrelated, and at least one held")
 	}
 }
 

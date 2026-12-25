@@ -949,7 +949,7 @@ read (`asked_read`). A chosen message stays until two judgments call it unrelate
 and none between picks it (`doubted`). When what is shown is about something
 else, the judge says so (`misread`), and the title, line, steps and checklist
 start over from the brief, except what the person set: only for a row from before
-this, or with a message held wrongly. An answer without `asked` changes no words.
+this, or one whose every message was held wrongly. An answer without `asked` changes no words.
 
 An open Work written before this (`shown.format` 3), and one closed in the last 7
 days that holds words, is read once more, when no Work with news waits. Until

@@ -386,7 +386,7 @@ func applyShownVerdict(prior *WorkShown, verdict shownVerdict, now time.Time) (W
 
 // askedWords are the messages held and the ones the judge picked now, without
 // those it says are unrelated, oldest first: the first ones, which name the
-// Work, and the newest when there are too many. A message held stays until two
+// Work, and the newest when there are too many, one in doubt leaving first. A message held stays until two
 // judgments call it unrelated and none between picks it: a Work is judged many
 // times, and one slip in each wore the right ones away. Once is enough for one
 // held from before the judge knew the Work's title and brief, and as it starts
@@ -423,10 +423,28 @@ func askedWords(prior *WorkShown, verdict shownVerdict) []ShownAsked {
 		}
 	}
 	sort.SliceStable(words, func(i, j int) bool { return words[i].Seq < words[j].Seq })
-	if over := len(words) - shownAskedMax; over > 0 {
-		words = slices.Delete(words, shownAskedMax/2, shownAskedMax/2+over)
+	for len(words) > shownAskedMax {
+		out := slices.IndexFunc(words, func(word ShownAsked) bool { return word.Doubted })
+		if out < 0 {
+			out = shownAskedMax / 2
+		}
+		words = slices.Delete(words, out, out+1)
 	}
 	return words
+}
+
+// allHeldUnrelated says the Work holds messages and the judge calls every one
+// unrelated, by the numbers it saw them under.
+func allHeldUnrelated(person []personMessage, unrelated []int) bool {
+	held := false
+	for index, message := range person {
+		if message.Held {
+			if held = true; !slices.Contains(unrelated, index+1) {
+				return false
+			}
+		}
+	}
+	return held
 }
 
 // askedWords are the person's words on the Work. Those from before the judge

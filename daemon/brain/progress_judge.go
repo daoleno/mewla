@@ -523,9 +523,9 @@ func (s *Service) judgeProgress(ctx context.Context, workID string) {
 		if verdict, err = parseProgressVerdict(raw); err == nil {
 			verdict.language = language
 			// Starting over loses the Work's story: only for a row from before
-			// the judge knew its title and brief, or with a message it held
-			// wrongly.
-			verdict.Misread = verdict.Misread && (olderFormat(item, s.nowUTC()) || len(verdict.Unrelated) > 0)
+			// the judge knew its title and brief, or one whose every message
+			// it held wrongly.
+			verdict.Misread = verdict.Misread && (olderFormat(item, s.nowUTC()) || allHeldUnrelated(person, verdict.Unrelated))
 			for _, d := range deliverables {
 				verdict.deliverables = append(verdict.deliverables, d.Key)
 			}
