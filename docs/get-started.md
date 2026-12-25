@@ -62,9 +62,10 @@ Then it shows a QR code for your phone.
    country's store? [TestFlight](https://testflight.apple.com/join/mG4MkEp3)),
    Android through the
    [Google Play beta](https://mewla.ai/get/android/) (join with the Google
-   account your phone uses, then install from Google Play). No Play? Use the
-   APK from [GitHub Releases](https://github.com/daoleno/mewla/releases)
-   ([details](install-daemon.md#android)).
+   account your phone uses, then install from Google Play). No Play, or want
+   agents to use your phone ([Phone use](phone.md))? Use the
+   [APK](https://mewla.ai/get/android/#apk)
+   ([details](install-daemon.md#android)); only the APK has Phone use.
 2. Open it and tap **Scan the code**.
 3. Scan the QR code and tap **Pair and grant access**.
 4. When it says **Brain is home.**, tap **Open Brain**.
