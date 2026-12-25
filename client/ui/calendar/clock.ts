@@ -10,6 +10,8 @@ import { intlZoneTable, zoneWindow, Zones, type ZoneTable } from "../../core/cal
  */
 const table = signal<ZoneTable>({ device: "UTC", hour12: true, zones: {} });
 const now = signal(Date.now());
+/** Whether `table`'s device zone is the phone's (its host answered) and not the UTC it starts from. */
+export const zoneKnown = signal(false);
 setInterval(() => now.set(Date.now()), 30_000);
 
 export const clock = computed<CalendarClock>(() => {
@@ -29,9 +31,10 @@ export function ensureZones(ids: readonly string[] = []): Promise<void> {
   const wanted = [...new Set([...asked, ...missing, "UTC"])];
   const window = zoneWindow();
   const load = (async () => {
+    const started = table();
     let next: ZoneTable;
     if (host.available() && platform.os !== "web") {
-      next = (await host.call<ZoneTable>("calendar.zones", { zones: wanted, ...window }).catch(() => null)) ?? table();
+      next = (await host.call<ZoneTable>("calendar.zones", { zones: wanted, ...window }).catch(() => null)) ?? started;
       // The phone's own zone comes with the answer: ask once more if it was not among them.
       if (next.zones[next.device] === undefined) {
         wanted.push(next.device);
@@ -44,6 +47,7 @@ export function ensureZones(ids: readonly string[] = []): Promise<void> {
     asked = new Set([...wanted, next.device]);
     askedAt = Date.now();
     table.set(next);
+    if (next !== started) zoneKnown.set(true);
   })();
   loading = load.finally(() => {
     if (loading === load) loading = null;
