@@ -710,6 +710,19 @@ func (s *agentRelaunchSupervisor) holds(sessionID, turnID string) bool {
 	return turnID == "" || held.turnID == turnID
 }
 
+// endIsStale reports a Session seen ended by a poll or pass that something
+// has changed since, such as its agent starting again: a slow pass can come to
+// it only then, with the new agent's Turn in hand, and that Turn is not the
+// one that ended. An agent that did end is seen again by the next one.
+func (w *Watcher) endIsStale(item preparedPollWorker) bool {
+	if item.alive {
+		return false
+	}
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.workerEpoch[item.id] != item.epoch
+}
+
 // observeAgentEnd is called for every polled delegated Session before its
 // Turn facts are applied. It returns hold=true when the ended program is being
 // relaunched, so its death must not reach the Turn ledger, and words to carry
@@ -910,6 +923,31 @@ func (w *Watcher) storeAgentEnd(sessionID string, record agentEndRecord) {
 	if err != nil {
 		logger.Warn("agent relaunch cannot keep the decision", applog.Err(err), applog.Session(sessionID))
 	}
+}
+
+// KeepConversation keeps the conversation a Session's agent announced with the
+// Session, as long as it lasts: an agent that ends at once, or while this
+// daemon starts again, is still resumed in it.
+func (w *Watcher) KeepConversation(sessionID, conversation string) {
+	sessionID, conversation = strings.TrimSpace(sessionID), strings.TrimSpace(conversation)
+	if w == nil || conversation == "" || !w.sessions().validID(sessionID) {
+		return
+	}
+	if err := w.sessions().setRelaunchData(sessionID, hostDataConversation, conversation); err != nil {
+		logger.Warn("cannot keep the conversation with its Session", applog.Err(err), applog.Session(sessionID))
+	}
+}
+
+// KeptConversation is the conversation KeepConversation kept last, or "".
+func (w *Watcher) KeptConversation(sessionID string) string {
+	if w == nil || !w.sessions().validID(strings.TrimSpace(sessionID)) {
+		return ""
+	}
+	conversation, err := w.sessions().relaunchData(strings.TrimSpace(sessionID), hostDataConversation)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(conversation)
 }
 
 // relaunchAgent starts the ended agent again in its Session and conversation.

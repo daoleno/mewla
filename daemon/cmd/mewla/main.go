@@ -630,17 +630,26 @@ func runDaemon(args []string, stderr io.Writer) error {
 	// was spawned with (agent relaunch).
 	brainService.SetWorkerLaunchEnv(func() map[string]string { return progressEnvForStateDir(authManager.StorageDir()) })
 	brainService.SetAnnouncedConversation(func(sessionID string) string {
-		if state, ok := eventHub.State(sessionID); ok && state.Bound {
+		if state, ok := eventHub.State(sessionID); ok && state.Bound && state.Binding.ConversationID != "" {
 			return state.Binding.ConversationID
 		}
-		return ""
+		return w.KeptConversation(sessionID)
 	})
 	w.SetTurnLedger(brainService)
 	// A Worker whose agent announces its conversation is re-proved when it
 	// announces another, not every 30 seconds; one the Hub has no binding for
 	// keeps the timed recheck.
 	agentEvents.brainNote = brainService.AskNote
-	eventHub.OnBound(brainService.NoteConversationRebound)
+	var keeping sync.Mutex
+	eventHub.OnBound(func(workerID string) {
+		brainService.NoteConversationRebound(workerID)
+		// Read and kept as one step, so the last announced is the one kept.
+		keeping.Lock()
+		defer keeping.Unlock()
+		if state, ok := eventHub.State(workerID); ok && state.Bound {
+			w.KeepConversation(workerID, state.Binding.ConversationID)
+		}
+	})
 	brainService.SetConversationCoverage(func(workerID string) bool {
 		state, ok := eventHub.State(workerID)
 		return ok && state.Bound && !state.Exited
@@ -743,6 +752,9 @@ func runDaemon(args []string, stderr io.Writer) error {
 	go removeRetiredFiles(authManager.StorageDir())
 	work.SetAntigravityStateDir(authManager.StorageDir())
 	agyFollow := newAgyEvents(ctx, eventHub, agentEvents, w.Workers)
+	agyFollow.provider = func(worker *classifier.Worker) string {
+		return providerOf(execs, worker.ExecutorID, worker.Command)
+	}
 	agyFollow.providerOutcome = func(observation watcher.ProviderActivityObservation) {
 		w.ObserveProviderOutcome("agy", observation)
 	}

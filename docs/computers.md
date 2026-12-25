@@ -246,8 +246,9 @@ is offline.
 If a Worker's agent there is killed or crashes, that computer starts it again in
 the same conversation, as Mewla does here, once this one says so: the Worker
 keeps its id, and the turn that was cut off is carried on. Several at once come
-back about five seconds apart. While this computer is away the Worker waits for
-it. Both computers need Mewla 0.5.16 or later.
+back about five seconds apart. While this computer is away or slow the Worker
+waits for it, and that computer's own Sessions carry on. Both computers need
+Mewla 0.5.16 or later.
 
 "Connected, but not answering" in `mewla computers list` means the link is
 open but nothing has come back over it for 25 seconds. The app shows the

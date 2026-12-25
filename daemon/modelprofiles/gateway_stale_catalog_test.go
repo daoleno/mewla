@@ -219,7 +219,10 @@ func TestProviderModelsRenewWithoutARequest(t *testing.T) {
 	done := make(chan struct{})
 	defer func() { cancel(); <-done }()
 	f.setUpstream(false, "lab-first")
-	go func() { defer close(done); f.owner.renewProviderModels(ctx, 10*time.Millisecond) }()
+	go func() {
+		defer close(done)
+		f.owner.renewProviderModels(ctx, 10*time.Millisecond, f.owner.store.Catalog().Profiles)
+	}()
 	for _, id := range []string{"lab-first", "lab-next"} {
 		deadline := time.Now().Add(3 * time.Second)
 		for {
@@ -234,5 +237,21 @@ func TestProviderModelsRenewWithoutARequest(t *testing.T) {
 		}
 		f.setUpstream(false, "lab-next")
 		f.age(time.Hour)
+	}
+}
+
+// The startup round ran late and asked for the list of a connection added
+// meanwhile, then stored that answer over a newer one (CI 2026-12-25).
+func TestTheStartupRenewalLeavesAConnectionAddedSinceAlone(t *testing.T) {
+	f := newStaleCatalogFixture(t, "lab-original")
+	f.age(time.Hour)
+	before := f.listHits.Load()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); f.owner.renewProviderModels(ctx, time.Hour, nil) }()
+	time.AfterFunc(20*time.Millisecond, cancel)
+	<-done
+	if got := f.listHits.Load() - before; got != 0 {
+		t.Fatalf("the startup round asked for a list %d times, want 0", got)
 	}
 }

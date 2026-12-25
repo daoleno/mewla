@@ -260,6 +260,9 @@ func (s *Service) PlanAgentRelaunch(end watcher.AgentEnd) (watcher.AgentRelaunch
 		// A link here was read from this computer's processes and files, which
 		// are not the agent's.
 		link = WorkTranscriptLink{ProviderSessionID: strings.TrimSpace(runner.Conversation)}
+	} else if link.ProviderSessionID == "" && link.TranscriptPath == "" {
+		// Ended before its conversation was read for the Work.
+		link.ProviderSessionID = strings.TrimSpace(runner.Conversation)
 	}
 	token, known, resumable := s.hostProviderResumeToken(HostSession{
 		ProviderSessionID: link.ProviderSessionID, TranscriptPath: link.TranscriptPath, ProviderDataRoot: link.ProviderDataRoot,

@@ -8,12 +8,11 @@ Decided by plan() (no I/O), then applied:
 - One version in review at a time. Nothing in review is ever withdrawn or changed: newer releases
   wait, and when the review ends the newest one goes (the ones between are on sale inside it).
 - A rejected version is held for a person: nothing is sent until someone runs --resubmit.
-- While an iOS production upload is between choosing its TestFlight train and uploading, nothing is
-  submitted: a submission closes the train, and Apple would refuse that upload (ITMS-90062).
 
-The store version string is the build's marketing version, which is its TestFlight train
-(scripts/testflight-train.py): Apple wants the two equal. So 0.5.3 built on train 0.5.0 is on sale
-as "0.5.0"; the build number (50399) and the app itself name the release.
+Each release has its own App Store build under its own version, beside TestFlight's build with the same number
+(scripts/testflight-train.py). A TestFlight build of the open train is never sold: the store would then take no
+version below that train again. Releases up to 0.5.16 have one build for both, under a train at or below the
+release (0.5.3 is on sale as "0.5.0"); the build number and the app itself name the release.
 
 ios-testflight-review.yml runs it (App Store Connect's webhook dispatches that workflow) and uploads
 --output as the run's app-store-status artifact, which scripts/released.py reads. --watch prints the
@@ -66,12 +65,6 @@ HELD = frozenset({"REJECTED", "METADATA_REJECTED", "INVALID_BINARY", "DEVELOPER_
 SUBMISSION_BUSY = frozenset({"WAITING_FOR_REVIEW", "IN_REVIEW", "CANCELING", "COMPLETING"})
 SUBMISSION_REJECTED = "UNRESOLVED_ISSUES"
 
-# ios-release.yml: the steps between which an upload's train is chosen but not yet at Apple.
-IOS_WORKFLOW = "ios-release.yml"
-TRAIN_STEP = "Choose the TestFlight train"
-UPLOAD_STEP = "Upload verified IPA to TestFlight"
-IOS_PRODUCTION_RUN = " production testflight"
-
 NOTES_LIMIT = 1000
 # App Review refuses a store text that names another mobile platform.
 OTHER_STORE = re.compile(r"android|google play|\bapk\b", re.IGNORECASE)
@@ -105,13 +98,19 @@ def release_of(build_number: Any) -> str | None:
         return None
 
 
+def for_store(build: dict[str, Any]) -> bool:
+    """A build the App Store may sell: its version is not above its release, as TestFlight's open train is."""
+    release = release_of(build.get("build_number"))
+    return release is not None and parts(build.get("train")) <= parts(release_identity.marketing_version(release))
+
+
 def plan(versions: list[dict[str, Any]], builds: list[dict[str, Any]], releases: set[str],
-         submissions: list[str] = (), uploading: bool = False, resubmit: bool = False) -> dict[str, Any]:
+         submissions: list[str] = (), resubmit: bool = False) -> dict[str, Any]:
     """What the App Store should do now.
 
     versions: the app's iOS App Store versions (version, state, build_number, id). builds: its builds
     (build_number, train, processing, expired, id). releases: the published stable versions.
-    submissions: the states of its review submissions. uploading: a production upload is in flight.
+    submissions: the states of its review submissions.
 
     action: idle (nothing newer), wait, hold (rejected), submit, or send (a submission never sent).
     """
@@ -126,12 +125,12 @@ def plan(versions: list[dict[str, Any]], builds: list[dict[str, Any]], releases:
     def stable(build: dict[str, Any]) -> bool:
         release = release_of(build.get("build_number"))
         return (build.get("expired") is False and release in releases and "-" not in release
-                and number(build) > floor_build)
+                and number(build) > floor_build and for_store(build))
 
     newer = sorted((b for b in builds if stable(b)), key=number, reverse=True)
     newest = next((b for b in newer if b["processing"] == "VALID" and parts(b["train"]) > floor_version), None)
     processing = next((b for b in newer if b["processing"] == "PROCESSING" and number(b) > number(newest)), None)
-    # Newer than anything on sale, yet on a train the store already has: it can never be a version.
+    # Newer than anything on sale, yet under a version the store already has: it can never be one.
     stranded = next((b for b in newer if b["processing"] == "VALID" and parts(b["train"]) <= floor_version
                      and number(b) > number(newest)), None)
     decided: dict[str, Any] = {"on_sale": on_sale, "current": current, "build": newest, "waiting": None,
@@ -156,8 +155,6 @@ def plan(versions: list[dict[str, Any]], builds: list[dict[str, Any]], releases:
         return answer("wait", f"release {release_of(processing['build_number'])} is still processing")
     if newest is None:
         return answer("idle", "no newer stable release has a processed build")
-    if uploading:
-        return answer("wait", "an iOS production upload has chosen its train and is not at Apple yet")
     return answer("submit", "resubmit after the rejection" if rejected else "nothing is in review")
 
 
@@ -370,6 +367,8 @@ def submit(client: Any, app_id: str, decided: dict[str, Any], notes: str,
     """Make the build the next App Store version and send it to review (unless held). Safe to run again
     after a failure: a draft version and an unsent submission are reused. Returns the version's id."""
     build, current, on_sale = decided["build"], decided["current"], decided["on_sale"]
+    if not for_store(build):
+        raise RuntimeError(f"build {build['build_number']} is TestFlight's ({build['train']}); refusing to sell it")
     attributes = {"versionString": build["train"], "releaseType": "AFTER_APPROVAL"}
     if current is None:
         copyright_line = (on_sale or {}).get("copyright")
@@ -422,18 +421,6 @@ def published_releases(repo: str, api: Callable[[str], Any] = gh_api) -> set[str
             if not r["draft"] and not r["prerelease"] and re.match(r"^v\d+\.\d+\.\d+$", r["tag_name"])}
 
 
-def upload_in_flight(repo: str, api: Callable[[str], Any] = gh_api) -> bool:
-    runs = api(f"repos/{repo}/actions/workflows/{IOS_WORKFLOW}/runs?status=in_progress&per_page=30")
-    for run in runs.get("workflow_runs", []):
-        if not run.get("display_title", "").endswith(IOS_PRODUCTION_RUN):
-            continue
-        steps = {s["name"]: s["status"] for job in api(f"repos/{repo}/actions/runs/{run['id']}/jobs").get("jobs", [])
-                 for s in job.get("steps", [])}
-        if steps.get(TRAIN_STEP) in ("in_progress", "completed") and steps.get(UPLOAD_STEP) != "completed":
-            return True
-    return False
-
-
 # --- What it says ------------------------------------------------------------------------------
 
 
@@ -470,7 +457,7 @@ def markdown(decided: dict[str, Any], dry_run: bool, notes: str | None) -> str:
     if decided["waiting"]:
         lines.append(f"- Waiting for its turn: {named(decided['waiting'])}")
     if decided["stranded"]:
-        lines.append(f"- Cannot be a version (the store already has its TestFlight version): {named(decided['stranded'])}; "
+        lines.append(f"- Cannot be a version (the store already has its number): {named(decided['stranded'])}; "
                      "the next release carries it")
     if decided["action"] in ("submit", "send"):
         verb = ("would submit" if dry_run else "submitted") if decided["action"] == "submit" else (
@@ -516,7 +503,7 @@ def watch_lines(client: Any, app_id: str, decided: dict[str, Any], submissions: 
     return lines
 
 
-def run(client: Any, app_id: str, releases: set[str], uploading: bool, notes_dir: pathlib.Path,
+def run(client: Any, app_id: str, releases: set[str], notes_dir: pathlib.Path,
         dry_run: bool = False, resubmit: bool = False,
         sleep: Callable[[float], None] = time.sleep, hold: str = "",
         video: pathlib.Path = REVIEW_VIDEO) -> tuple[dict[str, Any], str | None, list[dict[str, Any]]]:
@@ -524,7 +511,7 @@ def run(client: Any, app_id: str, releases: set[str], uploading: bool, notes_dir
     check_app(reader, app_id)
     submissions = review_submissions(reader, app_id)
     decided = plan(store_versions(reader, app_id), app_builds(reader, app_id), releases,
-                   [s["state"] for s in submissions], uploading, resubmit)
+                   [s["state"] for s in submissions], resubmit)
     notes = None
     decided["hold"] = hold.strip()
     if decided["action"] == "submit":
@@ -570,7 +557,7 @@ def main(argv: list[str] | None = None) -> int:
     client = asc_upload.AppStoreConnectClient(args.key_id, args.key_path, issuer_id=args.issuer_id)
     releases = published_releases(args.repo)
     hold = args.hold or (repo_variable(args.repo, HOLD_VARIABLE) if args.watch else "")
-    decided, notes, submissions = run(client, args.app_id, releases, upload_in_flight(args.repo), args.notes_dir,
+    decided, notes, submissions = run(client, args.app_id, releases, args.notes_dir,
                                       dry_run=args.dry_run or args.watch, resubmit=args.resubmit, hold=hold)
     if args.watch:
         print("\n".join(watch_lines(client, args.app_id, decided, submissions, last_send_failed(args.repo))))

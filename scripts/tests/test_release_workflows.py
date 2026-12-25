@@ -19,6 +19,7 @@ def read(path):
 CI = read(".github/workflows/ci.yml")
 CLIENT = read(".github/workflows/client.yml")
 RELEASE = read(".github/workflows/release-artifacts.yml")
+IOS_ARCHIVE = read("scripts/ios-archive.sh")
 IOS_RELEASE = read(".github/workflows/ios-release.yml")
 NATIVE_CACHE = read(".github/workflows/native-cache.yml")
 NATIVE_LIBS = read(".github/workflows/native-libs.yml")
@@ -205,10 +206,11 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
 
     def test_a_blocked_release_is_reported_and_a_released_one_closes_it(self):
         report = between(RELEASE, "  report:\n")
-        self.assertIn("needs: [validate, android-ahead, release-ready, publish, released]", report)
+        self.assertIn("needs: [validate, android-ahead, ios-ahead, release-ready, publish, released]", report)
         # A Mac failure does not hide that Android is out.
         self.assertIn("ANDROID: ${{ needs.android-ahead.outputs.sent }}", report)
-        self.assertIn('"${ANDROID:+android}"', report)
+        self.assertIn("IPHONE: ${{ needs.ios-ahead.outputs.sent }}", report)
+        self.assertIn('"${ANDROID:+android}" "${IPHONE:+iphone}"', report)
         self.assertIn("issues: write", report)
         self.assertNotIn("secrets.", report)
         self.assertIn("./scripts/release-blocked.sh released", report)
@@ -272,19 +274,25 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
         self.assertIn("needs: [validate, publish]", released)
         self.assertIn('python3 scripts/released.py --tag "$TAG"', released)
 
-    def test_the_iphone_build_follows_publication(self):
-        ios = between(RELEASE, "  ios-testflight:\n")
-        self.assertIn("needs: [validate, publish]", ios)
-        self.assertIn("actions: write", ios)
-        for needle in ("gh workflow run ios-release.yml", '-f "app_identity=$identity"', '-f "destination=testflight"',
-                       "python3 scripts/lib/release_identity.py ios_build_number", "IDENTITIES=(preview)",
-                       # Mewla's own app joins once its App Store Connect record is named.
-                       "PRODUCTION_APP_ID: ${{ vars.MEWLA_ASC_APP_ID }}",
-                       'if [[ -n "$PRODUCTION_APP_ID" ]]; then IDENTITIES+=(production); fi'):
-            self.assertIn(needle, ios)
-        # Only the publish job can write the repository, and only this one can dispatch.
+    def test_signing_waits_as_long_as_the_mac_job_may_take(self):
+        limit = lambda text: int(re.search(r"\n    timeout-minutes: (\d+)\n", text).group(1))
+        build = read(".github/workflows/macos-release.yml").split("\n  sign:\n", 1)[1]
+        # GitHub cancels a job it finds no machine for after 15 minutes.
+        self.assertGreater(limit(between(RELEASE, "  stage:\n", "  release-ready:\n")), limit(build) + 15)
+
+    def test_the_iphone_builds_are_sent_at_the_tag_by_one_script(self):
+        # When each job sends, and what the script dispatches: test_android_ahead.py, IPhoneAheadTests.
+        for name, end in (("ios-ahead", "  mac-app:\n"), ("ios-testflight", "  site:\n")):
+            ios = between(RELEASE, f"  {name}:\n", end)
+            self.assertIn("actions: write", ios)
+            self.assertIn("ref: ${{ needs.validate.outputs.tag }}", ios)
+            self.assertIn('./scripts/send-testflight.sh "$TAG"', ios)
+            # Mewla's own app joins once its App Store Connect record is named.
+            self.assertIn("PRODUCTION_APP_ID: ${{ vars.MEWLA_ASC_APP_ID }}", ios)
+        self.assertNotIn("gh workflow run ios-release.yml", RELEASE)
+        # Only the publish job can write the repository, and only these can dispatch.
         self.assertEqual(RELEASE.count("contents: write"), 1)
-        self.assertEqual(RELEASE.count("actions: write"), 6)  # Android ahead, the iPhone, the site, the Play, the OTA and the rerun dispatch
+        self.assertEqual(RELEASE.count("actions: write"), 7)  # Android ahead, the iPhone ahead, the iPhone, the site, the Play, the OTA and the rerun dispatch
         self.assertNotIn("ios-release.yml", PREPARATION)
 
     def test_the_site_follows_publication(self):
@@ -436,13 +444,13 @@ class IOSReleaseWorkflowTests(unittest.TestCase):
     def test_only_preview_testflight_archives_are_the_testflight_channel(self):
         job_env = between(IOS_RELEASE, "    env:\n      MEWLA_IOS_APP_VARIANT")
         self.assertIn(
-            # ai.mewla's upload is what the App Store sells: it says "app-store", which never points at TestFlight.
+            # ai.mewla's builds say "app-store", which never points at TestFlight.
             "MEWLA_IOS_DISTRIBUTION: ${{ (github.event_name == 'push' || inputs.destination == 'testflight') && ((github.event_name == 'push' || inputs.app_identity == 'preview') && 'testflight' || 'app-store') || 'none' }}",
             job_env[:job_env.index("    steps:")],
         )
         # A build setting, not an environment variable: only the command line overrides the project's value.
-        self.assertIn('MEWLA_IOS_DISTRIBUTION="$MEWLA_IOS_DISTRIBUTION" \\\n            archive', IOS_RELEASE)
-        self.assertIn("Print :MewlaDistribution", IOS_RELEASE)
+        self.assertIn('MEWLA_IOS_DISTRIBUTION="$MEWLA_IOS_DISTRIBUTION" \\\n  archive', IOS_ARCHIVE)
+        self.assertIn("Print :MewlaDistribution", IOS_ARCHIVE)
 
     def test_asc_key_signing_key_and_write_token_live_in_separate_jobs(self):
         discover, sign, publish = re.split(r"\n  (?=discover:|sign:|publish:)", AVAILABILITY)[1:4]
@@ -478,10 +486,25 @@ class IOSReleaseWorkflowTests(unittest.TestCase):
         production = between(identity, "            production)\n", ";;")
         self.assertIn('MARKETING="$(python3 scripts/lib/release_identity.py testflight_version)"', preview)
         self.assertIn('MARKETING="$(python3 scripts/lib/release_identity.py marketing_version)"', production)
+        self.assertNotIn("testflight_version", production)
         self.assertIn('echo "MEWLA_APP_VERSION=$(python3 scripts/lib/release_identity.py version)"', identity)
-        self.assertIn("Print :MewlaVersion", IOS_RELEASE)
+        self.assertIn("Print :MewlaVersion", IOS_ARCHIVE)
         upload = between(IOS_RELEASE, "      - name: Upload verified IPA to TestFlight\n", "      - name: Submit to Beta App Review or wait behind the build in review\n")
         self.assertIn('--version "$MEWLA_IOS_MARKETING_VERSION"', upload)
+
+    def test_the_app_stores_own_build_comes_last_and_joins_no_group(self):
+        choose = between(IOS_RELEASE, "      - name: Choose the TestFlight train and the App Store version\n", "      - name: Verify tracked release identity\n")
+        self.assertIn("env.MEWLA_IOS_DESTINATION == 'testflight' && env.MEWLA_IOS_APP_VARIANT == 'production'", choose)
+        names = re.findall(r"^      - name: (.+)$", IOS_RELEASE, flags=re.MULTILINE)
+        own = ["Archive the App Store's own build", "Upload the App Store's own build"]
+        at = names.index(own[0])
+        # TestFlight is done before it starts, so a refusal by Apple cannot hold testers back.
+        self.assertEqual("Submit to Beta App Review or wait behind the build in review", names[at - 1])
+        self.assertEqual(own + ["Remove temporary signing material"], names[at:at + 3])
+        store = between(IOS_RELEASE, f"      - name: {own[0]}\n", "      - name: Remove temporary signing material\n")
+        self.assertEqual(2, store.count("if: ${{ env.MEWLA_IOS_STORE_VERSION != '' }}"))
+        self.assertIn('--version "$MEWLA_IOS_STORE_VERSION"', store)
+        self.assertNotIn("beta-group", store)
 
     def test_the_testflight_pipeline_runs_on_app_store_connect_events_with_a_daily_sweep(self):
         self.assertIn('    - cron: "47 3 * * *"', REVIEW)
@@ -590,23 +613,26 @@ class IOSReleaseWorkflowTests(unittest.TestCase):
             # The NSH client's iOS host, generated by xcodegen, with the Expo app's identities.
             "run: client/scripts/fetch-nsh.sh --ios",
             "client/scripts/ios-project.sh",
-            "-project client/ios/Mewla.xcodeproj",
             "python3 scripts/lib/release_identity.py ios_bundle_id",
             "python3 scripts/lib/release_identity.py ios_preview_bundle_id",
-            'MEWLA_APP_ID="$MEWLA_IOS_BUNDLE_ID"',
-            'MARKETING_VERSION="$MEWLA_IOS_MARKETING_VERSION"',
-            'CURRENT_PROJECT_VERSION="$MEWLA_IOS_BUILD_NUMBER"',
-            'MEWLA_APP_VERSION="$MEWLA_APP_VERSION"',
             'expected_bundle = os.environ["MEWLA_IOS_BUNDLE_ID"]',
-            'os.environ["MEWLA_IOS_BUNDLE_ID"]: sys.argv[3]',
             "${MEWLA_IOS_ARTIFACT_NAME}-v${MEWLA_IOS_VERSION}",
             "MEWLA_IOS_VERSION=$(python3 scripts/lib/release_identity.py marketing_version)",
-            'MEWLA_IOS_VERSION="$MEWLA_IOS_MARKETING_VERSION" ./scripts/verify-ios-artifact.sh ipa "${IPAS[0]}"',
             '"display_name": os.environ["MEWLA_IOS_DISPLAY_NAME"]',
             '"marketing_version": os.environ["MEWLA_IOS_MARKETING_VERSION"]',
             '"version": os.environ["MEWLA_APP_VERSION"]',
         ):
             self.assertIn(needle, IOS_RELEASE)
+        for needle in (
+            "-project client/ios/Mewla.xcodeproj",
+            'MEWLA_APP_ID="$MEWLA_IOS_BUNDLE_ID"',
+            'MARKETING_VERSION="$MARKETING"',
+            'CURRENT_PROJECT_VERSION="$MEWLA_IOS_BUILD_NUMBER"',
+            'MEWLA_APP_VERSION="$MEWLA_APP_VERSION"',
+            'os.environ["MEWLA_IOS_BUNDLE_ID"]: sys.argv[3]',
+            'MEWLA_IOS_VERSION="$MARKETING" ./scripts/verify-ios-artifact.sh ipa "${IPAS[0]}"',
+        ):
+            self.assertIn(needle, IOS_ARCHIVE)
         for absent in ("expo prebuild", "pod install", '"marketing_version": base["version"]'):
             self.assertNotIn(absent, IOS_RELEASE)
         self.assertNotRegex(IOS_RELEASE, r'expected_bundle\s*=\s*"com\.daoleno\.mewla')
@@ -681,10 +707,10 @@ class IOSReleaseWorkflowTests(unittest.TestCase):
     def test_each_target_takes_its_own_profile(self):
         self.assertIn("PROVISIONING_PROFILE_SPECIFIER: $(MEWLA_APP_PROFILE)", PROJECT_YML)
         self.assertIn("PROVISIONING_PROFILE_SPECIFIER: $(MEWLA_LIVE_PROFILE)", PROJECT_YML)
-        self.assertIn('MEWLA_APP_PROFILE="$PROFILE_NAME"', IOS_RELEASE)
-        self.assertIn('MEWLA_LIVE_PROFILE="$LIVE_PROFILE_NAME"', IOS_RELEASE)
-        self.assertNotIn("PROVISIONING_PROFILE_SPECIFIER=", IOS_RELEASE)
-        self.assertIn('os.environ["MEWLA_IOS_BUNDLE_ID"] + ".live": sys.argv[4]', IOS_RELEASE)
+        self.assertIn('MEWLA_APP_PROFILE="$PROFILE_NAME"', IOS_ARCHIVE)
+        self.assertIn('MEWLA_LIVE_PROFILE="$LIVE_PROFILE_NAME"', IOS_ARCHIVE)
+        self.assertNotIn("PROVISIONING_PROFILE_SPECIFIER=", IOS_RELEASE + IOS_ARCHIVE)
+        self.assertIn('os.environ["MEWLA_IOS_BUNDLE_ID"] + ".live": sys.argv[4]', IOS_ARCHIVE)
         self.assertIn("${LIVE_PROFILE_UUID}.mobileprovision", IOS_RELEASE)
         self.assertIn("mewla-live-app-store.mobileprovision", IOS_RELEASE)
 

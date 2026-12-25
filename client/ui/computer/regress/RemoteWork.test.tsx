@@ -507,6 +507,18 @@ describe("A Work's files from a computer's row", () => {
     }, 60_000);
   }
 
+  // The computer's snapshot came between the finger going down on the picture and lifting: the page made its lists anew
+  // with the same rows, and the tap opened nothing (every 3 s in this rig, on CI 2026-12-25 as the press above landed).
+  test("a snapshot that changes nothing of the Work, during a tap on its picture: the tap opens the picture", async () => {
+    const app = await toFileWork(true);
+    await app.wait(300);
+    await app.dragAndHold("id:work-deliverable-image", { x: 0, y: 0 }, { hold: 50 });
+    await app.host.send("app.daemonPush", { type: "brain_snapshot", brain: daemon().brain });
+    await app.wait(100);
+    await app.drop();
+    await app.waitFor("id:file-preview");
+  }, 60_000);
+
   for (const why of ["offline", "missing"] as const) {
     test(`the remote file's read fails (${why === "offline" ? "that computer is offline" : "the file is gone there"}): the page says so, Refresh asks that computer again, and Back is the same Work; this computer's same path is never read`, async () => {
       const app = await toFileWork();

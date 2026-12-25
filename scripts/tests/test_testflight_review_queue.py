@@ -118,18 +118,49 @@ class ReviewQueueTests(unittest.TestCase):
         self.assertEqual(result["approved"]["build_number"], "40599")
         self.assertFalse(tf.failed(result))
 
-    def test_a_new_upload_waits_while_another_build_is_in_review(self):
-        builds = [build("b40999", "40999", "0.4.9", "READY_FOR_BETA_SUBMISSION")] + NOW
+    def test_a_new_upload_waits_while_another_build_of_its_version_is_in_review(self):
+        builds = [build("b40999", "40999", "0.4.8", "READY_FOR_BETA_SUBMISSION")] + NOW
         client = FakeClient(builds, NOW_REVIEWS)
         result = tf.run(client, APP, GROUP)
         self.assertEqual(client.writes(), [])
         self.assertEqual(result["waiting"]["build_number"], "40999")
-        self.assertIn("- Waiting: 0.4.9 (40999), submitted once the review above ends", tf.markdown(result))
+        self.assertIn("- Waiting: 0.4.9 (40999, TestFlight 0.4.8), submitted once the review above ends", tf.markdown(result))
+
+    def test_the_first_build_of_the_open_train_goes_beside_the_review_of_an_older_version(self):
+        # ai.mewla when 0.5.17 is out: 0.5.13 in review, 0.5.16 waiting behind it and next for the App Store.
+        builds = [
+            build("s51799", "51799", "0.5.17", "READY_FOR_BETA_SUBMISSION"),
+            build("t51799", "51799", "0.9.0", "READY_FOR_BETA_SUBMISSION"),
+            build("b51699", "51699", "0.5.13", "READY_FOR_BETA_SUBMISSION"),
+            build("b51399", "51399", "0.5.13", "WAITING_FOR_BETA_REVIEW"),
+            build("b51199", "51199", "0.5.9", "IN_BETA_TESTING"),
+        ]
+        reviews = {"b51399": "WAITING_FOR_REVIEW", "b51199": "APPROVED"}
+        in_group = ["t51799", "b51699", "b51399", "b51199"]
+        client = FakeClient(builds, reviews, in_group=in_group)
+        result = tf.run(client, APP, GROUP)
+        # Nothing withdrawn, nothing expired: only the new train's first build is submitted.
+        self.assertEqual(client.writes(), [("POST", "/betaAppReviewSubmissions")])
+        self.assertEqual((result["submit"]["id"], result["waiting"], result["expire"]), ("t51799", None, []))
+        self.assertEqual(result["above_train"], [])
+
+    def test_the_app_stores_own_builds_are_never_touched(self):
+        # Two releases later: the train's review is over, and the store builds of both are not the queue's.
+        builds = [
+            build("s51899", "51899", "0.5.18", None, processing="FAILED"),
+            build("t51899", "51899", "0.9.0", "READY_FOR_BETA_SUBMISSION"),
+            build("s51799", "51799", "0.5.17", "READY_FOR_BETA_SUBMISSION"),
+            build("t51799", "51799", "0.9.0", "IN_BETA_TESTING"),
+        ]
+        client = FakeClient(builds, {"t51799": "APPROVED"}, in_group=["t51899", "t51799"])
+        result = tf.run(client, APP, GROUP)
+        self.assertEqual(client.writes(), [("POST", "/betaAppReviewSubmissions")])
+        self.assertEqual((result["submit"]["id"], result["broken"], result["expire"]), ("t51899", None, []))
 
     def test_only_the_newest_waiting_upload_survives_and_the_build_in_review_is_never_expired(self):
         builds = [
-            build("b41099", "41099", "0.4.10", "READY_FOR_BETA_SUBMISSION"),
-            build("b40999", "40999", "0.4.9", "READY_FOR_BETA_SUBMISSION"),
+            build("b41099", "41099", "0.4.8", "READY_FOR_BETA_SUBMISSION"),
+            build("b40999", "40999", "0.4.8", "READY_FOR_BETA_SUBMISSION"),
         ] + NOW
         client = FakeClient(builds, NOW_REVIEWS)
         result = tf.run(client, APP, GROUP)
@@ -139,7 +170,7 @@ class ReviewQueueTests(unittest.TestCase):
 
     def test_once_the_review_is_approved_the_newest_waiting_build_is_submitted(self):
         builds = [
-            build("b41099", "41099", "0.4.10", "READY_FOR_BETA_SUBMISSION"),
+            build("b41099", "41099", "0.4.9", "READY_FOR_BETA_SUBMISSION"),
             build("b40999", "40999", "0.4.9", "READY_FOR_BETA_SUBMISSION"),
             build("b40899", "40899", "0.4.8", "IN_BETA_TESTING"),
             build("b40599", "40599", "0.4.5", "IN_BETA_TESTING"),
@@ -171,25 +202,24 @@ class ReviewQueueTests(unittest.TestCase):
         self.assertIsNone(tf.run(client, APP, GROUP)["submit"])
         self.assertEqual(client.writes(), [])
 
-    def test_a_train_build_waits_behind_the_review_and_is_named_by_its_build_number(self):
+    def test_a_train_build_is_named_by_its_build_number(self):
         # A train that sorts below live builds (a bare 0.4 under 0.4.8 and 0.4.5) is reported; the pinned
         # trains (client/ios/project.yml MEWLA_TESTFLIGHT_VERSION) never are, see the next test.
         builds = [build("b40999", "40999", "0.4", "READY_FOR_BETA_SUBMISSION")] + NOW
         client = FakeClient(builds, NOW_REVIEWS)
         result = tf.run(client, APP, GROUP)
-        self.assertEqual(client.writes(), [])
-        self.assertEqual((result["waiting"]["build_number"], result["waiting"]["release"]), ("40999", "0.4.9"))
+        self.assertEqual((result["submit"]["build_number"], result["submit"]["release"]), ("40999", "0.4.9"))
         text = tf.markdown(result)
-        self.assertIn("- Waiting: 0.4.9 (40999, TestFlight 0.4), submitted once the review above ends", text)
+        self.assertIn("- Submit: 0.4.9 (40999, TestFlight 0.4), submitted", text)
         # 0.4.8 and 0.4.5 have a higher marketing version than the train, so TestFlight lists them above it.
         self.assertEqual(numbers(result["above_train"]), ["40899", "40599"])
         self.assertIn("- Listed above the newest build in TestFlight (higher marketing version): "
                       "0.4.8 (40899), 0.4.5 (40599)", text)
 
-    def test_the_pinned_0_4_9_train_waits_behind_0_4_8_and_is_listed_newest(self):
+    def test_the_pinned_0_4_9_train_is_listed_newest(self):
         builds = [build("b40999", "40999", "0.4.9", "READY_FOR_BETA_SUBMISSION")] + NOW
         result = tf.run(FakeClient(builds, NOW_REVIEWS), APP, GROUP)
-        self.assertEqual(result["waiting"]["build_number"], "40999")
+        self.assertEqual(result["submit"]["build_number"], "40999")
         self.assertEqual(result["above_train"], [])
         later = [build("b41099", "41099", "0.4.9", "READY_FOR_BETA_SUBMISSION"),
                  build("b40999", "40999", "0.4.9", "IN_BETA_TESTING"),
@@ -242,7 +272,7 @@ class ReviewQueueTests(unittest.TestCase):
     def test_a_missing_external_state_is_looked_up(self):
         builds = [build("b40999", "40999", "0.4.9", None)] + NOW
         client = FakeClient(builds, NOW_REVIEWS, lookups={"b40999": "READY_FOR_BETA_SUBMISSION"})
-        self.assertEqual(tf.run(client, APP, GROUP)["waiting"]["external"], "READY_FOR_BETA_SUBMISSION")
+        self.assertEqual(tf.run(client, APP, GROUP)["submit"]["external"], "READY_FOR_BETA_SUBMISSION")
         self.assertEqual([query(p)["filter[build]"] for p in gets(client, "/buildBetaDetails?")], ["b40999"])
 
     def test_a_preview_with_many_live_builds_is_read_in_a_few_batched_requests(self):
@@ -288,7 +318,7 @@ class ReviewQueueTests(unittest.TestCase):
     def test_a_dry_run_only_reads(self):
         builds = [
             build("b41099", "41099", "0.4.10", "READY_FOR_BETA_SUBMISSION"),
-            build("b40999", "40999", "0.4.9", "READY_FOR_BETA_SUBMISSION"),
+            build("b40999", "40999", "0.4.10", "READY_FOR_BETA_SUBMISSION"),
             build("b40599", "40599", "0.4.5", "IN_BETA_TESTING"),
         ]
         client = FakeClient(builds, {"b40599": "APPROVED"})
@@ -298,7 +328,7 @@ class ReviewQueueTests(unittest.TestCase):
         text = tf.markdown(result)
         self.assertIn("(dry run)", text)
         self.assertIn("0.4.10 (41099), would submit", text)
-        self.assertIn("0.4.9 (40999) would expire", text)
+        self.assertIn("0.4.9 (40999, TestFlight 0.4.10) would expire", text)
         self.assertFalse(tf.failed(result))
         with self.assertRaises(RuntimeError):
             tf.ReadOnly(client).api_request("PATCH", "/builds/b1", {})
@@ -306,7 +336,7 @@ class ReviewQueueTests(unittest.TestCase):
     def test_a_refusal_fails_the_run_and_a_lost_race_does_not(self):
         builds = [
             build("b41099", "41099", "0.4.10", "READY_FOR_BETA_SUBMISSION"),
-            build("b40999", "40999", "0.4.9", "READY_FOR_BETA_SUBMISSION"),
+            build("b40999", "40999", "0.4.10", "READY_FOR_BETA_SUBMISSION"),
             build("b40599", "40599", "0.4.5", "IN_BETA_TESTING"),
         ]
         client = FakeClient(builds, {"b40599": "APPROVED"}, refuse={"b40999"})

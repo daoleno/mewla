@@ -176,10 +176,12 @@ class LoopTests(unittest.TestCase):
         self.assertIn("attempt 3: none", out)
 
     def test_it_gives_up_visibly(self):
-        github = FakeGitHub([recorded("ios-unacquired")])
-        code, out = self.follow(github)
-        self.assertEqual((code, len(github.posts)), (1, rerun.MAX_ATTEMPTS - 1))
-        self.assertIn("::error::", out)
+        # An iPhone run may spend its quick asks and still has six full waits; any other run has the six.
+        for name, attempts in (("ios-unacquired", 11), ("ci-macos-fourth-unacquired", 6)):
+            github = FakeGitHub([recorded(name)])
+            code, out = self.follow(github)
+            self.assertEqual((code, len(github.posts)), (1, attempts - 1), name)
+            self.assertIn("::error::", out)
 
     def test_it_leaves_a_real_failure_and_a_superseded_run(self):
         red = FakeGitHub([recorded("release-mac-unacquired-and-android-red")])
@@ -198,6 +200,113 @@ class LoopTests(unittest.TestCase):
             rerun.GitHub("o/r", dry_run=True).call("actions/runs/1/rerun-failed-jobs", "POST")
 
 
+class Clock:
+    def __init__(self):
+        self.now = rerun.when("2026-12-25T05:26:15Z")
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+class MacQueue(rerun.GitHub):
+    """An iPhone run on a clock: attempt N gets its Mac comes[N-1] seconds after it was asked for (None: never)."""
+
+    def __init__(self, clock, comes, newer=(), refuse=0):
+        super().__init__("daoleno/mewla", dry_run=False)
+        self.clock, self.comes, self.newer, self.refuse = clock, comes, list(newer), refuse
+        self.attempt, self.asked, self.cancelled, self.posts = 1, clock.now, None, []
+        self.base = recorded("ios-unacquired")["run"]
+
+    def call(self, path, method="GET"):
+        if method == "POST":
+            self.posts.append(path.rsplit("/", 1)[1])
+            if path.endswith("/cancel"):
+                self.cancelled = self.clock.now
+            elif self.refuse:
+                self.refuse -= 1
+                raise RuntimeError("HTTP 502")
+            else:
+                self.attempt, self.asked, self.cancelled = self.attempt + 1, self.clock.now, None
+            return {}
+        if path.startswith("actions/workflows/"):
+            return {"workflow_runs": self.newer}
+        waited = self.clock.now - self.asked
+        comes = self.comes[min(self.attempt, len(self.comes)) - 1]
+        got = comes is not None and waited >= comes
+        done = self.cancelled is not None and self.clock.now - self.cancelled >= 10
+        if "/jobs?" in path:
+            stamp = rerun.datetime.datetime.fromtimestamp(self.asked, rerun.datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            archive = {"id": 1, "name": "Signed archive and IPA", "labels": ["xcode-27"], "created_at": stamp, "steps": [],
+                       "status": "completed" if done else "in_progress" if got else "queued",
+                       "conclusion": "cancelled" if done else None, "runner_name": "Mac" if got else ""}
+            watch = {"id": 2, "name": "Watch for a Mac", "labels": ["ubuntu-latest"], "created_at": stamp, "steps": [],
+                     "status": "completed", "conclusion": "success", "runner_name": "Linux"}
+            return {"total_count": 2, "jobs": [archive, watch]}
+        return {**self.base, "run_attempt": self.attempt, "status": "completed" if done else "in_progress",
+                "conclusion": "cancelled" if done else None}
+
+
+class AskAgainTests(unittest.TestCase):
+    def ask(self, comes, **kwargs):
+        clock = Clock()
+        github = MacQueue(clock, comes, **kwargs)
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(rerun.time, "sleep", clock.sleep), \
+                mock.patch.object(rerun.time, "time", lambda: clock.now):
+            rerun.ask_again(github, 7)
+        return github, out.getvalue(), clock.now - rerun.when("2026-12-25T05:26:15Z")
+
+    def test_a_mac_that_comes_in_time_is_left_alone(self):
+        for seconds in (0, 40, 110):
+            self.assertEqual([], self.ask([seconds])[0].posts, seconds)
+
+    def test_a_request_two_minutes_old_is_asked_again_until_a_mac_comes(self):
+        github, out, took = self.ask([None, None, 5])
+        self.assertEqual(["cancel", "rerun-failed-jobs"] * 2, github.posts)
+        self.assertEqual(3, github.attempt)
+        self.assertLess(took, 6 * 60)
+        self.assertIn("no Mac within 2 min of attempt 2: asked again", out)
+
+    def test_it_asks_five_times_at_most_and_then_waits_like_any_job(self):
+        github, _, _ = self.ask([None])
+        self.assertEqual((rerun.ASK_TIMES, 6), (github.posts.count("cancel"), github.attempt))
+
+    def test_a_cancelled_run_is_brought_back_though_github_refuses_at_first(self):
+        github, _, _ = self.ask([None, 0], refuse=3)
+        self.assertEqual((1, 4, 2), (github.posts.count("cancel"), github.posts.count("rerun-failed-jobs"), github.attempt))
+        with self.assertRaisesRegex(RuntimeError, "rerun it by hand"):
+            self.ask([None], refuse=99)
+
+    def test_a_newer_run_of_the_same_app_is_not_held_up(self):
+        base = recorded("ios-unacquired")["run"]
+        newer = {**base, "id": 8, "run_number": base["run_number"] + 1}
+        self.assertEqual([], self.ask([None], newer=[newer])[0].posts)
+
+    def test_only_a_run_that_waits_for_nothing_but_a_mac(self):
+        def job(status="queued", label="xcode-27", runner="", created="2026-12-25T05:26:15Z"):
+            return {"status": status, "labels": [label], "runner_name": runner, "created_at": created}
+
+        now = rerun.when("2026-12-25T05:28:20Z")
+        self.assertTrue(rerun.no_mac_yet([job()], now))
+        self.assertTrue(rerun.no_mac_yet([job(), job("completed", "ubuntu-latest", "Linux")], now))
+        for name, jobs in {
+            "another job at work": [job(), job("in_progress", "ubuntu-latest", "Linux")],
+            "another job queued": [job(), job(label="ubuntu-latest")],
+            "a Mac": [job("in_progress", runner="Mac")],
+            "too early": [job(created="2026-12-25T05:26:30Z")],
+            "nothing left": [job("completed", runner="Mac")],
+        }.items():
+            self.assertFalse(rerun.no_mac_yet(jobs, now), name)
+
+    def test_any_other_run_is_refused(self):
+        clock = Clock()
+        github = MacQueue(clock, [None])
+        github.base = {**github.base, "path": ".github/workflows/ci.yml"}
+        with mock.patch.object(rerun.time, "sleep", clock.sleep), self.assertRaisesRegex(RuntimeError, "only an iPhone"):
+            rerun.ask_again(github, 7)
+        self.assertEqual([], github.posts)
+
+
 class WorkflowContractTests(unittest.TestCase):
     def test_it_watches_every_workflow_with_a_mac_job(self):
         texts = {path.name: path.read_text() for path in WORKFLOWS.glob("*.yml")}
@@ -211,10 +320,12 @@ class WorkflowContractTests(unittest.TestCase):
         ask = 'gh workflow run rerun-unacquired.yml --ref main -f "run_id=$GITHUB_RUN_ID" -f dry_run=false ||'
         release = (WORKFLOWS / "release-artifacts.yml").read_text()
         self.assertIn(ask, release.split("\n  report:\n")[1])
-        ios = (WORKFLOWS / "ios-release.yml").read_text().split("\n  rerun-if-unacquired:\n")[1]
-        self.assertIn("if: always() && needs.archive.result != 'success'", ios)
+        ios = (WORKFLOWS / "ios-release.yml").read_text().split("\n  watch-for-mac:\n")[1]
         self.assertIn("actions: write", ios)
-        self.assertIn(ask, ios)
+        self.assertIn(ask.replace(" ||", " -f ask_again=true ||"), ios)
+        # Beside the archive, not after it: it has to act while the archive waits.
+        self.assertNotIn("needs:", ios)
+        self.assertIn('--run "$RUN_ID" --ask-again', (WORKFLOWS / "rerun-unacquired.yml").read_text())
 
     def test_the_messages_it_reads_are_the_ones_the_release_writes(self):
         helper = (ROOT / "client/scripts/lib/artifact.sh").read_text()

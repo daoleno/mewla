@@ -219,7 +219,7 @@ func resolveTargetIdentityLaunching(
 			resolvedExecutable := commandExecutableBase(identity.Command)
 			if expectedExecutable != "" &&
 				resolvedExecutable != expectedExecutable &&
-				isTransientLaunchShell(resolvedExecutable) {
+				IsTransientLaunchShell(resolvedExecutable) {
 				previous = targetProcessIdentity{}
 				stable = 0
 				stillLaunching = true
@@ -351,7 +351,9 @@ func (w *Watcher) launchShellHolds(sessionID, command string) error {
 	return fmt.Errorf("%w: its login shell had not started %s; the shell's screen ends with %q", base, commandExecutableBase(command), line)
 }
 
-func isTransientLaunchShell(command string) bool {
+// IsTransientLaunchShell reports a command that is a shell and nothing more,
+// as a Session's is while it starts the program it was made for.
+func IsTransientLaunchShell(command string) bool {
 	switch normalizeCommand(command) {
 	case "sh", "bash", "dash", "fish", "zsh":
 		return true
@@ -484,6 +486,9 @@ type Watcher struct {
 	// lentTo names the computer whose Brain owns a Session this computer
 	// runs for it ("" for this computer's own); see SetLentOwner.
 	lentTo func(sessionID string) (owner, sharedID string)
+	// lentPasses reads each other computer's Sessions beside the poll, by owner
+	// (lent_poll.go).
+	lentPasses map[string]*lentPass
 	// endedCloser closes a person's Session whose program ended (ended_sessions.go);
 	// endedClosing holds the ones being closed.
 	endedCloser           func(sessionID string) error
@@ -2042,6 +2047,11 @@ func (w *Watcher) poll() {
 
 	observations := observePanes(windows, capturePane)
 	prepared, missing, probe, providerProbe := w.preparePollObservations(observations, processes, processSnapshotAt, inventoryEpoch)
+	prepared, missing, lent := w.splitLentPoll(prepared, missing)
+	supervise := w.SnapshotReady()
+	for owner, poll := range lent {
+		go w.pollLent(owner, poll, processes, supervise)
+	}
 	results := w.collectPollEvidence(prepared, processes, probe, providerProbe)
 	missing = w.collectMissingPollEvidence(missing, providerProbe)
 	w.eventMu.Lock()
@@ -2051,8 +2061,7 @@ func (w *Watcher) poll() {
 	events = append(events, w.projectMissingWorkersLocked(missing)...)
 	w.compactWorkerOrderLocked()
 	// Recovery acts only on a poll that follows a complete published
-	// inventory, never on the first observation after startup.
-	supervise := w.snapshotReady
+	// inventory (supervise), never on the first observation after startup.
 	if !w.snapshotReady {
 		w.snapshotReady = true
 		if w.snapshotReadyCh != nil {
@@ -2092,6 +2101,9 @@ func (w *Watcher) preparePollObservations(observations []paneObservation, proces
 		seen[win.target] = true
 		if w.workerEpoch[win.target] > inventoryEpoch {
 			continue // A newer registration or control projection outranks this inventory.
+		}
+		if w.lentBusyLocked(win.target) {
+			continue // Its owner's last pass still runs (lent_poll.go).
 		}
 
 		prev, existed := w.prevContent[win.target]
@@ -2199,7 +2211,7 @@ func (w *Watcher) preparePollObservations(observations []paneObservation, proces
 	missing := make([]missingPollWorker, 0)
 	for _, id := range w.workerOrder {
 		worker := w.workers[id]
-		if worker != nil && !seen[id] && w.workerEpoch[id] <= inventoryEpoch {
+		if worker != nil && !seen[id] && w.workerEpoch[id] <= inventoryEpoch && !w.lentBusyLocked(id) {
 			missing = append(missing, missingPollWorker{id: id, epoch: w.workerEpoch[id], owner: worker, workerSnap: *worker, turn: w.ledgerTurns[id]})
 		}
 	}
@@ -2487,6 +2499,7 @@ func (w *Watcher) collectPollEvidence(prepared []preparedPollWorker, processes m
 		// An ended agent Mewla relaunches is not a lost Turn; one it does not
 		// relaunch is, with words of how it ended (agent_relaunch.go).
 		held, ended := w.observeAgentEnd(item, turn, hasTurn && turnErr == nil, pendingList, provider)
+		held = held || w.endIsStale(item)
 		if !held && hasTurn && turnErr == nil && !TurnImmutable(turn.Status) {
 			turn = w.applyPollFacts(item.id, item.alive, item.deadStatus, item.now, turn, provider, ended)
 		}

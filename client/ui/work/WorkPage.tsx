@@ -53,6 +53,12 @@ import { serverForComputer } from "../../core/settings/computerTeam";
 import { WorkReport, WorkResult } from "./Result";
 import { processRows, reportOf, type ProcessRow } from "../../core/work/process";
 
+/**
+ * The same rows as before: each snapshot of the computer's makes them anew, and a list given new ones is built again
+ * under the person's finger, so a tap across it opens nothing.
+ */
+const sameContent = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
 /** Where the Work pages lead outside themselves: a Session, the Calendar, Brain's composer. */
 export interface WorkLinks {
   openSession(sessionId: string): void;
@@ -525,7 +531,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const context = (): ActionContext => ({ links: props.links, done: () => read() });
 
   // What the Work produced, and where each opens.
-  const deliverables = () => detail()?.deliverables ?? [];
+  const deliverables = computed(() => detail()?.deliverables ?? [], { equals: sameContent });
   const viewing = signal<string | null>(null);
   const pictures = computed(() => deliverablePictures(deliverables()), { equals: (a, b) => a.length === b.length && a.every((p, i) => p.key === b[i]!.key) });
   const files$ = brainFiles((message) => say(message, { failed: true }));
@@ -575,7 +581,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const dot = (): "seal" | "live" | null => (!slip() || slip()!.closed ? null : slip()!.group === "needs" ? "seal" : slip()!.group === "running" ? "live" : null);
   const isClosed = () => !slip() || Boolean(slip()!.closed);
   // The outcomes as the judge keeps them: the slip's while it is open (it moves with each snapshot), else the page's read.
-  const outcomes = () => progressOutcomes(slip()?.progress ?? detail()?.progress);
+  const outcomes = computed(() => progressOutcomes(slip()?.progress ?? detail()?.progress), { equals: sameContent });
   const closedStatus = (): "done" | "cancelled" | undefined => {
     const status = closed()?.status ?? (slip()?.closed ? detail()?.status ?? "done" : undefined);
     return status === "cancelled" ? "cancelled" : status ? "done" : undefined;
@@ -611,7 +617,9 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     processRows({
       shown: detail()?.shown, thread: detail()?.thread ?? [], deliverables: deliverables(), created: detail()?.created_at,
       live: runningLines().map((line) => ({ session: line.sessionId, since: line.since, name: line.name })),
-    }));
+    }), { equals: sameContent });
+  // What Brain or a Worker made that no outcome shown names.
+  const unclaimed = computed(() => unclaimedDeliverables(outcomes(), deliverables(), doneOpen()), { equals: sameContent });
   const stepOpen = signal<ProcessRow | null>(null);
   const stepReport = () => (stepOpen() ? reportOf(stepOpen()!, detail()?.thread ?? []) : undefined);
   // A link pressed in the step's sheet closes it, so Back from the file returns to the page.
@@ -686,7 +694,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       <OutcomeList outcomes={outcomes} deliverables={deliverables} doneOpen={doneOpen} load={loadPicture} open={open} links={handlers} />
       {/* With outcomes: the latest report and the files no outcome names, under the checklist and before Process. */}
       <If when={detail() && outcomes().length}>
-        <WorkReport thread={() => detail()?.thread ?? []} workers={resultWorkers} deliverables={() => unclaimedDeliverables(outcomes(), deliverables(), doneOpen())}
+        <WorkReport thread={() => detail()?.thread ?? []} workers={resultWorkers} deliverables={unclaimed}
           file={workFile} project={project} load={loadPicture} open={open} opened={opened} handlers={handlers} />
       </If>
       <If when={detail() && process().rows.length}><ProcessSection rows={() => process().rows} mode={() => process().mode} open={processIsOpen} earlier={processEarlier} handlers={processHandlers} hold={hold} /></If>

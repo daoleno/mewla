@@ -420,7 +420,7 @@ func (s *Service) acceptanceFiles(item Work, now time.Time) map[string]string {
 	objective := strings.TrimSpace(lifecycleSuffix.ReplaceAllString(item.Objective, ""))
 	events, _ := s.store.ListWorkEvents(item.ID)
 	files := map[string]string{}
-	for _, path := range s.briefFiles(objective, lastResult(eventsUntil(events, now))) {
+	for _, path := range s.briefFiles(objective, item.ContextRef, lastResult(eventsUntil(events, now))) {
 		if raw, err := os.ReadFile(path); err == nil {
 			files[path] = string(raw)
 		}
@@ -511,8 +511,9 @@ func buildAcceptanceInput(item Work, claim acceptanceClaim, bars acceptanceBars,
 	}
 	if item.Shown != nil {
 		var asked []string
-		for _, message := range item.Shown.Asked {
-			if !message.At.After(now) {
+		for _, message := range item.askedWords(now) {
+			// One in doubt may be on another matter: a result is not held against it.
+			if !message.At.After(now) && !message.Doubted {
 				asked = append(asked, "- "+judgeClip(message.Text, 600))
 			}
 		}
