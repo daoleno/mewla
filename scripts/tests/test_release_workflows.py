@@ -273,6 +273,12 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
         self.assertIn("needs: [validate, publish]", released)
         self.assertIn('python3 scripts/released.py --tag "$TAG"', released)
 
+    def test_signing_waits_as_long_as_the_mac_job_may_take(self):
+        limit = lambda text: int(re.search(r"\n    timeout-minutes: (\d+)\n", text).group(1))
+        build = read(".github/workflows/macos-release.yml").split("\n  sign:\n", 1)[1]
+        # GitHub cancels a job it finds no machine for after 15 minutes.
+        self.assertGreater(limit(between(RELEASE, "  stage:\n", "  release-ready:\n")), limit(build) + 15)
+
     def test_the_iphone_builds_are_sent_at_the_tag_by_one_script(self):
         # When each job sends, and what the script dispatches: test_android_ahead.py, IPhoneAheadTests.
         for name, end in (("ios-ahead", "  mac-app:\n"), ("ios-testflight", "  site:\n")):

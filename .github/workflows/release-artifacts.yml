@@ -733,7 +733,9 @@ jobs:
     needs: [validate, daemon, daemon-linux-arm64, daemon-windows, android]
     if: needs.validate.outputs.mode == 'release'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Most of it is waiting for the Mac job, which GitHub may give no machine for 15 min and which may take 90
+    # (macos-release.yml). The wait ends with that job. At 30, v0.5.16 was stopped 2 min before its Mac app was done.
+    timeout-minutes: 120
     permissions:
       contents: read
       # The darwin daemon is waited for while the Mac job makes it.
