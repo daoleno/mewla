@@ -107,7 +107,7 @@ func heardUntil(working bool, since *time.Time, now time.Time) time.Time {
 func (s *Store) workListFacts(item Work) WorkListFacts {
 	facts := WorkListFacts{CreatedAt: item.CreatedAt.UTC()}
 	if item.Shown != nil {
-		for _, asked := range item.Shown.Asked {
+		for _, asked := range item.Shown.words() {
 			if asked.At.After(facts.MentionedAt) {
 				facts.MentionedAt = asked.At
 			}

@@ -1,0 +1,332 @@
+package brain
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/daoleno/mewla/daemon/asks"
+)
+
+// The person's words on a Work are ones about that Work, or none (12-25: a
+// design a colleague had asked for held the messages the person sent that hour,
+// all about something else, and every line of it was written from them).
+
+const (
+	answerBilling = `{"subject":"Plans for the shop","asked":%s,"misread":%t,"measurable":true,"reason":"","reopened":[],"dropped":[],
+		"title":"Shop plans","line":"The pages are drawn; the owner reads them next.","word":"In review","next":"Read the pages","project":"Shop",
+		"step":{"kind":"delivered","text":"The pages are drawn","note":""},"leftovers":["Turn the plans on"],
+		"outcomes":[{"id":"pages","text":"The plan pages are drawn","weight":2,"state":"done"},{"id":"questions","text":"The open questions are listed","weight":1,"state":"todo"}]}`
+	answerKite = `{"asked":[1],"measurable":true,"reason":"","reopened":[],"dropped":[],"title":"A kite for Sunday","line":"The kite is not started yet, plans come first.","word":"Not started","next":"Cut the paper","project":"Garden",
+		"step":{"kind":"delivered","text":"No kite came back yet","note":""},
+		"outcomes":[{"id":"o1","text":"The kite is built","weight":3,"state":"todo"},{"id":"o2","text":"It flies","weight":2,"state":"todo"}]}`
+)
+
+func billingAnswer(asked string, misread bool) string {
+	return fmt.Sprintf(answerBilling, asked, misread)
+}
+
+func (f *parkedFixture) says(id string, at time.Time, body string) {
+	f.t.Helper()
+	if _, err := f.store.AppendTimelineItem(TimelineItem{ID: id, ThreadID: "t", SessionID: "s", Role: "user", Kind: timelineKindUserMessage, Body: body, CreatedAt: at}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func words(shown *WorkShown) []string {
+	var out []string
+	for _, word := range shown.Asked {
+		out = append(out, word.Text)
+	}
+	return out
+}
+
+// edit changes what is stored of the Work, as an earlier daemon left it.
+func (f *parkedFixture) edit(change func(*Work)) {
+	f.t.Helper()
+	if err := f.store.updateWorkProgressLocked(f.id, func(item *Work) (*WorkEvent, bool) {
+		item.Shown = cloneWorkShown(item.Shown)
+		change(item)
+		return nil, true
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func TestTheJudgeReadsTheWorksOwnTitleAndTheBriefInItsContextFolder(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := newTestService(t, store, nil, nil)
+	folder := filepath.Join(store.WorklogPath(), "shop-plans")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "BRIEF.md"), []byte("# Plans for the shop\nDraw the plan pages."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{folder, "worklog/shop-plans", folder + "/"} {
+		item := Work{ID: "w", Title: "Shop: plans", Objective: "Read BRIEF.md in the context folder and do it.", ContextRef: ref, CreatedAt: time.Now()}
+		brief, _, _, _, _ := service.progressBrief(item, nil)
+		if !strings.Contains(brief, "## Brain's title for the Work\nShop: plans\n") || !strings.Contains(brief, "Draw the plan pages.") {
+			t.Fatalf("context %q: the judge does not see what the Work is:\n%s", ref, brief)
+		}
+		// The acceptance read goes by the same title and brief.
+		if files := service.acceptanceFiles(item, time.Now()); len(files) != 1 {
+			t.Fatalf("context %q: the acceptance read got %d files", ref, len(files))
+		}
+	}
+	// A context that is no folder of the workspace names nothing.
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "BRIEF.md"), []byte("elsewhere"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{outside, "calendar:a:b", "merged; wait for the release", ""} {
+		if files := service.briefFiles("Read BRIEF.md in the context folder.", ref, ""); len(files) != 0 {
+			t.Fatalf("context %q: read %v", ref, files)
+		}
+	}
+}
+
+// Words an earlier reading took from another matter leave, with the title,
+// checklist, lines and steps written from them; a later message that is about
+// the Work comes in; and nothing asks the model twice.
+func TestAWorkHoldingWordsAboutSomethingElseBecomesRight(t *testing.T) {
+	f := newParkedFixture(t, answerKite, billingAnswer("[2]", true))
+	began := f.now()
+	f.says("kite", began.Add(-5*time.Minute), "Can you build a kite?")
+	f.scan()
+	if got := f.work(t); !slices.Equal(words(got.Shown), []string{"Can you build a kite?"}) || got.Shown.Title != "A kite for Sunday" {
+		t.Fatalf("shown = %#v", got.Shown)
+	}
+	f.says("plans", f.now(), "Start on the shop plans as you suggest.")
+	f.edit(func(item *Work) { item.Shown.Format, item.Shown.AskedRead = lineFormat, 0 })
+	if ran := f.scan(); ran != 1 {
+		t.Fatalf("read again %d times, want once", ran)
+	}
+	prompt := f.model.prompts[len(f.model.prompts)-1]
+	if !strings.Contains(prompt, "m: Can you build a kite?") {
+		t.Fatalf("what an earlier reading took is not put to the judge again:\n%s", prompt)
+	}
+	got := f.work(t)
+	if !slices.Equal(words(got.Shown), []string{"Start on the shop plans as you suggest."}) {
+		t.Fatalf("words = %q", words(got.Shown))
+	}
+	if got.Shown.Title != "Shop plans" || got.Shown.Project != "Shop" || len(got.Shown.SoFar) != 1 || len(got.Shown.Steps) != 1 || got.Shown.Steps[0].Text != "The pages are drawn" {
+		t.Fatalf("what was written from the wrong words stayed: %#v", got.Shown)
+	}
+	if o := got.Progress.Outcomes; len(o) != 2 || o[0].ID != "pages" || got.Progress.Percent != 67 || got.Progress.Stage != ProgressMoving {
+		t.Fatalf("checklist = %#v", got.Progress)
+	}
+	if ran := f.scan(); ran != 0 {
+		t.Fatalf("read %d times more with nothing new", ran)
+	}
+}
+
+func TestTheWordsStayUntilTheJudgeSaysTheyAreUnrelated(t *testing.T) {
+	at := time.Now()
+	message := func(seq int64) personMessage { return personMessage{Seq: seq, At: at, Text: fmt.Sprint(seq)} }
+	// Held from before the judge knew the Work's title and brief: only what it picks again stays.
+	old := &WorkShown{Title: "Shop plans", Line: "The pages are drawn.", Format: lineFormat, Asked: []ShownAsked{{Seq: 3, Text: "3"}, {Seq: 5, Text: "5"}}}
+	got, changed := applyShownVerdict(old, shownVerdict{Asked: []personMessage{message(8), message(5)}, ReadTo: 9}, at)
+	if !changed || !slices.Equal(words(&got), []string{"5", "8"}) || got.AskedRead != 9 {
+		t.Fatalf("words = %q, read to %d", words(&got), got.AskedRead)
+	}
+	// From then on one it does not speak of stays, and one it calls unrelated leaves.
+	if got, changed = applyShownVerdict(&got, shownVerdict{ReadTo: 4}, at); changed || !slices.Equal(words(&got), []string{"5", "8"}) || got.AskedRead != 9 {
+		t.Fatalf("words = %q, read to %d", words(&got), got.AskedRead)
+	}
+	if got, changed = applyShownVerdict(&got, shownVerdict{Unrelated: []personMessage{message(5), message(8)}}, at); !changed || len(got.Asked) != 0 {
+		t.Fatalf("words = %q", words(&got))
+	}
+	if got.Title != "Shop plans" || got.Line != "The pages are drawn." {
+		t.Fatalf("losing a message rewrote the row: %#v", got)
+	}
+	// None is an answer.
+	if got, _ = applyShownVerdict(old, shownVerdict{}, at); len(got.Asked) != 0 {
+		t.Fatalf("words = %q", words(&got))
+	}
+	// Too many: the ones that name the Work and the newest.
+	var many []personMessage
+	for seq := int64(1); seq <= 9; seq++ {
+		many = append(many, message(seq))
+	}
+	if got, _ = applyShownVerdict(nil, shownVerdict{Asked: many}, at); !slices.Equal(words(&got), []string{"1", "2", "3", "7", "8", "9"}) {
+		t.Fatalf("words = %q", words(&got))
+	}
+}
+
+// Starting over loses the Work's story, so a row the judge wrote by the Work's
+// title and brief starts over only with a message it held wrongly.
+func TestARowInThePresentFormatStartsOverOnlyWithAWrongMessage(t *testing.T) {
+	f := newParkedFixture(t, billingAnswer("[1]", false), billingAnswer("[]", true), strings.Replace(billingAnswer("[]", true), `"misread"`, `"unrelated":[1],"misread"`, 1))
+	f.says("plans", f.now().Add(-5*time.Minute), "Start on the shop plans as you suggest.")
+	f.scan()
+	f.edit(func(item *Work) { item.Shown.Title = "A kite for Sunday" })
+	park := func(note string) {
+		waiting := WorkWaiting
+		if _, err := f.store.UpdateWork(f.id, WorkUpdate{Status: &waiting, WaitFor: &note}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	park("The printer")
+	judged := f.work(t).Progress.Judgments
+	steps := func() time.Time { return f.work(t).Shown.Steps[0].At }
+	first := steps()
+	if ran := f.scan(); ran != 1 || !steps().Equal(first) || f.work(t).Progress.Judgments != judged+1 || len(f.work(t).Shown.Asked) != 1 {
+		t.Fatalf("judged %d times; started over with nothing wrong held: %#v", ran, f.work(t).Shown)
+	}
+	park("The paper")
+	if ran := f.scan(); ran != 1 || steps().Equal(first) || len(f.work(t).Shown.Asked) != 0 {
+		t.Fatalf("judged %d times; did not start over: %#v", ran, f.work(t).Shown)
+	}
+}
+
+func TestAMisreadKeepsWhatThePersonSet(t *testing.T) {
+	prior := &WorkShown{Title: "My name for it", Project: "Garden", Line: "No kite yet, plans come first.", ByPerson: []string{"title"}}
+	got, _ := applyShownVerdict(prior, shownVerdict{Misread: true, Same: true, Title: "Shop plans", Project: "Shop", Line: "The pages are drawn."}, time.Now())
+	if got.Title != "My name for it" || got.Project != "Shop" || got.Line != "The pages are drawn." {
+		t.Fatalf("shown = %#v", got)
+	}
+}
+
+// Each message is put to the judge once it is settled, then only the chosen
+// ones come back; what the provider wrote itself is nobody's words.
+func TestAMessageIsReadForAWorkOnce(t *testing.T) {
+	f := newParkedFixture(t, billingAnswer("[]", false))
+	began := f.now()
+	f.says("before", began.Add(-time.Hour), "Can you build a kite?")
+	f.says("just", began.Add(-time.Minute), "And the shop needs plans.")
+	if _, err := f.store.AppendTimelineItem(TimelineItem{ID: "summary", ThreadID: "t", SessionID: "s", Role: "user", Kind: timelineKindUserMessage,
+		Body: "This session is being continued from a previous conversation.", CreatedAt: began, Origin: TimelineOriginProvider}); err != nil {
+		t.Fatal(err)
+	}
+	texts := func(messages []personMessage) (out []string) {
+		for _, message := range messages {
+			out = append(out, message.Text)
+		}
+		return out
+	}
+	item := f.work(t)
+	first, readTo := f.store.personMessagesFor(item, began.Add(time.Minute))
+	if !slices.Equal(texts(first), []string{"Can you build a kite?", "And the shop needs plans."}) || readTo != first[0].Seq {
+		t.Fatalf("read %q up to %d", texts(first), readTo)
+	}
+	// An earlier reading may have taken the summary for the person's words.
+	held := item
+	held.Shown = &WorkShown{Format: lineFormat, Asked: []ShownAsked{{Seq: first[1].Seq + 1, At: began, Text: "This session is being continued"}, {Seq: first[0].Seq, At: first[0].At, Text: first[0].Text}}}
+	if again, _ := f.store.personMessagesFor(held, began.Add(time.Minute)); !slices.Equal(texts(again), texts(first)) {
+		t.Fatalf("read %q", texts(again))
+	}
+	// Brain may not have acted on the second yet: it comes back, the first does not.
+	shown, _ := applyShownVerdict(nil, shownVerdict{Title: "Shop plans", ReadTo: readTo}, began)
+	item.Shown = &shown
+	f.says("later", began.Add(2*time.Hour), "How is the weather?")
+	second, readTo := f.store.personMessagesFor(item, began.Add(3*time.Hour))
+	if !slices.Equal(texts(second), []string{"And the shop needs plans.", "How is the weather?"}) {
+		t.Fatalf("read %q", texts(second))
+	}
+	shown, _ = applyShownVerdict(&shown, shownVerdict{Asked: second[:1], ReadTo: readTo}, began)
+	item.Shown = &shown
+	third, _ := f.store.personMessagesFor(item, began.Add(4*time.Hour))
+	if !slices.Equal(texts(third), []string{"And the shop needs plans."}) || !third[0].Chosen {
+		t.Fatalf("read %#v", third)
+	}
+}
+
+// What is on record of a message is told to the judge, which decides.
+func TestTheJudgeIsToldWhichWorkAMessageAnswers(t *testing.T) {
+	f := newParkedFixture(t, billingAnswer("[]", false))
+	other, _, err := f.store.EnsureWork(Work{ID: "w-kite", Title: "A kite for Sunday", Objective: "Build it.", CompletionPolicy: CompletionBounded})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := f.work(t)
+	at := item.CreatedAt.Add(time.Hour)
+	brainSays(t, f.store, "t", "reply", "```mewla-ask work="+item.ID+"\nStart on the four pages?\n+ Start\n- Wait\n```\n\n```mewla-ask work="+other.ID+"\nRed or blue?\n- Red\n- Blue\n```")
+	heads := map[string]asks.Ask{}
+	for _, ask := range f.store.asks.All() {
+		heads[ask.WorkID] = ask
+	}
+	if len(heads) != 2 {
+		t.Fatalf("asks = %#v", heads)
+	}
+	f.says("yes", at, answerHead(heads[item.ID])+"Start")
+	f.says("red", at.Add(time.Minute), answerHead(heads[other.ID])+"Red")
+	f.says("page", at.Add(2*time.Minute), "Re: Plans (work "+item.ID+")\n> The pages\nLarger type")
+	f.says("free", at.Add(3*time.Minute), "How is the weather?")
+	messages, _ := f.store.personMessagesFor(item, at.Add(time.Hour))
+	context := buildShownContext(item, messages, nil, at.Add(time.Hour), "")
+	for _, want := range []string{
+		"(answers what Brain asked about this Work): Re: Start on the four pages?",
+		`(answers what Brain asked about another Work, "A kite for Sunday"): Re: Red or blue?`,
+		"(sent on this Work): Re: Plans",
+		": How is the weather?\n    Brain had said: ",
+	} {
+		if !strings.Contains(context, want) {
+			t.Fatalf("missing %q in\n%s", want, context)
+		}
+	}
+}
+
+// The acceptance read holds a result against words on this Work only: those an
+// earlier reading took, not yet read again, are left out.
+func TestTheAcceptanceReadTakesNoUnreadWords(t *testing.T) {
+	item := Work{ID: "w", Title: "Shop: plans", Objective: "Draw the plan pages.", Shown: &WorkShown{Format: lineFormat, Asked: []ShownAsked{{Seq: 1, Text: "Can you build a kite?"}}}}
+	input := func() string {
+		return buildAcceptanceInput(item, acceptanceClaim{}, acceptanceBars{}, "", nil, time.Now())
+	}
+	if strings.Contains(input(), "kite") {
+		t.Fatal("the acceptance read got words not held against the Work")
+	}
+	item.Shown.Format, item.Shown.Asked[0].Text = shownFormat, "Start on the shop plans."
+	if !strings.Contains(input(), "Start on the shop plans.") {
+		t.Fatal("the acceptance read lost the person's words")
+	}
+}
+
+// A closed Work still under Done is read once more too, after all with news,
+// and tells Brain of nothing left over: that was read when it ended.
+func TestAClosedWorkHoldingWordsIsReadAgainQuietly(t *testing.T) {
+	f := newParkedFixture(t, answerKite, answerKite, billingAnswer("[]", true))
+	f.says("kite", f.now().Add(-5*time.Minute), "Can you build a kite?")
+	f.scan()
+	done := WorkDone
+	if _, err := f.store.UpdateWork(f.id, WorkUpdate{Status: &done}); err != nil {
+		t.Fatal(err)
+	}
+	f.scan()
+	f.edit(func(item *Work) { item.Shown.Format = lineFormat })
+	f.service.requestChanged()
+	fresh, _, err := f.store.EnsureWork(Work{ID: "w-new", Title: "New", Objective: "New.", CompletionPolicy: CompletionBounded})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.service.requestProgress(fresh.ID, "", true)
+	f.advance(progressMinGap)
+	if first := f.service.nextProgressDue(); first != fresh.ID {
+		t.Fatalf("judged %s before the Work with news", first)
+	}
+	f.service.progress.inFlight = false
+	if ran := f.scan(); ran == 0 {
+		t.Fatal("not read again")
+	}
+	got := f.work(t)
+	if len(got.Shown.Asked) != 0 || got.Shown.Title != "Shop plans" || got.Progress.Outcomes[0].ID != "pages" {
+		t.Fatalf("shown = %#v", got.Shown)
+	}
+	if got.Unowned != nil && len(got.Unowned.Leftovers) > 0 {
+		t.Fatalf("Brain is told of leftovers long after: %v", got.Unowned.Leftovers)
+	}
+	// Older than Done shows, it is let be.
+	f.edit(func(item *Work) { item.Shown.Format, item.Shown.Asked = lineFormat, []ShownAsked{{Seq: 1, Text: "x"}} })
+	f.advance(doneKept + time.Hour)
+	if olderFormat(f.work(t), f.now()) {
+		t.Fatal("a long closed Work is read again")
+	}
+}

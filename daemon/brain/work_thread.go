@@ -102,7 +102,7 @@ func (s *Store) workThreadSourcesOf(workID string) (workThreadSources, error) {
 	for _, other := range database.BrainWork {
 		if src.ids[other.ID] && other.Shown != nil {
 			src.soFar = append(src.soFar, other.Shown.SoFar...)
-			src.asked = append(src.asked, other.Shown.Asked...)
+			src.asked = append(src.asked, other.Shown.words()...)
 		}
 	}
 	for _, event := range database.BrainWorkEvents {

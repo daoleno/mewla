@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -48,9 +49,12 @@ type WorkShown struct {
 	// ("active", "waiting" or "done"), so a list can tell a line written
 	// while it ran from one that says how it ended.
 	Status string `json:"status,omitempty"`
-	// Asked is the person's own messages that asked for this Work or added
-	// to it, oldest first, as the judge picked them from Brain's thread.
+	// Asked is the person's own messages about this Work, oldest first, as
+	// the judge last picked them from Brain's thread: often none.
 	Asked []ShownAsked `json:"asked,omitempty"`
+	// AskedRead is the timeline row up to which the person's messages were
+	// read for this Work: one the judge left out is not put to it again.
+	AskedRead int64 `json:"asked_read,omitempty"`
 	// MergedInto names the Work the person had shown this one under before
 	// there were things; read once to make them (adoptMerged).
 	MergedInto string `json:"merged_into,omitempty"`
@@ -139,7 +143,7 @@ const (
 	shownStateWidth = 16
 	// shownAskMax bounds Ask: one row beside a name (the judge aims for 24).
 	shownAskMax = 32
-	// shownAskedMax bounds Asked; the first asks are kept, as they name the Work.
+	// shownAskedMax bounds Asked (askedWords).
 	shownAskedMax = 6
 	// shownSoFarMax is how many past lines So far keeps.
 	shownSoFarMax = 10
@@ -151,9 +155,14 @@ const (
 	shownNoteMax = 24
 )
 
-// shownFormat is what the judge writes for a row now. Raise it when rows need
-// something the judge did not write before.
-const shownFormat = 2
+// shownFormat is what the judge writes for a Work now: raise it when what is
+// shown needs something the judge did not write before, and every row is
+// written once more. In 3 the person's words are held against the Work's own
+// title and brief. lineFormat is the oldest whose line still reads right.
+const (
+	shownFormat = 3
+	lineFormat  = 2
+)
 
 // stateWord is the judge's few words, or none when they are not a few: a row's
 // end is never cut off mid-word.
@@ -212,7 +221,7 @@ func (s *WorkShown) view() *WorkShown {
 		return nil
 	}
 	out := cloneWorkShown(s)
-	out.Asked, out.SoFar, out.Steps, out.Format, out.MergedInto = nil, nil, nil, 0, ""
+	out.Asked, out.AskedRead, out.SoFar, out.Steps, out.Format, out.MergedInto = nil, 0, nil, nil, 0, ""
 	return out
 }
 
@@ -222,6 +231,7 @@ func (s *WorkShown) detailView() *WorkShown {
 		return nil
 	}
 	out := cloneWorkShown(s)
+	out.Asked, out.AskedRead = slices.Clone(s.words()), 0
 	// Notes written before the language rule stay unseen rather than shown in another language.
 	for i := range out.Steps {
 		out.Steps[i].Note = stepNote(out.Steps[i].Text, out.Steps[i].Note)
@@ -251,18 +261,23 @@ type shownVerdict struct {
 	// Ask is the short question, AskOf the question the judge read (empty: it asks nothing).
 	Ask   string
 	AskOf string
-	// Asked is the person's messages the judge says asked for the Work.
-	Asked []personMessage
+	// Asked is the person's messages the judge says are about the Work,
+	// Unrelated those it chose before and now says are not; ReadTo is the row
+	// up to which it has read them (AskedRead).
+	Asked, Unrelated []personMessage
+	ReadTo           int64
+	// Misread: what was shown so far is about something else, and none of it stays.
+	Misread bool
 	// Step is the round the judge says ended since its last judgment; Session is
 	// the Worker's Session then.
 	Step    shownStepVerdict
 	Session string
 }
 
-// stillHolds says a judge may keep the line shown: one written in the present
-// format while the Work stood as it does now.
+// stillHolds says a judge may keep the line shown: one with all a row's line
+// has now, written while the Work stood as it does now.
 func stillHolds(shown *WorkShown, status string) bool {
-	return shown != nil && shown.Line != "" && shown.State != "" && shown.Format == shownFormat && shown.Status == status
+	return shown != nil && shown.Line != "" && shown.State != "" && shown.Format >= lineFormat && shown.Status == status
 }
 
 // applyShownVerdict folds the judge's answer into what is shown. An empty
@@ -274,17 +289,22 @@ func applyShownVerdict(prior *WorkShown, verdict shownVerdict, now time.Time) (W
 	if prior != nil {
 		next = *cloneWorkShown(prior)
 	}
-	changed, asked := false, false
-	for _, message := range verdict.Asked {
-		if message.Seq == 0 || len(next.Asked) == shownAskedMax || hasAsked(next.Asked, message.Seq) {
-			continue
+	changed := false
+	if verdict.Misread {
+		// What the person set is theirs, and right.
+		title, project := next.Title, next.Project
+		next.Title, next.Line, next.State, next.Next, next.Project, next.SoFar, next.Steps = "", "", "", "", "", nil, nil
+		if next.setByPerson("title") {
+			next.Title = title
 		}
-		next.Asked = append(next.Asked, ShownAsked{Seq: message.Seq, At: message.At, Text: message.Text})
-		asked = true
+		if next.setByPerson("project") {
+			next.Project = project
+		}
+		verdict.Same, changed = false, true
 	}
-	if asked {
-		sort.SliceStable(next.Asked, func(i, j int) bool { return next.Asked[i].Seq < next.Asked[j].Seq })
-	}
+	words := askedWords(prior.words(), verdict)
+	asked := !slices.Equal(words, next.Asked)
+	next.Asked, next.AskedRead = words, max(next.AskedRead, verdict.ReadTo)
 	set := func(field string, dst *string, value string, max int) {
 		value = clipShown(value, max)
 		// A word or two is not a reading ("矫正", 11-19 22:00): the last good text stays.
@@ -352,13 +372,39 @@ func applyShownVerdict(prior *WorkShown, verdict shownVerdict, now time.Time) (W
 	return next, changed || asked || stepped
 }
 
-func hasAsked(asked []ShownAsked, seq int64) bool {
-	for _, message := range asked {
-		if message.Seq == seq {
-			return true
+// askedWords are the messages held and the ones the judge picked now, without
+// those it says are unrelated, oldest first: the first ones, which name the
+// Work, and the newest when there are too many. A message held stays when the
+// judge does not speak of it: left out by omission, the right ones wore away.
+func askedWords(held []ShownAsked, verdict shownVerdict) []ShownAsked {
+	var words []ShownAsked
+	add := func(word ShownAsked) {
+		same := func(other ShownAsked) bool { return other.Seq == word.Seq }
+		out := slices.ContainsFunc(verdict.Unrelated, func(message personMessage) bool { return message.Seq == word.Seq })
+		if word.Seq != 0 && !out && !slices.ContainsFunc(words, same) {
+			words = append(words, word)
 		}
 	}
-	return false
+	for _, word := range held {
+		add(word)
+	}
+	for _, message := range verdict.Asked {
+		add(ShownAsked{Seq: message.Seq, At: message.At, Text: message.Text})
+	}
+	sort.SliceStable(words, func(i, j int) bool { return words[i].Seq < words[j].Seq })
+	if over := len(words) - shownAskedMax; over > 0 {
+		words = slices.Delete(words, shownAskedMax/2, shownAskedMax/2+over)
+	}
+	return words
+}
+
+// words are the person's words on the Work, once they were held against its
+// own title and brief: before that (shownFormat 3) they may be on anything.
+func (s *WorkShown) words() []ShownAsked {
+	if s == nil || s.Format < shownFormat {
+		return nil
+	}
+	return s.Asked
 }
 
 // clipShown makes one line of at most max characters.
@@ -497,35 +543,98 @@ type personMessage struct {
 	Seq  int64
 	At   time.Time
 	Text string
+	// Chosen: the judge picked it for the Work before, by its title and brief.
+	Chosen bool
+	// On is what is on record of the Work it is about, in words for the judge;
+	// Before is what Brain had said last when they wrote it.
+	On, Before string
 }
 
 // Which of the person's messages the judge reads for a Work: those from a
-// while before it began (the ask that started it) and the newest since (a
-// follow-up about it), clipped. They set the language of the title and line
-// and the person's own words for the thing.
+// while before it began (the ask that started it), each one since, once, and
+// the ones it chose before. A message stays among them for askedSettle, as
+// Brain may not have acted on it yet.
 const (
 	personLookBack   = 3 * time.Hour
 	personBeforeMax  = 8
-	personAfterMax   = 6
+	personAfterMax   = 24
+	personOnMax      = 8
 	personMessageMax = 300
+	personBeforeText = 160
 	personScanRows   = 600
+	askedSettle      = 30 * time.Minute
 )
 
-// personMessagesFor reads the person's messages around a Work from Brain's
-// chat timeline. Messages a computer, Watch or a tool wrote into the chat are
-// not the person's and are left out.
-func (s *Store) personMessagesFor(item Work, now time.Time) []personMessage {
+// personMessagesFor reads the person's messages for a Work from Brain's chat
+// timeline, oldest first, and the row up to which they are settled. Messages a
+// computer, Watch or a tool wrote into the chat are not the person's and are
+// left out.
+func (s *Store) personMessagesFor(item Work, now time.Time) ([]personMessage, int64) {
 	if s == nil || s.db == nil {
-		return nil
+		return nil, 0
 	}
-	rows, err := s.db.Query(`SELECT seq, body FROM timeline WHERE json_extract(body, '$.role') = 'user' ORDER BY seq DESC LIMIT ?`, personScanRows)
+	var out []personMessage
+	readTo := int64(0)
+	if item.Shown != nil {
+		if item.Shown.Format >= shownFormat {
+			readTo = item.Shown.AskedRead
+		}
+		for _, word := range item.Shown.Asked {
+			if item.Shown.Format < shownFormat && s.notThePersons(word.Seq) {
+				continue
+			}
+			out = append(out, personMessage{Seq: word.Seq, At: word.At, Text: word.Text, Chosen: item.Shown.Format >= shownFormat})
+		}
+	}
+	onWork := s.recordedWork(item)
+	from, start := item.CreatedAt.Add(-personLookBack), item.CreatedAt.Add(10*time.Minute)
+	before, after, on, settled := 0, 0, 0, readTo
+	s.eachPersonMessage(readTo, now, func(message personMessage) bool {
+		if message.At.Before(from) {
+			return false
+		}
+		if !message.At.After(now.Add(-askedSettle)) {
+			settled = max(settled, message.Seq)
+		}
+		if slices.ContainsFunc(out, func(kept personMessage) bool { return kept.Seq == message.Seq }) {
+			return true
+		}
+		this := false
+		message.On, this = onWork(message.Text)
+		switch {
+		case this && on < personOnMax:
+			on++
+		case !message.At.After(start) && before < personBeforeMax:
+			before++
+		case message.At.After(start) && after < personAfterMax:
+			after++
+		default:
+			return true
+		}
+		out = append(out, message)
+		return true
+	})
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
+	last := ""
+	for index := range out {
+		// An answer names its question, and one reply is quoted once.
+		if out[index].On == "" {
+			if said := s.brainSaidBefore(out[index].Seq); said != last {
+				out[index].Before, last = said, said
+			}
+		}
+	}
+	return out, settled
+}
+
+// eachPersonMessage reads the person's messages after a row, newest first,
+// until read returns false.
+func (s *Store) eachPersonMessage(after int64, now time.Time, read func(personMessage) bool) {
+	rows, err := s.db.Query(`SELECT seq, body FROM timeline WHERE seq > ? AND json_extract(body, '$.role') = 'user' ORDER BY seq DESC LIMIT ?`, after, personScanRows)
 	if err != nil {
-		return nil
+		return
 	}
 	defer rows.Close()
-	from := item.CreatedAt.Add(-personLookBack)
-	start := item.CreatedAt.Add(10 * time.Minute)
-	var before, after []personMessage
 	for rows.Next() {
 		var seq int64
 		var body string
@@ -533,29 +642,63 @@ func (s *Store) personMessagesFor(item Work, now time.Time) []personMessage {
 			continue
 		}
 		message, ok := personMessageOf([]byte(body))
-		message.Seq = seq
-		if !ok || message.At.After(now) {
-			continue
+		if message.Seq = seq; ok && !message.At.After(now) && !read(message) {
+			return
 		}
-		if message.At.Before(from) {
-			break
-		}
-		if message.At.After(start) {
-			if len(after) < personAfterMax {
-				after = append(after, message)
+	}
+}
+
+// notThePersons says a row taken for a message of the person's is none.
+func (s *Store) notThePersons(seq int64) bool {
+	var body string
+	if err := s.db.QueryRow(`SELECT body FROM timeline WHERE seq = ?`, seq).Scan(&body); err != nil {
+		return false
+	}
+	_, ok := personMessageOf([]byte(body))
+	return !ok
+}
+
+// recordedWork reads what is on record of the Work a message is about: it
+// answers an ask Brain put on a Work, or was sent on this Work's page. It is
+// told to the judge, which decides.
+func (s *Store) recordedWork(item Work) func(text string) (words string, this bool) {
+	type head struct{ text, work string }
+	var heads []head
+	if s.asks != nil {
+		for _, ask := range s.asks.All() {
+			if ask.WorkID != "" {
+				heads = append(heads, head{strings.TrimSpace(answerHead(ask)), ask.WorkID})
 			}
-		} else if len(before) < personBeforeMax {
-			before = append(before, message)
 		}
 	}
-	out := make([]personMessage, 0, len(before)+len(after))
-	for i := len(before) - 1; i >= 0; i-- {
-		out = append(out, before[i])
+	return func(text string) (string, bool) {
+		if strings.Contains(text, item.ID) {
+			return "sent on this Work", true
+		}
+		for _, head := range heads {
+			if !strings.HasPrefix(text, judgeClip(head.text, personMessageMax)) {
+				continue
+			}
+			if head.work == item.ID {
+				return "answers what Brain asked about this Work", true
+			}
+			if other, err := s.Work(head.work); err == nil {
+				return "answers what Brain asked about another Work, " + strconv.Quote(judgeClip(other.Title, 80)), false
+			}
+		}
+		return "", false
 	}
-	for i := len(after) - 1; i >= 0; i-- {
-		out = append(out, after[i])
+}
+
+// brainSaidBefore is the start of the last thing Brain said in Chat before a
+// timeline row.
+func (s *Store) brainSaidBefore(seq int64) string {
+	var said string
+	err := s.db.QueryRow(`SELECT json_extract(body, '$.body') FROM timeline WHERE seq < ? AND json_extract(body, '$.role') = 'assistant' AND json_extract(body, '$.kind') = ? ORDER BY seq DESC LIMIT 1`, seq, timelineKindAssistantMessage).Scan(&said)
+	if err != nil {
+		return ""
 	}
-	return out
+	return judgeClip(strings.Join(strings.Fields(said), " "), personBeforeText)
 }
 
 // personRecent reads the person's newest messages to Brain, whatever Work
@@ -565,23 +708,11 @@ func (s *Store) personRecent(n int, now time.Time) []personMessage {
 	if s == nil || s.db == nil {
 		return nil
 	}
-	rows, err := s.db.Query(`SELECT seq, body FROM timeline WHERE json_extract(body, '$.role') = 'user' ORDER BY seq DESC LIMIT ?`, personScanRows)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
 	var out []personMessage
-	for rows.Next() && len(out) < n {
-		var seq int64
-		var body string
-		if rows.Scan(&seq, &body) != nil {
-			continue
-		}
-		if message, ok := personMessageOf([]byte(body)); ok && !message.At.After(now) {
-			message.Seq = seq
-			out = append(out, message)
-		}
-	}
+	s.eachPersonMessage(0, now, func(message personMessage) bool {
+		out = append(out, message)
+		return len(out) < n
+	})
 	return out
 }
 
@@ -597,8 +728,9 @@ func personMessageOf(body []byte) (personMessage, bool) {
 		Kind      string `json:"kind"`
 		Body      string `json:"body"`
 		CreatedAt string `json:"created_at"`
+		Origin    string `json:"origin"`
 	}
-	if json.Unmarshal(body, &row) != nil {
+	if json.Unmarshal(body, &row) != nil || row.Origin == TimelineOriginProvider {
 		return personMessage{}, false
 	}
 	if row.Kind != "user_message" && !(row.Kind == "" && row.Role == "user") {
@@ -620,7 +752,7 @@ func personMessageOf(body []byte) (personMessage, bool) {
 func buildShownContext(item Work, messages []personMessage, projects []string, now time.Time, language string) string {
 	var b strings.Builder
 	b.WriteString(workStanding(item, now))
-	b.WriteString("\n<<<PERSON\n## The person's own messages to Brain around this Work (oldest first; many are about other Work)\n")
+	b.WriteString("\n<<<PERSON\n## The person's own messages to Brain since around when this Work began (oldest first; most are about other Work, often all of them)\n")
 	if len(messages) == 0 {
 		b.WriteString("(none)\n")
 	}
@@ -630,7 +762,21 @@ func buildShownContext(item Work, messages []personMessage, projects []string, n
 		if offset < 0 {
 			sign, offset = "-", -offset
 		}
-		fmt.Fprintf(&b, "[%d] %s%s: %s\n", index+1, sign, progressDuration(offset), message.Text)
+		var notes []string
+		if message.Chosen {
+			notes = append(notes, "chosen")
+		}
+		if message.On != "" {
+			notes = append(notes, message.On)
+		}
+		note := ""
+		if len(notes) > 0 {
+			note = " (" + strings.Join(notes, "; ") + ")"
+		}
+		fmt.Fprintf(&b, "[%d] %s%s%s: %s\n", index+1, sign, progressDuration(offset), note, message.Text)
+		if message.Before != "" {
+			fmt.Fprintf(&b, "    Brain had said: %s\n", message.Before)
+		}
 	}
 	b.WriteString("\n## Projects already in use\n")
 	if len(projects) == 0 {
@@ -639,7 +785,7 @@ func buildShownContext(item Work, messages []personMessage, projects []string, n
 		b.WriteString(strings.Join(projects, ", ") + "\n")
 	}
 	if item.Shown != nil && (item.Shown.Title != "" || item.Shown.Line != "") {
-		fmt.Fprintf(&b, "\n## Shown so far (keep the title and project unless wrong)\ntitle: %s\nproject: %s\n", item.Shown.Title, item.Shown.Project)
+		fmt.Fprintf(&b, "\n## Shown so far (keep the title and project unless wrong; none of it says what the Work is about)\ntitle: %s\nproject: %s\n", item.Shown.Title, item.Shown.Project)
 		// A line that may not be kept is not shown: the judge copies what it sees.
 		if stillHolds(item.Shown, shownStatus(item.Status)) {
 			fmt.Fprintf(&b, "line: %s\nword: %s\n", item.Shown.Line, item.Shown.State)

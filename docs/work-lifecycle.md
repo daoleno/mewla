@@ -932,6 +932,23 @@ Works and writes a line and a word for the whole in the same call; they are
 shown until one of its open Works moves (`said.of`), a Work waiting for a
 scheduled run, which has no row, counted on both sides.
 
+**The person's words on a Work** (`shown.asked`, `brain/shown.go`, 12-25). They
+are messages about that Work, or none, and none is common: Brain starts much
+Work for a teammate's message, a review or an alert. The progress judge decides,
+in its one call, with Brain's title and the brief in front of it, the brief a
+Work names in its context folder ("Read BRIEF.md in the context folder")
+included. It first says what the Work is about, then which messages are about
+that, each with what Brain had said before it and what is on record of it (it
+answers an ask Brain put on this Work or another). A message is put to it
+for a Work until it is half an hour old (Brain may not have acted on it yet), then
+only if it was chosen (`asked_read`); a chosen one stays until the judge names it
+as unrelated. When what is shown is about something else, the judge says so
+(`misread`), and the title, line, steps and checklist start over from the brief,
+except what the person set: only for a row from before this, or with a message
+held wrongly. An open Work written before this (`shown.format` 3), and one under
+Done that holds words, is read once more, when no Work with news waits; until
+then no words are shown on it, and the acceptance read takes none from it.
+
 **What is new** (`brain/told.go`, `state/told.json`, 12-25). A Work is under New
 while a reply of Brain's in Chat told of it and the person has not seen that
 reply; with several, until every one is seen. A reply tells of a Work when it

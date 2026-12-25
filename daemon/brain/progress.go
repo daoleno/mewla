@@ -165,6 +165,11 @@ func (p WorkProgress) ShowsNumber() bool {
 
 // progressVerdict is the judge's answer.
 type progressVerdict struct {
+	// Subject is what the Work is about, said before anything else is judged:
+	// what the person's messages are held against. It is not kept.
+	Subject string `json:"subject"`
+	// Misread says what was shown so far is about something else.
+	Misread    bool             `json:"misread"`
 	Measurable bool             `json:"measurable"`
 	Outcomes   []verdictOutcome `json:"outcomes"`
 	Reopened   []struct {
@@ -193,8 +198,10 @@ type progressVerdict struct {
 	// Ask is Brain's question to the person, short enough for one row (a
 	// tray row's second line, a stacked request): empty with no question.
 	Ask string `json:"ask"`
-	// Asked numbers the person's messages, as listed, that asked for the Work.
-	Asked []int `json:"asked"`
+	// Asked numbers the person's messages, as listed, that are about the Work;
+	// Unrelated those chosen before that are not.
+	Asked     []int `json:"asked"`
+	Unrelated []int `json:"unrelated"`
 	// Step is the round that ended since the last judgment (shown.go ShownStep).
 	Step shownStepVerdict `json:"step"`
 	// Leftovers are what a Work closed done left undone, as its last result
@@ -261,12 +268,16 @@ func (v progressVerdict) marks() (map[string]ProgressOutcome, []string) {
 // shown is how the Work reads, given the person's messages as the judge saw
 // them numbered.
 func (v progressVerdict) shown(person []personMessage, question, session string) shownVerdict {
-	out := shownVerdict{Title: v.Title, Line: v.Line, State: v.State, Same: v.Same, Next: v.Next, Project: v.Project, Ask: v.Ask, AskOf: strings.TrimSpace(question), Step: v.Step, Session: session}
-	for _, number := range v.Asked {
-		if number >= 1 && number <= len(person) {
-			out.Asked = append(out.Asked, person[number-1])
+	out := shownVerdict{Title: v.Title, Line: v.Line, State: v.State, Same: v.Same, Next: v.Next, Project: v.Project, Ask: v.Ask, AskOf: strings.TrimSpace(question), Step: v.Step, Session: session, Misread: v.Misread}
+	pick := func(numbers []int) (picked []personMessage) {
+		for _, number := range numbers {
+			if number >= 1 && number <= len(person) {
+				picked = append(picked, person[number-1])
+			}
 		}
+		return picked
 	}
+	out.Asked, out.Unrelated = pick(v.Asked), pick(v.Unrelated)
 	return out
 }
 
@@ -308,6 +319,10 @@ func checklistPercent(outcomes []ProgressOutcome) int {
 // whether it changed what a person sees.
 func applyProgressVerdict(prev *WorkProgress, verdict progressVerdict, scopeAdded bool, now time.Time) (WorkProgress, bool) {
 	next := WorkProgress{JudgedAt: now.UTC()}
+	if prev != nil && verdict.Misread {
+		// The checklist is another matter's: it starts over from the brief.
+		prev = &WorkProgress{Judgments: prev.Judgments}
+	}
 	if prev != nil {
 		next.Percent, next.Judgments = prev.Percent, prev.Judgments
 		next.Outcomes = cloneOutcomes(prev.Outcomes)

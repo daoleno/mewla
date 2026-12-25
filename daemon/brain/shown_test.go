@@ -197,7 +197,7 @@ func TestTheJudgeReadsMessagesNearTheWork(t *testing.T) {
 	add("ask", start.Add(-20*time.Minute), "user", "the ask")
 	add("brain", start.Add(-19*time.Minute), "assistant", "on it")
 	add("later", start.Add(2*time.Hour), "user", "how is it going")
-	got := store.personMessagesFor(Work{CreatedAt: start}, start.Add(3*time.Hour))
+	got, _ := store.personMessagesFor(Work{CreatedAt: start}, start.Add(3*time.Hour))
 	if len(got) != 2 || got[0].Text != "the ask" || got[1].Text != "how is it going" {
 		t.Fatalf("messages = %#v", got)
 	}
@@ -557,12 +557,12 @@ func TestAskedIsThePersonsWordsAndSoFarTheLinesTheRowRead(t *testing.T) {
 	later := strings.Replace(answerShownLater, `"measurable"`, `"asked":[1,2,9],"measurable"`, 1)
 	f := newProgressJudgeFixture(t, first, later)
 	created := f.work(t).CreatedAt
-	for index, text := range []string{"上传图片后输入框卡住了，处理下", "Looper 那个看板怎么样了"} {
-		if _, err := f.store.AppendTimelineItem(TimelineItem{ID: fmt.Sprintf("m%d", index), ThreadID: "t", SessionID: "s", Role: "user", Body: text,
-			CreatedAt: created.Add(time.Duration(index-30) * time.Minute)}); err != nil {
+	say := func(id, text string, at time.Time) {
+		if _, err := f.store.AppendTimelineItem(TimelineItem{ID: id, ThreadID: "t", SessionID: "s", Role: "user", Body: text, CreatedAt: at}); err != nil {
 			t.Fatal(err)
 		}
 	}
+	say("m0", "上传图片后输入框卡住了，处理下", created.Add(-30*time.Minute))
 	f.judgeNow(t, "fix deployed")
 	if !strings.Contains(f.model.prompts[0], "[1] -30m: 上传图片后输入框卡住了，处理下") {
 		t.Fatalf("the person's messages are not numbered for the judge:\n%s", f.model.prompts[0])
@@ -574,6 +574,7 @@ func TestAskedIsThePersonsWordsAndSoFarTheLinesTheRowRead(t *testing.T) {
 	if len(shown.SoFar) != 1 || shown.SoFar[0].Text != "已修好并上线，Brain 在核对" {
 		t.Fatalf("so far = %#v", shown.SoFar)
 	}
+	say("m1", "手机上也试一下", f.now())
 	f.judgeNow(t, "verified on mobile")
 	shown = f.work(t).Shown
 	// The first ask stays first; a number outside the list is nothing.
