@@ -92,5 +92,6 @@ export const pluginJobs: Record<string, { read: string; write: string; example: 
   gcp: { read: "Discover projects and view Google Cloud resources", write: "Create, update and delete resources when you ask", example: "Ask Brain to list your projects and running instances." },
   aws: { read: "Read what is in your account: EC2 instances, RDS databases, CloudWatch metrics and logs, and more", write: "Call any AWS API your sign-in allows, such as starting or stopping instances or changing settings. Reading a secret value counts as a change", example: "Ask Brain to list your RDS databases and how full their disks are." },
   tailscale: { read: "See your devices, keys, access policy, DNS, users and logs, and search Tailscale’s API", write: "Call any Tailscale API your credential allows, such as removing or renaming a device, editing access policy or DNS, and creating or revoking auth keys", example: "Ask Brain which devices in your tailnet have been offline for a week." },
+  weread: { read: "Read your shelf, progress, highlights, notes and reading time, and search WeRead’s books", write: "Add HTML and Markdown documents to your shelf", example: "Ask Brain what you underlined in a book." },
   slack: { read: "Find conversations and read channel messages", write: "Send and update messages", example: "Ask Brain to summarize a channel’s recent discussion." },
 };

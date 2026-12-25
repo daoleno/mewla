@@ -892,3 +892,58 @@ describe("Google Workspace: each account its own, one consent", () => {
     expect([...heights]).toHaveLength(1);
   });
 });
+
+describe("WeRead", () => {
+  const listed = [...catalog, { id: "weread", name: "WeRead", available: true, setup_url: "https://weread.qq.com/r/weread-skills", description: "Your bookshelf" }];
+  const reader = { id: "w1", integration: "weread", name: "Lin", identity: "Lin", enabled: true, status: "connected", history: [], access: { read: "allowed", write: "off", allowed: 17, tools: 18 } };
+  const addRequest = { action: "add", input: { integration: "weread", credential: "wrk-test-not-a-real-key" } };
+
+  test("asks only for the key, then shows who is connected", async () => {
+    let accounts: unknown[] = [];
+    const c = computer({ name: "extensions-service", id: "weread" }, (request) => {
+      if (request.action === "add") {
+        accounts = [reader];
+        return { account: reader };
+      }
+      return { catalog: listed, accounts };
+    });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:weread-key");
+    expect(app.shows("id:weread-get-key")).toBe(true);
+    expect(app.shows("id:service-connect")).toBe(false);
+    await app.type("id:weread-key", "wrk-test-not-a-real-key");
+    await pressWhenEnabled(app, "id:weread-connect");
+    await app.waitFor("id:connected-card");
+    expect(c.asked.find((r) => r.action === "add")).toEqual(addRequest);
+    await app.waitFor("id:add-another");
+    expect(app.shows("id:weread-key")).toBe(false);
+  });
+
+  test("a key that stopped working has its field at the top of the page", async () => {
+    let accounts: unknown[] = [{ ...reader, status: "authorization_required" }];
+    const c = computer({ name: "extensions-service", id: "weread" }, (request) => {
+      if (request.action === "add") {
+        accounts = [reader];
+        return { account: reader };
+      }
+      return { catalog: listed, accounts };
+    });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("text:New key");
+    expect(app.shows("id:recover-w1")).toBe(false);
+    await app.type("id:weread-key", "wrk-test-not-a-real-key");
+    await pressWhenEnabled(app, "id:weread-connect");
+    await app.waitUntil(() => !app.shows("text:New key"));
+    expect(c.asked.find((r) => r.action === "add")).toEqual(addRequest);
+  });
+
+  test("a refused key says what the computer said", async () => {
+    const c = computer({ name: "extensions-service", id: "weread" }, (request) =>
+      request.action === "add" ? { error: "WeRead did not accept this key." } : { catalog: listed, accounts: [] });
+    const app = await open(HARNESS, c.options);
+    await app.waitFor("id:weread-key");
+    await app.type("id:weread-key", "wrk-test-wrong");
+    await pressWhenEnabled(app, "id:weread-connect");
+    await app.waitFor("text:WeRead did not accept this key.");
+  });
+});

@@ -193,7 +193,11 @@ type entry struct {
 	Local bool
 	// AddRefusal: the service connects only through browser sign-in; adding
 	// it with a credential says this.
-	AddRefusal      string
+	AddRefusal string
+	// ConnectRefusal: the service connects only with a pasted key; an app
+	// that starts a browser sign-in for it (one from before the service had
+	// its key form) is told this.
+	ConnectRefusal  string
 	NeedsCredential bool
 	// TakesSpec: the service is described by an uploaded OpenAPI document.
 	TakesSpec bool
@@ -249,6 +253,7 @@ func registerDrivers() {
 		"gws":         {discover: discoverGWS, invoke: invokeGWS},
 		"tailscale":   {discover: discoverTailscale, invoke: invokeTailscale, add: addTailscale},
 		"mail":        {discover: discoverMailDriver, invoke: invokeMailDriver, add: addMailDriver},
+		"weread":      {discover: discoverWeRead, invoke: invokeWeRead, add: addWeRead},
 	}
 }
 
@@ -395,6 +400,11 @@ func buildCatalog() []*entry {
 			Networks: map[string]string{"mainnet": hlMainnetAPI, "testnet": hlTestnetAPI},
 		},
 		{
+			Integration: Integration{ID: "weread", Name: "WeRead", Available: true, SetupURL: WeReadKeyURL, Description: "Your bookshelf, highlights, notes and reading time"},
+			Driver:      "weread", Endpoint: wereadAPI, NeedsCredential: true, Tools: wereadTools,
+			ConnectRefusal: "WeRead connects with a key: update this Mewla app to paste it, or run mewla connections add --integration weread on the computer",
+		},
+		{
 			Integration: Integration{ID: "linear", Name: "Linear", Available: true, SetupURL: "https://linear.app/settings/account/security", Description: "Issues, projects and team activity"},
 			Driver:      "mcp", Endpoint: linearMCP, NeedsCredential: true, TokenMCP: true,
 			// Linear's MCP server now saves (creates or updates) through save_* tools.
@@ -510,7 +520,7 @@ func (e *entry) validate() error {
 	if e.NeedsCredential && e.Endpoint == "" {
 		return fmt.Errorf("needs_credential requires an endpoint")
 	}
-	if (e.Driver == "rest" || e.Driver == "slack" || e.Driver == "hyperliquid" || e.Driver == "aws") && e.Tools == nil {
+	if (e.Driver == "rest" || e.Driver == "slack" || e.Driver == "hyperliquid" || e.Driver == "aws" || e.Driver == "weread") && e.Tools == nil {
 		return fmt.Errorf("driver %q needs reviewed tools", e.Driver)
 	}
 	if e.Driver == "rest" && e.IdentityPath == "" {

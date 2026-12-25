@@ -129,7 +129,7 @@ type goldenTool struct {
 
 func goldenTools() map[string][]goldenTool {
 	out := map[string][]goldenTool{}
-	for _, id := range []string{"notion", "slack", "hyperliquid"} {
+	for _, id := range []string{"notion", "slack", "hyperliquid", "weread"} {
 		plain := &record{Account: Account{Integration: id}}
 		oauth := &record{Account: Account{Integration: id, AuthMethod: "oauth"}}
 		list := []goldenTool{}

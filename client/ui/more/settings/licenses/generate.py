@@ -57,6 +57,8 @@ sections = [
         # Multicolour marks drawn from each vendor's own SVG (ui/kit/marks.ts notes the file per mark).
         {"name": "Google product logos", "license": "Trademark", "url": "https://cloud.google.com/icons",
          "note": "The Google Chrome, Google (G) and Google Cloud marks from gstatic.com/images/branding/productlogos, and Vertex AI from the Google Cloud icons. Trademarks of Google LLC, drawn unchanged to name the product. Terms: https://about.google/brand-resource-center/"},
+        {"name": "WeRead logo", "license": "Trademark", "url": "https://weread.qq.com",
+         "note": "The WeRead mark, traced from the icon on https://weread.qq.com. A trademark of Tencent, shown only to name the plugin."},
         {"name": "Slack logo", "license": "Trademark", "url": "https://slack.com/media-kit",
          "note": "The Slack mark from slack.com's media kit. A trademark of Slack Technologies, LLC, drawn unchanged to name the product. Terms: https://slack.com/media-kit"},
         {"name": "AWS Architecture Icons", "version": "07312026", "license": "Trademark", "url": "https://aws.amazon.com/architecture/icons/",
