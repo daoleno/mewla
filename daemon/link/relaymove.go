@@ -27,14 +27,15 @@ const (
 	nearerMargin = 20 * time.Millisecond
 )
 
-// relayDelayForTest adds a round trip to a relay, for tests of the choice.
-var relayDelayForTest func(RelayCandidate) time.Duration
+// relayRTTForTest is a relay's round trip in tests of the choice, in place of
+// the measured one: on a busy machine that one says more about the machine.
+var relayRTTForTest func(RelayCandidate) time.Duration
 
-func testRelayDelay(candidate RelayCandidate) time.Duration {
-	if relayDelayForTest == nil {
-		return 0
+func relayRTT(candidate RelayCandidate, measured time.Duration) time.Duration {
+	if relayRTTForTest == nil {
+		return measured
 	}
-	return relayDelayForTest(candidate)
+	return relayRTTForTest(candidate)
 }
 
 // nearer reports whether a relay measured at rtt is clearly nearer than one
