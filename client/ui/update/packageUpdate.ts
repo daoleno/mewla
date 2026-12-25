@@ -12,6 +12,7 @@ import { showAlert } from "../shell/alert";
 import { appHeld, cameForSomethingWithin, restartLoses } from "../shell/held";
 import { besidePages, nav } from "../shell/nav";
 import { keepPlace } from "../shell/place";
+import { withNothingShown } from "../shell/cleared";
 
 /**
  * OTA updates of this app's code (core/update/packageUpdate), on both phones. The Mac updates as a whole app
@@ -33,11 +34,17 @@ function held(): boolean {
   return untracked(() => appHeld() || sheetsOpen() > 0 || keyboardFrame().height > 0 || pairingBusy() || !reopensWhole([...nav.routes(), ...besidePages()]));
 }
 
+/** NSH's trial of a package: 10 s past its first frame. The host refuses a restart meanwhile (OtaLaunch.cannotRelease). */
+const TRIAL_MS = 11_000;
+const startedAt = Date.now();
+
 /** Starts the app's code again in place, as the package that waits (the hosts' OtaLaunch), where the person is now. */
-async function restart(call: "update.restart" | "update.release"): Promise<void> {
+export async function restart(call: "update.restart" | "update.release"): Promise<void> {
+  // Known before the screen is cleared for it: tried again in a moment.
+  if (runningPackage() && Date.now() - startedAt < TRIAL_MS) throw new Error("the running package may be on trial");
   keepReadingPlaces();
   await keepPlace().catch((error) => console.warn("[ota] the place is not kept:", error));
-  await host.call(call);
+  await withNothingShown(() => host.call(call));
   // The host has said yes: this code ends in a moment.
   await new Promise(() => {});
 }
