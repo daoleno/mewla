@@ -11,23 +11,36 @@ Naps all day. Ships all night. Run your AI agents from your phone.
 Full description:
 Naps all day. Ships all night.
 
-Mewla is the app for your agents. Install Mewla on your own computer (macOS, Linux or Windows), pair this app once by scanning a QR code, and run Claude Code, Codex and other agents from your phone.
+Tell Brain the goal. It leads a team of agents on your own computer, and calls you only when it matters.
 
-Tell Brain the goal. It plans the work, runs agents side by side on your computer, reviews what they made, and calls you only when it matters.
+ONE GOAL. MANY AGENTS.
+Brain divides the work, runs tasks in parallel and checks each result.
 
-• Brain leads the team: say what you want done; Workers do it on your computer.
-• Your agents, your models: Claude Code, Codex, Grok, Pi and OpenCode on the models you choose, including your own gateway or a local model.
-• It keeps going while you are away: book Work for later, or have Brain watch a build, a page or a feed.
-• It calls you only when it matters: a question or an approval, answered once, from the lock screen or in chat.
-• Find anything: every hit lit in its chat, stepped through or listed by day.
-• Hands on every computer: watch Screen and Chrome from your phone, or take over.
-• Reports open as pages; share a photo, file or link to Mewla from any app.
+MORE THAN CODE.
+Ask Brain to research venues, watch servers, plan your day, draw or draft a message.
 
-Your work stays between your phone and your own computer. No account in the app, no ads, no tracking.
+YOUR COMPUTERS. YOUR TOOLS.
+Brain runs tasks across your own machines and uses the apps you connect, such as Slack, Notion, Linear and GitHub.
 
-Mewla needs the free Mewla program on a computer you own: https://mewla.ai
+ON TIME. OR WHEN THINGS CHANGE.
+Schedule a weekly roundup, or let Brain watch quietly until something changes.
 
-Graphics (this folder): icon-512.png; feature-1024x500.png; phone-1..8 (1080x1920, "Night Shift": night sky, a two-line headline, a Pixel 6 around a raw screenshot of the Android app, dark mode, invented "workbench" fixtures): plan, tray, lock (the lock-screen question), session, find-list, computers, calendar, providers. Regenerate with store-art/render.sh; store-art/capture.sh retakes the screenshots on the lane phone (capture-tablet.sh the tablet ones). Tablets (16:9, 1920x1080, one-line headline, a landscape tablet around raw captures of the app's wide layout, tray beside the page): tablet7-1..7 (7": plan, tray, session, find-list, computers, calendar, providers; captured at 960x540 dp) and tablet10-1..6 (10": the same without providers, whose detail pane clips the provider's name; captured at 1280x720 dp). No lock-screen frame (a lock screen is not the app's layout). Captures: store-art/captures/tablet7 and tablet10, taken on the lane phone with `wm size 1080x1920`, landscape rotation and density 320 / 240.
+ONLY WHEN BRAIN NEEDS YOU.
+Get a notification when a decision is yours, and answer with one tap. Widgets show what is running.
+
+TAKE OVER FROM YOUR PHONE.
+Read a session, type in the terminal, or tap directly on your computer's screen.
+
+YOUR AGENTS, YOUR MODELS
+Works with Claude Code, Codex, Grok, Pi, OpenCode and Antigravity, on the models you choose: your own OpenAI, Anthropic, DeepSeek or OpenRouter key, a gateway, or a local model.
+
+WHAT YOU NEED
+Mewla on a computer you own, with an agent like Claude Code or Codex signed in. Get it at mewla.ai, then scan its code with this app. Keep the computer on while it works.
+
+YOUR WORK STAYS YOURS
+This app talks to your computer directly, or through a relay that only forwards encrypted bytes. No ads. No tracking. Agents run with your permissions on your computer and can act without asking.
+
+Graphics (this folder): icon-512.png; feature-1024x500.png; phone-1..7 (1080x1920), tablet7-1..6 and tablet10-1..6 (1920x1080; without the last picture, whose headline says "phone"). The same pictures as the App Store's (../app-store-listing), with the Android app in an Android frame. ../store-art/render.sh draws them; ../store-art/README.md says how.
 
 ## Data safety (grounded in https://mewla.ai/privacy/, docs/security-and-privacy.md, and the Play manifest)
 Permissions in the Play build: INTERNET, ACCESS_NETWORK_STATE, CAMERA (QR scan only, optional feature), POST_NOTIFICATIONS, USE_EXACT_ALARM (calendar reminders), USE_FULL_SCREEN_INTENT, RECEIVE_BOOT_COMPLETED, VIBRATE. No install-packages, no accessibility, no Phone use.

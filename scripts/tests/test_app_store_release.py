@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import pathlib
+import struct
 import tempfile
 import unittest
 
@@ -159,6 +160,8 @@ class FakeClient:
         self.attachment = attachment
         self.items = list(items)
         self.note = "how to try it"
+        self.pictures = [{"id": "old1", "attributes": {"sourceFileChecksum": "x", "assetDeliveryState": {"state": "COMPLETE"}}}]
+        self.info_states = ["READY_FOR_DISTRIBUTION", "PREPARE_FOR_SUBMISSION"]
         self.attached = None
         self.uploaded = []
         self.calls = []
@@ -175,6 +178,10 @@ class FakeClient:
                 size = body["data"]["attributes"]["fileSize"]
                 operation = {"method": "PUT", "url": "u", "offset": 0, "length": size, "requestHeaders": []}
                 return {"data": {"id": "att", "attributes": {"uploadOperations": [operation]}}}
+            if path == "/appScreenshots":
+                name, size = body["data"]["attributes"]["fileName"], body["data"]["attributes"]["fileSize"]
+                operation = {"method": "PUT", "url": "u", "offset": 0, "length": size, "requestHeaders": []}
+                return {"data": {"id": f"shot-{name}", "attributes": {"uploadOperations": [operation]}}}
             if path.endswith("/relationships/build"):
                 self.attached = body["data"]["id"]
             return {"data": {}}
@@ -196,6 +203,14 @@ class FakeClient:
                               "attributes": {"version": "50399", "processingState": "VALID", "expired": False},
                               "relationships": {"preReleaseVersion": {"data": {"id": "p"}}}}],
                     "included": [{"type": "preReleaseVersions", "id": "p", "attributes": {"version": "0.5.0"}}]}
+        if path.startswith(f"/apps/{APP}/appInfos"):
+            return {"data": [{"id": f"i{n}", "attributes": {"state": state}} for n, state in enumerate(self.info_states)]}
+        if path.endswith("/appInfoLocalizations"):
+            return {"data": [{"id": "il", "attributes": {"locale": "en-US", "subtitle": "old"}}]}
+        if path.startswith("/appScreenshotSets/set/appScreenshots"):
+            return {"data": self.pictures}
+        if "/appScreenshotSets?limit" in path:
+            return {"data": [{"id": "set", "attributes": {"screenshotDisplayType": "APP_IPHONE_67"}}]}
         if path.endswith("/build"):
             return {"data": {"id": self.attached}}
         if path.endswith("/appStoreVersionLocalizations"):
@@ -220,6 +235,7 @@ class FakeClient:
 
 
 def go(client, **kwargs):
+    kwargs.setdefault("listing_dir", pathlib.Path("/nonexistent"))
     with tempfile.TemporaryDirectory() as tmp:
         return store.run(client, APP, {"0.5.3"}, pathlib.Path(tmp), sleep=lambda _: None, **kwargs)
 
@@ -291,6 +307,84 @@ class Submit(unittest.TestCase):
         client.api_request = lambda method, path, body=None: {"data": {"attributes": {"bundleId": "com.daoleno.mewla.preview"}}}
         with self.assertRaisesRegex(RuntimeError, "refusing"):
             go(client)
+
+
+class Listing(unittest.TestCase):
+    """The repository's words and pictures go into the version being prepared, and nowhere else."""
+
+    def listing(self, tmp, **texts):
+        directory = pathlib.Path(tmp)
+        for name, text in {"subtitle": "Sub", "promotional": "Promo", "keywords": "a,b", "description": "Words", **texts}.items():
+            (directory / f"{name}.txt").write_text(text + "\n")
+        for name in ("2-two", "1-one"):
+            (directory / f"{name}.jpg").write_bytes(name.encode())
+        return directory
+
+    def test_words_and_pictures_replace_the_copies_of_the_last_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            client = FakeClient([ON_SALE])
+            go(client, listing_dir=self.listing(tmp))
+            sent = {path: body["data"].get("attributes") for method, path, body in client.calls
+                    if method == "PATCH" and isinstance(body["data"], dict)}
+            self.assertEqual({"subtitle": "Sub"}, sent["/appInfoLocalizations/il"])
+            self.assertEqual({"promotionalText": "Promo", "keywords": "a,b", "description": "Words"},
+                             sent["/appStoreVersionLocalizations/l1"])
+            self.assertIn("/appInfos/i1/appInfoLocalizations", [path for _, path, _ in client.calls])
+            self.assertNotIn("/appInfos/i0/appInfoLocalizations", [path for _, path, _ in client.calls])
+            writes = client.writes()
+            self.assertIn(("DELETE", "/appScreenshots/old1"), writes)
+            self.assertEqual(["1-one.jpg", "2-two.jpg"], [name for _, name in client.uploaded])
+            order = next(body for _, path, body in client.calls if path.endswith("/relationships/appScreenshots"))
+            self.assertEqual(["shot-1-one.jpg", "shot-2-two.jpg"], [row["id"] for row in order["data"]])
+            self.assertLess(writes.index(("PATCH", "/appScreenshotSets/set/relationships/appScreenshots")),
+                            writes.index(("POST", "/reviewSubmissions")))
+
+    def test_pictures_already_there_are_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = self.listing(tmp)
+            client = FakeClient([ON_SALE])
+            client.pictures = [{"id": p.name, "attributes": {"sourceFileChecksum": store.asc_upload.md5_file(p),
+                                                             "assetDeliveryState": {"state": "COMPLETE"}}}
+                               for p in sorted(directory.glob("*.jpg"))]
+            go(client, listing_dir=directory)
+            self.assertEqual([], [path for _, path in client.writes() if "creenshot" in path])
+
+    def test_a_version_in_review_gets_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            client = FakeClient([ON_SALE, version("0.5.0", "IN_REVIEW", "50099")])
+            go(client, listing_dir=self.listing(tmp))
+            self.assertEqual([], client.writes())
+
+    def test_a_text_apple_would_refuse_stops_before_the_first_write(self):
+        for texts in ({"subtitle": "s" * 31}, {"keywords": "k" * 101}, {"description": "For Android too"}, {"promotional": ""}):
+            with self.subTest(texts=texts), tempfile.TemporaryDirectory() as tmp:
+                client = FakeClient([ON_SALE])
+                with self.assertRaises(ValueError):
+                    go(client, listing_dir=self.listing(tmp, **texts))
+                self.assertEqual([], client.writes())
+
+    def test_the_repository_s_own_listings_are_ones_the_stores_take(self):
+        listing = store.read_listing(store.LISTING)
+        self.assertEqual(7, len(listing["pictures"]))
+        for picture in listing["pictures"]:
+            content = picture.read_bytes()
+            frame = next(at for at in range(len(content)) if content[at] == 0xFF and content[at + 1] in (0xC0, 0xC2))
+            height, width = struct.unpack(">HH", content[frame + 5:frame + 9])
+            self.assertEqual((1320, 2868), (width, height), picture.name)
+        play = (ROOT / "docs/internal/play-listing/listing.md").read_text()
+        short = play.split("Short description (80 max):\n")[1].split("\n")[0]
+        full = play.split("Full description:\n")[1].split("\nGraphics (this folder)")[0]
+        self.assertLessEqual(len(short), 80)
+        self.assertLessEqual(len(full), 4000)
+        self.assertNotRegex(short + full, r"(?i)iphone|ipad|\bios\b|app store|testflight|live activit")
+
+    def test_no_editable_subtitle_is_an_error_not_a_silent_skip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            client = FakeClient([ON_SALE])
+            client.info_states = ["READY_FOR_DISTRIBUTION"]
+            with self.assertRaisesRegex(RuntimeError, "subtitle"):
+                go(client, listing_dir=self.listing(tmp))
+            self.assertNotIn(("POST", "/reviewSubmissions"), client.writes())
 
 
 class GitHub(unittest.TestCase):

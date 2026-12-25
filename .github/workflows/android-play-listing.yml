@@ -1,7 +1,7 @@
 name: Google Play listing images
 
 # Replaces the en-US phone screenshots, 7-inch and 10-inch tablet screenshots and feature graphic of ai.mewla on Google Play with the ones in
-# docs/internal/play-listing/ (rendered by store-art/render.sh), through the Play Developer API with
+# docs/internal/play-listing/ (rendered by docs/internal/store-art/render.sh), through the Play Developer API with
 # google-api-python-client (scripts/google-play-listing-images.py): one edit deletes and uploads those image types,
 # then commits; a fresh edit lists each back and checks their sha256. Nothing else in the listing changes.
 # Manual dispatch only; runs the files of the dispatched commit.

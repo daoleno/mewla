@@ -1,40 +1,36 @@
-/* The store pictures in the landing page's own look: tokens, fonts and paper come from site/paper.css, the art from
-   site/landing. Everything is in --u, a hundredth of the picture's width, so one sheet serves every size. */
+/* The store pictures in the landing page's own look: its tokens, fonts and paper are site/paper.css's (light, and dark for
+   one picture), its cats site/landing's. Sizes are in --u, a hundredth of the picture's width. */
 *{box-sizing:border-box}
 html,body{margin:0;width:100vw;height:100vh;overflow:hidden}
-body{--u:1vw;position:relative;isolation:isolate;background:var(--paper);color:var(--ink);font:4.4vw/1.35 DM,sans-serif;letter-spacing:-.02em}
+body{--u:1vw;--k:1;--top:62;--wide:88;--pad:1.9;--round:14;position:relative;isolation:isolate;background:var(--paper);color:var(--ink);font:4vw/1.35 DM,sans-serif;letter-spacing:-.02em}
+body.cream{background:var(--surface)}
 body:before{z-index:0!important}
-h1{margin:0;font:800 calc(var(--h,14)*var(--u))/.98 InterDisplay,sans-serif;letter-spacing:-.051em}
+.stripe{position:absolute;z-index:3;inset:0 0 auto;height:calc(3*var(--k)*var(--u));background:var(--stripe)}
+.words{position:absolute;z-index:3;inset:calc(var(--at,11)*var(--u)) 0 auto;text-align:center}
+h1{margin:0;font:800 calc(var(--h)*var(--k)*var(--u))/.98 InterDisplay,sans-serif;letter-spacing:-.051em}
 h1 span,h1 em{display:block;white-space:nowrap}
 h1 em{font:italic 700 .96em/1.02 Fraunces,serif;letter-spacing:-.05em;color:var(--soft)}
-.line{margin:calc(2.6*var(--u)) 0 0;font-size:calc(4.9*var(--u));line-height:1.25}
+.line{margin:calc(2.6*var(--k)*var(--u)) 0 0;font-size:calc(4.9*var(--k)*var(--u));line-height:1.25;white-space:nowrap}
 .cat{position:absolute;z-index:4;height:auto;filter:drop-shadow(0 .5vw .3vw #59381c22) drop-shadow(0 2.6vw 3vw #4a2c1a2e)}
-.flight{position:absolute;top:0;height:100vh;z-index:1;overflow:visible}
-.flight path{fill:none;stroke:#4974b0;stroke-width:.75;stroke-dasharray:1.7 2.1;stroke-linecap:round}
-.postmark{position:absolute;z-index:1;opacity:.55}
-.phone{position:absolute;z-index:2}
-.screen{position:relative;overflow:hidden}
+.flight{position:absolute;top:0;z-index:1;overflow:visible}
+.flight path{fill:none;stroke:color-mix(in srgb,var(--soft) 80%,transparent);stroke-width:.75;stroke-dasharray:1.7 2.1;stroke-linecap:round}
+.device{position:absolute;z-index:2;left:50%;top:calc(var(--top)*var(--u));width:calc(var(--wide)*var(--u));transform:translateX(-50%);padding:calc(var(--pad)*var(--u));border-radius:calc(var(--round)*var(--u));
+  background:linear-gradient(120deg,#54585f,#17191d 12%,#0c0d10 88%,#5b5f66);box-shadow:0 0 0 calc(.35*var(--k)*var(--u)) #2b2e33,0 calc(4*var(--k)*var(--u)) calc(9*var(--k)*var(--u)) #1430683d}
+.screen{position:relative;overflow:hidden;border-radius:calc((var(--round) - var(--pad))*var(--u))}
 .screen img{display:block;width:100%}
-.island{position:absolute;z-index:3;left:50%;top:1.35%;width:28.5%;height:3.9%;transform:translateX(-50%);border-radius:99vw;background:#000}
-
-/* A. Airmail: paper, a stripe along the top of the whole row, a real phone large enough to read, the cat on its edge. */
-.a.cream{background:var(--surface)}
-.a .stripe{position:absolute;z-index:3;left:0;top:0;width:100%;height:calc(3*var(--u));background:var(--stripe);background-size:auto}
-.a .words{position:absolute;z-index:3;left:0;right:0;top:calc(11*var(--u));text-align:center}
-.a .phone{left:50%;top:calc(62*var(--u));width:calc(88*var(--u));transform:translateX(-50%);padding:calc(1.9*var(--u));border-radius:calc(14*var(--u));
-  background:linear-gradient(120deg,#54585f,#17191d 12%,#0c0d10 88%,#5b5f66);box-shadow:0 0 0 calc(.35*var(--u)) #2b2e33,0 calc(4*var(--u)) calc(9*var(--u)) #1430683d}
-.a .screen{border-radius:calc(12.1*var(--u))}
-
-/* B. Felt: one bold felt colour a picture, the landing's stitched felt phone tilted, a giant cat at the front. */
-html:has(.b){background:#fff} /* the felt keeps its full colour under the paper grain */
-.b{--felt:#1b3d80;--dot:#ffffff;--em:#ffc270;--case:#cf4a28;--edge:#b93e1f;--thread:#ffd9b9;color:#fffdf8;background:var(--felt)}
-.b.red{--felt:#cf4a28;--em:#ffe3a3;--case:#2b57a8;--edge:#1f3f86;--thread:#cfe0ff}
-.b.butter{--felt:#f7d983;--dot:#b98317;--em:#b93e1f;--case:#cf4a28;color:#143068}
-.b .felt{position:absolute;inset:0;z-index:0;background:radial-gradient(circle,var(--dot) .42vw,transparent .55vw) 0 0/5.2vw 5.2vw;opacity:.13}
-.b .seam{position:absolute;z-index:1;inset:calc(3*var(--u));border:calc(.55*var(--u)) dashed color-mix(in srgb,currentColor 55%,transparent);border-radius:calc(7*var(--u))}
-.b h1 em{color:var(--em)}
-.b .words{position:absolute;z-index:3;left:calc(9*var(--u));right:calc(5*var(--u));top:calc(12*var(--u))}
-.b .phone{left:calc(8*var(--u));top:calc(61*var(--u));width:calc(84*var(--u));padding:calc(3.4*var(--u));transform:rotate(-4deg);border-radius:calc(14.5*var(--u));
-  background:var(--case);border:calc(.7*var(--u)) solid var(--edge);box-shadow:0 calc(4*var(--u)) calc(8*var(--u)) #0005}
-.b .phone:after{content:"";position:absolute;inset:calc(1.2*var(--u));border:calc(.5*var(--u)) dashed var(--thread);opacity:.75;border-radius:calc(12.6*var(--u))}
-.b .screen{border-radius:calc(10.4*var(--u))}
+.camera{position:absolute;z-index:3;left:50%;transform:translateX(-50%);background:#000;border-radius:99vw}
+.iphone .camera{top:1.35%;width:28.5%;height:3.9%}
+.android{--k:.88;--at:8.5;--top:49;--wide:76;--pad:1.5;--round:8.5}
+.android .flight{top:-7vw}
+.android .camera{top:.85%;width:5%;aspect-ratio:1}
+.tablet{--k:.4;--at:3.1;--top:13.6;--wide:74;--pad:.9;--round:2.6}
+.tablet h1{--h:12.6!important;display:flex;justify-content:center;gap:.26em}
+.tablet .line,.tablet .camera,.tablet .flight{display:none}
+.feature{--k:1}
+.feature .stripe{height:14px}
+.feature .words{inset:118px auto auto 60px;text-align:left}
+.feature h1{--h:7.3}
+.feature .line{margin-top:24px;font-size:23px}
+.feature .cat{width:450px;right:26px;top:112px}
+.feature .flight{inset:0}
+.feature .flight path{stroke-width:4;stroke-dasharray:9 12}

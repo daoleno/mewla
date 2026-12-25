@@ -6,7 +6,7 @@ import { FakeDaemon, type FakeDaemonState } from "../../testing/fakeDaemon";
 import { scenario } from "../scenario";
 
 /** Which moment of Brain's chat is on the screen; every scene opens the same Work, Sessions, Calendar and computers. */
-export type StoreScene = "morning" | "goal" | "ask" | "venues";
+export type StoreScene = "morning" | "goal" | "ask" | "venues" | "session";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -17,10 +17,11 @@ interface Agent { id: string; provider: "claude" | "codex" | "opencode" | "agy";
 const SALES = "w-sales";
 const VENUE = "w-venue";
 const ASK_MESSAGE = "store-ask";
+const CLEAR_LOGS = "sudo journalctl --vacuum-size=2G";
 
 const AGENTS: Agent[] = [
   { id: "totals", provider: "claude", name: "Sales totals", act: "Matching 412 orders", minutes: 9, work: SALES },
-  { id: "feedback", provider: "codex", name: "Customer feedback", act: "Reading 38 replies", minutes: 8, work: SALES },
+  { id: "feedback", provider: "codex", name: "Feedback", act: "Reading 38 replies", minutes: 8, work: SALES },
   { id: "slides", provider: "claude", name: "Slides", act: "Building the deck", minutes: 6, work: SALES },
   { id: "forecast", provider: "opencode", name: "Next month's forecast", act: "Checking three scenarios", minutes: 5, work: SALES },
   { id: "handout", provider: "codex", name: "One-page handout", act: "Writing the summary", minutes: 3, work: SALES },
@@ -57,6 +58,8 @@ function state(scene: StoreScene): FakeDaemonState {
     id: a.id, name: a.name, status: "running", project: "workbench", cwd: `/home/me/${a.id}`, command: a.provider, provider: a.provider === "agy" ? "antigravity" : a.provider,
     delegated: true, summary: "", last_output_lines: [], started_at: ago(HOUR), updated_at: ago(MIN), activity: a.act, running_since: ago(a.minutes * MIN),
   }));
+  if (scene === "session") Object.assign(sessions.find((s) => s.id === "server")!, { status: "blocked", asking: "Asks permission to run a command: Clear the old logs.",
+    approvals: [{ id: "ap-logs", kind: "permission", tool: "Bash", summary: CLEAR_LOGS, options: [{ id: "allow", label: "Approve", scope: "once" }, { id: "deny", label: "Deny", scope: "deny" }] }] });
   const workOf = (id: string, title: string, summary: string, percent: number) => ({
     work_id: id, revision: 2, title, status: "running", progress_mode: "owned", unread_result: false, attempt_session_id: AGENTS.find((a) => a.work === id)!.id, attempt_delegated: true,
     progress: { stage: "moving", percent }, summary, created_at: ago(12 * MIN), updated_at: ago(MIN),
@@ -68,7 +71,7 @@ function state(scene: StoreScene): FakeDaemonState {
 
   const block = "```mewla-ask\nBook Garden Hall for Friday evening?\n+ Book it\n- Keep looking\n```";
   const table = "| Venue | Seats | Price |\n| --- | --- | --- |\n| **Garden Hall** | 90 | $850 |\n| River Loft | 85 | $1,200 |\n| The Old Mill | 120 | $1,450 |";
-  const threads: Record<StoreScene, Record<string, unknown>[]> = {
+  const threads: Partial<Record<StoreScene, Record<string, unknown>[]>> = {
     morning: [
       user("Before Monday: the sales deck, a venue for 80 guests, and check why the home server is slow. I'm off to bed.", 9 * 60 + 50),
       reply("On it. Sleep well, I will only wake you if something needs you.", 9 * 60 + 49),
@@ -88,11 +91,20 @@ function state(scene: StoreScene): FakeDaemonState {
     ],
     venues: [
       user("Find a venue for 80 guests on Friday, under $1,000.", 62),
-      reply(`I looked at 14 places. Three are free on Friday:\n\n${table}\n\nGarden Hall fits best: under your budget, with a garden and parking.`, 40),
-      user("Lovely. Write the invitation.", 38),
-      reply("> Join us at Garden Hall on Friday!\n> Doors at 6, dinner at 7.\n\nIt is ready for all 80 guests. Nothing goes out before you say so.", 36),
+      reply(`I looked at 14 places. Three are free on Friday:\n\n${table}`, 40),
+      user("Garden Hall. Write the invitation.", 38),
+      reply("> Join us at Garden Hall on Friday!", 36),
     ],
   };
+  threads.session = threads.goal;
+  const run = (command: string, minutes: number) => event({ kind: "tool_call", role: "assistant", call_id: `store-c${seq + 1}`, tool_name: "Bash", title: command,
+    input: JSON.stringify({ command }), status: "completed" }, minutes);
+  const server = [
+    user("Why is the home server slow?", 11),
+    run("df -h /", 10), run("sudo du -xh /var --max-depth=2", 9), run("journalctl --disk-usage", 9),
+    reply("The disk is almost full: 38 GB of old logs.\n\n```\nFilesystem  Size  Used  Use%\n/dev/sda2   234G  225G   96%\n```", 8),
+    user("Keep 2 GB, clear the rest.", 3),
+  ];
   const base = scenario();
   const { timezone } = base.calendar_items![0];
   const events: [number, string, "bell" | "sync" | "flash", string][] = [
@@ -114,8 +126,8 @@ function state(scene: StoreScene): FakeDaemonState {
         thread_id: "t-now", places: [{ message_id: ASK_MESSAGE, block: 0 }], asked_at: ago(2 * MIN), state: "open" }] : [],
     },
     worker_sessions: sessions,
-    conversations: { ...base.conversations, "brain-host": threads[scene] },
-    history: { "t-now": threads[scene] },
+    conversations: { ...base.conversations, server, "brain-host": threads[scene]! },
+    history: { "t-now": threads[scene]! },
     work_items: [],
     calendar_items: events.map(([day, time, kind, title], i) => {
       const when = today(time, day);
