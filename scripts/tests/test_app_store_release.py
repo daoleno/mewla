@@ -210,7 +210,8 @@ class FakeClient:
         if path.startswith("/appScreenshotSets/set/appScreenshots"):
             return {"data": self.pictures}
         if "/appScreenshotSets?limit" in path:
-            return {"data": [{"id": "set", "attributes": {"screenshotDisplayType": "APP_IPHONE_67"}}]}
+            return {"data": [{"id": "set65", "attributes": {"screenshotDisplayType": "APP_IPHONE_65"}},
+                             {"id": "set", "attributes": {"screenshotDisplayType": "APP_IPHONE_67"}}]}
         if path.endswith("/build"):
             return {"data": {"id": self.attached}}
         if path.endswith("/appStoreVersionLocalizations"):
@@ -333,6 +334,8 @@ class Listing(unittest.TestCase):
             self.assertNotIn("/appInfos/i0/appInfoLocalizations", [path for _, path, _ in client.calls])
             writes = client.writes()
             self.assertIn(("DELETE", "/appScreenshots/old1"), writes)
+            self.assertIn(("DELETE", "/appScreenshotSets/set65"), writes)  # an older iPhone size keeps no old pictures
+            self.assertNotIn(("DELETE", "/appScreenshotSets/set"), writes)
             self.assertEqual(["1-one.jpg", "2-two.jpg"], [name for _, name in client.uploaded])
             order = next(body for _, path, body in client.calls if path.endswith("/relationships/appScreenshots"))
             self.assertEqual(["shot-1-one.jpg", "shot-2-two.jpg"], [row["id"] for row in order["data"]])
@@ -347,7 +350,7 @@ class Listing(unittest.TestCase):
                                                              "assetDeliveryState": {"state": "COMPLETE"}}}
                                for p in sorted(directory.glob("*.jpg"))]
             go(client, listing_dir=directory)
-            self.assertEqual([], [path for _, path in client.writes() if "creenshot" in path])
+            self.assertEqual([], [path for _, path in client.writes() if "creenshot" in path and "set65" not in path])
 
     def test_a_version_in_review_gets_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -377,6 +380,19 @@ class Listing(unittest.TestCase):
         self.assertLessEqual(len(short), 80)
         self.assertLessEqual(len(full), 4000)
         self.assertNotRegex(short + full, r"(?i)iphone|ipad|\bios\b|app store|testflight|live activit")
+
+    def test_rows_that_take_a_moment_to_appear_are_waited_for(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            client = FakeClient([ON_SALE])
+            client.info_states = ["READY_FOR_DISTRIBUTION"]
+            waits = []
+
+            def later(seconds):
+                waits.append(seconds)
+                client.info_states = ["PREPARE_FOR_SUBMISSION"]
+            store.run(client, APP, {"0.5.3"}, False, pathlib.Path(tmp), sleep=later, listing_dir=self.listing(tmp))
+            self.assertEqual([15], waits)
+            self.assertIn(("PATCH", "/reviewSubmissions/s1"), client.writes())
 
     def test_no_editable_subtitle_is_an_error_not_a_silent_skip(self):
         with tempfile.TemporaryDirectory() as tmp:

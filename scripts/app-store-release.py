@@ -337,24 +337,31 @@ def read_listing(directory: pathlib.Path) -> dict[str, Any] | None:
     return {"texts": texts, "pictures": pictures}
 
 
-def put_subtitle(client: Any, app_id: str, subtitle: str) -> None:
-    """The subtitle belongs to the app's information, which has one editable copy while a version is being prepared."""
+def put_subtitle(client: Any, app_id: str, subtitle: str) -> bool:
+    """The subtitle belongs to the app's information, which has one editable copy while a version is being
+    prepared. False while there is none."""
     for info in client.api_request("GET", f"/apps/{app_id}/appInfos?limit=10").get("data", []):
         attributes = info.get("attributes") or {}
         if (attributes.get("state") or attributes.get("appStoreState")) not in EDITABLE_INFO:
             continue
         for row in client.api_request("GET", f"/appInfos/{info['id']}/appInfoLocalizations").get("data", []):
-            if row["attributes"].get("locale") == LISTING_LOCALE and row["attributes"].get("subtitle") != subtitle:
-                client.api_request("PATCH", f"/appInfoLocalizations/{row['id']}",
-                                   data("appInfoLocalizations", row["id"], {"subtitle": subtitle}))
-        return
-    raise RuntimeError("the app has no information that can be edited, so its subtitle was not written")
+            if row["attributes"].get("locale") == LISTING_LOCALE:
+                if row["attributes"].get("subtitle") != subtitle:
+                    client.api_request("PATCH", f"/appInfoLocalizations/{row['id']}",
+                                       data("appInfoLocalizations", row["id"], {"subtitle": subtitle}))
+                return True
+    return False
 
 
 def put_pictures(client: Any, localization_id: str, pictures: list[pathlib.Path]) -> None:
-    """The version's iPhone pictures are exactly these, in this order. Left alone when they already are."""
+    """The version's iPhone pictures are exactly these, in this order. Left alone when they already are. Another iPhone
+    size's set, copied from the last version, would go on showing the old ones there: Apple scales these instead."""
     sets = client.api_request(
         "GET", f"/appStoreVersionLocalizations/{localization_id}/appScreenshotSets?limit=50").get("data", [])
+    for other in sets:
+        kind = other["attributes"].get("screenshotDisplayType") or ""
+        if kind.startswith("APP_IPHONE_") and kind != IPHONE_PICTURES:
+            client.api_request("DELETE", f"/appScreenshotSets/{other['id']}")
     mine = next((s["id"] for s in sets if s["attributes"].get("screenshotDisplayType") == IPHONE_PICTURES), None)
     if mine is None:
         mine = client.api_request("POST", "/appScreenshotSets", data(
@@ -382,18 +389,24 @@ def put_pictures(client: Any, localization_id: str, pictures: list[pathlib.Path]
     client.api_request("PATCH", f"/appScreenshotSets/{mine}/relationships/appScreenshots", {"data": placed})
 
 
-def put_listing(client: Any, app_id: str, version_id: str, listing: dict[str, Any]) -> None:
-    """The repository's words and pictures into the version being prepared, instead of the copies Apple made of the last one's."""
+def put_listing(client: Any, app_id: str, version_id: str, listing: dict[str, Any],
+                sleep: Callable[[float], None] = time.sleep) -> None:
+    """The repository's words and pictures into the version being prepared, instead of the copies Apple made of the last one's.
+    A new version's own rows can take a moment to appear."""
     texts = dict(listing["texts"])
-    put_subtitle(client, app_id, texts.pop("subtitle"))
-    for row in client.api_request("GET", f"/appStoreVersions/{version_id}/appStoreVersionLocalizations").get("data", []):
-        if row["attributes"].get("locale") != LISTING_LOCALE:
-            continue
-        client.api_request("PATCH", f"/appStoreVersionLocalizations/{row['id']}",
-                           data("appStoreVersionLocalizations", row["id"], texts))
-        put_pictures(client, row["id"], listing["pictures"])
-        return
-    raise RuntimeError(f"the version has no {LISTING_LOCALE} text, so its listing was not written")
+    subtitle = texts.pop("subtitle")
+    for attempt in range(4):
+        if attempt:
+            sleep(15)
+        rows = client.api_request("GET", f"/appStoreVersions/{version_id}/appStoreVersionLocalizations").get("data", [])
+        mine = next((row["id"] for row in rows if row["attributes"].get("locale") == LISTING_LOCALE), None)
+        if mine and put_subtitle(client, app_id, subtitle):
+            break
+    else:
+        raise RuntimeError(f"the version has no {LISTING_LOCALE} text or subtitle to edit, so its listing was not written")
+    client.api_request("PATCH", f"/appStoreVersionLocalizations/{mine}",
+                       data("appStoreVersionLocalizations", mine, texts))
+    put_pictures(client, mine, listing["pictures"])
 
 
 def missing_listing(client: Any, version_id: str, previous_id: str | None) -> list[str]:
@@ -474,7 +487,7 @@ def submit(client: Any, app_id: str, decided: dict[str, Any], notes: str,
         client.api_request("PATCH", f"/appStoreVersionLocalizations/{localization['id']}",
                            data("appStoreVersionLocalizations", localization["id"], {"whatsNew": notes}))
     if listing:
-        put_listing(client, app_id, version_id, listing)
+        put_listing(client, app_id, version_id, listing, sleep)
     attach_video(client, version_id, video)
     name_video_length(client, version_id, video)
     # A new version's copies, and pictures just sent, can take a moment to appear.

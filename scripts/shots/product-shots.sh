@@ -176,7 +176,7 @@ PY
 # ---- play: the Android phone and tablets in Google Play's pictures ------------------------------------------------------
 # The store scenes (client/ui/fixture/store) on the lane phone, each at three sizes: the phone itself, and the same panel
 # made a 1920x1080 landscape tablet at 320 dpi (960x540 dp, 7") and 240 dpi (1280x720 dp, 10"), both in the wide layout.
-# Into $proof/play/{phone,tablet7,tablet10}/NAME.png, for docs/internal/store-art/captures. About 3 minutes.
+# Into $proof/play/{phone,tablet7,tablet10}/NAME.png, for docs/internal/store-art/captures: look at each first. About 3 minutes.
 play_lane() {
   local only=" ${*:-morning goal ask venues session} "
   mkdir -p "$proof/play/phone" "$proof/play/tablet7" "$proof/play/tablet10"
@@ -197,9 +197,7 @@ play_lane() {
       if [[ -n "${2:-}" ]]; then
         go brain
         case "$at" in phone) cat=(84 150) ;; tablet7) cat=(65 115) ;; tablet10) cat=(50 85) ;; esac
-        adb shell input tap "${cat[@]}"; sleep 1.5
-        # A new screen size can drop the app's connection for a moment; this page says so.
-        "$phone" shows '^Connected$' 15 || log "look at play/$at/$name: the page did not say Connected"
+        adb shell input tap "${cat[@]}"; sleep 5   # a new screen size can drop the connection for a moment, and this page says so
       fi
       cap "play/$at/$name"
     done
