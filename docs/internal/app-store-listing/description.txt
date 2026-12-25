@@ -9,22 +9,22 @@ MORE THAN CODE.
 Ask Brain to research venues, watch servers, plan your day, draw or draft a message.
 
 YOUR COMPUTERS. YOUR TOOLS.
-Brain runs tasks across your own machines and uses the apps you connect, such as Slack, Notion, Linear and GitHub.
+Brain runs tasks across your own machines and uses the apps you connect.
 
 ON TIME. OR WHEN THINGS CHANGE.
-Schedule a weekly roundup, or let Brain watch quietly until something changes.
+Schedule a weekly roundup or let Brain watch quietly until something changes.
 
 ONLY WHEN BRAIN NEEDS YOU.
-Get a notification when a decision is yours, and answer with one tap. Widgets and Live Activities show what is running.
+Get a push when a decision is yours and answer with one tap. Widgets and Live Activities show what’s running at a glance.
 
 TAKE OVER FROM YOUR PHONE.
-Read a session, type in the terminal, or tap directly on your computer's screen.
+Read a session, type in the terminal or tap directly on your computer’s screen.
 
 YOUR AGENTS, YOUR MODELS
-Works with Claude Code, Codex, Grok, Pi, OpenCode and Antigravity, on the models you choose: your own OpenAI, Anthropic, DeepSeek or OpenRouter key, a gateway, or a local model.
+Works with Claude Code, Codex, Grok, Pi, OpenCode and Antigravity. Any model behind them: your own OpenAI, Anthropic, DeepSeek or OpenRouter key, a gateway, or a local model.
 
 WHAT YOU NEED
-Mewla on a computer you own, with an agent like Claude Code or Codex signed in. Get it at mewla.ai, then scan its code with this app. Keep the computer on while it works.
+Mewla on a computer you own. Get it at mewla.ai, then scan its code with this app to connect. Keep your computer on with an agent like Claude Code or Codex signed in.
 
 YOUR WORK STAYS YOURS
-This app talks to your computer directly, or through a relay that only forwards encrypted bytes. No ads. No tracking. Agents run with your permissions on your computer and can act without asking.
+Connects directly to your computer, or through a relay that forwards only encrypted bytes. No ads. No tracking. Agents run with your full permissions and can act without asking.
