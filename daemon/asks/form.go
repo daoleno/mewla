@@ -242,6 +242,21 @@ func Shown(text string, streaming bool) string {
 	return text
 }
 
+// Split is a reply's prose, without its ask blocks and the Nothing line, and
+// the blocks.
+func Split(text string) (string, []Block) {
+	if !strings.Contains(text, Language) {
+		return Shown(text, false), nil
+	}
+	var prose []string
+	for _, part := range segments(text) {
+		if !part.ask {
+			prose = append(prose, part.lines...)
+		}
+	}
+	return Shown(strings.TrimSpace(strings.Join(prose, "\n")), false), Blocks(text)
+}
+
 // Readable is a reply as plain text, for a place that draws no cards: an older
 // app, a notification, a search hit.
 func Readable(text string) string {

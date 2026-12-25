@@ -216,6 +216,11 @@ type AskAnswer struct {
 	RequestID string
 }
 
+// answerHead opens the person's message that answers an ask.
+func answerHead(item asks.Ask) string {
+	return "Re: " + strings.Join(strings.Fields(item.Question), " ") + " (ask " + item.ID + ")\n"
+}
+
 // AnswerAsk sends the person's answer to Brain as their message and closes the
 // ask. An answer Brain did not get leaves it open.
 func (s *Service) AnswerAsk(answer AskAnswer) (asks.Ask, ExternalInputDisposition, error) {
@@ -240,7 +245,7 @@ func (s *Service) AnswerAsk(answer AskAnswer) (asks.Ask, ExternalInputDispositio
 		return item, ExternalInputNotSubmitted, asks.ErrClosed
 	}
 	question := strings.Join(strings.Fields(item.Question), " ")
-	admission, submitErr := s.submitExternalUserInput(receipt, "Re: "+question+" (ask "+item.ID+")\n"+answer.Text, "",
+	admission, submitErr := s.submitExternalUserInput(receipt, answerHead(item)+answer.Text, "",
 		WorkInput{AskID: item.ID, Text: question + "\n" + answer.Text})
 	if submitErr != nil || admission == ExternalInputNotSubmitted {
 		if submitErr == nil {

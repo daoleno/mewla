@@ -932,6 +932,32 @@ Works and writes a line and a word for the whole in the same call; they are
 shown until one of its open Works moves (`said.of`), a Work waiting for a
 scheduled run, which has no row, counted on both sides.
 
+**The person's words on a Work** (`shown.asked`, `brain/shown.go`, 12-25). They
+are messages about that Work, or none, and none is common: Brain starts much
+Work for a teammate's message, a review or an alert. The progress judge decides,
+in its one call, with Brain's title and the brief in front of it, the brief a
+Work names in its context folder ("Read BRIEF.md in the context folder")
+included. It first says what the Work is about, then which messages are about
+that, each with what Brain had said before it (both ends of its last replies,
+where a question stands, and what their ask blocks ask) and what is on record of
+it (it answers an ask Brain put on this Work or another, or was sent on one's
+page). A message is put to it for a Work until it is half an hour old (Brain may
+not have acted on it yet), then only if it was chosen. One judgment reads the 60
+oldest unread messages, the 24 newest and those on record as about this Work;
+the rest wait for the Work's next judgment, and only what was put to it counts as
+read (`asked_read`). A chosen message stays until two judgments call it unrelated
+and none between picks it (`doubted`); meanwhile the acceptance read leaves it
+out. When what is shown is about something
+else, the judge says so (`misread`), and the title, line, steps and checklist
+start over from the brief, except what the person set: only for a row from before
+this, or one whose every message was held wrongly. An answer without `asked` changes no words.
+
+An open Work written before this (`shown.format` 3), and one closed in the last 7
+days that holds words, is read once more, when no Work with news waits. Until
+then no words are shown on it, and the acceptance read takes none from it. That
+reading keeps the words it cannot place, and asks again. A Work closed longer ago
+is not read again and shows the words it holds, as before.
+
 **What is new** (`brain/told.go`, `state/told.json`, 12-25). A Work is under New
 while a reply of Brain's in Chat told of it and the person has not seen that
 reply; with several, until every one is seen. A reply tells of a Work when it

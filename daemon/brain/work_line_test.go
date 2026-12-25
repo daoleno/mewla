@@ -44,7 +44,7 @@ func TestOnlyALineOfThePresentStandingCanStillHold(t *testing.T) {
 		t.Fatal("a line of the present standing cannot be kept")
 	}
 	noWord, old := good, good
-	noWord.State, old.Format = "", shownFormat-1
+	noWord.State, old.Format = "", lineFormat-1
 	for name, shown := range map[string]*WorkShown{"none": nil, "no word": &noWord, "an older format": &old} {
 		if stillHolds(shown, "waiting") {
 			t.Fatalf("%s was kept", name)

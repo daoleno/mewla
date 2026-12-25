@@ -90,7 +90,7 @@ func AcceptanceReplayForEval(ctx context.Context, ask ProgressAskFunc, store *St
 	objective := strings.TrimSpace(lifecycleSuffix.ReplaceAllString(item.Objective, ""))
 	files := map[string]string{}
 	var late []string
-	for _, path := range paths.briefFiles(objective, lastResult(eventsUntil(events, at))) {
+	for _, path := range paths.briefFiles(objective, item.ContextRef, lastResult(eventsUntil(events, at))) {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			continue
