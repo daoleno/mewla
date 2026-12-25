@@ -6,7 +6,7 @@ name: Rerun jobs that got no machine
 # attempts; then this run fails. docs/ci-release.md#a-job-that-got-no-machine.
 #
 # An iPhone release run asks for it when it starts, with ask_again: while that run has no Mac after 2 min, it is cancelled
-# and asked again, at most five times.
+# and asked again, at most ten times.
 #
 # A dispatch looks at one run by id; it only says what it would do unless dry_run is off.
 

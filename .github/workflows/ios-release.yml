@@ -549,7 +549,7 @@ jobs:
             "${{ runner.temp }}/mewla-asc-individual-key.p8"
 
   # A watcher on a runner of its own (rerun-unacquired.yml): while no Mac comes it cancels this run and asks for a new one,
-  # at most five times, and it reruns the archive if GitHub ends it for want of a machine. This run is dispatched by the
+  # at most ten times, and it reruns the archive if GitHub ends it for want of a machine. This run is dispatched by the
   # release's token, so workflow_run may not fire when it ends; hence by name. A rerun of failed jobs leaves this one out.
   watch-for-mac:
     name: Watch for a Mac

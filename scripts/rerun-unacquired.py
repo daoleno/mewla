@@ -30,8 +30,10 @@ MAX_ATTEMPTS = 6
 # 3 and 5 min, and 66 never. A new request made while another had waited over 2 min still got one within 3 min in 39
 # of 117; the waiting ones got one in the 3 min that followed in 1 of 110. So a request 2 min old is worth less than a new
 # one, and an iPhone run, which is one Mac job and has done nothing without it, is cancelled and asked again.
+# Ten times, not five: v0.5.17's two runs got nothing in five; then one had a Mac 3 s after its sixth request, and the
+# other waited that one's 15 min for nothing and had one at once with its seventh.
 ASK_AFTER = 120
-ASK_TIMES = 5
+ASK_TIMES = 10
 IOS = ".github/workflows/ios-release.yml"
 RELEASE = ".github/workflows/release-artifacts.yml"
 # Jobs that only judge the results of other jobs: red because of them, never for themselves.
