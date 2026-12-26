@@ -52,6 +52,7 @@ import { routeOwner, screenRoute } from "../../core/screen/float";
 import { ScreenFloatHost } from "../screenfloat/ScreenFloatHost";
 import { workFiles } from "../work/state";
 import { settingsLinkRoutes } from "../../core/settings/settingsLink";
+import { showBand } from "../more/settings/band";
 import { setOpenExtensions } from "../more/extensions/plugins";
 import { sessionRowModel } from "../../core/sessions/listRow";
 import { workLinkOf } from "../sessions/workLinks";
@@ -73,6 +74,7 @@ onTransport(() => () => {
 export function openSettingsLink(url: string): boolean {
   const routes = settingsLinkRoutes(url);
   if (!routes) return false;
+  if (/^mewla:\/\/settings\/band\b/i.test(url)) showBand();
   // `addServer`: Pair a computer, which lives on the computer page.
   if (routes.at(-1)?.name === "pair") openPage({ name: "computer" }, { name: "pair" });
   else openPage({ name: "computer" }, ...routes);

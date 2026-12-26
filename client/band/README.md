@@ -2,7 +2,7 @@
 
 Mewla for Android sends how many things need you and how many are in progress to a small app on the band, which writes them to a file a
 watch face can read. Made for one person's band: neither the app nor a face is offered anywhere, and the switch
-(Settings › Band) shows only on a phone that opened `mewla://band` once, has Xiaomi's app and a band with this app on it.
+(Settings › General) shows only on a phone that opened `mewla://settings/band` once, has Xiaomi's app and a band with this app on it.
 
 | Where | What |
 |---|---|
