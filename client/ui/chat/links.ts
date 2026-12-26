@@ -3,6 +3,7 @@ import { resolveComputerPath } from "../../core/files/computerPath";
 import { computerFileIdentity, recognizeSessionFileReference, sessionFileStartedAt, type SessionFileIdentity } from "../../core/files/sessionFilePreview";
 import { computersView } from "../computer/computers";
 import { filePreviewRoute } from "../more/files/routes";
+import { openSettingsLink } from "../more/settings/openLink";
 import { push } from "../shell/nav";
 import { brain } from "../session";
 
@@ -66,8 +67,9 @@ export function openOnComputer(daemonId: string, path: string): void {
   push(filePreviewRoute(path, computerFileIdentity(daemonId)));
 }
 
-/** A link pressed in a reply: a file path previews; a web page opens in the browser; anything else does nothing. */
+/** A link pressed in a reply: a file path previews; a web page opens in the browser; a page of Settings opens; anything else does nothing (a pairing link too). */
 export function openChatLink(url: string, files: ChatFiles): void {
+  if (openSettingsLink(url)) return;
   // Before the file form: `Mac:/Users/me/x.md` would pass for a URL with a scheme, and is read on Mac.
   if (openComputerPath(url)) return;
   if (recognizeSessionFileReference(url)) return openChatPath(url, files);
