@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.20",
+      "date": "2026-12-27",
+      "highlights": [],
+      "fixes": [
+        "On Android, the screen no longer goes blank for a moment when Mewla updates itself."
+      ]
+    },
+    {
       "version": "0.5.19",
       "date": "2026-12-26",
       "highlights": [],
