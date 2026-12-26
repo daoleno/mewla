@@ -8,9 +8,9 @@ const brain = { chat_thread_id: "t-now" };
 function phone(state: { shown: boolean; on: boolean; problem: string }, set: () => string | Promise<string> = () => "") {
   const calls: string[] = [];
   const host = phoneHost({ brain }, {
-    "band.state": () => (calls.push("state"), { ...state }),
-    "band.show": () => (calls.push("show"), (state.shown = true), null),
-    "band.set": async ({ on }: { on: boolean }) => {
+    "live.bandState": () => (calls.push("state"), { ...state }),
+    "live.bandShow": () => (calls.push("show"), (state.shown = true), null),
+    "live.bandSet": async ({ on }: { on: boolean }) => {
       calls.push(on ? "on" : "off");
       const problem = on ? await set() : "";
       state.on = on && !problem;

@@ -1,7 +1,7 @@
 import { host, platform, signal } from "nsh";
 
 /**
- * The two counts on a Xiaomi band (Android's `band.*`, client/band/README.md): there only on a phone that opened `mewla://settings/band` and whose
+ * The two counts on a Xiaomi band (Android's `live.band*`, client/band/README.md): there only on a phone that opened `mewla://settings/band` and whose
  * band has the app; an iPhone, a browser and an older Android app have no such calls, so nothing shows.
  */
 export interface BandSwitch {
@@ -36,7 +36,7 @@ export function onBandChange(listener: () => void): () => void {
 export function readBand(): void {
   if (platform.os !== "android" || !host.available() || bandSwitch().busy) return;
   void host
-    .call<{ shown?: boolean; on?: boolean; problem?: string }>("band.state", undefined, { timeout: 0 })
+    .call<{ shown?: boolean; on?: boolean; problem?: string }>("live.bandState", undefined, { timeout: 0 })
     .then((state) => bandSwitch().busy || bandSwitch.set({ shown: state?.shown === true, on: state?.on === true, busy: false, error: line(state?.problem ?? "") }))
     .catch(() => bandSwitch.set(HIDDEN));
 }
@@ -44,7 +44,7 @@ export function readBand(): void {
 /** `mewla://settings/band` was opened on this phone: from now on it may have the switch. */
 export function showBand(): void {
   if (platform.os !== "android" || !host.available()) return;
-  void host.call("band.show").then(readBand, () => {});
+  void host.call("live.bandShow").then(readBand, () => {});
 }
 
 /** On: Mi Fitness asks the person first, which may take them a while. */
@@ -52,7 +52,7 @@ export function chooseBand(on: boolean): void {
   if (bandSwitch().busy) return;
   bandSwitch.set({ shown: true, on, busy: true, error: "" });
   void host
-    .call<string>("band.set", { on }, { timeout: 0 })
+    .call<string>("live.bandSet", { on }, { timeout: 0 })
     .catch(() => "unknown")
     .then((problem) => {
       bandSwitch.set({ shown: true, on: on && !problem, busy: false, error: line(problem) });
