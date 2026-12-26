@@ -25,6 +25,11 @@ on:
         description: "Also walk OTA updates on the iOS Simulator and an Android emulator (client/scripts/ota-proof.sh): the update path or NSH changed"
         type: boolean
         default: false
+      band:
+        description: "Only the band app (client/band), signed with the release key; or with a Mewla for Android of this branch to try it with"
+        type: choice
+        default: "no"
+        options: ["no", "app", "app and phone"]
 
 # A run on main always finishes (a red one is a bug to fix now); a newer dispatch replaces an older one.
 concurrency:
@@ -39,6 +44,7 @@ permissions:
 jobs:
   android:
     name: Android host (preview APK)
+    if: github.event_name != 'workflow_dispatch' || inputs.band == 'no'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -104,7 +110,7 @@ jobs:
   # screenshot nothing checked, took 3.5-9 more min and was dropped (11-16).
   ios:
     name: iOS host (Simulator, upgrade tests)
-    if: github.event_name != 'workflow_dispatch' || !inputs.android_only
+    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && inputs.band == 'no')
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -186,7 +192,7 @@ jobs:
 
   ios-ui:
     name: iOS UI (pair, a card, a finger, the agent goes on)
-    if: github.event_name != 'workflow_dispatch' || !inputs.android_only
+    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && inputs.band == 'no')
     runs-on: xcode-27
     timeout-minutes: 50
     steps:
@@ -364,7 +370,7 @@ jobs:
 
   upgrade-gate:
     name: Android upgrade gate (Preview → Preview)
-    if: github.event_name == 'workflow_dispatch' && inputs.gate
+    if: github.event_name == 'workflow_dispatch' && inputs.gate && inputs.band == 'no'
     # Not `needs: android`: it waits for the Preview just before it needs it.
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -430,3 +436,142 @@ jobs:
           name: upgrade-gate-evidence
           path: ${{ runner.temp }}/gate
           retention-days: 30
+
+  # The app for one person's band (client/band/README.md): never published, kept a day to be fetched. Two jobs, so that the
+  # release key never meets the build tool and the packages it brings: this one has no secret.
+  band-app:
+    name: Band app (built and tested)
+    if: github.event_name == 'workflow_dispatch' && inputs.band != 'no'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: client/band
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build and test
+        run: |
+          mkdir "$RUNNER_TEMP/keys"
+          KEEP_KEY="$RUNNER_TEMP/keys" ./build.sh "$RUNNER_TEMP/built.rpk"
+          BUILT="$RUNNER_TEMP/built.rpk" KEYS="$RUNNER_TEMP/keys" node --test band.test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: band-app-built
+          path: ${{ runner.temp }}/built.rpk
+          if-no-files-found: error
+          retention-days: 1
+
+  # Only node, keytool, openssl and sign.mjs run beside the key; nothing is installed.
+  band-sign:
+    name: Band app (signed)
+    needs: band-app
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v4
+        with:
+          name: band-app-built
+          path: ${{ runner.temp }}
+      - name: Sign with the release key
+        env:
+          MEWLA_ANDROID_KEYSTORE_BASE64: ${{ secrets.ZEN_ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ZEN_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ZEN_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ZEN_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          trap 'find "$work" -type f -exec shred -u {} +; rm -rf "$work"' EXIT
+          MEWLA_ANDROID_KEYSTORE="$work/release" ./scripts/materialize-android-keystore.sh > /dev/null
+          keytool -importkeystore -noprompt -srckeystore "$work/release" -srcstorepass:env STORE_PASSWORD -srcalias "$KEY_ALIAS" -srckeypass:env KEY_PASSWORD \
+            -destkeystore "$work/one.p12" -deststoretype PKCS12 -deststorepass:env STORE_PASSWORD -destkeypass:env STORE_PASSWORD > /dev/null 2>&1 \
+            || { echo "error: the release keystore could not be read" >&2; exit 1; }
+          openssl pkcs12 -in "$work/one.p12" -passin env:STORE_PASSWORD -nodes -nocerts -out "$work/key.pem"
+          openssl pkcs12 -in "$work/one.p12" -passin env:STORE_PASSWORD -nokeys -clcerts -out "$work/certificate.pem"
+          mkdir signed
+          node client/band/sign.mjs sign "$RUNNER_TEMP/built.rpk" "$work/key.pem" "$work/certificate.pem" signed/mewla-band.rpk
+      - name: It carries Mewla's certificate, the one the phone's app has
+        run: node client/band/sign.mjs verify signed/mewla-band.rpk "$(client/scripts/preview-signer.sh --expected)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mewla-band
+          path: signed/mewla-band.rpk
+          if-no-files-found: error
+          retention-days: 1
+
+  # Xiaomi's phone app holds a band app against the Android app of the same package and certificate: only an ai.mewla signed with the
+  # release key can try it, a Preview (ai.mewla.preview) cannot. Its version is the next release's last beta, so it installs over the last
+  # release and the next one installs over it.
+  band-phone:
+    name: Mewla for Android to try the band with
+    if: github.event_name == 'workflow_dispatch' && inputs.band == 'app and phone'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Android SDK, arm64 Ghostty and Gradle home
+        uses: ./.github/actions/android-native
+      - name: Install NSH
+        run: client/scripts/fetch-nsh.sh
+      - name: The version to try
+        run: |
+          python3 - <<'PY'
+          import json, re
+          path = "client/ui/nsh.json"
+          text = open(path, encoding="utf-8").read()
+          version = json.loads(text)["version"]
+          major, minor, patch = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version).groups()
+          tried = f"{major}.{minor}.{int(patch) + 1}-beta.90"
+          open(path, "w", encoding="utf-8").write(text.replace(f'"version": "{version}"', f'"version": "{tried}"', 1))
+          assert json.load(open(path, encoding="utf-8"))["version"] == tried
+          print(tried)
+          PY
+      - name: Host rules (unit tests)
+        working-directory: client/android
+        run: ./gradlew --no-daemon --console=plain testPreviewDebugUnitTest -Pmewla.abis=arm64-v8a
+      - name: Materialize the release keystore (temp, mode 0600)
+        env:
+          MEWLA_ANDROID_KEYSTORE_BASE64: ${{ secrets.ZEN_ANDROID_KEYSTORE_BASE64 }}
+          MEWLA_ANDROID_KEYSTORE: ${{ runner.temp }}/mewla-release.p12
+        run: ./scripts/materialize-android-keystore.sh > /dev/null
+      - name: Build and check it as a release's APK
+        env:
+          MEWLA_BUILD_TMPDIR: ${{ runner.temp }}/mewla-build
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.1.12297006
+          MEWLA_ANDROID_KEYSTORE: ${{ runner.temp }}/mewla-release.p12
+          MEWLA_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ZEN_ANDROID_KEYSTORE_PASSWORD }}
+          MEWLA_ANDROID_KEY_ALIAS: ${{ secrets.ZEN_ANDROID_KEY_ALIAS }}
+          MEWLA_ANDROID_KEY_PASSWORD: ${{ secrets.ZEN_ANDROID_KEY_PASSWORD }}
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+        run: |
+          set -euo pipefail
+          ./scripts/android-release-apk.sh
+          APK="$(ls -t dist-download/android-native/mewla-android-arm64-*.apk | head -1)"
+          ./scripts/verify-apk-release.sh "$APK"
+          mkdir phone && cp "$APK" phone/mewla-with-band.apk
+      - name: Shred the keystore
+        if: always()
+        run: |
+          KS="${{ runner.temp }}/mewla-release.p12"
+          [[ -f "$KS" ]] && { shred -u "$KS" 2>/dev/null || rm -f "$KS"; } || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mewla-with-band
+          path: phone/mewla-with-band.apk
+          if-no-files-found: error
+          retention-days: 1
