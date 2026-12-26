@@ -10,6 +10,7 @@
   <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <uses-permission android:name="android.permission.VIBRATE" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
   <!-- Saving a chat's picture into Pictures/Mewla: only Android 9 needs a permission for it (asked when saving). -->
   <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
   <!-- What another app on this phone may ask the person for: the two counts, nothing else (live/CountsProvider.kt). -->
@@ -20,6 +21,9 @@
     android:protectionLevel="dangerous" />
   <queries>
     <intent><action android:name="ai.mewla.action.COUNTS_CHANGED" /></intent>
+    <!-- The counts on a band go through Xiaomi's phone app (band/BandLink.kt): China's and the international one. -->
+    <package android:name="com.mi.health" />
+    <package android:name="com.xiaomi.wearable" />
   </queries>
   <!-- Daemons on a home network are plain http; pairing pins them by key. -->
   <application
@@ -45,6 +49,8 @@
     <service android:name=".push.MewlaFirebaseMessagingService" android:exported="false">
       <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
     </service>
+    <service android:name=".band.BandJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+    <receiver android:name=".band.BandWake" android:exported="false" />
     <!-- These keep the Expo app's class names (live/ComponentNames.kt): the home screen binds widgets by them. -->
     <receiver android:name="expo.modules.mewlalive.SmallWidgetProvider" android:exported="false" android:label="@string/mewla_widget_small_label">
       <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
