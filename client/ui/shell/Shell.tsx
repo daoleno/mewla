@@ -51,6 +51,7 @@ import { adoptNameWhenConnected } from "../more/settings/computers";
 import { routeOwner, screenRoute } from "../../core/screen/float";
 import { ScreenFloatHost } from "../screenfloat/ScreenFloatHost";
 import { workFiles } from "../work/state";
+import { settingsLinkRoutes } from "../../core/settings/settingsLink";
 import { setOpenExtensions } from "../more/extensions/plugins";
 import { sessionRowModel } from "../../core/sessions/listRow";
 import { workLinkOf } from "../sessions/workLinks";
@@ -60,7 +61,6 @@ import type { Route } from "./routes";
 import { belowSections, paneBottom } from "./below";
 
 export { belowSections } from "./below";
-export { openSettingsLink } from "../more/settings/openLink";
 
 // A computer switch: sheets close first (they listen to the switch themselves), then the stack
 // returns to the new computer's home (SPEC §3.8).
@@ -68,6 +68,16 @@ onTransport(() => () => {
   closeBeside();
   goHome();
 });
+
+/** `mewla://settings…` (not a pairing link): the Settings page it names, under the computer page. True when it was one. */
+export function openSettingsLink(url: string): boolean {
+  const routes = settingsLinkRoutes(url);
+  if (!routes) return false;
+  // `addServer`: Pair a computer, which lives on the computer page.
+  if (routes.at(-1)?.name === "pair") openPage({ name: "computer" }, { name: "pair" });
+  else openPage({ name: "computer" }, ...routes);
+  return true;
+}
 
 // A Plugins sign-in that came back (a browser tab, a phone's link) opens Extensions, where its card finishes it.
 setOpenExtensions(() => openPage({ name: "computer" }, { name: "extensions" }));

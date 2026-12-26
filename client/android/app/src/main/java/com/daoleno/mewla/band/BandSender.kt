@@ -21,8 +21,11 @@ import com.daoleno.mewla.live.SharedCounts
 import org.json.JSONObject
 import java.util.Calendar
 
-/** What the switch shows: whether it is there, on, and why the last send failed ("" when it did not). */
-internal data class BandState(val shown: Boolean, val on: Boolean, val problem: String)
+/**
+ * What the extension shows. `there`: Xiaomi's app is on this phone; `added`: the person added the band; `problem`: why the last send failed ("" when it
+ * did not); `sentAt`: when the band last took the counts (ms, 0 never).
+ */
+internal data class BandState(val there: Boolean, val added: Boolean, val on: Boolean, val problem: String, val sentAt: Long)
 
 /**
  * The two counts to the app on the band, step by step, one attempt at a time, on a thread of its own: a notice is posted before this starts
@@ -72,8 +75,9 @@ internal class BandSender private constructor(private val app: Context) {
     band { allowed(ask = false) { hasApp { quiet(::listen) } } }
   }
 
-  /** The switch turned on: Xiaomi's app asks the person, then the band must have the app. Answers with what stands in the way, or "". */
+  /** Added, or its switch turned on: Xiaomi's app asks the person, then the band must have the app. Answers with what stands in the way, or "". */
   fun turnOn(answer: (String) -> Unit) = worker.post {
+    prefs.edit().putBoolean("added", true).apply()
     again = false
     if (busy) finish("")
     begin(ASKING + LONGEST)
@@ -93,36 +97,25 @@ internal class BandSender private constructor(private val app: Context) {
   }
 
   fun turnOff(done: () -> Unit) = worker.post {
-    prefs.edit().putBoolean("on", false).remove("problem").apply()
-    again = false
-    if (busy) finish("")
-    alarm(app)?.let(app.getSystemService(AlarmManager::class.java)::cancel)
-    letGo()
+    stop()
+    prefs.edit().putBoolean("added", true).putBoolean("on", false).remove("problem").apply()
     done()
   }
 
-  /**
-   * The switch is there once `mewla://settings/band` was opened here, and then while Xiaomi's app is on the phone and the band has our app. Until
-   * the person has allowed it Xiaomi's app does not say whether it has (README), so till then it shows.
-   */
-  fun state(answer: (BandState) -> Unit) = worker.post {
-    val problem = { prefs.getString("problem", "").orEmpty() }
-    if (!installed() || !prefs.getBoolean("shown", false)) return@post answer(BandState(false, on(app), ""))
-    if (on(app) || busy) return@post answer(BandState(true, on(app), problem()))
-    begin(20_000)
-    var has: Boolean? = null
-    waiting.add { answer(BandState(has != false, false, if (has == null) problem() else "")) }
-    val end = { there: Boolean -> has = there; finish("") }
-    band {
-      step(10, "fitness", { ok, fail -> link.hasApp(node, ok, fail) }, end) { code ->
-        when (code) {
-          BandProblem.PERMISSION -> end(true)
-          BandProblem.NO_APP, BandProblem.NOT_THERE -> end(false)
-          else -> return@step false
-        }
-        true
-      }
-    }
+  /** The band is taken out of Mewla: nothing goes to it any more, and nothing about it is kept. */
+  fun remove(done: () -> Unit) = worker.post {
+    stop()
+    prefs.edit().clear().apply()
+    done()
+  }
+
+  private fun stop() {
+    prefs.edit().putBoolean("on", false).apply() // first: the end of an attempt may not start the next
+    again = false
+    if (busy) finish("")
+    alarm(app)?.let(app.getSystemService(AlarmManager::class.java)::cancel)
+    app.getSystemService(JobScheduler::class.java).cancel(JOB)
+    letGo()
   }
 
   // --- the steps
@@ -137,7 +130,7 @@ internal class BandSender private constructor(private val app: Context) {
   }
 
   private fun band(next: () -> Unit) {
-    if (!installed()) return finish("fitness")
+    if (!installed(app)) return finish("fitness")
     step(10, "fitness", link::nodes, { found: List<String> ->
       if (found.isEmpty()) finish("away")
       else {
@@ -272,8 +265,6 @@ internal class BandSender private constructor(private val app: Context) {
     link.close()
   }
 
-  private fun installed() = BandLink.APPS.any { try { app.packageManager.getPackageInfo(it, 0); true } catch (_: Exception) { false } }
-
   /** The send that waits its minute. An alarm: jobs are held back while a phone lies still. */
   private fun later(ms: Long) {
     val alarm = alarm(app, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
@@ -294,7 +285,15 @@ internal class BandSender private constructor(private val app: Context) {
 
     private fun prefs(context: Context) = context.getSharedPreferences("mewla_band", Context.MODE_PRIVATE)
     fun on(context: Context) = prefs(context).getBoolean("on", false)
-    fun show(context: Context) = prefs(context).edit().putBoolean("shown", true).apply()
+
+    private fun installed(context: Context) = BandLink.APPS.any { try { context.packageManager.getPackageInfo(it, 0); true } catch (_: Exception) { false } }
+
+    /** Only looks: nothing starts, and Xiaomi's app is not asked. On without `added`: turned on by a build that had the switch in Settings. */
+    fun state(context: Context): BandState {
+      val prefs = prefs(context)
+      val on = prefs.getBoolean("on", false)
+      return BandState(installed(context), prefs.getBoolean("added", on), on, prefs.getString("problem", "").orEmpty(), prefs.getLong("sent_at", 0L))
+    }
 
     /** The counts were heard, after everything they are for on the phone is done. Returns at once and never throws. */
     fun changed(context: Context) {

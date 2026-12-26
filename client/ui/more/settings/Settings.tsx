@@ -16,7 +16,6 @@ import { markAppUpdateSeen, markMovedSeen, movedCard } from "../../update/hint";
 import { MovedCard, MovedRow } from "../../update/MovedRows";
 import { appUpdateWaiting } from "../../update/update";
 import { chooseUsage, followUsage, usageState } from "./usage";
-import { bandSwitch, chooseBand, readBand } from "./band";
 import { checkComicsReady, chooseComics, comicsOn, comicsSwitch, comicsToCheck, followComicsSwitch } from "../../chat/comic/state";
 import { cardsOn, cardsSwitch, chooseCards, followCardsSwitch } from "../../chat/genui/state";
 import { computerAgentUse } from "../../computer/state";
@@ -122,9 +121,7 @@ export function Settings(props: { nav: PageNav }) {
   });
   // Back from Android's settings: ask again whether the lock-screen alert is allowed.
   effect(() => {
-    if (lifecycle() !== "active") return;
-    untracked(readAlertCapabilities);
-    untracked(readBand);
+    if (lifecycle() === "active") untracked(readAlertCapabilities);
   });
   // Owner 12-17: a few groups a person can name, the most used first, none of one row only where it can be helped:
   // what agents may use and with which models (the computer's), this app's own choices, privacy, then About with this
@@ -164,8 +161,6 @@ export function Settings(props: { nav: PageNav }) {
               chevron
               onPress={() => void host.call("calendar.alertsOpenSettings").catch(() => {})}
             /></If>
-          <If when={bandSwitch().shown}><SwitchRow testID="settings-band" lead={tile("time")} title="Counts on my band" subtitle={bandSwitch().error || undefined}
-            checked={bandSwitch().on} busy={bandSwitch().busy} onChange={chooseBand} /></If>
         </If>
         {/* Friends, still a trial. iPhone use, Phone use and Outside agents are in Permissions. */}
         <Row testID="settings-friends" lead={tile("people")} title="Friends" value={friendsEnabled() ? "On" : "Off"} chevron onPress={() => props.nav.push({ name: "settings-friends" })} />

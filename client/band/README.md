@@ -1,14 +1,18 @@
 # The two counts on a Xiaomi band
 
 Mewla for Android sends how many things need you and how many are in progress to a small app on the band, which writes them to a file a
-watch face can read. Made for one person's band: neither the app nor a face is offered anywhere, and the switch
-(Settings › General) shows only on a phone that opened `mewla://settings/band` once, has Xiaomi's app and a band with this app on it.
+watch face can read. Made for one person's band: neither the app nor a face is offered anywhere. In Mewla it is an extension, **Xiaomi Band**,
+the only one the phone holds and not the computer: a row the phone adds to the Extensions list, with its own page. It is there only on an
+Android phone with Xiaomi's app; who finds it under Available is `OFFERED_TO` in `ui/more/extensions/band.ts` (now "labs": Early updates on).
+Before it is added nothing asks or sends. Remove stops the sending and clears all the phone kept (`mewla_band`); the band's app stays on the
+band, with its last numbers, and so does the permission in Xiaomi's app: the person takes those back there.
 
 | Where | What |
 |---|---|
 | `src/`, `build.sh` | The band app, `ai.mewla` (a Vela quick app, built with aiot-toolkit) |
 | `sign.mjs`, `band.test.mjs` | Its signature, made with Node alone, held byte for byte to the toolkit's; the tests |
-| `../android/.../band/` | The phone's side: `BandLink` the wire, `BandRules` when to send, `BandSender` the steps, `BandHost` the switch |
+| `../android/.../band/` | The phone's side: `BandLink` the wire, `BandRules` when to send, `BandSender` the steps, `BandHost` the app's calls |
+| `../ui/more/extensions/band.ts`, `Band.tsx` | The extension: its row, page, switch and removal |
 
 Build and sign: `gh workflow run client.yml --ref <branch> -f band=app` (`-f band="app and phone"`: with a Mewla of that branch to try it
 with), then `gh run download <run> -n mewla-band`. The band's app and the phone's must have one package and one certificate; the

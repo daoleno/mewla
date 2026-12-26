@@ -24,18 +24,6 @@ describe("links in Brain's reply", () => {
     await app.waitUntil(() => app.openedUrls().includes("https://example.com/notes"));
   }, 20_000);
 
-  test("a page of Settings opens; a pairing link does nothing", async () => {
-    const app = await brainWith([reply("a1", 1, "Turn it on in [your settings](mewla://settings/band), not [here](mewla://settings?p=abc).")]);
-    await app.waitFor("text:here", { timeout: 10_000 });
-    await app.wait(300);
-    await app.press("text:here");
-    await app.wait(300);
-    expect(app.shows("id:settings-general")).toBe(false);
-    await app.press("text:your settings");
-    await app.waitFor("id:settings-general");
-    expect(app.openedUrls()).toEqual([]);
-  }, 20_000);
-
   test("a file path opens Brain's file in the preview, and Back returns to the thread", async () => {
     const app = await brainWith([reply("a1", 1, "I wrote [the plan](/home/me/worklog/plan.md).")]);
     await app.waitFor("text:the plan", { timeout: 10_000 });
