@@ -19,6 +19,13 @@ release key is in CI only.
 - Phone → band `{"t":"num","n":2,"r":3,"id":<ms>}`; band → phone `{"t":"ready"}` when it opens, `{"t":"ack","id":…,"ok":1}` when written.
 - The file is `internal://files/link.txt`, for a face `/data/quickapp/files/ai.mewla/link.txt`: `v`, `n`, `r`, `id`, `at` (the band's clock, seconds), one per line.
 
+## When
+
+After each live state Mewla hears, by push or while it is open, and once the notice is posted: at once when a count changed, never twice within
+a minute (the last one waits for an alarm, which Android may bring up to 45 s late), unchanged ones after 15 minutes, so that a face can drop
+what is older than 30. Not while the band sleeps or is off the wrist, nor in Do Not Disturb. A job keeps the process alive meanwhile, not a
+broadcast: Android hands a process its broadcasts one by one, and a push is one. Log tag `MewlaBand`.
+
 ## The phone's connection
 
 Android's Binder and nothing else: no class or package of Xiaomi's is in this repository, and none may come in (their SDK carries no
