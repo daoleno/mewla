@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import http.client
 import importlib.util
 import io
 import json
@@ -194,6 +195,71 @@ class BuildUploadTests(unittest.TestCase):
             self.assertEqual(asc_upload.retry_after_seconds({"Retry-After": "Tue, 14 Nov 2023 22:13:30 GMT"}, 5.0), 10.0)
         self.assertEqual(asc_upload.retry_after_seconds({"Retry-After": "soon"}, 5.0), 5.0)
         self.assertEqual(asc_upload.retry_after_seconds({}, 15.0), 15.0)
+
+    def test_only_a_read_is_sent_again_after_a_server_error_or_a_broken_connection(self):
+        def client_answering(answers):
+            seen, waits = [], []
+
+            def open_request(request, timeout):
+                seen.append((request.get_method(), request.get_header("Authorization")))
+                answer = answers[len(seen) - 1]
+                if isinstance(answer, int):
+                    raise urllib.error.HTTPError(request.full_url, answer, "error", {}, io.BytesIO(b"{}"))
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+
+            client = asc_upload.AppStoreConnectClient("SYNTHETIC", self.key, opener=open_request, sleep=waits.append)
+            return client, seen, waits
+
+        class BrokenAnswer(Response):
+            def read(self, *args):
+                raise http.client.IncompleteRead(b'{"da')
+
+        def ok():
+            return Response(b'{"data":[]}')
+
+        def broken():
+            return [
+                urllib.error.URLError(ConnectionRefusedError(111, "Connection refused")),
+                http.client.RemoteDisconnected("Remote end closed connection without response"),
+                TimeoutError("The read operation timed out"),
+                BrokenAnswer(b""),
+            ]
+
+        pauses = [5.0, 15.0, 30.0]
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+            client, seen, waits = client_answering([500, 502, 503, ok()])
+            self.assertEqual(client.api_request("GET", "/betaAppReviewSubmissions?filter[build]=1"), {"data": []})
+            self.assertEqual((len(seen), waits), (4, pauses))
+            self.assertEqual(len({token for _, token in seen}), 4, "every attempt is signed anew")
+            self.assertIn("GET /betaAppReviewSubmissions, HTTP 500", stderr.getvalue())
+            self.assertIn("3 reads sent again", client.summary())
+            self.assertNotIn("filter[build]", stderr.getvalue())
+
+            client, seen, waits = client_answering([500, 500, 500, 500, ok()])
+            with self.assertRaises(asc_upload.AppStoreConnectHTTPError) as raised:
+                client.api_request("GET", "/builds")
+            self.assertEqual((raised.exception.status, len(seen), waits), (500, 4, pauses))
+
+            for fault in broken():
+                with self.subTest(read=repr(fault)):
+                    client, seen, waits = client_answering([fault, ok()])
+                    self.assertEqual(client.api_request("GET", "/builds"), {"data": []})
+                    self.assertEqual((len(seen), waits), (2, [5.0]))
+            client, seen, waits = client_answering([*broken(), ok()])
+            with self.assertRaisesRegex(RuntimeError, "App Store Connect request failed"):
+                client.api_request("GET", "/builds")
+            self.assertEqual((len(seen), waits), (4, pauses))
+
+            # What changes something at Apple is sent once: it may have been carried out although its answer was lost.
+            for method in ("POST", "PATCH", "DELETE"):
+                for fault in (500, 503, *broken()):
+                    with self.subTest(method=method, fault=repr(fault)):
+                        client, seen, waits = client_answering([fault, ok()])
+                        with self.assertRaises(RuntimeError):
+                            client.api_request(method, "/betaAppReviewSubmissions", {"data": {}})
+                        self.assertEqual((len(seen), waits, client.reads_repeated), (1, [], 0))
 
     def test_team_jwt_names_its_issuer_and_no_user(self):
         token = asc_upload.make_individual_jwt("SYNTHETIC", self.key, now=1_700_000_000, issuer_id="ISSUER")

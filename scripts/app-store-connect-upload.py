@@ -8,6 +8,7 @@ import atexit
 import base64
 import email.utils
 import hashlib
+import http.client
 import json
 import pathlib
 import subprocess
@@ -134,6 +135,10 @@ class AppStoreConnectClient:
     # bounded number of times; a wait longer than the most a job can spare fails at once instead.
     RATE_LIMIT_RETRY_DELAYS = (5.0, 15.0, 30.0)
     RATE_LIMIT_MAX_WAIT_SECONDS = 120.0
+    # A read (GET) Apple answers with a server error, or whose connection breaks, is sent again a bounded
+    # number of times: on 2026-12-25 one HTTP 500 on GET /betaAppReviewSubmissions ended a release's submit
+    # step. Only a read: a submission or an upload may have been carried out although its answer was lost.
+    READ_RETRY_DELAYS = (5.0, 15.0, 30.0)
     SLOW_REQUEST_SECONDS = 10.0
 
     def __init__(
@@ -152,6 +157,7 @@ class AppStoreConnectClient:
         self.requests = 0
         self.unauthorized = 0
         self.rate_limited = 0
+        self.reads_repeated = 0
         self.slowest = (0.0, "")
         self.rate_limit = ""
         self._summary_registered = False
@@ -164,6 +170,7 @@ class AppStoreConnectClient:
         return (
             f"{self.requests} requests, {self.unauthorized} answered 401 and were sent again, "
             f"{self.rate_limited} answered 429, "
+            f"{self.reads_repeated} reads sent again after a server error or a broken connection, "
             f"slowest {seconds:.1f} s ({where or 'none'}), last X-Rate-Limit {self.rate_limit or 'not seen'}"
         )
 
@@ -173,7 +180,7 @@ class AppStoreConnectClient:
             self.slowest = (seconds, where)
         if getattr(headers, "get", None) is not None and headers.get("X-Rate-Limit"):
             self.rate_limit = headers.get("X-Rate-Limit")
-        if status not in (401, 429) and seconds < self.SLOW_REQUEST_SECONDS:
+        if status not in (401, 429) and not (isinstance(status, int) and status >= 500) and seconds < self.SLOW_REQUEST_SECONDS:
             return
         details = [where, f"HTTP {status}", f"{seconds:.1f} s"]
         get = getattr(headers, "get", None)
@@ -197,6 +204,17 @@ class AppStoreConnectClient:
         data = None if body is None else json.dumps(body, separators=(",", ":")).encode()
         delays = iter(self.UNAUTHORIZED_RETRY_DELAYS)
         rate_delays = iter(self.RATE_LIMIT_RETRY_DELAYS)
+        read_delays = iter(self.READ_RETRY_DELAYS if method == "GET" else ())
+
+        def read_again(why: str) -> bool:
+            delay = next(read_delays, None)
+            if delay is None:
+                return False
+            self.reads_repeated += 1
+            self.log(f"{why} on {method} {path.split('?', 1)[0]}; sending it again in {delay:g} s")
+            self.sleep(delay)
+            return True
+
         while True:
             issued_at = int(time.time())
             request = urllib.request.Request(
@@ -218,7 +236,10 @@ class AppStoreConnectClient:
                                issued_at, getattr(response, "headers", None))
                 break
             except urllib.error.HTTPError as exc:
-                detail = exc.read().decode(errors="replace")
+                try:
+                    detail = exc.read().decode(errors="replace")
+                except (OSError, http.client.HTTPException) as broken:
+                    detail = f"(the answer broke off: {broken!r})"
                 exc.close()
                 self._note(method, path, exc.code, time.monotonic() - started, issued_at, exc.headers)
                 if exc.code == 401:
@@ -238,9 +259,16 @@ class AppStoreConnectClient:
                             self.sleep(delay)
                             continue
                         self.log(f"429 on {method} {path.split('?', 1)[0]}; Retry-After {delay:g} s is longer than a job waits")
+                if exc.code >= 500 and read_again(str(exc.code)):
+                    continue
                 raise AppStoreConnectHTTPError(exc.code, detail) from exc
-            except urllib.error.URLError as exc:
-                raise RuntimeError(f"App Store Connect request failed: {exc.reason}") from exc
+            except (OSError, http.client.HTTPException) as exc:
+                # urllib wraps only what breaks while the request is sent in URLError; a connection lost while
+                # waiting for the answer or reading it arrives as it is (RemoteDisconnected, TimeoutError, IncompleteRead).
+                reason = getattr(exc, "reason", None) or exc
+                if read_again(f"connection broke ({reason!r})"):
+                    continue
+                raise RuntimeError(f"App Store Connect request failed: {reason}") from exc
         if not response_data:
             return {}
         try:
