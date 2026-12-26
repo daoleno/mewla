@@ -536,7 +536,7 @@ jobs:
           text = open(path, encoding="utf-8").read()
           version = json.loads(text)["version"]
           major, minor, patch = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version).groups()
-          tried = f"{major}.{minor}.{int(patch) + 1}-beta.90"
+          tried = f"{major}.{minor}.{int(patch) + 1}-beta.91"
           open(path, "w", encoding="utf-8").write(text.replace(f'"version": "{version}"', f'"version": "{tried}"', 1))
           assert json.load(open(path, encoding="utf-8"))["version"] == tried
           print(tried)

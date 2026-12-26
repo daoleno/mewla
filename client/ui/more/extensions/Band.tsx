@@ -28,7 +28,7 @@ export function BandRow(props: { nav: PageNav }) {
           <RowButton testID="extension-band-add" label="Add" accessibilityLabel={`Add ${BAND_NAME}`} onPress={() => { open(); void switchBand(true); }} />
         </If>
       }
-      chevron={bandAdded()}
+      chevron
       accessibilityHint="Opens the extension"
       onPress={open}
     />

@@ -28,7 +28,9 @@ export function ExtensionsPageView(props: { route: ExtensionsPage; nav: PageNav 
   const route = props.route;
   switch (route.name) {
     case "extensions": return <Extensions nav={props.nav} />;
-    case "extensions-service": return route.id === BAND_ID ? <BandPage nav={props.nav} /> : <ServicePage id={route.id} nav={props.nav} />;
+    case "extensions-service":
+      if (route.id === BAND_ID) return <BandPage nav={props.nav} />;
+      return <ServicePage id={route.id} nav={props.nav} />;
     case "extensions-tools": return <ToolsPage service={route.service} account={route.account} nav={props.nav} />;
     case "extensions-agent": return <AgentPage scope={route.scope} project={route.project} nav={props.nav} />;
   }
