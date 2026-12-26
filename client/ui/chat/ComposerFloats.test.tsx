@@ -2,9 +2,8 @@ import { describe, expect, open, test } from "nsh/test";
 import { paired, phoneHost } from "../testing/fixtures";
 
 /**
- * Owner 12-25: a band stood behind the composer and cut the conversation off in a straight line, taller with the
- * Christmas cat on it. The composer floats over the thread: the thread runs to the bottom of the page, and ends
- * above whatever height the composer has.
+ * Owner 12-25: a band stood behind the composer and cut the conversation off in a straight line. The composer
+ * floats over the thread: the thread runs to the bottom of the page, and ends above whatever height the composer has.
  */
 const APP = "../FakeDaemonApp.tsx";
 const SLOW = { timeout: 10_000 };
@@ -16,9 +15,9 @@ const session = { id: "w1", name: "longchat", status: "done", cwd: "/home/me/mew
 
 type App = Awaited<ReturnType<typeof open>>;
 
-async function chat(where: "brain" | "session", christmas = false, platform: "android" | "ios" = "android"): Promise<{ app: App; list: string; worker: string }> {
+async function chat(where: "brain" | "session", platform: "android" | "ios" = "android"): Promise<{ app: App; list: string; worker: string }> {
   const daemon = phoneHost({ brain, worker_sessions: [session], conversations: { "brain-host": thread, w1: thread } });
-  const app = await open(APP, { platform, width: 412, height: 915, safeArea: { top: 47, bottom: 34, left: 0, right: 0 }, storage: paired, clock: { time: Date.UTC(2026, 11, 25, 10) }, host: { ...daemon, params: { ...daemon.params, christmas } } });
+  const app = await open(APP, { platform, width: 412, height: 915, safeArea: { top: 47, bottom: 34, left: 0, right: 0 }, storage: paired, clock: { time: Date.UTC(2026, 11, 25, 10) }, host: daemon });
   if (where === "session") await app.host.send("links.open", { url: "mewla://sessions/w1" });
   const list = where === "brain" ? "id:brain-chat" : "id:session-chat";
   await app.waitFor(list, SLOW);
@@ -41,7 +40,7 @@ function endsAbove(app: App, what: string, line = "text:The very last line.") {
 for (const [where, platform] of [["brain", "android"], ["session", "android"], ["brain", "ios"], ["session", "ios"]] as const) {
   describe(`the composer over ${where === "brain" ? "Brain's" : "a Session's"} thread, ${platform}`, () => {
     test("the thread runs under it to the bottom of the page, and ends above it whatever its height", async () => {
-      const { app, list } = await chat(where, false, platform);
+      const { app, list } = await chat(where, platform);
       expect(Math.round(bottom(app, list))).toBe(Math.round(bottom(app, "id:composer-dock")));
       expect(app.layout(list)!.y + app.layout(list)!.height).toBeGreaterThan(bottom(app, "id:composer-field"));
       endsAbove(app, "at rest");
@@ -66,7 +65,7 @@ for (const [where, platform] of [["brain", "android"], ["session", "android"], [
     }, 60_000);
 
     test("follows a reply as it streams, and keeps the reader's place when the composer grows", async () => {
-      const { app, list, worker } = await chat(where, false, platform);
+      const { app, list, worker } = await chat(where, platform);
       for (let n = 1; n <= 6; n += 1) {
         await app.host.send("app.conversation", { worker, upserts: [{ id: "r1", seq: 100, kind: "assistant_message", timestamp: at(100), body: `${words.repeat(n * 2)}\n\nEnd of the reply.` }], activity: { id: "turn-9", status: "running", started_at: at(100) } });
         await app.wait(200);
@@ -90,17 +89,3 @@ for (const [where, platform] of [["brain", "android"], ["session", "android"], [
     }, 60_000);
   });
 }
-
-describe("what sits on the composer", () => {
-  test("Christmas: the last line clears the cat, asleep and singing", async () => {
-    const { app } = await chat("brain", true);
-    await app.waitFor("id:christmas-cat", SLOW);
-    await app.wait(500);
-    endsAbove(app, "asleep");
-    expect(bottom(app, "text:The very last line.")).toBeLessThanOrEqual(app.layout("id:christmas-cat")!.y);
-    await app.press("id:christmas-cat");
-    await app.wait(500);
-    endsAbove(app, "singing");
-    expect(bottom(app, "text:The very last line.")).toBeLessThanOrEqual(app.layout("id:christmas-cat")!.y);
-  }, 60_000);
-});

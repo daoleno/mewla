@@ -19,7 +19,6 @@ import { startAppUpdate } from "./update/update";
 import { startMac } from "./mac/mac";
 import { followAppDaily } from "./more/settings/usage";
 import { followComicsSwitch } from "./chat/comic/state";
-import { followChristmas } from "./season/state";
 import { followCardsSwitch } from "./chat/genui/state";
 import { thisMacChosen } from "./mac/local";
 import { cleared } from "./shell/cleared";
@@ -60,7 +59,6 @@ export function startApp(): void {
   followAppDaily();
   followCardsSwitch();
   followComicsSwitch();
-  followChristmas();
 
   // Android's navigation bar draws its buttons for the app's appearance, also when it changes while the app runs
   // (Settings › Appearance, or the system's when it follows it); NSH sets only the status bar. iOS has no such bar.
