@@ -53,6 +53,8 @@ export function ServicePage(props: { id: string; nav: PageNav }) {
     },
     { equals: (a, b) => a.key === b.key },
   );
+  // A WeRead key that was reset or expired: the field for the new one comes first.
+  const staleKey = computed(() => accounts().some((account) => account.integration === "weread" && account.enabled && account.status === "authorization_required"));
   // The trading form is offered as "Add another key" once an account holds a key.
   const keyed = computed(() => accounts().some((account) => !!account.signer));
   const body = (p: PluginIntegration | null): JSX.Element => {
@@ -60,11 +62,13 @@ export function ServicePage(props: { id: string; nav: PageNav }) {
     return (
       <View>
         <ToolUpdateNotices service={p.id} />
+        <If when={p.id === "weread" && staleKey()}><WeReadForm plugin={p} stale /></If>
         <If when={p.id === "mail" ? mailOn() : undefined}>{(id) => <MailPanel accountId={id()} />}</If>
-        <If when={p.id === "mail" ? mailOn() : hasAccounts()} else={<If when={!custom && p.id !== "hyperliquid"}><If when={p.id === "mail"} else={<ConnectOffer plugin={p} />}><MailOffer /></If></If>}><AccountList plugin={p} accounts={accounts()} nav={props.nav} /></If>
+        <If when={p.id === "mail" ? mailOn() : hasAccounts()} else={<If when={!custom && p.id !== "hyperliquid" && p.id !== "weread"}><If when={p.id === "mail"} else={<ConnectOffer plugin={p} />}><MailOffer /></If></If>}><AccountList plugin={p} accounts={accounts()} nav={props.nav} /></If>
         <If when={custom}><CustomServiceForm plugin={p} again={untracked(hasAccounts)} /></If>
+        <If when={p.id === "weread" && !staleKey()}><WeReadForm plugin={p} again={hasAccounts()} /></If>
         <If when={p.id === "hyperliquid" && hyperliquidTradingOffered()}><HyperliquidForm plugin={p} keyed={keyed()} /></If>
-        <If when={hasAccounts() && !custom && p.id !== "hyperliquid" && p.id !== "mail" && p.available}><Section>
+        <If when={hasAccounts() && !custom && p.id !== "hyperliquid" && p.id !== "mail" && p.id !== "weread" && p.available}><Section>
             <Row
               testID="add-another"
               lead={tile("add")}
@@ -475,6 +479,35 @@ function CustomServiceForm(props: { plugin: PluginIntegration; again: boolean })
           <View class="mt-2 px-4"><Text testID="custom-note" class="text-caption text-muted-foreground">{`Credentials stay on ${serverDisplayName(daemonName())}. Each tool needs your permission.`}</Text></View>
         </View></If>
     </View>
+  );
+}
+
+/**
+ * WeRead: one key, copied from WeRead's own page after a scan. A second account,
+ * or a new key ahead of time, is one row until the person wants it.
+ */
+function WeReadForm(props: { plugin: PluginIntegration; again?: boolean; stale?: boolean }) {
+  const open = signal(false);
+  const key = signal("");
+  const connect = async () => {
+    const credential = key().trim();
+    if (!credential) return;
+    key.set("");
+    await plugins()?.connect(props.plugin.id, { input: { integration: props.plugin.id, credential }, signIn: false });
+    if (flowState().phase === "connected") open.set(false);
+  };
+  return (
+    <If when={!props.again || open()} else={<Section>
+        <Row testID="add-another" lead={tile("add")} title="Add account" accessibilityLabel={`Add another ${props.plugin.name} account`} onPress={() => open.set(true)} />
+      </Section>}><View>
+        <Section title={props.stale ? "New key" : undefined}>
+          <PasteField testID="weread-key" label="API key" accessibilityLabel="WeRead API key" placeholder="wrk-…" masked value={key()} onChange={(value) => key.set(value)} onSubmit={() => void connect()} />
+        </Section>
+        <View class="mt-4 gap-2">
+          <Action filled testID="weread-connect" label="Connect" busy={connectingService() === props.plugin.id} disabled={!key().trim() || flowState().running !== null} onPress={() => void connect()} />
+          <Action testID="weread-get-key" label="Get your key" onPress={() => void openUrl(props.plugin.setup_url)} />
+        </View>
+      </View></If>
   );
 }
 

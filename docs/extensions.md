@@ -2,7 +2,7 @@
 
 Extensions let Brain and its Workers use your services: Linear, Notion, GitHub,
 Slack, Cloudflare, Tailscale, AWS, Google Cloud, Google Workspace, Onlora,
-Hyperliquid, Agent Mail, and your own MCP or OpenAPI services.
+Hyperliquid, WeRead (微信读书), Agent Mail, and your own MCP or OpenAPI services.
 
 Tap the cat, then **Extensions**. Services are grouped as **Connected**,
 **Needs fixing**, **From your agents** and **Available**. Accounts belong to the
@@ -40,6 +40,7 @@ service's page.
 ## Sign-in availability
 
 There are no tokens, client IDs or callback URLs to type for sign-in services.
+WeRead has no browser sign-in for apps: you paste one key.
 
 | Service | Sign-in |
 | --- | --- |
@@ -53,6 +54,7 @@ There are no tokens, client IDs or callback URLs to type for sign-in services.
 | Google Cloud | gcloud's remote sign-in: paste the code Google shows |
 | Google Workspace | Your own Google client, then Google sign-in ([below](#google-workspace)) |
 | Hyperliquid | None to read; an API wallet key to trade |
+| WeRead | Your key from WeRead's page ([below](#weread)) |
 | Agent Mail | **Turn on**; the computer signs in to your Mewla account if it has not |
 | Remote MCP | The service's own sign-in, or a token |
 
@@ -398,6 +400,26 @@ Prices and sizes are never rounded for you. An order is sent once, never
 retried: if Hyperliquid does not answer, check `get_open_orders` or
 `get_order_status` first. Not supported: withdrawals, transfers, vault
 deposits, market and trigger orders, HIP-3 markets and sub-accounts.
+
+## WeRead
+
+Open **WeRead** (微信读书), tap **Get your key**, scan on WeRead's page, copy the
+key (it starts with `wrk-`), then paste it and tap **Connect**. Mewla tries it at
+once and names the account by your WeRead nickname.
+
+Brain can then answer what you underlined in a book, what you are reading, how
+much you read this month, or find books on a subject: your shelf and progress,
+highlights and thoughts by chapter, reading time, the store's search, reviews,
+friends' reading and recommendations. **Make changes** adds one thing: putting an
+HTML or Markdown document on your shelf. Mewla uses Tencent's
+[gateway for agents](https://github.com/Tencent/WeChatReading).
+
+If you reset the key on WeRead's page, or it expires, the account shows **Needs
+sign-in again**: paste the new key in **New key** at the top of its page. It
+keeps its tool choices. A key connects the computer you paste it on; paste it on
+each computer whose agents should use it.
+
+On the computer: `mewla connections add --integration weread`.
 
 ## Your own services
 
