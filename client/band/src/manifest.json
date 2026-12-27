@@ -1,0 +1,19 @@
+{
+  "package": "ai.mewla",
+  "name": "Mewla",
+  "versionName": "3.0.0",
+  "versionCode": 3,
+  "minPlatformVersion": 1000,
+  "icon": "/common/logo.png",
+  "deviceTypeList": ["watch"],
+  "features": [
+    { "name": "system.interconnect" },
+    { "name": "system.file" },
+    { "name": "system.app" }
+  ],
+  "config": { "logLevel": "log", "designWidth": 212 },
+  "router": {
+    "entry": "pages/index",
+    "pages": { "pages/index": { "component": "index" } }
+  }
+}

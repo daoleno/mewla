@@ -11,6 +11,7 @@ import { startCalendarAlerts } from "../calendar/alerts";
 import { deviceZone } from "../calendar/clock";
 import { refreshReminders, reminderLinks, startReminderBanner } from "../calendar/ReminderBanner";
 import { closeEditor } from "../calendar/Editor";
+import { onBandChange } from "../more/extensions/band";
 import { clearCalendarAlerts, loadStrongAlerts, onStrongAlertsChange, strongAlerts } from "../calendar/state";
 import { current, currentTransport, onTransport, openBrainThread, ready, servers, switchTo } from "../session";
 import { goHome, openCalendarItem, openPage, openSession } from "../shell/nav";
@@ -77,7 +78,7 @@ async function register(transport: Transport, server: StoredServer, ask = false)
     platform: os,
     strongAlerts: strongAlerts(),
     liveState: await liveSupported(),
-    // Android only: iOS has no way for one app to read another's numbers, and its host has no such call.
+    // Android only (another app that reads them, or a band): iOS has no way for one app to read another's numbers, and its host has no such call.
     countsRead: await host.call<boolean>("live.countsRead").then(Boolean, () => false),
   });
   try {
@@ -288,6 +289,7 @@ export function startNotifications(): void {
         if (frame.live) void host.call("live.apply", { state: JSON.stringify(frame.live) }).catch(() => {});
       }, { whileAway: true }),
       onStrongAlertsChange(() => void register(transport, server)),
+      onBandChange(() => void register(transport, server)),
     ];
     if (transport.state === "connected") connected();
     return () => stops.forEach((stop) => stop());

@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
     }
     push = PushHost(this, nsh)
     LiveHost(this, nsh)
+    com.daoleno.mewla.band.BandHost(this, nsh)
     com.daoleno.mewla.files.FilesHost(this, nsh)
     shareIn = com.daoleno.mewla.share.ShareIn(this, nsh)
     channelHosts = ChannelHosts(this, nsh)
