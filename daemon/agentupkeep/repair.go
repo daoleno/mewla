@@ -45,49 +45,35 @@ func (cut *installing) repairCommand(id string) string {
 	return ""
 }
 
-// Homebrew reinstalls the current release by token. Use the exact caskfile
-// saved before the upgrade instead. Never substitute today's recipe.
+// Restore only the saved release and its launcher. Homebrew owns the
+// receipt. Keep the backup until the next pass checks the restored program.
 func (cut *installing) reinstallCask() string {
-	c := cut.Copy
-	room := filepath.Join(c.Root, "Caskroom", c.Package)
-	version := cut.From
+	room := filepath.Join(cut.Copy.Root, "Caskroom", cut.Copy.Package)
+	from := cut.From
 	if cut.Cask != nil {
-		version = cut.Cask.From
-		if display, _, _ := strings.Cut(version, ","); display != cut.From || filepath.Base(version) != version {
+		from = cut.Cask.From
+		if v, _, _ := strings.Cut(from, ","); v != cut.From || filepath.Base(from) != from || strings.ContainsAny(from, "\n\r") {
 			return ""
 		}
 	}
+	old := filepath.Join(room, from)
 	for i, p := range cut.Kept.Paths {
-		if p.Absent {
+		saved := cut.Kept.twin(i)
+		if p.Path == room { // 0.5.20 backed up the entire cask
+			saved = filepath.Join(saved, from)
+		} else if p.Path != old {
 			continue
 		}
-		dir := cut.Kept.twin(i)
-		switch p.Path {
-		case room: // 0.5.20 backed up the entire cask
-			dir = filepath.Join(dir, ".metadata", version)
-		case filepath.Join(room, ".metadata", version):
-		default:
-			continue
+		target := (caskChange{}).target(cut.Copy, from)
+		source := filepath.Join(saved, strings.TrimPrefix(target, old+"/"))
+		if f, err := os.Stat(source); p.Absent || err != nil || !f.Mode().IsRegular() || f.Mode().Perm()&0111 == 0 {
+			return ""
 		}
-		times, _ := os.ReadDir(dir)
-		for j := len(times) - 1; j >= 0; j-- {
-			if !times[j].IsDir() {
-				continue
-			}
-			for _, ext := range []string{".json", ".rb"} {
-				recipe := filepath.Join(dir, times[j].Name(), "Casks", c.Package+ext)
-				if f, err := os.Lstat(recipe); err != nil || !f.Mode().IsRegular() || strings.ContainsAny(recipe, "\n\r") {
-					continue
-				}
-				if ext == ".json" {
-					var saved struct{ Token, Version string }
-					if readPreferences(recipe, &saved) != nil || saved.Token != c.Package || saved.Version != version {
-						continue
-					}
-				}
-				return "HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 " + shellquote.Word(filepath.Join(c.Root, "bin", "brew")) + " reinstall --cask --skip-cask-deps --require-sha " + shellquote.Word(recipe)
-			}
-		}
+		// Never point the launcher at a missing or different executable.
+		q := shellquote.Word
+		return "{ test -d " + q(old) + " || cp -Rp " + q(saved) + " " + q(old) + "; }" +
+			" && test -x " + q(target) + " && cmp -s " + q(source) + " " + q(target) +
+			" && ln -sfn " + q(target) + " " + q(cut.Copy.Launcher)
 	}
 	return ""
 }

@@ -18,20 +18,28 @@ import (
 func TestCaskInterruptedDuringUnpack(t *testing.T) {
 	t.Run("codex", func(t *testing.T) { testParkedCask(t, "codex", "codex", "0.177.4", "0.180.0") })
 	t.Run("claude", func(t *testing.T) { testParkedCask(t, "claude", "claude-code", "2.1.351", "2.1.352") })
+	t.Run("claude-latest", func(t *testing.T) { testParkedCask(t, "claude", "claude-code@latest", "2.1.351", "2.1.358") })
+	t.Run("agy", func(t *testing.T) { testParkedCask(t, "agy", "antigravity-cli", "1.6.3,123", "1.6.4,124") })
 }
 
 func testParkedCask(t *testing.T, id, token, from, to string) {
-	for _, mode := range []string{"unpacking", "command replaced", "release replaced", "receipt replaced"} {
+	for _, mode := range []string{"unpacking", "command replaced", "release replaced", "receipt replaced", "broken with result", "broken without result"} {
 		t.Run(mode, func(t *testing.T) {
 			home := caskHome(t)
-			root := filepath.Join(home, "my brew")
+			root := filepath.Join(home, "user's brew")
 			room := filepath.Join(root, "Caskroom", token)
 			meta := filepath.Join(room, ".metadata")
 			launcher := filepath.Join(root, "bin", id)
 			previous := filepath.Join(room, from)
 			oldMeta := filepath.Join(meta, from)
 			brew := filepath.Join(root, "bin", "brew")
-			put(t, brew, "#!/bin/sh\nexit 1", 0755)
+			put(t, brew, `#!/bin/sh
+echo "$*" >> "$HOME/brew-calls"
+for arg; do
+  case "$arg" in /*) echo "Invalid cask name" >&2; exit 1;; esac
+done
+exit 2
+`, 0755)
 			c := agentcopy.Copy{Root: root, Package: token, Manager: agentcopy.Homebrew, Program: launcher, Launcher: launcher}
 			change := &caskChange{From: from, To: to}
 			c.Real = change.target(c, from)
@@ -39,7 +47,16 @@ func testParkedCask(t *testing.T, id, token, from, to string) {
 			if id == "codex" {
 				prefix = "codex-cli "
 			}
-			put(t, c.Real, says(prefix, from), 0755)
+			version, _, _ := strings.Cut(from, ",")
+			nextVersion, _, _ := strings.Cut(to, ",")
+			if id == "agy" {
+				// The wrapper names a second file in the same versioned tree.
+				payload := filepath.Join(previous, "antigravity")
+				put(t, payload, says(prefix, version), 0755)
+				put(t, c.Real, "#!/bin/sh\nexec "+shellquote.Quote(payload)+" \"$@\"\n", 0755)
+			} else {
+				put(t, c.Real, says(prefix, version), 0755)
+			}
 			mustSucceed(t, os.Symlink(c.Real, launcher))
 			writeReceipt(t, room, from)
 			recipe := filepath.Join("20261228", "Casks", token+".json")
@@ -47,17 +64,31 @@ func testParkedCask(t *testing.T, id, token, from, to string) {
 			src := &agentCask{root: root, cask: token, launcher: launcher, installed: from, wanted: to}
 			kept, err := keep(src.Keeps())
 			mustSucceed(t, err)
-			cut := &installing{From: from, To: to, Kept: kept, Copy: c, Cask: change}
+			cut := &installing{From: version, To: nextVersion, Kept: kept, Copy: c, Cask: change}
 			cut.Original, err = revisions(cut.paths())
 			mustSucceed(t, err)
 			k := ownKeeper(t, id, home, filepath.Dir(launcher))
-			mustSucceed(t, k.keepRecord(record{Copy: c, Version: from, Installing: cut}))
+			mustSucceed(t, k.keepRecord(record{Copy: c, Version: version, Installing: cut}))
 			mustSucceed(t, os.Remove(launcher))
 			for _, p := range []string{previous, oldMeta} {
 				mustSucceed(t, os.Rename(p, p+".upgrading"))
 			}
 			put(t, filepath.Join(room, to, "partial"), "unpacking", 0600)
 			switch mode {
+			case "broken with result", "broken without result":
+				// A completed brew upgrade no longer leaves a parked original.
+				for _, p := range []string{previous, oldMeta} {
+					mustSucceed(t, os.RemoveAll(p+".upgrading"))
+				}
+				next := change.target(c, to)
+				put(t, next, "#!/bin/sh\nexit 1\n", 0755)
+				mustSucceed(t, os.Symlink(next, launcher))
+				writeReceipt(t, room, to)
+				if mode == "broken with result" {
+					cut.Succeeded = true
+					mustSucceed(t, cut.capture())
+					mustSucceed(t, k.keepRecord(k.rec))
+				}
 			case "command replaced":
 				put(t, launcher, "#!/bin/sh\nexit 1\n", 0755)
 			case "release replaced":
@@ -69,8 +100,14 @@ func testParkedCask(t *testing.T, id, token, from, to string) {
 			before, err := revisions(all)
 			mustSucceed(t, err)
 			k.Pass(context.Background())
+			if mode == "broken with result" {
+				if saysNow(launcher) != prefix+version || k.Launching() != nil || k.rec.Installing != nil || present(kept.Dir) || change.verify(c, from) != nil {
+					t.Fatalf("verified failed write did not roll back: %+v", k.rec)
+				}
+				return
+			}
 			if mode == "unpacking" {
-				if saysNow(launcher) != prefix+from || present(filepath.Join(room, to)) || present(kept.Dir) || k.rec.Installing != nil || k.Launching() != nil {
+				if saysNow(launcher) != prefix+version || present(filepath.Join(room, to)) || present(kept.Dir) || k.rec.Installing != nil || k.Launching() != nil {
 					t.Fatal(k.rec)
 				}
 				for _, i := range []int{1, 3, 5} {
@@ -88,16 +125,34 @@ func testParkedCask(t *testing.T, id, token, from, to string) {
 				t.Fatal("overwrote a different installation")
 			}
 			row := k.shown(context.Background())
-			if row == nil || row.LastWorkingVersion != from || row.Version != "" {
+			if row == nil || row.LastWorkingVersion != version || row.Version != "" {
 				t.Fatal(row)
 			}
-			args, ok := shellquote.Fields(row.Command)
-			if !ok || len(args) < 2 || !slices.Equal(args[2:], []string{brew, "reinstall", "--cask", "--skip-cask-deps", "--require-sha", filepath.Join(kept.twin(3), recipe)}) {
-				t.Fatal(row.Command)
+			receipt := filepath.Join(meta, "INSTALL_RECEIPT.json")
+			beforeReceipt, err := fileRevision(receipt)
+			mustSucceed(t, err)
+			// Execute exactly what Copy command returns, with no download
+			// tools available and a brew that refuses paths.
+			tools := filepath.Dir(brew)
+			for _, name := range []string{"cp", "cmp", "ln"} {
+				path, err := exec.LookPath(name)
+				mustSucceed(t, err)
+				mustSucceed(t, os.Symlink(path, filepath.Join(tools, name)))
 			}
-			put(t, filepath.Join(kept.twin(3), recipe), `{"token":"other","version":"9.9.9"}`, 0600)
-			if k.shown(context.Background()).Command != "" {
-				t.Fatal("offered a different cask recipe")
+			repair := exec.Command("/bin/sh", "-c", row.Command)
+			repair.Dir, repair.Env = home, []string{"HOME=" + home, "PATH=" + tools}
+			if out, err := repair.CombinedOutput(); err != nil {
+				t.Fatalf("repair: %v: %s", err, out)
+			}
+			afterReceipt, err := fileRevision(receipt)
+			mustSucceed(t, err)
+			if saysNow(launcher) != prefix+version || k.Launching() != nil || beforeReceipt != afterReceipt || !present(kept.Dir) || present(filepath.Join(home, "brew-calls")) {
+				t.Fatalf("offline repair failed: %s", row.Command)
+			}
+			k.Retry()
+			k.Pass(context.Background())
+			if got := k.status(); got.Version != version || got.Reason != "" || k.Launching() != nil || present(kept.Dir) || k.rec.Installing != nil {
+				t.Fatalf("restored executable did not pass its check: %+v", got)
 			}
 		})
 	}
