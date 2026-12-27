@@ -157,8 +157,8 @@ func TestRealCodexIsUpdatedItsOwnWay(t *testing.T) {
 	if out := run("codex", "--version"); !strings.Contains(out, status.Version) || !newer(status.Version, oldCodex) || status.Reason != "" {
 		t.Fatalf("now %s, shown as %+v", out, status)
 	}
-	if got := service.Version(); got != k.rec.Passed {
-		t.Fatalf("background service %s, checked %s", got, k.rec.Passed)
+	if got := service.Version(); got != k.rec.Proof.Version {
+		t.Fatalf("background service %s, checked %s", got, k.rec.Proof.Version)
 	}
 	if pid := service.running(); pid == 0 || pid == oldPID {
 		t.Fatalf("background service pid %d, was %d", pid, oldPID)
@@ -185,7 +185,7 @@ func TestRealCodexIsUpdatedItsOwnWay(t *testing.T) {
 	} else {
 		_ = os.RemoveAll(after.Real)
 	}
-	if err := kept.putBack(); err != nil {
+	if err := kept.restore(nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if out := run("codex", "--version"); !strings.Contains(out, status.Version) {

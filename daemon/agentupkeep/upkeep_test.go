@@ -43,7 +43,6 @@ type computer struct {
 func (c *computer) file() string { return filepath.Join(c.kept, "codex") }
 
 func (c *computer) Keeps() (string, []string) { return c.kept, []string{c.file()} }
-func (c *computer) Tidy()                     {}
 
 // put is what an updater does: it replaces the file.
 func (c *computer) put(version string) {
@@ -62,7 +61,8 @@ func (c *computer) Latest(context.Context) (string, error) {
 }
 func (c *computer) Stage(_ context.Context, dir, _ string) (string, error) {
 	c.staged = append(c.staged, c.latest)
-	return filepath.Join(dir, "codex"), nil
+	file := filepath.Join(dir, "codex")
+	return file, os.WriteFile(file, []byte(c.latest), 0700)
 }
 func (c *computer) Install(_ context.Context, _, version string) error {
 	c.installs = append(c.installs, version)
@@ -97,11 +97,18 @@ func (c *computer) keeper(state string) *keeper {
 	}
 	k := New(Options{StateDir: state, AtWork: func(string) bool { return c.atWork }}).agent("codex")
 	k.resolve = func(string) (agentcopy.Copy, error) { return agentcopy.Copy{Program: "/x/codex"}, nil }
-	k.version = func(context.Context, string, []string) (string, error) {
-		if c.installed != "" { // a test may set it by hand
-			c.put(c.installed)
+	k.identify = func(program string) (string, error) {
+		if program == "/x/codex" {
+			program = c.file()
 		}
+		return binaryDigest(program)
+	}
+	k.version = func(context.Context, string, []string) (string, error) {
 		raw, _ := os.ReadFile(c.file())
+		if c.installed != "" && c.installed != string(raw) { // a test may set it by hand
+			c.put(c.installed)
+			raw = []byte(c.installed)
+		}
 		if len(raw) == 0 {
 			return "", errors.New("it does not start")
 		}
@@ -330,9 +337,8 @@ func TestNewer(t *testing.T) {
 	}
 }
 
-// A Codex that is only slow is not installed over under a turn, also when the
-// person asks; one that does not start is, for nothing can be lost.
-func TestTryAgainUnderATurnWaitsForASlowCodexAndNotForADeadOne(t *testing.T) {
+// A failing executable can still have a running process in a turn.
+func TestTryAgainWaitsForATurnEvenWhenCodexDoesNotStart(t *testing.T) {
 	for name, test := range map[string]struct {
 		err    error
 		atWork bool
@@ -340,7 +346,8 @@ func TestTryAgainUnderATurnWaitsForASlowCodexAndNotForADeadOne(t *testing.T) {
 	}{
 		"slow under a turn": {errCheckLate, true, false},
 		"slow":              {errCheckLate, false, true},
-		"dead under a turn": {errors.New("it does not say its version: exit status 1"), true, true},
+		"dead under a turn": {errors.New("it does not say its version: exit status 1"), true, false},
+		"dead":              {errors.New("exit status 1"), false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := &computer{t: t, installed: "0.180.0", latest: "0.180.0", atWork: test.atWork}

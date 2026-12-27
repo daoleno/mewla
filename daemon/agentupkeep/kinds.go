@@ -91,6 +91,7 @@ var (
 	grokSays     = regexp.MustCompile(`^grok (\d+\.\d+\.\d+\S*)`)
 	piSays       = regexp.MustCompile(`^v?(\d+\.\d+\.\d+\S*)`)
 	opencodeSays = regexp.MustCompile(`^(?:opencode )?v?(\d+\.\d+\.\d+\S*)`)
+	agySays      = regexp.MustCompile(`^v?(\d+\.\d+\.\d+\S*)`)
 	claudeSays   = regexp.MustCompile(`^(\d+\.\d+\.\d+\S*)`)
 )
 
@@ -123,9 +124,12 @@ func kinds(mewla string) []kind {
 			align: opencodeAlign, stale: opencodeStale, check: checkOpenCode,
 		},
 		{
-			// Claude Code keeps itself up to date; Brain's Session on it does not.
 			id: "claude", name: "Claude Code", says: claudeSays, check: checkClaude,
-			older: claudeOlder,
+			older: claudeOlder, source: claudeSource, newest: claudeLatest, outside: claudeOutside,
+		},
+		{
+			id: "agy", name: "Antigravity", says: agySays,
+			source: agySource, newest: agyLatest, check: checkAgy, outside: agyOutside,
 		},
 	}
 }

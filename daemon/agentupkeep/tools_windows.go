@@ -22,3 +22,5 @@ func takeInstallLock(context.Context, string) (*os.File, error) {
 }
 
 func processes(func(args []string) bool) ([]process, bool) { return nil, true }
+
+func fileID(os.FileInfo) string { return "" }

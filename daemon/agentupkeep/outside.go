@@ -154,3 +154,21 @@ func opencodeAlign(ctx context.Context, c agentcopy.Copy, version string, env []
 	logger.Info("OpenCode's background service runs the new version", "version", service.Version)
 	return nil
 }
+
+func claudeOutside(c agentcopy.Copy, _ bool, _ string) hold {
+	if atLeastOne("", func(args []string) bool {
+		return (runs(args, "claude") || args[0] == c.Real) && anyOf(args, "-p", "--print", "update", "upgrade", "install")
+	}) {
+		return turn
+	}
+	return free
+}
+
+func agyOutside(_ agentcopy.Copy, _ bool, _ string) hold {
+	if atLeastOne("", func(args []string) bool {
+		return (runs(args, "agy") || runs(args, "antigravity")) && anyOf(args, "-p", "--print", "--prompt", "update", "install", "--hub", "server", "remote-control")
+	}) {
+		return turn
+	}
+	return free
+}

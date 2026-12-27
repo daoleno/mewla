@@ -4,6 +4,7 @@ package agentupkeep
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -55,4 +56,9 @@ func takeInstallLock(ctx context.Context, path string) (*os.File, error) {
 			return nil, err
 		}
 	}
+}
+
+func fileID(info os.FileInfo) string {
+	stat := info.Sys().(*syscall.Stat_t)
+	return fmt.Sprintf("%d:%d", stat.Dev, stat.Ino)
 }

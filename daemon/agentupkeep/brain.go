@@ -35,6 +35,9 @@ type Brain struct {
 	// Agent is the agent it runs on, and Command what started it.
 	Agent, Command string
 	StartedAt      time.Time
+	// Image is the running Claude executable, when its identity can be proven.
+	Image     string
+	ProcessID int
 	// RestingSince is since when nothing runs in it, zero while something does.
 	RestingSince time.Time
 	// Resumable: its conversation is known and its agent can go on with it.
@@ -43,14 +46,17 @@ type Brain struct {
 
 // brainNote is what is kept of Brain's Session.
 type brainNote struct {
-	Session string `json:"session"`
+	ProcessID int       `json:"pid,omitempty"`
+	StartedAt time.Time `json:"started_at,omitzero"`
+	Session   string    `json:"session"`
 	// Version is what it was started with, "" for one that is older than its
 	// program and than this note.
 	Version string `json:"version,omitempty"`
 	// Behind is since when its agent has another version.
 	Behind time.Time `json:"behind,omitzero"`
 	// Goes is the version that goes on with a conversation of this one.
-	Goes string `json:"goes,omitempty"`
+	Goes  string      `json:"goes,omitempty"`
+	Proof *checkProof `json:"proof,omitempty"`
 	// Refused is a version it is not moved to, RetryAt when one that could not
 	// be tried is tried again.
 	Refused string    `json:"refused,omitempty"`
@@ -59,7 +65,8 @@ type brainNote struct {
 
 // brain is Brain's own Session when this is its agent.
 func (k *keeper) brain() (Brain, bool) {
-	if k.opts.Brain == nil || k.opts.MoveBrain == nil {
+	// agy can prove its protocol without a sign-in, never a continuation.
+	if k.id == "agy" || k.opts.Brain == nil || k.opts.MoveBrain == nil {
 		return Brain{}, false
 	}
 	brain, ok := k.opts.Brain()
@@ -97,17 +104,17 @@ func (k *keeper) restingBrain() string {
 // brainEnds ends Brain's Session before an install that an open one does not
 // outlive. Its start waits for the end of the install (Launching).
 func (k *keeper) brainEnds(ctx context.Context, copy agentcopy.Copy, version string, r *record) bool {
-	if k.outside == nil || k.outside(copy, r.Closed != "", "") != open {
+	if k.outside == nil || k.outside(copy, r.Proof != nil && r.Proof.Closed, "") != open {
 		return true
 	}
 	session := k.restingBrain()
-	if session == "" || r.Resumed != version {
+	if session == "" || r.Proof == nil || !r.Proof.Resumes || !samePlace(r.Proof.Place, copy) || r.Proof.From != r.Version || r.Proof.Version != version || copy.Unconfirmed {
 		return false
 	}
 	k.move(session, version)
 	ctx, cancel := context.WithTimeout(ctx, brainEnd)
 	defer cancel()
-	for k.outside(copy, r.Closed != "", "") == open {
+	for k.outside(copy, r.Proof != nil && r.Proof.Closed, "") == open {
 		if pause(ctx, 200*time.Millisecond) != nil {
 			return false
 		}
@@ -132,7 +139,7 @@ func (k *keeper) followBrain(ctx context.Context) {
 	k.passMu.Lock()
 	defer k.passMu.Unlock()
 	copy, err := k.resolve(k.command())
-	if err != nil {
+	if err != nil || copy.Unconfirmed {
 		return
 	}
 	path := k.path()
@@ -143,12 +150,19 @@ func (k *keeper) followBrain(ctx context.Context) {
 	k.mu.Lock()
 	r := k.rec
 	k.mu.Unlock()
-	if r.Installing != nil {
+	if r.Installing != nil || r.Skipped == version {
 		return
 	}
-	note := brainNote{Session: brain.Session, Version: version}
-	if r.Brain != nil && r.Brain.Session == brain.Session {
+	note := brainNote{Session: brain.Session, Version: version, ProcessID: brain.ProcessID, StartedAt: brain.StartedAt}
+	if r.Brain != nil && r.Brain.Session == brain.Session && r.Brain.ProcessID == brain.ProcessID && r.Brain.StartedAt.Equal(brain.StartedAt) && !(k.id == "claude" && r.Brain.Version == "" && brain.Image != "") {
 		note = *r.Brain
+	} else if k.id == "claude" {
+		note.Version = ""
+		if brain.Image != "" && !work.ProgramUpdatedBetween(brain.Image, brain.StartedAt, k.now()) {
+			if actual, err := k.version(ctx, brain.Image, personEnv(path, filepath.Dir(brain.Image))); err == nil && stable(actual) {
+				note.Version = actual
+			}
+		}
 	} else if work.ProgramUpdatedBetween(brain.Command, brain.StartedAt, k.now()) {
 		note.Version = ""
 	}
@@ -158,6 +172,11 @@ func (k *keeper) followBrain(ctx context.Context) {
 			_ = k.keepRecord(r)
 		}
 	}()
+	if k.id == "claude" && note.Version == "" {
+		// A trial from the previous on-disk version does not establish
+		// what a Session already running at first observation can read.
+		return
+	}
 	if note.Version == version {
 		note.Behind = time.Time{}
 		return
@@ -169,11 +188,32 @@ func (k *keeper) followBrain(ctx context.Context) {
 	if note.Refused == version || now.Before(note.RetryAt) || !brain.movable(now, note.Behind) {
 		return
 	}
-	if r.Resumed != version && note.Goes != version && !k.resumes(ctx, copy, path, version, &note) {
+	target, err := k.identify(copy.Program)
+	if err != nil {
+		return
+	}
+	proven := r.Proof.matches(copy, version, target) && r.Proof.Resumes && r.Proof.From == note.Version
+	if !note.Proof.matches(copy, version, target) || note.Proof.From != note.Version {
+		note.Goes, note.Proof = "", nil
+	}
+	if !proven && note.Goes != version {
+		if !k.resumes(ctx, copy, path, version, &note) {
+			return
+		}
+		note.Proof = &checkProof{Place: copy, Version: version, Digest: target, From: note.Version}
+	}
+	if after, err := k.identify(copy.Program); err != nil || after != target {
+		note.Goes, note.Proof = "", nil
+		return
+	}
+	if current, err := k.resolve(k.command()); err != nil || current != copy {
+		return
+	}
+	if current, err := k.version(ctx, copy.Program, personEnv(path, filepath.Dir(copy.Program))); err != nil || current != version {
 		return
 	}
 	// The trial takes a while: Brain may be at work by now.
-	if again, ok := k.brain(); !ok || again.Session != brain.Session || !again.movable(k.now(), note.Behind) {
+	if again, ok := k.brain(); !ok || again.Session != brain.Session || again.ProcessID != brain.ProcessID || !again.StartedAt.Equal(brain.StartedAt) || !again.movable(k.now(), note.Behind) {
 		return
 	}
 	k.move(brain.Session, version)
@@ -183,9 +223,17 @@ func (k *keeper) followBrain(ctx context.Context) {
 // the one Brain runs on.
 func (k *keeper) resumes(ctx context.Context, copy agentcopy.Copy, path, version string, note *brainNote) bool {
 	old := copy.Program
-	if k.older != nil && note.Version != "" {
-		if program := k.older(note.Version); program != "" {
-			old = program
+	if k.older != nil {
+		old = k.older(note.Version)
+		if old == "" {
+			// Trying the new version against itself cannot establish whether
+			// it can read a conversation written by a now-missing release.
+			return false
+		}
+	}
+	if k.id == "claude" {
+		if actual, err := k.version(ctx, old, personEnv(path, filepath.Dir(old))); err != nil || actual != note.Version {
+			return false
 		}
 	}
 	dir, err := k.trialFolder()
@@ -199,7 +247,7 @@ func (k *keeper) resumes(ctx context.Context, copy agentcopy.Copy, path, version
 		return false
 	}
 	switch {
-	case err == nil && passed.Resumes:
+	case err == nil && passed.Resumes && passed.Version == version:
 		note.Goes = version
 		return true
 	case err == nil || errors.Is(err, errCheckLate):
@@ -214,6 +262,9 @@ func (k *keeper) resumes(ctx context.Context, copy agentcopy.Copy, path, version
 
 // claudeOlder: Claude Code keeps a few versions as files of their own.
 func claudeOlder(version string) string {
+	if !stable(version) {
+		return ""
+	}
 	data := os.Getenv("XDG_DATA_HOME")
 	if data == "" {
 		data = filepath.Join(homeDir(), ".local", "share")

@@ -1,0 +1,16 @@
+{
+  "version": "0.5.23",
+  "date": "2026-12-28",
+  "highlights": [
+    {
+      "id": "0.5.23-claude-antigravity-updates",
+      "title": "Claude Code and Antigravity updates",
+      "line": "Mewla checks for missed updates and shows what needs your attention on each computer.",
+      "media": {"scene": "update-restart"},
+      "try": {"kind": "open", "target": "computer"}
+    }
+  ],
+  "fixes": [
+    "You can start a working agent again after an interrupted update."
+  ]
+}

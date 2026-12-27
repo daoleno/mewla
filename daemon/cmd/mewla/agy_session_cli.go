@@ -20,6 +20,7 @@ func (r *repeatedFlag) Set(v string) error { *r = append(*r, v); return nil }
 // Session Mewla starts runs in its terminal (work/antigravity_session.go).
 func runAntigravitySessionCLI(args []string) error {
 	flags := flag.NewFlagSet("agy-session", flag.ContinueOnError)
+	binary := flags.String("binary", "", "the agy program this Session starts")
 	id := flags.String("agy-session", "", "the Session's identity")
 	stateDir := flags.String("state-dir", "", "Mewla's state directory")
 	conversation := flags.String("conversation", "", "the agy conversation to continue")
@@ -44,7 +45,7 @@ func runAntigravitySessionCLI(args []string) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
 	return work.RunAntigravitySession(ctx, work.AntigravitySessionOptions{
-		ID: *id, Cwd: cwd, StateDir: *stateDir, Conversation: *conversation,
+		Binary: *binary, ID: *id, Cwd: cwd, StateDir: *stateDir, Conversation: *conversation,
 		Model: *model, Effort: *effort, Mode: *mode, SkipPermissions: *skip,
 		MCPServers: servers, AddDirs: addDirs, Supervised: os.Getenv("MEWLA_WORKER_DELEGATED") == "1",
 	})

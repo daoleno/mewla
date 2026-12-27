@@ -58,6 +58,8 @@ type Copy struct {
 	Root string
 	// AppName is the application an App copy is inside.
 	AppName string
+	// Unconfirmed means a shim failed to identify its selected installation.
+	Unconfirmed bool `json:",omitempty"`
 }
 
 // shimTimeout bounds asking a version manager what its shim starts.
@@ -67,7 +69,7 @@ const shimTimeout = 10 * time.Second
 type Resolver struct {
 	// Home is the person's home; "" means the running user's.
 	Home string
-	// Look finds a program as a Session does; nil means hostdeps.LookPath.
+	// Look finds a program as a Session does; nil means hostdeps.SessionLookPath.
 	Look func(name string) (string, error)
 	// PATH is where the search goes on when a shim has nothing to start; ""
 	// means the person's PATH.
@@ -84,7 +86,7 @@ func Resolve(name string) (Copy, error) { return Resolver{}.Resolve(name) }
 func (r Resolver) Resolve(name string) (Copy, error) {
 	look := r.Look
 	if look == nil {
-		look = hostdeps.LookPath
+		look = hostdeps.SessionLookPath
 	}
 	launcher, err := look(name)
 	if err != nil {
@@ -101,7 +103,9 @@ func (r Resolver) Resolve(name string) (Copy, error) {
 			if !ok {
 				return Copy{}, exec.ErrNotFound
 			}
-			launcher, program = next, next
+			fallback := r.describe(next, next)
+			fallback.Unconfirmed = true
+			return fallback, nil
 		}
 		return r.describe(launcher, program), nil
 	}
@@ -214,7 +218,7 @@ func (r Resolver) describe(launcher, program string) Copy {
 		c.Manager, c.Root = Installer, standalone
 		return c
 	}
-	if root := ownInstall(home, real); root != "" {
+	if root := ownInstall(home, filepath.Base(program), real); root != "" {
 		c.Manager, c.Root = Installer, root
 		return c
 	}
@@ -257,7 +261,7 @@ func (r Resolver) describe(launcher, program string) Copy {
 // ownInstall is the folder of the agent's own per-user install that program is
 // in, "" for any other: Grok's keeps each version as a file, OpenCode's is one
 // file, pi's a launcher that starts the release its install folder names.
-func ownInstall(home, program string) string {
+func ownInstall(home, command, program string) string {
 	dir, name := filepath.Split(program)
 	dir = filepath.Clean(dir)
 	above := filepath.Dir(dir)
@@ -266,6 +270,10 @@ func ownInstall(home, program string) string {
 		return dir == want || (err == nil && dir == real)
 	}
 	switch {
+	case command == "claude" && claudeVersion.MatchString(name) && same(filepath.Join(home, ".local", "share", "claude", "versions")):
+		return above
+	case command == "agy" && name == "agy" && same(filepath.Join(home, ".local", "bin")):
+		return dir
 	case strings.HasPrefix(name, "grok-") && same(filepath.Join(providerpaths.GrokHome(home), "downloads")):
 		return above
 	case (name == "opencode" || name == "opencode.exe") && same(filepath.Join(home, ".opencode", "bin")):
@@ -278,6 +286,8 @@ func ownInstall(home, program string) string {
 	}
 	return ""
 }
+
+var claudeVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 
 func (c *Copy) describeNode(parent, name, path string) {
 	switch {

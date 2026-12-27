@@ -20,6 +20,7 @@ import (
 	"github.com/daoleno/mewla/daemon/codexctl"
 	"github.com/daoleno/mewla/daemon/opencodeapi"
 	"github.com/daoleno/mewla/daemon/platform"
+	"github.com/daoleno/mewla/daemon/shellquote"
 	"github.com/daoleno/mewla/daemon/work"
 )
 
@@ -252,6 +253,15 @@ var claudeTryout = tryout{
 		return nil
 	},
 	turn: func(ctx context.Context, b *bench, program, resume string) (string, *screenProgram, error) {
+		if resume == "" {
+			models, err := work.ReadClaudeModels(ctx, shellquote.Word(program), b.cwd, b.env)
+			if err != nil {
+				return "", nil, fmt.Errorf("Claude Code did not list its models: %w", err)
+			}
+			if len(models) == 0 {
+				return "", nil, errors.New("Claude Code listed no models")
+			}
+		}
 		// The versions Claude Code keeps are files named by their number.
 		named := filepath.Join(b.dir, "bin", "claude")
 		if filepath.Base(program) != "claude" {
@@ -461,4 +471,26 @@ func opencodeSends(ctx context.Context, id string) error {
 	}
 	_, err = live.Prompt(ctx, id, fmt.Sprintf("msg_mewla%d", time.Now().UnixNano()), "Check")
 	return err
+}
+
+// checkAgy can check the actual ACP protocol, but cannot continue a
+// conversation without a Google sign-in. Never mark this verdict resumable.
+func checkAgy(ctx context.Context, t trial) (verdict, error) {
+	ctx, cancel := context.WithTimeout(ctx, askTimeout)
+	defer cancel()
+	b, err := newBench(t.Dir, t.PATH)
+	if err != nil {
+		return verdict{}, late(err)
+	}
+	defer b.Close()
+	b.env = append(b.env, "AGY_CLI_DISABLE_AUTO_UPDATE=true")
+	version, err := versionIn(ctx, agySays, t.Program, b.env)
+	if err != nil {
+		return verdict{}, err
+	}
+	err = work.CheckAntigravityACP(ctx, t.Program, b.cwd, b.env, version)
+	if ctx.Err() != nil {
+		return verdict{}, late(ctx.Err())
+	}
+	return verdict{Version: version}, err
 }

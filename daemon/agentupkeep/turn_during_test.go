@@ -71,7 +71,11 @@ func TestAnInstallThatWasCutOffDoesNotCutATurnEither(t *testing.T) {
 	if err := moveInto(program+".new", program); err != nil {
 		t.Fatal(err)
 	}
-	_ = k.keepRecord(record{Version: "2.0.32", Passed: "2.6.7", Installing: &installing{From: "2.0.32", To: "2.6.7", Copy: copy, Kept: kept}})
+	cut := &installing{From: "2.0.32", To: "2.6.7", Copy: copy, Kept: kept, Succeeded: true}
+	if err := cut.capture(); err != nil {
+		t.Fatal(err)
+	}
+	_ = k.keepRecord(record{Version: "2.0.32", Installing: cut})
 	k.outside = func(agentcopy.Copy, bool, string) hold { return turn }
 	k.stale = func(version string) bool { return version == "2.6.7" }
 	k.align = func(context.Context, agentcopy.Copy, string, []string) error {
