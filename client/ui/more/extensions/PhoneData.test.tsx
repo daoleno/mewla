@@ -60,7 +60,7 @@ describe("Extensions, Phone", () => {
     const p = phone(off);
     const app = await open(HARNESS, p.options);
     await app.waitFor("id:health-connect");
-    for (const words of ["Read only", "Day totals, 7 days", "Your agent's model"]) expect(app.texts()).toContain(words);
+    for (const words of ["Read only", "Day totals, 7 days", "Can ask too", "Your agent's model"]) expect(app.texts()).toContain(words);
     await app.press("id:health-connect");
     await app.waitFor("id:phone-health-state");
     expect(p.box.calls.filter(([name]) => name === "connect")).toEqual([["connect", { kind: "health" }]]);

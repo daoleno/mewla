@@ -95,7 +95,7 @@ function Kind(props: { kind: PhoneKind; onError: (text: string) => void }) {
         <Section title="Your data">
           <Row title="Access" value="Read only" />
           <Row title={`Kept on ${computer()}`} value={words.kept} />
-          <Row title="Who can ask" value={`${computer()} and computers linked to it`} />
+          <Row title="Linked computers" value="Can ask too" />
           <Row title="Answers go through" value="Your agent's model" />
           <Row testID="phone-data-privacy" title="Privacy policy" chevron onPress={() => void openUrl(`${PRIVACY_URL}#phone-data`).catch(() => {})} />
         </Section>
