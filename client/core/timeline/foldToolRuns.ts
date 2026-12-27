@@ -7,6 +7,8 @@ import {
 } from "./activityModel";
 import type { ActivityTimelineItem } from "./activityTypes";
 import { PROVIDER_ACTIVITY_ITEM_PREFIX } from "./model";
+import { dayKeyFromTimestamp } from "./dates";
+import { isQuietTurnEnd } from "./quietTurns";
 
 /** Cache key for a folded run; the run's row itself keeps its first step's id. */
 const TOOL_RUN_CACHE_PREFIX = "tool-run:";
@@ -266,13 +268,17 @@ function repeatedStep(same: ActivityTimelineItem[]): ActivityTimelineItem {
   };
 }
 
-export type ToolRunFolder = (items: TimelineItem[]) => TimelineItem[];
+/** `running`: the newest turn is still at work. */
+export type ToolRunFolder = (items: TimelineItem[], options?: { running?: boolean }) => TimelineItem[];
 
 /**
- * Folds each turn's tool rows into one row that opens onto the real rows: what
+ * Folds tool rows next to each other into one row that opens onto the real rows: what
  * it does while calls are at work, what it did once they are done. Runs end at
- * anything else (words, plans, a blocked call), so a run never crosses a turn.
- * One row stays as it is.
+ * anything else (words, plans, a blocked call) and at a new day. One row stays as it is.
+ *
+ * Turns that ended without words (quietTurns.ts) share one run (owner 12-25: Brain settles background events that
+ * way, and each left a row of its own with a message's gap around it). A turn still at work, or one that then says
+ * or shows something, keeps its own run until it ends without words.
  *
  * The folder keeps the group it built for a run while that run's rows are the
  * same objects, so a streaming chunk elsewhere in a long history re-renders
@@ -287,7 +293,7 @@ export function createToolRunFolder(): ToolRunFolder {
   // its groups survive a new row object for the same subagent, and its row
   // while the source row is the same object.
   let subagents = new Map<string, SubagentEntry>();
-  return (items) => {
+  return (items, options) => {
     const next = new Map<
       string,
       { steps: ActivityTimelineItem[]; group: ActivityTimelineItem }
@@ -295,8 +301,10 @@ export function createToolRunFolder(): ToolRunFolder {
     const nextSubagents = new Map<string, SubagentEntry>();
     const out: TimelineItem[] = [];
     let run: ActivityTimelineItem[] = [];
+    // How many of the run's steps belong to turns that have ended without words.
+    let quiet = 0;
     let changed = false;
-    const flush = () => {
+    const emit = (run: ActivityTimelineItem[]) => {
       if (run.filter((step) => step.activityKind !== "reasoning").length < 2) {
         // Too short to fold: its calls stand alone, and the thoughts before them read as one.
         const merged = withThoughtsMerged(run);
@@ -313,13 +321,33 @@ export function createToolRunFolder(): ToolRunFolder {
         out.push(entry.group);
         changed = true;
       }
+    };
+    // `open`: the turn that made the steps since the last quiet end is not another of those.
+    const flush = (open: boolean) => {
+      if (quiet > 0 && quiet < run.length && (open || run.slice(quiet).some((step) => step.tone === "running"))) {
+        emit(run.slice(0, quiet));
+        emit(run.slice(quiet));
+      } else {
+        emit(run);
+      }
       run = [];
+      quiet = 0;
     };
     // The agent's finished reasoning before or between calls rides in their run (Pi, Grok and agy think before every
     // call): held until the next call takes it in, else put back where it was.
     let held: ActivityTimelineItem[] = [];
     for (const item of items) {
+      if (isQuietTurnEnd(item)) {
+        changed = true;
+        if (run.length) {
+          run.push(...held);
+          held = [];
+          quiet = run.length;
+        }
+        continue;
+      }
       if (isFoldableToolRow(item)) {
+        if (run.length && isNewDay(run[run.length - 1], item)) flush(false);
         run.push(...held, item);
         held = [];
         continue;
@@ -328,7 +356,8 @@ export function createToolRunFolder(): ToolRunFolder {
         held.push(item as ActivityTimelineItem);
         continue;
       }
-      flush();
+      // The person's own message ends the turns before it; anything else may be what the turn at hand has to show.
+      flush(!(item.type === "message" && item.role === "user"));
       if (held.length > 1) changed = true;
       out.push(...mergedThoughts(held));
       held = [];
@@ -349,7 +378,7 @@ export function createToolRunFolder(): ToolRunFolder {
       }
       out.push(item);
     }
-    flush();
+    flush(Boolean(options?.running));
     if (held.length > 1) changed = true;
     out.push(...mergedThoughts(held));
     built = next;
@@ -381,7 +410,7 @@ export function gatherTurnTools(items: TimelineItem[]): TimelineItem[] {
     turn = [];
   };
   for (const item of items) {
-    if (item.type === "message" && item.role === "user") {
+    if ((item.type === "message" && item.role === "user") || isQuietTurnEnd(item)) {
       flush();
       out.push(item);
       continue;
@@ -390,6 +419,12 @@ export function gatherTurnTools(items: TimelineItem[]): TimelineItem[] {
   }
   flush();
   return changed ? out : items;
+}
+
+function isNewDay(before: TimelineItem, after: TimelineItem): boolean {
+  const one = dayKeyFromTimestamp((before as { timestamp?: string }).timestamp);
+  const other = dayKeyFromTimestamp((after as { timestamp?: string }).timestamp);
+  return Boolean(one && other && one !== other);
 }
 
 /** Thoughts in a row with no call to ride in are one quiet line (Grok writes a dozen between two replies). */

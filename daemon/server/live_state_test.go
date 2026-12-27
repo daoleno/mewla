@@ -3,6 +3,7 @@ package server
 import (
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"github.com/daoleno/mewla/daemon/push"
 	"io"
 	"net/http"
@@ -107,7 +108,6 @@ func TestLiveStateGetReportsCurrentState(t *testing.T) {
 	f.set(brain.Snapshot{
 		Workers:     []brain.WorkerRef{{ID: "w1", Name: "main:7", Status: "running", Phase: "releasing", Delegated: true, StartedAt: &started}},
 		CurrentWork: []brain.CurrentWork{{ID: "work-1", Title: "perpetuo-fre17-18", AttemptSessionID: "w1"}},
-		Objective:   &brain.Objective{Title: "ship", Total: 5, Done: 2},
 	})
 	f.send(t, map[string]any{"type": "live_state_get", "request_id": "r1"})
 	message := readWebSocketType(t, f.conn, "live_state")
@@ -115,7 +115,7 @@ func TestLiveStateGetReportsCurrentState(t *testing.T) {
 		message = readWebSocketType(t, f.conn, "live_state")
 	}
 	state := message["live"].(map[string]any)
-	if state["kind"] != "running" || state["title"] != "perpetuo-fre17-18" || state["phase"] != "releasing" || state["done"] != float64(2) || state["total"] != float64(5) {
+	if state["kind"] != "running" || state["title"] != "perpetuo-fre17-18" || state["phase"] != "releasing" {
 		t.Fatalf("live = %v", state)
 	}
 	if state["seq"] == nil || state["epoch"] == nil || state["run_key"] == "" {
@@ -395,4 +395,130 @@ func TestLiveStateBroadcastShape(t *testing.T) {
 		t.Fatalf("broadcast must be exactly {type, live}, got %v", keys)
 	}
 	_ = io.Discard
+}
+
+// The page is sent again only when its rows are others: here because a day
+// passed on a result nobody took up, with no event at all.
+func TestTheWorkPageIsSentAgainWhenItsRowsMove(t *testing.T) {
+	now := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	back := now.Add(-23 * time.Hour)
+	snapshot := brain.Snapshot{CurrentWork: []brain.CurrentWork{{ID: "w1", Title: "Copy the data", Status: brain.WorkWaiting, List: brain.WorkListFacts{ReviewSince: &back}}}}
+	hub := &liveHub{}
+	if !hub.listMoved(snapshot, now) {
+		t.Fatal("the first page was not sent")
+	}
+	if hub.listMoved(snapshot, now.Add(time.Minute)) {
+		t.Fatal("the same page was sent again")
+	}
+	if !hub.listMoved(snapshot, now.Add(2*time.Hour)) {
+		t.Fatal("a result that became stuck did not move the page")
+	}
+}
+
+type fakeRefreshPusher struct {
+	fakeLivePusher
+	mu      sync.Mutex
+	wanted  bool
+	fail    bool
+	again   []map[string]any
+	changed int
+}
+
+func (p *fakeRefreshPusher) SetLiveRefresh(_ string, wanted bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.wanted = wanted
+}
+
+func (p *fakeRefreshPusher) LiveRefresh() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.wanted
+}
+
+func (p *fakeRefreshPusher) SendLive(map[string]any) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.changed++
+	if p.fail {
+		return errors.New("network")
+	}
+	return nil
+}
+
+func (p *fakeRefreshPusher) SendLiveRefresh(data map[string]any) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.again = append(p.again, data)
+	return nil
+}
+
+func (p *fakeRefreshPusher) counts() (changed, again int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.changed, len(p.again)
+}
+
+// An app on the phone that reads the counts can tell a quiet hour from a lost connection.
+func TestAnUnchangedLiveStateIsSaidAgainWhereItsCountsAreRead(t *testing.T) {
+	f := newLiveFixture(t)
+	pusher := &fakeRefreshPusher{}
+	f.server.pusher = pusher
+	hub := f.server.liveRuntime()
+	register := func(extra map[string]any) {
+		message := map[string]any{"type": "register_push", "push_token": "ExponentPushToken[x]", "server_ref": "srv", "live_state": true}
+		for key, value := range extra {
+			message[key] = value
+		}
+		f.send(t, message)
+		readWebSocketType(t, f.conn, "push_registered")
+	}
+	unsent := func() bool { hub.mu.Lock(); defer hub.mu.Unlock(); return hub.unsent }
+	quiet := liveRefreshAfter + time.Second
+
+	register(nil)
+	hub.projector.ObserveNow(live.Input{Snapshot: askingSnapshot()})
+	waitForLive(t, "the change", func() bool { changed, _ := pusher.counts(); return changed == 1 })
+	f.server.refreshLive(time.Now().Add(quiet))
+	if _, again := pusher.counts(); again != 0 {
+		t.Fatal("nobody reads the counts on this phone: nothing is said twice")
+	}
+
+	register(map[string]any{"live_refresh": true})
+	f.server.refreshLive(time.Now().Add(liveRefreshAfter - time.Minute))
+	if _, again := pusher.counts(); again != 0 {
+		t.Fatal("said again too soon")
+	}
+	at := time.Now().Add(quiet)
+	f.server.refreshLive(at)
+	f.server.refreshLive(at.Add(20 * time.Second))
+	waitForLive(t, "the refresh", func() bool { _, again := pusher.counts(); return again == 1 })
+	if seq := pusher.again[0]["seq"]; seq != "1" {
+		t.Fatalf("the same state keeps its number, got %v", seq)
+	}
+
+	// A push that failed is said again within about a minute, an ending included.
+	pusher.mu.Lock()
+	pusher.fail = true
+	pusher.mu.Unlock()
+	hub.projector.ObserveNow(live.Input{})
+	waitForLive(t, "the failed push", unsent)
+	f.server.refreshLive(time.Now().Add(61 * time.Second))
+	waitForLive(t, "the ending, again", func() bool { _, again := pusher.counts(); return again == 2 && !unsent() })
+	// Nothing runs or waits, and the phone knows: silence.
+	f.server.refreshLive(time.Now().Add(2 * quiet))
+	time.Sleep(30 * time.Millisecond)
+	if _, again := pusher.counts(); again != 2 {
+		t.Fatal("an idle state is not said again")
+	}
+}
+
+// What ran before a restart may still stand on the phone.
+func TestIdleAfterARestartReachesAPhoneWhoseCountsAreRead(t *testing.T) {
+	f := newLiveFixture(t)
+	pusher := &fakeRefreshPusher{wanted: true}
+	f.server.pusher = pusher
+	f.server.liveRuntime().projector.ObserveNow(live.Input{})
+	f.server.refreshLive(time.Now())
+	waitForLive(t, "the idle state", func() bool { changed, again := pusher.counts(); return changed == 0 && again == 1 })
 }

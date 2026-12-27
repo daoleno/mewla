@@ -73,6 +73,36 @@ type AgentEnd struct {
 	// it is started again although the outage is not over, and that start
 	// (counted like any other) is the test of the provider.
 	ProviderTest bool
+	// Runner is set when the agent ran on another computer than its Work's:
+	// what only that computer can say about starting it again there.
+	Runner *AgentRunner
+}
+
+// AgentRunner is what the computer an agent runs on knows about starting it
+// again: its programs and its provider, not those of the computer that owns
+// the Work.
+type AgentRunner struct {
+	// Missing says the agent's program is not installed, in words; "" when it
+	// is there.
+	Missing string
+	// Updated: the program was replaced on disk while the agent ran.
+	Updated bool
+	// Conversation is the one the agent announced it was in; "" when it
+	// announced none.
+	Conversation string
+	// Outage is set while the agent's provider refuses its requests there.
+	Outage *ProviderOutage
+}
+
+// AgentStarter is the running computer's half of a relaunch. The ledger that
+// owns the Work decides whether an agent is started again; how it is started
+// (environment, route, workspace) is always this computer's own.
+type AgentStarter interface {
+	// AgentRunner answers for an agent that was launched with launch.
+	AgentRunner(launch string, end AgentEnd) AgentRunner
+	// LaunchAgain completes plan, a relaunch, with launch resuming the plan's
+	// conversation; or turns it into a report of why it can't start here.
+	LaunchAgain(plan AgentRelaunchPlan, launch string, end AgentEnd) AgentRelaunchPlan
 }
 
 // Cause says how the agent ended, in words: "was killed (SIGKILL)", "exited
@@ -144,10 +174,12 @@ type AgentRelaunchPlan struct {
 	Cwd   string
 	Agent string
 	// Command is the agent's launch, resuming its conversation; Env is the
-	// launch environment (progress tools, a Model Profile route).
+	// launch environment (progress tools, a Model Profile route). Env and
+	// PrepareWorkspace are the running computer's (AgentStarter) and never
+	// cross to another one.
 	Command          string
-	Env              map[string]string
-	PrepareWorkspace func(command, cwd string, env map[string]string) (string, error)
+	Env              map[string]string                                                `json:"-"`
+	PrepareWorkspace func(command, cwd string, env map[string]string) (string, error) `json:"-"`
 	Conversation     string
 	// Attempt is this relaunch's number within the bound's window.
 	Attempt int
@@ -678,6 +710,19 @@ func (s *agentRelaunchSupervisor) holds(sessionID, turnID string) bool {
 	return turnID == "" || held.turnID == turnID
 }
 
+// endIsStale reports a Session seen ended by a poll or pass that something
+// has changed since, such as its agent starting again: a slow pass can come to
+// it only then, with the new agent's Turn in hand, and that Turn is not the
+// one that ended. An agent that did end is seen again by the next one.
+func (w *Watcher) endIsStale(item preparedPollWorker) bool {
+	if item.alive {
+		return false
+	}
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.workerEpoch[item.id] != item.epoch
+}
+
 // observeAgentEnd is called for every polled delegated Session before its
 // Turn facts are applied. It returns hold=true when the ended program is being
 // relaunched, so its death must not reach the Turn ledger, and words to carry
@@ -878,6 +923,31 @@ func (w *Watcher) storeAgentEnd(sessionID string, record agentEndRecord) {
 	if err != nil {
 		logger.Warn("agent relaunch cannot keep the decision", applog.Err(err), applog.Session(sessionID))
 	}
+}
+
+// KeepConversation keeps the conversation a Session's agent announced with the
+// Session, as long as it lasts: an agent that ends at once, or while this
+// daemon starts again, is still resumed in it.
+func (w *Watcher) KeepConversation(sessionID, conversation string) {
+	sessionID, conversation = strings.TrimSpace(sessionID), strings.TrimSpace(conversation)
+	if w == nil || conversation == "" || !w.sessions().validID(sessionID) {
+		return
+	}
+	if err := w.sessions().setRelaunchData(sessionID, hostDataConversation, conversation); err != nil {
+		logger.Warn("cannot keep the conversation with its Session", applog.Err(err), applog.Session(sessionID))
+	}
+}
+
+// KeptConversation is the conversation KeepConversation kept last, or "".
+func (w *Watcher) KeptConversation(sessionID string) string {
+	if w == nil || !w.sessions().validID(strings.TrimSpace(sessionID)) {
+		return ""
+	}
+	conversation, err := w.sessions().relaunchData(strings.TrimSpace(sessionID), hostDataConversation)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(conversation)
 }
 
 // relaunchAgent starts the ended agent again in its Session and conversation.

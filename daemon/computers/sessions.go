@@ -315,6 +315,7 @@ type sessions struct {
 func (m *Manager) Bind(w *watcher.Watcher, ledger watcher.TurnLedger, spawn SpawnFunc) {
 	m.mu.Lock()
 	m.sess = &sessions{watcher: w, ledger: ledger, spawn: spawn, epoch: newContextToken(), seq: map[string]uint64{}, applied: map[string]appliedSeq{}}
+	m.here = w
 	m.mu.Unlock()
 	w.SetRemoteSessions(remoteRouter{m: m})
 	w.ObserveSessions(m.forwardLentEvent)
@@ -871,7 +872,10 @@ func (m *Manager) replaced(record lentSession) bool {
 	if record.PaneGeneration == "" {
 		return false
 	}
-	owned, err := m.sess.watcher.ResolveOwnedGeneration(record.Session)
+	// Read only: every call of the owner asks this, also while an ended agent
+	// is being started again, and proving ownership then would report its turn
+	// as lost.
+	owned, err := m.sess.watcher.ResolveDelegatedControl(record.Session)
 	return err == nil && owned.PaneGeneration != "" && owned.PaneGeneration != record.PaneGeneration
 }
 
@@ -958,7 +962,7 @@ func (m *Manager) resyncLent(key string) {
 	// What the owner hears is the projection after this computer's first
 	// full look at its Sessions, never the blank one of a fresh start.
 	ready, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	_ = m.sess.watcher.WaitForSnapshot(ready)
+	_ = m.sess.watcher.WaitForLentSnapshot(ready, m.PeerName(key))
 	cancel()
 	m.mu.Lock()
 	var records []lentSession

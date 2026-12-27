@@ -55,7 +55,7 @@ STUB
   done
   WIDS=()
   for i in $(seq "$N"); do
-    $ENVI "$V/mewla" worker spawn -executor claude -name "aub-vscreen-$i" -cwd "$V/cwd" -prompt "idle" -state-dir "$V/state" >"$V/spawn-$i.json"
+    $ENVI "$V/mewla" worker spawn -new-thing "aub-vscreen-$i" -executor claude -name "aub-vscreen-$i" -cwd "$V/cwd" -prompt "idle" -state-dir "$V/state" >"$V/spawn-$i.json"
     WIDS+=("$(python3 -I -c "import json;print(json.load(open('$V/spawn-$i.json'))['worker']['id'])")")
   done
   for w in "${WIDS[@]}"; do

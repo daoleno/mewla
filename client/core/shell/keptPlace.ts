@@ -25,7 +25,7 @@ export const KEPT_PLACE_MS = 30_000;
  * wait for the person's own restart.
  */
 const REOPENED: ReadonlySet<string> = new Set([
-  "home", "session", "allSessions", "computer", "peer", "workDetail", "workFile", "calendar", "item", "run", "triggers", "trigger", "triggerCheck",
+  "home", "session", "allSessions", "computer", "peer", "workDetail", "workThing", "workFile", "calendar", "item", "run", "triggers", "trigger", "triggerCheck",
   "settings", "settings-permissions", "settings-agents", "settings-licenses", "settings-license", "stats", "resources",
 ]);
 

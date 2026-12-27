@@ -1,0 +1,36 @@
+/* The store pictures in the landing page's own look: its tokens, fonts and paper are site/paper.css's (light, and dark for
+   one picture), its cats site/landing's. Sizes are in --u, a hundredth of the picture's width. */
+*{box-sizing:border-box}
+html,body{margin:0;width:100vw;height:100vh;overflow:hidden}
+body{--u:1vw;--k:1;--top:62;--wide:88;--pad:1.9;--round:14;position:relative;isolation:isolate;background:var(--paper);color:var(--ink);font:4vw/1.35 DM,sans-serif;letter-spacing:-.02em}
+body.cream{background:var(--surface)}
+body:before{z-index:0!important}
+.stripe{position:absolute;z-index:3;inset:0 0 auto;height:calc(3*var(--k)*var(--u));background:var(--stripe)}
+.words{position:absolute;z-index:3;inset:calc(var(--at,11)*var(--u)) 0 auto;text-align:center}
+h1{margin:0;font:800 calc(var(--h)*var(--k)*var(--u))/.98 InterDisplay,sans-serif;letter-spacing:-.051em}
+h1 span,h1 em{display:block;white-space:nowrap}
+h1 em{font:italic 700 .96em/1.02 Fraunces,serif;letter-spacing:-.05em;color:var(--soft)}
+.line{margin:calc(2.6*var(--k)*var(--u)) 0 0;font-size:calc(4.9*var(--k)*var(--u));line-height:1.25;white-space:nowrap}
+.cat{position:absolute;z-index:4;height:auto;filter:drop-shadow(0 .5vw .3vw #59381c22) drop-shadow(0 2.6vw 3vw #4a2c1a2e)}
+.flight{position:absolute;top:0;z-index:1;overflow:visible}
+.flight path{fill:none;stroke:color-mix(in srgb,var(--soft) 80%,transparent);stroke-width:.75;stroke-dasharray:1.7 2.1;stroke-linecap:round}
+.device{position:absolute;z-index:2;left:50%;top:calc(var(--top)*var(--u));width:calc(var(--wide)*var(--u));transform:translateX(-50%);padding:calc(var(--pad)*var(--u));border-radius:calc(var(--round)*var(--u));
+  background:linear-gradient(120deg,#54585f,#17191d 12%,#0c0d10 88%,#5b5f66);box-shadow:0 0 0 calc(.35*var(--k)*var(--u)) #2b2e33,0 calc(4*var(--k)*var(--u)) calc(9*var(--k)*var(--u)) #1430683d}
+.screen{position:relative;overflow:hidden;border-radius:calc((var(--round) - var(--pad))*var(--u))}
+.screen img{display:block;width:100%}
+.camera{position:absolute;z-index:3;left:50%;transform:translateX(-50%);background:#000;border-radius:99vw}
+.iphone .camera{top:1.35%;width:28.5%;height:3.9%}
+.android{--k:.88;--at:8.5;--top:49;--wide:76;--pad:1.5;--round:8.5}
+.android .flight{top:-7vw}
+.android .camera{top:.85%;width:5%;aspect-ratio:1}
+.tablet{--k:.4;--at:3.1;--top:13.6;--wide:74;--pad:.9;--round:2.6}
+.tablet h1{--h:12.6!important;display:flex;justify-content:center;gap:.26em}
+.tablet .line,.tablet .camera,.tablet .flight{display:none}
+.feature{--k:1}
+.feature .stripe{height:14px}
+.feature .words{inset:118px auto auto 60px;text-align:left}
+.feature h1{--h:7.3}
+.feature .line{margin-top:24px;font-size:23px}
+.feature .cat{width:450px;right:26px;top:112px}
+.feature .flight{inset:0}
+.feature .flight path{stroke-width:4;stroke-dasharray:9 12}

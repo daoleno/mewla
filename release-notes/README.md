@@ -42,7 +42,7 @@ version without one, so a manual tag cannot ship one either.
 - **media.scene**: the loop drawn in `client/ui/whatsnew/scenes.tsx` (`chat-card`, `update-restart`,
   `agent-windows`, `browser-survives`, `network-hop`, `update-line`, `chat-diagram`, `chat-copy`, `screen-reflow`, `screen-pointer`, `screen-clipboard`, `picture-save`,
   `work-menu`, `trigger-watch`, `share-in`, `attach-sheet`, `git-button`, `work-closes`, `mac-app`, `mac-window`,
-  `image-drop`, `page-zoom`, `long-chat`, `tool-ledger`, `any-provider`, `provider-presets`, `provider-usage`, `wide-beside`, `preview-beside`, `mail-code`, `computers-yes`, `live-reply`, `work-parts`, `stats-where`, `terminal-light`, `pane-toggles`, `mac-inspector`, `mac-settings`, `icon-motion`, `side-swipe`, `devices-one-row`, `settings-one-place`, `sign-in-ways`, `google-accounts`, `computer-switch`, `answer-in-row`, `long-sleep`). A new feature usually gets a new scene there;
+  `image-drop`, `page-zoom`, `long-chat`, `tool-ledger`, `any-provider`, `provider-presets`, `provider-usage`, `wide-beside`, `preview-beside`, `mail-code`, `computers-yes`, `live-reply`, `work-parts`, `stats-where`, `terminal-light`, `pane-toggles`, `mac-inspector`, `mac-settings`, `icon-motion`, `side-swipe`, `devices-one-row`, `settings-one-place`, `sign-in-ways`, `google-accounts`, `computer-switch`, `answer-in-row`, `work-page`, `long-sleep`). A new feature usually gets a new scene there;
   `WhatsNew.test.tsx` fails on a name the app does not draw. To look at them: `client/scripts/shots.sh --entry
   ui/whatsnew/testing/ScenesShots.tsx scripts/shots/whatsnew-scenes.js` (frames of each loop), and
   `--entry ui/whatsnew/testing/WhatsNewShots.tsx` with `scripts/shots/whatsnew.js` (the sheet) or

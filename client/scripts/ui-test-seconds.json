@@ -68,7 +68,7 @@
   "computer/regress/RemoteWork.test.tsx": 74,
   "crash/CrashReports.test.tsx": 6,
   "enrollment/Enrollment.test.tsx": 15,
-  "fixture/AppStoreShots.test.tsx": 17,
+  "fixture/store/StoreShots.test.tsx": 17,
   "fixture/AppStoreVideo.test.tsx": 2,
   "fixture/Comics.test.tsx": 21,
   "fixture/DeviceShots.test.tsx": 12,

@@ -286,7 +286,7 @@ func TestAnAskIsReadOnlyFromTheTurnsOwnLastMessage(t *testing.T) {
 	}
 	f.says("", "")
 	words, _, _ := f.service.workerSaid(item)
-	brief, _, _, _ := f.service.progressBrief(item, &words.message)
+	brief, _, _, _, _ := f.service.progressBrief(item, &words.message)
 	if !strings.Contains(brief, "Review PRs 11 and 12 before merge | handled: PRs 11 and 12 are merged") {
 		t.Errorf("the judge is not told the ask was handled:\n%s", brief)
 	}

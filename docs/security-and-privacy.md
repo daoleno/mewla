@@ -277,6 +277,11 @@ paired browser keeps its key in local storage, which is weaker: pair only
 browser profiles you control. Mewla for Mac reads a file only when you give it
 one (**+**, drop or paste).
 
+On Android, another app on the phone can read two numbers from Mewla, how many
+things need you and how many are in progress, once you allow it in Android's
+own dialog. It gets nothing else
+([how it works](notifications.md#share-the-counts-with-another-app)).
+
 ## Outbound connections
 
 The daemon connects out only for features you use:
@@ -289,7 +294,7 @@ The daemon connects out only for features you use:
 | Your model provider | Codex and Claude Code requests through the local gateway |
 | `connect.mewla.ai` | Mewla's account service: remote access sign-in, Friends, Slack sign-in, usage counts (hourly unless off) |
 | Mewla Relay (hosts the account service assigns) | While remote access is on |
-| Extension services | Calls Brain or Workers make. Hyperliquid gets addresses, the API wallet address and signed orders, never the key. AWS calls use the CLI's own local profile |
+| Extension services | Calls Brain or Workers make. Hyperliquid gets addresses, the API wallet address and signed orders, never the key. WeRead (Tencent) gets your key, the calls' arguments, and with a search or recommendation the question that led to it. AWS calls use the CLI's own local profile |
 | Cloudflare | A Quick Tunnel you start |
 | `api.mewlamail.com` | While Agent Mail is on and has addresses |
 

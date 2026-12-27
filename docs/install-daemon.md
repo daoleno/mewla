@@ -29,7 +29,7 @@ progress bar.
 
 | Flag | Variable | Effect |
 | --- | --- | --- |
-| `--version <tag>` | `MEWLA_VERSION=v0.5.14` | Install this release tag, beta included |
+| `--version <tag>` | `MEWLA_VERSION=v0.5.19` | Install this release tag, beta included |
 | `--install-dir DIR` | `MEWLA_INSTALL_DIR` | Install into this user-owned directory |
 | `--no-path-update` | `MEWLA_NO_PATH_UPDATE=1` | Do not edit your shell profile |
 | `--no-telemetry` | `MEWLA_NO_TELEMETRY=1` | Turn [usage counts](security-and-privacy.md#usage-counts) off before Mewla first starts |
@@ -269,8 +269,9 @@ downloads the APK, checks it against the signed release manifest, and opens
 Android's installer for you to confirm. The first time, allow Mewla to install
 apps (**Allow app installs → Continue**).
 
-The Play build and the APK are signed differently, so Android will not update
-one with the other. To switch, uninstall first and pair again.
+The Play build leaves out [Phone use](phone.md). To get it, install the APK of
+the same or a newer version over the Play build: both carry the same signature,
+so your pairing and drafts stay.
 
 ### iOS
 
@@ -279,7 +280,7 @@ Install [Mewla from the App Store](https://apps.apple.com/app/mewla/id6846463285
 For the newest build, or where your country's store does not have it, open the
 [TestFlight link](https://testflight.apple.com/join/mG4MkEp3) on your iPhone,
 install TestFlight if asked, then tap **Accept** and **Install**
-**Mewla Preview**. When a newer build is in TestFlight, **Settings** shows
+**Mewla**. When a newer build is in TestFlight, **Settings** shows
 **Update available**, and **Update** opens TestFlight.
 
 #### Build the iOS app from source

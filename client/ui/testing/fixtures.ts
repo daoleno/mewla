@@ -26,7 +26,8 @@ export const zoneTable = (zones: string[]) => ({
 export function phoneHost(daemon: Record<string, unknown>, extra: Record<string, (data: any) => unknown> = {}) {
   const secure = new Map<string, string>();
   return {
-    params: { daemon },
+    // No Christmas (ui/season) but where a test asks for it.
+    params: { daemon, christmas: false },
     handlers: {
       "secure.get": ({ key }: { key: string }) => secure.get(key) ?? null,
       "secure.set": ({ key, value }: { key: string; value: string }) => void secure.set(key, value),

@@ -34,7 +34,7 @@ on:
         description: "How many of the newest builds to list"
         required: false
         type: string
-        default: "5"
+        default: "10"
       dry_run:
         description: "Only show what the review queue would submit or expire"
         required: false
@@ -103,7 +103,7 @@ jobs:
           MEWLA_ASC_API_KEY_BASE64: ${{ secrets.MEWLA_ASC_API_KEY_BASE64 || secrets.ZEN_ASC_API_KEY_BASE64 }}
           MEWLA_ASC_ISSUER_ID: ${{ secrets.MEWLA_ASC_ISSUER_ID }}
           ASC_KEY_PATH: ${{ runner.temp }}/mewla-asc-individual-key.p8
-          BUILDS: ${{ inputs.builds || '5' }}
+          BUILDS: ${{ inputs.builds || '10' }}
         run: |
           set -euo pipefail
           [[ "$BUILDS" =~ ^[1-9][0-9]?$ ]] || {

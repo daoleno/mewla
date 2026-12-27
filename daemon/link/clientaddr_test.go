@@ -18,7 +18,7 @@ import (
 
 func TestRelayReportsEachClientAddressToTheHandler(t *testing.T) {
 	relayTLS, relayRoots, relayServerName := relayTLSFixture(t)
-	fixture := startRelayFixture(t, relayTLS, "", "")
+	fixture := startRelayFixture(t, relayTLS)
 	stateDir := t.TempDir()
 	authManager, err := auth.NewManager(stateDir)
 	if err != nil {

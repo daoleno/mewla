@@ -775,7 +775,7 @@ func registerRelay(
 		candidate: candidate,
 		conn:      conn,
 		grant:     message.Grant,
-		rtt:       time.Since(startedAt) + testRelayDelay(candidate),
+		rtt:       relayRTT(candidate, time.Since(startedAt)),
 	}, nil
 }
 

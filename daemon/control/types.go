@@ -118,6 +118,7 @@ type Request struct {
 	CalendarItem         *calendar.Item                      `json:"calendar_item,omitempty"`
 	Trigger              *trigger.Trigger                    `json:"trigger,omitempty"`
 	BrainWork            *brain.Work                         `json:"brain_work,omitempty"`
+	Thing                brain.ThingRef                      `json:"thing,omitzero"`
 	BrainWorkEvent       *brain.WorkEvent                    `json:"brain_work_event,omitempty"`
 	BrainWorkDisposition *brain.WorkReviewDispositionRequest `json:"brain_work_disposition,omitempty"`
 	WorkID               string                              `json:"work_id,omitempty"`

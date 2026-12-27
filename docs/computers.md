@@ -146,7 +146,7 @@ on a view of its terminal, and says once that updating Mewla there brings the ch
 From a terminal:
 
 ```sh
-mewla worker spawn -computer mac -executor claude -cwd ~/Projects/site -context ./brief "…"
+mewla worker spawn -new-thing "The site on the Mac" -computer mac -executor claude -cwd ~/Projects/site -context ./brief "…"
 ```
 
 - `worker send`, `capture`, `answer`, `status`, `close` and `release` take the
@@ -156,6 +156,11 @@ mewla worker spawn -computer mac -executor claude -cwd ~/Projects/site -context 
   `mewla computers read mac:<path>`. On its Work's page, the latest report
   comes first and the files it names open from that computer, never a file at
   the same path here; offline, or with its yes taken back, the file says so.
+- One `-context` folder holds up to 32 MB in 500 files. The other computer
+  keeps a copy for 14 days after its last change, and longer while a Session
+  there uses it. Past 2 GB of copies no Session uses, or with under 1 GB of
+  disk free there, the oldest go first; one changed in the last day stays.
+  That needs Mewla 0.5.17 or later on the computer the Worker runs on.
 - Retries and continuations of a Work go to the same computer.
 - On the other computer, `worker list` shows the Worker with `lent_to`. Its
   own Brain cannot send to, answer or close it; you can still use its
@@ -242,6 +247,13 @@ the agent once; one that still could not be proven to arrive says **Not sent**
 and leaves the choice to you. Starting a
 Worker, reading a file or running a command fails at once while the computer
 is offline.
+
+If a Worker's agent there is killed or crashes, that computer starts it again in
+the same conversation, as Mewla does here, once this one says so: the Worker
+keeps its id, and the turn that was cut off is carried on. Several at once come
+back about five seconds apart. While this computer is away or slow the Worker
+waits for it, and that computer's own Sessions carry on. Both computers need
+Mewla 0.5.16 or later.
 
 "Connected, but not answering" in `mewla computers list` means the link is
 open but nothing has come back over it for 25 seconds. The app shows the

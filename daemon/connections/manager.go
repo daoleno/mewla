@@ -25,9 +25,12 @@ import (
 )
 
 type record struct {
-	Account Account           `json:"account"`
-	Spec    json.RawMessage   `json:"spec,omitempty"`
-	CLI     *cloudAccount     `json:"cli,omitempty"`
+	Account Account         `json:"account"`
+	Spec    json.RawMessage `json:"spec,omitempty"`
+	CLI     *cloudAccount   `json:"cli,omitempty"`
+	// Subject is the service's own id of the person signed in (WeRead), by
+	// which a new key finds the account it renews. Never sent to clients.
+	Subject string            `json:"subject,omitempty"`
 	OAuth   *oauthAccount     `json:"oauth,omitempty"`
 	Grants  map[string]string `json:"grants"` // grant is bound to the full discovered tool definition
 	// Updates holds tools the service added or changed that wait for the
@@ -488,6 +491,10 @@ func (m *Manager) Handle(parent context.Context, q Request) (response Response, 
 		}
 		// Waiting for mail takes as long as the call asks.
 		if response, handled, err := m.invokeMailAccount(parent, q); handled {
+			return response, err
+		}
+		// One WeRead answer can take many requests to its gateway.
+		if response, handled, err := m.invokeWeReadAccount(parent, q); handled {
 			return response, err
 		}
 	}

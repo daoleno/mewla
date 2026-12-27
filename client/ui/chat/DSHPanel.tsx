@@ -1,5 +1,6 @@
 import { cleanup, signal, Text, untracked, View } from "nsh";
 import { SELECTION } from "./TimelineRows";
+import { DockLine } from "./Composer";
 import { Button, Input, TextView } from "nsh/base";
 import { GuardedSheet as Sheet } from "../shell/AppSheet";
 import { dshInteraction, watchDSHInteractions, type DSHAnswer, type DSHInteraction, type DSHInteractionSnapshot, type DSHSessionRun } from "../../core/session/dshInteractions";
@@ -66,7 +67,7 @@ export function DSHPanel(props: { transport: Transport; run: DSHSessionRun }) {
           <Text class="flex-1 text-sub font-semibold">{first()!.payload.type === "approval/requested" ? "Permission requested" : "Answer requested"}</Text>
           <Button testID="dsh-review" onPress={() => open.set(true)}><Text class="text-sub font-semibold text-primary">Review</Text></Button>
         </View></If>
-      <If when={error()}><Text class="pb-1.5 text-sub text-destructive">{error()}</Text></If>
+      <If when={error()}><DockLine class="text-destructive">{error()}</DockLine></If>
       <Sheet open={open() && Boolean(first())} onOpenChange={({ open: next }) => open.set(next)} closeOnSwipe
         popupClass="rounded-t-(--radius-sheet) bg-background pt-4" sidePadding={16} backdropClass="bg-black/40">
         <View class="gap-3 pb-8">

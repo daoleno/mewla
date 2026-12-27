@@ -59,7 +59,7 @@ async function stopMewla(): Promise<void> {
   showMainWindow();
   const answer = await showAlert({
     title: "Stop Mewla on this Mac?",
-    description: stopWords(untracked(trayState).runningCount),
+    description: stopWords(untracked(workers).filter((worker) => worker.status === "running").length),
     actions: [
       { id: "cancel", label: "Cancel", role: "cancel" },
       { id: "stop", label: "Stop Mewla", role: "destructive" },

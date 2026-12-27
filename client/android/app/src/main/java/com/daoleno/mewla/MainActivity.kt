@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(state: Bundle?) {
     super.onCreate(state)
-    nsh = NshView(this)
+    nsh = MenuIconsView(this)
     val params = buildMap<String, Any> {
       put("deviceName", deviceName())
       put("googleLoopback", true)

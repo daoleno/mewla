@@ -28,7 +28,7 @@ describe("Open on another computer, and back", () => {
     { id: "s3", name: "Lab", url: "ws://127.0.0.1:3/ws", daemonId: DECOY, daemonPublicKey: "f".repeat(64) },
   ]) };
   const start = async (plans?: Record<string, { delayMs?: number; fail?: string }[]>) => {
-    const app = await open(APP, { host: { ...phoneHost(desk), params: { daemon: { ...desk, ...(plans ? { plans } : {}) }, daemons: { "127.0.0.1:2/": lab, "127.0.0.1:3/": decoy } } } as never, storage, platform: "android", network: expoTokenService });
+    const app = await open(APP, { host: { ...phoneHost(desk), params: { christmas: false, daemon: { ...desk, ...(plans ? { plans } : {}) }, daemons: { "127.0.0.1:2/": lab, "127.0.0.1:3/": decoy } } } as never, storage, platform: "android", network: expoTokenService });
     await app.waitFor("id:home-cat", { timeout: 15_000 });
     return app;
   };

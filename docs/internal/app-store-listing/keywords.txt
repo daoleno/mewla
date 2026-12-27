@@ -1,0 +1,1 @@
+assistant,automation,orchestrator,coding,terminal,remote,desktop,tasks,workflow,developer,llm,server

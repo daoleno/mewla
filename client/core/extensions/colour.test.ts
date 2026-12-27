@@ -13,6 +13,7 @@ describe("an extension's mark (SPEC §10.4)", () => {
     expect(serviceLead("slack")).toEqual({ kind: "mark", mark: "slack" });
     expect(serviceLead("gws")).toEqual({ kind: "mark", mark: "google" });
     expect(serviceLead("gcp")).toEqual({ kind: "mark", mark: "googlecloud" });
+    expect(serviceLead("weread")).toEqual({ kind: "mark", mark: "weread" });
   });
 
   test("a custom service is its kind's glyph, and an unknown one the puzzle, on the neutral tile", () => {

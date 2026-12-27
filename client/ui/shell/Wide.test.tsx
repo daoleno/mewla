@@ -53,7 +53,7 @@ describe("the wide layout (SPEC §14)", () => {
     const app = await open(APP, { ...desk, host: webHost({ brain: {}, worker_sessions: sessions }) });
     await app.waitFor("id:left-pane", { timeout: 10_000 });
     // The title is one word; the counts are on the section labels (owner 12-11), which no width wraps or measures.
-    await app.waitUntil(() => app.texts().includes("Work") && app.shows("id:tray-running >> text:Running") && app.shows("id:tray-running >> text:2"), { timeout: 10_000 });
+    await app.waitUntil(() => app.texts().includes("Work") && app.shows("id:tray-progress >> text:In progress") && app.shows("id:tray-progress >> text:2"), { timeout: 10_000 });
     expect(app.shows("id:tray-needs >> text:Needs you")).toBe(true);
     expect(app.shows("id:tray-needs >> text:1")).toBe(true);
     expect(app.texts()).toContain("Desk");
@@ -61,7 +61,7 @@ describe("the wide layout (SPEC §14)", () => {
     expect(app.texts()).toContain("Ctrl K");
     expect(app.shows("id:mac-place-brain")).toBe(true);
     expect(app.shows("id:tray-needs")).toBe(true);
-    expect(app.count("id:tray-running >> id:tray-row")).toBe(2);
+    expect(app.count("id:tray-progress >> id:tray-row")).toBe(2);
     expect(app.shows("id:mac-place-all")).toBe(true);
     // The pane holds the cat and the tray: Brain's header draws neither (no second cat, no state control).
     expect(app.count("id:home-cat")).toBe(1);
@@ -74,12 +74,12 @@ describe("the wide layout (SPEC §14)", () => {
   test("a left-pane row replaces the page above Brain, so Back always leads to Brain", async () => {
     const app = await open(APP, { ...desk, host: webHost({ brain: {}, worker_sessions: [running("w1", "api"), running("w2", "docs")], conversations: { w1: [], w2: [] } }) });
     await app.waitFor("id:left-pane", { timeout: 10_000 });
-    await app.waitUntil(() => app.count("id:tray-running >> id:tray-row") === 2, { timeout: 10_000 });
+    await app.waitUntil(() => app.count("id:tray-progress >> id:tray-row") === 2, { timeout: 10_000 });
     await settle(app);
-    await app.press("id:tray-running >> text:api");
+    await app.press("id:tray-progress >> text:api");
     await app.waitUntil(() => routes(app).join(" ") === "home session:w1");
-    expect(app.count("id:tray-running >> id:selected-well")).toBe(1);
-    await app.press("id:tray-running >> text:docs");
+    expect(app.count("id:tray-progress >> id:selected-well")).toBe(1);
+    await app.press("id:tray-progress >> text:docs");
     await app.waitUntil(() => routes(app).join(" ") === "home session:w2");
     await app.press("id:mac-place-all");
     await app.waitUntil(() => routes(app).join(" ") === "home allSessions");
@@ -97,7 +97,7 @@ describe("the wide layout (SPEC §14)", () => {
     const app = await open(APP, { ...desk, host: webHost({ brain, worker_sessions: [running("w1", "api")], conversations: { w1: [] } }) });
     await app.waitFor("id:tray-request", { timeout: 10_000 });
     await settle(app);
-    await app.press("id:tray-running >> text:api");
+    await app.press("id:tray-progress >> text:api");
     await app.waitUntil(() => routes(app).join(" ") === "home session:w1");
     await app.press("id:tray-needs >> id:tray-request");
     await app.waitFor("id:tray-open-request >> text:rm -rf build");
@@ -392,17 +392,15 @@ describe("dialogs and popovers on wide (SPEC §14.2)", () => {
     expect(app.shows("id:brain-menu-popover")).toBe(false);
   }, 20_000);
 
-  test("the tray's ⋯ is a popover; Sort is a second popover with the order checked", async () => {
+  test("the tray's ⋯ is a popover of Services", async () => {
     const app = await open(APP, { ...desk, host: webHost() });
     await app.waitFor("id:left-pane");
     await settle(app);
     await app.press("id:tray-menu");
     await app.waitFor("id:tray-menu-popover");
-    await app.press("id:menu-item-sort");
-    await app.waitFor("id:menu-item-activity");
-    await app.press("id:menu-item-activity");
-    await app.waitUntil(() => app.storage()["mewla:tray:sort"] === "activity");
-    expect(app.shows("id:menu-popover")).toBe(false);
+    expect(app.shows("id:menu-item-sort")).toBe(false);
+    await app.press("id:menu-item-services");
+    await app.waitUntil(() => !app.shows("id:tray-menu-popover"));
   }, 20_000);
 });
 
@@ -447,12 +445,12 @@ describe("beside: a preview opens next to Brain's thread (core/web/beside.ts)", 
   test("a big window is the laptop's layout: Brain's thread has the right pane, no board beside it, a Session covers it", async () => {
     const app = await open(APP, { ...big, width: 3440, height: 1440, host: webHost({ brain: { current_work: work }, worker_sessions: [running("w1", "api")], conversations: { w1: [] } }) });
     await app.waitFor("id:home-header", { timeout: 10_000 });
-    await app.waitUntil(() => app.count("id:tray-running >> id:tray-row") >= 1, { timeout: 10_000 });
+    await app.waitUntil(() => app.count("id:tray-progress >> id:tray-row") >= 1, { timeout: 10_000 });
     await settle(app);
     expect(app.shows("id:beside-pane")).toBe(false);
     expect(app.shows("id:work-board")).toBe(false);
     // A Session opens over Brain, one page with its view switch, as on a laptop.
-    await app.press("id:tray-running >> text:api");
+    await app.press("id:tray-progress >> text:api");
     await app.waitUntil(() => routes(app).join(" ") === "home session:w1");
     await app.waitFor("id:session-status");
     expect(app.shows("id:home-header")).toBe(false);

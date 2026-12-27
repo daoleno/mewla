@@ -19,7 +19,7 @@ const (
 	// lost turn left behind) says how to handle each kind of entry in its
 	// next action: cut at 360 runes, the unchecked and Trigger lines of
 	// noOwnerNext never reached Brain (12-16).
-	directWorkEventListNextActionRuneLimit = 2000
+	directWorkEventListNextActionRuneLimit = 2800
 	directWorkEventReferenceRuneLimit      = 512
 )
 

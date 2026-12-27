@@ -24,6 +24,7 @@ const tabUpdates = []; // chrome.tabs.update calls: [tabId, props]
 let attached = new Set();
 let refuseAttach = []; // errors the next attaches throw, in order
 let failNext = ''; // an error the next page command throws
+let afterFailure; // what Chrome does a moment after that error
 let frames = 2; // frames of other extensions in the page, taken out by frames.js
 const dropped = [];
 let nextScript = 1;
@@ -43,7 +44,7 @@ globalThis.chrome = {
     sendCommand: async (target, method, params) => {
       await null;
       if (!attached.has(target.tabId)) throw new Error(`Debugger is not attached to the tab with id: ${target.tabId}.`);
-      if (failNext) { const why = failNext; failNext = ''; throw new Error(why); }
+      if (failNext) { const why = failNext; failNext = ''; afterFailure?.(); afterFailure = undefined; throw new Error(why); }
       sent.push([method, params, target.sessionId]);
       if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: String(nextScript++) };
       return {};
@@ -160,12 +161,14 @@ assert.equal(ws.out.filter(m => m.params?.[1] === 'Target.detachedFromTarget' &&
 
 // ---- a command Chrome cut short by taking the tab says so --------------------------------------------------
 failNext = 'Detached while handling command.';
-const cut = page('Input.insertText', { text: '12345678' });
-await settle();
-frames = 1;
-attached.delete(7);
-events.debuggerDetach.fire({ tabId: 7 }, 'target_closed');
-const cutAnswer = await cut;
+// The detach comes a moment after the failure, inside the relay's wait for it. Its timer is set before the relay's
+// longer one, so a stalled machine cannot run them the other way round (a timer of the test's own, set later, could).
+afterFailure = () => setTimeout(() => {
+  frames = 1;
+  attached.delete(7);
+  events.debuggerDetach.fire({ tabId: 7 }, 'target_closed');
+}, 10);
+const cutAnswer = await page('Input.insertText', { text: '12345678' });
 assert.match(cutAnswer.error, /Input\.insertText was cut short: Chrome took this page from the browser tools for a moment/);
 assert.equal(heals.at(-1).outcome, 'healed');
 

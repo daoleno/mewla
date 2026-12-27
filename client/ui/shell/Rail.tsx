@@ -8,7 +8,7 @@ import { Icon, type IconName } from "../kit/Icon";
 import { showMenu } from "../kit/Menu";
 import { newSessionOpen } from "../screens/NewSession";
 import { StateDotMark } from "../tray/StateControl";
-import { brainTurn, refreshOpened, tray } from "../tray/state";
+import { brainTurn, tray } from "../tray/state";
 import { paletteOpen } from "./desktop/Overlays";
 import { rail, wide } from "./layout";
 import { railPages, type RailPressable as Pressable } from "./railPages";
@@ -25,7 +25,6 @@ const pageControls = computed((): Pressable[] => {
 function openState() {
   if (untracked(tray).state.kind === "pair") return openPage({ name: "computer" }, { name: "pair" });
   if (!untracked(homeShown)) return goHome({ tray: true });
-  if (!untracked(trayOpen)) refreshOpened();
   trayOpen.set(!untracked(trayOpen));
 }
 

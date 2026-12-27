@@ -40,6 +40,9 @@ type persisted struct {
 	// Sessions this computer runs for other computers' Brains (sessions.go).
 	Remote map[string]remoteWorker `json:"remote,omitempty"`
 	Lent   map[string]lentSession  `json:"lent,omitempty"`
+	// LeftBriefs are the brief folders of Sessions that stopped being lent and
+	// run on as this computer's own, by folder: kept while the Session is here.
+	LeftBriefs map[string]string `json:"left_briefs,omitempty"`
 	// Facts are ledger facts of lent Sessions whose owner could not be told
 	// yet, in the order they happened (ledger.go).
 	Facts []queuedFact `json:"facts,omitempty"`

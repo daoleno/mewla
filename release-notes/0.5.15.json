@@ -1,19 +1,23 @@
 {
   "version": "0.5.15",
-  "date": "2026-12-27",
+  "date": "2026-12-25",
   "highlights": [
     {
-      "id": "0.5.15-agents-up-to-date",
-      "title": "Every agent stays up to date",
-      "line": "Grok, OpenCode and pi update by themselves now too, and Brain moves along when it rests.",
+      "id": "0.5.15-work-page",
+      "title": "Work, readable at a glance",
+      "line": "One line for each task, with where it stands in a word.",
       "media": {
-        "scene": "update-restart"
+        "scene": "work-page"
       },
       "try": {
         "kind": "open",
-        "target": "computer"
+        "target": "sessions"
       }
     }
   ],
-  "fixes": []
+  "fixes": [
+    "In Chat, what Brain does without a word is now one row, not a tall list of spaced ones.",
+    "On Android, Make a comic and Copy message show Mewla's own icons in the message menu.",
+    "A task's line on the Work page changes only when something moved, and is shown whole."
+  ]
 }

@@ -53,8 +53,9 @@ One projection, `live.State`, from the Brain snapshot:
   report, else its start. A Work's row reads as its
   card: the judge's `shown` title and line, the Work's name and its Worker's
   words only until the judge has written them.
-- `running`, `queued` and `waiting` are the header's counts: a Work with several
-  Workers is one row, and a Session the person started counts too.
+- `running` and `waiting` are the In progress and Waiting counts of the Work
+  page, from the same list (`brain.NewWorkList`, `brain/work_list.go`): a Work
+  with several Workers is one row, and a Session the person started counts too.
   `needs_count` is the open-request count other computers show ("1 needs you"):
   Work questions, a Session's approvals or prompt (a delegated Worker's own
   report is Brain's, not the person's) and Brain's own prompt.
@@ -67,8 +68,6 @@ One projection, `live.State`, from the Brain snapshot:
   failing that, the Brain chat chips. `question` is
   `{"id", "kind": "work"|"chat", "work_id", "text", "choices"}`, at most three
   choices, shortened for a notification. `needs_count` counts every open ask.
-- `done` / `total` come from the current objective (`total` is 0 without one).
-  `Objective.Done` is exposed here and nowhere else on the wire.
 - `run_key` names the run: a new Worker starting, or a new question, is a new
   key. The phone uses it for "dismissed stays away until a new Work starts".
 - The payload stays well under 2 KB.

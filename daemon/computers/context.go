@@ -8,17 +8,26 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/daoleno/mewla/daemon/applog"
+	"github.com/daoleno/mewla/daemon/classifier"
+	"github.com/daoleno/mewla/daemon/platform"
+	"github.com/daoleno/mewla/daemon/watcher"
 )
 
 // A Worker's brief folder (worker spawn -context) travels with it: before
 // the Worker starts on another computer, its folder is copied there, under
 // that computer's state ("computers/from/<this computer>/<token>/<name>"),
 // and the brief names the copy. What the Worker writes there stays there and
-// is read back by path ("mac:/…/RESULT.md").
+// is read back by path ("mac:/…/RESULT.md"). Folders are kept contextKeep
+// after their last write; sooner, the oldest no Session here uses make room
+// for new ones (makeRoom).
 
 const (
 	methodContextPut = "context.put"
@@ -39,6 +48,13 @@ func newContextToken() string {
 	raw := make([]byte, 8)
 	_, _ = rand.Read(raw)
 	return hex.EncodeToString(raw)
+}
+
+// briefSessions is what the brief folders ask of this computer's Sessions
+// (*watcher.Watcher).
+type briefSessions interface {
+	Workers() []*classifier.Worker
+	ProbeSession(string) (watcher.SessionPresence, error)
 }
 
 // safeName is one path element a peer may choose.
@@ -98,7 +114,8 @@ func (m *Manager) serveContextPut(_ context.Context, peer Peer, raw json.RawMess
 	target := filepath.Join(dir, rel)
 	// This computer's own limits, whatever the sender keeps to (review
 	// fix 7): one brief folder holds at most maxContextFiles files and
-	// maxContextBytes, and a computer keeps at most maxContextFolders here.
+	// maxContextBytes, and a new one is taken only onto a disk with
+	// contextDiskFloor free.
 	if in.Offset < 0 || in.Offset+int64(len(in.Data)) > maxContextBytes {
 		return nil, CodedError("too_large", "a brief folder file is kept to %d MB here", maxContextBytes>>20)
 	}
@@ -219,18 +236,32 @@ func (m *Manager) lentContextDir(peer Peer, token, name string) (string, error) 
 	return dir, nil
 }
 
-// maxContextFolders is how many brief folders one computer keeps here.
-const maxContextFolders = 64
-
-// contextKeep is how long a brief folder no Worker here uses is kept.
+// contextKeep is how long a brief folder no Session here uses is kept.
 const contextKeep = 14 * 24 * time.Hour
 
-// contextRoom refuses a write that would take dir past its limits.
+// contextRecent is how long after its last write a brief folder is never
+// removed to make room.
+const contextRecent = 24 * time.Hour
+
+var (
+	// contextBudget is how much of one computer's brief folders that no
+	// Session here uses is kept before the oldest make room.
+	contextBudget int64 = 64 * maxContextBytes
+	// contextDiskFloor is the free disk under which no new brief folder is
+	// taken: what keeps another computer's briefs from filling this disk.
+	contextDiskFloor uint64 = 1 << 30
+	diskFree                = platform.DiskFree
+)
+
+// contextRoom refuses a write that would take dir past its limits, and makes
+// room for a brief folder that is new here.
 func (m *Manager) contextRoom(peer Peer, dir, target string, end int64) error {
 	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
-		folders, _ := os.ReadDir(m.contextRoot(peer))
-		if len(folders) >= maxContextFolders {
-			return CodedError("too_large", "%s already keeps %d brief folders from %s; older ones go after %d days", m.name(), len(folders), peerNameOr(peer), int(contextKeep.Hours()/24))
+		m.contextMu.Lock()
+		defer m.contextMu.Unlock()
+		m.makeRoom(peer, time.Now())
+		if m.diskShort() {
+			return CodedError("disk_full", "%s has less than %d GB of disk free, so it takes no brief folder from %s; free space there, then start the Worker again", m.name(), contextDiskFloor>>30, peerNameOr(peer))
 		}
 		return nil
 	}
@@ -263,40 +294,163 @@ func (m *Manager) contextRoom(peer Peer, dir, target string, end int64) error {
 	return nil
 }
 
-// collectContext removes brief folders no lent Worker here uses that were
-// last written over contextKeep ago (review fix 7).
-func (m *Manager) collectContext(now time.Time) {
-	m.mu.Lock()
+// diskShort reports whether the disk the brief folders are on has less than
+// contextDiskFloor free. A disk that cannot be asked is not short.
+func (m *Manager) diskShort() bool {
+	free, err := diskFree(m.dir)
+	return err == nil && free < contextDiskFloor
+}
+
+// keptFolder is one brief folder kept here (from/<computer>/<token>).
+type keptFolder struct {
+	path    string
+	bytes   int64
+	written time.Time // its newest file or folder
+}
+
+// keptFolders are the brief folders under root, one computer's.
+func keptFolders(root string) []keptFolder {
+	entries, _ := os.ReadDir(root)
+	var folders []keptFolder
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		folder := keptFolder{path: filepath.Join(root, entry.Name())}
+		_ = filepath.WalkDir(folder.path, func(_ string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			info, err := entry.Info()
+			if err != nil {
+				return nil
+			}
+			if info.ModTime().After(folder.written) {
+				folder.written = info.ModTime()
+			}
+			if info.Mode().IsRegular() {
+				folder.bytes += info.Size()
+			}
+			return nil
+		})
+		folders = append(folders, folder)
+	}
+	return folders
+}
+
+// usedContext is the brief folders a Session here may still read or write:
+// the one each Session run for another computer was sent, the one sent to a
+// Session that has since become this computer's own and is still here, and
+// any a Session works in.
+func (m *Manager) usedContext() map[string]bool {
 	used := map[string]bool{}
+	var cwds []string
+	m.mu.Lock()
 	for _, record := range m.state.Lent {
 		if record.ContextDir != "" {
 			used[filepath.Dir(record.ContextDir)] = true
 		}
+		cwds = append(cwds, record.Cwd)
 	}
+	left := maps.Clone(m.state.LeftBriefs)
+	here := m.here
 	m.mu.Unlock()
+	// The watcher asks the Manager whose a Session is: never under m.mu.
+	var gone []string
+	for folder, session := range left {
+		if here != nil {
+			if presence, err := here.ProbeSession(session); err == nil && presence == watcher.SessionPresenceAbsent {
+				gone = append(gone, folder)
+				continue
+			}
+		}
+		used[folder] = true
+	}
+	if here != nil {
+		for _, worker := range here.Workers() {
+			if worker.Computer == "" {
+				cwds = append(cwds, worker.Cwd)
+			}
+		}
+	}
+	from := filepath.Join(m.dir, "from")
+	for _, cwd := range cwds {
+		if folder := briefFolderOf(from, cwd); folder != "" {
+			used[folder] = true
+		}
+	}
+	if len(gone) > 0 {
+		m.mu.Lock()
+		for _, folder := range gone {
+			delete(m.state.LeftBriefs, folder)
+		}
+		m.saveLocked()
+		m.mu.Unlock()
+	}
+	return used
+}
+
+// briefFolderOf is the brief folder path is in, "" when it is in none.
+func briefFolderOf(from, path string) string {
+	if path == "" {
+		return ""
+	}
+	resolved := func(path string) string {
+		if real, err := filepath.EvalSymlinks(path); err == nil {
+			return real
+		}
+		return path
+	}
+	rel, err := filepath.Rel(resolved(from), resolved(path))
+	parts := strings.Split(rel, string(filepath.Separator))
+	if err != nil || len(parts) < 2 || parts[0] == ".." {
+		return ""
+	}
+	return filepath.Join(from, parts[0], parts[1])
+}
+
+// makeRoom removes peer's oldest brief folders that no Session here uses,
+// while what is kept of those leaves no room under contextBudget for one
+// more brief, or the disk is short. One written in the last day stays.
+func (m *Manager) makeRoom(peer Peer, now time.Time) {
+	used := m.usedContext()
+	var unused []keptFolder
+	var total int64
+	for _, folder := range keptFolders(m.contextRoot(peer)) {
+		if !used[folder.path] {
+			unused = append(unused, folder)
+			total += folder.bytes
+		}
+	}
+	slices.SortFunc(unused, func(a, b keptFolder) int { return a.written.Compare(b.written) })
+	for _, folder := range unused {
+		if now.Sub(folder.written) < contextRecent || (total+maxContextBytes <= contextBudget && !m.diskShort()) {
+			return
+		}
+		if err := os.RemoveAll(folder.path); err != nil {
+			logger.Warn("could not remove an old brief folder", applog.Computer(peer.Name), "folder", folder.path, applog.Err(err))
+			continue
+		}
+		total -= folder.bytes
+		logger.Info("removed an old brief folder to make room", applog.Computer(peer.Name), "folder", folder.path, "bytes", folder.bytes, "written", folder.written)
+	}
+}
+
+// collectContext removes brief folders no Session here uses that were last
+// written over contextKeep ago (review fix 7).
+func (m *Manager) collectContext(now time.Time) {
+	m.contextMu.Lock()
+	defer m.contextMu.Unlock()
+	used := m.usedContext()
 	from := filepath.Join(m.dir, "from")
 	peers, _ := os.ReadDir(from)
 	for _, peer := range peers {
 		if !peer.IsDir() {
 			continue
 		}
-		folders, _ := os.ReadDir(filepath.Join(from, peer.Name()))
-		for _, folder := range folders {
-			path := filepath.Join(from, peer.Name(), folder.Name())
-			if used[path] || !folder.IsDir() {
-				continue
-			}
-			newest := time.Time{}
-			_ = filepath.WalkDir(path, func(_ string, entry fs.DirEntry, err error) error {
-				if err == nil {
-					if info, err := entry.Info(); err == nil && info.ModTime().After(newest) {
-						newest = info.ModTime()
-					}
-				}
-				return nil
-			})
-			if now.Sub(newest) > contextKeep {
-				_ = os.RemoveAll(path)
+		for _, folder := range keptFolders(filepath.Join(from, peer.Name())) {
+			if !used[folder.path] && now.Sub(folder.written) > contextKeep {
+				_ = os.RemoveAll(folder.path)
 			}
 		}
 	}

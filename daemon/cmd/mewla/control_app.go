@@ -417,8 +417,8 @@ func (a *controlApp) HandleControlRequest(req control.Request) control.Response 
 		return a.handleBrainSetExecutor(req)
 	case "whats_new_replay":
 		return a.handleWhatsNewReplay()
-	case "brain_objective", "brain_objective_set", "brain_objective_clear":
-		return a.handleBrainObjective(req)
+	case "brain_thing_list", "brain_thing_move", "brain_thing_rename", "brain_thing_close":
+		return a.handleBrainThing(req)
 	case "brain_workspace":
 		if a == nil || a.brainStore == nil {
 			return control.ErrorResponse("brain_unavailable", "Brain workspace is not configured.")
@@ -1221,6 +1221,9 @@ func (a *controlApp) prepareSpawnWork(req control.Request, name, prompt string) 
 		return brain.Work{}, fmt.Errorf("Brain Work store is not configured")
 	}
 	if workID := strings.TrimSpace(req.WorkID); workID != "" {
+		if req.Thing != (brain.ThingRef{}) {
+			return brain.Work{}, fmt.Errorf("%w: leave out -thing and -new-thing, or move it first: mewla brain thing move -work %s -to <thing id>", brain.ErrThingKept, workID)
+		}
 		if a.watcher != nil {
 			if _, err := a.brainStore.ReconcileAbsentPreparedAdmissions(workID, a.watcher.ResolveDelegatedAbsence); err != nil {
 				return brain.Work{}, err
@@ -1267,14 +1270,14 @@ func (a *controlApp) prepareSpawnWork(req control.Request, name, prompt string) 
 	if objective == "" {
 		objective = "Complete " + strings.TrimSpace(name) + "."
 	}
-	return a.brainStore.CreateWork(brain.Work{
+	return a.brainStore.CreateWorkIn(brain.Work{
 		Title:            name,
 		Objective:        objective,
 		Status:           brain.WorkOpen,
 		CompletionPolicy: policy,
 		DoneCriteriaRef:  doneCriteria,
 		ContextRef:       contextRef,
-	})
+	}, req.Thing)
 }
 
 func (a *controlApp) recordSpawnWorkFailure(item brain.Work, spawnErr error, autoCreated bool) {
@@ -1361,7 +1364,7 @@ func (a *controlApp) handleBrainWorkCreate(req control.Request) control.Response
 	if a == nil || a.brainStore == nil || req.BrainWork == nil {
 		return control.ErrorResponse("invalid_brain_work", "Brain Work is required.")
 	}
-	item, err := a.brainStore.CreateWork(*req.BrainWork)
+	item, err := a.brainStore.CreateWorkIn(*req.BrainWork, req.Thing)
 	if err != nil {
 		return brainWorkControlError(err)
 	}
@@ -1426,7 +1429,7 @@ func (a *controlApp) handleBrainWorkUpdate(req control.Request) control.Response
 		return brainWorkControlError(err)
 	}
 	response := control.Response{OK: true, BrainWork: &item}
-	if notice := waitNothingAskedNotice(item, update); notice != "" {
+	if notice := firstNonEmpty(waitNothingAskedNotice(item, update), a.thingLeftNotice(item)); notice != "" {
 		response.Context = map[string]string{"notice": notice}
 	}
 	return response
@@ -1483,10 +1486,27 @@ func (a *controlApp) handleBrainWorkClose(req control.Request) control.Response 
 		}
 		return brainWorkControlError(err)
 	}
-	return control.Response{OK: true, BrainWork: &item, Confirmation: "Brain Work closed under audited operator authority."}
+	response := control.Response{OK: true, BrainWork: &item, Confirmation: "Brain Work closed under audited operator authority."}
+	if notice := a.thingLeftNotice(item); notice != "" {
+		response.Context = map[string]string{"notice": notice}
+	}
+	return response
 }
 
-// handleBrainWorkShownSet sets the person's title, project or merge for a
+// thingLeftNotice tells Brain, as it closes the last open Work of a thing of
+// several, that the thing itself is still open.
+func (a *controlApp) thingLeftNotice(item brain.Work) string {
+	if a.brainStore == nil || item.Status != brain.WorkDone && item.Status != brain.WorkCancelled {
+		return ""
+	}
+	thing, ok := a.brainStore.ThingLeftOpenBy(item.ID)
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf("That was the last open Work of %q (%s). Finished: mewla brain thing close -id %s. Not yet: spawn its next Work with -thing %s.", thing.Name, thing.ID, thing.ID, thing.ID)
+}
+
+// handleBrainWorkShownSet sets the person's title, project or thing for a
 // Work's row (Name is the field, Text the value; empty hands it back).
 func (a *controlApp) handleBrainWorkShownSet(req control.Request) control.Response {
 	if a == nil || a.brainService == nil {
@@ -1494,7 +1514,7 @@ func (a *controlApp) handleBrainWorkShownSet(req control.Request) control.Respon
 	}
 	item, err := a.brainService.SetWorkShown(req.WorkID, brain.ShownField(strings.TrimSpace(req.Name)), req.Text)
 	if err != nil {
-		if errors.Is(err, brain.ErrShownField) || errors.Is(err, brain.ErrShownMerge) {
+		if errors.Is(err, brain.ErrShownField) {
 			return control.ErrorResponse("invalid_brain_work_shown", err.Error())
 		}
 		return brainWorkControlError(err)
@@ -1579,6 +1599,16 @@ func brainWorkControlError(err error) control.Response {
 		code = "conflict"
 	case errors.Is(err, brain.ErrWorkAttemptConflict):
 		code = "conflict"
+	case errors.Is(err, brain.ErrThingRequired):
+		code = "thing_required"
+	case errors.Is(err, brain.ErrThingKept):
+		code = "thing_kept"
+	case errors.Is(err, brain.ErrThingNotFound):
+		code = "thing_not_found"
+	case errors.Is(err, brain.ErrThingByPerson):
+		code = "thing_set_by_person"
+	case errors.Is(err, brain.ErrThingOpen):
+		code = "thing_open"
 	case errors.Is(err, brain.ErrStandingWork):
 		code = "trigger_work"
 	case errors.Is(err, brain.ErrWorkRevisionConflict):
@@ -2062,31 +2092,27 @@ func (a *controlApp) handleBrainClaimEcho(req control.Request) control.Response 
 	return control.Response{OK: true, EchoRepair: &repair}
 }
 
-// handleBrainObjective reads, declares or clears the current chat thread's
-// objective (the App's goal line). Context carries the objective, or null.
-func (a *controlApp) handleBrainObjective(req control.Request) control.Response {
+// handleBrainThing answers `mewla brain thing`: list, move, rename, close.
+func (a *controlApp) handleBrainThing(req control.Request) control.Response {
 	if a == nil || a.brainStore == nil {
 		return control.ErrorResponse("brain_unavailable", "Brain workspace is not configured.")
 	}
+	var out any
+	var err error
 	switch req.Type {
-	case "brain_objective_set":
-		objective, err := a.brainStore.SetObjective(req.Text)
-		if err != nil {
-			return control.ErrorResponse("brain_objective_failed", err.Error())
-		}
-		return control.Response{OK: true, Context: objective}
-	case "brain_objective_clear":
-		if err := a.brainStore.ClearObjective(); err != nil {
-			return control.ErrorResponse("brain_objective_failed", err.Error())
-		}
-		return control.Response{OK: true}
+	case "brain_thing_move":
+		out, err = a.brainStore.MoveWork(req.WorkID, req.Thing, false)
+	case "brain_thing_rename":
+		out, err = a.brainStore.RenameThing(req.Thing.ID, req.Thing.Name, false)
+	case "brain_thing_close":
+		out, err = a.brainStore.CloseThing(req.Thing.ID)
 	default:
-		objective, err := a.brainStore.CurrentObjective()
-		if err != nil {
-			return control.ErrorResponse("brain_objective_failed", err.Error())
-		}
-		return control.Response{OK: true, Context: objective}
+		out, err = a.brainStore.ThingList()
 	}
+	if err != nil {
+		return brainWorkControlError(err)
+	}
+	return control.Response{OK: true, Context: out}
 }
 
 func (a *controlApp) handleBrainSetExecutor(req control.Request) control.Response {

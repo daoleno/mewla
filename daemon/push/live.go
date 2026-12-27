@@ -27,6 +27,46 @@ func (c *Client) SetLiveCapable(deviceID string, capable bool) {
 	c.saveLocked()
 }
 
+// SetLiveRefresh records whether an app on the device reads the live counts, so
+// an unchanged state is said again from time to time (server refreshLive).
+func (c *Client) SetLiveRefresh(deviceID string, wanted bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.liveRefresh[deviceID] == wanted {
+		return
+	}
+	if c.liveRefresh == nil {
+		c.liveRefresh = map[string]bool{}
+	}
+	if wanted {
+		c.liveRefresh[deviceID] = true
+	} else {
+		delete(c.liveRefresh, deviceID)
+	}
+	c.saveLocked()
+}
+
+// LiveRefresh reports whether any device wants the state said again.
+func (c *Client) LiveRefresh() bool { return len(c.refreshTargets()) > 0 }
+
+func (c *Client) refreshTargets() []registration {
+	var targets []registration
+	for _, r := range c.liveTargets() {
+		c.mu.RLock()
+		wanted := c.liveRefresh[r.deviceID]
+		c.mu.RUnlock()
+		if wanted {
+			targets = append(targets, r)
+		}
+	}
+	return targets
+}
+
+// SendLiveRefresh is SendLive to those devices alone.
+func (c *Client) SendLiveRefresh(data map[string]any) error {
+	return c.sendLive(c.refreshTargets(), data)
+}
+
 // LiveCapable reports whether any registered device takes live state.
 func (c *Client) LiveCapable() bool { return len(c.liveTargets()) > 0 }
 
@@ -55,7 +95,10 @@ func (c *Client) SendLive(data map[string]any) error {
 	if !c.HasToken() {
 		return ErrNoRegistration
 	}
-	targets := c.liveTargets()
+	return c.sendLive(c.liveTargets(), data)
+}
+
+func (c *Client) sendLive(targets []registration, data map[string]any) error {
 	if len(targets) == 0 {
 		return ErrNotLiveCapable
 	}

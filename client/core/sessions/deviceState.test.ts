@@ -3,9 +3,7 @@ import { memoryStore } from "../testing/memoryPlatform";
 import {
   getCollapsedSessionSections,
   getInterfaceRenderModes,
-  getRecentWorkerOpens,
   getWorkerAliases,
-  markWorkerOpened,
   setCollapsedSessionSections,
   setInterfaceRenderMode,
   setWorkerAlias,
@@ -80,28 +78,6 @@ describe("chat or terminal per Session", () => {
     expect(await setInterfaceRenderMode(storage, KEY_A, "terminal")).toEqual({ [KEY_A]: "terminal" });
     expect(await setInterfaceRenderMode(storage, "  ", "chat")).toEqual({ [KEY_A]: "terminal" });
     expect(JSON.parse(storage.entries.get("mewla:codex_render_modes")!)).toEqual({ [KEY_A]: "terminal" });
-  });
-});
-
-describe("recent opens", () => {
-  test("read the Expo app's times, dropping non-numbers", async () => {
-    const storage = memoryStore({
-      "mewla:recent_agent_opens": JSON.stringify({ [KEY_A]: 1_752_960_000_000, [KEY_B]: "soon" }),
-    });
-    expect(await getRecentWorkerOpens(storage)).toEqual({ [KEY_A]: 1_752_960_000_000 });
-  });
-
-  test("round-trip, keeping the newest 100", async () => {
-    const storage = memoryStore();
-    for (let index = 0; index < 105; index += 1) {
-      await markWorkerOpened(storage, makeSessionKey("srv", `%${index}`), 1000 + index);
-    }
-    const opens = await getRecentWorkerOpens(storage);
-    expect(Object.keys(opens)).toHaveLength(100);
-    expect(opens[makeSessionKey("srv", "%104")]).toBe(1104);
-    expect(opens[makeSessionKey("srv", "%4")]).toBeUndefined();
-    // Newest first, as the Expo app wrote it.
-    expect(Object.keys(JSON.parse(storage.entries.get("mewla:recent_agent_opens")!))[0]).toBe(makeSessionKey("srv", "%104"));
   });
 });
 

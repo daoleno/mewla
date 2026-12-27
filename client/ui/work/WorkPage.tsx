@@ -1,7 +1,7 @@
 import { elapsedNow } from "../kit/elapsedClock";
 import { computed, effect, Scroll, signal, Text, untracked, View, type ScrollRef, type ViewRef } from "nsh";
 import type { Signal } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Button } from "nsh/base";
 import { capsuleScrollTop, NavPage, PageStack } from "../shell/NavPage";
 import type { NavStackState } from "nsh/base";
 import { markWorkRead, setWorkShown, WORK_KINDS, WORK_MISSING, workAction, workDetail, type WorkShownField } from "../../core/work/brainWork";
@@ -15,13 +15,15 @@ import { progressOutcomes } from "../../core/work/judgedProgress";
 import { elapsedShort } from "../../core/sessions/activity";
 import { RowEnd, RowHair, RowText, RowTile } from "../tray/rowParts";
 import { BRAIN_WORK_SNOOZE_SECONDS, brainWorkActions, brainWorkUserAction, type BrainWorkAction } from "../../core/work/actions";
-import { mergedWorkers, type BrainWorkSlip } from "../../core/work/surface";
+import type { BrainWorkSlip } from "../../core/work/surface";
 import { AgentIcon } from "../icons/AgentIcon";
 import { SELECTION, WorkerScreenButton } from "../chat/TimelineRows";
 import { clock } from "../calendar/clock";
 import { brain, brainThread, connection, current, currentTransport, onTransport, servers, workers } from "../session";
 import type { AboutWork } from "../../core/timeline/types";
-import { workFileOfWork, workSurface } from "./state";
+import { workFileOfWork, workList, workSurface } from "./state";
+import { hasThings, moveTargets, rowOfWork } from "../../core/work/list";
+import { readsNews } from "../tray/news";
 import { Icon } from "../kit/Icon";
 import { headerSize } from "../kit/density";
 import { MoreAction, runShellMenuItem, shellMenuItems } from "../shell/HeaderAction";
@@ -33,6 +35,7 @@ import { showAlert } from "../shell/alert";
 import { bottomBarInset } from "../shell/below";
 import { createMenuAnchor, showMenu, type MenuItem } from "../kit/Menu";
 import { AppSheet } from "../shell/AppSheet";
+import { EditSheet, type EditCopy } from "./EditSheet";
 import { openWorkerLine } from "./links";
 import { chatImage } from "../chat/assets";
 import { PictureViewer } from "../chat/PictureViewer";
@@ -49,7 +52,12 @@ import { computersView, proxiesRemote } from "../computer/computers";
 import { serverForComputer } from "../../core/settings/computerTeam";
 import { WorkReport, WorkResult } from "./Result";
 import { processRows, reportOf, type ProcessRow } from "../../core/work/process";
-import { holdsApp } from "../shell/held";
+
+/**
+ * The same rows as before: each snapshot of the computer's makes them anew, and a list given new ones is built again
+ * under the person's finger, so a tap across it opens nothing.
+ */
+const sameContent = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Where the Work pages lead outside themselves: a Session, the Calendar, Brain's composer. */
 export interface WorkLinks {
@@ -250,7 +258,7 @@ function WorkersList(props: { lines: () => WorkWorkerLine[]; project: () => stri
  * also names the project above the title and who is on it (their marks; one opens its Session, several open the list).
  */
 function Head(props: {
-  project: () => string | undefined; calendar: () => { label: string; open: () => void } | undefined; title: () => string;
+  project: () => string | undefined; calendar: () => { label: string; open: () => void } | undefined; thing: () => { name: string; open: () => void } | undefined; title: () => string;
   dot: () => "seal" | "live" | null; done: () => boolean; state: () => string; end: () => string;
   workers: () => WorkWorkerLine[]; workersOpen: Signal<boolean>; onOpen: (sessionId: string) => void; reachable: (line: WorkWorkerLine) => boolean;
 }) {
@@ -262,8 +270,13 @@ function Head(props: {
   return (
     <View class="px-1 pt-3">
       <View>
-        <If when={props.project() || props.calendar()}><View class="mb-1 flex-row items-center gap-2">
+        <If when={props.project() || props.calendar() || props.thing()}><View class="mb-1 flex-row items-center gap-2">
             <If when={props.project()}><Caption testID="work-eyebrow" text={props.project()!} class="min-w-0 shrink" /></If>
+            <If when={props.thing()}><Button testID="work-thing-link" accessibilityLabel={`Part of ${props.thing()!.name}`} onPress={() => props.thing()!.open()} hitSlop={{ top: 12, bottom: 12 }}
+                class="min-h-[24px] min-w-0 shrink flex-row items-center gap-1 active:opacity-60">
+                <Text class="min-w-0 shrink text-caption font-semibold text-muted-foreground line-clamp-1">{props.thing()!.name}</Text>
+                <Icon name="chevron-right" size={14} tone="faint" />
+              </Button></If>
             <If when={props.calendar()}><Button testID="work-calendar-link" accessibilityLabel={`From Calendar: ${props.calendar()!.label}`} onPress={() => props.calendar()!.open()} hitSlop={{ top: 12, bottom: 12 }}
                 class="min-h-[24px] min-w-0 shrink flex-row items-center gap-1 active:opacity-60">
                 <Icon name="calendar" size={14} tone="soft" />
@@ -316,7 +329,7 @@ function Ask(props: { slip: () => BrainWorkSlip; answers: () => BrainWorkAction[
 }
 
 /** What the edit sheet sets: the row's title (Rename) or its project (Move to project). */
-const EDIT_COPY: Record<"title" | "project", { heading: string; note: string; button: string }> = {
+const EDIT_COPY: Record<"title" | "project", EditCopy> = {
   title: { heading: "Rename", note: "Your name for this Work. It stays as you write it; empty lets Mewla name it again.", button: "Rename" },
   project: { heading: "Move to project", note: "The project this Work is listed under. It stays as you write it; empty lets Mewla choose again.", button: "Move" },
 };
@@ -338,7 +351,7 @@ function workspaceTrail(path: string): string[] {
  * tap away. It has no composer (owner 12-09): Ask Brain at its foot opens Brain's chat with this Work attached, and a
  * Worker is talked to in its Session, one tap from its round. `process` is the Full log: the Work's whole thread as it was (its Workers, what it produced, every report and note).
  */
-export function WorkDetail(props: { workId: string; nav: NavStackState<any>; links: WorkLinks; process?: boolean }) {
+export function WorkDetail(props: { workId: string; nav: NavStackState<any>; links: WorkLinks; process?: boolean; /** The page in front of the person: none is pushed over it. */ onTop: () => boolean }) {
   const slip = () => workSurface().slips.find((s) => s.workId === props.workId);
   // The Work as the computer has it: its thread and deliverables, open or closed. Read when the page opens, again
   // when its slip moves on, when Brain ends a turn (its reply about this Work), and after each action here.
@@ -375,10 +388,8 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     read();
   };
   const closed = () => (slip() ? null : detail());
-  // Works the person merged into this one: their Workers are listed here too.
-  const mergedHere = () => workSurface().slips.filter((other) => other.mergedInto === props.workId && other.workId !== props.workId);
   const sessions = computed(() => new Map(workers().map((w) => [w.id, w] as const)));
-  const workerLines = () => workWorkerLines(slip() ? mergedWorkers(slip()!, mergedHere()) : closed()?.worker_sessions, sessions());
+  const workerLines = () => workWorkerLines(slip() ? slip()!.workerSessions : closed()?.worker_sessions, sessions());
   const project = () => workProject(slip()?.project, workerLines());
   /**
    * Whether a Worker's Session has something to show from here. One of another computer has a terminal here only
@@ -403,10 +414,13 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   effect(() => {
     const shown = slip();
     const transport = connection() === "connected" ? currentTransport() : null;
-    if (markedRead || !shown?.unread || !transport) return;
+    if (markedRead || !props.onTop() || !shown?.unread || !transport) return;
     markedRead = true;
     markWorkRead(transport, shown.workId);
   });
+
+  // What Brain told of it is seen by opening it: this Work's, once the page has it to show.
+  readsNews(props.workId, () => props.onTop() && Boolean(slip() || closed()));
 
   // A closed Work's title as its row read it: the person's or the judge's, else Brain's.
   const title = () => slip()?.title ?? (closed()?.shown?.title?.trim() || closed()?.title) ?? "";
@@ -418,12 +432,23 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const askBrain = () => props.links.askBrain({ id: props.workId, title: untracked(title) });
   const moves = () => actions().filter((action) => !action.primary && action.kind !== "answer" && action.kind !== "read" && action.kind !== "open");
 
-  // ⋯: Rename, Move to project, Kind, Merge with…, Full log, then the Work's moves (Snooze, Stop…).
+  // ⋯: Rename, Move to project, Kind, Move to…, Show on its own, Full log, then the Work's moves (Snooze, Stop…).
   const menuAnchor = createMenuAnchor();
   const editing = signal<"title" | "project" | null>(null);
   const editValue = signal("");
-  holdsApp(() => editing() !== null);
-  const mergeTargets = () => workSurface().slips.filter((other) => other.workId !== props.workId && !other.closed && !other.mergedInto);
+  /** The rows this Work can move into, and whether it shares its row with others. */
+  const targets = () => moveTargets(workList(), props.workId);
+  const together = () => hasThings(workList()) && (rowOfWork(workList(), props.workId)?.works?.length ?? 0) > 1;
+  /** The thing it is one Work of several of: its name leads to them all, back to the page it was opened from. */
+  const thing = () => {
+    const row = rowOfWork(workList(), props.workId);
+    return row?.thing && (row.works?.length ?? 0) > 1 ? { name: row.title, open: () => toThing(row.thing!) } : undefined;
+  };
+  const toThing = (id: string) => {
+    const under = untracked(props.nav.routes).at(-2) as { name?: string; thing?: string } | undefined;
+    if (under?.name === "workThing" && under.thing === id) props.nav.pop();
+    else props.nav.push({ name: "workThing", thing: id });
+  };
   const pageStack = PageStack();
   /** Mewla for Mac: the inspector's whole-window rows first (header-sheet C1), so its title is a menu wherever it is. */
   const shellRows = (): MenuItem[] => (isMacApp() ? shellMenuItems(pageStack) : []);
@@ -434,7 +459,8 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     { id: "move", label: "Move to project" },
     // The kind Stats counts it under (the model names it; the person's choice stays theirs).
     { id: "kind", label: "Kind", value: kindLabel(detail()?.shown?.kind) || undefined },
-    ...(slip()?.mergedInto ? [{ id: "unmerge", label: "Show on its own" }] : mergeTargets().length && !mergedHere().length ? [{ id: "merge", label: "Merge with…" }] : []),
+    ...(targets().length ? [{ id: "with", label: "Move to…" }] : []),
+    ...(together() ? [{ id: "alone", label: "Show on its own" }] : []),
     // The whole thread as it was, one page deeper: for the rare look behind the Process rows.
     { id: "log", label: "Full log" },
     ...moves().map((action) => ({ id: `action:${action.kind}`, label: action.label, destructive: Boolean(action.confirm) })),
@@ -450,10 +476,9 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       say("Not saved", { detail: error instanceof Error ? error.message : undefined, failed: true });
     }
   };
-  const merge = async () => {
-    const targets = untracked(mergeTargets);
-    const target = await showMenu({ title: "Show this Work under", items: targets.map((other) => ({ id: other.workId, label: other.title })), anchor: menuAnchor.node(), testID: "work-merge-popover" });
-    if (target) await save("merged_into", target, "Merged");
+  const moveTo = async () => {
+    const target = await showMenu({ title: "Move to", items: untracked(targets).map((row) => ({ id: row.id, label: row.title })), anchor: menuAnchor.node(), testID: "work-with-popover" });
+    if (target) await save("with", target, "Moved");
   };
   const chooseKind = async () => {
     const mine = untracked(detail)?.shown?.by_person?.includes("kind");
@@ -471,8 +496,8 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       editValue.set(field === "title" ? untracked(title) : untracked(project) ?? "");
       editing.set(field);
     } else if (choice === "kind") await chooseKind();
-    else if (choice === "merge") await merge();
-    else if (choice === "unmerge") await save("merged_into", "", "Shown on its own");
+    else if (choice === "with") await moveTo();
+    else if (choice === "alone") await save("with", "", "Shown on its own");
     else if (choice === "log") props.nav.push({ name: "workDetail", workId: props.workId, process: true });
     else if (choice?.startsWith("action:")) {
       const kind = choice.slice("action:".length);
@@ -506,7 +531,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const context = (): ActionContext => ({ links: props.links, done: () => read() });
 
   // What the Work produced, and where each opens.
-  const deliverables = () => detail()?.deliverables ?? [];
+  const deliverables = computed(() => detail()?.deliverables ?? [], { equals: sameContent });
   const viewing = signal<string | null>(null);
   const pictures = computed(() => deliverablePictures(deliverables()), { equals: (a, b) => a.length === b.length && a.every((p, i) => p.key === b[i]!.key) });
   const files$ = brainFiles((message) => say(message, { failed: true }));
@@ -556,7 +581,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
   const dot = (): "seal" | "live" | null => (!slip() || slip()!.closed ? null : slip()!.group === "needs" ? "seal" : slip()!.group === "running" ? "live" : null);
   const isClosed = () => !slip() || Boolean(slip()!.closed);
   // The outcomes as the judge keeps them: the slip's while it is open (it moves with each snapshot), else the page's read.
-  const outcomes = () => progressOutcomes(slip()?.progress ?? detail()?.progress);
+  const outcomes = computed(() => progressOutcomes(slip()?.progress ?? detail()?.progress), { equals: sameContent });
   const closedStatus = (): "done" | "cancelled" | undefined => {
     const status = closed()?.status ?? (slip()?.closed ? detail()?.status ?? "done" : undefined);
     return status === "cancelled" ? "cancelled" : status ? "done" : undefined;
@@ -592,7 +617,9 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
     processRows({
       shown: detail()?.shown, thread: detail()?.thread ?? [], deliverables: deliverables(), created: detail()?.created_at,
       live: runningLines().map((line) => ({ session: line.sessionId, since: line.since, name: line.name })),
-    }));
+    }), { equals: sameContent });
+  // What Brain or a Worker made that no outcome shown names.
+  const unclaimed = computed(() => unclaimedDeliverables(outcomes(), deliverables(), doneOpen()), { equals: sameContent });
   const stepOpen = signal<ProcessRow | null>(null);
   const stepReport = () => (stepOpen() ? reportOf(stepOpen()!, detail()?.thread ?? []) : undefined);
   // A link pressed in the step's sheet closes it, so Back from the file returns to the page.
@@ -649,7 +676,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
 
   const resultWorkers = () => workerLines().map((line) => ({ sessionId: line.sessionId, name: line.name, state: line.state }));
   const head = (process: boolean) => (
-    <Head project={process ? project : () => undefined} calendar={calendar} title={title} dot={dot} done={() => closedStatus() === "done"} state={stateWord} end={end}
+    <Head project={process ? project : () => undefined} calendar={calendar} thing={() => (process ? undefined : thing())} title={title} dot={dot} done={() => closedStatus() === "done"} state={stateWord} end={end}
       workers={process ? workerLines : runningLines} workersOpen={workersOpen} onOpen={openSession} reachable={reachable} />
   );
   const page = () => (
@@ -667,7 +694,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
       <OutcomeList outcomes={outcomes} deliverables={deliverables} doneOpen={doneOpen} load={loadPicture} open={open} links={handlers} />
       {/* With outcomes: the latest report and the files no outcome names, under the checklist and before Process. */}
       <If when={detail() && outcomes().length}>
-        <WorkReport thread={() => detail()?.thread ?? []} workers={resultWorkers} deliverables={() => unclaimedDeliverables(outcomes(), deliverables(), doneOpen())}
+        <WorkReport thread={() => detail()?.thread ?? []} workers={resultWorkers} deliverables={unclaimed}
           file={workFile} project={project} load={loadPicture} open={open} opened={opened} handlers={handlers} />
       </If>
       <If when={detail() && process().rows.length}><ProcessSection rows={() => process().rows} mode={() => process().mode} open={processIsOpen} earlier={processEarlier} handlers={processHandlers} hold={hold} /></If>
@@ -735,18 +762,7 @@ export function WorkDetail(props: { workId: string; nav: NavStackState<any>; lin
               </View></If>
           </View>}</If>
       </AppSheet>
-      <AppSheet open={editing() !== null} onOpenChange={({ open: isOpen }) => { if (!isOpen) editing.set(null); }} popupClass="rounded-t-(--radius-sheet) bg-background py-4 gap-3" sidePadding={16} backdropClass="bg-black/40">
-        <If when={editing()}>{(field) => <View class="gap-3 pb-6">
-            <Text class="text-body font-semibold">{EDIT_COPY[field()].heading}</Text>
-            <Text class="text-sub text-muted-foreground">{EDIT_COPY[field()].note}</Text>
-            <Input testID="work-edit-input" value={editValue()} placeholder={field() === "title" ? title() : project() ?? ""} onChange={({ value }) => editValue.set(value)}
-              class="rounded-xl border border-border bg-card px-3.5 py-2.5 text-body" />
-            <View class="flex-row justify-end gap-4">
-              <Button onPress={() => editing.set(null)}><Text class="text-body text-muted-foreground">Cancel</Text></Button>
-              <Button testID="work-edit-save" onPress={saveEdit}><Text class="text-body font-semibold text-primary">{EDIT_COPY[field()].button}</Text></Button>
-            </View>
-          </View>}</If>
-      </AppSheet>
+      <EditSheet copy={() => (editing() ? EDIT_COPY[editing()!] : null)} value={editValue} placeholder={() => (editing() === "title" ? title() : project() ?? "")} onCancel={() => editing.set(null)} onSave={saveEdit} />
     </NavPage>
   );
 }

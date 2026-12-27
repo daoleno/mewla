@@ -293,7 +293,7 @@ function Snippet(props: { hit: HistoryHit }) {
 const LIST_PAGE = 40;
 
 /** ☰: every hit by day, who and when; a tap shows it in the chat. */
-function HitList() {
+function HitList(props: { under?: () => number }) {
   const shown = signal(LIST_PAGE);
   // New hits start over, still holding the hit ⌃ ⌄ stepped to.
   effect(() => {
@@ -335,6 +335,7 @@ function HitList() {
       <If when={hits().length > shown()}><Button testID="find-more" accessibilityLabel="More" onPress={() => shown.set(untracked(shown) + LIST_PAGE)} class="mt-3 min-h-[44px] items-center justify-center rounded-(--radius-group) bg-card active:bg-accent">
           <Text class="text-sub">More</Text>
         </Button></If>
+      <View style={{ height: props.under?.() ?? 0 }} />
     </Scroll>
   );
 }
@@ -343,7 +344,7 @@ function HitList() {
 const QUIET = { scroll: () => {}, rest: () => {}, dragStart: () => {} };
 
 /** The hit's thread around it, read-only, the hit lit; more is read as either end comes into view. */
-function HitView(props: { capsuleTop: () => number }) {
+function HitView(props: { capsuleTop: () => number; under?: () => number }) {
   const timeline = createChatTimeline("brain");
   const base = initialInterfaceChatThreadState("find");
   const rows = computed(() => {
@@ -364,17 +365,17 @@ function HitView(props: { capsuleTop: () => number }) {
           </View></If>
         <ChatTimeline testID="find-view" items={rows} handlers={handlers} empty={() => <View />}
           capsule={{ top: () => (earlier() ? 0 : props.capsuleTop()), reading: QUIET }}
-          focus={{ row, tick: () => focusTick(), onEdge, ask: openedAsk }} />
+          focus={{ row, tick: () => focusTick(), onEdge, ask: openedAsk }} under={props.under} />
       </View>
     )}</Each>
   );
 }
 
 /** What Find lays over the thread: the list, or the hit's view. */
-export function FindCover(props: { capsuleTop?: () => number }) {
+export function FindCover(props: { capsuleTop?: () => number; /** How much of its foot the composer lies over (a wide window keeps it). */ under?: () => number }) {
   return (
     <View testID="find-cover" class="absolute inset-0 bg-background" style={{ paddingTop: wide() ? 56 : 0 }}>
-      <If when={listing()} else={<HitView capsuleTop={props.capsuleTop ?? (() => 0)} />}><HitList /></If>
+      <If when={listing()} else={<HitView capsuleTop={props.capsuleTop ?? (() => 0)} under={props.under} />}><HitList under={props.under} /></If>
     </View>
   );
 }

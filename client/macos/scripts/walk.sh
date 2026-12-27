@@ -278,7 +278,7 @@ hold="$RUNNER_TEMP/hold-session.sh"
 printf '#!/bin/sh\nexec sleep 1800\n' > "$hold"
 chmod 700 "$hold"
 for name in 'Review the calendar' 'Check desktop layout' 'Prepare release notes'; do
-  check "create sample Session: $name" "$cli" worker spawn -name "$name" -executor claude -command "$hold" -cwd "$RUNNER_TEMP"
+  check "create sample Session: $name" "$cli" worker spawn -new-thing "$name" -name "$name" -executor claude -command "$hold" -cwd "$RUNNER_TEMP"
 done
 for item in '10:00 Review release notes' '15:00 Check desktop layout' '23:55 Publish the preview'; do
   check "create Calendar item: ${item#* }" "$cli" calendar create -kind reminder -date "$(date +%F)" -timezone UTC -time "${item%% *}" -title "${item#* }"

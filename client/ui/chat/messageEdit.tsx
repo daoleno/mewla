@@ -3,7 +3,7 @@ import { Icon } from "../icons/Icon";
 import { Button } from "nsh/base";
 import type { MessageTimelineItem } from "../../core/timeline/types";
 import { isEditablePrompt, messageEditMode, type MessageEdit } from "../../core/timeline/messageActionsModel";
-import { composerEdits, type ComposerText } from "./Composer";
+import { composerEdits, DockLine, type ComposerText } from "./Composer";
 
 const INPUT_NOT_CLEAN = "Rewound, but the agent's input box still has text. Clear it in the Terminal, then send.";
 
@@ -78,7 +78,7 @@ export function EditChip(props: { editor: MessageEditor }) {
   const e = props.editor;
   return (
     <View class="mb-2 gap-1">
-      <View testID="edit-chip" class="h-14 max-w-full flex-row items-center gap-2 self-start rounded-(--radius-control) bg-card pl-3">
+      <View testID="edit-chip" class="h-14 max-w-full flex-row items-center gap-2 self-start rounded-(--radius-control) border border-border bg-sheet-surface pl-3">
         <Icon name="edit" size={18} color="muted-foreground" />
         <Text class="min-w-0 shrink text-sub text-foreground line-clamp-1">
           <Text class="font-semibold">{e.busy() ? "Rewinding…" : "Editing"}</Text>
@@ -88,7 +88,7 @@ export function EditChip(props: { editor: MessageEditor }) {
           <Icon name="close" size={16} color="muted-foreground" />
         </Button>
       </View>
-      <If when={e.error()}><Text testID="edit-error" class="text-sub text-foreground">{e.error()}</Text></If>
+      <If when={e.error()}><DockLine testID="edit-error" class="text-foreground">{e.error()}</DockLine></If>
     </View>
   );
 }

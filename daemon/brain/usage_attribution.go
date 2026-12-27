@@ -11,8 +11,8 @@ import (
 // UsageAttribution is what Stats needs to say where the time and tokens went
 // (stats.Attribution): the Works each transcript served and when it began
 // serving each, every Work's title, project and kind as the person's list
-// shows them, Brain's own transcripts and when the person wrote to Brain. A
-// Work the person merged into another counts as that one. RepoRoot and
+// shows them, Brain's own transcripts and when the person wrote to Brain. The
+// Works of one thing count as one. RepoRoot and
 // Computer are the caller's.
 func (s *Store) UsageAttribution() (stats.Attribution, error) {
 	out := stats.Attribution{
@@ -24,17 +24,14 @@ func (s *Store) UsageAttribution() (stats.Attribution, error) {
 	if err != nil {
 		return out, err
 	}
-	byID := make(map[string]Work, len(works))
-	for _, item := range works {
-		byID[item.ID] = item
+	things, err := s.Things()
+	if err != nil {
+		return out, err
 	}
+	// A thing counts as its first Work, under the thing's name.
 	counted := func(id string) string {
-		for range 4 {
-			item, ok := byID[id]
-			if !ok || item.Shown == nil || item.Shown.MergedInto == "" || item.Shown.MergedInto == id {
-				return id
-			}
-			id = item.Shown.MergedInto
+		if at := thingOf(things, id); at >= 0 {
+			return things[at].Works[0].ID
 		}
 		return id
 	}
@@ -58,6 +55,9 @@ func (s *Store) UsageAttribution() (stats.Attribution, error) {
 				info.Title = title
 			}
 			info.Project, info.Kind = item.Shown.Project, item.Shown.Kind
+		}
+		if at := thingOf(things, item.ID); at >= 0 {
+			info.Title = things[at].Name
 		}
 		out.Works[item.ID] = info
 	}

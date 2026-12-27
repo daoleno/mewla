@@ -128,7 +128,7 @@ esac
 		}
 		return response
 	}
-	spawn := cli("worker", "spawn", "-name", "Agy outage regression", "-executor", "agy",
+	spawn := cli("worker", "spawn", "-new-thing", "Agy outage", "-name", "Agy outage regression", "-executor", "agy",
 		"-model", "gemini-4-neon-low", "-cwd", module, "-prompt", "Reply ORIGINAL once",
 		"-state-dir", stateDir, "--json")
 	var worker struct {

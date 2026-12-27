@@ -24,6 +24,7 @@ for (const [name, agent, touch, want] of cases) {
   if (got !== want) { fail++; console.log("FAIL", name, JSON.stringify(got)); }
 }
 const store = html.match(/https:\/\/apps\.apple\.com\/app\/mewla\/id\d+/g) ?? [];
-if (store.length !== 2 || new Set(store).size !== 1) { fail++; console.log("FAIL the App Store link differs between the computer's steps and the phone's", store); }
+// Each order has the button and the mainland line.
+if (store.length !== 4 || new Set(store).size !== 1) { fail++; console.log("FAIL the App Store link differs between the computer's steps and the phone's", store); }
 if (fail) { console.log(`${fail} failed`); process.exit(1); }
 console.log("all phone steps cases pass");

@@ -54,7 +54,7 @@ func TestAgentInstallStyles(t *testing.T) {
 			// And a Worker spawns on it.
 			worker := filepath.Join(e.home, "project")
 			_ = os.MkdirAll(worker, 0o700)
-			response, err := e.cli(60*time.Second, "worker", "spawn", "@state", "-name", "Sweep install", "-executor", "claude",
+			response, err := e.cli(60*time.Second, "worker", "spawn", "@state", "-new-thing", "Sweep", "-name", "Sweep install", "-executor", "claude",
 				"-cwd", worker, "-prompt", "install check", "-profile", "quick")
 			_, workerLaunched := waitLaunch(out, 30*time.Second)
 			ok := brain && err == nil && workerLaunched
@@ -108,7 +108,7 @@ func TestAgentMissingOrOld(t *testing.T) {
 		problem, ok := hostProblem(c, 60*time.Second, func(p map[string]any) bool { return str(p["code"]) == "not_installed" })
 		worker := filepath.Join(e.home, "project")
 		_ = os.MkdirAll(worker, 0o700)
-		response, err := e.cli(60*time.Second, "worker", "spawn", "@state", "-name", "Sweep missing", "-executor", "claude",
+		response, err := e.cli(60*time.Second, "worker", "spawn", "@state", "-new-thing", "Sweep", "-name", "Sweep missing", "-executor", "claude",
 			"-cwd", worker, "-prompt", "x", "-profile", "quick")
 		pass := ok && err != nil && strings.Contains(response, "claude")
 		record(t, "install-claude-missing", map[bool]string{true: "pass", false: "fail"}[pass],

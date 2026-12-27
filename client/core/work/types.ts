@@ -71,6 +71,8 @@ export type ResultAction =
 export type BrainWorkShown = {
   title?: string;
   line?: string;
+  /** The same in a few words, for the end of a row ("Drafting"). */
+  state?: string;
   next?: string;
   project?: string;
   /** What sort of work it is, for Stats (daemon brain/kind_judge.go WorkKinds): named once by the model, or by the person. */
@@ -84,7 +86,7 @@ export type BrainWorkShown = {
   by_person?: ("title" | "project" | "kind")[];
   /** Where the Work stood when the line was written: "done" says how it ended. */
   status?: "active" | "waiting" | "done";
-  /** The Work the person merged this one into: its row shows under that Work. */
+  /** From a computer before things: the Work the person merged this one into. */
   merged_into?: string;
   /** Detail only: the person's own messages that asked for it, oldest first. */
   asked?: { seq: number; at: string; text: string }[];
@@ -184,13 +186,6 @@ export type BrainWorkUserAction = {
   at: string;
   /** For a reply: Brain's admission ("accepted", "uncertain"). */
   admission?: string;
-};
-
-/** Brain's declared current objective and how much of its Work is back. */
-export type BrainObjective = {
-  title: string;
-  total: number;
-  back: number;
 };
 
 export type { BrainWorkerRef } from "../brain";

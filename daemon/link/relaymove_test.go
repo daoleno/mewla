@@ -96,18 +96,18 @@ func onRelay(pair *relayPair, name string, fixture relayFixture) func() bool {
 // has answered healthy for the settle time, reports it, and keeps serving on
 // the relay it left until the drain ends.
 func TestAComputerReturnsToTheNearerRelayAfterItRestarts(t *testing.T) {
-	_, counts, cleanup := link.SetRelayDelays(map[string]time.Duration{"far": 200 * time.Millisecond})
+	_, counts, cleanup := link.SetRelayRTTs(map[string]time.Duration{"far": 200 * time.Millisecond})
 	defer cleanup()
 	relayTLS, roots, serverName := relayTLSFixture(t)
-	near := startRelayFixture(t, relayTLS, "", "")
-	far := startRelayFixture(t, relayTLS, "", "")
+	near := startRelayFixture(t, relayTLS)
+	far := startRelayFixture(t, relayTLS)
 	pair := startTwoRelayConnector(t, near, far, roots, serverName)
 	waitFor(t, 4*time.Second, onRelay(pair, "near", near))
 
 	near.stop()
 	waitFor(t, 6*time.Second, onRelay(pair, "far", far))
 	restartedAt := time.Now()
-	restarted := startRelayFixture(t, relayTLS, near.clientAddress, near.controlAddress)
+	restarted := near.restart(t)
 	defer restarted.stop()
 	waitFor(t, 6*time.Second, onRelay(pair, "near", restarted))
 	if moved := time.Since(restartedAt); moved < pair.config.ReprobeSettle {
@@ -148,18 +148,18 @@ func TestAComputerReturnsToTheNearerRelayAfterItRestarts(t *testing.T) {
 // once the other answers healthy, rather than trading places, and stops
 // looking.
 func TestAComputerDoesNotTradeRelaysThatAreAboutAsNear(t *testing.T) {
-	_, counts, cleanup := link.SetRelayDelays(map[string]time.Duration{"far": 10 * time.Millisecond})
+	_, counts, cleanup := link.SetRelayRTTs(map[string]time.Duration{"far": 10 * time.Millisecond})
 	defer cleanup()
 	relayTLS, roots, serverName := relayTLSFixture(t)
-	near := startRelayFixture(t, relayTLS, "", "")
-	far := startRelayFixture(t, relayTLS, "", "")
+	near := startRelayFixture(t, relayTLS)
+	far := startRelayFixture(t, relayTLS)
 	pair := startTwoRelayConnector(t, near, far, roots, serverName)
 	waitFor(t, 4*time.Second, onRelay(pair, "near", near))
 
 	near.stop()
 	waitFor(t, 6*time.Second, onRelay(pair, "far", far))
 	before := counts("near")
-	restarted := startRelayFixture(t, relayTLS, near.clientAddress, near.controlAddress)
+	restarted := near.restart(t)
 	defer restarted.stop()
 	waitFor(t, 4*time.Second, func() bool { return counts("near") > before })
 	time.Sleep(10 * pair.config.ReprobeInterval)

@@ -111,6 +111,8 @@ export interface RegistrationFacts {
   strongAlerts: boolean;
   /** Whether this build shows the daemon's live_state (the Android live notification, the iOS Live Activity). */
   liveState: boolean;
+  /** Whether another app on this phone reads the counts (Android only): the computer then repeats an unchanged state. */
+  countsRead: boolean;
 }
 
 /** What tells a computer about this phone so its pushes fit it. `server_ref` comes back as `server_id` in each push. */
@@ -124,5 +126,6 @@ export function registerPushMessage(serverId: string, token: string, facts: Regi
     platform: facts.platform,
     strong_alerts: facts.strongAlerts,
     ...(facts.liveState ? { live_state: true } : {}),
+    ...(facts.liveState && facts.countsRead ? { live_refresh: true } : {}),
   };
 }

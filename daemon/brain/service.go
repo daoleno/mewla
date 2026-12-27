@@ -115,7 +115,8 @@ type Service struct {
 	hostProblemNotify atomic.Pointer[func(*HostProblem)]
 	hostProblemTold   string
 	// workerLaunchEnv is a Worker's launch environment, for a relaunch.
-	workerLaunchEnv atomic.Pointer[func() map[string]string]
+	workerLaunchEnv       atomic.Pointer[func() map[string]string]
+	announcedConversation atomic.Pointer[func(sessionID string) string]
 	// defaultHostLogged logs once which agent Brain picked by default when
 	// more than one is installed and none was chosen.
 	defaultHostLogged sync.Once
@@ -1094,11 +1095,7 @@ func (s *Service) EnsureHostSnapshot() (Snapshot, error) {
 	snapshot.CurrentWork = inventory.Current
 	snapshot.OpenWork = inventory.Open
 	snapshot.WorkBacklog = inventory.Backlog
-	objective, err := s.store.DisplayedObjective()
-	if err != nil {
-		return Snapshot{}, err
-	}
-	snapshot.Objective = objective
+	s.noteListFacts(&snapshot)
 	snapshot.WorklogPath = s.store.WorklogPath()
 	return snapshot, nil
 }
@@ -1145,11 +1142,7 @@ func (s *Service) ProjectionSnapshot() (Snapshot, error) {
 	snapshot.CurrentWork = inventory.Current
 	snapshot.OpenWork = inventory.Open
 	snapshot.WorkBacklog = inventory.Backlog
-	objective, err := s.store.DisplayedObjective()
-	if err != nil {
-		return Snapshot{}, err
-	}
-	snapshot.Objective = objective
+	s.noteListFacts(&snapshot)
 	return snapshot, nil
 }
 
@@ -1204,9 +1197,7 @@ func (s *Service) Context() (BrainContext, error) {
 	if err != nil {
 		return BrainContext{}, err
 	}
-	// Brain sees its objective even after the apps stop showing it, so it
-	// can clear or restate it.
-	objective, err := s.store.CurrentObjective()
+	things, err := s.store.OpenThings()
 	if err != nil {
 		return BrainContext{}, err
 	}
@@ -1220,7 +1211,7 @@ func (s *Service) Context() (BrainContext, error) {
 		CurrentWork:   snapshot.CurrentWork,
 		Asks:          openAsks(snapshot.Asks),
 		WorkBacklog:   snapshot.WorkBacklog,
-		Objective:     objective,
+		Things:        things,
 		Playbooks:     playbooks.Playbooks,
 		HostWorker:    snapshot.HostWorker,
 		HostExecutor:  snapshot.HostExecutor,
@@ -2872,7 +2863,23 @@ func (s *Service) SetWorkShown(workID string, field ShownField, value string) (W
 		return Work{}, fmt.Errorf("brain service is not configured")
 	}
 	workID = strings.TrimSpace(workID)
-	if _, err := s.store.SetWorkShown(workID, field, value, s.nowUTC()); err != nil {
+	if field == ShownWith {
+		if err := s.store.showWorkWith(workID, value); err != nil {
+			return Work{}, err
+		}
+	} else if field == ShownThingName {
+		things, err := s.store.Things()
+		if err != nil {
+			return Work{}, err
+		}
+		at := thingOf(things, workID)
+		if at < 0 {
+			return Work{}, fmt.Errorf("%w: Work %s is in none", ErrThingNotFound, workID)
+		}
+		if _, err := s.store.RenameThing(things[at].ID, value, true); err != nil {
+			return Work{}, err
+		}
+	} else if _, err := s.store.SetWorkShown(workID, field, value, s.nowUTC()); err != nil {
 		return Work{}, err
 	}
 	item, ok := s.workByID(workID)
@@ -2883,12 +2890,18 @@ func (s *Service) SetWorkShown(workID string, field ShownField, value string) (W
 }
 
 // MarkWorkRead records that the person read a Work's result, on any app;
-// changed says whether it was unread until now.
-func (s *Service) MarkWorkRead(workID string) (changed bool, err error) {
+// changed says whether it was unread until now. saysNews: the app says itself
+// what the person saw of Brain's replies (SeenTold); for one that cannot,
+// reading the result settles the Work's news.
+func (s *Service) MarkWorkRead(workID string, saysNews bool) (changed bool, err error) {
 	if s == nil || s.store == nil {
 		return false, fmt.Errorf("brain service is not configured")
 	}
-	return s.store.MarkWorkRead(workID)
+	if changed, err = s.store.MarkWorkRead(workID); err != nil || saysNews {
+		return changed, err
+	}
+	settled, err := s.store.SeenAllTold(workID)
+	return changed || settled, err
 }
 
 func (s *Service) AppendWorkEvent(event WorkEvent) (WorkEvent, bool, error) {

@@ -95,6 +95,11 @@ func (s *Service) RunWaitEnds(ctx context.Context) {
 		} else if passChanges.Cleared("no owner") {
 			logger.Info("no-owner list pass recovered")
 		}
+		if err := s.askToSort(); err != nil {
+			passChanges.Err(logger, slog.LevelWarn, "unsorted", "sorting Works into things failed", err)
+		} else if passChanges.Cleared("unsorted") {
+			logger.Info("sorting Works into things recovered")
+		}
 		s.raiseNoteCompactionsDue()
 		select {
 		case <-ctx.Done():

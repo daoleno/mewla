@@ -47,7 +47,7 @@ case "${1:-}" in
       sleep 1
     done
     (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null || { tail -20 "$dir/daemon.log" >&2; echo "ios-ui-rig: the daemon did not listen" >&2; exit 1; }
-    run "$mewla" worker spawn -state-dir "$dir/state" -name Cards -executor claude -cwd "$dir/work" -profile quick > "$dir/spawn.json"
+    run "$mewla" worker spawn -state-dir "$dir/state" -new-thing Cards -name Cards -executor claude -cwd "$dir/work" -profile quick > "$dir/spawn.json"
     grep -q '"ok": true' "$dir/spawn.json" || { cat "$dir/spawn.json" >&2; exit 1; }
     # The stub writes the first exchange as it starts.
     for _ in $(seq 1 60); do

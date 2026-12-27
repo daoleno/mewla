@@ -28,6 +28,7 @@ import { ComputerDetail } from "../computer/ComputerDetail";
 import { SwitcherHost } from "../computer/Switcher";
 import { proxiesRemote } from "../computer/computers";
 import { calendarRoute } from "../calendar/routes";
+import { WorkThing } from "../work/ThingPage";
 import { WorkDetail } from "../work/WorkPage";
 import { workLinks } from "../work/links";
 import { Session } from "../screens/Session";
@@ -212,7 +213,8 @@ function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.El
     case "computer": return <ComputerPage nav={pageNav} onSwitchExecutor={openBrainHost} />;
     case "peer": return <ComputerDetail computerKey={route.key} />;
     case "pair": return <PairPage onScreen={() => isTop(index())} onPaired={() => goHome()} />;
-    case "workDetail": return <WorkDetail workId={route.workId} process={route.process} nav={nav} links={workLinks} />;
+    case "workThing": return <WorkThing thing={route.thing} nav={nav} askBrain={workLinks.askBrain} onTop={() => on.top(index())} />;
+    case "workDetail": return <WorkDetail workId={route.workId} process={route.process} nav={nav} links={workLinks} onTop={() => on.top(index())} />;
     case "calendar":
     case "item":
     case "triggers":
@@ -249,7 +251,7 @@ function Paged<R>(props: { nav: NavStackState<R>; edge?: "main"; children: JSX.E
 const peeking = computed(() => macRail() && railPeek());
 
 /** The pages the Mac's left pane opens with its rows (a Session, a Work, Calendar and its items, All Sessions). */
-const PANE_PAGES: ReadonlySet<string> = new Set(["session", "workDetail", "calendar", "item", "triggers", "trigger", "run", "workFile", "allSessions"]);
+const PANE_PAGES: ReadonlySet<string> = new Set(["session", "workDetail", "workThing", "calendar", "item", "triggers", "trigger", "run", "workFile", "allSessions"]);
 
 function Stack() {
   return (
@@ -380,7 +382,7 @@ export function Shell() {
         <If when={wide()}><View testID="left-column" class={peeking() ? "absolute bottom-0 top-0 flex-row shadow-float" : "h-full flex-row"}
             style={{ display: leftShown() || peeking() ? "flex" : "none", ...(peeking() ? { left: MAC_RAIL_WIDTH + safeArea().left, zIndex: 10 } : {}) }}
             onFocusIn={() => focusIn.left.set(true)} onFocusOut={() => focusIn.left.set(false)}>
-            <LeftPane />
+            <LeftPane shown={() => leftShown() || peeking()} />
             <PaneHandle />
           </View></If>
         {/* An agent's screen on wide has its slot here (ui/shell/screenSlot.ts): a strip at the pane's right, or below the

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Keep one Mewla Preview build in Beta App Review and submit the newest waiting one when it is done.
+"""Keep one build of each TestFlight version in Beta App Review and submit the newest waiting one when it is done.
 
-Beta App Review takes about a day, and a new submission starts its own clock. So a build already
-waiting for review (or in review) is never expired: an upload made meanwhile waits, VALID and in the
-external group but not submitted. Once no build is in review (the one there was approved or
-rejected), the newest waiting build is submitted. Builds a newer one superseded before they were
-ever submitted are expired.
+A version's first build can wait a day for its review, and a new submission starts its own clock. So a build
+already waiting for review (or in review) is never expired: an upload of the same version made meanwhile waits,
+VALID and in the external group but not submitted. Once its review ends (approved or rejected), the newest
+waiting build is submitted. A build of another version is submitted beside it at once: Apple allows one build
+of each version in review at a time. Builds a newer one of the same version superseded before they were ever
+submitted are expired. The App Store's own builds (scripts/testflight-train.py) are not this queue's.
 
 A build still PROCESSING, or one App Store Connect answers 422 INVALID_QC_STATE, is "not yet" (exit 0, the
 next run submits it); a FAILED or INVALID build fails the run with its state named.
@@ -79,6 +80,14 @@ def unsubmitted(row: dict[str, Any]) -> bool:
     return row.get("review") is None and row.get("external") in UNSUBMITTED_EXTERNAL
 
 
+def store_only(row: dict[str, Any]) -> bool:
+    """The App Store's own build of a release: under the release's version, and never given to the group."""
+    n = number(row)
+    release = release_identity.version_of_code(n) if n else None
+    return (row.get("in_group") is not True and release is not None
+            and row.get("version") == release_identity.marketing_version(release))
+
+
 def superseded(row: dict[str, Any]) -> bool:
     """Never submitted, and not an App Store version's build (that one is never expired)."""
     return unsubmitted(row) and not row.get("store")
@@ -92,10 +101,10 @@ def submittable(row: dict[str, Any]) -> bool:
 def plan(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """What to do now: the builds in review, the build to submit or keep waiting, the ones to expire.
 
-    Only the non-expired builds with a numeric build number count. Nothing at or below the newest
+    Only TestFlight's non-expired builds with a numeric build number count. Nothing at or below the newest
     approved build is ever touched, and neither is an approved, in-review or rejected build.
     """
-    live = sorted((r for r in rows if r.get("expired") is False and number(r) is not None),
+    live = sorted((r for r in rows if r.get("expired") is False and number(r) is not None and not store_only(r)),
                   key=number, reverse=True)
     floor = max((number(r) for r in live if approved(r)), default=0)
     reviewing = [r for r in live if in_review(r)]
@@ -106,11 +115,12 @@ def plan(rows: list[dict[str, Any]]) -> dict[str, Any]:
     head = next((r for r in live if number(r) > submitted), None)
     processing = head if head is not None and head is not newest and head.get("processing") == "PROCESSING" else None
     broken = head if head is not None and head.get("processing") in BROKEN_PROCESSING else None
-    submit = newest if newest is not None and not reviewing else None
-    waiting = newest if newest is not None and reviewing else None
-    ceiling = max([number(r) for r in reviewing] + ([number(newest)] if newest else []), default=0)
-    expire = [r for r in live
-              if floor < number(r) < ceiling and r is not newest and superseded(r)]
+    held = newest is not None and any(r.get("version") == newest.get("version") for r in reviewing)
+    submit = newest if not held else None
+    waiting = newest if held else None
+    ahead = reviewing + ([newest] if newest else [])
+    expire = [r for r in live if number(r) > floor and r is not newest and superseded(r)
+              and any(r.get("version") == a.get("version") and number(r) < number(a) for a in ahead)]
     # TestFlight shows the highest marketing version as the newest. A Preview build's is its train
     # (0.4), so an older build still live under a higher one (0.4.8) is listed above the train.
     top = live[0] if live else None

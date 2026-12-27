@@ -75,24 +75,32 @@ func (s *Store) readAsks() {
 }
 
 func scanAskReplies(rows *sql.Rows) ([]asks.Reply, error) {
-	defer rows.Close()
 	var out []asks.Reply
+	err := eachReply(rows, func(row int64, item TimelineItem) {
+		out = append(out, asks.Reply{Row: row, MessageID: item.ID, ThreadID: item.ThreadID, At: item.CreatedAt.UTC(), Blocks: asks.Blocks(item.Body)})
+	})
+	return out, err
+}
+
+// eachReply reads Brain's own replies among timeline rows (seq, body).
+func eachReply(rows *sql.Rows, read func(row int64, item TimelineItem)) error {
+	defer rows.Close()
 	for rows.Next() {
 		var row int64
 		var body string
 		if err := rows.Scan(&row, &body); err != nil {
-			return nil, err
+			return err
 		}
 		var item TimelineItem
 		if err := json.Unmarshal([]byte(body), &item); err != nil {
-			return nil, fmt.Errorf("decode timeline item: %w", err)
+			return fmt.Errorf("decode timeline item: %w", err)
 		}
 		if item.Kind != timelineKindAssistantMessage || item.Role != "assistant" {
 			continue
 		}
-		out = append(out, asks.Reply{Row: row, MessageID: item.ID, ThreadID: item.ThreadID, At: item.CreatedAt.UTC(), Blocks: asks.Blocks(item.Body)})
+		read(row, item)
 	}
-	return out, rows.Err()
+	return rows.Err()
 }
 
 // settleWorkQuestion ends a Work's own question (work update -question) that
@@ -157,6 +165,22 @@ func openAsks(items []asks.Ask) []asks.Ask {
 	return out
 }
 
+// withAsk is the Work with what Brain asks the person on it as its question:
+// its own, else the newest one asked in a reply that names it.
+func (s *Store) withAsk(item Work) Work {
+	if s.asks == nil || strings.TrimSpace(item.Question) != "" {
+		return item
+	}
+	var newest asks.Ask
+	for _, ask := range openAsks(s.asks.All()) {
+		if ask.WorkID == item.ID && !ask.AskedAt.Before(newest.AskedAt) {
+			newest = ask
+		}
+	}
+	item.Question = newest.Question
+	return item
+}
+
 // AskNote is what Brain is told of asks beside each message: the reminder of
 // the form, and what is still open (the asks and the Works' own questions).
 func (s *Service) AskNote() string {
@@ -192,6 +216,11 @@ type AskAnswer struct {
 	RequestID string
 }
 
+// answerHead opens the person's message that answers an ask.
+func answerHead(item asks.Ask) string {
+	return "Re: " + strings.Join(strings.Fields(item.Question), " ") + " (ask " + item.ID + ")\n"
+}
+
 // AnswerAsk sends the person's answer to Brain as their message and closes the
 // ask. An answer Brain did not get leaves it open.
 func (s *Service) AnswerAsk(answer AskAnswer) (asks.Ask, ExternalInputDisposition, error) {
@@ -216,7 +245,7 @@ func (s *Service) AnswerAsk(answer AskAnswer) (asks.Ask, ExternalInputDispositio
 		return item, ExternalInputNotSubmitted, asks.ErrClosed
 	}
 	question := strings.Join(strings.Fields(item.Question), " ")
-	admission, submitErr := s.submitExternalUserInput(receipt, "Re: "+question+" (ask "+item.ID+")\n"+answer.Text, "",
+	admission, submitErr := s.submitExternalUserInput(receipt, answerHead(item)+answer.Text, "",
 		WorkInput{AskID: item.ID, Text: question + "\n" + answer.Text})
 	if submitErr != nil || admission == ExternalInputNotSubmitted {
 		if submitErr == nil {

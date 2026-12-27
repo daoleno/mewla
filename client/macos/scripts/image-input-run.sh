@@ -288,7 +288,7 @@ for round in 2 3; do
 done
 
 report "== 5. A Session's chat"
-MEWLA_STATE_ROOT="$D/state" "$CLI" worker spawn -name "Drop check" -executor claude -cwd "$D/project" -prompt "Wait for files." > "$D/spawn.out" 2>&1 \
+MEWLA_STATE_ROOT="$D/state" "$CLI" worker spawn -new-thing "Drop check" -name "Drop check" -executor claude -cwd "$D/project" -prompt "Wait for files." > "$D/spawn.out" 2>&1 \
   || { failed "could not make a Session"; cat "$D/spawn.out"; }
 if wait_log "dev script: session ready" 90; then
   front

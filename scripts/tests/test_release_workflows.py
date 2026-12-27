@@ -19,6 +19,7 @@ def read(path):
 CI = read(".github/workflows/ci.yml")
 CLIENT = read(".github/workflows/client.yml")
 RELEASE = read(".github/workflows/release-artifacts.yml")
+IOS_ARCHIVE = read("scripts/ios-archive.sh")
 IOS_RELEASE = read(".github/workflows/ios-release.yml")
 NATIVE_CACHE = read(".github/workflows/native-cache.yml")
 NATIVE_LIBS = read(".github/workflows/native-libs.yml")
@@ -192,7 +193,9 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
     def test_the_previous_releases_update_readers_reach_this_one_before_publication(self):
         stage = between(RELEASE, "  stage:\n", "  release-ready:\n")
         self.assertIn('gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30"', stage)
-        self.assertIn('./scripts/old-updater-reaches.sh "$OLD" "$VERSION" "dist-download/${{ needs.validate.outputs.tag }}"', stage)
+        # The workflow's own copy: a recovery from main repairs the check of a tag cut before the repair (v0.5.14).
+        self.assertIn('git show "$GITHUB_SHA:scripts/old-updater-reaches.sh" > "$RUNNER_TEMP/old-updater-reaches.sh"', stage)
+        self.assertIn('bash "$RUNNER_TEMP/old-updater-reaches.sh" "$OLD" "$VERSION" "dist-download/${{ needs.validate.outputs.tag }}"', stage)
         macos = read(".github/workflows/macos-release.yml")
         sign = between(macos, "  sign:\n", "  verify:\n")
         self.assertIn('python3 scripts/verify-mac-update.py --dir "$RUNNER_TEMP/files" --version "$VERSION"', sign)
@@ -203,10 +206,11 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
 
     def test_a_blocked_release_is_reported_and_a_released_one_closes_it(self):
         report = between(RELEASE, "  report:\n")
-        self.assertIn("needs: [validate, android-ahead, release-ready, publish, released]", report)
+        self.assertIn("needs: [validate, android-ahead, ios-ahead, release-ready, publish, released]", report)
         # A Mac failure does not hide that Android is out.
         self.assertIn("ANDROID: ${{ needs.android-ahead.outputs.sent }}", report)
-        self.assertIn('"${ANDROID:+android}"', report)
+        self.assertIn("IPHONE: ${{ needs.ios-ahead.outputs.sent }}", report)
+        self.assertIn('"${ANDROID:+android}" "${IPHONE:+iphone}"', report)
         self.assertIn("issues: write", report)
         self.assertNotIn("secrets.", report)
         self.assertIn("./scripts/release-blocked.sh released", report)
@@ -270,19 +274,25 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
         self.assertIn("needs: [validate, publish]", released)
         self.assertIn('python3 scripts/released.py --tag "$TAG"', released)
 
-    def test_the_iphone_build_follows_publication(self):
-        ios = between(RELEASE, "  ios-testflight:\n")
-        self.assertIn("needs: [validate, publish]", ios)
-        self.assertIn("actions: write", ios)
-        for needle in ("gh workflow run ios-release.yml", '-f "app_identity=$identity"', '-f "destination=testflight"',
-                       "python3 scripts/lib/release_identity.py ios_build_number", "IDENTITIES=(preview)",
-                       # Mewla's own app joins once its App Store Connect record is named.
-                       "PRODUCTION_APP_ID: ${{ vars.MEWLA_ASC_APP_ID }}",
-                       'if [[ -n "$PRODUCTION_APP_ID" ]]; then IDENTITIES+=(production); fi'):
-            self.assertIn(needle, ios)
-        # Only the publish job can write the repository, and only this one can dispatch.
+    def test_signing_waits_as_long_as_the_mac_job_may_take(self):
+        limit = lambda text: int(re.search(r"\n    timeout-minutes: (\d+)\n", text).group(1))
+        build = read(".github/workflows/macos-release.yml").split("\n  sign:\n", 1)[1]
+        # GitHub cancels a job it finds no machine for after 15 minutes.
+        self.assertGreater(limit(between(RELEASE, "  stage:\n", "  release-ready:\n")), limit(build) + 15)
+
+    def test_the_iphone_builds_are_sent_at_the_tag_by_one_script(self):
+        # When each job sends, and what the script dispatches: test_android_ahead.py, IPhoneAheadTests.
+        for name, end in (("ios-ahead", "  mac-app:\n"), ("ios-testflight", "  site:\n")):
+            ios = between(RELEASE, f"  {name}:\n", end)
+            self.assertIn("actions: write", ios)
+            self.assertIn("ref: ${{ needs.validate.outputs.tag }}", ios)
+            self.assertIn('./scripts/send-testflight.sh "$TAG"', ios)
+            # Mewla's own app joins once its App Store Connect record is named.
+            self.assertIn("PRODUCTION_APP_ID: ${{ vars.MEWLA_ASC_APP_ID }}", ios)
+        self.assertNotIn("gh workflow run ios-release.yml", RELEASE)
+        # Only the publish job can write the repository, and only these can dispatch.
         self.assertEqual(RELEASE.count("contents: write"), 1)
-        self.assertEqual(RELEASE.count("actions: write"), 6)  # Android ahead, the iPhone, the site, the Play, the OTA and the rerun dispatch
+        self.assertEqual(RELEASE.count("actions: write"), 7)  # Android ahead, the iPhone ahead, the iPhone, the site, the Play, the OTA and the rerun dispatch
         self.assertNotIn("ios-release.yml", PREPARATION)
 
     def test_the_site_follows_publication(self):
@@ -326,7 +336,7 @@ class ReleaseArtifactsWorkflowTests(unittest.TestCase):
             "./scripts/tests/release_smoke_windows.ps1",
             "grep -Eq 'PE32\\+ executable.*x86-64'",
             "--targets darwin-arm64",
-            "runs-on: macos-26",
+            "runs-on: macos-latest",
             "runs-on: ubuntu-24.04-arm",
             ".*statically linked",
             "name: mewla-daemon-binaries-linux-${{ needs.validate.outputs.tag }}\n          path: dist-download/staging/bin",
@@ -434,13 +444,13 @@ class IOSReleaseWorkflowTests(unittest.TestCase):
     def test_only_preview_testflight_archives_are_the_testflight_channel(self):
         job_env = between(IOS_RELEASE, "    env:\n      MEWLA_IOS_APP_VARIANT")
         self.assertIn(
-            # ai.mewla's upload is what the App Store sells: it says "app-store", which never points at TestFlight.
+            # ai.mewla's builds say "app-store", which never points at TestFlight.
             "MEWLA_IOS_DISTRIBUTION: ${{ (github.event_name == 'push' || inputs.destination == 'testflight') && ((github.event_name == 'push' || inputs.app_identity == 'preview') && 'testflight' || 'app-store') || 'none' }}",
             job_env[:job_env.index("    steps:")],
         )
         # A build setting, not an environment variable: only the command line overrides the project's value.
-        self.assertIn('MEWLA_IOS_DISTRIBUTION="$MEWLA_IOS_DISTRIBUTION" \\\n            archive', IOS_RELEASE)
-        self.assertIn("Print :MewlaDistribution", IOS_RELEASE)
+        self.assertIn('MEWLA_IOS_DISTRIBUTION="$MEWLA_IOS_DISTRIBUTION" \\\n  archive', IOS_ARCHIVE)
+        self.assertIn("Print :MewlaDistribution", IOS_ARCHIVE)
 
     def test_asc_key_signing_key_and_write_token_live_in_separate_jobs(self):
         discover, sign, publish = re.split(r"\n  (?=discover:|sign:|publish:)", AVAILABILITY)[1:4]
@@ -476,10 +486,25 @@ class IOSReleaseWorkflowTests(unittest.TestCase):
         production = between(identity, "            production)\n", ";;")
         self.assertIn('MARKETING="$(python3 scripts/lib/release_identity.py testflight_version)"', preview)
         self.assertIn('MARKETING="$(python3 scripts/lib/release_identity.py marketing_version)"', production)
+        self.assertNotIn("testflight_version", production)
         self.assertIn('echo "MEWLA_APP_VERSION=$(python3 scripts/lib/release_identity.py version)"', identity)
-        self.assertIn("Print :MewlaVersion", IOS_RELEASE)
+        self.assertIn("Print :MewlaVersion", IOS_ARCHIVE)
         upload = between(IOS_RELEASE, "      - name: Upload verified IPA to TestFlight\n", "      - name: Submit to Beta App Review or wait behind the build in review\n")
         self.assertIn('--version "$MEWLA_IOS_MARKETING_VERSION"', upload)
+
+    def test_the_app_stores_own_build_comes_last_and_joins_no_group(self):
+        choose = between(IOS_RELEASE, "      - name: Choose the TestFlight train and the App Store version\n", "      - name: Verify tracked release identity\n")
+        self.assertIn("env.MEWLA_IOS_DESTINATION == 'testflight' && env.MEWLA_IOS_APP_VARIANT == 'production'", choose)
+        names = re.findall(r"^      - name: (.+)$", IOS_RELEASE, flags=re.MULTILINE)
+        own = ["Archive the App Store's own build", "Upload the App Store's own build"]
+        at = names.index(own[0])
+        # TestFlight is done before it starts, so a refusal by Apple cannot hold testers back.
+        self.assertEqual("Submit to Beta App Review or wait behind the build in review", names[at - 1])
+        self.assertEqual(own + ["Remove temporary signing material"], names[at:at + 3])
+        store = between(IOS_RELEASE, f"      - name: {own[0]}\n", "      - name: Remove temporary signing material\n")
+        self.assertEqual(2, store.count("if: ${{ env.MEWLA_IOS_STORE_VERSION != '' }}"))
+        self.assertIn('--version "$MEWLA_IOS_STORE_VERSION"', store)
+        self.assertNotIn("beta-group", store)
 
     def test_the_testflight_pipeline_runs_on_app_store_connect_events_with_a_daily_sweep(self):
         self.assertIn('    - cron: "47 3 * * *"', REVIEW)
@@ -588,23 +613,26 @@ class IOSReleaseWorkflowTests(unittest.TestCase):
             # The NSH client's iOS host, generated by xcodegen, with the Expo app's identities.
             "run: client/scripts/fetch-nsh.sh --ios",
             "client/scripts/ios-project.sh",
-            "-project client/ios/Mewla.xcodeproj",
             "python3 scripts/lib/release_identity.py ios_bundle_id",
             "python3 scripts/lib/release_identity.py ios_preview_bundle_id",
-            'MEWLA_APP_ID="$MEWLA_IOS_BUNDLE_ID"',
-            'MARKETING_VERSION="$MEWLA_IOS_MARKETING_VERSION"',
-            'CURRENT_PROJECT_VERSION="$MEWLA_IOS_BUILD_NUMBER"',
-            'MEWLA_APP_VERSION="$MEWLA_APP_VERSION"',
             'expected_bundle = os.environ["MEWLA_IOS_BUNDLE_ID"]',
-            'os.environ["MEWLA_IOS_BUNDLE_ID"]: sys.argv[3]',
             "${MEWLA_IOS_ARTIFACT_NAME}-v${MEWLA_IOS_VERSION}",
             "MEWLA_IOS_VERSION=$(python3 scripts/lib/release_identity.py marketing_version)",
-            'MEWLA_IOS_VERSION="$MEWLA_IOS_MARKETING_VERSION" ./scripts/verify-ios-artifact.sh ipa "${IPAS[0]}"',
             '"display_name": os.environ["MEWLA_IOS_DISPLAY_NAME"]',
             '"marketing_version": os.environ["MEWLA_IOS_MARKETING_VERSION"]',
             '"version": os.environ["MEWLA_APP_VERSION"]',
         ):
             self.assertIn(needle, IOS_RELEASE)
+        for needle in (
+            "-project client/ios/Mewla.xcodeproj",
+            'MEWLA_APP_ID="$MEWLA_IOS_BUNDLE_ID"',
+            'MARKETING_VERSION="$MARKETING"',
+            'CURRENT_PROJECT_VERSION="$MEWLA_IOS_BUILD_NUMBER"',
+            'MEWLA_APP_VERSION="$MEWLA_APP_VERSION"',
+            'os.environ["MEWLA_IOS_BUNDLE_ID"]: sys.argv[3]',
+            'MEWLA_IOS_VERSION="$MARKETING" ./scripts/verify-ios-artifact.sh ipa "${IPAS[0]}"',
+        ):
+            self.assertIn(needle, IOS_ARCHIVE)
         for absent in ("expo prebuild", "pod install", '"marketing_version": base["version"]'):
             self.assertNotIn(absent, IOS_RELEASE)
         self.assertNotRegex(IOS_RELEASE, r'expected_bundle\s*=\s*"com\.daoleno\.mewla')
@@ -679,10 +707,10 @@ class IOSReleaseWorkflowTests(unittest.TestCase):
     def test_each_target_takes_its_own_profile(self):
         self.assertIn("PROVISIONING_PROFILE_SPECIFIER: $(MEWLA_APP_PROFILE)", PROJECT_YML)
         self.assertIn("PROVISIONING_PROFILE_SPECIFIER: $(MEWLA_LIVE_PROFILE)", PROJECT_YML)
-        self.assertIn('MEWLA_APP_PROFILE="$PROFILE_NAME"', IOS_RELEASE)
-        self.assertIn('MEWLA_LIVE_PROFILE="$LIVE_PROFILE_NAME"', IOS_RELEASE)
-        self.assertNotIn("PROVISIONING_PROFILE_SPECIFIER=", IOS_RELEASE)
-        self.assertIn('os.environ["MEWLA_IOS_BUNDLE_ID"] + ".live": sys.argv[4]', IOS_RELEASE)
+        self.assertIn('MEWLA_APP_PROFILE="$PROFILE_NAME"', IOS_ARCHIVE)
+        self.assertIn('MEWLA_LIVE_PROFILE="$LIVE_PROFILE_NAME"', IOS_ARCHIVE)
+        self.assertNotIn("PROVISIONING_PROFILE_SPECIFIER=", IOS_RELEASE + IOS_ARCHIVE)
+        self.assertIn('os.environ["MEWLA_IOS_BUNDLE_ID"] + ".live": sys.argv[4]', IOS_ARCHIVE)
         self.assertIn("${LIVE_PROFILE_UUID}.mobileprovision", IOS_RELEASE)
         self.assertIn("mewla-live-app-store.mobileprovision", IOS_RELEASE)
 
@@ -760,33 +788,74 @@ class CIWorkflowTests(unittest.TestCase):
         self.assertNotRegex(CI, r"python3 <<'PY'[\s\S]*?zig")
 
 
-class MacRecoveryPoolTests(unittest.TestCase):
-    """A tag's Mac build may leave macos-26 only for GitHub's macos-latest, only in a reviewed recovery, and only onto
-    the same macOS 26 arm64 image (v0.4.84: the macos-26 pool gave no runner five times)."""
+class MacPoolTests(unittest.TestCase):
+    """The release's Mac jobs run on macos-latest (2026-12-24: macos-26 gave no runner for hours), only while it is the
+    macOS 26 arm64 image; a reviewed recovery may take macos-26 instead."""
 
     MAC = read(".github/workflows/macos-release.yml")
     ARTIFACTS = read(".github/workflows/release-artifacts.yml")
+    POOL = "${{ inputs.macos_26 && 'macos-26' || 'macos-latest' }}"
 
-    def test_runs_on_is_macos_26_or_the_fixed_latest_label(self):
-        labels = re.findall(r"runs-on: (.+)", self.MAC)
-        for label in labels:
-            self.assertIn(label.strip(), {
-                "ubuntu-latest", "macos-26", "${{ inputs.hosted_latest && 'macos-latest' || 'macos-26' }}",
-            })
-        self.assertEqual(labels.count("${{ inputs.hosted_latest && 'macos-latest' || 'macos-26' }}"), 2)
+    def test_every_mac_job_of_the_release_path_is_on_macos_latest(self):
+        labels = [label.strip() for label in re.findall(r"runs-on: (.+)", self.MAC)]
+        self.assertLessEqual(set(labels), {"ubuntu-latest", "macos-latest", self.POOL})
+        self.assertEqual(labels.count(self.POOL), 2)
+        for workflow in (self.ARTIFACTS, NATIVE_CACHE, read(".github/workflows/ios-testflight-postprocess.yml")):
+            self.assertEqual(re.findall(r"runs-on: (macos-.+)", workflow), ["macos-latest"])
 
-    def test_only_a_release_dispatch_turns_it_on(self):
+    def test_only_a_release_dispatch_turns_macos_26_on(self):
         self.assertIn(
-            "hosted_latest: ${{ github.event_name == 'workflow_dispatch' && inputs.mac_hosted_latest == true "
+            "macos_26: ${{ github.event_name == 'workflow_dispatch' && inputs.mac_macos_26 == true "
             "&& needs.validate.outputs.mode == 'release' }}", self.ARTIFACTS)
-        self.assertRegex(self.ARTIFACTS, r"mac_hosted_latest:\n(?:.*\n)*?\s+type: boolean\n\s+default: false")
-        self.assertRegex(self.MAC, r"hosted_latest:\n(?:.*\n)*?\s+type: boolean\n\s+default: false")
+        self.assertRegex(self.ARTIFACTS, r"mac_macos_26:\n(?:.*\n)*?\s+type: boolean\n\s+default: false")
+        self.assertRegex(self.MAC, r"macos_26:\n(?:.*\n)*?\s+type: boolean\n\s+default: false")
 
-    def test_the_latest_label_is_checked_to_be_macos_26_arm64(self):
-        guards = self.MAC.count("if: inputs.hosted_latest")
-        self.assertEqual(guards, 2)
-        self.assertEqual(self.MAC.count('"${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(uname -m)" == arm64 && '
-                                        '"$(sw_vers -productVersion)" == 26.*'), 2)
+    def test_what_builds_or_proves_a_release_is_checked_to_be_macos_26_arm64(self):
+        guard = '"${RUNNER_ENVIRONMENT:-}" == github-hosted && "$(uname -m)" == arm64 && "$(sw_vers -productVersion)" == 26.*'
+        for job, workflow in (("sign", self.MAC), ("verify", self.MAC), ("daemon-darwin", self.ARTIFACTS)):
+            steps = re.search(rf"^  {job}:\n((?:(?:    .*|\s*)\n)+)", workflow, re.M).group(1).split("    steps:\n", 1)[1]
+            first = steps.split("\n      - ", 2)[1] if steps.lstrip().startswith("#") else steps.split("\n      - ", 1)[0]
+            self.assertIn(guard, first, job)
+            self.assertNotIn("if:", first, job)
+
+
+
+class OldUpdateReaderTests(unittest.TestCase):
+    """The next release runs this one's update reader out of client/core alone (scripts/old-updater-reaches.sh)."""
+
+    def test_the_next_release_can_run_this_ones_reader(self):
+        script = read("scripts/old-updater-reaches.sh")
+        self.assertIn('archive "$old" client/core | tar', script)
+        core = ROOT / "client/core"
+        todo, seen = [core / "update/appUpdate.ts"], set()
+        while todo:
+            path = todo.pop()
+            if path in seen:
+                continue
+            seen.add(path)
+            source = path.read_text(encoding="utf-8")
+            for name in re.findall(r"""^(?:import|export)\b[^;]*?\bfrom\s+["']([^"']+)["']""", source, re.M):
+                self.assertTrue(name.startswith("."), f"{path.relative_to(ROOT)} imports {name}: no package is there")
+                base = (path.parent / name).resolve()
+                found = next((p for p in (base.with_name(base.name + ".ts"), base / "index.ts", base) if p.is_file()), None)
+                self.assertIsNotNone(found, f"{path.relative_to(ROOT)} imports {name}")
+                self.assertTrue(found.is_relative_to(core), f"{path.relative_to(ROOT)} imports {name} from outside client/core")
+                todo.append(found)
+        self.assertGreater(len(seen), 3)
+
+
+
+class MacWalkNamesTests(unittest.TestCase):
+    """The clean-Mac proof looks for the app under the names it has (it kept com.daoleno.mewla after the move, 12-13 to 12-25)."""
+
+    def test_the_proof_names_the_apps_own_id_and_job(self):
+        verify = read(".github/workflows/macos-release.yml").split("\n  verify:\n", 1)[1]
+        label = re.search(r'pub const LABEL: &str = "([^"]+)"', read("client/macos/src/agent.rs")).group(1)
+        app = re.search(r'name="Mewla"; id="([^"]+)"', read("client/macos/package.sh")).group(1)
+        self.assertNotIn("com.daoleno", verify)
+        self.assertEqual(set(re.findall(r'launchctl (?:print|kickstart -k) "gui/\$\(id -u\)/([^"]+)"', verify)), {label})
+        self.assertEqual(set(re.findall(r"find-generic-password -s (\S+)", verify)), {app})
+        self.assertIn(f'"Identifier: 8.{label}"', verify)
 
 
 if __name__ == "__main__":

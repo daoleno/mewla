@@ -450,8 +450,8 @@ func TestOpaqueRelayConnectorHealthAndAdmissionReplay(t *testing.T) {
 
 func TestConnectorFailsOverAndReregistersAfterRelayRestart(t *testing.T) {
 	relayTLS, relayRoots, relayServerName := relayTLSFixture(t)
-	first := startRelayFixture(t, relayTLS, "", "")
-	second := startRelayFixture(t, relayTLS, "", "")
+	first := startRelayFixture(t, relayTLS)
+	second := startRelayFixture(t, relayTLS)
 
 	stateDir := t.TempDir()
 	authManager, err := auth.NewManager(stateDir)
@@ -520,12 +520,7 @@ func TestConnectorFailsOverAndReregistersAfterRelayRestart(t *testing.T) {
 			survivor.server.Snapshot().ActiveRoutes == 1
 	})
 
-	restarted := startRelayFixture(
-		t,
-		relayTLS,
-		selected.clientAddress,
-		selected.controlAddress,
-	)
+	restarted := selected.restart(t)
 	survivor.stop()
 	waitFor(t, 8*time.Second, func() bool {
 		return connector.State().Phase == "connected" &&
@@ -793,31 +788,93 @@ type relayFixture struct {
 	controlAddress string
 	clientPort     int
 	stop           func()
+	restart        func(*testing.T) relayFixture
 }
 
-func startRelayFixture(
-	t *testing.T,
-	relayTLS *tls.Config,
-	clientAddress string,
-	controlAddress string,
-) relayFixture {
+// heldPort is a loopback port the test keeps until it ends. A relay that stops
+// must not give it back: any connection on the machine, another package's test
+// among them, may get it before the relay starts again. While no relay listens,
+// a caller is hung up on.
+type heldPort struct {
+	listener net.Listener
+	mu       sync.Mutex
+	up       *heldListener
+}
+
+func holdPort(t *testing.T) *heldPort {
 	t.Helper()
-	if clientAddress == "" {
-		clientAddress = "127.0.0.1:0"
+	port := &heldPort{listener: listenLocal(t)}
+	go func() {
+		for {
+			conn, err := port.listener.Accept()
+			if err != nil {
+				return
+			}
+			port.mu.Lock()
+			up := port.up
+			port.mu.Unlock()
+			if up == nil {
+				_ = conn.Close()
+				continue
+			}
+			select {
+			case up.conns <- conn:
+			case <-up.closed:
+				_ = conn.Close()
+			}
+		}
+	}()
+	return port
+}
+
+// listen is the port for one relay's life: closing it leaves the port held.
+func (port *heldPort) listen() net.Listener {
+	up := &heldListener{port: port, conns: make(chan net.Conn), closed: make(chan struct{})}
+	port.mu.Lock()
+	port.up = up
+	port.mu.Unlock()
+	return up
+}
+
+type heldListener struct {
+	port   *heldPort
+	conns  chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (listener *heldListener) Accept() (net.Conn, error) {
+	select {
+	case conn := <-listener.conns:
+		return conn, nil
+	case <-listener.closed:
+		return nil, net.ErrClosed
 	}
-	if controlAddress == "" {
-		controlAddress = "127.0.0.1:0"
-	}
-	clientListener, err := net.Listen("tcp", clientAddress)
-	if err != nil {
-		t.Fatalf("listen relay client %s: %v", clientAddress, err)
-	}
-	controlTCP, err := net.Listen("tcp", controlAddress)
-	if err != nil {
-		_ = clientListener.Close()
-		t.Fatalf("listen relay control %s: %v", controlAddress, err)
-	}
-	controlListener := tls.NewListener(controlTCP, relayTLS.Clone())
+}
+
+func (listener *heldListener) Close() error {
+	listener.once.Do(func() {
+		listener.port.mu.Lock()
+		if listener.port.up == listener {
+			listener.port.up = nil
+		}
+		listener.port.mu.Unlock()
+		close(listener.closed)
+	})
+	return nil
+}
+
+func (listener *heldListener) Addr() net.Addr { return listener.port.listener.Addr() }
+
+func startRelayFixture(t *testing.T, relayTLS *tls.Config) relayFixture {
+	t.Helper()
+	return serveRelayFixture(t, relayTLS, holdPort(t), holdPort(t))
+}
+
+func serveRelayFixture(t *testing.T, relayTLS *tls.Config, clientPort, controlPort *heldPort) relayFixture {
+	t.Helper()
+	clientListener := clientPort.listen()
+	controlListener := tls.NewListener(controlPort.listen(), relayTLS.Clone())
 	relayConfig := relay.DefaultConfig(testConnectorToken)
 	relayConfig.MaxClients = 8
 	relayConfig.MaxClientsPerRoute = 4
@@ -847,9 +904,13 @@ func startRelayFixture(
 	return relayFixture{
 		server:         server,
 		clientAddress:  clientListener.Addr().String(),
-		controlAddress: controlTCP.Addr().String(),
+		controlAddress: controlListener.Addr().String(),
 		clientPort:     portOf(t, clientListener.Addr()),
 		stop:           stop,
+		restart: func(t *testing.T) relayFixture {
+			t.Helper()
+			return serveRelayFixture(t, relayTLS, clientPort, controlPort)
+		},
 	}
 }
 

@@ -42,12 +42,12 @@ it by itself.
 ## Find a Session
 
 Tap the state control next to **Brain** to open the tray. Sessions sit in it
-by what they need (**Needs you**, **Running**, **Idle**, **Done**), together
+by what they need (**Needs you**, **In progress**, **Done**), together
 with Brain's Work ([the tray](brain-and-work.md#follow-the-work)). The tray's
-**⋯** has **Sort** and **Services**. Back from a Session returns to the tray,
+**⋯** has **Services**. Back from a Session returns to the tray,
 so hopping between Sessions is Back, then a row.
 
-**All Sessions**, at the bottom of the tray, lists every Session grouped by
+**All Sessions**, at the bottom of the tray, lists every Session, those at rest too, grouped by
 folder; tap a folder's name to fold it. Long-press a row (right-click on the
 web) to select several and terminate them together.
 

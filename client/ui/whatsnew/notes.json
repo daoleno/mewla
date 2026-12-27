@@ -1,11 +1,11 @@
 {
   "releases": [
     {
-      "version": "0.5.15",
+      "version": "0.5.20",
       "date": "2026-12-27",
       "highlights": [
         {
-          "id": "0.5.15-agents-up-to-date",
+          "id": "0.5.20-agents-up-to-date",
           "title": "Every agent stays up to date",
           "line": "Grok, OpenCode and pi update by themselves now too, and Brain moves along when it rests.",
           "media": {
@@ -18,6 +18,77 @@
         }
       ],
       "fixes": []
+    },
+    {
+      "version": "0.5.19",
+      "date": "2026-12-26",
+      "highlights": [
+        {
+          "id": "0.5.19-weread",
+          "title": "Ask about your WeRead books",
+          "line": "Connect WeRead in Extensions: highlights, notes, reading time and book search.",
+          "media": {
+            "scene": "tool-ledger"
+          },
+          "try": {
+            "kind": "open",
+            "target": "computer"
+          }
+        }
+      ],
+      "fixes": [
+        "The chat runs on under the message box, without the band that was behind it."
+      ]
+    },
+    {
+      "version": "0.5.18",
+      "date": "2026-12-25",
+      "highlights": [],
+      "fixes": [
+        "On Android, parts of a page no longer stand tilted after Mewla updates itself.",
+        "The live notification no longer counts questions of a Work you snoozed or finished."
+      ]
+    },
+    {
+      "version": "0.5.17",
+      "date": "2026-12-25",
+      "highlights": [],
+      "fixes": [
+        "A Worker with a brief folder now starts on a computer that had kept too many of them."
+      ]
+    },
+    {
+      "version": "0.5.16",
+      "date": "2026-12-25",
+      "highlights": [],
+      "fixes": [
+        "Work page: New lists what Brain told you and you have not seen; tasks for one thing share a row.",
+        "A task's name and status no longer come from something else you said to Brain.",
+        "A Worker on another computer whose agent is killed or crashes now carries on by itself."
+      ]
+    },
+    {
+      "version": "0.5.15",
+      "date": "2026-12-25",
+      "highlights": [
+        {
+          "id": "0.5.15-work-page",
+          "title": "Work, readable at a glance",
+          "line": "One line for each task, with where it stands in a word.",
+          "media": {
+            "scene": "work-page"
+          },
+          "try": {
+            "kind": "open",
+            "target": "sessions"
+          }
+        }
+      ],
+      "fixes": [
+        "In Chat, what Brain does without a word is now one row, not a tall list of spaced ones.",
+        "On Android, Make a comic and Copy message show Mewla's own icons in the message menu.",
+        "A task's line on the Work page changes only when something moved, and is shown whole."
+      ]
     },
     {
       "version": "0.5.14",

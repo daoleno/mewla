@@ -12,6 +12,15 @@
   <uses-permission android:name="android.permission.VIBRATE" />
   <!-- Saving a chat's picture into Pictures/Mewla: only Android 9 needs a permission for it (asked when saving). -->
   <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+  <!-- What another app on this phone may ask the person for: the two counts, nothing else (live/CountsProvider.kt). -->
+  <permission
+    android:name="${applicationId}.permission.READ_COUNTS"
+    android:label="@string/counts_permission_label"
+    android:description="@string/counts_permission_description"
+    android:protectionLevel="dangerous" />
+  <queries>
+    <intent><action android:name="ai.mewla.action.COUNTS_CHANGED" /></intent>
+  </queries>
   <!-- Daemons on a home network are plain http; pairing pins them by key. -->
   <application
     android:name=".MewlaApplication"
@@ -32,6 +41,7 @@
     <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.camera" android:exported="false" android:grantUriPermissions="true">
       <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/camera_paths" />
     </provider>
+    <provider android:name=".live.CountsProvider" android:authorities="${applicationId}.counts" android:exported="true" android:permission="${applicationId}.permission.READ_COUNTS" />
     <service android:name=".push.MewlaFirebaseMessagingService" android:exported="false">
       <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
     </service>

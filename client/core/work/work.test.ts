@@ -26,16 +26,14 @@ class FakeTransport {
 }
 
 describe("Brain's Work in the snapshot", () => {
-  test("keeps well-formed Work, drops finished open Work, caps the objective's count", () => {
+  test("keeps well-formed Work, drops finished open Work", () => {
     const work = workOfSnapshot({
       current_work: [{ work_id: "w1", title: "a" }, { title: "no id" }],
       open_work: [{ work_id: "o1", status: "waiting" }, { work_id: "o2", status: "done" }],
-      objective: { title: "Ship the beta", total: 5, back: 7 },
     });
     expect(work.current.map((w) => w.work_id)).toEqual(["w1"]);
     expect(work.open.map((w) => w.work_id)).toEqual(["o1"]);
-    expect(work.objective).toMatchObject({ title: "Ship the beta", total: 5, back: 5 });
-    expect(workOfSnapshot(null)).toEqual({ current: [], open: [], objective: null });
+    expect(workOfSnapshot(null)).toEqual({ current: [], open: [] });
   });
 
   test("an action says what it is, a snooze how long, and a timeout that it may have reached Brain", async () => {
@@ -52,7 +50,7 @@ describe("Brain's Work in the snapshot", () => {
     transport.answer = () => new Error("This Work just changed. Look again and retry.");
     await expect(workAction(transport, "w1", "close")).rejects.toThrow("This Work just changed. Look again and retry.");
     markWorkRead(transport, "w1");
-    expect(transport.sent).toEqual([{ type: "brain_work_read", id: "w1" }]);
+    expect(transport.sent).toEqual([{ type: "brain_work_read", id: "w1", says_news: true }]);
   });
 });
 

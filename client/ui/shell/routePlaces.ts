@@ -52,6 +52,7 @@ export function placeOfRoutes(routes: readonly Route[]): WebPlace {
     const route = routes[i]!;
     if (route.name === "session") return { key: "session", workerId: route.workerId };
     if (route.name === "workFile") return { key: "work", page: { name: "workFile", id: route.id } };
+    if (route.name === "workThing") return { key: "work", page: { name: "workThing", id: route.thing } };
     if (route.name === "workDetail") return { key: "work", page: { name: "workDetail", id: route.workId } };
     const key = placeKeyOf(route.name);
     if (!key) continue;
@@ -68,6 +69,7 @@ export function routesOfPlace(place: WebPlace): Route[] {
     case "brain": return [];
     case "work":
       if (page?.name === "workFile") return [{ name: "workFile", id: page.id }];
+      if (page?.name === "workThing") return [{ name: "workThing", thing: page.id }];
       return page?.name === "workDetail" ? [{ name: "workDetail", workId: page.id }] : [];
     case "sessions": return [{ name: "allSessions" }];
     case "session": return [{ name: "session", workerId: place.workerId }];
@@ -79,7 +81,7 @@ export function routesOfPlace(place: WebPlace): Route[] {
 
 function pagesUnder(page: PlacePage): Route[] {
   switch (page.name) {
-    case "workFile": case "workDetail": return [];
+    case "workFile": case "workDetail": case "workThing": return [];
     case "settings-license": return [{ name: "settings-licenses" }, page];
     case "extensions-agent": return [{ name: "extensions-agent", scope: isAgentExtensionsScope(page.scope) ? page.scope : "shared", ...(page.project ? { project: page.project } : {}) }];
     default: return [page as Route];

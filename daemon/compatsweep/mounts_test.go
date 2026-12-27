@@ -49,7 +49,7 @@ func TestMounts(t *testing.T) {
 	} {
 		_ = os.MkdirAll(folder.cwd, 0o700)
 		clearLaunches(t, out)
-		response, err := e.cli(60*time.Second, "worker", "spawn", "@state", "-name", folder.name, "-executor", "claude",
+		response, err := e.cli(60*time.Second, "worker", "spawn", "@state", "-new-thing", "Sweep", "-name", folder.name, "-executor", "claude",
 			"-cwd", folder.cwd, "-prompt", "mount check", "-profile", "quick")
 		got, launched := waitLaunch(out, 30*time.Second)
 		ok := err == nil && launched && got.Cwd == folder.cwd

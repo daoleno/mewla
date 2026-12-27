@@ -386,7 +386,7 @@ describe("a Work in Brain's thread", () => {
     }) });
     await app.waitFor("text:Plaza fix done, no rollback needed", { timeout: 10_000 });
     await app.wait(300);
-    expect(app.texts()).toContain("1 running");
+    expect(app.texts()).toContain("1 in progress");
     expect(app.texts()).not.toContain("Needs you");
     expect(app.count("id:request-card")).toBe(0);
     expect(app.count("id:request-open-terminal")).toBe(0);

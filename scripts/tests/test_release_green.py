@@ -92,11 +92,23 @@ class ReleaseGreenTests(unittest.TestCase):
             git("-c", "user.name=daoleno", "-c", "user.email=a@b", "merge", "-q", "--no-ff", "-m", "Merge v0.9.1 into main", side)
             fake = git("rev-parse", "HEAD")
             self.assertNotEqual(fake, merge)
+            def merged_pr(files):
+                git("checkout", "-q", "-b", "pr", "main~1")
+                head = commit(files, "A PR")
+                git("checkout", "-q", "main")
+                git("-c", "user.name=daoleno", "-c", "user.email=a@b", "merge", "-q", "--no-ff", "-m", "Merge pull request #1", head)
+                git("branch", "-q", "-D", "pr")
+                return git("rev-parse", "HEAD")
+
+            notes_pr = merged_pr({"release-notes/0.9.2.json": "{}"})
+            mixed_pr = merged_pr({"release-notes/0.9.3.json": "{}", "daemon/pr.go": "4"})
             old_root = release_green.ROOT
             release_green.ROOT = Path(tmp)
             try:
                 self.assertEqual(release_green.needs_no_run(notes, ignored), "What's New only")
                 self.assertIsNone(release_green.needs_no_run(mixed, ignored))
+                self.assertEqual(release_green.needs_no_run(notes_pr, ignored), "What's New only")
+                self.assertIsNone(release_green.needs_no_run(mixed_pr, ignored))
                 self.assertEqual(release_green.needs_no_run(prepare, ignored), "release preparation")
                 self.assertEqual(release_green.needs_no_run(merge, ignored), "release merge")
                 # A merge with that subject whose second parent is not a release's preparation is code like any other.

@@ -38,7 +38,8 @@ import { readingPlace, readingPlaceIndex, readingPlaceOf, rememberReadingPlace }
 import { rowSteps } from "../../core/timeline/rowFeed";
 import { keyedSplice, scrollTraceOn, traceScroll } from "../../core/timeline/scrollTrace";
 import { Icon } from "../icons/Icon";
-import { ICON_ASSETS } from "../icons/assets";
+import comicIcon from "../icons/menu/comic.png";
+import copyIcon from "../icons/menu/copy.png";
 import { fileGlyph } from "../kit/fileGlyph";
 import { ChatImage } from "./ChatImage";
 import { PictureViewer } from "./PictureViewer";
@@ -49,7 +50,8 @@ import { landingStep } from "../../core/timeline/landing";
 import { INLINE_CODE, SELECTION } from "./TimelineRows";
 import { Caption } from "../kit/kit";
 import { FileName } from "../kit/FileName";
-import { ActivityRow, createExpansion, GrantRequestCard, PluginNoticeCard, PlanRow, renderCodeWhile, WorkCard, WorkHeader, type Expansion, type WorkCardHandlers } from "./TimelineRows";
+import { ActivityRow, createExpansion, GrantRequestCard, PluginNoticeCard, PlanRow, renderCodeWhile, WorkCard, WorkHeader, type Expansion, type HeaderPlaces, type WorkCardHandlers } from "./TimelineRows";
+import { createToldSeen } from "./toldSeen";
 import { markWorkHeaders, mayNameWork, WORK_HEADER, workLinkId } from "../../core/timeline/workHeaders";
 import { cardMessageWords, cardThread, sameCardThread, type CardAnswer, type CardThread } from "../../core/genui/card";
 import { ComicRow, type ComicHandlers } from "./comic/ComicRow";
@@ -162,6 +164,8 @@ export type MessageHandlers = {
   asks?: AskHost;
   /** The thread's own: its ask cards on screen, and the one the person was brought to. */
   askViews?: AskViews;
+  /** Set by the thread: where its replies' Work headers are. */
+  headerPlaces?: HeaderPlaces;
   /** Makes a comic of a message (Brain's live thread, while comics are on). None: no such item. */
   onComic?: (source: ComicSource) => void;
   /** What the thread holds of its cards, and its newest reply's id. Set by the chat itself. */
@@ -199,15 +203,18 @@ function BubbleFade() {
 }
 
 /** Apple's drawing of each icon a selection menu's item carries: beside the system's own in an iPhone's menu. */
-const MENU_SYMBOLS = { copy: "doc.on.doc", paw: "pawprint" } as const;
+const MENU_SYMBOLS = { comic: "pawprint", copy: "doc.on.doc" } as const;
+
+/** Mewla's own drawings for Android's menu (icons/menu, the cat of the app's icon): they stand among other apps' full-colour icons. */
+const MENU_ICONS = { comic: comicIcon, copy: copyIcon } as const;
 
 /**
- * An item's icon in a phone's selection menu, the app's own for that action (`paw` is Comics' in Labs). OPPO, Xiaomi and
- * Samsung draw one on every line behind the arrow, ours too since NSH 0.11 (longbridge/nsh#7428); stock Android draws
- * none for an app's items. An iPhone takes `symbol`. The desktops' menus stay words alone.
+ * An item's icon in a phone's selection menu. OPPO and OnePlus draw one on every line behind the arrow, an app's own only
+ * when its item is in the system's group for them, which the host sees to (MenuIcons.kt, longbridge/nsh#7865). A picture, not an SVG: NSH draws
+ * an SVG in the one colour of the menu's words. An iPhone takes `symbol`. The desktops' menus stay words alone.
  */
 export function menuIcon(name: keyof typeof MENU_SYMBOLS, os: string = platform.os): Pick<Extract<MenuItem, { label?: string }>, "icon" | "symbol"> {
-  return os === "ios" ? { symbol: MENU_SYMBOLS[name] } : os === "android" ? { icon: ICON_ASSETS[name] } : {};
+  return os === "ios" ? { symbol: MENU_SYMBOLS[name] } : os === "android" ? { icon: MENU_ICONS[name] } : {};
 }
 
 /**
@@ -232,7 +239,7 @@ export const comicLabel = (os: string = platform.os) => (os === "ios" ? "Comic" 
 export function messageMenu(body: () => string, handlers: MessageHandlers, picture?: () => string | undefined): MenuItem[] {
   const make = handlers.onComic;
   return [
-    ...(make ? [{ label: comicLabel(), ...menuIcon("paw"), onSelect: () => make({ text: untracked(body), picture: comicPicture(untracked(() => picture?.())) }) }] : []),
+    ...(make ? [{ label: comicLabel(), ...menuIcon("comic"), onSelect: () => make({ text: untracked(body), picture: comicPicture(untracked(() => picture?.())) }) }] : []),
     ...copyMessage(body),
   ];
 }
@@ -515,7 +522,7 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
               renderTableActions={(table) => <TableMark table={table} />}
               classes={TABLE} styles={marked() ? { highlight: { backgroundColor: findShade() } } : undefined}
               onLinkPress={(event) => openReplyLink(event.url, props.handlers)}
-              renderCustom={(node) => <If when={node.name === WORK_HEADER}><WorkHeader id={node.attributes?.id ?? ""} label={node.attributes?.label ?? ""} onOpen={props.handlers.work?.onTitle} /></If>}
+              renderCustom={(node) => <If when={node.name === WORK_HEADER}><WorkHeader id={node.attributes?.id ?? ""} label={node.attributes?.label ?? ""} onOpen={props.handlers.work?.onTitle} place={props.handlers.headerPlaces} message={() => reply().messageId ?? reply().id} /></If>}
               renderImage={(image) => {
                 const key = pictureKey(reply().id, image.src);
                 return <ChatImage src={image.src} alt={image.alt} load={props.handlers.loadImage} width={textWidth} onOpen={() => props.handlers.openPicture?.(key)}
@@ -589,6 +596,8 @@ export function ChatTimeline(props: {
    * capsule at rest, and the person's scrolling reported to it. The capsule draws the fade then.
    */
   capsule?: { top: () => number; reading: CapsuleReading };
+  /** How much of the thread's foot lies under what floats over it (the composer's `over`): the newest row ends above it. */
+  under?: () => number;
   /** Brain's: the lines updates left (core/timeline/updateLines.ts), among the rows by their time. */
   lines?: () => readonly UpdateLineItem[];
   /**
@@ -754,6 +763,15 @@ export function ChatTimeline(props: {
     settleTries = 0;
     scheduleSettle(by, 50);
   };
+  const under = () => props.under?.() ?? 0;
+  // The composer grew or shrank (a line, chips, what sits on it): the end the person was at moves with it.
+  let wasUnder = untracked(under);
+  effect(() => {
+    const now = under();
+    if (now === wasUnder) return;
+    wasUnder = now;
+    untracked(() => settleEnd("under"));
+  });
   handlers.onPictureResize = () => {
     if (following && !dragging) settleEnd("picture");
   };
@@ -805,9 +823,9 @@ export function ChatTimeline(props: {
     }
     const box = await list?.measure();
     if (!list || !card || !box) return void list?.scrollToEnd({ animated });
-    // In the band below a capsule header: the list runs under it.
-    const under = untracked(() => props.capsule?.top() ?? 0);
-    const top = under + Math.max(0, (box.bounds.size.height - under - card.bounds.size.height) / 2);
+    // In the band between a capsule header and the composer: the list runs under both.
+    const head = untracked(() => props.capsule?.top() ?? 0);
+    const top = head + Math.max(0, (box.bounds.size.height - untracked(under) - head - card.bounds.size.height) / 2);
     trace("cmd", { by: "centreRequest", cmd: "scrollToIndex", index, rows: untracked(rows).length });
     list.scrollToIndex({ index, viewPosition: 0, viewOffset: top - card.bounds.origin.y, animated });
   };
@@ -834,8 +852,8 @@ export function ChatTimeline(props: {
   let landing = 0;
   const landOnAsk = async (row: string, ask: string) => {
     const run = ++landing;
-    const under = untracked(() => props.capsule?.top() ?? 0) + 12;
-    let aim = under;
+    const head = untracked(() => props.capsule?.top() ?? 0) + 12;
+    let aim = head;
     let still = 0;
     let was: number | undefined;
     following = false;
@@ -852,7 +870,7 @@ export function ChatTimeline(props: {
       // Its row is not laid out yet: the list goes to the row again.
       if (!card || !box) continue;
       const top = card.pagePosition.y - box.pagePosition.y;
-      const next = landingStep({ top, was, height: card.bounds.size.height, under, viewport: box.bounds.size.height, aim });
+      const next = landingStep({ top, was, height: card.bounds.size.height, under: head, viewport: box.bounds.size.height - untracked(under), aim });
       trace("cmd", { by: "landOnAsk", step, index, top: Math.round(top), aim: Math.round(aim), next: Math.round(next.aim) });
       was = top;
       still = next.there ? still + 1 : 0;
@@ -877,8 +895,8 @@ export function ChatTimeline(props: {
       trace("cmd", { by: "find", cmd: "scrollToIndex", index, first });
       // The row's top just under what floats over the list: a long reply shows from its start, where a third of the
       // way down put the matched words above the screen (a real 11-20 reply, 12-03).
-      const under = (props.capsule?.top() ?? 0) + 12;
-      if (index !== undefined) list?.scrollToIndex({ index, viewPosition: 0, viewOffset: under, animated: !first });
+      const head = (props.capsule?.top() ?? 0) + 12;
+      if (index !== undefined) list?.scrollToIndex({ index, viewPosition: 0, viewOffset: head, animated: !first });
     });
     const ask = untracked(() => props.focus?.ask?.() ?? "");
     const row = untracked(props.focus.row);
@@ -955,6 +973,16 @@ export function ChatTimeline(props: {
     const seen = seenUnreadResults(rows() as readonly { id: string; type?: string }[], onScreen());
     if (seen.length) untracked(() => seen.forEach((id) => work.onSeen!(id)));
   });
+  const toldSeen = createToldSeen({
+    told: () => props.handlers?.work?.told?.() ?? {},
+    looking: () => { const work = props.handlers?.work; return Boolean(work?.onTold) && shown() && lifecycle() === "active" && (!work?.seeing || work.seeing()); },
+    rows: () => rows() as readonly { id: string; type?: string; messageId?: string }[],
+    onScreen,
+    list: () => list,
+    under,
+    seen: (news) => props.handlers?.work?.onTold?.(news),
+  });
+  handlers.headerPlaces = toldSeen;
   let lastTraced = Number.NaN;
   // With the side rail up (iPhone Duo) the window has no status bar at its top, yet UIKit keeps a tap region there
   // (`_addWindowTopTapRegion` → `UIStatusBarManager handleTapAction:` → scroll to top): a press on the capsule's cat
@@ -963,7 +991,7 @@ export function ChatTimeline(props: {
   return (
     <View class="flex-1">
       <PictureViewer pictures={pictures} open={viewing} load={handlers.loadImage} />
-      <If when={ready()} else={<View testID={props.testID} class="flex-1">{props.empty() as never}</View>}><List keyboardShouldPersistTaps="handled" testID={props.testID} class="flex-1" scrollsToTop={!rail()} each={rows()} keyExtractor={(item) => item.id} ref={(node) => {
+      <If when={ready()} else={<View testID={props.testID} class="flex-1" style={{ paddingBottom: under() }}>{props.empty() as never}</View>}><List keyboardShouldPersistTaps="handled" testID={props.testID} class="flex-1" scrollsToTop={!rail()} each={rows()} keyExtractor={(item) => item.id} ref={(node) => {
           list = node;
           trace("ref", { set: Boolean(node) });
           mounted.set(true);
@@ -998,11 +1026,12 @@ export function ChatTimeline(props: {
         }}
         // Following: the newest end stays in view as rows come and grow (and the keyboard takes room).
         maintainVisibleContentPosition={{ autoscrollToBottomThreshold: AT_END }} keyboardDismissMode="interactive"
-        contentStyle={{ paddingTop: (props.capsule?.top() ?? 0) + 12, paddingBottom: 12 }}
+        contentStyle={{ paddingTop: (props.capsule?.top() ?? 0) + 12, paddingBottom: under() + 12 }}
         onScroll={({ offset, contentSize, size }) => {
           // A hidden list's scroll (a browser resets it) is not where the person was.
           if (!untracked(shown)) return;
           fromEnd = contentSize.height - (offset.y + size.height);
+          toldSeen.moved();
           viewport = size.height;
           // A new width (the phone turned, a window resized) wraps every row again: the list passes places short of its
           // end while it and the keyboard settle, and on NSH 0.11 Android it stays at one. Nobody scrolled there.
@@ -1046,6 +1075,8 @@ export function ChatTimeline(props: {
         }}
       </List></If>
       <If when={!props.capsule}><HeaderFade /></If>
+      {/* What stands at the thread's foot stands above what floats there. */}
+      <View class="absolute left-0 right-0 top-0" style={{ bottom: under(), pointerEvents: "box-none" }}>
       <If when={jumpShown()}><JumpLayer leaving={jumpLeaving}>
         <If when={(props.requests?.() ?? 0) > 0} else={<Button testID="jump-latest" accessibilityLabel="Jump to latest" onPress={() => toEnd("jump")} style={PRESS} activeStyle={PRESSED}
             class={`size-11 items-center justify-center rounded-full active:opacity-70 ${jumpFloat()}`}>
@@ -1061,6 +1092,7 @@ export function ChatTimeline(props: {
       <If when={notice()}><View class="absolute bottom-16 left-4 right-4 items-center" style={{ pointerEvents: "box-none" }}>
           <Toast testID="chat-notice" text={notice()} onPress={() => notice.set("")} />
         </View></If>
+      </View>
     </View>
   );
 }

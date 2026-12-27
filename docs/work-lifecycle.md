@@ -868,7 +868,7 @@ named wait and the judge's keep have no producer, so each has an end
 Works with none of these: a wait or keep past its end (`wait_ended`,
 `keep_ended`), an unfinished result Brain has read (`not_finished`, after
 the 3-minute quiet), and a complete result the closure judge has not closed or
-kept for a day (`unsettled`: the judge keeps failing, or the Host has none). A Trigger whose firings do not reach Brain is listed too, with its `trigger_id` and once a day until resolved: its Work is closed (`trigger_closed`, whatever the status) or has refused its oldest firing for an hour (`trigger_held`: another event of it is with Brain, or a Worker owns it; `brain/trigger_watch.go`). A Work closed done whose last result names something left
+kept for a day (`unsettled`: the judge keeps failing, or the Host has none). A Trigger whose firings do not reach Brain is listed too, with its `trigger_id` and once a day until resolved: its Work is closed (`trigger_closed`, whatever the status) or has refused its oldest firing for an hour (`trigger_held`: another event of it is with Brain, or a Worker owns it; `brain/trigger_watch.go`). A firing Brain read and left with no conclusion for 24 hours is listed the same way (`trigger_unsettled`): it is what the Work page has under Stuck. An open Work that waits on something only the person can do while nothing asks them is listed once per wait, whatever owns it (`unasked`): the progress judge reads it (`waiting_on_person`), and Brain asks, or records why not: `mewla brain work event -id X -kind ask.kept -summary "<why>"`, which the judge reads from then on. It is not listed while Brain is still on the Work's result or has moved the Work since the judge read it. A Work closed done whose last result names something left
 undone is listed too (`leftovers`): the progress judge, which reads a closed
 Work once more for how it ended, returns them in `leftovers` (a setting not
 changed, a check still to run live, a step the person must take, a change not
@@ -896,7 +896,8 @@ carries it as `no_owner`. A Work is listed when it loses its owner and, while
 Brain leaves it with none, again once a day on the next list until it has an
 owner or is closed (the mark is `unowned.listed`/`listed_at` on the Work, the
 lifecycle revision and time it was listed); leftovers are listed once
-(`unowned.leftovers_listed`). While Brain has a list (delivered or being read)
+(`unowned.leftovers_listed`), and so is an unasked wait
+(`unowned.unasked_listed`). While Brain has a list (delivered or being read)
 nothing new is raised, unless Brain was handed it over a day ago and still
 holds it (a quarantined delivery): then the next list carries its Works. A
 list Brain has not been handed yet is replaced by a newer one carrying its
@@ -908,6 +909,70 @@ call) once Brain's reading ends. On the first start with ends, every open wait
 without one gets the default end from that moment (written once), so the
 upgrade raises nothing. Before 12-04 the list held only waits past their end
 (`overdue-waits:<time>`, `work.waits_overdue`).
+
+**Things** (`brain/things.go`, `state/things.json`, 12-25). A thing is what the
+person would call done on its own; its Works take one row on the Work page.
+`worker spawn` (without `-work`) and `brain work create` name it (`-thing <id>`
+or `-new-thing "<name>"`) or are refused with the open ones listed
+(`thing_required`); with `-work` the Work keeps its thing and naming one is
+refused (`thing_kept`). It is a label no lifecycle reads, in a state file of its own
+so an older daemon still starts. Mewla's own Works (a scheduled run's, a
+Trigger's, resource pressure, the read-once lists) are in none and stand alone.
+The person moves a Work (`with`, by naming another Work of the thing) or names
+the thing, and Brain's `mewla brain thing move` or `rename` of what they set is
+refused; a name they clear gives back the one before theirs (`name_before`). A
+thing of one Work (cancelled ones not counted) ends with it; one of several
+stays, under Waiting, until `mewla brain thing close`, the person's own close of
+its last open Work, or its next Work, and goes on Brain's list as
+`thing_open` an hour after its last Work closed, then once a day. Open Works in
+no thing (from before things) are Brain's to sort: one read-once Work
+`unsorted:<time>`, again a day later while any is left; what the person had
+merged became things of theirs. The progress judge reads the thing's other
+Works and writes a line and a word for the whole in the same call; they are
+shown until one of its open Works moves (`said.of`), a Work waiting for a
+scheduled run, which has no row, counted on both sides.
+
+**The person's words on a Work** (`shown.asked`, `brain/shown.go`, 12-25). They
+are messages about that Work, or none, and none is common: Brain starts much
+Work for a teammate's message, a review or an alert. The progress judge decides,
+in its one call, with Brain's title and the brief in front of it, the brief a
+Work names in its context folder ("Read BRIEF.md in the context folder")
+included. It first says what the Work is about, then which messages are about
+that, each with what Brain had said before it (both ends of its last replies,
+where a question stands, and what their ask blocks ask) and what is on record of
+it (it answers an ask Brain put on this Work or another, or was sent on one's
+page). A message is put to it for a Work until it is half an hour old (Brain may
+not have acted on it yet), then only if it was chosen. One judgment reads the 60
+oldest unread messages, the 24 newest and those on record as about this Work;
+the rest wait for the Work's next judgment, and only what was put to it counts as
+read (`asked_read`). A chosen message stays until two judgments call it unrelated
+and none between picks it (`doubted`); meanwhile the acceptance read leaves it
+out. When what is shown is about something
+else, the judge says so (`misread`), and the title, line, steps and checklist
+start over from the brief, except what the person set: only for a row from before
+this, or one whose every message was held wrongly. An answer without `asked` changes no words.
+
+An open Work written before this (`shown.format` 3), and one closed in the last 7
+days that holds words, is read once more, when no Work with news waits. Until
+then no words are shown on it, and the acceptance read takes none from it. That
+reading keeps the words it cannot place, and asks again. A Work closed longer ago
+is not read again and shows the words it holds, as before.
+
+**What is new** (`brain/told.go`, `state/told.json`, 12-25). A Work is under New
+while a reply of Brain's in Chat told of it and the person has not seen that
+reply; with several, until every one is seen. A reply tells of a Work when it
+links it (`mewla://brain/work/<id>`) and its part about it says more than an
+ask; the turn it was written in is no evidence, as one turn answers several
+things. A Work just handed out with nothing back is not news. When it is
+unsure whether the person saw something, it stays New: an answer of theirs
+since is no evidence, and an app reports only what was really in front of them.
+Seen is one state for all apps, kept per reply: `brain_told_seen` names the
+replies (`told`, by Work) that were on screen in Chat, whose row was wholly on
+screen under New, or whose Work's page was open on top. `brain_work_read` from
+an app that does not say news itself (`says_news`) settles all of that Work's.
+An unseen reply lasts 30 days, and one seen is remembered as long, so a
+timeline read again never brings it back. The list's `done` is the Works that ended in the last 7 days,
+100 at most; a thing is there once, and only when it is finished.
 
 **The acceptance read** (`brain/acceptance.go`, 12-10). Brain owns acceptance,
 and how much checking is enough differs per person and per Work, so the
@@ -949,7 +1014,7 @@ sealed in one go arrive as one event; a card sealed before that joins the
 unopened list (a newer Work carries the older lines and replaces it), and one
 sealed while Brain reads the list starts a list of its own. The Work closes as a
 fact (actor `runtime`, no judge call) once Brain's reading ends, like the
-no-owner list, and the stale sweep, the closure judge and Objectives skip it.
+no-owner list, and the stale sweep and the closure judge skip it.
 
 **When the judge cannot answer** (the route refuses it, it is killed, rate
 limited or times out, or its reply is not a verdict), nothing is decided: every

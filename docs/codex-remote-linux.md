@@ -36,8 +36,11 @@ After installing it runs `mewla setup remote`:
    restarts after any failure. Without a service manager (a container), it
    starts Mewla detached and says it will not survive a restart.
 3. **Pair:** it shows a QR code and a link to paste into the app, and waits
-   up to 15 minutes. Install the app (iPhone on TestFlight, Android on the
-   Google Play beta), scan the code and tap **Pair and grant access**.
+   up to 15 minutes. Install the app (iPhone from the
+   [App Store](https://apps.apple.com/app/mewla/id6846463285) (not in your
+   country's store? [TestFlight](https://testflight.apple.com/join/mG4MkEp3)),
+   Android on the Google Play beta), scan the code and tap **Pair and grant
+   access**.
 
 To keep Mewla running after a reboot before anyone logs in:
 

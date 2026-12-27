@@ -139,7 +139,7 @@ func TestWorkerFolders(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer os.Chmod(tc.dir, 0o700)
-			response, err := e.cli(60*time.Second, "worker", "spawn", "@state", "-name", "Sweep "+tc.name, "-executor", "claude",
+			response, err := e.cli(60*time.Second, "worker", "spawn", "@state", "-new-thing", "Sweep", "-name", "Sweep "+tc.name, "-executor", "claude",
 				"-cwd", tc.dir, "-prompt", "sweep folder check", "-profile", "quick")
 			if tc.wantErr {
 				ok := err != nil && strings.Contains(response, "\"ok\": false")

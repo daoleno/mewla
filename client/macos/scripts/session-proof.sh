@@ -35,7 +35,7 @@ PY
     chmod 755 "$dir/tick.sh"
     : > "$dir/ticks.txt"
     before=" $(sessions) "
-    "$cli" worker spawn -name "Session proof" -executor claude -command "$dir/tick.sh" -cwd "$dir" > "$dir/spawn.json"
+    "$cli" worker spawn -new-thing "Session proof" -name "Session proof" -executor claude -command "$dir/tick.sh" -cwd "$dir" > "$dir/spawn.json"
     mine=""
     for _ in $(seq 1 90); do
       # The Worker named so (its id is its Session's), among the Sessions that were not there before.

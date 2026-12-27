@@ -26,7 +26,7 @@ describe("narrowing a window keeps the page it shows (craft V13)", () => {
       const app = await fixture(platform, 834, 1194);
       await app.waitFor("id:work-card", { timeout: 20_000 });
       await app.press("id:state-control");
-      await app.press("id:tray-running >> id:tray-row >> nth=0");
+      await app.press("id:tray-progress >> id:tray-row >> nth=0");
       await app.waitFor("id:session-actions", { timeout: 10_000 });
       await app.setViewport(390, 844);
       await app.wait(800);

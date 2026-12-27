@@ -197,7 +197,7 @@ func TestTheJudgeReadsMessagesNearTheWork(t *testing.T) {
 	add("ask", start.Add(-20*time.Minute), "user", "the ask")
 	add("brain", start.Add(-19*time.Minute), "assistant", "on it")
 	add("later", start.Add(2*time.Hour), "user", "how is it going")
-	got := store.personMessagesFor(Work{CreatedAt: start}, start.Add(3*time.Hour))
+	got, _ := store.personMessagesFor(Work{CreatedAt: start}, start.Add(3*time.Hour))
 	if len(got) != 2 || got[0].Text != "the ask" || got[1].Text != "how is it going" {
 		t.Fatalf("messages = %#v", got)
 	}
@@ -323,7 +323,7 @@ func TestBrainParkingAWorkIsEvidenceButARestartIsNot(t *testing.T) {
 		"Brain asks the person nothing.\n",
 		"Brain's own note on what it waits for (Brain's shorthand, never words for the person): " + note,
 		"The person's local time now: ",
-		"begin the line by saying nothing is needed from the person",
+		"never say that nothing is needed from the person",
 		"never UTC",
 	} {
 		if !strings.Contains(prompt, want) {
@@ -423,7 +423,7 @@ func TestThePersonsLanguageIsReadFromTheirMessages(t *testing.T) {
 			t.Errorf("%v: got %q, want %q", c.messages, got, c.want)
 		}
 	}
-	if !strings.Contains(buildShownContext(Work{}, say("这个看不懂", "你需要我干啥"), nil, time.Now(), personLanguage(say("这个看不懂", "你需要我干啥"))), "The person writes in Chinese: write title, line and next in Chinese.") {
+	if !strings.Contains(buildShownContext(Work{}, say("这个看不懂", "你需要我干啥"), nil, time.Now(), personLanguage(say("这个看不懂", "你需要我干啥"))), "The person writes in Chinese: write title, line, word and next in Chinese.") {
 		t.Fatal("the judge is not told the person's language")
 	}
 }
@@ -474,7 +474,7 @@ func TestTheLanguageIsThePersonsNotTheWorks(t *testing.T) {
 	}
 	f.advance(11 * time.Hour)
 	f.scan()
-	if prompt := f.model.prompts[len(f.model.prompts)-1]; !strings.Contains(prompt, "The person writes in Chinese: write title, line and next in Chinese.") {
+	if prompt := f.model.prompts[len(f.model.prompts)-1]; !strings.Contains(prompt, "The person writes in Chinese: write title, line, word and next in Chinese.") {
 		t.Fatalf("the judge was not told the person's language:\n%s", prompt[strings.Index(prompt, "<<<PERSON"):])
 	}
 }
@@ -557,12 +557,12 @@ func TestAskedIsThePersonsWordsAndSoFarTheLinesTheRowRead(t *testing.T) {
 	later := strings.Replace(answerShownLater, `"measurable"`, `"asked":[1,2,9],"measurable"`, 1)
 	f := newProgressJudgeFixture(t, first, later)
 	created := f.work(t).CreatedAt
-	for index, text := range []string{"上传图片后输入框卡住了，处理下", "Looper 那个看板怎么样了"} {
-		if _, err := f.store.AppendTimelineItem(TimelineItem{ID: fmt.Sprintf("m%d", index), ThreadID: "t", SessionID: "s", Role: "user", Body: text,
-			CreatedAt: created.Add(time.Duration(index-30) * time.Minute)}); err != nil {
+	say := func(id, text string, at time.Time) {
+		if _, err := f.store.AppendTimelineItem(TimelineItem{ID: id, ThreadID: "t", SessionID: "s", Role: "user", Body: text, CreatedAt: at}); err != nil {
 			t.Fatal(err)
 		}
 	}
+	say("m0", "上传图片后输入框卡住了，处理下", created.Add(-30*time.Minute))
 	f.judgeNow(t, "fix deployed")
 	if !strings.Contains(f.model.prompts[0], "[1] -30m: 上传图片后输入框卡住了，处理下") {
 		t.Fatalf("the person's messages are not numbered for the judge:\n%s", f.model.prompts[0])
@@ -574,6 +574,7 @@ func TestAskedIsThePersonsWordsAndSoFarTheLinesTheRowRead(t *testing.T) {
 	if len(shown.SoFar) != 1 || shown.SoFar[0].Text != "已修好并上线，Brain 在核对" {
 		t.Fatalf("so far = %#v", shown.SoFar)
 	}
+	say("m1", "手机上也试一下", f.now())
 	f.judgeNow(t, "verified on mobile")
 	shown = f.work(t).Shown
 	// The first ask stays first; a number outside the list is nothing.
@@ -589,40 +590,6 @@ func TestAskedIsThePersonsWordsAndSoFarTheLinesTheRowRead(t *testing.T) {
 	detail, err := f.store.WorkDetail(f.workID, nil)
 	if err != nil || detail.Shown == nil || len(detail.Shown.Asked) != 2 || len(detail.Shown.SoFar) != 2 {
 		t.Fatalf("detail shown = %#v (%v)", detail.Shown, err)
-	}
-}
-
-// Merging only changes where a Work's row is shown: one level, never into
-// itself, and the judge never writes it.
-func TestAMergeIsThePersonsAndOneLevelDeep(t *testing.T) {
-	f := newProgressJudgeFixture(t, answerShownZh, answerShownLater)
-	other, err := f.store.CreateWork(Work{Title: "Other", Objective: "other"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.service.SetWorkShown(f.workID, ShownMergedInto, f.workID); !errors.Is(err, ErrShownMerge) {
-		t.Fatalf("merge into itself: %v", err)
-	}
-	if _, err := f.service.SetWorkShown(f.workID, ShownMergedInto, "missing"); !errors.Is(err, ErrWorkNotFound) {
-		t.Fatalf("merge into a missing Work: %v", err)
-	}
-	merged, err := f.service.SetWorkShown(other.ID, ShownMergedInto, f.workID)
-	if err != nil || merged.Shown == nil || merged.Shown.MergedInto != f.workID {
-		t.Fatalf("merge = %#v (%v)", merged.Shown, err)
-	}
-	if _, err := f.service.SetWorkShown(f.workID, ShownMergedInto, other.ID); !errors.Is(err, ErrShownMerge) {
-		t.Fatalf("merge into a merged Work, or a Work others are under: %v", err)
-	}
-	f.judgeNow(t, "fix deployed")
-	if got, _ := f.store.Work(other.ID); got.Shown == nil || got.Shown.MergedInto != f.workID {
-		t.Fatalf("a judgment changed the merge: %#v", got.Shown)
-	}
-	if view := merged.Shown.view(); view == nil || view.MergedInto != f.workID {
-		t.Fatalf("lists do not see the merge: %#v", view)
-	}
-	unmerged, err := f.service.SetWorkShown(other.ID, ShownMergedInto, "")
-	if err != nil || unmerged.Shown.MergedInto != "" {
-		t.Fatalf("unmerge = %#v (%v)", unmerged.Shown, err)
 	}
 }
 
@@ -688,7 +655,7 @@ func TestApplyShownVerdictKeepsEachRoundOnce(t *testing.T) {
 	if (&got).view() != nil && (&got).view().Steps != nil {
 		t.Fatal("a list reads no steps; the detail does")
 	}
-	if (&got).detailView().Steps == nil {
+	if (Work{Shown: &got}).shownDetail(now).Steps == nil {
 		t.Fatal("the detail carries the steps")
 	}
 }
@@ -706,7 +673,7 @@ func TestStepNoteIsInTheRoundsLanguage(t *testing.T) {
 		t.Fatalf("a Chinese note is kept, clipped to %d: %q", shownNoteMax, got.Steps[0].Note)
 	}
 	old := &WorkShown{Steps: []ShownStep{{At: now, Kind: StepAsked, Text: "测试重跑仍红", Note: "rerun red again; Brain to decide"}}}
-	if note := old.detailView().Steps[0].Note; note != "" {
+	if note := (Work{Shown: old}).shownDetail(now).Steps[0].Note; note != "" {
 		t.Fatalf("a note stored before the rule is not shown: %q", note)
 	}
 	english, _ := applyShownVerdict(nil, shownVerdict{Step: shownStepVerdict{Kind: StepAsked, Text: "Waiting on a Brain call", Note: "Ship now or fix first?"}}, now)

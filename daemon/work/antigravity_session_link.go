@@ -29,10 +29,12 @@ func newAntigravityLink(socket, id string, session *antigravitySession) *antigra
 
 // AntigravityLinkMessage is one line between a Session and the daemon.
 type AntigravityLinkMessage struct {
-	T            string           `json:"t"`
-	ID           string           `json:"id,omitempty"`
-	Req          string           `json:"req,omitempty"`
-	Session      string           `json:"session,omitempty"`
+	T       string `json:"t"`
+	ID      string `json:"id,omitempty"`
+	Req     string `json:"req,omitempty"`
+	Session string `json:"session,omitempty"`
+	// Host is the Mewla Session the program runs in (hello).
+	Host         string           `json:"host,omitempty"`
 	Conversation string           `json:"conversation,omitempty"`
 	Log          string           `json:"log,omitempty"`
 	Running      bool             `json:"running,omitempty"`

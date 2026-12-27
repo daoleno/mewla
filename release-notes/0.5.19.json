@@ -1,0 +1,16 @@
+{
+  "version": "0.5.19",
+  "date": "2026-12-26",
+  "highlights": [
+    {
+      "id": "0.5.19-weread",
+      "title": "Ask about your WeRead books",
+      "line": "Connect WeRead in Extensions: highlights, notes, reading time and book search.",
+      "media": {"scene": "tool-ledger"},
+      "try": {"kind": "open", "target": "computer"}
+    }
+  ],
+  "fixes": [
+    "The chat runs on under the message box, without the band that was behind it."
+  ]
+}

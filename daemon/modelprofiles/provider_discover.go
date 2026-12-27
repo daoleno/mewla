@@ -291,11 +291,14 @@ func (o *Owner) DiscoverProviderModels(connectionID string, force bool) ([]Provi
 
 // Renew ready connections at startup and periodically. Use the request
 // path's single flight and cooldown, including when the last attempt failed.
-func (o *Owner) renewProviderModels(ctx context.Context, interval time.Duration) {
+// startup is the connections there were when the Owner started, which the first
+// round renews: one added since is listed by whoever added it, and a round that
+// ran late would store an answer over theirs that it had asked for before.
+func (o *Owner) renewProviderModels(ctx context.Context, interval time.Duration, startup []Profile) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
-	for {
-		for _, profile := range o.store.Catalog().Profiles {
+	for profiles := startup; ; profiles = o.store.Catalog().Profiles {
+		for _, profile := range profiles {
 			if ctx.Err() != nil {
 				return
 			}

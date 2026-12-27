@@ -182,6 +182,9 @@ func (m *Manager) connect(ctx context.Context, q Request) (Response, error) {
 			in.Mobile = false
 			in.callback = callback
 		}
+		if e := lookup(in.Integration); e != nil && e.ConnectRefusal != "" {
+			return Response{}, errors.New(e.ConnectRefusal)
+		}
 		if reason := m.unavailableReason(in.Integration); reason != "" {
 			return Response{}, errors.New(reason)
 		}

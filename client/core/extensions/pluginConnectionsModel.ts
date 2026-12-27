@@ -43,9 +43,9 @@ export function pluginCatalogRows(
   return { services: rows.filter((row) => Boolean(reviewed[row.plugin.id])), custom: rows.filter((row) => !reviewed[row.plugin.id]) };
 }
 
-/** Services whose page holds a form: a custom service's address, or Hyperliquid's optional trading key. */
+/** Services whose page holds a form: a custom service's address, WeRead's key, or Hyperliquid's optional trading key. */
 export function connectsWithForm(serviceId: string): boolean {
-  return serviceId === "mcp" || serviceId === "openapi" || serviceId === "hyperliquid";
+  return serviceId === "mcp" || serviceId === "openapi" || serviceId === "hyperliquid" || serviceId === "weread";
 }
 
 /** The primary button on a service with nothing connected: AWS opens its own sign-in, others connect. */
@@ -291,6 +291,8 @@ export function accountRecovery(account: PluginAccount, serviceName: string): Ac
   if (!account.enabled) return null;
   // Agent Mail's page says what stands between it and new mail, with its own Sign in; no OAuth Reconnect.
   if (account.integration === "mail") return null;
+  // A WeRead key that stopped working is replaced in the field at the top of its page.
+  if (account.integration === "weread" && account.status === "authorization_required") return null;
   if (account.status === "authorization_required" && account.integration === "aws") {
     // AWS ends a sign-in after 12 hours; signing in again renews this account.
     return { title: "Needs sign-in again", detail: "AWS stopped accepting this session.", action: "reconnect", actionLabel: "Sign in to AWS", tone: "warning" };

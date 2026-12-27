@@ -7,7 +7,7 @@ import { expect, test } from "bun:test";
 import fc from "fast-check";
 import type { ConnectionState } from "../transport";
 import type { Worker } from "../sessions/workers";
-import type { BrainCurrentWork } from "../work/types";
+import type { WorkListRow } from "../work/list";
 import { filterTray, liveFilter, trayModel, type TrayFilter, type TrayInput, type TrayModel } from "./model";
 
 const NOW = Date.parse("2026-11-12T10:00:00Z");
@@ -16,7 +16,6 @@ const PROJECTS = ["Mewla", "data-platform", "Looper"];
 type Snapshot = {
   connection: ConnectionState;
   sessions: number;
-  devices: number;
   works: { status: "running" | "done"; unread: boolean; project?: string }[];
 };
 
@@ -25,14 +24,11 @@ function model(s: Snapshot): TrayModel {
     key: `s1:w${i}`, id: `w${i}`, serverId: "s1", serverName: "Desk", serverUrl: "ws://x", name: `w${i}`, status: "running",
     cwd: "/home/me/mewla", command: "claude", provider: "claude", summary: "", last_output_lines: [], updated_at: NOW - 60_000,
   }));
-  const currentWork: BrainCurrentWork[] = s.works.map((w, i) => ({
-    work_id: `k${i}`, revision: 1, title: `Work ${i}`, status: w.status, unread_result: w.unread,
-    ...(w.project ? { shown: { title: `Work ${i}`, line: "", project: w.project, changed_at: new Date(NOW - i * 60_000).toISOString() } } : {}),
-  }));
+  const rows = (status: "running" | "done") => s.works.flatMap((w, i): WorkListRow[] => (w.status === status && (status === "running" || w.unread) ? [{ id: `k${i}`, title: `Work ${i}`, project: w.project }] : []));
   const input: TrayInput = {
     hasServer: true, computerName: "atlas", connection: s.connection, pairAgain: false, surface: "chat",
-    workers, currentWork, devices: Array.from({ length: s.devices }, (_, i) => ({ id: `d${i}`, name: `Phone ${i}` })),
-    today: [], alerts: [], opened: {}, now: NOW,
+    workers, work: { needs: [], fresh: rows("done"), progress: rows("running").filter((_, i) => i % 3 === 0), stuck: rows("running").filter((_, i) => i % 3 === 1), waiting: rows("running").filter((_, i) => i % 3 === 2) },
+    today: [], alerts: [], now: NOW,
   };
   return trayModel(input);
 }
@@ -40,7 +36,6 @@ function model(s: Snapshot): TrayModel {
 const snapshot: fc.Arbitrary<Snapshot> = fc.record({
   connection: fc.constantFrom<ConnectionState>("connected", "connected", "connected", "connecting", "waiting"),
   sessions: fc.integer({ min: 0, max: 3 }),
-  devices: fc.integer({ min: 0, max: 2 }),
   works: fc.array(fc.record({
     status: fc.constantFrom<"running" | "done">("running", "done"),
     unread: fc.boolean(),
@@ -64,7 +59,7 @@ test("prop: what filters the tray is always a chip on screen, and it never leave
         else {
           // Tray.tsx's taps: only a button on screen can be pressed, and a tap builds on the filter as shown.
           const shown = liveFilter(m, filter);
-          if (m.projects.length && (s.project === undefined || m.projects.some((p) => p.name === s.project))) {
+          if (m.projects.length && (s.project === undefined || m.projects.includes(s.project))) {
             filter = { ...shown, project: s.project };
           }
         }
@@ -75,9 +70,9 @@ test("prop: what filters the tray is always a chip on screen, and it never leave
         filter = live;
 
         expect(liveFilter(m, live)).toBe(live);
-        if (live.project) expect(m.projects.map((p) => p.name)).toContain(live.project);
+        if (live.project) expect(m.projects).toContain(live.project);
         const f = filterTray(m, live);
-        const listed = f.needs.length + f.fresh.length + f.running.length + f.done.length;
+        const listed = f.needs.length + f.fresh.length + f.progress.length + f.stuck.length + f.waiting.length + f.done.length;
         if (live.project) expect(listed).toBeGreaterThan(0);
       }
     }),
@@ -86,10 +81,10 @@ test("prop: what filters the tray is always a chip on screen, and it never leave
 });
 
 test("a filter that still holds is the same object, so the pane's model tick does not write it again", () => {
-  const m = model({ connection: "connected", sessions: 2, devices: 1, works: [{ status: "done", unread: true, project: "Mewla" }, { status: "running", unread: false, project: "Looper" }] });
+  const m = model({ connection: "connected", sessions: 2, works: [{ status: "done", unread: true, project: "Mewla" }, { status: "running", unread: false, project: "Looper" }] });
   const picked: TrayFilter = { project: "Mewla" };
   expect(liveFilter(m, picked)).toBe(picked);
   // The project's chip goes (fewer than two projects left): its filter goes with it.
-  const one = model({ connection: "connected", sessions: 2, devices: 1, works: [{ status: "done", unread: false, project: "Mewla" }] });
+  const one = model({ connection: "connected", sessions: 2, works: [{ status: "done", unread: false, project: "Mewla" }] });
   expect(liveFilter(one, picked)).toEqual({});
 });

@@ -74,7 +74,7 @@ mount(() => (
           : route.name === "computer" ? <ComputerPage nav={pageNav} onSwitchExecutor={() => opened.set("brain-host")} />
           : route.name === "pair" ? <View testID="pair-stub" class="flex-1" />
           : route.name === "peer" ? <ComputerDetail computerKey={route.key} />
-          : route.name === "session" || route.name === "allSessions" || route.name === "workDetail" || route.name === "calendar" || route.name === "item" || route.name === "triggers" || route.name === "trigger" || route.name === "triggerCheck" || route.name === "run" || route.name === "workFile"
+          : route.name === "session" || route.name === "allSessions" || route.name === "workDetail" || route.name === "workThing" || route.name === "calendar" || route.name === "item" || route.name === "triggers" || route.name === "trigger" || route.name === "triggerCheck" || route.name === "run" || route.name === "workFile"
             ? <View testID={`stub-${route.name}`} class="flex-1"><Text testID="stub-route">{`${route.name}:${(route as { workId?: string; workerId?: string }).workId ?? (route as { workerId?: string }).workerId ?? ""}`}</Text></View>
             : <MorePageView route={route} nav={pageNav} onPair={() => nav.push({ name: "pair" })} />}
     </NavStack>

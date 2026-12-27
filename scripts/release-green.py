@@ -109,7 +109,9 @@ def needs_no_run(sha: str, ignored: list[re.Pattern[str]]) -> str | None:
         _, second = git("show", "-s", "--format=%an%x00%s", parents[1]).rstrip("\n").split("\x00", 1)
         if PREPARE.match(second):
             return "release merge"
-    files = [f for f in git("diff-tree", "--no-commit-id", "--name-only", "-r", sha).splitlines() if f]
+    # What the commit changed on main, against its first parent: for a merged PR diff-tree of the merge alone lists nothing
+    # (0.5.15's notes, merged as a PR, waited for a CI round of their own).
+    files = [f for f in git("diff-tree", "--name-only", "-r", parents[0], sha).splitlines() if f] if parents else []
     if files and all(any(p.match(f) for p in ignored) for f in files):
         return "docs only"
     if files and all(any(p.match(f) for p in NOTES) for f in files):

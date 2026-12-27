@@ -195,6 +195,17 @@ function joined(s: Sess) {
 }
 const docsWorkers = SESS.filter((s) => s.work === "docsref");
 
+/** Where the other running Sessions' Works stand, as the judge writes it: a word, and how far. `cache` is one the person started, with no Work. */
+const STANDS: Record<string, [string, number]> = {
+  flaky: ["Rerunning", 80], i18n: ["Translating", 40], deps: ["Checking", 30], a11y: ["Fixing contrast", 65],
+  logs: ["Replacing calls", 50], perf: ["Profiling", 20], mail: ["Previewing", 70], backup: ["Restoring", 45], images: ["Converting", 10],
+};
+const runningWork = SESS.filter((s) => s.st === "run" && STANDS[s.id]).map((s) => ({
+  work_id: `w-${s.id}`, revision: 1, title: s.name, status: "running", progress_mode: "owned", unread_result: false, attempt_session_id: s.id, attempt_delegated: true,
+  progress: { stage: "moving", percent: STANDS[s.id]![1] }, shown: { title: s.name, line: s.act, state: STANDS[s.id]![0], project: s.proj },
+  summary: s.act, created_at: at(Number(s.t) + 5), updated_at: at(1), worker_sessions: [joined(s)],
+}));
+
 const brain = {
   chat_thread_id: "t-now",
   host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me/workspace", command: "claude", provider: "claude", started_at: ago(6 * HOUR) },
@@ -202,12 +213,15 @@ const brain = {
     { work_id: IDS.docsWork, revision: 4, title: "Docs refresh", status: "running", progress_mode: "owned", unread_result: false, attempt_session_id: "quickstart", attempt_delegated: true,
       // Judged progress (SPEC §11): the ring round the row's tile, as the mock's segments were (craft V07).
       progress: { stage: "moving", percent: 60 },
+      shown: { title: "Docs refresh", state: "Drafting", project: "atlas-docs" },
       summary: "Refresh the atlas-docs guides for the new API: quickstart, screenshots and the generated reference.", created_at: today("13:20"), updated_at: at(1),
       worker_sessions: docsWorkers.map(joined) },
     { work_id: IDS.pricingWork, revision: 2, title: "Pricing page rework", status: "running", progress_mode: "owned", unread_result: false, attempt_session_id: "pricing", attempt_delegated: true,
       progress: { stage: "moving", percent: 35 },
+      shown: { title: "Pricing page rework", state: "Building", project: "landing-site" },
       summary: "Three plans, a comparison table and an annual toggle on landing-site, matching the new tokens.", created_at: today("12:58"), updated_at: at(1),
       worker_sessions: [joined({ ...byId("pricing"), t: 12 })] },
+    ...runningWork,
   ],
   open_work: [],
 };

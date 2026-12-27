@@ -530,6 +530,28 @@
         "error": "That is not a Tailscale client secret. It starts with tskey-client-.",
         "requests": []
       }
+    },
+    "weread": {
+      "credential": {
+        "error": "A WeRead key starts with wrk-. Copy it at https://weread.qq.com/r/weread-skills",
+        "requests": []
+      },
+      "no_credential": {
+        "error": "A WeRead key starts with wrk-. Copy it at https://weread.qq.com/r/weread-skills",
+        "requests": []
+      },
+      "spec_on_other": {
+        "error": "A WeRead key starts with wrk-. Copy it at https://weread.qq.com/r/weread-skills",
+        "requests": []
+      },
+      "trusted": {
+        "error": "A WeRead key starts with wrk-. Copy it at https://weread.qq.com/r/weread-skills",
+        "requests": []
+      },
+      "unnamed": {
+        "error": "A WeRead key starts with wrk-. Copy it at https://weread.qq.com/r/weread-skills",
+        "requests": []
+      }
     }
   },
   "catalog": [
@@ -560,6 +582,13 @@
       "available": true,
       "setup_url": "https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api",
       "description": "Hyperliquid exchange: markets, accounts and trading"
+    },
+    {
+      "id": "weread",
+      "name": "WeRead",
+      "available": true,
+      "setup_url": "https://weread.qq.com/r/weread-skills",
+      "description": "Your bookshelf, highlights, notes and reading time"
     },
     {
       "id": "linear",
@@ -844,6 +873,18 @@
       "no_id_valid": "this service requires a publisher-owned client ID"
     },
     "tailscale": {
+      "id_app": "provide an OAuth client and registered daemon /plugins/oauth/callback URL",
+      "id_no_redirect": "provide an OAuth client and registered daemon /plugins/oauth/callback URL",
+      "id_secret_app": "provide an OAuth client and registered daemon /plugins/oauth/callback URL",
+      "id_secret_valid": "OAuth is not supported for this plugin",
+      "id_valid": "OAuth is not supported for this plugin",
+      "mcp_resource": "OAuth is not supported for this plugin",
+      "nil": "provide an OAuth client and registered daemon /plugins/oauth/callback URL",
+      "no_id_app": "provide an OAuth client and registered daemon /plugins/oauth/callback URL",
+      "no_id_no_address": "provide an OAuth client and registered daemon /plugins/oauth/callback URL",
+      "no_id_valid": "OAuth is not supported for this plugin"
+    },
+    "weread": {
       "id_app": "provide an OAuth client and registered daemon /plugins/oauth/callback URL",
       "id_no_redirect": "provide an OAuth client and registered daemon /plugins/oauth/callback URL",
       "id_secret_app": "provide an OAuth client and registered daemon /plugins/oauth/callback URL",
@@ -3674,6 +3715,68 @@
         "pending": [],
         "requests": []
       }
+    },
+    "weread": {
+      "direct": {
+        "error": "Sign-in is not set up for this service yet.",
+        "requests": []
+      },
+      "direct_custom": {
+        "error": "Sign-in is not set up for this service yet.",
+        "requests": []
+      },
+      "direct_mobile": {
+        "error": "Sign-in is not set up for this service yet.",
+        "requests": []
+      },
+      "direct_operator": {
+        "error": "OAuth is not supported for this plugin",
+        "requests": []
+      },
+      "direct_operator_other": {
+        "error": "OAuth is not supported for this plugin",
+        "requests": []
+      },
+      "direct_trusted": {
+        "error": "Sign-in is not set up for this service yet.",
+        "requests": []
+      },
+      "direct_unnamed_long": {
+        "error": "maximum accounts reached or invalid account name",
+        "requests": []
+      },
+      "direct_writes": {
+        "error": "Sign-in is not set up for this service yet.",
+        "requests": []
+      },
+      "native": {
+        "error": "WeRead connects with a key: update this Mewla app to paste it, or run mewla connections add --integration weread on the computer",
+        "requests": []
+      },
+      "native_custom_endpoint": {
+        "error": "WeRead connects with a key: update this Mewla app to paste it, or run mewla connections add --integration weread on the computer",
+        "requests": []
+      },
+      "native_operator_secret": {
+        "error": "WeRead connects with a key: update this Mewla app to paste it, or run mewla connections add --integration weread on the computer",
+        "requests": []
+      },
+      "native_writes_publishers": {
+        "error": "WeRead connects with a key: update this Mewla app to paste it, or run mewla connections add --integration weread on the computer",
+        "requests": []
+      },
+      "web": {
+        "error": "WeRead connects with a key: update this Mewla app to paste it, or run mewla connections add --integration weread on the computer",
+        "requests": []
+      },
+      "web_bad_origin": {
+        "error": "Sign-in can't return to this address. Open Mewla at its configured web address and try again.",
+        "requests": []
+      },
+      "web_writes_publishers": {
+        "error": "WeRead connects with a key: update this Mewla app to paste it, or run mewla connections add --integration weread on the computer",
+        "requests": []
+      }
     }
   },
   "defaults": {
@@ -3768,6 +3871,11 @@
       "account": "Tailscale",
       "account_name": "Tailscale",
       "service": "Tailscale"
+    },
+    "weread": {
+      "account": "WeRead",
+      "account_name": "WeRead",
+      "service": "WeRead"
     }
   },
   "official": {
@@ -4433,6 +4541,11 @@
         "execute": "",
         "get_me": "",
         "notion-search": ""
+      },
+      "weread": {
+        "execute": "",
+        "get_me": "",
+        "notion-search": ""
       }
     }
   },
@@ -4451,7 +4564,8 @@
       "onlora": "",
       "openapi": "",
       "slack": "Slack sign-in is not set up yet.",
-      "tailscale": ""
+      "tailscale": "",
+      "weread": ""
     },
     "operator_github": {
       "aws": "",
@@ -4467,7 +4581,8 @@
       "onlora": "",
       "openapi": "",
       "slack": "Slack sign-in is not set up yet.",
-      "tailscale": ""
+      "tailscale": "",
+      "weread": ""
     },
     "operator_notion": {
       "aws": "",
@@ -4483,7 +4598,8 @@
       "onlora": "",
       "openapi": "",
       "slack": "Slack sign-in is not set up yet.",
-      "tailscale": ""
+      "tailscale": "",
+      "weread": ""
     },
     "operator_slack_app": {
       "aws": "",
@@ -4499,7 +4615,8 @@
       "onlora": "",
       "openapi": "",
       "slack": "",
-      "tailscale": ""
+      "tailscale": "",
+      "weread": ""
     },
     "operator_slack_no_secret_callback": {
       "aws": "",
@@ -4515,7 +4632,8 @@
       "onlora": "",
       "openapi": "",
       "slack": "Slack sign-in is not set up yet.",
-      "tailscale": ""
+      "tailscale": "",
+      "weread": ""
     },
     "operator_slack_relay": {
       "aws": "",
@@ -4531,7 +4649,8 @@
       "onlora": "",
       "openapi": "",
       "slack": "",
-      "tailscale": ""
+      "tailscale": "",
+      "weread": ""
     },
     "operator_slack_secret_app": {
       "aws": "",
@@ -4547,7 +4666,8 @@
       "onlora": "",
       "openapi": "",
       "slack": "Slack sign-in is not set up yet.",
-      "tailscale": ""
+      "tailscale": "",
+      "weread": ""
     },
     "operator_slack_secret_callback": {
       "aws": "",
@@ -4563,7 +4683,8 @@
       "onlora": "",
       "openapi": "",
       "slack": "",
-      "tailscale": ""
+      "tailscale": "",
+      "weread": ""
     },
     "publisher": {
       "aws": "",
@@ -4579,7 +4700,8 @@
       "onlora": "",
       "openapi": "",
       "slack": "Sign in to your Mewla account to connect Slack.",
-      "tailscale": ""
+      "tailscale": "",
+      "weread": ""
     }
   },
   "slack_scopes": {
@@ -5214,6 +5336,188 @@
         "group": "write",
         "group_oauth": "write"
       }
+    ],
+    "weread": [
+      {
+        "name": "get_reading_now",
+        "description": "What the person is reading in WeRead now: the books and audiobooks read most recently, each book with progress (percent 0-100; 1 means 1%, only 100 is finished), total reading time (seconds), last read (unix seconds) and links",
+        "method": "POST",
+        "path": "/shelf/sync",
+        "read": true,
+        "fingerprint": "0cf72e92c0d575faf5835307c6c18db5e45bd627a99d7d7fe097cf6a10cb249d",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "get_shelf",
+        "description": "The WeRead bookshelf, most recently read first, with counts. Books and audiobooks (albums) are separate lists, both paged by offset and limit (default 50); pass next_offset for more. query filters by title or author. finishReading 1 means finished; times are unix seconds",
+        "method": "POST",
+        "path": "/shelf/sync",
+        "read": true,
+        "fingerprint": "e6c16b3aea74e167504c5bc4eb4d9c300233de96252d6f2c63d6abd120d5808b",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "search_books",
+        "description": "Search the WeRead store for books by title, author or subject, and find the book_id other tools need. type defaults to books (ebooks); all returns grouped results; full_text searches inside books. has_more with next_offset pages. Rating is 0-100, price is in fen. context is the person's own question, plus only what is needed to understand it; never credentials.",
+        "method": "POST",
+        "path": "/store/search",
+        "read": true,
+        "fingerprint": "6718f6b295876fcebb15bd59ee965d39e49660ba821b3b531a3f87618041cd07",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "get_book",
+        "description": "One book: title, author, introduction, publisher, ISBN, word count, rating (0-100), links, and the person's progress in it (percent 0-100, reading time in seconds, times in unix seconds)",
+        "method": "POST",
+        "path": "/book/info",
+        "read": true,
+        "fingerprint": "bc1619dea89ec9f05b35343e2816e60892c8b15d34227ff1fdea81b38985da7c",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "get_book_chapters",
+        "description": "A book's table of contents: chapterUid, title, level and word count, paged by offset and limit (default 200)",
+        "method": "POST",
+        "path": "/book/chapterinfo",
+        "read": true,
+        "fingerprint": "b3b3497ea4708f4a4c8d0dac7d6111ff691490b4b4b45815b47058401d40ae55",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "get_book_notes",
+        "description": "Everything the person underlined (highlighted) and wrote in one book: highlights with their thoughts, and their own reviews, grouped by chapter name in reading order. created is unix seconds. Paged by offset and limit (default 100); pass next_offset for more. Bookmarks are only counted, not exported",
+        "method": "POST",
+        "path": "/book/bookmarklist",
+        "read": true,
+        "fingerprint": "3b487458a37f76d3a0ad4a28ed29ead3c10070034df8118f5de25fab6973c975",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "list_notebooks",
+        "description": "Which books the person has highlights, thoughts or bookmarks in, most recently noted first, with the count of each and the totals. Start here for notes across books. Pass next_cursor as cursor for more (default 20 a page)",
+        "method": "POST",
+        "path": "/user/notebooks",
+        "read": true,
+        "fingerprint": "2f651a8ff4baef2b9b0979a30e4d4a6cd3a9f03c89371e94bea39246bee6bd4a",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "get_reading_stats",
+        "description": "How much the person read: total time, days, daily or monthly buckets, most read books, preferred categories and authors, books read and finished. All durations are seconds. period is weekly, monthly (default), annually or overall; base_time (unix seconds) picks an earlier week, month or year; there are no other date ranges, so add periods up",
+        "method": "POST",
+        "path": "/readdata/detail",
+        "read": true,
+        "fingerprint": "d0d1047e2f2d17e45f1dd372d4d124d2dbd4cfdea35426c1fd5554e5005397dc",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "get_book_reading_history",
+        "description": "When the person read one book: start and finish dates, total days and time, and each day's time (readDate unix seconds, readTime seconds), newest first, paged by offset and limit (default 120 days). Missing fields mean unknown, not zero",
+        "method": "POST",
+        "path": "/book/readinfo",
+        "read": true,
+        "fingerprint": "686677f8401cc8a2b4ea0ad07d7cae1d8d2de88fc00c812cbd10480c6f4961ed",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "get_popular_highlights",
+        "description": "The 20 passages most readers underlined in a book, or in one chapter (chapter_uid from get_book_chapters), with how many underlined each",
+        "method": "POST",
+        "path": "/book/bestbookmarks",
+        "read": true,
+        "fingerprint": "079060666045e299cdceea0788048d3dd39a48dd35650a900a064439072f6854",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "get_book_reviews",
+        "description": "Other readers' public reviews of a book. filter: all, recommended, negative, neutral or latest. star is 20-100 (20 a star); createTime unix seconds. At most 100 reviews: pass next_offset and synckey for more",
+        "method": "POST",
+        "path": "/review/list",
+        "read": true,
+        "fingerprint": "9b6e98f9e0cede20b720ccd36c4f6978911686e345c22e633d1a39799582b06f",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "get_thought",
+        "description": "One thought or review by review_id, with its comments",
+        "method": "POST",
+        "path": "/review/single",
+        "read": true,
+        "fingerprint": "978bcf4b8d387919890e19960518b3bd734afe023240455424e0f2c84a5a8a25",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "get_friends_reading",
+        "description": "What the person's WeRead friends are reading lately, newest first (updateTime unix seconds). Only friends visible to them. Pass nextMaxIdx as cursor while hasMore is 1",
+        "method": "POST",
+        "path": "/discover/interact/type3",
+        "read": true,
+        "fingerprint": "2799257f46067006f278dd7cb7a2858582d9d14d940534daa91b8a7c3a2d73a4",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "recommend_books",
+        "description": "Books WeRead recommends to this person from their reading, with why. Pass next_offset for more. context is the person's own question, plus only what is needed to understand it; never credentials.",
+        "method": "POST",
+        "path": "/book/recommend",
+        "read": true,
+        "fingerprint": "4454c768ed1765fb770f0037569dd8b50d2d35579e93e6e51ced95d69ec5f98a",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "find_similar_books",
+        "description": "Books like one book (default 12). For more, pass next_offset and the returned sessionId as session_id. context is the person's own question, plus only what is needed to understand it; never credentials.",
+        "method": "POST",
+        "path": "/book/similar",
+        "read": true,
+        "fingerprint": "c9835e1bb64c8d4640c69b4293401945ae4551e1e10ce8e5a685af1462b9a9b5",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "get_album",
+        "description": "An audiobook or album (album_id from get_shelf): its details and the person's listening (listenTime seconds; trackProgress is the last track's percent, not the album's)",
+        "method": "POST",
+        "path": "/album/info",
+        "read": true,
+        "fingerprint": "6fd391cf885a1d3644a84adeaab4a6cacd86de1d571e9dc6e54aca0ce2e94b6a",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "get_profile",
+        "description": "The person's own WeRead nickname, user id and signature",
+        "method": "POST",
+        "path": "/user",
+        "read": true,
+        "fingerprint": "c894cfc2f8de5128f13aeda2d1c6163993100b05f32440846870c608eb0981ae",
+        "group": "read",
+        "group_oauth": "read"
+      },
+      {
+        "name": "import_document",
+        "description": "Put an HTML or Markdown document on the person's WeRead shelf to read there. content is the whole file, file_name its name ending .html, .md or .markdown (the rest becomes the title). status 0: added; 3: already there; 1: Markdown submitted, not yet confirmed; 2: failed. Every call makes a new upload: never call again to check, look for bookId with get_shelf",
+        "method": "POST",
+        "path": "/file/import",
+        "read": false,
+        "fingerprint": "fe560189ba7abcf100f65d1f0a6cff057ad5faa890122cfe2d51f1a23f1a36a7",
+        "group": "write",
+        "group_oauth": "write"
+      }
     ]
   },
   "uses_mcp": {
@@ -5283,6 +5587,11 @@
       "method:oauth": false
     },
     "tailscale": {
+      "method:": false,
+      "method:mcp_oauth": true,
+      "method:oauth": false
+    },
+    "weread": {
       "method:": false,
       "method:mcp_oauth": true,
       "method:oauth": false

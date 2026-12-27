@@ -55,12 +55,26 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   nothing; failed: a retry mark, a tap tries again and says why under the
   row. A 20 pt × sits in the corner, 44 pt to the finger. A screen reader
   hears the name and the state. The terminal's Attach uses the same tiles.
+- **The composer floats** (owner 12-25): nothing is painted behind it. The
+  thread runs under it to the bottom of the page, fading into the canvas only
+  below the middle of the field, and what stands on it (chips, a line said over
+  it) has a surface of its own. The page hands one height signal to the composer
+  (`over`) and the thread (`under`): the newest row, the jump control and a card
+  brought into view all stand above the composer's real height.
 - **Composer**: a pasted picture or file is attached (`onFiles`); Esc
   leaves an open message edit on every hardware keyboard; text written into
   a draft from elsewhere (Ask Brain about this) joins what is typed, below
   it (`writeIntoDraft`). What another app shares to Mewla (Android) comes
   into Brain's composer the same way: files that upload at once,
   text below the draft, nothing sent by itself (`ui/more/files/shareIn.ts`).
+
+- **Christmas 2026** (owner 12-25, a surprise; `ui/season`, `core/season`): on 24, 25 and 26 December by the phone's
+  own date, snow over Brain's chat as it opens (25 s, not again within 20 minutes), a rim of snow on the composer that
+  grows under it, and the cat asleep on the rim in a red hat; a tap and it sings. The rim and the cat stand on the
+  composer's `trim`: the cat's own height kept free over the field (more while it sits up to sing), nothing covered; where the keyboard leaves a small phone under 440
+  points the cat goes and the rim stays. Reduced motion: no snow. No words, no setting; the phones only, not a browser or the Mac. The song
+  plays through `Video`: `AudioPlayer` needs a capability in `nsh.json`, which is in the native key, so no installed
+  app would be offered the update. Its folders go in the release after.
 
 ## Navigation
 
@@ -137,27 +151,45 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
 - **Home's tray** (SPEC §1.2, §3.2, §11; `ui/tray/Tray.tsx`, `core/tray/model.ts`)
   rises from the bottom, its top hanging just under home's header and filling
   to the screen's bottom whatever it lists; the header and the page dim under
-  it. Its title row is "Work", then the options glyph (Sort, Services) and +,
+  it. Its title row is "Work", then the options glyph (Services) and +,
   on the phone, the wide pane and the Mac's pane alike. The counts are on the
   section labels, a quiet number at the right ("Needs you 1", "New 1",
-  "Running 22"); the state control above keeps "1 needs you". Owner
+  "In progress 22"); the state control above keeps "1 needs you". Owner
   2026-12-11: the title used to be the sentence "22 running, 1 needs you",
   which wrapped at large text and only repeated the sections and the state
   control, and before that a measured form of it (`core/tray/counts.ts`,
   gone). A count is not a filter; the project chips are the tray's one
-  filter. A long project chip is cut before its number is. "N
-  running" counts the Running rows that are not quiet (`runningCount`): the
-  state control and the cat read that one number, so quiet
-  queued or waiting Work leaves "All quiet" and the napping cat. A row's line
-  says what the thing does: never its section's word ("Working", "Idle",
-  "Queued"), never the terminal's footer (`isTerminalFooter`), never a
-  Session's "(mh-…)" id; with nothing reported, the agent and project
-  ("Claude Code · mewla"), and a queued Work with no Worker "Not started
-  yet". Live rows end in "● 12m". Work detail's Workers are the same rows
-  (`workerRow`).
+  filter: names only, no numbers.
+- **The sections** (owner 2026-12-24, layout B with the project tabs). Where a
+  Work stands is the computer's to say: `daemon/brain/work_list.go` puts every
+  open thing in one section, in order (several Works for one thing are one row that opens their list,
+  `ui/work/ThingPage.tsx`; each Work's page names the thing above its title and leads there), and sends it as
+  `brain_snapshot.work_list`; the app (`core/work/list.ts`) only draws and
+  counts it, and the widget counts the same list. The rules are cases in
+  `core/tray/testdata/work-list.json`, which the daemon's and the app's tests
+  both read. In order: Needs you, New, In progress, Waiting while it is three
+  or fewer, Today, then one group of folded rows: Stuck, a longer Waiting,
+  Done, All Sessions. "N in progress" is that section's rows: the state
+  control and the cat read it, so what waits or is stuck leaves the cat
+  napping, and the control says "N waiting", soft. An In progress row is one
+  line, its end where it stands in a word or two ("Drafting", "等审核"), which
+  the progress judge writes (`WorkShown.State`); no clock and no live dot, as
+  its section says it runs. Several Works in one are a row with how many after
+  the name. New is what Brain told the person in Chat and they have not seen
+  (`daemon/brain/told.go`): five rows, then "N more"; a row holds its place
+  while the list is in front and leaves New when the person leaves it
+  (`core/tray/news.ts`, `ui/tray/news.ts`); a thing's page does the same with
+  its own New. When unsure whether the person saw something, it stays New: only
+  a row wholly on screen, at rest, with nothing over the list, counts
+  (`ui/tray/rowsSeen.tsx`), a Work's page only while it is on top, and a reply
+  in Chat only once it was on screen (`ui/chat/toldSeen.ts`). Session rows elsewhere say what the Session does: never the
+  terminal's footer (`isTerminalFooter`), never its "(mh-…)" id; with nothing
+  reported, the agent and project ("Claude Code · mewla"), and end in "● 12m"
+  while live. Work detail's Workers are the same rows (`workerRow`).
 - **A question is answered in its Needs you row** (owner 2026-12-24;
   `ui/tray/NeedsYou.tsx`, `core/tray/leaving.ts`). A row's title is the
-  question, two lines at most, over whose it is; a tap or Answer opens it in
+  question, two lines at most, with a hand for something only the person can
+  do; whose it is is on the opened question. A tap or Answer opens it in
   place, one at a time, with the card Chat has: Brain's ask and a Work's
   question are `QuestionBody` (`ui/chat/AskCard.tsx`), a Worker's question,
   approval, plan or sign-in its request card (`OpenCard`). Answered, the row
@@ -456,7 +488,7 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
    again", "Brain is starting", "Brain can't start"); "Search or run" with the
    palette's key cap; the Brain row (the last thing Brain said, a live dot
    while its turn runs); then the tray itself (`TrayBody`, the phone's overlay
-   shows the same), its title "Work" and its counts on the section labels ("Running 12").
+   shows the same), its title "Work" and its counts on the section labels ("In progress 12").
    The row whose page is in the right pane has the pressed well. The pure
    parts (state line, title, selected row, Brain's line) are
    `core/tray/pane.ts`. Its width, until the person drags its handle, follows
@@ -670,17 +702,16 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
       the lights' strip above it is the Mac window's alone: a browser's cat row is the pane's top,
       the toggle at its end) has the cat and the state line, Search or run, then the
       tray at the Mac's rules: no Brain row (Brain is the dock's), Needs you and
-      New as on the phone, Running with every row that runs (never "N more"),
-      then one Waiting row (`waiting`, its count) for the queued and waiting Work
-      that opens in place and is not kept open, then Today. Idle, Done and All
-      Sessions leave the pane: All Sessions is the dock's and lists them. A row
+      New as on the phone, In progress with every row (never "N more"), Today,
+      then Stuck, Waiting and Done folded as on the phone (what opens is not
+      kept open). All Sessions leaves the pane: it is the dock's. A row
       has one target: it opens its Work or Session in the inspector; a Work's
       Sessions are its Workers there. The dock (44 tall) is at its foot.
     - **The rail** (`MacRail`, 52 wide, the sidebar material) stands where the
       pane would when the person hides it or the window is under 1024 (720 to
       1024 keeps the frame; under 720 is the one column). It keeps Needs you
-      (seal, only while something does), Running (`running`, turning while
-      something runs) and Waiting with their counts at its top, and the places
+      (seal, only while something does), In progress (`running`, turning while
+      something is) and Waiting with their counts at its top, and the places
       at its foot. A count opens the pane over the page (the float shadow, a
       scrim behind it); opening anything from it, a press outside or Esc
       closes it. The window too narrow for the pane never writes the person's
@@ -799,13 +830,6 @@ and tested):
   The cat's tail row says "Waking up" only while Brain is not hydrated; a
   Brain already known that is reconnecting keeps its state until the
   reconnect stalls, then reads "Reconnecting".
-- **Goal line.** When Brain has declared an objective
-  (`mewla brain objective set`), it heads the Work column and the Work sheet:
-  "Ship atlas-notes v1.4 this week · 2 of 5 back". It never takes header
-  space over the chat. The daemon stops sending it once it is no longer
-  current (`objectiveCurrent`): every child Work is done, everything has
-  been back for 30 minutes, or nothing in it has moved for 12 hours. Brain's
-  own context still has it, so Brain can clear or restate it.
 - A slip in the column opens its live Session, or a small detail sheet when
   the Session is gone. Calendar occurrences that have not run and Brain's
   resource telemetry are not shown; closed Work leaves as soon as the daemon
@@ -864,7 +888,12 @@ into one row that says what they did ("Ran 1 command, edited 1 file") with
 its kind's icon, and opens onto the real rows; Brain and
 a Session fold alike (`core/timeline/foldToolRuns.ts`). Calls at work fold
 too (owner 12-24): the row names the newest one, with the spinner and how many
-run ("Compare loss… · 4 running"), and is the same row when they are done. On Mewla for Mac
+run ("Compare loss… · 4 running"), and is the same row when they are done. Turns that
+ended without words share that row (owner 12-25: Brain's background events each
+left a row a message's gap apart): such a turn is a reply that is only Brain's
+`<!--needs nothing-->`, which the app never draws (`core/timeline/quietTurns.ts`).
+The person's message, words, an ask, a card or a new day ends the row, and a
+turn at work stands apart until it ends without words. On Mewla for Mac
 Brain's turn keeps its tool rows at its end (owner 12-16: "Ran 2 commands"
 sat between almost every paragraph): `gatherTurnTools` moves a turn's
 calls and the thoughts between them after its words and cards, so
@@ -921,7 +950,7 @@ follows it, and a drawn tick is whole at once).
   to 92 % pressed over 150 ms (`ICON_LIFT`): the dock and rail, the page
   header's buttons, the pane toggles, the Waiting row.
 - `spin`: one turn every 2.4 s, linear, the one loop there is, and only for
-  work in flight (the rail's Running while something runs); `spin-slow`
+  work in flight (the rail's In progress while something is); `spin-slow`
   (3.2 s) turns an outcome's inner arc.
 - `breathe`: once, as it appears (Waiting): 1 → 1.07 → 1, 0.65 → 1, 400 ms.
 - `draw`: a `check-circle` or `check` that has just come true draws its ring

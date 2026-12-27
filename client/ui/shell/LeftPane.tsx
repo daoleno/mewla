@@ -1,4 +1,4 @@
-import { computed, effect, keymap, PanResponder, Text, untracked, View, type ViewRef } from "nsh";
+import { computed, keymap, PanResponder, Text, untracked, View, type ViewRef } from "nsh";
 import { OneLine } from "../kit/OneLine";
 import { Button } from "nsh/base";
 import { brainRowLine, paneSelection, paneStateLine } from "../../core/tray/pane";
@@ -12,7 +12,7 @@ import { Icon } from "../kit/Icon";
 import { newSessionOpen } from "../screens/NewSession";
 import { brain, brainThread, current } from "../session";
 import { StateDotMark } from "../tray/StateControl";
-import { refreshOpened, tray } from "../tray/state";
+import { tray } from "../tray/state";
 import { SelectedWell } from "../tray/SelectedWell";
 import { homeHeaderInset, TrayBody, type TrayOpeners } from "../tray/Tray";
 import { currentBrain } from "../brain";
@@ -33,6 +33,7 @@ import { STRIP, stripCorner } from "../../core/mac/strip";
 const REPLACE: TrayOpeners = {
   session: (workerId) => openPage({ name: "session", workerId }),
   work: (workId) => openPage({ name: "workDetail", workId }),
+  thing: (thing) => openPage({ name: "workThing", thing }),
   item: (id) => openPage({ name: "item", id }),
   trigger: (id) => openPage({ name: "trigger", id }),
   calendar: () => openPage({ name: "calendar" }),
@@ -183,12 +184,7 @@ export function PaneHandle() {
  * Search or run, the Brain row, then the tray unchanged. A row replaces the right pane's page
  * above Brain; the row whose page is shown has the pressed well.
  */
-export function LeftPane() {
-  // Sort › Last opened reads when each Session was opened here: the pane never "opens", so read as pages change.
-  effect(() => {
-    shown();
-    untracked(refreshOpened);
-  });
+export function LeftPane(props: { /** On screen: not hidden, or peeking over the page from the rail. */ shown: () => boolean }) {
   return (
     // Below the status bar on a touch screen (an Android foldable, a tablet), as Brain's header beside it is; on the
     // Mac below the traffic lights' row.
@@ -205,7 +201,7 @@ export function LeftPane() {
       {/* On the Mac the thread is always in the middle: Brain is the dock's first button, not a row. */}
       <If when={!denseSidebar()}><BrainRow /></If>
       <View class="flex-1">
-        <TrayBody pane open={REPLACE} selected={selected}
+        <TrayBody pane opened={props.shown} open={REPLACE} selected={selected}
           onShowCard={showRequestCard}
           onShowAsk={showAsk}
           onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })}
