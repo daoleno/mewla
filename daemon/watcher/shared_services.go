@@ -12,7 +12,7 @@ import (
 	"github.com/daoleno/mewla/daemon/workerproc"
 )
 
-// KeepSharedServicesApart moves an agent's background service (Codex's) out of
+// KeepSharedServicesApart moves an agent's background service (Codex's, OpenCode's) out of
 // the unit of the Session or session host it was first started in, where the
 // end of that unit would end it for every terminal on the computer. The
 // processes go on undisturbed. Only Linux has such units.
@@ -28,7 +28,7 @@ func KeepSharedServicesApart() {
 		},
 		inUnit: userunit.InMewlaUnit,
 		place: func(pids []int) (string, error) {
-			return userunit.PlaceApart(pids, "mewla-codex-service", "Codex background service")
+			return userunit.PlaceApart(pids, "mewla-agent-service", "Background service of a coding agent")
 		},
 	})
 }
@@ -67,7 +67,7 @@ func placeSharedServicesApart(p sharedServicePlacer) {
 			sort.Ints(pids)
 			var scope string
 			if scope, err = p.place(pids); err == nil {
-				logger.Info("Codex's background service runs apart from the Session it was started in", "scope", scope, "pids", pids)
+				logger.Info("an agent's background service runs apart from the Session it was started in", "scope", scope, "pids", pids)
 				break
 			}
 			if errors.Is(err, userunit.ErrUnsupported) {
@@ -75,7 +75,7 @@ func placeSharedServicesApart(p sharedServicePlacer) {
 			}
 		}
 		if err != nil {
-			logger.Warn("cannot keep Codex's background service apart from the Session it was started in", applog.Err(err))
+			logger.Warn("cannot keep an agent's background service apart from the Session it was started in", applog.Err(err))
 		}
 	}
 }

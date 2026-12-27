@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,23 +61,20 @@ func TestAnAgentIsAtWorkOnlyWhileOneOfItsTurnsRunsHere(t *testing.T) {
 }
 
 type launchedKeeper struct {
-	waited int
+	waited []string
 	models chan string
 }
 
-func (k *launchedKeeper) Launching()          { k.waited++ }
-func (k *launchedKeeper) Wanted(model string) { k.models <- model }
+func (k *launchedKeeper) Launching(agent string) { k.waited = append(k.waited, agent) }
+func (k *launchedKeeper) Wanted(model string)    { k.models <- model }
 
-func TestACodexSessionWaitsForAnInstallAndItsModelIsNoted(t *testing.T) {
+func TestASessionWaitsForAnInstallOfItsAgentAndCodexsModelIsNoted(t *testing.T) {
 	k := &launchedKeeper{models: make(chan string, 4)}
-	launchingCodex(k, "claude --model opus")
-	if k.waited != 0 {
-		t.Fatal("another agent waits for Codex's install")
-	}
-	launchingCodex(k, "codex --dangerously-bypass-approvals-and-sandbox")
-	launchingCodex(k, "codex -c check_for_update_on_startup=false --model gpt-6.3")
-	if k.waited != 2 {
-		t.Fatalf("%d of 2 Codex Sessions wait for an install", k.waited)
+	launchingAgent(k, "grok --model grok-5")
+	launchingAgent(k, "codex --dangerously-bypass-approvals-and-sandbox")
+	launchingAgent(k, "codex -c check_for_update_on_startup=false --model gpt-6.3")
+	if got := strings.Join(k.waited, " "); got != "grok codex codex" {
+		t.Fatalf("waits for %q", got)
 	}
 	select {
 	case model := <-k.models:
@@ -100,5 +98,51 @@ func TestMewlasOwnUpdateWaitsForAnAgentsInstall(t *testing.T) {
 	installing = false
 	if got := updateQuietPoint(counts); got.What != "" {
 		t.Fatalf("still waits: %+v", got)
+	}
+}
+
+type fakeBrainHost struct {
+	id        string
+	resumable bool
+}
+
+func (h fakeBrainHost) CurrentHostSessionID() string { return h.id }
+func (h fakeBrainHost) HostResumable(session, provider string) bool {
+	return h.resumable && session == h.id && provider == "claude"
+}
+
+type fakeSessions struct {
+	worker classifier.Worker
+	since  time.Time
+}
+
+func (s fakeSessions) GetWorker(id string) *classifier.Worker {
+	if id != s.worker.ID {
+		return nil
+	}
+	return &s.worker
+}
+func (s fakeSessions) SessionRestingSince(string, time.Time) (time.Time, bool) {
+	return s.since, !s.since.IsZero()
+}
+
+func TestBrainsOwnSessionIsSeenAsItIs(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	host := fakeBrainHost{id: "b", resumable: true}
+	sessions := fakeSessions{worker: classifier.Worker{ID: "b", Command: "env PATH=/x claude --resume x", StartedAt: now.Add(-48 * time.Hour)}, since: now.Add(-time.Hour)}
+	brain, ok := brainSession(host, sessions, now)
+	if !ok || brain.Agent != "claude" || !brain.Resumable || brain.RestingSince != sessions.since || brain.StartedAt != sessions.worker.StartedAt {
+		t.Fatalf("%+v %v", brain, ok)
+	}
+	sessions.since = time.Time{}
+	if brain, _ := brainSession(host, sessions, now); !brain.RestingSince.IsZero() {
+		t.Fatal("at work, and seen as resting")
+	}
+	sessions.worker.Computer = "mini"
+	if _, ok := brainSession(host, sessions, now); ok {
+		t.Fatal("a Session on another computer is followed here")
+	}
+	if _, ok := brainSession(fakeBrainHost{}, sessions, now); ok {
+		t.Fatal("a Brain without a Session has one")
 	}
 }
