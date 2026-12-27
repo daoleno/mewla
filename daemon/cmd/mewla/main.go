@@ -1129,7 +1129,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	watchAppHost(ctx, authManager.StorageDir(), updater.quietWhat, func() { restartDaemon(errDaemonRestart) })
 	srv.SetDaemonUpdater(updater)
 	controlHandler.addr = cfg.addr
-	controlHandler.restarter = newInPlaceRestarter(authManager.StorageDir(), updater.Updating,
+	controlHandler.restarter = newInPlaceRestarter(authManager.StorageDir(), updater.Updating, agentKeeper.Installing,
 		func(r *daemonReexec) { restartDaemon(r) })
 	go updater.Run(ctx)
 	srv.SetAgentKeeper(agentKeeper)

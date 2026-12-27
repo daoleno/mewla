@@ -104,17 +104,17 @@ func (k *keeper) restingBrain() string {
 // brainEnds ends Brain's Session before an install that an open one does not
 // outlive. Its start waits for the end of the install (Launching).
 func (k *keeper) brainEnds(ctx context.Context, copy agentcopy.Copy, version string, r *record) bool {
-	if k.outside == nil || k.outside(copy, r.Closed != "", "") != open {
+	if k.outside == nil || k.outside(copy, r.Proof != nil && r.Proof.Closed, "") != open {
 		return true
 	}
 	session := k.restingBrain()
-	if session == "" || r.Resumed != version || r.Proof == nil || !samePlace(r.Proof.Place, copy) || r.Proof.From != r.Version || r.Proof.Version != version || copy.Unconfirmed {
+	if session == "" || r.Proof == nil || !r.Proof.Resumes || !samePlace(r.Proof.Place, copy) || r.Proof.From != r.Version || r.Proof.Version != version || copy.Unconfirmed {
 		return false
 	}
 	k.move(session, version)
 	ctx, cancel := context.WithTimeout(ctx, brainEnd)
 	defer cancel()
-	for k.outside(copy, r.Closed != "", "") == open {
+	for k.outside(copy, r.Proof != nil && r.Proof.Closed, "") == open {
 		if pause(ctx, 200*time.Millisecond) != nil {
 			return false
 		}
@@ -192,7 +192,7 @@ func (k *keeper) followBrain(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	proven := r.Resumed == version && r.Proof.matches(copy, version, target) && r.Proof.From == note.Version
+	proven := r.Proof.matches(copy, version, target) && r.Proof.Resumes && r.Proof.From == note.Version
 	if !note.Proof.matches(copy, version, target) || note.Proof.From != note.Version {
 		note.Goes, note.Proof = "", nil
 	}

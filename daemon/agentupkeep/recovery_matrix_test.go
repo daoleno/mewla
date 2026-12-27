@@ -34,10 +34,10 @@ func TestRecoveryMatrix(t *testing.T) {
 		{"From", triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}},
 		{"To", triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}},
 		{"third", triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}},
-		{"partial", triple{restore, restore, keepFiles}, triple{restore, restore, keepFiles}, triple{restore, restore, keepFiles}},
+		{"partial", triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}, triple{restore, restore, keepFiles}},
 		{"unreadable", triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}},
-		{"missing", triple{restore, restore, keepFiles}, triple{restore, restore, keepFiles}, triple{restore, restore, keepFiles}},
-		{"To-does-not-start", triple{restore, restore, keepFiles}, triple{restore, restore, keepFiles}, triple{restore, restore, keepFiles}},
+		{"missing", triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}, triple{restore, restore, keepFiles}},
+		{"To-does-not-start", triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}, triple{restore, restore, keepFiles}},
 	} {
 		for i, format := range []string{"v0.5.20", "no-Written", "Written"} {
 			for j, launch := range []string{"resolves", "hidden", "elsewhere"} {
@@ -74,7 +74,7 @@ func TestRecoveryMatrix(t *testing.T) {
 						declare(to)
 					}
 					if i == 2 {
-						cut.Finished, cut.Succeeded = true, true
+						cut.Succeeded = true
 						mustSucceed(t, cut.capture())
 					}
 					// Changes made by another writer must not be adopted on restart.
@@ -103,6 +103,10 @@ func TestRecoveryMatrix(t *testing.T) {
 						k.resolve = func(string) (agentcopy.Copy, error) { return agentcopy.Copy{}, exec.ErrNotFound }
 						k.path = func() string { return "/usr/bin:/bin" }
 					}
+					k.check = func(ctx context.Context, tr trial) (verdict, error) {
+						v, err := k.installedVersion(ctx, k.path(), copy)
+						return verdict{Version: v}, err
+					}
 					before, e := revisions(cut.paths())
 					mustSucceed(t, e)
 					r := k.rec
@@ -118,12 +122,9 @@ func TestRecoveryMatrix(t *testing.T) {
 					if !slices.Equal(before, after) {
 						t.Fatal("changed an installation that should be kept")
 					}
-					ambiguous := j == 2 || row.disk == "third" || row.disk == "unreadable" || row.disk == "To" && i != 2
-					if ambiguous && (r.Installing == nil || r.Reason != ReasonRecovery || !present(kept.Dir) || k.Launching() == nil) {
-						t.Fatalf("expected a preserved backup and blocked launch: %+v", r)
-					}
-					if !ambiguous && r.Installing != nil {
-						t.Fatal("confirmed installation still pending")
+					runs := j == 2 || (row.disk != "missing" && row.disk != "partial" && row.disk != "To-does-not-start")
+					if (k.Launching() == nil) != runs || (r.Installing == nil) != runs || (r.Reason == ReasonRecovery) == runs || present(kept.Dir) == runs {
+						t.Fatalf("wrong launch or backup for running=%v: %+v", runs, r)
 					}
 					if r.Installing != nil && i != 2 && r.Installing.Written != nil {
 						t.Fatal("recovery fabricated a writer observation")
@@ -211,7 +212,8 @@ func TestRecoveryLeavesAnUnrelatedParkedPackageAlone(t *testing.T) {
 	put(t, filepath.Join(parked, "external"), "new", 0600)
 	r := record{Copy: c, Version: cut.From, Installing: cut}
 	mustSucceed(t, k.keepRecord(r))
-	if !k.mend(context.Background(), k.path(), &r) || h.says() != cut.From || !present(filepath.Join(parked, "external")) {
+	k.mend(context.Background(), k.path(), &r)
+	if h.says() != "" || !present(filepath.Join(parked, "external")) || !present(kept.Dir) {
 		t.Fatal("reused or removed somebody else's directory")
 	}
 }

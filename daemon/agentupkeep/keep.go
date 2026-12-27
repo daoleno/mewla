@@ -58,9 +58,6 @@ func keep(dir string, paths []string) (aside, error) {
 	return a, nil
 }
 
-// putBack makes every path what it was.
-func (a aside) putBack() error { return a.restore(nil, nil) }
-
 func (a aside) restore(written, originalNPM []string) error {
 	if len(a.Paths) == 0 {
 		return errors.New("nothing was set aside")

@@ -24,16 +24,14 @@ func (k *keeper) probeInstalled(ctx context.Context, path string, c agentcopy.Co
 func (k *keeper) finishUpdate(ctx context.Context, path string, r *record, installErr error) bool {
 	cut := r.Installing
 	if !cut.verify() {
-		k.preserve(r)
-		return false
+		return k.yield(ctx, path, r)
 	}
 	v, err := k.version(ctx, cut.Copy.Program, personEnv(path, filepath.Dir(cut.Copy.Program)))
 	if ctx.Err() != nil {
 		return false
 	}
 	if errors.Is(err, errInstallChanged) {
-		k.preserve(r)
-		return false
+		return k.yield(ctx, path, r)
 	}
 	if err != nil && noVerdict(err) {
 		cut.Unasked++
@@ -71,8 +69,7 @@ func (k *keeper) finishUpdate(ctx context.Context, path string, r *record, insta
 		return false
 	}
 	if !cut.verify() {
-		k.preserve(r)
-		return false
+		return k.yield(ctx, path, r)
 	}
 	if candidate {
 		if k.align != nil && k.stale(v) {
@@ -89,9 +86,8 @@ func (k *keeper) finishUpdate(ctx context.Context, path string, r *record, insta
 			}
 		}
 		if !k.identifies(cut.Copy, v, r.Proof) {
-			r.clearProof()
+			r.Proof = nil
 			if hash, e := k.identify(cut.Copy.Program); e == nil {
-				r.Passed = v
 				r.Proof = &checkProof{Place: cut.Copy, Version: v, Digest: hash}
 			}
 		}
@@ -109,8 +105,8 @@ func (k *keeper) finishUpdate(ctx context.Context, path string, r *record, insta
 		return false
 	}
 	if checkErr != nil {
-		if r.Passed == v {
-			r.clearProof()
+		if r.Proof != nil && r.Proof.Version == v {
+			r.Proof = nil
 		}
 		r.Latest = v
 		if errors.Is(checkErr, errCheckLate) {

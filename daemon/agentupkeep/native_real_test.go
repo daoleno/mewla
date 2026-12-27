@@ -103,10 +103,10 @@ func TestRealNativeUpdate(t *testing.T) {
 				k.Pass(ctx)
 				got := k.status()
 				if fail {
-					if got.Version != from || updated || got.Reason != ReasonSkipped || k.rec.Installing != nil || k.rec.Resumed != "" || k.rec.Passed != "" {
+					if got.Version != from || updated || got.Reason != ReasonSkipped || k.rec.Installing != nil || k.rec.Proof != nil {
 						t.Fatalf("rollback: %+v, %+v", got, k.rec)
 					}
-				} else if !k.rec.BehindSince.IsZero() || !newer(got.Version, from) || got.Reason != "" || !updated || (k.rec.Resumed == got.Version) != (id == "claude") {
+				} else if !k.rec.BehindSince.IsZero() || !newer(got.Version, from) || got.Reason != "" || !updated || (k.rec.Proof != nil && k.rec.Proof.Resumes && k.rec.Proof.Version == got.Version) != (id == "claude") {
 					t.Fatalf("update: %+v, %+v", got, k.rec)
 				}
 				_, now, err := agentmodels.Resolve(id)
@@ -122,7 +122,7 @@ func TestRealNativeUpdate(t *testing.T) {
 				if version, err := k.version(ctx, program, os.Environ()); err != nil || version != got.Version {
 					t.Fatalf("launch %s, %v; shown %+v", version, err, got)
 				}
-				t.Logf("%s -> %s, tried %s, resumes %s, reason %s", from, got.Version, k.rec.Passed+k.rec.Skipped, k.rec.Resumed, got.Reason)
+				t.Logf("%s -> %s, proof %+v, skipped %s, reason %s", from, got.Version, k.rec.Proof, k.rec.Skipped, got.Reason)
 			})
 		}
 	}

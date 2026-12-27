@@ -112,7 +112,7 @@ esac
 				if scenario == "new preference" {
 					t.Setenv("DISABLE_UPDATES", "1")
 				}
-				if scenario == "external after swap" && tr.Program == program {
+				if scenario == "external after swap" && tr.Program == program && saysNow(program) != "2.1.360" {
 					other := filepath.Join(room, "2.1.360", "claude")
 					put(t, other, says("", "2.1.360"), 0755)
 					if err := relink(other, program); err != nil {
@@ -144,7 +144,7 @@ esac
 			calls, _ := os.ReadFile(filepath.Join(home, "commands"))
 			upgraded := scenario == "stable" || scenario == "latest"
 			got := k.status()
-			held := scenario == "external after swap" || scenario == "cancel-info"
+			held := scenario == "cancel-info"
 			if upgraded != (got.Version == "2.1.352") || !held && saysNow(program) != got.Version || asked(home) != "" || (k.rec.Installing != nil) != held {
 				t.Fatalf("%+v, calls %s, update %s", got, calls, asked(home))
 			}
@@ -164,13 +164,13 @@ esac
 			if scenario == "busy during final query" && !got.Waiting {
 				t.Fatal(got)
 			}
-			if held && (k.Launching() == nil || !present(k.rec.Installing.Kept.Dir)) {
-				t.Fatal("dropped the backup or admitted a launch")
+			if held && (k.Launching() != nil || !present(k.rec.Installing.Kept.Dir)) {
+				t.Fatal("dropped the backup or refused a working launch")
 			}
 			if scenario == "cancel-info" && (ctx.Err() == nil || saysNow(program) != from || !strings.Contains(string(receipt), from)) {
 				t.Fatal("changed install after cancellation")
 			}
-			if scenario == "external after swap" && (saysNow(program) != "2.1.360" || got.Reason != ReasonRecovery || !strings.Contains(string(receipt), "2.1.360") || k.rec.Skipped != "") {
+			if scenario == "external after swap" && (saysNow(program) != "2.1.360" || got.Reason != "" || got.Version != "2.1.360" || k.Launching() != nil || !strings.Contains(string(receipt), "2.1.360") || k.rec.Skipped != "") {
 				t.Fatalf("external release changed: %+v", got)
 			}
 			if scenario == "pinned" && got.Reason != ReasonPinned {

@@ -27,13 +27,9 @@ type updateRequest struct {
 	leave               *left
 }
 
-var errDamagedByUpdater = errors.New("the agent updater left an unusable program")
 var errDeferred = errors.New("update deferred")
 
 func (k *keeper) startUpdate(ctx context.Context, u *updateRequest, run func(context.Context) error) error {
-	// A fallback is a separate attempt. If it is refused, never capture
-	// the current installation on the strength of an earlier command.
-	u.started = false
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -113,23 +109,30 @@ func (k *keeper) startUpdate(ctx context.Context, u *updateRequest, run func(con
 	return run(outliving(ctx, u.lock))
 }
 
-func (k *keeper) apply(ctx context.Context, src source, trials, path string, r *record, packageOnly bool) {
+func (k *keeper) apply(ctx context.Context, src source, trials, path string, r *record, own bool) bool {
 	cut := r.Installing
 	wait, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
 	lock, err := takeInstallLock(wait, filepath.Join(k.opts.StateDir, "agent-install.lock"))
 	u := &updateRequest{copy: cut.Copy, source: src, cut: cut, from: cut.From, version: cut.To, path: path, lock: lock}
+	fallback := false
 	if err == nil {
 		defer lock.Close()
-		if packageOnly {
-			err = k.startUpdate(ctx, u, func(run context.Context) error { return src.Install(run, trials, cut.To) })
-		} else {
-			err = k.put(ctx, u, trials)
-		}
+		err = k.startUpdate(ctx, u, func(run context.Context) error {
+			if own {
+				done, err := k.updatesItself(run, cut.Copy, src, cut.To, path)
+				_, only := src.(*ownWay)
+				fallback = !done && !only
+				return err
+			}
+			err := src.Install(run, trials, cut.To)
+			fallback = err != nil && holdsTried(src)
+			return err
+		})
 	}
 	if !u.started || errors.Is(err, errManualUpdate) || errors.Is(err, errInstallChanged) {
 		if ctx.Err() != nil {
-			return
+			return false
 		}
 		_, r.Installing = cut.Kept.drop(), nil
 		switch {
@@ -146,60 +149,23 @@ func (k *keeper) apply(ctx context.Context, src source, trials, path string, r *
 		default:
 			r.Reason, r.Cause, r.RetryAt = ReasonFailed, cause(err), k.now().Add(soon)
 		}
-		return
+		return false
 	}
 	// Only the writer records what actually landed. Persist before checking
 	// cancellation: the next daemon must never invent this observation.
-	cut.Finished, cut.Succeeded = true, err == nil
+	cut.Succeeded = err == nil
 	if cut.capture() != nil || k.keepRecord(*r) != nil {
 		k.preserve(r)
-		return
+		return false
 	}
-	// A self-updater may have removed its own executable. Restore the
-	// recorded failed write before a separate, fully checked manager attempt.
-	if !packageOnly && errors.Is(err, errDamagedByUpdater) && cut.verify() && k.restoreKnown(ctx, path, r, cut.Written) {
-		_ = lock.Close()
-		k.install(ctx, cut.Copy, src, cut.To, trials, path, false, r, true)
-		return
+	if fallback && len(cut.Original) > 0 && slices.Equal(cut.Original, cut.Written) && !cut.Broken {
+		k.complete(r, cut.From)
+		return ctx.Err() == nil
 	}
 	k.finishUpdate(ctx, path, r, err)
-}
-
-func (k *keeper) put(ctx context.Context, u *updateRequest, trials string) error {
-	install := func(run context.Context) error { return u.source.Install(run, trials, u.version) }
-	if _, ok := u.source.(checkedSource); ok {
-		return k.startUpdate(ctx, u, install)
+	if fallback && ctx.Err() == nil && r.Installing == nil && r.Version == cut.From && r.Reason == ReasonFailed {
+		r.Reason, r.Cause = "", ""
+		return true
 	}
-	own := func() (bool, error) {
-		var done bool
-		err := k.startUpdate(ctx, u, func(run context.Context) error {
-			var err error
-			done, err = k.updatesItself(run, u.copy, u.source, u.version, u.path)
-			return err
-		})
-		return done || !u.started || errors.Is(err, errNotKnown), err
-	}
-	if !k.mewlaFirst(u.source) {
-		done, ownErr := own()
-		if _, only := u.source.(*ownWay); only || done {
-			return ownErr
-		}
-		if ctx.Err() == nil && !u.cut.Broken {
-			if current, e := k.resolve(k.command()); e == nil && current == u.copy {
-				if _, e := k.version(ctx, current.Program, personEnv(u.path, filepath.Dir(current.Program))); e != nil && !noVerdict(e) {
-					return errDamagedByUpdater
-				}
-			}
-		}
-		return errors.Join(ownErr, k.startUpdate(ctx, u, install))
-	}
-	err := k.startUpdate(ctx, u, install)
-	if !u.started || err == nil || ctx.Err() != nil || !holdsTried(u.source) {
-		return err
-	}
-	done, ownErr := own()
-	if done {
-		return ownErr
-	}
-	return errors.Join(err, ownErr)
+	return false
 }

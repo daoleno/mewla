@@ -71,7 +71,7 @@ func TestAnInstallThatWasCutOffDoesNotCutATurnEither(t *testing.T) {
 	if err := moveInto(program+".new", program); err != nil {
 		t.Fatal(err)
 	}
-	cut := &installing{From: "2.0.32", To: "2.6.7", Copy: copy, Kept: kept, Finished: true, Succeeded: true}
+	cut := &installing{From: "2.0.32", To: "2.6.7", Copy: copy, Kept: kept, Succeeded: true}
 	if err := cut.capture(); err != nil {
 		t.Fatal(err)
 	}

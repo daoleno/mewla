@@ -187,11 +187,10 @@ func TestConcurrentNativeUpdateIsNotUndone(t *testing.T) {
 	mustSucceed(t, k.keepRecord(r))
 	c.put("2.1.358")
 	k.check = func(context.Context, trial) (verdict, error) {
-		t.Fatal("tested a concurrent update as our install")
-		return verdict{}, nil
+		return verdict{Version: c.installed}, nil
 	}
 	k.mend(context.Background(), k.path(), &r)
-	if c.installed != "2.1.358" || r.Installing == nil || !present(saved.Dir) || r.Reason != ReasonRecovery || r.RetryAt.IsZero() {
+	if c.installed != "2.1.358" || r.Installing != nil || present(saved.Dir) || r.Reason != "" || r.Version != "2.1.358" {
 		t.Fatalf("concurrent install disturbed: %+v", r)
 	}
 }

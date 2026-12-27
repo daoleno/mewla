@@ -159,7 +159,7 @@ func (s *nativeUpdate) Stage(ctx context.Context, dir, version string) (string, 
 		return "", err
 	}
 	trialHome, err := filepath.EvalSymlinks(home)
-	if err != nil || !inside(trialHome, tried) || !nativeProgram(tried) {
+	if err != nil || !strings.HasPrefix(tried, trialHome+string(filepath.Separator)) || !nativeProgram(tried) {
 		return "", errors.New("the updater did not leave a native program in its trial folder")
 	}
 	s.tried = tried
