@@ -52,7 +52,7 @@ func photosTools() []Tool {
 	return []Tool{
 		{
 			Kind: KindPhotos, Name: "photos_find", Read: true,
-			Description: "Find photos, videos and screenshots on the person's phone by day, album, kind or place, newest first. It answers with when each was taken, its album and size, not with pictures, and copies nothing. albums counts everything in the same days by album. next, when present, is the cursor for older ones. " +
+			Description: "Find photos, videos and screenshots on the person's phone by day, album, kind or place, newest first. It answers with when each was taken, its album and size, and with near its place to about 100 m, not with pictures, and copies nothing. albums counts everything in the same days by album. next, when present, is the cursor for older ones. " +
 				"With near the phone reads the place inside each photo: searched_to says how far back it got; go on with to set to that day. Photos without a saved place are left out (screenshots and pictures from chat apps have none). only_chosen means the person let Mewla see only photos they chose: say so when something is not found. " +
 				"Narrow by day, album or place first, then look at a few with photos_look.",
 			InputSchema: schema(map[string]any{
@@ -321,7 +321,7 @@ func (m *Manager) photoFile(ctx context.Context, op, id string) (photoFile, erro
 		}
 		if offset == 0 {
 			if first = part; first.Size > photosMaxOriginal {
-				return photoFile{}, &Error{CodeFailed, fmt.Sprintf("%s is %d MB; up to %d MB can be copied this way. The person can share it to Mewla from their gallery.", photoName(id, op, part.Name), part.Size>>20, photosMaxOriginal>>20)}
+				return photoFile{}, &Error{CodeFailed, fmt.Sprintf("The file is %d MB; up to %d MB can be copied this way. The person can share it to Mewla from their gallery.", part.Size>>20, photosMaxOriginal>>20)}
 			}
 			if err := os.MkdirAll(dir, 0o700); err != nil {
 				return photoFile{}, err

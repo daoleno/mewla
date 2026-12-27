@@ -171,7 +171,7 @@ function KindSheet(props: { kind: PhoneKind; acting: Acting }) {
   const on = () => props.kind.state === "connected";
   const disconnect = async () => {
     const copy = connection() === "connected" ? `${computer()} deletes its copy.` : `${computer()} cannot be reached: it deletes its copy when Mewla next connects to it, and after ${words.keptAtMost} at the latest.`;
-    if (!(await confirmDestructive(`Disconnect ${words.name}?`, `Mewla stops reading it. ${copy} Answers already in your chats stay.`, "Disconnect"))) return;
+    if (!(await confirmDestructive(`Disconnect ${words.name}?`, `Mewla stops reading it. ${copy} ${words.stays}`, "Disconnect"))) return;
     act(() => disconnectPhoneKind(id));
   };
   return (

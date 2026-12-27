@@ -125,3 +125,6 @@ private val DAY = Regex("""(?<!\d)((?:19|20)\d{2})([-_.]?)(0[1-9]|1[0-2])\2(0[1-
 
 /** Whether a picture is a screenshot: every maker keeps them in a folder of that name. */
 fun isScreenshot(folder: String): Boolean = folder.contains("screenshot", ignoreCase = true)
+
+/** A coordinate as a search answers it: three decimals, about 100 m. The exact place stays in the photo. */
+internal fun about(degrees: Double): Double = Math.round(degrees * 1000) / 1000.0

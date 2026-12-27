@@ -199,6 +199,8 @@ func TestAnOriginalThatChangesOnTheWayOrIsTooBigLeavesNothing(t *testing.T) {
 		a.reply = reply
 		if _, err := f.photos("photos_original", map[string]any{"ids": []any{"7"}}); err == nil {
 			t.Errorf("%s: no error", name)
+		} else if strings.Contains(err.Error(), "a.mp4") { // refusals stay in the account's history
+			t.Errorf("%s: names the file: %v", name, err)
 		}
 		if len(f.kept()) != 0 {
 			t.Errorf("%s: left %v", name, f.kept())

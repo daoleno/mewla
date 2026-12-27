@@ -57,6 +57,10 @@ class PhotoSearchTest {
         assertEquals(22.2, distanceKm(0.0, 179.9, 0.0, -179.9), 0.1)
     }
 
+    @Test fun aSearchSaysAPlaceToAboutAHundredMetres() {
+        assertEquals(listOf(35.012, -135.768, 0.0), listOf(35.011636, -135.768029, 0.0004).map(::about))
+    }
+
     @Test fun aVideosPlaceIsReadAndNonsenseIsNone() {
         assertArrayEquals(doubleArrayOf(35.0116, 135.7681), videoPlace("+35.0116+135.7681/"), 1e-9)
         assertArrayEquals(doubleArrayOf(-33.86, 151.2), videoPlace("-33.86+151.20+12.5/"), 1e-9)

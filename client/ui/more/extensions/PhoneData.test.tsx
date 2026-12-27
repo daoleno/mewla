@@ -202,6 +202,21 @@ describe("Extensions, Phone", () => {
     expect(said[1]).toContain("cannot be reached: it deletes its copy when Mewla next connects to it, and after 7 days at the latest.");
   });
 
+  test("Disconnect of Photos says that pictures opened in chats stay", async () => {
+    const app = await open(HARNESS, phone(photos).options);
+    await app.waitFor("id:phone-photos-state");
+    await app.press("id:phone-photos");
+    await app.waitFor("id:photos-disconnect");
+    let said = "";
+    app.onDialog((dialog) => {
+      said = dialog.message ?? "";
+      return "Cancel";
+    });
+    await app.press("id:photos-disconnect");
+    await app.wait(50);
+    expect(said).toContain("deletes its copy. Answers and pictures already opened in your chats stay there.");
+  });
+
   test("turned off on the computer, the phone's page says so and turns it on", async () => {
     const p = phone(on, { accounts: [{ ...account, enabled: false }] });
     const app = await open(HARNESS, p.options);

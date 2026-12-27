@@ -478,13 +478,17 @@ into notes", "which screenshots from yesterday can go?".
 
 - **Finding copies nothing.** Your phone answers with dates, albums and sizes.
   Agents can narrow by day, album, screenshots, videos, or the place a photo was
-  taken. Screenshots and pictures from chat apps usually have no place.
+  taken; the answer then has each place to about 100 m. Screenshots and pictures
+  from chat apps usually have no place. Your model provider receives the answer.
 - **Looking brings small copies.** An agent opens a few at a time, and your model
   provider receives those it opens.
 - **The original comes only when it is needed**, up to 200 MB a file, with the
   place and camera details that are in it.
 - Pictures that came to your computer are deleted after a day unless the agent
-  put them where you asked. **Disconnect** deletes them at once.
+  put them where you asked. **Disconnect** deletes them at once. A picture an
+  agent opened stays in that chat's history on the computer.
+- On Android 12 and older, Disconnect stops the reading; take the permission back
+  in Android's settings.
 - **Deleting is Android's own question.** It shows the photos on your phone and
   nothing goes without your yes. They stay in the phone's trash for 30 days.
   Mewla has to be open on the phone, and it needs Android 11.

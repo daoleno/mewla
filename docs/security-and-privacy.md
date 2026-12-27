@@ -313,12 +313,19 @@ receive none of it, and the logs name the kind and the outcome, never a value.
 
 - Android decides whether Mewla may see all photos and videos or only those you
   chose. The place inside a photo is a permission of its own.
-- Finding answers with dates, albums, sizes, and the place when an agent searched
-  by place. No picture leaves the phone for it.
+- Finding answers with days and times, album names and sizes, and, when an agent
+  searched by place, where each photo was taken, rounded to about 100 m. No
+  picture leaves the phone for it, but **your model provider receives that
+  answer**. It also receives the file name of an original an agent asked for.
 - A picture comes to this computer when an agent asks for that one: a small copy
   to look at, or the original. It is kept in `phone-photos/` (`0600`) and deleted
   after a day, or at once when you disconnect or unpair the phone. A copy an
   agent moved elsewhere for you stays there.
+- **A picture an agent opened stays in that chat's history on this computer**, in
+  the agent's own files, also after a day and after Disconnect, until you delete
+  the chat's history there.
+- On Android 12 and older, Disconnect stops the reading, but you take the
+  permission back yourself in Android's settings.
 - **Your model provider receives the pictures an agent opens.** Photos can show
   documents, other people and chats; let Android share only chosen ones when
   that matters to you.

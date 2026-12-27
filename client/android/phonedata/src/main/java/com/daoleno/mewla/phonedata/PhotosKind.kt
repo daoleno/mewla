@@ -107,7 +107,7 @@ class PhotosKind : DataKind {
                 .put("kind", if (photo.video) "video" else if (photo.screenshot) "screenshot" else "photo").put("album", photo.album)
                 .put("width", photo.width).put("height", photo.height).put("bytes", photo.bytes)
             if (photo.video) item.put("seconds", photo.seconds)
-            if (place != null) item.put("lat", place[0]).put("lon", place[1])
+            if (place != null) item.put("lat", about(place[0])).put("lon", about(place[1]))
             items.put(item)
         }
         if (ask.near == null) {

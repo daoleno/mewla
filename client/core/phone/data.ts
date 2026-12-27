@@ -33,6 +33,8 @@ export interface KindWords {
   parts: Record<string, string>;
   /** How long the computer keeps what came of it (daemon/phonedata), when it cannot be told to delete it. */
   keptAtMost: string;
+  /** What a Disconnect does not take back: the chats have it. */
+  stays: string;
   /** Other apps put it there: the page names them, and which could. */
   shared?: true;
   /** Whether the system's own page for it can be behind the app. */
@@ -45,6 +47,7 @@ export const KINDS: Record<string, KindWords> = {
     icon: "heart",
     parts: { steps: "steps", distance: "distance", active_calories: "calories", sleep: "sleep", heart_rate: "heart rate", oxygen: "blood oxygen", workouts: "workouts" },
     keptAtMost: "7 days",
+    stays: "Answers already in your chats stay.",
     shared: true,
     update: "Health Connect needs an update",
   },
@@ -53,6 +56,7 @@ export const KINDS: Record<string, KindWords> = {
     icon: "image",
     parts: { photos: "photos", videos: "videos", places: "places" },
     keptAtMost: "a day",
+    stays: "Answers and pictures already opened in your chats stay there.",
   },
 };
 

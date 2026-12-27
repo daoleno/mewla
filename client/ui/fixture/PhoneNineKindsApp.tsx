@@ -17,6 +17,6 @@ const later: [kind: string, name: string, icon: IconName, parts: string[], allow
   ["recordings", "Recordings", "mic", ["recordings"], 1],
 ];
 for (const [kind, name, icon, parts] of later) {
-  KINDS[kind] = { name, icon: icon as KindWords["icon"], parts: Object.fromEntries(parts.map((part) => [part, part])), keptAtMost: "7 days" };
+  KINDS[kind] = { name, icon: icon as KindWords["icon"], parts: Object.fromEntries(parts.map((part) => [part, part])), keptAtMost: "7 days", stays: "Answers already in your chats stay." };
 }
 phoneKinds.set([...phoneKinds()!, ...later.map(([kind, , , parts, allowed]) => ({ kind, state: "connected" as const, allowed: parts.slice(0, allowed), background: true }))]);
