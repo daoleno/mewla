@@ -90,11 +90,9 @@ type Item struct {
 	// Quiet items never ring: Brain hears of one with a message the person
 	// sends near its time (passing.go).
 	Quiet bool `json:"quiet,omitempty"`
-	// NotedAt is when the item last went to Brain with a message, ToldAt when
-	// the person last heard of it: Brain's answer to that message landed, or
-	// they set or changed the item. Only the daemon sets both.
+	// NotedAt is when the item last went to Brain with a message, or was
+	// changed: the person knows of it since. Only the daemon sets it.
 	NotedAt *time.Time `json:"noted_at,omitempty"`
-	ToldAt  *time.Time `json:"told_at,omitempty"`
 	// SnoozedUntil moves the next alert to that instant. Only Snooze sets it;
 	// the alert it fires, an edit or the next occurrence clears it.
 	SnoozedUntil *time.Time `json:"snoozed_until,omitempty"`
@@ -281,7 +279,6 @@ func cloneItem(item Item) Item {
 	item.AlertedAt = cloneTime(item.AlertedAt)
 	item.AckedAt = cloneTime(item.AckedAt)
 	item.NotedAt = cloneTime(item.NotedAt)
-	item.ToldAt = cloneTime(item.ToldAt)
 	if item.AlertLeadMinutes != nil {
 		lead := *item.AlertLeadMinutes
 		item.AlertLeadMinutes = &lead

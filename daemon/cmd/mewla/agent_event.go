@@ -52,8 +52,6 @@ type agentEventService struct {
 	brainNote func() string
 	// passing is what came near for the person, asked once per message of theirs.
 	passing func() string
-	// turnAnswered hears that a turn of Brain's Claude ended with an answer.
-	turnAnswered func()
 
 	// gate connects the permission path to Brain; see permission_gate.go.
 	gate permissionGate

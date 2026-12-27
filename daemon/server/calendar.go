@@ -29,7 +29,7 @@ func (s *Server) calendarRunsFollowWork(item calendar.Item) calendar.Item {
 // its result. Every run keeps its full result, so a daily item grows by one
 // deliverable a day; get_calendar_item still returns every run in full.
 func calendarItemWire(item calendar.Item) calendar.Item {
-	item = calendar.WithoutStaleFailure(item)
+	item = silentWhenQuiet(calendar.WithoutStaleFailure(item))
 	runs := item.Runs
 	if len(runs) > calendarWireRuns {
 		runs = runs[len(runs)-calendarWireRuns:]
@@ -42,6 +42,16 @@ func calendarItemWire(item calendar.Item) calendar.Item {
 	}
 	if len(item.Runs) == 0 {
 		item.Runs = nil
+	}
+	return item
+}
+
+// silentWhenQuiet hands a quiet item out as one whose alert has rung and is
+// answered: an app from before quiet items arms no alarm for it.
+func silentWhenQuiet(item calendar.Item) calendar.Item {
+	if item.Quiet {
+		at := item.NextAt
+		item.AlertedAt, item.AckedAt = &at, &at
 	}
 	return item
 }
@@ -70,7 +80,7 @@ func (s *Server) handleGetCalendarItem(conn *websocket.Conn, raw clientMessage) 
 		s.sendCalendarError(conn, raw.RequestID, err)
 		return
 	}
-	s.sendJSON(conn, map[string]any{"type": "calendar_item", "request_id": raw.RequestID, "calendar_item": calendar.WithoutStaleFailure(s.calendarRunsFollowWork(item))})
+	s.sendJSON(conn, map[string]any{"type": "calendar_item", "request_id": raw.RequestID, "calendar_item": silentWhenQuiet(calendar.WithoutStaleFailure(s.calendarRunsFollowWork(item)))})
 }
 func (s *Server) handleCreateCalendarItem(conn *websocket.Conn, raw clientMessage) {
 	if s.calendar == nil || raw.CalendarItem == nil {

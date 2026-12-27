@@ -12,7 +12,7 @@ three items. Tap **Calendar** for the whole page (on a keyboard, `G` then `C`).
 - **Month** shows the grid; pick a day to list it.
 - Agents add the items: ask Brain ("remind me tomorrow at 9"), or an agent
   schedules one with `mewla calendar create`. Brain creates items only when you
-  ask for one, or mention a time for yourself ([In passing](#in-passing)). The
+  ask for one, or set yourself a time ([In passing](#in-passing)). The
   app has no **+**.
 
 Open an item for its schedule and its runs; tap a run for its result or why it
@@ -101,16 +101,14 @@ alerts** opens the system setting when it is missing.
 
 ### In passing
 
-Tell Brain a time that matters to you ("I want to be asleep by 12", "I meant to
-call my mother today") and it keeps it as a quiet item: marked **In chat**, it
+Set yourself a time in chat ("I want to be asleep by 12", "I must call my mother
+today") and Brain keeps it as a quiet item: marked **In chat**, it
 never rings. When you write to Brain near that time, about something else, its
 answer ends with a sentence about it, once. It follows the clock where your
 phone is. Don't write, and nothing happens.
 
-Any other event, reminder or deadline rings as above. If you write to Brain in
-the last ten minutes before it would, Brain tells you in its answer instead and
-the alert is taken off your phones; if no answer comes, it rings. (An iPhone
-with Mewla swiped away can still ring: iOS does not wake the app.)
+Any other event, reminder or deadline rings as above, always. If you write to
+Brain in the last ten minutes before it does, the answer mentions it too.
 
 The computer watches the clock, not a model, and a message with nothing near
 brings nothing with it. Brain says at most one thing a message and four in

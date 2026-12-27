@@ -36,6 +36,8 @@ type Store struct {
 	subs    map[int]chan Event
 	nextSub int
 	changed chan struct{}
+	// passed is the item that went with the person's last message (passing.go).
+	passed string
 	// generation moves with every committed change to items (persistLocked is
 	// the one commit point), so a reader that derived something from the
 	// calendar can tell it is still current without looking at the items.
@@ -277,8 +279,7 @@ func (s *Store) create(item Item) (Item, error) {
 	item.Status, item.NextAt = StatusScheduled, item.TriggerAt()
 	item.Runs = nil
 	item.SnoozedUntil, item.AlertedAt, item.AckedAt = nil, nil, nil
-	// Whoever sets an item knows of it.
-	item.NotedAt, item.ToldAt = nil, &now
+	item.NotedAt = nil
 	s.items[item.ID] = item
 	if err := s.persistLocked(); err != nil {
 		delete(s.items, item.ID)
@@ -328,8 +329,8 @@ func (s *Store) Update(item Item, expectedRevision int64) (Item, error) {
 	// the item drops its snooze and answers the alert it had open: the user is
 	// already looking at it.
 	item.SnoozedUntil, item.AlertedAt, item.AckedAt = current.SnoozedUntil, current.AlertedAt, current.AckedAt
-	told := s.now().UTC()
-	item.NotedAt, item.ToldAt = nil, &told
+	known := s.now().UTC()
+	item.NotedAt = &known
 	if !item.NextAt.Equal(current.NextAt) {
 		item.SnoozedUntil = nil
 		if item.AlertedAt != nil {

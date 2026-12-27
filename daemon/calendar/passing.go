@@ -12,27 +12,20 @@ import (
 // its answer. Nothing wakes Brain, and a message with nothing near brings
 // nothing.
 //
-// A quiet item (Item.Quiet) is only ever told this way: a habit or a wish the
-// person mentioned. Any other event, reminder or deadline rings as it always
-// did, unless they write in the last minutes before it would: then it is told
-// and does not ring. The alert is given up when the answer lands, not when the
-// note goes, so a turn that fails still rings.
+// A quiet item (Item.Quiet) is only ever told this way: a habit or a time the
+// person set for themselves. Any other event, reminder or deadline is told once
+// when they write in the last minutes before its alert, and rings all the same:
+// an answer that landed may not have been read.
 //
 // Of a repeating quiet item only the wall clock counts, where the person is.
 const (
 	// passingLead is how long before its time a quiet item is worth a word,
 	// unless its own lead says otherwise.
 	passingLead = 45 * time.Minute
-	// passingAhead and passingTooLate bound, before an alert, when a message
-	// may bring it instead: earlier it would be forgotten again, later the
-	// alert could ring while Brain still writes.
-	passingAhead   = 10 * time.Minute
-	passingTooLate = 2 * time.Minute
+	// passingAhead is how long before its alert anything else is.
+	passingAhead = 10 * time.Minute
 	// passingStale is how long after its time it is still worth a word.
 	passingStale = 2 * time.Hour
-	// passingHold is how long an alert waits for the answer to a message that
-	// brought it, and a note for its answer before it may go again.
-	passingHold = 5 * time.Minute
 	// At most passingMost notes in passingSpan, one a message.
 	passingMost  = 4
 	passingSpan  = 12 * time.Hour
@@ -48,6 +41,7 @@ func (s *Store) Passing(zone *time.Location) string {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.passed = ""
 	now := s.now()
 	var nearest Item
 	var nearestAt time.Time
@@ -65,7 +59,7 @@ func (s *Store) Passing(zone *time.Location) string {
 			recent++
 		}
 		at, from, near := item.near(now, zone)
-		if !near || (item.ToldAt != nil && !item.ToldAt.Before(from)) || item.noteOut(now) {
+		if !near || (item.NotedAt != nil && !item.NotedAt.Before(from)) || !item.CreatedAt.Before(from) {
 			continue
 		}
 		if nearestAt.IsZero() || at.Before(nearestAt) || (at.Equal(nearestAt) && item.ID < nearest.ID) {
@@ -80,55 +74,25 @@ func (s *Store) Passing(zone *time.Location) string {
 		logger.Warn("cannot note what is near", applog.Err(err), "item", nearest.ID)
 		return ""
 	}
+	s.passed = nearest.ID
 	return passingNote(nearest.Title, nearestAt.In(nearestZone), now.In(nearestZone), nearest.Timezone)
 }
 
-// PassingAnswered is what became of the message a note went with: answered, the
-// person was told, and the items whose alert that spends come back so a phone
-// can disarm it. An answer that failed told nobody, and the item is near again.
-func (s *Store) PassingAnswered(answered bool) (spent []Item) {
+// PassingFailed says that the answer to the person's last message failed: they
+// were told nothing, and what went with it is near again.
+func (s *Store) PassingFailed() {
 	if s == nil {
-		return nil
+		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := s.now()
-	for id, item := range s.items {
-		if !item.noteOut(now) {
-			continue
-		}
-		alertAt, owed := item.AlertPending()
-		updated, _, err := s.updateLocked(id, func(item *Item) {
-			if !answered {
-				item.NotedAt = nil
-				return
-			}
-			item.ToldAt = &now
-			if owed {
-				item.AlertedAt, item.AckedAt, item.SnoozedUntil = &alertAt, &alertAt, nil
-			}
-		})
-		if err != nil {
-			logger.Warn("cannot record what the person was told", applog.Err(err), "item", id)
-			continue
-		}
-		if answered && owed {
-			spent = append(spent, updated)
-		}
+	if s.passed == "" {
+		return
 	}
-	return spent
-}
-
-// noteOut says that the item's note went with a message whose answer has not
-// come yet.
-func (i Item) noteOut(now time.Time) bool {
-	return i.NotedAt != nil && (i.ToldAt == nil || i.ToldAt.Before(*i.NotedAt)) && now.Sub(*i.NotedAt) < passingHold
-}
-
-// toldReminder says that a reminder did its job in Chat: it is over at its time
-// instead of waiting for a Done.
-func (i Item) toldReminder() bool {
-	return i.Kind == KindReminder && i.NotedAt != nil && i.ToldAt != nil && !i.ToldAt.Before(*i.NotedAt)
+	if _, _, err := s.updateLocked(s.passed, func(item *Item) { item.NotedAt = nil }); err != nil {
+		logger.Warn("cannot take a note back", applog.Err(err), "item", s.passed)
+	}
+	s.passed = ""
 }
 
 // near is the time of the occurrence worth a word now, and since when it has
@@ -155,11 +119,12 @@ func (i Item) near(now time.Time, zone *time.Location) (at, from time.Time, ok b
 		return at, from, false
 	}
 	alertAt, owed := i.AlertPending()
-	if !owed || (i.Kind == KindEvent && i.EndAt != nil && !i.EndAt.After(now)) {
+	// Snoozed, it rang already.
+	if !owed || i.SnoozedUntil != nil || (i.Kind == KindEvent && i.EndAt != nil && !i.EndAt.After(now)) {
 		return at, from, false
 	}
 	from = alertAt.Add(-passingAhead)
-	before := !now.Before(from) && now.Before(alertAt.Add(-passingTooLate))
+	before := !now.Before(from) && now.Before(alertAt)
 	// The computer was off when it should have rung: the alert is dropped.
 	missed := now.Sub(alertAt) > AlertWindow && now.Sub(i.NextAt) <= passingStale
 	return i.NextAt, from, before || missed

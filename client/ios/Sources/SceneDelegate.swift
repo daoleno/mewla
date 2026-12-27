@@ -28,12 +28,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     let data = PushData.of(userInfo)
     if let tag = data["mewla_withdraw"] {
       Task { @MainActor in
-        if let item = data["calendar_id"] {
-          // Told in Chat, a calendar item does not ring too: the alert this phone armed goes as well.
-          await CalendarAlerts.cancelItem(item)
-        } else {
-          await PushCenter.withdraw(tag: tag, workerId: data["worker_id"] ?? "")
-        }
+        await PushCenter.withdraw(tag: tag, workerId: data["worker_id"] ?? "")
         completionHandler(.newData)
       }
       return

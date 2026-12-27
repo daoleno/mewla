@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/calendar"
 )
@@ -28,5 +29,36 @@ func TestCalendarItemWireCarriesNewestRunPreviews(t *testing.T) {
 	}
 	if item.Runs[0].Result == "" {
 		t.Fatal("the wire copy changed the stored runs")
+	}
+}
+
+// An app from before quiet items arms the alarm of any item whose alert has not
+// rung yet (client/core/calendar/alerts.ts): a quiet one says it has, on every
+// path, and the computer's own copy stays as it is.
+func TestAnOlderAppArmsNoAlarmForAQuietItem(t *testing.T) {
+	store, err := calendar.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().Add(6 * time.Hour).Truncate(time.Second).UTC()
+	quiet, err := store.Create(calendar.Item{Title: "Asleep", Kind: calendar.KindReminder, NotifyAt: &at, Timezone: "UTC", Recurrence: calendar.RecurrenceDaily, Quiet: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rings, err := store.Create(calendar.Item{Title: "Pills", Kind: calendar.KindReminder, NotifyAt: &at, Timezone: "UTC", Recurrence: calendar.RecurrenceDaily})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, wire := range map[string]func(calendar.Item) calendar.Item{"listed": calendarItemWire, "opened": silentWhenQuiet} {
+		got := wire(quiet)
+		if got.AlertedAt == nil || got.AckedAt == nil || got.AlertedAt.Before(got.NextAt) || got.AckedAt.Before(*got.AlertedAt) {
+			t.Errorf("%s: an older app would ring it: alerted %v, answered %v", name, got.AlertedAt, got.AckedAt)
+		}
+		if got := wire(rings); got.AlertedAt != nil || got.AckedAt != nil {
+			t.Errorf("%s: an ordinary reminder lost its alarm", name)
+		}
+	}
+	if kept, _ := store.Get(quiet.ID); kept.AlertedAt != nil {
+		t.Error("the computer's copy changed")
 	}
 }

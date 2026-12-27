@@ -59,14 +59,12 @@ func runBrainHook(stateDir string, in io.Reader, out io.Writer) {
 		_, _ = io.WriteString(out, brainPromptContext(stateDir, askBrainNote(stateDir, personsMessage(asked.Prompt))))
 		return
 	}
-	if end.AgentID != "" {
-		return
-	}
-	stated := asks.Stated(end.LastMessage)
-	// Sent back once and still not saying, it stands as it is.
-	facts, _ := json.Marshal(brainHookFacts{Answered: true, Unstated: !stated && end.SentBack})
-	_, _ = brainAgentEvent(stateDir, facts, nil)
-	if !stated && !end.SentBack {
+	switch {
+	case end.AgentID != "" || asks.Stated(end.LastMessage):
+	case end.SentBack:
+		// It went back once and still does not say: it stands as it is.
+		_, _ = brainAgentEvent(stateDir, []byte(`{"unstated":true}`), nil)
+	default:
 		_, _ = io.WriteString(out, claude.SendTurnBack(asks.SendBack))
 	}
 }
@@ -138,9 +136,6 @@ func askBrainNote(stateDir string, person bool) string {
 type brainHookFacts struct {
 	// Unstated: a reply went back once and still does not say what it needs.
 	Unstated bool `json:"unstated,omitempty"`
-	// Answered: a turn ended with its answer. One the provider refused or the
-	// person stopped does not end this way.
-	Answered bool `json:"answered,omitempty"`
 	// Person: the prompt is the person's own message.
 	Person bool `json:"person,omitempty"`
 }
@@ -172,13 +167,8 @@ func (s *agentEventService) handleBrain(req control.AgentEventRequest) control.R
 		return control.Response{OK: true}
 	}
 	var said brainHookFacts
-	if json.Unmarshal(req.Payload, &said) == nil && (said.Answered || said.Unstated) {
-		if said.Unstated {
-			logUnstatedReply(work.WorkerProviderClaude)
-		}
-		if said.Answered && s.turnAnswered != nil {
-			s.turnAnswered()
-		}
+	if json.Unmarshal(req.Payload, &said) == nil && said.Unstated {
+		logUnstatedReply(work.WorkerProviderClaude)
 		return control.Response{OK: true}
 	}
 	if s.brainNote == nil {

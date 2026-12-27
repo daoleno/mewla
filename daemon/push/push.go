@@ -547,29 +547,14 @@ func (c *Client) NotifyWorker(kind string, notice WorkerNotice) error {
 // notification filed under mewla_withdraw (on iOS best effort: a force-quit
 // app is not woken).
 func (c *Client) WithdrawWorker(workerID string) error {
-	return c.withdraw(func(r registration) map[string]string {
-		data := notificationData(workerID, r.serverRef)
-		data["mewla_withdraw"] = collapseKey("worker:" + workerID)
-		return data
-	})
-}
-
-// WithdrawCalendarAlert takes an item's alert off every phone, the alarm the
-// phone armed itself included: the person was told in Chat.
-func (c *Client) WithdrawCalendarAlert(itemID string) error {
-	return c.withdraw(func(r registration) map[string]string {
-		return map[string]string{"mewla_withdraw": "calendar", "calendar_id": itemID, "server_id": r.serverRef}
-	})
-}
-
-func (c *Client) withdraw(dataFor func(registration) map[string]string) error {
 	targets := c.snapshot()
 	if len(targets) == 0 {
 		return ErrNoRegistration
 	}
 	var failures []error
 	for _, r := range targets {
-		data := dataFor(r)
+		data := notificationData(workerID, r.serverRef)
+		data["mewla_withdraw"] = collapseKey("worker:" + workerID)
 		// High wakes a dozing Android phone; APNs takes a background push only
 		// at normal priority.
 		priority := "high"

@@ -197,11 +197,6 @@ func (s *Scheduler) tickAlert(item Item, now time.Time, next *wakePoints) {
 	if now.Sub(at) > AlertWindow {
 		return
 	}
-	if item.noteOut(now) {
-		// Brain is telling them right now: it rings only if no answer lands.
-		next.consider(item.NotedAt.Add(passingHold))
-		return
-	}
 	marked, fired, err := s.store.MarkAlerted(item.ID, at)
 	s.note("calendar mark-alerted "+item.ID, err)
 	if err != nil || !fired {
@@ -436,7 +431,7 @@ func (s *Scheduler) tick(ctx context.Context) time.Time {
 				continue
 			}
 			status := StatusWaiting
-			if item.Recurrence != RecurrenceNone || item.Quiet || item.toldReminder() {
+			if item.Recurrence != RecurrenceNone || item.Quiet {
 				status = StatusCompleted
 			}
 			s.setStatus(item.ID, status)

@@ -27,8 +27,6 @@ class MewlaFirebaseMessagingService : FirebaseMessagingService() {
       return
     }
     data["mewla_withdraw"]?.let { tag ->
-      // Told in Chat, a calendar item does not ring too: its armed alarm goes with its notification.
-      data["calendar_id"]?.let { CalendarAlerts.cancelItem(this, it); return }
       Notifications.withdraw(this, tag)
       return
     }

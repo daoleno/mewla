@@ -57,7 +57,6 @@ func TestAQuietItemComesOnceWithAMessageNearIt(t *testing.T) {
 	if got, want := ask(at(4, 23, 21)), `In passing: "Asleep by midnight" 00:00 (now 23:21).`; got != want {
 		t.Fatalf("got %q", got)
 	}
-	store.PassingAnswered(true)
 	for _, later := range []time.Time{at(4, 23, 22), at(4, 23, 59), at(5, 0, 0), at(5, 0, 40), at(5, 1, 50), at(5, 12, 0)} {
 		if got := ask(later); got != "" {
 			t.Fatalf("said again at %s: %q", later, got)
@@ -67,7 +66,6 @@ func TestAQuietItemComesOnceWithAMessageNearIt(t *testing.T) {
 	if got := ask(at(6, 0, 20)); !strings.Contains(got, "00:00 (now 00:20)") {
 		t.Fatalf("just passed: %q", got)
 	}
-	store.PassingAnswered(true)
 	if got := ask(at(7, 2, 30)); got != "" {
 		t.Fatalf("stale: %q", got)
 	}
@@ -91,7 +89,6 @@ func TestWhatWasSaidOutlivesTheDaemon(t *testing.T) {
 	if store.Passing(loc) == "" {
 		t.Fatal("nothing said")
 	}
-	store.PassingAnswered(true)
 	again, err := NewStore(strings.TrimSuffix(store.Path(), "/calendar.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -128,75 +125,88 @@ func TestAWeekdayHabitRestsAtTheWeekend(t *testing.T) {
 		if got := store.Passing(time.UTC); (got != "") != want {
 			t.Errorf("March %d: %q", day, got)
 		}
-		store.PassingAnswered(false)
+		store.PassingFailed()
 	}
 }
 
-// What rings keeps ringing when nobody writes; told in Chat, it does not ring.
-func TestAnAlertRingsOrIsToldNeverBoth(t *testing.T) {
+// What rings rings, told in passing or not: an answer may lie unread. It is told
+// once, before it rings.
+func TestAnAlertRingsWhetherOrNotItWasTold(t *testing.T) {
 	noon := time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)
 	for _, test := range []struct {
-		name  string
-		write bool
-		reply string // "", "answered" or "failed"
-		rings bool
+		name          string
+		write, failed bool
+		notes         int
 	}{
-		{"nobody writes", false, "", true},
-		{"told", true, "answered", false},
-		{"the answer failed", true, "failed", true},
-		{"no answer ever came", true, "", true},
+		{"nobody writes", false, false, 0},
+		{"told", true, false, 1},
+		{"the answer failed", true, true, 2},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store, scheduler, turn := passingStore(t, noon)
 			rung := make(chan time.Time, 9)
-			scheduler.Alert(func(item Item, at time.Time) error { rung <- at; return nil })
+			scheduler.Alert(func(_ Item, at time.Time) error { rung <- at; return nil })
 			start, end := noon.Add(time.Hour), noon.Add(2*time.Hour)
 			item, err := store.Create(Item{Title: "Design review", Kind: KindEvent, StartAt: &start, EndAt: &end, Timezone: "UTC", Recurrence: RecurrenceNone})
 			if err != nil {
 				t.Fatal(err)
 			}
-			turn(noon.Add(35 * time.Minute))
-			if got := store.Passing(time.UTC); got != "" {
-				t.Fatalf("25 min before is early: %q", got)
-			}
-			turn(noon.Add(42 * time.Minute))
-			if test.write && !strings.Contains(store.Passing(time.UTC), `"Design review" 13:00 (now 12:42`) {
-				t.Fatal("not brought back")
-			}
-			var spent []Item
-			if test.reply != "" {
-				spent = store.PassingAnswered(test.reply == "answered")
-			}
-			if (len(spent) == 1 && spent[0].ID == item.ID) == test.rings {
-				t.Fatalf("spent alerts: %v", spent)
-			}
-			for minute := 42; minute < 60; minute++ {
+			notes := 0
+			for minute := 35; minute < 60; minute++ {
 				turn(noon.Add(time.Duration(minute) * time.Minute))
 				scheduler.Tick(context.Background())
-				if test.write && test.reply == "answered" && store.Passing(time.UTC) != "" {
-					t.Fatal("said twice")
+				if !test.write || store.Passing(time.UTC) == "" {
+					continue
 				}
+				if minute < 40 || minute >= 50 {
+					t.Fatalf("told at minute %d", minute)
+				}
+				if notes++; test.failed && notes == 1 {
+					store.PassingFailed()
+				}
+			}
+			if notes != test.notes {
+				t.Fatalf("%d notes, want %d", notes, test.notes)
 			}
 			select {
-			case <-rung:
-				if !test.rings {
-					t.Fatal("told and rang")
+			case at := <-rung:
+				if !at.Equal(noon.Add(50 * time.Minute)) {
+					t.Fatalf("rang for %s", at)
 				}
-			case <-time.After(50 * time.Millisecond):
-				if test.rings {
-					t.Fatal("never rang")
-				}
+			case <-time.After(time.Second):
+				t.Fatal("never rang")
 			}
-			if len(rung) > 0 {
-				t.Fatal("rang twice")
+			if got, _ := store.Get(item.ID); len(rung) > 0 || !got.AlertOpen() {
+				t.Fatal("rang twice, or the app does not show its alert")
 			}
-			got, _ := store.Get(item.ID)
-			if got.AlertOpen() {
-				if !test.rings {
-					t.Fatal("the app still shows its alert")
-				}
+			if _, err := store.Snooze(item.ID, noon.Add(62*time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			if got := store.Passing(time.UTC); got != "" {
+				t.Fatalf("said after it rang: %q", got)
 			}
 		})
+	}
+}
+
+// A failed answer puts back only what went with that message.
+func TestAFailedAnswerPutsBackOnlyItsOwnNote(t *testing.T) {
+	noon := time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC)
+	store, _, turn := passingStore(t, noon)
+	bedtime := noon.Add(3 * time.Hour)
+	if _, err := store.Create(Item{Title: "Nap", Kind: KindReminder, NotifyAt: &bedtime, Timezone: "UTC", Quiet: true}); err != nil {
+		t.Fatal(err)
+	}
+	turn(bedtime.Add(-30 * time.Minute))
+	if store.Passing(time.UTC) == "" {
+		t.Fatal("not told")
+	}
+	if got := store.Passing(time.UTC); got != "" {
+		t.Fatalf("twice: %q", got)
+	}
+	store.PassingFailed()
+	if got := store.Passing(time.UTC); got != "" {
+		t.Fatalf("the next message's failure brought it back: %q", got)
 	}
 }
 
@@ -248,7 +258,6 @@ func TestNotesStayFew(t *testing.T) {
 				t.Fatalf("more than one: %q", note)
 			}
 			said++
-			store.PassingAnswered(true)
 		}
 	}
 	if said != passingMost {
@@ -271,7 +280,7 @@ func TestAQuietOneOffEnds(t *testing.T) {
 	if store.Passing(time.UTC) == "" {
 		t.Fatal("its own lead is not used")
 	}
-	store.PassingAnswered(false)
+	store.PassingFailed()
 	if _, err := store.Snooze(item.ID, at); err == nil {
 		t.Fatal("snoozed a quiet item")
 	}

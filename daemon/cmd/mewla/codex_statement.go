@@ -49,9 +49,6 @@ func (s *codexSession) checkStatement(ctx context.Context, client *codexctl.Clie
 	if json.Unmarshal(params, &p) != nil || p.ThreadID != thread {
 		return
 	}
-	if method == "turn/completed" && p.Turn.Status == "completed" && s.owner.answered != nil {
-		s.owner.answered()
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if method == "item/completed" {

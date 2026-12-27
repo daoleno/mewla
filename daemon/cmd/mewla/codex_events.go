@@ -50,9 +50,6 @@ type codexEvents struct {
 	// stated says whether a Session's replies must say what they need from the
 	// person (Brain's host; codexStatement). Set before the first Session.
 	stated func(sessionID string) bool
-	// answered hears that a turn of such a Session ended with its answer. Set
-	// before the first Session.
-	answered func()
 	// doneAt says when a delegated Worker reported its work done, false while
 	// it has not (delegatedDoneAt). Set before the first Session.
 	doneAt func(sessionID string) (time.Time, bool)
