@@ -14,3 +14,4 @@ func checkGrok(context.Context, trial) (verdict, error)          { return verdic
 func checkPi(context.Context, trial) (verdict, error)            { return verdict{}, errCheckLate }
 func checkOpenCode(context.Context, trial) (verdict, error)      { return verdict{}, errCheckLate }
 func checkClaude(context.Context, trial) (verdict, error)        { return verdict{}, errCheckLate }
+func checkAgy(context.Context, trial) (verdict, error)           { return verdict{}, errCheckLate }

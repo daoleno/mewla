@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -32,7 +33,7 @@ func New(opts Options) *Keeper {
 func newKeeper(opts Options, kind kind, book *book, pass *sync.Mutex) *keeper {
 	k := &keeper{
 		kind: kind, opts: opts, book: book, passMu: pass, rec: book.records[kind.id],
-		now: time.Now, resolve: agentcopy.Resolve, version: versionOf(kind.says),
+		now: time.Now, identify: binaryDigest, resolve: agentcopy.Resolve, version: versionOf(kind.says),
 		path: func() string { return hostdeps.UserPATH(os.Getenv("PATH")) },
 		wake: make(chan struct{}, 1),
 	}
@@ -62,10 +63,11 @@ func (k *Keeper) Run(ctx context.Context) {
 
 // Launching is called before a Session starts the agent: it waits for the end
 // of an install that replaces it.
-func (k *Keeper) Launching(id string) {
+func (k *Keeper) Launching(ctx context.Context, id string) error {
 	if agent := k.agent(id); agent != nil {
-		agent.Launching()
+		return agent.launch(ctx)
 	}
+	return ctx.Err()
 }
 
 // Installing reports whether an agent is being replaced now.
@@ -102,7 +104,7 @@ func (k *Keeper) Agents(ctx context.Context) []Status {
 	var wait sync.WaitGroup
 	for i, id := range ids {
 		wait.Go(func() {
-			if agent := k.agent(id); agent != nil && agent.source != nil {
+			if agent := k.agent(id); agent != nil && agent.source != nil && runtime.GOOS != "windows" {
 				found[i] = agent.shown(ctx)
 			} else if copy, err := k.resolve(hostdeps.AgentCommand(id)); err == nil {
 				path := hostdeps.UserPATH(os.Getenv("PATH"))

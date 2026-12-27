@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -65,14 +66,17 @@ type launchedKeeper struct {
 	models chan string
 }
 
-func (k *launchedKeeper) Launching(agent string) { k.waited = append(k.waited, agent) }
-func (k *launchedKeeper) Wanted(model string)    { k.models <- model }
+func (k *launchedKeeper) Launching(_ context.Context, agent string) error {
+	k.waited = append(k.waited, agent)
+	return nil
+}
+func (k *launchedKeeper) Wanted(model string) { k.models <- model }
 
 func TestASessionWaitsForAnInstallOfItsAgentAndCodexsModelIsNoted(t *testing.T) {
 	k := &launchedKeeper{models: make(chan string, 4)}
-	launchingAgent(k, "grok --model grok-5")
-	launchingAgent(k, "codex --dangerously-bypass-approvals-and-sandbox")
-	launchingAgent(k, "codex -c check_for_update_on_startup=false --model gpt-6.3")
+	launchingAgent(context.Background(), k, "grok --model grok-5")
+	launchingAgent(context.Background(), k, "codex --dangerously-bypass-approvals-and-sandbox")
+	launchingAgent(context.Background(), k, "codex -c check_for_update_on_startup=false --model gpt-6.3")
 	if got := strings.Join(k.waited, " "); got != "grok codex codex" {
 		t.Fatalf("waits for %q", got)
 	}

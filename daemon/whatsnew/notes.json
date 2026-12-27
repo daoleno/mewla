@@ -2,9 +2,10 @@
   "releases": [
     {
       "version": "0.5.23",
-      "date": "2026-12-29",
+      "date": "2026-12-28",
       "highlights": [],
       "fixes": [
+        "You can start a working agent again after an interrupted update.",
         "Mac: sidebar rows, small print and the big figures are drawn at their designed sizes again."
       ]
     },

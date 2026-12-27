@@ -4,7 +4,7 @@
 An installed app runs a package only when it was built from the same native code. That is the native key: a hash
 of everything a package cannot change, for one platform (its host's source, the shared terminal code, the
 libghostty-vt lock, the NSH pin, client/ota's keys and client/ui/nsh.json, without the version fields that every
-"Prepare vX.Y.Z" commit moves). The key is in the URL of the feed an app reads, so an app is offered only packages
+"Prepare vX.Y.Z" commit moves; the hosts' tests are no part of an app). The key is in the URL of the feed an app reads, so an app is offered only packages
 built for its own native code:
 
     https://github.com/daoleno/mewla/releases/download/ota-<platform>-<key>/latest.json
@@ -57,7 +57,12 @@ MANIFEST = "client/ui/nsh.json"
 IOS_PROJECT = "client/ios/project.yml"
 # project.yml lines a release moves (scripts/prepare-release.py), not native changes.
 IOS_VERSION_LINE = re.compile(r"(?m)^\s+(MARKETING_VERSION|CURRENT_PROJECT_VERSION|MEWLA_APP_VERSION|MEWLA_TESTFLIGHT_VERSION): .*$\n?")
+# The hosts' tests: in no app, so a change to one is no new feed.
+TESTS = re.compile(r"^client/(ios/(Tests|UITests)|android/[^/]+/src/test)/")
 KEY_LEN = 12
+# The apps of 0.5.21 and 0.5.22 read feeds named when the tests still counted: the same native code keeps those names.
+# The next native change to a platform has another key, and its line here can go.
+RELEASED = {("ios", "de3456398f99"): "137825716110", ("android", "635bc5ad3271"): "fafce1a4809b"}
 # The line release-next-beta.yml writes into a release's annotated tag when its dispatcher declared it fix-only:
 # iPhones may then take its package before Apple has approved that version (scripts/ios-ota.py).
 FIX_ONLY_LINE = "iPhone-update: fix-only"
@@ -104,11 +109,12 @@ def native_key(platform: str, root: Path = ROOT, ref: str | None = None) -> str:
     if KEYS not in files or MANIFEST not in files:
         raise ValueError(f"{KEYS} and {MANIFEST} must be tracked")
     digest = hashlib.sha256()
-    for path in sorted(files):
+    for path in sorted(p for p in files if not TESTS.match(p)):
         body = content(path, files[path])
         digest.update(f"{path}\0{len(body)}\0".encode())
         digest.update(body)
-    return digest.hexdigest()[:KEY_LEN]
+    key = digest.hexdigest()[:KEY_LEN]
+    return RELEASED.get((platform, key), key)
 
 
 def feed_tag(platform: str, root: Path = ROOT) -> str:

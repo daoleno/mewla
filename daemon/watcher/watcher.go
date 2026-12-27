@@ -9,9 +9,7 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/user"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -28,6 +26,7 @@ import (
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/gc"
 	"github.com/daoleno/mewla/daemon/ghosttyvt"
+	"github.com/daoleno/mewla/daemon/hostdeps"
 	"github.com/daoleno/mewla/daemon/platform"
 	"github.com/daoleno/mewla/daemon/sessionhost"
 	"github.com/daoleno/mewla/daemon/shellquote"
@@ -422,6 +421,7 @@ type Watcher struct {
 	sessionObservers      []func(SessionEvent)
 	providerActivityProbe ProviderActivityProbe
 	agentTools            func(command string, worker bool) string
+	agentLaunchGate       func(command string) error
 	nextEpoch             int64
 	snapshotReady         bool
 	snapshotReadyCh       chan struct{}
@@ -1177,6 +1177,14 @@ func (w *Watcher) SetRelaunchAdapter(adapt func(executorID, command, control str
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.relaunchAdapter = adapt
+}
+
+// SetAgentLaunchGate lets an install hold or refuse the start of an
+// unverified agent, including a relaunch or the hidden Brain host.
+func (w *Watcher) SetAgentLaunchGate(gate func(command string) error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.agentLaunchGate = gate
 }
 
 // SetAgentTools installs what every visible agent launch gains on this
@@ -4649,6 +4657,14 @@ func (w *Watcher) prepareSessionCreate(preferredTarget string, opts CreateSessio
 		}
 		opts.Command = command
 	}
+	w.mu.RLock()
+	gate := w.agentLaunchGate
+	w.mu.RUnlock()
+	if gate != nil {
+		if err := gate(opts.Command); err != nil {
+			return none, err
+		}
+	}
 	// Every Session reaches here (Brain's host, Workers, a person's new
 	// Session, a relaunch), with the command still readable.
 	opts.Env = withClaudePromptCache(opts.Command, cwd, opts.Env)
@@ -5003,51 +5019,7 @@ func sessionEnvironment(base []string) []string {
 }
 
 func currentLoginShell() (string, error) {
-	// Windows: the launch script always runs in `mewla sh`. $SHELL there is
-	// whatever started the daemon (OpenSSH sets it to cmd.exe), never a POSIX
-	// shell to hand the script to.
-	if runtime.GOOS == "windows" {
-		return "/bin/sh", nil
-	}
-	if shell := loginShellFromPasswd(); shell != "" {
-		return shell, nil
-	}
-	if shell := strings.TrimSpace(os.Getenv("SHELL")); shell != "" {
-		return shell, nil
-	}
-	return "/bin/sh", nil
-}
-
-func loginShellFromPasswd() string {
-	currentUser, err := user.Current()
-	if err != nil {
-		return ""
-	}
-
-	passwd, err := os.ReadFile("/etc/passwd")
-	if err != nil {
-		return ""
-	}
-
-	username := strings.TrimSpace(currentUser.Username)
-	uid := strings.TrimSpace(currentUser.Uid)
-	for _, line := range strings.Split(string(passwd), "\n") {
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		fields := strings.Split(line, ":")
-		if len(fields) < 7 {
-			continue
-		}
-		if fields[0] != username && fields[2] != uid {
-			continue
-		}
-		shell := strings.TrimSpace(fields[6])
-		if shell != "" {
-			return shell
-		}
-	}
-	return ""
+	return hostdeps.SessionShell(), nil
 }
 
 // killedRemotely: asked to kill a Session on another computer, "it has ended"

@@ -8,6 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+
+	"github.com/daoleno/mewla/daemon/agentcopy"
 )
 
 // aside is the working copy, set aside before an updater replaces it and
@@ -31,13 +34,15 @@ func (a aside) twin(i int) string { return filepath.Join(a.Dir, strconv.Itoa(i))
 
 // keep sets paths aside in dir.
 func keep(dir string, paths []string) (aside, error) {
-	a := aside{Dir: filepath.Join(dir, asideName)}
-	if err := a.drop(); err != nil {
-		return a, err
+	// A shared prefix can hold a pending recovery for a different agent.
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return aside{}, err
 	}
-	if err := os.MkdirAll(a.Dir, 0o700); err != nil {
-		return a, err
+	folder, err := os.MkdirTemp(dir, asideName+"-")
+	if err != nil {
+		return aside{}, err
 	}
+	a := aside{Dir: folder}
 	for i, path := range paths {
 		err := linkTree(path, a.twin(i))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -55,8 +60,7 @@ func keep(dir string, paths []string) (aside, error) {
 	return a, nil
 }
 
-// putBack makes every path what it was.
-func (a aside) putBack() error {
+func (a aside) restore(written []string, cut *installing) error {
 	if len(a.Paths) == 0 {
 		return errors.New("nothing was set aside")
 	}
@@ -66,24 +70,73 @@ func (a aside) putBack() error {
 			return err
 		}
 	}
-	var failed error
 	for i, p := range a.Paths {
-		failed = errors.Join(failed, a.putBackOne(i, p))
+		// Check each destination immediately before moving it. Never use an
+		// old observation to remove a newly arrived file or receipt.
+		if written != nil {
+			got, err := fileRevision(p.Path)
+			if err != nil || i >= len(written) || got != written[i] {
+				return errInstallChanged
+			}
+		}
+		if cut != nil && len(cut.Written) == 0 && written[i] == cut.Original[i] {
+			continue // e.g. Homebrew has not touched the receipt
+		}
+		// Prefer the manager's exact original, including cask metadata.
+		from := a.twin(i)
+		if cut != nil {
+			if parked := cut.parkedPath(i); parked != "" {
+				from = parked
+			} else if i == 1 && len(cut.Written) == 0 {
+				return errInstallChanged
+			}
+		}
+		if err := a.putBackOne(i, p, from); err != nil {
+			return err
+		}
 	}
-	return failed
+	return nil
 }
 
-func (a aside) putBackOne(i int, p asidePath) error {
+// The original release is path 1 for both managers. Homebrew also
+// parks that release's metadata separately at path 3.
+func (cut *installing) parkedPath(i int) string {
+	if i >= len(cut.Original) || cut.Kept.Paths[i].Absent {
+		return ""
+	}
+	path, original := cut.Kept.Paths[i].Path, cut.Original[i]
+	if cut.Copy.Manager == agentcopy.Homebrew && cut.Cask != nil && (i == 1 || i == 3) {
+		if rev, err := fileRevision(path + ".upgrading"); err == nil && rev == original {
+			return path + ".upgrading"
+		}
+		return ""
+	}
+	if cut.Copy.Manager != agentcopy.NPM || i != 1 {
+		return ""
+	}
+	dir := filepath.Dir(path)
+	prefix := "." + filepath.Base(path) + "-"
+	files, _ := os.ReadDir(dir)
+	for _, f := range files {
+		if f.IsDir() && strings.HasPrefix(f.Name(), prefix) && len(f.Name()) == len(prefix)+8 {
+			candidate := filepath.Join(dir, f.Name())
+			if rev, err := fileRevision(candidate); err == nil && rev == original {
+				return candidate
+			}
+		}
+	}
+	return ""
+}
+
+func (a aside) putBackOne(i int, p asidePath, from string) error {
 	broken := a.twin(i) + "-broken"
 	if err := os.RemoveAll(broken); err != nil {
 		return err
 	}
 	if _, err := os.Lstat(p.Path); err == nil {
 		if err := os.Rename(p.Path, broken); err != nil {
-			// Another disk (a launcher's folder may be a mount).
-			if err := os.RemoveAll(p.Path); err != nil {
-				return err
-			}
+			// Never remove a live installation if it cannot be moved aside.
+			return err
 		}
 	}
 	if p.Absent {
@@ -92,14 +145,14 @@ func (a aside) putBackOne(i int, p asidePath) error {
 	if err := os.MkdirAll(filepath.Dir(p.Path), 0o755); err != nil {
 		return err
 	}
-	if os.Rename(a.twin(i), p.Path) == nil {
+	if os.Rename(from, p.Path) == nil {
 		return nil
 	}
-	return linkTree(a.twin(i), p.Path)
+	return linkTree(from, p.Path)
 }
 
 func (a aside) drop() error {
-	if filepath.Base(a.Dir) != asideName {
+	if base := filepath.Base(a.Dir); base != asideName && !strings.HasPrefix(base, asideName+"-") {
 		return nil
 	}
 	return os.RemoveAll(a.Dir)

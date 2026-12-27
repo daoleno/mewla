@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -243,5 +245,72 @@ func TestInPlaceRestartRecordsWhyItCouldNotStart(t *testing.T) {
 	recorded, readErr := os.ReadFile(inPlaceRestartFailurePath(stateDir))
 	if readErr != nil || !strings.HasPrefix(string(recorded), "could not start "+missing+": ") {
 		t.Fatalf("recorded %q (%v)", recorded, readErr)
+	}
+}
+
+func TestRestartWaitsForAnAgentInstallOverTheControlSocket(t *testing.T) {
+	t.Setenv(selfupdate.ChildEnv, "")
+	state := shortControlStateDir(t)
+	socket, err := control.DefaultSocketPath(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, late := range []bool{false, true} {
+		t.Run(fmt.Sprintf("during-probe=%v", late), func(t *testing.T) {
+			waiting, done := make(chan struct{}, 1), make(chan struct{})
+			restarted := make(chan *daemonReexec, 1)
+			var busy atomic.Bool
+			busy.Store(!late)
+			r := &inPlaceRestarter{
+				stateDir: state, startup: startupSnapshot{Executable: "/fixture/mewla"},
+				agentInstalling: func() bool {
+					if !busy.Load() {
+						return false
+					}
+					select {
+					case <-done:
+						return false
+					default:
+					}
+					select {
+					case waiting <- struct{}{}:
+					default:
+					}
+					return true
+				},
+				probe:   func(string) (string, error) { busy.Store(true); return "0.5.21", nil },
+				restart: func(r *daemonReexec) { restarted <- r },
+			}
+			serveControl(t, socket, &controlApp{stateDir: state, restarter: r})
+			answer := make(chan error, 1)
+			go func() { answer <- requestInPlaceRestart(state, "") }()
+			select {
+			case <-waiting:
+			case <-time.After(3 * time.Second):
+				t.Fatal("never checked for an agent install")
+			}
+			select {
+			case err := <-answer:
+				t.Fatal("early reply", err)
+			case <-restarted:
+				t.Fatal("restarted during install")
+			case <-time.After(40 * time.Millisecond):
+			}
+			close(done)
+			select {
+			case err := <-answer:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(4 * time.Second):
+				t.Fatal("restart did not finish")
+			}
+			select {
+			case accepted := <-restarted:
+				stopRestartSignals(accepted)
+			case <-time.After(time.Second):
+				t.Fatal("no restart")
+			}
+		})
 	}
 }

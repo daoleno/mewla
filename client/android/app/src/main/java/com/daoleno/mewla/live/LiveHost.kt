@@ -14,6 +14,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.longbridge.nsh.NshHostReply
 import com.longbridge.nsh.NshView
+import com.daoleno.mewla.band.BandSender
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -36,7 +37,10 @@ class LiveHost(private val activity: ComponentActivity, nsh: NshView) {
     nsh.handle("live.apply") { data, reply ->
       answer(reply) {
         // The daemon pushes only while the phone is away, so with the socket up the widgets learn here.
-        LiveController.apply(context, field(data, "state"), "").also { if (it) WidgetSync.refreshAsync(context) }
+        LiveController.apply(context, field(data, "state"), "").also {
+          if (it) WidgetSync.refreshAsync(context)
+          BandSender.changed(context)
+        }
       }
     }
     nsh.handle("live.setCurrentServer") { data, reply -> answer(reply) { LiveController.switchServer(context, field(data, "serverId")); null } }
@@ -73,8 +77,8 @@ class LiveHost(private val activity: ComponentActivity, nsh: NshView) {
         }
       }
     }
-    // Another app on this phone may read the counts (CountsProvider.kt).
-    nsh.handle("live.countsRead") { _, reply -> answer(reply) { SharedCounts.read(context) } }
+    // Another app on this phone may read the counts (CountsProvider.kt), or they go to a band (band/BandSender.kt).
+    nsh.handle("live.countsRead") { _, reply -> answer(reply) { SharedCounts.read(context) || BandSender.on(context) } }
     nsh.handle("live.supported") { _, reply -> reply.resolve(true) }
     nsh.handle("live.diagnostics") { _, reply ->
       answer(reply) {
