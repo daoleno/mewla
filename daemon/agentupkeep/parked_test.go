@@ -121,15 +121,37 @@ exit 2
 			// Execute exactly what Copy command returns, with no download
 			// tools available and a brew that refuses paths.
 			tools := filepath.Dir(brew)
-			for _, name := range []string{"cp", "cmp", "ln"} {
+			for _, name := range []string{"cmp", "ln", "mkdir", "mv", "rm"} {
 				path, err := exec.LookPath(name)
 				mustSucceed(t, err)
 				mustSucceed(t, os.Symlink(path, filepath.Join(tools, name)))
 			}
-			repair := exec.Command("/bin/sh", "-c", row.Command)
-			repair.Dir, repair.Env = home, []string{"HOME=" + home, "PATH=" + tools}
-			if out, err := repair.CombinedOutput(); err != nil {
+			repair := func() ([]byte, error) {
+				cmd := exec.Command("/bin/sh", "-c", row.Command)
+				cmd.Dir, cmd.Env = home, []string{"HOME=" + home, "PATH=" + tools}
+				return cmd.CombinedOutput()
+			}
+			// The first copy is cut short, as on a full disk. The same
+			// command must still work afterwards.
+			copier := filepath.Join(tools, "cp")
+			put(t, copier, "#!/bin/sh\nmkdir \"$3\" && echo half > \"$3/half\"\nexit 1\n", 0755)
+			if _, err := repair(); err == nil || present(previous) || k.Launching() == nil {
+				t.Fatalf("a half copy became the release: %v", err)
+			}
+			k.Retry()
+			k.Pass(context.Background())
+			if again := k.shown(context.Background()); again == nil || again.Command != row.Command {
+				t.Fatalf("the command changed after a half copy: %+v", again)
+			}
+			mustSucceed(t, os.Remove(copier))
+			whole, err := exec.LookPath("cp")
+			mustSucceed(t, err)
+			mustSucceed(t, os.Symlink(whole, copier))
+			if out, err := repair(); err != nil {
 				t.Fatalf("repair: %v: %s", err, out)
+			}
+			if present(filepath.Join(previous, "half")) {
+				t.Fatal("the half copy was kept")
 			}
 			afterReceipt, err := fileRevision(receipt)
 			mustSucceed(t, err)

@@ -62,9 +62,11 @@ func (cut *installing) reinstallCask() string {
 		if f, err := os.Stat(source); p.Absent || err != nil || !f.Mode().IsRegular() || f.Mode().Perm()&0111 == 0 {
 			return ""
 		}
-		// Never point the launcher at a missing or different executable.
-		q := shellquote.Word
-		return "{ test -d " + q(old) + " || cp -Rp " + q(saved) + " " + q(old) + "; }" +
+		// Never point the launcher at a missing or different executable, and
+		// let a copy cut short (a full disk, Ctrl-C) start again: it becomes
+		// the release only once it is whole.
+		q, whole := shellquote.Word, filepath.Join(cut.Kept.Dir, "again")
+		return "{ test -d " + q(old) + " || { rm -rf " + q(whole) + " && cp -Rp " + q(saved) + " " + q(whole) + " && mv " + q(whole) + " " + q(old) + "; }; }" +
 			" && test -x " + q(target) + " && cmp -s " + q(source) + " " + q(target) +
 			" && ln -sfn " + q(target) + " " + q(cut.Copy.Launcher)
 	}
