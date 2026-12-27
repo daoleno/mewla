@@ -7,6 +7,7 @@ await app.press("id:computer-s1");
 await app.waitFor("id:computer-detail-agents", { timeout: 10000 });
 await app.press("id:computer-agent-codex-retry");
 await app.waitFor("text:Updates once it is closed", { timeout: 10000 });
-await app.scrollTo?.("id:computer-agent-agy");
+await app.waitFor("text:Update paused · Mewla couldn’t verify this installation");
+await app.scroll("id:computer-detail-agents", 220);
 await app.wait(500);
 await shot("agent-versions");

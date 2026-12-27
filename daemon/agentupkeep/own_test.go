@@ -77,7 +77,9 @@ func ownKeeper(t *testing.T, id, home string, dirs ...string) *keeper {
 	k.check = func(ctx context.Context, tried trial) (verdict, error) {
 		version, err := k.version(ctx, tried.Program, []string{"PATH=" + tried.PATH})
 		if tried.Old == "" {
-			t.Error("tried without the version before")
+			if c, e := k.resolve(k.command()); e != nil || c.Program != tried.Program {
+				t.Error("staged without the version before")
+			}
 		}
 		return verdict{Version: version, Resumes: true}, err
 	}

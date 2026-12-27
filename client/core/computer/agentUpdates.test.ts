@@ -22,6 +22,15 @@ describe("an agent that stays behind", () => {
     expect(behindNote({ ...codex, command: undefined, reason: "new_one" })).toEqual({ text: "0.180.0 is out · Update it the way it was installed", action: undefined });
   });
 
+  test("respects update settings without claiming an unknown release exists", () => {
+    const agent = { id: "claude", version: "2.1.354" };
+    expect(behindNote({ ...agent, reason: "settings_unknown" })).toEqual({ text: "Couldn't read the update settings", action: "retry" });
+    expect(behindNote({ ...agent, reason: "turned_off" })?.text).toBe("Automatic updates are off");
+    expect(behindNote({ ...agent, reason: "pinned" })?.text).toBe("Version pinned in update settings");
+    expect(behindNote({ ...agent, reason: "managed" })?.action).toBeUndefined();
+    expect(behindNote({ id: "codex", reason: "recovery" })).toEqual({ text: "Update paused · Mewla couldn’t verify this installation" });
+  });
+
   test("one that waits says what for", () => {
     const pi = { id: "pi", version: "1.8.0" };
     expect(waitNote(pi)).toBeNull();

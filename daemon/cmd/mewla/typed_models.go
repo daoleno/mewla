@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -50,7 +49,8 @@ func newTypedModels(provider string, screen claudeScreen, hub *agentevents.Hub) 
 }
 
 func typedListKey(worker *classifier.Worker) string {
-	return strings.Join(strings.Fields(worker.Command), " ") + "\x00" + worker.Cwd
+	_, identity, _ := work.ModelProgram(worker.Command)
+	return worker.Command + "\x00" + worker.Cwd + "\x00" + identity
 }
 
 func (t *typedModels) list(ctx context.Context, worker *classifier.Worker) ([]work.CLIModel, error) {
