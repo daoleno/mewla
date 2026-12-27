@@ -48,7 +48,12 @@ echo "$version" >> "$here/installs"
 dir="$root/lib/node_modules/@openai"
 if [ -e "$dir/.codex-aBcDeFgH" ]; then echo "npm error code ENOTEMPTY" >&2; exit 1; fi
 [ -e "$dir/codex" ] && mv "$dir/codex" "$dir/.codex-aBcDeFgH"; rm -f "$here/codex"
-[ "$mode" = cut ] && { : > "$here/cutting"; sleep 60; }
+if [ "$mode" = cut ]; then
+  # npm starts unpacking as soon as it has moved the old package away.
+  mkdir -p "$dir/codex/bin"
+  echo "$version" > "$dir/codex/partial"
+  : > "$here/cutting"; sleep 60
+fi
 [ "$mode" = slow ] && { : > "$here/cutting"; sleep 2; }
 echo "some words nobody reads"
 put "$dir/codex" "$version" "$mode"; ln -s ../lib/node_modules/@openai/codex/bin/codex.js "$here/codex"; rm -rf "$dir/.codex-aBcDeFgH"
@@ -178,7 +183,7 @@ func TestAnInstallCutOffWithTheComputerIsMendedAtTheNextStart(t *testing.T) {
 			cut++
 		}
 	}
-	if cut != 1 || h.says() != "" {
+	if cut != 1 || exists(h.bin("codex")) || !exists(filepath.Join(h.packages, ".codex-aBcDeFgH")) || !exists(filepath.Join(h.packages, "codex", "partial")) {
 		t.Fatal("the test did not cut the install off")
 	}
 
@@ -242,8 +247,12 @@ func TestAReleaseThatDoesNotStartGivesWayToTheOneThatDidWithoutNetwork(t *testin
 func TestAReleaseThatCrashesGivesWayToTheOneThatWorked(t *testing.T) {
 	for mode, want := range map[string]string{"crash": "It crashes", "killed": "It is stopped each time it starts"} {
 		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
+			// Create and run the executable in one fixture at a time.
+			// A concurrent fork can inherit an open writer to the script.
 			h := newNPMHome(t, "0.177.4", "0.180.0")
+			if got := h.says(); got != "0.177.4" {
+				t.Fatalf("initial Codex: %q", got)
+			}
 			h.set("mode", mode)
 			k := h.keeper()
 			k.Pass(context.Background())

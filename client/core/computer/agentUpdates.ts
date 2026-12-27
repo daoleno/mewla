@@ -7,6 +7,8 @@ export interface AgentVersion {
   id: string;
   /** What a Session started now runs; absent when the agent does not say. */
   version?: string;
+  /** Last working release, only while this installation cannot start. */
+  lastWorkingVersion?: string;
   /** The newer version it is behind, only with `reason`. */
   latest?: string;
   /** Why it stays behind; absent when it does not. */
@@ -52,7 +54,7 @@ export function waitNote(agent: AgentVersion): string | null {
 }
 
 /** The one line under an agent that stays behind, and the one thing to do about it. */
-export function behindNote(agent: AgentVersion): { text: string; action?: "retry" | "copy" } | null {
+export function behindNote(agent: AgentVersion): { text: string; action?: "retry" | "copy" | "repair" } | null {
   if (!agent.reason) return null;
   const to = agent.latest || "the newest version";
   const which = agent.service ? "Its background service" : "";
@@ -60,7 +62,11 @@ export function behindNote(agent: AgentVersion): { text: string; action?: "retry
   const why = agent.cause ? ` · ${agent.cause}` : "";
   switch (agent.reason) {
     case "recovery":
-      return { text: agent.version ? "Mewla’s check failed, so try again or update the agent manually." : "The agent didn’t start, so repair it with its installer.", action: "retry" };
+      if (agent.version) return { text: "Mewla’s check failed, so try again or update the agent manually.", action: "retry" };
+      if (agent.lastWorkingVersion) {
+        return { text: `Reinstall ${agent.lastWorkingVersion}, the last version that worked.`, action: copy ? "repair" : "retry" };
+      }
+      return { text: "The agent didn’t start. Check the installation and try again.", action: "retry" };
     case "settings_unknown":
       return { text: "Couldn't read the update settings", action: "retry" };
     case "managed":

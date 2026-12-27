@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/daoleno/mewla/daemon/agentcopy"
 )
 
 // aside is the working copy, set aside before an updater replaces it and
@@ -58,7 +60,7 @@ func keep(dir string, paths []string) (aside, error) {
 	return a, nil
 }
 
-func (a aside) restore(written, originalNPM []string) error {
+func (a aside) restore(written []string, cut *installing) error {
 	if len(a.Paths) == 0 {
 		return errors.New("nothing was set aside")
 	}
@@ -77,13 +79,16 @@ func (a aside) restore(written, originalNPM []string) error {
 				return errInstallChanged
 			}
 		}
-		// npm renames the old package before unpacking the new one.
-		// Move that exact directory back if it is still there. Leaving it
-		// parked would make npm's next install fail with ENOTEMPTY.
+		if cut != nil && len(cut.Written) == 0 && written[i] == cut.Original[i] {
+			continue // e.g. Homebrew has not touched the receipt
+		}
+		// Prefer the manager's exact original, including cask metadata.
 		from := a.twin(i)
-		if i < len(originalNPM) && !p.Absent {
-			if parked := parkedPackage(p.Path, originalNPM[i]); parked != "" {
+		if cut != nil {
+			if parked := cut.parkedPath(i); parked != "" {
 				from = parked
+			} else if i == 1 && len(cut.Written) == 0 {
+				return errInstallChanged
 			}
 		}
 		if err := a.putBackOne(i, p, from); err != nil {
@@ -93,7 +98,22 @@ func (a aside) restore(written, originalNPM []string) error {
 	return nil
 }
 
-func parkedPackage(path, original string) string {
+// The original release is path 1 for both managers. Homebrew also
+// parks that release's metadata separately at path 3.
+func (cut *installing) parkedPath(i int) string {
+	if i >= len(cut.Original) || cut.Kept.Paths[i].Absent {
+		return ""
+	}
+	path, original := cut.Kept.Paths[i].Path, cut.Original[i]
+	if cut.Copy.Manager == agentcopy.Homebrew && cut.Cask != nil && (i == 1 || i == 3) {
+		if rev, err := fileRevision(path + ".upgrading"); err == nil && rev == original {
+			return path + ".upgrading"
+		}
+		return ""
+	}
+	if cut.Copy.Manager != agentcopy.NPM || i != 1 {
+		return ""
+	}
 	dir := filepath.Dir(path)
 	prefix := "." + filepath.Base(path) + "-"
 	files, _ := os.ReadDir(dir)

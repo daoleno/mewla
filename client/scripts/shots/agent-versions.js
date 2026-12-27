@@ -5,6 +5,8 @@ await app.press("id:home-cat");
 await app.waitFor("id:computers", { timeout: 10000 });
 await app.press("id:computer-s1");
 await app.waitFor("id:computer-detail-agents", { timeout: 10000 });
+await app.waitFor("text:Reinstall 0.177.4, the last version that worked.");
+await app.waitFor("id:computer-agent-codex-copy");
 await app.press("id:computer-agent-codex-retry");
 await app.waitFor("text:Updates once it is closed", { timeout: 10000 });
 await app.waitFor("text:Mewla’s check failed, so try again or update the agent manually.");

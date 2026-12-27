@@ -35,6 +35,7 @@ func TestRecoveryMatrix(t *testing.T) {
 		{"To", triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}},
 		{"third", triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}},
 		{"partial", triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}, triple{restore, restore, keepFiles}},
+		{"unpacking", triple{keepFiles, keepFiles, keepFiles}, triple{restore, restore, keepFiles}, triple{restore, restore, keepFiles}},
 		{"unreadable", triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}},
 		{"missing", triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}, triple{restore, restore, keepFiles}},
 		{"To-does-not-start", triple{keepFiles, keepFiles, keepFiles}, triple{keepFiles, keepFiles, keepFiles}, triple{restore, restore, keepFiles}},
@@ -61,6 +62,10 @@ func TestRecoveryMatrix(t *testing.T) {
 						mustSucceed(t, err)
 					}
 					switch row.disk {
+					case "unpacking":
+						mustSucceed(t, os.Remove(copy.Launcher))
+						mustSucceed(t, os.Rename(dir, filepath.Join(h.packages, ".codex-aBcDeFgH")))
+						put(t, filepath.Join(dir, "partial"), "unpacking", 0600)
 					case "missing", "partial":
 						mustSucceed(t, os.RemoveAll(dir))
 						if row.disk == "partial" {
@@ -122,7 +127,7 @@ func TestRecoveryMatrix(t *testing.T) {
 					if !slices.Equal(before, after) {
 						t.Fatal("changed an installation that should be kept")
 					}
-					runs := j == 2 || (row.disk != "missing" && row.disk != "partial" && row.disk != "To-does-not-start")
+					runs := j == 2 || (row.disk != "unpacking" && row.disk != "missing" && row.disk != "partial" && row.disk != "To-does-not-start")
 					if (k.Launching() == nil) != runs || (r.Installing == nil) != runs || (r.Reason == ReasonRecovery) == runs || present(kept.Dir) == runs {
 						t.Fatalf("wrong launch or backup for running=%v: %+v", runs, r)
 					}
