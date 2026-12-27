@@ -40,7 +40,7 @@ func healthTool() Tool {
 	return Tool{
 		Kind: KindHealth, Name: "health", Read: true,
 		Description: "The person's own health data from their phone, read only: steps, distance, active calories, sleep, heart rate, blood oxygen and workouts, as day totals. " +
-			"A night of sleep belongs to the day it ended; asleep_min is all sleep of that day in one sum, from and to are its longest stretch, and also lists the others (naps, a broken night), already counted; today is so far. sources names the app behind each kind and its newest record: older than the question means that app has not synced, not that nothing happened. " +
+			"A night of sleep belongs to the day it ended; asleep_min is all sleep of that day in one sum, from and to are its longest stretch, and also lists the others (naps, a broken night), already counted; today is so far. sources names the app behind each kind and its newest record: older than the question means that app has not synced since: that day may be half a day and the days after it are unknown, not that nothing happened. " +
 			"missing says what is not there and why; a kind that no app shares is not a zero. earliest, when present, is the first day the phone shows Mewla: say nothing about days before it. from_copy means the phone did not answer and these are totals it gave earlier: say so. Each day then has its copied_at, and unfinished names the kinds copied before that day was over, which are too low. not_copied lists the days and kinds this computer has no copy of: unknown, not zero, so never count or compare over them. " +
 			"Say what the numbers show and compare them; do not diagnose, and send the person to a doctor for medical questions. Never copy health data into a file, a message to others or a public place unless the person asks for exactly that.",
 		InputSchema: schema,
@@ -102,6 +102,8 @@ type HealthGap struct {
 type healthCopy struct {
 	// Days: date, then kind.
 	Days map[string]map[string]copied `json:"days"`
+	// Sources: the newest record of each kind and app the phone ever named, for as long as days of that kind are kept.
+	Sources []HealthSource `json:"sources,omitempty"`
 }
 
 // copied is one kind of one day. Without a value the phone had none for it: known, and not a gap once that day was over.
@@ -279,8 +281,35 @@ func (m *Manager) keepHealth(answer *HealthAnswer, args healthArgs, forgot int) 
 			kept[date][kind] = copied{given[date][kind], now}
 		}
 	}
+	m.state.Health.keepSources(answer.Sources)
 	m.pruneLocked()
 	_ = m.saveLocked()
+}
+
+// keepSources takes the newer of what is kept and what the phone just said: asked about older days, it names older records.
+func (c *healthCopy) keepSources(said []HealthSource) {
+	for _, source := range said {
+		at, ok := sourceTime(source.Newest)
+		if !ok {
+			continue
+		}
+		i := slices.IndexFunc(c.Sources, func(s HealthSource) bool { return s.Kind == source.Kind && s.App == source.App })
+		if i < 0 {
+			c.Sources = append(c.Sources, source)
+		} else if kept, _ := sourceTime(c.Sources[i].Newest); at.After(kept) {
+			c.Sources[i] = source
+		}
+	}
+}
+
+// sourceTime reads the phone's time, which leaves out seconds that are zero.
+func sourceTime(text string) (time.Time, bool) {
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04Z07:00"} {
+		if at, err := time.Parse(layout, text); err == nil {
+			return at, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // datesOf lists the days from first to last.
@@ -312,7 +341,15 @@ func (m *Manager) pruneLocked() bool {
 	}
 	if len(m.state.Health.Days) == 0 {
 		m.state.Health = nil
+		return gone
 	}
+	held := map[string]bool{}
+	for _, fields := range m.state.Health.Days {
+		for kind := range fields {
+			held[kind] = true
+		}
+	}
+	m.state.Health.Sources = slices.DeleteFunc(m.state.Health.Sources, func(s HealthSource) bool { return !held[s.Kind] })
 	return gone
 }
 
@@ -342,9 +379,10 @@ func (m *Manager) healthFromCopy(args healthArgs, c Connected, why *Error) *Heal
 		return nil
 	}
 	zone := phoneZone(c.Timezone)
-	answer := &HealthAnswer{Phone: c.Model, Timezone: c.Timezone, From: args.From, To: args.To, FromCopy: true, Why: why.Message}
-	gaps := map[string][]string{} // "from to" to the kinds missing just then
-	open := map[string]string{}   // kind to the first day of the gap it is in
+	answer := &HealthAnswer{Phone: c.Model, Timezone: c.Timezone, From: args.From, To: args.To, FromCopy: true, Why: why.Message, Days: []map[string]json.RawMessage{}}
+	told, valued := map[string]bool{}, map[string]bool{} // kinds the copy says something about, and has something of
+	gaps := map[string][]string{}                        // "from to" to the kinds missing just then
+	open := map[string]string{}                          // kind to the first day of the gap it is in
 	dates := datesOf(args.From, args.To)
 	for i, date := range dates {
 		over, _ := time.ParseInLocation(dateLayout, date, zone)
@@ -357,6 +395,7 @@ func (m *Manager) healthFromCopy(args healthArgs, c Connected, why *Error) *Heal
 			if len(f.Value) == 0 && f.At < over.UnixMilli() {
 				known = false // none so far, that day
 			}
+			told[kind] = told[kind] || known
 			if first := open[kind]; known && first != "" {
 				gaps[first+" "+dates[i-1]] = append(gaps[first+" "+dates[i-1]], kind)
 				delete(open, kind)
@@ -366,7 +405,7 @@ func (m *Manager) healthFromCopy(args healthArgs, c Connected, why *Error) *Heal
 			if len(f.Value) == 0 {
 				continue
 			}
-			day[kind] = f.Value
+			day[kind], valued[kind] = f.Value, true
 			if oldest == 0 || f.At < oldest {
 				oldest = f.At
 			}
@@ -384,7 +423,18 @@ func (m *Manager) healthFromCopy(args healthArgs, c Connected, why *Error) *Heal
 		}
 		answer.Days = append(answer.Days, day)
 	}
-	if len(answer.Days) == 0 {
+	// As in a live answer: who shares each kind and how new it is, and the kinds with nothing on any of these days.
+	for _, kind := range args.Kinds {
+		if told[kind] && !valued[kind] {
+			answer.Missing = append(answer.Missing, HealthMissing{kind, "no_data", missingNote("no_data")})
+		}
+		for _, source := range m.state.Health.Sources {
+			if source.Kind == kind && (told[kind] || valued[kind]) {
+				answer.Sources = append(answer.Sources, source)
+			}
+		}
+	}
+	if len(answer.Days)+len(answer.Missing) == 0 {
 		return nil
 	}
 	for _, kind := range args.Kinds {

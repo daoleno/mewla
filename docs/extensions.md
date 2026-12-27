@@ -458,7 +458,8 @@ the days it has and says how new they are.
   push that carries no health data. Nothing runs in between and no notification
   is shown.
 - **When the phone does not answer**, agents get the day totals it gave in the
-  last 7 days, marked as a copy: each day with its time, and what is not in it.
+  last 7 days, marked as a copy: each day with its time, how new each app's data was, and
+  what is not in it.
 - **Disconnect** deletes the computer's copy at once, or when Mewla next reaches
   that computer. Android takes the permission back a few seconds after you leave
   Mewla, which closes the app. Answers already in your chats stay.
