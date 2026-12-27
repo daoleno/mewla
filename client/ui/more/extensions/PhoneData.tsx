@@ -107,7 +107,7 @@ function YourData() {
 /** What a sheet of this page shows, scrolling in the room the sheet leaves. */
 function SheetBody(props: { children: JSX.Element }) {
   const room = SheetRoom();
-  return <Scroll style={{ maxHeight: room() }}><View class="px-4 pb-2">{props.children}</View></Scroll>;
+  return <Scroll keyboardShouldPersistTaps="handled" style={{ maxHeight: room() }}><View class="px-4 pb-2">{props.children}</View></Scroll>;
 }
 
 /** This client cannot connect it: where it is done. */
