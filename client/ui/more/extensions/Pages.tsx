@@ -14,6 +14,8 @@ import type { PageNav } from "../routes";
 import { AgentPage } from "./agents/AgentPage";
 import { AgentToolsSection } from "./agents/AgentToolsSection";
 import { FixButton } from "./Action";
+import { BandPage, BandRow, followBand } from "./Band";
+import { BAND_ID, BAND_NAME, bandAdded, bandOffered } from "./band";
 import { ConnectCard } from "./ConnectCard";
 import { catalogLoading, catalogProblem, deferredFor, flowState, plugins } from "./plugins";
 import type { ExtensionsPage } from "./routes";
@@ -26,7 +28,9 @@ export function ExtensionsPageView(props: { route: ExtensionsPage; nav: PageNav 
   const route = props.route;
   switch (route.name) {
     case "extensions": return <Extensions nav={props.nav} />;
-    case "extensions-service": return <ServicePage id={route.id} nav={props.nav} />;
+    case "extensions-service":
+      if (route.id === BAND_ID) return <BandPage nav={props.nav} />;
+      return <ServicePage id={route.id} nav={props.nav} />;
     case "extensions-tools": return <ToolsPage service={route.service} account={route.account} nav={props.nav} />;
     case "extensions-agent": return <AgentPage scope={route.scope} project={route.project} nav={props.nav} />;
   }
@@ -130,10 +134,15 @@ function Extensions(props: { nav: PageNav }) {
       available: [...all.filter(({ row }) => row.state.kind === "connect"), ...all.filter(({ row }) => row.state.kind === "unavailable")],
     };
   };
+  // What this phone holds itself, among the computer's services: there also while the computer has not answered.
+  followBand();
+  const bandFound = () => BAND_NAME.toLowerCase().includes(query().trim().toLowerCase());
+  const bandIn = (added: boolean) => bandFound() && (added ? bandAdded() : bandOffered());
   // Rows are kept by service: the computer's news updates a row in place, so its button keeps a tap under way.
-  const section = (title: string, items: () => { row: ServiceRow; custom: boolean }[]) => (
-    <If when={items().length > 0}>
+  const section = (title: string, items: () => { row: ServiceRow; custom: boolean }[], phone: () => boolean = () => false) => (
+    <If when={items().length > 0 || phone()}>
       <Section title={title}>
+        <If when={phone()}><BandRow nav={props.nav} /></If>
         <Each of={items()} key={(item) => item.row.plugin.id}>{(item) => <ServiceRowView row={item().row} nav={props.nav} custom={item().custom} />}</Each>
       </Section>
     </If>
@@ -145,13 +154,16 @@ function Extensions(props: { nav: PageNav }) {
           <View class="mt-2">
             <SearchField testID="extensions-search" placeholder="Search services" value={query()} onChange={(value) => query.set(value)} />
           </View>
-          {section("Connected", () => groups().connected)}
+          {section("Connected", () => groups().connected, () => bandIn(true))}
           {section("Needs fixing", () => groups().fixing)}
           <AgentToolsSection nav={props.nav} />
-          {section("Available", () => groups().available)}
-          <If when={query().trim() && !groups().connected.length && !groups().fixing.length && !groups().available.length}><EmptyState title="No matching services" /></If>
+          {section("Available", () => groups().available, () => bandIn(false))}
+          <If when={query().trim() && !groups().connected.length && !groups().fixing.length && !groups().available.length && !bandIn(true) && !bandIn(false)}><EmptyState title="No matching services" /></If>
         </View>}><If when={catalogProblem()} else={<EmptyState icon="puzzle" title="No services" action="Try again" onAction={() => void plugins()?.list()} />}><EmptyState testID="services-unavailable" icon="cloud-offline" title="Services unavailable" detail={catalogProblem()} action="Try again" onAction={() => void plugins()?.list()} /></If></If>}><EmptyState busy title="Loading services" /></If>
-      <If when={catalogLoading() || !flowState().catalog.length}><AgentToolsSection nav={props.nav} /></If>
+      <If when={catalogLoading() || !flowState().catalog.length}>
+        <If when={bandAdded()}><Section title="Connected"><BandRow nav={props.nav} /></Section></If>
+        <AgentToolsSection nav={props.nav} />
+      </If>
     </PluginsFrame>
   );
 }
