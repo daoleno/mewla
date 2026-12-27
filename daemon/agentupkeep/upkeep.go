@@ -1013,7 +1013,7 @@ func (k *keeper) settle(ctx context.Context, src source, installErr error, path 
 		return
 	}
 	now, err := k.runs(ctx, path, cut.Copy)
-	if !k.inspectResult(ctx, path, now, r) {
+	if !k.inspectResult(ctx, path, now, err, r) {
 		return
 	}
 	if cut.Cask != nil && (!cut.Succeeded || installErr != nil || now != cut.To || cut.Cask.verify(cut.Copy, cut.Cask.To) != nil) {
@@ -1244,7 +1244,7 @@ func (k *keeper) mend(ctx context.Context, path string, r *record) bool {
 		return false
 	}
 	now, err := k.runs(ctx, path, cut.Copy)
-	if !k.inspectResult(ctx, path, now, r) {
+	if !k.inspectResult(ctx, path, now, err, r) {
 		return false
 	}
 	if cut.Cask != nil && (!cut.Succeeded || now != cut.To || cut.Cask.verify(cut.Copy, cut.Cask.To) != nil) {
@@ -1317,7 +1317,7 @@ func (k *keeper) mend(ctx context.Context, path string, r *record) bool {
 
 // samePlace reports whether two copies are one install, whatever its version.
 func samePlace(a, b agentcopy.Copy) bool {
-	return a.Launcher == b.Launcher && a.Manager == b.Manager && a.Root == b.Root && a.Package == b.Package
+	return a.Launcher == b.Launcher && a.Program == b.Program && a.Manager == b.Manager && a.Root == b.Root && a.Package == b.Package
 }
 
 // runs is the version of copy that a Session started now would get. Another
@@ -1327,7 +1327,16 @@ func (k *keeper) runs(ctx context.Context, path string, copy agentcopy.Copy) (st
 	if err != nil {
 		return "", err
 	}
+	if now.Unconfirmed {
+		return "", errInstallChanged
+	}
 	if !samePlace(now, copy) {
+		// A missing launcher can expose another copy farther down PATH. An
+		// existing launcher resolving to a different installation is neither
+		// missing nor ours to repair, even when its name has not changed.
+		if _, err := os.Stat(copy.Program); !errors.Is(err, os.ErrNotExist) {
+			return "", errInstallChanged
+		}
 		return "", fmt.Errorf("%s is gone, a Session would start %s", copy.Launcher, now.Launcher)
 	}
 	return k.version(ctx, now.Program, personEnv(path, filepath.Dir(now.Program)))

@@ -298,6 +298,7 @@ func TestClaudeBrainNeedsProofFromItsOwnVersion(t *testing.T) {
 	c.version = "2.1.358"
 	c.now = c.now.Add(2 * brainRest)
 	k.older = func(string) string { return "" }
+	k.rec.Copy = agentcopy.Copy{Program: "/x/claude"}
 	k.rec.Resumed, k.rec.ResumedFrom = c.version, "2.1.354"
 	k.followBrain(context.Background())
 	c.movedNow(t, false, "resume was tried against a different version")
@@ -305,6 +306,10 @@ func TestClaudeBrainNeedsProofFromItsOwnVersion(t *testing.T) {
 		t.Fatal("tried new against new")
 	}
 	k.rec.ResumedFrom = "2.1.351"
+	k.rec.Copy = agentcopy.Copy{Program: "/other/claude"}
+	k.followBrain(context.Background())
+	c.movedNow(t, false, "proof came from a different install")
+	k.rec.Copy = agentcopy.Copy{Program: "/x/claude"}
 	k.followBrain(context.Background())
 	c.movedNow(t, true, "resume previously proved")
 }
@@ -315,6 +320,7 @@ func TestClaudeBrainUnknownSourceIgnoresAllTrialPairs(t *testing.T) {
 	c.brain.ProcessID = 100
 	c.brain.RestingSince = c.now.Add(-2 * brainRest)
 	k := c.keeper(t, t.TempDir())
+	k.rec.Copy = agentcopy.Copy{Program: "/x/claude"}
 	k.rec.Resumed, k.rec.ResumedFrom = c.version, "2.1.350"
 	k.followBrain(context.Background())
 	if k.rec.Brain == nil || k.rec.Brain.Version != "" || c.checks != 0 {

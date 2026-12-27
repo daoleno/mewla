@@ -262,12 +262,12 @@ func (c caskChange) binary(copy agentcopy.Copy) string {
 	return filepath.Join(copy.Root, "Caskroom", copy.Package, c.To, name)
 }
 
-func (k *keeper) inspectResult(ctx context.Context, path, version string, r *record) bool {
+func (k *keeper) inspectResult(ctx context.Context, path, version string, runErr error, r *record) bool {
 	if !k.stillOurs(ctx, path, r) {
 		return false
 	}
 	cut := r.Installing
-	if cut.external(version) {
+	if errors.Is(runErr, errInstallChanged) || cut.external(version) {
 		k.superseded(ctx, path, r)
 		return false
 	}

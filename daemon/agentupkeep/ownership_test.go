@@ -13,7 +13,7 @@ import (
 )
 
 func TestRecoveryCannotOverwriteAnotherWriter(t *testing.T) {
-	for _, scenario := range []string{"missing", "before recovery", "during failure", "during success", "same version different file", "replaced while unreadable"} {
+	for _, scenario := range []string{"missing", "retargeted launcher", "before recovery", "during failure", "during success", "same version different file", "replaced while unreadable"} {
 		t.Run(scenario, func(t *testing.T) {
 			h := newNPMHome(t, "0.177.4", "0.180.0")
 			k := h.keeper()
@@ -30,6 +30,12 @@ func TestRecoveryCannotOverwriteAnotherWriter(t *testing.T) {
 			h.npm("install", "-g", "@openai/codex@0.180.0")
 			if scenario == "missing" {
 				if err := os.Remove(h.bin("codex")); err != nil {
+					t.Fatal(err)
+				}
+			} else if scenario == "retargeted launcher" {
+				external := filepath.Join(t.TempDir(), "external")
+				put(t, external, says("codex-cli ", "0.181.0"), 0755)
+				if err := relink(external, h.bin("codex")); err != nil {
 					t.Fatal(err)
 				}
 			} else if scenario == "before recovery" {
@@ -58,7 +64,7 @@ func TestRecoveryCannotOverwriteAnotherWriter(t *testing.T) {
 			k.check = func(context.Context, trial) (verdict, error) {
 				checked = true
 				switch scenario {
-				case "before recovery", "replaced while unreadable":
+				case "retargeted launcher", "before recovery", "replaced while unreadable":
 					t.Fatal("already replaced before the check")
 				case "same version different file":
 					target := filepath.Join(h.packages, "codex", "bin", "codex.js")
