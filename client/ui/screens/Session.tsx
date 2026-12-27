@@ -23,7 +23,7 @@ import { resolveInterfaceRenderMode, resolveTerminalRouteWorker, supportsChatInt
 import { endedSessionHint } from "../../core/session/endedSessions";
 import { threadIsHere, type Worker } from "../../core/sessions/workers";
 import { refusedLine } from "../../core/computer/computerWork";
-import { askSessionWorks, sessionRefusedBy } from "../computer/sessionWorks";
+import { askSessionWork, sessionRefusedBy } from "../computer/sessionWorks";
 import { getInterfaceRenderModes, getWorkerAliases, setInterfaceRenderMode, setWorkerAlias, type StoredInterfaceRenderModes } from "../../core/sessions/deviceState";
 import { sessionRowModel } from "../../core/sessions/listRow";
 import { sessionSkillsPage } from "../../core/extensions/agentExtensionsModel";
@@ -222,7 +222,7 @@ export function Session(props: { nav: NavStackState<Route>; workerId: string; hi
   const awayLine = createAwayLine(shownWorker, (text) => notice.set(text));
   // It left the list: whether its computer took back the yes is asked, for the line that says so.
   const goneElsewhere = computed(() => ended() && Boolean(seen()?.computer));
-  effect(() => { if (goneElsewhere()) untracked(() => void askSessionWorks([props.workerId], { again: true }).catch(() => {})); });
+  effect(() => { if (goneElsewhere()) untracked(() => void askSessionWork(props.workerId, { again: true }).catch(() => {})); });
   const away = () => (goneElsewhere() && sessionRefusedBy(props.workerId) ? refusedLine(sessionRefusedBy(props.workerId)) : awayLine());
   // What the Session waits on: its requests, from the same model as the tray (an agent's reported
   // decisions, the prompt the daemon read off its terminal, a question its transcript fills in).

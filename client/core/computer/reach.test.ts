@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { canSwitch, computerEntry, loadLine, loadTiles, serverKey, twinTags } from "./reach";
+import { canSwitch, computerEntry, loadOfReading, loadTiles, serverKey, twinTags } from "./reach";
+import { normalizeResourceTelemetry } from "../resources/resourceTelemetry";
+import dashboard from "../resources/fixtures/dashboard-v2.json";
 import type { ComputersView } from "./computers";
 import type { StoredServer } from "../storedServerContract";
 
@@ -38,12 +40,19 @@ describe("A computer's load", () => {
       { label: "Memory", value: "29%", detail: "18.5 GB of 64 GB", share: 18.5 / 64 },
       { label: "Disk", value: "75%", detail: "236 GB free of 926 GB", share: 690 / 926 },
     ]);
-    expect(loadLine(load)).toBe("CPU 3% · Memory 29% · Disk 75%");
   });
 
   test("what it did not say is a dash, never a made-up figure", () => {
     expect(loadTiles({ sampledAt: 0, load1: 0.5 }).map((t) => t.value)).toEqual(["—", "—", "—"]);
-    expect(loadLine({ sampledAt: 0, load1: 0.5 })).toBe("");
+  });
+
+  test("the computer in use's own reading gives the same three tiles", () => {
+    expect(loadTiles(loadOfReading(normalizeResourceTelemetry(dashboard)!))).toEqual([
+      { label: "CPU", value: "72%", detail: "Load 11.4 · 8 cores", share: 72.4 / 100 },
+      // In use as its Resources page counts it: all but what is available.
+      { label: "Memory", value: "84%", detail: "27 GB of 32 GB", share: 27 / 32 },
+      { label: "Disk", value: "72%", detail: "145 GB free of 512 GB", share: 367 / 512 },
+    ]);
   });
 });
 

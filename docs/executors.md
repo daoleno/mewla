@@ -61,7 +61,7 @@ between two turns, and only when that version goes on with a conversation of the
 one before.
 
 A computer's page shows the version of each agent on it. One that could not be
-updated says why there, with what to do.
+updated says why, with what to do, at the top of that page.
 
 Mewla leaves alone an agent that belongs to another app or tool, one whose own
 update command does not know how it was installed, one from a
