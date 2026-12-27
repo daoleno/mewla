@@ -27,7 +27,7 @@ var partProps = map[string][]string{
 	"Diff":     {"before", "after", "patch", "language", "split"},
 	"Image":    {"query", "alt", "height", "fit"},
 	"Gallery":  {"queries", "height", "width"},
-	"Slider":   {"label", "value", "min", "max", "step", "format", "disabled", "onChange"},
+	"Slider":   {"label", "accessibilityLabel", "value", "min", "max", "step", "format", "disabled", "onChange"},
 	"Action":   {"kind", "selected", "send", "context", "disabled", "onPress"},
 	"Button":   {"kind", "selected", "send", "context", "disabled", "onPress"},
 	"Choice":   {"options", "value", "send", "context", "onChange"},

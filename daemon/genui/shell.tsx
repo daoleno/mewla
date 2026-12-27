@@ -298,6 +298,15 @@ function __MChart(props: __MProps) {
     const at = picked();
     return at === null || at >= n ? n - 1 : at;
   };
+  // Each PlotAxis otherwise adds a silent TalkBack stop (longbridge/nsh#8483). Keep the plot and its actions in the tree.
+  const android = __mPlatform.os === "android";
+  const axes = () => (
+    <>
+      <__MAxis placement="left" ticks={4} format={(v: number) => yFormat(v)} labelClass="pr-2 text-caption text-muted-foreground" />
+      <__MAxis placement="bottom" ticks={Math.min(5, Math.max(1, rows().length))} format={(v: number) => (Number.isInteger(v) ? label(v) : "")}
+        labelClass="pt-1 text-caption text-muted-foreground" />
+    </>
+  );
   return (
     <__MView class={__mCls("gap-2", props)} style={props.style}>
       <If when={props.title}><__MText class="text-sub font-semibold text-foreground">{props.title}</__MText></If>
@@ -315,6 +324,7 @@ function __MChart(props: __MProps) {
         </__MView>
       </If>
       <__MPlot data={rows()} x={(_: unknown, i: number) => i} xScale={kind() === "bar" ? { type: "band" } : undefined}
+        accessibilityLabel={android ? props.title || ys().map(name).join(", ") : undefined}
         style={{ height: props.height ?? 180, marginLeft: 40, marginBottom: 20, marginRight: 4 }}
         crossLineClass={__mMac ? "w-px bg-border" : undefined} onHoverChange={(e: { index: number | null }) => __mMac && e.index !== null && picked.set(e.index)}>
         <__MGrid class="stroke-border" />
@@ -335,9 +345,11 @@ function __MChart(props: __MProps) {
             </If>
           </>
         )}</Each>
-        <__MAxis placement="left" ticks={4} format={(v: number) => yFormat(v)} labelClass="pr-2 text-caption text-muted-foreground" />
-        <__MAxis placement="bottom" ticks={Math.min(5, Math.max(1, rows().length))} format={(v: number) => (Number.isInteger(v) ? label(v) : "")}
-          labelClass="pt-1 text-caption text-muted-foreground" />
+        <If when={android} else={axes()}>
+          <__MView class="absolute inset-0" style={{ pointerEvents: "none" }} importantForAccessibility="no-hide-descendants">
+            {axes()}
+          </__MView>
+        </If>
       </__MPlot>
       <If when={props.pick && rows().length > 1}>
         <__MSlide value={shown()} min={0} max={rows().length - 1} step={1} accessibilityLabel={props.title ?? "Pick a point"}
@@ -479,7 +491,7 @@ function __MSliderPart(props: __MProps) {
         </__MView>
       </If>
       <__MSlide value={v.get()} min={props.min ?? 0} max={props.max ?? 100} step={props.step ?? 1} disabled={props.disabled}
-        accessibilityLabel={props.label} onChange={(e: { value: number }) => v.set(e.value)} />
+        accessibilityLabel={props.accessibilityLabel ?? props.label} onChange={(e: { value: number }) => v.set(e.value)} />
     </__MView>
   );
 }
