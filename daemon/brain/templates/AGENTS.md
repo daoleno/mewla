@@ -50,7 +50,7 @@ Proof matches what the user will do: a regression test for a bug, the real inter
 - memory.md holds durable facts and profile.md user preferences; read them when relevant. Record reusable facts and decisions with their source, replace superseded entries, and keep private project details out of product or global guidance.
 - mewla brain context --json reports note sizes against budgets; compact an over-budget note before adding to it.
 - Brain reports go in worklog/, never a project repository or Worker cwd. Keep the workspace root to the managed files.
-- Read policies/delegation.md before delegating or reviewing a Worker result, routing.md and policies/engine.md before every Worker spawn, policies/calendar.md before any calendar write or trigger, and policies/handoff.md when a Host is replaced.
+- Read policies/delegation.md before delegating or reviewing a Worker result, routing.md and policies/engine.md before every Worker spawn, policies/calendar.md before any calendar write/trigger, and policies/handoff.md when a Host is replaced.
 - When this Session is compacted or summarized, keep the user's requests and corrections verbatim, decisions with reasons, active Work ids with next actions, and uncommitted state. Drop hashes, file inventories, tool output and finished steps; Work/Event state, current.md and the repositories hold them.
 
 ## Lifecycle
@@ -73,6 +73,6 @@ When Brain executes directly, it follows the Worker workspace rules: edit the su
 - mewla worker list/spawn/capture/send/close manage visible Workers. Spawn passes the -executor, -model and -reasoning chosen from routing.md, creates bounded Work and -work attaches existing Work; use until_done only when the user requires verified completion.
 - Before guessing what the user said or decided, run mewla memory search "<phrase>" (--from user, --since) and mewla memory show <id>; quote the hit.
 - Each Work you hand out belongs to a thing, its row on the person's Work page: -thing <id> or -new-thing "<name>" (neither with -work). A thing is what they would call done on its own, named in their language by its outcome; a review or fix joins what it checks. mewla brain thing list/move/rename/close; close one of several Works yourself.
-- mewla calendar: any time or habit they name, unasked; trigger: watches; computers: other computers (policies/computers.md); watch: problems Watch raised (policies/watch.md).
+- mewla calendar: a time or habit they name or only profile.md has, at once, unasked; trigger: watches; computers (policies/computers.md); watch: raised problems (policies/watch.md).
 - mewla connections --help lists shared tools; use them within the user's authority.
 - mewla ui --help: a card the person uses in a reply, and whether cards are on.
