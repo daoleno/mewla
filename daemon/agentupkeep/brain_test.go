@@ -250,11 +250,11 @@ func TestAnUpdateThatBrainDidNotMakeWayForComesLater(t *testing.T) {
 	k.check = func(context.Context, trial) (verdict, error) { return verdict{Version: c.latest, Resumes: true}, nil }
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond) // brainEnd is longer
 	defer cancel()
-	r := record{Version: "1.8.0", Resumed: "1.11.0", Passed: "1.11.0", Proof: &checkProof{Version: "1.11.0", From: "1.8.0", Digest: "fixture"}}
+	r := record{Version: "1.8.0", Proof: &checkProof{Resumes: true, Version: "1.11.0", From: "1.8.0", Digest: "fixture"}}
 	if k.brainEnds(ctx, agentcopy.Copy{}, "1.11.0", &r) || moves != 1 {
 		t.Fatalf("goes ahead under an open one after %d moves", moves)
 	}
-	if r.Brain != nil || r.Resumed != "1.11.0" {
+	if r.Brain != nil || r.Proof == nil || !r.Proof.Resumes || r.Proof.Version != "1.11.0" {
 		t.Fatalf("noted %+v", r)
 	}
 	r.Waiting = true
@@ -262,7 +262,7 @@ func TestAnUpdateThatBrainDidNotMakeWayForComesLater(t *testing.T) {
 	for range 3 {
 		k.followBrain(context.Background())
 	}
-	if moves != 1 || k.rec.Resumed != "1.11.0" {
+	if moves != 1 || k.rec.Proof == nil || !k.rec.Proof.Resumes || k.rec.Proof.Version != "1.11.0" {
 		t.Fatalf("%d moves to the version it runs, noted %+v", moves, k.rec)
 	}
 	mu.Lock()
@@ -287,7 +287,7 @@ func TestBrainsPiIsNotEndedWithoutProofOfResume(t *testing.T) {
 	k.outside = func(agentcopy.Copy, bool, string) hold { return open }
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if k.brainEnds(ctx, agentcopy.Copy{}, "1.12.0", &record{Passed: "1.12.0", Resumed: "1.11.0"}) || ctx.Err() != nil || len(moved) != 0 {
+	if k.brainEnds(ctx, agentcopy.Copy{}, "1.12.0", &record{Proof: &checkProof{Version: "1.11.0", Resumes: true}}) || ctx.Err() != nil || len(moved) != 0 {
 		t.Fatal("tried to end Brain's pi without proof that this version can resume")
 	}
 }
@@ -300,14 +300,13 @@ func TestClaudeBrainNeedsProofFromItsOwnVersion(t *testing.T) {
 	c.now = c.now.Add(2 * brainRest)
 	k.older = func(string) string { return "" }
 	k.rec.Copy = agentcopy.Copy{Program: "/x/claude"}
-	k.rec.Resumed, k.rec.ResumedFrom = c.version, "2.1.354"
+	k.rec.Proof = &checkProof{Place: k.rec.Copy, Resumes: true, Version: c.version, From: "2.1.354", Digest: "/x/claude@" + c.version}
 	k.followBrain(context.Background())
 	c.movedNow(t, false, "resume was tried against a different version")
 	if c.checks != 0 {
 		t.Fatal("tried new against new")
 	}
-	k.rec.ResumedFrom = "2.1.351"
-	k.rec.Proof = &checkProof{Place: agentcopy.Copy{Program: "/other/claude"}, Version: c.version, From: "2.1.351", Digest: "/x/claude@" + c.version}
+	k.rec.Proof = &checkProof{Resumes: true, Place: agentcopy.Copy{Program: "/other/claude"}, Version: c.version, From: "2.1.351", Digest: "/x/claude@" + c.version}
 	k.rec.Copy = agentcopy.Copy{Program: "/other/claude"}
 	k.followBrain(context.Background())
 	c.movedNow(t, false, "proof came from a different install")
@@ -324,7 +323,7 @@ func TestClaudeBrainUnknownSourceIgnoresAllTrialPairs(t *testing.T) {
 	c.brain.RestingSince = c.now.Add(-2 * brainRest)
 	k := c.keeper(t, t.TempDir())
 	k.rec.Copy = agentcopy.Copy{Program: "/x/claude"}
-	k.rec.Resumed, k.rec.ResumedFrom = c.version, "2.1.350"
+	k.rec.Proof = &checkProof{Place: k.rec.Copy, Resumes: true, Version: c.version, From: "2.1.350", Digest: "/x/claude@" + c.version}
 	k.followBrain(context.Background())
 	if k.rec.Brain == nil || k.rec.Brain.Version != "" || c.checks != 0 {
 		t.Fatal(k.rec)

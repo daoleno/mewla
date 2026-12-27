@@ -127,7 +127,7 @@ func (c caskChange) binary(copy agentcopy.Copy) string {
 // verify compares with the writer's observation. Reading a journal never
 // grants ownership of a file found after a restart.
 func (cut *installing) verify() bool {
-	if len(cut.Written) == 0 || !cut.Finished {
+	if len(cut.Written) == 0 {
 		return false
 	}
 	now, err := revisions(cut.paths())

@@ -372,18 +372,24 @@ write. Only the writer can record the result and the revisions it left
 or putting the backup back. One race remains between the last check and
 each rename if another program writes the same path.
 
-For an interrupted update without `Written`, including a 0.5.20 journal,
-`recovery.go` reads the recorded paths directly. A missing PATH entry says
-nothing about the package. A working original stays. Recovery can restore
-a broken original, an exact target that cannot start, or a confirmed empty
-or missing package. Unreadable files, a different release, a redirected
-launcher or an unproven working target leave both the files and backup in
-place. The computer page reports the pause. No external release is marked
-as skipped on that evidence.
+After an interruption, `Keeper.Launching` waits for a surviving writer
+before asking the executable at its path for its version. This follows both
+links of a standalone Codex install. A stale journal alone cannot prevent
+a Session or Brain from starting. This also applies before the first pass.
 
-`Keeper.Launching` holds visible, hidden and relaunched Sessions through the
-final check. Cancellation, a two-minute timeout or unfinished recovery returns
-a launch error. npm under mise can exit 127 after installing a working version.
+When the journal has no matching `Written`, including a 0.5.20 cask journal,
+the keeper checks the recorded program in place. A successful check retires
+the journal and Mewla's backup. If the check fails, the backup stays and
+updates wait for another check. A manual replacement is checked afresh.
+A missing command alone never authorizes rollback. For an interrupted npm
+rename, the original directory can go back into an empty destination only
+when its identity still matches the saved tree and the launcher is absent.
+
+During Mewla's own install, visible, hidden and relaunched Sessions wait
+through the final check. Cancellation or a two-minute timeout stops that
+launch. The restart CLI waits between control requests while an agent install
+is active, including one that began during the executable probe.
+npm under mise can exit 127 after installing a working version.
 For Homebrew the keeper requires a successful command, matching receipt,
 target and tested binary, and checks the final path. Only the launcher,
 affected releases and their metadata are included in the cask backup.

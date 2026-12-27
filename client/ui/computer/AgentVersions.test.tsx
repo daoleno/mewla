@@ -90,11 +90,19 @@ describe("The agents on a computer's page", () => {
     await app.waitFor("text:Copied");
   });
 
-  test("uncertain recovery gives one reason without an update action", async () => {
-    const app = await page({ [`GET ${URL}`]: json({ agents: [{ id: "codex", reason: "recovery" }] }) });
-    await app.waitFor("text:Update paused · Mewla couldn’t verify this installation");
-    expect(app.shows("id:computer-agent-codex-retry")).toBe(false);
-    expect(app.shows("id:computer-agent-codex-copy")).toBe(false);
+  test("both recovery states offer a retry that can clear the warning", async () => {
+    let asked = 0;
+    const app = await page({
+      [`GET ${URL}`]: json({ agents: [{ id: "codex", reason: "recovery" }, { id: "grok", version: "1.0.116", reason: "recovery" }] }),
+      [`POST ${URL}`]: () => { asked++; return json({ agents: [{ id: "codex", version: "0.181.0" }] }); },
+    });
+    await app.waitFor("text:The agent didn’t start, so repair it with its installer.");
+    await app.waitFor("text:Mewla’s check failed, so try again or update the agent manually.");
+    expect(app.shows("id:computer-agent-grok-retry")).toBe(true);
+    await app.press("id:computer-agent-codex-retry");
+    await app.waitFor("text:0.181.0");
+    expect(app.shows("id:computer-agent-codex-note")).toBe(false);
+    expect(asked).toBe(1);
   });
 
   test("a computer whose Mewla does not say has no such group", async () => {

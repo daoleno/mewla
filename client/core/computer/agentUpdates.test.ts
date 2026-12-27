@@ -28,7 +28,8 @@ describe("an agent that stays behind", () => {
     expect(behindNote({ ...agent, reason: "turned_off" })?.text).toBe("Automatic updates are off");
     expect(behindNote({ ...agent, reason: "pinned" })?.text).toBe("Version pinned in update settings");
     expect(behindNote({ ...agent, reason: "managed" })?.action).toBeUndefined();
-    expect(behindNote({ id: "codex", reason: "recovery" })).toEqual({ text: "Update paused · Mewla couldn’t verify this installation" });
+    expect(behindNote({ id: "codex", reason: "recovery" })).toEqual({ text: "The agent didn’t start, so repair it with its installer.", action: "retry" });
+    expect(behindNote({ ...agent, version: "0.180.0", reason: "recovery" })).toEqual({ text: "Mewla’s check failed, so try again or update the agent manually.", action: "retry" });
   });
 
   test("one that waits says what for", () => {

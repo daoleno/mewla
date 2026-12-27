@@ -10,6 +10,8 @@ import (
 // checkProof names both the installation and the exact artifact checked.
 // A version label in an older journal conveys no authority by itself.
 type checkProof struct {
+	Resumes  bool           `json:"resumes,omitempty"`
+	Closed   bool           `json:"closed,omitempty"`
 	Place    agentcopy.Copy `json:"place"`
 	Version  string         `json:"version"`
 	Digest   string         `json:"digest"`
@@ -20,11 +22,6 @@ type checkProof struct {
 
 func (p *checkProof) matches(c agentcopy.Copy, version, digest string) bool {
 	return p != nil && !c.Unconfirmed && !p.Place.Unconfirmed && samePlace(p.Place, c) && p.Version == version && digest != "" && p.Digest == digest
-}
-
-func (r *record) clearProof() {
-	r.Passed, r.Resumed, r.ResumedFrom, r.Closed = "", "", "", ""
-	r.Proof = nil
 }
 
 func (k *keeper) identifies(c agentcopy.Copy, version string, p *checkProof) bool {

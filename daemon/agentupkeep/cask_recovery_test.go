@@ -74,8 +74,8 @@ func TestRecoverCaskRequiresTheCommandAndItsReceipt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cut := &installing{Copy: c, Kept: kept, Cask: &caskChange{From: old, To: target}, From: old, To: target, Digest: digest, Finished: scenario != "unknown exit", Succeeded: scenario != "failure" && scenario != "unknown exit"}
-			if cut.Finished {
+			cut := &installing{Copy: c, Kept: kept, Cask: &caskChange{From: old, To: target}, From: old, To: target, Digest: digest, Succeeded: scenario != "failure" && scenario != "unknown exit"}
+			if scenario != "unknown exit" {
 				if err := cut.capture(); err != nil {
 					t.Fatal(err)
 				}
@@ -103,7 +103,7 @@ func TestRecoverCaskRequiresTheCommandAndItsReceipt(t *testing.T) {
 				return verdict{Version: target}, nil
 			}
 			k.mend(context.Background(), k.path(), &r)
-			hold := scenario == "unknown exit" || strings.HasPrefix(scenario, "external") || scenario == "receipt changes during check"
+			hold := scenario == "external program" || scenario == "receipt changes during check"
 			if (r.Installing != nil) != hold || r.Skipped != "" || (r.Reason == ReasonRecovery) != hold || hold && !present(kept.Dir) {
 				t.Fatal(r)
 			}
@@ -121,7 +121,7 @@ func TestRecoverCaskRequiresTheCommandAndItsReceipt(t *testing.T) {
 					t.Fatal(r)
 				}
 			case "external receipt", "receipt changes during check":
-				if got.Source.Version != "2.1.360" || r.Reason != ReasonRecovery || strings.TrimPrefix(saysNow(launch), "codex-cli ") != target {
+				if got.Source.Version != "2.1.360" || strings.TrimPrefix(saysNow(launch), "codex-cli ") != target {
 					t.Fatal(r)
 				}
 			case "external program":
@@ -140,7 +140,7 @@ func TestRecoverCaskRequiresTheCommandAndItsReceipt(t *testing.T) {
 // Codex already shipped with a cask path. Use a tar archive with its real
 // bin/codex layout and make the fake brew return a realistic info response.
 func TestCodexCaskVerifiesTheReceiptEvenWhenTheBinaryWorks(t *testing.T) {
-	for _, scenario := range []string{"healthy", "cancel-info", "malformed receipt", "missing receipt", "nonzero exit", "different installed version"} {
+	for _, scenario := range []string{"healthy", "interrupted", "0.5.20 finished", "0.5.20 untouched", "cancel-info", "malformed receipt", "missing receipt", "nonzero exit", "different installed version"} {
 		t.Run(scenario, func(t *testing.T) {
 			home := caskHome(t)
 			root := filepath.Join(home, "brew")
@@ -177,6 +177,9 @@ case "$1" in
  --cache) echo "$HOME/payload";;
  upgrade)
  test "$*" = "upgrade --cask --skip-cask-deps --require-sha codex"
+ if test "$(cat "$HOME/case")" = interrupted; then
+`+waitForTest+`
+ fi
  touch "$HOME/upgraded"
  room="$HOME/brew/Caskroom/codex"
  mkdir -p "$room/0.180.0/bin"
@@ -199,6 +202,39 @@ esac`, 0755)
 			k.check = func(_ context.Context, tr trial) (verdict, error) {
 				return verdict{Version: strings.TrimPrefix(saysNow(tr.Program), "codex-cli ")}, nil
 			}
+			if scenario == "interrupted" {
+				interruptWriter(t, home, "brew", false)
+				k = interruptedKeeper(t, home, "brew")
+				if k.rec.Installing == nil || k.rec.Installing.Written != nil {
+					t.Fatal(k.rec)
+				}
+			}
+			if strings.HasPrefix(scenario, "0.5.20") {
+				// 0.5.20 saved the whole cask and had no result, cask or digest fields.
+				c, err := k.resolve("codex")
+				mustSucceed(t, err)
+				kept, err := keep(filepath.Join(root, "var"), []string{launch, room})
+				mustSucceed(t, err)
+				original := filepath.Join(root, "var", asideName)
+				mustSucceed(t, os.Rename(kept.Dir, original))
+				kept.Dir = original
+				if scenario == "0.5.20 finished" {
+					mustSucceed(t, exec.Command(filepath.Join(bin, "brew"), "upgrade", "--cask", "--skip-cask-deps", "--require-sha", "codex").Run())
+				}
+				b, err := json.Marshal(map[string]any{"codex": map[string]any{"version": from, "copy": c, "installing": map[string]any{"copy": c, "from": from, "to": "0.180.0", "kept": kept}}})
+				mustSucceed(t, err)
+				mustSucceed(t, os.WriteFile(filepath.Join(k.opts.StateDir, "agent-updates.json"), b, 0600))
+				k.rec = openBook(k.opts.StateDir).records["codex"]
+				before, err := fileRevision(room)
+				mustSucceed(t, err)
+				k.Pass(context.Background())
+				after, err := fileRevision(room)
+				mustSucceed(t, err)
+				if before != after || k.rec.Installing != nil || k.Launching() != nil || present(kept.Dir) || k.rec.Version != strings.TrimPrefix(saysNow(launch), "codex-cli ") {
+					t.Fatal(k.rec)
+				}
+				return
+			}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if scenario == "cancel-info" {
@@ -215,13 +251,13 @@ esac`, 0755)
 			}
 			k.Pass(ctx)
 			if scenario == "cancel-info" {
-				if ctx.Err() == nil || present(filepath.Join(home, "upgraded")) || k.Launching() == nil || saysNow(launch) != "codex-cli "+from {
+				if ctx.Err() == nil || present(filepath.Join(home, "upgraded")) || k.Launching() != nil || saysNow(launch) != "codex-cli "+from {
 					t.Fatal("cancellation at final info did not hold the original")
 				}
 				return
 			}
 			want, receiptVersion := from, "0.177.4"
-			if scenario == "healthy" {
+			if scenario == "healthy" || scenario == "interrupted" {
 				want, receiptVersion = "0.180.0", "0.180.0"
 			}
 			var receipt caskReceipt
@@ -232,7 +268,7 @@ esac`, 0755)
 			if (scenario == "different installed version") == present(filepath.Join(home, "upgraded")) {
 				t.Fatal("wrong upgrade decision")
 			}
-			if scenario != "healthy" && k.status().Reason == "" {
+			if scenario != "healthy" && scenario != "interrupted" && k.status().Reason == "" {
 				t.Fatal("accepted incomplete install")
 			}
 		})

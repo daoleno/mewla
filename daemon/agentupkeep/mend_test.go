@@ -185,7 +185,7 @@ func TestAnInstallCutOffWithTheComputerIsMendedAtTheNextStart(t *testing.T) {
 	// The next daemon, before anything has run: the page says it.
 	k := h.keeper()
 	page := k.shown(context.Background())
-	if page == nil || page.Reason != ReasonBroken || page.Version != "" || !page.Updating {
+	if page == nil || page.Reason != ReasonRecovery || page.Version != "" || page.Updating {
 		t.Fatalf("the page shows %+v", page)
 	}
 	// Without network too, and at once, not after the first ten minutes.
@@ -355,10 +355,14 @@ func TestADaemonThatStartsMendsAtOnceWhateverWasPlanned(t *testing.T) {
 		t.Fatal(err)
 	}
 	// An earlier daemon could not mend it, and meant to try within the hour.
-	if err := errors.Join(os.RemoveAll(filepath.Join(h.packages, "codex")), os.Remove(h.bin("codex")), first.keepRecord(record{
+	cut := &installing{From: "0.177.4", To: "0.180.0", Copy: copy, Kept: kept}
+	mustSucceed(t, os.RemoveAll(filepath.Join(h.packages, "codex")))
+	mustSucceed(t, os.Remove(h.bin("codex")))
+	mustSucceed(t, cut.capture())
+	if err := first.keepRecord(record{
 		CheckedAt: time.Now(), RetryAt: time.Now().Add(soon), Version: "0.177.4", Latest: "0.180.0", Reason: ReasonBroken,
-		Installing: &installing{From: "0.177.4", To: "0.180.0", Copy: copy, Kept: kept},
-	})); err != nil {
+		Installing: cut,
+	}); err != nil {
 		t.Fatal(err)
 	}
 	h.set("mode", "offline")
@@ -468,7 +472,7 @@ func TestTheInstallersReleaseIsPutBackAndIsNotAPin(t *testing.T) {
 	if err := errors.Join(os.RemoveAll(old), os.WriteFile(filepath.Join(root, "selection-history"), nil, 0o600)); err != nil {
 		t.Fatal(err)
 	}
-	if err := kept.putBack(); err != nil {
+	if err := kept.restore(nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if raw, _ := os.ReadFile(launcher); string(raw) != "0.177.4" || pinnedRelease(root) || exists(filepath.Join(root, "selection-history")) {

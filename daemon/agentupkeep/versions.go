@@ -16,6 +16,14 @@ var anyVersionRe = regexp.MustCompile(`\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?`)
 // installed: what the last pass knows, corrected by what the agent says now.
 func (k *keeper) shown(ctx context.Context) *Status {
 	if pending := k.status(); pending.Reason == ReasonRecovery {
+		k.mu.Lock()
+		cut := k.rec.Installing
+		k.mu.Unlock()
+		if cut != nil && !k.Installing() {
+			read, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			pending.Version, _ = k.installedVersion(read, k.path(), cut.Copy)
+		}
 		return &pending
 	}
 	copy, err := k.resolve(k.command())

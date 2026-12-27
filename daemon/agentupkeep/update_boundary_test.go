@@ -128,7 +128,7 @@ func TestASecondPrefixMustPassItsOwnTrial(t *testing.T) {
 		return verdict{Version: "0.180.0", Resumes: true}, exec.Command(tr.Program, "app-server", "--help").Run()
 	}
 	k.Pass(context.Background())
-	if k.rec.Passed == "" || a.installs() != "" {
+	if k.rec.Proof == nil || a.installs() != "" {
 		t.Fatal("setup")
 	}
 	k = b.keeper()
@@ -178,7 +178,7 @@ func TestBrainProofBelongsToTheCheckedProgram(t *testing.T) {
 	}
 }
 
-func TestCancelAfterWritingTheCandidateKeepsLaunchClosed(t *testing.T) {
+func TestCancelledCheckDoesNotBlockAWorkingCandidate(t *testing.T) {
 	h, k, _ := codexThatUpdates(t, becomes("codex-cli ", "0.181.0"))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -190,8 +190,8 @@ func TestCancelAfterWritingTheCandidateKeepsLaunchClosed(t *testing.T) {
 		return verdict{Version: "0.180.0"}, nil
 	}
 	k.Pass(ctx)
-	if k.Launching() == nil || h.says() != "0.181.0" {
-		t.Fatal("pending launch")
+	if k.Launching() != nil || h.says() != "0.181.0" {
+		t.Fatal("working candidate refused")
 	}
 	k = h.keeper()
 	k.opts.AtWork = func(string) bool { return true }

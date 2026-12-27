@@ -47,7 +47,7 @@ func TestRecoveryCannotOverwriteAnotherWriter(t *testing.T) {
 				if err := cut.capture(); err != nil {
 					t.Fatal(err)
 				}
-				cut.Finished, cut.Succeeded = true, true
+				cut.Succeeded = true
 			}
 			if err := k.keepRecord(record{Version: cut.From, Copy: copy, Installing: cut}); err != nil {
 				t.Fatal(err)
@@ -64,8 +64,10 @@ func TestRecoveryCannotOverwriteAnotherWriter(t *testing.T) {
 			k.check = func(context.Context, trial) (verdict, error) {
 				checked = true
 				switch scenario {
-				case "retargeted launcher", "before recovery", "replaced while unreadable":
-					t.Fatal("already replaced before the check")
+				case "retargeted launcher", "before recovery":
+					return verdict{Version: "0.181.0"}, nil
+				case "replaced while unreadable":
+					t.Fatal("program did not start")
 				case "same version different file":
 					target := filepath.Join(h.packages, "codex", "bin", "codex.js")
 					put(t, target+".external", says("codex-cli ", "0.180.0")+"# external\n", 0755)
@@ -81,21 +83,24 @@ func TestRecoveryCannotOverwriteAnotherWriter(t *testing.T) {
 				return verdict{}, errors.New("protocol failed")
 			}
 			k.Pass(context.Background())
-			if cut.Finished && scenario != "replaced while unreadable" && !checked {
+			if len(cut.Written) > 0 && scenario != "replaced while unreadable" && !checked {
 				t.Fatal("missing final check")
 			}
 			want := "0.181.0"
 			switch scenario {
 			case "missing":
-				want = "0.177.4"
+				want = ""
+				if got := saysNow(copy.Real); got != "codex-cli 0.180.0" {
+					t.Fatal("unowned package replaced", got)
+				}
 			case "same version different file":
 				want = "0.180.0"
 			case "replaced while unreadable":
 				want = ""
 			}
-			held := scenario != "missing"
-			if held && (!present(kept.Dir) || k.Launching() == nil) {
-				t.Fatal("uncertain ownership lost its backup or allowed a launch")
+			held := scenario != "retargeted launcher" && scenario != "before recovery"
+			if (k.Launching() == nil) != (want != "") || present(kept.Dir) != held {
+				t.Fatalf("wrong backup or launch decision: %+v", k.rec)
 			}
 			if got := h.says(); got != want || k.rec.Skipped != "" || (k.rec.Installing != nil) != held || (k.status().Reason == ReasonRecovery) != held {
 				t.Fatalf("wanted %s, got %q, record %+v", want, got, k.rec)
