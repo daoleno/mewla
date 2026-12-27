@@ -79,6 +79,29 @@ class Gate(unittest.TestCase):
         self.assertEqual(self.run_strict("build", {}, code=3).returncode, 3)
 
 
+class Gatekeeper(unittest.TestCase):
+    """scripts/nsh-gate: the `nsh` that Gradle and Xcode's phase are handed."""
+
+    def run_gate(self, *args: str):
+        with tempfile.TemporaryDirectory() as work:
+            fake = Path(work) / "nsh"
+            fake.write_text(f"#!{sys.executable}\nimport sys\nprint('real nsh', *sys.argv[1:])\n"
+                            "sys.stdout.write('warn App.tsx:1:1: unknown class `x`\\n')\n")
+            fake.chmod(0o755)
+            return subprocess.run([str(ROOT / "scripts" / "nsh-gate"), *args], env={**os.environ, "NSH_REAL": str(fake)}, capture_output=True, text=True)
+
+    def test_a_build_goes_through_the_gate(self):
+        result = self.run_gate("build", "--release", "-o", "out", "ui")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("unknown class `x`", result.stderr)
+
+    def test_every_other_command_is_nshs_own(self):
+        for command in (["--version"], ["test", "a.test.ts"], ["publish", "client/ui"]):
+            result = self.run_gate(*command)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("real nsh " + " ".join(command), result.stdout)
+
+
 class MacTable(unittest.TestCase):
     def test_density_overrides_the_sizes_it_names_and_leaves_the_rest(self):
         app = json.loads((ROOT / "client" / "ui" / "nsh.json").read_text(encoding="utf-8"))

@@ -101,6 +101,7 @@ def main(argv: list[str]) -> int:
             found = ", ".join(f"{name} ×{count}" for name, count in sorted(missing.items()))
             print(f"error: {bundle.name} uses type sizes its table does not have: {found}", file=sys.stderr)
             return 1
+        print(f"nsh-strict: {bundle.name} has every class it uses")
     return 0
 
 

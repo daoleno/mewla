@@ -68,7 +68,8 @@ jobs:
           MEWLA_ANDROID_KEYSTORE_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && secrets.ZEN_ANDROID_KEYSTORE_PASSWORD || '' }}
           MEWLA_ANDROID_KEY_ALIAS: ${{ github.event_name == 'workflow_dispatch' && secrets.ZEN_ANDROID_KEY_ALIAS || '' }}
           MEWLA_ANDROID_KEY_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && secrets.ZEN_ANDROID_KEY_PASSWORD || '' }}
-        run: ./gradlew --no-daemon --console=plain assemblePreviewRelease -Pmewla.abis=arm64-v8a
+        run: |
+          NSH="$GITHUB_WORKSPACE/scripts/nsh-gate" ./gradlew --no-daemon --console=plain assemblePreviewRelease -Pmewla.abis=arm64-v8a
       # The host's JVM rules (share, live, terminal input, pairing links, the update download): plain JUnit, no device.
       - name: Android host unit tests
         working-directory: client/android
@@ -134,11 +135,13 @@ jobs:
           # On a failure, the errors (compile and link) before the summary: `tail` alone showed only
           # "TEST BUILD FAILED" and the failed command, never why.
           xcodebuild build-for-testing -project Mewla.xcodeproj -scheme Mewla -destination "id=$SIM" -derivedDataPath build/dd \
-            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= > "$RUNNER_TEMP/ios-build.log" 2>&1 || {
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= NSH="$GITHUB_WORKSPACE/scripts/nsh-gate" > "$RUNNER_TEMP/ios-build.log" 2>&1 || {
             grep -E -A3 "error:|Undefined symbols|ld: " "$RUNNER_TEMP/ios-build.log" | head -80
             tail -5 "$RUNNER_TEMP/ios-build.log"
             exit 1
           }
+          # Xcode passed the gate on to the phase that bundles client/ui.
+          grep -q "nsh-strict: bundle.js has every class it uses" "$RUNNER_TEMP/ios-build.log" || { echo "::error::client/ui was bundled without scripts/nsh-gate"; exit 1; }
           tail -5 "$RUNNER_TEMP/ios-build.log"
       - name: Boot the simulator
         run: |
