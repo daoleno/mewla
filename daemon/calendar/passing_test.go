@@ -426,7 +426,7 @@ func TestASeriesIsToldOnlyFromItsDay(t *testing.T) {
 // So does one that was changed when it was near.
 func TestAnItemMadeInItsOwnWindowIsStillTold(t *testing.T) {
 	made := time.Date(2030, 3, 4, 18, 40, 0, 0, time.UTC)
-	at, lead := time.Date(2030, 3, 4, 20, 30, 0, 0, time.UTC), 120
+	at, lead := time.Date(2030, 3, 4, 20, 30, 0, 0, time.UTC), 110 // to the minute it was made
 	for _, every := range []Recurrence{RecurrenceNone, RecurrenceDaily} {
 		store, scheduler, turn := passingStore(t, made)
 		item, err := store.Create(Item{Title: "Call mother", Kind: KindReminder, NotifyAt: &at, Timezone: "UTC", Recurrence: every, Quiet: true, AlertLeadMinutes: &lead})

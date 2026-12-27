@@ -168,7 +168,7 @@ func (i Item) worthAWord(from, at time.Time) (time.Time, bool) {
 	if i.EditedAt != nil {
 		set = *i.EditedAt
 	}
-	if !set.After(from) {
+	if set.Before(from) {
 		return from, true
 	}
 	return set.Add(at.Sub(set) / 2), set.Before(at)
