@@ -254,12 +254,16 @@ jobs:
           TEST_RUNNER_MEWLA_TEST_OUT: ${{ github.workspace }}/client/ios/out-ui
         run: |
           mkdir -p out-ui
+          "$GITHUB_WORKSPACE/client/scripts/ios-ui-rig.sh" watch "$HOME/ios-ui-rig" > /dev/null 2>&1 &
+          watch=$!
+          trap 'kill "$watch" 2>/dev/null || true' EXIT
           TEST_RUNNER_MEWLA_PAIR_LINK="$MEWLA_PAIR_LINK" xcodebuild test-without-building -project Mewla.xcodeproj -scheme MewlaUITests \
             -destination "id=$SIM" -derivedDataPath build/dd -resultBundlePath "$RUNNER_TEMP/ios-ui.xcresult" \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= > "$RUNNER_TEMP/ios-ui-test.log" 2>&1 || {
             grep -E ": error:|failed \(" "$RUNNER_TEMP/ios-ui-test.log" | head -40
             tail -60 "$RUNNER_TEMP/ios-ui-test.log"
             echo "--- daemon"; tail -30 "$HOME/ios-ui-rig/daemon.log"
+            tail -300 "$HOME/ios-ui-rig/daemon.log" > "$HOME/ios-ui-rig/stood/daemon.log"
             exit 1
           }
           grep -E "Test Case .*(passed|failed)|Executed [0-9]+ test" "$RUNNER_TEMP/ios-ui-test.log" | tail -5
@@ -268,6 +272,14 @@ jobs:
       - name: Stop the daemon
         if: always()
         run: client/scripts/ios-ui-rig.sh down "$HOME/ios-ui-rig" || true
+      # Where the daemon stood through the test, and its log's last lines (ios-ui-rig.sh watch).
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: mewla-ios-ui-daemon-${{ github.run_attempt }}
+          path: ~/ios-ui-rig/stood
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
