@@ -11,6 +11,20 @@ function at(app: App, query: string) {
 }
 
 describe("an answer's parts", () => {
+  test("Android names the plots and sliders while keeping the ticks and selected data", async () => {
+    const app = await open(APP, { width: 390, height: 2400, platform: "android" });
+    expect(app.count("role:image[Visits]")).toBe(1);
+    expect(app.count("role:image[web]")).toBe(1);
+    expect(app.accessibility("role:adjustable[Visits]")?.value).toBe("4");
+    expect(app.accessibility("role:adjustable[Amount in dollars]")?.value).toBe("40");
+    expect(app.texts().join(" ")).toContain("Fri web 27 app 19");
+    expect(app.texts().join(" ")).toContain("Mon Tue Wed Thu Fri");
+
+    const ios = await open(APP, { width: 390, height: 2400, platform: "ios" });
+    expect(ios.accessibility()?.children.find(node => node.role === "image")?.name).toContain("Mon Tue Wed Thu Fri");
+    expect(ios.accessibility("role:adjustable[Visits]")?.value).toBe("4");
+  });
+
   test("show with their defaults; tiles two to a row; a choice reaches the prose", async () => {
     const app = await open(APP, { width: 390, height: 2400 });
     await app.screenshot("/tmp/genui-answer-parts.png").catch((e) => console.log("no shot:", String(e)));

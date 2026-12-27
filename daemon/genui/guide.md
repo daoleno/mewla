@@ -14,13 +14,13 @@ A steady **monthly** deposit grows faster than it looks.
 <script>
 const monthly = state(500);
 </script>
-<Slider label="Each month" value={monthly} min={100} max={2000} step={50} />
+<Slider label="Each month" accessibilityLabel="Monthly deposit in dollars" value={monthly} min={100} max={2000} step={50} />
 
 <script>
 const years = state(10);
 const rows = computed(() => Array.from({ length: years() + 1 }, (_, y) => ({ year: y, saved: monthly() * 12 * y * (1 + 0.02 * y) })));
 </script>
-<Slider label="Years" value={years} min={1} max={40} />
+<Slider label="Years" accessibilityLabel="Duration in years" value={years} min={1} max={40} />
 <Tiles>
   <Stat label={`After ${years()} years`} value={rows()[years()].saved} />
   <Stat label="Put in" value={monthly() * 12 * years()} />
@@ -67,6 +67,8 @@ THE PARTS (they look right with no classes; `class` adds to them)
   <Gallery queries={["…", "…"]} />. Never a URL.
 - Controls: <Slider label value min max step format />, <Choice options={["S", "M", "L"]} value={size} />, <Toggle
   label value />, <Field label value placeholder number />, <Button kind="secondary" selected disabled onPress>.
+- Give each Slider a name and its unit in label. When a separate caption already shows them, use
+  accessibilityLabel="Rate in percent" on the Slider. A visible format alone does not name the control.
 - Answering: <Button send>Book 7:30</Button> sends its words; send="Book it" context={{ time: t() }} sends those words
   with the values you need. <Choice … send="Size"> sends the pick. Once sent, these show the answer and stop: send for
   a decision, not for every tap. answered() is what was sent ({label, context}) or null.

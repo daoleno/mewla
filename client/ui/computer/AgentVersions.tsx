@@ -1,5 +1,6 @@
 import { cleanup, effect, lifecycle, signal, Text, untracked, View } from "nsh";
-import { agentKindOf, behindNote, getAgentVersions, retryAgentUpdates, type AgentVersion } from "../../core/computer/agentUpdates";
+import type { JSX } from "nsh";
+import { agentKindOf, behindNote, couldNotUpdate, getAgentVersions, retryAgentUpdates, waitNote, type AgentVersion } from "../../core/computer/agentUpdates";
 import { brainProviderLabel } from "../../core/brainMenu";
 import { bounded } from "../../core/motion/wait";
 import type { StoredServer } from "../../core/servers";
@@ -10,8 +11,12 @@ import { Row, RowButton, Section } from "../kit/kit";
 
 const FOLLOW_MS = 3_000;
 
-/** The agents on a computer paired with this app and their versions; one that could not be updated says why, with the one thing to do. */
-export function AgentVersions(props: { server: StoredServer; up: boolean }) {
+/**
+ * The agents on a computer paired with this app and their versions; one that stays behind says why, with the one thing
+ * to do. One that could not be updated waits for the person, so it stands above `children` (what the page shows between
+ * the two); the others are listed under it.
+ */
+export function AgentVersions(props: { server: StoredServer; up: boolean; children?: JSX.Element }) {
   const agents = signal<AgentVersion[]>([]);
   /** The person pressed Try again: what came of it is said, a wait too. */
   const asked = signal(false);
@@ -54,7 +59,7 @@ export function AgentVersions(props: { server: StoredServer; up: boolean }) {
     const id = () => `computer-agent-${p.agent.id}`;
     return (
       <Row testID={id()} leading={<AgentIcon kind={agentKindOf(p.agent.id)} size={22} slot={32} bare />} title={brainProviderLabel(agentKindOf(p.agent.id))} value={p.agent.version || undefined}
-        subtitle={!note() && asked() && p.agent.waiting ? "Updates once its turn ends" : undefined}
+        subtitle={(!note() && asked() && waitNote(p.agent)) || undefined}
         below={<If when={note()}>{(n) => <View class="mt-1 gap-2">
           <View class="flex-row items-center gap-1.5">
             <Icon name="alert-circle" size={16} tone="soft" />
@@ -67,9 +72,17 @@ export function AgentVersions(props: { server: StoredServer; up: boolean }) {
     );
   };
 
+  const stuck = () => agents().filter(couldNotUpdate);
+  const others = () => agents().filter((a) => !couldNotUpdate(a));
   return (
-    <If when={agents().length}><Section title="Agents" testID="computer-detail-agents">
-      <Each of={agents()} key={(a) => a.id}>{(a) => <AgentRow agent={a()} />}</Each>
-    </Section></If>
+    <>
+      <If when={stuck().length}><Section testID="computer-detail-agents-stuck">
+        <Each of={stuck()} key={(a) => a.id}>{(a) => <AgentRow agent={a()} />}</Each>
+      </Section></If>
+      {props.children}
+      <If when={others().length}><Section title="Agents" testID="computer-detail-agents">
+        <Each of={others()} key={(a) => a.id}>{(a) => <AgentRow agent={a()} />}</Each>
+      </Section></If>
+    </>
   );
 }

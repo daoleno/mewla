@@ -16,8 +16,6 @@ import { ChangeComicChip, ComicShareSheet } from "../chat/comic/ComicSheets";
 import { askChange, changingComic, comicNotice, comicsOn, startComic } from "../chat/comic/state";
 import type { ComicSource } from "../../core/comics/api";
 import { focusComposer } from "../shell/desktop/keys";
-import { christmasTrim, Snowfall } from "../season/Christmas";
-import { christmas } from "../season/state";
 import { createMessageEdit, EditChip, editOnTap } from "../chat/messageEdit";
 import { bringRequestBack, durableAnswered, RequestStack, requestsInView, threadNewest, threadRequests, threadSealed } from "../chat/RequestCard";
 import { ChatTimeline } from "../chat/Timeline";
@@ -668,7 +666,6 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
         suggestion={() => (routedBrainThread() || changingComic() ? "" : offeredSuggestion(brainThread(), requestsHere().length > 0))}
         onFiles={attach}
         attach={tools.attach}
-        trim={props.perch ? undefined : christmasTrim(density() === "window" ? 21 : 26)}
         onRecall={() => {
           const item = lastEditablePrompt(untracked(items), { connected: untracked(connection) === "connected", running: untracked(activity)?.status === "running" });
           if (item) editor.open(item);
@@ -823,7 +820,6 @@ export function Home(props: { perch?: PerchHome } = {}) {
         <BrainHostSheet open={hostSheetOpen} onClose={() => hostSheetOpen.set(false)} />
         <ResultSheet />
         <ComicShareSheet load={handlers.loadImage} />
-        <If when={christmas() && !props.perch}><Snowfall shown={() => homeShown() && !trayOpen() && !catOpen()} /></If>
       </CapsulePage>
     </NavPage>
   );

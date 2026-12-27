@@ -12,6 +12,8 @@
  *
  * Pure: ui/computer/ComputerDetail.tsx feeds it the stored computers and the current computer's `computers` view.
  */
+import { memoryUsedBytes, primaryDisk } from "../resources/presentation";
+import type { ResourceTelemetry } from "../resources/resourceTelemetry";
 import type { ComputerCheck } from "../settings/computer";
 import type { StoredServer } from "../storedServerContract";
 import { cpuBusy, peerOf, type ComputersView, type PairedComputer, type PeerLoad } from "./computers";
@@ -101,9 +103,23 @@ export function loadTiles(load: PeerLoad): LoadTile[] {
   return tiles;
 }
 
-/** The figures in one line, as the collapsed Resources row says them: "CPU 3% · Memory 29% · Disk 75%". */
-export function loadLine(load: PeerLoad): string {
-  return loadTiles(load).filter((tile) => tile.value !== "—").map((tile) => `${tile.label} ${tile.value}`).join(" · ");
+/**
+ * The computer in use's load, from its own resource reading (no computer says its load in its own `computers` view):
+ * the figures its Resources page shows, in the shape the others report theirs.
+ */
+export function loadOfReading(reading: ResourceTelemetry): PeerLoad {
+  const disk = primaryDisk(reading);
+  const used = memoryUsedBytes(reading);
+  return {
+    sampledAt: reading.sampledAt,
+    cpuPercent: reading.cpu.utilizationPercent,
+    load1: reading.cpu.load1 ?? 0,
+    cores: reading.cpu.perCorePercent.length || undefined,
+    memoryTotal: reading.memory.totalBytes,
+    memoryUsed: used,
+    diskTotal: disk?.totalBytes,
+    diskFree: disk?.freeBytes,
+  };
 }
 
 /** A sample older than this is said with its time, not as now. */

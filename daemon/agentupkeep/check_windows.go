@@ -7,7 +7,10 @@ import (
 
 var errCheckLate = errors.New("the check did not finish")
 
-// codexCheck: Windows installs are left alone for now.
-type codexCheck struct{ Program, Dir, PATH, Mewla string }
+// Windows installs are left alone for now (keeper.off).
 
-func (codexCheck) Run(context.Context) (string, error) { return "", errCheckLate }
+func checkCodex(context.Context, trial, string) (verdict, error) { return verdict{}, errCheckLate }
+func checkGrok(context.Context, trial) (verdict, error)          { return verdict{}, errCheckLate }
+func checkPi(context.Context, trial) (verdict, error)            { return verdict{}, errCheckLate }
+func checkOpenCode(context.Context, trial) (verdict, error)      { return verdict{}, errCheckLate }
+func checkClaude(context.Context, trial) (verdict, error)        { return verdict{}, errCheckLate }

@@ -53,7 +53,8 @@ type Copy struct {
 	// Formula: a Homebrew copy that is a formula, not a cask.
 	Formula bool
 	// Root is where Manager keeps it: npm's prefix, bun's and pnpm's home,
-	// Homebrew's prefix, the installer's package folder.
+	// Homebrew's prefix, the folder of the agent's own installer (Codex's
+	// package folder, ~/.grok, ~/.opencode, pi's install folder).
 	Root string
 	// AppName is the application an App copy is inside.
 	AppName string
@@ -213,6 +214,10 @@ func (r Resolver) describe(launcher, program string) Copy {
 		c.Manager, c.Root = Installer, standalone
 		return c
 	}
+	if root := ownInstall(home, real); root != "" {
+		c.Manager, c.Root = Installer, root
+		return c
+	}
 	if m := caskRe.FindStringSubmatch(path); m != nil {
 		c.Manager, c.Root, c.Package = Homebrew, m[1], m[2]
 		return c
@@ -247,6 +252,31 @@ func (r Resolver) describe(launcher, program string) Copy {
 		c.Manager, c.Root, c.Package = PNPM, root, name
 	}
 	return c
+}
+
+// ownInstall is the folder of the agent's own per-user install that program is
+// in, "" for any other: Grok's keeps each version as a file, OpenCode's is one
+// file, pi's a launcher that starts the release its install folder names.
+func ownInstall(home, program string) string {
+	dir, name := filepath.Split(program)
+	dir = filepath.Clean(dir)
+	above := filepath.Dir(dir)
+	same := func(want string) bool {
+		real, err := filepath.EvalSymlinks(want)
+		return dir == want || (err == nil && dir == real)
+	}
+	switch {
+	case strings.HasPrefix(name, "grok-") && same(filepath.Join(providerpaths.GrokHome(home), "downloads")):
+		return above
+	case (name == "opencode" || name == "opencode.exe") && same(filepath.Join(home, ".opencode", "bin")):
+		return above
+	case name == "pi" && filepath.Base(dir) == "bin":
+		install := filepath.Join(above, "install")
+		if _, err := os.Stat(filepath.Join(install, "managed-install.json")); err == nil {
+			return install
+		}
+	}
+	return ""
 }
 
 func (c *Copy) describeNode(parent, name, path string) {

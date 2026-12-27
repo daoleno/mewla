@@ -133,6 +133,14 @@ func (l *lookup) find(program string) {
 	l.notes.Note("agentmodels.lookup", slow)
 }
 
+// Forget drops what the agents answered: one of them was updated, and its files
+// need not show it (npm dates every version's alike).
+func Forget() {
+	answersMu.Lock()
+	defer answersMu.Unlock()
+	answers = map[string]*asked{}
+}
+
 // Ask runs one of program's own informational commands and returns what it
 // printed, from memory while the program is the same. A program that is there
 // and does not answer, or prints nothing, is an error, logged once per cause.

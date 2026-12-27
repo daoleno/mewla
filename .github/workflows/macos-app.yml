@@ -136,6 +136,9 @@ jobs:
         run: |
           set -euo pipefail
           D="$RUNNER_TEMP/dev-run"; mkdir -p "$D/data"
+          # What this step leaves when it fails, whatever failed: the daemon's log and exit state, the port's owner, the processes.
+          evidence() { client/macos/scripts/daemon-evidence.sh "$D/state" 127.0.0.1:19877 "$D/evidence/$1"; }
+          trap 'code=$?; [ "$code" = 0 ] || evidence end; exit "$code"' EXIT
           chrome_hosts="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.mewla.browser.json"
           manifest_before=$(shasum -a 256 "$chrome_hosts" 2>/dev/null || echo none)
           printf '%s' '{"mewla:theme_preference":"classic-light"}' > "$D/data/storage.json"
@@ -154,7 +157,7 @@ jobs:
             kill -TERM "$(cat "$D/app.pid")"
             for i in $(seq 1 120); do pgrep -f "$D" >/dev/null || { echo "everything stopped $i s after the app"; return 0; }; sleep 1; done
             echo "the daemon outlived the app:"; pgrep -fl "$D" || true
-            tail -40 "$D/state/logs/app-daemon.log" || true
+            evidence outlived
             pkill -TERM -f "$D" || true
             return 1
           }
@@ -215,6 +218,8 @@ jobs:
             # The menu bar here (a runner's, nobody's screen): who owns the status item windows, and the strip itself.
             swift -e 'import CoreGraphics; let l = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]; for w in l where (w[kCGWindowLayer as String] as? Int) == 25 { print("layer25", w[kCGWindowOwnerName as String] ?? "", "|", w[kCGWindowName as String] ?? "", "|", w[kCGWindowBounds as String] ?? "") }' || true
             screencapture -x -R 0,0,1024,32 "$D/captures/$theme-$name-menubar.png" || true
+            # Before stop: a daemon that ended is known only while its app runs.
+            [ -n "$ok" ] || evidence "$theme-$name"
             # Back before stop, which fails the step when anything outlives the app.
             if [ "$name" = noagent ]; then sudo mv /usr/local/bin/claude.aside /usr/local/bin/claude; fi
             stop
@@ -298,6 +303,14 @@ jobs:
             ${{ runner.temp }}/dev-run/window-lifecycle/state/logs
           if-no-files-found: ignore
           retention-days: 7
+      # The daemon of a Mewla Dev that did not reach it, or of any other failure of that step (daemon-evidence.sh).
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: mewla-macos-daemon-evidence-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dev-run/evidence
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:

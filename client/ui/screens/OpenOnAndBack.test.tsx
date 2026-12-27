@@ -5,8 +5,8 @@ const APP = "../FakeDaemonApp.tsx";
 
 /**
  * computers round 5 (REVIEW-3d5bd004a dead end 1), by taps across three computers, each its own scripted daemon:
- * Desk (in use), Lab (where its Brain's Workers ran) and a decoy also named Lab with a Session of the same name. A Work
- * opens where the person is, with no switch; Open on says which Lab and switches to that one; there, a Worker that
+ * Desk (in use), Lab (where its Brain's Workers ran) and a decoy also named Lab with a Session of the same name. Open
+ * on says which Lab and switches to that one; there, a Worker that
  * ended with nothing to read says so and leads back to the Work (or the Worker) on Desk.
  */
 describe("Open on another computer, and back", () => {
@@ -28,27 +28,12 @@ describe("Open on another computer, and back", () => {
     { id: "s3", name: "Lab", url: "ws://127.0.0.1:3/ws", daemonId: DECOY, daemonPublicKey: "f".repeat(64) },
   ]) };
   const start = async (plans?: Record<string, { delayMs?: number; fail?: string }[]>) => {
-    const app = await open(APP, { host: { ...phoneHost(desk), params: { christmas: false, daemon: { ...desk, ...(plans ? { plans } : {}) }, daemons: { "127.0.0.1:2/": lab, "127.0.0.1:3/": decoy } } } as never, storage, platform: "android", network: expoTokenService });
+    const app = await open(APP, { host: { ...phoneHost(desk), params: { daemon: { ...desk, ...(plans ? { plans } : {}) }, daemons: { "127.0.0.1:2/": lab, "127.0.0.1:3/": decoy } } } as never, storage, platform: "android", network: expoTokenService });
     await app.waitFor("id:home-cat", { timeout: 15_000 });
     return app;
   };
   const current = (app: Awaited<ReturnType<typeof start>>) => app.storage()["mewla:v1:current_server_id"];
   const never = (app: Awaited<ReturnType<typeof start>>) => app.texts().filter((t) => t === "Ready" || t === "Send a message to start." || t.includes("DECOY-9"));
-
-  test("a Work on Lab's page opens its report on Desk, with no switch", async () => {
-    const app = await start();
-    await app.press("id:home-cat");
-    await app.waitFor("id:computer-s2", { timeout: 10_000 });
-    await app.press("id:computer-s2");
-    await app.waitFor("text:Finished · 2", { timeout: 10_000 });
-    await app.press("text:Show");
-    await app.waitFor("id:computer-work-rw-3ba3", { timeout: 10_000 });
-    await app.press("id:computer-work-rw-3ba3");
-    await app.waitUntil(() => app.texts().some((t) => t.includes("L-G its last line.")), { timeout: 10_000 });
-    expect(current(app)).toBe("s1");
-    await app.back();
-    await app.waitFor("id:computer-work-rw-3ba3", { timeout: 10_000 });
-  }, 40_000);
 
   test("Desk's Worker page → Open on Lab (the one by its id) → nothing to read → back to its Work on Desk", async () => {
     const app = await start();
@@ -68,16 +53,13 @@ describe("Open on another computer, and back", () => {
     expect(current(app)).toBe("s1");
   }, 40_000);
 
-  test("Lab's page, a Worker with no Work → Open on Lab → nothing to read (no terminal) → back to that Worker on Desk", async () => {
+  test("a Worker with no Work → Open on Lab → nothing to read (no terminal) → back to that Worker on Desk", async () => {
     const app = await start();
-    await app.press("id:home-cat");
-    await app.waitFor("id:computer-s2", { timeout: 10_000 });
-    await app.press("id:computer-s2");
-    await app.waitFor("text:Finished · 2", { timeout: 10_000 });
-    await app.press("text:Show");
-    await app.waitFor("id:computer-work-rw-77-there", { timeout: 10_000 });
+    await app.host.send("links.open", { url: "mewla://sessions/rw-77" });
+    await app.waitFor("id:session-elsewhere-open", { timeout: 10_000 });
+    expect(app.shows("id:session-elsewhere-work")).toBe(false);
     expect(app.texts()).toContain("Switch to Lab · ID cccccc");
-    await app.press("id:computer-work-rw-77-there");
+    await app.press("id:session-elsewhere-open");
     await app.waitFor("id:session-nothing-here", { timeout: 10_000 });
     expect(current(app)).toBe("s2");
     expect(never(app)).toEqual([]);

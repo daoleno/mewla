@@ -74,51 +74,46 @@ On the cat's page, every row opens the computer's own page and never switches. *
 paired computer switches to it in one tap; the header reads "Connecting…"
 until it is up. One computer is current at a time.
 
-A computer's page starts with what only you can mend: that computer took its
-yes back from the computer in use (the page says what this app can do about
-it first, **Open** for its Permissions when this app is paired with it, else
-**Pair**, and the terminal command after), or it no longer knows this app.
+A computer's page is about the computer. Under its name, one line says whether
+it is reachable and, while it is heard from, how many Workers of the Brain in
+use run there ("Connected · 8 running"; nothing when none does). The Work they
+do is on the Work page, and their Sessions are in **All Sessions**.
 
-Then the Work Brain runs there, by what it asks of you: **Needs you** (Brain's
-question opens the Work at it; an agent's prompt or approval opens its
-terminal), **Working**, **Results to review** (a Worker reported and the Work
-waits on a decision: Ready, Reviewing; reported is not passed until it is
-accepted), **Failed**, then **Finished** (Done, Cancelled, or no Work),
-folded. One row per Work: a Work tried again by several Workers there is one
-row, its most pressing Worker's, with how many tried ("Ready · agent finished
-· 2 attempts"); each attempt and why one failed are on the Work's page. Each
-row says the Work's state first and its agent's after, and opens its Work, a
-finished one too. A Worker of another computer that ended with no Work of
-this Brain has no arrow. Its own last summary, when it left one, is shown
-under **Last summary**: a line it wrote of itself, not its report. Then where
-more may be: its conversation on that computer, if that computer kept it, with
-**Switch to** that computer when this app is paired with it. A Worker's terminal that ended
-on another computer never opens blank; its page says where it ran and offers
-its Work. **Switch to** names the computer it switches this app to, with the
-start of its id when another has its name, and opens the Worker there. There, a Session that computer ran
-for another computer's Brain, ended and left nothing to read says so, with a
-way back to its Work on the computer it came from (else **All Sessions**),
-never an empty chat or terminal. While it finds that Work the button says so; leave the page, switch, or lose
-the connection before it answers, and nothing opens. A link by the id this computer's Brain gave a Worker it ran on
-another computer opens, on that other computer, the Session it lists under
-its own id. Until the computer's list is in, the page says it is finding it
-(slow, no answer and offline each with **Try again**). An id the list lacks
-is asked about once: one a Work still names opens where it ran and that Work;
-any other says the computer doesn't list it, with **All Sessions**, and never
-guesses why. A computer in use that is too old to name a Session's Work says
-to update it. When it can't be asked (offline, no answer), each row it
-left unasked says so with **Try again**, and a folded group says how many;
-the rows it did answer keep what they were told.
+What only you can mend comes first: that computer took its yes back from the
+computer in use (the page says what this app can do about it, **Open** for its
+Permissions when this app is paired with it, else **Pair**, and the terminal
+command), it no longer knows this app, or one of its agents could not be
+updated.
 
-Under the Work, how this app reaches it (in use, paired, through the computer
-in use) and what it can do about it: **Use** switches to a paired one; Brain
-on the computer in use can run Workers on a computer it reaches and read its
+Then its load (CPU, memory and disk in use, with when it was measured if that
+is not now), standing open. An offline computer shows none, and neither does a paired computer that the one
+in use does not reach. Then the versions of its agents, for a computer paired
+with this app. Then how this app reaches it (paired, through the computer in
+use) and what it can do about it: **Use** switches to a paired one; Brain on
+the computer in use can run Workers on a computer it reaches and read its
 files; **Pair with this app** adds its terminals and screen. A browser served
 by a computer reaches only that computer and pairs no other, so **Use**,
 **Switch to** and **Pair** are the phone's and the Mac app's; there the page
-points to Mewla on that computer instead. Its load (CPU, memory and disk in use, with when
-it was measured) is folded under **Resources**; an offline computer shows
-none. **Name, address and rules** holds its settings.
+points to Mewla on that computer instead. **Name, address and rules** holds its
+settings.
+
+## Workers of another computer
+
+A Worker's terminal that ended on another computer never opens blank; its page
+says where it ran, what it last said of itself under **Last summary**, and
+offers its Work. **Switch to** names the computer it switches this app to, with
+the start of its id when another has its name, and opens the Worker there.
+There, a Session that computer ran for another computer's Brain, ended and left
+nothing to read says so, with a way back to its Work on the computer it came
+from (else **All Sessions**), never an empty chat or terminal. While it finds
+that Work the button says so; leave the page, switch, or lose the connection
+before it answers, and nothing opens. A link by the id this computer's Brain
+gave a Worker it ran on another computer opens, on that other computer, the
+Session it lists under its own id. Until the computer's list is in, the page
+says it is finding it (slow, no answer and offline each with **Try again**). An
+id the list lacks is asked about once: one a Work still names opens where it
+ran and that Work; any other says the computer doesn't list it, with **All
+Sessions**, and never guesses why.
 
 ## Workers there
 
@@ -132,8 +127,8 @@ Brain:  Feishu is on the Mac. A Worker there is sending it.
 ```
 
 The Work card says where its Worker runs ("on Mac"); tapping that opens the
-computer's page. The computer's page lists its Workers by their Work. Its questions and permission
-prompts come to the Brain that started it.
+computer's page. Its questions and permission prompts come to the Brain that
+started it.
 
 Its Session opens here as any other does, on its chat: the same rows, history,
 questions, attached files, queue, stop and model, under a line that says where
@@ -259,6 +254,11 @@ Mewla 0.5.16 or later.
 open but nothing has come back over it for 25 seconds. The app shows the
 computer as offline then. Mewla opens the link anew by itself after about 45
 seconds, or after 2 minutes while something still arrives.
+
+"Offline or out of reach from here" means this computer cannot connect to it.
+The other computer may be off, or the way between them may be broken. When
+this computer itself has lost Mewla Relay, the list says so in its first line,
+with the time. Ask from a computer on another network to tell the two apart.
 
 ## Remove a computer
 

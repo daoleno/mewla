@@ -11,7 +11,7 @@ import { BusyPlace, StateView } from "../kit/wait";
 import { openNotificationLink } from "../push/push";
 import { NavPage } from "../shell/NavPage";
 import { nav, openWorkDetail } from "../shell/nav";
-import { answeredNow, askSessionWorks, connectCount, sessionRefusedBy, sessionWorkOf } from "../computer/sessionWorks";
+import { answeredNow, askSessionWork, connectCount, sessionRefusedBy, sessionWorkOf } from "../computer/sessionWorks";
 import { daemon } from "../more/daemon";
 import { pairsHere, switchName } from "../computer/computers";
 
@@ -83,7 +83,7 @@ export function ElsewhereSession(props: { id: string; worker: () => Worker | und
   // for Open its Work, and for the way back from the computer Switch to goes to.
   effect(() => {
     if (connection() !== "connected") return;
-    untracked(() => { if (!answeredNow(props.id)) void askSessionWorks([props.id]).catch(() => {}); });
+    untracked(() => { if (!answeredNow(props.id)) void askSessionWork(props.id).catch(() => {}); });
   });
   // One press at a time, said on the button while its Work is found. What the press was made on (this page on top,
   // the computer in use over the same link, the computer it switches to as paired then) must all still stand when the
@@ -114,7 +114,7 @@ export function ElsewhereSession(props: { id: string; worker: () => Worker | und
       // Pressed before the answer came: it is asked first, for at most a few seconds (a failure, or no answer by then,
       // leaves the way back to this Worker on the computer it came from).
       if (!untracked(() => answeredNow(props.id))) {
-        await Promise.race([askSessionWorks([props.id]).catch(() => {}), new Promise((done) => setTimeout(done, OPEN_WAIT_MS))]);
+        await Promise.race([askSessionWork(props.id).catch(() => {}), new Promise((done) => setTimeout(done, OPEN_WAIT_MS))]);
       }
     } finally {
       if (alive) opening.set(false);

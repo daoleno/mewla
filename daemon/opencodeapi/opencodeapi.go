@@ -44,6 +44,30 @@ var Runner = func(ctx context.Context, args ...string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: opencode not found on PATH", ErrUnavailable)
 	}
+	return run(ctx, binary, nil, args...)
+}
+
+type binaryKey struct{}
+
+type binary struct {
+	program string
+	env     []string
+}
+
+// WithBinary is a context whose calls go to another OpenCode than the
+// person's: program, run with env, and the service it finds there.
+func WithBinary(ctx context.Context, program string, env []string) context.Context {
+	return context.WithValue(ctx, binaryKey{}, binary{program, env})
+}
+
+func runner(ctx context.Context, args ...string) ([]byte, error) {
+	if other, ok := ctx.Value(binaryKey{}).(binary); ok {
+		return run(ctx, other.program, other.env, args...)
+	}
+	return Runner(ctx, args...)
+}
+
+func run(ctx context.Context, binary string, env []string, args ...string) ([]byte, error) {
 	// The CLI exits before draining a large response into a pipe (2.0.32 cut
 	// session.message.list at 256 KiB with exit 0), so stdout is a file.
 	stdout, err := os.CreateTemp("", "mewla-opencode-api-*.json")
@@ -54,6 +78,7 @@ var Runner = func(ctx context.Context, args ...string) ([]byte, error) {
 	defer stdout.Close()
 	var stderr bytes.Buffer
 	command := procspawn.CommandContext(ctx, "opencode api", binary, args...)
+	command.Env = env
 	command.Stdout = stdout
 	command.Stderr = &stderr
 	runErr := command.Run()
@@ -105,7 +130,7 @@ func Call(ctx context.Context, operation string, params map[string]string, resul
 	for _, key := range keys {
 		args = append(args, "--param", key+"="+params[key])
 	}
-	out, err := Runner(ctx, args...)
+	out, err := runner(ctx, args...)
 	if err != nil {
 		var typed *callError
 		if errors.As(err, &typed) && bytes.Contains(typed.body, []byte(`"SessionNotFoundError"`)) {
@@ -124,6 +149,19 @@ func Call(ctx context.Context, operation string, params map[string]string, resul
 		return fmt.Errorf("opencode api %s: %w", operation, err)
 	}
 	return nil
+}
+
+// ActiveSessions counts the sessions that work, of everyone on this computer.
+func ActiveSessions(ctx context.Context) (int, error) {
+	var active struct {
+		Data map[string]struct {
+			Type string `json:"type"`
+		} `json:"data"`
+	}
+	if err := Call(ctx, "session.active", nil, &active); err != nil {
+		return 0, err
+	}
+	return len(active.Data), nil
 }
 
 // Session is the subset of Session.Info Mewla consumes.
@@ -300,7 +338,7 @@ type Paths struct {
 func DebugPaths(ctx context.Context) (Paths, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	out, err := Runner(ctx, "debug", "paths")
+	out, err := runner(ctx, "debug", "paths")
 	if err != nil {
 		return Paths{}, err
 	}

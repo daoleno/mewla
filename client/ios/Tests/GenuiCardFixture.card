@@ -23,9 +23,9 @@ export default function Card() {
         <PlotAxis placement="bottom" ticks={5} labelClass="pt-1 text-caption text-muted-foreground" />
       </Plot>
       <Text class="text-caption text-muted-foreground">{`Rate ${rate()}%`}</Text>
-      <Slider min={1} max={12} step={0.5} value={rate()} onChange={(e) => rate.set(e.value as number)} />
+      <Slider accessibilityLabel="Rate in percent" min={1} max={12} step={0.5} value={rate()} onChange={(e) => rate.set(e.value as number)} />
       <Text class="text-caption text-muted-foreground">{`Years ${years()}`}</Text>
-      <Slider min={1} max={40} value={years()} onChange={(e) => years.set(e.value as number)} />
+      <Slider accessibilityLabel="Duration in years" min={1} max={40} value={years()} onChange={(e) => years.set(e.value as number)} />
       <Action onPress={() => send(`Plan with ${rate()}% for ${years()} years`, { rate: rate(), years: years() })}>Use this plan</Action>
     </View>
   );
