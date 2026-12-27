@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/computers"
 	"github.com/daoleno/mewla/daemon/control"
+	"github.com/daoleno/mewla/daemon/remote"
 )
 
 const computersUsage = `Usage: mewla computers <list|read|ls|run|login|prefer|rules|allow|invite|add|remove> [flags]
@@ -193,6 +195,11 @@ func runComputersCommand(args []string, stderr io.Writer) error {
 	if outputJSON || !resp.OK || resp.Computers == nil {
 		return writeControlResponse(os.Stdout, resp, outputJSON)
 	}
+	if action == "list" {
+		own, _ := remote.LoadStatus(resolveCLIStateDir(stateDir))
+		printComputersList(os.Stdout, *resp.Computers, own)
+		return nil
+	}
 	printComputersResult(os.Stdout, action, *resp.Computers)
 	return nil
 }
@@ -214,6 +221,22 @@ func pipedInput(in *os.File, limit int) ([]byte, error) {
 	return data, nil
 }
 
+// printComputersList is the list after what this computer knows of its own
+// side: own is its remote access connection. A computer reached only through
+// Mewla Relay looks the same from here when it is off and when this computer
+// has lost the relay.
+func printComputersList(w io.Writer, result computers.Result, own remote.Status) {
+	outOfReach := slices.ContainsFunc(result.Computers, func(peer computers.PeerView) bool {
+		return !peer.Online && peer.ReplacedBy == ""
+	})
+	lost := own.LastFailureAt
+	if own.Phase != "" && own.Phase != "connected" && outOfReach && lost != nil &&
+		(own.ConnectedAt == nil || own.ConnectedAt.Before(*lost)) {
+		fmt.Fprintf(w, "This computer has not reached Mewla Relay since %s: a computer below that is out of reach may be running.\n", lost.Local().Format("Jan 2 15:04"))
+	}
+	printComputersResult(w, "list", result)
+}
+
 func printComputersResult(w io.Writer, action string, result computers.Result) {
 	switch action {
 	case "list":
@@ -221,7 +244,8 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 			fmt.Fprintln(w, "No other computers yet. Pair your phone with another computer and the app asks whether one may use the other.")
 		}
 		for _, peer := range result.Computers {
-			state := "offline"
+			// Not "offline": a dial that fails does not say which side is out.
+			state := "offline or out of reach from here"
 			if peer.Online {
 				state = "online"
 			} else if peer.NotAnswering {
@@ -229,7 +253,7 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 			} else if peer.Drops >= 2 {
 				state = "reconnecting"
 			} else if peer.LastSeen != nil {
-				state = "offline, last seen " + peer.LastSeen.Local().Format("Jan 2 15:04")
+				state += ", last seen " + peer.LastSeen.Local().Format("Jan 2 15:04")
 			}
 			if peer.Online && peer.Direct != "" {
 				state += ", directly on the local network"
@@ -254,7 +278,11 @@ func printComputersResult(w io.Writer, action string, result computers.Result) {
 				}
 			}
 			if peer.LastError != "" && !peer.Online {
-				line += "\t" + peer.LastError
+				reason := peer.LastError
+				if reason == io.EOF.Error() {
+					reason = "the connection was closed without an answer (EOF)"
+				}
+				line += "\t" + reason
 			}
 			if peer.ReplacedBy != "" {
 				line += "\treplaced by " + peer.ReplacedBy
