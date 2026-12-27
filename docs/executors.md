@@ -83,14 +83,15 @@ one before. If Mewla cannot identify the version Claude Code started on,
 Brain stays in its current Session.
 
 A computer's page shows the version of each agent on it. One that could not be
-updated says why there, with what to do. After an interrupted update,
-a working agent can start a Session even if Mewla is still checking it.
+updated says why, with what to do, at the top of that page.
+After an interrupted update, a working agent can start a Session even if Mewla is still checking it.
 If the check fails, automatic updates wait. Use **Try again** on the
 computer page, or update the agent with its own installer and try again.
 If the agent no longer starts and Mewla cannot safely restore it, look
 for the last working version on the computer page. Use **Copy command**
 when available and run it on that computer, then tap **Try again**.
 `mewla restart` waits for an agent install to finish.
+
 
 Mewla leaves alone an agent that belongs to another app or tool, one whose own
 update command does not know how it was installed, one from a

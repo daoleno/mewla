@@ -1,11 +1,11 @@
 {
   "releases": [
     {
-      "version": "0.5.22",
+      "version": "0.5.23",
       "date": "2026-12-28",
       "highlights": [
         {
-          "id": "0.5.22-claude-antigravity-updates",
+          "id": "0.5.23-claude-antigravity-updates",
           "title": "Claude Code and Antigravity updates",
           "line": "Mewla checks for missed updates and shows what needs your attention on each computer.",
           "media": {
@@ -19,6 +19,14 @@
       ],
       "fixes": [
         "You can start a working agent again after an interrupted update."
+      ]
+    },
+    {
+      "version": "0.5.22",
+      "date": "2026-12-28",
+      "highlights": [],
+      "fixes": [
+        "A computer's page shows its load, agents and settings first; its Work stays on the Work page."
       ]
     },
     {
