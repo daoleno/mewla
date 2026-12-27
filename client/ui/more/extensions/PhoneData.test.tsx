@@ -162,6 +162,11 @@ describe("Extensions, Phone", () => {
     await app.waitFor("id:phone-photos-state");
     await app.wait(400);
     expect(app.texts()).not.toContain("Mewla may read");
+    // Connected again, the page stays the page.
+    await app.press("id:health-connect");
+    await app.waitFor("id:phone-health-state");
+    await app.wait(400);
+    expect(app.texts()).not.toContain("Mewla may read");
   });
 
   test("a failed Disconnect says so in the sheet it was asked in", async () => {

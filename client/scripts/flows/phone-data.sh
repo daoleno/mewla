@@ -43,7 +43,7 @@ fi
 "$PHONE" shows phone-health-state
 
 # The band app has shared nothing yet: the row says so, and Health's sheet leads to where it is allowed to.
-"$PHONE" shows 'No data yet' 10
+"$PHONE" shows 'No data yet' 10 || { echo "Health Connect already holds records from an earlier run: phone.sh restore first" >&2; exit 1; }
 "$PHONE" tap 'phone-health$'
 "$PHONE" tap 'Open sharing for'
 allow

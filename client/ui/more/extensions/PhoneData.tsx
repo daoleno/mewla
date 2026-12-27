@@ -52,6 +52,10 @@ export function PhoneDataPanel(props: { account: PluginAccount | null }) {
   const yourData = signal(false);
   // The open sheet's kind; gone from it when the kind was disconnected.
   const openKind = () => (phoneKinds() ?? []).find((k) => k.kind === opened() && canOpen(k)) ?? null;
+  // Disconnected, its sheet closed for good: connecting the kind again does not bring it back.
+  effect(() => {
+    if (opened() && phoneKinds() && !openKind()) opened.set(null);
+  });
   const show = (kind: string | null) => {
     error.set("");
     opened.set(kind);
