@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 // aside is the working copy, set aside before an updater replaces it and
@@ -31,13 +32,15 @@ func (a aside) twin(i int) string { return filepath.Join(a.Dir, strconv.Itoa(i))
 
 // keep sets paths aside in dir.
 func keep(dir string, paths []string) (aside, error) {
-	a := aside{Dir: filepath.Join(dir, asideName)}
-	if err := a.drop(); err != nil {
-		return a, err
+	// A shared prefix can hold a pending recovery for a different agent.
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return aside{}, err
 	}
-	if err := os.MkdirAll(a.Dir, 0o700); err != nil {
-		return a, err
+	folder, err := os.MkdirTemp(dir, asideName+"-")
+	if err != nil {
+		return aside{}, err
 	}
+	a := aside{Dir: folder}
 	for i, path := range paths {
 		err := linkTree(path, a.twin(i))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -56,7 +59,9 @@ func keep(dir string, paths []string) (aside, error) {
 }
 
 // putBack makes every path what it was.
-func (a aside) putBack() error {
+func (a aside) putBack() error { return a.restore(nil, nil) }
+
+func (a aside) restore(written, originalNPM []string) error {
 	if len(a.Paths) == 0 {
 		return errors.New("nothing was set aside")
 	}
@@ -66,24 +71,55 @@ func (a aside) putBack() error {
 			return err
 		}
 	}
-	var failed error
 	for i, p := range a.Paths {
-		failed = errors.Join(failed, a.putBackOne(i, p))
+		// Check each destination immediately before moving it. Never use an
+		// old observation to remove a newly arrived file or receipt.
+		if written != nil {
+			got, err := fileRevision(p.Path)
+			if err != nil || i >= len(written) || got != written[i] {
+				return errInstallChanged
+			}
+		}
+		// npm renames the old package before unpacking the new one.
+		// Move that exact directory back if it is still there. Leaving it
+		// parked would make npm's next install fail with ENOTEMPTY.
+		from := a.twin(i)
+		if i < len(originalNPM) && !p.Absent {
+			if parked := parkedPackage(p.Path, originalNPM[i]); parked != "" {
+				from = parked
+			}
+		}
+		if err := a.putBackOne(i, p, from); err != nil {
+			return err
+		}
 	}
-	return failed
+	return nil
 }
 
-func (a aside) putBackOne(i int, p asidePath) error {
+func parkedPackage(path, original string) string {
+	dir := filepath.Dir(path)
+	prefix := "." + filepath.Base(path) + "-"
+	files, _ := os.ReadDir(dir)
+	for _, f := range files {
+		if f.IsDir() && strings.HasPrefix(f.Name(), prefix) && len(f.Name()) == len(prefix)+8 {
+			candidate := filepath.Join(dir, f.Name())
+			if rev, err := fileRevision(candidate); err == nil && rev == original {
+				return candidate
+			}
+		}
+	}
+	return ""
+}
+
+func (a aside) putBackOne(i int, p asidePath, from string) error {
 	broken := a.twin(i) + "-broken"
 	if err := os.RemoveAll(broken); err != nil {
 		return err
 	}
 	if _, err := os.Lstat(p.Path); err == nil {
 		if err := os.Rename(p.Path, broken); err != nil {
-			// Another disk (a launcher's folder may be a mount).
-			if err := os.RemoveAll(p.Path); err != nil {
-				return err
-			}
+			// Never remove a live installation if it cannot be moved aside.
+			return err
 		}
 	}
 	if p.Absent {
@@ -92,14 +128,14 @@ func (a aside) putBackOne(i int, p asidePath) error {
 	if err := os.MkdirAll(filepath.Dir(p.Path), 0o755); err != nil {
 		return err
 	}
-	if os.Rename(a.twin(i), p.Path) == nil {
+	if os.Rename(from, p.Path) == nil {
 		return nil
 	}
-	return linkTree(a.twin(i), p.Path)
+	return linkTree(from, p.Path)
 }
 
 func (a aside) drop() error {
-	if filepath.Base(a.Dir) != asideName {
+	if base := filepath.Base(a.Dir); base != asideName && !strings.HasPrefix(base, asideName+"-") {
 		return nil
 	}
 	return os.RemoveAll(a.Dir)

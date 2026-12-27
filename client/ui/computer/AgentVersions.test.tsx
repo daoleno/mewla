@@ -90,6 +90,13 @@ describe("The agents on a computer's page", () => {
     await app.waitFor("text:Copied");
   });
 
+  test("uncertain recovery gives one reason without an update action", async () => {
+    const app = await page({ [`GET ${URL}`]: json({ agents: [{ id: "codex", reason: "recovery" }] }) });
+    await app.waitFor("text:Update paused · Mewla couldn’t verify this installation");
+    expect(app.shows("id:computer-agent-codex-retry")).toBe(false);
+    expect(app.shows("id:computer-agent-codex-copy")).toBe(false);
+  });
+
   test("a computer whose Mewla does not say has no such group", async () => {
     const app = await page({ [`GET ${URL}`]: { status: 404 } });
     await app.waitUntil(() => app.requests().some((r) => r.url === URL));

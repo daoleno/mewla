@@ -15,6 +15,9 @@ var anyVersionRe = regexp.MustCompile(`\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?`)
 // shown is the agent's row on the computer's page, nil when it is not
 // installed: what the last pass knows, corrected by what the agent says now.
 func (k *keeper) shown(ctx context.Context) *Status {
+	if pending := k.status(); pending.Reason == ReasonRecovery {
+		return &pending
+	}
 	copy, err := k.resolve(k.command())
 	if k.goneInInstall(copy) {
 		status := k.status()

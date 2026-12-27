@@ -58,6 +58,8 @@ type Copy struct {
 	Root string
 	// AppName is the application an App copy is inside.
 	AppName string
+	// Unconfirmed means a shim failed to identify its selected installation.
+	Unconfirmed bool `json:",omitempty"`
 }
 
 // shimTimeout bounds asking a version manager what its shim starts.
@@ -67,7 +69,7 @@ const shimTimeout = 10 * time.Second
 type Resolver struct {
 	// Home is the person's home; "" means the running user's.
 	Home string
-	// Look finds a program as a Session does; nil means hostdeps.LookPath.
+	// Look finds a program as a Session does; nil means hostdeps.SessionLookPath.
 	Look func(name string) (string, error)
 	// PATH is where the search goes on when a shim has nothing to start; ""
 	// means the person's PATH.
@@ -84,7 +86,7 @@ func Resolve(name string) (Copy, error) { return Resolver{}.Resolve(name) }
 func (r Resolver) Resolve(name string) (Copy, error) {
 	look := r.Look
 	if look == nil {
-		look = hostdeps.LookPath
+		look = hostdeps.SessionLookPath
 	}
 	launcher, err := look(name)
 	if err != nil {
@@ -101,7 +103,9 @@ func (r Resolver) Resolve(name string) (Copy, error) {
 			if !ok {
 				return Copy{}, exec.ErrNotFound
 			}
-			launcher, program = next, next
+			fallback := r.describe(next, next)
+			fallback.Unconfirmed = true
+			return fallback, nil
 		}
 		return r.describe(launcher, program), nil
 	}

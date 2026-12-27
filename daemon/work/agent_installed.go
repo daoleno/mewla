@@ -13,7 +13,7 @@ import (
 // answer to "is this agent installed here": Brain's executor states (the host
 // picker and the New session sheet's tiles) and the refusal of a launch, so a
 // tile and its refusal never disagree. Tests replace it with SetAgentLookPath.
-var agentLookPath = hostdeps.LookPath
+var agentLookPath = hostdeps.SessionLookPath
 
 // AgentLookPath looks an agent's program up the way a Session's shell would:
 // the daemon's PATH, then the installer and per-user directories.

@@ -43,6 +43,12 @@ came from. When a newer release came out in between, that one is tried too befor
 it stays. Mewla never uses `sudo` and never adds a second copy. The version that
 worked is kept until then, and comes back if the new one does not work.
 
+Mewla checks which command a Session starts in your login shell. If it
+cannot confirm that installation or read your update preferences, it waits.
+For the official Codex Homebrew cask, it checks the download and asks
+Homebrew to upgrade just that cask. A successful upgrade also needs the
+right executable and receipt.
+
 It waits while a Session of that agent works, and also while one you started
 yourself does, as far as that can be seen:
 
@@ -54,14 +60,20 @@ yourself does, as far as that can be seen:
 | pi | From npm, pnpm or bun: until no pi is open, because an open one stops working when its files are replaced. From its own installer: nothing |
 
 Sessions already open keep the version they started with, and one you start
-during an install waits for it. Only Brain's own Session, which stays open for
+during an install waits for the final check. After two minutes the launch
+stops with an error. You can try again after the check finishes.
+Only Brain's own Session, which stays open for
 weeks, is started again on the new version, also when Claude Code has updated
 itself: in the same conversation, after an hour without a turn, or after a day
 between two turns, and only when that version goes on with a conversation of the
-one before.
+one before. If Mewla cannot identify the version Claude Code started on,
+Brain stays in its current Session.
 
 A computer's page shows the version of each agent on it. One that could not be
-updated says why there, with what to do.
+updated says why there, with what to do. If an interrupted update leaves
+files Mewla cannot identify, the page says “Update paused”. Mewla keeps the
+files and the backup and blocks new launches of that agent until it can
+verify the installation.
 
 Mewla leaves alone an agent that belongs to another app or tool, one whose own
 update command does not know how it was installed, one from a
