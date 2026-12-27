@@ -77,6 +77,10 @@ jobs:
         working-directory: client
       - run: ${NSH_HOME:-$HOME/.nsh}/bin/nsh check
         working-directory: client/ui
+      - name: The app builds with no unknown class
+        run: |
+          MEWLA_REQUIRE_NSH=1 python3 -m unittest discover -s scripts/tests -p 'test_nsh_strict.py'
+          scripts/check-classes.sh
       - run: python3 client/ui/more/settings/licenses/generate.py --check
       - run: bun client/ui/more/screen/runtime/generate.mjs --check
       - run: bun client/core/mermaid/vendor-pele.mjs --check
