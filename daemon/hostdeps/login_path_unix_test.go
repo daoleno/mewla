@@ -64,7 +64,7 @@ func TestProbeLoginShellPathReadsAnInteractiveLoginShell(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
-	dirs, err := probeLoginShellPath(bash, home)
+	dirs, _, err := probeLoginShellPath(bash, home)
 	if err != nil || len(dirs) == 0 || dirs[0] != filepath.Join(home, "from rc", "bin") {
 		t.Fatalf("dirs = %q, %v", dirs, err)
 	}
@@ -80,7 +80,7 @@ func TestProbeLoginShellPathFromAProcessWithATerminal(t *testing.T) {
 	if os.Getenv("MEWLA_PROBE_CHILD") == "1" {
 		shell := os.Getenv("MEWLA_PROBE_SHELL")
 		start := time.Now()
-		dirs, err := probeLoginShellPath(shell, os.Getenv("HOME"))
+		dirs, _, err := probeLoginShellPath(shell, os.Getenv("HOME"))
 		fmt.Printf("PROBE took=%s dirs=%d err=%v\n", time.Since(start).Round(time.Millisecond), len(dirs), err)
 		return
 	}
@@ -109,5 +109,33 @@ func TestProbeLoginShellPathFromAProcessWithATerminal(t *testing.T) {
 	}
 	if !strings.Contains(line, "err=<nil>") || strings.Contains(line, "dirs=0 ") {
 		t.Fatalf("the probe from a process with a terminal: %q (output %q)", line, out)
+	}
+}
+
+// What switches an agent's own updates off is in the person's shell profile, and
+// a daemon that a service manager starts has only what that gives it.
+func TestLoginShellEnvReadsWhatThePersonExports(t *testing.T) {
+	for _, name := range []string{"bash", "zsh"} {
+		t.Run(name, func(t *testing.T) {
+			shell, err := exec.LookPath(name)
+			if err != nil {
+				t.Skip("no " + name)
+			}
+			home := t.TempDir()
+			for _, file := range []string{".bash_profile", ".zprofile"} {
+				if err := os.WriteFile(filepath.Join(home, file), []byte("export OPENCODE_DISABLE_AUTOUPDATE=1\nexport PI_SELF_UPDATE_COMMAND=\"npm i 'x y'\"\nexport SECRET=s\nGROK_DISABLE_AUTOUPDATER=1\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("HOME", home)
+			t.Setenv("ZDOTDIR", home)
+			dirs, env, err := probeLoginShellPath(shell, home)
+			if err != nil || len(dirs) == 0 {
+				t.Fatalf("dirs = %q, %v", dirs, err)
+			}
+			if len(env) != 3 || env["OPENCODE_DISABLE_AUTOUPDATE"] != "1" || env["PI_SELF_UPDATE_COMMAND"] != "npm i 'x y'" || env["GROK_DISABLE_AUTOUPDATER"] != "" {
+				t.Fatalf("read %q", env)
+			}
+		})
 	}
 }

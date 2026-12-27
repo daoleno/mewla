@@ -31,12 +31,18 @@ const (
 	loginPathTTL     = 10 * time.Minute
 	loginPathTimeout = 5 * time.Second
 	loginPathMarker  = "__MEWLA_LOGIN_PATH__"
+	loginEnvMarker   = "__MEWLA_LOGIN_ENV__"
 )
+
+// loginEnvNames are what a person switches an agent's own updates off with, in
+// their shell's profile. Nothing else of their environment is read.
+var loginEnvNames = []string{"GROK_DISABLE_AUTOUPDATER", "OPENCODE_DISABLE_AUTOUPDATE", "PI_SELF_UPDATE_COMMAND"}
 
 var (
 	loginPathMu      sync.Mutex
 	loginPathAt      time.Time
 	loginPathDirs    []string
+	loginEnv         map[string]string
 	loginPathRunning bool
 	// loginShellProbe reads the PATH a login shell sets up; tests replace it
 	// (loginProbeSet), and under go test only a replaced one runs.
@@ -54,14 +60,26 @@ func SetLoginShellProbe(probe func(shell, home string) ([]string, error)) func()
 		probe = func(string, string) ([]string, error) { return nil, nil }
 	}
 	previousSet := loginProbeSet
-	loginShellProbe, loginProbeSet = probe, true
-	loginPathAt, loginPathDirs = time.Time{}, nil
+	loginShellProbe, loginProbeSet = func(shell, home string) ([]string, map[string]string, error) {
+		dirs, err := probe(shell, home)
+		return dirs, nil, err
+	}, true
+	loginPathAt, loginPathDirs, loginEnv = time.Time{}, nil, nil
 	return func() {
 		loginPathMu.Lock()
 		defer loginPathMu.Unlock()
 		loginShellProbe, loginProbeSet = previous, previousSet
-		loginPathAt, loginPathDirs = time.Time{}, nil
+		loginPathAt, loginPathDirs, loginEnv = time.Time{}, nil, nil
 	}
+}
+
+// LoginShellEnv is what the person's login shell sets name, one of
+// loginEnvNames, to. It is read together with its PATH.
+func LoginShellEnv(name string) string {
+	LoginShellPathDirs()
+	loginPathMu.Lock()
+	defer loginPathMu.Unlock()
+	return loginEnv[name]
 }
 
 // LoginShellPathDirs is the PATH the person's login shell sets up, read at
@@ -86,13 +104,13 @@ func LoginShellPathDirs() []string {
 	loginPathMu.Unlock()
 	read := func() []string {
 		home, _ := os.UserHomeDir()
-		found, _ := probe(userShell(), home)
+		found, env, _ := probe(userShell(), home)
 		loginPathMu.Lock()
 		defer loginPathMu.Unlock()
 		loginPathRunning = false
 		loginPathAt = time.Now()
 		if found != nil {
-			loginPathDirs = found
+			loginPathDirs, loginEnv = found, env
 		}
 		return append([]string(nil), loginPathDirs...)
 	}
@@ -126,24 +144,31 @@ func userShell() string {
 // probeLoginShellPath runs the shell as an interactive login shell (that is
 // where nvm and friends add themselves) with no terminal and no input (a
 // session of its own, so not even the daemon's), and
-// reads the PATH it ends up with. A shell that hangs or fails reads nothing.
-func probeLoginShellPath(shell, home string) ([]string, error) {
+// reads the PATH it ends up with, and loginEnvNames. A shell that hangs or fails reads nothing.
+func probeLoginShellPath(shell, home string) ([]string, map[string]string, error) {
 	shell = strings.TrimSpace(shell)
 	if shell == "" || !filepath.IsAbs(shell) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	base := filepath.Base(shell)
 	script := `printf '\n` + loginPathMarker + `%s\n' "$PATH"`
+	// Asked of a plain sh that it starts, which has what the shell exports.
+	names := `; sh -c '`
+	for _, name := range loginEnvNames {
+		names += `printf "\n` + loginEnvMarker + name + `=%s\n" "$` + name + `"; `
+	}
+	names += `'`
+	script += names
 	args := []string{"-l", "-i", "-c", script}
 	switch base {
 	case "fish":
-		script = `printf '\n` + loginPathMarker + `%s\n' (string join : $PATH)`
+		script = `printf '\n` + loginPathMarker + `%s\n' (string join : $PATH)` + names
 		args = []string{"-l", "-i", "-c", script}
 	case "sh", "dash", "ash", "busybox":
 		// Not interactive: sh -i -c still reads only $ENV.
 		args = []string{"-l", "-c", script}
 	case "nu", "elvish", "xonsh", "pwsh":
-		return nil, nil
+		return nil, nil, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), loginPathTimeout)
 	defer cancel()
@@ -161,7 +186,12 @@ func probeLoginShellPath(shell, home string) ([]string, error) {
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	var dirs []string
+	env := map[string]string{}
 	for _, line := range strings.Split(string(out), "\n") {
+		if _, set, found := strings.Cut(line, loginEnvMarker); found {
+			name, value, _ := strings.Cut(set, "=")
+			env[name] = strings.TrimSpace(value)
+		}
 		if index := strings.Index(line, loginPathMarker); index >= 0 {
 			dirs = nil
 			for _, dir := range filepath.SplitList(strings.TrimSpace(line[index+len(loginPathMarker):])) {
@@ -172,9 +202,9 @@ func probeLoginShellPath(shell, home string) ([]string, error) {
 		}
 	}
 	if dirs == nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return dirs, nil
+	return dirs, env, nil
 }
 
 // nodeInstallDirs are the per-user directories Node version managers and

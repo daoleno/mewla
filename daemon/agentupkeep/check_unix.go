@@ -4,25 +4,17 @@ package agentupkeep
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
-	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
-	"github.com/creack/pty"
-
-	"github.com/daoleno/mewla/daemon/agentevents/codex"
-	"github.com/daoleno/mewla/daemon/codexctl"
+	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/ghosttyvt"
 	"github.com/daoleno/mewla/daemon/shellquote"
 	"github.com/daoleno/mewla/daemon/watcher"
@@ -30,7 +22,7 @@ import (
 	"github.com/daoleno/mewla/daemon/workerproc"
 )
 
-// checkTimeout bounds one whole check. It takes about five seconds; a cold
+// checkTimeout bounds one turn of a check. It takes about five seconds; a cold
 // disk or a busy computer takes longer, and running out of it is no verdict
 // about the version (errCheckLate).
 const checkTimeout = 2 * time.Minute
@@ -46,303 +38,55 @@ const (
 // version is not condemned; it is tried again another day.
 var errCheckLate = errors.New("the check did not finish")
 
+func late(err error) error { return fmt.Errorf("%w: %w", errCheckLate, err) }
+
 // inputReady is how Mewla reads an agent's screen; tests replace it.
 var inputReady = watcher.InputReady
 
-// A codexCheck starts one copy of Codex as Mewla starts a Worker's and has it
-// do one turn, in a home of its own: it never sees the person's config,
-// sign-in or databases (a newer Codex migrates those, and an older one may
-// not read them afterwards), and its model is a stand-in on this computer.
-type codexCheck struct {
-	// Program is the codex to check; Dir a private folder to do it in.
-	Program string
-	Dir     string
-	// PATH finds what Program needs (Node, for an npm install).
-	PATH string
-	// Mewla is this mewla's own binary, for the launch's server wait.
-	Mewla string
+// A bench is where a version is tried: a home of its own, so that it never
+// sees the person's config, sign-in or conversations (a newer version changes
+// those, and an older one may not read them afterwards), and a stand-in model
+// on this computer.
+type bench struct {
+	dir, home, cwd string
+	path           string
+	env            []string
+	model          *standInModel
 }
 
-// checkWord is what the turn's command prints; the stand-in model passes the
-// turn only when it comes back. endWord is the message that ends the turn.
-const (
-	checkWord = "mewla-check-ok"
-	endWord   = "mewla-check-end"
-)
-
-// Run returns the version that passed.
-func (c codexCheck) Run(ctx context.Context) (string, error) {
-	if !ghosttyvt.Available() {
-		return "", fmt.Errorf("%w: this Mewla has no terminal engine", errCheckLate)
+func newBench(dir, path string) (*bench, error) {
+	// Agents name their conversations by the folder as the system says it.
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
-	defer cancel()
-	version, err := c.run(ctx)
-	if err != nil && ctx.Err() != nil {
-		return version, fmt.Errorf("%w: %v", errCheckLate, err)
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
 	}
-	return version, err
-}
-
-func (c codexCheck) run(ctx context.Context) (string, error) {
-	home, cwd := filepath.Join(c.Dir, "home"), filepath.Join(c.Dir, "work")
-	codexHome := filepath.Join(home, ".codex")
-	for _, dir := range []string{codexHome, cwd, filepath.Join(c.Dir, "ctl"), filepath.Join(c.Dir, "tmp")} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return "", fmt.Errorf("%w: %v", errCheckLate, err)
+	b := &bench{dir: dir, home: filepath.Join(dir, "home"), cwd: filepath.Join(dir, "work"), path: path}
+	tmp := filepath.Join(dir, "tmp")
+	for _, folder := range []string{b.home, b.cwd, tmp} {
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			return nil, err
 		}
 	}
 	model, err := newStandInModel()
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", errCheckLate, err)
-	}
-	defer model.Close()
-	config := fmt.Sprintf("model = \"stand-in\"\nmodel_provider = \"standin\"\n[model_providers.standin]\nname = \"standin\"\nbase_url = %q\nwire_api = \"responses\"\nenv_key = \"STANDIN_KEY\"\n[analytics]\nenabled = false\n", model.URL)
-	if err := os.WriteFile(filepath.Join(codexHome, "config.toml"), []byte(config), 0o600); err != nil {
-		return "", fmt.Errorf("%w: %v", errCheckLate, err)
-	}
-	env := []string{
-		"HOME=" + home, "ZDOTDIR=" + home, "CODEX_HOME=" + codexHome, "TMPDIR=" + filepath.Join(c.Dir, "tmp"),
-		"PATH=" + c.PATH, "SHELL=/bin/sh", "TERM=xterm-256color", "LANG=C.UTF-8", "STANDIN_KEY=k",
-	}
-	// An app-server left by a crash would hold the folder.
-	defer endProcessesOf(codexHome)
-
-	version, err := codexVersion(ctx, c.Program, env)
-	if err != nil {
-		return "", err
-	}
-	if err := codexListsModels(ctx, c.Program, env); err != nil {
-		return version, err
-	}
-	command, err := work.PrepareDelegatedCommand(work.WorkerProviderCodex, shellquote.Word(c.Program))
-	if err != nil {
-		return version, fmt.Errorf("%w: %v", errCheckLate, err)
-	}
-	command, err = work.PrepareDelegatedWorkspace(command, cwd, map[string]string{"HOME": home, "CODEX_HOME": codexHome})
-	if err != nil {
-		return version, fmt.Errorf("%w: %v", errCheckLate, err)
-	}
-	launch, err := codex.Adapter{ControlDir: filepath.Join(c.Dir, "ctl"), Mewla: c.Mewla}.PrepareLaunch(command)
-	if err != nil || launch.Control == "" {
-		return version, fmt.Errorf("%w: the launch was not wrapped: %v", errCheckLate, err)
-	}
-	defer func() {
-		// Its socket may be outside Dir (platform.SocketPath).
-		for _, path := range []string{launch.Control, codex.ControlLogPath(launch.Control), codex.ControlPidPath(launch.Control)} {
-			_ = os.Remove(path)
-		}
-	}()
-	screen, err := startScreen(launch.Command, cwd, env)
-	if err != nil {
-		return version, fmt.Errorf("%w: %v", errCheckLate, err)
-	}
-	defer screen.Close()
-	started := time.Now()
-	ends := func(err error) error {
-		// Its launch waits this long for its server, and it ends without. A
-		// server that has no such option is a verdict, one that is slow is not.
-		if time.Since(started) >= codex.ServerWaitTimeout && c.serves(ctx, env) == nil {
-			return fmt.Errorf("%w: its server did not come up in time: %w", errCheckLate, err)
-		}
-		return fmt.Errorf("%w\n%s", err, tailOf(codex.ControlLogPath(launch.Control)))
-	}
-	// Time alone is no verdict: a busy computer draws late. A screen that
-	// Mewla cannot read is one that shows the whole turn and still does not
-	// read as ready.
-	ready, err := screen.waitFor(ctx, readyWait, func(text string) bool { return inputReady(command, text) })
-	if err != nil {
-		return version, ends(err)
-	}
-	if err := codexTurn(ctx, launch.Control, model); err != nil {
-		return version, fmt.Errorf("%w\n%s", err, tailOf(codex.ControlLogPath(launch.Control)))
-	}
-	if ready {
-		return version, nil
-	}
-	if shown, err := screen.waitFor(ctx, checkTimeout, func(text string) bool { return strings.Contains(text, endWord) }); err != nil {
-		return version, err
-	} else if !shown {
-		return version, fmt.Errorf("%w: its screen does not show the turn", errCheckLate)
-	}
-	ready, err = screen.waitFor(ctx, settleWait, func(text string) bool { return inputReady(command, text) })
-	if err == nil && !ready {
-		err = fmt.Errorf("Mewla does not read its screen as ready:\n%s", screen.text())
-	}
-	return version, err
-}
-
-// serves asks for the option of Codex's server that Mewla's launch needs.
-func (c codexCheck) serves(ctx context.Context, env []string) error {
-	cmd := exec.CommandContext(ctx, c.Program, "app-server", "--listen", "stdio://", "--help")
-	cmd.Env, cmd.WaitDelay = env, 2*time.Second
-	err := cmd.Run()
-	if noVerdict(err) {
-		return nil
-	}
-	return err
-}
-
-func tailOf(path string) string {
-	raw, _ := os.ReadFile(path)
-	if len(raw) > 600 {
-		raw = raw[len(raw)-600:]
-	}
-	return strings.TrimSpace(string(raw))
-}
-
-// codexListsModels: the list behind Mewla's pickers is there and not empty.
-func codexListsModels(ctx context.Context, program string, env []string) error {
-	cmd := exec.CommandContext(ctx, program, "debug", "models", "--bundled")
-	cmd.Env, cmd.WaitDelay = env, 2*time.Second
-	out, err := cmd.Output()
-	if err != nil {
-		if noVerdict(err) {
-			err = fmt.Errorf("%w: %w", errCheckLate, err)
-		}
-		return fmt.Errorf("it does not list its models: %w", err)
-	}
-	var list struct {
-		Models []struct {
-			Slug string `json:"slug"`
-		} `json:"models"`
-	}
-	if err := json.Unmarshal(out, &list); err != nil || len(list.Models) == 0 || list.Models[0].Slug == "" {
-		return errors.New("its model list does not read as before")
-	}
-	return nil
-}
-
-// codexTurn sends one message the way Mewla does and waits for the turn to
-// end with its command having run.
-func codexTurn(ctx context.Context, socket string, model *standInModel) error {
-	var client *codexctl.Client
-	for client == nil {
-		var err error
-		client, err = codexctl.Open(ctx, socket, codexctl.DialOptions{})
-		// Not there yet: until the whole check is late.
-		if errors.Is(err, codexctl.ErrConnect) && pause(ctx, 250*time.Millisecond) == nil {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf("its control connection does not answer: %w", err)
-		}
-	}
-	defer client.Close()
-	var thread string
-	for thread == "" {
-		ids, err := client.LoadedThreadIDs(ctx)
-		if err != nil {
-			return fmt.Errorf("its thread list does not read: %w", err)
-		}
-		if len(ids) > 0 {
-			thread = ids[0]
-			break
-		}
-		if err := pause(ctx, 100*time.Millisecond); err != nil {
-			return errors.New("it started no thread")
-		}
-	}
-	if _, err := client.StartTurn(ctx, thread, "mewla-check", "Check", nil); err != nil {
-		return fmt.Errorf("it takes no message: %w", err)
-	}
-	for {
-		answered, ran := model.state()
-		if answered {
-			if !ran {
-				return errors.New("the turn's command did not run")
-			}
-			// The turn is over for Mewla once the server says so.
-			status, err := client.ReadStatus(ctx, thread, "")
-			if err == nil && status.Thread != nil && status.Thread.State == "idle" {
-				return nil
-			}
-		}
-		if err := pause(ctx, 100*time.Millisecond); err != nil {
-			if answered {
-				return errors.New("the turn does not end")
-			}
-			return errors.New("the turn did not reach its model")
-		}
-	}
-}
-
-// screenProgram is a program in a terminal of its own, read as a Session's is.
-type screenProgram struct {
-	cmd  *exec.Cmd
-	pty  *os.File
-	term *ghosttyvt.Terminal
-	done chan struct{}
-}
-
-func startScreen(command, dir string, env []string) (*screenProgram, error) {
-	const cols, rows = 100, 36
-	term, err := ghosttyvt.New(ghosttyvt.Options{Cols: cols, Rows: rows})
-	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command("/bin/sh", "-c", command)
-	cmd.Dir, cmd.Env = dir, env
-	file, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: cols, Rows: rows})
-	if err != nil {
-		term.Close()
-		return nil, err
+	b.model = model
+	// Nothing of the person's, and no way to the network: the model is here.
+	b.env = []string{
+		"HOME=" + b.home, "ZDOTDIR=" + b.home, "TMPDIR=" + tmp, "PATH=" + path,
+		"SHELL=/bin/sh", "TERM=xterm-256color", "LANG=C.UTF-8", "STANDIN_KEY=k",
+		"HTTP_PROXY=http://127.0.0.1:9", "HTTPS_PROXY=http://127.0.0.1:9", "NO_PROXY=127.0.0.1,localhost",
+		"http_proxy=http://127.0.0.1:9", "https_proxy=http://127.0.0.1:9", "no_proxy=127.0.0.1,localhost",
 	}
-	s := &screenProgram{cmd: cmd, pty: file, term: term, done: make(chan struct{})}
-	go func() {
-		defer close(s.done)
-		buf := make([]byte, 32<<10)
-		for {
-			n, err := file.Read(buf)
-			if n > 0 {
-				if out := term.Write(buf[:n]); len(out.Reply) > 0 {
-					_, _ = file.Write(out.Reply)
-				}
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
-	return s, nil
+	return b, nil
 }
 
-func (s *screenProgram) text() string {
-	text, _ := s.term.Capture(ghosttyvt.CaptureOptions{Scope: ghosttyvt.ScopeScreen, Trim: true})
-	return text
-}
-
-// waitFor reports whether the screen comes to look like what is wanted within
-// limit. It is an error when the program ends.
-func (s *screenProgram) waitFor(ctx context.Context, limit time.Duration, wanted func(text string) bool) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
-	for {
-		if wanted(s.text()) {
-			return true, nil
-		}
-		select {
-		case <-s.done:
-			return false, fmt.Errorf("it ends at start:\n%s", s.text())
-		default:
-		}
-		if pause(ctx, 150*time.Millisecond) != nil {
-			return false, nil
-		}
-	}
-}
-
-func (s *screenProgram) Close() {
-	// pty.Start made it a session leader: its group is its own pid.
-	_ = syscall.Kill(-s.cmd.Process.Pid, syscall.SIGKILL)
-	_ = s.cmd.Wait()
-	_ = s.pty.Close()
-	<-s.done
-	s.term.Close()
-}
-
-// endProcessesOf ends what still runs with a check's CODEX_HOME.
-func endProcessesOf(codexHome string) {
+// Close ends what still runs in the bench's home.
+func (b *bench) Close() {
+	b.model.Close()
 	records, err := workerproc.Processes(true)
 	if err != nil {
 		return
@@ -351,88 +95,265 @@ func endProcessesOf(codexHome string) {
 		if p.UID != 0 && p.UID != os.Getuid() {
 			continue
 		}
-		if pid != os.Getpid() && slices.Contains(workerproc.Environ(pid), "CODEX_HOME="+codexHome) {
+		if pid != os.Getpid() && slices.Contains(workerproc.Environ(pid), "HOME="+b.home) {
 			_ = syscall.Kill(pid, syscall.SIGKILL)
 		}
 	}
 }
 
-// standInModel is a Responses API on this computer that runs one command and
-// then ends the turn.
-type standInModel struct {
-	URL    string
-	server *http.Server
-
-	mu       sync.Mutex
-	requests int
-	answered bool
-	ran      bool
+// write puts a file into the bench's home.
+func (b *bench) write(name, content string) error {
+	path := filepath.Join(b.home, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(content), 0o600)
 }
 
-func newStandInModel() (*standInModel, error) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+// command is the launch line of a delegated Worker with program.
+func (b *bench) command(provider, program, resume string) (string, error) {
+	command := shellquote.Word(program)
+	var err error
+	if resume != "" {
+		if command, err = work.WithProviderResumeToken(provider, command, resume); err != nil {
+			return "", err
+		}
+	}
+	if command, err = work.PrepareDelegatedCommand(provider, command); err != nil {
+		return "", err
+	}
+	return work.PrepareDelegatedWorkspace(command, b.cwd, map[string]string{"HOME": b.home, "CODEX_HOME": filepath.Join(b.home, ".codex"), "CLAUDE_CONFIG_DIR": ""})
+}
+
+// tryout is how one agent is tried.
+type tryout struct {
+	says *regexp.Regexp
+	// setup points the agent at the bench's model.
+	setup func(ctx context.Context, b *bench, program string) error
+	// turn starts program as Mewla starts a Worker's, in the conversation
+	// resume when it is not "", and has it do one turn. It returns the
+	// conversation, and the screen, still open.
+	turn func(ctx context.Context, b *bench, program, resume string) (string, *screenProgram, error)
+	// beside has an open old one do another turn next to the new version.
+	beside func(ctx context.Context, b *bench, program, id string, old *screenProgram) error
+}
+
+// check tries a version: it does one turn from the start, and goes on with a
+// conversation of the version that runs now, as a Session that is started
+// again does.
+func (a tryout) check(ctx context.Context, t trial) (verdict, error) {
+	if !ghosttyvt.Available() {
+		return verdict{}, late(errors.New("this Mewla has no terminal engine"))
+	}
+	version, err := a.fresh(ctx, t, t.Program)
+	if err != nil && t.Old != "" && ctx.Err() == nil {
+		// Whose fault it is, says the version that runs now.
+		if _, oldErr := a.fresh(ctx, t, t.Old); oldErr != nil {
+			return verdict{Version: version}, late(fmt.Errorf("the version that runs now does not pass either (%.200v): %w", oldErr, err))
+		}
+		first := err
+		if version, err = a.fresh(ctx, t, t.Program); err != nil {
+			// Twice, with the other one well in between: slow is no excuse.
+			return verdict{Version: version}, fmt.Errorf("%.600v", errors.Join(first, err))
+		}
+	}
+	if err != nil || t.Old == "" {
+		return verdict{Version: version, Resumes: err == nil}, err
+	}
+	return a.goOn(ctx, t, version)
+}
+
+func (a tryout) bench(ctx context.Context, t trial, program string) (*bench, func(), error) {
+	dir, err := os.MkdirTemp(t.Dir, "bench-")
 	if err != nil {
-		return nil, err
+		return nil, nil, late(err)
 	}
-	m := &standInModel{URL: "http://" + listener.Addr().String() + "/v1"}
-	m.server = &http.Server{Handler: http.HandlerFunc(m.serve), ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = m.server.Serve(listener) }()
-	return m, nil
+	b, err := newBench(dir, t.PATH)
+	if err != nil {
+		return nil, nil, late(err)
+	}
+	done := func() {
+		b.Close()
+		_ = os.RemoveAll(dir)
+	}
+	if err := a.setup(ctx, b, program); err != nil {
+		done()
+		return nil, nil, err
+	}
+	return b, done, nil
 }
 
-func (m *standInModel) Close() { _ = m.server.Close() }
-
-func (m *standInModel) state() (answered, ran bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.answered, m.ran
+// fresh has program do one turn in a home of its own.
+func (a tryout) fresh(ctx context.Context, t trial, program string) (string, error) {
+	limited, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	b, done, err := a.bench(limited, t, program)
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	version, err := versionIn(limited, a.says, program, b.env)
+	if err != nil {
+		return "", err
+	}
+	_, screen, err := a.turn(limited, b, program, "")
+	if screen != nil {
+		screen.Close()
+	}
+	if err != nil && limited.Err() != nil && !errors.Is(err, errCheckLate) {
+		err = late(err)
+	}
+	return version, err
 }
 
-func (m *standInModel) serve(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || !strings.HasSuffix(strings.TrimRight(r.URL.Path, "/"), "/responses") {
-		http.NotFound(w, r)
-		return
+// goOn has the old version do a turn and the new one the next.
+func (a tryout) goOn(ctx context.Context, t trial, version string) (verdict, error) {
+	passed := verdict{Version: version}
+	oldCtx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	b, done, err := a.bench(oldCtx, t, t.Old)
+	if err != nil {
+		return passed, err
 	}
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 16<<20))
-	var request struct {
-		Input []json.RawMessage `json:"input"`
-		Tools []struct {
-			Name string `json:"name"`
-		} `json:"tools"`
+	defer done()
+	id, screen, err := a.turn(oldCtx, b, t.Old, "")
+	if err == nil && id != "" && a.beside != nil {
+		if err := a.beside(oldCtx, b, t.Program, id, screen); err != nil {
+			logger.Info("an open one of the version before does not go on beside the new one", "version", version, applog.Err(err))
+			passed.Closed = true
+		}
 	}
-	_ = json.Unmarshal(body, &request)
-	last := ""
-	if n := len(request.Input); n > 0 {
-		last = string(request.Input[n-1])
+	if screen != nil {
+		screen.Close()
 	}
-	hasTool := false
-	for _, tool := range request.Tools {
-		hasTool = hasTool || tool.Name == "exec_command"
+	if err != nil || id == "" {
+		// The new one works, and this cannot be asked of it.
+		logger.Info("the version that runs now does no turn to go on from", "version", version, applog.Err(err))
+		passed.Closed = a.beside != nil
+		return passed, ctx.Err()
 	}
-	m.mu.Lock()
-	m.requests++
-	id := m.requests
-	item := map[string]any{"type": "message", "id": fmt.Sprintf("msg_%d", id), "role": "assistant", "status": "completed",
-		"content": []any{map[string]any{"type": "output_text", "text": endWord, "annotations": []any{}}}}
-	switch {
-	case strings.Contains(last, `"function_call_output"`):
-		m.ran, m.answered = strings.Contains(last, checkWord), true
-	case hasTool:
-		// The word is put together by the shell, so that only a command that
-		// ran has it in its output.
-		arguments, _ := json.Marshal(map[string]string{"cmd": "printf '%s-%s-%s\\n' mewla check ok"})
-		item = map[string]any{"type": "function_call", "id": fmt.Sprintf("fc_%d", id), "call_id": fmt.Sprintf("call_%d", id), "name": "exec_command", "arguments": string(arguments)}
+	resume := func() error {
+		limited, cancel := context.WithTimeout(ctx, checkTimeout)
+		defer cancel()
+		_, screen, err := a.turn(limited, b, t.Program, id)
+		if screen != nil {
+			screen.Close()
+		}
+		if err != nil && limited.Err() != nil {
+			err = late(err)
+		}
+		return err
 	}
-	m.mu.Unlock()
-	w.Header().Set("Content-Type", "text/event-stream")
-	response := map[string]any{"id": fmt.Sprintf("resp_%d", id)}
-	for _, event := range []map[string]any{
-		{"type": "response.created", "response": response},
-		{"type": "response.output_item.done", "output_index": 0, "item": item},
-		{"type": "response.completed", "response": map[string]any{"id": response["id"], "status": "completed", "output": []any{item},
-			"usage": map[string]any{"input_tokens": 1, "input_tokens_details": map[string]any{"cached_tokens": 0}, "output_tokens": 1, "output_tokens_details": map[string]any{"reasoning_tokens": 0}, "total_tokens": 2}}},
-	} {
-		raw, _ := json.Marshal(event)
-		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event["type"], raw)
+	if err := resume(); err != nil {
+		if errors.Is(err, errCheckLate) && ctx.Err() == nil {
+			err = resume()
+		}
+		if err != nil {
+			return passed, fmt.Errorf("it does not go on with a conversation of the version before: %w", err)
+		}
+	}
+	passed.Resumes = true
+	return passed, nil
+}
+
+// sent is one message on its way, for turnOn.
+type sent struct {
+	command string
+	// send submits the message; it is typed when nil.
+	send func(ctx context.Context, screen *screenProgram) error
+	// over reports whether the agent says that the turn has ended; nil when
+	// the end of it shows in the conversation alone.
+	over func(ctx context.Context) (bool, error)
+	// read is Mewla's reading of the conversation.
+	read func(ctx context.Context) (string, work.CodexConversation, error)
+	// ends says more about a program that ended.
+	ends func(err error) error
+}
+
+// turnOn has the agent on screen do one turn, and Mewla read it.
+func (b *bench) turnOn(ctx context.Context, screen *screenProgram, s sent) (string, error) {
+	ends := s.ends
+	if ends == nil {
+		ends = func(err error) error { return err }
+	}
+	word := b.model.begin()
+	reads := func(text string) bool { return inputReady(s.command, text) }
+	// Time alone is no verdict: a busy computer draws late. A screen that
+	// Mewla cannot read is one that shows the whole turn and still does not
+	// read as ready.
+	ready, err := screen.waitFor(ctx, readyWait, reads)
+	if err != nil {
+		return "", ends(err)
+	}
+	if s.send == nil {
+		err = screen.say(ctx, "Check")
+	} else {
+		err = s.send(ctx, screen)
+	}
+	if err != nil {
+		return "", ends(fmt.Errorf("it takes no message: %w", err))
+	}
+	for over := false; !over; {
+		answered, ran := b.model.state()
+		if answered && !ran {
+			return "", errors.New("the turn's command did not run")
+		}
+		if answered {
+			if s.over == nil {
+				break
+			}
+			if over, err = s.over(ctx); err != nil {
+				return "", err
+			}
+		}
+		if ended, err := screen.waitFor(ctx, 100*time.Millisecond, func(string) bool { return over }); err != nil {
+			return "", ends(err)
+		} else if !ended && ctx.Err() != nil {
+			if answered {
+				return "", errors.New("the turn does not end")
+			}
+			return "", fmt.Errorf("the turn did not reach its model:\n%s", screen.text())
+		}
+	}
+	id, err := b.read(ctx, word, s.read)
+	if err != nil {
+		return "", err
+	}
+	if ready {
+		return id, nil
+	}
+	if shown, err := screen.waitFor(ctx, checkTimeout, func(text string) bool { return strings.Contains(text, word) }); err != nil {
+		return "", err
+	} else if !shown {
+		return "", late(errors.New("its screen does not show the turn"))
+	}
+	ready, err = screen.waitFor(ctx, settleWait, reads)
+	if err == nil && !ready {
+		err = fmt.Errorf("Mewla does not read its screen as ready:\n%s", screen.text())
+	}
+	return id, err
+}
+
+// read waits until Mewla finds the turn in the conversation: the command with
+// what it printed, and the last words.
+func (b *bench) read(ctx context.Context, word string, read func(ctx context.Context) (string, work.CodexConversation, error)) (string, error) {
+	limited, cancel := context.WithTimeout(ctx, 3*settleWait)
+	defer cancel()
+	for {
+		id, conversation, err := read(limited)
+		ran, said := false, false
+		for _, event := range conversation.Events {
+			ran = ran || strings.Contains(event.Output+event.Body, checkWord)
+			said = said || strings.Contains(event.Body, word)
+		}
+		if err == nil && ran && said {
+			return id, nil
+		}
+		if pause(limited, 200*time.Millisecond) != nil {
+			if err == nil {
+				err = fmt.Errorf("%d entries, the command %t, the reply %t %s", len(conversation.Events), ran, said, conversation.Reason)
+			}
+			return "", fmt.Errorf("Mewla does not find the turn in its conversation: %w", err)
+		}
 	}
 }

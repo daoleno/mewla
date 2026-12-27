@@ -74,6 +74,15 @@ describe("The agents on a computer's page", () => {
     await app.waitFor("text:Updates once its turn ends");
   });
 
+  test("a pi that is open says that its update waits until it is closed", async () => {
+    const pi = { id: "pi", version: "1.8.0", waiting: true, open: true };
+    const app = await page({ [`GET ${URL}`]: json({ agents: [FAILED, pi] }), [`POST ${URL}`]: json({ agents: [FAILED, pi] }) });
+    await app.waitFor("id:computer-agent-codex-retry");
+    expect(app.shows("text:Updates once it is closed")).toBe(false);
+    await app.press("id:computer-agent-codex-retry");
+    await app.waitFor("text:Updates once it is closed");
+  });
+
   test("one Mewla may not update gives its command to copy", async () => {
     const app = await page({ [`GET ${URL}`]: json({ agents: [{ ...FAILED, reason: "not_writable" }] }) });
     await app.waitFor("text:It needs an administrator to update to 0.180.0");

@@ -15,6 +15,20 @@ pickPlatform(/Windows/.test(navigator.userAgent) ? 'ps' : /Macintosh/.test(navig
 
 const one = selector => document.querySelector(selector)
 
+// Follow the Android guide's public Play switch. Until then the guide starts with joining the testers group.
+if (document.documentElement.dataset.phone !== 'ios') {
+  fetch('get/moved.json', { cache: 'no-store' })
+    .then(response => response.ok ? response.json() : null)
+    .then(moved => {
+      if (typeof moved?.play !== 'string' || !moved.play.startsWith('https://play.google.com/')) return
+      const button = one('.on-android .download')
+      button.href = moved.play
+      button.lastChild.textContent = ' Get it on Google Play'
+      one('.apps a[href="get/android/"]').lastChild.textContent = ' Android · Google Play'
+    })
+    .catch(() => {})
+}
+
 // The address beside step 2 on a phone: the phone's own share sheet, or a copy where it has none.
 const send = one('.send')
 const sendIcon = name => send.querySelector('use').setAttribute('href', '#' + name)

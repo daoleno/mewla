@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -22,21 +23,31 @@ func waitScript(t *testing.T) string {
 	return path
 }
 
-// TestRealCodexPassesTheCheck runs the check on an installed Codex. It uses no
-// account and no tokens:
+// TestRealAgentsPassTheCheck runs the checks on installed agents. It uses no
+// account, no tokens and no network. OLD is the version before, to go on from:
 //
-//	MEWLA_TEST_CODEX=/path/to/codex go test -tags ghosttyvt ./agentupkeep -run TestRealCodexPasses
-func TestRealCodexPassesTheCheck(t *testing.T) {
-	program := os.Getenv("MEWLA_TEST_CODEX")
-	if program == "" {
-		t.Skip("set MEWLA_TEST_CODEX to a codex to check")
+//	MEWLA_TEST_CODEX=/path/to/codex [MEWLA_TEST_CODEX_OLD=/path] go test -tags ghosttyvt ./agentupkeep -run TestRealAgentsPass
+//
+// and the same with GROK, PI, OPENCODE and CLAUDE.
+func TestRealAgentsPassTheCheck(t *testing.T) {
+	for _, k := range kinds(waitScript(t)) {
+		name := "MEWLA_TEST_" + strings.ToUpper(k.id)
+		program := os.Getenv(name)
+		if program == "" {
+			continue
+		}
+		t.Run(k.id, func(t *testing.T) {
+			started := time.Now()
+			passed, err := k.check(context.Background(), trial{Program: program, Old: os.Getenv(name + "_OLD"), Dir: t.TempDir(), PATH: filepath.Dir(program) + ":" + os.Getenv("PATH")})
+			if err != nil {
+				t.Fatalf("%s %+v: %v", k.name, passed, err)
+			}
+			if os.Getenv(name+"_OLD") != "" && !passed.Resumes {
+				t.Fatalf("%s %+v does not go on", k.name, passed)
+			}
+			t.Logf("%s passed in %s: %+v", k.name, time.Since(started).Round(100*time.Millisecond), passed)
+		})
 	}
-	started := time.Now()
-	version, err := codexCheck{Program: program, Dir: t.TempDir(), PATH: filepath.Dir(program) + ":" + os.Getenv("PATH"), Mewla: waitScript(t)}.Run(context.Background())
-	if err != nil {
-		t.Fatalf("Codex %s: %v", version, err)
-	}
-	t.Logf("Codex %s passed in %s", version, time.Since(started).Round(100*time.Millisecond))
 }
 
 // TestRealCodexCheckTellsSlowFromBroken puts a script before the real Codex.
@@ -52,7 +63,7 @@ func TestRealCodexCheckTellsSlowFromBroken(t *testing.T) {
 		if err := os.WriteFile(wrapped, []byte("#!/bin/sh\n"+script+"\nexec "+program+" \"$@\"\n"), mode); err != nil {
 			t.Fatal(err)
 		}
-		_, err := codexCheck{Program: wrapped, Dir: t.TempDir(), PATH: dir + ":" + os.Getenv("PATH"), Mewla: waitScript(t)}.Run(context.Background())
+		_, err := checkCodex(context.Background(), trial{Program: wrapped, Dir: t.TempDir(), PATH: dir + ":" + os.Getenv("PATH")}, waitScript(t))
 		t.Logf("%.300v", err)
 		return err
 	}
