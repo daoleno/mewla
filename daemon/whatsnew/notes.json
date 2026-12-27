@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.5.21",
+      "date": "2026-12-27",
+      "highlights": [],
+      "fixes": [
+        "Fixed a brief blank screen when Mewla updates itself on Android."
+      ]
+    },
+    {
       "version": "0.5.20",
       "date": "2026-12-27",
       "highlights": [],

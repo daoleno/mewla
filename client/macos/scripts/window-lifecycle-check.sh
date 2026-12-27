@@ -66,7 +66,7 @@ shown=$(count "window: main shown")
 open -a "$D/$APP.app"
 wait_more "window: main shown" "$shown" 15 && echo "2. reopened: the window shows again" || fail "the Dock's reopen did not show the window"
 sleep 3
-# Mewla's one window: NSH 0.11's empty host window came up beside it (src/reopen.rs), as big as the window.
+# Mewla's one window: NSH 0.11.0's empty host window came up beside it (longbridge/nsh#7582, fixed in 0.11.1), as big as the window.
 one_window() { local n; n=$(on_screen | grep -c "^$(on_screen | sort -t x -k1 -rn | head -1)$"); [ "$n" = 1 ] && echo "$1 one window, no empty one beside it" || fail "$1 $n windows of Mewla's size after the Dock's reopen ($(on_screen | tr '\n' ' '))"; }
 one_window 2.
 shot reopened
