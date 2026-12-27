@@ -260,6 +260,11 @@ open but nothing has come back over it for 25 seconds. The app shows the
 computer as offline then. Mewla opens the link anew by itself after about 45
 seconds, or after 2 minutes while something still arrives.
 
+"Offline or out of reach from here" means this computer cannot connect to it.
+The other computer may be off, or the way between them may be broken. When
+this computer itself has lost Mewla Relay, the list says so in its first line,
+with the time. Ask from a computer on another network to tell the two apart.
+
 ## Remove a computer
 
 **Remove computer** in its details: your other computers forget it, it
