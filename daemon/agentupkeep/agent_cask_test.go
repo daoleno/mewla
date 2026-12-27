@@ -15,7 +15,7 @@ import (
 )
 
 func TestHomebrewUpdatesOnlyTheInspectedCask(t *testing.T) {
-	for _, scenario := range []string{"stable", "latest", "pinned", "new dependency", "recipe changed", "foreign receipt", "new preference", "bad download", "installed check failed", "lost receipt", "stale receipt", "nonzero exit", "wrong version", "busy during final query", "disabled during final query", "foreign during final query", "external after swap"} {
+	for _, scenario := range []string{"stable", "latest", "pinned", "new dependency", "recipe changed", "foreign receipt", "new preference", "bad download", "installed check failed", "lost receipt", "malformed receipt", "cancel-info", "stale receipt", "nonzero exit", "wrong version", "busy during final query", "disabled during final query", "foreign during final query", "external after swap"} {
 		t.Run(scenario, func(t *testing.T) {
 			home := updateHome(t)
 			root := filepath.Join(home, "brew")
@@ -70,6 +70,7 @@ case "$1" in
 info)
   if test -e "$HOME/asked-info"; then
     case "$(cat "$HOME/scenario")" in
+      "cancel-info") touch "$HOME/cancel"; sleep 1 ;;
       "busy during final query") touch "$HOME/busy" ;;
       "disabled during final query") mkdir -p "$HOME/.claude"; echo '{"env":{"DISABLE_UPDATES":"true"}}' > "$HOME/.claude/settings.json" ;;
       "foreign during final query") echo '{"source":{"tap":"other/tap","version":"2.1.351"}}' > "$HOME/brew/Caskroom/$4/.metadata/INSTALL_RECEIPT.json" ;;
@@ -89,6 +90,7 @@ upgrade)
   echo updated > "$room/unrelated/preserve"
   receipt="$room/.metadata/INSTALL_RECEIPT.json"
   case "$(cat "$HOME/scenario")" in
+    "malformed receipt") printf '{' > "$receipt"; exit 1 ;;
     "lost receipt") rm "$receipt"; exit 1 ;;
     "stale receipt") exit 0 ;;
   esac
@@ -124,14 +126,29 @@ esac
 				}
 				return verdict{Version: saysNow(tr.Program), Resumes: true}, nil
 			}
-			k.Pass(context.Background())
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if scenario == "cancel-info" {
+				go func() {
+					for !present(filepath.Join(home, "cancel")) {
+						select {
+						case <-ctx.Done():
+							return
+						case <-time.After(time.Millisecond):
+						}
+					}
+					cancel()
+				}()
+			}
+			k.Pass(ctx)
 			calls, _ := os.ReadFile(filepath.Join(home, "commands"))
 			upgraded := scenario == "stable" || scenario == "latest"
 			got := k.status()
-			if upgraded != (got.Version == "2.1.352") || saysNow(program) != got.Version || asked(home) != "" || k.rec.Installing != nil {
+			held := scenario == "external after swap" || scenario == "cancel-info"
+			if upgraded != (got.Version == "2.1.352") || !held && saysNow(program) != got.Version || asked(home) != "" || (k.rec.Installing != nil) != held {
 				t.Fatalf("%+v, calls %s, update %s", got, calls, asked(home))
 			}
-			rejected := scenario == "lost receipt" || scenario == "stale receipt" || scenario == "nonzero exit" || scenario == "installed check failed"
+			rejected := scenario == "malformed receipt" || scenario == "lost receipt" || scenario == "stale receipt" || scenario == "nonzero exit" || scenario == "installed check failed"
 			ran := upgraded || rejected || scenario == "external after swap"
 			if ran != strings.Contains(string(calls), "upgrade ") {
 				t.Fatalf("unexpected upgrade: %s", calls)
@@ -147,7 +164,13 @@ esac
 			if scenario == "busy during final query" && !got.Waiting {
 				t.Fatal(got)
 			}
-			if scenario == "external after swap" && (got.Version != "2.1.360" || got.Reason != "" || !strings.Contains(string(receipt), "2.1.360") || k.rec.Skipped != "") {
+			if held && (k.Launching() == nil || !present(k.rec.Installing.Kept.Dir)) {
+				t.Fatal("dropped the backup or admitted a launch")
+			}
+			if scenario == "cancel-info" && (ctx.Err() == nil || saysNow(program) != from || !strings.Contains(string(receipt), from)) {
+				t.Fatal("changed install after cancellation")
+			}
+			if scenario == "external after swap" && (saysNow(program) != "2.1.360" || got.Reason != ReasonRecovery || !strings.Contains(string(receipt), "2.1.360") || k.rec.Skipped != "") {
 				t.Fatalf("external release changed: %+v", got)
 			}
 			if scenario == "pinned" && got.Reason != ReasonPinned {

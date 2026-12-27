@@ -55,7 +55,8 @@ type brainNote struct {
 	// Behind is since when its agent has another version.
 	Behind time.Time `json:"behind,omitzero"`
 	// Goes is the version that goes on with a conversation of this one.
-	Goes string `json:"goes,omitempty"`
+	Goes  string      `json:"goes,omitempty"`
+	Proof *checkProof `json:"proof,omitempty"`
 	// Refused is a version it is not moved to, RetryAt when one that could not
 	// be tried is tried again.
 	Refused string    `json:"refused,omitempty"`
@@ -107,7 +108,7 @@ func (k *keeper) brainEnds(ctx context.Context, copy agentcopy.Copy, version str
 		return true
 	}
 	session := k.restingBrain()
-	if session == "" || r.Resumed != version {
+	if session == "" || r.Resumed != version || r.Proof == nil || !samePlace(r.Proof.Place, copy) || r.Proof.From != r.Version || r.Proof.Version != version || copy.Unconfirmed {
 		return false
 	}
 	k.move(session, version)
@@ -138,7 +139,7 @@ func (k *keeper) followBrain(ctx context.Context) {
 	k.passMu.Lock()
 	defer k.passMu.Unlock()
 	copy, err := k.resolve(k.command())
-	if err != nil {
+	if err != nil || copy.Unconfirmed {
 		return
 	}
 	path := k.path()
@@ -187,11 +188,22 @@ func (k *keeper) followBrain(ctx context.Context) {
 	if note.Refused == version || now.Before(note.RetryAt) || !brain.movable(now, note.Behind) {
 		return
 	}
-	proven := r.Resumed == version
-	if k.id == "claude" {
-		proven = proven && r.ResumedFrom == note.Version && samePlace(r.Copy, copy)
+	target, err := k.identify(copy.Program)
+	if err != nil {
+		return
 	}
-	if !proven && note.Goes != version && !k.resumes(ctx, copy, path, version, &note) {
+	proven := r.Resumed == version && r.Proof.matches(copy, version, target) && r.Proof.From == note.Version
+	if !note.Proof.matches(copy, version, target) || note.Proof.From != note.Version {
+		note.Goes, note.Proof = "", nil
+	}
+	if !proven && note.Goes != version {
+		if !k.resumes(ctx, copy, path, version, &note) {
+			return
+		}
+		note.Proof = &checkProof{Place: copy, Version: version, Digest: target, From: note.Version}
+	}
+	if after, err := k.identify(copy.Program); err != nil || after != target {
+		note.Goes, note.Proof = "", nil
 		return
 	}
 	if current, err := k.resolve(k.command()); err != nil || current != copy {

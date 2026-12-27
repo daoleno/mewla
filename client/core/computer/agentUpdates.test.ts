@@ -29,6 +29,7 @@ describe("an agent that stays behind", () => {
     expect(behindNote({ ...agent, reason: "pinned" })?.text).toBe("Version pinned in update settings");
     expect(behindNote({ ...agent, reason: "managed" })?.action).toBeUndefined();
     expect(behindNote({ ...agent, reason: "package_manager", latest: "2.1.358", command: "claude doctor" })?.action).toBe("copy");
+    expect(behindNote({ id: "codex", reason: "recovery" })).toEqual({ text: "Update paused · Mewla couldn’t verify this installation" });
   });
 
   test("one that waits says what for", () => {

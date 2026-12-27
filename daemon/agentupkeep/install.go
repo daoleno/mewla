@@ -35,13 +35,11 @@ type source interface {
 	// Stage puts version, the newest release, in dir and returns its program.
 	Stage(ctx context.Context, dir, version string) (string, error)
 	// Install makes version the installed one. dir is the folder Stage was
-	// given, or an empty one when version passed the check before.
+	// given.
 	Install(ctx context.Context, dir, version string) error
 	// Keeps is what Install replaces, and a folder on the same disk to set
 	// it aside in.
 	Keeps() (dir string, paths []string)
-	// Tidy removes what an Install that was cut off left in its way.
-	Tidy()
 	// Command is what a person would type for it.
 	Command() string
 }
@@ -77,7 +75,7 @@ func startupCheckOff(codexHome string) bool {
 		Check *bool `toml:"check_for_update_on_startup"`
 	}
 	_, err := toml.DecodeFile(filepath.Join(codexHome, "config.toml"), &config)
-	return err == nil && config.Check != nil && !*config.Check
+	return err != nil && (!errors.Is(err, os.ErrNotExist) || present(filepath.Join(codexHome, "config.toml"))) || config.Check != nil && !*config.Check
 }
 
 func codexInstall(c agentcopy.Copy, path string) (source, *left) {
@@ -146,11 +144,13 @@ func pinnedRelease(root string) bool {
 	if strings.HasPrefix(release, "local-") {
 		return true
 	}
-	if marker, err := os.ReadFile(filepath.Join(root, "auto-update-version")); err == nil {
-		return strings.TrimSpace(string(marker)) != release
+	marker := filepath.Join(root, "auto-update-version")
+	if value, err := os.ReadFile(marker); err == nil {
+		return strings.TrimSpace(string(value)) != release
+	} else if !errors.Is(err, os.ErrNotExist) || present(marker) {
+		return true
 	}
-	_, err = os.Stat(filepath.Join(root, "selection-history"))
-	return err == nil
+	return present(filepath.Join(root, "selection-history"))
 }
 
 // codexInstaller is Codex's own per-user install.
@@ -167,8 +167,6 @@ func (s *codexInstaller) Keeps() (string, []string) {
 	}
 	return root, paths
 }
-
-func (*codexInstaller) Tidy() {}
 
 func (*codexInstaller) Command() string { return "codex update" }
 
@@ -284,20 +282,6 @@ func (s *nodePackage) Keeps() (string, []string) {
 		return s.root, append(paths, beside...)
 	default:
 		return s.packages(), append(paths, filepath.Join(s.packages(), filepath.Base(s.name)))
-	}
-}
-
-// Tidy: npm moves the old package to .codex-XXXXXXXX, always the same name,
-// and refuses to start over one that a cut-off install left.
-func (s *nodePackage) Tidy() {
-	if s.manager != agentcopy.NPM {
-		return
-	}
-	for _, item := range []string{filepath.Join(s.packages(), filepath.Base(s.name)), s.launcher} {
-		left, _ := filepath.Glob(filepath.Join(filepath.Dir(item), "."+filepath.Base(item)+"-????????"))
-		for _, path := range left {
-			_ = os.RemoveAll(path)
-		}
 	}
 }
 

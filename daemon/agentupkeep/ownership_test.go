@@ -93,7 +93,11 @@ func TestRecoveryCannotOverwriteAnotherWriter(t *testing.T) {
 			case "replaced while unreadable":
 				want = ""
 			}
-			if got := h.says(); got != want || k.rec.Skipped != "" || k.rec.Installing != nil || k.status().Reason != "" {
+			held := scenario != "missing"
+			if held && (!present(kept.Dir) || k.Launching() == nil) {
+				t.Fatal("uncertain ownership lost its backup or allowed a launch")
+			}
+			if got := h.says(); got != want || k.rec.Skipped != "" || (k.rec.Installing != nil) != held || (k.status().Reason == ReasonRecovery) != held {
 				t.Fatalf("wanted %s, got %q, record %+v", want, got, k.rec)
 			}
 		})

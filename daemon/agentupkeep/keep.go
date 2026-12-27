@@ -59,9 +59,9 @@ func keep(dir string, paths []string) (aside, error) {
 }
 
 // putBack makes every path what it was.
-func (a aside) putBack() error { return a.restore(nil) }
+func (a aside) putBack() error { return a.restore(nil, nil) }
 
-func (a aside) restore(written []string) error {
+func (a aside) restore(written, originalNPM []string) error {
 	if len(a.Paths) == 0 {
 		return errors.New("nothing was set aside")
 	}
@@ -80,14 +80,38 @@ func (a aside) restore(written []string) error {
 				return errInstallChanged
 			}
 		}
-		if err := a.putBackOne(i, p); err != nil {
+		// npm renames the old package before unpacking the new one.
+		// Move that exact directory back if it is still there. Leaving it
+		// parked would make npm's next install fail with ENOTEMPTY.
+		from := a.twin(i)
+		if i < len(originalNPM) && !p.Absent {
+			if parked := parkedPackage(p.Path, originalNPM[i]); parked != "" {
+				from = parked
+			}
+		}
+		if err := a.putBackOne(i, p, from); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (a aside) putBackOne(i int, p asidePath) error {
+func parkedPackage(path, original string) string {
+	dir := filepath.Dir(path)
+	prefix := "." + filepath.Base(path) + "-"
+	files, _ := os.ReadDir(dir)
+	for _, f := range files {
+		if f.IsDir() && strings.HasPrefix(f.Name(), prefix) && len(f.Name()) == len(prefix)+8 {
+			candidate := filepath.Join(dir, f.Name())
+			if rev, err := fileRevision(candidate); err == nil && rev == original {
+				return candidate
+			}
+		}
+	}
+	return ""
+}
+
+func (a aside) putBackOne(i int, p asidePath, from string) error {
 	broken := a.twin(i) + "-broken"
 	if err := os.RemoveAll(broken); err != nil {
 		return err
@@ -104,10 +128,10 @@ func (a aside) putBackOne(i int, p asidePath) error {
 	if err := os.MkdirAll(filepath.Dir(p.Path), 0o755); err != nil {
 		return err
 	}
-	if os.Rename(a.twin(i), p.Path) == nil {
+	if os.Rename(from, p.Path) == nil {
 		return nil
 	}
-	return linkTree(a.twin(i), p.Path)
+	return linkTree(from, p.Path)
 }
 
 func (a aside) drop() error {

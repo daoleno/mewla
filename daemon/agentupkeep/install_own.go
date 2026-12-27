@@ -157,7 +157,6 @@ func grokLatest(ctx context.Context, channel string) (string, error) {
 
 func (s *grokInstaller) Latest(ctx context.Context) (string, error) { return grokLatest(ctx, "stable") }
 func (*grokInstaller) Command() string                              { return "grok update" }
-func (*grokInstaller) Tidy()                                        {}
 
 func (s *grokInstaller) Keeps() (string, []string) {
 	return s.home, append(slices.Clone(s.names), s.release)
@@ -385,7 +384,6 @@ func releaseAt(ctx context.Context, url string) (string, error) {
 
 func (*opencodeInstaller) Latest(ctx context.Context) (string, error) { return opencodeLatest(ctx) }
 func (*opencodeInstaller) Command() string                            { return "opencode upgrade" }
-func (*opencodeInstaller) Tidy()                                      {}
 func (s *opencodeInstaller) Keeps() (string, []string)                { return s.home, []string{s.program} }
 
 func (s *opencodeInstaller) Stage(ctx context.Context, dir, version string) (string, error) {
@@ -448,7 +446,6 @@ func piLatest(ctx context.Context) (string, error) { return releaseAt(ctx, piLat
 
 func (*piInstaller) Latest(ctx context.Context) (string, error) { return piLatest(ctx) }
 func (*piInstaller) Command() string                            { return "pi update" }
-func (*piInstaller) Tidy()                                      {}
 
 func (s *piInstaller) Keeps() (string, []string) {
 	paths := []string{filepath.Join(s.root, "current-version")}

@@ -59,6 +59,8 @@ export function behindNote(agent: AgentVersion): { text: string; action?: "retry
   const copy = agent.command ? ("copy" as const) : undefined;
   const why = agent.cause ? ` · ${agent.cause}` : "";
   switch (agent.reason) {
+    case "recovery":
+      return { text: "Update paused · Mewla couldn’t verify this installation" };
     case "settings_unknown":
       return { text: "Couldn't read the update settings", action: "retry" };
     case "managed":

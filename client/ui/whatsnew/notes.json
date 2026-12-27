@@ -17,7 +17,9 @@
           }
         }
       ],
-      "fixes": []
+      "fixes": [
+        "Fixed a brief blank screen when Mewla updates itself on Android."
+      ]
     },
     {
       "version": "0.5.20",

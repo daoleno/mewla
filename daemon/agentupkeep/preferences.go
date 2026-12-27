@@ -2,8 +2,6 @@ package agentupkeep
 
 import (
 	"encoding/json"
-	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -11,52 +9,10 @@ import (
 	"github.com/daoleno/mewla/daemon/hostdeps"
 )
 
-// An opt-out in either environment wins, including when a service manager
-// supplied a different value to the daemon.
-func updateOff(value string) bool {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "", "0", "no", "false", "off":
-		return false
-	}
-	return true
-}
-
-func configured(name string) bool {
-	return os.Getenv(name) != "" || hostdeps.LoginShellEnv(name) != ""
-}
-
 var managedClaude = []string{
 	"/etc/claude-code",
 	"/Library/Application Support/ClaudeCode",
 	"/Library/Managed Preferences/com.anthropic.claudecode.plist",
-}
-
-func present(path string) bool {
-	_, err := os.Lstat(path)
-	return !errors.Is(err, os.ErrNotExist)
-}
-
-// Read only the fields that govern updates. A malformed or inaccessible file
-// is not evidence for the default policy.
-func readPreferences(path string, target any) error {
-	info, err := os.Stat(path)
-	if errors.Is(err, os.ErrNotExist) && !present(path) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return errors.New("expected a settings file")
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if strings.TrimSpace(string(raw)) == "null" {
-		return errors.New("empty settings")
-	}
-	return json.Unmarshal(raw, target)
 }
 
 func claudePreferences(c agentcopy.Copy) (string, *left) {

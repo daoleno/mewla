@@ -33,7 +33,7 @@ func New(opts Options) *Keeper {
 func newKeeper(opts Options, kind kind, book *book, pass *sync.Mutex) *keeper {
 	k := &keeper{
 		kind: kind, opts: opts, book: book, passMu: pass, rec: book.records[kind.id],
-		now: time.Now, resolve: agentcopy.Resolve, version: versionOf(kind.says),
+		now: time.Now, identify: binaryDigest, resolve: agentcopy.Resolve, version: versionOf(kind.says),
 		path: func() string { return hostdeps.UserPATH(os.Getenv("PATH")) },
 		wake: make(chan struct{}, 1),
 	}

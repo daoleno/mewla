@@ -10,5 +10,7 @@
       "try": {"kind": "open", "target": "computer"}
     }
   ],
-  "fixes": []
+  "fixes": [
+    "Fixed a brief blank screen when Mewla updates itself on Android."
+  ]
 }

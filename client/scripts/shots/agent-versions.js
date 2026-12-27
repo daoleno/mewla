@@ -9,6 +9,7 @@ await app.waitFor("text:Version pinned in update settings");
 await app.waitFor("id:computer-agent-agy-copy");
 await app.press("id:computer-agent-codex-retry");
 await app.waitFor("text:Updates once it is closed", { timeout: 10000 });
+await app.waitFor("text:Update paused · Mewla couldn’t verify this installation");
 await app.scroll("id:computer-detail-agents", 220);
 await app.wait(500);
 await shot("agent-versions");

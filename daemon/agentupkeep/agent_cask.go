@@ -46,7 +46,6 @@ func caskSource(c agentcopy.Copy, path, name string) (source, *left) {
 	return s, nil
 }
 
-func (s *agentCask) Tidy()           {}
 func (s *agentCask) Command() string { return "brew upgrade --cask " + s.cask }
 
 func (s *agentCask) validRelease(v string) bool {
@@ -240,27 +239,6 @@ func (c caskChange) target(copy agentcopy.Copy, version string) string {
 		name = filepath.Join(".homebrew-command-wrappers", "agy")
 	}
 	return filepath.Join(copy.Root, "Caskroom", copy.Package, version, name)
-}
-
-func (c caskChange) owns(copy agentcopy.Copy) bool {
-	receipt, err := c.receipt(copy)
-	if err != nil {
-		return false
-	}
-	if v := receipt.Source.Version; v != "" && (v != c.From && v != c.To || receipt.Source.Tap != "homebrew/cask") {
-		return false
-	}
-	target, err := os.Readlink(copy.Program)
-	if errors.Is(err, os.ErrNotExist) {
-		return true
-	}
-	if err != nil {
-		return false
-	}
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(filepath.Dir(copy.Program), target)
-	}
-	return target == c.target(copy, c.From) || target == c.target(copy, c.To)
 }
 
 func (c caskChange) verify(copy agentcopy.Copy, version string) error {

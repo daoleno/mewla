@@ -120,7 +120,7 @@ func TestAReleaseThatCameSinceIsTriedBeforeItStays(t *testing.T) {
 // vitePlus is a home with OpenCode from Vite+: a command of it, and the
 // package with its record.
 func vitePlus(t *testing.T, words string) (*keeper, string) {
-	k, own, _ := opencodeHome(t)
+	_, own, _ := opencodeHome(t)
 	home := homeDir()
 	if err := os.RemoveAll(filepath.Dir(own)); err != nil {
 		t.Fatal(err)
@@ -130,7 +130,7 @@ func vitePlus(t *testing.T, words string) (*keeper, string) {
 	program := filepath.Join(vp, "bin", "opencode")
 	put(t, program, selfUpdating("", "2.0.32", words), 0o755)
 	next := ownKeeper(t, "opencode", home, filepath.Dir(program))
-	next.align, next.check = nil, k.check
+	next.align = nil
 	return next, program
 }
 

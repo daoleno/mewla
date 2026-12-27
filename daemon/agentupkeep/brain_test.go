@@ -33,6 +33,7 @@ func (c *brainComputer) keeper(t *testing.T, state string) *keeper {
 		MoveBrain: func(session, _ string) { c.moved <- session },
 	}).agent("claude")
 	k.now = func() time.Time { return c.now }
+	k.identify = func(program string) (string, error) { return program + "@" + c.version, nil }
 	k.older = func(v string) string { return "/x/previous/" + v }
 	k.resolve = func(string) (agentcopy.Copy, error) { return agentcopy.Copy{Program: "/x/claude"}, nil }
 	k.version = func(_ context.Context, path string, _ []string) (string, error) {
@@ -249,7 +250,7 @@ func TestAnUpdateThatBrainDidNotMakeWayForComesLater(t *testing.T) {
 	k.check = func(context.Context, trial) (verdict, error) { return verdict{Version: c.latest, Resumes: true}, nil }
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond) // brainEnd is longer
 	defer cancel()
-	r := record{Version: "1.8.0", Resumed: "1.11.0", Passed: "1.11.0"}
+	r := record{Version: "1.8.0", Resumed: "1.11.0", Passed: "1.11.0", Proof: &checkProof{Version: "1.11.0", From: "1.8.0", Digest: "fixture"}}
 	if k.brainEnds(ctx, agentcopy.Copy{}, "1.11.0", &r) || moves != 1 {
 		t.Fatalf("goes ahead under an open one after %d moves", moves)
 	}
@@ -306,10 +307,12 @@ func TestClaudeBrainNeedsProofFromItsOwnVersion(t *testing.T) {
 		t.Fatal("tried new against new")
 	}
 	k.rec.ResumedFrom = "2.1.351"
+	k.rec.Proof = &checkProof{Place: agentcopy.Copy{Program: "/other/claude"}, Version: c.version, From: "2.1.351", Digest: "/x/claude@" + c.version}
 	k.rec.Copy = agentcopy.Copy{Program: "/other/claude"}
 	k.followBrain(context.Background())
 	c.movedNow(t, false, "proof came from a different install")
 	k.rec.Copy = agentcopy.Copy{Program: "/x/claude"}
+	k.rec.Proof.Place = k.rec.Copy
 	k.followBrain(context.Background())
 	c.movedNow(t, true, "resume previously proved")
 }

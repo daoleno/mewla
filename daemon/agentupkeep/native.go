@@ -13,10 +13,8 @@ import (
 )
 
 var (
-	errInstallChanged = errors.New("the installation changed while trying the update")
-	errManualUpdate   = errors.New("the target release already exists")
-	claudeChannelURL  = "https://downloads.claude.ai/claude-code-releases/%s"
-	agyManifestURL    = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/" + runtime.GOOS + "_" + runtime.GOARCH + ".json"
+	claudeChannelURL = "https://downloads.claude.ai/claude-code-releases/%s"
+	agyManifestURL   = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/" + runtime.GOOS + "_" + runtime.GOARCH + ".json"
 )
 
 func claudeRelease(ctx context.Context, channel string) (string, error) {
@@ -107,7 +105,6 @@ func nativeProgram(path string) bool {
 }
 
 func (s *nativeUpdate) Command() string { return s.name + " update" }
-func (*nativeUpdate) Tidy()             {}
 func (s *nativeUpdate) Keeps() (string, []string) {
 	paths := []string{s.copy.Program}
 	if s.target != "" {
@@ -161,7 +158,8 @@ func (s *nativeUpdate) Stage(ctx context.Context, dir, version string) (string, 
 	if err != nil {
 		return "", err
 	}
-	if !strings.HasPrefix(tried, home+"/") || !nativeProgram(tried) {
+	trialHome, err := filepath.EvalSymlinks(home)
+	if err != nil || !inside(trialHome, tried) || !nativeProgram(tried) {
 		return "", errors.New("the updater did not leave a native program in its trial folder")
 	}
 	s.tried = tried
@@ -207,24 +205,19 @@ func (s *nativeUpdate) Install(_ context.Context, _ string, version string) erro
 	return nil
 }
 
-// These updates need the trial's files or its verified cask metadata.
-// Never fall through to an unscoped invocation of the original command.
-func isolatedUpdate(src source) bool {
-	switch src.(type) {
-	case *nativeUpdate, *agentCask:
-		return true
-	}
-	return false
+func (s *nativeUpdate) stagedFile() string { return s.tried }
+
+func (s *nativeUpdate) sameChannel(next source) bool {
+	other, ok := next.(*nativeUpdate)
+	return ok && s.channel == other.channel && s.name == other.name && os.SameFile(s.original, other.original)
 }
 
-func sameSource(before, after source) bool {
-	switch a := before.(type) {
-	case *nativeUpdate:
-		b, ok := after.(*nativeUpdate)
-		return ok && a.channel == b.channel && os.SameFile(a.original, b.original)
-	case *agentCask:
-		b, ok := after.(*agentCask)
-		return ok && a.installed == b.installed && a.cask == b.cask
+func (s *nativeUpdate) confirmRelease(_ context.Context, want string) error {
+	if s.tried == "" || !stable(want) {
+		return errInstallChanged
 	}
-	return false
+	if s.name == "claude" && (s.target != filepath.Join(filepath.Dir(s.copy.Real), want) || present(s.target)) {
+		return errManualUpdate
+	}
+	return nil
 }

@@ -335,10 +335,11 @@ keep their existing handling rules. A final presence check prevents spawn from
 `daemon/agentupkeep` does it (`agentupkeep.Keeper`; it runs
 only in the daemon on the default state folder, never in one beside it or with
 `MEWLA_BRAIN_HOST_EXECUTOR=none`). `agentcopy.Resolve` finds the copy a Session
-starts and what installed it, through mise shims. The lookup follows the
-same interactive login shell as the Session. Before a write, the keeper
-refreshes the exported preferences and verifies the command path again.
-An unresolved shim, a function or a conflicting shell prevents a write.
+starts and what installed it, through mise shims. Lookup follows the Session's
+interactive login shell. Before every update command, including a fallback
+or a Codex service update, `startUpdate` refreshes preferences, checks pins,
+the installation and its version, and checks for work and cancellation.
+Only a command that has passed these checks can outlive its caller.
 
 What differs from one agent to the next is a `kind` (`kinds.go`): where it is
 installed from (`install.go`, `install_own.go`), what holds an install back
@@ -363,21 +364,29 @@ A crash is a failure: a program cut in half ends that way. Being killed is one
 only when it happens three times in a row (macOS kills a program with a broken
 signature each time).
 
-An install is noted in the state file before it begins. What it replaces is set
-aside on the same disk (a unique `.mewla-kept-*` directory, `keep.go`) and dropped once the new
-version has started; if it does not start, it is put back without network. The
-updater outlives the daemon and holds `agent-install.lock`, so a restart does
-not cut it off. A daemon that finds the note waits for that lock and mends what
-is left at once. The journal identifies the paths held and the files left by
-the command. Recovery and final checks revalidate those files before accepting
-or restoring them. If a separate writer takes over, Mewla drops its own backup
-without marking the external release broken or skipped.
+Before replacing a working copy, the keeper puts a backup in a unique
+`.mewla-kept-*` folder on the same disk. The updater holds `agent-install.lock`
+across a daemon restart. The install journal records the paths before the
+write. Only the writer can record the result and the revisions it left
+(`Written`). The keeper checks those revisions before accepting a version
+or putting the backup back. One race remains between the last check and
+each rename if another program writes the same path.
+
+For an interrupted update without `Written`, including a 0.5.20 journal,
+`recovery.go` reads the recorded paths directly. A missing PATH entry says
+nothing about the package. A working original stays. Recovery can restore
+a broken original, an exact target that cannot start, or a confirmed empty
+or missing package. Unreadable files, a different release, a redirected
+launcher or an unproven working target leave both the files and backup in
+place. The computer page reports the pause. No external release is marked
+as skipped on that evidence.
 
 `Keeper.Launching` holds visible, hidden and relaunched Sessions through the
 final check. Cancellation, a two-minute timeout or unfinished recovery returns
-a launch error. Mewla's own update waits too. npm under mise can exit 127
-after installing a working version. Homebrew also requires a recorded
-successful exit and a matching executable, target and receipt.
+a launch error. npm under mise can exit 127 after installing a working version.
+For Homebrew the keeper requires a successful command, matching receipt,
+target and tested binary, and checks the final path. Only the launcher,
+affected releases and their metadata are included in the cask backup.
 
 Codex's background service updates itself hourly while its detached updater
 lives. The first Session to run `codex` starts both, so they carry that
@@ -388,7 +397,7 @@ OpenCode replaces that service when a newer one starts first, which cancels the
 command of every running turn, so the keeper restarts it itself while nothing
 runs.
 
-Claude Code and Antigravity have a separate path through `put`. Their native
+Claude Code and Antigravity use the same preflight and recovery as Codex. Their native
 updaters get a day to work, recorded across restarts in `behind_since`.
 `native.go` runs the original command with `update` in a disposable installation.
 A plain `claude update` can write the install method into the user's settings,
@@ -431,22 +440,26 @@ without `npm_config_prefix` went to another Node's copy (12-24). Success is agai
 what runs afterwards. A command that does not know its install changes nothing, and
 the agent is left alone. `codex update` restarts Codex's background service under
 whatever turn, so an install with that service gets `source.Install` alone, and
-Vite+ and yarn wait for the service. When a turn arrives between the last
-check and the update command, the pass returns to waiting without raising a
-Watch failure. Never `grok update --version`: it writes
+Vite+ and yarn wait for the service. Never `grok update --version`: it writes
 `auto_update = false` into the person's config.
 
 Only `opencode upgrade` is told the version. When another one than the
-tried is there afterwards, it is tried where it is (`passesInPlace`), with launches
+tried is there afterwards, it is tried where it is (`finishUpdate`), with launches
 still held, and the working copy comes back if it fails.
 
 Whether something is at work is asked before the trial, before the install and,
 where the agent has a background service of its version (`stale`), after it
-(`stays`). If a turn began in between, the version of before is put back at once,
+(`finishUpdate`). If a turn began in between, the version of before is put back at once,
 because the next screen of the new one would restart the service under that turn;
 the update waits for its end. What is left is the third of a second that the
 service's own restart takes. Not knowing (no process list, a service that does not
 answer) counts as at work.
+
+A saved trial binds the installation (`samePlace`), source, version and
+digest of the tested program. The resume check includes the previous
+version. A change of prefix or artifact voids that proof. The same rule
+applies to a second attempt to move Brain. Claude needs a known source
+version, and a live Session's model list follows its original executable.
 
 `brain.go` moves Brain's Session. The version it was started with is noted in
 `<state>/agent-updates.json`; one from before the note counts as behind when its
@@ -468,7 +481,6 @@ MEWLA_TEST_CODEX=/path/to/codex go test -tags ghosttyvt ./agentupkeep -run TestR
 MEWLA_TEST_AGENT_UPDATE=npm go test -tags ghosttyvt ./agentupkeep -run TestRealCodexIsUpdated
 MEWLA_TEST_OPENCODE=/newer/opencode MEWLA_TEST_OPENCODE_OLD=/older/opencode go test -tags ghosttyvt ./agentupkeep -run TestRealOpenCode
 MEWLA_TEST_PI_FROM=1.8.0 go test -tags ghosttyvt ./agentupkeep -run TestRealPiIsUpdated
-MEWLA_TEST_NATIVE_UPDATE=1 MEWLA_TEST_CLAUDE_OLD=/older/claude MEWLA_TEST_AGY_OLD=/older/agy go test -tags ghosttyvt ./agentupkeep -run TestRealNativeUpdate
 ```
 
 ## Credentials and gateway routing
