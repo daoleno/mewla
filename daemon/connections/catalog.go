@@ -253,6 +253,7 @@ func registerDrivers() {
 		"gws":         {discover: discoverGWS, invoke: invokeGWS},
 		"tailscale":   {discover: discoverTailscale, invoke: invokeTailscale, add: addTailscale},
 		"mail":        {discover: discoverMailDriver, invoke: invokeMailDriver, add: addMailDriver},
+		"phone":       {discover: discoverPhoneDriver, invoke: invokePhoneDriver, add: addPhoneDriver},
 		"weread":      {discover: discoverWeRead, invoke: invokeWeRead, add: addWeRead},
 	}
 }
@@ -476,6 +477,11 @@ func buildCatalog() []*entry {
 		{
 			Integration: Integration{ID: "mail", Name: MailName, Available: true, SetupURL: "https://mewla.ai/docs/extensions#agent-mail", Description: "Email addresses of their own for your agents: sign-ups, codes and links"},
 			Driver:      "mail", Local: true, Tools: mailTools,
+		},
+		{
+			Integration: Integration{ID: "phone", Name: PhoneName, Available: true, SetupURL: "https://mewla.ai/docs/extensions#phone", Description: "What your phone knows: your health data, read only"},
+			Driver:      "phone", Local: true, Tools: phoneTools,
+			ConnectRefusal: phoneConnectOnPhone,
 		},
 		{
 			Integration: Integration{ID: "openapi", Name: "OpenAPI", Available: true, SetupURL: "https://spec.openapis.org/oas/v3.0.3", Description: "Discover operations from an OpenAPI 3 document"},

@@ -176,35 +176,9 @@ func (s *Server) handlePhoneDevice(w http.ResponseWriter, r *http.Request) {
 		phoneLogger.Info("phone disconnected", attrs...)
 	}()
 
-	// Pings keep the connection honest through NATs and tunnels, and tell a dead phone from a
-	// quiet one; a phone that is unpaired meanwhile is let go.
-	alive := func() { _ = ws.SetReadDeadline(time.Now().Add(phoneSilenceLimit)) }
-	alive()
-	ws.SetPongHandler(func(string) error { alive(); return nil })
-	pingEvery := phonePingEvery
-	if s.phonePing > 0 {
-		pingEvery = s.phonePing
-	}
 	stop := make(chan struct{})
 	defer close(stop)
-	go func() {
-		ticker := time.NewTicker(pingEvery)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-stop:
-				return
-			case <-ticker.C:
-				if s.auth != nil && !s.auth.IsDeviceTrusted(device.ID) {
-					conn.Close(websocket.ClosePolicyViolation, "This device is no longer paired.")
-					return
-				}
-				if ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(time.Second)) != nil {
-					return
-				}
-			}
-		}
-	}()
+	alive := s.keepPhone(ws, conn, device.ID, stop)
 
 	for {
 		kind, data, err := ws.ReadMessage()
@@ -221,4 +195,35 @@ func (s *Server) handlePhoneDevice(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// keepPhone pings a phone's connection until stop closes: that keeps it honest through NATs and tunnels, and tells a
+// dead phone from a quiet one; a phone that is unpaired meanwhile is let go. The caller calls alive for every frame.
+func (s *Server) keepPhone(ws *websocket.Conn, conn *phoneConn, device string, stop <-chan struct{}) (alive func()) {
+	alive = func() { _ = ws.SetReadDeadline(time.Now().Add(phoneSilenceLimit)) }
+	alive()
+	ws.SetPongHandler(func(string) error { alive(); return nil })
+	pingEvery := phonePingEvery
+	if s.phonePing > 0 {
+		pingEvery = s.phonePing
+	}
+	go func() {
+		ticker := time.NewTicker(pingEvery)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				if s.auth != nil && !s.auth.IsDeviceTrusted(device) {
+					conn.Close(websocket.ClosePolicyViolation, "This device is no longer paired.")
+					return
+				}
+				if ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(time.Second)) != nil {
+					return
+				}
+			}
+		}
+	}()
+	return alive
 }

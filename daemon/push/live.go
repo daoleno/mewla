@@ -114,8 +114,19 @@ func (c *Client) sendLive(targets []registration, data map[string]any) error {
 	return nil
 }
 
+// SendAsk wakes the app on one device to answer this computer's question about its own data (daemon/phonedata).
+// The push carries no question and no data: the phone connects and is asked there. It goes only to a phone whose
+// app takes data-only pushes; an older app would leave it unseen anyway.
+func (c *Client) SendAsk(deviceID string) error {
+	for _, r := range c.liveTargets() {
+		if r.deviceID == deviceID {
+			return c.sendData(r, map[string]string{"mewla_ask": "1"})
+		}
+	}
+	return ErrNotLiveCapable
+}
+
 func (c *Client) sendLiveTo(registration registration, data map[string]any) error {
-	token := registration.token
 	flat := make(map[string]string, len(data)+2)
 	for key, value := range data {
 		switch typed := value.(type) {
@@ -130,6 +141,12 @@ func (c *Client) sendLiveTo(registration registration, data map[string]any) erro
 		}
 	}
 	flat["mewla_live"] = "1"
+	return c.sendData(registration, flat)
+}
+
+// sendData sends one data-only message; server_ref is added to it.
+func (c *Client) sendData(registration registration, flat map[string]string) error {
+	token := registration.token
 	// The phone ignores state from a server that is not its current one.
 	flat["server_ref"] = registration.serverRef
 

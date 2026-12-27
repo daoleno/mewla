@@ -54,6 +54,7 @@ import (
 	"github.com/daoleno/mewla/daemon/outsideagents"
 	"github.com/daoleno/mewla/daemon/pairlink"
 	"github.com/daoleno/mewla/daemon/phone"
+	"github.com/daoleno/mewla/daemon/phonedata"
 	"github.com/daoleno/mewla/daemon/push"
 	"github.com/daoleno/mewla/daemon/screen"
 	"github.com/daoleno/mewla/daemon/screencast"
@@ -149,6 +150,7 @@ type Server struct {
 	// video (screencast.EncoderReady); tests replace it.
 	videoReady  func() error
 	phone       *phone.Manager
+	phoneData   *phonedata.Manager
 	phonePing   time.Duration // the phone's ping interval; zero is the default
 	connections *connections.Manager
 	// comics makes a moment in Chat into a comic (comics.go); nil has none.
@@ -721,6 +723,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/phone", s.handlePhone)
 	mux.HandleFunc("/iphone", s.handleIPhone)
 	mux.HandleFunc("/phone/device", s.handlePhoneDevice)
+	mux.HandleFunc(phoneDataPath, s.handlePhoneData)
 	mux.Handle("/friends", s.appRoute(webUI, http.HandlerFunc(s.handleFriends)))
 	mux.HandleFunc("/upload", s.handleUpload)
 	mux.HandleFunc("/session-file-capability", s.handleSessionFileCapability)
