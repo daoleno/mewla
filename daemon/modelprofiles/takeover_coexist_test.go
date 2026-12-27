@@ -221,7 +221,9 @@ func TestTakeoverHealPutsTheTableBackWhileOn(t *testing.T) {
 // replaced, never duplicated into invalid TOML.
 func TestTakeoverEnableReplacesAnUnmarkedCopyOfItsTable(t *testing.T) {
 	takeover, path, _ := coexistFixture(t)
-	withCopy := coexistUserConfig + "\n[model_providers.mewla-gateway]\nname = \"mewla-gateway\"\nbase_url = \"http://127.0.0.1:3435/v1\"\nwire_api = \"responses\"\n"
+	// Port 9 is no gateway's: the test's own has a random one, which may hold any other number.
+	const oldAddress = `base_url = "http://127.0.0.1:9/v1"`
+	withCopy := coexistUserConfig + "\n[model_providers.mewla-gateway]\nname = \"mewla-gateway\"\n" + oldAddress + "\nwire_api = \"responses\"\n"
 	if err := os.WriteFile(path, []byte(withCopy), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +231,7 @@ func TestTakeoverEnableReplacesAnUnmarkedCopyOfItsTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(readFileBytes(t, path))
-	if strings.Count(got, "[model_providers.mewla-gateway]") != 1 || strings.Contains(got, "3435") {
+	if strings.Count(got, "[model_providers.mewla-gateway]") != 1 || strings.Contains(got, oldAddress) {
 		t.Fatalf("want exactly Mewla's own table:\n%s", got)
 	}
 	if err := validateConfigTOML([]byte(got)); err != nil {

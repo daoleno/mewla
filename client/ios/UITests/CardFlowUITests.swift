@@ -2,7 +2,7 @@ import XCTest
 
 /// An agent's UI card as a person meets it on the iPhone, against a real daemon (client/scripts/ios-ui-rig.sh: a stub
 /// Claude whose Session "Cards" replied with the guide's first card, and which answers each message "Got it: …"):
-/// pair with the daemon's link, open the Session the way a person does (Computer, the computer, the Session), see the
+/// pair with the daemon's link, open the Session the way a person does (Work, All Sessions, the Session), see the
 /// card's row grow to the size the card reports (setSize), tap its button with a finger, and see the agent go on.
 ///
 /// Run with TEST_RUNNER_MEWLA_PAIR_LINK (the rig's link) and TEST_RUNNER_MEWLA_TEST_OUT (where its pictures go).
@@ -28,20 +28,18 @@ final class CardFlowUITests: XCTestCase {
     if openBrain.waitForExistence(timeout: 30) { openBrain.tap() }
     allowSystemAlerts()
 
-    // The Session, as a person opens it: Computer, the computer that has it working, its Work, the Session.
-    let computer = app.buttons["Computer"]
-    XCTAssertTrue(computer.waitForExistence(timeout: 60), "no Computer button\n\(app.debugDescription)")
-    computer.tap()
+    // The Session, as a person opens it: the header's state control (Work), All Sessions, the Session.
+    let work = element(in: app, identifier: "state-control")
+    XCTAssertTrue(work.waitForExistence(timeout: 60), "no state control in the header\n\(app.debugDescription)")
+    tapAtRest(work)
     allowSystemAlerts()
-    let working = element(in: app, labelContaining: "1 working", timeout: 60)
-    XCTAssertTrue(working.waitForExistence(timeout: 60), "the computer shows no Session working\n\(app.debugDescription)")
-    working.tap()
-    let session = element(in: app, labelContaining: "Cards")
-    XCTAssertTrue(session.waitForExistence(timeout: 30), "no Session \"Cards\"\n\(app.debugDescription)")
-    session.tap()
-    // The row is the Work the Session does; its page opens the Session.
-    let openSession = app.buttons["work-workers-row"]
-    if openSession.waitForExistence(timeout: 15) { openSession.tap() }
+    let allSessions = element(in: app, identifier: "tray-all-sessions")
+    XCTAssertTrue(allSessions.waitForExistence(timeout: 30), "no All Sessions in Work\n\(app.debugDescription)")
+    tapAtRest(allSessions)
+    // By its row: Work, still open under this page, has a row "Cards" of its own.
+    let session = element(in: app, identifier: "session-row", labelContaining: "Cards")
+    XCTAssertTrue(session.waitForExistence(timeout: 60), "no Session \"Cards\"\n\(app.debugDescription)")
+    tapAtRest(session)
 
     // The reply: its sentence, the card, the sentence after it. The card's row starts as its title (or the size it
     // last had) and grows to the height the card reports once it runs.
@@ -84,6 +82,22 @@ final class CardFlowUITests: XCTestCase {
       RunLoop.current.run(until: Date().addingTimeInterval(0.25))
     }
     return true
+  }
+
+  private func element(in app: XCUIApplication, identifier: String, labelContaining text: String? = nil) -> XCUIElement {
+    let named = app.descendants(matching: .any).matching(identifier: identifier)
+    guard let text else { return named.firstMatch }
+    return named.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+  }
+
+  /// Taps once the element stands still: Work and its pages slide in, and a tap goes to where the element was read.
+  private func tapAtRest(_ element: XCUIElement) {
+    var last = element.frame
+    _ = waitUntil(5) {
+      defer { last = element.frame }
+      return !last.isEmpty && element.frame == last
+    }
+    element.tap()
   }
 
   /// The smallest element whose label holds `text` (a row, a text, a button), never the containers around it: a
