@@ -195,7 +195,7 @@ func TestOnlyThePersonsMessageBringsWhatIsNear(t *testing.T) {
 		}
 	}
 	asked := 0
-	near := "In passing: \"Asleep\" 00:00, in 39 min (now 23:21)."
+	near := "In passing: \"Asleep\" 00:00 (now 23:21)."
 	service := &agentEventService{brainNote: func() string { return "" }, passing: func() string { asked++; return near }}
 	answer := func(facts string) string {
 		return service.handleBrain(control.AgentEventRequest{Source: brainPromptSource, Payload: json.RawMessage(facts)}).HookOutput

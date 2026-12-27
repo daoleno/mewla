@@ -193,6 +193,8 @@ func (i Item) occurrencesAround(now time.Time, zone *time.Location) []time.Time 
 	return out
 }
 
+// passingNote gives both clocks and no countdown: Brain may keep it for its
+// next answer, and a countdown would be wrong by then.
 func passingNote(title string, at, now time.Time) string {
 	if runes := []rune(title); len(runes) > passingTitle {
 		title = string(runes[:passingTitle]) + "…"
@@ -201,19 +203,5 @@ func passingNote(title string, at, now time.Time) string {
 	if d := at.Sub(now); d > 12*time.Hour {
 		clock = at.Format("Mon 15:04")
 	}
-	when := "now"
-	switch minutes := int(at.Sub(now).Round(time.Minute) / time.Minute); {
-	case minutes > 0:
-		when = "in " + passingSpanWords(minutes)
-	case minutes < 0:
-		when = passingSpanWords(-minutes) + " ago"
-	}
-	return fmt.Sprintf("In passing: %q %s, %s (now %s).", title, clock, when, now.Format("15:04"))
-}
-
-func passingSpanWords(minutes int) string {
-	if minutes < 90 {
-		return fmt.Sprintf("%d min", minutes)
-	}
-	return fmt.Sprintf("%d h", (minutes+30)/60)
+	return fmt.Sprintf("In passing: %q %s (now %s).", title, clock, now.Format("15:04"))
 }

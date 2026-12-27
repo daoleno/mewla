@@ -51,7 +51,7 @@ func TestAQuietItemComesOnceWithAMessageNearIt(t *testing.T) {
 			t.Fatalf("%s is not near: %q", far, got)
 		}
 	}
-	if got, want := ask(at(4, 23, 21)), `In passing: "Asleep by midnight" 00:00, in 39 min (now 23:21).`; got != want {
+	if got, want := ask(at(4, 23, 21)), `In passing: "Asleep by midnight" 00:00 (now 23:21).`; got != want {
 		t.Fatalf("got %q", got)
 	}
 	store.PassingAnswered(true)
@@ -61,7 +61,7 @@ func TestAQuietItemComesOnceWithAMessageNearIt(t *testing.T) {
 		}
 	}
 	// The next night the first message comes only after midnight.
-	if got := ask(at(6, 0, 20)); !strings.Contains(got, "00:00, 20 min ago (now 00:20)") {
+	if got := ask(at(6, 0, 20)); !strings.Contains(got, "00:00 (now 00:20)") {
 		t.Fatalf("just passed: %q", got)
 	}
 	store.PassingAnswered(true)
@@ -109,7 +109,7 @@ func TestAHabitFollowsThePersonsZone(t *testing.T) {
 	if got := store.Passing(nil); got != "" {
 		t.Fatalf("no phone said where they are, so it is 22:30: %q", got)
 	}
-	if got := store.Passing(tokyo); !strings.Contains(got, "in 30 min (now 23:30)") {
+	if got := store.Passing(tokyo); !strings.Contains(got, "00:00 (now 23:30)") {
 		t.Fatalf("%q", got)
 	}
 }
@@ -157,7 +157,7 @@ func TestAnAlertRingsOrIsToldNeverBoth(t *testing.T) {
 				t.Fatalf("25 min before is early: %q", got)
 			}
 			turn(noon.Add(42 * time.Minute))
-			if test.write && !strings.Contains(store.Passing(time.UTC), `"Design review" 13:00, in 18 min`) {
+			if test.write && !strings.Contains(store.Passing(time.UTC), `"Design review" 13:00 (now 12:42)`) {
 				t.Fatal("not brought back")
 			}
 			var spent []Item
