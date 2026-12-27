@@ -2,7 +2,6 @@ package agentupkeep
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -83,9 +82,7 @@ func (k *keeper) mend(ctx context.Context, path string, r *record) {
 	switch {
 	case len(cut.Written) > 0 && readErr == nil && slices.Equal(seen, cut.Written):
 		k.finishUpdate(ctx, path, r, nil)
-	case readErr == nil && cut.parked():
-		// npm parked precisely our original tree and both destinations
-		// are absent. Restore into that gap without adopting other files.
+	case readErr == nil && cut.parked(seen):
 		k.restoreKnown(ctx, path, r, seen)
 	default:
 		// Nothing more can be written. Even a slow protocol check must
@@ -99,16 +96,33 @@ func (k *keeper) mend(ctx context.Context, path string, r *record) {
 	k.finishInstall(ctx, r)
 }
 
-func (cut *installing) parked() bool {
-	if cut.Copy.Manager != agentcopy.NPM || len(cut.Written) != 0 || len(cut.Original) != 2 || len(cut.Kept.Paths) != 2 {
+// The package manager creates the replacement directory as soon as it
+// parks the original. Only a missing launcher and the original release
+// itself authorize replacing this partial tree. Metadata alone cannot.
+func (cut *installing) parked(seen []string) bool {
+	paths := cut.Kept.Paths
+	if len(cut.Written) != 0 || len(paths) < 2 || len(cut.Original) < len(paths) ||
+		paths[0].Path != cut.Copy.Launcher || present(paths[0].Path) || present(cut.Copy.Program) {
 		return false
 	}
-	for _, p := range cut.Kept.Paths {
-		if _, err := os.Lstat(p.Path); !errors.Is(err, os.ErrNotExist) {
+	if cut.Cask != nil {
+		// The old release must be away. Leave a new receipt or a
+		// different owner's metadata in place.
+		if len(paths) != 7 || present(paths[1].Path) {
 			return false
 		}
+		if present(paths[3].Path+".upgrading") && cut.parkedPath(3) == "" {
+			return false
+		}
+		for _, i := range []int{3, 5, 6} {
+			if present(paths[i].Path) && seen[i] != cut.Original[i] {
+				return false
+			}
+		}
+	} else if cut.Copy.Manager != agentcopy.NPM || len(paths) != 2 {
+		return false
 	}
-	return parkedPackage(cut.Kept.Paths[1].Path, cut.Original[1]) != ""
+	return cut.parkedPath(1) != ""
 }
 
 func (k *keeper) complete(r *record, v string) {
@@ -126,12 +140,8 @@ func (k *keeper) complete(r *record, v string) {
 
 func (k *keeper) restoreKnown(ctx context.Context, path string, r *record, veto []string) bool {
 	cut := r.Installing
-	var originalNPM []string
-	if cut.Copy.Manager == agentcopy.NPM {
-		originalNPM = cut.Original
-	}
 	now, err := revisions(cut.paths())
-	if ctx.Err() != nil || err != nil || !slices.Equal(now, veto) || cut.Kept.restore(veto, originalNPM) != nil {
+	if ctx.Err() != nil || err != nil || !slices.Equal(now, veto) || cut.Kept.restore(veto, cut) != nil {
 		k.preserve(r)
 		return false
 	}

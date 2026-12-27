@@ -381,9 +381,12 @@ When the journal has no matching `Written`, including a 0.5.20 cask journal,
 the keeper checks the recorded program in place. A successful check retires
 the journal and Mewla's backup. If the check fails, the backup stays and
 updates wait for another check. A manual replacement is checked afresh.
-A missing command alone never authorizes rollback. For an interrupted npm
-rename, the original directory can go back into an empty destination only
-when its identity still matches the saved tree and the launcher is absent.
+During unpacking npm and Homebrew can leave a partial directory while the
+launcher is missing. Recovery requires the original package or cask release
+under the manager’s temporary name with its recorded identity intact.
+A matching metadata directory alone is insufficient. For manual recovery
+the page uses the recorded release and prefix. Homebrew needs its saved
+cask definition to reinstall that release by path.
 
 During Mewla's own install, visible, hidden and relaunched Sessions wait
 through the final check. Cancellation or a two-minute timeout stops that

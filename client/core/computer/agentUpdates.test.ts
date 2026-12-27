@@ -29,7 +29,11 @@ describe("an agent that stays behind", () => {
     expect(behindNote({ ...agent, reason: "pinned" })?.text).toBe("Version pinned in update settings");
     expect(behindNote({ ...agent, reason: "managed" })?.action).toBeUndefined();
     expect(behindNote({ ...agent, reason: "package_manager", latest: "2.1.358", command: "claude doctor" })?.action).toBe("copy");
-    expect(behindNote({ id: "codex", reason: "recovery" })).toEqual({ text: "The agent didn’t start, so repair it with its installer.", action: "retry" });
+    expect(behindNote({ id: "codex", reason: "recovery" })).toEqual({ text: "The agent didn’t start. Check the installation and try again.", action: "retry" });
+    const recovery = { id: "codex", reason: "recovery", lastWorkingVersion: "0.177.4", command: "npm install -g @openai/codex@0.177.4" };
+    expect(behindNote(recovery)).toEqual({ text: "Reinstall 0.177.4, the last version that worked.", action: "repair" });
+    expect(behindNote({ ...recovery, command: undefined })?.action).toBe("retry");
+    expect(behindNote({ ...recovery, version: "0.180.0" })?.action).toBe("retry");
     expect(behindNote({ ...agent, version: "0.180.0", reason: "recovery" })).toEqual({ text: "Mewla’s check failed, so try again or update the agent manually.", action: "retry" });
   });
 

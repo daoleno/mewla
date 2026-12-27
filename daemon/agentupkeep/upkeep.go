@@ -89,6 +89,8 @@ const (
 type Status struct {
 	ID      string `json:"id"`
 	Version string `json:"version,omitempty"`
+	// LastWorkingVersion is a repair target, never the installed version.
+	LastWorkingVersion string `json:"lastWorkingVersion,omitempty"`
 	// Latest is the newer version it is behind, "" when it is current or the
 	// newest is not known.
 	Latest string `json:"latest,omitempty"`

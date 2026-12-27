@@ -17,12 +17,17 @@ var anyVersionRe = regexp.MustCompile(`\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?`)
 func (k *keeper) shown(ctx context.Context) *Status {
 	if pending := k.status(); pending.Reason == ReasonRecovery {
 		k.mu.Lock()
-		cut := k.rec.Installing
+		cut, failed := k.rec.Installing, k.rec.Reason == ReasonRecovery
 		k.mu.Unlock()
 		if cut != nil && !k.Installing() {
 			read, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
-			pending.Version, _ = k.installedVersion(read, k.path(), cut.Copy)
+			v, err := k.installedVersion(read, k.path(), cut.Copy)
+			pending.Version = v
+			if failed && err != nil && !noVerdict(err) && !cut.Broken && stable(cut.From) {
+				pending.LastWorkingVersion = cut.From
+				pending.Command = cut.repairCommand(k.id)
+			}
 		}
 		return &pending
 	}

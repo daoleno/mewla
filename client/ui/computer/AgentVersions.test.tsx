@@ -107,10 +107,14 @@ describe("The agents on a computer's page", () => {
   test("both recovery states offer a retry that can clear the warning", async () => {
     let asked = 0;
     const app = await page({
-      [`GET ${URL}`]: json({ agents: [{ id: "codex", reason: "recovery" }, { id: "grok", version: "1.0.116", reason: "recovery" }] }),
+      [`GET ${URL}`]: json({ agents: [{ id: "codex", reason: "recovery", lastWorkingVersion: "0.177.4", command: "npm install -g @openai/codex@0.177.4" }, { id: "grok", version: "1.0.116", reason: "recovery" }] }),
       [`POST ${URL}`]: () => { asked++; return json({ agents: [{ id: "codex", version: "0.181.0" }] }); },
     });
-    await app.waitFor("text:The agent didn’t start, so repair it with its installer.");
+    await app.waitFor("text:Reinstall 0.177.4, the last version that worked.");
+    await app.press("id:computer-agent-codex-copy");
+    await app.waitFor("text:Copied");
+    expect(asked).toBe(0);
+    expect(app.shows("id:computer-agent-grok-copy")).toBe(false);
     await app.waitFor("text:Mewla’s check failed, so try again or update the agent manually.");
     expect(app.shows("id:computer-agent-grok-retry")).toBe(true);
     await app.press("id:computer-agent-codex-retry");
