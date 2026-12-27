@@ -5,13 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentevents"
 	"github.com/daoleno/mewla/daemon/classifier"
+	"github.com/daoleno/mewla/daemon/platform"
 	"github.com/daoleno/mewla/daemon/server"
+	"github.com/daoleno/mewla/daemon/shellquote"
 	"github.com/daoleno/mewla/daemon/work"
 	"github.com/daoleno/mewla/daemon/workerproc"
 )
@@ -124,16 +128,59 @@ func (c *claudeModels) claudeCommand(worker *classifier.Worker) string {
 
 var errClaudeNotRunning = errors.New("Claude has not started in this Session yet")
 
+// A native Claude keeps running from its numbered file after the launcher
+// moves on. Read this Session's menu from that file, preserving the launch
+// environment (including an executor's sign-in). Never run the login shell.
+func runningClaude(command string, pid int) string {
+	if pid <= 0 || runtime.GOOS == "windows" {
+		return command
+	}
+	image := platform.ProcessImagePath
+	if runtime.GOOS == "darwin" {
+		image = processPath
+	}
+	path, err := image(pid)
+	if err != nil || !filepath.IsAbs(path) {
+		return command
+	}
+	return claudeImageCommand(command, path)
+}
+
+func claudeImageCommand(command, path string) string {
+	base := filepath.Base(path)
+	if base != "claude" && base != "claude.exe" && !strings.HasSuffix(filepath.Dir(path), "/claude/versions") {
+		return command
+	}
+	fields, ok := shellquote.Fields(command)
+	if !ok {
+		return command
+	}
+	for i, word := range fields {
+		if i == 0 && word == "env" || strings.Contains(word, "=") {
+			continue
+		}
+		if filepath.Base(word) == "claude" {
+			if updated, ok := shellquote.ReplaceFields(command, map[int]string{i: path}); ok {
+				return updated
+			}
+		}
+		break
+	}
+	return command
+}
+
 func (c *claudeModels) list(ctx context.Context, worker *classifier.Worker) ([]work.ClaudeModel, error) {
 	command := c.claudeCommand(worker)
 	if command == "" {
 		return nil, errClaudeNotRunning
 	}
-	key := strings.Join(strings.Fields(command), " ")
+	command = runningClaude(command, worker.ProcessID)
+	_, identity, _ := work.ModelProgram(command)
+	key := command + "\x00" + worker.Cwd + "\x00" + identity
 	c.mu.Lock()
 	cached, ok := c.lists[key]
 	c.mu.Unlock()
-	if ok && time.Since(cached.at) < claudeListFresh {
+	if ok && identity != "" && time.Since(cached.at) < claudeListFresh {
 		return cached.models, nil
 	}
 	models, err := c.read(ctx, command, worker.Cwd)

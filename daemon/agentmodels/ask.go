@@ -19,6 +19,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentcopy"
@@ -67,17 +68,20 @@ const (
 )
 
 type lookup struct {
-	mu    sync.Mutex
-	found agentcopy.Copy
-	err   error
-	until time.Time
-	notes logonce.Log
+	mu         sync.Mutex
+	found      agentcopy.Copy
+	err        error
+	until      time.Time
+	notes      logonce.Log
+	file       os.FileInfo
+	generation uint64
 }
 
 var (
-	lookupsMu   sync.Mutex
-	lookups     = map[string]*lookup{} // by program and PATH
-	resolveCopy = agentcopy.Resolve
+	nextGeneration atomic.Uint64
+	lookupsMu      sync.Mutex
+	lookups        = map[string]*lookup{} // by program and PATH
+	resolveCopy    = agentcopy.Resolve
 )
 
 // Resolve finds the program a launch starts ("claude", "/opt/codex/bin/codex"),
@@ -98,10 +102,12 @@ func Resolve(program string) (path, identity string, err error) {
 	// One lookup at a time for one program; callers that wait get its answer.
 	entry.mu.Lock()
 	defer entry.mu.Unlock()
-	info, gone := os.Stat(entry.found.Real)
-	if !now().Before(entry.until) || entry.err == nil && gone != nil {
+	// A native update can move the launcher's link while keeping the old
+	// version on disk. Stat the command that will actually be executed.
+	info, gone := os.Stat(entry.found.Program)
+	if !now().Before(entry.until) || entry.err == nil && (gone != nil || !os.SameFile(entry.file, info)) {
 		entry.find(program)
-		info, gone = os.Stat(entry.found.Real)
+		info, gone = os.Stat(entry.found.Program)
 	}
 	if entry.err != nil {
 		return "", "", entry.err
@@ -109,7 +115,10 @@ func Resolve(program string) (path, identity string, err error) {
 	if gone != nil {
 		return "", "", gone
 	}
-	return entry.found.Program, fmt.Sprintf("%s|%d|%d", entry.found.Real, info.Size(), info.ModTime().UnixNano()), nil
+	if !os.SameFile(entry.file, info) {
+		entry.file, entry.generation = info, nextGeneration.Add(1)
+	}
+	return entry.found.Program, fmt.Sprintf("%s|%d|%d|%d", entry.found.Real, info.Size(), info.ModTime().UnixNano(), entry.generation), nil
 }
 
 // find looks for program's copy and says how long the answer stands. An agent
@@ -136,6 +145,9 @@ func (l *lookup) find(program string) {
 // Forget drops what the agents answered: one of them was updated, and its files
 // need not show it (npm dates every version's alike).
 func Forget() {
+	lookupsMu.Lock()
+	lookups = map[string]*lookup{}
+	lookupsMu.Unlock()
 	answersMu.Lock()
 	defer answersMu.Unlock()
 	answers = map[string]*asked{}
