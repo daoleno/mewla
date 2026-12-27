@@ -3039,11 +3039,13 @@ func (s *Server) publishCodexConversationSubscription(
 // of the thing that owns the data, so comparing keys reads none of it. The
 // Store's moves with every write that can change the timeline, the Work and
 // Event rows, the chat state and the Host binding; the calendar's with every
-// committed change to a scheduled result.
+// committed change to a scheduled result. held is time alone: rows that wait
+// for a turn's end come back without a write when it stays out.
 type brainProjectionKey struct {
 	store    uint64
 	calendar uint64
 	answered uint64
+	held     bool
 }
 
 func (s *Server) brainProjectionKey(scopeKey string) brainProjectionKey {
@@ -3051,7 +3053,7 @@ func (s *Server) brainProjectionKey(scopeKey string) brainProjectionKey {
 	if s.brain == nil || !strings.HasPrefix(strings.TrimSpace(scopeKey), prefix) {
 		return brainProjectionKey{}
 	}
-	key := brainProjectionKey{store: s.brain.ConversationProjectionVersion(), answered: s.answeredLedger().Version()}
+	key := brainProjectionKey{store: s.brain.ConversationProjectionVersion(), answered: s.answeredLedger().Version(), held: s.brain.HoldsEndedTurn()}
 	if s.calendar != nil {
 		key.calendar = s.calendar.Generation()
 	}

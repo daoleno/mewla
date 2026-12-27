@@ -879,9 +879,10 @@ those rows (`aside`, `daemon/brain/aside.go`), and `createChatTimeline` leaves
 them out, with "Working" while Brain is only on a Work's event. Only a message
 that itself ends with Brain's progress line leaves, and the tool steps of a turn
 none of whose messages stays. The daemon decides it from the stored chat and the
-records, so a row has one place on every device and page. The phone's state line
-(on wide, the pane's Work list) says what runs; the Work's page has Brain's words
-in Process. A marked message still stays when the person wrote in its turn, when
+records, so a row has one place on every device and page; a turn's rows wait until
+its end is stored, for 10 s at most, so none is drawn and then taken away. The
+phone's state line (on wide, the pane's Work list) says what runs; the Work's page
+has Brain's words in Process. A marked message still stays when the person wrote in its turn, when
 a Work was closed in it, on a failure, with no Worker left on the Work, with no
 recorded end, and when the Work's page does not list it. Asks, cards (a Worker's
 result among them), files, pictures and links never leave. Find draws a match

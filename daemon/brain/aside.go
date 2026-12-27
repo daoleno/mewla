@@ -31,7 +31,8 @@ import (
 // this holds, and in doubt it stays:
 //   - it asks, shows, links and names no file;
 //   - it was written in a turn a Work's event opened, whose end is recorded,
-//     and the person wrote nothing in that turn;
+//     and the person wrote nothing in that turn (until its end is stored its
+//     rows wait, see wait);
 //   - the Work went on from it (wentOn): a turn a Work was closed in, or that
 //     read of a failure, or that left its Work with no Worker on it, stays;
 //   - the Work's page is one the person can open, and lists it (listed).
@@ -224,6 +225,8 @@ type chatPlaces struct {
 	opens map[string]*Work
 	// goes says, per turn, whether its marked messages may leave.
 	goes map[int]bool
+	// waiting is the turn whose rows wait for its end; -1 without.
+	waiting int
 }
 
 func (s *Store) chatPlacesLocked() (*chatPlaces, error) {
@@ -231,7 +234,7 @@ func (s *Store) chatPlacesLocked() (*chatPlaces, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &chatPlaces{s: s, known: s.hostTurnsLocked(), said: said, opens: map[string]*Work{}, goes: map[int]bool{}}, nil
+	return &chatPlaces{s: s, known: s.hostTurnsLocked(), said: said, opens: map[string]*Work{}, goes: map[int]bool{}, waiting: -1}, nil
 }
 
 func (p *chatPlaces) opened(workID string) *Work {
@@ -319,7 +322,7 @@ func (p *chatPlaces) stepsLeave(of int) bool {
 // AnnotateAside marks the rows Brain's chat leaves out of its current thread.
 // running says Brain is at work now; the answer is whether that is on a Work's
 // event alone, so that the chat does not say Working for it. Its rows wait
-// aside until the turn ends, so none is drawn and then taken away.
+// aside until the turn's end is stored, so none is drawn and then taken away.
 func (s *Service) AnnotateAside(events []work.CodexConversationEvent, running bool) bool {
 	if s == nil || s.store == nil {
 		return false
@@ -342,29 +345,69 @@ func (s *Store) annotateAside(events []work.CodexConversationEvent, running bool
 	if err != nil {
 		return false
 	}
-	s.onEvent = time.Time{}
-	if turns := places.known.list; running && len(turns) > 0 {
-		newest := turns[len(turns)-1]
-		if newest.end.IsZero() && places.opened(newest.workID) != nil && !places.personWrote(newest.start, time.Time{}) {
-			s.onEvent = newest.start
-		}
+	if s.brainRuns = running; running {
+		s.brainRan = s.nowUTC()
 	}
+	places.wait()
 	places.annotate(events)
-	return !s.onEvent.IsZero()
+	return running && places.waiting >= 0
 }
 
 func (s *Store) annotatePageAside(events []work.CodexConversationEvent) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if places, err := s.chatPlacesLocked(); err == nil {
+		places.wait()
 		places.annotate(events)
 	}
 }
 
-// waits says whether Brain is on the turn now, for a Work's event alone.
-func (p *chatPlaces) waits(of int) bool {
+// endHold is how long a turn's rows wait for its end to be stored after Brain
+// stopped. That takes up to about 2 s; an end that is lost brings them back.
+const endHold = 10 * time.Second
+
+// HoldsEndedTurn says whether the chat still waits for a stopped turn's end.
+// When it no longer does, the chat has changed with nothing written.
+func (s *Service) HoldsEndedTurn() bool {
+	return s != nil && s.store != nil && s.store.nowUTC().UnixNano() < s.store.asideUntil.Load()
+}
+
+// wait finds the turn whose rows wait: the newest, for a Work's event alone,
+// while Brain is on it and until its end is stored.
+func (p *chatPlaces) wait() {
+	var until time.Time
+	defer func() {
+		if p.waiting < 0 || p.s.brainRuns {
+			p.s.asideUntil.Store(0)
+		} else {
+			p.s.asideUntil.Store(until.UnixNano())
+		}
+	}()
+	of := len(p.known.list) - 1
+	if of < 0 || !p.known.list[of].end.IsZero() || p.opened(p.known.list[of].workID) == nil {
+		return
+	}
 	turn := p.known.list[of]
-	return turn.end.IsZero() && !p.s.onEvent.IsZero() && turn.start.Equal(p.s.onEvent)
+	if p.s.brainRuns {
+		if !p.personWrote(turn.start, time.Time{}) {
+			p.waiting = of
+		}
+		return
+	}
+	// It ran until then at least; what the person wrote later is not in it.
+	ran := turn.start
+	if p.s.brainRan.After(ran) {
+		ran = p.s.brainRan
+	}
+	p.messages(of, func(item *TimelineItem) bool {
+		if item.CreatedAt.After(ran) {
+			ran = item.CreatedAt
+		}
+		return true
+	})
+	if until = ran.Add(endHold); p.s.nowUTC().Before(until) && !p.personWrote(turn.start, ran) {
+		p.waiting = of
+	}
 }
 
 func (p *chatPlaces) annotate(events []work.CodexConversationEvent) {
@@ -382,7 +425,7 @@ func (p *chatPlaces) annotate(events []work.CodexConversationEvent) {
 		of := p.turnAt(at)
 		switch {
 		case of < 0:
-		case p.waits(of):
+		case of == p.waiting:
 			event.Aside = !staysInChat(*event)
 		case !p.quiet(of):
 		case message:
@@ -405,10 +448,10 @@ func (p *chatPlaces) annotate(events []work.CodexConversationEvent) {
 	}
 }
 
-// unseen says whether the person had not been shown a message of Brain's when
-// they wrote: it is only on its Work's page, or it still waited for the end of
-// the turn they wrote in. A turn whose end is not known may have run until the
-// next one began.
+// unseen says whether the person had surely not been shown a message of
+// Brain's when they wrote: it is only on its Work's page, or it still waited
+// for the end of its turn, in which they had not written before. In doubt they
+// had seen it, as a question they answered must reach the judge.
 func (s *Store) unseen(item TimelineItem, wrote time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -423,12 +466,9 @@ func (s *Store) unseen(item TimelineItem, wrote time.Time) bool {
 	if places.leaves(&item, of) {
 		return true
 	}
-	turns := places.known.list
-	end := turns[of].end
-	if end.IsZero() && of+1 < len(turns) {
-		end = turns[of+1].start
-	}
-	return places.opened(turns[of].workID) != nil && !shownInText.MatchString(item.Body) && (end.IsZero() || !wrote.After(end))
+	turn := places.known.list[of]
+	return !turn.end.IsZero() && !wrote.After(turn.end) && !places.personWrote(turn.start, wrote.Add(-1)) &&
+		places.opened(turn.workID) != nil && !shownInText.MatchString(item.Body)
 }
 
 // stepOfBrain is a tool call or a thought between Brain's words; any other row

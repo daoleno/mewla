@@ -25,6 +25,7 @@ func newAsideDay(t *testing.T) *asideDay {
 	if err != nil {
 		t.Fatal(err)
 	}
+	store.now = func() time.Time { return daySecond(20_000) } // long after
 	store.presentation.BrainWork = []Work{
 		{ID: "w1", Title: "Upload limit", Status: WorkRunning}, {ID: "w2", Title: "Header", Status: WorkDone},
 		{ID: noOwnerWorkPrefix + "1", Title: "Works with no owner", Status: WorkRunning},
@@ -222,6 +223,7 @@ func TestAResultEndedAsProgressStays(t *testing.T) {
 	d.turn("w1", 10, 0)
 	d.event("w1", "brain.work_closed", 12)
 	d.expect("closed in a turn that runs", "note mid end", true, rows...)
+	d.store.now = func() time.Time { return daySecond(20_000).Add(endHold) }
 	d.expect("closed in a turn whose end is not known", "", false, rows...)
 }
 
@@ -307,6 +309,8 @@ func TestAWorkThePersonCannotOpenKeepsItsRows(t *testing.T) {
 // ask is there at once. When it ends, what it ended with decides.
 func TestARunningTurnWaitsAside(t *testing.T) {
 	d := newAsideDay(t)
+	now := daySecond(20)
+	d.store.now = func() time.Time { return now }
 	d.turn("w2", 1, 5)
 	d.turn("w1", 10, 0)
 	rows := []work.CodexConversationEvent{says("old", 5, "The header is live."+nothing), says("note", 12, "Reading."), step("s", 14)}
@@ -327,9 +331,11 @@ func TestARunningTurnWaitsAside(t *testing.T) {
 	if got := page(rows[1:]); got != "notes" {
 		t.Errorf("running, on a page: %q aside", got)
 	}
+	now = now.Add(endHold)
 	if d.leaves(false, rows...); page(rows[1:]) != "" {
 		t.Error("stopped, on a page: still aside")
 	}
+	now = daySecond(20)
 	ask := says("ask", 15, "```mewla-ask\nMerge it?\n+ Merge\n- Wait\n```")
 	d.expect("an ask at once", "note s", true, append(slices.Clone(rows), ask)...)
 	mine := append(slices.Clone(rows), writes("mine", 16, "How is it going?"), step("s2", 17))
@@ -337,12 +343,62 @@ func TestARunningTurnWaitsAside(t *testing.T) {
 		t.Errorf("the person wrote: %q aside, on an event %v", got, onEvent)
 	}
 	// It stopped without its end being known: nothing said it is progress.
+	now = now.Add(endHold)
 	if got, onEvent := d.leaves(false, rows...); got != "" || onEvent {
 		t.Errorf("stopped: %q aside, on an event %v", got, onEvent)
 	}
 	d.expect("stopped after its last word", "", false, append(slices.Clone(rows), says("end", 20, "Handed on."+progress))...)
 	d.turn("w1", 100, 110)
 	d.expect("an older turn whose end is not known", "", false, append(slices.Clone(rows), says("end", 20, "Handed on."+progress))...)
+}
+
+// Between "Brain stopped" and its turn's end being stored, the turn's rows still
+// wait: progress is never drawn for that moment. An end that never comes brings
+// them back, and the chat is told to read again.
+func TestAStoppedTurnWaitsForItsEnd(t *testing.T) {
+	rows := []work.CodexConversationEvent{step("s", 12), says("p", 13, "Sent back."+progress)}
+	start := func() (*asideDay, *time.Time) {
+		d, now := newAsideDay(t), daySecond(14)
+		d.store.now = func() time.Time { return now }
+		d.turn("w1", 10, 0)
+		return d, &now
+	}
+	service := func(d *asideDay) *Service { return &Service{store: d.store} }
+
+	d, now := start()
+	d.expect("running", "s p", true, rows...)
+	*now = daySecond(20) // it went on a while after its last word
+	d.expect("running still", "s p", true, rows...)
+	*now = now.Add(2 * time.Second)
+	if got, onEvent := d.leaves(false, rows...); got != "s p" || onEvent {
+		t.Errorf("stopped, its end not stored: %q aside, says it is on the event %v", got, onEvent)
+	}
+	if !service(d).HoldsEndedTurn() {
+		t.Error("nothing says the rows are held")
+	}
+	page := withoutStatements(slices.Clone(rows))
+	if d.store.annotatePageAside(page); !page[0].Aside || !page[1].Aside {
+		t.Error("a page of its history shows them meanwhile")
+	}
+	// What the person writes now is after the turn.
+	d.expect("the person writes after it stopped", "s p", false, append(slices.Clone(rows), writes("mine", 21, "Thanks."))...)
+	d.store.presentation.BrainTurns = d.store.presentation.BrainTurns[:len(d.store.presentation.BrainTurns)-1]
+	d.turn("w1", 10, 20)
+	d.expect("its end is stored", "s p", false, rows...)
+	if service(d).HoldsEndedTurn() {
+		t.Error("held after its end is stored")
+	}
+
+	d, now = start()
+	d.expect("an app that opens in between", "s p", false, rows...)
+	*now = daySecond(13).Add(endHold)
+	if service(d).HoldsEndedTurn() {
+		t.Error("the limit passed and the chat is not told")
+	}
+	d.expect("an end that never came", "", false, rows...)
+
+	d, _ = start()
+	d.expect("the person wrote in it", "", false, append([]work.CodexConversationEvent{writes("mine", 11, "And?")}, rows...)...)
 }
 
 // A Worker's result has no mark of Brain's: its card is in the chat whatever
@@ -414,6 +470,40 @@ func TestTheJudgeHearsOnlyWhatThePersonHadSeen(t *testing.T) {
 	want := []string{"Shall the limit be 200 MB?", "Shall the limit be 200 MB?", "The header is fixed."}
 	if !slices.Equal(rows, want) {
 		t.Errorf("before each ok the judge hears\n%q\nwant\n%q", rows, want)
+	}
+}
+
+// In doubt the person had seen it: a question they answered must reach the
+// judge.
+func TestInDoubtThePersonHadSeenIt(t *testing.T) {
+	question := says("q", 20, "Shall I delete the old backups?")
+	for name, c := range map[string]struct {
+		turns [][2]int
+		mine  int // when they first wrote; 0 only when they answer
+		said  work.CodexConversationEvent
+		wrote int
+		want  bool
+	}{
+		"they answer while it waits for the turn's end": {[][2]int{{10, 40}}, 0, question, 30, true},
+		"they had written in the turn":                  {[][2]int{{10, 40}}, 15, question, 30, false},
+		"they had written after it, in the turn":        {[][2]int{{10, 40}}, 25, question, 30, false},
+		"after the turn":                                {[][2]int{{10, 40}}, 0, question, 50, false},
+		"an end that is not known":                      {[][2]int{{10, 0}}, 0, question, 30, false},
+		"an end that is not known, a later turn":        {[][2]int{{10, 0}, {100, 110}}, 0, question, 30, false},
+		"it left the chat":                              {[][2]int{{10, 40}}, 0, says("p", 20, "Sent back."+progress), 300, true},
+	} {
+		d := newAsideDay(t)
+		for _, turn := range c.turns {
+			d.turn("w1", turn[0], turn[1])
+		}
+		rows := []work.CodexConversationEvent{c.said, writes("ok", c.wrote, "ok")}
+		if c.mine > 0 {
+			rows = append(rows, writes("mine", c.mine, "How is it going?"))
+		}
+		d.stores("chat", rows...)
+		if got := d.store.unseen(d.store.timelineCache.items[0], daySecond(c.wrote)); got != c.want {
+			t.Errorf("%s: unseen %v", name, got)
+		}
 	}
 }
 

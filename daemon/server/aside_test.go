@@ -101,6 +101,20 @@ func TestAWorksEventIsNotInTheChatWhileBrainIsOnIt(t *testing.T) {
 		t.Fatal("an app is not told that Working is about the person now")
 	}
 
+	// Brain stopped and its turn's end is not stored yet: nothing is drawn for
+	// that moment, by an app that was there and by one that opens now.
+	stopped := provider(work.ProviderActivityCompleted, "Sent back to the Worker.\n\n<!--progress-->")
+	there := onEvent(nil)
+	read(there, running)
+	for name, srv := range map[string]*Server{"there": there, "opens now": onEvent(nil)} {
+		if aside, activity := read(srv, stopped); aside != "step end" || activity.Aside {
+			t.Errorf("stopped, for an app that %s: %q aside, activity %+v", name, aside, activity)
+		}
+		if !srv.brainProjectionKey("brain-thread:" + threadID).held {
+			t.Errorf("for an app that %s nothing brings the rows back when the end is lost", name)
+		}
+	}
+
 	ended := began.Add(6 * time.Second)
 	if aside, activity := read(onEvent(&ended), provider(work.ProviderActivityCompleted, "Sent back to the Worker.\n\n<!--progress-->")); aside != "step end" || activity.Aside {
 		t.Fatalf("ended as progress: %q aside, activity %+v", aside, activity)
