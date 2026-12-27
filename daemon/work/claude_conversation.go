@@ -1556,6 +1556,16 @@ func UnwrapClaudePasteDisplay(body string) (string, bool) {
 
 var claudeEmbeddedPasteOpen = lazyre.New(`<pasted_content id="([0-9a-f]{4})">\n`)
 
+// SubmittedText is a prompt as it was sent, out of the envelope Claude puts
+// around what Mewla pastes: its hooks are handed the wrapped form, and the
+// conversation read from its transcript carries this one.
+func SubmittedText(prompt string) string {
+	if inner, pasted := claudePastedInput(prompt); pasted {
+		return strings.TrimSpace(inner)
+	}
+	return stripClaudeEmbeddedPasteEnvelopes(strings.TrimSpace(prompt))
+}
+
 // stripClaudeEmbeddedPasteEnvelopes removes paste envelopes that Claude puts
 // around a paste inside typed text (for example "Execute: " followed by a
 // pasted brief). Display only: each pair needs matching IDs and no nesting,

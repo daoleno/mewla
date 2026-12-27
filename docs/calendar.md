@@ -101,14 +101,17 @@ alerts** opens the system setting when it is missing.
 
 ### In passing
 
-Set yourself a time in chat ("I want to be asleep by 12", "I must call my mother
-today") and Brain keeps it as a quiet item: marked **In chat**, it
-never rings. When you write to Brain near that time, about something else, its
-answer ends with a sentence about it, once. It follows the clock where your
-phone is. Don't write, and nothing happens.
+Set yourself something nobody else waits for ("I want to be asleep by 12", "I
+must call my mother today") and Brain keeps it as a quiet reminder: marked **In
+chat**, it never rings. When you write to Brain near that time, about something
+else, its answer ends with a sentence about it, once. It follows the clock where
+your phone is. Don't write, and nothing happens. Say that it is done and it is
+not mentioned; of a daily one only today's.
 
-Any other event, reminder or deadline rings as above, always. If you write to
-Brain in the last ten minutes before it does, the answer mentions it too.
+An appointment, a departure, a deadline or anything somebody else waits for is
+an event or a deadline and rings as above, always; only a reminder can be quiet.
+If you write to Brain in the last ten minutes before one rings, the answer
+mentions it too.
 
 The computer watches the clock, not a model, and a message with nothing near
 brings nothing with it. Brain says at most one thing a message and four in

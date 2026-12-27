@@ -182,12 +182,21 @@ func TestOnlyAClaudeFromBeforeTheHookLacksIt(t *testing.T) {
 // Codex hear the same line; with nothing near a message carries what it did.
 func TestOnlyThePersonsMessageBringsWhatIsNear(t *testing.T) {
 	event := work.FormatDirectWorkEventInput(work.DirectWorkEventInput{EventID: "e", WorkID: "w", Kind: "worker.done"})
+	// As Claude's hook gets what Mewla pastes (2.1.358).
+	pasted := func(text string) string {
+		return "\n\n<pasted_content id=\"ec95\">\n" + text + "\n</pasted_content id=\"ec95\">\n"
+	}
+	if personsMessage(pasted("two\nlines  ")) != brain.MessageKey("two\nlines") {
+		t.Error("the hook and the transcript name a message differently")
+	}
 	for prompt, want := range map[string]bool{
-		"what time does the shop close?":  true,
-		"look at this <mewla_work_event>": true,
-		event:                             false,
-		"<mewla_watch kind=\"brief\">x":   false,
-		"<task-notification>done":         false,
+		pasted("what time does it close?"): true,
+		pasted(event):                      false,
+		"what time does the shop close?":   true,
+		"look at this <mewla_work_event>":  true,
+		event:                              false,
+		"<mewla_watch kind=\"brief\">x":    false,
+		"<task-notification>done":          false,
 		outsideagents.Envelope("claude", "r1", "ask", "build it"):                   false,
 		attachment.Message{Files: []attachment.File{{Path: "/tmp/a.png"}}}.Render(): true,
 		watcher.TurnContinuationPrompt:                                              false,

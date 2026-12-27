@@ -26,7 +26,7 @@ var notThePersons = []string{
 // Mewla, an outside agent or Brain's own agent wrote: a Work event, Watch, an
 // activation, a continuation, a background task that ended.
 func PersonsMessage(prompt string) bool {
-	prompt = strings.TrimSpace(prompt)
+	prompt = work.SubmittedText(prompt)
 	for _, opening := range notThePersons {
 		if strings.HasPrefix(prompt, opening) {
 			return false
@@ -38,6 +38,7 @@ func PersonsMessage(prompt string) bool {
 // MessageKey names a message by its text, the same whether it is read as it is
 // sent or later in the agent's transcript.
 func MessageKey(text string) string {
+	text = work.SubmittedText(text)
 	if message, err := attachment.Split(text); err == nil {
 		text = message.Text
 	}
