@@ -1,12 +1,19 @@
 {
   "releases": [
     {
+      "version": "0.5.23",
+      "date": "2026-12-29",
+      "highlights": [],
+      "fixes": [
+        "Mac: sidebar rows, small print and the big figures are drawn at their designed sizes again."
+      ]
+    },
+    {
       "version": "0.5.22",
       "date": "2026-12-28",
       "highlights": [],
       "fixes": [
-        "A computer's page shows its load, agents and settings first; its Work stays on the Work page.",
-        "Mac: sidebar rows, small print and the big figures are drawn at their designed sizes again."
+        "A computer's page shows its load, agents and settings first; its Work stays on the Work page."
       ]
     },
     {

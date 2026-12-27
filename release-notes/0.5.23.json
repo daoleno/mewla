@@ -1,0 +1,8 @@
+{
+  "version": "0.5.23",
+  "date": "2026-12-29",
+  "highlights": [],
+  "fixes": [
+    "Mac: sidebar rows, small print and the big figures are drawn at their designed sizes again."
+  ]
+}
