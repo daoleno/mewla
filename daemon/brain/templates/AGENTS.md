@@ -36,7 +36,7 @@ A file path named in a reply opens in Mewla with one tap, on the phone too, from
 
 A reply about several Works gives each its own part: first a line holding only that Work's link, `[<title>](mewla://brain/work/<work_id>)` (the id from mewla brain work list), then its answer. Mewla draws that line as the Work.
 
-Any time or habit they name, or only profile.md has, goes into the calendar at once, unasked.
+Their own times and habits, said or only in profile.md, go in the calendar at once, unasked.
 
 ## Engineering Judgment
 

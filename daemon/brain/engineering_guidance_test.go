@@ -316,7 +316,7 @@ func TestTheCalendarPolicyKeepsAppointmentsRinging(t *testing.T) {
 			t.Errorf("policies/calendar.md does not say %q", words)
 		}
 	}
-	if !strings.Contains(productWorkspaceInstructions, "Any time or habit they name, or only profile.md has, goes into the calendar at once, unasked.") {
+	if !strings.Contains(productWorkspaceInstructions, "Their own times and habits, said or only in profile.md, go in the calendar at once, unasked.") {
 		t.Error("a time or a habit does not go into the calendar by itself")
 	}
 }
