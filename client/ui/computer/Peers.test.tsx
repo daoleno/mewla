@@ -45,13 +45,9 @@ describe("Computers the current one uses that this app is not paired with", () =
     // Not paired with this app: no switch here, the way to one is pairing.
     expect(app.shows("id:computer-detail-switch")).toBe(false);
     expect(app.shows("id:computer-detail-pair")).toBe(true);
-    // Its load: one line, folded; the tiles share one meaning (in use) with their bars.
-    expect(app.texts()).toContain("CPU 35% · Memory 32% · Disk 67% · Now");
-    expect(app.shows("id:computer-detail-load")).toBe(false);
-    await app.press("id:computer-detail-resources-toggle");
+    // Its load stands open; the tiles share one meaning (in use) with their bars. A sample of now says no time.
     await app.waitFor("id:computer-detail-load");
-    // Open, the tiles say the figures; the line above them is not said twice.
-    expect(app.texts()).not.toContain("CPU 35% · Memory 32% · Disk 67% · Now");
+    expect(app.texts().some((t) => t === "Now" || t.startsWith("As of"))).toBe(false);
     expect(app.texts()).toContain("306 GB free of 926 GB");
     expect(app.texts()).toContain("20.4 GB of 64 GB");
     // The other Mini of the same name is its own page: offline, no figures from before.
@@ -75,8 +71,10 @@ describe("Computers the current one uses that this app is not paired with", () =
     expect(texts.indexOf("Pair Lab-Mini with this app to allow it from here, or allow it in Mewla on Lab-Mini.")).toBeLessThan(texts.indexOf("mewla computers allow Desk"));
     expect(app.shows("id:computer-detail-refused-pair")).toBe(true);
     expect(app.shows("id:computer-detail-via")).toBe(false);
-    // It leads the page: above the Work and the routine connection rows.
-    expect(texts.indexOf("It no longer lets Desk run Workers here")).toBeLessThan(texts.indexOf("Connection"));
+    // It leads the page, above its load; its Pair is the one way to pair on it.
+    expect(texts.indexOf("It no longer lets Desk run Workers here")).toBeLessThan(texts.indexOf("Resources"));
+    expect(app.shows("id:computer-detail-pair")).toBe(false);
+    expect(app.shows("id:computer-detail-use")).toBe(false);
     await app.press("id:computer-detail-refused-pair");
     // Pair opens (the harness draws no pairing screen): the refused page is left.
     await app.waitUntil(() => !app.shows("id:computer-detail-refused"));

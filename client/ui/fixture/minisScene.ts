@@ -3,7 +3,7 @@
  * Workers on the first (one asking, one running; one Done; a Work back from two Workers, the first failed, ready to
  * accept with no outcomes judged yet; one with no Work), the Works' own pages (task, thread, reports, a report file
  * with a passage found nowhere else: GATE_PASSAGE), and This Mac's phones and browsers with two of one name. Invented content only (counts and shapes, no real titles, times or outcomes). For the computer page's flow
- * test, its screenshots (scripts/shots/computers-minis.js) and `nsh dev` of fixture/ComputersMinisApp.tsx; the app
+ * test, its screenshots (scripts/shots/computer-page.js) and `nsh dev` of fixture/ComputersMinisApp.tsx; the app
  * never imports it.
  */
 import type { FakeDaemonState } from "../testing/fakeDaemon";

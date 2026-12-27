@@ -5,6 +5,7 @@
 # message it is sent with "Got it: <its first line>", so a press on the card shows the agent going on.
 #
 #   client/scripts/ios-ui-rig.sh up MEWLA DIR PORT [ADDRESS]   start it; prints the pairing link (also DIR/pair-link)
+#   client/scripts/ios-ui-rig.sh watch DIR                     while it runs: where the daemon stands, every 5 s, in DIR/stood
 #   client/scripts/ios-ui-rig.sh down DIR                      stop what `up` started (by the pids it wrote)
 #
 # MEWLA is a mewla built with the terminal (-tags ghosttyvt); DIR a new directory outside a temporary one (a
@@ -21,6 +22,7 @@ case "${1:-}" in
     mkdir -p "$dir/home" "$dir/state" "$dir/bin" "$dir/run" "$dir/work"
     chmod 700 "$dir/run"
     cc -O2 -Wall -Werror -o "$dir/bin/claude" "$root/client/ios/UITests/stub-agent.c"
+    echo "127.0.0.1:$((port + 1))" > "$dir/debug-addr"
     # Linux only: a daemon without systemd-run keeps its Sessions in its own process tree.
     printf '#!/bin/sh\nexit 1\n' > "$dir/bin/systemd-run"
     chmod +x "$dir/bin/systemd-run"
@@ -38,7 +40,7 @@ case "${1:-}" in
     (
       cd "$dir/home"
       run XDG_RUNTIME_DIR="$dir/run" MEWLA_BRAIN_HOST_EXECUTOR=none MEWLA_NO_AUTOUPDATE=1 MEWLA_NO_COMPUTERS=1 \
-        MEWLA_NO_CONFIG_TAKEOVER=1 MEWLA_USAGE_URL=http://127.0.0.1:9 \
+        MEWLA_NO_CONFIG_TAKEOVER=1 MEWLA_USAGE_URL=http://127.0.0.1:9 MEWLA_PPROF_ADDR="127.0.0.1:$((port + 1))" \
         "$mewla" serve -addr "127.0.0.1:$port" -loopback-only -state-dir "$dir/state" > "$dir/daemon.log" 2>&1 < /dev/null &
       echo $! > "$dir/daemon.pid"
     )
@@ -59,6 +61,19 @@ case "${1:-}" in
     python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["phone_link"])' "$dir/pair.json" > "$dir/pair-link"
     cat "$dir/pair-link"
     ;;
+  watch)
+    # On 12-28 the daemon took two minutes to hand a press on, was done before the test had ended, and its log did not
+    # say what it had waited for. So its goroutines are read while the test runs, with the programs that run then (names
+    # only); a daemon that does not answer in 4 s is a finding too.
+    dir="$2"; stood="$dir/stood"; addr="$(cat "$dir/debug-addr")"; daemon="$(cat "$dir/daemon.pid")"
+    mkdir -p "$stood"
+    while kill -0 "$daemon" 2>/dev/null; do
+      at="$(date -u +%H%M%S)"
+      curl -sf -m 4 "http://$addr/debug/pprof/goroutine?debug=2" > "$stood/$at-goroutines.txt" || echo "no answer in 4 s" >> "$stood/$at-goroutines.txt"
+      ps -axo pid,ppid,stat,etime,comm > "$stood/$at-processes.txt" 2>&1 || true
+      sleep 5
+    done
+    ;;
   down)
     dir="$2"
     [ -f "$dir/daemon.pid" ] && kill "$(cat "$dir/daemon.pid")" 2>/dev/null || true
@@ -68,7 +83,7 @@ case "${1:-}" in
     done
     ;;
   *)
-    sed -n '2,13p' "$0" >&2
+    sed -n '2,14p' "$0" >&2
     exit 2
     ;;
 esac

@@ -11,6 +11,5 @@ await app.press("id:computer-agent-codex-retry");
 await app.waitFor("text:Updates once it is closed", { timeout: 10000 });
 await app.waitFor("text:Mewla’s check failed, so try again or update the agent manually.");
 await app.waitFor("id:computer-agent-grok-retry");
-await app.scroll("id:computer-detail-agents", 220);
 await app.wait(500);
 await shot("agent-versions");
