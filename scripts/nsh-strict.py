@@ -6,7 +6,11 @@ attribute: one held in a constant or a map passes it silently. So two things fai
 build, a `text-*` word in the bundle that is neither a type size of the table the bundle itself carries, nor a colour
 of its theme, nor one of Tailwind's own. (The shipped Mac app drew six of its sizes at the default from 0.4.55 to
 0.5.21: its packaging replaced the size table, and the build only warned.)
+
+Xcode's build phase runs this with Apple's Python 3.9, and may give it an ASCII locale.
 """
+from __future__ import annotations
+
 import json
 import re
 import subprocess
@@ -75,8 +79,10 @@ def main(argv: list[str]) -> int:
     if out is None:
         print("nsh-strict: pass -o <dir>, so what was built can be checked", file=sys.stderr)
         return 2
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
     warned = []
-    with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace") as run:
+    with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace") as run:
         for line in run.stdout:
             sys.stdout.write(line)
             if UNKNOWN.search(ANSI.sub("", line)):

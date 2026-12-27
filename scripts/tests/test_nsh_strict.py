@@ -4,6 +4,8 @@ the phones' table name for name (client/macos/scripts/mac-ui-config.py).
 The last class runs the real NSH, so a release that words its warning or writes its bundle another way fails here
 rather than passing everything. CI's client job requires it (MEWLA_REQUIRE_NSH=1); elsewhere it runs when NSH is there.
 """
+from __future__ import annotations
+
 import importlib.util
 import json
 import os
@@ -37,7 +39,7 @@ def bundle(classes: str, sizes: dict = SIZES) -> str:
 
 
 class Gate(unittest.TestCase):
-    def run_strict(self, command: str, written: dict[str, str], said: str = "", code: int = 0):
+    def run_strict(self, command: str, written: dict[str, str], said: str = "", code: int = 0, env: dict | None = None):
         """nsh-strict over a stand-in NSH that says `said`, writes `written` under -o and exits `code`."""
         with tempfile.TemporaryDirectory() as work:
             fake = Path(work) / "nsh"
@@ -47,9 +49,9 @@ class Gate(unittest.TestCase):
                 f"for name, text in {written!r}.items():\n"
                 "    (out / name).parent.mkdir(parents=True, exist_ok=True)\n"
                 "    (out / name).write_text(text)\n"
-                f"sys.stderr.write({said!r})\nsys.exit({code})\n")
+                f"sys.stderr.buffer.write({said.encode()!r})\nsys.exit({code})\n")
             fake.chmod(0o755)
-            return subprocess.run([sys.executable, str(STRICT), str(fake), command, "-o", f"{work}/out"], capture_output=True, text=True)
+            return subprocess.run([sys.executable, str(STRICT), str(fake), command, "-o", f"{work}/out"], env={**os.environ, **(env or {})}, capture_output=True, encoding="utf-8")
 
     def test_a_build_whose_classes_all_resolve_passes(self):
         classes = "text-body text-mac-row text-foreground hover:text-seal-ink text-center text-white text-xl text-[13px]"
@@ -74,6 +76,12 @@ class Gate(unittest.TestCase):
     def test_a_build_with_nothing_to_check_or_no_table_fails(self):
         for written in ({}, {"bundle.js": "nothing of a setup call"}):
             self.assertEqual(self.run_strict("build", written).returncode, 1, written)
+
+    def test_an_ascii_locale_does_not_stop_a_build_that_passes(self):
+        # Xcode's script phases may have one, and NSH writes "✓".
+        said = "\u2713 Bundled App.tsx\n"
+        result = self.run_strict("build", {"bundle.js": bundle("text-body")}, said=said, env={"PYTHONIOENCODING": "ascii"})
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_nshs_own_failure_stays_its_own(self):
         self.assertEqual(self.run_strict("build", {}, code=3).returncode, 3)
