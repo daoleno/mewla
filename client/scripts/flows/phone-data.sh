@@ -41,7 +41,9 @@ if "$PHONE" shows 'additional access' 5; then
 fi
 "$PHONE" shows phone-health-state
 
-# The band app has shared nothing yet: the page leads to where it is allowed to.
+# The band app has shared nothing yet: the row says so, and Health's sheet leads to where it is allowed to.
+"$PHONE" shows 'No data yet' 10
+"$PHONE" tap 'phone-health$'
 "$PHONE" tap 'Open sharing for'
 allow
 sleep 4
@@ -67,7 +69,8 @@ adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null
 "$PHONE" shows home-cat 15 && "$PHONE" tap home-cat
 "$PHONE" tap-scroll '^Extensions$'
 "$PHONE" tap-scroll service-phone
-"$PHONE" tap-scroll health-disconnect
+"$PHONE" tap 'phone-health$'
+"$PHONE" tap health-disconnect
 "$PHONE" tap '^Disconnect$|id/button1'
 "$PHONE" shows health-connect
 [[ -z "$(account)" ]] || { echo "the computer still has the phone connected" >&2; exit 1; }

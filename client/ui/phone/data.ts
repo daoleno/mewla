@@ -16,6 +16,9 @@ export const phoneKinds = signal<PhoneKind[] | null>(null);
 /** This build can connect the phone's data; null until the host answered. */
 export const phoneDataHere = signal<boolean | null>(null);
 
+/** Who shares each kind that other apps fill, as last read; `failed` when the system did not let it be read. */
+export const phoneLooks = signal<Record<string, PhoneLook | "failed">>({});
+
 const hosted = () => platform.os === "android" && host.available();
 
 function apply(value: unknown): void {
@@ -87,8 +90,11 @@ export async function disconnectPhoneKind(kind: string): Promise<void> {
   apply(await host.call("phoneData.disconnect", { kind }));
 }
 
-export async function lookAtPhoneKind(kind: string): Promise<PhoneLook | null> {
-  return parsePhoneLook(await host.call("phoneData.look", { kind }));
+export async function lookAtPhoneKind(kind: string): Promise<void> {
+  if (!hosted()) return;
+  const look = await host.call("phoneData.look", { kind }).then(parsePhoneLook, () => null);
+  // A read that failed keeps what the last one said.
+  if (look || !phoneLooks()[kind]) phoneLooks.set({ ...phoneLooks(), [kind]: look ?? "failed" });
 }
 
 /** A system page, or another app's own page for sharing (`app` its package). */

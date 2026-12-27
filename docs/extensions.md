@@ -431,7 +431,9 @@ month?", or a line in a morning brief. [Photos](#phone-photos) is another. It
 needs Android and the APK from GitHub; the Google Play version and the iPhone app
 do not have it yet.
 
-Each kind is connected by itself. For Health:
+Each kind is one row and is connected by itself. A connected row says what Mewla
+may read; tap it to change that or to disconnect that kind alone. **Your data**
+says, once for every kind, where the data goes. For Health:
 
 1. On the phone, open **Extensions**, then **Phone**, and tap **Connect** next
    to **Health**.
@@ -441,7 +443,7 @@ Each kind is connected by itself. For Health:
    than 30 days ago (for comparing months), and reading with Mewla closed.
 
 Mewla reads what other apps put into Health Connect, not a watch or band itself.
-**Shared by** names those apps and how old their newest record is. **Can share**
+Tap **Health**: **Shared by** names those apps and how old their newest record is. **Can share**
 lists apps on the phone that have shared nothing yet: tap **Open** and let them
 write. When nothing is listed, turn on Health Connect in the app your watch or
 band uses. Records usually start on the day you allow it. Some apps share only
@@ -485,7 +487,8 @@ into notes", "which screenshots from yesterday can go?".
 - **Deleting is Android's own question.** It shows the photos on your phone and
   nothing goes without your yes. They stay in the phone's trash for 30 days.
   Mewla has to be open on the phone, and it needs Android 11.
-- If you chose only some photos, tap **Mewla may read** to choose more.
+- If you chose only some photos, the row says **Selected**: tap it, then
+  **Mewla may read**, to choose more.
 
 ## Your own services
 

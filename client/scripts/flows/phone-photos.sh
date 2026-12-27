@@ -81,7 +81,8 @@ ask photos_delete "{\"ids\":[\"$board\"]}" > "$w/yes" & sleep 2; [[ -z "${KEEP:-
 [[ "$(read_ 'r["moved"]' < "$w/yes")" == 1 ]] || fail "not moved after a yes: $(cat "$w/yes")"
 [[ "$(ask photos_find '{"from":"2025-11-05","to":"2025-11-05","kind":"photos"}' | read_ 'len(r["items"])')" == 0 ]] || fail "the trashed photo is still found"
 
-"$PHONE" tap-scroll photos-disconnect
+"$PHONE" tap 'phone-photos$'
+"$PHONE" tap photos-disconnect
 "$PHONE" tap '^Disconnect$|id/button1'
 "$PHONE" shows photos-connect
 [[ ! -e "$lane/state/phone-photos" ]] || fail "the pictures stayed on the computer"
