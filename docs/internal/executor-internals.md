@@ -385,8 +385,9 @@ During unpacking npm and Homebrew can leave a partial directory while the
 launcher is missing. Recovery requires the original package or cask release
 under the manager’s temporary name with its recorded identity intact.
 A matching metadata directory alone is insufficient. For manual recovery
-the page uses the recorded release and prefix. Homebrew needs its saved
-cask definition to reinstall that release by path.
+the page uses the recorded release and prefix. For a Homebrew cask the copied command restores
+the saved release and links its executable offline. Homebrew's receipt stays
+unchanged, so a version mismatch leaves further upgrades to Homebrew.
 
 During Mewla's own install, visible, hidden and relaunched Sessions wait
 through the final check. Cancellation or a two-minute timeout stops that
