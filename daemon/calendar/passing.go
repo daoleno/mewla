@@ -118,6 +118,14 @@ func (s *Store) PassingFailed(message string) {
 	}
 }
 
+// passingLead is how long before its time a quiet item is worth a word.
+func (i Item) passingLead() time.Duration {
+	if i.AlertLeadMinutes != nil {
+		return time.Duration(*i.AlertLeadMinutes) * time.Minute
+	}
+	return passingLead
+}
+
 // near is the time of the occurrence worth a word now, and since when it has
 // been worth one.
 func (i Item) near(now time.Time, zone *time.Location) (at, from time.Time, ok bool) {
@@ -130,10 +138,7 @@ func (i Item) near(now time.Time, zone *time.Location) (at, from time.Time, ok b
 		return at, from, false
 	}
 	if i.Quiet {
-		lead := passingLead
-		if i.AlertLeadMinutes != nil {
-			lead = time.Duration(*i.AlertLeadMinutes) * time.Minute
-		}
+		lead := i.passingLead()
 		for _, at := range i.occurrencesAround(now, zone) {
 			from := at.Add(-lead)
 			if opens, ok := i.worthAWord(from, at); ok && !now.Before(opens) && now.Sub(at) <= passingStale {
@@ -174,10 +179,11 @@ func (i Item) worthAWord(from, at time.Time) (time.Time, bool) {
 	return set.Add(at.Sub(set) / 2), set.Before(at)
 }
 
-// settleToday settles the day's occurrence of a repeating quiet item, passed or
-// still to come, and no other: it moves on to the next, and nothing up to today
-// is told.
-func (i *Item) settleToday(now time.Time, zone *time.Location) {
+// settle settles the day's occurrence of a repeating quiet item, passed or still
+// to come: it moves on to the next, and nothing up to today is told. Of a weekly
+// one also the next, when it is tomorrow's or near already: what is done a day
+// early is done.
+func (i *Item) settle(now time.Time, zone *time.Location) {
 	own, err := time.LoadLocation(i.Timezone)
 	if err != nil {
 		return
@@ -186,13 +192,19 @@ func (i *Item) settleToday(now time.Time, zone *time.Location) {
 		zone = own
 	}
 	clock, today := i.NextAt.In(own), now.In(zone).Add(-passingDayEnds)
-	tomorrow := time.Date(today.Year(), today.Month(), today.Day()+1, 0, 0, 0, 0, own)
+	from := time.Date(today.Year(), today.Month(), today.Day()+1, 0, 0, 0, 0, own)
 	if time.Duration(clock.Hour())*time.Hour < passingDayEnds {
-		tomorrow = tomorrow.AddDate(0, 0, 1)
+		from = from.AddDate(0, 0, 1)
 	}
-	for attempts := 0; attempts < 400 && i.NextAt.Before(tomorrow) && advanceItem(i); attempts++ {
+	if i.Recurrence == RecurrenceWeekly {
+		from = from.AddDate(0, 0, 1)
+		if near := i.NextAt.Add(-i.passingLead()); !now.Before(near) && !i.NextAt.Before(from) {
+			from = time.Date(clock.Year(), clock.Month(), clock.Day()+1, 0, 0, 0, 0, own)
+		}
 	}
-	i.CountsFrom = &tomorrow
+	for attempts := 0; attempts < 400 && i.NextAt.Before(from) && advanceItem(i); attempts++ {
+	}
+	i.CountsFrom = &from
 }
 
 // occurrencesAround are the occurrences of a quiet item that can be near now.

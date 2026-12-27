@@ -549,7 +549,7 @@ func (s *Store) Done(id string) (Item, error) {
 		if item.Recurrence == RecurrenceNone {
 			return s.setStatusLocked(id, StatusCompleted, "")
 		}
-		updated, _, err := s.updateLocked(id, func(item *Item) { item.settleToday(s.now(), s.zone) })
+		updated, _, err := s.updateLocked(id, func(item *Item) { item.settle(s.now(), s.zone) })
 		return updated, err
 	}
 	// The phone's own alarm can show the alert a moment before the scheduler

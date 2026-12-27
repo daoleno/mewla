@@ -348,7 +348,10 @@ func TestWhatIsDoneIsNotSaid(t *testing.T) {
 		"daily, long past":        {day(4, 8, 0), RecurrenceDaily, day(4, 23, 0), "5 07:15", day(5, 8, 0)},
 		"bedtime, that evening":   {day(5, 0, 0), RecurrenceDaily, day(4, 23, 0), "5 23:15", day(6, 0, 0)},
 		"bedtime, after midnight": {day(5, 0, 0), RecurrenceDaily, day(5, 0, 10), "5 23:15", day(6, 0, 0)},
-		"weekly, on another day":  {day(5, 20, 30), RecurrenceWeekly, day(4, 14, 0), "5 19:45", day(5, 20, 30)},
+		"weekly, a day early":     {day(5, 20, 30), RecurrenceWeekly, day(4, 14, 0), "", day(12, 20, 30)},
+		"weekly, that day":        {day(5, 20, 30), RecurrenceWeekly, day(5, 14, 0), "", day(12, 20, 30)},
+		"weekly, just past":       {day(5, 20, 30), RecurrenceWeekly, day(5, 21, 0), "", day(12, 20, 30)},
+		"weekly, days before":     {day(7, 20, 30), RecurrenceWeekly, day(4, 14, 0), "7 19:45", day(7, 20, 30)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			store, scheduler, turn := passingStore(t, day(3, 12, 0))
@@ -368,7 +371,7 @@ func TestWhatIsDoneIsNotSaid(t *testing.T) {
 			} else if item.Status != StatusScheduled || !item.NextAt.Equal(test.next) {
 				t.Fatalf("%s, next %s, want %s", item.Status, item.NextAt.In(loc), test.next)
 			}
-			got := told(store, turn, scheduler, test.done.Truncate(15*time.Minute), 32)
+			got := told(store, turn, scheduler, test.done.Truncate(15*time.Minute), 80)
 			if test.want == "" && len(got) != 0 || test.want != "" && (len(got) == 0 || got[0] != test.want) {
 				t.Fatalf("told at %v, want %q", got, test.want)
 			}
@@ -488,5 +491,23 @@ func TestAnEditIsNotAMention(t *testing.T) {
 	turn(near.Add(-5 * time.Minute))
 	if got := store.Passing(time.UTC, "b"); got != "" {
 		t.Fatalf("said again after an edit: %q", got)
+	}
+}
+
+// A weekly item with a lead of days is mentioned days before; done then, it is
+// done for that week.
+func TestAWeeklyItemIsDoneWhenItIsNear(t *testing.T) {
+	store, scheduler, turn := passingStore(t, time.Date(2030, 3, 4, 12, 0, 0, 0, time.UTC))
+	at, lead := time.Date(2030, 3, 8, 18, 0, 0, 0, time.UTC), 3*24*60
+	item, err := store.Create(Item{Title: "Water the plants", Kind: KindReminder, NotifyAt: &at, Timezone: "UTC", Recurrence: RecurrenceWeekly, Quiet: true, AlertLeadMinutes: &lead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn(time.Date(2030, 3, 5, 19, 0, 0, 0, time.UTC))
+	if item, err = store.Done(item.ID); err != nil || !item.NextAt.Equal(at.AddDate(0, 0, 7)) {
+		t.Fatalf("%v, next %s", err, item.NextAt)
+	}
+	if got := told(store, turn, scheduler, time.Date(2030, 3, 5, 19, 0, 0, 0, time.UTC), 8*24); len(got) != 1 || got[0] != "12 18:00" {
+		t.Fatalf("told at %v", got)
 	}
 }

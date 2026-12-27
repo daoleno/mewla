@@ -311,7 +311,7 @@ func TestEngineeringSeedUpgradeLeavesSymlinkOwnedByUser(t *testing.T) {
 // A train, a dentist and visa papers went into the calendar as items that never ring, 0 of 18 rang (12-28): the
 // policy says what is never quiet, and Brain is told to keep a habit as it keeps a time.
 func TestTheCalendarPolicyKeepsAppointmentsRinging(t *testing.T) {
-	for _, words := range []string{"nobody else waits for", "Never -quiet: an appointment, a departure, an office, a deadline", "in doubt it rings"} {
+	for _, words := range []string{"nobody else waits for", "Never -quiet: an appointment, a departure, an office, a deadline", "in doubt it rings", "only if the person has to do something then"} {
 		if !strings.Contains(productCalendarPolicy, words) {
 			t.Errorf("policies/calendar.md does not say %q", words)
 		}
