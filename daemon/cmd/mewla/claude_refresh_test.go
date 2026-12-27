@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/work"
@@ -84,27 +86,60 @@ func TestLiveMenuNeverBorrowsFromTheNewCaskWhenItsFileIsGone(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux reports an unlinked process image as deleted")
 	}
+	// Run this test binary as the old Claude. A system sleep can be a
+	// multicall executable that exits when launched under a different name.
+	if os.Getenv("MEWLA_TEST_CLAUDE_MENU_CHILD") == "1" {
+		fmt.Println("ready")
+		_, _ = os.Stdin.Read(make([]byte, 1))
+		return
+	}
 	dir := t.TempDir()
 	old := filepath.Join(dir, "old", "claude")
 	if err := os.MkdirAll(filepath.Dir(old), 0700); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile("/bin/sleep")
+	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(old, data, 0755); err != nil {
-		t.Fatal(err)
+	if err := os.Link(self, old); err != nil {
+		// The test binary and TempDir may live on different filesystems.
+		data, err := os.ReadFile(self)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(old, data, 0755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	launcher := filepath.Join(dir, "claude")
 	if err := os.Symlink(old, launcher); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(launcher, "30")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, launcher, "-test.run=^TestLiveMenuNeverBorrowsFromTheNewCaskWhenItsFileIsGone$")
+	cmd.Env = append(os.Environ(), "MEWLA_TEST_CLAUDE_MENU_CHILD=1")
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	defer func() {
+		_ = input.Close()
+		if err := cmd.Wait(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if line, err := bufio.NewReader(output).ReadString('\n'); err != nil || line != "ready\n" {
+		t.Fatalf("old Claude did not start: %q, %v", line, err)
+	}
 	c := newClaudeModels(nil, nil)
 	c.read = func(_ context.Context, cmd, _ string) ([]work.ClaudeModel, error) {
 		version := "new"
@@ -128,7 +163,7 @@ func TestLiveMenuNeverBorrowsFromTheNewCaskWhenItsFileIsGone(t *testing.T) {
 	if err := os.Remove(launcher); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(launcher, data, 0755); err != nil {
+	if err := os.WriteFile(launcher, []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	ask(live, "old")
