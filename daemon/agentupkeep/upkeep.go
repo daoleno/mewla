@@ -1,5 +1,5 @@
 // Package agentupkeep keeps the agents on this computer up to date: Codex,
-// Grok, OpenCode and pi (kinds.go). Once a day, and when a Session asks for a
+// Grok, OpenCode, pi, Claude Code and Antigravity (kinds.go). Once a day, and when a Session asks for a
 // model the installed Codex does not list, it looks for a newer release where
 // that install gets its own; tries the release in a folder of its own, the way
 // Mewla uses it (check_unix.go); and only then puts it in, the install's own
@@ -47,8 +47,11 @@ const (
 	// ReasonNotify: the person asked to be told, and to update it themselves.
 	ReasonNotify = "notify"
 	// ReasonSettings: the person's update choices could not be established.
-	ReasonSettings = "settings_unknown"
-	ReasonManaged  = "managed"
+	ReasonSettings     = "settings_unknown"
+	ReasonPackage      = "package_manager"
+	ReasonManual       = "manual"
+	ReasonSelfUpdating = "self_updating"
+	ReasonManaged      = "managed"
 	// ReasonFailed: the update did not take; Mewla tries again by itself.
 	ReasonFailed = "failed"
 	// ReasonSkipped: the newer version does not work with Mewla.
@@ -109,12 +112,15 @@ type Status struct {
 
 // record is what is kept between passes and restarts.
 type record struct {
-	CheckedAt time.Time `json:"checked_at"`
-	Version   string    `json:"version,omitempty"`
-	Latest    string    `json:"latest,omitempty"`
-	Reason    string    `json:"reason,omitempty"`
-	App       string    `json:"app,omitempty"`
-	Command   string    `json:"command,omitempty"`
+	// BehindSince gives an unchanged native installation a day to update
+	// itself. It is cleared whenever the copy or the installed version changes.
+	BehindSince time.Time `json:"behind_since,omitzero"`
+	CheckedAt   time.Time `json:"checked_at"`
+	Version     string    `json:"version,omitempty"`
+	Latest      string    `json:"latest,omitempty"`
+	Reason      string    `json:"reason,omitempty"`
+	App         string    `json:"app,omitempty"`
+	Command     string    `json:"command,omitempty"`
 
 	Cause string `json:"cause,omitempty"`
 	// RetryAt is when to look again before the day is over.
@@ -147,7 +153,8 @@ type record struct {
 	Closed string `json:"closed,omitempty"`
 	// Resumed is the newest version that went on with a conversation of the
 	// one before.
-	Resumed string `json:"resumed,omitempty"`
+	Resumed     string `json:"resumed,omitempty"`
+	ResumedFrom string `json:"resumed_from,omitempty"`
 	// Brain is Brain's own Session on this agent (brain.go).
 	Brain *brainNote `json:"brain,omitempty"`
 }
@@ -525,6 +532,12 @@ func (k *keeper) pass(ctx context.Context, asked bool, r *record) {
 			return
 		}
 	default:
+		if !samePlace(r.Copy, copy) || r.Version != version {
+			r.BehindSince = time.Time{}
+			if r.Reason == ReasonSettings {
+				r.Reason = ""
+			}
+		}
 		if samePlace(r.Copy, copy) && (r.Held == version || newer(r.Version, version)) {
 			r.Held = version
 		} else {
@@ -554,7 +567,7 @@ func (k *keeper) pass(ctx context.Context, asked bool, r *record) {
 
 func (r *record) unknownSettings(now time.Time) {
 	r.Latest, r.Command, r.Cause, r.Reason = "", "", "", ReasonSettings
-	r.RetryAt = now.Add(soon)
+	r.RetryAt = now.Add(pollEvery)
 }
 
 // alignService brings what runs beside the command onto its version.
@@ -568,6 +581,28 @@ func (k *keeper) alignService(ctx context.Context, copy agentcopy.Copy, path, ve
 // whatever works is better, unless it is only slow and something runs.
 func (k *keeper) passCommand(ctx context.Context, copy agentcopy.Copy, path string, broken, slow bool, r *record) {
 	src, leave := k.source(copy, path)
+	if k.id == "claude" || k.id == "agy" {
+		// Never try to repair an unidentifiable installation by installing
+		// over it, or ask for a release against an explicit policy.
+		if broken {
+			return
+		}
+		if leave != nil {
+			switch leave.Code {
+			case ReasonSelfUpdating:
+				r.Reason, r.Latest, r.Command, r.Cause = "", "", "", ""
+				r.BehindSince = time.Time{}
+				return
+			case ReasonSettings:
+				r.unknownSettings(k.now())
+				return
+			case ReasonTurnedOff, ReasonPinned, ReasonManaged, ReasonManual:
+				r.Reason, r.Latest, r.Command, r.Cause = leave.Code, "", leave.Command, ""
+				r.BehindSince = time.Time{}
+				return
+			}
+		}
+	}
 	if k.unfit != nil {
 		if why := k.unfit(r.Version); why != nil {
 			leave = why
@@ -577,10 +612,20 @@ func (k *keeper) passCommand(ctx context.Context, copy agentcopy.Copy, path stri
 		leave = &left{Code: ReasonPinned, Command: src.Command()}
 	}
 	newest := k.newest
-	if leave == nil {
+	if leave == nil || src != nil && r.Held != "" {
 		newest = src.Latest
 	}
 	latest, err := newest(ctx)
+	if errors.Is(err, errCaskPinned) || errors.Is(err, errCaskChanged) {
+		r.Reason, r.Latest, r.Command, r.Cause = ReasonManual, latest, src.Command(), ""
+		if errors.Is(err, errCaskPinned) {
+			if !newer(latest, r.Version) {
+				r.Latest = ""
+			}
+			r.Reason = ReasonPinned
+		}
+		return
+	}
 	if err != nil {
 		// Nothing learned: what was said stays said, with why nothing came of
 		// another try.
@@ -605,7 +650,20 @@ func (k *keeper) passCommand(ctx context.Context, copy agentcopy.Copy, path stri
 	}
 	r.Command = src.Command()
 	if !broken && !newer(latest, r.Version) {
+		r.BehindSince = time.Time{}
 		return
+	}
+	if native, ok := src.(*nativeUpdate); ok {
+		if native.name == "claude" && filepath.Base(copy.Real) != r.Version {
+			r.Reason, r.Latest = ReasonOtherTool, latest
+			return
+		}
+		if r.BehindSince.IsZero() || k.now().Before(r.BehindSince) {
+			r.BehindSince = k.now()
+		}
+		if k.now().Sub(r.BehindSince) < passEvery {
+			return
+		}
 	}
 	r.Latest = latest
 	if latest == r.Skipped {
@@ -660,6 +718,29 @@ func (k *keeper) passCommand(ctx context.Context, copy agentcopy.Copy, path stri
 		r.waits(serviceTurn)
 		return
 	}
+	if isolatedUpdate(src) {
+		// Trial downloads can take minutes. Do not undo a separate update,
+		// a switch of channel, a new opt-out or a changed launcher.
+		fresh, err := k.resolve(k.command())
+		if err != nil || fresh != copy {
+			r.RetryAt = k.now().Add(pollEvery)
+			return
+		}
+		now, err := k.version(ctx, copy.Program, personEnv(path, filepath.Dir(copy.Program)))
+		if err != nil || now != r.Version {
+			r.RetryAt = k.now().Add(pollEvery)
+			return
+		}
+		next, leave := k.source(fresh, path)
+		if leave != nil || !sameSource(src, next) {
+			r.unknownSettings(k.now())
+			return
+		}
+		if held := k.holding(copy); held != free {
+			r.waits(held)
+			return
+		}
+	}
 	if !broken && !k.brainEnds(ctx, copy, version, r) {
 		r.waits(open)
 		return
@@ -705,6 +786,9 @@ func (k *keeper) put(ctx context.Context, copy agentcopy.Copy, src source, trial
 		return ctx.Err()
 	}
 	ctx = outliving(ctx, lock)
+	if isolatedUpdate(src) {
+		return src.Install(ctx, trials, version)
+	}
 	if !k.mewlaFirst(src) {
 		done, ownErr := k.updatesItself(ctx, copy, src, version, path)
 		if done || errors.Is(ownErr, errNotKnown) {
@@ -759,7 +843,7 @@ func serviceAtWork(ctx context.Context, service backgroundService) bool {
 	if err != nil {
 		logger.Info("cannot ask Codex's background service whether it is at work", applog.Err(err))
 	}
-	return busy
+	return busy || err != nil
 }
 
 // updatesItself runs the agent's own update command and reports whether the
@@ -815,6 +899,14 @@ var unknownInstallRe = regexp.MustCompile(`(?i)(could not detect|cannot detect) 
 // under mise ends with an error after an install that took.
 func (k *keeper) settle(ctx context.Context, src source, installErr error, path string, r *record) {
 	cut := r.Installing
+	if errors.Is(installErr, errInstallChanged) || errors.Is(installErr, errManualUpdate) {
+		// A native installer got there first. We did not touch its files.
+		// In particular do not roll a concurrently installed version back.
+		_, r.Installing = cut.Kept.drop(), nil
+		r.RetryAt = k.now().Add(pollEvery)
+		r.Reason, r.Cause = "", ""
+		return
+	}
 	if errors.Is(installErr, errServiceBusy) {
 		// The very last look stopped the command before it changed anything.
 		_, r.Installing = cut.Kept.drop(), nil
@@ -835,6 +927,7 @@ func (k *keeper) settle(ctx context.Context, src source, installErr error, path 
 		}
 		_, r.Installing = cut.Kept.drop(), nil
 		r.Version, r.Latest, r.Reason, r.Cause = now, "", "", ""
+		r.BehindSince = time.Time{}
 		logger.Info("updated "+k.name, slog.String("from", cut.From), slog.String("to", now))
 		if k.opts.Updated != nil {
 			k.opts.Updated()
@@ -864,6 +957,13 @@ func (k *keeper) settle(ctx context.Context, src source, installErr error, path 
 	}
 	_, r.Installing = cut.Kept.drop(), nil
 	r.Version, r.Reason = now, ReasonFailed
+	if errors.Is(installErr, errCaskPinned) || errors.Is(installErr, errCaskChanged) {
+		r.Reason, r.Cause = ReasonManual, ""
+		if errors.Is(installErr, errCaskPinned) {
+			r.Reason = ReasonPinned
+		}
+		return
+	}
 	if errors.Is(installErr, errNotKnown) {
 		// Nothing went wrong, it is the person's to update.
 		r.Reason, r.Cause = ReasonOtherTool, ""
@@ -878,7 +978,10 @@ func (k *keeper) stays(ctx context.Context, path, version string, r *record) boo
 	cut := r.Installing
 	replaced := !cut.Broken && version != cut.From
 	// The agent's own command takes the newest there is by then.
-	if version != cut.From && version != cut.To && version != r.Passed && !k.passesInPlace(ctx, path, version, r) {
+	// Verify the actual installed path after a native swap or a cask
+	// upgrade, too. The package manager may wrap the tested executable.
+	verify := k.id == "claude" || k.id == "agy"
+	if replaced && (verify || version != cut.To && version != r.Passed) && !k.passesInPlace(ctx, path, version, r) {
 		return false
 	}
 	if k.align == nil || !k.stale(version) {
@@ -911,7 +1014,11 @@ func (k *keeper) passesInPlace(ctx context.Context, path, version string, r *rec
 		dir, noFolder := k.trialFolder()
 		if noFolder == nil {
 			defer os.RemoveAll(dir)
-			_, err = k.check(ctx, trial{Program: copy.Program, Dir: dir, PATH: joinPath(append([]string{filepath.Dir(copy.Program)}, filepath.SplitList(path)...)...)})
+			var result verdict
+			result, err = k.check(ctx, trial{Program: copy.Program, Dir: dir, PATH: joinPath(append([]string{filepath.Dir(copy.Program)}, filepath.SplitList(path)...)...)})
+			if err == nil && result.Version != version {
+				err = errors.New("the checked version differs from the installed version")
+			}
 		}
 	}
 	if ctx.Err() != nil {
@@ -927,6 +1034,12 @@ func (k *keeper) passesInPlace(ctx context.Context, path, version string, r *rec
 	}
 	if !k.goesBack(ctx, path, r) {
 		return false
+	}
+	if r.Passed == version {
+		r.Passed = ""
+	}
+	if r.Resumed == version {
+		r.Resumed, r.ResumedFrom = "", ""
 	}
 	r.Latest = version
 	if errors.Is(err, errCheckLate) {
@@ -1007,7 +1120,7 @@ func (k *keeper) mend(ctx context.Context, path string, r *record) bool {
 	if k.askLater(err, r) {
 		return false
 	}
-	if src != nil {
+	if src != nil && hostdeps.LoginSettingsKnown() {
 		src.Tidy()
 	}
 	if err == nil {
@@ -1018,6 +1131,12 @@ func (k *keeper) mend(ctx context.Context, path string, r *record) bool {
 		}
 		_, r.Installing = cut.Kept.drop(), nil
 		r.Copy, r.Version, r.Latest, r.Reason, r.Cause = cut.Copy, now, "", "", ""
+		if now != cut.From {
+			r.BehindSince = time.Time{}
+			if k.opts.Updated != nil {
+				k.opts.Updated()
+			}
+		}
 		return true
 	}
 	logger.Warn("the update of "+k.name+" was cut off, and it does not start", applog.Err(err), slog.String("to", cut.To))
@@ -1045,7 +1164,7 @@ func (k *keeper) mend(ctx context.Context, path string, r *record) bool {
 			return false
 		}
 	}
-	if src == nil || !hostdeps.LoginSettingsKnown() {
+	if src == nil || isolatedUpdate(src) || !hostdeps.LoginSettingsKnown() {
 		r.Latest, r.Reason, r.Cause, r.RetryAt = cut.To, ReasonBroken, cause(err), k.now().Add(soon)
 		return false
 	}
@@ -1098,13 +1217,16 @@ type trouble struct {
 // program that runs now ("" when none does), unless latest has passed before.
 // It returns the version that passed.
 func (k *keeper) tried(ctx context.Context, src source, latest, old, dir, path string, r *record) (string, *trouble) {
-	if latest == r.Passed && !holdsTried(src) {
+	if latest == r.Passed && !holdsTried(src) && !isolatedUpdate(src) {
 		return latest, nil
 	}
 	program, err := src.Stage(ctx, dir, latest)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", &trouble{}
+		}
+		if errors.Is(err, errManualUpdate) || errors.Is(err, errCaskChanged) {
+			return "", &trouble{reason: ReasonManual}
 		}
 		// A broken download is not the release's fault.
 		logger.Warn("cannot get the new "+k.name+" to try it", applog.Err(err), slog.String("version", latest))
@@ -1114,15 +1236,22 @@ func (k *keeper) tried(ctx context.Context, src source, latest, old, dir, path s
 		}
 		return "", t
 	}
-	if latest == r.Passed {
+	if latest == r.Passed && !isolatedUpdate(src) {
 		return latest, nil // fetched here, not while Sessions are held back
 	}
 	passed, err := k.check(ctx, trial{Program: program, Old: old, Dir: dir, PATH: joinPath(append([]string{filepath.Dir(program)}, filepath.SplitList(path)...)...)})
 	switch {
 	case err == nil:
+		if isolatedUpdate(src) {
+			if passed.Version != latest {
+				return "", &trouble{reason: ReasonFailed, cause: "The update did not return the expected version", retryAt: k.now().Add(soon)}
+			}
+			r.Resumed, r.ResumedFrom = "", ""
+		}
 		r.Passed, r.Closed = passed.Version, ""
-		if passed.Resumes {
+		if passed.Resumes && old != "" {
 			r.Resumed = passed.Version
+			r.ResumedFrom = r.Version
 		}
 		if passed.Closed {
 			r.Closed = passed.Version

@@ -1,0 +1,159 @@
+//go:build !windows
+
+package agentupkeep
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestHomebrewUpdatesOnlyTheInspectedCask(t *testing.T) {
+	for _, scenario := range []string{"stable", "latest", "pinned", "new dependency", "recipe changed", "foreign receipt", "new preference", "bad download", "installed check failed"} {
+		t.Run(scenario, func(t *testing.T) {
+			home := updateHome(t)
+			root := filepath.Join(home, "brew")
+			bin := filepath.Join(root, "bin")
+			cask := "claude-code"
+			if scenario == "latest" {
+				cask += "@latest"
+			}
+			room := filepath.Join(root, "Caskroom", cask)
+			program := filepath.Join(bin, "claude")
+			old := filepath.Join(room, "2.1.351", "claude")
+			put(t, old, selfUpdating("", "2.1.351", "exit 1"), 0755)
+			if err := os.MkdirAll(bin, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(old, program); err != nil {
+				t.Fatal(err)
+			}
+			tap := "homebrew/cask"
+			if scenario == "foreign receipt" {
+				tap = "user/my-casks"
+			}
+			put(t, filepath.Join(room, ".metadata", "INSTALL_RECEIPT.json"), fmt.Sprintf(`{"installed_on_request":true,"source":{"tap":%q,"version":"2.1.351"}}`, tap), 0600)
+			next := says("", "2.1.352")
+			put(t, filepath.Join(home, "payload"), next, 0755)
+			if scenario == "bad download" {
+				next = "different"
+			}
+			info := map[string]any{"token": cask, "installed": "2.1.351", "version": "2.1.352", "tap": "homebrew/cask", "pinned": scenario == "pinned", "sha256": fmt.Sprintf("%x", sha256.Sum256([]byte(next))),
+				"artifacts": []any{map[string]any{"binary": []string{"claude"}, "target": program}}}
+			if scenario == "new dependency" {
+				info["depends_on"] = map[string]any{"formula": []string{"node"}}
+			}
+			writeInfo := func() {
+				data, err := json.Marshal(map[string]any{"casks": []any{info}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				put(t, filepath.Join(home, "info"), string(data), 0600)
+			}
+			writeInfo()
+			put(t, filepath.Join(bin, "brew"), `#!/bin/sh
+set -eu
+echo "$*" >> "$HOME/commands"
+case "$1" in
+info) cat "$HOME/info" ;;
+fetch) test -f "$HOME/payload" ;;
+--cache) echo "$HOME/payload" ;;
+upgrade)
+  test "$HOMEBREW_NO_AUTO_UPDATE:$HOMEBREW_NO_INSTALL_CLEANUP:$HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK" = 1:1:1
+  test "$*" = "upgrade --cask --skip-cask-deps --require-sha `+cask+`"
+  room="$HOME/brew/Caskroom/$5"
+  mkdir -p "$room/2.1.352"
+  cp "$HOME/payload" "$room/2.1.352/claude"
+  ln -sf "$room/2.1.352/claude" "$HOME/brew/bin/claude"
+  ;;
+*) exit 1;;
+esac
+`, 0755)
+			k := ownKeeper(t, "claude", home, bin)
+			k.newest = func(context.Context) (string, error) { return "2.1.352", nil }
+			k.outside = nil
+			k.check = func(ctx context.Context, tr trial) (verdict, error) {
+				if scenario == "recipe changed" {
+					info["pinned"] = true
+					writeInfo()
+				}
+				if scenario == "new preference" {
+					t.Setenv("DISABLE_UPDATES", "1")
+				}
+				if scenario == "installed check failed" && tr.Program == program {
+					return verdict{}, fmt.Errorf("bad installed program")
+				}
+				return verdict{Version: saysNow(tr.Program), Resumes: true}, nil
+			}
+			k.Pass(context.Background())
+			calls, _ := os.ReadFile(filepath.Join(home, "commands"))
+			upgraded := scenario == "stable" || scenario == "latest"
+			got := k.status()
+			if upgraded != (got.Version == "2.1.352") || saysNow(program) != got.Version || asked(home) != "" || k.rec.Installing != nil {
+				t.Fatalf("%+v, calls %s, update %s", got, calls, asked(home))
+			}
+			if (upgraded || scenario == "installed check failed") != strings.Contains(string(calls), "upgrade ") {
+				t.Fatalf("unexpected upgrade: %s", calls)
+			}
+			if scenario == "pinned" && got.Reason != ReasonPinned {
+				t.Fatal(got)
+			}
+			if scenario == "installed check failed" && got.Reason != ReasonSkipped {
+				t.Fatal(got)
+			}
+			if scenario == "foreign receipt" && len(calls) != 0 {
+				t.Fatal("called brew for a foreign tap")
+			}
+			if scenario == "new preference" && got.Reason == "" {
+				t.Fatal("ignored a new preference")
+			}
+		})
+	}
+}
+
+func TestAGYCaskMustUseItsOwnWrapperAndTarget(t *testing.T) {
+	s := agentCask{name: "agy", installed: "1.6.3,1", brewCask: brewCask{root: "/brew", launcher: "/brew/bin/agy", cask: "antigravity-cli"}}
+	pin := false
+	info := caskInfo{Token: s.cask, Tap: "homebrew/cask", Version: "1.6.4,2", Installed: s.installed, Pinned: &pin, SHA256: strings.Repeat("a", 64)}
+	wrapper := `["agy",{"executable":"/brew/Caskroom/antigravity-cli/1.6.4,2/antigravity","env":{"AGY_CLI_DISABLE_AUTO_UPDATE":"true"}}]`
+	for _, change := range []string{"", "false", "other"} {
+		body := wrapper
+		if change == "false" {
+			body = strings.Replace(body, "true", "false", 1)
+		}
+		if change == "other" {
+			body = strings.Replace(body, "/brew", "/other", 1)
+		}
+		info.Artifacts = []map[string]json.RawMessage{{"command_wrapper": []byte(body), "target": []byte(`"/brew/bin/agy"`)}}
+		if s.accepts(info) != (change == "") {
+			t.Fatalf("wrapper %s", body)
+		}
+	}
+}
+
+func TestAutoUpdateAlreadyEnabledForClaudeCask(t *testing.T) {
+	home := updateHome(t)
+	t.Setenv("CLAUDE_CODE_PACKAGE_MANAGER_AUTO_UPDATE", "1")
+	root := filepath.Join(home, "brew")
+	old := filepath.Join(root, "Caskroom", "claude-code", "2.1.351", "claude")
+	put(t, old, says("", "2.1.351"), 0755)
+	bin := filepath.Join(root, "bin")
+	if err := os.MkdirAll(bin, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(old, filepath.Join(bin, "claude")); err != nil {
+		t.Fatal(err)
+	}
+	k := ownKeeper(t, "claude", home, bin)
+	k.newest = func(context.Context) (string, error) { t.Fatal("queried a self-updating cask"); return "", nil }
+	k.Pass(context.Background())
+	if k.status().Reason != "" || k.rec.CheckedAt.Before(time.Now().Add(-time.Minute)) {
+		t.Fatal(k.rec)
+	}
+}

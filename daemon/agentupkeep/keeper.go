@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -102,7 +103,7 @@ func (k *Keeper) Agents(ctx context.Context) []Status {
 	var wait sync.WaitGroup
 	for i, id := range ids {
 		wait.Go(func() {
-			if agent := k.agent(id); agent != nil && agent.source != nil {
+			if agent := k.agent(id); agent != nil && agent.source != nil && runtime.GOOS != "windows" {
 				found[i] = agent.shown(ctx)
 			} else if copy, err := k.resolve(hostdeps.AgentCommand(id)); err == nil {
 				path := hostdeps.UserPATH(os.Getenv("PATH"))

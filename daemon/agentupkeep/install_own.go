@@ -52,11 +52,7 @@ func personSets(name string) string {
 }
 
 func switchedOff(name string) bool {
-	switch strings.ToLower(personSets(name)) {
-	case "", "0", "false", "off", "no":
-		return false
-	}
-	return true
+	return updateOff(os.Getenv(name)) || updateOff(hostdeps.LoginShellEnv(name))
 }
 
 // grokSettings are what a person's Grok config says about its updates.
@@ -278,7 +274,7 @@ func trialEnv(home, path string, more ...string) []string {
 // own updater reads, in its order. "notify" is its default too, but a person who
 // wrote it down asked to be told and to decide.
 func opencodeUpdates() string {
-	if value := strings.ToLower(personSets("OPENCODE_DISABLE_AUTOUPDATE")); value == "1" || value == "true" {
+	if switchedOff("OPENCODE_DISABLE_AUTOUPDATE") {
 		return ReasonTurnedOff
 	}
 	config := os.Getenv("XDG_CONFIG_HOME")

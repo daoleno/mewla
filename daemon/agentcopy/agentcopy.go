@@ -214,7 +214,7 @@ func (r Resolver) describe(launcher, program string) Copy {
 		c.Manager, c.Root = Installer, standalone
 		return c
 	}
-	if root := ownInstall(home, real); root != "" {
+	if root := ownInstall(home, filepath.Base(program), real); root != "" {
 		c.Manager, c.Root = Installer, root
 		return c
 	}
@@ -257,7 +257,7 @@ func (r Resolver) describe(launcher, program string) Copy {
 // ownInstall is the folder of the agent's own per-user install that program is
 // in, "" for any other: Grok's keeps each version as a file, OpenCode's is one
 // file, pi's a launcher that starts the release its install folder names.
-func ownInstall(home, program string) string {
+func ownInstall(home, command, program string) string {
 	dir, name := filepath.Split(program)
 	dir = filepath.Clean(dir)
 	above := filepath.Dir(dir)
@@ -266,6 +266,10 @@ func ownInstall(home, program string) string {
 		return dir == want || (err == nil && dir == real)
 	}
 	switch {
+	case command == "claude" && claudeVersion.MatchString(name) && same(filepath.Join(home, ".local", "share", "claude", "versions")):
+		return above
+	case command == "agy" && name == "agy" && same(filepath.Join(home, ".local", "bin")):
+		return dir
 	case strings.HasPrefix(name, "grok-") && same(filepath.Join(providerpaths.GrokHome(home), "downloads")):
 		return above
 	case (name == "opencode" || name == "opencode.exe") && same(filepath.Join(home, ".opencode", "bin")):
@@ -278,6 +282,8 @@ func ownInstall(home, program string) string {
 	}
 	return ""
 }
+
+var claudeVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 
 func (c *Copy) describeNode(parent, name, path string) {
 	switch {

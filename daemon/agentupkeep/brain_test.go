@@ -33,6 +33,7 @@ func (c *brainComputer) keeper(t *testing.T, state string) *keeper {
 		MoveBrain: func(session, _ string) { c.moved <- session },
 	}).agent("claude")
 	k.now = func() time.Time { return c.now }
+	k.older = func(string) string { return "/x/previous/claude" }
 	k.resolve = func(string) (agentcopy.Copy, error) { return agentcopy.Copy{Program: "/x/claude"}, nil }
 	k.version = func(context.Context, string, []string) (string, error) { return c.version, nil }
 	k.trials = filepath.Join(state, "trials")
@@ -279,4 +280,22 @@ func TestBrainsPiIsNotEndedWithoutProofOfResume(t *testing.T) {
 	if k.brainEnds(ctx, agentcopy.Copy{}, "1.12.0", &record{Passed: "1.12.0", Resumed: "1.11.0"}) || ctx.Err() != nil || len(moved) != 0 {
 		t.Fatal("tried to end Brain's pi without proof that this version can resume")
 	}
+}
+
+func TestClaudeBrainNeedsProofFromItsOwnVersion(t *testing.T) {
+	c := newBrainComputer()
+	k := c.keeper(t, t.TempDir())
+	k.followBrain(context.Background())
+	c.version = "2.1.358"
+	c.now = c.now.Add(2 * brainRest)
+	k.older = func(string) string { return "" }
+	k.rec.Resumed, k.rec.ResumedFrom = c.version, "2.1.354"
+	k.followBrain(context.Background())
+	c.movedNow(t, false, "resume was tried against a different version")
+	if c.checks != 0 {
+		t.Fatal("tried new against new")
+	}
+	k.rec.ResumedFrom = "2.1.351"
+	k.followBrain(context.Background())
+	c.movedNow(t, true, "resume previously proved")
 }

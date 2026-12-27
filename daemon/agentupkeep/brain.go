@@ -59,7 +59,8 @@ type brainNote struct {
 
 // brain is Brain's own Session when this is its agent.
 func (k *keeper) brain() (Brain, bool) {
-	if k.opts.Brain == nil || k.opts.MoveBrain == nil {
+	// agy can prove its protocol without a sign-in, never a continuation.
+	if k.id == "agy" || k.opts.Brain == nil || k.opts.MoveBrain == nil {
 		return Brain{}, false
 	}
 	brain, ok := k.opts.Brain()
@@ -143,7 +144,7 @@ func (k *keeper) followBrain(ctx context.Context) {
 	k.mu.Lock()
 	r := k.rec
 	k.mu.Unlock()
-	if r.Installing != nil {
+	if r.Installing != nil || r.Skipped == version {
 		return
 	}
 	note := brainNote{Session: brain.Session, Version: version}
@@ -169,7 +170,14 @@ func (k *keeper) followBrain(ctx context.Context) {
 	if note.Refused == version || now.Before(note.RetryAt) || !brain.movable(now, note.Behind) {
 		return
 	}
-	if r.Resumed != version && note.Goes != version && !k.resumes(ctx, copy, path, version, &note) {
+	proven := r.Resumed == version
+	if k.id == "claude" && note.Version != "" {
+		proven = proven && r.ResumedFrom == note.Version
+	}
+	if !proven && note.Goes != version && !k.resumes(ctx, copy, path, version, &note) {
+		return
+	}
+	if current, err := k.version(ctx, copy.Program, personEnv(path, filepath.Dir(copy.Program))); err != nil || current != version {
 		return
 	}
 	// The trial takes a while: Brain may be at work by now.
@@ -183,9 +191,12 @@ func (k *keeper) followBrain(ctx context.Context) {
 // the one Brain runs on.
 func (k *keeper) resumes(ctx context.Context, copy agentcopy.Copy, path, version string, note *brainNote) bool {
 	old := copy.Program
-	if k.older != nil && note.Version != "" {
-		if program := k.older(note.Version); program != "" {
-			old = program
+	if k.older != nil {
+		old = k.older(note.Version)
+		if old == "" {
+			// Trying the new version against itself cannot establish whether
+			// it can read a conversation written by a now-missing release.
+			return false
 		}
 	}
 	dir, err := k.trialFolder()
@@ -199,7 +210,7 @@ func (k *keeper) resumes(ctx context.Context, copy agentcopy.Copy, path, version
 		return false
 	}
 	switch {
-	case err == nil && passed.Resumes:
+	case err == nil && passed.Resumes && passed.Version == version:
 		note.Goes = version
 		return true
 	case err == nil || errors.Is(err, errCheckLate):
@@ -214,6 +225,9 @@ func (k *keeper) resumes(ctx context.Context, copy agentcopy.Copy, path, version
 
 // claudeOlder: Claude Code keeps a few versions as files of their own.
 func claudeOlder(version string) string {
+	if !stable(version) {
+		return ""
+	}
 	data := os.Getenv("XDG_DATA_HOME")
 	if data == "" {
 		data = filepath.Join(homeDir(), ".local", "share")

@@ -102,6 +102,9 @@ func brainSession(host brainHost, sessions sessionLooker, now time.Time) (agentu
 // printed something. A Worker that asks something (blocked) after its turn
 // ended is not at work.
 func agentAtWork(agent string, workers []*classifier.Worker, idle func(id string) bool) bool {
+	if agent == "agy" {
+		agent = work.WorkerProviderAntigravity
+	}
 	for _, worker := range workers {
 		if worker == nil || worker.Computer != "" || (worker.State != classifier.StateRunning && worker.State != classifier.StateBlocked) {
 			continue
@@ -123,6 +126,10 @@ type agentLaunches interface {
 // meanwhile), and the keeper hears the model of a Codex one.
 func launchingAgent(keeper agentLaunches, command string) {
 	provider := work.InferWorkerProvider(command)
+	if provider == work.WorkerProviderAntigravity {
+		keeper.Launching("agy")
+		return
+	}
 	keeper.Launching(provider)
 	if provider != work.WorkerProviderCodex {
 		return
