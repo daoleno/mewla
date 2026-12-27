@@ -91,5 +91,6 @@ if wants push; then
   adb logcat -d -s MewlaPush MewlaPhoneData | grep -E 'calendar alert push|link online' | tail -3
   adb logcat -d -s MewlaPush | grep -q 'calendar alert push' || fail "push: the calendar alert waits behind the question"
   said "ok push, the alert came while the question was open"
+  sleep 8 # its banner lies over the top of the screen
 fi
 page; disconnect
