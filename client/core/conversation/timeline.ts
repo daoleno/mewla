@@ -26,9 +26,14 @@ export type ChatTimelineOptions = {
 
 const NO_EVENTS: CodexConversationEvent[] = [];
 
+/** The rows the chat shows: where a Worker stands is not among them (`aside`). */
+function shownEvents(events: CodexConversationEvent[]): CodexConversationEvent[] {
+  return events.some((event) => event.aside) ? events.filter((event) => !event.aside) : events;
+}
+
 /**
  * A chat's rows, from its thread state: the projected events (messages, tools,
- * plans, task and Work cards), finished tool runs folded into one summary row
+ * plans, task and Work cards, without the ones that only say where a Worker stands), finished tool runs folded into one summary row
  * ("Ran 1 command, edited 1 file", Brain and a Session alike; turns without words share one), "Working" while a
  * reply runs (not while a question waits: its card says what is needed), and
  * what the person sent that the computer has not shown yet.
@@ -50,14 +55,16 @@ export function createChatTimeline(_kind: "brain" | "session") {
   return (state: InterfaceChatThreadState, options: ChatTimelineOptions = {}): TimelineItem[] => {
     const events = state.conversation?.events ?? NO_EVENTS;
     if (events !== projected.events) {
-      const result = projectTimeline(events, projected.cache);
+      const result = projectTimeline(shownEvents(events), projected.cache);
       projected = { events, items: result.items, cache: result.cache };
     }
     let items = attachBrainWorkEventActions(projected.items, options.onWorkEvent, options.openSessionIds, options.currentWork);
     items = withoutClosingLines(items);
     if (options.turnEnd) items = gatherTurnTools(items);
-    items = fold(items, { running: state.conversation?.activity?.status === "running" });
-    if (!awaitingChoiceAnswer(events)) items = mergeRunningActivityIntoTimeline(items, state.conversation?.activity);
+    // Brain on a Work's event: the line under its name says so, not the chat.
+    const activity = state.conversation?.activity?.aside && !state.pendingUserMessages.length ? undefined : state.conversation?.activity;
+    items = fold(items, { running: activity?.status === "running" });
+    if (!awaitingChoiceAnswer(events)) items = mergeRunningActivityIntoTimeline(items, activity);
     items = mergePendingUserMessagesIntoTimeline(items, state.pendingUserMessages, options.onPendingAction);
 
     const byId = new Map<string, TimelineItem>();

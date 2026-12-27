@@ -19,6 +19,7 @@ function awaitsReply(state: InterfaceChatThreadState): boolean {
   const events = state.conversation?.events ?? [];
   for (let index = events.length - 1; index >= 0; index--) {
     const event = events[index];
+    if (event.aside) continue;
     if (event.kind === "assistant_message") return false;
     if (event.kind === "user_message" && event.origin !== "provider") return true;
   }

@@ -42,6 +42,7 @@ type Store struct {
 	// standingWork is the Trigger-owned Work check (SetStandingWork).
 	standingWork atomic.Value
 	turnCache    turnReadCache
+	hostTurns    hostTurns
 
 	// workWorkers caches state/work_workers.jsonl (work_workers.go) under its
 	// own lock: the snapshot reads it while holding mu.

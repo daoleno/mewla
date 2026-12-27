@@ -3,9 +3,9 @@
  * with its counts, and which row's page is in the right pane. Pure, from the tray model and the
  * stack, so the pane, the phone's tray and the tests agree.
  */
-import type { StateDot, StateKind, TrayModel, TrayRequest, TrayRow, TrayTarget } from "./model";
+import { stateLineWords, type StateControlModel, type StateDot, type StateKind, type TrayModel, type TrayRequest, type TrayRow, type TrayTarget } from "./model";
 
-/** The line under the computer's name: the connection, or Brain's own trouble. */
+/** The line under the computer's name: what goes on there, the connection when it is not there, or Brain's own trouble. */
 export interface PaneStateLine {
   words: string;
   /** The dot before the words: filled ink, `ok` green, a soft ring, red, or none. */
@@ -15,11 +15,11 @@ export interface PaneStateLine {
 }
 
 /**
- * "● Online" (green), "○ Connecting…", "○ Offline since 06:47 · Relay unreachable", "● Pair again", "Brain is
- * starting", "Brain can't start". What waits on you is the tray's, not the connection's: needs and
- * running read Online here.
+ * "● 11 in progress · 3 need you", "● Online" (green) while nothing goes on, "○ Connecting…", "○ Offline since 06:47 · Relay unreachable", "● Pair
+ * again", "Brain is starting", "Brain can't start". What goes on is the phone's line under "Brain" (`stateLineWords`): the chat no
+ * longer says it (owner 12-28).
  */
-export function paneStateLine(input: { kind: StateKind; diagnosis?: string; since?: string }): PaneStateLine {
+export function paneStateLine(input: { kind: StateKind; state?: StateControlModel; diagnosis?: string; since?: string }): PaneStateLine {
   switch (input.kind) {
     case "none": return { words: "", dot: null, ink: false };
     case "pair": return { words: "Pair again", dot: "seal", ink: true };
@@ -30,7 +30,9 @@ export function paneStateLine(input: { kind: StateKind; diagnosis?: string; sinc
     }
     case "starting": return { words: "Brain is starting", dot: null, ink: false };
     case "cant_start": return { words: "Brain can't start", dot: "seal", ink: false };
-    // Healthy and connected: the `ok` dot (SPEC §10.4 state colour), as the computer page's "● Connected".
+    case "needs": case "running": case "working":
+      if (input.state) return { words: stateLineWords(input.state), dot: input.state.dot, ink: false };
+    // Nothing goes on: the `ok` dot (SPEC §10.4 state colour), as the computer page's "● Connected".
     default: return { words: "Online", dot: "ok", ink: false };
   }
 }
@@ -85,10 +87,10 @@ export function paneSelection(routes: readonly { name: string; [key: string]: un
 }
 
 /** The Brain row's line: the last thing Brain said, on one line, without its markdown marks. */
-export function brainRowLine(events: readonly { kind: string; seq: number; body?: string }[] | null | undefined): string {
+export function brainRowLine(events: readonly { kind: string; seq: number; body?: string; aside?: boolean }[] | null | undefined): string {
   let last: { seq: number; body: string } | null = null;
   for (const event of events ?? []) {
-    if (event.kind !== "assistant_message" || !event.body?.trim()) continue;
+    if (event.aside || event.kind !== "assistant_message" || !event.body?.trim()) continue;
     if (!last || event.seq > last.seq) last = { seq: event.seq, body: event.body };
   }
   if (!last) return "";

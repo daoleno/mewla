@@ -159,6 +159,13 @@ export interface StateControlModel {
   chevron: boolean;
   /** "N need you" and "N running": the N, which a collapsed capsule shows after the dot ("● 3"). */
   count?: number;
+  /** "N need you": how many are in progress beside. */
+  running?: number;
+}
+
+/** The line under Brain's name: what goes on and what waits for you, "11 in progress · 3 need you". */
+export function stateLineWords(state: StateControlModel): string {
+  return state.kind === "needs" && state.running ? `${state.running} in progress · ${state.words}` : state.words;
 }
 
 /** The state control's words in a collapsed capsule (SPEC §11): the count for need you and running, else the words. */
@@ -424,7 +431,7 @@ function stateOf(input: TrayInput, needs: number, running: number, waiting: numb
   if (input.connection !== "connected") return s("offline", input.offlineSince ? `Offline since ${input.offlineSince}` : "Offline", "ring", false);
   if (input.surface === "host_down") return s("cant_start", input.hostProblem?.code === "not_ready" && input.hostProblem.sign_in === true ? "Sign in" : "Can't start", "seal", true);
   // What waits on you outranks Brain still starting: a Session's request can be answered meanwhile.
-  if (needs > 0) return { ...s("needs", needs === 1 ? "1 needs you" : `${needs} need you`, "seal", true), count: needs };
+  if (needs > 0) return { ...s("needs", needs === 1 ? "1 needs you" : `${needs} need you`, "seal", true), count: needs, running };
   if (input.surface === "waking") return s("starting", "Starting…", "ring", false);
   if (running > 0) return { ...s("running", `${running} in progress`, "ink", true), count: running };
   // Nothing else runs, but Brain is answering: it says so, with the ink mark, until the turn ends.

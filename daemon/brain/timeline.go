@@ -327,6 +327,9 @@ type TimelineItem struct {
 	GrantSealedAt *time.Time `json:"grant_sealed_at,omitempty"`
 	// ComicJSON is a comic row's comic, as the apps draw it (comics.View).
 	ComicJSON string `json:"comic_json,omitempty"`
+	// Progress: Brain ended the message as only where a Worker stands
+	// (asks.Progress). Only what the chat shows reads it (aside.go).
+	Progress bool `json:"progress,omitempty"`
 }
 
 // timelineReadCache is the whole timeline in seq order. It is filled on first
@@ -976,6 +979,7 @@ func timelineItemFromProviderEvent(threadID, sessionID string, event work.CodexC
 		Title:     strings.TrimSpace(event.Title),
 		Status:    strings.TrimSpace(event.Status),
 		Origin:    origin,
+		Progress:  event.Progress && kind == timelineKindAssistantMessage,
 		// Provider-native rows never receive Brain admission provenance.
 	}
 	if kind == timelineKindUserMessage {
@@ -1267,6 +1271,7 @@ func timelineItemToConversationEvent(item TimelineItem, seq int) (work.CodexConv
 			Body:      item.Body,
 			Title:     item.Title,
 			Source:    "brain_timeline",
+			Progress:  item.Progress,
 		}, true
 	case timelineKindUpdate:
 		return work.CodexConversationEvent{

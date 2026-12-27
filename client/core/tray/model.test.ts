@@ -5,7 +5,7 @@ import { listTime } from "../sessions/listRow";
 import { catState } from "../pets/cat";
 import { workListOf, type WorkList } from "../work/list";
 import { workWorkerLines } from "../work/workers";
-import { backMark, filterTray, projectsOf, requestNamed, requestsOf, sessionRow, stateShortWords, trayModel, type TrayInput } from "./model";
+import { backMark, filterTray, projectsOf, requestNamed, requestsOf, sessionRow, stateLineWords, stateShortWords, trayModel, type TrayInput } from "./model";
 import { workDetailWorkerRow } from "../work/workers";
 import { answeredKeys, parseAnsweredRequest } from "../timeline/answered";
 
@@ -129,6 +129,14 @@ describe("tray model", () => {
     // In progress rows and requests still say what they are; the turn's end is quiet again.
     expect(trayModel(input({ brainTurn: true, workers: [worker("a")] })).state.kind).toBe("running");
     expect(trayModel(input({ brainTurn: false })).state.kind).toBe("quiet");
+  });
+
+  test("the line under Brain's name says what goes on and what waits for you", () => {
+    const say = (needs: number, running: number) => stateLineWords({ kind: "needs", words: needs === 1 ? "1 needs you" : `${needs} need you`, dot: "seal", ink: true, chevron: true, count: needs, running });
+    expect(say(3, 11)).toBe("11 in progress · 3 need you");
+    expect(say(1, 0)).toBe("1 needs you");
+    expect(stateLineWords({ kind: "running", words: "2 in progress", dot: "ink", ink: true, chevron: true, count: 2 })).toBe("2 in progress");
+    expect(stateLineWords({ kind: "quiet", words: "All quiet", dot: null, ink: false, chevron: true })).toBe("All quiet");
   });
 
   test("a collapsed capsule says the count for running and need you, the words otherwise (SPEC §11)", () => {

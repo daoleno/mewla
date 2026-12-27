@@ -2861,6 +2861,12 @@ func (s *Server) publishCodexConversationSubscription(
 	if live {
 		rows := s.brainLiveRows(liveProvider)
 		liveSig = liveRowsSignature(rows)
+		if conversation.Activity != nil && conversation.Activity.Aside {
+			// Whether it leaves the chat is known when the turn ends.
+			for index := range rows {
+				rows[index].Aside = true
+			}
+		}
 		conversation.Events = withLiveRows(conversation.Events, rows)
 	} else if sessionLive {
 		conversation.Events = withLiveRows(conversation.Events, s.sessionLiveRows(resolved.targetID, conversation.Events))
@@ -3256,7 +3262,7 @@ func brainOverlayEvents(events []work.CodexConversationEvent) []work.CodexConver
 			return brain.HostChatEvents(events)
 		}
 	}
-	return brain.SuppressRefusedWorkReplies(events)
+	return brain.WithProgressMarks(brain.SuppressRefusedWorkReplies(events))
 }
 
 func (s *Server) brainScopedConversation(scopeKey string, conversation work.CodexConversation, now time.Time) work.CodexConversation {
@@ -3381,6 +3387,12 @@ func (s *Server) brainScopedConversationWithHost(scopeKey string, conversation w
 	sort.SliceStable(uniqueEvents, func(left, right int) bool {
 		return brainConversationEventLess(uniqueEvents[left], uniqueEvents[right])
 	})
+	running := liveActivity != nil && liveActivity.Status == work.ProviderActivityRunning
+	if s.brain.AnnotateAside(uniqueEvents, running) {
+		onEvent := *liveActivity
+		onEvent.Aside = true
+		liveActivity = &onEvent
+	}
 	conversation.Events = uniqueEvents
 	conversation.Activity = liveActivity
 	conversation.Available = true
@@ -3560,6 +3572,7 @@ func writeProviderActivityFingerprint(w io.Writer, activity *work.ProviderActivi
 	writeFingerprintString(w, string(activity.Status))
 	writeFingerprintString(w, activity.StartedAt)
 	writeFingerprintString(w, activity.SettledAt)
+	writeFingerprintBool(w, activity.Aside)
 }
 
 func providerActivitiesEqual(left, right *work.ProviderActivity) bool {
@@ -3567,7 +3580,8 @@ func providerActivitiesEqual(left, right *work.ProviderActivity) bool {
 		left.ID == right.ID &&
 		left.Status == right.Status &&
 		left.StartedAt == right.StartedAt &&
-		left.SettledAt == right.SettledAt
+		left.SettledAt == right.SettledAt &&
+		left.Aside == right.Aside
 }
 
 func codexConversationEventsFingerprint(events []work.CodexConversationEvent) string {
@@ -3655,6 +3669,7 @@ func writeCodexConversationEventFingerprint(w io.Writer, event work.CodexConvers
 	writeFingerprintString(w, event.GrantPermission)
 	writeFingerprintString(w, event.ComicJSON)
 	writeFingerprintBool(w, event.Partial)
+	writeFingerprintBool(w, event.Aside)
 	writeFingerprintBool(w, event.Transient)
 	writeFingerprintString(w, event.StreamKey)
 	writeFingerprintString(w, event.BodyFrom)

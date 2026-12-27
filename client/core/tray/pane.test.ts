@@ -1,15 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { brainRowLine, paneSelection, paneStateLine, requestPaneKey, rowKey } from "./pane";
-import type { TrayRequest, TrayRow } from "./model";
+import type { StateControlModel, TrayRequest, TrayRow } from "./model";
 
 const row = (key: string, quiet?: boolean): TrayRow => ({ key, title: key, line: "", end: "", tile: { kind: "brain" }, target: { open: "work", workId: key }, quiet });
 const request = (key: string): TrayRequest => ({ key, kind: "prompt", where: "session", title: key, source: "s" });
 
 describe("the left pane's header (SPEC §14.1)", () => {
-  test("the state line says the connection, and Brain's own trouble", () => {
-    expect(paneStateLine({ kind: "quiet" })).toEqual({ words: "Online", dot: "ok", ink: false });
-    expect(paneStateLine({ kind: "needs" }).words).toBe("Online");
-    expect(paneStateLine({ kind: "running" }).words).toBe("Online");
+  test("the state line says what goes on, the connection when it is not there, and Brain's own trouble", () => {
+    const on = (state: Pick<StateControlModel, "kind" | "words" | "dot"> & Partial<StateControlModel>) => paneStateLine({ kind: state.kind, state: { ink: false, chevron: true, ...state } });
+    expect(on({ kind: "quiet", words: "All quiet", dot: null })).toEqual({ words: "Online", dot: "ok", ink: false });
+    expect(on({ kind: "working", words: "Working", dot: "ink" })).toEqual({ words: "Working", dot: "ink", ink: false });
+    expect(on({ kind: "running", words: "3 in progress", dot: "ink", count: 3 })).toEqual({ words: "3 in progress", dot: "ink", ink: false });
+    expect(on({ kind: "needs", words: "1 needs you", dot: "seal", count: 1, running: 3 })).toEqual({ words: "3 in progress · 1 needs you", dot: "seal", ink: false });
+    expect(on({ kind: "needs", words: "1 needs you", dot: "seal", count: 1, running: 0 }).words).toBe("1 needs you");
     expect(paneStateLine({ kind: "connecting" })).toEqual({ words: "Connecting…", dot: "ring", ink: false });
     expect(paneStateLine({ kind: "offline", diagnosis: "Relay unreachable" })).toEqual({ words: "Offline · Relay unreachable", dot: "ring", ink: false });
     expect(paneStateLine({ kind: "offline" }).words).toBe("Offline");
@@ -17,6 +20,13 @@ describe("the left pane's header (SPEC §14.1)", () => {
     expect(paneStateLine({ kind: "pair" })).toEqual({ words: "Pair again", dot: "seal", ink: true });
     expect(paneStateLine({ kind: "starting" })).toEqual({ words: "Brain is starting", dot: null, ink: false });
     expect(paneStateLine({ kind: "cant_start" })).toEqual({ words: "Brain can't start", dot: "seal", ink: false });
+  });
+});
+
+describe("Brain's row", () => {
+  test("the last thing Brain said to the person, not where a Worker stands", () => {
+    const say = (seq: number, body: string, aside?: boolean) => ({ kind: "assistant_message", seq, body, aside });
+    expect(brainRowLine([say(1, "The upload limit is **live**."), say(2, "Sent back to the Worker.", true)])).toBe("The upload limit is live.");
   });
 });
 

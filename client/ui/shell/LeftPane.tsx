@@ -61,7 +61,7 @@ const besideToggle = () => ({ paddingRight: paneHeaderToggleRoom() + STRIP.group
 
 function PaneHeader() {
   const MAC = denseSidebar();
-  const line = () => paneStateLine({ kind: tray().state.kind, diagnosis: currentDiagnosis() || undefined, since: offlineSince() });
+  const line = () => paneStateLine({ kind: tray().state.kind, state: tray().state, diagnosis: currentDiagnosis() || undefined, since: offlineSince() });
   return (
     <View testID="pane-header" class={MAC ? "mb-2 h-[48px] flex-row items-center gap-2 px-2.5" : "h-[68px] flex-row items-center gap-2 px-2"}
       style={paneHeaderToggleRoom() ? besideToggle() : undefined}>

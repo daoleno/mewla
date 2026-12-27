@@ -77,6 +77,9 @@ type ProviderActivity struct {
 	// Sleep is set while the running Activity sleeps by the agent's own
 	// choice (Codex's clock tool).
 	Sleep *ProviderSleep `json:"sleep,omitempty"`
+	// Aside: Brain is on a Work's event, not on what the person wrote, so its
+	// chat does not say Working (brain/aside.go).
+	Aside bool `json:"aside,omitempty"`
 }
 
 // ProviderSleep is a wait the agent chose within its turn.
@@ -298,6 +301,14 @@ type CodexConversationEvent struct {
 	// Partial means the provider may update this same logical event ID again.
 	// It does not imply or permit client-side splitting of completed text.
 	Partial bool `json:"partial,omitempty"`
+	// Progress marks Brain's message that only says where a Worker stands, by
+	// the line it ended with (package asks); Body is without that line.
+	// Daemon-internal; it is not on the wire.
+	Progress bool `json:"-"`
+	// Aside marks a row of Brain's chat that the chat leaves out: where a
+	// Worker stands, which the state line and the Work's page have
+	// (brain/aside.go). An app from before draws the row as it always did.
+	Aside bool `json:"aside,omitempty"`
 	// Transient means a provider projection may be absent from a later provider
 	// snapshot and is therefore safe to delete during reconciliation.
 	Transient   bool                          `json:"transient,omitempty"`
