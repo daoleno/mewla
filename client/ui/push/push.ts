@@ -11,7 +11,7 @@ import { startCalendarAlerts } from "../calendar/alerts";
 import { deviceZone } from "../calendar/clock";
 import { refreshReminders, reminderLinks, startReminderBanner } from "../calendar/ReminderBanner";
 import { closeEditor } from "../calendar/Editor";
-import { onBandChange } from "../more/extensions/band";
+import { onBandChange } from "../more/extensions/bandState";
 import { clearCalendarAlerts, loadStrongAlerts, onStrongAlertsChange, strongAlerts } from "../calendar/state";
 import { current, currentTransport, onTransport, openBrainThread, ready, servers, switchTo } from "../session";
 import { goHome, openCalendarItem, openPage, openSession } from "../shell/nav";

@@ -3,7 +3,7 @@ import { agoWords } from "../../../core/mac/thisMac";
 import { confirmDestructive, EmptyState, Page, Row, RowButton, Section, Spinner, SwitchRow } from "../../kit/kit";
 import { LeadHero, StateLine, tile } from "../../kit/RowTile";
 import type { PageNav } from "../routes";
-import { band, BAND_ID, BAND_NAME, bandAdded, bandOffered, readBand, removeBand, switchBand } from "./band";
+import { band, BAND_ID, BAND_NAME, bandAdded, bandOffered, readBand, removeBand, switchBand } from "./bandState";
 
 /** The phone says how the band is while one of these is on screen, and again when the person comes back to Mewla. */
 export function followBand(): void {
