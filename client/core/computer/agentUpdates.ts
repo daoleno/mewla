@@ -51,6 +51,14 @@ export function waitNote(agent: AgentVersion): string | null {
   return agent.open ? "Updates once it is closed" : "Updates once its turn ends";
 }
 
+/**
+ * An update that did not happen and waits for the person: it failed, the agent no longer starts, or it takes an
+ * administrator. A version they pinned, turned off or update another way is their choice, not this.
+ */
+export function couldNotUpdate(agent: AgentVersion): boolean {
+  return agent.reason === "failed" || agent.reason === "broken" || agent.reason === "not_writable";
+}
+
 /** The one line under an agent that stays behind, and the one thing to do about it. */
 export function behindNote(agent: AgentVersion): { text: string; action?: "retry" | "copy" } | null {
   if (!agent.reason) return null;

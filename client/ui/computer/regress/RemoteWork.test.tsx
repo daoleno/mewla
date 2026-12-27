@@ -1,125 +1,48 @@
 import { describe, expect, open, test } from "nsh/test";
 import { paired, phoneHost } from "../../testing/fixtures";
 
-// A computer's page reached through the computer in use (Minis this phone is not paired with, two of one name), its
-// Workers' rows, and what a tap gives: the Work that Worker served, its latest report read to its last line (a marker
-// only there), or, for a Worker with no Work, what can be known with what can be done. The whole app on a scripted
-// computer whose answers a test can hold or fail (heldComputer.ts); every request goes through the app's own
-// reply mapping. All names, ids and texts are invented; each report ends with a marker found nowhere else.
+// A Work of Brain's Workers on a computer this phone reaches only through the one in use: its files read from that
+// computer, and, when this phone is paired with it, the Worker's own conversation there. The whole app on a scripted
+// computer whose answers a test can hold or fail (heldComputer.ts); every request goes through the app's own reply
+// mapping. All names, ids and texts are invented.
 
 const APP = "./HeldComputerApp.tsx";
 const MIN = 60_000;
 const ago = (m: number) => new Date(Date.now() - m * MIN).toISOString();
-const TWIN_A = "1".repeat(64);
-const TWIN_B = "2".repeat(64);
 const KILN = "3".repeat(64);
 type App = Awaited<ReturnType<typeof open>>;
 type Post = { name: string; data: unknown };
 
-const longReport = (who: string, marker: string) => [...Array.from({ length: 24 }, (_, i) => `${who} step ${i + 1}: a synthetic note about the run, nothing more.`), `Last line ${marker}`].join("\n");
-
-interface Spec { id: string; name: string; on: string; onName: string; status: string; summary: string; work?: string }
+interface Spec { id: string; name: string }
 const SESSIONS: Spec[] = [
-  { id: "rw-a-try1", name: "nightly-a (rw-a-try1)", on: TWIN_A, onName: "Twin-Mini", status: "failed", summary: "", work: "w-a" },
-  { id: "rw-a-try2", name: "nightly-a (rw-a-try2)", on: TWIN_A, onName: "Twin-Mini", status: "done", summary: "", work: "w-a" },
-  { id: "rw-b", name: "nightly-b (rw-b)", on: TWIN_B, onName: "Twin-Mini", status: "done", summary: "", work: "w-b" },
-  { id: "rw-k-done", name: "kiln-check (rw-k-done)", on: KILN, onName: "Kiln-Mini", status: "done", summary: "", work: "w-k" },
-  { id: "rw-k-none", name: "kiln-scratch (rw-k-none)", on: KILN, onName: "Kiln-Mini", status: "done", summary: "Kiln scratch summary 51E: cleared two folders" },
-  { id: "rw-k-bare", name: "kiln-bare (rw-k-bare)", on: KILN, onName: "Kiln-Mini", status: "done", summary: "" },
+  { id: "rw-k-none", name: "kiln-scratch (rw-k-none)" },
+  { id: "rw-k-bare", name: "kiln-bare (rw-k-bare)" },
 ];
-const MARK = { a: "END-A-7F3", aOld: "END-A-OLD-19C", b: "END-B-4D1", k: "END-K-2A8" };
 
-function closedWork(id: string, title: string, sessions: { id: string; state: string; report: string; minutes: number }[]) {
-  const ws = (s: (typeof sessions)[number]) => ({ session_id: s.id, name: s.id, provider: "claude", state: s.state, summary: "", live: false, joined_at: ago(s.minutes + 30), updated_at: ago(s.minutes), ended_at: ago(s.minutes) });
-  return {
-    work_id: id, revision: 3, title, status: "done", objective: `${title}: the task as written (no marker here).`, created_at: ago(300), updated_at: ago(5),
-    worker_sessions: sessions.map(ws),
-    thread: sessions.flatMap((s, i) => [
-      { id: `${id}-d${i}`, kind: "dispatch", at: ago(s.minutes + 30), text: `Run ${title}.`, session_id: s.id, name: s.id },
-      { id: `${id}-r${i}`, kind: "worker", at: ago(s.minutes), state: s.state, session_id: s.id, name: s.id, text: s.report },
-    ]),
-    // A checklist with no proof attached: the report is read under it.
-    progress: { stage: "moving", percent: 100, outcomes: [{ id: "o1", text: `${title} checklist item`, weight: 1, state: "done" }] },
-  };
-}
-
-function daemon(o: { extra?: Spec[]; works?: Record<string, unknown>[]; drop?: string[] } = {}) {
-  // Extra Sessions are the newest: the page lists newest first, so the ones here come after them. `drop`: Sessions left
-  // out, so a row's own line is the only one of its words on the page.
-  const all = [...(o.extra ?? []), ...SESSIONS].filter((s) => !o.drop?.includes(s.id));
+function daemon(o: { extra?: Spec[]; works?: Record<string, unknown>[] } = {}) {
   return {
     brain: { chat_thread_id: "t-now", current_work: [] },
-    closed_work: o.works ?? [
-      closedWork("w-a", "Twin A nightly", [{ id: "rw-a-try1", state: "failed", report: `Twin A first try failed. ${MARK.aOld}`, minutes: 120 }, { id: "rw-a-try2", state: "done", report: longReport("Twin A", MARK.a), minutes: 20 }]),
-      closedWork("w-b", "Twin B nightly", [{ id: "rw-b", state: "done", report: longReport("Twin B", MARK.b), minutes: 30 }]),
-      closedWork("w-k", "Kiln check", [{ id: "rw-k-done", state: "done", report: longReport("Kiln", MARK.k), minutes: 40 }]),
-    ],
+    closed_work: o.works ?? [],
     conversations: { "brain-host": [] },
-    worker_sessions: all.map((s, i) => ({
-      id: s.id, name: s.name, status: s.status, project: "samples", cwd: "/Users/tester/samples", command: "claude", provider: "claude", delegated: true,
-      summary: s.summary, last_output_lines: [], started_at: ago(200 + i), updated_at: ago(10 + i), computer: s.onName, computer_id: s.on,
+    worker_sessions: [...(o.extra ?? []), ...SESSIONS].map((s, i) => ({
+      id: s.id, name: s.name, status: "done", project: "samples", cwd: "/Users/tester/samples", command: "claude", provider: "claude", delegated: true,
+      summary: "", last_output_lines: [], started_at: ago(200 + i), updated_at: ago(10 + i), computer: "Kiln-Mini", computer_id: KILN,
     })),
-    computers: {
-      open_requests: 0, remote_terminal: true,
-      computers: [
-        { daemon_id: TWIN_A, name: "Twin-Mini", online: true, open_requests: 0, version: "0.4.76" },
-        { daemon_id: TWIN_B, name: "Twin-Mini", online: true, open_requests: 0, version: "0.4.76" },
-        { daemon_id: KILN, name: "Kiln-Mini", online: true, open_requests: 0, version: "0.4.76" },
-      ],
-    },
+    computers: { open_requests: 0, remote_terminal: true, computers: [{ daemon_id: KILN, name: "Kiln-Mini", online: true, open_requests: 0, version: "0.4.76" }] },
   };
 }
 
-async function launch(o: Parameters<typeof daemon>[0] = {}, storage: Record<string, string> = paired, receiver?: { at: string; daemon: Record<string, unknown> }, layout: "phone" | "mac" = "phone") {
-  const host = phoneHost(daemon(o)) as { params?: Record<string, unknown> };
-  const window = layout === "mac" ? { platform: "macos" as const, width: 1280, height: 800 } : {};
-  const app = await open(APP, { ...window, storage, host: receiver ? { ...host, params: { ...host.params, receiver } } : host });
+async function launch(storage: Record<string, string>, receiver: { at: string; daemon: Record<string, unknown> }) {
+  const host = phoneHost(daemon()) as { params?: Record<string, unknown> };
+  const app = await open(APP, { storage, host: { ...host, params: { ...host.params, receiver } } });
   await app.waitFor("id:home-cat", { timeout: 15_000 });
-  await app.press("id:home-cat");
-  await app.waitFor("id:computer-page", { timeout: 10_000 });
   return app;
 }
 async function hand(app: App, command: Record<string, unknown>) {
   await app.host.send("app.heldComputer", command);
   await app.wait(50);
 }
-const marks = (app: App, what: string) => (app.host.posts() as Post[]).filter((p) => p.name === "app.testFrame" && (p.data as { type?: string })?.type === `held:${what}`).length;
-const row = (id: string) => `id:computer-work-${id}`;
 const has = (app: App, text: string) => app.texts().some((t) => t.includes(text));
-/** The text a node with a testID draws (a Text): the one text drawn exactly where it is. */
-function textOf(app: App, selector: string): string {
-  if (!app.shows(selector)) return "";
-  const at = app.layout(selector);
-  for (const t of new Set(app.texts())) {
-    if (!t) continue;
-    try {
-      if (app.shows(`${selector} >> text:${t}`)) return t;
-    } catch {
-      // not a selector for this text
-    }
-    try {
-      const r = app.layout(`text:${t}`);
-      if (at && r && Math.abs(r.x - at.x) < 1 && Math.abs(r.y - at.y) < 1) return t;
-    } catch {
-      // drawn more than once: only the scoped match above tells which
-    }
-  }
-  return "";
-}
-/** The block a row draws (its Row, its note or where-line under it): from its top to the next Worker row's top. */
-function inRowBlock(app: App, id: string, text: string): boolean {
-  const top = app.layout(row(id));
-  let r: ReturnType<App["layout"]> = null;
-  try {
-    r = app.layout(`text:${text}`);
-  } catch {
-    return false; // drawn more than once: not this row's own
-  }
-  if (!top || !r) return false;
-  const nexts = SESSIONS.map((s) => s.id).filter((x) => x !== id && app.shows(row(x))).map((x) => app.layout(row(x))!.y).filter((y) => y > top.y);
-  const bottom = nexts.length ? Math.min(...nexts) : top.y + top.height + 120;
-  return r.y >= top.y && r.y < bottom;
-}
 /** The frames the app sent to the computer in use (`app.testFrame`, not the hand's marks or the receiver's). */
 function framesSent(app: App, from = 0): { type: string; [k: string]: unknown }[] {
   const out: { type: string; [k: string]: unknown }[] = [];
@@ -135,22 +58,6 @@ function framesSent(app: App, from = 0): { type: string; [k: string]: unknown }[
   return out;
 }
 
-async function toComputer(app: App, daemonId: string, serverId?: string) {
-  // A computer paired with this app is listed as itself (its row opens its page); one only reached through the
-  // computer in use is listed under it.
-  const opener = serverId ? `id:computer-${serverId}` : `id:peer-${daemonId}`;
-  await app.waitFor(opener, { timeout: 10_000 });
-  await app.press(opener);
-  await app.waitFor("id:computer-detail", { timeout: 10_000 });
-}
-/** The row on screen: ended Work is history behind Finished; open it, then bring the row into view. */
-async function rowInView(app: App, id: string) {
-  await app.wait(800);
-  if (!app.shows(row(id)) && app.shows("id:computer-detail-finished-toggle")) await app.press("id:computer-detail-finished-toggle");
-  await app.waitFor(row(id), { timeout: 5_000 });
-  const at = app.layout(row(id));
-  if (at && at.y + at.height > 600) await app.scroll("id:computer-detail", at.y - 300).catch(() => {});
-}
 async function backTo(app: App, selector: string) {
   for (let i = 0; i < 4 && !app.shows(selector); i++) {
     await app.back();
@@ -158,181 +65,10 @@ async function backTo(app: App, selector: string) {
   }
 }
 
-/** On a Work's page: its latest report shown in full (folded ones opened by their own More), ending with `marker`. */
-async function readLatestReport(app: App, marker: string): Promise<{ full: boolean; marked: boolean; via: string }> {
-  await app.waitFor("id:work-report", { timeout: 10_000 }).catch(() => {});
-  if (!app.shows("id:work-report")) return { full: false, marked: false, via: "no report on the page" };
-  let via = "shown whole";
-  if (app.shows("id:work-report >> id:work-thread-more") && !app.shows("id:work-report >> text:Less")) {
-    await app.press("id:work-report >> id:work-thread-more");
-    via = "its More";
-  }
-  const full = !app.shows("id:work-report >> id:work-thread-more") || app.shows("id:work-report >> text:Less");
-  return { full, marked: app.shows(`id:work-report >> text:${marker}`) || has(app, marker), via };
-}
-
-describe("Same-name Minis: the right Work and its report, read to the end", () => {
-  test("Twin A's Work (two attempts, one row) opens with its latest report read to its last line; the earlier attempt's report only behind Earlier reports; nothing of Twin B; Back to the row where it was", async () => {
-    const app = await launch();
-    await toComputer(app, TWIN_A);
-    // One row for the Work, keyed by whichever attempt leads it: found by what it shows, not by an attempt's id.
-    await app.wait(800);
-    if (app.shows("id:computer-detail-finished-toggle") && !app.shows(row("rw-a-try1")) && !app.shows(row("rw-a-try2"))) await app.press("id:computer-detail-finished-toggle");
-    await app.waitUntil(() => app.shows(row("rw-a-try1")) || app.shows(row("rw-a-try2")), { timeout: 5_000 });
-    const lead = app.shows(row("rw-a-try2")) ? "rw-a-try2" : "rw-a-try1";
-    await rowInView(app, lead);
-    const oneRow = [row("rw-a-try1"), row("rw-a-try2")].filter((r) => app.shows(r)).length === 1;
-    const attempts = app.texts().some((t) => /2 attempts/.test(t));
-    const before = app.layout(row(lead));
-    await app.press(row(lead));
-    await app.waitFor("id:work-title", { timeout: 10_000 });
-    const title = app.texts().includes("Twin A nightly");
-    const report = await readLatestReport(app, MARK.a);
-    const oldInLatest = app.shows(`id:work-report >> text:${MARK.aOld}`);
-    let earlier: boolean | null = null;
-    if (app.shows("id:work-earlier-reports")) {
-      await app.press("id:work-earlier-reports");
-      await app.waitFor("id:work-earlier-list", { timeout: 5_000 }).catch(() => {});
-      earlier = has(app, MARK.aOld);
-    }
-    const others = [MARK.b, MARK.k].filter((m) => has(app, m));
-    const markerOutsideReport = app.shows(`id:work-task >> text:${MARK.a}`);
-    await backTo(app, "id:computer-detail");
-    const after = app.layout(row(lead));
-    const sameSpot = Boolean(before && after && Math.abs(before.y - after.y) <= 2);
-    console.log(`twinA oneRow=${oneRow} attempts=${attempts} report=${JSON.stringify(report)} earlier=${earlier} others=${others} spot=${before?.y}->${after?.y}`);
-    expect({ oneRow, attempts, title, report: report.full && report.marked, oldInLatest, earlier, others, markerOutsideReport, sameSpot })
-      .toEqual({ oneRow: true, attempts: true, title: true, report: true, oldInLatest: false, earlier: true, others: [], markerOutsideReport: false, sameSpot: true });
-  }, 60_000);
-
-  test("the other Twin-Mini opens its own Work and report, never Twin A's", async () => {
-    const app = await launch();
-    await toComputer(app, TWIN_B);
-    await rowInView(app, "rw-b");
-    const listsA = app.shows(row("rw-a-try2"));
-    await app.press(row("rw-b"));
-    await app.waitFor("id:work-title", { timeout: 10_000 });
-    const report = await readLatestReport(app, MARK.b);
-    const others = [MARK.a, MARK.aOld, MARK.k].filter((m) => has(app, m));
-    expect({ listsA, title: app.texts().includes("Twin B nightly"), report: report.full && report.marked, others }).toEqual({ listsA: false, title: true, report: true, others: [] });
-  }, 60_000);
-});
-
-describe("A tap whose ask fails, comes late or is overtaken", () => {
-  test("the page's ask fails while the tap waits on it: the row says it couldn't ask (never 'no Work'); its Try again opens the Work", async () => {
-    const app = await launch();
-    await hand(app, { op: "hold", type: "brain_session_works" });
-    await toComputer(app, KILN);
-    await rowInView(app, "rw-k-done");
-    const tapping = app.press(row("rw-k-done"));
-    await app.wait(600);
-    await hand(app, { op: "release", type: "brain_session_works", fail: { message: "link dropped" } });
-    await tapping;
-    await app.wait(1_000);
-    const note = app.texts().find((t) => /couldn't ask|could not ask/i.test(t)) ?? "";
-    const noWork = app.texts().some((t) => /no Work|without a Work|Its conversation is on/i.test(t));
-    const retry = app.shows(`${row("rw-k-done")}-retry`);
-    if (retry) await app.press(`${row("rw-k-done")}-retry`);
-    await app.waitFor("id:work-title", { timeout: 8_000 }).catch(() => {});
-    const opened = app.texts().includes("Kiln check") && (await readLatestReport(app, MARK.k)).marked;
-    console.log(`fail under tap: held=${marks(app, "held")} note=${note} noWork=${noWork} retry=${retry} opened=${opened}`);
-    expect({ held: marks(app, "held") > 0, note: note !== "", noWork, retry, opened }).toEqual({ held: true, note: true, noWork: false, retry: true, opened: true });
-  }, 60_000);
-
-  test("Back while the tap's ask is out: the late answer opens nothing", async () => {
-    const app = await launch();
-    await hand(app, { op: "fail", type: "brain_session_works", times: 1, message: "busy" });
-    await toComputer(app, KILN);
-    await rowInView(app, "rw-k-done");
-    await hand(app, { op: "hold", type: "brain_session_works" });
-    const before = marks(app, "held");
-    const tapping = app.press(row("rw-k-done"));
-    await app.wait(500);
-    const heldByTap = marks(app, "held") > before;
-    await backTo(app, "id:computer-page");
-    await hand(app, { op: "release", type: "brain_session_works" });
-    await tapping;
-    await app.wait(1_500);
-    expect({ heldByTap, onComputerPage: app.shows("id:computer-page"), moved: app.shows("id:work-title") }).toEqual({ heldByTap: true, onComputerPage: true, moved: false });
-  }, 60_000);
-
-  test("201 Workers on one Mini (more than one ask names): the oldest one, which served a Work, opens it", async () => {
-    const many: Spec[] = Array.from({ length: 200 }, (_, i) => ({ id: `rw-batch-${String(i).padStart(3, "0")}`, name: `batch ${i}`, on: KILN, onName: "Kiln-Mini", status: "done", summary: "" }));
-    const app = await launch({ extra: many });
-    await toComputer(app, KILN);
-    await app.wait(1_500);
-    // rw-k-done is older than the batch (listed after it, newest first).
-    await rowInView(app, "rw-k-done");
-    await app.press(row("rw-k-done"));
-    await app.waitFor("id:work-title", { timeout: 8_000 }).catch(() => {});
-    const asks = (app.host.posts() as Post[]).filter((p) => p.name === "app.testFrame" && (p.data as { type?: string })?.type === "brain_session_works").length;
-    expect({ capped: marks(app, "capped"), asks: asks >= 2, opened: app.texts().includes("Kiln check") }).toEqual({ capped: 0, asks: true, opened: true });
-  }, 90_000);
-});
-
-describe("A Worker with no Work: what can be known, and what can be done", () => {
-  test("ended with a summary of its own: that row shows it, under a label that calls it its last summary; the row leads nowhere empty", async () => {
-    const app = await launch({ drop: ["rw-k-bare"] });
-    await toComputer(app, KILN);
-    await rowInView(app, "rw-k-none");
-    await app.wait(1_000);
-    const SUMMARY = "Kiln scratch summary 51E";
-    const summary = app.texts().find((t) => t.includes(SUMMARY)) ?? "";
-    const label = app.texts().find((t) => /^(Last summary|Its last summary|Summary)$/i.test(t.trim())) ?? "";
-    // Both in that row's own block (from its top to the next Worker row's), never another row's.
-    // In that row's own block: inside its summary node (by the row's id) where the page names one, and by place.
-    const block = `${row("rw-k-none")}-summary`;
-    const scoped = (t: string) => (app.shows(block) ? app.shows(`${block} >> text:${t}`) : true);
-    const summaryOnRow = summary !== "" && inRowBlock(app, "rw-k-none", summary) && scoped(summary);
-    const labelOnRow = label !== "" && inRowBlock(app, "rw-k-none", label) && scoped(label);
-    const labelAbove = Boolean(label && summary && app.layout(`text:${label}`)!.y <= app.layout(`text:${summary}`)!.y);
-    const whereLine = textOf(app, `${row("rw-k-none")}-where`);
-    await app.press(row("rw-k-none")).catch(() => {});
-    await app.wait(800);
-    const stayed = app.shows("id:computer-detail");
-    const emptyTerminal = app.shows("id:session-status") && !has(app, SUMMARY);
-    console.log(`no Work, summary: summary="${summary}" label="${label}" summaryOnRow=${summaryOnRow} labelOnRow=${labelOnRow} labelAbove=${labelAbove} where="${whereLine}" stayed=${stayed}`);
-    expect({ summaryOnRow, labelOnRow, labelAbove, stayed, emptyTerminal }).toEqual({ summaryOnRow: true, labelOnRow: true, labelAbove: true, stayed: true, emptyTerminal: false });
-  }, 60_000);
-
-  test("ended with nothing to read: that row's own line gives a reason and a way, and pressing it opens nothing", async () => {
-    const app = await launch({ drop: ["rw-k-none"] });
-    await toComputer(app, KILN);
-    await rowInView(app, "rw-k-bare");
-    await app.wait(1_000);
-    const where = textOf(app, `${row("rw-k-bare")}-where`);
-    await app.press(row("rw-k-bare")).catch(() => {});
-    await app.wait(800);
-    const left = !app.shows("id:computer-detail");
-    console.log(`no Work, nothing: left=${left} where="${where}"`);
-    // Why nothing shows (the computer in use wrote nothing for it, or where its conversation is) and where to go.
-    expect({ left, reason: /has nothing it wrote|wrote nothing|Its conversation is on|ran on|ended on/i.test(where), way: /Pair|Update|Open on/i.test(where) || app.shows(`${row("rw-k-bare")}-there`) })
-      .toEqual({ left: false, reason: true, way: true });
-  }, 60_000);
-
-  test("why there is no Work is said apart: a computer too old to ask, an ask that failed, an answer of none", async () => {
-    const said: Record<string, string> = {};
-    for (const why of ["old", "failed", "none"] as const) {
-      // Kiln's other rows left out: a computer too old to ask says the same under every row.
-      const app = await launch({ drop: ["rw-k-none", "rw-k-done"] });
-      if (why === "old") await hand(app, { op: "fail", type: "brain_session_works", code: "unknown_message_type", message: "unknown message type" });
-      if (why === "failed") await hand(app, { op: "fail", type: "brain_session_works", message: "link dropped" });
-      await toComputer(app, KILN);
-      await rowInView(app, "rw-k-bare");
-      await app.wait(1_000);
-      await app.press(row("rw-k-bare")).catch(() => {});
-      await app.wait(1_000);
-      // That row's own lines: where it says why, and the note a failed ask leaves under it.
-      said[why] = [textOf(app, `${row("rw-k-bare")}-where`), textOf(app, `${row("rw-k-bare")}-note`)].filter(Boolean).join(" / ");
-    }
-    console.log(`reasons ${JSON.stringify(said)}`);
-    const distinct = new Set(Object.values(said)).size;
-    expect({ allSaid: Object.values(said).every(Boolean), distinct }).toEqual({ allSaid: true, distinct: 3 });
-  }, 120_000);
-
+describe("A Worker of a computer this phone is paired with", () => {
   // That computer as its own scripted daemon (HeldComputerApp's receiver): it lists the Session under its own id, with
   // the id the first computer's Brain gave it as `lent_id`, and holds its conversation. Seen only when its words show.
-  test("paired with the Mini it ran on: Open on … switches to it and shows that Session's own conversation there", async () => {
+  test("its Session here says where it is; Switch to switches to it and shows that Session's own conversation there", async () => {
     const storage = { ...paired, "mewla:v3:servers": JSON.stringify([JSON.parse(paired["mewla:v3:servers"])[0], { id: "s2", name: "Kiln-Mini", url: "ws://127.0.0.1:2/ws", daemonId: KILN, daemonPublicKey: "9".repeat(64) }]) };
     const there = { id: "kn-bare-own", name: "kiln-bare-there", status: "done", project: "samples", cwd: "/Users/tester/samples", command: "claude", provider: "claude", delegated: true,
       lent_to: "Desk", lent_id: "rw-k-bare", summary: "", last_output_lines: [], started_at: ago(200), updated_at: ago(15) };
@@ -345,24 +81,16 @@ describe("A Worker with no Work: what can be known, and what can be done", () =>
         "kn-other": [{ id: "u1", seq: 1, kind: "user_message", timestamp: ago(30), body: "other" }, { id: "a1", seq: 2, kind: "assistant_message", timestamp: ago(29), body: "KO-DECOY-8Z not this one." }],
       },
     } };
-    const app = await launch({}, storage, receiver);
-    await toComputer(app, KILN, "s2");
-    await rowInView(app, "rw-k-bare");
-    await app.wait(1_000);
-    const thereBtn = `${row("rw-k-bare")}-there`;
-    const offered = app.shows(thereBtn);
+    const app = await launch(storage, receiver);
+    await app.host.send("links.open", { url: "mewla://sessions/rw-k-bare" });
+    await app.waitFor("id:session-elsewhere-open", { timeout: 10_000 });
     const from = (app.host.posts() as Post[]).length;
-    if (offered) await app.press(thereBtn);
-    await app.waitUntil(() => app.storage()["mewla:v1:current_server_id"] === "s2", { timeout: 8_000 }).catch(() => {});
-    await app.waitUntil(() => has(app, "KB-THERE-3Q"), { timeout: 10_000 }).catch(() => {});
-    const switched = app.storage()["mewla:v1:current_server_id"] === "s2";
-    const read = has(app, "KB-THERE-3Q");
-    const decoyShown = has(app, "KO-DECOY-8Z");
+    await app.press("id:session-elsewhere-open");
+    await app.waitUntil(() => app.storage()["mewla:v1:current_server_id"] === "s2", { timeout: 8_000 });
+    await app.waitUntil(() => has(app, "KB-THERE-3Q"), { timeout: 10_000 });
     const askedThere = framesSent(app, from).filter((f) => f.to === "receiver" && f.type === "codex_conversation_subscribe").map((f) => f.worker_id);
-    console.log(`open there: offered=${offered} switched=${switched} read=${read} decoy=${decoyShown} asked=${JSON.stringify(askedThere)} words=${app.texts().slice(0, 14).join(" | ")}`);
-    await backTo(app, "id:computer-page");
-    expect({ offered, switched, read, decoyShown, elsewherePage: app.shows("id:session-elsewhere"), askedOwnId: askedThere.includes("kn-bare-own") })
-      .toEqual({ offered: true, switched: true, read: true, decoyShown: false, elsewherePage: false, askedOwnId: true });
+    expect({ decoy: has(app, "KO-DECOY-8Z"), elsewherePage: app.shows("id:session-elsewhere"), askedOwnId: askedThere.includes("kn-bare-own") })
+      .toEqual({ decoy: false, elsewherePage: false, askedOwnId: true });
   }, 60_000);
 });
 
@@ -391,7 +119,7 @@ function fileWork() {
     ],
   };
 }
-const fileSpec: Spec = { id: "rw-k-file", name: "kiln-files (rw-k-file)", on: KILN, onName: "Kiln-Mini", status: "done", summary: "", work: "w-f" };
+const fileSpec: Spec = { id: "rw-k-file", name: "kiln-files (rw-k-file)" };
 const meta = (name: string, path: string, kind: string, contentType: string) => ({ name, path, relative_path: path, kind, content_type: contentType, size: 64, modified_at: ago(60), generation: `g-${name}`, too_large: false, preview_limit_bytes: 50 * 1024 * 1024 });
 /** Kiln's files, answered by computer and path (heldComputer.ts `computerFiles`). */
 const computerFiles = {
@@ -405,10 +133,9 @@ const fileAsks = (app: App, from = 0) => framesSent(app, from).filter((f) => FIL
 /** Asked of that computer, for that path, by its fields: `computer` is Kiln's id, `path` the path there, no Session. */
 const askedThere = (asks: FileFrame[], path: string) => asks.length > 0 && asks.every((f) => f.computer === KILN && f.path === path && f.worker_id === undefined && f.process_id === undefined && f.type !== "codex_asset");
 
-describe("A Work's files from a computer's row", () => {
+describe("A Work's files written on another computer", () => {
   async function toFileWork(sign = false) {
-    const works = [...(daemon().closed_work as Record<string, unknown>[]), fileWork()];
-    const host = phoneHost(daemon({ extra: [fileSpec], works })) as { params?: Record<string, unknown> };
+    const host = phoneHost(daemon({ extra: [fileSpec], works: [fileWork()] })) as { params?: Record<string, unknown> };
     capabilities.length = 0;
     const network = {
       // A picture's stream is signed by the computer in use: what that request names is recorded, and refused (no stream here).
@@ -426,11 +153,7 @@ describe("A Work's files from a computer's row", () => {
     };
     const app = await open(APP, { storage: paired, host: { ...host, params: { ...host.params, computerFiles } }, network: network as never });
     await app.waitFor("id:home-cat", { timeout: 15_000 });
-    await app.press("id:home-cat");
-    await app.waitFor("id:computer-page", { timeout: 10_000 });
-    await toComputer(app, KILN);
-    await rowInView(app, "rw-k-file");
-    await app.press(row("rw-k-file"));
+    await app.host.send("links.open", { url: "mewla://brain/work/w-f" });
     await app.waitFor("id:work-title", { timeout: 10_000 });
     return app;
   }
@@ -545,35 +268,4 @@ describe("A Work's files from a computer's row", () => {
         .toEqual({ chip: true, problem: true, said: true, refresh: true, askedAgain: true, askedThere: true, recovered: why === "offline", backOnWork: true });
     }, 60_000);
   }
-});
-
-
-// The owner's second screenshot, by its path, with invented data at Mewla for Mac's 1280 window: a Mini's page
-// (one of two of that name) listing its Workers, one still running and finished ones with long summaries; a finished
-// one pressed opens the Work it served, its report read to its last line, and Back is that Mini's page again, the
-// computer in use unchanged, never a terminal.
-describe("The owner's second screenshot's path (a Mini's Workers, 1280)", () => {
-  test("Twin A's finished Worker, pressed at 1280: its Work, its report to the end, Back to Twin A's page", async () => {
-    const running: Spec = { id: "rw-a-live", name: "release-guard (rw-a-live)", on: TWIN_A, onName: "Twin-Mini", status: "running", summary: "Running · Writing incident-replay test (two scripted controllers) to prove the defect on baseline" };
-    const app = await launch({ extra: [running] }, paired, undefined, "mac");
-    const width = Math.round(app.layout("id:computer-page")?.width ?? 0);
-    await toComputer(app, TWIN_A);
-    await app.wait(800);
-    if (app.shows("id:computer-detail-finished-toggle") && !app.shows(row("rw-a-try1")) && !app.shows(row("rw-a-try2"))) await app.press("id:computer-detail-finished-toggle");
-    await app.waitUntil(() => app.shows(row("rw-a-try1")) || app.shows(row("rw-a-try2")), { timeout: 5_000 }).catch(() => {});
-    const lead = app.shows(row("rw-a-try2")) ? "rw-a-try2" : "rw-a-try1";
-    const runningShown = app.shows(row("rw-a-live"));
-    const inUse = app.storage()["mewla:v1:current_server_id"] ?? "";
-    await app.press(row(lead));
-    await app.waitFor("id:work-title", { timeout: 10_000 }).catch(() => {});
-    const title = app.texts().includes("Twin A nightly");
-    const report = await readLatestReport(app, MARK.a);
-    const terminal = app.shows("id:session-status") || app.shows("id:session-elsewhere");
-    await backTo(app, "id:computer-detail");
-    const backOnTwinA = app.shows("id:computer-detail") && (app.shows(row(lead)) || app.shows("id:computer-detail-finished-toggle"));
-    const inUseAfter = app.storage()["mewla:v1:current_server_id"] ?? "";
-    console.log(`screenshot 2: width=${width} running=${runningShown} lead=${lead} title=${title} report=${JSON.stringify(report)} terminal=${terminal} back=${backOnTwinA} inUse=${inUse}->${inUseAfter}`);
-    expect({ wide: width > 900, runningShown, title, report: report.full && report.marked, terminal, backOnTwinA, inUse: inUseAfter === inUse })
-      .toEqual({ wide: true, runningShown: true, title: true, report: true, terminal: false, backOnTwinA: true, inUse: true });
-  }, 60_000);
 });

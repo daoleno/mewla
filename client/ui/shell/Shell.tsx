@@ -45,7 +45,7 @@ import { BrowserJoin } from "../enrollment/BrowserJoin";
 import { isMacApp } from "../mac/local";
 import { MacStarting } from "../mac/Starting";
 import { brain, connection, current, onTransport, workers, workersHydrated } from "../session";
-import { askSessionWorks, sessionWorkOf } from "../computer/sessionWorks";
+import { askSessionWork, sessionWorkOf } from "../computer/sessionWorks";
 import { endedSessionHint } from "../../core/session/endedSessions";
 import { adoptNameWhenConnected } from "../more/settings/computers";
 import { routeOwner, screenRoute } from "../../core/screen/float";
@@ -187,7 +187,7 @@ function page(route: Route, index: () => number, on: PageStackOf = MAIN): JSX.El
       const asked = signal<"" | "asking" | "none" | "failed">("");
       const ask = () => {
         asked.set("asking");
-        askSessionWorks([route.workerId], { again: true }).then(() => asked.set(sessionWorkOf(route.workerId) ? "" : "none"), () => asked.set("failed"));
+        askSessionWork(route.workerId, { again: true }).then(() => asked.set(sessionWorkOf(route.workerId) ? "" : "none"), () => asked.set("failed"));
       };
       effect(() => { if (resolved() && unlisted() && connection() === "connected" && untracked(asked) === "") untracked(ask); });
       const session = () => <Session nav={nav} workerId={untracked(found)?.id ?? route.workerId} hint={route.hint} brain={route.brain} from={route.from} active={() => on.top(index())} />;
