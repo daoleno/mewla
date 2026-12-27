@@ -167,8 +167,6 @@ export function Composer(props: {
    * as typed; what of a paste is attached is `pasteAttaches`'s.
    */
   onFiles?: (incoming: IncomingFiles) => void;
-  /** Something that sits on the field's top edge, over it (`ui/season`): it keeps `ledge` points free above the field and is drawn from there down. */
-  trim?: { ledge: () => number; render: () => unknown };
   children?: unknown;
 }) {
   const value = () => props.text.text();
@@ -361,61 +359,57 @@ export function Composer(props: {
           control beside Send, or a draft past one line): the field across the top, a tools row below ([+] … control,
           Send). The field stays where it is in the tree, so it keeps the focus (and an input method's composition) as
           the composer opens. */}
-      <View style={{ paddingTop: props.trim?.ledge() ?? 0, pointerEvents: "box-none" }}>
-        {/* Disabled, what is in the field dims and its surface stays whole: the thread passes behind it. */}
-        <View testID="composer-field" class={`bg-sheet-surface ${size.field}`} style={{ boxShadow: size.ring && colorScheme() !== "dark" ? CAPSULE.lightShadow : undefined }}>
-          <If when={props.attach && props.attach.uploads.items().length > 0}><AttachmentTray uploads={props.attach!.uploads} /></If>
-          <View class={`flex-row items-end ${disabled() ? "opacity-40" : ""}`}>
-            <If when={!expanded()}>{leading() as never}</If>
-            <View class="min-w-0 flex-1">
-              <Input testID="composer" multiline value={value()} autoFocus={props.autoFocus} ref={(ref) => (input = ref)}
-              placeholder={placeholder()}
-              disabled={disabled()}
-              class={`bg-transparent ${size.input} text-foreground placeholder:text-faint`}
-              style={expanded() ? { paddingLeft: 12, paddingBottom: size.openGap, minHeight: size.openInput } : undefined}
-              submitBehavior={desktop ? "submit" : undefined} onSubmit={returned}
-              onFocus={() => focused.set(true)} onBlur={() => focused.set(false)}
-              onContentSizeChange={({ size: content }) => measured(content.height)}
-              onPaste={props.onFiles ? ({ text, html, files, uris }) => {
-                // Counts only (never what was pasted): the Mac's image input run reads them (macos-image-input.yml).
-                console.log(`composer: pasted text ${text.length} html ${html.length} files ${files.length} uris ${uris.length}`);
-                // A browser cannot read a file manager's paths: there the copied file's own bytes (`files`) are what to attach.
-                const paths = platform.os === "web" ? [] : uris;
-                const attaches = pasteAttaches({ text, html, files: files.length, uris: paths });
-                if (disabled() || (!attaches.files && !attaches.uris)) return;
-                // With Finder's files named, `files` are their contents (the Mac): `attachIncoming` sorts them from icons.
-                props.onFiles?.({ files: attaches.files || attaches.uris ? files : [], uris: attaches.uris ? paths : [] });
-                // A file copied in Finder carries its name as text, which the field inserts itself: it goes back out.
-                if (attaches.uris && text) {
-                  if (!(Date.now() - lastChange.at < 500 && takeOut(lastChange.before, lastChange.after, text))) nameToTakeOut = { text, until: Date.now() + 1000 };
-                }
-              } : undefined}
-              onChange={({ value: next }) => {
-                const before = untracked(value);
-                const name = nameToTakeOut && Date.now() < nameToTakeOut.until ? nameToTakeOut.text : "";
-                nameToTakeOut = null;
-                lastChange = { before, after: next, at: Date.now() };
-                typed = next;
-                props.text.set(next);
-                if (name) takeOut(before, next, name);
-              }} />
-              {/* A tap on the empty field takes what it offers; on a desktop a click places the caret and Tab takes it. */}
-              <If when={!desktop && suggested()}><View testID="composer-suggestion" role="button" accessibilityLabel={`Use suggestion: ${suggested()}`} onPress={takeSuggestion} onLongPress={() => {
-                setAside.set(untracked(suggested));
-                input?.focus();
-              }} class="absolute inset-0" /></If>
-            </View>
-            <If when={!expanded()}>{sendOrStop()}</If>
+      {/* Disabled, what is in the field dims and its surface stays whole: the thread passes behind it. */}
+      <View testID="composer-field" class={`bg-sheet-surface ${size.field}`} style={{ boxShadow: size.ring && colorScheme() !== "dark" ? CAPSULE.lightShadow : undefined }}>
+        <If when={props.attach && props.attach.uploads.items().length > 0}><AttachmentTray uploads={props.attach!.uploads} /></If>
+        <View class={`flex-row items-end ${disabled() ? "opacity-40" : ""}`}>
+          <If when={!expanded()}>{leading() as never}</If>
+          <View class="min-w-0 flex-1">
+            <Input testID="composer" multiline value={value()} autoFocus={props.autoFocus} ref={(ref) => (input = ref)}
+            placeholder={placeholder()}
+            disabled={disabled()}
+            class={`bg-transparent ${size.input} text-foreground placeholder:text-faint`}
+            style={expanded() ? { paddingLeft: 12, paddingBottom: size.openGap, minHeight: size.openInput } : undefined}
+            submitBehavior={desktop ? "submit" : undefined} onSubmit={returned}
+            onFocus={() => focused.set(true)} onBlur={() => focused.set(false)}
+            onContentSizeChange={({ size: content }) => measured(content.height)}
+            onPaste={props.onFiles ? ({ text, html, files, uris }) => {
+              // Counts only (never what was pasted): the Mac's image input run reads them (macos-image-input.yml).
+              console.log(`composer: pasted text ${text.length} html ${html.length} files ${files.length} uris ${uris.length}`);
+              // A browser cannot read a file manager's paths: there the copied file's own bytes (`files`) are what to attach.
+              const paths = platform.os === "web" ? [] : uris;
+              const attaches = pasteAttaches({ text, html, files: files.length, uris: paths });
+              if (disabled() || (!attaches.files && !attaches.uris)) return;
+              // With Finder's files named, `files` are their contents (the Mac): `attachIncoming` sorts them from icons.
+              props.onFiles?.({ files: attaches.files || attaches.uris ? files : [], uris: attaches.uris ? paths : [] });
+              // A file copied in Finder carries its name as text, which the field inserts itself: it goes back out.
+              if (attaches.uris && text) {
+                if (!(Date.now() - lastChange.at < 500 && takeOut(lastChange.before, lastChange.after, text))) nameToTakeOut = { text, until: Date.now() + 1000 };
+              }
+            } : undefined}
+            onChange={({ value: next }) => {
+              const before = untracked(value);
+              const name = nameToTakeOut && Date.now() < nameToTakeOut.until ? nameToTakeOut.text : "";
+              nameToTakeOut = null;
+              lastChange = { before, after: next, at: Date.now() };
+              typed = next;
+              props.text.set(next);
+              if (name) takeOut(before, next, name);
+            }} />
+            {/* A tap on the empty field takes what it offers; on a desktop a click places the caret and Tab takes it. */}
+            <If when={!desktop && suggested()}><View testID="composer-suggestion" role="button" accessibilityLabel={`Use suggestion: ${suggested()}`} onPress={takeSuggestion} onLongPress={() => {
+              setAside.set(untracked(suggested));
+              input?.focus();
+            }} class="absolute inset-0" /></If>
           </View>
-          <If when={expanded()}><View testID="composer-tools" class={`flex-row items-center ${disabled() ? "opacity-40" : ""}`}>
-              {leading() as never}
-              <View class="min-w-0 flex-1 flex-row justify-end pl-2">{props.beside?.render() as never}</View>
-              {sendOrStop()}
-            </View></If>
-          <If when={size.ring}><View class={`absolute inset-0 border border-border ${size.ring}`} style={{ pointerEvents: "none" }} /></If>
+          <If when={!expanded()}>{sendOrStop()}</If>
         </View>
-        {/* As high as the ledge, not 0: Android leaves what stands in a box without height out of the screen reader's tree. */}
-        <If when={props.trim}><View class="absolute left-0 right-0" style={{ top: 0, height: props.trim!.ledge(), overflow: "visible", pointerEvents: "box-none" }}>{props.trim!.render() as never}</View></If>
+        <If when={expanded()}><View testID="composer-tools" class={`flex-row items-center ${disabled() ? "opacity-40" : ""}`}>
+            {leading() as never}
+            <View class="min-w-0 flex-1 flex-row justify-end pl-2">{props.beside?.render() as never}</View>
+            {sendOrStop()}
+          </View></If>
+        <If when={size.ring}><View class={`absolute inset-0 border border-border ${size.ring}`} style={{ pointerEvents: "none" }} /></If>
       </View>
       <If when={props.attach && offer().kind === "sheet"}><AttachSheet open={sheetOpen} sources={() => { const current = offer(); return current.kind === "sheet" ? current.sources : []; }}
           onPick={pick} onClose={() => {

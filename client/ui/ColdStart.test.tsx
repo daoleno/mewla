@@ -26,7 +26,7 @@ describe("a cold start", () => {
         "mewla:v1:brain_last_chat:s1": JSON.stringify(brain),
         "mewla:v1:brain_last_conversation:s1": JSON.stringify({ key, conversation: kept }),
       },
-      host: { ...phoneHost(daemon), params: { daemon, christmas: false, refuseSockets: ["127.0.0.1:1/"] } },
+      host: { ...phoneHost(daemon), params: { daemon, refuseSockets: ["127.0.0.1:1/"] } },
     });
     await app.waitFor("text:Kept answer from the last run.", { timeout: 5_000 });
     expect(app.texts().join("\n")).not.toContain("Said since.");
