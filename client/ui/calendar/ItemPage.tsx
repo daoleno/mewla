@@ -114,7 +114,7 @@ export function ItemPage(props: { id: string; nav: NavStackState<Route>; openSes
               <Text testID="item-schedule" class="text-body text-muted-foreground">{header(item()!)}</Text>
               <View class="flex-row items-center gap-1.5">
                 <StatusDot status={item()!.status} />
-                <Text class="text-sub text-muted-foreground">{[item()!.status === "scheduled" ? "" : statusLabel[item()!.status], kindLabel[item()!.kind]].filter(Boolean).join(" · ")}</Text>
+                <Text class="text-sub text-muted-foreground">{[item()!.status === "scheduled" ? "" : statusLabel[item()!.status], kindLabel[item()!.kind], item()!.quiet ? "In chat" : ""].filter(Boolean).join(" · ")}</Text>
               </View>
             </View>
             <If when={itemSummary(item()!)}><View class="px-4 py-2"><Text class="text-body">{itemSummary(item()!)}</Text></View></If>

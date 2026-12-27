@@ -14,6 +14,7 @@ describe("when an item alerts", () => {
     expect(alertAt(make({ snoozed_until: "2026-07-14T15:00:00Z" }))).toBe(ms("2026-07-14T15:00:00Z"));
     expect(alertAt(make({ owner: "watch_brief" }))).toBeNull();
     expect(alertAt(make({ status: "cancelled" }))).toBeNull();
+    expect(alertAt(make({ quiet: true }))).toBeNull();
     expect(alertAt(make({ kind: "scheduled_action" }))).toBeNull();
   });
 });

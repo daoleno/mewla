@@ -155,6 +155,14 @@ func (c *Collector) SetDevice(device Device) {
 	}
 }
 
+// Zone is where the person is, as their phone last said; nil when none did.
+func (c *Collector) Zone() *time.Location {
+	if c == nil || c.notify == nil {
+		return nil
+	}
+	return c.notify.zone()
+}
+
 // BriefDue is what the calendar calls when the morning brief item is due.
 func (c *Collector) BriefDue(_ calendar.Item, due time.Time) error {
 	if c == nil {

@@ -12,7 +12,8 @@ three items. Tap **Calendar** for the whole page (on a keyboard, `G` then `C`).
 - **Month** shows the grid; pick a day to list it.
 - Agents add the items: ask Brain ("remind me tomorrow at 9"), or an agent
   schedules one with `mewla calendar create`. Brain creates items only when you
-  ask for one. The app has no **+**.
+  ask for one, or mention a time for yourself ([In passing](#in-passing)). The
+  app has no **+**.
 
 Open an item for its schedule and its runs; tap a run for its result or why it
 failed. **Edit** changes the item; **Run now** (or **Retry now**) runs a Mewla
@@ -97,6 +98,25 @@ Acting on the card anywhere dismisses it on every phone and the web.
 **Settings › Strong calendar alerts** (tap the cat, then **Settings**) is on by
 default. Off, alerts are ordinary notifications. On Android, **Allow full-screen
 alerts** opens the system setting when it is missing.
+
+### In passing
+
+Tell Brain a time that matters to you ("I want to be asleep by 12", "I meant to
+call my mother today") and it keeps it as a quiet item: marked **In chat**, it
+never rings. When you write to Brain near that time, about something else, its
+answer ends with a sentence about it, once. It follows the clock where your
+phone is. Don't write, and nothing happens.
+
+Any other event, reminder or deadline rings as above. If you write to Brain in
+the last ten minutes before it would, Brain tells you in its answer instead and
+the alert is taken off your phones; if no answer comes, it rings. (An iPhone
+with Mewla swiped away can still ring: iOS does not wake the app.)
+
+The computer watches the clock, not a model, and a message with nothing near
+brings nothing with it. Brain says at most one thing a message and four in
+twelve hours. On the command line: `mewla calendar create -kind reminder -quiet
+…`, with `-lead` for how many minutes before (45). Works with Claude Code and
+Codex as Brain.
 
 Watch's "Morning brief" is a Calendar reminder too; see
 [Watch](watch.md#reaching-you).

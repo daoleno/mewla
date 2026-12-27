@@ -42,6 +42,29 @@ func TestWithdrawWorkerSendsADataOnlyPush(t *testing.T) {
 	}
 }
 
+// What Brain told in Chat takes the item's alert off the phones, and their own
+// alarm for it.
+func TestWithdrawCalendarAlertNamesTheItem(t *testing.T) {
+	client := New()
+	client.SetRegistration("phone", "ExponentPushToken[x]", "ref")
+	var sent struct {
+		Title string            `json:"title"`
+		Data  map[string]string `json:"data"`
+	}
+	client.httpClient.Transport = roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		if err := json.NewDecoder(request.Body).Decode(&sent); err != nil {
+			t.Fatal(err)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"data":{"status":"ok","id":"t"}}`))}, nil
+	})
+	if err := client.WithdrawCalendarAlert("item-1"); err != nil {
+		t.Fatal(err)
+	}
+	if sent.Title != "" || sent.Data["mewla_withdraw"] != "calendar" || sent.Data["calendar_id"] != "item-1" || sent.Data["server_id"] != "ref" {
+		t.Fatalf("sent = %+v", sent)
+	}
+}
+
 // The blocked notification of a prompt is its sentence, shown whole.
 func TestBlockedWorkerMessageShowsThePromptSentence(t *testing.T) {
 	sentence := "Asks permission to run a command: " + strings.Repeat("check the thing ", 8) + "done."

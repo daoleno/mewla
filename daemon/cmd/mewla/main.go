@@ -696,11 +696,15 @@ func runDaemon(args []string, stderr io.Writer) error {
 		codexAdapter = &adapter
 		adapters.Register(codexadapter.Provider, adapter)
 		codexFollow = newCodexEvents(ctx, eventHub)
-		codexFollow.notes = func(sessionID string) map[string]string {
+		codexFollow.notes = func(sessionID, message string) map[string]string {
 			if sessionID != brainService.CurrentHostSessionID() {
 				return nil
 			}
-			return codexTurnContext(authManager.StorageDir(), brainService.AskNote())
+			near := ""
+			if personsMessage(message) && agentEvents.passing != nil {
+				near = agentEvents.passing()
+			}
+			return codexTurnContext(authManager.StorageDir(), brainService.AskNote(), near)
 		}
 		codexFollow.doneAt = delegatedDoneAt(brainStore.Turn)
 		codexFollow.stated = func(sessionID string) bool { return sessionID == brainService.CurrentHostSessionID() }
@@ -1653,6 +1657,20 @@ func runDaemon(args []string, stderr io.Writer) error {
 		}
 		return err
 	})
+	brainStore.OnHostReply(func(reply brain.HostReply) {
+		usageHostReply(reply)
+		if !reply.Person {
+			return
+		}
+		// What Brain told in Chat does not ring too, on any phone.
+		for _, item := range calendarStore.PassingAnswered(reply.Failure == nil) {
+			go func() {
+				if err := pusher.WithdrawCalendarAlert(item.ID); err != nil && !errors.Is(err, push.ErrNoRegistration) {
+					logger.Warn("cannot take a calendar alert back from the phones", applog.Err(err), "item", item.ID)
+				}
+			}()
+		}
+	})
 	srv.SetCalendar(calendarStore, calendarScheduler)
 	if triggerEngine != nil {
 		srv.SetTriggers(triggerEngine)
@@ -1698,6 +1716,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 			return watch.Presence{Foreground: presence.Foreground, ForegroundKnown: presence.ForegroundKnown, Connected: presence.Connected, Viewing: presence.Viewing}
 		})
 		pusher.SetObserver(watchCollector)
+		agentEvents.passing = func() string { return calendarStore.Passing(watchCollector.Zone()) }
 		srv.SetNotificationRecorder(watchCollector)
 		srv.SetDeviceHook(func(timeZone, locale string) {
 			watchCollector.SetDevice(watch.Device{TimeZone: timeZone, Locale: locale})
@@ -2376,7 +2395,9 @@ func runCalendarWrite(update bool, args []string, stderr io.Writer) error {
 	var itemJSON, title, kind, date, clock, endDate, endClock, timezone, occurrence, endOccurrence, recurrence, notes, summary, instruction, cwd, sourceThread, executor, model, reasoning string
 	var revision int64
 	var lead int
-	fs.IntVar(&lead, "lead", -1, "minutes before an event starts or a deadline falls due that the phone alerts (default: event 10, deadline 30; a reminder alerts at its time)")
+	var quiet bool
+	fs.IntVar(&lead, "lead", -1, "minutes before an event starts or a deadline falls due that the phone alerts (default: event 10, deadline 30; a reminder alerts at its time); with -quiet, from when it is worth a word (45)")
+	fs.BoolVar(&quiet, "quiet", false, "never ring: you hear of it with a message the person writes near its time, and say it in passing")
 	fs.StringVar(&cfg.stateDir, "state-dir", "", "state directory for daemon control socket")
 	fs.BoolVar(&cfg.json, "json", true, "print JSON output")
 	fs.StringVar(&itemJSON, "item-json", "", "complete calendar item JSON (required for update)")
@@ -2440,6 +2461,8 @@ func runCalendarWrite(update bool, args []string, stderr io.Writer) error {
 	// how an update changes the choice.
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
+		case "quiet":
+			item.Quiet = quiet
 		case "executor":
 			item.ActionExecutor = executor
 		case "model":

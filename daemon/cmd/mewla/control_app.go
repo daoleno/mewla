@@ -747,6 +747,8 @@ func calendarControlResponse(item calendar.Item, verb string) control.Response {
 	action := "Mewla will show it in Calendar"
 	if verb == "Cancelled" {
 		action = "Mewla will keep it visible as cancelled and will not act on it"
+	} else if item.Quiet {
+		action = "It never rings: Mewla brings it with a message the person writes near that time"
 	} else {
 		switch item.Kind {
 		case calendar.KindReminder:

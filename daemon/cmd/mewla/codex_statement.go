@@ -67,7 +67,7 @@ func (s *codexSession) checkStatement(ctx context.Context, client *codexctl.Clie
 	s.statement.sending = true
 	notes := map[string]string{}
 	if s.owner.notes != nil {
-		maps.Copy(notes, s.owner.notes(s.workerID))
+		maps.Copy(notes, s.owner.notes(s.workerID, ""))
 	}
 	notes["mewla.asks.missing"] = asks.SendBack
 	go func() {

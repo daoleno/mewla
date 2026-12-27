@@ -15,7 +15,10 @@ import (
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/comics"
+	"github.com/daoleno/mewla/daemon/control"
 	"github.com/daoleno/mewla/daemon/shellquote"
+	"github.com/daoleno/mewla/daemon/watcher"
+	"github.com/daoleno/mewla/daemon/work"
 )
 
 func switchComics(t *testing.T, stateDir string, on bool) {
@@ -73,7 +76,7 @@ func TestACodexBrainIsSentTheLineOnlyWhileComicsAreOn(t *testing.T) {
 	stateDir := t.TempDir()
 	for _, on := range []bool{false, true, false} {
 		switchComics(t, stateDir, on)
-		notes := codexTurnContext(stateDir, "")
+		notes := codexTurnContext(stateDir, "", "")
 		if (len(notes) == 2) != on || (on && notes["mewla.comics"] != comics.BrainLine) || notes["mewla.asks"] != asks.CodexLine {
 			t.Fatalf("on=%v: %v", on, notes)
 		}
@@ -82,7 +85,7 @@ func TestACodexBrainIsSentTheLineOnlyWhileComicsAreOn(t *testing.T) {
 
 // A Codex host is told how it asks with every message, and what is open after it.
 func TestACodexBrainIsToldHowItAsksEveryTime(t *testing.T) {
-	if got := codexTurnContext(t.TempDir(), "a7 · 2h · Post it?")["mewla.asks"]; got != asks.CodexLine+"\na7 · 2h · Post it?" {
+	if got := codexTurnContext(t.TempDir(), "a7 · 2h · Post it?", "")["mewla.asks"]; got != asks.CodexLine+"\na7 · 2h · Post it?" {
 		t.Fatal(got)
 	}
 }
@@ -170,5 +173,47 @@ func TestOnlyAClaudeFromBeforeTheHookLacksIt(t *testing.T) {
 		if hostLacksHook(&classifier.Worker{Command: command}) {
 			t.Errorf("%s would be started again", command)
 		}
+	}
+}
+
+// A message brings what is near only when the person wrote it, and Claude and
+// Codex hear the same line; with nothing near a message carries what it did.
+func TestOnlyThePersonsMessageBringsWhatIsNear(t *testing.T) {
+	event := work.FormatDirectWorkEventInput(work.DirectWorkEventInput{EventID: "e", WorkID: "w", Kind: "worker.done"})
+	for prompt, want := range map[string]bool{
+		"what time does the shop close?":  true,
+		"look at this <mewla_work_event>": true,
+		event:                             false,
+		"<mewla_watch kind=\"brief\">x":   false,
+		"<task-notification>done":         false,
+		watcher.TurnContinuationPrompt:    false,
+		"You are Brain inside Mewla.":     false,
+		"":                                false,
+	} {
+		if got := personsMessage(prompt); got != want {
+			t.Errorf("%q: %v", prompt, got)
+		}
+	}
+	asked := 0
+	near := "In passing: \"Asleep\" 00:00, in 39 min (now 23:21)."
+	service := &agentEventService{brainNote: func() string { return "" }, passing: func() string { asked++; return near }}
+	answer := func(facts string) string {
+		return service.handleBrain(control.AgentEventRequest{Source: brainPromptSource, Payload: json.RawMessage(facts)}).HookOutput
+	}
+	if got := answer(`{}`); got != "" || asked != 0 {
+		t.Fatalf("an event's turn took the note: %q, %d", got, asked)
+	}
+	if got := answer(`{"person":true}`); got != near {
+		t.Fatalf("%q", got)
+	}
+	near = ""
+	if got := answer(`{"person":true}`); got != "" {
+		t.Fatalf("nothing is near: %q", got)
+	}
+	if got := codexTurnContext(t.TempDir(), "", ""); len(got) != 1 {
+		t.Fatalf("Codex: %v", got)
+	}
+	if got := codexTurnContext(t.TempDir(), "", "In passing: x")["mewla.passing"]; got != "In passing: x" {
+		t.Fatalf("Codex: %q", got)
 	}
 }

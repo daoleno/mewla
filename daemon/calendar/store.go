@@ -277,6 +277,8 @@ func (s *Store) create(item Item) (Item, error) {
 	item.Status, item.NextAt = StatusScheduled, item.TriggerAt()
 	item.Runs = nil
 	item.SnoozedUntil, item.AlertedAt, item.AckedAt = nil, nil, nil
+	// Whoever sets an item knows of it.
+	item.NotedAt, item.ToldAt = nil, &now
 	s.items[item.ID] = item
 	if err := s.persistLocked(); err != nil {
 		delete(s.items, item.ID)
@@ -326,6 +328,8 @@ func (s *Store) Update(item Item, expectedRevision int64) (Item, error) {
 	// the item drops its snooze and answers the alert it had open: the user is
 	// already looking at it.
 	item.SnoozedUntil, item.AlertedAt, item.AckedAt = current.SnoozedUntil, current.AlertedAt, current.AckedAt
+	told := s.now().UTC()
+	item.NotedAt, item.ToldAt = nil, &told
 	if !item.NextAt.Equal(current.NextAt) {
 		item.SnoozedUntil = nil
 		if item.AlertedAt != nil {
@@ -471,7 +475,7 @@ func (s *Store) Snooze(id string, until time.Time) (Item, error) {
 	if !until.After(s.now()) {
 		return Item{}, fmt.Errorf("snooze must end in the future")
 	}
-	if item.Owner != "" || item.Kind == KindScheduledAction {
+	if item.Owner != "" || item.Quiet || item.Kind == KindScheduledAction {
 		return Item{}, fmt.Errorf("this item does not alert")
 	}
 	switch item.Status {
