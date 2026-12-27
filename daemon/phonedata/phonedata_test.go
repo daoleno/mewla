@@ -21,6 +21,7 @@ type fakePhone struct {
 	off    []string
 	closed int
 	handle func(healthArgs) Result
+	raw    func(Request) Result // any kind; instead of handle
 }
 
 func (p *fakePhone) Send(frame []byte) error {
@@ -38,13 +39,20 @@ func (p *fakePhone) Send(frame []byte) error {
 	}
 	var r Request
 	_ = json.Unmarshal(frame, &r)
-	var args healthArgs
-	_ = json.Unmarshal(r.Args, &args)
-	p.asked = append(p.asked, args)
-	if p.handle == nil {
-		return nil
+	var result Result
+	if p.raw != nil {
+		p.mu.Unlock()
+		result = p.raw(r)
+		p.mu.Lock()
+	} else {
+		var args healthArgs
+		_ = json.Unmarshal(r.Args, &args)
+		p.asked = append(p.asked, args)
+		if p.handle == nil {
+			return nil
+		}
+		result = p.handle(args)
 	}
-	result := p.handle(args)
 	result.Type, result.ID = TypeResult, r.ID
 	raw, _ := json.Marshal(result)
 	go func() {

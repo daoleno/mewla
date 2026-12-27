@@ -680,7 +680,7 @@
       "name": "Phone",
       "available": true,
       "setup_url": "https://mewla.ai/docs/extensions#phone",
-      "description": "What your phone knows: your health data, read only"
+      "description": "What your phone knows: your health data and photos"
     },
     {
       "id": "openapi",

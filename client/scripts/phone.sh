@@ -347,7 +347,7 @@ install_on_device() {
   # -g also grants what a person allows in Extensions, Phone. Nothing is connected there: the app would give it back, and end
   # itself for that, whenever a flow leaves it (client/android/phonedata PhoneData.tidy).
   local p
-  for p in $(adb -s "$serial" shell dumpsys package "$pkg" | grep -oE 'android\.permission\.health\.[A-Z_]+: granted=true' | cut -d: -f1 | sort -u); do
+  for p in $(adb -s "$serial" shell dumpsys package "$pkg" | grep -oE 'android\.permission\.(health\.[A-Z_]+|READ_MEDIA_[A-Z_]+|ACCESS_MEDIA_LOCATION): granted=true' | cut -d: -f1 | sort -u); do
     adb -s "$serial" shell pm revoke "$pkg" "$p"
   done
 }

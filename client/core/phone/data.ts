@@ -27,13 +27,21 @@ export interface PhoneLook {
 
 export interface KindWords {
   name: string;
-  icon: "heart";
+  icon: "heart" | "image";
   /** Its parts in the system's order, and what the page calls them. */
   parts: Record<string, string>;
+  /** What agents can do with it. */
+  access: string;
+  /** Where agents may ask to delete some: who decides. */
+  deleting?: string;
   /** What the computer keeps of it (daemon/phonedata). */
   kept: string;
   /** How long at most, when the computer cannot be told to delete it. */
   keptAtMost: string;
+  /** Other apps put it there: the page names them, and which could. */
+  shared?: true;
+  /** Whether the system's own page for it can be behind the app. */
+  update?: string;
 }
 
 export const KINDS: Record<string, KindWords> = {
@@ -41,8 +49,20 @@ export const KINDS: Record<string, KindWords> = {
     name: "Health",
     icon: "heart",
     parts: { steps: "steps", distance: "distance", active_calories: "calories", sleep: "sleep", heart_rate: "heart rate", oxygen: "blood oxygen", workouts: "workouts" },
+    access: "Read only",
     kept: "Day totals, 7 days",
     keptAtMost: "7 days",
+    shared: true,
+    update: "Health Connect needs an update",
+  },
+  photos: {
+    name: "Photos",
+    icon: "image",
+    parts: { photos: "photos", videos: "videos", places: "places" },
+    access: "Read",
+    deleting: "Android asks you",
+    kept: "Viewed photos, 1 day",
+    keptAtMost: "a day",
   },
 };
 
@@ -98,8 +118,9 @@ export function couldShare(look: PhoneLook): { package: string; app: string; all
   return look.apps.filter((app) => !sharing.has(app.package));
 }
 
-/** "5 of 7": how much of a kind the person allowed. */
+/** "5 of 7": how much of a kind the person allowed. `chosen`: only the photos they picked in Android's question. */
 export function allowedShare(kind: PhoneKind): string {
+  if (kind.allowed.includes("chosen")) return "Only ones you chose";
   const all = Object.keys(KINDS[kind.kind]?.parts ?? {}).length;
   return kind.allowed.length === all ? "Everything" : `${kind.allowed.length} of ${all}`;
 }

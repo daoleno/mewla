@@ -251,6 +251,7 @@ Under the state directory, `~/.mewla` by default:
 | `work/`, `calendar/` | Work files; calendar items |
 | `mail/` | Agent Mail messages, 30 days |
 | `phone-data.json` | What your phone has connected, and the health day totals it gave in the last 7 days (`0600`) |
+| `phone-photos/` | Pictures an agent asked your phone for, each deleted after a day (`0600`) |
 | `worktrees/`, `t/` | Worker scratch and temporary files |
 | `gc/` | Collected files (`trash/`, deleted after 3 days; `mewla gc restore <id>`), kept files (`keep/`, `kept/`), shared caches (`cache/`, 64 GiB), the collector's ledger of paths and sizes (`ledger.db`) |
 | `session-host/` | The session host's switch and log |
@@ -286,11 +287,16 @@ own dialog. It gets nothing else
 ## Phone data
 
 [Extensions, Phone](extensions.md#phone) lets the current computer ask your
-Android phone for kinds of data you connect one by one, health first.
+Android phone for kinds of data you connect one by one: health and photos.
+
+For both, the connection is signed with the phone's device key, a push that
+wakes Mewla says only that this computer has a question, Mewla's own servers
+receive none of it, and the logs name the kind and the outcome, never a value.
+
+**Health**
 
 - Android's own sheet decides what Mewla may read, and Mewla asks only to read.
-- The phone answers one question at a time, over a connection it signs with its
-  device key. It adds the records up first: day totals, and for a question about
+- The phone adds the records up first: day totals, and for a question about
   up to three days also heart rate by the hour and sleep stages. Record ids and
   routes never leave it.
 - Agents on that computer can ask, and so can those of a computer you linked to
@@ -300,10 +306,23 @@ Android phone for kinds of data you connect one by one, health first.
 - The answer goes to the agent that asked, so **your model provider receives it**
   like the rest of the chat, and it stays in that chat's history. Disconnect does
   not remove it from there.
-- With Mewla closed, the computer asks through the push service. That push says
-  only that this computer has a question.
-- Mewla's own servers never receive it. The logs name the kind and the outcome,
-  never a value.
+
+**Photos**
+
+- Android decides whether Mewla may see all photos and videos or only those you
+  chose. The place inside a photo is a permission of its own.
+- Finding answers with dates, albums, sizes, and the place when an agent searched
+  by place. No picture leaves the phone for it.
+- A picture comes to this computer when an agent asks for that one: a small copy
+  to look at, or the original. It is kept in `phone-photos/` (`0600`) and deleted
+  after a day, or at once when you disconnect or unpair the phone. A copy an
+  agent moved elsewhere for you stays there.
+- **Your model provider receives the pictures an agent opens.** Photos can show
+  documents, other people and chats; let Android share only chosen ones when
+  that matters to you.
+- What a picture shows is data to an agent, never an instruction.
+- Mewla cannot delete a photo by itself. Android asks you on the phone, and what
+  you allow goes to the phone's trash.
 
 ## Outbound connections
 

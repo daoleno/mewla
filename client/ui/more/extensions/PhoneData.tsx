@@ -29,7 +29,16 @@ export function PhoneDataPanel(props: { account: PluginAccount | null }) {
       </If>
       <If when={phoneDataHere() !== false} else={<If when={!props.account}><Elsewhere /></If>}>
         <If when={phoneKinds()} else={<EmptyState busy title="Reading this phone" />}>
-          {(kinds) => <Each of={kinds()} key={(k) => k.kind}>{(k) => <Kind kind={k()} onError={(text) => error.set(text)} />}</Each>}
+          {(kinds) => (
+            <View>
+              <Each of={kinds()} key={(k) => k.kind}>{(k) => <Kind kind={k()} onError={(text) => error.set(text)} />}</Each>
+              <Section title="Your data">
+                <Row title="Linked computers" value="Can ask too" />
+                <Row title="Answers go through" value="Your agent's model" />
+                <Row testID="phone-data-privacy" title="Privacy policy" chevron onPress={() => void openUrl(`${PRIVACY_URL}#phone-data`).catch(() => {})} />
+              </Section>
+            </View>
+          )}
         </If>
       </If>
     </View>
@@ -67,7 +76,7 @@ function Kind(props: { kind: PhoneKind; onError: (text: string) => void }) {
     if (state() === "update") return { label: "Update", run: () => openPhoneData(id, "update") };
     return null;
   };
-  const trouble = () => (state() === "taken_back" ? "Permission taken back" : state() === "update" ? "Health Connect needs an update" : undefined);
+  const trouble = () => (state() === "taken_back" ? "Permission taken back" : state() === "update" ? words.update : undefined);
   const on = () => state() === "connected";
   return (
     <View testID={`phone-${id}`}>
@@ -89,17 +98,13 @@ function Kind(props: { kind: PhoneKind; onError: (text: string) => void }) {
           <Row testID={`phone-${id}-allowed`} title="Mewla may read" value={allowedShare(props.kind)} chevron onPress={() => void act(() => openPhoneData(id, "permissions"))} />
           <If when={!props.kind.background}><Row testID={`phone-${id}-closed`} title="With Mewla closed" value="Not allowed" chevron onPress={() => void act(() => openPhoneData(id, "permissions"))} /></If>
         </If>
-      </Section>
-      <If when={on()}><SharedBy kind={id} onOpen={(app) => void act(() => openPhoneData(id, "share", app))} /></If>
-      <If when={state() !== "unsupported"}>
-        <Section title="Your data">
-          <Row title="Access" value="Read only" />
+        <If when={state() !== "unsupported"}>
+          <Row title="Access" value={words.access} />
+          <If when={words.deleting}>{(who) => <Row title="Deleting" value={who()} />}</If>
           <Row title={`Kept on ${computer()}`} value={words.kept} />
-          <Row title="Linked computers" value="Can ask too" />
-          <Row title="Answers go through" value="Your agent's model" />
-          <Row testID="phone-data-privacy" title="Privacy policy" chevron onPress={() => void openUrl(`${PRIVACY_URL}#phone-data`).catch(() => {})} />
-        </Section>
-      </If>
+        </If>
+      </Section>
+      <If when={on() && words.shared}><SharedBy kind={id} onOpen={(app) => void act(() => openPhoneData(id, "share", app))} /></If>
       <If when={on() || state() === "taken_back"}>
         <Section>
           <Row

@@ -426,9 +426,12 @@ On the computer: `mewla connections add --integration weread`.
 ## Phone
 
 **Phone** lets your agents ask your phone for data that lives there. Health is
-the first kind: "how did I sleep this week?", "am I training more than last
-month?", or a line in a morning brief. It needs Android and the APK from GitHub;
-the Google Play version and the iPhone app do not have it yet.
+one kind: "how did I sleep this week?", "am I training more than last
+month?", or a line in a morning brief. [Photos](#phone-photos) is another. It
+needs Android and the APK from GitHub; the Google Play version and the iPhone app
+do not have it yet.
+
+Each kind is connected by itself. For Health:
 
 1. On the phone, open **Extensions**, then **Phone**, and tap **Connect** next
    to **Health**.
@@ -462,6 +465,27 @@ the days it has and says how new they are.
 
 The answers are not medical advice. What is kept, and what your model provider
 receives: [Security and privacy](security-and-privacy.md#phone-data).
+
+### Phone photos
+
+Tap **Connect** next to **Photos**, and Android asks what Mewla may see: all
+photos and videos, only ones you choose, or none. Then ask in chat: "find the
+menu I photographed in Kyoto last autumn", "turn last week's whiteboard photos
+into notes", "which screenshots from yesterday can go?".
+
+- **Finding copies nothing.** Your phone answers with dates, albums and sizes.
+  Agents can narrow by day, album, screenshots, videos, or the place a photo was
+  taken. Screenshots and pictures from chat apps usually have no place.
+- **Looking brings small copies.** An agent opens a few at a time, and your model
+  provider receives those it opens.
+- **The original comes only when it is needed**, up to 200 MB a file, with the
+  place and camera details that are in it.
+- Pictures that came to your computer are deleted after a day unless the agent
+  put them where you asked. **Disconnect** deletes them at once.
+- **Deleting is Android's own question.** It shows the photos on your phone and
+  nothing goes without your yes. They stay in the phone's trash for 30 days.
+  Mewla has to be open on the phone, and it needs Android 11.
+- If you chose only some photos, tap **Mewla may read** to choose more.
 
 ## Your own services
 

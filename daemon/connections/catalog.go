@@ -479,7 +479,7 @@ func buildCatalog() []*entry {
 			Driver:      "mail", Local: true, Tools: mailTools,
 		},
 		{
-			Integration: Integration{ID: "phone", Name: PhoneName, Available: true, SetupURL: "https://mewla.ai/docs/extensions#phone", Description: "What your phone knows: your health data, read only"},
+			Integration: Integration{ID: "phone", Name: PhoneName, Available: true, SetupURL: "https://mewla.ai/docs/extensions#phone", Description: "What your phone knows: your health data and photos"},
 			Driver:      "phone", Local: true, Tools: phoneTools,
 			ConnectRefusal: phoneConnectOnPhone,
 		},

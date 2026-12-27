@@ -67,6 +67,17 @@ describe("Extensions, Phone", () => {
     expect(app.texts()).toContain("Everything");
   });
 
+  test("Photos is a kind of its own: connected apart, with its own words and no list of apps", async () => {
+    const photos: Kind = { kind: "photos", state: "connected", allowed: ["chosen", "places"], background: true };
+    const p = phone(photos);
+    const app = await open(HARNESS, p.options);
+    await app.waitFor("id:phone-photos-state");
+    for (const words of ["Only ones you chose", "Android asks you", "Viewed photos, 1 day"]) expect(app.texts()).toContain(words);
+    expect(app.texts()).not.toContain("Shared by");
+    await app.press("id:phone-photos-allowed");
+    expect(p.box.calls).toContainEqual(["open", { kind: "photos", page: "permissions" }]);
+  });
+
   test("a refused sheet leaves it off", async () => {
     const p = phone(off, { after: off });
     const app = await open(HARNESS, p.options);

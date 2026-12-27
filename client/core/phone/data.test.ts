@@ -39,6 +39,9 @@ describe("the phone's data", () => {
     const health = { kind: "health", state: "connected" as const, allowed: ["steps", "sleep"], background: true };
     expect(allowedShare(health)).toBe("2 of 7");
     expect(allowedShare({ ...health, allowed: ["steps", "distance", "active_calories", "sleep", "heart_rate", "oxygen", "workouts"] })).toBe("Everything");
+    const photos = { kind: "photos", state: "connected" as const, allowed: ["photos", "videos", "places"], background: true };
+    expect(allowedShare(photos)).toBe("Everything");
+    expect(allowedShare({ ...photos, allowed: ["chosen", "places"] })).toBe("Only ones you chose");
   });
 
   test("its link goes to the same computer as Phone use's, on its own path", () => {
