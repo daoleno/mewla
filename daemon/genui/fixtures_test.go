@@ -33,7 +33,7 @@ const partsAnswer = "# Every part\n" +
 	"<Diff before={\"one\\ntwo\\nthree\"} after={\"one\\n2\\nthree\\nfour\"} />\n" +
 	"<Row><Badge>New</Badge><Badge tone=\"good\">Up</Badge><Badge tone=\"bad\">Down</Badge></Row>\n" +
 	"<Progress label=\"Done\" value={0.6} />\n" +
-	"<Slider label=\"Amount\" value={amount} min={0} max={100} />\n" +
+	"<Slider label=\"Amount\" accessibilityLabel=\"Amount in dollars\" value={amount} min={0} max={100} />\n" +
 	"<Toggle label=\"Remind me\" value={on} />\n" +
 	"<Field label=\"Name\" value={name} />\n" +
 	"<Choice options={[\"S\", \"M\", \"L\"]} value={picked} />\n" +

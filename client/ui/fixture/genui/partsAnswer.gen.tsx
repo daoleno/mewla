@@ -28,7 +28,7 @@ Prose is **Markdown** in the reply's type, with live values: ${__mText(picked() 
 <Diff before={"one\ntwo\nthree"} after={"one\n2\nthree\nfour"} />
 <Row><Badge>New</Badge><Badge tone="good">Up</Badge><Badge tone="bad">Down</Badge></Row>
 <Progress label="Done" value={0.6} />
-<Slider label="Amount" value={amount} min={0} max={100} />
+<Slider label="Amount" accessibilityLabel="Amount in dollars" value={amount} min={0} max={100} />
 <Toggle label="Remind me" value={on} />
 <Field label="Name" value={name} />
 <Choice options={["S", "M", "L"]} value={picked} />
