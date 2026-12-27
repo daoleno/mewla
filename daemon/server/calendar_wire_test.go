@@ -45,14 +45,28 @@ func TestAnOlderAppArmsNoAlarmForAQuietItem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Snoozed while it still rang, then made quiet.
+	snoozed, err := store.Create(calendar.Item{Title: "Tea", Kind: calendar.KindReminder, NotifyAt: &at, Timezone: "UTC", Recurrence: calendar.RecurrenceDaily})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snoozed, err = store.Snooze(snoozed.ID, at.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	snoozed.Quiet = true
+	if snoozed, err = store.Update(snoozed, 0); err != nil {
+		t.Fatal(err)
+	}
 	rings, err := store.Create(calendar.Item{Title: "Pills", Kind: calendar.KindReminder, NotifyAt: &at, Timezone: "UTC", Recurrence: calendar.RecurrenceDaily})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, wire := range map[string]func(calendar.Item) calendar.Item{"listed": calendarItemWire, "opened": silentWhenQuiet} {
-		got := wire(quiet)
-		if got.AlertedAt == nil || got.AckedAt == nil || got.AlertedAt.Before(got.NextAt) || got.AckedAt.Before(*got.AlertedAt) {
-			t.Errorf("%s: an older app would ring it: alerted %v, answered %v", name, got.AlertedAt, got.AckedAt)
+		for _, quiet := range []calendar.Item{quiet, snoozed} {
+			got := wire(quiet)
+			if got.AlertedAt == nil || got.AckedAt == nil || got.AlertedAt.Before(got.NextAt) || got.AckedAt.Before(*got.AlertedAt) || got.SnoozedUntil != nil {
+				t.Errorf("%s: an older app would ring %s: alerted %v, answered %v, snoozed until %v", name, got.Title, got.AlertedAt, got.AckedAt, got.SnoozedUntil)
+			}
 		}
 		if got := wire(rings); got.AlertedAt != nil || got.AckedAt != nil {
 			t.Errorf("%s: an ordinary reminder lost its alarm", name)

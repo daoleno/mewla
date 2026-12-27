@@ -701,8 +701,8 @@ func runDaemon(args []string, stderr io.Writer) error {
 				return nil
 			}
 			near := ""
-			if personsMessage(message) && agentEvents.passing != nil {
-				near = agentEvents.passing()
+			if key := personsMessage(message); key != "" && agentEvents.passing != nil {
+				near = agentEvents.passing(key)
 			}
 			return codexTurnContext(authManager.StorageDir(), brainService.AskNote(), near)
 		}
@@ -1660,7 +1660,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	brainStore.OnHostReply(func(reply brain.HostReply) {
 		usageHostReply(reply)
 		if reply.Person && reply.Failure != nil {
-			calendarStore.PassingFailed()
+			calendarStore.PassingFailed(reply.Message)
 		}
 	})
 	srv.SetCalendar(calendarStore, calendarScheduler)
@@ -1708,7 +1708,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 			return watch.Presence{Foreground: presence.Foreground, ForegroundKnown: presence.ForegroundKnown, Connected: presence.Connected, Viewing: presence.Viewing}
 		})
 		pusher.SetObserver(watchCollector)
-		agentEvents.passing = func() string { return calendarStore.Passing(watchCollector.Zone()) }
+		agentEvents.passing = func(message string) string { return calendarStore.Passing(watchCollector.Zone(), message) }
 		srv.SetNotificationRecorder(watchCollector)
 		srv.SetDeviceHook(func(timeZone, locale string) {
 			watchCollector.SetDevice(watch.Device{TimeZone: timeZone, Locale: locale})

@@ -12,10 +12,12 @@ import (
 
 	"github.com/daoleno/mewla/daemon/agentevents/claude"
 	"github.com/daoleno/mewla/daemon/asks"
+	"github.com/daoleno/mewla/daemon/attachment"
 	"github.com/daoleno/mewla/daemon/brain"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/comics"
 	"github.com/daoleno/mewla/daemon/control"
+	"github.com/daoleno/mewla/daemon/outsideagents"
 	"github.com/daoleno/mewla/daemon/shellquote"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
@@ -186,28 +188,30 @@ func TestOnlyThePersonsMessageBringsWhatIsNear(t *testing.T) {
 		event:                             false,
 		"<mewla_watch kind=\"brief\">x":   false,
 		"<task-notification>done":         false,
-		watcher.TurnContinuationPrompt:    false,
-		"You are Brain inside Mewla.":     false,
-		"":                                false,
+		outsideagents.Envelope("claude", "r1", "ask", "build it"):                   false,
+		attachment.Message{Files: []attachment.File{{Path: "/tmp/a.png"}}}.Render(): true,
+		watcher.TurnContinuationPrompt:                                              false,
+		"You are Brain inside Mewla.":                                               false,
+		"":                                                                          false,
 	} {
-		if got := personsMessage(prompt); got != want {
+		if got := personsMessage(prompt); (got != "") != want {
 			t.Errorf("%q: %v", prompt, got)
 		}
 	}
-	asked := 0
+	asked, heard := 0, ""
 	near := "In passing: \"Asleep\" 00:00 (now 23:21)."
-	service := &agentEventService{brainNote: func() string { return "" }, passing: func() string { asked++; return near }}
+	service := &agentEventService{brainNote: func() string { return "" }, passing: func(message string) string { asked++; heard = message; return near }}
 	answer := func(facts string) string {
 		return service.handleBrain(control.AgentEventRequest{Source: brainPromptSource, Payload: json.RawMessage(facts)}).HookOutput
 	}
 	if got := answer(`{}`); got != "" || asked != 0 {
 		t.Fatalf("an event's turn took the note: %q, %d", got, asked)
 	}
-	if got := answer(`{"person":true}`); got != near {
-		t.Fatalf("%q", got)
+	if got := answer(`{"message":"k1"}`); got != near || heard != "k1" {
+		t.Fatalf("%q for %q", got, heard)
 	}
 	near = ""
-	if got := answer(`{"person":true}`); got != "" {
+	if got := answer(`{"message":"k1"}`); got != "" {
 		t.Fatalf("nothing is near: %q", got)
 	}
 	if got := codexTurnContext(t.TempDir(), "", ""); len(got) != 1 {

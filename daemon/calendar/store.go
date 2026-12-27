@@ -36,8 +36,10 @@ type Store struct {
 	subs    map[int]chan Event
 	nextSub int
 	changed chan struct{}
-	// passed is the item that went with the person's last message (passing.go).
-	passed string
+	// passed are the last notes that went with a message, and zone
+	// is where the person last wrote from (passing.go).
+	passed []passedNote
+	zone   *time.Location
 	// generation moves with every committed change to items (persistLocked is
 	// the one commit point), so a reader that derived something from the
 	// calendar can tell it is still current without looking at the items.
@@ -279,7 +281,7 @@ func (s *Store) create(item Item) (Item, error) {
 	item.Status, item.NextAt = StatusScheduled, item.TriggerAt()
 	item.Runs = nil
 	item.SnoozedUntil, item.AlertedAt, item.AckedAt = nil, nil, nil
-	item.NotedAt = nil
+	item.NotedAt, item.EditedAt, item.CountsFrom = nil, nil, cloneTimePtr(&item.NextAt)
 	s.items[item.ID] = item
 	if err := s.persistLocked(); err != nil {
 		delete(s.items, item.ID)
@@ -329,8 +331,11 @@ func (s *Store) Update(item Item, expectedRevision int64) (Item, error) {
 	// the item drops its snooze and answers the alert it had open: the user is
 	// already looking at it.
 	item.SnoozedUntil, item.AlertedAt, item.AckedAt = current.SnoozedUntil, current.AlertedAt, current.AckedAt
-	known := s.now().UTC()
-	item.NotedAt = &known
+	edited := s.now().UTC()
+	item.NotedAt, item.EditedAt, item.CountsFrom = current.NotedAt, &edited, current.CountsFrom
+	if item.CountsFrom == nil || !item.NextAt.Equal(current.NextAt) {
+		item.CountsFrom = cloneTimePtr(&item.NextAt)
+	}
 	if !item.NextAt.Equal(current.NextAt) {
 		item.SnoozedUntil = nil
 		if item.AlertedAt != nil {
@@ -537,6 +542,15 @@ func (s *Store) Done(id string) (Item, error) {
 	case StatusScheduled, StatusWaiting, StatusRunning:
 	default:
 		return cloneItem(item), nil
+	}
+	// A quiet item has no alert to answer: what it stands for is done, before its
+	// time too.
+	if item.Quiet {
+		if item.Recurrence == RecurrenceNone {
+			return s.setStatusLocked(id, StatusCompleted, "")
+		}
+		updated, _, err := s.updateLocked(id, func(item *Item) { item.settleToday(s.now(), s.zone) })
+		return updated, err
 	}
 	// The phone's own alarm can show the alert a moment before the scheduler
 	// records it. Answering it settles it: it is not alerted again.

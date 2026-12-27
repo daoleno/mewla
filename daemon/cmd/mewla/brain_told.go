@@ -17,7 +17,6 @@ import (
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/comics"
 	"github.com/daoleno/mewla/daemon/control"
-	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
 	"github.com/google/uuid"
 )
@@ -105,23 +104,18 @@ func codexTurnContext(stateDir, askNote, passing string) map[string]string {
 	return notes
 }
 
-// personsMessage says whether a prompt is the person's own, not one Mewla or
-// Brain's agent wrote: a Work event, Watch, an activation, a continuation, a
-// background task that ended.
-func personsMessage(prompt string) bool {
-	prompt = strings.TrimSpace(prompt)
-	for _, own := range []string{"<mewla_work_event>", "<mewla_calendar_result>", "<mewla_watch ", "<task-notification>", watcher.TurnContinuationPrompt} {
-		if strings.HasPrefix(prompt, own) {
-			return false
-		}
+// personsMessage is the brain.MessageKey of a prompt the person wrote, or "".
+func personsMessage(prompt string) string {
+	if !brain.PersonsMessage(prompt) {
+		return ""
 	}
-	return prompt != "" && !work.IsPrivateHostPrompt(prompt)
+	return brain.MessageKey(prompt)
 }
 
 // askBrainNote is what the daemon has to say with a message, else what the
 // asks' file says of open asks.
-func askBrainNote(stateDir string, person bool) string {
-	payload, _ := json.Marshal(brainHookFacts{Person: person})
+func askBrainNote(stateDir, message string) string {
+	payload, _ := json.Marshal(brainHookFacts{Message: message})
 	if resp, err := brainAgentEvent(stateDir, payload, nil); err == nil && resp.OK {
 		return resp.HookOutput
 	}
@@ -136,8 +130,8 @@ func askBrainNote(stateDir string, person bool) string {
 type brainHookFacts struct {
 	// Unstated: a reply went back once and still does not say what it needs.
 	Unstated bool `json:"unstated,omitempty"`
-	// Person: the prompt is the person's own message.
-	Person bool `json:"person,omitempty"`
+	// Message is the brain.MessageKey of the prompt when it is the person's own.
+	Message string `json:"message,omitempty"`
 }
 
 func brainAgentEvent(stateDir string, payload json.RawMessage, env map[string]string) (control.Response, error) {
@@ -175,8 +169,8 @@ func (s *agentEventService) handleBrain(req control.AgentEventRequest) control.R
 		return control.ErrorResponse("brain_unavailable", "Brain is not configured")
 	}
 	notes := []string{s.brainNote()}
-	if said.Person && s.passing != nil {
-		notes = append(notes, s.passing())
+	if said.Message != "" && s.passing != nil {
+		notes = append(notes, s.passing(said.Message))
 	}
 	return control.Response{OK: true, HookOutput: strings.TrimSpace(strings.Join(notes, "\n"))}
 }

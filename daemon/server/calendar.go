@@ -51,7 +51,7 @@ func calendarItemWire(item calendar.Item) calendar.Item {
 func silentWhenQuiet(item calendar.Item) calendar.Item {
 	if item.Quiet {
 		at := item.NextAt
-		item.AlertedAt, item.AckedAt = &at, &at
+		item.AlertedAt, item.AckedAt, item.SnoozedUntil = &at, &at, nil
 	}
 	return item
 }

@@ -24,7 +24,7 @@ func TestEngineeringGuidanceGeneratedAndLazy(t *testing.T) {
 		t.Fatal(err)
 	}
 	agents := string(mustReadFile(t, store.workspaceInstructionsPath()))
-	if !strings.Contains(agents, "## Engineering Judgment") || len(agents) > 9700 { // 5780 + the file-link fact (2026-11-24, full path and any computer 11-25) + the person's message to a Worker (12-04) + a part per Work (12-04) + unchecked results on the list (12-10) + execution scope and quiet Work events (12-16) + UI cards (12-20) + something of theirs that does not work is the request (12-22) + a comic they ask for (12-23) + asks and the word every reply ends with (12-23) + the thing a Work belongs to (12-25) + what they told of themselves, said in passing (12-28)
+	if !strings.Contains(agents, "## Engineering Judgment") || len(agents) > 9200 { // 5780 + the file-link fact (2026-11-24, full path and any computer 11-25) + the person's message to a Worker (12-04) + a part per Work (12-04) + unchecked results on the list (12-10) + execution scope and quiet Work events (12-16) + UI cards (12-20) + something of theirs that does not work is the request (12-22) + a comic they ask for (12-23) + asks and the word every reply ends with (12-23) + the thing a Work belongs to (12-25)
 		t.Fatalf("standing guidance missing or oversized: %d bytes", len(agents))
 	}
 	// A person asked a Gemini Brain about two Works and could not tell the answers apart (12-04): each Work's part opens
@@ -305,5 +305,18 @@ func TestEngineeringSeedUpgradeLeavesSymlinkOwnedByUser(t *testing.T) {
 		if entry.Name == "wayfind" {
 			t.Fatal("catalog followed a user symlink")
 		}
+	}
+}
+
+// A train, a dentist and visa papers went into the calendar as items that never ring, 0 of 18 rang (12-28): the
+// policy says what is never quiet, and Brain is sent to it for a habit as for a time.
+func TestTheCalendarPolicyKeepsAppointmentsRinging(t *testing.T) {
+	for _, words := range []string{"nobody else waits for", "Never -quiet: an appointment, a departure, an office, a deadline", "in doubt it rings"} {
+		if !strings.Contains(productCalendarPolicy, words) {
+			t.Errorf("policies/calendar.md does not say %q", words)
+		}
+	}
+	if !strings.Contains(productWorkspaceInstructions, "time/watch/habit intent (policies/calendar.md)") {
+		t.Error("a habit does not lead Brain to policies/calendar.md")
 	}
 }

@@ -5,7 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/attachment"
 	"github.com/daoleno/mewla/daemon/classifier"
+	"github.com/daoleno/mewla/daemon/outsideagents"
+	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
 )
 
@@ -241,6 +244,9 @@ func TestHostReplyMarksWhetherItAnswersAPerson(t *testing.T) {
 	if len(heard) != 3 || heard[0].Person || !heard[1].Person || heard[2].Person {
 		t.Fatalf("heard %+v, want Work reply, person reply, compaction reply", heard)
 	}
+	if heard[1].Message != MessageKey(" hello\n") || heard[0].Message == heard[1].Message {
+		t.Fatalf("a reply does not name the message it answers: %+v", heard)
+	}
 }
 
 // The onboarding counts after pairing: the person's first message (a new
@@ -273,5 +279,49 @@ func TestStoreTellsPersonAsksAndHostActivations(t *testing.T) {
 	}
 	if asks != 1 {
 		t.Fatalf("asks = %d, want 1 (the same admission again is not a new message)", asks)
+	}
+}
+
+// A turn that failed is the person's only when they wrote what opened it: Watch
+// and an outside agent write into Brain's conversation too. A file they sent is
+// theirs.
+func TestOnlyThePersonsOwnMessageOpensTheirTurn(t *testing.T) {
+	failed := &work.ProviderActivityError{Code: "overloaded", Message: "529"}
+	file := attachment.Message{Text: "what is this?", Files: []attachment.File{{Path: "/tmp/a.png", Name: "a.png"}}}
+	for name, test := range map[string]struct {
+		opened string
+		files  []attachment.File
+		person bool
+	}{
+		"typed":            {opened: "when does the shop close?", person: true},
+		"a file":           {opened: file.Render(), person: true},
+		"a file alone":     {files: file.Files, person: true},
+		"Watch":            {opened: "<mewla_watch kind=\"problems\" count=\"1\" local_time=\"x\">\ndisk\n</mewla_watch>"},
+		"an outside agent": {opened: outsideagents.Envelope("claude", "r1", "ask", "please build it")},
+		"a continuation":   {opened: watcher.TurnContinuationPrompt},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store, err := NewStore(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SetChatState(ChatState{ThreadID: "brain_thread_x"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.ReplaceHostSessionBinding("mh-host", "claude", "provider-1", "/t/provider-1.jsonl", "/t"); err != nil {
+				t.Fatal(err)
+			}
+			var heard []HostReply
+			store.OnHostReply(func(reply HostReply) { heard = append(heard, reply) })
+			if err := store.MaterializeProviderConversation("brain_thread_x", work.CodexConversation{Available: true, SessionID: "provider-1", Events: []work.CodexConversationEvent{
+				{ID: "u1", Timestamp: "2026-12-12T09:00:00Z", Kind: "user_message", Role: "user", Body: test.opened, Attachments: test.files},
+				{ID: "a1", Timestamp: "2026-12-12T09:00:05Z", Kind: "assistant_message", Role: "assistant", Body: "API Error: 529", ProviderError: failed},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			if len(heard) != 1 || heard[0].Failure == nil || heard[0].Person != test.person {
+				t.Fatalf("heard %+v, want person %v", heard, test.person)
+			}
+		})
 	}
 }
