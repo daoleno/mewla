@@ -1,20 +1,20 @@
 {
   "about": "Written by scripts/shots/manifest.py scenes from client/ui/fixture/ShotScenes.test.tsx; read by its check.",
-  "nsh": "nsh 0.11.1 (9b9260c)",
+  "nsh": "nsh 0.11.0 (02c8f4f)",
   "scenes": {
     "android-first-run-dark": "daafbba99d546e56",
     "android-first-run-light": "c1f6a51a3ee207b5",
-    "android-fold-brain-dark": "76aa95ed9851dc84",
-    "android-fold-brain-light": "3111e529aeaeacc2",
+    "android-fold-brain-dark": "d6a2af27841f5d4e",
+    "android-fold-brain-light": "83681ebb9ef41f80",
     "android-pair-ask-dark": "bbbffaa3b1168580",
     "android-pair-ask-light": "3fa2b0d063df3563",
-    "android-phone-brain-dark": "25975d7cbd7c5ea7",
-    "android-phone-brain-light": "a029ce0fd7d67904",
-    "android-phone-work-dark": "b400e47854466edd",
-    "android-phone-work-light": "0634e29ab8ec5cc7",
-    "ios-phone-brain-dark": "e6558263ad30cdde",
-    "ios-phone-brain-light": "dcdc8b901fcca8bd",
-    "web-phone-brain-dark": "b892508839eabeeb",
-    "web-phone-brain-light": "9584a29942595e24"
+    "android-phone-brain-dark": "4a21002d68de491e",
+    "android-phone-brain-light": "e6bf4556fc94fefd",
+    "android-phone-work-dark": "c3d24c0102b62dbc",
+    "android-phone-work-light": "45f9217bf83589ce",
+    "ios-phone-brain-dark": "9f721255073511c0",
+    "ios-phone-brain-light": "91f4817655b41163",
+    "web-phone-brain-dark": "7f6f6b8a171436f1",
+    "web-phone-brain-light": "fe9d0637a6f27ff6"
   }
 }

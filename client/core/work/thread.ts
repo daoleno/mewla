@@ -20,7 +20,7 @@ export type WorkThreadItem = {
   session_id?: string;
   name?: string;
   executor_id?: string;
-  /** A Worker result's (done, failed, needs_input, uncertain) or a system line's (stopped, done, cancelled, closed, snoozed). */
+  /** A Worker result's (done, failed, needs_input, uncertain) or a system line's (stopped, done, cancelled, closed, snoozed); "progress": Brain's words the chat leaves out. */
   state?: string;
   choices?: string[];
   answer?: string;

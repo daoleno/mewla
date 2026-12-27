@@ -70,7 +70,7 @@ or MiniMax key, a gateway of your own or a local model
 
 ## 3. Start Codex from the phone
 
-Tap the state control next to **Brain**, then **+**. Pick a repository on that
+Tap the state control under **Brain**, then **+**. Pick a repository on that
 machine, tap **Codex**, say what it should do in **Task** and tap **Start**.
 
 - **Chat** shows its messages, tool calls and plans; **Terminal** is the live

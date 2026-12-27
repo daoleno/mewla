@@ -2861,12 +2861,7 @@ func (s *Server) publishCodexConversationSubscription(
 	if live {
 		rows := s.brainLiveRows(liveProvider)
 		liveSig = liveRowsSignature(rows)
-		if conversation.Activity != nil && conversation.Activity.Aside {
-			// Whether it leaves the chat is known when the turn ends.
-			for index := range rows {
-				rows[index].Aside = true
-			}
-		}
+		asideWhileOnEvent(rows, conversation.Activity)
 		conversation.Events = withLiveRows(conversation.Events, rows)
 	} else if sessionLive {
 		conversation.Events = withLiveRows(conversation.Events, s.sessionLiveRows(resolved.targetID, conversation.Events))

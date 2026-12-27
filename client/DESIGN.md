@@ -125,8 +125,9 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   collapse rule in `core/shell/capsule.ts`). On a phone (the app, or a phone's
   browser: `phoneLayout`, NSH's phone idiom) no page has a bar: one
   opaque shape floats 6 below the status bar and 8 from the sides, over a canvas
-  strip. Brain: the cat, "Brain" (the computer's name under it with two or more),
-  the state control without its pill, ⋯. A Session: Back, the agent's mark (a red
+  strip. Brain: the cat, "Brain" over one line on how things stand (`StateLine`:
+  "● 11 in progress · 3 need you", after the computer's name with two or more; the
+  two are the state control), ⋯. A Session: Back, the agent's mark (a red
   dot while it needs you), the name, the view button, ⋯. Both collapse while the
   person reads (moved 24 from where the content last rested, away from the newest
   end) and expand at the newest end, on a tap, or when something needs the person;
@@ -146,7 +147,7 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   it. Its title row is "Work", then the options glyph (Services) and +,
   on the phone, the wide pane and the Mac's pane alike. The counts are on the
   section labels, a quiet number at the right ("Needs you 1", "New 1",
-  "In progress 22"); the state control above keeps "1 needs you". Owner
+  "In progress 22"); the state control above keeps "11 in progress · 1 needs you". Owner
   2026-12-11: the title used to be the sentence "22 running, 1 needs you",
   which wrapped at large text and only repeated the sections and the state
   control, and before that a measured form of it (`core/tray/counts.ts`,
@@ -384,8 +385,7 @@ screen at rest, no setting and no words that explain.
   control is, and goes back the way it came (owner 12-17). On a phone,
   anywhere on Brain's thread (not only from an edge), a finger moving right
   brings the cat's page (the computer page) in from the left, where the cat
-  is; a finger moving left brings Work (the tray) in from the right, where its
-  state control is. The taps on the cat and on the state control bring them
+  is; a finger moving left brings Work (the tray) in from the right. The taps on the cat and on the state control bring them
   the same way. Both are Home's own overlays (`ui/home/CatPanel.tsx`, the
   tray), not stack pushes: the pages they open (Settings, a Session…) push
   over Brain, and Back from them lands on the open overlay again. Back closes
@@ -499,7 +499,8 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
    double-tap to reset to 320, ← and → in steps of 16 while it has the focus.
    The width is kept on the device (`mewla.wide.paneWidth`).
 5. **Brain's header on wide** is "Brain" and ⋯ only: the cat, the computer's
-   name and the state control live in the pane.
+   name and the state control live in the pane, whose line under the name says what
+   goes on ("Online" while nothing does); with the pane hidden the line is beside "Brain".
 6. **Reading columns.** On wide a page's content sits in its column
    (`NavPage` `column`, `PAGE_COLUMN_WIDTH`): list pages 680 (`page`), threads
    and their composer 760 (`reading`), and the whole pane (`full`) for the
@@ -872,6 +873,13 @@ the daemon writes nothing on a timer.
 A Work result in the conversation carries that Work's inline actions while
 the Work is current; a tap still opens the result itself, so you read what
 came back before you accept it.
+
+Where a Worker stands is no row of Brain's chat (owner 12-28): the daemon marks
+those rows (`aside`, `daemon/brain/aside.go`), by the line Brain ended its message
+with, and `createChatTimeline` leaves them out, with "Working" while Brain is only on
+a Work's event. The state line counts what runs; the Work's page has Brain's words
+in Process. Asks, cards, files, pictures, links, failures and a finished Work's
+result are never marked.
 
 In the conversation, every Work result is a full slip (`WorkSlip`):
 executor · project · time, the state, the title and one line. A Work's slip

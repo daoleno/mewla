@@ -49,13 +49,19 @@ refusing shows **Not sent**, with **Send again** and **Delete**.
 
 ## Follow the Work
 
-**The state control**, next to **Brain** in the header, says how things stand:
-"All quiet", "3 in progress", "2 need you", "4 waiting", or the connection ("Connecting…",
+**The state control**, the line under **Brain** in the header, says how things stand:
+"All quiet", "3 in progress · 2 need you", "4 waiting", or the connection ("Connecting…",
 "Offline", "Pair again"). A Work with three Workers counts once. Tap it to open
 the tray; while offline the tray gives the reason with **Try again**. On a
-phone, a swipe to the left on Brain's chat opens the tray from the right (where
-the control is), and a swipe to the right on the tray, from the first project
+phone, a swipe to the left on Brain's chat opens the tray from the right, and a swipe to the right on the tray, from the first project
 tab, closes it; project tabs themselves swipe left and right.
+
+**Brain's chat holds what is for you**: its answers, results with their pictures,
+pages and files, failures, what it asks you, cards, and anything you asked to
+hear. Where a Worker stands (started, sent back, being checked) is not in it: the
+line under **Brain** counts what runs, and the Work's page lists those words with
+their times under **Process**. A Worker's result is in the chat once its Work is
+finished. What Brain itself reads and checks is the same either way.
 
 **The tray** lists everything you asked for, by what it asks of you:
 

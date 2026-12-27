@@ -57,7 +57,7 @@ again after you save them.
 
 ## 3. Start Claude Code from the phone
 
-Tap the state control next to **Brain**, then **+**. Pick a repository, tap
+Tap the state control under **Brain**, then **+**. Pick a repository, tap
 **Claude**, say what it should do in **Task** and tap **Start**.
 
 - **Chat** shows its messages and tool calls; **Terminal** is the live

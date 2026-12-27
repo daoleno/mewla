@@ -34,7 +34,7 @@ func newAsideDay(t *testing.T) *asideDay {
 }
 
 func daySecond(seconds int) time.Time {
-	return time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC).Add(time.Duration(seconds) * time.Second)
+	return time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC).Add(time.Duration(seconds) * time.Second)
 }
 
 // turn is one Brain was handed an event of a Work in; end 0 runs still.

@@ -49,6 +49,11 @@ func TestWorkThreadLaysOutTheWorkInTimeOrder(t *testing.T) {
 		},
 		brain: []TimelineItem{{ID: "b1", Kind: timelineKindAssistantMessage, Body: "The redesign stopped; one question on the card.", CreatedAt: at(26)}},
 	}
+	src.brain = append(src.brain, TimelineItem{ID: "b2", Kind: timelineKindAssistantMessage, Body: "Sent back for the desktop.", CreatedAt: at(27), Progress: true})
+	if thread, _ := buildWorkThread(src, noMentions); thread[4].State != "" || thread[5].Text != "Sent back for the desktop." || thread[5].State != WorkThreadProgress {
+		t.Fatalf("what Chat leaves out is not told apart: %+v", thread[4:6])
+	}
+	src.brain = src.brain[:1]
 	thread, earlier := buildWorkThread(src, noMentions)
 	if earlier != 0 {
 		t.Fatalf("earlier = %d", earlier)
