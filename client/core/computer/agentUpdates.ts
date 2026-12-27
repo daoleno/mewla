@@ -59,6 +59,14 @@ export function behindNote(agent: AgentVersion): { text: string; action?: "retry
   const copy = agent.command ? ("copy" as const) : undefined;
   const why = agent.cause ? ` · ${agent.cause}` : "";
   switch (agent.reason) {
+    case "settings_unknown":
+      return { text: "Couldn't read the update settings", action: "retry" };
+    case "managed":
+      return { text: "Updates are managed separately", action: copy };
+    case "package_manager":
+      return { text: `${to} is out · Check your package manager’s install settings`, action: copy };
+    case "manual":
+      return { text: "Check this installation with its own updater", action: copy };
     case "failed":
       return { text: `${which ? `${which} couldn't update to ${to}` : `Couldn't update to ${to}`}${why}`, action: "retry" };
     case "skipped":
@@ -70,8 +78,10 @@ export function behindNote(agent: AgentVersion): { text: string; action?: "retry
     case "not_writable":
       return { text: `${which || "It"} needs an administrator to update to ${to}`, action: copy };
     case "pinned":
+      if (!agent.latest) return { text: "Version pinned in update settings", action: copy };
       return { text: `${which || "It"} is pinned · ${to} is out`, action: copy };
     case "turned_off":
+      if (!agent.latest) return { text: "Automatic updates are off", action: copy };
       return { text: `${which || "It"} has updates turned off · ${to} is out`, action: copy };
     case "notify":
       return { text: `${to} is out`, action: copy };

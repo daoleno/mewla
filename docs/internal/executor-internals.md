@@ -379,9 +379,38 @@ OpenCode replaces that service when a newer one starts first, which cancels the
 command of every running turn, so the keeper restarts it itself while nothing
 runs.
 
-What puts it in (`put`) is one of two. Grok's and OpenCode's own installers hold
+Claude Code and Antigravity have a separate path through `put`. Their native
+updaters get a day to work, recorded across restarts in `behind_since`.
+`native.go` runs the original command with `update` in a disposable installation.
+A plain `claude update` can write the install method into the user's settings,
+and on npm 12 can replace a working binary with a stub when postinstall is
+blocked. Mewla leaves the JavaScript package managers' Claude installations
+alone. The native Claude launcher must point into its own versions directory.
+A native agy must be a regular program in the default location with evidence
+of its updater. A user rollback, policy, incomplete shell probe or unreadable
+settings prevent an install, including on a retry.
+
+`agent_cask.go` verifies the Homebrew receipt, tap, target, pin, dependencies,
+artifacts and checksum. It reads the same brew's JSON again before a scoped
+cask upgrade. The agy wrapper disables the built-in updater. The cask's own
+wrapper, metadata and binary are kept together for recovery. Both native and
+cask installations are checked again from the final path before the backup
+is dropped. A new version never gets a second, unconstrained update command.
+
+For Claude the trial includes the stream-json model list. Brain checks the
+version pair that actually resumed. If the old release is no longer available
+and that pair was never checked, it waits. Antigravity uses the Session's ACP
+initialize call with no account. Mewla checks the version, protocol and
+session/load capability. This cannot prove signed-in continuation, so it never
+moves an Antigravity Brain. The Session's own ACP connection supplies its models.
+An explicit agy executable is passed through the session wrapper. The lookup
+cache follows link changes and atomic file replacements even with matching
+timestamps and sizes. An existing Claude Session can still run the old binary,
+so its model picker uses that executable where the OS identifies it.
+
+For the other agents, Grok's and OpenCode's own installers hold
 one file: the one that was tried goes in, and their update command, which would
-download it again, is the second try. For every other install the agent's own
+download it again, is the second try. For other supported installs of these four agents the agent's own
 update command (`kind.update`) goes first, for it knows ways of installing it that
 Mewla does not (`install_other.go`: Vite+, yarn), and `source.Install` second. It is held
 to the copy that Sessions run: `codex update` runs a plain `npm install -g`, which
@@ -389,7 +418,9 @@ without `npm_config_prefix` went to another Node's copy (12-24). Success is agai
 what runs afterwards. A command that does not know its install changes nothing, and
 the agent is left alone. `codex update` restarts Codex's background service under
 whatever turn, so an install with that service gets `source.Install` alone, and
-Vite+ and yarn wait for the service. Never `grok update --version`: it writes
+Vite+ and yarn wait for the service. When a turn arrives between the last
+check and the update command, the pass returns to waiting without raising a
+Watch failure. Never `grok update --version`: it writes
 `auto_update = false` into the person's config.
 
 Only `opencode upgrade` is told the version. When another one than the
@@ -424,6 +455,7 @@ MEWLA_TEST_CODEX=/path/to/codex go test -tags ghosttyvt ./agentupkeep -run TestR
 MEWLA_TEST_AGENT_UPDATE=npm go test -tags ghosttyvt ./agentupkeep -run TestRealCodexIsUpdated
 MEWLA_TEST_OPENCODE=/newer/opencode MEWLA_TEST_OPENCODE_OLD=/older/opencode go test -tags ghosttyvt ./agentupkeep -run TestRealOpenCode
 MEWLA_TEST_PI_FROM=1.8.0 go test -tags ghosttyvt ./agentupkeep -run TestRealPiIsUpdated
+MEWLA_TEST_NATIVE_UPDATE=1 MEWLA_TEST_CLAUDE_OLD=/older/claude MEWLA_TEST_AGY_OLD=/older/agy go test -tags ghosttyvt ./agentupkeep -run TestRealNativeUpdate
 ```
 
 ## Credentials and gateway routing

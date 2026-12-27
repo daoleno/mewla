@@ -90,6 +90,20 @@ describe("The agents on a computer's page", () => {
     await app.waitFor("text:Copied");
   });
 
+  test("Claude and Antigravity keep their own update choices on the computer", async () => {
+    const agents = [
+      { ...CLAUDE, reason: "settings_unknown" },
+      { id: "agy", version: "1.6.3", reason: "managed", command: "brew upgrade --cask antigravity-cli" },
+    ];
+    const app = await page({ [`GET ${URL}`]: json({ agents }) });
+    await app.waitFor("text:Couldn't read the update settings");
+    expect(app.shows("id:computer-agent-claude-retry")).toBe(true);
+    expect(app.shows("id:computer-agent-agy-retry")).toBe(false);
+    await app.waitFor("text:Updates are managed separately");
+    await app.press("id:computer-agent-agy-copy");
+    await app.waitFor("text:Copied");
+  });
+
   test("a computer whose Mewla does not say has no such group", async () => {
     const app = await page({ [`GET ${URL}`]: { status: 404 } });
     await app.waitUntil(() => app.requests().some((r) => r.url === URL));

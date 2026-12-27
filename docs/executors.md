@@ -43,11 +43,29 @@ came from. When a newer release came out in between, that one is tried too befor
 it stays. Mewla never uses `sudo` and never adds a second copy. The version that
 worked is kept until then, and comes back if the new one does not work.
 
+Claude Code and Antigravity normally update themselves. If the same native
+installation stays behind for a day, Mewla runs `claude update` or `agy update`
+on a temporary copy. Only the tested program goes into the original location.
+Claude Code keeps its stable or latest channel. Mewla checks Claude's model
+menu and continues a test conversation. For Antigravity, it checks that the
+session server starts, reports the same version and speaks the protocol Mewla
+uses. Continuing a conversation needs a sign-in, so a Brain using Antigravity
+stays in its current Session.
+
+For Homebrew, Mewla can upgrade the official `claude-code` (stable),
+`claude-code@latest` and `antigravity-cli` casks individually. Other packages,
+including Claude Code from npm, pnpm or bun, stay with their own updater. Mewla
+does not enable install scripts or change your package manager settings.
+If Mewla cannot read your update preferences or your login shell, it waits.
+The computer page explains the problem and lets you try again.
+
 It waits while a Session of that agent works, and also while one you started
 yourself does, as far as that can be seen:
 
 | Agent | Waits for |
 | --- | --- |
+| Claude Code | A Session's turn, a print run or an update already in progress |
+| Antigravity | A Session's turn, a print run, an update or a shared server. Open Sessions keep their own model list |
 | Codex | A Session's turn, `codex exec`. Its background service is updated by itself, while it has no turn. A Codex at work in a terminal of your own is not seen |
 | Grok | A Session's turn, `grok -p`. An open Grok keeps the version it started with |
 | OpenCode | Any turn on this computer: its background service says so. Then the service moves to the new version, and open screens go on. When a turn begins during the install, the version of before stays until its end |
@@ -69,7 +87,9 @@ Homebrew formula, one you put on a release by name or back on an older one, and
 one whose own updates you or your organization turned off:
 `check_for_update_on_startup = false` in Codex's config, `auto_update = false`
 in Grok's, `"update": "disable"` in OpenCode's, a `selfUpdateCommand` in pi's, or
-the variable each reads for that, also from your shell's profile. With
+the variable each reads for that, also from your shell's profile.
+These include `DISABLE_AUTOUPDATER` and `DISABLE_UPDATES` for Claude Code and
+`AGY_CLI_DISABLE_AUTO_UPDATE` for Antigravity. With
 `"update": "notify"` written in OpenCode's settings, a computer's page only shows that a new
 version is out.
 OpenCode 1 is not moved to 2. Windows shows versions only for now.
