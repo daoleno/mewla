@@ -64,6 +64,33 @@ class HealthDaysTest {
         assertEquals(listOf(whole), HealthDays.once(listOf(stopped, whole)))
     }
 
+    private fun total(vararg nights: Span) = days { sleep(nights.toList()) }.getJSONObject(0).getJSONObject("sleep")
+
+    @Test
+    fun timeInBedDoesNotBeatTheSleepAWatchSaw() {
+        val bed = Span("phone", at(2, 22), at(3, 8))
+        val slept = Span("watch", at(2, 23), at(3, 6, 30), stages = listOf(Stage("light", at(2, 23), at(3, 3)), Stage("deep", at(3, 3), at(3, 6)), Stage("awake", at(3, 6), at(3, 6, 30))))
+        val sleep = total(bed, slept)
+        assertEquals(420, sleep.getInt("asleep_min"))
+        assertFalse(sleep.has("also"))
+        // Also where the watch wrote the night in two parts.
+        val parts = total(bed, Span("watch", at(2, 23), at(3, 3), stages = listOf(Stage("light", at(2, 23), at(3, 3)))), Span("watch", at(3, 4), at(3, 7), stages = listOf(Stage("rem", at(3, 4), at(3, 7)))))
+        assertEquals(420, parts.getInt("asleep_min"))
+    }
+
+    @Test
+    fun anHourTwoAppsShareCountsOnce() {
+        val sleep = total(Span("a", at(2, 23), at(3, 3)), Span("b", at(3, 2), at(3, 7)))
+        assertEquals(480, sleep.getInt("asleep_min"))
+        assertEquals(240, sleep.getJSONArray("also").getJSONObject(0).getInt("asleep_min"))
+    }
+
+    @Test
+    fun timeAwakeIsNoSleepWithoutStagesEither() {
+        val night = Span("band", at(2, 23), at(3, 7), stages = listOf(Stage("awake", at(3, 2), at(3, 2, 45))))
+        assertEquals(435, HealthDays.asleep(night))
+    }
+
     @Test
     fun aNightOneAppWroteTwiceCountsOnce() {
         val twice = listOf(Span("band", at(2, 23), at(3, 7)), Span("band", at(2, 23), at(3, 7, 1)))

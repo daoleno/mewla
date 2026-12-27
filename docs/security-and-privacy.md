@@ -250,7 +250,7 @@ Under the state directory, `~/.mewla` by default:
 | `brain/` | Brain's database (`brain/state/brain.db`) and workspace |
 | `work/`, `calendar/` | Work files; calendar items |
 | `mail/` | Agent Mail messages, 30 days |
-| `phone-data.json` | What your phone has connected, and the health day totals it gave in the last 7 days (`0600`) |
+| `phone-data.json` | What your phone has connected, and the health day totals it gave in the last 7 days, with the apps behind them and the time of their newest record (`0600`) |
 | `worktrees/`, `t/` | Worker scratch and temporary files |
 | `gc/` | Collected files (`trash/`, deleted after 3 days; `mewla gc restore <id>`), kept files (`keep/`, `kept/`), shared caches (`cache/`, 64 GiB), the collector's ledger of paths and sizes (`ledger.db`) |
 | `session-host/` | The session host's switch and log |
@@ -295,8 +295,10 @@ Android phone for kinds of data you connect one by one, health first.
   routes never leave it.
 - Agents on that computer can ask, and so can those of a computer you linked to
   it and let run commands there, as with every Extension.
-- The computer keeps the day totals for 7 days, to answer when the phone is away.
-  Hourly values are not kept. Disconnect, or unpairing the phone, deletes them.
+- The computer keeps the day totals for 7 days, with the names of the apps
+  behind them and the time of their newest record, to answer when the phone is
+  away. Hourly values are not kept. Disconnect, or unpairing the phone, deletes
+  them.
 - The answer goes to the agent that asked, so **your model provider receives it**
   like the rest of the chat, and it stays in that chat's history. Disconnect does
   not remove it from there.

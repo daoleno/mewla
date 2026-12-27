@@ -329,6 +329,50 @@ func TestWhatThePhoneCouldNotSayIsNoPartOfTheCopy(t *testing.T) {
 	}
 }
 
+// The band's app last synced on the 7th at noon, and nothing shares sleep: true a day later too, when the phone is away.
+func TestACopyStillSaysWhenTheBandLastSynced(t *testing.T) {
+	f := open(t)
+	p := f.connect("d1", func(a healthArgs) Result {
+		if a.To < "2026-03-07" { // older days name an older record
+			return Result{OK: true, Data: json.RawMessage(`{"days":[{"date":"2026-03-02","steps":7000}],"sources":[{"kind":"steps","app":"Band","newest":"2026-03-02T23:10:05+08:00"}]}`)}
+		}
+		return Result{OK: true, Data: json.RawMessage(`{"days":[{"date":"2026-03-06","steps":8000},{"date":"2026-03-07","steps":3000}],
+			"sources":[{"kind":"steps","app":"Band","newest":"2026-03-07T12:00+08:00"}],"missing":[{"kind":"sleep","why":"no_data"}]}`)}
+	}, health(1))
+	week := map[string]any{"kinds": []any{"steps", "sleep"}, "from": "2026-03-04", "to": "2026-03-10"}
+	live, err := f.ask(week)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ask(map[string]any{"kinds": []any{"steps"}, "from": "2026-03-01", "to": "2026-03-03"}); err != nil {
+		t.Fatal(err)
+	}
+	p.link.Detach()
+	f.now = f.now.Add(20 * time.Hour)
+	a, err := f.ask(week)
+	if err != nil || !a.FromCopy {
+		t.Fatalf("%+v %v", a, err)
+	}
+	if !reflect.DeepEqual(a.Sources, live.Sources) || !reflect.DeepEqual(a.Missing, live.Missing) {
+		t.Fatalf("sources %+v missing %+v", a.Sources, a.Missing)
+	}
+	// Days the phone had nothing for are an answer too, with the reason beside it.
+	a, err = f.ask(map[string]any{"kinds": []any{"steps"}, "from": "2026-03-08", "to": "2026-03-09"})
+	if err != nil || len(a.Days) != 0 || len(a.Missing) != 1 || !reflect.DeepEqual(a.Sources, live.Sources) {
+		t.Fatalf("%+v %v", a, err)
+	}
+	f.now = f.now.Add(healthKeep)
+	if f.m.Run(cancelled()); strings.Contains(f.file(), "Band") {
+		t.Fatalf("kept past its week: %s", f.file())
+	}
+}
+
+func cancelled() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	return ctx
+}
+
 func TestNothingIsKeptOnceSwitchedOffAlsoMidAnswer(t *testing.T) {
 	for name, off := range map[string]func(*Manager){"switched off": (*Manager).ForgetCopies, "disconnected": func(m *Manager) { m.Drop() }} {
 		f := open(t)
@@ -388,8 +432,8 @@ func TestADayThatEmptiedOnThePhoneLeavesTheCopy(t *testing.T) {
 	answer = func(healthArgs) Result { return Result{OK: true, Data: json.RawMessage(`{"days":[]}`)} }
 	_, _ = f.ask(nil)
 	p.link.Detach()
-	if _, err := f.ask(nil); code(err) != CodeAway {
-		t.Fatalf("answered from a copy of what the person deleted: %v", err)
+	if a, err := f.ask(nil); err != nil || len(a.Days) != 0 || strings.Contains(f.file(), "4000") {
+		t.Fatalf("answered from a copy of what the person deleted: %+v %v", a, err)
 	}
 }
 
