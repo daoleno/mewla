@@ -43,10 +43,33 @@ class HealthDaysTest {
     }
 
     @Test
-    fun aNapTheSameDayIsSaidBesideTheNight() {
+    fun aNapTheSameDayCountsAndIsSaidBesideTheNight() {
         val sleep = days { sleep(listOf(Span("band", at(3, 13), at(3, 13, 40)), Span("band", at(2, 23), at(3, 7)))) }.getJSONObject(0).getJSONObject("sleep")
-        assertEquals(480, sleep.getInt("asleep_min"))
+        assertEquals(520, sleep.getInt("asleep_min"))
         assertEquals(40, sleep.getJSONArray("also").getJSONObject(0).getInt("asleep_min"))
+    }
+
+    @Test
+    fun aNightInTwoPartsIsOneTotal() {
+        val sleep = days { sleep(listOf(Span("band", at(2, 23), at(3, 3)), Span("band", at(3, 4), at(3, 7)))) }.getJSONObject(0).getJSONObject("sleep")
+        assertEquals(420, sleep.getInt("asleep_min"))
+        assertEquals("23:00", sleep.getString("from"))
+        assertEquals("04:00", sleep.getJSONArray("also").getJSONObject(0).getString("from"))
+    }
+
+    @Test
+    fun aWatchThatStoppedDoesNotBeatTheWholeNight() {
+        val stopped = Span("watch", at(2, 23), at(3, 3), stages = listOf(Stage("light", at(2, 23), at(3, 1)), Stage("deep", at(3, 1), at(3, 3))))
+        val whole = Span("phone", at(2, 23), at(3, 7))
+        assertEquals(listOf(whole), HealthDays.once(listOf(stopped, whole)))
+    }
+
+    @Test
+    fun aNightOneAppWroteTwiceCountsOnce() {
+        val twice = listOf(Span("band", at(2, 23), at(3, 7)), Span("band", at(2, 23), at(3, 7, 1)))
+        val sleep = days { sleep(twice) }.getJSONObject(0).getJSONObject("sleep")
+        assertEquals(481, sleep.getInt("asleep_min"))
+        assertFalse(sleep.has("also"))
     }
 
     @Test

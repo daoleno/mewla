@@ -23,6 +23,13 @@ stub="$(mktemp -d "${TMPDIR:-/tmp}/phone-data.XXXXXX")/stub.apk"
 "$here/health-stub/build.sh" "$stub"
 adb install -r "$stub" > /dev/null
 
+# `phone.sh install` grants everything (adb install -g), and then Android has nothing to ask: taken back first. It ends the app.
+for permission in $(adb shell dumpsys package "$pkg" | grep -oE 'android\.permission\.health\.[A-Z_]+: granted=true' | cut -d: -f1 | sort -u); do
+  adb shell pm revoke "$pkg" "$permission"
+done
+adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null
+"$PHONE" shows home-cat 20
+
 "$PHONE" tap home-cat
 "$PHONE" tap-scroll '^Extensions$'
 "$PHONE" tap-scroll service-phone

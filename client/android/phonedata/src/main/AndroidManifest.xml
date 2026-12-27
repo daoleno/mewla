@@ -13,6 +13,8 @@
   <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
   <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" />
 
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+
   <queries>
     <!-- Health Connect itself on Android 13 and older, where it is an app. -->
     <package android:name="com.google.android.apps.healthdata" />
@@ -25,6 +27,8 @@
   </queries>
 
   <application>
+    <!-- The seconds a question takes with Mewla closed. -->
+    <service android:name="com.daoleno.mewla.phonedata.AskService" android:exported="false" />
     <!-- "Privacy policy" in Health Connect's sheet and settings: what Mewla does with health data, on the site. -->
     <activity
       android:name="com.daoleno.mewla.phonedata.HealthPrivacyActivity"

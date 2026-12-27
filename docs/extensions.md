@@ -446,15 +446,17 @@ now and then, or stop when the phone puts them to sleep; Mewla then answers with
 the days it has and says how new they are.
 
 - **Read only.** Mewla cannot add, change or delete health data.
-- **For one computer.** Another computer gets nothing until you tap **Connect**
-  while it is the current one.
+- **For one computer**, the current one when you tapped **Connect**. A computer
+  you linked to it and let run commands there can ask through it, as with every
+  Extension.
 - **With Mewla closed**, a question wakes the app for a few seconds through a
   push that carries no health data. Nothing runs in between and no notification
   is shown.
 - **When the phone does not answer**, agents get the day totals it gave in the
-  last 7 days, marked as a copy with its time.
-- **Disconnect** deletes the computer's copy at once. Android takes the
-  permission back when Mewla is next closed. Answers already in your chats stay.
+  last 7 days, marked as a copy: each day with its time, and what is not in it.
+- **Disconnect** deletes the computer's copy at once, or when Mewla next reaches
+  that computer. Android takes the permission back a few seconds after you leave
+  Mewla, which closes the app. Answers already in your chats stay.
 - If you take the permission back in Android's settings, the page says so and
   offers **Allow**.
 

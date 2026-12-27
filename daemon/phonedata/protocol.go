@@ -42,6 +42,8 @@ const (
 	CloseReplaced    = 4001
 	CloseUnsupported = 4002
 	CloseProtocol    = 4003
+	// CloseUnpaired is the policy violation of RFC 6455, as for a phone found unpaired later (daemon/server/phone.go).
+	CloseUnpaired = 1008
 )
 
 // KindState is one kind the person connected to this computer.

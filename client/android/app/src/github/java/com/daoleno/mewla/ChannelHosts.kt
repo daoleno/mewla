@@ -41,10 +41,7 @@ class ChannelHosts(private val activity: MainActivity, private val nsh: NshView)
   }
 
   companion object {
-    /** The computer's push asks for the phone's data with the app closed: answered on this thread, within 20 s. */
-    fun dataAsked(context: android.content.Context) {
-      com.daoleno.mewla.phonedata.PhoneData.init(context)
-      com.daoleno.mewla.phonedata.PhoneData.answerAsk()
-    }
+    /** The computer's push asks for the phone's data with the app closed. Returns at once: other pushes are waiting. */
+    fun dataAsked(context: android.content.Context) = com.daoleno.mewla.phonedata.AskService.start(context)
   }
 }

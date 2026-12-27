@@ -32,6 +32,8 @@ export interface KindWords {
   parts: Record<string, string>;
   /** What the computer keeps of it (daemon/phonedata). */
   kept: string;
+  /** How long at most, when the computer cannot be told to delete it. */
+  keptAtMost: string;
 }
 
 export const KINDS: Record<string, KindWords> = {
@@ -40,6 +42,7 @@ export const KINDS: Record<string, KindWords> = {
     icon: "heart",
     parts: { steps: "steps", distance: "distance", active_calories: "calories", sleep: "sleep", heart_rate: "heart rate", oxygen: "blood oxygen", workouts: "workouts" },
     kept: "Day totals, 7 days",
+    keptAtMost: "7 days",
   },
 };
 

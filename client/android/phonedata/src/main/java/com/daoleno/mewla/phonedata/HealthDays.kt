@@ -47,12 +47,15 @@ class HealthDays(private val ask: HealthAsk) {
         days.getOrPut(day) { JSONObject().put("date", day.toString()) }.put(kind, value)
     }
 
-    /** The nights, each on the day it ended. Two apps that recorded the same night count once. */
+    /**
+     * The nights, each on the day it ended, with all of that day's sleep in one sum: the longest stretch gives the times
+     * and stages, the others are listed beside it. A night recorded twice counts once.
+     */
     fun sleep(nights: List<Span>): List<Span> {
         val shown = once(nights)
         for ((day, all) in shown.groupBy { it.end.toLocalDate() }) {
             val main = all.maxBy { asleep(it) }
-            val value = JSONObject().put("asleep_min", asleep(main)).put("from", time(main.start)).put("to", time(main.end))
+            val value = JSONObject().put("asleep_min", all.sumOf { asleep(it) }).put("from", time(main.start)).put("to", time(main.end))
             for (name in listOf("deep", "light", "rem", "awake")) {
                 val minutes = main.stages.filter { it.name == name }.sumOf { it.minutes }.roundToInt()
                 if (minutes > 0) value.put("${name}_min", minutes)
@@ -84,6 +87,7 @@ class HealthDays(private val ask: HealthAsk) {
     fun json(): JSONArray = JSONArray(days.values.toList())
 
     companion object {
+        private const val ABOUT_AS_LONG = 0.8
         private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
         private val ASLEEP = setOf("deep", "light", "rem", "asleep")
 
@@ -99,13 +103,15 @@ class HealthDays(private val ask: HealthAsk) {
         }
 
         /**
-         * Each stretch of time once: of spans from different apps that overlap by more than half of the shorter, the
-         * one with the most stages stays, then the longest. One app's own spans all stay.
+         * Each stretch of time once: of spans that overlap by more than half of the shorter, the longer one stays, or of
+         * two about as long the one with more stages. A watch that stopped at three does not stand for the whole night.
          */
         fun once(spans: List<Span>): List<Span> {
             val kept = mutableListOf<Span>()
-            for (span in spans.sortedWith(compareByDescending<Span> { it.stages.size }.thenByDescending { it.minutes })) {
-                if (kept.none { it.app != span.app && overlap(it, span) * 2 > minOf(it.minutes, span.minutes) }) kept += span
+            for (span in spans.sortedWith(compareByDescending<Span> { it.minutes }.thenByDescending { it.stages.size })) {
+                val same = kept.indexOfFirst { overlap(it, span) * 2 > minOf(it.minutes, span.minutes) }
+                if (same < 0) kept += span
+                else if (span.stages.size > kept[same].stages.size && span.minutes >= kept[same].minutes * ABOUT_AS_LONG) kept[same] = span
             }
             return kept.sortedBy { it.start }
         }

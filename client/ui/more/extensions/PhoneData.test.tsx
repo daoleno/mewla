@@ -125,6 +125,24 @@ describe("Extensions, Phone", () => {
     expect(p.box.calls.some(([name]) => name === "disconnect")).toBe(true);
   });
 
+  test("Disconnect says when the copy goes, also with the computer away", async () => {
+    const app = await open(HARNESS, phone(on).options);
+    await app.waitFor("id:health-disconnect");
+    const said: string[] = [];
+    app.onDialog((dialog) => {
+      said.push(dialog.message ?? "");
+      return "Cancel";
+    });
+    await app.press("id:health-disconnect");
+    await app.wait(50);
+    app.host.send("app.daemonState", "waiting");
+    await app.wait(50);
+    await app.press("id:health-disconnect");
+    await app.wait(50);
+    expect(said[0]).toContain("deletes its copy. Answers");
+    expect(said[1]).toContain("cannot be reached: it deletes its copy when Mewla next connects to it, and after 7 days at the latest.");
+  });
+
   test("turned off on the computer, the phone's page says so and turns it on", async () => {
     const p = phone(on, { accounts: [{ ...account, enabled: false }] });
     const app = await open(HARNESS, p.options);

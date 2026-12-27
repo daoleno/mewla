@@ -58,9 +58,11 @@ type Manager struct {
 	mu    sync.Mutex
 	links map[string]*Link // by paired device
 	// up is closed, and replaced, whenever a phone connects.
-	up       chan struct{}
-	nextID   uint64
-	state    saved
+	up     chan struct{}
+	nextID uint64
+	state  saved
+	// forgot counts the times copies were deleted: an answer on its way then is not kept.
+	forgot   int
 	onChange func([]Connected)
 }
 
@@ -211,6 +213,7 @@ func same(a, b Connected) bool {
 }
 
 func (m *Manager) forgetCopyLocked(kind string) {
+	m.forgot++
 	if kind == KindHealth {
 		m.state.Health = nil
 	}
@@ -343,9 +346,14 @@ func (m *Manager) ForgetCopies() {
 	_ = m.saveLocked()
 }
 
-// ForgetDevice is a phone that is no longer paired: what it had connected ends and its copy is deleted.
+// ForgetDevice is a phone that is no longer paired: its connection and what it had connected end, and its copy is deleted.
 func (m *Manager) ForgetDevice(device string) {
 	m.mu.Lock()
+	link := m.links[device]
+	if link != nil {
+		link.dropLocked()
+		delete(m.links, device)
+	}
 	changed := false
 	for kind, was := range m.state.Kinds {
 		if was.Device == device {
@@ -359,6 +367,9 @@ func (m *Manager) ForgetDevice(device string) {
 	}
 	f, list := m.onChange, m.connectedLocked()
 	m.mu.Unlock()
+	if link != nil {
+		link.conn.Close(CloseUnpaired, "This device is no longer paired.")
+	}
 	if changed && f != nil {
 		f(list)
 	}

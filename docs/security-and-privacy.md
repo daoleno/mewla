@@ -293,6 +293,8 @@ Android phone for kinds of data you connect one by one, health first.
   device key. It adds the records up first: day totals, and for a question about
   up to three days also heart rate by the hour and sleep stages. Record ids and
   routes never leave it.
+- Agents on that computer can ask, and so can those of a computer you linked to
+  it and let run commands there, as with every Extension.
 - The computer keeps the day totals for 7 days, to answer when the phone is away.
   Hourly values are not kept. Disconnect, or unpairing the phone, deletes them.
 - The answer goes to the agent that asked, so **your model provider receives it**

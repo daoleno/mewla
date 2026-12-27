@@ -342,7 +342,15 @@ install_app() {
     ./gradlew --no-daemon -q assemblePreviewDebug -Pmewla.abis=x86_64) >&2
   [[ -f "$apk" ]] || die "no APK at $apk"
 }
-install_on_device() { adb -s "$serial" install -r -g "$apk" 2>&1 | tail -1 >&2; }
+install_on_device() {
+  adb -s "$serial" install -r -g "$apk" 2>&1 | tail -1 >&2
+  # -g also grants what a person allows in Extensions, Phone. Nothing is connected there: the app would give it back, and end
+  # itself for that, whenever a flow leaves it (client/android/phonedata PhoneData.tidy).
+  local p
+  for p in $(adb -s "$serial" shell dumpsys package "$pkg" | grep -oE 'android\.permission\.health\.[A-Z_]+: granted=true' | cut -d: -f1 | sort -u); do
+    adb -s "$serial" shell pm revoke "$pkg" "$p"
+  done
+}
 
 # The Dev app opens on a dev server it is told about (mewla-dev://start?server=…): the emulator reaches this host as 10.0.2.2.
 point_at_dev() {

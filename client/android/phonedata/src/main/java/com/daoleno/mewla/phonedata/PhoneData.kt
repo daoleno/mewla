@@ -1,7 +1,9 @@
 package com.daoleno.mewla.phonedata
 
+import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -29,12 +31,16 @@ import java.util.concurrent.TimeUnit
 object PhoneData {
     private const val TAG = "MewlaPhoneData"
     /** A push's work has to end within 20 s. */
-    private const val ASK_MS = 18_000L
+    internal const val ASK_MS = 18_000L
     /** After an answer to a push, how long the link waits for a next question. */
     private const val NEXT_MS = 3_000L
     private const val ANSWER_MS = 22_000L
     /** The network stays about this long for an app that left the front; a question under way ends in it. */
     private const val LEAVE_MS = 4_000L
+    /** Then nothing of this app is under way any more, and the system has not yet frozen it (about 10 s). */
+    private const val TIDY_MS = 6_500L
+    /** How long the system takes to note that a permission is given back; it acts once the process ends. */
+    private const val NOTED_MS = 1_500L
 
     private lateinit var app: Context
     private lateinit var connections: Connections
@@ -51,6 +57,11 @@ object PhoneData {
     private var working = 0
     private var answeredAt = 0L
     private var leaving: ScheduledFuture<*>? = null
+    private var tidying: ScheduledFuture<*>? = null
+    /** System sheets that are open: what they allowed so far belongs to a kind that is not connected yet. */
+    private var sheets = 0
+    /** A permission is on its way back to the system: it goes with this process, whatever is connected until then. */
+    private var givingBack = false
 
     /** Told whenever what [status] says may have changed. */
     @Volatile var onChange: (() -> Unit)? = null
@@ -79,7 +90,9 @@ object PhoneData {
         synchronized(lock) {
             foreground = on
             leaving?.cancel(false)
-            leaving = if (on) null else timer.schedule({ settle(); tidy() }, LEAVE_MS, TimeUnit.MILLISECONDS)
+            leaving = if (on) null else timer.schedule({ settle() }, LEAVE_MS, TimeUnit.MILLISECONDS)
+            tidying?.cancel(false)
+            tidying = if (on) null else timer.schedule({ tidy() }, TIDY_MS, TimeUnit.MILLISECONDS)
         }
         if (!on) return
         settle()
@@ -112,8 +125,16 @@ object PhoneData {
     suspend fun connect(activity: ComponentActivity, name: String): JSONObject {
         val kind = kind(name)
         val computer = synchronized(lock) { target?.daemonId } ?: throw Refused(Refused.FAILED, "Choose a computer first")
-        // Allowed already (another computer has it): the sheet would show nothing, so the tap itself connects.
-        if (kind.access(app).allowed.isEmpty()) kind.ask(activity)
+        synchronized(lock) {
+            if (givingBack) throw Refused(Refused.FAILED, "Android is still taking back the permission from before. Leave Mewla for ten seconds, then connect again.")
+            sheets++
+        }
+        try {
+            // Allowed already (another computer has it): the sheet would show nothing, so the tap itself connects.
+            if (kind.access(app).allowed.isEmpty()) kind.ask(activity)
+        } finally {
+            synchronized(lock) { sheets-- }
+        }
         if (kind.access(app).allowed.isNotEmpty()) {
             connections.connect(computer, name, System.currentTimeMillis())
             Log.i(TAG, "$name connected")
@@ -122,7 +143,7 @@ object PhoneData {
         return status()
     }
 
-    /** The person tapped Disconnect here: the computer deletes its copy, and with the last computer the system's permission goes back ([tidy]). */
+    /** The person tapped Disconnect here: the computer deletes its copy, and with the last computer the system's permission goes back once Mewla is left ([tidy]). */
     fun disconnect(name: String): JSONObject {
         val computer = synchronized(lock) { target?.daemonId } ?: return status()
         drop(computer, name)
@@ -135,7 +156,7 @@ object PhoneData {
 
     /**
      * The computer asks while Mewla is closed (its push): the link comes up, answers what is asked and goes. Blocks up
-     * to [ASK_MS], for the push service's own thread.
+     * to [ASK_MS]: on [AskService]'s thread, never the push service's own, which has the calendar's alerts to bring.
      */
     fun answerAsk() {
         synchronized(lock) {
@@ -156,9 +177,12 @@ object PhoneData {
                 }
             }
         } finally {
-            synchronized(lock) { asks-- }
+            synchronized(lock) {
+                asks--
+                // The computer may have turned the last kind off just now.
+                if (!foreground && asks == 0) tidying = timer.schedule({ tidy() }, TIDY_MS, TimeUnit.MILLISECONDS)
+            }
             settle()
-            tidy()
         }
     }
 
@@ -272,17 +296,39 @@ object PhoneData {
     }
 
     /**
-     * Gives back the system's permission for every kind no computer has any more. Only once Mewla left the front:
-     * Android takes a permission back by ending the app, and a person who taps Connect again right away keeps it.
+     * Gives back the system's permission for every kind no computer has any more, once Mewla is idle behind other apps.
+     * Android only notes it and takes the permission when the process ends, however much later that is and whatever was
+     * connected again meanwhile; so the process ends right away ([end]), and the next Connect shows the system's sheet.
      */
     private fun tidy() {
-        if (synchronized(lock) { foreground || asks > 0 }) return
-        for (kind in kinds) {
-            if (connections.anywhere(kind.name) || access(kind).allowed.isEmpty()) continue
+        if (busy()) return
+        val free = kinds.filter { !connections.anywhere(it.name) && access(it).allowed.isNotEmpty() }
+        if (free.isEmpty()) return
+        synchronized(lock) {
+            if (foreground) return
+            givingBack = true
+        }
+        for (kind in free) {
             Log.i(TAG, "${kind.name} permission given back")
             runCatching { runBlocking { withTimeout(ANSWER_MS) { kind.giveBack(app) } } }
                 .onFailure { Log.w(TAG, "${kind.name} permission not given back: ${it.javaClass.simpleName}") }
         }
+        // Before Android 13 it is gone at once, or stays: nothing waits for the process then.
+        if (Build.VERSION.SDK_INT < 33 || free.all { access(it).allowed.isEmpty() }) synchronized(lock) { givingBack = false }
+        else timer.schedule({ end() }, NOTED_MS, TimeUnit.MILLISECONDS)
+    }
+
+    private fun end() {
+        if (busy()) return // the next time Mewla is left
+        Log.i(TAG, "ending, so that Android takes the permission back now")
+        Process.killProcess(Process.myPid())
+    }
+
+    /** Something is under way here, of the phone's data or of the rest of Mewla (Phone use, a live notification, a push). */
+    private fun busy(): Boolean {
+        if (synchronized(lock) { foreground || asks > 0 || working > 0 || sheets > 0 }) return true
+        val state = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState)
+        return state.importance < ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
     }
 
     private fun access(kind: DataKind): Access =

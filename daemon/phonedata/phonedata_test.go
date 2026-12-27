@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -216,7 +217,7 @@ func TestAwayWithACopySaysSoAndWithoutOneIsHonest(t *testing.T) {
 	p.link.Detach()
 	f.now = f.now.Add(2 * time.Hour)
 	a, err := f.ask(map[string]any{"kinds": []any{"steps"}})
-	if err != nil || !a.FromCopy || a.CopiedAt != "2026-03-10T09:00:00Z" || a.Why == "" || string(a.Days[0]["steps"]) != "4000" {
+	if err != nil || !a.FromCopy || string(a.Days[0]["copied_at"]) != `"2026-03-10T17:00:00+08:00"` || a.Why == "" || string(a.Days[0]["steps"]) != "4000" {
 		t.Fatalf("%+v %v", a, err)
 	}
 	// Another kind, or other days, are not in the copy.
@@ -239,6 +240,114 @@ func TestAwayWithACopySaysSoAndWithoutOneIsHonest(t *testing.T) {
 	}
 	if _, err := f.ask(nil); code(err) != CodeAway {
 		t.Fatal(err)
+	}
+}
+
+// daily answers each asked day it knows with that day's steps, and nothing for the others.
+func daily(steps map[string]int) func(healthArgs) Result {
+	return func(a healthArgs) Result {
+		days := []map[string]any{}
+		for date, n := range steps {
+			if date >= a.From && date <= a.To {
+				days = append(days, map[string]any{"date": date, "steps": n})
+			}
+		}
+		raw, _ := json.Marshal(map[string]any{"days": days})
+		return Result{OK: true, Data: raw}
+	}
+}
+
+func TestACopyNamesWhatItDoesNotHold(t *testing.T) {
+	f := open(t)
+	p := f.connect("d1", daily(map[string]int{"2026-02-03": 1, "2026-03-08": 8, "2026-03-10": 10}), health(1))
+	if _, err := f.ask(map[string]any{"kinds": []any{"steps"}, "from": "2026-03-08"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ask(map[string]any{"kinds": []any{"steps", "workouts"}, "from": "2026-02-01", "to": "2026-02-02"}); err != nil {
+		t.Fatal(err)
+	}
+	p.link.Detach()
+	a, err := f.ask(map[string]any{"kinds": []any{"steps", "workouts"}, "from": "2026-01-15"})
+	if err != nil || !a.FromCopy {
+		t.Fatalf("%+v %v", a, err)
+	}
+	want := []HealthGap{
+		{From: "2026-01-15", To: "2026-01-31", Kinds: []string{"steps", "workouts"}},
+		{From: "2026-02-03", To: "2026-03-07", Kinds: []string{"steps"}},
+		{From: "2026-02-03", To: "2026-03-10", Kinds: []string{"workouts"}},
+	}
+	if !reflect.DeepEqual(a.NotCopied, want) {
+		t.Fatalf("not copied %+v", a.NotCopied)
+	}
+	// The 9th was asked for and had nothing: that is known, so it is no gap, and no zero either.
+	if len(a.Days) != 2 {
+		t.Fatalf("days %+v", a.Days)
+	}
+}
+
+func TestACopiedDaySaysWhenAndWhatWasStillGoingOn(t *testing.T) {
+	f := open(t)
+	p := f.connect("d1", daily(map[string]int{"2026-03-09": 9, "2026-03-10": 10}), health(1))
+	if _, err := f.ask(map[string]any{"kinds": []any{"steps"}, "from": "2026-03-09"}); err != nil {
+		t.Fatal(err)
+	}
+	p.link.Detach()
+	f.now = f.now.Add(48 * time.Hour)
+	a, err := f.ask(map[string]any{"kinds": []any{"steps"}, "from": "2026-03-09", "to": "2026-03-10"})
+	if err != nil || len(a.Days) != 2 {
+		t.Fatalf("%+v %v", a, err)
+	}
+	if a.Days[0]["unfinished"] != nil || string(a.Days[1]["unfinished"]) != `["steps"]` {
+		t.Fatalf("%+v", a.Days)
+	}
+}
+
+func TestWhatThePhoneCouldNotSayIsNoPartOfTheCopy(t *testing.T) {
+	f := open(t)
+	p := f.connect("d1", func(healthArgs) Result {
+		return Result{OK: true, Data: json.RawMessage(`{"days":[{"date":"2026-03-09","steps":9},{"date":"2026-03-10","oxygen":{"avg":97}}],"earliest":"2026-03-08",
+			"missing":[{"kind":"sleep","why":"not_allowed"},{"kind":"workouts","why":"no_data"},{"kind":"oxygen","why":"too_many"}]}`)}
+	}, health(1))
+	args := map[string]any{"kinds": []any{"steps", "sleep", "workouts", "oxygen"}, "from": "2026-03-07"}
+	if _, err := f.ask(args); err != nil {
+		t.Fatal(err)
+	}
+	p.link.Detach()
+	a, err := f.ask(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []HealthGap{
+		{From: "2026-03-07", To: "2026-03-07", Kinds: []string{"steps", "workouts"}},
+		{From: "2026-03-07", To: "2026-03-09", Kinds: []string{"oxygen"}},
+		{From: "2026-03-07", To: "2026-03-10", Kinds: []string{"sleep"}},
+	}
+	if !reflect.DeepEqual(a.NotCopied, want) {
+		t.Fatalf("not copied %+v", a.NotCopied)
+	}
+}
+
+func TestNothingIsKeptOnceSwitchedOffAlsoMidAnswer(t *testing.T) {
+	for name, off := range map[string]func(*Manager){"switched off": (*Manager).ForgetCopies, "disconnected": func(m *Manager) { m.Drop() }} {
+		f := open(t)
+		f.connect("d1", func(a healthArgs) Result { off(f.m); return steps("4000")(a) }, health(1))
+		if _, err := f.ask(nil); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(f.file(), "4000") {
+			t.Fatalf("%s while the phone answered: %s", name, f.file())
+		}
+	}
+}
+
+func TestAnUnpairedPhonesConnectionEndsWithIt(t *testing.T) {
+	f := open(t)
+	p := f.connect("d1", steps("1"), health(1))
+	f.m.ForgetDevice("d1")
+	raw, _ := json.Marshal(Kinds{Type: TypeKinds, Kinds: []KindState{health(1)}})
+	_ = p.link.Receive(raw)
+	if len(f.m.Connected()) != 0 || p.closed != CloseUnpaired {
+		t.Fatalf("connected %+v, closed with %d", f.m.Connected(), p.closed)
 	}
 }
 

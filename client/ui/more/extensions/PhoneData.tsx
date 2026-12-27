@@ -7,6 +7,7 @@ import { StateLine, tile } from "../../kit/RowTile";
 import { connectPhoneKind, disconnectPhoneKind, lookAtPhoneKind, openPhoneData, phoneDataHere, phoneKinds } from "../../phone/data";
 import { daemonName } from "../daemon";
 import { PRIVACY_URL } from "../settings/Settings";
+import { connection } from "../../session";
 import { flowState, plugins } from "./plugins";
 
 const computer = () => serverDisplayName(daemonName(), "This computer");
@@ -94,6 +95,7 @@ function Kind(props: { kind: PhoneKind; onError: (text: string) => void }) {
         <Section title="Your data">
           <Row title="Access" value="Read only" />
           <Row title={`Kept on ${computer()}`} value={words.kept} />
+          <Row title="Who can ask" value={`${computer()} and computers linked to it`} />
           <Row title="Answers go through" value="Your agent's model" />
           <Row testID="phone-data-privacy" title="Privacy policy" chevron onPress={() => void openUrl(`${PRIVACY_URL}#phone-data`).catch(() => {})} />
         </Section>
@@ -106,7 +108,8 @@ function Kind(props: { kind: PhoneKind; onError: (text: string) => void }) {
             destructive
             disabled={working()}
             onPress={() => void (async () => {
-              if (!(await confirmDestructive(`Disconnect ${words.name}?`, `Mewla stops reading it and ${computer()} deletes its copy. Answers already in your chats stay.`, "Disconnect"))) return;
+              const copy = connection() === "connected" ? `${computer()} deletes its copy.` : `${computer()} cannot be reached: it deletes its copy when Mewla next connects to it, and after ${words.keptAtMost} at the latest.`;
+              if (!(await confirmDestructive(`Disconnect ${words.name}?`, `Mewla stops reading it. ${copy} Answers already in your chats stay.`, "Disconnect"))) return;
               await act(() => disconnectPhoneKind(id));
             })()}
           />
