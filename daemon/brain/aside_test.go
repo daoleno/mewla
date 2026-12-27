@@ -2,6 +2,7 @@ package brain
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -30,7 +31,31 @@ func newAsideDay(t *testing.T) *asideDay {
 		{ID: "watch", Title: "Trigger: PR loop", Status: WorkRunning},
 	}
 	store.standingWork.Store(func(id string) bool { return id == "watch" })
-	return &asideDay{t: t, store: store}
+	d := &asideDay{t: t, store: store}
+	for _, item := range store.presentation.BrainWork {
+		d.worker(item.ID, 0, 0)
+	}
+	return d
+}
+
+func (d *asideDay) add(next TurnRecord, start, end int) {
+	next.AcceptedAt, next.Status = daySecond(start), watcher.TurnRunning
+	if end > 0 {
+		at := daySecond(end)
+		next.SettledAt, next.Status = &at, watcher.TurnDone
+	}
+	d.store.presentation.BrainTurns = append(append([]TurnRecord(nil), d.store.presentation.BrainTurns...), next)
+}
+
+// worker is a Worker's turn on a Work; end 0 runs still.
+func (d *asideDay) worker(workID string, start, end int) {
+	d.add(TurnRecord{SessionID: "mh-" + workID, TurnID: fmt.Sprint(workID, start), WorkID: workID}, start, end)
+}
+
+// event is one recorded on a Work, by its Worker.
+func (d *asideDay) event(workID, kind string, second int) {
+	d.store.presentation.BrainWorkEvents = append(append([]WorkEvent(nil), d.store.presentation.BrainWorkEvents...),
+		WorkEvent{ID: fmt.Sprint(workID, kind, second), WorkID: workID, Kind: kind, PayloadRef: "session:mh-" + workID, CreatedAt: daySecond(second)})
 }
 
 func daySecond(seconds int) time.Time {
@@ -39,12 +64,7 @@ func daySecond(seconds int) time.Time {
 
 // turn is one Brain was handed an event of a Work in; end 0 runs still.
 func (d *asideDay) turn(workID string, start, end int) {
-	next := TurnRecord{SessionID: "host", TurnID: workID + daySecond(start).String(), WorkID: workID, HostHandling: true, Status: watcher.TurnRunning, AcceptedAt: daySecond(start)}
-	if end > 0 {
-		at := daySecond(end)
-		next.SettledAt, next.Status = &at, watcher.TurnDone
-	}
-	d.store.presentation.BrainTurns = append(append([]TurnRecord(nil), d.store.presentation.BrainTurns...), next)
+	d.add(TurnRecord{SessionID: "host", TurnID: workID + daySecond(start).String(), WorkID: workID, HostHandling: true}, start, end)
 }
 
 // says and the others are rows as Brain's transcript gives them.
@@ -132,6 +152,49 @@ func TestWhatIsForThePersonNeverLeavesTheChat(t *testing.T) {
 		row.Kind = kind
 		d.expect(kind, "end", false, row, says("end", 30, "Handed on."+progress))
 	}
+}
+
+// Progress is what a Work goes on from. A result Brain ended as progress by
+// mistake has no link or file to keep it in the chat; the records do.
+func TestAResultEndedAsProgressStays(t *testing.T) {
+	rows := []work.CodexConversationEvent{says("note", 12, "Reading the review."), says("mid", 14, "Checked."+progress), says("end", 30, "The upload limit is live."+progress)}
+	for _, day := range []struct {
+		what, leaves string
+		with         func(d *asideDay)
+	}{
+		{"its Worker is still on it", "note mid end", func(d *asideDay) {}},
+		{"handed on in the turn", "note mid end", func(d *asideDay) { d.event("w1", "session.done", 9); d.worker("w1", 20, 0) }},
+		{"handed on, and done with since", "note mid end", func(d *asideDay) {
+			d.event("w1", "session.done", 9)
+			d.worker("w1", 20, 50)
+			d.event("w1", "session.done", 50)
+			d.event("w1", "brain.work_closed", 60)
+		}},
+		{"its Work is closed", "", func(d *asideDay) { d.event("w1", "brain.work_closed", 25) }},
+		{"another Work is closed", "", func(d *asideDay) { d.event("w2", "brain.work_closed", 25) }},
+		{"one was closed before", "note mid end", func(d *asideDay) { d.event("w2", "brain.work_closed", 9) }},
+		{"its Worker failed, and another went on", "", func(d *asideDay) { d.event("w1", "session.failed", 9); d.worker("w1", 20, 0) }},
+		{"it failed while Brain was on it", "", func(d *asideDay) { d.event("w1", "turn_failed", 12); d.worker("w1", 20, 0) }},
+		{"it failed a turn earlier", "note mid end", func(d *asideDay) { d.event("w1", "session.failed", 3); d.turn("w1", 4, 6); d.worker("w1", 7, 0) }},
+		{"another Work's Worker failed", "note mid end", func(d *asideDay) { d.event("w2", "session.failed", 9) }},
+		{"nobody is on it, by its report", "", func(d *asideDay) { d.event("w1", "session.done", 9) }},
+		{"it reported, and its turn is settled later", "", func(d *asideDay) { d.worker("w1", 5, 50); d.event("w1", "session.done", 9) }},
+		{"nobody is on it, by its turn", "", func(d *asideDay) { d.worker("w1", 5, 9) }},
+		{"its Worker went to another Work", "", func(d *asideDay) { d.add(TurnRecord{SessionID: "mh-w1", TurnID: "t", WorkID: "w2"}, 9, 0) }},
+		{"a Worker came only later", "", func(d *asideDay) { d.event("w1", "session.done", 9); d.worker("w1", 40, 0) }},
+	} {
+		d := newAsideDay(t)
+		d.turn("w1", 10, 30)
+		d.expect("before "+day.what, "note mid end", false, rows...)
+		day.with(d)
+		d.expect(day.what, day.leaves, false, rows...)
+	}
+	// While the turn runs its rows wait whatever has happened in it.
+	d := newAsideDay(t)
+	d.turn("w1", 10, 0)
+	d.event("w1", "brain.work_closed", 12)
+	d.expect("closed in a turn that runs", "note mid end", true, rows...)
+	d.expect("closed in a turn whose end is not known", "", false, rows...)
 }
 
 func TestATurnThePersonWroteInIsTheirs(t *testing.T) {

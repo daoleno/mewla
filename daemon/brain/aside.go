@@ -26,41 +26,127 @@ import (
 // whole turn a Work's event opened: its last message says it. In doubt a row
 // stays: one that asks, shows, links or names a file, a turn the person wrote
 // in, a Work the person cannot open, a turn whose bounds are not known.
+//
+// The line alone does not take a result away: progress is what a Work goes on
+// from, and that the records say (wentOn). A turn a Work was closed in, or
+// that read of a failure, or that left its Work with no Worker on it, stays.
 
-// hostTurns are the turns Brain was handed a Work's event in, oldest first.
-// They hold for as long as the turn table is the committed one.
+// hostTurns are the turns Brain was handed a Work's event in, oldest first,
+// and what was recorded around them. They hold for as long as the turn and
+// event tables are the committed ones.
 type hostTurns struct {
-	valid bool
-	turns []TurnRecord
-	list  []hostTurn
+	valid  bool
+	turns  []TurnRecord
+	events []WorkEvent
+	list   []hostTurn
+	// closed is when any Work was closed, oldest first; failed is when a
+	// Work's own Worker failed; on is when Workers were on a Work.
+	closed []time.Time
+	failed map[string][]time.Time
+	on     map[string][]span
 }
 
 type hostTurn struct {
 	workID string
-	start  time.Time
+	// since is when the turn before it on the same Work began.
+	since time.Time
+	start time.Time
 	// end is zero while the turn runs, or when how it ended is not known.
 	end time.Time
 }
 
-func (s *Store) hostTurnsLocked() []hostTurn {
-	turns := s.presentation.BrainTurns
-	if s.hostTurns.valid && sameTable(s.hostTurns.turns, turns) {
-		return s.hostTurns.list
+// span is a stretch of time; a zero end is not reached yet.
+type span struct{ start, end time.Time }
+
+func (s *Store) hostTurnsLocked() *hostTurns {
+	turns, events := s.presentation.BrainTurns, s.presentation.BrainWorkEvents
+	if known := &s.hostTurns; known.valid && sameTable(known.turns, turns) && sameTable(known.events, events) {
+		return known
 	}
-	list := []hostTurn{}
-	for _, turn := range turns {
-		if !turn.HostHandling || turn.AcceptedAt.IsZero() {
+	next := hostTurns{valid: true, turns: turns, events: events, failed: map[string][]time.Time{}, on: map[string][]span{}}
+	type session struct{ id, workID string }
+	ended := map[session][]time.Time{}
+	for index := range events {
+		event := &events[index]
+		switch event.Kind {
+		case "brain.work_closed":
+			next.closed = append(next.closed, event.CreatedAt)
+		case "session.failed", "turn_failed":
+			next.failed[event.WorkID] = append(next.failed[event.WorkID], event.CreatedAt)
+			fallthrough
+		case "session.done", "turn_done", "turn_lost":
+			if id, ok := strings.CutPrefix(event.PayloadRef, "session:"); ok {
+				ended[session{id, event.WorkID}] = append(ended[session{id, event.WorkID}], event.CreatedAt)
+			}
+		}
+	}
+	slices.SortFunc(next.closed, time.Time.Compare)
+	bySession := map[string][]*TurnRecord{}
+	for index := range turns {
+		turn := &turns[index]
+		if turn.AcceptedAt.IsZero() {
 			continue
 		}
-		next := hostTurn{workID: turn.WorkID, start: turn.AcceptedAt}
-		if turn.SettledAt != nil {
-			next.end = *turn.SettledAt
+		if !turn.HostHandling {
+			bySession[turn.SessionID] = append(bySession[turn.SessionID], turn)
+			continue
 		}
-		list = append(list, next)
+		one := hostTurn{workID: turn.WorkID, start: turn.AcceptedAt}
+		if turn.SettledAt != nil {
+			one.end = *turn.SettledAt
+		}
+		next.list = append(next.list, one)
 	}
-	slices.SortStableFunc(list, func(a, b hostTurn) int { return cmp.Or(a.start.Compare(b.start), a.end.Compare(b.end)) })
-	s.hostTurns = hostTurns{valid: true, turns: turns, list: list}
-	return list
+	slices.SortStableFunc(next.list, func(a, b hostTurn) int { return cmp.Or(a.start.Compare(b.start), a.end.Compare(b.end)) })
+	before := map[string]time.Time{}
+	for index := range next.list {
+		one := &next.list[index]
+		one.since, before[one.workID] = before[one.workID], one.start
+	}
+	for id, list := range bySession {
+		slices.SortStableFunc(list, func(a, b *TurnRecord) int { return a.AcceptedAt.Compare(b.AcceptedAt) })
+		for index, turn := range list {
+			// The first of these ends it. A Worker's turn is often not settled, or
+			// settled late: its report counts then, so that what is known now does
+			// not change once it is.
+			on := span{start: turn.AcceptedAt}
+			ends := func(at time.Time) {
+				if !at.Before(on.start) && (on.end.IsZero() || at.Before(on.end)) {
+					on.end = at
+				}
+			}
+			if turn.SettledAt != nil {
+				ends(*turn.SettledAt)
+			}
+			if index+1 < len(list) {
+				ends(list[index+1].AcceptedAt)
+			}
+			for _, at := range ended[session{id, turn.WorkID}] {
+				ends(at)
+			}
+			next.on[turn.WorkID] = append(next.on[turn.WorkID], on)
+		}
+	}
+	s.hostTurns = next
+	return &s.hostTurns
+}
+
+// wentOn says whether the Work simply went on from this turn: no Work was
+// closed in it, the news was no failure, and at its end a Worker was on the
+// Work. It looks at nothing later, so a row in the chat does not leave it.
+func (h *hostTurns) wentOn(turn hostTurn) bool {
+	within := func(at, start time.Time) bool {
+		return !at.Before(start) && (turn.end.IsZero() || !at.After(turn.end))
+	}
+	if next := sort.Search(len(h.closed), func(i int) bool { return !h.closed[i].Before(turn.start) }); next < len(h.closed) && within(h.closed[next], turn.start) {
+		return false
+	}
+	if slices.ContainsFunc(h.failed[turn.workID], func(at time.Time) bool { return within(at, turn.since) }) {
+		return false
+	}
+	return slices.ContainsFunc(h.on[turn.workID], func(on span) bool {
+		return within(on.start, time.Time{}) && (on.end.IsZero() || !turn.end.IsZero() && on.end.After(turn.end))
+	})
 }
 
 // WithProgressMarks takes the progress line out of an overlay's messages, for
@@ -111,7 +197,8 @@ func (s *Service) AnnotateAside(events []work.CodexConversationEvent, running bo
 func (s *Store) annotateAside(events []work.CodexConversationEvent, running bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	turns := s.hostTurnsLocked()
+	known := s.hostTurnsLocked()
+	turns := known.list
 	works := s.presentation.BrainWork
 	opens := map[string]*Work{}
 	// The Work the person can open: its page has what the chat leaves out.
@@ -181,10 +268,11 @@ func (s *Store) annotateAside(events []work.CodexConversationEvent, running bool
 		waits := onEvent && part.turn == turns[len(turns)-1]
 		quiet := part.last < 0
 		progress := !quiet && onlyProgress(events[part.rows[part.last]])
+		wentOn := waits || quiet || known.wentOn(part.turn)
 		for _, index := range part.rows {
 			event := &events[index]
 			switch {
-			case staysInChat(*event):
+			case staysInChat(*event) || !wentOn:
 			case waits || quiet || progress, onlyProgress(*event):
 				event.Aside = true
 			}

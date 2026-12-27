@@ -163,14 +163,15 @@ func TestWhoeverReadsTheChatReadsTheSame(t *testing.T) {
 			database.BrainWork[index].CreatedAt = daySecond(2)
 		}
 		for index, at := range []int{100, 200, 300, 400} {
-			item, end := works[index/3%2], daySecond(at+15)
+			item, end, back := works[index/3%2], daySecond(at+15), daySecond(at+80)
 			if index == 2 {
 				item = works[1]
 			}
 			database.NextEventSequence++
 			database.BrainWorkEvents = append(database.BrainWorkEvents, WorkEvent{ID: fmt.Sprint("e", index), WorkID: item.ID, Kind: "turn_done", DedupeKey: fmt.Sprint("e", index),
 				PayloadRef: "session:mh-a", SourceName: "mh-a", Summary: "Round done", CreatedAt: daySecond(at - 1), Sequence: database.NextEventSequence, WorkRevision: 1})
-			database.BrainTurns = append(database.BrainTurns, TurnRecord{SessionID: "host", TurnID: fmt.Sprint("t", index), WorkID: item.ID, HostHandling: true, Status: watcher.TurnDone, AcceptedAt: daySecond(at), SettledAt: &end, UpdatedAt: end})
+			database.BrainTurns = append(database.BrainTurns, TurnRecord{SessionID: "host", TurnID: fmt.Sprint("t", index), WorkID: item.ID, HostHandling: true, Status: watcher.TurnDone, AcceptedAt: daySecond(at), SettledAt: &end, UpdatedAt: end},
+				TurnRecord{SessionID: "mh-a", TurnID: fmt.Sprint("w", index), WorkID: item.ID, Status: watcher.TurnDone, AcceptedAt: daySecond(at + 12), SettledAt: &back, UpdatedAt: end})
 		}
 		if err := store.persistPresentationLocked(database); err != nil {
 			t.Fatal(err)

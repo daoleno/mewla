@@ -378,19 +378,10 @@ function HomeHeader() {
 
 const pairAgain = () => openPage({ name: "computer" }, { name: "pair" });
 
-/** A desktop header without the left pane: this computer's name (the menu of the others) and how things stand (the tray). */
-function NameAndState(props: { class: string }) {
-  return (
-    <View class="min-w-0 flex-row items-center">
-      <If when={current()?.name}><View class="min-w-0 shrink"><ComputerName testID="home-computer" name={current()!.name} class={`${props.class} text-muted-foreground`} /></View></If>
-      <StateControl onPairAgain={pairAgain} line={{ class: props.class, after: () => Boolean(current()?.name) }} />
-    </View>
-  );
-}
-
 /**
  * Mewla for Mac's header in one column (m-ready, m-perm, m-noagent, w-small; win.css `.rh`): 46 high, after the
- * traffic lights (84), the 32 pet and "Brain" over this Mac's name and how things stand, and ⋯ at the far right. The cat opens the computer page, the words the tray, ⋯ Brain's menu (owner 12-17: not
+ * traffic lights (84), the 32 pet and "Brain" over this Mac's name, then the state in words (13/600, its 7 pt dot, no
+ * pill) and ⋯ at the far right. The cat opens the computer page, the words the tray, ⋯ Brain's menu (owner 12-17: not
  * the title).
  */
 function MacColumnHeader() {
@@ -409,10 +400,11 @@ function MacColumnHeader() {
         </HoldToSwitch>
         <View class="min-w-0 shrink justify-center">
           <Text role="header" class="text-mac-row font-semibold line-clamp-1">Brain</Text>
-          <NameAndState class="text-mac-sub" />
+          <If when={current()?.name}><ComputerName testID="home-computer" name={current()!.name} class="text-mac-sub text-muted-foreground" /></If>
         </View>
         <View class="flex-1" />
         <UpdateButton />
+        <View class="shrink-0"><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} capsule={{ short: () => false }} /></View>
         <MoreAction ref={menuAnchor.ref} testID="brain-menu" label="Brain's menu" held={menuOpen()} onPress={() => menuOpen.set(true)} />
         </></If>
       </View>
@@ -453,7 +445,7 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
             <View class="min-w-0 shrink-0 justify-center"><Text role="header" class={head.title}>Brain</Text></View>
           </If></If>
         {/* The left pane hidden, its name's menu stands here (client/DESIGN.md "Moving between computers"). */}
-        <If when={wide() && !leftShown()}><View class="min-w-0 shrink justify-center pl-1"><NameAndState class={mac ? "text-mac-sub" : "text-sub"} /></View></If>
+        <If when={wide() && !leftShown() && canSwitch()}><View class="min-w-0 shrink justify-center pl-1"><ComputerName testID="home-computer" name={current()?.name ?? ""} class={mac ? "text-mac-sub text-muted-foreground" : "text-sub text-muted-foreground"} /></View></If>
         <If when={!wide()}><StateLine onPairAgain={pairAgain} computer={() => (servers().length > 1 ? current()?.name ?? "" : "")} title={{ class: "text-title font-bold tracking-title" }} line={{ class: "text-caption" }} /></If>
         <View class="flex-1" />
         {/* The left pane hidden: the Update button it holds waits here (a test copy's mark stays after the left toggle, DevMark). */}

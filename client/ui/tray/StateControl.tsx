@@ -77,8 +77,6 @@ export function StateControl(props: {
    * dot 7 before the words. `short`: collapsed, need you and running give way to their dot and number ("● 3").
    */
   capsule?: { short: () => boolean };
-  /** In a desktop header's second line, `after` the computer's name: the line's words (`stateLineWords`) alone. */
-  line?: { class: string; after: () => boolean };
   /** The tray it opens: home's (`trayOpen`) unless it has its own (the Mac's perch). */
   opened?: Signal<boolean>;
 }) {
@@ -89,16 +87,6 @@ export function StateControl(props: {
   const hidden = computed(() => state().kind === "none");
   // Mewla for Mac: the capsule's words 13/600, the dot 7 and 6 before them (RESULT-DESIGN-PAIRS #10).
   const size = dense({ phone: { words: "text-sub", gap: 7, small: false }, window: { words: "text-mac-row", gap: 6, small: true } });
-  if (props.line) {
-    const line = props.line;
-    return <If when={!hidden()}><View style={PRESS} activeStyle={PRESSED} testID="state-control" role="button" accessible onPress={press} accessibilityLabel={stateLineWords(state())}
-        accessibilityHint={state().kind === "pair" ? "Pairs this device again" : opened() ? "Closes the tray" : "Opens the tray"} accessibilityState={{ expanded: state().kind === "pair" ? undefined : opened() }}
-        hitSlop={{ top: 10, bottom: 10 }} class="shrink-0 flex-row items-center rounded-md hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
-        <If when={line.after()}><Text class={`${line.class} text-muted-foreground`}>{" · "}</Text></If>
-        <If when={state().dot}><View class="mr-1.5"><StateDotMark dot={state().dot} small /></View></If>
-        <Text testID="state-words" class={`${line.class} line-clamp-1 ${state().ink ? "text-foreground" : "text-muted-foreground"}`}>{stateLineWords(state())}</Text>
-      </View></If>;
-  }
   return <><If when={!hidden()}><View style={PRESS} activeStyle={PRESSED} testID="state-control" role="button" accessible onPress={press} accessibilityLabel={state().words}
       accessibilityHint={state().kind === "pair" ? "Pairs this phone again" : opened() ? "Closes the tray" : "Opens the tray"}
       accessibilityState={{ expanded: state().kind === "pair" ? undefined : opened() }}

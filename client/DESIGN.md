@@ -499,8 +499,8 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
    double-tap to reset to 320, ← and → in steps of 16 while it has the focus.
    The width is kept on the device (`mewla.wide.paneWidth`).
 5. **Brain's header on wide** is "Brain" and ⋯ only: the cat, the computer's
-   name and the state control live in the pane, whose line under the name says what
-   goes on ("Online" while nothing does); with the pane hidden the line is beside "Brain".
+   name and the state control live in the pane. Its line under the name is the
+   connection ("Online"): what goes on is the Work list right below it.
 6. **Reading columns.** On wide a page's content sits in its column
    (`NavPage` `column`, `PAGE_COLUMN_WIDTH`): list pages 680 (`page`), threads
    and their composer 760 (`reading`), and the whole pane (`full`) for the
@@ -877,8 +877,10 @@ came back before you accept it.
 Where a Worker stands is no row of Brain's chat (owner 12-28): the daemon marks
 those rows (`aside`, `daemon/brain/aside.go`), by the line Brain ended its message
 with, and `createChatTimeline` leaves them out, with "Working" while Brain is only on
-a Work's event. The state line counts what runs; the Work's page has Brain's words
-in Process. Asks, cards, files, pictures, links, failures and a finished Work's
+a Work's event. The phone's state line (on wide, the pane's Work list) says
+what runs; the Work's page has Brain's words in Process. The records keep what the
+line alone would lose: a turn a Work was closed in, a failure, a Work left with no
+Worker on it. Asks, cards, files, pictures, links, failures and a finished Work's
 result are never marked.
 
 In the conversation, every Work result is a full slip (`WorkSlip`):

@@ -58,9 +58,10 @@ tab, closes it; project tabs themselves swipe left and right.
 
 **Brain's chat holds what is for you**: its answers, results with their pictures,
 pages and files, failures, what it asks you, cards, and anything you asked to
-hear. Where a Worker stands (started, sent back, being checked) is not in it: the
-line under **Brain** counts what runs, and the Work's page lists those words with
-their times under **Process**. A Worker's result is in the chat once its Work is
+hear. Where a Worker stands (started, sent back, being checked) is not in it: on
+the phone the line under **Brain** counts what runs, on a computer the Work list
+beside the chat shows it, and the Work's page lists those words with their times
+under **Process**. A Worker's result is in the chat once its Work is
 finished. What Brain itself reads and checks is the same either way.
 
 **The tray** lists everything you asked for, by what it asks of you:

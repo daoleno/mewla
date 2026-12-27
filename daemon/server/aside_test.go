@@ -42,9 +42,15 @@ func TestAWorksEventIsNotInTheChatWhileBrainIsOnIt(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer db.Close()
-		turn, _ := json.Marshal(brain.TurnRecord{SessionID: "host", TurnID: "t1", WorkID: item.ID, HostHandling: true, Status: "running", AcceptedAt: began, SettledAt: settled, UpdatedAt: began})
-		if _, err := db.Exec(`INSERT OR REPLACE INTO pres_turn(session_id, turn_id, body) VALUES('host', 't1', ?)`, string(turn)); err != nil {
-			t.Fatal(err)
+		back := began.Add(30 * time.Second)
+		for _, turn := range []brain.TurnRecord{
+			{SessionID: "host", TurnID: "t1", WorkID: item.ID, HostHandling: true, Status: "running", AcceptedAt: began, SettledAt: settled, UpdatedAt: began},
+			{SessionID: "mh-a", TurnID: "t2", WorkID: item.ID, Status: "done", AcceptedAt: began.Add(3 * time.Second), SettledAt: &back, UpdatedAt: began},
+		} {
+			body, _ := json.Marshal(turn)
+			if _, err := db.Exec(`INSERT OR REPLACE INTO pres_turn(session_id, turn_id, body) VALUES(?, ?, ?)`, turn.SessionID, turn.TurnID, string(body)); err != nil {
+				t.Fatal(err)
+			}
 		}
 		opened, err := brain.NewStore(root)
 		if err != nil {
