@@ -108,9 +108,14 @@ func (h *npmHome) keeper() *keeper {
 	k.source = codexInstall
 	k.service = func() backgroundService { return fakeService{&computer{}} }
 	k.outside = func(agentcopy.Copy, bool, string) hold { return free }
-	k.check = func(context.Context, trial) (verdict, error) {
-		raw, _ := os.ReadFile(h.bin("latest"))
-		return verdict{Version: strings.TrimSpace(string(raw))}, nil
+	// A copy pinned by hand checks the release channel directly, outside npm.
+	k.newest = func(context.Context) (string, error) {
+		raw, err := os.ReadFile(h.bin("latest"))
+		return strings.TrimSpace(string(raw)), err
+	}
+	k.check = func(ctx context.Context, _ trial) (verdict, error) {
+		version, err := k.newest(ctx)
+		return verdict{Version: version}, err
 	}
 	k.trials = filepath.Join(h.state, "trials")
 	return k
