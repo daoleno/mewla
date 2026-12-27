@@ -206,6 +206,11 @@ func TestOnlyThePersonsMessageBringsWhatIsNear(t *testing.T) {
 	if got := answer(`{"person":true}`); got != near {
 		t.Fatalf("%q", got)
 	}
+	ended := 0
+	service.turnAnswered = func() { ended++ }
+	if got := answer(`{"answered":true}`); got != "" || ended != 1 || asked != 1 {
+		t.Fatalf("the end of a turn: %q, ended %d, asked %d", got, ended, asked)
+	}
 	near = ""
 	if got := answer(`{"person":true}`); got != "" {
 		t.Fatalf("nothing is near: %q", got)

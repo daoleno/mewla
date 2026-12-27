@@ -80,7 +80,7 @@ func (s *Store) Passing(zone *time.Location) string {
 		logger.Warn("cannot note what is near", applog.Err(err), "item", nearest.ID)
 		return ""
 	}
-	return passingNote(nearest.Title, nearestAt.In(nearestZone), now.In(nearestZone))
+	return passingNote(nearest.Title, nearestAt.In(nearestZone), now.In(nearestZone), nearest.Timezone)
 }
 
 // PassingAnswered is what became of the message a note went with: answered, the
@@ -194,8 +194,10 @@ func (i Item) occurrencesAround(now time.Time, zone *time.Location) []time.Time 
 }
 
 // passingNote gives both clocks and no countdown: Brain may keep it for its
-// next answer, and a countdown would be wrong by then.
-func passingNote(title string, at, now time.Time) string {
+// next answer, and a countdown would be wrong by then. It names the place when
+// the person's clock is not the item's or the computer's: "now 23:25" alone was
+// read as the time at home.
+func passingNote(title string, at, now time.Time, home string) string {
 	if runes := []rune(title); len(runes) > passingTitle {
 		title = string(runes[:passingTitle]) + "…"
 	}
@@ -203,5 +205,15 @@ func passingNote(title string, at, now time.Time) string {
 	if d := at.Sub(now); d > 12*time.Hour {
 		clock = at.Format("Mon 15:04")
 	}
-	return fmt.Sprintf("In passing: %q %s (now %s).", title, clock, now.Format("15:04"))
+	place := ""
+	_, offset := now.Zone()
+	_, computer := now.Local().Zone()
+	own := computer
+	if loc, err := time.LoadLocation(home); err == nil {
+		_, own = now.In(loc).Zone()
+	}
+	if offset != own || offset != computer {
+		place = " in " + now.Location().String()
+	}
+	return fmt.Sprintf("In passing: %q %s (now %s%s).", title, clock, now.Format("15:04"), place)
 }

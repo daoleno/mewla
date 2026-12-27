@@ -706,6 +706,11 @@ func runDaemon(args []string, stderr io.Writer) error {
 			}
 			return codexTurnContext(authManager.StorageDir(), brainService.AskNote(), near)
 		}
+		codexFollow.answered = func() {
+			if agentEvents.turnAnswered != nil {
+				agentEvents.turnAnswered()
+			}
+		}
 		codexFollow.doneAt = delegatedDoneAt(brainStore.Turn)
 		codexFollow.stated = func(sessionID string) bool { return sessionID == brainService.CurrentHostSessionID() }
 		w.ObserveSessions(codexFollow.Observe)
@@ -1659,18 +1664,22 @@ func runDaemon(args []string, stderr io.Writer) error {
 	})
 	brainStore.OnHostReply(func(reply brain.HostReply) {
 		usageHostReply(reply)
-		if !reply.Person {
-			return
+		if reply.Person && reply.Failure != nil {
+			calendarStore.PassingAnswered(false)
 		}
+	})
+	// The end of the turn, not a reply landing in Chat: Brain writes a line
+	// before its tools run too, and nothing is told by that one.
+	agentEvents.turnAnswered = func() {
 		// What Brain told in Chat does not ring too, on any phone.
-		for _, item := range calendarStore.PassingAnswered(reply.Failure == nil) {
+		for _, item := range calendarStore.PassingAnswered(true) {
 			go func() {
 				if err := pusher.WithdrawCalendarAlert(item.ID); err != nil && !errors.Is(err, push.ErrNoRegistration) {
 					logger.Warn("cannot take a calendar alert back from the phones", applog.Err(err), "item", item.ID)
 				}
 			}()
 		}
-	})
+	}
 	srv.SetCalendar(calendarStore, calendarScheduler)
 	if triggerEngine != nil {
 		srv.SetTriggers(triggerEngine)

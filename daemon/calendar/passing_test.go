@@ -10,6 +10,9 @@ import (
 // passingStore is a store whose clock the test turns.
 func passingStore(t *testing.T, now time.Time) (*Store, *Scheduler, func(time.Time)) {
 	t.Helper()
+	computer := time.Local
+	t.Cleanup(func() { time.Local = computer })
+	time.Local, _ = time.LoadLocation("Asia/Shanghai")
 	store, err := NewStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +112,7 @@ func TestAHabitFollowsThePersonsZone(t *testing.T) {
 	if got := store.Passing(nil); got != "" {
 		t.Fatalf("no phone said where they are, so it is 22:30: %q", got)
 	}
-	if got := store.Passing(tokyo); !strings.Contains(got, "00:00 (now 23:30)") {
+	if got := store.Passing(tokyo); !strings.Contains(got, "00:00 (now 23:30 in Asia/Tokyo)") {
 		t.Fatalf("%q", got)
 	}
 }
@@ -157,7 +160,7 @@ func TestAnAlertRingsOrIsToldNeverBoth(t *testing.T) {
 				t.Fatalf("25 min before is early: %q", got)
 			}
 			turn(noon.Add(42 * time.Minute))
-			if test.write && !strings.Contains(store.Passing(time.UTC), `"Design review" 13:00 (now 12:42)`) {
+			if test.write && !strings.Contains(store.Passing(time.UTC), `"Design review" 13:00 (now 12:42`) {
 				t.Fatal("not brought back")
 			}
 			var spent []Item

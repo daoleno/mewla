@@ -25,6 +25,8 @@ func TestCodexReplyThatStatesNothingGoesBackOnce(t *testing.T) {
 	events := newCodexEvents(ctx, agentevents.NewHub())
 	events.stated = func(id string) bool { return id == "host" }
 	events.notes = func(string, string) map[string]string { return map[string]string{"mewla.asks": "Asks still open"} }
+	answered := 0
+	events.answered = func() { answered++ }
 	turn := func(s *codexSession, id, reply, status string) {
 		item, _ := json.Marshal(map[string]any{"threadId": "t-1", "turnId": id, "item": map[string]any{"type": "agentMessage", "id": "i-" + id, "text": reply}})
 		s.checkStatement(ctx, client, "item/completed", item, "t-1")
@@ -58,6 +60,10 @@ func TestCodexReplyThatStatesNothingGoesBackOnce(t *testing.T) {
 	turn(&codexSession{owner: events, workerID: "worker"}, "t4", "Shall I post it?", "completed")
 	if got := settled(host); got != 0 {
 		t.Fatalf("%d turns went back", got)
+	}
+	// Neither the stopped turn nor the Worker's answered the person.
+	if answered != 2 {
+		t.Fatalf("%d turns ended with an answer, want 2", answered)
 	}
 	turn(host, "t5", "Shall I post it?", "completed")
 	if got := settled(host); got != 1 {
