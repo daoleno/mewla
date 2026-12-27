@@ -104,7 +104,7 @@ type healthCopy struct {
 	Days map[string]map[string]copied `json:"days"`
 }
 
-// copied is one kind of one day. Without a value the phone had none for it: known, and not a gap.
+// copied is one kind of one day. Without a value the phone had none for it: known, and not a gap once that day was over.
 type copied struct {
 	Value json.RawMessage `json:"v,omitempty"`
 	At    int64           `json:"at"`
@@ -353,6 +353,9 @@ func (m *Manager) healthFromCopy(args healthArgs, c Connected, why *Error) *Heal
 		var unfinished []string
 		for _, kind := range args.Kinds {
 			f, known := m.state.Health.Days[date][kind]
+			if len(f.Value) == 0 && f.At < over.UnixMilli() {
+				known = false // none so far, that day
+			}
 			if first := open[kind]; known && first != "" {
 				gaps[first+" "+dates[i-1]] = append(gaps[first+" "+dates[i-1]], kind)
 				delete(open, kind)

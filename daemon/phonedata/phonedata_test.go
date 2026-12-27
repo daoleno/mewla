@@ -321,6 +321,8 @@ func TestWhatThePhoneCouldNotSayIsNoPartOfTheCopy(t *testing.T) {
 		{From: "2026-03-07", To: "2026-03-07", Kinds: []string{"steps", "workouts"}},
 		{From: "2026-03-07", To: "2026-03-09", Kinds: []string{"oxygen"}},
 		{From: "2026-03-07", To: "2026-03-10", Kinds: []string{"sleep"}},
+		// None yet when the 10th was copied at five in the afternoon is not none.
+		{From: "2026-03-10", To: "2026-03-10", Kinds: []string{"steps", "workouts"}},
 	}
 	if !reflect.DeepEqual(a.NotCopied, want) {
 		t.Fatalf("not copied %+v", a.NotCopied)
