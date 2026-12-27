@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/work"
@@ -14,7 +15,7 @@ import (
 
 // Where a Worker stands is not a message to the person (owner 12-28): the
 // state line under Brain's name says how much runs, and the Work's page has
-// the words. Brain's chat leaves those rows out.
+// the words. Brain's chat leaves those messages out.
 //
 // Only what an app draws changes. The stored rows, their text and order, and
 // everything Brain is handed stay as they were, so whoever reads the chat to
@@ -22,14 +23,22 @@ import (
 // always read. An app from before draws every row.
 //
 // Brain says which of its messages is progress, by the line it ends with
-// (asks.Progress); nothing is judged from the words. One decision covers the
-// whole turn a Work's event opened: its last message says it. In doubt a row
-// stays: one that asks, shows, links or names a file, a turn the person wrote
-// in, a Work the person cannot open, a turn whose bounds are not known.
+// (asks.Progress); nothing is judged from the words, and no message leaves
+// for another's mark. Its tool steps go with its messages: they leave when
+// every message of their turn does.
 //
-// The line alone does not take a result away: progress is what a Work goes on
-// from, and that the records say (wentOn). A turn a Work was closed in, or
-// that read of a failure, or that left its Work with no Worker on it, stays.
+// The line alone does not take a message away. It leaves only when all of
+// this holds, and in doubt it stays:
+//   - it asks, shows, links and names no file;
+//   - it was written in a turn a Work's event opened, whose end is recorded,
+//     and the person wrote nothing in that turn;
+//   - the Work went on from it (wentOn): a turn a Work was closed in, or that
+//     read of a failure, or that left its Work with no Worker on it, stays;
+//   - the Work's page is one the person can open, and lists it (listed).
+//
+// All of it is read from the stored chat and the records, never from the rows
+// an app is sent, so a row has one place on every device and page
+// (chatPlaces).
 
 // hostTurns are the turns Brain was handed a Work's event in, oldest first,
 // and what was recorded around them. They hold for as long as the turn and
@@ -172,21 +181,145 @@ func WithProgressMarks(events []work.CodexConversationEvent) []work.CodexConvers
 	return out
 }
 
-// asideTurn is one of those turns' rows in the chat, up to the person's next
-// message: what follows it is theirs.
-type asideTurn struct {
-	turn hostTurn
-	// rows index the messages and steps; last is the last message, -1 without.
-	rows []int
-	last int
-	cut  bool
+// chatSaid is when who wrote in the chat, over the whole stored timeline. It
+// goes with the timeline cache it was read from.
+type chatSaid struct {
+	// person is when the person wrote, oldest first.
+	person []time.Time
+	// brain are the positions of Brain's messages, oldest first.
+	brain []int
 }
 
-// AnnotateAside marks the rows Brain's chat leaves out. events are in the
-// chat's order, with their Work results annotated. running says Brain is at
-// work now; the answer is whether that is on a Work's event alone, so that the
-// chat does not say Working for it. Its rows wait aside until the turn ends,
-// so none is drawn and then taken away.
+func (s *Store) chatSaidLocked() (*chatSaid, error) {
+	if err := s.loadTimelineCacheLocked(); err != nil {
+		return nil, err
+	}
+	if said := s.timelineCache.said; said != nil {
+		return said, nil
+	}
+	said := &chatSaid{}
+	items := s.timelineCache.items
+	for index := range items {
+		item := &items[index]
+		switch {
+		case item.Kind == timelineKindAssistantMessage:
+			said.brain = append(said.brain, index)
+		case item.Kind == timelineKindUserMessage && item.Origin != TimelineOriginProvider && !work.IsDirectWorkEventPresentationInput(item.Body):
+			said.person = append(said.person, item.CreatedAt)
+		}
+	}
+	slices.SortFunc(said.person, time.Time.Compare)
+	slices.SortStableFunc(said.brain, func(a, b int) int { return items[a].CreatedAt.Compare(items[b].CreatedAt) })
+	s.timelineCache.said = said
+	return said, nil
+}
+
+// chatPlaces says where the chat's rows are: in the chat, or only on their
+// Work's page. It holds under s.mu.
+type chatPlaces struct {
+	s     *Store
+	known *hostTurns
+	said  *chatSaid
+	// opens are the Works the person can open, by id; nil for one they cannot.
+	opens map[string]*Work
+	// goes says, per turn, whether its marked messages may leave.
+	goes map[int]bool
+}
+
+func (s *Store) chatPlacesLocked() (*chatPlaces, error) {
+	said, err := s.chatSaidLocked()
+	if err != nil {
+		return nil, err
+	}
+	return &chatPlaces{s: s, known: s.hostTurnsLocked(), said: said, opens: map[string]*Work{}, goes: map[int]bool{}}, nil
+}
+
+func (p *chatPlaces) opened(workID string) *Work {
+	item, known := p.opens[workID]
+	if !known {
+		works := p.s.presentation.BrainWork
+		if at := workIndex(works, workID); at >= 0 && !p.s.programWork(works[at]) {
+			item = &works[at]
+		}
+		p.opens[workID] = item
+	}
+	return item
+}
+
+// turnAt is the newest turn that began by then, if it still ran; -1 without.
+func (p *chatPlaces) turnAt(at time.Time) int {
+	turns := p.known.list
+	of := sort.Search(len(turns), func(i int) bool { return turns[i].start.After(at) }) - 1
+	if of >= 0 && !turns[of].end.IsZero() && at.After(turns[of].end) {
+		return -1
+	}
+	return of
+}
+
+// personWrote says whether the person wrote from start to end; a zero end is
+// not reached yet.
+func (p *chatPlaces) personWrote(start, end time.Time) bool {
+	next := sort.Search(len(p.said.person), func(i int) bool { return !p.said.person[i].Before(start) })
+	return next < len(p.said.person) && (end.IsZero() || !p.said.person[next].After(end))
+}
+
+// quiet says whether a turn was a Work's event alone: over, its Work one the
+// person can open, and not a word of theirs in it.
+func (p *chatPlaces) quiet(of int) bool {
+	turn := p.known.list[of]
+	return !turn.end.IsZero() && p.opened(turn.workID) != nil && !p.personWrote(turn.start, turn.end)
+}
+
+// leaves says whether a message of Brain's, written in the turn, is only on
+// its Work's page.
+func (p *chatPlaces) leaves(item *TimelineItem, of int) bool {
+	if !item.Progress || item.Kind != timelineKindAssistantMessage || shownInText.MatchString(item.Body) {
+		return false
+	}
+	goes, known := p.goes[of]
+	if !known {
+		goes = p.quiet(of) && p.known.wentOn(p.known.list[of])
+		p.goes[of] = goes
+	}
+	return goes && p.listed(item, of)
+}
+
+// listed says whether the page of the turn's Work has the message, whole.
+func (p *chatPlaces) listed(item *TimelineItem, of int) bool {
+	turn := p.known.list[of]
+	record := TurnRecord{WorkID: turn.workID, HostHandling: true, AcceptedAt: turn.start, SettledAt: &turn.end}
+	rows := brainRowsAboutWork([]TimelineItem{*item}, []TurnRecord{record}, *p.opened(turn.workID), map[string]bool{turn.workID: true})
+	return len(rows) == 1 && utf8.RuneCountInString(asks.Readable(rows[0].Body)) <= workThreadTextLimit
+}
+
+// messages are the stored messages of Brain's in the turn.
+func (p *chatPlaces) messages(of int, each func(item *TimelineItem) bool) {
+	turn, items := p.known.list[of], p.s.timelineCache.items
+	from := sort.Search(len(p.said.brain), func(i int) bool { return !items[p.said.brain[i]].CreatedAt.Before(turn.start) })
+	for _, index := range p.said.brain[from:] {
+		if !turn.end.IsZero() && items[index].CreatedAt.After(turn.end) || !each(&items[index]) {
+			return
+		}
+	}
+}
+
+// stepsLeave says whether the turn's tool steps leave: no message of it stays.
+func (p *chatPlaces) stepsLeave(of int) bool {
+	if !p.quiet(of) {
+		return false
+	}
+	leave := true
+	p.messages(of, func(item *TimelineItem) bool {
+		leave = p.leaves(item, of)
+		return leave
+	})
+	return leave
+}
+
+// AnnotateAside marks the rows Brain's chat leaves out of its current thread.
+// running says Brain is at work now; the answer is whether that is on a Work's
+// event alone, so that the chat does not say Working for it. Its rows wait
+// aside until the turn ends, so none is drawn and then taken away.
 func (s *Service) AnnotateAside(events []work.CodexConversationEvent, running bool) bool {
 	if s == nil || s.store == nil {
 		return false
@@ -194,106 +327,108 @@ func (s *Service) AnnotateAside(events []work.CodexConversationEvent, running bo
 	return s.store.annotateAside(events, running)
 }
 
+// AnnotatePageAside marks the same rows in another part of the chat: a page of
+// its history, an earlier thread.
+func (s *Service) AnnotatePageAside(events []work.CodexConversationEvent) {
+	if s != nil && s.store != nil {
+		s.store.annotatePageAside(events)
+	}
+}
+
 func (s *Store) annotateAside(events []work.CodexConversationEvent, running bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	known := s.hostTurnsLocked()
-	turns := known.list
-	works := s.presentation.BrainWork
-	opens := map[string]*Work{}
-	// The Work the person can open: its page has what the chat leaves out.
-	workOf := func(id string) *Work {
-		item, known := opens[id]
-		if !known {
-			if at := workIndex(works, id); at >= 0 && !s.programWork(works[at]) {
-				item = &works[at]
-			}
-			opens[id] = item
-		}
-		return item
+	places, err := s.chatPlacesLocked()
+	if err != nil {
+		return false
 	}
+	s.onEvent = time.Time{}
+	if turns := places.known.list; running && len(turns) > 0 {
+		newest := turns[len(turns)-1]
+		if newest.end.IsZero() && places.opened(newest.workID) != nil && !places.personWrote(newest.start, time.Time{}) {
+			s.onEvent = newest.start
+		}
+	}
+	places.annotate(events)
+	return !s.onEvent.IsZero()
+}
 
-	var seen []*asideTurn
-	byTurn := map[int]*asideTurn{}
+func (s *Store) annotatePageAside(events []work.CodexConversationEvent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if places, err := s.chatPlacesLocked(); err == nil {
+		places.annotate(events)
+	}
+}
+
+// waits says whether Brain is on the turn now, for a Work's event alone.
+func (p *chatPlaces) waits(of int) bool {
+	turn := p.known.list[of]
+	return turn.end.IsZero() && !p.s.onEvent.IsZero() && turn.start.Equal(p.s.onEvent)
+}
+
+func (p *chatPlaces) annotate(events []work.CodexConversationEvent) {
+	steps := map[int]bool{}
 	for index := range events {
 		event := &events[index]
-		if event.Source == workResultConversationSource {
-			event.Aside = midwayResult(event, workOf(event.WorkID))
+		message := event.Kind == timelineKindAssistantMessage || event.Kind == timelineKindUpdate
+		if !message && !stepOfBrain(*event) {
 			continue
 		}
 		at, ok := exactProviderEventTimestamp(*event)
 		if !ok {
 			continue
 		}
-		// The newest turn that began by then, if it still ran.
-		of := sort.Search(len(turns), func(i int) bool { return turns[i].start.After(at) }) - 1
-		if of < 0 {
-			continue
-		}
-		turn := turns[of]
-		newest := of == len(turns)-1
-		if turn.end.IsZero() && !newest || !turn.end.IsZero() && at.After(turn.end) {
-			continue
-		}
-		part := byTurn[of]
-		if part == nil {
-			part = &asideTurn{turn: turn, last: -1}
-			byTurn[of] = part
-			seen = append(seen, part)
-		}
+		of := p.turnAt(at)
 		switch {
-		case event.Kind == timelineKindUserMessage:
-			part.cut = part.cut || event.Origin != work.ConversationOriginProvider && !work.IsDirectWorkEventPresentationInput(event.Body)
-		case part.cut:
-		case event.Kind == timelineKindAssistantMessage || event.Kind == timelineKindUpdate:
-			if event.Body != asks.Nothing {
-				part.last = len(part.rows)
+		case of < 0:
+		case p.waits(of):
+			event.Aside = !staysInChat(*event)
+		case !p.quiet(of):
+		case message:
+			id := strings.TrimSpace(event.ID)
+			p.messages(of, func(item *TimelineItem) bool {
+				if item.ID != id {
+					return true
+				}
+				event.Aside = p.leaves(item, of) && !staysInChat(*event)
+				return false
+			})
+		default:
+			leave, known := steps[of]
+			if !known {
+				leave = p.stepsLeave(of)
+				steps[of] = leave
 			}
-			part.rows = append(part.rows, index)
-		case stepOfBrain(*event):
-			part.rows = append(part.rows, index)
+			event.Aside = leave
 		}
 	}
-
-	onEvent := false
-	if running && len(turns) > 0 {
-		newest := turns[len(turns)-1]
-		part := byTurn[len(turns)-1]
-		onEvent = newest.end.IsZero() && workOf(newest.workID) != nil && (part == nil || !part.cut)
-	}
-	for _, part := range seen {
-		if workOf(part.turn.workID) == nil {
-			continue
-		}
-		waits := onEvent && part.turn == turns[len(turns)-1]
-		quiet := part.last < 0
-		progress := !quiet && onlyProgress(events[part.rows[part.last]])
-		wentOn := waits || quiet || known.wentOn(part.turn)
-		for _, index := range part.rows {
-			event := &events[index]
-			switch {
-			case staysInChat(*event) || !wentOn:
-			case waits || quiet || progress, onlyProgress(*event):
-				event.Aside = true
-			}
-		}
-	}
-	return onEvent
 }
 
-// midwayResult says whether a Worker's result is one its Work went on from: a
-// finished Work keeps its last one in the chat, and what did not simply come
-// back done stays too.
-func midwayResult(event *work.CodexConversationEvent, item *Work) bool {
-	if item == nil || event.Status != "session.done" {
+// unseen says whether the person had not been shown a message of Brain's when
+// they wrote: it is only on its Work's page, or it still waited for the end of
+// the turn they wrote in. A turn whose end is not known may have run until the
+// next one began.
+func (s *Store) unseen(item TimelineItem, wrote time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	places, err := s.chatPlacesLocked()
+	if err != nil {
 		return false
 	}
-	switch event.WorkAttention {
-	case "", "none", "done":
-	default:
+	of := places.turnAt(item.CreatedAt)
+	if of < 0 {
 		return false
 	}
-	return item.Status != WorkDone || !event.WorkResultCurrent
+	if places.leaves(&item, of) {
+		return true
+	}
+	turns := places.known.list
+	end := turns[of].end
+	if end.IsZero() && of+1 < len(turns) {
+		end = turns[of+1].start
+	}
+	return places.opened(turns[of].workID) != nil && !shownInText.MatchString(item.Body) && (end.IsZero() || !wrote.After(end))
 }
 
 // stepOfBrain is a tool call or a thought between Brain's words; any other row
@@ -304,10 +439,6 @@ func stepOfBrain(event work.CodexConversationEvent) bool {
 		return event.Choice == nil
 	}
 	return false
-}
-
-func onlyProgress(event work.CodexConversationEvent) bool {
-	return event.Progress && !staysInChat(event)
 }
 
 // shownInText is what a message shows or hands over: a block Mewla draws, a

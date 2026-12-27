@@ -43,6 +43,9 @@ type Store struct {
 	standingWork atomic.Value
 	turnCache    turnReadCache
 	hostTurns    hostTurns
+	// onEvent is when the turn began that Brain is on now for a Work's event
+	// alone, as the live chat last knew it (aside.go).
+	onEvent time.Time
 
 	// workWorkers caches state/work_workers.jsonl (work_workers.go) under its
 	// own lock: the snapshot reads it while holding mu.

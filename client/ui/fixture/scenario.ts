@@ -156,6 +156,9 @@ const earlierThread = Array.from({ length: 40 }, (_, i) => {
   if (i === 20) return reply("三个 PR 都审过、已合并，线上核对过：\n\n- **#83：** 债券发行文件分析的报告末尾固定加上免责声明。\n- **#84：** 宏观日历在对话里先读已发布的快照，说明里写的参数都对得上。\n- **#85：** 研究报告里每项估算都写明「在什么情况下不再成立」。\n\n另见 `宏观.md`。", minutesAgo);
   if (i === 22) return user("宏观日历现在能用了吗？", minutesAgo);
   if (i === 30) return reply("The staging deploy is green; production waits for the rate-limit fix.", minutesAgo);
+  // Two that the chat leaves to their Work's page (`aside`): Find still goes to them.
+  if (i === 33) return { ...reply("Handed the footer to a second Worker.", minutesAgo), aside: true };
+  if (i === 35) return { ...reply("The second Worker sent the footer back.", minutesAgo), aside: true };
   return i % 2 === 0 ? user(`Earlier question ${i / 2 + 1}`, minutesAgo) : reply(`Earlier answer ${(i + 1) / 2}.`, minutesAgo);
 });
 

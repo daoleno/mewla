@@ -57,6 +57,8 @@ const view = signal<HistoryWindow | null>(null);
 /** Each new view is a new list (it opens at its hit). */
 const viewKey = signal(0);
 const focusRow = signal<string | null>(null);
+/** The message the view was last sent to. */
+const shownId = signal("");
 const focusTick = signal(0);
 /** Opened at what Brain asked there: its card is brought into view and marked. */
 const openedAsk = signal("");
@@ -97,6 +99,7 @@ function clearView(): void {
 /** Shows the hit in its thread: in the view already open when it holds the hit, else in a view opened there. */
 function show(hit: Pick<HistoryHit, "id" | "threadId" | "who" | "workId">): void {
   const row = rowIdOfHit(hit);
+  shownId.set(hit.id);
   const open = untracked(view);
   if (open && open.threadId === hit.threadId && open.events.some((event) => event.id === hit.id)) {
     focusRow.set(row);
@@ -347,9 +350,13 @@ const QUIET = { scroll: () => {}, rest: () => {}, dragStart: () => {} };
 function HitView(props: { capsuleTop: () => number; under?: () => number }) {
   const timeline = createChatTimeline("brain");
   const base = initialInterfaceChatThreadState("find");
+  // What the chat leaves to a Work's page (`aside`) is drawn here where it is a match: Find never stands on nothing.
+  const found = computed(() => new Set([...(result()?.hits ?? []).map((hit) => hit.id), shownId()]));
   const rows = computed(() => {
     const open = view();
-    return open ? timeline({ ...base, conversation: normalizeCodexConversation({ available: true, events: open.events }) }) : [];
+    if (!open) return [];
+    const events = open.events.map((event) => (event.aside === true && found().has(String(event.id)) ? { ...event, aside: false } : event));
+    return timeline({ ...base, conversation: normalizeCodexConversation({ available: true, events }) });
   });
   // A reply that streamed has a row id of its own: its row is the one with the message's id.
   const row = computed(() => {

@@ -95,6 +95,12 @@ func TestWorkThreadKeepsTheNewestItems(t *testing.T) {
 	if len(thread) != workThreadItemLimit || earlier != 11 {
 		t.Fatalf("len=%d earlier=%d", len(thread), earlier)
 	}
+	// What the chat left to the page is never left out of it.
+	src.brain[0].Progress = true
+	thread, earlier = buildWorkThread(src, noMentions)
+	if len(thread) != workThreadItemLimit+1 || earlier != 10 || thread[0].State != WorkThreadProgress {
+		t.Fatalf("len=%d earlier=%d first=%+v", len(thread), earlier, thread[0])
+	}
 	long, clipped := clipThreadText(strings.Repeat("字", workThreadTextLimit+5))
 	if !clipped || !strings.HasSuffix(long, "…") {
 		t.Fatalf("a long text is clipped")

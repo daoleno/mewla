@@ -3383,7 +3383,9 @@ func (s *Server) brainScopedConversationWithHost(scopeKey string, conversation w
 		return brainConversationEventLess(uniqueEvents[left], uniqueEvents[right])
 	})
 	running := liveActivity != nil && liveActivity.Status == work.ProviderActivityRunning
-	if s.brain.AnnotateAside(uniqueEvents, running) {
+	if !isCurrentThread {
+		s.brain.AnnotatePageAside(uniqueEvents)
+	} else if s.brain.AnnotateAside(uniqueEvents, running) {
 		onEvent := *liveActivity
 		onEvent.Aside = true
 		liveActivity = &onEvent

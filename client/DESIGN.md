@@ -875,13 +875,17 @@ the Work is current; a tap still opens the result itself, so you read what
 came back before you accept it.
 
 Where a Worker stands is no row of Brain's chat (owner 12-28): the daemon marks
-those rows (`aside`, `daemon/brain/aside.go`), by the line Brain ended its message
-with, and `createChatTimeline` leaves them out, with "Working" while Brain is only on
-a Work's event. The phone's state line (on wide, the pane's Work list) says
-what runs; the Work's page has Brain's words in Process. The records keep what the
-line alone would lose: a turn a Work was closed in, a failure, a Work left with no
-Worker on it. Asks, cards, files, pictures, links, failures and a finished Work's
-result are never marked.
+those rows (`aside`, `daemon/brain/aside.go`), and `createChatTimeline` leaves
+them out, with "Working" while Brain is only on a Work's event. Only a message
+that itself ends with Brain's progress line leaves, and the tool steps of a turn
+none of whose messages stays. The daemon decides it from the stored chat and the
+records, so a row has one place on every device and page. The phone's state line
+(on wide, the pane's Work list) says what runs; the Work's page has Brain's words
+in Process. A marked message still stays when the person wrote in its turn, when
+a Work was closed in it, on a failure, with no Worker left on the Work, with no
+recorded end, and when the Work's page does not list it. Asks, cards (a Worker's
+result among them), files, pictures and links never leave. Find draws a match
+the chat leaves out, in its place.
 
 In the conversation, every Work result is a full slip (`WorkSlip`):
 executor · project · time, the state, the title and one line. A Work's slip

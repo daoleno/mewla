@@ -32,7 +32,7 @@ func TestAWorksEventIsNotInTheChatWhileBrainIsOnIt(t *testing.T) {
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	began := time.Now().UTC().Add(-time.Minute)
+	began := time.Now().UTC().Add(time.Second) // after its Work
 	at := func(second int) string {
 		return began.Add(time.Duration(second) * time.Second).Format(time.RFC3339Nano)
 	}
@@ -61,6 +61,7 @@ func TestAWorksEventIsNotInTheChatWhileBrainIsOnIt(t *testing.T) {
 	}
 	provider := func(status work.ProviderActivityStatus, end string) work.CodexConversation {
 		events := []work.CodexConversationEvent{
+			{ID: "first", Seq: 0, Timestamp: at(-30), Kind: "user_message", Role: "user", Body: "Raise the upload limit."},
 			{ID: "step", Seq: 1, Timestamp: at(2), Kind: "command", Command: "mewla work list"},
 			{ID: "end", Seq: 2, Timestamp: at(5), Kind: "assistant_message", Role: "assistant", Body: end},
 		}
@@ -80,7 +81,7 @@ func TestAWorksEventIsNotInTheChatWhileBrainIsOnIt(t *testing.T) {
 		return strings.Join(out, " "), merged.Activity
 	}
 
-	running := provider(work.ProviderActivityRunning, "Sent back to the Worker.")
+	running := provider(work.ProviderActivityRunning, "Sent back to the Worker.\n\n<!--progress-->")
 	aside, activity := read(onEvent(nil), running)
 	if aside != "step end" || activity == nil || !activity.Aside {
 		t.Fatalf("while it runs %q is aside, activity %+v", aside, activity)

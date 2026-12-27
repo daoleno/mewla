@@ -83,6 +83,29 @@ func writes(id string, second int, body string) work.CodexConversationEvent {
 // leaves lists the rows the chat leaves out, and whether it says Working.
 func (d *asideDay) leaves(running bool, events ...work.CodexConversationEvent) (string, bool) {
 	d.t.Helper()
+	d.stores("chat", events...)
+	return d.shows(running, events...)
+}
+
+// stores writes the messages into the chat, as they are before any app is
+// sent a part of it. A tool step is never in it.
+func (d *asideDay) stores(threadID string, events ...work.CodexConversationEvent) {
+	d.t.Helper()
+	items := []TimelineItem{}
+	for _, event := range withoutStatements(events) {
+		if item, ok := timelineItemFromProviderEvent(threadID, "host", event); ok && event.Kind != "command" {
+			if event.Kind == timelineKindUserMessage && event.Origin == "" {
+				item.Origin = "" // the person's own, as the app sent it
+			}
+			items = append(items, item)
+		}
+	}
+	d.store.timelineCache = timelineReadCache{valid: true, items: items}
+}
+
+// shows is what an app is sent of these rows of the chat.
+func (d *asideDay) shows(running bool, events ...work.CodexConversationEvent) (string, bool) {
+	d.t.Helper()
 	events = withoutStatements(events)
 	onEvent := d.store.annotateAside(events, running)
 	var out []string
@@ -110,7 +133,12 @@ func TestATurnThatOnlySaysWhereAWorkerStandsLeavesTheChat(t *testing.T) {
 	d := newAsideDay(t)
 	d.turn("w1", 10, 30)
 	note, tool, tool2 := says("note", 12, "Reading the review."), step("s1", 14), step("s2", 16)
-	d.expect("progress", "note s1 s2 end", false, note, tool, tool2, says("end", 30, "Sent back to the Worker for the missing test."+progress))
+	d.expect("progress", "s1 s2 end", false, tool, tool2, says("end", 30, "Sent back to the Worker for the missing test."+progress))
+	d.expect("each marked", "note s1 end", false, says("note", 12, "Reading the review."+progress), tool, says("end", 30, "Sent back."+progress))
+	// The mark is a message's own: one without it stays, and its steps with it.
+	d.expect("a note before it", "end", false, note, tool, tool2, says("end", 30, "Sent back to the Worker for the missing test."+progress))
+	d.expect("a result before it", "end", false, says("live", 12, "The upload limit is live: 200 MB now."), says("end", 30, "Next step handed on."+progress))
+	d.expect("a failure before it", "end", false, says("lost", 12, "The backup lost 3 days of photos."+nothing), tool, says("end", 30, "Next step handed on."+progress))
 	d.expect("a delivery", "", false, note, tool, tool2, says("end", 30, "The upload limit is live."+nothing))
 	d.expect("not said", "", false, note, tool, tool2, says("end", 30, "The upload limit is live."))
 	d.expect("without words", "s1 s2", false, tool, tool2)
@@ -136,7 +164,7 @@ func TestWhatIsForThePersonNeverLeavesTheChat(t *testing.T) {
 		"a link in a list": "- [the page](page.html)",
 	} {
 		d.expect(what, "", false, step("s", 12), says("end", 30, body+progress))
-		d.expect(what+", mid-turn", "s2 end", false, says("shown", 12, body), step("s2", 13), says("end", 30, "Handed on."+progress))
+		d.expect(what+", mid-turn", "end", false, says("shown", 12, body+progress), step("s2", 13), says("end", 30, "Handed on."+progress))
 	}
 	for _, body := range []string{"3/4 checks passed.", "and/or later", "Half of it (2/3) is done; a < b"} {
 		d.expect(body, "end", false, says("end", 30, body+progress))
@@ -157,7 +185,7 @@ func TestWhatIsForThePersonNeverLeavesTheChat(t *testing.T) {
 // Progress is what a Work goes on from. A result Brain ended as progress by
 // mistake has no link or file to keep it in the chat; the records do.
 func TestAResultEndedAsProgressStays(t *testing.T) {
-	rows := []work.CodexConversationEvent{says("note", 12, "Reading the review."), says("mid", 14, "Checked."+progress), says("end", 30, "The upload limit is live."+progress)}
+	rows := []work.CodexConversationEvent{says("note", 12, "Reading the review."+progress), says("mid", 14, "Checked."+progress), says("end", 30, "The upload limit is live."+progress)}
 	for _, day := range []struct {
 		what, leaves string
 		with         func(d *asideDay)
@@ -200,10 +228,66 @@ func TestAResultEndedAsProgressStays(t *testing.T) {
 func TestATurnThePersonWroteInIsTheirs(t *testing.T) {
 	d := newAsideDay(t)
 	d.turn("w1", 10, 60)
-	d.expect("after their message", "a", false, says("a", 12, "Sent back."+progress), writes("mine", 20, "And the header?"), step("s", 22), says("b", 60, "It is running."+progress))
+	rows := []work.CodexConversationEvent{says("a", 12, "Sent back."+progress), writes("mine", 20, "And the header?"), step("s", 22), says("b", 60, "It is running."+progress)}
+	d.expect("they wrote in it", "", false, rows...)
+	// A row's place is the chat's, not that of the part an app was sent.
+	for from := range rows {
+		for to := from + 1; to <= len(rows); to++ {
+			if got, _ := d.shows(false, rows[from:to]...); got != "" {
+				t.Errorf("rows %d to %d alone: %q leaves the chat", from, to, got)
+			}
+		}
+	}
 	other := writes("theirs", 20, "summary")
 	other.Origin = work.ConversationOriginProvider
 	d.expect("the agent's own record is not the person", "s b", false, other, step("s", 22), says("b", 60, "Handed on."+progress))
+	other.Origin, other.Body = "", "<mewla_work_event>"
+	d.expect("they wrote before it, and after", "b", false, writes("before", 5, "Hi"), says("b", 60, "Handed on."+progress), writes("after", 70, "And?"))
+}
+
+// Whatever part of the chat an app is sent, a row in it has the one place.
+func TestARowsPlaceIsTheSameInEveryPart(t *testing.T) {
+	d := newAsideDay(t)
+	d.turn("w1", 10, 30)
+	d.turn("w1", 40, 60)
+	rows := []work.CodexConversationEvent{says("live", 12, "The upload limit is live."), step("s1", 14), says("a", 30, "Handed on."+progress), step("s2", 45), says("b", 60, "Sent back."+progress)}
+	d.stores("chat", rows...)
+	want := map[string]bool{"a": true, "s2": true, "b": true}
+	for from := range rows {
+		for to := from + 1; to <= len(rows); to++ {
+			out, _ := d.shows(false, rows[from:to]...)
+			for _, row := range rows[from:to] {
+				if got := slices.Contains(strings.Fields(out), row.ID); got != want[row.ID] {
+					t.Errorf("rows %d to %d: %s aside %v", from, to, row.ID, got)
+				}
+			}
+		}
+	}
+}
+
+// After New chat Brain writes about the Work where its page does not look:
+// what the page does not list stays in the chat.
+func TestARowLeavesOnlyForAPageThatListsIt(t *testing.T) {
+	d := newAsideDay(t)
+	d.turn("w1", 10, 30)
+	end := says("end", 30, "Handed on."+progress)
+	for _, one := range []struct{ what, work, wrote, leaves string }{
+		{"the chat the Work began in", "chat", "chat", "end"}, {"a new chat", "chat", "chat 2", ""}, {"a Work from before chats were named", "", "chat 2", "end"},
+	} {
+		d.store.presentation.BrainWork[0].SourceThreadID = one.work
+		d.stores(one.wrote, end)
+		if got, _ := d.shows(false, end); got != one.leaves {
+			t.Errorf("%s: %q leaves the chat, want %q", one.what, got, one.leaves)
+		}
+		listed := brainRowsAboutWork(d.store.timelineCache.items, d.store.presentation.BrainTurns, d.store.presentation.BrainWork[0], map[string]bool{"w1": true})
+		if (len(listed) == 1) != (one.leaves != "") {
+			t.Errorf("%s: the page lists %d rows", one.what, len(listed))
+		}
+	}
+	d.store.presentation.BrainWork[0].SourceThreadID = ""
+	d.expect("longer than the page shows", "", false, says("end", 30, strings.Repeat("word ", workThreadTextLimit/4)+progress))
+	d.store.presentation.BrainWork[0].CreatedAt = daySecond(40)
+	d.expect("written before the Work", "", false, end)
 }
 
 // A Work without a page of its own keeps its rows in the chat: they would be
@@ -229,9 +313,26 @@ func TestARunningTurnWaitsAside(t *testing.T) {
 	if got, onEvent := d.leaves(true, rows...); got != "note s" || !onEvent {
 		t.Errorf("running: %q aside, on an event %v", got, onEvent)
 	}
+	// A page of its history says the same meanwhile, and after.
+	page := func(rows []work.CodexConversationEvent) (out string) {
+		rows = withoutStatements(slices.Clone(rows))
+		d.store.annotatePageAside(rows)
+		for _, row := range rows {
+			if row.Aside {
+				out += row.ID
+			}
+		}
+		return out
+	}
+	if got := page(rows[1:]); got != "notes" {
+		t.Errorf("running, on a page: %q aside", got)
+	}
+	if d.leaves(false, rows...); page(rows[1:]) != "" {
+		t.Error("stopped, on a page: still aside")
+	}
 	ask := says("ask", 15, "```mewla-ask\nMerge it?\n+ Merge\n- Wait\n```")
-	d.expect("an ask at once", "note s", true, append(rows, ask)...)
-	mine := append(rows, writes("mine", 16, "How is it going?"), step("s2", 17))
+	d.expect("an ask at once", "note s", true, append(slices.Clone(rows), ask)...)
+	mine := append(slices.Clone(rows), writes("mine", 16, "How is it going?"), step("s2", 17))
 	if got, onEvent := d.leaves(true, mine...); got != "" || onEvent {
 		t.Errorf("the person wrote: %q aside, on an event %v", got, onEvent)
 	}
@@ -239,23 +340,81 @@ func TestARunningTurnWaitsAside(t *testing.T) {
 	if got, onEvent := d.leaves(false, rows...); got != "" || onEvent {
 		t.Errorf("stopped: %q aside, on an event %v", got, onEvent)
 	}
-	d.expect("stopped after its last word", "note s end", false, append(rows, says("end", 20, "Handed on."+progress))...)
+	d.expect("stopped after its last word", "", false, append(slices.Clone(rows), says("end", 20, "Handed on."+progress))...)
 	d.turn("w1", 100, 110)
-	d.expect("an older turn whose end is not known", "", false, append(rows, says("end", 20, "Handed on."+progress))...)
+	d.expect("an older turn whose end is not known", "", false, append(slices.Clone(rows), says("end", 20, "Handed on."+progress))...)
 }
 
-func TestAResultItsWorkWentOnFromLeavesTheChat(t *testing.T) {
-	d := newAsideDay(t)
-	card := func(id, workID, status, attention string, current bool) work.CodexConversationEvent {
-		return work.CodexConversationEvent{ID: id, Timestamp: daySecond(9).Format(time.RFC3339Nano), Kind: "status", Source: workResultConversationSource,
-			WorkID: workID, Status: status, WorkAttention: attention, WorkResultCurrent: current}
+// A Worker's result has no mark of Brain's: its card is in the chat whatever
+// its Work does next.
+func TestAWorkersResultNeverLeavesTheChat(t *testing.T) {
+	for _, status := range []WorkStatus{WorkOpen, WorkRunning, WorkWaiting, WorkNeedsInput, WorkDone, WorkCancelled} {
+		for _, current := range []bool{true, false} {
+			d := newAsideDay(t)
+			d.store.presentation.BrainWork[0].Status = status
+			d.turn("w1", 5, 0)
+			card := work.CodexConversationEvent{ID: "card", Timestamp: daySecond(9).Format(time.RFC3339Nano), Kind: "status", Source: workResultConversationSource,
+				WorkID: "w1", Status: "session.done", WorkAttention: "done", WorkResultCurrent: current}
+			for _, running := range []bool{true, false} {
+				d.expect(fmt.Sprint(status, current, running), "", running, card)
+			}
+		}
 	}
-	d.expect("results", "midway unreviewed earlier", false,
-		card("midway", "w1", "session.done", "done", false), card("unreviewed", "w1", "session.done", "", true),
-		card("earlier", "w2", "session.done", "none", false), card("finished", "w2", "session.done", "done", true),
-		card("failed", "w1", "session.failed", "failed", true), card("not delivered", "w1", "session.done", "failed", true),
-		card("asks", "w1", "session.needs_input", "", true), card("unsure", "w1", "session.uncertain", "", true),
-		card("unknown", "gone", "session.done", "done", true))
+}
+
+// What the person's "ok" answers is a message they had seen.
+func TestTheJudgeHearsOnlyWhatThePersonHadSeen(t *testing.T) {
+	store, _, _, threadID := newUserActionService(t)
+	store.now = func() time.Time { return daySecond(20_000) }
+	item, err := store.CreateWork(Work{ID: "work-00000001", Title: "Upload limit", Objective: "raise it", CompletionPolicy: CompletionBounded, SourceThreadID: threadID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := []work.CodexConversationEvent{
+		writes("first", 4, "Raise the upload limit."), says("asked", 5, "Shall the limit be 200 MB?"+nothing), says("p1", 25, "Sent back for the missing test."+progress), writes("ok1", 60, "ok"),
+		says("mid", 110, "The header moved."), writes("ok2", 115, "ok"), says("end", 120, "The header is fixed."+nothing), writes("ok3", 130, "ok"),
+	}
+	if err := store.MaterializeProviderConversation(threadID, work.CodexConversation{Available: true, SessionID: "provider-1", Events: events}); err != nil {
+		t.Fatal(err)
+	}
+	database, err := store.loadPresentationLocked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	database.BrainWork[0].CreatedAt = daySecond(2)
+	for index, at := range []int{20, 100} {
+		end, back := daySecond(at+22), daySecond(at+30)
+		database.BrainTurns = append(database.BrainTurns,
+			TurnRecord{SessionID: "host", TurnID: fmt.Sprint("t", index), WorkID: item.ID, HostHandling: true, Status: watcher.TurnDone, AcceptedAt: daySecond(at), SettledAt: &end, UpdatedAt: end},
+			TurnRecord{SessionID: "mh-a", TurnID: fmt.Sprint("w", index), WorkID: item.ID, Status: watcher.TurnDone, AcceptedAt: daySecond(at + 12), SettledAt: &back, UpdatedAt: back})
+	}
+	if err := store.persistPresentationLocked(database); err != nil {
+		t.Fatal(err)
+	}
+	var rows []string
+	found, err := store.db.Query(`SELECT seq FROM timeline WHERE json_extract(body, '$.body') = 'ok' ORDER BY seq`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seqs []int64
+	for found.Next() {
+		var seq int64
+		if err := found.Scan(&seq); err != nil {
+			t.Fatal(err)
+		}
+		seqs = append(seqs, seq)
+	}
+	_ = found.Close()
+	for _, seq := range seqs {
+		said, _ := store.brainSaidBefore(seq, 0, item.ID)
+		rows = append(rows, said)
+	}
+	// The first was sent after a message only the Work's page has, the second
+	// while Brain was still on the event it wrote "The header moved." for.
+	want := []string{"Shall the limit be 200 MB?", "Shall the limit be 200 MB?", "The header is fixed."}
+	if !slices.Equal(rows, want) {
+		t.Errorf("before each ok the judge hears\n%q\nwant\n%q", rows, want)
+	}
 }
 
 // The stored row is, byte for byte, the row of the same message ended with

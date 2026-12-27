@@ -95,13 +95,7 @@ func (s *Server) handleHistoryPage(conn *websocket.Conn, req historyRequest) {
 		s.sendErrorWithRequestID(conn, req.RequestID, "brain_history_page_failed", err.Error())
 		return
 	}
-	s.brain.AnnotateAside(events, false)
-	for index := range events {
-		// The message the page was opened at is what the person came for.
-		if events[index].ID == strings.TrimSpace(req.ID) {
-			events[index].Aside = false
-		}
-	}
+	s.brain.AnnotatePageAside(events)
 	s.sendJSON(conn, map[string]any{
 		"type":       "brain_history_page",
 		"request_id": req.RequestID,

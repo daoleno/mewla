@@ -341,6 +341,8 @@ type timelineReadCache struct {
 	// threads holds what a reader of one thread derives from items. Replacing
 	// or extending the timeline drops it with the rows it was built from.
 	threads map[string]*timelineThreadView
+	// said is who wrote when (aside.go), dropped as threads is.
+	said *chatSaid
 }
 
 // timelineThreadView is one thread's rows as the readers of a thread need
@@ -502,7 +504,7 @@ func (s *Store) appendTimelineItemLocked(item TimelineItem) (TimelineItem, error
 			s.timelineCache = timelineReadCache{}
 		} else {
 			s.timelineCache.items = append(s.timelineCache.items, stored)
-			s.timelineCache.threads = nil
+			s.timelineCache.threads, s.timelineCache.said = nil, nil
 		}
 	}
 	s.rev.Add(1)
