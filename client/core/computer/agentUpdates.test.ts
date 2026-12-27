@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { agentKindOf, behindNote, waitNote } from "./agentUpdates";
+import { agentKindOf, behindNote, couldNotUpdate, waitNote } from "./agentUpdates";
 
 describe("an agent that stays behind", () => {
   test("one that is current, or on its way, says nothing", () => {
@@ -32,5 +32,13 @@ describe("an agent that stays behind", () => {
   test("Antigravity's command is agy", () => {
     expect(agentKindOf("agy")).toBe("antigravity");
     expect(agentKindOf("codex")).toBe("codex");
+  });
+});
+
+describe("an update that did not happen", () => {
+  test("is one that failed, an agent that does not start, or one that takes an administrator; a version the person holds is not", () => {
+    const codex = { id: "codex", version: "0.177.4", latest: "0.180.0" };
+    for (const reason of ["failed", "broken", "not_writable"]) expect(couldNotUpdate({ ...codex, reason })).toBe(true);
+    for (const reason of [undefined, "skipped", "in_app", "pinned", "turned_off", "notify"]) expect(couldNotUpdate({ ...codex, reason })).toBe(false);
   });
 });
