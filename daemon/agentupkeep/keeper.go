@@ -63,10 +63,11 @@ func (k *Keeper) Run(ctx context.Context) {
 
 // Launching is called before a Session starts the agent: it waits for the end
 // of an install that replaces it.
-func (k *Keeper) Launching(id string) {
+func (k *Keeper) Launching(ctx context.Context, id string) error {
 	if agent := k.agent(id); agent != nil {
-		agent.Launching()
+		return agent.launch(ctx)
 	}
+	return ctx.Err()
 }
 
 // Installing reports whether an agent is being replaced now.

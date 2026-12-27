@@ -98,10 +98,11 @@ func (c *computer) keeper(state string) *keeper {
 	k := New(Options{StateDir: state, AtWork: func(string) bool { return c.atWork }}).agent("codex")
 	k.resolve = func(string) (agentcopy.Copy, error) { return agentcopy.Copy{Program: "/x/codex"}, nil }
 	k.version = func(context.Context, string, []string) (string, error) {
-		if c.installed != "" { // a test may set it by hand
-			c.put(c.installed)
-		}
 		raw, _ := os.ReadFile(c.file())
+		if c.installed != "" && c.installed != string(raw) { // a test may set it by hand
+			c.put(c.installed)
+			raw = []byte(c.installed)
+		}
 		if len(raw) == 0 {
 			return "", errors.New("it does not start")
 		}

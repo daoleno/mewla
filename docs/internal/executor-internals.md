@@ -335,7 +335,10 @@ keep their existing handling rules. A final presence check prevents spawn from
 `daemon/agentupkeep` does it (`agentupkeep.Keeper`; it runs
 only in the daemon on the default state folder, never in one beside it or with
 `MEWLA_BRAIN_HOST_EXECUTOR=none`). `agentcopy.Resolve` finds the copy a Session
-starts and what installed it, through mise shims.
+starts and what installed it, through mise shims. The lookup follows the
+same interactive login shell as the Session. Before a write, the keeper
+refreshes the exported preferences and verifies the command path again.
+An unresolved shim, a function or a conflicting shell prevents a write.
 
 What differs from one agent to the next is a `kind` (`kinds.go`): where it is
 installed from (`install.go`, `install_own.go`), what holds an install back
@@ -361,14 +364,20 @@ only when it happens three times in a row (macOS kills a program with a broken
 signature each time).
 
 An install is noted in the state file before it begins. What it replaces is set
-aside on the same disk (`.mewla-kept`, `keep.go`) and dropped once the new
+aside on the same disk (a unique `.mewla-kept-*` directory, `keep.go`) and dropped once the new
 version has started; if it does not start, it is put back without network. The
 updater outlives the daemon and holds `agent-install.lock`, so a restart does
 not cut it off. A daemon that finds the note waits for that lock and mends what
-is left at once. `Keeper.Launching` holds a launch of that agent until the install is
-over (at most a minute), and Mewla's own update waits for it too. Success is
-read from the version, not the exit code: npm under mise ends with an error
-after an install that took.
+is left at once. The journal identifies the paths held and the files left by
+the command. Recovery and final checks revalidate those files before accepting
+or restoring them. If a separate writer takes over, Mewla drops its own backup
+without marking the external release broken or skipped.
+
+`Keeper.Launching` holds visible, hidden and relaunched Sessions through the
+final check. Cancellation, a two-minute timeout or unfinished recovery returns
+a launch error. Mewla's own update waits too. npm under mise can exit 127
+after installing a working version. Homebrew also requires a recorded
+successful exit and a matching executable, target and receipt.
 
 Codex's background service updates itself hourly while its detached updater
 lives. The first Session to run `codex` starts both, so they carry that
@@ -391,8 +400,10 @@ of its updater. A user rollback, policy, incomplete shell probe or unreadable
 settings prevent an install, including on a retry.
 
 `agent_cask.go` verifies the Homebrew receipt, tap, target, pin, dependencies,
-artifacts and checksum. It reads the same brew's JSON again before a scoped
-cask upgrade. The agy wrapper disables the built-in updater. The cask's own
+artifacts and checksum. This includes the Codex cask. After the last brew
+query the keeper rechecks the agent's version, ownership, settings and
+activity before calling upgrade. Only the launcher, affected releases and
+their metadata are eligible for rollback. The agy wrapper disables the built-in updater. The cask's own
 wrapper, metadata and binary are kept together for recovery. Both native and
 cask installations are checked again from the final path before the backup
 is dropped. A new version never gets a second, unconstrained update command.
@@ -407,10 +418,12 @@ An explicit agy executable is passed through the session wrapper. The lookup
 cache follows link changes and atomic file replacements even with matching
 timestamps and sizes. An existing Claude Session can still run the old binary,
 so its model picker uses that executable where the OS identifies it.
+If the file is unlinked, the picker can use an answer for that same Session,
+process ID and start token. Without one, the menu is unavailable.
 
 For the other agents, Grok's and OpenCode's own installers hold
 one file: the one that was tried goes in, and their update command, which would
-download it again, is the second try. For other supported installs of these four agents the agent's own
+download it again, is the second try. For other supported installs outside Homebrew the agent's own
 update command (`kind.update`) goes first, for it knows ways of installing it that
 Mewla does not (`install_other.go`: Vite+, yarn), and `source.Install` second. It is held
 to the copy that Sessions run: `codex update` runs a plain `npm install -g`, which

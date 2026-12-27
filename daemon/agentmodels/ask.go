@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/agentcopy"
+	"github.com/daoleno/mewla/daemon/hostdeps"
 	"github.com/daoleno/mewla/daemon/logonce"
 	"github.com/daoleno/mewla/daemon/procspawn"
 )
@@ -91,6 +92,9 @@ var (
 func Resolve(program string) (path, identity string, err error) {
 	program = strings.TrimSpace(program)
 	key := program + "\x00" + os.Getenv("PATH")
+	if !strings.ContainsAny(program, "/\\") {
+		key += "\x00" + strings.Join(hostdeps.LoginShellPathDirs(), "\x00")
+	}
 	lookupsMu.Lock()
 	entry := lookups[key]
 	if entry == nil {

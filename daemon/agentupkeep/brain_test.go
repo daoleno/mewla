@@ -33,9 +33,14 @@ func (c *brainComputer) keeper(t *testing.T, state string) *keeper {
 		MoveBrain: func(session, _ string) { c.moved <- session },
 	}).agent("claude")
 	k.now = func() time.Time { return c.now }
-	k.older = func(string) string { return "/x/previous/claude" }
+	k.older = func(v string) string { return "/x/previous/" + v }
 	k.resolve = func(string) (agentcopy.Copy, error) { return agentcopy.Copy{Program: "/x/claude"}, nil }
-	k.version = func(context.Context, string, []string) (string, error) { return c.version, nil }
+	k.version = func(_ context.Context, path string, _ []string) (string, error) {
+		if filepath.Dir(path) == "/x/previous" {
+			return filepath.Base(path), nil
+		}
+		return c.version, nil
+	}
 	k.trials = filepath.Join(state, "trials")
 	k.check = func(_ context.Context, tried trial) (verdict, error) {
 		c.checks++
@@ -64,7 +69,7 @@ func (c *brainComputer) movedNow(t *testing.T, want bool, when string) {
 func newBrainComputer() *brainComputer {
 	now := time.Now()
 	return &brainComputer{version: "2.1.351", now: now, moved: make(chan string, 4),
-		brain: Brain{Session: "b1", Agent: "claude", Command: "claude --resume x", StartedAt: now, RestingSince: now, Resumable: true}}
+		brain: Brain{Session: "b1", Agent: "claude", Image: "/x/claude", Command: "claude --resume x", StartedAt: now, RestingSince: now, Resumable: true}}
 }
 
 func TestBrainMovesToTheNewVersionOnceItHasRested(t *testing.T) {
@@ -151,20 +156,24 @@ func TestBrainIsNotMovedToAVersionThatDoesNotGoOn(t *testing.T) {
 	}
 }
 
-// A Brain that is older than this note is on an older version when its program
-// has changed since it started.
-func TestABrainFromBeforeIsBehindWhenItsProgramHasChanged(t *testing.T) {
+// An executable replaced before our first observation cannot prove which
+// version the running Session started on.
+func TestABrainFromBeforeDoesNotMoveWithoutItsSource(t *testing.T) {
 	program := filepath.Join(t.TempDir(), "claude")
 	if err := os.WriteFile(program, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for name, started := range map[string]time.Duration{"since before": -time.Hour, "since after": time.Hour} {
 		c := newBrainComputer()
+		c.brain.Image = program
 		c.brain.Command, c.brain.StartedAt = program+" --resume x", c.now.Add(started)
 		c.now = c.now.Add(2 * time.Hour)
 		c.brain.RestingSince = c.now.Add(-brainRest)
 		c.keeper(t, t.TempDir()).followBrain(context.Background())
-		c.movedNow(t, started < 0, name)
+		c.movedNow(t, false, name)
+		if c.checks != 0 {
+			t.Fatal("tried an unknown source against itself")
+		}
 	}
 }
 
@@ -298,4 +307,32 @@ func TestClaudeBrainNeedsProofFromItsOwnVersion(t *testing.T) {
 	k.rec.ResumedFrom = "2.1.351"
 	k.followBrain(context.Background())
 	c.movedNow(t, true, "resume previously proved")
+}
+
+func TestClaudeBrainUnknownSourceIgnoresAllTrialPairs(t *testing.T) {
+	c := newBrainComputer()
+	c.brain.Image = ""
+	c.brain.ProcessID = 100
+	c.brain.RestingSince = c.now.Add(-2 * brainRest)
+	k := c.keeper(t, t.TempDir())
+	k.rec.Resumed, k.rec.ResumedFrom = c.version, "2.1.350"
+	k.followBrain(context.Background())
+	if k.rec.Brain == nil || k.rec.Brain.Version != "" || c.checks != 0 {
+		t.Fatal(k.rec)
+	}
+	c.movedNow(t, false, "unknown source")
+}
+
+func TestClaudeBrainRejectsTheWrongPreviousFile(t *testing.T) {
+	c := newBrainComputer()
+	k := c.keeper(t, t.TempDir())
+	k.followBrain(context.Background())
+	c.now = c.now.Add(2 * brainRest)
+	c.version = "2.1.358"
+	k.older = func(string) string { return "/x/previous/2.1.349" }
+	k.followBrain(context.Background())
+	if c.checks != 0 {
+		t.Fatal("tried an unrelated old program")
+	}
+	c.movedNow(t, false, "unrelated version")
 }

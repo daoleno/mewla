@@ -50,14 +50,16 @@ type claudeModels struct {
 	// startedAt is when the Session's Claude process started (zero when
 	// unknown). A Claude started again on the same conversation runs its
 	// launch flags, not what the transcript says the one before it ran.
-	startedAt func(worker *classifier.Worker) time.Time
+	startedAt    func(worker *classifier.Worker) time.Time
+	processToken func(int) (string, bool)
 	// onApplied hears each switch Claude took, with the model and the
 	// effort it runs on after it (Brain keeps its own for its next start).
 	onApplied func(worker *classifier.Worker, model, effort string)
 
-	mu      sync.Mutex
-	lists   map[string]claudeModelList
-	applied map[string]claudeChoice
+	mu           sync.Mutex
+	lists        map[string]claudeModelList
+	processMenus map[string]processMenu
+	applied      map[string]claudeChoice
 }
 
 type claudeModelList struct {
@@ -82,7 +84,7 @@ func newClaudeModels(screen claudeScreen, hub *agentevents.Hub) *claudeModels {
 		launchArgs:   workerProcessArgs,
 		later:        newTurnPending(hub),
 		transcriptOf: func(worker *classifier.Worker) string { return claudeTranscriptOf(hub, worker) },
-		startedAt:    claudeStartedAt}
+		startedAt:    claudeStartedAt, processToken: workerproc.StartToken}
 }
 
 // claudeStartedAt is when the Session's process started, a second early
@@ -128,27 +130,37 @@ func (c *claudeModels) claudeCommand(worker *classifier.Worker) string {
 
 var errClaudeNotRunning = errors.New("Claude has not started in this Session yet")
 
-// A native Claude keeps running from its numbered file after the launcher
-// moves on. Read this Session's menu from that file, preserving the launch
-// environment (including an executor's sign-in). Never run the login shell.
-func runningClaude(command string, pid int) string {
+// processMenu belongs to one run of Claude. The same Worker can be
+// relaunched, and the OS can reuse the pid.
+type processMenu struct {
+	pid     int
+	start   string
+	command string
+	models  []work.ClaudeModel
+}
+
+func claudeImage(pid int) string {
 	if pid <= 0 || runtime.GOOS == "windows" {
-		return command
+		return ""
 	}
 	image := platform.ProcessImagePath
 	if runtime.GOOS == "darwin" {
 		image = processPath
 	}
 	path, err := image(pid)
-	if err != nil || !filepath.IsAbs(path) {
-		return command
+	if err != nil || !filepath.IsAbs(path) || strings.HasSuffix(path, " (deleted)") {
+		return ""
 	}
-	return claudeImageCommand(command, path)
+	return path
+}
+
+func isClaudeImage(path string) bool {
+	base := filepath.Base(path)
+	return base == "claude" || base == "claude.exe" || strings.HasSuffix(filepath.Dir(path), "/claude/versions")
 }
 
 func claudeImageCommand(command, path string) string {
-	base := filepath.Base(path)
-	if base != "claude" && base != "claude.exe" && !strings.HasSuffix(filepath.Dir(path), "/claude/versions") {
+	if !isClaudeImage(path) {
 		return command
 	}
 	fields, ok := shellquote.Fields(command)
@@ -174,23 +186,57 @@ func (c *claudeModels) list(ctx context.Context, worker *classifier.Worker) ([]w
 	if command == "" {
 		return nil, errClaudeNotRunning
 	}
-	command = runningClaude(command, worker.ProcessID)
+	pid := worker.ProcessID
+	live := pid > 0 && c.processToken != nil && runtime.GOOS != "windows"
+	var start string
+	original := command
+	if live {
+		var known bool
+		start, known = c.processToken(pid)
+		if !known {
+			return nil, errClaudeNotRunning
+		}
+		image := claudeImage(pid)
+		if !isClaudeImage(image) {
+			// A cask upgrade may remove the file without ending the process.
+			// The new link says nothing about what that process offers.
+			c.mu.Lock()
+			previous := c.processMenus[worker.ID]
+			c.mu.Unlock()
+			if previous.pid == pid && previous.start == start && previous.command == original {
+				return previous.models, nil
+			}
+			return nil, errors.New("the running Claude executable is no longer available")
+		}
+		command = claudeImageCommand(command, image)
+	}
 	_, identity, _ := work.ModelProgram(command)
 	key := command + "\x00" + worker.Cwd + "\x00" + identity
 	c.mu.Lock()
 	cached, ok := c.lists[key]
 	c.mu.Unlock()
-	if ok && identity != "" && time.Since(cached.at) < claudeListFresh {
-		return cached.models, nil
+	if !ok || identity == "" || time.Since(cached.at) >= claudeListFresh {
+		models, err := c.read(ctx, command, worker.Cwd)
+		if err != nil {
+			return nil, err
+		}
+		cached = claudeModelList{models: models, at: time.Now()}
+		c.mu.Lock()
+		c.lists[key] = cached
+		c.mu.Unlock()
 	}
-	models, err := c.read(ctx, command, worker.Cwd)
-	if err != nil {
-		return nil, err
+	if live {
+		if current, ok := c.processToken(pid); !ok || current != start {
+			return nil, errClaudeNotRunning
+		}
+		c.mu.Lock()
+		if c.processMenus == nil {
+			c.processMenus = make(map[string]processMenu)
+		}
+		c.processMenus[worker.ID] = processMenu{pid: pid, start: start, command: original, models: cached.models}
+		c.mu.Unlock()
 	}
-	c.mu.Lock()
-	c.lists[key] = claudeModelList{models: models, at: time.Now()}
-	c.mu.Unlock()
-	return models, nil
+	return cached.models, nil
 }
 
 // ModelsAvailable: Claude runs in the Session. A Session Mewla just made

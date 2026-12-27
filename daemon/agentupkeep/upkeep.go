@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -75,7 +76,7 @@ const (
 	// launchWait bounds how long a Session waits for the end of an install,
 	// and launchGrace is how long a Session that starts counts as at work
 	// before it is one of the daemon's Sessions.
-	launchWait  = time.Minute
+	launchWait  = 2 * time.Minute
 	launchGrace = 30 * time.Second
 	// unaskedTries is how often a new Codex may not answer before the one
 	// that worked is put back.
@@ -160,10 +161,17 @@ type record struct {
 }
 
 type installing struct {
-	From string         `json:"from"`
-	To   string         `json:"to"`
-	Copy agentcopy.Copy `json:"copy"`
-	Kept aside          `json:"kept"`
+	// Original and Written identify each destination across checks and restarts.
+	Original  []string       `json:"original,omitempty"`
+	Written   []string       `json:"written,omitempty"`
+	Digest    string         `json:"digest,omitempty"`
+	Cask      *caskChange    `json:"cask,omitempty"`
+	Finished  bool           `json:"finished,omitempty"`
+	Succeeded bool           `json:"succeeded,omitempty"`
+	From      string         `json:"from"`
+	To        string         `json:"to"`
+	Copy      agentcopy.Copy `json:"copy"`
+	Kept      aside          `json:"kept"`
 	// Broken: From does not start, so there is nothing to go back to.
 	Broken bool `json:"broken,omitempty"`
 	// Unasked counts how often in a row the new one could not be asked
@@ -246,25 +254,48 @@ func (k *keeper) keepRecord(r record) error {
 
 // Launching is called before a Session starts the agent. While an install replaces
 // it there is none to start: the launch waits for the end of it.
-func (k *keeper) Launching() {
-	limit := time.NewTimer(launchWait)
-	defer limit.Stop()
+func (k *keeper) Launching() error {
+	return k.launch(context.Background())
+}
+
+func (k *keeper) launch(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, launchWait)
+	defer cancel()
 	for {
 		k.gateMu.Lock()
 		ended := k.installing
 		if ended == nil {
+			defer k.gateMu.Unlock()
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			k.mu.Lock()
+			pending := k.rec.Installing != nil
+			k.mu.Unlock()
+			if pending {
+				return fmt.Errorf("%s update has not been verified yet. Try again after recovery", k.name)
+			}
 			k.launchedAt = k.now()
-			k.gateMu.Unlock()
-			return
+			return nil
 		}
 		k.gateMu.Unlock()
 		select {
 		case <-ended:
-		case <-limit.C:
-			logger.Warn("a Session starts " + k.name + " while its update is still being installed")
-			return
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for the %s update: %w", k.name, ctx.Err())
 		}
 	}
+}
+
+// Publish the verdict before waking launches. Cancellation leaves the durable
+// install record pending until the next pass can finish recovery.
+func (k *keeper) finishInstall(ctx context.Context, r *record) {
+	if ctx.Err() == nil {
+		k.mu.Lock()
+		k.rec = *r
+		k.mu.Unlock()
+	}
+	k.endInstall()
 }
 
 // Installing reports whether the agent is being replaced now.
@@ -548,7 +579,7 @@ func (k *keeper) pass(ctx context.Context, asked bool, r *record) {
 			r.Latest, r.Reason, r.Cause = "", "", ""
 		}
 	}
-	if !hostdeps.LoginSettingsKnown() {
+	if copy.Unconfirmed || !hostdeps.LoginSettingsKnown() {
 		r.unknownSettings(k.now())
 		return
 	}
@@ -581,7 +612,7 @@ func (k *keeper) alignService(ctx context.Context, copy agentcopy.Copy, path, ve
 // whatever works is better, unless it is only slow and something runs.
 func (k *keeper) passCommand(ctx context.Context, copy agentcopy.Copy, path string, broken, slow bool, r *record) {
 	src, leave := k.source(copy, path)
-	if k.id == "claude" || k.id == "agy" {
+	if k.id == "claude" || k.id == "agy" || copy.Manager == agentcopy.Homebrew {
 		// Never try to repair an unidentifiable installation by installing
 		// over it, or ask for a release against an explicit policy.
 		if broken {
@@ -607,6 +638,10 @@ func (k *keeper) passCommand(ctx context.Context, copy agentcopy.Copy, path stri
 		if why := k.unfit(r.Version); why != nil {
 			leave = why
 		}
+	}
+	if cask, ok := src.(*agentCask); ok && cask.version(cask.installed) != r.Version {
+		r.Reason, r.Command, r.Latest, r.Cause = ReasonManual, cask.Command(), "", ""
+		return
 	}
 	if leave == nil && r.Held != "" {
 		leave = &left{Code: ReasonPinned, Command: src.Command()}
@@ -709,7 +744,7 @@ func (k *keeper) passCommand(ctx context.Context, copy agentcopy.Copy, path stri
 		r.Asked = slow
 		return
 	}
-	defer k.endInstall()
+	defer k.finishInstall(ctx, r)
 	if !hostdeps.LoginSettingsKnown() {
 		r.unknownSettings(k.now())
 		return
@@ -758,34 +793,97 @@ func (k *keeper) install(ctx context.Context, copy agentcopy.Copy, src source, v
 		k.report(k.id+" "+version, what, err)
 	}
 	dir, paths := src.Keeps()
+	cut := &installing{From: r.Version, To: version, Copy: copy, Broken: broken}
+	var staged string
+	switch s := src.(type) {
+	case *nativeUpdate:
+		staged = s.tried
+	case *agentCask:
+		staged = s.tried
+		cut.Cask = &caskChange{From: s.installed, To: s.wanted}
+		if present(filepath.Join(copy.Root, "Caskroom", copy.Package, s.wanted)) {
+			r.Reason = ReasonManual
+			return
+		}
+	}
+	if staged != "" {
+		digest, err := binaryDigest(staged)
+		if err != nil {
+			failed("cannot verify the staged executable", err)
+			return
+		}
+		cut.Digest = digest
+	}
+	if copy.Launcher != "" {
+		for _, p := range paths {
+			cut.Kept.Paths = append(cut.Kept.Paths, asidePath{Path: p})
+		}
+		original, err := revisions(cut.paths())
+		if err != nil {
+			failed("cannot verify the current installation", err)
+			return
+		}
+		cut.Original = original
+	}
 	kept, err := keep(dir, paths)
 	if err != nil {
 		failed("the update was not begun, the working copy cannot be set aside", err)
 		return
 	}
-	r.Installing = &installing{From: r.Version, To: version, Copy: copy, Kept: kept, Broken: broken}
+	cut.Kept = kept
+	r.Installing = cut
 	if err := k.keepRecord(*r); err != nil {
 		_, r.Installing = kept.drop(), nil
 		failed("the update was not begun, it cannot be noted", err)
 		return
 	}
-	k.settle(ctx, src, k.put(ctx, copy, src, trials, version, path), path, r)
+	k.apply(ctx, src, trials, path, r)
 }
 
-// put runs the updater, which goes on should this daemon end.
-func (k *keeper) put(ctx context.Context, copy agentcopy.Copy, src source, trials, version, path string) error {
+// apply takes the lock after backup. A command that outlives this daemon
+// holds it until it finishes. Failure to acquire the lock never permits a write.
+func (k *keeper) apply(ctx context.Context, src source, trials, path string, r *record) {
+	cut := r.Installing
 	wait, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
 	lock, err := takeInstallLock(wait, filepath.Join(k.opts.StateDir, "agent-install.lock"))
-	if err != nil {
-		logger.Warn("an install is not locked", applog.Err(err))
-	} else {
+	if err == nil {
 		defer lock.Close()
+		err = k.beforeWrite(ctx, src, path, cut)
 	}
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if err != nil {
+		_, r.Installing = cut.Kept.drop(), nil
+		var held heldBack
+		switch {
+		case errors.As(err, &held):
+			r.waits(held.why)
+		case errors.Is(err, errPreferencesChanged):
+			r.unknownSettings(k.now())
+		case errors.Is(err, errInstallChanged):
+			r.RetryAt = k.now().Add(pollEvery)
+		case errors.Is(err, errCaskChanged):
+			r.Reason = ReasonManual
+		case errors.Is(err, errCaskPinned):
+			r.Reason = ReasonPinned
+		default:
+			r.Reason, r.Cause, r.RetryAt = ReasonFailed, cause(err), k.now().Add(soon)
+		}
+		return
 	}
-	ctx = outliving(ctx, lock)
+	err = k.put(outliving(ctx, lock), cut.Copy, src, trials, cut.To, path)
+	cut.Finished, cut.Succeeded = true, err == nil
+	if captureErr := cut.capture(); captureErr != nil {
+		r.RetryAt = k.now().Add(pollEvery)
+		return
+	}
+	if saveErr := k.keepRecord(*r); saveErr != nil {
+		r.RetryAt = k.now().Add(pollEvery)
+		return
+	}
+	k.settle(ctx, src, err, path, r)
+}
+
+func (k *keeper) put(ctx context.Context, copy agentcopy.Copy, src source, trials, version, path string) error {
 	if isolatedUpdate(src) {
 		return src.Install(ctx, trials, version)
 	}
@@ -797,7 +895,7 @@ func (k *keeper) put(ctx context.Context, copy agentcopy.Copy, src source, trial
 		src.Tidy()
 		return errors.Join(ownErr, src.Install(ctx, trials, version))
 	}
-	err = src.Install(ctx, trials, version)
+	err := src.Install(ctx, trials, version)
 	if err == nil || ctx.Err() != nil || !holdsTried(src) {
 		return err
 	}
@@ -915,8 +1013,12 @@ func (k *keeper) settle(ctx context.Context, src source, installErr error, path 
 		return
 	}
 	now, err := k.runs(ctx, path, cut.Copy)
-	if ctx.Err() != nil {
-		return // the next daemon goes on from the note
+	if !k.inspectResult(ctx, path, now, r) {
+		return
+	}
+	if cut.Cask != nil && (!cut.Succeeded || installErr != nil || now != cut.To || cut.Cask.verify(cut.Copy, cut.Cask.To) != nil) {
+		k.rejectCask(ctx, path, r, installErr)
+		return
 	}
 	if k.askLater(err, r) {
 		return
@@ -937,7 +1039,10 @@ func (k *keeper) settle(ctx context.Context, src source, installErr error, path 
 	problem, why := errors.Join(installErr, err), causeOf(installErr, err)
 	if err != nil {
 		// Nothing starts any more: put back what did.
-		backErr := cut.Kept.putBack()
+		backErr := k.restore(ctx, path, r)
+		if r.Installing == nil || ctx.Err() != nil {
+			return
+		}
 		problem = errors.Join(problem, backErr)
 		now, err = k.runs(ctx, path, cut.Copy)
 		if ctx.Err() != nil {
@@ -980,8 +1085,11 @@ func (k *keeper) stays(ctx context.Context, path, version string, r *record) boo
 	// The agent's own command takes the newest there is by then.
 	// Verify the actual installed path after a native swap or a cask
 	// upgrade, too. The package manager may wrap the tested executable.
-	verify := k.id == "claude" || k.id == "agy"
+	verify := k.id == "claude" || k.id == "agy" || cut.Cask != nil
 	if replaced && (verify || version != cut.To && version != r.Passed) && !k.passesInPlace(ctx, path, version, r) {
+		return false
+	}
+	if !k.stillOurs(ctx, path, r) {
 		return false
 	}
 	if k.align == nil || !k.stale(version) {
@@ -1021,7 +1129,7 @@ func (k *keeper) passesInPlace(ctx context.Context, path, version string, r *rec
 			}
 		}
 	}
-	if ctx.Err() != nil {
+	if !k.stillOurs(ctx, path, r) {
 		return false
 	}
 	if err == nil {
@@ -1057,8 +1165,15 @@ const checkLateCause = "Trying it out did not finish"
 // goesBack ends an install of a version that starts with the one of before.
 func (k *keeper) goesBack(ctx context.Context, path string, r *record) bool {
 	cut := r.Installing
-	backErr := cut.Kept.putBack()
+	backErr := k.restore(ctx, path, r)
+	if r.Installing == nil || ctx.Err() != nil {
+		return false
+	}
 	now, err := k.runs(ctx, path, cut.Copy)
+	if backErr != nil || now != cut.From && err == nil {
+		r.RetryAt = k.now().Add(pollEvery)
+		return false
+	}
 	switch {
 	case ctx.Err() != nil:
 		return false
@@ -1070,8 +1185,6 @@ func (k *keeper) goesBack(ctx context.Context, path string, r *record) bool {
 		r.Latest, r.Reason, r.Cause, r.RetryAt = cut.To, ReasonBroken, cause(err), k.now().Add(soon)
 		k.report(k.id+" "+cut.To, "no "+k.name+" starts, also not the "+cut.From+" that was put back", errors.Join(backErr, err))
 		return false
-	case backErr != nil:
-		logger.Warn("the "+k.name+" of before was not put back", applog.Err(backErr), slog.String("version", now))
 	}
 	_, r.Installing = cut.Kept.drop(), nil
 	r.Copy, r.Version, r.Latest, r.Reason, r.Cause = cut.Copy, now, "", "", ""
@@ -1108,9 +1221,34 @@ func (k *keeper) unsure(err error, r *record) {
 func (k *keeper) mend(ctx context.Context, path string, r *record) bool {
 	cut := r.Installing
 	k.beginInstall(cut.Copy, true)
-	defer k.endInstall()
-	now, err := k.waitedRun(ctx, path, cut.Copy)
-	if ctx.Err() != nil {
+	defer k.finishInstall(ctx, r)
+	wait, cancel := context.WithTimeout(ctx, installTimeout)
+	defer cancel()
+	lock, lockErr := takeInstallLock(wait, filepath.Join(k.opts.StateDir, "agent-install.lock"))
+	if lockErr != nil {
+		r.RetryAt = k.now().Add(pollEvery)
+		return false
+	}
+	defer lock.Close()
+	if captureErr := cut.capture(); captureErr != nil {
+		r.unknownSettings(k.now())
+		return false
+	}
+	if !cut.Finished && cut.Original != nil && slices.Equal(cut.Original, cut.Written) {
+		// Interrupted before making any change (for example, while waiting
+		// for brew info). Do not reinstall over the unchanged original.
+		_, r.Installing = cut.Kept.drop(), nil
+		return true
+	}
+	if !k.stillOurs(ctx, path, r) {
+		return false
+	}
+	now, err := k.runs(ctx, path, cut.Copy)
+	if !k.inspectResult(ctx, path, now, r) {
+		return false
+	}
+	if cut.Cask != nil && (!cut.Succeeded || now != cut.To || cut.Cask.verify(cut.Copy, cut.Cask.To) != nil) {
+		k.rejectCask(ctx, path, r, nil)
 		return false
 	}
 	src, leave := k.source(cut.Copy, path)
@@ -1120,7 +1258,7 @@ func (k *keeper) mend(ctx context.Context, path string, r *record) bool {
 	if k.askLater(err, r) {
 		return false
 	}
-	if src != nil && hostdeps.LoginSettingsKnown() {
+	if src != nil && hostdeps.LoginSettingsKnown() && err != nil && cut.Cask == nil {
 		src.Tidy()
 	}
 	if err == nil {
@@ -1141,7 +1279,7 @@ func (k *keeper) mend(ctx context.Context, path string, r *record) bool {
 	}
 	logger.Warn("the update of "+k.name+" was cut off, and it does not start", applog.Err(err), slog.String("to", cut.To))
 	// The working copy first: it needs no network.
-	if backErr := cut.Kept.putBack(); backErr == nil {
+	if backErr := k.restore(ctx, path, r); backErr == nil {
 		why := cause(err)
 		now, err = k.runs(ctx, path, cut.Copy)
 		if ctx.Err() != nil {
@@ -1164,34 +1302,22 @@ func (k *keeper) mend(ctx context.Context, path string, r *record) bool {
 			return false
 		}
 	}
+	if r.Installing == nil || ctx.Err() != nil {
+		return false
+	}
 	if src == nil || isolatedUpdate(src) || !hostdeps.LoginSettingsKnown() {
 		r.Latest, r.Reason, r.Cause, r.RetryAt = cut.To, ReasonBroken, cause(err), k.now().Add(soon)
 		return false
 	}
-	r.Command = src.Command()
-	dir, err := k.trialFolder()
-	if err != nil {
-		r.Latest, r.Reason, r.Cause, r.RetryAt = cut.To, ReasonBroken, cause(err), k.now().Add(soon)
-		return false
-	}
-	defer os.RemoveAll(dir)
-	k.settle(ctx, src, k.put(ctx, cut.Copy, src, dir, cut.To, path), path, r)
-	return r.Installing == nil
-}
-
-// waitedRun is runs once an updater that outlived its daemon has ended.
-func (k *keeper) waitedRun(ctx context.Context, path string, copy agentcopy.Copy) (string, error) {
-	wait, cancel := context.WithTimeout(ctx, installTimeout)
-	defer cancel()
-	if lock, err := takeInstallLock(wait, filepath.Join(k.opts.StateDir, "agent-install.lock")); err == nil {
-		_ = lock.Close()
-	}
-	return k.runs(ctx, path, copy)
+	// Never install over a failed restore. A later pass can re-evaluate
+	// ownership once the manager has settled.
+	r.RetryAt = k.now().Add(pollEvery)
+	return false
 }
 
 // samePlace reports whether two copies are one install, whatever its version.
 func samePlace(a, b agentcopy.Copy) bool {
-	return a.Launcher == b.Launcher && a.Manager == b.Manager && a.Root == b.Root
+	return a.Launcher == b.Launcher && a.Manager == b.Manager && a.Root == b.Root && a.Package == b.Package
 }
 
 // runs is the version of copy that a Session started now would get. Another
@@ -1239,7 +1365,24 @@ func (k *keeper) tried(ctx context.Context, src source, latest, old, dir, path s
 	if latest == r.Passed && !isolatedUpdate(src) {
 		return latest, nil // fetched here, not while Sessions are held back
 	}
+	// Use the actual previous executable for the continuation. A link
+	// that moves during the trial is not evidence for a version pair.
+	var oldRevision string
+	if k.id == "claude" && old != "" {
+		oldRevision, err = fileRevision(old)
+		if err != nil {
+			return "", &trouble{reason: ReasonSettings, retryAt: k.now().Add(pollEvery)}
+		}
+		if actual, err := k.version(ctx, old, personEnv(path, filepath.Dir(old))); err != nil || actual != r.Version {
+			return "", &trouble{retryAt: k.now().Add(pollEvery)}
+		}
+	}
 	passed, err := k.check(ctx, trial{Program: program, Old: old, Dir: dir, PATH: joinPath(append([]string{filepath.Dir(program)}, filepath.SplitList(path)...)...)})
+	if oldRevision != "" {
+		if after, statErr := fileRevision(old); statErr != nil || after != oldRevision {
+			return "", &trouble{retryAt: k.now().Add(pollEvery)}
+		}
+	}
 	switch {
 	case err == nil:
 		if isolatedUpdate(src) {

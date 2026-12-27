@@ -52,11 +52,13 @@ session server starts, reports the same version and speaks the protocol Mewla
 uses. Continuing a conversation needs a sign-in, so a Brain using Antigravity
 stays in its current Session.
 
-For Homebrew, Mewla can upgrade the official `claude-code` (stable),
+For Homebrew, Mewla can upgrade the official `codex`, `claude-code` (stable),
 `claude-code@latest` and `antigravity-cli` casks individually. Other packages,
 including Claude Code from npm, pnpm or bun, stay with their own updater. Mewla
 does not enable install scripts or change your package manager settings.
-If Mewla cannot read your update preferences or your login shell, it waits.
+Mewla looks up the command in the same login shell a Session starts. If the
+shells disagree about the installation, the command is an alias, or your
+update preferences cannot be read, Mewla leaves the installation alone.
 The computer page explains the problem and lets you try again.
 
 It waits while a Session of that agent works, and also while one you started
@@ -72,11 +74,14 @@ yourself does, as far as that can be seen:
 | pi | From npm, pnpm or bun: until no pi is open, because an open one stops working when its files are replaced. From its own installer: nothing |
 
 Sessions already open keep the version they started with, and one you start
-during an install waits for it. Only Brain's own Session, which stays open for
+during an install waits for it. If the installation is still being checked
+after two minutes, the launch stops with an error. You can try again once
+the check or recovery finishes. Only Brain's own Session, which stays open for
 weeks, is started again on the new version, also when Claude Code has updated
 itself: in the same conversation, after an hour without a turn, or after a day
 between two turns, and only when that version goes on with a conversation of the
-one before.
+one before. If Mewla cannot confirm the version Claude Code started on,
+Brain stays in that Session.
 
 A computer's page shows the version of each agent on it. One that could not be
 updated says why there, with what to do.
