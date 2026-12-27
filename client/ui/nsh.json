@@ -19,6 +19,7 @@
       "files.*",
       "share.*",
       "phone.*",
+      "phoneData.*",
       "update.*",
       "web.*"
     ],

@@ -8,7 +8,7 @@ Checks, all on the built AAB (client/android, -Pmewla.channel=play):
     REQUEST_INSTALL_PACKAGES, SYSTEM_ALERT_WINDOW or RECORD_AUDIO, no
     self-update FileProvider
   - nothing of the GitHub channel: no Phone use services, receivers or
-    permissions (WRITE_SECURE_SETTINGS, the accessibility service) and no
+    permissions (WRITE_SECURE_SETTINGS, the accessibility service), no health permissions and no
     GitHub self-update, so the Play build has neither (its update is Google Play's In-App Updates, ChannelHosts in src/play)
   - arm64-v8a native libraries only; every .so has 16 KB ELF LOAD alignment
   - every split APK bundletool generates passes `zipalign -c -P 16`
@@ -57,10 +57,14 @@ FORBIDDEN_PERMISSIONS = (
     "android.permission.USE_EXACT_ALARM",
     "android.permission.USE_FULL_SCREEN_INTENT",
 )
+# The phone's health data (client/android/phonedata) is in the GitHub APK alone until Google has approved the Health
+# apps declaration with these data types: an undeclared one gets the app refused.
+FORBIDDEN_PERMISSION_PREFIX = "android.permission.health."
 UPDATE_PROVIDER = "com.daoleno.mewla.appupdate.AppUpdateFileProvider"
-# Components only the GitHub channel merges in (client/android/phone, client/android/appupdate).
+# Components only the GitHub channel merges in (client/android/phone, phonedata and appupdate).
 GITHUB_COMPONENT_PREFIXES = (
     "com.daoleno.mewla.phone.",
+    "com.daoleno.mewla.phonedata.",
     "com.daoleno.mewla.appupdate.",
     "expo.modules.mewlaphone.",
 )
@@ -97,6 +101,8 @@ def check_manifest(xml_text: str, package: str, version_name: str, version_code:
     for permission in FORBIDDEN_PERMISSIONS:
         if permission in permissions:
             errors.append(f"forbidden permission in Play manifest: {permission}")
+    for permission in sorted(p for p in permissions if p and p.startswith(FORBIDDEN_PERMISSION_PREFIX)):
+        errors.append(f"health permission in Play manifest: {permission}")
     for item in permission_elements:
         if android_attr(item, "name") == "android.permission.SCHEDULE_EXACT_ALARM" and android_attr(item, "maxSdkVersion") is not None:
             errors.append(
@@ -109,7 +115,7 @@ def check_manifest(xml_text: str, package: str, version_name: str, version_code:
         if name == UPDATE_PROVIDER or any(a.endswith(".appupdate") for a in authorities.split(";")):
             errors.append(f"self-update FileProvider in Play manifest: {name} ({authorities})")
 
-    for tag in ("service", "receiver", "provider", "activity"):
+    for tag in ("service", "receiver", "provider", "activity", "activity-alias"):
         for component in root.iter(tag):
             name = android_attr(component, "name") or ""
             if name.startswith(GITHUB_COMPONENT_PREFIXES):

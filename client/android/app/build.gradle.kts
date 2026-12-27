@@ -278,6 +278,7 @@ dependencies {
   implementation("androidx.lifecycle:lifecycle-common:2.9.4")
   if (channel == "github") {
     implementation(project(":phone"))
+    implementation(project(":phonedata"))
     implementation(project(":appupdate"))
   }
   // Play's In-App Updates (the Play build's update.*, src/play/.../update/UpdateHost.kt): Play downloads, the person restarts.

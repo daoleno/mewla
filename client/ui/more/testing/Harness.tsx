@@ -10,7 +10,7 @@ import { openPluginReturn } from "../extensions/plugins";
 import { MorePageView } from "../Pages";
 import type { MorePage, PageNav } from "../routes";
 import { FakeDaemon, testServer } from "./fakeDaemon";
-import { connection, current, problem, servers } from "../../session";
+import { connection, current, problem, ready, servers } from "../../session";
 import type { StoredServer } from "../../../core/storedServerContract";
 
 /**
@@ -52,6 +52,8 @@ bindDaemon(fake);
 // The computers this phone has: the test's one, current, and any others the test names (`host.params.servers`).
 servers.set([fake.server, ...((host.params as { servers?: StoredServer[] }).servers ?? [])]);
 current.set(fake.server);
+// `host.params.ready`: the saved computers are read, which the phone hosts wait for before they are told whom to follow.
+if ((host.params as { ready?: boolean }).ready) ready.set(true);
 // The session's connection line follows the fake computer's; `app.sessionProblem` says why it fails.
 connection.set(fake.state);
 host.on("app.daemonState", (state) => {

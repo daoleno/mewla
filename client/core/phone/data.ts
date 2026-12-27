@@ -1,0 +1,102 @@
+import { relativeTime } from "../friends/api";
+
+/**
+ * The phone's data (Extensions, Phone): what the person connects on their phone for the current computer to ask about,
+ * kind by kind. The Android host reads the system and holds the link (client/android/phonedata); this is what it says
+ * and how the page words it. A new kind is one entry in KINDS and its reader in the host and the daemon.
+ */
+
+/** `/phone/data` on the computer (daemon/server/phone_data.go). */
+export const PHONE_DATA_PATH = "/phone/data";
+
+export interface PhoneKind {
+  kind: string;
+  /** `update`: the system's part has to be updated first. `taken_back`: connected, but the system's permission is gone. */
+  state: "off" | "connected" | "taken_back" | "update" | "unsupported";
+  /** The parts the system lets Mewla read. */
+  allowed: string[];
+  /** Also with Mewla closed. */
+  background: boolean;
+}
+
+/** Who shares a kind with the phone, and which apps could. */
+export interface PhoneLook {
+  sources: { kind: string; app: string; package: string; newest: string }[];
+  apps: { app: string; package: string; allowed: boolean }[];
+}
+
+export interface KindWords {
+  name: string;
+  icon: "heart";
+  /** Its parts in the system's order, and what the page calls them. */
+  parts: Record<string, string>;
+  /** What the computer keeps of it (daemon/phonedata). */
+  kept: string;
+}
+
+export const KINDS: Record<string, KindWords> = {
+  health: {
+    name: "Health",
+    icon: "heart",
+    parts: { steps: "steps", distance: "distance", active_calories: "calories", sleep: "sleep", heart_rate: "heart rate", oxygen: "blood oxygen", workouts: "workouts" },
+    kept: "Day totals, 7 days",
+  },
+};
+
+const record = (value: unknown): Record<string, unknown> | null => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
+const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.map(record).filter((item) => item !== null) : []);
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+const STATES: readonly string[] = ["off", "connected", "taken_back", "update", "unsupported"];
+
+/** The kinds this app knows, as the host says them; null for an answer that is none. */
+export function parsePhoneKinds(value: unknown): PhoneKind[] | null {
+  const status = record(value);
+  if (!status || !Array.isArray(status.kinds)) return null;
+  return list(status.kinds)
+    .filter((k) => text(k.kind) in KINDS && STATES.includes(text(k.state)))
+    .map((k) => ({
+      kind: text(k.kind),
+      state: text(k.state) as PhoneKind["state"],
+      allowed: Array.isArray(k.allowed) ? k.allowed.filter((part) => typeof part === "string") : [],
+      background: k.background === true,
+    }));
+}
+
+export function parsePhoneLook(value: unknown): PhoneLook | null {
+  const look = record(value);
+  if (!look) return null;
+  return {
+    sources: list(look.sources).map((s) => ({ kind: text(s.kind), app: text(s.app), package: text(s.package), newest: text(s.newest) })).filter((s) => s.package !== "" && Number.isFinite(Date.parse(s.newest))),
+    apps: list(look.apps).map((a) => ({ app: text(a.app) || text(a.package), package: text(a.package), allowed: a.allowed === true })).filter((a) => a.package !== ""),
+  };
+}
+
+/** The apps behind the data, the freshest first: what each shares and how old its newest record is. */
+export function sharedBy(kind: string, look: PhoneLook, now: number): { package: string; app: string; what: string; newest: string }[] {
+  const parts = KINDS[kind]?.parts ?? {};
+  const apps = new Map<string, { app: string; has: Set<string>; at: number }>();
+  for (const s of look.sources) {
+    const entry = apps.get(s.package) ?? { app: s.app, has: new Set<string>(), at: 0 };
+    entry.has.add(s.kind);
+    entry.at = Math.max(entry.at, Date.parse(s.newest));
+    apps.set(s.package, entry);
+  }
+  return [...apps]
+    .sort(([, a], [, b]) => b.at - a.at)
+    .map(([id, a]) => {
+      const what = Object.keys(parts).filter((part) => a.has.has(part)).map((part) => parts[part]).join(", ");
+      return { package: id, app: a.app, what: what.charAt(0).toUpperCase() + what.slice(1), newest: relativeTime(a.at, now) };
+    });
+}
+
+/** Apps on this phone that can share this kind and have shared nothing: not let write yet, or let and still silent. */
+export function couldShare(look: PhoneLook): { package: string; app: string; allowed: boolean }[] {
+  const sharing = new Set(look.sources.map((s) => s.package));
+  return look.apps.filter((app) => !sharing.has(app.package));
+}
+
+/** "5 of 7": how much of a kind the person allowed. */
+export function allowedShare(kind: PhoneKind): string {
+  const all = Object.keys(KINDS[kind.kind]?.parts ?? {}).length;
+  return kind.allowed.length === all ? "Everything" : `${kind.allowed.length} of ${all}`;
+}

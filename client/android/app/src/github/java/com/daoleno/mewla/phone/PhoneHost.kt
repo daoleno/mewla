@@ -11,6 +11,18 @@ import com.longbridge.nsh.NshView
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** The current computer as the app says it (client/core/phone/link.ts PhoneLinkTarget), or null for none. */
+internal fun linkTarget(data: Any?): LinkTarget? {
+  val m = data as? Map<*, *> ?: return null
+  val serverId = (m["serverId"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+  val url = (m["url"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+  val daemonId = (m["daemonId"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+  // Mewla Relay: the link's own pinned addresses (an app before 11-19 sends neither, and the link rides `url`).
+  val pin = (m["pin"] as? String)?.takeIf { it.isNotBlank() }
+  val endpoints = (m["endpoints"] as? List<*>)?.mapNotNull { (it as? String)?.takeIf { url -> url.isNotBlank() } }.orEmpty()
+  return LinkTarget(serverId, url, daemonId, pin, endpoints)
+}
+
 /**
  * `phone.*`: Phone use (the phone module, client/android/phone) behind `nsh.handle`, the live status as
  * the event `phone.status`, and the agent's screen as the component `mewla.phoneLive`. The link to the
@@ -57,7 +69,7 @@ class PhoneHost(private val activity: MainActivity, private val nsh: NshView) {
       }
     }
     // The one current computer, or null: the link moves with a switch and stops with none.
-    nsh.handle("phone.follow") { data, reply -> answer(reply) { PhoneUse.follow(target(data)); null } }
+    nsh.handle("phone.follow") { data, reply -> answer(reply) { PhoneUse.follow(linkTarget(data)); null } }
     nsh.handle("phone.pair") { data, reply ->
       background(reply) { PhoneUse.pair(context, ((data as? Map<*, *>)?.get("code") as? String)?.trim()?.takeIf { it.isNotEmpty() }) }
     }
@@ -107,17 +119,6 @@ class PhoneHost(private val activity: MainActivity, private val nsh: NshView) {
     stopWatchingLink()
     stopWatchingRelease()
     stopWatching()
-  }
-
-  private fun target(data: Any?): LinkTarget? {
-    val m = data as? Map<*, *> ?: return null
-    val serverId = (m["serverId"] as? String)?.takeIf { it.isNotBlank() } ?: return null
-    val url = (m["url"] as? String)?.takeIf { it.isNotBlank() } ?: return null
-    val daemonId = (m["daemonId"] as? String)?.takeIf { it.isNotBlank() } ?: return null
-    // Mewla Relay: the link's own pinned addresses (an app before 11-19 sends neither, and the link rides `url`).
-    val pin = (m["pin"] as? String)?.takeIf { it.isNotBlank() }
-    val endpoints = (m["endpoints"] as? List<*>)?.mapNotNull { (it as? String)?.takeIf { url -> url.isNotBlank() } }.orEmpty()
-    return LinkTarget(serverId, url, daemonId, pin, endpoints)
   }
 
   private fun int(data: Any?, name: String): Int = ((data as? Map<*, *>)?.get(name) as? Number)?.toInt() ?: 0

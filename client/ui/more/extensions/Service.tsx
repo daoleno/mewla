@@ -32,6 +32,7 @@ import { serviceRowLead } from "./ServiceMark";
 import { writeClipboard } from "../../kit/clipboard";
 import { MailOffer, MailPanel, mailArrivals } from "./Mail";
 import { AgentMailMark } from "./AgentMailMark";
+import { PhoneDataPanel, phoneShowsItself } from "./PhoneData";
 
 const API_WALLETS = "https://app.hyperliquid.xyz/API";
 const CLI_NAMES: Record<string, string> = { aws: "AWS CLI", gws: "Google Workspace CLI", gcp: "Google Cloud CLI" };
@@ -64,11 +65,12 @@ export function ServicePage(props: { id: string; nav: PageNav }) {
         <ToolUpdateNotices service={p.id} />
         <If when={p.id === "weread" && staleKey()}><WeReadForm plugin={p} stale /></If>
         <If when={p.id === "mail" ? mailOn() : undefined}>{(id) => <MailPanel accountId={id()} />}</If>
-        <If when={p.id === "mail" ? mailOn() : hasAccounts()} else={<If when={!custom && p.id !== "hyperliquid" && p.id !== "weread"}><If when={p.id === "mail"} else={<ConnectOffer plugin={p} />}><MailOffer /></If></If>}><AccountList plugin={p} accounts={accounts()} nav={props.nav} /></If>
+        <If when={p.id === "phone"}><PhoneDataPanel account={accounts()[0] ?? null} /></If>
+        <If when={p.id === "mail" ? mailOn() : hasAccounts() && !(p.id === "phone" && phoneShowsItself())} else={<If when={!custom && p.id !== "hyperliquid" && p.id !== "weread" && p.id !== "phone"}><If when={p.id === "mail"} else={<ConnectOffer plugin={p} />}><MailOffer /></If></If>}><AccountList plugin={p} accounts={accounts()} nav={props.nav} /></If>
         <If when={custom}><CustomServiceForm plugin={p} again={untracked(hasAccounts)} /></If>
         <If when={p.id === "weread" && !staleKey()}><WeReadForm plugin={p} again={hasAccounts()} /></If>
         <If when={p.id === "hyperliquid" && hyperliquidTradingOffered()}><HyperliquidForm plugin={p} keyed={keyed()} /></If>
-        <If when={hasAccounts() && !custom && p.id !== "hyperliquid" && p.id !== "mail" && p.id !== "weread" && p.available}><Section>
+        <If when={hasAccounts() && !custom && p.id !== "hyperliquid" && p.id !== "mail" && p.id !== "weread" && p.id !== "phone" && p.available}><Section>
             <Row
               testID="add-another"
               lead={tile("add")}
@@ -115,6 +117,8 @@ function Header(props: { plugin: PluginIntegration; accounts: PluginAccount[] })
         <Text class="text-display font-bold tracking-display" role="header" style={{ numberOfLines: 2 }}>{props.plugin.name}</Text>
         <If when={(() => {
           const s = state();
+          // The phone's rows say each kind's own state.
+          if (props.plugin.id === "phone" && phoneShowsItself()) return undefined;
           return s.kind === "status" ? s : undefined;
         })()}>{(s) => <StateLine testID="service-state" tone={connectionStateTone(s().tone)} label={s().label} />}</If>
       </View>
@@ -228,6 +232,7 @@ function AccountList(props: { plugin: PluginIntegration; accounts: PluginAccount
 }
 
 function disconnectCopy(account: PluginAccount): { title: string; detail: string; action: string } {
+  if (account.integration === "phone") return { title: `Disconnect ${account.identity || account.name}?`, detail: "Mewla stops reading it and deletes this computer's copy. Answers already in your chats stay.", action: "Disconnect" };
   if (account.integration === "gws") return { title: `Sign ${account.identity || account.name} out of Google Workspace on this computer?`, detail: "Your Google client stays, so connecting again is quick.", action: "Sign out" };
   if (account.integration === "gcp") return { title: `Delete ${account.identity || account.name} from this computer?`, detail: "This signs it out of gcloud and removes its configurations. Other accounts are kept.", action: "Delete account" };
   if (account.profile) return { title: `Delete profile ${account.profile}${account.aws?.account_id ? ` (${account.aws.account_id})` : ""} from this computer?`, detail: "It will also disappear from the AWS CLI. A backup is kept.", action: "Delete profile" };

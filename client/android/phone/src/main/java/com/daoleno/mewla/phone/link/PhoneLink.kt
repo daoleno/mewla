@@ -20,6 +20,9 @@ import java.util.concurrent.TimeUnit
  * (direct first, then the relay; [LinkTarget.connectUrls]): it used to ride the app's loopback
  * tunnel, which the app stops whenever its own connection drops or moves, and Phone use went with it. Another phone taking the computer's Phone use (4001) or a computer that
  * does not know this protocol (4002) stops it: reconnecting would only repeat that.
+ *
+ * The phone's data (client/android/phonedata, `/phone/data`) rides the same kind of link with a [Host] of its own:
+ * another [Host.purpose] and other frames.
  */
 class PhoneLink(private val target: LinkTarget, private val host: Host) {
     /** What the link needs of Phone use. Called from the link's threads. */
@@ -34,6 +37,14 @@ class PhoneLink(private val target: LinkTarget, private val host: Host) {
         fun execute(request: JSONObject): JSONObject
         /** connecting, online, offline, replaced or unsupported. */
         fun onState(state: String)
+
+        /** What the signature is for; the computer checks it against the address. */
+        val purpose: String get() = DeviceAuth.PURPOSE
+        /** The frame a status is sent as, and what makes two of them the same. */
+        fun stateFrame(status: JSONObject): JSONObject = PhoneFrames.state(status)
+        fun stateKey(status: JSONObject): String = PhoneFrames.stateKey(status)
+        /** A frame from the computer that is not a request. */
+        fun onFrame(frame: JSONObject) {}
     }
 
     val linkTarget: LinkTarget get() = target
@@ -85,7 +96,7 @@ class PhoneLink(private val target: LinkTarget, private val host: Host) {
     private fun open() {
         val authorization = try {
             val identity = host.identity() ?: throw IllegalStateException("this phone has no device key yet")
-            DeviceAuth.header(target.daemonId, identity)
+            DeviceAuth.header(target.daemonId, identity, host.purpose)
         } catch (e: Exception) {
             Log.w(TAG, "cannot sign the link: ${e.message}")
             retry()
@@ -120,7 +131,10 @@ class PhoneLink(private val target: LinkTarget, private val host: Host) {
 
         override fun onMessage(webSocket: WebSocket, text: String) {
             val frame = runCatching { JSONObject(text) }.getOrNull() ?: return
-            if (frame.optString("type") != "request") return
+            if (frame.optString("type") != "request") {
+                workers.execute { host.onFrame(frame) }
+                return
+            }
             workers.execute {
                 val result = runCatching { host.execute(frame) }.getOrElse {
                     PhoneFrames.failure(frame.optString("id"), "failed", it.message ?: "The phone could not do that")
@@ -164,13 +178,13 @@ class PhoneLink(private val target: LinkTarget, private val host: Host) {
 
     /** Sends a state frame when the status says something new to the computer. */
     fun relayStatus(status: JSONObject) {
-        val key = PhoneFrames.stateKey(status)
+        val key = host.stateKey(status)
         val target = synchronized(lock) {
             if (state != "online" || key == lastStateKey) return
             lastStateKey = key
             socket
         } ?: return
-        target.send(PhoneFrames.state(status).toString())
+        target.send(host.stateFrame(status).toString())
     }
 
     /** Something the person did (stop, take_over, give_back, handed_off). Dropped while the link is down, as the app's link did. */

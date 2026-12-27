@@ -40,8 +40,8 @@ func healthTool() Tool {
 	return Tool{
 		Kind: KindHealth, Name: "health",
 		Description: "The person's own health data from their phone, read only: steps, distance, active calories, sleep, heart rate, blood oxygen and workouts, as day totals. " +
-			"A night of sleep belongs to the day it ended; today is so far. sources names the app behind each kind and its newest record: older than the question means that app has not synced, not that nothing happened. " +
-			"missing says what is not there and why; a kind that no app shares is not a zero. from_copy means the phone did not answer and these are the totals it gave at copied_at: say so. " +
+			"A night of sleep belongs to the day it ended; asleep_min is its sleep and also lists naps; today is so far. sources names the app behind each kind and its newest record: older than the question means that app has not synced, not that nothing happened. " +
+			"missing says what is not there and why; a kind that no app shares is not a zero. earliest, when present, is the first day the phone shows Mewla: say nothing about days before it. from_copy means the phone did not answer and these are the totals it gave at copied_at: say so. " +
 			"Say what the numbers show and compare them; do not diagnose, and send the person to a doctor for medical questions. Never copy health data into a file, a message to others or a public place unless the person asks for exactly that.",
 		InputSchema: schema,
 		run:         func(m *Manager, ctx context.Context, args map[string]any) (any, error) { return m.health(ctx, args) },
@@ -63,7 +63,7 @@ type HealthSource struct {
 	Newest string `json:"newest"`
 }
 
-// HealthMissing is a kind without data, and why: "not_allowed" or "no_data".
+// HealthMissing is a kind without data, and why: "not_allowed", "no_data", or "too_many" (only the newest days fit).
 type HealthMissing struct {
 	Kind string `json:"kind"`
 	Why  string `json:"why"`
@@ -81,6 +81,8 @@ type HealthAnswer struct {
 	Samples json.RawMessage              `json:"samples,omitempty"`
 	Sources []HealthSource               `json:"sources,omitempty"`
 	Missing []HealthMissing              `json:"missing,omitempty"`
+	// Earliest is the first day the phone lets Mewla see, when that is after From.
+	Earliest string `json:"earliest,omitempty"`
 	// FromCopy: the phone did not answer (Why says how); the days are those it gave at CopiedAt.
 	FromCopy bool   `json:"from_copy,omitempty"`
 	CopiedAt string `json:"copied_at,omitempty"`
@@ -142,6 +144,8 @@ func missingNote(why string) string {
 		return "The person did not allow Mewla to read this. They can in Mewla on the phone: Extensions, Phone, Health."
 	case "no_data":
 		return "No app has shared any for these days. The app their watch or band uses has to share with Health Connect; Extensions, Phone, Health in Mewla on the phone shows the way."
+	case "too_many":
+		return "So many readings that only the newest of these days are here; ask for fewer days."
 	}
 	return ""
 }

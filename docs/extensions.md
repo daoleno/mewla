@@ -2,7 +2,8 @@
 
 Extensions let Brain and its Workers use your services: Linear, Notion, GitHub,
 Slack, Cloudflare, Tailscale, AWS, Google Cloud, Google Workspace, Onlora,
-Hyperliquid, WeRead (微信读书), Agent Mail, and your own MCP or OpenAPI services.
+Hyperliquid, WeRead (微信读书), Agent Mail, the data on your phone, and your own
+MCP or OpenAPI services.
 
 Tap the cat, then **Extensions**. Services are grouped as **Connected**,
 **Needs fixing**, **From your agents** and **Available**. Accounts belong to the
@@ -55,6 +56,7 @@ WeRead has no browser sign-in for apps: you paste one key.
 | Google Workspace | Your own Google client, then Google sign-in ([below](#google-workspace)) |
 | Hyperliquid | None to read; an API wallet key to trade |
 | WeRead | Your key from WeRead's page ([below](#weread)) |
+| Phone | On the phone itself, through Android's own sheet ([below](#phone)) |
 | Agent Mail | **Turn on**; the computer signs in to your Mewla account if it has not |
 | Remote MCP | The service's own sign-in, or a token |
 
@@ -420,6 +422,44 @@ keeps its tool choices. A key connects the computer you paste it on; paste it on
 each computer whose agents should use it.
 
 On the computer: `mewla connections add --integration weread`.
+
+## Phone
+
+**Phone** lets your agents ask your phone for data that lives there. Health is
+the first kind: "how did I sleep this week?", "am I training more than last
+month?", or a line in a morning brief. It needs Android and the APK from GitHub;
+the Google Play version and the iPhone app do not have it yet.
+
+1. On the phone, open **Extensions**, then **Phone**, and tap **Connect** next
+   to **Health**.
+2. Health Connect, Android's own store for health data, opens its sheet. Choose
+   what Mewla may read: steps, distance, active calories, sleep, heart rate,
+   blood oxygen, workouts. Its second page has two more choices: data from more
+   than 30 days ago (for comparing months), and reading with Mewla closed.
+
+Mewla reads what other apps put into Health Connect, not a watch or band itself.
+**Shared by** names those apps and how old their newest record is. **Can share**
+lists apps on the phone that have shared nothing yet: tap **Open** and let them
+write. When nothing is listed, turn on Health Connect in the app your watch or
+band uses. Records usually start on the day you allow it. Some apps share only
+now and then, or stop when the phone puts them to sleep; Mewla then answers with
+the days it has and says how new they are.
+
+- **Read only.** Mewla cannot add, change or delete health data.
+- **For one computer.** Another computer gets nothing until you tap **Connect**
+  while it is the current one.
+- **With Mewla closed**, a question wakes the app for a few seconds through a
+  push that carries no health data. Nothing runs in between and no notification
+  is shown.
+- **When the phone does not answer**, agents get the day totals it gave in the
+  last 7 days, marked as a copy with its time.
+- **Disconnect** deletes the computer's copy at once. Android takes the
+  permission back when Mewla is next closed. Answers already in your chats stay.
+- If you take the permission back in Android's settings, the page says so and
+  offers **Allow**.
+
+The answers are not medical advice. What is kept, and what your model provider
+receives: [Security and privacy](security-and-privacy.md#phone-data).
 
 ## Your own services
 

@@ -1,0 +1,97 @@
+import { effect, host, lifecycle, platform, signal, untracked } from "nsh";
+import { normalizeDaemonId } from "../../core/deviceAuthContract";
+import { serverURLNow } from "../../core/link/pinnedTransport";
+import { parsePhoneKinds, parsePhoneLook, PHONE_DATA_PATH, type PhoneKind, type PhoneLook } from "../../core/phone/data";
+import { phoneLinkTarget } from "../../core/phone/link";
+import { current, ready, servers, transportPath } from "../session";
+
+/**
+ * The phone's data for the current computer. Android's GitHub APK only: the host's `phoneData.*`
+ * (client/android/phonedata behind src/github's PhoneDataHost) asks the system, keeps what is connected and answers
+ * the computer, also with the app closed. The app says which computer is current and shows the state.
+ */
+
+/** What this phone has connected to the current computer; null until read. */
+export const phoneKinds = signal<PhoneKind[] | null>(null);
+/** This build can connect the phone's data; null until the host answered. */
+export const phoneDataHere = signal<boolean | null>(null);
+
+const hosted = () => platform.os === "android" && host.available();
+
+function apply(value: unknown): void {
+  const kinds = parsePhoneKinds(value);
+  if (kinds && JSON.stringify(kinds) !== JSON.stringify(phoneKinds())) phoneKinds.set(kinds);
+}
+
+export async function readPhoneData(): Promise<void> {
+  if (!hosted()) return;
+  try {
+    apply(await host.call("phoneData.status"));
+    phoneDataHere.set(true);
+  } catch {
+    // The Play build has no such call.
+    if (phoneDataHere() === null) phoneDataHere.set(false);
+  }
+}
+
+let started = false;
+
+/** Follows the current computer, once for the app's life. */
+export function startPhoneData(): void {
+  if (started) return;
+  started = true;
+  if (!hosted()) {
+    phoneDataHere.set(false);
+    return;
+  }
+  try {
+    host.on("phoneData.changed", () => void readPhoneData());
+  } catch {
+    phoneDataHere.set(false);
+    return;
+  }
+  void readPhoneData();
+  // Back in front: a permission may have been taken back in the system's settings.
+  effect(() => {
+    if (lifecycle() === "active") untracked(() => void readPhoneData());
+  });
+  let told = "";
+  let shownFor: string | undefined;
+  effect(() => {
+    if (!phoneDataHere() || !ready()) return;
+    transportPath();
+    const server = current();
+    const follow = {
+      target: server ? phoneLinkTarget(server, serverURLNow(server), PHONE_DATA_PATH) : null,
+      paired: servers().map((s) => normalizeDaemonId(s.daemonId)).filter((id) => id !== ""),
+    };
+    untracked(() => {
+      const key = JSON.stringify(follow);
+      if (key === told) return;
+      told = key;
+      // Another computer has its own connections; the same one on another path keeps what is shown.
+      if (follow.target?.daemonId !== shownFor) phoneKinds.set(null);
+      shownFor = follow.target?.daemonId;
+      void host.call("phoneData.follow", follow).then(readPhoneData, (error) => console.warn("phoneData.follow:", error instanceof Error ? error.message : error));
+    });
+  });
+}
+startPhoneData();
+
+/** The system's own sheet; resolves when it closed, whatever the person chose. */
+export async function connectPhoneKind(kind: string): Promise<void> {
+  apply(await host.call("phoneData.connect", { kind }, { timeout: 0 }));
+}
+
+export async function disconnectPhoneKind(kind: string): Promise<void> {
+  apply(await host.call("phoneData.disconnect", { kind }));
+}
+
+export async function lookAtPhoneKind(kind: string): Promise<PhoneLook | null> {
+  return parsePhoneLook(await host.call("phoneData.look", { kind }));
+}
+
+/** A system page, or another app's own page for sharing (`app` its package). */
+export function openPhoneData(kind: string, page: "permissions" | "share" | "update", app?: string): Promise<unknown> {
+  return host.call("phoneData.open", { kind, page, app });
+}
