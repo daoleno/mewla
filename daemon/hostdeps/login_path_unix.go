@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,7 +37,12 @@ const (
 
 // loginEnvNames are what a person switches an agent's own updates off with, in
 // their shell's profile. Nothing else of their environment is read.
-var loginEnvNames = []string{"GROK_DISABLE_AUTOUPDATER", "OPENCODE_DISABLE_AUTOUPDATE", "PI_SELF_UPDATE_COMMAND"}
+var loginEnvNames = []string{
+	"GROK_DISABLE_AUTOUPDATER", "OPENCODE_DISABLE_AUTOUPDATE", "PI_SELF_UPDATE_COMMAND",
+	"AGY_CLI_DISABLE_AUTO_UPDATE", "DISABLE_AUTOUPDATER", "DISABLE_UPDATES",
+	"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_PACKAGE_MANAGER_AUTO_UPDATE",
+	"CLAUDE_CONFIG_DIR", "XDG_DATA_HOME", "HOMEBREW_NO_AUTO_UPDATE", "HOMEBREW_NO_INSTALL_FROM_API",
+}
 
 var (
 	loginPathMu      sync.Mutex
@@ -82,6 +88,18 @@ func LoginShellEnv(name string) string {
 	return loginEnv[name]
 }
 
+// LoginSettingsKnown reports whether all update preferences were read. A
+// stale PATH is useful for a launch, but cannot authorize an install.
+func LoginSettingsKnown() bool {
+	LoginShellPathDirs()
+	loginPathMu.Lock()
+	defer loginPathMu.Unlock()
+	if testing.Testing() && !loginProbeSet {
+		return true // tests supply the environment directly
+	}
+	return !loginPathRunning && loginEnv != nil
+}
+
 // LoginShellPathDirs is the PATH the person's login shell sets up, read at
 // most every ten minutes: the first call waits for it (bounded), later
 // refreshes happen in the background. Under go test nothing is read unless a
@@ -104,13 +122,17 @@ func LoginShellPathDirs() []string {
 	loginPathMu.Unlock()
 	read := func() []string {
 		home, _ := os.UserHomeDir()
-		found, env, _ := probe(userShell(), home)
+		found, env, err := probe(userShell(), home)
 		loginPathMu.Lock()
 		defer loginPathMu.Unlock()
 		loginPathRunning = false
 		loginPathAt = time.Now()
-		if found != nil {
-			loginPathDirs, loginEnv = found, env
+		loginEnv = nil
+		if found != nil && err == nil {
+			loginPathDirs = found
+			if len(env) == len(loginEnvNames) {
+				loginEnv = env
+			}
 		}
 		return append([]string(nil), loginPathDirs...)
 	}
@@ -153,7 +175,7 @@ func probeLoginShellPath(shell, home string) ([]string, map[string]string, error
 	base := filepath.Base(shell)
 	script := `printf '\n` + loginPathMarker + `%s\n' "$PATH"`
 	// Asked of a plain sh that it starts, which has what the shell exports.
-	names := `; sh -c '`
+	names := `; /bin/sh -c '`
 	for _, name := range loginEnvNames {
 		names += `printf "\n` + loginEnvMarker + name + `=%s\n" "$` + name + `"; `
 	}
@@ -188,9 +210,11 @@ func probeLoginShellPath(shell, home string) ([]string, map[string]string, error
 	var dirs []string
 	env := map[string]string{}
 	for _, line := range strings.Split(string(out), "\n") {
-		if _, set, found := strings.Cut(line, loginEnvMarker); found {
-			name, value, _ := strings.Cut(set, "=")
-			env[name] = strings.TrimSpace(value)
+		if set, found := strings.CutPrefix(line, loginEnvMarker); found {
+			name, value, ok := strings.Cut(set, "=")
+			if ok && slices.Contains(loginEnvNames, name) {
+				env[name] = strings.TrimSpace(value)
+			}
 		}
 		if index := strings.Index(line, loginPathMarker); index >= 0 {
 			dirs = nil
@@ -201,7 +225,7 @@ func probeLoginShellPath(shell, home string) ([]string, map[string]string, error
 			}
 		}
 	}
-	if dirs == nil {
+	if dirs == nil || err != nil {
 		return nil, nil, err
 	}
 	return dirs, env, nil

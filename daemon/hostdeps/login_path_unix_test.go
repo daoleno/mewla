@@ -133,9 +133,38 @@ func TestLoginShellEnvReadsWhatThePersonExports(t *testing.T) {
 			if err != nil || len(dirs) == 0 {
 				t.Fatalf("dirs = %q, %v", dirs, err)
 			}
-			if len(env) != 3 || env["OPENCODE_DISABLE_AUTOUPDATE"] != "1" || env["PI_SELF_UPDATE_COMMAND"] != "npm i 'x y'" || env["GROK_DISABLE_AUTOUPDATER"] != "" {
+			if len(env) != len(loginEnvNames) || env["OPENCODE_DISABLE_AUTOUPDATE"] != "1" || env["PI_SELF_UPDATE_COMMAND"] != "npm i 'x y'" || env["GROK_DISABLE_AUTOUPDATER"] != "" {
 				t.Fatalf("read %q", env)
 			}
 		})
+	}
+}
+
+func TestFailedLoginRefreshCannotAuthorizeUpdates(t *testing.T) {
+	restore := SetLoginShellProbe(func(string, string) ([]string, error) { return []string{"/partial"}, nil })
+	defer restore()
+	if LoginSettingsKnown() {
+		t.Fatal("partial login profile treated as complete")
+	}
+	loginPathMu.Lock()
+	loginPathDirs, loginEnv = []string{"/known"}, map[string]string{"DISABLE_UPDATES": "true"}
+	loginPathAt = time.Now().Add(-2 * loginPathTTL)
+	loginPathMu.Unlock()
+	if LoginSettingsKnown() {
+		t.Fatal("used an expired profile for an install")
+	}
+	for deadline := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
+		loginPathMu.Lock()
+		done := !loginPathRunning
+		loginPathMu.Unlock()
+		if done {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("refresh never returned")
+		}
+	}
+	if LoginSettingsKnown() {
+		t.Fatal("partial refresh treated as consent")
 	}
 }

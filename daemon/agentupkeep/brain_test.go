@@ -265,3 +265,18 @@ func TestAnUpdateThatBrainDidNotMakeWayForComesLater(t *testing.T) {
 		t.Fatalf("still %s: %+v", c.installed, k.status())
 	}
 }
+
+func TestBrainsPiIsNotEndedWithoutProofOfResume(t *testing.T) {
+	k := New(Options{StateDir: t.TempDir()}).agent("pi")
+	k.opts.Brain = func() (Brain, bool) {
+		return Brain{Session: "b1", Agent: "pi", RestingSince: time.Now().Add(-2 * brainRest), Resumable: true}, true
+	}
+	moved := make(chan struct{}, 1)
+	k.opts.MoveBrain = func(string, string) { moved <- struct{}{} }
+	k.outside = func(agentcopy.Copy, bool, string) hold { return open }
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if k.brainEnds(ctx, agentcopy.Copy{}, "1.12.0", &record{Passed: "1.12.0", Resumed: "1.11.0"}) || ctx.Err() != nil || len(moved) != 0 {
+		t.Fatal("tried to end Brain's pi without proof that this version can resume")
+	}
+}

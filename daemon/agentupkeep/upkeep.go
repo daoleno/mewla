@@ -26,6 +26,7 @@ import (
 	"github.com/daoleno/mewla/daemon/agentcopy"
 	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/diag"
+	"github.com/daoleno/mewla/daemon/hostdeps"
 	"github.com/daoleno/mewla/daemon/watcher"
 )
 
@@ -45,6 +46,9 @@ const (
 	ReasonTurnedOff = "turned_off"
 	// ReasonNotify: the person asked to be told, and to update it themselves.
 	ReasonNotify = "notify"
+	// ReasonSettings: the person's update choices could not be established.
+	ReasonSettings = "settings_unknown"
+	ReasonManaged  = "managed"
 	// ReasonFailed: the update did not take; Mewla tries again by itself.
 	ReasonFailed = "failed"
 	// ReasonSkipped: the newer version does not work with Mewla.
@@ -338,7 +342,9 @@ func (k *keeper) look(ctx context.Context) {
 	if k.source != nil && k.due() {
 		k.Pass(ctx)
 	}
-	k.followBrain(ctx)
+	if hostdeps.LoginSettingsKnown() {
+		k.followBrain(ctx)
+	}
 }
 
 func (k *keeper) due() bool {
@@ -529,8 +535,12 @@ func (k *keeper) pass(ctx context.Context, asked bool, r *record) {
 			r.Latest, r.Reason, r.Cause = "", "", ""
 		}
 	}
+	if !hostdeps.LoginSettingsKnown() {
+		r.unknownSettings(k.now())
+		return
+	}
 	k.passCommand(ctx, copy, path, broken, slow, r)
-	if ctx.Err() != nil || r.Waiting || r.Reason == ReasonBroken {
+	if ctx.Err() != nil || r.Waiting || r.ServiceWaiting || r.Reason == ReasonBroken || r.Reason == ReasonSettings {
 		return
 	}
 	if k.service != nil {
@@ -540,6 +550,11 @@ func (k *keeper) pass(ctx context.Context, asked bool, r *record) {
 		k.alignService(ctx, copy, path, r.Version)
 		k.endInstall()
 	}
+}
+
+func (r *record) unknownSettings(now time.Time) {
+	r.Latest, r.Command, r.Cause, r.Reason = "", "", "", ReasonSettings
+	r.RetryAt = now.Add(soon)
 }
 
 // alignService brings what runs beside the command onto its version.
@@ -637,6 +652,10 @@ func (k *keeper) passCommand(ctx context.Context, copy agentcopy.Copy, path stri
 		return
 	}
 	defer k.endInstall()
+	if !hostdeps.LoginSettingsKnown() {
+		r.unknownSettings(k.now())
+		return
+	}
 	if !broken && k.cutsService(ctx, src) {
 		r.waits(serviceTurn)
 		return
@@ -753,7 +772,7 @@ func (k *keeper) updatesItself(ctx context.Context, copy agentcopy.Copy, src sou
 		return false, nil // it would bring the one that does not work
 	}
 	if k.cutsService(ctx, src) {
-		return false, errors.New("Codex's background service is at work")
+		return true, errServiceBusy
 	}
 	env := personEnv(path, filepath.Dir(copy.Program))
 	if own, ok := src.(interface{ env() []string }); ok {
@@ -788,6 +807,7 @@ func (k *keeper) updatesItself(ctx context.Context, copy agentcopy.Copy, src sou
 // errNotKnown: the agent's own update command does not know how it was
 // installed, and changed nothing.
 var errNotKnown = errors.New("it does not know how it was installed")
+var errServiceBusy = errors.New("Codex's background service is at work")
 
 var unknownInstallRe = regexp.MustCompile(`(?i)(could not detect|cannot detect) the .*installation method|cannot self-update|update .* manually`)
 
@@ -795,6 +815,13 @@ var unknownInstallRe = regexp.MustCompile(`(?i)(could not detect|cannot detect) 
 // under mise ends with an error after an install that took.
 func (k *keeper) settle(ctx context.Context, src source, installErr error, path string, r *record) {
 	cut := r.Installing
+	if errors.Is(installErr, errServiceBusy) {
+		// The very last look stopped the command before it changed anything.
+		_, r.Installing = cut.Kept.drop(), nil
+		r.Reason, r.Cause = "", ""
+		r.waits(serviceTurn)
+		return
+	}
 	now, err := k.runs(ctx, path, cut.Copy)
 	if ctx.Err() != nil {
 		return // the next daemon goes on from the note
@@ -1018,7 +1045,7 @@ func (k *keeper) mend(ctx context.Context, path string, r *record) bool {
 			return false
 		}
 	}
-	if src == nil {
+	if src == nil || !hostdeps.LoginSettingsKnown() {
 		r.Latest, r.Reason, r.Cause, r.RetryAt = cut.To, ReasonBroken, cause(err), k.now().Add(soon)
 		return false
 	}
@@ -1176,6 +1203,10 @@ func (k *keeper) passService(ctx context.Context, copy agentcopy.Copy, path stri
 	}
 	// Codex swaps its service's package in one step; that and the restart go
 	// on should this daemon end.
+	if !hostdeps.LoginSettingsKnown() {
+		r.unknownSettings(k.now())
+		return
+	}
 	err = service.Update(outliving(ctx, nil), copy.Program, personEnv(path, filepath.Dir(copy.Program)))
 	if ctx.Err() != nil {
 		return
