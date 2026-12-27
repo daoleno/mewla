@@ -135,7 +135,7 @@ describe("Extensions, Phone", () => {
     });
     await app.press("id:health-disconnect");
     await app.wait(50);
-    app.host.send("app.daemonState", "waiting");
+    await app.host.send("app.daemonState", "waiting");
     await app.wait(50);
     await app.press("id:health-disconnect");
     await app.wait(50);
