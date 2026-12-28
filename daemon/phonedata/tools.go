@@ -30,6 +30,9 @@ func init() {
 		KindCalendar: calendarTools(), KindHealth: {healthTool()}, KindLocation: locationTools(),
 		KindPhotos: photosTools(), KindFiles: filesTools(),
 		KindNotifications: notificationsTools(), KindAppUse: appUseTools(), KindApps: appsTools(),
+		KindCalling: callingTools(), KindAudio: audioTools(), KindCamera: cameraTools(), KindMicrophone: microphoneTools(),
+		KindNowPlaying: nowPlayingTools(), KindAlarms: alarmsTools(), KindQuiet: quietTools(), KindDevices: devicesTools(),
+		KindStatus: statusTools(), KindScreen: screenTools(),
 	}
 }
 
@@ -47,7 +50,11 @@ const callBudget = wakeWait + answerWait + 5*time.Second
 
 // AllKinds are the kinds this computer knows, in the page's order.
 func AllKinds() []string {
-	return []string{KindContacts, KindSMS, KindCallLog, KindCalendar, KindHealth, KindLocation, KindPhotos, KindFiles, KindNotifications, KindAppUse, KindApps}
+	return []string{
+		KindContacts, KindSMS, KindCallLog, KindCalling, KindCalendar, KindHealth, KindLocation,
+		KindPhotos, KindFiles, KindAudio, KindCamera, KindMicrophone,
+		KindNotifications, KindAppUse, KindApps, KindNowPlaying, KindAlarms, KindQuiet, KindDevices, KindStatus, KindScreen,
+	}
 }
 
 // KindName is what the person's page calls a kind.
@@ -61,6 +68,18 @@ func KindName(kind string) string {
 		return "App use"
 	case KindApps:
 		return "Installed apps"
+	case KindCalling:
+		return "Calls"
+	case KindNowPlaying:
+		return "Now playing"
+	case KindQuiet:
+		return "Do Not Disturb"
+	case KindDevices:
+		return "Nearby devices"
+	case KindStatus:
+		return "Phone status"
+	case KindScreen:
+		return "Screen settings"
 	}
 	return strings.ToUpper(kind[:1]) + kind[1:]
 }

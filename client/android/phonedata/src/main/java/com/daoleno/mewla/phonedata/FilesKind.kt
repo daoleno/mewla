@@ -31,7 +31,7 @@ class FilesKind : SettingsKind("files", "files") {
                 "find" -> tree.find(FileAsk.of(args, ZoneId.systemDefault()), args, SystemClock.elapsedRealtime() + FIND_MS) { SystemClock.elapsedRealtime() }
                 "get" -> get(tree.file(args.getString("path")), args.optLong("offset"))
                 "delete" -> delete(context, tree, args, screen)
-                else -> throw Refused(Refused.FAILED, "This Mewla app cannot do that yet; update it")
+                else -> tooNew()
             }
         } catch (e: IOException) {
             throw Refused(Refused.FAILED, "The phone could not read that file")

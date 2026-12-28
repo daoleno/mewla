@@ -78,7 +78,7 @@ class PlayManifestTests(unittest.TestCase):
 
     def test_every_permission_of_the_phone_data_module_is_refused(self):
         module = (self.ANDROID / "phonedata/src/main/AndroidManifest.xml").read_text()
-        asked = set(re.findall(r'<uses-permission[^>]*android:name="([^"]+)"', module)) - {"android.permission.WAKE_LOCK"}
+        asked = set(re.findall(r'<uses-permission[^>]*android:name="([^"]+)"', module)) - {"android.permission.WAKE_LOCK", "android.permission.CAMERA"}
         self.assertIn("android.permission.READ_SMS", asked)
         for name in sorted(asked):
             self.assertEqual(len(self.check(manifest([name]))), 1, name)

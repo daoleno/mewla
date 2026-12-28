@@ -427,8 +427,8 @@ On the computer: `mewla connections add --integration weread`.
 
 **Phone** lets your agents ask your phone for data that lives there: your
 [contacts, calendar, SMS, call log and location](#phone-people-and-your-day),
-its [notifications, files and apps](#phone-notifications-files-and-apps), your
-[health](#phone-health) and your [photos](#phone-photos). It needs Android
+its [notifications, files and apps](#phone-notifications-files-and-apps),
+[what else it can do](#phone-everything-else), your [health](#phone-health) and your [photos](#phone-photos). It needs Android
 and the APK from GitHub; the Google Play version and the iPhone app do not have
 it yet.
 
@@ -505,6 +505,32 @@ says, once for every kind, where the data goes.
   day unless it was put where you asked. Needs Android 11.
 - **Installed apps** need no yes of Android's, so your **Connect** is the only
   one. Xiaomi phones ask a question of their own.
+
+### Phone: everything else
+
+| Row | What agents can answer | What they can do after your yes |
+| --- | --- | --- |
+| **Calls** | | Call a number for you |
+| **Audio** | "Write down yesterday's voice memo", "which songs are on my phone?" | |
+| **Camera** | | Ask you to take a picture of something |
+| **Microphone** | | Ask you to record up to 90 seconds |
+| **Now playing** | "What is this song?" | Play, pause, skip |
+| **Alarms** | When the next alarm rings; Android tells only that one | Set an alarm or a timer in your clock app |
+| **Do Not Disturb** | Whether it is on, and whether the phone rings | Turn it on, and off again |
+| **Nearby devices** | Which Bluetooth devices are paired and connected | |
+| **Phone status** | Battery, network, storage, model | |
+| **Screen settings** | Brightness, when the screen turns off | Change them |
+
+- **Camera and microphone never start by themselves.** Mewla shows what an agent
+  asks for. You open your phone's own camera and take the picture, or tap
+  **Record** and **Stop**. Both work only with Mewla open.
+- **Now playing** comes with Android's access to notifications: there is no
+  smaller one. Mewla reads your notifications only when you connect that row too.
+- **Do Not Disturb** that you or a schedule turned on stays: Android lets an app
+  end only what it began.
+- **Alarms** and **Phone status** need no yes of Android's, so your **Connect** is
+  the only one.
+- **Calls**: only plain numbers, never codes such as `*21#` that change your line.
 
 ### Phone health
 

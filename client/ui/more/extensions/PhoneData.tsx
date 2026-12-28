@@ -180,7 +180,7 @@ function KindSheet(props: { kind: PhoneKind; acting: Acting }) {
   const on = () => props.kind.state === "connected";
   const disconnect = async () => {
     const copy = !words.keptAtMost ? "" : connection() === "connected" ? `${computer()} deletes its copy.` : `${computer()} cannot be reached: it deletes its copy when Mewla next connects to it, and after ${words.keptAtMost} at the latest.`;
-    if (!(await confirmDestructive(`Disconnect ${words.name}?`, ["Mewla stops reading it.", copy, words.settings ? "Android keeps the access until you turn it off in its settings." : "", words.stays].filter(Boolean).join(" "), "Disconnect"))) return;
+    if (!(await confirmDestructive(`Disconnect ${words.name}?`, [words.onlyActs ? "Agents can no longer ask for it." : "Mewla stops reading it.", copy, words.settings ? "Android keeps the access until you turn it off in its settings." : "", words.stays].filter(Boolean).join(" "), "Disconnect"))) return;
     act(() => disconnectPhoneKind(id));
   };
   return (
@@ -188,7 +188,7 @@ function KindSheet(props: { kind: PhoneKind; acting: Acting }) {
       <If when={props.acting.error()}>{(text) => <Notice testID="phone-data-error" tone="failed" title="That did not work" detail={text()} />}</If>
       <If when={on()} else={<Section flush sheet><Row testID={`phone-${id}-allow`} title="Mewla may read" value="Nothing" chevron onPress={() => act(() => connectPhoneKind(id))} /></Section>}>
         <Section flush sheet footer={words.note}>
-          <Row testID={`phone-${id}-allowed`} title="Mewla may read" value={allowedShare(props.kind)} chevron onPress={() => act(() => openPhoneData(id, "permissions"))} />
+          <Row testID={`phone-${id}-allowed`} title={words.onlyActs ? "Allowed" : "Mewla may read"} value={allowedShare(props.kind)} chevron onPress={() => act(() => openPhoneData(id, "permissions"))} />
           <If when={!props.kind.background}><Row testID={`phone-${id}-closed`} title="With Mewla closed" value="Not allowed" chevron onPress={() => act(() => openPhoneData(id, "background"))} /></If>
           <If when={words.acts}>{(acts) => <Row testID={`phone-${id}-acts`} title={acts()} value="Asks first" />}</If>
         </Section>

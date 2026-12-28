@@ -50,12 +50,16 @@ describe("the phone's data", () => {
     expect(allowedShare({ ...place, kind: "sms", allowed: ["messages"] })).toBe("All");
   });
 
+  test("a kind with nothing to read is on or off", () => {
+    expect(allowedShare({ kind: "microphone", state: "connected", allowed: ["microphone"], background: true })).toBe("On");
+  });
+
   test("the page's groups hold every kind once, in the page's order, whatever order the phone names them in", () => {
     const every = Object.keys(KINDS).map((kind) => ({ kind, state: "off" as const, allowed: [], background: true }));
     const groups = groupedKinds([...every].reverse());
     expect(groups.map((g) => g.title)).toEqual(Object.values(GROUPS).filter((title) => groups.some((g) => g.title === title)));
     expect(groups.flatMap((g) => g.kinds.map((k) => k.kind)).sort()).toEqual(Object.keys(KINDS).sort());
-    expect(groups[0]!.kinds.map((k) => k.kind)).toEqual(["contacts", "sms", "call_log"]);
+    expect(groups[0]!.kinds.map((k) => k.kind)).toEqual(["contacts", "sms", "call_log", "calling"]);
     // A group with nothing in it is not drawn.
     expect(groupedKinds([every.find((k) => k.kind === "photos")!]).map((g) => g.title)).toEqual(["Media and files"]);
   });

@@ -85,6 +85,11 @@ func reads(kind, op, name, description string, outside bool, input json.RawMessa
 
 // acts is a tool the person answers on the phone, each time.
 func acts(kind, op, name, description string, input json.RawMessage) Tool {
+	return actsThen(kind, op, name, description, input, nil)
+}
+
+// actsThen is acts with something left to do here after a yes.
+func actsThen(kind, op, name, description string, input json.RawMessage, then func(m *Manager, ctx context.Context, answer map[string]any) error) Tool {
 	return Tool{Kind: kind, Name: name, Description: description + asksYes, InputSchema: input, budget: actWait,
 		run: func(m *Manager, ctx context.Context, args map[string]any) (any, error) {
 			answer, err := m.askRecords(ctx, kind, op, args, actWait-10*time.Second)
@@ -101,6 +106,10 @@ func acts(kind, op, name, description string, input json.RawMessage) Tool {
 			if done, _ := answer["done"].(bool); !done {
 				answer["done"] = false
 				answer["note"] = "The person said no on the phone, or did not answer. Nothing was done; do not ask again unless they do."
+				return answer, nil
+			}
+			if then != nil {
+				return answer, then(m, ctx, answer)
 			}
 			return answer, nil
 		}}

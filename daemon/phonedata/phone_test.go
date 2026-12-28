@@ -107,3 +107,38 @@ func TestEveryKindHasAToolAndAName(t *testing.T) {
 		t.Errorf("%d kinds are listed, %d have tools", len(AllKinds()), len(tools))
 	}
 }
+
+func TestAPictureIsFetchedOnlyAfterItWasTaken(t *testing.T) {
+	for name, done := range map[string]bool{"taken": true, "refused": false} {
+		f := open(t)
+		var ops []string
+		p := f.connect("phone", nil, KindState{Kind: KindCamera, Since: 1, Allowed: []string{"camera"}, Background: true})
+		p.mu.Lock()
+		p.raw = func(r Request) Result {
+			var ask struct{ Op string }
+			_ = json.Unmarshal(r.Args, &ask)
+			ops = append(ops, ask.Op)
+			if ask.Op == "take" {
+				return Result{OK: true, Data: json.RawMessage(map[bool]string{true: `{"done":true}`, false: `{"done":false}`}[done])}
+			}
+			return Result{OK: true, Data: json.RawMessage(`{"name":"picture.jpg","type":"image/jpeg","size":3,"bytes":"YWJj"}`)}
+		}
+		p.mu.Unlock()
+		answer, err := f.call("camera_photo", map[string]any{"of": "the label on the router"})
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		path, _ := answer["path"].(string)
+		if done {
+			if raw, err := os.ReadFile(path); err != nil || string(raw) != "abc" || filepath.Ext(path) != ".jpg" || len(ops) != 2 {
+				t.Errorf("%v, %v: %v", answer, ops, err)
+			}
+			f.m.Drop(KindCamera)
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Errorf("the picture stayed after Disconnect: %v", err)
+			}
+		} else if path != "" || len(ops) != 1 {
+			t.Errorf("after a no: %v, %v", answer, ops)
+		}
+	}
+}

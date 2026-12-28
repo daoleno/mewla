@@ -34,7 +34,7 @@ class AppsKind : DataKind {
     override fun open(activity: ComponentActivity, page: String, app: String?) = appSettings(activity)
 
     override suspend fun answer(context: Context, args: JSONObject, screen: ComponentActivity?): JSONObject = withContext(Dispatchers.IO) {
-        if (args.optString("op") != "find") throw Refused(Refused.FAILED, "This Mewla app cannot do that yet; update it")
+        if (args.optString("op") != "find") tooNew()
         val packages = context.packageManager
         val icons = packages.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).map { it.activityInfo.packageName }.toSet()
         class App(val info: PackageInfo, val name: String)

@@ -26,6 +26,8 @@ phoneKinds.set([
   { kind: "notifications", state: "connected", allowed: ["notifications"], background: true },
   { kind: "app_use", state: "off", allowed: [], background: true },
   { kind: "apps", state: "off", allowed: [], background: true },
+  { kind: "microphone", state: "connected", allowed: ["microphone"], background: true },
+  ...["calling", "audio", "camera", "now_playing", "alarms", "quiet", "devices", "status", "screen"].map((kind) => ({ kind, state: "off" as const, allowed: [], background: true })),
 ]);
 phoneLooks.set({
   health: {

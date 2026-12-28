@@ -74,7 +74,10 @@ object PhoneData {
         connections = Connections({ prefs.getString("connections", null) }, { prefs.edit().putString("connections", it).commit() })
         // Names beside numbers only while the contacts are connected to the same computer.
         val named = { synchronized(lock) { target?.daemonId }?.let { "contacts" in connections.of(it) } == true }
-        kinds = listOf(ContactsKind(), SmsKind(named), CallLogKind(named), CalendarKind(), HealthKind { connections.first("health") }, LocationKind(), PhotosKind(), FilesKind(), NotificationsKind(), AppUseKind(), AppsKind())
+        kinds = listOf(
+            ContactsKind(), SmsKind(named), CallLogKind(named), CalendarKind(), HealthKind { connections.first("health") }, LocationKind(), PhotosKind(), FilesKind(), NotificationsKind(), AppUseKind(), AppsKind(),
+            CallingKind(named), AudioKind(), CameraKind(), MicrophoneKind(), NowPlayingKind(), AlarmsKind(), QuietKind(), DevicesKind(), StatusKind(), ScreenKind(),
+        )
         target = readTarget()
     }
 

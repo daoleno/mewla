@@ -214,10 +214,10 @@ func same(a, b Connected) bool {
 
 func (m *Manager) forgetCopyLocked(kind string) {
 	m.forgot++
-	switch kind {
-	case KindHealth:
+	if kind == KindHealth {
 		m.state.Health = nil
-	case KindPhotos, KindFiles:
+	}
+	if cameDirs[kind] != "" {
 		m.forgetCame(kind)
 	}
 }

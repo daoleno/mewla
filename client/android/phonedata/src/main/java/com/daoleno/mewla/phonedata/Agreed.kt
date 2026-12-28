@@ -1,6 +1,7 @@
 package com.daoleno.mewla.phonedata
 
 import android.app.AlertDialog
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.os.Build
 import android.text.SpannableStringBuilder
@@ -22,9 +23,9 @@ private const val QUESTION_MS = 130_000L
  * Asks the person, over Mewla on this phone, whether an agent may do one thing, shown whole in [lines]. Only a tap on
  * the phone's own screen is a yes: an agent using the phone works on another display, and Mewla there answers no.
  */
-internal suspend fun agreed(screen: ComponentActivity?, question: String, lines: List<Pair<String, String>>, yes: String): Boolean {
+internal suspend fun agreed(screen: ComponentActivity?, question: String, lines: List<Pair<String, String>>, yes: String, withinMs: Long = QUESTION_MS): Boolean {
     if (screen == null || !onOwnScreen(screen)) throw Refused(Refused.OPEN_APP)
-    return withTimeoutOrNull(QUESTION_MS) { withContext(Dispatchers.Main) { shown(screen, question, lines, yes) } } == true
+    return withTimeoutOrNull(withinMs) { withContext(Dispatchers.Main) { shown(screen, question, lines, yes) } } == true
 }
 
 /** What a line says when [after] takes the place of [before]: both, so that nothing is lost unseen. */
@@ -44,7 +45,7 @@ private suspend fun shown(screen: ComponentActivity, question: String, lines: Li
     fun answer(value: Boolean) {
         if (done.isActive) done.resume(value)
     }
-    val dialog = AlertDialog.Builder(screen, android.R.style.Theme_DeviceDefault_Dialog_Alert.takeIf { !light(screen) } ?: android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+    val dialog = AlertDialog.Builder(screen, dialogTheme(screen))
         .setTitle(question)
         .setMessage(whole)
         .setPositiveButton(yes) { _, _ -> answer(onOwnScreen(screen)) }
@@ -57,8 +58,9 @@ private suspend fun shown(screen: ComponentActivity, question: String, lines: Li
     done.invokeOnCancellation { screen.runOnUiThread { if (dialog.isShowing) dialog.dismiss() } }
 }
 
-private fun light(screen: ComponentActivity): Boolean =
-    screen.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK != android.content.res.Configuration.UI_MODE_NIGHT_YES
+internal fun dialogTheme(screen: ComponentActivity): Int =
+    if (screen.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES) android.R.style.Theme_DeviceDefault_Dialog_Alert
+    else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
 
 @Suppress("DEPRECATION")
 private fun onOwnScreen(screen: ComponentActivity): Boolean =

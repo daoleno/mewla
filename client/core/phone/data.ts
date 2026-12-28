@@ -35,7 +35,7 @@ export interface KindWords {
   name: string;
   group: keyof typeof GROUPS;
   /** The page's glyph (client/ui/kit/Icon). */
-  icon: "heart" | "image" | "person" | "chat-dots" | "call-log" | "calendar-blank" | "navigate" | "folder" | "bell" | "time" | "apps";
+  icon: "heart" | "image" | "person" | "chat-dots" | "call-log" | "calendar-blank" | "navigate" | "folder" | "bell" | "time" | "apps" | "call" | "music" | "camera" | "mic" | "play" | "alarm" | "moon" | "bluetooth" | "pulse" | "sun";
   /** Its parts in the system's order, and what the page calls them. */
   parts: Record<string, string>;
   /** Not every part, but a choice of its own in the system's question, and its word on the row. */
@@ -48,6 +48,8 @@ export interface KindWords {
   settings?: true;
   /** What an agent may do beside reading, each time only after the person's yes on the phone. */
   acts?: string;
+  /** There is nothing to read, only that to do. */
+  onlyActs?: true;
   /** What the person should know before others' secrets pass here, in the kind's sheet. */
   note?: string;
   /** Other apps put it there: the page names them, and which could. */
@@ -63,6 +65,7 @@ export const KINDS: Record<string, KindWords> = {
   contacts: { name: "Contacts", group: "people", icon: "person", parts: { contacts: "contacts" }, stays: ANSWERS_STAY, acts: "Changes" },
   sms: { name: "SMS", group: "people", icon: "chat-dots", parts: { messages: "messages" }, stays: ANSWERS_STAY, acts: "Sending", note: "Sign-in codes arrive here too. Your agent's model sees what is asked for." },
   call_log: { name: "Call log", group: "people", icon: "call-log", parts: { calls: "calls" }, stays: ANSWERS_STAY },
+  calling: { name: "Calls", group: "people", icon: "call", parts: { calls: "calls" }, stays: "", acts: "Calling", onlyActs: true },
   calendar: { name: "Calendar", group: "day", icon: "calendar-blank", parts: { events: "events" }, stays: ANSWERS_STAY, acts: "Changes" },
   health: {
     name: "Health",
@@ -85,9 +88,18 @@ export const KINDS: Record<string, KindWords> = {
     stays: "Answers and pictures already opened in your chats stay there.",
   },
   files: { name: "Files", group: "media", icon: "folder", parts: { files: "files" }, keptAtMost: "a day", stays: "Answers and files already opened in your chats stay there.", settings: true, acts: "Deleting" },
+  audio: { name: "Audio", group: "media", icon: "music", parts: { audio: "audio" }, keptAtMost: "a day", stays: ANSWERS_STAY },
+  camera: { name: "Camera", group: "media", icon: "camera", parts: { camera: "camera" }, keptAtMost: "a day", stays: "Pictures already opened in your chats stay there.", acts: "Taking a picture", onlyActs: true },
+  microphone: { name: "Microphone", group: "media", icon: "mic", parts: { microphone: "microphone" }, keptAtMost: "a day", stays: ANSWERS_STAY, acts: "Recording", onlyActs: true },
   notifications: { name: "Notifications", group: "phone", icon: "bell", parts: { notifications: "notifications" }, stays: ANSWERS_STAY, settings: true, acts: "Answering", note: "This phone keeps them for a day, so agents can say what you missed." },
   app_use: { name: "App use", group: "phone", icon: "time", parts: { use: "use" }, stays: ANSWERS_STAY, settings: true },
   apps: { name: "Installed apps", group: "phone", icon: "apps", parts: { apps: "apps" }, stays: ANSWERS_STAY },
+  now_playing: { name: "Now playing", group: "phone", icon: "play", parts: { playing: "playing" }, stays: ANSWERS_STAY, settings: true, acts: "Play and pause", note: "Android gives this with the access to notifications. Mewla reads those only when you connect them too." },
+  alarms: { name: "Alarms", group: "phone", icon: "alarm", parts: { alarms: "alarms" }, stays: ANSWERS_STAY, acts: "Setting one" },
+  quiet: { name: "Do Not Disturb", group: "phone", icon: "moon", parts: { quiet: "quiet" }, stays: ANSWERS_STAY, settings: true, acts: "Changes" },
+  devices: { name: "Nearby devices", group: "phone", icon: "bluetooth", parts: { devices: "devices" }, stays: ANSWERS_STAY },
+  status: { name: "Phone status", group: "phone", icon: "pulse", parts: { status: "status" }, stays: ANSWERS_STAY },
+  screen: { name: "Screen settings", group: "phone", icon: "sun", parts: { settings: "settings" }, stays: ANSWERS_STAY, settings: true, acts: "Changes" },
 };
 
 const record = (value: unknown): Record<string, unknown> | null => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
@@ -153,6 +165,7 @@ export function groupedKinds(kinds: PhoneKind[]): { group: string; title: string
 /** What Mewla may read of a kind, in a word or two at the end of its row. */
 export function allowedShare(kind: PhoneKind): string {
   const words = KINDS[kind.kind];
+  if (words?.onlyActs) return "On";
   for (const [choice, word] of Object.entries(words?.choices ?? {})) if (kind.allowed.includes(choice)) return word;
   const parts = words?.parts ?? {};
   const all = Object.keys(parts);

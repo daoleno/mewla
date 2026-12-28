@@ -25,7 +25,7 @@ class AppUseKind : SettingsKind("app_use", "use", lockedSince = 35) {
     override fun pages(context: Context): List<Intent> = listOf(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, ofThisApp(context)), Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
 
     override suspend fun answer(context: Context, op: String, args: JSONObject, screen: ComponentActivity?): JSONObject {
-        if (op != "find") throw Refused(Refused.FAILED, "This Mewla app cannot do that yet; update it")
+        if (op != "find") tooNew()
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val to = minOf(args.day("to") ?: today, today)
@@ -37,7 +37,7 @@ class AppUseKind : SettingsKind("app_use", "use", lockedSince = 35) {
         val known = read.firstOrNull()?.let { Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() }
         val home = context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
         val names = HashMap<String, String>()
-        fun name(app: String) = names.getOrPut(app) { runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(app, 0)).toString() } }.getOrDefault(app) }
+        fun name(app: String) = names.getOrPut(app) { appName(context, app) }
         val days = JSONArray()
         for (day in generateSequence(from) { it.plusDays(1) }.takeWhile { it <= to }) {
             val one = use[day] ?: continue

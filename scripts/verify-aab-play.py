@@ -82,6 +82,14 @@ FORBIDDEN_PERMISSIONS = (
     "android.permission.PACKAGE_USAGE_STATS",
     "android.permission.QUERY_ALL_PACKAGES",
     "com.android.permission.GET_INSTALLED_APPS",
+    # The rest of Extensions, Phone. CAMERA stays: both channels scan the pairing code with it.
+    "android.permission.CALL_PHONE",
+    "android.permission.READ_MEDIA_AUDIO",
+    "com.android.alarm.permission.SET_ALARM",
+    "android.permission.ACCESS_NOTIFICATION_POLICY",
+    "android.permission.BLUETOOTH",
+    "android.permission.BLUETOOTH_CONNECT",
+    "android.permission.WRITE_SETTINGS",
 )
 # The phone's health data (client/android/phonedata) is in the GitHub APK alone until Google has approved the Health
 # apps declaration with these data types: an undeclared one gets the app refused.

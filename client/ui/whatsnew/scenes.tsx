@@ -1762,6 +1762,7 @@ function PhoneKinds(props: { tapped: [IconName, string]; other: [IconName, strin
 const PhoneData = () => <PhoneKinds tapped={["image", "Photos"]} other={["heart", "Health"]} question="Find the menu I photographed" />;
 const PhonePeople = () => <PhoneKinds tapped={["calendar-blank", "Calendar"]} other={["chat-dots", "SMS"]} question="When am I free on Thursday?" />;
 const PhoneMissed = () => <PhoneKinds tapped={["bell", "Notifications"]} other={["folder", "Files"]} question="What did I miss this afternoon?" />;
+const PhoneSenses = () => <PhoneKinds tapped={["camera", "Camera"]} other={["mic", "Microphone"]} question="Which cable goes here?" />;
 
 type SceneProps = { version: string; target?: string };
 
@@ -2195,6 +2196,7 @@ const SCENES: Record<string, (props: SceneProps) => JSX.Element> = {
   "phone-data": PhoneData,
   "phone-people": PhonePeople,
   "phone-missed": PhoneMissed,
+  "phone-senses": PhoneSenses,
 };
 
 /** Whether this app draws the scene (release notes name one; a test holds every bundled name to this). */

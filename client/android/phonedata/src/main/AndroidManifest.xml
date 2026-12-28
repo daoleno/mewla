@@ -43,6 +43,20 @@
   <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
   <uses-permission android:name="com.android.permission.GET_INSTALLED_APPS" />
 
+  <!-- The rest: calling, sound files, a picture or a recording the person makes, quiet, paired devices, the screen. -->
+  <uses-permission android:name="android.permission.CALL_PHONE" />
+  <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+  <uses-permission android:name="android.permission.CAMERA" />
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+  <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+  <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+  <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+  <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
+  <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+  <uses-feature android:name="android.hardware.microphone" android:required="false" />
+  <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+
   <uses-permission android:name="android.permission.WAKE_LOCK" />
 
   <queries>
@@ -67,6 +81,12 @@
       android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
       <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
     </service>
+    <!-- One empty file for the phone's own camera to fill (Capture.kt). -->
+    <provider
+      android:name="com.daoleno.mewla.phonedata.CaptureProvider"
+      android:authorities="${applicationId}.phonecapture"
+      android:exported="false"
+      android:grantUriPermissions="true" />
     <!-- "Privacy policy" in Health Connect's sheet and settings: what Mewla does with health data, on the site. -->
     <activity
       android:name="com.daoleno.mewla.phonedata.HealthPrivacyActivity"

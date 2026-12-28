@@ -35,6 +35,16 @@ const (
 	KindNotifications = "notifications"
 	KindAppUse        = "app_use"
 	KindApps          = "apps"
+	KindCalling       = "calling"
+	KindAudio         = "audio"
+	KindCamera        = "camera"
+	KindMicrophone    = "microphone"
+	KindNowPlaying    = "now_playing"
+	KindAlarms        = "alarms"
+	KindQuiet         = "quiet"
+	KindDevices       = "devices"
+	KindStatus        = "status"
+	KindScreen        = "screen"
 )
 
 // Result codes, in Result.Code when OK is false.
