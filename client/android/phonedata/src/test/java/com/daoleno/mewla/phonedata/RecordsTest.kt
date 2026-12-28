@@ -106,6 +106,16 @@ class RecordsTest {
         assertTrue("all day" in EventTime.of("2026-03-10", null, tokyo).shown(tokyo, Locale.UK))
     }
 
+    @Test fun aBirthdayIsWrittenAsTheirPhoneWritesDays() {
+        fun shown(saved: String) = birthdayShown(saved, Locale.US, "MMMM d")
+        assertEquals("February 3", shown("--02-03"))
+        assertEquals("February 29", shown("--02-29"))
+        assertEquals("May 17, 1990", shown("1990-05-17"))
+        assertEquals("2月3日", birthdayShown("--02-03", Locale.CHINA, "M月d日"))
+        // What an app saved in its own way, and what is no day, is shown as it is.
+        for (other in listOf("--02-30", "19900517", "May 17")) assertEquals(other, shown(other))
+    }
+
     @Test fun nothingFoundOnAPhoneThatWithholdsIsSaidSo() {
         fun note(total: Int, maker: String?) = JSONObject().put("total", total).orWithheld(maker).optString("note")
         assertTrue("not that there is none" in note(0, "OPPO") && "not that there is none" in note(0, "Xiaomi"))

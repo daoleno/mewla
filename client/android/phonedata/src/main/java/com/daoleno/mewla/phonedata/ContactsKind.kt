@@ -16,10 +16,15 @@ import android.provider.ContactsContract.CommonDataKinds.StructuredName
 import android.provider.ContactsContract.CommonDataKinds.StructuredPostal
 import android.provider.ContactsContract.Data
 import android.provider.ContactsContract.RawContacts
+import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
+import java.time.MonthDay
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 
 /** The people saved on the phone. Mirrors daemon/phonedata/records.go contactsTools. */
 class ContactsKind : PermissionKind("contacts", "contacts", Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS) {
@@ -76,13 +81,15 @@ class ContactsKind : PermissionKind("contacts", "contacts", Manifest.permission.
         val phones = args.optJSONArray("phones").typed("number")
         val emails = args.optJSONArray("emails").typed("email")
         val where = screen?.let { if (person == null) newHome(it) else rawOf(it, person.id) }
+        val locale = Locale.getDefault()
+        val monthDay = DateFormat.getBestDateTimePattern(locale, "MMMMd")
         val lines = listOf(
             (if (person == null) "Name" else "Contact") to (person?.name ?: args.text("name").orEmpty()),
             "New name" to (args.text("name").takeIf { person != null }.orEmpty()),
             "Number" to phones.joinToString("\n") { "${it.first} · ${it.second}" },
             "Email" to emails.joinToString("\n") { "${it.first} · ${it.second}" },
             "Company" to replaced(person?.company, args.text("company")),
-            "Birthday" to replaced(person?.birthday, args.text("birthday")),
+            "Birthday" to replaced(person?.birthday?.let { birthdayShown(it, locale, monthDay) }, args.text("birthday")?.let { birthdayShown(it, locale, monthDay) }),
             "Note" to replaced(person?.note, args.text("note")),
             "Saved in" to where?.account.orEmpty(),
         )
@@ -163,6 +170,12 @@ class ContactsKind : PermissionKind("contacts", "contacts", Manifest.permission.
         val EMAILS = mapOf("mobile" to Email.TYPE_MOBILE, "home" to Email.TYPE_HOME, "work" to Email.TYPE_WORK)
     }
 }
+
+/** For the person, in their own way of writing days: 1990-05-17 as May 17, 1990, --05-17 as May 17 ([monthDay] is its pattern). One that is no day stays as it is. */
+internal fun birthdayShown(saved: String, locale: Locale, monthDay: String): String = runCatching {
+    if (saved.startsWith("--")) DateTimeFormatter.ofPattern(monthDay, locale).format(MonthDay.parse(saved))
+    else DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale).format(LocalDate.parse(saved))
+}.getOrDefault(saved)
 
 /** One person of the phone's contacts, whichever accounts they are in. */
 class Person(val id: Long, val name: String) {
