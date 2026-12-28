@@ -3230,7 +3230,10 @@ func (s *Service) AdmitHostUserInput(prepared BrainInputAdmission) error {
 		logger.Warn("post-accept lane reconciliation failed; the accepted input stands", applog.Err(dispatchErr))
 	}
 	s.dispatchMu.Unlock()
-	s.changeAnswer(accepted)
+	if prepared.State != BrainInputAdmissionAccepted {
+		// The same request sent again changes nothing: a newer answer may stand by now.
+		s.changeAnswer(accepted)
+	}
 	projectionErr := s.store.ProjectBrainInputAdmission(accepted)
 	return projectionErr
 }

@@ -166,15 +166,18 @@ func TestAChangedAnswerReachesItsAsk(t *testing.T) {
 	}
 	// As the app sends it: the quote as it shows it.
 	change := func(receipt, words string) string {
+		t.Helper()
 		to := work.ConversationReplyTo{MessageID: quote.MessageID, From: "brain", Words: quote.Words, AskID: "a1"}
 		scope := "brain-thread:" + threadID
 		body := service.ReplyInputBody(receipt, scope, &to, words)
-		prepared, _, err := service.PrepareHostWorkInput("brain-host:@user-action", receipt, body, scope, WorkInput{Text: words, ReplyTo: &to})
+		prepared, created, err := service.PrepareHostWorkInput("brain-host:@user-action", receipt, body, scope, WorkInput{Text: words, ReplyTo: &to})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := fw.SendInputWithReceiptResult(prepared.HostSessionID, body, receipt); err != nil {
-			t.Fatal(err)
+		if created {
+			if _, err := fw.SendInputWithReceiptResult(prepared.HostSessionID, body, receipt); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if err := service.AdmitHostUserInput(prepared); err != nil {
 			t.Fatal(err)
@@ -191,6 +194,13 @@ func TestAChangedAnswerReachesItsAsk(t *testing.T) {
 	rows := userEvents(t, service, threadID)
 	if len(rows) != 2 || rows[1].Body != "Hold" || rows[1].ReplyTo.AskID != "a1" || rows[1].ReplyTo.Words != quote.Words {
 		t.Fatalf("%+v", rows)
+	}
+
+	// Changed once more, and then the first change comes again, its receipt lost.
+	change("chat-1b", "Publish after all")
+	change("chat-1", "Hold")
+	if got := store.shownAsks(); got[0].Answer != "Publish after all" {
+		t.Fatalf("an old change sent again took over: %+v", got[0])
 	}
 
 	// Asked again in other words: the old answer changes nothing of the new one,
