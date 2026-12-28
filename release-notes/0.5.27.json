@@ -1,0 +1,6 @@
+{
+  "version": "0.5.27",
+  "date": "2026-12-28",
+  "highlights": [],
+  "fixes": ["Brain's status notes that link their Work now leave its chat too."]
+}
