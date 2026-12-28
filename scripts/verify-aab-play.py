@@ -62,6 +62,34 @@ FORBIDDEN_PERMISSIONS = (
     "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
     "android.permission.ACCESS_MEDIA_LOCATION",
     "android.permission.READ_EXTERNAL_STORAGE",
+    # People and the day (client/android/phonedata): Play wants a declaration for each, and takes no SMS or call log
+    # from an app that is not the phone's own for them.
+    "android.permission.READ_CONTACTS",
+    "android.permission.WRITE_CONTACTS",
+    "android.permission.GET_ACCOUNTS",
+    "android.permission.READ_SMS",
+    "android.permission.RECEIVE_SMS",
+    "android.permission.SEND_SMS",
+    "android.permission.READ_CALL_LOG",
+    "android.permission.WRITE_CALL_LOG",
+    "android.permission.READ_CALENDAR",
+    "android.permission.WRITE_CALENDAR",
+    "android.permission.ACCESS_COARSE_LOCATION",
+    "android.permission.ACCESS_FINE_LOCATION",
+    "android.permission.ACCESS_BACKGROUND_LOCATION",
+    # The phone's files, apps and how they are used: each a declaration of its own on Play.
+    "android.permission.MANAGE_EXTERNAL_STORAGE",
+    "android.permission.PACKAGE_USAGE_STATS",
+    "android.permission.QUERY_ALL_PACKAGES",
+    "com.android.permission.GET_INSTALLED_APPS",
+    # The rest of Extensions, Phone. CAMERA stays: both channels scan the pairing code with it.
+    "android.permission.CALL_PHONE",
+    "android.permission.READ_MEDIA_AUDIO",
+    "com.android.alarm.permission.SET_ALARM",
+    "android.permission.ACCESS_NOTIFICATION_POLICY",
+    "android.permission.BLUETOOTH",
+    "android.permission.BLUETOOTH_CONNECT",
+    "android.permission.WRITE_SETTINGS",
 )
 # The phone's health data (client/android/phonedata) is in the GitHub APK alone until Google has approved the Health
 # apps declaration with these data types: an undeclared one gets the app refused.
@@ -128,6 +156,8 @@ def check_manifest(xml_text: str, package: str, version_name: str, version_code:
                 errors.append(f"GitHub-channel {tag} in Play manifest: {name}")
             if android_attr(component, "permission") == "android.permission.BIND_ACCESSIBILITY_SERVICE":
                 errors.append(f"accessibility service in Play manifest: {name}")
+            if android_attr(component, "permission") == "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE":
+                errors.append(f"notification listener in Play manifest: {name}")
     return errors
 
 

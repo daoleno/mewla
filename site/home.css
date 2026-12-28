@@ -1,0 +1,117 @@
+/* The home page: a day with a personal agent. Over styles.css, which the Get pages share. */
+.scene .wrap{grid-template-columns:42% 53%;column-gap:5%}
+.scene.flip .wrap{grid-template-columns:53% 42%}
+.scene.flip .intro{grid-column:2;grid-row:1}
+.scene.flip .demo{grid-column:1;grid-row:1}
+#found,#team,#ask,#get{background:var(--surface);--bg:var(--surface)}
+.intro .lead{margin-left:0;margin-right:0;max-width:440px}
+.note{margin-top:14px;font-size:15px;color:var(--muted)}
+/* color-mix (styles.css) is missing before Safari 16.2 and Chrome 111: a plain border for both. */
+.airmail nav .cta,.how{border:1px solid #6b84b8}
+
+/* First screen */
+.hero .needs{margin:16px auto 0;font-size:15px;color:var(--muted);width:88%;text-wrap:balance}
+.hero .needs a,.need a{text-decoration:underline;text-underline-offset:4px}
+.hero .sky{margin-top:16px}
+.stage{position:relative;display:flex;align-items:center;justify-content:center;gap:6%;width:min(90%,1040px);margin:0 auto}
+.stage .hcat{flex:none;width:min(38%,370px);height:auto;filter:var(--lift)}
+.ticket{flex:none;width:390px;text-align:left;border:1.5px dashed var(--stitch);border-radius:18px;background:var(--stripe) top left/auto 8px repeat-x border-box,var(--paper);border-top-color:transparent;box-shadow:var(--shadow);padding:30px 24px 22px}
+.ticket .bar{margin-bottom:14px}
+.ticket .bar span{padding:3px 13px;border:1.5px dashed var(--stitch);border-radius:999px;transform:rotate(-2.5deg)}
+.ticket .row{font-size:16px}
+.ticket .row small{font-size:14px;opacity:1;color:var(--muted)}
+.ticket .row .ic{color:var(--soft)}
+.on{margin-left:auto;font-size:14px;white-space:nowrap;color:#246345}
+.on:before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:#3ba676;vertical-align:1px}
+
+/* A picture of the app in a felt phone, and its cat */
+.pair{position:relative;display:flex;align-items:flex-end;justify-content:center;max-width:620px;margin:auto}
+.pair .phone{flex:0 1 330px;width:330px;min-width:0}
+.pair .stk{position:relative;z-index:2;flex:none;width:250px;height:auto;margin:0 0 -8px -46px}
+/* These two stand by the end of a line: they touch only the phone's edge. */
+#found .pair .stk,#night .pair .stk{margin-left:-17px}
+.shot{display:block;width:100%;border-radius:28px}
+
+/* The team: three goals to try */
+#team{padding:76px 0;text-align:center}
+#team .wrap{display:block}
+#team .intro .lead{margin-left:auto;margin-right:auto;max-width:none}
+#team h2,#get h2{font-size:clamp(44px,5.2vw,80px)}
+#team .demo{max-width:none}
+.goals{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:26px auto 0}
+.goals button{padding:7px 18px;border:1.5px dashed var(--stitch);border-radius:999px;font-size:16px}
+.goals button[aria-pressed=true]{border-style:solid;border-color:transparent}
+#team .marks{margin-top:34px}
+#computer .wall{justify-content:flex-start;margin-top:26px}
+
+/* Get: what it needs, before the steps */
+.need{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;max-width:1000px;margin:36px auto 0;padding:0;list-style:none;text-align:left}
+.need li{padding:18px 20px;border:1.5px dashed var(--stitch);border-radius:16px;background:var(--paper);font-size:16px;line-height:1.4}
+.need b{display:block;margin-bottom:4px;font:800 20px/1.2 InterDisplay,Arial,sans-serif;letter-spacing:-.035em}
+#get .steps{margin-top:26px;margin-bottom:0}
+#get .getcat{display:block;width:min(70%,340px);margin:0 auto 18px;height:auto}
+/* On a phone the second and third step are one line each until they are wanted. */
+.from-phone summary{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;list-style:none}
+.from-phone summary::-webkit-details-marker{display:none}
+.from-phone summary span{margin-left:auto;color:var(--muted);font-size:16px}
+.from-phone summary:after{content:"";flex:none;width:9px;height:9px;margin:-4px 4px 0 2px;border:solid var(--soft);border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}
+.from-phone details[open] summary:after{margin-top:6px;transform:rotate(-135deg)}
+.from-phone h3{font-size:21px;padding:0;min-height:0;margin:0}
+.from-phone .on-ios,.from-phone .on-android,.from-phone .address{margin-top:14px}
+
+@media(max-width:1150px) and (min-width:751px){.pair .stk{width:38%}}
+@media(max-width:950px){
+.scene .intro .lead,#computer .wall{margin-left:auto;margin-right:auto}
+#computer .wall{justify-content:center}
+}
+@media(max-width:800px){
+.stage{flex-direction:column;gap:6px}
+.stage .hcat{width:min(48%,190px)}
+.ticket{width:min(100%,360px);padding:22px 16px 12px}
+.ticket .bar{margin-bottom:8px}
+.ticket .row+.row{padding-top:8px;margin-top:8px}
+.hero .needs{font-size:14px}
+}
+@media(max-width:750px){
+.scene,#team{padding:40px 0}
+.scene .wrap,.scene.flip .wrap{gap:20px}
+.label{margin-bottom:9px}
+.lead{margin-top:10px}
+.note{margin-top:8px}
+#morning h2 span,#night h2 span,#team h2 span,#ask h2 span{display:block}
+.pair{display:block;width:min(100%,360px);padding-bottom:38px}
+.pair .phone{width:min(92%,330px);margin:0 auto}
+.pair .stk{position:absolute;right:0;bottom:-6px;width:128px;margin:0}
+#found .pair{padding-bottom:78px}
+#found .pair .stk{width:166px;margin:0}
+#night .pair .stk{margin:0}
+#ask .pair .stk{right:auto;left:0}
+/* The computer's page is on the first screen's card already; here its cat is enough. */
+#computer .pair{padding:0;text-align:center}
+#computer .pair .phone{display:none}
+#computer .pair .stk{position:static;width:min(62%,220px);margin:auto}
+#computer .wall{margin-top:16px}
+.goals{gap:6px;margin-top:16px}
+.goals button{font-size:15px;padding:5px 12px}
+#team .master{width:112px}
+#team .jobs{margin-top:14px}
+#team .me{margin:8px auto 14px}
+#team .tracks{gap:12px}
+#team .track{padding-top:10px}
+#team .marks{grid-template-columns:repeat(3,auto);justify-content:center;gap:10px 14px;margin:16px auto 0;font-size:13px}
+#team .marks .ic{width:17px;height:17px}
+#team .marks span{gap:6px}
+.need{grid-template-columns:1fr;gap:10px;margin-top:18px}
+.need li{padding:14px 18px}
+}
+[data-phone] #get{padding-top:36px;padding-bottom:84px}
+/* What a phone has read on the first screen is not said again. */
+[data-phone] .hero .needs a,[data-phone] .need li:not(:last-child),[data-phone] .getcat{display:none!important}
+[data-phone] .need{display:block;max-width:560px}
+[data-phone] #get .steps{margin-top:14px;max-width:560px}
+[data-phone] .from-phone li{padding:18px 20px}
+[data-phone] .from-phone li+li{padding:9px 20px}
+[data-phone] .from-phone p{margin-top:10px}
+@media(prefers-color-scheme:dark){
+:root:not([data-theme="light"]) .on{color:#b0eacd}
+}

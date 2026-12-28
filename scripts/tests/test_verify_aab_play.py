@@ -2,6 +2,7 @@ import importlib.util
 import io
 import json
 import pathlib
+import re
 import struct
 import unittest
 import xml.etree.ElementTree as ET
@@ -50,6 +51,8 @@ def bundle(entries):
 
 
 class PlayManifestTests(unittest.TestCase):
+    ANDROID = pathlib.Path(__file__).parents[2] / "client/android"
+
     def check(self, xml):
         return verify_aab.check_manifest(xml, "ai.mewla", "0.2.14", 54)
 
@@ -73,11 +76,22 @@ class PlayManifestTests(unittest.TestCase):
         for name in ("READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "ACCESS_MEDIA_LOCATION", "READ_EXTERNAL_STORAGE"):
             self.assertEqual(len(self.check(manifest([f"android.permission.{name}"]))), 1, name)
 
-    def test_health_and_photo_permissions_are_only_in_the_github_channels_module(self):
-        android = pathlib.Path(__file__).parents[2] / "client/android"
-        holders = {p.relative_to(android).parts[0] for p in android.glob("*/src/**/AndroidManifest.xml") if any(name in p.read_text() for name in ("android.permission.health.", "READ_MEDIA_", "ACCESS_MEDIA_LOCATION"))}
+    def test_every_permission_of_the_phone_data_module_is_refused(self):
+        module = (self.ANDROID / "phonedata/src/main/AndroidManifest.xml").read_text()
+        asked = set(re.findall(r'<uses-permission[^>]*android:name="([^"]+)"', module)) - {"android.permission.WAKE_LOCK", "android.permission.CAMERA"}
+        self.assertIn("android.permission.READ_SMS", asked)
+        for name in sorted(asked):
+            self.assertEqual(len(self.check(manifest([name]))), 1, name)
+
+    def test_rejects_a_reader_of_other_apps_notifications(self):
+        service = '<service android:name="ai.mewla.Listener" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"/></application>'
+        self.assertEqual(len(self.check(manifest().replace("</application>", service))), 1)
+
+    def test_phone_data_permissions_are_only_in_the_github_channels_module(self):
+        names = ("android.permission.health.", "READ_MEDIA_", "ACCESS_MEDIA_LOCATION", "_CONTACTS", "_SMS", "_CALL_LOG", "_CALENDAR", "_LOCATION\"", "MANAGE_EXTERNAL_STORAGE", "PACKAGE_USAGE_STATS", "QUERY_ALL_PACKAGES", "NOTIFICATION_LISTENER")
+        holders = {p.relative_to(self.ANDROID).parts[0] for p in self.ANDROID.glob("*/src/**/AndroidManifest.xml") if any(name in p.read_text() for name in names)}
         self.assertEqual(holders, {"phonedata"})
-        gradle = (android / "app/build.gradle.kts").read_text()
+        gradle = (self.ANDROID / "app/build.gradle.kts").read_text()
         github = gradle[gradle.index('if (channel == "github") {'):]
         self.assertIn(':phonedata"', github[:github.index("}")])
         self.assertEqual(gradle.count(':phonedata"'), 1)

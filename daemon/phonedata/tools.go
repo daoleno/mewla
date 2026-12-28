@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -24,7 +25,14 @@ type Tool struct {
 var tools map[string][]Tool
 
 func init() {
-	tools = map[string][]Tool{KindHealth: {healthTool()}, KindPhotos: photosTools()}
+	tools = map[string][]Tool{
+		KindContacts: contactsTools(), KindSMS: smsTools(), KindCallLog: callLogTools(),
+		KindCalendar: calendarTools(), KindHealth: {healthTool()}, KindLocation: locationTools(),
+		KindPhotos: photosTools(), KindFiles: filesTools(),
+		KindNotifications: notificationsTools(), KindAppUse: appUseTools(),
+		KindCalling: callingTools(), KindAudio: audioTools(), KindCamera: cameraTools(), KindMicrophone: microphoneTools(),
+		KindNowPlaying: nowPlayingTools(), KindAlarms: alarmsTools(), KindQuiet: quietTools(),
+	}
 }
 
 // Tools returns the tools of the kinds named, in the order given.
@@ -40,7 +48,32 @@ func Tools(kinds []string) []Tool {
 const callBudget = wakeWait + answerWait + 5*time.Second
 
 // AllKinds are the kinds this computer knows, in the page's order.
-func AllKinds() []string { return []string{KindHealth, KindPhotos} }
+func AllKinds() []string {
+	return []string{
+		KindContacts, KindSMS, KindCallLog, KindCalling, KindCalendar, KindHealth, KindLocation,
+		KindPhotos, KindFiles, KindAudio, KindCamera, KindMicrophone,
+		KindNotifications, KindAppUse, KindNowPlaying, KindAlarms, KindQuiet,
+	}
+}
+
+// KindName is what the person's page calls a kind.
+func KindName(kind string) string {
+	switch kind {
+	case KindSMS:
+		return "SMS"
+	case KindCallLog:
+		return "Call log"
+	case KindAppUse:
+		return "App use"
+	case KindCalling:
+		return "Calls"
+	case KindNowPlaying:
+		return "Now playing"
+	case KindQuiet:
+		return "Do Not Disturb"
+	}
+	return strings.ToUpper(kind[:1]) + kind[1:]
+}
 
 func find(name string) (Tool, bool) {
 	for _, list := range tools {
@@ -69,9 +102,14 @@ func (m *Manager) Invoke(ctx context.Context, name string, args map[string]any) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, max(t.budget, m.opts.WakeWait+m.opts.AnswerWait+5*time.Second))
 	defer cancel()
+	also := m.beside(ctx, name, args)
 	out, err := t.run(m, ctx, args)
 	if err != nil {
 		return nil, err
+	}
+	m.hear(out)
+	if answer, ok := out.(map[string]any); ok && also != "" {
+		answer["also"] = also
 	}
 	return json.Marshal(out)
 }

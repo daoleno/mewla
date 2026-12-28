@@ -1,5 +1,5 @@
-// Extensions, Phone, as an Android phone shows it (client/scripts/shots/phone-data.js, with --entry): Health and Photos
-// connected. A browser has no such host, so the page's state is set here. Invented apps.
+// Extensions, Phone, as an Android phone shows it (client/scripts/shots/phone-data.js, with --entry): some kinds
+// connected, some off. A browser has no such host, so the page's state is set here. Invented apps.
 // Never bundled: App.tsx is the app's entry and does not import this.
 import "./seed";
 import "../App";
@@ -15,8 +15,17 @@ installPlatform({ ...platform(), openSocket: () => daemon.open() });
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 phoneDataHere.set(true);
 phoneKinds.set([
+  { kind: "contacts", state: "connected", allowed: ["contacts"], background: true },
+  { kind: "sms", state: "connected", allowed: ["messages"], background: true },
+  { kind: "call_log", state: "off", allowed: [], background: true },
+  { kind: "calendar", state: "connected", allowed: ["events"], background: true },
+  { kind: "location", state: "connected", allowed: ["exact"], background: false },
   { kind: "health", state: "connected", allowed: ["steps", "distance", "active_calories", "sleep", "heart_rate", "oxygen", "workouts"], background: true },
   { kind: "photos", state: "connected", allowed: ["chosen", "places"], background: true },
+  { kind: "files", state: "off", allowed: [], background: true },
+  { kind: "notifications", state: "connected", allowed: ["notifications"], background: true },
+  { kind: "app_use", state: "off", allowed: [], background: true },
+  ...["calling", "audio", "camera", "microphone", "alarms", "quiet", "now_playing"].map((kind) => ({ kind, state: "off" as const, allowed: [], background: true })),
 ]);
 phoneLooks.set({
   health: {

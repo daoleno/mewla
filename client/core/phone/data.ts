@@ -11,8 +11,12 @@ export const PHONE_DATA_PATH = "/phone/data";
 
 export interface PhoneKind {
   kind: string;
-  /** `update`: the system's part has to be updated first. `taken_back`: connected, but the system's permission is gone. */
-  state: "off" | "connected" | "taken_back" | "update" | "unsupported";
+  /**
+   * `update`: the system's part has to be updated first. `taken_back`: connected, but the system's permission is gone.
+   * `old_computer`: connected, but the computer's Mewla is from before this kind and never asks for it.
+   * `locked`: Android keeps this from an app that came from no store until the person unlocks it in the app's settings.
+   */
+  state: "off" | "connected" | "taken_back" | "old_computer" | "locked" | "update" | "unsupported";
   /** The parts the system lets Mewla read. */
   allowed: string[];
   /** Also with Mewla closed. */
@@ -27,27 +31,47 @@ export interface PhoneLook {
 
 export interface KindWords {
   name: string;
+  /** Wanted less often: behind the page's More until it is connected. */
+  more?: true;
   /** The page's glyph (client/ui/kit/Icon). */
-  icon: "heart" | "image";
+  icon: "heart" | "image" | "person" | "chat-dots" | "call-log" | "calendar-blank" | "navigate" | "folder" | "bell" | "time" | "call" | "music" | "camera" | "mic" | "play" | "alarm" | "moon";
   /** Its parts in the system's order, and what the page calls them. */
   parts: Record<string, string>;
-  /** How long the computer keeps what came of it (daemon/phonedata), when it cannot be told to delete it. */
-  keptAtMost: string;
+  /** Not every part, but a choice of its own in the system's question, and its word on the row. */
+  choices?: Record<string, string>;
+  /** How long the computer keeps what came of it (daemon/phonedata), when it cannot be told to delete it; none: it keeps nothing. */
+  keptAtMost?: string;
   /** What a Disconnect does not take back: the chats have it. */
   stays: string;
+  /** Android gave the access on a page of its own, where only the person can take it back. */
+  settings?: true;
+  /** What an agent may do beside reading, each time only after the person's yes on the phone. */
+  acts?: string;
+  /** There is nothing to read, only that to do. */
+  onlyActs?: true;
+  /** What the person should know before others' secrets pass here, in the kind's sheet. */
+  note?: string;
   /** Other apps put it there: the page names them, and which could. */
   shared?: true;
   /** Whether the system's own page for it can be behind the app. */
   update?: string;
 }
 
+const ANSWERS_STAY = "Answers already in your chats stay.";
+
+/** In the page's order. */
 export const KINDS: Record<string, KindWords> = {
+  notifications: { name: "Notifications", icon: "bell", parts: { notifications: "notifications" }, stays: ANSWERS_STAY, settings: true, acts: "Answering", note: "This phone keeps them for a day, so agents can say what you missed." },
+  sms: { name: "SMS", icon: "chat-dots", parts: { messages: "messages" }, stays: ANSWERS_STAY, acts: "Sending", note: "Sign-in codes arrive here too. Your agent's model sees what is asked for." },
+  contacts: { name: "Contacts", icon: "person", parts: { contacts: "contacts" }, stays: ANSWERS_STAY, acts: "Changes" },
+  calendar: { name: "Calendar", icon: "calendar-blank", parts: { events: "events" }, stays: ANSWERS_STAY, acts: "Changes" },
+  location: { name: "Location", icon: "navigate", parts: {}, choices: { exact: "Exact", approximate: "Approximate" }, stays: ANSWERS_STAY },
   health: {
     name: "Health",
     icon: "heart",
     parts: { steps: "steps", distance: "distance", active_calories: "calories", sleep: "sleep", heart_rate: "heart rate", oxygen: "blood oxygen", workouts: "workouts" },
     keptAtMost: "7 days",
-    stays: "Answers already in your chats stay.",
+    stays: ANSWERS_STAY,
     shared: true,
     update: "Health Connect needs an update",
   },
@@ -55,15 +79,32 @@ export const KINDS: Record<string, KindWords> = {
     name: "Photos",
     icon: "image",
     parts: { photos: "photos", videos: "videos", places: "places" },
+    choices: { chosen: "Selected" },
     keptAtMost: "a day",
     stays: "Answers and pictures already opened in your chats stay there.",
   },
+  files: { name: "Files", icon: "folder", parts: { files: "files" }, keptAtMost: "a day", stays: "Answers and files already opened in your chats stay there.", settings: true, acts: "Deleting" },
+  call_log: { name: "Call log", more: true, icon: "call-log", parts: { calls: "calls" }, stays: ANSWERS_STAY },
+  calling: { name: "Calls", more: true, icon: "call", parts: { calls: "calls" }, stays: "", acts: "Calling", onlyActs: true },
+  audio: { name: "Audio", more: true, icon: "music", parts: { audio: "audio" }, keptAtMost: "a day", stays: ANSWERS_STAY },
+  camera: { name: "Camera", more: true, icon: "camera", parts: { camera: "camera" }, keptAtMost: "a day", stays: "Pictures already opened in your chats stay there.", acts: "Taking a picture", onlyActs: true },
+  microphone: { name: "Microphone", more: true, icon: "mic", parts: { microphone: "microphone" }, keptAtMost: "a day", stays: ANSWERS_STAY, acts: "Recording", onlyActs: true },
+  alarms: { name: "Alarms", more: true, icon: "alarm", parts: { alarms: "alarms" }, stays: ANSWERS_STAY, acts: "Setting one" },
+  quiet: { name: "Do Not Disturb", more: true, icon: "moon", parts: { quiet: "quiet" }, stays: ANSWERS_STAY, settings: true, acts: "Changes" },
+  now_playing: { name: "Now playing", more: true, icon: "play", parts: { playing: "playing" }, stays: ANSWERS_STAY, settings: true, acts: "Play and pause", note: "Android gives this with the access to notifications. Mewla reads those only when you connect them too." },
+  app_use: { name: "App use", more: true, icon: "time", parts: { use: "use" }, stays: ANSWERS_STAY, settings: true },
 };
 
 const record = (value: unknown): Record<string, unknown> | null => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.map(record).filter((item) => item !== null) : []);
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
-const STATES: readonly string[] = ["off", "connected", "taken_back", "update", "unsupported"];
+const STATES: readonly string[] = ["off", "connected", "taken_back", "old_computer", "locked", "update", "unsupported"];
+
+/** The kind a `mewla://phone-data/<kind>` link opens on the Phone page; null for any other link. Anyone can open such a link: it shows the kind, and connects nothing. */
+export function phoneKindOfLink(url: string): string | null {
+  const kind = /^mewla:\/\/phone-data\/([a-z_]+)\/?$/.exec(url.trim())?.[1];
+  return kind && Object.hasOwn(KINDS, kind) ? kind : null;
+}
 
 /** The kinds this app knows, as the host says them; null for an answer that is none. */
 export function parsePhoneKinds(value: unknown): PhoneKind[] | null {
@@ -112,10 +153,23 @@ export function couldShare(look: PhoneLook): { package: string; app: string; all
   return look.apps.filter((app) => !sharing.has(app.package));
 }
 
-/** What Mewla may read of a kind, in a word or two at the end of its row. `chosen`: only the photos picked in Android's question. */
+/** The page's rows in KINDS' order: in front those wanted most and whatever is connected, behind More the others. */
+export function pageKinds(kinds: PhoneKind[]): { front: PhoneKind[]; more: PhoneKind[] } {
+  const order = Object.keys(KINDS);
+  const sorted = [...kinds].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  const front = (k: PhoneKind) => !KINDS[k.kind]!.more || isConnected(k);
+  return { front: sorted.filter(front), more: sorted.filter((k) => !front(k)) };
+}
+
+/** The person connected it, whether or not it can be read just now. */
+export const isConnected = (kind: PhoneKind): boolean => kind.state === "connected" || kind.state === "taken_back" || kind.state === "old_computer";
+
+/** What Mewla may read of a kind, in a word or two at the end of its row. */
 export function allowedShare(kind: PhoneKind): string {
-  if (kind.allowed.includes("chosen")) return "Selected";
-  const parts = KINDS[kind.kind]?.parts ?? {};
+  const words = KINDS[kind.kind];
+  if (words?.onlyActs) return "On";
+  for (const [choice, word] of Object.entries(words?.choices ?? {})) if (kind.allowed.includes(choice)) return word;
+  const parts = words?.parts ?? {};
   const all = Object.keys(parts);
   const missing = all.filter((part) => !kind.allowed.includes(part));
   if (!missing.length) return "All";

@@ -1,4 +1,4 @@
-// Extensions, Phone (--entry ui/fixture/PhoneDataApp.tsx, or PhoneNineKindsApp.tsx): one row per kind, a kind's own sheet,
+// Extensions, Phone (--entry ui/fixture/PhoneDataApp.tsx): one row per kind, a kind's own sheet,
 // and Your data, once for all of them.
 await app.waitFor("id:home-cat", { timeout: 20000 });
 await app.press("id:home-cat");

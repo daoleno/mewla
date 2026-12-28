@@ -425,15 +425,121 @@ On the computer: `mewla connections add --integration weread`.
 
 ## Phone
 
-**Phone** lets your agents ask your phone for data that lives there. Health is
-one kind: "how did I sleep this week?", "am I training more than last
-month?", or a line in a morning brief. [Photos](#phone-photos) is another. It
-needs Android and the APK from GitHub; the Google Play version and the iPhone app
-do not have it yet.
+**Phone** lets your agents ask your phone for data that lives there: your
+[contacts, calendar, SMS, call log and location](#phone-people-and-your-day),
+its [notifications, files and apps](#phone-notifications-files-and-apps),
+[what else it can do](#phone-everything-else), your [health](#phone-health) and your [photos](#phone-photos). It needs Android
+and the APK from GitHub; the Google Play version and the iPhone app do not have
+it yet.
 
-Each kind is one row and is connected by itself. A connected row says what Mewla
+Each kind is one row and is connected by itself. Those wanted less often are
+behind **More** until they are connected. A connected row says what Mewla
 may read; tap it to change that or to disconnect that kind alone. **Your data**
-says, once for every kind, where the data goes. For Health:
+says, once for every kind, where the data goes.
+
+- **For one computer**, the current one when you tapped **Connect**. A computer
+  you linked to it and let run commands there can ask through it, as with every
+  Extension.
+- **With Mewla closed**, a question wakes the app for a few seconds through a
+  push that carries none of your data. Nothing runs in between and no
+  notification is shown.
+- **Connect lets agents read. Anything they would change or send asks you first**,
+  each time, in Mewla on the phone, with all of it on the screen: the number and
+  the whole message, the event, the contact. Nothing happens without your tap
+  there, so Mewla has to be open. There is one question at a time, and it goes
+  when the connection it came over does. An agent that uses your phone works on a
+  screen of its own and can neither answer it nor tap **Connect**.
+- **Disconnect** ends it for that computer. Android takes the permission back a
+  few seconds after you leave Mewla, which closes the app. On Android 12 and
+  older, take it back in Android's settings. Answers already in your chats stay.
+- **Off, and needed for something you asked Brain?** Its answer has a button, such
+  as **Connect SMS**. On your Android phone it opens that row; you connect it
+  there, and Brain goes on with what you asked. Tap **Not needed**, or say no to
+  Android, and Brain does not offer that row again; you can still connect it here.
+- **Update Mewla on your computer first** under a row means that the app has a
+  kind the computer does not know yet.
+- If you take the permission back in Android's settings, the page says so and
+  offers **Allow**.
+
+### Phone: people and your day
+
+| Row | What agents can answer | What they can do after your yes |
+| --- | --- | --- |
+| **Contacts** | A number, an email, whose birthday is next | Add, change or delete a contact |
+| **SMS** | "What is the delivery code?", "what did the bank text?" | Send a message |
+| **Call log** | "Who called while I was out?" | |
+| **Calendar** | "When am I free on Thursday?", from every calendar your phone shows | Add, change or delete an event |
+| **Location** | "What is near me?", "how long to the station?" | |
+
+- **Nothing of these is copied to your computer's disk by Mewla.** The phone
+  answers each question, and the answer stays in the chat that asked.
+- **SMS.** Sign-in codes arrive there too, and your agent's model sees what it
+  asks for. Picture messages, RCS chats and other chat apps are not SMS.
+- **SMS on Android 15 and later.** Android locks SMS for apps that did not come
+  from a store. Tap **Connect** once, then **Unlock**: in App info, tap ⋮ and
+  **Allow restricted settings**. Then **Connect** again.
+- **Some phones hold messages back without saying so.** OPPO phones keep sign-in
+  codes from other apps (**Settings › System apps › Messages › Verification code
+  protection**), and Xiaomi phones have a permission of their own for notification
+  texts, on Mewla's permission page. Both can also hand an app empty contacts,
+  messages and calls. An agent says so when it finds nothing.
+- **Location** works while Mewla is open. For questions with Mewla closed, tap
+  **Location**, then **With Mewla closed**, and choose **Allow all the time**.
+  Mewla keeps no history of where you were.
+- An event that repeats changes in all its repeats; its time can only be changed
+  in your calendar app.
+
+### Phone: notifications, files and apps
+
+| Row | What agents can answer | What they can do after your yes |
+| --- | --- | --- |
+| **Notifications** | "What did I miss this afternoon?", "has my parcel arrived?" | Reply, press a button, clear |
+| **Files** | "Find the contract I downloaded", "transcribe yesterday's recording" | Delete files |
+| **App use** | "How long was I on my phone today?", for about the last week | |
+
+- **Android gives these on a page of its settings**, not with a
+  question. **Connect** opens that page: switch **Mewla** on and go back. Mewla
+  cannot switch it off again for you, so after **Disconnect** it reads nothing
+  more, and you turn the access off in Android's settings.
+- **Android locks some of them** for apps that did not come from a store:
+  notifications since Android 13, app use since 15. The row then says **Unlock**:
+  in App info, tap ⋮ and **Allow restricted settings**, then **Connect** again.
+- **Notifications** of the last day are kept on the phone, so that agents can
+  also find what you swiped away. They are deleted there when you disconnect.
+  Android 15 and later hide most sign-in codes in notifications.
+- **Files** are the phone's shared storage: downloads, documents, recordings,
+  what chat apps saved there. Other apps' private data stays closed. A file an
+  agent opens is copied to your computer, up to 200 MB, and deleted there after a
+  day unless it was put where you asked. Needs Android 11.
+- **Turned off on your computer**, the phone keeps no notifications for it any
+  more, from the moment it hears of it.
+
+### Phone: everything else
+
+| Row | What agents can answer | What they can do after your yes |
+| --- | --- | --- |
+| **Calls** | | Call a number for you |
+| **Audio** | "Write down yesterday's voice memo", "which songs are on my phone?" | |
+| **Camera** | | Ask you to take a picture of something |
+| **Microphone** | | Ask you to record up to 90 seconds |
+| **Now playing** | "What is this song?" | Play, pause, skip |
+| **Alarms** | When the next alarm rings; Android tells only that one | Set an alarm or a timer in your clock app |
+| **Do Not Disturb** | Whether it is on, and whether the phone rings | Turn it on, and off again |
+
+- **Camera and microphone never start by themselves.** Mewla shows what an agent
+  asks for. You open your phone's own camera and take the picture, or tap
+  **Record** and **Stop**. Both work only with Mewla open.
+- **Now playing** comes with Android's access to notifications: there is no
+  smaller one. Mewla reads your notifications only when you connect that row too.
+- **Do Not Disturb** that you or a schedule turned on stays: Android lets an app
+  end only what it began.
+- **Alarms** need no yes of Android's, so your **Connect** is the only one.
+- **Calls**: only plain numbers, never codes such as `*21#` that change your line.
+
+### Phone health
+
+"How did I sleep this week?", "am I training more than last month?", or a line in
+a morning brief:
 
 1. On the phone, open **Extensions**, then **Phone**, and tap **Connect** next
    to **Health**.
@@ -452,20 +558,11 @@ it. Some apps share only now and then, or stop when the phone puts them to sleep
 Mewla then answers with the days it has and says how new they are.
 
 - **Read only.** Mewla cannot add, change or delete health data.
-- **For one computer**, the current one when you tapped **Connect**. A computer
-  you linked to it and let run commands there can ask through it, as with every
-  Extension.
-- **With Mewla closed**, a question wakes the app for a few seconds through a
-  push that carries no health data. Nothing runs in between and no notification
-  is shown.
 - **When the phone does not answer**, agents get the day totals it gave in the
   last 7 days, marked as a copy: each day with its time, how new each app's data was, and
   what is not in it.
 - **Disconnect** deletes the computer's copy at once, or when Mewla next reaches
-  that computer. Android takes the permission back a few seconds after you leave
-  Mewla, which closes the app. Answers already in your chats stay.
-- If you take the permission back in Android's settings, the page says so and
-  offers **Allow**.
+  that computer.
 
 The answers are not medical advice. What is kept, and what your model provider
 receives: [Security and privacy](security-and-privacy.md#phone-data).
@@ -488,8 +585,6 @@ into notes", "which screenshots from yesterday can go?".
 - Pictures that came to your computer are deleted after a day unless the agent
   put them where you asked. **Disconnect** deletes them at once. A picture an
   agent opened stays in that chat's history on the computer.
-- On Android 12 and older, Disconnect stops the reading; take the permission back
-  in Android's settings.
 - **Deleting is Android's own question.** It shows the photos on your phone and
   nothing goes without your yes. They stay in the phone's trash for 30 days.
   Mewla has to be open on the phone, and it needs Android 11.

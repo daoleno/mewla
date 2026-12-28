@@ -10,6 +10,8 @@ import { CrashReportSheet, loadCrashReports } from "./crash/CrashReports";
 import { brainDraft, connection, current, loadSession, networkChanged, openBrainThread, ready, resumeConnection, setConnectionAway } from "./session";
 import { FirstRun, openPhonePage, openSettingsLink, Shell } from "./shell/Shell";
 import { isPhoneLink } from "./phone";
+import { phoneKindOfLink } from "../core/phone/data";
+import { openPhoneKind } from "./phone/data";
 import { isPairingLink } from "../core/pairFlow";
 import { openNotificationLink, startNotifications } from "./push/push";
 import { startShareIn } from "./more/files/shareIn";
@@ -118,6 +120,8 @@ function openLink(url: string): void {
   if (openPluginReturn(url)) return;
   if (isPairingLink(url)) return void pairFromText(url);
   if (isPhoneLink(url)) return void openPhonePage();
+  const kind = phoneKindOfLink(url);
+  if (kind) return openPhoneKind(kind);
   if (openSettingsLink(url)) return;
   // Brain, a Session, the Calendar, a live answer, Friends: what a notification, an alert or a widget sends.
   openNotificationLink(url);

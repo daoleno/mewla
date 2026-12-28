@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,13 +16,42 @@ type fakePhone struct {
 	change  func([]phonedata.Connected)
 	dropped int
 	forgot  int
+	off     bool
+	mu      sync.Mutex
+	now     []phonedata.Connected
+	asked   []string // kinds that were off when an agent called their tool
 	block   chan struct{}
 	err     error
 }
 
-func (f *fakePhone) OnChange(change func([]phonedata.Connected)) { f.change = change; change(nil) }
-func (f *fakePhone) Drop(...string)                              { f.dropped++ }
-func (f *fakePhone) ForgetCopies()                               { f.forgot++ }
+func (f *fakePhone) OnChange(change func([]phonedata.Connected)) {
+	f.change = func(list []phonedata.Connected) {
+		f.mu.Lock()
+		f.now = list
+		f.mu.Unlock()
+		change(list)
+	}
+	change(nil)
+}
+func (f *fakePhone) Connected() []phonedata.Connected {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.now
+}
+
+func (f *fakePhone) Drop(...string) { f.dropped++ }
+
+// Like the real one: said again, it changes nothing.
+func (f *fakePhone) Enable(on bool) {
+	if !on && !f.off {
+		f.forgot++
+	}
+	f.off = !on
+}
+func (f *fakePhone) Off(_ context.Context, kind string) error {
+	f.asked = append(f.asked, kind)
+	return errors.New(kind + " is off")
+}
 func (f *fakePhone) Invoke(ctx context.Context, tool string, args map[string]any) ([]byte, error) {
 	if f.block != nil {
 		<-f.block
@@ -155,5 +185,73 @@ func TestAWaitingPhoneHoldsNothingAndTheHistoryHoldsNoValue(t *testing.T) {
 	}
 	if raw, _ := json.Marshal(a); strings.Contains(string(raw), "4321") {
 		t.Fatal("a value is in the account")
+	}
+}
+
+// A tool of a kind nobody connected is known by its name alone, with an account or without one, and its call says how
+// the kind is offered. The phone is not asked.
+func TestAToolOfAKindThatIsOffSaysSo(t *testing.T) {
+	m, phone := phoneFixture(t)
+	call := func(id, tool string) error {
+		_, err := m.Handle(context.Background(), Request{Action: "invoke", ID: id, Tool: tool, Arguments: json.RawMessage(`{}`)})
+		return err
+	}
+	if err := call("", "sms_find"); err == nil || err.Error() != "sms is off" {
+		t.Fatalf("nothing connected: %v", err)
+	}
+	phone.change(healthOn())
+	id := phoneAccount(t, m).ID
+	if err := call(id, "sms_find"); err == nil || err.Error() != "sms is off" {
+		t.Fatalf("health connected: %v", err)
+	}
+	// Without an id the phone's account is found.
+	if err := call("", "health"); err != nil {
+		t.Fatal(err)
+	}
+	mustHandle(t, m, Request{Action: "disable", ID: id})
+	if err := call(id, "sms_find"); err == nil || !strings.Contains(err.Error(), "disabled") {
+		t.Fatalf("the Extension is off: %v", err)
+	}
+	if err := call("", "no_such_tool"); err == nil || len(phone.asked) != 2 {
+		t.Fatalf("%v, asked %v", err, phone.asked)
+	}
+}
+
+// Who hears it may come after the phone, and what was connected while the Extension was off is news when it is turned on.
+func TestWhoIsToldWhatThePhoneConnected(t *testing.T) {
+	m, phone := phoneFixture(t)
+	phone.change(healthOn())
+	id := phoneAccount(t, m).ID
+	heard := make(chan string, 10)
+	next := func() string {
+		select {
+		case kind := <-heard:
+			return kind
+		case <-time.After(2 * time.Second):
+			return "nothing"
+		}
+	}
+	m.OnPhoneConnected(func(list []phonedata.Connected) {
+		for _, c := range list {
+			heard <- c.Kind
+		}
+	})
+	if got := next(); got != "health" {
+		t.Fatalf("at once: %s", got)
+	}
+	mustHandle(t, m, Request{Action: "disable", ID: id})
+	phone.change([]phonedata.Connected{{KindState: phonedata.KindState{Kind: phonedata.KindSMS, Since: 2}, Device: "d1"}})
+	m.TellPhoneConnected()
+	time.Sleep(20 * time.Millisecond)
+	if len(heard) != 0 {
+		t.Fatal("told with the Extension off")
+	}
+	mustHandle(t, m, Request{Action: "enable", ID: id})
+	if got := next(); got != "sms" {
+		t.Fatalf("turned on: %s", got)
+	}
+	m.TellPhoneConnected()
+	if got := next(); got != "sms" {
+		t.Fatalf("again: %s", got)
 	}
 }

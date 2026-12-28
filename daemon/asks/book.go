@@ -61,8 +61,10 @@ type Ask struct {
 	Question    string   `json:"question"`
 	Choices     []string `json:"choices,omitempty"`
 	Recommended string   `json:"recommended,omitempty"`
-	WorkID      string   `json:"work_id,omitempty"`
-	ThreadID    string   `json:"thread_id,omitempty"`
+	// Connect is the kind of phone data its button opens on the phone; only what brain let through (brain/connect.go).
+	Connect  string `json:"connect,omitempty"`
+	WorkID   string `json:"work_id,omitempty"`
+	ThreadID string `json:"thread_id,omitempty"`
 	// Places are the blocks that ask it, oldest first; Settles the ones that
 	// ended it.
 	Places  []Place   `json:"places"`
@@ -186,7 +188,7 @@ func (f *file) ask(block Block, reply Reply, place Place) {
 	at := f.find(block.ID)
 	if at < 0 {
 		at = slices.IndexFunc(f.Asks, func(item Ask) bool {
-			return item.State == Open && item.Todo == block.Todo && sameWords(item.Question, block.Question)
+			return item.State == Open && item.Todo == block.Todo && (sameWords(item.Question, block.Question) || block.Connect != "" && item.Connect == block.Connect)
 		})
 	}
 	if at < 0 {
@@ -199,7 +201,7 @@ func (f *file) ask(block Block, reply Reply, place Place) {
 		item.AskedAt = reply.At
 	}
 	item.State, item.Answer, item.ClosedAt = Open, "", nil
-	item.Todo, item.Question = block.Todo, block.Question
+	item.Todo, item.Question, item.Connect = block.Todo, block.Question, block.Connect
 	item.Choices, item.Recommended = slices.Clone(block.Choices), block.Recommended
 	if block.WorkID != "" {
 		item.WorkID = block.WorkID

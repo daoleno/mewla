@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Naps all day. Ships all night.</strong><br>
-  An AI orchestrator for everything you need done.
+  A personal agent on your own computer.
 </p>
 
 <p align="center">
@@ -22,10 +22,11 @@
   </picture>
 </p>
 
-Tell Brain the goal from your phone. It splits the work across the agent CLIs
-you already use (Claude Code, Codex, Grok, Pi, OpenCode, Antigravity), each in a
-real terminal on your own computer, checks the results, and calls you only when
-it needs you. Open source, self-hosted, in beta.
+Mewla is a personal agent for daily life and work. Ask Brain from your phone: it
+uses your files and apps, leads the agent CLIs you already have (Claude Code,
+Codex, Grok, Pi, OpenCode, Antigravity), each in a real terminal on your own
+computer, checks their work, and calls you only when it needs you. Open source,
+self-hosted, in beta.
 
 [Homepage](https://mewla.ai/) · [Docs](https://mewla.ai/docs/) · [Releases](https://github.com/daoleno/mewla/releases)
 

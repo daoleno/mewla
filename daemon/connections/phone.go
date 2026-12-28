@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,10 +27,13 @@ const phoneOff = "phone data is not available on this computer"
 // PhoneBackend is this computer's phone data runtime (*phonedata.Manager).
 type PhoneBackend interface {
 	OnChange(func([]phonedata.Connected))
+	Connected() []phonedata.Connected
 	Invoke(ctx context.Context, tool string, args map[string]any) ([]byte, error)
-	// Drop ends every kind and deletes the copies; ForgetCopies only deletes the copies. Neither blocks.
+	// Drop ends every kind and deletes the copies. Enable is the account's switch: off deletes only the copies. Neither blocks.
 	Drop(kinds ...string)
-	ForgetCopies()
+	Enable(on bool)
+	// Off is what an agent hears that calls a tool of a kind nobody connected.
+	Off(ctx context.Context, kind string) error
 }
 
 // SetPhone connects the phone data runtime: the account follows what the phone says is connected.
@@ -58,7 +62,7 @@ func phoneIdentity(connected []phonedata.Connected) string {
 		if c.Model != "" && !containsText(models, c.Model) {
 			models = append(models, c.Model)
 		}
-		kinds = append(kinds, strings.ToUpper(c.Kind[:1])+c.Kind[1:])
+		kinds = append(kinds, phonedata.KindName(c.Kind))
 	}
 	return strings.Join(append([]string{strings.Join(models, ", ")}, strings.Join(kinds, ", ")), " · ")
 }
@@ -132,8 +136,36 @@ func (m *Manager) syncPhone(connected []phonedata.Connected) {
 		}
 	}
 	m.cacheListLocked()
+	backend, on := m.phone, true
+	if r = m.phoneRecord(); r != nil {
+		on = r.Account.Enabled
+	}
 	m.mu.Unlock()
+	backend.Enable(on)
 	m.pushConnections()
+	m.TellPhoneConnected()
+}
+
+// OnPhoneConnected calls notify with what is connected, at once and whenever that changes or the Extension is turned on.
+func (m *Manager) OnPhoneConnected(notify func([]phonedata.Connected)) {
+	m.phoneHeard.Store(&notify)
+	m.TellPhoneConnected()
+}
+
+// TellPhoneConnected tells it again: whoever hears it may not have been there the last time.
+func (m *Manager) TellPhoneConnected() {
+	heard := m.phoneHeard.Load()
+	m.mu.Lock()
+	backend, r := m.phone, m.phoneRecord()
+	on := backend != nil && r != nil && r.Account.Enabled
+	m.mu.Unlock()
+	if heard != nil && on {
+		(*heard)(backend.Connected())
+	}
+}
+
+func hasTool(r *record, name string) bool {
+	return slices.ContainsFunc(r.Account.Tools, func(t Tool) bool { return t.Name == name })
 }
 
 func discoverPhoneDriver(_ *Manager, _ context.Context, r *record, _ string) ([]Tool, error) {
@@ -154,8 +186,21 @@ func invokePhoneDriver(m *Manager, ctx context.Context, _ *record, _ string, t T
 // invokePhoneAccount asks the phone outside the manager lock: it may have to be woken first. The account's history
 // says that it was asked, never what it answered.
 func (m *Manager) invokePhoneAccount(parent context.Context, q Request) (Response, bool, error) {
+	if q.Brain {
+		parent = phonedata.FromBrain(parent)
+	}
+	kind, known := phonedata.KindOf(q.Tool)
 	m.mu.Lock()
+	// The phone is one account, and none while nothing is connected: its tools are known by name alone.
+	if r := m.phoneRecord(); known && r != nil && q.ID == "" {
+		q.ID = r.Account.ID
+	}
 	r, ok := m.records[q.ID]
+	if known && (q.ID == "" || ok && r.Account.Integration == "phone" && r.Account.Enabled && !hasTool(r, q.Tool)) && m.phone != nil {
+		backend := m.phone
+		m.mu.Unlock()
+		return Response{}, true, backend.Off(parent, kind)
+	}
 	if !ok || m.isPending(q.ID) || r.Account.Integration != "phone" {
 		m.mu.Unlock()
 		return Response{}, false, nil

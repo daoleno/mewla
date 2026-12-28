@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { allowedShare, couldShare, parsePhoneKinds, parsePhoneLook, sharedBy } from "./data";
-import { phoneLinkTarget } from "./link";
+import { allowedShare, couldShare, KINDS, pageKinds, parsePhoneKinds, parsePhoneLook, phoneKindOfLink, sharedBy } from "./data";
+import { isPhoneLink, phoneLinkTarget } from "./link";
 
 const NOW = Date.parse("2026-03-10T12:00:00Z");
 const look = {
@@ -44,6 +44,34 @@ describe("the phone's data", () => {
     expect(allowedShare(photos)).toBe("All");
     expect(allowedShare({ ...photos, allowed: ["photos"] })).toBe("Only photos");
     expect(allowedShare({ ...photos, allowed: ["chosen", "places"] })).toBe("Selected");
+    const place = { kind: "location", state: "connected" as const, allowed: ["approximate"], background: false };
+    expect(allowedShare(place)).toBe("Approximate");
+    expect(allowedShare({ ...place, allowed: ["exact"] })).toBe("Exact");
+    expect(allowedShare({ ...place, kind: "sms", allowed: ["messages"] })).toBe("All");
+  });
+
+  test("a kind with nothing to read is on or off", () => {
+    expect(allowedShare({ kind: "microphone", state: "connected", allowed: ["microphone"], background: true })).toBe("On");
+  });
+
+  test("the page shows what is wanted most, and what is connected; the rest is behind More", () => {
+    const every = Object.keys(KINDS).map((kind) => ({ kind, state: "off" as const, allowed: [], background: true }));
+    const names = (kinds: { kind: string }[]) => kinds.map((k) => k.kind);
+    const off = pageKinds([...every].reverse());
+    expect(names(off.front)).toEqual(["notifications", "sms", "contacts", "calendar", "location", "health", "photos", "files"]);
+    expect(names(off.more)).toEqual(["call_log", "calling", "audio", "camera", "microphone", "alarms", "quiet", "now_playing", "app_use"]);
+    for (const state of ["connected", "taken_back", "old_computer"] as const) {
+      const on = pageKinds(every.map((k) => (k.kind === "call_log" ? { ...k, state } : k)));
+      expect(names(on.front).at(-1)).toBe("call_log");
+      expect(names(on.more)).toEqual(names(off.more).slice(1));
+    }
+  });
+
+  test("a link names one of the page's kinds, or nothing", () => {
+    expect(phoneKindOfLink("mewla://phone-data/sms")).toBe("sms");
+    for (const url of ["mewla://phone-data/", "mewla://phone-data/passwords", "mewla://phone-data/constructor", "mewla://phone-data/sms/connect", "mewla://phone-data/sms?connect=1", "mewla://phone", "https://phone-data/sms"]) expect(phoneKindOfLink(url)).toBeNull();
+    // Phone use's own link stays its own.
+    expect(isPhoneLink("mewla://phone-data/sms")).toBe(false);
   });
 
   test("its link goes to the same computer as Phone use's, on its own path", () => {

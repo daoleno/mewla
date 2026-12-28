@@ -14,6 +14,7 @@ import com.daoleno.mewla.phone.link.LinkTarget
 import com.daoleno.mewla.phone.link.PhoneLink
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
@@ -41,6 +42,8 @@ object PhoneData {
     private const val TIDY_MS = 6_500L
     /** How long the system takes to note that a permission is given back; it acts once the process ends. */
     private const val NOTED_MS = 1_500L
+    /** A computer says what it knows as soon as the line is up. */
+    private const val SAYS_MS = 5_000L
 
     private lateinit var app: Context
     private lateinit var connections: Connections
@@ -58,6 +61,8 @@ object PhoneData {
     private var asks = 0
     private var working = 0
     private var answeredAt = 0L
+    /** Counts the times the line went: what was asked before is no longer waited for. */
+    private var line = 0
     private var leaving: ScheduledFuture<*>? = null
     private var tidying: ScheduledFuture<*>? = null
     /** System sheets that are open: what they allowed so far belongs to a kind that is not connected yet. */
@@ -72,8 +77,14 @@ object PhoneData {
         if (::app.isInitialized) return@synchronized
         app = context.applicationContext
         connections = Connections({ prefs.getString("connections", null) }, { prefs.edit().putString("connections", it).commit() })
-        kinds = listOf(HealthKind { connections.first("health") }, PhotosKind())
+        // Names beside numbers only while the contacts are connected to the same computer.
+        val named = { synchronized(lock) { target?.daemonId }?.let { "contacts" in connections.of(it) } == true }
+        kinds = listOf(
+            ContactsKind(), SmsKind(named), CallLogKind(named), CalendarKind(), HealthKind { connections.first("health") }, LocationKind(), PhotosKind(), FilesKind(), NotificationsKind(), AppUseKind(),
+            CallingKind(named), AudioKind(), CameraKind(), MicrophoneKind(), NowPlayingKind(), AlarmsKind(), QuietKind(),
+        )
         target = readTarget()
+        Made.keepOnly(Made.folder(app)) { false }
     }
 
     /** The app's one current computer, or null; [paired] are the ids of every computer this phone is paired with. */
@@ -85,6 +96,8 @@ object PhoneData {
             if (!same) stopLink()
         }
         connections.keep(paired)
+        Questions.recheck()
+        keepOnlyWhatIsInUse()
         settle()
     }
 
@@ -118,6 +131,7 @@ object PhoneData {
                     access.state != "ready" -> access.state
                     kind.name !in since -> "off"
                     access.allowed.isEmpty() -> "taken_back"
+                    computer != null && !connections.knows(computer, kind.name) -> "old_computer"
                     else -> "connected"
                 }
                 JSONObject().put("kind", kind.name).put("state", state).put("allowed", JSONArray(access.allowed)).put("background", access.background)
@@ -128,30 +142,50 @@ object PhoneData {
     /** The person tapped Connect (or Allow again): the system's sheet, then connected for the current computer. */
     suspend fun connect(activity: ComponentActivity, name: String): JSONObject {
         val kind = kind(name)
+        ownScreen(activity)
         val computer = synchronized(lock) { target?.daemonId } ?: throw Refused(Refused.FAILED, "Choose a computer first")
         synchronized(lock) {
             if (givingBack) throw Refused(Refused.FAILED, "Android is still taking back the permission from before. Leave Mewla for ten seconds, then connect again.")
-            sheets++
         }
-        try {
-            // Allowed already (another computer has it): the sheet would show nothing, so the tap itself connects.
-            if (kind.access(app).allowed.isEmpty()) kind.ask(activity)
-        } finally {
-            synchronized(lock) { sheets-- }
-        }
+        // Allowed already (another computer has it): the sheet would show nothing, so the tap itself connects.
+        holding { if (kind.access(app).allowed.isEmpty()) kind.ask(activity) }
         if (kind.access(app).allowed.isNotEmpty()) {
+            ownScreen(activity)
             connections.connect(computer, name, System.currentTimeMillis())
             Log.i(TAG, "$name connected")
+            keepOnlyWhatIsInUse()
             news()
         }
         return status()
     }
 
+    /** While [work] has another app's page in front of Mewla, Mewla is not left. */
+    internal suspend fun <T> holding(work: suspend () -> T): T {
+        synchronized(lock) { sheets++ }
+        try {
+            return work()
+        } finally {
+            synchronized(lock) { sheets-- }
+        }
+    }
+
+    /** An agent that uses the phone does so on a screen of its own: Mewla opened there connects nothing. */
+    private fun ownScreen(activity: ComponentActivity) {
+        if (!onOwnScreen(activity)) throw Refused(Refused.FAILED, "Only a tap on the phone's own screen connects this.")
+    }
+
     /** The person tapped Disconnect here: the computer deletes its copy, and with the last computer the system's permission goes back once Mewla is left ([tidy]). */
     fun disconnect(name: String): JSONObject {
         val computer = synchronized(lock) { target?.daemonId } ?: return status()
-        drop(computer, name)
+        drop(computer, listOf(name))
         return status()
+    }
+
+    /** Whether something is kept here for [name]: a computer has it and is not turned off. */
+    fun inUse(name: String): Boolean = synchronized(lock) { ::connections.isInitialized && connections.inUse(name) }
+
+    internal fun later(ms: Long, work: () -> Unit) {
+        timer.schedule({ runCatching(work) }, ms, TimeUnit.MILLISECONDS)
     }
 
     fun look(name: String): JSONObject = runBlocking { withTimeout(ANSWER_MS) { kind(name).look(app) } }
@@ -244,10 +278,11 @@ object PhoneData {
         }
 
         override fun onFrame(frame: JSONObject) {
-            if (frame.optString("type") != "disconnect") return
             val computer = synchronized(lock) { target?.daemonId } ?: return
+            if (frame.optString("type") == "computer") return heard(computer, frame)
+            if (frame.optString("type") != "disconnect") return
             val names = frame.optJSONArray("kinds") ?: return
-            for (i in 0 until names.length()) drop(computer, names.getString(i))
+            drop(computer, (0 until names.length()).map(names::getString))
         }
 
         override fun execute(request: JSONObject): JSONObject {
@@ -279,6 +314,17 @@ object PhoneData {
 
         override fun onState(state: String) {
             Log.i(TAG, "link $state")
+            // Said with the link's own lock held, so nothing here may wait for this one's; the line went before that.
+            if (state == "connecting") return
+            if (state == "online") {
+                val computer = synchronized(lock) { target?.daemonId } ?: return
+                val since = synchronized(lock) { line }
+                // A computer from before this frame says nothing, and knows no more than the kinds of its time.
+                timer.schedule({ if (synchronized(lock) { line == since && link != null }) heard(computer, null) }, SAYS_MS, TimeUnit.MILLISECONDS)
+                return
+            }
+            synchronized(lock) { line++ }
+            Questions.recheck()
         }
     }
 
@@ -290,13 +336,36 @@ object PhoneData {
         if (access.state != "ready") throw Refused(Refused.UNSUPPORTED)
         if (access.allowed.isEmpty()) throw Refused(Refused.TAKEN_BACK)
         if (!access.background && !synchronized(lock) { foreground }) throw Refused(Refused.OPEN_APP)
-        return withTimeout(kind.limitMs(args)) { kind.answer(app, args, synchronized(lock) { screen }) }
+        val since = synchronized(lock) { line }
+        val asked = Asked { synchronized(lock) { line == since && link != null && target?.daemonId == computer } && name in connections.of(computer) }
+        // Only the phone's own screen asks the person: on another one an agent would answer.
+        return withContext(asked) { withTimeout(kind.limitMs(args)) { kind.answer(app, args, synchronized(lock) { screen }?.takeIf(::onOwnScreen)) } }
     }
 
-    private fun drop(computer: String, name: String) {
-        if (!connections.disconnect(computer, name)) return
-        Log.i(TAG, "$name disconnected")
+    /** What the computer says of itself; null: nothing, it is from before it did. */
+    private fun heard(computer: String, frame: JSONObject?) {
+        if (frame == null && connections.said(computer)) return
+        val kinds = frame?.optJSONArray("kinds")?.let { list -> (0 until list.length()).map(list::getString) } ?: listOf("health", "photos")
+        val news = connections.known(computer, kinds, frame != null)
+        // An older computer does not say that it is off: nothing changes then.
+        if (frame?.has("off") == true && connections.turned(computer, frame.optBoolean("off"))) keepOnlyWhatIsInUse()
+        if (news) onChange?.invoke()
+    }
+
+    private fun drop(computer: String, names: List<String>) {
+        val gone = names.filter { connections.disconnect(computer, it) }
+        if (gone.isEmpty()) return
+        Questions.recheck()
+        keepOnlyWhatIsInUse()
+        Log.i(TAG, "${gone.joinToString()} disconnected")
         news()
+    }
+
+    /** What the phone itself keeps for a kind goes when no computer uses it any more, and so does the work of keeping it. */
+    private fun keepOnlyWhatIsInUse() {
+        if (!inUse("notifications")) NotificationStore.of(app).forget()
+        NotificationListener.settle(app)
+        Made.keepOnly(Made.folder(app), ::inUse)
     }
 
     /**
@@ -306,7 +375,7 @@ object PhoneData {
      */
     private fun tidy() {
         if (busy()) return
-        val free = kinds.filter { !connections.anywhere(it.name) && access(it).allowed.isNotEmpty() }
+        val free = kinds.filter { it.returnable && !connections.anywhere(it.name) && access(it).allowed.isNotEmpty() }
         if (free.isEmpty()) return
         synchronized(lock) {
             if (foreground) return
@@ -324,6 +393,7 @@ object PhoneData {
 
     private fun end() {
         if (busy()) return // the next time Mewla is left
+        if (inUse("notifications")) NotificationStore.of(app).write()
         Log.i(TAG, "ending, so that Android takes the permission back now")
         Process.killProcess(Process.myPid())
     }
@@ -331,6 +401,12 @@ object PhoneData {
     /** Something is under way here, of the phone's data or of the rest of Mewla (Phone use, a live notification, a push). */
     private fun busy(): Boolean {
         if (synchronized(lock) { foreground || asks > 0 || working > 0 || sheets > 0 }) return true
+        val system = app.getSystemService(ActivityManager::class.java)
+        @Suppress("DEPRECATION") // for an app's own services it still answers
+        val ours = system.getRunningServices(Int.MAX_VALUE).filter { it.service.packageName == app.packageName && it.service != NotificationListener.name(app) }
+        if (ours.any { it.foreground || it.started || it.clientCount > 0 }) return true
+        // A bound notification listener counts as work in front for as long as the person allows it, whatever goes on here.
+        if (NotificationListener.current != null) return false
         val state = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState)
         return state.importance < ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
     }

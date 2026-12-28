@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1260,11 +1261,29 @@ func runDaemon(args []string, stderr io.Writer) error {
 	mailRuntime.SignedIn = mailBackend.SignedIn
 	connectionManager.SetMail(mailBackend)
 	// Phone: what the person's own phone knows (their health data first), asked for when an agent needs it.
-	phoneData, err := phonedata.Open(phonedata.Options{Dir: authManager.StorageDir(), Wake: srv.AskPhone})
+	phoneData, err := phonedata.Open(phonedata.Options{Dir: authManager.StorageDir(), Wake: srv.AskPhone, Paired: func() bool {
+		return slices.ContainsFunc(authManager.ListDevices(), func(d auth.DeviceInfo) bool { return d.AppPlatform == "android" })
+	}})
 	if err != nil {
 		return fmt.Errorf("initialize phone data: %w", err)
 	}
+	// A kind that is off is offered in Brain's reply, and Brain goes on once it is connected.
+	brainStore.SetPhoneOffers(phoneData)
 	connectionManager.SetPhone(phoneData)
+	connectionManager.OnPhoneConnected(func(connected []phonedata.Connected) {
+		names := map[string]string{}
+		for _, c := range connected {
+			if len(c.Allowed) > 0 {
+				names[c.Kind] = phonedata.KindName(c.Kind)
+			}
+		}
+		brainService.PhoneConnected(names)
+	})
+	// Brain is up: it hears now what it could not be told before.
+	brainStore.OnHostActivated(func(executorID string) {
+		usageHostActivated(executorID)
+		go connectionManager.TellPhoneConnected()
+	})
 	srv.SetPhoneData(phoneData)
 	go phoneData.Run(ctx)
 	srv.SetReleaseMail(func(ctx context.Context) error {

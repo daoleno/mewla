@@ -2,8 +2,8 @@
   "home": {
     "source": "docs/README.md",
     "title": "Mewla documentation",
-    "seo_title": "Mewla docs: install, pair and run AI agents from your phone",
-    "description": "Docs for Mewla, an AI agent orchestrator. Install it on your computer, pair your phone and run Claude Code, Codex and other agents from anywhere."
+    "seo_title": "Mewla docs: set up your personal agent",
+    "description": "Docs for Mewla, a personal agent on your own computer. Install it, pair your phone, and let it lead Claude Code, Codex and other agents."
   },
   "groups": [
     {
@@ -70,7 +70,7 @@
           "source": "docs/brain-and-work.md",
           "slug": "brain-and-work",
           "title": "Brain and Work",
-          "seo_title": "Brain and Work: Mewla's AI agent orchestrator",
+          "seo_title": "Brain and Work: how your personal agent gets things done",
           "description": "Hand Brain a goal. It splits the work across agents on your computer, follows each piece of Work, asks you only when it must and steers its Workers."
         },
         {
