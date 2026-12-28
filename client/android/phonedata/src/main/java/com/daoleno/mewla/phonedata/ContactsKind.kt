@@ -171,13 +171,13 @@ class ContactsKind : PermissionKind("contacts", "contacts", Manifest.permission.
     }
 }
 
-/** One person of the phone's contacts, whichever accounts they are in. */
 /** For the person, in their own way of writing days: 1990-05-17 as May 17, 1990, --05-17 as May 17 ([monthDay] is its pattern). One that is no day stays as it is. */
 internal fun birthdayShown(saved: String, locale: Locale, monthDay: String): String = runCatching {
     if (saved.startsWith("--")) DateTimeFormatter.ofPattern(monthDay, locale).format(MonthDay.parse(saved))
     else DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale).format(LocalDate.parse(saved))
 }.getOrDefault(saved)
 
+/** One person of the phone's contacts, whichever accounts they are in. */
 class Person(val id: Long, val name: String) {
     val phones = mutableListOf<Pair<String, String>>()
     val emails = mutableListOf<Pair<String, String>>()
