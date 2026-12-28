@@ -1,7 +1,7 @@
 import { signal, Text, untracked, View } from "nsh";
 import { Icon } from "../icons/Icon";
 import { Button } from "nsh/base";
-import type { MessageTimelineItem } from "../../core/timeline/types";
+import { quotesQuestion, type MessageTimelineItem } from "../../core/timeline/types";
 import { isEditablePrompt, messageEditMode, type MessageEdit } from "../../core/timeline/messageActionsModel";
 import { composerEdits, DockLine, type ComposerText } from "./Composer";
 
@@ -19,7 +19,7 @@ export function createMessageEdit(options: {
   brain: boolean;
   messageRewind: () => boolean;
   rewind?: (eventId: string) => Promise<{ composerClean: boolean }>;
-  send: (text: string) => void;
+  send: (text: string, answers?: MessageEdit["answers"]) => void;
 }) {
   const edit = signal<MessageEdit | null>(null);
   const error = signal("");
@@ -28,7 +28,8 @@ export function createMessageEdit(options: {
   const open = (item: MessageTimelineItem) => {
     if (busy()) return;
     if (!untracked(edit)) saved = untracked(options.text.text);
-    edit.set({ id: item.id, original: item.body, mode: messageEditMode({ messageRewind: options.messageRewind(), brain: options.brain }) });
+    const answers = item.reply && quotesQuestion(item.reply) ? { reply: item.reply, ...(item.work ? { work: item.work } : {}) } : undefined;
+    edit.set({ id: item.id, original: item.body, mode: messageEditMode({ messageRewind: options.messageRewind(), brain: options.brain }), ...(answers ? { answers } : {}) });
     error.set("");
     options.text.set(item.body);
   };
@@ -62,7 +63,7 @@ export function createMessageEdit(options: {
     }
     edit.set(null);
     error.set("");
-    options.send(value);
+    options.send(value, current.answers);
     options.text.set(saved);
   };
   composerEdits.set(options.text, { open: () => edit() !== null, cancel });

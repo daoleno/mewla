@@ -31,6 +31,10 @@ func CleanReplyTo(to *work.ConversationReplyTo) *work.ConversationReplyTo {
 	if out.MessageID == "" {
 		return nil
 	}
+	// An answer sent again after an edit still quotes its ask.
+	if id := strings.TrimSpace(to.AskID); out.From == "brain" && len(id) <= 32 && !strings.ContainsAny(id, " \t\r\n()") {
+		out.AskID = id
+	}
 	return &out
 }
 

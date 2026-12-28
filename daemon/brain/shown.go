@@ -856,6 +856,10 @@ func personMessageOf(body []byte) (personMessage, bool) {
 	if row.Kind != "user_message" && !(row.Kind == "" && row.Role == "user") {
 		return personMessage{}, false
 	}
+	if _, words, ok := AboutFeedCard(row.Body); ok {
+		// The card beside them is from the web.
+		row.Body = words
+	}
 	text := strings.TrimSpace(personMarkup.ReplaceAllString(row.Body, ""))
 	if text == "" || strings.HasPrefix(text, "<mewla_") || strings.HasPrefix(text, "Execute:") {
 		return personMessage{}, false

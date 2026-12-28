@@ -31,7 +31,7 @@ func on(message, words string) *work.ConversationReplyTo {
 
 func react(t *testing.T, service *Service, r PersonReaction) {
 	t.Helper()
-	if err := service.React(r); err != nil {
+	if _, err := service.React(r); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -91,17 +91,14 @@ func TestAnEmojiTakenBack(t *testing.T) {
 		t.Fatal("the open apps are never sent the thread with it")
 	}
 	react(t, service, back)
-	if note := service.ReactionNote(time.Time{}); note != "" || len(service.store.reactions.items) != 0 {
-		t.Fatalf("something is left: %q %+v", note, service.store.reactions.items)
+	if note := service.ReactionNote(time.Time{}); note != "" {
+		t.Fatalf("Brain hears of it: %q", note)
 	}
 	react(t, service, put)
 	_ = service.ReactionNote(time.Time{})
 	react(t, service, back)
 	if note := service.ReactionNote(time.Time{}); !strings.Contains(note, "took back 👍 · your message m1") {
 		t.Fatalf("note = %q", note)
-	}
-	if len(service.store.reactions.items) != 0 {
-		t.Fatalf("%+v", service.store.reactions.items)
 	}
 }
 
@@ -176,10 +173,10 @@ func TestOnlyAnEmojiIsTaken(t *testing.T) {
 		}
 	}
 	_, service, _, _, _ := reactingService(t)
-	if err := service.React(PersonReaction{On: on("m1", "x"), Emoji: "sure"}); err == nil {
+	if _, err := service.React(PersonReaction{On: on("m1", "x"), Emoji: "sure"}); err == nil {
 		t.Fatal("words were taken as an emoji")
 	}
-	if err := service.React(PersonReaction{Emoji: "👍"}); err == nil {
+	if _, err := service.React(PersonReaction{Emoji: "👍"}); err == nil {
 		t.Fatal("an emoji on nothing was taken")
 	}
 }
@@ -304,5 +301,38 @@ func TestABrokenReactionsFileIsSetAside(t *testing.T) {
 	}
 	if raw, err := os.ReadFile(path + ".broken"); err != nil || string(raw) != "{" {
 		t.Fatalf("%q %v", raw, err)
+	}
+}
+
+// The thread says when each piece was last changed, a taking back too, and so
+// does the answer to the app: by it an app with an older pick lets go of it.
+func TestTheThreadCarriesATakingBackAndWhen(t *testing.T) {
+	store, service, _, _, _ := reactingService(t)
+	shown := func() work.ConversationReaction {
+		events := []work.CodexConversationEvent{{ID: "m1"}}
+		store.annotateReactions(events)
+		if len(events[0].Reactions) != 1 {
+			t.Fatalf("%+v", events[0].Reactions)
+		}
+		return events[0].Reactions[0]
+	}
+	last := int64(0)
+	for _, emoji := range []string{"👍", "❤️", ""} {
+		at, err := service.React(PersonReaction{On: on("m1", "Done."), Text: "Done.", Emoji: emoji})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := shown(); got.Emoji != emoji || got.At != at.UnixMilli() || got.At <= last {
+			t.Fatalf("%q at %v after %d: %+v", emoji, at, last, got)
+		}
+		last = at.UnixMilli()
+	}
+	reopened, err := NewStore(store.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store = reopened
+	if got := shown(); got.Emoji != "" || got.At != last {
+		t.Fatalf("after a restart: %+v", got)
 	}
 }
