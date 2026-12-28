@@ -22,7 +22,7 @@ export interface AlertHost {
 
 /** A new or edited item as the editor gives it: the daemon fills status, next_at, revision and the rest. */
 export type CalendarDraft = Pick<CalendarItem, "title" | "kind" | "timezone" | "recurrence"> &
-  Partial<Pick<CalendarItem, "start_at" | "end_at" | "notify_at" | "due_at" | "notes" | "summary" | "action_instruction" | "source_thread_id" | "alert_lead_minutes">>;
+  Partial<Pick<CalendarItem, "start_at" | "end_at" | "notify_at" | "due_at" | "notes" | "summary" | "action_instruction" | "source_thread_id" | "alert_lead_minutes" | "results">>;
 
 const TIMEOUT_MS = 15_000;
 

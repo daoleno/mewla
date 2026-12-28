@@ -3622,6 +3622,11 @@ func (s *Service) RouteCalendarEvent(event calendar.Event) (bool, error) {
 		}
 		kind = "calendar.result"
 		actionable = true
+		if run.Results == calendar.ResultsFeed {
+			// The person reads it in their feed: nobody has to say it in the
+			// chat. Given back by the feed it stands there by itself.
+			actionable = false
+		}
 		terminal = true
 		summary = calendarResultSummary(run.Result)
 		if event.ScheduledResult != nil {

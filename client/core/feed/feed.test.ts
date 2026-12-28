@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TimelineItem } from "../timeline/types";
-import { feedCostLine, feedForm, feedNearEnd, feedNew, feedRows, feedSourceLine, feedTalk, readFeed, type Feed } from "./feed";
+import { feedCostLine, feedForm, feedNearEnd, feedNew, feedResult, feedRows, feedSourceLine, feedTalk, readFeed, type Feed } from "./feed";
 
 const card = (id: string, more: object = {}) => ({ id, headline: `Card ${id}`, why: "Because.", url: `https://example.com/${id}`, source: "Example", published: "2030-03-04", ...more });
 type Made = { id: string; made_at: string; seen?: boolean; follows?: string; cards: object[] };
@@ -49,6 +49,16 @@ describe("the feed", () => {
     const more = [rounds[0]!, { id: "r3", made_at: "2030-03-05", follows: "r2", cards: many("b", 10) }, rounds[1]!];
     expect(feedNearEnd(feed(more), new Set(["a9"]))).toBeNull();
     expect(feedNearEnd(feed(more), new Set(["b7"]))).toBe("r3");
+  });
+
+  test("a scheduled action's result is on top under its name, and the end that asks for more is the feed's own", () => {
+    const from = { item: "i", run: "x", title: "Digest" };
+    const rounds = [{ id: "d", made_at: "2030-03-05", from, cards: many("d", 4) }, { id: "r2", made_at: "2030-03-05", cards: many("a", 10) }, { id: "r1", made_at: "2030-03-04", cards: many("z", 10) }];
+    const now = feed(rounds as Made[]);
+    expect(feedSourceLine(now.rounds[0]!.cards[0]!, new Date(2030, 5))).toBe("Digest · Example · Mar 4");
+    expect(feedSourceLine(now.rounds[1]!.cards[0]!, new Date(2030, 5))).toBe("Example · Mar 4");
+    expect([feedNearEnd(now, new Set(["d3"])), feedNearEnd(now, new Set(["a7"]))]).toEqual([null, "r2"]);
+    expect([feedResult(now, "i")?.id, feedResult(now, "j"), feedResult({ ...now, enabled: false }, "i")]).toEqual(["d", undefined, undefined]);
   });
 
   test("a round made while they read is not news of its own", () => {

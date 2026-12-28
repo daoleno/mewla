@@ -70,8 +70,10 @@ type RoundView struct {
 	MadeAt time.Time `json:"made_at"`
 	Seen   bool      `json:"seen,omitempty"`
 	// Follows is the round it goes on from, made as they read; empty: it stands on top.
-	Follows string     `json:"follows,omitempty"`
-	Cards   []CardView `json:"cards"`
+	Follows string `json:"follows,omitempty"`
+	// From is the scheduled action whose result it is.
+	From  *From      `json:"from,omitempty"`
+	Cards []CardView `json:"cards"`
 }
 
 // CardView is one card; Picture is a path on this computer.
@@ -143,7 +145,7 @@ func (m *Maker) View() (View, error) {
 		if len(round.Cards) == 0 {
 			continue
 		}
-		shown := RoundView{ID: round.ID, MadeAt: round.MadeAt, Seen: round.SeenAt != nil, Follows: round.Follows}
+		shown := RoundView{ID: round.ID, MadeAt: round.MadeAt, Seen: round.SeenAt != nil, Follows: round.Follows, From: round.From}
 		for _, card := range round.Cards {
 			c := CardView{ID: card.ID, Headline: card.Headline, Why: card.Why, URL: card.URL, Source: card.Source, Published: card.Published,
 				Width: card.Width, Height: card.Height, Saved: card.SavedAt != nil, Less: card.LessAt != nil, Opened: card.OpenedAt != nil, Discussed: card.DiscussedAt != nil}
@@ -177,4 +179,4 @@ func Discussed(message string) string {
 
 // BrainLine is what Brain is told of the feed, with every message, while it is
 // on. While it is off nothing Brain reads says that it exists.
-const BrainLine = "The feed is on: a stream of things out in the world, made for the person. When they say what they want more or less of in it, keep that with mewla feed say; what you learn of their taste elsewhere, with mewla feed wish (mewla feed --help)."
+const BrainLine = "The feed is on: a stream of things out in the world, made for the person. When they say what they want more or less of in it, keep that with mewla feed say; what you learn of their taste elsewhere, with mewla feed wish (mewla feed --help). \"Follow X for me\" is such a wish and needs no scheduled_action. One they want at its own time and only to read (a digest, a roundup) gets mewla calendar create … -results feed: its results come as cards, and the next waits until they looked; what they have to act on stays in the chat."

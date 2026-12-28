@@ -509,6 +509,9 @@ and only one of them can use the web.
   checked like a topic, and one with a query is never used. Those sites see its address, as when you open them in
   a browser there. It asks only public addresses, and sends no sign-in or
   cookie.
+- **Results of a scheduled action set to Feed:** the steps without the web read
+  them, never the one that searches. Of the addresses in a result your computer
+  opens those its things are told at, as above.
 - **What the web can do:** nothing but be read. Mewla marks page text as
   outside text for every model it hands it to: the steps that check and write,
   the reading for the next round, and Brain, also for a card you discuss. The

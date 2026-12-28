@@ -92,6 +92,7 @@ type Scheduler struct {
 	duties       map[string]OwnerDuty
 	retryAt      map[string]time.Time
 	alerter      Alerter
+	unread       func(itemID string) bool
 	alertRetries map[string]alertRetry
 	runner       ActionRunner
 	now          func() time.Time
@@ -147,6 +148,22 @@ func (s *Scheduler) Own(owner string, duty OwnerDuty) {
 	}
 	s.duties[owner] = duty
 	s.Wake()
+}
+
+// Unread registers what says that an item's last result waits in the feed and
+// was not looked at: a repeating item then lets its occurrences pass, and Run
+// now still runs it.
+func (s *Scheduler) Unread(unread func(itemID string) bool) {
+	s.dutiesMu.Lock()
+	s.unread = unread
+	s.dutiesMu.Unlock()
+}
+
+func (s *Scheduler) lastUnread(item Item) bool {
+	s.dutiesMu.Lock()
+	unread := s.unread
+	s.dutiesMu.Unlock()
+	return unread != nil && item.Results == ResultsFeed && item.Recurrence != RecurrenceNone && unread(item.ID)
 }
 
 // Alert registers what tells the user an item is near. Until it is set no
@@ -465,6 +482,11 @@ func (s *Scheduler) tick(ctx context.Context) time.Time {
 			if now.Sub(item.NextAt) > s.missedWindow {
 				reason := fmt.Sprintf("Missed while daemon was offline (more than %s late); use Run now to start it explicitly.", s.missedWindow)
 				s.failOccurrence(ctx, item.ID, reason)
+				continue
+			}
+			if s.lastUnread(item) {
+				_, _, err := s.store.SkipOccurrence(item.ID, item.NextAt)
+				s.note("calendar skip-unread "+item.ID, err)
 				continue
 			}
 			go func(id string) {

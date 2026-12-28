@@ -14,12 +14,16 @@ export type FeedCard = {
   /** A picture's path on the computer; empty: the page has none. */
   picture: string;
   saved: boolean;
+  /** The scheduled action it is a result of; empty on one the feed found itself. */
+  from: string;
   /** The person asked for less like it: it folds to a line in its place, with the way back. */
   less: boolean;
 };
 
 /** What was made at once. `follows`: the round it goes on from, made because the person neared that one's end. */
-export type FeedRound = { id: string; madeAt: string; seen: boolean; follows: string; cards: FeedCard[] };
+export type FeedRound = { id: string; madeAt: string; seen: boolean; follows: string; from: FeedFrom | null; cards: FeedCard[] };
+/** The run of a Calendar item whose result a round is. */
+export type FeedFrom = { item: string; run: string; title: string };
 /** What the person said about the feed, or Brain learned of their taste and `why`; `at` names it. */
 export type FeedSaid = { at: string; text: string; why: string };
 
@@ -45,6 +49,11 @@ export function feedCostLine(cost: FeedCost): string {
   return `Last round ${money(cost.last)} · 30 days ${money(cost.days30)}`;
 }
 
+function readFrom(value: unknown): FeedFrom | null {
+  const from = value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+  return from && str(from.item) ? { item: str(from.item), run: str(from.run), title: str(from.title) } : null;
+}
+
 export function readFeed(answer: Record<string, unknown> | null | undefined): Feed {
   return {
     enabled: answer?.enabled === true,
@@ -56,9 +65,10 @@ export function readFeed(answer: Record<string, unknown> | null | undefined): Fe
       madeAt: str(round.made_at),
       seen: round.seen === true,
       follows: str(round.follows),
+      from: readFrom(round.from),
       cards: list(round.cards).map((card) => ({
         id: str(card.id), headline: str(card.headline), why: str(card.why), url: str(card.url), source: str(card.source), published: str(card.published),
-        picture: str(card.picture), saved: card.saved === true, less: card.less === true,
+        picture: str(card.picture), from: readFrom(round.from)?.title ?? "", saved: card.saved === true, less: card.less === true,
       })).filter((card) => card.id && card.headline && card.url),
     })).filter((round) => round.id && round.cards.length > 0),
     said: list(answer?.said).map((said) => ({ at: str(said.at), text: str(said.text), why: str(said.why) })).filter((said) => said.at && said.text),
@@ -77,12 +87,12 @@ export const withCard = (feed: Feed, id: string, change: Partial<FeedCard>): Fee
 /** The feed with one round looked at. */
 export const withSeen = (feed: Feed, id: string): Feed => ({ ...feed, rounds: feed.rounds.map((round) => (round.id === id ? { ...round, seen: true } : round)) });
 
-/** "github.com · Dec 27": the site the card is from and the day its page gives, with the year when it is not this one. */
-export function feedSourceLine(card: Pick<FeedCard, "source" | "published">, now = new Date()): string {
+/** "github.com · Dec 27", after the scheduled action that brought it: the site the card is from and the day its page gives, with the year when it is not this one. */
+export function feedSourceLine(card: Pick<FeedCard, "source" | "published"> & { from?: string }, now = new Date()): string {
   const [year, month, day] = card.published.split("-").map(Number);
   const at = year && month && day ? new Date(year, month - 1, day) : null;
   const when = at && Number.isFinite(at.getTime()) ? at.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(year === now.getFullYear() ? {} : { year: "numeric" }) }) : "";
-  return [card.source, when].filter(Boolean).join(" · ");
+  return [card.from, card.source, when].filter(Boolean).join(" · ");
 }
 
 /** Something new is there: a round on top that the person has not looked at. What was made while they read is not news of its own. */
@@ -91,6 +101,9 @@ export const feedNew = (feed: Feed | null): boolean => Boolean(feed?.enabled && 
 /** A card in the stream: its picture large over its words, its words alone, or a line of its own. */
 export type FeedForm = "picture" | "words" | "small";
 export const feedForm = (card: Pick<FeedCard, "why" | "picture">): FeedForm => (!card.why ? "small" : card.picture ? "picture" : "words");
+
+/** The last result of a Calendar item that is in the feed. */
+export const feedResult = (feed: Feed | null, item: string): FeedRound | undefined => (feed?.enabled ? feed.rounds.find((round) => round.from?.item === item) : undefined);
 
 /** The stream's rows. */
 export type FeedRow =
@@ -129,6 +142,11 @@ export function feedNearEnd(feed: Feed | null, visible: ReadonlySet<string>): st
   if (!feed?.enabled || feed.making || !feed.rounds.length) return null;
   const top = [feed.rounds[0]!];
   for (const round of feed.rounds.slice(1)) {
+    // What the person has made for them ends nothing: the feed's own is under it.
+    if (top.every((one) => one.from)) {
+      top.push(round);
+      continue;
+    }
     if (!round.follows || !top.some((one) => one.id === round.follows)) break;
     top.push(round);
   }

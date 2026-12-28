@@ -62,7 +62,10 @@ type Round struct {
 	// Follows is the round this one goes on from: the person had come near its
 	// end. Without it a round goes on top.
 	Follows string `json:"follows,omitempty"`
-	Cards   []Card `json:"cards"`
+	// From is the scheduled action whose result this is; nil on a round of the
+	// feed's own.
+	From  *From  `json:"from,omitempty"`
+	Cards []Card `json:"cards"`
 	// Lines are what was looked for, Held what was kept back for being
 	// private, Dropped the cards that did not hold and why.
 	Lines   []Line `json:"lines,omitempty"`
@@ -90,6 +93,13 @@ type plan struct {
 type Held struct {
 	Line
 	Why string `json:"why"`
+}
+
+// From is one run of an item of the person's calendar.
+type From struct {
+	Item  string `json:"item"`
+	Run   string `json:"run"`
+	Title string `json:"title"`
 }
 
 // Drop is a card that did not hold.
@@ -458,10 +468,12 @@ func (s *Store) AskMore(after string, at time.Time) (asked bool, err error) {
 func (s *Store) Keep(round Round) error {
 	var gone []Card
 	err := s.change(func(kept *state) error {
-		kept.Asked, kept.After, kept.FailedAt, kept.Failures, kept.Trouble = false, "", nil, 0, ""
-		kept.Next = nil
-		if kept.Heard == round.heard {
-			kept.Next = round.rest
+		if round.From == nil {
+			kept.Asked, kept.After, kept.FailedAt, kept.Failures, kept.Trouble = false, "", nil, 0, ""
+			kept.Next = nil
+			if kept.Heard == round.heard {
+				kept.Next = round.rest
+			}
 		}
 		if len(round.Cards) == 0 {
 			// There is nothing of it to look at.
@@ -493,6 +505,9 @@ func (s *Store) Keep(round Round) error {
 		return err
 	}
 	s.forget(gone)
+	if round.From != nil {
+		return nil
+	}
 	if err := os.Remove(s.unfinishedPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}

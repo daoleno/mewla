@@ -79,6 +79,13 @@ type Item struct {
 	SourceThreadID  string `json:"source_thread_id,omitempty"`
 	SourceMessageID string `json:"source_message_id,omitempty"`
 	LinkedWorkID    string `json:"linked_work_id,omitempty"`
+	// Results is where a scheduled_action's results are read: "" in the chat of
+	// SourceThreadID, ResultsFeed in the person's feed while that is on.
+	Results string `json:"results,omitempty"`
+	// SkippedAt is the last occurrence that was let pass because the result
+	// before it was not looked at yet; the next run clears it. Only the daemon
+	// sets it.
+	SkippedAt *time.Time `json:"skipped_at,omitempty"`
 	// Owner names the part of Mewla that created and acts on this item. Only
 	// the daemon sets it; clients cannot create or change it. An owned item
 	// is an ordinary reminder the user can move, repeat differently or cancel.
@@ -133,13 +140,20 @@ type Run struct {
 	// Outcome is what the run's agent said of how it went, when it said
 	// (RunOutcome*): a completed run whose check could not run is failed in
 	// the agent's words, never by reading its result.
-	Outcome        string `json:"outcome,omitempty"`
+	Outcome string `json:"outcome,omitempty"`
+	// Results is ResultsFeed on a completed run whose result the feed takes:
+	// it is in no chat and no push. The feed gives back what it can make
+	// nothing of (Store.ResultToChat).
+	Results        string `json:"results,omitempty"`
 	PreviousStatus Status `json:"previous_status,omitempty"`
 	// Held is set while the run's agent is refused by its model provider (a
 	// rate limit, an overload, a dropped network): the run waits for it to
 	// answer instead of failing (held.go).
 	Held *RunHold `json:"held,omitempty"`
 }
+
+// ResultsFeed is Results for the feed.
+const ResultsFeed = "feed"
 
 // The outcomes a scheduled action's agent may state in its Work's front
 // matter (`run_outcome:`) when it writes its result.
@@ -176,6 +190,9 @@ func (i Item) Validate() error {
 	}
 	if i.Kind != KindScheduledAction && i.HasActionChoice() {
 		return fmt.Errorf("only a scheduled_action takes an executor, model or reasoning")
+	}
+	if i.Results != "" && (i.Kind != KindScheduledAction || i.Results != ResultsFeed) {
+		return fmt.Errorf("results is %q or chat, and only for a scheduled_action", ResultsFeed)
 	}
 	if i.Quiet && i.Kind != KindReminder {
 		return fmt.Errorf("only a reminder can be quiet: an event or a deadline rings, and a scheduled_action runs")

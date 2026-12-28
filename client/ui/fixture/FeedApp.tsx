@@ -1,6 +1,6 @@
 // Brain's chat and the Feed on the cat over its message box (scripts/shots/feed.js with --entry, Feed.test.tsx, and a phone's
 // browser): invented cards, and a computer that keeps what the app does with them and makes rounds when asked. `params`:
-// `feed` "off" | "old" (a Mewla without a feed: its web app answers any path) | "404" | "away" (not reached), `rounds` "none", `seen` (nothing new), `ask` (Brain asks), `takes` (ms a round takes). Never bundled:
+// `feed` "off" | "old" (a Mewla without a feed: its web app answers any path) | "404" | "away" (not reached), `rounds` "none", `seen` (nothing new), `digest` (a scheduled action whose result is on top, unread), `ask` (Brain asks), `takes` (ms a round takes). Never bundled:
 // App.tsx is the app's entry and does not import this.
 import "./seed";
 import { host } from "nsh";
@@ -13,7 +13,7 @@ import { brainAboutWork } from "../work/AboutWork";
 import { choosePet } from "../pets/pets";
 import { scenario } from "./scenario";
 
-const params = host.params as { feed?: string; rounds?: string; seen?: boolean; ask?: boolean; takes?: number };
+const params = host.params as { feed?: string; rounds?: string; seen?: boolean; digest?: boolean; ask?: boolean; takes?: number };
 const base = scenario();
 const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const day = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
@@ -35,13 +35,19 @@ const MORE = [
   card("fc-7", "The shelf bracket that needs one screw", "", "workshop.example.com", day(12)),
 ];
 const EARLIER = [card("fc-0", "Three ways to keep basil through winter", "Yours died twice. The second way needs only a glass of water and a window.", "garden.example.net", day(9))];
-type Round = { id: string; made_at: string; follows?: string; seen?: boolean; cards: Record<string, unknown>[] };
+const DIGEST = [
+  card("fc-d1", "A tiny clock that runs a year on one cell", "The maker shows the whole board. The discussion doubts the year: most cells leak before that.", "clock.example.com", day(1), "/state/feed/2.jpg"),
+  card("fc-d2", "Why old maps put the south on top", "", "maps.example.org", day(2)),
+];
+const planned = { id: "digest", title: "Makers’ digest", kind: "scheduled_action", status: "scheduled", timezone: "UTC", recurrence: "daily", summary: "The day’s best from a site for makers", action_instruction: "Read the front page and choose.", source_thread_id: "t", results: "feed", due_at: at(-600), next_at: at(-600), skipped_at: at(840), created_at: at(9000), updated_at: at(840), revision: 3, runs: [{ id: "run-1", status: "completed", results: "feed", scheduled_for: at(60 * 38), started_at: at(60 * 38), finished_at: at(60 * 38 - 5), result_preview: "Two things from the front page" }] };
+type Round = { id: string; made_at: string; follows?: string; from?: object; seen?: boolean; cards: Record<string, unknown>[] };
 let feed = {
   enabled: params.feed !== "off",
   making: false,
   after: "",
   trouble: "",
   rounds: (params.rounds === "none" ? [] : [
+    ...(params.digest ? [{ id: "r-d", made_at: at(60), seen: false, from: { item: "digest", run: "run-1", title: planned.title }, cards: DIGEST }] : []),
     { id: "r2", made_at: at(90), seen: params.seen, cards: TODAY },
     { id: "r1", made_at: at(60 * 31), seen: true, cards: EARLIER },
   ]) as Round[],
@@ -63,7 +69,7 @@ function make(round: Round): void {
 }
 const daemon = new FakeDaemon({
   ...base,
-  calendar_items: [],
+  calendar_items: params.digest ? [planned] : [],
   // A quiet computer, its cat asleep, unless Brain asks something.
   worker_sessions: (params.ask ? base.worker_sessions ?? [] : []) as never,
   brain: { ...(base.brain as object), ...(params.ask ? {} : { current_work: [], open_work: [], recent_work: [] }), host_worker: { ...((base.brain as { host_worker: object }).host_worker), process_id: 4242 } },

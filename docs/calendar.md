@@ -187,7 +187,10 @@ mewla trigger get|check|pause|resume|delete -id <trigger-id>
 ```
 
 - A Mewla action (`scheduled_action`) needs `-source-thread`, the Brain thread
-  that gets its result. `-summary` is the line Calendar shows; `-instruction`
+  that gets its result. With [the Feed](sessions.md#feed-labs) on,
+  `-results feed` puts what is only to be read there as cards instead, and a
+  repeating action waits until you have looked at the last; `-results chat` puts
+  it back. `-summary` is the line Calendar shows; `-instruction`
   is the agent's full prompt.
 - `-executor`, `-model` and `-reasoning` pick the action's agent, as for
   [Worker routing](brain-and-work.md#worker-routing). With none, it runs on the
@@ -195,7 +198,7 @@ mewla trigger get|check|pause|resume|delete -id <trigger-id>
 - Events use `-end-date` and `-end-time`.
 - `update` takes the complete item from `calendar get` as `-item-json` plus
   its current `-revision`, so two edits cannot overwrite each other.
-  `-executor`, `-model`, `-reasoning` or `-lead` typed beside it replace that
+  `-executor`, `-model`, `-reasoning`, `-results` or `-lead` typed beside it replace that
   field.
 - A Trigger's `-work <work-id>` sends firings to an existing Work.
 

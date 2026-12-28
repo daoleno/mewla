@@ -152,15 +152,21 @@ func (s *Store) dropUnfinished(at time.Time) error {
 		return nil
 	}
 	kept.stopped()
-	if kept.Cost.USD > 0 || kept.Cost.Unpriced {
-		if err := s.change(func(all *state) error {
-			all.Lost = append(all.Lost, Lost{At: at, USD: kept.Cost.USD, Unpriced: kept.Cost.Unpriced})
-			return nil
-		}); err != nil {
-			return err
-		}
+	if err := s.lose(kept.Cost, at); err != nil {
+		return err
 	}
 	return os.Remove(s.unfinishedPath())
+}
+
+// lose keeps what was paid for a round that is not made.
+func (s *Store) lose(cost Cost, at time.Time) error {
+	if cost.USD == 0 && !cost.Unpriced {
+		return nil
+	}
+	return s.change(func(all *state) error {
+		all.Lost = append(all.Lost, Lost{At: at, USD: cost.USD, Unpriced: cost.Unpriced})
+		return nil
+	})
 }
 
 // resume is the round to make: the unfinished one while it is of use, else a new one.

@@ -270,7 +270,12 @@ below. Brain's cat then lies on the message box instead of in the header, and
   one to say it another way; its × takes it back, and Brain does not learn it
   again by itself.
 - A task in your Calendar that gathers news for you again and again counts as an
-  interest.
+  interest. It can also bring its own results here: open it in Calendar and set
+  **Results** to **Feed**, or tell Brain. Each thing it found becomes a card
+  under the task's name, checked against its page like the others, instead of a
+  message in the chat and a notification. The next one waits until you have
+  looked at the last. A failure, or something you have to do, still comes to the
+  chat, and so does a result no card could be made of.
 - A site you like to read, such as Hacker News, is read as it is that day, and a
   card can say in a few words what its discussion is about.
 - The first round is there about when you usually start. The next is made as you

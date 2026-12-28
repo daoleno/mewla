@@ -760,6 +760,9 @@ func calendarControlResponse(item calendar.Item, verb string) control.Response {
 			action = "Mewla will keep the deadline visible"
 		case calendar.KindScheduledAction:
 			action = "Mewla will launch visible Work when the daemon is online"
+			if item.Results == calendar.ResultsFeed {
+				action += "; its results are read in the feed while that is on"
+			}
 		case calendar.KindEvent:
 			action = "Mewla will reserve the start/end time"
 		}

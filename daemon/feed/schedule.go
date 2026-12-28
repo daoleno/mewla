@@ -76,8 +76,9 @@ func (s state) due(now time.Time, zone *time.Location, usual func() time.Duratio
 		return false
 	}
 	for _, last := range slices.Backward(s.Rounds) {
-		if last.Follows != "" {
-			// Made because they read: how far they got in it says nothing of today.
+		if last.Follows != "" || last.From != nil {
+			// Made because they read, or because they have it made: that says
+			// nothing of today's.
 			continue
 		}
 		if last.SeenAt == nil || !dayOfFeed(last.MadeAt, zone).Before(today) {
@@ -110,22 +111,16 @@ func (m *Maker) look(ctx context.Context, wrote func() []time.Time, zone *time.L
 		logger.Error("the feed cannot be read", applog.Err(err))
 		return
 	}
+	m.takeResults(ctx, kept, zone)
+	if kept, err = m.Store.now(); err != nil {
+		return
+	}
 	now := m.now()
 	if !kept.due(now, zone, func() time.Duration { return UsualStart(wrote(), zone, now) }) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, roundTime)
-	defer cancel()
-	m.mu.Lock()
-	m.stop = cancel
-	m.mu.Unlock()
-	defer func() {
-		m.mu.Lock()
-		m.stop = nil
-		m.mu.Unlock()
-		m.changed()
-	}()
-	m.changed()
+	ctx, done := m.begin(ctx)
+	defer done()
 	round, err := m.Make(ctx, zone)
 	if !m.Store.Enabled() {
 		// Switched off meanwhile: what was made of it goes too.
@@ -156,6 +151,22 @@ func (m *Maker) look(ctx context.Context, wrote func() []time.Time, zone *time.L
 		"usd", round.Cost.USD, "seconds", round.Cost.Seconds)
 	if err := m.Store.Keep(round); err != nil {
 		logger.Error("the feed cannot be kept", applog.Err(err))
+	}
+}
+
+// begin has the feed being made, until done, or until it is switched off.
+func (m *Maker) begin(ctx context.Context) (making context.Context, done func()) {
+	making, cancel := context.WithTimeout(ctx, roundTime)
+	m.mu.Lock()
+	m.stop = cancel
+	m.mu.Unlock()
+	m.changed()
+	return making, func() {
+		cancel()
+		m.mu.Lock()
+		m.stop = nil
+		m.mu.Unlock()
+		m.changed()
 	}
 }
 
