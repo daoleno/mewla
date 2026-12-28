@@ -216,7 +216,7 @@ func TestARoundsDetailGoesAndItsCostStays(t *testing.T) {
 	s := &Store{Dir: t.TempDir()}
 	full := func(id string, day int) Round {
 		saved := noon
-		return Round{ID: id, MadeAt: noon.AddDate(0, 0, day), Cards: []Card{{ID: "fc-" + id, SavedAt: &saved}}, Lines: []Line{{"a", "b"}}, Held: []Held{{Why: "w"}}, Dropped: []Drop{{Why: "w"}}, Cost: Cost{USD: 1, Steps: []Step{{Step: "finding"}}}}
+		return Round{ID: id, MadeAt: noon.AddDate(0, 0, day), Cards: []Card{{ID: "fc-" + id, SavedAt: &saved}}, Lines: []Line{{Topic: "a", Because: "b"}}, Held: []Held{{Why: "w"}}, Dropped: []Drop{{Why: "w"}}, Cost: Cost{USD: 1, Steps: []Step{{Step: "finding"}}}}
 	}
 	for _, round := range []Round{full("old", 0), full("month", 25), full("new", 40)} {
 		if err := s.Keep(round); err != nil {
