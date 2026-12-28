@@ -26,8 +26,10 @@ export interface PhoneLinkTarget {
   endpoints?: string[];
 }
 
+const PHONE_USE_PATH = "/phone/device";
+
 /** The socket's address on the address the app uses for this computer: ws for http, wss for https. */
-export function phoneDeviceURL(serverUrl: string): string | null {
+export function phoneDeviceURL(serverUrl: string, path = PHONE_USE_PATH): string | null {
   const trimmed = serverUrl.trim();
   if (!trimmed) return null;
   try {
@@ -35,7 +37,7 @@ export function phoneDeviceURL(serverUrl: string): string | null {
     if (url.protocol === "http:" || url.protocol === "ws:") url.protocol = "ws:";
     else if (url.protocol === "https:" || url.protocol === "wss:") url.protocol = "wss:";
     else return null;
-    url.pathname = "/phone/device";
+    url.pathname = path;
     url.search = "";
     url.hash = "";
     return url.toString();
@@ -48,26 +50,27 @@ type LinkServer = Pick<StoredServer, "id" | "url" | "daemonId"> & Partial<Pick<S
 
 /**
  * The one current computer as the link's target; null when there is none or it has no address or id. `urlNow` is the
- * address the app reaches it at now (on Mewla Relay its loopback tunnel), for hosts that know no `endpoints`.
+ * address the app reaches it at now (on Mewla Relay its loopback tunnel), for hosts that know no `endpoints`. `path`:
+ * Phone use's link, or the phone's data (core/phone/data.ts).
  */
-export function phoneLinkTarget(server: LinkServer | null, urlNow?: string): PhoneLinkTarget | null {
+export function phoneLinkTarget(server: LinkServer | null, urlNow?: string, path = PHONE_USE_PATH): PhoneLinkTarget | null {
   if (!server) return null;
-  const url = phoneDeviceURL(urlNow ?? server.url);
+  const url = phoneDeviceURL(urlNow ?? server.url, path);
   const daemonId = normalizeDaemonId(server.daemonId);
   if (!url || !daemonId) return null;
   const target: PhoneLinkTarget = { serverId: server.id, url, daemonId };
   const pin = server.transportKind === "link" ? (server.transportPin ?? "").toLowerCase() : "";
   if (!/^[0-9a-f]{64}$/.test(pin)) return target;
-  const endpoints = linkEndpoints(server as StoredServer);
+  const endpoints = linkEndpoints(server as StoredServer, path);
   return endpoints.length > 0 ? { ...target, pin, endpoints } : target;
 }
 
 /** The computer's addresses for the link's own pinned TLS: the direct ones it announced, then its relay candidates. */
-function linkEndpoints(server: StoredServer): string[] {
-  const direct = directAddressesFor(server).map((address) => `wss://${address.host.includes(":") ? `[${address.host}]` : address.host}:${address.port}/phone/device`);
+function linkEndpoints(server: StoredServer, path: string): string[] {
+  const direct = directAddressesFor(server).map((address) => `wss://${address.host.includes(":") ? `[${address.host}]` : address.host}:${address.port}${path}`);
   const configured = (server.transportCandidates ?? []).filter((candidate) => candidate.kind === "link").map((candidate) => candidate.url);
   const relays = (configured.length > 0 ? configured : [server.url])
-    .map((url) => (url.trim().startsWith("wss:") ? phoneDeviceURL(url) : null))
+    .map((url) => (url.trim().startsWith("wss:") ? phoneDeviceURL(url, path) : null))
     .filter((url): url is string => url !== null);
   return [...new Set([...direct, ...relays])];
 }

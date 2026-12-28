@@ -250,6 +250,7 @@ Under the state directory, `~/.mewla` by default:
 | `brain/` | Brain's database (`brain/state/brain.db`) and workspace |
 | `work/`, `calendar/` | Work files; calendar items |
 | `mail/` | Agent Mail messages, 30 days |
+| `phone-data.json` | What your phone has connected, and the health day totals it gave in the last 7 days, with the apps behind them and the time of their newest record (`0600`) |
 | `worktrees/`, `t/` | Worker scratch and temporary files |
 | `gc/` | Collected files (`trash/`, deleted after 3 days; `mewla gc restore <id>`), kept files (`keep/`, `kept/`), shared caches (`cache/`, 64 GiB), the collector's ledger of paths and sizes (`ledger.db`) |
 | `session-host/` | The session host's switch and log |
@@ -281,6 +282,30 @@ On Android, another app on the phone can read two numbers from Mewla, how many
 things need you and how many are in progress, once you allow it in Android's
 own dialog. It gets nothing else
 ([how it works](notifications.md#share-the-counts-with-another-app)).
+
+## Phone data
+
+[Extensions, Phone](extensions.md#phone) lets the current computer ask your
+Android phone for kinds of data you connect one by one, health first.
+
+- Android's own sheet decides what Mewla may read, and Mewla asks only to read.
+- The phone answers one question at a time, over a connection it signs with its
+  device key. It adds the records up first: day totals, and for a question about
+  up to three days also heart rate by the hour and sleep stages. Record ids and
+  routes never leave it.
+- Agents on that computer can ask, and so can those of a computer you linked to
+  it and let run commands there, as with every Extension.
+- The computer keeps the day totals for 7 days, with the names of the apps
+  behind them and the time of their newest record, to answer when the phone is
+  away. Hourly values are not kept. Disconnect, or unpairing the phone, deletes
+  them.
+- The answer goes to the agent that asked, so **your model provider receives it**
+  like the rest of the chat, and it stays in that chat's history. Disconnect does
+  not remove it from there.
+- With Mewla closed, the computer asks through the push service. That push says
+  only that this computer has a question.
+- Mewla's own servers never receive it. The logs name the kind and the outcome,
+  never a value.
 
 ## Outbound connections
 

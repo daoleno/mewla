@@ -1,11 +1,13 @@
 package com.daoleno.mewla.push
 
 import android.util.Log
+import com.daoleno.mewla.ChannelHosts
 import com.daoleno.mewla.band.BandSender
 import com.daoleno.mewla.live.CalendarAlert
 import com.daoleno.mewla.live.CalendarAlertRules
 import com.daoleno.mewla.live.CalendarAlerts
 import com.daoleno.mewla.live.LiveController
+import com.daoleno.mewla.live.LivePrefs
 import com.daoleno.mewla.live.WidgetSync
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -13,8 +15,8 @@ import com.google.firebase.messaging.RemoteMessage
 /**
  * Every FCM message. The daemon's data-only pushes wake this with the app closed: a
  * calendar alert is posted by the phone's own alert code (once, even when its local alarm
- * already fired), a live state goes to the live notification and widgets, and a withdraw
- * takes back a notification whose question was answered. A notification
+ * already fired), a live state goes to the live notification and widgets, a withdraw
+ * takes back a notification whose question was answered, and an ask has the phone's data answered. A notification
  * push reaches here only while the app is in front (otherwise the system draws it), and is
  * drawn as the system would.
  */
@@ -36,6 +38,11 @@ class MewlaFirebaseMessagingService : FirebaseMessagingService() {
       // A push is also the "changed, fetch now" signal for the widgets.
       WidgetSync.refreshAsync(this)
       BandSender.changed(this)
+      return
+    }
+    if (data["mewla_ask"] == "1") {
+      // The current computer asks for the phone's data (Extensions > Phone); one the person switched from gets nothing.
+      if (data["server_ref"].orEmpty() == LivePrefs(this).currentServerRef) ChannelHosts.dataAsked(this)
       return
     }
     val notification = message.notification

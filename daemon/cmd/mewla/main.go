@@ -63,6 +63,7 @@ import (
 	"github.com/daoleno/mewla/daemon/modelprofiles"
 	"github.com/daoleno/mewla/daemon/outsideagents"
 	"github.com/daoleno/mewla/daemon/phone"
+	"github.com/daoleno/mewla/daemon/phonedata"
 	"github.com/daoleno/mewla/daemon/platform"
 	"github.com/daoleno/mewla/daemon/push"
 	"github.com/daoleno/mewla/daemon/remote"
@@ -1254,6 +1255,14 @@ func runDaemon(args []string, stderr io.Writer) error {
 	mailBackend := agentmail.Backend{Runtime: mailRuntime, StateDir: authManager.StorageDir()}
 	mailRuntime.SignedIn = mailBackend.SignedIn
 	connectionManager.SetMail(mailBackend)
+	// Phone: what the person's own phone knows (their health data first), asked for when an agent needs it.
+	phoneData, err := phonedata.Open(phonedata.Options{Dir: authManager.StorageDir(), Wake: srv.AskPhone})
+	if err != nil {
+		return fmt.Errorf("initialize phone data: %w", err)
+	}
+	connectionManager.SetPhone(phoneData)
+	srv.SetPhoneData(phoneData)
+	go phoneData.Run(ctx)
 	srv.SetReleaseMail(func(ctx context.Context) error {
 		_, err := mailRuntime.ReleaseAll(ctx)
 		return err

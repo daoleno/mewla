@@ -43,9 +43,9 @@ export function pluginCatalogRows(
   return { services: rows.filter((row) => Boolean(reviewed[row.plugin.id])), custom: rows.filter((row) => !reviewed[row.plugin.id]) };
 }
 
-/** Services whose page holds a form: a custom service's address, WeRead's key, or Hyperliquid's optional trading key. */
+/** Services connected on their own page: a custom service's address, WeRead's key, Hyperliquid's optional trading key, or the phone's own data. */
 export function connectsWithForm(serviceId: string): boolean {
-  return serviceId === "mcp" || serviceId === "openapi" || serviceId === "hyperliquid" || serviceId === "weread";
+  return serviceId === "mcp" || serviceId === "openapi" || serviceId === "hyperliquid" || serviceId === "weread" || serviceId === "phone";
 }
 
 /** The primary button on a service with nothing connected: AWS opens its own sign-in, others connect. */

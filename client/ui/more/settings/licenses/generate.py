@@ -71,7 +71,7 @@ sections = [
          "note": "The OpenRouter glyph from openrouter.ai/brand (light and dark). A trademark of OpenRouter, Inc. Source: https://openrouter.ai/brand"},
     ]},
     {"title": "Native libraries", "items": [
-        {"name": "AndroidX (Activity, Core, CameraX, Lifecycle)", "license": "Apache-2.0", "url": "https://developer.android.com/jetpack/androidx", "platforms": ["android"], "text": APACHE},
+        {"name": "AndroidX (Activity, Core, CameraX, Lifecycle, Health Connect)", "license": "Apache-2.0", "url": "https://developer.android.com/jetpack/androidx", "platforms": ["android"], "text": APACHE},
         {"name": "OkHttp", "version": "4.12.0", "license": "Apache-2.0", "url": "https://github.com/square/okhttp", "platforms": ["android"], "text": APACHE,
          "note": "Phone use's link to the computer (GitHub APK)."},
         {"name": "kotlinx.coroutines", "version": "1.10.2", "license": "Apache-2.0", "url": "https://github.com/Kotlin/kotlinx.coroutines", "platforms": ["android"], "text": APACHE},

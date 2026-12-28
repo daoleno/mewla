@@ -63,6 +63,21 @@ class PlayManifestTests(unittest.TestCase):
         ]))
         self.assertEqual(len(errors), 2)
 
+    def test_rejects_health_permissions_and_the_phone_data_module(self):
+        errors = self.check(manifest(["android.permission.health.READ_STEPS", "android.permission.health.READ_HEALTH_DATA_HISTORY"]))
+        self.assertEqual(len(errors), 2)
+        alias = manifest().replace("</application>", '<activity-alias android:name="com.daoleno.mewla.phonedata.HealthPermissionUsage"/></application>')
+        self.assertEqual(len(self.check(alias)), 1)
+
+    def test_health_permissions_are_only_in_the_github_channels_module(self):
+        android = pathlib.Path(__file__).parents[2] / "client/android"
+        holders = {p.relative_to(android).parts[0] for p in android.glob("*/src/**/AndroidManifest.xml") if "android.permission.health." in p.read_text()}
+        self.assertEqual(holders, {"phonedata"})
+        gradle = (android / "app/build.gradle.kts").read_text()
+        github = gradle[gradle.index('if (channel == "github") {'):]
+        self.assertIn(':phonedata"', github[:github.index("}")])
+        self.assertEqual(gradle.count(':phonedata"'), 1)
+
     def test_rejects_restricted_alarm_and_full_screen_permissions_and_allows_schedule_exact_alarm(self):
         errors = self.check(manifest([
             "android.permission.USE_EXACT_ALARM",

@@ -2,7 +2,8 @@ name: Client (NSH)
 
 # The NSH client's native hosts, on the test track: a push to main that touches the client builds
 # the Android preview APK and the iOS Simulator app with its unit tests (and saves the caches ci.yml
-# restores); dispatch also signs the Preview with the release key (client/scripts/preview-signer.sh,
+# restores); a pull request that touches the Android host builds it too, debug-signed, with its unit tests, and keeps nothing;
+# dispatch also signs the Preview with the release key (client/scripts/preview-signer.sh,
 # so every Preview installs over the last one) and can run the Android upgrade gate (this Preview over the
 # last dispatched one). A red run here is a bug to fix now; it does not hold a
 # release, which ships a commit ci.yml passed (docs/ci-release.md). The fast checks (core tests,
@@ -11,6 +12,8 @@ on:
   push:
     branches: [main]
     paths: ["client/**", "daemon/genui/**", ".github/workflows/client.yml"]
+  pull_request:
+    paths: ["client/android/**", ".github/workflows/client.yml"]
   workflow_dispatch:
     inputs:
       gate:
@@ -76,10 +79,10 @@ jobs:
           MEWLA_ANDROID_KEY_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && secrets.ZEN_ANDROID_KEY_PASSWORD || '' }}
         run: |
           NSH="$GITHUB_WORKSPACE/scripts/nsh-gate" ./gradlew --no-daemon --console=plain assemblePreviewRelease -Pmewla.abis=arm64-v8a
-      # The host's JVM rules (share, live, terminal input, pairing links, the update download): plain JUnit, no device.
+      # The host's JVM rules (share, live, terminal input, pairing links, the update download) and the phone's data's: plain JUnit, no device.
       - name: Android host unit tests
         working-directory: client/android
-        run: ./gradlew --no-daemon --console=plain testPreviewDebugUnitTest -Pmewla.abis=arm64-v8a
+        run: ./gradlew --no-daemon --console=plain testPreviewDebugUnitTest :phonedata:testDebugUnitTest -Pmewla.abis=arm64-v8a
       - name: Every pet image the app names is in the APK
         run: python3 client/scripts/check-pet-assets.py android "$(ls client/android/app/build/outputs/apk/preview/release/*.apk | head -1)"
       - name: Shred the keystore
@@ -99,6 +102,7 @@ jobs:
       # What turns a captured trace back into names: R8's mapping (`retrace`) and the JS source map
       # (`nsh symbolicate`), kept beside the APK they belong to.
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
         with:
           name: mewla-preview-android-symbols
           path: |
@@ -111,7 +115,7 @@ jobs:
   # screenshot nothing checked, took 3.5-9 more min and was dropped (11-16).
   ios:
     name: iOS host (Simulator, upgrade tests)
-    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && inputs.band == 'no')
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.android_only && inputs.band == 'no')
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -195,7 +199,7 @@ jobs:
 
   ios-ui:
     name: iOS UI (pair, a card, a finger, the agent goes on)
-    if: github.event_name != 'workflow_dispatch' || (!inputs.android_only && inputs.band == 'no')
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.android_only && inputs.band == 'no')
     runs-on: xcode-27
     timeout-minutes: 50
     steps:

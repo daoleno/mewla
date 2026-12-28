@@ -194,7 +194,7 @@
    "title": "Native libraries",
    "items": [
     {
-     "name": "AndroidX (Activity, Core, CameraX, Lifecycle)",
+     "name": "AndroidX (Activity, Core, CameraX, Lifecycle, Health Connect)",
      "license": "Apache-2.0",
      "url": "https://developer.android.com/jetpack/androidx",
      "platforms": [

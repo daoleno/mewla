@@ -170,3 +170,23 @@ func TestALiveRefreshGoesOnlyWhereTheCountsAreReadAndSurvivesARestart(t *testing
 		t.Fatal("taken back: nothing is said twice")
 	}
 }
+
+func TestSendAskReachesOneDeviceAndSaysNothing(t *testing.T) {
+	client := New()
+	client.SetRegistration("dev-1", "ExponentPushToken[one]", "server-1")
+	client.SetRegistration("dev-2", "ExponentPushToken[two]", "server-2")
+	client.SetLiveCapable("dev-2", true)
+	sent := capture(t, client, `{"data":{"status":"ok","id":"t1"}}`)
+	// An app that takes no data-only pushes would never see it.
+	if err := client.SendAsk("dev-1"); !errors.Is(err, ErrNotLiveCapable) {
+		t.Fatalf("dev-1: %v", err)
+	}
+	if err := client.SendAsk("dev-2"); err != nil {
+		t.Fatal(err)
+	}
+	body := *sent
+	data, _ := body["data"].(map[string]any)
+	if body["to"] != "ExponentPushToken[two]" || body["priority"] != "high" || len(data) != 2 || data["mewla_ask"] != "1" || data["server_ref"] != "server-2" {
+		t.Fatalf("sent %v", body)
+	}
+}

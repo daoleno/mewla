@@ -74,7 +74,9 @@ runs, and `down` (or the 30-minute cap) stops it. Only the Gradle build of `phon
 `dump` (the screen as text), `type`, `shows`, `share-file` / `share-text` (a share from another app, about 1 s), `corpus OUT` (the terminal corpus in the Dev app's TerminalView, one PNG per screen; `scripts/terminal-corpus/run.sh --android` checks it), `install`
 (incremental debug build), `run VERB -- VERB...` (up, the verbs, down). `reset` does not put the phone back (drafts, files and the lane daemon's message thread stay), so a flow sends fresh text and names. `phone.sh flow all` runs the journeys in `client/scripts/flows/` (send a
 message, open Calendar, share a picture in), each after a `reset`; they are the local phone lane and part of the release
-gate, not a per-push CI job. `open-with` is untested. adb must stay the shell user: a share started as root is refused ("Cannot read this file"), and the script stops with that message.
+gate, not a per-push CI job. `phone-data` (Extensions, Phone, Health) builds a stand-in band app that writes invented
+records and needs a Dev app from `phone.sh install`; it is `lane-only`. So is `phone-data-permission`: a permission Mewla gives back
+is never one the person just gave, and a question from the computer does not hold back a calendar alert. `open-with` is untested. adb must stay the shell user: a share started as root is refused ("Cannot read this file"), and the script stops with that message.
 
 **The craft gate.** `client/scripts/craft-gate.sh OUT [BASELINE]` shoots the fixture at the soft-final mock's sizes
 (`scripts/shots/craft.js`), sets each scene beside its mock (`scripts/craft/mock/`) and diffs it against a baseline; CI runs

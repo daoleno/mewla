@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the phone's data needs of the system, one kind after another; merged into the app only on the GitHub channel. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Health: read only, asked for in Health Connect's own sheet when the person taps Connect. -->
+  <uses-permission android:name="android.permission.health.READ_STEPS" />
+  <uses-permission android:name="android.permission.health.READ_DISTANCE" />
+  <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
+  <uses-permission android:name="android.permission.health.READ_SLEEP" />
+  <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+  <uses-permission android:name="android.permission.health.READ_OXYGEN_SATURATION" />
+  <uses-permission android:name="android.permission.health.READ_EXERCISE" />
+  <!-- With Mewla closed (a morning brief), and further back than 30 days before Connect (this month against last). -->
+  <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
+  <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" />
+
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+  <queries>
+    <!-- Health Connect itself on Android 13 and older, where it is an app. -->
+    <package android:name="com.google.android.apps.healthdata" />
+    <!-- The apps that share with Health Connect: the page names them, and which still has to be allowed. -->
+    <intent><action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" /></intent>
+    <intent>
+      <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+      <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+    </intent>
+  </queries>
+
+  <application>
+    <!-- The seconds a question takes with Mewla closed. -->
+    <service android:name="com.daoleno.mewla.phonedata.AskService" android:exported="false" />
+    <!-- "Privacy policy" in Health Connect's sheet and settings: what Mewla does with health data, on the site. -->
+    <activity
+      android:name="com.daoleno.mewla.phonedata.HealthPrivacyActivity"
+      android:exported="true"
+      android:excludeFromRecents="true"
+      android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter><action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" /></intent-filter>
+    </activity>
+    <activity-alias
+      android:name="com.daoleno.mewla.phonedata.HealthPermissionUsage"
+      android:exported="true"
+      android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
+      android:targetActivity="com.daoleno.mewla.phonedata.HealthPrivacyActivity">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+        <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+      </intent-filter>
+    </activity-alias>
+  </application>
+</manifest>

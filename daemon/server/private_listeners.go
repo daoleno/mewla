@@ -50,6 +50,7 @@ var privateAllowedPaths = map[string]bool{
 	"/phone":                   true,
 	"/iphone":                  true,
 	"/phone/device":            true,
+	"/phone/data":              true,
 	"/friends":                 true,
 	"/upload":                  true,
 	"/session-file-capability": true,
