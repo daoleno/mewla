@@ -35,7 +35,8 @@
 #
 # Everything is under $MEWLA_LANE_HOME (default ~/.mewla/lane): the daemon binary (built from this checkout
 # by `phone.sh daemon-build`), its state, pid files. Environment: LANE_MIN_GIB (memory to start, 8), LANE_MAX_MIN (hard cap
-# on the emulator's life, 30), DEV_PORT (8899; never 8790, the owner's), DAEMON_PORT (9951), SERIAL (emulator-5584).
+# on the emulator's life, 30), DEV_PORT (8899; never 8790, the owner's), DAEMON_PORT (9951), SERIAL (emulator-5584),
+# LANE_ENTRY (another app entry of ui/ to serve: a fixture).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 client="$(cd "$here/.." && pwd)"
@@ -194,7 +195,7 @@ dev_up() {
   if alive "$lane/dev.pid"; then return 0; fi
   [[ "$dev_port" != 8790 ]] || die "8790 is the owner's dev server: never start one there"
   # --release: the full app's debug bundle is 16 MB of bytecode, which the Dev app resets mid-transfer.
-  (exec setsid -f sh -c 'exec 9>&-; echo $$ > "$0"; exec "$@"' "$lane/dev.pid" "$nsh_home/bin/nsh" dev --release --server-only --port "$dev_port" "$client/ui" \
+  (exec setsid -f sh -c 'exec 9>&-; echo $$ > "$0"; exec "$@"' "$lane/dev.pid" "$nsh_home/bin/nsh" dev --release --server-only --host 127.0.0.1 --port "$dev_port" "${LANE_ENTRY:-$client/ui}" \
     > "$lane/dev.log" 2>&1 < /dev/null)
   for _ in $(seq 1 60); do (exec 3<>"/dev/tcp/127.0.0.1/$dev_port") 2>/dev/null && return 0; sleep 0.5; done
   die "nsh dev did not listen (see $lane/dev.log)"

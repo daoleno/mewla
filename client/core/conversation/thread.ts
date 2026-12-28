@@ -25,8 +25,9 @@ import {
   type ConversationStreamCursor,
 } from "./reconciliation";
 import { shouldDropStructuredChatEvent } from "./visibility";
+import { sameReactions } from "../timeline/reactions";
 import { timelineRowId } from "../timeline/rowId";
-import type { AboutWork } from "../timeline/types";
+import type { AboutWork, MessageReply } from "../timeline/types";
 
 /**
  * One chat's state: the transcript as the daemon streams it (a snapshot, then
@@ -118,6 +119,8 @@ export type PendingUserMessage = {
   sentAt?: number;
   /** The Work the person attached (Brain chat's Work chip). */
   work?: AboutWork;
+  /** The piece of the thread it answers. */
+  reply?: MessageReply;
 };
 
 export type PendingUserMessageInput = Omit<
@@ -941,6 +944,9 @@ function codexEventsEqual(
       left.work_id === right.work_id &&
       left.work_session_id === right.work_session_id &&
       left.session_name === right.session_name &&
+      left.reply_to?.message_id === right.reply_to?.message_id &&
+      left.reply_to?.words === right.reply_to?.words &&
+      sameReactions(left.reactions, right.reactions) &&
       left.comic_json === right.comic_json &&
       left.unread === right.unread &&
       stringArraysEqual(left.files, right.files) &&

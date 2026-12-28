@@ -16,6 +16,7 @@ export function brainWorkEventFromConversationEvent(
   }
   return {
     event_id: event.id,
+    ...(event.reactions ? { reactions: event.reactions } : {}),
     kind,
     work_id: workId,
     work_title: (event.title || "").trim(),

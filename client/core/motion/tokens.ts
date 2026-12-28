@@ -57,6 +57,23 @@ export const motion = {
   },
   /** Settling after a finger lets go (the three pages, a sheet's drag): critically damped, no overshoot. */
   spring: { stiffness: 380, damping: 39, mass: 1 },
+  /** A held piece of Brain's thread (chat/hold): it lifts and its emoji and menu open, there in about 200 ms with one small overshoot. */
+  held: {
+    lift: { stiffness: 520, damping: 34, mass: 1 },
+    open: { stiffness: 620, damping: 30, mass: 1 },
+    /** The emoji landing on its piece. */
+    badge: { stiffness: 480, damping: 15, mass: 1 },
+    /** Put back down. */
+    drop: 160,
+    /** Into the composer, as its quote. */
+    fly: 240,
+    /** What waits for that to be nearly over: the quote's words, the emoji's pop. */
+    after: 120,
+    /** The menu out of the flight's way. */
+    clear: 90,
+    /** How long the piece a quote led to stays tinted. */
+    visited: 1_600,
+  },
   loop: {
     /** One turn of the one spinner. */
     spin: 900,

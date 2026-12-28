@@ -1,6 +1,25 @@
 {
   "releases": [
     {
+      "version": "0.5.29",
+      "date": "2026-12-29",
+      "highlights": [
+        {
+          "id": "0.5.29-hold-piece",
+          "title": "Hold a message to answer it",
+          "line": "Reply to one part of Brain's message, or put an emoji on it. With a mouse, right-click.",
+          "media": {
+            "scene": "hold-piece"
+          },
+          "try": {
+            "kind": "open",
+            "target": "brain"
+          }
+        }
+      ],
+      "fixes": []
+    },
+    {
       "version": "0.5.28",
       "date": "2026-12-28",
       "highlights": [],

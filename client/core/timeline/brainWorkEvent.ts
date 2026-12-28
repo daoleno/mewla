@@ -1,4 +1,5 @@
 import type { ResultAction } from "../work/types";
+import type { PieceReaction } from "./types";
 /** Canonical Brain Work card domain for conversation/timeline presentation. */
 export type BrainWorkEventKind =
   | "session.done"
@@ -33,4 +34,6 @@ export type BrainWorkResultEvent = {
   /** The result's next steps (WIRE §4). */
   actions?: ResultAction[];
   wait_for?: string;
+  /** The person's emoji on the card. */
+  reactions?: PieceReaction[];
 };

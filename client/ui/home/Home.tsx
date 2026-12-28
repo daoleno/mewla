@@ -1,3 +1,7 @@
+import type { HoldHost } from "../chat/hold/Holdable";
+import { holding } from "../chat/hold/layer";
+import { ComposerQuote, replyingTo, replyTo } from "../chat/hold/quote";
+import { emojiOn, react } from "../chat/hold/reactions";
 import { cleanup, computed, effect, fontScale, keymap, openUrl, platform, safeArea, untracked, signal, Text, View, type JSX, type Signal } from "nsh";
 import { AboutWorkChip, brainAboutWork } from "../work/AboutWork";
 import { motion } from "../../core/motion/tokens";
@@ -663,9 +667,10 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
         onSend={(value) => (untracked(editor.edit) ? (void editor.send(value), false) : untracked(changingComic) ? sendComicChange(value) : sendWithGlance(value))}
         running={() => activity()?.status === "running"} stopping={() => stoppingFor() === activity()?.id} canStop={() => connection() === "connected"} onStop={() => void stop()}
         active={() => homeShown() && !trayOpen() && !catOpen()} pickerOpen={tools.pickerOpen}
-        suggestion={() => (routedBrainThread() || changingComic() ? "" : offeredSuggestion(brainThread(), requestsHere().length > 0))}
+        suggestion={() => (routedBrainThread() || changingComic() || replyingTo() ? "" : offeredSuggestion(brainThread(), requestsHere().length > 0))}
         onFiles={attach}
         attach={tools.attach}
+        quote={() => <If when={replyingTo() && !editor.edit() && !changingComic()}><ComposerQuote reply={() => replyingTo()!} onRemove={() => replyTo(null)} /></If>}
         onRecall={() => {
           const item = lastEditablePrompt(untracked(items), { connected: untracked(connection) === "connected", running: untracked(activity)?.status === "running" });
           if (item) editor.open(item);
@@ -688,6 +693,18 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
 export function browseWorkspace(): void {
   openPage(workspaceRoute(brainHostIdentity()));
 }
+
+/** What a held piece of Brain's live thread leads to: the quote in the composer, its field open in the same movement, and the emoji on it. */
+const holdHost: HoldHost = {
+  reply: (to) => {
+    brainAboutWork.set(null);
+    replyTo(to);
+    focusComposer();
+  },
+  takesEmoji: () => brain()?.takes_emoji === true,
+  emojiOn,
+  react,
+};
 
 export function Home(props: { perch?: PerchHome } = {}) {
   const text = createComposerText(brainDraft);
@@ -720,6 +737,10 @@ export function Home(props: { perch?: PerchHome } = {}) {
     get onComic() {
       return routedBrainThread() || !comicsOn() ? undefined : (source: ComicSource) => void startComic(source).then((id) => comicComing.set(id));
     },
+    // A piece of the live thread held (chat/hold): a reply to it, an emoji on it. A past thread only reads.
+    get hold() {
+      return routedBrainThread() ? undefined : holdHost;
+    },
     // A reply's image (a Calendar run's result too) is a file on Brain's host.
     loadImage: (path: string, full?: boolean) => {
       const server = untracked(current);
@@ -737,7 +758,7 @@ export function Home(props: { perch?: PerchHome } = {}) {
   // cat is), left Work (in from the right, where its control is). Only while Brain is the page shown and nothing is
   // over it; never on the web, wide or the Mac (their panes and rail are the way there).
   const pull = createSidePull({
-    enabled: () => capsuled() && !props.perch && platform.os !== "web" && homeShown() && !trayOpen() && !catOpen() && !findOpen(),
+    enabled: () => !holding() && capsuled() && !props.perch && platform.os !== "web" && homeShown() && !trayOpen() && !catOpen() && !findOpen(),
     onOpen: (to) => (to === "computer" ? openCatSideways() : openTraySideways()),
   });
   // One more thing that needs the person, or the computer going out of reach: it expands.

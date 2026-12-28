@@ -111,6 +111,8 @@ export type BrainSnapshot = {
   agent_installs?: BrainAgentInstall[];
   /** Agent families whose provider refuses requests now; Brain's Chat shows providerOutageLine. */
   provider_outages?: BrainProviderOutage[];
+  /** This computer keeps the person's emoji on Brain's chat (`brain_react`); one from before does not, and none are offered. */
+  takes_emoji?: boolean;
   chat_thread_id?: string;
   current_work?: unknown[];
   open_work?: unknown[];

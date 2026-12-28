@@ -28,18 +28,20 @@ import type { ComicTimelineItem } from "../../core/comics/comic";
 import type { GrantRequestTimelineItem } from "../../core/timeline/grantRequestModel";
 import type { PluginNoticeTimelineItem } from "../../core/timeline/pluginNoticeModel";
 import { ABOVE, BELOW, sameNeighbours, toolNeighbours } from "../../core/timeline/toolGroups";
-import type { AnsweredTimelineItem, BrainWorkEventTimelineItem, DateDividerItem, DisplayAttachment, MessageTimelineItem, PlanTimelineItem, TimelineItem } from "../../core/timeline/types";
+import type { AnsweredTimelineItem, BrainWorkEventTimelineItem, DateDividerItem, DisplayAttachment, MessageTimelineItem, PieceReaction, PlanTimelineItem, TimelineItem } from "../../core/timeline/types";
 import { withDayDividers } from "../../core/timeline/dayDividers";
-import { seenUnreadResults } from "../../core/timeline/workCardModel";
+import { seenUnreadResults, workCardModel } from "../../core/timeline/workCardModel";
 import { type UpdateLineItem, withUpdateLines } from "../../core/timeline/updateLines";
 import { openWhatsNew } from "../whatsnew/state";
 import { FOLDED_TEXT_HEIGHT, messageFolds } from "../../core/timeline/messageFold";
 import { readingPlace, readingPlaceIndex, readingPlaceOf, rememberReadingPlace } from "../../core/timeline/readingPlace";
 import { rowSteps } from "../../core/timeline/rowFeed";
 import { keyedSplice, scrollTraceOn, traceScroll } from "../../core/timeline/scrollTrace";
+import { keptEmoji } from "../../core/chat/reactions";
 import { Icon } from "../icons/Icon";
 import comicIcon from "../icons/menu/comic.png";
 import copyIcon from "../icons/menu/copy.png";
+import replyIcon from "../icons/menu/reply.png";
 import { fileGlyph } from "../kit/fileGlyph";
 import { ChatImage } from "./ChatImage";
 import { PictureViewer } from "./PictureViewer";
@@ -50,7 +52,7 @@ import { landingStep } from "../../core/timeline/landing";
 import { INLINE_CODE, SELECTION } from "./TimelineRows";
 import { Caption } from "../kit/kit";
 import { FileName } from "../kit/FileName";
-import { ActivityRow, createExpansion, GrantRequestCard, PluginNoticeCard, PlanRow, renderCodeWhile, WorkCard, WorkHeader, type Expansion, type HeaderPlaces, type WorkCardHandlers } from "./TimelineRows";
+import { ActivityRow, createExpansion, GrantRequestCard, PluginNoticeCard, PlanRow, renderCodeWhile, WorkCard, workCardAsks, WorkHeader, type Expansion, type HeaderPlaces, type WorkCardHandlers } from "./TimelineRows";
 import { createToldSeen } from "./toldSeen";
 import { markWorkHeaders, mayNameWork, WORK_HEADER, workLinkId } from "../../core/timeline/workHeaders";
 import { cardMessageWords, cardThread, sameCardThread, type CardAnswer, type CardThread } from "../../core/genui/card";
@@ -61,6 +63,12 @@ import { createReplyLinks } from "./chatFileLinks";
 import { createRevealedReply } from "./reveal";
 import type { SessionFileIdentity } from "../../core/files/sessionFilePreview";
 import { writeClipboard } from "../kit/clipboard";
+import { pieceBody, pieceOf, pieceWords, replyPieces, type ReplyPiece } from "../../core/timeline/pieces";
+import type { MessageReply } from "../../core/timeline/types";
+import type { Box } from "../../core/chat/holdLayout";
+import { createHoldLayer, type HoldLayer, type HoldRow } from "./hold/layer";
+import { Holdable, TextSelects, type HoldHost, type Picked } from "./hold/Holdable";
+import { BubbleQuote } from "./hold/quote";
 
 
 /**
@@ -168,6 +176,12 @@ export type MessageHandlers = {
   headerPlaces?: HeaderPlaces;
   /** Makes a comic of a message (Brain's live thread, while comics are on). None: no such item. */
   onComic?: (source: ComicSource) => void;
+  /** Brain's live thread: a piece of it held answers to these (chat/hold). None: a long press selects text, as everywhere else. */
+  hold?: HoldHost;
+  /** Where the held piece is drawn. Set by the chat itself. */
+  holdLayer?: HoldLayer;
+  /** To the piece a message answers. Set by the chat itself. */
+  goToPiece?: (reply: MessageReply) => void;
   /** What the thread holds of its cards, and its newest reply's id. Set by the chat itself. */
   cards?: () => CardThread;
   newestReply?: () => string;
@@ -203,10 +217,10 @@ function BubbleFade() {
 }
 
 /** Apple's drawing of each icon a selection menu's item carries: beside the system's own in an iPhone's menu. */
-const MENU_SYMBOLS = { comic: "pawprint", copy: "doc.on.doc" } as const;
+const MENU_SYMBOLS = { comic: "pawprint", copy: "doc.on.doc", reply: "arrowshape.turn.up.left" } as const;
 
 /** Mewla's own drawings for Android's menu (icons/menu, the cat of the app's icon): they stand among other apps' full-colour icons. */
-const MENU_ICONS = { comic: comicIcon, copy: copyIcon } as const;
+const MENU_ICONS = { comic: comicIcon, copy: copyIcon, reply: replyIcon } as const;
 
 /**
  * An item's icon in a phone's selection menu. OPPO and OnePlus draw one on every line behind the arrow, an app's own only
@@ -307,6 +321,23 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
       onComic={props.handlers.onComic && comicPicture(file.path) ? () => props.handlers.onComic?.({ text: untracked(it).body, picture: file.path }) : undefined} />
   );
   const type = threadType();
+  const about = (): MessageReply => ({ messageId: it().messageId ?? it().id, from: "you", words: pieceWords(said() ?? ""), ...(it().work ? { work: it().work! } : {}) });
+  const held = props.handlers.hold && props.handlers.holdLayer ? holdOf(props.handlers, () => it().id, about, () => messageCopyText(it().body ?? ""), () => it().reactions, { message: { body: () => it().body ?? "", picture: () => pictures()[0]?.path } }) : null;
+  /** The bubble's inside: what it answers, its words, its fold. */
+  const words = (lifted: boolean) => (
+    <>
+      <If when={it().reply}><BubbleQuote reply={() => it().reply!} onPress={props.handlers.goToPiece && !lifted ? () => props.handlers.goToPiece?.(untracked(it).reply!) : undefined} /></If>
+      <View testID={folded() ? "user-message-folded" : "user-message-body"} class="overflow-hidden" style={{ maxHeight: folded() ? FOLDED_TEXT_HEIGHT : undefined }}>
+        <Text testID="user-message-text" onPress={held ? undefined : tap} onLongPress={held ? undefined : holdIsNoTap} onLayout={lifted ? undefined : ({ bounds }) => textHeight.set(bounds.size.height)}
+          class={`shrink-0 ${type.bubbleText} ${SELECTION}`}><If when={found().length} else={said()}>{markRuns(said() ?? "", found()).map((run) => <FoundRun text={run.text} hit={run.hit} lit={props.lit} />)}</If></Text>
+        <If when={folded()}><BubbleFade /></If>
+      </View>
+      <If when={folds()}><Button testID="user-message-fold" accessibilityLabel={open() ? "Fold the message" : "Show the whole message"} onPress={() => props.expansion.toggle(untracked(it).id)}
+          class="-mb-2 -mr-2 size-11 items-center justify-center self-end active:opacity-60">
+          <Icon name={open() ? "chevron-up" : "chevron-down"} size={18} color="faint" />
+        </Button></If>
+    </>
+  );
   // The person's message arriving at the foot as they send it rises 8 pt with its fade (SPEC §16.3 Arrive, craft V05):
   // once per message, only while it is on its way, so a recycled cell or a scroll back never plays it.
   const rise = createMotion();
@@ -322,9 +353,9 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
     // (owner 12-17: a long URL ran off the screen's left edge).
     <View class="max-w-[84%] flex-row justify-end self-end" style={rise.style}>
      <View class="min-w-0 shrink items-end gap-1.5">
-      <If when={it().work || pictures().length || files().length}><View class={`max-w-full items-end gap-1.5 ${failed() ? "opacity-55" : ""}`}>
+      <If when={(it().work && !it().reply) || pictures().length || files().length}><View class={`max-w-full items-end gap-1.5 ${failed() ? "opacity-55" : ""}`}>
         {/* The Work the person attached (Brain chat's Work chip): its title, one tap to its page. */}
-        <If when={it().work}><SentAboutWork work={() => it().work!} onOpen={props.handlers.work ? (id) => props.handlers.work?.onTitle(id) : undefined} /></If>
+        <If when={it().work && !it().reply}><SentAboutWork work={() => it().work!} onOpen={props.handlers.work ? (id) => props.handlers.work?.onTitle(id) : undefined} /></If>
         <If when={pictures().length}><View testID="sent-pictures" class="items-end gap-1.5">
             <If when={pictures().length === 1} else={pairs(pictures()).map((row) => <View class="flex-row gap-1.5">{row.map((file) => picture(file, "sent-tile"))}</View>)}>
               {picture(pictures()[0]!, "sent")}
@@ -334,18 +365,13 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
             {files().map((file) => <SentFile file={file} onOpen={() => openFile(file)} />)}
           </View></If>
       </View></If>
-        <If when={it().body}><View class={`max-w-full flex-row ${failed() ? "opacity-55" : ""}`}><View testID="user-message" selectable selectionMenu={messageMenu(() => it().body ?? "", props.handlers, () => pictures()[0]?.path)} onPress={tap} onLongPress={holdIsNoTap}
-            class={`min-w-0 shrink bg-card ${type.bubble}`}>
-            <View testID={folded() ? "user-message-folded" : "user-message-body"} class="overflow-hidden" style={{ maxHeight: folded() ? FOLDED_TEXT_HEIGHT : undefined }}>
-              <Text testID="user-message-text" onPress={tap} onLongPress={holdIsNoTap} onLayout={({ bounds }) => textHeight.set(bounds.size.height)}
-                class={`shrink-0 ${type.bubbleText} ${SELECTION}`}><If when={found().length} else={said()}>{markRuns(said() ?? "", found()).map((run) => <FoundRun text={run.text} hit={run.hit} lit={props.lit} />)}</If></Text>
-              <If when={folded()}><BubbleFade /></If>
-            </View>
-            <If when={folds()}><Button testID="user-message-fold" accessibilityLabel={open() ? "Fold the message" : "Show the whole message"} onPress={() => props.expansion.toggle(untracked(it).id)}
-                class="-mb-2 -mr-2 size-11 items-center justify-center self-end active:opacity-60">
-                <Icon name={open() ? "chevron-up" : "chevron-down"} size={18} color="faint" />
-              </Button></If>
-          </View></View></If>
+        <If when={it().body}><View class={`max-w-full flex-row ${failed() ? "opacity-55" : ""}`}>
+          <If when={held} else={<View testID="user-message" selectable selectionMenu={messageMenu(() => it().body ?? "", props.handlers, () => pictures()[0]?.path)} onPress={tap} onLongPress={holdIsNoTap}
+            class={`min-w-0 shrink bg-card ${type.bubble}`}>{words(false)}</View>}>
+            <Holdable layer={held!.layer} id={() => it().id} side="end" rows={held!.rows} emoji={held!.emoji} selectionMenu={held!.selectionMenu(messageMenu(() => it().body ?? "", props.handlers, () => pictures()[0]?.path))}
+              onPress={tap} class="min-w-0 shrink" render={(lifted) => <View testID={lifted ? undefined : "user-message"} class={`bg-card ${type.bubble}`}>{words(lifted)}</View>} />
+          </If>
+        </View></If>
       {/* Beside the message, so it takes no room in the thread when it comes. */}
       <If when={slow()}><View testID="message-slow" class="absolute -left-5 bottom-1"><Icon name="time" size={12} /></View></If>
       <If when={failed() && it().pendingFailureReason}><Text testID="not-sent-reason" class="text-right text-sub text-muted-foreground">{it().pendingFailureReason}</Text></If>
@@ -419,6 +445,136 @@ function openReplyLink(url: string, handlers: MessageHandlers): void {
   handlers.onLink?.(url);
 }
 
+/** Between two pieces of a reply: what the text view leaves between two blocks, so a reply cut in pieces stands as it did whole. */
+const PIECE_GAP = 12;
+
+type ReplyTextProps = {
+  item: () => MessageTimelineItem;
+  body: () => string;
+  streaming: () => boolean;
+  paced: () => boolean;
+  /** Whether the row is a reply now (a recycled cell reads one step before its branch is made again). */
+  on: () => boolean;
+  linked: (body: string, streaming: boolean) => string;
+  lit: () => boolean;
+  handlers: MessageHandlers;
+  code: ReturnType<typeof renderCodeWhile>;
+  width: () => number;
+};
+
+/** A reply's text, or one piece of it, drawn. */
+function ReplyText(props: ReplyTextProps) {
+  const type = threadType();
+  const selects = TextSelects();
+  const { linked } = props;
+  // Find's words in this reply: its Markdown read into a document with every match marked, in a list, bold, a table or code.
+  const terms = () => findTerms(props.handlers.findQuery?.() ?? "");
+  // The reply as a document while it types out (open syntax drawn as if closed), while Find marks it, or when it names a
+  // Work on a line of its own (that Work's header, core/timeline/workHeaders.ts); else its Markdown.
+  // Typing goes through a document because the web host draws a TextView whose `markdown` a timer or frame changed
+  // only with the next other update: the words came a server frame at a time there (12-04: 5.8 growths a second,
+  // 51 characters each; as a document 60 a second, 4 each).
+  // While it types out, its settled blocks are parsed once and only the rest each frame (craft S08: a whole parse a
+  // frame cost more the longer the reply grew).
+  const streamParse = createStreamParser((text) => TextView.parse(text, { streaming: true }) as unknown as MarkDocument);
+  const marked = computed((): TextViewDocument | null => {
+    if (!props.on()) return null;
+    const found = terms();
+    const streaming = props.streaming();
+    const typing = props.paced() && streaming;
+    const body = props.body();
+    const works = mayNameWork(body);
+    if (found.length === 0 && !typing && !works) return null;
+    let document = typing ? streamParse(linked(body, typing)) : (TextView.parse(linked(body, typing), null) as unknown as MarkDocument);
+    // While it streams, a header waits for its link's address to close: a cut id never shows as a Work.
+    if (works) document = markWorkHeaders(document, streaming ? body : undefined);
+    if (found.length > 0) document = markDocument(document, found, props.lit());
+    return document as unknown as TextViewDocument;
+  });
+  return (
+    <TextView markdown={marked() ? null : linked(props.body(), props.streaming())} document={marked()}
+      options={{ streaming: props.streaming() }} selectable={selects()} class={`${type.message} ${SELECTION}`}
+      renderCodeBlock={props.code}
+      renderTableActions={(table) => <TableMark table={table} />}
+      classes={TABLE} styles={marked() ? { highlight: { backgroundColor: findShade() } } : undefined}
+      onLinkPress={(event) => openReplyLink(event.url, props.handlers)}
+      renderCustom={(node) => <If when={node.name === WORK_HEADER}><WorkHeader id={node.attributes?.id ?? ""} label={node.attributes?.label ?? ""} onOpen={props.handlers.work?.onTitle} place={props.handlers.headerPlaces} message={() => props.item().messageId ?? props.item().id} /></If>}
+      renderImage={(image) => {
+        const key = pictureKey(props.item().id, image.src);
+        return <ChatImage src={image.src} alt={image.alt} load={props.handlers.loadImage} width={props.width} onOpen={() => props.handlers.openPicture?.(key)}
+          onComic={props.handlers.onComic && comicPicture(image.src) ? () => props.handlers.onComic?.({ picture: image.src }) : undefined} />;
+      }} />
+  );
+}
+
+/** The rows of a held piece's menu, and its emoji. */
+function holdOf(handlers: MessageHandlers, id: () => string, about: () => MessageReply, copy: () => string, reactions: () => readonly PieceReaction[] | undefined, more: { said?: () => string; message?: { body: () => string; picture?: () => string | undefined } } = {}) {
+  const host = handlers.hold!;
+  const layer = handlers.holdLayer!;
+  const said = more.said ?? copy;
+  /** The reply to a few words of it: the same piece, quoted by them. */
+  const some = (picked: string): MessageReply => ({ ...untracked(about), words: pieceWords(picked), text: picked });
+  /** What a right click had for the whole message: a phone's is on Select text's menu (`selectionMenu`). */
+  const whole = (picked: string): HoldRow[] => {
+    const message = more.message;
+    if (!message) return [];
+    const all = messageCopyText(untracked(message.body));
+    const make = handlers.onComic;
+    return [
+      ...(picked || all !== untracked(copy) ? [{ id: "copy-message", label: "Copy message", icon: "copy" as const, onPress: () => void writeClipboard(all).catch(() => {}) }] : []),
+      ...(make ? [{ id: "comic", label: comicLabel(), icon: "paw" as const, onPress: () => make({ text: untracked(message.body), picture: comicPicture(untracked(() => message.picture?.())) }) }] : []),
+    ];
+  };
+  const rows = (picked = "", pointer = false, beyond = false): HoldRow[] => [
+    { id: "reply", label: "Reply", icon: "undo", flies: true, onPress: (from) => host.reply(picked && !beyond ? some(picked) : { ...untracked(about), text: untracked(said) }, from) },
+    { id: "copy", label: "Copy", icon: "copy", onPress: () => void writeClipboard(picked || untracked(copy)).catch(() => {}) },
+    ...(pointer ? whole(picked) : [{ id: "select", label: "Select text", icon: "text" as const, onPress: () => layer.select(untracked(id)) }]),
+  ];
+  const emoji = { on: () => host.emojiOn(about(), keptEmoji(reactions(), about())), pick: (picked: string) => host.react(untracked(about), untracked(said), picked) };
+  /** On words selected with the system's handles: Reply to just those, then what its menu had. */
+  const selectionMenu = (rest: MenuItem[]) => (picked: () => string): MenuItem[] => [
+    { label: "Reply", ...menuIcon("reply"), onSelect: () => {
+      const words = picked();
+      if (words) host.reply(some(words), null);
+    } },
+    ...rest,
+  ];
+  return { layer, rows, selectionMenu, get emoji() { return host.takesEmoji() ? emoji : undefined; } };
+}
+
+/** One piece of a settled reply: held, it lifts on its own (chat/hold). */
+function ReplyPart(props: Omit<ReplyTextProps, "body" | "streaming" | "paced" | "on"> & { piece: () => ReplyPiece; index: () => number; plainCode: ReplyTextProps["code"]; selected: (piece: Box) => Promise<Picked | null> }) {
+  const id = () => `${props.item().id}#${props.index()}`;
+  const about = (): MessageReply => {
+    const piece = props.piece();
+    return { messageId: props.item().messageId ?? props.item().id, from: "brain", words: pieceWords(piece.source), ...(piece.work ? { work: piece.work } : {}) };
+  };
+  const held = holdOf(props.handlers, id, about, () => messageCopyText(props.piece().source), () => props.item().reactions,
+    { said: () => pieceBody(props.piece().source), message: { body: () => props.item().body ?? "" } });
+  // The copy on the layer is only looked at: it tells the thread nothing of where it stands.
+  const still: MessageHandlers = Object.create(props.handlers, { headerPlaces: { value: undefined }, askViews: { value: undefined } });
+  return (
+      <Holdable layer={held.layer} id={id} selected={props.selected} side="start" bare headed={() => Boolean(props.piece().work)} rows={held.rows} emoji={held.emoji} selectionMenu={held.selectionMenu(messageMenu(() => props.item().body ?? "", props.handlers))}
+        render={(lifted) => <ReplyText item={props.item} body={() => props.piece().source} streaming={() => false} paced={() => false} on={() => true} linked={props.linked} lit={props.lit} handlers={lifted ? still : props.handlers} code={lifted ? props.plainCode : props.code} width={props.width} />} />
+  );
+}
+
+/** A Work's card or result: held, it lifts as one. One that asks has its own answers. */
+function HeldCard(props: { item: () => BrainWorkEventTimelineItem; handlers: MessageHandlers }) {
+  const card = () => <WorkCard item={props.item} handlers={props.handlers.work} />;
+  const model = () => workCardModel(props.item());
+  const about = (): MessageReply => ({ messageId: props.item().event.event_id, from: "brain", words: pieceWords(model().summary || model().state), work: { id: model().workId, title: model().title } });
+  const held = props.handlers.hold && props.handlers.holdLayer
+    ? holdOf(props.handlers, () => props.item().id, about, () => [model().title, model().summary].filter(Boolean).join("\n"), () => props.item().event.reactions)
+    : null;
+  const line = () => model().kind === "line";
+  return (
+    <If when={held && !workCardAsks(props.item())} else={card()}>
+      <Holdable layer={held!.layer} id={() => props.item().id} side="start" bare={line()} rows={(picked, pointer) => held!.rows(picked, pointer).filter((row) => row.id !== "select" || model().kind === "result")} emoji={held!.emoji} selectionMenu={held!.selectionMenu([])} render={card} />
+    </If>
+  );
+}
+
 export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem | UpdateLineItem; expansion: Expansion; handlers: MessageHandlers }) {
   const it = props.item as () => TimelineItem;
   // The reply's width, which its pictures take.
@@ -454,7 +610,7 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   // Its words as they appear: a streaming reply types out steadily, and counts as streaming until all of it is out.
   const typed = createRevealedReply(reply);
   // Its code blocks; a diagram in it is drawn once it stops streaming.
-  const replyCode = renderCodeWhile(typed.streaming, {
+  const codeOf = (views: AskViews | undefined) => renderCodeWhile(typed.streaming, {
     text: () => reply().body ?? "",
     thread: () => props.handlers.cards?.() ?? NO_CARDS,
     get send() {
@@ -468,8 +624,11 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   }, (code) => {
     const host = props.handlers.asks;
     if (!host) return null;
-    return <AskCard code={code} host={host} views={props.handlers.askViews} reply={{ text: () => reply().body ?? "", messageId: () => reply().messageId ?? reply().id, fresh: () => typed.streaming() || props.handlers.newestReply?.() === reply().id }} />;
+    return <AskCard code={code} host={host} views={views} reply={{ text: () => reply().body ?? "", messageId: () => reply().messageId ?? reply().id, fresh: () => typed.streaming() || props.handlers.newestReply?.() === reply().id }} />;
   });
+  const replyCode = codeOf(props.handlers.askViews);
+  // The lifted copy's: its ask cards are not the thread's to find.
+  const plainCode = codeOf(undefined);
   const comicHandlers: ComicHandlers = {
     load: (path, full) => props.handlers.loadImage?.(path, full) ?? Promise.resolve(null),
     open: (src) => props.handlers.openPicture?.(pictureKey(it().id, src)),
@@ -477,30 +636,26 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   };
   const type = threadType();
   const lit = () => Boolean(props.handlers.focusRow) && props.handlers.focusRow!() === it().id;
-  // Find's words in this reply: its Markdown read into a document with every match marked, in a list, bold, a table or code.
-  const terms = () => findTerms(props.handlers.findQuery?.() ?? "");
-  // The reply as a document while it types out (open syntax drawn as if closed), while Find marks it, or when it names a
-  // Work on a line of its own (that Work's header, core/timeline/workHeaders.ts); else its Markdown.
-  // Typing goes through a document because the web host draws a TextView whose `markdown` a timer or frame changed
-  // only with the next other update: the words came a server frame at a time there (12-04: 5.8 growths a second,
-  // 51 characters each; as a document 60 a second, 4 each).
-  // While it types out, its settled blocks are parsed once and only the rest each frame (craft S08: a whole parse a
-  // frame cost more the longer the reply grew).
-  const streamParse = createStreamParser((text) => TextView.parse(text, { streaming: true }) as unknown as MarkDocument);
-  const marked = computed((): TextViewDocument | null => {
-    if (kind() !== "reply") return null;
-    const found = terms();
-    const typing = typed.paced() && typed.streaming();
-    const body = typed.body();
-    const works = mayNameWork(body);
-    if (found.length === 0 && !typing && !works) return null;
-    const streaming = typed.streaming();
-    let document = typing ? streamParse(linked(body, typing)) : (TextView.parse(linked(body, typing), null) as unknown as MarkDocument);
-    // While it streams, a header waits for its link's address to close: a cut id never shows as a Work.
-    if (works) document = markWorkHeaders(document, streaming ? body : undefined);
-    if (found.length > 0) document = markDocument(document, found, lit());
-    return document as unknown as TextViewDocument;
-  });
+  // Brain's live thread, a reply that is all there: in the pieces the person can hold (core/timeline/pieces.ts). Find marks
+  // the whole reply, as before.
+  // With a mouse one selection runs across the pieces, as across the reply before.
+  let selected: { text: string; bounds?: { origin: { y: number }; size: { height: number } } } = { text: "" };
+  let whole: ViewRef | null = null;
+  /** The words selected, when they run through this piece: a menu asked for on another one is about that one. */
+  const selectedIn = async (piece: Box): Promise<Picked | null> => {
+    const { text, bounds } = selected;
+    const at = text && bounds ? await whole?.measure() : null;
+    if (!at) return null;
+    const top = at.pagePosition.y + bounds!.origin.y, bottom = top + bounds!.size.height;
+    // A line stands a little higher than its letters: only what reaches well into the gap between two pieces is past one.
+    const slack = PIECE_GAP / 2, end = piece.y + piece.height;
+    if (bottom - slack <= piece.y || top + slack >= end) return null;
+    return { text, beyond: top < piece.y - slack || bottom > end + slack };
+  };
+  const pieces = computed(() => {
+    if (kind() !== "reply" || !props.handlers.hold || !props.handlers.holdLayer || typed.streaming() || findTerms(props.handlers.findQuery?.() ?? "").length > 0) return null;
+    return replyPieces(reply().body ?? "");
+  }, { equals: (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b) });
   // Tool rows next to each other are one group: a message's room only before its first and after its last.
   const room = () => {
     if (kind() !== "activity") return "py-1";
@@ -510,25 +665,16 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   return (
     <View testID={lit() ? "find-lit-row" : undefined} class={room()}>
       <If when={lit()}><FindWell /></If>
-      <If when={kind() === "update-line"} else={<><If when={kind() === "divider"} else={<If when={kind() === "brief"} else={<If when={kind() === "user"} else={<If when={kind() === "reply"} else={<If when={kind() === "working"} else={<If when={kind() === "activity"} else={<If when={kind() === "plan"} else={<If when={kind() === "plugin-notice"} else={<If when={kind() === "grant-request"} else={<If when={kind() === "comic"} else={<If when={kind() === "answered"} else={<If when={kind() === "brain-work-event"}><WorkCard item={work} handlers={props.handlers.work} /></If>}><AnsweredRow item={answered} /></If>}><ComicRow item={comic} handlers={comicHandlers} /></If>}><GrantRequestCard item={grantRequest} /></If>}><PluginNoticeCard item={pluginNotice} /></If>}><PlanRow item={plan} /></If>}><ActivityRow item={activity} expansion={props.expansion} onFile={props.handlers.onFile}
+      <If when={kind() === "update-line"} else={<><If when={kind() === "divider"} else={<If when={kind() === "brief"} else={<If when={kind() === "user"} else={<If when={kind() === "reply"} else={<If when={kind() === "working"} else={<If when={kind() === "activity"} else={<If when={kind() === "plan"} else={<If when={kind() === "plugin-notice"} else={<If when={kind() === "grant-request"} else={<If when={kind() === "comic"} else={<If when={kind() === "answered"} else={<If when={kind() === "brain-work-event"}><View class="px-4 py-1"><HeldCard item={work} handlers={props.handlers} /></View></If>}><AnsweredRow item={answered} /></If>}><ComicRow item={comic} handlers={comicHandlers} /></If>}><GrantRequestCard item={grantRequest} /></If>}><PluginNoticeCard item={pluginNotice} /></If>}><PlanRow item={plan} /></If>}><ActivityRow item={activity} expansion={props.expansion} onFile={props.handlers.onFile}
           pictures={{ load: props.handlers.loadImage, open: (src) => props.handlers.openPicture?.(pictureKey(it().id, src)) }} /></If>}><WorkingRow since={() => props.handlers.workingSince?.()} sleeping={() => props.handlers.sleeping?.() ?? ""} /></If>}><View class="px-4">
           {/* A reply is its text alone (soft-final SPEC §11 Message): a long press selects it, code and table cells too,
               with the system's handles and menu (Copy, Select all, Share, then Copy message: all of it, as its Markdown).
               One selection runs across the whole reply. */}
-          <View testID="reply" selectable selectionMenu={messageMenu(() => reply().body ?? "", props.handlers)} onLayout={({ bounds }) => textWidth.set(bounds.size.width)}>
-            <TextView markdown={marked() ? null : linked(typed.body(), typed.streaming())} document={marked()}
-              options={{ streaming: typed.streaming() }} selectable class={`${type.message} ${SELECTION}`}
-              renderCodeBlock={replyCode}
-              renderTableActions={(table) => <TableMark table={table} />}
-              classes={TABLE} styles={marked() ? { highlight: { backgroundColor: findShade() } } : undefined}
-              onLinkPress={(event) => openReplyLink(event.url, props.handlers)}
-              renderCustom={(node) => <If when={node.name === WORK_HEADER}><WorkHeader id={node.attributes?.id ?? ""} label={node.attributes?.label ?? ""} onOpen={props.handlers.work?.onTitle} place={props.handlers.headerPlaces} message={() => reply().messageId ?? reply().id} /></If>}
-              renderImage={(image) => {
-                const key = pictureKey(reply().id, image.src);
-                return <ChatImage src={image.src} alt={image.alt} load={props.handlers.loadImage} width={textWidth} onOpen={() => props.handlers.openPicture?.(key)}
-                  onComic={props.handlers.onComic && comicPicture(image.src) ? () => props.handlers.onComic?.({ picture: image.src }) : undefined} />;
-              }} />
-          </View>
+          <If when={pieces()} else={<View testID="reply" selectable selectionMenu={messageMenu(() => reply().body ?? "", props.handlers)} onLayout={({ bounds }) => textWidth.set(bounds.size.width)}>
+            <ReplyText item={reply} body={typed.body} streaming={typed.streaming} paced={typed.paced} on={() => kind() === "reply"} linked={linked} lit={lit} handlers={props.handlers} code={replyCode} width={textWidth} />
+          </View>}><View ref={(view) => { whole = view; }} testID="reply" selectable={platform.desktop} onSelectionChange={platform.desktop ? ({ text, bounds }) => { selected = { text: text.trim(), bounds }; } : undefined} onLayout={({ bounds }) => textWidth.set(bounds.size.width)} style={{ gap: PIECE_GAP }}>
+              <Each of={pieces()!} key="index">{(piece, index) => <ReplyPart piece={piece} index={index} item={reply} linked={linked} lit={lit} handlers={props.handlers} code={replyCode} plainCode={plainCode} width={textWidth} selected={selectedIn} />}</Each>
+            </View></If>
         </View></If>}><View class="px-4"><UserMessage item={reply} handlers={props.handlers} expansion={props.expansion} lit={lit} /></View></If>}><View class="px-4"><DelegatedBrief item={reply} expansion={props.expansion} /></View></If>}><View testID="date-divider" class="py-2">
           {/* The whole row's width, centred, one line: sized to its own word, a release build's measure wrapped "Toda / y". */}
           <Caption plain center text={(it() as unknown as DateDividerItem).label} />
@@ -637,6 +783,8 @@ export function ChatTimeline(props: {
     for (let i = items.length - 1; i >= 0; i--) if (items[i]!.type === "message" && items[i]!.role === "assistant") return items[i]!.id ?? "";
     return "";
   });
+  const holdLayer = createHoldLayer();
+  handlers.holdLayer = holdLayer;
   const askNodes = new Map<string, ViewRef>();
   const markedAsk = signal("");
   handlers.askViews = { place: (id, node) => {
@@ -878,6 +1026,42 @@ export function ChatTimeline(props: {
       if (next.there) markedAsk.set(ask);
     }
   };
+  /**
+   * A quote in the person's bubble leads to the piece it answers: there at once when it is in view, else the list goes to
+   * its row and then to the piece itself, a long reply's at its own place. It is tinted for a moment.
+   */
+  const goToPiece = async (reply: MessageReply) => {
+    const all = untracked(rows) as readonly TimelineItem[];
+    const index = all.findIndex((item) => (item.type === "message" ? (item.messageId ?? item.id) === reply.messageId : item.type === "brain-work-event" && item.events.some((event) => event.event_id === reply.messageId)));
+    const row = all[index];
+    // Not in this chat: a message about how a Work goes stands on that Work's page (daemon/brain/aside.go), or it is further up than the chat keeps.
+    if (!row || !list) return reply.work && untracked(() => handlers.work) ? handlers.work!.onTitle(reply.work.id) : say("Not shown in this chat any more.");
+    const piece = row.type === "message" && row.role === "assistant" ? Math.max(0, pieceOf(replyPieces(row.body ?? ""), { words: reply.words, work: reply.work?.id })) : null;
+    const id = piece === null ? row.id : `${row.id}#${piece}`;
+    const run = ++landing;
+    const head = untracked(() => props.capsule?.top() ?? 0) + 12;
+    let aim = head;
+    for (let step = 0; step < 6; step += 1) {
+      const [at, box] = await Promise.all([holdLayer.standsAt(id), list.measure()]);
+      if (run !== landing) return;
+      if (at && box) {
+        const top = at.y - box.pagePosition.y;
+        const bottom = box.bounds.size.height - untracked(under);
+        if (top >= head - 4 && (top + at.height <= bottom || top <= head + 4)) break;
+        // Its last way there is less than what it is off by at the list's end.
+        if (step > 2 && fromEnd <= 1) break;
+        if (step > 0) aim -= top - head;
+      }
+      following = false;
+      cancelSettle();
+      trace("cmd", { by: "goToPiece", cmd: "scrollToIndex", index, aim: Math.round(aim) });
+      list.scrollToIndex({ index, viewPosition: 0, viewOffset: aim, animated: step === 0 && Math.abs(index - firstShown) < 12 });
+      await new Promise((done) => setTimeout(done, step === 0 ? 380 : 80));
+      if (run !== landing) return;
+    }
+    holdLayer.visit(id);
+  };
+  handlers.goToPiece = (reply) => void goToPiece(reply);
   // Find stepped to another hit in this view: the list goes there, the row's top at the list's.
   let seenTick = props.focus ? untracked(props.focus.tick) : 0;
   let focusPlaced = false;
@@ -991,6 +1175,7 @@ export function ChatTimeline(props: {
   return (
     <View class="flex-1">
       <PictureViewer pictures={pictures} open={viewing} load={handlers.loadImage} />
+      <If when={handlers.hold}><holdLayer.Layer /></If>
       <If when={ready()} else={<View testID={props.testID} class="flex-1" style={{ paddingBottom: under() }}>{props.empty() as never}</View>}><List keyboardShouldPersistTaps="handled" testID={props.testID} class="flex-1" scrollsToTop={!rail()} each={rows()} keyExtractor={(item) => item.id} ref={(node) => {
           list = node;
           trace("ref", { set: Boolean(node) });

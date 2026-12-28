@@ -209,7 +209,7 @@ func TestOnlyThePersonsMessageBringsWhatIsNear(t *testing.T) {
 	}
 	asked, heard := 0, ""
 	near := "In passing: \"Asleep\" 00:00 (now 23:21)."
-	service := &agentEventService{brainNote: func() string { return "" }, passing: func(message string) string { asked++; heard = message; return near }}
+	service := &agentEventService{brainNote: func(time.Time) string { return "" }, passing: func(message string) string { asked++; heard = message; return near }}
 	answer := func(facts string) string {
 		return service.handleBrain(control.AgentEventRequest{Source: brainPromptSource, Payload: json.RawMessage(facts)}).HookOutput
 	}
@@ -218,6 +218,12 @@ func TestOnlyThePersonsMessageBringsWhatIsNear(t *testing.T) {
 	}
 	if got := answer(`{"message":"k1"}`); got != near || heard != "k1" {
 		t.Fatalf("%q for %q", got, heard)
+	}
+	// What is told only once is told only while the hook waits for it.
+	until := time.Time{}
+	service.brainNote = func(by time.Time) string { until = by; return "" }
+	if answer(`{"until":"2026-12-28T10:00:00Z"}`); !until.Equal(time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)) {
+		t.Fatalf("until %v", until)
 	}
 	near = ""
 	if got := answer(`{"message":"k1"}`); got != "" {

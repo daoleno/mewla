@@ -38,6 +38,16 @@ describe("comics", () => {
     expect((messageMenu(() => MOMENT, {} as never) as { label: string }[]).map((item) => item.label)).toEqual(["Copy message"]);
   });
 
+  test("a right click on a Mac offers one of the whole message", async () => {
+    const app = await open("./ComicsApp.tsx", { platform: "macos", width: 1280, height: 844, host: { ...phoneHost({}, { "app.comicsAsked": () => null }), params: {} } });
+    await app.waitFor("id:holdable", { timeout: 10_000 });
+    await app.wait(500);
+    await app.rightClick("id:holdable >> nth=0");
+    await app.waitFor("id:hold-comic");
+    await app.press("id:hold-comic");
+    await app.waitUntil(() => asked(app).some((body) => body.action === "make" || typeof body.text === "string"));
+  }, 40_000);
+
   test("each of the app's items in a message's menu has an icon: its own on Android, Apple's on an iPhone, none on a desktop", () => {
     const menu = messageMenu(() => MOMENT, { onComic: () => {} } as never) as ReturnType<typeof menuIcon>[];
     expect(menu.map((item) => item.icon)).toEqual([menuIcon("comic").icon, menuIcon("copy").icon]);

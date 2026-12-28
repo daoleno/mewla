@@ -100,8 +100,10 @@ type Store struct {
 	onHostActivated atomic.Pointer[func(executorID string)]
 	// asks is what Brain needs from the person (asks.go); asksRead lets one
 	// read of its replies run at a time.
-	asks     *asks.Book
-	asksRead sync.Mutex
+	asks *asks.Book
+	// reactions are the person's emoji on Brain's chat (reactions.go).
+	reactions *reactionBook
+	asksRead  sync.Mutex
 	// personSpoke latches PersonHasSpoken once a person's admission exists.
 	personSpoke atomic.Bool
 
@@ -186,6 +188,10 @@ func NewStore(root string) (*Store, error) {
 	}
 	timing.lap("files")
 	if store.asks, err = asks.OpenBook(AsksPath(root)); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if store.reactions, err = openReactionBook(root); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -578,6 +584,7 @@ func (s *Store) snapshotLocked(workers []WorkerRef) (Snapshot, error) {
 		Workspace:   s.WorkspacePath(),
 		WorklogPath: s.WorklogPath(),
 		Asks:        s.shownAsks(),
+		TakesEmoji:  s.reactions != nil,
 		GeneratedAt: time.Now().UTC(),
 	}, nil
 }
