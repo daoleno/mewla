@@ -86,7 +86,7 @@ func TestWorkQuestionAndChoicesProjectOnTheSlip(t *testing.T) {
 	empty := ""
 	// Only one Store may own a state directory: the reopened one is the owner now.
 	cleared, err := reopened.UpdateWork(item.ID, WorkUpdate{Question: &empty})
-	if err != nil || cleared.Question != "" || cleared.Choices != nil || cleared.QuestionAt != nil {
+	if err != nil || cleared.Question != "" || cleared.Choices != nil || cleared.QuestionAt == nil {
 		t.Fatalf("empty question must clear choices: %+v err=%v", cleared, err)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -3164,7 +3165,9 @@ const maxConversationFirstEvents = 240
 
 // codexConversationFirstPage splits a thread's first snapshot for a client that
 // asked for its newest firstEvents events first: the conversation with only
-// those, and the older events, which follow as a delta. A phone behind a slow
+// those, and the other events, which follow as deltas. Events the chat leaves
+// out (Aside) are among the others: after a night of Workers the newest 40 may
+// all be such, and the chat would open empty. A phone behind a slow
 // link paints the end of the thread from some 20 KB (deflated) instead of
 // waiting for all of it (250 KB for a Brain thread): the rest arrives while
 // the person reads. firstEvents <= 0, or a thread no longer than that, is one
@@ -3173,10 +3176,20 @@ func codexConversationFirstPage(conversation work.CodexConversation, firstEvents
 	if firstEvents <= 0 || firstEvents > maxConversationFirstEvents || len(conversation.Events) <= firstEvents {
 		return conversation, nil
 	}
-	split := len(conversation.Events) - firstEvents
+	page := make([]work.CodexConversationEvent, 0, firstEvents)
+	others := make([]work.CodexConversationEvent, 0, len(conversation.Events))
+	for _, event := range slices.Backward(conversation.Events) {
+		if !event.Aside && len(page) < firstEvents {
+			page = append(page, event)
+		} else {
+			others = append(others, event)
+		}
+	}
+	slices.Reverse(page)
+	slices.Reverse(others)
 	first := conversation
-	first.Events = conversation.Events[split:]
-	return first, conversation.Events[:split]
+	first.Events = page
+	return first, others
 }
 
 // codexConversationOlderPageEvents is how many of a thread's older events

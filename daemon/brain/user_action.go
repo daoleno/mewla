@@ -96,7 +96,7 @@ func applyWorkQuestion(item Work, question *string, choices *[]string, recommend
 		item.Recommended = ""
 	}
 	if item.Question == "" {
-		item.Question, item.Choices, item.QuestionAt, item.Recommended = "", nil, nil, ""
+		item.Question, item.Choices, item.Recommended = "", nil, ""
 		return item
 	}
 	at := now.UTC()
