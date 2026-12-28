@@ -25,9 +25,7 @@ adb install -r "$stub" > /dev/null
 
 # `phone.sh install` grants everything (adb install -g), and then Android has nothing to ask: taken back first. It ends the app.
 # Photos' too: allowed and not connected, Mewla gives them back when it is left, and ends for that.
-for permission in $(adb shell dumpsys package "$pkg" | grep -oE 'android\.permission\.(health\.[A-Z_]+|READ_MEDIA_[A-Z_]+|ACCESS_MEDIA_LOCATION): granted=true' | cut -d: -f1 | sort -u); do
-  adb shell pm revoke "$pkg" "$permission"
-done
+"$PHONE" ungrant
 adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null
 "$PHONE" shows home-cat 20
 

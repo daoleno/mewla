@@ -93,6 +93,51 @@ describe("Extensions, Phone", () => {
     expect(p.box.calls).toContainEqual(["open", { kind: "photos", page: "permissions" }]);
   });
 
+  test("each kind is in its group, and says on its sheet what it lets agents do beside reading", async () => {
+    const sms: Kind = { kind: "sms", state: "connected", allowed: ["messages"], background: true };
+    const p = phone(on, { others: [photos, sms, { kind: "call_log", state: "off", allowed: [], background: true }] });
+    const app = await open(HARNESS, p.options);
+    await app.waitFor("id:phone-sms-state");
+    expect(app.texts().filter((text) => ["People", "SMS", "Call log", "Your day", "Health", "Media and files", "Photos", "Your data"].includes(text))).toEqual(["People", "SMS", "Call log", "Your day", "Health", "Media and files", "Photos", "Your data"]);
+    // Nothing of what is in the sheet is on the row.
+    expect(app.texts().join(" ")).not.toContain("codes");
+    await app.press("id:phone-sms");
+    await app.waitFor("id:phone-sms-acts");
+    for (const words of ["Sending", "Asks first", "Sign-in codes arrive here too. Your agent's model sees what is asked for."]) expect(app.texts()).toContain(words);
+    let said = "";
+    app.onDialog((dialog) => {
+      said = dialog.message ?? "";
+      return "Cancel";
+    });
+    await app.press("id:sms-disconnect");
+    await app.wait(50);
+    // The computer keeps nothing of it, so nothing is said of a copy.
+    expect(said).toBe("Mewla stops reading it. Answers already in your chats stay.");
+  });
+
+  test("a place that may be read only while Mewla is open leads to the system's page for more", async () => {
+    const p = phone({ kind: "location", state: "connected", allowed: ["approximate"], background: false });
+    const app = await open(HARNESS, p.options);
+    await app.waitFor("id:phone-location-state");
+    expect(app.texts()).toContain("Approximate");
+    await app.press("id:phone-location");
+    await app.waitFor("id:phone-location-closed");
+    await app.press("id:phone-location-closed");
+    expect(p.box.calls).toContainEqual(["open", { kind: "location", page: "background" }]);
+  });
+
+  test("what Android keeps from an app of no store says how it is unlocked, and leads there", async () => {
+    const p = phone({ kind: "sms", state: "off", allowed: [], background: true }, { after: { kind: "sms", state: "locked", allowed: [], background: true } });
+    const app = await open(HARNESS, p.options);
+    await app.waitFor("id:sms-connect");
+    await app.press("id:sms-connect");
+    await app.waitFor("text:Unlock");
+    expect(app.texts()).toContain("In App info: ⋮, then Allow restricted settings");
+    await app.press("text:Unlock");
+    await app.wait(50);
+    expect(p.box.calls).toContainEqual(["open", { kind: "sms", page: "permissions" }]);
+  });
+
   test("a refused sheet leaves it off", async () => {
     const p = phone(off, { after: off });
     const app = await open(HARNESS, p.options);

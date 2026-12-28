@@ -58,7 +58,7 @@ func phoneIdentity(connected []phonedata.Connected) string {
 		if c.Model != "" && !containsText(models, c.Model) {
 			models = append(models, c.Model)
 		}
-		kinds = append(kinds, strings.ToUpper(c.Kind[:1])+c.Kind[1:])
+		kinds = append(kinds, phonedata.KindName(c.Kind))
 	}
 	return strings.Join(append([]string{strings.Join(models, ", ")}, strings.Join(kinds, ", ")), " · ")
 }

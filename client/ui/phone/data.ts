@@ -97,7 +97,7 @@ export async function lookAtPhoneKind(kind: string): Promise<void> {
   if (look || !phoneLooks()[kind]) phoneLooks.set({ ...phoneLooks(), [kind]: look ?? "failed" });
 }
 
-/** A system page, or another app's own page for sharing (`app` its package). */
-export function openPhoneData(kind: string, page: "permissions" | "share" | "update", app?: string): Promise<unknown> {
+/** A system page (`background`: the one that lets Mewla read it while closed), or another app's own page for sharing (`app` its package). */
+export function openPhoneData(kind: string, page: "permissions" | "background" | "share" | "update", app?: string): Promise<unknown> {
   return host.call("phoneData.open", { kind, page, app });
 }

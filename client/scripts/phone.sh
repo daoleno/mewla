@@ -23,6 +23,7 @@
 #   phone.sh share-text TEXT          share text into Mewla
 #   phone.sh open-with PATH [MIME]    "Open with Mewla" a file (ACTION_VIEW)
 #   phone.sh install     incremental debug build + install of the Dev app (a Kotlin or manifest change)
+#   phone.sh ungrant     take back what the Dev app was granted of the phone's data (Extensions, Phone), so that Android asks again
 #   phone.sh save        save the current state as the snapshot `ready` (after: install, dev-link + tap Load, pair + tap Pair, Open Brain)
 #   phone.sh status      what is running
 #   phone.sh down        stop the emulator (releases the lock), the daemon and the dev server; only by who started it
@@ -346,10 +347,14 @@ install_on_device() {
   adb -s "$serial" install -r -g "$apk" 2>&1 | tail -1 >&2
   # -g also grants what a person allows in Extensions, Phone. Nothing is connected there: the app would give it back, and end
   # itself for that, whenever a flow leaves it (client/android/phonedata PhoneData.tidy).
-  local p
-  for p in $(adb -s "$serial" shell dumpsys package "$pkg" | grep -oE 'android\.permission\.(health\.[A-Z_]+|READ_MEDIA_[A-Z_]+|ACCESS_MEDIA_LOCATION): granted=true' | cut -d: -f1 | sort -u); do
-    adb -s "$serial" shell pm revoke "$pkg" "$p"
-  done
+  ungrant
+}
+# Takes back every permission of the phone's data (the ones its module names) that is granted. It ends the app when one was.
+ungrant() {
+  local asked granted p
+  asked=$(sed -n 's/.*<uses-permission android:name="\([^"]*\)".*/\1/p' "$client/android/phonedata/src/main/AndroidManifest.xml" | sort -u)
+  granted=$(adb -s "$serial" shell dumpsys package "$pkg" | sed -n '/runtime permissions:/,$p' | sed -n 's/^ *\([A-Za-z_.]*\): granted=true.*/\1/p' | sort -u)
+  for p in $(comm -12 <(echo "$asked") <(echo "$granted")); do adb -s "$serial" shell pm revoke "$pkg" "$p"; done
 }
 
 # The Dev app opens on a dev server it is told about (mewla-dev://start?server=…): the emulator reaches this host as 10.0.2.2.
@@ -534,6 +539,7 @@ verb() {
     share-text) share_text "$@" ;;
     open-with) open_with "$@" ;;
     install) install_app; emu_up; install_on_device ;;
+    ungrant) ungrant ;;
     daemon-build) daemon_build ;;
     save) adb -s "$serial" emu avd snapshot save "$snapshot" | tail -1 >&2; du -sh "$HOME/.android/avd/$avd.avd/snapshots/$snapshot" >&2 ;;
     dev-link) point_at_dev ;;
@@ -552,7 +558,7 @@ verb() {
   esac
 }
 
-[[ $# -gt 0 ]] || { sed -n 2,36p "$0"; exit 0; }
+[[ $# -gt 0 ]] || { sed -n 2,37p "$0"; exit 0; }
 if [[ "$1" == run ]]; then
   shift
   trap 'verb down' EXIT

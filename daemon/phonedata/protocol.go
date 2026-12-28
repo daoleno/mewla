@@ -24,8 +24,13 @@ const (
 
 // Kinds of phone data. A new one is a name here, its tools and their handlers in this package, and a Kind in the App.
 const (
-	KindHealth = "health"
-	KindPhotos = "photos"
+	KindContacts = "contacts"
+	KindSMS      = "sms"
+	KindCallLog  = "call_log"
+	KindCalendar = "calendar"
+	KindHealth   = "health"
+	KindLocation = "location"
+	KindPhotos   = "photos"
 )
 
 // Result codes, in Result.Code when OK is false.

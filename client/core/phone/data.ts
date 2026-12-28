@@ -11,8 +11,11 @@ export const PHONE_DATA_PATH = "/phone/data";
 
 export interface PhoneKind {
   kind: string;
-  /** `update`: the system's part has to be updated first. `taken_back`: connected, but the system's permission is gone. */
-  state: "off" | "connected" | "taken_back" | "update" | "unsupported";
+  /**
+   * `update`: the system's part has to be updated first. `taken_back`: connected, but the system's permission is gone.
+   * `locked`: Android keeps this from an app that came from no store until the person unlocks it in the app's settings.
+   */
+  state: "off" | "connected" | "taken_back" | "locked" | "update" | "unsupported";
   /** The parts the system lets Mewla read. */
   allowed: string[];
   /** Also with Mewla closed. */
@@ -25,36 +28,57 @@ export interface PhoneLook {
   apps: { app: string; package: string; allowed: boolean }[];
 }
 
+/** The page's groups, in its order. */
+export const GROUPS = { people: "People", day: "Your day", media: "Media and files", phone: "This phone" } as const;
+
 export interface KindWords {
   name: string;
+  group: keyof typeof GROUPS;
   /** The page's glyph (client/ui/kit/Icon). */
-  icon: "heart" | "image";
+  icon: "heart" | "image" | "person" | "chat-dots" | "call-log" | "calendar-blank" | "navigate";
   /** Its parts in the system's order, and what the page calls them. */
   parts: Record<string, string>;
-  /** How long the computer keeps what came of it (daemon/phonedata), when it cannot be told to delete it. */
-  keptAtMost: string;
+  /** Not every part, but a choice of its own in the system's question, and its word on the row. */
+  choices?: Record<string, string>;
+  /** How long the computer keeps what came of it (daemon/phonedata), when it cannot be told to delete it; none: it keeps nothing. */
+  keptAtMost?: string;
   /** What a Disconnect does not take back: the chats have it. */
   stays: string;
+  /** What an agent may do beside reading, each time only after the person's yes on the phone. */
+  acts?: string;
+  /** What the person should know before others' secrets pass here, in the kind's sheet. */
+  note?: string;
   /** Other apps put it there: the page names them, and which could. */
   shared?: true;
   /** Whether the system's own page for it can be behind the app. */
   update?: string;
 }
 
+const ANSWERS_STAY = "Answers already in your chats stay.";
+
+/** In the page's order within each group. */
 export const KINDS: Record<string, KindWords> = {
+  contacts: { name: "Contacts", group: "people", icon: "person", parts: { contacts: "contacts" }, stays: ANSWERS_STAY, acts: "Changes" },
+  sms: { name: "SMS", group: "people", icon: "chat-dots", parts: { messages: "messages" }, stays: ANSWERS_STAY, acts: "Sending", note: "Sign-in codes arrive here too. Your agent's model sees what is asked for." },
+  call_log: { name: "Call log", group: "people", icon: "call-log", parts: { calls: "calls" }, stays: ANSWERS_STAY },
+  calendar: { name: "Calendar", group: "day", icon: "calendar-blank", parts: { events: "events" }, stays: ANSWERS_STAY, acts: "Changes" },
   health: {
     name: "Health",
+    group: "day",
     icon: "heart",
     parts: { steps: "steps", distance: "distance", active_calories: "calories", sleep: "sleep", heart_rate: "heart rate", oxygen: "blood oxygen", workouts: "workouts" },
     keptAtMost: "7 days",
-    stays: "Answers already in your chats stay.",
+    stays: ANSWERS_STAY,
     shared: true,
     update: "Health Connect needs an update",
   },
+  location: { name: "Location", group: "day", icon: "navigate", parts: {}, choices: { exact: "Exact", approximate: "Approximate" }, stays: ANSWERS_STAY },
   photos: {
     name: "Photos",
+    group: "media",
     icon: "image",
     parts: { photos: "photos", videos: "videos", places: "places" },
+    choices: { chosen: "Selected" },
     keptAtMost: "a day",
     stays: "Answers and pictures already opened in your chats stay there.",
   },
@@ -63,7 +87,7 @@ export const KINDS: Record<string, KindWords> = {
 const record = (value: unknown): Record<string, unknown> | null => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.map(record).filter((item) => item !== null) : []);
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
-const STATES: readonly string[] = ["off", "connected", "taken_back", "update", "unsupported"];
+const STATES: readonly string[] = ["off", "connected", "taken_back", "locked", "update", "unsupported"];
 
 /** The kinds this app knows, as the host says them; null for an answer that is none. */
 export function parsePhoneKinds(value: unknown): PhoneKind[] | null {
@@ -112,10 +136,19 @@ export function couldShare(look: PhoneLook): { package: string; app: string; all
   return look.apps.filter((app) => !sharing.has(app.package));
 }
 
-/** What Mewla may read of a kind, in a word or two at the end of its row. `chosen`: only the photos picked in Android's question. */
+/** The page's groups with a kind in them, each with its kinds in KINDS' order. */
+export function groupedKinds(kinds: PhoneKind[]): { group: string; title: string; kinds: PhoneKind[] }[] {
+  const order = Object.keys(KINDS);
+  return Object.entries(GROUPS)
+    .map(([group, title]) => ({ group, title, kinds: kinds.filter((k) => KINDS[k.kind]!.group === group).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)) }))
+    .filter((g) => g.kinds.length > 0);
+}
+
+/** What Mewla may read of a kind, in a word or two at the end of its row. */
 export function allowedShare(kind: PhoneKind): string {
-  if (kind.allowed.includes("chosen")) return "Selected";
-  const parts = KINDS[kind.kind]?.parts ?? {};
+  const words = KINDS[kind.kind];
+  for (const [choice, word] of Object.entries(words?.choices ?? {})) if (kind.allowed.includes(choice)) return word;
+  const parts = words?.parts ?? {};
   const all = Object.keys(parts);
   const missing = all.filter((part) => !kind.allowed.includes(part));
   if (!missing.length) return "All";
