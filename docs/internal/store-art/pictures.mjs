@@ -5,7 +5,7 @@ const felt = (name) => `site/landing/felt/${name}.webp`;
 const PLANE = "site/landing/flight.webp";
 
 export const PICTURES = [
-  { name: "night", capture: "morning", head: ["Naps all day.", "Ships all night."], line: "Run your AI agents from your phone.", h: 13.4,
+  { name: "night", capture: "morning", head: ["Naps all day.", "Ships all night."], line: "A personal agent on your computer.", h: 13.4,
     cats: [{ src: PLANE, width: 62, right: -2, bottom: 5, phone: { width: 48, right: 0, bottom: 1 }, tablet: { width: 38, right: -2 } }] },
   { name: "agents", capture: "goal", head: ["One goal.", "Many agents."], line: "Brain splits the work and checks results.", h: 15.4, cream: true,
     cats: [{ src: felt("helper-check"), width: 34, left: 2, bottom: 2 }, { src: felt("helper-read"), width: 32, left: 67, bottom: 2, tablet: null }, { src: felt("brain"), width: 43, left: 28, bottom: 2, tablet: { left: undefined, right: 0, width: 38 } }] },
@@ -21,4 +21,4 @@ export const PICTURES = [
     cats: [{ src: felt("takeover"), width: 31, left: 5, bottom: -4, phone: { bottom: -7 } }] },
 ];
 
-export const FEATURE = { head: ["Naps all day.", "Ships all night."], line: "Tell Brain the goal. It leads a team of agents.", cat: PLANE };
+export const FEATURE = { head: ["Naps all day.", "Ships all night."], line: "A personal agent on your own computer.", cat: PLANE };
