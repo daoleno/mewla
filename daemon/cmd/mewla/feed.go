@@ -474,13 +474,14 @@ func feedMake(args []string, stdout, stderr io.Writer) error {
 	inputFile := fs.String("input", "", "what the reader is given, as JSON (feed.Input)")
 	language := fs.String("language", "", "language of the cards (default: the one the person writes in)")
 	rounds := fs.Int("rounds", 1, "how many rounds, each going on from the one before")
+	daily := fs.Bool("daily", false, "each round as on the morning of the day after the one before, not going on from it: what comes back")
 	resultFile := fs.String("result", "", "instead of a round: the cards of this result of a scheduled action, a text whose first line is the task")
 	linesOnly := fs.Bool("lines", false, "stop before the web: only what would be looked for and what is held back")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if !*dryRun || *out == "" || *inputFile == "" && *resultFile == "" {
-		return errors.New("usage: mewla feed make -dry-run -input <file> -out <dir> [-rounds <n>] [-language <tag>]; the daemon makes rounds on its own")
+		return errors.New("usage: mewla feed make -dry-run -input <file> -out <dir> [-rounds <n>] [-daily] [-language <tag>]; the daemon makes rounds on its own")
 	}
 	var in feed.Input
 	if *inputFile != "" {
@@ -527,7 +528,10 @@ func feedMake(args []string, stdout, stderr io.Writer) error {
 		round, _, makeErr := maker.MakeOf(ctx, feed.Result{From: feed.From{Item: "dry", Run: time.Now().Format(time.RFC3339), Title: task}, Task: task, Text: rest, At: time.Now()}, time.Local)
 		return errors.Join(encoder.Encode(round), makeErr)
 	}
-	for range *rounds {
+	for i := range *rounds {
+		if *daily {
+			maker.Now = func() time.Time { return time.Now().AddDate(0, 0, i) }
+		}
 		round, makeErr := maker.Make(ctx, time.Local)
 		if err := encoder.Encode(round); err != nil {
 			return err
@@ -537,6 +541,9 @@ func feedMake(args []string, stdout, stderr io.Writer) error {
 		}
 		if err := store.Keep(round); err != nil {
 			return err
+		}
+		if *daily {
+			continue
 		}
 		if _, err := store.AskMore(round.ID, time.Now()); err != nil {
 			return err

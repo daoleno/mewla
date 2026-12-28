@@ -252,6 +252,10 @@ func (m *Maker) MakeOf(ctx context.Context, result Result, zone *time.Location) 
 		if err != nil {
 			return round, false, fmt.Errorf("checking: %w", err)
 		}
+		for i := range finds {
+			// Their agent chose the page and the order.
+			finds[i].Retold, finds[i].First = false, ""
+		}
 		u.done(func() { s.Checked, s.Finds, s.Dropped = true, finds, slices.Concat(s.Dropped, dropped, not) })
 	}
 	round.Dropped = slices.Clone(s.Dropped)

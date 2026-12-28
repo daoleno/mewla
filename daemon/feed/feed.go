@@ -41,6 +41,10 @@ type Card struct {
 	// Published is the day it came out (YYYY-MM-DD): the page's own word, else
 	// the finder's reading of it.
 	Published string `json:"published"`
+	// Via is the page that told it at second hand, when URL is where it comes
+	// from; Retold says that URL itself is such a page, no first source found.
+	Via    string `json:"via,omitempty"`
+	Retold bool   `json:"retold,omitempty"`
 	// Picture is the page's own picture, a file under Dir; Width and Height are its size.
 	Picture string `json:"picture,omitempty"`
 	Width   int    `json:"width,omitempty"`
