@@ -11,7 +11,7 @@ const imgs = [...html.matchAll(/<img\b[^>]*>/g)].map(([tag]) => {
 let fail = 0;
 const check = (ok, message) => { if (!ok) { fail++; console.log("FAIL", message); } };
 const hero = imgs.filter(i => i.priority === "high");
-check(hero.length === 1 && /flight-/.test(hero[0].src) && hero[0].loading !== "lazy", "exactly one high-priority, eager picture: the hero cat");
+check(hero.length === 1 && /switch-/.test(hero[0].src) && hero[0].loading !== "lazy", "exactly one high-priority, eager picture: the hero cat");
 // The logo is tiny and shared by the header, the Needs-you card and the dock, so the header fetch serves them all.
 for (const i of imgs.filter(i => i.priority !== "high" && i.src !== "mark.png")) check(i.loading === "lazy", `lazy: ${i.src}`);
 for (const i of imgs) check(i.w && i.h, `width and height: ${i.src}`);

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mewla: an AI orchestrator for everything you need done</title>
-<meta name="description" content="Mewla is an AI orchestrator for everything you need done. Brain leads agents like Claude Code and Codex on your own computer and calls you only when it matters.">
+<title>Mewla: a personal agent on your own computer</title>
+<meta name="description" content="Mewla is a personal agent for daily life and work. It runs on your own computer, leads agents like Claude Code and Codex, and calls you only when it matters. Open source.">
 <meta name="theme-color" content="#eef5f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#11213e" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://mewla.ai/">
@@ -15,23 +15,23 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Mewla">
 <meta property="og:locale" content="en_US">
-<meta property="og:title" content="Mewla: an AI orchestrator for everything you need done">
-<meta property="og:description" content="Mewla is an AI orchestrator for everything you need done. Brain leads agents like Claude Code and Codex on your own computer and calls you only when it matters.">
+<meta property="og:title" content="Mewla: a personal agent on your own computer">
+<meta property="og:description" content="Mewla is a personal agent for daily life and work. It runs on your own computer, leads agents like Claude Code and Codex, and calls you only when it matters. Open source.">
 <meta property="og:url" content="https://mewla.ai/">
 <meta property="og:image" content="https://mewla.ai/mewla-card.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Mewla: a felt cat flies a paper airplane under the words Naps all day. Ships all night.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Mewla: an AI orchestrator for everything you need done">
-<meta name="twitter:description" content="Mewla is an AI orchestrator for everything you need done. Brain leads agents like Claude Code and Codex on your own computer and calls you only when it matters.">
+<meta name="twitter:title" content="Mewla: a personal agent on your own computer">
+<meta name="twitter:description" content="Mewla is a personal agent for daily life and work. It runs on your own computer, leads agents like Claude Code and Codex, and calls you only when it matters. Open source.">
 <meta name="twitter:image" content="https://mewla.ai/mewla-card.jpg">
 <script type="application/ld+json">{
  "@context": "https://schema.org",
  "@type": "SoftwareApplication",
  "name": "Mewla",
  "url": "https://mewla.ai/",
- "description": "Mewla is an AI orchestrator for everything you need done. Brain leads agents like Claude Code and Codex on your own computer and calls you only when it matters.",
+ "description": "Mewla is a personal agent for daily life and work. It runs on your own computer, leads agents like Claude Code and Codex, and calls you only when it matters. Open source.",
  "applicationCategory": "DeveloperApplication",
  "operatingSystem": "iOS, Android, macOS, Linux, Windows",
  "image": "https://mewla.ai/mewla-card.jpg",
@@ -60,6 +60,7 @@
 <link rel="preload" href="landing/fraunces.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="paper.css">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="home.css">
 <script defer src="copy.js"></script>
 <script defer src="main.js"></script>
 <script defer src="visit.js"></script>
@@ -174,7 +175,7 @@
 <symbol id="x-mail" viewBox="0 0 24 24"><path d="M8.33 4.6C8.61 4.55 9.37 4.39 9.98 4.32C10.59 4.25 11.33 4.2 12 4.2C12.67 4.2 13.41 4.25 14.02 4.32C14.63 4.39 15.39 4.55 15.67 4.6C15.91 4.32 16.65 3.36 17.1 2.89C17.54 2.42 17.95 2.08 18.34 1.77C18.73 1.46 19.13 1.21 19.43 1.03C19.73 0.84 19.91 0.75 20.15 0.65C20.38 0.56 20.63 0.48 20.86 0.47C21.09 0.46 21.34 0.49 21.51 0.59C21.69 0.69 21.79 0.85 21.92 1.06C22.04 1.26 22.15 1.52 22.26 1.83C22.37 2.15 22.48 2.53 22.57 2.95C22.66 3.38 22.73 3.9 22.79 4.38C22.84 4.87 22.91 5.32 22.91 5.88C22.92 6.39 22.87 7.09 22.83 7.6C22.83 7.65 22.82 7.7 22.82 7.74C22.8 7.96 22.77 8.15 22.75 8.32C22.71 8.54 22.69 8.72 22.69 8.92C22.71 9.27 22.8 9.55 22.91 9.85C23.02 10.16 23.22 10.4 23.35 10.73C23.48 11.05 23.59 11.37 23.69 11.78C23.79 12.19 23.89 12.72 23.94 13.18C23.98 13.65 24.01 14.11 23.97 14.58C23.93 15.05 23.85 15.51 23.72 15.98C23.59 16.45 23.48 16.86 23.16 17.38C22.84 17.9 22.33 18.58 21.79 19.09C21.26 19.6 20.65 19.96 19.96 20.42C19.83 20.51 19.69 20.61 19.55 20.7L19.55 18.31C19.55 17.35 18.77 16.57 17.81 16.57L15.67 16.57L15.67 16.13C15.54 16.69 15.08 17.04 14.08 17.04C13.15 17.04 12.75 16.66 12.68 15.89C12.87 15.51 13.24 14.83 13.24 14.46C13.24 14.21 13.06 14.15 12.81 14.15L11.19 14.15C10.94 14.15 10.76 14.21 10.76 14.46C10.76 14.83 11.13 15.51 11.32 15.89C11.25 16.66 10.85 17.04 9.92 17.04C8.92 17.04 8.46 16.69 8.33 16.13L8.33 16.57L6.19 16.57C5.23 16.57 4.45 17.35 4.45 18.31L4.45 20.7C4.31 20.61 4.17 20.51 4.04 20.42C3.35 19.96 2.74 19.6 2.21 19.09C1.67 18.58 1.16 17.9 0.84 17.38C0.52 16.86 0.41 16.45 0.28 15.98C0.15 15.51 0.07 15.05 0.03 14.58C-0.01 14.11 0.02 13.65 0.06 13.18C0.11 12.72 0.21 12.19 0.31 11.78C0.41 11.37 0.52 11.05 0.65 10.73C0.78 10.4 0.98 10.16 1.09 9.85C1.2 9.55 1.29 9.27 1.31 8.92C1.31 8.72 1.29 8.54 1.25 8.32C1.23 8.15 1.2 7.96 1.18 7.74C1.18 7.7 1.17 7.65 1.17 7.6C1.13 7.09 1.08 6.39 1.09 5.88C1.09 5.32 1.16 4.87 1.21 4.38C1.27 3.9 1.34 3.38 1.43 2.95C1.52 2.53 1.63 2.15 1.74 1.83C1.85 1.52 1.96 1.26 2.08 1.06C2.21 0.85 2.31 0.69 2.49 0.59C2.66 0.49 2.91 0.46 3.14 0.47C3.37 0.48 3.62 0.56 3.85 0.65C4.09 0.75 4.27 0.84 4.57 1.03C4.87 1.21 5.27 1.46 5.66 1.77C6.05 2.08 6.46 2.42 6.9 2.89C7.35 3.36 8.09 4.32 8.33 4.6ZM5.32 18.31Q5.32 17.95 5.57 17.7Q5.83 17.44 6.19 17.44L8.2 17.44Q8.27 17.49 8.35 17.54Q8.95 17.91 9.92 17.91Q10.93 17.91 11.5 17.42Q11.8 17.17 11.97 16.82L12.03 16.82Q12.2 17.17 12.5 17.42Q13.07 17.91 14.08 17.91Q15.05 17.91 15.65 17.54Q15.73 17.49 15.8 17.44L17.81 17.44Q18.17 17.44 18.43 17.7Q18.68 17.95 18.68 18.31L18.68 22.6C18.68 23.12 18.27 23.53 17.75 23.53L6.25 23.53C5.73 23.53 5.32 23.12 5.32 22.6ZM6.16 17.91L5.84 18.58L12 21.59L18.16 18.58L17.84 17.91L12 20.76ZM18.09 12.59C18.09 11.87 17.51 11.28 16.79 11.28C16.07 11.28 15.48 11.87 15.48 12.59C15.48 13.31 16.07 13.9 16.79 13.9C17.51 13.9 18.09 13.31 18.09 12.59ZM8.52 12.59C8.52 11.87 7.93 11.28 7.21 11.28C6.49 11.28 5.91 11.87 5.91 12.59C5.91 13.31 6.49 13.9 7.21 13.9C7.93 13.9 8.52 13.31 8.52 12.59Z" fill="currentColor" fill-rule="evenodd"/></symbol>
 <symbol id="x-mcp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01M6 18h.01"/></symbol>
 <symbol id="x-openapi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/></symbol>
-<symbol id="go" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol><symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></symbol></svg>
+<symbol id="u-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol><symbol id="u-web" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/></symbol><symbol id="u-code" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></symbol><symbol id="u-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12c5-8 15-8 20 0-5 8-15 8-20 0z"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="go" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol><symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></symbol></svg>
 <header>
   <nav class="wrap">
     <a class="logo" href="#top"><img width="38" height="38" alt="" src="mark.png">Mewla</a>
@@ -185,181 +186,91 @@
   </nav>
 </header>
 <main>
-<section class="hero">
+<section class="hero" data-first="a">
   <h1>Naps all day. <em>Ships all night.</em></h1>
-  <p class="lede">Tell Brain the goal. It leads a team of agents on your own computer, and calls you only when it matters.</p>
+  <p class="lede first a">Your personal agent, on your own computer. It works with your files and apps, and calls you only when it matters.</p>
+  <p class="lede first b">A personal agent that knows you. It remembers what you like, gets things done and asks before it books.</p>
+  <p class="lede first c">Your personal agent works while you sleep. Ask at bedtime, read the answer over breakfast.</p>
   <div class="actions">
     <a class="cta" href="#get">Get Mewla <svg class="ic" aria-hidden="true"><use href="#go"/></svg></a>
-    <a class="how" href="docs/brain-and-work/">How it works</a>
+    <a class="how" href="#morning">See a day with it</a>
   </div>
+  <p class="needs">Open source. Needs a computer that stays on, with an agent like Claude Code signed in. <a href="#needs">What it needs</a></p>
   <div class="sky">
     <svg viewBox="0 0 1400 420" class="flight" aria-hidden="true"><path d="M-50 250C280 580 335 135 212 185S160 470 620 247S900 -20 1480 208" fill="none" stroke="#4974b0" stroke-width="3" stroke-linecap="round" stroke-dasharray="6 11"/></svg>
-    <div class="air">
-      <img class="cat" width="1130" height="735" src="img/flight-530.webp" srcset="img/flight-320.webp 320w, img/flight-530.webp 530w, img/flight-700.webp 700w, img/flight-1060.webp 1060w" sizes="(max-width:800px) min(67vw,305px), min(42vw,530px)" fetchpriority="high" alt="Mewla flies a folded orange paper airplane">
-      <section class="deck" aria-label="Product demo" aria-roledescription="carousel">
-        <div class="slides">
-          <article>
-            <div class="bar">Work<span>2 running</span></div>
-            <div class="row"><svg class="ic" aria-hidden="true"><use href="#a-codex"/></svg><div><b>Flaky checkout test</b><small>Rerunning the suite</small></div><span class="meta">4m</span></div>
-            <div class="row"><svg class="ic" aria-hidden="true"><use href="#a-claude"/></svg><div><b>German translation</b><small>Translating 38 strings</small></div><span class="meta">8m</span></div>
-          </article>
-          <article inert>
-            <div class="bar">Needs you<span>Pricing page</span></div><p>14-day or 7-day trial?</p>
-            <div class="options"><button aria-pressed="false">14 days</button><button aria-pressed="false">7 days</button></div>
-          </article>
-          <article inert>
-            <div class="bar">Done<span>2 of 2 back</span></div>
-            <div class="row"><svg class="ic" aria-hidden="true"><use href="#a-codex"/></svg><div><b>Checkout test fixed</b><small>All tests passed</small></div><span class="meta"><span class="check"><svg class="ic" aria-hidden="true"><use href="#tick"/></svg></span></span></div>
-            <div class="row"><svg class="ic" aria-hidden="true"><use href="#a-claude"/></svg><div><b>German translation</b><small>38 strings translated</small></div><span class="meta"><span class="check"><svg class="ic" aria-hidden="true"><use href="#tick"/></svg></span></span></div>
-          </article>
-        </div>
-        <div class="controls" hidden>
-          <button class="prev" aria-label="Previous scene"><svg class="ic" aria-hidden="true"><use href="#go"/></svg></button>
-          <span class="count">01 / 03</span>
-          <button class="next" aria-label="Next scene"><svg class="ic" aria-hidden="true"><use href="#go"/></svg></button>
-          <button class="pause" aria-label="Pause slideshow"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3v10m5-10v10" stroke="currentColor" stroke-width="3"/></svg><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2l10 6-10 6Z" fill="currentColor"/></svg></button>
-        </div>
-      </section>
-    </div>
+    <div class="first a"><div class="stage">
+      <img class="hcat" fetchpriority="high" width="460" height="492" src="img/switch-460.webp" srcset="img/switch-460.webp 1x, img/switch-920.webp 2x" alt="Mewla the felt cat climbs out of a computer and waves">
+      <div class="ticket" role="img" aria-label="On your computer: trip photos, your browser, Google Workspace and Claude Code">
+        <div class="bar">Your computer<span>at home</span></div>
+        <div class="row"><svg class="ic" aria-hidden="true"><use href="#u-file"/></svg><div><b>Your files</b><small>Trip photos, bills, notes</small></div><span class="on">here</span></div>
+        <div class="row"><svg class="ic" aria-hidden="true"><use href="#u-web"/></svg><div><b>Your browser</b><small>A window of its own</small></div><span class="on">ready</span></div>
+        <div class="row"><svg class="ic" aria-hidden="true"><use href="#x-gws"/></svg><div><b>Mail and documents</b><small>Google Workspace</small></div><span class="on">connected</span></div>
+        <div class="row"><svg class="ic" aria-hidden="true"><use href="#a-claude"/></svg><div><b>Your agents</b><small>Claude Code, Codex</small></div><span class="on">signed in</span></div>
+      </div>
+    </div></div>
+    <div class="first b"><div class="stage">
+      <img class="hcat" loading="lazy" width="440" height="458" src="img/call-440.webp" srcset="img/call-440.webp 1x, img/call-880.webp 2x" alt="Mewla the felt cat reads a message on a phone">
+      <div class="ticket" data-ask>
+        <div class="bar">Brain<span>Demo</span></div>
+        <p class="say">Dinner with Mia on Friday?</p>
+        <p class="reply">Lucca has a window table at 7:30. No peanuts on the menu, and you’re still in bed by 12. Book it?</p>
+        <div class="pick"><button type="button" class="yes">Book it</button><button type="button">Keep looking</button></div>
+        <div class="picked" hidden role="status"></div>
+      </div>
+    </div></div>
+    <div class="first c"><div class="stage">
+      <img class="hcat" loading="lazy" width="600" height="400" src="img/laptop-600.webp" srcset="img/laptop-600.webp 1x, img/laptop-600.webp 2x" alt="Mewla the felt cat naps on a laptop">
+      <div class="phone"><img class="shot" width="360" height="523" loading="lazy" src="img/app-morning-720.webp" alt="Brain’s chat. At night: the sales deck, a venue for 80 guests and a slow home server. In the morning all three are done."></div>
+    </div></div>
   </div>
-  <p class="tagline">An AI orchestrator for everything you need done.</p>
 </section>
-<section class="scene" id="split">
-<div class="wrap"><div class="intro"><div class="label">01 / Work</div>
-<h2>One goal. <span>Many agents.</span></h2><p class="lead">Brain divides the work, runs tasks in parallel and checks each result.</p></div>
-<div class="demo"><div class="jobs"><div class="master"><img class="stk" width="380" height="385" loading="lazy" src="img/brain-380.webp" srcset="img/brain-380.webp 1x, img/brain-760.webp 2x" alt="Brain passing out the work"><b>Brain</b></div><div class="me">Get Monday’s sales meeting ready.</div>
+<section class="scene" id="morning">
+<div class="wrap"><div class="intro"><div class="label">7:30 AM</div>
+<h2>Your day, <span>before coffee.</span></h2><p class="lead">Brain keeps your calendar, reminds you on time and knows how you slept.</p></div>
+<div class="demo"><div class="pair"><div class="phone"><img class="shot" width="360" height="467" loading="lazy" src="img/app-calendar-720.webp" alt="Calendar: three things today, and what is coming tomorrow and later"></div>
+<div class="side"><img class="stk" width="1169" height="1024" loading="lazy" src="img/ex-dates-560.webp" srcset="img/ex-dates-560.webp 1x, img/ex-dates-1120.webp 2x" alt=""><div class="ticket"><p class="say">How did I sleep?</p><div class="big">7 h 10 min</div><p>40 minutes more than last week.</p><small class="from">Health, on Android with the APK</small></div></div></div></div></div></section>
+<section class="scene flip" id="found">
+<div class="wrap"><div class="intro"><div class="label">1:15 PM</div>
+<h2>Found. Compared. <span>Drafted.</span></h2><p class="lead">Say what you want. Brain checks the places, shows the best and writes the invitation.</p></div>
+<div class="demo"><div class="pair"><div class="phone"><img class="shot" width="360" height="480" loading="lazy" src="img/app-venues-720.webp" alt="Brain’s chat: three venues compared by seats and price, then the invitation"></div>
+<div class="side"><img class="stk" width="1491" height="1017" loading="lazy" src="img/ex-research-560.webp" srcset="img/ex-research-560.webp 1x, img/ex-research-1120.webp 2x" alt="A cat searching a map with a magnifying glass"></div></div></div></div></section>
+<section class="scene" id="night">
+<div class="wrap"><div class="intro"><div class="label">Overnight</div>
+<h2>Watching <span>while you sleep.</span></h2><p class="lead">Tell Brain what to look out for. It stays quiet until something changes.</p></div>
+<div class="demo"><div class="night"><img class="stk moon" width="460" height="468" loading="lazy" src="img/moon-460.webp" srcset="img/moon-460.webp 1x, img/moon-920.webp 2x" alt="A cat asleep on a crescent moon">
+<div class="ticket"><div class="bar">Concert tickets<span>Watching</span></div>
+<ul class="log"><li><time>11:10 PM</time>You ask</li><li><time>2:50 AM</time>Still sold out</li><li class="news"><time>6:40 AM</time>Two seats are back, $64 each</li></ul></div></div></div></div></section>
+<section class="scene" id="team">
+<div class="wrap"><div class="intro"><div class="label">Bigger jobs</div>
+<h2>One goal. <span>A whole team.</span></h2><p class="lead">Brain splits the job between agents and checks what each one brings back.</p></div>
+<div class="demo"><div class="goals" role="group" aria-label="Try a goal"><button type="button" aria-pressed="true">Family trip</button><button type="button" aria-pressed="false">Monday meeting</button><button type="button" aria-pressed="false">Code fix</button></div>
+<div class="jobs"><div class="master"><img class="stk" width="380" height="385" loading="lazy" src="img/brain-380.webp" srcset="img/brain-380.webp 1x, img/brain-760.webp 2x" alt="Brain passing out the work"><b>Brain</b></div><div class="me">Plan a week in Portugal for four.</div>
 <svg class="branch" viewBox="0 0 900 94" aria-hidden="true"><path d="M449 1Q443 38 159 55L164 76M452 0L450 69M452 1Q488 43 753 51L750 79"/></svg><div class="tracks">
-<div class="track checked"><img class="helper" width="440" height="433" loading="lazy" src="img/helper-check-220.webp" srcset="img/helper-check-220.webp 1x, img/helper-check-440.webp 2x" alt=""><div class="jobname"><svg aria-hidden="true" class="ic"><use href="#a-claude"/></svg>Sales totals</div><div class="status" data-active="Checking orders" data-done="Matched 412 orders">Matched 412 orders</div><progress value="100" max="100" aria-label="Sales totals"></progress><output>100%</output><div class="verdict">✓ Brain checked</div></div><div class="track"><img class="helper" width="440" height="465" loading="lazy" src="img/helper-read-220.webp" srcset="img/helper-read-220.webp 1x, img/helper-read-440.webp 2x" alt=""><div class="jobname"><svg aria-hidden="true" class="ic"><use href="#a-codex"/></svg>Feedback</div><div class="status" data-active="Reading interviews" data-done="3 quotes selected">Reading interviews</div><progress value="42" max="100" aria-label="Feedback"></progress><output>42%</output><div class="verdict">In progress</div></div><div class="track"><img class="helper" width="440" height="345" loading="lazy" src="img/helper-build-220.webp" srcset="img/helper-build-220.webp 1x, img/helper-build-440.webp 2x" alt=""><div class="jobname"><svg aria-hidden="true" class="ic"><use href="#a-opencode"/></svg>Slides</div><div class="status" data-active="Building the deck" data-done="6 slides exported">Building the deck</div><progress value="28" max="100" aria-label="Slides"></progress><output>28%</output><div class="verdict">In progress</div></div>
+<div class="track checked"><img class="helper" width="440" height="433" loading="lazy" src="img/helper-check-220.webp" srcset="img/helper-check-220.webp 1x, img/helper-check-440.webp 2x" alt=""><div class="jobname"><svg aria-hidden="true" class="ic"><use href="#a-claude"/></svg>Flights</div><div class="status" data-active="Comparing 26 flights" data-done="Direct, $212 each">Direct, $212 each</div><progress value="100" max="100" aria-label="Flights"></progress><output>100%</output><div class="verdict">✓ Brain checked</div></div><div class="track"><img class="helper" width="440" height="465" loading="lazy" src="img/helper-read-220.webp" srcset="img/helper-read-220.webp 1x, img/helper-read-440.webp 2x" alt=""><div class="jobname"><svg aria-hidden="true" class="ic"><use href="#a-codex"/></svg>Places to stay</div><div class="status" data-active="Reading reviews" data-done="3 near the beach">Reading reviews</div><progress value="42" max="100" aria-label="Places to stay"></progress><output>42%</output><div class="verdict">In progress</div></div><div class="track"><img class="helper" width="440" height="345" loading="lazy" src="img/helper-build-220.webp" srcset="img/helper-build-220.webp 1x, img/helper-build-440.webp 2x" alt=""><div class="jobname"><svg aria-hidden="true" class="ic"><use href="#a-opencode"/></svg>Day plan</div><div class="status" data-active="Mapping the week" data-done="7 days, one page">Mapping the week</div><progress value="28" max="100" aria-label="Day plan"></progress><output>28%</output><div class="verdict">In progress</div></div>
 </div>
 <div class="runline"><b aria-live="polite">2 running · 1 checked</b></div>
-</div><div class="modelstrip"><div class="marks"><span><svg class="ic" aria-hidden="true"><use href="#a-claude"/></svg>Claude Code</span><span><svg class="ic" aria-hidden="true"><use href="#a-codex"/></svg>Codex</span><span><svg class="ic" aria-hidden="true"><use href="#a-grok"/></svg>Grok</span><span><svg class="ic" aria-hidden="true"><use href="#a-pi"/></svg>Pi</span><span><svg class="ic" aria-hidden="true"><use href="#a-opencode"/></svg>OpenCode</span><span><svg class="ic" aria-hidden="true"><use href="#a-antigravity"/></svg>Antigravity</span></div><p>Any model behind them: your own OpenAI, Anthropic, DeepSeek or OpenRouter key, a gateway, or a local model.</p></div></div></div></section>
-<section class="scene" id="examples">
-<div class="wrap"><div class="intro"><div class="label">02 / Everyday work</div>
-<h2>More than <span>code.</span></h2><p class="lead">Ask Brain to research venues, watch servers, plan your day, draw or draft a message.</p></div>
-<div class="demo"><div class="viewer"><div class="panes"><figure class="card sage"><div class="felt"><img class="stk" width="1491" height="1017" loading="lazy" src="img/ex-research-560.webp" srcset="img/ex-research-560.webp 1x, img/ex-research-1120.webp 2x" alt="Compare venues for 80 guests."></div><figcaption>Garden Hall · 90 seats · $850</figcaption></figure><figure class="card blue" hidden><div class="felt"><img class="stk" width="1337" height="1015" loading="lazy" src="img/ex-ops-560.webp" srcset="img/ex-ops-560.webp 1x, img/ex-ops-1120.webp 2x" alt="Watch the home server."></div><figcaption>Disk check failed twice</figcaption></figure><figure class="card butter" hidden><div class="felt"><img class="stk" width="1169" height="1024" loading="lazy" src="img/ex-dates-560.webp" srcset="img/ex-dates-560.webp 1x, img/ex-dates-1120.webp 2x" alt="Plan my Monday."></div><figcaption>9 AM · Weekly roundup</figcaption></figure><figure class="card peach" hidden><div class="felt"><img class="stk" width="1337" height="1013" loading="lazy" src="img/ex-studio-560.webp" srcset="img/ex-studio-560.webp 1x, img/ex-studio-1120.webp 2x" alt="Draw a mountain landscape."></div><figcaption>Hills at sunset · PNG</figcaption></figure><figure class="card rose" hidden><div class="felt"><img class="stk" width="1184" height="1024" loading="lazy" src="img/ex-letters-560.webp" srcset="img/ex-letters-560.webp 1x, img/ex-letters-1120.webp 2x" alt="Draft the invitation."></div><figcaption>“Join us at Garden Hall on Friday!”</figcaption></figure></div><div class="tabs" role="group" aria-label="Examples"><button aria-pressed="true">Research</button><button aria-pressed="false">Operations</button><button aria-pressed="false">Scheduling</button><button aria-pressed="false">Design</button><button aria-pressed="false">Messages</button></div></div></div></div></section>
-<section class="scene" id="tools">
-<div class="wrap"><div class="intro"><div class="label">03 / Computers + Extensions</div>
-<h2>Your computers. <span>Your tools.</span></h2><p class="lead">Brain runs tasks across your own machines and uses the apps you connect.</p></div>
-<div class="demo"><div class="network">
-<img class="stk hub" width="460" height="492" loading="lazy" src="img/switch-460.webp" srcset="img/switch-460.webp 1x, img/switch-920.webp 2x" alt="Brain using a retro computer to reach your other machines">
-<svg class="wire" viewBox="0 0 300 44" preserveAspectRatio="none" aria-hidden="true"><path d="M150 0C150 26 50 18 50 44M150 0V44M150 0C150 26 250 18 250 44"/></svg>
-<div class="node"><svg class="ic" aria-hidden="true"><use href="#lg-apple"/></svg><b>Mac</b><i>online</i></div><div class="node"><svg class="ic" aria-hidden="true"><use href="#i-desktop"/></svg><b>Linux</b><i>online</i></div><div class="node"><svg class="ic" aria-hidden="true"><use href="#i-desktop"/></svg><b>Windows</b><i>online</i></div>
-</div><div class="wall" role="list" aria-label="Supported extensions"><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-linear"/></svg>Linear</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-notion"/></svg>Notion</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-github"/></svg>GitHub</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-slack"/></svg>Slack</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-cloudflare"/></svg>Cloudflare</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-tailscale"/></svg>Tailscale</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-aws"/></svg>AWS</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-gcp"/></svg>Google Cloud</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-gws"/></svg>Google Workspace</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-onlora"/></svg>Onlora</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-hyperliquid"/></svg>Hyperliquid</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-weread"/></svg>WeRead</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-mail"/></svg>Agent Mail</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-mcp"/></svg>Remote MCP</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-openapi"/></svg>OpenAPI</span><a class="badge more" href="docs/extensions/">and more<svg class="ic" aria-hidden="true"><use href="#arrow-up-right"/></svg></a></div></div></div></section>
-<section class="scene" id="schedule">
-<div class="wrap"><div class="intro"><div class="label">04 / Calendar + Triggers</div>
-<h2>On time. <span>Or when things change.</span></h2><p class="lead">Schedule a weekly roundup or let Brain watch quietly until something changes.</p></div>
-<div class="demo"><div class="watch"><img class="stk moon" width="460" height="468" loading="lazy" src="img/moon-460.webp" srcset="img/moon-460.webp 1x, img/moon-920.webp 2x" alt="A cat asleep on a crescent moon">
-<article class="stub"><div class="bar">Calendar<span>Monday</span></div><div class="big">9 AM</div><p>Weekly roundup</p><div class="verdict">Runs every week</div></article>
-<article class="stub"><div class="bar">Triggers<span>Watching</span></div><div class="big">Home server</div><p>Disk check failed twice</p><div class="verdict">Brain wakes up</div></article>
-</div></div></div></section>
+</div><div class="marks"><span><svg class="ic" aria-hidden="true"><use href="#a-claude"/></svg>Claude Code</span><span><svg class="ic" aria-hidden="true"><use href="#a-codex"/></svg>Codex</span><span><svg class="ic" aria-hidden="true"><use href="#a-grok"/></svg>Grok</span><span><svg class="ic" aria-hidden="true"><use href="#a-pi"/></svg>Pi</span><span><svg class="ic" aria-hidden="true"><use href="#a-opencode"/></svg>OpenCode</span><span><svg class="ic" aria-hidden="true"><use href="#a-antigravity"/></svg>Antigravity</span></div></div></div></section>
+<section class="scene flip" id="computer">
+<div class="wrap"><div class="intro"><div class="label">At home</div>
+<h2>It’s your computer. <span>Your files, your apps.</span></h2><p class="lead">Brain runs on a machine you own and works with the apps you connect. See its screen, or take over, from your phone.</p><div class="wall" role="list" aria-label="Some of the extensions"><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-gws"/></svg>Google Workspace</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-notion"/></svg>Notion</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-slack"/></svg>Slack</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-github"/></svg>GitHub</span><span class="badge" role="listitem"><svg class="ic" aria-hidden="true"><use href="#x-mail"/></svg>Agent Mail</span><a class="badge more" href="docs/extensions/">and more<svg class="ic" aria-hidden="true"><use href="#arrow-up-right"/></svg></a></div></div>
+<div class="demo"><div class="pair"><div class="phone"><img class="shot" width="360" height="500" loading="lazy" src="img/app-computers-720.webp" alt="The computer’s page: workbench is connected, with two more computers, Calendar, Screen and Extensions"></div>
+<div class="side"><img class="stk" width="560" height="392" loading="lazy" src="img/takeover-560.webp" srcset="img/takeover-560.webp 1x, img/takeover-1120.webp 2x" alt="A cat steering a desktop computer from a phone"></div></div></div></div></section>
 <section class="scene" id="ask">
-<div class="wrap"><div class="intro"><div class="label">05 / Needs you</div>
-<h2>Only when <span>Brain needs you.</span></h2><p class="lead">Get a push when a decision is yours and answer with one tap.</p></div>
+<div class="wrap"><div class="intro"><div class="label">When it matters</div>
+<h2>It asks <span>only when it must.</span></h2><p class="lead">Brain has its agents ask before they book, send or pay. One tap answers.</p></div>
 <div class="demo"><div class="device call"><img class="stk callcat" width="440" height="458" loading="lazy" src="img/call-440.webp" srcset="img/call-440.webp 1x, img/call-880.webp 2x" alt="A cat holding a phone"><div class="phone"><div class="decision">
-<button class="notice" aria-label="Open the pricing question"><b>Needs you</b><span>Pricing page</span></button>
-<div class="question"><div class="appbar"><img src="mark.png" width="25" height="25" alt=""> Brain <small>Demo</small></div><div class="questionText"><b>Pricing page</b><p>The page promises 14 days, but billing is set to 7. Which ships?</p></div>
-<div class="answers"><button>14 days, fix billing</button><button>7 days, fix the copy</button><button>Hold the page for now</button></div>
+<button class="notice" aria-label="Open the question"><b>Needs you</b><span>Venue for 80 guests</span></button>
+<div class="question"><div class="appbar"><img src="mark.png" width="25" height="25" alt=""> Brain <small>Demo</small></div><div class="questionText"><p>Garden Hall fits best: 90 seats, $850.</p><p><b>Book Garden Hall for Friday evening?</b></p></div>
+<div class="answers"><button>Book it <small>Brain’s pick</small></button><button>Keep looking</button><button>Not needed</button></div>
 <div class="answered" hidden><b role="status"></b></div></div></div></div></div></div></div></section>
-<section class="scene" id="take">
-<div class="wrap"><div class="intro"><div class="label">06 / Remote access</div>
-<h2>Take over <span>from your phone.</span></h2><p class="lead">Read a session, type in the terminal or tap directly on your computer’s screen.</p></div>
-<div class="demo"><div class="viewer"><div class="device console"><div class="phone"><div class="panes">
-<figure><div class="terminal"><b>Terminal · Demo</b><pre class="termresult">$ go test -race
-ok   limiter
-14 tests passed
-
-$ git status
-modified: window.go
-modified: window_test.go
-$ </pre></div></figure>
-<figure hidden><img width="360" height="778" loading="lazy" src="img/session-light-720.webp" srcset="img/session-light-360.webp 1x, img/session-light-720.webp 2x" class="" alt="A Worker session with tests and code changes"></figure>
-<figure hidden><div class="desk" role="img" aria-label="A Mac desktop seen through Screen: Chrome open on the pricing page, with the Dock below">
-<div class="mbar"><svg class="ic" aria-hidden="true"><use href="#lg-apple"/></svg><b>Chrome</b><i>Mon 9:41</i></div>
-<div class="mwin"><div class="mtitle"><i class="tl r"></i><i class="tl y"></i><i class="tl g"></i><span>example.com/pricing</span></div>
-<div class="mpage"><small>Pricing</small><h4>Try it free</h4><p class="trial">14-day trial</p><p class="mtxt">No card needed. Cancel any time.</p><span class="mbtn">Start trial</span>
-<svg class="cursor" viewBox="0 0 16 22" aria-hidden="true"><path d="M1.5 1.2v16.4l4.2-3.9 2.8 6.2 2.9-1.3-2.7-6 5.7-.3z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg></div></div>
-<div class="dock"><i class="d1"></i><i class="d2"></i><i class="d3"><img src="mark.png" width="38" height="38" alt=""></i><i class="d4">&gt;_</i><i class="d5"></i></div>
-</div></figure>
-</div></div><img class="stk takecat" width="560" height="392" loading="lazy" src="img/takeover-560.webp" srcset="img/takeover-560.webp 1x, img/takeover-1120.webp 2x" alt="A cat steering a desktop computer from a phone"></div><div class="tabs" role="group" aria-label="Phone controls"><button aria-pressed="true">Terminal</button><button aria-pressed="false">Session</button><button aria-pressed="false">Screen</button></div></div></div></div></section>
-<section id="gallery" aria-labelledby="gallery-title">
-  <div class="gallery-head">
-    <h2 id="gallery-title">Gallery</h2>
-    <button type="button" aria-label="Previous device" disabled><svg viewBox="0 0 40 28" aria-hidden="true"><path d="M36 13Q24 15 5 13M16 3Q10 10 4 13L17 24"/></svg></button>
-    <button type="button" aria-label="Next device"><svg viewBox="0 0 40 28" aria-hidden="true"><path d="M4 15Q19 13 35 15M23 4L36 15Q30 18 24 25"/></svg></button>
-  </div>
-  <div class="exhibits wrap">
-    <figure class="iphone">
-      <button type="button" aria-label="Enlarge iPhone" aria-haspopup="dialog">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="shots/gallery/iphone-dark.webp">
-          <img src="shots/gallery/iphone-light.webp" width="720" height="1565" loading="lazy" alt="Brain asks to approve a push, with two more questions waiting">
-        </picture>
-      </button>
-      <figcaption>iPhone</figcaption>
-    </figure>
-    <figure class="android">
-      <button type="button" aria-label="Enlarge Android" aria-haspopup="dialog">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="shots/gallery/android-dark.webp">
-          <img src="shots/gallery/android-light.webp" width="720" height="1600" loading="lazy" alt="Work groups requests and running tasks on an Android phone">
-        </picture>
-      </button>
-      <figcaption>Android</figcaption>
-    </figure>
-    <figure class="fold">
-      <button type="button" aria-label="Enlarge Foldable" aria-haspopup="dialog">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="shots/gallery/fold-dark.webp">
-          <img src="shots/gallery/fold-light.webp" width="1440" height="1200" loading="lazy" alt="Approving a push beside the Work list on an Android foldable">
-        </picture>
-      </button>
-      <figcaption>Foldable</figcaption>
-    </figure>
-    <figure class="widgets">
-      <button type="button" aria-label="Enlarge Widgets" aria-haspopup="dialog">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="shots/widget-needs-dark.webp">
-          <img src="shots/widget-needs-light.webp" width="720" height="338" loading="lazy" alt="A question waiting for an answer">
-        </picture>
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="shots/widget-small-dark.webp">
-          <img src="shots/widget-small-light.webp" width="360" height="363" loading="lazy" alt="A sleeping cat with one queued task">
-        </picture>
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="shots/widget-running-dark.webp">
-          <img src="shots/widget-running-light.webp" width="720" height="336" loading="lazy" alt="Three running tasks">
-        </picture>
-      </button>
-      <figcaption>Widgets</figcaption>
-    </figure>
-    <figure class="mac">
-      <button type="button" aria-label="Enlarge Mac" aria-haspopup="dialog">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="shots/gallery/mac-dark.webp">
-          <img src="shots/gallery/mac-light.webp" width="1620" height="1100" loading="lazy" alt="The Mac menu bar cat shows three requests above Brain’s conversation, running tasks and a Session open in the inspector">
-        </picture>
-      </button>
-      <figcaption>Mac</figcaption>
-    </figure>
-    <figure class="web">
-      <button type="button" aria-label="Enlarge Web" aria-haspopup="dialog">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="shots/gallery/web-dark.webp">
-          <img src="shots/gallery/web-light.webp" width="1600" height="1060" loading="lazy" alt="Brain and Work side by side in a desktop browser">
-        </picture>
-      </button>
-      <figcaption>Web</figcaption>
-    </figure>
-  </div>
-  <dialog aria-label="Enlarged screenshot">
-    <button type="button" aria-label="Close">×</button>
-    <div></div>
-  </dialog>
-</section>
 <section id="get"><div class="wrap">
-<img class="laptop" width="300" height="200" loading="lazy" src="img/laptop-300.webp" srcset="img/laptop-300.webp 1x, img/laptop-600.webp 2x" alt="Mewla napping on a laptop">
+<img class="stk getcat" width="700" height="455" loading="lazy" src="img/flight-700.webp" alt="Mewla flies a folded orange paper airplane">
 <h2>Get <span>Mewla</span></h2>
-<p class="lead">Keep your computer on with an agent like Claude Code or Codex signed in.</p>
+<ul class="need" id="needs">
+<li><b>A computer that stays on</b>Mac, Linux or Windows (beta).</li>
+<li><b>An agent, signed in</b>Claude Code, Codex or another. Its own plan or key pays for the work.</li>
+<li><b>Your trust</b>Agents run with your full permissions and can act without asking. <a href="docs/agents/#permission-bypass-risks">Read the risks</a></li>
+</ul>
 <div class="steps from-computer">
 <div><h3><b>1</b> Set up your computer</h3>
 <div class="choices" role="group" aria-label="Computer platform">
@@ -397,9 +308,6 @@ $ </pre></div></figure>
 <h3><b>3</b> Scan the code</h3>
 <p class="small">Your computer shows it. Scan it in the app.</p></li>
 </ol>
-<figure class="film from-phone"><div class="phone"><button type="button" aria-label="Play the film"><img width="540" height="1174" loading="lazy" src="film/first-minute.webp" alt="Brain answers what is running on the computer"><span><svg class="ic" aria-hidden="true"><use href="#play"/></svg></span></button><video hidden muted playsinline preload="none" width="540" height="1174"></video></div>
-<figcaption>First question, first answer · Demo</figcaption></figure>
-<aside>Agents run with your full permissions and can act without asking. <a href="docs/agents/#permission-bypass-risks">Read the risks<svg aria-hidden="true" class="ic"><use href="#arrow-up-right"/></svg></a></aside>
 </div></section>
 </main>
 <footer><img class="fcat" src="img/brain-380.webp" width="380" height="385" alt="" loading="lazy"><div class="wrap"><strong>Naps all day. Ships all night.</strong><a href="docs/">Docs</a><a href="https://github.com/daoleno/mewla">GitHub</a><a href="support/">Support</a><a href="privacy/">Privacy</a><a href="#top">Back to top<svg aria-hidden="true" class="ic"><use href="#arrow-up"/></svg></a></div></footer>

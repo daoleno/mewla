@@ -1,0 +1,169 @@
+/* The home page: a day with a personal agent. Over styles.css, which every page of the site shares. */
+.scene .wrap{grid-template-columns:42% 53%;column-gap:5%}
+.scene.flip .wrap{grid-template-columns:53% 42%}
+.scene.flip .intro{grid-column:2;grid-row:1}
+.scene.flip .demo{grid-column:1;grid-row:1}
+#found,#team,#ask,#get{background:var(--surface);--bg:var(--surface)}
+#morning,#night,#computer{background:var(--paper);--bg:var(--paper)}
+.airmail h2 span{white-space:normal}
+.intro .lead{margin-left:0;margin-right:0;max-width:440px}
+
+/* First screen */
+.hero .needs{margin:16px auto 0;font-size:15px;color:var(--muted);width:88%;text-wrap:balance}
+.hero .needs a{text-decoration:underline;text-underline-offset:4px}
+.first{display:none}
+[data-first=a] .first.a,[data-first=b] .first.b,[data-first=c] .first.c{display:block}
+.hero .lede b{font-weight:700}
+.stage{position:relative;display:flex;align-items:center;justify-content:center;gap:6%;width:min(90%,1040px);margin:0 auto}
+.stage>*{min-width:0}
+.stage .hcat{flex:none;width:min(40%,430px);height:auto;filter:var(--lift)}
+.stage .ticket{flex:none;width:390px;text-align:left}
+.ticket{position:relative;border:1.5px dashed var(--stitch);border-radius:18px;background:var(--stripe) top left/auto 8px repeat-x border-box,var(--paper);border-top-color:transparent;box-shadow:var(--shadow);padding:30px 24px 22px}
+.ticket .bar{margin-bottom:14px}
+.ticket .bar span{padding:3px 13px;border:1.5px dashed var(--stitch);border-radius:999px;transform:rotate(-2.5deg)}
+.ticket .row{font-size:16px}
+.ticket .row small{font-size:14px;opacity:1;color:var(--muted)}
+.ticket .row .ic{color:var(--soft)}
+.on{margin-left:auto;font-size:14px;white-space:nowrap;color:#246345}
+.on:before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:#3ba676;vertical-align:1px}
+.stage .phone{width:330px}
+.shot{display:block;width:100%;border-radius:28px}
+
+/* Words between a person and Brain */
+.say,.reply{width:fit-content;max-width:88%;font-size:17px;line-height:1.38}
+.say{margin:0 0 12px auto;padding:10px 17px;border-radius:21px 21px 5px 21px;background:var(--button);color:#fff}
+.reply{max-width:none}
+.reply+.pick{margin-top:14px}
+.pick{display:flex;gap:10px}
+.pick button{flex:1;min-height:48px;border:2px dashed var(--stitch);border-radius:999px;background:var(--surface);font-weight:700;font-size:16px}
+.pick button.yes{border-style:solid;border-color:transparent;background:var(--button);color:#fff}
+.pick button:hover:not([aria-pressed=true]){text-decoration:none}
+.picked{min-height:48px;margin-top:14px;display:flex;align-items:center;font-weight:700;color:#246345}
+.big{font:800 34px/1.05 InterDisplay,Arial,sans-serif;letter-spacing:-.045em}
+
+/* A real picture of the app beside a card and a cat */
+.pair{position:relative;display:flex;align-items:center;justify-content:center;max-width:620px;margin:auto}
+.pair .phone{width:330px}
+.side{position:relative;z-index:2;width:270px;margin-left:-34px;flex:none}
+.side .stk{display:block;width:210px;height:auto;margin:0 auto -14px}
+.side .ticket{padding:28px 20px 18px}
+.side .say{font-size:16px;margin-bottom:14px}
+.side p{margin-top:6px;font-size:16px}
+.from{display:block;margin-top:12px;padding-top:10px;border-top:1.5px dashed var(--hair);font-size:14px;color:var(--muted)}
+#found .side{width:250px;margin-left:-26px;align-self:flex-end}
+#found .side .stk{width:270px;max-width:none;margin:0 0 26px -10px}
+#computer .side{width:270px;margin-left:-40px;align-self:flex-end}
+#computer .side .stk{width:100%;margin:0 0 -6px}
+
+/* The night */
+.night{position:relative;max-width:520px;margin:auto;padding-top:190px}
+.night .moon{width:236px;margin-left:-118px}
+.log{list-style:none;margin:0;padding:0}
+.log li{display:flex;gap:18px;align-items:baseline;padding:11px 0;border-top:1px solid var(--hair);font-size:17px}
+.log li:first-child{border-top:0}
+.log time{flex:none;width:78px;color:var(--muted);font-variant-numeric:tabular-nums}
+.log .news{margin:8px -12px 0;padding:14px 12px;border:0;border-radius:14px;background:var(--button);color:#fff;font-weight:700}
+.log .news time{color:inherit}
+
+/* The team: three goals to try */
+#team{padding:76px 0;text-align:center}
+#team .wrap{display:block}
+#team .intro .lead{margin-left:auto;margin-right:auto;max-width:none}
+#team h2,#get h2{font-size:clamp(44px,5.2vw,80px)}
+#team .demo{max-width:none}
+#team .goals{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:26px auto 0}
+#team .goals button{padding:7px 18px;border:1.5px dashed var(--stitch);border-radius:999px;font-size:16px}
+#team .goals button[aria-pressed=true]{border-style:solid;border-color:transparent}
+#team .marks{margin-top:34px}
+
+/* Your computer */
+#computer .wall{justify-content:flex-start;margin-top:26px}
+.facts{list-style:none;margin:26px 0 0;padding:0;font-size:17px}
+.facts li{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--hair)}
+.facts .ic{color:var(--soft)}
+.facts a{text-decoration:underline;text-underline-offset:4px}
+
+/* Asks */
+.decision{min-height:400px;font-size:16px}
+.question{font-size:16px}
+.questionText p{font-size:16px}
+.answers button{font-size:16px;min-height:50px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.answers small{font-weight:400;font-size:14px;color:#4a5f86;white-space:nowrap}
+
+/* Get: what it needs, before the steps */
+.need{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;max-width:1000px;margin:36px auto 0;padding:0;list-style:none;text-align:left}
+.need li{padding:18px 20px;border:1.5px dashed var(--stitch);border-radius:16px;background:var(--paper);font-size:16px;line-height:1.4}
+.need b{display:block;margin-bottom:4px;font:800 20px/1.2 InterDisplay,Arial,sans-serif;letter-spacing:-.035em}
+.need a{text-decoration:underline;text-underline-offset:4px}
+#get .steps{margin-top:26px;margin-bottom:0}
+#get .getcat{display:block;width:min(70%,340px);margin:0 auto 18px;height:auto}
+
+@media(max-width:950px){
+.scene .intro .lead,#computer .wall{margin-left:auto;margin-right:auto}
+#computer .wall{justify-content:center}
+.facts{max-width:420px;margin:22px auto 0;text-align:left}
+}
+@media(max-width:800px){
+.stage{flex-direction:column;gap:10px}
+.stage .hcat{width:min(62%,250px)}
+.stage .ticket{width:min(100%,360px);padding:26px 18px 18px}
+.hero .needs{font-size:14px}
+.first.c .stage{display:block;width:min(92%,350px);padding-bottom:70px}
+.first.c .phone{width:86%;margin:0 0 0 auto}
+.first.c .hcat{position:absolute;z-index:3;left:-8px;bottom:0;width:190px}
+}
+@media(max-width:750px){
+.pair{display:block;width:min(100%,360px)}
+.pair .phone{width:min(92%,330px);margin:0 auto}
+.side,#found .side,#computer .side{width:min(100%,330px);margin:-46px auto 0}
+.side .stk{width:150px;margin:0 6px -16px auto}
+#found .side,#computer .side{margin-top:-64px;padding-left:22%}
+#found .side .stk,#computer .side .stk{width:100%;margin:0}
+.night{padding-top:150px}
+.night .moon{width:190px;margin-left:-95px}
+.log li{font-size:16px;gap:12px}
+.log time{width:70px}
+#team{padding:48px 0}
+#team .goals button{font-size:15px;padding:5px 13px}
+.need{grid-template-columns:1fr;gap:10px}
+.need li{padding:14px 18px}
+.answers button{font-size:16px;min-height:50px}
+.decision{min-height:400px}
+}
+@media(prefers-color-scheme:dark){
+:root:not([data-theme="light"]) .on,:root:not([data-theme="light"]) .picked{color:#b0eacd}
+}
+/* Engines without color-mix (Safari before 16.2, Chrome before 111) drop the shared rule's border. */
+.airmail nav .cta,.how{border:1px solid #6b84b8}
+@media(max-width:750px){
+#morning h2 span,#night h2 span,#team h2 span,#ask h2 span{display:block}
+#found .side{margin-top:-22px}
+#computer .side{margin-top:-52px}
+#team .goals{gap:6px}
+#team .goals button{padding:5px 12px}
+}
+.pair .phone{flex:0 1 330px;min-width:0}
+.hero .sky{margin-top:16px}
+.first.a .hcat{width:min(38%,370px)}
+.first.b .hcat{width:min(36%,350px)}
+@media(max-width:1150px) and (min-width:751px){
+.pair .side{width:46%}
+}
+@media(max-width:800px){
+.first.a .hcat{width:min(56%,220px)}
+.first.b .hcat{width:min(54%,210px)}
+.first.c .stage{padding-bottom:112px}
+}
+.night .ticket{padding-top:40px}
+@media(max-width:750px){
+/* A phone shows the part of each picture that the words are about. */
+.shot{object-fit:cover;object-position:top}
+#morning .shot{height:330px}
+#computer .shot{height:400px}
+.scene,#team{padding:42px 0}
+.need{gap:0;padding:4px 18px;border:1.5px dashed var(--stitch);border-radius:16px;background:var(--paper)}
+.need li{padding:13px 0;border:0;border-radius:0;background:none}
+.need li+li{border-top:1px solid var(--hair)}
+.need b{font-size:19px}
+#get{padding-top:36px}
+}

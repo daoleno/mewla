@@ -54,25 +54,39 @@ send.onclick = async () => {
   }, 1500)
 }
 
-// The film loads on the tap that plays it; a tap on it pauses, and the still comes back at the end.
-const film = one('.film video')
-const still = one('.film button')
-const showStill = shown => {
-  still.hidden = !shown
-  film.hidden = shown
-}
-still.onclick = () => {
-  if (!film.src) film.src = 'film/first-minute.mp4'
-  showStill(false)
-  film.play().catch(() => showStill(true))
-}
-film.onclick = () => film.paused ? film.play() : film.pause()
-film.onended = () => {
-  film.currentTime = 0
-  showStill(true)
-}
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
+
+// Three goals to try. Each row: agent, name, while it runs, once it is back.
+const GOALS = [
+  ['Plan a week in Portugal for four.', [
+    ['claude', 'Flights', 'Comparing 26 flights', 'Direct, $212 each'],
+    ['codex', 'Places to stay', 'Reading reviews', '3 near the beach'],
+    ['opencode', 'Day plan', 'Mapping the week', '7 days, one page']]],
+  ['Get Monday’s sales meeting ready.', [
+    ['claude', 'Sales totals', 'Checking orders', 'Matched 412 orders'],
+    ['codex', 'Feedback', 'Reading interviews', '3 quotes selected'],
+    ['opencode', 'Slides', 'Building the deck', '6 slides exported']]],
+  ['Fix the checkout bug and get it ready to ship.', [
+    ['claude', 'The fix', 'Tracing the cart', 'Found and fixed'],
+    ['codex', 'Tests', 'Running the suite', '148 tests passed'],
+    ['opencode', 'Release notes', 'Writing them up', 'Draft ready']]],
+]
 const tracks = all('.track')
 let workTimer
+function setGoal(index) {
+  const goal = GOALS[index]
+  one('.me').textContent = goal[0]
+  tracks.forEach((row, i) => {
+    const part = goal[1][i]
+    const name = row.querySelector('.jobname')
+    name.querySelector('use').setAttribute('href', '#a-' + part[0])
+    name.lastChild.textContent = part[1]
+    row.querySelector('progress').setAttribute('aria-label', part[1])
+    const status = row.querySelector('.status')
+    status.dataset.active = part[2]
+    status.dataset.done = part[3]
+  })
+}
 function runWork() {
   clearInterval(workTimer)
   const start = performance.now()
@@ -101,7 +115,13 @@ function runWork() {
   workTimer = setInterval(tick, 75)
   tick()
 }
-const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
+const goals = all('.goals button')
+goals.forEach((button, i) => button.onclick = () => {
+  goals.forEach(item => item.setAttribute('aria-pressed', item === button))
+  setGoal(i)
+  runWork()
+})
+
 if ('IntersectionObserver' in window && !reduceMotion.matches) {
   const observer = new IntersectionObserver(entries => {
     entries.forEach(entry => {
@@ -109,45 +129,12 @@ if ('IntersectionObserver' in window && !reduceMotion.matches) {
       observer.unobserve(entry.target)
       entry.target.classList.add('enter')
       if (entry.target.classList.contains('tracks')) runWork()
-      if (entry.target.id === 'take') typeDemo()
     })
   }, {threshold:0.16})
   all('.scene,#get,.tracks').forEach(scene => observer.observe(scene))
 } else runWork()
 
-// A lazy picture inside a hidden pane only starts downloading when the pane is shown, so every tap on a case
-// waited a full round trip to GitHub Pages. Fetch just ahead instead: the next pane once someone has stayed on a
-// viewer for a moment (not while flicking past, when the bandwidth belongs to the pictures coming into view) or
-// a pane is shown, and whatever a pointer or keyboard focus lands on.
-const warm = node => node?.querySelectorAll('img[loading="lazy"]').forEach(img => img.loading = 'eager')
-const dwell = 'IntersectionObserver' in window && new IntersectionObserver(entries => entries.forEach(entry => {
-  const viewer = entry.target
-  clearTimeout(viewer.dwelling)
-  if (entry.isIntersecting) viewer.dwelling = setTimeout(() => {
-    dwell.unobserve(viewer)
-    viewer.onstay()
-  }, 600)
-}), {threshold: 0.5})
-all('.viewer').forEach(viewer => {
-  const buttons = viewer.querySelectorAll('.tabs button')
-  const panes = viewer.querySelectorAll('figure')
-  buttons.forEach((button,index) => {
-    button.onpointerenter = button.onpointerdown = button.onfocus = () => warm(panes[index])
-    button.onclick = () => {
-      if (viewer.closest('#take') && index === 0) typeDemo()
-      buttons.forEach(item => item.setAttribute('aria-pressed', item === button))
-      panes.forEach((panel,i) => {
-        panel.hidden = i !== index
-        panel.scrollTop = 0
-      })
-      warm(panes[index + 1])
-    }
-  })
-  viewer.onstay = () => warm(panes[1])
-  dwell ? dwell.observe(viewer) : warm(viewer)
-})
-// "Get Mewla" scrolls past the whole page; start its picture with the press, not when the smooth scroll lands.
-all('a[href="#get"]').forEach(link => link.onpointerenter = link.onpointerdown = link.onfocus = () => warm(one('#get')))
+// The question on the phone. No replay button: it comes back by itself after a pause.
 let resetAsk
 const answers = one('.answers')
 const answered = one('.answered')
@@ -158,13 +145,12 @@ notice.onclick = () => {
   one('.question').classList.add('flash')
   one('.answers button').focus({preventScroll:true})
 }
-all('.answers button').forEach((button,i) => {
+all('.answers button').forEach((button, i) => {
   button.onclick = () => {
     one('.call').classList.add('engaged')
     notice.hidden = answers.hidden = true
     answered.hidden = false
-    one('.answered b').textContent = ['✓ Updating billing to 14 days.', '✓ Updating the page to 7 days.', '✓ Page on hold.'][i]
-    // No replay button: the question comes back by itself after a pause.
+    one('.answered b').textContent = ['✓ Booking Garden Hall.', '✓ Still looking.', '✓ Left as it is.'][i]
     clearTimeout(resetAsk)
     resetAsk = setTimeout(() => {
       notice.hidden = answers.hidden = false
@@ -174,135 +160,22 @@ all('.answers button').forEach((button,i) => {
   }
 })
 
-
-const result = one('.termresult')
-const script = result.textContent
-let typing
-function typeDemo() {
-  clearInterval(typing)
-  if (reduceMotion.matches) {
-    result.textContent = script
-    return
-  }
-  let length = 0
-  result.textContent = ''
-  typing = setInterval(() => {
-    result.textContent = script.slice(0, ++length)
-    if (length >= script.length) clearInterval(typing)
-  }, 30)
-}
-reduceMotion.addEventListener?.('change', () => {
-  if (reduceMotion.matches) {
-    typeDemo()
-    runWork()
-  }
-})
-
-const gallery = one('.exhibits')
-const devices = all('.exhibits figure')
-const arrows = all('.gallery-head button')
-function currentDevice() {
-  const center = gallery.scrollLeft + gallery.clientWidth / 2
-  return devices.findIndex(item => item.offsetLeft + item.offsetWidth >= center)
-}
-function updateArrows() {
-  const index = currentDevice()
-  arrows[0].disabled = index <= 0
-  arrows[1].disabled = index === devices.length - 1
-}
-arrows.forEach((button, i) => {
-  button.onclick = () => {
-    const item = devices[currentDevice() + (i ? 1 : -1)]
-    if (item) gallery.scrollTo({
-      left: item.offsetLeft + (item.offsetWidth - gallery.clientWidth) / 2,
-      behavior: reduceMotion.matches ? 'instant' : 'smooth'
-    })
-  }
-})
-gallery.addEventListener('scroll', updateArrows)
-window.addEventListener('resize', updateArrows)
-
-const enlarged = one('#gallery dialog')
-devices.forEach(item => {
-  item.querySelector('button').onclick = () => {
-    const pictures = Array.from(item.querySelectorAll('picture'), picture => picture.cloneNode(true))
-    enlarged.querySelector('div').replaceChildren(...pictures)
-    enlarged.setAttribute('aria-label', item.querySelector('figcaption').textContent)
-    enlarged.classList.remove('full')
-    enlarged.showModal()
-  }
-})
-enlarged.onclick = event => {
-  if (event.target.tagName === 'IMG') enlarged.classList.toggle('full')
-  else enlarged.close()
-}
-
-function setupDeck() {
-  const deck = one('.deck')
-  const slides = all('.slides article')
-  const pause = one('.pause')
-  let current = 0
-  let playing = !reduceMotion.matches
-  let timer
-  let visible = true
-
-  function show(index) {
-    current = (index + slides.length) % slides.length
-    slides.forEach((slide, i) => slide.inert = current !== i)
-    one('.count').textContent = [current + 1, slides.length].map(n => String(n).padStart(2, '0')).join(' / ')
-  }
-  function sync() {
-    clearInterval(timer)
-    if (playing && visible && !document.hidden) timer = setInterval(() => show(current + 1), 7000)
-    pause.setAttribute('aria-label', playing ? 'Pause slideshow' : 'Play slideshow')
-    pause.classList.toggle('paused', !playing)
-    one('.slides').setAttribute('aria-live', playing ? 'off' : 'polite')
-  }
-  function stop() {
-    playing = false
-    sync()
-  }
-  function step(delta) {
-    stop()
-    if (one('.slides').contains(document.activeElement)) one(delta > 0 ? '.next' : '.prev').focus({preventScroll:true})
-    show(current + delta)
-  }
-
-  one('.controls').hidden = false
-  pause.onclick = () => {
-    playing = !playing
-    sync()
-  }
-  one('.prev').onclick = () => step(-1)
-  one('.next').onclick = () => step(1)
-  one('.slides').onfocusin = stop
-  deck.onkeydown = event => {
-    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-      event.preventDefault()
-      step(event.key === 'ArrowRight' ? 1 : -1)
-    }
-  }
-  let start
-  deck.ontouchstart = event => start = event.touches.length === 1 ? event.touches[0] : null
-  deck.ontouchend = event => {
-    if (!start) return
-    const end = event.changedTouches[0]
-    const dx = end.clientX - start.clientX
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(end.clientY - start.clientY)) step(dx < 0 ? 1 : -1)
-  }
-  const options = all('.options button')
-  options.forEach(button => button.onclick = () => {
-    stop()
-    options.forEach(item => item.setAttribute('aria-pressed', item === button))
+// The dinner on the first screen.
+const dinner = one('.ticket[data-ask]')
+if (dinner) {
+  const pick = dinner.querySelector('.pick')
+  const picked = dinner.querySelector('.picked')
+  pick.querySelectorAll('button').forEach((button, i) => button.onclick = () => {
+    pick.hidden = true
+    picked.hidden = false
+    picked.textContent = i ? '✓ Still looking.' : '✓ Booking Lucca for 7:30.'
+    setTimeout(() => {
+      pick.hidden = false
+      picked.hidden = true
+    }, 7000)
   })
-  document.addEventListener('visibilitychange', sync)
-  reduceMotion.addEventListener?.('change', stop)
-  if ('IntersectionObserver' in window) {
-    new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting
-      sync()
-    }).observe(deck)
-  }
-  sync()
 }
-setupDeck()
+
+const warm = node => node?.querySelectorAll('img[loading="lazy"]').forEach(img => img.loading = 'eager')
+// "Get Mewla" scrolls past the whole page; start its picture with the press, not when the smooth scroll lands.
+all('a[href="#get"]').forEach(link => link.onpointerenter = link.onpointerdown = link.onfocus = () => warm(one('#get')))
