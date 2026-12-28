@@ -587,7 +587,7 @@ var daemonCommands = map[string]bool{
 	"connections": true, "watch": true, "friends": true, "providers": true,
 	"agents": true, "computers": true, "screen": true,
 	"resources": true, "gcloud": true, "aws": true, "gws": true,
-	"agent-use": true, "comic": true,
+	"agent-use": true, "comic": true, "feed": true,
 }
 
 // commandStateDir is the -state-dir a command line names, or "" for the

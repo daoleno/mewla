@@ -22,6 +22,22 @@ var notThePersons = []string{
 	watcher.TurnContinuationPrompt,
 }
 
+// FeedCardOpen and FeedCardClose are the lines around a card of the feed the
+// person discusses (feed.Card.Discuss): what is between them came from the web.
+const FeedCardOpen, FeedCardClose = "\n<mewla_feed_card>\n", "\n</mewla_feed_card>\n"
+
+// AboutFeedCard takes a message about a card of the feed apart: the card's
+// headline, and what the person wrote. ok is false for any other message.
+func AboutFeedCard(message string) (headline, words string, ok bool) {
+	_, card, framed := strings.Cut(message, FeedCardOpen)
+	card, words, closed := strings.Cut(card, FeedCardClose)
+	if !framed || !closed {
+		return "", "", false
+	}
+	headline, _, _ = strings.Cut(card, "\n")
+	return headline, words, true
+}
+
 // PersonsMessage says whether a prompt of Brain's is the person's own, not one
 // Mewla, an outside agent or Brain's own agent wrote: a Work event, Watch, an
 // activation, a continuation, a background task that ended.

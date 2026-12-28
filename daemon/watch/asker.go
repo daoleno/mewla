@@ -39,6 +39,8 @@ type AskerOptions struct {
 	// and Pi get no web here, so a run that needs it is never asked of them:
 	// with no Claude the Ask fails and says so.
 	Web bool
+	// SearchOnly leaves a Web run WebSearch alone: it opens no page itself.
+	SearchOnly bool
 	// Strict asks one executor only, the routed one or else the preferred: when
 	// it fails the Ask fails with its cause, and no other agent answers instead.
 	Strict bool
@@ -56,6 +58,7 @@ func NewAsker(options AskerOptions) *Asker {
 		budgetUSD:   options.BudgetUSD,
 		effort:      options.Effort,
 		web:         options.Web,
+		searchOnly:  options.SearchOnly,
 		strict:      options.Strict,
 		model:       options.Model,
 	}}
@@ -71,6 +74,13 @@ func (a *Asker) Ask(ctx context.Context, system, prompt, schema string) (json.Ra
 // be shown them here and fails.
 func (a *Asker) AskImages(ctx context.Context, system, prompt, schema string, images []string) (json.RawMessage, Usage, error) {
 	return a.judge.runAgentsWith(ctx, system, prompt, schema, images)
+}
+
+// Askable says why the next Ask would reach nobody, or nil: with no agent
+// installed for it, or none that gets the web when it needs that. It asks nothing.
+func (a *Asker) Askable() error {
+	_, err := a.judge.askable()
+	return err
 }
 
 // Expected names the executor and model the next Ask would use first, and

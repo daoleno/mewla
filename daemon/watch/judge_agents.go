@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -141,7 +142,8 @@ func (j *judge) runAgentsWith(ctx context.Context, system, prompt, schema string
 		return nil, Usage{}, err
 	}
 	route, _ := j.routed()
-	var failures []string
+	var failures []error
+	var spent Usage
 	for _, agent := range order {
 		path, err := j.lookPath(agent.name)
 		if err != nil {
@@ -155,12 +157,56 @@ func (j *judge) runAgentsWith(ctx context.Context, system, prompt, schema string
 			j.mu.Unlock()
 			return output, usage, nil
 		}
+		spent = spent.with(usage)
 		if ctx.Err() != nil {
-			return nil, usage, ctx.Err()
+			return nil, spent, ctx.Err()
 		}
-		failures = append(failures, agent.name+": "+err.Error())
+		failures = append(failures, fmt.Errorf("%s: %w", agent.name, err))
 	}
-	return nil, Usage{}, errors.New(strings.Join(failures, "; "))
+	if len(failures) == 1 {
+		return nil, spent, failures[0]
+	}
+	said := make([]string, len(failures))
+	for i, failure := range failures {
+		said[i] = failure.Error()
+	}
+	return nil, spent, errors.New(strings.Join(said, "; "))
+}
+
+// ErrRefused is in a run's error when the provider turned it away before the
+// model did anything: a model this sign-in does not have. Nothing was paid.
+var ErrRefused = errors.New("refused before it began")
+
+// with adds up what two runs took.
+func (u Usage) with(other Usage) Usage {
+	u.InputTokens += other.InputTokens
+	u.CacheCreationTokens += other.CacheCreationTokens
+	u.CacheReadTokens += other.CacheReadTokens
+	u.OutputTokens += other.OutputTokens
+	u.WebSearches += other.WebSearches
+	u.CostUSD += other.CostUSD
+	u.DurationMS += other.DurationMS
+	if other.Models != "" {
+		u.Models = strings.TrimPrefix(u.Models+","+other.Models, ",")
+	}
+	if len(other.ByModel) > 0 {
+		by := maps.Clone(u.ByModel)
+		if by == nil {
+			by = map[string]ModelUsage{}
+		}
+		for model, used := range other.ByModel {
+			had := by[model]
+			had.Input += used.Input
+			had.Output += used.Output
+			had.CacheRead += used.CacheRead
+			had.CacheWrite += used.CacheWrite
+			had.Searches += used.Searches
+			had.USD += used.USD
+			by[model] = had
+		}
+		u.ByModel = by
+	}
+	return u
 }
 
 // execute runs a command in the judgment directory, bound to the daemon.
@@ -225,7 +271,10 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 		prompt += "\n\nLook at each of these picture files with the Read tool before you answer: " + strings.Join(names, ", ")
 	}
 	if j.web {
-		tools = strings.TrimPrefix(tools+",WebSearch,WebFetch", ",")
+		tools = strings.TrimPrefix(tools+",WebSearch", ",")
+		if !j.searchOnly {
+			tools += ",WebFetch"
+		}
 	}
 	args := []string{"-p",
 		"--model", firstNonEmpty(route.Model, j.model, judgeClaudeModel),
@@ -269,17 +318,23 @@ func runClaude(ctx context.Context, j *judge, path string, route judgeRoute, sys
 	models := make([]string, 0, len(result.ModelUsage))
 	for model, raw := range result.ModelUsage {
 		models = append(models, model)
-		var used struct {
-			WebSearches int `json:"webSearchRequests"`
-		}
+		var used ModelUsage
 		if json.Unmarshal(raw, &used) == nil {
-			usage.WebSearches += used.WebSearches
+			usage.WebSearches += used.Searches
+			if usage.ByModel == nil {
+				usage.ByModel = map[string]ModelUsage{}
+			}
+			usage.ByModel[model] = used
 		}
 	}
 	sort.Strings(models)
 	usage.Models = strings.Join(models, ",")
 	if result.IsError || len(result.StructuredOutput) == 0 || string(result.StructuredOutput) == "null" {
-		return nil, usage, fmt.Errorf("no structured output (%s): %s", result.TerminalReason, excerpt(result.Result, 300))
+		err := fmt.Errorf("no structured output (%s): %s", result.TerminalReason, excerpt(result.Result, 300))
+		if result.IsError && usage.CostUSD == 0 && usage.OutputTokens == 0 {
+			err = fmt.Errorf("%w: %w", ErrRefused, err)
+		}
+		return nil, usage, err
 	}
 	return result.StructuredOutput, usage, nil
 }

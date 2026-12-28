@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/daoleno/mewla/daemon/connections"
+	"github.com/daoleno/mewla/daemon/publicweb"
 )
 
 func TestGenuiSwitchAndBuildAreSigned(t *testing.T) {
@@ -121,7 +122,7 @@ func TestACardsPictureComesFromOnloraAsADataURIWithItsCredit(t *testing.T) {
 
 func TestPicturesAreFetchedOnlyFromPublicAddresses(t *testing.T) {
 	for ip, want := range map[string]bool{"8.8.8.8": true, "198.18.0.7": true, "127.0.0.1": false, "10.1.2.3": false, "192.168.1.1": false, "169.254.1.1": false, "100.101.2.3": false, "::1": false} {
-		if got := publicAddress(net.ParseIP(ip)); got != want {
+		if got := publicweb.Public(net.ParseIP(ip)); got != want {
 			t.Errorf("%s: %v", ip, got)
 		}
 	}
