@@ -51,7 +51,8 @@ export class Reactions {
   on(piece: MessageReply, kept: PieceReaction | undefined): string {
     const key = keyOf(piece);
     const entry = this.waiting.get(key);
-    const known = entry?.sent && (entry.at ? (kept?.at ?? 0) >= entry.at : entry.emoji === (kept?.emoji ?? ""));
+    // Taken with no time: nothing ever stood there (or a computer from 0.5.29), so any dated word came after.
+    const known = entry?.sent && (entry.at ? (kept?.at ?? 0) >= entry.at : Boolean(kept?.at) || entry.emoji === (kept?.emoji ?? ""));
     if (known) this.waiting.delete(key);
     return entry && !known ? entry.emoji : kept?.emoji ?? "";
   }

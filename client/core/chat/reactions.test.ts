@@ -71,6 +71,20 @@ test("changed or taken back on another device before this chat was drawn again: 
   }
 });
 
+test("put on and taken back before the computer heard of either: another device's emoji shows", async () => {
+  const link = new Link();
+  link.state = "connecting";
+  const mine = start(link);
+  mine.react(piece("Hi."), "Hi.", "👍");
+  mine.react(piece("Hi."), "Hi.", "");
+  await settle();
+  link.back();
+  await settle();
+  link.asked[0]!.resolve({});
+  await settle();
+  expect(mine.on(piece("Hi."), on("❤️", 30))).toBe("❤️");
+});
+
 test("away, only the last one of each piece waits, over a restart, and goes once the computer is back", async () => {
   const away = new Link();
   away.state = "connecting";
