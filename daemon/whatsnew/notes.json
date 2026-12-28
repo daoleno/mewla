@@ -1,6 +1,12 @@
 {
   "releases": [
     {
+      "version": "0.5.24",
+      "date": "2026-12-28",
+      "highlights": [],
+      "fixes": []
+    },
+    {
       "version": "0.5.23",
       "date": "2026-12-28",
       "highlights": [],
