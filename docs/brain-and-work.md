@@ -159,6 +159,17 @@ you directly. A Work waiting on something with nothing asked is under
 recommends is tagged **Brain's pick**. Brain can ask while a Worker still holds
 the Work; the Worker keeps going.
 
+**Answer one part of a message.** Hold it (with a mouse: right-click). It lifts,
+with emoji over it and **Reply**, **Copy** and **Select text** under it. **Reply**
+quotes that part above your message, and Brain reads which Work and which words you
+mean, also when its reply spoke of several. A tap on the quote in your sent message
+goes back to it. With words selected, **Reply** quotes just those.
+
+An emoji is a light word to Brain. On a question it goes to Brain at once: a 👍 can
+be your yes, and Brain asks back when that is not clear or when money, sending or
+publishing hangs on it. On anything else Brain sees it with your next message. Tap
+the emoji to change it or take it back.
+
 **What Brain asks in chat** is a card in its reply: the question with its
 answers, or something only you can do, with **Done**. The same ask is a row in
 Needs you, answered there or here. It stays there until it is settled, however much is said after it and whether or not its Work is closed.

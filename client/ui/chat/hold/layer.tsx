@@ -95,7 +95,7 @@ export function createHoldLayer() {
     const pad = padOf(request);
     const piece = { x: request.box.x - pad.x, y: request.box.y - pad.top, width: request.box.width + 2 * pad.x, height: request.box.height + pad.top + pad.bottom };
     const place: HoldPlace = request.pointer
-      ? { ...placeAtPointer({ window, at: request.press, rows }), piece, offset: 0, cut: { above: false, below: false } }
+      ? { ...placeAtPointer({ window, at: request.press, rows, bare: !request.emoji }), piece, offset: 0, cut: { above: false, below: false } }
       : placeHold({ window, top: safe.top, bottom: Math.max(safe.bottom, keyboard), piece, press: request.press, side: request.side, rows });
     lift.set(0);
     pop.set(0);

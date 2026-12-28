@@ -64,13 +64,14 @@ export function placeHold(input: HoldPlaceInput): HoldPlace {
 export const POINTER = { emojiHeight: 44, cell: 38, menuWidth: 200, row: 34 } as const;
 
 /** A right click: the same emoji and menu as one block at the pointer, turned up or left where the window ends. */
-export function placeAtPointer(input: { window: { width: number; height: number }; at: { x: number; y: number }; rows: number }): { emoji: Box; menu: Box } {
+export function placeAtPointer(input: { window: { width: number; height: number }; at: { x: number; y: number }; rows: number; /** Only the menu: words selected, or a computer that keeps no emoji. */ bare?: boolean }): { emoji: Box; menu: Box } {
   const width = HOLD.cells * POINTER.cell + 12;
   const menu = input.rows * POINTER.row + 2 * HOLD.menuPad;
-  const total = POINTER.emojiHeight + 6 + menu;
+  const over = input.bare ? 0 : POINTER.emojiHeight + 6;
+  const total = over + menu;
   const x = clamp(input.at.x, 8, Math.max(8, input.window.width - 8 - width));
   const y = input.at.y + total + 8 <= input.window.height ? input.at.y : clamp(input.at.y - total, 8, Math.max(8, input.window.height - 8 - total));
-  return { emoji: { x, y, width, height: POINTER.emojiHeight }, menu: { x, y: y + POINTER.emojiHeight + 6, width: POINTER.menuWidth, height: menu } };
+  return { emoji: { x, y, width, height: POINTER.emojiHeight }, menu: { x, y: y + over, width: POINTER.menuWidth, height: menu } };
 }
 
 /**

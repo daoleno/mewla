@@ -1206,9 +1206,26 @@ itself: it attaches the Work to Brain's draft. The message then goes as
 `send_input` with `work_id`: Brain receives it framed with the Work
 (`WorkReplyBody`; a closed Work is reopened by the person's message first, whoever closed it, and Brain reads that it was reopened and continues in it; a retried request keeps the body it was admitted with), an open
 Work records it as `user.replied`, and the admission keeps `work_id` and the
-person's words so their bubble shows only those, under the Work's title. A
-close that races an in-flight Host delivery fails with
+person's words so their bubble shows only those, under the Work's title.
+`send_input` may also carry `reply_to` (`message_id`, `from` `brain` or `you`,
+`words`: the first words of the piece the person held and answers). Brain reads
+those words on a line of their own under the `Re:` line, or alone when the piece
+is about no Work, and the admission and its row keep `reply_to`. An app or a
+daemon from before leaves the field out or ignores it: the message is then its
+words, with its Work. A close that races an in-flight Host delivery fails with
 `brain_work_close_conflict`, and the app says to retry.
+
+**Emoji.** `brain_react` (`reply_to`, `work_id`, `text` the whole piece, `emoji`,
+empty to take it back) puts the person's emoji on a piece; the row carries them as
+`reactions`, and `takes_emoji` on the Brain snapshot says this computer keeps
+them. They are in `state/reactions.json` (`brain/reactions.go`), the newest 500
+pieces. On a piece that asks the person something (an open ask in its message, its
+Work's `question`, or a question in its words) Brain gets it after 2 s as the
+person's message, framed like a reply; its row is marked `aside`, so Chat shows
+only the badge. It closes no ask and no `question`, and reopens no Work: Brain
+does. On any other piece it costs no turn: the note beside Brain's next message or
+event names it once (again if that turn failed). Taken back before Brain read it,
+nothing is left; after, Brain is told so the same way.
 
 **Questions.** Brain sets `question` and up to four `choices` with
 `mewla brain work update -id <work> -status waiting -question "<q>" -choice
