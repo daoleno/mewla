@@ -84,7 +84,7 @@ export type AboutWork = { id: string; title: string };
 export type MessageReply = { messageId: string; from: "brain" | "you"; words: string; work?: AboutWork; /** The ask whose question the words are: the person's answer quotes it, and a tap goes to it. */ askId?: string; /** The whole piece on its way to the computer (`pieceBody`), which reads which ask stands in it; not in the thread. */ text?: string };
 
 /** Whether a quote is a question the person answered (an ask, or a Work's own), not a piece they replied to. */
-export const quotesQuestion = (reply: MessageReply): boolean => Boolean(reply.askId) || reply.messageId.startsWith("work:");
+export const quotesQuestion = (reply: MessageReply): boolean => Boolean(reply.askId) || reply.messageId.startsWith("work-question:");
 
 // components/terminal/InterfaceTimelinePlanTypes.ts
 export interface PlanTimelineItem {

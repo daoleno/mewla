@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/attachment"
 	"github.com/daoleno/mewla/daemon/memorysearch"
 	"github.com/daoleno/mewla/daemon/work"
@@ -109,7 +110,7 @@ func TestAnAnswerToAWorksOwnQuestionQuotesIt(t *testing.T) {
 	rows := userEvents(t, service, threadID)
 	to := rows[0].ReplyTo
 	if len(rows) != 1 || rows[0].Body != "The newest" || rows[0].WorkID != asked.ID || rows[0].Title != "Trip notes" ||
-		to == nil || to.Words != "Which copy should stay? The older one goes to the trash." || to.MessageID != "work:"+asked.ID {
+		to == nil || to.Words != "Which copy should stay? The older one goes to the trash." || to.MessageID != "work-question:"+asked.ID {
 		t.Fatalf("%+v %+v", rows, to)
 	}
 
@@ -149,6 +150,64 @@ func TestAPersonsOwnReplyKeepsItsQuote(t *testing.T) {
 	}
 }
 
+// An edited answer is sent as a reply quoting its ask. The ask keeps it, so its
+// card says what the person says now, and Brain reads which ask it was however
+// long the question, or whatever it links to.
+func TestAChangedAnswerReachesItsAsk(t *testing.T) {
+	store, service, fw, threadID := newUserActionService(t)
+	question := "Publish the [release notes](https://example.org/notes) " + strings.Repeat("with every line checked ", 10) + "tonight?"
+	brainSays(t, store, threadID, "m1", "```mewla-ask\n"+question+"\n+ Publish\n- Hold\n```")
+	if _, _, err := service.AnswerAsk(AskAnswer{ID: "a1", Text: "Publish", RequestID: "r1"}); err != nil {
+		t.Fatal(err)
+	}
+	quote := userEvents(t, service, threadID)[0].ReplyTo
+	if strings.Contains(quote.Words, "](") || !strings.HasSuffix(quote.Words, "…") || !strings.Contains(quote.MessageID, "m1") {
+		t.Fatalf("%+v", quote)
+	}
+	// As the app sends it: the quote as it shows it.
+	change := func(receipt, words string) string {
+		to := work.ConversationReplyTo{MessageID: quote.MessageID, From: "brain", Words: quote.Words, AskID: "a1"}
+		scope := "brain-thread:" + threadID
+		body := service.ReplyInputBody(receipt, scope, &to, words)
+		prepared, _, err := service.PrepareHostWorkInput("brain-host:@user-action", receipt, body, scope, WorkInput{Text: words, ReplyTo: &to})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fw.SendInputWithReceiptResult(prepared.HostSessionID, body, receipt); err != nil {
+			t.Fatal(err)
+		}
+		if err := service.AdmitHostUserInput(prepared); err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	body := change("chat-1", "Hold")
+	if !strings.Contains(body, "ask a1, already answered: \"Publish\"") || !strings.HasSuffix(body, "\nHold") {
+		t.Fatalf("Brain reads which ask: %q", body)
+	}
+	if got := store.shownAsks(); len(got) != 1 || got[0].State != asks.Answered || got[0].Answer != "Hold" {
+		t.Fatalf("%+v", got)
+	}
+	rows := userEvents(t, service, threadID)
+	if len(rows) != 2 || rows[1].Body != "Hold" || rows[1].ReplyTo.AskID != "a1" || rows[1].ReplyTo.Words != quote.Words {
+		t.Fatalf("%+v", rows)
+	}
+
+	// Asked again in other words: the old answer changes nothing of the new one,
+	// and each message's quote goes to the card it was answered on.
+	brainSays(t, store, threadID, "m2", "```mewla-ask a1\nPublish on Friday instead?\n+ Yes\n- No\n```")
+	if _, _, err := service.AnswerAsk(AskAnswer{ID: "a1", Text: "Yes", RequestID: "r2"}); err != nil {
+		t.Fatal(err)
+	}
+	change("chat-2", "Publish after all")
+	if got := store.shownAsks(); got[0].Answer != "Yes" {
+		t.Fatalf("%+v", got[0])
+	}
+	if first := userEvents(t, service, threadID)[0].ReplyTo; !strings.Contains(first.MessageID, "m1") {
+		t.Fatalf("the first answer's quote: %+v", first)
+	}
+}
+
 // Messages from before: replies sent on a Work's page before admissions named
 // their Work, and what only looks like the framing.
 func TestOldFramingsAreReadAsTheyWereSent(t *testing.T) {
@@ -174,6 +233,18 @@ func TestOldFramingsAreReadAsTheyWereSent(t *testing.T) {
 	}
 }
 
+// A title may hold what looks like the head's own id.
+func TestAWorksTitleDoesNotGiveTheQuoteItsID(t *testing.T) {
+	store, service, _, threadID := newUserActionService(t)
+	text := func(s string) *string { return &s }
+	item := parkOn(t, store, "Redo (work w-other) notes", WorkUpdate{Question: text("Which copy?")})
+	ownerReplies(t, service, item.ID, "Both", "r1")
+	rows := userEvents(t, service, threadID)
+	if len(rows) != 1 || rows[0].ReplyTo == nil || rows[0].ReplyTo.MessageID != "work-question:"+item.ID {
+		t.Fatalf("%+v", rows)
+	}
+}
+
 func TestWorkFramedReadsNotesFilesAndLongQuestions(t *testing.T) {
 	const head = "Re: T (work w1)\n"
 	files := []attachment.File{{Name: "a.png", Path: "/uploads/a.png"}}
@@ -184,6 +255,11 @@ func TestWorkFramedReadsNotesFilesAndLongQuestions(t *testing.T) {
 		{head + "(Its wait still stands: x.)\nfine", "fine", "", "fine"},
 		{head + "> Q?\n" + attachment.Message{Text: "this one", Files: files}.Render(), "this one", "Q?", "this one"},
 		{head + "> Q?\n" + attachment.Message{Files: files}.Render(), "", "Q?", ""},
+		{head + "> Q?\n· more\n" + attachment.Message{Files: files}.Render(), "", "Q?\n· more", ""},
+		// Nothing was asked: the person's own first lines are no question and no note.
+		{head + "> Shall I put it live?\nYes", "> Shall I put it live?\nYes", "", "> Shall I put it live?\nYes"},
+		{head + "(Its wait still stands: x.)\n> Shall I?\nYes", "> Shall I?\nYes", "", "> Shall I?\nYes"},
+		{head + "(maybe) later", "(maybe) later", "", "(maybe) later"},
 	} {
 		if question, text := workFramed(c.body, c.wrote); question != c.question || text != c.text {
 			t.Errorf("%q: question %q text %q", c.body, question, text)
