@@ -663,3 +663,30 @@ func TestWhatBrainLearnedStandsApartAndTakenBackStaysAway(t *testing.T) {
 		t.Errorf("%d learned of %d", learned, len(kept.Said))
 	}
 }
+
+// The person asks for something new: what the last reading left over is the
+// least of what it chose, and of them as they were then.
+func TestARoundOnTopReadsThePersonAnew(t *testing.T) {
+	r := newRig(t)
+	r.many(topicsRound + 2)
+	_ = r.Set(true)
+	look := func() { r.look(t.Context(), func() []time.Time { return nil }, time.UTC) }
+	look()
+	if err := r.Again(); err != nil {
+		t.Fatal(err)
+	}
+	r.Now = func() time.Time { return noon.Add(time.Minute) }
+	look()
+	kept, _ := r.Store.now()
+	if len(kept.Rounds) != 2 || r.read.calls != 2 || kept.Rounds[1].Follows != "" || len(kept.Rounds[1].Lines) != topicsRound || kept.Rounds[1].Lines[0].Topic != "Topic 1" {
+		t.Errorf("read %d times, %+v", r.read.calls, kept.Rounds)
+	}
+	// What is left is still there for going on from it, without another reading.
+	if err := r.More(kept.Rounds[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	r.Now = func() time.Time { return noon.Add(2 * time.Minute) }
+	if look(); r.read.calls != 2 {
+		t.Errorf("read %d times", r.read.calls)
+	}
+}

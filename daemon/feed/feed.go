@@ -159,7 +159,7 @@ type state struct {
 	// Heard counts what was said and taken back: topics chosen before that are
 	// not looked for any more.
 	Heard int `json:"heard,omitempty"`
-	// Next are the topics left for the next round.
+	// Next are the topics left for the round that goes on from the last.
 	Next *plan `json:"next,omitempty"`
 	// Lost is what rounds cost that were given up before they were made.
 	Lost []Lost `json:"lost,omitempty"`
