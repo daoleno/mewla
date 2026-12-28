@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -257,4 +258,53 @@ func AddToPath(dir string) bool {
 		return os.Setenv("PATH", dir) == nil
 	}
 	return os.Setenv("PATH", current+string(os.PathListSeparator)+dir) == nil
+}
+
+// SessionShell is shared by interactive Sessions and the updater probe.
+func SessionShell() string {
+	// Windows: the launch script always runs in `mewla sh`. $SHELL there is
+	// whatever started the daemon (OpenSSH sets it to cmd.exe), never a POSIX
+	// shell to hand the script to.
+	if runtime.GOOS == "windows" {
+		return "/bin/sh"
+	}
+	if shell := loginShellFromPasswd(); shell != "" {
+		return shell
+	}
+	if shell := strings.TrimSpace(os.Getenv("SHELL")); shell != "" {
+		return shell
+	}
+	return "/bin/sh"
+}
+
+func loginShellFromPasswd() string {
+	currentUser, err := user.Current()
+	if err != nil {
+		return ""
+	}
+
+	passwd, err := os.ReadFile("/etc/passwd")
+	if err != nil {
+		return ""
+	}
+
+	username := strings.TrimSpace(currentUser.Username)
+	uid := strings.TrimSpace(currentUser.Uid)
+	for _, line := range strings.Split(string(passwd), "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Split(line, ":")
+		if len(fields) < 7 {
+			continue
+		}
+		if fields[0] != username && fields[2] != uid {
+			continue
+		}
+		shell := strings.TrimSpace(fields[6])
+		if shell != "" {
+			return shell
+		}
+	}
+	return ""
 }

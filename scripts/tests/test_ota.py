@@ -7,6 +7,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("ota", ROOT / "scripts/lib/ota.py")
@@ -31,6 +32,10 @@ class Fixture:
             "client/ui/App.tsx": "export default 1\n",
             "client/ota/keys.json": json.dumps({"roots": ["r"], "publicKey": "p"}),
             "client/android/app/Main.kt": "fun main() {}\n",
+            "client/android/app/src/test/java/MainTest.kt": "fun test() {}\n",
+            "client/ios/Sources/Main.swift": "let a = 1\n",
+            "client/ios/Tests/MainTests.swift": "let t = 1\n",
+            "client/ios/UITests/stub.c": "int t;\n",
             "client/ios/project.yml": 'settings:\n  base:\n    MARKETING_VERSION: "0.4.90"\n    CURRENT_PROJECT_VERSION: "49099"\n    MEWLA_APP_VERSION: "0.4.90"\n    MEWLA_TESTFLIGHT_VERSION: "0.4.9"\n    OTHER: "x"\n',
             "client/native/terminal/a.cpp": "int a;\n",
             "native/terminal-vt/native.lock.json": "{}\n",
@@ -82,6 +87,33 @@ class NativeKeyTests(Fixture, unittest.TestCase):
                 key = ota.native_key("android", self.root)
                 self.edit(path, old, new)
                 self.assertNotEqual(ota.native_key("android", self.root), key)
+
+    def test_a_hosts_tests_are_no_part_of_its_app(self):
+        before = {platform: ota.native_key(platform, self.root) for platform in ota.PLATFORMS}
+        self.edit("client/android/app/src/test/java/MainTest.kt", "test", "test2")
+        self.edit("client/ios/Tests/MainTests.swift", "1", "2")
+        (self.root / "client/ios/UITests/stub.c").unlink()
+        (self.root / "client/ios/UITests/NewTests.swift").write_text("let n = 1\n")
+        git(self.root, "add", ".")
+        self.assertEqual({platform: ota.native_key(platform, self.root) for platform in ota.PLATFORMS}, before)
+        # Only the hosts' own test folders: the same names elsewhere count.
+        for path in ("client/native/src/test/a.cpp", "client/ios/Sources/Tests/a.swift", "client/android/app/src/testing/a.kt"):
+            with self.subTest(path=path):
+                keys = [ota.native_key(platform, self.root) for platform in ota.PLATFORMS]
+                (self.root / path).parent.mkdir(parents=True)
+                (self.root / path).write_text("a\n")
+                git(self.root, "add", ".")
+                self.assertNotEqual([ota.native_key(platform, self.root) for platform in ota.PLATFORMS], keys)
+
+    def test_the_released_apps_native_code_keeps_its_feeds_name_until_it_changes(self):
+        key = ota.native_key("ios", self.root)
+        with mock.patch.object(ota, "RELEASED", {("ios", key): "0123456789ab"}):
+            self.assertEqual(ota.native_key("ios", self.root), "0123456789ab")
+            self.assertTrue(ota.config("ios", "0.4.91", self.root)["url"].endswith("/ota-ios-0123456789ab/latest.json"))
+            self.edit("client/ios/Tests/MainTests.swift", "1", "2")
+            self.assertEqual(ota.native_key("ios", self.root), "0123456789ab")
+            self.edit("client/ios/Sources/Main.swift", "1", "2")
+            self.assertNotIn(ota.native_key("ios", self.root), ("0123456789ab", key))
 
     def test_each_platform_has_its_own_host(self):
         android = ota.native_key("android", self.root)

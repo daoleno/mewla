@@ -119,6 +119,13 @@ describe("the Calendar tab", () => {
     expect(app.texts()).toContain("None");
   }, 20_000);
 
+  test("a quiet item says it comes in chat, and the phone is asked for no alert of it", async () => {
+    const app = await calendarApp({ calendar_items: [item("Asleep by midnight", 1, { quiet: true })] });
+    await app.waitFor("id:calendar-item-Asleep by midnight", SLOW);
+    await app.press("id:calendar-item-Asleep by midnight");
+    await app.waitFor("text:Reminder · In chat", SLOW);
+  }, 20_000);
+
   test("the headline counts today, Month shows today's card under the month, and Today goes back to the whole agenda", async () => {
     const { app } = await monthSelectionAt("2026-11-22T12:00:00+08:00");
     await app.waitFor("text:Call the bank");

@@ -87,6 +87,16 @@ type Item struct {
 	// due the phone is alerted; nil means the kind's default (see AlertLead).
 	// A reminder alerts at its time. Brain sets it from chat.
 	AlertLeadMinutes *int `json:"alert_lead_minutes,omitempty"`
+	// A quiet reminder never rings: Brain hears of one with a message the person
+	// sends near its time (passing.go).
+	Quiet bool `json:"quiet,omitempty"`
+	// NotedAt is when the item last went to Brain with a message, EditedAt when
+	// it was last changed, and CountsFrom the day from which a repeating quiet
+	// item is told: its first, the one it was moved to, or the one after it was
+	// done. Only the daemon sets them.
+	NotedAt    *time.Time `json:"noted_at,omitempty"`
+	EditedAt   *time.Time `json:"edited_at,omitempty"`
+	CountsFrom *time.Time `json:"counts_from,omitempty"`
 	// SnoozedUntil moves the next alert to that instant. Only Snooze sets it;
 	// the alert it fires, an edit or the next occurrence clears it.
 	SnoozedUntil *time.Time `json:"snoozed_until,omitempty"`
@@ -166,6 +176,9 @@ func (i Item) Validate() error {
 	}
 	if i.Kind != KindScheduledAction && i.HasActionChoice() {
 		return fmt.Errorf("only a scheduled_action takes an executor, model or reasoning")
+	}
+	if i.Quiet && i.Kind != KindReminder {
+		return fmt.Errorf("only a reminder can be quiet: an event or a deadline rings, and a scheduled_action runs")
 	}
 	switch i.Kind {
 	case KindEvent:
@@ -269,6 +282,7 @@ func cloneItem(item Item) Item {
 	item.SnoozedUntil = cloneTime(item.SnoozedUntil)
 	item.AlertedAt = cloneTime(item.AlertedAt)
 	item.AckedAt = cloneTime(item.AckedAt)
+	item.NotedAt, item.EditedAt, item.CountsFrom = cloneTime(item.NotedAt), cloneTime(item.EditedAt), cloneTime(item.CountsFrom)
 	if item.AlertLeadMinutes != nil {
 		lead := *item.AlertLeadMinutes
 		item.AlertLeadMinutes = &lead

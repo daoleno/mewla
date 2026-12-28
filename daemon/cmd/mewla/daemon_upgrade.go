@@ -87,7 +87,8 @@ type inPlaceRestarter struct {
 	startup  startupSnapshot
 	stateDir string
 	// updating: the daemon is installing an update of its own.
-	updating func() bool
+	updating        func() bool
+	agentInstalling func() bool
 	// probe runs the executable's `version --json`; tests replace it.
 	probe   func(executable string) (string, error)
 	restart func(*daemonReexec)
@@ -96,8 +97,8 @@ type inPlaceRestarter struct {
 	accepted bool
 }
 
-func newInPlaceRestarter(stateDir string, updating func() bool, restart func(*daemonReexec)) *inPlaceRestarter {
-	return &inPlaceRestarter{startup: daemonStartup, stateDir: stateDir, updating: updating, probe: probeExecutableVersion, restart: restart}
+func newInPlaceRestarter(stateDir string, updating, agentInstalling func() bool, restart func(*daemonReexec)) *inPlaceRestarter {
+	return &inPlaceRestarter{startup: daemonStartup, stateDir: stateDir, updating: updating, agentInstalling: agentInstalling, probe: probeExecutableVersion, restart: restart}
 }
 
 // probeExecutableVersion is the version executable reports.
@@ -132,6 +133,9 @@ func (r *inPlaceRestarter) handle(version string) control.Response {
 	if r.updating != nil && r.updating() {
 		return control.ErrorResponse("upgrade_in_progress", "Mewla is installing an update of its own; try again when it has restarted")
 	}
+	if r.agentInstalling != nil && r.agentInstalling() {
+		return control.ErrorResponse("agent_installing", "Waiting for an agent update to finish")
+	}
 	executable := r.startup.Executable
 	if executable == "" {
 		return control.ErrorResponse("upgrade_no_executable", "Mewla cannot tell which file it was started from")
@@ -147,6 +151,11 @@ func (r *inPlaceRestarter) handle(version string) control.Response {
 	defer r.mu.Unlock()
 	if r.accepted {
 		return control.ErrorResponse("upgrade_in_progress", "Mewla is already restarting")
+	}
+	// The executable probe can take seconds. Check once more before
+	// committing the restart, just as at the automatic quiet point.
+	if r.agentInstalling != nil && r.agentInstalling() {
+		return control.ErrorResponse("agent_installing", "Waiting for an agent update to finish")
 	}
 	r.accepted = true
 	stops := make(chan os.Signal, 1)

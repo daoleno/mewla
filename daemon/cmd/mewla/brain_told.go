@@ -22,8 +22,9 @@ import (
 )
 
 // Brain is told a few things beside every message, on Mewla's word and not as
-// the person's: how it asks and what is still open (package asks), and comics
-// while the Labs switch is on. A Claude host asks with a hook (WithTurnHooks),
+// the person's: how it asks and what is still open (package asks), comics while
+// the Labs switch is on, and, with a message the person wrote, what just came
+// near for them (calendar.Store.Passing). A Claude host asks with a hook (WithTurnHooks),
 // a Codex host gets it beside the message (codexEvents.send). Another agent as
 // Brain is not told.
 //
@@ -43,7 +44,8 @@ const brainNoteTimeout = 2 * time.Second
 // runBrainHook reads one hook payload and prints what Claude is told.
 func runBrainHook(stateDir string, in io.Reader, out io.Writer) {
 	payload, _ := io.ReadAll(io.LimitReader(in, 4<<20))
-	if asked, err := claude.Parse(payload); err == nil && asked.HookEvent == "PermissionRequest" {
+	asked, err := claude.Parse(payload)
+	if err == nil && asked.HookEvent == "PermissionRequest" {
 		// Without a daemon the prompt stays on the screen, where the watcher
 		// finds it once one is back.
 		if resp, err := brainAgentEvent(stateDir, payload, hookEnv(os.Getenv)); err == nil && resp.OK {
@@ -53,7 +55,7 @@ func runBrainHook(stateDir string, in io.Reader, out io.Writer) {
 	}
 	end, ended := claude.ParseTurnEnd(payload)
 	if !ended {
-		_, _ = io.WriteString(out, brainPromptContext(stateDir, askBrainNote(stateDir)))
+		_, _ = io.WriteString(out, brainPromptContext(stateDir, askBrainNote(stateDir, personsMessage(asked.Prompt))))
 		return
 	}
 	switch {
@@ -94,13 +96,27 @@ func brainTurnContext(stateDir, askNote string) map[string]string {
 
 // codexTurnContext is what a Codex host is sent: the same, with how it asks
 // said again beside every message (asks.CodexLine).
-func codexTurnContext(stateDir, askNote string) map[string]string {
-	return brainTurnContext(stateDir, strings.TrimSpace(asks.CodexLine+"\n"+askNote))
+func codexTurnContext(stateDir, askNote, passing string) map[string]string {
+	notes := brainTurnContext(stateDir, strings.TrimSpace(asks.CodexLine+"\n"+askNote))
+	if passing != "" {
+		notes["mewla.passing"] = passing
+	}
+	return notes
 }
 
-// askBrainNote is the daemon's note about asks, else what the asks' file says.
-func askBrainNote(stateDir string) string {
-	if resp, err := brainAgentEvent(stateDir, []byte(`{}`), nil); err == nil && resp.OK {
+// personsMessage is the brain.MessageKey of a prompt the person wrote, or "".
+func personsMessage(prompt string) string {
+	if !brain.PersonsMessage(prompt) {
+		return ""
+	}
+	return brain.MessageKey(prompt)
+}
+
+// askBrainNote is what the daemon has to say with a message, else what the
+// asks' file says of open asks.
+func askBrainNote(stateDir, message string) string {
+	payload, _ := json.Marshal(brainHookFacts{Message: message})
+	if resp, err := brainAgentEvent(stateDir, payload, nil); err == nil && resp.OK {
 		return resp.HookOutput
 	}
 	root, err := brain.DefaultRoot()
@@ -108,6 +124,14 @@ func askBrainNote(stateDir string) string {
 		return ""
 	}
 	return asks.NoteFromFile(brain.AsksPath(root), time.Now().UTC())
+}
+
+// brainHookFacts is what the hook tells the daemon of a turn.
+type brainHookFacts struct {
+	// Unstated: a reply went back once and still does not say what it needs.
+	Unstated bool `json:"unstated,omitempty"`
+	// Message is the brain.MessageKey of the prompt when it is the person's own.
+	Message string `json:"message,omitempty"`
 }
 
 func brainAgentEvent(stateDir string, payload json.RawMessage, env map[string]string) (control.Response, error) {
@@ -136,9 +160,7 @@ func (s *agentEventService) handleBrain(req control.AgentEventRequest) control.R
 		// The host's prompt stays on its screen.
 		return control.Response{OK: true}
 	}
-	var said struct {
-		Unstated bool `json:"unstated"`
-	}
+	var said brainHookFacts
 	if json.Unmarshal(req.Payload, &said) == nil && said.Unstated {
 		logUnstatedReply(work.WorkerProviderClaude)
 		return control.Response{OK: true}
@@ -146,7 +168,11 @@ func (s *agentEventService) handleBrain(req control.AgentEventRequest) control.R
 	if s.brainNote == nil {
 		return control.ErrorResponse("brain_unavailable", "Brain is not configured")
 	}
-	return control.Response{OK: true, HookOutput: s.brainNote()}
+	notes := []string{s.brainNote()}
+	if said.Message != "" && s.passing != nil {
+		notes = append(notes, s.passing(said.Message))
+	}
+	return control.Response{OK: true, HookOutput: strings.TrimSpace(strings.Join(notes, "\n"))}
 }
 
 func logUnstatedReply(provider string) {

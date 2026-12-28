@@ -55,6 +55,7 @@ export function AgentVersions(props: { server: StoredServer; up: boolean; childr
 
   const AgentRow = (p: { agent: AgentVersion }) => {
     const note = () => behindNote(p.agent);
+    const retryable = () => note()?.action === "retry" || note()?.action === "repair";
     const busy = () => sending() || (asked() && Boolean(p.agent.updating));
     const id = () => `computer-agent-${p.agent.id}`;
     return (
@@ -65,9 +66,11 @@ export function AgentVersions(props: { server: StoredServer; up: boolean; childr
             <Icon name="alert-circle" size={16} tone="soft" />
             <Text testID={`${id()}-note`} class="min-w-0 flex-1 text-sub text-muted-foreground">{n().text}</Text>
           </View>
-          <If when={unanswered() && n().action === "retry"}><Text testID={`${id()}-unanswered`} class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{`${props.server.name || "Your computer"} didn't answer`}</Text></If>
-          <If when={n().action === "retry"}><View class="flex-row"><RowButton testID={`${id()}-retry`} label="Try again" busy={busy()} onPress={() => void retry()} /></View></If>
-          <If when={n().action === "copy"}><View class="flex-row"><RowButton testID={`${id()}-copy`} label={copied() === p.agent.id ? "Copied" : "Copy command"} onPress={() => void copy(p.agent)} /></View></If>
+          <If when={unanswered() && retryable()}><Text testID={`${id()}-unanswered`} class="text-sub text-muted-foreground" android={{ accessibilityLiveRegion: "polite" }}>{`${props.server.name || "Your computer"} didn't answer`}</Text></If>
+          <If when={n().action}><View class="flex-row flex-wrap gap-2">
+            <If when={n().action === "copy" || n().action === "repair"}><RowButton testID={`${id()}-copy`} label={copied() === p.agent.id ? "Copied" : "Copy command"} onPress={() => void copy(p.agent)} /></If>
+            <If when={retryable()}><RowButton testID={`${id()}-retry`} label="Try again" busy={busy()} onPress={() => void retry()} /></If>
+          </View></If>
         </View>}</If>} />
     );
   };

@@ -242,6 +242,15 @@ func (n *notifier) phrases() phrases {
 	return phrasesFor(code)
 }
 
+func (n *notifier) zone() *time.Location {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.state.Device.TimeZone == "" {
+		return nil
+	}
+	return n.location()
+}
+
 func (n *notifier) location() *time.Location {
 	if zone := n.state.Device.TimeZone; zone != "" {
 		if loc, err := time.LoadLocation(zone); err == nil {

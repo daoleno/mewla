@@ -46,7 +46,7 @@ type codexEvents struct {
 	socketSource func(workerID string) string
 	// notes are what the agent is told beside a message to it (StartTurn), nil
 	// for a Session that is told nothing. Set before the first Session.
-	notes func(sessionID string) map[string]string
+	notes func(sessionID, message string) map[string]string
 	// stated says whether a Session's replies must say what they need from the
 	// person (Brain's host; codexStatement). Set before the first Session.
 	stated func(sessionID string) bool
@@ -656,7 +656,7 @@ func (c *codexEvents) send(sessionID, payload, receipt string, begin func() erro
 	defer cancel()
 	var notes map[string]string
 	if c.notes != nil {
-		notes = c.notes(sessionID)
+		notes = c.notes(sessionID, payload)
 	}
 	if _, err := client.StartTurn(ctx, thread, receipt, payload, notes); err != nil {
 		// A refusal came back from the server: the message was not taken.

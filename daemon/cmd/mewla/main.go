@@ -696,11 +696,15 @@ func runDaemon(args []string, stderr io.Writer) error {
 		codexAdapter = &adapter
 		adapters.Register(codexadapter.Provider, adapter)
 		codexFollow = newCodexEvents(ctx, eventHub)
-		codexFollow.notes = func(sessionID string) map[string]string {
+		codexFollow.notes = func(sessionID, message string) map[string]string {
 			if sessionID != brainService.CurrentHostSessionID() {
 				return nil
 			}
-			return codexTurnContext(authManager.StorageDir(), brainService.AskNote())
+			near := ""
+			if key := personsMessage(message); key != "" && agentEvents.passing != nil {
+				near = agentEvents.passing(key)
+			}
+			return codexTurnContext(authManager.StorageDir(), brainService.AskNote(), near)
 		}
 		codexFollow.doneAt = delegatedDoneAt(brainStore.Turn)
 		codexFollow.stated = func(sessionID string) bool { return sessionID == brainService.CurrentHostSessionID() }
@@ -733,8 +737,8 @@ func runDaemon(args []string, stderr io.Writer) error {
 		senders, stops = append(senders, piFollow.send), append(stops, piFollow.interrupt)
 	}
 	agentKeeper := newAgentKeeper(authManager.StorageDir(), besideInstalledMewla(), w, brainService)
+	w.SetAgentLaunchGate(func(command string) error { return launchingAgent(ctx, agentKeeper, command) })
 	w.SetHiddenLaunchAdapter(func(executorID, command string) (agentevents.Launch, error) {
-		launchingAgent(agentKeeper, command) // Brain's own, before anything wraps the command
 		switch providerOf(execs, executorID, command) {
 		case claudeadapter.Provider:
 			return agentevents.Launch{Command: claudeadapter.WithTurnHooks(command, hostHook)}, nil
@@ -1075,7 +1079,6 @@ func runDaemon(args []string, stderr io.Writer) error {
 	phoneManager := phone.NewManager(phone.Options{})
 	agentUse.SetPhone(phoneManager.Status)
 	w.SetAgentTools(func(command string, worker bool) string {
-		launchingAgent(agentKeeper, command)
 		// The screen and the phone act for a named Worker, so only sessions that
 		// carry their Worker identity get them.
 		computer := worker && agentUse.ComputerReady()
@@ -1130,7 +1133,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 	watchAppHost(ctx, authManager.StorageDir(), updater.quietWhat, func() { restartDaemon(errDaemonRestart) })
 	srv.SetDaemonUpdater(updater)
 	controlHandler.addr = cfg.addr
-	controlHandler.restarter = newInPlaceRestarter(authManager.StorageDir(), updater.Updating,
+	controlHandler.restarter = newInPlaceRestarter(authManager.StorageDir(), updater.Updating, agentKeeper.Installing,
 		func(r *daemonReexec) { restartDaemon(r) })
 	go updater.Run(ctx)
 	srv.SetAgentKeeper(agentKeeper)
@@ -1653,6 +1656,12 @@ func runDaemon(args []string, stderr io.Writer) error {
 		}
 		return err
 	})
+	brainStore.OnHostReply(func(reply brain.HostReply) {
+		usageHostReply(reply)
+		if reply.Person && reply.Failure != nil {
+			calendarStore.PassingFailed(reply.Message)
+		}
+	})
 	srv.SetCalendar(calendarStore, calendarScheduler)
 	if triggerEngine != nil {
 		srv.SetTriggers(triggerEngine)
@@ -1698,6 +1707,7 @@ func runDaemon(args []string, stderr io.Writer) error {
 			return watch.Presence{Foreground: presence.Foreground, ForegroundKnown: presence.ForegroundKnown, Connected: presence.Connected, Viewing: presence.Viewing}
 		})
 		pusher.SetObserver(watchCollector)
+		agentEvents.passing = func(message string) string { return calendarStore.Passing(watchCollector.Zone(), message) }
 		srv.SetNotificationRecorder(watchCollector)
 		srv.SetDeviceHook(func(timeZone, locale string) {
 			watchCollector.SetDevice(watch.Device{TimeZone: timeZone, Locale: locale})
@@ -2376,7 +2386,9 @@ func runCalendarWrite(update bool, args []string, stderr io.Writer) error {
 	var itemJSON, title, kind, date, clock, endDate, endClock, timezone, occurrence, endOccurrence, recurrence, notes, summary, instruction, cwd, sourceThread, executor, model, reasoning string
 	var revision int64
 	var lead int
-	fs.IntVar(&lead, "lead", -1, "minutes before an event starts or a deadline falls due that the phone alerts (default: event 10, deadline 30; a reminder alerts at its time)")
+	var quiet bool
+	fs.IntVar(&lead, "lead", -1, "minutes before an event starts or a deadline falls due that the phone alerts (default: event 10, deadline 30; a reminder alerts at its time); with -quiet, from when it is worth a word (45)")
+	fs.BoolVar(&quiet, "quiet", false, "never ring: you hear of it with a message the person writes near its time, and say it in passing")
 	fs.StringVar(&cfg.stateDir, "state-dir", "", "state directory for daemon control socket")
 	fs.BoolVar(&cfg.json, "json", true, "print JSON output")
 	fs.StringVar(&itemJSON, "item-json", "", "complete calendar item JSON (required for update)")
@@ -2440,6 +2452,8 @@ func runCalendarWrite(update bool, args []string, stderr io.Writer) error {
 	// how an update changes the choice.
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
+		case "quiet":
+			item.Quiet = quiet
 		case "executor":
 			item.ActionExecutor = executor
 		case "model":
