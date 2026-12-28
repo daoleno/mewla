@@ -3059,6 +3059,8 @@ type WorkInput struct {
 	// AskID is the ask the message answers from its card (AnswerAsk), instead.
 	AskID string
 	Text  string
+	// ReplyTo is the piece of the thread the message answers.
+	ReplyTo *work.ConversationReplyTo
 }
 
 // PrepareHostWorkInput is PrepareHostUserInput for a message about a Work.
@@ -3096,6 +3098,7 @@ func (s *Service) PrepareHostWorkInput(workerID, receipt, displayBody, conversat
 		return admission, false, err
 	}
 	admission.WorkID, admission.AskID, admission.PersonText = strings.TrimSpace(about.WorkID), strings.TrimSpace(about.AskID), strings.TrimSpace(about.Text)
+	admission.ReplyTo = CleanReplyTo(about.ReplyTo)
 	if retrySessionID != "" {
 		// Native discovery can complete between a proven non-submission and
 		// retry. Keep the original receipt payload identity; late echo binding

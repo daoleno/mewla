@@ -386,4 +386,34 @@ describe("Chat", () => {
     chat.close();
     transport.close();
   });
+
+  // Owner 12-28: a reply to one piece of the thread. Written while the computer is away, each goes out in order with the
+  // piece it answers, also after the app was closed; and the bubble shows it before and after the echo.
+  test("replies written offline go out in order, each with its own piece and Work", async () => {
+    const storage = memoryStore();
+    const transport = new Transport(server);
+    const offline = createOutbox(storage, () => null);
+    const closed = new Chat({ serverId: server.id, transport, target, outbox: offline });
+    const about = (id: string, words: string) => ({ messageId: "m1", from: "brain" as const, words, work: { id, title: id } });
+    const price = about("w-price", "The new layout is ready."), check = about("w-check", "Shall I put it live tonight?");
+    closed.send("Yes, tonight.", [], check.work, check);
+    closed.send("Bigger, please.", [], price.work, price);
+    closed.send("Which Friday?", [], undefined, { messageId: "m0", from: "brain", words: "Due on Friday" });
+    await wait(10);
+    closed.close();
+
+    const { chat, socket } = await open(storage);
+    snapshot(socket, 1, []);
+    for (let n = 1; n <= 3; n += 1) {
+      await until(() => sent(socket, "send_input").length === n);
+      socket.receive({ type: "input_sent", request_id: sent(socket, "send_input")[n - 1].request_id });
+    }
+    expect(sent(socket, "send_input").map(({ text, work_id, reply_to }) => ({ text, work_id, reply_to }))).toEqual([
+      { text: "Yes, tonight.", work_id: "w-check", reply_to: { message_id: "m1", from: "brain", words: "Shall I put it live tonight?" } },
+      { text: "Bigger, please.", work_id: "w-price", reply_to: { message_id: "m1", from: "brain", words: "The new layout is ready." } },
+      { text: "Which Friday?", work_id: undefined, reply_to: { message_id: "m0", from: "brain", words: "Due on Friday" } },
+    ]);
+    chat.close();
+    transport.close();
+  });
 });

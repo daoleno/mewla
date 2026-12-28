@@ -537,6 +537,8 @@ type clientMessage struct {
 	SessionIDs []string `json:"session_ids"`
 	// Told on brain_told_seen: by Work, the replies about it the person saw.
 	Told map[string][]string `json:"told"`
+	// ReplyTo on send_input: the piece of Brain's thread the message answers.
+	ReplyTo *work.ConversationReplyTo `json:"reply_to"`
 	// SaysNews on brain_work_read: this app sends brain_told_seen itself.
 	SaysNews          bool                 `json:"says_news"`
 	ConnectionRequest *connections.Request `json:"connection_request"`
@@ -1921,9 +1923,13 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 		// A message about a Work: Brain reads it framed with the Work.
 		aboutWork := ""
 		if brainSteering && strings.TrimSpace(raw.WorkID) != "" {
-			if framed, ok := s.brain.WorkInputBody(raw.WorkID, raw.RequestID, raw.ConversationScopeKey, raw.Text, files); ok {
+			if framed, ok := s.brain.WorkInputBody(raw.WorkID, raw.RequestID, raw.ConversationScopeKey, raw.Text, files, raw.ReplyTo); ok {
 				message, aboutWork = framed, strings.TrimSpace(raw.WorkID)
 			}
+		}
+		// One that answers a piece about no Work: Brain reads which.
+		if brainSteering && aboutWork == "" {
+			message = brain.ReplyInputBody(raw.ReplyTo, message)
 		}
 		recordWork := func() {
 			if aboutWork == "" {
@@ -1943,7 +1949,7 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 				raw.RequestID,
 				message,
 				raw.ConversationScopeKey,
-				brain.WorkInput{WorkID: aboutWork, Text: raw.Text},
+				brain.WorkInput{WorkID: aboutWork, Text: raw.Text, ReplyTo: raw.ReplyTo},
 			)
 			if prepareErr != nil {
 				s.brain.CancelUserSteering(raw.WorkerID)

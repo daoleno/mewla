@@ -71,7 +71,7 @@ func TestAMessageAboutADoneWorkReopensItForTheRedo(t *testing.T) {
 			}
 			const words = "按新的 prompt 重做 E16"
 			scope := "brain-thread:" + threadID
-			body, ok := service.WorkInputBody(item.ID, "chat-1", scope, words, nil)
+			body, ok := service.WorkInputBody(item.ID, "chat-1", scope, words, nil, nil)
 			if !ok || !strings.HasPrefix(body, "Re: 跨期总报告 (work "+item.ID+")\n(It was done; this message from the person reopened it. Continue it here, in this Work, not in a new one.)\n") || !strings.HasSuffix(body, "\n"+words) {
 				t.Fatalf("Brain's input = %q", body)
 			}
@@ -92,7 +92,7 @@ func TestAMessageAboutADoneWorkReopensItForTheRedo(t *testing.T) {
 				t.Fatal(err)
 			}
 			// The app sends the same request again (a lost answer): the same input, never a second identity.
-			if again, ok := service.WorkInputBody(item.ID, "chat-1", scope, words, nil); !ok || again != body {
+			if again, ok := service.WorkInputBody(item.ID, "chat-1", scope, words, nil, nil); !ok || again != body {
 				t.Fatalf("a retry must be the admitted input: %q", again)
 			}
 			rows := brainChatUserRows(t, service, threadID)

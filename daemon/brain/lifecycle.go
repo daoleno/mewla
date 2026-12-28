@@ -12,6 +12,7 @@ import (
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/watcher"
+	"github.com/daoleno/mewla/daemon/work"
 	"github.com/google/uuid"
 )
 
@@ -102,12 +103,15 @@ type BrainInputAdmission struct {
 	WorkID string `json:"work_id,omitempty"`
 	// AskID is the ask an answer from its card is about; the bubble shows
 	// PersonText then too.
-	AskID      string                   `json:"ask_id,omitempty"`
-	PersonText string                   `json:"person_text,omitempty"`
-	State      BrainInputAdmissionState `json:"state"`
-	CreatedAt  time.Time                `json:"created_at"`
-	AcceptedAt *time.Time               `json:"accepted_at,omitempty"`
-	SettledAt  *time.Time               `json:"settled_at,omitempty"`
+	AskID      string `json:"ask_id,omitempty"`
+	PersonText string `json:"person_text,omitempty"`
+	// ReplyTo is the piece of the thread the message answers; the bubble shows
+	// it over PersonText.
+	ReplyTo    *work.ConversationReplyTo `json:"reply_to,omitempty"`
+	State      BrainInputAdmissionState  `json:"state"`
+	CreatedAt  time.Time                 `json:"created_at"`
+	AcceptedAt *time.Time                `json:"accepted_at,omitempty"`
+	SettledAt  *time.Time                `json:"settled_at,omitempty"`
 }
 
 // HostForegroundTurn is the durable admission event for one foreground Brain
