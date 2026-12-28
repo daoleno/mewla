@@ -95,5 +95,8 @@ export function pieceOf(pieces: readonly ReplyPiece[], mark: PieceMark): number 
   const exact = pieces.findIndex((piece) => (piece.work?.id ?? "") === (mark.work ?? "") && same(piece));
   if (exact >= 0) return exact;
   if (mark.work) return pieces.findIndex((piece) => piece.work?.id === mark.work);
-  return pieces.findIndex(same);
+  const whole = pieces.findIndex(same);
+  // Only some of its words were picked.
+  const words = mark.words.replace(/…$/, "");
+  return whole >= 0 || !words ? whole : pieces.findIndex((piece) => pieceWords(piece.source, Infinity).includes(words));
 }

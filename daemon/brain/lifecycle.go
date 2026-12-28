@@ -107,11 +107,14 @@ type BrainInputAdmission struct {
 	PersonText string `json:"person_text,omitempty"`
 	// ReplyTo is the piece of the thread the message answers; the bubble shows
 	// it over PersonText.
-	ReplyTo    *work.ConversationReplyTo `json:"reply_to,omitempty"`
-	State      BrainInputAdmissionState  `json:"state"`
-	CreatedAt  time.Time                 `json:"created_at"`
-	AcceptedAt *time.Time                `json:"accepted_at,omitempty"`
-	SettledAt  *time.Time                `json:"settled_at,omitempty"`
+	ReplyTo *work.ConversationReplyTo `json:"reply_to,omitempty"`
+	// Emoji: the message is an emoji on a piece of the thread, which shows
+	// there and not as a bubble (reactions.go).
+	Emoji      bool                     `json:"emoji,omitempty"`
+	State      BrainInputAdmissionState `json:"state"`
+	CreatedAt  time.Time                `json:"created_at"`
+	AcceptedAt *time.Time               `json:"accepted_at,omitempty"`
+	SettledAt  *time.Time               `json:"settled_at,omitempty"`
 }
 
 // HostForegroundTurn is the durable admission event for one foreground Brain

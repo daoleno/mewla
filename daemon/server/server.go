@@ -537,8 +537,10 @@ type clientMessage struct {
 	SessionIDs []string `json:"session_ids"`
 	// Told on brain_told_seen: by Work, the replies about it the person saw.
 	Told map[string][]string `json:"told"`
-	// ReplyTo on send_input: the piece of Brain's thread the message answers.
+	// ReplyTo on send_input: the piece of Brain's thread the message answers;
+	// on brain_react the piece Emoji goes on.
 	ReplyTo *work.ConversationReplyTo `json:"reply_to"`
+	Emoji   string                    `json:"emoji"`
 	// SaysNews on brain_work_read: this app sends brain_told_seen itself.
 	SaysNews          bool                 `json:"says_news"`
 	ConnectionRequest *connections.Request `json:"connection_request"`
@@ -1616,6 +1618,8 @@ func (s *Server) handleClientMessage(conn *websocket.Conn, msg []byte) {
 	case "brain_ask_action":
 		// As for a Work: the answer waits on the Brain host's input admission.
 		go s.handleBrainAskAction(conn, raw)
+	case "brain_react":
+		s.handleBrainReact(conn, raw)
 	case "brain_set_executor":
 		s.handleBrainSetExecutor(conn, raw)
 	case "brain_chat_new":
@@ -3694,6 +3698,13 @@ func writeCodexConversationEventFingerprint(w io.Writer, event work.CodexConvers
 	// (a review settling, a Session closing, a card read) is a change to send.
 	writeFingerprintString(w, event.WorkID)
 	writeFingerprintString(w, event.WorkSession)
+	if to := event.ReplyTo; to != nil {
+		writeFingerprintString(w, to.MessageID+"\n"+to.From+"\n"+to.Words)
+	}
+	for _, on := range event.Reactions {
+		writeFingerprintString(w, on.Emoji+"\n"+on.WorkID+"\n"+on.Words)
+	}
+	writeFingerprintInt(w, len(event.Reactions))
 	writeFingerprintString(w, event.SessionName)
 	writeFingerprintBool(w, event.Unread)
 	writeFingerprintString(w, event.WorkReviewState)
@@ -4211,6 +4222,20 @@ func (s *Server) handleBrainAskAction(conn *websocket.Conn, raw clientMessage) {
 	}
 	s.sendJSON(conn, map[string]any{"type": "brain_ask_action", "request_id": raw.RequestID, "ask": ask, "admission": admission})
 	s.broadcastBrainSnapshot()
+}
+
+// handleBrainReact puts the person's emoji on a piece of Brain's chat, or takes
+// it back (an empty one).
+func (s *Server) handleBrainReact(conn *websocket.Conn, raw clientMessage) {
+	if s.brain == nil {
+		s.sendErrorWithRequestID(conn, raw.RequestID, "brain_unavailable", "Brain is not configured")
+		return
+	}
+	if err := s.brain.React(brain.PersonReaction{On: raw.ReplyTo, WorkID: raw.WorkID, Text: raw.Text, Emoji: raw.Emoji}); err != nil {
+		s.sendErrorWithRequestID(conn, raw.RequestID, "brain_react_failed", err.Error())
+		return
+	}
+	s.sendJSON(conn, map[string]any{"type": "brain_react", "request_id": raw.RequestID})
 }
 
 func brainAskActionMessage(ask asks.Ask, err error) string {

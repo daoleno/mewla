@@ -28,18 +28,20 @@ import type { ComicTimelineItem } from "../../core/comics/comic";
 import type { GrantRequestTimelineItem } from "../../core/timeline/grantRequestModel";
 import type { PluginNoticeTimelineItem } from "../../core/timeline/pluginNoticeModel";
 import { ABOVE, BELOW, sameNeighbours, toolNeighbours } from "../../core/timeline/toolGroups";
-import type { AnsweredTimelineItem, BrainWorkEventTimelineItem, DateDividerItem, DisplayAttachment, MessageTimelineItem, PlanTimelineItem, TimelineItem } from "../../core/timeline/types";
+import type { AnsweredTimelineItem, BrainWorkEventTimelineItem, DateDividerItem, DisplayAttachment, MessageTimelineItem, PieceReaction, PlanTimelineItem, TimelineItem } from "../../core/timeline/types";
 import { withDayDividers } from "../../core/timeline/dayDividers";
-import { seenUnreadResults } from "../../core/timeline/workCardModel";
+import { seenUnreadResults, workCardModel } from "../../core/timeline/workCardModel";
 import { type UpdateLineItem, withUpdateLines } from "../../core/timeline/updateLines";
 import { openWhatsNew } from "../whatsnew/state";
 import { FOLDED_TEXT_HEIGHT, messageFolds } from "../../core/timeline/messageFold";
 import { readingPlace, readingPlaceIndex, readingPlaceOf, rememberReadingPlace } from "../../core/timeline/readingPlace";
 import { rowSteps } from "../../core/timeline/rowFeed";
 import { keyedSplice, scrollTraceOn, traceScroll } from "../../core/timeline/scrollTrace";
+import { keptEmoji } from "../../core/chat/reactions";
 import { Icon } from "../icons/Icon";
 import comicIcon from "../icons/menu/comic.png";
 import copyIcon from "../icons/menu/copy.png";
+import replyIcon from "../icons/menu/reply.png";
 import { fileGlyph } from "../kit/fileGlyph";
 import { ChatImage } from "./ChatImage";
 import { PictureViewer } from "./PictureViewer";
@@ -50,7 +52,7 @@ import { landingStep } from "../../core/timeline/landing";
 import { INLINE_CODE, SELECTION } from "./TimelineRows";
 import { Caption } from "../kit/kit";
 import { FileName } from "../kit/FileName";
-import { ActivityRow, createExpansion, GrantRequestCard, PluginNoticeCard, PlanRow, renderCodeWhile, WorkCard, WorkHeader, type Expansion, type HeaderPlaces, type WorkCardHandlers } from "./TimelineRows";
+import { ActivityRow, createExpansion, GrantRequestCard, PluginNoticeCard, PlanRow, renderCodeWhile, WorkCard, workCardAsks, WorkHeader, type Expansion, type HeaderPlaces, type WorkCardHandlers } from "./TimelineRows";
 import { createToldSeen } from "./toldSeen";
 import { markWorkHeaders, mayNameWork, WORK_HEADER, workLinkId } from "../../core/timeline/workHeaders";
 import { cardMessageWords, cardThread, sameCardThread, type CardAnswer, type CardThread } from "../../core/genui/card";
@@ -61,7 +63,7 @@ import { createReplyLinks } from "./chatFileLinks";
 import { createRevealedReply } from "./reveal";
 import type { SessionFileIdentity } from "../../core/files/sessionFilePreview";
 import { writeClipboard } from "../kit/clipboard";
-import { pieceWords, replyPieces, type ReplyPiece } from "../../core/timeline/pieces";
+import { pieceOf, pieceWords, replyPieces, type ReplyPiece } from "../../core/timeline/pieces";
 import type { MessageReply } from "../../core/timeline/types";
 import { createHoldLayer, type HoldLayer, type HoldRow } from "./hold/layer";
 import { Holdable, TextSelects, type HoldHost } from "./hold/Holdable";
@@ -214,10 +216,10 @@ function BubbleFade() {
 }
 
 /** Apple's drawing of each icon a selection menu's item carries: beside the system's own in an iPhone's menu. */
-const MENU_SYMBOLS = { comic: "pawprint", copy: "doc.on.doc" } as const;
+const MENU_SYMBOLS = { comic: "pawprint", copy: "doc.on.doc", reply: "arrowshape.turn.up.left" } as const;
 
 /** Mewla's own drawings for Android's menu (icons/menu, the cat of the app's icon): they stand among other apps' full-colour icons. */
-const MENU_ICONS = { comic: comicIcon, copy: copyIcon } as const;
+const MENU_ICONS = { comic: comicIcon, copy: copyIcon, reply: replyIcon } as const;
 
 /**
  * An item's icon in a phone's selection menu. OPPO and OnePlus draw one on every line behind the arrow, an app's own only
@@ -319,7 +321,7 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
   );
   const type = threadType();
   const about = (): MessageReply => ({ messageId: it().messageId ?? it().id, from: "you", words: pieceWords(said() ?? ""), ...(it().work ? { work: it().work! } : {}) });
-  const held = props.handlers.hold && props.handlers.holdLayer ? holdOf(props.handlers, () => it().id, about, () => messageCopyText(it().body ?? "")) : null;
+  const held = props.handlers.hold && props.handlers.holdLayer ? holdOf(props.handlers, () => it().id, about, () => messageCopyText(it().body ?? ""), () => it().reactions) : null;
   /** The bubble's inside: what it answers, its words, its fold. */
   const words = (lifted: boolean) => (
     <>
@@ -365,7 +367,7 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
         <If when={it().body}><View class={`max-w-full flex-row ${failed() ? "opacity-55" : ""}`}>
           <If when={held} else={<View testID="user-message" selectable selectionMenu={messageMenu(() => it().body ?? "", props.handlers, () => pictures()[0]?.path)} onPress={tap} onLongPress={holdIsNoTap}
             class={`min-w-0 shrink bg-card ${type.bubble}`}>{words(false)}</View>}>
-            <Holdable layer={held!.layer} id={() => it().id} side="end" rows={held!.rows} emoji={held!.emoji} selectionMenu={messageMenu(() => it().body ?? "", props.handlers, () => pictures()[0]?.path)}
+            <Holdable layer={held!.layer} id={() => it().id} side="end" rows={held!.rows} emoji={held!.emoji} selectionMenu={held!.selectionMenu(messageMenu(() => it().body ?? "", props.handlers, () => pictures()[0]?.path))}
               onPress={tap} class="min-w-0 shrink" render={(lifted) => <View testID={lifted ? undefined : "user-message"} class={`bg-card ${type.bubble}`}>{words(lifted)}</View>} />
           </If>
         </View></If>
@@ -505,16 +507,26 @@ function ReplyText(props: ReplyTextProps) {
 }
 
 /** The rows of a held piece's menu, and its emoji. */
-function holdOf(handlers: MessageHandlers, id: () => string, about: () => MessageReply, copy: () => string) {
+function holdOf(handlers: MessageHandlers, id: () => string, about: () => MessageReply, copy: () => string, reactions: () => readonly PieceReaction[] | undefined) {
   const host = handlers.hold!;
   const layer = handlers.holdLayer!;
-  const rows = (): HoldRow[] => [
-    { id: "reply", label: "Reply", icon: "undo", flies: true, onPress: (from) => host.reply(untracked(about), from) },
-    { id: "copy", label: "Copy", icon: "copy", onPress: () => void writeClipboard(untracked(copy)).catch(() => {}) },
+  /** The reply to a few words of it: the same piece, quoted by them. */
+  const some = (picked: string): MessageReply => ({ ...untracked(about), words: pieceWords(picked) });
+  const rows = (picked = ""): HoldRow[] => [
+    { id: "reply", label: "Reply", icon: "undo", flies: true, onPress: (from) => host.reply(picked ? some(picked) : untracked(about), from) },
+    { id: "copy", label: "Copy", icon: "copy", onPress: () => void writeClipboard(picked || untracked(copy)).catch(() => {}) },
     { id: "select", label: "Select text", icon: "text", onPress: () => layer.select(untracked(id)) },
   ];
-  const emoji = { on: () => host.emojiOn(about()), pick: (picked: string) => host.react(untracked(about), picked) };
-  return { layer, rows, emoji };
+  const emoji = { on: () => host.emojiOn(about(), keptEmoji(reactions(), about())), pick: (picked: string) => host.react(untracked(about), untracked(copy), picked) };
+  /** On words selected with the system's handles: Reply to just those, then what its menu had. */
+  const selectionMenu = (rest: MenuItem[]) => (picked: () => string): MenuItem[] => [
+    { label: "Reply", ...menuIcon("reply"), onSelect: () => {
+      const words = picked();
+      if (words) host.reply(some(words), null);
+    } },
+    ...rest,
+  ];
+  return { layer, rows, selectionMenu, get emoji() { return host.takesEmoji() ? emoji : undefined; } };
 }
 
 /** One piece of a settled reply: held, it lifts on its own (chat/hold). */
@@ -524,12 +536,28 @@ function ReplyPart(props: Omit<ReplyTextProps, "body" | "streaming" | "paced" | 
     const piece = props.piece();
     return { messageId: props.item().messageId ?? props.item().id, from: "brain", words: pieceWords(piece.source), ...(piece.work ? { work: piece.work } : {}) };
   };
-  const held = holdOf(props.handlers, id, about, () => messageCopyText(props.piece().source));
+  const held = holdOf(props.handlers, id, about, () => messageCopyText(props.piece().source), () => props.item().reactions);
   // The copy on the layer is only looked at: it tells the thread nothing of where it stands.
   const still: MessageHandlers = Object.create(props.handlers, { headerPlaces: { value: undefined }, askViews: { value: undefined } });
   return (
-      <Holdable layer={held.layer} id={id} side="start" bare headed={() => Boolean(props.piece().work)} rows={held.rows} emoji={held.emoji} selectionMenu={messageMenu(() => props.item().body ?? "", props.handlers)}
+      <Holdable layer={held.layer} id={id} side="start" bare headed={() => Boolean(props.piece().work)} rows={held.rows} emoji={held.emoji} selectionMenu={held.selectionMenu(messageMenu(() => props.item().body ?? "", props.handlers))}
         render={(lifted) => <ReplyText item={props.item} body={() => props.piece().source} streaming={() => false} paced={() => false} on={() => true} linked={props.linked} lit={props.lit} handlers={lifted ? still : props.handlers} code={lifted ? props.plainCode : props.code} width={props.width} />} />
+  );
+}
+
+/** A Work's card or result: held, it lifts as one. One that asks has its own answers. */
+function HeldCard(props: { item: () => BrainWorkEventTimelineItem; handlers: MessageHandlers }) {
+  const card = () => <WorkCard item={props.item} handlers={props.handlers.work} />;
+  const model = () => workCardModel(props.item());
+  const about = (): MessageReply => ({ messageId: props.item().event.event_id, from: "brain", words: pieceWords(model().summary || model().state), work: { id: model().workId, title: model().title } });
+  const held = props.handlers.hold && props.handlers.holdLayer
+    ? holdOf(props.handlers, () => props.item().id, about, () => [model().title, model().summary].filter(Boolean).join("\n"), () => props.item().event.reactions)
+    : null;
+  const line = () => model().kind === "line";
+  return (
+    <If when={held && !workCardAsks(props.item())} else={card()}>
+      <Holdable layer={held!.layer} id={() => props.item().id} side="start" bare={line()} rows={(picked) => held!.rows(picked).filter((row) => row.id !== "select" || model().kind === "result")} emoji={held!.emoji} selectionMenu={held!.selectionMenu([])} render={card} />
+    </If>
   );
 }
 
@@ -609,7 +637,7 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   return (
     <View testID={lit() ? "find-lit-row" : undefined} class={room()}>
       <If when={lit()}><FindWell /></If>
-      <If when={kind() === "update-line"} else={<><If when={kind() === "divider"} else={<If when={kind() === "brief"} else={<If when={kind() === "user"} else={<If when={kind() === "reply"} else={<If when={kind() === "working"} else={<If when={kind() === "activity"} else={<If when={kind() === "plan"} else={<If when={kind() === "plugin-notice"} else={<If when={kind() === "grant-request"} else={<If when={kind() === "comic"} else={<If when={kind() === "answered"} else={<If when={kind() === "brain-work-event"}><WorkCard item={work} handlers={props.handlers.work} /></If>}><AnsweredRow item={answered} /></If>}><ComicRow item={comic} handlers={comicHandlers} /></If>}><GrantRequestCard item={grantRequest} /></If>}><PluginNoticeCard item={pluginNotice} /></If>}><PlanRow item={plan} /></If>}><ActivityRow item={activity} expansion={props.expansion} onFile={props.handlers.onFile}
+      <If when={kind() === "update-line"} else={<><If when={kind() === "divider"} else={<If when={kind() === "brief"} else={<If when={kind() === "user"} else={<If when={kind() === "reply"} else={<If when={kind() === "working"} else={<If when={kind() === "activity"} else={<If when={kind() === "plan"} else={<If when={kind() === "plugin-notice"} else={<If when={kind() === "grant-request"} else={<If when={kind() === "comic"} else={<If when={kind() === "answered"} else={<If when={kind() === "brain-work-event"}><View class="px-4 py-1"><HeldCard item={work} handlers={props.handlers} /></View></If>}><AnsweredRow item={answered} /></If>}><ComicRow item={comic} handlers={comicHandlers} /></If>}><GrantRequestCard item={grantRequest} /></If>}><PluginNoticeCard item={pluginNotice} /></If>}><PlanRow item={plan} /></If>}><ActivityRow item={activity} expansion={props.expansion} onFile={props.handlers.onFile}
           pictures={{ load: props.handlers.loadImage, open: (src) => props.handlers.openPicture?.(pictureKey(it().id, src)) }} /></If>}><WorkingRow since={() => props.handlers.workingSince?.()} sleeping={() => props.handlers.sleeping?.() ?? ""} /></If>}><View class="px-4">
           {/* A reply is its text alone (soft-final SPEC §11 Message): a long press selects it, code and table cells too,
               with the system's handles and menu (Copy, Select all, Share, then Copy message: all of it, as its Markdown).
@@ -970,6 +998,41 @@ export function ChatTimeline(props: {
       if (next.there) markedAsk.set(ask);
     }
   };
+  /**
+   * A quote in the person's bubble leads to the piece it answers: there at once when it is in view, else the list goes to
+   * its row and then to the piece itself, a long reply's at its own place. It is tinted for a moment.
+   */
+  const goToPiece = async (reply: MessageReply) => {
+    const all = untracked(rows) as readonly TimelineItem[];
+    const index = all.findIndex((item) => (item.type === "message" ? (item.messageId ?? item.id) === reply.messageId : item.type === "brain-work-event" && item.events.some((event) => event.event_id === reply.messageId)));
+    const row = all[index];
+    if (!row || !list) return say("Further up than this chat shows.");
+    const piece = row.type === "message" && row.role === "assistant" ? Math.max(0, pieceOf(replyPieces(row.body ?? ""), { words: reply.words, work: reply.work?.id })) : null;
+    const id = piece === null ? row.id : `${row.id}#${piece}`;
+    const run = ++landing;
+    const head = untracked(() => props.capsule?.top() ?? 0) + 12;
+    let aim = head;
+    for (let step = 0; step < 6; step += 1) {
+      const [at, box] = await Promise.all([holdLayer.standsAt(id), list.measure()]);
+      if (run !== landing) return;
+      if (at && box) {
+        const top = at.y - box.pagePosition.y;
+        const bottom = box.bounds.size.height - untracked(under);
+        if (top >= head - 4 && (top + at.height <= bottom || top <= head + 4)) break;
+        // Its last way there is less than what it is off by at the list's end.
+        if (step > 2 && fromEnd <= 1) break;
+        if (step > 0) aim -= top - head;
+      }
+      following = false;
+      cancelSettle();
+      trace("cmd", { by: "goToPiece", cmd: "scrollToIndex", index, aim: Math.round(aim) });
+      list.scrollToIndex({ index, viewPosition: 0, viewOffset: aim, animated: step === 0 && Math.abs(index - firstShown) < 12 });
+      await new Promise((done) => setTimeout(done, step === 0 ? 380 : 80));
+      if (run !== landing) return;
+    }
+    holdLayer.visit(id);
+  };
+  handlers.goToPiece = (reply) => void goToPiece(reply);
   // Find stepped to another hit in this view: the list goes there, the row's top at the list's.
   let seenTick = props.focus ? untracked(props.focus.tick) : 0;
   let focusPlaced = false;

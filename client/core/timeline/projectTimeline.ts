@@ -7,6 +7,7 @@ import {
 } from "../conversation/conversation";
 import { compareConversationEvents } from "../conversation/reconciliation";
 import { buildTimelineFromSortedEvents } from "./model";
+import { sameReactions } from "./reactions";
 import type { TimelineItem } from "./types";
 import { isWaitSessionPoll } from "./toolCallDetails";
 import {
@@ -560,6 +561,7 @@ function isBoundedStreamingFieldDelta(
     previous.comic_json === next.comic_json &&
     previous.reply_to?.message_id === next.reply_to?.message_id &&
     previous.reply_to?.words === next.reply_to?.words &&
+    sameReactions(previous.reactions, next.reactions) &&
     JSON.stringify(previous.answered) === JSON.stringify(next.answered) &&
     previous.work_wait_for === next.work_wait_for &&
     previous.explanation === next.explanation &&

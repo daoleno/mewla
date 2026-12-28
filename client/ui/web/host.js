@@ -128,13 +128,12 @@ function listenForVisibility(player) {
 
 /**
  * A right click on a piece of Brain's thread (chat/hold/Holdable.tsx) opens Mewla's menu for it, at the pointer. The
- * browser's own stays where it is the better one: with words selected, on a link or a picture, in a field.
+ * browser's own stays where it is the better one: on a link or a picture, in a field.
  */
 function listenForHoldMenu(player) {
   window.addEventListener("contextmenu", (event) => {
     const on = event.target instanceof Element ? event.target : null;
     if (!on?.closest('[data-testid="holdable"]') || on.closest("a, img, input, textarea") || !matchMedia("(pointer: fine)").matches) return;
-    if (String(window.getSelection() ?? "")) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     player.hostEvent("web.holdMenu", { x: event.clientX, y: event.clientY });

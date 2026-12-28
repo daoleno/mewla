@@ -25,6 +25,7 @@ import {
   type ConversationStreamCursor,
 } from "./reconciliation";
 import { shouldDropStructuredChatEvent } from "./visibility";
+import { sameReactions } from "../timeline/reactions";
 import { timelineRowId } from "../timeline/rowId";
 import type { AboutWork, MessageReply } from "../timeline/types";
 
@@ -945,6 +946,7 @@ function codexEventsEqual(
       left.session_name === right.session_name &&
       left.reply_to?.message_id === right.reply_to?.message_id &&
       left.reply_to?.words === right.reply_to?.words &&
+      sameReactions(left.reactions, right.reactions) &&
       left.comic_json === right.comic_json &&
       left.unread === right.unread &&
       stringArraysEqual(left.files, right.files) &&

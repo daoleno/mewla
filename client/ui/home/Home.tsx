@@ -701,6 +701,7 @@ const holdHost: HoldHost = {
     replyingTo.set(to);
     focusComposer();
   },
+  takesEmoji: () => brain()?.takes_emoji === true,
   emojiOn,
   react,
 };

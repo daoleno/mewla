@@ -77,6 +77,8 @@ type Service struct {
 	// startedAt overrides processStartedAt in tests that simulate a restart.
 	startedAt time.Time
 	store     *Store
+	// afterGrace runs an emoji's delivery after reactionGrace; tests run it by hand.
+	afterGrace func(func())
 	// pressureHeard is the machine pressure Brain has been told of
 	// (resource_pressure.go): only news about it wakes Brain.
 	pressureHeard resourceHeard
@@ -801,6 +803,7 @@ func NewService(store *Store, watcher Watcher, execs *work.ExecutorConfig) *Serv
 		now:                time.Now,
 		inFlightHostInputs: map[string]struct{}{},
 		grantWake:          make(chan struct{}, 1),
+		afterGrace:         func(run func()) { time.AfterFunc(reactionGrace, run) },
 	}
 }
 
@@ -2949,6 +2952,7 @@ func (s *Service) AnnotateWorkResultEvents(events []work.CodexConversationEvent)
 		return nil
 	}
 	s.annotateWorkInputs(events)
+	s.store.annotateReactions(events)
 	workIDs := make([]string, 0, len(events))
 	for _, event := range events {
 		if event.Source == workResultConversationSource && strings.TrimSpace(event.WorkID) != "" {
@@ -3061,6 +3065,8 @@ type WorkInput struct {
 	Text  string
 	// ReplyTo is the piece of the thread the message answers.
 	ReplyTo *work.ConversationReplyTo
+	// Emoji: it is an emoji on a piece of the thread (reactions.go).
+	Emoji bool
 }
 
 // PrepareHostWorkInput is PrepareHostUserInput for a message about a Work.
@@ -3098,7 +3104,7 @@ func (s *Service) PrepareHostWorkInput(workerID, receipt, displayBody, conversat
 		return admission, false, err
 	}
 	admission.WorkID, admission.AskID, admission.PersonText = strings.TrimSpace(about.WorkID), strings.TrimSpace(about.AskID), strings.TrimSpace(about.Text)
-	admission.ReplyTo = CleanReplyTo(about.ReplyTo)
+	admission.ReplyTo, admission.Emoji = CleanReplyTo(about.ReplyTo), about.Emoji
 	if retrySessionID != "" {
 		// Native discovery can complete between a proven non-submission and
 		// retry. Keep the original receipt payload identity; late echo binding

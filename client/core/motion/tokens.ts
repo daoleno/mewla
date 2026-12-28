@@ -71,6 +71,8 @@ export const motion = {
     after: 120,
     /** The menu out of the flight's way. */
     clear: 90,
+    /** How long the piece a quote led to stays tinted. */
+    visited: 1_600,
   },
   loop: {
     /** One turn of the one spinner. */

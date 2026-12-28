@@ -198,6 +198,7 @@ export function buildTimelineFromSortedEvents(
         ...(task ? { delegatedTask: task } : {}),
         ...(work ? { work } : {}),
         ...(event.reply_to && event.kind === "user_message" ? { reply: { messageId: event.reply_to.message_id, from: event.reply_to.from === "you" ? "you" : "brain", words: event.reply_to.words ?? "", ...(work ? { work } : {}) } } : {}),
+        ...(event.reactions ? { reactions: event.reactions } : {}),
       });
       continue;
     }

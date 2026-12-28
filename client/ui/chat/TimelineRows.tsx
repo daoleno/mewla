@@ -638,7 +638,7 @@ function WorkerLine(props: { line: WorkWorkerLine; onPress: () => void }) {
   const line = props.line;
   const row = () => workDetailWorkerRow(line, elapsedNow());
   return (
-    <Button testID="work-card-worker" accessibilityLabel={[row().title, row().line, row().end].filter(Boolean).join(", ")} disabled={!line.openable} onPress={props.onPress}
+    <Tap testID="work-card-worker" label={[row().title, row().line, row().end].filter(Boolean).join(", ")} disabled={!line.openable} onPress={props.onPress}
       class="min-h-[44px] flex-row items-center gap-2.5 border-t border-border px-4 py-2 active:opacity-70">
       <AgentIcon kind={line.agent} flavor={line.flavor} size={20} />
       <View class="min-w-0 flex-1">
@@ -646,7 +646,7 @@ function WorkerLine(props: { line: WorkWorkerLine; onPress: () => void }) {
       </View>
       <WorkerScreenButton worker={() => line.sessionId} />
       <RowEnd row={row} />
-    </Button>
+    </Tap>
   );
 }
 
@@ -714,7 +714,7 @@ function OneSessionWork(props: { model: () => WorkCardModel; line: () => WorkWor
     else props.open();
   };
   return (
-    <Button testID="work-card-one" accessibilityLabel={[row().title, request()?.ask ?? row().line].filter(Boolean).join(", ")} disabled={!props.handlers} onPress={press}
+    <Tap testID="work-card-one" label={[row().title, request()?.ask ?? row().line].filter(Boolean).join(", ")} disabled={!props.handlers} onPress={press}
       class="min-h-[68px] flex-row items-center gap-3.5 overflow-hidden rounded-(--radius-group) bg-card px-4 py-3 active:opacity-70">
       <RowTile tile={() => row().tile} mark={() => row().mark} />
       <RowText row={() => { const r = request(); return r ? { ...row(), line: missed() ? `Didn't reach ${current()?.name || "your computer"}` : r.ask ?? r.title, mark: undefined } : row(); }} />
@@ -726,7 +726,7 @@ function OneSessionWork(props: { model: () => WorkCardModel; line: () => WorkWor
             <Text class="text-caption font-semibold text-seal-foreground">{request()?.oneTap ? "Approve" : "Answer"}</Text>
           </BusyLabel>
         </Button></If>
-    </Button>
+    </Tap>
   );
 }
 
@@ -804,7 +804,11 @@ function WorkChoiceRow(props: { label: string; pick: boolean; busy: () => boolea
  * and opens Work detail; back and new, the result card (the header opens the Session, a next step
  * goes to Brain); read, its quiet line, which opens the result sheet.
  */
+/** A Work's card in the thread. One that asks keeps its own answers and is not held; `workCardAsks` says which. */
+export const workCardAsks = (item: BrainWorkEventTimelineItem) => workCardModel(item).kind === "needs" && Boolean(item.currentWork?.question);
+
 export function WorkCard(props: { item: () => BrainWorkEventTimelineItem; handlers?: WorkCardHandlers }) {
+  const selects = TextSelects();
   const model = () => workCardModel(props.item());
   const agent = () => props.handlers?.agentOf(model().sessionId) ?? null;
   // Its Sessions' lines, made once per change of the computer's Sessions or this Work and news only when they say
@@ -818,33 +822,33 @@ export function WorkCard(props: { item: () => BrainWorkEventTimelineItem; handle
   // computer's Sessions, which drew every Work card of the thread anew when read in the branch.
   const shape = computed(() => (model().kind === "line" ? "line" : model().kind === "result" ? "result" : lines().length <= 1 && (lines().length === 1 || model().sessionId) ? "one" : "many"));
   // Brain's question on this Work: the card is the question (an open Work only; the model says when it asks).
-  const asks = computed(() => (model().kind === "needs" && props.item().currentWork?.question ? props.item().currentWork : undefined));
+  const asks = computed(() => (workCardAsks(props.item()) ? props.item().currentWork : undefined));
   return (
-    <View class="px-4 py-1">
+    <View>
       <If when={asks()} else={<If when={shape() === "line"} else={<If when={shape() === "result"} else={<If when={shape() === "one"} else={<View testID={state().dot === "seal" ? "work-needs" : "work-card"} class="overflow-hidden rounded-(--radius-group) bg-card">
-          <Button testID="work-card-title" disabled={!props.handlers} onPress={() => props.handlers?.onTitle(model().workId)} class="min-h-[52px] flex-row items-center gap-2 px-4 active:opacity-70">
+          <Tap testID="work-card-title" disabled={!props.handlers} onPress={() => props.handlers?.onTitle(model().workId)} class="min-h-[52px] flex-row items-center gap-2 px-4 active:opacity-70">
             <Text class="min-w-0 flex-1 text-body font-semibold line-clamp-1">{model().title}</Text>
             <If when={state().dot}><View class={`size-2 rounded-full ${state().dot === "seal" ? "bg-seal" : "bg-foreground"}`} /></If>
             <Text testID="work-card-state" class="text-sub text-muted-foreground">{state().words}</Text>
             <KitIcon name="chevron-right" size={16} tone="faint" />
-          </Button>
+          </Tap>
           {/* Several Workers: the judge's line for the Work, then how many Workers, which Work detail lists (owner's
               phone 11-19 22:45: each Session's code name and last words read as nothing). Before the judge, the Workers. */}
           <If when={lines().length && !model().shownLine} else={<>
               <If when={model().summary}><View class="border-t border-border px-4 py-3"><Text testID="work-card-line" class="text-sub text-muted-foreground line-clamp-2">{model().summary}</Text></View></If>
-              <If when={lines().length}><Button testID="work-card-workers" onPress={() => props.handlers?.onTitle(model().workId)} class="min-h-[44px] flex-row items-center border-t border-border px-4 active:opacity-70">
+              <If when={lines().length}><Tap testID="work-card-workers" onPress={() => props.handlers?.onTitle(model().workId)} class="min-h-[44px] flex-row items-center border-t border-border px-4 active:opacity-70">
                   <Text class="min-w-0 flex-1 text-sub text-muted-foreground">{`${lines().length} Workers`}</Text>
                   <KitIcon name="chevron-right" size={16} tone="faint" />
-                </Button></If>
+                </Tap></If>
             </>}><>
               {lines().slice(0, WORK_CARD_WORKERS).map((line) => <WorkerLine line={line} onPress={() => openWorkerLine(line, (id) => props.handlers?.onSession(id))} />)}
-              <If when={lines().length > WORK_CARD_WORKERS}><Button testID="work-card-more" onPress={() => props.handlers?.onTitle(model().workId)} class="min-h-[44px] flex-row items-center border-t border-border px-4 active:opacity-70">
+              <If when={lines().length > WORK_CARD_WORKERS}><Tap testID="work-card-more" onPress={() => props.handlers?.onTitle(model().workId)} class="min-h-[44px] flex-row items-center border-t border-border px-4 active:opacity-70">
                   <Text class="min-w-0 flex-1 text-sub text-muted-foreground">{`${lines().length - WORK_CARD_WORKERS} more`}</Text>
                   <KitIcon name="chevron-right" size={16} tone="faint" />
-                </Button></If>
+                </Tap></If>
             </></If>
         </View>}><OneSessionWork model={model} line={() => lines()[0]} agent={agent} handlers={props.handlers} open={() => props.handlers?.onTitle(model().workId)} /></If>}><View testID="work-result" class="gap-3 rounded-(--radius-group) bg-card p-4">
-          <Button testID="work-result-open" accessibilityLabel={`Open ${model().title}`} disabled={!props.item().onPress} onPress={open} class="-my-1 min-h-[52px] flex-row items-center gap-3 active:opacity-70">
+          <Tap testID="work-result-open" label={`Open ${model().title}`} disabled={!props.item().onPress} onPress={open} class="-my-1 min-h-[52px] flex-row items-center gap-3 active:opacity-70">
             <WorkLogo agent={agent()} size={28} />
             <View class="min-w-0 flex-1">
               <Text class="text-body font-semibold line-clamp-1">{model().title}</Text>
@@ -852,15 +856,15 @@ export function WorkCard(props: { item: () => BrainWorkEventTimelineItem; handle
             </View>
             <View testID="work-unread" class="size-2 rounded-full bg-foreground" />
             <KitIcon name="chevron-right" size={18} tone="faint" />
-          </Button>
-          <If when={model().summary}><View selectable><Text class={`text-sub ${SELECTION}`}>{model().summary}</Text></View></If>
+          </Tap>
+          <If when={model().summary}><View selectable={selects()}><Text class={`text-sub ${SELECTION}`}>{model().summary}</Text></View></If>
           <If when={model().actions.length}><ResultActions actions={model().actions} disabled={!props.handlers} onPress={(action) => props.handlers?.onAction(model(), action)} /></If>
-        </View></If>}><Button testID="work-line" accessibilityLabel={`${model().title}, ${model().state}`} disabled={!props.handlers} onPress={() => props.handlers?.onLine(model(), lines())}
+        </View></If>}><Tap testID="work-line" label={`${model().title}, ${model().state}`} disabled={!props.handlers} onPress={() => props.handlers?.onLine(model(), lines())}
           class="min-h-[44px] flex-row items-center gap-2.5 active:opacity-70">
           <WorkLogo agent={agent()} size={20} />
           <Text class="min-w-0 flex-1 text-sub text-muted-foreground line-clamp-1"><Text class="font-semibold text-foreground">{model().title}</Text>{model().summary ? ` · ${oneLine(model().summary)}` : ""}</Text>
           <KitIcon name="check" size={18} tone="soft" />
-        </Button></If>}>{(work) => <WorkQuestion work={work} handlers={props.handlers} />}</If>
+        </Tap></If>}>{(work) => <WorkQuestion work={work} handlers={props.handlers} />}</If>
     </View>
   );
 }

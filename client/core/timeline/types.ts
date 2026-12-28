@@ -67,7 +67,12 @@ export interface MessageTimelineItem {
   work?: AboutWork;
   /** What the person's message answers: a piece of Brain's reply, a result, or a message of their own. */
   reply?: MessageReply;
+  /** The person's emoji on its pieces, as the computer keeps them. */
+  reactions?: PieceReaction[];
 }
+
+/** An emoji on one piece of a message: the piece by its Work and first words (`pieceWords`). */
+export type PieceReaction = { emoji: string; words: string; work?: string };
 
 /** A Work a message is about: its id and the title its row reads. */
 export type AboutWork = { id: string; title: string };

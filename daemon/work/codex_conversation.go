@@ -333,9 +333,11 @@ type CodexConversationEvent struct {
 	WorkID      string `json:"work_id,omitempty"`
 	WorkSession string `json:"work_session_id,omitempty"`
 	// ReplyTo is the piece of Brain's thread this message of the person answers.
-	ReplyTo     *ConversationReplyTo `json:"reply_to,omitempty"`
-	SessionName string               `json:"session_name,omitempty"`
-	Unread      bool                 `json:"unread,omitempty"`
+	ReplyTo *ConversationReplyTo `json:"reply_to,omitempty"`
+	// Reactions are the person's emoji on pieces of this message of Brain's chat.
+	Reactions   []ConversationReaction `json:"reactions,omitempty"`
+	SessionName string                 `json:"session_name,omitempty"`
+	Unread      bool                   `json:"unread,omitempty"`
 	// Work result lifecycle is separate from the immutable result fact in
 	// Status: queued attention, admitted review, handled disposition, and
 	// Session finalization are different authorities.
@@ -387,6 +389,14 @@ type ConversationReplyTo struct {
 	MessageID string `json:"message_id"`
 	From      string `json:"from,omitempty"`
 	Words     string `json:"words,omitempty"`
+}
+
+// ConversationReaction is the person's emoji on one piece of a message, named
+// as ConversationReplyTo names it.
+type ConversationReaction struct {
+	Emoji  string `json:"emoji"`
+	Words  string `json:"words,omitempty"`
+	WorkID string `json:"work_id,omitempty"`
 }
 
 // ResultAction is one next step a Work result truthfully offers. Kind is

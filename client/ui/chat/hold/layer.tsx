@@ -78,6 +78,10 @@ export function createHoldLayer() {
   const selecting = signal<string | null>(null);
   effect(() => holding.set(held() !== null));
   cleanup(() => holding.set(false));
+  const stands = new Set<{ id: () => string; at: () => Promise<Box | null> }>();
+  const visited = signal<string | null>(null);
+  let leaves: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(leaves));
   let runs = 0;
   let down = false;
 
@@ -317,7 +321,7 @@ export function createHoldLayer() {
   }
 
   // A right click on selectable text is the browser's own menu to NSH: the page's host says where it was instead
-  // (web/host.js, only with nothing selected), and the piece there opens its menu.
+  // (web/host.js), and the piece there opens its menu.
   const places = new Set<{ at: () => Promise<Box | null>; menu: (press: { x: number; y: number }) => void }>();
   if (platform.os === "web" && platform.desktop) {
     cleanup(host.on<{ x: number; y: number }>("web.holdMenu", (press) => {
@@ -336,6 +340,20 @@ export function createHoldLayer() {
     close,
     move,
     release,
+    /** Where a piece stands now, by its name; null when its row is not drawn. */
+    stand: (id: () => string, at: () => Promise<Box | null>) => {
+      const stand = { id, at };
+      stands.add(stand);
+      return () => void stands.delete(stand);
+    },
+    standsAt: (id: string): Promise<Box | null> => [...stands].find((stand) => untracked(stand.id) === id)?.at() ?? Promise.resolve(null),
+    /** The piece a quote led to, tinted for a moment. */
+    visited: () => visited(),
+    visit: (id: string) => {
+      visited.set(id);
+      clearTimeout(leaves);
+      leaves = setTimeout(() => visited.set(null), motion.held.visited);
+    },
     held: () => held() !== null,
     /** The piece drawn on the layer now, so its place in the thread is empty until it is back, or its copy has landed in the composer. */
     lifted: () => (held() && !held()!.pointer ? held()!.id : null),

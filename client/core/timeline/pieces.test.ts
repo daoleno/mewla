@@ -55,5 +55,7 @@ describe("the words that say which piece was meant", () => {
     expect(pieceOf(pieces, { work: "w-b", words: "Ready?" })).toBe(2);
     expect(pieceOf(pieces, { words: "Same." })).toBe(0);
     expect(pieceOf(pieces, { words: "gone" })).toBe(-1);
+    // A few of its words, picked with the system's handles.
+    expect(pieceOf(replyPieces("One.\n\nThe invoice is due on Friday."), { words: "due on Friday" })).toBe(1);
   });
 });
