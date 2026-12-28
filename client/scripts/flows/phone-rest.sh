@@ -14,11 +14,13 @@ is() { python3 -I -c 'import json,sys
 r=json.loads(sys.argv[2])["connections"]["result"]
 if not eval(sys.argv[1]): sys.exit("not so: " + sys.argv[1] + "\n" + json.dumps(r, ensure_ascii=False)[:1500])' "$1" "$2"; }
 of() { python3 -I -c 'import json,sys; r=json.loads(sys.argv[2])["connections"]["result"]; print(eval(sys.argv[1]))' "$1" "$2"; }
-fail() { echo "$*" >&2; exit 1; }
+fail() { echo "$*" >&2; picture "failed"; exit 1; }
 wants() { [[ " $only " == *" $1 "* ]]; }
 picture() { [[ -z "${KEEP:-}" ]] || "$PHONE" shot "$KEEP/$1.png" > /dev/null; }
+# A step that fails says which one, with a picture of that moment: the cleanup below ends the app.
+set -E; trap 'echo "stopped at line $LINENO: $BASH_COMMAND" >&2; picture failed' ERR
 # begin TOOL ARGS PICTURE BUTTON: asks and answers the question; end: waits for the tool's answer, in $said.
-begin() { out="$(mktemp)"; ask "$1" "$2" > "$out" & asked=$!; "$PHONE" shows "id/button1" 15 || fail "$1: the phone did not ask: $(cat "$out")"; picture "$3"; sleep 1; "$PHONE" tap "$4"; }
+begin() { out="$(mktemp)"; (trap - ERR; ask "$1" "$2") > "$out" & asked=$!; "$PHONE" shows "id/button1" 15 || fail "$1: the phone did not ask: $(cat "$out")"; picture "$3"; sleep 1; "$PHONE" tap "$4"; }
 end() { wait $asked; said="$(cat "$out")"; rm "$out"; }
 decide() { begin "$@"; end; }
 front() { adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null; "$PHONE" shows service-page 15; }
@@ -52,11 +54,13 @@ connect() {
   if [[ -n "$2" ]] && ! "$PHONE" shows "phone-$1-state" 1; then picture "$1-asks"; "$PHONE" tap "$2"; fi
   "$PHONE" shows "phone-$1-state" 10
 }
-# KIND SWITCH: a page of Android's settings, then back.
+# Back from Android's settings, however deep: never one step more, which would leave the Phone page.
+back() { local top; for _ in 1 2 3 4; do top="$(adb shell dumpsys activity activities | grep topResumedActivity || true)"; [[ "$top" != *"$pkg/"* ]] || return 0; adb shell input keyevent BACK; sleep 1; done; }
+# KIND SWITCH [SWITCH]: a page of Android's settings, then back. Do Not Disturb is a list of apps first, and the switch on the next page.
 switch() {
-  "$PHONE" tap-scroll "^$1-connect$"; sleep 1; picture "$1-asks"; "$PHONE" tap "$2"; if "$PHONE" shows 'id/button1' 2; then "$PHONE" tap 'id/button1'; fi
-  for _ in 1 2 3; do adb shell input keyevent BACK; if "$PHONE" shows "phone-$1-state" 3; then return; fi; done
-  fail "$1: switched on, and the page does not say so"
+  "$PHONE" tap-scroll "^$1-connect$"; sleep 1; picture "$1-asks"; "$PHONE" tap "$2"; if [[ -n "${3:-}" ]]; then sleep 1; "$PHONE" tap "$3"; fi
+  if "$PHONE" shows 'text="Allow"|id/button1' 6; then picture "$1-confirm"; "$PHONE" tap '^Allow$|id/button1'; sleep 1; fi
+  back; "$PHONE" shows "phone-$1-state" 10 || fail "$1: switched on, and the page does not say so"; picture "$1-on"
 }
 allow='^Allow$|allow_button$'
 
@@ -88,13 +92,13 @@ if wants alarms; then
   front; is 'r["next"] and "T07:35" in r["next"]' "$(ask phone_alarm_next '{}')"
 fi
 if wants quiet; then
-  switch quiet 'Mewla'
+  switch quiet 'Mewla' 'Allow Do Not Disturb|android:id/switch_widget'
   decide do_not_disturb_set '{"on":true}' quiet-question "$yes"; is 'r["on"] is True' "$said"
   decide do_not_disturb_set '{"on":false}' quiet-off "$yes"; is 'r["on"] is False' "$said"
 fi
 if wants now_playing; then
   switch now_playing 'Allow notification access|android:id/switch_widget'
-  is 'r["playing"]==[]' "$(ask now_playing '{}')"
+  is 'not any(p["playing"] for p in r["playing"])' "$(ask now_playing '{}')" # Google's app may stand there with nothing on
   if ask notifications_find '{}' > /dev/null 2>&1; then fail "now playing brought the notifications along"; fi
 fi
 if wants calling; then

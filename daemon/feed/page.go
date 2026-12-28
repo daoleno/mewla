@@ -35,6 +35,9 @@ type Page struct {
 	Published string
 	Picture   []byte
 	Text      string
+	// Links is Text with the address behind each link: what a page that lists
+	// others says.
+	Links string
 }
 
 const (
@@ -51,8 +54,8 @@ const (
 
 var pageClient = publicweb.Client(20 * time.Second)
 
-// OpenPage reads a page of the public web.
-func OpenPage(ctx context.Context, address string) (Page, error) {
+// openPage reads a page of the public web, with the picture it gives for itself.
+func openPage(ctx context.Context, address string, withPicture bool) (Page, error) {
 	ctx, cancel := context.WithTimeout(ctx, pageTime)
 	defer cancel()
 	u, err := url.Parse(address)
@@ -67,8 +70,8 @@ func OpenPage(ctx context.Context, address string) (Page, error) {
 		return Page{}, err
 	}
 	published, picture := readPage(raw)
-	page := Page{Published: published, Text: pageText(raw)}
-	if picture != "" {
+	page := Page{Published: published, Text: pageText(raw, nil), Links: pageText(raw, at)}
+	if withPicture && picture != "" {
 		if from, err := at.Parse(picture); err == nil && from.Scheme == "https" {
 			page.Picture, _, _ = get(ctx, from, "image/*", pictureBytes)
 		}
@@ -100,13 +103,13 @@ func get(ctx context.Context, u *url.URL, accept string, most int64) ([]byte, *u
 
 // readPage finds, in a page's own account of itself, the day it came out and its picture.
 func readPage(raw []byte) (published, picture string) {
-	var days []string
+	var days, others []string
 	tokens := html.NewTokenizer(bytes.NewReader(raw))
 	structured := false
 	for {
 		switch tokens.Next() {
 		case html.ErrorToken:
-			for _, day := range days {
+			for _, day := range append(days, others...) {
 				if day = dayOf(day); day != "" {
 					return day, picture
 				}
@@ -114,7 +117,8 @@ func readPage(raw []byte) (published, picture string) {
 			return "", picture
 		case html.TextToken:
 			if structured {
-				days = append(days, structuredDays(tokens.Text())...)
+				own, other := structuredDays(tokens.Text())
+				days, others = append(days, own...), append(others, other...)
 			}
 		case html.EndTagToken:
 			structured = false
@@ -141,17 +145,30 @@ func readPage(raw []byte) (published, picture string) {
 	}
 }
 
-// pageText is what a page says, without its scripts and styles, a line for each piece.
-func pageText(raw []byte) string {
+// pageText is what a page says, without its scripts and styles, a line for
+// each piece; with the address of the page, each link's own stands after its words.
+func pageText(raw []byte, base *url.URL) string {
 	var b strings.Builder
 	tokens := html.NewTokenizer(bytes.NewReader(raw))
 	skip := ""
+	link, said := "", false
 	for {
 		switch tokens.Next() {
 		case html.ErrorToken:
 			return b.String()
 		case html.StartTagToken:
-			name, _ := tokens.TagName()
+			name, more := tokens.TagName()
+			if string(name) == "a" && base != nil {
+				link, said = "", false
+				for more {
+					var key, value []byte
+					if key, value, more = tokens.TagAttr(); string(key) == "href" {
+						if to, err := base.Parse(string(value)); err == nil && to.Scheme == "https" || err == nil && to.Scheme == "http" {
+							link = to.String()
+						}
+					}
+				}
+			}
 			if tag := string(name); skip == "" && (tag == "script" || tag == "style" || tag == "noscript" || tag == "svg" || tag == "template") {
 				skip = tag
 			}
@@ -160,6 +177,11 @@ func pageText(raw []byte) string {
 			switch tag := string(name); tag {
 			case skip:
 				skip = ""
+			case "a":
+				if link != "" && said {
+					b.WriteString("<" + link + "> ")
+				}
+				link = ""
 			case "p", "div", "li", "h1", "h2", "h3", "h4", "tr", "section", "article", "td", "dd", "dt", "blockquote", "pre":
 				b.WriteString("\n")
 			}
@@ -168,6 +190,7 @@ func pageText(raw []byte) string {
 				// The tokenizer's own buffer: read before the next token.
 				if text := tidy(html.UnescapeString(string(tokens.Raw()))); text != "" {
 					b.WriteString(text + " ")
+					said = true
 				}
 			}
 		}
@@ -253,13 +276,13 @@ func wordsOf(text string) []string {
 	})
 }
 
-// structuredDays are the datePublished of a page's JSON-LD, the outermost first.
-func structuredDays(raw []byte) []string {
+// structuredDays are the datePublished of a page's JSON-LD, the outermost first:
+// own the article's, others those of what it is about.
+func structuredDays(raw []byte) (own, others []string) {
 	var value any
 	if json.Unmarshal(raw, &value) != nil {
-		return nil
+		return nil, nil
 	}
-	var out []string
 	level := []any{value}
 	for depth := 0; depth < 4 && len(level) > 0; depth++ {
 		var next []any
@@ -269,7 +292,11 @@ func structuredDays(raw []byte) []string {
 				next = append(next, v...)
 			case map[string]any:
 				if day, ok := v["datePublished"].(string); ok {
-					out = append(out, day)
+					if kind := strings.ToLower(fmt.Sprint(v["@type"])); strings.Contains(kind, "article") || strings.Contains(kind, "posting") || strings.Contains(kind, "report") {
+						own = append(own, day)
+					} else {
+						others = append(others, day)
+					}
 				}
 				if graph, ok := v["@graph"].([]any); ok {
 					next = append(next, graph...)
@@ -278,7 +305,7 @@ func structuredDays(raw []byte) []string {
 		}
 		level = next
 	}
-	return out
+	return own, others
 }
 
 func dayOf(text string) string {

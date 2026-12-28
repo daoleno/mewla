@@ -3064,6 +3064,8 @@ type WorkInput struct {
 	WorkID string
 	// AskID is the ask the message answers from its card (AnswerAsk), instead.
 	AskID string
+	// AskedIn is the reply whose card it was answered on.
+	AskedIn string
 	// CardID and CardTitle are the feed card it is about, instead.
 	CardID, CardTitle string
 	Text              string
@@ -3110,6 +3112,7 @@ func (s *Service) PrepareHostWorkInput(workerID, receipt, displayBody, conversat
 	admission.CardID, admission.CardTitle = strings.TrimSpace(about.CardID), strings.TrimSpace(about.CardTitle)
 	admission.WorkID, admission.AskID, admission.PersonText = strings.TrimSpace(about.WorkID), strings.TrimSpace(about.AskID), strings.TrimSpace(about.Text)
 	admission.ReplyTo, admission.Emoji = CleanReplyTo(about.ReplyTo), about.Emoji
+	admission.AskedIn = about.AskedIn
 	if retrySessionID != "" {
 		// Native discovery can complete between a proven non-submission and
 		// retry. Keep the original receipt payload identity; late echo binding
@@ -3229,6 +3232,10 @@ func (s *Service) AdmitHostUserInput(prepared BrainInputAdmission) error {
 		logger.Warn("post-accept lane reconciliation failed; the accepted input stands", applog.Err(dispatchErr))
 	}
 	s.dispatchMu.Unlock()
+	if prepared.State != BrainInputAdmissionAccepted {
+		// The same request sent again changes nothing: a newer answer may stand by now.
+		s.changeAnswer(accepted)
+	}
 	projectionErr := s.store.ProjectBrainInputAdmission(accepted)
 	return projectionErr
 }
@@ -3551,7 +3558,7 @@ func (s *Service) ThreadTimeline(threadID string, limit int) ([]TimelineItem, er
 	return s.store.ThreadTimeline(threadID, limit)
 }
 
-// ThreadTimelineView is ThreadTimeline for a reader that only looks: the rows
+// ThreadTimelineView is ThreadTimeline as the chat shows it, for a reader that only looks: the rows
 // are shared with every other reader of the thread and must not be changed.
 func (s *Service) ThreadTimelineView(threadID string, limit int) ([]TimelineItem, error) {
 	if s == nil || s.store == nil {

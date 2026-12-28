@@ -70,7 +70,8 @@ export function AskCard(props: { code: string; reply: AskReply; host: AskHost; v
     if (words.settled && found?.ask.state === "answered" && saysMoreThanAsks(props.reply.text())) return { kind: "none" };
     if (words.settled) return { kind: "line", mark: "done", question: found?.ask.question ?? "", answer: words.answer || found?.ask.answer || "Settled" };
     const question = found?.newest ? found.ask.question : words.question;
-    if (said() !== null) return { kind: "line", mark: said() ? "done" : "passed", question, answer: said() || "Not needed" };
+    // Until the computer says it is answered; from then on its word, which the person may change.
+    if (said() !== null && found?.ask.state !== "answered") return { kind: "line", mark: said() ? "done" : "passed", question, answer: said() || "Not needed" };
     if (!found) return props.reply.fresh() ? { kind: "card" } : { kind: "line", mark: "later", question, answer: "" };
     if (found.ask.state === "open") return found.newest ? { kind: "card", ask: found.ask } : { kind: "line", mark: "later", question, answer: "" };
     if (found.ask.state === "dismissed") return { kind: "line", mark: "passed", question, answer: "Not needed" };

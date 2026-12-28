@@ -64,6 +64,8 @@ export function buildPaletteItems(input: {
   /** The desktop window's pane toggles, those it draws now. */
   panes?: { left?: PalettePane; right?: PalettePane };
   computers?: readonly PaletteComputer[];
+  /** The Feed's key as people read it, while the Feed is on (Labs). */
+  feed?: string;
 }): PaletteItem[] {
   const items: PaletteItem[] = [
     { id: "action:new-session", section: "Actions", label: "New session", shortcut: "N", action: { kind: "new-session" } },
@@ -81,6 +83,7 @@ export function buildPaletteItems(input: {
     items.push({ id: `computer:${computer.id}`, section: "Computers", label: computer.name, detail: computer.detail, shortcut: computer.shortcut || undefined, action: { kind: "computer", id: computer.id } });
   }
   for (const key of PLACES) {
+    if (key === "calendar" && input.feed) items.push({ id: "go:feed", section: "Go to", label: placeLabel("feed"), shortcut: input.feed, action: { kind: "go", key: "feed" } });
     items.push({ id: `go:${key}`, section: "Go to", label: placeLabel(key), shortcut: goShortcutLabel(key), action: { kind: "go", key } });
   }
   for (const work of input.work) {

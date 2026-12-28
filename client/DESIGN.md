@@ -73,7 +73,8 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   bubble stands the question as a reply's quote (`BubbleQuote`, the one
   component: whose it is, the Work's title or Brain, and at most two lines); a
   tap goes to where it was asked. Copy, Reply and an emoji take the answer, and
-  an answer edited and sent again quotes the same question. `(ask …)` and
+  an answer edited and sent again quotes the same question, and the ask's card
+  then says the new answer. `(ask …)` and
   `Re:` are Brain's framing and never show.
 - **Composer's files** (`AttachmentTray`, owner 12-24: show, don't write):
   one row that scrolls sideways inside the composer's card, over the text. A
@@ -431,6 +432,35 @@ screen at rest, no setting and no words that explain.
   A phone's browser (NSH's phone idiom) has the taps and the panel's own ‹, not the swipe (a browser has edge
   gestures of its own): the cat's tap brings the computer page there too (12-18; the panel was drawn on the native
   apps alone, and the cat did nothing in a browser). `scripts/shots/permissions-phone.sh` and `stats-phone.sh` go through it.
+- **The cat on the box** (Labs, Feed; owner 12-28; `ui/home/BoxCat.tsx`, `core/pets/lying.ts`).
+  While the Feed is on, Brain's cat lies on the top edge of Brain's message box, chin and two short paws over the edge, tail
+  hanging down, and is not in the header: never two. A tap opens the Feed, whatever it does. No press-and-hold, nothing else
+  to learn. It stands in a row of its own, 56 high, first in the dock, so the thread ends above it and whatever lies on the
+  box (a chip, an edit) lifts it; its target is 86 × 48 over the edge and takes no tap of the box, 50 from the box's end,
+  clear of Send and of a chip's ×.
+  **Six poses**, the first that holds: the person reads back, it is *down* behind the edge to its eyes and paws; Brain asks, it
+  is up, looks at the person and pats the edge twice with one paw; Brain or a Worker works, it is up and watches the thread;
+  the person types, it opens one eye; something new is in the Feed, it went down, fetched a paper and sleeps on it; else it
+  sleeps. Offline it sleeps, faded. The paper is fetched only onto a free box: not while a chip, an edit, an attachment or a
+  suggested message is where it would hang; seen once, it is taken back.
+  **Drawn for that edge** (owner 12-28: the first one, cut from the header's drawings, looked "stuck on"; 12-29: drawn, not
+  felt). Every picture is a whole drawing with the edge in it, on one canvas (96 × 80 points, the edge at 56) and at one scale
+  for all six pets (the sleeping body 86 wide). Nothing is cut, moved or laid over it in the app, and no limb is longer than
+  it is asleep. Between two poses it takes the drawn way, `<from>-<to>.webp`, to its end, through sleep or from behind the box
+  where there is no direct one (`lyingWays`). Asleep it breathes four times and lies still; at work it goes on breathing and
+  blinks. The next picture is laid over the last one until it is there, so nothing blinks. Reduced motion, the app or the page
+  away, the keyboard up, or anything over the page: the pose's still, no clip. While the
+  thread moves it lies still and sinks or gets up only once it is quiet: Android draws what arrives during a scroll late, and
+  the cat would be gone meanwhile; for the same reason a still has what was there under it for half a second.
+  **Reading back**, the thread goes out into the canvas under its head (`box-cat-fade`), so it never lies on a line.
+  What the header's cat did is on the name in its place: "Brain" in the capsule opens the computer page, held it lists the
+  computers, and the red and ink dots stand after it; Brain's ⋯ has a Computer row; the swipe is as it was, its mark the
+  computer's icon. On wide the computer's name opens the page and the chevron after it the list of the others.
+  Off, all of it is as it was.
+- **The Feed** (`ui/feed/FeedPage.tsx`) is an ordinary pushed page: `NavPage` with its capsule, Friends' post card and
+  action buttons, `SectionLabel` for the day, `EmptyState`, the chat's message box for Discuss and More or less of. A
+  picture leads its card; a small one is a line with a thumbnail. It opens
+  where the person left it, or at its start when something newer is on top. What it cost is a row under its switch in Labs.
 - **Work's chips swipe with the list.** On the open tray's list a finger moving
   left shows the next project chip and one moving right the previous, the list
   following the finger and the next one coming in from the other side; the chip
@@ -906,19 +936,31 @@ Where a Worker stands is no row of Brain's chat (owner 12-28): the daemon marks
 those rows (`aside`, `daemon/brain/aside.go`), and `createChatTimeline` leaves
 them out, with "Working" while Brain is only on a Work's event. Only a message
 that itself ends with Brain's progress line leaves, and the tool steps of a turn
-none of whose messages stays. The daemon decides it from the stored chat and the
+none of whose messages stays, a Trigger's turn and what Brain goes on with after
+one among them. The daemon decides it from the stored chat and the
 records, so a row has one place on every device and page; a turn's rows wait until
 its end is stored, for 10 s at most, so none is drawn and then taken away. The
 header's state control (on wide, the pane's Work list) says what runs; the Work's page
 has Brain's words in Process. A marked message still stays when the person wrote in its turn, when
 a Work was closed in it, on a failure, with no Worker left on the Work, with no
-recorded end, and when the Work's page does not list it. Asks, cards (a Worker's
-result among them), files, pictures and links never leave. Find draws a match
-the chat leaves out, in its place.
+recorded end, and when the Work's page does not list it. Asks, files, pictures and
+links never leave. Find draws a match the chat leaves out, in its place.
 
-In the conversation, every Work result is a full slip (`WorkSlip`):
-executor · project · time, the state, the title and one line. A Work's slip
-moves to when its newest result came back. A turn's tool rows fold
+A Work's card is news, not a log of hand-overs (owner 12-29: 35 Workers' turns in
+a night, settled without a word, were 35 cards). A Work has one card in the chat
+or none, where it last was news (`daemon/brain/chat_cards.go`): right after the
+words about it that Brain wrote on its event, where the person wrote about it in
+that turn, where it was completed or cancelled, where it asked the person. Words
+that open with the Work's link draw its card themselves (`WorkHeader`), so there is
+no second one. A result Brain was never handed, or settled without a word, neither
+adds a card nor moves one; the Work's page has it, and Find finds it. The card comes
+when the turn is over and moves only to newer news, so none is drawn and then taken
+away. A card whose Work is gone or has no page, or from before turns were recorded,
+stays. No line counts what ran quietly: the state control says what runs and opens
+it, a finished Work has its card, and a count of steps asks nothing of anyone.
+
+The card says the executor · project · time, the state, the title and one line. A
+turn's tool rows fold
 into one row that says what they did ("Ran 1 command, edited 1 file") with
 its kind's icon, and opens onto the real rows; Brain and
 a Session fold alike (`core/timeline/foldToolRuns.ts`). Calls at work fold
@@ -1151,6 +1193,9 @@ each pet's frame size. `laptop` is not in the pack: `client/scripts/pet-laptop.p
 `delegating` frames, framed as the stills are, with one small laptop in each pet's own place, and slowed to
 about four seconds round (it looks up once and blinks once). Adding a pet is its folder, its manifest entry,
 its place in that script and its imports.
+
+The cat on the message box has drawings of its own, `client/ui/assets/pets-lying/<id>/` (twelve ways, four loops, six stills),
+named in `ui/pets/lying.ts`; `core/pets/lying.json` has their canvas and lengths. A new pet needs these too.
 
 **One drawing path.** Every cat is drawn by `ui/pets/PetSprite.tsx`. The hops, `attention` and
 `delivered` sit on a square canvas `1 + 2 × hopBleed` the frame, centred on it, so the sprite draws them

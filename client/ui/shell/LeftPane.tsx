@@ -5,7 +5,8 @@ import { brainRowLine, paneSelection, paneStateLine } from "../../core/tray/pane
 import { thisMacSays } from "../../core/mac/thisMac";
 import { stepPaneWidth } from "../../core/web/places";
 import { currentDiagnosis, offlineSince } from "../computer/computers";
-import { HomeCat } from "../home/Cat";
+import { feedOn } from "../feed/state";
+import { ComputerMark, HomeCat } from "../home/Cat";
 import { ComputerName } from "../computer/Switcher";
 import { openBrainHost, showAsk, showRequestCard } from "../home/Home";
 import { Icon } from "../kit/Icon";
@@ -65,12 +66,13 @@ function PaneHeader() {
   return (
     <View testID="pane-header" class={MAC ? "mb-2 h-[48px] flex-row items-center gap-2 px-2.5" : "h-[68px] flex-row items-center gap-2 px-2"}
       style={paneHeaderToggleRoom() ? besideToggle() : undefined}>
-      <View class="overflow-hidden rounded-full">
+      {/* The cat lies on Brain's message box while the Feed is on (ui/home/BoxCat.tsx): the name opens the computer page. */}
+      <If when={!feedOn()}><View class="overflow-hidden rounded-full">
         <If when={selected() === "computer"}><SelectedWell /></If>
         <HomeCat onPress={openCatPage} size={MAC ? 40 : undefined} box={MAC ? 44 : undefined} />
-      </View>
-      <View class="min-w-0 flex-1">
-        <ComputerName testID="pane-computer" header name={current()?.name || "Mewla"} class={MAC ? "text-sub font-bold" : "text-title font-bold tracking-title"} />
+      </View></If>
+      <View class={`min-w-0 flex-1 ${feedOn() ? (MAC ? "pl-1.5" : "pl-3") : ""}`}>
+        <ComputerName onOpen={feedOn() ? openCatPage : undefined} mark={<ComputerMark />} testID="pane-computer" header name={current()?.name || "Mewla"} class={MAC ? "text-sub font-bold" : "text-title font-bold tracking-title"} />
         <If when={line().words}><View class="flex-row items-center gap-1.5">
             {/* On the Mac, online is the 6 pt `ok` dot (win.css `.lp .who span i`); the other states keep theirs. */}
             <If when={MAC && line().dot === "ok"} else={<StateDotMark dot={line().dot} small={MAC} />}><View testID="state-dot-ok" class="size-1.5 rounded-full bg-ok" /></If>

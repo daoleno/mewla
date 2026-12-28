@@ -98,6 +98,14 @@ func TestFirstEventsLeavesShortThreadsWhole(t *testing.T) {
 	if len(page.Events) != 2 || len(older) != 3 || !page.Available {
 		t.Fatalf("first_events 2: %d + %d", len(page.Events), len(older))
 	}
+	// What the chat leaves out is no part of its first page.
+	for index := range conversation.Events {
+		conversation.Events[index] = work.CodexConversationEvent{Seq: index, Aside: index > 2}
+	}
+	page, older = codexConversationFirstPage(conversation, 2)
+	if len(page.Events) != 2 || page.Events[0].Seq != 1 || page.Events[1].Seq != 2 || len(older) != 3 || older[0].Seq != 0 || older[2].Seq != 4 {
+		t.Fatalf("with the newest left out: %+v + %+v", page.Events, older)
+	}
 }
 
 func assertSameEvents(t *testing.T, got, want map[string]json.RawMessage) {

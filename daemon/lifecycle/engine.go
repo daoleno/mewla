@@ -1576,6 +1576,16 @@ func (e *Engine) State(id WorkID) (*State, error) {
 	return a.Clone(), nil
 }
 
+// ClosedAt is when the Work was closed; zero while it is open, or unknown.
+func (e *Engine) ClosedAt(id WorkID) time.Time {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if state := e.works[id]; state != nil && state.TerminalAt != nil {
+		return *state.TerminalAt
+	}
+	return time.Time{}
+}
+
 // ListStates returns cloned views of all aggregates sorted by ID.
 func (e *Engine) ListStates() []*State {
 	return e.listStates(true)

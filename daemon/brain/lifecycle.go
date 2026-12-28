@@ -109,6 +109,8 @@ type BrainInputAdmission struct {
 	CardID     string `json:"card_id,omitempty"`
 	CardTitle  string `json:"card_title,omitempty"`
 	PersonText string `json:"person_text,omitempty"`
+	// AskedIn is the reply whose card an AskID answer was given on.
+	AskedIn string `json:"asked_in,omitempty"`
 	// ReplyTo is the piece of the thread the message answers; the bubble shows
 	// it over PersonText.
 	ReplyTo *work.ConversationReplyTo `json:"reply_to,omitempty"`
@@ -183,6 +185,7 @@ type Work struct {
 	ContextRef       string           `json:"context_ref,omitempty"`
 	// Question and Choices are what Brain asks the user about this Work; the
 	// slip renders the choices as buttons. A user reply clears them.
+	// QuestionAt is when it last asked, and stays when the question goes.
 	Question   string     `json:"question,omitempty"`
 	Choices    []string   `json:"choices,omitempty"`
 	QuestionAt *time.Time `json:"question_at,omitempty"`
@@ -507,6 +510,7 @@ type workRecord struct {
 	ContextRef       string           `json:"context_ref,omitempty"`
 	// Question and Choices are what Brain asks the user about this Work; the
 	// slip renders the choices as buttons. A user reply clears them.
+	// QuestionAt is when it last asked, and stays when the question goes.
 	Question   string     `json:"question,omitempty"`
 	Choices    []string   `json:"choices,omitempty"`
 	QuestionAt *time.Time `json:"question_at,omitempty"`
@@ -3967,7 +3971,7 @@ func (s *Store) projectWorkAttention(current *CurrentWork, item Work) {
 		at := item.Review.RequiredAt.UTC()
 		since = &at
 	}
-	if item.QuestionAt != nil {
+	if item.Question != "" && item.QuestionAt != nil {
 		since = cloneTimePointer(item.QuestionAt)
 	}
 	if since == nil && current.UserAction != nil {

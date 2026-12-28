@@ -270,3 +270,14 @@ const clockTime = dateFormatter({ hour: "2-digit", minute: "2-digit", hour12: fa
 export function hitTime(hit: Pick<HistoryHit, "at">): string {
   return clockTime.format(new Date(hit.at));
 }
+
+/**
+ * A page's rows with its matches among them, also those the chat leaves out (`aside`), each in its place. A Work has
+ * one card: where its newest result is the match, the one the chat shows elsewhere gives way to it.
+ */
+export function withMatches<T extends { id?: unknown; aside?: unknown; source?: unknown; work_id?: unknown }>(events: readonly T[], found: ReadonlySet<string>): T[] {
+  const isCard = (event: T) => event.source === "work_result";
+  const brought = events.filter((event) => event.aside === true && found.has(String(event.id)));
+  const works = new Set(brought.filter(isCard).map((event) => event.work_id));
+  return events.map((event) => (brought.includes(event) ? { ...event, aside: false } : isCard(event) && works.has(event.work_id) ? { ...event, aside: true } : event));
+}
