@@ -36,7 +36,7 @@ export function catState(input: CatInput): PetState {
 }
 
 /**
- * The phone's header cat (owner 12-28: "the cat changing with the state"): Brain or a Worker at work is one pose, the
+ * The phone's header cat (owner 12-28): Brain or a Worker at work is one pose, the
  * cat behind its laptop, so it does not change its place each time Brain says a word between them. Every other state is
  * its own: asleep when all is quiet, paws up when something waits (which wins over work), grey while offline.
  */

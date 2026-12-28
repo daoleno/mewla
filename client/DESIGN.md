@@ -1140,7 +1140,7 @@ Brain can't start `offline` (the nap, grey, at 72 %) · connecting or Brain star
 needs you `attention` · Brain's turn `working` · Workers running `delegating` · quiet `idle` (the nap).
 `delivered` plays once over whatever follows. Tapping the cat opens the computer page.
 
-**The phone's header** (owner 12-28: the cat changing with the state is good; the words at the right stay). The
+**The phone's header** (owner 12-28: the cat shows the state, the state control is unchanged). The
 capsule's cat is 36 and shows Brain's turn and Workers running as one pose, `laptop` (`atLaptop`), collapsed too:
 something runs. Paws up wins over it, as in the map. It moves on only while it can be seen: the tray and the
 computer page over home hold its still as well.
