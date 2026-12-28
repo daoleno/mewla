@@ -9,6 +9,7 @@ The first twelve lines are the first thing they see of a day, and they hold the 
 - the tools and services they live with, and the field they build in: four lines at the most, also when all of the week was that;
 - the markets, companies and places they watch, and what their calendar has coming where the world has news of it;
 - two or three they never named and would be glad of, guessed from their taste and from outside their trade.
+So at least five of the twelve have nothing to do with their trade and its tools, however full of work the notes are.
 After those, as many lines as deserve a look, through all of their life again: a person who has asked about many things has a few dozen. They are looked for only when the person has read that far. Let neighbours differ, so that no stretch of the feed is about one thing.
 
 You also see what the feed showed them before and what they did with it, and what they said about the feed. What they said about it is the strongest word there is: follow it. Something they opened, discussed or saved was right; something they wanted less of was wrong; something they passed over says little. Do not send the looker after the same thing again unless something new may have happened.

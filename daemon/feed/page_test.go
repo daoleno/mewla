@@ -81,3 +81,13 @@ func TestPageLinks(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+func TestAnArticlesDayComesBeforeThatOfWhatItIsAbout(t *testing.T) {
+	product := `<script type="application/ld+json">{"@type":"SoftwareApplication","datePublished":"2030-01-02"}</script>`
+	article := `<script type="application/ld+json">{"@graph":[{"@type":["BlogPosting"],"datePublished":"2030-03-05T00:00:00.000Z"}]}</script>`
+	for page, want := range map[string]string{product + article: "2030-03-05", article + product: "2030-03-05", product: "2030-01-02"} {
+		if day, _ := readPage([]byte(page)); day != want {
+			t.Errorf("%s: %s", page, day)
+		}
+	}
+}
