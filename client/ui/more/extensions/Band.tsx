@@ -3,6 +3,7 @@ import { agoWords } from "../../../core/mac/thisMac";
 import { confirmDestructive, EmptyState, Page, Row, RowButton, Section, Spinner, SwitchRow } from "../../kit/kit";
 import { LeadHero, StateLine, tile } from "../../kit/RowTile";
 import type { PageNav } from "../routes";
+import { serviceRowLead } from "./ServiceMark";
 import { band, BAND_ID, BAND_NAME, bandAdded, bandOffered, readBand, removeBand, switchBand } from "./bandState";
 
 /** The phone says how the band is while one of these is on screen, and again when the person comes back to Mewla. */
@@ -20,7 +21,7 @@ export function BandRow(props: { nav: PageNav }) {
   return (
     <Row
       testID="extension-band"
-      lead={tile("time")}
+      lead={serviceRowLead(BAND_ID)}
       title={BAND_NAME}
       subtitle={(bandAdded() && band().error) || undefined}
       trailing={
@@ -52,7 +53,7 @@ export function BandPage(props: { nav: PageNav }) {
     });
   const hero = (
     <View class="gap-3 px-1 pb-2 pt-3">
-      <LeadHero lead={tile("time")} />
+      <LeadHero lead={serviceRowLead(BAND_ID)} />
       <View class="gap-1">
         <Text class="text-display font-bold tracking-display" role="header" style={{ numberOfLines: 2 }}>{BAND_NAME}</Text>
         <If when={bandAdded()}><StateLine testID="band-state" tone={state().tone} label={state().label} /></If>

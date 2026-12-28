@@ -22,8 +22,8 @@ export function callStateTone(status: string): StateTone {
   return "off";
 }
 
-/** Services whose id is not their product's name: Google Workspace is Google's G, Google Cloud its cloud. */
-const SERVICE_MARKS: Record<string, BrandMark> = { gws: "google", gcp: "googlecloud" };
+/** Services whose id is not their product's name: Google Workspace is Google's G, Google Cloud its cloud, the band Xiaomi's. */
+const SERVICE_MARKS: Record<string, BrandMark> = { gws: "google", gcp: "googlecloud", "xiaomi-band": "xiaomi" };
 
 /** Services with no mark of their own: a glyph for what they are. */
 const GLYPHS: Record<string, "server" | "code" | "phone"> = { mcp: "server", openapi: "code", phone: "phone" };
