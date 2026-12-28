@@ -79,6 +79,8 @@ type Service struct {
 	store     *Store
 	// afterGrace runs an emoji's delivery after reactionGrace; tests run it by hand.
 	afterGrace func(func())
+	// connecting are the asks whose phone data is connected and that Brain is being told of (connect.go).
+	connecting sync.Map
 	// pressureHeard is the machine pressure Brain has been told of
 	// (resource_pressure.go): only news about it wakes Brain.
 	pressureHeard resourceHeard

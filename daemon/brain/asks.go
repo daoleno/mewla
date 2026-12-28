@@ -60,6 +60,7 @@ func (s *Store) readAsks() {
 			return
 		}
 	}
+	s.checkConnects(replies)
 	workAsks, changed, err := s.asks.Read(replies, end)
 	if err != nil {
 		// The cursor stays: the next reply reads these again.
@@ -69,6 +70,7 @@ func (s *Store) readAsks() {
 	for _, block := range workAsks {
 		s.settleWorkQuestion(block)
 	}
+	s.connectsSettled(replies)
 	if changed {
 		s.broadcastWorkChange("")
 	}
@@ -273,6 +275,9 @@ func (s *Service) DismissAsk(id string) (asks.Ask, error) {
 			return item, nil
 		}
 		return item, err
+	}
+	if item.Connect != "" && s.store.phoneOffers != nil {
+		s.store.phoneOffers.Refuse(item.Connect)
 	}
 	s.store.broadcastWorkChange("")
 	return item, nil

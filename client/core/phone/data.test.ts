@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { allowedShare, couldShare, KINDS, pageKinds, parsePhoneKinds, parsePhoneLook, sharedBy } from "./data";
-import { phoneLinkTarget } from "./link";
+import { allowedShare, couldShare, KINDS, pageKinds, parsePhoneKinds, parsePhoneLook, phoneKindOfLink, sharedBy } from "./data";
+import { isPhoneLink, phoneLinkTarget } from "./link";
 
 const NOW = Date.parse("2026-03-10T12:00:00Z");
 const look = {
@@ -65,6 +65,13 @@ describe("the phone's data", () => {
       expect(names(on.front).at(-1)).toBe("call_log");
       expect(names(on.more)).toEqual(names(off.more).slice(1));
     }
+  });
+
+  test("a link names one of the page's kinds, or nothing", () => {
+    expect(phoneKindOfLink("mewla://phone-data/sms")).toBe("sms");
+    for (const url of ["mewla://phone-data/", "mewla://phone-data/passwords", "mewla://phone-data/constructor", "mewla://phone-data/sms/connect", "mewla://phone-data/sms?connect=1", "mewla://phone", "https://phone-data/sms"]) expect(phoneKindOfLink(url)).toBeNull();
+    // Phone use's own link stays its own.
+    expect(isPhoneLink("mewla://phone-data/sms")).toBe(false);
   });
 
   test("its link goes to the same computer as Phone use's, on its own path", () => {

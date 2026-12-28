@@ -20,6 +20,7 @@ import { ScreenHandle } from "./ScreenHandle";
 import { allBeside, crossBeside } from "../../core/web/beside";
 import { MenuHost } from "../kit/Menu";
 import { syncWebLocation, type PageSnapshot } from "./webLocation";
+import { setOpenPhoneData } from "../phone/data";
 import { Onboarding, PairPage } from "../screens/Onboarding";
 import { MorePageView } from "../more/Pages";
 import { Home, openBrainHost } from "../home/Home";
@@ -81,6 +82,9 @@ export function openSettingsLink(url: string): boolean {
 
 // A Plugins sign-in that came back (a browser tab, a phone's link) opens Extensions, where its card finishes it.
 setOpenExtensions(() => openPage({ name: "computer" }, { name: "extensions" }));
+
+// Brain's button and `mewla://phone-data/<kind>`: a kind of this phone's data (ui/phone/data.ts).
+setOpenPhoneData(() => openPage({ name: "computer" }, { name: "extensions" }, { name: "extensions-service", id: "phone" }));
 
 /** Phone use's page: `mewla://phone` (its notifications) and its floating control open it. */
 export function openPhonePage() {

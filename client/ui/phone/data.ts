@@ -1,7 +1,7 @@
 import { effect, host, lifecycle, platform, signal, untracked } from "nsh";
 import { normalizeDaemonId } from "../../core/deviceAuthContract";
 import { serverURLNow } from "../../core/link/pinnedTransport";
-import { parsePhoneKinds, parsePhoneLook, PHONE_DATA_PATH, type PhoneKind, type PhoneLook } from "../../core/phone/data";
+import { KINDS, parsePhoneKinds, parsePhoneLook, PHONE_DATA_PATH, type PhoneKind, type PhoneLook } from "../../core/phone/data";
 import { phoneLinkTarget } from "../../core/phone/link";
 import { current, ready, servers, transportPath } from "../session";
 
@@ -80,6 +80,22 @@ export function startPhoneData(): void {
   });
 }
 startPhoneData();
+
+/** The kind the Phone page shows next: Brain's button or a link asked for it. The person connects it there, or not. */
+export const wantedKind = signal<string | null>(null);
+
+let openPage: (() => void) | null = null;
+/** The shell knows the way to Extensions, Phone. */
+export function setOpenPhoneData(open: () => void): void {
+  openPage = open;
+}
+
+/** Opens a kind's sheet on this phone; a name that is no kind opens nothing. */
+export function openPhoneKind(kind: string): void {
+  if (!Object.hasOwn(KINDS, kind)) return;
+  wantedKind.set(kind);
+  openPage?.();
+}
 
 /** The system's own sheet; resolves when it closed, whatever the person chose. */
 export async function connectPhoneKind(kind: string): Promise<void> {

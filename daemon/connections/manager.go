@@ -15,11 +15,13 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/applog"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 	"github.com/daoleno/mewla/daemon/modelprofiles"
+	"github.com/daoleno/mewla/daemon/phonedata"
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/google/uuid"
 )
@@ -74,6 +76,7 @@ type Manager struct {
 	mail MailBackend
 	// phone is the data on the person's phone (SetPhone); nil until the daemon sets it.
 	phone           PhoneBackend
+	phoneHeard      atomic.Pointer[func([]phonedata.Connected)] // OnPhoneConnected
 	saved           atomicfile.Memo
 	snapshots       *connectionSnapshots
 	cloudInfo       map[string]*CLIInfo

@@ -300,6 +300,14 @@ shows the whole of it on the phone and does it only after your tap on the phone'
 own screen. An agent that uses the phone works on a separate hidden display and
 cannot answer for you.
 
+A kind that is off can be offered in Brain's answer. The button is there only for
+a kind whose tool Brain called while it was off, and not once Brain has read other
+people's words since you last wrote (one exception, fixed in Mewla: a search in
+notifications may lead to SMS, where sign-in codes are). It opens the row and
+connects nothing: that takes your tap on the phone's own screen and Android's yes.
+A `mewla://phone-data/` link does the same, whoever opens it. A no is kept on this
+computer until you connect the row yourself.
+
 **Contacts, SMS, call log, calendar and location**
 
 - The phone answers each question from its own store. Mewla writes none of it to

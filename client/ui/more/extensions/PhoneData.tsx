@@ -1,15 +1,17 @@
-import { effect, lifecycle, openUrl, platform, Scroll, signal, untracked, View } from "nsh";
+import { effect, lifecycle, openUrl, platform, Scroll, signal, Text, untracked, View } from "nsh";
 import type { JSX } from "nsh";
 import type { PluginAccount } from "../../../core/extensions/connections";
 import { allowedShare, couldShare, isConnected, KINDS, pageKinds, sharedBy, type PhoneKind } from "../../../core/phone/data";
 import { serverDisplayName } from "../../../core/extensions/serverDisplayName";
-import { confirmDestructive, EmptyState, Notice, Row, RowButton, Section, Spinner } from "../../kit/kit";
+import { confirmDestructive, EmptyState, Notice, PillButton, Row, RowButton, Section, Spinner } from "../../kit/kit";
 import { StateLine, tile } from "../../kit/RowTile";
 import { Sheet, SheetRoom } from "../../kit/Sheet";
-import { connectPhoneKind, disconnectPhoneKind, lookAtPhoneKind, openPhoneData, phoneDataHere, phoneKinds, phoneLooks } from "../../phone/data";
+import { connectPhoneKind, disconnectPhoneKind, lookAtPhoneKind, openPhoneData, phoneDataHere, phoneKinds, phoneLooks, wantedKind } from "../../phone/data";
 import { daemonName } from "../daemon";
 import { PRIVACY_URL } from "../settings/Settings";
-import { connection } from "../../session";
+import { dismissAsk } from "../../../core/timeline/asks";
+import { asks } from "../../home/asks";
+import { connection, currentTransport } from "../../session";
 import { flowState, plugins } from "./plugins";
 
 const computer = () => serverDisplayName(daemonName(), "This computer");
@@ -50,6 +52,22 @@ export function PhoneDataPanel(props: { account: PluginAccount | null }) {
   };
   const opened = signal<string | null>(null);
   const yourData = signal(false);
+  // A kind Brain's button or a link brought the person to (ui/phone/data.ts wantedKind): shown, and connected by nobody but them.
+  const wanted = signal<string | null>(null);
+  const wantedNow = () => (phoneKinds() ?? []).find((k) => k.kind === wanted()) ?? null;
+  effect(() => {
+    const kind = wantedKind();
+    if (!kind || !phoneKinds()) return;
+    untracked(() => {
+      wantedKind.set(null);
+      const now = (phoneKinds() ?? []).find((k) => k.kind === kind);
+      if (now?.state === "connected") show(kind);
+      else wanted.set(kind);
+    });
+  });
+  effect(() => {
+    if (wantedNow()?.state === "connected") untracked(() => wanted.set(null));
+  });
   // The open sheet's kind; gone from it when the kind was disconnected.
   const openKind = () => (phoneKinds() ?? []).find((k) => k.kind === opened() && isConnected(k)) ?? null;
   // Disconnected, its sheet closed for good: connecting the kind again does not bring it back.
@@ -91,6 +109,9 @@ export function PhoneDataPanel(props: { account: PluginAccount | null }) {
       <Sheet testID="phone-kind-sheet" open={() => openKind() !== null} onClose={() => show(null)} title={() => KINDS[openKind()?.kind ?? ""]?.name ?? ""}>
         <If when={openKind()}>{(kind) => <KindSheet kind={kind()} acting={acting} />}</If>
       </Sheet>
+      <Sheet testID="phone-wanted-sheet" open={() => wantedNow() !== null} onClose={() => { error.set(""); wanted.set(null); }} title={() => KINDS[wantedNow()?.kind ?? ""]?.name ?? ""}>
+        <If when={wantedNow()}>{(kind) => <WantedSheet kind={kind()} acting={acting} />}</If>
+      </Sheet>
       <Sheet testID="phone-your-data-sheet" open={yourData} onClose={() => yourData.set(false)} title="Your data">
         <YourData />
       </Sheet>
@@ -126,24 +147,58 @@ function Elsewhere() {
   return <EmptyState testID="phone-data-elsewhere" icon="phone" title="Connect it on your phone" detail="Open Mewla on your Android phone, then Extensions, Phone." />;
 }
 
+/** What gets a kind that is not connected going; null when nothing here does. */
+function fixOf({ kind, state }: PhoneKind): { label: string; run: () => Promise<unknown> } | null {
+  if (state === "off") return { label: "Connect", run: () => connectKind(kind) };
+  if (state === "taken_back") return { label: "Allow", run: () => connectKind(kind) };
+  if (state === "locked") return { label: "Unlock", run: () => openPhoneData(kind, "permissions") };
+  if (state === "update") return { label: "Update", run: () => openPhoneData(kind, "update") };
+  return null;
+}
+
+function troubleOf({ kind, state }: PhoneKind): string | undefined {
+  if (state === "taken_back") return "Permission taken back";
+  if (state === "old_computer") return `Update Mewla on ${computer()} first`;
+  if (state === "locked") return "In App info: ⋮, then Allow restricted settings";
+  return state === "update" ? KINDS[kind]?.update : undefined;
+}
+
+/** Connects a kind. A no to Android's question is also the no to Brain, when it asked for that kind: it is not offered again. */
+async function connectKind(kind: string): Promise<void> {
+  await connectPhoneKind(kind);
+  // A page of Android's settings left as it was is no answer.
+  if (KINDS[kind]?.settings || phoneKinds()?.find((k) => k.kind === kind)?.state !== "off") return;
+  const ask = asks().find((item) => item.state === "open" && item.connect === kind);
+  const transport = currentTransport();
+  if (ask && transport) await dismissAsk(transport, ask.id).catch(() => {});
+}
+
+/** A kind the person was brought to: what it would give, and Connect. */
+function WantedSheet(props: { kind: PhoneKind; acting: Acting }) {
+  const words = () => KINDS[props.kind.kind]!;
+  const why = () => asks().find((item) => item.state === "open" && item.connect === props.kind.kind)?.question;
+  return (
+    <SheetBody>
+      <If when={props.acting.error()}>{(text) => <Notice testID="phone-data-error" tone="failed" title="That did not work" detail={text()} />}</If>
+      <If when={why()}>{(question) => <View class="px-4 pb-4"><Text testID="phone-wanted-why" class="text-body text-foreground">{question()}</Text></View>}</If>
+      <Section flush sheet footer={troubleOf(props.kind) ?? words().note}>
+        <If when={!words().onlyActs}><Row title="Agents may read" value={`Your ${words().name}`} /></If>
+        <If when={words().acts}>{(acts) => <Row title={acts()} value="Asks first" />}</If>
+      </Section>
+      <If when={fixOf(props.kind)}>{(fix) => (
+        <View class="pt-4"><PillButton testID="phone-wanted-connect" title={fix().label} filled busy={props.acting.busy() === props.kind.kind} onPress={() => void props.acting.run(props.kind.kind, fix().run)} /></View>
+      )}</If>
+    </SheetBody>
+  );
+}
+
 function KindRow(props: { kind: PhoneKind; acting: Acting; onOpen: () => void }) {
   const id = untracked(() => props.kind.kind);
   const words = KINDS[id]!;
   const state = () => props.kind.state;
   /** The row's one button. */
-  const fix = (): { label: string; run: () => Promise<unknown> } | null => {
-    if (state() === "off") return { label: "Connect", run: () => connectPhoneKind(id) };
-    if (state() === "taken_back") return { label: "Allow", run: () => connectPhoneKind(id) };
-    if (state() === "locked") return { label: "Unlock", run: () => openPhoneData(id, "permissions") };
-    if (state() === "update") return { label: "Update", run: () => openPhoneData(id, "update") };
-    return null;
-  };
-  const trouble = () => {
-    if (state() === "taken_back") return "Permission taken back";
-    if (state() === "old_computer") return `Update Mewla on ${computer()} first`;
-    if (state() === "locked") return "In App info: ⋮, then Allow restricted settings";
-    return state() === "update" ? words.update : undefined;
-  };
+  const fix = () => fixOf(props.kind);
+  const trouble = () => troubleOf(props.kind);
   // Read again when the person comes back from another app's page.
   effect(() => {
     if (words.shared && lifecycle() === "active" && state() === "connected") untracked(() => void lookAtPhoneKind(id));

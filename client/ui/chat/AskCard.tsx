@@ -1,6 +1,7 @@
 import { cleanup, computed, effect, keyboardFrame, platform, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { answerAsk, ASK_DONE, askAt, askBlocks, askOrdinal, dismissAsk, parseAsk, questionParts, questionTitle, recommendedFirst, saysMoreThanAsks, type BrainAsk } from "../../core/timeline/asks";
+import { KINDS } from "../../core/phone/data";
 import { cardWaitWords } from "../../core/timeline/cardWait";
 import { choiceList, ChoiceMark, ChoiceRow } from "../kit/ChoiceRow";
 import { density, requestCardSize, threadType } from "../kit/density";
@@ -8,6 +9,7 @@ import { Icon } from "../kit/Icon";
 import { animateLayout } from "../kit/moves";
 import { PRESS, PRESSED } from "../kit/press";
 import { BusyLabel, delayed, linkState } from "../kit/wait";
+import { openPhoneKind, phoneDataHere } from "../phone/data";
 import { connection, current, currentTransport } from "../session";
 import { haptic } from "../shell/haptics";
 import { askDraft } from "./askDraft";
@@ -144,9 +146,24 @@ export interface Question {
   recommended?: string;
   /** Something only the person can do: Done is its answer. */
   todo: boolean;
+  /** A kind of phone data to connect: its button opens it on the phone, and the computer answers once it is connected. */
+  connect?: string;
 }
 
-export const askQuestion = (ask: BrainAsk): Question => ({ id: ask.id, question: ask.question, choices: ask.choices ?? [], recommended: ask.recommended, todo: Boolean(ask.todo) });
+export const askQuestion = (ask: BrainAsk): Question => ({ id: ask.id, question: ask.question, choices: ask.choices ?? [], recommended: ask.recommended, todo: Boolean(ask.todo), ...(ask.connect && Object.hasOwn(KINDS, ask.connect) ? { connect: ask.connect } : {}) });
+
+/** The button of a kind that is off: on this phone it opens the kind, where the person connects it; elsewhere it says where. */
+function ConnectKind(props: { kind: string; class: string; label: string }) {
+  const name = () => KINDS[props.kind]?.name ?? "";
+  return (
+    <If when={phoneDataHere()} else={<Text testID="ask-connect-elsewhere" class="text-sub text-muted-foreground">{platform.os === "android" ? "Not in this version of Mewla" : `Open Mewla on your Android phone to connect ${name()}`}</Text>}>
+      <Button style={PRESS} activeStyle={PRESSED} testID="ask-connect" onPress={() => openPhoneKind(props.kind)}
+        class={`${props.class} items-center justify-center bg-primary px-4 active:opacity-70 hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
+        <Text class={`${props.label} font-semibold text-primary-foreground`}>{`Connect ${name()}`}</Text>
+      </Button>
+    </If>
+  );
+}
 
 /** Its lines stay lines: in Markdown a line break alone joins two. A dot keeps to its line: before a long address Android left it alone on one. */
 const broken = (text: string) => text.replace(/^([·•])\s+/gm, "$1\u00a0").replace(/\n/g, "  \n");
@@ -233,13 +250,14 @@ export function QuestionBody(props: {
           </View>
         </View>
       </View>
-      <If when={q().todo}>
+      <If when={q().connect}>{(kind) => <ConnectKind kind={kind()} class={S.button} label={S.label} />}</If>
+      <If when={q().todo && !q().connect}>
         <Button style={PRESS} activeStyle={PRESSED} testID="ask-done" disabled={dead()} onPress={() => answer("done", ASK_DONE)}
           class={`${S.button} items-center justify-center bg-primary px-4 active:opacity-70 ${sending() === "done" ? "" : "disabled:opacity-40"} hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring`}>
           <BusyLabel busy={sending() === "done"} label={ASK_DONE} tone="canvas" testID="ask-ring"><Text class={`${S.label} font-semibold text-primary-foreground`}>{ASK_DONE}</Text></BusyLabel>
         </Button>
       </If>
-      <View class="-mx-4">
+      <If when={!q().connect}><View class="-mx-4">
         <Each of={choices()} key={(choice) => choice}>{(choice, index) => (
           <ChoiceRow list={list} testID={`ask-choice-${index()}`} disabled={dead()} busy={sending() === choice()} onPress={() => answer(untracked(choice), untracked(choice))} class={S.option}>
             <View class="min-w-0 flex-1 flex-row items-start gap-2">
@@ -262,7 +280,7 @@ export function QuestionBody(props: {
             </Button>
           </View>
         </If>
-      </View>
+      </View></If>
       <If when={note()}><Text testID="ask-note" class={`text-sub ${failure() ? "" : "text-muted-foreground"}`}>{note()}</Text></If>
       <If when={props.onShow || props.dismiss}><View class="flex-row items-center justify-between gap-2">
           <If when={props.onShow} else={<View />}><Button style={PRESS} activeStyle={PRESSED} testID="ask-show" onPress={() => props.onShow?.()} class={`${S.later} -ml-2 items-center justify-center px-2 active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring`}>

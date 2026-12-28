@@ -10,6 +10,8 @@ describe("what Brain asks in a reply", () => {
     expect(parseAsk(blocks[0]!.info, blocks[0]!.source)).toEqual({ settled: false, answer: "", question: "Post the clip to X?", choices: ["Post it", "Not yet"], recommended: "Post it", todo: false });
     expect(parseAsk(blocks[1]!.info, blocks[1]!.source)).toMatchObject({ question: "Sign in to the test account", choices: [], todo: true });
     expect(parseAsk("mewla-ask a7 settled", "Post it")).toMatchObject({ id: "a7", settled: true, answer: "Post it" });
+    // A kind of phone data is the computer's to say (BrainAsk.connect), not the block's.
+    expect(parseAsk("mewla-ask connect=sms", "Connect SMS?")).toEqual({ settled: false, answer: "", question: "Connect SMS?", choices: [], todo: true });
   });
 
   test("a question keeps its lines; its title is what it asks, without the list and the addresses it gives", () => {

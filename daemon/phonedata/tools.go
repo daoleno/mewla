@@ -102,9 +102,14 @@ func (m *Manager) Invoke(ctx context.Context, name string, args map[string]any) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, max(t.budget, m.opts.WakeWait+m.opts.AnswerWait+5*time.Second))
 	defer cancel()
+	also := m.beside(ctx, name, args)
 	out, err := t.run(m, ctx, args)
 	if err != nil {
 		return nil, err
+	}
+	m.hear(out)
+	if answer, ok := out.(map[string]any); ok && also != "" {
+		answer["also"] = also
 	}
 	return json.Marshal(out)
 }

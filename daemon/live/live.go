@@ -255,7 +255,7 @@ func questionFor(snapshot brain.Snapshot, now time.Time) *Question {
 	}
 	if ask != nil && (newest == nil || ask.AskedAt.After(newestAt)) {
 		choices := ask.Choices
-		if ask.Todo {
+		if ask.Todo && ask.Connect == "" { // a kind of phone data is connected in the app, not said to be done
 			choices = []string{asks.Done}
 		}
 		full := firstChoices(choices)
