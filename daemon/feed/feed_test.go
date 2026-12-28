@@ -171,32 +171,47 @@ func TestACardMustHoldOnItsOwnPage(t *testing.T) {
 			t.Errorf("written anew %s: %+v", modified, round.Cards)
 		}
 	}
-	if got := modifiedDay([]byte(`{"dateModified": "2030-01-02T03:04:05Z"} <meta property="article:modified_time" content="2030-02-03"/>`)); got != "2030-02-03" {
-		t.Error(got)
+	for said, want := range map[string]string{"2030-03": "2029-01-02", "in March": "2029-01-02", "": "2029-01-02", "2030-03-20": "2029-01-02", "2028-05-05": "2029-01-02", "2030-03-05": "2030-03-05"} {
+		if got := publishedDay(Page{Published: "2029-01-02", Modified: "2030-03-06"}, said); got != want {
+			t.Errorf("%q: %s", said, got)
+		}
 	}
 }
 
-func TestTwoThingsOfOnePageAreOneFindWithBoth(t *testing.T) {
-	r := newRig(t)
-	lines := `{"topic":"New electric kettles","because":"x"},`
-	r.read.answer = strings.Replace(r.read.answer, `"lines":[`, `"lines":[`+strings.Repeat(lines, topicsEach), 1)
-	r.hold.answer = `{"lines":[{"line":1,"may_go":true,"why":""},{"line":2,"may_go":true,"why":""},{"line":3,"may_go":true,"why":""},{"line":4,"may_go":true,"why":""},{"line":5,"may_go":true,"why":""}]}`
-	var mu sync.Mutex
-	second := false
-	check := r.Check
-	r.Check = func(ctx context.Context, system, prompt, schema string) (json.RawMessage, watch.Usage, error) {
-		answer, usage, err := check(ctx, system, prompt, schema)
-		mu.Lock()
-		defer mu.Unlock()
-		if second {
-			answer = json.RawMessage(strings.ReplaceAll(string(answer), "Kettle 4 is out", "Kettle 4 is half price until May"))
+func TestTwoThingsOfOnePageAreOneFindOnlyWhenOfOneDay(t *testing.T) {
+	for _, other := range []string{"2030-03-05", "2030-02-25"} {
+		r := newRig(t)
+		const url = "https://kettles.example/4"
+		r.pages[url] = Page{Text: r.pages[url].Text}
+		r.write.answer = `{"cards":[{"find":1,"headline":"One","why":""},{"find":2,"headline":"Two","why":""}]}`
+		lines := `{"topic":"New electric kettles","because":"x"},`
+		r.read.answer = strings.Replace(r.read.answer, `"lines":[`, `"lines":[`+strings.Repeat(lines, topicsEach), 1)
+		r.hold.answer = `{"lines":[{"line":1,"may_go":true,"why":""},{"line":2,"may_go":true,"why":""},{"line":3,"may_go":true,"why":""},{"line":4,"may_go":true,"why":""},{"line":5,"may_go":true,"why":""}]}`
+		var mu sync.Mutex
+		second := false
+		check := r.Check
+		r.Check = func(ctx context.Context, system, prompt, schema string) (json.RawMessage, watch.Usage, error) {
+			answer, usage, err := check(ctx, system, prompt, schema)
+			mu.Lock()
+			defer mu.Unlock()
+			if second {
+				answer = json.RawMessage(strings.ReplaceAll(strings.ReplaceAll(string(answer), "Kettle 4 is out", "Kettle 4 is half price until May"), "2030-03-05", other))
+			}
+			second = true
+			return answer, usage, err
 		}
-		second = true
-		return answer, usage, err
-	}
-	round := r.make(t)
-	if len(round.Cards) != 1 || !strings.Contains(r.write.asked, "half price until May") || !strings.Contains(r.write.asked, "Kettle 4 is out") {
-		t.Errorf("%+v %s", round.Cards, r.write.asked)
+		round := r.make(t)
+		if !strings.Contains(r.write.asked, "half price until May") || !strings.Contains(r.write.asked, "Kettle 4 is out") {
+			t.Errorf("%s: %s", other, r.write.asked)
+		}
+		var days []string
+		for _, card := range round.Cards {
+			days = append(days, card.Published)
+		}
+		slices.Sort(days)
+		if want := slices.Compact([]string{other, "2030-03-05"}); !slices.Equal(days, want) {
+			t.Errorf("%s: %v", other, days)
+		}
 	}
 }
 

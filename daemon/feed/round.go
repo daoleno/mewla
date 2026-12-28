@@ -347,9 +347,10 @@ func (m *Maker) lookFor(ctx context.Context, u *unfinished, lines []Line, kept s
 		}
 		worked = true
 		for _, find := range s.Finds {
-			if at := sameAddress(find.URL); here[at] > 0 {
+			if at := sameAddress(find.URL) + " " + find.Published; here[at] > 0 {
 				dropped = append(dropped, Drop{Headline: find.Headline, URL: find.URL, Why: "found twice"})
-				// One page can hold two things, and the second may be the one that matters.
+				// One page can hold two things of a day, and the second may be the
+				// one that matters. Those of two days, as in a changelog, are two finds.
 				if first := &finds[here[at]-1]; first.Headline != find.Headline {
 					first.Facts += " Also there: " + find.Headline + ". " + find.Facts
 				}
@@ -680,7 +681,7 @@ func (m *Maker) check(ctx context.Context, u *unfinished, finds []Find, kept sta
 // page says. A page that was written anew since can tell of a later thing than
 // its head is from: then it is that day.
 func publishedDay(page Page, said string) string {
-	if page.Published != "" && page.Published < said && said <= page.Modified {
+	if _, err := time.Parse(time.DateOnly, said); err == nil && page.Published != "" && page.Published < said && said <= page.Modified {
 		return said
 	}
 	return firstOf(page.Published, said)

@@ -15,7 +15,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -72,8 +71,8 @@ func openPage(ctx context.Context, address string, withPicture bool) (Page, erro
 	if err != nil {
 		return Page{}, err
 	}
-	published, picture := readPage(raw)
-	page := Page{Published: published, Modified: modifiedDay(raw), Text: pageText(raw, nil), Links: pageText(raw, at)}
+	published, modified, picture := readPage(raw)
+	page := Page{Published: published, Modified: modified, Text: pageText(raw, nil), Links: pageText(raw, at)}
 	if withPicture && picture != "" {
 		if from, err := at.Parse(picture); err == nil && from.Scheme == "https" {
 			page.Picture, _, _ = get(ctx, from, "image/*", pictureBytes)
@@ -104,33 +103,28 @@ func get(ctx context.Context, u *url.URL, accept string, most int64) ([]byte, *u
 	return raw, resp.Request.URL, err
 }
 
-var modified = regexp.MustCompile(`(?i)(?:"dateModified"\s*:\s*"|(?:article:modified_time|og:updated_time)"\s+content=")(\d{4}-\d{2}-\d{2})`)
-
-func modifiedDay(raw []byte) (last string) {
-	for _, day := range modified.FindAllSubmatch(raw, -1) {
-		last = max(last, dayOf(string(day[1])))
+// readPage finds, in a page's own account of itself, the day it came out, the
+// day it was last written anew, and its picture.
+func readPage(raw []byte) (published, modified, picture string) {
+	var days, others, anew []string
+	first := func(days []string) string {
+		for _, day := range days {
+			if day = dayOf(day); day != "" {
+				return day
+			}
+		}
+		return ""
 	}
-	return last
-}
-
-// readPage finds, in a page's own account of itself, the day it came out and its picture.
-func readPage(raw []byte) (published, picture string) {
-	var days, others []string
 	tokens := html.NewTokenizer(bytes.NewReader(raw))
 	structured := false
 	for {
 		switch tokens.Next() {
 		case html.ErrorToken:
-			for _, day := range append(days, others...) {
-				if day = dayOf(day); day != "" {
-					return day, picture
-				}
-			}
-			return "", picture
+			return first(append(days, others...)), first(anew), picture
 		case html.TextToken:
 			if structured {
-				own, other := structuredDays(tokens.Text())
-				days, others = append(days, own...), append(others, other...)
+				own, other, changed := structuredDays(tokens.Text())
+				days, others, anew = append(days, own...), append(others, other...), append(anew, changed...)
 			}
 		case html.EndTagToken:
 			structured = false
@@ -148,6 +142,8 @@ func readPage(raw []byte) (published, picture string) {
 			case "article:published_time", "og:published_time", "datepublished", "citation_publication_date", "parsely-pub-date", "date", "dc.date", "dc.date.issued", "publish-date", "pubdate":
 				// The page's head comes before what is inside it.
 				days = append(days, at["content"])
+			case "article:modified_time", "og:updated_time", "datemodified":
+				anew = append(anew, at["content"])
 			case "og:image", "og:image:url", "og:image:secure_url", "twitter:image", "twitter:image:src":
 				if picture == "" {
 					picture = at["content"]
@@ -289,11 +285,12 @@ func wordsOf(text string) []string {
 }
 
 // structuredDays are the datePublished of a page's JSON-LD, the outermost first:
-// own the article's, others those of what it is about.
-func structuredDays(raw []byte) (own, others []string) {
+// own the article's, others those of what it is about. anew is when the article
+// was last written anew.
+func structuredDays(raw []byte) (own, others, anew []string) {
 	var value any
 	if json.Unmarshal(raw, &value) != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	level := []any{value}
 	for depth := 0; depth < 4 && len(level) > 0; depth++ {
@@ -306,6 +303,9 @@ func structuredDays(raw []byte) (own, others []string) {
 				if day, ok := v["datePublished"].(string); ok {
 					if kind := strings.ToLower(fmt.Sprint(v["@type"])); strings.Contains(kind, "article") || strings.Contains(kind, "posting") || strings.Contains(kind, "report") {
 						own = append(own, day)
+						if day, ok := v["dateModified"].(string); ok {
+							anew = append(anew, day)
+						}
 					} else {
 						others = append(others, day)
 					}
@@ -317,7 +317,7 @@ func structuredDays(raw []byte) (own, others []string) {
 		}
 		level = next
 	}
-	return own, others
+	return own, others, anew
 }
 
 func dayOf(text string) string {
