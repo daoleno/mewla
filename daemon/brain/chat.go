@@ -24,12 +24,13 @@ func (s *Service) HasChatThread(threadID string) (bool, error) {
 }
 
 // ConversationProjectionVersion is the Store's change counter: it moves
-// whenever a write could change a thread conversation projection.
+// whenever a write could change a thread conversation projection, the person's
+// emoji on it included (two counters that only grow, so their sum does).
 func (s *Service) ConversationProjectionVersion() uint64 {
 	if s == nil || s.store == nil {
 		return 0
 	}
-	return s.store.Version()
+	return s.store.Version() + s.store.reactions.changes()
 }
 
 func (s *Service) ChatThreadIDs() ([]string, error) {

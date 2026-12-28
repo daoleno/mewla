@@ -81,7 +81,11 @@ func TestAnEmojiTakenBack(t *testing.T) {
 	put := PersonReaction{On: on("m1", "Done."), Text: "Done.", Emoji: "👍"}
 	back := put
 	back.Emoji = ""
+	before := service.ConversationProjectionVersion()
 	react(t, service, put)
+	if service.ConversationProjectionVersion() == before {
+		t.Fatal("the open apps are never sent the thread with it")
+	}
 	react(t, service, back)
 	if note := service.ReactionNote(); note != "" || len(service.store.reactions.items) != 0 {
 		t.Fatalf("something is left: %q %+v", note, service.store.reactions.items)

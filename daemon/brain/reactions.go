@@ -64,6 +64,14 @@ type reactionBook struct {
 	mu     sync.Mutex
 	items  []reaction
 	handed []reaction
+	// moved counts what changed on the thread.
+	moved uint64
+}
+
+func (b *reactionBook) changes() uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.moved
 }
 
 func openReactionBook(root string) (*reactionBook, error) {
@@ -110,7 +118,11 @@ func (b *reactionBook) set(item reaction) (changed bool, err error) {
 	} else if item.Emoji == "" {
 		return false, nil
 	}
-	return true, b.saveLocked(append(next, item))
+	if err := b.saveLocked(append(next, item)); err != nil {
+		return false, err
+	}
+	b.moved++
+	return true, nil
 }
 
 // take marks as told what Brain has not been told of (of one piece, or of all)
