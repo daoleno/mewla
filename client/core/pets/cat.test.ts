@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { catState, deliveredSince } from "./cat";
+import { atLaptop, catState, deliveredSince } from "./cat";
 
 const base = { kind: "quiet", starting: false, needs: 0, brainTurn: false, running: 0 };
 
@@ -14,6 +14,17 @@ describe("the header cat", () => {
     expect(catState({ ...base, kind: "running", brainTurn: true, running: 2 })).toBe("working");
     expect(catState({ ...base, kind: "running", running: 2 })).toBe("delegating");
     expect(catState(base)).toBe("idle");
+  });
+
+  test("the phone's header: at its laptop for Brain's turn and for Workers, paws up over both, asleep, grey", () => {
+    const pose = (input: Partial<typeof base>) => atLaptop(catState({ ...base, ...input }));
+    expect(pose({ kind: "running", running: 2 })).toBe("laptop");
+    expect(pose({ kind: "working", brainTurn: true })).toBe("laptop");
+    expect(pose({ kind: "running", brainTurn: true, running: 2 })).toBe("laptop");
+    expect(pose({ kind: "needs", needs: 1, brainTurn: true, running: 2 })).toBe("attention");
+    expect(pose({})).toBe("idle");
+    expect(pose({ kind: "offline", needs: 1, running: 2 })).toBe("offline");
+    expect(pose({ kind: "connecting", running: 2 })).toBe("waking");
   });
 
   test("delivered: a result unread now that was not before; the first look only takes stock", () => {

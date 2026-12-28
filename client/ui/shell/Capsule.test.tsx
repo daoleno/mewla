@@ -241,6 +241,85 @@ describe("Brain's capsule header (SPEC §11)", () => {
     expect(app.shows("text:1 in progress")).toBe(true);
   }, 30_000);
 
+  // Owner 12-28: the cat changes with the state; the right side stays as it was.
+  const work = (id: string, needs = false) => ({ work_id: id, revision: 1, title: id, status: needs ? "needs_input" : "running", progress_mode: needs ? "waiting" : "owned", unread_result: false, updated_at: new Date().toISOString(),
+    ...(needs ? { question: `${id}?`, attention_since: new Date().toISOString() } : {}) });
+  async function header(current_work: unknown[], options: Record<string, unknown> = {}) {
+    const app = await open(APP, { platform: "android", width: 390, height: 844, storage: paired, host: phoneHost({ brain: { ...brain, current_work }, conversations: { "brain-host": thread } }), ...options });
+    await app.waitFor("id:brain-chat", { timeout: 10_000 });
+    return app;
+  }
+  const AT_LAPTOP = "id:capsule >> id:pet-clip-laptop";
+  const LAPTOP = "id:home-cat-sprite >> id:pet-clip-laptop";
+
+  test("the cat: behind its laptop while something runs, paws up when something waits, at neither when all is quiet or offline", async () => {
+    const running = await header([work("a")]);
+    await running.waitFor("text:1 in progress", { timeout: 10_000 });
+    await running.waitFor(AT_LAPTOP, { timeout: 10_000 });
+    // It goes on moving, past the time any other state's clip plays.
+    await running.wait(5_000);
+    expect(running.count(LAPTOP)).toBe(1);
+    // Something waits: paws up wins over the work that goes on.
+    await running.host.send("app.daemonPush", { type: "brain_snapshot", brain: { ...brain, current_work: [work("a"), work("q", true)] } });
+    await running.waitFor("text:1 needs you", { timeout: 10_000 });
+    await running.waitFor("id:home-cat-sprite >> id:pet-clip-attention", { timeout: 10_000 });
+    expect(running.count(LAPTOP)).toBe(0);
+    // Answered: back to its laptop. Done: to sleep.
+    await running.host.send("app.daemonPush", { type: "brain_snapshot", brain: { ...brain, current_work: [work("a")] } });
+    await running.waitFor(LAPTOP, { timeout: 10_000 });
+    await running.host.send("app.daemonPush", { type: "brain_snapshot", brain: { ...brain, current_work: [] } });
+    await running.waitFor("text:All quiet", { timeout: 10_000 });
+    await running.waitFor("id:home-cat-sprite >> id:pet-clip-idle", { timeout: 10_000 });
+    expect(running.count(LAPTOP)).toBe(0);
+    const offline = await header([work("a")]);
+    await offline.waitFor(LAPTOP, { timeout: 10_000 });
+    await offline.host.send("app.daemonDown");
+    await offline.waitUntil(() => offline.texts("id:state-control").some((text) => text.startsWith("Offline")), { timeout: 30_000 });
+    expect(offline.count(LAPTOP)).toBe(0);
+  }, 90_000);
+
+  test("the cat at its laptop holds still while it can't be seen or the person reads, and with reduced motion", async () => {
+    const app = await header([work("a")]);
+    await app.waitFor(LAPTOP, { timeout: 10_000 });
+    const holds = async () => {
+      await app.waitFor("id:home-cat-sprite >> id:pet-still", { timeout: 5_000 });
+      expect(app.count(LAPTOP)).toBe(0);
+    };
+    for (const state of ["background", "inactive"] as const) {
+      await app.setLifecycle(state);
+      await holds();
+      await app.setLifecycle("active");
+      await app.waitFor(LAPTOP, { timeout: 5_000 });
+    }
+    // The tray, the computer page and a page over home.
+    for (const over of ["id:state-control", "id:home-cat"]) {
+      await app.press(over);
+      await holds();
+      await app.back();
+      await app.waitFor(LAPTOP, { timeout: 5_000 });
+    }
+    // A page over home: home is not on the screen at all, and the cat goes on when it is back.
+    await app.host.send("links.open", { url: "mewla://settings" });
+    await app.waitUntil(() => app.shows("id:settings") && app.count(LAPTOP) === 0, { timeout: 5_000 });
+    await app.host.send("links.open", { url: "mewla://brain" });
+    await app.waitFor(LAPTOP, { timeout: 5_000 });
+    // Scrolling holds it; at rest it goes on, in the collapsed header too.
+    await app.scroll("id:brain-chat", -300);
+    await holds();
+    await app.waitFor("id:capsule-collapsed >> id:pet-clip-laptop", { timeout: 5_000 });
+    const calm = await header([work("a")], { reducedMotion: true });
+    await calm.waitFor("text:1 in progress", { timeout: 10_000 });
+    await calm.wait(2_000);
+    expect(calm.count("id:home-cat-sprite >> id:pet-still")).toBe(1);
+  }, 90_000);
+
+  test("every pet has its own laptop", async () => {
+    for (const id of ["p11", "p12", "p13", "p14", "p15"]) {
+      const app = await header([work("a")], { storage: { ...paired, "mewla:pet_preference": id } });
+      await app.waitFor(LAPTOP, { timeout: 10_000 });
+    }
+  }, 60_000);
+
   test("one more thing that needs the person brings it back", async () => {
     const app = await brainChat();
     await app.scroll("id:brain-chat", -600);

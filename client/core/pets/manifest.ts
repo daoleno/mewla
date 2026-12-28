@@ -3,7 +3,7 @@ import data from "./manifest.json";
 /**
  * The pets (soft-final SPEC §5, §13): six cats, each in its own medium. `manifest.json` is the pets
  * pack's manifest as MewlaPetsSix delivers it (worklog/mewla-pets-six-1112/delivery/manifest.json),
- * without its file lists and provenance notes: per pet its name, frame, hop bleed, each clip's canvas
+ * without its file lists and provenance notes, and with `laptop`, which scripts/pet-laptop.py draws from the pack: per pet its name, frame, hop bleed, each clip's canvas
  * size, frames, delays, loop and bleed, and each still's source frame. A pack's files go in
  * `client/ui/assets/pets/<id>/` under the clip names; adding a pet is its folder, its entry in the
  * JSON and its imports in `ui/pets/assets.ts`. Removed pets are removed for everyone: a stored id
@@ -11,13 +11,13 @@ import data from "./manifest.json";
  */
 
 /** The clips a pet plays, by the client's names (SPEC §5). */
-export type PetClipName = "idle" | "waking" | "going_back" | "working" | "delegating" | "attention" | "delivered" | "offline";
+export type PetClipName = "idle" | "waking" | "going_back" | "working" | "delegating" | "attention" | "delivered" | "offline" | "laptop";
 
 /** The states with a still (`<state>-still.webp`): one frame of the state's clip, cut tight (90 %). */
-export type PetStillName = "idle" | "working" | "delegating" | "attention" | "waking" | "offline";
+export type PetStillName = "idle" | "working" | "delegating" | "attention" | "waking" | "offline" | "laptop";
 
-export const PET_CLIPS: readonly PetClipName[] = ["idle", "waking", "going_back", "working", "delegating", "attention", "delivered", "offline"];
-export const PET_STILLS: readonly PetStillName[] = ["idle", "working", "delegating", "attention", "waking", "offline"];
+export const PET_CLIPS: readonly PetClipName[] = ["idle", "waking", "going_back", "working", "delegating", "attention", "delivered", "offline", "laptop"];
+export const PET_STILLS: readonly PetStillName[] = ["idle", "working", "delegating", "attention", "waking", "offline", "laptop"];
 
 export interface PetClipSpec {
   /** The canvas's side in pixels (the frame, or the frame plus the bleed on each side). */

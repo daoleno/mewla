@@ -145,6 +145,22 @@
     "portrait": {
      "size": 256,
      "frames": 1
+    },
+    "laptop": {
+     "size": 256,
+     "frames": 7,
+     "delays_ms": [
+      1500,
+      800,
+      900,
+      90,
+      130,
+      90,
+      600
+     ],
+     "total_ms": 4110,
+     "loop": true,
+     "bleed": 0
     }
    },
    "stills": {
@@ -169,6 +185,10 @@
      "from_frame": 5
     },
     "offline": {
+     "size": 256,
+     "from_frame": 0
+    },
+    "laptop": {
      "size": 256,
      "from_frame": 0
     }
@@ -305,6 +325,20 @@
     "portrait": {
      "size": 256,
      "frames": 1
+    },
+    "laptop": {
+     "size": 192,
+     "frames": 5,
+     "delays_ms": [
+      1500,
+      800,
+      900,
+      130,
+      780
+     ],
+     "total_ms": 4110,
+     "loop": true,
+     "bleed": 0
     }
    },
    "stills": {
@@ -329,6 +363,10 @@
      "from_frame": 5
     },
     "offline": {
+     "size": 192,
+     "from_frame": 0
+    },
+    "laptop": {
      "size": 192,
      "from_frame": 0
     }
@@ -465,6 +503,20 @@
     "portrait": {
      "size": 256,
      "frames": 1
+    },
+    "laptop": {
+     "size": 192,
+     "frames": 5,
+     "delays_ms": [
+      1500,
+      800,
+      900,
+      130,
+      780
+     ],
+     "total_ms": 4110,
+     "loop": true,
+     "bleed": 0
     }
    },
    "stills": {
@@ -489,6 +541,10 @@
      "from_frame": 5
     },
     "offline": {
+     "size": 192,
+     "from_frame": 0
+    },
+    "laptop": {
      "size": 192,
      "from_frame": 0
     }
@@ -625,6 +681,20 @@
     "portrait": {
      "size": 256,
      "frames": 1
+    },
+    "laptop": {
+     "size": 192,
+     "frames": 5,
+     "delays_ms": [
+      1500,
+      800,
+      900,
+      130,
+      780
+     ],
+     "total_ms": 4110,
+     "loop": true,
+     "bleed": 0
     }
    },
    "stills": {
@@ -649,6 +719,10 @@
      "from_frame": 5
     },
     "offline": {
+     "size": 192,
+     "from_frame": 0
+    },
+    "laptop": {
      "size": 192,
      "from_frame": 0
     }
@@ -785,6 +859,20 @@
     "portrait": {
      "size": 256,
      "frames": 1
+    },
+    "laptop": {
+     "size": 192,
+     "frames": 5,
+     "delays_ms": [
+      1500,
+      800,
+      900,
+      130,
+      780
+     ],
+     "total_ms": 4110,
+     "loop": true,
+     "bleed": 0
     }
    },
    "stills": {
@@ -809,6 +897,10 @@
      "from_frame": 5
     },
     "offline": {
+     "size": 192,
+     "from_frame": 0
+    },
+    "laptop": {
      "size": 192,
      "from_frame": 0
     }
@@ -945,6 +1037,20 @@
     "portrait": {
      "size": 256,
      "frames": 1
+    },
+    "laptop": {
+     "size": 192,
+     "frames": 5,
+     "delays_ms": [
+      1500,
+      800,
+      900,
+      130,
+      780
+     ],
+     "total_ms": 4110,
+     "loop": true,
+     "bleed": 0
     }
    },
    "stills": {
@@ -969,6 +1075,10 @@
      "from_frame": 5
     },
     "offline": {
+     "size": 192,
+     "from_frame": 0
+    },
+    "laptop": {
      "size": 192,
      "from_frame": 0
     }

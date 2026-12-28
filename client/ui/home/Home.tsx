@@ -495,7 +495,7 @@ function BrainCapsule(props: { capsule: ReturnType<typeof createCapsule> }) {
   const computerName = () => (servers().length > 1 && !large() ? current()?.name ?? "" : "");
   return (
     <Capsule testID="home-header" collapsed={collapsed} alone={() => Boolean(rail())} twoLines={() => Boolean(computerName())}>
-      <HomeCat size={CAPSULE.cat.size} box={CAPSULE.cat.box} onPress={openCatSideways} />
+      <HomeCat size={CAPSULE.cat.size} box={CAPSULE.cat.box} onPress={openCatSideways} laptop />
       <If when={!collapsed()}><>
           <View testID="home-title" class="min-w-0 shrink justify-center" style={{ marginLeft: 2 }}>
             <Text role="header" maxFontSizeMultiplier={CAPSULE_TEXT_MAX} class="font-semibold text-foreground line-clamp-1" style={{ fontSize: CAPSULE.brain.size, lineHeight: CAPSULE.brain.line }}>Brain</Text>
