@@ -69,6 +69,16 @@ export function replyPieces(body: string): ReplyPiece[] {
   return out.length ? out : [{ source: body.trim() }];
 }
 
+/** How much of a piece goes to the computer with an answer or an emoji: its end, where a question stands. */
+const PIECE_BODY = 8_000;
+
+/** A piece as it was written, its Work's title left out: what the computer reads of it, and finds its asks in. */
+export function pieceBody(source: string): string {
+  const [first = "", ...rest] = readableAsks(source).split("\n");
+  const after = workLine(first) && /\)[*_]{0,3}(.*)$/.exec(first);
+  return (after ? [after[1]!.replace(/^[\s:：—–\-·]+/, ""), ...rest] : [first, ...rest]).join("\n").trim().slice(-PIECE_BODY);
+}
+
 /** A piece's words as plain text on one line, its Work's title left out: what a quote shows and a mark keeps. */
 export function pieceWords(source: string, limit = PIECE_WORDS): string {
   const lines = readableAsks(source).split("\n");

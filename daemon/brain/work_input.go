@@ -142,11 +142,11 @@ func (s *Service) WorkInputBody(workID, receipt, conversationScopeKey, text stri
 			logger.Warn("could not reopen the Work the person asked about", applog.Err(err), slog.String("work", item.ID))
 		} else if reopened {
 			if open, err := s.store.Work(item.ID); err == nil {
-				return withReplyTo(workReopenedBody(open, was, text, files), reply), true
+				return s.withReplyTo(workReopenedBody(open, was, text, files), reply, item.ID), true
 			}
 		}
 	}
-	return withReplyTo(WorkReplyBody(item, text, files), reply), true
+	return s.withReplyTo(WorkReplyBody(item, text, files), reply, item.ID), true
 }
 
 // workReopenedBody is WorkReplyBody for a Work the person's message reopened:

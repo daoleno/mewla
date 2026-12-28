@@ -1,9 +1,13 @@
 package brain
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/watcher"
 	"github.com/daoleno/mewla/daemon/work"
 )
@@ -50,20 +54,20 @@ func TestAnEmojiOnPlainWordsGoesWithTheNextMessage(t *testing.T) {
 	if sent := sentTo(fw); len(sent) != 0 {
 		t.Fatalf("it cost a turn: %q", sent)
 	}
-	note := service.ReactionNote()
+	note := service.ReactionNote(time.Time{})
 	if !strings.Contains(note, `🎉 · your message m1 (work w1) · "The new layout is live."`) {
 		t.Fatalf("note = %q", note)
 	}
-	if again := service.ReactionNote(); again != "" {
+	if again := service.ReactionNote(time.Time{}); again != "" {
 		t.Fatalf("told twice: %q", again)
 	}
 	service.ReactionsAnswered(true)
-	if again := service.ReactionNote(); again != note {
+	if again := service.ReactionNote(time.Time{}); again != note {
 		t.Fatalf("a failed turn lost it: %q", again)
 	}
 	service.ReactionsAnswered(false)
 	service.ReactionsAnswered(true)
-	if again := service.ReactionNote(); again != "" {
+	if again := service.ReactionNote(time.Time{}); again != "" {
 		t.Fatalf("told again after an answer: %q", again)
 	}
 	reopened, err := NewStore(store.Root)
@@ -87,13 +91,13 @@ func TestAnEmojiTakenBack(t *testing.T) {
 		t.Fatal("the open apps are never sent the thread with it")
 	}
 	react(t, service, back)
-	if note := service.ReactionNote(); note != "" || len(service.store.reactions.items) != 0 {
+	if note := service.ReactionNote(time.Time{}); note != "" || len(service.store.reactions.items) != 0 {
 		t.Fatalf("something is left: %q %+v", note, service.store.reactions.items)
 	}
 	react(t, service, put)
-	_ = service.ReactionNote()
+	_ = service.ReactionNote(time.Time{})
 	react(t, service, back)
-	if note := service.ReactionNote(); !strings.Contains(note, "took back 👍 · your message m1") {
+	if note := service.ReactionNote(time.Time{}); !strings.Contains(note, "took back 👍 · your message m1") {
 		t.Fatalf("note = %q", note)
 	}
 	if len(service.store.reactions.items) != 0 {
@@ -102,20 +106,20 @@ func TestAnEmojiTakenBack(t *testing.T) {
 }
 
 // On words that ask it goes at once, bound to its Work and its ask. Neither
-// closes: Brain says what the answer was. The thread shows no message.
+// closes, and nothing tells Brain what it means. The thread shows no message.
 func TestAnEmojiOnAQuestionGoesAtOnceAndClosesNothing(t *testing.T) {
 	store, service, fw, threadID, pass := reactingService(t)
 	item := askUser(t, store, "sync fix", "Keep both")
 	brainSays(t, store, threadID, "m1", nemoAsk)
 	message := openAsk(t, store).Places[0].MessageID
-	react(t, service, PersonReaction{On: on(message, "It is ready."), Text: "It is ready.", Emoji: "👍"})
-	react(t, service, PersonReaction{On: on("m2", "Both copies are there."), WorkID: item.ID, Text: "Both copies are there.", Emoji: "👌"})
+	react(t, service, PersonReaction{On: on(message, "The clip is ready."), Text: "The clip is ready.\n\nPost the Little Nemo clip to X?\n- Post it\n- Not yet", Emoji: "👍"})
+	react(t, service, PersonReaction{On: on("m2", "Both copies are there."), WorkID: item.ID, Text: "Both copies are there. Keep them?", Emoji: "👌"})
 	react(t, service, PersonReaction{On: on("m3", "Shall I go on"), Text: "Shall I go on? Or wait.", Emoji: "✅"})
 	pass()
 	sent := strings.Join(sentTo(fw), "\n---\n")
 	for _, want := range []string{
-		`these words of your message ` + message + `: "It is ready." (ask a1)`,
-		"Re: sync fix (work " + item.ID + ")\n(They put this emoji on these words of your message m2: \"Both copies are there.\"",
+		`these words of your message ` + message + `: "The clip is ready. Post the Little Nemo clip to X? - Post it - Not yet" (ask a1, still open). What it means is yours to judge. Before anything that cannot be undone (money, sending, publishing, deleting), ask them.)` + "\n👍",
+		"Re: sync fix (work " + item.ID + ")\n(They put this emoji on these words of your message m2: \"Both copies are there. Keep them?\". What it means",
 		"your message m3",
 	} {
 		if !strings.Contains(sent, want) {
@@ -126,7 +130,7 @@ func TestAnEmojiOnAQuestionGoesAtOnceAndClosesNothing(t *testing.T) {
 	if after, _ := store.Work(item.ID); after.Question == "" {
 		t.Fatal("the Work's question was closed")
 	}
-	if note := service.ReactionNote(); note != "" {
+	if note := service.ReactionNote(time.Time{}); note != "" {
 		t.Fatalf("told twice: %q", note)
 	}
 	aside := 0
@@ -159,7 +163,7 @@ func TestASlipOnAQuestionAndABrainThatIsAway(t *testing.T) {
 	ask.Emoji = "👍"
 	react(t, service, ask)
 	pass()
-	if note := service.ReactionNote(); !strings.Contains(note, "👍 · your message m1") {
+	if note := service.ReactionNote(time.Time{}); !strings.Contains(note, "👍 · your message m1") {
 		t.Fatalf("note = %q", note)
 	}
 }
@@ -177,5 +181,128 @@ func TestOnlyAnEmojiIsTaken(t *testing.T) {
 	}
 	if err := service.React(PersonReaction{Emoji: "👍"}); err == nil {
 		t.Fatal("an emoji on nothing was taken")
+	}
+}
+
+const twoAsks = "The backup finished.\n\nFirst.\n\n```mewla-ask\nPost the clip?\n+ Post\n- No\n```\n\nSecond.\n\n```mewla-ask\nDelete the old backups?\n+ Delete\n- Keep\n```"
+
+// An emoji is about the piece it stands on: never another ask of the same
+// message, nor what its Work asks somewhere else.
+func TestAnEmojiIsAboutItsOwnPieceOnly(t *testing.T) {
+	store, service, fw, threadID, pass := reactingService(t)
+	brainSays(t, store, threadID, "m1", twoAsks)
+	message := openAsks(store.asks.All())[0].Places[0].MessageID
+	item := askUser(t, store, "sync fix", "Keep both")
+	react(t, service, PersonReaction{On: on(message, "The backup finished."), Text: "The backup finished.", Emoji: "👍"})
+	react(t, service, PersonReaction{On: on("m0", "The layout is ready."), WorkID: item.ID, Text: "The layout is ready.", Emoji: "👍"})
+	pass()
+	if sent := sentTo(fw); len(sent) != 0 {
+		t.Fatalf("plain words were sent as an answer: %q", sent)
+	}
+	if note := service.ReactionNote(time.Time{}); strings.Contains(note, "(ask") || strings.Contains(note, "ask them something") {
+		t.Fatalf("note %q", note)
+	}
+	react(t, service, PersonReaction{On: on(message, "Second."), Text: "Second.\n\nDelete the **old** backups?\n- Delete\n- Keep", Emoji: "👍"})
+	pass()
+	if sent := sentTo(fw); len(sent) != 1 || !strings.Contains(sent[0], "(ask a2, still open)") || strings.Contains(sent[0], "a1") {
+		t.Fatalf("sent %q", sent)
+	}
+	both := PersonReaction{On: on(message, "All of it"), Text: "First.\n\nPost the clip?\n- Post\n- No\n\nSecond.\n\nDelete the old backups?\n- Delete\n- Keep", Emoji: "✅"}
+	if _, err := store.asks.End("a1", asks.Dismissed, "", store.now()); err != nil {
+		t.Fatal(err)
+	}
+	react(t, service, both)
+	pass()
+	if sent := sentTo(fw); len(sent) != 2 || !strings.Contains(sent[1], "(ask a1, they set it aside; ask a2, still open)") {
+		t.Fatalf("sent %q", sent)
+	}
+}
+
+// The question of the piece's own Work, asked in those words, is that Work's.
+func TestAnEmojiOnTheWorksOwnQuestionNamesIt(t *testing.T) {
+	store, service, fw, _, pass := reactingService(t)
+	item := askUser(t, store, "sync fix", "Keep both")
+	about, err := store.Work(item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	react(t, service, PersonReaction{On: on("m1", "x"), WorkID: item.ID, Text: "It is done. " + about.Question, Emoji: "👍"})
+	pass()
+	if sent := sentTo(fw); len(sent) != 1 || !strings.Contains(sent[0], "(ask "+workAskID(item.ID)+", still open)") {
+		t.Fatalf("sent %q", sent)
+	}
+}
+
+// Settled before the emoji, or in the moment it waits, an ask wakes nobody:
+// Brain hears of it with the next message, and that it was settled.
+func TestAnEmojiOnASettledAskWakesNobody(t *testing.T) {
+	for name, after := range map[string]bool{"before": false, "in the moment": true} {
+		t.Run(name, func(t *testing.T) {
+			store, service, fw, threadID, pass := reactingService(t)
+			brainSays(t, store, threadID, "m1", nemoAsk)
+			ask := openAsk(t, store)
+			end := func() {
+				if _, err := store.asks.End(ask.ID, asks.Answered, "Not yet", store.now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !after {
+				end()
+			}
+			react(t, service, PersonReaction{On: on(ask.Places[0].MessageID, "The clip is ready."), Text: "The clip is ready.\n\nPost the Little Nemo clip to X?\n- Post it\n- Not yet", Emoji: "👍"})
+			if after {
+				end()
+			}
+			pass()
+			if sent := sentTo(fw); len(sent) != 0 {
+				t.Fatalf("sent %q", sent)
+			}
+			if note := service.ReactionNote(time.Time{}); !strings.Contains(note, `(ask a1, already answered: "Not yet")`) || strings.Contains(note, "ask them something") {
+				t.Fatalf("note %q", note)
+			}
+		})
+	}
+}
+
+// Beside another message, or after Brain was away, Brain still hears that the
+// words asked something and which ask it was.
+func TestAnEmojiOnAQuestionThatWaitedStillSaysSo(t *testing.T) {
+	store, service, fw, threadID, pass := reactingService(t)
+	brainSays(t, store, threadID, "m1", nemoAsk)
+	message := openAsk(t, store).Places[0].MessageID
+	fw.sendErr = &watcher.InputSubmissionError{Result: watcher.InputResult{Outcome: watcher.InputNotSubmitted}}
+	react(t, service, PersonReaction{On: on(message, "The clip is ready."), Text: "The clip is ready.\n\nPost the Little Nemo clip to X?\n- Post it\n- Not yet", Emoji: "👍"})
+	pass()
+	note := service.ReactionNote(time.Time{})
+	for _, want := range []string{"Post the Little Nemo clip to X?", "(ask a1, still open) · these words ask them something", "yours to judge", "cannot be undone"} {
+		if !strings.Contains(note, want) {
+			t.Fatalf("no %q in %q", want, note)
+		}
+	}
+}
+
+// A note nobody waits for any more tells nothing.
+func TestANoteTooLateKeepsTheEmoji(t *testing.T) {
+	_, service, _, _, _ := reactingService(t)
+	react(t, service, PersonReaction{On: on("m1", "Done."), Text: "Done.", Emoji: "👍"})
+	if note := service.ReactionNote(time.Now().Add(-time.Millisecond)); note != "" {
+		t.Fatalf("note %q", note)
+	}
+	if note := service.ReactionNote(time.Now().Add(time.Minute)); !strings.Contains(note, "👍 · your message m1") {
+		t.Fatalf("it was lost: %q", note)
+	}
+}
+
+func TestABrokenReactionsFileIsSetAside(t *testing.T) {
+	store, _, _, _, _ := reactingService(t)
+	path := filepath.Join(store.Root, "state", reactionsFile)
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewStore(store.Root); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(path + ".broken"); err != nil || string(raw) != "{" {
+		t.Fatalf("%q %v", raw, err)
 	}
 }

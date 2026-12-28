@@ -38,6 +38,19 @@ test("an emoji shows at once and goes bound to its piece; the computer's own wor
   expect(kept.size).toBe(0);
 });
 
+test("on a message still on its way to Brain the badge stays: the thread has no word of it yet", async () => {
+  const link = new Link();
+  const mine = start(link);
+  mine.react(piece("Keep it"), "Keep it", "👍");
+  await settle();
+  link.asked[0]!.resolve({});
+  await settle();
+  expect(mine.on(piece("Keep it"), "")).toBe("👍");
+  // The thread has it: from here on what the computer keeps is shown, another device's change too.
+  expect(mine.on(piece("Keep it"), "👍")).toBe("👍");
+  expect(mine.on(piece("Keep it"), "")).toBe("");
+});
+
 test("away, only the last one of each piece waits, over a restart, and goes once the computer is back", async () => {
   const away = new Link();
   away.state = "connecting";

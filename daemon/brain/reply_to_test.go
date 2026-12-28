@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/work"
 )
 
@@ -12,7 +13,7 @@ import (
 func say(t *testing.T, service *Service, fw *fakeWatcher, threadID, request, workID, words string, to *work.ConversationReplyTo) string {
 	t.Helper()
 	scope := "brain-thread:" + threadID
-	body, about := ReplyInputBody(to, words), ""
+	body, about := service.ReplyInputBody(request, scope, to, words), ""
 	if workID != "" {
 		framed, ok := service.WorkInputBody(workID, request, scope, words, nil, to)
 		if !ok {
@@ -119,7 +120,8 @@ func TestAReplyToWordsAboutNoWorkGoesWithTheQuote(t *testing.T) {
 
 // An app from before replies names none, and what an app sends is bounded.
 func TestAReplyToIsOptionalAndBounded(t *testing.T) {
-	if got := ReplyInputBody(nil, "Hello"); got != "Hello" {
+	_, service, _, _ := newUserActionService(t)
+	if got := service.ReplyInputBody("r1", "", nil, "Hello"); got != "Hello" {
 		t.Fatalf("a plain message became %q", got)
 	}
 	if got := CleanReplyTo(&work.ConversationReplyTo{MessageID: "a b)", Words: "x"}); got != nil {
@@ -128,5 +130,32 @@ func TestAReplyToIsOptionalAndBounded(t *testing.T) {
 	long := CleanReplyTo(&work.ConversationReplyTo{MessageID: "m1", From: "someone", Words: strings.Repeat("字", 500)})
 	if long == nil || len([]rune(long.Words)) != replyWordsMax || long.From != "brain" {
 		t.Fatalf("kept %+v", long)
+	}
+}
+
+// Brain hears which ask of two a reply answers and where it stands, and a long
+// piece with the question at its end. Sent again it reads the same, though the
+// ask was settled meanwhile. The apps are never sent the piece back.
+func TestAReplyToAnAskNamesItAndKeepsItsQuestion(t *testing.T) {
+	store, service, fw, threadID := newUserActionService(t)
+	brainSays(t, store, threadID, "m1", twoAsks)
+	message := openAsks(store.asks.All())[0].Places[0].MessageID
+	long := strings.Repeat("The disk is nearly full and this is why. ", 40)
+	to := &work.ConversationReplyTo{MessageID: message, From: "brain", Words: "The disk is nearly full", Text: long + "\n\nDelete the old backups?\n- Delete\n- Keep"}
+	body := say(t, service, fw, threadID, "r1", "", "Yes", to)
+	if !strings.Contains(body, "Delete the old backups? - Delete - Keep\" (ask a2, still open))\nYes") || strings.Contains(body, "a1") || len(body) > 900 {
+		t.Fatalf("Brain reads %q", body)
+	}
+	if _, err := store.asks.End("a2", asks.Answered, "Keep", store.now()); err != nil {
+		t.Fatal(err)
+	}
+	if again := service.ReplyInputBody("r1", "brain-thread:"+threadID, to, "Yes"); again != body {
+		t.Fatalf("sent again it reads %q", again)
+	}
+	if later := service.ReplyInputBody("r2", "brain-thread:"+threadID, to, "Yes"); !strings.Contains(later, "(ask a2, already answered: \"Keep\")") {
+		t.Fatalf("Brain reads %q", later)
+	}
+	if rows := replyRows(t, service, threadID); rows[len(rows)-1].ReplyTo == nil || rows[len(rows)-1].ReplyTo.Text != "" {
+		t.Fatalf("%+v", rows[len(rows)-1].ReplyTo)
 	}
 }

@@ -1,14 +1,42 @@
-import { createAnimatedValue, effect, reduceMotion, signal, Text, untracked, View } from "nsh";
+import { createAnimatedValue, effect, reduceMotion, signal, Storage, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
+import { keepQuote, keptQuote } from "../../../core/chat/keptQuote";
 import type { MessageReply } from "../../../core/timeline/types";
 import { motion } from "../../../core/motion/tokens";
 import { curve } from "../../kit/moves";
 import { Icon } from "../../kit/Icon";
-import { onTransport } from "../../session";
+import { brain, current, onTransport } from "../../session";
 
-/** What the next message to Brain answers: the held piece's Reply. It goes with that message only; another computer's Brain never gets it. */
-export const replyingTo = signal<MessageReply | null>(null);
-onTransport(() => () => replyingTo.set(null));
+const quoted = signal<MessageReply | null>(null);
+/** What the next message to Brain answers: the held piece's Reply. It goes with that message only, never to another computer's Brain or a new chat's, and is kept as the draft is (core/chat/keptQuote.ts). */
+export const replyingTo = (): MessageReply | null => quoted();
+export function replyTo(reply: MessageReply | null): void {
+  quoted.set(reply);
+  if (place) keepQuote(Storage, place.server, place.thread, reply);
+}
+
+/** The chat the quote is for: the current computer's Brain chat. */
+let place: { server: string; thread: string } | null = null;
+const computers = signal(0);
+onTransport(() => {
+  computers.update((n) => n + 1);
+  return () => {
+    place = null;
+    quoted.set(null);
+  };
+});
+effect(() => {
+  computers();
+  const server = current()?.id;
+  const thread = brain()?.chat_thread_id;
+  if (!server || !thread || (place?.server === server && place.thread === thread)) return;
+  const here = { server, thread };
+  place = here;
+  untracked(() => quoted.set(null));
+  void keptQuote(Storage, server, thread).then((kept) => {
+    if (kept && place === here && !untracked(quoted)) quoted.set(kept);
+  });
+});
 
 const whose = (reply: MessageReply) => reply.work?.title || (reply.from === "you" ? "You" : "Brain");
 

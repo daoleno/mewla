@@ -1,6 +1,6 @@
 import type { HoldHost } from "../chat/hold/Holdable";
 import { holding } from "../chat/hold/layer";
-import { ComposerQuote, replyingTo } from "../chat/hold/quote";
+import { ComposerQuote, replyingTo, replyTo } from "../chat/hold/quote";
 import { emojiOn, react } from "../chat/hold/reactions";
 import { cleanup, computed, effect, fontScale, keymap, openUrl, platform, safeArea, untracked, signal, Text, View, type JSX, type Signal } from "nsh";
 import { AboutWorkChip, brainAboutWork } from "../work/AboutWork";
@@ -670,7 +670,7 @@ function Composer(props: { text: ReturnType<typeof createComposerText>; editor: 
         suggestion={() => (routedBrainThread() || changingComic() || replyingTo() ? "" : offeredSuggestion(brainThread(), requestsHere().length > 0))}
         onFiles={attach}
         attach={tools.attach}
-        quote={() => <If when={replyingTo() && !editor.edit() && !changingComic()}><ComposerQuote reply={() => replyingTo()!} onRemove={() => replyingTo.set(null)} /></If>}
+        quote={() => <If when={replyingTo() && !editor.edit() && !changingComic()}><ComposerQuote reply={() => replyingTo()!} onRemove={() => replyTo(null)} /></If>}
         onRecall={() => {
           const item = lastEditablePrompt(untracked(items), { connected: untracked(connection) === "connected", running: untracked(activity)?.status === "running" });
           if (item) editor.open(item);
@@ -698,7 +698,7 @@ export function browseWorkspace(): void {
 const holdHost: HoldHost = {
   reply: (to) => {
     brainAboutWork.set(null);
-    replyingTo.set(to);
+    replyTo(to);
     focusComposer();
   },
   takesEmoji: () => brain()?.takes_emoji === true,

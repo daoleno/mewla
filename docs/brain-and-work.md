@@ -166,10 +166,11 @@ quotes that part above your message, and Brain reads which Work and which words 
 mean, also when its reply spoke of several. A tap on the quote in your sent message
 goes back to it. With words selected, **Reply** quotes just those.
 
-An emoji is a light word to Brain. On a question it goes to Brain at once: a 👍 can
-be your yes, and Brain asks back when that is not clear or when money, sending or
-publishing hangs on it. On anything else Brain sees it with your next message. Tap
-the emoji to change it or take it back.
+An emoji is a light word to Brain. On a question it goes to Brain at once, with
+which question it is and whether that is still open. Brain judges what you mean and
+asks before anything that cannot be undone: money, sending, publishing, deleting. On
+anything else Brain sees it with your next message. Tap the emoji to change it or
+take it back.
 
 **What Brain asks in chat** is a card in its reply: the question with its
 answers, or something only you can do, with **Done**. The same ask is a row in

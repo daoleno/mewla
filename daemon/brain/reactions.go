@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -14,7 +14,6 @@ import (
 	"unicode"
 
 	"github.com/daoleno/mewla/daemon/applog"
-	"github.com/daoleno/mewla/daemon/asks"
 	"github.com/daoleno/mewla/daemon/atomicfile"
 	"github.com/daoleno/mewla/daemon/work"
 	"github.com/google/uuid"
@@ -51,6 +50,11 @@ type reaction struct {
 	Emoji string    `json:"emoji,omitempty"`
 	Told  string    `json:"told,omitempty"`
 	At    time.Time `json:"at"`
+	// Asks are the asks written in the piece, by id; Question: its other words
+	// ask the person something. Said is what Brain reads of a piece that asks.
+	Asks     []string `json:"asks,omitempty"`
+	Question bool     `json:"question,omitempty"`
+	Said     string   `json:"said,omitempty"`
 }
 
 func (r reaction) same(other reaction) bool {
@@ -84,7 +88,14 @@ func openReactionBook(root string) (*reactionBook, error) {
 		return nil, err
 	}
 	if err := json.Unmarshal(raw, &book.items); err != nil {
-		return nil, fmt.Errorf("read reactions: %w", err)
+		// Emoji are not worth a daemon that does not start: the file is set
+		// aside for a look, and they start anew.
+		aside := book.path + ".broken"
+		logger.Warn("the person's emoji could not be read and start anew", applog.Err(err), slog.String("kept", aside))
+		book.items = nil
+		if err := os.Rename(book.path, aside); err != nil {
+			logger.Warn("could not set the unread emoji aside", applog.Err(err))
+		}
 	}
 	return book, nil
 }
@@ -201,57 +212,44 @@ func (s *Service) React(from PersonReaction) error {
 		return ErrNoEmoji
 	}
 	item := reaction{MessageID: on.MessageID, From: on.From, Words: on.Words, WorkID: strings.TrimSpace(from.WorkID), Emoji: emoji, At: s.nowUTC()}
+	if on.From == "brain" {
+		text := from.Text
+		if text == "" {
+			text = item.Words
+		}
+		if item.Asks, item.Question = s.asksInPiece(item.MessageID, item.WorkID, text); len(item.Asks) > 0 || item.Question {
+			item.Said = pieceSaid(text, item.Words)
+		}
+	}
 	changed, err := s.store.reactions.set(item)
 	if err != nil || !changed {
 		return err
 	}
 	s.store.broadcastWorkChange("")
-	if on.From == "brain" && s.asksThePerson(item, from.Text) {
+	if s.stillAsks(item) {
 		s.afterGrace(func() { s.sayReaction(item) })
 	}
 	return nil
 }
 
-var (
-	reactionCode = regexp.MustCompile("(?s)```.*?(?:```|$)|`[^`\n]*`")
-	reactionLink = regexp.MustCompile(`\]\([^)]*\)|https?://\S+`)
-	asksMark     = regexp.MustCompile(`？|[?؟](?:[\s*_"'”’)\]」』]|$)`)
-)
-
-// asksThePerson says whether the piece asks them something: an ask of its
-// message still open, its Work's own question, or a question in its words.
-func (s *Service) asksThePerson(item reaction, text string) bool {
-	if s.openAskOn(item) != "" {
-		return true
-	}
-	if item.WorkID != "" {
-		if about, err := s.store.Work(item.WorkID); err == nil && about.Status != WorkDone && about.Status != WorkCancelled && strings.TrimSpace(about.Question) != "" {
-			return true
-		}
-	}
-	if text == "" {
-		text = item.Words
-	}
-	return asksMark.MatchString(reactionLink.ReplaceAllString(reactionCode.ReplaceAllString(text, " "), " "))
+// stillAsks says whether the piece asks the person something now: an ask of
+// its own that is open, or a question in its words.
+func (s *Service) stillAsks(item reaction) bool {
+	return item.Question || slices.ContainsFunc(item.Asks, func(id string) bool {
+		_, open := s.askStands(id, item.WorkID)
+		return open
+	})
 }
 
-// openAskOn is the open ask written in the piece's message for the same Work.
-func (s *Service) openAskOn(item reaction) string {
-	if s.store.asks == nil {
-		return ""
-	}
-	for _, ask := range openAsks(s.store.asks.All()) {
-		if (ask.WorkID == item.WorkID || ask.WorkID == "" || item.WorkID == "") &&
-			slices.ContainsFunc(ask.Places, func(place asks.Place) bool { return place.MessageID == item.MessageID }) {
-			return ask.ID
-		}
-	}
-	return ""
-}
+// yoursToJudge is all Brain is told of what an emoji means.
+const yoursToJudge = "is yours to judge. Before anything that cannot be undone (money, sending, publishing, deleting), ask them."
 
 // sayReaction sends Brain the emoji on words that ask, as the person's
 // message. One it does not get goes with its next message.
 func (s *Service) sayReaction(item reaction) {
+	if !s.stillAsks(item) {
+		return // answered in that moment: it goes with the next message
+	}
 	taken, err := s.store.reactions.take(&item)
 	if err != nil || len(taken) == 0 {
 		return // taken back, or told beside a message that came first
@@ -277,24 +275,24 @@ func (s *Service) reactionBody(item reaction) string {
 		out.WriteString(workReplyHead(about) + "\n")
 	}
 	where := "your message " + item.MessageID
-	if item.Words != "" {
-		where = "these words of " + where + ": \"" + item.Words + "\""
+	if said := firstNonEmpty(item.Said, item.Words); said != "" {
+		where = "these words of " + where + ": \"" + said + "\""
 	}
-	if ask := s.openAskOn(item); ask != "" {
-		where += " (ask " + ask + ")"
-	}
+	where += s.asksMarks(item.Asks, item.WorkID)
 	if item.Emoji == "" {
-		out.WriteString("(They took back the " + item.Told + " they had put on " + where + ". It is no answer any more.)\n" + item.Told + " taken back")
+		out.WriteString("(They took back the " + item.Told + " they had put on " + where + ".)\n" + item.Told + " taken back")
 		return out.String()
 	}
-	out.WriteString("(They put this emoji on " + where + ". Read it in context: a clear yes or no is their answer. Where it is not clear, or money, sending or publishing hangs on it, ask them first.)\n" + item.Emoji)
+	out.WriteString("(They put this emoji on " + where + ". What it means " + yoursToJudge + ")\n" + item.Emoji)
 	return out.String()
 }
 
 // ReactionNote is what goes beside Brain's next message, or event, of the
-// emoji it has not been told of; asking for it tells Brain.
-func (s *Service) ReactionNote() string {
-	if s == nil || s.store == nil || s.store.reactions == nil {
+// emoji it has not been told of; asking for it tells Brain. After until (zero:
+// no limit) nobody reads it any more, and they stay untold.
+func (s *Service) ReactionNote(until time.Time) string {
+	late := func() bool { return !until.IsZero() && time.Now().After(until) }
+	if s == nil || s.store == nil || s.store.reactions == nil || late() {
 		return ""
 	}
 	taken, err := s.store.reactions.take(nil)
@@ -306,11 +304,17 @@ func (s *Service) ReactionNote() string {
 	if len(taken) == 0 {
 		return ""
 	}
+	if late() {
+		if err := s.store.reactions.giveBack(taken); err != nil {
+			logger.Warn("could not keep the emoji nobody read", applog.Err(err))
+		}
+		return ""
+	}
 	s.store.reactions.mu.Lock()
 	s.store.reactions.handed = append(s.store.reactions.handed, taken...)
 	s.store.reactions.mu.Unlock()
 	var out strings.Builder
-	out.WriteString("The person put emoji on earlier messages. Take them in; they need no answer of their own:")
+	out.WriteString("The person put emoji on earlier messages. One on words that ask nothing needs no reply. What each means " + yoursToJudge)
 	for _, item := range taken {
 		whose := "your"
 		if item.From == "you" {
@@ -324,8 +328,12 @@ func (s *Service) ReactionNote() string {
 		if item.WorkID != "" {
 			out.WriteString(" (work " + item.WorkID + ")")
 		}
-		if item.Words != "" {
-			out.WriteString(" · \"" + item.Words + "\"")
+		if said := firstNonEmpty(item.Said, item.Words); said != "" {
+			out.WriteString(" · \"" + said + "\"")
+		}
+		out.WriteString(s.asksMarks(item.Asks, item.WorkID))
+		if s.stillAsks(item) {
+			out.WriteString(" · these words ask them something")
 		}
 	}
 	return out.String()

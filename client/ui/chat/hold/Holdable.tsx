@@ -50,13 +50,15 @@ export function Holdable(props: {
   bare?: boolean;
   /** It begins with a Work's heading. */
   headed?: () => boolean;
-  /** `picked`: the words selected in it, when only they are meant. */
-  rows: (picked: string) => readonly HoldRow[];
+  /** `picked`: the words selected in it, when only they are meant; `pointer`: a mouse's menu. */
+  rows: (picked: string, pointer: boolean) => readonly HoldRow[];
   emoji?: { on: () => string; pick: (emoji: string) => void };
   /** Drawn once in the thread and once more on the layer. */
   render: (lifted: boolean) => JSX.Element;
   class?: string;
   onPress?: () => void;
+  /** The words selected with a mouse, when a view around it holds the selection. */
+  selected?: () => string;
   /** The system's menu on words selected here (a phone, after Select text); `picked` are those words now. */
   selectionMenu?: (picked: () => string) => ViewProps["selectionMenu"];
 }) {
@@ -68,6 +70,7 @@ export function Holdable(props: {
   let lifted = false;
   // The words selected here now.
   let picked = "";
+  const words = () => props.selected?.() || picked;
   const chosen = () => layer.selecting() === props.id();
   const selects = () => !touch || chosen();
   const request = (box: Box, press: { x: number; y: number }, by: "finger" | "pointer" | "badge") => ({
@@ -80,9 +83,9 @@ export function Holdable(props: {
     pointer: by === "pointer",
     tapped: by === "badge",
     render: () => <TextSelects.Provider value={() => false}><HoldPress.Provider value={null}>{props.render(true)}</HoldPress.Provider></TextSelects.Provider>,
-    rows: untracked(() => props.rows(by === "pointer" ? picked : "")).filter((row) => !(by === "pointer" && row.id === "select")),
+    rows: untracked(() => props.rows(by === "pointer" ? words() : "", by === "pointer")),
     // An emoji stands on a whole piece, not on some of its words.
-    ...(props.emoji && !(by === "pointer" && picked) ? { emoji: { on: untracked(props.emoji.on), pick: props.emoji.pick } } : {}),
+    ...(props.emoji && !(by === "pointer" && words()) ? { emoji: { on: untracked(props.emoji.on), pick: props.emoji.pick } } : {}),
   });
   const at = async (press: { x: number; y: number }, by: "finger" | "pointer" | "badge") => {
     const frame = await box();

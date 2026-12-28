@@ -63,7 +63,7 @@ import { createReplyLinks } from "./chatFileLinks";
 import { createRevealedReply } from "./reveal";
 import type { SessionFileIdentity } from "../../core/files/sessionFilePreview";
 import { writeClipboard } from "../kit/clipboard";
-import { pieceOf, pieceWords, replyPieces, type ReplyPiece } from "../../core/timeline/pieces";
+import { pieceBody, pieceOf, pieceWords, replyPieces, type ReplyPiece } from "../../core/timeline/pieces";
 import type { MessageReply } from "../../core/timeline/types";
 import { createHoldLayer, type HoldLayer, type HoldRow } from "./hold/layer";
 import { Holdable, TextSelects, type HoldHost } from "./hold/Holdable";
@@ -321,7 +321,7 @@ function UserMessage(props: { item: () => MessageTimelineItem; handlers: Message
   );
   const type = threadType();
   const about = (): MessageReply => ({ messageId: it().messageId ?? it().id, from: "you", words: pieceWords(said() ?? ""), ...(it().work ? { work: it().work! } : {}) });
-  const held = props.handlers.hold && props.handlers.holdLayer ? holdOf(props.handlers, () => it().id, about, () => messageCopyText(it().body ?? ""), () => it().reactions) : null;
+  const held = props.handlers.hold && props.handlers.holdLayer ? holdOf(props.handlers, () => it().id, about, () => messageCopyText(it().body ?? ""), () => it().reactions, { message: { body: () => it().body ?? "", picture: () => pictures()[0]?.path } }) : null;
   /** The bubble's inside: what it answers, its words, its fold. */
   const words = (lifted: boolean) => (
     <>
@@ -507,17 +507,29 @@ function ReplyText(props: ReplyTextProps) {
 }
 
 /** The rows of a held piece's menu, and its emoji. */
-function holdOf(handlers: MessageHandlers, id: () => string, about: () => MessageReply, copy: () => string, reactions: () => readonly PieceReaction[] | undefined) {
+function holdOf(handlers: MessageHandlers, id: () => string, about: () => MessageReply, copy: () => string, reactions: () => readonly PieceReaction[] | undefined, more: { said?: () => string; message?: { body: () => string; picture?: () => string | undefined } } = {}) {
   const host = handlers.hold!;
   const layer = handlers.holdLayer!;
+  const said = more.said ?? copy;
   /** The reply to a few words of it: the same piece, quoted by them. */
-  const some = (picked: string): MessageReply => ({ ...untracked(about), words: pieceWords(picked) });
-  const rows = (picked = ""): HoldRow[] => [
-    { id: "reply", label: "Reply", icon: "undo", flies: true, onPress: (from) => host.reply(picked ? some(picked) : untracked(about), from) },
+  const some = (picked: string): MessageReply => ({ ...untracked(about), words: pieceWords(picked), text: picked });
+  /** What a right click had for the whole message: a phone's is on Select text's menu (`selectionMenu`). */
+  const whole = (picked: string): HoldRow[] => {
+    const message = more.message;
+    if (!message) return [];
+    const all = messageCopyText(untracked(message.body));
+    const make = handlers.onComic;
+    return [
+      ...(picked || all !== untracked(copy) ? [{ id: "copy-message", label: "Copy message", icon: "copy" as const, onPress: () => void writeClipboard(all).catch(() => {}) }] : []),
+      ...(make ? [{ id: "comic", label: comicLabel(), icon: "paw" as const, onPress: () => make({ text: untracked(message.body), picture: comicPicture(untracked(() => message.picture?.())) }) }] : []),
+    ];
+  };
+  const rows = (picked = "", pointer = false): HoldRow[] => [
+    { id: "reply", label: "Reply", icon: "undo", flies: true, onPress: (from) => host.reply(picked ? some(picked) : { ...untracked(about), text: untracked(said) }, from) },
     { id: "copy", label: "Copy", icon: "copy", onPress: () => void writeClipboard(picked || untracked(copy)).catch(() => {}) },
-    { id: "select", label: "Select text", icon: "text", onPress: () => layer.select(untracked(id)) },
+    ...(pointer ? whole(picked) : [{ id: "select", label: "Select text", icon: "text" as const, onPress: () => layer.select(untracked(id)) }]),
   ];
-  const emoji = { on: () => host.emojiOn(about(), keptEmoji(reactions(), about())), pick: (picked: string) => host.react(untracked(about), untracked(copy), picked) };
+  const emoji = { on: () => host.emojiOn(about(), keptEmoji(reactions(), about())), pick: (picked: string) => host.react(untracked(about), untracked(said), picked) };
   /** On words selected with the system's handles: Reply to just those, then what its menu had. */
   const selectionMenu = (rest: MenuItem[]) => (picked: () => string): MenuItem[] => [
     { label: "Reply", ...menuIcon("reply"), onSelect: () => {
@@ -530,17 +542,18 @@ function holdOf(handlers: MessageHandlers, id: () => string, about: () => Messag
 }
 
 /** One piece of a settled reply: held, it lifts on its own (chat/hold). */
-function ReplyPart(props: Omit<ReplyTextProps, "body" | "streaming" | "paced" | "on"> & { piece: () => ReplyPiece; index: () => number; plainCode: ReplyTextProps["code"] }) {
+function ReplyPart(props: Omit<ReplyTextProps, "body" | "streaming" | "paced" | "on"> & { piece: () => ReplyPiece; index: () => number; plainCode: ReplyTextProps["code"]; selected: () => string }) {
   const id = () => `${props.item().id}#${props.index()}`;
   const about = (): MessageReply => {
     const piece = props.piece();
     return { messageId: props.item().messageId ?? props.item().id, from: "brain", words: pieceWords(piece.source), ...(piece.work ? { work: piece.work } : {}) };
   };
-  const held = holdOf(props.handlers, id, about, () => messageCopyText(props.piece().source), () => props.item().reactions);
+  const held = holdOf(props.handlers, id, about, () => messageCopyText(props.piece().source), () => props.item().reactions,
+    { said: () => pieceBody(props.piece().source), message: { body: () => props.item().body ?? "" } });
   // The copy on the layer is only looked at: it tells the thread nothing of where it stands.
   const still: MessageHandlers = Object.create(props.handlers, { headerPlaces: { value: undefined }, askViews: { value: undefined } });
   return (
-      <Holdable layer={held.layer} id={id} side="start" bare headed={() => Boolean(props.piece().work)} rows={held.rows} emoji={held.emoji} selectionMenu={held.selectionMenu(messageMenu(() => props.item().body ?? "", props.handlers))}
+      <Holdable layer={held.layer} id={id} selected={props.selected} side="start" bare headed={() => Boolean(props.piece().work)} rows={held.rows} emoji={held.emoji} selectionMenu={held.selectionMenu(messageMenu(() => props.item().body ?? "", props.handlers))}
         render={(lifted) => <ReplyText item={props.item} body={() => props.piece().source} streaming={() => false} paced={() => false} on={() => true} linked={props.linked} lit={props.lit} handlers={lifted ? still : props.handlers} code={lifted ? props.plainCode : props.code} width={props.width} />} />
   );
 }
@@ -556,7 +569,7 @@ function HeldCard(props: { item: () => BrainWorkEventTimelineItem; handlers: Mes
   const line = () => model().kind === "line";
   return (
     <If when={held && !workCardAsks(props.item())} else={card()}>
-      <Holdable layer={held!.layer} id={() => props.item().id} side="start" bare={line()} rows={(picked) => held!.rows(picked).filter((row) => row.id !== "select" || model().kind === "result")} emoji={held!.emoji} selectionMenu={held!.selectionMenu([])} render={card} />
+      <Holdable layer={held!.layer} id={() => props.item().id} side="start" bare={line()} rows={(picked, pointer) => held!.rows(picked, pointer).filter((row) => row.id !== "select" || model().kind === "result")} emoji={held!.emoji} selectionMenu={held!.selectionMenu([])} render={card} />
     </If>
   );
 }
@@ -624,6 +637,8 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   const lit = () => Boolean(props.handlers.focusRow) && props.handlers.focusRow!() === it().id;
   // Brain's live thread, a reply that is all there: in the pieces the person can hold (core/timeline/pieces.ts). Find marks
   // the whole reply, as before.
+  // With a mouse one selection runs across the pieces, as across the reply before.
+  let selected = "";
   const pieces = computed(() => {
     if (kind() !== "reply" || !props.handlers.hold || !props.handlers.holdLayer || typed.streaming() || findTerms(props.handlers.findQuery?.() ?? "").length > 0) return null;
     return replyPieces(reply().body ?? "");
@@ -644,8 +659,8 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
               One selection runs across the whole reply. */}
           <If when={pieces()} else={<View testID="reply" selectable selectionMenu={messageMenu(() => reply().body ?? "", props.handlers)} onLayout={({ bounds }) => textWidth.set(bounds.size.width)}>
             <ReplyText item={reply} body={typed.body} streaming={typed.streaming} paced={typed.paced} on={() => kind() === "reply"} linked={linked} lit={lit} handlers={props.handlers} code={replyCode} width={textWidth} />
-          </View>}><View testID="reply" onLayout={({ bounds }) => textWidth.set(bounds.size.width)} style={{ gap: PIECE_GAP }}>
-              <Each of={pieces()!} key="index">{(piece, index) => <ReplyPart piece={piece} index={index} item={reply} linked={linked} lit={lit} handlers={props.handlers} code={replyCode} plainCode={plainCode} width={textWidth} />}</Each>
+          </View>}><View testID="reply" selectable={platform.desktop} onSelectionChange={platform.desktop ? ({ text }) => { selected = text.trim(); } : undefined} onLayout={({ bounds }) => textWidth.set(bounds.size.width)} style={{ gap: PIECE_GAP }}>
+              <Each of={pieces()!} key="index">{(piece, index) => <ReplyPart piece={piece} index={index} item={reply} linked={linked} lit={lit} handlers={props.handlers} code={replyCode} plainCode={plainCode} width={textWidth} selected={() => selected} />}</Each>
             </View></If>
         </View></If>}><View class="px-4"><UserMessage item={reply} handlers={props.handlers} expansion={props.expansion} lit={lit} /></View></If>}><View class="px-4"><DelegatedBrief item={reply} expansion={props.expansion} /></View></If>}><View testID="date-divider" class="py-2">
           {/* The whole row's width, centred, one line: sized to its own word, a release build's measure wrapped "Toda / y". */}
@@ -1006,7 +1021,8 @@ export function ChatTimeline(props: {
     const all = untracked(rows) as readonly TimelineItem[];
     const index = all.findIndex((item) => (item.type === "message" ? (item.messageId ?? item.id) === reply.messageId : item.type === "brain-work-event" && item.events.some((event) => event.event_id === reply.messageId)));
     const row = all[index];
-    if (!row || !list) return say("Further up than this chat shows.");
+    // Not in this chat: a message about how a Work goes stands on that Work's page (daemon/brain/aside.go), or it is further up than the chat keeps.
+    if (!row || !list) return reply.work && untracked(() => handlers.work) ? handlers.work!.onTitle(reply.work.id) : say("Not shown in this chat any more.");
     const piece = row.type === "message" && row.role === "assistant" ? Math.max(0, pieceOf(replyPieces(row.body ?? ""), { words: reply.words, work: reply.work?.id })) : null;
     const id = piece === null ? row.id : `${row.id}#${piece}`;
     const run = ++landing;

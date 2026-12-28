@@ -35,9 +35,9 @@ func CleanReplyTo(to *work.ConversationReplyTo) *work.ConversationReplyTo {
 }
 
 // replyToLine says which words of the thread the person's message answers: the
-// piece they held and replied to.
-func replyToLine(to *work.ConversationReplyTo) string {
-	to = CleanReplyTo(to)
+// piece they held and replied to, with the asks written in it.
+func (s *Service) replyToLine(from *work.ConversationReplyTo, workID string) string {
+	to := CleanReplyTo(from)
 	if to == nil {
 		return ""
 	}
@@ -45,16 +45,32 @@ func replyToLine(to *work.ConversationReplyTo) string {
 	if to.From == "you" {
 		whose = "their own"
 	}
-	if to.Words == "" {
-		return "(They reply to " + whose + " message " + to.MessageID + ".)"
+	said, marks := pieceSaid(from.Text, to.Words), ""
+	if to.From == "brain" && s != nil && s.store != nil {
+		text := from.Text
+		if text == "" {
+			text = to.Words
+		}
+		ids, _ := s.asksInPiece(to.MessageID, workID, text)
+		marks = s.asksMarks(ids, workID)
 	}
-	return "(They reply to these words of " + whose + " message " + to.MessageID + ": \"" + to.Words + "\")"
+	if said == "" {
+		return "(They reply to " + whose + " message " + to.MessageID + marks + ".)"
+	}
+	return "(They reply to these words of " + whose + " message " + to.MessageID + ": \"" + said + "\"" + marks + ")"
 }
 
 // ReplyInputBody is what Brain receives for a message that answers a piece of
-// the thread which is about no Work; about one, WorkInputBody frames it.
-func ReplyInputBody(to *work.ConversationReplyTo, message string) string {
-	if line := replyToLine(to); line != "" {
+// the thread which is about no Work; about one, WorkInputBody frames it. A
+// request sent again reads as it first did, wherever its ask stands by now.
+func (s *Service) ReplyInputBody(receipt, conversationScopeKey string, to *work.ConversationReplyTo, message string) string {
+	if CleanReplyTo(to) == nil {
+		return message
+	}
+	if prior, ok := s.workInputAdmitted("", receipt, conversationScopeKey); ok {
+		return prior
+	}
+	if line := s.replyToLine(to, ""); line != "" {
 		return line + "\n" + message
 	}
 	return message
@@ -62,8 +78,8 @@ func ReplyInputBody(to *work.ConversationReplyTo, message string) string {
 
 // withReplyTo puts what a message about a Work answers under the line that
 // names the Work.
-func withReplyTo(body string, to *work.ConversationReplyTo) string {
-	line := replyToLine(to)
+func (s *Service) withReplyTo(body string, to *work.ConversationReplyTo, workID string) string {
+	line := s.replyToLine(to, workID)
 	if line == "" {
 		return body
 	}

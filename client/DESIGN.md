@@ -56,13 +56,17 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   hold. Places are `core/chat/holdLayout.ts`: near the finger, on screen,
   never over the piece; a piece too tall is held to the room there is. With a
   mouse a right click opens the same menu at the pointer and nothing lifts;
-  over dragged words it is Reply and Copy of just those. Select text starts
-  the system's selection in place, with Reply first in its menu. Reply: the
+  over dragged words it is Reply and Copy of just those, one drag runs over the
+  pieces of a reply, and Copy message and Make a comic are there as before.
+  Select text starts the system's selection in place, with Reply first in its menu. Reply: the
   piece flies into the composer as its quote (Work's title, one line of words,
   ×) with the keyboard; the sent bubble carries it and a tap on it goes back to
   the piece, tinted for a moment. An emoji is a badge on the piece's corner; a
-  tap changes it or takes it back. Reduce Motion fades. An ask's card and a
-  question keep their own buttons and are not held.
+  tap changes it or takes it back. Reduce Motion fades. A piece with an ask
+  in it is held too, and the ask's buttons keep their taps; the card of a Work
+  that waits for an answer is not held. The quote is kept as the draft is; a new
+  chat and Ask Brain on a Work's page drop it. A quote of a message that moved
+  to its Work's page leads there.
 - **Composer's files** (`AttachmentTray`, owner 12-24: show, don't write):
   one row that scrolls sideways inside the composer's card, over the text. A
   picture or video is only its 64 pt thumbnail (radius 16; a video has a play

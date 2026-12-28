@@ -1933,7 +1933,7 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 		}
 		// One that answers a piece about no Work: Brain reads which.
 		if brainSteering && aboutWork == "" {
-			message = brain.ReplyInputBody(raw.ReplyTo, message)
+			message = s.brain.ReplyInputBody(raw.RequestID, raw.ConversationScopeKey, raw.ReplyTo, message)
 		}
 		recordWork := func() {
 			if aboutWork == "" {

@@ -35,7 +35,7 @@ describe("a held piece of Brain's chat", () => {
     await app.press("id:send");
     await app.waitFor("id:bubble-quote");
     expect(sent(app, "send_input").map(({ text, work_id, reply_to }) => ({ text, work_id, reply_to }))).toEqual([
-      { text: "Yes, tonight", work_id: "w-check", reply_to: { message_id: "m1", from: "brain", words: "The fix is written. Shall I put it live tonight?" } },
+      { text: "Yes, tonight", work_id: "w-check", reply_to: { message_id: "m1", from: "brain", words: "The fix is written. Shall I put it live tonight?", text: "The fix is written. Shall I put it live tonight?" } },
     ]);
     expect(app.shows("id:composer-quote")).toBe(false);
     // The quote leads back to that piece, marked for a moment.

@@ -389,6 +389,9 @@ type ConversationReplyTo struct {
 	MessageID string `json:"message_id"`
 	From      string `json:"from,omitempty"`
 	Words     string `json:"words,omitempty"`
+	// Text is the whole piece, as an app sends it with a message: what Brain
+	// reads of it, and which asks stand in it. It is not kept.
+	Text string `json:"text,omitempty"`
 }
 
 // ConversationReaction is the person's emoji on one piece of a message, named

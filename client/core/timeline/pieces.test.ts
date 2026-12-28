@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { pieceOf, pieceWords, replyPieces } from "./pieces";
+import { pieceBody, pieceOf, pieceWords, replyPieces } from "./pieces";
 
 const work = (id: string, title: string) => `[${title}](mewla://brain/work/${id})`;
 
@@ -58,4 +58,11 @@ describe("the words that say which piece was meant", () => {
     // A few of its words, picked with the system's handles.
     expect(pieceOf(replyPieces("One.\n\nThe invoice is due on Friday."), { words: "due on Friday" })).toBe(1);
   });
+});
+
+test("what the computer reads of a piece: its words as written, its asks readable, the Work's title left out, a question at its end kept", () => {
+  expect(pieceBody("[Checkout](mewla://brain/work/w-check)\n\nThe `fix` is written.\n\n```mewla-ask\nPost the clip?\n+ Post\n- No\n```")).toMatch(/^The `fix` is written\.\n\nPost the clip\?\n- Post\n- No/);
+  expect(pieceBody("**[Checkout](mewla://brain/work/w-check)**: done.")).toBe("done.");
+  const long = pieceBody(`${"Word ".repeat(4_000)}\n\nShall I?`);
+  expect([long.length, long.endsWith("Shall I?")]).toEqual([8_000, true]);
 });

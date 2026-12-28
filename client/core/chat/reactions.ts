@@ -5,9 +5,6 @@ import type { Transport } from "../transport";
 
 /** Where a computer's emoji that have not reached it wait. */
 export const REACTIONS_KEY = SERVER_SCOPED_KEYS.brainReactions;
-/** How long a sent emoji still shows from here while the computer's own word of it comes back in the thread. */
-const SETTLES_MS = 8_000;
-
 interface Waiting {
   piece: MessageReply;
   /** The whole piece: whether its words ask something is the computer's to judge. */
@@ -32,7 +29,6 @@ export class Reactions {
   private sending = false;
   private stopped = false;
   private readonly stop: () => void;
-  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private readonly loaded: Promise<void>;
 
   constructor(private readonly serverId: string, private readonly transport: Transport, private readonly storage: KeyValueStore, private readonly changed: () => void) {
@@ -43,18 +39,23 @@ export class Reactions {
   close(): void {
     this.stopped = true;
     this.stop();
-    for (const timer of this.timers) clearTimeout(timer);
   }
 
-  /** What stands on a piece: the pick still on its way, else what the computer keeps. */
+  /**
+   * What stands on a piece: the pick from here until the thread brings the computer's own word of it (a message still on
+   * its way to Brain is not in the thread yet, and brings none), from then on what the computer keeps.
+   */
   on(piece: MessageReply, kept: string): string {
-    return this.waiting.get(keyOf(piece))?.emoji ?? kept;
+    const key = keyOf(piece);
+    const entry = this.waiting.get(key);
+    if (entry?.sent && entry.emoji === kept) this.waiting.delete(key);
+    return entry?.emoji ?? kept;
   }
 
   react(piece: MessageReply, text: string, emoji: string): void {
     const key = keyOf(piece);
     this.waiting.delete(key);
-    this.waiting.set(key, { piece, text: text.slice(0, 4_000), emoji });
+    this.waiting.set(key, { piece, text, emoji });
     this.save();
     this.changed();
     void this.flush();
@@ -80,11 +81,6 @@ export class Reactions {
         }
         entry.sent = true;
         this.save();
-        const timer = setTimeout(() => {
-          this.timers.delete(timer);
-          if (this.waiting.get(key) === entry) this.drop(key);
-        }, SETTLES_MS);
-        this.timers.add(timer);
       }
     } finally {
       this.sending = false;
