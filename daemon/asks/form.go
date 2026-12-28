@@ -16,7 +16,8 @@
 //
 // A reply without an ask ends with Nothing, Brain's word that it needs
 // nothing. Mewla takes that line out and only checks that one of the two is
-// there (Stated): it never reads the prose.
+// there (Stated): it never reads the prose. Progress ends one that needs
+// nothing and only says where a Worker stands.
 package asks
 
 import (
@@ -30,6 +31,12 @@ const Language = "mewla-ask"
 
 // Nothing is how a reply without an ask ends.
 const Nothing = "<!--needs nothing-->"
+
+// Progress ends a message that needs nothing and only says where a Worker or a
+// check stands: Chat leaves it out and the Work's page has it
+// (brain/aside.go). Everyone else reads the message as one that ends with
+// Nothing.
+const Progress = "<!--progress-->"
 
 // maxChoices is how many answers a card has; more are dropped.
 const maxChoices = 4
@@ -64,8 +71,10 @@ type Block struct {
 var (
 	fenceLine   = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})[ \\t]*([^`]*)$")
 	answerLine  = regexp.MustCompile(`^\s*([-+*•])\s+(.+)$`)
-	nothingLine = regexp.MustCompile(`(?i)^\s*<!--\s*needs nothing\s*-->\s*$`)
-	nothingTail = regexp.MustCompile(`(?i)[ \t]*<!--\s*needs nothing\s*-->\s*$`)
+	nothingLine = regexp.MustCompile(`(?i)^\s*<!--\s*(?:needs nothing|progress)\s*-->\s*$`)
+	nothingTail = regexp.MustCompile(`(?i)(?:[ \t]*<!--\s*(?:needs nothing|progress)\s*-->\s*)+$`)
+	// The two may stand together, in either order.
+	progressTail = regexp.MustCompile(`(?i)<!--\s*progress\s*-->\s*(?:<!--\s*needs nothing\s*-->\s*)?$`)
 	// Codex closes a block that ends its reply with two backticks about one
 	// time in seven: that line is no part of the ask.
 	strayFence = regexp.MustCompile("^\\s*`{1,2}\\s*$")
@@ -202,7 +211,10 @@ func Stated(text string) bool {
 	return slices.ContainsFunc(Blocks(text), func(block Block) bool { return block.Question != "" })
 }
 
-// Shown is a reply without the Nothing line. While it streams, a line that so
+// IsProgress says whether Brain ended the message as only progress.
+func IsProgress(text string) bool { return progressTail.MatchString(text) }
+
+// Shown is a reply without the line it ends with (Nothing or Progress). While it streams, a line that so
 // far could become it is held back too.
 func Shown(text string, streaming bool) string {
 	if !strings.Contains(text, "<") {
@@ -235,7 +247,7 @@ func Shown(text string, streaming bool) string {
 		}
 	}
 	if streaming {
-		if at := strings.LastIndex(text, "<"); at >= 0 && strings.HasPrefix(Nothing, strings.ToLower(text[at:])) {
+		if at := strings.LastIndex(text, "<"); at >= 0 && (strings.HasPrefix(Nothing, strings.ToLower(text[at:])) || strings.HasPrefix(Progress, strings.ToLower(text[at:]))) {
 			text = strings.TrimRight(text[:at], " \t\r\n")
 		}
 	}

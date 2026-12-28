@@ -85,10 +85,10 @@ export function paneSelection(routes: readonly { name: string; [key: string]: un
 }
 
 /** The Brain row's line: the last thing Brain said, on one line, without its markdown marks. */
-export function brainRowLine(events: readonly { kind: string; seq: number; body?: string }[] | null | undefined): string {
+export function brainRowLine(events: readonly { kind: string; seq: number; body?: string; aside?: boolean }[] | null | undefined): string {
   let last: { seq: number; body: string } | null = null;
   for (const event of events ?? []) {
-    if (event.kind !== "assistant_message" || !event.body?.trim()) continue;
+    if (event.aside || event.kind !== "assistant_message" || !event.body?.trim()) continue;
     if (!last || event.seq > last.seq) last = { seq: event.seq, body: event.body };
   }
   if (!last) return "";

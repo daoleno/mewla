@@ -2864,6 +2864,7 @@ func (s *Server) publishCodexConversationSubscription(
 	if live {
 		rows := s.brainLiveRows(liveProvider)
 		liveSig = liveRowsSignature(rows)
+		asideWhileOnEvent(rows, conversation.Activity)
 		conversation.Events = withLiveRows(conversation.Events, rows)
 	} else if sessionLive {
 		conversation.Events = withLiveRows(conversation.Events, s.sessionLiveRows(resolved.targetID, conversation.Events))
@@ -3041,11 +3042,13 @@ func (s *Server) publishCodexConversationSubscription(
 // of the thing that owns the data, so comparing keys reads none of it. The
 // Store's moves with every write that can change the timeline, the Work and
 // Event rows, the chat state and the Host binding; the calendar's with every
-// committed change to a scheduled result.
+// committed change to a scheduled result. held is time alone: rows that wait
+// for a turn's end come back without a write when it stays out.
 type brainProjectionKey struct {
 	store    uint64
 	calendar uint64
 	answered uint64
+	held     bool
 }
 
 func (s *Server) brainProjectionKey(scopeKey string) brainProjectionKey {
@@ -3053,7 +3056,7 @@ func (s *Server) brainProjectionKey(scopeKey string) brainProjectionKey {
 	if s.brain == nil || !strings.HasPrefix(strings.TrimSpace(scopeKey), prefix) {
 		return brainProjectionKey{}
 	}
-	key := brainProjectionKey{store: s.brain.ConversationProjectionVersion(), answered: s.answeredLedger().Version()}
+	key := brainProjectionKey{store: s.brain.ConversationProjectionVersion(), answered: s.answeredLedger().Version(), held: s.brain.HoldsEndedTurn()}
 	if s.calendar != nil {
 		key.calendar = s.calendar.Generation()
 	}
@@ -3259,7 +3262,7 @@ func brainOverlayEvents(events []work.CodexConversationEvent) []work.CodexConver
 			return brain.HostChatEvents(events)
 		}
 	}
-	return brain.SuppressRefusedWorkReplies(events)
+	return brain.WithProgressMarks(brain.SuppressRefusedWorkReplies(events))
 }
 
 func (s *Server) brainScopedConversation(scopeKey string, conversation work.CodexConversation, now time.Time) work.CodexConversation {
@@ -3384,6 +3387,14 @@ func (s *Server) brainScopedConversationWithHost(scopeKey string, conversation w
 	sort.SliceStable(uniqueEvents, func(left, right int) bool {
 		return brainConversationEventLess(uniqueEvents[left], uniqueEvents[right])
 	})
+	running := liveActivity != nil && liveActivity.Status == work.ProviderActivityRunning
+	if !isCurrentThread {
+		s.brain.AnnotatePageAside(uniqueEvents)
+	} else if s.brain.AnnotateAside(uniqueEvents, running) {
+		onEvent := *liveActivity
+		onEvent.Aside = true
+		liveActivity = &onEvent
+	}
 	conversation.Events = uniqueEvents
 	conversation.Activity = liveActivity
 	conversation.Available = true
@@ -3563,6 +3574,7 @@ func writeProviderActivityFingerprint(w io.Writer, activity *work.ProviderActivi
 	writeFingerprintString(w, string(activity.Status))
 	writeFingerprintString(w, activity.StartedAt)
 	writeFingerprintString(w, activity.SettledAt)
+	writeFingerprintBool(w, activity.Aside)
 }
 
 func providerActivitiesEqual(left, right *work.ProviderActivity) bool {
@@ -3570,7 +3582,8 @@ func providerActivitiesEqual(left, right *work.ProviderActivity) bool {
 		left.ID == right.ID &&
 		left.Status == right.Status &&
 		left.StartedAt == right.StartedAt &&
-		left.SettledAt == right.SettledAt
+		left.SettledAt == right.SettledAt &&
+		left.Aside == right.Aside
 }
 
 func codexConversationEventsFingerprint(events []work.CodexConversationEvent) string {
@@ -3658,6 +3671,7 @@ func writeCodexConversationEventFingerprint(w io.Writer, event work.CodexConvers
 	writeFingerprintString(w, event.GrantPermission)
 	writeFingerprintString(w, event.ComicJSON)
 	writeFingerprintBool(w, event.Partial)
+	writeFingerprintBool(w, event.Aside)
 	writeFingerprintBool(w, event.Transient)
 	writeFingerprintString(w, event.StreamKey)
 	writeFingerprintString(w, event.BodyFrom)

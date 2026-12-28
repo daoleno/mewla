@@ -38,6 +38,30 @@ describe("chat timeline", () => {
     expect(timeline(state([...events, asking], {}, true)).some(isWorkingRow)).toBe(false);
   });
 
+  test("where a Worker stands is no row; it comes back when its turn turns out to be for the person", () => {
+    const timeline = createChatTimeline("brain");
+    const at = (second: number) => `2026-06-18T09:30:0${second}.000Z`;
+    const live: CodexConversationEvent = { id: "live", seq: 1, kind: "assistant_message", role: "assistant", body: "The upload limit is live.", timestamp: at(1) };
+    const turn: CodexConversationEvent[] = [
+      { id: "step", seq: 2, kind: "command", command: "mewla work list", status: "done", timestamp: at(2), aside: true },
+      { id: "end", seq: 3, kind: "assistant_message", role: "assistant", body: "The review found one gap.", timestamp: at(3), aside: true },
+    ];
+    expect(timeline(state([live, ...turn])).map((item) => item.id)).toEqual(["live"]);
+    expect(timeline(state([live, ...turn.map((event) => ({ ...event, aside: undefined }))])).map((item) => item.id)).toEqual(["live", "step", "end"]);
+  });
+
+  test("Brain on a Work's event does not say Working in the chat, until the person writes", () => {
+    const timeline = createChatTimeline("brain");
+    const events = SCREENSHOT_CHAT_ACTIVITY_EVENTS.slice(0, 1);
+    const onEvent = (extra: Partial<InterfaceChatThreadState> = {}) => {
+      const made = state(events, extra, true);
+      return { ...made, conversation: { ...made.conversation!, activity: { ...made.conversation!.activity!, aside: true } } };
+    };
+    expect(timeline(onEvent()).some(isWorkingRow)).toBe(false);
+    expect(timeline(onEvent({ pendingUserMessages: [pending("p1", "sending" as never)] })).some(isWorkingRow)).toBe(true);
+    expect(timeline(state(events, {}, true)).some(isWorkingRow)).toBe(true);
+  });
+
   test("unchanged rows keep their objects; a streamed reply replaces only its own", () => {
     const timeline = createChatTimeline("session");
     const first = timeline(state(SCREENSHOT_CHAT_ACTIVITY_EVENTS));

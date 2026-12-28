@@ -33,8 +33,13 @@ const (
 	WorkThreadSystem   = "system"
 	WorkThreadUpdates  = "updates"
 
+	// WorkThreadProgress is the state of Brain's words on where the Work
+	// stands (asks.Progress): the page's Process lists them.
+	WorkThreadProgress = "progress"
+
 	// workThreadItemLimit bounds the items one detail carries: the newest,
-	// with how many older ones were left out.
+	// with how many older ones were left out. Brain's words that Chat leaves
+	// out come whatever their age.
 	workThreadItemLimit = 120
 	// workThreadTextLimit bounds one item's text; a longer one is clipped.
 	workThreadTextLimit = 3000
@@ -58,7 +63,8 @@ type WorkThreadItem struct {
 	Name       string `json:"name,omitempty"`
 	ExecutorID string `json:"executor_id,omitempty"`
 	// State is a Worker result's (done, failed, needs_input, uncertain) or a
-	// system line's (stopped, closed, cancelled, reopened, snoozed).
+	// system line's (stopped, closed, cancelled, reopened, snoozed). Brain's
+	// words that Chat leaves out are WorkThreadProgress.
 	State string `json:"state,omitempty"`
 	// Choices are what a question offered, when recorded; Answer is the
 	// person's reply to it.
@@ -355,6 +361,9 @@ func buildWorkThread(src workThreadSources, mention func(itemID string, at time.
 	for _, row := range src.brain {
 		// The page draws no cards: what Brain asks reads as words.
 		item := WorkThreadItem{ID: row.ID, Kind: WorkThreadBrain, At: row.CreatedAt, Text: asks.Readable(row.Body)}
+		if row.Progress {
+			item.State = WorkThreadProgress
+		}
 		mention(item.ID, item.At, row.Body, "", "", true)
 		add(item)
 	}
@@ -383,8 +392,16 @@ func buildWorkThread(src workThreadSources, mention func(itemID string, at time.
 	flush(time.Time{}, true)
 	earlier := 0
 	if len(out) > workThreadItemLimit {
-		earlier = len(out) - workThreadItemLimit
-		out = out[earlier:]
+		// Brain's words that Chat leaves to this page are always on it.
+		cut := len(out) - workThreadItemLimit
+		var kept []WorkThreadItem
+		for _, item := range out[:cut] {
+			if item.State == WorkThreadProgress {
+				kept = append(kept, item)
+			}
+		}
+		earlier = cut - len(kept)
+		out = append(kept, out[cut:]...)
 	}
 	return out, earlier
 }

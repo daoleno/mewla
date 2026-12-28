@@ -11,5 +11,9 @@
       "platforms": ["android"]
     }
   ],
-  "fixes": ["A downloaded file keeps its own name: no added .zip or .txt, no version cut off."]
+  "fixes": [
+    "Brain's chat keeps to what is for you; where Workers stand is on each Work's page.",
+    "The cat in the phone's header sits at its laptop while something runs.",
+    "A downloaded file keeps its own name: no added .zip or .txt, no version cut off."
+  ]
 }

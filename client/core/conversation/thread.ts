@@ -935,6 +935,7 @@ function codexEventsEqual(
       left.status === right.status &&
       left.partial === right.partial &&
       left.transient === right.transient &&
+      left.aside === right.aside &&
       left.explanation === right.explanation &&
       left.source === right.source &&
       left.work_id === right.work_id &&

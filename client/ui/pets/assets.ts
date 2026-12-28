@@ -13,6 +13,8 @@ import p05_delegating_still from "../assets/pets/p05/delegating-still.webp";
 import p05_attention_still from "../assets/pets/p05/attention-still.webp";
 import p05_waking_still from "../assets/pets/p05/waking-still.webp";
 import p05_offline_still from "../assets/pets/p05/offline-still.webp";
+import p05_laptop from "../assets/pets/p05/laptop.webp";
+import p05_laptop_still from "../assets/pets/p05/laptop-still.webp";
 import p05_portrait from "../assets/pets/p05/portrait.webp";
 import p05_homeless from "../assets/pets/p05/homeless.webp";
 import p11_idle from "../assets/pets/p11/idle.webp";
@@ -29,6 +31,8 @@ import p11_delegating_still from "../assets/pets/p11/delegating-still.webp";
 import p11_attention_still from "../assets/pets/p11/attention-still.webp";
 import p11_waking_still from "../assets/pets/p11/waking-still.webp";
 import p11_offline_still from "../assets/pets/p11/offline-still.webp";
+import p11_laptop from "../assets/pets/p11/laptop.webp";
+import p11_laptop_still from "../assets/pets/p11/laptop-still.webp";
 import p11_portrait from "../assets/pets/p11/portrait.webp";
 import p11_homeless from "../assets/pets/p11/homeless.webp";
 import p12_idle from "../assets/pets/p12/idle.webp";
@@ -45,6 +49,8 @@ import p12_delegating_still from "../assets/pets/p12/delegating-still.webp";
 import p12_attention_still from "../assets/pets/p12/attention-still.webp";
 import p12_waking_still from "../assets/pets/p12/waking-still.webp";
 import p12_offline_still from "../assets/pets/p12/offline-still.webp";
+import p12_laptop from "../assets/pets/p12/laptop.webp";
+import p12_laptop_still from "../assets/pets/p12/laptop-still.webp";
 import p12_portrait from "../assets/pets/p12/portrait.webp";
 import p12_homeless from "../assets/pets/p12/homeless.webp";
 import p13_idle from "../assets/pets/p13/idle.webp";
@@ -61,6 +67,8 @@ import p13_delegating_still from "../assets/pets/p13/delegating-still.webp";
 import p13_attention_still from "../assets/pets/p13/attention-still.webp";
 import p13_waking_still from "../assets/pets/p13/waking-still.webp";
 import p13_offline_still from "../assets/pets/p13/offline-still.webp";
+import p13_laptop from "../assets/pets/p13/laptop.webp";
+import p13_laptop_still from "../assets/pets/p13/laptop-still.webp";
 import p13_portrait from "../assets/pets/p13/portrait.webp";
 import p13_homeless from "../assets/pets/p13/homeless.webp";
 import p14_idle from "../assets/pets/p14/idle.webp";
@@ -77,6 +85,8 @@ import p14_delegating_still from "../assets/pets/p14/delegating-still.webp";
 import p14_attention_still from "../assets/pets/p14/attention-still.webp";
 import p14_waking_still from "../assets/pets/p14/waking-still.webp";
 import p14_offline_still from "../assets/pets/p14/offline-still.webp";
+import p14_laptop from "../assets/pets/p14/laptop.webp";
+import p14_laptop_still from "../assets/pets/p14/laptop-still.webp";
 import p14_portrait from "../assets/pets/p14/portrait.webp";
 import p14_homeless from "../assets/pets/p14/homeless.webp";
 import p15_idle from "../assets/pets/p15/idle.webp";
@@ -93,6 +103,8 @@ import p15_delegating_still from "../assets/pets/p15/delegating-still.webp";
 import p15_attention_still from "../assets/pets/p15/attention-still.webp";
 import p15_waking_still from "../assets/pets/p15/waking-still.webp";
 import p15_offline_still from "../assets/pets/p15/offline-still.webp";
+import p15_laptop from "../assets/pets/p15/laptop.webp";
+import p15_laptop_still from "../assets/pets/p15/laptop-still.webp";
 import p15_portrait from "../assets/pets/p15/portrait.webp";
 import p15_homeless from "../assets/pets/p15/homeless.webp";
 
@@ -110,38 +122,38 @@ export interface PetArt {
 /** Every pet's art, by id: a pet in the manifest without its art here is not offered. */
 export const PET_ART: Record<string, PetArt> = {
   p05: {
-    clips: { idle: p05_idle, waking: p05_waking, going_back: p05_going_back, working: p05_working, delegating: p05_delegating, attention: p05_attention, delivered: p05_delivered, offline: p05_offline },
-    stills: { idle: p05_idle_still, working: p05_working_still, delegating: p05_delegating_still, attention: p05_attention_still, waking: p05_waking_still, offline: p05_offline_still },
+    clips: { idle: p05_idle, waking: p05_waking, going_back: p05_going_back, working: p05_working, delegating: p05_delegating, attention: p05_attention, delivered: p05_delivered, offline: p05_offline, laptop: p05_laptop },
+    stills: { idle: p05_idle_still, working: p05_working_still, delegating: p05_delegating_still, attention: p05_attention_still, waking: p05_waking_still, offline: p05_offline_still, laptop: p05_laptop_still },
     portrait: p05_portrait,
     homeless: p05_homeless,
   },
   p11: {
-    clips: { idle: p11_idle, waking: p11_waking, going_back: p11_going_back, working: p11_working, delegating: p11_delegating, attention: p11_attention, delivered: p11_delivered, offline: p11_offline },
-    stills: { idle: p11_idle_still, working: p11_working_still, delegating: p11_delegating_still, attention: p11_attention_still, waking: p11_waking_still, offline: p11_offline_still },
+    clips: { idle: p11_idle, waking: p11_waking, going_back: p11_going_back, working: p11_working, delegating: p11_delegating, attention: p11_attention, delivered: p11_delivered, offline: p11_offline, laptop: p11_laptop },
+    stills: { idle: p11_idle_still, working: p11_working_still, delegating: p11_delegating_still, attention: p11_attention_still, waking: p11_waking_still, offline: p11_offline_still, laptop: p11_laptop_still },
     portrait: p11_portrait,
     homeless: p11_homeless,
   },
   p12: {
-    clips: { idle: p12_idle, waking: p12_waking, going_back: p12_going_back, working: p12_working, delegating: p12_delegating, attention: p12_attention, delivered: p12_delivered, offline: p12_offline },
-    stills: { idle: p12_idle_still, working: p12_working_still, delegating: p12_delegating_still, attention: p12_attention_still, waking: p12_waking_still, offline: p12_offline_still },
+    clips: { idle: p12_idle, waking: p12_waking, going_back: p12_going_back, working: p12_working, delegating: p12_delegating, attention: p12_attention, delivered: p12_delivered, offline: p12_offline, laptop: p12_laptop },
+    stills: { idle: p12_idle_still, working: p12_working_still, delegating: p12_delegating_still, attention: p12_attention_still, waking: p12_waking_still, offline: p12_offline_still, laptop: p12_laptop_still },
     portrait: p12_portrait,
     homeless: p12_homeless,
   },
   p13: {
-    clips: { idle: p13_idle, waking: p13_waking, going_back: p13_going_back, working: p13_working, delegating: p13_delegating, attention: p13_attention, delivered: p13_delivered, offline: p13_offline },
-    stills: { idle: p13_idle_still, working: p13_working_still, delegating: p13_delegating_still, attention: p13_attention_still, waking: p13_waking_still, offline: p13_offline_still },
+    clips: { idle: p13_idle, waking: p13_waking, going_back: p13_going_back, working: p13_working, delegating: p13_delegating, attention: p13_attention, delivered: p13_delivered, offline: p13_offline, laptop: p13_laptop },
+    stills: { idle: p13_idle_still, working: p13_working_still, delegating: p13_delegating_still, attention: p13_attention_still, waking: p13_waking_still, offline: p13_offline_still, laptop: p13_laptop_still },
     portrait: p13_portrait,
     homeless: p13_homeless,
   },
   p14: {
-    clips: { idle: p14_idle, waking: p14_waking, going_back: p14_going_back, working: p14_working, delegating: p14_delegating, attention: p14_attention, delivered: p14_delivered, offline: p14_offline },
-    stills: { idle: p14_idle_still, working: p14_working_still, delegating: p14_delegating_still, attention: p14_attention_still, waking: p14_waking_still, offline: p14_offline_still },
+    clips: { idle: p14_idle, waking: p14_waking, going_back: p14_going_back, working: p14_working, delegating: p14_delegating, attention: p14_attention, delivered: p14_delivered, offline: p14_offline, laptop: p14_laptop },
+    stills: { idle: p14_idle_still, working: p14_working_still, delegating: p14_delegating_still, attention: p14_attention_still, waking: p14_waking_still, offline: p14_offline_still, laptop: p14_laptop_still },
     portrait: p14_portrait,
     homeless: p14_homeless,
   },
   p15: {
-    clips: { idle: p15_idle, waking: p15_waking, going_back: p15_going_back, working: p15_working, delegating: p15_delegating, attention: p15_attention, delivered: p15_delivered, offline: p15_offline },
-    stills: { idle: p15_idle_still, working: p15_working_still, delegating: p15_delegating_still, attention: p15_attention_still, waking: p15_waking_still, offline: p15_offline_still },
+    clips: { idle: p15_idle, waking: p15_waking, going_back: p15_going_back, working: p15_working, delegating: p15_delegating, attention: p15_attention, delivered: p15_delivered, offline: p15_offline, laptop: p15_laptop },
+    stills: { idle: p15_idle_still, working: p15_working_still, delegating: p15_delegating_still, attention: p15_attention_still, waking: p15_waking_still, offline: p15_offline_still, laptop: p15_laptop_still },
     portrait: p15_portrait,
     homeless: p15_homeless,
   },

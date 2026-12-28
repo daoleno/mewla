@@ -20,6 +20,13 @@ describe("the left pane's header (SPEC §14.1)", () => {
   });
 });
 
+describe("Brain's row", () => {
+  test("the last thing Brain said to the person, not where a Worker stands", () => {
+    const say = (seq: number, body: string, aside?: boolean) => ({ kind: "assistant_message", seq, body, aside });
+    expect(brainRowLine([say(1, "The upload limit is **live**."), say(2, "Sent back to the Worker.", true)])).toBe("The upload limit is live.");
+  });
+});
+
 describe("the selected row", () => {
   test("Brain with nothing above it; else the page right above Brain, whatever it pushed", () => {
     expect(paneSelection([{ name: "home" }])).toBe("brain");

@@ -46,16 +46,18 @@ func TestABlockClosedWithTwoBackticksIsWhole(t *testing.T) {
 
 func TestStated(t *testing.T) {
 	for text, want := range map[string]bool{
-		"":                                      true,
-		"Done.":                                 false,
-		"Done.\n\n" + Nothing:                   true,
-		"Done. " + Nothing + "\n":               true,
-		"Done.\n<!-- Needs nothing -->":         true,
-		nemo:                                    true,
-		nemo + "\nMore below.":                  true,
-		"```mewla-ask a7 settled\nPost it\n```": false,
-		"```mewla-ask\n```":                     false,
-		Nothing + "\nOne more thing.":           false,
+		"":                                       true,
+		"Done.":                                  false,
+		"Done.\n\n" + Nothing:                    true,
+		"Done. " + Nothing + "\n":                true,
+		"Done.\n<!-- Needs nothing -->":          true,
+		nemo:                                     true,
+		nemo + "\nMore below.":                   true,
+		"```mewla-ask a7 settled\nPost it\n```":  false,
+		"```mewla-ask\n```":                      false,
+		Nothing + "\nOne more thing.":            false,
+		"Running.\n\n" + Progress:                true,
+		"Running.\n" + Progress + "\n" + Nothing: true,
 	} {
 		if got := Stated(text); got != want {
 			t.Errorf("Stated(%q) = %v", text, got)
@@ -79,6 +81,31 @@ func TestShownTakesTheStatementOutWhileItStreams(t *testing.T) {
 	for _, kept := range []string{"a < b", "```html\n" + Nothing + "\n```\nis a comment", "Use <!-- a comment -->"} {
 		if got := Shown(kept, false); got != kept {
 			t.Errorf("%q became %q", kept, got)
+		}
+	}
+}
+
+// What ends with the progress line is, for every reader, the message that ends
+// with the other one: only IsProgress tells them apart.
+func TestProgressReadsAsAMessageThatNeedsNothing(t *testing.T) {
+	for _, text := range []string{"Handed to the reviewer.", "One.\n\nTwo: `a < b`.", nemo, "```html\n" + Progress + "\n```\nis a comment", ""} {
+		for _, end := range []string{"\n\n", "\n"} {
+			as, was := text+end+Progress, text+end+Nothing
+			if Stated(as) != Stated(was) || Shown(as, false) != Shown(was, false) || Shown(as, true) != Shown(was, true) || Readable(as) != Readable(was) || !reflect.DeepEqual(Blocks(as), Blocks(was)) {
+				t.Errorf("%q reads otherwise than with %s", as, Nothing)
+			}
+			if !IsProgress(as) || IsProgress(was) || IsProgress(text) {
+				t.Errorf("IsProgress(%q) = %v", as, IsProgress(as))
+			}
+		}
+	}
+	if IsProgress("End it with `"+Progress+"`") || IsProgress(Progress+"\nOne more thing.") {
+		t.Error("a line that does not end the message says nothing of it")
+	}
+	whole := "Running.\n\n" + Progress
+	for end := len("Running."); end <= len(whole); end++ {
+		if got := strings.TrimSpace(Shown(whole[:end], true)); got != "Running." {
+			t.Fatalf("at %d bytes the person sees %q", end, got)
 		}
 	}
 }

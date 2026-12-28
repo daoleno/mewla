@@ -17,8 +17,8 @@ export type ProcessRow =
   | { type: "round"; id: string; from?: number; at: number; kind: StepKind; text: string; note?: string; session?: string; chips: ProcessChip[] }
   /** A Worker running now: the row the Session button is solid on. */
   | { type: "live"; id: string; from?: number; text: string; session: string }
-  /** A row of a Work judged before steps: counted from its thread. */
-  | { type: "line"; id: string; at: number; what: "you" | "answer" | "started" | "delivered" | "status" | "stopped" | "closed"; text?: string; session?: string; chips: ProcessChip[] };
+  /** What Brain wrote on where the Work stands (`brain`, not in its chat); else a row of a Work judged before steps, counted from its thread. */
+  | { type: "line"; id: string; at: number; what: "you" | "answer" | "brain" | "started" | "delivered" | "status" | "stopped" | "closed"; text?: string; session?: string; chips: ProcessChip[] };
 
 /** The Workers running on the Work now, as the page's worker lines know them. */
 export type LiveWorker = { session: string; since?: number; name: string };
@@ -54,6 +54,11 @@ function chipsBetween(deliverables: readonly WorkDeliverable[], from: number | u
   return [...prs, ...rest].slice(0, PROCESS_CHIPS);
 }
 
+/** What Brain wrote on where the Work stands: its chat leaves it out (daemon brain/aside.go), so it is here. */
+function brainLine(item: WorkThreadItem): ProcessRow[] {
+  const text = item.kind === "brain" && item.state === "progress" ? item.text?.trim() : "";
+  return text ? [{ type: "line", id: item.id, at: time(item.at) ?? 0, what: "brain", text, chips: [] }] : [];
+}
 
 function linesFromThread(input: ProcessInput): ProcessRow[] {
   const rows: ProcessRow[] = [];
@@ -78,6 +83,9 @@ function linesFromThread(input: ProcessInput): ProcessRow[] {
         rows.push({ type: "line", id: item.id, at, what: "delivered", session: item.session_id, chips });
         break;
       }
+      case "brain":
+        rows.push(...brainLine(item));
+        break;
       case "updates":
         for (const line of item.lines ?? []) {
           const text = line.text.trim();
@@ -118,7 +126,8 @@ function roundsFromSteps(input: ProcessInput): ProcessRow[] {
 export function processRows(input: ProcessInput): { mode: "steps" | "lines"; rows: ProcessRow[] } {
   const steps = roundsFromSteps(input);
   const mode = steps.length ? "steps" : "lines";
-  const rows = mode === "steps" ? steps : linesFromThread(input);
+  const at = (row: ProcessRow) => (row.type === "live" ? Infinity : row.at);
+  const rows = mode === "steps" ? [...steps, ...input.thread.flatMap(brainLine)].sort((a, b) => at(a) - at(b)) : linesFromThread(input);
   const last = steps.length ? (steps[steps.length - 1] as Extract<ProcessRow, { type: "round" }>).at : undefined;
   const alone = input.live.length === 1;
   for (const worker of input.live) {

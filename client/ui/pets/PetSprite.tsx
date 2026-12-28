@@ -6,6 +6,9 @@ import { pet as chosenPet, type Pet } from "./pets";
 /** What is drawn: a clip (one play of it) or the state's still. */
 type Shown = { kind: "clip"; name: PetClipName; play: number } | { kind: "still"; state: PetState; play: number };
 
+/** States whose clip keeps playing where the others play once: slow, and drawn to be looked past (4 s round, two moves). */
+const KEEPS_MOVING: ReadonlySet<PetState> = new Set(["laptop"]);
+
 /** How long a clip plays when it plays "once" (SPEC §5: 2 to 3 s): whole passes, at least 2 s; a one-shot once. */
 const ONCE_MIN_MS = 2_000;
 
@@ -16,7 +19,8 @@ const ONCE_MIN_MS = 2_000;
  *
  * - `loop`: the state's clip keeps playing (the Pet page, a large cat on an empty page).
  * - `once`: a change of state, the app coming to the front or `delivered` plays the clip once
- *   (2 to 3 s), then the state's still holds (the header cat).
+ *   (2 to 3 s), then the state's still holds (the header cat). At its laptop it keeps moving, and holds the still while
+ *   it may not move.
  * - `still`: the state's still only (a picker tile, a pose).
  *
  * Without motion (reduced motion, the app not in front, `canMove` false) it holds the still.
@@ -48,7 +52,7 @@ export function PetSprite(props: {
     stop();
     const pet = untracked(current);
     const settle = () => {
-      if (mode === "loop" && state !== "homeless") show({ kind: "clip", name: clipOf(state) });
+      if (state !== "homeless" && (mode === "loop" || KEEPS_MOVING.has(state))) show({ kind: "clip", name: clipOf(state) });
       else show({ kind: "still", state });
     };
     const next = (index: number) => {
@@ -95,10 +99,16 @@ export function PetSprite(props: {
         const back = petTransition("delivered", state);
         return run([...(into ? [into] : []), "delivered", ...(back ? [back] : [])], state);
       }
+      if (KEEPS_MOVING.has(state) && !changed) {
+        // Free to move again (the scroll ended, the page came back): on from its first frame, which is its still.
+        const now = untracked(shown);
+        if (now.kind === "clip" && !opening) return;
+        return run([], state);
+      }
       // Played once: on opening, a change of state or the app coming back; a hold lifting (scroll, typing) does not.
       if (mode === "once" && !opening && !changed && !cameBack) return;
       const hop = changed ? petTransition(from, state) : null;
-      run([...(hop ? [hop] : []), clipOf(state)], state);
+      run([...(hop ? [hop] : []), ...(KEEPS_MOVING.has(state) ? [] : [clipOf(state)])], state);
     });
   });
 
