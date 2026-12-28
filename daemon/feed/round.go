@@ -72,9 +72,6 @@ type Find struct {
 	Published string `json:"published"`
 
 	page Page
-	// told: this computer could not read the page, so the find is checked with
-	// what the finder's reading of it said.
-	told bool
 }
 
 // Input is what the reader is given of the person. It stays on this computer.
@@ -133,7 +130,6 @@ func (m *Maker) now() time.Time {
 
 func (c *Cost) add(step string, usage watch.Usage) {
 	c.Questions++
-	c.Pages += len(usage.Opened)
 	c.USD += usage.CostUSD
 	seconds := usage.DurationMS / 1000
 	if len(usage.ByModel) == 0 {
@@ -193,7 +189,7 @@ const (
 	// A round looks for this many topics, side by side in searches of
 	// topicsEach: one search carries all it has read along, so two short ones
 	// cost less than a long one, and take half the time.
-	topicsRound = 8
+	topicsRound = 12
 	topicsEach  = 4
 )
 
@@ -249,7 +245,7 @@ func (m *Maker) Make(ctx context.Context, zone *time.Location) (round Round, err
 		}
 		used[w.Find] = true
 		find := finds[w.Find-1]
-		card := Card{ID: cardID(), Headline: tidy(w.Headline), Why: tidy(w.Why), URL: find.URL, Source: find.Source, Published: find.Published, Told: find.told}
+		card := Card{ID: cardID(), Headline: tidy(w.Headline), Why: tidy(w.Why), URL: find.URL, Source: find.Source, Published: find.Published}
 		if file, width, height, ok := m.Store.keepPicture(card.ID, find.page.Picture); ok {
 			card.Picture, card.Width, card.Height = file, width, height
 		}
@@ -297,14 +293,14 @@ func (m *Maker) lookFor(ctx context.Context, round *Round, avoid []string, kept 
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			found, usage, err := ask[struct {
+			found, _, err := ask[struct {
 				Finds []Find `json:"finds"`
 			}](ctx, "finding", m.Find, &p.Cost, finderSystem, finderPrompt(lines, avoid, kept, today), finderSchema)
 			if err != nil {
 				p.err = fmt.Errorf("looking: %w", err)
 				return
 			}
-			finds := m.open(ctx, &p.Round, found.Finds, usage.Pages, kept)
+			finds := m.open(ctx, &p.Round, found.Finds, kept)
 			if finds, err = m.check(ctx, &p.Round, finds, kept, today); err != nil {
 				p.err = fmt.Errorf("checking: %w", err)
 				return
@@ -422,15 +418,11 @@ func (m *Maker) hold(ctx context.Context, round *Round, read reading) (lines []L
 	return out, not, nil
 }
 
-// open has this computer open each find's page. The words to check it with are
-// the page's own, or, where a site shows this computer none, what the finder's
-// reading of it said; a find with neither does not hold.
-func (m *Maker) open(ctx context.Context, round *Round, finds []Find, read map[string]string, kept state) (held []Find) {
-	told := map[string]string{}
-	for address, text := range read {
-		told[sameAddress(address)] += text
-	}
+// open has this computer open each find's page, whose words it is checked with.
+// One whose site shows this computer no page does not hold.
+func (m *Maker) open(ctx context.Context, round *Round, finds []Find, kept state) (held []Find) {
 	shown := kept.shown()
+	round.Cost.Pages += len(finds)
 	errs := make([]error, len(finds))
 	var wait sync.WaitGroup
 	for i := range finds {
@@ -445,10 +437,6 @@ func (m *Maker) open(ctx context.Context, round *Round, finds []Find, read map[s
 	for i, find := range finds {
 		find.Headline, find.Facts, find.Source = tidy(find.Headline), tidy(find.Facts), tidy(find.Source)
 		at := sameAddress(find.URL)
-		if utf8.RuneCountInString(find.page.Text) < pageLeast {
-			find.page.Text += "\n" + told[at]
-			find.told = true
-		}
 		switch {
 		case find.Headline == "" || find.Facts == "" || at == "":
 			round.drop(find, "incomplete")
@@ -456,8 +444,10 @@ func (m *Maker) open(ctx context.Context, round *Round, finds []Find, read map[s
 			// A changelog has one address for years and no day of its own: what
 			// is new on it has another day (check).
 			round.drop(find, "shown before")
-		case strings.TrimSpace(find.page.Text) == "":
-			round.drop(find, "its page did not open: "+fmt.Sprint(errs[i]))
+		case errs[i] != nil:
+			round.drop(find, "its page did not open: "+errs[i].Error())
+		case utf8.RuneCountInString(find.page.Text) < pageLeast:
+			round.drop(find, "its page shows this computer no text")
 		default:
 			held = append(held, find)
 		}

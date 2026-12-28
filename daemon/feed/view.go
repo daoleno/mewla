@@ -22,10 +22,12 @@ type View struct {
 
 // RoundView is one round's cards.
 type RoundView struct {
-	ID     string     `json:"id"`
-	MadeAt time.Time  `json:"made_at"`
-	Seen   bool       `json:"seen,omitempty"`
-	Cards  []CardView `json:"cards"`
+	ID     string    `json:"id"`
+	MadeAt time.Time `json:"made_at"`
+	Seen   bool      `json:"seen,omitempty"`
+	// Follows is the round it goes on from, made as they read; empty: it stands on top.
+	Follows string     `json:"follows,omitempty"`
+	Cards   []CardView `json:"cards"`
 }
 
 // CardView is one card; Picture is a path on this computer.
@@ -90,7 +92,7 @@ func (m *Maker) View() (View, error) {
 		if len(round.Cards) == 0 {
 			continue
 		}
-		shown := RoundView{ID: round.ID, MadeAt: round.MadeAt, Seen: round.SeenAt != nil}
+		shown := RoundView{ID: round.ID, MadeAt: round.MadeAt, Seen: round.SeenAt != nil, Follows: round.Follows}
 		for _, card := range round.Cards {
 			c := CardView{ID: card.ID, Headline: card.Headline, Why: card.Why, URL: card.URL, Source: card.Source, Published: card.Published,
 				Width: card.Width, Height: card.Height, Saved: card.SavedAt != nil, Less: card.LessAt != nil}

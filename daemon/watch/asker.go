@@ -39,6 +39,8 @@ type AskerOptions struct {
 	// and Pi get no web here, so a run that needs it is never asked of them:
 	// with no Claude the Ask fails and says so.
 	Web bool
+	// SearchOnly leaves a Web run WebSearch alone: it opens no page itself.
+	SearchOnly bool
 	// Strict asks one executor only, the routed one or else the preferred: when
 	// it fails the Ask fails with its cause, and no other agent answers instead.
 	Strict bool
@@ -56,6 +58,7 @@ func NewAsker(options AskerOptions) *Asker {
 		budgetUSD:   options.BudgetUSD,
 		effort:      options.Effort,
 		web:         options.Web,
+		searchOnly:  options.SearchOnly,
 		strict:      options.Strict,
 		model:       options.Model,
 	}}

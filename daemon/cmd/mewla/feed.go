@@ -34,7 +34,7 @@ func newFeedMaker(store *feed.Store, routingPath, workdir string, preferred func
 	ask := func(task, model, effort, budget string, web bool) feed.AskFunc {
 		asker := watch.NewAsker(watch.AskerOptions{
 			Task: task, RoutingPath: routingPath, Workdir: workdir,
-			Preferred: preferred, BudgetUSD: budget, Effort: effort, Model: model, Web: web, Strict: true,
+			Preferred: preferred, BudgetUSD: budget, Effort: effort, Model: model, Web: web, SearchOnly: web, Strict: true,
 		})
 		askers[task] = asker
 		return func(ctx context.Context, system, prompt, schema string) (json.RawMessage, watch.Usage, error) {
@@ -48,9 +48,8 @@ func newFeedMaker(store *feed.Store, routingPath, workdir string, preferred func
 			return asker.Ask(ctx, system, prompt, schema)
 		}
 	}
-	// Looking is nine tenths of a round's tokens, so the small model does it (28
-	// December: 0.25 USD against 1.55); it cites a page that does not say the
-	// thing now and then, which the check finds. Not every subscription has it:
+	// Looking is nine tenths of a round's tokens, so the small model does it; it cites a page
+	// that does not say the thing now and then, which the check finds. Not every subscription has it:
 	// refused before it began, the next one looks.
 	small, next := ask(feedFindTask, "haiku", "medium", "2", true), ask(feedFindTask, "", "low", "2", true)
 	find := func(ctx context.Context, system, prompt, schema string) (json.RawMessage, watch.Usage, error) {

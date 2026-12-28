@@ -46,10 +46,6 @@ type Card struct {
 	Width   int    `json:"width,omitempty"`
 	Height  int    `json:"height,omitempty"`
 
-	// Told: the site shows this computer no page, so the card was checked with
-	// what the web step read there, not with the page itself.
-	Told bool `json:"told,omitempty"`
-
 	// What the person did with it.
 	OpenedAt    *time.Time `json:"opened_at,omitempty"`
 	DiscussedAt *time.Time `json:"discussed_at,omitempty"`
@@ -103,15 +99,16 @@ type Drop struct {
 
 // Cost adds up the questions of a round.
 type Cost struct {
-	Questions   int     `json:"questions"`
-	Input       int     `json:"input_tokens"`
-	CacheWrite  int     `json:"cache_write_tokens"`
-	CacheRead   int     `json:"cache_read_tokens"`
-	Output      int     `json:"output_tokens"`
-	WebSearches int     `json:"web_searches"`
-	Pages       int     `json:"pages"`
-	USD         float64 `json:"usd"`
-	Seconds     int     `json:"seconds"`
+	Questions   int `json:"questions"`
+	Input       int `json:"input_tokens"`
+	CacheWrite  int `json:"cache_write_tokens"`
+	CacheRead   int `json:"cache_read_tokens"`
+	Output      int `json:"output_tokens"`
+	WebSearches int `json:"web_searches"`
+	// Pages is how many this computer opened to check what was found.
+	Pages   int     `json:"pages"`
+	USD     float64 `json:"usd"`
+	Seconds int     `json:"seconds"`
 	// Steps are the questions one by one, by model.
 	Steps []Step `json:"steps,omitempty"`
 }

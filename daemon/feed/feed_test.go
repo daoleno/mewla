@@ -159,13 +159,6 @@ func TestACardMustHoldOnItsOwnPage(t *testing.T) {
 	if round := r.make(t); len(round.Cards) != 1 || round.Cards[0].Published != "2029-01-02" {
 		t.Errorf("%+v", round)
 	}
-	// A site that shuts this computer out is checked with what the finder read.
-	r = newRig(t)
-	delete(r.pages, url)
-	r.find.usage.Pages = map[string]string{url + "?utm_source=x": "Kettle 4 came out on 5 March 2030."}
-	if round := r.make(t); len(round.Cards) != 1 || !round.Cards[0].Told || !strings.Contains(r.check.asked, "Kettle 4 came out") {
-		t.Errorf("%+v", round)
-	}
 }
 
 func TestACardIsNotShownTwice(t *testing.T) {
@@ -342,7 +335,7 @@ func TestOneReadingServesTheRoundsThatFollow(t *testing.T) {
 	look()
 	kept, _ := r.Store.now()
 	first := kept.Rounds[0]
-	if r.find.calls != topicsRound/topicsEach || len(first.Cards) != 2 || first.Cards[0].Why != "" || first.Cost.USD != 2 || strings.Contains(r.find.asked, "Topic 9") {
+	if r.find.calls != topicsRound/topicsEach || len(first.Cards) != r.find.calls || first.Cards[0].Why != "" || first.Cost.USD != float64(r.find.calls) || strings.Contains(r.find.asked, fmt.Sprintf("Topic %d", topicsRound+1)) {
 		t.Fatalf("%d searches, %+v", r.find.calls, first)
 	}
 	if err := r.More(first.ID); err != nil {
@@ -351,7 +344,7 @@ func TestOneReadingServesTheRoundsThatFollow(t *testing.T) {
 	r.Now = func() time.Time { return noon.Add(time.Minute) }
 	look()
 	kept, _ = r.Store.now()
-	if len(kept.Rounds) != 2 || r.read.calls != 1 || r.hold.calls != 1 || !strings.Contains(r.find.asked, "Topic 10") || kept.Rounds[1].Follows != first.ID {
+	if len(kept.Rounds) != 2 || r.read.calls != 1 || r.hold.calls != 1 || !strings.Contains(r.find.asked, fmt.Sprintf("Topic %d", topicsRound+2)) || kept.Rounds[1].Follows != first.ID {
 		t.Fatalf("read %d times, rounds %+v", r.read.calls, kept.Rounds)
 	}
 	// Nobody asks twice for what follows the same round, nor in vain.
@@ -396,7 +389,7 @@ func TestAnEmptyEndIsNotAskedForOverAndOver(t *testing.T) {
 	}
 }
 
-func TestOneSearchOfTwoFails(t *testing.T) {
+func TestOneSearchOfSeveralFails(t *testing.T) {
 	r := newRig(t)
 	r.many(topicsRound)
 	works, calls := r.Find, 0
@@ -411,7 +404,7 @@ func TestOneSearchOfTwoFails(t *testing.T) {
 		}
 		return works(ctx, system, prompt, schema)
 	}
-	if round := r.make(t); len(round.Cards) != 1 || round.Cost.USD != 2 {
+	if round := r.make(t); len(round.Cards) != calls-1 || round.Cost.USD != float64(calls) {
 		t.Errorf("%+v", round)
 	}
 }

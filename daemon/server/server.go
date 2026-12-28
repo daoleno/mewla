@@ -719,7 +719,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/usage", s.handleUsage)
 	mux.HandleFunc("/genui", s.handleGenui)
 	mux.HandleFunc("/comics", s.handleComics)
-	mux.HandleFunc("/feed", s.handleFeed)
+	mux.Handle("/feed", s.appRoute(webUI, http.HandlerFunc(s.handleFeed)))
 	mux.HandleFunc("/mcp", s.handleMCP)
 	mux.HandleFunc("/agent-use", s.handleAgentUse)
 	mux.HandleFunc("/watch", s.handleWatch)

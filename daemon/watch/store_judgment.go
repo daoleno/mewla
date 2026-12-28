@@ -63,13 +63,8 @@ type Usage struct {
 	DurationMS int    `json:"duration_ms,omitempty"`
 	// WebSearches is how many web searches the run made (Claude only).
 	WebSearches int `json:"web_searches,omitempty"`
-	// Opened are the pages a run with the web really read (Claude only): its
-	// WebFetch calls that came back with a page.
-	Opened []string `json:"opened,omitempty"`
-	// Pages is what WebFetch told of each of them, by address.
-	Pages map[string]string `json:"-"`
 	// ByModel is what each model of the run took: a web run has a small one
-	// read the pages, which the counts above leave out (Claude only).
+	// search, which the counts above leave out (Claude only).
 	ByModel map[string]ModelUsage `json:"by_model,omitempty"`
 }
 

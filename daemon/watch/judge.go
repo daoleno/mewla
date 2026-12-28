@@ -92,6 +92,8 @@ type judge struct {
 	// web lets a Claude run search and read the public web (WebSearch,
 	// WebFetch); no other executor is asked then (askable).
 	web bool
+	// searchOnly leaves it WebSearch alone.
+	searchOnly bool
 	// strict asks one executor only.
 	strict bool
 
