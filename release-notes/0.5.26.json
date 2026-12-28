@@ -1,0 +1,6 @@
+{
+  "version": "0.5.26",
+  "date": "2026-12-28",
+  "highlights": [],
+  "fixes": ["A downloaded file keeps its own name: no added .zip or .txt, no version cut off."]
+}

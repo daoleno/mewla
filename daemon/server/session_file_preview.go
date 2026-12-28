@@ -515,13 +515,33 @@ func (file *resolvedSessionFile) metadata() sessionFileMetadata {
 		Path:         file.canonicalPath,
 		RelativePath: file.relativePath,
 		Kind:         file.kind,
-		ContentType:  file.contentType,
+		ContentType:  sessionFileDownloadType(file.contentType),
 		Size:         file.info.Size(),
 		ModifiedAt:   file.info.ModTime().UTC().Format(time.RFC3339Nano),
 		Generation:   file.generation,
 		TooLarge:     limit > 0 && file.info.Size() > limit,
 		PreviewLimit: limit,
 	}
+}
+
+// sessionFileSavedType is the only type no save renames a file for.
+const sessionFileSavedType = "application/octet-stream"
+
+// sessionFileDownloadType is the type metadata names, which the app (every one since 0.4.0, its parameters
+// dropped) gives the phone's folder when it saves the file. Android adds the type's extension to a name that does
+// not end with it (app.apk as application/zip became app.apk.zip, main.ts as text/plain main.ts.txt), by a table
+// of its own that differs between phones; only application/octet-stream is never added to (AOSP
+// FileUtils.splitFileName). A phone types a saved file by its name. The app shows a file by its kind, and reads
+// from the type only the JSON and YAML labels, kept as a parameter. What is streamed keeps its own type
+// (file.contentType).
+func sessionFileDownloadType(contentType string) string {
+	switch base, _, _ := strings.Cut(contentType, ";"); base {
+	case "application/json":
+		return sessionFileSavedType + "; format=json"
+	case "application/yaml":
+		return sessionFileSavedType + "; format=yaml"
+	}
+	return sessionFileSavedType
 }
 
 func previewLimitForKind(kind string) int64 {
@@ -726,6 +746,7 @@ func (s *Server) handleSessionFileBinary(w http.ResponseWriter, r *http.Request)
 	if r.URL.Query().Get("disposition") == "attachment" {
 		// A browser (or the system's) saves the file to disk as it streams, whatever its size.
 		disposition = "attachment"
+		w.Header().Set("Content-Type", sessionFileSavedType)
 	}
 	w.Header().Set("Content-Disposition", contentDisposition(disposition, resolved.info.Name()))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
