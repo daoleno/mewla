@@ -276,7 +276,7 @@ func TestTheSwitchAndWhatIsKept(t *testing.T) {
 	if err := r.Store.Did("fc-none", DidOpen, noon); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
-	if err := r.Store.Say("  Less about kettles ", noon); err != nil {
+	if err := r.Store.Say("  Less about kettles ", noon, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	r.make(t)
@@ -365,7 +365,7 @@ func TestOneReadingServesTheRoundsThatFollow(t *testing.T) {
 	}
 	r.Now = func() time.Time { return noon.Add(2 * time.Minute) }
 	look()
-	if err := r.Store.Say("Less of topic one", noon); err != nil {
+	if err := r.Store.Say("Less of topic one", noon, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if kept, _ = r.Store.now(); r.read.calls != 2 || kept.Next != nil {
@@ -575,7 +575,7 @@ func TestWhatBrainLearnedStandsApartAndTakenBackStaysAway(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	say(r.Store.Say("Less sport", noon))
+	say(r.Store.Say("Less sport", noon, time.Time{}))
 	say(r.Store.Wish("More about  kettles", "They asked three times", noon.Add(time.Minute)))
 	say(r.Store.Wish("more about kettles", "Again", noon.Add(2*time.Minute)))
 	if r.Store.Wish("More tea", "", noon) == nil {
@@ -593,13 +593,19 @@ func TestWhatBrainLearnedStandsApartAndTakenBackStaysAway(t *testing.T) {
 	if r.Store.Wish("More about kettles", "Once more", noon) == nil {
 		t.Error("learned again what they took back")
 	}
-	say(r.Store.Say("More about kettles", noon.Add(time.Hour)))
+	say(r.Store.Say("More about kettles", noon.Add(time.Hour), time.Time{}))
 	r.make(t)
-	if !strings.Contains(r.read.asked, "they took back: it is not so\n- More about kettles") || !strings.Contains(r.read.asked, ": More about kettles\n") {
-		t.Error(r.read.asked)
+	if strings.Contains(r.read.asked, "it is not so") || !strings.Contains(r.read.asked, ": More about kettles\n") {
+		t.Error("said themselves, it is so again: " + r.read.asked)
+	}
+	// Said another way it is theirs, and the words before it are not "not so".
+	say(r.Store.Wish("The best for makers", "They read it all", noon.Add(2*time.Hour)))
+	say(r.Store.Say("The best for makers, wood only", noon.Add(3*time.Hour), noon.Add(2*time.Hour)))
+	if view, _ := r.View(); len(view.TakenBack) != 0 || len(view.Said) != 3 || view.Said[2] != (Said{At: noon.Add(3 * time.Hour), Text: "The best for makers, wood only"}) {
+		t.Errorf("%+v", view)
 	}
 	for i := range saidKept + learnedKept + 5 {
-		say(r.Store.Say(fmt.Sprint("Theirs ", i), noon))
+		say(r.Store.Say(fmt.Sprint("Theirs ", i), noon, time.Time{}))
 		say(r.Store.Wish(fmt.Sprint("Learned ", i), "x", noon))
 	}
 	kept, _ := r.Store.now()

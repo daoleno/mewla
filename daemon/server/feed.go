@@ -19,7 +19,7 @@ type Feed interface {
 	More(after string) error
 	Seen(round string) error
 	Did(card, what string) error
-	Say(text string) error
+	Say(text string, instead time.Time) error
 	Unsay(at time.Time) error
 	// Discuss frames a message about a card for Brain, with the card's headline.
 	Discuss(card, message string) (framed, headline string, ok bool)
@@ -39,7 +39,7 @@ const (
 
 type feedRequest struct {
 	// Action is "set" (Enabled), "again" (a round now), "more" (the one that
-	// goes on from Round), "seen" (Round), "card" (Card, Did), "say" (Text) or "unsay" (At).
+	// goes on from Round), "seen" (Round), "card" (Card, Did), "say" (Text, instead of the wish of At when it has one) or "unsay" (At).
 	Action  string    `json:"action"`
 	Enabled *bool     `json:"enabled,omitempty"`
 	Round   string    `json:"round,omitempty"`
@@ -105,7 +105,7 @@ func (s *Server) handleFeed(w http.ResponseWriter, r *http.Request) {
 	case "card":
 		err = s.feed.Did(request.Card, request.Did)
 	case "say":
-		err = s.feed.Say(request.Text)
+		err = s.feed.Say(request.Text, request.At)
 	case "unsay":
 		err = s.feed.Unsay(request.At)
 	default:

@@ -337,7 +337,9 @@ func (s *Store) Seen(id string, at time.Time) error {
 }
 
 // Say keeps what the person said about the feed: the next round follows it.
-func (s *Store) Say(text string, at time.Time) error {
+// instead is the wish they said another way, which it stands for from now on;
+// zero is none.
+func (s *Store) Say(text string, at, instead time.Time) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return errors.New("Say what the feed should do differently.")
@@ -346,6 +348,11 @@ func (s *Store) Say(text string, at time.Time) error {
 		text = string(words[:maxSaid])
 	}
 	return s.change(func(kept *state) error {
+		if !instead.IsZero() {
+			kept.Said = slices.DeleteFunc(kept.Said, func(said Said) bool { return said.At.Equal(instead) })
+		}
+		// What they say themselves is so, also when they once took it back.
+		kept.TakenBack = slices.DeleteFunc(kept.TakenBack, func(said Said) bool { return strings.EqualFold(tidy(said.Text), tidy(text)) })
 		kept.Said = append(kept.Said, Said{At: at, Text: text})
 		// What was still to be looked for was chosen without it.
 		kept.Heard, kept.Next = kept.Heard+1, nil

@@ -151,7 +151,8 @@ export function sawRound(round: string): void {
 
 export const saveCard = (card: FeedCard) => act({ action: "card", card: card.id, did: card.saved ? "unsave" : "save" }, (now) => withCard(now, card.id, { saved: !card.saved }));
 export const lessLike = (card: FeedCard) => act({ action: "card", card: card.id, did: card.less ? "more" : "less" }, (now) => withCard(now, card.id, { less: !card.less }));
-export const tellFeed = (text: string) => act({ action: "say", text });
+/** `instead`: the wish said another way. */
+export const tellFeed = (text: string, instead = "") => act({ action: "say", text, ...(instead ? { at: instead } : {}) });
 export const takeBack = (at: string) => act({ action: "unsay", at }, (now) => ({ ...now, said: now.said.filter((said) => said.at !== at) }));
 
 /** The card's own page, in the browser. */

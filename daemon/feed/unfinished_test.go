@@ -149,7 +149,7 @@ func TestWhatIsSaidWhileARoundIsMade(t *testing.T) {
 	_ = r.Set(true)
 	write := r.Write
 	r.Write = func(ctx context.Context, a, b, c string) (json.RawMessage, watch.Usage, error) {
-		if err := r.Store.Say("no more topics like that", noon); err != nil {
+		if err := r.Store.Say("no more topics like that", noon, time.Time{}); err != nil {
 			t.Error(err)
 		}
 		return write(ctx, a, b, c)
@@ -170,7 +170,7 @@ func TestWhatIsSaidWhileARoundIsMade(t *testing.T) {
 	}
 	r.look(ctx, nobodyWrote, time.UTC)
 	r.Hold = hold
-	_ = r.Store.Say("Less about kettles", noon)
+	_ = r.Store.Say("Less about kettles", noon, time.Time{})
 	r.look(t.Context(), nobodyWrote, time.UTC)
 	if kept, _ := r.Store.now(); len(kept.Rounds) != 1 || !strings.Contains(r.read.asked, "Less about kettles") || kept.Rounds[0].Cost.USD != 2 {
 		t.Errorf("%+v", kept.Rounds)

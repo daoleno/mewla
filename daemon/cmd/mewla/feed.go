@@ -124,6 +124,7 @@ const (
 	feedAskedRunes = 20_000
 	feedAskedEach  = 300
 	feedWorks      = 60
+	feedActions    = 20
 	feedAhead      = 30 * 24 * time.Hour
 )
 
@@ -133,8 +134,10 @@ type personsFeed struct{ *feed.Maker }
 
 func (f personsFeed) Seen(round string) error     { return f.Store.Seen(round, time.Now().UTC()) }
 func (f personsFeed) Did(card, what string) error { return f.Store.Did(card, what, time.Now().UTC()) }
-func (f personsFeed) Say(text string) error       { return f.Store.Say(text, time.Now().UTC()) }
-func (f personsFeed) Unsay(at time.Time) error    { return f.Store.Unsay(at) }
+func (f personsFeed) Say(text string, instead time.Time) error {
+	return f.Store.Say(text, time.Now().UTC(), instead)
+}
+func (f personsFeed) Unsay(at time.Time) error { return f.Store.Unsay(at) }
 
 func (f personsFeed) Discuss(id, message string) (framed, headline string, ok bool) {
 	card, err := f.Store.Card(id)
@@ -228,6 +231,7 @@ func feedAsked(words []brain.PersonsWord) []feed.Said {
 // an agent do again and again: a digest they once asked for is an interest.
 func feedCalendar(items []calendar.Item, now time.Time, zone *time.Location) []string {
 	var out []string
+	actions := 0
 	for _, item := range items {
 		if item.Status == calendar.StatusCompleted || item.Status == calendar.StatusCancelled || item.Owner != "" {
 			continue
@@ -235,7 +239,8 @@ func feedCalendar(items []calendar.Item, now time.Time, zone *time.Location) []s
 		at := item.TriggerAt()
 		repeats := item.Recurrence != "" && item.Recurrence != calendar.RecurrenceNone
 		if item.Kind == calendar.KindScheduledAction {
-			if repeats {
+			if repeats && actions < feedActions {
+				actions++
 				what := []rune(strings.Join(strings.Fields(cmp.Or(item.Summary, item.ActionInstruction)), " "))
 				out = append(out, "- "+item.Title+" ("+string(item.Recurrence)+", an agent does it for them): "+string(what[:min(len(what), feedAskedEach)]))
 			}
@@ -265,7 +270,7 @@ func (a *controlApp) handleFeed(req control.Request) control.Response {
 		if !a.feed.Store.Enabled() {
 			err = feed.ErrOff
 		} else {
-			err = a.feed.Say(req.Text)
+			err = a.feed.Say(req.Text, time.Time{})
 		}
 	case "wish":
 		if !a.feed.Store.Enabled() {

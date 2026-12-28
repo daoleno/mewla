@@ -111,7 +111,7 @@ installPlatform({
     if (asked.action === "seen") feed = { ...feed, rounds: feed.rounds.map((round) => (round.id === asked.round ? { ...round, seen: true } : round)) };
     if (asked.action === "again" && !feed.rounds.some((round) => round.id === "r3")) make({ id: "r3", made_at: new Date().toISOString(), cards: FRESH });
     if (asked.action === "more" && asked.round === "r2") make({ id: "r2-2", made_at: at(1), follows: asked.round, cards: MORE });
-    if (asked.action === "say") feed = { ...feed, said: [...feed.said, { at: new Date().toISOString(), text: asked.text! }] };
+    if (asked.action === "say") feed = { ...feed, said: [...feed.said.filter((said) => said.at !== asked.at), { at: new Date().toISOString(), text: asked.text! }] };
     if (asked.action === "unsay") feed = { ...feed, said: feed.said.filter((said) => said.at !== asked.at) };
     const change = { save: { saved: true }, unsave: { saved: false }, less: { less: true }, more: { less: false } }[asked.did ?? ""];
     if (asked.action === "card" && change) feed = { ...feed, rounds: feed.rounds.map((round) => ({ ...round, cards: round.cards.map((one) => (one.id === asked.card ? { ...one, ...change } : one)) })) };
