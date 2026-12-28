@@ -35,6 +35,10 @@ with open(sys.argv[1], "wb") as output:
     plistlib.dump(options, output)
 PY
 
+# Xcode's phase bundles client/ui with $NSH: a class the app would draw without fails the archive. This script may be
+# newer than the checkout it builds (.release-automation), so the gate is the checkout's own, where it has one.
+GATE=()
+[[ -x scripts/nsh-gate ]] && GATE=(NSH="$PWD/scripts/nsh-gate")
 # Build settings on the command line apply to every target: the app and its extension share the identity,
 # version and build. Each target takes its own profile (client/ios/project.yml: MEWLA_APP_PROFILE,
 # MEWLA_LIVE_PROFILE).
@@ -44,6 +48,7 @@ xcodebuild \
   -configuration Release \
   -destination 'generic/platform=iOS' \
   -archivePath "$ARCHIVE_PATH" \
+  ${GATE[@]+"${GATE[@]}"} \
   DEVELOPMENT_TEAM="$MEWLA_APPLE_TEAM_ID" \
   CODE_SIGN_STYLE=Manual \
   CODE_SIGN_IDENTITY='Apple Distribution' \

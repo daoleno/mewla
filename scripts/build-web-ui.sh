@@ -22,7 +22,7 @@ trap 'rm -rf "$STAGE"' EXIT
 "$ROOT/client/scripts/fetch-nsh.sh" >/dev/null
 NSH="${NSH_HOME:-$HOME/.nsh}/bin/nsh"
 
-"$NSH" package --target web -o "$STAGE/package" "$ROOT/client/ui"
+python3 -I "$ROOT/scripts/nsh-strict.py" "$NSH" package --target web -o "$STAGE/package" "$ROOT/client/ui"
 # The package is one folder named after the app.
 APP="$(dirname "$(find "$STAGE/package" -mindepth 2 -maxdepth 2 -name index.html | head -1)")"
 test -f "$APP/index.html"

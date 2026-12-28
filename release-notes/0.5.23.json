@@ -11,6 +11,7 @@
     }
   ],
   "fixes": [
-    "You can start a working agent again after an interrupted update."
+    "You can start a working agent again after an interrupted update.",
+    "Mac: sidebar rows, small print and the big figures are drawn at their designed sizes again."
   ]
 }

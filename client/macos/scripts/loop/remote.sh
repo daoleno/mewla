@@ -12,14 +12,9 @@ build_ui() {
   # As package.sh: a copy of client/core and client/ui at the Mac's type sizes, `nsh build --release`.
   local w="$L/uibuild"; mkdir -p "$w/src"
   rsync -a --delete --exclude .nsh --exclude node_modules client/core client/ui "$w/src/"
-  python3 -I - "$w/src/ui/nsh.json" client/macos/density.json <<'PY'
-import json, sys
-path, density = sys.argv[1:3]
-c = json.load(open(path)); c.setdefault("tailwind", {})["fontSize"] = json.load(open(density))["fontSize"]
-json.dump(c, open(path, "w"), indent=2)
-PY
+  python3 -I client/macos/scripts/mac-ui-config.py "$w/src/ui/nsh.json" client/macos/density.json
   rm -rf "$w/nsh"
-  ~/.nsh/bin/nsh build --release -o "$w/nsh" "$w/src/ui" >/dev/null
+  python3 -I scripts/nsh-strict.py ~/.nsh/bin/nsh build --release -o "$w/nsh" "$w/src/ui" >/dev/null
   rm -f "$w/nsh/bundle.js.map"
   cp "$app/Contents/Resources/nsh/app.json" "$w/nsh/app.json"
   rsync -a --delete "$w/nsh/" "$app/Contents/Resources/nsh/"
