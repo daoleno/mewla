@@ -26,6 +26,9 @@
 #   scripts/shots/product-shots.sh play     the Android phone, 7" and 10" tablets in Google Play's pictures, on the lane phone:
 #                                           the same store scenes (client/ui/fixture/store/*App.tsx) in $PROOF/play, for
 #                                           docs/internal/store-art/captures. `play goal` takes only that entry's.
+#   scripts/shots/product-shots.sh home     the homepage's five pictures (site/shots/home) on the lane phone, light and dark: the
+#                                           store scenes `venues`, `ask` and the computer page, and `day` and `tickets`. Cut to
+#                                           what the page's words are about. About 3 minutes; `home day` takes only that one.
 #   scripts/shots/product-shots.sh web-phone  the Gallery's iPhone without a Mac: Mewla web as a phone's browser shows it
 #                                           (scripts/shots/web-phone.mjs, Playwright Chromium as a touch phone 393x852: NSH
 #                                           measures the phone idiom, so the app takes the phone's layout). No status bar
@@ -218,6 +221,30 @@ play_lane() {
   done
 }
 
+# ---- home: the homepage's pictures, on the lane phone --------------------------------------------------------------------
+home_lane() {
+  local only=" ${*:-day venues tickets ask computer} " row name entry height s
+  android_up
+  for row in day:Day:1290 venues:Venues:1440 tickets:Tickets:1130 ask:Ask:1540 computer:Goal:1500; do   # NAME:ENTRY:HEIGHT kept, of 2400
+    IFS=: read -r name entry height <<< "$row"
+    [[ "$only" == *" $name "* ]] || continue
+    serve "fixture/store/${entry}App.tsx" "$port"
+    if [[ $name == computer ]]; then adb shell input tap 84 150; settle 3; fi   # the cat
+    both "home-$name"
+    for s in light dark; do
+      python3 -I - "$proof/home-$name-$s.png" "$proof/home-$name-$s-cut.png" "$height" <<'PY'
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGB")
+im.crop((0, 0, im.width, int(sys.argv[3]))).save(sys.argv[2])
+PY
+      convert "$proof/home-$name-$s-cut.png" "$repo/site/shots/home/$name-$s.webp" 720
+      record --lane android --device "Android phone (lane AVD mewla-lane, API 35, 1080x2400 420 dpi)" --idiom phone \
+        --host "Mewla Dev app (ai.mewla.preview.debug)" --scene "$name" --scheme "$s" --render "android-phone-$name-$s" "$repo/site/shots/home/$name-$s.webp"
+    done
+  done
+}
+
 # ---- ios: NSH's iOS development host in the simulator (a Mac) ------------------------------------------------------------
 ios_lane() {
   [[ "$(uname -s)" == Darwin ]] || die "ios: run it on a Mac with Xcode's iOS simulator"
@@ -362,11 +389,12 @@ case "${1:-}" in
   ios) scenes; ios_lane ;;
   appstore) appstore_lane ;;
   play) shift; play_lane "$@" ;;
+  home) shift; scenes; home_lane "$@" ;;
   web) web_lane ;;
   web-phone) scenes; web_phone_lane ;;
   scenes) scenes ;;
   check) exec python3 -I "$here/manifest.py" check ;;
-  -h|--help|"") sed -n 2,44p "$0"; exit 0 ;;
-  *) die "unknown lane $1 (android, ios, appstore, play, web-phone, web, scenes, check)" ;;
+  -h|--help|"") sed -n 2,47p "$0"; exit 0 ;;
+  *) die "unknown lane $1 (android, ios, appstore, play, home, web-phone, web, scenes, check)" ;;
 esac
 log "done; captures in $proof"
