@@ -234,3 +234,52 @@ func TestARoundsDetailGoesAndItsCostStays(t *testing.T) {
 		t.Errorf("%+v", cost)
 	}
 }
+
+func TestAStepStoppedBeforeItAnsweredWasPaidFor(t *testing.T) {
+	var killed []byte
+	for name, end := range map[string]func(r *rig, stop context.CancelFunc) error{
+		"a restart": func(_ *rig, stop context.CancelFunc) error { stop(); return context.Canceled },
+		// A killed daemon notes nothing: what is on the disk while the question is out is what its next start finds.
+		"killed": func(r *rig, stop context.CancelFunc) error {
+			killed, _ = os.ReadFile(r.Store.unfinishedPath())
+			stop()
+			return context.Canceled
+		},
+	} {
+		killed = nil
+		r := newRig(t)
+		for _, a := range []*agent{r.read, r.hold, r.find, r.check, r.write} {
+			a.usage = watch.Usage{CostUSD: 1, OutputTokens: 1}
+		}
+		_ = r.Set(true)
+		ctx, stop := context.WithCancel(t.Context())
+		find := r.Find
+		r.Find = func(context.Context, string, string, string) (json.RawMessage, watch.Usage, error) {
+			return nil, watch.Usage{}, end(r, stop)
+		}
+		r.look(ctx, nobodyWrote, time.UTC)
+		if killed != nil {
+			_ = os.WriteFile(r.Store.unfinishedPath(), killed, 0o600)
+		}
+		if view, _ := r.View(); view.Cost == nil || view.Cost.Days != 2 || !view.Cost.More {
+			t.Errorf("%s: stopped in a search: %+v", name, view.Cost)
+		}
+		r.Find = find
+		r.look(t.Context(), nobodyWrote, time.UTC)
+		if view, _ := r.View(); len(view.Rounds) != 1 || view.Cost.Last != 5 || !view.Cost.More {
+			t.Errorf("%s: gone on with: %+v", name, view.Cost)
+		}
+	}
+}
+
+func TestARoundWithoutAStopHasItsWholeCost(t *testing.T) {
+	r := newRig(t)
+	for _, a := range []*agent{r.read, r.hold, r.find, r.check, r.write} {
+		a.usage = watch.Usage{CostUSD: 1, OutputTokens: 1}
+	}
+	_ = r.Set(true)
+	r.look(t.Context(), nobodyWrote, time.UTC)
+	if view, _ := r.View(); view.Cost == nil || view.Cost.Last != 5 || view.Cost.More {
+		t.Errorf("%+v", view.Cost)
+	}
+}

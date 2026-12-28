@@ -29,7 +29,8 @@ type View struct {
 type CostView struct {
 	Last float64 `json:"last_usd"`
 	Days float64 `json:"days30_usd"`
-	// More: a step ran on an agent that reports no price, so it was more.
+	// More: a step ran on an agent that reports no price, or was stopped
+	// before it answered, so it was more.
 	More bool `json:"more,omitempty"`
 }
 
@@ -124,7 +125,11 @@ func (m *Maker) View() (View, error) {
 		return view, err
 	}
 	view.Making, view.Said = m.Making(), kept.Said
-	view.Cost = kept.cost(m.Store.readUnfinished(), m.now())
+	open := m.Store.readUnfinished()
+	if open != nil && !view.Making {
+		open.stopped()
+	}
+	view.Cost = kept.cost(open, m.now())
 	if view.Making {
 		view.After = kept.After
 	} else {

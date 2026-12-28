@@ -110,7 +110,8 @@ type Cost struct {
 	// Pages is how many this computer opened to check what was found.
 	Pages int     `json:"pages"`
 	USD   float64 `json:"usd"`
-	// Unpriced: some of it ran on an agent that reports no price.
+	// Unpriced: some of it ran on an agent that reports no price, or was
+	// stopped before it answered.
 	Unpriced bool `json:"unpriced,omitempty"`
 	Seconds  int  `json:"seconds"`
 	// Steps are the questions one by one, by model.

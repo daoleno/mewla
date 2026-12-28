@@ -28,6 +28,8 @@ type unfinished struct {
 	// Heard is state.Heard when the topics were chosen.
 	Heard int  `json:"heard"`
 	Cost  Cost `json:"cost"`
+	// Out is how many questions were put and have not come back.
+	Out int `json:"out,omitempty"`
 	// Read is the reading until it is checked for private things; Plan the
 	// topics that may go, this round's first; Held those that may not.
 	Read *reading `json:"read,omitempty"`
@@ -75,14 +77,33 @@ func (u *unfinished) done(note func()) {
 	}
 }
 
-// ask puts a question, counts what it took, also when it failed, and reads its answer.
+// stopped is for a round nobody makes any more: a question that was still out
+// was paid for, and nobody knows how much.
+func (u *unfinished) stopped() {
+	u.Cost.Unpriced = u.Cost.Unpriced || u.Out > 0
+	u.Out = 0
+}
+
+// ask puts a question, counts what it took, also when it failed, and reads its
+// answer. That it is out is kept first: a daemon that is killed counts nothing.
 func ask[T any](ctx context.Context, u *unfinished, step string, which AskFunc, system, prompt, schema string) (T, error) {
 	var out T
-	raw, usage, err := which(ctx, system, prompt, schema)
-	if err == nil || ctx.Err() == nil || usage.CostUSD > 0 || usage.OutputTokens > 0 {
-		// One ended before it answered said nothing of what it took.
-		u.done(func() { u.Cost.add(step, usage) })
+	if err := ctx.Err(); err != nil {
+		return out, err
 	}
+	u.done(func() { u.Out++ })
+	raw, usage, err := which(ctx, system, prompt, schema)
+	u.done(func() {
+		u.Out--
+		if err != nil && ctx.Err() != nil {
+			// Stopped before it answered, it does not say all it took.
+			u.Cost.Unpriced = true
+			if usage.CostUSD == 0 && usage.OutputTokens == 0 {
+				return
+			}
+		}
+		u.Cost.add(step, usage)
+	})
 	if err != nil {
 		return out, err
 	}
@@ -130,6 +151,7 @@ func (s *Store) dropUnfinished(at time.Time) error {
 	if kept == nil {
 		return nil
 	}
+	kept.stopped()
 	if kept.Cost.USD > 0 || kept.Cost.Unpriced {
 		if err := s.change(func(all *state) error {
 			all.Lost = append(all.Lost, Lost{At: at, USD: kept.Cost.USD, Unpriced: kept.Cost.Unpriced})
@@ -155,7 +177,9 @@ func (m *Maker) resume(kept state, now time.Time) (*unfinished, error) {
 		}
 		u = nil
 	}
-	if u == nil {
+	if u != nil {
+		u.stopped()
+	} else {
 		u = &unfinished{ID: now.Format("20060102T150405.000Z"), At: now, Heard: kept.Heard}
 	}
 	if u.Heard != kept.Heard && !slices.ContainsFunc(u.Searches, func(s search) bool { return s.Found }) {
