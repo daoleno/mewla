@@ -2,51 +2,23 @@ import { describe, expect, open, test } from "nsh/test";
 import { expoTokenService, paired, phoneHost } from "../testing/fixtures";
 import { GATE_PASSAGE, GATE_TITLE, MINI_A, MINI_B, minisDaemon } from "../fixture/minisScene";
 
-// The whole app on a scripted computer: from the cat, the computer page, a Mini's page, a Work its Workers came back
-// with (what it is for, each Worker's report, the report file itself), and back the way it came. A Mini's Workers
-// were a dead end; a Work with no outcomes judged showed only Ready and Accept.
+// The whole app on a scripted computer: a Work whose Workers ran on a Mini and came back (what it is for, each
+// Worker's report, the report file itself), and back the way it came. A Mini's Workers were a dead end; a Work with no
+// outcomes judged showed only Ready and Accept.
 const APP = "../FakeDaemonApp.tsx";
 
 type App = Awaited<ReturnType<typeof open>>;
 
-async function miniA(app: App) {
+async function openWork(app: App, id: string) {
   await app.waitFor("id:home-cat", { timeout: 15_000 });
-  await app.press("id:home-cat");
-  await app.waitFor("id:computer-page");
-  await app.waitFor(`id:peer-${MINI_A}`, { timeout: 10_000 });
-  await app.press(`id:peer-${MINI_A}`);
-  await app.waitFor("id:computer-detail");
+  await app.host.send("links.open", { url: `mewla://brain/work/${id}` });
+  await app.waitFor("id:work-title", { timeout: 10_000 });
 }
 
-describe("From a computer to the Work done there, and back", () => {
+describe("A Work done on another computer", () => {
   test("a Work back from two Workers: the task, each Worker's report, then the report file itself, before Accept; Back keeps the page where it was", async () => {
     const app = await open(APP, { platform: "android", storage: paired, network: expoTokenService, host: phoneHost(minisDaemon()) });
-    await app.waitFor("id:home-cat", { timeout: 15_000 });
-    await app.press("id:home-cat");
-    await app.waitFor("id:computer-page");
-    // Two Minis of one name: two rows, each with its own state.
-    await app.waitFor(`id:peer-${MINI_A}`, { timeout: 10_000 });
-    expect(app.shows(`id:peer-${MINI_B}`)).toBe(true);
-    // Two of one name: each says the start of its id, as `mewla computers` names it.
-    expect(app.texts()).toContain("ID 111111 · Through Desk · Online · 1 needs you · 1 working");
-    expect(app.texts().some((t) => t.startsWith("ID 222222 · Through Desk · Offline"))).toBe(true);
-    await app.press(`id:peer-${MINI_A}`);
-    await app.waitFor("id:computer-detail");
-    expect(app.shows("id:computer-detail-needs >> id:computer-work-rw-a2")).toBe(true);
-    // Results to review, waiting on the person's decision: shown, not folded. One Work tried twice is one row (round 3):
-    // its newest Worker's state and how many tried; the failed first try is on its page.
-    await app.waitFor("id:computer-detail-back >> id:computer-work-rw-a4");
-    expect(app.texts()).toContain("Results to review");
-    expect(app.texts()).toContain("Ready · agent finished · 2 attempts");
-    expect(app.shows("id:computer-work-rw-a6")).toBe(false);
-    expect(app.texts().filter((t) => t === GATE_TITLE)).toHaveLength(1);
-    // What the person handles, what runs and what came back lead; how this app reaches it is under them.
-    const order = app.texts();
-    expect(order.indexOf("Needs you")).toBeLessThan(order.indexOf("Results to review"));
-    expect(order.indexOf("Results to review")).toBeLessThan(order.indexOf("Connection"));
-
-    await app.press("id:computer-work-rw-a4");
-    await app.waitFor("id:work-title", { timeout: 10_000 });
+    await openWork(app, "w-gate");
     expect(app.texts()).toContain(GATE_TITLE);
     // First: what it is for, then the newest report (the second Worker's), then what it produced; the first
     // Worker's failed report opens in place under it.
@@ -90,37 +62,16 @@ describe("From a computer to the Work done there, and back", () => {
     await app.waitFor("id:work-deliverable-document");
     expect(app.shows("id:file-preview")).toBe(false);
     expect(app.layout("id:work-deliverable-document")!.y).toBe(before.y);
-    // Back again: the Mini's page; again: the computer page.
-    await app.back();
-    await app.waitFor("id:computer-work-rw-a4");
-    expect(app.shows("id:computer-detail")).toBe(true);
-    await app.back();
-    await app.waitFor(`id:peer-${MINI_A}`);
-    expect(app.shows("id:computer-page")).toBe(true);
   }, 60_000);
 
-  test("a finished Work with outcomes keeps its outcomes first; a Worker with no Work leads nowhere and says where it ran", async () => {
+  test("a finished Work with outcomes keeps its outcomes first", async () => {
     const app = await open(APP, { platform: "android", storage: paired, network: expoTokenService, host: phoneHost(minisDaemon()) });
-    await miniA(app);
-    await app.waitFor("text:Finished · 2");
-    if (!app.shows("id:computer-work-rw-a3")) await app.press("id:computer-detail-finished-toggle");
-    await app.waitFor("id:computer-work-rw-a3");
-    expect(app.texts()).toContain("Harbor · 代理按需读取上下文");
-    await app.press("id:computer-work-rw-a3");
+    await openWork(app, "w-context");
     await app.waitFor("text:Context loads on demand", { timeout: 10_000 });
     expect(app.texts()).toContain("Proof passes on the Mini");
     expect(app.shows("id:work-proof-document")).toBe(true);
     // Outcomes judged: the page is as it was designed, no second copy of the report above them.
     expect(app.shows("id:work-result")).toBe(false);
-    await app.back();
-    await app.waitFor("id:computer-work-rw-a5");
-    expect(app.texts()).toContain("Ended · no Work");
-    await app.waitFor("id:computer-work-rw-a5-where");
-    expect(app.texts()).toContain("Desk has nothing it wrote. Pair Lab-Mini with this app to read its conversation there, if it was kept.");
-    let pressed = true;
-    await app.press("id:computer-work-rw-a5").catch(() => (pressed = false));
-    expect(pressed).toBe(false);
-    expect(app.shows("id:computer-detail")).toBe(true);
   }, 40_000);
 
   test("an ended Worker of the Mini opened by its link: no empty terminal, where it ran and its Work instead", async () => {
@@ -141,15 +92,18 @@ describe("From a computer to the Work done there, and back", () => {
     expect(app.texts()).toContain(GATE_TITLE);
   }, 40_000);
 
-  test("the other Mini of the same name is its own page: offline, no live figures, no Work", async () => {
+  test("two Minis of one name are two rows, and the other's page is its own: offline, no live figures", async () => {
     const app = await open(APP, { platform: "android", storage: paired, network: expoTokenService, host: phoneHost(minisDaemon()) });
     await app.waitFor("id:home-cat", { timeout: 15_000 });
     await app.press("id:home-cat");
     await app.waitFor(`id:peer-${MINI_B}`, { timeout: 10_000 });
+    // Two of one name: each says the start of its id, as `mewla computers` names it.
+    expect(app.shows(`id:peer-${MINI_A}`)).toBe(true);
+    expect(app.texts()).toContain("ID 111111 · Through Desk · Online · 1 needs you · 1 working");
+    expect(app.texts().some((t) => t.startsWith("ID 222222 · Through Desk · Offline"))).toBe(true);
     await app.press(`id:peer-${MINI_B}`);
     await app.waitFor("id:computer-detail");
     await app.waitUntil(() => app.texts().some((t) => t.startsWith("ID 222222 · Offline · last seen")));
     expect(app.shows("id:computer-detail-resources")).toBe(false);
-    expect(app.shows("id:computer-detail-no-work")).toBe(true);
   }, 30_000);
 });

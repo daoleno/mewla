@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { agentKindOf, behindNote, waitNote } from "./agentUpdates";
+import { agentKindOf, behindNote, couldNotUpdate, waitNote } from "./agentUpdates";
 
 describe("an agent that stays behind", () => {
   test("one that is current, or on its way, says nothing", () => {
@@ -22,6 +22,23 @@ describe("an agent that stays behind", () => {
     expect(behindNote({ ...codex, command: undefined, reason: "new_one" })).toEqual({ text: "0.180.0 is out · Update it the way it was installed", action: undefined });
   });
 
+  test("respects update settings without claiming an unknown release exists", () => {
+    const agent = { id: "claude", version: "2.1.354" };
+    expect(behindNote({ ...agent, reason: "settings_unknown" })).toEqual({ text: "Couldn't read the update settings", action: "retry" });
+    expect(behindNote({ ...agent, reason: "turned_off" })?.text).toBe("Automatic updates are off");
+    expect(behindNote({ ...agent, reason: "pinned" })?.text).toBe("Version pinned in update settings");
+    expect(behindNote({ ...agent, reason: "managed" })?.action).toBeUndefined();
+    expect(behindNote({ ...agent, reason: "package_manager", latest: "2.1.358", command: "claude doctor" })?.action).toBe("copy");
+    expect(behindNote({ id: "codex", reason: "recovery" })).toEqual({ text: "The agent didn’t start. Check the installation and try again.", action: "retry" });
+    const recovery = { id: "codex", reason: "recovery", lastWorkingVersion: "0.177.4", command: "npm install -g @openai/codex@0.177.4" };
+    expect(couldNotUpdate(recovery)).toBe(true);
+    expect(couldNotUpdate({ ...recovery, version: "0.180.0" })).toBe(false);
+    expect(behindNote(recovery)).toEqual({ text: "Reinstall 0.177.4, the last version that worked.", action: "repair" });
+    expect(behindNote({ ...recovery, command: undefined })?.action).toBe("retry");
+    expect(behindNote({ ...recovery, version: "0.180.0" })?.action).toBe("retry");
+    expect(behindNote({ ...agent, version: "0.180.0", reason: "recovery" })).toEqual({ text: "Mewla’s check failed, so try again or update the agent manually.", action: "retry" });
+  });
+
   test("one that waits says what for", () => {
     const pi = { id: "pi", version: "1.8.0" };
     expect(waitNote(pi)).toBeNull();
@@ -32,5 +49,13 @@ describe("an agent that stays behind", () => {
   test("Antigravity's command is agy", () => {
     expect(agentKindOf("agy")).toBe("antigravity");
     expect(agentKindOf("codex")).toBe("codex");
+  });
+});
+
+describe("an update that did not happen", () => {
+  test("is one that failed, an agent that does not start, or one that takes an administrator; a version the person holds is not", () => {
+    const codex = { id: "codex", version: "0.177.4", latest: "0.180.0" };
+    for (const reason of ["failed", "broken", "not_writable"]) expect(couldNotUpdate({ ...codex, reason })).toBe(true);
+    for (const reason of [undefined, "skipped", "in_app", "pinned", "turned_off", "notify"]) expect(couldNotUpdate({ ...codex, reason })).toBe(false);
   });
 });

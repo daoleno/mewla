@@ -109,7 +109,8 @@ fi
 rm -f "$OUTPUT"
 (
   cd "$ROOT/client/android"
-  ./gradlew --no-daemon --console=plain --build-cache "$TASK" "${SKIP[@]}" \
+  # Gradle bundles client/ui with $NSH: a class it would draw without fails the APK.
+  NSH_REAL="$NSH_BIN" NSH="$ROOT/scripts/nsh-gate" ./gradlew --no-daemon --console=plain --build-cache "$TASK" "${SKIP[@]}" \
     -Pmewla.channel="$CHANNEL" -Pmewla.abis=arm64-v8a
 )
 if [[ ! -f "$OUTPUT" ]]; then

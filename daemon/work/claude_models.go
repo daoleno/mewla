@@ -9,11 +9,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/daoleno/mewla/daemon/agentmodels"
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/lazyre"
 	"github.com/daoleno/mewla/daemon/procspawn"
@@ -36,19 +39,55 @@ type ClaudeModel struct {
 	Efforts []string
 }
 
+// ModelProgram follows the launcher's link and version-manager shim. An
+// executor with its own PATH must not silently fall through to the daemon's.
+func ModelProgram(command string) (string, string, error) {
+	program := LaunchProgram(command)
+	if fields, ok := shellquote.Fields(command); ok {
+		if len(fields) > 0 && fields[0] == "env" {
+			fields = fields[1:]
+		}
+		for len(fields) > 0 && strings.Contains(fields[0], "=") {
+			fields = fields[1:]
+		}
+		if len(fields) > 0 {
+			program = fields[0]
+		}
+	}
+	if program == "" {
+		return "", "", errors.New("no agent program in the Session's command")
+	}
+	if !strings.ContainsAny(program, "/\\") {
+		for _, item := range withLaunchEnv(nil, command) {
+			if path, ok := strings.CutPrefix(item, "PATH="); ok {
+				for _, dir := range filepath.SplitList(path) {
+					if !filepath.IsAbs(dir) {
+						continue
+					}
+					if found, err := exec.LookPath(filepath.Join(dir, program)); err == nil {
+						return agentmodels.Resolve(found)
+					}
+				}
+				return "", "", exec.ErrNotFound
+			}
+		}
+	}
+	return agentmodels.Resolve(program)
+}
+
 // ReadClaudeModels asks the Claude Code of a launch command for its model
 // list: the `initialize` control request of its stream-json mode answers
 // with the models of its picker, without a model call. The run saves no
 // session, runs no hooks and loads no MCP server.
 func ReadClaudeModels(ctx context.Context, command, cwd string, env []string) ([]ClaudeModel, error) {
-	program := LaunchProgram(command)
-	if program == "" {
-		return nil, errors.New("no Claude Code program in the Session's command")
+	program, _, err := ModelProgram(command)
+	if err != nil {
+		return nil, err
 	}
 	cmd := procspawn.CommandContext(ctx, "claude models", program, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--no-session-persistence", "--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config")
 	cmd.Dir = cwd
-	cmd.Env = withLaunchEnv(env, command)
+	cmd.Env = append(withLaunchEnv(env, command), "DISABLE_AUTOUPDATER=1")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

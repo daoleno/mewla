@@ -366,21 +366,29 @@ func requestInPlaceRestart(stateDir, version string) error {
 	if err != nil {
 		return err
 	}
-	// The daemon runs the new executable once before it answers.
-	response, err := control.CallWithTimeout(socket, control.Request{Type: "daemon_upgrade", Version: version}, 30*time.Second)
-	if err != nil {
-		return err
+	// Wait on the CLI side. Each control request stays short, even
+	// when the install lasts longer than the socket deadline.
+	for {
+		// The daemon runs the new executable once before it answers.
+		response, err := control.CallWithTimeout(socket, control.Request{Type: "daemon_upgrade", Version: version}, 30*time.Second)
+		if err != nil {
+			return err
+		}
+		if response.OK {
+			return nil
+		}
+		if response.Error == nil {
+			return errors.New("the request failed")
+		}
+		if response.Error.Code == "unknown_request" {
+			return errInPlaceUnsupported
+		}
+		if response.Error.Code == "agent_installing" {
+			time.Sleep(500 * time.Millisecond)
+			continue
+		}
+		return errors.New(response.Error.Message)
 	}
-	if response.OK {
-		return nil
-	}
-	if response.Error == nil {
-		return errors.New("the request failed")
-	}
-	if response.Error.Code == "unknown_request" {
-		return errInPlaceUnsupported
-	}
-	return errors.New(response.Error.Message)
 }
 
 // restartInPlace has a daemon nothing supervises restart itself onto the

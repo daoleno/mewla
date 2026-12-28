@@ -5,10 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/daoleno/mewla/daemon/computers"
@@ -16,10 +18,13 @@ import (
 
 // A Worker that runs on another computer names files there. The app opens
 // them through this computer, which reads each one from that computer over
-// the paired channel into a private cache and serves it as it serves a local
-// Session's file: the app talks to one computer only.
+// the paired channel and serves it as it serves a local Session's file: the
+// app talks to one computer only. A file up to maxSessionFileBinaryBytes is
+// copied whole into a private cache; a larger one (a film) is never copied: its
+// pieces are read as they are served, so a Range request reads its own range.
 
-// remoteFileWait bounds one fetch of a file from the other computer.
+// remoteFileWait bounds one fetch of a file (or of one piece of a large one)
+// from the other computer.
 const remoteFileWait = 2 * time.Minute
 
 // remoteWorkerComputer names the computer a Worker of this computer runs on,
@@ -66,7 +71,7 @@ func (s *Server) openRemoteSessionFile(computer, cwd, reference string) (*resolv
 		return nil, fmt.Errorf("file reference is not a regular file")
 	}
 	if info.Size > maxSessionFileBinaryBytes {
-		return nil, errSessionFileTooLarge
+		return s.openRemoteStream(computer, cwd, info)
 	}
 	sum := sha256.Sum256([]byte(computer + "\x00" + info.Path))
 	dir := filepath.Join(s.auth.StorageDir(), "computers", "files", hex.EncodeToString(sum[:8]))
@@ -98,6 +103,93 @@ func (s *Server) openRemoteSessionFile(computer, cwd, reference string) (*resolv
 	adoptRemotePath(resolved, info.Path, cwd)
 	return resolved, nil
 }
+
+// openRemoteStream opens a file on computer without copying it.
+func (s *Server) openRemoteStream(computer, cwd string, info computers.FileInfo) (*resolvedSessionFile, error) {
+	pieces := &remotePieces{computers: s.computers, computer: computer, info: info}
+	resolved, err := finishOpenSessionFile(remoteStream{io.NewSectionReader(pieces, 0, info.Size), pieces}, remoteFileInfo{info}, "", info.Path)
+	if err != nil {
+		return nil, err
+	}
+	adoptRemotePath(resolved, info.Path, cwd)
+	return resolved, nil
+}
+
+// remotePieces reads a file of another computer a piece at a time, holding the
+// last one. A file whose size changed since it was opened ends the read.
+type remotePieces struct {
+	computers *computers.Manager
+	computer  string
+	info      computers.FileInfo
+
+	mu    sync.Mutex
+	at    int64
+	piece []byte
+}
+
+// A read this small asks for no more than itself: the type sniffed from a
+// file's first bytes must not fetch a piece of the film.
+const remoteSmallRead = 512
+
+func (p *remotePieces) ReadAt(into []byte, offset int64) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	read := 0
+	for read < len(into) {
+		next := offset + int64(read)
+		if next >= p.info.Size {
+			return read, io.EOF
+		}
+		if next < p.at || next >= p.at+int64(len(p.piece)) {
+			limit := 1 << 30 // as much as one answer carries
+			if len(into)-read <= remoteSmallRead {
+				limit = len(into) - read
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), remoteFileWait)
+			data, size, err := p.computers.ReadPiece(ctx, p.computer, p.info.Path, next, limit)
+			cancel()
+			if err != nil {
+				return read, fmt.Errorf("read %s on %s: %w", p.info.Path, p.computers.NameOf(p.computer), err)
+			}
+			if size != p.info.Size || len(data) == 0 {
+				return read, fmt.Errorf("%w while reading; refresh the preview", errSessionFileChanged)
+			}
+			p.at, p.piece = next, data
+		}
+		read += copy(into[read:], p.piece[next-p.at:])
+	}
+	return read, nil
+}
+
+// remoteStream is a large file of another computer as an opened file.
+type remoteStream struct {
+	*io.SectionReader
+	pieces *remotePieces
+}
+
+func (r remoteStream) Close() error { return nil }
+func (r remoteStream) Name() string { return r.pieces.info.Path }
+
+// Stat asks the other computer again, so a text read sees a change.
+func (r remoteStream) Stat() (os.FileInfo, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), remoteFileWait)
+	defer cancel()
+	info, err := r.pieces.computers.Stat(ctx, r.pieces.computer, r.pieces.info.Path)
+	if err != nil {
+		return nil, err
+	}
+	return remoteFileInfo{info}, nil
+}
+
+// remoteFileInfo is what the other computer said of its file.
+type remoteFileInfo struct{ file computers.FileInfo }
+
+func (i remoteFileInfo) Name() string       { return path.Base(i.file.Path) }
+func (i remoteFileInfo) Size() int64        { return i.file.Size }
+func (i remoteFileInfo) Mode() os.FileMode  { return 0 }
+func (i remoteFileInfo) ModTime() time.Time { return i.file.ModTime }
+func (i remoteFileInfo) IsDir() bool        { return i.file.Dir }
+func (i remoteFileInfo) Sys() any           { return nil }
 
 // adoptRemotePath names a fetched copy by the file's own path on the other
 // computer, and keys its generation by that path: a read checks the copy

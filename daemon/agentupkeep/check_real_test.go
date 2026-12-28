@@ -42,7 +42,10 @@ func TestRealAgentsPassTheCheck(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s %+v: %v", k.name, passed, err)
 			}
-			if os.Getenv(name+"_OLD") != "" && !passed.Resumes {
+			if k.id == "agy" && passed.Resumes {
+				t.Fatal("ACP initialize did not prove a signed-in resume")
+			}
+			if k.id != "agy" && os.Getenv(name+"_OLD") != "" && !passed.Resumes {
 				t.Fatalf("%s %+v does not go on", k.name, passed)
 			}
 			t.Logf("%s passed in %s: %+v", k.name, time.Since(started).Round(100*time.Millisecond), passed)

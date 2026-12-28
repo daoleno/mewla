@@ -24,7 +24,7 @@ func TestCodexReplyThatStatesNothingGoesBackOnce(t *testing.T) {
 	defer client.Close()
 	events := newCodexEvents(ctx, agentevents.NewHub())
 	events.stated = func(id string) bool { return id == "host" }
-	events.notes = func(string) map[string]string { return map[string]string{"mewla.asks": "Asks still open"} }
+	events.notes = func(string, string) map[string]string { return map[string]string{"mewla.asks": "Asks still open"} }
 	turn := func(s *codexSession, id, reply, status string) {
 		item, _ := json.Marshal(map[string]any{"threadId": "t-1", "turnId": id, "item": map[string]any{"type": "agentMessage", "id": "i-" + id, "text": reply}})
 		s.checkStatement(ctx, client, "item/completed", item, "t-1")

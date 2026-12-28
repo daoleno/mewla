@@ -261,7 +261,7 @@ func TestRealPiIsUpdatedOnceNoneIsOpen(t *testing.T) {
 	}
 	started := time.Now()
 	k.Pass(ctx)
-	if got := k.status(); !newer(got.Version, from) || got != (Status{ID: "pi", Version: got.Version}) || k.rec.Resumed != got.Version {
+	if got := k.status(); !newer(got.Version, from) || got != (Status{ID: "pi", Version: got.Version}) || k.rec.Proof == nil || !k.rec.Proof.Resumes || k.rec.Proof.Version != got.Version {
 		t.Fatalf("%+v, noted %+v", got, k.rec)
 	}
 	t.Logf("%s to %s in %s", from, k.status().Version, time.Since(started).Round(100*time.Millisecond))

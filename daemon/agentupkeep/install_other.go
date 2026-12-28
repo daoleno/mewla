@@ -68,7 +68,6 @@ func vitePlusHome(c agentcopy.Copy) string {
 
 func (s *ownWay) env() []string             { return s.vars }
 func (s *ownWay) Keeps() (string, []string) { return s.dir, s.paths }
-func (s *ownWay) Tidy()                     {}
 
 func (s *ownWay) Install(context.Context, string, string) error {
 	return errors.New("its own update command did not update it")

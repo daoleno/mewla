@@ -33,9 +33,9 @@ func (i Item) AlertLead() time.Duration {
 
 // AlertAt is the instant the item next alerts the user: its snooze, or its
 // time less the lead. Owned items act for Mewla and scheduled actions run;
-// neither alerts.
+// neither alerts, and nor does a quiet one.
 func (i Item) AlertAt() (time.Time, bool) {
-	if i.Owner != "" || i.Kind == KindScheduledAction || i.NextAt.IsZero() {
+	if i.Owner != "" || i.Quiet || i.Kind == KindScheduledAction || i.NextAt.IsZero() {
 		return time.Time{}, false
 	}
 	if i.SnoozedUntil != nil {

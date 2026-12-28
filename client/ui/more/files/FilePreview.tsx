@@ -17,7 +17,7 @@ import {
   SESSION_FILE_NO_IDENTITY,
 } from "../../../core/files/presentation";
 import { getSessionFileMetadata, getSessionFileText } from "../../../core/files/requests";
-import { grantSessionPage, SESSION_PAGE_LINKS_SCRIPT, sessionPageLinkToOpen, sessionPageOrigin, sessionPageShowsInApp, type SessionPage } from "../../../core/files/sessionPage";
+import { grantSessionPage, SESSION_PAGE_LINKS_SCRIPT, sessionPageDownload, sessionPageFileMetadata, sessionPageLinkToOpen, sessionPageOrigin, sessionPageShowsInApp, type SessionPage, type SessionPageFile } from "../../../core/files/sessionPage";
 import {
   bindSessionFileRequestToGeneration,
   buildSessionFileBinarySource,
@@ -190,6 +190,17 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
       .finally(() => (downloading = ""));
   };
 
+  /** A download link inside the page: that file, saved as Download saves one (the web view saves nothing itself). */
+  const onPageSave = (file: SessionPageFile) => {
+    void downloads
+      .start(async () => {
+        const found = await sessionPageFileMetadata(file);
+        return downloadSessionFile({ host: downloadHost, metadata: found, sign: async () => ({ uri: file.url, headers: {} }), onStart: (id) => (downloading = id) });
+      })
+      .catch(() => {})
+      .finally(() => (downloading = ""));
+  };
+
   /** The page in the system browser, under a grant signed at the press (a browser opens a tab for some seconds after one). */
   const onOpenInBrowser = () => {
     const d = daemon();
@@ -304,14 +315,14 @@ export function FilePreviewPage(props: { reference: string; identity: SessionFil
           <View class="mx-4 mb-4 flex-1 overflow-hidden rounded-(--radius-group) bg-card">{body()}</View>
         </View>}>
         <View class="flex-1 bg-white">
-          <If when={!full()}><HtmlPage testID="file-html" page={shownPage()!} /></If>
+          <If when={!full()}><HtmlPage testID="file-html" page={shownPage()!} onSave={onPageSave} /></If>
           <If when={status()}><View class="bg-background px-5 py-1"><Text testID="file-download-status" android={{ accessibilityLiveRegion: "polite" }} class="text-caption">{status()!}</Text></View></If>
         </View>
       </If>
       <GuardedDialog testID="file-page-full" open={full() && !!shownPage()} onOpenChange={({ open }) => !open && full.set(false)}
         presentation="fullScreen" animation="fade" accessibilityLabel={title()} class="flex-1 bg-white" statusBar={{ hidden: true }}>
         <View class="flex-1 bg-white">
-          <If when={full() && shownPage()}><HtmlPage testID="file-html-full" page={shownPage()!} /></If>
+          <If when={full() && shownPage()}><HtmlPage testID="file-html-full" page={shownPage()!} onSave={onPageSave} /></If>
           <Button testID="file-full-screen-close" accessibilityLabel="Exit full screen" onPress={() => full.set(false)}
             class="absolute right-3 size-11 items-center justify-center rounded-full bg-black/55 active:opacity-70" style={{ top: safeArea().top + 8 }}>
             <Icon name="close" size={20} tone="onBlack" />
@@ -391,7 +402,7 @@ function MarkdownBody(props: { text: SessionFileTextPreview; onLink: (href: stri
  * the files beside it load as in a browser, in a sandbox of its own origin. A link out of the page opens in the
  * system browser; a browser's frame opens it in a tab itself.
  */
-function HtmlPage(props: { page: SessionPage; testID: string }) {
+function HtmlPage(props: { page: SessionPage; testID: string; onSave: (file: SessionPageFile) => void }) {
   let lastOpen = 0;
   const openOutside = (url: string | null) => {
     const now = Date.now();
@@ -411,7 +422,11 @@ function HtmlPage(props: { page: SessionPage; testID: string }) {
       zoomable
       incognito
       injectedJavaScript={SESSION_PAGE_LINKS_SCRIPT}
-      onMessage={(e) => openOutside(sessionPageLinkToOpen(e.data))}
+      onMessage={(e) => {
+        const file = sessionPageDownload(e.data, props.page.url);
+        if (file) props.onSave(file);
+        else openOutside(sessionPageLinkToOpen(e.data));
+      }}
       // A navigation the web view refuses (a link out of the page the script did not catch) goes to the browser.
       onError={(e) => {
         const refused = (e as { code?: string; url?: unknown }).code === "ERR_ACCESS_DENIED" ? (e as { url?: unknown }).url : undefined;
