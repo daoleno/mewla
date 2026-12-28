@@ -395,8 +395,10 @@ type ConversationReplyTo struct {
 }
 
 // ConversationReaction is the person's emoji on one piece of a message, named
-// as ConversationReplyTo names it.
+// as ConversationReplyTo names it. Emoji is empty once it was taken back; At is
+// when the piece was last changed, in Unix milliseconds.
 type ConversationReaction struct {
+	At     int64  `json:"at,omitempty"`
 	Emoji  string `json:"emoji"`
 	Words  string `json:"words,omitempty"`
 	WorkID string `json:"work_id,omitempty"`

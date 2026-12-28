@@ -3702,7 +3702,7 @@ func writeCodexConversationEventFingerprint(w io.Writer, event work.CodexConvers
 		writeFingerprintString(w, to.MessageID+"\n"+to.From+"\n"+to.Words)
 	}
 	for _, on := range event.Reactions {
-		writeFingerprintString(w, on.Emoji+"\n"+on.WorkID+"\n"+on.Words)
+		writeFingerprintString(w, on.Emoji+"\n"+on.WorkID+"\n"+on.Words+"\n"+strconv.FormatInt(on.At, 10))
 	}
 	writeFingerprintInt(w, len(event.Reactions))
 	writeFingerprintString(w, event.SessionName)
@@ -4231,11 +4231,16 @@ func (s *Server) handleBrainReact(conn *websocket.Conn, raw clientMessage) {
 		s.sendErrorWithRequestID(conn, raw.RequestID, "brain_unavailable", "Brain is not configured")
 		return
 	}
-	if err := s.brain.React(brain.PersonReaction{On: raw.ReplyTo, WorkID: raw.WorkID, Text: raw.Text, Emoji: raw.Emoji}); err != nil {
+	at, err := s.brain.React(brain.PersonReaction{On: raw.ReplyTo, WorkID: raw.WorkID, Text: raw.Text, Emoji: raw.Emoji})
+	if err != nil {
 		s.sendErrorWithRequestID(conn, raw.RequestID, "brain_react_failed", err.Error())
 		return
 	}
-	s.sendJSON(conn, map[string]any{"type": "brain_react", "request_id": raw.RequestID})
+	answer := map[string]any{"type": "brain_react", "request_id": raw.RequestID}
+	if !at.IsZero() {
+		answer["at"] = at.UnixMilli()
+	}
+	s.sendJSON(conn, answer)
 }
 
 func brainAskActionMessage(ask asks.Ask, err error) string {

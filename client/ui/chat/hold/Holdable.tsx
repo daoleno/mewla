@@ -1,6 +1,6 @@
 import { cleanup, context, createAnimatedValue, effect, platform, reduceMotion, signal, Text, untracked, View, type JSX, type PressEvent, type ViewProps, type ViewRef } from "nsh";
 import type { Box } from "../../../core/chat/holdLayout";
-import type { MessageReply } from "../../../core/timeline/types";
+import type { MessageReply, PieceReaction } from "../../../core/timeline/types";
 import { motion } from "../../../core/motion/tokens";
 import { animateLayout } from "../../kit/moves";
 import { touchAt, type HoldLayer, type HoldRow } from "./layer";
@@ -12,7 +12,7 @@ export interface HoldHost {
   /** Whether the computer keeps emoji; one from before offers none. */
   takesEmoji: () => boolean;
   /** The person's emoji on a piece, "" for none; `kept`: the one the computer keeps there. */
-  emojiOn: (piece: MessageReply, kept: string) => string;
+  emojiOn: (piece: MessageReply, kept: PieceReaction | undefined) => string;
   /** `text`: the whole piece. */
   react: (piece: MessageReply, text: string, emoji: string) => void;
 }

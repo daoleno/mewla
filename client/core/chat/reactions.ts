@@ -12,11 +12,13 @@ interface Waiting {
   /** "" takes it back. */
   emoji: string;
   sent?: boolean;
+  /** When the computer took it (`PieceReaction.at`); one from before 0.5.30 does not say. */
+  at?: number;
 }
 
-/** The emoji the computer keeps on a piece, "" for none. */
-export function keptEmoji(reactions: readonly PieceReaction[] | undefined, piece: MessageReply): string {
-  return reactions?.find((on) => on.words === piece.words && (on.work ?? "") === (piece.work?.id ?? ""))?.emoji ?? "";
+/** What the computer keeps on a piece; none when it has no word of it. */
+export function keptEmoji(reactions: readonly PieceReaction[] | undefined, piece: MessageReply): PieceReaction | undefined {
+  return reactions?.find((on) => on.words === piece.words && (on.work ?? "") === (piece.work?.id ?? ""));
 }
 
 /**
@@ -43,13 +45,16 @@ export class Reactions {
 
   /**
    * What stands on a piece: the pick from here until the thread brings the computer's own word of it (a message still on
-   * its way to Brain is not in the thread yet, and brings none), from then on what the computer keeps.
+   * its way to Brain is not in the thread yet, and brings none), from then on what the computer keeps, which another
+   * device may have changed or taken back since.
    */
-  on(piece: MessageReply, kept: string): string {
+  on(piece: MessageReply, kept: PieceReaction | undefined): string {
     const key = keyOf(piece);
     const entry = this.waiting.get(key);
-    if (entry?.sent && entry.emoji === kept) this.waiting.delete(key);
-    return entry?.emoji ?? kept;
+    // Taken with no time: nothing ever stood there (or a computer from 0.5.29), so any dated word came after.
+    const known = entry?.sent && (entry.at ? (kept?.at ?? 0) >= entry.at : Boolean(kept?.at) || entry.emoji === (kept?.emoji ?? ""));
+    if (known) this.waiting.delete(key);
+    return entry && !known ? entry.emoji : kept?.emoji ?? "";
   }
 
   react(piece: MessageReply, text: string, emoji: string): void {
@@ -72,15 +77,18 @@ export class Reactions {
         const [key, entry] = next;
         const { piece } = entry;
         try {
-          await this.transport.request("brain_react", { emoji: entry.emoji, text: entry.text, work_id: piece.work?.id, reply_to: { message_id: piece.messageId, from: piece.from, words: piece.words } }, { reply: "brain_react", errors: ["error"] });
+          const { at } = await this.transport.request<{ at?: number }>("brain_react", { emoji: entry.emoji, text: entry.text, work_id: piece.work?.id, reply_to: { message_id: piece.messageId, from: piece.from, words: piece.words } }, { reply: "brain_react", errors: ["error"] });
+          entry.at = at;
+          entry.sent = true;
         } catch (error) {
           // No answer: it goes again with the next connection (the same emoji twice is one). Refused: the badge goes.
           if (!(error as { code?: string }).code) return;
           if (this.waiting.get(key) === entry) this.drop(key);
           continue;
         }
-        entry.sent = true;
         this.save();
+        // The thread may have brought it, and what came after, before this answer.
+        this.changed();
       }
     } finally {
       this.sending = false;

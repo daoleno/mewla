@@ -71,8 +71,8 @@ export interface MessageTimelineItem {
   reactions?: PieceReaction[];
 }
 
-/** An emoji on one piece of a message: the piece by its Work and first words (`pieceWords`). */
-export type PieceReaction = { emoji: string; words: string; work?: string };
+/** An emoji on one piece of a message: the piece by its Work and first words (`pieceWords`). `emoji` is "" once taken back; `at`: when it was last changed, by the computer's clock. */
+export type PieceReaction = { emoji: string; words: string; work?: string; at?: number };
 
 /** A Work a message is about: its id and the title its row reads. */
 export type AboutWork = { id: string; title: string };
