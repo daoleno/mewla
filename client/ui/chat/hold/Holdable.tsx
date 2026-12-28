@@ -17,6 +17,12 @@ export interface HoldHost {
   react: (piece: MessageReply, text: string, emoji: string) => void;
 }
 
+/** Words selected with a mouse that run through a piece; `beyond`: into others too, so an answer is about the piece and not about them. */
+export interface Picked {
+  text: string;
+  beyond: boolean;
+}
+
 /** A finger rests this long on a piece before it lifts: iMessage's, a little under the system's text selection. */
 const HOLD_MS = 360;
 
@@ -50,15 +56,15 @@ export function Holdable(props: {
   bare?: boolean;
   /** It begins with a Work's heading. */
   headed?: () => boolean;
-  /** `picked`: the words selected in it, when only they are meant; `pointer`: a mouse's menu. */
-  rows: (picked: string, pointer: boolean) => readonly HoldRow[];
+  /** `picked`: the words selected in it, when only they are meant; `pointer`: a mouse's menu; `beyond`: they run on past it (`Picked`). */
+  rows: (picked: string, pointer: boolean, beyond: boolean) => readonly HoldRow[];
   emoji?: { on: () => string; pick: (emoji: string) => void };
   /** Drawn once in the thread and once more on the layer. */
   render: (lifted: boolean) => JSX.Element;
   class?: string;
   onPress?: () => void;
   /** The words selected with a mouse, when a view around it holds the selection. */
-  selected?: () => string;
+  selected?: (piece: Box) => Promise<Picked | null>;
   /** The system's menu on words selected here (a phone, after Select text); `picked` are those words now. */
   selectionMenu?: (picked: () => string) => ViewProps["selectionMenu"];
 }) {
@@ -70,10 +76,9 @@ export function Holdable(props: {
   let lifted = false;
   // The words selected here now.
   let picked = "";
-  const words = () => props.selected?.() || picked;
   const chosen = () => layer.selecting() === props.id();
   const selects = () => !touch || chosen();
-  const request = (box: Box, press: { x: number; y: number }, by: "finger" | "pointer" | "badge") => ({
+  const request = (box: Box, press: { x: number; y: number }, by: "finger" | "pointer" | "badge", words: string, beyond: boolean) => ({
     id: untracked(props.id),
     box,
     press,
@@ -83,14 +88,16 @@ export function Holdable(props: {
     pointer: by === "pointer",
     tapped: by === "badge",
     render: () => <TextSelects.Provider value={() => false}><HoldPress.Provider value={null}>{props.render(true)}</HoldPress.Provider></TextSelects.Provider>,
-    rows: untracked(() => props.rows(by === "pointer" ? words() : "", by === "pointer")),
+    rows: untracked(() => props.rows(words, by === "pointer", beyond)),
     // An emoji stands on a whole piece, not on some of its words.
-    ...(props.emoji && !(by === "pointer" && words()) ? { emoji: { on: untracked(props.emoji.on), pick: props.emoji.pick } } : {}),
+    ...(props.emoji && !words ? { emoji: { on: untracked(props.emoji.on), pick: props.emoji.pick } } : {}),
   });
   const at = async (press: { x: number; y: number }, by: "finger" | "pointer" | "badge") => {
     const frame = await box();
     if (!frame || (by === "finger" && !mine && !lifted)) return;
-    layer.open(request(frame, press, by === "finger" && lifted ? "badge" : by));
+    const across = by === "pointer" ? await props.selected?.(frame) : null;
+    const words = by === "pointer" ? across?.text || picked : "";
+    layer.open(request(frame, press, by === "finger" && lifted ? "badge" : by, words, Boolean(across?.beyond)));
   };
   const box = async (): Promise<Box | null> => {
     const frame = await node?.measure();

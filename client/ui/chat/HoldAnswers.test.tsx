@@ -21,6 +21,77 @@ test("on a Mac one selection runs across the pieces of a reply, and Copy takes a
   expect(await app.clipboard()).toContain("Bravo two is the second paragraph.\n\nCharlie three");
 }, 40_000);
 
+test("a right click on another piece than the selected words is about that piece", async () => {
+  const app = await open(APP, { platform: "macos", width: 1280, height: 844, storage: paired, host: phoneHost({
+    brain: { chat_thread_id: "t-now", host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: at(0) }, takes_emoji: true },
+    conversations: { "brain-host": [row("m1", 2, "assistant", "[Pricing page](mewla://brain/work/w-price)\n\nThe new layout is ready.\n\nIt has two columns now.\n\n[Checkout](mewla://brain/work/w-check)\n\nShall I put it live tonight?")] } }) });
+  await app.waitFor("text:/live tonight/", { timeout: 10_000 });
+  await app.wait(500);
+  await app.drag("text:/new layout/", { x: 40, y: 34 });
+  await app.wait(200);
+  await app.keyboard.press("Meta+c");
+  await app.wait(200);
+  expect(await app.clipboard()).toContain("two columns");
+  await app.rightClick("text:/live tonight/");
+  await app.waitFor("id:hold-reply");
+  expect(app.shows("id:hold-emoji")).toBe(true);
+  await app.press("id:hold-reply");
+  await app.waitFor("id:composer-quote");
+  await app.type("id:composer", "Yes");
+  await app.press("id:send");
+  await app.waitUntil(() => framesOf(app.host.posts(), "send_input").length === 1);
+  const [message] = framesOf(app.host.posts(), "send_input") as unknown as Record<string, any>[];
+  expect(message!.work_id).toBe("w-check");
+  expect(message!.reply_to.words).toBe("Shall I put it live tonight?");
+}, 40_000);
+
+// The headless Mac selects whole paragraphs, from the one after where the drag began.
+test("words selected over two Works' parts are copied as they are, and a reply is about the part under the pointer", async () => {
+  const app = await open(APP, { platform: "macos", width: 1280, height: 844, storage: paired, host: phoneHost({
+    brain: { chat_thread_id: "t-now", host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: at(0) }, takes_emoji: true },
+    conversations: { "brain-host": [row("m1", 2, "assistant", `Both moved.\n\n${TWO}`)] } }) });
+  await app.waitFor("text:/live tonight/", { timeout: 10_000 });
+  await app.wait(500);
+  await app.drag("text:/Both moved/", { x: 40, y: 240 });
+  await app.wait(200);
+  await app.rightClick("text:/live tonight/");
+  await app.waitFor("id:hold-copy");
+  await app.press("id:hold-copy");
+  await app.wait(300);
+  expect(await app.clipboard()).toContain("The new layout is ready.\n\nShall I put it live tonight?");
+  await app.rightClick("text:/live tonight/");
+  await app.press("id:hold-reply");
+  await app.waitFor("id:composer-quote");
+  await app.type("id:composer", "Yes");
+  await app.press("id:send");
+  await app.waitUntil(() => framesOf(app.host.posts(), "send_input").length === 1);
+  const [message] = framesOf(app.host.posts(), "send_input") as unknown as Record<string, any>[];
+  expect(message!.work_id).toBe("w-check");
+  expect(message!.reply_to.words).toBe("Shall I put it live tonight?");
+  expect(message!.reply_to.text).toBe("Shall I put it live tonight?");
+}, 40_000);
+
+test("words selected in one part are what a reply from its own menu quotes", async () => {
+  const app = await open(APP, { platform: "macos", width: 1280, height: 844, storage: paired, host: phoneHost({
+    brain: { chat_thread_id: "t-now", host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: at(0) }, takes_emoji: true },
+    conversations: { "brain-host": [row("m1", 2, "assistant", "[Checkout](mewla://brain/work/w-check)\n\nThe fix is written.\n\nShall I put it live tonight?\n\nIts tests pass.")] } }) });
+  await app.waitFor("text:/live tonight/", { timeout: 10_000 });
+  await app.wait(500);
+  await app.drag("text:/fix is written/", { x: 40, y: 34 });
+  await app.wait(200);
+  await app.rightClick("text:/tests pass/");
+  await app.waitFor("id:hold-reply");
+  expect(app.shows("id:hold-emoji")).toBe(false);
+  await app.press("id:hold-reply");
+  await app.waitFor("id:composer-quote");
+  await app.type("id:composer", "Yes");
+  await app.press("id:send");
+  await app.waitUntil(() => framesOf(app.host.posts(), "send_input").length === 1);
+  const [message] = framesOf(app.host.posts(), "send_input") as unknown as Record<string, any>[];
+  expect(message!.work_id).toBe("w-check");
+  expect(message!.reply_to.words).toBe("Shall I put it live tonight?");
+}, 40_000);
+
 test("a right click still has the whole message", async () => {
   const app = await open(APP, { platform: "macos", width: 1280, height: 844, storage: paired, host: phoneHost({
     brain: { chat_thread_id: "t-now", host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: at(0) }, takes_emoji: true },

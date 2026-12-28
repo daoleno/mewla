@@ -65,8 +65,9 @@ import type { SessionFileIdentity } from "../../core/files/sessionFilePreview";
 import { writeClipboard } from "../kit/clipboard";
 import { pieceBody, pieceOf, pieceWords, replyPieces, type ReplyPiece } from "../../core/timeline/pieces";
 import type { MessageReply } from "../../core/timeline/types";
+import type { Box } from "../../core/chat/holdLayout";
 import { createHoldLayer, type HoldLayer, type HoldRow } from "./hold/layer";
-import { Holdable, TextSelects, type HoldHost } from "./hold/Holdable";
+import { Holdable, TextSelects, type HoldHost, type Picked } from "./hold/Holdable";
 import { BubbleQuote } from "./hold/quote";
 
 
@@ -524,8 +525,8 @@ function holdOf(handlers: MessageHandlers, id: () => string, about: () => Messag
       ...(make ? [{ id: "comic", label: comicLabel(), icon: "paw" as const, onPress: () => make({ text: untracked(message.body), picture: comicPicture(untracked(() => message.picture?.())) }) }] : []),
     ];
   };
-  const rows = (picked = "", pointer = false): HoldRow[] => [
-    { id: "reply", label: "Reply", icon: "undo", flies: true, onPress: (from) => host.reply(picked ? some(picked) : { ...untracked(about), text: untracked(said) }, from) },
+  const rows = (picked = "", pointer = false, beyond = false): HoldRow[] => [
+    { id: "reply", label: "Reply", icon: "undo", flies: true, onPress: (from) => host.reply(picked && !beyond ? some(picked) : { ...untracked(about), text: untracked(said) }, from) },
     { id: "copy", label: "Copy", icon: "copy", onPress: () => void writeClipboard(picked || untracked(copy)).catch(() => {}) },
     ...(pointer ? whole(picked) : [{ id: "select", label: "Select text", icon: "text" as const, onPress: () => layer.select(untracked(id)) }]),
   ];
@@ -542,7 +543,7 @@ function holdOf(handlers: MessageHandlers, id: () => string, about: () => Messag
 }
 
 /** One piece of a settled reply: held, it lifts on its own (chat/hold). */
-function ReplyPart(props: Omit<ReplyTextProps, "body" | "streaming" | "paced" | "on"> & { piece: () => ReplyPiece; index: () => number; plainCode: ReplyTextProps["code"]; selected: () => string }) {
+function ReplyPart(props: Omit<ReplyTextProps, "body" | "streaming" | "paced" | "on"> & { piece: () => ReplyPiece; index: () => number; plainCode: ReplyTextProps["code"]; selected: (piece: Box) => Promise<Picked | null> }) {
   const id = () => `${props.item().id}#${props.index()}`;
   const about = (): MessageReply => {
     const piece = props.piece();
@@ -638,7 +639,19 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
   // Brain's live thread, a reply that is all there: in the pieces the person can hold (core/timeline/pieces.ts). Find marks
   // the whole reply, as before.
   // With a mouse one selection runs across the pieces, as across the reply before.
-  let selected = "";
+  let selected: { text: string; bounds?: { origin: { y: number }; size: { height: number } } } = { text: "" };
+  let whole: ViewRef | null = null;
+  /** The words selected, when they run through this piece: a menu asked for on another one is about that one. */
+  const selectedIn = async (piece: Box): Promise<Picked | null> => {
+    const { text, bounds } = selected;
+    const at = text && bounds ? await whole?.measure() : null;
+    if (!at) return null;
+    const top = at.pagePosition.y + bounds!.origin.y, bottom = top + bounds!.size.height;
+    // A line stands a little higher than its letters: only what reaches well into the gap between two pieces is past one.
+    const slack = PIECE_GAP / 2, end = piece.y + piece.height;
+    if (bottom - slack <= piece.y || top + slack >= end) return null;
+    return { text, beyond: top < piece.y - slack || bottom > end + slack };
+  };
   const pieces = computed(() => {
     if (kind() !== "reply" || !props.handlers.hold || !props.handlers.holdLayer || typed.streaming() || findTerms(props.handlers.findQuery?.() ?? "").length > 0) return null;
     return replyPieces(reply().body ?? "");
@@ -659,8 +672,8 @@ export function TimelineRow(props: { item: () => TimelineItem | DateDividerItem 
               One selection runs across the whole reply. */}
           <If when={pieces()} else={<View testID="reply" selectable selectionMenu={messageMenu(() => reply().body ?? "", props.handlers)} onLayout={({ bounds }) => textWidth.set(bounds.size.width)}>
             <ReplyText item={reply} body={typed.body} streaming={typed.streaming} paced={typed.paced} on={() => kind() === "reply"} linked={linked} lit={lit} handlers={props.handlers} code={replyCode} width={textWidth} />
-          </View>}><View testID="reply" selectable={platform.desktop} onSelectionChange={platform.desktop ? ({ text }) => { selected = text.trim(); } : undefined} onLayout={({ bounds }) => textWidth.set(bounds.size.width)} style={{ gap: PIECE_GAP }}>
-              <Each of={pieces()!} key="index">{(piece, index) => <ReplyPart piece={piece} index={index} item={reply} linked={linked} lit={lit} handlers={props.handlers} code={replyCode} plainCode={plainCode} width={textWidth} selected={() => selected} />}</Each>
+          </View>}><View ref={(view) => { whole = view; }} testID="reply" selectable={platform.desktop} onSelectionChange={platform.desktop ? ({ text, bounds }) => { selected = { text: text.trim(), bounds }; } : undefined} onLayout={({ bounds }) => textWidth.set(bounds.size.width)} style={{ gap: PIECE_GAP }}>
+              <Each of={pieces()!} key="index">{(piece, index) => <ReplyPart piece={piece} index={index} item={reply} linked={linked} lit={lit} handlers={props.handlers} code={replyCode} plainCode={plainCode} width={textWidth} selected={selectedIn} />}</Each>
             </View></If>
         </View></If>}><View class="px-4"><UserMessage item={reply} handlers={props.handlers} expansion={props.expansion} lit={lit} /></View></If>}><View class="px-4"><DelegatedBrief item={reply} expansion={props.expansion} /></View></If>}><View testID="date-divider" class="py-2">
           {/* The whole row's width, centred, one line: sized to its own word, a release build's measure wrapped "Toda / y". */}
