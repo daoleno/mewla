@@ -116,7 +116,10 @@ func TestBrainSetExecutorAnswersWithoutWaitingForTheNewHost(t *testing.T) {
 	if fw.created != 0 || len(fw.killed) != 0 {
 		t.Fatalf("the request started the host itself: created=%d killed=%v", fw.created, fw.killed)
 	}
-	if len(srv.brainHostRecovery) != 1 {
+	// The wake comes after the answer, so it may not be there yet.
+	select {
+	case <-srv.brainHostRecovery:
+	case <-time.After(2 * time.Second):
 		t.Fatal("the host continuity owner was not woken to start the new host")
 	}
 
