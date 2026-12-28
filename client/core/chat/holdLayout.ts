@@ -73,6 +73,18 @@ export function placeAtPointer(input: { window: { width: number; height: number 
   return { emoji: { x, y, width, height: POINTER.emojiHeight }, menu: { x, y: y + POINTER.emojiHeight + 6, width: POINTER.menuWidth, height: menu } };
 }
 
+/**
+ * All the emoji, opened from the row: up from it, off the piece; with no room there, down from where the menu stood; else
+ * (a short window) wherever it fits whole.
+ */
+export function placeMore(place: Pick<HoldPlace, "emoji" | "menu">, room: { top: number; bottom: number }, height: number): { box: Box; from: "above" | "below" } {
+  const { emoji, menu } = place;
+  const up = emoji.y + emoji.height - height;
+  if (up >= room.top) return { box: { ...emoji, y: up, height }, from: "above" };
+  const y = clamp(menu.y, room.top, Math.max(room.top, room.bottom - height));
+  return { box: { ...emoji, y, height }, from: "below" };
+}
+
 /** What the finger is on while it slides from the hold: a cell of the row (0 to 6, the last is "+") or a line of the menu. */
 export function holdItemAt(place: Pick<HoldPlace, "emoji" | "menu">, rows: number, at: { x: number; y: number }): { emoji: number } | { row: number } | null {
   const { emoji, menu } = place;

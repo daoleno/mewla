@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { HOLD, holdItemAt, menuHeight, placeAtPointer, placeHold, type Box } from "./holdLayout";
+import { HOLD, holdItemAt, menuHeight, placeAtPointer, placeHold, placeMore, type Box } from "./holdLayout";
 
 const screens = [[390, 844], [340, 640], [320, 568], [932, 430], [820, 1180]] as const;
 const meet = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -49,5 +49,19 @@ describe("the held piece, its emoji and its menu", () => {
     expect(emoji.x + emoji.width).toBeLessThanOrEqual(1180);
     expect(menu.y + menu.height).toBeLessThanOrEqual(760);
     expect(emoji.y).toBeGreaterThanOrEqual(0);
+  });
+
+  test("all the emoji open up from the row, or below the piece where there is no room over it", () => {
+    const room = { top: 60, bottom: 800 };
+    const base = { window: { width: 390, height: 844 }, top: 52, bottom: 34, press: { x: 100, y: 500 }, side: "start" as const, rows: 3 };
+    const low = placeHold({ ...base, piece: { x: 6, y: 460, width: 378, height: 170 } });
+    const up = placeMore(low, room, 232);
+    expect(up.from).toBe("above");
+    expect(up.box.y + up.box.height).toBeLessThanOrEqual(low.piece.y);
+    const high = placeHold({ ...base, piece: { x: 6, y: 130, width: 378, height: 170 } });
+    const down = placeMore(high, room, 232);
+    expect(down.from).toBe("below");
+    expect(down.box.y).toBeGreaterThanOrEqual(high.piece.y + high.piece.height);
+    expect(down.box.y + down.box.height).toBeLessThanOrEqual(room.bottom);
   });
 });

@@ -1,6 +1,6 @@
 import { cleanup, host, createAnimatedValue, effect, keyboardFrame, Overlay, platform, reduceMotion, safeArea, Scroll, signal, Text, token, untracked, View, windowSize, type AnimatedValue, type GestureResponderEvent, type JSX } from "nsh";
 import { Button } from "nsh/base";
-import { HOLD, holdItemAt, placeAtPointer, placeHold, type Box, type HoldPlace } from "../../../core/chat/holdLayout";
+import { HOLD, holdItemAt, placeAtPointer, placeHold, placeMore, type Box, type HoldPlace } from "../../../core/chat/holdLayout";
 import { MORE_EMOJI, QUICK_EMOJI } from "../../../core/chat/emoji";
 import { motion } from "../../../core/motion/tokens";
 import { curve } from "../../kit/moves";
@@ -199,17 +199,16 @@ export function createHoldLayer() {
 
   /** All the emoji, in the row's place: it opens from it. */
   function MoreEmoji(props: { held: Held }) {
-    const at = props.held.place.emoji;
-    const height = 232;
     const window = untracked(windowSize);
-    const top = Math.max(untracked(safeArea).top + 8, Math.min(at.y, window.height - Math.max(untracked(safeArea).bottom, untracked(keyboardFrame).height) - height - 8));
+    const safe = untracked(safeArea);
+    const { box: at, from } = placeMore(props.held.place, { top: safe.top + 8, bottom: window.height - Math.max(safe.bottom, untracked(keyboardFrame).height) - 8 }, 232);
     const grown = createAnimatedValue(0);
     void settle(grown, 1, LIFT);
     const cell = Math.floor((at.width - 16) / 7);
     return (
       <View testID="hold-emoji-all" class="absolute overflow-hidden rounded-(--radius-group) border border-border bg-popover shadow-float" style={{
-        left: at.x, top, width: at.width, height, opacity: grown.interpolate({ inputRange: [0, 0.5], outputRange: [0, 1], extrapolate: "clamp" }),
-        transformOrigin: "50% 0%", transform: [{ scale: grown.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) }],
+        left: at.x, top: at.y, width: at.width, height: at.height, opacity: grown.interpolate({ inputRange: [0, 0.5], outputRange: [0, 1], extrapolate: "clamp" }),
+        transformOrigin: from === "above" ? "50% 100%" : "50% 0%", transform: [{ scale: grown.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) }],
       }}>
         <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="flex-row flex-wrap p-2" scrollbar={false}>
           {MORE_EMOJI.map((emoji) => (
@@ -307,9 +306,9 @@ export function createHoldLayer() {
               </Button>
               <If when={now.emoji && !more()}><EmojiRow held={now} /></If>
               <If when={!more()}><Menu held={now} /></If>
-              <If when={more()}><MoreEmoji held={now} /></If>
               {/* Last: on its way to the composer it passes over the menu, never under it. */}
               <If when={!now.pointer}><Lifted held={now} /></If>
+              <If when={more()}><MoreEmoji held={now} /></If>
             </View>
           </Overlay>
         );
