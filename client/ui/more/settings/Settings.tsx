@@ -20,6 +20,7 @@ import { chooseFeed, feed, feedOn, feedSwitch, followFeed } from "../../feed/sta
 import { checkComicsReady, chooseComics, comicsOn, comicsSwitch, comicsToCheck, followComicsSwitch } from "../../chat/comic/state";
 import { cardsOn, cardsSwitch, chooseCards, followCardsSwitch } from "../../chat/genui/state";
 import { computerAgentUse } from "../../computer/state";
+import { feedCostLine } from "../../../core/feed/feed";
 import { offCount } from "../../../core/permissions/items";
 import { isMacApp } from "../../mac/local";
 import { MacConnectionsSection, MacGeneralRows, MacVersionRow, MacWatchRow } from "../../mac/MacSettingsRows";
@@ -180,6 +181,7 @@ export function Settings(props: { nav: PageNav }) {
             checked={comicsOn()} busy={comicsSwitch().busy} onChange={chooseComics} /></If>
           <If when={feed() !== null}><SwitchRow testID="labs-feed" lead={tile("reader")} title="Feed" subtitle={feedSwitch().error || feed()?.trouble || undefined}
             checked={feedOn()} busy={feedSwitch().busy} onChange={chooseFeed} /></If>
+          <If when={feed()?.cost}>{(cost) => <Row testID="labs-feed-cost" lead={tile("stats")} title="Feed cost" subtitle={feedCostLine(cost())} />}</If>
         </Section>
       </If>
 

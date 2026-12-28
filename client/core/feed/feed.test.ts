@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TimelineItem } from "../timeline/types";
-import { feedForm, feedNearEnd, feedNew, feedRows, feedSourceLine, feedTalk, readFeed, type Feed } from "./feed";
+import { feedCostLine, feedForm, feedNearEnd, feedNew, feedRows, feedSourceLine, feedTalk, readFeed, type Feed } from "./feed";
 
 const card = (id: string, more: object = {}) => ({ id, headline: `Card ${id}`, why: "Because.", url: `https://example.com/${id}`, source: "Example", published: "2030-03-04", ...more });
 type Made = { id: string; made_at: string; seen?: boolean; follows?: string; cards: object[] };
@@ -15,7 +15,14 @@ describe("the feed", () => {
     const now = readFeed({ enabled: true, trouble: 3, rounds: [{ id: "r1", made_at: "x", cards: [card("a"), card("b", { url: "" }), null] }, { id: "r2", cards: [] }, "no"], said: [{ at: "t", text: "Less sport" }, {}] });
     expect(now.rounds.map((round) => ids(round.cards))).toEqual([["a"]]);
     expect([now.trouble, now.said.length, now.making]).toEqual(["", 1, false]);
-    expect(readFeed(null)).toEqual({ enabled: false, making: false, after: "", trouble: "", rounds: [], said: [] });
+    expect(readFeed(null)).toEqual({ enabled: false, making: false, after: "", trouble: "", rounds: [], said: [], cost: null });
+  });
+
+  test("what it cost is the last round's and the last 30 days', with a plus when a step had no price", () => {
+    const line = (cost: object) => feedCostLine(readFeed({ enabled: true, cost }).cost!);
+    expect(line({ last_usd: 0.468, days30_usd: 12.3 })).toBe("Last round $0.47 · 30 days $12.30");
+    expect(line({ last_usd: 0.2, days30_usd: 1234.5, more: true })).toBe("Last round $0.20+ · 30 days $1,234.50+");
+    expect(readFeed({ enabled: true, cost: null }).cost).toBeNull();
   });
 
   test("a line stands where the day changes, not between two rounds of one day", () => {

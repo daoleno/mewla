@@ -439,7 +439,7 @@ screen at rest, no setting and no words that explain.
 - **The Feed** (`ui/feed/FeedPage.tsx`) is an ordinary pushed page: `NavPage` with its capsule, Friends' post card and
   action buttons, `SectionLabel` for the day, `EmptyState`, the chat's message box for Discuss and More or less of. A
   picture leads its card; a small one is a line with a thumbnail. It opens
-  where the person left it, or at its start when something newer is on top.
+  where the person left it, or at its start when something newer is on top. What it cost is a row under its switch in Labs.
 - **Work's chips swipe with the list.** On the open tray's list a finger moving
   left shows the next project chip and one moving right the previous, the list
   following the finger and the next one coming in from the other side; the chip

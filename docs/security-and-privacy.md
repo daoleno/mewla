@@ -507,15 +507,24 @@ and only one of them can use the web.
   page's picture, itself. Those sites see its address, as when you open them in
   a browser there. It asks only public addresses, and sends no sign-in or
   cookie.
-- **What the web can do:** nothing but be read. Page text is marked as outside
-  text for every model. The step that searches can search, nothing else: it
-  opens no page. The steps after it have no web. A card you discuss with
-  Brain reaches it marked the same way.
+- **What the web can do:** nothing but be read. Mewla marks page text as
+  outside text for every model it hands it to: the steps that check and write,
+  the reading for the next round, and Brain, also for a card you discuss. The
+  step that searches can search, nothing else: it opens no page. The steps
+  after it have no web. Whether Brain did what you asked is judged by your
+  words about a card, never by the card's.
 - **What a card claims** is held against the text of its page before you see
-  it. When a site shows this computer no page, there is no card.
-- **What is kept:** the last 30 days under `<state>/feed` on your computer,
-  with their topics and reasons, and the cards you saved. The app and Brain
-  get the cards, never the topics that were held back.
+  it. When a site shows this computer no page, there is no card. The site named
+  on a card is the address it opens.
+- **What is kept:** the cards under `<state>/feed` on your computer, only for
+  your user, with what they cost. Each new round drops cards older than 30 days,
+  but for the ones you saved, and the topics and reasons of rounds older than 7
+  days. With the feed off no round comes, so what is there stays. The app and
+  Brain get the cards, never the topics that were held back.
+- **A round cut short:** its topics and finds are kept beside the cards, so that
+  Mewla goes on with it after a restart and does not pay for a step twice. They
+  go when the round is done or you turn the feed off; more than 24 hours old,
+  the next round drops them and starts anew.
 - **What Share sends:** the headline and the link. Why the card is there for
   you stays.
 - **When it runs:** once by itself before you usually start, then only as you

@@ -62,16 +62,16 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
   const rows = derived((): FeedRow[] => (feed()?.enabled ? feedRows(feed()!, { saved: saved(), dayOf }) : []));
   let list: ListRef | undefined;
   let visible: ReadonlySet<string> = new Set();
-  /** The person has gone down the stream: only then is its end near, never by opening it on a tall screen. */
-  let read = false;
+  /** The rounds there when the person last scrolled: the next is asked for only by going on from one of them, never by opening the page on a tall screen or by a round that comes while they rest. */
+  let passed: ReadonlySet<string> = new Set();
   // What stands on top is looked at once the page is; what comes while it is open too.
   effect(() => {
     const fresh = feed()?.rounds.filter((round) => !round.seen && !round.follows) ?? [];
     if (lifecycle() === "active" && props.onTop()) untracked(() => fresh.forEach((round) => sawRound(round.id)));
   });
   const nearEnd = () => {
-    const from = untracked(saved) || !read ? null : feedNearEnd(untracked(feed), visible);
-    if (from) askMore(from);
+    const from = untracked(saved) ? null : feedNearEnd(untracked(feed), visible);
+    if (from && passed.has(from)) askMore(from);
   };
   // Opened over a message about a card, or again while nothing newer stands on top: there, not at the start.
   const top = () => untracked(feed)?.rounds[0]?.id ?? "";
@@ -84,7 +84,10 @@ export function FeedPage(props: { card?: string; back: () => void; onTop: () => 
   let resting: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(resting));
   const moved = (y: number) => {
-    if (at >= 0 && Math.abs(y - at) > 4 && Date.now() > settled) read = true;
+    if (at >= 0 && Math.abs(y - at) > 4 && Date.now() > settled) {
+      passed = new Set(untracked(feed)?.rounds.map((round) => round.id));
+      nearEnd();
+    }
     at = y;
     clearTimeout(resting);
     if (untracked(saved)) return;

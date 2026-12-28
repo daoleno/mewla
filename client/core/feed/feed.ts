@@ -1,3 +1,4 @@
+import { formatUSD } from "../more/dates";
 import type { MessageTimelineItem, TimelineItem } from "../timeline/types";
 
 /** One thing in the person's feed (daemon/feed/view.go): something of the web their agent found for them. */
@@ -22,11 +23,27 @@ export type FeedRound = { id: string; madeAt: string; seen: boolean; follows: st
 /** What the person said about the feed; `at` names it. */
 export type FeedSaid = { at: string; text: string };
 
+/** What the feed took in dollars, at the prices the agents report: the last round, and the last 30 days. `more`: a step had no price. */
+export type FeedCost = { last: number; days30: number; more: boolean };
+
 /** The feed as the computer has it, in the order it is read. `after`: the round the one being made goes on from; empty: it comes on top. */
-export type Feed = { enabled: boolean; making: boolean; after: string; trouble: string; rounds: FeedRound[]; said: FeedSaid[] };
+export type Feed = { enabled: boolean; making: boolean; after: string; trouble: string; rounds: FeedRound[]; said: FeedSaid[]; cost: FeedCost | null };
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter((one): one is Record<string, unknown> => Boolean(one) && typeof one === "object") : []);
+
+const usd = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0);
+
+function readCost(value: unknown): FeedCost | null {
+  const cost = value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+  return cost && { last: usd(cost.last_usd), days30: usd(cost.days30_usd), more: cost.more === true };
+}
+
+/** "Last round $0.47 · 30 days $12.30"; a plus when it was more than that. */
+export function feedCostLine(cost: FeedCost): string {
+  const money = (value: number) => `${formatUSD(value)}${cost.more ? "+" : ""}`;
+  return `Last round ${money(cost.last)} · 30 days ${money(cost.days30)}`;
+}
 
 export function readFeed(answer: Record<string, unknown> | null | undefined): Feed {
   return {
@@ -45,6 +62,7 @@ export function readFeed(answer: Record<string, unknown> | null | undefined): Fe
       })).filter((card) => card.id && card.headline && card.url),
     })).filter((round) => round.id && round.cards.length > 0),
     said: list(answer?.said).map((said) => ({ at: str(said.at), text: str(said.text) })).filter((said) => said.at && said.text),
+    cost: readCost(answer?.cost),
   };
 }
 
@@ -56,7 +74,10 @@ export const withCard = (feed: Feed, id: string, change: Partial<FeedCard>): Fee
   rounds: feed.rounds.map((round) => (round.cards.some((card) => card.id === id) ? { ...round, cards: round.cards.map((card) => (card.id === id ? { ...card, ...change } : card)) } : round)),
 });
 
-/** "GitHub · Dec 27": where the card is from and the day its page gives, with the year when it is not this one. */
+/** The feed with one round looked at. */
+export const withSeen = (feed: Feed, id: string): Feed => ({ ...feed, rounds: feed.rounds.map((round) => (round.id === id ? { ...round, seen: true } : round)) });
+
+/** "github.com · Dec 27": the site the card is from and the day its page gives, with the year when it is not this one. */
 export function feedSourceLine(card: Pick<FeedCard, "source" | "published">, now = new Date()): string {
   const [year, month, day] = card.published.split("-").map(Number);
   const at = year && month && day ? new Date(year, month - 1, day) : null;

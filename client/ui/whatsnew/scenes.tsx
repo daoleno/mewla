@@ -1872,10 +1872,10 @@ function FeedCards() {
       <Press at={0.18} style={{ right: 40, bottom: 58 }} />
       <View class="absolute inset-0 overflow-hidden rounded-xl bg-background" style={page}>
         <View class="items-center gap-2 pt-1.5" style={stream}>
-          {card("calendar", "The night train runs again", "Example Rail · Mar 4")}
-          {card("bulb", "A kettle that stops at 80 °C", "Example Kitchen · Mar 3")}
-          {card("book", "A sketchbook from one sheet", "Paper Notes · Mar 1")}
-          {card("map", "A quiet hour at the museum", "Harbour Museum · Feb 27")}
+          {card("calendar", "The night train runs again", "rail.example.org · Mar 4")}
+          {card("bulb", "A kettle that stops at 80 °C", "kitchen.example.com · Mar 3")}
+          {card("book", "A sketchbook from one sheet", "paper.example.net · Mar 1")}
+          {card("map", "A quiet hour at the museum", "harbour.example.org · Feb 27")}
         </View>
       </View>
     </View>

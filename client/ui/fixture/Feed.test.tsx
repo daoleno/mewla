@@ -2,8 +2,8 @@ import { describe, expect, open, test } from "nsh/test";
 import { phoneHost } from "../testing/fixtures";
 
 // The Feed as a person uses it (FeedApp.tsx): the cat that opens it, the page, what it tells the computer, and nothing of it while off.
-async function scene(params: Record<string, unknown> = {}, shared: string[] = []) {
-  const app = await open("./FeedApp.tsx", { platform: "android", width: 390, height: 844, host: { ...phoneHost({}, { "app.feedAsked": () => null, "files.shareText": (data: unknown) => { shared.push((data as { text: string }).text); return null; } }), params } });
+async function scene(params: Record<string, unknown> = {}, shared: string[] = [], storage: Record<string, string> = {}) {
+  const app = await open("./FeedApp.tsx", { platform: "android", width: 390, height: 844, host: { ...phoneHost({}, { "app.feedAsked": () => null, "files.shareText": (data: unknown) => { shared.push((data as { text: string }).text); return null; } }), params }, storage });
   await app.waitFor("id:composer", { timeout: 10_000 });
   await app.wait(500);
   return app;
@@ -81,6 +81,18 @@ describe("the cat on the message box", () => {
       expect(asked(app)).toEqual([]);
     }
   });
+
+  test("a computer that went back to a Mewla without a feed has its cat in the header again; one only out of reach keeps it on the box", async () => {
+    const on = { "mewla:v1:feed_on": JSON.stringify(["s1"]) };
+    for (const feed of ["old", "404"]) {
+      const app = await scene({ feed }, [], on);
+      await app.waitFor("id:home-cat", { timeout: 5_000 });
+      expect(app.shows("id:box-cat")).toBe(false);
+    }
+    const away = await scene({ feed: "away" }, [], on);
+    await away.wait(1500);
+    expect([away.shows("id:box-cat"), away.shows("id:home-cat")]).toEqual([true, false]);
+  });
 });
 
 describe("the Feed", () => {
@@ -156,6 +168,21 @@ describe("the Feed", () => {
     expect(app.shows("id:box-cat-news")).toBe(false);
   });
 
+  test("one scroll asks for one round; the next is asked for when the person goes on", async () => {
+    const app = await scene({ takes: 2500 });
+    await openFeed(app);
+    const more = () => asked(app).filter((one) => one.action === "more").map((one) => one.round);
+    // Over before the round it asks for is there.
+    await app.scroll("id:feed-list", 1000);
+    expect(app.shows("id:feed-making")).toBe(true);
+    await app.wait(3000);
+    expect(app.shows("id:feed-making")).toBe(false);
+    expect(more()).toEqual(["r2"]);
+    await app.scroll("id:feed-list", 200);
+    await app.wait(500);
+    expect(more()).toEqual(["r2", "r2-2"]);
+  });
+
   test("nothing yet offers a look now, and what it finds comes by itself", async () => {
     const app = await scene({ rounds: "none" });
     await openFeed(app);
@@ -178,7 +205,7 @@ describe("the Feed", () => {
     await openFeed(app);
     expect(Math.abs(y() - left)).toBeLessThan(4);
     await app.press("id:page-back");
-    await app.host.send("feed.now", { rounds: [{ id: "r4", made_at: new Date().toISOString(), cards: [{ id: "fc-20", headline: "A lamp that follows the moon", why: "For your desk.", url: "https://example.com/fc-20", source: "Example Light", published: "2030-03-04" }] }] });
+    await app.host.send("feed.now", { rounds: [{ id: "r4", made_at: new Date().toISOString(), cards: [{ id: "fc-20", headline: "A lamp that follows the moon", why: "For your desk.", url: "https://example.com/fc-20", source: "light.example.com", published: "2030-03-04" }] }] });
     await app.waitFor("id:box-cat-news", { timeout: 5_000 });
     await openFeed(app);
     expect(app.shows("A lamp that follows the moon")).toBe(true);

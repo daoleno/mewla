@@ -1,6 +1,6 @@
 import { cleanup, effect, openUrl, signal, Storage, untracked } from "nsh";
 import { actOnFeed, getFeed, type FeedAction } from "../../core/feed/api";
-import { feedCard, withCard, type Feed, type FeedCard } from "../../core/feed/feed";
+import { feedCard, withCard, withSeen, type Feed, type FeedCard } from "../../core/feed/feed";
 import { failureText } from "../../core/more/daemon";
 import type { StoredServer } from "../../core/storedServerContract";
 import { canShareAddress, copyAddress, shareAddress } from "../enrollment/address";
@@ -39,6 +39,14 @@ export const feedNotice = signal("");
 
 const here = (server: StoredServer) => daemon()?.server.id === server.id;
 
+/** The computer's feed as it now is; null: its Mewla has none, so nothing of it stays here. While a tap waits for its answer the feed is read again after it. */
+function take(server: StoredServer, now: Feed | null): void {
+  keep(server.id, now?.enabled === true);
+  if (!here(server)) return;
+  if (acting > 0) missed = true;
+  else feed.set(now);
+}
+
 let owner = "";
 /** Follows the current computer's feed for as long as the caller's scope lives. */
 export function followFeed(): void {
@@ -55,10 +63,7 @@ export function followFeed(): void {
       }
       if (!at || !up) return;
       const read = () => void getFeed(at.server)
-        .then((now) => {
-          keep(at.server.id, now.enabled);
-          if (here(at.server) && acting === 0) feed.set(now);
-        })
+        .then((now) => take(at.server, now))
         // Not reached now: what was known stays, and the next connect asks.
         .catch(() => {});
       cleanup(at.on("feed_changed", read));
@@ -69,6 +74,14 @@ export function followFeed(): void {
 
 /** What the person did that the computer has not answered yet: a read made meanwhile would undo it on screen. */
 let acting = 0;
+let missed = false;
+/** A tap was answered: what the computer sent meanwhile is read now. */
+function acted(server: StoredServer): void {
+  acting -= 1;
+  if (acting > 0 || !missed) return;
+  missed = false;
+  if (here(server)) void getFeed(server).then((now) => take(server, now), () => {});
+}
 async function act(action: FeedAction, shown?: (now: Feed) => Feed): Promise<boolean> {
   const server = daemon()?.server;
   const before = untracked(feed);
@@ -77,13 +90,13 @@ async function act(action: FeedAction, shown?: (now: Feed) => Feed): Promise<boo
   acting += 1;
   try {
     const now = await actOnFeed(server, action);
-    acting -= 1;
-    if (here(server) && acting === 0) feed.set(now);
+    acted(server);
+    if (now) take(server, now);
     return true;
   } catch (failure) {
-    acting -= 1;
+    acted(server);
     if (here(server)) {
-      if (shown) void getFeed(server).then((now) => here(server) && acting === 0 && feed.set(now), () => here(server) && feed.set(before));
+      if (shown) void getFeed(server).then((now) => take(server, now), () => here(server) && feed.set(before));
       feedNotice.set(failureText(failure, "That didn't finish"));
     }
     return false;
@@ -96,10 +109,8 @@ export function chooseFeed(on: boolean): void {
   feedSwitch.set({ busy: true, error: "" });
   void actOnFeed(server, { action: "set", enabled: on }).then(
     (now) => {
-      if (!here(server)) return;
-      feed.set(now);
-      keep(server.id, now.enabled);
-      feedSwitch.set({ busy: false, error: "" });
+      if (now) take(server, now);
+      if (here(server)) feedSwitch.set({ busy: false, error: "" });
     },
     (failure) => here(server) && feedSwitch.set({ busy: false, error: failureText(failure, "That didn't finish") }),
   );
@@ -122,7 +133,7 @@ export function askMore(round: string): void {
   const server = daemon()?.server;
   if (asked.has(key) || !server) return;
   asked.add(key);
-  void actOnFeed(server, { action: "more", round }).then((now) => here(server) && acting === 0 && feed.set(now), () => asked.delete(key));
+  void actOnFeed(server, { action: "more", round }).then((now) => now && take(server, now), () => asked.delete(key));
 }
 
 /** Rounds told as seen, so one that stays on screen tells once. */
@@ -132,7 +143,10 @@ export function sawRound(round: string): void {
   if (told.has(key)) return;
   told.add(key);
   const server = daemon()?.server;
-  if (server) void actOnFeed(server, { action: "seen", round }).then((now) => here(server) && acting === 0 && feed.set(now), () => told.delete(key));
+  if (server) void actOnFeed(server, { action: "seen", round }).then(() => {
+    const now = untracked(feed);
+    if (here(server) && now) feed.set(withSeen(now, round));
+  }, () => told.delete(key));
 }
 
 export const saveCard = (card: FeedCard) => act({ action: "card", card: card.id, did: card.saved ? "unsave" : "save" }, (now) => withCard(now, card.id, { saved: !card.saved }));

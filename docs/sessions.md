@@ -269,7 +269,10 @@ below. Brain's cat then lies on the message box instead of in the header, and
 - The first round is there about when you usually start. The next is made as you
   near the end, or when you pull the stream down; nothing is made while you
   don't read. A round with little worth showing is short.
-- A round uses your agent's plan or key. One measured on 28 December 2026 brought
+- A round uses your agent's plan or key. **Feed cost** under the switch has the
+  last round and the last 30 days at the agent's list prices, with the steps
+  that failed; a plus means that a step ran on an agent that gives no price. A
+  round cut short by a restart goes on from the steps already done. One measured on 28 December 2026 brought
   17 cards in just over three minutes for $0.90 at list prices, and the next one
   6 cards for $0.47. Notes with less in them made rounds of 1 to 6 cards for
   $0.23 to $0.45.
