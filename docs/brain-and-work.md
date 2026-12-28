@@ -64,7 +64,8 @@ back, being checked) is not in it: on the phone the state control
 says how many run, on a computer the Work list beside the chat shows it, and the Work's
 page lists those words with their times under **Process**. Such a message stays
 in the chat when you wrote while Brain was on it, when the Work ended, failed or
-was left with no Worker, and when the Work's page does not list it. Workers'
+was left with no Worker, when the Work's page does not list it, and when it
+shows, asks, links or names a file (the link to its Work does not count). Workers'
 result cards always stay, and Find still finds and shows the messages left out.
 Brain itself works on every result as before.
 

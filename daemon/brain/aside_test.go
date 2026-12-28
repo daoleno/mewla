@@ -157,7 +157,6 @@ func TestWhatIsForThePersonNeverLeavesTheChat(t *testing.T) {
 		"a card":           "```mewla-ui\n<b>pick</b>\n```",
 		"a picture":        "Here it is.\n![before](before.png)",
 		"a page":           "Live at https://example.com/x",
-		"a Work it tells":  "[Upload limit](mewla://brain/work/w1)\nBack to the Worker.",
 		"a file":           "The report: /home/me/out/report.html",
 		"a file at home":   "看 `~/out/report.pdf`",
 		"a file, Chinese":  "报告：/home/me/out/report.html",
@@ -181,6 +180,65 @@ func TestWhatIsForThePersonNeverLeavesTheChat(t *testing.T) {
 		row.Kind = kind
 		d.expect(kind, "end", false, row, says("end", 30, "Handed on."+progress))
 	}
+}
+
+// Brain opens what it says about a Work with that Work's link (owner, 12-28).
+// The link delivers nothing: a marked message with no more than that leaves.
+func TestALinkToTheWorkDoesNotKeepProgressInTheChat(t *testing.T) {
+	d := newAsideDay(t)
+	d.turn("w1", 10, 30)
+	tool := step("s", 12)
+	const link = "[Upload limit](mewla://brain/work/w1)"
+	const status = link + "\nThe reviewer sent it back for the missing test.\nThe same Worker is on it now."
+	for what, body := range map[string]string{
+		"the link's line and two status lines": status,
+		"a bold link line":                     "**" + link + "**\nSent back.\nThe same Worker is on it.",
+		"the link in a sentence":               "Sent " + link + " back to the Worker.",
+		"a bare link":                          "Sent back: mewla://brain/work/w1",
+		"two Works, a part each":               status + "\n\n[Header](mewla://brain/work/w2)\nBeing checked.",
+	} {
+		d.expect(what, "s end", false, tool, says("end", 30, body+progress))
+	}
+	// An unmarked message is never touched.
+	d.expect("unmarked", "", false, tool, says("end", 30, status+nothing))
+	d.expect("not said", "", false, tool, says("end", 30, status))
+	d.expect("unmarked before a marked one", "end", false, says("shown", 12, status), step("s2", 14), says("end", 30, "Handed on."+progress))
+	// What a message delivers, asks or tells of still keeps it, beside the link.
+	for what, more := range map[string]string{
+		"a page":               "Live at https://example.com/x",
+		"a picture":            "![before](before.png)",
+		"a file":               "The report: /home/me/out/report.html",
+		"a link to a file":     "[the report](report.html)",
+		"a file as link words": "[/home/me/out/report.html](mewla://brain/work/w1)",
+		"past the Work's page": "[the log](mewla://brain/work/w1/log.txt)",
+		"another Mewla page":   "Connect it in mewla://plugins",
+		"an ask":               "```mewla-ask\nMerge it?\n+ Merge\n- Wait\n```",
+		"a card":               "```mewla-ui\n<b>pick</b>\n```",
+	} {
+		d.expect("with "+what, "", false, tool, says("end", 30, status+"\n"+more+progress))
+	}
+	failed := says("end", 30, status+progress)
+	failed.ProviderError = &work.ProviderActivityError{Code: "authentication_error"}
+	d.expect("a provider's refusal", "", false, failed)
+	// Every Work it links has a page that lists it, the turn's own among them.
+	for what, body := range map[string]string{
+		"another Work's alone":       "[Header](mewla://brain/work/w2)\nBack to the Worker.",
+		"a Work with no page":        "[Trigger](mewla://brain/work/watch)\nNothing new.",
+		"a part with no page":        status + "\n\n[Trigger](mewla://brain/work/watch)\nNothing new.",
+		"a part for no Work we have": status + "\n\n[Gone](mewla://brain/work/deadbeef)\nSent back.",
+	} {
+		d.expect(what, "", false, tool, says("end", 30, body+progress))
+	}
+}
+
+// While Brain is on a Work's event its rows wait. A marked message with its
+// Work's link waits with them; an unmarked one is drawn as it was.
+func TestALinkToTheWorkWaitsOnlyWhenMarked(t *testing.T) {
+	d := newAsideDay(t)
+	d.turn("w1", 10, 0)
+	const status = "[Upload limit](mewla://brain/work/w1)\nSent back to the Worker."
+	d.expect("unmarked", "s", true, step("s", 12), says("end", 14, status+nothing))
+	d.expect("marked", "s end", true, step("s", 12), says("end", 14, status+progress))
 }
 
 // Progress is what a Work goes on from. A result Brain ended as progress by
