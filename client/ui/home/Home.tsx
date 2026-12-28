@@ -67,7 +67,7 @@ import { MacNoAgent } from "../mac/NoAgent";
 import { MacReady } from "../mac/Ready";
 import { MacWaking } from "../mac/Starting";
 import { macLightsRow } from "../mac/local";
-import { StateControl, StateLine } from "../tray/StateControl";
+import { StateControl, WorkControl } from "../tray/StateControl";
 import { ChatUpdateRow, chatUpdate } from "../update/ChatUpdateRow";
 import { ProviderOutageRow, providerOutage } from "./ProviderOutageRow";
 import { HOME_HEADER_HEIGHT, homeHeaderInset, openTraySideways, Tray } from "../tray/Tray";
@@ -376,8 +376,6 @@ function HomeHeader() {
   return <HomeHeaderRow mac={mac} head={head} />;
 }
 
-const pairAgain = () => openPage({ name: "computer" }, { name: "pair" });
-
 /**
  * Mewla for Mac's header in one column (m-ready, m-perm, m-noagent, w-small; win.css `.rh`): 46 high, after the
  * traffic lights (84), the 32 pet and "Brain" over this Mac's name, then the state in words (13/600, its 7 pt dot, no
@@ -404,7 +402,7 @@ function MacColumnHeader() {
         </View>
         <View class="flex-1" />
         <UpdateButton />
-        <View class="shrink-0"><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} capsule={{ short: () => false }} /></View>
+        <View class="shrink-0"><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} capsule /></View>
         <MoreAction ref={menuAnchor.ref} testID="brain-menu" label="Brain's menu" held={menuOpen()} onPress={() => menuOpen.set(true)} />
         </></If>
       </View>
@@ -436,8 +434,15 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
           takes: a whole point on a 1x screen, half on a Retina one (NSH 0.11 lays borders out in whole pixels). */}
       <View class="flex-row items-center gap-1" style={{ height: macApp ? STRIP.height - 0.5 : mac ? 46 : HOME_HEADER_HEIGHT }}>
         <If when={wide()} else={<HoldToSwitch testID="home-cat" label={`Computer, ${current()?.name ?? ""}`}
-            onPress={openCatPage} class="min-h-[48px] shrink-0 flex-row items-center active:opacity-70">
+            onPress={openCatPage} class="min-h-[48px] min-w-0 shrink flex-row items-center pr-2 active:opacity-70">
             <HomeCat />
+            <View class="min-w-0 shrink justify-center">
+              <Text role="header" class="text-title font-bold tracking-title">Brain</Text>
+              <If when={current()?.name}><View class="min-w-0 flex-row items-center gap-0.5">
+                  <Text testID="home-computer" class="shrink text-caption text-muted-foreground line-clamp-1">{current()!.name}</Text>
+                  <Icon name="chevron-down" size={14} tone="faint" />
+                </View></If>
+            </View>
           </HoldToSwitch>}><If when={macApp} else={<View class="min-w-0 shrink-0 justify-center pr-1">
             <Text role="header" class={mac ? head.title : "text-title font-bold tracking-title"}>Brain</Text>
           </View>}>
@@ -446,7 +451,7 @@ function HomeHeaderRow(props: { mac: boolean; head: ReturnType<typeof headerSize
           </If></If>
         {/* The left pane hidden, its name's menu stands here (client/DESIGN.md "Moving between computers"). */}
         <If when={wide() && !leftShown() && canSwitch()}><View class="min-w-0 shrink justify-center pl-1"><ComputerName testID="home-computer" name={current()?.name ?? ""} class={mac ? "text-mac-sub text-muted-foreground" : "text-sub text-muted-foreground"} /></View></If>
-        <If when={!wide()}><StateLine onPairAgain={pairAgain} computer={() => (servers().length > 1 ? current()?.name ?? "" : "")} title={{ class: "text-title font-bold tracking-title" }} line={{ class: "text-caption" }} /></If>
+        <If when={!wide()}><View class="min-w-0 shrink"><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} /></View></If>
         <View class="flex-1" />
         {/* The left pane hidden: the Update button it holds waits here (a test copy's mark stays after the left toggle, DevMark). */}
         <If when={wide() && !leftShown()}><UpdateButton /></If>
@@ -476,31 +481,28 @@ function macBrainRow(): { paddingLeft: number; paddingRight: number } {
 }
 
 /**
- * Brain's capsule header on a phone (SPEC §11): the cat (the computer page), "Brain" over one line on how things
- * stand (`StateLine`: the tray), and ⋯ (Brain's menu).
- * Collapsed it keeps the cat and the state control, short ("● 3" while something needs you or runs, its words
- * otherwise); both still act at once, so it has no tap that only expands, and ⋯ returns at the newest end.
+ * Brain's capsule header on a phone (SPEC §11): the cat (the computer page), "Brain" with the computer's name
+ * under it when there are two or more, the Work button (words only while something is in the way), and ⋯ (Brain's menu).
+ * Collapsed it keeps the cat and the Work button; both still act at once, so it has no tap that only expands, and ⋯ returns at the newest end.
  */
 function BrainCapsule(props: { capsule: ReturnType<typeof createCapsule> }) {
   // With the side rail up the state control and ⋯ are the rail's, and the rail's Brain says where you are: the
   // capsule keeps the cat (the computer page) alone, a 44 circle.
   const collapsed = () => Boolean(rail()) || props.capsule.collapsed();
-  // Large text: no computer name line and the state as its dot and number (core/shell/capsule `capsuleLargeText`).
+  // Large text: no computer name line (core/shell/capsule `capsuleLargeText`).
   const large = () => capsuleLargeText(fontScale());
   const computerName = () => (servers().length > 1 && !large() ? current()?.name ?? "" : "");
-  const brainStyle = { fontSize: CAPSULE.brain.size, lineHeight: CAPSULE.brain.line };
   return (
-    <Capsule testID="home-header" collapsed={collapsed} alone={() => Boolean(rail())} twoLines={() => !large()}>
+    <Capsule testID="home-header" collapsed={collapsed} alone={() => Boolean(rail())} twoLines={() => Boolean(computerName())}>
       <HomeCat size={CAPSULE.cat.size} box={CAPSULE.cat.box} onPress={openCatSideways} />
       <If when={!collapsed()}><>
-          <View testID="home-title" class="min-w-0 flex-1 flex-row" style={{ marginLeft: 2 }}>
-            <If when={!large()} else={<Text role="header" maxFontSizeMultiplier={CAPSULE_TEXT_MAX} class="font-semibold text-foreground line-clamp-1" style={brainStyle}>Brain</Text>}>
-              <StateLine onPairAgain={pairAgain} computer={computerName} capsule title={{ class: "font-semibold text-foreground", style: brainStyle }}
-                line={{ class: "", style: { fontSize: CAPSULE.computer.size, lineHeight: CAPSULE.computer.line } }} />
-            </If>
+          <View testID="home-title" class="min-w-0 shrink justify-center" style={{ marginLeft: 2 }}>
+            <Text role="header" maxFontSizeMultiplier={CAPSULE_TEXT_MAX} class="font-semibold text-foreground line-clamp-1" style={{ fontSize: CAPSULE.brain.size, lineHeight: CAPSULE.brain.line }}>Brain</Text>
+            <If when={computerName()}><Text testID="home-computer" class="text-muted-foreground line-clamp-1" style={{ fontSize: CAPSULE.computer.size, lineHeight: CAPSULE.computer.line }}>{computerName()}</Text></If>
           </View>
+          <View class="flex-1" />
         </></If>
-      <If when={!rail() && (collapsed() || large())}><StateControl onPairAgain={pairAgain} capsule={{ short: () => true }} /></If>
+      <If when={!rail()}><WorkControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} /></If>
       <If when={!collapsed()}><Button ref={menuAnchor.ref} testID="brain-menu" accessibilityLabel="Brain's menu" onPress={() => menuOpen.set(true)}
           class="size-11 items-center justify-center rounded-full active:bg-accent">
           <Icon name="more-horizontal" size={22} tone="ink" />

@@ -41,7 +41,7 @@ it by itself.
 
 ## Find a Session
 
-Tap the state control under **Brain** to open the tray. Sessions sit in it
+Tap the state control next to **Brain** to open the tray. Sessions sit in it
 by what they need (**Needs you**, **In progress**, **Done**), together
 with Brain's Work ([the tray](brain-and-work.md#follow-the-work)). The tray's
 **⋯** has **Services**. Back from a Session returns to the tray,

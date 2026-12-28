@@ -45,6 +45,9 @@ export const CAPSULE = {
   cat: { size: 32, box: 44 },
   brain: { size: 17, line: 22 },
   computer: { size: 13, line: 16 },
+  /** Brain's Work button: the glyph in its 44 target, the ring round it, and the badge with its count, which starts at
+   * `left` in the target so it is clear of the glyph's middle and, at "99+", of ⋯'s dots; `edge` parts it from the ring. */
+  work: { glyph: 18, ring: 30, stroke: 1.75, badge: { size: 16, left: 27, top: 2, edge: 2, padding: 3 }, count: { size: 11, line: 14 } },
   /** In light, a 1 pt contact shadow where white meets white; in dark none. The edge is a 1 pt hairline. */
   lightShadow: "0px 1px 2px rgba(19, 20, 22, 0.06)",
   /** Behind the capsule: canvas down to its bottom edge, then a fade this long (craft V01). */
@@ -95,8 +98,8 @@ export function touchLayout(device: LayoutDevice): boolean {
 }
 
 /**
- * Large text (the phone's font scale past this): Brain's capsule drops the computer's name line and the state control
- * its words for its dot and number, so the 48 high capsule holds "Brain" and the state at one line each (owner 12-11:
+ * Large text (the phone's font scale past this): Brain's capsule drops the computer's name line, so the 48 high
+ * capsule holds "Brain" at one line (owner 12-11:
  * at 2.0 "Brain" was cut at the top, the name at the bottom and "1 needs you" crowded it).
  */
 export const CAPSULE_LARGE_TEXT = 1.3;

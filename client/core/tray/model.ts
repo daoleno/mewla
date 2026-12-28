@@ -157,20 +157,26 @@ export interface StateControlModel {
   ink: boolean;
   /** Pair again has no chevron: its tap goes straight to pairing. */
   chevron: boolean;
-  /** "N need you" and "N running": the N, which a collapsed capsule shows after the dot ("● 3"). */
+  /** "N need you" and "N in progress": the N. */
   count?: number;
   /** "N need you": how many are in progress beside. */
   running?: number;
 }
 
-/** The line under Brain's name: what goes on and what waits for you, "11 in progress · 3 need you". */
-export function stateLineWords(state: StateControlModel): string {
-  return state.kind === "needs" && state.running ? `${state.running} in progress · ${state.words}` : state.words;
-}
+/** The phone's Work button: how many rows are in progress (a ring), what waits for the person (a badge), and both in words for a screen reader. */
+export interface WorkMark { running: number; badge: string; label: string }
 
-/** The state control's words in a collapsed capsule (SPEC §11): the count for need you and running, else the words. */
-export function stateShortWords(state: StateControlModel): string {
-  return (state.kind === "needs" || state.kind === "running") && state.count ? String(state.count) : state.words;
+/**
+ * What the phone's Work button shows, or null while the state stops the person and is said in words (offline,
+ * connecting, pair again, Brain starting or not starting). Requests known while it connects still wait, so they count.
+ * Brain answering in its own chat is no Work: the chat and the cat show it.
+ */
+export function workMark(state: StateControlModel): WorkMark | null {
+  const needs = state.kind === "needs" || state.kind === "connecting" ? state.count ?? 0 : 0;
+  if (!needs && state.kind !== "quiet" && state.kind !== "working" && state.kind !== "running") return null;
+  const running = state.kind === "running" ? state.count ?? 0 : state.running ?? 0;
+  const says = needs && running ? `${running} in progress, ${state.words}` : state.words;
+  return { running, badge: needs > 99 ? "99+" : needs ? String(needs) : "", label: `Work, ${says}` };
 }
 
 export type TrayNoticeAction = "try_again" | "details" | "pair_again" | "open_terminal" | "use_suggested" | "switch_executor";

@@ -4,7 +4,7 @@ Calendar holds reminders, deadlines, events and scheduled agent jobs for the cur
 
 ## Open it
 
-Open the tray (the state control under **Brain**): **Today** shows the next
+Open the tray (the state control next to **Brain**): **Today** shows the next
 three items. Tap **Calendar** for the whole page (on a keyboard, `G` then `C`).
 
 - **Today** lists the day in time order, each run marked done, failed or

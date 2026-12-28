@@ -21,7 +21,7 @@ describe("requests in Brain's thread", () => {
     });
     await app.waitFor("id:request-card", { timeout: 10_000 });
     expect(app.texts()).toContain("Approve");
-    expect(app.texts()).toContain("1 needs you");
+    expect(app.shows("label:Work, 1 needs you")).toBe(true);
     await unfolded(app, "git push origin main");
     // A tap while the list still settles at its end only stops that scroll, as on a phone.
     await app.wait(500);
@@ -30,7 +30,7 @@ describe("requests in Brain's thread", () => {
     expect(framesOf(app.host.posts(), "approval_decision").at(-1)).toMatchObject({ worker_id: "docs", id: "a1", option_id: "allow" });
     expect(app.shows("id:request-card")).toBe(false);
     expect(app.texts()).toContain("Approved");
-    expect(app.texts()).not.toContain("1 needs you");
+    expect(app.shows("id:work-badge")).toBe(false);
   }, 20_000);
 
   test("a delegated permission's card says the daemon's sentence with the command folded behind Show command; its row has no command and no one-tap", async () => {
@@ -144,7 +144,7 @@ describe("requests in Brain's thread", () => {
     expect(app.shows("id:request-card")).toBe(false);
     expect(app.texts()).toContain("Approved");
     expect(app.texts()).toContain("git push origin main");
-    await app.waitUntil(() => !app.texts().includes("1 needs you"));
+    await app.waitUntil(() => !app.shows("id:work-badge"));
   }, 20_000);
 
   // 0.4.28 gate (lane A f25/f26): Claude asked again, word for word, a question answered on another device. Same screen,
@@ -159,13 +159,13 @@ describe("requests in Brain's thread", () => {
       by: { kind: "device", device_name: "Mewla Web" }, asked_at: first, answered_at: "2026-11-25T02:10:04.000Z", anchor: { prompt_id: "p-1" },
     } });
     await app.waitUntil(() => !app.shows("id:request-card"));
-    await app.waitUntil(() => !app.texts().includes("1 needs you"));
+    await app.waitUntil(() => !app.shows("id:work-badge"));
     await app.host.send("app.daemonPush", { type: "worker_session_updated", worker_session: session("docs", { delegated: true, status: "running", updated_at: Date.now() + 1000 }) });
     await app.wait(300);
     await app.host.send("app.daemonPush", { type: "worker_session_updated", worker_session: { ...asking(again), updated_at: Date.now() + 2000 } });
     await app.waitFor("id:request-card", { timeout: 5_000 });
     await unfolded(app, "gh auth login");
-    await app.waitFor("text:1 needs you");
+    await app.waitFor("label:Work, 1 needs you");
   }, 20_000);
 
   test("a delegated Worker's request Brain answered leaves no line; the person's own answer leaves the foot once the thread moves on (owner 11-17)", async () => {
@@ -254,7 +254,7 @@ describe("requests in Brain's thread", () => {
       platform: "android", storage: paired,
       host: phoneHost({ brain, worker_sessions: [session("mine", { approvals: [approval("a3", "touch /tmp/x")] })], conversations: { mine: events }, replies: { approval_decision: { type: "approval_decided" } } }),
     });
-    await app.waitFor("text:1 needs you", { timeout: 10_000 });
+    await app.waitFor("label:Work, 1 needs you", { timeout: 10_000 });
     await app.press("id:state-control");
     await app.press("id:tray-all-sessions");
     await pressUntil(app, "id:session-row", "id:request-card");
@@ -281,7 +281,7 @@ describe("requests in Brain's thread", () => {
       platform: "android", storage: paired,
       host: phoneHost({ brain, worker_sessions: [session("mine", { approvals: [approval("a3", "rm -rf build")] })] }),
     });
-    await app.waitFor("text:1 needs you", { timeout: 10_000 });
+    await app.waitFor("label:Work, 1 needs you", { timeout: 10_000 });
     expect(app.shows("id:request-card")).toBe(false);
   }, 20_000);
 });
@@ -386,7 +386,7 @@ describe("a Work in Brain's thread", () => {
     }) });
     await app.waitFor("text:Plaza fix done, no rollback needed", { timeout: 10_000 });
     await app.wait(300);
-    expect(app.texts()).toContain("1 in progress");
+    expect(app.shows("label:Work, 1 in progress")).toBe(true);
     expect(app.texts()).not.toContain("Needs you");
     expect(app.count("id:request-card")).toBe(0);
     expect(app.count("id:request-open-terminal")).toBe(0);
@@ -514,7 +514,7 @@ describe("a parked Work in Brain's thread (owner 2026-11-19: \"看不懂这个�
     // Parked on something else, it keeps its ring and is never a request.
     expect(app.shows("label:95 percent")).toBe(true);
     expect(app.count("id:work-asks")).toBe(0);
-    expect(app.texts()).not.toContain("1 needs you");
+    expect(app.shows("id:work-badge")).toBe(false);
   }, 20_000);
 });
 
@@ -565,7 +565,7 @@ describe("a real question, as the owner meets it (owner 2026-11-13, shot 11)", (
     expect(app.texts()).toContain("Something else…");
     expect(app.count("id:request-open-terminal")).toBe(0);
     expect(app.count("id:request-card")).toBe(0);
-    expect(app.texts()).toContain("1 needs you");
+    expect(app.shows("label:Work, 1 needs you")).toBe(true);
     await app.press("id:work-asks-choice-Wait for my review");
     await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_action").length > 0);
     expect(framesOf(app.host.posts(), "brain_work_action").at(-1)).toMatchObject({ id: "w4", action: "reply", text: "Wait for my review" });
@@ -639,7 +639,7 @@ describe("a real question, as the owner meets it (owner 2026-11-13, shot 11)", (
     await app.press("id:request-later");
     await app.waitUntil(() => !app.shows("id:request-card"));
     // Still open: the count keeps it, and so does the tray.
-    expect(app.texts()).toContain("1 needs you");
+    expect(app.shows("label:Work, 1 needs you")).toBe(true);
     await app.press("id:state-control");
     await app.waitFor("id:tray-needs");
     await app.press("id:tray-needs >> id:tray-request >> nth=0");

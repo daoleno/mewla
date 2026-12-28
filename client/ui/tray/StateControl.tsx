@@ -1,10 +1,13 @@
-import { computed, Text, View, type Signal } from "nsh";
-import { CAPSULE_TEXT_MAX } from "../../core/shell/capsule";
-import { stateLineWords, stateShortWords, type StateDot } from "../../core/tray/model";
+import { Canvas, computed, createMotion, lifecycle, reduceMotion, Text, View, type Signal } from "nsh";
+import { motion } from "../../core/motion/tokens";
+import { loops } from "../../core/motion/transitions";
+import { CAPSULE, CAPSULE_TEXT_MAX } from "../../core/shell/capsule";
+import { workMark, type StateDot } from "../../core/tray/model";
+import { color } from "../kit/colors";
 import { dense } from "../kit/density";
 import { Icon } from "../kit/Icon";
 import { PRESS, PRESSED } from "../kit/press";
-import { trayOpen } from "../shell/nav";
+import { catOpen, homeShown, trayOpen } from "../shell/nav";
 import { onPhoneLayout, wide } from "../shell/layout";
 import { platform } from "nsh";
 import { openTraySideways } from "./Tray";
@@ -20,47 +23,9 @@ export function StateDotMark(props: { dot: StateDot; /** 7 on a Mac's header (RE
   return <><If when={props.dot === "seal"} else={<If when={props.dot === "ink"} else={<If when={props.dot === "ring"} else={<If when={props.dot === "ok"}><View testID="state-dot-ok" class={`${size} rounded-full bg-ok`} /></If>}><View testID="state-dot-ring" class={`${size} rounded-full border-[1.5px] border-muted-foreground`} /></If>}><View testID="state-dot-ink" class={`${size} rounded-full bg-foreground`} /></If>}><View testID="state-dot-seal" class={`${size} rounded-full bg-seal`} /></If></>;
 }
 
-/**
- * What a header's name says and opens (owner 12-28): "Brain", and under it one line on how things stand, "● 11 in
- * progress · 3 need you", in place of a message for each step a Worker takes. A tap opens or closes the tray, where the
- * Work is; "Pair again" goes straight to pairing. With several computers the line starts with this one's name, which
- * gives way first.
- */
-export function StateLine(props: {
-  onPairAgain: () => void;
-  /** This computer's name; "" for none. */
-  computer: () => string;
-  title: { class: string; style?: { fontSize: number; lineHeight: number } };
-  line: { class: string; style?: { fontSize: number; lineHeight: number } };
-  /** The phone's capsule: no pressed well, the capsule is its surface. */
-  capsule?: boolean;
-  opened?: Signal<boolean>;
-}) {
-  const state = () => tray().state;
-  const opened = props.opened ?? trayOpen;
-  const says = () => state().kind !== "none";
-  const scale = () => (props.capsule ? CAPSULE_TEXT_MAX : undefined);
-  return (
-    <View style={PRESS} activeStyle={PRESSED} testID="state-control" role="button" accessible onPress={() => pressState(props.onPairAgain, opened, Boolean(props.capsule && !props.opened))}
-      accessibilityLabel={["Brain", props.computer(), says() ? stateLineWords(state()) : ""].filter(Boolean).join(", ")}
-      accessibilityHint={state().kind === "pair" ? "Pairs this phone again" : opened() ? "Closes the tray" : "Opens the tray"}
-      accessibilityState={{ expanded: state().kind === "pair" ? undefined : opened() }}
-      class="min-h-[44px] min-w-0 shrink justify-center rounded-md active:opacity-70 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring">
-      <Text role="header" maxFontSizeMultiplier={scale()} class={`${props.title.class} line-clamp-1`} style={props.title.style}>Brain</Text>
-      <If when={says() || props.computer()}><View class="min-w-0 flex-row items-center">
-          <If when={says() && state().dot}><View class="mr-1.5 shrink-0"><StateDotMark dot={state().dot} small /></View></If>
-          <If when={props.computer()}><Text testID="home-computer" maxFontSizeMultiplier={scale()} class={`${props.line.class} min-w-0 shrink text-muted-foreground line-clamp-1`} style={props.line.style}>{props.computer()}</Text></If>
-          <If when={says() && props.computer()}><Text maxFontSizeMultiplier={scale()} class={`${props.line.class} shrink-0 text-muted-foreground`} style={props.line.style}>{" · "}</Text></If>
-          <If when={says()}><Text testID="state-words" maxFontSizeMultiplier={scale()} class={`${props.line.class} shrink-0 line-clamp-1 ${state().ink ? "text-foreground" : "text-muted-foreground"}`} style={props.line.style}>{stateLineWords(state())}</Text></If>
-        </View></If>
-    </View>
-  );
-}
-
 function pressState(onPairAgain: () => void, opened: Signal<boolean>, sideways: boolean) {
-  if (tray().state.kind === "none") return;
   if (tray().state.kind === "pair") return onPairAgain();
-  // On a phone its page comes in from the right (and a finger moving right sends it back).
+  // On a phone its page comes in from the right, where this control is (and a finger moving right sends it back).
   if (!opened() && sideways && onPhoneLayout() && !wide() && platform.os !== "web") return openTraySideways();
   opened.set(!opened());
 }
@@ -74,9 +39,9 @@ export function StateControl(props: {
   onPairAgain: () => void;
   /**
    * In a capsule header (SPEC §11): no pill and no chevron, the capsule is its surface; 44 high, 15/600, the
-   * dot 7 before the words. `short`: collapsed, need you and running give way to their dot and number ("● 3").
+   * dot 7 before the words.
    */
-  capsule?: { short: () => boolean };
+  capsule?: boolean;
   /** The tray it opens: home's (`trayOpen`) unless it has its own (the Mac's perch). */
   opened?: Signal<boolean>;
 }) {
@@ -95,11 +60,74 @@ export function StateControl(props: {
           <StateDotMark dot={state().dot} />
           <Text testID="state-words" class={`text-sub font-semibold line-clamp-1 ${state().ink ? "text-foreground" : "text-muted-foreground"}`}>{state().words}</Text>
           <If when={state().chevron} else={<View class="w-1" />}><Icon name={opened() ? "chevron-up" : "chevron-down"} size={16} tone="faint" /></If>
-        </View>}>{(capsule) => <View class="h-[44px] flex-row items-center justify-center pl-2 pr-2.5" style={{ gap: size.gap }}>
+        </View>}><View class="h-[44px] flex-row items-center justify-center pl-2 pr-2.5" style={{ gap: size.gap }}>
           <StateDotMark dot={state().dot} small={size.small} />
           <Text testID="state-words" maxFontSizeMultiplier={CAPSULE_TEXT_MAX} class={`${size.words} font-semibold ${state().ink ? "text-foreground" : "text-muted-foreground"}`}>
-            {capsule().short() ? stateShortWords(state()) : state().words}
+            {state().words}
           </Text>
-        </View>}</If>
+        </View></If>
     </View></If></>;
+}
+
+const WORK = CAPSULE.work;
+/** What stands in the middle of the button's target starts this far in. */
+const inset = (size: number) => (CAPSULE.control - size) / 2;
+
+/**
+ * The phone capsule's Work button (owner 12-28: no words for how things stand): one glyph before ⋯. A thin ring turns
+ * round it while something runs, a red badge counts what waits for the person, and it is the bare glyph when neither.
+ * A tap opens Work. Only what stops the person is said in words (`StateControl`): offline, connecting, pair again,
+ * Brain starting or not starting.
+ */
+export function WorkControl(props: { onPairAgain: () => void }) {
+  const mark = () => workMark(tray().state);
+  return <><If when={tray().state.kind !== "none"}><If when={Boolean(mark())} else={<StateControl onPairAgain={props.onPairAgain} capsule />}>
+      <View style={{ ...PRESS, width: CAPSULE.control, height: CAPSULE.control }} activeStyle={PRESSED} testID="state-control" role="button" accessible onPress={() => pressState(props.onPairAgain, trayOpen, true)}
+        accessibilityLabel={mark()?.label ?? ""} accessibilityHint={trayOpen() ? "Closes the tray" : "Opens the tray"} accessibilityState={{ expanded: trayOpen() }}
+        class="shrink-0 items-center justify-center overflow-visible rounded-full active:bg-accent hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
+        <If when={(mark()?.running ?? 0) > 0}><RunningRing /></If>
+        <Icon name="list" size={WORK.glyph} tone="ink" />
+        <If when={mark()?.badge}>{(badge) => <View testID="work-badge" class="absolute items-center justify-center rounded-full border-sheet-surface bg-seal"
+            style={{ left: WORK.badge.left - WORK.badge.edge, top: WORK.badge.top - WORK.badge.edge, height: WORK.badge.size + 2 * WORK.badge.edge, minWidth: WORK.badge.size + 2 * WORK.badge.edge, borderWidth: WORK.badge.edge, paddingHorizontal: WORK.badge.padding, pointerEvents: "none" }}>
+            <Text testID="work-badge-count" maxFontSizeMultiplier={1} class="font-semibold text-seal-foreground" style={{ fontSize: WORK.count.size, lineHeight: WORK.count.line, fontVariant: ["tabular-nums"] }}>{badge()}</Text>
+          </View>}</If>
+      </View>
+    </If></If></>;
+}
+
+/**
+ * Something runs: a quarter of the ring turning slowly on its track. It turns only while it can be seen: with the app
+ * behind, a page or the tray over it, or reduced motion, the same part of the ring stands still and nothing ticks.
+ */
+function RunningRing() {
+  const turns = computed(() => loops("slide", reduceMotion()) && lifecycle() === "active" && homeShown() && !trayOpen() && !catOpen());
+  return (
+    <View testID="work-ring" accessibilityElementsHidden class="absolute" style={{ left: inset(WORK.ring), top: inset(WORK.ring), width: WORK.ring, height: WORK.ring, pointerEvents: "none" }}>
+      <If when={turns()} else={<RingArc />}><Turning /></If>
+    </View>
+  );
+}
+
+function Turning() {
+  const move = createMotion({ enter: { keyframes: { rotate: [0, 360] }, duration: motion.icon.spin, easing: "linear", iterations: "infinite" } });
+  return <View testID="work-ring-turning" style={{ width: WORK.ring, height: WORK.ring, ...move.style }}><RingArc /></View>;
+}
+
+/** The track and a quarter of it, which stands still at the bottom left: at the top right the badge would hide it. */
+function RingArc() {
+  return (
+    <Canvas style={{ width: WORK.ring, height: WORK.ring }} draw={(cx, s) => {
+      const r = (Math.min(s.width, s.height) - WORK.stroke) / 2;
+      cx.lineWidth = WORK.stroke;
+      cx.strokeStyle = color("track");
+      cx.beginPath();
+      cx.arc(s.width / 2, s.height / 2, r, 0, Math.PI * 2);
+      cx.stroke();
+      cx.strokeStyle = color("ink");
+      cx.lineCap = "round";
+      cx.beginPath();
+      cx.arc(s.width / 2, s.height / 2, r, Math.PI / 2, Math.PI);
+      cx.stroke();
+    }} />
+  );
 }

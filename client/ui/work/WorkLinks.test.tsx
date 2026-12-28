@@ -40,7 +40,7 @@ async function linkedWork() {
   forgetProcessMemory();
   const app = await open(APP, { host: phoneHost(daemon), storage: paired, platform: "android", network: expoTokenService });
   await app.waitFor("id:composer");
-  await app.waitUntil(() => app.texts().some((text) => /needs? you/.test(text)), { timeout: 10_000 });
+  await app.waitUntil(() => app.shows("id:work-badge"), { timeout: 10_000 });
   await app.host.send("links.open", { url: "mewla://brain/work/w-q" });
   await app.waitFor("id:work-ask");
   await app.waitUntil(() => framesOf(app.host.posts(), "brain_work_detail").length >= 1);

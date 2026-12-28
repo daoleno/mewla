@@ -13,7 +13,7 @@ before acting on it.
 
 ## What the app tells you
 
-The state control under **Brain** shows the computer's state; tap it for the
+The state control next to **Brain** shows the computer's state; tap it for the
 tray, which says why and offers the fix.
 
 | State control | Fix |

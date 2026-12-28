@@ -73,7 +73,7 @@ function PerchHeader() {
       </View>
       <View class="flex-1" />
       {/* The words with their dot, no pill (as in the phone's capsule header). */}
-      <StateControl capsule={{ short: () => false }} opened={perchTrayOpen} onPairAgain={() => { openInWindow(); openPage({ name: "computer" }, { name: "pair" }); }} />
+      <StateControl capsule opened={perchTrayOpen} onPairAgain={() => { openInWindow(); openPage({ name: "computer" }, { name: "pair" }); }} />
       <If when={perchDetached()} else={<Button testID="perch-open-window" accessibilityLabel="Open in window" onPress={openInWindow}
           class="items-center justify-center rounded-md hover:bg-accent active:bg-accent" style={{ width: 26, height: 26 }}>
           <Icon name="expand" size={16} tone="ink" />

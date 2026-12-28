@@ -5,7 +5,7 @@ import { listTime } from "../sessions/listRow";
 import { catState } from "../pets/cat";
 import { workListOf, type WorkList } from "../work/list";
 import { workWorkerLines } from "../work/workers";
-import { backMark, filterTray, projectsOf, requestNamed, requestsOf, sessionRow, stateLineWords, stateShortWords, trayModel, type TrayInput } from "./model";
+import { backMark, filterTray, projectsOf, requestNamed, requestsOf, sessionRow, trayModel, workMark, type StateControlModel, type TrayInput } from "./model";
 import { workDetailWorkerRow } from "../work/workers";
 import { answeredKeys, parseAnsweredRequest } from "../timeline/answered";
 
@@ -125,25 +125,28 @@ describe("tray model", () => {
     // Audit 11-13 (r18-14, duo2-14): the capsule said "All quiet" beside "Working · 2s" in the chat.
     const working = trayModel(input({ brainTurn: true }));
     expect(working.state).toMatchObject({ kind: "working", words: "Working", dot: "ink", ink: true });
-    expect(stateShortWords(working.state)).toBe("Working");
     // In progress rows and requests still say what they are; the turn's end is quiet again.
     expect(trayModel(input({ brainTurn: true, workers: [worker("a")] })).state.kind).toBe("running");
     expect(trayModel(input({ brainTurn: false })).state.kind).toBe("quiet");
   });
 
-  test("the line under Brain's name says what goes on and what waits for you", () => {
-    const say = (needs: number, running: number) => stateLineWords({ kind: "needs", words: needs === 1 ? "1 needs you" : `${needs} need you`, dot: "seal", ink: true, chevron: true, count: needs, running });
-    expect(say(3, 11)).toBe("11 in progress · 3 need you");
-    expect(say(1, 0)).toBe("1 needs you");
-    expect(stateLineWords({ kind: "running", words: "2 in progress", dot: "ink", ink: true, chevron: true, count: 2 })).toBe("2 in progress");
-    expect(stateLineWords({ kind: "quiet", words: "All quiet", dot: null, ink: false, chevron: true })).toBe("All quiet");
+  test("the phone's Work button: a ring for what runs, a count for what needs you, words only while something is in the way", () => {
+    const state = (kind: StateControlModel["kind"], words: string, more: Partial<StateControlModel> = {}): StateControlModel => ({ kind, words, dot: null, ink: true, chevron: true, ...more });
+    expect(workMark(state("quiet", "All quiet"))).toEqual({ running: 0, badge: "", label: "Work, All quiet" });
+    expect(workMark(state("quiet", "4 waiting"))).toEqual({ running: 0, badge: "", label: "Work, 4 waiting" });
+    expect(workMark(state("running", "3 in progress", { count: 3 }))).toEqual({ running: 3, badge: "", label: "Work, 3 in progress" });
+    expect(workMark(state("needs", "1 needs you", { count: 1, running: 0 }))).toEqual({ running: 0, badge: "1", label: "Work, 1 needs you" });
+    expect(workMark(state("needs", "12 need you", { count: 12, running: 3 }))).toEqual({ running: 3, badge: "12", label: "Work, 3 in progress, 12 need you" });
+    expect(workMark(state("needs", "100 need you", { count: 100 }))?.badge).toBe("99+");
+    expect(workMark(state("needs", "99 need you", { count: 99 }))?.badge).toBe("99");
+    // Brain answering in its own chat is no Work.
+    expect(workMark(state("working", "Working"))).toEqual({ running: 0, badge: "", label: "Work, Working" });
+    // Requests known while it connects still wait for the person.
+    expect(workMark(state("connecting", "2 need you", { count: 2 }))?.badge).toBe("2");
+    for (const [kind, words] of [["connecting", "Connecting…"], ["offline", "Offline"], ["pair", "Pair again"], ["starting", "Starting…"], ["cant_start", "Can't start"]] as const) expect(workMark(state(kind, words))).toBeNull();
   });
 
-  test("a collapsed capsule says the count for running and need you, the words otherwise (SPEC §11)", () => {
-    expect(stateShortWords({ kind: "running", words: "3 in progress", dot: "ink", ink: true, chevron: true, count: 3 })).toBe("3");
-    expect(stateShortWords({ kind: "needs", words: "2 need you", dot: "seal", ink: true, chevron: true, count: 2 })).toBe("2");
-    expect(stateShortWords(trayModel(input()).state)).toBe("All quiet");
-    expect(stateShortWords({ kind: "offline", words: "Offline", dot: "ring", ink: false, chevron: true })).toBe("Offline");
+  test("the state has the number of rows in progress", () => {
     expect(trayModel(input({ workers: [worker("a"), worker("b")] })).state.count).toBe(2);
   });
 

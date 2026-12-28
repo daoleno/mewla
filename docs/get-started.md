@@ -75,8 +75,8 @@ one. `mewla web` opens Mewla in this computer's browser, already paired.
 
 ## 4. Start a Session
 
-Tap the state control under **Brain** at the top (it reads **All quiet**
-when nothing runs), then **+**. Pick a repository and an agent, and ask it
+Tap the Work button at the top, before **⋯** (in a wider window, the state control
+next to **Brain**), then **+**. Pick a repository and an agent, and ask it
 something small.
 
 The **Chat / Terminal** switch in its header changes the view; at your desk,
@@ -101,7 +101,7 @@ in [Brain and Work](brain-and-work.md).
 
 - **The cat** (top left): this computer, **Needs fixing**, your other
   **Computers**, **Screen**, **Extensions**, **Permissions** and **Settings**.
-- **The state control** (the line under **Brain**): the tray of what **Needs you**,
+- **The Work button** (before **⋯**; in a wider window, the state control next to **Brain**): the tray of what **Needs you**,
   is **In progress**, **Waiting** or **Done**, with **+**, **Calendar** and
   **All Sessions**.
 - **⋯** (top right): Brain's menu, with **Model** and **New chat**.

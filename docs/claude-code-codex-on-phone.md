@@ -12,7 +12,7 @@ when they stop to ask.
 
 ## Start one
 
-Tap the state control under **Brain**, then **+**. Pick a repository, tap
+Tap the state control next to **Brain**, then **+**. Pick a repository, tap
 **Claude** or **Codex**, say what it should do in **Task** and tap **Start**.
 Other agents and your own commands work the same way
 ([Sessions](sessions.md#start-a-session)).

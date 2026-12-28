@@ -22,7 +22,7 @@ async function workApp(daemon: Record<string, unknown> = { brain: brain() }) {
   const app = await open(APP, { host: phoneHost(daemon), storage: paired, platform: "android", network: expoTokenService });
   await app.waitFor("id:composer");
   // Brain's snapshot is in: the state control counts what waits on you.
-  await app.waitUntil(() => app.texts().some((text) => /needs? you/.test(text)), { timeout: 10_000 });
+  await app.waitUntil(() => app.shows("id:work-badge"), { timeout: 10_000 });
   return app;
 }
 
@@ -135,8 +135,9 @@ describe("Brain's Work", () => {
       wait_for: "brain-thread:b1", wake: { kind: "user_input", ref: "brain-thread:b1" }, summary: "worker_stalled: stopped", attention_since: now(), updated_at: now() };
     const app = await open(APP, { host: phoneHost({ brain: { chat_thread_id: "t-now", host_worker: { id: "brain-host", name: "Brain", cwd: "/home/me", command: "claude", started_at: now() }, current_work: [parked] } }), storage: paired, platform: "android", network: expoTokenService });
     await app.waitFor("id:composer");
-    await app.waitFor("text:1 waiting", { timeout: 10_000 });
+    await app.waitFor("label:Work, 1 waiting", { timeout: 10_000 });
     expect(app.texts().some((text) => /needs? you/i.test(text))).toBe(false);
+    expect(app.shows("id:work-badge")).toBe(false);
     expect(app.count("id:home-cat-dot")).toBe(0);
     await openWork(app, "w-e");
     expect(app.texts().some((text) => text.startsWith("Waiting"))).toBe(true);

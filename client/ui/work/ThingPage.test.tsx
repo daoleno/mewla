@@ -21,7 +21,7 @@ const brain = (work_list: unknown, current_work: unknown[] = []) => ({ host_work
 async function page(work_list: unknown = list, current_work: unknown[] = []) {
   const app = await open(APP, { host: phoneHost({ brain: brain(work_list, current_work), replies: { brain_work_shown_set: { type: "brain_work_shown_set", work_id: "w-shed" } } }), storage: paired, platform: "android", network: expoTokenService });
   await app.waitFor("id:composer");
-  await app.waitFor("text:2 in progress");
+  await app.waitFor("label:Work, 2 in progress");
   await app.press("id:state-control");
   await app.waitFor("id:tray-progress");
   return app;
