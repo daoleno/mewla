@@ -711,7 +711,7 @@ export function Home(props: { perch?: PerchHome } = {}) {
   // What's New waits while Brain's composer holds a draft.
   effect(() => brainComposing.set(text.text().trim().length > 0));
   // Brain's thread is never rewound: an edited message goes out as a new one.
-  const editor = createMessageEdit({ text, brain: true, messageRewind: () => false, send: (value) => brainChat()?.send(value) });
+  const editor = createMessageEdit({ text, brain: true, messageRewind: () => false, send: (value, answers) => brainChat()?.send(value, [], answers?.work, answers?.reply) });
   const handlers = {
     onUserMessage: (item: Parameters<typeof editOnTap>[0]) => {
       if (!untracked(routedBrainThread)) editOnTap(item, { editor, connected: untracked(connection) === "connected", running: untracked(activity)?.status === "running" });
