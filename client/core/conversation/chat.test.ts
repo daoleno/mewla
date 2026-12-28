@@ -402,7 +402,7 @@ describe("Chat", () => {
     await wait(10);
     closed.close();
 
-    const { chat, socket } = await open(storage);
+    const { chat, socket, transport: back } = await open(storage);
     snapshot(socket, 1, []);
     for (let n = 1; n <= 3; n += 1) {
       await until(() => sent(socket, "send_input").length === n);
@@ -415,5 +415,6 @@ describe("Chat", () => {
     ]);
     chat.close();
     transport.close();
+    back.close();
   });
 });
