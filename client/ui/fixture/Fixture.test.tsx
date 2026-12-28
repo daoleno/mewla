@@ -24,7 +24,7 @@ describe("the mock's scenario on the app (the fidelity sheet's fixture)", () => 
   test("no reminder of the scenario covers the app, whatever the time of day", async () => {
     for (const hour of [15, 18]) {
       const app = await open(APP, { platform: "android", storage, host: phoneHost({}), clock: { time: new Date().setHours(hour, 5, 0, 0) } });
-      await app.waitFor("label:Work, 11 in progress, 3 need you", { timeout: 10_000 });
+      await app.waitFor("text:3 need you", { timeout: 10_000 });
       await app.wait(2_000);
       expect(app.shows("id:calendar-alert-card")).toBe(false);
       await app.press("id:state-control");
@@ -34,7 +34,7 @@ describe("the mock's scenario on the app (the fidelity sheet's fixture)", () => 
 
   test("the tray lists the mock's Sessions and what needs you", async () => {
     const app = await fixture();
-    await app.waitFor("label:Work, 11 in progress, 3 need you", { timeout: 10_000 });
+    await app.waitFor("text:3 need you", { timeout: 10_000 });
     await app.press("id:state-control");
     await app.waitFor("text:Cache layer for the catalogue API", { timeout: 10_000 });
     for (const name of ["Flaky checkout test", "German translation"]) expect(app.texts().join("\n")).toContain(name);

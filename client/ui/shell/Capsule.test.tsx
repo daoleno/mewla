@@ -1,4 +1,4 @@
-import { describe, expect, open, test, type App } from "nsh/test";
+import { describe, expect, open, test } from "nsh/test";
 import { answering, framesOf, paired, phoneHost, pressUntil } from "../testing/fixtures";
 
 const APP = "../FakeDaemonApp.tsx";
@@ -211,24 +211,25 @@ describe("Brain's capsule header (SPEC §11)", () => {
   async function brainChat() {
     const app = await open(APP, { platform: "android", storage: paired, host: phoneHost({ brain, worker_sessions: [busy], conversations: { "brain-host": thread } }) });
     await app.waitFor("id:brain-chat", { timeout: 10_000 });
-    await app.waitFor("label:Work, 1 in progress", { timeout: 10_000 });
+    await app.waitFor("text:1 in progress", { timeout: 10_000 });
     await app.wait(300);
     return app;
   }
 
-  test("collapses to the cat and the Work button while the person reads; both still act; ⋯ returns at the newest end", async () => {
+  test("collapses to the cat and the short state while the person reads; both still act; ⋯ returns at the newest end", async () => {
     const app = await brainChat();
     expect(app.shows("id:capsule")).toBe(true);
     expect(app.shows("id:home-title")).toBe(true);
     expect(app.shows("id:brain-menu")).toBe(true);
     await app.scroll("id:brain-chat", -300);
     await app.waitFor("id:capsule-collapsed");
-    // The cat and the Work button stay, its ring too; "Brain" and ⋯ are gone.
+    // The cat and the state control stay, the state short ("● 1"); "Brain" and ⋯ are gone.
     expect(app.shows("id:home-cat")).toBe(true);
-    expect(app.shows("id:capsule-collapsed >> id:work-ring")).toBe(true);
+    expect(app.texts()).toContain("1");
+    expect(app.shows("text:1 in progress")).toBe(false);
     expect(app.shows("id:home-title")).toBe(false);
     expect(app.shows("id:brain-menu")).toBe(false);
-    // The Work button still opens the tray at once: no tap that only expands.
+    // The state control still opens the tray at once: no tap that only expands.
     await app.press("id:state-control");
     await app.waitFor("id:tray-row");
     await app.back();
@@ -237,88 +238,8 @@ describe("Brain's capsule header (SPEC §11)", () => {
     await app.scroll("id:brain-chat", 2000);
     await app.waitFor("id:capsule");
     expect(app.shows("id:brain-menu")).toBe(true);
-    expect(app.shows("id:capsule >> id:work-ring")).toBe(true);
+    expect(app.shows("text:1 in progress")).toBe(true);
   }, 30_000);
-
-  // Owner 12-28: no words for how things stand. A ring while something runs, a red count of what waits for the person.
-  const work = (id: string, needs = false) => ({ work_id: id, revision: 1, title: id, status: needs ? "needs_input" : "running", progress_mode: needs ? "waiting" : "owned", unread_result: false, updated_at: new Date().toISOString(),
-    ...(needs ? { question: `${id}?`, attention_since: new Date().toISOString() } : {}) });
-  async function header(current_work: unknown[], options: Record<string, unknown> = {}, storage: Record<string, string> = paired) {
-    const app = await open(APP, { platform: "android", width: 390, height: 844, storage, host: phoneHost({ brain: { ...brain, current_work }, conversations: { "brain-host": thread } }), ...options });
-    await app.waitFor("id:brain-chat", { timeout: 10_000 });
-    await app.waitFor("id:state-control", { timeout: 10_000 });
-    return app;
-  }
-  const said = (app: App) => app.texts("id:home-header").join("").replace(/^Brain(?=\d)/, "Brain ");
-
-  test("the Work button has no words: bare, a ring, a red count, both; a screen reader hears how things stand", async () => {
-    const run = [work("a"), work("b")];
-    const cases = [
-      { of: [], label: "Work, All quiet", ring: false, says: "Brain" },
-      { of: run, label: "Work, 2 in progress", ring: true, says: "Brain" },
-      { of: [work("q", true)], label: "Work, 1 needs you", ring: false, says: "Brain 1" },
-      { of: [...run, ...Array.from({ length: 12 }, (_, i) => work(`q${i}`, true))], label: "Work, 2 in progress, 12 need you", ring: true, says: "Brain 12" },
-    ];
-    for (const c of cases) {
-      const app = await header(c.of);
-      await app.waitFor(`label:${c.label}`, { timeout: 10_000 });
-      expect(app.shows("id:work-ring")).toBe(c.ring);
-      expect(said(app)).toBe(c.says);
-      // One line: the capsule's height for one, and "Brain" and the button centred on it.
-      const middle = (id: string) => { const box = app.layout(id)!; return box.y + box.height / 2; };
-      expect(app.layout("id:capsule")!.height).toBe(48);
-      expect(Math.abs(middle("id:home-title") - middle("id:capsule"))).toBeLessThanOrEqual(0.5);
-      expect(Math.abs(middle("id:state-control") - middle("id:capsule"))).toBeLessThanOrEqual(0.5);
-      const button = app.layout("id:state-control")!;
-      expect([button.width, button.height]).toEqual([44, 44]);
-      expect(button.x + button.width).toBe(app.layout("id:brain-menu")!.x);
-      await app.press("id:state-control");
-      await app.waitFor("id:tray");
-    }
-  }, 60_000);
-
-  test("a count over 99 says 99+ and stays inside the capsule, clear of ⋯'s dots", async () => {
-    const app = await header([work("a"), ...Array.from({ length: 120 }, (_, i) => work(`q${i}`, true))]);
-    await app.waitFor("text:99+", { timeout: 10_000 });
-    const badge = app.layout("id:work-badge")!, capsule = app.layout("id:capsule")!, menu = app.layout("id:brain-menu")!;
-    expect(badge.clipped).toBe(false);
-    expect(badge.y).toBeGreaterThan(capsule.y);
-    // ⋯'s first dot starts 15 into its 44 target.
-    expect(badge.x + badge.width).toBeLessThan(menu.x + 15);
-  }, 30_000);
-
-  test("the ring turns only while it can be seen: not behind the tray or a page, nor with the app away, nor with reduced motion", async () => {
-    const app = await header([work("a")]);
-    await app.waitFor("id:work-ring-turning", { timeout: 10_000 });
-    const still = async () => {
-      await app.waitUntil(() => !app.shows("id:work-ring-turning"));
-      expect(app.count("id:work-ring-turning")).toBe(0);
-    };
-    await app.setLifecycle("background");
-    await still();
-    expect(app.shows("id:work-ring")).toBe(true);
-    await app.setLifecycle("active");
-    await app.waitFor("id:work-ring-turning");
-    await app.press("id:state-control");
-    await app.waitFor("id:tray");
-    await still();
-    await app.back();
-    await app.waitFor("id:work-ring-turning");
-    await app.host.send("links.open", { url: "mewla://settings" });
-    await still();
-    const calm = await header([work("a")], { reducedMotion: true });
-    await calm.waitFor("id:work-ring", { timeout: 10_000 });
-    expect(calm.shows("id:work-ring-turning")).toBe(false);
-  }, 60_000);
-
-  test("only what stops the person is said in words: offline has them, and no ring", async () => {
-    const app = await header([work("a")]);
-    await app.waitFor("id:work-ring", { timeout: 10_000 });
-    await app.host.send("app.daemonDown");
-    await app.waitUntil(() => app.texts("id:state-control").some((text) => /^(Connecting|Offline)/.test(text)), { timeout: 20_000 });
-    expect(app.shows("id:work-ring")).toBe(false);
-    await app.waitUntil(() => app.texts("id:state-control").some((text) => text.startsWith("Offline")), { timeout: 30_000 });
-  }, 60_000);
 
   test("one more thing that needs the person brings it back", async () => {
     const app = await brainChat();

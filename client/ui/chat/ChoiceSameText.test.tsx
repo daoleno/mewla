@@ -14,7 +14,7 @@ describe("two requests with the same words", () => {
       replies: { answer_prompt: { type: "prompt_answered" } } }) });
     await app.waitFor("id:request-card", { timeout: 10_000 });
     await app.wait(500);
-    expect(app.shows("label:Work, 2 need you")).toBe(true);
+    expect(app.texts()).toContain("2 need you");
     expect(app.count("id:request-stacked")).toBe(1);
     await app.press("id:choice-option-0");
     await app.waitFor("id:choice-submit");
@@ -23,7 +23,7 @@ describe("two requests with the same words", () => {
     const first = framesOf(app.host.posts(), "answer_prompt");
     expect(first).toHaveLength(1);
     // The one that asked first is answered; the other still waits, as one request.
-    expect(app.shows("label:Work, 1 needs you")).toBe(true);
+    expect(app.texts()).toContain("1 needs you");
     expect(app.shows("id:request-card")).toBe(true);
     await app.press("id:choice-option-1");
     await app.waitFor("id:choice-submit");
@@ -34,6 +34,6 @@ describe("two requests with the same words", () => {
     expect(posts.find((p) => p.worker_id === "one")!.prompt_answer.answers).toEqual([{ selected: [0], other: "" }]);
     expect(posts.find((p) => p.worker_id === "two")!.prompt_answer.answers).toEqual([{ selected: [1], other: "" }]);
     await app.waitUntil(() => !app.shows("id:request-card"), { timeout: 5_000 });
-    expect(app.shows("id:work-badge")).toBe(false);
+    expect(app.texts()).not.toContain("1 needs you");
   }, 40_000);
 });

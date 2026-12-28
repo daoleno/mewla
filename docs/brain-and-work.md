@@ -49,12 +49,10 @@ refusing shows **Not sent**, with **Send again** and **Delete**.
 
 ## Follow the Work
 
-**The state control**, next to **Brain** in the header, says how things stand. On
-a phone it is the Work button before **⋯**: a ring turns round it while something
-runs, a red number counts what needs you, and it says words only when something is
-in the way ("Connecting…", "Offline", "Pair again"). In a wider window it says "All
-quiet", "3 in progress", "2 need you" or "4 waiting". A Work with three Workers
-counts once. Tap it to open the tray; while offline the tray gives the reason with **Try again**. On a
+**The state control**, next to **Brain** in the header, says how things stand:
+"All quiet", "3 in progress", "2 need you", "4 waiting", or the connection ("Connecting…",
+"Offline", "Pair again"). A Work with three Workers counts once. Tap it to open
+the tray; while offline the tray gives the reason with **Try again**. On a
 phone, a swipe to the left on Brain's chat opens the tray from the right (where
 the control is), and a swipe to the right on the tray, from the first project
 tab, closes it; project tabs themselves swipe left and right.
@@ -62,8 +60,8 @@ tab, closes it; project tabs themselves swipe left and right.
 **Brain's chat holds what is for you**: its answers, results with their pictures,
 pages and files, failures, what it asks you, cards, and anything you asked to
 hear. A message in which Brain only says where a Worker stands (started, sent
-back, being checked) is not in it: on the phone the ring round the Work button
-says something runs, on a computer the Work list beside the chat shows it, and the Work's
+back, being checked) is not in it: on the phone the state control
+says how many run, on a computer the Work list beside the chat shows it, and the Work's
 page lists those words with their times under **Process**. Such a message stays
 in the chat when you wrote while Brain was on it, when the Work ended, failed or
 was left with no Worker, and when the Work's page does not list it. Workers'

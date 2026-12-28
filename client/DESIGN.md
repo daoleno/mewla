@@ -126,19 +126,11 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   browser: `phoneLayout`, NSH's phone idiom) no page has a bar: one
   opaque shape floats 6 below the status bar and 8 from the sides, over a canvas
   strip. Brain: the cat, "Brain" (the computer's name under it with two or more),
-  the Work button (`WorkControl`), ⋯. The Work button says how things stand without
-  words (owner 12-28): one glyph, the same when nothing runs or waits, so Work is
-  always in one place; a thin ring turning slowly round it while something runs, and
-  a red badge with how many wait for the person (99+ at most), over the ring. The
-  ring turns only while it can be seen, and stands still with reduced motion; the
-  words are its label for a screen reader. Brain answering in its own chat is no
-  Work: the chat and the cat show it. Only what stops the person is said in words
-  in its place (`StateControl`): offline, connecting, pair again, Brain starting or
-  not starting. A Session: Back, the agent's mark (a red
+  the state control without its pill, ⋯. A Session: Back, the agent's mark (a red
   dot while it needs you), the name, the view button, ⋯. Both collapse while the
   person reads (moved 24 from where the content last rested, away from the newest
   end) and expand at the newest end, on a tap, or when something needs the person;
-  Brain's collapsed keeps the cat and the Work button, a Session's Back, the
+  Brain's collapsed keeps the cat and a short state ("● 3"), a Session's Back, the
   mark and the name. The terminal starts collapsed. Every other pushed page
   (`NavPage`) has the compact capsule, as wide as what it holds and never a
   hollow middle: Back, the title once the page's own title has scrolled under
@@ -154,7 +146,7 @@ Brain and a Session draw the same rows (`ui/chat`, soft-final SPEC §1.7):
   it. Its title row is "Work", then the options glyph (Services) and +,
   on the phone, the wide pane and the Mac's pane alike. The counts are on the
   section labels, a quiet number at the right ("Needs you 1", "New 1",
-  "In progress 22"); the Work button above keeps its ring and its red count. Owner
+  "In progress 22"); the state control above keeps "1 needs you". Owner
   2026-12-11: the title used to be the sentence "22 running, 1 needs you",
   which wrapped at large text and only repeated the sections and the state
   control, and before that a measured form of it (`core/tray/counts.ts`,
@@ -393,7 +385,7 @@ screen at rest, no setting and no words that explain.
   anywhere on Brain's thread (not only from an edge), a finger moving right
   brings the cat's page (the computer page) in from the left, where the cat
   is; a finger moving left brings Work (the tray) in from the right, where its
-  button is. The taps on the cat and on the Work button bring them
+  state control is. The taps on the cat and on the state control bring them
   the same way. Both are Home's own overlays (`ui/home/CatPanel.tsx`, the
   tray), not stack pushes: the pages they open (Settings, a Session…) push
   over Brain, and Back from them lands on the open overlay again. Back closes
@@ -507,8 +499,7 @@ wide (an open foldable, a 1280 dp phone on its side) draws the detail's title un
    double-tap to reset to 320, ← and → in steps of 16 while it has the focus.
    The width is kept on the device (`mewla.wide.paneWidth`).
 5. **Brain's header on wide** is "Brain" and ⋯ only: the cat, the computer's
-   name and the state control live in the pane. Its line under the name is the
-   connection ("Online"): what goes on is the Work list right below it.
+   name and the state control live in the pane.
 6. **Reading columns.** On wide a page's content sits in its column
    (`NavPage` `column`, `PAGE_COLUMN_WIDTH`): list pages 680 (`page`), threads
    and their composer 760 (`reading`), and the whole pane (`full`) for the
@@ -889,7 +880,7 @@ that itself ends with Brain's progress line leaves, and the tool steps of a turn
 none of whose messages stays. The daemon decides it from the stored chat and the
 records, so a row has one place on every device and page; a turn's rows wait until
 its end is stored, for 10 s at most, so none is drawn and then taken away. The
-phone's Work button (on wide, the pane's Work list) says that something runs; the Work's page
+header's state control (on wide, the pane's Work list) says what runs; the Work's page
 has Brain's words in Process. A marked message still stays when the person wrote in its turn, when
 a Work was closed in it, on a failure, with no Worker left on the Work, with no
 recorded end, and when the Work's page does not list it. Asks, cards (a Worker's

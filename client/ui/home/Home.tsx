@@ -67,7 +67,7 @@ import { MacNoAgent } from "../mac/NoAgent";
 import { MacReady } from "../mac/Ready";
 import { MacWaking } from "../mac/Starting";
 import { macLightsRow } from "../mac/local";
-import { StateControl, WorkControl } from "../tray/StateControl";
+import { StateControl } from "../tray/StateControl";
 import { ChatUpdateRow, chatUpdate } from "../update/ChatUpdateRow";
 import { ProviderOutageRow, providerOutage } from "./ProviderOutageRow";
 import { HOME_HEADER_HEIGHT, homeHeaderInset, openTraySideways, Tray } from "../tray/Tray";
@@ -402,7 +402,7 @@ function MacColumnHeader() {
         </View>
         <View class="flex-1" />
         <UpdateButton />
-        <View class="shrink-0"><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} capsule /></View>
+        <View class="shrink-0"><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} capsule={{ short: () => false }} /></View>
         <MoreAction ref={menuAnchor.ref} testID="brain-menu" label="Brain's menu" held={menuOpen()} onPress={() => menuOpen.set(true)} />
         </></If>
       </View>
@@ -482,14 +482,15 @@ function macBrainRow(): { paddingLeft: number; paddingRight: number } {
 
 /**
  * Brain's capsule header on a phone (SPEC §11): the cat (the computer page), "Brain" with the computer's name
- * under it when there are two or more, the Work button (words only while something is in the way), and ⋯ (Brain's menu).
- * Collapsed it keeps the cat and the Work button; both still act at once, so it has no tap that only expands, and ⋯ returns at the newest end.
+ * under it when there are two or more, the state control (the running things), and ⋯ (Brain's menu).
+ * Collapsed it keeps the cat and the state control, short ("● 3" while something needs you or runs, its words
+ * otherwise); both still act at once, so it has no tap that only expands, and ⋯ returns at the newest end.
  */
 function BrainCapsule(props: { capsule: ReturnType<typeof createCapsule> }) {
   // With the side rail up the state control and ⋯ are the rail's, and the rail's Brain says where you are: the
   // capsule keeps the cat (the computer page) alone, a 44 circle.
   const collapsed = () => Boolean(rail()) || props.capsule.collapsed();
-  // Large text: no computer name line (core/shell/capsule `capsuleLargeText`).
+  // Large text: no computer name line and the state as its dot and number (core/shell/capsule `capsuleLargeText`).
   const large = () => capsuleLargeText(fontScale());
   const computerName = () => (servers().length > 1 && !large() ? current()?.name ?? "" : "");
   return (
@@ -502,7 +503,7 @@ function BrainCapsule(props: { capsule: ReturnType<typeof createCapsule> }) {
           </View>
           <View class="flex-1" />
         </></If>
-      <If when={!rail()}><WorkControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} /></If>
+      <If when={!rail()}><StateControl onPairAgain={() => openPage({ name: "computer" }, { name: "pair" })} capsule={{ short: () => collapsed() || large() }} /></If>
       <If when={!collapsed()}><Button ref={menuAnchor.ref} testID="brain-menu" accessibilityLabel="Brain's menu" onPress={() => menuOpen.set(true)}
           class="size-11 items-center justify-center rounded-full active:bg-accent">
           <Icon name="more-horizontal" size={22} tone="ink" />

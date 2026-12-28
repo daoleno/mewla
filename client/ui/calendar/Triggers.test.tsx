@@ -130,7 +130,7 @@ describe("Triggers in Calendar", () => {
     const late = trigger("t-late", "Release notes", { firings: [{ seq: 1, at: ago(3 * HOUR + MIN), outputs: 1, payload: "/p/1.txt", event_id: "e1" }] });
     const app = await open(APP, { host: phoneHost({ triggers: [failing(), late, watching()] }), storage: paired, platform: "android", network: expoTokenService });
     await app.waitFor("id:composer");
-    await app.waitUntil(() => app.shows("id:work-badge"), SLOW);
+    await app.waitUntil(() => app.texts().some((text) => /needs? you/.test(text)), SLOW);
     await app.press("id:state-control");
     await app.waitFor("id:tray-needs");
     expect(app.count("id:tray-needs >> id:tray-request")).toBe(1);

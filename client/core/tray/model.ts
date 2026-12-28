@@ -157,26 +157,13 @@ export interface StateControlModel {
   ink: boolean;
   /** Pair again has no chevron: its tap goes straight to pairing. */
   chevron: boolean;
-  /** "N need you" and "N in progress": the N. */
+  /** "N need you" and "N running": the N, which a collapsed capsule shows after the dot ("● 3"). */
   count?: number;
-  /** "N need you": how many are in progress beside. */
-  running?: number;
 }
 
-/** The phone's Work button: how many rows are in progress (a ring), what waits for the person (a badge), and both in words for a screen reader. */
-export interface WorkMark { running: number; badge: string; label: string }
-
-/**
- * What the phone's Work button shows, or null while the state stops the person and is said in words (offline,
- * connecting, pair again, Brain starting or not starting). Requests known while it connects still wait, so they count.
- * Brain answering in its own chat is no Work: the chat and the cat show it.
- */
-export function workMark(state: StateControlModel): WorkMark | null {
-  const needs = state.kind === "needs" || state.kind === "connecting" ? state.count ?? 0 : 0;
-  if (!needs && state.kind !== "quiet" && state.kind !== "working" && state.kind !== "running") return null;
-  const running = state.kind === "running" ? state.count ?? 0 : state.running ?? 0;
-  const says = needs && running ? `${running} in progress, ${state.words}` : state.words;
-  return { running, badge: needs > 99 ? "99+" : needs ? String(needs) : "", label: `Work, ${says}` };
+/** The state control's words in a collapsed capsule (SPEC §11): the count for need you and running, else the words. */
+export function stateShortWords(state: StateControlModel): string {
+  return (state.kind === "needs" || state.kind === "running") && state.count ? String(state.count) : state.words;
 }
 
 export type TrayNoticeAction = "try_again" | "details" | "pair_again" | "open_terminal" | "use_suggested" | "switch_executor";
@@ -437,7 +424,7 @@ function stateOf(input: TrayInput, needs: number, running: number, waiting: numb
   if (input.connection !== "connected") return s("offline", input.offlineSince ? `Offline since ${input.offlineSince}` : "Offline", "ring", false);
   if (input.surface === "host_down") return s("cant_start", input.hostProblem?.code === "not_ready" && input.hostProblem.sign_in === true ? "Sign in" : "Can't start", "seal", true);
   // What waits on you outranks Brain still starting: a Session's request can be answered meanwhile.
-  if (needs > 0) return { ...s("needs", needs === 1 ? "1 needs you" : `${needs} need you`, "seal", true), count: needs, running };
+  if (needs > 0) return { ...s("needs", needs === 1 ? "1 needs you" : `${needs} need you`, "seal", true), count: needs };
   if (input.surface === "waking") return s("starting", "Starting…", "ring", false);
   if (running > 0) return { ...s("running", `${running} in progress`, "ink", true), count: running };
   // Nothing else runs, but Brain is answering: it says so, with the ink mark, until the turn ends.

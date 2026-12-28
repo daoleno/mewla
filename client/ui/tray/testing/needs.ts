@@ -15,7 +15,7 @@ export async function start(change: (state: State) => void = () => {}, size = { 
   return app;
 }
 export async function needs(app: App) {
-  await app.waitUntil(() => app.shows("id:work-badge"));
+  await app.waitUntil(() => app.texts().some((text) => /needs? you$/.test(text)));
   await app.press("id:state-control");
   await app.waitFor("id:tray-needs");
 }
