@@ -41,7 +41,7 @@ const (
 var (
 	errSessionFileChanged       = errors.New("session file changed")
 	errStaleSessionFileIdentity = errors.New("stale Session identity")
-	errSessionFileTooLarge      = errors.New("Session file exceeds the size limit")
+	errSessionFileTooLarge      = errors.New("This file is too large to show. Download it instead.")
 )
 
 type sessionFileMetadata struct {
@@ -87,8 +87,19 @@ type sessionFileCapabilityClaims struct {
 	ExpiresAtMS int64  `json:"expires_at_ms"`
 }
 
+// sessionFileContent is an opened file's bytes: a local file, or a large one on
+// another computer, read from there as it is served.
+type sessionFileContent interface {
+	io.Reader
+	io.ReaderAt
+	io.Seeker
+	io.Closer
+	Name() string
+	Stat() (os.FileInfo, error)
+}
+
 type resolvedSessionFile struct {
-	file          *os.File
+	file          sessionFileContent
 	info          os.FileInfo
 	canonicalPath string
 	relativePath  string
@@ -280,7 +291,7 @@ func openSessionFile(cwd, reference string) (*resolvedSessionFile, error) {
 }
 
 // finishOpenSessionFile: an opened regular file classified from its first bytes, rewound.
-func finishOpenSessionFile(file *os.File, info os.FileInfo, canonicalCWD, canonicalPath string) (*resolvedSessionFile, error) {
+func finishOpenSessionFile(file sessionFileContent, info os.FileInfo, canonicalCWD, canonicalPath string) (*resolvedSessionFile, error) {
 	sniff := make([]byte, 512)
 	n, readErr := file.Read(sniff)
 	if readErr != nil && !errors.Is(readErr, io.EOF) {

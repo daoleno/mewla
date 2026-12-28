@@ -419,7 +419,7 @@ export function sessionFileTooLargeMessage(
   const limit = metadata.previewLimitBytes
     ? formatSessionFileSize(metadata.previewLimitBytes)
     : "the V1 size limit";
-  return `This ${formatSessionFileSize(metadata.size)} file is over Mewla's ${limit} preview limit.`;
+  return `This ${formatSessionFileSize(metadata.size)} file is over Mewla's ${limit} preview limit. Download it to open it in another app.`;
 }
 
 function normalizeSessionFileKind(value: unknown): SessionFileKind {

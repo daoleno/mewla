@@ -3,8 +3,11 @@ package server
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -150,7 +153,7 @@ func TestSessionPageServesThePageAndItsFolderSandboxed(t *testing.T) {
 	folder := folderOf(page)
 
 	entry := f.get(page)
-	if entry.Code != http.StatusOK || entry.Body.String() != `<!doctype html><script>`+sessionPageStorageScript+`</script><script src="./chart.js"></script>` {
+	if entry.Code != http.StatusOK || entry.Body.String() != `<!doctype html>`+sessionPageScripts()+`<script src="./chart.js"></script>` {
 		t.Fatalf("entry: status=%d body=%q", entry.Code, entry.Body.String())
 	}
 	if got := entry.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
@@ -199,14 +202,14 @@ func TestSessionPageServesThePageAndItsFolderSandboxed(t *testing.T) {
 // its standards mode); it is told its own charset in the header, since the script moves its declaration past the
 // 1024 bytes a browser reads for one. Other files are served as written.
 func TestSessionPageHTMLGetsStorageBeforeItsOwnScripts(t *testing.T) {
-	script := "<script>" + sessionPageStorageScript + "</script>"
+	script := sessionPageScripts()
 	for _, c := range []struct{ page, served string }{
 		{`<!DOCTYPE html><html><script type="module">localStorage</script>`, `<!DOCTYPE html>` + script + `<html><script type="module">localStorage</script>`},
 		{"\xEF\xBB\xBF\n<!-- built -->\n<!doctype html>\n<p>x", "\xEF\xBB\xBF\n<!-- built -->\n<!doctype html>" + script + "\n<p>x"},
 		{"\xEF\xBB\xBF<p>no doctype", "\xEF\xBB\xBF" + script + "<p>no doctype"},
 		{`<html><p>no doctype`, script + `<html><p>no doctype`},
 	} {
-		if got := string(withSessionPageStorage([]byte(c.page))); got != c.served {
+		if got := string(withSessionPageScripts([]byte(c.page))); got != c.served {
 			t.Fatalf("%q served as %q", c.page, got)
 		}
 	}
@@ -221,15 +224,15 @@ func TestSessionPageHTMLGetsStorageBeforeItsOwnScripts(t *testing.T) {
 			t.Fatalf("%.40q: content type %q, want %q", page, got, contentType)
 		}
 	}
-	for _, line := range strings.Split(sessionPageStorageScript, "\n") {
+	for _, line := range strings.Split(sessionPageStorageScript+sessionPageDownloadsScript, "\n") {
 		for _, r := range line {
 			if r > 0x7f {
 				t.Fatalf("the storage script is not ASCII: %q", line)
 			}
 		}
 	}
-	if strings.Contains(strings.ToLower(sessionPageStorageScript), "</script") {
-		t.Fatal("the storage script closes its own tag")
+	if strings.Contains(strings.ToLower(sessionPageStorageScript+sessionPageDownloadsScript), "</script") {
+		t.Fatal("a page script closes its own tag")
 	}
 
 	t.Setenv("HOME", t.TempDir())
@@ -400,5 +403,107 @@ func TestPrivateListenerServesSessionPages(t *testing.T) {
 	}
 	if privateAllowedPath("/session-pages") || privateAllowedPath("/pair") {
 		t.Fatal("the private listener serves more than its routes")
+	}
+}
+
+// A film in a page plays and downloads whatever its size (owner 12-28: a 152 MB film beside an index.html
+// answered "Session file exceeds the size limit" to the player and to Download): it streams from disk in Range
+// requests. The page's bound is for what is read whole.
+func TestSessionPageStreamsAFilmOfAnySize(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cwd := t.TempDir()
+	writeFiles(t, cwd, map[string]string{"demo/index.html": `<video src="film.mp4" controls></video><a href="film.mp4" download>Download</a>`})
+	const size = 160 << 20
+	// Sparse but for a mark in the middle: it takes no disk.
+	film, err := os.Create(filepath.Join(cwd, "demo", "film.mp4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mark := []byte("THE-MIDDLE-OF-THE-FILM")
+	if err := film.Truncate(size); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := film.WriteAt(mark, size/2); err != nil {
+		t.Fatal(err)
+	}
+	if err := film.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f := newSessionPageFixture(t, cwd)
+	server := httptest.NewServer(f.server.Handler())
+	defer server.Close()
+	url := server.URL + folderOf(f.pagePath(t, "demo/index.html")) + "film.mp4"
+
+	seek, _ := http.NewRequest(http.MethodGet, url, nil)
+	seek.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", size/2, size/2+len(mark)-1))
+	response, err := http.DefaultClient.Do(seek)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(response.Body)
+	response.Body.Close()
+	if response.StatusCode != http.StatusPartialContent || !bytes.Equal(got, mark) || response.Header.Get("Content-Type") != "video/mp4" {
+		t.Fatalf("seek: status=%d type=%q body=%q", response.StatusCode, response.Header.Get("Content-Type"), got)
+	}
+
+	want := sha256.New()
+	source, err := os.Open(filepath.Join(cwd, "demo", "film.mp4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	if _, err := io.Copy(want, source); err != nil {
+		t.Fatal(err)
+	}
+	download, err := http.Get(url + "?disposition=attachment&filename=My%20film.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer download.Body.Close()
+	sum := sha256.New()
+	written, err := io.Copy(sum, download.Body)
+	if err != nil || download.StatusCode != http.StatusOK || written != size || !bytes.Equal(sum.Sum(nil), want.Sum(nil)) {
+		t.Fatalf("download: status=%d bytes=%d err=%v", download.StatusCode, written, err)
+	}
+	if got := download.Header.Get("Content-Disposition"); got != `attachment; filename="My film.mp4"` {
+		t.Fatalf("download: Content-Disposition=%q", got)
+	}
+}
+
+// What is read whole keeps its bound, and says in plain words that it can be downloaded, which gives the
+// file's own bytes.
+func TestSessionPageOffersADownloadOfWhatIsTooBigToShow(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cwd := t.TempDir()
+	writeFiles(t, cwd, map[string]string{"demo/index.html": "<p>hi</p>"})
+	for _, name := range []string{"huge.html", "huge.js", "huge.css", "huge.csv"} {
+		if err := os.WriteFile(filepath.Join(cwd, "demo", name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(filepath.Join(cwd, "demo", name), maxSessionPageFileBytes+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := newSessionPageFixture(t, cwd)
+	folder := folderOf(f.pagePath(t, "demo/index.html"))
+	for _, name := range []string{"huge.html", "huge.js", "huge.css"} {
+		refused := f.get(folder + name)
+		body := refused.Body.String()
+		if refused.Code != http.StatusRequestEntityTooLarge || !strings.Contains(body, "Download it") ||
+			!strings.Contains(body, `href="?disposition=attachment"`) || strings.Contains(body, "size limit") {
+			t.Fatalf("%s: status=%d body=%q", name, refused.Code, body)
+		}
+		assertSandboxed(t, name, refused)
+		saved := f.get(folder + name + "?disposition=attachment")
+		if saved.Code != http.StatusOK || saved.Body.Len() != maxSessionPageFileBytes+1 {
+			t.Fatalf("%s download: status=%d bytes=%d", name, saved.Code, saved.Body.Len())
+		}
+	}
+	if data := f.get(folder + "huge.csv"); data.Code != http.StatusOK || data.Body.Len() != maxSessionPageFileBytes+1 {
+		t.Fatalf("huge.csv: status=%d bytes=%d", data.Code, data.Body.Len())
+	}
+	// A download of a page is the file as it is: nothing of Mewla's added.
+	if saved := f.get(folder + "index.html?disposition=attachment"); saved.Body.String() != "<p>hi</p>" {
+		t.Fatalf("index.html download = %q", saved.Body.String())
 	}
 }

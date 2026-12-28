@@ -228,6 +228,27 @@ func (m *Manager) Stat(ctx context.Context, computer, path string) (FileInfo, er
 	return info, err
 }
 
+// ReadPiece reads at most limit bytes (and no more than one answer carries) of
+// a file on another computer from offset, and says how large the file is now.
+func (m *Manager) ReadPiece(ctx context.Context, computer, path string, offset int64, limit int) ([]byte, int64, error) {
+	key, _, err := m.PeerKey(computer)
+	if err != nil {
+		return nil, 0, err
+	}
+	reply, err := m.readPiece(ctx, key, readArgs{Path: path, Offset: offset, Limit: min(limit, readChunk)})
+	return reply.Data, reply.Size, err
+}
+
+func (m *Manager) readPiece(ctx context.Context, key string, args readArgs) (readReply, error) {
+	var reply readReply
+	err := m.Call(ctx, key, methodRead, args, &reply)
+	if IsOffline(err) && ctx.Err() == nil {
+		// The link changed under it; reading the same part again is harmless.
+		err = m.Call(ctx, key, methodRead, args, &reply)
+	}
+	return reply, err
+}
+
 // ReadFile copies a file on another computer to w, up to max bytes (0: no
 // limit), and returns how many bytes it wrote and the file's size.
 func (m *Manager) ReadFile(ctx context.Context, computer, path string, w io.Writer, max int64) (int64, int64, error) {
@@ -244,13 +265,7 @@ func (m *Manager) ReadFile(ctx context.Context, computer, path string, w io.Writ
 		if limit <= 0 {
 			return written, size, nil
 		}
-		var chunk readReply
-		args := readArgs{Path: path, Offset: written, Limit: limit}
-		err := m.Call(ctx, key, methodRead, args, &chunk)
-		if IsOffline(err) && ctx.Err() == nil {
-			// The link changed under it; reading the same part again is harmless.
-			err = m.Call(ctx, key, methodRead, args, &chunk)
-		}
+		chunk, err := m.readPiece(ctx, key, readArgs{Path: path, Offset: written, Limit: limit})
 		if err != nil {
 			return written, size, err
 		}

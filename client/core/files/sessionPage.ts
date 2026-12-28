@@ -1,7 +1,7 @@
 import { serverURLNow } from "../link/pinnedTransport";
 import { signedFetch } from "../more/daemon";
 import type { StoredServer } from "../storedServerContract";
-import type { SessionFileBinaryRequest } from "./sessionFilePreview";
+import type { SessionFileBinaryRequest, SessionFileMetadata } from "./sessionFilePreview";
 
 /**
  * An HTML file a Session wrote, shown as a page: the computer serves it by URL under a grant it signs
@@ -76,7 +76,7 @@ function sessionPageGrantError(status: number): string {
     case 409:
       return "The Session or file changed before the page could open. Refresh and try again.";
     case 413:
-      return "This page is larger than Mewla shows (64 MB).";
+      return "This page is too big to show here (over 64 MB). Download it to open it in a browser.";
     case 415:
       return "This file is not an HTML page.";
     default:
@@ -105,6 +105,54 @@ export function sessionPageLinkToOpen(data: string): string | null {
   }
 }
 
+/** A file of the page that one of its links saves. */
+export interface SessionPageFile {
+  url: string;
+  name: string;
+}
+
+/**
+ * What the page's message asks the app to save (a download link in the page, daemon/server/session_page_downloads.js):
+ * only a file under the page's own grant, read as an attachment, so it is the file's own bytes. Anything else is ignored.
+ */
+export function sessionPageDownload(data: string, pageUrl: string): SessionPageFile | null {
+  try {
+    const value = JSON.parse(data) as { download?: unknown; name?: unknown } | null;
+    if (!value || typeof value.download !== "string" || value.download.length > 4096) return null;
+    const page = new URL(pageUrl);
+    const grant = page.pathname.match(/^\/session-page\/[^/]+\//);
+    const file = new URL(value.download);
+    if (!grant || file.origin !== page.origin || file.username || file.password || !file.pathname.startsWith(grant[0])) return null;
+    const name = typeof value.name === "string" ? value.name.slice(0, 255).trim() : "";
+    return { url: `${file.origin}${file.pathname}?disposition=attachment`, name: name || "file" };
+  } catch {
+    return null;
+  }
+}
+
+/** The page's file as a download needs it: its size and type, asked of the computer under the page's grant. */
+export async function sessionPageFileMetadata(file: SessionPageFile, fetchImpl: typeof fetch = fetch): Promise<SessionFileMetadata> {
+  const response = await fetchImpl(file.url, { method: "HEAD" });
+  if (response.status === 401) throw new Error("This page's link expired. Open the file again, then download.");
+  if (response.status === 403) throw new Error("This page can't reach that file. Ask for the file by its path and download it from there.");
+  if (!response.ok) throw new Error(`The computer could not send this file (HTTP ${response.status}).`);
+  const length = response.headers.get("content-length");
+  const size = length === null ? Number.NaN : Number(length);
+  if (!Number.isSafeInteger(size) || size < 0) throw new Error("The computer did not say how large this file is.");
+  return {
+    name: file.name,
+    path: file.name,
+    relativePath: file.name,
+    kind: "unsupported",
+    contentType: response.headers.get("content-type") ?? "",
+    size,
+    modifiedAt: "",
+    generation: "session-page",
+    tooLarge: false,
+    previewLimitBytes: 0,
+  };
+}
+
 /**
  * Run in the page by the phones' and the Mac's web view: a link or `window.open` to anywhere but the
  * page's own grant asks the app to open it in the system browser, since the web view navigates only
@@ -113,6 +161,7 @@ export function sessionPageLinkToOpen(data: string): string | null {
 export const SESSION_PAGE_LINKS_SCRIPT = `(function () {
   if (window.__mewlaPageLinks || !window.nsh || !window.nsh.postMessage) return;
   window.__mewlaPageLinks = true;
+  window.__mewlaAppSaves = true;
   var grant = location.pathname.match(/^\\/session-page\\/[^/]+\\//);
   var scope = location.origin + (grant ? grant[0] : "/");
   function away(href) {
