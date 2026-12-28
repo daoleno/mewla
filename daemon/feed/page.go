@@ -35,6 +35,9 @@ type Page struct {
 	Published string
 	Picture   []byte
 	Text      string
+	// Links is Text with the address behind each link: what a page that lists
+	// others says.
+	Links string
 }
 
 const (
@@ -67,7 +70,7 @@ func OpenPage(ctx context.Context, address string) (Page, error) {
 		return Page{}, err
 	}
 	published, picture := readPage(raw)
-	page := Page{Published: published, Text: pageText(raw)}
+	page := Page{Published: published, Text: pageText(raw, nil), Links: pageText(raw, at)}
 	if picture != "" {
 		if from, err := at.Parse(picture); err == nil && from.Scheme == "https" {
 			page.Picture, _, _ = get(ctx, from, "image/*", pictureBytes)
@@ -141,17 +144,30 @@ func readPage(raw []byte) (published, picture string) {
 	}
 }
 
-// pageText is what a page says, without its scripts and styles, a line for each piece.
-func pageText(raw []byte) string {
+// pageText is what a page says, without its scripts and styles, a line for
+// each piece; with the address of the page, each link's own stands after its words.
+func pageText(raw []byte, base *url.URL) string {
 	var b strings.Builder
 	tokens := html.NewTokenizer(bytes.NewReader(raw))
 	skip := ""
+	link, said := "", false
 	for {
 		switch tokens.Next() {
 		case html.ErrorToken:
 			return b.String()
 		case html.StartTagToken:
-			name, _ := tokens.TagName()
+			name, more := tokens.TagName()
+			if string(name) == "a" && base != nil {
+				link, said = "", false
+				for more {
+					var key, value []byte
+					if key, value, more = tokens.TagAttr(); string(key) == "href" {
+						if to, err := base.Parse(string(value)); err == nil && to.Scheme == "https" || err == nil && to.Scheme == "http" {
+							link = to.String()
+						}
+					}
+				}
+			}
 			if tag := string(name); skip == "" && (tag == "script" || tag == "style" || tag == "noscript" || tag == "svg" || tag == "template") {
 				skip = tag
 			}
@@ -160,6 +176,11 @@ func pageText(raw []byte) string {
 			switch tag := string(name); tag {
 			case skip:
 				skip = ""
+			case "a":
+				if link != "" && said {
+					b.WriteString("<" + link + "> ")
+				}
+				link = ""
 			case "p", "div", "li", "h1", "h2", "h3", "h4", "tr", "section", "article", "td", "dd", "dt", "blockquote", "pre":
 				b.WriteString("\n")
 			}
@@ -168,6 +189,7 @@ func pageText(raw []byte) string {
 				// The tokenizer's own buffer: read before the next token.
 				if text := tidy(html.UnescapeString(string(tokens.Raw()))); text != "" {
 					b.WriteString(text + " ")
+					said = true
 				}
 			}
 		}
