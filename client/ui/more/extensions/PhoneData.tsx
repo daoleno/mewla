@@ -1,7 +1,7 @@
 import { effect, lifecycle, openUrl, platform, Scroll, signal, untracked, View } from "nsh";
 import type { JSX } from "nsh";
 import type { PluginAccount } from "../../../core/extensions/connections";
-import { allowedShare, couldShare, groupedKinds, KINDS, sharedBy, type PhoneKind } from "../../../core/phone/data";
+import { allowedShare, couldShare, isConnected, KINDS, pageKinds, sharedBy, type PhoneKind } from "../../../core/phone/data";
 import { serverDisplayName } from "../../../core/extensions/serverDisplayName";
 import { confirmDestructive, EmptyState, Notice, Row, RowButton, Section, Spinner } from "../../kit/kit";
 import { StateLine, tile } from "../../kit/RowTile";
@@ -15,7 +15,7 @@ import { flowState, plugins } from "./plugins";
 const computer = () => serverDisplayName(daemonName(), "This computer");
 
 /** Whether this phone itself has something connected, which its own rows show better than the computer's account. */
-export const phoneShowsItself = (): boolean => phoneDataHere() === true && (phoneKinds() ?? []).some((k) => k.state === "connected" || k.state === "taken_back");
+export const phoneShowsItself = (): boolean => phoneDataHere() === true && (phoneKinds() ?? []).some(isConnected);
 
 /** What a kind's row and its sheet do: one thing at a time, and what went wrong said where the person is. */
 interface Acting {
@@ -25,7 +25,7 @@ interface Acting {
 }
 
 /**
- * Extensions, Phone: the kinds of data on this phone the current computer may ask about, one row each. A row connects
+ * Extensions, Phone: the kinds of data on this phone the current computer may ask about, one row each, the ones wanted most in front. A row connects
  * its kind through the system's own sheet, then shows what Mewla may read and opens the kind's sheet, where that is
  * changed or taken back. Where the data goes is the same for every kind and said once, behind Your data.
  */
@@ -51,11 +51,14 @@ export function PhoneDataPanel(props: { account: PluginAccount | null }) {
   const opened = signal<string | null>(null);
   const yourData = signal(false);
   // The open sheet's kind; gone from it when the kind was disconnected.
-  const openKind = () => (phoneKinds() ?? []).find((k) => k.kind === opened() && canOpen(k)) ?? null;
+  const openKind = () => (phoneKinds() ?? []).find((k) => k.kind === opened() && isConnected(k)) ?? null;
   // Disconnected, its sheet closed for good: connecting the kind again does not bring it back.
   effect(() => {
     if (opened() && phoneKinds() && !openKind()) opened.set(null);
   });
+  /** The kinds behind More are shown, until the page is left. */
+  const more = signal(false);
+  const row = (kind: () => PhoneKind) => <KindRow kind={kind()} acting={acting} onOpen={() => show(kind().kind)} />;
   const show = (kind: string | null) => {
     error.set("");
     opened.set(kind);
@@ -70,13 +73,14 @@ export function PhoneDataPanel(props: { account: PluginAccount | null }) {
         <If when={phoneKinds()} else={<EmptyState busy title="Reading this phone" />}>
           {(kinds) => (
             <View>
-              <Each of={groupedKinds(kinds())} key={(g) => g.group}>
-                {(g) => (
-                  <Section testID={`phone-group-${g().group}`} title={g().title}>
-                    <Each of={g().kinds} key={(k) => k.kind}>{(k) => <KindRow kind={k()} acting={acting} onOpen={() => show(k().kind)} />}</Each>
-                  </Section>
-                )}
-              </Each>
+              <Section>
+                <Each of={pageKinds(kinds()).front} key={(k) => k.kind}>{row}</Each>
+                <If when={pageKinds(kinds()).more.length}>
+                  <If when={more()} else={<Row testID="phone-more" lead={tile("more-horizontal")} title="More" chevron onPress={() => more.set(true)} />}>
+                    <Each of={pageKinds(kinds()).more} key={(k) => k.kind}>{row}</Each>
+                  </If>
+                </If>
+              </Section>
               <Section>
                 <Row testID="phone-your-data" lead={tile("shield-check")} title="Your data" chevron onPress={() => yourData.set(true)} />
               </Section>
@@ -93,9 +97,6 @@ export function PhoneDataPanel(props: { account: PluginAccount | null }) {
     </View>
   );
 }
-
-/** Its row opens a sheet: there is something to change or take back. */
-const canOpen = (kind: PhoneKind) => kind.state === "connected" || kind.state === "taken_back";
 
 /** Where every kind's data goes: the same for all of them, so said once. */
 function YourData() {
@@ -139,6 +140,7 @@ function KindRow(props: { kind: PhoneKind; acting: Acting; onOpen: () => void })
   };
   const trouble = () => {
     if (state() === "taken_back") return "Permission taken back";
+    if (state() === "old_computer") return `Update Mewla on ${computer()} first`;
     if (state() === "locked") return "In App info: ⋮, then Allow restricted settings";
     return state() === "update" ? words.update : undefined;
   };
@@ -169,7 +171,7 @@ function KindRow(props: { kind: PhoneKind; acting: Acting; onOpen: () => void })
       onPress={open}
     />
   );
-  return <If when={canOpen(props.kind)} else={row()}>{() => row(() => props.onOpen())}</If>;
+  return <If when={isConnected(props.kind)} else={row()}>{() => row(() => props.onOpen())}</If>;
 }
 
 /** One connected kind: what Mewla may read of it, who shares it, and the end of it. */
@@ -186,7 +188,7 @@ function KindSheet(props: { kind: PhoneKind; acting: Acting }) {
   return (
     <SheetBody>
       <If when={props.acting.error()}>{(text) => <Notice testID="phone-data-error" tone="failed" title="That did not work" detail={text()} />}</If>
-      <If when={on()} else={<Section flush sheet><Row testID={`phone-${id}-allow`} title="Mewla may read" value="Nothing" chevron onPress={() => act(() => connectPhoneKind(id))} /></Section>}>
+      <If when={on()} else={<If when={props.kind.state === "taken_back"}><Section flush sheet><Row testID={`phone-${id}-allow`} title="Mewla may read" value="Nothing" chevron onPress={() => act(() => connectPhoneKind(id))} /></Section></If>}>
         <Section flush sheet footer={words.note}>
           <Row testID={`phone-${id}-allowed`} title={words.onlyActs ? "Allowed" : "Mewla may read"} value={allowedShare(props.kind)} chevron onPress={() => act(() => openPhoneData(id, "permissions"))} />
           <If when={!props.kind.background}><Row testID={`phone-${id}-closed`} title="With Mewla closed" value="Not allowed" chevron onPress={() => act(() => openPhoneData(id, "background"))} /></If>

@@ -432,7 +432,8 @@ its [notifications, files and apps](#phone-notifications-files-and-apps),
 and the APK from GitHub; the Google Play version and the iPhone app do not have
 it yet.
 
-Each kind is one row and is connected by itself. A connected row says what Mewla
+Each kind is one row and is connected by itself. Those wanted less often are
+behind **More** until they are connected. A connected row says what Mewla
 may read; tap it to change that or to disconnect that kind alone. **Your data**
 says, once for every kind, where the data goes.
 
@@ -445,10 +446,14 @@ says, once for every kind, where the data goes.
 - **Connect lets agents read. Anything they would change or send asks you first**,
   each time, in Mewla on the phone, with all of it on the screen: the number and
   the whole message, the event, the contact. Nothing happens without your tap
-  there, so Mewla has to be open.
+  there, so Mewla has to be open. There is one question at a time, and it goes
+  when the connection it came over does. An agent that uses your phone works on a
+  screen of its own and can neither answer it nor tap **Connect**.
 - **Disconnect** ends it for that computer. Android takes the permission back a
   few seconds after you leave Mewla, which closes the app. On Android 12 and
   older, take it back in Android's settings. Answers already in your chats stay.
+- **Update Mewla on your computer first** under a row means that the app has a
+  kind the computer does not know yet.
 - If you take the permission back in Android's settings, the page says so and
   offers **Allow**.
 
@@ -487,9 +492,8 @@ says, once for every kind, where the data goes.
 | **Notifications** | "What did I miss this afternoon?", "has my parcel arrived?" | Reply, press a button, clear |
 | **Files** | "Find the contract I downloaded", "transcribe yesterday's recording" | Delete files |
 | **App use** | "How long was I on my phone today?", for about the last week | |
-| **Installed apps** | "Do I have a scanner app?", "what did I install last month?" | |
 
-- **Android gives the first three on a page of its settings**, not with a
+- **Android gives these on a page of its settings**, not with a
   question. **Connect** opens that page: switch **Mewla** on and go back. Mewla
   cannot switch it off again for you, so after **Disconnect** it reads nothing
   more, and you turn the access off in Android's settings.
@@ -503,8 +507,8 @@ says, once for every kind, where the data goes.
   what chat apps saved there. Other apps' private data stays closed. A file an
   agent opens is copied to your computer, up to 200 MB, and deleted there after a
   day unless it was put where you asked. Needs Android 11.
-- **Installed apps** need no yes of Android's, so your **Connect** is the only
-  one. Xiaomi phones ask a question of their own.
+- **Turned off on your computer**, the phone keeps no notifications for it any
+  more, from the moment it hears of it.
 
 ### Phone: everything else
 
@@ -517,9 +521,6 @@ says, once for every kind, where the data goes.
 | **Now playing** | "What is this song?" | Play, pause, skip |
 | **Alarms** | When the next alarm rings; Android tells only that one | Set an alarm or a timer in your clock app |
 | **Do Not Disturb** | Whether it is on, and whether the phone rings | Turn it on, and off again |
-| **Nearby devices** | Which Bluetooth devices are paired and connected | |
-| **Phone status** | Battery, network, storage, model | |
-| **Screen settings** | Brightness, when the screen turns off | Change them |
 
 - **Camera and microphone never start by themselves.** Mewla shows what an agent
   asks for. You open your phone's own camera and take the picture, or tap
@@ -528,8 +529,7 @@ says, once for every kind, where the data goes.
   smaller one. Mewla reads your notifications only when you connect that row too.
 - **Do Not Disturb** that you or a schedule turned on stays: Android lets an app
   end only what it began.
-- **Alarms** and **Phone status** need no yes of Android's, so your **Connect** is
-  the only one.
+- **Alarms** need no yes of Android's, so your **Connect** is the only one.
 - **Calls**: only plain numbers, never codes such as `*21#` that change your line.
 
 ### Phone health

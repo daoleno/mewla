@@ -27,9 +27,9 @@ const phoneOff = "phone data is not available on this computer"
 type PhoneBackend interface {
 	OnChange(func([]phonedata.Connected))
 	Invoke(ctx context.Context, tool string, args map[string]any) ([]byte, error)
-	// Drop ends every kind and deletes the copies; ForgetCopies only deletes the copies. Neither blocks.
+	// Drop ends every kind and deletes the copies. Enable is the account's switch: off deletes only the copies. Neither blocks.
 	Drop(kinds ...string)
-	ForgetCopies()
+	Enable(on bool)
 }
 
 // SetPhone connects the phone data runtime: the account follows what the phone says is connected.
@@ -132,7 +132,12 @@ func (m *Manager) syncPhone(connected []phonedata.Connected) {
 		}
 	}
 	m.cacheListLocked()
+	backend, on := m.phone, true
+	if r = m.phoneRecord(); r != nil {
+		on = r.Account.Enabled
+	}
 	m.mu.Unlock()
+	backend.Enable(on)
 	m.pushConnections()
 }
 

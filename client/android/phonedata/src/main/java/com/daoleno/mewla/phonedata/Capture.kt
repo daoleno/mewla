@@ -30,9 +30,33 @@ import kotlin.math.max
 /** Hands the phone's own camera one empty file to fill, and nothing else. */
 class CaptureProvider : FileProvider()
 
-/** What the person just made for an agent: one file, here until the computer has it, or something else is made. */
-private class Made(private val context: Context, private val name: String) {
-    val file: File get() = File(File(context.cacheDir, "phone-capture").apply { mkdirs() }, name)
+/**
+ * What the person just made for an agent: one file, here until the computer has it, something else is made, its kind is
+ * disconnected or turned off, or [KEEP_MS] are over. One that Mewla's own end left behind goes at the next start.
+ */
+internal class Made(private val context: Context, private val name: String) {
+    val file: File get() = File(folder(context).apply { mkdirs() }, name)
+
+    /** The file is whole; the computer has to fetch it now. */
+    fun ready(kind: String) {
+        val at = file.lastModified()
+        PhoneData.later(KEEP_MS) { if (file.lastModified() == at) file.delete() }
+        // Disconnected while it was being made: what is dropped then was not there yet.
+        if (!PhoneData.inUse(kind)) file.delete()
+    }
+
+    companion object {
+        private const val KEEP_MS = 5 * 60_000L
+        const val ORIGINAL = "camera.jpg"
+        private val OF = mapOf("camera" to listOf("picture.jpg", ORIGINAL), "microphone" to listOf("recording.m4a"))
+
+        fun folder(context: Context) = File(context.cacheDir, "phone-capture")
+
+        /** Deletes what is left of every kind that [inUse] does not name. */
+        fun keepOnly(folder: File, inUse: (String) -> Boolean) {
+            for ((kind, names) in OF) if (!inUse(kind)) names.forEach { File(folder, it).delete() }
+        }
+    }
 
     fun part(offset: Long, type: String): JSONObject {
         val made = file
@@ -89,7 +113,7 @@ class CameraKind : PermissionKind("camera", "camera", Manifest.permission.CAMERA
     }
 
     private suspend fun take(context: Context, screen: ComponentActivity, to: File, opened: CompletableDeferred<Unit>): Boolean {
-        val raw = Made(context, "camera.jpg").file
+        val raw = Made(context, Made.ORIGINAL).file
         raw.delete()
         return try {
             val took = withTimeoutOrNull(CAMERA_MS) {
@@ -100,6 +124,7 @@ class CameraKind : PermissionKind("camera", "camera", Manifest.permission.CAMERA
             }
             if (took != true || raw.length() == 0L) return false
             withContext(Dispatchers.IO) { small(raw, to) }
+            Made(context, to.name).ready(name)
             true
         } catch (e: ActivityNotFoundException) {
             opened.completeExceptionally(e)
@@ -157,7 +182,7 @@ class MicrophoneKind : PermissionKind("microphone", "microphone", Manifest.permi
             // Time over is a full recording; only Discard, or leaving Mewla, throws it away.
             val keep = withTimeoutOrNull(seconds * 1000L) { withContext(Dispatchers.Main) { stopped(screen!!) } } ?: true
             runCatching { recorder.stop() }.onSuccess { kept = keep }
-            return if (kept) JSONObject().put("done", true) else notDone()
+            return if (kept) JSONObject().put("done", true).also { made.ready(name) } else notDone()
         } catch (e: IOException) {
             throw Refused(Refused.FAILED, "The phone could not record")
         } catch (e: IllegalStateException) {

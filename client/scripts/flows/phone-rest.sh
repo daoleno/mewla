@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Extensions, Phone: calls, audio, camera, microphone, now playing, alarms, Do Not Disturb, Bluetooth, phone status and screen
-# settings. Each is connected as Android wants it, asked once from the computer, and what it would do is answered on the phone.
+# Extensions, Phone: calls, audio, camera, microphone, now playing, alarms and Do Not Disturb. All are behind the page's More.
+# Each is connected as Android wants it, asked once from the computer, and what it would do is answered on the phone.
 # lane-only: it asks as the computer, through the lane's daemon. Needs a Dev app with these kinds in it (`phone.sh install`): without,
 # it says so and stops. KEEP=DIR keeps pictures. ONLY="camera" runs some.
 set -euo pipefail
-lane="${MEWLA_LANE_HOME:-$HOME/.mewla/lane}" pkg="${PHONE_PKG:-ai.mewla.preview.debug}" only="${ONLY:-calling audio camera microphone now_playing alarms quiet devices status screen}"
+lane="${MEWLA_LANE_HOME:-$HOME/.mewla/lane}" pkg="${PHONE_PKG:-ai.mewla.preview.debug}" only="${ONLY:-calling audio camera microphone now_playing alarms quiet}"
 adb() { command adb -s "${ANDROID_SERIAL:?}" "$@"; }
 if ! adb shell dumpsys package "$pkg" | grep -q 'permission.CALL_PHONE'; then echo "SKIP: this Dev app has no camera and calls in it; run phone.sh install first"; exit 0; fi
 ctl() { env -i HOME="$lane/home" PATH="$PATH" "$lane/mewla" connections "$1" --state-dir "$lane/state" "${@:2}"; }
@@ -18,12 +18,12 @@ fail() { echo "$*" >&2; exit 1; }
 wants() { [[ " $only " == *" $1 "* ]]; }
 picture() { [[ -z "${KEEP:-}" ]] || "$PHONE" shot "$KEEP/$1.png" > /dev/null; }
 # begin TOOL ARGS PICTURE BUTTON: asks and answers the question; end: waits for the tool's answer, in $said.
-begin() { out="$(mktemp)"; ask "$1" "$2" > "$out" & asked=$!; "$PHONE" shows "id/button1" 15 || fail "$1: the phone did not ask: $(cat "$out")"; picture "$3"; "$PHONE" tap "$4"; }
+begin() { out="$(mktemp)"; ask "$1" "$2" > "$out" & asked=$!; "$PHONE" shows "id/button1" 15 || fail "$1: the phone did not ask: $(cat "$out")"; picture "$3"; sleep 1; "$PHONE" tap "$4"; }
 end() { wait $asked; said="$(cat "$out")"; rm "$out"; }
 decide() { begin "$@"; end; }
 front() { adb shell am start -W -n "$pkg/com.daoleno.mewla.MainActivity" > /dev/null; "$PHONE" shows service-page 15; }
 no='id/button2' yes='id/button1' folder=/sdcard/Recordings/MewlaFlow
-off() { adb shell cmd notification disallow_listener "$pkg/com.daoleno.mewla.phonedata.NotificationListener" > /dev/null; adb shell cmd notification disallow_dnd "$pkg" > /dev/null; adb shell appops set "$pkg" WRITE_SETTINGS default; }
+off() { adb shell cmd notification disallow_listener "$pkg/com.daoleno.mewla.phonedata.NotificationListener" > /dev/null; adb shell cmd notification disallow_dnd "$pkg" > /dev/null; }
 cleanup() { off; adb shell rm -rf "$folder"; adb shell content call --uri content://media --method scan_volume --arg external_primary > /dev/null; }
 trap cleanup EXIT
 off; sleep 3 # Android ends the app for a switch taken away, a moment later
@@ -45,6 +45,7 @@ front_
 "$PHONE" tap-scroll '^Extensions$'
 "$PHONE" tap-scroll service-phone
 "$PHONE" shows service-page
+"$PHONE" tap-scroll '^phone-more$'
 # KIND ANDROID'S-YES ("" when it asks nothing)
 connect() {
   "$PHONE" tap-scroll "^$1-connect$"
@@ -59,8 +60,6 @@ switch() {
 }
 allow='^Allow$|allow_button$'
 
-if wants status; then connect status ""; is '0<=r["battery_percent"]<=100 and r["storage_total_gb"]>0 and r["android"]' "$(ask phone_status '{}')"; fi
-if wants devices; then connect devices "$allow"; is 'r["bluetooth"] in ("on","off")' "$(ask bluetooth_devices '{}')"; fi
 if wants audio; then
   connect audio "$allow"
   found="$(ask audio_find '{"recordings":true,"query":"shopping"}')"
@@ -79,7 +78,7 @@ fi
 if wants microphone; then
   connect microphone 'While using the app'
   begin microphone_record '{"of":"Say the address","seconds":20}' microphone-question "$yes"
-  "$PHONE" shows '^Stop$' 5; picture microphone-recording; sleep 2; "$PHONE" tap '^Stop$'; end
+  "$PHONE" shows 'Recording' 5; picture microphone-recording; sleep 2; "$PHONE" tap 'id/button1'; end
   file="$(of 'r["path"]' "$said")"; [[ "$(stat -c %s "$file")" -gt 1000 && "$file" == *.m4a ]] || fail "no recording came: $said"
 fi
 if wants alarms; then
@@ -92,10 +91,6 @@ if wants quiet; then
   switch quiet 'Mewla'
   decide do_not_disturb_set '{"on":true}' quiet-question "$yes"; is 'r["on"] is True' "$said"
   decide do_not_disturb_set '{"on":false}' quiet-off "$yes"; is 'r["on"] is False' "$said"
-fi
-if wants screen; then
-  switch screen 'switch_widget|Allow modif'
-  decide screen_settings_set '{"off_after_seconds":120,"brightness":40}' screen-question "$yes"; is 'r["off_after_seconds"]==120 and abs(r["brightness"]-40)<=1' "$said"
 fi
 if wants now_playing; then
   switch now_playing 'Allow notification access|android:id/switch_widget'
@@ -115,5 +110,6 @@ picture 9-page
 for kind in $only; do
   "$PHONE" tap-scroll "phone-$kind$"; "$PHONE" tap "$kind-disconnect"; "$PHONE" tap '^Disconnect$|id/button1'; "$PHONE" shows "$kind-connect"
 done
+[[ -z "$(adb shell run-as "$pkg" ls cache/phone-capture 2> /dev/null)" ]] || fail "a picture or a recording stayed on the phone"
 [[ -z "$(account)" ]] || fail "the computer still has the phone connected"
 for left in phone-audio phone-camera phone-recordings; do [[ ! -e "$lane/state/$left" ]] || fail "$left stayed on the computer"; done

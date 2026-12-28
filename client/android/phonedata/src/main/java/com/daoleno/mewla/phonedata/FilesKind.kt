@@ -31,7 +31,7 @@ class FilesKind : SettingsKind("files", "files") {
                 "find" -> tree.find(FileAsk.of(args, ZoneId.systemDefault()), args, SystemClock.elapsedRealtime() + FIND_MS) { SystemClock.elapsedRealtime() }
                 "get" -> get(tree.file(args.getString("path")), args.optLong("offset"))
                 "delete" -> delete(context, tree, args, screen)
-                else -> tooNew()
+                else -> unknown()
             }
         } catch (e: IOException) {
             throw Refused(Refused.FAILED, "The phone could not read that file")
@@ -70,10 +70,10 @@ class FilesKind : SettingsKind("files", "files") {
 
 /** What the computer asks to find. */
 class FileAsk(val folder: String?, val list: Boolean, val query: String?, val type: String?, val changed: LongRange) {
-    fun wants(file: File): Boolean {
+    fun wants(file: File, changedAt: Long, isFolder: Boolean): Boolean {
         if (query != null && !saysAll(query, file.name)) return false
-        if (type != null && (file.isDirectory || file.extension.lowercase() !in (TYPES[type.lowercase()] ?: setOf(type.lowercase().removePrefix("."))))) return false
-        return file.lastModified() in changed
+        if (type != null && (isFolder || file.extension.lowercase() !in (TYPES[type.lowercase()] ?: setOf(type.lowercase().removePrefix("."))))) return false
+        return changedAt in changed
     }
 
     companion object {
@@ -106,7 +106,9 @@ class FileTree(roots: List<File>) {
 
     fun find(ask: FileAsk, args: JSONObject, until: Long, now: () -> Long): JSONObject {
         val start = if (ask.folder == null) roots else listOf(at(ask.folder).also { if (!it.isDirectory) throw Refused(Refused.FAILED, "${ask.folder} is no folder on the phone") })
-        val found = mutableListOf<File>()
+        // What the disk says of a file is read once: it may change meanwhile, and asking is slow.
+        class Found(val file: File, val changed: Long, val folder: Boolean)
+        val found = mutableListOf<Found>()
         val rest = ArrayDeque(start)
         var all = true
         while (rest.isNotEmpty()) {
@@ -115,18 +117,18 @@ class FileTree(roots: List<File>) {
                 break
             }
             for (file in rest.removeFirst().listFiles().orEmpty()) {
-                if (file.isDirectory) {
-                    if (ask.list && ask.wants(file)) found += file
-                    // Hidden folders are caches; other apps' own data is closed to everybody.
-                    if (!ask.list && !file.name.startsWith(".") && path(file) !in CLOSED) rest += file
-                } else if (ask.wants(file)) {
-                    found += file
+                val folder = file.isDirectory
+                if (!folder || ask.list) {
+                    val changed = file.lastModified()
+                    if (ask.wants(file, changed, folder)) found += Found(file, changed, folder)
                 }
+                // Hidden folders are caches; other apps' own data is closed to everybody.
+                if (folder && !ask.list && !file.name.startsWith(".") && path(file) !in CLOSED) rest += file
             }
         }
         val zone = ZoneId.systemDefault()
-        return paged("files", found.sortedByDescending { it.lastModified() }, args, 30) { file ->
-            JSONObject().put("path", path(file)).put("changed", moment(file.lastModified(), zone)).apply { if (file.isDirectory) put("folder", true) else put("bytes", file.length()) }
+        return paged("files", found.sortedByDescending { it.changed }, args, 30) { one ->
+            JSONObject().put("path", path(one.file)).put("changed", moment(one.changed, zone)).apply { if (one.folder) put("folder", true) else put("bytes", one.file.length()) }
         }.put("searched_all", all)
     }
 

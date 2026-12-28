@@ -17,10 +17,9 @@ class CallingKind(private val contacts: () -> Boolean) : PermissionKind("calling
 
     override suspend fun answer(context: Context, op: String, args: JSONObject, screen: ComponentActivity?): JSONObject {
         if (op != "call") unknown()
-        val to = args.getString("to")
         // A code such as *21# is no call: it changes the line itself, call forwarding first of all.
-        if (to.any { it == '*' || it == '#' || it == ',' || it == ';' }) throw Refused(Refused.FAILED, "Only a plain number can be called")
-        val name = Names(context, contacts()).of(to)
+        val to = oneNumber(args.getString("to"))
+        val name = Names(context, contacts()).beside(to)
         if (!agreed(screen, "Call this number?", listOf("Number" to listOfNotNull(name, to).joinToString("\n")), "Call")) return notDone()
         withContext(Dispatchers.Main) {
             try {

@@ -115,4 +115,32 @@ class OnThePhoneTest {
         }
         assertNull(runCatching { tree.file("Download/menu.jpg") }.exceptionOrNull())
     }
+
+    @Test fun oneThatChangesAllTheTimeDoesNotPushTheOthersOut() {
+        val file = java.io.File.createTempFile("notes", ".json").also { it.delete() }
+        val store = NotificationStore(file)
+        store.add(Note("parcel", 1, "Post", "post", "Parcel", "At the station"))
+        for (i in 1..600) store.add(Note("score", 1L + i, "Match", "match", "Score", "goal number $i."))
+        val all = store.all(1000)
+        assertEquals(21, all.size)
+        assertTrue(all.any { it.title == "Parcel" } && all.any { "600." in it.text })
+        java.io.File(file.path + ".next").writeText("[")
+        store.write()
+        store.forget()
+        assertTrue(!file.exists() && !java.io.File(file.path + ".next").exists())
+    }
+
+    @Test fun whatWasMadeGoesWithItsKind() {
+        val folder = java.nio.file.Files.createTempDirectory("made").toFile()
+        val all = listOf("picture.jpg", "camera.jpg", "recording.m4a")
+        fun left() = folder.list()!!.sorted()
+        all.forEach { java.io.File(folder, it).writeText("x") }
+        Made.keepOnly(folder) { true }
+        assertEquals(all.sorted(), left())
+        Made.keepOnly(folder) { it == "microphone" }
+        assertEquals(listOf("recording.m4a"), left())
+        Made.keepOnly(folder) { false }
+        assertEquals(emptyList<String>(), left())
+        folder.delete()
+    }
 }

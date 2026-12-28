@@ -40,21 +40,10 @@ func notificationsTools() []Tool {
 func appUseTools() []Tool {
 	return []Tool{reads(KindAppUse, "find", "app_use",
 		"How long the person used which apps on their phone, by day: minutes on screen, times opened, and how often the phone was unlocked. Android remembers about the last week. Without from and to: today.",
-		false, object(map[string]any{
+		true, object(map[string]any{
 			"from": dayArg("First day, YYYY-MM-DD on the phone's calendar"), "to": dayArg("Last day"),
 			"app":  words(100, "Only this app, by name or package"),
 			"apps": map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "default": 15, "description": "How many apps a day, the most used first"},
-		}))}
-}
-
-func appsTools() []Tool {
-	return []Tool{reads(KindApps, "find", "apps_find",
-		"Which apps are on the person's phone: name, package, version, when installed and updated, and where from.",
-		false, object(map[string]any{
-			"query":  words(100, "Words of a name or package"),
-			"sort":   oneOf("", "name", "installed", "updated"),
-			"system": map[string]any{"type": "boolean", "description": "Also the parts of Android that have no icon"},
-			"limit":  limitArg(recordsMax, 50), "after": afterArg,
 		}))}
 }
 

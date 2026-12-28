@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -36,7 +37,7 @@ class NotificationsKind : SettingsKind("notifications", "notifications", lockedS
         "find" -> find(context, args)
         "answer" -> reply(context, args, screen)
         "dismiss" -> dismiss(context, args, screen)
-        else -> tooNew()
+        else -> unknown()
     }
 
     /** Android binds the listener by itself, but not always again after the app was updated or put to sleep. */
@@ -146,6 +147,7 @@ data class Note(val key: String, val at: Long, val app: String, val from: String
 
 /** Those of the last day, on this phone alone, while the person has the kind connected: what was swiped away is still "what did I miss". */
 class NotificationStore(private val file: File) {
+    private val next = File(file.path + ".next")
     private val notes: MutableList<Note> = runCatching {
         val list = JSONArray(file.readText())
         (0 until list.length()).map { list.getJSONObject(it) }.map { Note(it.getString("key"), it.getLong("at"), it.getString("app"), it.getString("from"), it.getString("title"), it.getString("text")) }.toMutableList()
@@ -154,8 +156,11 @@ class NotificationStore(private val file: File) {
     @Synchronized
     fun add(note: Note) {
         // An app says the same again, or a chat with one message more: the newer one says it all.
-        notes.removeAll { it.key == note.key && (it.text in note.text || it.text == note.text) }
+        notes.removeAll { it.key == note.key && it.text in note.text }
         notes += note
+        // One that changes all the time (a delivery, a score) does not push the others out.
+        val same = notes.filter { it.key == note.key }
+        if (same.size > MOST_OF_ONE) notes.remove(same.first())
         prune(note.at)
     }
 
@@ -173,12 +178,8 @@ class NotificationStore(private val file: File) {
 
     @Synchronized
     fun write() {
-        if (notes.isEmpty()) {
-            file.delete()
-            return
-        }
+        if (notes.isEmpty()) return forget()
         val text = JSONArray(notes.map { JSONObject().put("key", it.key).put("at", it.at).put("app", it.app).put("from", it.from).put("title", it.title).put("text", it.text) }).toString()
-        val next = File(file.path + ".next")
         next.writeText(text)
         next.renameTo(file)
     }
@@ -187,11 +188,13 @@ class NotificationStore(private val file: File) {
     fun forget() {
         notes.clear()
         file.delete()
+        next.delete() // left when the process ended while it was written
     }
 
     companion object {
         private const val DAY = 24 * 3_600_000L
         private const val MOST = 500
+        private const val MOST_OF_ONE = 20
         private var store: NotificationStore? = null
 
         @Synchronized
@@ -203,6 +206,7 @@ class NotificationStore(private val file: File) {
 class NotificationListener : NotificationListenerService() {
     private val writer = Executors.newSingleThreadScheduledExecutor { Thread(it, "mewla-notifications").apply { isDaemon = true } }
     @Volatile private var writing = false
+    private var wroteAt = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -211,6 +215,7 @@ class NotificationListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         current = this
+        if (!PhoneData.inUse("notifications")) return requestUnbind()
         runCatching { activeNotifications }.getOrNull()?.forEach(::keep)
     }
 
@@ -227,11 +232,16 @@ class NotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) = keep(sbn)
 
     private fun keep(one: StatusBarNotification) {
-        if (!PhoneData.connected("notifications")) return
+        if (!PhoneData.inUse("notifications")) return
         NotificationStore.of(this).add(Note.of(this, one) ?: return)
         if (writing || writer.isShutdown) return
         writing = true
-        writer.schedule({ writing = false; if (PhoneData.connected("notifications")) NotificationStore.of(this).write() }, WRITE_MS, TimeUnit.MILLISECONDS)
+        val wait = maxOf(SOON_MS, wroteAt + APART_MS - SystemClock.elapsedRealtime())
+        writer.schedule({
+            writing = false
+            wroteAt = SystemClock.elapsedRealtime()
+            if (PhoneData.inUse("notifications")) NotificationStore.of(this).write()
+        }, wait, TimeUnit.MILLISECONDS)
     }
 
     fun showing(context: Context): List<Note> = runCatching { activeNotifications }.getOrNull().orEmpty().mapNotNull { Note.of(context, it) }
@@ -239,10 +249,19 @@ class NotificationListener : NotificationListenerService() {
     fun find(id: String): StatusBarNotification? = runCatching { activeNotifications }.getOrNull().orEmpty().find { Note.of(this, it)?.id == id }
 
     companion object {
-        private const val WRITE_MS = 3_000L
+        private const val SOON_MS = 3_000L
+        /** The whole day is written each time. */
+        private const val APART_MS = 60_000L
 
         /** Bound by the system right now. */
         @Volatile var current: NotificationListener? = null
+
+        /** Android brings every notification only while a computer uses them. */
+        fun settle(context: Context) {
+            val wanted = PhoneData.inUse("notifications")
+            if (wanted && current == null) runCatching { requestRebind(name(context)) }
+            if (!wanted) current?.requestUnbind()
+        }
 
         fun name(context: Context) = ComponentName(context, NotificationListener::class.java)
     }

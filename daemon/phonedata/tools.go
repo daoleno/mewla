@@ -29,10 +29,9 @@ func init() {
 		KindContacts: contactsTools(), KindSMS: smsTools(), KindCallLog: callLogTools(),
 		KindCalendar: calendarTools(), KindHealth: {healthTool()}, KindLocation: locationTools(),
 		KindPhotos: photosTools(), KindFiles: filesTools(),
-		KindNotifications: notificationsTools(), KindAppUse: appUseTools(), KindApps: appsTools(),
+		KindNotifications: notificationsTools(), KindAppUse: appUseTools(),
 		KindCalling: callingTools(), KindAudio: audioTools(), KindCamera: cameraTools(), KindMicrophone: microphoneTools(),
-		KindNowPlaying: nowPlayingTools(), KindAlarms: alarmsTools(), KindQuiet: quietTools(), KindDevices: devicesTools(),
-		KindStatus: statusTools(), KindScreen: screenTools(),
+		KindNowPlaying: nowPlayingTools(), KindAlarms: alarmsTools(), KindQuiet: quietTools(),
 	}
 }
 
@@ -53,7 +52,7 @@ func AllKinds() []string {
 	return []string{
 		KindContacts, KindSMS, KindCallLog, KindCalling, KindCalendar, KindHealth, KindLocation,
 		KindPhotos, KindFiles, KindAudio, KindCamera, KindMicrophone,
-		KindNotifications, KindAppUse, KindApps, KindNowPlaying, KindAlarms, KindQuiet, KindDevices, KindStatus, KindScreen,
+		KindNotifications, KindAppUse, KindNowPlaying, KindAlarms, KindQuiet,
 	}
 }
 
@@ -66,20 +65,12 @@ func KindName(kind string) string {
 		return "Call log"
 	case KindAppUse:
 		return "App use"
-	case KindApps:
-		return "Installed apps"
 	case KindCalling:
 		return "Calls"
 	case KindNowPlaying:
 		return "Now playing"
 	case KindQuiet:
 		return "Do Not Disturb"
-	case KindDevices:
-		return "Nearby devices"
-	case KindStatus:
-		return "Phone status"
-	case KindScreen:
-		return "Screen settings"
 	}
 	return strings.ToUpper(kind[:1]) + kind[1:]
 }

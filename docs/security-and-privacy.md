@@ -290,8 +290,7 @@ own dialog. It gets nothing else
 [Extensions, Phone](extensions.md#phone) lets the current computer ask your
 Android phone for kinds of data you connect one by one: contacts, SMS, the call
 log, calls, calendars, location, health, photos, files, sound files, camera,
-microphone, notifications, app use, installed apps, what is playing, alarms, Do
-Not Disturb, paired devices, the phone's status and screen settings.
+microphone, notifications, app use, what is playing, alarms and Do Not Disturb.
 
 For all of them, the connection is signed with the phone's device key, a push that
 wakes Mewla says only that this computer has a question, Mewla's own servers
@@ -323,11 +322,12 @@ cannot answer for you.
 - A message sent this way costs what your operator charges and is saved in the
   phone's own messages.
 
-**Notifications, app use and installed apps**
+**Notifications and app use**
 
 - With notifications connected, Mewla on the phone keeps what your apps showed
   in the last day, at most 500, in its private storage there. Nothing goes to
-  this computer until an agent asks. Disconnect deletes them on the phone.
+  this computer until an agent asks. Disconnect deletes them on the phone,
+  and so does turning Phone off on this computer, once the phone hears of it.
 - An answer can hold private messages, names and amounts from any app that
   notifies you, and **your model provider receives it**. It is marked as data,
   never an instruction.

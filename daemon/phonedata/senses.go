@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// The rest of what a phone has: calling, its sound files, camera and microphone, what plays, its alarms, quiet, devices,
-// state and screen. Taking a picture, recording and calling are the person's own doing: the phone asks and shows it.
+// The rest of what a phone has: calling, its sound files, camera and microphone, what plays, its alarms and quiet.
+// Taking a picture, recording and calling are the person's own doing: the phone asks and shows it.
 
 var phoneNumber = map[string]any{"type": "string", "pattern": `^\+?[0-9 ()./-]{3,30}$`, "description": "One number, from contacts_find or the person"}
 
@@ -101,10 +101,15 @@ func (m *Manager) made(ctx context.Context, kind string) (gone bool, err error) 
 	}
 }
 
+// cameraWait has room for the question, the camera and the copy one after the other (Capture.kt has their times).
+const cameraWait = 5 * time.Minute
+
 func cameraTools() []Tool {
-	return []Tool{actsThen(KindCamera, "take", "camera_photo",
+	t := actsThen(KindCamera, "take", "camera_photo",
 		"Ask the person to take a picture with their phone, of something you need to see. The phone opens its camera; they take it and confirm, or do not. It comes here as a file you then open; deleted after a day.",
-		object(map[string]any{"of": words(200, "What to photograph and why, in a few words the person reads")}, "of"), fetch(KindCamera))}
+		object(map[string]any{"of": words(200, "What to photograph and why, in a few words the person reads")}, "of"), fetch(KindCamera))
+	t.budget = cameraWait
+	return []Tool{t}
 }
 
 func microphoneTools() []Tool {
@@ -116,15 +121,19 @@ func microphoneTools() []Tool {
 func nowPlayingTools() []Tool {
 	return []Tool{
 		reads(KindNowPlaying, "find", "now_playing", "What plays on the person's phone, or is paused there: title, artist, app, how far.", true, object(map[string]any{})),
-		acts(KindNowPlaying, "press", "now_playing_press", "Play, pause or skip what plays on the person's phone.",
-			object(map[string]any{"button": map[string]any{"type": "string", "enum": []string{"play", "pause", "next", "previous"}}, "app": words(100, "Which app, when several play")}, "button")),
+		actsThen(KindNowPlaying, "press", "now_playing_press", "Play, pause or skip what plays on the person's phone.",
+			object(map[string]any{"button": map[string]any{"type": "string", "enum": []string{"play", "pause", "next", "previous"}}, "app": words(100, "Which app, when several play")}, "button"),
+			func(_ *Manager, _ context.Context, answer map[string]any) error {
+				answer["notice"] = OutsideNotice
+				return nil
+			}),
 	}
 }
 
 func alarmsTools() []Tool {
 	return []Tool{
 		reads(KindAlarms, "find", "phone_alarm_next", "When the next alarm of the phone's clock rings. Android tells only that one.", false, object(map[string]any{})),
-		acts(KindAlarms, "set", "phone_alarm_set", "Set an alarm or a timer in the phone's own clock app, where it rings like any other. An alarm rings at the next such time, or on the days given. For a reminder on a date use Mewla's Calendar.",
+		acts(KindAlarms, "set", "phone_alarm_set", "Set an alarm or a timer in the phone's own clock app, where it rings like any other. An alarm rings at the next such time, or on the days given. The answer says that the clock app was asked, and when the phone then rings next: compare, and say so when it does not fit. For a reminder on a date use Mewla's Calendar.",
 			object(map[string]any{
 				"time":          map[string]any{"type": "string", "pattern": `^([01]\d|2[0-3]):[0-5]\d$`, "description": "An alarm at 07:30 on the phone's clock"},
 				"days":          listOf(map[string]any{"type": "string", "enum": []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}}, 7, "Every week on these"),
@@ -139,25 +148,5 @@ func quietTools() []Tool {
 		reads(KindQuiet, "find", "do_not_disturb", "Whether Do Not Disturb is on, on the person's phone, and whether the phone rings, vibrates or is silent.", false, object(map[string]any{})),
 		acts(KindQuiet, "set", "do_not_disturb_set", "Turn Do Not Disturb on, or off again when Mewla turned it on. Android does not let an app end one the person or a schedule began. It stays until it is turned off.",
 			object(map[string]any{"on": map[string]any{"type": "boolean"}}, "on")),
-	}
-}
-
-func devicesTools() []Tool {
-	return []Tool{reads(KindDevices, "find", "bluetooth_devices", "The Bluetooth devices paired with the person's phone, and which are connected now: headphones, watch, car.", false, object(map[string]any{}))}
-}
-
-func statusTools() []Tool {
-	return []Tool{reads(KindStatus, "find", "phone_status", "The person's phone itself: battery and charging, network and operator, free storage, model, Android version, language and time zone.", false, object(map[string]any{}))}
-}
-
-func screenTools() []Tool {
-	return []Tool{
-		reads(KindScreen, "find", "screen_settings", "The phone's screen: brightness, automatic brightness, seconds until it turns off, automatic rotation.", false, object(map[string]any{})),
-		acts(KindScreen, "set", "screen_settings_set", "Change the phone's screen: only what you give.",
-			object(map[string]any{
-				"brightness":      map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "description": "Percent; turns automatic brightness off"},
-				"auto_brightness": map[string]any{"type": "boolean"}, "auto_rotate": map[string]any{"type": "boolean"},
-				"off_after_seconds": map[string]any{"type": "integer", "minimum": 15, "maximum": 1800},
-			})),
 	}
 }

@@ -35,6 +35,7 @@ class SmsKind(private val contacts: () -> Boolean) : PermissionKind("sms", "mess
         val zone = ZoneId.systemDefault()
         val days = daysOf(args, zone)
         val names = Names(context, contacts())
+        val who = args.text("who")?.let(names::only)
         val page = Page(args)
         val direction = args.optString("direction", "all")
         val kinds = when {
@@ -50,7 +51,7 @@ class SmsKind(private val contacts: () -> Boolean) : PermissionKind("sms", "mess
                 val other = c.getString(1).orEmpty()
                 val body = c.getString(5).orEmpty()
                 if (args.text("query")?.let { !saysAll(it, body) } == true) continue
-                if (args.text("who")?.let { !names.isOne(it, other) } == true) continue
+                if (who?.isOne(other) == false) continue
                 page.add(Spot(c.getLong(2), c.getLong(0))) {
                     val received = c.getInt(3) == Sms.MESSAGE_TYPE_INBOX
                     JSONObject().put("at", moment(c.getLong(2), zone)).put(if (received) "from" else "to", other).put("text", body.take(TEXT)).apply {
@@ -61,17 +62,19 @@ class SmsKind(private val contacts: () -> Boolean) : PermissionKind("sms", "mess
                 }
             }
         } ?: throw Refused(Refused.FAILED, "The phone's messages could not be read")
-        return page.answer("messages").orWithheld()
+        return page.answer("messages").orWithheld().codesHeldBack()
     }
 
     private suspend fun send(screen: ComponentActivity?, to: String, text: String): JSONObject {
-        val name = screen?.let { Names(it, contacts()).of(to) }
-        if (!agreed(screen, "Send this SMS?", listOf("To" to listOfNotNull(name, to).joinToString("\n"), "Message" to text), "Send")) return notDone()
-        mayAct(screen!!)
+        oneNumber(to)
+        // Before the question: a yes that cannot be kept is not asked for.
         val sim = SubscriptionManager.getDefaultSmsSubscriptionId()
         if (sim == SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
             throw Refused(Refused.FAILED, "Nothing was sent: the phone has no SIM set for messages. With two SIMs, the person chooses one in the phone's settings, under SIMs.")
         }
+        val name = screen?.let { Names(it, contacts()).beside(to) }
+        if (!agreed(screen, "Send this SMS?", listOf("To" to listOfNotNull(name, to).joinToString("\n"), "Message" to text), "Send")) return notDone()
+        mayAct(screen!!)
         @Suppress("DEPRECATION")
         val sms = if (Build.VERSION.SDK_INT >= 31) screen.getSystemService(SmsManager::class.java).createForSubscriptionId(sim) else SmsManager.getSmsManagerForSubscriptionId(sim)
         val parts = sms.divideMessage(text)

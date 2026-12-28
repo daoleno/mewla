@@ -25,7 +25,7 @@ class AppUseKind : SettingsKind("app_use", "use", lockedSince = 35) {
     override fun pages(context: Context): List<Intent> = listOf(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, ofThisApp(context)), Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
 
     override suspend fun answer(context: Context, op: String, args: JSONObject, screen: ComponentActivity?): JSONObject {
-        if (op != "find") tooNew()
+        if (op != "find") unknown()
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val to = minOf(args.day("to") ?: today, today)

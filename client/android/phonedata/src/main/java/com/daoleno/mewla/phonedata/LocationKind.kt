@@ -50,7 +50,7 @@ class LocationKind : DataKind {
     }
 
     override suspend fun answer(context: Context, args: JSONObject, screen: ComponentActivity?): JSONObject {
-        if (args.optString("op") != "now") tooNew()
+        if (args.optString("op") != "now") unknown()
         val exact = has(context, Manifest.permission.ACCESS_FINE_LOCATION)
         val place = try {
             here(context, exact)

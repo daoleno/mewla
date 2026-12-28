@@ -77,7 +77,7 @@ class PhotosKind : DataKind {
                 "small" -> small(context, photo(context, args.getString("id")))
                 "original" -> original(context, photo(context, args.getString("id")), args.optLong("offset"))
                 "trash" -> trash(screen, args.getJSONArray("ids"))
-                else -> tooNew()
+                else -> unknown()
             }
         } catch (e: SecurityException) {
             throw Refused(Refused.TAKEN_BACK)
@@ -238,7 +238,7 @@ class PhotosKind : DataKind {
         val found = rows(screen, null, (0 until ids.length()).map { ids.getString(it).toLong() })
         if (found.isEmpty()) throw Refused(Refused.FAILED, "Those photos are not on the phone any more, or Mewla may not see them")
         val question = MediaStore.createTrashRequest(screen.contentResolver, found.map(::uri), true)
-        val result = screen.resultOf(ActivityResultContracts.StartIntentSenderForResult(), IntentSenderRequest.Builder(question.intentSender).build())
+        val result = Questions.ask { screen.resultOf(ActivityResultContracts.StartIntentSenderForResult(), IntentSenderRequest.Builder(question.intentSender).build()) }
         return JSONObject().put("moved", if (result.resultCode == Activity.RESULT_OK) found.size else 0)
     }
 
