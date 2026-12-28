@@ -64,6 +64,8 @@ export function Holdable(props: {
   const touch = !platform.desktop;
   let node: ViewRef | null = null;
   let mine = false;
+  // The finger lifted before the piece was measured: it opens as a tap would, with nothing left to slide.
+  let lifted = false;
   // The words selected here now.
   let picked = "";
   const chosen = () => layer.selecting() === props.id();
@@ -84,8 +86,8 @@ export function Holdable(props: {
   });
   const at = async (press: { x: number; y: number }, by: "finger" | "pointer" | "badge") => {
     const frame = await box();
-    if (!frame || (by === "finger" && !mine)) return;
-    layer.open(request(frame, press, by));
+    if (!frame || (by === "finger" && !mine && !lifted)) return;
+    layer.open(request(frame, press, by === "finger" && lifted ? "badge" : by));
   };
   const box = async (): Promise<Box | null> => {
     const frame = await node?.measure();
@@ -95,6 +97,7 @@ export function Holdable(props: {
   cleanup(layer.stand(props.id, box));
   const hold = (e: PressEvent) => {
     mine = true;
+    lifted = false;
     void at(e.pagePosition, "finger");
   };
   // Select text: the whole piece taken first, its ends to draw in; once nothing is selected the piece holds again.
@@ -106,6 +109,7 @@ export function Holdable(props: {
   const done = (picked: boolean) => {
     if (!mine) return;
     mine = false;
+    lifted = picked;
     if (picked) layer.release();
     else layer.lost();
   };

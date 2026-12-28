@@ -49,8 +49,8 @@ test("on a phone, Brain's chat swipes right to the cat's page (from the left) an
   await app.waitUntil(() => !app.shows("id:tray-overlay"), { timeout: 10_000 });
   await shot("4-work-closed");
 
-  // Short and slow: it springs back.
-  await app.drag("text:End of the table reply.", { x: 40 }, { hold: 400 });
+  // Short and slow: it springs back. A finger resting longer holds the reply instead (chat/hold, 360 ms).
+  await app.drag("text:End of the table reply.", { x: 40 }, { hold: 280 });
   await app.wait(600);
   expect(nothing()).toBe(true);
   await shot("5-short-back");
