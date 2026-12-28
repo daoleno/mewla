@@ -22,7 +22,7 @@ async function offered(then: string, opts: { connect?: string; platform?: "andro
   const android = (opts.platform ?? "android") === "android";
   const app = await open(APP, {
     platform: opts.platform ?? "android", width: 390, height: 844, storage: paired,
-    host: phoneHost({ brain, conversations: { "brain-host": [reply] }, connections: { catalog, accounts: [] } }, android ? {
+    host: phoneHost({ brain, conversations: { "brain-host": [reply] }, suggestions: { "brain-host": "SMS is connected." }, connections: { catalog, accounts: [] } }, android ? {
       "phoneData.status": () => state(sms),
       "phoneData.follow": () => null,
       "phoneData.look": () => ({ sources: [], apps: [] }),
@@ -60,6 +60,18 @@ describe("a kind of phone data Brain offers", () => {
     await app.press("id:phone-wanted-connect");
     await app.waitUntil(() => asked().length === 1);
     expect(asked()).toEqual([{ id: "a1", action: "dismiss" }]);
+  });
+
+  test("the message box never suggests that it is connected, with the offer open or after the no", async () => {
+    const { app, asked } = await offered("off");
+    await app.wait(500);
+    const suggests = () => app.shows("id:composer-suggestion") || app.shows("text:/^SMS is connected\\.$/");
+    expect(suggests()).toBe(false);
+    await app.press("id:ask-dismiss");
+    await app.waitUntil(() => asked().length === 1);
+    await app.waitUntil(() => !app.shows("id:ask-connect"));
+    await app.wait(500);
+    expect(suggests()).toBe(false);
   });
 
   test("a link from anywhere opens the kind and connects nothing; one that names no kind opens nothing", async () => {

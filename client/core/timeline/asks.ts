@@ -143,6 +143,9 @@ export function askBlocks(text: string): { info: string; source: string }[] {
   return runs(text).flatMap((run) => (run.ask ? [{ info: run.info, source: run.lines.join("\n") }] : []));
 }
 
+/** Whether a reply offers a kind of phone data that was off (`connect=<kind>`), taken since or not. */
+export const offersKind = (text: string): boolean => askBlocks(text).some((block) => /\sconnect=\S/i.test(block.info));
+
 /** Which of a reply's ask blocks a drawn block is (its place among them), or -1: `nth` of those with the same text. */
 export function askOrdinal(text: string, source: string): number {
   const blocks = askBlocks(text);
