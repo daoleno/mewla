@@ -278,24 +278,12 @@ describe("Session file preview download", () => {
         path: "/host/repo/docs/guide.md",
       }),
     ).toBe(".._evil_name.md");
-    expect(
-      sessionFileDownloadFileName({
-        name: "Quarterly report - Databricks.pdf",
-        path: "/host/repo/reports/Quarterly report - Databricks.pdf",
-      }),
-    ).toBe("Quarterly report.pdf");
-    expect(
-      sessionFileDownloadFileName({
-        name: "Architecture notes | Notion",
-        path: "/host/repo/docs/architecture-notes.md",
-      }),
-    ).toBe("Architecture notes.md");
-    expect(
-      sessionFileDownloadFileName({
-        name: "My report - custom.pdf",
-        path: "/host/repo/My report - custom.pdf",
-      }),
-    ).toBe("My report - custom.pdf");
+    // Every other name is the file's own, versions and what looks like a web address included
+    // (they were cut: "mewla - 0.5.24.apk" saved as "mewla.apk").
+    for (const name of ["mewla - 0.5.24.apk", "report - v1.2.xlsx", "Quarterly report - Databricks.pdf", "notes on (Tuesday).md", "meet - example.com.pdf", "src.tar.gz", "main.ts", "LICENSE"]) {
+      expect(sessionFileDownloadFileName({ name, path: `/host/repo/${name}` })).toBe(name);
+    }
+    expect(sessionFileDownloadFileName({ name: "..", path: "/host/repo/.." })).toBe("file");
     expect(
       sessionFileDownloadFileName({
         name: "draft.txt",

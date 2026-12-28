@@ -272,6 +272,8 @@ func serveSessionPageFile(w http.ResponseWriter, r *http.Request, relative strin
 			name = info.Name()
 		}
 		w.Header().Set("Content-Disposition", contentDisposition("attachment", name))
+		// Not its own type: a save (the app's too, which asks for this one with HEAD) keeps the name.
+		w.Header().Set("Content-Type", sessionFileSavedType)
 	} else if isSessionPageHTML(relative) {
 		page, err := io.ReadAll(io.NewSectionReader(file, 0, info.Size()))
 		if err != nil {
@@ -282,7 +284,7 @@ func serveSessionPageFile(w http.ResponseWriter, r *http.Request, relative strin
 		http.ServeContent(w, r, info.Name(), info.ModTime(), bytes.NewReader(withSessionPageScripts(page)))
 		return
 	}
-	if contentType := mime.TypeByExtension(strings.ToLower(filepath.Ext(relative))); contentType != "" {
+	if contentType := mime.TypeByExtension(strings.ToLower(filepath.Ext(relative))); contentType != "" && !attachment {
 		w.Header().Set("Content-Type", contentType)
 	}
 	http.ServeContent(w, r, info.Name(), info.ModTime(), io.NewSectionReader(file, 0, info.Size()))

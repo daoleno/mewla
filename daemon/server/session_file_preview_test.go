@@ -293,8 +293,9 @@ func TestSessionFileMediaStreamsRangesBeyondTheImageBound(t *testing.T) {
 			}
 			metadata := resolved.metadata()
 			_ = resolved.file.Close()
-			if metadata.Kind != tt.kind || metadata.ContentType != tt.contentType {
-				t.Fatalf("metadata kind=%q type=%q, want %q %q", metadata.Kind, metadata.ContentType, tt.kind, tt.contentType)
+			// The stream is the media's own type; the metadata names the type a save keeps the name with.
+			if metadata.Kind != tt.kind || resolved.contentType != tt.contentType || metadata.ContentType != sessionFileSavedType {
+				t.Fatalf("metadata kind=%q type=%q streamed as %q, want %q %q", metadata.Kind, metadata.ContentType, resolved.contentType, tt.kind, tt.contentType)
 			}
 			if metadata.TooLarge != tt.tooLarge || metadata.PreviewLimit != maxSessionFileMediaBytes {
 				t.Fatalf("too_large=%v limit=%d, want %v %d", metadata.TooLarge, metadata.PreviewLimit, tt.tooLarge, int64(maxSessionFileMediaBytes))
