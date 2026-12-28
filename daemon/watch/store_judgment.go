@@ -63,6 +63,19 @@ type Usage struct {
 	DurationMS int    `json:"duration_ms,omitempty"`
 	// WebSearches is how many web searches the run made (Claude only).
 	WebSearches int `json:"web_searches,omitempty"`
+	// ByModel is what each model of the run took: a web run has a small one
+	// search, which the counts above leave out (Claude only).
+	ByModel map[string]ModelUsage `json:"by_model,omitempty"`
+}
+
+// ModelUsage is one model's part of a run.
+type ModelUsage struct {
+	Input      int     `json:"inputTokens"`
+	Output     int     `json:"outputTokens"`
+	CacheRead  int     `json:"cacheReadInputTokens"`
+	CacheWrite int     `json:"cacheCreationInputTokens"`
+	Searches   int     `json:"webSearchRequests"`
+	USD        float64 `json:"costUSD"`
 }
 
 func (s *Store) applyAnnotationLocked(id string, annotation Annotation) {

@@ -103,7 +103,11 @@ type BrainInputAdmission struct {
 	WorkID string `json:"work_id,omitempty"`
 	// AskID is the ask an answer from its card is about; the bubble shows
 	// PersonText then too.
-	AskID      string `json:"ask_id,omitempty"`
+	AskID string `json:"ask_id,omitempty"`
+	// CardID is the feed card the person attached (feed.Card), CardTitle its
+	// headline; the bubble shows PersonText and the headline then.
+	CardID     string `json:"card_id,omitempty"`
+	CardTitle  string `json:"card_title,omitempty"`
 	PersonText string `json:"person_text,omitempty"`
 	// ReplyTo is the piece of the thread the message answers; the bubble shows
 	// it over PersonText.

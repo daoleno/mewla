@@ -1,0 +1,23 @@
+{
+  "version": "0.5.31",
+  "date": "2026-12-29",
+  "highlights": [
+    {
+      "id": "0.5.31-phone-people",
+      "title": "Ask about messages and plans",
+      "line": "Android APK: Extensions, Phone now has contacts, SMS, calls, calendar and location.",
+      "media": {"scene": "phone-people"},
+      "try": {"kind": "open", "target": "computer"},
+      "platforms": ["android"]
+    },
+    {
+      "id": "0.5.31-phone-missed",
+      "title": "Ask what you missed",
+      "line": "Android APK: notifications, files and app use, under Extensions, Phone.",
+      "media": {"scene": "phone-missed"},
+      "try": {"kind": "open", "target": "computer"},
+      "platforms": ["android"]
+    }
+  ],
+  "fixes": []
+}

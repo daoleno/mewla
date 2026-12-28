@@ -17,6 +17,7 @@ import (
 	"github.com/daoleno/mewla/daemon/classifier"
 	"github.com/daoleno/mewla/daemon/comics"
 	"github.com/daoleno/mewla/daemon/control"
+	"github.com/daoleno/mewla/daemon/feed"
 	"github.com/daoleno/mewla/daemon/work"
 	"github.com/google/uuid"
 )
@@ -93,6 +94,9 @@ func brainTurnContext(stateDir, askNote string) map[string]string {
 	}
 	if comics.Enabled(stateDir) {
 		notes["mewla.comics"] = comics.BrainLine
+	}
+	if feed.NewStore(stateDir).Enabled() {
+		notes["mewla.feed"] = feed.BrainLine
 	}
 	return notes
 }

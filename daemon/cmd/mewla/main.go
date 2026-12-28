@@ -269,6 +269,8 @@ func run(args []string, stderr io.Writer) error {
 			return runMailCommand(args[1:], stderr)
 		case "ui":
 			return runUICommand(args[1:], stderr)
+		case "feed":
+			return runFeedCommand(args[1:], stderr)
 		case "comic":
 			return runComicCommand(args[1:], stderr)
 		case "providers":
@@ -1725,6 +1727,10 @@ func runDaemon(args []string, stderr io.Writer) error {
 			watchCollector.SetDevice(watch.Device{TimeZone: timeZone, Locale: locale})
 		})
 	}
+	names := &friends.Local{StateDir: stateDir, Auth: authManager}
+	theFeed := startFeed(ctx, stateDir, func() *friends.Scrubber { return names.Scrubber("") }, brainService, brainStore, brainRoot, calendarStore, watchCollector.Zone, srv.FeedChanged)
+	srv.SetFeed(theFeed)
+	controlHandler.feed = &theFeed
 	runtimeOwners := []runtimeOwner{
 		{
 			name: "Brain lifecycle scheduler",

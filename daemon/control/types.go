@@ -16,6 +16,7 @@ import (
 	"github.com/daoleno/mewla/daemon/computers"
 	"github.com/daoleno/mewla/daemon/connections"
 	"github.com/daoleno/mewla/daemon/enrollment"
+	"github.com/daoleno/mewla/daemon/feed"
 	"github.com/daoleno/mewla/daemon/gc"
 	"github.com/daoleno/mewla/daemon/lifecycle"
 	"github.com/daoleno/mewla/daemon/memorysearch"
@@ -144,11 +145,13 @@ type Request struct {
 	Service           *watcher.ManagedServiceDescriptor `json:"service,omitempty"`
 	ServiceID         string                            `json:"service_id,omitempty"`
 	ServiceGeneration string                            `json:"service_generation,omitempty"`
-	TunnelAction      string                            `json:"tunnel_action,omitempty"`
-	ServiceUnit       string                            `json:"service_unit,omitempty"`
-	Memory            *MemoryRequest                    `json:"memory,omitempty"`
-	AgentEvent        *AgentEventRequest                `json:"agent_event,omitempty"`
-	ApprovalID        string                            `json:"approval_id,omitempty"`
+	// FeedAction is what "feed" does: show, say (Text) or again.
+	FeedAction   string             `json:"feed_action,omitempty"`
+	TunnelAction string             `json:"tunnel_action,omitempty"`
+	ServiceUnit  string             `json:"service_unit,omitempty"`
+	Memory       *MemoryRequest     `json:"memory,omitempty"`
+	AgentEvent   *AgentEventRequest `json:"agent_event,omitempty"`
+	ApprovalID   string             `json:"approval_id,omitempty"`
 	// ApprovalBasis is what an answer relied on (the brief sentence that
 	// authorizes an approved action); worker_approve from Brain requires it.
 	ApprovalBasis string `json:"approval_basis,omitempty"`
@@ -218,8 +221,10 @@ type PairingInfo struct {
 }
 
 type Response struct {
-	Browser        *browser.Response            `json:"browser,omitempty"`
-	Connections    *connections.Response        `json:"connections,omitempty"`
+	Browser     *browser.Response     `json:"browser,omitempty"`
+	Connections *connections.Response `json:"connections,omitempty"`
+	// Feed answers "feed": the person's daily cards.
+	Feed           *feed.View                   `json:"feed,omitempty"`
 	Watch          *watch.Response              `json:"watch,omitempty"`
 	Computers      *computers.Result            `json:"computers,omitempty"`
 	Agents         *outsideagents.ControlResult `json:"agents,omitempty"`

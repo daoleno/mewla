@@ -155,6 +155,8 @@ type Server struct {
 	connections *connections.Manager
 	// comics makes a moment in Chat into a comic (comics.go); nil has none.
 	comics Comics
+	// feed is the person's daily cards (feed.go); nil has none.
+	feed Feed
 	// genuiImages finds cards' pictures (genui_images.go).
 	genuiImages     *imageFinder
 	genuiImagesOnce sync.Once
@@ -571,7 +573,9 @@ type clientMessage struct {
 	// WorkID on send_input to Brain: the Work the person attached in Brain
 	// chat. Brain receives the message framed with it; the person's bubble
 	// shows their words and the Work's title (brain/work_input.go).
-	WorkID               string                  `json:"work_id"`
+	WorkID string `json:"work_id"`
+	// FeedCardID is the feed card the message is about.
+	FeedCardID           string                  `json:"feed_card_id"`
 	SnoozeUntil          *time.Time              `json:"snooze_until,omitempty"`
 	SnoozeSeconds        int64                   `json:"snooze_seconds,omitempty"`
 	Key                  string                  `json:"key"`
@@ -715,6 +719,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/usage", s.handleUsage)
 	mux.HandleFunc("/genui", s.handleGenui)
 	mux.HandleFunc("/comics", s.handleComics)
+	mux.Handle("/feed", s.appRoute(webUI, http.HandlerFunc(s.handleFeed)))
 	mux.HandleFunc("/mcp", s.handleMCP)
 	mux.HandleFunc("/agent-use", s.handleAgentUse)
 	mux.HandleFunc("/watch", s.handleWatch)
@@ -1931,6 +1936,13 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 				message, aboutWork = framed, strings.TrimSpace(raw.WorkID)
 			}
 		}
+		// One about a card of the feed: Brain reads it with the card.
+		aboutCard, cardTitle := "", ""
+		if brainSteering && aboutWork == "" && raw.FeedCardID != "" && s.feed != nil {
+			if framed, title, ok := s.feed.Discuss(raw.FeedCardID, message); ok {
+				message, aboutCard, cardTitle = framed, raw.FeedCardID, title
+			}
+		}
 		// One that answers a piece about no Work: Brain reads which.
 		if brainSteering && aboutWork == "" {
 			message = s.brain.ReplyInputBody(raw.RequestID, raw.ConversationScopeKey, raw.ReplyTo, message)
@@ -1953,7 +1965,7 @@ func (s *Server) handleSessionInputMessage(conn *websocket.Conn, raw clientMessa
 				raw.RequestID,
 				message,
 				raw.ConversationScopeKey,
-				brain.WorkInput{WorkID: aboutWork, Text: raw.Text, ReplyTo: raw.ReplyTo},
+				brain.WorkInput{WorkID: aboutWork, CardID: aboutCard, CardTitle: cardTitle, Text: raw.Text, ReplyTo: raw.ReplyTo},
 			)
 			if prepareErr != nil {
 				s.brain.CancelUserSteering(raw.WorkerID)
@@ -3680,6 +3692,7 @@ func writeCodexConversationEventFingerprint(w io.Writer, event work.CodexConvers
 	writeFingerprintString(w, event.PluginAccountID)
 	writeFingerprintString(w, event.GrantPermission)
 	writeFingerprintString(w, event.ComicJSON)
+	writeFingerprintString(w, event.FeedCardID)
 	writeFingerprintBool(w, event.Partial)
 	writeFingerprintBool(w, event.Aside)
 	writeFingerprintBool(w, event.Transient)
@@ -3699,10 +3712,10 @@ func writeCodexConversationEventFingerprint(w io.Writer, event work.CodexConvers
 	writeFingerprintString(w, event.WorkID)
 	writeFingerprintString(w, event.WorkSession)
 	if to := event.ReplyTo; to != nil {
-		writeFingerprintString(w, to.MessageID+"\n"+to.From+"\n"+to.Words)
+		writeFingerprintString(w, to.MessageID+"\n"+to.From+"\n"+to.Words+"\n"+to.AskID+"\n"+to.WorkID+"\n"+to.Title)
 	}
 	for _, on := range event.Reactions {
-		writeFingerprintString(w, on.Emoji+"\n"+on.WorkID+"\n"+on.Words)
+		writeFingerprintString(w, on.Emoji+"\n"+on.WorkID+"\n"+on.Words+"\n"+strconv.FormatInt(on.At, 10))
 	}
 	writeFingerprintInt(w, len(event.Reactions))
 	writeFingerprintString(w, event.SessionName)
@@ -4231,11 +4244,16 @@ func (s *Server) handleBrainReact(conn *websocket.Conn, raw clientMessage) {
 		s.sendErrorWithRequestID(conn, raw.RequestID, "brain_unavailable", "Brain is not configured")
 		return
 	}
-	if err := s.brain.React(brain.PersonReaction{On: raw.ReplyTo, WorkID: raw.WorkID, Text: raw.Text, Emoji: raw.Emoji}); err != nil {
+	at, err := s.brain.React(brain.PersonReaction{On: raw.ReplyTo, WorkID: raw.WorkID, Text: raw.Text, Emoji: raw.Emoji})
+	if err != nil {
 		s.sendErrorWithRequestID(conn, raw.RequestID, "brain_react_failed", err.Error())
 		return
 	}
-	s.sendJSON(conn, map[string]any{"type": "brain_react", "request_id": raw.RequestID})
+	answer := map[string]any{"type": "brain_react", "request_id": raw.RequestID}
+	if !at.IsZero() {
+		answer["at"] = at.UnixMilli()
+	}
+	s.sendJSON(conn, answer)
 }
 
 func brainAskActionMessage(ask asks.Ask, err error) string {

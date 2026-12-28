@@ -403,15 +403,16 @@ export class FakeDaemon {
       }
       case "brain_react": {
         const to = frame.reply_to as { message_id: string; words: string };
-        const on = { emoji: String(frame.emoji ?? ""), words: to.words, ...(frame.work_id ? { work_id: frame.work_id } : {}) };
+        const at = Date.now();
+        const on = { emoji: String(frame.emoji ?? ""), at, words: to.words, ...(frame.work_id ? { work_id: frame.work_id } : {}) };
         for (const [worker, events] of Object.entries(this.state.conversations ?? {})) {
           const event = (events as Record<string, unknown>[]).find((item) => item.id === to.message_id);
           if (!event) continue;
           const rest = ((event.reactions ?? []) as { words?: string; work_id?: unknown }[]).filter((other) => other.words !== on.words || other.work_id !== on.work_id);
-          event.reactions = on.emoji ? [...rest, on] : rest;
+          event.reactions = [...rest, on];
           this.conversation({ worker, upserts: [event as never] });
         }
-        return reply("brain_react", {});
+        return reply("brain_react", { at });
       }
       case "list_work_items":
         return reply("work_items_snapshot", { work_items: this.state.work_items ?? [] });
