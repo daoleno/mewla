@@ -1,7 +1,9 @@
 package brain
 
 import (
+	"cmp"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -38,7 +40,17 @@ type chatView struct {
 	turns  []TurnRecord
 	events []WorkEvent
 	works  []Work
+	cards  []placedCard
 	view   *timelineThreadView
+}
+
+// placedCard is a stored card, by its row, as the chat has it; -1 is one read
+// from an older result's event.
+type placedCard struct {
+	row   int
+	aside bool
+	at    time.Time
+	id    string
 }
 
 // chatViewLocked is the thread's view for an app.
@@ -56,7 +68,16 @@ func (s *Store) chatViewLocked(threadID string) (*timelineThreadView, error) {
 	if err != nil {
 		return nil, err
 	}
-	next := &chatView{of: stored, turns: now.BrainTurns, events: now.BrainWorkEvents, works: now.BrainWork, view: places.withCards(stored)}
+	next := &chatView{of: stored, turns: now.BrainTurns, events: now.BrainWorkEvents, works: now.BrainWork}
+	var older []TimelineItem
+	next.cards, older = places.placeCards(stored)
+	// Most events move no card: the thread, thousands of rows, is copied only
+	// when one does.
+	if last := s.chatViews[threadID]; last != nil && last.of == stored && slices.Equal(last.cards, next.cards) {
+		next.view = last.view
+	} else {
+		next.view = withCards(stored, next.cards, older)
+	}
 	if s.chatViews == nil || s.chatViews[threadID] == nil && len(s.chatViews) >= 4 {
 		s.chatViews = map[string]*chatView{}
 	}
@@ -76,7 +97,9 @@ type cardFacts struct {
 	closed, wrote, answered []time.Time
 }
 
-func (p *chatPlaces) withCards(stored *timelineThreadView) *timelineThreadView {
+// placeCards is where each card of the thread stands, and the cards of older
+// results, whose rows the thread does not have.
+func (p *chatPlaces) placeCards(stored *timelineThreadView) (cards []placedCard, older []TimelineItem) {
 	facts := map[string]*cardFacts{}
 	for index := range stored.rows {
 		row := &stored.rows[index]
@@ -95,7 +118,7 @@ func (p *chatPlaces) withCards(stored *timelineThreadView) *timelineThreadView {
 		}
 	}
 	p.readCardFacts(facts)
-	rows, ids := slices.Clone(stored.rows), stored.ids
+	rows := stored.rows
 	for _, about := range facts {
 		if about == nil {
 			continue
@@ -108,25 +131,44 @@ func (p *chatPlaces) withCards(stored *timelineThreadView) *timelineThreadView {
 		has = has && !news.headed
 		shown := -1
 		for _, index := range about.cards {
-			rows[index].Aside = true
 			if has && !rows[index].CreatedAt.After(news.until) && (shown < 0 || rows[index].CreatedAt.After(rows[shown].CreatedAt)) {
 				shown = index
 			}
 		}
-		if shown >= 0 {
-			rows[shown].Aside, rows[shown].CreatedAt = false, news.at
-		} else if card, ok := p.resultCard(about, news.until); has && ok && !ids[card.ID] {
+		for _, index := range about.cards {
+			card := placedCard{row: index, aside: index != shown, at: rows[index].CreatedAt}
+			if index == shown {
+				card.at = news.at
+			}
+			cards = append(cards, card)
+		}
+		if !has || shown >= 0 {
+			continue
+		}
+		if card, ok := p.resultCard(about, news.until); ok && !stored.ids[card.ID] {
 			card.ThreadID, card.CreatedAt = about.thread, news.at
-			rows = append(rows, card)
+			cards = append(cards, placedCard{row: -1, at: news.at, id: card.ID})
+			older = append(older, card)
 		}
 	}
-	if len(rows) > len(stored.rows) {
-		ids = make(map[string]bool, len(rows))
-		for index := range rows {
-			ids[rows[index].ID] = true
+	slices.SortFunc(cards, func(a, b placedCard) int { return cmp.Or(cmp.Compare(a.row, b.row), strings.Compare(a.id, b.id)) })
+	return cards, older
+}
+
+func withCards(stored *timelineThreadView, cards []placedCard, older []TimelineItem) *timelineThreadView {
+	view := &timelineThreadView{rows: append(slices.Clone(stored.rows), older...), ids: stored.ids}
+	for _, card := range cards {
+		if card.row >= 0 {
+			view.rows[card.row].Aside, view.rows[card.row].CreatedAt = card.aside, card.at
 		}
 	}
-	return &timelineThreadView{rows: rows, ids: ids}
+	if len(older) > 0 {
+		view.ids = maps.Clone(stored.ids)
+		for index := range older {
+			view.ids[older[index].ID] = true
+		}
+	}
+	return view
 }
 
 func (p *chatPlaces) readCardFacts(facts map[string]*cardFacts) {

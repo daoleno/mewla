@@ -283,3 +283,49 @@ func TestStepsOfATurnWithoutWordsLeave(t *testing.T) {
 	d.expect("the person wrote", "", false, writes("mine", 35, "Hi"), step("s1", 40), says("bare", 42, asks.Nothing))
 	d.expect("before any turn", "", false, step("s1", 5))
 }
+
+// Words that carry a Work's card are its result, too: seen, it is read.
+func TestTheWordsThatCarryTheCardReadIt(t *testing.T) {
+	d := newCardDay(t)
+	d.back("w1", "session.done", 9)
+	d.turn("w1", 10, 30)
+	d.draws("the words", "end", says("end", 30, "[Upload limit](mewla://brain/work/w1)\nIt is live."+nothing))
+	unread := func() bool {
+		cards, err := d.store.readTimelineWorkCardsLocked()
+		if err != nil || len(cards) != 1 {
+			t.Fatal(cards, err)
+		}
+		return cards[0].Unread
+	}
+	if !unread() {
+		t.Fatal("read before it was seen")
+	}
+	if changed, err := (&Service{store: d.store}).SeenTold(map[string][]string{"w1": {"end"}}); err != nil || !changed || unread() {
+		t.Errorf("seen: changed %v %v, unread %v", changed, err, unread())
+	}
+}
+
+// An event that moves no card copies no thread.
+func TestTheChatsViewIsKeptWhileNoCardMoves(t *testing.T) {
+	d := newCardDay(t)
+	d.back("w1", "session.done", 9)
+	d.closes(WorkDispositionComplete, 25)
+	d.turn("w1", 10, 30)
+	d.chat()
+	view := func() *timelineThreadView {
+		view, err := d.store.chatViewLocked("chat")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return view
+	}
+	first := view()
+	d.event("w1", "progress.judged", 40)
+	if view() != first {
+		t.Error("copied for nothing")
+	}
+	d.event("w1", "brain.work_closed", 50)
+	if view() == first {
+		t.Error("the card did not move")
+	}
+}

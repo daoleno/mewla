@@ -290,7 +290,13 @@ func (s *Service) SeenTold(seen map[string][]string) (bool, error) {
 	if s == nil || s.store == nil {
 		return false, fmt.Errorf("brain service is not configured")
 	}
-	return s.store.SeenTold(seen)
+	changed, err := s.store.SeenTold(seen)
+	// Those words may carry the Work's card (chat_cards.go): its result is read.
+	for id := range seen {
+		read, markErr := s.store.MarkWorkRead(id)
+		changed, err = changed || read, errors.Join(err, markErr)
+	}
+	return changed, err
 }
 
 // endedWork is a Work that ended, as New and Done need it.
